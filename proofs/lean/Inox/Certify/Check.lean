@@ -26,6 +26,7 @@ public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
 public import Inox.BagInput.Linked
 public import Inox.BagInput.InterpCalls
+public import Inox.BagInput.GuardedLinked
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -548,7 +549,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re &&
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && Inox.BagInput.unguarded C R0 Re && foResultsCheck C Re &&
         selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re then
         (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"

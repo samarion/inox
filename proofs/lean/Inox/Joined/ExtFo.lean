@@ -46,6 +46,14 @@ theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List B
   rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
   exact forall₂_congr_mem fun v _ T hm => has_type_told hO hTW (hT T hm) E v
 
+omit [KeepsAdmitted O P] in
+/-- The semantics gives the types of `shTy` exactly the values of type-checked closures, also at
+maps with keys of finite types, which `toldTy` leaves out. -/
+theorem have_types_sh {Ts : List Ty} (hT : ∀ T ∈ Ts, Sh P T) (E : List Binding)
+    (xs : List Value) : O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
+  rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
+  exact forall₂_congr_mem fun v _ T hm => has_type_sh_tcv hO hTW (hT T hm) E v
+
 theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold (.admitted O P) O P Ts :=
   have_types_told hO hTW hT []
 

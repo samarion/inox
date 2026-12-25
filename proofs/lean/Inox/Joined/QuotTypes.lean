@@ -458,8 +458,8 @@ def resCodeOk (R : InputRead) (L : Link) (g : Id) : Bool :=
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
 `W`, or of functions, as Inox types them where functions are partial, unless their graphs answer nothing
-(`Link.deadDisp`). Their results hold no collection, or are of flat first-order types, but those of a
-dispatcher of classes (`Link.clsDisp`), whose function values Inox types where functions are partial, may
+(`Link.deadDisp`). Their results hold no collection, or are of flat first-order types whose maps have
+infinitely many keys, but those of a dispatcher of classes (`Link.clsDisp`), whose function values Inox types where functions are partial, may
 be function values of dispatchers of `resCodeOk`. -/
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
   let W0 := plainInsts R.program (W.length + 1) W
@@ -472,7 +472,7 @@ def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
             | none => true
           else Inox.Quotient.simpleT u &&
             (plainTyB W0 u || foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) u &&
-              (foKeys (pCs R.program) (pSs R.program) u && (detB (inList W) u && flatTyB (pSs R.program) u))))
+              foKeys (pCs R.program) (pSs R.program) u && (detB (inList W) u && flatTyB (pSs R.program) u)))
     | _ => false
 
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
@@ -948,7 +948,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [hg, dispAt, hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
     obtain ⟨ts, h5, -⟩ := dispTyB_spec h.2.1.1.2
     simp only [h5, hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true] at h8
-    exact h8.2.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩
+    exact h8.2.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h => ⟨h.1.1, h.1.2, h.2.1, h.2.2⟩
   · -- the function values in the results of dispatchers of classes are function values of their dispatchers
     intro g ks k hg hcg g' hg' x htx hcx ⟨j, w, vs, m, r, hj, hvs, hr, hx⟩
     have hx8 := t8 _ (Link.apps_disp hFO hg)

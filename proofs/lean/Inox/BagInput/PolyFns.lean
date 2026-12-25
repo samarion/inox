@@ -1308,7 +1308,7 @@ structure PolyEntry (C : Coverage) (f : Id) (xs : List Id) (js : List Nat) (ks :
   funs : C.sig.sig.funs f js = some (ks, k)
   scope : entryAt C.scopes f js = some c
   noQ : anyE isQ (fun _ => false) body = false
-  noL : (C.sig.cmpArgs = [] ∨ anyE Encoded.isLam (fun _ => false) body = false) ∨
+  noL : (C.sig.cmpArgs = [] ∨ anyE isLam (fun _ => false) body = false) ∨
     Encodes C.names (lamSig C xs (!polyPlain C f) c.types).sig (TeOf c.types) (C.sig.sig.total f js)
       (fun x => (ps.zip ks).lookup x) body body' k (C.sig.sig.flat f js) ∧
       ∀ ks ∈ C.sig.cmpArgs, argKindsOk C ks = true

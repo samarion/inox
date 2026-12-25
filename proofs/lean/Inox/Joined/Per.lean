@@ -1107,7 +1107,8 @@ theorem cmpTy_of_perTy {T : Ty} (h : perTy P T = true) : CmpP P T := by
     case MapType K V =>
       cases hf : perFo P (.MapType K V)
       · simp only [CmpStep]
-        exact ⟨(perTy_rk_map hU hf).1, foKeys_keyTy (perTy_rk_map hU hf).2.2.2, .inl (perTy_rk_map hU hf).2.1⟩
+        have hm := perTy_rk_map hU hf
+        exact ⟨hm.1, FoKeysB.keys hm.2.2.2, .inl hm.2.1⟩
       · exact fo hf
     case SetType T =>
       cases hf : perFo P (.SetType T)
@@ -1624,7 +1625,7 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
         (by have := List.sizeOf_lt_of_mem hx; omega)) h) (fun hs => ?_) rfl
       rw [perTy_adt_noEq hT (perFo_false hf)] at hs; cases hs
     case MapType K V =>
-      obtain ⟨-, hp, hK, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
+      obtain ⟨-, -, hK, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
       simp only [Value.MapV.sizeOf_spec] at hn
       have hx : ∀ e ∈ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y :=
         fun ⟨k, v⟩ he y => trp_of_per_aux n V v y (by
@@ -1632,8 +1633,8 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
           simp only [MapEntry.MapEntry.sizeOf_spec] at this
           omega)
       have hdd := fun y => trp_of_per_aux n V d y (by omega)
-      refine .mapS hK (FoKeysB.mapK (perTy_rk_map hp (perFo_false hf)).2.2.2).keys
-        (.inl (FoKeysB.keys (perTy_rk_map hp (perFo_false hf)).2.2.2).countless) (fun κ => ?_) (hdd _ hd) hok
+      have hKc := FoKeysB.keys (perTy_rk_map hT (perFo_false hf)).2.2.2
+      refine .mapS hK hKc.mapK (.inl hKc.countless) (fun κ => ?_) (hdd _ hd) hok
       have hx : ∀ e ∈ clsE κ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y :=
         fun e he => hx e (List.mem_filter.1 he).1
       rcases hc κ with h | ⟨hV, k, v, h1, h2, hk, h⟩ | ⟨hV, k, v, h1, h2, hk, h⟩

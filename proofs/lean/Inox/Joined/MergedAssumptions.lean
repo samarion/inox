@@ -363,13 +363,13 @@ theorem pconjL_all (hO : O.Sound) {B : Asm} : ∀ (es : List Expr), (∀ c ∈ p
 end
 
 /-- What holds at one of the levels `L`, or at every level, where it needs no fuel. -/
-def HeldBy (L : Asm → Prop) (O : Oracle) (P : Program) (env : Env) (c : Expr) : Prop :=
+def HeldAsm (L : Asm → Prop) (O : Oracle) (P : Program) (env : Env) (c : Expr) : Prop :=
   (∃ B, L B ∧ Tr B O P env c true) ∨ flatE c = true ∧ ∀ B, Tr B O P env c true
 
 /-- What holds together at one level, if some of it holds at one. -/
 theorem held_all (hO : O.Sound) {L : Asm → Prop}
     (hd : ∀ B B', L B → L B' → ∃ C, L C ∧ B.Le C ∧ B'.Le C) : ∀ {cs : List Expr} {B0 : Asm}, L B0 →
-      (∀ c ∈ cs, HeldBy L O P env c) → ∃ B, L B ∧ B0.Le B ∧ ∀ c ∈ cs, Tr B O P env c true
+      (∀ c ∈ cs, HeldAsm L O P env c) → ∃ B, L B ∧ B0.Le B ∧ ∀ c ∈ cs, Tr B O P env c true
   | [], B0, h0, _ => ⟨B0, h0, .refl _, fun _ h => by cases h⟩
   | c :: cs, B0, h0, h => by
     obtain ⟨B, hB, hl, ha⟩ := held_all hO hd h0 fun a ha => h a (List.mem_cons_of_mem _ ha)
@@ -420,7 +420,7 @@ theorem allConj_flat : ∀ (p : Expr), flatE p = true → ∀ c ∈ allConj p, f
 theorem assumedP_ok (hO : O.Sound) {L : Asm → Prop}
     (has : ∀ p r, A.as env p = some r ↔ ∃ B, L B ∧ Tr B O P env p r) {n : Int}
     {v : Value} : ∀ e : Expr, fevalA A noGraph O P n env e = .Ok v →
-      (∀ c ∈ (assumedP e).1, HeldBy L O P env c) ∧
+      (∀ c ∈ (assumedP e).1, HeldAsm L O P env c) ∧
         fevalA A noGraph O P n env (assumedP e).2 = .Ok v
   | e, h => by
     unfold assumedP
@@ -459,7 +459,7 @@ theorem coverP_ok (hO : O.Sound) {L : Asm → Prop}
     (hd : ∀ B B', L B → L B' → ∃ C, L C ∧ B.Le C ∧ B'.Le C)
     (hsame : ∀ B, L B → ∀ {p p'}, sameP p p' = true → Tr B O P env p true → Tr B O P env p' true)
     {n : Int} {v : Value} {hs : List Expr}
-    {b : Expr} (hh : ∀ c ∈ hs, HeldBy L O P env c)
+    {b : Expr} (hh : ∀ c ∈ hs, HeldAsm L O P env c)
     (hb : fevalA A noGraph O P n env b = .Ok v) : ∀ e : Expr, coverP hs b e = true →
       fevalA A noGraph O P n env e = .Ok v
   | e, h => by
@@ -469,7 +469,7 @@ theorem coverP_ok (hO : O.Sound) {L : Asm → Prop}
       rcases Bool.or_eq_true_iff.mp h with h | h
       · simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true, Bool.not_eq_true'] at h
         obtain ⟨⟨hall, c, hc, hf⟩, ha⟩ := h
-        have hheld : ∀ c ∈ pconj p, HeldBy L O P env c := fun c hc => by
+        have hheld : ∀ c ∈ pconj p, HeldAsm L O P env c := fun c hc => by
           obtain ⟨d, hd, he⟩ := hall c hc
           rcases Bool.or_eq_true_iff.mp he with he | he
           · rw [exprEq_eq _ _ _ he]
@@ -488,8 +488,8 @@ theorem coverP_ok (hO : O.Sound) {L : Asm → Prop}
 
 /-- What `gone` gives of a condition that holds does too. -/
 theorem gone_held (hO : O.Sound) {L : Asm → Prop} (hloc : ∀ B : Asm, L B → Inox.FLocal.ALocal B) {e : Expr}
-    (h : HeldBy L O P env e) :
-    ∀ c ∈ gone e, HeldBy L O P env c := by
+    (h : HeldAsm L O P env e) :
+    ∀ c ∈ gone e, HeldAsm L O P env c := by
   intro c hc
   unfold gone at hc
   split at hc
@@ -521,7 +521,7 @@ theorem mergeP_keeps (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hL : L
         have hsame := fun B hB {p p' : Expr} (h : sameP p p' = true) =>
           (sameP_tr (env := env) hO hR hTW (hlv B hB) h true).1
         have ⟨h1, h2⟩ := assumedP_ok hO has t hv
-        have h3 : ∀ c ∈ (assumedP t).1 ++ (assumedP t).1.flatMap gone, HeldBy L O P env c := fun c hc => by
+        have h3 : ∀ c ∈ (assumedP t).1 ++ (assumedP t).1.flatMap gone, HeldAsm L O P env c := fun c hc => by
           rcases List.mem_append.mp hc with hc | hc
           · exact h1 c hc
           · obtain ⟨d, hd, hc⟩ := List.mem_flatMap.mp hc

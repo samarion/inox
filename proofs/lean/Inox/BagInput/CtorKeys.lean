@@ -26,10 +26,10 @@ open Inox.Semantics Inox.Bags Inox.Input
 
 mutual
 /-- Whether `t` is of the kind `k` (`KTyF`), where the type parameters `a` with `tp a = some k'` are of
-the kinds `k'`, and the others of their own kinds (`.other a`). -/
-def fieldTyB (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) (k : Kind) (t : Ty) : Bool :=
+the kinds `k'`, and the others of their own kinds (`.other a`), and `xb` gives the kinds that bags have. -/
+def fieldTyB (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) (xb : Kind → Bool) (k : Kind) (t : Ty) : Bool :=
   match k, t with
-  | k, .RefinementType _ t _ => fieldTyB ar pk tp k t
+  | k, .RefinementType _ t _ => fieldTyB ar pk tp xb k t
   | k, .TypeParameter a =>
     match tp a with
     | some k' => kindEq k' k
@@ -37,27 +37,27 @@ def fieldTyB (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) (k :
   | .int, .IntegerType => true
   | .bool, .BooleanType => true
   | .prim c, t => tyBeq (classTy c) t
-  | .tuple ks, .TupleType ts => fieldTysB ar pk tp ks ts
-  | .tuple ks, .SigmaType ps t => fieldTysBP ar pk tp ks ps t
-  | .set k, .SetType t => fieldTyB ar pk tp k t
-  | .map k v, .MapType t u => fieldTyB ar pk tp k t && fieldTyB ar pk tp v u
+  | .tuple ks, .TupleType ts => fieldTysB ar pk tp xb ks ts
+  | .tuple ks, .SigmaType ps t => fieldTysBP ar pk tp xb ks ps t
+  | .set k, .SetType t => fieldTyB ar pk tp xb k t
+  | .map k v, .MapType t u => fieldTyB ar pk tp xb k t && fieldTyB ar pk tp xb v u
   | .adt s, .ADTType s' ts => s == s' && ar s == some ts.length &&
-      fieldTysB ar pk tp (List.replicate ts.length pk) ts
-  | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length && foKs ks &&
-      fieldTysB ar pk tp (ks.take ts.length) ts
-  | .bag _, .BagType _ => true
+      fieldTysB ar pk tp xb (List.replicate ts.length pk) ts
+  | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length && foKs ks && (ks.drop ts.length).all xb &&
+      fieldTysB ar pk tp xb (ks.take ts.length) ts
+  | k, .BagType _ => xb k
   | _, _ => false
 termination_by sizeOf t
-def fieldTysB (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) : List Kind → List Ty → Bool
+def fieldTysB (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) (xb : Kind → Bool) : List Kind → List Ty → Bool
   | [], [] => true
-  | k :: ks, t :: ts => fieldTyB ar pk tp k t && fieldTysB ar pk tp ks ts
+  | k :: ks, t :: ts => fieldTyB ar pk tp xb k t && fieldTysB ar pk tp xb ks ts
   | _, _ => false
 termination_by _ ts => sizeOf ts
 /-- `fieldTysB` at the types of the parameters `ps` and at `t`. -/
-def fieldTysBP (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) :
+def fieldTysBP (ar : Id → Option Nat) (pk : Kind) (tp : Id → Option Kind) (xb : Kind → Bool) :
     List Kind → List Param → Ty → Bool
-  | [k], [], t => fieldTyB ar pk tp k t
-  | k :: ks, .Param _ u :: ps, t => fieldTyB ar pk tp k u && fieldTysBP ar pk tp ks ps t
+  | [k], [], t => fieldTyB ar pk tp xb k t
+  | k :: ks, .Param _ u :: ps, t => fieldTyB ar pk tp xb k u && fieldTysBP ar pk tp xb ks ps t
   | _, _, _ => false
 termination_by _ ps t => sizeOf ps + sizeOf t
 end
@@ -204,11 +204,11 @@ theorem KTyF.erase : ∀ {k : Kind} {t : Ty}, KTyF ar pk T k t → KTyF ar pk T 
     simp only [Semantics.erase]
     refine .adt (by rw [length_erase_all]; exact ha) ?_
     rw [length_erase_all]; exact KTysF.erase h
-  | _, _, .app (ts := ts) ha hf h => by
+  | _, _, .app (ts := ts) ha hf hb h => by
     simp only [Semantics.erase]
-    refine .app (by rw [length_erase_all]; exact ha) hf ?_
+    refine .app (by rw [length_erase_all]; exact ha) hf (by rw [length_erase_all]; exact hb) ?_
     rw [length_erase_all]; exact KTysF.erase h
-  | _, _, .bag => by simp only [Semantics.erase]; exact .bag
+  | _, _, .bag h => by simp only [Semantics.erase]; exact .bag h
   | _, _, .tparam a => by simp only [Semantics.erase]; exact .tparam a
 theorem KTysF.erase : ∀ {ks : List Kind} {ts : List Ty}, KTysF ar pk T ks ts →
     KTysF ar pk T ks (erase_all ts)
@@ -243,17 +243,17 @@ private theorem erase_all_append_types : ∀ (a b : List Ty),
 
 section
 variable {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} {tp : Id → Option Kind}
-  {θ : Kind → Kind} (hθ : KindSub θ pk) {σ : List Param}
+  {xb : Kind → Bool} {θ : Kind → Kind} (hxb : ∀ k, xb k = true → bagKd (θ k) = true) (hθ : KindSub θ pk) {σ : List Param}
   (hσ : ∀ a, match tp a with
     | some k' => ∃ u, ctx_type σ a = some u ∧ KTyF ar pk T (θ k') (erase u)
     | none => ctx_type σ a = none)
-include hθ hσ
+include hxb hθ hσ
 
 set_option linter.unusedSectionVars false in
 mutual
 /-- The check of a written type of a field gives `KTyF` at its substitution by `σ`, erased, where the type
 parameters of `tp` stand for types of their kinds through `θ`. -/
-theorem fieldTyB_sound {k : Kind} {t : Ty} (h : fieldTyB ar pk tp k t = true) :
+theorem fieldTyB_sound {k : Kind} {t : Ty} (h : fieldTyB ar pk tp xb k t = true) :
     KTyF ar pk T (θ k) (erase (subst_type σ t)) := by
   rw [fieldTyB.eq_def] at h
   split at h
@@ -296,17 +296,19 @@ theorem fieldTyB_sound {k : Kind} {t : Ty} (h : fieldTyB ar pk tp k t = true) :
     rw [hl]; exact this
   · rename_i s ks s' ts
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨rfl, ha⟩, hf⟩, h⟩ := h
+    obtain ⟨⟨⟨⟨rfl, ha⟩, hf⟩, hb⟩, h⟩ := h
     rw [hθ.app]; simp only [subst_type, Semantics.erase]
     have h' := fieldTysB_sound h
     have hl : (erase_all (subst_types σ ts)).length = ts.length := by
       rw [length_erase_all, length_subst_types]
-    refine .app (by rw [hl]; exact ha) (hθ.fo ks hf) ?_
+    refine .app (by rw [hl]; exact ha) (hθ.fo ks hf) ?_ ?_
+    · rw [hl, ← List.map_drop, List.all_map, List.all_eq_true]
+      exact fun k hk => hxb k (List.all_eq_true.1 hb k hk)
     rw [hl, ← List.map_take]; exact h'
-  · simp only [subst_type, Semantics.erase]; rw [hθ.bag]; exact .bag
+  · simp only [subst_type, Semantics.erase]; exact .bag (hxb _ h)
   · cases h
 termination_by sizeOf t
-theorem fieldTysB_sound {ks : List Kind} {ts : List Ty} (h : fieldTysB ar pk tp ks ts = true) :
+theorem fieldTysB_sound {ks : List Kind} {ts : List Ty} (h : fieldTysB ar pk tp xb ks ts = true) :
     KTysF ar pk T (ks.map θ) (erase_all (subst_types σ ts)) := by
   match ks, ts, h with
   | [], [], _ => exact .nil
@@ -317,7 +319,7 @@ theorem fieldTysB_sound {ks : List Kind} {ts : List Ty} (h : fieldTysB ar pk tp 
   | [], _ :: _, h | _ :: _, [], h => simp [fieldTysB] at h
 termination_by sizeOf ts
 theorem fieldTysBP_sound {ks : List Kind} {ps : List Param} {t : Ty}
-    (h : fieldTysBP ar pk tp ks ps t = true) :
+    (h : fieldTysBP ar pk tp xb ks ps t = true) :
     KTysF ar pk T (ks.map θ) (erase_all (append_types (subst_params σ ps) [subst_type σ t])) := by
   match ks, ps, h with
   | [_], [], h =>
@@ -368,10 +370,30 @@ theorem ctx_type_zip_posOf (a : Id) : ∀ (xs : List Id) (ts : List Ty),
 /-- The kinds of the type parameters `tparams` of a sort: `g j` at the position `j`. -/
 def tpKinds (g : Nat → Kind) (tparams : List Id) (a : Id) : Option Kind := (posOf a tparams).map g
 
+/-- The kinds that bags have in the fields of a sort of `m` type parameters: those of bags, and those of the
+positions past its type parameters. -/
+def bagPos (m : Nat) : Kind → Bool
+  | .param j => decide (m ≤ j)
+  | k => bagKd k
+
+theorem bagPos_subst {ks : List Kind} {m : Nat} (h : (ks.drop m).all bagKd = true) :
+    ∀ k, bagPos m k = true → bagKd (substKind ks k) = true
+  | .param j, hj => by
+    simp only [bagPos, decide_eq_true_eq] at hj
+    simp only [substKind]
+    cases e : ks[j]? with
+    | none => rfl
+    | some k =>
+      refine List.all_eq_true.1 h k (List.mem_iff_getElem?.2 ⟨j - m, ?_⟩)
+      rw [List.getElem?_drop, Nat.add_sub_cancel' hj]; exact e
+  | .bag _, _ | .int, _ => rfl
+  | .bool, h | .elem _, h | .adt _, h | .tuple _, h | .fn _ _, h | .set _, h | .prim _, h | .app _ _, h
+  | .map _ _, h | .other _, h | .prop, h => by simp [bagPos, bagKd] at h
+
 /-- Whether the constructor `c` of the signature, of the sort `s` with the fields `fs`, has fields of the
 kinds of the written types of the fields of the program, where the type parameters of the sort have the
-kinds `g j` by their positions `j`. -/
-def ctorKeysOk (S : CSig) (cs : List Constructor) (ss : List ADTSort) (g : Nat → Kind) (c s : Id)
+kinds `g j` by their positions `j`, and bags those of `xb`. -/
+def ctorKeysOk (S : CSig) (cs : List Constructor) (ss : List ADTSort) (g : Nat → Kind) (xb : Nat → Kind → Bool) (c s : Id)
     (fs : List (Id × Kind)) : Bool :=
   match lookup_sort ss s with
   | .Ok (.Sort _ tparams _ none) =>
@@ -380,7 +402,7 @@ def ctorKeysOk (S : CSig) (cs : List Constructor) (ss : List ADTSort) (g : Nat �
     | some m => m == tparams.length &&
       match lookup_ctor cs c with
       | .Ok (.Constructor _ s' fs') => s' == s &&
-          fieldTysB S.arity S.paramKind (tpKinds g tparams) (fs.map Prod.snd) (param_types fs')
+          fieldTysB S.arity S.paramKind (tpKinds g tparams) (xb m) (fs.map Prod.snd) (param_types fs')
       | _ => false
   | _ => true
 
@@ -392,17 +414,18 @@ have no `KTyF`, are left out, and so are those with fields of sorts outside of `
 def ctorKeysCheck (S : CSig) (cs : List Constructor) (ss : List ADTSort) (A : Id → Bool) : Bool :=
   noParam S.paramKind &&
     S.ctors.all (fun (c, s, fs) => !foKinds A (fs.map Prod.snd) ||
-      ctorKeysOk S cs ss (fun _ => S.paramKind) c s fs) &&
-    S.pctors.all (fun (c, s, fs) => !foKinds A (fs.map Prod.snd) || ctorKeysOk S cs ss .param c s fs)
+      ctorKeysOk S cs ss (fun _ => S.paramKind) (fun _ => bagKd) c s fs) &&
+    S.pctors.all (fun (c, s, fs) => !foKinds A (fs.map Prod.snd) || ctorKeysOk S cs ss .param bagPos c s fs)
 
 /-- What `ctorKeysOk` gives, at type arguments `ts` whose types the kinds `g j` substituted by `θ`
 are of. -/
 theorem ctorKeysOk_sound {S : CSig} {cs : List Constructor} {ss : List ADTSort} {g : Nat → Kind}
-    {c s : Id} {fs : List (Id × Kind)} (hc : ctorKeysOk S cs ss g c s fs = true)
+    {xb : Nat → Kind → Bool} {c s : Id} {fs : List (Id × Kind)} (hc : ctorKeysOk S cs ss g xb c s fs = true)
     {T : Nat → Ty} {θ : Kind → Kind} (hθ : KindSub θ S.paramKind) {ts : List Ty} {n : Id}
     {tparams : List Id} {inv : Option Id}
     (hs : lookup_sort ss s = .Ok (.Sort n tparams inv none)) (ha : S.arity s = some ts.length)
-    (hts : ∀ j (hj : j < ts.length), KTyF S.arity S.paramKind T (θ (g j)) (erase ts[j])) :
+    (hts : ∀ j (hj : j < ts.length), KTyF S.arity S.paramKind T (θ (g j)) (erase ts[j]))
+    (hxb : ∀ k, xb ts.length k = true → bagKd (θ k) = true) :
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF S.arity S.paramKind T ((fs.map Prod.snd).map θ)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) := by
@@ -414,7 +437,7 @@ theorem ctorKeysOk_sound {S : CSig} {cs : List Constructor} {ss : List ADTSort} 
   · next c' s' fs' hk =>
     simp only [Bool.and_eq_true, beq_iff_eq] at hc
     obtain ⟨rfl, hc⟩ := hc
-    refine ⟨c', fs', hk, fieldTysB_sound hθ (fun a => ?_) hc⟩
+    refine ⟨c', fs', hk, fieldTysB_sound hxb hθ (fun a => ?_) hc⟩
     simp only [tpKinds]
     rw [ctx_type_zip_posOf]
     cases hp : posOf a tparams with
@@ -448,7 +471,7 @@ theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) →
     obtain ⟨k, hk, h⟩ := hts.getElem j hj
     simp only [List.getElem?_replicate, hj, ↓reduceIte, Option.some.injEq] at hk
     subst hk
-    exact KTyF.erase hTF h)
+    exact KTyF.erase hTF h) (fun _ h => h)
   simp only [List.map_map, Function.comp_def] at this
   exact this
 
@@ -458,11 +481,11 @@ theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) →
     foKinds A (fs.map Prod.snd) = true →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length → foKs ks = true →
-    KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
+    (ks.drop ts.length).all bagKd = true → KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF S.arity S.sig.paramKind TF ((substFields ks fs).map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) := by
-  intro c s fs hl hA ks ts n tparams inv hs ha hks hts
+  intro c s fs hl hA ks ts n tparams inv hs ha hks hb hts
   simp only [ctorKeysCheck, Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.2 _ (mem_of_lookup (show S.pctors.lookup c = some (s, fs) from hl))
   simp only [hA, Bool.not_true, Bool.false_or] at h
@@ -470,7 +493,7 @@ theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) →
     obtain ⟨k, hk, h⟩ := hts.getElem j hj
     simp only [List.getElem?_take, hj, ↓reduceIte] at hk
     simp only [substKind, hk, Option.getD_some]
-    exact KTyF.erase hTF h)
+    exact KTyF.erase hTF h) (bagPos_subst hb)
   simp only [substFields, List.map_map, Function.comp_def] at this ⊢
   exact this
 end
@@ -592,7 +615,7 @@ theorem ctorKeysCheck_pctors_fo : ∀ c s fs, S.sig.pctors c = some (s, fs) →
     (∃ A, S'.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length → foKs ks = true →
-    KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
+    (ks.drop ts.length).all bagKd = true → KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF S.arity S.sig.paramKind TF ((substFields ks fs).map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) :=

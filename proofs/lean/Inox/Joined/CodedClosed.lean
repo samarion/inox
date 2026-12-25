@@ -126,7 +126,7 @@ theorem evalInterps_lamsBy {C : List Param → Expr → Prop} {O O' : Oracle} (h
     have hqp := List.find?_some hq
     simp only [Bool.and_eq_true, beq_iff_eq] at hqp
     obtain ⟨-, f', us, ps, pts, r0, body, hl, -, ⟨-, hU⟩, -⟩ := hGT.unint hmem hqp.1
-    rw [hqe] at hU
+    have hU : erase U = erase r0 := by rw [← hU, hqe]
     exact tcva_lamsBy hO h (interp_deepBy hD hu hl hU h)
 
 /-- **The lambdas that the query may name by codes are closed under the lambdas of their bodies**, and the

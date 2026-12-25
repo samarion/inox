@@ -637,7 +637,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       rw [hLrefs, hLτ] at h
       exact List.all_eq_true.mp h p hp
     · have h := ht.2.2
-      rcases hLL with rfl | rfl <;> exact h
+      rcases hLL with rfl | rfl
+      · rw [qtyOk_inBs, qtyOk_withUr (L := L0) (u := []) (f := L0.rf)]; exact h
+      · rw [qtyOk_inBs, qtyOk_withRefs]; exact h
   have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
       (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
     source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)

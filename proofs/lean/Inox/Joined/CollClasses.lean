@@ -80,7 +80,8 @@ theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) 
       simp only [canonD, Value.ADTV.injEq] at h
       obtain ⟨rfl, -, h⟩ := h
       simp only [Value.ADTV.sizeOf_spec] at hn
-      exact csame_adt hF (perTy_adt_noEq hT (perFo_false hf)) (fun _ => hT) (hl _ _ _ (fun F hm => (perTy_rk_adt hT (perFo_false hf) hF F hm).1)
+      exact csame_adt hF (perTy_adt_noEq hT (perFo_false hf)) (fun _ => hT)
+        (hl _ _ _ (fun F hm => (perTy_rk_adt hT (perFo_false hf) hF F hm).1)
         (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (selfsW_adtE hF ha) (selfsW_adtE hF hb) ca cb h)
     case MapType K V =>
       obtain ⟨hK, hV, -, hKc⟩ := perTy_rk_map hT (perFo_false hf)

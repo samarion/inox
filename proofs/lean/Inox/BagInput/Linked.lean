@@ -170,14 +170,17 @@ theorem admCheck_interps_enc (L : BagLink) (C : Coverage) (R0 Re : InputRead) (j
   simp only [admCheck, admChecks, h, ha, bagEqB_interps]
   rfl
 
-/-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage of `varsOf` whose
-quantifiers don't range over functions. -/
+/-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage that `coverCheck`
+accepts first, as `varsOf` tries them. -/
 def varsContracts (certificate : Logos.Sexp) (R0 Re : InputRead) : List Contract :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics)
-      R0 Re false
-    Re.contracts.filter (keepContract C R0 Re (some (resultBaseCheck C (dataSorts C R0.program Re.program))))
+    ([false, true].findSome? fun quants =>
+      coversFirst (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics fun C0 =>
+        let C := varsCover C0 R0 Re quants
+        let cs := Re.contracts.filter
+          (keepContract C R0 Re (some (resultBaseCheck C (dataSorts C R0.program Re.program))))
+        if coverCheck L C R0 (withMerges C { Re with contracts := cs }) then some cs else none).getD []
   | none => Re.contracts
 
 /-- The interpretations of an input that are those of merges have pure bodies. -/
@@ -303,7 +306,7 @@ theorem sigsDeclX_ok_or {R : InputRead} {X : USig} {U : List (Id × List Ty × L
         rw [eq_of_beq he] at this
         exact ⟨this.1.1.1.1, this.1.1.1.2⟩
       · simp only [InputRead.sigWith, hf, hg, Bool.false_eq_true, ite_false]
-        simp [erase, tpFree, tpIn, declared_type]
+        simp [erase, tpIn, declared_type]
   refine ⟨R.sigWith X U, ⟨fun f => (hu f).1, fun f us qs pts r body hm => ?_⟩,
     fun f hf => by show (if _ then _ else _) = _; exact ite_eq_left_of_eq_true _ _ (eq_true hf), fun f => (hu f).2⟩
   rcases hU _ _ _ _ _ _ hm with ⟨ts, u, hm, e1, e2⟩ | ⟨hf, hd⟩

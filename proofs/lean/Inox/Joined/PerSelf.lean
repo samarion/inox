@@ -220,14 +220,14 @@ theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleT
     ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (SameRes O P) Ts xs ys := by
   generalize hT : Ty.TupleType Ts = T at h
   induction h generalizing Ts with
-  | fo hF hFk ha hb h =>
+  | fo hF hk ha hb h =>
     subst hT
-    replace hFk := hFk.tuple
     obtain ⟨xs, rfl, tx⟩ := tcv_tuple ha
     obtain ⟨ys, rfl, ty⟩ := tcv_tuple hb
     refine ⟨xs, ys, rfl, rfl, ?_⟩
     simp only [FoTy, foTy, foTys_all] at hF
     simp only [canonD, Value.TupleV.injEq] at h
+    replace hk := FoKeys.tuple hk
     clear ha hb
     induction Ts generalizing xs ys with
     | nil => cases tx; cases ty; trivial
@@ -235,8 +235,8 @@ theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleT
       cases tx with | cons hx tx =>
       cases ty with | cons hy ty =>
       simp only [canonDs, List.cons.injEq] at h
-      exact ⟨.fo (hF T (.head _)) (hFk T (.head _)) hx hy h.1,
-        ih (fun T h => hFk T (.tail _ h)) _ tx _ ty (fun T h => hF T (.tail _ h)) h.2⟩
+      exact ⟨.fo (hF T (.head _)) (hk T (.head _)) hx hy h.1,
+        ih _ tx _ ty (fun T h => hF T (.tail _ h)) h.2 (fun T h => hk T (.tail _ h))⟩
   | nil => cases hT; exact ⟨[], [], rfl, rfl, trivial⟩
   | cons h _ _ ih =>
     cases hT
@@ -406,7 +406,8 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
       cases hx with
       | mset hx =>
       simp only [erase] at hp hf ht ⊢
-      refine perS_set hp ht fun y hy => kA_per hT hq hC hcl n y A ?_ hk' (hx y hy) (h y hy) (perTy_rk_set hp (perFo_false hf)).1
+      refine perS_set hp ht fun y hy => kA_per hT hq hC hcl n y A ?_ hk' (hx y hy) (h y hy)
+        (perTy_rk_set hp (perFo_false hf)).1
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hsz
       omega

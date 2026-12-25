@@ -43,17 +43,17 @@ def keysOf : SmtType → List SmtValue
   | .BitVec w => (List.range (2 ^ w)).map fun i : Nat => .Binary (native_nat_to_int w) (Int.ofNat i)
   | _ => []
 
-theorem pow2_eq (w : Nat) : native_int_pow2 (native_nat_to_int w) = 2 ^ w := by
+theorem nat_pow2_eq (w : Nat) : native_int_pow2 (native_nat_to_int w) = 2 ^ w := by
   have h : ¬ ((w : Int) < 0) := by omega
   simp [native_int_pow2, native_zexp_total, native_nat_to_int, h]
 
-theorem pow2_eq' (w : Nat) : native_int_pow2 (w : Int) = 2 ^ w := pow2_eq w
+theorem nat_pow2_eq' (w : Nat) : native_int_pow2 (w : Int) = 2 ^ w := nat_pow2_eq w
 
 theorem binary_typeof {w : Nat} {i : Int} (h0 : 0 ≤ i) (h1 : i < 2 ^ w) :
     __smtx_typeof_value (.Binary (native_nat_to_int w) i) = .BitVec w := by
   have hm : i % 2 ^ w = i := Int.emod_eq_of_lt h0 h1
   simp [__smtx_typeof_value, native_ite, native_and, native_zleq, native_zeq, native_mod_total,
-    pow2_eq', hm, native_nat_to_int, native_int_to_nat]
+    nat_pow2_eq', hm, native_nat_to_int, native_int_to_nat]
 
 /-- Every value of a sort of `finKey` is listed. -/
 theorem mem_keysOf {T : SmtType} (hT : finKey T = true) {x : SmtValue}
@@ -66,7 +66,7 @@ theorem mem_keysOf {T : SmtType} (hT : finKey T = true) {x : SmtValue}
     obtain ⟨n, rfl⟩ := bitvec_value_canonical hx
     have hr := bitvec_payload_range_of_canonical (w := native_nat_to_int w) (n := n)
       (by simp [native_zleq, native_nat_to_int]) (bitvec_payload_canonical hx)
-    rw [pow2_eq] at hr
+    rw [nat_pow2_eq] at hr
     simp only [keysOf, List.mem_map, List.mem_range, SmtValue.Binary.injEq, true_and]
     obtain ⟨h1, h2⟩ := hr
     have h3 : n.toNat < 2 ^ w := by
@@ -92,7 +92,7 @@ theorem keysOf_typed {T : SmtType} {x : SmtValue} (hx : x ∈ keysOf T) :
     have h0 : (0 : Int) ≤ Int.ofNat i := Int.natCast_nonneg i
     refine ⟨binary_typeof h0 h1, fun uc => ?_⟩
     have hm : ((i : Nat) : Int) % 2 ^ w = i := Int.emod_eq_of_lt h0 h1
-    simp [__smtx_value_canonical, native_ite, native_zleq, native_zeq, native_mod_total, pow2_eq',
+    simp [__smtx_value_canonical, native_ite, native_zleq, native_zeq, native_mod_total, nat_pow2_eq',
       native_nat_to_int]
     exact hm.symm
   | _ => simp [keysOf] at hx

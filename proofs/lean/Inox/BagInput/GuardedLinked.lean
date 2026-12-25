@@ -80,6 +80,21 @@ theorem guardsOk_guardInterps {O : Oracle} (hO : O.Sound) {C : Coverage} {R0 Re 
 theorem guardsOk_partial {C : Coverage} {R0 Re : InputRead} (ht : Re.total = false) : GuardsOk C R0 Re :=
   fun _ hg => absurd ((guardCheck_spec hg).1.symm.trans ht) (by decide)
 
+/-- No uninterpreted function of the encoded input `Re` is one whose interpretations are to check the refinements of
+their results (`guardCheck`): then `GuardsOk` holds of any interpretations (`guardsOk_unguarded`). The inputs that this
+refuses need `GuardTransfer`. -/
+def unguarded (C : Coverage) (R0 Re : InputRead) : Bool :=
+  !Re.total || Re.unintTys.all fun e => !guardCheck C R0 Re e.1
+
+theorem guardsOk_unguarded {C : Coverage} {R0 Re : InputRead} (h : unguarded C R0 Re = true)
+    (is : List Interpretation) : GuardsOk C { R0 with interps := is } Re := by
+  simp only [unguarded, Bool.or_eq_true, Bool.not_eq_true'] at h
+  rcases h with h | h
+  · exact guardsOk_partial h
+  · intro f hg T' y B' p' hT
+    have := List.all_eq_true.1 h _ (unintTyOf_mem hT)
+    exact absurd ((show guardCheck C R0 Re f = true from hg).symm.trans (by simpa using this)) (by decide)
+
 /-- What the theorem of the checker asks of the guarded interpretations of `is` under total functions: an oracle with
 the properties that it asks of the oracle, under which the guarded interpretations are typed, of the declared types,
 pure and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with

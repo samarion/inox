@@ -108,7 +108,8 @@ variable (K : EncCfg) {ar : Id → Option Nat} {pk : Kind} {tp : Id → Bool} {e
   {E : Nat → Ty → Prop} (sub : List Param)
   (htp : ∀ a, tp a = true →
     KTy ar pk ek E (kindOf K (erase (subst_type sub (.TypeParameter a)))) (.TypeParameter a))
-include htp
+  (hin : ∀ s ts, (K.inner s ts).all bagKd = true)
+include htp hin
 
 set_option linter.unusedSectionVars false in
 mutual
@@ -151,7 +152,10 @@ theorem kty_kindOf : ∀ {t : Ty}, keyOkK K ar pk tp t = true →
     simp only [subst_type, erase, kindOf]
     by_cases hg : K.gen s
     · simp only [hg, ↓reduceIte] at h ⊢
-      refine .app ha ?_
+      refine .app ha ?_ ?_
+      · have hl : (kindsOf K (erase_all (subst_types sub ts))).length = ts.length := by
+          rw [len_kindsOf, len_erase_all', len_subst_types]
+        rw [← hl, List.drop_left]; exact hin _ _
       have hl : (kindsOf K (erase_all (subst_types sub ts))).length = ts.length := by
         rw [len_kindsOf, len_erase_all', len_subst_types]
       rw [← hl, List.take_left]
@@ -204,8 +208,8 @@ private theorem erase_all_params_snoc : ∀ (ps : List Param) (t : Ty),
 
 section
 variable (K : EncCfg) {ar : Id → Option Nat} {pk : Kind} {tp : Id → Bool} {T : Nat → Ty}
-  (hK : ∀ a, K.tparam a = .other a)
-include hK
+  (hK : ∀ a, K.tparam a = .other a) (hin : ∀ s ts, (K.inner s ts).all bagKd = true)
+include hK hin
 
 set_option linter.unusedSectionVars false in
 mutual
@@ -223,7 +227,7 @@ theorem ktyF_kindOf : ∀ {t : Ty}, keyOkK K ar pk tp t = true → foK (kindOf K
   | .FPType e s, _, _ => .prim (c := .fp e s)
   | .RoundingModeType, _, _ => .prim (c := .rm)
   | .TypeParameter a, _, _ => by simp only [erase, kindOf]; rw [hK]; exact .tparam a
-  | .BagType _, _, _ => by simp only [erase, kindOf]; exact .bag
+  | .BagType _, _, _ => by simp only [erase, kindOf]; exact .bag rfl
   | .FunctionType _ _, _, hf | .PiType _ _, _, hf | .PropType, _, hf => by
     simp [erase, kindOf, foKind] at hf
   | .SigmaType ps t, h, hf => by
@@ -250,7 +254,7 @@ theorem ktyF_kindOf : ∀ {t : Ty}, keyOkK K ar pk tp t = true → foK (kindOf K
     · simp only [hg, ↓reduceIte] at h hf ⊢
       simp only [foKind, Bool.true_and] at hf
       have hk : (kindsOf K (erase_all ts)).length = (erase_all ts).length := len_kindsOf K _
-      refine .app (by rw [hl]; exact ha) hf ?_
+      refine .app (by rw [hl]; exact ha) hf (by rw [← hk, List.drop_left]; exact hin _ _) ?_
       rw [← hk, List.take_left]
       have hf' := foKs_take (kindsOf K (erase_all ts)).length hf
       rw [List.take_left] at hf'

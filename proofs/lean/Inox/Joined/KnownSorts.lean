@@ -71,11 +71,12 @@ def fnDepths (cs : List Constructor) (ss : List ADTSort) : List (Id × Nat) :=
 
 mutual
 /-- Types that the semantics compares with any value (`cmpK`) whatever types their type parameters
-stand for: types of functions, tuples of these, and first-order types without type parameters. -/
+stand for: types of functions, tuples of these, and first-order types without type parameters whose maps have
+keys of infinite types. -/
 def cmpG (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType _ _ => true
   | .TupleType Ts => cmpGs cs ss Ts
-  | T => Inox.Local.tpFree T && erasedB T && foTy ss (foSorts cs ss) T && foKeys cs ss T
+  | T => Inox.Local.tpFree T && erasedB T && (foTy ss (foSorts cs ss) T && foKeys cs ss T)
 /-- `cmpG` of each type. -/
 def cmpGs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -89,16 +90,19 @@ def knFree (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
 mutual
 /-- Types of the fields of the sorts of `K` whose type parameters are `X`: type parameters,
 datatypes of the sorts of `K`, tuples and functions of these, with `st` sets of these, maps of keys
-of `keyTy`, of infinite types, to such values that the semantics compares with any value, and types of `knTy` without
-type parameters. -/
+of `keyTy` to such values that the semantics compares with any value, and types of `knTy` without
+type parameters. The maps have keys of infinite types whatever types the type parameters stand for
+(`keyCTy`). -/
 def knRF (st : Bool) (cs : List Constructor) (ss : List ADTSort) (K X : List Id) : Ty → Bool
   | .TypeParameter x => decide (x ∈ X)
-  | .ADTType s tps => decide (s ∈ K) && sortAr ss s tps.length && knRFs st cs ss K X tps
+  | .ADTType s tps => decide (s ∈ K) && sortAr ss s tps.length &&
+      (keyCTys (keySorts cs ss) false tps && knRFs st cs ss K X tps)
   | .TupleType Ts => knRFs st cs ss K X Ts
   | .FunctionType Ts U => knRFs st cs ss K X Ts && knRF st cs ss K X U
-  | .SetType T => knFree cs ss (.SetType T) || (st && knRF st cs ss K X T)
+  | .SetType T => knFree cs ss (.SetType T) || (st && (keyCTy (keySorts cs ss) false T && knRF st cs ss K X T))
   | .MapType A V => knFree cs ss (.MapType A V) ||
-      (keyTy A && foKeys cs ss (.MapType A .UnitType) && Inox.Local.tpFree A && cmpG cs ss V && knRF st cs ss K X V)
+      (keyTy A && Inox.Local.tpFree A && cmpG cs ss V &&
+        (keyCTy (keySorts cs ss) false (.MapType A V) && knRF st cs ss K X V))
   | T => knFree cs ss T
 /-- `knRF` of each type. -/
 def knRFs (st : Bool) (cs : List Constructor) (ss : List ADTSort) (K X : List Id) : List Ty → Bool
@@ -127,7 +131,7 @@ def knRSorts (st : Bool) (cs : List Constructor) (ss : List ADTSort) : List Id :
   if K.all (knRSortOk st cs ss K) then K else []
 
 mutual
-/-- Types of `knTy`, datatypes of `knRSorts` at such types, maps of keys of `keyTy`, of infinite types, to values of
+/-- Types of `knTy`, datatypes of `knRSorts` at such types, maps of keys of `keyTy` to values of
 such types that the semantics compares with any value, tuples and functions of these, and, with
 `st`, sets of such types. -/
 def knR (st : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
@@ -135,11 +139,11 @@ def knR (st : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .TupleType Ts => knRs st cs ss Ts
   | .ADTType s tps => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
       (decide (s ∈ knRSorts st cs ss) && sortAr ss s tps.length && erasedBs tps &&
-        knRs st cs ss tps)
+        (tps.all (foKeys cs ss) && knRs st cs ss tps))
   | .MapType K V => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
-      (keyTy K && foKeys cs ss (.MapType K .UnitType) && cmpK cs ss V && knR st cs ss V)
+      (keyTy K && foKeys cs ss (.MapType K V) && cmpK cs ss V && knR st cs ss V)
   | .SetType T => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) (.SetType T) ||
-      (st && knR st cs ss T)
+      (st && foKeys cs ss (.SetType T) && knR st cs ss T)
   | T => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) T
 /-- `knR` of each type. -/
 def knRs (st : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
@@ -291,6 +295,45 @@ theorem dsubsts_tpFree {σ : Id → Option Ty} : ∀ (Ts : List Ty), Inox.Local.
     simp only [Inox.TypeSubst.dsubsts, dsubst_tpFree T h.1 he.1, dsubsts_tpFree Ts h.2 he.2]
 end
 
+mutual
+/-- The two substitutions of type parameters are the same at types without refinements. -/
+theorem dsubst_eq_tsubst {σ : Id → Option Ty} : ∀ (T : Ty), erasedB T = true →
+    Inox.TypeSubst.dsubst σ T = Inox.Local.tsubst σ T
+  | .TypeParameter x, _ => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Local.tsubst]; cases σ x <;> rfl
+  | .TupleType Ts, h | .ADTType _ Ts, h => by
+    simp only [erasedB] at h
+    simp only [Inox.TypeSubst.dsubst, Inox.Local.tsubst, dsubsts_eq_tsubsts Ts h]
+  | .SetType T, h | .BagType T, h => by
+    simp only [erasedB] at h
+    simp only [Inox.TypeSubst.dsubst, Inox.Local.tsubst, dsubst_eq_tsubst T h]
+  | .MapType K V, h => by
+    simp only [erasedB, Bool.and_eq_true] at h
+    simp only [Inox.TypeSubst.dsubst, Inox.Local.tsubst, dsubst_eq_tsubst K h.1, dsubst_eq_tsubst V h.2]
+  | .FunctionType Ts U, h => by
+    simp only [erasedB, Bool.and_eq_true] at h
+    simp only [Inox.TypeSubst.dsubst, Inox.Local.tsubst, dsubsts_eq_tsubsts Ts h.1, dsubst_eq_tsubst U h.2]
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erasedB] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .PropType, _ => by simp only [Inox.TypeSubst.dsubst, Inox.Local.tsubst]
+theorem dsubsts_eq_tsubsts {σ : Id → Option Ty} : ∀ (Ts : List Ty), erasedBs Ts = true →
+    Inox.TypeSubst.dsubsts σ Ts = Inox.Local.tsubsts σ Ts
+  | [], _ => by simp only [Inox.TypeSubst.dsubsts, Inox.Local.tsubsts]
+  | T :: Ts, h => by
+    simp only [erasedBs, Bool.and_eq_true] at h
+    simp only [Inox.TypeSubst.dsubsts, Inox.Local.tsubsts, dsubst_eq_tsubst T h.1, dsubsts_eq_tsubsts Ts h.2]
+end
+
+/-- A type without refinements whose maps have keys of infinite types whatever its type parameters
+stand for is of `foKeys` where these stand for types of `foKeys`. -/
+theorem foKeys_dsubst {cs : List Constructor} {ss : List ADTSort} {σ : Id → Option Ty}
+    (hσ : ∀ x U, σ x = some U → foKeys cs ss U = true) {T : Ty} (he : erasedB T = true)
+    (h : keyCTy (keySorts cs ss) false T = true) :
+    foKeys cs ss (Inox.TypeSubst.dsubst σ T) = true := by
+  rw [dsubst_eq_tsubst T he]
+  exact keyCTy_tsubst (fun x U hx => ⟨hσ x U hx, fun h => by cases h⟩) T h
+
 theorem knRSorts_ok {st : Bool} {cs : List Constructor} {ss : List ADTSort} {s : Id}
     (h : s ∈ knRSorts st cs ss) : knRSortOk st cs ss (knRSorts st cs ss) s = true := by
   unfold knRSorts at h ⊢
@@ -340,7 +383,7 @@ theorem knRF_erasedB {st : Bool} {cs : List Constructor} {ss : List ADTSort} {K 
     ∀ (T : Ty), knRF st cs ss K X T = true → erasedB T = true
   | .TypeParameter _, _ => rfl
   | .ADTType _ tps, h => by
-    simp only [knRF, Bool.and_eq_true] at h; simp only [erasedB, knRFs_erasedBs tps h.2]
+    simp only [knRF, Bool.and_eq_true] at h; simp only [erasedB, knRFs_erasedBs tps h.2.2]
   | .TupleType Ts, h => by
     simp only [knRF] at h; simp only [erasedB, knRFs_erasedBs Ts h]
   | .FunctionType Ts U, h => by
@@ -350,12 +393,12 @@ theorem knRF_erasedB {st : Bool} {cs : List Constructor} {ss : List ADTSort} {K 
     simp only [knRF, knFree, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · exact h.1.2
-    · simp only [erasedB, knRF_erasedB T h.2]
+    · simp only [erasedB, knRF_erasedB T h.2.2]
   | .MapType A V, h => by
     simp only [knRF, knFree, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · exact h.1.2
-    · simp only [erasedB, keyTy_erasedB h.1.1.1.1, knRF_erasedB V h.2, Bool.and_self]
+    · simp only [erasedB, keyTy_erasedB h.1.1.1, knRF_erasedB V h.2.2, Bool.and_self]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
@@ -381,7 +424,7 @@ theorem cmpK_dsubst {cs : List Constructor} {ss : List ADTSort} {σ : Id → Opt
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [cmpG, Bool.and_eq_true] at h
-    rw [dsubst_tpFree _ h.1.1.1 h.1.1.2]; simpa only [cmpK, Bool.and_eq_true] using ⟨h.1.2, h.2⟩
+    rw [dsubst_tpFree _ h.1.1 h.1.2]; simpa only [cmpK, Bool.and_eq_true] using h.2
 theorem cmpKs_dsubst {cs : List Constructor} {ss : List ADTSort} {σ : Id → Option Ty} :
     ∀ (Ts : List Ty), cmpGs cs ss Ts = true → cmpKs cs ss (Inox.TypeSubst.dsubsts σ Ts) = true
   | [], _ => rfl
@@ -402,7 +445,8 @@ types of `knR` without refinements, of a depth at most `m`, and it is of a depth
 and `m`. -/
 theorem knR_dsubst {σ : Id → Option Ty} {X : List Id} {m : Nat}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KnR st P U ∧ fdR P U ≤ m)
-    (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (F : Ty),
+    (hσe : ∀ x U, σ x = some U → erasedB U = true)
+    (hσk : ∀ x U, σ x = some U → foKeys (pCs P) (pSs P) U = true) : ∀ (F : Ty),
     knRF st (pCs P) (pSs P) (knRSorts st (pCs P) (pSs P)) X F = true →
       KnR st P (Inox.TypeSubst.dsubst σ F) ∧ fdR P (Inox.TypeSubst.dsubst σ F) ≤ fdR P F + m
   | .TypeParameter x, h => by
@@ -412,43 +456,55 @@ theorem knR_dsubst {σ : Id → Option Ty} {X : List Id} {m : Nat}
     exact ⟨h2, by simp only [fdR] at h3; omega⟩
   | .ADTType s tps, h => by
     simp only [knRF, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨a1, a2⟩ := knRs_dsubst hσ hσe tps h.2
+    obtain ⟨a1, a2⟩ := knRs_dsubst hσ hσe hσk tps h.2.2
+    have he := knRFs_erasedBs tps h.2.2
     simp only [Inox.TypeSubst.dsubst, KnR, knR, fdR, fnD, Bool.or_eq_true, Bool.and_eq_true,
       decide_eq_true_eq]
     refine ⟨.inr ⟨⟨⟨h.1.1, by rw [dsubsts_length]; exact h.1.2⟩,
-      erasedBs_dsubst hσe tps (knRFs_erasedBs tps h.2)⟩, a1⟩, by omega⟩
+      erasedBs_dsubst hσe tps he⟩, ?_, a1⟩, by omega⟩
+    refine List.all_eq_true.2 fun U hU => ?_
+    rw [dsubsts_eq_tsubsts tps he] at hU
+    obtain ⟨T, hT, rfl⟩ := mem_tsubsts hU
+    rw [← dsubst_eq_tsubst T (erasedBs_iff.1 he T hT)]
+    exact foKeys_dsubst hσk (erasedBs_iff.1 he T hT) (keyCTys_all.1 h.2.1 T hT)
   | .TupleType Ts, h => by
     simp only [knRF] at h
-    obtain ⟨a1, a2⟩ := knRs_dsubst hσ hσe Ts h
+    obtain ⟨a1, a2⟩ := knRs_dsubst hσ hσe hσk Ts h
     simp only [Inox.TypeSubst.dsubst, KnR, knR, fdR, fnD]
     exact ⟨a1, a2⟩
   | .FunctionType Ts U, h => by
     simp only [knRF, Bool.and_eq_true] at h
-    obtain ⟨a1, a2⟩ := knRs_dsubst hσ hσe Ts h.1
-    obtain ⟨b1, b2⟩ := knR_dsubst hσ hσe U h.2
+    obtain ⟨a1, a2⟩ := knRs_dsubst hσ hσe hσk Ts h.1
+    obtain ⟨b1, b2⟩ := knR_dsubst hσ hσe hσk U h.2
     simp only [Inox.TypeSubst.dsubst, KnR, knR, fdR, fnD, Bool.and_eq_true]
     exact ⟨⟨a1, b1⟩, by simp only [fdR] at *; omega⟩
   | .SetType T, h => by
     simp only [knRF, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨hst, h⟩
+    rcases h with h | ⟨hst, hkc, h⟩
     · have h' := h
       simp only [knFree, Bool.and_eq_true] at h'
       rw [dsubst_tpFree _ h'.1.1 h'.1.2]
       exact ⟨knR_of_kn _ h'.2, by omega⟩
-    · obtain ⟨b1, b2⟩ := knR_dsubst hσ hσe T h
+    · obtain ⟨b1, b2⟩ := knR_dsubst hσ hσe hσk T h
+      have hkc : foKeys (pCs P) (pSs P) (.SetType (Inox.TypeSubst.dsubst σ T)) = true := by
+        have := foKeys_dsubst hσk (knRF_erasedB T h) hkc
+        simpa only [foKeys, keyCTy] using this
       simp only [Inox.TypeSubst.dsubst, KnR, knR, fdR, fnD, Bool.or_eq_true, Bool.and_eq_true]
-      exact ⟨.inr ⟨hst, b1⟩, b2⟩
+      exact ⟨.inr ⟨⟨hst, hkc⟩, b1⟩, b2⟩
   | .MapType A V, h => by
     simp only [knRF, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨⟨⟨⟨hk, hkf⟩, hf⟩, hc⟩, h⟩
+    rcases h with h | ⟨⟨⟨hk, hf⟩, hc⟩, hkc, h⟩
     · have h' := h
       simp only [knFree, Bool.and_eq_true] at h'
       rw [dsubst_tpFree _ h'.1.1 h'.1.2]
       exact ⟨knR_of_kn _ h'.2, by omega⟩
-    · obtain ⟨b1, b2⟩ := knR_dsubst hσ hσe V h
+    · obtain ⟨b1, b2⟩ := knR_dsubst hσ hσe hσk V h
+      have hkc := foKeys_dsubst (T := .MapType A V) hσk
+        (by simp only [erasedB, keyTy_erasedB hk, knRF_erasedB V h, Bool.and_self]) hkc
+      simp only [Inox.TypeSubst.dsubst, dsubst_tpFree _ hf (keyTy_erasedB hk)] at hkc
       simp only [Inox.TypeSubst.dsubst, dsubst_tpFree _ hf (keyTy_erasedB hk), KnR, knR, fdR, fnD, Bool.or_eq_true,
         Bool.and_eq_true]
-      exact ⟨.inr ⟨⟨⟨hk, hkf⟩, cmpK_dsubst V hc⟩, b1⟩, b2⟩
+      exact ⟨.inr ⟨⟨⟨hk, hkc⟩, cmpK_dsubst V hc⟩, b1⟩, b2⟩
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
@@ -458,7 +514,8 @@ theorem knR_dsubst {σ : Id → Option Ty} {X : List Id} {m : Nat}
     exact ⟨knR_of_kn _ h.2, by omega⟩
 theorem knRs_dsubst {σ : Id → Option Ty} {X : List Id} {m : Nat}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KnR st P U ∧ fdR P U ≤ m)
-    (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (Ts : List Ty),
+    (hσe : ∀ x U, σ x = some U → erasedB U = true)
+    (hσk : ∀ x U, σ x = some U → foKeys (pCs P) (pSs P) U = true) : ∀ (Ts : List Ty),
     knRFs st (pCs P) (pSs P) (knRSorts st (pCs P) (pSs P)) X Ts = true →
       knRs st (pCs P) (pSs P) (Inox.TypeSubst.dsubsts σ Ts) = true ∧
         fnDs (fnDepths (pCs P) (pSs P)) (Inox.TypeSubst.dsubsts σ Ts) ≤
@@ -466,8 +523,8 @@ theorem knRs_dsubst {σ : Id → Option Ty} {X : List Id} {m : Nat}
   | [], _ => by simp [Inox.TypeSubst.dsubsts, knRs, fnDs]
   | T :: Ts, h => by
     simp only [knRFs, Bool.and_eq_true] at h
-    obtain ⟨a1, a2⟩ := knR_dsubst hσ hσe T h.1
-    obtain ⟨b1, b2⟩ := knRs_dsubst hσ hσe Ts h.2
+    obtain ⟨a1, a2⟩ := knR_dsubst hσ hσe hσk T h.1
+    obtain ⟨b1, b2⟩ := knRs_dsubst hσ hσe hσk Ts h.2
     simp only [Inox.TypeSubst.dsubsts, knRs, fnDs, Bool.and_eq_true]
     exact ⟨⟨a1, b1⟩, by simp only [fdR] at *; omega⟩
 end
@@ -530,10 +587,11 @@ theorem le_fdMax {P : Program} {σ : Id → Option Ty} {U : Ty} : ∀ {X : List 
 /-- `knR_dsubst` without the depths. -/
 theorem knR_dsubst_of {P : Program} {st : Bool} {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KnR st P U)
-    (hσe : ∀ x U, σ x = some U → erasedB U = true) {F : Ty}
+    (hσe : ∀ x U, σ x = some U → erasedB U = true)
+    (hσk : ∀ x U, σ x = some U → foKeys (pCs P) (pSs P) U = true) {F : Ty}
     (h : knRF st (pCs P) (pSs P) (knRSorts st (pCs P) (pSs P)) X F = true) :
     KnR st P (Inox.TypeSubst.dsubst σ F) :=
   (knR_dsubst (m := fdMax P σ X) (fun x hx => let ⟨U, h1, h2⟩ := hσ x hx;
-    ⟨U, h1, h2, le_fdMax hx h1⟩) hσe F h).1
+    ⟨U, h1, h2, le_fdMax hx h1⟩) hσe hσk F h).1
 
 end Inox.Joined
