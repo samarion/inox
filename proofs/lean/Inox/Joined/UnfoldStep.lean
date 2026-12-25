@@ -77,18 +77,25 @@ theorem lookup_bind_in {ids : List Id} {us : List Value} {bs : List Binding} (vs
         · next hxy => exact ih hb ((List.mem_cons.1 hx).resolve_left hxy)
       all_goals cases h
 
+/-- The evaluation with any assignment of truth to the assumptions that reads only the free variables of
+these reads only those of the expression. -/
+theorem feval_localA {A : Asm} (hA : Inox.FLocal.ALocal A) {e : Expr} {tys : List TypeBinding} {v1 v2 : List Binding}
+    (h : Inox.Local.Agree e v1 v2) (n : Int) :
+    fevalA A noGraph O P n (.Env tys v1) e = fevalA A noGraph O P n (.Env tys v2) e :=
+  (Inox.FLocal.flocal_all hA _).1 e (Nat.lt_succ_self _) n tys v1 v2 h
+
 /-- Lets of parameters for arguments evaluate the arguments from left to right, and then the body
 where the parameters have their values. -/
-theorem letArgs_eval {k : Int} {tys : List TypeBinding} {vs : List Binding} {b : Expr} :
+theorem letArgs_eval {A : Asm} (hA : Inox.FLocal.ALocal A) {k : Int} {tys : List TypeBinding} {vs : List Binding} {b : Expr} :
     ∀ {ids : List Id} {args : List Expr} {vs' : List Binding}, argsApart ids args = true →
       (∀ a ∈ args, Inox.Local.Agree a vs vs') →
-      match feval_list noGraph O P k (.Env tys vs) args with
+      match feval_listA A noGraph O P k (.Env tys vs) args with
       | .Ok xs => ∃ bs vs'', bind_all ids xs = .Ok bs ∧
           (∀ z, lookup_var vs'' z = lookup_var (append_env bs vs') z) ∧
-          feval noGraph O P k (.Env tys vs') (letArgs ids args b) =
-            feval noGraph O P k (.Env tys vs'') b
-      | .Stuck => feval noGraph O P k (.Env tys vs') (letArgs ids args b) = .Stuck
-      | .OutOfFuel => feval noGraph O P k (.Env tys vs') (letArgs ids args b) = .OutOfFuel
+          fevalA A noGraph O P k (.Env tys vs') (letArgs ids args b) =
+            fevalA A noGraph O P k (.Env tys vs'') b
+      | .Stuck => fevalA A noGraph O P k (.Env tys vs') (letArgs ids args b) = .Stuck
+      | .OutOfFuel => fevalA A noGraph O P k (.Env tys vs') (letArgs ids args b) = .OutOfFuel
   | [], [], vs', _, _ => by
     simp only [feval_listA]
     exact ⟨[], vs', rfl, fun _ => rfl, rfl⟩
@@ -97,19 +104,19 @@ theorem letArgs_eval {k : Int} {tys : List TypeBinding} {vs : List Binding} {b :
     simp only [argsApart, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
     obtain ⟨⟨hx, hfree⟩, h⟩ := h
     simp only [feval_listA, letArgs, fevalA]
-    rw [Inox.FLocal.feval_local (ha a (.head _)) k]
-    cases hv : feval noGraph O P k (.Env tys vs') a with
+    rw [feval_localA hA (ha a (.head _)) k]
+    cases hv : fevalA A noGraph O P k (.Env tys vs') a with
     | Stuck => rfl
     | OutOfFuel => rfl
     | Ok v =>
-      have ih := letArgs_eval (k := k) (tys := tys) (vs := vs) (b := b) (vs' := .Binding x v :: vs') h
+      have ih := letArgs_eval hA (k := k) (tys := tys) (vs := vs) (b := b) (vs' := .Binding x v :: vs') h
         fun c hc z hz => by
           have hzx : z ≠ x := fun e => by subst e; rw [hfree c hc] at hz; cases hz
           simp only [lookup_var, hzx, dite_false]
           exact ha c (.tail _ hc) z hz
       simp only [env_bind]
       revert ih
-      cases feval_list noGraph O P k (.Env tys vs) args with
+      cases feval_listA A noGraph O P k (.Env tys vs) args with
       | Stuck => exact id
       | OutOfFuel => exact id
       | Ok xs =>
@@ -129,12 +136,12 @@ theorem letArgs_eval {k : Int} {tys : List TypeBinding} {vs : List Binding} {b :
             simp only [lookup_var, hzx, dite_false]
 
 /-- The body of a function reads only its parameters. -/
-theorem unfold_env {ids : List Id} {xs : List Value} {bs vs vs'' : List Binding} {body : Expr}
+theorem unfold_env {A : Asm} (hA : Inox.FLocal.ALocal A) {ids : List Id} {xs : List Value} {bs vs vs'' : List Binding} {body : Expr}
     {tys : List TypeBinding} {m : Int} (hbs : bind_all ids xs = .Ok bs)
     (hz : ∀ z, lookup_var vs'' z = lookup_var (append_env bs vs) z)
     (hb : ((fvE body).all fun x => ids.contains x) = true) :
-    feval noGraph O P m (.Env tys vs'') body = feval noGraph O P m (.Env tys bs) body :=
-  Inox.FLocal.feval_local (v1 := vs'') (v2 := bs) (fun z hz' => by
+    fevalA A noGraph O P m (.Env tys vs'') body = fevalA A noGraph O P m (.Env tys bs) body :=
+  feval_localA hA (v1 := vs'') (v2 := bs) (fun z hz' => by
     rw [hz z]
     have hi : z ∈ ids := by
       have := List.all_eq_true.1 hb z (fvE_sound body hz')
@@ -143,9 +150,9 @@ theorem unfold_env {ids : List Id} {xs : List Value} {bs vs vs'' : List Binding}
     simpa [append_env_list] using this) m
 
 /-- The call and the body under lets of the parameters have the same results. -/
-theorem unfoldCheck_keeps (hO : O.Sound) {t t' : Expr}
+theorem unfoldCheck_keeps (hO : O.Sound) {A : Asm} (hA : Inox.FLocal.ALocal A) {t t' : Expr}
     (h : unfoldCheck (pFs P) t t' = true) (vs : List Binding) (m : Int) :
-    Le (feval noGraph O P m (.Env [] vs) t) (feval noGraph O P m (.Env [] vs) t') := by
+    Le (fevalA A noGraph O P m (.Env [] vs) t) (fevalA A noGraph O P m (.Env [] vs) t') := by
   unfold unfoldCheck at h
   split at h
   · next f args =>
@@ -154,11 +161,11 @@ theorem unfoldCheck_keeps (hO : O.Sound) {t t' : Expr}
       rw [Bool.and_eq_true, Bool.and_eq_true] at h
       obtain ⟨⟨ha, hb⟩, he⟩ := h
       obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he
-      have hl := letArgs_eval (O := O) (P := P) (k := m) (tys := []) (vs := vs) (b := body) (vs' := vs)
+      have hl := letArgs_eval hA (O := O) (P := P) (k := m) (tys := []) (vs := vs) (b := body) (vs' := vs)
         ha fun _ _ _ _ => rfl
       simp only [fevalA]
       revert hl
-      cases feval_list noGraph O P m (.Env [] vs) args with
+      cases feval_listA A noGraph O P m (.Env [] vs) args with
       | Stuck => intro hl; rw [hl]; exact Le.refl _
       | OutOfFuel => intro hl; rw [hl]; exact Le.refl _
       | Ok xs =>
@@ -171,16 +178,16 @@ theorem unfoldCheck_keeps (hO : O.Sound) {t t' : Expr}
         split
         · exact .inl rfl
         · simp only [hf, hbs, bind_types]
-          have := Inox.FMono.feval_mono_all (A := asmC noGraph O (.Program fs cs ss is eqs ft)) (G := noGraph)
+          have := Inox.FMono.feval_mono_all (A := A) (G := noGraph)
             (P := .Program fs cs ss is eqs ft) hO (show m - 1 ≤ m by omega) body (.Env [] bs)
-          rwa [unfold_env hbs hz hb]
+          rwa [unfold_env hA hbs hz hb]
     · cases h
   · cases h
 
 /-- The call has the results of the body under lets of the parameters. -/
-theorem unfoldCheck_back (hO : O.Sound) {t t' : Expr} (h : unfoldCheck (pFs P) t t' = true)
+theorem unfoldCheck_back (hO : O.Sound) {A : Asm} (hA : Inox.FLocal.ALocal A) {t t' : Expr} (h : unfoldCheck (pFs P) t t' = true)
     (vs : List Binding) (m : Int) (hm : 0 ≤ m) :
-    Le (feval noGraph O P m (.Env [] vs) t') (feval noGraph O P (m + 1) (.Env [] vs) t) := by
+    Le (fevalA A noGraph O P m (.Env [] vs) t') (fevalA A noGraph O P (m + 1) (.Env [] vs) t) := by
   unfold unfoldCheck at h
   split at h
   · next f args =>
@@ -189,14 +196,14 @@ theorem unfoldCheck_back (hO : O.Sound) {t t' : Expr} (h : unfoldCheck (pFs P) t
       rw [Bool.and_eq_true, Bool.and_eq_true] at h
       obtain ⟨⟨ha, hb⟩, he⟩ := h
       obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he
-      have hl := letArgs_eval (O := O) (P := P) (k := m) (tys := []) (vs := vs) (b := body) (vs' := vs)
+      have hl := letArgs_eval hA (O := O) (P := P) (k := m) (tys := []) (vs := vs) (b := body) (vs' := vs)
         ha fun _ _ _ _ => rfl
-      have hs : Le (feval_list noGraph O P m (.Env [] vs) args)
-          (feval_list noGraph O P (m + 1) (.Env [] vs) args) :=
+      have hs : Le (feval_listA A noGraph O P m (.Env [] vs) args)
+          (feval_listA A noGraph O P (m + 1) (.Env [] vs) args) :=
         Inox.FMono.le_list fun e _ => Inox.FMono.feval_mono_all hO (by omega) e _
       simp only [fevalA]
       revert hl hs
-      cases feval_list noGraph O P m (.Env [] vs) args with
+      cases feval_listA A noGraph O P m (.Env [] vs) args with
       | Stuck => intro hl hs; rw [hl, hs.stuck rfl]; exact Le.refl _
       | OutOfFuel => intro hl hs; rw [hl]; exact .inl rfl
       | Ok xs =>
@@ -209,7 +216,7 @@ theorem unfoldCheck_back (hO : O.Sound) {t t' : Expr} (h : unfoldCheck (pFs P) t
         split
         · omega
         · simp only [hf, hbs, bind_types, Int.add_sub_cancel]
-          rw [unfold_env hbs hz hb]
+          rw [unfold_env hA hbs hz hb]
           exact Le.refl _
     · cases h
   · cases h

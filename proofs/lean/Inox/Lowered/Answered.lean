@@ -138,6 +138,16 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
     ⟨h1, h2, gg, ansGraph_some hA h3, h4⟩
   read := h.read
   selRead := h.selRead
-  qty := h.qty
+  qty T T' k g hq :=
+    let up : ∀ {w bb}, GuardVal G g w bb → GuardVal (ansGraph Gs G O Ps P S C Cd CT A) g w bb := fun h => by
+      cases g with
+      | none => exact h
+      | some g => exact let ⟨gg, h1, h2⟩ := h; ⟨gg, ansGraph_some hA h1, h2⟩
+    let ⟨h1, h2⟩ := h.qty T T' k g hq
+    ⟨h1, fun E T0 hr => ⟨fun E' w hw =>
+      let ⟨bb, hg, h3⟩ := (h2 E T0 hr).1 E' w hw
+      ⟨bb, up hg, h3⟩, fun u hu =>
+      let ⟨w, h3, hg, h4⟩ := (h2 E T0 hr).2 u hu
+      ⟨w, h3, up hg, h4⟩⟩⟩
 
 end Inox.Lowered

@@ -31,7 +31,7 @@ namespace Inox.Certify
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
 
 /-- The term `t` with the selections of fields of constructions as the fields (`selR`), in the arguments
-of applications and in the sides of equalities too. -/
+of applications, of the operators of arithmetic and of the connectives too. -/
 def selIn : SmtTerm → SmtTerm
   | .Apply (.DtSel s d i j) x => selR (.Apply (.DtSel s d i j) (selIn x))
   | .Apply (.DtTester s d i) x => .Apply (.DtTester s d i) (selIn x)
@@ -40,6 +40,19 @@ def selIn : SmtTerm → SmtTerm
     | _ => .Apply (.Apply g y) (selIn x)
   | .Apply f x => .Apply f (selIn x)
   | .eq a b => .eq (selIn a) (selIn b)
+  | .not a => .not (selIn a)
+  | .uneg a => .uneg (selIn a)
+  | .and a b => .and (selIn a) (selIn b)
+  | .or a b => .or (selIn a) (selIn b)
+  | .imp a b => .imp (selIn a) (selIn b)
+  | .plus a b => .plus (selIn a) (selIn b)
+  | .neg a b => .neg (selIn a) (selIn b)
+  | .mult a b => .mult (selIn a) (selIn b)
+  | .lt a b => .lt (selIn a) (selIn b)
+  | .leq a b => .leq (selIn a) (selIn b)
+  | .gt a b => .gt (selIn a) (selIn b)
+  | .geq a b => .geq (selIn a) (selIn b)
+  | .ite c a b => .ite (selIn c) (selIn a) (selIn b)
   | t => t
 
 /-- The normal form of `t`, by the definitions of `p` and the fields of constructions. -/
@@ -93,7 +106,20 @@ theorem eval_selIn (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (t : Smt
       | exact absurd rfl (h3 _ _)
       | simp only [__smtx_model_eval, ih]
   | case6 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
-  | case7 => rfl
+  | case7 a ih => simp only [__smtx_model_eval, ih]
+  | case8 a ih => simp only [__smtx_model_eval, ih]
+  | case9 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case10 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case11 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case12 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case13 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case14 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case15 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case16 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case17 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case18 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case19 c a b ih1 ih2 ih3 => simp only [__smtx_model_eval, ih1, ih2, ih3]
+  | case20 => rfl
 
 /-- The normal form of a term has its value. -/
 theorem eval_normSel [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}

@@ -2,6 +2,7 @@
 module
 
 public import Inox.LamBodies
+public import Inox.Joined.EqStep
 public import Inox.Joined.LamBeta
 public import Inox.Joined.LamTR
 public import Inox.Joined.Names
@@ -44,17 +45,6 @@ open Inox.Semantics Inox.Simplified Inox.Closures Inox.Lowered
 
 /-! ## The steps in the body of a lambda -/
 
-/-- The operand of `e` at the position `i`, also those that `subAt` doesn't give. -/
-def operandAt (i : Nat) (e : Expr) : Option Expr :=
-  (subAt [i] e).orElse fun _ => match i, e with
-    | i + 1, .FunctionInvocation _ _ es | i + 2, .Application _ es | i + 1, .Tuple es
-    | i + 1, .PropAnd es | i + 1, .PropOr es => es[i]?
-    | 1, .PropNot a | 1, .TupleSelect a _ | 1, .PropImplies a _ | 1, .PropEquals a _
-    | 1, .ExtEquals a _ | 1, .PropAssume a _ | 1, .PropIf a _ _ => some a
-    | 2, .PropImplies _ a | 2, .PropEquals _ a | 2, .ExtEquals _ a | 2, .PropAssume _ a
-    | 2, .PropIf _ a _ | 3, .PropIf _ _ a => some a
-    | _, _ => none
-
 /-- The position in `letsE ds b` that the position `p` of `e` is, if it is in the body `b` of a
 lambda of the parameters `ps` or in the value of a variable of `ds`: `ks` are the variables of `ds`,
 and `acc` is the position so far. -/
@@ -77,11 +67,6 @@ def relPos (ks ps : List Id) : List Nat → Expr → Option (List Nat) → Optio
       | none => acc
 termination_by p => p.length
 
-/-- The types whose values are the same where they are the same up to the bodies of the function
-values in them (`vr_same`): they hold no functions and no propositions. -/
-def sameValTy (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  ctxTy fns cs ss T && compTy (compSorts cs ss) (erase T)
-
 /-- `e` after the step `s` at any position of it (`stepAt`), where its variables have values of the
 types `Γ` and those of `e` are of a type of `sameValTy`. -/
 def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
@@ -103,12 +88,6 @@ the variable. -/
 def lamBodyStep (R : InputRead) (Γ : List (Id × Ty)) (x : Bool) (e : Expr) (s : Step) : Expr :=
   (((lamBodyStep? R x e s).or (if s.result matches .BooleanLiteral _ then
     lamBodyStep? R x e { s with rule := "expand" } else none)).or (lamStepAt R Γ e s)).getD e
-
-/-- The term at the position `p` of `e`, with the positions of the steps. -/
-def partAt : List Nat → Expr → Option Expr
-  | [], e => some e
-  | 1 :: 0 :: 1 :: p, .Let _ v _ => partAt p v
-  | i :: p, e => (operandAt i e).bind (partAt p)
 
 /-- `e` after the step `s` at any position of it, if the step back gives `e` (`lamStepAt`): wherever
 the result has a value, `e` has it. -/
@@ -139,7 +118,7 @@ def lamBodySteps (R : InputRead) (step : Expr → Step → Expr) (ks ps : List I
   | s0 :: ss, e, b =>
     let s := renameStep e s0
     lamBodySteps R step ks ps ss
-      ((stepXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx [] e s0).getD e)
+      ((stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx [] e s0).getD e)
       (match relPos ks ps s.pos e none with
         | some p => step b { s with pos := p }
         | none => b)
@@ -239,23 +218,6 @@ def RunTo (O : Oracle) (P : Program) (E : Env → Prop) (x : Bool) (b b' : Expr)
     ∃ m v', feval noGraph O P m env b' = .Ok v' ∧ (v' = v ∨ x = true ∧ Ext O P false v v')
 
 section
-variable {O : Oracle} {P : Program} {S : Prop}
-
-/-- Values of a type of `sameValTy` that are the same up to the bodies of function values are the
-same. -/
-theorem sameValTy_same {T : Ty} (hT : sameValTy (progFuns P) (pCs P) (pSs P) T = true) {v w : Value}
-    (h : Follow.VR O P S v w) (hw : TCW O P (erase T) w) : v = w := by
-  simp only [sameValTy, ctxTy, Bool.and_eq_true, Bool.or_eq_true] at hT
-  obtain ⟨hT, hc⟩ := hT
-  rcases hT with hT | ⟨⟨hF, hT⟩, hQ⟩
-  · exact vr_same (tcvTy_parts _).comp (fun _ _ h => by simp [compTy] at h)
-      (fun _ _ _ h => by simp [compTy] at h) hw ⟨hT, hc⟩ h
-  · exact vr_same (hasTy_parts (hasTyFieldsB_ok hF)).comp (fun _ _ h => by simp [compTy] at h)
-      (fun _ _ _ h => by simp [compTy] at h) hw ⟨⟨by rw [hasTyOk_erase]; exact hT, eqCovFs_ok hQ⟩, hc⟩ h
-
-end
-
-section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {E : Env → Prop}
 
 theorem runTo_refl {x : Bool} {b : Expr} : RunTo O P E x b b :=
@@ -329,24 +291,6 @@ theorem lamBodyStep_runTo (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hT
         · exact lamBodyStep?_runTo hO hRsp hTW h
         · cases h
     · exact lamStepAt_runTo hO hG h
-
-/-- A variable of a let has the result of the value of the let. -/
-theorem expandCheck_equiv {As : Asm} {Fs : List Fact} {t t' : Expr}
-    (h : expandCheck Fs t t' = true) : Equiv (A := As) O P Fs t t' := by
-  intro fuel env hF
-  have ht : ∃ v, fevalA As noGraph O P fuel env t = .Ok v := by
-    unfold expandCheck at h
-    split at h
-    · obtain ⟨f, hf, hm⟩ := List.any_eq_true.mp h
-      split at hm
-      · simp only [Bool.and_eq_true, beq_iff_eq] at hm
-        obtain ⟨rfl, -⟩ := hm
-        obtain ⟨u, hu, -⟩ := hF _ hf
-        exact ⟨u, by simp only [fevalA, hu]⟩
-      · cases hm
-    · cases h
-  obtain ⟨v, hv⟩ := ht
-  rw [hv, expandCheck_refines h fuel env v hF hv]
 
 theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead}
     (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (e : Expr) (s : Step) :

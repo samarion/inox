@@ -823,8 +823,8 @@ that hold them, may decide a constraint against the input (`InputRead.extFalse`,
 
 - Two functions differ (`differ`) where one has a value at an argument that the other doesn't have
   there, or both have values that differ. The arguments that are tried are a few values of the types
-  of the parameters (`samples`): integers around the literals of the two bodies, Booleans, constant
-  functions, and constructions of these. The results may be functions or data in turn.
+  of the parameters (`samples`): integers, reals and bit-vectors around the literals of the two bodies,
+  Booleans, short strings, constant functions, and tuples and constructions of these. The results may be functions or data in turn.
 - Two functions are equal (`alike`) where their results are, whatever their arguments are, or where
   they are the same up to the names of their parameters, once the scalars that they capture are their
   values, and have results of a first-order type.
@@ -834,6 +834,20 @@ that hold them, may decide a constraint against the input (`InputRead.extFalse`,
 `extDec` decides a constraint by these under any connectives, and `extDec_sound` states that the
 constraint has no other truth. A difference that shows only at an argument that isn't tried, or an
 equality that takes reasoning about the bodies, isn't found.
+
+A step of a simplification that makes a proposition `true` or `false` holds too where `extDec` finds the
+proposition to be this literal (`InputRead.stepEv`, `stepEv_refines` of [`Joined/Read.lean`](../Inox/Joined/Read.lean)),
+also inside of a constraint that the rest of it doesn't decide.
+
+So does a step of an equality between function values, or tuples and data that hold them, that changes the
+body of a lambda and keeps its results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)),
+also in the lambdas inside of it. An operand may also become the lambda that it evaluates to, as `add(1)`
+becomes `x => x + 1` where `add(k)` is `x => x + k` (`lamTo` of
+[`Joined/ExtCall.lean`](../Inox/Joined/ExtCall.lean)). These steps rest on `ext_same` of
+[`Joined/ExtSame.lean`](../Inox/Joined/ExtSame.lean): values that are the same up to the results of the
+functions that they hold, however deep, are equal alike, whatever the types of these functions' arguments
+are. So does a step that finds an operand equal to itself up to the names of the parameters of its lambdas
+(`sameOperands`).
 
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
@@ -847,7 +861,7 @@ rules:
 | `select` | The selection of a field of a construction is the argument of the field, and that of a component of a tuple that is constructed is the component. |
 | `bind` | A let of a subterm that the term always evaluates, to a variable that it doesn't mention. |
 | `expand` | A variable is the value of its let. |
-| `arith` | A product with a factor `0` is `0`, a sum with an operand `0` is the other, and an equality with itself is `true`, of an expression of a primitive type, or of a variable of a datatype or of a type of tuples whose fields or components have no function values (`noFnTy`). |
+| `arith` | A product with a factor `0` is `0`, a sum with an operand `0` is the other, terms of integers that are the same polynomial of the terms inside of them are equal however these are grouped (`Steps.Poly.polyCheck`), and an equality with itself is `true`, of an expression of a primitive type, or of a variable of a datatype or of a type of tuples whose fields or components have no function values (`noFnTy`). |
 | `evaluate` | A ground term of literals, arithmetic, comparisons, conditionals, concatenations of strings and operations on floating-point numbers is its value. Two lambdas of an integer are different where their bodies are different values at an integer, and equal where their bodies are the same up to the names of their parameters. |
 | `eta` | The construction of the fields of a variable of a datatype is the variable. |
 | `tuple` | The tuple of the components of a variable of a type of tuples, in their order, is the variable (`tupleEtaCheck`). |

@@ -491,6 +491,10 @@ structure Link where
   integers nor function variables of `ψ`, for each lambda: the lambda of the body of a function with
   type parameters has one name for each instance, at which its variables have other types -/
   lt : List ((Id × Id) × Ty) := []
+  /-- the variables of tuples that the lambdas of `lf` capture that Logos passes as values of a datatype
+  of one constructor, as it encodes tuples, with that constructor: parameters of the functions of the
+  kinds of `LK.tupd` -/
+  ltd : List (Id × Id) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
   of these function values: arguments of these types are lowered to the closures that apply their
@@ -609,8 +613,8 @@ captures, with the code of the closure in the environment of these values, as fo
   variables are variables of the input that the values of the parts are given to (`PartAt`) -/
   parts : List PartDef := []
   /-- the types of the quantifiers in the bodies of functions, with the type of the parameters of those of
-  the query and the kind of their values (`Link.qtyOk`) -/
-  qe : List (Ty × Ty × LK) := []
+  the query, the kind of their values and the typing symbol that guards these, if any (`Link.qtyOk`) -/
+  qe : List (Ty × Ty × LK × Option Id) := []
   /-- under partial functions, the lowering takes the values of local definitions, and the arguments of
   calls of functions that it writes the bodies of, that may fail or run out of fuel, where it leaves
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
@@ -713,6 +717,14 @@ def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
 /-- A quantifier of the query quantifies over the function values of the erased type `T`, where some
 integers are the code of none (`Link.jf`). -/
 def Link.jfTy (L : Link) (T : Ty) : Bool := L.jf.any (tyEq 100 · T)
+
+/-- The kind `k` of a tuple as Logos passes it where it encodes it as a value of a datatype of one
+constructor `c`. -/
+def tdK : Option Id → LK → LK
+  | some c, .tuple ks => .tupd c ks
+  | _, k => k
+
+@[simp] theorem tdK_none (k : LK) : tdK none k = k := by cases k <;> rfl
 
 /-- The kinds of the parameters of the function `f` of the input, `ks`, where `fpk` gives those of
 its parameters of function values. -/
@@ -2444,12 +2456,14 @@ def Link.dataSortsOk (L : Link) (R : InputRead) (S : List Id) : Bool :=
     | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome
 
 /-- The instances of the sorts of the input whose values may hold function values, in their fields or in
-those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. None are where
-the input has quotients, whose values are lowered to representatives (`Quots`), which the kinds of these
-sorts don't read. -/
+those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. Where the input
+has quotients, whose values are lowered to representatives (`Quots`), there are none unless some constructor
+has a field of a function type; the first-order check then takes no variables of these instances
+(`Link.noFnVarTy`). -/
 def Link.fnSorts (L : Link) (R : InputRead) : List Id :=
   let S := L.dataSorts R
-  if L.quots.isNone && L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
+  if (L.quots.isNone || R.ctors.any fun | .Constructor _ _ fs => fs.any fun | .Param _ T => isArrow T) &&
+    L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
 
 /-- `fnSortOk` holds of the sorts of `fnSorts`. -/
 theorem fnSorts_ok (L : Link) (R : InputRead) :
@@ -2463,6 +2477,19 @@ theorem fnSorts_ok (L : Link) (R : InputRead) :
 /-- The instance `i` of a sort of the input is not one of `dataSorts` but has fields of function values, or
 of such instances: it is one of `fnSorts`. -/
 def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool := (L.fnSorts R).contains i
+
+/-- The type `T` of a variable is that of no instance of `fnSorts`. -/
+def Link.noFnVarTy (L : Link) (R : InputRead) : Ty → Bool
+  | .ADTType s Us => !(L.fnSorts R).any fun i => L.instIs R i s Us
+  | _ => true
+
+/-- A variable of a type of `noFnVarTy` is of no instance of `fnSorts`. -/
+theorem noFnVarTy_fnSort {L : Link} {R : InputRead} {s : Id} {Us : List Ty} {i : Id}
+    (h : L.noFnVarTy R (.ADTType s Us) = true) (hi : L.instIs R i s Us = true) : L.fnSort R i = false := by
+  simp only [Link.noFnVarTy, Bool.not_eq_true', List.any_eq_false] at h
+  cases hf : L.fnSort R i with
+  | false => rfl
+  | true => exact absurd hi (h i (List.contains_iff_mem.mp hf))
 
 theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i = true) :
     L.dataSortsOk R (L.dataSorts R) = true := by
@@ -2884,7 +2911,8 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
       if knownK k || !(fnInside T || atData T || holdsRich T || L.quots.isSome) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
-    ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
+    -- the propositions that a predicate gives are of the kind of any value
+    ((ks.zip pts).map fun (k, T) => atTy k T, if R.props.contains (L.fn f) then k else atTy k ret)
   | _ => (ks, k)
 
 theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
@@ -3590,7 +3618,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g => match L.fnT.lookup g with
       | some n => .fn g n
       | none => .code g
-    | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)
+    | none => tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))
   -- next to quotients, the graph of the input answers the applications of the function values, and of the
   -- closures of the lambdas that the query may name by codes
   betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e
@@ -3620,14 +3648,6 @@ theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : 
   absf c θ := by simp only [Link.sig, h]
   reads f s := by simp only [Link.sig, h]
   selReads f s := by simp only [Link.sig, h]
-
-/-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
-and captures the variables of `Link.la`, as that of the constant does. -/
-def lrNamed (L : Link) : Id × List Param × Expr → Bool
-  | (c, ps, b) => match L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c) with
-    | some (ps0, b0, _) => Inox.Alpha.lamAlpha ps b ps0 b0 &&
-      ((L.la.lookup c).getD []).all fun p => occurs_free p.1 (.Lambda ps0 b0)
-    | none => false
 
 /-- The applications that `Link.sig` lowers to calls of a graph `g` that is none of `Link.na`. -/
 theorem sig_apps {L : Link} {R : InputRead} {g : Id} (h : L.na.contains g = false) :
@@ -3856,11 +3876,13 @@ def Link.innerTy (L : Link) (R : InputRead) (T' T : Ty) : Bool :=
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
 have function values inside, type-checked closures (`InputRead.clTy`) of the functions that the link
 types (`Link.innerTy`), and those of dependent tuples. Where the classes go by results (`Link.qt`), the
-types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
+types are ones whose values are of the classes: without function values inside, of `toldTy`, or whose function
+values inside Inox types (`Link.kfIn`, `InputRead.innerOk`). -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
       foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T ||
+      L.kfIn R && R.innerOk T && perTy (defsProg R.funs R.ctors R.sorts) (erase T))
   then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the

@@ -253,6 +253,11 @@ those that a clause names by a call of the function that lifts them (`lamNamesOf
 `(* a (* b 1))`, which the comparison takes into account (`unitT`,
 [`Rules/Units.lean`](../Inox/Rules/Units.lean)).
 
+**Lambdas that only apply a function.** `x => g(x)`, where the lambda captures `g`, has the results of `g` and
+fails where `g` does, so the two have one code (`LamSrc.etas_eq`,
+[`Certify/LamEta.lean`](../Inox/Certify/LamEta.lean)), whatever the program compares functions by. The body may be
+such an application only once simplified.
+
 **Functions that return function values.** The applications of the codes that a dispatcher returns are
 those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth
 of currying. Inox types such a result where it types the function value and its arguments

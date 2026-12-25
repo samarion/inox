@@ -357,12 +357,13 @@ theorem lowerForall_lowers {n : Nat} {Γ : Id → Option (Expr × LK)} {ps : Lis
     Lowers S Γ (.Forall ps b) q .any := by
   unfold lowerForall at h
   split at h
-  · next ks hks =>
+  · next ks gs hks =>
     obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
     split at hks
     · cases hks
     next hl =>
-    exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ h => lower_lowers n h) hb')
+    exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2.1
+      (quantKs_spec hks).2.2 (atK_lowers (fun _ _ h => lower_lowers n h) hb')
   · cases h
 
 private theorem lowerBool_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}

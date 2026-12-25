@@ -261,7 +261,7 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
     exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
 /-- The constraints of `R` hold after the steps of `steppedOf` too, in a solution. -/
-theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {q : Expr} (hq : q ∈ R.query) :
     ∃ n, ftruth noGraph O R.program n (.Env [] bs) (R.steppedOf q) = .Ok true := by
@@ -277,7 +277,7 @@ theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAd
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
-        R.ctx R.varFacts _ q
+        (stepEv_refines hO hEC hRsp R hTW (stepGt_sub hO hTW)) R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) hn
@@ -286,7 +286,7 @@ theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAd
 
 /-- Every solution of `R` extends to one of the input where a variable names a lambda of
 `namedCheck`: the variable has the closure of the lambda. -/
-theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+theorem inputSolution_nameLam (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLam}
     (hd : namedCheck R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     ∃ v cs, InputSolution O (R.nameLam d) (vs ++ [v]) ∧
@@ -303,7 +303,7 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     (.cons ⟨fun hf => by simp [isFnTy] at hf, ht⟩ .nil) hfr hbs
   refine ⟨v, _, ⟨hvs, _, hbs', fun q hq => ?_⟩, hbs'⟩
   obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
-  obtain ⟨n, hn⟩ := stepped_hold hO hRsp hTW h hbs hq0
+  obtain ⟨n, hn⟩ := stepped_hold hO hEC hRsp hTW h hbs hq0
   have hN : d.naming.Holds noGraph O R.program [] (bs ++ zipBinds [d.x] [v]) :=
     ⟨v, by
         show lookup_var _ d.x = _
@@ -359,7 +359,7 @@ theorem nameLams_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (
 /-- `R` has no solution, whatever the interpretations of its uninterpreted functions, where the input
 with variables in the place of the lambdas of `namedsCheck` has none. The function values of the first `n`
 variables of `R` are of `CallsTyped`. -/
-theorem no_solution_nameLams (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat} :
+theorem no_solution_nameLams (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat} :
     ∀ (ds : List NamedLam) {R : InputRead}, namedsCheck R ds = true → n ≤ R.vars.length →
       (∀ (is : List Interpretation), InterpsOk O { R.nameLams ds with interps := is } →
         KeepsAdmitted O ({ R.nameLams ds with interps := is } : InputRead).program →
@@ -375,10 +375,10 @@ theorem no_solution_nameLams (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.
   | d :: ds, R, hd, hn, h => fun is hit hKA vs hcalls hs => by
     simp only [namedsCheck, Bool.and_eq_true] at hd
     obtain ⟨-, bs, hbs, -⟩ := id hs
-    obtain ⟨v, cs, hv, hbs'⟩ := inputSolution_nameLam hO hRsp (R := { R with interps := is }) (hTW _) hs
+    obtain ⟨v, cs, hv, hbs'⟩ := inputSolution_nameLam hO hEC hRsp (R := { R with interps := is }) (hTW _) hs
       (d := d) (by rw [namedCheck_interps]; exact hd.1) hbs
     have hvars : (R.nameLam d).vars = R.vars ++ [(d.x, .FunctionType d.Ts d.U)] := rfl
-    refine no_solution_nameLams hO hRsp hTW ds (R := R.nameLam d) hd.2
+    refine no_solution_nameLams hO hEC hRsp hTW ds (R := R.nameLam d) hd.2
       (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit⟩ hKA _ ?_ hv
     rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     rw [show InputRead.bindsOf { R.nameLam d with interps := is } (vs ++ [v]) = bs ++ cs from bindsOf_eq hbs']
