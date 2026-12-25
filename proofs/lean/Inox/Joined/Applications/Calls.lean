@@ -328,7 +328,7 @@ theorem argP_of_has
     (argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
       (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha)
   exact ⟨h0, (argL_tcva (A' := .admitted O R.program) (P := R.program)
-    (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha h0 hC).1⟩
+    (richIn_link L R fun _ h => h) hS (fun _ h => InputRead.fo_fo h) T ha h0 hC).1⟩
 
 /-- The values of the kind of a dispatcher of codes are of the type of its function values. -/
 theorem cg_of_has {T : Ty} {g : Id} (hg : fnTyGraph (L.cg R) T = some g) {x : Value}
@@ -551,7 +551,7 @@ theorem argP_per
     (hp : perTy R.program (erase T) = true) : PerS O R.program (erase T) x x := by
   have ht := (argP_of_has hS ha h).2
   rw [argL_argK ha] at h
-  have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha
+  have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => InputRead.fo_fo h) T ha
     (argL_ofTy (dsIn_link L R) (richIn_link L R fun _ h => h) hS ha h)
   exact perS_foV _ _ _ (Nat.lt_succ_self _) h0.2 hp ht
 
