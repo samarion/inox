@@ -529,8 +529,9 @@ def forallPairs : Nat → Expr → Expr → List (Expr × Expr)
 /-- Where the input of `certificate` isn't lowered to its query `r`: the first check of
 `linkCheck` that fails, and for the expressions of the query that no constraint is lowered to,
 where the lowering of the constraint at their position stops. -/
-def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
-  let L := Link.choose certificate checked R r
+def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
+    (own : List (Id × Id) := []) : List String :=
+  let L := Link.choose certificate checked R r own
   let ps := chooseParts R r L
   let R := R.addParts ps
   let L := L.addParts ps

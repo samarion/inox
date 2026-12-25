@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.NamedLams
+public import Inox.NameLets
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -42,7 +43,7 @@ def NamedLet.naming (d : NamedLet) : Naming := { x := d.x, lam := d.e, out := tr
 constraints, after their simplifications. -/
 def InputRead.nameLet (R : InputRead) (d : NamedLet) : InputRead :=
   { R.addVars [d.x] [d.T] with
-    query := (R.query.map fun q => d.naming.prop (R.steppedOf q)) ++ [.Equals (.Variable d.x) d.e] }
+    query := (R.query.map fun q => d.naming.lets (R.steppedOf q)) ++ [.Equals (.Variable d.x) d.e] }
 
 /-- `nameLet` of each of `ds`, one after the other. -/
 def InputRead.nameLets (R : InputRead) (ds : List NamedLet) : InputRead := ds.foldl InputRead.nameLet R
@@ -100,14 +101,14 @@ theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
   · obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
     obtain ⟨n, hn⟩ := stepped_hold hO hEC hRsp hTW h hbs hq0
     replace hn := (ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left n m) _ _).ok hn
-    have hN : d.naming.Holds noGraph O R.program (max n m) [] (bs ++ zipBinds [d.x] [v]) :=
-      ⟨v, hx, fun k hk => by
+    have hN : d.naming.HoldsUp noGraph O R.program [] (bs ++ zipBinds [d.x] [v]) :=
+      ⟨m, fun n hn => ⟨v, hx, fun k hk => by
         rcases hk with rfl | hk
-        · exact he (le_max_right _ _)
-        · cases hk⟩
-    refine ⟨max n m, ?_⟩
-    show ftruth noGraph O R.program _ _ _ = _
-    rw [← Naming.prop_truth hO hN, ← hn]
+        · exact he hn
+        · cases hk⟩⟩
+    show ∃ n, ftruth noGraph O R.program n _ _ = _
+    refine (Naming.lets_truth hO hN _ _).1 ⟨max n m, ?_⟩
+    rw [← hn]
     refine ((Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 _ (Nat.lt_succ_self _) _ [] _ _
       fun z hz => ?_).symm
     have hzx : z ∉ [d.x] := fun hm => by

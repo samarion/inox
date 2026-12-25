@@ -32,8 +32,8 @@ namespace Inox.Certify
 open Eo SmtEval Smtm Logos
 open Inox Inox.Bridge Inox.Joined Inox.Semantics
 
-/-- The lets of `e`, outside of quantifiers and lambdas, `n` deep, whose variables lambdas capture, or other
-such lets mention: each after those that it may mention. -/
+/-- The lets of `e`, outside of lambdas, `n` deep, whose variables lambdas capture, or other such lets mention:
+each after those that it may mention. Those in quantifiers mention none of their variables. -/
 def capturedLets : Nat → Expr → List (Id × Expr)
   | 0, _ => []
   | n + 1, e =>
@@ -44,7 +44,8 @@ def capturedLets : Nat → Expr → List (Id × Expr)
       capturedLets n v ++
         (if (Inox.Joined.lamsIn 1000 b).any (fun l => occurs_free x (.Lambda l.1 l.2)) ||
           ls.any (fun l => occurs_free x l.2) then [(x, v)] else []) ++ ls
-    | .Lambda _ _ | .Forall _ _ => []
+    | .Lambda _ _ => []
+    | .Forall ps b => (capturedLets n b).filter fun l => !(param_ids ps).any (occurs_free · l.2)
     | .PropAssume _ a | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => capturedLets n a
     | .PropImplies a b | .PropEquals a b | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => all [a, b]
     | .PropIf c a b => all [c, a, b]

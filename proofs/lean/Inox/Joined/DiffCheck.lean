@@ -112,10 +112,10 @@ theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Res
     exact ⟨ys, hys⟩
 
 /-- The function values of `d` have values at every list of arguments of the types of their parameters, which Inox
-types: where functions are total (`diffTyCheck`), or as lambdas whose bodies always have a value (`sideHas`). -/
+types: where functions are total (`diffTyCheck`), or as those of expressions that always do (`sideHas`). -/
 def diffHasCheck (R : InputRead) (d : DiffDef) : Bool :=
   if R.total then d.Ts.all (shB R.program)
-  else d.Ts.all (fun T => shB R.program T || typedPart R.ctors R.sorts T) && sideHas R (d.guard R.ctors) d.f d.Ts d.U && sideHas R (d.guard R.ctors) d.g d.Ts d.U
+  else d.Ts.all (fun T => shB R.program T || typedPart R.ctors R.sorts T) && sideHas R (d.guard R.ctors) d.f d.Ts && sideHas R (d.guard R.ctors) d.g d.Ts
 
 /-- The definition `d` is of `diffTyCheck`, of function values that the input says differ, or
 of those of a type of `extTy`, where the program compares functions, or of one expression, or of `diffHasCheck`,
