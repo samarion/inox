@@ -315,7 +315,7 @@ trait Definitions { self: Trees =>
           (sort.typeArgs zip eqv.typeArgs).toOrderedMap)
         // the result may be refined, as the encoders' equivalences state their quantifiers
         val result = eqv.returnType match { case RefinementType(vd, _) => vd.tpe case t => t }
-        if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || result != BooleanType())
+        if (eqv.params.map(_.tpe) != Seq(tpe, tpe) || (result != BooleanType() && result != PropType()))
           fail("its equivalence isn't a predicate on two of its representations")
       }
     }

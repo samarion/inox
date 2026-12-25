@@ -94,8 +94,8 @@ trait Types { self: Trees =>
     * an element, a key or a type argument. One can't quantify over propositions.
     *
     * Propositions are accepted where a specification is stated: in the predicate of a
-    * [[RefinementType]] or of an `Assume`, and in the constraints of solvers. Quantifiers are
-    * propositions under [[QuantifierMode.Propositional]].
+    * [[RefinementType]] or of an `Assume`, and in the constraints of solvers. Quantifiers and
+    * comparisons of functions are propositions under [[QuantifierMode.Propositional]].
     */
   case class PropType()    extends Type
   case class UnitType()    extends Type
@@ -305,6 +305,19 @@ trait Types { self: Trees =>
     if (tpes.forall(s.isSubtypeOf(_, BooleanType()))) BooleanType()
     else if (tpes.forall(isPropositional(_))) PropType()
     else Untyped
+  }
+
+  /** The type `result` of an operation of a set, a bag or a map that computes with the equality of
+    * its elements or keys, of type `keys` (see [[TypeOps.hasComputableEquality]]). */
+  protected final def checkKeys(keys: Type, result: => Type)(using s: Symbols): Type =
+    if (s.hasComputableEquality(keys.getType)) result else Untyped
+
+  /** The type `collection` of the result of such an operation, if it is a set, a bag or a map. */
+  protected final def checkKeys(collection: Type)(using Symbols): Type = collection match {
+    case SetType(base) => checkKeys(base, collection)
+    case BagType(base) => checkKeys(base, collection)
+    case MapType(from, _) => checkKeys(from, collection)
+    case _ => collection
   }
 
   /* Override points for supporting more complex types */
