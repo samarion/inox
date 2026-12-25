@@ -499,7 +499,7 @@ variable [inst : Inox.Bridge.FunTyping] [ByResults]
 
 /-- `LamSrc.Coded.lift`, for the terms in the lambdas of the body too. -/
 theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResultsOk O R.program) {L : Link}
+    (hR : ByResults.on → ResultsOk O R.program) {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U))
@@ -641,7 +641,7 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) {R : InputRead} [Keeps
 /-- The lambdas of `nestLifts` have the code of the lambda. -/
 theorem LamSrc.Coded.nestLifts {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+    {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : List HoleKind × LamSrc} (hq : q ∈ s.nestLifts R L) :
     q.2.Coded R L O D bs M u := by
@@ -664,7 +664,7 @@ theorem LamSrc.Coded.nestLifts {O : Oracle} (hO : O.Sound) {R : InputRead}
 /-- **Lambdas whose terms of `nestPairs` are equal have one code.** -/
 theorem nestPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+    {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {ts : List (SmtTerm × SmtTerm)} (hts : ts ∈ nestPairs R L D s1 s2)
@@ -689,7 +689,7 @@ section
 variable [ByResults]
 
 theorem nestLifts_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
-    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L)
+    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L)
     (h5 : L'.appTy R = L.appTy R) : LamSrc.nestLifts R L' = LamSrc.nestLifts R L := by
   have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
     funext Ts
@@ -710,7 +710,7 @@ theorem nestLifts_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (
   simp only [LamSrc.nestLifts, hb, h5, ho]
 
 theorem nestRefs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
-    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L)
+    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L)
     (h5 : L'.appTy R = L.appTy R) (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R)
     (hs : letSrc? R L' = letSrc? R L) (D : List Data) : nestRefs R L' D = nestRefs R L D := by
   have hl := nestLifts_congr h1 h2 h3 h4 h5
@@ -722,7 +722,13 @@ theorem nestLifts_interps (R : InputRead) (is : List Interpretation) (L : Link) 
   have h : ∀ (s : LamSrc) (Ts : List Ty),
       s.bodies { R with interps := is } L Ts = s.bodies R L Ts := fun s Ts => by
     simp only [LamSrc.bodies, sameBodies_interps, facts_interps, tys_interps]
-  simp only [LamSrc.nestLifts, h]
+  have hc : ∀ (t : NestTemplate) (s : LamSrc), t.ctx { R with interps := is } L s = t.ctx R L s := fun t s => by
+    simp only [NestTemplate.ctx, NestTemplate.ty, capKTy_interps]
+  have ho : ∀ (t : NestTemplate) (s : LamSrc) Ts U c, t.ok { R with interps := is } L s Ts U c = t.ok R L s Ts U c :=
+    fun t s Ts U c => by
+      simp only [NestTemplate.ok, hc]
+      rfl
+  simp only [LamSrc.nestLifts, h, ho]
   rfl
 
 theorem nestRefs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data) :

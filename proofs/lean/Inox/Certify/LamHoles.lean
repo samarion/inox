@@ -428,7 +428,7 @@ structure Template.Vals (t : Template) (s : LamSrc) (D : List Data) (v ws w' : L
 /-- The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of, where the closures of the two are of one class. -/
 theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {L : Link}
+    {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U)) {t : Template}
@@ -571,7 +571,7 @@ theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAd
 
 /-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of.** -/
-theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link}
+theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U))
@@ -849,7 +849,7 @@ def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
 
 theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+    {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : List HoleKind × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
   unfold LamSrc.lifts at hq
@@ -873,7 +873,7 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
 /-- **Lambdas whose terms of `liftPairs` are equal have one code.** -/
 theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+    {L : Link} [CloOk R L] {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {ts : List (SmtTerm × SmtTerm)} (hts : ts ∈ liftPairs R L D s1 s2)
@@ -942,7 +942,7 @@ theorem lamPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (
 theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
-    (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
+    (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L) (h5 : L'.appTy R = L.appTy R)
     (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
   have hs : letSrc? R L' D = letSrc? R L D := by

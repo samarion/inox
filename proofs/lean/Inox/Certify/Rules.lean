@@ -2809,6 +2809,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   have hpcalls := fun m => pcallsOk_star_of hO hty hS_sig hP
     (quantsAgree_link hO hTW hS_sig) hPB hPQ cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
+  have := cloOk_linked hLams ⟨cloSorts_link hlink⟩
   have hFl := qryFun_linked hLams.link (defines_qryFun hS_sig hEB hAns)
   exact k hS_sig hP hEnv hbase hE hEB ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP⟩ hcx (hWv bs hbs) hsolP
     (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
@@ -2820,7 +2821,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1,
       fun C => ⟨lamNames_eq hO hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C,
         lamNames_eta hO hRsp hTW hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C,
-        lamNames_caps hO hRsp hTW (PerLink.res (L := L)) hLams hTr hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C⟩,
+        lamNames_caps hO hRsp hTW (PerLink.res (L := L)) hLams hTr (ctorInj_link hlink) hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C⟩,
       lamFailsOf_ok hO hRsp hTW hLams hinst hty hS_sig hP hFl hbs hEnv hw
         hM.1.1 hM.1.2.1⟩)
     (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW (fun on => (PerLink.res (L := L) on).told) hTr.interps

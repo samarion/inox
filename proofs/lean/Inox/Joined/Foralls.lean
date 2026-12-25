@@ -14,6 +14,7 @@ public import Inox.Joined.AlphaTypes
 public import Inox.Joined.RefinedVars
 public import Inox.Subst
 public import Inox.Joined.PropKinds
+public import Inox.Joined.DetKinds
 public import Inox.Joined.FalseProps
 public import Inox.Joined.DropGuards
 public import Inox.Joined.TruthVars
@@ -5090,9 +5091,10 @@ def Link.capVars (L : Link) (Γt : List (Id × Ty)) : List (Id × Id) :=
 
 /-- The type of the lambda of the parameters `ps` and the body `b`, whose captures are variables of
 the query, or those that `caps` gives with their types, as it type checks: without refinements in
-its result. -/
+its result. With `any`, the captures may be of types that the link has no kinds for yet, such as
+tuples of functions whose graphs it finds after those of the lambdas. -/
 def Link.lamTy [ByResults] (L : Link) (R : InputRead) (r : TermSteps) (ps : List Param) (b : Expr)
-    (caps : Option (List (Id × Ty)) := none) : Option Ty :=
+    (caps : Option (List (Id × Ty)) := none) (any : Bool := false) : Option Ty :=
   let keys := L.wkeys R ++ L.gkeys R
   let known := L.capVars (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
   let capTy (x : Id) : Ty := match L.ψ.lookup x with
@@ -5105,7 +5107,7 @@ def Link.lamTy [ByResults] (L : Link) (R : InputRead) (r : TermSteps) (ps : List
   let xs := caps.getD ((known.filter fun (x, _) => occurs_free x (.Lambda ps b)).map
     fun (x, _) => (x, capTy x))
   if !lamClosedIn (xs.map Prod.fst) ps b ||
-    xs.any (fun (x, T) => (L.ψ.lookup x).isNone && !(T matches .IntegerType) && !L.capTy R T &&
+    xs.any (fun (x, T) => (L.ψ.lookup x).isNone && !(T matches .IntegerType) && !any && !L.capTy R T &&
       !(caps.isSome && L.graphTy R r T)) then none else
   (tcE R.ctors R.sorts (instL (lamGtU R b)) [] ((param_ids ps).zip (erase_all Ts) ++
     xs.map fun (x, T) => (x, erase T)) b).map (.FunctionType Ts ·)
@@ -5122,7 +5124,7 @@ where these are not variables of the query. -/
     (known : List Id) : List (Id × List Param × Expr × Id) × List (Id × Ty) :=
   lams.foldl (fun (acc, wc) (y, ps, b, caps) =>
     if known.contains y || acc.any (·.1 == y) then (acc, wc)
-    else match L.lamTy R r ps b caps with
+    else match L.lamTy R r ps b caps caps.isNone with
       | none => (acc, wc)
       | some T => match (apps ++ wc).find? (fun (_, U) => tyEq 100 (erase U) (erase T)) with
         | some (g, _) => (acc ++ [(y, ps, b, g)], wc)
@@ -5919,14 +5921,14 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let appsR : List (Id × Ty) := L.ψr.filterMap fun (x, g) => ((L.xTy R x).bind resTyOf).map fun U => (g, U)
   let resApp (ps : List Param) (b : Expr) : Option Id :=
     let cs : List (Id × Ty) := appsOf ps ++ appsR
-    ({ L with ω, ωg, fnT, gt, wa }.lamTy R r ps b).bind fun T =>
+    ({ L with ω, ωg, fnT, gt, wa }.lamTy R r ps b none true).bind fun T =>
       (cs.find? fun (p : Id × Ty) => tyEq 100 (erase p.2) (erase T)).map fun (p : Id × Ty) => p.1
   let lc := lamsC.foldl (fun acc (y, ps, b) =>
     if L.lc.any (·.1 == y) || acc.any (·.1 == y) then acc
     else if let some g := (eqApp y ps).or (resApp ps b) then acc ++ [(y, ps, b, g)]
     else
     -- those of the type of the lambda, where the types of what it captures give one
-    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b none
+    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b none true
     let ofTy (U : Ty) : Bool := tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U)) &&
       T.all fun T => tyEq 100 (erase T) (erase U)
     match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone && (L.xTy R x).any ofTy) with
@@ -6108,7 +6110,11 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
         | _ => none
     | _ => none
   let L : Link := { L with ltd := (L.lt.filterMap fun ((c, x), T) =>
-    if (T matches .TupleType _) && L.lf.any (·.1 == c) then (tdOfParam x).map (x, ·) else none).eraseDups }
+    if !(T matches .TupleType _) then none
+    else if L.lf.any (·.1 == c) then (tdOfParam x).map (x, ·)
+    -- the variables of the input that the lambdas of the query capture
+    else if L.lc.any (·.1 == c) then ((L.ρ.lookup x).bind fun y => L.td.lookup y).map fun p => (x, p.1)
+    else none).eraseDups }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind, or once simplified
   -- (those that functions lift at the types of the instance of the function that has them)
@@ -8491,12 +8497,19 @@ def sideLowE [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (k 
     codeShape R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.dTy R h) e' &&
       lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L e') k
 
-/-- The expression `q'` of the query says that the code of a variable of the input of `Link.lets`, a function value
-of the dispatcher that applies it, is what the expression that the variable has the value of is lowered to. -/
+/-- The expression `q'` of the query says that what a variable of the input of `Link.lets` is lowered to equals what the
+expression that the variable has the value of is lowered to: the code of a function value of the dispatcher that applies
+it, or a value of a kind whose values are lowered to one (`Link.detK`), as those of the datatypes that hold function
+values. -/
 def letDefOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   match q' with
   | .Equals a b => L.lets.any fun (x, e) => match L.ctx R x with
-    | some (_, .code h) => sideLowE R r L h (.code h) (.Variable x) a && sideLowE R r L h (.code h) e b
+    | some (_, k) =>
+      (match k with
+        | .code h => sideLowE R r L h k (.Variable x) a && sideLowE R r L h k e b
+        | _ => false) ||
+      L.detK R k && lowersCheck (L.sig R) 1000 (L.ctx R) (.Variable x) (lamSub L a) k &&
+        lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L b) k
     | _ => false
   | _ => false
 

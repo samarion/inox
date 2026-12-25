@@ -269,8 +269,12 @@ such an application only once simplified.
 that captures the value `h` of `g(1)`, where evaluation goes through `g(1)`: in the query, where the call of this
 application has a value (`LamSrc.Coded.capture`, [`Certify/LamApps.lean`](../Inox/Certify/LamApps.lean)). The same holds of
 the calls of the functions of the input, under partial functions (`CallsBack`), and of results that aren't functions, whose
-equality the lowering keeps. The applications and the calls whose arguments are captured values and literals, in the lambdas
-of the body too, are captured one after the other, so those of their results are too (`LamSrc.captured`). The lambdas that
+equality the lowering keeps, or tuples and values of datatypes that hold functions, where the type of the term is of such
+a kind (`cloK`, [`Certify/CapClass.lean`](../Inox/Certify/CapClass.lean)). What is captured is any term of captured values,
+literals, applications, calls, fields and components of tuples (`LamSrc.capTm`), in the lambdas of the body too: `x =>
+g(1).f(x)` has the code of `x => h(x)` that captures the value of `g(1).f`. They are captured one after the other, so those of
+their results are too (`LamSrc.captured`). The typings of the captured values are those of `capDTy`
+([`Certify/CapTypes.lean`](../Inox/Certify/CapTypes.lean)). The lambdas that
 this gives have one code with the function values that they only apply, and with the lambdas that have the same body, under
 the conditions of the calls (`capClauses`).
 

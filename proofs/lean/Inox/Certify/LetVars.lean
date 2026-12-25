@@ -88,7 +88,7 @@ def chooseLets (R : InputRead) (r : TermSteps) (L : Link) (lets : List (Id × Ex
     | some T =>
       match defs.find? fun (c, t) => ds.all (·.2.1 != c) && lowersTo R' r L' e t with
       | some (c, t) =>
-        let d : NamedLet := ⟨x, e, erase T⟩
+        let d : NamedLet := ⟨x, e, erase T, !(shB R'.program (erase T) && foTy R.sorts (foSorts R.ctors R.sorts) (erase T))⟩
         (R'.nameLet d, { L' with
           ρ := L'.ρ ++ [(x, constId c)]
           ψ := L'.ψ ++ if isFunArrow d.T then ((fnTyGraph L'.fg d.T).map (x, ·)).toList else [] }, ds ++ [(d, c, t)])

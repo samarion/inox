@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.CapTypes
 public import Inox.Certify.Lambdas
 public import Inox.Joined.EvalAdmitted
 public import Inox.Joined.SimpSame
@@ -245,7 +246,7 @@ theorem lamNames_mem {R : InputRead} {r : TermSteps} {L : Link} {C : List SmtTer
 /-- The types of the variables of the body of the lambda `s`, whose parameters are of the types `Ts`:
 those of the parameters, and those that the kinds of the captured variables tell. -/
 def LamSrc.tys (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) : List (Id × Ty) :=
-  (param_ids s.ps).zip Ts ++ s.caps.filterMap fun p => (kindVTy R L (s.kd p.src)).map (p.src, ·)
+  (param_ids s.ps).zip Ts ++ s.caps.filterMap fun p => (capDTy R L (s.kd p.src)).map (p.src, ·)
 
 /-- What holds of the variables of the body of the lambda `s`, whose parameters are of the types `Ts`:
 those whose values are of a datatype with one constructor are of this constructor, by their types or by
@@ -396,7 +397,7 @@ theorem LamSrc.lookup_captured {s : LamSrc} (hs : s.okB = true) (w : LiftCap →
   exact LamSrc.lookup_vars hs w p hp
 
 /-- The variables of the body of `s` have values of their types. -/
-theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
+theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] (hs : s.okB = true) {Ts : List Ty}
     {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
     {xs : List Value} (hxs : TCVL O R.program (erase_all Ts) xs) {bx : List Binding}
     (hb : bind_all (param_ids s.ps) xs = .Ok bx) :
@@ -414,12 +415,12 @@ theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s
     obtain ⟨c', hc', he'⟩ := List.mem_filterMap.mp hT
     obtain ⟨V', hV', he'⟩ := Option.map_eq_some_iff.mp he'
     cases he'
-    refine ⟨w c', ?_, ((tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV').weak⟩
+    refine ⟨w c', ?_, ((tcv_of_cap (hw c' hc')).1 _ hV').weak⟩
     rw [lookup_bind_not _ hb h2]
     exact LamSrc.lookup_captured hs w c' hc'
 
 /-- The facts of the variables of the body of `s` hold. -/
-theorem LamSrc.factsH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
+theorem LamSrc.factsH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] (hs : s.okB = true) {Ts : List Ty}
     {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
     {xs : List Value} (hxs : TCVL O R.program (erase_all Ts) xs) {bx : List Binding}
     (hb : bind_all (param_ids s.ps) xs = .Ok bx) (As : Asm) (m : Int) :
@@ -469,7 +470,7 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
 theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {B : LamSrc → List Ty → List Expr} (hB : ∀ s Ts, ∀ c ∈ B s Ts, c ∈ s.bodies R L Ts)

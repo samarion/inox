@@ -77,7 +77,7 @@ variable [inst : Inox.Bridge.FunTyping]
 /-- **A lambda that only applies a function value that it captures has the code of this.** -/
 theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {L : Link} {D : List Data} {bs : List Binding} {M : SmtModel} {s : LamSrc} {u t : SmtTerm}
+    {L : Link} [CloOk R L] {D : List Data} {bs : List Binding} {M : SmtModel} {s : LamSrc} {u t : SmtTerm}
     (h : s.Coded R L O D bs M u) (ht : t ∈ s.etas R L) :
     __smtx_model_eval M u = __smtx_model_eval M t := by
   unfold LamSrc.etas at ht
@@ -218,7 +218,7 @@ def EtasEq (R : InputRead) (r : TermSteps) (L : Link) (ns : List (LamName LamRef
 theorem refEtas_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
-    (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
+    (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L) (h5 : L'.appTy R = L.appTy R)
     (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) : refEtas R L' = refEtas R L := by
   funext D Γ n
@@ -236,7 +236,7 @@ theorem refEtas_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.
 that agree with the graph of the link. -/
 theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {r : TermSteps} {L0 L : Link}
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}

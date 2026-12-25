@@ -42,7 +42,7 @@ variable [ByResults]
 
 /-- The types of the variables that the lambda `s` captures. -/
 def LamSrc.ctx (s : LamSrc) (R : InputRead) (L : Link) : List (Id × Ty) :=
-  s.caps.filterMap fun p => (kindVTy R L (s.kd p.src)).map (p.src, ·)
+  s.caps.filterMap fun p => (capDTy R L (s.kd p.src)).map (p.src, ·)
 
 /-- The lambda `s` is a function from `Ts` to `U`, in the types of the variables that it captures. -/
 def LamSrc.typedB (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) (U : Ty) : Bool :=
@@ -76,7 +76,7 @@ variable [inst : Inox.Bridge.FunTyping]
 
 /-- A closure of a lambda that type checks is a value of its type. -/
 theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
-    [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} (ok : s.okB = true) {Ts : List Ty} {U : Ty}
+    [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} [CloOk R L] (ok : s.okB = true) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U)) (ht : s.typedB R L Ts U = true) {w v : LiftCap → Value}
     (hw : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p)) :
@@ -106,7 +106,7 @@ theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputR
     cases he'
     rw [hE p hp] at ha
     cases ha
-    exact (tcv_of_has (plainSorts_ok L R) (hw p hp).1).1 _ hT'
+    exact (tcv_of_cap (hw p hp).1).1 _ hT'
   obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
   have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (s.ctx R L) (tcE_mono hAg _ _ _ hU') hB hV
     tyAgree_nil hd
@@ -117,7 +117,7 @@ theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputR
 the lambda whose body has the lets around it** (`letSrc?`). -/
 theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {r : TermSteps} {L0 L : Link}
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}

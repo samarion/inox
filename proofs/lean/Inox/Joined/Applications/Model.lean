@@ -3935,7 +3935,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     rcases hq1 with (hq1 | hpq) | hlet
     pick_goal 3
     · -- the code of a variable of a let, which is that of what the let binds
-      obtain ⟨N, hN⟩ := letDefOk_sound hO hTW hCC hSide
+      obtain ⟨N, hN⟩ := letDefOk_sound hO hTW hCC hC hSide
         (by rw [show L.lets = L0.lets by rcases hLL with rfl | rfl <;> rfl]; exact (hWI bs hbs).2.2.2) hlet
       exact .inl (hPHq q' ⟨N, fun m hm => phe_of_eval (hN m hm)⟩)
     pick_goal 2

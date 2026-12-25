@@ -1397,7 +1397,9 @@ differ.
 - A program that doesn't compare functions has no constraint `h = g(1)` for the variable of
   `let h = g(1) in k(x => h(x) + 1)`. The link carries the let instead (`Link.lets`): the solutions that the theorems speak of
   give the variable the value of the expression (`LetAt`), so the two have one code, which is what the
-  definition of the constant says (`letDefOk`, `letDefOk_sound`).
+  definition of the constant says (`letDefOk`, `letDefOk_sound`). A let may also be of a tuple or a datatype
+  that holds functions, as `let h = g(1) in k(x => h.f(x) + 1)`: values of these types that are of one
+  class have one code (`detK`, [`DetKinds.lean`](../Inox/Joined/DetKinds.lean)).
 - A value that the solver only names, which the query says nothing of but its
   type, is such a variable of the input too (`freeArgs`): the argument where a
   constant function and itself differ if they do, so any value of the type.

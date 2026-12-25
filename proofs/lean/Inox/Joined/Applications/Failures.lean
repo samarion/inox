@@ -36,6 +36,7 @@ public import Inox.Joined.LamRen
 public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
+public import Inox.Joined.LamDet
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -303,11 +304,11 @@ theorem sideLowE_read {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted
           hS.codeLeaf hO hTW (fun _ _ => rfl) h hv) hq h1)
     · subst ha; simp [sideKind] at hk
 
-/-- What the query says of a variable of a let that holds a function value (`letDefOk`) holds at the values that the
+/-- What the query says of a variable of a let that holds function values (`letDefOk`) holds at the values that the
 link gives the variables of the query, where the variable of the input has the value that the let binds. -/
 theorem letDefOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} {Pq : Program}
-    {bs bs' : List Binding} (hS : SideRead cd O R r L Pq bs bs')
+    (hC : Ctors R.program Pq (L.sig R)) {bs bs' : List Binding} (hS : SideRead cd O R r L Pq bs bs')
     (hlets : ∀ p ∈ L.lets, LetAt O R.program bs p) {q' : Expr} (h : letDefOk R r L q' = true) :
     ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m (.Env [] bs') q' =
       .Ok (.BoolV true) := by
@@ -321,26 +322,50 @@ theorem letDefOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
   split at h
   swap
   · cases h
-  next g _ =>
-  simp only [Bool.and_eq_true] at h
+  next k _ =>
   obtain ⟨n, v, hx, he⟩ := hlets _ hm
-  have key : ∀ {e e' : Expr}, sideLowE R r L g (.code g) e e' = true →
-      feval noGraph O R.program n (.Env [] bs) e = .Ok v → ∃ m : Int, ∀ m', m ≤ m' →
-        feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m' (.Env [] bs') e' =
-          .Ok (.IntV (cd (L.dTy R g) v)) := by
-    intro e e' hl hv
-    obtain ⟨m, v', h1, h2, h3, h4, h5⟩ := sideLowE_read (a := false) (n := 0) hO hTW hCC hS hl hv
-    have hc : ∃ ps b e, v = .ClosureV ps b e := by
-      cases h2 with
-      | code hc => obtain ⟨T, -, hP, -⟩ := hc; exact funPlain_closure hP
-    rw [vk_side_code hCC hc h3 h4 h5] at h1
-    exact ⟨m, fun m' hm' => Inox.Bridge.val_le hO hm' h1⟩
-  obtain ⟨m1, h1⟩ := key h.1 (by simpa only [fevalA, env_vars] using hx)
-  obtain ⟨m2, h2⟩ := key h.2 he
-  refine ⟨max m1 m2, fun m hm => ?_⟩
-  simp only [fevalA, h1 m (le_trans (le_max_left _ _) hm), h2 m (le_trans (le_max_right _ _) hm)]
-  rw [hO.value_eq]
-  simp
+  replace hx : feval noGraph O R.program n (.Env [] bs) (.Variable x) = .Ok v := by simpa only [fevalA, env_vars] using hx
+  -- both sides have equal values
+  suffices h : ∃ (va vb : Value) (m1 m2 : Int),
+      feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m1 (.Env [] bs') a = .Ok va ∧
+      feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m2 (.Env [] bs') b = .Ok vb ∧ EqVal va vb by
+    obtain ⟨va, vb, m1, m2, h1, h2, heq⟩ := h
+    refine ⟨max m1 m2, fun m hm => ?_⟩
+    simp only [fevalA, Inox.Bridge.val_le hO (le_trans (le_max_left _ _) hm) h1,
+      Inox.Bridge.val_le hO (le_trans (le_max_right _ _) hm) h2, heq.eq hO hC.noEq m]
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · split at h
+    swap
+    · cases h
+    next g _ _ =>
+    simp only [Bool.and_eq_true] at h
+    have key : ∀ {e e' : Expr}, sideLowE R r L g (.code g) e e' = true →
+        feval noGraph O R.program n (.Env [] bs) e = .Ok v → ∃ m : Int,
+          feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m (.Env [] bs') e' =
+            .Ok (.IntV (cd (L.dTy R g) v)) := by
+      intro e e' hl hv
+      obtain ⟨m, v', h1, h2, h3, h4, h5⟩ := sideLowE_read (a := false) (n := 0) hO hTW hCC hS hl hv
+      have hc : ∃ ps b e, v = .ClosureV ps b e := by
+        cases h2 with
+        | code hc => obtain ⟨T, -, hP, -⟩ := hc; exact funPlain_closure hP
+      rw [vk_side_code hCC hc h3 h4 h5] at h1
+      exact ⟨m, h1⟩
+    obtain ⟨m1, h1⟩ := key h.1 hx
+    obtain ⟨m2, h2⟩ := key h.2 he
+    exact ⟨_, _, m1, m2, h1, h2, ⟨fun hO _ _ _ => by rw [hO.value_eq]; simp⟩⟩
+  · simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hk, ha⟩, hb⟩ := h
+    obtain ⟨m1, va, h1, hH, hva⟩ := hS.2.2.2 ha n v hx
+    obtain ⟨m2, vb, h2, -, hvb⟩ := hS.2.2.2 hb n v he
+    refine ⟨va, vb, m1, m2, h1, h2, (vk_detP_eq codesT_plain (fun _ _ _ _ h => (kinds_targs h).1)
+      (fun _ _ _ _ => detSorts_spec) (fun h' hk' v j j' h1 h2 => ?_) hH).1 va vb hk hva hvb⟩
+    have hn : L.jfTy (erase (L.dTy R h')) = false := by simpa using hk'
+    obtain ⟨-, c1, hc1, -⟩ := hCC
+    obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 hn
+    obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 hn
+    rw [hc1]
+    show c1 (erase T1) v = c1 (erase T2) v
+    rw [hT1, hT2]
 
 /-- A witness of `diffWitOk` is one at the values that the link gives the variables of the query,
 where those of the input are where the expressions of `Link.dw` differ. -/

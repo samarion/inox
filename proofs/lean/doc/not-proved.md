@@ -153,8 +153,8 @@ asked is not proved.
   evaluate, and the conditionals at their top. It doesn't do arithmetic on conditions, and two bodies that fail
   alike because of what the functions that they call do aren't covered.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
-  such lets are linked where the let is of a type that the program compares, or of a type of functions. Lets of
-  other types with functions, such as tuples of functions, aren't. Where functions are total, a let of a function
+  such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
+  tuple or datatype that holds functions. Lets of sets and maps of functions aren't. Where functions are total, a let of a function
   value is linked where the types of the variables say that the value is a total function, as those of the
   application of a variable do, or where it is a lambda whose body always has a value; a conditional between two
   lambdas is neither. Where functions are partial, a lambda inside of another that captures such a let isn't

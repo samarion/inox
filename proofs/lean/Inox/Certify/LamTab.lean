@@ -279,10 +279,15 @@ theorem lamNames_at [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   · exact queryLam_at hL hS.data hbs hEnv hV hc (hok2 _ h) hs hok'
   · exact liftedLam_at hO hL hty hS hP hbs hEnv hw hcalls hV (hok2 _ h) hs (guard_defs hg).1
 
+/-- `CloOk` of the link whose values the graph has. -/
+theorem cloOk_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph} [G.Reads] {vs : List Value}
+    (hL : LamsLinked O R r L0 L G vs) (h : CloOk R L0) : CloOk R L := by
+  obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact ⟨h.clo⟩
+
 /-- `lamNames_at`, of the classes of the closures, for the lambdas with the lets around them too (`letSrc?`). -/
 theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {r : TermSteps} {L0 L : Link}
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -323,7 +328,7 @@ theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
 that agree with the graph of the link. -/
 theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {r : TermSteps} {L0 L : Link}
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}

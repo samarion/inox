@@ -31,33 +31,35 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.TypedTerms Inox.FMono
 
-/-- The variable `x` that lets bind to the expression `e`, of the type `T`. -/
+/-- The variable `x` that lets bind to the expression `e`, of the type `T`, whose values are or hold function values
+if `fn`. -/
 structure NamedLet where
   x : Id
   e : Expr
   T : Ty
+  fn : Bool := false
 
 /-- The variable in the place of the lets. -/
 def NamedLet.naming (d : NamedLet) : Naming := { x := d.x, lam := d.e, out := true }
 
-/-- The input with the variable of `d`, which equals its expression unless they hold function values, in the place of its lets in the
+/-- The input with the variable of `d`, which equals its expression unless they are or hold function values, in the place of its lets in the
 constraints, after their simplifications. -/
 def InputRead.nameLet (R : InputRead) (d : NamedLet) : InputRead :=
   { R.addVars [d.x] [d.T] with
     query := (R.query.map fun q => d.naming.lets (R.steppedOf q)) ++
-      if isFnTy d.T then [] else [.Equals (.Variable d.x) d.e] }
+      if d.fn then [] else [.Equals (.Variable d.x) d.e] }
 
 /-- `nameLet` of each of `ds`, one after the other. -/
 def InputRead.nameLets (R : InputRead) (ds : List NamedLet) : InputRead := ds.foldl InputRead.nameLet R
 
-/-- The variables of `ds` that hold function values, with their expressions. -/
-def fnLets (ds : List NamedLet) : List (Id × Expr) := (ds.filter fun d => isFnTy d.T).map fun d => (d.x, d.e)
+/-- The variables of `ds` whose values are or hold function values, with their expressions. -/
+def fnLets (ds : List NamedLet) : List (Id × Expr) := (ds.filter (·.fn)).map fun d => (d.x, d.e)
 
 theorem fnLets_cons (d : NamedLet) (ds : List NamedLet) : fnLets (d :: ds) = fnLets [d] ++ fnLets ds := by
   simp only [fnLets, ← List.map_append, ← List.filter_append, List.singleton_append]
 
-/-- The semantics gives the function values of the expression of `d` the type of `d`: where functions are partial, one
-whose values are those of type-checked closures (`typedPart`), and where they are total, the type that the variables of `R` give it
+/-- The semantics gives the values of the expression of `d`, which are or hold function values, the type of `d`: where functions are partial, one
+whose function values are type-checked closures (`typedPart`), and where they are total, the type that the variables of `R` give it
 (`hasTyE`), or that of a lambda whose body always has a value (`namedTyOk`). -/
 def fnLetTyped (R : InputRead) (d : NamedLet) : Bool :=
   let : ByResults := ⟨false, [], []⟩
@@ -70,11 +72,11 @@ def fnLetTyped (R : InputRead) (d : NamedLet) : Bool :=
     | _, _ => false
   else typedPart R.ctors R.sorts d.T
 
-/-- The expression of `d` has a value of its type, a function value or one without functions, wherever the constraints of `R` hold,
+/-- The expression of `d` has a value of its type, with function values if `d.fn`, wherever the constraints of `R` hold,
 and its variable is fresh for `R`. -/
 def nameLetCheck (R : InputRead) (d : NamedLet) : Bool :=
   @sideTy ⟨false, [], []⟩ R noCond d.e d.T && Inox.Lowered.tyEq 1000 (erase d.T) d.T &&
-    (if isFnTy d.T then fnLetTyped R d else shB R.program d.T && foTy R.sorts (foSorts R.ctors R.sorts) d.T) &&
+    (if d.fn then fnLetTyped R d else shB R.program d.T && foTy R.sorts (foSorts R.ctors R.sorts) d.T) &&
     !(R.vars.map Prod.fst).contains d.x && (R.funTys.lookup d.x).isNone &&
     R.query.all (fun q => !occurs_free d.x q && !occurs_free d.x (R.steppedOf q)) &&
     R.vars.all (fun q => !occurs_free_type d.x (R.tyOf q.1 q.2))
@@ -87,7 +89,7 @@ def nameLetsCheck (R : InputRead) : List NamedLet → Bool
 section
 variable {O : Oracle}
 
-/-- The function values of an expression of `fnLetTyped` are of its type. -/
+/-- The values of an expression of `fnLetTyped` are of its type. -/
 theorem fnLet_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
     (hd : fnLetTyped R d = true) (hE : erase d.T = d.T) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)

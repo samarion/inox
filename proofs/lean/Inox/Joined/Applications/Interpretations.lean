@@ -650,11 +650,18 @@ theorem sideLowE_interps (R : InputRead) (is : List Interpretation) (r : TermSte
   simp only [sig_interps, ctx_interps, codeShape_interps]
   rfl
 
+theorem detK_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    L.detK { R with interps := is } = L.detK R := by
+  funext k
+  unfold Link.detK Link.detSorts
+  simp only [sig_interps]
+  rfl
+
 theorem letDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     letDefOk { R with interps := is } r L = letDefOk R r L := by
   funext q'
   unfold letDefOk
-  simp only [ctx_interps, sideLowE_interps]
+  simp only [ctx_interps, sideLowE_interps, detK_interps, sig_interps]
 
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
