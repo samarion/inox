@@ -196,6 +196,48 @@ theorem tcva_bool {A : Ask} {P : Program} {w : Value} (h : TCVA A P .BooleanType
   cases h with
   | base h => cases w <;> simp [baseV] at h; exact ⟨_, rfl⟩
 
+/-- **The guard passes at the results of the closure that it guards**, with any answers, in a program `P'` where the
+closures of the body and of the guard have the results that they have in `P`: the results of the closure of the body
+are refined (`ResultsRefined`) and of `TCVA` at `U`, and the guard gives `TCVA` Booleans. -/
+theorem guard_passes (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
+    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : resultTy T = .RefinementType y B p)
+    (hRR : ResultsRefined O R T (.ClosureV cps c (.Env [] [])))
+    (hself : AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
+      (.ClosureV cps c (.Env [] [])))
+    (hft : AppTyped O A P (erase_all (paramTys T)) U (.ClosureV cps c (.Env [] [])))
+    (hgself : AppAgree O A P P' (U :: erase_all (paramTys T)) (.ClosureV gps p (.Env [] []))
+      (.ClosureV gps p (.Env [] [])))
+    (hgt : AppTyped O A P (U :: erase_all (paramTys T)) .BooleanType (.ClosureV gps p (.Env [] [])))
+    (hgq : param_ids gps = y :: refParams T) (hxs : (refParams T).length = (param_ids cps).length)
+    (qa qa' : Question → Bool) {vs : List Value} {r : Value} (hvs : TCVLA A P (erase_all (paramTys T)) vs)
+    (h : ∃ n, apply_with O qa P true n (.ClosureV cps c (.Env [] [])) vs = .Ok r) :
+    ∃ m, eval_with O qa' P' true m (.Env [] (.Binding y r :: bindsOf (refParams T) vs)) p = .Ok (.BoolV true) := by
+  -- with the answers of the oracle, in `P`
+  obtain ⟨n0, h0⟩ := (hself O.answer qa vs r hvs).2 ((hself qa qa vs r hvs).1 h)
+  have hl1 : (param_ids cps).length = vs.length := ((apply_with_closed_iff).1 h0).2.1
+  rw [apply_with_answer'] at h0
+  have hrU := hft O.answer vs n0 r hvs (by rw [apply_with_answer']; exact h0)
+  obtain ⟨fuel, w, hw, hwv⟩ := guard_of_resultsRefined hO hTW hRP hT hA hres hRR hvs h0
+  have hl : (param_ids gps).length = (r :: vs).length := by
+    rw [hgq, List.length_cons, List.length_cons, hxs, hl1]
+  have hw' : eval_with O O.answer P true (max fuel 0) (.Env [] (.Binding y r :: bindsOf (refParams T) vs)) p =
+      .Ok w :=
+    Inox.Bridge.Le.ok (Inox.BridgeWith.eval_mono_all hO (le_max_left _ _) _ _) (by rw [eval_with_answer]; exact hw)
+  have hg0 : apply_with O O.answer P true (max fuel 0 + 1) (.ClosureV gps p (.Env [] [])) (r :: vs) = .Ok w := by
+    rw [apply_with_closed_iff]
+    refine ⟨by omega, hl, ?_⟩
+    rw [hgq]
+    simpa [bindsOf] using hw'
+  have hgv : TCVLA A P (U :: erase_all (paramTys T)) (r :: vs) := .cons hrU hvs
+  obtain ⟨b, rfl⟩ := tcva_bool (hgt O.answer (r :: vs) _ w hgv hg0)
+  have hb : b = true := by simpa [value_holds] using hwv
+  subst hb
+  obtain ⟨n2, h2⟩ := (hgself O.answer qa' (r :: vs) _ hgv).1 ⟨_, hg0⟩
+  rw [apply_with_closed_iff] at h2
+  obtain ⟨-, -, h2⟩ := h2
+  rw [hgq] at h2
+  exact ⟨n2 - 1, by simpa [bindsOf] using h2⟩
+
 /-- **The closure of a guarded body has the results of the closure that it guards**, with any
 answers, in programs where the closure of the body (`cps`, `c`) and that of the guard (`gps`, `p`)
 have the same results, the results of the closure of the body are refined (`ResultsRefined`) and

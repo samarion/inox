@@ -54,6 +54,14 @@ abbrev standInNil (R0 : InputRead) : Program := standInProgram { R0 with interps
 theorem alikeBut_standInNil (R0 : InputRead) (is : List Interpretation) :
     AlikeBut (standInNil R0) ({ R0 with interps := is } : InputRead).program := rfl
 
+/-- In a program without interpretations, the tables have no instance of an interpretation, so the calls of
+interpretations agree vacuously. -/
+theorem interpsAgree_nil {A : Ask} {P : Program} (h : pIs P = []) (O₁ : Oracle) (P₁ : Program) (O₂ : Oracle)
+    (P₂ : Program) : InterpsAgree A P O₁ P₁ O₂ P₂ := by
+  intro GT hGT f tps Ts U hf
+  obtain ⟨_, _, _, _, _, _, hl, -⟩ := findInterp_sig hGT hf
+  rw [h] at hl; simp [lookup_interpretation] at hl
+
 /-- **The truth of the queries carries from the interpretations to others**, where the checks next to guards hold
 (`queryGuardOk`, `sortsNoEq`): `hq_of_parts` at `Ask.collsNA` of the program of the stand-ins and at the program of
 the stand-ins of no interpretations, with what these checks give. -/
@@ -68,18 +76,14 @@ theorem hq_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRea
       (standInNil R0) ({ R0 with interps := is } : InputRead).program)
     (hIT : ∀ qa n, InterpsTypedAt (Ask.collsNA O (standInProgram { R0 with interps := is }))
       (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n)
-    (hI : ∀ qa qa', InterpsAgree (Ask.collsNA O (standInProgram { R0 with interps := is }))
-        (standInProgram { R0 with interps := is }) (O.withAnswers qa)
-        ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program ∧
-      InterpsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is })
-        (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa)
-        ({ R0 with interps := is } : InputRead).program)
-    (hIU : ∀ qa qa', InterpsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0)
-        (O.withAnswers qa).unguarded ({ R0 with interps := is } : InputRead).program (O.withAnswers qa').unguarded
-        ({ R0 with interps := is' } : InputRead).program ∧
-      InterpsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0)
-        (O.withAnswers qa').unguarded ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa).unguarded
-        ({ R0 with interps := is } : InputRead).program)
+    (hI : ∀ qa qa' n, EvAgreeBelow (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) (standInNil R0) (fun _ => False) (O.withAnswers qa)
+        ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program n →
+      InterpsAgreeAt (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) (O.withAnswers qa)
+        ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program n)
+    (hI' : ∀ qa qa' n, EvAgreeBelow (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) (standInNil R0) (fun _ => False) (O.withAnswers qa')
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n →
+      InterpsAgreeAt (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) (O.withAnswers qa')
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n)
     (hpa : ParamsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) O
       (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program
       ({ R0 with interps := is' } : InputRead).program (paramsPok R0.ctors R0.sorts (queryGT R0))) :
@@ -95,7 +99,8 @@ theorem hq_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRea
     (collsIn_collsNA_with hO (eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
       (pCs_standInProgram _) (pSs_standInProgram _) (pCs_program _) (pSs_program _)))
     (alikeBut_standInNil R0 is) (alikeBut_standInNil R0 is')
-    (eqTyIn_noEqs rfl rfl (noEqs_of_sortsNoEq hsne)) hCU hIT (fun _ n => interpsTypedAt_nil rfl n) hI hIU
+    (eqTyIn_noEqs rfl rfl (noEqs_of_sortsNoEq hsne)) hCU hIT (fun _ n => interpsTypedAt_nil rfl n) hI
+    (fun _ _ n _ => (interpsAgree_nil rfl _ _ _ _).at n) hI' (fun _ _ n _ => (interpsAgree_nil rfl _ _ _ _).at n)
     (asmsIn_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna)) (GT := queryGT R0) hGT hpa hqc
     (queryGuardOk_hok hqk is)
     (fun p hp v h => tcva_collsNA_of_admitted (colls_standIn_of_admitted hO.toSoundRest hsne is is) h
