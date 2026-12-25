@@ -571,7 +571,7 @@ theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L
   have h1 : L.capsPlain { R with interps := is } r = L.capsPlain R r := by
     funext c
     have h : L.capG { R with interps := is } = L.capG R := rfl
-    simp only [Link.capsPlain, capQ_interps, h]
+    simp only [Link.capsPlain, capQ_interps, h, ctx_interps, sig_interps]
   have h2 : L.capsQ { R with interps := is } = L.capsQ R := by
     funext c
     simp only [Link.capsQ, capQ_interps]

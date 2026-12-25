@@ -496,7 +496,10 @@ can't tell that they are congruent (`Link.lcTyped`), whose applications the solv
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
 `Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. The lambdas of the query also capture tuples of these, and sets
 and maps of integers, Booleans, reals, strings and unsigned bit-vectors (`capSetMap`, `Link.capsPlain`), and
-those lifted to functions sets and maps of integers, Booleans, reals, strings and
+any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
+the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
+of the variable of the query (`quotCapCtx`). Those
+lifted to functions capture sets and maps of integers, Booleans, reals, strings and
 unsigned bit-vectors (`collIdB`) and values of datatypes without quotients, of instances that have no types to
 check (`plainPairsB`) or of `flatInsts` (`flatCapB`, by `flat_up`), as the query's values of these are
 lowerings of values of the input (`quotCapB`, `Certify/QuotLams.lean`). Lifted lambdas that capture values of

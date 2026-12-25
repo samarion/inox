@@ -1063,6 +1063,9 @@ def Link.capsPlain (L : Link) (R : InputRead) (r : TermSteps) (c : Id) : Bool :=
     ((L.capG R c q.1).isNone && capPlain (L.ltTy c q.1) && !alongTy L.μ (L.ltTy c q.1) &&
         (L.ltd.lookup q.1).isNone && (capScalar (L.ltTy c q.1) || (L.td.lookup q.2).isNone) ||
       (L.capG R c q.1).isNone && capSetMap (L.ltTy c q.1) && (L.ltd.lookup q.1).isNone ||
+      (L.capG R c q.1).isNone && (match L.ctx R q.1 with
+        | some (.Variable y, k) => y == q.2 && ((L.sig R).lamKind c q.1).eqB k
+        | _ => false) ||
       (L.ψ.lookup q.1).isSome) &&
     L.pre q.2 == some q.1 && (coreVars r).any (·.1 == q.2)
 
@@ -1071,6 +1074,7 @@ theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : 
         alongTy L.μ (L.ltTy c q.1) = false ∧ L.ltd.lookup q.1 = none ∧
         (capScalar (L.ltTy c q.1) = true ∨ L.td.lookup q.2 = none) ∨
       L.capG R c q.1 = none ∧ capSetMap (L.ltTy c q.1) = true ∧ L.ltd.lookup q.1 = none ∨
+      L.capG R c q.1 = none ∧ L.ctx R q.1 = some (.Variable q.2, (L.sig R).lamKind c q.1) ∨
       ∃ g, L.ψ.lookup q.1 = some g ∧ L.capG R c q.1 = some g ∧ L.fnT.lookup g = none) ∧
       L.pre q.2 = some q.1 ∧ q.2 ∈ (coreVars r).map Prod.fst := by
   intro q hq
@@ -1081,15 +1085,22 @@ theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : 
   rcases capQ_spec h1 with h1 | ⟨g, hg, hn⟩
   · simp only [h1.1, Option.isNone_none, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true,
       Option.isNone_iff_eq_none, Bool.not_eq_true'] at h2
-    rcases h2 with (h2 | h2) | h2
+    rcases h2 with ((h2 | h2) | h2) | h2
     · exact .inl ⟨h1.1, h2.1.1.1, h2.1.1.2, h2.1.2, h2.2⟩
     · exact .inr (.inl ⟨h1.1, h2.1, h2.2⟩)
+    · refine .inr (.inr (.inl ⟨h1.1, ?_⟩))
+      split at h2
+      · next y k hc =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h2
+        obtain ⟨rfl, hk⟩ := h2
+        rw [hc, LK.eqB_eq _ _ hk]
+      · cases h2
     · obtain ⟨g', hg'⟩ := Option.isSome_iff_exists.mp h2
       rw [Link.capG_some hg'] at h1; cases h1.1
   · simp only [hg, Option.isNone_some, Bool.false_and, Bool.false_or, Option.isSome_iff_exists] at h2
     obtain ⟨g', hg'⟩ := h2
     obtain rfl : g' = g := by rw [Link.capG_some hg'] at hg; exact Option.some.inj hg
-    exact .inr (.inr ⟨g', hg', hg, hn⟩)
+    exact .inr (.inr (.inr ⟨g', hg', hg, hn⟩))
 
 theorem capsQ_of_capsPlain {L : Link} {R : InputRead} {r : TermSteps} {c : Id}
     (h : L.capsPlain R r c = true) : L.capsQ R c = true :=
@@ -2534,7 +2545,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           c p.1 w (laVal cd R r L bsR [] p) := by
       intro p hp
       obtain ⟨hk, hpp, hpc⟩ := capsPlain_spec hcp p hp
-      rcases hk with ⟨hg, hpl, hal, htd, htq⟩ | ⟨hg, hsm, htd⟩ | ⟨g', hψ, hg, hfn⟩
+      rcases hk with ⟨hg, hpl, hal, htd, htq⟩ | ⟨hg, hsm, htd⟩ | ⟨hg, hctx⟩ | ⟨g', hψ, hg, hfn⟩
       · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
         have hT : R.vars.lookup p.1 = some (L.ltTy c p.1) := by
           rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
@@ -2616,6 +2627,16 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         unfold LamArgV
         rw [hkk, hval]
         exact ⟨hS.2.1, hS.2.2.1⟩
+      · -- a variable of the link at the kind of the lambda: the environment relates the two values
+        have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
+        obtain ⟨w, hw, hH, v', hvk, hev⟩ := hEnv p.1 _ _ hctx
+        have hv' := hev 0 (Int.le_refl 0)
+        rw [fevalA] at hv'
+        have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
+        have hg2 : lookup_var bs' p.2 = .Ok (g p.2) := hl' _ hpc
+        refine ⟨by rw [hlv]; exact hg2, w, hw, ?_⟩
+        rw [hlv, ← Result.Ok.inj (hv'.symm.trans hg2)]
+        exact ⟨hH, hvk⟩
       · -- a function value of the input, which the query passes as its code
         obtain ⟨T, hT, hf⟩ : ∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true := by
           rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩

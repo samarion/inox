@@ -44,8 +44,76 @@ def quotCapCtx (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (x
   if occurs_free z (.Lambda ps b) then
     match Γ z with
     | some (.Variable y, k) => if y ∈ xs then none else some (.Variable y, k)
+    | some (.BVUnsignedToSigned (.Variable y), k) =>
+      if y ∈ xs then none else some (.BVUnsignedToSigned (.Variable y), k)
     | _ => none
   else none
+
+/-- An entry of `quotCapCtx` is one of `Γ`, of a variable that the lambda reads, which stands for a
+variable of the query other than `xs`, or for the signed view of one. -/
+theorem quotCapCtx_spec {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {xs : List Id} {z : Id}
+    {e : Expr} {k : LK} (h : quotCapCtx Γ ps b xs z = some (e, k)) :
+    occurs_free z (.Lambda ps b) = true ∧ Γ z = some (e, k) ∧
+      ∃ y, (e = .Variable y ∨ e = .BVUnsignedToSigned (.Variable y)) ∧ y ∉ xs := by
+  unfold quotCapCtx at h
+  split at h
+  swap
+  · cases h
+  next hoc =>
+  refine ⟨hoc, ?_⟩
+  split at h
+  · next y k' hc =>
+    split at h
+    · cases h
+    · next hy => cases h; exact ⟨hc, y, .inl rfl, hy⟩
+  · next y k' hc =>
+    split at h
+    · cases h
+    · next hy => cases h; exact ⟨hc, y, .inr rfl, hy⟩
+  · cases h
+
+/-- `envOk_lamBody`, where the entries of `Γ` outside of the parameters may also be signed views of
+variables. -/
+theorem envOk_lamBodyS {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {CT : DCodes} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {vars1 vars2 : List Binding} {tys tys' : List TypeBinding}
+    (hE : EnvOk G O P K C T Cd B Γ (.Env tys vars1) (.Env tys' vars2) CT) {ps ys : List Id}
+    (hΓ : ∀ z e k, z ∉ ps → Γ z = some (e, k) →
+      ∃ y, (e = .Variable y ∨ e = .BVUnsignedToSigned (.Variable y)) ∧ y ∉ ys)
+    {ks : List LK} (hn : ys.Nodup) {vs vs' : List Value}
+    {bs1 bs2 : List Binding} (hH : Has T Cd (.tuple ks) (.TupleV vs)) (hVK : VKs K C ks vs vs' CT)
+    (h1 : bind_all ps vs = .Ok bs1) (h2 : bind_all ys vs' = .Ok bs2) :
+    EnvOk G O P K C T Cd B (lamBodyCtx Γ ps ys ks) (.Env tys (append_env bs1 vars1))
+      (.Env tys' (append_env bs2 vars2)) CT := by
+  intro z e k hz
+  obtain ⟨hs, hno⟩ := lookup_params vars1 vars2 hn hH hVK h1 h2 z
+  unfold lamBodyCtx at hz
+  split at hz
+  · next y k' hl =>
+    cases hz
+    obtain ⟨v, v', hv, hk, e1, e2⟩ := hs y k hl
+    refine ⟨v, e1, hv, v', hk, fun f _ => ?_⟩
+    rw [fevalA]
+    exact e2
+  · next hl =>
+    obtain ⟨y, he, hy⟩ := hΓ z e k (hno hl) hz
+    obtain ⟨v, e1, hv, v', hvk, e2⟩ := hE z _ k hz
+    refine ⟨v, ?_, hv, v', hvk, fun f hf => ?_⟩
+    · simp only [env_vars] at e1 ⊢
+      rw [lookup_bind_not vars1 h1 (hno hl), e1]
+    · have hl : ∀ A, fevalA A G O P f (.Env tys' (append_env bs2 vars2)) (.Variable y) =
+          fevalA A G O P f (.Env tys' vars2) (.Variable y) := fun A => by
+        rw [fevalA, fevalA]
+        simp only [env_vars]
+        rw [lookup_bind_not vars2 h2 hy]
+      have := e2 f hf
+      rcases he with rfl | rfl
+      · rw [fevalA] at this ⊢
+        simp only [env_vars] at this ⊢
+        rw [lookup_bind_not vars2 h2 hy, this]
+      · rw [fevalA] at this ⊢
+        rw [hl]
+        exact this
 
 /-- The lambdas that the query lifts to functions (`Link.lf`) which divide their parameter by a variable of
 the context `Γ` (`divLam?`), which they capture at its kind, and this variable, which is none of `xs`. -/
@@ -452,34 +520,11 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
       (.Env [] (sort_bindings (trim_vars (.Lambda ps b) [] vs))) (.Env [] vars)
       (linkCT O (linkCd O R.program) R L) := by
     intro z e' k' hz
-    unfold quotCapCtx at hz
-    split at hz
-    swap
-    · cases hz
-    next hoc =>
-    split at hz
-    swap
-    · cases hz
-    next y k'' hctx =>
-    split at hz
-    · cases hz
-    cases hz
+    obtain ⟨hoc, hctx, -⟩ := quotCapCtx_spec hz
     obtain ⟨v, h1, h2⟩ := hE z _ _ hctx
     exact ⟨v, (Inox.Canon.lookup_sort_trim hoc vs).trans h1, h2⟩
-  have hE' := envOk_lamBody hEc (ps := param_ids ps) (ys := xs0.map Prod.fst) (by
-    intro z e' k' _ hz
-    unfold quotCapCtx at hz
-    split at hz
-    swap
-    · cases hz
-    split at hz
-    swap
-    · cases hz
-    split at hz
-    · cases hz
-    next hy =>
-    cases hz
-    exact ⟨_, rfl, hy⟩) hnd hus hvks hb1 hb2
+  have hE' := envOk_lamBodyS hEc (ps := param_ids ps) (ys := xs0.map Prod.fst)
+    (fun z e' k' _ hz => (quotCapCtx_spec hz).2.2) hnd hus hvks hb1 hb2
   -- so has the one with applications of lambdas in the places of divisions
   obtain ⟨b0, hb0, hlow⟩ := List.any_eq_true.mp hlow
   obtain ⟨m, hev⟩ : ∃ m, feval (linkSrc E O R F) O R.program m
