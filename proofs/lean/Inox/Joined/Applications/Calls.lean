@@ -157,7 +157,7 @@ theorem clo_field_per (hS : L.CloSorts R S) {k : LK} {v : Value}
     ∀ T, plainField S (L.ins R) T = true → k = fieldKindOfTy L.nm T →
       perTy R.program (erase T) = true → PerS O R.program (erase T) v v
   | .IntegerType, hp, hk, _ | .BooleanType, hp, hk, _ =>
-    perT_self_fo (by simp only [erase, FoTy, foTy]) (clo_field_val hS hv.1 hv.2.2.1 hv.2.2.2 _ hp hk).2
+    perT_self_fo (by simp only [erase, FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy, erase]) (clo_field_val hS hv.1 hv.2.2.1 hv.2.2.2 _ hp hk).2
   | .ADTType s Us, hp, hk, ht => by
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true, beq_iff_eq] at hp
     obtain ⟨⟨hm, hs⟩, hU⟩ := hp
@@ -292,10 +292,9 @@ theorem clo_per (on : ByResults.on) (hS : L.CloSorts R S) {k : LK} {v : Value}
     refine ⟨fun s0 hs0 hm hp => ?_, by simp⟩
     cases hs0
     obtain ⟨-, ht⟩ := (clo_of_has hS h0).1 _ rfl hm
-    cases hf : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
-      (.ADTType (L.srt i) (L.instTargs R i))
+    cases hf : perFo R.program (.ADTType (L.srt i) (L.instTargs R i))
     swap
-    · exact perT_self_fo hf ht
+    · exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
     obtain ⟨fs, hl, -, rfl, rfl⟩ := link_kinds_inv hc
     obtain ⟨hmem, _, _, hk⟩ := Inox.Simplified.lookup_ctor_mem hl
     cases hk
@@ -328,7 +327,7 @@ theorem argP_of_has
     (argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
       (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha)
   exact ⟨h0, (argL_tcva (A' := .admitted O R.program) (P := R.program)
-    (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha h0 hC).1⟩
+    (richIn_link L R fun _ h => h) hS (fun _ h => InputRead.fo_fo h) T ha h0 hC).1⟩
 
 /-- The values of the kind of a dispatcher of codes are of the type of its function values. -/
 theorem cg_of_has {T : Ty} {g : Id} (hg : fnTyGraph (L.cg R) T = some g) {x : Value}
@@ -551,7 +550,7 @@ theorem argP_per
     (hp : perTy R.program (erase T) = true) : PerS O R.program (erase T) x x := by
   have ht := (argP_of_has hS ha h).2
   rw [argL_argK ha] at h
-  have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha
+  have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => InputRead.fo_fo h) T ha
     (argL_ofTy (dsIn_link L R) (richIn_link L R fun _ h => h) hS ha h)
   exact perS_foV _ _ _ (Nat.lt_succ_self _) h0.2 hp ht
 
@@ -616,23 +615,42 @@ theorem argN_val
     simp only [erase] at hp ⊢
     have ht := ho.2
     simp only [erase] at ht
-    cases hf : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (.MapType (erase A) (erase B))
+    cases hf : perFo R.program (.MapType (erase A) (erase B))
     swap
-    · exact perT_self_fo hf ht
+    · exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
     have hV := (perTy_rk_map hp hf).2.1
     simp only [argK, he, Option.getD_none] at h
     cases h with
     | mmap hk hw hd _ _ _ =>
     exact perS_map hp ht ((argN_val hS hcl hb (fun _ => hV) hd).2 on) fun a b hm =>
       (argN_val hS hcl hb (fun _ => hV) (hw a b hm)).2 on
-  | .SetType E, ha, hp, x, h
+  | .SetType E, ha, hp, x, h => by
+    have ho := argN_of_has hS hcl ha h
+    refine ⟨ho.2, fun on => ?_⟩
+    have hp := hp on
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at ha
+    rcases ha with ha | ⟨⟨he, ha⟩, -⟩
+    · exact argP_per hS ha h hp
+    simp only [erase] at hp ⊢
+    have ht := ho.2
+    simp only [erase] at ht
+    by_cases hf : foI R.program (.SetType (erase E))
+    · exact perT_self_foI hf hp ht
+    simp only [argK, he, Option.getD_none] at h
+    cases h with
+    | mset hx _ _ _ =>
+    exact perS_set hp ht fun y hy =>
+      (argN_val hS hcl ha (fun _ => perTy_set hp) (hx y hy)).2 on
   | .IntegerType, ha, hp, x, h | .BooleanType, ha, hp, x, h | .UnitType, ha, hp, x, h
   | .CharType, ha, hp, x, h | .RealType, ha, hp, x, h | .StringType, ha, hp, x, h
   | .FPType _ _, ha, hp, x, h | .RoundingModeType, ha, hp, x, h | .BVType _ _, ha, hp, x, h
   | .TypeParameter _, ha, hp, x, h | .BagType _, ha, hp, x, h | .PropType, ha, hp, x, h => by
     have ht := (argN_of_has hS hcl ha h).2
-    refine ⟨ht, fun on => perT_self_fo ?_ ht⟩
-    simpa only [erase, perTy, FoTy] using hp on
+    refine ⟨ht, fun on => ?_⟩
+    have hf := hp on
+    simp only [erase] at hf ht ⊢
+    simp only [perTy] at hf
+    exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
   | .SigmaType _ _, ha, hp, x, h => by
     simp only [Link.argN] at ha
     exact ⟨(argP_of_has hS ha h).2, fun on => argP_per hS ha h (hp on)⟩
@@ -952,7 +970,7 @@ theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.Typ
   simp only at h ⊢
   rcases hl : lookup_interpretation is u [] with i | _ | _ <;> simp only [hl] at h <;>
     try cases h
-  obtain ⟨_, _, ps, b⟩ := i
+  obtain ⟨_, _, ps, _, _, b⟩ := i
   simp only at h ⊢
   rcases hb : bind_all ps vs with bs | _ | _ <;> simp only [hb] at h <;> try cases h
   exact Inox.Truth.feval_sound_guarded hO hTW h
@@ -1182,45 +1200,63 @@ end
 /-- `lamWfB`, where the semantics also admits the closures of the lambdas inside of the expression
 (`lamsPure`). -/
 def lamWfC (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
-  lamWfB R Γ e T && lamsPure R.ctors R.sorts (instL (lamGt R e)) []
+  lamWfB R Γ e T && lamsPure R.ctors R.sorts (instL (lamGtU R e)) []
     (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e
 
 /-- What `lamWfC` checks. -/
 def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   lamClosedIn (Γ.map Prod.fst) [] e = true ∧
-    ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
+    ∃ gt, InstsOf R gt gt ∧ tcE R.ctors R.sorts (instL gt) []
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
-      (ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
+      (ByResults.on → sameB R.program (instL gt) (keptFns R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
       lamsPure R.ctors R.sorts (instL gt) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true ∧
       lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
 
+/-- The expression `e` has the same results in environments of values of one class, as `sameB` finds with
+instances that Inox accepts with others for the interpretations. -/
+def SameWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
+  ∃ gt GT', InstsIn R.program (instL gt) GT' ∧ tcE R.ctors R.sorts (instL gt) []
+      (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
+    sameB R.program (instL gt) (keptFns R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true ∧
+    lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
+
+/-- The instances of `LamWf` are among some that Inox accepts, with which it holds too. -/
+theorem LamWf.ok {R : InputRead} (hX : InstsExt R) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : LamWf R Γ e T) : lamClosedIn (Γ.map Prod.fst) [] e = true ∧
+      ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
+        (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
+        (ByResults.on → SameWf R Γ e T) ∧
+        lamsPure R.ctors R.sorts (instL gt) []
+          (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true ∧
+        lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true := by
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := h
+  obtain ⟨gt', hgt', hA, hin⟩ := hX _ hgt
+  have hT0 : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2)))
+      (.Lambda [] e) = some (.FunctionType [] (erase T)) := by
+    simp [tcE, param_ids, param_types, hT]
+  exact ⟨hc, gt', hgt', tcE_mono hA _ _ _ hT, fun on => ⟨gt, _, hgt.inOk hgt' hA hin, hT, hs on, hq⟩,
+    lamsPure_mono (P := R.program) hA hT0 hp, lamsPure_mono (P := R.program) hA hT hq⟩
+
 /-- Where the classes go by results, an expression of `LamWf` has the same results in environments of
 values of one class. -/
-theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
-    (hTW : O.TypingWF R.program) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
-    (hT : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e =
-      some (erase T))
-    (hs : ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
-    (hp : lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
-    (on : ByResults.on) :
-    EvalSame O R.program (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e (erase T) :=
-  evalSame_of_check on hO hTW (gtOk_of_instances_ok hgt) hT
-    (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp) (hs on)
+theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (hs : ByResults.on → SameWf R Γ e T) (on : ByResults.on) :
+    EvalSame O R.program (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e (erase T) := by
+  obtain ⟨gt, GT', hin, hT, hs, hp⟩ := hs on
+  exact evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hT
+    (KeepsAdmitted.lamsOk_sub hO hin.gt hp) hs
 
 theorem lamWfC_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : lamWfC R Γ e T = true) : LamWf R Γ e T := by
   simp only [lamWfC, lamWfB, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨hc, hs⟩, h⟩, hp⟩, hq⟩ := h
-  refine ⟨hc, _, lamGt_ok R e, ?_, fun on => (sameB_defs _ _).trans (by simpa [on] using hs), hp, hq⟩
+  refine ⟨hc, _, lamGtU_ok R e, ?_, fun on =>
+    (sameB_defs _ _).trans (by simpa [on] using hs), hp, hq⟩
   split at h
   · next U hU => rw [hU, (ebeq_iff_r (erase_erase T)).mp h]
   · cases h
-
-/-- The types that the body of the lambda `c` gives the variables `as` that it captures. -/
-def Link.laCtx (L : Link) (R : InputRead) (c : Id) (as : List (Id × Id)) : List (Id × Ty) :=
-  as.map fun p => (p.1, (L.laTy R c p.1).getD .IntegerType)
 
 theorem laVal_none {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
     {bs : List Binding} {AW : List (Id × Value)} {p : Id × Id} (h : L.ψ.lookup p.1 = none)
@@ -1430,26 +1466,36 @@ theorem lamTOk_of_lf {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
   exact ⟨fun p hp => laW_of_laTy (hψ p hp), hnd, hds, Ts, U, hT, hwf⟩
 
 /-- A lambda of `Link.lr`: it is as `lrNamed` says, and it type checks at the type of the dispatcher
-of its constant, as the lambda of the constant does. The constant has no lets around its lambda. -/
+of its constant, as the lambda of the constant does, whose results are of a type that `resOkB` takes where
+the two are the same only once simplified. The constant has no lets around its lambda. -/
 def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
   | (c, ps, b) =>
     let as := (L.la.lookup c).getD []
-    lrNamed L (c, ps, b) && (L.ld.lookup c).isNone &&
-    match (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)).bind fun q => L.appTy R q.2.2 with
-    | some (.FunctionType Ts U) => lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
+    let q0 := L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)
+    lrNamed R L (c, ps, b) && (L.ld.lookup c).isNone &&
+    match q0.bind fun q => L.appTy R q.2.2 with
+    | some (.FunctionType Ts U) =>
+      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R Ts U) &&
+        lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 
 theorem lrCheck_spec {R : InputRead} {L : Link} {c h : Id} {ps ps0 : List Param} {b b0 : Expr}
     (hc : lrCheck R L (c, ps, b) = true)
     (hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, h)) :
-    L.ld.lookup c = none ∧ Inox.Alpha.lamAlpha ps b ps0 b0 = true ∧
-      ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
-        LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
-  simp only [lrCheck, lrNamed, hl, Option.bind_some, Bool.and_eq_true,
+    L.ld.lookup c = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
+      LamAlike R (L.laCtx R c ((L.la.lookup c).getD [])) Ts U (ps, b) (ps0, b0) ∧
+      LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
+  simp only [lrCheck, lrNamed, hl, Option.bind_some, Option.any_some, Bool.and_eq_true,
     Option.isNone_iff_eq_none] at hc
   obtain ⟨⟨⟨ha, -⟩, hld⟩, hty⟩ := hc
   split at hty
-  · next Ts U hT => exact ⟨hld, ha, Ts, U, hT, lamWfC_spec hty⟩
+  · next Ts U hT =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at hty
+    simp only [hT, Bool.or_eq_true] at ha
+    refine ⟨hld, Ts, U, hT, ?_, lamWfC_spec hty.2⟩
+    rcases hty.1 with h | h
+    · exact .inl h
+    · exact ha.imp_right fun ha => ⟨ha, h⟩
   · cases hty
 
 /-- The lambdas that the link names by constants (`Link.lm`, `Link.lc`), those that the certificate
@@ -1493,10 +1539,10 @@ theorem lfCheck_refs : lfCheck R r { L with ur := u, rf := f } = lfCheck R r L :
   funext p; unfold lfCheck; simp only [Link.laCtx, laTy_refs]; rfl
 
 theorem lrCheck_inBs : lrCheck R (L.withInBs bs) = lrCheck R L := by
-  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_inBs]; rfl
+  funext p; unfold lrCheck lrNamed; simp only [Link.laCtx, laTy_inBs]; rfl
 
 theorem lrCheck_refs : lrCheck R { L with ur := u, rf := f } = lrCheck R L := by
-  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_refs]; rfl
+  funext p; unfold lrCheck lrNamed; simp only [Link.laCtx, laTy_refs]; rfl
 
 end Refs
 

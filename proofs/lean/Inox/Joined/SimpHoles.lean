@@ -145,15 +145,19 @@ theorem cutBy_apply {P : Program} {ps : List Param} {H : List (Id × Expr)} {b t
 theorem csame_of_apply (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     {Ts : List Ty} {U : Ty} (hU : ResOk O P Ts U) {f1 f2 g1 g2 : Value}
     (h1 : SelfT O P (.FunctionType Ts U) f1) (h2 : SelfT O P (.FunctionType Ts U) f2)
-    (e1 : ∀ {W : Oracle}, World O P W → ∀ n xs, TCVL O P Ts xs → apply W P true n f1 xs = apply W P true n g1 xs)
-    (e2 : ∀ {W : Oracle}, World O P W → ∀ n xs, TCVL O P Ts xs → apply W P true n f2 xs = apply W P true n g2 xs)
+    (e1 : ∀ {W : Oracle}, World O P W → ∀ xs, TCVL O P Ts xs → ∀ r,
+      (∃ n, apply W P true n f1 xs = .Ok r) ↔ ∃ n, apply W P true n g1 xs = .Ok r)
+    (e2 : ∀ {W : Oracle}, World O P W → ∀ xs, TCVL O P Ts xs → ∀ r,
+      (∃ n, apply W P true n f2 xs = .Ok r) ↔ ∃ n, apply W P true n g2 xs = .Ok r)
     (hev : Inox.Equivalent.EV g1 g2) : CSame O P (.FunctionType Ts U) f1 f2 := by
-  refine csame_of_ev_results hO hTW hU h1 h2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
-  · rw [e1 w n xs hx] at hr
-    rw [e2 w n xs hx]
-    exact apply_equiv hO hTW w hev hr
-  · rw [e2 w n xs hx] at hr
-    rw [e1 w n xs hx]
-    exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+  refine csame_of_ev_results hO hTW hU h1 h2.1 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
+  · obtain ⟨_, hr⟩ := (e1 w xs hx r).1 ⟨n, hr⟩
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w hev hr
+    obtain ⟨m, hm⟩ := (e2 w xs hx r').2 ⟨_, hr'⟩
+    exact ⟨m, r', hm, he⟩
+  · obtain ⟨_, hr⟩ := (e2 w xs hx r).1 ⟨n, hr⟩
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+    obtain ⟨m, hm⟩ := (e1 w xs hx r').2 ⟨_, hr'⟩
+    exact ⟨m, r', hm, he⟩
 
 end Inox.Joined

@@ -369,9 +369,10 @@ end CapKinds
 `c` of the link captures, the lowering of a value of its type by `q.2`: `q.1` is a function value (a
 variable of the input, or one that `capG` reads as one, as a witness of a quantifier), a
 variable of the input that is lowered to `q.2` at the kind of its values, or of a type whose equality
-the lowering keeps, or a witness of tuples of such values. -/
+the lowering keeps, or a witness of tuples of such values. The query passes none that Logos passes as a
+value of a datatype of tuples (`Link.ltd`). -/
 def Link.capOk (L : Link) (R : InputRead) (c : Id) (q : Id × Id) : Bool :=
-  match L.ψ.lookup q.1 with
+  (L.ltd.lookup q.1).isNone && match L.ψ.lookup q.1 with
   | some _ => true
   | none => (L.capG R c q.1).isSome ||
     (eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c q.1)) &&
@@ -697,7 +698,7 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
       · rcases collV_cases hcv with ⟨_, _, E, _, -, rfl, -⟩ | ⟨_, _, _, _, E, F, _, _, -, rfl, -⟩
         · cases h : ekOf L.τ (L.ds R) E <;> simp [valK, ekOf, h, eqKind] at hek
         · cases h : ekOf L.τ (L.ds R) E <;> cases h' : ekOf L.τ (L.ds R) F <;>
-            simp [valK, ekOf, h, h', eqKind] at hek
+            cases hc : countless (erase E) <;> simp [valK, ekOf, h, h', hc, eqKind] at hek
     | none =>
       have hlw := laVal.eq_def cd R r L bs AW' q
       simp only [hψq, hpq, hAWw _ _ hwq, hA, hwq, Option.isSome_none, Bool.false_eq_true,
@@ -944,11 +945,13 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
           exact absurd hqe (hng q' hq')
         · rw [hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩),
             queryVal_laVal_pre (AW' := AW ++ AWg) hψq hpq]
+      have htd : L.ltd.lookup q.1 = none := by
+        simp only [Link.capOk, Bool.and_eq_true, Option.isNone_iff_eq_none] at hco; exact hco.1
       have hk : (L.sig R).lamKind c q.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c q.1) := by
-        simp only [Link.sig, hcg]
+        simp only [Link.sig, hcg, htd, tdK_none]
       simp only [LamArgV, hk]
-      simp only [Link.capOk, hψq, hcg, Option.isSome_none, Bool.false_or, Bool.or_eq_true,
-        Bool.and_eq_true] at hco
+      simp only [Link.capOk, htd, Option.isNone_none, Bool.true_and, hψq, hcg, Option.isSome_none,
+        Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hco
       rcases hco with ⟨hek, hcd⟩ | hco
       · obtain ⟨w, h2, h3⟩ := laVal_has (Cd := CodeTy O R L) hO codesT_plain (fun _ _ _ _ _ _ => trivial)
           (fun _ _ _ _ _ _ _ => trivial) (fun _ _ h => codeTy_clo h) hTW hbsT hAWv hAWd hAWw
@@ -1109,10 +1112,12 @@ the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variabl
 stand for those of the input have the values that these are lowered to, and the variables of the query that name lambdas of `Link.lc`
 have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name lambdas of
 `Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
-graph answers the calls of these variables with their values (`names`). -/
+graph answers the calls of these variables with their values (`names`). The instances that the steps of
+the simplifications read are among some that Inox accepts (`steps`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
+  steps : ∀ e, GTSub R.program (R.stepGt e)
   sim : LinkSim noGraph G O (linkProgram R r L0) R.program (L.sig R) (codesT O R.program (linkCd O R.program))
     (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
   apps : ∀ h ks k, (L.sig R).apps h = some (ks, k) →
@@ -1190,7 +1195,7 @@ theorem appsBoth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
-    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
       (L.sig R).ctors d tps' = some c' → c = d)
     (hDE : DataFo L.τ (L.ds R) (L.sig R).kinds)
@@ -1198,10 +1203,10 @@ theorem appsBoth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     AppsBoth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R).cmap (L.sig R).kinds
       (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k := by
   intro w hw j B hj hb xs xs' hxs hvr
-  obtain ⟨gg, hgg, -, hex⟩ := app_link_ex hO hCC hTW hψ hψr hgt hwa hK hk hw hj hb hxs hvr
+  obtain ⟨gg, hgg, -, hex⟩ := app_link_ex hO hCC hTW hψ hψr hgt hwa hnq hK hk hw hj hb hxs hvr
   refine ⟨gg, hgg, hex.1, fun n v hv => ?_⟩
   obtain ⟨hv1, v', hv', gg', hgg', hq'⟩ :=
-    app_link_sem hO hTW hCC rfl hdm hψ hψr hgt hwa hK hDE h ks k hk w hw j B hj hb xs xs' hxs hvr n v hv
+    app_link_sem hO hTW hCC rfl hdm hψ hψr hgt hwa hnq hK hDE h ks k hk w hw j B hj hb xs xs' hxs hvr n v hv
   rw [hgg] at hgg'
   cases hgg'
   exact ⟨hv1, v', hv', hq'⟩

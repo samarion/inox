@@ -322,9 +322,10 @@ def underLits (r : TermSteps) : Nat → SmtTerm → List SmtTerm
       | .and _ _ => (conjs g).flatMap (underLits r n)
       | _ => []
 
-/-- The terms that the facts say equal to the constant `t` where the literals `G` hold, and `t`. -/
+/-- The terms that the facts say equal to the constant `t` where the literals `G` hold, `t`, and what a step
+defines it as, such as the call of the function that lifts a lambda. -/
 def eqSides (r : TermSteps) (G : List SmtTerm) (t : SmtTerm) : List SmtTerm :=
-  t :: if (asConst t).isNone then [] else (r.facts.map __eo_to_smt).filterMap fun φ => match φ with
+  t :: (defOf r t).toList ++ if (asConst t).isNone then [] else (r.facts.map __eo_to_smt).filterMap fun φ => match φ with
     | .imp g (.eq u v) =>
       if (conjs g).all fun c => G.any fun d => decide (c = d) then
         if v = t then some u else if u = t then some v else none

@@ -127,7 +127,7 @@ theorem canon_of_distinct {O : Oracle} (hO : O.Sound) {Q : Program} {K : Value �
 theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag N (erase t) = true) :
     ∃ t', TyEnc N t t' := by
   rcases h with h | h
-  · exact ⟨t, h.symm, .inl rfl, fun _ => rfl⟩
+  · exact ⟨t, h.symm, .inl rfl⟩
   · obtain ⟨t', -, ht'⟩ := tyEnc_right t h; exact ⟨t', ht'⟩
 
 /-! ## What the checks of values give -/
@@ -323,6 +323,7 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | map (k w kt vt : Ty) (xs : List MapEntry) (d : Value)
       (hkt : encTy N (erase kt) = erase kt ∨ noBag N (erase kt) = true)
       (hvt : encTy N (erase vt) = erase vt ∨ noBag N (erase vt) = true)
+      (hkk : S.keyTy (fun i T => T = T0 i) (kindOf K k) (erase kt))
       (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Ann O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL k a)
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Ann O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL w b)
       (hd : Ann O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL w d) :
@@ -393,7 +394,7 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
     ((pure_expr ss b = true ∧ tys = [] ∧ declared_params ss c = true ∧ gapFree N K (.Lambda ps b) = true ∧
         bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
         ps' = encParams N ps ∧ tys' = encTBs N tys ∧
-        b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
+        b' = encLamBody N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
       (declared_params ss (env_subst O tys) = true ∧
         ∃ ctx, mem_lambda ps b ctx L = true ∧ declared_params ss ctx = true ∧
           c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →
@@ -464,7 +465,7 @@ theorem base_rel (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n)
        | exact hr
        | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           obtain ⟨rfl, rfl⟩ := h
-          first | exact ⟨rfl, rfl, hr.2⟩ | exact ⟨rfl, rfl, fun _ _ => ⟨hr.1.2, hr.2⟩⟩))
+          first | exact ⟨rfl, rfl, hr.2⟩ | exact ⟨rfl, rfl, by simpa [fp_format] using hr.1.1, hr.1.2, hr.2⟩))
 
 theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
     (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →
@@ -639,7 +640,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       simp only [kindOf]
       exact .bag _ t xs c args hcn henc hcc ht hto (hBK u hok).2
     exact ⟨_, hr, hQ.bag u t xs ys hc0 hysQ hr⟩
-  | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
+  | map k w kt vt xs d hkt hvt hkk _ _ _ ihk ihw ihd =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
     have hcs := map_checks_mem hc.2.1
@@ -659,7 +660,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     have hr : Rel O P N R E T0 S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d') := by
       simp only [kindOf]
       exact .map kt kt' vt vt' xs xs' d d' hl (fun a b a' b' h => (hxs _ _ h).1.1)
-        (fun a b a' b' h => (hxs _ _ h).1.2) hd' hkt' hvt'
+        (fun a b a' b' h => (hxs _ _ h).1.2) hd' hkt' hvt' hkk
     refine ⟨_, hr, hQ.map k w kt vt xs d kt' vt' xs' d' hc0 hr (fun a' b' hm => ?_) qd⟩
     obtain ⟨⟨a, b⟩, hx⟩ := mem_zip_right hl hm
     exact (hxs _ _ hx).2

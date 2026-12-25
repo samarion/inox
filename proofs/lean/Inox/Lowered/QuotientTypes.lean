@@ -36,6 +36,7 @@ def kindTy (σ : Id → Id) (D : Id → List Ty) : LK → Ty
   | .bv s w => .BVType s w
   | .char => .CharType
   | .sbv w => .BVType true w
+  | .wrap w => .TypeParameter w.1
   | .data s => .ADTType (σ s) (D s)
   | .tuple ks => .TupleType (kindTys σ D ks)
   | .mset _ e => .SetType (kindTy σ D e)
@@ -46,6 +47,18 @@ def kindTys (σ : Id → Id) (D : Id → List Ty) : List LK → List Ty
   | [] => []
   | k :: ks => kindTy σ D k :: kindTys σ D ks
 end
+
+/-- The type of a kind of keys of `keyKindInf` is counted as infinite. -/
+theorem infKey_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} (h : keyKindInf k = true) :
+    infKey (kindTy σ D k) = true := by
+  cases k <;> simp_all [keyKindInf, kindTy, infKey, erase]
+
+/-- Keys of a type of `infKey` are of the shape of the type of a kind of `keyKindInf`, for the
+comparison of maps. -/
+theorem keysOk_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (hk : keyKindInf k = true)
+    (h : infKey t = true) : Quotient.KeysOk (shapeT (kindTy σ D k)) t := by
+  cases k <;> simp [keyKindInf] at hk <;>
+    simp [Quotient.KeysOk, Quotient.keyOkS, kindTy, shapeT, Quotient.finShape, h]
 
 theorem kindTys_map {σ : Id → Id} {D : Id → List Ty} : ∀ ks : List LK,
     kindTys σ D ks = ks.map (kindTy σ D)
@@ -132,6 +145,7 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     refine .prim ?_
     simp only [kindTy, prim_has_type, pow2_pow_eq (Int.le_of_lt h.1)]
     simp [h.2.1, h.2.2]
+  | wrap _ => exact .generic
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
@@ -149,8 +163,8 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
   | mmap _ _ _ hA hB hn _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
     simp only [setTags, Bool.and_eq_true] at ht
-    exact .map (fun x v m => ihk x v m hk.1 ht.1.2) (fun x v m => ihw x v m hk.2 ht.2)
-      (ihd hk.2 ht.2) (hA _ (optTyEq_eq ht.1.1.1.1.1)) (hB _ (optTyEq_eq ht.1.1.1.1.2)) hn
+    exact .map (fun x v m => ihk x v m hk.1.1 ht.1.2) (fun x v m => ihw x v m hk.1.2 ht.2)
+      (ihd hk.1.2 ht.2) (hA _ (optTyEq_eq ht.1.1.1.1.1)) (hB _ (optTyEq_eq ht.1.1.1.1.2)) hn
   | @data s c tps ks vs hc h hv ih =>
     replace hk : E s = true := hk
     obtain ⟨hks, hD⟩ := hQ.eqOk _ _ _ _ hc hk
@@ -206,7 +220,7 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy, prim_has_type] at h <;>
       try cases hk
     case prim.data | prim.tuple | prim.mset | prim.mmap => cases h
-    all_goals split at h <;> try cases h
+    all_goals (try split at h) <;> try cases h
     · exact .int _
     · exact .bool _
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -255,9 +269,14 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
     simp only [Bool.and_eq_true] at hk
     simp only [setTags, Bool.and_eq_true] at hT
-    exact .mmap (fun x v m => ih1 x v m rfl hk.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.2 hT.2)
-      (ih3 rfl hk.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
+    exact .mmap (fun x v m => ih1 x v m rfl hk.1.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.1.2 hT.2)
+      (ih3 rfl hk.1.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
       (fun T h => by rw [optTyEq_eq hT.1.1.1.1.2] at h; cases h; exact hc) hn (hcl _)
+  | @generic x i =>
+    intro k hA hk _
+    cases k <;> simp [repKind, kindTy] at hk hA
+    subst hA
+    exact .wrap i
   | _ =>
     intro k hA hk hT
     cases k <;> simp [repKind, kindTy] at hk hA
@@ -360,8 +379,9 @@ theorem shapeT_kindTy {σ : Id → Id} {D : Id → List Ty} : ∀ {k : LK}, repK
     simp only [kindTy, kShape, shapeT]; exact congrArg Inox.Quotient.Shape.set (shapeT_kindTy (k := e) h)
   | .mmap _ _ k w, h => by
     simp only [repKind, Bool.and_eq_true] at h
-    simp only [kindTy, kShape, shapeT, shapeT_kindTy h.1, shapeT_kindTy h.2]
-  | .prim, h | .any, h | .code _, h | .wrap _, h
+    simp only [kindTy, kShape, shapeT, shapeT_kindTy h.1.1, shapeT_kindTy h.1.2]
+  | .wrap _, _ => rfl
+  | .prim, h | .any, h | .code _, h
   | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h => by simp [repKind] at h
 theorem shapeA_kindTys {σ : Id → Id} {D : Id → List Ty} : ∀ {ks : List LK}, repKinds E ks = true →
     shapeA (kindTys σ D ks) = kShapes σ D ks
@@ -384,7 +404,12 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
     repKind E k = true →
       HasS O Ps (fieldShapes Ps) Rep' (shapeT (kindTy σ D k)) v := by
   induction h with
-  | int | bool | real | str | bv | char | sbv => exact fun _ => .base rfl
+  | int | bool | real | str | wrap => exact fun _ => .base rfl rfl
+  | bv h | sbv h =>
+    exact fun _ => .base rfl (by
+      simp only [Quotient.inRange, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨h.2.1, by rw [Inox.Prim.Valid.pow2_toNat _ _ rfl (by omega)]; exact h.2.2⟩)
+  | char h => exact fun _ => .base rfl (by simp [Quotient.inRange, h.1, h.2])
   | tupleNil => exact fun _ => .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     intro hk
@@ -396,10 +421,11 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
       · exact ih hk.1
       · exact hs p hp
   | mset _ _ _ _ ih => exact fun hk => .set fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
+  | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun x v m => ihk x v m hk.1) (fun x v m => ihw x v m hk.2) (ihd hk.2)
+    exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
+      (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1))
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk
@@ -529,7 +555,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) O Ps m
-        env p = .Ok true) :
+        env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
     Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT :=
@@ -538,7 +564,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)
     (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
-    hN hG (fun _ => trivial) hlem hhold
+    hN hG (fun _ => trivial) hlem hhold (qtysOk_none hqty)
 
 end
 

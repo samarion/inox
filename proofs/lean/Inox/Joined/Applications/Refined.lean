@@ -590,7 +590,7 @@ theorem param_ids_types_length : ∀ ps : List Param, (param_ids ps).length = (p
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call, and, where the parameters have
 refinements, where the typing symbols of these are `true` at the lowered arguments. -/
-theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCodes O R.program cd)
+theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hCC : ClassCodes O R.program cd)
     {r : TermSteps} {L : Link} [PerLink O R L] (hgtc : ∀ p ∈ L.gt, gtCheck R r L p = true)
     (hcl : L.CloSorts R (L.cloSorts R)) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
@@ -696,7 +696,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       · next hn => exact ⟨by revert hn; cases R.total <;> simp, this⟩
     obtain ⟨hQ, hsorts⟩ := guardSortsOk_spec hυ htot (hur ▸ hr) hfd0
     have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
-        collTy R.funs R.ctors R.sorts T = true ∨
+        collTy R.stepGt R.ctors R.sorts T = true ∨
           ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A := fun T hT h1 h2 => by
       rcases (hsorts T hT).1 with (((h | h) | h) | h) | h
       · rw [h] at h2; cases h2
@@ -711,12 +711,13 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       rkFix_ok (P := R.program) (fun h => by
         obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
         exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
-    obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk hts'
+    obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk (keysCDatas_all _) hts'
       hsorts' (fun T hT hdd t A hs hty => by
         have h := (hsorts T hT).2
         simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some, deepSort,
           Bool.and_eq_true] at h
-        exact ⟨h.1.1.1, h.1.1.2, fragTy_of_kind hFo h.1.2, h.2⟩) hargP (hks ▸ hvs')
+        exact ⟨h.1.1.1.1, h.1.1.1.2, fragTy_of_kind hFo h.1.1.2, h.1.2,
+          fun g k U hf => by simpa only [Link.symTags, hf] using h.2⟩) hargP (hks ▸ hvs')
       fun t ht g k T hf => ⟨opn_uguard (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hc))
         hts ht hf, hG f ts hts t ht g k T hf⟩
     exact ⟨gs, hgs, fun h => hheld (.inr (hgt h []))⟩
@@ -903,7 +904,7 @@ same erasure, which has a default value. -/
 theorem witCodeOk_spec {R : InputRead} {L : Link} {y : Id} {T : Ty} (h : witCodeOk R L y T = true) :
     ∃ T1 k1, (y, T1) ∈ L.wkeys R ∧ witFnKind (L.wits R) T1 = some k1 ∧ erase T1 = erase T ∧
       (dfltV R.ctors R.sorts (erase T)).isSome = true ∧
-      (L.qt = true → T1 = erase T1 ∧ toldTy true true R.ctors R.sorts (erase T) = true ∧
+      (L.qt = true → T1 = erase T1 ∧ toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∧
         perTy R.program (erase T) = true) := by
   simp only [witCodeOk, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
   obtain ⟨⟨-, hd⟩, ⟨y1, T1⟩, hm, ⟨⟨rfl, ha⟩, he⟩, hq⟩ := h

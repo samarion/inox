@@ -25,7 +25,8 @@ section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} {I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop}
-  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n) (hGT : GTOk P GT)
+  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n)
+  (hGT : ∃ GT', GTOk P GT' ∧ InstAgree GT GT')
 include hO hM hS hC hGT
 
 set_option linter.unusedTactic false in

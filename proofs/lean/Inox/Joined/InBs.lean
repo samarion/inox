@@ -427,7 +427,8 @@ theorem linkCheckAt_inBs [ByResults] : linkCheckAt R r (L.withInBs bs) = linkChe
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, droppedOk_inBs, typFnsCheck_inBs,
     truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
-    unintsCheck_inBs, tdFnOk_inBs, pqOk_inBs]
+    unintsCheck_inBs, tdFnOk_inBs, pqOk_inBs, keptPairs_inBs, sortPairs_inBs, ω_inBs, wits_inBs, qdOf_inBs,
+    lowM_inBs, lamSub_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

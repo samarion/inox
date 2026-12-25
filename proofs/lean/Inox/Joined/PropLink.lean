@@ -51,13 +51,30 @@ def fnKind : LK → Bool
   | .code _ => true
   | _ => false
 
-/-- The kind of function values that `a` is lowered to as `a'`: that of the variable `a`, or of
-the closures of the lambda `a` that the query names by the constant `a'`, or of the codes of
-its closures, or the one at which `lower` lowers another expression. -/
-def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
-  | .Variable x, _ => (Γ x).map Prod.snd
-  | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
-  | e, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd
+/-- The kind that `e` is lowered to as `e'`, `n` deep: that of the variable `e`, or of the closures of the
+lambda `e` that the query names by the constant `e'`, or of the codes of its closures, or the one at
+which `lower` lowers another expression. An expression that holds lambdas is none that `lower` lowers, as only the query
+names them: its kind is that of its datatype, or of the expressions in it. -/
+def shapeKind (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr → Option LK
+  | 0, _, _ => none
+  | n + 1, e, e' => match e, e' with
+    | .Variable x, _ => (Γ x).map Prod.snd
+    | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
+    | _, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd <|> match e, e' with
+      | .ADT c tps _, _ =>
+        (S.absAt c tps).map (fun p => .data p.2.1) <|> (S.kindsAt c tps).map fun p => .data p.1
+      | .Tuple es, .Tuple es' =>
+        if es.length = es'.length then ((es.zip es').mapM fun p => shapeKind S Γ n p.1 p.2).map .tuple
+        else none
+      | .FiniteSet (a :: _) _, .FiniteSet (a' :: _) _ => (shapeKind S Γ n a a').map (.mset none)
+      | .FiniteMap _ _ K V, _ => (S.kindAt K).bind fun k => (S.kindAt V).map fun w =>
+        .mmap (S.storedTy K) (S.storedTy V) k w
+      | .MapUpdated m _ _, .MapUpdated m' _ _ => shapeKind S Γ n m m'
+      | .IfExpr _ a b, .IfExpr _ a' b' => shapeKind S Γ n a a' <|> shapeKind S Γ n b b'
+      | _, _ => none
+
+/-- The kind that `a` is lowered to as `a'` (`shapeKind`), as an operand of an extensional equality. -/
+def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a a' : Expr) : Option LK := shapeKind S Γ 100 a a'
 
 /-- Kinds of function values whose integers can be compared: closures of distinct functions, or
 codes of the same dispatcher. -/

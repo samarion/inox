@@ -119,14 +119,15 @@ theorem cmpTy_of_ranked {eqs : Id → Bool} {L : Ranks} (hL : rankedOk (pCs P) (
   · have h := List.all_eq_true.mp hL _ h
     simp only [cmpOk, Bool.or_eq_true] at h
     rcases h with h | h
-    · exact cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo h).step
+    · simp only [Bool.and_eq_true] at h
+      exact cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo h.1 h.2).step
     · split at h
       · simp only [List.all_eq_true, decide_eq_true_eq] at h
         exact fun T hT => .inl (h T hT)
       · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
         exact ⟨h.1, fun c Fs hc T hT => .inl (h.2 T (mem_holdTys_adt hc hT))⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-        exact ⟨h.1, .inl h.2⟩
+        exact ⟨h.1.1, FoKeys.of_foKeys h.1.2, .inl h.2⟩
       · simp only [decide_eq_true_eq] at h
         exact .inl h
       · trivial
@@ -161,9 +162,9 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
     | cmp => exact absurd rfl hb.2
     | _ => exact h
   simp only [toldOk, Bool.or_eq_true] at h
-  by_cases hfo : FoTy P T
-  · exact .fo hfo
-  · replace h := h.resolve_left hfo
+  by_cases hfk : FoTy P T ∧ foKeys (pCs P) (pSs P) T = true
+  · exact .fo hfk.1 (FoKeys.of_foKeys hfk.2)
+  · replace h := h.resolve_left fun h => hfk (by simpa only [Bool.and_eq_true] using h)
     split at h
     · simp only [List.all_eq_true, decide_eq_true_eq] at h
       exact .tuple h
@@ -176,10 +177,12 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
         simp only [List.all_eq_true, decide_eq_true_eq] at h
         exact .adt (by simpa using heq) fun c Fs hc T hT => h T (mem_holdTys_adt hc hT)
     · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
-      exact .map h.1.1 (h.2.imp_right (cmpTy_of_ranked hL)) hfo (fun k t xs d hA hx κ =>
-        let ⟨_, hd⟩ := hA; cls_of_distinct hO h.1.1 hx hd κ) h.1.2
+      have hKk := FoKeys.of_foKeys h.1.1.2
+      exact .map h.1.1.1 hKk (h.2.imp_right (cmpTy_of_ranked hL))
+        (fun hf => hfk ⟨hf, h.1.1.2⟩) (fun k t xs d hA hx κ =>
+          let ⟨_, hd⟩ := hA; cls_of_distinct hO.toSoundRest h.1.1.1 hKk.mapK hx hd κ) h.1.2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact .set h.1.1 (cmpTy_of_ranked hL h.2) hfo h.1.2
+      exact .set h.1.1.2 (cmpTy_of_ranked hL h.2) (fun hf => hfk ⟨hf, h.1.1.1⟩) h.1.2
     · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true] at h
       refine .fn (argsTold_with hO hT hqa (fun T hm => opensTy_open hO hT hF (h.2 T hm).1)
         fun T hm v => ⟨fun hv => opensTy_open hO hT hF (h.2 T hm).1 [] v
@@ -206,7 +209,7 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
   induction n using Nat.strongRecOn generalizing T v with
   | ind n ih =>
   have hfn : ∀ {j Ts U}, (j, .typed, .FunctionType Ts U) ∈ L →
-      ((j, .res (foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts), U) ∈ L ∧ ∀ V ∈ Ts, (j, .arg, V) ∈ L ∧ opensTy (pCs P) (pSs P) V = true) := fun hj => by
+      ((j, .res (foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts && Ts.all (foKeys (pCs P) (pSs P))), U) ∈ L ∧ ∀ V ∈ Ts, (j, .arg, V) ∈ L ∧ opensTy (pCs P) (pSs P) V = true) := fun hj => by
     have := List.all_eq_true.mp hL _ hj
     simp only [typedOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at this
     exact ⟨this.2.1.2, this.2.2⟩
@@ -222,10 +225,11 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
       fun hk => by
         obtain ⟨m, hlt, hm⟩ := hR.fn hk.2
         exact ⟨m, hlt, by have := hk.1; omega, hm⟩⟩
-    (fun Ts U f h => tcva_ask h) (fun j T v hk _ ha hN =>
+    descends_true (fun Ts U f h _ => admitted_of_tcv' (noOpaque_of_typingWF hT) h)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun j T v hk _ _ ha hN =>
       ask_typed_of_admitted (fun s tps e => ?_) hN ha)
     (fun j Ts U hk qa hq vs hv => hargs hk.2 vs (openAns_of hq hv))
-    (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h hE
+    (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h trivial hE
   · subst e; exact List.all_eq_true.mp hS _ hk.2
   · have hs := fun qa (hq : O.ConsistentC qa) b (hb : b ≠ .typed ∧ b ≠ .cmp) V (hV : (j, b, V) ∈ L) =>
       sameTy_of_ranked hO hT hF hEq hL (fun m hlt {T v} hm h hE =>
@@ -233,7 +237,9 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
     exact hT.true_detC (.congruent P f) (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hq V hV => (hs qa hq _ (by simp) V ((hfn hk.2).2 V hV).1).mono (by simp) (by simp))
       (fun qa hq => (hs qa hq _ (by simp) U (hfn hk.2).1).mono (fun _ => trivial)
-        fun h => foTys_all.mp (by simpa using h))
+        fun h => by
+          simp only [ne_eq, Mark.res.injEq, Bool.not_eq_false, Bool.and_eq_true, List.all_eq_true] at h
+          exact fun T hT => ⟨foTys_all.mp h.1 T hT, FoKeys.of_foKeys (h.2 T hT)⟩)
       (hargs hk.2))
 
 /-- `typed_of_tcad_terminates`, where functions are partial. -/

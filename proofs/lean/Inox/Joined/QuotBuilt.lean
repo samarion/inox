@@ -32,14 +32,18 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (FunIn)
 open Inox.Quotient (Built BuiltWith ReadAs classGraph readGraph readChosen selChosen readFn readRep funs TypedArgs Within)
 
-/-- The reads `(z, x, g)` of the parameters `x`, each with the type arguments of its call. -/
-abbrev NamedReads := List ((Id × Id × Id) × List Ty)
+/-- The reads `(z, a, g)` of the expressions `a` over the parameters, such as parameters or their fields, each
+with the type arguments of its call. -/
+abbrev NamedReads := List ((Id × Expr × Id) × List Ty)
 
-/-- The read `g` of the parameter `x` at `tps`: the call of `g` where it is a read function of `P`, and
-the selection of the field `g` otherwise. -/
-def readTerm (P : Program) (g : Id) (tps : List Ty) (x : Id) : Expr :=
-  if (Inox.Quotient.readB P g).isSome then .FunctionInvocation g tps [.Variable x]
-  else .ADTSelector (.Variable x) g
+/-- The selections of the fields `x.2`, one after the other, of the variable `x.1`. -/
+def pathExpr (x : Id × List Id) : Expr := x.2.foldl .ADTSelector (.Variable x.1)
+
+/-- The read `g` of the expression `a`, at `tps`: the call of `g` where it is a read function of `P`, and the
+selection of the field `g` otherwise. -/
+def readTerm (P : Program) (g : Id) (tps : List Ty) (a : Expr) : Expr :=
+  if (Inox.Quotient.readB P g).isSome then .FunctionInvocation g tps [a]
+  else .ADTSelector a g
 
 /-- `e` where each variable `z` of `rs` is the read `(g x)` that it stands for (`readTerm`). -/
 def readNamed (P : Program) : NamedReads → Expr → Option Expr
@@ -64,18 +68,53 @@ def ReadsTo (Gs : Graph) (P : Program) (g : Id) (v l : Value) : Prop :=
   if (Inox.Quotient.readB P g).isSome then ∃ h, Gs g = some h ∧ h [v] = .Ok l
   else ∃ h, Gs.sel g = some h ∧ h v = .Ok l
 
-/-- The variables of the reads are none of the parameters. -/
-def readsApart (rs : NamedReads) : Bool := rs.all fun r => rs.all fun r' => r.1.1 != r'.1.2.1
+/-- The variables of the reads are free in none of the expressions that they read. -/
+def readsApart (rs : NamedReads) : Bool := rs.all fun r => rs.all fun r' => !occurs_free r.1.1 r'.1.2.1
 
 section
 variable {Gs : Graph} {O : Oracle} {P : Program}
+
+/-- The value of the fields of a variable. -/
+theorem eval_pathExpr {n : Int} {env : Env} : ∀ {ss : List Id} {e : Expr} {v w : Value},
+    (∀ s ∈ ss, Gs.sel s = none) → feval Gs O P n env e = .Ok v → Inox.Quotient.fieldAt P ss v = some w →
+      feval Gs O P n env (ss.foldl .ADTSelector e) = .Ok w
+  | [], _, _, _, _, h, hw => by cases hw; exact h
+  | s :: ss, e, v, w, hs, h, hw => by
+    unfold Inox.Quotient.fieldAt at hw
+    split at hw
+    swap
+    · cases hw
+    next u hu =>
+    show feval Gs O P n env (ss.foldl .ADTSelector (.ADTSelector e s)) = _
+    refine eval_pathExpr (ss := ss) (fun s' h' => hs s' (.tail _ h')) ?_ hw
+    rw [fevalA_select, h]
+    simpa only [Graph.select, hs s (.head _)] using hu
+
+/-- A binding of variables that are not free in `e` keeps the value of `e`. -/
+theorem feval_bind_apart {n : Int} {tys : List TypeBinding} {e : Expr} : ∀ {zs : List Id} {ls : List Value}
+    {bl bs : List Binding}, (∀ z ∈ zs, occurs_free z e = false) → bind_all zs ls = .Ok bl →
+      feval Gs O P n (.Env tys (bl ++ bs)) e = feval Gs O P n (.Env tys bs) e := by
+  intro zs ls bl bs hz hb
+  refine Inox.FLocal.feval_local (fun y hy => ?_) n
+  induction zs generalizing ls bl with
+  | nil => cases ls <;> simp [bind_all] at hb; subst hb; rfl
+  | cons z zs ih =>
+    cases ls with
+    | nil => simp [bind_all] at hb
+    | cons u us =>
+      rw [bind_all] at hb
+      split at hb <;> cases hb
+      next bl2 hb2 =>
+      have hne : y ≠ z := fun e => by rw [e, hz z (.head _)] at hy; cases hy
+      rw [List.cons_append, lookup_var, dite_eq_right (fun e => hne e)]
+      exact ih (fun w hw => hz w (.tail _ hw)) hb2
 
 /-- The body with variables for its reads has the value of the body with the reads, where the variables
 have the values that the graph answers these with. -/
 theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs : NamedReads} {ls : List Value}
     {bs : List Binding} {e e' : Expr}, readNamed P rs e = some e' →
-    (∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1) →
-    List.Forall₂ (fun r l => ∃ v, lookup_var bs r.1.2.1 = .Ok v ∧ ReadsTo Gs P r.1.2.2 v l) rs ls →
+    (∀ r ∈ rs, ∀ r' ∈ rs, occurs_free r.1.1 r'.1.2.1 = false) →
+    List.Forall₂ (fun r l => ∃ v, feval Gs O P n (.Env tys bs) r.1.2.1 = .Ok v ∧ ReadsTo Gs P r.1.2.2 v l) rs ls →
     ∀ {bl : List Binding}, bind_all (rs.map (·.1.1)) ls = .Ok bl →
       feval Gs O P n (.Env tys (bl ++ bs)) e = feval Gs O P n (.Env tys bs) e'
   | [], _, _, _, _, h, _, hr, _, hb => by
@@ -84,33 +123,21 @@ theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs
     rw [List.map_nil, bind_all] at hb
     cases hb
     rfl
-  | ((z, x, g), tps) :: rs, _, bs, e, e', h, ha, hr, bl, hb => by
+  | ((z, a, g), tps) :: rs, _, bs, e, e', h, ha, hr, bl, hb => by
     cases hr with
     | @cons _ l _ ls h1 h2 =>
-    obtain ⟨v, hx, hg⟩ := h1
+    obtain ⟨v, hpe, hg⟩ := h1
     simp only [readNamed, Option.bind_eq_some_iff] at h
     obtain ⟨e1, he, h⟩ := h
     rw [List.map_cons, bind_all] at hb
     split at hb <;> cases hb
     next bl' hb' =>
     rw [← body_readNamed hn h (fun r hr r' hr' => ha r (.tail _ hr) r' (.tail _ hr')) h2 hb']
-    have hx' : lookup_var (bl' ++ bs) x = .Ok v := by
-      have hz : ∀ y ∈ rs.map (·.1.1), y ≠ x := fun y hy => by
+    have hpe : feval Gs O P n (.Env tys (bl' ++ bs)) a = .Ok v := by
+      rw [feval_bind_apart (fun y hy => by
         obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hy
-        exact ha r (.tail _ hr) _ (.head _)
-      clear h h2 he ha
-      generalize rs.map (·.1.1) = zs at hb' hz
-      induction zs generalizing ls bl' with
-      | nil => cases ls <;> simp [bind_all] at hb'; subst hb'; exact hx
-      | cons y zs ih =>
-        cases ls with
-        | nil => simp [bind_all] at hb'
-        | cons u us =>
-          rw [bind_all] at hb'
-          split at hb' <;> cases hb'
-          next bl2 hb2 =>
-          rw [List.cons_append, lookup_var, dite_eq_right (fun e => hz y (.head _) e.symm)]
-          exact ih _ hb2 fun w hw => hz w (.tail _ hw)
+        exact ha r (.tail _ hr) _ (.head _)) hb']
+      exact hpe
     refine Inox.Simplified.subst_eval (env := .Env tys (bl' ++ bs)) ?_ 1000 e e1 he
     unfold ReadsTo at hg
     unfold readTerm
@@ -119,12 +146,107 @@ theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs
       simp only [hr, ↓reduceIte] at hg
       obtain ⟨a, hg, hl⟩ := hg
       rw [fevalA]
-      simp [feval_listA, fevalA, env_vars, hx', fcall_graph hg (by omega : ¬n ≤ 0), hl]
+      simp [feval_listA, hpe, fcall_graph hg (by omega : ¬n ≤ 0), hl]
     · next hr =>
       simp only [hr, Bool.false_eq_true, ↓reduceIte] at hg
       obtain ⟨a, hg, hl⟩ := hg
       rw [fevalA_select]
-      simp [fevalA, env_vars, hx', Graph.select, hg, hl]
+      simp [hpe, Graph.select, hg, hl]
+
+
+/-- `a` is evaluated wherever `e` is: `e` is `a`, or `a` is so in an argument of a call, of a construction, of
+a tuple or of an application, in the function of an application, in what a selection or a test reads, or
+in the value of a binding, or in its body where it doesn't bind a variable of `a`. -/
+def strictAt (a : Expr) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => exprBeq e a || match e with
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .UninterpretedCall _ _ es => es.any (strictAt a n)
+    | .Application f es => strictAt a n f || es.any (strictAt a n)
+    | .Let x v b => strictAt a n v || (!occurs_free x a && strictAt a n b)
+    | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _ => strictAt a n b
+    | _ => false
+
+theorem strictAt_list {a : Expr} {k : Nat} {n : Int} {env : Env}
+    (ih : ∀ e ∈ (es : List Expr), strictAt a k e = true → ∀ v, feval Gs O P n env e = .Ok v →
+      ∃ w, feval Gs O P n env a = .Ok w) :
+    es.any (strictAt a k) = true → ∀ vs, feval_list Gs O P n env es = .Ok vs →
+      ∃ w, feval Gs O P n env a = .Ok w := by
+  induction es with
+  | nil => intro h; cases h
+  | cons e es ihs =>
+    intro h vs hvs
+    rw [feval_listA] at hvs
+    split at hvs <;> try cases hvs
+    next v hv =>
+    split at hvs
+    rotate_left
+    · cases hvs
+    · cases hvs
+    next us hus =>
+    rcases Bool.or_eq_true_iff.mp (List.any_cons ▸ h) with h | h
+    · exact ih e (.head _) h v hv
+    · exact ihs (fun e' he' => ih e' (.tail _ he')) h us hus
+
+/-- An expression that `e` evaluates wherever it is evaluated has a value where `e` has one. -/
+theorem strictAt_ok {a : Expr} : ∀ (k : Nat) {n : Int} {tys : List TypeBinding} {bs : List Binding} {e : Expr}
+    {v : Value}, strictAt a k e = true → feval Gs O P n (.Env tys bs) e = .Ok v →
+      ∃ w, feval Gs O P n (.Env tys bs) a = .Ok w
+  | 0, _, _, _, _, _, h, _ => by cases h
+  | k + 1, n, tys, bs, e, v, h, hv => by
+    unfold strictAt at h
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · cases exprBeq_eq _ _ h; exact ⟨v, hv⟩
+    have hl := fun (es : List Expr) => strictAt_list (Gs := Gs) (O := O) (P := P) (a := a) (k := k) (n := n)
+      (env := .Env tys bs) (es := es) fun e' _ h' v' hv' => strictAt_ok k h' hv'
+    have hlist : ∀ es, es.any (strictAt a k) = true → ∀ {r : Result (List Value)} {f : List Value → Result Value},
+        (match r with | .Ok vs => f vs | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) = Result.Ok v →
+        r = feval_list Gs O P n (.Env tys bs) es → ∃ w, feval Gs O P n (.Env tys bs) a = .Ok w := by
+      intro es h r f hv hr
+      cases r with
+      | Ok vs => exact hl es h vs hr.symm
+      | Stuck => cases hv
+      | OutOfFuel => cases hv
+    have hone : ∀ b, strictAt a k b = true → ∀ {r : Result Value} {f : Value → Result Value},
+        (match r with | .Ok u => f u | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) = Result.Ok v →
+        r = feval Gs O P n (.Env tys bs) b → ∃ w, feval Gs O P n (.Env tys bs) a = .Ok w := by
+      intro b h r f hv hr
+      cases r with
+      | Ok u => exact strictAt_ok k h hr.symm
+      | Stuck => cases hv
+      | OutOfFuel => cases hv
+    split at h
+    · rw [fevalA] at hv; exact hlist _ h hv rfl
+    · rw [fevalA] at hv; exact hlist _ h hv rfl
+    · rw [fevalA] at hv; exact hlist _ h hv rfl
+    · rw [fevalA] at hv; exact hlist _ h hv rfl
+    · next f es =>
+      rw [fevalA] at hv
+      split at hv
+      · next u hu =>
+        rcases Bool.or_eq_true_iff.mp h with h | h
+        · exact strictAt_ok k h hu
+        · exact hlist _ h hv rfl
+      · cases hv
+      · cases hv
+    · next x u b =>
+      rw [fevalA] at hv
+      split at hv
+      · next w hw =>
+        rcases Bool.or_eq_true_iff.mp h with h | h
+        · exact strictAt_ok k h hw
+        · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+          obtain ⟨w', hw'⟩ := strictAt_ok k h.2 hv
+          refine ⟨w', ?_⟩
+          rw [← hw']
+          refine Inox.FLocal.feval_local (fun y hy => ?_) n
+          simp only [lookup_var]
+          rw [dite_eq_right (fun e => by subst e; rw [h.1] at hy; cases hy)]
+      · cases hv
+      · cases hv
+    · rw [fevalA] at hv; exact hone _ h hv rfl
+    · rw [fevalA] at hv; exact hone _ h hv rfl
+    · rw [fevalA] at hv; exact hone _ h hv rfl
+    · cases h
 
 end
 
@@ -153,7 +275,7 @@ theorem LinkLowers.expr [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C
     ⟨H.merges, H.constOk,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨H.part hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -176,13 +298,17 @@ theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sou
     (hB : BuiltWith E O Ps Rep ch A Bs F I) {B : Inox.Quotient.Built} (hm : B ∈ Bs) {rs : NamedReads}
     (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
-    (hb : readNamed Ps rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
+    {body1 : Expr} (hb : readNamed Ps rs B.body = some body1)
+    (hsb : Inox.SameBody.sameBody params body body1 = true)
+    (hap : ∀ r ∈ rs, ∀ r' ∈ rs, occurs_free r.1.1 r'.1.2.1 = false)
     (hG : (classGraph O Ps ch A F) B.fn = none) {vs : List Value} {bs : List Binding}
     (hvs : TypedArgs O Ps B.fn B.targs B.tenv vs) (hI : ∀ v ∈ vs, Within I v) (hbs : bind_all params vs = .Ok bs)
-    (hrd : ∀ r ∈ B.reads, ∀ v sel, lookup_var bs r.2.1 = .Ok v → Inox.Quotient.ReadSel Ps r.2.2 sel →
+    (hrd : ∀ r ∈ B.reads, ∀ m v sel, feval (classGraph O Ps ch A F) O Ps m
+      (.Env (bind_types tparams B.targs B.tenv) bs) r.2.1 = .Ok v → Inox.Quotient.ReadSel Ps r.2.2 sel →
       ∃ l, readRep Ps sel v = .Ok l)
     {ms : List (Value × Value)}
-    (hms : List.Forall₂ (fun r p => ReadAs O Ps Rep ch bs r p.1 p.2) B.reads ms) {bl bm : List Binding}
+    (hms : List.Forall₂ (fun r p => ReadAs O Ps Rep ch (classGraph O Ps ch A F)
+      (bind_types tparams B.targs B.tenv) bs r p.1 p.2) B.reads ms) {bl bm : List Binding}
     (hbl : bind_all (B.reads.map (·.1) ++ params) (ms.map (·.1) ++ vs) = .Ok bl)
     (hbm : bind_all (B.reads.map (·.1) ++ params) (ms.map (·.2) ++ vs) = .Ok bm)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e' : Expr} {k : LK}
@@ -202,14 +328,23 @@ theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sou
     simp [hms.length_eq]
   obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok hlen
   cases (Inox.Steps.Quant.bind_all_append hbz hbs).symm.trans hbl
-  have hread : List.Forall₂ (fun (r : (Id × Id × Id) × List Ty) l => ∃ v, lookup_var bs r.1.2.1 = .Ok v ∧
-      ReadsTo (classGraph O Ps ch A F) Ps r.1.2.2 v l) rs (ms.map (·.1)) := by
-    rw [List.forall₂_map_right_iff]
+  -- the expressions that the body reads have values from some fuel on
+  have hread : ∃ K0, ∀ K, K0 ≤ K → List.Forall₂ (fun (r : (Id × Expr × Id) × List Ty) (p : Value × Value) =>
+      ∃ v, feval (classGraph O Ps ch A F) O Ps K (.Env (bind_types tparams B.targs B.tenv) bs) r.1.2.1 = .Ok v ∧
+        ReadsTo (classGraph O Ps ch A F) Ps r.1.2.2 v p.1) rs ms := by
+    have hmem : ∀ r ∈ rs, r.1 ∈ B.reads := fun r hr => hrs ▸ List.mem_map_of_mem hr
     rw [← hrs, List.forall₂_map_left_iff] at hms
-    refine Inox.Bridge.forall₂_imp_mem hms fun r hr p h => ?_
-    obtain ⟨c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
-    obtain ⟨l0, hl0⟩ := hrd r.1 (hrs ▸ List.mem_map_of_mem hr) _ sel h2 h3
-    refine ⟨_, h2, ?_⟩
+    revert hmem
+    clear hlen hbz hbl hbm hrs hb hap
+    induction hms with
+    | nil => exact fun _ => ⟨0, fun _ _ => .nil⟩
+    | @cons r p rs' ps' h _ ih =>
+    intro hmem
+    obtain ⟨K1, hK1⟩ := ih fun r hr => hmem r (.tail _ hr)
+    obtain ⟨n0, c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
+    obtain ⟨l0, hl0⟩ := hrd r.1 (hmem r (.head _)) _ _ sel h2 h3
+    refine ⟨max n0 K1, fun K hK => .cons ⟨_, (Inox.FMono.feval_mono_all hO (by omega : n0 ≤ K) _ _).ok h2, ?_⟩
+      (hK1 K (by omega))⟩
     unfold ReadsTo
     rcases h3 with h3 | ⟨h3, rfl, h5⟩
     · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = true := by rw [Inox.Quotient.readB_eq, h3]; rfl
@@ -220,9 +355,14 @@ theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sou
       simp only [hc, Bool.false_eq_true, ↓reduceIte]
       refine ⟨selChosen Ps ch r.1.2.2, by simp [classGraph, readGraph, h5], ?_⟩
       simp only [selChosen, hl0, h4]
-  have h1 := (Inox.FMono.feval_mono_all hO (Int.le_max_left (n - 1) 1) _ _).ok h1
-  have h5 := body_readNamed (O := O) (P := Ps) (n := max (n - 1) 1) (by omega) (tys := bind_types tparams B.targs B.tenv) hb hap
-    hread (bl := bz) (by rw [← hbz, ← hrs, List.map_map]; rfl)
+  obtain ⟨K0, hK0⟩ := hread
+  have h1 := (Inox.FMono.feval_mono_all hO (le_max_left (max (n - 1) 1) K0) _ _).ok
+    ((Inox.FMono.feval_mono_all hO (Int.le_max_left (n - 1) 1) _ _).ok h1)
+  have h5 := body_readNamed (O := O) (P := Ps) (n := max (max (n - 1) 1) K0) (by omega)
+    (tys := bind_types tparams B.targs B.tenv) hb hap
+    (List.forall₂_map_right_iff.mpr (hK0 _ (le_max_right _ _))) (bl := bz)
+    (by rw [← hbz, ← hrs, List.map_map]; rfl)
+  rw [Inox.SameBody.sameBody_eval hsb (bind_bound hbs)] at h5
   rw [← h5] at h1
   -- and with those of any others
   obtain ⟨g1, tp1, pr1, pt1, r1, b1, hk1, -, hB1⟩ := hB B hm

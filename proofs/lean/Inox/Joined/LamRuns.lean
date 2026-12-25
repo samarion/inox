@@ -9,6 +9,7 @@ public import Inox.Subst
 public import Inox.Bridge.Complete
 public import Inox.Rules.LamMeaning
 public import Inox.Joined.LinkModel
+public import Inox.Joined.ArgKeys
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -259,11 +260,13 @@ end
 same values of Logos as arguments that `xs` are lowered to. -/
 theorem args_lowered {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D)
     {S : List Id} (hS : S.all (foData D S) = true) {ks : List LK} {As : List Ty}
-    {xs vs'' vs : List Value} (hA : argKindsB S ks As = true) (h : VKs K C ks xs vs'' CT)
+    {xs vs'' vs : List Value} (hA : argKindsB S ks As = true)
+    (hK : keysOkBs (keysCDatas D) ks As = true) (h : VKs K C ks xs vs'' CT)
     (hs : canonDs vs'' = canonDs vs) (hv : List.Forall₂ (HasV D) vs As) :
     ∃ ws, VKs K C ks xs ws CT ∧ canonDs ws = canonDs vs ∧ List.Forall₂ (HasV D) ws As ∧
       ws.map (trV D) = vs.map (trV D) :=
-  ⟨nrms vs, vks_nrms h hs, canonDs_nrms vs, hasVs_iff.mp (hasVs_nrms (hasVs_iff.mpr hv)),
+  ⟨nrms vs, vks_nrms h hs (keysKs_of_hasVs hD (keysCDatas_all D) ks vs As hK (hasVs_iff.mpr hv)),
+    canonDs_nrms vs, hasVs_iff.mp (hasVs_nrms (hasVs_iff.mpr hv)),
     trV_args hD hS hA h hs hv⟩
 
 /-! ## The environment of the body -/
@@ -480,6 +483,8 @@ structure LamLow (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : Lis
   ty : L.appTy R h = some (.FunctionType Ts U)
   kinds : (L.sig R).apps h = some (ks, k)
   args : argKindsB (foDatas D) ks (xs.map Prod.snd) = true
+  /-- the maps of the arguments have the key types of their kinds (`keysOkB`) -/
+  keys : keysOkBs (keysCDatas D) ks (xs.map Prod.snd) = true
   plain : (foDatas D).all (foData D (foDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
@@ -488,7 +493,7 @@ structure LamLow (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : Lis
       Lowers (L.sig R) (sbvView (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks)) b e' k0) ∧ (k0
           = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
-    (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
+    (L.detSorts R).contains (fun U => foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) U && foKeys (pCs R.program) (pSs R.program) U)
     k (erase U) (sigOf q.eq).ret = true
 
 /-- The types of the variables of `e` in the body of a lambda, by the kinds of the captured
@@ -581,7 +586,7 @@ theorem runs_of_answer [ByResults] (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound
     exact this.1.symm
   -- at arguments that are the same values of Logos, which the values of the input are lowered to
   obtain ⟨ws', hvk', hse', hwsT, hwsV⟩ := args_lowered hS.data hl.plain
-    (hks ▸ hl.args) hvk hse (List.forall₂_map_right_iff.mpr hws)
+    (hks ▸ hl.args) (hks ▸ hl.keys) hvk hse (List.forall₂_map_right_iff.mpr hws)
   rw [← hks] at hH hvk'
   replace hwsT : List.Forall₂ (fun u p => HasV D u p.2) ws' xs0 :=
     List.forall₂_map_right_iff.mp hwsT

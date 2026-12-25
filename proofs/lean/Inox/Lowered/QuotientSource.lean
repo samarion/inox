@@ -47,6 +47,17 @@ theorem someOf_some {p : Value → Prop} {w : Value} (h : someOf p = .Ok w) : p 
   · next h1 => cases h; exact h1.choose_spec
   · cases h
 
+/-- The result `r`, which isn't stuck: it has no value where `r` has none. -/
+def answered : Result Value → Result Value
+  | .Ok v => .Ok v
+  | _ => .OutOfFuel
+
+theorem answered_ok {r : Result Value} {v : Value} (h : answered r = .Ok v) : r = .Ok v := by
+  cases r <;> simp_all [answered]
+
+theorem answered_ns (r : Result Value) : answered r ≠ .Stuck := by
+  cases r <;> simp [answered]
+
 theorem someOf_stuck {p : Value → Prop} (h : ∀ w, ¬ p w) : someOf p = .Stuck := by
   rw [someOf, dite_eq_right fun ⟨w, hw⟩ => h w hw]
 
@@ -62,15 +73,16 @@ def AbsTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value →
 /-- The function that gives the class of a construction of the constructor that `c` is lowered to at
 `tps`, that of a quotient with a representation of the kind `k`, on the graph of the lowered program:
 the lowering of the values that the input constructs of what is lowered to the representation in the
-argument (`AbsTo`), and nothing where it constructs none. -/
+argument (`AbsTo`). Where it constructs none, there is no answer, as of a call that doesn't end: the function
+never gets stuck (`absBy_ns`). -/
 noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value → Prop)
     (c : Id) (tps : List Ty) (s : Id) (k : LK) : List Value → Result Value
-  | [.ADTV d _ [x']] => if K c tps = some d then someOf (AbsTo K Cd C CT N c tps s k x') else .Stuck
-  | _ => .Stuck
+  | [.ADTV d _ [x']] => if K c tps = some d then answered (someOf (AbsTo K Cd C CT N c tps s k x')) else .OutOfFuel
+  | _ => .OutOfFuel
 
-/-- The scalar kinds whose equality is kept. -/
+/-- The kinds without components whose lowering is tight: scalars whose equality is kept, and codes. -/
 def scalarK : LK → Bool
-  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ => true
+  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ | .wrap _ | .code _ => true
   | _ => false
 
 mutual
@@ -126,13 +138,13 @@ theorem repKind_clK (hE : ∀ s, E s = true → E'' s = true) : ∀ {k : LK}, ke
     repKind E k = true → clK E' E'' k = true
   | .tuple ks, hm, h => repKinds_clKs hE (ks := ks) hm h
   | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .bv _ _, _, _ | .char, _, _
-  | .sbv _, _, _ => rfl
+  | .sbv _, _, _ | .wrap _, _, _ => rfl
   | .data _, _, h => hE _ h
   | .mset _ e, hm, h => repKind_clK hE (k := e) hm h
   | .mmap _ _ k w, hm, h => by
     simp only [keysIn, repKind, clK, Bool.and_eq_true] at hm h ⊢
-    exact ⟨hm.1, repKind_clK hE hm.2 h.2⟩
-  | .prim, _, h | .any, _, h | .code _, _, h | .wrap _, _, h | .unit, _, h | .fn _ _, _, h
+    exact ⟨⟨hm.1, any_countless_of_infKey h.2.1⟩, repKind_clK hE hm.2 h.1.2⟩
+  | .prim, _, h | .any, _, h | .code _, _, h | .unit, _, h | .fn _ _, _, h
   | .fp _ _, _, h | .rm, _, h | .tupd _ _, _, h => by
     simp [repKind] at h
 theorem repKinds_clKs (hE : ∀ s, E s = true → E'' s = true) : ∀ {ks : List LK},
@@ -220,12 +232,12 @@ theorem lowering_maps {Rk Rw Pk Pw : Value → Value → Prop} (hk : KeepsD Rk) 
 mutual
 theorem repKind_foK : ∀ {k : LK}, repKind E k = true → foK E k = true
   | .tuple ks, h => repKinds_foKs (ks := ks) h
-  | .int, _ | .bool, _ | .real, _ | .str, _ | .bv _ _, _ | .char, _ | .sbv _, _ => rfl
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .bv _ _, _ | .char, _ | .sbv _, _ | .wrap _, _ => rfl
   | .data _, h => h
   | .mset _ e, h => repKind_foK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨repKind_foK h.1, repKind_foK h.2⟩
-  | .prim, h | .any, h | .code _, h | .wrap _, h | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h
+    simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨⟨repKind_foK h.1.1, any_countless_of_infKey h.2.1⟩, repKind_foK h.1.2⟩
+  | .prim, h | .any, h | .code _, h | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h
   | .tupd _ _, h => by
     simp [repKind] at h
 theorem repKinds_foKs : ∀ {ks : List LK}, repKinds E ks = true → foKs E ks = true
@@ -255,6 +267,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       have : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
       omega⟩⟩
   | sbv h => exact fun _ => ⟨_, .scalar rfl ⟨_, rfl, rfl, h⟩⟩
+  | wrap i => exact fun _ => ⟨_, .scalar rfl ⟨i, [], rfl, rfl⟩⟩
   | tupleNil => exact fun _ => ⟨.TupleV [], .tuple .nil⟩
   | tupleCons _ _ ih ihr =>
     intro hk
@@ -275,15 +288,15 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       exact h'.choose_spec
     exact ⟨.SetV A' xs', .set (pm_mono (fun _ _ h => h.vk) h) f (fun x' hx' => (hf x' hx').1)
       fun x' hx' => (hf x' hx').2⟩
-  | @mmap k w A B A' B' xs d hk hw hd _ _ _ _ ihk ihw ihd =>
+  | @mmap k w A B A' B' xs d hk hw hd hA _ _ _ ihk ihw ihd =>
     intro hr
     simp only [repKind, Bool.and_eq_true] at hr
-    obtain ⟨d', hd'⟩ := ihd hr.2
+    obtain ⟨d', hd'⟩ := ihd hr.1.2
     obtain ⟨xs', h, he⟩ := lowering_maps (Rk := fun x x' => Own.VK K C k x x' CT)
       (Rw := fun x x' => Own.VK K C w x x' CT) (Pk := TOwn K C CT k) (Pw := TOwn K C CT w)
-      (Own.vk_keepsD hI (hE.fo hT) (repKind_foK hr.1)) (Own.vk_leftD k) hd'.vk
-      (fun a b m => has_foV (hE.fo hT) (hk a b m) (repKind_foK hr.1))
-      fun a b m => let ⟨a', ha⟩ := ihk a b m hr.1; let ⟨b', hb⟩ := ihw a b m hr.2
+      (Own.vk_keepsD hI (hE.fo hT) (repKind_foK hr.1.1)) (Own.vk_leftD k) hd'.vk
+      (fun a b m => has_foV (hE.fo hT) (hk a b m) (repKind_foK hr.1.1))
+      fun a b m => let ⟨a', ha⟩ := ihk a b m hr.1.1; let ⟨b', hb⟩ := ihw a b m hr.1.2
         ⟨⟨a', ha.vk, ha⟩, b', hb.vk, hb⟩
     classical
     let P : Value → Value → Value × Value → Prop := fun a' b' p =>
@@ -294,7 +307,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       have h' : ∃ p, P a' b' p := let ⟨a, b, m, r1, r2⟩ := he a' b' m; ⟨(a, b), m, r1, r2⟩
       simp only [g, dite_eq_left h']
       exact h'.choose_spec
-    exact ⟨.MapV A' B' xs' d', .map h (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
+    exact ⟨.MapV A' B' xs' d', .map ⟨K.keyTag_stored hA, h⟩ (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
       (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1) (fun a' b' m => (hg a' b' m).2.2)
       hd'⟩
   | @data s c tps ks vs hc h hd ih =>
@@ -428,7 +441,7 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     | adt hu => exact ⟨_, .adt (ec ▸ hu), ou⟩
   obtain ⟨w', h1, h2⟩ := h0
   obtain ⟨w, h3, h4⟩ := someOf_ok (p := AbsTo K Cd C CT N c tps s k x') ⟨h1, ⟨x, hx, hd, h⟩, h2⟩
-  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3], h4.2.2 x hx hd h⟩
+  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3]; rfl, h4.2.2 x hx hd h⟩
 
 /-- `XEq` of two values of a quotient is its equivalence of their representations. -/
 theorem xeq_quot_inv {c d f : Id} {tps tps' : List Ty} {x y : Value} (hf : sort_equality Ps c = some f)
@@ -537,10 +550,20 @@ theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : V
   · next d tps' x' =>
     split at h
     · next hK =>
-      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some h
+      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some (answered_ok h)
       exact ⟨hn, d, tps', x, x', rfl, hK, hx, hd, hv, h2 x hx hd hv⟩
     · cases h
   · cases h
+
+/-- The class function never gets stuck. -/
+theorem absBy_ns {c s : Id} {tps : List Ty} {k : LK} (vs : List Value) :
+    absBy K Cd C CT N c tps s k vs ≠ .Stuck := by
+  unfold absBy
+  split
+  · split
+    · exact answered_ns _
+    · simp
+  · simp
 
 theorem select_one {ps : List Param} {f : Id} {v : Value} (h : fieldNames ps = [f]) :
     select_field ps [v] f = .Ok v := by
@@ -670,15 +693,17 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (hG : ∀ s, E s = true → H (.data s))
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
     (hcoll : ∀ xs, Cd.coll xs)
-    (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true) :
+    (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true)
+    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
-    S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
+    S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq
+    (LSig.keysInfIn_cmap hC.wrapInf) hR
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, fun f _ _ h => (by rw [hlem f] at h; cases h), hhold, hkeep,
     fun _ => hCd, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
-    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_⟩
+    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
       abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hkeep hcongr hf hc (hE hf hc) hx hd hv⟩
@@ -713,11 +738,12 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
-      ftruth (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) O Ps m env p = .Ok true) :
+      ftruth (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) O Ps m env p = .Ok true)
+    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
-    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll hlem hhold
+    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll hlem hhold hqty
 
 end
 

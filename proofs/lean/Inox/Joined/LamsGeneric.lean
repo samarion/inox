@@ -102,10 +102,11 @@ theorem CtxSubst.cons {σ Γ0 Γ : List (Id × Ty)} (h : CtxSubst σ Γ0 Γ) {y 
   · simp only [hx, ↓reduceIte]; exact h x
 
 /-- The type check of the instance at `σ`, with the instances `GT`, gives the types of the generic
-one, with the instances `GT0`, with the type parameters replaced by the types of `σ`. -/
-def TysSubst (P : Program) (GT0 GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
+one, with the instances `GT0`, with the type parameters replaced by the types of `σ`, for the expressions
+that call functions of which `dF` and `dU` hold and select fields of which `dS` holds. -/
+def TysSubst (P : Program) (dF dU dS : Id → Bool) (GT0 GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
     Prop :=
-  ∀ (e : Expr) {Γ0 Γ : List (Id × Ty)} {T0 T : Ty}, CtxSubst σ Γ0 Γ →
+  ∀ (e : Expr) {Γ0 Γ : List (Id × Ty)} {T0 T : Ty}, opsE dF dU dS e = true → CtxSubst σ Γ0 Γ →
     tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0 → tcE (pCs P) (pSs P) GT σ Γ e = some T →
       erase T = erase (esubst (fun y => σ.lookup y) T0)
 
@@ -118,35 +119,70 @@ theorem lamIn_not_error {P : Program} {GT : List (Callee × List Ty × List Ty �
   | letV => rfl
   | letA => rfl
 
+theorem opsP_mem {dF dU dS : Id → Bool} : ∀ {es : List ExprPair}, opsP dF dU dS es = true →
+    ∀ {a : Expr}, a ∈ es.flatMap (fun | .ExprPair a b => [a, b]) → opsE dF dU dS a = true
+  | [], _, _, ha => by simp at ha
+  | .ExprPair a b :: es, h, c, ha => by
+    simp only [opsP, Bool.and_eq_true] at h
+    rcases List.mem_append.1 (List.flatMap_cons ▸ ha) with ha | ha
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl
+      · exact h.1.1
+      · exact h.1.2
+    · exact opsP_mem h.2 ha
+
+theorem opsL_mem {dF dU dS : Id → Bool} : ∀ {es : List Expr}, opsL dF dU dS es = true →
+    ∀ {a : Expr}, a ∈ es → opsE dF dU dS a = true
+  | [], _, _, ha => by cases ha
+  | e :: es, h, a, ha => by
+    simp only [opsL, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact h.1
+    · exact opsL_mem h.2 ha
+
+theorem opsE_kid {dF dU dS : Id → Bool} {e a : Expr} (h : opsE dF dU dS e = true) (ha : a ∈ valKids e) :
+    opsE dF dU dS a = true := by
+  cases e <;> simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
+    simp only [opsE, Bool.and_eq_true] at h <;>
+    (repeat' (obtain ha | ha := (ha : _ ∨ _))) <;> (try subst ha) <;>
+    first
+      | simp only [h]
+      | exact opsL_mem h ha
+      | exact opsL_mem h.2 ha
+      | exact opsP_mem h ha
+      | exact opsP_mem h.1 ha
+
 /-- Evaluating an expression at an instance comes to the lambdas that evaluating it generically
 comes to, in contexts related as the starting ones. -/
 theorem lamIn_generic {P : Program} {GT0 GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ : List (Id × Ty)} (hs : TysSubst P GT0 GT σ) {Γ Δ : List (Id × Ty)} {e : Expr}
+    {σ : List (Id × Ty)} {dF dU dS : Id → Bool} (hs : TysSubst P dF dU dS GT0 GT σ) {Γ Δ : List (Id × Ty)} {e : Expr}
     {ps : List Param} {b : Expr} (h : LamIn P GT σ Γ e Δ ps b) :
-    ∀ {Γ0 : List (Id × Ty)} {T0 : Ty}, CtxSubst σ Γ0 Γ →
+    ∀ {Γ0 : List (Id × Ty)} {T0 : Ty}, opsE dF dU dS e = true → CtxSubst σ Γ0 Γ →
       tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0 →
         ∃ Δ0, LamIn P GT0 [] Γ0 e Δ0 ps b ∧ CtxSubst σ Δ0 Δ := by
   induction h with
-  | lam => exact fun hC _ => ⟨_, .lam, hC⟩
+  | lam => exact fun _ hC _ => ⟨_, .lam, hC⟩
   | kid ha hk ih =>
-    intro Γ0 T0 hC hT
+    intro Γ0 T0 ho hC hT
     obtain ⟨U0, hU0⟩ := tcE_kid hT ha (lamIn_not_error hk)
-    obtain ⟨Δ0, h0, hr⟩ := ih hC hU0
+    obtain ⟨Δ0, h0, hr⟩ := ih (opsE_kid ho ha) hC hU0
     exact ⟨Δ0, .kid ha h0, hr⟩
   | letV ha _ ih =>
-    intro Γ0 T0 hC hT
+    intro Γ0 T0 ho hC hT
+    simp only [opsE, Bool.and_eq_true] at ho
     simp only [tcE] at hT
     split at hT
     · rename_i U0 hU0
-      obtain ⟨Δ0, h0, hr⟩ := ih (hC.cons (hs _ hC hU0 ha)) hT
+      obtain ⟨Δ0, h0, hr⟩ := ih ho.2 (hC.cons (hs _ ho.1 hC hU0 ha)) hT
       exact ⟨Δ0, .letV hU0 h0, hr⟩
     · cases hT
   | letA _ ih =>
-    intro Γ0 T0 hC hT
+    intro Γ0 T0 ho hC hT
+    simp only [opsE, Bool.and_eq_true] at ho
     simp only [tcE] at hT
     split at hT
     · rename_i U0 hU0
-      obtain ⟨Δ0, h0, hr⟩ := ih hC hU0
+      obtain ⟨Δ0, h0, hr⟩ := ih ho.1 hC hU0
       exact ⟨Δ0, .letA h0, hr⟩
     · cases hT
 

@@ -99,12 +99,11 @@ theorem let_val [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
       (erase_all ((param_types []).map (esubst fun x => List.lookup x []))) ++ Γ) e = some U := by
     simpa [param_ids, param_types] using hT
   have h0 := hL _ _ _ .lam _ hb [] vs1 tyAgree_nil tysOk_nil hbd hval
-  have : Asked (Ask.admitted O P (.FunctionType (erase_all ((param_types []).map
-      (esubst fun x => σ.lookup x))) (erase U)) (.ClosureV [] e1 (.Env tys vs1))) :=
-    ⟨KeepsAdmitted.ev _ _ _ hev h0.2⟩
+  have : Asked (CloAsk (Ask.admitted O P) (erase_all ((param_types []).map
+      (esubst fun x => σ.lookup x))) (erase U) (.ClosureV [] e1 (.Env tys vs1))) :=
+    ⟨h0.imp (KeepsAdmitted.ev _ _ _ hev) (KeepsAdmitted.ev _ _ _ hev)⟩
   have hc : TCV O P (.FunctionType [] (erase U)) (.ClosureV [] e1 (.Env tys vs1)) :=
     .clo GT hGT σ Γ (ps := []) (by simpa [param_ids, param_types] using hT1) hbd1 hval hag
-      (h0.1.imp id fun hd x T hx hf => hd x T hx (hfv x hf))
   have hcode := lam_csame hGT (ps := []) (b := e) (Γ := Γ) (U := U) hb hL
     (clo_csame GT hGT [] Γ [] hb tyAgree_nil tysOk_nil hL on)
     hbd hbd2 h rfl (selfT_of_tcv hc fun on' => (on on').elim) hev
@@ -271,16 +270,16 @@ theorem bind_all_names : ∀ {ids : List Id} {vs : List Value} {bs : List Bindin
 
 /-- An application of the closure that a lambda gives with lets around it is one of the lambda whose
 body has the lets. -/
-theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
+theorem lets_applyA {A : Asm} (hA : Inox.FLocal.ALocal A) (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
     {f r : Value} {as : List Value} :
     ∀ {ds : List (Id × Expr)} {vs : List Binding}, letsIn ps ds = true →
-    feval noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f →
-    fapply noGraph O P k f as = .Ok r →
-    ∃ m, fapply noGraph O P m (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r
+    fevalA A noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f →
+    fapplyA A noGraph O P k f as = .Ok r →
+    ∃ m, fapplyA A noGraph O P m (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r
   | [], vs, _, hf, hr => by
     simp only [Inox.Lowered.letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at hf
     subst hf
-    rw [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at hr
+    rw [Inox.FLocal.fapply_capture hA] at hr
     exact ⟨k, hr⟩
   | (x, a) :: ds, vs, hd, hf, hr => by
     simp only [letsIn, List.all_cons, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hd
@@ -288,7 +287,7 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
     simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hf
     split at hf
     · next w hw =>
-      obtain ⟨m, hm⟩ := lets_apply hO (ds := ds) (vs := .Binding x w :: vs)
+      obtain ⟨m, hm⟩ := lets_applyA hA hO (ds := ds) (vs := .Binding x w :: vs)
         (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hd)
         hf hr
       rw [fapplyA_closure] at hm
@@ -301,9 +300,9 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
         simp only at hm
         refine ⟨max m (max n 0 + 1), ?_⟩
         rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
-        have hw' : feval noGraph O P (max m (max n 0 + 1) - 1) (.Env tys (append_env bs vs)) a =
+        have hw' : fevalA A noGraph O P (max m (max n 0 + 1) - 1) (.Env tys (append_env bs vs)) a =
             .Ok w := by
-          rw [Inox.FLocal.feval_local (v2 := vs)]
+          rw [(Inox.FLocal.flocal_all hA _).1 a (Nat.lt_succ_self _) _ _ _ vs]
           · exact (feval_mono_all hO (by omega) a _).ok hw
           · intro z hz
             rw [Inox.FLocal.append_env_eq]
@@ -311,10 +310,10 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
               rw [ha z (bind_all_names hbs hv)] at hz
               cases hz
         simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA, hw']
-        have hl : feval noGraph O P (m - 1) (.Env tys (.Binding x w :: append_env bs vs))
+        have hl : fevalA A noGraph O P (m - 1) (.Env tys (.Binding x w :: append_env bs vs))
             (Inox.Lowered.letsE ds b) = .Ok r := by
           rw [← hm]
-          refine Inox.FLocal.feval_local (fun z _ => ?_) _
+          refine (Inox.FLocal.flocal_all hA _).1 _ (Nat.lt_succ_self _) _ _ _ _ fun z _ => ?_
           simp only [Inox.FLocal.append_env_eq]
           by_cases hzx : z = x
           · subst hzx
@@ -331,16 +330,16 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
 
 /-- An application of the lambda whose body has the lets is one of the closure that the lambda gives
 with the lets around it, where the lets have values. -/
-theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
+theorem apply_letsA {A : Asm} (hA : Inox.FLocal.ALocal A) (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
     {f r : Value} {as : List Value} :
     ∀ {ds : List (Id × Expr)} {vs : List Binding}, letsIn ps ds = true →
-    feval noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f →
-    fapply noGraph O P k (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r →
-    fapply noGraph O P k f as = .Ok r
+    fevalA A noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f →
+    fapplyA A noGraph O P k (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r →
+    fapplyA A noGraph O P k f as = .Ok r
   | [], vs, _, hf, hr => by
     simp only [Inox.Lowered.letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at hf
     subst hf
-    rw [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local]
+    rw [Inox.FLocal.fapply_capture hA]
     exact hr
   | (x, a) :: ds, vs, hd, hf, hr => by
     simp only [letsIn, List.all_cons, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hd
@@ -348,7 +347,7 @@ theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
     simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hf
     split at hf
     · next w hw =>
-      refine apply_lets hO (ds := ds) (vs := .Binding x w :: vs)
+      refine apply_letsA hA hO (ds := ds) (vs := .Binding x w :: vs)
         (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hd)
         hf ?_
       rw [fapplyA_closure] at hr ⊢
@@ -363,13 +362,13 @@ theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
         simp only [Inox.Lowered.letsE, List.foldr_cons, fevalA] at hr
         split at hr
         · next w' hw' =>
-          rw [Inox.FLocal.feval_local (v2 := vs)] at hw'
+          rw [(Inox.FLocal.flocal_all hA _).1 a (Nat.lt_succ_self _) _ _ _ vs] at hw'
           · obtain rfl : w' = w := by
               have h1 := (feval_mono_all hO (Int.le_max_left n (k - 1)) a _).ok hw
               have h2 := (feval_mono_all hO (Int.le_max_right n (k - 1)) a _).ok hw'
               exact Result.Ok.inj (h2.symm.trans h1)
             rw [← hr]
-            refine Inox.FLocal.feval_local (fun z _ => ?_) _
+            refine (Inox.FLocal.flocal_all hA _).1 _ (Nat.lt_succ_self _) _ _ _ _ fun z _ => ?_
             simp only [Inox.FLocal.append_env_eq]
             by_cases hzx : z = x
             · subst hzx
@@ -388,5 +387,21 @@ theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
       | Stuck => rw [hbs] at hr; cases hr
       | OutOfFuel => rw [hbs] at hr; cases hr
     all_goals simp at hf
+
+/-- `lets_applyA`, of the evaluator of the proofs. -/
+theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
+    {f r : Value} {as : List Value} {ds : List (Id × Expr)} {vs : List Binding} (hd : letsIn ps ds = true)
+    (hf : feval noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f)
+    (hr : fapply noGraph O P k f as = .Ok r) :
+    ∃ m, fapply noGraph O P m (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r :=
+  lets_applyA Inox.FLocal.asmC_local hO hd hf hr
+
+/-- `apply_letsA`, of the evaluator of the proofs. -/
+theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding} {n k : Int}
+    {f r : Value} {as : List Value} {ds : List (Id × Expr)} {vs : List Binding} (hd : letsIn ps ds = true)
+    (hf : feval noGraph O P n (.Env tys vs) (Inox.Lowered.letsE ds (.Lambda ps b)) = .Ok f)
+    (hr : fapply noGraph O P k (.ClosureV ps (Inox.Lowered.letsE ds b) (.Env tys vs)) as = .Ok r) :
+    fapply noGraph O P k f as = .Ok r :=
+  apply_letsA Inox.FLocal.asmC_local hO hd hf hr
 
 end Inox.Joined

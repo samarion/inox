@@ -194,8 +194,8 @@ theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
   simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
   have hT' := eqTy_of_check hD h.1.2
   have hE : IsExt R.program := by simp [IsExt, InputRead.program, h.1.1]
-  rcases h.2 with ⟨hk, hU⟩ | ⟨hS, hk⟩
-  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hT'
+  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨hS, hk⟩
+  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hUk hT'
   · intro a c x y _ _ ta tc vx vy tx ty he
     exact classOk_csame hO hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
 
@@ -315,7 +315,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
     (hrf : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
-    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
     (hC : Ctors R.program Pq (L.sig R))
     (hKp : KeepsEq O R.program Pq (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
       (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts)
@@ -400,7 +400,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
       rw [Link.dTy, hT, Option.getD_some, ← Inox.Lowered.tyEq_eq _ _ _ hTw]
       exact hc
     rw [vk_side_code hCC hfc hfv hfq hfp, vk_side_code hCC hgc hgv hgq hgp, he]
-  have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha
+  have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hnq hC.ctorInj (dataFo_link L R) ha
   have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
   cases happ : t.app with
   | true =>
@@ -449,14 +449,16 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
           (fieldKindOk ((L.sig R).fieldKinds p.1.2) (L.fieldKind R p.1.2))
       | _ => true) = true)
     (htdc : ∀ t ∈ L.td, tdCtorCheck ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
-      ((dataOf r).map fun d => .Sort d.name [] none none) t.2.1 t.2.2 = true) :
+      ((dataOf r).map fun d => .Sort d.name [] none none) t.2.1 t.2.2 = true)
+    (hwk : wrapKeysCheck L (linkProgram R r L0) = true) :
     Ctors R.program (linkProgram R r L0) (L.sig R) := by
   refine
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
       kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
-      noEq := sortEq_programWithR _ _ _ _, elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
+      noEq := sortEq_programWithR _ _ _ _,
+      wrapInf := fun _ hs => noCount_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,
       partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
       totalP := fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],

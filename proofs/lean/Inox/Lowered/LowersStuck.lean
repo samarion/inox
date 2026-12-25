@@ -31,6 +31,8 @@ def peel : Expr → Expr
 /-- `peel`, at any kind. -/
 def peelK (_ : LK) (e : Expr) : Expr := peel e
 
+theorem peel_junct (j : Bool) (es : List Expr) : peel (junct j es) = junct j es := by cases j <;> rfl
+
 theorem peel_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} (h : fevalA A G O P fuel env (peel e) = .Stuck) : fevalA A G O P fuel env e = .Stuck := by
   cases e with
@@ -926,13 +928,13 @@ theorem has_setV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {A 
     {e : LK} {w : Value} (h : Has T Cd (.mset A e) w) : ∃ B xs, w = .SetV B xs := by
   cases h; exact ⟨_, _, rfl⟩
 
-/-- What `lowers_stuck` needs under partial functions: where the input has partial functions,
-the signature lowers under partial functions, and the graphs of the lowered applications,
+/-- What `lowers_stuck` needs under partial functions: where the input has partial functions and
+the signature lowers under partial functions, the graphs of the lowered applications,
 the codes of the uninterpreted functions and the free functions that calls are lowered to calls
 of get stuck where the applications, the uninterpreted calls and the calls of the input do. -/
 def PartialOk (Gs G : Graph) (O : Oracle) (Ps _P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes := DCodes.all) : Prop :=
-  partialFns Ps = true → S.isPartial = true ∧
+  partialFns Ps = true → S.isPartial = true →
     (∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B,
         codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
@@ -1015,20 +1017,22 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+      {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
+      QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
+      (guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup) →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
-          asmC G O P env' ps' b' = some r)
+          asmC G O P env' ps' (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b') = some r)
     (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r)
-    (hpf : ∀ f o g ks k, S.funs f o = some (g, ks, k) → partialFns Ps = true) (hSP : S.isPartial = true)
+    (hpf : ∀ f o g ks k, S.funs f o = some (g, ks, k) → partialFns Ps = true) (hSP : S.isPartial = true) (hSL : S.loose = false)
     (hAppS : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B,
         codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
@@ -1055,8 +1059,11 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         TyOk O Θ env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A Gs O Ps fuel env e = .Stuck →
             ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck := by
+  have hAle := hLv.le hO
+  have hAl := hLv.local hO
   have both := lowers_both (A := A) hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-    hAle hAl hA hAs
+    hLv hA hAs
+  have hSt : S.strict = true := LSig.strict_of hSP hSL
   have hDom : ∀ {e : LK}, elK S.eqSorts e = true → ∀ {fuel : Int} {a b : Value},
       Has S.kinds Cd e a → Has S.kinds Cd e b → Ran (O.value_eq Ps fuel a b) fun _ => True :=
     fun hok _ _ _ ha hb => ran_of_ne (hSrc.keeps.ns hok ha hb)
@@ -1129,6 +1136,36 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     | OutOfFuel =>
       generalize Expr.ADTSelector y f = a at hs ha hst'
       simp [fevalA, ha] at hst'
+  case iteJunct e c a c' a' j ka es fs hf hk hs hs' hc ha ihc iha =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    rw [iteFold_eval hf] at hst
+    simp only [peelK, peel_junct, spread_append hs hs']
+    split at hst
+    · next b hb =>
+      obtain ⟨m0, hm0⟩ := bool_same (okAny hc Bf env env' hΓ hTy fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) hb (by simp)
+      split at hst
+      · next hbj =>
+        obtain ⟨m1, hm1⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn hst)
+        exact ⟨max m0 m1, fun f hf => by
+          simp only [hm0 f (by omega), hbj, ite_true, bool_of_stuck (hm1 f (by omega))]⟩
+      · cases hst
+    · next hb =>
+      obtain ⟨m0, hm0⟩ := bool_same (okAny hc Bf env env' hΓ hTy fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) hb (by simp)
+      exact ⟨m0, fun f hf => by simp only [hm0 f hf]⟩
+    · cases hst
+  case selCtor c tps as f a e' k hs ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    exact iha Bf env env' hΓ hTy fuel hfn
+      ((selAt_eq hO hC hSP (envOk_all hΓ).has hs fuel).symm.trans hst)
+  case impTrue a b e' m ha hb ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    obtain ⟨h1, -, h3⟩ := trueB_ok (A := A) (G := Gs) (Ps := Ps) hO hC (envOk_all hΓ).has (at_trueB.symm.trans ha)
+    refine ihb Bf env env' hΓ hTy fuel hfn (implies_stuck (h1 fuel) (h3 hSP fuel) (fun v hv => ?_) hst)
+    have hk := ((both n hb).1 Bf env env' hΓ hTy fuel hfn v hv).1
+    cases hk
+    exact ⟨_, rfl⟩
   case letSubst x a b b' e' k m hs hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn hst
     simp only [fevalA] at hst
@@ -1137,7 +1174,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       rw [Inox.Simplified.substL_evalA hAl hw _ _ _ hs] at hst
       exact ihb Bf env env' hΓ hTy fuel hfn hst
     · next hsa =>
-      rcases ht hSP with ht | ⟨m, ht⟩
+      rcases ht hSt with ht | ⟨m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihb Bf env env' hΓ hTy fuel hfn
           (by have : Gs.SelFuel := LSig.Selects.selFuel (S := S) inferInstance
@@ -1146,7 +1183,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
   case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
     obtain ⟨ps, b, hd⟩ := LSig.NamesLam.lets hl
-    exact absurd (hd ▸ hst) (lets_not_stuck hO fuel hΓ.has (ht hSP))
+    exact absurd (hd ▸ hst) (lets_not_stuck hO fuel hΓ.has (ht hSt))
   case minusZeroNeg a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
@@ -2052,7 +2089,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ihb (max (max fuel Bf) (max fuel Ne1)) _ env'
         (envOk_letIn (envOk_mono hΓ (by omega)) hka ra (fun f hf => e1 f (by omega)))
         (tyOk_types hTy (by cases env; rfl)) fuel hfn hs
-    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSt) fuel)
     · cases hs
   case letSeq x x' a a' b e' ka k hx ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -2077,7 +2114,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     simp only [fevalA] at hs
     split at hs
     · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyOk_types hTy (by cases env; rfl)) fuel hfn hs
-    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSt) fuel)
     · cases hs
   case ite c c' a a' b b' k hc ha hb ihc iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -2700,7 +2737,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         rw [show peelK .int (signedInt a' w) = signedInt a' w from rfl]
         exact signedInt_stuck (peelK_stuck (hm f hf))⟩
     · cases hs
-  case forallQ ps ps' ks b b' hT hb ihb =>
+  case forallQ ps ps' ks gs b b' hl hT hqt hn hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     cases hs
@@ -2904,7 +2941,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact absurd hs (nth_ok_of hl hi)
     | Stuck =>
       obtain ⟨a, ha, has⟩ := list_stuck hl
-      rcases ht hSP a ha with rfl | hT
+      rcases ht hSt a ha with rfl | hT
       · exact ih Bf env env' hΓ hTy fuel hfn has
       · exact absurd has (total_not_stuck hO (envOk_all hΓ) hT fuel)
     | OutOfFuel => simp only [hl] at hs; cases hs
@@ -3138,7 +3175,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · cases hs
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSt a ha') fuel)
     · cases hs
   case isCtor e e' c c' hc he ihe =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3383,7 +3420,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
         hTyf (fuel - 1) (by omega)
-        (((hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).2 hSP).1
+        (((hTo A hLv (hLv.local hO) hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf
+          (fuel - 1)).2 hSP).1
           hbody)
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
@@ -3408,7 +3446,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSt a ha') fuel)
     · cases hs
   case inlineArgs ω f tps es e' k0 ps body E st b0 hf hl hz ha hb hs0 ht _ ihb ihs =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3425,7 +3463,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ihb B1 _ env' hE hTy0 (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      rcases ht (by simpa [LSig.at] using hSP) a ha' with ht | ⟨hst, m, ht⟩
+      rcases ht hSt a ha' with ht | ⟨hst, m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihs hst Bf env env' hΓ hTy fuel hfn
           (by have : Gs.SelFuel := LSig.Selects.selFuel (S := S) inferInstance
@@ -3453,7 +3491,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         · cases hs
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+      exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSt a ha') fuel)
     · cases hs
   case betaInl f tps ps b es e' k0 hf hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3492,7 +3530,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         · cases hcl
       · next hsl =>
         obtain ⟨a, ha', hsa⟩ := list_stuck hsl
-        exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+        exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSt a ha') fuel)
       · cases hs
     · next hscl =>
       split at hscl
@@ -4271,7 +4309,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ⟨m0, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
-  case constMap d d' K V kk w g tps hg hK hV hd ihd =>
+  case constMap d d' K V kk w g tps hg hK hV _ hd ihd =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA, feval_map_entriesA] at hs
     split at hs

@@ -39,6 +39,7 @@ theorem ctors_invB (hC : Ctors Ps P S) : Ctors Ps P S.invB where
   inv := hC.inv
   invFn _ _ h := by simp [LSig.invB] at h
   noEq := hC.noEq
+  wrapInf := hC.wrapInf
   elFields _ _ _ _ _ h := by simp [LSig.invB] at h
   eqCl _ h := by simp [LSig.invB] at h
   clFields _ _ _ _ _ h := by simp [LSig.invB] at h
@@ -93,7 +94,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   holds _ h := by simp [LSig.invB] at h
   keeps := keepsEq_reps (K := S.cmap) hO hC.ctorInj ⟨hC.kindsFn, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩
     ⟨hC.kindsFn, fun _ h => by simp [LSig.invB] at h, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩ hC.noEq
-    (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
+    (LSig.keysInfIn_cmap hC.wrapInf) (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
   good {A fuel env c tps vs w s ks} hab _ hw _ _ := by
     intro c2 tps2 vs2 s2 ks2 he hqc _
     cases fconstruct_ok hw
@@ -106,6 +107,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   abs _ _ _ _ _ h := by simp [LSig.invB] at h
   read _ _ _ _ h := by simp [LSig.invB] at h
   selRead _ _ _ _ h := by simp [LSig.invB] at h
+  qty := qtysOk_none fun _ => rfl
 
 /-- The lowering of `S.invB` is sound in `Cd.upTo`: `lowers_eval` and `lowers_stuck` there, where its
 functions have bodies that it lowers (`hF`), which the graph `Gs` doesn't answer and the graph `G`
@@ -123,7 +125,6 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
         S.quots d = true)
     (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none)
     (hG : ∀ f o g ks k, S.invFuns f o = some (g, ks, k) → G g = none)
-    (hP1 : partialFns Ps = true → S.isPartial = true)
     (hP2 : S.isPartial = true → partialFns Ps = true) (hcoll : ∀ xs, Cd.coll xs) :
     InvSound Gs G O Ps P S C Cd CT := by
   have hC' := ctors_invB hC
@@ -144,8 +145,8 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
       fun _ _ h => by simp [LSig.invB] at h, fun _ h => by simp [LSig.invB] at h⟩
   have hRef : RefsOk Gs G O Ps C (Cd.upTo S.kinds S.quots) S.invB CT :=
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.invB] at h, fun _ _ _ _ h => by simp [LSig.invB] at h⟩
-  have hPS : PartialOk Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := fun hp =>
-    ⟨hP1 hp, fun _ _ _ h => by simp [LSig.invB] at h, fun _ _ _ h => by simp [LSig.invB] at h,
+  have hPS : PartialOk Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := fun _ _ =>
+    ⟨fun _ _ _ h => by simp [LSig.invB] at h, fun _ _ _ h => by simp [LSig.invB] at h,
       fun _ _ _ _ h => by simp [LSig.invB] at h, fun _ _ _ _ h => by simp [LSig.invB] at h⟩
   have hInl : ∀ f ps b, S.invB.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.invB.inlT f = some ts → ts = tparams := fun _ _ _ h => by simp [LSig.invB] at h
@@ -162,15 +163,15 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
     obtain ⟨m, hm⟩ := lowers_stuck hO hF hC' hG' hSrc' hApp
       (fun _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
       (fun _ _ _ _ h => by simp [LSig.invB] at h) hLam hInl hRef hMerge (fun h => (h rfl).elim)
-      (Asm.Le.refl _) Inox.FLocal.asmC_local
+      (Inox.FMono.Lv.asmC hO)
       (lowers_asm hO hTW hF hC' hG' hSrc' hApp (fun _ _ _ h => by simp [LSig.invB] at h)
         (fun _ _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
-        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS (dstar Gs O Ps)).1
+        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS _ (Inox.FMono.Lv.asmC hO)).1
       (lowers_asm hO hTW hF hC' hG' hSrc' hApp (fun _ _ _ h => by simp [LSig.invB] at h)
         (fun _ _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
-        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS (dstar Gs O Ps)).2
-      (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1
-      (hPS hpS).2.2.2.2
+        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS _ (Inox.FMono.Lv.asmC hO)).2
+      (fun _ _ _ _ _ _ => hpS) hSP rfl (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1
+      (hPS hpS hSP).2.2.2
       fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs
     exact ⟨m, fun f hf => peelK_stuck (hm f hf)⟩
 

@@ -45,7 +45,7 @@ theorem keysFo_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true
   | .mset _ e, h => keysFo_of_elF hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [elK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1, keysFo_of_elF hF h.1, keysFo_of_elF hF h.2, Bool.and_self]
+    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_elF hF h.2, Bool.and_self]
   | .tuple ks, h => keysFos_of_elF hF (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
@@ -66,7 +66,7 @@ theorem keysFo_of_cl {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true)
   | .mset _ e, h => keysFo_of_cl hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [clK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1, keysFo_of_elF hF h.1, keysFo_of_cl hF h.2, Bool.and_self]
+    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_cl hF h.2, Bool.and_self]
   | .tuple ks, h => keysFos_of_cl hF (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
@@ -250,7 +250,8 @@ theorem link_clKinds (L : Link) (R : InputRead) :
 are lowered to along the type. -/
 theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
-    {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    {T : Ty} {k : LK} (h : L.fnK R T = some k)
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
         (.IntV (cd F (.ClosureV ps b e))) CT)

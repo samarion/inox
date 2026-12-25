@@ -120,7 +120,7 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
   (hM : dataMapOk cs ss K D M = true) (hRC : RefCtors fns cs ss K D Rf I M)
   (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
   (hD : DataHas cd Cd0 K C.flat CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
-  (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+  [LowKeys K τs M] (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hDt : ∀ s Us e, ds.rich s Us = false → ekOf τ ds (.ADTType s Us) = some e →
     ekTyOk D τ τs M (.ADTType s Us) = true →
     ∀ u v, RepV C.rep u v → OfTy cs ss (.ADTType s Us) v →
@@ -265,7 +265,7 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
     simp only [richFree, Bool.and_eq_true] at hf
     simp only [ekOf] at he
     split at he <;> cases he
-    next kk ww hka hwb =>
+    next kk ww hka hwb _ =>
     cases hu with
     | map u1 u2 ud =>
     cases hx with

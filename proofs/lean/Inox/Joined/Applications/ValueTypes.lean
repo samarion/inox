@@ -430,7 +430,7 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
   (hM : dataMapOk cs ss K D M = true) (hRC : RefCtors fns cs ss K D Rf I M)
   (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
   (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
-  (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+  [LowKeys K τs M] (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hDt : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ekTyOk D τ τs M (.ADTType s Us) = true →
     ∀ vars x, OfTy cs ss (.ADTType s Us) x → O.has_type P (.Env [] vars) x (.ADTType s Us) = true →
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] [])
@@ -557,7 +557,7 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
     obtain ⟨⟨hA, hB⟩, -⟩ := hok
     simp only [ekOf] at he
     split at he <;> cases he
-    next kk ww hka hwb =>
+    next kk ww hka hwb _ =>
     cases hx with
     | @map _ _ A' B' es d h1 h2 hd =>
       simp only [lowC, lowTy]
@@ -710,7 +710,7 @@ theorem awit_clo {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) 
 theorem awit_fnTcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {ek : Ty → Option LK}
     {v : Value} {T : Ty} (hs : FnShape T)
-    (hT : ByResults.on → T = erase T ∧ toldTy true true R.ctors R.sorts (erase T) = true)
+    (hT : ByResults.on → T = erase T ∧ toldTy ByResults.looses true true R.ctors R.sorts (erase T) = true)
     (h : AWitV O R.program ek v T) : CVal O R.program (erase T) v := by
   have ha : isArrow T = true := by rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
   have key : ∀ vars, O.has_type R.program (.Env [] vars) v T = true → CVal O R.program (erase T) v :=

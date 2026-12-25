@@ -91,7 +91,7 @@ theorem admissible_of_listed (hO : O.SoundRest) (hR : DistinctEv O P)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (hag : TyAgree σ tys) (hbd : CtxBound Γ vs (.Lambda ps b))
-    (hval : CtxVA (.admitted O P) P Γ vs)
+    {A : Ask} [AsksAdmissible A O P] (hval : CtxVA A P Γ vs)
     (hmem : mem_lambda ps b ctx (O.lambdas P) = true)
     (hcd : declared_params (pSs P) ctx = true)
     (hsd : declared_params (pSs P) (env_subst O tys) = true)
@@ -136,7 +136,7 @@ theorem admitted_listing (hG : GenericBodies P)
     (hag : TyAgree σ tys)
     (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
       declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admitted Oracle.listing P) P Γ vs) :
+    (hbd : CtxBound Γ vs (.Lambda ps b)) {A : Ask} [AsksAdmissible A Oracle.listing P] (hval : CtxVA A P Γ vs) :
     admitted Oracle.listing P (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs)) = true :=
@@ -158,7 +158,7 @@ theorem lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty × Li
     {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree σ tys)
     (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
       declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Δ vs (.Lambda ps b)) (hval : CtxVA (.admitted Oracle.listing P) P Δ vs) :
+    (hbd : CtxBound Δ vs (.Lambda ps b)) {A : Ask} [AsksAdmissible A Oracle.listing P] (hval : CtxVA A P Δ vs) :
     (∀ x T, ibVarTy Δ x = some T → occurs_free x (.Lambda ps b) = true →
       declared_type (pSs P) (erase T) = true) ∧
     admitted Oracle.listing P (.FunctionType
@@ -393,7 +393,7 @@ theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty 
     {U : Ty} (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Δ) b = some U)
     {vs : List Binding} (hbd : CtxBound Δ vs (.Lambda ps b))
-    (hval : CtxVA (.admitted Oracle.listing P) P Δ vs) :
+    {A : Ask} [AsksAdmissible A Oracle.listing P] (hval : CtxVA A P Δ vs) :
     DeclFree (pSs P) Δ (.Lambda ps b) ∧
     admitted Oracle.listing P (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) (erase U))
@@ -410,14 +410,14 @@ theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty 
 to are admitted, with free variables of declared types, by an oracle that admits the closures that
 check, where the interpretations of the program have pure bodies (`InterpsPure`): they are closures
 of pure lambdas, which the oracle need not list. -/
-theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hCh : O.AdmitsChecked P)
+theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P)
     (hG : GenericWith P S) (hIP : InterpsPure P) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id}
     (hf : q.1 = .UninterpretedFun f) {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty}
     {r : Ty} {body : Expr}
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
       .Ok (.Interpretation f' us qs pts r body)) :
-    LamsOk (.admitted O P) P GT [] (qs.zip q.2.2.1) body := by
+    LamsOk (.admissible O P) P GT [] (qs.zip q.2.2.1) body := by
   intro Δ ps b hm U hU tys vs hag hT hbd hval
   obtain rfl := hT.1 rfl
   obtain ⟨hpb, hdt⟩ := hIP _ _ _ _ _ _ (lookup_interpretation_mem' hl)
@@ -431,8 +431,8 @@ theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (
   have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
     (fun _ _ h => by simp [ibVarTy] at h) hm hpb hΓ
   obtain ⟨hpc, hpd⟩ := pure_lamIn hm hpb
-  exact ⟨.inr hDF, admitted_of_checked hCh _ _ _ _ (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
-    (reads_declared_of_declared hpd) hbd hDF hval)⟩
+  exact .inl (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
+    (reads_declared_of_declared hpd) hbd hDF hval)
 
 end Pure
 

@@ -46,9 +46,9 @@ structure SameUpto (O : Oracle) (P : Program) (S : Int → Value → Value → P
   adt : ∀ {n s tps c t xs d t' ys Fs}, 0 < n → sortEq (pSs P) s = false →
     ctorTys (pCs P) (pSs P) s tps c = some Fs →
     (S n (.ADTV c t xs) (.ADTV d t' ys) ↔ c = d ∧ List.Forall₂ (S n) xs ys)
-  fo : ∀ {n T a b}, 0 < n → FoTy P T → valTy (pCs P) (pSs P) T a = true →
+  fo : ∀ {n T a b}, 0 < n → FoTy P T → FoKeys P T → valTy (pCs P) (pSs P) T a = true →
     valTy (pCs P) (pSs P) T b = true → (S n a b ↔ canonD a = canonD b)
-  map : ∀ {n K k t k' t' xs ys d e}, 0 < n → FoTy P K →
+  map : ∀ {n K k t k' t' xs ys d e}, 0 < n → FoTy P K → FoKeys P K → keysInf P k = true →
     (∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true) →
     (∀ y ∈ ys, valTy (pCs P) (pSs P) K (entryKey y) = true) →
     (S n (.MapV k t xs d) (.MapV k' t' ys e) ↔
@@ -100,7 +100,7 @@ theorem sort_equality_of_sortEq {P : Program} {s : Id} {tps : List Ty} {c : Id} 
 
 /-- One step of `SameTyW`: what a type is made of, of types of `E`. -/
 inductive SameStep (pos st : Prop) (A : Ask) (O : Oracle) (P : Program) (E : Ty → Prop) : Ty → Prop where
-  | fo {T : Ty} (h : FoTy P T) : SameStep pos st A O P E T
+  | fo {T : Ty} (h : FoTy P T) (hk : FoKeys P T) : SameStep pos st A O P E T
   | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, E T) : SameStep pos st A O P E (.TupleType Ts)
   | adt {s : Id} {tps : List Ty} (heq : sortEq (pSs P) s = false)
       (h : ∀ c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ T ∈ erase_all Fs, E T) :
@@ -109,7 +109,7 @@ inductive SameStep (pos st : Prop) (A : Ask) (O : Oracle) (P : Program) (E : Ty 
   | eq {s : Id} {tps : List Ty} (hp : pos) (heq : sortEq (pSs P) s = true)
       (hr : ∀ v, TCVA A P (.ADTType s tps) v → ∃ m, O.value_eq P m v v = .Ok true) :
       SameStep pos st A O P E (.ADTType s tps)
-  | map {K V : Ty} (hK : FoTy P K) (hV : pos ∨ CmpP P V) (hn : ¬FoTy P (.MapType K V))
+  | map {K V : Ty} (hK : FoTy P K) (hKk : FoKeys P (.MapType K V)) (hV : pos ∨ CmpP P V) (hn : ¬FoTy P (.MapType K V))
       (hA : KeysOnce A P K V) (h : E V) : SameStep pos st A O P E (.MapType K V)
   /-- sets, where `st` holds -/
   | set {T : Ty} (hs : st) (hT : CmpP P T) (hn : ¬FoTy P (.SetType T)) (h : E T) :
@@ -121,11 +121,11 @@ theorem SameStep.mono {pos st pos' st' : Prop} {A : Ask} {O : Oracle} {P : Progr
     {E E' : Ty → Prop} (hp : pos → pos') (hs : st → st') (hE : ∀ T, E T → E' T) {T : Ty}
     (h : SameStep pos st A O P E T) : SameStep pos' st' A O P E' T := by
   cases h with
-  | fo h => exact .fo h
+  | fo h hk => exact .fo h hk
   | tuple h => exact .tuple fun T hT => hE _ (h T hT)
   | adt heq h => exact .adt heq fun c Fs hF T hT => hE _ (h c Fs hF T hT)
   | eq h heq hr => exact .eq (hp h) heq hr
-  | map hK hV hn hA h => exact .map hK (hV.imp_left hp) hn hA (hE _ h)
+  | map hK hKk hV hn hA h => exact .map hK hKk (hV.imp_left hp) hn hA (hE _ h)
   | set h hT hn h1 => exact .set (hs h) hT hn (hE _ h1)
   | fn hG h => exact .fn hG (hE _ h)
 
@@ -194,7 +194,7 @@ theorem same_apply {Ts : List Ty} {U : Ty} {f g : Value} {n : Int} (hn : 0 < n) 
   rw [tcv_params hO hf]
   exact (hG vs).mpr hv
 
-omit hO hM hA hS in
+omit [EvalAdmits A P] [DataFree A] [CollsOk A O P] hO hM hA hS in
 theorem keys_valTy {K V : Ty} {xs : List MapEntry}
     (h : ∀ k w, MapEntry.MapEntry k w ∈ xs → TCVA A P K k ∧ TCVA A P V w) :
     ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true
@@ -250,9 +250,9 @@ theorem same_symm : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n : Int) (a :
   by_cases hn : 0 < n
   case neg => exact hS.zero (by omega)
   cases hT.step with
-  | fo hT =>
-    exact (hS.fo hn hT (tcv_valTy hb) (tcv_valTy ha)).mpr
-      ((hS.fo hn hT (tcv_valTy ha) (tcv_valTy hb)).mp h).symm
+  | fo hT hTk =>
+    exact (hS.fo hn hT hTk (tcv_valTy hb) (tcv_valTy ha)).mpr
+      ((hS.fo hn hT hTk (tcv_valTy ha) (tcv_valTy hb)).mp h).symm
   | @tuple Ts hTs =>
     obtain ⟨xs, rfl, hx⟩ := tcv_tuple ha
     obtain ⟨ys, rfl, hy⟩ := tcv_tuple hb
@@ -268,14 +268,14 @@ theorem same_symm : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n : Int) (a :
     exact (hS.adt hn heq hF).mpr ⟨rfl, forall₂_symm (fun T hT a hm _ =>
       have := List.sizeOf_lt_of_mem hm
       same_symm (hTs _ _ hF T hT) n a) hx hy hl⟩
-  | @map K V hK _ _ _ hV =>
-    obtain ⟨k, t, xs, d, rfl, hx, hd, -⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hy, he, -⟩ := tcv_map hb
+  | @map K V hK hKk _ _ _ hV =>
+    obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
+    obtain ⟨k', t', ys, e, rfl, hy, he, hsb⟩ := tcv_map hb
     have kx := keys_valTy hx
     have ky := keys_valTy hy
-    obtain ⟨h1, h2, h3⟩ := (hS.map hn hK kx ky).mp h
+    obtain ⟨h1, h2, h3⟩ := (hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hsa.1) kx ky).mp h
     have hd1 := same_symm hV n d hd he h1
-    exact (hS.map hn hK ky kx).mpr ⟨hd1, h3, h2⟩
+    exact (hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hsb.1) ky kx).mpr ⟨hd1, h3, h2⟩
   | set _ _ _ _ =>
     obtain ⟨t, xs, rfl, -⟩ := tcv_set ha
     obtain ⟨t', ys, rfl, -⟩ := tcv_set hb
@@ -310,9 +310,9 @@ theorem same_anti : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n m : Int) (a
   case neg => exact hS.zero (by omega)
   have hn : 0 < n := by omega
   cases hT.step with
-  | fo hT =>
-    exact (hS.fo h0 hT (tcv_valTy ha) (tcv_valTy hb)).mpr
-      ((hS.fo hn hT (tcv_valTy ha) (tcv_valTy hb)).mp h)
+  | fo hT hTk =>
+    exact (hS.fo h0 hT hTk (tcv_valTy ha) (tcv_valTy hb)).mpr
+      ((hS.fo hn hT hTk (tcv_valTy ha) (tcv_valTy hb)).mp h)
   | @tuple Ts hTs =>
     obtain ⟨xs, rfl, hx⟩ := tcv_tuple ha
     obtain ⟨ys, rfl, hy⟩ := tcv_tuple hb
@@ -328,13 +328,13 @@ theorem same_anti : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n m : Int) (a
     exact (hS.adt h0 heq hF).mpr ⟨rfl, forall₂_tcv (fun T hT a hm' _ =>
       have := List.sizeOf_lt_of_mem hm'
       same_anti (hTs _ _ hF T hT) n m a hm) hx hy hl⟩
-  | @map K V hK _ _ _ hV =>
-    obtain ⟨k, t, xs, d, rfl, hx, hd, -⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hy, he, -⟩ := tcv_map hb
+  | @map K V hK hKk _ _ _ hV =>
+    obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
+    obtain ⟨k', t', ys, e, rfl, hy, he, hsb⟩ := tcv_map hb
     have kx := keys_valTy hx
     have ky := keys_valTy hy
-    obtain ⟨h1, h2, h3⟩ := (hS.map hn hK kx ky).mp h
-    refine (hS.map h0 hK kx ky).mpr ⟨same_anti hV n m d hm hd he h1, fun x hx' => ?_, fun y hy' => ?_⟩
+    obtain ⟨h1, h2, h3⟩ := (hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hsa.1) kx ky).mp h
+    refine (hS.map h0 hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hsa.1) kx ky).mpr ⟨same_anti hV n m d hm hd he h1, fun x hx' => ?_, fun y hy' => ?_⟩
     · have := sizeOf_lookupK (eqKey (entryKey x)) k t xs d
       exact same_anti hV n m _ hm (tcva_lookupK _ hx hd) (tcva_lookupK _ hy he) (h2 x hx')
     · have := sizeOf_lookupK (eqKey (entryKey y)) k t xs d
@@ -396,9 +396,9 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
     TCVA A P T c → TRq (· = O) P (some (sameLeaf A O P S)) T a c := by
   intro T hT a b c h hs hb hc
   cases hT.step with
-  | fo hT =>
-    have h1 := (hS.fo (n := 1) (by omega) hT (tr_valTy_r h) (tcv_valTy hc)).mp (hs 1)
-    exact .perm hT (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans h1)
+  | fo hT hTk =>
+    have h1 := (hS.fo (n := 1) (by omega) hT hTk (tr_valTy_r h) (tcv_valTy hc)).mp (hs 1)
+    exact .perm hT hTk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans h1)
   | @tuple Ts hTs =>
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
     obtain ⟨_, h1, hy⟩ := tcv_tuple hb
@@ -422,13 +422,13 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
     exact trlq_same (fun T hT a b hm _ =>
       have := List.sizeOf_lt_of_mem hm
       trq_same (hTs _ _ hF T hT) a b) hl (fun n hn => (hz' n hn).2) hS.zero hy hz
-  | @map K V hK hV hnf hA' hE =>
+  | @map K V hK hKk hV hnf hA' hE =>
     obtain ⟨k, t, xs, d, ys, d', k', t', rfl, rfl⟩ : ∃ k t xs d ys d' k' t',
         a = .MapV k t xs d ∧ b = .MapV k' t' ys d' := by
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).1
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).2
       exact ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
-    obtain ⟨_, _, _, _, e1, hX, hdd⟩ := tr_map_cls hK hnf h
+    obtain ⟨_, _, _, _, e1, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
     cases e1
     obtain ⟨_, _, _, _, e1, hy, hd', hoky, hAy⟩ := tcva_map hb
     cases e1
@@ -440,15 +440,15 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
     have uy := hA' _ _ _ _ hAy ky
     have hsd : ∀ n, S n d' d2 := fun n => by
       by_cases hn : 0 < n
-      · exact ((hS.map hn hK ky kz).mp (hs n)).1
+      · exact ((hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hoky.1) ky kz).mp (hs n)).1
       · exact hS.zero (by omega)
     have hl : ∀ κ n, S n (lookupK κ ys d') (lookupK κ zs d2) := fun κ n => by
       by_cases hn : 0 < n
-      · obtain ⟨h1, h2, h3⟩ := (hS.map hn hK ky kz).mp (hs n)
+      · obtain ⟨h1, h2, h3⟩ := (hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hoky.1) ky kz).mp (hs n)
         exact lookR_all h1 h2 (fun z hz' => same_symm hO hM hS hE n _
           (tcva_lookupK _ hz hd2) (tcva_lookupK _ hy hd') (h3 z hz')) κ
       · exact hS.zero (by omega)
-    refine tr_map_lookup hK (hV.resolve_left id) (fun κ => trc_cls_le (hX κ) (uy κ)) (hA' _ _ _ _ hAz kz)
+    refine tr_map_lookup hK (FoKeys.key hKk) (hV.resolve_left id) (fun κ => trc_cls_le (hX κ) (uy κ)) (hA' _ _ _ _ hAz kz)
       (map_keys_valTy h).1 kz (fun κ => ?_) ?_ ⟨⟨hokx, hokz.1⟩, htx, hokz.2⟩
     · have := sizeOf_lookupK κ k' t' ys d'
       exact trq_same hE _ _ (lookupK_rel (hX κ) hdd) (hl κ) (tcva_lookupK _ hy hd') (tcva_lookupK _ hz hd2)
@@ -559,7 +559,7 @@ theorem same_of_ce_aux {pos st : Prop} (k : Nat) : ∀ {T : Ty} (_ : SameTyW pos
       exact .cons (ih _ (.head _) _ (.head _) _ (.head _) ha hb ⟨hc.1, cx.1, cy.1⟩)
         (IH _ _ (fun T hT a hm b hm' => ih T (.tail _ hT) a (.tail _ hm) b (.tail _ hm')) ta tb cx.2 cy.2 hc.2)
   cases hT.step with
-  | fo hT => exact (hS.fo hn hT (tcv_valTy ha) (tcv_valTy hb)).mpr h
+  | fo hT hTk => exact (hS.fo hn hT hTk (tcv_valTy ha) (tcv_valTy hb)).mpr h
   | @tuple Ts hTs =>
     obtain ⟨xs, rfl, hx⟩ := tcv_tuple ha
     obtain ⟨ys, rfl, hy⟩ := tcv_tuple hb
@@ -581,9 +581,9 @@ theorem same_of_ce_aux {pos st : Prop} (k : Nat) : ∀ {T : Ty} (_ : SameTyW pos
       have := List.sizeOf_lt_of_mem hm
       have := List.sizeOf_lt_of_mem hm'
       ih (hTs _ _ hF T hT) (hC.2 _ _ hF T hT) n a b (by simp at hk; omega)) hx hy ca cb h⟩
-  | @map K V hK _ _ _ hV =>
-    obtain ⟨k, t, xs, d, rfl, hx, hd, -⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hy, he, -⟩ := tcv_map hb
+  | @map K V hK hKk _ _ _ hV =>
+    obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
+    obtain ⟨k', t', ys, e, rfl, hy, he, hsb⟩ := tcv_map hb
     simp only [contains_function, Bool.or_eq_false_iff] at ca cb
     obtain ⟨h1, h2⟩ := canonD_map_iff.mp h
     have cl : ∀ κ, CE (lookupK κ xs d) (lookupK κ ys e) := fun κ =>
@@ -591,14 +591,14 @@ theorem same_of_ce_aux {pos st : Prop} (k : Nat) : ∀ {T : Ty} (_ : SameTyW pos
     have key : ∀ κ, S n (lookupK κ xs d) (lookupK κ ys e) := fun κ =>
       have := sizeOf_lookupK κ k t xs d
       have := sizeOf_lookupK κ k' t' ys e
-      ih hV hC.2 n _ _ (by omega) (tcva_lookupK _ hx hd) (tcva_lookupK _ hy he) (cl κ)
+      ih hV hC.2.2 n _ _ (by omega) (tcva_lookupK _ hx hd) (tcva_lookupK _ hy he) (cl κ)
     have key' : ∀ κ, S n (lookupK κ ys e) (lookupK κ xs d) := fun κ =>
       have := sizeOf_lookupK κ k t xs d
       have := sizeOf_lookupK κ k' t' ys e
-      ih hV hC.2 n _ _ (by omega) (tcva_lookupK _ hy he) (tcva_lookupK _ hx hd)
+      ih hV hC.2.2 n _ _ (by omega) (tcva_lookupK _ hy he) (tcva_lookupK _ hx hd)
         ⟨(cl κ).1.symm, (cl κ).2.2, (cl κ).2.1⟩
-    exact (hS.map hn hK (keys_valTy hx) (keys_valTy hy)).mpr
-      ⟨ih hV hC.2 n d e (by simp at hk; omega) hd he ⟨h1, ca.2, cb.2⟩, fun _ _ => key _, fun _ _ => key' _⟩
+    exact (hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hsa.1) (keys_valTy hx) (keys_valTy hy)).mpr
+      ⟨ih hV hC.2.2 n d e (by simp at hk; omega) hd he ⟨h1, ca.2, cb.2⟩, fun _ _ => key _, fun _ _ => key' _⟩
   | set _ _ _ hE =>
     obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set ha
     obtain ⟨t', ys, rfl, hy, -⟩ := tcv_set hb
@@ -643,7 +643,7 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
   by_cases hn : 0 < n
   case neg => exact hS.zero (by omega)
   cases hT.step with
-  | fo hT => exact (hS.fo hn hT (tr_valTy h) (tr_valTy_r h)).mpr (tr_fo h hT)
+  | fo hT hTk => exact (hS.fo hn hT hTk (tr_valTy h) (tr_valTy_r h)).mpr (tr_fo h hT)
   | @tuple Ts hTs =>
     obtain ⟨xs, ys, rfl, rfl, hxy⟩ := tr_tuple_cases h
     obtain ⟨_, _, e1, e2, hyx⟩ := tr_tuple_cases h'
@@ -679,10 +679,10 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
     obtain ⟨f, hf⟩ := sort_equality_of_sortEq hF heq
     obtain ⟨N, hN⟩ := eqResp_all hO hM m hf rfl hF (tcvl_tr (l := l) hx) (hev heq) hF hxy (hev heq) _ hm
     exact (hS.eq hn heq hF).mpr ⟨N, hN N (Int.le_refl _)⟩
-  | @map K V hK _ hnf _ hE =>
-    obtain ⟨k, t, xs, d, rfl, hx, hd, -⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hX, hdd⟩ := tr_map_cls hK hnf h
-    obtain ⟨_, _, _, _, e1, hY, hdd'⟩ := tr_map_cls hK hnf h'
+  | @map K V hK hKk _ hnf _ hE =>
+    obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
+    obtain ⟨k', t', ys, e, rfl, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
+    obtain ⟨_, _, _, _, e1, hY, hdd', -⟩ := tr_map_cls hK (fun h => hnf h.1) h'
     cases e1
     obtain ⟨_, _, _, _, e1, hy, he, -⟩ := tcv_map hb
     cases e1
@@ -696,7 +696,7 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
       have := sizeOf_lookupK κ k' t' ys e
       ih hE n _ _ hN (by omega) (tcva_lookupK _ hy he) (tcva_lookupK _ hx hd)
         (lookupK_rel (hY κ) hdd') (lookupK_rel (hX κ) hdd)
-    exact (hS.map hn hK (keys_valTy hx) (keys_valTy hy)).mpr
+    exact (hS.map hn hK (FoKeys.mapK hKk) (FoKeys.keysInf hKk hsa.1) (keys_valTy hx) (keys_valTy hy)).mpr
       ⟨ih hE n d e hN (by simp at hk; omega) hd he hdd hdd', fun _ _ => key _, fun _ _ => key' _⟩
   | @set T0 hst hC _ hE =>
     obtain ⟨t, t', xs, ys, rfl, rfl, ⟨r1, r2⟩, -⟩ := tr_setRel h
@@ -786,11 +786,11 @@ theorem same_results {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.Functi
 /-- `same_results` where the parameters are of first-order types: the results may be sets that hold
 functions too. -/
 theorem same_results_fo {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionType Ts U) f)
-    (hTs : ∀ T ∈ Ts, FoTy P T) (hU : SameTyW True True A O P U) {vs ws : List Value}
+    (hTs : ∀ T ∈ Ts, FoTy P T ∧ FoKeys P T) (hU : SameTyW True True A O P U) {vs ws : List Value}
     (hv : TCVLA A P Ts vs) (hw : TCVLA A P Ts ws) (h : ∀ n, 0 < n → List.Forall₂ (S n) vs ws) :
     (∀ m x, apply O P true m f vs ≠ .Ok x ∧ apply O P true m f ws ≠ .Ok x) ∨
       ∃ m x y, apply O P true m f vs = .Ok x ∧ apply O P true m f ws = .Ok y ∧ ∀ n, S n x y := by
-  have key : ∀ {Ts : List Ty} {vs ws : List Value}, (∀ T ∈ Ts, FoTy P T) → TCVLA A P Ts vs →
+  have key : ∀ {Ts : List Ty} {vs ws : List Value}, (∀ T ∈ Ts, FoTy P T ∧ FoKeys P T) → TCVLA A P Ts vs →
       TCVLA A P Ts ws → List.Forall₂ (S 1) vs ws →
         TRLq (· = O) P none Ts vs ws ∧ TRLq (· = O) P none Ts ws vs := by
     intro Ts
@@ -801,11 +801,11 @@ theorem same_results_fo {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.Fun
       cases hv with | cons hv tv =>
       cases hw with | cons hw tw =>
       cases h with | cons h t =>
-      have hF := hT T (.head _)
-      have hc := (hS.fo (by omega) hF (tcv_valTy hv) (tcv_valTy hw)).mp h
+      obtain ⟨hF, hFk⟩ := hT T (.head _)
+      have hc := (hS.fo (by omega) hF hFk (tcv_valTy hv) (tcv_valTy hw)).mp h
       have ih := ih (fun T hm => hT T (.tail _ hm)) tv tw t
-      exact ⟨.cons (.perm hF (tcv_valTy hv) (tcv_valTy hw) hc) ih.1,
-        .cons (.perm hF (tcv_valTy hw) (tcv_valTy hv) hc.symm) ih.2⟩
+      exact ⟨.cons (.perm hF hFk (tcv_valTy hv) (tcv_valTy hw) hc) ih.1,
+        .cons (.perm hF hFk (tcv_valTy hw) (tcv_valTy hv) hc.symm) ih.2⟩
   have := key hTs hv hw (h 1 (by omega))
   exact same_results_of hO hM hA hS leafOk_none (fun _ => symmAt_none) hf hU hv hw this.1 this.2
 

@@ -48,6 +48,10 @@ def keyTy : Ty → Bool
   | .BVType _ w => decide (0 < w)
   | _ => false
 
+/-- The values of a type of `keyTy` hold no maps. -/
+theorem keyTy_foKeys {P : Program} {T : Ty} (h : keyTy T = true) : FoKeys P T := by
+  cases T <;> simp only [keyTy, Bool.false_eq_true] at h <;> exact FoKeys.prim trivial
+
 /-- `keyTy`, where the type is no type parameter, or type parameters are free (`fr`), those of no
 sort, which no type replaces. -/
 def keyTyF (fr : Bool) (T : Ty) : Bool :=
@@ -294,7 +298,7 @@ theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF
     have hc : contains_function x = false := fo_no_closure hF hx
     have hs : O.set_contains P n xs x = .Ok (decide (x ∈ xs)) := by
       rw [set_contains_c hO.toSoundRest fun y hy =>
-        value_eq_canonD hO.toSoundRest hF (h y (.tail _ hy)) hx]
+        value_eq_canonD hO.toSoundRest hF (keyTy_foKeys hT) (h y (.tail _ hy)) hx]
       congr 1
       rw [decide_eq_decide]
       constructor

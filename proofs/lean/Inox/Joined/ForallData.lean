@@ -38,48 +38,6 @@ variable {Gs : Graph}
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
   {Cd : Vals}
 
-/-- The values `us` of the parameters of a quantifier of the input and those, `us'`, of the
-parameters of the quantifier of the query, of the kinds `ks`: each is of its kind and related to
-the other. -/
-def DataVs (K : CMap) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
-    (C : Codes) (CT : DCodes) : List LK → List Value → List Value → Prop
-  | [], [], [] => True
-  | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
-  | _, _, _ => False
-
-/-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
-the input and `us'` in the query. -/
-theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
-    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
-    ∀ {xs xs' : List Id} {ks : List LK} {us us' : List Value} {bs bs' : List Binding},
-      DataVs K T Cd C CT ks us us' → bind_all xs us = .Ok bs → bind_all xs' us' = .Ok bs' →
-      EnvOk G O P K C T Cd B (forallsCtx Γ xs xs' ks)
-        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) CT
-  | [], [], [], [], [], bs, bs', _, h1, h2 => by
-    simp only [bind_all, Result.Ok.injEq] at h1 h2
-    subst h1 h2
-    exact h
-  | x :: xs, x' :: xs', k :: ks, u :: us, u' :: us', bs, bs', ⟨hk, hv, hvs⟩, h1, h2 => by
-    simp only [bind_all] at h1 h2
-    split at h1
-    · next bs0 hb0 =>
-      split at h2
-      · next bs0' hb0' =>
-        simp only [Result.Ok.injEq] at h1 h2
-        subst h1 h2
-        exact envOk_forallV (envOk_forallsV h hvs hb0 hb0') hk hv
-      · cases h2
-      · cases h2
-    · cases h1
-    · cases h1
-  | [], _ :: _, _, [], _ :: _, _, _, hv, _, _ | _ :: _, [], _, _ :: _, [], _, _, hv, _, _ => by
-    cases ‹List LK› <;> exact hv.elim
-  | [], _, _, _ :: _, _, _, _, _, h1, _ => by simp [bind_all] at h1
-  | _ :: _, _, _, [], _, _, _, _, h1, _ => by simp [bind_all] at h1
-  | _, [], _, _, _ :: _, _, _, _, _, h2 => by simp [bind_all] at h2
-  | _, _ :: _, _, _, [], _, _, _, _, h2 => by simp [bind_all] at h2
-
 /-- `UpOk` of the pairs of a sublist. -/
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
@@ -291,7 +249,7 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     DataTruthSound Gs S M Γ O Ps env G P env' := by
-  intro qs b qs' ks b' hD hb fuel ht
+  intro hSL qs b qs' ks b' hqt hD hb fuel ht
   cases env with
   | Env tys vars =>
   cases env' with
@@ -317,7 +275,7 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     rw [← hS] at hb
     simp only [finstanceA, hbs] at hms
     obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      (Θ := S.tenv) hPS hpf hb hΓ' (hS0 _ (by envty)) hms
+      (Θ := S.tenv) hPS hpf (hC.part_of_quants hqt hpf) hSL hb hΓ' (hS0 _ (by envty)) hms
     exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm

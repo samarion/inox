@@ -56,7 +56,7 @@ theorem lambda_closure_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → V
       (.ClosureV ps' body' (.Env tys' vars')) := by
   cases he with
   | primOp hp => cases hp
-  | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb _ =>
+  | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb _ _ =>
     obtain ⟨vs, vs', hr, hv, hv'⟩ := caps_tuple (vars := vars) (vars' := vars') Γ0 fun p hp' =>
       hcap p.1 p.2 (hΓ p hp') (hfree p hp')
     exact .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp hTy hbody hr hv hv'
@@ -91,11 +91,12 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
         Rel O P N R E T0 S (kindOf K t) v v') :
     Rel O P N R E T0 S (kindOf K T) (.ClosureV ps b (.Env tys vars))
       (.ClosureV (encParams N ps)
-        (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b)
+        (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b)
         (.Env tys' vars')) := by
   have he := enc_encodes_ctx hF hT hg hbo
   have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
-      (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b) := by simp only [enc]
+      (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b) := enc_lambda ..
+
   rw [hlam] at he
   simp only [type_of] at hT
   cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b with
@@ -105,7 +106,7 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
     simp only [kindOf] at he ⊢
     cases he with
     | primOp hp => cases hp
-    | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb _ =>
+    | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb _ _ =>
       obtain ⟨vs, vs', hr, hv, hv'⟩ := caps_tuple (vars := vars) (vars' := vars') Γ0 fun p hp' => by
         have h1 := hΓ p hp'
         simp only [ctxKinds, Option.map_eq_some_iff] at h1

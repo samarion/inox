@@ -37,7 +37,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hcl : elemsClosedCheck C = true)
     {g : List (Id × Kind) → Expr → Kind} {P : Program} {gt : List Inst}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}

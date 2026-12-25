@@ -257,6 +257,8 @@ inductive Fact where
   too, whose sorts may have equalities of their own -/
   | self (x : Id)
   | refines (t t' : Expr)
+  /-- the type parameters have the types `Θ` -/
+  | tyArgs (Θ : List (Id × Ty))
 
 /-- The expression of a fact that an expression is `true`. -/
 def Fact.expr? : Fact → Option Expr
@@ -285,6 +287,7 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
   | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
       ∃ b, v = .BoolV b
   | .noTys => env_types env = []
+  | .tyArgs Θ => Lowered.TyOk O Θ env
   | .self x => ∃ w, lookup_var (env_vars env) x = .Ok w ∧
       ∀ n s, O.value_eq P n w w = .Ok s → s = true
   | .refines t t' => (∀ m env' e v, fuel ≤ m → fevalA A noGraph O P fuel env' e = .Ok v →
@@ -711,6 +714,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
     | noTys => cases he
+    | tyArgs _ => cases he
     | self _ => cases he
     | refines _ _ => cases he
   unfold logicCheck at h
@@ -1168,6 +1172,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
     | noTys => cases he
+    | tyArgs _ => cases he
     | self _ => cases he
     | refines _ _ => cases he
   unfold equivCheck at h
@@ -1261,6 +1266,7 @@ def Fact.keep (x : Id) (v : Expr) : Fact → Option Fact
   | .kinded K y k => if y != x then some (.kinded K y k) else none
   | .boolFn f => some (.boolFn f)
   | .noTys => some .noTys
+  | .tyArgs Θ => some (.tyArgs Θ)
   | .self y => if y != x then some (.self y) else none
   | .refines t t' => if letAvoids x v t && letAvoids x v t' then some (.refines t t') else none
 
@@ -1346,6 +1352,11 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
       match es.drop i with
       | t :: post =>
         (rewriteAt r qr Fs p t).map fun t' => .FunctionInvocation f tps (es.take i ++ t' :: post)
+      | [] => none
+    | i + 1, .UninterpretedCall f tps es =>
+      match es.drop i with
+      | t :: post =>
+        (rewriteAt r qr Fs p t).map fun t' => .UninterpretedCall f tps (es.take i ++ t' :: post)
       | [] => none
     | 1, .Application g es => (rewriteAt r qr Fs p g).map (.Application · es)
     | i + 2, .Application g es =>
@@ -2002,6 +2013,7 @@ theorem keep_hold (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id}
   case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case boolFn f => subst h; exact hf
   case noTys => subst h; cases env; exact hf
+  case tyArgs Θ => subst h; cases env; exact hf
   case self y => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
 
 theorem letFacts_hold (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
@@ -2065,6 +2077,17 @@ theorem refines_call {Fs : List Fact} {t t' : Expr} {f : Id} {tps : List Ty} {pr
     (h : Refines (A := As) O P Fs t t') :
     Refines (A := As) O P Fs (.FunctionInvocation f tps (pre ++ t :: post))
       (.FunctionInvocation f tps (pre ++ t' :: post)) := by
+  intro fuel env v hF hv
+  simp only [fevalA] at hv ⊢
+  split at hv
+  · next vs hvs => rw [refines_list h hF pre hvs]; exact hv
+  · cases hv
+  · cases hv
+
+theorem refines_uninterpreted {Fs : List Fact} {t t' : Expr} {f : Id} {tps : List Ty} {pre post : List Expr}
+    (h : Refines (A := As) O P Fs t t') :
+    Refines (A := As) O P Fs (.UninterpretedCall f tps (pre ++ t :: post))
+      (.UninterpretedCall f tps (pre ++ t' :: post)) := by
   intro fuel env v hF hv
   simp only [fevalA] at hv ⊢
   split at hv
@@ -2456,6 +2479,16 @@ theorem rewriteAt_equiv (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {r : List Fa
         conv => lhs; rw [hes]
         simp only [fevalA, equiv_list ih hF]
       · cases h
+    · next j f tps es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
+        intro fuel env hF
+        conv => lhs; rw [hes]
+        simp only [fevalA, equiv_list ih hF]
+      · cases h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
@@ -2714,6 +2747,15 @@ theorem rewriteAt_refines (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {r : List 
           (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
+    · next j f tps es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have := refines_uninterpreted (f := f) (tps := tps) (pre := es.take j) (post := post)
+          (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
+        rwa [← hes] at this
+      · cases h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       exact refines_callee (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · next j g es =>
@@ -2895,6 +2937,7 @@ def strictKids : Expr → List Expr
   | .And (a :: _) => [a]
   | .Or (a :: _) => [a]
   | .FunctionInvocation _ _ es => es
+  | .UninterpretedCall _ _ es => es
   | .ADT _ _ es => es
   | _ => []
 
@@ -3127,6 +3170,11 @@ theorem strictKids_eval {fuel : Int} {env : Env} {e : Expr} {v : Value}
     · exact eval_list_ok _ ‹_› k hk
     · cases hv
     · cases hv
+  · simp only [fevalA] at hv
+    split at hv
+    · exact eval_list_ok _ ‹_› k hk
+    · cases hv
+    · cases hv
   · simp at hk
 
 theorem evaluated_eval {fuel : Int} {env : Env} {a : Expr} :
@@ -3247,6 +3295,7 @@ theorem expandCheck_refines {Fs : List Fact} {t t' : Expr} (h : expandCheck Fs t
     | kinded _ _ _ => simp at hm
     | boolFn _ => simp at hm
     | noTys => simp at hm
+    | tyArgs _ => simp at hm
     | self _ => simp at hm
     | refines _ _ => simp at hm
     | binds y w =>
@@ -3514,6 +3563,10 @@ def geval : Nat → Expr → Option Value
     | .Plus a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_plus x y)
     | .Minus a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_minus x y)
     | .Times a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_times x y)
+    | .Division a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_div x y)
+    | .Remainder a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_rem x y)
+    | .Modulo a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_mod x y)
+    | .UMinus a => (geval n a).bind fun x => okOf (arith_neg x)
     | .StringConcat a b =>
       (geval n a).bind fun
         | .StringV x => (geval n b).bind fun
@@ -3691,6 +3744,17 @@ theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
     · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
         simpa only [Option.bind_eq_some_iff] using h
       rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [fevalA, ih _ hx]; exact okOf_eq h
     · next a b =>
       obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
       split at h
