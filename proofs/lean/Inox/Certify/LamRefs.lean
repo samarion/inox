@@ -194,7 +194,7 @@ def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
     valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b))
       (typedHeads R W V (R.stepGt (.Lambda ps b))) 200
-      (capHeads R L c kd as && Ts.all (foTy R.sorts (foSorts R.ctors R.sorts))) []
+      (capHeads R L c kd as && Ts.all (foArg R.ctors R.sorts)) []
       (Known.pars { funs := (capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps) }
         (parTF R) (param_ids ps) Ts) ((param_ids ps).zip Ts ++ Γ) b &&
     lamsPure R.ctors R.sorts (R.stepGt (.Lambda ps b)) [] ((param_ids ps).zip Ts ++ Γ) b

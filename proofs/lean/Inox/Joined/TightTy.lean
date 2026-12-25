@@ -77,6 +77,27 @@ theorem tightTys_empty (h : lo.isEmpty = true) : ∀ Ts : List Ty,
 end
 
 mutual
+/-- First-order types are of `tightTy`: they hold no functions. -/
+theorem tightTy_of_fo : ∀ {T : Ty}, foTy ss (foSorts cs ss) T = true → tightTy lo cs ss T = true
+  | .FunctionType _ _, h => by simp [foTy] at h
+  | .TupleType Ts, h => by
+    simp only [foTy] at h; simp only [tightTy]; exact tightTys_of_fo h
+  | .MapType _ V, h => by
+    simp only [foTy, Bool.and_eq_true] at h; simp only [tightTy]; exact tightTy_of_fo h.2
+  | .ADTType _ _, h => by simp only [tightTy, h, Bool.or_true]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _
+  | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ | .RefinementType _ _ _, _ => by
+    simp only [tightTy]
+theorem tightTys_of_fo : ∀ {Ts : List Ty}, foTys ss (foSorts cs ss) Ts = true →
+    tightTys lo cs ss Ts = true
+  | [], _ => by simp only [tightTys]
+  | T :: Ts, h => by
+    simp only [foTys, Bool.and_eq_true] at h
+    simp only [tightTys, tightTy_of_fo h.1, tightTys_of_fo h.2, Bool.and_self]
+end
+
+mutual
 /-- Whether every function value of the type `T` that type checks is the same as itself as a function (`up`),
 or two that are the same as functions have the same results (`perS_sameRes`): function values that needn't
 terminate, of `looseUp`, take arguments of types of the second sort to results of the first, and the others
@@ -86,7 +107,7 @@ def selfResTy (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) (up : B
   | .FunctionType Ts U => (!up || looseUp lo (.FunctionType Ts U)) &&
       (selfResTys lo cs ss (!up) Ts && selfResTy lo cs ss up U)
   | .TupleType Ts => selfResTys lo cs ss up Ts
-  | T => foTy ss (foSorts cs ss) T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
 /-- `selfResTy` of each type. -/
 def selfResTys (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) (up : Bool) : List Ty → Bool
   | [] => true

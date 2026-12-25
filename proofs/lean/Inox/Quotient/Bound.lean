@@ -33,7 +33,7 @@ mutual
 /-- Decides `okT`, for the sorts at type arguments of a list. -/
 def okB (E : Bool → Id → Bool) (W : List (Id × List Ty)) : Ty → Bool
   | .TupleType ts => okBs E W ts
-  | .MapType u w => cmpT E false u && okB E W w
+  | .MapType u w => cmpT E false u && keyT u && okB E W w
   | .ADTType s ts =>
     cmpT E false (.ADTType s ts) || W.any fun p => s == p.1 && tysBeq ts p.2
   | .FunctionType _ _ => true

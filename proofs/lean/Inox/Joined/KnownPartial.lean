@@ -78,7 +78,7 @@ theorem ot_of_kn : ∀ (T : Ty), Kn P T → OT P T
   | .TypeParameter _, h | .SetType _, h | .MapType _ _, h | .BagType _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact .tcv h.2
+    exact .tcv h.1.2
 termination_by T => sizeOf T
 
 /-- The types of `knR` are of `OT`. -/
@@ -135,7 +135,7 @@ theorem ot_parts : PartTypes P (OT P) where
       have hF : ctorTys (pCs P) (pSs P) s tps c = some ((param_types fs).map
           (esubst fun x => (tparams.zip tps).lookup x)) := by
         simp [ctorTys, hc, hl, hlen]
-      exact ot_of_knR _ (knR_fields hs he h hF _ (mem_erase_all (List.mem_map.2 ⟨T, hT, rfl⟩))).1
+      exact ot_of_knR _ (knR_fields hs he h hF _ (erase_mem_erase_all (List.mem_map.2 ⟨T, hT, rfl⟩))).1
   adtEq h hF hq := by
     cases h with
     | tcv h => exact (tcvTy_parts P).adtEq h hF hq
@@ -202,13 +202,13 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) (M : Nat)
           .inr ⟨(knR_fields hs he h hF T hT).1, Nat.le_trans (knR_fields hs he h hF T hT).2 hM⟩
     case MapType K V =>
       simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-      rcases hk with h | ⟨⟨hkK, hc⟩, hv⟩
+      rcases hk with h | ⟨⟨⟨hkK, hkc⟩, hc⟩, hv⟩
       · exact kn h
       · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
         by_cases hfo : FoTy P (.MapType K V)
         · exact .fo hfo
-        · exact .map hKfo (.inr (cmpTy_of_cmpK hc)) hfo
-            (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo hx hA.choose_spec κ)
+        · exact .map hKfo (FoKeys.of_foKeys hkc) (.inr (cmpTy_of_cmpK hc)) hfo
+            (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo (FoKeys.of_foKeys hkc).mapK hx hA.choose_spec κ)
             (.inr ⟨hv, by simpa only [fdR, fnD] using hM⟩)
     case SetType _ => exact kn (kn_of_knR_set hk)
     all_goals exact kn hk
@@ -237,10 +237,8 @@ theorem tyIffR_lvl (M : Nat) (ih : ∀ U, KnR false P U → fdR P U < M → TyIf
     constructor
     · intro hv
       obtain ⟨ps, b, e, rfl, -, -, -, -, ha⟩ := (Inox.Lowered.has_type_fn hO hTW).mp hv
-      replace ha := admissible_of_admitted ha
       rw [env_types, resolve_empty hO] at ha
-      have := (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked
-        KeepsAdmitted.ev).mp ha
+      have := AdmitsCaptured.tcv (A := .admitted O P) hO.toSoundRest ha
       rwa [hEr] at this
     · intro hv
       exact has_type_fn_of_tcv hO hTW hP hv
@@ -292,7 +290,7 @@ theorem tyIffR_lvl (M : Nat) (ih : ∀ U, KnR false P U → fdR P U < M → TyIf
           hc hF T hT [] a (by have := List.sizeOf_lt_of_mem ha; omega)).2 (tcvl_iff_forall₂.1 hl)⟩
   case MapType K V =>
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-    rcases hk with hk | ⟨⟨hkK, -⟩, hv⟩
+    rcases hk with hk | ⟨⟨⟨hkK, -⟩, -⟩, hv⟩
     · exact fun E v _ => has_type_kn hO hTW hP _ hk E v
     · exact tyIffN_map hO hTW hkK (ihn V hv (by simpa only [fdR, fnD] using hM))
   case SetType _ => exact fun E v _ => has_type_kn hO hTW hP _ (kn_of_knR_set hk) E v

@@ -80,9 +80,10 @@ def perG (cs : List Constructor) (ss : List ADTSort) (E : List Id) : Ty → Bool
   | .FunctionType Ts U => perGs cs ss E Ts && perG cs ss E U
   | .TupleType Ts => perGs cs ss E Ts
   | .ADTType s tps => decide (s ∈ E) && perGs cs ss E tps
-  | .MapType K V => foTy ss (foSorts cs ss) K && Inox.Local.tpFree K && perG cs ss E V
-  | .SetType T => foTy ss (foSorts cs ss) T && Inox.Local.tpFree T || perG cs ss E T
-  | T => foTy ss (foSorts cs ss) T && Inox.Local.tpFree T
+  | .MapType K V => foTy ss (foSorts cs ss) K && foKeys cs ss (.MapType K .UnitType) &&
+      Inox.Local.tpFree K && perG cs ss E V
+  | .SetType T => foTy ss (foSorts cs ss) T && foKeys cs ss T && Inox.Local.tpFree T || perG cs ss E T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T && Inox.Local.tpFree T
 /-- `perG` of each type. -/
 def perGs (cs : List Constructor) (ss : List ADTSort) (E : List Id) : List Ty → Bool
   | [] => true
@@ -131,12 +132,12 @@ types, tuples, sets, functions, and datatypes of the sorts of `E` at such type a
 def perTyIn (cs : List Constructor) (ss : List ADTSort) (E : List Id) : Ty → Bool
   | .FunctionType Ts U => perTysIn cs ss E Ts && perTyIn cs ss E U
   | .TupleType Ts => perTysIn cs ss E Ts
-  | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps) ||
+  | .ADTType s tps => (foTy ss (foSorts cs ss) (.ADTType s tps) && foKeys cs ss (.ADTType s tps)) ||
       (decide (s ∈ E) && erasedBs tps && perTysIn cs ss E tps)
-  | .MapType K V => foTy ss (foSorts cs ss) (.MapType K V) ||
-      (foTy ss (foSorts cs ss) K && perTyIn cs ss E V)
-  | .SetType T => foTy ss (foSorts cs ss) (.SetType T) || perTyIn cs ss E T
-  | T => foTy ss (foSorts cs ss) T
+  | .MapType K V => (foTy ss (foSorts cs ss) (.MapType K V) && foKeys cs ss (.MapType K V)) ||
+      (foTy ss (foSorts cs ss) K && foKeys cs ss (.MapType K .UnitType) && perTyIn cs ss E V)
+  | .SetType T => foTy ss (foSorts cs ss) (.SetType T) && foKeys cs ss (.SetType T) || perTyIn cs ss E T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
 /-- `perTyIn` of each type. -/
 def perTysIn (cs : List Constructor) (ss : List ADTSort) (E : List Id) : List Ty → Bool
   | [] => true
@@ -280,7 +281,7 @@ theorem perG_subst
       obtain ⟨h1, h2, h3⟩ := hσ x U h
       simp only [h1, h2, true_and]
       simp only [rkT]; omega
-    | none => simp [erase, perTyIn, foTy, rkT]
+    | none => simp [erase, perTyIn, foTy, rkT, foKeys, keyCTy]
   | .FunctionType Ts U, hg, he => by
     simp only [perG, Bool.and_eq_true] at hg
     simp only [erase, Ty.FunctionType.injEq] at he
@@ -323,7 +324,7 @@ theorem perG_subst
     simp only [perG, Bool.and_eq_true] at hg
     rw [Inox.Local.tsubst_free σ hg.2, he]
     refine ⟨?_, by omega⟩
-    simpa only [perTyIn] using hg.1
+    simpa only [perTyIn, Bool.and_eq_true] using hg.1
 theorem perGs_subst
     (hσ : ∀ x U, σ x = some U → erase U = U ∧ perTyIn cs ss E U = true ∧ rkT ρ U ≤ m) :
     ∀ (Ts : List Ty), perGs cs ss E Ts = true → erase_all Ts = Ts →

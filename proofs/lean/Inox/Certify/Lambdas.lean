@@ -153,7 +153,7 @@ def lamLowB (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : List Dat
             (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b e' .prim
         | none => false))) &&
     detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
-      (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
+      (L.detSorts R).contains (fun U => foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) U && foKeys (pCs R.program) (pSs R.program) U)
       k (erase U) (sigOf e).ret
   | _, _ => false
 

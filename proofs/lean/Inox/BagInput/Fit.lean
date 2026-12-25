@@ -3,6 +3,9 @@ module
 
 public import Inox.BagInput.Sound
 public import Inox.EncodesSubst
+public import Inox.KeySubst
+public import Inox.KeyKindOf
+public import Inox.KeyKindSubst
 public import Inox.TypesFitCheck
 public import Inox.BagInput.TyParams
 public import Inox.Countable
@@ -18,6 +21,8 @@ import all Logos.Sexp
 import all Inox.Semantics
 
 @[expose] public section
+
+set_option linter.unusedSectionVars false
 
 
 /-!
@@ -46,6 +51,8 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 
+set_option linter.unusedSectionVars false
+
 /-! ## The types, numbered -/
 
 /-- An injection of the types into the integers. -/
@@ -68,6 +75,27 @@ theorem tyOfCode_tyCode (t : Ty) : tyOfCode (tyCode t) = t := by
 /-- The number of the elements of the coverage: the elements of other types are numbered past it. -/
 def top (C : Coverage) : Nat := C.sig.elems.length
 
+/-- The type of an element past the coverage: the elements `top C + 2 * tyCode u` are those of bags of
+`u`, and the elements `top C + 2 * tyCode u + 1` those of `u` that no quantifier ranges over
+(`passCode`). -/
+noncomputable def elemCode (C : Coverage) (i : Nat) : Ty := tyOfCode ((i - top C) / 2)
+
+/-- Whether an element past the coverage is one of those that no quantifier ranges over. -/
+def isPass (C : Coverage) (i : Nat) : Bool := (i - top C) % 2 == 1
+
+theorem elemCode_bag (C : Coverage) (u : Ty) : elemCode C (top C + 2 * tyCode u) = u := by
+  simp only [elemCode, Nat.add_sub_cancel_left, Nat.mul_div_cancel_left _ (by omega : 0 < 2), tyOfCode_tyCode]
+
+theorem elemCode_pass (C : Coverage) (u : Ty) : elemCode C (top C + 2 * tyCode u + 1) = u := by
+  simp only [elemCode, Nat.add_assoc, Nat.add_sub_cancel_left]
+  rw [show (2 * tyCode u + 1) / 2 = tyCode u by omega, tyOfCode_tyCode]
+
+theorem isPass_bag (C : Coverage) (u : Ty) : isPass C (top C + 2 * tyCode u) = false := by
+  simp only [isPass, Nat.add_sub_cancel_left, Nat.mul_mod_right]; decide
+
+theorem isPass_pass (C : Coverage) (u : Ty) : isPass C (top C + 2 * tyCode u + 1) = true := by
+  simp only [isPass, Nat.add_assoc, Nat.add_sub_cancel_left, beq_iff_eq]; omega
+
 /-- The elements of the coverage of the type `u`. -/
 def indexOf (C : Coverage) (u : Ty) : Option Nat :=
   (C.elems.find? fun p => tyEq p.2 u && C.sig.sig.foElem p.1).map Prod.fst
@@ -79,7 +107,58 @@ theorem indexOf_fo {C : Coverage} {u : Ty} {i : Nat} (h : indexOf C u = some i) 
   exact (Bool.and_eq_true _ _ ▸ List.find?_some hp).2
 
 /-- The elements of bags of the type `u`: those of the coverage, or the code of `u` past them. -/
-noncomputable def bagOf (C : Coverage) (u : Ty) : Nat := (indexOf C u).getD (top C + tyCode u)
+noncomputable def bagOf (C : Coverage) (u : Ty) : Nat := (indexOf C u).getD (top C + 2 * tyCode u)
+
+/-- The code of the element of bags of a type that the coverage hasn't. -/
+theorem bagOf_code {C : Coverage} {u : Ty} (hi : indexOf C u = none) : elemCode C (bagOf C u) = u := by
+  simp only [bagOf, hi, Option.getD_none, elemCode_bag]
+
+theorem isPass_bagOf {C : Coverage} {u : Ty} (hi : indexOf C u = none) : isPass C (bagOf C u) = false := by
+  simp only [bagOf, hi, Option.getD_none, isPass_bag]
+
+/-- The elements of the coverage of the type `u` that are only passed around. -/
+def indexNF (C : Coverage) (u : Ty) : Option Nat :=
+  (C.elems.find? fun p => tyEq p.2 u && !C.sig.sig.foElem p.1).map Prod.fst
+
+/-- The element of the type `u` past the coverage that no quantifier ranges over. -/
+noncomputable def passCode (C : Coverage) (u : Ty) : Nat := top C + 2 * tyCode u + 1
+
+/-- The elements of the type `u` that are only passed around: those of the coverage, or the one past
+it that no quantifier ranges over. -/
+noncomputable def passOf (C : Coverage) (u : Ty) : Nat := (indexNF C u).getD (passCode C u)
+
+/-- Whether an element is only passed around: one of the coverage that isn't first-order, or one past
+it that no quantifier ranges over (`passCode`). -/
+def passedEl (C : Coverage) (i : Nat) : Bool := if i < top C then !C.sig.sig.foElem i else isPass C i
+
+/-- The elements of bags aren't only passed around. -/
+theorem passedEl_bagOf (C : Coverage) (u : Ty) : passedEl C (bagOf C u) = false := by
+  cases hi : indexOf C u with
+  | some i =>
+    have hf := indexOf_fo hi
+    have hlt : i < top C := by
+      simp only [CSig.sig, Bool.and_eq_true, decide_eq_true_eq] at hf; exact hf.1
+    simp only [passedEl, bagOf, hi, Option.getD_some, hlt, ↓reduceIte, hf, Bool.not_true]
+  | none =>
+    simp only [passedEl, bagOf, hi, Option.getD_none, show ¬ top C + 2 * tyCode u < top C by omega,
+      ↓reduceIte, isPass_bag]
+
+/-- The elements that are only passed around are so. -/
+theorem passedEl_passOf (C : Coverage) (hel : ∀ p ∈ C.elems, p.1 < top C) (u : Ty) :
+    passedEl C (passOf C u) = true := by
+  cases hi : indexNF C u with
+  | some i =>
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+    have hpu := List.find?_some hp
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hpu
+    simp only [passedEl, passOf, hi, Option.getD_some, hel p (List.mem_of_find?_eq_some hp), ↓reduceIte,
+      hpu.2, Bool.not_false]
+  | none =>
+    simp only [passedEl, passOf, hi, Option.getD_none, passCode,
+      show ¬ top C + 2 * tyCode u + 1 < top C by omega, ↓reduceIte, isPass_pass]
+
+/-- The elements of the coverage of a type, first-order or only passed around. -/
+def indexTP (C : Coverage) (u : Ty) : Option Nat := (indexOf C u).or (indexNF C u)
 
 /-- The sorts whose constructors the signature describes with type parameters. -/
 def genOf (C : Coverage) (s : Id) : Bool := C.sig.pctors.any fun e => e.2.1 == s
@@ -234,14 +313,15 @@ noncomputable def elemOkOf (C : Coverage) (t : Ty) : Bool := okTy C (erase t)
 the encoder, erased, and integers in place of the others. -/
 noncomputable def elemsAt (C : Coverage) (i : Nat) : Ty :=
   if i < top C then elemTy C.elems i
-  else if noBag C.names (erase (tyOfCode (i - top C))) then erase (tyOfCode (i - top C)) else .IntegerType
+  else if noBag C.names (erase (elemCode C i)) then erase (elemCode C i) else .IntegerType
 
 /-- How many type parameters the signature gives the sort `s`: none to those whose constructors have no
-kinds in terms of these, such as the sorts whose fields hold bags. -/
+kinds in terms of these, such as the sorts whose fields hold bags, and for the sorts with type parameters
+that `sorts` doesn't list, those of `arities`. -/
 def sortArity (S : CSig) (s : Id) : Option Nat :=
   match S.sorts.lookup s with
   | some (tps, _) => some tps.length
-  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else none
+  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else S.arities.lookup s
 
 mutual
 /-- Whether the sorts of a type have as many type arguments as the signature gives them type
@@ -272,51 +352,39 @@ def polyOf (C : Coverage) (f : Id) : Option (List Id) :=
 
 /-- The elements of the type parameters `xs`, if the coverage has them all. -/
 def tparamElems (C : Coverage) (xs : List Id) : Option (List Nat) :=
-  xs.mapM fun a => indexOf C (.TypeParameter a)
+  xs.mapM fun a => indexTP C (.TypeParameter a)
+
+/-- The type parameters of the uninterpreted function `f` with type parameters: those of the first
+entry of the coverage of `f` whose elements are all of type parameters, at the calls in the bodies of
+functions with type parameters. -/
+def unintTParams (C : Coverage) (f : Id) : Option (List Id) :=
+  C.sig.unint.findSome? fun e =>
+    if e.1 == f && e.2.1.all (· < top C) then
+      match e.2.1.mapM fun j => match elemTy C.elems j with | .TypeParameter a => some a | _ => none with
+      | some xs => if xs.isEmpty then none else some xs
+      | none => none
+    else none
+
+/-- Whether the body of the function `f` of the coverage has a lambda whose parameters mention the type
+parameters of `f`. Where the input compares functions, such a function isn't `polyPlain`: its lambdas are then
+checked at the elements that its instances pin its type parameters to (`lamTyOk`). -/
+def polyLamTP (C : Coverage) (f : Id) : Bool :=
+  match C.defs.lookup f with
+  | some (xs, _, body, _) =>
+    anyE (fun e => match e with | .Lambda qs _ => mentionsInP xs qs | _ => false) (fun _ => false) body
+  | none => false
 
 /-- Whether the types of the elements of the body of a function with type parameters don't mention
-them: its body then resolves the same types at any type arguments. -/
+them: its body then resolves the same types at any type arguments. Where the input compares functions, a
+function with a lambda whose parameters mention its type parameters (`polyLamTP`) isn't plain. -/
 def polyPlain (C : Coverage) (f : Id) : Bool :=
-  match polyOf C f with
+  (C.sig.cmpArgs.isEmpty || !polyLamTP C f) && match polyOf C f with
   | some xs => match tparamElems C xs with
     | some js => match entryAt C.scopes f js with
       | some c => c.types.all fun p => !mentionsIn xs p.2
       | none => false
     | none => false
   | none => false
-
-/-- The calls that the encoder takes: those of functions without type parameters, or whose bodies have
-elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments whose
-elements the encoder takes (`okTy`). -/
-noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
-  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && tps.all (okTy C)
-
-/-- **Values of functions next to functions with type parameters whose bags mention them**: where the
-coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
-are of `polyPlain`. A closure may call a function at refined type arguments, which `callOkOf` doesn't
-take of the others.
-
-The refusal is needed, not only coarse: every closure of a solution must have an encoding, and a closure
-may call a function with type parameters at any type, functions included. A body whose elements mention
-its type parameters (bags of them, or calls at them, such as a recursive call) then needs an element of
-that type, and the elements are of types of `okTy` only (`elemsAt`), since the relation of the elements is
-built from first-order kinds without bags (`base_exists_fixed`). A call at the function's own type
-parameters can't go through `funsAt` instead: its kinds depend on the instance, and `KSub.Fits.funsAt`
-asks the entries at type arguments to keep their kinds under substitution. -/
-def valsPlainCheck (C : Coverage) : Bool :=
-  C.fnKinds.isEmpty && C.sig.unint.isEmpty || C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1
-
-/-- `K0` with the elements and the calls that the encoder takes. -/
-noncomputable def K_of (C : Coverage) : EncCfg :=
-  { K0 C with elemOk := elemOkOf C, paramOk := paramTyOk C.sig, callOk := callOkOf C }
-
-theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
-  kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl rfl t
-
-/-- Whether a type is a type parameter that isn't the type of elements of the coverage. -/
-def isTParam (C : Coverage) : Ty → Bool
-  | .TypeParameter a => (indexOf C (.TypeParameter a)).isNone
-  | _ => false
 
 mutual
 /-- Whether a type has a type parameter, outside of the predicates of refinements. -/
@@ -335,6 +403,106 @@ def freeTPP : List Param → Bool
   | [] => false
   | .Param _ t :: ps => freeTP t || freeTPP ps
 end
+
+/-- Whether the elements of the body of a function with type parameters whose types mention them are
+only passed around (not `foElem`), where it has a body at the elements of its type parameters. -/
+def localPassed (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => c.types.all fun p => !mentionsIn xs p.2 || !C.sig.sig.foElem p.1
+      | none => true
+    | none => true
+  | none => true
+
+/-- Whether a function with type parameters only passes around the values of the types that mention them,
+as every function with type parameters does (`localPassed`): its instances then take any type arguments
+without the datatype of the encoder, and so do those of the functions that it calls. -/
+def polyPassed (C : Coverage) (f : Id) : Bool :=
+  localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
+
+/-- Whether the coverage lists the type parameter `a` of `f` as one that the body of `f` compares
+(`Coverage.bagged`, checked by `baggedCheck`): every typed instance of `f` has an argument of `okTy` there. -/
+def baggedTP (C : Coverage) (f a : Id) : Bool := ((C.bagged.lookup f).getD []).contains a
+
+/-- Whether the type parameter `a` of the function `f` with type parameters is only passed around: no element
+of its body whose type mentions `a` is `foElem`. `localPassed` asks it of every type parameter. -/
+def passedTP (C : Coverage) (f a : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => c.types.all fun p => !mentionsIn [a] p.2 || !C.sig.sig.foElem p.1
+      | none => true
+    | none => true
+  | none => true
+
+/-- **The uses of the type parameters of a function**: each type parameter of a function with type
+parameters is compared by its body (`baggedTP`), only passed around (`passedTP`), or neither. A function
+whose type parameters are all compared is called only at type arguments of `okTy`, up to refinements,
+wherever the call is typed. -/
+def polyBagged (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => xs.all (baggedTP C f)
+  | none => false
+
+/-- The calls that the encoder takes: those of functions without type parameters, or whose bodies have
+elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments whose
+elements the encoder takes (`okTy`), which every typed call of a function of `polyBagged` has, and those of
+`polyPassed` at any type arguments: the elements of their bodies whose types mention their type parameters
+are then those that no quantifier ranges over (`passOf`). -/
+noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
+  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && (tps.all (okTy C) || polyBagged C g) ||
+    polyPassed C g
+
+/-- The calls of uninterpreted functions that the encoder takes: those of functions without type parameters
+in the coverage, and of the others at type arguments without the datatype of the encoder. The signature has
+entries of these at elements of erased types without bags (`polyUnint`), and the encoder takes a call at the
+elements of the erased type arguments (`Encodes.uninterp`), so refined type arguments and types of functions
+are taken too. -/
+noncomputable def ucallOkOf (C : Coverage) (f : Id) (tps : List Ty) : Bool :=
+  (unintTParams C f).isNone || tps.all (noBag C.names)
+
+/-- The encoder takes the calls of uninterpreted functions at type arguments without the datatype of the
+encoder, such as those of declared types. -/
+theorem ucallOkOf_of_noBag {f : Id} {tps : List Ty} (h : ∀ t ∈ tps, noBag C.names t = true) :
+    ucallOkOf C f tps = true := by
+  simp [ucallOkOf, List.all_eq_true.2 h]
+
+/-- **Values of functions next to functions with type parameters whose bags mention them**: where the
+coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
+are of `polyPlain`. A closure may call a function at refined type arguments, which `callOkOf` doesn't
+take of the others.
+
+The refusal is needed, not only coarse: every closure of a solution must have an encoding, and a closure
+may call a function with type parameters at any type, functions included. A body whose elements mention
+its type parameters (bags of them, or calls at them, such as a recursive call) then needs an element of
+that type, and the elements are of types of `okTy` only (`elemsAt`), since the relation of the elements is
+built from first-order kinds without bags (`base_exists_fixed`). A call at the function's own type
+parameters can't go through `funsAt` instead: its kinds depend on the instance, and `KSub.Fits.funsAt`
+asks the entries at type arguments to keep their kinds under substitution. -/
+def valsPlainCheck (C : Coverage) : Bool :=
+  C.fnKinds.isEmpty && C.sig.unint.isEmpty ||
+    C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1 || polyPassed C d.1
+
+/-- `K0` with the elements and the calls that the encoder takes. -/
+noncomputable def K_of (C : Coverage) : EncCfg :=
+  { K0 C with
+    elemOk := elemOkOf C
+    paramOk := fun t => paramTyOk C.sig t && keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t
+    callOk := callOkOf C
+    ucallOk := ucallOkOf C
+    drop := C.sig.sig.drop
+    dropTys := C.sig.sig.dropTys
+    keyOk := keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) }
+
+theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
+  kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl rfl t
+
+/-- Whether a type is a type parameter that isn't the type of elements of the coverage. -/
+def isTParam (C : Coverage) : Ty → Bool
+  | .TypeParameter a => (indexOf C (.TypeParameter a)).isNone
+  | _ => false
+
 
 /-! ## Kinds of types, with the type parameters of a sort -/
 
@@ -418,7 +586,9 @@ the type that stands for `a`. -/
 
 /-- The elements that the types `us` in place of the type parameters `xs` make of `i`. -/
 noncomputable def instBag (C : Coverage) (xs : List Id) (us : List Ty) (i : Nat) : Nat :=
-  if mentionsIn xs (elemsAt C i) then bagOf C (erase (subst_type (zip_params xs us) (elemsAt C i))) else i
+  if mentionsIn xs (elemsAt C i) then
+    (if passedEl C i then passOf C else bagOf C) (erase (subst_type (zip_params xs us) (elemsAt C i)))
+  else i
 
 /-- The substitution of kinds that the types `us` in place of the type parameters `xs` make. -/
 noncomputable def instSub (C : Coverage) (xs : List Id) (us : List Ty) : Encoded.KSub where
@@ -483,6 +653,148 @@ def KC (C : Coverage) : EncCfg where
   fresh := freshOf
   inner s ts := (innerElems C s ts).map fun u => .bag ((indexOf C u).getD (top C))
 
+mutual
+/-- The bags of a kind are of elements below `n`. -/
+def bagsBelow (n : Nat) : Kind → Bool
+  | .bag i => decide (i < n)
+  | .tuple ks => bagsBelows n ks
+  | .app _ ks => bagsBelows n ks
+  | .fn ks k => bagsBelows n ks && bagsBelow n k
+  | .set k => bagsBelow n k
+  | .map k v => bagsBelow n k && bagsBelow n v
+  | _ => true
+/-- `bagsBelow` at each kind. -/
+def bagsBelows (n : Nat) : List Kind → Bool
+  | [] => true
+  | k :: ks => bagsBelow n k && bagsBelows n ks
+end
+
+theorem bagsBelows_append {n : Nat} : ∀ {ks ls : List Kind}, bagsBelows n (ks ++ ls) = true →
+    bagsBelows n ks = true ∧ bagsBelows n ls = true
+  | [], _, h => ⟨rfl, h⟩
+  | _ :: _, _, h => by
+    simp only [List.cons_append, bagsBelows, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1, (bagsBelows_append h.2).1⟩, (bagsBelows_append h.2).2⟩
+
+section
+variable {K K' : EncCfg} {n : Nat} (ht : K.tparam = K'.tparam) (hg : K.gen = K'.gen)
+  (hb : ∀ u, K.bag u < n → K'.bag u = K.bag u)
+  (hi : ∀ s ts, bagsBelows n (K.inner s ts) = true → K'.inner s ts = K.inner s ts)
+include ht hg hb hi
+
+set_option linter.unusedSectionVars false in
+mutual
+/-- Configurations that agree on the bags below `n` give the kinds whose bags are below `n` alike. -/
+theorem kindOf_bags : ∀ t, bagsBelow n (Encoded.kindOf K t) = true → Encoded.kindOf K' t = Encoded.kindOf K t
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+  | .TypeParameter a, _ => by simp only [Encoded.kindOf, ht]
+  | .TupleType ts, h => by
+    simp only [Encoded.kindOf, bagsBelow] at h ⊢; rw [kindsOf_bags ts h]
+  | .SetType t, h => by
+    simp only [Encoded.kindOf, bagsBelow] at h ⊢; rw [kindOf_bags t h]
+  | .RefinementType _ t _, h => by simp only [Encoded.kindOf] at h ⊢; exact kindOf_bags t h
+  | .MapType k v, h => by
+    simp only [Encoded.kindOf, bagsBelow, Bool.and_eq_true] at h ⊢; rw [kindOf_bags k h.1, kindOf_bags v h.2]
+  | .FunctionType ts t, h => by
+    simp only [Encoded.kindOf, bagsBelow, Bool.and_eq_true] at h ⊢; rw [kindsOf_bags ts h.1, kindOf_bags t h.2]
+  | .PiType ps t, h => by
+    simp only [Encoded.kindOf, bagsBelow, Bool.and_eq_true] at h ⊢; rw [kindsOfP_bags ps h.1, kindOf_bags t h.2]
+  | .SigmaType ps t, h => by
+    simp only [Encoded.kindOf, bagsBelow] at h ⊢
+    obtain ⟨h1, h2⟩ := bagsBelows_append h
+    simp only [bagsBelows, Bool.and_true] at h2
+    rw [kindsOfP_bags ps h1, kindOf_bags t h2]
+  | .BagType t, h => by
+    simp only [Encoded.kindOf, bagsBelow, decide_eq_true_eq] at h ⊢; rw [hb _ h]
+  | .ADTType s ts, h => by
+    simp only [Encoded.kindOf] at h ⊢
+    rw [← hg]
+    by_cases hs : K.gen s
+    · simp only [hs, ↓reduceIte, bagsBelow] at h ⊢
+      obtain ⟨h1, h2⟩ := bagsBelows_append h
+      rw [kindsOf_bags ts h1, hi s _ h2]
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte]
+theorem kindsOf_bags : ∀ ts, bagsBelows n (kindsOf K ts) = true → kindsOf K' ts = kindsOf K ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [kindsOf, bagsBelows, Bool.and_eq_true] at h ⊢; rw [kindOf_bags t h.1, kindsOf_bags ts h.2]
+theorem kindsOfP_bags : ∀ ps, bagsBelows n (kindsOfP K ps) = true → kindsOfP K' ps = kindsOfP K ps
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [kindsOfP, bagsBelows, Bool.and_eq_true] at h ⊢; rw [kindOf_bags t h.1, kindsOfP_bags ps h.2]
+end
+end
+
+theorem inner_KC_K0 {C : Coverage} : ∀ (l : List Ty), (bagsBelows (top C) (l.map fun u => .bag ((indexOf C u).getD (top C))) = true →
+      (l.map fun u => Kind.bag (bagOf C u)) = l.map fun u => .bag ((indexOf C u).getD (top C))) ∧
+    (bagsBelows (top C) (l.map fun u => Kind.bag (bagOf C u)) = true →
+      (l.map fun u => Kind.bag ((indexOf C u).getD (top C))) = l.map fun u => .bag (bagOf C u))
+  | [] => ⟨fun _ => rfl, fun _ => rfl⟩
+  | u :: l => by
+    have ih := inner_KC_K0 (C := C) l
+    simp only [List.map_cons, bagsBelows, bagsBelow, Bool.and_eq_true, decide_eq_true_eq, List.cons.injEq,
+      Kind.bag.injEq, bagOf]
+    cases hu : indexOf C u with
+    | some i => exact ⟨fun h => ⟨rfl, ih.1 h.2⟩, fun h => ⟨rfl, ih.2 h.2⟩⟩
+    | none => simp only [Option.getD_none]; exact ⟨fun h => absurd h.1 (by omega), fun h => absurd h.1 (by omega)⟩
+
+/-- The computed configuration `KC C` gives the kinds whose bags are of the coverage as `K0 C` does. -/
+theorem kindOf_KC_K0 {C : Coverage} (t : Ty) (h : bagsBelow (top C) (Encoded.kindOf (KC C) t) = true) :
+    Encoded.kindOf (K0 C) t = Encoded.kindOf (KC C) t :=
+  kindOf_bags (K := KC C) (K' := K0 C) rfl rfl
+    (fun u hu => by
+      simp only [KC, K0, bagOf] at hu ⊢
+      cases hi : indexOf C u with
+      | some _ => rfl
+      | none => rw [hi, Option.getD_none] at hu; omega)
+    (fun s ts h => (inner_KC_K0 _).1 h) t h
+
+theorem kindOf_K0_KC {C : Coverage} (t : Ty) (h : bagsBelow (top C) (Encoded.kindOf (K0 C) t) = true) :
+    Encoded.kindOf (KC C) t = Encoded.kindOf (K0 C) t :=
+  kindOf_bags (K := K0 C) (K' := KC C) rfl rfl
+    (fun u hu => by
+      simp only [KC, K0, bagOf] at hu ⊢
+      cases hi : indexOf C u with
+      | some _ => rfl
+      | none => rw [hi, Option.getD_none] at hu; omega)
+    (fun s ts h => (inner_KC_K0 _).2 h) t h
+
+/-- Whether a written type has the sorts of the type arguments of the signature, where only the sorts with
+type parameters (`genOf`) take type arguments, and the others closed types of the kind of type parameters,
+computed: `keyOkK` at `K0 C` (`keyOkC_sound`), where the kind of type parameters has bags of the coverage. -/
+def keyOkC (C : Coverage) (t : Ty) : Bool :=
+  bagsBelow (top C) C.sig.paramKind && keyOkK (KC C) C.sig.arity C.sig.paramKind (fun _ => true) t
+
+/-- `keyOkC` at each type. -/
+def keyOksC (C : Coverage) (ts : List Ty) : Bool :=
+  bagsBelow (top C) C.sig.paramKind && keyOkKs (KC C) C.sig.arity C.sig.paramKind (fun _ => true) ts
+
+theorem kindEq_KC {C : Coverage} (hp : bagsBelow (top C) C.sig.paramKind = true) (t : Ty)
+    (h : kindEq (Encoded.kindOf (KC C) (erase t)) C.sig.paramKind = true) :
+    Encoded.kindOf (K0 C) (erase t) = Encoded.kindOf (KC C) (erase t) :=
+  kindOf_KC_K0 _ (by rw [kindEq_eq h]; exact hp)
+
+theorem kindEq_K0 {C : Coverage} (hp : bagsBelow (top C) C.sig.paramKind = true) (t : Ty)
+    (h : kindEq (Encoded.kindOf (K0 C) (erase t)) C.sig.paramKind = true) :
+    Encoded.kindOf (KC C) (erase t) = Encoded.kindOf (K0 C) (erase t) :=
+  kindOf_K0_KC _ (by rw [kindEq_eq h]; exact hp)
+
+theorem keyOkC_sound {C : Coverage} {t : Ty} (h : keyOkC C t = true) :
+    keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true := by
+  simp only [keyOkC, Bool.and_eq_true] at h
+  exact keyOkK_congr (K := KC C) (K' := K0 C) rfl (fun t _ he => kindEq_KC h.1 t he) h.2
+
+theorem keyOksC_sound {C : Coverage} {ts : List Ty} (h : keyOksC C ts = true) :
+    keyOkKs (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) ts = true := by
+  simp only [keyOksC, Bool.and_eq_true] at h
+  exact keyOkKs_congr (K := KC C) (K' := K0 C) rfl (fun t _ he => kindEq_KC h.1 t he) h.2
+
+theorem keyOkC_of {C : Coverage} (hp : bagsBelow (top C) C.sig.paramKind = true) {t : Ty}
+    (h : keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true) : keyOkC C t = true := by
+  simp only [keyOkC, hp, Bool.true_and]
+  exact keyOkK_congr (K := K0 C) (K' := KC C) rfl (fun t _ he => kindEq_K0 hp t he) h
+
 /-- `okTy`, computed. -/
 def okTyC (C : Coverage) (u : Ty) : Bool := noBag C.names u && foKind (foOf C.sig) (kindOf (KC C) u) && bagsFo C u &&
   (innerFo C || noGen C u)
@@ -527,7 +839,8 @@ end
 /-- `instBag`, computed at elements of the coverage. -/
 def instBagC (C : Coverage) (xs : List Id) (vs : List Ty) (i : Nat) : Option Nat :=
   if i < top C then
-    if mentionsIn xs (elemTy C.elems i) then indexOf C (erase (subst_type (zip_params xs vs) (elemTy C.elems i)))
+    if mentionsIn xs (elemTy C.elems i) then
+      (if passedEl C i then indexNF C else indexOf C) (erase (subst_type (zip_params xs vs) (elemTy C.elems i)))
     else some i
   else none
 
@@ -563,12 +876,15 @@ def gens (C : Coverage) : List (List Id) :=
 /-- Whether the instances of every function with type parameters keep a kind. -/
 def fixedAll (C : Coverage) (k : Kind) : Bool := (gens C).all fun xs => fixedK C xs k
 
-/-- The elements of the coverage are of erased types, and of the kinds of these. -/
+/-- The elements of the coverage are of erased types, and of the kinds of these, and no quantifier
+ranges over those that are only passed around, which the coverage has only where every function with type
+parameters only passes around the values of the types that mention them (`localPassed`). -/
 def elemsFit (C : Coverage) : Bool :=
   (List.range (top C)).all fun l => tyEq (erase (elemTy C.elems l)) (elemTy C.elems l) &&
-    match pkind C [] (elemTy C.elems l) with
+    (match pkind C [] (elemTy C.elems l) with
     | some k => kindEq k (C.sig.sig.elemKind l)
-    | none => false
+    | none => false) && (C.sig.sig.foElem l ||
+      !C.sig.sig.quant l && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1)
 
 mutual
 /-- The types that `u` has where `T` has type parameters, position by position. -/
@@ -600,49 +916,206 @@ that quantifiers range over only from type arguments at such elements: where its
 has no types of dependent functions, and where it has the type of an element of the coverage that
 quantifiers range over, the types it has at the type parameters of `xs` are of such elements
 (`qArg`). Where its type doesn't mention `xs`, quantifiers range over it as over the elements of its
-type. Every instance at elements of such types then has `polyQOk` (`polyQOk_canon`). -/
+type, if it is first-order. Every instance at elements of such types then has `polyQOk` (`polyQOk_canon`). -/
 def polyQElem (C : Coverage) (xs : List Id) (p : Nat × Ty) : Bool :=
   if mentionsIn xs p.2 then
     paramsAll (fun _ => true) p.2 && (List.range (top C)).all fun j => !C.sig.sig.quant j ||
       (argsAt p.2 (elemTy C.elems j)).all fun au => !xs.contains au.1 || qArg C au.2
-  else C.sig.sig.quant p.1 == qArg C (elemTy C.elems p.1)
+  else !C.sig.sig.foElem p.1 || C.sig.sig.quant p.1 == qArg C (elemTy C.elems p.1)
+
+/-! ## The arguments of compared functions -/
+
+mutual
+/-- The type whose values are of the kind `k`, erased, if there is only one. -/
+def tyOfKind (C : Coverage) : Kind → Option Ty
+  | .int => some .IntegerType
+  | .bool => some .BooleanType
+  | .prim .unit => some .UnitType
+  | .prim .char => some .CharType
+  | .prim .real => some .RealType
+  | .prim .string => some .StringType
+  | .prim .rm => some .RoundingModeType
+  | .prim (.bv s w) => some (.BVType s w)
+  | .prim (.fp e s) => some (.FPType e s)
+  | .other a => some (.TypeParameter a)
+  | .elem i => match elemTy C.elems i with
+    | .TypeParameter a => some (.TypeParameter a)
+    | _ => none
+  | .bag i => if i < top C then some (.BagType (elemTy C.elems i)) else none
+  | .set k => (tyOfKind C k).map .SetType
+  | .map k v => match tyOfKind C k, tyOfKind C v with
+    | some t, some u => some (.MapType t u)
+    | _, _ => none
+  | .tuple ks => (tysOfKind C ks).map .TupleType
+  | .fn ks k => match tysOfKind C ks, tyOfKind C k with
+    | some ts, some u => some (.FunctionType ts u)
+    | _, _ => none
+  | .adt s => match sortArity C.sig s with
+    | some 0 => some (.ADTType s [])
+    | _ => none
+  | .app s ks => (tysOfKind C ks).map fun us => .ADTType s (us.take (us.length - innerCount C s))
+  | _ => none
+def tysOfKind (C : Coverage) : List Kind → Option (List Ty)
+  | [] => some []
+  | k :: ks => match tyOfKind C k, tysOfKind C ks with
+    | some t, some ts => some (t :: ts)
+    | _, _ => none
+end
+
+/-- Whether the only type of the kind `k` is of `ArgTy`, such as that of a sort whose fields hold bags,
+where it is a type of elements that quantifiers may range over. -/
+def oneArgOk (C : Coverage) (k : Kind) : Bool := match tyOfKind C k with
+  | some u => noBag C.names u && argTyCheck C.names C.sig C.elems u k
+  | none => false
+
+mutual
+/-- Whether each type of this kind (`kindOf`) is of `ArgTy`: the check of the kinds of the arguments
+of the functions that the input compares, since the lambdas of a value may have any parameters of
+these kinds. -/
+def argKindOk (C : Coverage) : Kind → Bool
+  | .prim (.bv _ w) => decide (0 < w)
+  | .prim (.fp e s) => fp_format e s
+  | .int | .bool | .prim _ => true
+  | .elem i => decide (i < top C) && C.sig.sig.quant i
+  | .other a => match indexOf C (.TypeParameter a) with
+    | some i => decide (i < top C) && C.sig.sig.quant i && kindEq (C.sig.sig.elemKind i) (.other a)
+    | none => true
+  | .bag i => decide (i < top C) && noBag C.names (elemTy C.elems i) &&
+      argTyCheck C.names C.sig C.elems (.BagType (elemTy C.elems i)) (.bag i)
+  | .set k => argKindOk C k && foCheck C.sig k
+  | .map k v => argKindOk C k && argKindOk C v && foCheck C.sig k
+  | .tuple ks => argKindsOk C ks
+  | .adt s => (noBag C.names (.ADTType s []) &&
+      match C.sig.sorts.lookup s with | some ([], _) => true | _ => false) || oneArgOk C (.adt s)
+  | .app s ks => oneArgOk C (.app s ks)
+  | _ => false
+def argKindsOk (C : Coverage) : List Kind → Bool
+  | [] => true
+  | k :: ks => argKindOk C k && argKindsOk C ks
+end
+
+/-- What the encodings of a lambda whose kinds mention the type parameters `xs` ask of the types `ts` of its
+parameters and their kinds `ks`, where the input compares functions: `xs` isn't empty, the types have their type
+parameters among `xs`, bags of elements of the coverage where they mention `xs`, the type arguments that the
+signature gives their sorts, and the kinds `ks`. At an instance or a closure, the parameters are then of the
+types that the substitution makes of `ts`, whose kinds are those that `instSub` makes of `ks`, so that where
+these are compared, `fitBase` gives them `ArgTy` from their kinds, at the elements past the coverage that the
+type parameters are bound to (the pins of `lamTe` and `instTe`). -/
+def lamArgsOk (C : Coverage) (xs : List Id) (ts : List Ty) (ks : List Kind) : Bool :=
+  !xs.isEmpty && tpsInL xs ts && bagsInL C xs ts && paramTysOk C.sig ts && keyOksC C ts &&
+    match pkindsIn C [] [] ts with
+    | some l => kindsEq l ks
+    | none => false
+
+/-- What the kinds of the parameters of the lambdas in a function with the type parameters `xs` are to their
+types `ts`: they don't mention `xs`, and where the input compares functions of these kinds, they are the
+kinds of the types, which are closed and of `ArgTy`. The closures of every instance of the function then have
+the kinds and the types of the parameters of the lambda. Where `rel`, the function's instances pin its type
+parameters (`instTe`), and the parameters may instead be of `lamArgsOk`. -/
+def lamTyOk (C : Coverage) (xs : List Id) (rel : Bool) (ts : List Ty) (ks : List Kind) : Bool :=
+  fixedKs C xs ks && (!C.sig.sig.cmpArgs ks || (closedTys ts &&
+    (match pkindsIn C [] [] ts with
+      | some l => kindsEq l ks
+      | none => false) && paramTysOk C.sig ts && keyOksC C ts && argKindsOk C ks)) ||
+    rel && lamArgsOk C xs ts ks
+
+/-- The signature of the coverage, where lambdas are checked with `lamTyOk` at the elements `Te`. -/
+def lamSig (C : Coverage) (xs : List Id) (rel : Bool) (Te : Types) : CSig :=
+  { C.sig with lam := some (Te, lamTyOk C xs rel) }
 
 /-- A function of the coverage with type parameters has no entries, or an entry at the elements of its
-type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one. Its body has
-no quantifiers, and no lambdas where the signature compares functions (`cmpArgs`): the kinds of a lambda
-over its type parameters can become, at an instance, kinds of functions that the input compares. -/
+type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one, or, for a
+function of `polyPassed`, entries at first-order elements whose kinds no instance changes (`fixedAll`):
+its instances send the elements that are only passed around to those of `passOf`, not to these. Its body has
+no quantifiers, and where the signature compares functions (`cmpArgs`), its lambdas are of `lamTyOk`: the
+kinds of a lambda over its type parameters can become, at an instance, kinds of functions that the input
+compares. Those whose kinds mention the type parameters are accepted only where the body has elements of the
+type parameters (not `polyPlain`), and the kinds of the compared functions are of `argKindsOk`. Where the input
+compares functions, the types of the elements of the body have the type arguments of their sorts, which those
+of its instances (`argTysAt`) then have too. -/
 def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Bool :=
   d.2.1.isEmpty || (C.sig.funs.all fun e => e.1 != d.1) ||
   match tparamElems C d.2.1, C.defs.lookup d.1 with
-  | some js, some (xs, _, body, _) => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
+  | some js, some (xs, ps, body, body') => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
     | some (ks, k), some c =>
       xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
-        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body)) &&
+        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body ||
+          encodesCheck C.names (lamSig C xs (!polyPlain C d.1) c.types) c.types (kindOf C.kinds C.sig c)
+            (C.sig.total.contains (d.1, js)) (ps.zip ks) body body' k (C.sig.flat.contains (d.1, js)) &&
+            C.sig.cmpArgs.all (argKindsOk C))) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
         okTyC C p.2 && bagsIn C xs p.2) &&
       c.types.all (polyQElem C xs) && genK C xs k && genKs C xs ks &&
+      (C.sig.cmpArgs.isEmpty || c.types.all fun p => paramTyOk C.sig p.2) &&
+      c.types.all (fun p => keyOkC C p.2) &&
       C.sig.funs.all fun e => e.1 != d.1 || (e.2.1.length == xs.length && e.2.1.all (· < top C) &&
-        (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
+        ((match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
           | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
-          | none => false) &&
+          | none => false) ||
+          polyPassed C d.1 && e.2.1.all C.sig.sig.foElem && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
         C.sig.total.contains (d.1, e.2.1) == C.sig.total.contains (d.1, js))
     | _, _ => false
   | _, _ => false
 
-/-- Whether the signature of the coverage takes the functions with type parameters at other types. The
-kinds of the functions that it compares (`cmpArgs`) are fixed. -/
+/-- The entry `e` of the uninterpreted function `f` with the type parameters `xs` is what `instSub`
+makes of its entry at the elements of `xs`, as total, and that entry has kinds in terms of `xs` and
+isn't flat. The coverage has no function `f`. -/
+def unintGenOk (C : Coverage) (f : Id) (xs : List Id) (e : Id × List Nat × List Kind × Kind) : Bool :=
+  match tparamElems C xs with
+  | some js => match entryAt C.sig.unint f js with
+    | some (ks, k) => genK C xs k && genKs C xs ks && !C.sig.flat.contains (f, js) &&
+        C.sig.funs.all (·.1 != f) &&
+        e.2.1.length == xs.length && e.2.1.all (· < top C) &&
+        (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
+          | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
+          | none => false) &&
+        C.sig.total.contains (f, e.2.1) == C.sig.total.contains (f, js)
+    | none => false
+  | none => false
+
+/-- Whether the signature of the coverage takes the functions with type parameters at other types. -/
 def polyOk (C : Coverage) : Bool :=
-  C.sig.cmpArgs.all (fun ks => ks.all (fixedAll C)) && elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
+  elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone || polyTotal C e.1) &&
     C.sig.flat.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.total.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.funs.all (fun e => (polyOf C e.1).isSome ||
       (e.2.1.isEmpty && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C))) &&
-    C.sig.unint.all (fun e => (polyOf C e.1).isNone &&
-      e.2.1.all (fun i => decide (i < top C) && (gens C).all fun xs => !mentionsIn xs (elemTy C.elems i)) &&
-      fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
+    C.sig.unint.all (fun e => (polyOf C e.1).isNone && match unintTParams C e.1 with
+      | none => e.2.1.all (fun i => decide (i < top C) && (gens C).all fun xs => !mentionsIn xs (elemTy C.elems i)) &&
+          fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)
+      | some xs => unintGenOk C e.1 xs e) &&
     C.sig.ctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     C.sig.pctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     fixedAll C C.sig.paramKind && C.defs.all (polyFnOk C) && elemsOk C.plain
+
+/-- Whether the instances of `f` at the type arguments `tps` may pin its type parameters to them (`instTe`):
+where the input compares functions and the body of `f` has elements of its type parameters, the type
+arguments have the type arguments of their sorts. -/
+def argTysAt (C : Coverage) (f : Id) (tps : List Ty) : Bool :=
+  (C.sig.cmpArgs.isEmpty || polyPlain C f || tps.all (paramTyOk C.sig)) &&
+    (polyPlain C f || tps.all (keyOkC C))
+
+/-- Whether the entry `e` of the coverage at type arguments, such as types of functions, is the one of a function
+with type parameters that its entry at the elements of these gives there (`polyAt`, `atOk_sound`), of kinds
+that no instance of a function changes. The entries of the bodies of functions with type parameters at type
+arguments that mention these have other kinds at their instances. -/
+def atOk (C : Coverage) (e : Id × List Ty × List Kind × Kind) : Bool :=
+  match polyOf C e.1 with
+  | some xs => match tparamElems C xs with
+    | some js => match C.sig.sig.funs e.1 js with
+      | some (ks, k) => e.2.1.length == xs.length &&
+          ((polyPlain C e.1 || !freeTPs e.2.1 && tysEq (erase_all e.2.1) e.2.1 &&
+            ((erase_all e.2.1).all (okTyC C) || polyPassed C e.1 && e.2.1.all (noBag C.names))) &&
+            argTysAt C e.1 e.2.1) &&
+          (match instKindsC C xs (erase_all e.2.1) (k :: ks) with
+            | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
+            | none => false) && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)
+      | none => false
+    | none => false
+  | none => false
+
+/-- Whether the entries of the coverage at type arguments are those that `polyAt` gives (`atOk`). -/
+def atsOk (C : Coverage) : Bool := C.sig.funsAt.isEmpty || polyOk C && C.sig.funsAt.all (atOk C)
 
 /-- The types `us` are of `okTy`. -/
 noncomputable def okArgs (C : Coverage) (us : List Ty) : Bool := us.all (okTy C)
@@ -650,7 +1123,8 @@ noncomputable def okArgs (C : Coverage) (us : List Ty) : Bool := us.all (okTy C)
 /-- The elements that quantifiers may range over in `sigOf C`: those of the coverage below `top C`,
 and those of other type parameters. -/
 noncomputable def quantOf (C : Coverage) (i : Nat) : Bool :=
-  if i < top C then C.sig.sig.quant i else isTParam C (elemsAt C i)
+  if i < top C then C.sig.sig.quant i
+  else !isPass C i && isTParam C (elemsAt C i) && tyEq (erase (elemCode C i)) (elemCode C i)
 
 /-- The instance of a function with type parameters at the elements `is` takes the types of the
 elements that quantifiers range over (`quantOf`) only from type arguments at such elements: the type
@@ -667,25 +1141,68 @@ noncomputable def polyQOk (C : Coverage) (f : Id) (is : List Nat) : Bool :=
     | none => true
   | none => true
 
-/-- The entry of a function with type parameters at the elements `is`, where the coverage has none. -/
+/-- The entry of a function with type parameters at the elements `is`, where the coverage has none, and where
+the types of the elements may pin its type parameters (`argTysAt`). -/
 noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
-  if polyOk C && okArgs C (is.map (elemsAt C)) && (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone &&
-      polyQOk C f is
+  if polyOk C && (okArgs C (is.map (elemsAt C)) || polyPassed C f && (is.map (elemsAt C)).all (noBag C.names)) &&
+      (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone && polyQOk C f is &&
+      argTysAt C f (is.map (elemsAt C))
   then polyEntry C f (is.map (elemsAt C))
+  else none
+
+/-- The entry of an uninterpreted function with type parameters of the coverage at the types `us`. -/
+noncomputable def unintEntry (C : Coverage) (f : Id) (us : List Ty) : Option (List Kind × Kind) :=
+  match unintTParams C f with
+  | some xs => match tparamElems C xs with
+    | some js => if us.length = xs.length then
+        (C.sig.sig.unint f js).map fun e => (e.1.map (instSub C xs us).kind, (instSub C xs us).kind e.2)
+      else none
+    | none => none
+  | none => none
+
+/-- Whether the entry of an uninterpreted function with type parameters at the elements of these is total. -/
+def unintTotal (C : Coverage) (f : Id) : Bool :=
+  match unintTParams C f with
+  | some xs => match tparamElems C xs with
+    | some js => C.sig.sig.total f js
+    | none => false
+  | none => false
+
+/-- The entry of an uninterpreted function with type parameters at the elements `is`: what `instSub`
+makes of its entry at the elements of its type parameters, at the types of `is`. -/
+noncomputable def polyUnint (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
+  if polyOk C && (is.map (elemsAt C)).all (noBag C.names) && (C.sig.sig.unint f is).isNone && (C.sig.sig.funs f is).isNone
+  then unintEntry C f (is.map (elemsAt C))
   else none
 
 /-- The entry of a function with type parameters at type arguments: the entry at their erasure, at any
 type arguments if the types of the elements of its body don't mention its type parameters
 (`polyPlain`), and at erased ones of `okTy` without type parameters otherwise. -/
 noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List Kind × Kind) :=
-  if polyOk C && (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps)) then
+  if polyOk C && (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps) ||
+      polyPassed C f && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)) &&
+      argTysAt C f tps then
     polyEntry C f (erase_all tps)
   else none
 
+/-- The entries of the coverage at type arguments are those that `polyAt` gives there, of kinds that no
+instance of a function changes (`atsOk_sound`). -/
+def AtsOk (C : Coverage) : Prop :=
+  ∀ f tps ks k, (f, tps, ks, k) ∈ C.sig.funsAt → C.sig.sig.funs f [] = none ∧ polyAt C f tps = some (ks, k) ∧
+    fixedAll C k = true ∧ ∀ k' ∈ ks, fixedAll C k' = true
+
+/-- The elements that the types of map keys of `sigOf C` may hold: the first-order ones of the coverage,
+and those past it of types of `okTy` whose sorts have the type arguments of the signature (`keyOkK`),
+which are then of their kinds (`ktyF_kindOf`). -/
+noncomputable def keyElem (C : Coverage) (i : Nat) : Bool :=
+  if i < top C then C.sig.sig.foElem i
+  else !fnElem C (elemsAt C i) && keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) (elemsAt C i)
+
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, where quantifiers may range over those of other type parameters, functions without type
-parameters called at any type arguments, and functions with type parameters at the instances of
-`polyFuns` and `polyAt`. -/
+parameters called at any type arguments, functions with type parameters at the instances of
+`polyFuns` and `polyAt`, uninterpreted functions with type parameters at those of `polyUnint`, and
+map keys of the types of `KTy` at these kinds, whose elements are of `keyElem`. -/
 noncomputable def sigOf (C : Coverage) : Sig :=
   let S := C.sig.sig
   { S with
@@ -696,10 +1213,35 @@ noncomputable def sigOf (C : Coverage) : Sig :=
     funsAt := fun f tps => ((S.funs f []).or (S.funsAt f tps)).or (polyAt C f tps)
     totalAt := fun f tps => S.total f [] || S.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)
     funs := fun f is => (S.funs f is).or (polyFuns C f is)
-    total := fun f is => S.total f is || ((polyFuns C f is).isSome && polyTotal C f) }
+    total := fun f is => S.total f is || ((polyFuns C f is).isSome && polyTotal C f) ||
+      ((polyUnint C f is).isSome && unintTotal C f)
+    unint := fun f is => (S.unint f is).or (polyUnint C f is)
+    lamTys := fun _ _ _ => True
+    elemTys := fun T0 => T0 = elemsAt C
+    keyTy := fun Te => KTy C.sig.arity S.paramKind
+      (fun i => if i < top C then S.elemKind i
+        else if fnElem C (elemsAt C i) then .other "" else kindOf (K_of C) (elemsAt C i))
+      (fun i T => Te i T ∧ keyElem C i = true) }
 
 /-- The types of the elements of `sigOf`. -/
-noncomputable def teOf (C : Coverage) (i : Nat) (T : Ty) : Prop := elemsAt C i = T
+noncomputable def teOf (C : Coverage) (i : Nat) (T : Ty) : Prop :=
+  erase T = elemsAt C i ∧ (quantOf C i = true → T = elemsAt C i)
+
+/-- The types of the elements are erased. -/
+theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by
+  by_cases h : i < top C
+  · simp only [elemsAt, h, ↓reduceIte]
+    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true] at hel
+    have := hel.1.2 i (List.mem_range.2 (by simpa [top, Coverage.plain, CSig.noPreds] using h))
+    simp only [elemOk, Bool.and_eq_true] at this
+    exact tyEq_eq this.1.1.1.1.2
+  · simp only [elemsAt, h, ↓reduceIte]
+    split
+    · exact erase_erase _
+    · rfl
+
+theorem teOf_eq (hel : elemsOk C.plain = true) {i : Nat} {T : Ty} (h : elemsAt C i = T) : teOf C i T :=
+  ⟨by rw [← h, elemsAt_erase hel], fun _ => h.symm⟩
 
 
 theorem bagOf_index {C : Coverage} {u : Ty} {i : Nat} (h : indexOf C u = some i) : bagOf C u = i := by
@@ -1389,77 +1931,6 @@ theorem refines_erase_sigma {u : Ty} : ∀ (ps : List Param), Refines (erase u) 
   | .Param _ t :: ps, hu => .tupleCons (refines_erase_self t) (refines_erase_sigma ps hu)
 end
 
-/-! ## The arguments of compared functions -/
-
-mutual
-/-- The type whose values are of the kind `k`, erased, if there is only one. -/
-def tyOfKind (C : Coverage) : Kind → Option Ty
-  | .int => some .IntegerType
-  | .bool => some .BooleanType
-  | .prim .unit => some .UnitType
-  | .prim .char => some .CharType
-  | .prim .real => some .RealType
-  | .prim .string => some .StringType
-  | .prim .rm => some .RoundingModeType
-  | .prim (.bv s w) => some (.BVType s w)
-  | .prim (.fp e s) => some (.FPType e s)
-  | .other a => some (.TypeParameter a)
-  | .elem i => match elemTy C.elems i with
-    | .TypeParameter a => some (.TypeParameter a)
-    | _ => none
-  | .bag i => if i < top C then some (.BagType (elemTy C.elems i)) else none
-  | .set k => (tyOfKind C k).map .SetType
-  | .map k v => match tyOfKind C k, tyOfKind C v with
-    | some t, some u => some (.MapType t u)
-    | _, _ => none
-  | .tuple ks => (tysOfKind C ks).map .TupleType
-  | .fn ks k => match tysOfKind C ks, tyOfKind C k with
-    | some ts, some u => some (.FunctionType ts u)
-    | _, _ => none
-  | .adt s => match sortArity C.sig s with
-    | some 0 => some (.ADTType s [])
-    | _ => none
-  | .app s ks => (tysOfKind C ks).map fun us => .ADTType s (us.take (us.length - innerCount C s))
-  | _ => none
-def tysOfKind (C : Coverage) : List Kind → Option (List Ty)
-  | [] => some []
-  | k :: ks => match tyOfKind C k, tysOfKind C ks with
-    | some t, some ts => some (t :: ts)
-    | _, _ => none
-end
-
-/-- Whether the only type of the kind `k` is of `ArgTy`, such as that of a sort whose fields hold bags,
-where it is a type of elements that quantifiers may range over. -/
-def oneArgOk (C : Coverage) (k : Kind) : Bool := match tyOfKind C k with
-  | some u => noBag C.names u && argTyCheck C.names C.sig C.elems u k
-  | none => false
-
-mutual
-/-- Whether each type of this kind (`kindOf`) is of `ArgTy`: the check of the kinds of the arguments
-of the functions that the input compares, since the lambdas of a value may have any parameters of
-these kinds. -/
-def argKindOk (C : Coverage) : Kind → Bool
-  | .prim (.bv _ w) => decide (0 < w)
-  | .prim (.fp e s) => fp_format e s
-  | .int | .bool | .prim _ => true
-  | .elem i => decide (i < top C) && C.sig.sig.quant i
-  | .other a => match indexOf C (.TypeParameter a) with
-    | some i => decide (i < top C) && C.sig.sig.quant i && kindEq (C.sig.sig.elemKind i) (.other a)
-    | none => true
-  | .bag i => decide (i < top C) && noBag C.names (elemTy C.elems i) &&
-      argTyCheck C.names C.sig C.elems (.BagType (elemTy C.elems i)) (.bag i)
-  | .set k => argKindOk C k && foCheck C.sig k
-  | .map k v => argKindOk C k && argKindOk C v && foCheck C.sig k
-  | .tuple ks => argKindsOk C ks
-  | .adt s => (noBag C.names (.ADTType s []) &&
-      match C.sig.sorts.lookup s with | some ([], _) => true | _ => false) || oneArgOk C (.adt s)
-  | .app s ks => oneArgOk C (.app s ks)
-  | _ => false
-def argKindsOk (C : Coverage) : List Kind → Bool
-  | [] => true
-  | k :: ks => argKindOk C k && argKindsOk C ks
-end
-
 /-! ## The check -/
 
 /-- The fields of a constructor, with the kinds of their types (`pkind`). -/
@@ -1511,12 +1982,12 @@ def invIn (C : Coverage) (e : Id × Id) : Bool :=
   | _ => false
 
 /-- The invariant `e.2` of a sort `e.1` with type parameters is a function of as many type parameters, from
-the values of the sort at these to the Booleans. -/
+the values of the sort at these to the Booleans, and the invariant of the sort in the input. -/
 def invGenIn (R0 : InputRead) (e : Id × Id) : Bool :=
   match lookup_fun R0.funs e.2, lookup_sort R0.sorts e.1 with
-  | .Ok (.FunDef g tparams _ [.ADTType s us] .BooleanType _), .Ok (.Sort _ tps _ _) =>
+  | .Ok (.FunDef g tparams _ [.ADTType s us] .BooleanType _), .Ok (.Sort _ tps inv _) =>
     g == e.2 && s == e.1 && tysEq us (tparams.map .TypeParameter) && decide tparams.Nodup &&
-      tps.length == tparams.length
+      tps.length == tparams.length && inv == some e.2
   | _, _ => false
 
 /-- A function of the program has no type parameters, and is in the signature with the kinds of
@@ -1529,7 +2000,7 @@ def funFits (C : Coverage) : FunDef → Bool
 
 /-- The elements of the coverage are of the kinds of their types, or of their own. -/
 def elemKindIn (C : Coverage) (e : Nat × Ty) : Bool :=
-  match pkind C [] e.2 with
+  !C.sig.sig.foElem e.1 || match pkind C [] e.2 with
   | some k => (kindEq k (.elem e.1) || kindEq k (C.sig.sig.elemKind e.1)) && C.sig.sig.foElem e.1
   | none => false
 
@@ -1732,13 +2203,162 @@ theorem elemsAt_bagOf_nb (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u =
     · cases h; exact ⟨hlt, hm⟩
   | none =>
     refine ⟨?_, fun i h => by cases h⟩
-    simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-      Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte]
+    simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + 2 * tyCode u < top C by omega,
+      elemCode_bag, hu, hok, ↓reduceIte]
+
+/-- The elements that are only passed around of each type are of that type. -/
+theorem elemsAt_passOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
+    (hok : noBag C.names u = true) : elemsAt C (passOf C u) = u := by
+  have hel : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
+    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
+    intro p hp
+    have := hel.1.1 p hp
+    exact ⟨this.1, tyEq_eq this.2⟩
+  cases hi : indexNF C u with
+  | some i =>
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+    have hm := List.mem_of_find?_eq_some hp
+    have hpu := List.find?_some hp
+    cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
+    obtain ⟨hlt, he⟩ := hel p hm
+    simp only [passOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
+  | none =>
+    simp only [passOf, hi, Option.getD_none, passCode, elemsAt, show ¬ top C + 2 * tyCode u + 1 < top C by omega,
+      elemCode_pass, hu, hok, ↓reduceIte]
+
+/-- The elements that are only passed around aren't first-order elements of the coverage. -/
+theorem foElem_passOf (u : Ty) : C.sig.sig.foElem (passOf C u) = false := by
+  cases hi : indexNF C u with
+  | some i =>
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+    have hpu := List.find?_some hp
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hpu
+    simp only [passOf, hi, Option.getD_some, hpu.2]
+  | none =>
+    simp only [passOf, hi, Option.getD_none, passCode, CSig.sig, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    exact .inl (by simp only [top] at *; omega)
+
+/-- **No quantifier ranges over the elements that are only passed around**: neither over those of the
+coverage, which `elemsFit` asks, nor over those past it (`passCode`), by definition. -/
+theorem quantOf_passCode (u : Ty) : quantOf C (passCode C u) = false := by
+  simp only [quantOf, passCode, show ¬ top C + 2 * tyCode u + 1 < top C by omega, ↓reduceIte, isPass_pass,
+    Bool.not_true, Bool.false_and]
+
+theorem quantOf_passOf (hel : elemsOk C.plain = true) (hfit : elemsFit C = true) (u : Ty) :
+    quantOf C (passOf C u) = false := by
+  cases hi : indexNF C u with
+  | some i =>
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+    have hm := List.mem_of_find?_eq_some hp
+    have hpu := List.find?_some hp
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hpu
+    have hlt : p.1 < top C := by
+      simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
+      exact (hel.1.1 p hm).1
+    simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true, Bool.or_eq_true,
+      Bool.not_eq_true'] at hfit
+    have h := (hfit p.1 hlt).2
+    simp only [passOf, hi, Option.getD_some, quantOf, hlt, ↓reduceIte]
+    exact (h.resolve_left (by rw [hpu.2]; decide)).1
+  | none => simp only [passOf, hi, Option.getD_none, quantOf_passCode]
+
+/-- Where the coverage has elements that are only passed around, every function with type parameters only
+passes around the values of the types that mention them. -/
+theorem localPassed_of_nonFo (hfit : elemsFit C = true) {l : Nat} (hl : l < top C)
+    (hn : C.sig.sig.foElem l = false) : ∀ d ∈ C.defs, d.2.1 ≠ [] → localPassed C d.1 = true := by
+  simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true, Bool.or_eq_true,
+    Bool.not_eq_true'] at hfit
+  have h := ((hfit l hl).2.resolve_left (by rw [hn]; decide)).2
+  intro d hd hne
+  have := h d hd
+  simp only [List.isEmpty_iff] at this
+  exact this.resolve_left hne
 
 theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
     (hok : okTy C u = true) : elemsAt C (bagOf C u) = u ∧
     ∀ i, indexOf C u = some i → i < top C ∧ (i, u) ∈ C.elems :=
   elemsAt_bagOf_nb hel u hu (by simp only [okTy, Bool.and_eq_true] at hok; exact hok.1.1.1)
+
+/-- The elements of bags of a type of elements of the coverage that keep first-order elements are of that type,
+whatever `okTy`. -/
+theorem elemsAt_bagOf_in (hel : elemsOk C.plain = true) {u : Ty} (h : C.elems.any (fun p => tyEq p.2 u && C.sig.sig.foElem p.1) = true) :
+    elemsAt C (bagOf C u) = u := by
+  have hel : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
+    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
+    intro p hp
+    have := hel.1.1 p hp
+    exact ⟨this.1, tyEq_eq this.2⟩
+  cases hi : indexOf C u with
+  | some i =>
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+    have hm := List.mem_of_find?_eq_some hp
+    have hpu := List.find?_some hp
+    cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
+    obtain ⟨hlt, he⟩ := hel p hm
+    simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
+  | none =>
+    simp only [indexOf, Option.map_eq_none_iff, List.find?_eq_none] at hi
+    obtain ⟨p, hp, he⟩ := List.any_eq_true.1 h
+    exact absurd he (hi p hp)
+
+mutual
+/-- A type whose encoding doesn't use the datatype of the encoder is its own encoding. -/
+theorem encTy_self_of_noBag (N : Names) : ∀ t : Ty, noBag N (encTy N t) = true → encTy N t = t
+  | .BagType _, h => by simp [encTy, noBag] at h
+  | .TupleType ts, h => by
+    simp only [encTy, noBag] at h ⊢; rw [encTys_self_of_noBag N ts h]
+  | .SetType t, h => by simp only [encTy, noBag] at h ⊢; rw [encTy_self_of_noBag N t h]
+  | .MapType k v, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encTy_self_of_noBag N k h.1, encTy_self_of_noBag N v h.2]
+  | .FunctionType ts t, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encTys_self_of_noBag N ts h.1, encTy_self_of_noBag N t h.2]
+  | .ADTType s ts, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢; rw [encTys_self_of_noBag N ts h.2]
+  | .RefinementType y t p, h => by
+    simp only [encTy, noBag] at h ⊢; rw [encTy_self_of_noBag N t h]
+  | .PiType ps t, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encParams_self_of_noBag N ps h.1, encTy_self_of_noBag N t h.2]
+  | .SigmaType ps t, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encParams_self_of_noBag N ps h.1, encTy_self_of_noBag N t h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => rfl
+theorem encTys_self_of_noBag (N : Names) : ∀ ts : List Ty, noBags N (encTys N ts) = true → encTys N ts = ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [encTys, noBags, Bool.and_eq_true] at h ⊢
+    rw [encTy_self_of_noBag N t h.1, encTys_self_of_noBag N ts h.2]
+theorem encParams_self_of_noBag (N : Names) : ∀ ps : List Param, noBagPs N (encParams N ps) = true →
+    encParams N ps = ps
+  | [], _ => rfl
+  | .Param x t :: ps, h => by
+    simp only [encParams, noBagPs, Bool.and_eq_true] at h ⊢
+    rw [encTy_self_of_noBag N t h.1, encParams_self_of_noBag N ps h.2]
+end
+
+/-- The types of elements at which the encoder drops the keys of multiplicity 0 are types of elements of the
+coverage, encoded, that the encoding keeps (`noBag`): the encoder then gives the elements of their bags that
+type (`Fit.dropTy`). -/
+def dropElemsCheck (C : Coverage) : Bool :=
+  C.sig.dropTys.all fun T =>
+    C.elems.any fun p => tyEq (encTy C.names p.2) T && noBag C.names p.2 && C.sig.sig.foElem p.1
+
+theorem dropTy_of (hel : elemsOk C.plain = true) (hd : dropElemsCheck C = true) {t : Ty}
+    (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) (hn : noBag C.names (erase t) = true) :
+    elemsAt C (bagOf C (erase t)) = erase t := by
+  change C.sig.dropTys.any (tyEq _) = true at h
+  obtain ⟨T, hm, he⟩ := List.any_eq_true.1 h
+  have he := tyEq_eq he
+  have hT := List.all_eq_true.1 hd T hm
+  obtain ⟨p, hp, hc⟩ := List.any_eq_true.1 hT
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨he', hn'⟩, hf⟩ := hc
+  have e : p.2 = erase t := Inox.Encoded.encTy_inj hn' hn ((tyEq_eq he').trans he.symm)
+  exact elemsAt_bagOf_in hel (List.any_eq_true.2 ⟨p, hp, by rw [e]; simp only [Inox.Input.tyEq, Inox.tyBeq_refl, hf, Bool.and_self]⟩)
 
 /-! ## Compared functions -/
 
@@ -1775,6 +2395,30 @@ theorem foElem_lt {i : Nat} (h : C.sig.sig.foElem i = true) : i < top C := by
 
 theorem foElem_sigOf {i : Nat} (h : C.sig.sig.foElem i = true) : (sigOf C).foElem i = true := by
   simp only [sigOf, foElem_lt h, ↓reduceIte]; exact h
+
+/-- The types of keys of the signature of the coverage are types of keys of `sigOf C`. -/
+theorem keyTy_sigOf_map {Te Te' : Nat → Ty → Prop} (hTe : ∀ i T, Te i T → C.sig.sig.foElem i = true → Te' i T)
+    {k : Kind} {t : Ty} (h : C.sig.sig.keyTy Te k t) : (sigOf C).keyTy Te' k t := by
+  show KTy C.sig.arity _ _ _ k t
+  refine KTy.congr (fun i T hT => ?_) h
+  have hi : i < top C := foElem_lt hT.2
+  exact ⟨⟨hTe i T hT.1 hT.2, by simp only [keyElem, hi, ↓reduceIte]; exact hT.2⟩, by simp only [hi, ↓reduceIte]; rfl⟩
+
+theorem keyTy_sigOf_of {Te : Nat → Ty → Prop} {k : Kind} {t : Ty} (h : C.sig.sig.keyTy Te k t) :
+    (sigOf C).keyTy Te k t := keyTy_sigOf_map (fun _ _ h _ => h) h
+
+/-- The types of keys of `sigOf C` are those of `KTy`, at the elements of `keyElem`. -/
+theorem keysK_sigOf : KeysK (sigOf C) C.sig.arity (keyElem C) := fun _ _ _ => Iff.rfl
+
+/-- The first-order elements of `sigOf C` past the coverage whose types are of `keyOkK` may be in keys. -/
+theorem keyElem_of {j : Nat} (hf : (sigOf C).foElem j = true)
+    (hk : ¬ j < top C → keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) (elemsAt C j) = true) :
+    keyElem C j = true := by
+  unfold keyElem
+  by_cases hj : j < top C
+  · simpa only [sigOf, hj, ↓reduceIte] using hf
+  · simp only [sigOf, hj, ↓reduceIte] at hf
+    simp only [hj, ↓reduceIte, hf, hk hj, Bool.and_self]
 
 theorem sigOf_foElem_lt {i : Nat} (h : i < top C) : (sigOf C).foElem i = C.sig.sig.foElem i := by
   simp only [sigOf, h, ↓reduceIte]
@@ -1876,10 +2520,10 @@ theorem okTy_elemsAt {i : Nat} (h : ¬ i < top C) (hf : (sigOf C).foElem i = tru
 
 /-- The element past the coverage of a type of `okTy` is first-order. -/
 theorem foElem_code {u : Ty} (hk : fkTy C (erase u) = true) (hb : bagsFo C (erase u) = true)
-    (hin : innerFo C = true ∨ noGen C (erase u) = true) : (sigOf C).foElem (top C + tyCode u) = true := by
-  have hlt : ¬ top C + tyCode u < top C := by omega
+    (hin : innerFo C = true ∨ noGen C (erase u) = true) : (sigOf C).foElem (top C + 2 * tyCode u) = true := by
+  have hlt : ¬ top C + 2 * tyCode u < top C := by omega
   refine foElem_ge hlt ?_
-  simp only [elemsAt, hlt, ↓reduceIte, Nat.add_sub_cancel_left, tyOfCode_tyCode]
+  simp only [elemsAt, hlt, ↓reduceIte, elemCode_bag]
   split
   · rename_i hn
     have hg : (innerFo C || noGen C (erase u)) = true := by simpa only [Bool.or_eq_true] using hin
@@ -2007,7 +2651,7 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
     (h : ArgTy C.sig.sig N (TeOf C.elems) t k) : ArgTy (sigOf C) N (teOf C) t k := by
   have hTe : ∀ i T, TeOf C.elems i T → teOf C i T := fun i T h => by
     obtain ⟨hlt, he⟩ := elems_plain hel _ h
-    simp only [teOf, elemsAt, hlt, ↓reduceIte, he]
+    exact teOf_eq hel (by simp only [elemsAt, hlt, ↓reduceIte, he])
   have hB : ∀ i T k, TeOf C.elems i T → BagKind C.sig.sig i k → BagKind (sigOf C) i k :=
     fun i T k h hk => ⟨hk.1.imp id fun hk => by
       simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk],
@@ -2017,9 +2661,10 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
     exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst h hc he hPc hw
   | bag _ hk h ih => exact .bag ih (hB _ _ _ h hk) (hTe _ _ h)
   | set _ hk hn ih => exact .set ih (fo_sigOf hk) hn
-  | map _ _ hk hn hm ih iv => exact .map ih iv (fo_sigOf hk) hn hm
+  | map _ _ hk hn hm hkk ih iv => exact .map ih iv (fo_sigOf hk) hn hm (keyTy_sigOf_map (fun _ _ h _ => hTe _ _ h) hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 
@@ -2152,22 +2797,64 @@ theorem argTy_of_one (hel : elemsOk C.plain = true) {t : Ty} (hp : paramTyOk C.s
     exact ⟨argTy_sigOf hel (argTyCheck_sound _ (Nat.lt_succ_self _) h.2), h.1⟩
   · cases h
 
+/-- The written types of keys that the encoder takes are types of keys of `sigOf C` at their kinds: a type
+parameter `a` is of the element of code `tyCode a` past the coverage, whose type is `a` and whose kind
+is `.other a`, at any types of elements that give those elements their types. -/
+theorem keyTy_sigOf_te {Te : Nat → Ty → Prop}
+    (hte : ∀ a, Te (top C + 2 * tyCode (.TypeParameter a)) (.TypeParameter a)) {kt : Ty} (h : (K_of C).keyOk kt = true) :
+    (sigOf C).keyTy Te (Encoded.kindOf (K_of C) (erase (subst_type [] kt))) kt := by
+  rw [kindOf_K]
+  show KTy _ _ _ _ _ _
+  refine kty_kindOf (K0 C) [] (fun a _ => ?_) h
+  rw [subst_nil]
+  simp only [erase, Encoded.kindOf, K0]
+  have hi : ¬ top C + 2 * tyCode (.TypeParameter a) < top C := by omega
+  have he : elemsAt C (top C + 2 * tyCode (.TypeParameter a)) = .TypeParameter a := by
+    simp only [elemsAt, hi, ↓reduceIte, elemCode_bag]; simp [erase, noBag]
+  have hf : fnElem C (.TypeParameter a) = false := by
+    simp [fnElem, okTy, noGen, noBag, foKind, bagsFo, Encoded.kindOf, K0]
+  have hk : (if top C + 2 * tyCode (.TypeParameter a) < top C then
+      C.sig.sig.elemKind (top C + 2 * tyCode (.TypeParameter a))
+    else if fnElem C (elemsAt C (top C + 2 * tyCode (.TypeParameter a))) then .other ""
+    else Encoded.kindOf (K_of C) (elemsAt C (top C + 2 * tyCode (.TypeParameter a)))) = .other a := by
+    simp only [hi, ↓reduceIte, he, hf]; rfl
+  rw [← hk]
+  exact .elem ⟨hte a, by simp only [keyElem, hi, ↓reduceIte, he, hf]; simp [keyOkK]⟩
+
+theorem keyTy_sigOf {kt : Ty} (h : (K_of C).keyOk kt = true) :
+    (sigOf C).keyTy (teOf C) (Encoded.kindOf (K_of C) (erase (subst_type [] kt))) kt :=
+  keyTy_sigOf_te (fun a => by
+    have hi : ¬ top C + 2 * tyCode (.TypeParameter a) < top C := by omega
+    have he : elemsAt C (top C + 2 * tyCode (.TypeParameter a)) = .TypeParameter a := by
+      simp only [elemsAt, hi, ↓reduceIte, elemCode_bag]; simp [erase, noBag]
+    exact ⟨by rw [he]; rfl, fun _ => he.symm⟩) h
+
+/-- The types of keys of `sigOf C` at the types of the elements, for erased types of `keyOkK`. -/
+theorem keyTy_sigOf_at {t : Ty} (h : keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true) :
+    (sigOf C).keyTy (fun i T => T = elemsAt C i) (Encoded.kindOf (K_of C) t) (erase t) := by
+  have := keyTy_sigOf_te (C := C) (Te := fun i T => T = elemsAt C i) (fun a => by
+    have hi : ¬ top C + 2 * tyCode (.TypeParameter a) < top C := by omega
+    show _ = _
+    simp only [elemsAt, hi, ↓reduceIte, elemCode_bag]; simp [erase, noBag]) (kt := erase t) (keyOkK_erase h)
+  simp only [subst_nil, erase_erase] at this
+  rwa [← Encoded.kindOf_erase (K_of C) t]
+
 mutual
 /-- A type of a kind of `argKindOk` is of `ArgTy`, once erased, and doesn't mention the datatype of the
 encoder. -/
 theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.sig t = true →
-    argKindOk C (kindOf (K_of C) t) = true →
+    keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true → argKindOk C (kindOf (K_of C) t) = true →
     ArgTy (sigOf C) C.names (teOf C) (erase t) (kindOf (K_of C) t) ∧ noBag C.names (erase t) = true
-  | .IntegerType, _, _ => ⟨.pure (.int []) rfl rfl, rfl⟩
-  | .BooleanType, _, _ => ⟨.pure (.bool []) rfl rfl, rfl⟩
-  | .UnitType, _, _ => ⟨.pure (.prim _ .unit) rfl rfl, rfl⟩
-  | .CharType, _, _ => ⟨.pure (.prim _ .char) rfl rfl, rfl⟩
-  | .RealType, _, _ => ⟨.pure (.prim _ .real) rfl rfl, rfl⟩
-  | .StringType, _, _ => ⟨.pure (.prim _ .string) rfl rfl, rfl⟩
-  | .BVType _ _, _, h => ⟨.pure (.prim _ (.bv (by simpa [Encoded.kindOf, argKindOk] using h))) rfl rfl, rfl⟩
-  | .FPType _ _, _, h => ⟨.pure (.prim _ (.fp (by simpa [Encoded.kindOf, argKindOk] using h))) rfl rfl, rfl⟩
-  | .RoundingModeType, _, _ => ⟨.pure (.prim _ .rm) rfl rfl, rfl⟩
-  | .TypeParameter a, _, h => by
+  | .IntegerType, _, _, _ => ⟨.pure (.int []) rfl rfl, rfl⟩
+  | .BooleanType, _, _, _ => ⟨.pure (.bool []) rfl rfl, rfl⟩
+  | .UnitType, _, _, _ => ⟨.pure (.prim _ .unit) rfl rfl, rfl⟩
+  | .CharType, _, _, _ => ⟨.pure (.prim _ .char) rfl rfl, rfl⟩
+  | .RealType, _, _, _ => ⟨.pure (.prim _ .real) rfl rfl, rfl⟩
+  | .StringType, _, _, _ => ⟨.pure (.prim _ .string) rfl rfl, rfl⟩
+  | .BVType _ _, _, _, h => ⟨.pure (.prim _ (.bv (by simpa [Encoded.kindOf, argKindOk] using h))) rfl rfl, rfl⟩
+  | .FPType _ _, _, _, h => ⟨.pure (.prim _ (.fp (by simpa [Encoded.kindOf, argKindOk] using h))) rfl rfl, rfl⟩
+  | .RoundingModeType, _, _, _ => ⟨.pure (.prim _ .rm) rfl rfl, rfl⟩
+  | .TypeParameter a, _, _, h => by
     refine ⟨?_, rfl⟩
     have hok : okTy C (.TypeParameter a) = true := by simp [okTy, noGen, noBag, foKind, bagsFo, Encoded.kindOf, K0]
     have ⟨he, hidx⟩ := elemsAt_bagOf hel (.TypeParameter a) rfl hok
@@ -2176,40 +2863,47 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
     | some i =>
       simp only [hi, argKindOk, Bool.and_eq_true, decide_eq_true_eq] at h
       rw [bagOf_index hi] at he
-      exact .elem he (by simp only [sigOf, quantOf, h.1.1, ↓reduceIte, h.1.2])
+      exact .elem (teOf_eq hel he) (by simp only [sigOf, quantOf, h.1.1, ↓reduceIte, h.1.2])
         ⟨.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]),
           foElem_sigOf (quant_fo hel i h.1.2).1⟩
     | none =>
       have hge : ¬ bagOf C (.TypeParameter a) < top C := by
         simp only [bagOf, hi, Option.getD_none]; omega
-      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) ⟨.inr ?_, foElem_okTy hok⟩
+      refine .elem (teOf_eq hel he) (by
+        simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]
+        simp only [bagOf, hi, Option.getD_none, elemCode_bag, isPass_bag, erase, tyEq,
+          tyBeq_refl, Bool.not_false, Bool.true_and]) ⟨.inr ?_, foElem_okTy (u := .TypeParameter a) hok⟩
       simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0, fnElem, hok, Bool.not_true, Bool.and_false,
         Bool.false_eq_true]
-  | .RefinementType _ t _, hp, h => by
-    simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢
-    exact argTy_of_kind hel t hp h
-  | .BagType t, _, h => by
+  | .RefinementType _ t _, hp, hk, h => by
+    simp only [Encoded.kindOf, paramTyOk, erase, keyOkK] at hp hk h ⊢
+    exact argTy_of_kind hel t hp hk h
+  | .BagType t, _, _, h => by
     simp only [Encoded.kindOf, K_of, K0, argKindOk, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
     have he := (elems_plain hel _ (bagOf_lt h.1.1)).2
     simp only at he
     rw [he] at h
     exact ⟨argTy_sigOf hel (argTyCheck_sound _ (Nat.lt_succ_self _) h.2), by simpa only [erase, noBag] using h.1.2⟩
-  | .SetType t, hp, h => by
-    simp only [Encoded.kindOf, paramTyOk, argKindOk, Bool.and_eq_true] at hp h
-    obtain ⟨ha, hn⟩ := argTy_of_kind hel t hp h.1
+  | .SetType t, hp, hk, h => by
+    simp only [Encoded.kindOf, paramTyOk, argKindOk, keyOkK, Bool.and_eq_true] at hp hk h
+    obtain ⟨ha, hn⟩ := argTy_of_kind hel t hp hk h.1
     simp only [Encoded.kindOf, erase, noBag]
     exact ⟨.set ha (fo_sigOf (foCheck_sound h.2)) hn, hn⟩
-  | .MapType a b, hp, h => by
-    simp only [Encoded.kindOf, paramTyOk, argKindOk, Bool.and_eq_true] at hp h
-    obtain ⟨ha, hn⟩ := argTy_of_kind hel a hp.1 h.1.1
-    obtain ⟨hb, hm⟩ := argTy_of_kind hel b hp.2 h.1.2
+  | .MapType a b, hp, hk, h => by
+    simp only [Encoded.kindOf, paramTyOk, argKindOk, keyOkK, Bool.and_eq_true] at hp hk h
+    obtain ⟨ha, hn⟩ := argTy_of_kind hel a hp.1 hk.1 h.1.1
+    obtain ⟨hb, hm⟩ := argTy_of_kind hel b hp.2 hk.2 h.1.2
+    have hkk : (sigOf C).keyTy (teOf C) (kindOf (K_of C) a) (erase a) := by
+      have := keyTy_sigOf (C := C) (kt := erase a) (keyOkK_erase hk.1)
+      simp only [subst_nil, erase_erase] at this
+      rwa [← Encoded.kindOf_erase (K_of C) a]
     simp only [Encoded.kindOf, erase, noBag, hn, hm, Bool.and_self, and_true]
-    exact .map ha hb (fo_sigOf (foCheck_sound h.2)) hn hm
-  | .TupleType ts, hp, h => by
+    exact .map ha hb (fo_sigOf (foCheck_sound h.2)) hn hm hkk
+  | .TupleType ts, hp, hk, h => by
     simp only [Encoded.kindOf, paramTyOk, argKindOk] at hp h
     simp only [Encoded.kindOf, erase, noBag]
-    exact argTys_of_kind hel ts hp h
-  | .ADTType s ts, hp, h => by
+    exact argTys_of_kind hel ts hp (by simpa only [keyOkK] using hk) h
+  | .ADTType s ts, hp, _, h => by
     have h1 := argTy_of_one hel hp
     simp only [Encoded.kindOf] at h h1 ⊢
     split at h
@@ -2230,40 +2924,41 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
             (.ADTType s []) := .adt (tps := []) (ctors := ctors) hs rfl (by simp) (by simp)
         exact ⟨.pure hP rfl (encTy_pure _ hP), hn⟩
       · cases h
-  | .FunctionType _ _, _, h | .PropType, _, h | .PiType _ _, _, h => by
+  | .FunctionType _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h => by
     simp [Encoded.kindOf, argKindOk] at h
-  | .SigmaType ps t, hp, h => by
-    simp only [Encoded.kindOf, paramTyOk, argKindOk, Bool.and_eq_true] at hp h
+  | .SigmaType ps t, hp, hk, h => by
+    simp only [Encoded.kindOf, paramTyOk, argKindOk, keyOkK, Bool.and_eq_true] at hp hk h
     simp only [Encoded.kindOf, erase, noBag]
-    exact argSigma_of_kind hel ps t hp.1 hp.2 h
+    exact argSigma_of_kind hel ps t hp.1 hp.2 hk.1 hk.2 h
 termination_by t => sizeOf t
 theorem argTys_of_kind (hel : elemsOk C.plain = true) : ∀ ts : List Ty, paramTysOk C.sig ts = true →
-    argKindsOk C (kindsOf (K_of C) ts) = true →
+    keyOkKs (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) ts = true → argKindsOk C (kindsOf (K_of C) ts) = true →
     ArgTy (sigOf C) C.names (teOf C) (.TupleType (erase_all ts)) (.tuple (kindsOf (K_of C) ts)) ∧
       noBags C.names (erase_all ts) = true
-  | [], _, _ => ⟨.tupleNil, rfl⟩
-  | t :: ts, hp, h => by
-    simp only [paramTysOk, kindsOf, argKindsOk, Bool.and_eq_true] at hp h
-    obtain ⟨h1, h2⟩ := argTy_of_kind hel t hp.1 h.1
-    obtain ⟨h3, h4⟩ := argTys_of_kind hel ts hp.2 h.2
+  | [], _, _, _ => ⟨.tupleNil, rfl⟩
+  | t :: ts, hp, hk, h => by
+    simp only [paramTysOk, kindsOf, argKindsOk, keyOkKs, Bool.and_eq_true] at hp hk h
+    obtain ⟨h1, h2⟩ := argTy_of_kind hel t hp.1 hk.1 h.1
+    obtain ⟨h3, h4⟩ := argTys_of_kind hel ts hp.2 hk.2 h.2
     simp only [erase_all, kindsOf, noBags, h2, h4, Bool.and_self, and_true]
     exact .tupleCons h1 h3
 termination_by ts => sizeOf ts
 theorem argSigma_of_kind (hel : elemsOk C.plain = true) : ∀ (ps : List Param) (t : Ty),
     paramPsOk C.sig ps = true → paramTyOk C.sig t = true →
-    argKindsOk C (kindsOfP (K_of C) ps ++ [kindOf (K_of C) t]) = true →
+    keyOkKP (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) ps = true →
+    keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true → argKindsOk C (kindsOfP (K_of C) ps ++ [kindOf (K_of C) t]) = true →
     ArgTy (sigOf C) C.names (teOf C) (.TupleType (append_types (erase_params ps) [erase t]))
         (.tuple (kindsOfP (K_of C) ps ++ [kindOf (K_of C) t])) ∧
       noBags C.names (append_types (erase_params ps) [erase t]) = true
-  | [], t, _, hp, h => by
+  | [], t, _, hp, _, hk, h => by
     simp only [kindsOfP, List.nil_append, argKindsOk, Bool.and_true] at h
-    obtain ⟨h1, h2⟩ := argTy_of_kind hel t hp h
+    obtain ⟨h1, h2⟩ := argTy_of_kind hel t hp hk h
     simp only [erase_params, append_types, kindsOfP, List.nil_append, noBags, h2, Bool.and_self, and_true]
     exact .tupleCons h1 .tupleNil
-  | .Param _ u :: ps, t, hps, hp, h => by
-    simp only [paramPsOk, kindsOfP, List.cons_append, argKindsOk, Bool.and_eq_true] at hps h
-    obtain ⟨h1, h2⟩ := argTy_of_kind hel u hps.1 h.1
-    obtain ⟨h3, h4⟩ := argSigma_of_kind hel ps t hps.2 hp h.2
+  | .Param _ u :: ps, t, hps, hp, hkp, hk, h => by
+    simp only [paramPsOk, kindsOfP, List.cons_append, argKindsOk, keyOkKP, Bool.and_eq_true] at hps hkp h
+    obtain ⟨h1, h2⟩ := argTy_of_kind hel u hps.1 hkp.1 h.1
+    obtain ⟨h3, h4⟩ := argSigma_of_kind hel ps t hps.2 hp hkp.2 hk h.2
     simp only [erase_params, append_types, kindsOfP, List.cons_append, noBags, h2, h4, Bool.and_self,
       and_true]
     exact .tupleCons h1 h3
@@ -2274,15 +2969,17 @@ end
 kinds. -/
 theorem argTyAt_of_kinds (hel : elemsOk C.plain = true)
     (hcmp : ∀ ks ∈ C.sig.cmpArgs, argKindsOk C ks = true) {ts : List Ty}
-    (hp : paramTysOk C.sig ts = true) (h : (sigOf C).cmpArgs (kindsOf (K_of C) ts) = true) :
+    (hp : paramTysOk C.sig ts = true)
+    (hk : keyOkKs (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) ts = true)
+    (h : (sigOf C).cmpArgs (kindsOf (K_of C) ts) = true) :
     ArgTyAt (sigOf C) C.names (teOf C) (.TupleType ts) (.tuple (kindsOf (K_of C) ts)) := by
   have hks : argKindsOk C (kindsOf (K_of C) ts) = true := by
     have h : C.sig.cmpArgs.any (kindsEq (kindsOf (K_of C) ts)) = true := h
     obtain ⟨ks, hm, he⟩ := List.any_eq_true.1 h
     rw [kindsEq_eq he]
     exact hcmp ks hm
-  intro O hO T0 he tys tys' hT
-  have := argTy_resolved hO he hT (argTys_of_kind hel ts hp hks).1
+  intro O hO T0 he _ hK tys tys' hT
+  have := argTy_resolved hO he hK hT (argTys_of_kind hel ts hp hk hks).1
   rwa [← refines_erase hO tys (refines_erase_all ts)] at this
 
 theorem paramTysOk_all {S : CSig} : ∀ {ts : List Ty}, ts.all (paramTyOk S) = true → paramTysOk S ts = true
@@ -2302,10 +2999,10 @@ def CallFit (C : Coverage) (gt : List Inst) : Prop :=
 /-- The calls of uninterpreted functions of `Fit` at the instances `gt` in `sigOf C`, with no type
 parameters in scope. -/
 def UCallFit (C : Coverage) (gt : List Inst) : Prop :=
-  ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types [] tps)) =
+  ∀ f tps nm itps ts u, ucallOkOf C f tps = true → find_interp gt f (erase_all (subst_types [] tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
-      (sigOf C).total f is = true
+    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧
+      ElemTys (teOf C) is (erase_all tps) ∧ (sigOf C).total f is = true
 
 /-- The type of the uninterpreted function `f` of the input, where it has no type parameters. -/
 def unintTyOf (R0 : InputRead) (f : Id) : Option Ty :=
@@ -2321,23 +3018,31 @@ def UnintDecl (C : Coverage) (R0 : InputRead) : Prop :=
       declared_type R0.sorts (.FunctionType ts' u') = true ∧
       C.sig.sig.unint f [] = some (kindsOf (K_of C) ts', kindOf (K_of C) u') ∧ C.sig.sig.total f [] = true
 
-theorem ucallFit_of (hU : UnintDecl C R0) {gt : List Inst}
-    (hgt : ∀ i ∈ gt, InstDecl R0.program i) : UCallFit C gt := by
-  intro f tps nm itps ts u hfi
-  obtain ⟨hm, us, ts', u', he, hus⟩ := find_interp_mem hfi
-  cases he
-  obtain ⟨rfl, _, ts1, u1, -, -, rfl, rfl, -, h1, h2⟩ := hU _ _ _ _ (hgt _ hm)
-  obtain rfl : tps = [] := by
-    cases tps with
-    | nil => rfl
-    | cons _ _ => simp [erase_all, subst_types] at hus
-  rw [kindsOf_erase, kindOf_erase] at h1
-  exact ⟨[], h1, .nil, by simp [sigOf, h2]⟩
+/-- **The instances of the uninterpreted functions of the input are of the types that it declares**, for
+functions with type parameters too: a function without type parameters is as in `UnintDecl`. A function with
+the type parameters `xs` of the coverage (`unintTParams`) is of the types `Ts` and `U` of its parameters and of
+its result at the type arguments of the instance, whose bags are of elements of the coverage where they mention
+`xs`, and is in the coverage at the elements of `xs` at the kinds of `Ts` and `U`, where it is total. The
+interpretations of an input give this where they are of the declared types (`unintDecl_ofP`). -/
+def UnintDeclGen (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ f us ts u, InstDecl R0.program (.Interp f us ts u) →
+    (us = [] ∧ ∃ T ts' u',
+      unintTyOf R0 f = some T ∧ erase T = .FunctionType ts' u' ∧ erase_all ts = ts' ∧ erase u = u' ∧
+        declared_type R0.sorts (.FunctionType ts' u') = true ∧
+        C.sig.sig.unint f [] = some (kindsOf (K_of C) ts', kindOf (K_of C) u') ∧ C.sig.sig.total f [] = true) ∨
+    ∃ xs Ts U js, unintTParams C f = some xs ∧ us.length = xs.length ∧ polyOk C = true ∧
+      erase_all ts = erase_all (subst_types (zip_params xs us) Ts) ∧
+      erase u = erase (subst_type (zip_params xs us) U) ∧
+      bagsInL C xs Ts = true ∧ bagsIn C xs U = true ∧ declared_type R0.sorts U = true ∧
+      tparamElems C xs = some js ∧ C.sig.sig.unint f js = some (kindsOf (K_of C) Ts, kindOf (K_of C) U) ∧
+      C.sig.sig.total f js = true
+
+theorem UnintDecl.gen (h : UnintDecl C R0) : UnintDeclGen C R0 := fun f us ts u hd => .inl (h f us ts u hd)
 
 /-- The definitions of the input `R0`, but its functions, are those of the signature of the coverage, with the
 kinds that `K_of C` gives their types, and so are the types of functions that quantifiers range over. -/
 def fitBase (C : Coverage) (R0 : InputRead) : Bool :=
-  C.sig.totalFns && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
+  (C.sig.totalFns && dropElemsCheck C) && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
     C.sig.ctors.all (fun e => genOf C e.2.1 || entryOk C R0.ctors R0.sorts false e) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) &&
     C.sig.invs.all (fun e => if genOf C e.1 then invGenIn R0 e else invIn C e) &&
@@ -2356,12 +3061,27 @@ def FnFit (C : Coverage) (R0 : InputRead) (g : Id) : Prop :=
 /-- **The calls of the functions of the input are in `sigOf C`** at any type arguments (`FnFit`). -/
 def FnsFit (C : Coverage) (R0 : InputRead) : Prop := ∀ g, FnFit C R0 g
 
-/-- The invariants of the sorts with type parameters are functions of `FnFit`: the input calls them
-at the type arguments of any construction of the sort. -/
-def InvFit (C : Coverage) (R0 : InputRead) : Prop :=
-  ∀ s g, C.sig.invs.lookup s = some g → genOf C s = true → FnFit C R0 g
+/-- **The calls of a function `g` of the input at its instances in `gt` are in `sigOf C`**: `FnFit` at the
+type arguments of the instances of `gt` where the encoder doesn't take the call (`callOkOf`), which `CallFit`
+covers. -/
+def FnFitIn (C : Coverage) (R0 : InputRead) (gt : List Inst) (g : Id) : Prop :=
+  ∀ tparams ids pts r body, lookup_fun R0.funs g = .Ok (.FunDef g tparams ids pts r body) →
+    ∀ tps itps : List Ty, itps.length = tparams.length → erase_all itps = erase_all tps →
+      (find_instance gt g (erase_all tps)).isSome = true → callOkOf C g tps = false →
+      (sigOf C).funsAt g tps = some (kindsOf (K_of C) (subst_types (zip_params tparams itps) pts),
+          kindOf (K_of C) (subst_type (zip_params tparams itps) r)) ∧
+        (sigOf C).totalAt g tps = true
 
-theorem FnsFit.inv (h : FnsFit C R0) : InvFit C R0 := fun _ g _ _ => h g
+theorem FnFit.fitIn {g : Id} (h : FnFit C R0 g) (gt : List Inst) : FnFitIn C R0 gt g :=
+  fun tparams ids pts r body hl tps itps hlen he _ _ => h tparams ids pts r body hl tps itps hlen he
+
+/-- The invariants of the sorts with type parameters are functions of `FnFitIn`: the input calls them
+at the type arguments of the typed constructions of the sort, which have an instance of the invariant
+in `gt` (`invariant_ok`). -/
+def InvFit (C : Coverage) (R0 : InputRead) (gt : List Inst) : Prop :=
+  ∀ s g, C.sig.invs.lookup s = some g → genOf C s = true → FnFitIn C R0 gt g
+
+theorem FnsFit.inv (h : FnsFit C R0) (gt : List Inst) : InvFit C R0 gt := fun _ g _ _ => (h g).fitIn gt
 
 /-- Where the coverage has kinds of functions or uninterpreted functions, `valsPlainCheck` makes every
 call one of `callOkOf`. -/
@@ -2370,11 +3090,9 @@ theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨
   have hne' : ¬(C.fnKinds = [] ∧ C.sig.unint = []) := fun ⟨a, b⟩ => hne.elim (· a) (· b)
   simp only [valsPlainCheck, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff, hne', false_or,
     List.all_eq_true] at h
-  simp only [callOkOf, Bool.or_eq_true]
   cases hp : polyOf C g with
-  | none => exact .inl (.inl rfl)
+  | none => simp [callOkOf, hp]
   | some xs =>
-    refine .inl (.inr ?_)
     unfold polyOf at hp
     split at hp
     · next xs' rest hl =>
@@ -2383,7 +3101,10 @@ theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨
       · next hne' =>
         have := h _ (lookup_mem hl)
         simp only [List.isEmpty_iff] at this hne'
-        exact this.resolve_left hne'
+        unfold callOkOf
+        rcases this with (h0 | h1) | h1
+        · exact absurd h0 hne'
+        all_goals simp [h1]
     · cases hp
 
 /-- A call of an instance of the input of a function of `FnFit`. -/
@@ -2409,10 +3130,10 @@ theorem callFit_of (hf : FnsFit C R0) {gt : List Inst} (hgt : instances_ok R0.pr
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
-    {gt : List Inst} (hif : InvFit C R0) (hcall : CallFit C gt) (hucall : UCallFit C gt) :
+    {gt : List Inst} (hif : InvFit C R0 gt) (hcall : CallFit C gt) (hucall : UCallFit C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hdr⟩, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
   have hgen : ∀ s, (K_of C).gen s = genOf C s := fun _ => rfl
   refine
     { totalFns := by simpa [sigOf, CSig.sig] using htot
@@ -2420,16 +3141,21 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       ctor := ?_
       inv := ?_
       sel := ?_
-      call := hcall
+      call := fun g tps nm itps ts u h1 h2 => (hcall g tps nm itps ts u h1 h2).imp id .inl
       ucall := hucall
-      bagOp := fun t hok => (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
+      bagOp := fun t hok => teOf_eq hel (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
       bagLit := fun base hok => ?_
       bagKind := fun t hok => ?_
       cmp := fun ps hp h => ?_
       closed := fun x t => fv_erase x t
       fresh := fun x e h => h ▸ freshOf_not_free e
       merge := fun f h => by simp [K_of, K0] at h
-      mergeTys := fun h => by simp [K_of, K0] at h }
+      mergeTys := fun h => by simp [K_of, K0] at h
+      drop := fun _ h => h
+      dropTys := fun _ h => h
+      lam := fun _ _ => trivial
+      keyTy := fun _ h => keyTy_sigOf h
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn) }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
@@ -2485,10 +3211,11 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       · cases hfs
     · cases hcs
   · -- invariants
-    intro s g tps c fts hg hfs
+    intro s g tps c fts hg hfs hio
     refine ⟨fun hgn => ?_, fun hgn => ?_⟩
     swap
     · rw [subst_nils, erase_all_erase_all] at hfs ⊢
+      rw [subst_nils] at hio
       have hi := hinv _ (lookup_mem (show C.sig.invs.lookup s = some g from hg))
       simp only [show genOf C s = true from hgn, ite_true] at hi
       unfold invGenIn at hi
@@ -2496,7 +3223,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       on_goal 2 => cases hi
       next g' tparams ids s' us body name tps' inv eq hl hs =>
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hi
-      obtain ⟨⟨⟨⟨rfl, rfl⟩, hus⟩, hnd⟩, hlen⟩ := hi
+      obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hus⟩, hnd⟩, hlen⟩, hiv⟩ := hi
       cases tysEq_eq hus
       have har : tps.length = tparams.length := by
         rw [← hlen]
@@ -2510,7 +3237,34 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
         next h =>
         rw [← length_erase_all]
         exact ((same_arity_iff _ _).1 h.2).symm
-      obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl
+      have hfi : (find_instance gt g' (erase_all tps)).isSome = true := by
+        unfold invariant_ok at hio
+        rw [hs] at hio
+        dsimp only at hio
+        simp only [hiv, erase_all_erase_all] at hio
+        revert hio; cases find_instance gt g' (erase_all tps) <;> simp
+      by_cases hco : callOkOf C g' tps = true
+      · -- a call of the invariant that the encoder takes, at its instance
+        obtain ⟨i, hi'⟩ := Option.isSome_iff_exists.1 hfi
+        have hio' := hio
+        unfold invariant_ok at hio'
+        rw [hs] at hio'
+        dsimp only at hio'
+        simp only [hiv, erase_all_erase_all, hi'] at hio'
+        obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := i
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at hio'
+          obtain ⟨hu, hts⟩ := hio'
+          have hk : kindsOf (K_of C) ts = [.app s' (argKinds (K_of C) s' (erase_all tps))] := by
+            rw [← kindsOf_erase, hts]
+            simp only [kindsOf, Encoded.kindOf, show (K_of C).gen s' = true from hgn, ite_true, argKinds,
+              erase_all_erase_all]
+          have hk2 : kindOf (K_of C) u = .bool := by rw [← kindOf_erase, hu]; rfl
+          rcases hcall g' tps nm itps ts u hco (by rw [subst_nils, erase_all_erase_all]; exact hi') with
+            ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩
+          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
+          · exact ⟨.bool, .inl rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
+        · simp at hio'
+      obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl hfi (by simpa using hco)
       refine ⟨.bool, .inl rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩
       rw [h1]
       simp only [subst_types, subst_type, subst_types_tparams hnd har.symm, kindsOf, Encoded.kindOf, hgn, ite_true]
@@ -2568,7 +3322,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
     rw [subst_nil, erase_erase]
     have hok : okTy C (erase base) = true := by
       simpa only [K_of, elemOkOf, subst_nil, erase_erase] using hok
-    exact ⟨(elemsAt_bagOf hel (erase base) (erase_erase base) hok).1, refines_erase_self base⟩
+    exact ⟨teOf_eq hel (elemsAt_bagOf hel (erase base) (erase_erase base) hok).1, refines_erase_self base⟩
   · -- kinds of bags
     have hok : okTy C (erase t) = true := by simpa only [K_of, elemOkOf, erase_erase] using hok
     have ⟨_, hidx⟩ := elemsAt_bagOf hel (erase t) (erase_erase t) hok
@@ -2576,7 +3330,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
     | some i =>
       obtain ⟨hlt, hm⟩ := hidx i hi
       have h := hek _ hm
-      simp only [elemKindIn] at h
+      simp only [elemKindIn, indexOf_fo hi, Bool.not_true, Bool.false_or] at h
       split at h
       · rename_i k hk
         have hk' : Encoded.kindOf (K_of C) t = k := by rw [← kindOf_erase]; exact pkind_kind C _ _ hk
@@ -2584,25 +3338,28 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
         rw [bagOf_index hi, hk']
         simp only [BagKind, sigOf, hlt, ↓reduceIte]
         simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-        exact ⟨h.1.imp kindEq_eq kindEq_eq, h.2⟩
+        exact ⟨h.1.imp kindEq_eq kindEq_eq, indexOf_fo hi⟩
       · cases h
     | none =>
-      have hlt : ¬ top C + tyCode (erase t) < top C := by omega
+      have hlt : ¬ top C + 2 * tyCode (erase t) < top C := by omega
       refine ⟨Or.inr ?_, foElem_okTy (u := erase t) (by rw [erase_erase]; exact hok)⟩
       have hn : noBag C.names (erase t) = true := by simp only [okTy, Bool.and_eq_true] at hok; exact hok.1.1.1
       simp only [K_of, K0, bagOf, hi, Option.getD_none, sigOf, ↓reduceIte, elemsAt, hlt, ↓reduceIte,
-        Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase, hn, fnElem, hok, Bool.not_true,
+        elemCode_bag, erase_erase, kindOf_erase, hn, fnElem, hok, Bool.not_true,
         Bool.and_false, Bool.false_eq_true]
   · -- comparisons
     rw [subst_nils, erase_all_erase_all, kindsOf_erase] at h ⊢
-    exact argTyAt_of_kinds hel hcmp (paramTysOk_all hp) h
+    have hp' := fun t ht => Bool.and_eq_true_iff.1 (List.all_eq_true.1 hp t ht)
+    exact argTyAt_of_kinds hel hcmp (paramTysOk_all (List.all_eq_true.2 fun t ht => (hp' t ht).1))
+      ((keyOkKs_iff _).2 fun t ht => (hp' t ht).2) h
 
 
 /-- The types of elements of `sigOf` are those of the environments without type bindings. -/
 theorem tysAt_nil {O : Oracle} (hO : O.Sound) (N : Names) {Q : Nat → Bool}
-    (he : ∀ i, erase (elemsAt C i) = elemsAt C i) :
+    (hQ : ∀ i, Q i = true → (sigOf C).quant i = true) :
     TysAt O N Q (teOf C) (elemsAt C) [] [] :=
-  .exact hO he (fun i T h => by rw [Inox.Bridge.resolve_empty hO]; exact h.symm) (TysRel.nil N)
+  .of hO (fun i T h => by rw [Inox.Bridge.resolve_empty hO]; exact h.1)
+    (fun i T h hq => by rw [Inox.Bridge.resolve_empty hO]; exact h.2 (hQ i hq)) (TysRel.nil N)
 
 end Fit
 

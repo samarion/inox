@@ -166,8 +166,8 @@ theorem typesTcv_has {O : Oracle}
       (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
   · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr h) hE E hv)
   · refine (hR (hq hQ) T (hlo (hq hQ) ▸ h) E v).2 ⟨hv, fun on => hs on ?_⟩
-    rcases toldTy_fo h with h | h
-    · exact perTy_of_fo _ h
+    rcases toldTy_fo h with ⟨h, hk⟩ | h
+    · exact perTy_of_fo _ h hk
     · exact perTy_of_knR _ h
 
 omit [FunTyping] [FunCodes] in

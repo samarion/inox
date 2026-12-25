@@ -44,12 +44,11 @@ theorem perS_map {K V k t : Ty} {es : List MapEntry} {d : Value}
     (hp : perTy P (.MapType K V) = true) (h : TCV O P (.MapType K V) (.MapV k t es d))
     (hd : PerS O P V d d) (he : ∀ a b, MapEntry.MapEntry a b ∈ es → PerS O P V b b) :
     PerS O P (.MapType K V) (.MapV k t es d) (.MapV k t es d) := by
-  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
-  swap
-  · exact perT_self_fo hf h
+  by_cases hf : foI P (.MapType K V)
+  · exact perT_self_foI hf hp h
   obtain ⟨_, _, _, _, e, hes, -, hk, ht⟩ := tcv_map h
   cases e
-  have hK := (perTy_rk_map hp hf).1
+  have hK := perFo_mapK hp
   have key : ∀ l : List MapEntry, (∀ e ∈ l, e ∈ es) → RelM P (PerT (fnSpec O P)) K V l l := by
     intro l
     induction l with
@@ -68,9 +67,8 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
     TCV O P T x → PerS O P T x x
   | 0, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, x, T, hn, hx, hp, h => by
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T
-    swap
-    · exact perT_self_fo hf h
+    by_cases hf : foI P T
+    · exact perT_self_foI hf hp h
     cases T with
     | FunctionType Ts U =>
       have hv := tcv_valTy h
@@ -94,7 +92,7 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       | prim hx => simp [IsPrim] at hx
       | adt hx =>
       refine perT_adt_intro hp hF h (perL_self hvs fun y hy T hT ht =>
-        perS_foV n y T ?_ (hx y hy) (perTy_rk_adt hp hf hF T hT).1 ht)
+        perS_foV n y T ?_ (hx y hy) (perTy_rk_adt hp (perFo_false hf) hF T hT).1 ht)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.ADTV.sizeOf_spec] at hn
       omega
@@ -103,7 +101,7 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       cases hx with
       | prim hx => simp [IsPrim] at hx
       | map hxd _ hxw =>
-      have hV := (perTy_rk_map hp hf).2.1
+      have hV := (perTy_rk_map hp (perFo_false hf)).2.1
       simp only [Value.MapV.sizeOf_spec] at hn
       refine perS_map hp h (perS_foV n d V (by omega) hxd hV hd) fun a b hm =>
         perS_foV n b V ?_ (hxw a b hm) hV (hes a b hm).2
@@ -119,19 +117,21 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hn
       omega
-    | _ => simp only [perTy, hf, Bool.false_eq_true] at hp
+    | _ => exact absurd (perFo_foI (by simpa only [perTy] using hp)) hf
 
 /-- First-order values of one normal form are of one class, position by position. -/
-theorem relTs_canon : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) → TCVL O P Ts xs →
+theorem relTs_canon : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
+    (∀ T ∈ Ts, FoKeysB P T) → TCVL O P Ts xs →
     TCVL O P Ts ys → canonDs xs = canonDs ys → RelTs (CSame O P) Ts xs ys
-  | [], _, _, _, hx, hy, _ => by cases hx; cases hy; trivial
-  | T :: Ts, _, _, hT, hx, hy, h => by
+  | [], _, _, _, _, hx, hy, _ => by cases hx; cases hy; trivial
+  | T :: Ts, _, _, hT, hk, hx, hy, h => by
     cases hx with | cons hx hxs =>
     cases hy with | cons hy hys =>
     simp only [canonDs, List.cons.injEq] at h
-    exact ⟨.step ⟨(val_fo (hT _ (.head _)) hx).selfT, (val_fo (hT _ (.head _)) hy).selfT,
-      .inl (both_fo (hT _ (.head _)) (tcv_valTy hx) (tcv_valTy hy) h.1)⟩,
-      relTs_canon (fun T h => hT T (.tail _ h)) hxs hys h.2⟩
+    have hk0 := hk _ (.head _)
+    exact ⟨.step ⟨(val_fo (hT _ (.head _)) hk0 hx).selfT, (val_fo (hT _ (.head _)) hk0 hy).selfT,
+      .inl (both_fo (hT _ (.head _)) (FoKeys.of_foKeys hk0) (tcv_valTy hx) (tcv_valTy hy) h.1)⟩,
+      relTs_canon (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) hxs hys h.2⟩
 
 omit [ByResults] in
 /-- The types of `selfResTy` are ones at which values may have the same results. -/
@@ -263,7 +263,7 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
       obtain ⟨hl, hTs, hU⟩ := h
       have hr := resultTy_self hU
       have ⟨hf, hg⟩ := hfg.tcv
-      refine perT_fn_intro hp ⟨hE, hp, tcva_fn_ask hf, hf⟩ ⟨hE, hp, tcva_fn_ask hg, hg⟩ fun xs ys hxy => ?_
+      refine perT_fn_intro hp ⟨hE, hp, hf⟩ ⟨hE, hp, hg⟩ fun xs ys hxy => ?_
       have hx := perL_tcvl hxy
       have hy := perL_tcvl_right hxy
       have rel : ∀ {xs ys}, PerL (fnSpec O P) Ts xs ys → RelTs (SameRes O P) Ts xs ys := fun h =>
@@ -364,9 +364,8 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
     have hne := fun x U p => bareTy_ne x U p A
     have hns := fun ps U => bareTy_ne_sigma ps U A
     generalize bareTy A = A at ho hk hne hns hp ht ⊢
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase A)
-    swap
-    · exact perT_self_fo hf ht
+    by_cases hf : foI P (erase A)
+    · exact perT_self_foI hf hp ht
     cases ho with
     | refine => exact absurd rfl (hne _ _ _)
     | sigma => exact absurd rfl (hns _ _)
@@ -392,7 +391,7 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
       | mmap hx1 hx2 hxd _ _ hdk =>
       simp only [Value.MapV.sizeOf_spec] at hsz
       simp only [erase] at hp hf ht ⊢
-      have hV := (perTy_rk_map hp hf).2.1
+      have hV := (perTy_rk_map hp (perFo_false hf)).2.1
       refine perS_map hp ht (kA_per hT hq hC hcl n d B (by omega) hk2 hxd hd hV) fun a b hm =>
         kA_per hT hq hC hcl n b B ?_ hk2 (hx2 a b hm) (h2 a b hm) hV
       have := List.sizeOf_lt_of_mem hm
@@ -427,11 +426,11 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
       refine perT_adt_intro hp hF' ht ?_
       rw [← hF]
       refine hl _ _ _ (fun y hy => ?_) hvs' (by simpa only [fieldsAt, hc, hs] using forall_ofTys hvs) hks
-        (perTys_iff.2 fun F hm => (perTy_rk_adt hp hf hF' F (hF ▸ hm)).1)
+        (perTys_iff.2 fun F hm => (perTy_rk_adt hp (perFo_false hf) hF' F (hF ▸ hm)).1)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
-    | _ => simp only [erase, perTy] at hp hf; rw [hf] at hp; cases hp
+    | _ => simp only [erase] at hp hf; exact absurd (perFo_foI (by simpa only [perTy] using hp)) hf
 
 end
 

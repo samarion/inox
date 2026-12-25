@@ -134,7 +134,8 @@ mutual
 /-- The kind of the elements of a set, or of the keys or the values of a map, of the type `A`: the
 scalars, bit-vectors of a positive width among them, the wrappers of a type parameter that `τ`
 matches with a constructor, the values of a datatype of `ds`, and tuples,
-sets and maps of such elements. -/
+sets and maps of such elements, where the keys of the maps are of types that the program counts as infinite
+whatever its sorts (`countless`), as the lowering keeps the normal forms of these alone (`foK`). -/
 def ekOf (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType => some .bool
@@ -151,9 +152,9 @@ def ekOf (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
   | .RefinementType _ T _ => ekOf τ ds T
   | .TupleType Ts => (ekOfs τ ds Ts).map .tuple
   | .SetType A => (ekOf τ ds A).map (.mset (some (erase A)))
-  | .MapType A B => match ekOf τ ds A, ekOf τ ds B with
-    | some k, some w => some (.mmap (some (erase A)) (some (erase B)) k w)
-    | _, _ => none
+  | .MapType A B => match ekOf τ ds A, ekOf τ ds B, countless (erase A) with
+    | some k, some w, true => some (.mmap (some (erase A)) (some (erase B)) k w)
+    | _, _, _ => none
   | .SigmaType ps U => (ekPs τ ds ps (match ekOf τ ds U with
     | some k => some [k]
     | none => none)).map .tuple
@@ -2099,7 +2100,7 @@ the results are of the type of the result as Inox types them (`has_type`), refin
 those nested in it too, where those of a dependent type of function values have the parameters
 bound to the arguments. -/
 def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Value) : Prop :=
-  admissible O R.program (O.lambdas R.program) T v = true ∧
+  admitted O R.program T v = true ∧
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) =
@@ -2175,11 +2176,11 @@ theorem funPlain_erase {O : Oracle} {R : InputRead} {T T' : Ty} {v : Value}
     FunPlain O R T' v := ⟨hT, he ▸ h.2⟩
 
 /-- A function value that the semantics admits at its type. -/
-theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead}
+theorem funPlain_of_admitted {O : Oracle} (hO : O.SoundRest) {R : InputRead}
     [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     (hT : isArrow T = true)
-    (h : admissible O R.program (O.lambdas R.program) T v = true) : FunPlain O R T v :=
-  ⟨hT, tcad_of_admissible hO KeepsAdmitted.checked KeepsAdmitted.ev h⟩
+    (h : admitted O R.program T v = true) : FunPlain O R T v :=
+  ⟨hT, AdmitsCaptured.tcv (A := .admitted O R.program) hO h⟩
 
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
@@ -2279,7 +2280,7 @@ theorem det_have_types_ib_two {O : Oracle} {P Q : Program} {env env' : Env} :
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
-  refine funPlain_of_admissible hO.toSoundRest ?_ h.1
+  refine funPlain_of_admitted hO.toSoundRest ?_ h.1
   have h := h.2
   split at h
   · rfl
@@ -2291,7 +2292,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program]
     (hTW : O.Answered) {vars : List Binding} {T : Ty} {v : Value} (hT : isArrow T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) : FunPlain O R T v := by
-  refine funPlain_of_admissible hO.toSoundRest hT ?_
+  refine funPlain_of_admitted hO.toSoundRest hT ?_
   cases T <;> simp [isArrow] at hT
   all_goals
     (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -2300,7 +2301,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true] at h
       have ha := h.2.2
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at ha
-      exact admissible_of_admitted ha
+      exact ha
     | _ => simp at h
 
 theorem isArrow_of {T : Ty} (h : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W) :
@@ -2705,11 +2706,62 @@ def paramTys : Ty → List Ty
   | .PiType ps _ => param_types ps
   | _ => []
 
-/-- The type `T` where the type parameters of `σ` are their types, in the predicates of its
-refinements too, such as in the types that their quantifiers range over. -/
+/-- The type `T` of function values where the type parameters of `σ` are their types, also in its
+refinements and dependent types and in the expressions these contain (`dsubst`), so that a predicate
+of the type quantifies over the values of the types of `σ`. -/
 def tyAt (σ : List (Id × Ty)) (T : Ty) : Ty := Inox.TypeSubst.dsubst (fun a => σ.lookup a) T
 
 theorem tyAt_nil (T : Ty) : tyAt [] T = T := Inox.TypeSubst.dsubst_noS T
+
+mutual
+/-- Without its refinements, a type where the type parameters are replaced everywhere is the type
+where they are replaced outside of the expressions of its refinements. -/
+theorem erase_dsubst (σ : List (Id × Ty)) : ∀ T : Ty,
+    erase (Inox.TypeSubst.dsubst (fun a => σ.lookup a) T) = erase (Inox.Simplified.substTy σ T)
+  | .TypeParameter a => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy]
+    cases σ.lookup a <;> rfl
+  | .TupleType Ts => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_all_dsubsts σ Ts]
+  | .SetType u => by simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ u]
+  | .BagType u => by simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ u]
+  | .MapType u w => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ u, erase_dsubst σ w]
+  | .FunctionType Ts u => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_all_dsubsts σ Ts,
+      erase_dsubst σ u]
+  | .ADTType s Ts => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_all_dsubsts σ Ts]
+  | .RefinementType x b p => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ b]
+  | .PiType ps u => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_params_psubst σ ps,
+      erase_dsubst σ u]
+  | .SigmaType ps u => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_params_psubst σ ps,
+      erase_dsubst σ u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy]
+theorem erase_all_dsubsts (σ : List (Id × Ty)) : ∀ Ts : List Ty,
+    erase_all (Inox.TypeSubst.dsubsts (fun a => σ.lookup a) Ts) =
+      erase_all (Inox.Simplified.substTys σ Ts)
+  | [] => by simp only [Inox.TypeSubst.dsubsts, Inox.Simplified.substTys]
+  | T :: Ts => by
+    simp only [Inox.TypeSubst.dsubsts, Inox.Simplified.substTys, erase_all, erase_dsubst σ T,
+      erase_all_dsubsts σ Ts]
+theorem erase_params_psubst (σ : List (Id × Ty)) : ∀ ps : List Param,
+    erase_params (Inox.TypeSubst.psubst (fun a => σ.lookup a) ps) =
+      erase_params (Inox.Simplified.substPs σ ps)
+  | [] => by simp only [Inox.TypeSubst.psubst, Inox.Simplified.substPs]
+  | .Param x T :: ps => by
+    simp only [Inox.TypeSubst.psubst, Inox.Simplified.substPs, erase_params, erase_dsubst σ T,
+      erase_params_psubst σ ps]
+end
+
+/-- Without its refinements, the type at type arguments is that of `Simplified.substTy`. -/
+theorem erase_tyAt (σ : List (Id × Ty)) (T : Ty) :
+    erase (tyAt σ T) = erase (Inox.Simplified.substTy σ T) := erase_dsubst σ T
 
 /-- The result `r` of a function value of the type `T` at the arguments `xs` is of the type of its
 result, refinements included, where the parameters of a dependent type are bound to the arguments. -/
@@ -3437,8 +3489,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      replace hadm := admissible_of_admitted hadm
-      have hP := funPlain_of_admissible hO.toSoundRest (R := R) rfl hadm
+      have hP := funPlain_of_admitted hO.toSoundRest (R := R) rfl hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       have F := fht_with hO hTW hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
@@ -3452,8 +3503,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      replace hadm := admissible_of_admitted hadm
-      have hP := funPlain_of_admissible hO.toSoundRest (R := R) rfl hadm
+      have hP := funPlain_of_admitted hO.toSoundRest (R := R) rfl hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
@@ -5312,6 +5362,22 @@ def sexpsOf (names : List (String × String)) (text : String) : List Sexp :=
     items.map (sexpReplace (names.map fun (a, b) => (.atom a, .atom b)) 100)
   | _ => []
 
+/-- The sort `s` is a datatype of the encoder's bags: a datatype of one type parameter whose one
+constructor has one field, of a datatype of that type parameter. The equalities of the sources may be
+those of quotients too. -/
+def bagSortIn (sdefs : List Sexp) (s : String) : Bool :=
+  sdefs.any fun
+    | .expr [.atom "declare-datatypes", .expr [.expr [.atom s', _]],
+        .expr [.expr [.atom "par", .expr [.atom t],
+          .expr [.expr [.atom _, .expr [.atom _, .expr [.atom _, .atom t']]]]]]] => s' == s && t' == t
+    | _ => false
+
+/-- The sort with an equality that is a datatype of the encoder's bags (`bagSortIn`). -/
+def bagEqSort (sdefs : List Sexp) : Option String :=
+  sdefs.findSome? fun
+    | .expr [.atom "datatype-equality", .atom s, _] => if bagSortIn sdefs s then some s else none
+    | _ => none
+
 /-- The definitions of the encoder of bags that the definitions `sdefs` of the sources leave out,
 since the script doesn't use them, with their symbols: the function of the invariant of the
 datatype of the trees, and the datatype of the bags with its equality. They are of the first
@@ -5342,10 +5408,7 @@ def missingBagDefinitions (sdefs : List Sexp) : List Sexp × List Sexp :=
           (or (not ((as (_ is Elem) (Tree T)) b!inv)) (>= ((as value (Tree T)) b!inv) 0)))))
         (datatype-invariant Tree inv!bag)",
         sexpsOf [] "(inv!bag function \"inv!bag\" \"T\")")
-    let bag := if sdefs.any fun
-        | .expr (.atom "datatype-equality" :: _) => true
-        | _ => false
-      then ([], [])
+    let bag := if (bagEqSort sdefs).isSome then ([], [])
       else (sexpsOf names "
         (declare-datatypes ((Bag!bag 1)) ((par (T) ((Of!bag (tree!bag (Tree T)))))))
         (define-fun-rec (par (T) (sameOn!bag
@@ -5466,10 +5529,8 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | some t0 => missing.map (rename t0)
       | none => missing)
     let ssyms := ssyms ++ symbols
-    -- the datatype of the bags is the one with an equality
-    let b := (sdefs.findSome? fun
-      | .expr [.atom "datatype-equality", .atom s, _] => some s
-      | _ => none).getD "Bag"
+    -- the datatype of the bags is the one with an equality of the encoder's bags
+    let b := (bagEqSort sdefs).getD "Bag"
     .expr (sections.map fun
       | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.map fun
         | .expr (.atom "definitions" :: _) => .expr (.atom "definitions" :: sdefs)
@@ -5602,10 +5663,21 @@ def readInputKinds (certificate : Sexp) :
   let called := fun f => calledIn (definitions ++ input.flatMap (restrictions 1000)) f &&
     unints.all (·.1 != f)
   let us := unints.map (·.1)
-  let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
+  -- the declarations of functions and constants, which nothing of the program reads: the printer of
+  -- the sources declares the parameters of the simplifications of total programs, and the
+  -- uninterpreted functions at their instances, among them
+  let decls := (definitions.filter fun
+    | .expr (.atom "declare-fun" :: _) | .expr (.atom "declare-const" :: _) => true
+    | _ => false).length
   let definitions0 := definitions
   let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
+  -- the bags of one element, which Inox prints without the sort of the element, with the sort that the
+  -- encoding gives (`Inox.Input.annotate`), as the coverage of the bags reads them
+  let tinA := (Table.of symbols).oneInstance (inputPart certificate)
+  let toutA := (Table.of (sectionOf certificate "source-symbols")).oneInstance (inputPart certificate)
+  let annotate := Inox.Input.annotate (Inox.Input.namesOf toutA (Inox.Input.encoderSymbols certificate)) tinA toutA
   let constraints := input.filterMap fun
+    | .expr [.atom "constraint", i, .expr [.atom "encoded", e]] => some (unintApps us 1000 (annotate i e))
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none
   -- the encodings of the constraints, with the constraints
@@ -5899,6 +5971,10 @@ def readInputKinds (certificate : Sexp) :
           (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
       | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
     pure (t.id f, tps, T)
+  -- the printer of the sources of total programs also declares a function with type parameters at
+  -- the types of its instances, which are not functions of their own
+  let unintTys := unintTys.filter fun (f, tps, _) =>
+    !tps.isEmpty || !unintTys.any fun (g, tps', _) => g == f && !tps'.isEmpty
   -- the values of function types are total where the certificate says so
   let total := (sectionOf certificate "simplifications").contains
     (.expr [.atom "function-types", .atom "total"])

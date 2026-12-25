@@ -5,6 +5,7 @@ public import Inox.Joined.ByResults
 public import Inox.Joined.FcTy
 public import Inox.Joined.KnownSorts
 public import Inox.Joined.TightTy
+public import Inox.Joined.FoKeys
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -55,7 +56,7 @@ the sorts `ss`: of `fcTy`, and, where functions are partial or the classes go by
 `knR`. Where they go by results, the function values of the types that `T` is made of all terminate: none of
 these is of `lo` (`tightTy`). -/
 def toldTy (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  (fcTy ss (fcSorts cs ss) (fun _ => true) T ||
+  (fcTy ss (fcSorts cs ss) (fun _ => true) T && foKeys cs ss T ||
     (part || on) && knR on cs ss T) && (!on || tightTy lo cs ss T)
 
 theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
@@ -63,22 +64,24 @@ theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : 
   simpa only [toldTy, Bool.not_true, Bool.false_or, Bool.and_eq_true] using (Bool.and_eq_true_iff.1 h).2
 
 theorem toldTy_cases {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : toldTy lo part on cs ss T = true) : fcTy ss (fcSorts cs ss) (fun _ => true) T = true ∨
+    (h : toldTy lo part on cs ss T = true) :
+      fcTy ss (fcSorts cs ss) (fun _ => true) T = true ∧ foKeys cs ss T = true ∨
       (part = true ∨ on = true) ∧ knR on cs ss T = true := by
   have h := (Bool.and_eq_true_iff.1 h).1
   simpa only [Bool.or_eq_true, Bool.and_eq_true] using h
 
 /-- The types of `toldTy` are first-order, or of `knR`. -/
 theorem toldTy_fo {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : toldTy lo part on cs ss T = true) : foTy ss (foSorts cs ss) T = true ∨ knR on cs ss T = true := by
-  rcases toldTy_cases h with h | h
-  · exact .inl (fc_fo h)
+    (h : toldTy lo part on cs ss T = true) : 
+      foTy ss (foSorts cs ss) T = true ∧ foKeys cs ss T = true ∨ knR on cs ss T = true := by
+  rcases toldTy_cases h with ⟨h, hk⟩ | h
+  · exact .inl ⟨fc_fo h, hk⟩
   · exact .inr h.2
 
 /-- The types of `toldTy` have no refinements. -/
 theorem toldTy_erase {lo : List Ty} {part on : Bool} {P : Program} {T : Ty}
     (h : toldTy lo part on (pCs P) (pSs P) T = true) : erase T = T := by
-  rcases toldTy_cases h with h | ⟨-, h⟩
+  rcases toldTy_cases h with ⟨h, -⟩ | ⟨-, h⟩
   · exact fc_erase h
   · exact knR_erase T h
 
@@ -88,7 +91,7 @@ included, given the constructors `cs` and the sorts `ss`. -/
 def extTyOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (toldTy lo part on cs ss) && extTyOf lo part on cs ss U
   | .TupleType Ts => extTysOf lo part on cs ss Ts
-  | T => foTy ss (foSorts cs ss) T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
 /-- `extTyOf` of each type. -/
 def extTysOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -128,10 +131,10 @@ def xk (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id �
   | .code g, T => Fn g T
   | .tuple ks, .TupleType Ts => xks cs ss E Fn D ks Ts
   | .data i, .ADTType s' tps => D i s' tps ||
-      eqLK E E (.data i) && foTy ss (foSorts cs ss) (.ADTType s' tps)
+      eqLK E E (.data i) && foTy ss (foSorts cs ss) (.ADTType s' tps) && foKeys cs ss (.ADTType s' tps)
   | .mset A k, .SetType T => xk cs ss E Fn D k T ||
-      eqLK E E (.mset A k) && foTy ss (foSorts cs ss) (.SetType T)
-  | k, T => eqLK E E k && foTy ss (foSorts cs ss) T
+      eqLK E E (.mset A k) && foTy ss (foSorts cs ss) (.SetType T) && foKeys cs ss (.SetType T)
+  | k, T => eqLK E E k && foTy ss (foSorts cs ss) T && foKeys cs ss T
 /-- `xk` of each kind and of the type at its position. -/
 def xks (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
     (D : Id → Id → List Ty → Bool) : List LK → List Ty → Bool

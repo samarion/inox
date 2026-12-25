@@ -319,7 +319,16 @@ theorem sim_value_eq (hO : EvalOk O P) (n : Int) : ∀ s T, SimEq O P S (VT O P 
               split
               · exact key (by omega) hb
               · exact .ok rfl
-            · exact .ok rfl
+            · follow sim_keys_cover hO' (HV _) k (fun x v h => (hm (by omega) x v h).1)
+                (fun x v h => (hm (by omega) x v h).1) ha hb with c c' N hc hr hg
+              subst hc
+              split
+              · follow key (by omega) ha with w w' N hw hr hg
+                subst hw
+                split
+                · exact key (by omega) hb
+                · exact .ok rfl
+              · exact .ok rfl
       all_goals cases hf
     case ADTV c t xs =>
       obtain ⟨xs', rfl, ha, hae⟩ := ha
@@ -486,7 +495,7 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
   | refl =>
     cases hT with
     | base h => simp [baseV] at h
-    | clo GT hGT σ Γ hb hbd hval hag hdecl =>
+    | clo GT hGT σ Γ hb hbd hval hag =>
       rename_i ps b tys vs U _
       rw [apply, dite_eq_right hn]
       refine Sim.late 1 (fun m hm => by rw [apply, dite_eq_right (by omega)]) ?_

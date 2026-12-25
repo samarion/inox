@@ -202,7 +202,7 @@ theorem stepsTo_ev [KeepsAdmitted O P] (hO : Runs O P) (lo : Ty → Bool) :
     exact setR_evA hx.1 hy.1 h
   refine ⟨⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf h hF => ?_,
       fun _ hK h => ?_, fun _ h => setR_imp (fun _ _ h => .inl h) (hsets h), fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT) h.2.2, fun h hx hr => ?_⟩,
-    fun _ h => hsets h, fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, tcva_fn_ask h.2.1, h.2.1⟩⟩
+    fun _ h => hsets h, fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, h.2.1⟩⟩
   · obtain ⟨h1, h2, h⟩ := h
     cases h1 with
     | base h => simp [baseV] at h
@@ -253,7 +253,7 @@ theorem selfT_of_ev_results [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW 
   have tr := fun {n : Int} {f : Value} {xs : List Value} {r : Value} (hf : TCV O P (.FunctionType Ts U) f)
       (hx : TCVL O P Ts xs) (hr : apply O P true n f xs = .Ok r) =>
     tcva_apply (fun _ => tcva_eval_at hRun.rest hRun.mono _) hf hx hr
-  have ad : (fnSpec O P).adm (.FunctionType Ts U) g := ⟨p1.1, p1.2.1, tcva_fn_ask hg, hg⟩
+  have ad : (fnSpec O P).adm (.FunctionType Ts U) g := ⟨p1.1, p1.2.1, hg⟩
   refine perT_fn_intro hT ad ad fun xs ys hl => ?_
   have hx := perL_tcvl hl
   have hy := perL_tcvl_right hl

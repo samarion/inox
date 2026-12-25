@@ -261,7 +261,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
         simp only [canonD, Value.IntV.injEq] at hce
         subst hce
         have ht : ∀ i, CVal O R.program .IntegerType (.IntV i) := fun _ =>
-          val_fo (by simp [FoTy, foTy]) (.base rfl)
+          val_fo (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base rfl)
         exact ⟨ht _, .step (cstep_self (ht _).selfT)⟩
       · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
@@ -855,8 +855,8 @@ theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   obtain ⟨hc, -⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
     Bool.false_eq_true, false_or] at hc
-  rcases hc.2 with (hf | ⟨he, hT⟩) | ⟨⟨hk, hi⟩, hp⟩
-  · exact (val_fo (P := R.program) hf htc).2 on
+  rcases hc.2 with (⟨hf, hfk⟩ | ⟨he, hT⟩) | ⟨⟨hk, hi⟩, hp⟩
+  · exact (val_fo (P := R.program) hf hfk htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
   · exact innerTy_per hO hTW on hfk hk hi ((perTy_defs _).trans hp) rfl htc ht

@@ -356,6 +356,53 @@ theorem sigsDeclB_ok {R : InputRead} {U : List (Id × List Ty × List Ty × Ty)}
   simp only [decide_eq_true_eq] at this
   exact ⟨this.1.1, e1.trans (ebeqs_sound this.1.2), e2.trans (ebeq_sound this.2)⟩
 
+/-- The types of the uninterpreted functions: those that the input declares, and, for the others that the
+instances `U` are of, those of `X`, such as the types that the checker gives to the functions that it adds. -/
+def InputRead.sigWith (R : InputRead) (X : USig) (U : List (Id × List Ty × List Ty × Ty)) : USig := fun f =>
+  if R.unintTys.any (·.1 == f) then R.declSig f else if U.any (·.1 == f) then X f else ([], [], .UnitType)
+
+/-- `sigsDeclB`, where the instances `U` may also be of uninterpreted functions that the input doesn't declare,
+at the types of `X`, which mention only their type parameters and whose results are of declared types. -/
+def sigsDeclX (R : InputRead) (X : USig) (U : List (Id × List Ty × List Ty × Ty)) : Bool :=
+  (R.unintTys.all fun u => tpClosed (R.declSig u.1).1 (erase (R.declSig u.1).2.2) &&
+    declared_type R.sorts (erase (R.declSig u.1).2.2)) &&
+    U.all fun (f, us, ts, u) =>
+      tpClosed (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) &&
+        declared_type R.sorts (erase (R.sigWith X U f).2.2) &&
+        decide ((R.sigWith X U f).1.length = us.length) &&
+        ebeqs (erase_all ts) (erase_all ((R.sigWith X U f).2.1.map
+          (esubst fun x => ((R.sigWith X U f).1.zip us).lookup x))) &&
+        ebeq (erase u) (erase (esubst (fun x => ((R.sigWith X U f).1.zip us).lookup x)
+          (R.sigWith X U f).2.2))
+
+/-- The input with interpretations of the instances `U` fits its declarations where `sigsDeclX` holds. -/
+theorem sigsDeclX_ok {R : InputRead} {X : USig} {U : List (Id × List Ty × List Ty × Ty)}
+    (h : sigsDeclX R X U = true) {is : List Interpretation}
+    (hU : ∀ f us qs pts r b, Interpretation.Interpretation f us qs pts r b ∈ is →
+      ∃ ts u, (f, us, ts, u) ∈ U ∧ erase_all pts = erase_all ts ∧ erase r = erase u) :
+    InputRead.SigsFit { R with interps := is } := by
+  simp only [sigsDeclX, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  have hu : ∀ f, tpClosed (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) = true ∧
+      declared_type R.sorts (erase (R.sigWith X U f).2.2) = true := fun f => by
+    by_cases hf : R.unintTys.any (·.1 == f) = true
+    · obtain ⟨u, hu, he⟩ := List.any_eq_true.1 hf
+      have := h.1 u hu
+      rw [eq_of_beq he] at this
+      simp only [InputRead.sigWith, hf, ite_true]
+      exact this
+    · by_cases hg : U.any (·.1 == f) = true
+      · obtain ⟨⟨g, us, ts, u⟩, hm, he⟩ := List.any_eq_true.1 hg
+        have := h.2 _ hm
+        rw [eq_of_beq he] at this
+        exact ⟨this.1.1.1.1, this.1.1.1.2⟩
+      · simp only [InputRead.sigWith, hf, hg, Bool.false_eq_true, ite_false]
+        simp [erase, tpClosed, declared_type]
+  refine ⟨R.sigWith X U, ⟨fun f => (hu f).1, fun f us qs pts r body hm => ?_⟩,
+    fun f hf => by show (if _ then _ else _) = _; exact ite_eq_left_of_eq_true _ _ (eq_true hf), fun f => (hu f).2⟩
+  obtain ⟨ts, u, hm, e1, e2⟩ := hU _ _ _ _ _ _ hm
+  have := h.2 _ hm
+  exact ⟨this.1.1.2, e1.trans (ebeqs_sound this.1.2), e2.trans (ebeq_sound this.2)⟩
+
 /-- `InputRead.SigsFit` with the interpretations `is`, where the input declares them all. -/
 def sigsFitB (R : InputRead) (is : List Interpretation) : Bool :=
   sigsDeclB R (is.map fun | .Interpretation f us _ pts r _ => (f, us, pts, r))

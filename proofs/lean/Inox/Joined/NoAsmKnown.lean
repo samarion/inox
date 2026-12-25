@@ -184,7 +184,7 @@ theorem knOkAt_free (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) : ∀ (T : 
   | .PiType _ _, hk, hf, _ | .SigmaType _ _, hk, hf, _ | .RefinementType _ _ _, hk, hf, _ =>
     fun tenv E => by
     simp only [Kn, knTy, Bool.and_eq_true] at hk
-    exact knOkAt_fo hO hk.1 hf tenv E
+    exact knOkAt_fo hO hk.1.1 hf tenv E
 termination_by T => sizeOf T
 
 end Free
@@ -972,12 +972,12 @@ theorem knOk_lvl (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → KnOk O P 
       all_goals exact ok_false fun _ => rfl
   | .MapType K V, hk, hM => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-    rcases hk with hk | ⟨⟨hK, -⟩, hV⟩
+    rcases hk with hk | ⟨⟨⟨hK, -⟩, -⟩, hV⟩
     · exact (knOk_sameOk hO hA _ hk).1
     · exact knOk_map hO hK (knOk_lvl M ih hkf V hV (by simpa only [fdR, fnD] using hM))
   | .SetType T, hk, hM => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-    rcases hk with hk | ⟨-, hT⟩
+    rcases hk with hk | ⟨⟨-, -⟩, hT⟩
     · exact (knOk_sameOk hO hA _ hk).1
     · exact knOk_set hO (knOk_lvl M ih hkf T hT (by simpa only [fdR, fnD] using hM))
   | .IntegerType, hk, _ | .BooleanType, hk, _ | .UnitType, hk, _ | .CharType, hk, _

@@ -84,7 +84,7 @@ end
 
 /-- Types of `knTy` without type parameters and refinements. -/
 def knFree (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  Inox.Local.tpFree T && erasedB T && knTy ss (fcSorts cs ss) (tcvSorts cs ss) T
+  Inox.Local.tpFree T && erasedB T && knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) T
 
 mutual
 /-- Types of the fields of the sorts of `K` whose type parameters are `X`: type parameters,
@@ -133,14 +133,14 @@ such types that the semantics compares with any value, tuples and functions of t
 def knR (st : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => knRs st cs ss Ts && knR st cs ss U
   | .TupleType Ts => knRs st cs ss Ts
-  | .ADTType s tps => knTy ss (fcSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
+  | .ADTType s tps => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
       (decide (s ∈ knRSorts st cs ss) && sortAr ss s tps.length && erasedBs tps &&
         knRs st cs ss tps)
-  | .MapType K V => knTy ss (fcSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
-      (keyTy K && cmpK cs ss V && knR st cs ss V)
-  | .SetType T => knTy ss (fcSorts cs ss) (tcvSorts cs ss) (.SetType T) ||
-      (st && knR st cs ss T)
-  | T => knTy ss (fcSorts cs ss) (tcvSorts cs ss) T
+  | .MapType K V => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
+      (keyTy K && foKeys cs ss (.MapType K V) && cmpK cs ss V && knR st cs ss V)
+  | .SetType T => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) (.SetType T) ||
+      (st && foKeys cs ss (.SetType T) && knR st cs ss T)
+  | T => knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) T
 /-- `knR` of each type. -/
 def knRs (st : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true

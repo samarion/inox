@@ -204,8 +204,8 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] 
   refine typed_lam_of hO hTW h hN
     (tcvTys_all.mpr fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [tcvTyC]) hE1
     (by rcases hU' with rfl | rfl <;> rfl)
-    (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
-    (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])
+    (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy, foKeys, keyCTy])
+    (by rcases hU' with rfl | rfl <;> simp [congTy, foTy, foKeys, keyCTy])
     (.inr (by rcases hU' with rfl | rfl <;> simp [totalTy, noFun, flatTy, argTyOk0])) (fun qa hqa vs hvs => ?_) E
   have hks := hasL_of_types hTs (ofTys_of_tcvl hprim hvs)
   obtain ⟨bs, hbs, hE'⟩ := envK_bind_all (params := param_ids ps) hks hps
@@ -348,10 +348,10 @@ def typedAs (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List 
         (tcvTys ss (tcvSorts cs ss) Ts && congTys cs ss Ts && congTy cs ss R &&
           (param_ids ps).length == Ts.length &&
           lamsPure cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b) &&
-        valuedIn W fs cs ss GT A 200 (q && Ts.all (foTy ss (foSorts cs ss))) σ
+        valuedIn W fs cs ss GT A 200 (q && Ts.all (foArg cs ss)) σ
           ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
           ((param_ids ps).zip Ts ++ Γ) b &&
-        typedAs W V TF fs cs ss GT A n (q && Ts.all (foTy ss (foSorts cs ss))) σ
+        typedAs W V TF fs cs ss GT A n (q && Ts.all (foArg cs ss)) σ
           ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
           ((param_ids ps).zip Ts ++ Γ) (D.filter fun p => !mem_id p.1 (param_ids ps)) b R
       | _ => false
@@ -394,13 +394,15 @@ theorem tcvl_of_evals {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O
 theorem rich_fo {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {A : RichOn} {R : Ty → Value → Prop}
     {E : List (Id × Ty) → List Binding → Prop} {N : Prop} (hA : Rich O P GT A R E N) {Ts : List Ty} {vs : List Value}
-    (h : TCVL O P Ts vs) (hTs : ∀ T ∈ Ts, foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) :
+    (h : TCVL O P Ts vs) (hTs : ∀ T ∈ Ts, foArg (pCs P) (pSs P) T = true) :
     List.Forall₂ R Ts vs := by
   induction Ts generalizing vs with
   | nil => cases h; exact .nil
   | cons T Ts ih =>
     cases h with
-    | cons h hs => exact .cons (hA.fo _ _ (hTs _ (.head _)) h) (ih hs fun T hT => hTs T (.tail _ hT))
+    | cons h hs =>
+      exact .cons (hA.fo _ _ (foArg_fo (hTs _ (.head _))) (foArg_keys (hTs _ (.head _))) h)
+        (ih hs fun T hT => hTs T (.tail _ hT))
 
 section
 variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
@@ -421,7 +423,7 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
     (hF : ∀ vs bs, ParsV O P TF Ts vs → bind_all (param_ids ps) vs = .Ok bs →
       KnownV (.admitted O P) O P [] F (append_env bs vars))
     {q : Bool} (hE : q = true → E Γ vars) (hps : (param_ids ps).length = Ts.length)
-    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) σ F
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foArg (pCs P) (pSs P))) σ F
       ((param_ids ps).zip Ts ++ Γ) b = true)
     (hL : lamsPure (pCs P) (pSs P) GT σ ((param_ids ps).zip Ts ++ Γ) b = true) {vs : List Value} (hvs : TCVL O P Ts vs)
     (hpv : ParsV O P TF Ts vs) :
@@ -429,7 +431,7 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
       CtxV O P ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) ∧
       CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b ∧
       KnownV (.admitted O P) O P [] F (append_env bs vars) ∧
-      ((q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) = true →
+      ((q && Ts.all (foArg (pCs P) (pSs P))) = true →
         E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars)) ∧
       eval O P true m (.Env [] (append_env bs vars)) b = .Ok r := by
   obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hps.trans (tcvl_length hvs))
@@ -438,7 +440,7 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
   have h2 : CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b :=
     CtxBound.bind hps hbs fun x hx hn => hB x (by simp [occurs_free, hx, hn])
   have h3 : KnownV (.admitted O P) O P [] F (append_env bs vars) := hF vs bs hpv hbs
-  have h4 : (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) = true →
+  have h4 : (q && Ts.all (foArg (pCs P) (pSs P))) = true →
       E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) := fun hq => by
     rw [Bool.and_eq_true, List.all_eq_true] at hq
     exact hA.bind _ _ _ _ _ _ (hE hq.1) (hE1.symm ▸ rich_fo hA hvs hq.2) hbs
@@ -457,7 +459,7 @@ theorem lam_applies {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List Bin
     (hF : ∀ vs bs, ParsV O P TF Ts vs → bind_all (param_ids ps) vs = .Ok bs →
       KnownV (.admitted O P) O P [] F (append_env bs vars))
     {q : Bool} (hE : q = true → E Γ vars) (hps : (param_ids ps).length = Ts.length)
-    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) σ F
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foArg (pCs P) (pSs P))) σ F
       ((param_ids ps).zip Ts ++ Γ) b = true)
     (hL : lamsPure (pCs P) (pSs P) GT σ ((param_ids ps).zip Ts ++ Γ) b = true) {vs : List Value} (hvs : TCVL O P Ts vs)
     (hpv : ParsV O P TF Ts vs) :
@@ -485,14 +487,14 @@ theorem typed_lam_in {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
     (hF : ∀ vs bs, ParsV O P TF Ts vs → bind_all (param_ids ps) vs = .Ok bs →
       KnownV (.admitted O P) O P [] F (append_env bs vars))
     {q : Bool} (hE : q = true → E Γ vars) (hps : (param_ids ps).length = Ts.length)
-    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) σ F
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foArg (pCs P) (pSs P))) σ F
       ((param_ids ps).zip Ts ++ Γ) b = true)
     (hL : lamsPure (pCs P) (pSs P) GT σ ((param_ids ps).zip Ts ++ Γ) b = true)
     (hTF : ParsOk O P TF)
     (hres : ∀ vs bs, bind_all (param_ids ps) vs = .Ok bs → CtxV O P ((param_ids ps).zip Ts ++ Γ)
       (append_env bs vars) → CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b →
       KnownV (.admitted O P) O P [] F (append_env bs vars) →
-      ((q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) = true →
+      ((q && Ts.all (foArg (pCs P) (pSs P))) = true →
         E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars)) →
       ∀ m r, eval O P true m (.Env [] (append_env bs vars)) b = .Ok r → TCV O P U r →
         O.AdmitNeed P r → TypedV O P U r) :
@@ -572,7 +574,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
             Bool.and_true, Bool.and_eq_true, Bool.or_eq_true] at hq
           have hRw : R (erase T) w := by
             rw [tcE_erased' hT] at hwt ⊢
-            exact hq.2.elim (fun h => hA.fo _ _ h hwt) fun h => hA.eval σ Γ v T [] vs m w _ _ h hT
+            exact hq.2.elim (fun h => hA.fo _ _ (foArg_fo h) (foArg_keys h) hwt) fun h => hA.eval σ Γ v T [] vs m w _ _ h hT
               ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self (fun _ => rfl) hag (.inr rfl) hΓ
               (fun x hx => hB x (by simp [occurs_free, hx])) (hE hq.1) hw
           have := hA.bind Γ vs [y] [T] [w] _ (hE hq.1) (by rw [erase_all_cons]; exact .cons hRw .nil) hb1

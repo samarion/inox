@@ -7579,7 +7579,8 @@ empty, and what its parts make it: they are the lowerings of the equations of th
 values of its type can be compared, or those of `partLow`. -/
 def partEqs (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
     Bool :=
-  (foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) && match d with
+  (foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) &&
+    keyCTy (keySorts R.ctors R.sorts) true (erase d.ty) && match d with
     | .set p e rest U =>
       lowersCheck (L.sig R) 1000 Γ (.Equals p (.FiniteSet [] U)) g .prim &&
       lowersCheck (L.sig R) 1000 Γ (.Equals p
@@ -8034,7 +8035,7 @@ their normal forms, so it holds wherever the variable has a value of its type. -
 def reflGuard (P : Program) (Γs : List (Id × Ty)) : Expr → Bool
   | .Equals (.Variable x) (.Variable y) => x == y && match Γs.lookup x with
     | some T => foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) &&
-        tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
+        foKeys (pCs P) (pSs P) (erase T) && tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
     | none => false
   | _ => false
 
@@ -9035,7 +9036,8 @@ classes are known from the lowerings. -/
 def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
   let S := L.sig R
   R.extEq && eqTyCheck (dataOf r) T' &&
-    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U &&
+        foKeys R.ctors R.sorts U ||
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
 
 /-- A witness that the function values of the expressions `a` and `b` of the query differ, applied by `t`

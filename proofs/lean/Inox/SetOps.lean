@@ -2,6 +2,7 @@
 module
 
 public import Inox.Semantics
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
@@ -118,6 +119,7 @@ program on sets and maps of the ones, and that of the second on those of the oth
 namespace Inox.SetOps
 
 open Inox.Semantics
+
 
 /-- `p` holds with enough fuel, and with `fuel` where `b` holds. -/
 def Up (b : Prop) (fuel : Int) (p : Int → Prop) : Prop :=
@@ -618,8 +620,8 @@ theorem same_entries_up (he : EqUp O Ps P b fuel R) (he' : EqUp O Ps P b fuel R'
 theorem map_eq_up (he : EqUp O Ps P b fuel R) (he' : EqUp O Ps P b fuel R')
     {d d' u u' : Value} (hd : R' d d') (hu : R' u u') {xs xs' ys ys' : List MapEntry}
     (hx : Each (EntryRel R R') xs xs') (hy : Each (EntryRel R R') ys ys')
-    (t t1 t' t1' s s1 s' s1' : Ty) {r : Bool}
-    (hr : O.value_eq Ps fuel (.MapV t t1 xs d) (.MapV s s1 ys u) = .Ok r) :
+    (t t1 t' t1' s s1 s' s1' : Ty) (hk : keysInf Ps t = true) (hk' : keysInf P t' = true)
+    {r : Bool} (hr : O.value_eq Ps fuel (.MapV t t1 xs d) (.MapV s s1 ys u) = .Ok r) :
     Up b fuel fun f => O.value_eq P f (.MapV t' t1' xs' d') (.MapV s' s1' ys' u') = .Ok r := by
   rw [hO.value_eq] at hr
   simp only [] at hr
@@ -640,7 +642,10 @@ theorem map_eq_up (he : EqUp O Ps P b fuel R) (he' : EqUp O Ps P b fuel R')
             rw [hO.value_eq]; simp only [e.1, hc, dite_true, e.2, hl]; exact hr
       · cases hr
       · cases hr
-    · next hc => exact e1.mono fun f e => by rw [hO.value_eq]; simp only [e, hc]; exact hr
+    · next hc =>
+      rw [keys_cover_keysInf hk] at hr
+      exact e1.mono fun f e => by
+        rw [hO.value_eq]; simp only [e, hc, keys_cover_keysInf hk']; exact hr
   · cases hr
   · cases hr
 

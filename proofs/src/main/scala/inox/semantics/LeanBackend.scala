@@ -166,6 +166,12 @@ object LeanBackend {
       "bit-xor" -> "termination_by a.toNat\ndecreasing_by omega",
       "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega",
       "eq-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
+      "iter-depths" -> "termination_by k.toNat\ndecreasing_by omega",
+      // counting the values of a type unfolds its sorts at most `k` times
+      "count-upto" -> "termination_by (k.toNat, 2, sizeOf t)",
+      "count-product" -> "termination_by (k.toNat, 2, sizeOf ts)",
+      "count-ctors" -> "termination_by (k.toNat, 1, sizeOf xs)\ndecreasing_by all_goals (simp_wf; first | (apply Prod.Lex.left; omega) | (apply Prod.Lex.right; apply Prod.Lex.right; simp; omega))",
+      "pow-upto" -> "termination_by e.toNat\ndecreasing_by omega",
       "fo-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
       "comparable-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
       "value-checks" -> "termination_by (sizeOf v, sizeOf t)",
