@@ -64,18 +64,35 @@ def queryGuardOk (R : InputRead) : Bool :=
   hasTyFieldsB R.program && (queryCtx R).all (fun p => HasTyOk R.sorts p.2) &&
   (R.query.all fun q =>
     tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q) &&
-  funsNoAsm R && varsPlain R
+  funsNoAsm R && varsPlain R && (queryCtx R).all (fun p => eqCovB R.program (erase p.2))
 
 theorem queryGuardOk_spec {R : InputRead} (h : queryGuardOk R = true) :
     hasTyFieldsB R.program = true ∧ (∀ p ∈ queryCtx R, HasTyOk R.sorts p.2 = true) ∧
     ∀ q ∈ R.query, tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q =
       true ∧ qNoAsm q = true := by
   simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
-  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2⟩
+  exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
+
+/-- What `queryGuardOk` says of the types of the variables, at any interpretations: `hok` of `hq_of_parts`. -/
+theorem queryGuardOk_hok {R0 : InputRead} (h : queryGuardOk R0 = true) (is : List Interpretation) :
+    ∀ p ∈ R0.vars, (hasTyFieldsB ({ R0 with interps := is } : InputRead).program &&
+      HasTyOk (pSs ({ R0 with interps := is } : InputRead).program) (({ R0 with interps := is } : InputRead).tyOf p.1 p.2) &&
+      eqCovB ({ R0 with interps := is } : InputRead).program (erase (({ R0 with interps := is } : InputRead).tyOf p.1 p.2))) = true := by
+  intro p hp
+  have hm : (p.1, R0.tyOf p.1 p.2) ∈ queryCtx R0 := List.mem_map.2 ⟨p, hp, rfl⟩
+  simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
+  have h1 := h.1.1.1.1.1
+  have h2 := h.1.1.1.1.2 _ hm
+  have h3 := h.2 _ hm
+  simp only [Bool.and_eq_true]
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · unfold InputRead.program at h1 ⊢; exact h1
+  · unfold InputRead.program; exact h2
+  · unfold InputRead.program at h3 ⊢; exact h3
 
 theorem queryGuardOk_plain {R : InputRead} (h : queryGuardOk R = true) : funsNoAsm R = true ∧ varsPlain R = true := by
   simp only [queryGuardOk, Bool.and_eq_true] at h
-  exact ⟨h.1.2, h.2⟩
+  exact ⟨h.1.1.2, h.1.2⟩
 
 /-- `guardCheck` holds of no uninterpreted function of the input. -/
 def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
