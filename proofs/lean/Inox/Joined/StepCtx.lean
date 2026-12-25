@@ -724,7 +724,7 @@ theorem freeOfStuck_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
     exact noStuck_never rfl (fun _ _ h => h) (fun c hc tps => construct_noinv' hO rfl hc) 1000 _ t n
       _ h fun x hx => (hB x).1 (ibVarTy_of_mem hx)
   · rw [show progFuns P = pFs P by cases P; rfl] at h
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ (.inl fun _ _ => trivial) {} Γ t vs h lamsOk_none hV (fun x _ => hB x)
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ (.inl fun _ _ _ => trivial) {} Γ t vs h lamsOk_none hV (fun x _ => hB x)
       knownV_nil
     intro hst
     rw [feval_mix] at hst
@@ -890,7 +890,7 @@ theorem possRes_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub
     · next hn =>
       exfalso
       rw [Bool.and_eq_true, show progFuns P = pFs P by cases P; rfl] at hn
-      obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ (.inl fun _ _ => trivial) {} Γ a vs
+      obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ (.inl fun _ _ _ => trivial) {} Γ a vs
         hn.2 lamsOk_none hV (fun x _ => hB x) knownV_nil
       have h1 := (hE.eval (Int.le_max_right K k) a _).ok hk
       rw [← feval_mix] at h1
@@ -1198,7 +1198,7 @@ theorem unstuck_never {gt : Expr → List (Callee × List Ty × List Ty × Ty)} 
     have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
     have h2 := h.2
     rw [show progFuns P = pFs P by cases P; rfl] at h2
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE (hG e) 200 tyAgree_nil (.inl fun _ _ => trivial) {} Γ e vars h2 lamsOk_none
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE (hG e) 200 tyAgree_nil (.inl fun _ _ _ => trivial) {} Γ e vars h2 lamsOk_none
       (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb knownV_nil
     intro hst
     rw [feval_mix] at hst

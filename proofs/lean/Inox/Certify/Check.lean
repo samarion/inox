@@ -26,7 +26,7 @@ public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
 public import Inox.BagInput.Linked
 public import Inox.BagInput.InterpCalls
-public import Inox.BagInput.GuardedLinked
+public import Inox.BagInput.GuardedChecks
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -547,15 +547,21 @@ functions: those of the encoded input `Re` (`linkedWhy`), where a solution of th
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
 the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
 whose results are of first-order types under total functions (`foResultsCheck`), and without variables of
-`InputRead.selfs` or with quotients whose laws hold (`selfsB`). -/
+`InputRead.selfs` or with quotients whose laws hold (`selfsB`), where no interpretation is guarded
+(`Inox.BagInput.guardsUnused`) or the checks of the guarded interpretations hold (`Inox.BagInput.queryGuardOk` and
+the classes of the types that the guards read). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   (encodedReadings certificate).findSome? fun Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && Inox.BagInput.unguarded C R0 Re && foResultsCheck C Re &&
-        selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re then
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re &&
+        selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re && (Inox.BagInput.guardsUnused C R0 Re ||
+          Inox.BagInput.queryGuardOk R0 && Inox.Joined.fieldsClassCheck R0.ctors R0.sorts &&
+          Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
+          Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
+          Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
         (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none

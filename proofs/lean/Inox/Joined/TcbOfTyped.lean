@@ -80,7 +80,7 @@ theorem tcvb_of_bagTy {tenv : List TypeBinding} {vars : List Binding} {u : Ty}
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨hk, hx⟩, hr⟩ := h
     obtain ⟨ih1, ih2⟩ := tcvb_of_bagTy hu hr
-    refine ⟨.cons (tcv_of_typed hO hTW x tenv u vars hu (open_type hTW hx)) ih1, ?_⟩
+    refine ⟨.cons (tcv_of_typed (b := true) hO hTW x tenv u vars hu (open_type hTW hx)) ih1, ?_⟩
     intro y j hm
     rcases List.mem_cons.mp hm with he | hm
     · cases he; exact hk

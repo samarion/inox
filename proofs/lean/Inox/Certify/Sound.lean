@@ -11,7 +11,8 @@ public import Inox.Joined.CollDistinct
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
-public import Inox.BagInput.GuardedLinked
+public import Inox.BagInput.GuardQuery
+public import Inox.BagInput.GuardedChecks
 public import Inox.Certify.SelfsLaws
 import all Inox.Semantics
 import all Cpc.Logos
@@ -502,9 +503,21 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next L C hv =>
       split at h
       · next hK =>
-        obtain ⟨⟨⟨hK, hgu⟩, hun⟩, hnone⟩ := by simpa only [Bool.and_eq_true] using hK
-        refine Inox.BagInput.no_solution_of_admCheck hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared
-          hfit.pure hfit.sigs hit (Inox.BagInput.guardsOk_unguarded hgu is) fun O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
+        obtain ⟨⟨⟨hK, hun⟩, hnone⟩, hgu⟩ := by simpa only [Bool.and_eq_true] using hK
+        have hchk : Inox.BagInput.guardsUnused C R0 Re = false → Inox.BagInput.queryGuardOk R0 = true ∧
+            Inox.Joined.fieldsClassCheck R0.ctors R0.sorts = true ∧
+            Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) = true ∧
+            Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) = true ∧
+            Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0) = true := fun hf => by
+          simp only [hf, Bool.false_or, Bool.and_eq_true] at hgu
+          exact ⟨hgu.1.1.1.1, hgu.1.1.1.2, hgu.1.1.2, hgu.1.2, hgu.2⟩
+        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hfit.sigs hit
+        have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
+          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.pure
+        refine Inox.BagInput.no_solution_of_admCheck_any hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK is
+          hfit.declared hfit.pure hfit.sigs hit (fun _ => Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
+            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit hchk)
+          fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs
