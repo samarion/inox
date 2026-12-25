@@ -566,4 +566,196 @@ theorem value_checks_interps
 
 end
 
+/-! ## The guarded program admits the values of the program -/
+
+theorem ids_fit_exactly_congr {ts : List Ty} : ∀ {xs ys : List Id}, xs.length = ys.length →
+    ids_fit_exactly xs ts = ids_fit_exactly ys ts
+  | [], [], _ => rfl
+  | _ :: xs, _ :: ys, h => by
+    cases ts with
+    | nil => rfl
+    | cons t ts =>
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+      simp only [ids_fit_exactly]
+      exact ids_fit_exactly_congr (ts := ts) h
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+section
+variable {C : Coverage} {R0 Re : InputRead}
+
+/-- The guarded program lists, as a membership test, the lambdas that the program lists, for an oracle that lists the
+lambdas of the programs. -/
+theorem mem_lambdas_guarded {O : Oracle} (hLL : ∀ Q, LamsListed O Q (genSig Q)) (is : List Interpretation)
+    (ps : List Param) (b : Expr) (ctx : List Param) :
+    mem_lambda ps b ctx (O.lambdas ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) =
+      mem_lambda ps b ctx (O.lambdas ({ R0 with interps := is } : InputRead).program) := by
+  apply Bool.eq_iff_iff.2
+  rw [hLL _ ps b ctx, hLL _ ps b ctx, genSig_guardInterps, listedLams_interps (guardInterps C R0 Re is) is]
+
+/-- **The oracle's lambdas of the guarded program are pure where those of the program are**, for an oracle that lists
+the lambdas of the programs. -/
+theorem lamsPure_guarded {O : Oracle} (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (h : O.LamsPure { R0 with interps := is }) : O.LamsPure { R0 with interps := guardInterps C R0 Re is } :=
+  fun ps b ctx hm => h ps b ctx (by rw [← mem_lambdas_guarded hLL]; exact hm)
+
+/-- **The instances that the guarded program accepts, the program accepts**, where its interpretations are pure: the
+body of an interpretation types as its guarded body does (`tcE_guardWrap_inv`). -/
+theorem instances_ok_of_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) {gt : List Inst} :
+    ∀ insts : List Inst, instances_ok ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program gt insts = true →
+      instances_ok ({ R0 with interps := is } : InputRead).program gt insts = true := by
+  have hpure : ∀ f us qs pts r c, Interpretation.Interpretation f us qs pts r c ∈ is → pure_expr R0.sorts c = true :=
+    fun f us qs pts r c hm => (hIP f us qs pts r c (by rw [pIs_program]; exact hm)).1
+  unfold InputRead.program
+  intro insts
+  induction insts with
+  | nil => intro _; rfl
+  | cons i rest ih =>
+    intro h
+    cases i with
+    | Instance g tps ts u =>
+      simp only [instances_ok, Bool.and_eq_true] at h ⊢
+      refine ⟨?_, ih h.2⟩
+      have h1 := h.1
+      revert h1
+      cases lookup_fun R0.funs g with
+      | Ok fd =>
+        obtain ⟨_, tparams, ids, pts, r, body⟩ := fd
+        simp only
+        rw [type_of_interps (js := is)]
+        exact id
+      | _ => exact id
+    | Interp f tps ts u =>
+      simp only [instances_ok, Bool.and_eq_true] at h ⊢
+      refine ⟨⟨h.1.1, ?_⟩, ih h.2⟩
+      have h1 := h.1.2
+      revert h1
+      cases hj : lookup_interpretation (guardInterps C R0 Re is) f (erase_all tps) with
+      | Ok j =>
+        obtain ⟨i, hi, rfl⟩ := lookup_interpretation_map (interpKey_guardInterp C R0 Re) hj
+        obtain ⟨f0, tps0, qs0, pts0, r0, c0⟩ := i
+        rw [hi]
+        have hm := (lookup_interpretation_spec hi).2.2
+        rcases guardInterp_cases (C := C) (R0 := R0) (Re := Re) f0 tps0 qs0 pts0 r0 c0 with hg | ⟨T', y, B, p, -, -, -, -, hl0, hg⟩
+        · rw [hg]
+          simp only
+          rw [type_of_interps (js := is)]
+          exact id
+        · rw [hg]
+          simp only [Bool.and_eq_true]
+          rintro ⟨⟨hids, hts⟩, hty⟩
+          have hlen := Inox.Joined.ids_fit_exactly_length hids
+          rw [freshNames_length] at hlen
+          refine ⟨⟨by rw [ids_fit_exactly_congr (ys := freshNames (qs0 ++ refParams T' ++ [y] ++ fvE c0) qs0.length)
+            (by rw [freshNames_length])]; exact hids, hts⟩, ?_⟩
+          rw [type_of_eq _ _ _ _ _ _ _ _ _ (Nat.lt_succ_self _), ctxL_zip_params] at hty ⊢
+          cases hX : tcE R0.ctors R0.sorts (instL gt) (ctxL []) ((freshNames (qs0 ++ refParams T' ++ [y] ++ fvE c0) qs0.length).zip ts)
+              (guardWrap qs0 (freshNames (qs0 ++ refParams T' ++ [y] ++ fvE c0) qs0.length) (refParams T') y
+                (freshAfter (qs0 ++ refParams T' ++ [y] ++ fvE c0) qs0.length) c0 (resGuard R0 f0)) with
+          | none => rw [hX] at hty; simp [is_type] at hty
+          | some X =>
+            rw [hX] at hty
+            have hc := tcE_guardWrap_inv hO (P := .Program R0.funs R0.ctors R0.sorts is
+                (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
+                (if R0.total then .TotalFunctions else .PartialFunctions))
+              (hpure _ _ _ _ _ _ hm) (freshNames_nodup _ _) (freshNames_length _ _).symm (by rw [freshNames_length, hlen])
+              (fun x hx hx' => freshNames_not_mem hx'
+                (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))))
+              (fun x hx hx' => freshNames_not_mem hx' (List.mem_append_right _ hx))
+              (fun hx => freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_left _
+                (List.mem_append_right _ hx)))) hX
+            rw [show tcE R0.ctors R0.sorts (instL gt) (ctxL []) (qs0.zip ts) c0 = some X from hc]
+            exact hty
+      | _ => simp
+
+end
+
+section
+variable {C : Coverage} {R0 Re : InputRead}
+
+open Classical in
+/-- **The closures that the guarded program admits as admissible, the program does**, with lists of lambdas that have
+the same members, where the distinct values of the two programs agree and the interpretations are pure. -/
+theorem admissible_of_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hD : ∀ n xs, distinct_values O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n xs =
+      distinct_values O ({ R0 with interps := is } : InputRead).program n xs)
+    {L L' : List LambdaEntry} (hL : ∀ ps b ctx, mem_lambda ps b ctx L = mem_lambda ps b ctx L') {t : Ty} {v : Value}
+    (h : admissible O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program L t v = true) :
+    admissible O ({ R0 with interps := is } : InputRead).program L' t v = true := by
+  unfold admissible at h ⊢
+  simp only [decide_eq_true_eq, Bool.and_eq_true] at h ⊢
+  obtain ⟨w, gt, he, hi, hc⟩ := h
+  refine ⟨w, gt, he, instances_ok_of_guarded hO hIP gt hi, ?_⟩
+  unfold InputRead.program at hD hc ⊢
+  rw [← value_checks_interps hD hL _ w (Nat.lt_succ_self _)]
+  exact hc
+
+/-- **The closures that the guarded program admits, the program admits**, for an oracle that admits every closure and
+lists the lambdas of the programs, where the distinct values of the two programs agree and the interpretations are
+pure. -/
+theorem admitted_of_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hD : ∀ n xs, distinct_values O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n xs =
+      distinct_values O ({ R0 with interps := is } : InputRead).program n xs) {t : Ty} {v : Value}
+    (h : admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v = true) :
+    admitted O ({ R0 with interps := is } : InputRead).program t v = true := by
+  simp only [admitted, Bool.and_eq_true] at h ⊢
+  refine ⟨admissible_of_guarded hO hIP hD (mem_lambdas_guarded hLL is) h.1, ?_⟩
+  cases v with
+  | ClosureV ps b env => simp [hAll _ _ _]
+  | _ => exact h.2
+
+/-- **What `Ask.admitted` asks in the guarded program, it asks in the program**, for an oracle that admits every
+closure and lists the lambdas of the programs, where the equalities of values of the two programs agree and the
+interpretations are pure. This is `guardTransfer_parts`'s `hA'`. -/
+theorem Ask.admitted_of_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hEq : EqAlike O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      ({ R0 with interps := is } : InputRead).program) (T : Ty) (v : Value)
+    (h : Ask.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v) :
+    Ask.admitted O ({ R0 with interps := is } : InputRead).program T v := by
+  have hD := distinct_values_of_alike hO hEq
+  cases T
+  case FunctionType Ts U => exact BagInput.admitted_of_guarded hO hAll hLL hIP hD h
+  case «PiType» ps U =>
+    intro Ts e
+    have := (h Ts e).2.2
+    rw [hAll _ _ _] at this
+    cases this
+  case SetType T =>
+    cases v
+    case SetV t xs =>
+      obtain ⟨n, h⟩ := h
+      exact ⟨n, by rw [← hD]; exact h⟩
+    all_goals trivial
+  case BagType T =>
+    cases v
+    case BagV t xs =>
+      obtain ⟨he, hk, n, h⟩ := h
+      exact ⟨he, hk, n, by rw [← hD]; exact h⟩
+    all_goals trivial
+  case MapType K V =>
+    cases v
+    case MapV kt vt xs d =>
+      obtain ⟨n, h⟩ := h
+      exact ⟨n, by rw [← hD]; exact h⟩
+    all_goals trivial
+  all_goals trivial
+
+/-- `Ask.admitted_of_guarded`, where no sort of the input has an equality of its own (`sortsNoEq`, which `guardNoFn`
+asks). -/
+theorem Ask.admitted_of_guarded_noEq {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ Q, LamsListed O Q (genSig Q)) (hN : sortsNoEq R0 = true) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (T : Ty) (v : Value)
+    (h : Ask.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v) :
+    Ask.admitted O ({ R0 with interps := is } : InputRead).program T v :=
+  Ask.admitted_of_guarded hO hAll hLL hIP
+    (eqAlike_inputs hO (R := { R0 with interps := is }) hN (pCs_program _) (pSs_program _) (pCs_program _)
+      (pSs_program _)) T v h
+
+end
+
 end Inox.BagInput
