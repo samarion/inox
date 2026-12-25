@@ -1401,7 +1401,7 @@ def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   let Q := lamClausesOf te I C
   -- or with the definitions of the steps in place, as that of a lambda that the instance creates
   (entailedBy [] C [] (__eo_to_smt t) ||
-    (!r.lifts.isEmpty && entailedBy [] (C.map (Inox.Rules.pathsI r).norm) []
+    (!r.lifts.isEmpty && entailedBy [] ((Inox.Rules.pathsI r).normAll C) []
       ((Inox.Rules.pathsI r).norm (__eo_to_smt t))) ||
     (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t)))
 

@@ -154,14 +154,81 @@ theorem normTL_eq {f : native_String → SmtType → SmtTerm} {σ : Thunk (List 
   | 0, _ => rfl
   | n + 1, t => by simp only [normTL, normT, substSmtL_eq h, normTL_eq h n]
 
+/-- The terms that constants are bound to, each found out when it is first asked for. -/
+abbrev BindTab := @Std.HashMap SmtTerm (Thunk SmtTerm) smtBEq _
+
+/-- The term of the constant `s` of the sort `T` in `m`. -/
+def BindTab.find (m : BindTab) (s : native_String) (T : SmtType) : SmtTerm :=
+  match m[SmtTerm.UConst s T]? with
+  | some t => t.get
+  | none => .UConst s T
+
+/-- The terms that `findBind ds` gives. -/
+def bindTab : List (SmtTerm × SmtTerm) → BindTab
+  | [] => ∅
+  | d :: ds =>
+    let m := bindTab ds
+    match d.1 with
+    | .UConst s T =>
+      let u := m[SmtTerm.UConst s T]?
+      m.insert (.UConst s T) (Thunk.mk fun _ =>
+        if decide (Unreserved s) && !decide (T = SmtType.Bool) && plainHead d.2 && valueSortB d.2 then d.2 else
+          match u with
+          | some t => t.get
+          | none => .UConst s T)
+    | _ => m
+
+theorem bindTab_find (s : native_String) (T : SmtType) : ∀ (ds : List (SmtTerm × SmtTerm)),
+    (bindTab ds).find s T = findBind ds s T
+  | [] => by simp [bindTab, BindTab.find, findBind]
+  | (a, b) :: ds => by
+    have ih := bindTab_find s T ds
+    unfold bindTab
+    cases a
+    case UConst s' T' =>
+      unfold BindTab.find at ih ⊢
+      dsimp only
+      rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+        (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+      by_cases he : s' = s ∧ T' = T
+      · obtain ⟨rfl, rfl⟩ := he
+        rw [ite_eq_left ((smtBEq_iff _ _).mpr rfl)]
+        by_cases hc : (decide (Unreserved s') && !decide (T' = SmtType.Bool) && plainHead b && valueSortB b) = true
+        · simp [Thunk.get, findBind, hc]
+        · simp only [Thunk.get, hc]
+          refine ih.trans ?_
+          simp only [findBind, List.find?_cons, hc, Bool.and_false]
+      · rw [ite_eq_right fun h => he (by simpa using (smtBEq_iff _ _).mp h)]
+        have hb : (s' == s && T' == T) = false := Bool.eq_false_iff.mpr fun h => he (by simpa using h)
+        refine ih.trans ?_
+        simp only [findBind, List.find?_cons, hb, Bool.false_and]
+    all_goals
+      refine ih.trans ?_
+      simp only [findBind, List.find?_cons, Bool.false_and]
+
 /-- `Paths.norm`, which types only the definitions of the constants of the term. -/
 def normOnce (p : Paths) (t : SmtTerm) : SmtTerm :=
-  flatT (normTL (findBind p.defs) (Thunk.mk fun _ => p.binds) 8 t)
+  flatT (normTL (bindTab p.defs).find (Thunk.mk fun _ => p.binds) 8 t)
 
 @[csimp] theorem norm_eq_once : @Inox.Bridge.Paths.norm = @normOnce := by
   funext p t
   exact (congrArg flatT (normTL_eq (σ := Thunk.mk fun _ => p.binds)
-    (fun s T => findBind_eq s T p.defs) 8 t)).symm
+    (fun s T => (bindTab_find s T p.defs).trans (findBind_eq s T p.defs)) 8 t)).symm
+
+/-- The terms `ts` with the definitions of `p` in place (`Paths.norm`). -/
+def _root_.Inox.Bridge.Paths.normAll (p : Paths) (ts : List SmtTerm) : List SmtTerm := ts.map p.norm
+
+/-- `Paths.normAll`, which makes the table of the definitions once. -/
+def normAllOnce (p : Paths) (ts : List SmtTerm) : List SmtTerm :=
+  let m := bindTab p.defs
+  let σ := Thunk.mk fun _ => p.binds
+  ts.map fun t => flatT (normTL m.find σ 8 t)
+
+@[csimp] theorem normAll_eq_once : @Inox.Bridge.Paths.normAll = @normAllOnce := by
+  funext p ts
+  refine List.map_congr_left fun t _ => ?_
+  exact (congrArg flatT (normTL_eq (σ := Thunk.mk fun _ => p.binds)
+    (fun s T => (bindTab_find s T p.defs).trans (findBind_eq s T p.defs)) 8 t)).symm
 
 /-- The terms `t` and `u` are the same with the definitions of `p` in place, or once they are reduced
 under `K` too: Inox leaves out of a body the operands that the values of captured variables or of
