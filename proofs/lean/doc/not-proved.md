@@ -102,6 +102,18 @@ asked is not proved.
   its expressions has a case, where the query is not what its constraints are
   lowered to, or the typing of a variable or the dispatcher of a function
   variable is not the one that the link expects, and `inox-solution` says which.
+- **Witnesses of quantifiers that the input doesn't state at its top.** The link gives a value to a
+  variable of the query that witnesses a negated quantifier only for the quantifiers of the
+  constraints of the input (`Link.exs`). The solver also names witnesses of the existentials in the
+  bodies of the predicates that a constraint calls, such as the `k` of `divide(x, y)`, which says
+  `exists k. y = k * x`, and those variables get no witness, so the conjunct that the query
+  instantiates the existential with, `y' = k' * x'`, is not covered. Covering it needs the
+  quantifiers of the bodies of calls at their arguments among `Link.exs`, and the witnesses of these
+  in the model of the query. The axiom of a witness function, `forall p. (exists t. p(t)) ==>
+  p(witness(p))`, which the query assumes as a proposition whose body is a disjunction with a
+  quantifier, isn't lowered either: the quantifiers of the link lower bodies that are Booleans, or
+  propositions that `plowIn` lowers, which has no case for an implication lowered to a disjunction
+  of propositions. Instantiation-0 needs both.
 - **The inputs that are not read.** A certificate whose input has a sort, a
   parameter or an expression that [`Input.lean`](../Inox/Input.lean) doesn't
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
