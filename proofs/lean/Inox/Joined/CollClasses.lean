@@ -80,7 +80,8 @@ theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) 
       simp only [canonD, Value.ADTV.injEq] at h
       obtain ⟨rfl, -, h⟩ := h
       simp only [Value.ADTV.sizeOf_spec] at hn
-      exact csame_adt hF (perTy_adt_noEq hT hf) (fun _ => hT) (hl _ _ _ (fun F hm => (perTy_rk_adt hT hf hF F hm).1)
+      exact csame_adt hF (perTy_adt_noEq hT (perFo_false hf)) (fun _ => hT)
+        (hl _ _ _ (fun F hm => (perTy_rk_adt hT (perFo_false hf) hF F hm).1)
         (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (selfsW_adtE hF ha) (selfsW_adtE hF hb) ca cb h)
     case MapType K V =>
       obtain ⟨hK, hV, -, hKc⟩ := perTy_rk_map hT (perFo_false hf)
@@ -199,7 +200,7 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
     obtain ⟨k', t', ys, d', rfl, -, hd', -⟩ := val_map (SelfT.val hb)
     refine ⟨k, t, xs, d, k', t', ys, d', rfl, rfl, ?_⟩
     by_cases hf : foI P (.MapType K V)
-    · exact csame_of_fo (by have h := hf.1; simp only [FoTy, foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV hd.selfT hd'.selfT
+    · exact csame_of_fo (by have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV hd.selfT hd'.selfT
         (canonD_map_iff.mp (csame_fo hf.1 (.step h0))).1
     rcases h with h | h
     · cases h with
@@ -210,7 +211,7 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
           | base h => simp [baseV] at h
           | perm hF hk => exact absurd ⟨hF, hk⟩ hf
           | map _ hd _ => exact hd
-          | mapS _ _ hd _ => exact hd
+          | mapS _ _ _ _ hd _ => exact hd
         exact .step ⟨hd.selfT, hd'.selfT, .inl (.tr l hl (dr h1) (dr h2))⟩
       | per on h =>
         obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, h, -⟩ := (perT_map hf).1 (h O world_self)
@@ -262,7 +263,7 @@ theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) {a b : Value} (h : 
       · rw [h]; exact hδ.selfT
       · rw [h]; exact (hz _ _ hm).2.selfT
     by_cases hf : foI P (.MapType K V)
-    · exact csame_of_fo (by have h := hf.1; simp only [FoTy, foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV (lk hx hd) (lk hy hd')
+    · exact csame_of_fo (by have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV (lk hx hd) (lk hy hd')
         ((canonD_map_iff.mp (csame_fo hf.1 (.step h0))).2 κ)
     rcases h with h | h
     · cases h with
@@ -273,7 +274,7 @@ theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) {a b : Value} (h : 
           | base h => simp [baseV] at h
           | perm hF hk => exact absurd ⟨hF, hk⟩ hf
           | map h hd _ => exact lookupK_rel (.same (trm_cls (perFo_fo hKp) h κ)) hd
-          | mapS _ h hd _ => exact lookupK_rel (h κ) hd
+          | mapS _ _ _ h hd _ => exact lookupK_rel (h κ) hd
         exact .step ⟨lk hx hd, lk hy hd', .inl (.tr l hl (dr h1) (dr h2))⟩
       | per on h =>
         obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, h, -, hc⟩ := (perT_map hf).1 (h O world_self)

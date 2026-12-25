@@ -88,7 +88,7 @@ theorem csame_of_at (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} 
       exact ⟨n, r, hr, perT_trans _ _ _ _ hrt ((csame_iff_per on hO hTW).1 hst)⟩
   have hself : ∀ {xs}, TCVL O P Ts xs → SelfTs O P Ts xs := fun h => ⟨h, fun on' => (on on').elim⟩
   rcases hU with hU | ⟨hEC, hE, hT⟩
-  · refine csame_of_same hO hTW hU hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
+  · refine csame_of_same hO hTW hU.1 hU.2 hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
     · obtain ⟨f', g', hfg, he⟩ := h xs (hself hx)
       rw [(he w n).1] at hr
       obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU hfg).1 W w xs hx n r hr
