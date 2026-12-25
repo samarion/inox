@@ -377,13 +377,13 @@ def wrapCtorsOk (P : Program) (c s' : Id) : Bool :=
     | .Constructor c1 s1 fs => s1 != s' || (c1 == c && fs matches [.Param _ .IntegerType])
 
 /-- Each datatype that wraps the integers of a type parameter has a constructor that wraps the
-integers in `P`, so that `P` counts it as infinite as a type of keys (`keysInf_wrapKeys`). -/
+integers in `P`, so that `P` counts no number of its values (`noCount_wrapKeys`). -/
 def wrapKeysCheck (L : Link) (P : Program) : Bool :=
   L.τs.all fun (_, s) => (Inox.Simplified.ctorsOf P).any fun
     | .Constructor _ s1 fs => s1 == s && fs matches [.Param _ .IntegerType]
 
-theorem keysInf_wrapKeys {L : Link} {P : Program} (h : wrapKeysCheck L P = true) {s : Id}
-    (hs : L.τs.any (·.2 == s) = true) (tps : List Ty) : keysInf P (.ADTType s tps) = true := by
+theorem noCount_wrapKeys {L : Link} {P : Program} (h : wrapKeysCheck L P = true) {s : Id}
+    (hs : L.τs.any (·.2 == s) = true) (tps : List Ty) : NoCount P (.ADTType s tps) := by
   obtain ⟨⟨a, s0⟩, hm, he⟩ := List.any_eq_true.mp hs
   simp only [beq_iff_eq] at he; subst he
   have h1 := List.all_eq_true.mp h _ hm
@@ -395,7 +395,7 @@ theorem keysInf_wrapKeys {L : Link} {P : Program} (h : wrapKeysCheck L P = true)
   | [.Param f .IntegerType], hf =>
     simp only [Bool.and_eq_true, beq_iff_eq] at hf
     obtain ⟨rfl, -⟩ := hf
-    exact keysInf_wrap hc
+    exact noCount_wrap hc
 
 /-- The datatypes of the wrappers of the type parameters of the input have only these wrappers
 as constructors. -/

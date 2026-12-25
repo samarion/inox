@@ -2851,9 +2851,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) := by intros; simp_all
   /-- the sorts of `P` have no equalities of their own, as those of Logos don't -/
   noEq : ∀ c, sort_equality P c = none
-  /-- the lowered program counts the datatypes that wrap the integers of type parameters as
-  infinite, as the keys of the maps that it lowers maps over type parameters to -/
-  wrapInf : ∀ s', S.wrapSort s' = true → keysInf P (.ADTType s' []) = true
+  /-- the datatypes that wrap the integers of type parameters have no count in the lowered program,
+  as the keys of the maps that it lowers maps over type parameters to -/
+  wrapInf : ∀ s', S.wrapSort s' = true → NoCount P (.ADTType s' [])
   /-- the fields of the datatypes of `eqSorts` are of kinds whose equality the lowering keeps -/
   elFields : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
     elKs S.eqSorts ks = true := by intros; simp_all

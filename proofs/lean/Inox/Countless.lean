@@ -142,28 +142,128 @@ theorem count_ctors_countless_of (ss : List ADTSort) (cs : List Constructor) {k 
       · rfl
     · rw [count_ctors_countless_of ss cs c s targs hk hf xs h]
 
+/-- The program counts no number of values of the type `T`, at any depth and whatever the bound. -/
+def NoCount (P : Program) (T : Ty) : Prop :=
+  match P with
+  | .Program _ cs ss _ _ _ => ∀ k c, count_upto ss cs k c T = none
+
+/-- A type of keys whose erasure has no count is counted as infinite. -/
+theorem NoCount.keysInf {P : Program} {t : Ty} (h : NoCount P (erase t)) : keysInf P t = true := by
+  cases P; simp [Semantics.keysInf, bounded_count_none fun k => h k 1]
+
 /-- A datatype with a constructor of a field of a `countless` type at all type arguments, such as
-one that wraps the integers, is counted as infinite. -/
-theorem keysInf_ctor {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+one that wraps the integers, has no count. -/
+theorem noCount_ctor {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {c s : Id}
     {fs : List Param} {tps : List Ty} (hc : .Constructor c s fs ∈ cs)
     (hf : ∀ targs, countlessAny (erase_all (subst_types targs (param_types fs))) = true) :
-    keysInf (.Program fns cs ss is fe ft) (.ADTType s tps) = true := by
-  simp only [keysInf, Option.isNone_iff_eq_none, erase]
-  refine bounded_count_none fun k => ?_
+    NoCount (.Program fns cs ss is fe ft) (.ADTType s tps) := by
+  intro k b
   rw [count_upto]
   split
   · by_cases hk : 0 < k
-    · exact count_ctors_countless_of ss cs 1 s _ hk (hf _) cs hc
+    · exact count_ctors_countless_of ss cs b s _ hk (hf _) cs hc
     · rw [count_ctors.eq_def]; simp [show k ≤ 0 by omega]
   · rfl
 
-/-- A datatype with a constructor that wraps the integers is counted as infinite. -/
-theorem keysInf_wrap {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+/-- A datatype with a constructor that wraps the integers has no count. -/
+theorem noCount_wrap {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {c s f : Id}
     {tps : List Ty} (hc : .Constructor c s [.Param f .IntegerType] ∈ cs) :
-    keysInf (.Program fns cs ss is fe ft) (.ADTType s tps) = true :=
-  keysInf_ctor hc fun _ => by simp [param_types, subst_types, subst_type, erase_all, erase,
+    NoCount (.Program fns cs ss is fe ft) (.ADTType s tps) :=
+  noCount_ctor hc fun _ => by simp [param_types, subst_types, subst_type, erase_all, erase,
     countlessAny, countless]
+
+/-! ## Types that a program counts as infinite where it does the datatypes `W` -/
+
+mutual
+/-- `countless` of the types of a program that counts the datatypes `W` without type arguments as
+infinite. -/
+def countlessW (W : Id → Bool) : Ty → Bool
+  | .IntegerType | .RealType | .StringType | .TypeParameter _ => true
+  | .TupleType Ts => countlessAnyW W Ts
+  | .SetType T => countlessW W T
+  | .MapType K V => countlessW W K || countlessW W V
+  | .RefinementType _ T _ => countlessW W T
+  | .ADTType s [] => W s
+  | _ => false
+
+/-- Some type of the list is `countlessW`. -/
+def countlessAnyW (W : Id → Bool) : List Ty → Bool
+  | [] => false
+  | T :: Ts => countlessW W T || countlessAnyW W Ts
+end
+
+mutual
+/-- `countless` types are `countlessW` whatever the datatypes. -/
+theorem countlessW_of (W : Id → Bool) : ∀ T : Ty, countless T = true → countlessW W T = true
+  | .IntegerType, _ | .RealType, _ | .StringType, _ | .TypeParameter _, _ => rfl
+  | .TupleType Ts, h => by
+    simp only [countless] at h; simp only [countlessW]; exact countlessAnyW_of W Ts h
+  | .SetType T, h | .RefinementType _ T _, h => by
+    simp only [countless] at h; simp only [countlessW]; exact countlessW_of W T h
+  | .MapType K V, h => by
+    simp only [countless, Bool.or_eq_true] at h
+    simp only [countlessW, Bool.or_eq_true]
+    exact h.imp (countlessW_of W K) (countlessW_of W V)
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [countless] at h
+
+theorem countlessAnyW_of (W : Id → Bool) : ∀ Ts : List Ty, countlessAny Ts = true →
+    countlessAnyW W Ts = true
+  | [], h => by simp [countlessAny] at h
+  | T :: Ts, h => by
+    simp only [countlessAny, Bool.or_eq_true] at h
+    simp only [countlessAnyW, Bool.or_eq_true]
+    exact h.imp (countlessW_of W T) (countlessAnyW_of W Ts)
+end
+
+mutual
+theorem count_upto_countlessW {W : Id → Bool} {ss : List ADTSort} {cs : List Constructor}
+    (hW : ∀ s, W s = true → ∀ k c, count_upto ss cs k c (.ADTType s []) = none) (k c : Int) :
+    ∀ T : Ty, countlessW W T = true → count_upto ss cs k c T = none
+  | .IntegerType, _ | .RealType, _ | .StringType, _ | .TypeParameter _, _
+  | .RefinementType _ _ _, _ => by simp [count_upto]
+  | .TupleType Ts, h => by
+    simp only [countlessW] at h
+    rw [count_upto]
+    exact count_product_countlessW hW k c Ts h
+  | .SetType T, h => by
+    simp only [countlessW] at h
+    rw [count_upto]
+    rw [count_upto_countlessW hW k c T h]
+  | .MapType K V, h => by
+    simp only [countlessW, Bool.or_eq_true] at h
+    rw [count_upto]
+    rcases h with h | h
+    · rw [count_upto_countlessW hW k c K h]
+    · split
+      · rw [count_upto_countlessW hW k c V h]
+      · rfl
+  | .ADTType s [], h => hW s (by simpa only [countlessW] using h) k c
+  | .ADTType _ (_ :: _), h
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .BagType _, h | .FunctionType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [countlessW] at h
+
+theorem count_product_countlessW {W : Id → Bool} {ss : List ADTSort} {cs : List Constructor}
+    (hW : ∀ s, W s = true → ∀ k c, count_upto ss cs k c (.ADTType s []) = none) (k c : Int) :
+    ∀ Ts : List Ty, countlessAnyW W Ts = true → count_product ss cs k c Ts = none
+  | [], h => by simp [countlessAnyW] at h
+  | T :: Ts, h => by
+    simp only [countlessAnyW, Bool.or_eq_true] at h
+    rw [count_product]
+    rcases h with h | h
+    · rw [count_upto_countlessW hW k c T h]
+    · split
+      · rw [count_product_countlessW hW k c Ts h]
+      · rfl
+end
+
+/-- The types of `countlessW` have no count where the datatypes of `W` have none. -/
+theorem noCount_countlessW {P : Program} {W : Id → Bool} (hW : ∀ s, W s = true → NoCount P (.ADTType s []))
+    {T : Ty} (h : countlessW W T = true) : NoCount P T := by
+  cases P; exact fun k c => count_upto_countlessW hW k c T h
 
 end Inox.Semantics

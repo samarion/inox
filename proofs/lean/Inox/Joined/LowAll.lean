@@ -381,7 +381,7 @@ theorem lowA_foV {E : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s
 
 /-- Where the values of keys of maps are first-order and the lowering keeps their equality, a value of
 a type with a kind, and its normal form, is related by the kind to what it is lowered to. -/
-theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s tps) = true →
+theorem lowA_vk [LowKeys K τs M] (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm s tps) = true →
       ∀ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
         ∃ ks, kAs τ dom nm cg (fieldsAt cs ss s tps c) = some ks ∧ foKs E ks = true)
     (hKeep : ∀ k, foK E k = true → KeepsD fun a b => VK K C k a b CT)
@@ -461,7 +461,7 @@ theorem lowA_vk (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ s tps, dom s tps =
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       simp only [lowA, lowAe_eq]
-      exact (vk_mmap_plain hrp).mpr <| lookRel_dedup <| lookRel_map (hKeep _ hf.1.1) (fun a b hm =>
+      exact (vk_mmap_plain hrp).mpr <| .intro (LowKeys.keyTag A) <| lookRel_dedup <| lookRel_map (hKeep _ hf.1.1) (fun a b hm =>
         ⟨lowA_foV hE n a A (hs a b hm).1 (hes a b hm).1 h1
             hf.1.1,
           lowA_vk hrp hE hKeep hKeys hK hFn hKeysK hD hC n a A (hs a b hm).1 (hes a b hm).1 h1 hf.1.2,

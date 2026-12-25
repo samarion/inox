@@ -430,7 +430,7 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
   (hM : dataMapOk cs ss K D M = true) (hRC : RefCtors fns cs ss K D Rf I M)
   (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
   (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
-  (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+  [LowKeys K τs M] (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hDt : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ekTyOk D τ τs M (.ADTType s Us) = true →
     ∀ vars x, OfTy cs ss (.ADTType s Us) x → O.has_type P (.Env [] vars) x (.ADTType s Us) = true →
       O.has_type (programWithR D Rf eqs extra fe) (.Env [] [])

@@ -458,7 +458,7 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
       kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
       noEq := sortEq_programWithR _ _ _ _,
-      wrapInf := fun _ hs => keysInf_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
+      wrapInf := fun _ hs => noCount_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,
       partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
       totalP := fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],
