@@ -454,7 +454,7 @@ are such lambdas too (`InputRead.codedClosedB`), and the input has no uninterpre
 only. -/
 def resCodeOk (R : InputRead) (L : Link) (g : Id) : Bool :=
   ((L.sig R).apps g).isSome && (L.appTy R g).any isArrow && L.lcTyped R g &&
-    typedPart R.ctors R.sorts (erase (L.dTy R g)) && (R.hasFnVars || R.codedClosedB && R.unintTys.isEmpty)
+    typedPart R.ctors R.sorts (erase (L.dTy R g)) && (R.hasFnVars || R.codedClosedB && R.unintsFoB)
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
 `W`, or of functions, as Inox types them where functions are partial, unless their graphs answer nothing
@@ -996,9 +996,10 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       have hTa := tcvs_cls (O := O) (Ps := R.program) (τc := L.fnTys R) (T := (L.sig R).kinds)
         (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O)) hTyC
         (fun g v hv => (codeTy_val hv.1).1) hks.1 hvs
-      simp only [hfv, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at hgate
-      have : EvalAdmits (.lamsBy R.Coded O R.program) R.program :=
-        evalAdmits_lamsBy (lamsClosedBy_coded hgate.1 hIDecl hgate.2)
+      simp only [hfv, Bool.false_or, Bool.and_eq_true] at hgate
+      have : EvalLams (.lamsBy R.Coded O R.program) R.program := evalLams_lamsBy (lamsClosedL_coded hgate.1)
+      have : EvalInterps (.lamsBy R.Coded O R.program) O R.program :=
+        evalInterps_lamsBy hO.toSoundRest hO.toSoundRest (callMono_withAnswers hO O.answer) hIDecl hgate.2
       have hdw : DeepBy R.Coded w := by
         rcases hj.1.2.1.1 with h | ⟨_, _, _, -, -, h⟩
         · rw [hfv] at h; cases h

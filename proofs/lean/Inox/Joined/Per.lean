@@ -1944,8 +1944,8 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
         (append_env bs' vs2) b :=
       ⟨⟨Γ, tys, vs1, vs2⟩, ⟨rfl, .bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs, .bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs'⟩, by
         rw [leafParts_per]
-        exact lamsAt_parts.1 ⟨(EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b1 hV.1 hag (tcva_fn_cloAsk a1)).down hGT.agree,
-          (EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b2 hV.2 hag (tcva_fn_cloAsk a2)).down hGT.agree⟩⟩
+        exact lamsAt_parts.1 ⟨(EvalLams.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b1 hV.1 hag (tcva_fn_cloAsk a1)).down hGT.agree,
+          (EvalLams.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b2 hV.2 hag (tcva_fn_cloAsk a2)).down hGT.agree⟩⟩
     obtain ⟨N, r', hrr, hN⟩ := hB _ σ _ _ _ _ _ _ hU hE'
       ⟨ctxV_bind hV.1 (by rw [eT]; exact hx) hbs, ctxV_bind hV.2 (by rw [eT]; exact hy) hbs'⟩ hAt h0 hag
       ⟨.bind hlen hbs fun x hx hxb => b1 x (by simp [occurs_free, hx, hxb]),

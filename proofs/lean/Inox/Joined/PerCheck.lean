@@ -419,7 +419,7 @@ theorem clo_valued (hM : CallMono O P) {Q : List (Id × Ty) → Parts} (htot : T
   have hx : TCVL O P (erase_all (lamTys σ ps)) xs := by
     rw [lamTys, erase_all_erase_all]; exact perL_tcvl hxy
   obtain ⟨v, ⟨m, hm⟩, -⟩ := valuedR_sound (evalOk_of_sound hO) hGT.gt (rich_per hO.toSoundRest hM hGT hN htot hQ) _ _ h0 hag _ _ b _ hv
-    ((EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) hB hV hag (tcva_fn_cloAsk hC)).down hGT.agree) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs)
+    ((EvalLams.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) hB hV hag (tcva_fn_cloAsk hC)).down hGT.agree) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs)
     (ctxV_bind hV hx hbs)
     (.bind hlen hbs fun x hx hxb => hB x (by simp [occurs_free, hx, hxb]))
     knownV_nil fun _ => tenvp_left hE'

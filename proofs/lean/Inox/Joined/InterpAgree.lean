@@ -752,7 +752,7 @@ theorem ev_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionTy
       have hne : eval O₁ P₁ true (n - 1) (.Env tys (append_env bs vs)) b ≠ .OutOfFuel := fun e =>
         h (by rw [apply]; simp [h0, hbs, e])
       obtain ⟨N, hN⟩ := hpred (by omega) GT' hGT' σ _ b _ tys (append_env bs vs) _ _ hb
-        (EvalAdmits.apply hGT' hb hbd hval hag hA')
+        (EvalLams.apply hGT' hb hbd hval hag hA')
         (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ (by simp [erase_all_len, Inox.Typing.param_ids_length',
             Inox.QEquiv.param_types_length]) hbs)
         (ctxV_bind (Ts := erase_all _) hval (by rwa [erase_all_erase_all]) hbs)
@@ -787,7 +787,7 @@ theorem ev_call {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst 
   obtain ⟨hq1, hq2⟩ := hqp
   have hq2 := ebeqs_sound hq2
   obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨-, -, hd, hlt⟩, hok⟩ := hGT.fn hmem hq1
-  have hL := EvalAdmits.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
+  have hL := EvalLams.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
   have hQb := hQ.fn _ _ _ _ _ _ _ hl
   rw [hqe] at hok hlen hL
   obtain ⟨fs, cs, ss, is, is₁, eq, ft, rfl, rfl⟩ := alikeBut_cases h₁

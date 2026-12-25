@@ -109,8 +109,34 @@ theorem interp_deepBy {C : List Param → Expr → Prop} (hD : Inox.BagInput.Int
   rw [hU, hr]
   exact hfo
 
+/-- **Calls of the uninterpreted functions of the input give values of their types that hold closures of
+lambdas of any predicate `C` only**, where these have results of first-order types (`InputRead.unintsFoB`):
+the values are those that the semantics admits, which hold no closure. -/
+theorem evalInterps_lamsBy {C : List Param → Expr → Prop} {O O' : Oracle} (hO : O.SoundRest)
+    (hO' : O'.SoundRest) (hM : CallMono O' R.program) [EvalLams (.admitted O R.program) R.program]
+    [EvalInterps (.admitted O R.program) O' R.program] [CollsOk (.admitted O R.program) O' R.program]
+    (hD : Inox.BagInput.InterpsDeclared R) (hu : R.unintsFoB = true) :
+    EvalInterps (.lamsBy C O R.program) O' R.program where
+  interp {GT} hGT f tps Ts U hg n _ tps0 tenv xs hx htps r hr := by
+    have h := EvalInterps.interp (A := .admitted O R.program) hGT hg
+      (fun _ => tcva_eval_k hO' hM _ _ le_rfl) tps0 tenv (lamsByL_admitted hx) htps hr
+    unfold findInterp findK at hg
+    obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+    have hmem := List.mem_of_find?_eq_some hq
+    have hqp := List.find?_some hq
+    simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+    obtain ⟨-, f', us, ps, pts, r0, body, hl, -, ⟨-, hU⟩, -⟩ := hGT.unint hmem hqp.1
+    rw [← hqe] at h
+    exact tcva_lamsBy hO h (interp_deepBy hD hu hl hU h)
+
 /-- **The lambdas that the query may name by codes are closed** (`LamsClosedBy`), where
 `codedClosedB` holds and the input has no uninterpreted functions, so that its interpretations are none. -/
+/-- **The lambdas that the query may name by codes are closed under the lambdas of their bodies**, and the
+functions have no others (`LamsClosedL`), where `codedClosedB` holds. -/
+theorem lamsClosedL_coded (h : R.codedClosedB = true) : LamsClosedL R.Coded R.program where
+  body hc hm := codedClosed_body h hc hm
+  fn hf hm := codedClosed_fn h hf hm
+
 theorem lamsClosedBy_coded (h : R.codedClosedB = true) (hD : Inox.BagInput.InterpsDeclared R)
     (hu : R.unintTys = []) : LamsClosedBy R.Coded R.program where
   body hc hm := codedClosed_body h hc hm
@@ -124,7 +150,8 @@ theorem lamsClosedBy_coded (h : R.codedClosedB = true) (hD : Inox.BagInput.Inter
 /-- **The results of applications of function values that hold coded closures only, on arguments
 that do, hold coded closures only**, where evaluation keeps these (`EvalAdmits`). -/
 theorem deepBy_apply {O : Oracle} [KeepsAdmitted O R.program]
-    [EvalAdmits (.lamsBy R.Coded O R.program) R.program] (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value}
+    [EvalLams (.lamsBy R.Coded O R.program) R.program] [EvalInterps (.lamsBy R.Coded O R.program) O R.program]
+    (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value}
     (hf : TCV O R.program (.FunctionType Ts U) f) (hdf : DeepBy R.Coded f) {xs : List Value}
     (hx : TCVL O R.program Ts xs) (hdx : ∀ x ∈ xs, DeepBy R.Coded x) {n : Int} {r : Value}
     (hr : apply O R.program true n f xs = .Ok r) : DeepBy R.Coded r :=

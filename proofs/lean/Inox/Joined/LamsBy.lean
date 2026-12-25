@@ -256,27 +256,35 @@ theorem lamsAt_lamsBy {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 �
     cloAsk_lamsBy.2 ⟨h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       lamsBy_admitted (hv x T a hx ha)) hR, hC Δ ps b hm⟩
 
-/-- The lambdas of `C` are closed under the lambdas of their bodies, and the bodies of the functions and of
-the interpretations of the program have lambdas of `C` only. -/
-structure LamsClosedBy (C : List Param → Expr → Prop) (P : Program) : Prop where
+/-- The lambdas of `C` are closed under the lambdas of their bodies, and the bodies of the functions of the
+program have lambdas of `C` only. -/
+structure LamsClosedL (C : List Param → Expr → Prop) (P : Program) : Prop where
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)} {ps qs : List Param}
     {b c : Expr}, C ps b → LamIn P GT σ Γ b Δ qs c → C qs c
   fn : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)} {g nm : Id}
     {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr} {qs : List Param} {c : Expr},
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) → LamIn P GT σ Γ body Δ qs c → C qs c
+
+/-- `LamsClosedL`, and the bodies of the interpretations of the program have lambdas of `C` only. -/
+structure LamsClosedBy (C : List Param → Expr → Prop) (P : Program) : Prop extends LamsClosedL C P where
   interp : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)} {f f' : Id}
     {tps us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {body : Expr} {qs : List Param}
     {c : Expr}, lookup_interpretation (pIs P) f tps = .Ok (.Interpretation f' us ps pts r body) →
       LamIn P GT σ Γ body Δ qs c → C qs c
 
+/-- **Evaluation makes closures of lambdas of `C`** in the bodies of closures and of functions, where these
+are closed (`LamsClosedL`). -/
+theorem evalLams_lamsBy [EvalLams (.admitted O P) P] (hC : LamsClosedL C P) : EvalLams (.lamsBy C O P) P where
+  apply hGT hb hbd hv hag hA := lamsAt_lamsBy (EvalLams.apply hGT hb hbd
+    (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag (cloAsk_lamsBy.1 hA).1) fun _ _ _ hm =>
+      hC.body (cloAsk_lamsBy.1 hA).2 hm
+  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_lamsBy (EvalLams.call hGT q hq g hg _ _ _ _ _ _ hf)
+    fun _ _ _ hm => hC.fn hf hm
+
 /-- **Evaluation makes closures of lambdas of `C`**, where these are closed (`LamsClosedBy`). -/
 theorem evalAdmits_lamsBy [EvalAdmits (.admitted O P) P] (hC : LamsClosedBy C P) :
     EvalAdmits (.lamsBy C O P) P where
-  apply hGT hb hbd hv hag hA := lamsAt_lamsBy (EvalAdmits.apply hGT hb hbd
-    (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag (cloAsk_lamsBy.1 hA).1) fun _ _ _ hm =>
-      hC.body (cloAsk_lamsBy.1 hA).2 hm
-  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_lamsBy (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
-    fun _ _ _ hm => hC.fn hf hm
+  toEvalLams := evalLams_lamsBy hC.toLamsClosedL
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
     lamsOk_lamsBy (EvalAdmits.interp hGT q hq f hf _ _ _ _ _ _ hl) fun _ _ _ hm => hC.interp hl hm
 
