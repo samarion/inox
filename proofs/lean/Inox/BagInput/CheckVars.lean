@@ -257,9 +257,8 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
     have h := hif
     simp only [instsFitCheck, Bool.and_eq_true] at h
     exact h.1.2
-  have hEG : InterpsEncodableG C R0 := fun f _ _ _ _ _ _ _ hx => by
-    rw [unintTParams_nil (fun e he => (unintInterpsCheck_unint hm he).1) f] at hx
-    cases hx
+  have hEG : InterpsEncodableG C R0 := fun f _ _ _ _ _ _ _ hx hT => by
+    exact absurd (unintDeclCheck_spec hud (unintTyAt_mem hT)).1 (unintTParams_ne_nil hx)
   exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hud hat hEG hmc, hud,
     fun _ => instsHold_of_rel (interped_in hud hid hEn),
     fun _ => instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hud hmc hIF)⟩
@@ -329,7 +328,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
-  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco
+  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco (genPast_of_decl hat hud)
   have hG : exactFns C ≠ [] → exactFnsCheck C = true := fun hx => by
     simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
     exact hxl.1.1
@@ -355,7 +354,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk hkS hY
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk hY hW) hW hm hit hP hco hGd) vs' hs1
+        how hel hf hEx hk hY hW) hW hm hit hP hco hGd (genPast_of_decl hat hud)) vs' hs1
 
 end
 
