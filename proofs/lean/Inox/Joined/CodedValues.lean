@@ -114,7 +114,7 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
       rcases hk with ⟨⟨-, hkt⟩, hk⟩ | hk
       · obtain ⟨k1, t1, xs, d, rfl, tx, td, -⟩ := tcv_map tx
         cases a <;> simp only [Own.VK] at h1
-        exact .map hkt.1 (cmpTy_of_ck hD hk)
+        exact .map hkt.1 hkt.2 (cmpTy_of_ck hD hk)
           (fun x a ⟨hx, r⟩ => ih (sizeOf_valOf hs hx) hk (tcv_valOf tx td hx) r) (looks_of h1)
           fun x hx he => ⟨hx, (vk_own codesT_plain).mp (vk_leftD codesT_plain w _ _ _ ((vk_own codesT_plain).mpr h1.1) he.symm)⟩
       · exact .fo hk.2.1 hk.2.2 h1
@@ -194,7 +194,7 @@ theorem argL_keys {P : Program} (hfo : ∀ T, fo T = true → FoTy P (erase T) �
   | RefinementType x U p => exact absurd rfl (h3 _ _ _)
   | SetType U => simp only [argL, Bool.and_eq_true] at h; exact (hfo _ h.1.2).2
   | MapType U V => simp only [argL, Bool.and_eq_true] at h; exact (hfo _ h.1.1.2).2
-  | _ => first | (simp [erase, FoKeysB, foKeys, keyCTy]; done) | simp [argL] at h
+  | _ => simp [erase, FoKeysB, foKeys, keyCTy]
 
 mutual
 /-- Values of the types of `argL` have no function values. -/

@@ -788,7 +788,7 @@ inductive Coded [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → In
       (hR : ∀ a b, R a b → Coded O P cd K CT dt T a b) (h : Pm R xs ys) :
       Coded O P cd K CT dt (.SetType T) (.SetV t xs) (.SetV t' ys)
   | map {A B t u t' u' : Ty} {k : LK} {xs ys : List MapEntry} {d d' : Value}
-      {R : Value → Value → Prop} (hA : keyTy A = true) (hB : CmpP P B)
+      {R : Value → Value → Prop} (hA : keyTy A = true) (hAc : countless A = true) (hB : CmpP P B)
       (hR : ∀ a b, R a b → Coded O P cd K CT dt B a b)
       (h : Looks (fun a b => Own.VK K (codesT O P cd) k a b CT) R xs d ys d')
       (hd : ∀ x, ValOf xs d x → canonD x = canonD d → R x d') :
@@ -939,7 +939,7 @@ theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) 
         obtain ⟨a, ha, he⟩ := c2 b hb
         obtain ⟨x, hx, r1⟩ := h1.2 a ha
         exact ⟨x, hx, H x hx y hy a b r1 hb r2 he⟩
-    | @map A B _ _ _ _ e' ys bs d' δ' R hA hB hR h2 hd2 =>
+    | @map A B _ _ _ _ e' ys bs d' δ' R hA hAc hB hR h2 hd2 =>
       simp only [erase, Ty.MapType.injEq] at hE
       have hKT : FoTy P A := foTy_of_keyTy hA
       obtain ⟨_, _, xs, d, rfl, tx, td, ox, hfo⟩ := val_map tu
@@ -962,7 +962,7 @@ theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) 
         fun h ⟨k, w⟩ hm => (h k w hm).1.1
       have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
         show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
-      refine csame_map hO hKT hB hfo
+      refine csame_map hO hKT (foKeys_map_iff.2 ⟨hAc, by cases A <;> simp_all [keyTy, foKeys, keyCTy]⟩) hB hfo
         (cls_of_prims (fun e he => keyTy_prim hA (kf tx e he)) (ho ox.1))
         (cls_of_prims (fun e he => keyTy_prim hA (kf ty e he)) (ho oy.1))
         (kf tx) (kf ty) (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
