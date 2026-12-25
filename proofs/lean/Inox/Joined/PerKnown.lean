@@ -923,7 +923,7 @@ theorem perOkN_set {n : Nat} {T : Ty} (hnf : foTy (pSs P) (foSorts (pCs P) (pSs 
     (hpT : perTy P T = true) (hT : PerOkN O P n T) : PerOkN O P (n + 1) (.SetType T) := by
   have hf : ¬foI P (.SetType T) := fun h => by
     have h := h.1
-    simp only [FoTy, foTy, hnf, Bool.false_eq_true] at h
+    simp only [foTy, hnf, Bool.false_eq_true] at h
   have hp : perTy P (.SetType T) = true := by simp only [perTy, hpT, Bool.or_true]
   have mem : ∀ {t : Ty} {xs : List Value} {x : Value}, x ∈ xs → sizeOf (Value.SetV t xs) < n + 1 →
       sizeOf x < n := fun hx hs => by

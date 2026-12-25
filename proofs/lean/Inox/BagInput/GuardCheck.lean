@@ -106,7 +106,7 @@ def guardCheckCore (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
       (match erase B with | .BagType _ => false | _ => true) &&
       (fvE p).all (fun z => z == y || (refParams T).contains z) &&
       (fvE p').all (fun z => z == y || (refParams T).contains z) &&
-      !anyE isQ (fun _ => false) p && !anyE isLam (fun _ => false) p &&
+      !anyE isQ (fun _ => false) p && !anyE Encoded.isLam (fun _ => false) p &&
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
         ((y, k) :: (refParams T).zip ks) p p' .bool false &&
       (encTys C.names (erase_all (paramTysOf T))).all (declared_type Re.sorts) &&
@@ -390,7 +390,7 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
       argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
       (∀ t, erase B ≠ .BagType t) ∧
       (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
-      anyE isQ (fun _ => false) p = false ∧ anyE isLam (fun _ => false) p = false ∧
+      anyE isQ (fun _ => false) p = false ∧ anyE Encoded.isLam (fun _ => false) p = false ∧
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
         ((y, k) :: (refParams T).zip ks) p p' .bool false = true ∧
       (∀ t ∈ encTys C.names (erase_all (paramTysOf T)), declared_type Re.sorts t = true) ∧
@@ -453,7 +453,7 @@ theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCh
       argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
       (∀ t, erase B ≠ .BagType t) ∧
       (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
-      anyE isQ (fun _ => false) p = false ∧ anyE isLam (fun _ => false) p = false ∧
+      anyE isQ (fun _ => false) p = false ∧ anyE Encoded.isLam (fun _ => false) p = false ∧
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
         ((y, k) :: (refParams T).zip ks) p p' .bool false = true ∧
       (∀ t ∈ encTys C.names (erase_all (paramTysOf T)), declared_type Re.sorts t = true) ∧

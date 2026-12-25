@@ -1042,7 +1042,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
   | some js, some (xs, ps, body, body') => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
     | some (ks, k), some c =>
       xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
-        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body ||
+        (C.sig.cmpArgs.isEmpty || !anyE Encoded.isLam (fun _ => false) body ||
           encodesCheck C.names (lamSig C xs (!polyPlain C d.1) c.types) c.types (kindOf C.kinds C.sig c)
             (C.sig.total.contains (d.1, js)) (ps.zip ks) body body' k (C.sig.flat.contains (d.1, js)) &&
             C.sig.cmpArgs.all (argKindsOk C))) &&

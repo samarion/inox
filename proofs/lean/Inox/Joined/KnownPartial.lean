@@ -206,7 +206,7 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) (M : Nat)
       · exact kn h
       · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
         by_cases hfo : FoTy P (.MapType K V)
-        · exact .fo hfo
+        · exact .fo hfo (FoKeys.of_foKeys hkc)
         · exact .map hKfo (FoKeys.of_foKeys hkc) (.inr (cmpTy_of_cmpK hc)) hfo
             (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo (FoKeys.of_foKeys hkc).mapK hx hA.choose_spec κ)
             (.inr ⟨hv, by simpa only [fdR, fnD] using hM⟩)
