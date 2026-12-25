@@ -398,7 +398,7 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r :
     rw [(nameLams_program ds R).2] at ht
     exact hRes on ht is) h (nameLams_len ds R)
   intro is hit hS hIP
-  refine no_solution_nameLams hO hRsp hTW ds hd le_rfl hL is ⟨hit, hS⟩ ?_
+  refine no_solution_nameLams hO hEC hRsp hTW ds hd le_rfl hL is ⟨hit, hS⟩ ?_
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.nameLams ds with interps := is })
     ((genericB_interps _ _).trans (linkedWhy_generic h)) (by
       exact nameLams_sigsFit ds hS)
@@ -619,7 +619,7 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp :
   have hT := hTW (InputRead.program { R0 with interps := is })
   have : InterpsOk O { R0 with interps := is } := ⟨hit, hfit⟩
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO hRsp hT
+  · exact no_input_solution_of_false hO hEC hRsp hT
       (R := { R0 with interps := is }) (stepGt_sub hO hT) hT.admitsConsts (arm_isSome h)
   · exact no_input_solution_of_ext hO hEC hRsp hT
       (R := { R0 with interps := is }) (stepGt_sub hO hT) hT.admitsConsts (arm_isSome h)

@@ -34,7 +34,7 @@ public import Inox.Joined.ConstSelect
 public import Inox.TypedTerms.PredCalls
 public import Inox.Justified
 public import Inox.Certify.Cover
-public import Inox.Certify.LamTab
+public import Inox.Certify.LamEta
 public import Inox.Certify.RealConsts
 public import Inox.Certify.Witnesses
 public import Inox.Certify.CodeArgs
@@ -1863,7 +1863,7 @@ clauses that the calls `J`, which have values, don't fail (`calledClauses`), as 
 don't either. -/
 def lamsOf (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     List SmtTerm :=
-  let E := lamEqOf R r L C
+  let E := lamEqOf R r L C ++ etaClauses R r L (lamNamesIn R r L C)
   if E.isEmpty then [] else calledClauses (dataOf r) (failPairsOf (sigsR r) L.nf) J ++ E
 
 /-- What the tag checks know of the program of the link: its clauses about the typings of terms are those
@@ -2038,7 +2038,7 @@ def plainX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
         (F ++ (selClauses r ++ (witClausesW R r L ++ witTClauses R r L ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
-      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L))))))
+      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ etaClauses R r L (lamNames R r L)))))))
 
 /-- The clauses that hold in the intended models: `plainX`, with the failures that the facts say can't occur, and
 those that these go through, where they follow one level at a time (`Inox.Rules.failLevels`) from these clauses, the
@@ -2059,7 +2059,8 @@ theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermStep
 theorem lamsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) : lamsOf { R with interps := is } r L J = lamsOf R r L J := by
   funext C
-  simp only [lamsOf, lamEqOf_interps]
+  have hn : lamNamesIn { R with interps := is } r L C = lamNamesIn R r L C := rfl
+  simp only [lamsOf, lamEqOf_interps, etaClauses_interps, hn]
 
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
@@ -2072,7 +2073,7 @@ theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
   have hn : lamNames { R with interps := is } r L = lamNames R r L := rfl
-  simp only [intendedX, plainX, hn, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
+  simp only [intendedX, plainX, hn, etaClauses_interps, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
     linkVals_interps, typsXD_interps, knownBuild_interps, witClausesW_interps, witTClauses, witTOk_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps, lamEqX_interps]
 
@@ -2245,7 +2246,7 @@ def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
       ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++
           if zs.isEmpty then [] else cmpClauses (A ++ F))) ++
-        (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L))))))
+        (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ etaClauses R r L (lamNames R r L)))))))
 
 /-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate. -/
 def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
@@ -2553,7 +2554,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
         (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
           q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
-        (∀ C, Inox.Rules.LamsEq (lamNamesOf R r L C) (namePairs R r L) M) ∧
+        (∀ C, Inox.Rules.LamsEq (lamNamesOf R r L C) (namePairs R r L) M ∧ EtasEq R r L (lamNamesOf R r L C) M) ∧
         ∀ q ∈ lamFailsOf false R r L, Inox.Rules.LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
           (linkProgram R r L) (dataOf r) (sigsR r) q M) →
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -2720,7 +2721,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1,
       fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP
         (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1,
-      lamNames_eq hO hEC hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1,
+      fun C => ⟨lamNames_eq hO hEC hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C,
+        lamNames_eta hO hEC hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C⟩,
       lamFailsOf_ok hO hRsp hTW hLams hinst hty hS_sig hP hFl hbs hEnv hw
         hM.1.1 hM.1.2.1⟩)
     (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW (fun on => (PerLink.res (L := L) on).told) hTr.interps
@@ -2795,7 +2797,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
         (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
           q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
-        (∀ C, Inox.Rules.LamsEq (lamNamesOf R r L C) (namePairs R r L) M) ∧
+        (∀ C, Inox.Rules.LamsEq (lamNamesOf R r L C) (namePairs R r L) M ∧ EtasEq R r L (lamNamesOf R r L C) M) ∧
         ∀ q ∈ lamFailsOf false R r L, Inox.Rules.LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
           (linkProgram R r L) (dataOf r) (sigsR r) q M) →
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -3086,7 +3088,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         rcases List.mem_append.mp hc with hc | hc
         · exact calledClauses_ok hty hS_sig hsat.1 hM.1.1
             (failPairsOf_ok fun p hp => (hTr.fails p hp).2) (hVal M hM hsat) c hc
-        · exact lamEqOf_hold hty hsat.1 ((hLam M hM hsat.1).2.2.1 C) c hc⟩
+        · have h := (hLam M hM hsat.1).2.2.1 C
+          rcases List.mem_append.mp hc with hc | hc
+          · exact lamEqOf_hold hty hsat.1 h.1 c hc
+          · exact etaClauses_hold hty hsat.1 (fun n hn => h.2 n (List.mem_append_right _ hn)) c hc⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
   have hCl := codeFailCall_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf
@@ -3133,9 +3138,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         rcases List.mem_append.mp hc with hc | hc
         · exact dfltClauses_ok hO hRsp hTW hty hsrc hS_sig hP hTysG hTr hsat hM.1 hdf
             (hVls M hM hsat.1) hJ (ctorInj_link hlink) hgs c hc
-        · exact lamEqCalls_hold hty hsat (fun c h => Inox.Rules.lamEqClauses_hold hty hsat.1 (fun q1 h1 q2 h2 =>
-              hLq [] q1 (List.mem_append_left _ h1) q2 (List.mem_append_left _ h2)) c
-            (List.mem_eraseDups.mp h))
+        · exact lamEqCalls_hold hty hsat (fun c h => (List.mem_append.mp h).elim
+              (fun h => Inox.Rules.lamEqClauses_hold hty hsat.1 (fun q1 h1 q2 h2 =>
+                (hLq []).1 q1 (List.mem_append_left _ h1) q2 (List.mem_append_left _ h2)) c
+                (List.mem_eraseDups.mp h))
+              (etaClauses_hold hty hsat.1 (fun n hn => (hLq []).2 n (List.mem_append_left _ hn)) c))
             (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hctx hsat.1) c hc
       unfold witInsts at hc
       simp only at hc

@@ -1432,7 +1432,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      obtain ⟨n2, hn2⟩ := finalOf_refines hO hRsp R hTW (stepGt_sub hO hTW) e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
+      obtain ⟨n2, hn2⟩ := finalOf_refines hO hEC hRsp R hTW (stepGt_sub hO hTW) e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
       rw [← hfe]
       exact inlineCalls_truth hO hRsp hTW _ hn2
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)

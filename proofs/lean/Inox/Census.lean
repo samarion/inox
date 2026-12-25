@@ -614,7 +614,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       let rec go (n : Nat) (e : Expr) : List Inox.Simplified.Step → Option String
         | [] => none
         | s :: ss =>
-          match Inox.Joined.stepXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts e s with
+          match Inox.Joined.stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts e s with
           | some e' => go (n + 1) e' ss
           | none => some s!"step {n} of {n + ss.length + 1}, {s.rule} at {s.pos}, doesn't hold: {ppE 8 s.result}\n    in {ppE 14 e}"
       go 0 q ss

@@ -137,6 +137,11 @@ asked is not proved.
   functions are total, one of the two applications can't fail alone. Where the certificate doesn't have the
   body of the solver's lambda, the link gives the variable of such an argument any value of its type
   (`codeArgWits`), and the facts about what it returns aren't covered either.
+- **Functions that fail at different arguments, where the program doesn't compare functions.** Without function
+  equality, the solver assumes of two function values that aren't of one code that they differ at an argument where
+  neither fails. Under partial functions this doesn't hold in the semantics of `x => x` and
+  `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where the two functions have one
+  code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)).
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

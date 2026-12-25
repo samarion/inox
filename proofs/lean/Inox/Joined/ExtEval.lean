@@ -4,11 +4,10 @@ module
 public import Inox.InputNormData
 public import Inox.Joined.AnswerAsm
 public import Inox.Joined.Evaluates
-public import Inox.Joined.ExtTy
+public import Inox.Joined.ExtCanon
 public import Inox.Joined.Held
 public import Inox.Joined.Never
 public import Inox.Joined.StepCtx
-public import Inox.Joined.ExtKinds
 public import Inox.Steps.Drop
 public import Inox.Steps.RenameLam
 public import Inox.Quotient.ValueEq

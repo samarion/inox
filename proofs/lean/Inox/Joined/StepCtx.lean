@@ -549,24 +549,24 @@ def stepBody (K : List (Id × Ty) → List Fact → List Nat → Expr → Option
 
 /-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term, or of the operands
 of an extensional equality (`stepOperand`), under the connectives, the quantifiers and the lets of `e`, or one that keeps the truth of a proposition there
-(`truthCheck`, with the checks for total functions where `tot` says that they are, and `propCheck`,
-also with the values of the lets in their places, `inlineProp`). Where the instances of quantifiers
+(`truthCheck`, with the checks for total functions where `tot` says that they are, `propCheck`,
+and `ev`, which gives the proposition after a step at a position of it, also with the values of the lets in their places, `inlineProp`). Where the instances of quantifiers
 that get stuck don't count, the step in the body of a quantifier keeps those that do, unless there are
 none. The propositions that such a body assumes are rewritten in the same way, `n` deep. -/
-def stepK (gt : Expr → List (Callee × List Ty × List Ty × Ty))
+def stepK (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr)
     (fns : List FunDef) (tot : Bool) (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact)
     (p : List Nat) (e : Expr) : Option Expr :=
   rewriteH (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt)
     (fun Fs t => if Inox.Steps.truthCheck tot s.rule Fs t s.result then some s.result else none)
-    (fun Γ Fs p e => ((stepArg cs ss gt fns s false Γ Fs p e).or (stepOperand cs ss fns s Fs p e)).or
-      (if p.isEmpty && (let GT := gt (.Tuple [e, s.result])
-          propCheck cs ss GT fns Γ Fs e s.result ||
-            propCheck cs ss GT fns Γ Fs (inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss))
-              (stepLetCtx cs ss gt) Γ Fs e) s.result)
-        then some s.result else none))
+    (fun Γ Fs p e =>
+      let inl := fun (_ : Unit) => inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt) Γ Fs e
+      (((stepArg cs ss gt fns s false Γ Fs p e).or (stepOperand cs ss fns s Fs p e)).or
+        (if p.isEmpty && (let ok := propCheck cs ss (gt (.Tuple [e, s.result])) fns Γ Fs; ok e s.result || ok (inl ()) s.result)
+          then some s.result else none)).or
+        ((ev Γ { s with pos := p } e).or (if p.isEmpty then ev Γ { s with pos := p } (inl ()) else none)))
     (stepBody (match n with
         | 0 => fun _ _ _ _ => none
-        | n + 1 => stepK gt fns tot s n)
+        | n + 1 => stepK gt ev fns tot s n)
       fun Γ Fs B p e => stepArg cs ss gt fns s (!(tot || unstuck cs ss gt fns Γ B e)) Γ Fs p e) Γ Fs p e
 
 /-- `e` with the result of the step `s` at its position. -/
@@ -578,11 +578,11 @@ def stepPut (gt : Expr → List (Callee × List Ty × List Ty × Ty))
 
 /-- `e` after the step `s0`: by the checks at its position (`stepK`), or where the constraints before
 and after it match (`matchCheck`), whatever the types of their terms. -/
-def stepC (gt : Expr → List (Callee × List Ty × List Ty × Ty))
+def stepC (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr)
     (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr)
     (s0 : Step) : Option Expr :=
   let s := renameStep e s0
-  (stepK cs ss gt fns tot s 10 Γ Fs s.pos e).or ((stepPut cs ss gt Γ e s).filter (matchCheck fns e))
+  (stepK cs ss gt ev fns tot s 10 Γ Fs s.pos e).or ((stepPut cs ss gt Γ e s).filter (matchCheck fns e))
 
 end
 
@@ -1336,9 +1336,10 @@ decreasing_by (subst_vars; exact Nat.lt_succ_self _)
 include hO in
 /-- The step holds and fails where the constraint does. -/
 theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+    {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
     (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact) (p : List Nat) (e e' : Expr)
-    (h : stepK (pCs P) (pSs P) gt (progFuns P) tot s n Γ Fs p e = some e') :
+    (h : stepK (pCs P) (pSs P) gt ev (progFuns P) tot s n Γ Fs p e = some e') :
     RefinesH O P (CtxH O P Γ) Fs e e' := by
   unfold stepK at h
   refine rewriteH_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW.toAnswered) (parCtx_hold hO hTW.toAnswered)
@@ -1349,22 +1350,31 @@ theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
     (fun Γ Fs p t t' h => by
       rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
       · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-        · exact refinesH_of_follows (S := fun _ => _) fun _ env hH => stepArg_follows hO hG h hH
-        · exact stepOperand_refines hO hTW.toAnswered h
-      · split at h
-        · next hc =>
-          cases h
-          simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
-          rcases hc.2 with hc | hc
-          · exact propCheck_refines hO hTW hR (hG _) hc
-          · exact refinesH_trans hO (inlineProp_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW.toAnswered)
-              (parCtx_hold hO hTW.toAnswered) (stepLetCtx_hold hO hG) Γ Fs t)
-              (propCheck_refines hO hTW hR (hG _) hc)
-        · cases h)
+        · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+          · exact refinesH_of_follows (S := fun _ => _) fun _ env hH => stepArg_follows hO hG h hH
+          · exact stepOperand_refines hO hTW.toAnswered h
+        · split at h
+          · next hc =>
+            cases h
+            simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
+            have ok := fun u hu => propCheck_refines (Γ := Γ) (Fs := Fs) (t := u) (t' := s.result) hO hTW hR
+              (hG (.Tuple [t, s.result])) hu
+            rcases hc.2 with hc | hc
+            · exact ok _ hc
+            · exact refinesH_trans hO (inlineProp_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW.toAnswered)
+                (parCtx_hold hO hTW.toAnswered) (stepLetCtx_hold hO hG) Γ Fs t) (ok _ hc)
+          · cases h
+      · have inl := inlineProp_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW.toAnswered)
+          (parCtx_hold hO hTW.toAnswered) (stepLetCtx_hold hO hG) Γ Fs t
+        rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+        · exact hEv _ _ _ _ h Fs
+        · split at h
+          · exact refinesH_trans hO inl (hEv _ _ _ _ h Fs)
+          · cases h)
     (stepBody_refines hO (fun Γ Fs p t t' h => ?_) fun Γ Fs B p t t' h => ?_) Γ Fs _ e e' h
   · cases n with
     | zero => cases h
-    | succ n => exact stepK_refines hTW hR hG ht s n Γ Fs p t t' h
+    | succ n => exact stepK_refines hTW hR hEv hG ht s n Γ Fs p t t' h
   -- the instances that get stuck are kept, or there are none
   have hf : ∀ fuel env, CtxH O P Γ env → (∀ f ∈ Fs, f.Holds O P fuel env) →
       Follows O P (partialFns P = true ∧ BoundIn B env) env t t' := fun fuel env hH hF => by
@@ -1385,12 +1395,13 @@ theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
 include hO in
 /-- The step holds and fails where the constraint does. -/
 theorem stepC_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+    {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) (e' : Expr)
-    (h : stepC (pCs P) (pSs P) gt (progFuns P) tot Γ Fs e s0 = some e') :
+    (h : stepC (pCs P) (pSs P) gt ev (progFuns P) tot Γ Fs e s0 = some e') :
     RefinesH O P (CtxH O P Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-  · exact stepK_refines hO hTW hR hG ht _ _ Γ Fs _ e e' h
+  · exact stepK_refines hO hTW hR hEv hG ht _ _ Γ Fs _ e e' h
   · intro fuel env r _ ⟨vars, he, _⟩ hr
     subst he
     have hm := (Option.filter_eq_some_iff.1 h).2
@@ -1404,35 +1415,35 @@ end
 /-- `e` after the step `s0`, if it holds, by `LamBodies.stepXL` or inside of the arguments of calls
 (`stepC`), where the variables of `Γ` have values of their types and the facts `Fs` hold. -/
 def stepXC1 (cs : List Constructor) (ss : List ADTSort)
-    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (fe tot : Bool)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   (Inox.LamBodies.stepXL cs ss fns fe Fs e s0).or
-    (stepC cs ss gt fns tot Γ Fs e s0)
+    (stepC cs ss gt ev fns tot Γ Fs e s0)
 
 /-- `stepXC1`, where the step holds as it is or with the names of `e` for the parameters of its
 lambdas (`ownStep`). -/
 def stepXC (cs : List Constructor) (ss : List ADTSort)
-    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (fe tot : Bool)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  (stepXC1 cs ss gt fns fe tot Γ Fs e s0).or
-    ((ownStep e s0).bind (stepXC1 cs ss gt fns fe tot Γ Fs e))
+  (stepXC1 cs ss gt ev fns fe tot Γ Fs e s0).or
+    ((ownStep e s0).bind (stepXC1 cs ss gt ev fns fe tot Γ Fs e))
 
 /-- `e` after the steps, if each of them holds (`stepXC`). -/
 def stepsApplyXC (cs : List Constructor) (ss : List ADTSort)
-    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (fe tot : Bool)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) : List Step → Expr → Option Expr
   | [], e => some e
   | s0 :: steps, e =>
-    (stepXC cs ss gt fns fe tot Γ Fs e s0).bind (stepsApplyXC cs ss gt fns fe tot Γ Fs steps)
+    (stepXC cs ss gt ev fns fe tot Γ Fs e s0).bind (stepsApplyXC cs ss gt ev fns fe tot Γ Fs steps)
 
 /-- `e` after the steps that hold (`stepXC`), each where those before it that hold have been
 taken. -/
 def stepsPartialXC (cs : List Constructor) (ss : List ADTSort)
-    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (fe tot : Bool)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) : List Step → Expr → Expr
   | [], e => e
-  | s0 :: steps, e => stepsPartialXC cs ss gt fns fe tot Γ Fs steps
-      ((stepXC cs ss gt fns fe tot Γ Fs e s0).getD e)
+  | s0 :: steps, e => stepsPartialXC cs ss gt ev fns fe tot Γ Fs steps
+      ((stepXC cs ss gt ev fns fe tot Γ Fs e s0).getD e)
 
 section
 variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
@@ -1441,42 +1452,43 @@ variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.
   (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)
   (ht : tot = true → partialFns P = false)
   {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+  {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
   (Γ : List (Id × Ty)) (Fs : List Fact)
-include hO hTW hR hP hfe hfe' ht hG
+include hO hTW hR hP hfe hfe' ht hG hEv
 
 theorem stepXC1_refines (e : Expr) (s0 : Step) (e1 : Expr)
-    (h : stepXC1 cs ss gt fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
+    (h : stepXC1 cs ss gt ev fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact refinesH_of (Inox.LamBodies.stepXL_refines hO hR hTW hP hfe hfe' Fs s0 e e1 h)
   · subst hP
-    exact stepC_refines hO hTW hR hG ht Γ Fs e s0 e1 h
+    exact stepC_refines hO hTW hR hEv hG ht Γ Fs e s0 e1 h
 
 theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
-    (h : stepXC cs ss gt fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
+    (h : stepXC cs ss gt ev fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-  · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG Γ Fs e s0 e1 h
+  · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
   · obtain ⟨s, _, h⟩ := Option.bind_eq_some_iff.mp h
-    exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG Γ Fs e s e1 h
+    exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e1 h
 
 theorem stepsApplyXC_refines : ∀ (steps : List Step) (e e' : Expr),
-    stepsApplyXC cs ss gt fns fe tot Γ Fs steps e = some e' → RefinesH O P (CtxH O P Γ) Fs e e'
+    stepsApplyXC cs ss gt ev fns fe tot Γ Fs steps e = some e' → RefinesH O P (CtxH O P Γ) Fs e e'
   | [], e, e', h => by
     simp only [stepsApplyXC, Option.some.injEq] at h; subst h; exact refinesH_of refinesT_refl
   | s0 :: steps, e, e', h => by
     simp only [stepsApplyXC] at h
     obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    exact refinesH_trans hO (stepXC_refines hO hTW hR hP hfe hfe' ht hG Γ Fs e s0 e1 h1)
+    exact refinesH_trans hO (stepXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h1)
       (stepsApplyXC_refines steps e1 e' h2)
 
 theorem stepsPartialXC_refines : ∀ (steps : List Step) (e : Expr),
-    RefinesH O P (CtxH O P Γ) Fs e (stepsPartialXC cs ss gt fns fe tot Γ Fs steps e)
+    RefinesH O P (CtxH O P Γ) Fs e (stepsPartialXC cs ss gt ev fns fe tot Γ Fs steps e)
   | [], _ => refinesH_of refinesT_refl
   | s0 :: steps, e => by
     simp only [stepsPartialXC]
     refine refinesH_trans hO ?_ (stepsPartialXC_refines steps _)
-    cases h : stepXC cs ss gt fns fe tot Γ Fs e s0 with
+    cases h : stepXC cs ss gt ev fns fe tot Γ Fs e s0 with
     | none => exact refinesH_of refinesT_refl
-    | some e1 => exact stepXC_refines hO hTW hR hP hfe hfe' ht hG Γ Fs e s0 e1 h
+    | some e1 => exact stepXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
 
 end
 
