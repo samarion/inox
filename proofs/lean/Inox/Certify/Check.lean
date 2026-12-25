@@ -184,7 +184,7 @@ def keptMarks (R : InputRead) (r : TermSteps) (L : Link) : List Equation × List
   let S := sigsR r
   (r.equations.map fun e => { e with safe := e.safe && safeCheck D S e },
     (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
-      s.safe && safeFree r L s b (L.neverStuck R)).map (·.1.name))
+      s.safe && safeFree r L s b (fun g => L.quots.isSome && L.neverStuck R g)).map (·.1.name))
 
 read_once keptMarks
 
@@ -210,11 +210,12 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input, and its class functions and dispatchers of total functions where it has quotients. The bodies of the functions read the calls of its predicates as
+that the link lowers from the input, and its class functions and dispatchers of total functions where it has quotients. Those of
+the equations that are `answered` aren't marked where it has none. The bodies of the functions read the calls of its predicates as
 propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
-  let equations := r.equations.map fun e => { e with safe := true, props }
+  let equations := r.equations.map fun e => { e with safe := L.quots.isSome || !e.answered, props }
   let fs := (freeSigs r).map (·.name)
   let safe := if L.quots.isSome then fs.filter fun g => L.neverStuck R g || !L.answers g else fs
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
