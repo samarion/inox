@@ -6,6 +6,7 @@ public import Inox.Lowered.Mk
 public import Inox.Countless
 public import Inox.ExprEq
 public import Inox.NormalForm
+public import Inox.NormalFormK
 public import Inox.InstSubst
 public import Inox.InProgram
 public import Inox.FSound
@@ -891,6 +892,11 @@ noncomputable def clsVal (d : Value) (C : List MapEntry) : Value := C.head?.elim
 
 /-- What a lookup of the key `a` finds in the entries `es`, or `d`. -/
 noncomputable def mget (es : List MapEntry) (d a : Value) : Value := clsVal d (keyCls (canonD a) es)
+
+/-- What a lookup of the key `a` finds in the entries `es`, or `d`, where keys are compared by the
+normal form `canonK`, which compares maps over Booleans and bit-vectors by their tables. -/
+noncomputable def mgetK (es : List MapEntry) (d a : Value) : Value :=
+  clsVal d (keyCls (canonK a) es canonK)
 
 theorem mem_keyCls {v : Value} {l : List MapEntry} {e : MapEntry} :
     e ∈ keyCls v l nf ↔ e ∈ l ∧ nf (entryKey e) = v := by
@@ -2164,12 +2170,53 @@ def LookRel (Rk Rw : Value → Value → Prop) (xs : List MapEntry) (d : Value) 
   (∀ a' ∈ entryKeys xs', ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
   ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
 
+/-- The entries `xs` with the default `d` have the lookups of the table `xs'` with the default `d'`,
+over the keys `L` of a finite type, where keys are related by `Rk` and values by `Rw`: each key of
+`L` is related to a key that finds a related value in `xs`, and each key of `xs` is related to one of
+`L`. The default of the table is not related: the semantics never looks it up, as the keys of the
+table cover their type (`keys_cover`). -/
+def TabRel (Rk Rw : Value → Value → Prop) (L : List Value) (xs : List MapEntry) (d : Value)
+    (xs' : List MapEntry) (d' : Value) : Prop :=
+  (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
+  ∀ a ∈ entryKeys xs, ∃ a' ∈ L, Rk a a'
+
+/-- The relation of the lookups of maps whose lowered keys are of the type `A'`: key by key over the
+whole type where it is a type of Booleans or bit-vectors (`finTag`, `TabRel`), and otherwise by the
+keys that the maps list and their defaults (`LookRel`). -/
+def MapLooks (Rk Rw : Value → Value → Prop) (A' : Ty) (xs : List MapEntry) (d : Value)
+    (xs' : List MapEntry) (d' : Value) : Prop :=
+  if finTag (erase A') = true then TabRel Rk Rw (tagKeys (erase A')) xs d xs' d'
+  else LookRel Rk Rw xs d xs' d'
+
+theorem mapLooks_inf {Rk Rw : Value → Value → Prop} {A' : Ty} (h : finTag (erase A') = false)
+    {xs xs' : List MapEntry} {d d' : Value} :
+    MapLooks Rk Rw A' xs d xs' d' ↔ LookRel Rk Rw xs d xs' d' := by
+  simp only [MapLooks, h, Bool.false_eq_true, ite_false]
+
+theorem mapLooks_fin {Rk Rw : Value → Value → Prop} {A' : Ty} (h : finTag (erase A') = true)
+    {xs xs' : List MapEntry} {d d' : Value} :
+    MapLooks Rk Rw A' xs d xs' d' ↔ TabRel Rk Rw (tagKeys (erase A')) xs d xs' d' := by
+  simp only [MapLooks, h, ite_true]
+
+theorem tabRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
+    (hw : ∀ a b, Rw a b → Rw' a b) {L : List Value} {xs xs' : List MapEntry} {d d' : Value}
+    (h : TabRel Rk Rw L xs d xs' d') : TabRel Rk' Rw' L xs d xs' d' :=
+  ⟨fun a' ha => let ⟨a, hf, h1, h2⟩ := h.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
+    fun a ha => let ⟨a', hm, h1⟩ := h.2 a ha; ⟨a', hm, hk _ _ h1⟩⟩
+
 theorem lookRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
     (hw : ∀ a b, Rw a b → Rw' a b) {xs xs' : List MapEntry} {d d' : Value}
     (h : LookRel Rk Rw xs d xs' d') : LookRel Rk' Rw' xs d xs' d' :=
   ⟨hw _ _ h.1, fun a ha hn => let ⟨a', h1, h2⟩ := h.2.1 a ha hn; ⟨a', hk _ _ h1, hw _ _ h2⟩,
     fun a' ha => let ⟨a, hf, h1, h2⟩ := h.2.2.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
     fun a' b' he => let ⟨b, h2⟩ := h.2.2.2 a' b' he; ⟨b, hw _ _ h2⟩⟩
+
+theorem mapLooks_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
+    (hw : ∀ a b, Rw a b → Rw' a b) {A' : Ty} {xs xs' : List MapEntry} {d d' : Value}
+    (h : MapLooks Rk Rw A' xs d xs' d') : MapLooks Rk' Rw' A' xs d xs' d' := by
+  cases hf : finTag (erase A')
+  · rw [mapLooks_inf hf] at h ⊢; exact lookRel_mono hk hw h
+  · rw [mapLooks_fin hf] at h ⊢; exact tabRel_mono hk hw h
 
 /-- The kinds of datatypes, sets and maps, whose values `.any` relates as at their kinds. -/
 def LK.coll : LK → Bool
