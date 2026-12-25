@@ -399,6 +399,50 @@ theorem r_refl {Rep : Id → List Ty → Value → Prop} (hO : O.Sound) (hL : La
     (h : HasE O P T v) (hk : okT E W T) : R D O P Rep Te (stT E T) v v :=
   (r_near hO hL hS hC hW hF hFT hQ hR.classes h (fun _ _ => trivial) hk).self
 
+/-- `quotientAssumption_of_classes`, where the solver reads any choice `ch` of the members of the
+classes of the representations of `Rep`. -/
+theorem quotientAssumption_of_classes_at {P0 : Program} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
+    {qs : List Expr} {ch : Value → Value} (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
+      Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
+        .Ok (.BoolV true))
+    {F I : Value → Prop} (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te I)
+    (hA : ¬ HasQuotients P → (A = fun _ => none) ∧ F = fun _ => False)
+    (h : HasQuotients P → Checked D O P Rep Te A F)
+    (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
+    (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
+    D.FT c θ = some (stA E ts))
+    (hTe : ∀ a b, Te a b → SameTys O a b)
+    (hN : ∀ c θ Ts, D.FT c θ = some Ts → ∀ T ∈ Ts, T.Plain) (hCap : ∀ T, D.Cap T → T.Plain)
+    (hB : ∀ f θ, A f = some θ → ∃ g tparams params ptypes r body U,
+      lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) ∧
+        tparams.length = θ.length ∧
+        (∀ t ∈ erase_all (resolveA (bind_types tparams θ []) ptypes), okT E W t) ∧
+        D.Body f (bind_types tparams θ [])
+          (stA E (erase_all (resolveA (bind_types tparams θ []) ptypes))) U ∧ U.Plain)
+    (hv : ∀ t ∈ vars.map Prod.snd, okT E W (erase (resolveT [] t)))
+    (hq : ∀ q ∈ qs, ∃ T : ST, T.Truthy ∧ J D O P []
+      ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T)
+    (hch : HasQuotients P → Choice O P D.F Rep ch) :
+    QuotientAssumption Rep O P (fieldShapes P) A vars qs F I (ch := ch) := by
+  by_cases hQ : HasQuotients P
+  case neg => rw [(hA hQ).1, (hA hQ).2]; exact assumption_of_noEq hQ
+  have hch := hch hQ
+  refine ⟨hL.glaws hO, fun c f tps x y hc _ hx hy => hL.boolEqvs hO c f tps x y hc hx hy,
+    fun c f tps x y hc hx hy e => .inl (hE c f tps x y hc hx hy e), ?_, ?_⟩
+  · refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
+    obtain ⟨g, tparams, params, ptypes, r, body, U, h1, h2, h3, h4, h5⟩ := hB f θ hf
+    refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht hI => ?_⟩
+    cases P with
+    | Program fs cs ss is eqm ft =>
+    obtain ⟨g', tparams', params', ptypes', r', body', bs, e1, -, e2⟩ := ht
+    simp only [funs] at h1
+    rw [h1] at e1; cases e1
+    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2 hI
+  · exact readsChosen_of hO hL (h hQ) hch
+      (fun vs bs _ ht hI => rl_near_vars hO hL hS hC hW hF hFT hQ hR hT hv ht hI) hq
+
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the
 check of its bodies and constraints and the discipline of its function values, up to equivalent
 code where this has equivalent results. -/
@@ -426,25 +470,8 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
     (hq : ∀ q ∈ qs, ∃ T : ST, T.Truthy ∧ J D O P []
       ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T) :
     QuotientAssumption Rep O P (fieldShapes P) A vars qs F I := by
-  by_cases hQ : HasQuotients P
-  case neg => rw [(hA hQ).1, (hA hQ).2]; exact assumption_of_noEq hQ
-  have hch : Choice O P D.F Rep (least O P (fieldShapes P) Rep) := by
-    rw [hF]; exact choice_least hO hL
-  refine ⟨hL.glaws hO, fun c f tps x y hc _ hx hy => hL.boolEqvs hO c f tps x y hc hx hy,
-    fun c f tps x y hc hx hy e => .inl (hE c f tps x y hc hx hy e), ?_, ?_⟩
-  · rw [leastX_eq_least hO hL]
-    refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
-    obtain ⟨g, tparams, params, ptypes, r, body, U, h1, h2, h3, h4, h5⟩ := hB f θ hf
-    refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht hI => ?_⟩
-    cases P with
-    | Program fs cs ss is eqm ft =>
-    obtain ⟨g', tparams', params', ptypes', r', body', bs, e1, -, e2⟩ := ht
-    simp only [funs] at h1
-    rw [h1] at e1; cases e1
-    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2 hI
-  · rw [leastX_eq_least hO hL]
-    exact readsChosen_of hO hL (h hQ) hch
-      (fun vs bs _ ht hI => rl_near_vars hO hL hS hC hW hF hFT hQ hR hT hv ht hI) hq
+  rw [show leastX O P (fieldShapes P) Rep = least O P (fieldShapes P) Rep from leastX_eq_least hO hL]
+  exact quotientAssumption_of_classes_at hO hT hL hS hE hR hA h hC hW hF hFT hTe hN hCap hB hv hq fun _ => by rw [hF]; exact choice_least hO hL
 
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the
 check of its bodies and constraints and the discipline of its function values. -/

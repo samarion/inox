@@ -326,8 +326,9 @@ theorem classGraph_applied {O : Oracle} {P : Program} {ch : Value → Value}
 
 /-- A program without quotients satisfies the assumption, whatever the query. -/
 theorem assumption_of_noEq {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
-    {vars : List (Id × Ty)} {qs : List Expr} (h : ¬ HasQuotients P) {I : Value → Prop} {Pr : Id → Prop} :
-    QuotientAssumption Rep O P F (fun _ => none) vars qs (I := I) (Pr := Pr) where
+    {vars : List (Id × Ty)} {qs : List Expr} (h : ¬ HasQuotients P) {I : Value → Prop} {Pr : Id → Prop}
+    {ch : Value → Value} :
+    QuotientAssumption Rep O P F (fun _ => none) vars qs (I := I) (Pr := Pr) (ch := ch) where
   laws := glaws_of_noEq h
   bools c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
   equal c f _ _ _ hc := absurd ⟨c, f, hc⟩ h

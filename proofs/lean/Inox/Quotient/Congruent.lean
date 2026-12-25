@@ -90,6 +90,32 @@ theorem Decls.Fns.congruent
     exact ⟨m, w, h1, .sh h2⟩
   cls := hF
 
+/-- `assumption_of_check_congruent`, where the solver reads any choice `ch` of the members of the
+classes. -/
+theorem assumption_of_check_congruent_at {P0 : Program} {vars : List (Id × Ty)} {qs : List Expr} {ch : Value → Value}
+    (hc : dc.check P vars qs = true) (hq : dc.qfn = false) (hO : O.Sound) (hT : O.TypingWF P0)
+    (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+      Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
+    (hD : (dc.congruent O P Rep F).Laws P O Rep)
+    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hN : ¬ HasQuotients P → F = fun _ => False)
+    (hI : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
+      I v → (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
+          ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
+            CongruentFn O P Rep (shapeA ts) (shapeT u) w) ∨
+        NearV (Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
+          (.fn (stA dc.E ts) (stT dc.E u)) v)
+    (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch) :
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I (ch := ch) := by
+  refine assumption_of_check_fns_at (dc := dc.congruent O P Rep F)
+    (by rw [Decls.check_fn]; exact hc) hO hT hL hS hE hD (.congruent hF)
+    hN (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hch
+  rcases hI hQ T v ts u hT' ha hv with ⟨h1, h2, w, h3, h4, h5, h6⟩ | h
+  · exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, _, stA_map h1, stT_cmp h2, h6⟩)⟩
+  · exact h
+
 /-- The assumption of the solver on a program with quotients that the check accepts, where the
 applications of the function values of `F` are answered by their results: those of the input, `I`,
 are congruent and in `F`, or obey the discipline, up to equivalence. -/
@@ -108,13 +134,9 @@ theorem assumption_of_check_congruent {P0 : Program} {vars : List (Id × Ty)} {q
             CongruentFn O P Rep (shapeA ts) (shapeT u) w) ∨
         NearV (Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
           (.fn (stA dc.E ts) (stT dc.E u)) v) :
-    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I := by
-  refine assumption_of_check_fns (dc := dc.congruent O P Rep F)
-    (by rw [Decls.check_fn]; exact hc) hO hT hL hS hE hD (.congruent hF)
-    hN (fun h => absurd h (by simp [hq])) fun hQ T v ts u hT' ha hv => ?_
-  rcases hI hQ T v ts u hT' ha hv with ⟨h1, h2, w, h3, h4, h5, h6⟩ | h
-  · exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, _, stA_map h1, stT_cmp h2, h6⟩)⟩
-  · exact h
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I :=
+  assumption_of_check_congruent_at hc hq hO hT hL hS hE hD hF hN hI fun _ => by
+    rw [leastX_eq_least hO hL]; exact choice_least hO hL
 
 /-- The values that the semantics admits at a type of functions are closures. -/
 theorem closure_of_admitted {T : Ty} {v : Value} (h : admitted O P T v = true) :

@@ -474,28 +474,26 @@ theorem inv_checked {P0 : Program} {Rep : Id → List Ty → Value → Prop}
     rw [hA, hN hQ, classGraph_of_noEq hQ] at hv hX
     exact ⟨fconstruct_eq hv, inv_self (fconstruct_ok hO hX hv)⟩
 
-/-- The assumption of the solver on a program with quotients that the check accepts, from the laws
-that are declared and the discipline, asked of the classes of the function values of the input,
-those of `I`, and of all where quantifiers range over them (`dc.qfn`). The applications of the
-function values of `F` are answered by their results. -/
-theorem assumption_of_check_fns {P0 : Program} {F I : Value → Prop} {Rep : Id → List Ty → Value → Prop}
-    {vars : List (Id × Ty)} {qs : List Expr} (hc : dc.check P vars qs = true) (hO : O.Sound)
+/-- `assumption_of_check_fns`, where the solver reads any choice `ch` of the members of the classes. -/
+theorem assumption_of_check_fns_at {P0 : Program} {F I : Value → Prop} {Rep : Id → List Ty → Value → Prop}
+    {vars : List (Id × Ty)} {qs : List Expr} {ch : Value → Value} (hc : dc.check P vars qs = true) (hO : O.Sound)
     (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
     (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I) :
-    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I := by
+    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch) :
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I (ch := ch) := by
   have hck := checked_prog_classes hc hO hT hL hS hD hF hA
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, -⟩, -⟩, -⟩, -⟩, -⟩, c8⟩, c9⟩, c10⟩ := hc
-  refine quotientAssumption_of_classes (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
+  refine quotientAssumption_of_classes_at (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
     (W := fun s ts => (s, ts) ∈ dc.data) hO hT hL hS hE hR (fun hn => ⟨?_, hN hn⟩)
     hck (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
     (fun c s θ ts hs hm h => by
-        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ ?_ ?_
+        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ ?_ ?_ hch
   · rcases Bool.or_eq_true _ _ ▸ c0 with h | h
     · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
     · obtain ⟨k, -, h⟩ := List.any_eq_true.1 h
@@ -537,6 +535,23 @@ theorem assumption_of_check_fns {P0 : Program} {F I : Value → Prop} {Rep : Id 
     rwa [show (vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t =>
       stT dc.E (erase (resolveT [] t))) = vars.map fun p => (p.1, stT dc.E (erase p.2)) by
         simp only [QEquiv.resolveT_nil, List.map_map, List.zip_map']; rfl]
+
+/-- The assumption of the solver on a program with quotients that the check accepts, from the laws
+that are declared and the discipline, asked of the classes of the function values of the input,
+those of `I`, and of all where quantifiers range over them (`dc.qfn`). The applications of the
+function values of `F` are answered by their results. -/
+theorem assumption_of_check_fns {P0 : Program} {F I : Value → Prop} {Rep : Id → List Ty → Value → Prop}
+    {vars : List (Id × Ty)} {qs : List Expr} (hc : dc.check P vars qs = true) (hO : O.Sound)
+    (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+      Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
+    (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
+    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I) :
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I :=
+  assumption_of_check_fns_at hc hO hT hL hS hE hD hF hN hA hR fun hq => by
+    rw [leastX_eq_least hO hL]; exact choice_least hO hL
 
 /-- The assumption of the solver on a program with quotients that the check accepts, from the laws
 that are declared and the discipline, asked of the classes of its function values. -/
