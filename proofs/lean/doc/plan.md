@@ -60,7 +60,7 @@ The proof has one statement and one pipeline.
 | `823e319e7` | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) | 4 of 42 |
 | `19dcbe01a` | Passes, 6,060 modules, no `sorry` | 403 of 444 (28 refused, 13 in files that take over 200 seconds) | 4 of 42 |
 | `a40b2f226` | Passes, 6,064 modules, no `sorry` | 403 of 444 (27 refused, 14 in files that take over 200 seconds) | 37 of 42 |
-| `1819c60db` (`proof-lines-merged`) | Passes, 6,064 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
+| `1819c60db` (`proof-lines-merged`) | Passes, 6,096 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
 
 The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
 `823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
