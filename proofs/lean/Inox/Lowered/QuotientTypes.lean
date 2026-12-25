@@ -334,6 +334,7 @@ theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
   | code h => exact fun _ => .code (hc _ _ h)
   | wrap i => exact fun _ => .wrap i
   | bool b => exact fun _ => .bool b
+  | truth p env => exact fun _ => .truth p env
   | mset h hA hn hc' ih =>
     rintro (⟨A, hv⟩ | ⟨_, h, -⟩)
     swap
@@ -551,7 +552,10 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hcall : InvSound (classGraph O Ps (leastX O Ps (fieldShapes Ps)
       (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT) (hqty : ∀ T, S.qtys T = none) :
+      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT)
+    (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
+      ftruth (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) O Ps m
+        env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
     Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT :=
@@ -560,7 +564,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)
     (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
-    hN hG (fun _ => trivial) (qtysOk_none hqty)
+    hN hG (fun _ => trivial) hlem hhold (qtysOk_none hqty)
 
 end
 

@@ -103,10 +103,11 @@ theorem feval_or_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     · cases h
     · cases h
 
-/-- Expressions whose values are Booleans, by their heads: conjunctions, disjunctions, negations
-and Boolean literals. -/
+/-- Expressions whose values are Booleans, by their heads: conjunctions, disjunctions, negations,
+implications, Boolean literals, equalities and comparisons. -/
 def boolHead : Expr → Bool
-  | .And _ | .Or _ | .Not _ | .BooleanLiteral _ => true
+  | .And _ | .Or _ | .Not _ | .Implies _ _ | .BooleanLiteral _ | .Equals _ _ | .LessThan _ _
+  | .LessEquals _ _ | .GreaterThan _ _ | .GreaterEquals _ _ => true
   | _ => false
 
 theorem boolHead_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
@@ -116,6 +117,10 @@ theorem boolHead_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Exp
   | Or es => simp only [fevalA] at h; exact feval_or_bool _ h
   | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
   | BooleanLiteral b => simp only [fevalA] at h; cases h; exact ⟨_, rfl⟩
+  | Implies a b | Equals a b | LessThan a b | LessEquals a b | GreaterThan a b | GreaterEquals a b =>
+    simp only [fevalA] at h
+    repeat' (split at h <;> try cases h)
+    all_goals exact ⟨_, rfl⟩
   | _ => simp [boolHead] at hh
 where
   not_ok' {e : Expr} {v : Value} (h : fevalA Am G O Q fuel env (.Not e) = .Ok v) :
@@ -738,6 +743,9 @@ inductive LK where
   /-- tuples of components of the kinds `ks`, lowered to the constructions of the constructor
   `c` of a datatype of the lowered program, the fields of which are the components -/
   | tupd (c : Id) (ks : List LK)
+  /-- the results of lemmas: propositions, lowered to `true` (the query's lemma assumes what the
+  proposition states and gives `true`) -/
+  | truth
 
 /-- The equality of stored types that may be unknown. -/
 def optTyEq : Option Ty → Option Ty → Bool
@@ -758,7 +766,7 @@ mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
   | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit
-  | .real, .real | .str, .str => true
+  | .real, .real | .str, .str | .truth, .truth => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .tupd c ks, .tupd c' ks' => c == c' && LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
@@ -783,7 +791,7 @@ theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .bv _ _, b, h
   | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
-  | .rm, b, h | .str, b, h => by
+  | .rm, b, h | .str, b, h | .truth, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -822,7 +830,7 @@ theorem LK.eqB_refl : ∀ k : LK, k.eqB k = true
   | .mset A e => by simp [LK.eqB, optTyEq_refl, LK.eqB_refl e]
   | .mmap A B k w => by simp [LK.eqB, optTyEq_refl, LK.eqB_refl k, LK.eqB_refl w]
   | .int | .prim | .any | .bool | .char | .unit | .real | .str | .rm | .data _ | .code _ | .wrap _
-  | .bv _ _ | .sbv _ | .fn _ _ | .fp _ _ => by simp [LK.eqB]
+  | .bv _ _ | .sbv _ | .fn _ _ | .fp _ _ | .truth => by simp [LK.eqB]
 theorem LK.eqBs_refl : ∀ ks : List LK, LK.eqBs ks ks = true
   | [] => rfl
   | k :: ks => by simp [LK.eqBs, LK.eqB_refl k, LK.eqBs_refl ks]
@@ -969,11 +977,12 @@ inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) :
   | str {xs : List Int} (h : ∀ c ∈ xs, 0 ≤ c ∧ c < 196608) : Has T Cd .str (.StringV xs)
   | tupd {c : Id} {ks : List LK} {vs : List Value} (h : Has T Cd (.tuple ks) (.TupleV vs)) :
       Has T Cd (.tupd c ks) (.TupleV vs)
+  | truth (p : Expr) (env : Env) : Has T Cd .truth (.PropV p env)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
   | .tuple _ | .wrap _ | .mset _ _ | .mmap _ _ _ _ | .char | .unit | .sbv _
-  | .fn _ _ | .fp _ _ | .rm | .tupd _ _ => false
+  | .fn _ _ | .fp _ _ | .rm | .tupd _ _ | .truth => false
   | _ => true
 
 /-- `Cd` where every value counts as one of its datatype but those of the constructors of `Q`,
@@ -1011,6 +1020,7 @@ theorem has_upTo {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {Q 
   | rm m => exact .rm m
   | str h => exact .str h
   | tupd _ ih => exact .tupd ih
+  | truth p env => exact .truth p env
 
 /-- The kinds of primitive values, that `VK` takes as `VR`, whose values are lowered to
 themselves: the integers, the Booleans, the reals, the bit-vectors and the strings. -/
@@ -1040,7 +1050,7 @@ def Sub : LK → LK → Bool
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
   | .fp e s, .fp e' s' => e == e' && s == s'
-  | .rm, .rm => true
+  | .rm, .rm | .truth, .truth => true
   | .tuple ks, .any => SubAny ks
   | .mset _ _, .any | .mmap _ _ _ _, .any => true
   | .tuple ks, .tuple ks' => Subs ks ks'
@@ -1093,7 +1103,8 @@ theorem has_sub {T : Id → List Ty → Option (Id × List LK)} : ∀ {k k' : LK
   | .int, k', hs, v, h | .prim, k', hs, v, h | .any, k', hs, v, h | .wrap _, k', hs, v, h
   | .bool, k', hs, v, h | .bv _ _, k', hs, v, h | .real, k', hs, v, h | .char, k', hs, v, h
   | .unit, k', hs, v, h | .sbv _, k', hs, v, h | .fp _ _, k', hs, v, h | .rm, k', hs, v, h
-  | .str, k', hs, v, h | .data _, k', hs, v, h | .code _, k', hs, v, h | .fn _ _, k', hs, v, h => by
+  | .str, k', hs, v, h | .data _, k', hs, v, h | .code _, k', hs, v, h | .fn _ _, k', hs, v, h
+  | .truth, k', hs, v, h => by
     cases k' <;> simp [Sub] at hs
     all_goals first
       | exact h
@@ -1242,6 +1253,15 @@ structure LSig where
   under partial functions (`lowers_back`), as no quantifier is assumed that may diverge at an
   instance that the query skips -/
   propAsm : Bool := true
+  /-- the lemmas of the input, functions whose bodies are propositions under assumptions, with the
+  functions of the query that they are lowered to, whose bodies assume what the lemmas state and
+  give `true`, and the kinds of their parameters: an assumption of a call of a lemma is lowered
+  to the assumption of the call of the query (`Source.lem`) -/
+  lemmas : Id → Option (Id × List LK) := fun _ => none
+  /-- propositions of the input that hold in every environment: an assumption of one is lowered
+  to its body, even under partial functions where assumptions of propositions are lowered
+  (`Source.holds`) -/
+  holdsP : Expr → Bool := fun _ => false
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
   tysI : Id → Option Ty := fun _ => none
@@ -1544,7 +1564,8 @@ def LSig.invB (S : LSig) : LSig :=
     lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
     inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
-    constOf := fun _ _ => none, fpOf := fun _ => none, qtys := fun _ => none }
+    constOf := fun _ _ => none, fpOf := fun _ => none, lemmas := fun _ => none,
+    holdsP := fun _ => false, qtys := fun _ => none }
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.invB.Applies Gs := ⟨h.clo, h.beta⟩
 
@@ -2358,6 +2379,7 @@ def AtomR (C : Codes) (CT : DCodes) : LK → Value → Value → Prop
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x ∧ BvOk w x
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x ∧ FpBits e s x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .truth, v, v' => (∃ p env, v = .PropV p env) ∧ v' = .BoolV true
   | .code h, v, v' => CodeR (codesAt CT h C) v v'
   | .fn h n, v, v' => ∃ j ps, CodeR (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
@@ -2421,6 +2443,7 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x ∧ FpBits e s x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .truth, v, v' => (∃ p env, v = .PropV p env) ∧ v' = .BoolV true
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : CMap) (C : Codes) (ks : List LK) (vs vs' : List Value)
     (CT : DCodes := DCodes.all) : Prop :=
@@ -2642,7 +2665,7 @@ theorem vk_iff_vkw : ∀ {k : LK} {v v' : Value}, VK K C k v v' CT ↔ VKw K C C
       lookRel_mono (fun _ _ => vk_iff_vkw.mpr) fun _ _ => vk_iff_vkw.mpr⟩
   | .int, _, _ | .prim, _, _ | .any, _, _ | .wrap _, _, _ | .bool, _, _ | .bv _ _, _, _
   | .real, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fp _ _, _, _ | .rm, _, _
-  | .str, _, _ | .data _, _, _ | .code _, _, _ | .fn _ _, _, _ => by rw [vkw_iff]; exact Iff.rfl
+  | .str, _, _ | .data _, _, _ | .code _, _, _ | .fn _ _, _, _ | .truth, _, _ => by rw [vkw_iff]; exact Iff.rfl
 theorem vks_iff_rels : ∀ {ks : List LK} {vs vs' : List Value},
     VKs K C ks vs vs' CT ↔ Rels (VKw K C CT) ks vs vs'
   | [], [], [] | [], [], _ :: _ | [], _ :: _, _ | _ :: _, [], _ | _ :: _, _ :: _, [] => Iff.rfl
@@ -2916,7 +2939,7 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
       | (obtain ⟨hp, rfl⟩ := hp; exact AnyR.prim hp)
   | .any, k', hs, v, v', h | .wrap _, k', hs, v, v', h | .char, k', hs, v, v', h
   | .unit, k', hs, v, v', h | .sbv _, k', hs, v, v', h | .fp _ _, k', hs, v, v', h
-  | .rm, k', hs, v, v', h | .fn _ _, k', hs, v, v', h => by
+  | .rm, k', hs, v, v', h | .fn _ _, k', hs, v, v', h | .truth, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
     first
       | exact h
@@ -2994,6 +3017,7 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
     (param_ids ps).Nodup ∧ (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x ∧ FpBits e s x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .truth, v, v' => (∃ p env, v = .PropV p env) ∧ v' = .BoolV true
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : CMap) (C : Codes) (ks : List LK) (vs vs' : List Value)
     (CT : DCodes := DCodes.all) : Prop :=
@@ -3083,7 +3107,7 @@ theorem vk_rep : ∀ {k : LK} {v v' : Value},
       | leaf hl => cases v <;> first | (simp [isLeaf] at hl; done) | (cases v' <;> exact (h2 : False).elim)
   | .int, v, v' | .prim, v, v' | .bool, v, v' | .bv _ _, v, v' | .real, v, v' | .str, v, v'
   | .char, v, v' | .unit, v, v' | .sbv _, v, v' | .fp _ _, v, v' | .rm, v, v' | .wrap _, v, v'
-  | .code _, v, v' | .fn _ _, v, v' => by
+  | .code _, v, v' | .fn _ _, v, v' | .truth, v, v' => by
     constructor
     · intro h
       have hl : isLeaf v = true := by

@@ -492,7 +492,7 @@ def LK.TupOf : LK → Value → List Value → Prop
   | .code _, v', vs' | .wrap _, v', vs' | .bool, v', vs' | .mset _ _, v', vs'
   | .bv _ _, v', vs' | .char, v', vs' | .real, v', vs' | .unit, v', vs'
   | .sbv _, v', vs' | .fn _ _, v', vs' | .fp _ _, v', vs' | .rm, v', vs' | .str, v', vs'
-  | .mmap _ _ _ _, v', vs' => v' = .TupleV vs'
+  | .mmap _ _ _ _, v', vs' | .truth, v', vs' => v' = .TupleV vs'
 
 theorem anyRs_vks {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {vs vs' : List Value}, AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' →
@@ -517,6 +517,7 @@ theorem vk_tuple {K : CMap} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
   | data _ => cases vk_data.mp h
   | code _ => cases (h : Own.CodeR _ _ _)
@@ -555,6 +556,7 @@ theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
   | code _ => cases (h : Own.CodeR _ _ _)
   | int | prim | bool | bv _ _ | real | str => simp [VK, IsPrim] at h

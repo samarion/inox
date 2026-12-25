@@ -623,12 +623,12 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   ((foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))) &&
   (dispatchOk R r L Q es && (lamsApart L Q && (constsApart R r L Q && (mergesApart R r L Q &&
-    (quotKeysB R L es && (invFunsCheck R r L && clsDataB R r L))))))
+    (quotKeysB R L es && (invFunsCheck R r L && (clsDataB R r L && L.lem.isEmpty)))))))
 
 theorem clsDataB_of_check {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
     (h : quotLinkCheck R r L Q es = true) : clsDataB R r L = true := by
   simp only [quotLinkCheck, Bool.and_eq_true] at h
-  exact h.2.2.2.2.2.2.2
+  exact h.2.2.2.2.2.2.2.1
 
 mutual
 /-- The kinds over the datatypes of two sets are over those of both. -/
@@ -1382,7 +1382,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have : G.Unfolds := inferInstanceAs (baseGraph E O R r L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, ⟨q11, q11w⟩⟩, q12, q15⟩, q13⟩ := hq
-  obtain ⟨q13, q16, q17, q18, q19, q20, q21⟩ := q13
+  obtain ⟨q13, q16, q17, q18, q19, q20, q21, q22⟩ := q13
+  have hLem : ∀ f, (L.sig R).lemmas f = none := fun f => by
+    show (if R.propAsm then (L.lem.lookup f).bind _ else none) = none
+    rw [List.isEmpty_iff.mp q22]; split <;> rfl
   simp only [mergesApart, mergeFree, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none] at q18
   have hmgc := firstOrder_merges hchk
@@ -1596,7 +1599,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         exact this, rfl⟩)
       hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
       (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
-      (hIS fun _ _ => rfl) (fun _ => by simp [Link.sig, hQL])
+      (hIS fun _ _ => rfl) hLem (fun _ h _ => by
+        rw [show (L.sig R).holdsP _ = (L.quots.isNone && _) from rfl, hQL] at h; cases h)
+      (fun _ => by simp [Link.sig, hQL])
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
@@ -2258,7 +2263,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     typedTys := hKt
     lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
       (fun g hg _ _ v hn => typingSyms_true hsrc0 hg ((ansGraph_none (hansT g hg)).trans (hGt g hg)) hn v) hGmL)
-    source := source_ansGraph hnone hIn.src (fun _ => hIS fun _ h => ansGraph_none h)
+    source := source_ansGraph hnone hIn.src hLem (fun _ => hIS fun _ h => ansGraph_none h)
       (qtysOk_none fun _ => by simp [Link.sig, hQL])
     applies := hAps
     selects := hSel
@@ -2457,7 +2462,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F)
     (fun _ _ _ _ _ h hk => linkGraph_abs hnone h hk) hBase.lowers
     (hIn.answered hnone (fun _ => hIS fun _ h => ansGraph_none h)
-      (qtysOk_none fun _ => by simp [Link.sig, hQL])) hBase.typing
+      (qtysOk_none fun _ => by simp [Link.sig, hQL]) hLem) hBase.typing
     (fun s hs => by
       cases h : Q.ans.contains s.name with
       | true => exact .inr (graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0

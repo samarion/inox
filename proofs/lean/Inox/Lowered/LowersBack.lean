@@ -129,6 +129,16 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
   gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ gg, G g = some gg ∧
       ∀ q, gg vs = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
+  /-- The calls of the lemmas of the query give values only where those of the input give
+  propositions that hold. -/
+  lem : ∀ f g ks, S.lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+      ∀ m q, fcall G O P m g tps' tenv' vs' = .Ok q → ∃ N, ∀ n, N ≤ n →
+        Inox.FMono.leafT (fcall noGraph O Ps n f tps tenv vs) (fun t penv =>
+          if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth noGraph O Ps (n - 1) penv t
+          else .Stuck) = .Ok true
+  /-- The propositions of `holdsP` hold in every environment. -/
+  holds : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth noGraph O Ps m env p = .Ok true
   /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
   assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
@@ -202,6 +212,16 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ gg, G g = some gg ∧
       ∀ q, gg vs = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
+  /-- The calls of the lemmas of the query give values only where those of the input give
+  propositions that hold. -/
+  lem : ∀ f g ks, S.lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+      ∀ m q, fcall G O P m g tps' tenv' vs' = .Ok q → ∃ N, ∀ n, N ≤ n →
+        Inox.FMono.leafT (fcall noGraph O Ps n f tps tenv vs) (fun t penv =>
+          if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth noGraph O Ps (n - 1) penv t
+          else .Stuck) = .Ok true
+  /-- The propositions of `holdsP` hold in every environment. -/
+  holds : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth noGraph O Ps m env p = .Ok true
   /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
   assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
@@ -282,6 +302,8 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
   unintT := hX.unintT
   gf := hX.gf
   assumeQ := hX.assumeQ
+  lem := hX.lem
+  holds := hX.holds
 
 /-! The operations on values that need no fuel never run out of it. -/
 
@@ -1823,10 +1845,59 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       · rw [h1]; exact hn
     · cases hv
     · cases hv
+  case lemmaAssume f g ks tps tps' es es' a a' k hpa hf hfr ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next c hc =>
+      cases c with
+      | false => simp at hv
+      | true =>
+      simp only [dite_true] at hv
+      obtain ⟨w, hw⟩ := ok_of_bool hc
+      simp only [fevalA] at hw
+      split at hw
+      · next ws hws =>
+        have hT : fevalA Al G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+          simp only [fevalA, hws]
+        obtain ⟨N0, hst | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_backA H hAl ha hΓ hTy
+          (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+        · exfalso
+          obtain ⟨m1, hm1⟩ := H.stuckAt ha Bf env env' hΓ hTy N0
+            (by simp only [fevalA, hst N0 (Int.le_refl _)])
+          have h1 := hm1 (max m1 fuel) (by omega)
+          have h2 := (Inox.FMono.feval_mono_allA hO hAl (show fuel ≤ max m1 fuel by omega) _
+            env').ok hT
+          rw [show peelK (.tuple ks) (Expr.Tuple es') = .Tuple es' from rfl] at h1
+          rw [h1] at h2; cases h2
+        have hvC := (Inox.FMono.fcall_mono_allA hO hAl (Int.le_refl fuel) g tps'
+          (env_types env') ws).ok hw
+        obtain ⟨N, hN⟩ :=
+          H.lem f g ks hf tps tps' (env_types env) (env_types env') vs ws hHas hvrs fuel w hvC
+        have htr : ftruth noGraph O Ps (max N N0) env (.FunctionInvocation f tps es) = .Ok true := by
+          rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl]
+          simp only [fevalA, hvs (max N N0) (by omega)]
+          exact hN (max N N0) (by omega)
+        have has := (Inox.FMono.asmC_as_iff hO).2 ⟨_, htr⟩
+        obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+          (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hv).choose_spec)
+        refine ⟨N1, ?_⟩
+        simp only [fevalA, has, hN1 N1 (Int.le_refl _)]
+        exact hr1
+      · cases hw
+      · cases hw
+    · cases hv
+    · cases hv
   case dropAssume p a a' k hnp ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv; simp [LSig.at, hSP] at hnp
   case dropPropAssume p a a' k hnp ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn v' hv; simp [LSig.at, hSP] at hnp
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    rcases hnp with hnp | hnp
+    · simp [LSig.at, hSP] at hnp
+    obtain ⟨m, hm⟩ := H.holds p (by simpa [LSig.at] using hnp.2) env
+    have hT := (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩
+    obtain ⟨N, hN⟩ := iha Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, by simp only [fevalA, hT]; exact hN⟩
   case letLet x x' a a' b b' ka k hfr ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -2555,6 +2626,17 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         · cases hv
     · cases hv
     · cases hv
+  case notNot a a' hh ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO (iha Bf env env' hΓ hTy fuel hfn v' hv)
+    refine ⟨N0, ?_⟩
+    have hR0 := hN0 N0 (by omega)
+    clear hN0
+    simp only [fevalA, feval_boolA, hR0]
+    cases r0 with
+    | Ok w => cases w <;> simp
+    | Stuck => simp
+    | OutOfFuel => exact absurd rfl hr0
   case notTrue a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv

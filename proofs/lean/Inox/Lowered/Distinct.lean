@@ -260,6 +260,7 @@ theorem has_vals_mono {T : Id → List Ty → Option (Id × List LK)} {Cd Cd' : 
   | code h => exact .code (hcode _ _ h)
   | wrap i => exact .wrap i
   | bool b => exact .bool b
+  | truth p env => exact .truth p env
   | mset _ hA hn hc ih => exact .mset ih hA hn (hcoll _ hc)
   | mmap _ _ _ hA hB hn hc ihk ihw ihd => exact .mmap ihk ihw ihd hA hB hn (hcoll _ hc)
   | bv h => exact .bv h

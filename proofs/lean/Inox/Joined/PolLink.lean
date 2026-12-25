@@ -2,6 +2,8 @@
 module
 
 public import Inox.Joined.PredLink
+public import Inox.Simplified
+public import Inox.Joined.Truth
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -37,6 +39,11 @@ set_option linter.unusedSectionVars false
 def aliasBody (x : Id) : Expr → Bool
   | .Variable y => y == x
   | .PropAssume (.Variable y) (.Variable z) => y == x && z == x
+  | _ => false
+
+/-- The body of a binding of `x` that is `x`. -/
+def varBody (x : Id) : Expr → Bool
+  | .Variable y => y == x
   | _ => false
 
 /-- The literal `true`. -/
@@ -190,6 +197,8 @@ def qIf : Expr → Option (Expr × Expr × Expr)
   | .PropIf c a d => some (c, a, d)
   | .PropImplies c a => some (c, a, .BooleanLiteral true)
   | .PropOr [.PropNot c, a] => some (c, a, .BooleanLiteral true)
+  | .PropOr [.Not c, a] => if Inox.Simplified.boolShaped 1000 c then some (c, a, .BooleanLiteral true)
+      else some (.Not c, .BooleanLiteral true, a)
   | .PropAnd [c, a] => some (c, a, .BooleanLiteral false)
   | .PropOr [c, a] => some (c, .BooleanLiteral true, a)
   | _ => none
@@ -205,6 +214,25 @@ theorem evAt_lit_inv {env : Env} {l b : Bool}
   rw [ftruth_lit] at this
   cases this; rfl
 
+/-- The negation of an expression of Boolean shape holds where the expression fails, and fails
+where it holds. -/
+theorem ftruth_not_of {A : Asm} {m : Int} {env : Env} {c : Expr} {t : Bool}
+    (hs : Inox.Simplified.boolShaped 1000 c = true) (h : ftruthA A G O P m env c = .Ok t) :
+    ftruthA A G O P m env (.Not c) = .Ok (!t) := by
+  have hf : Inox.FMono.propForm c = false := by
+    cases c <;> first | rfl | (exfalso; simp [Inox.Simplified.boolShaped] at hs)
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf] at h
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (e := .Not c) rfl]
+  cases hv : fevalA A G O P m env c with
+  | Ok v =>
+    obtain ⟨x, rfl⟩ := Inox.Simplified.boolShaped_bool m env 1000 c hs hv
+    rw [hv] at h
+    simp only [Inox.FMono.leafT] at h
+    cases h
+    simp [fevalA, feval_boolA, hv, Inox.FMono.leafT]
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
+
 /-- A form of the query read as a conditional holds or fails as the branch that its condition
 chooses does. -/
 theorem qIf_sound {e' c' a' d' : Expr} {env : Env} (h : qIf e' = some (c', a', d')) {t b : Bool}
@@ -215,7 +243,7 @@ theorem qIf_sound {e' c' a' d' : Expr} {env : Env} (h : qIf e' = some (c', a', d
   have key : ∀ m, N ≤ m → ftruth G O P m env c' = .Ok t ∧
       ftruth G O P m env (if t then a' else d') = .Ok b := hN
   unfold qIf at h
-  split at h <;> cases h
+  split at h <;> (try split at h) <;> cases h
   · -- PropIf
     exact ⟨N, fun m hm => by
       beta_reduce; rw [ftruthA, (key m hm).1]; cases t <;> simpa using (key m hm).2⟩
@@ -236,6 +264,26 @@ theorem qIf_sound {e' c' a' d' : Expr} {env : Env} (h : qIf e' = some (c', a', d
         simp only [↓reduceIte] at h2
         simp only [Bool.not_true]
         rw [ftruth_anyA, h2, ftruth_anyA]; cases b <;> rfl⟩
+  · -- PropOr [Not c', a'], where c' is of Boolean shape
+    rename_i hs
+    exact ⟨N, fun m hm => by
+      beta_reduce; rw [ftruthA, ftruth_anyA, ftruth_not_of hs (key m hm).1]
+      cases t
+      · have := (key m hm).2; simp only [Bool.false_eq_true, ↓reduceIte, ftruth_lit] at this
+        cases this; rfl
+      · have h2 := (key m hm).2
+        simp only [↓reduceIte] at h2
+        simp only [Bool.not_true]
+        rw [ftruth_anyA, h2, ftruth_anyA]; cases b <;> rfl⟩
+  · -- PropOr [Not c', a'], otherwise
+    exact ⟨N, fun m hm => by
+      beta_reduce; rw [ftruthA, ftruth_anyA, (key m hm).1]
+      cases t
+      · have h2 := (key m hm).2
+        simp only [Bool.false_eq_true, ↓reduceIte] at h2
+        rw [ftruth_anyA, h2, ftruth_anyA]; cases b <;> rfl
+      · have := (key m hm).2; simp only [↓reduceIte, ftruth_lit] at this
+        cases this; rfl⟩
   · -- PropAnd [c', a']
     exact ⟨N, fun m hm => by
       beta_reduce; rw [ftruthA, ftruth_allA, (key m hm).1]
@@ -260,8 +308,9 @@ end QIf
 /-- The lowering of propositions by polarity, in contexts of type `C` that relate the environments
 of the input and of the query (`Inv`): leaves of each polarity (`L`), calls of predicates (`Lc`),
 conditions of assumptions of the query that hold (`Gq`), the contexts under bindings of the
-input (`extI`), of the query (`extQ`) and of both (`extB`), and the calls that the query unfolds
-(`U`: the context of the parameters of the function that the call calls, and its body). -/
+input (`extI`), of the query (`extQ`) and of both (`extB`), the calls that the query unfolds
+(`U`: the context of the parameters of the function that the call calls, and its body), and the
+conditions of assumptions of the input that the lowering may drop (`Di`, all by default). -/
 structure PolLow (C : Type) where
   Inv : C → Env → Env → Prop
   L : C → Bool → Expr → Expr → Bool
@@ -271,6 +320,7 @@ structure PolLow (C : Type) where
   extQ : C → Id → Expr → Option C
   extB : C → Id → Expr → Id → Expr → Option C
   U : C → Expr → Option (C × Expr) := fun _ _ => none
+  Di : C → Expr → Bool := fun _ _ => true
 
 namespace PolLow
 variable {C : Type}
@@ -278,7 +328,9 @@ variable {C : Type}
 mutual
 /-- Whether the proposition `e` of the input, where it holds (`b`) or fails (`!b`), is lowered to
 the proposition `e'` of the query, which does so too, in the context `γ`. A call that `U` unfolds
-is lowered as its body is (`blow`), with less fuel. -/
+is lowered as its body is (`blow`), with less fuel. An assumption of the input may be lowered to the
+conjunction of its condition and its body, and a binding of the input whose variable its body
+doesn't read as its body. -/
 def low (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, γ, b, e, e' => K.L γ b e e' ||
@@ -287,6 +339,8 @@ def low (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
       | none => false)) ||
     (match e, e' with
       | .PropNot a, .PropNot a' => low K n γ (!b) a a'
+      -- a negation that fails, as the Boolean negation of the assumption of what holds
+      | .PropNot a, .Not (.PropAssume p' c') => !b && trueLitP c' && low K n γ true a p'
       | .PropAnd ps, .PropAnd ps' =>
         lows K n γ true ps ps' && (b || lows K n γ false ps ps')
       | .PropOr ps, .PropOr ps' =>
@@ -305,8 +359,11 @@ def low (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
         | none => false
       | _, _ => false) ||
     (match e with
-      | .PropAssume _ c => low K n γ b c e'
-      | .Let x v c => (aliasBody x c && low K n γ b v e') || (match K.extI γ x v with
+      | .PropAssume p c => (K.Di γ p && low K n γ b c e') || (match e' with
+          | .PropAnd [p', c'] => low K n γ true p p' && low K n γ b c c'
+          | _ => false)
+      | .Let x v c => (aliasBody x c && (b || varBody x c || K.Di γ v) && low K n γ b v e') ||
+          (!occurs_free x c && low K n γ b c e') || (match K.extI γ x v with
           | some γ' => low K n γ' b c e'
           | none => false)
       | _ => false) ||
@@ -325,7 +382,7 @@ def lows (K : PolLow C) : Nat → C → Bool → List Expr → List Expr → Boo
 /-- Whether the body `e` of a predicate, where its value holds (`b`) or fails (`!b`), is lowered to
 the proposition `e'` of the query, which does so too, in the context `γ`: a proposition under
 assumptions lowered by `low`, a leaf of `L`, a call of `Lc` or that `U` unfolds, a Boolean literal
-(of the other polarity, or lowered to the same literal), an assumption, a conditional lowered to a
+lowered to the same literal, an assumption, a conditional lowered to a
 form of the query read as a conditional (`qIf`), whose condition is lowered at both polarities and
 branches at that of the conditional, or under an assumption or a binding of the query. -/
 def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
@@ -335,14 +392,15 @@ def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
       | .FunctionInvocation _ _ _ => K.Lc γ b e e' || (match K.U γ e with
         | some q => blow K n q.1 b q.2 e'
         | none => false)
-      | .BooleanLiteral l => l != b || (match e' with
-        | .BooleanLiteral l' => l' == b
+      | .BooleanLiteral l => (match e' with
+        | .BooleanLiteral l' => l == l'
         | _ => false)
       | .PropAssume p c => (match e' with
         | .PropAssume p' c' => (low K n γ true p p' || K.Gq γ p') && blow K n γ b c c'
-        | _ => false) || blow K n γ b c e'
+        | _ => false) || (K.Di γ p && blow K n γ b c e')
       | .IfExpr c a d => (match qIf e' with
-        | some q => low K n γ true c q.1 && low K n γ false c q.1 && blow K n γ b a q.2.1 &&
+        | some q => !propForm c && low K n γ true c q.1 && low K n γ false c q.1 &&
+            blow K n γ b a q.2.1 &&
             blow K n γ b d q.2.2
         | none => false)
       | _ => false) ||
@@ -544,6 +602,22 @@ theorem lowA_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
         obtain ⟨N, hN⟩ := ih γ env env' hI (!b) a a' f hc hf (ftruthA_not_inv hr)
         exact ⟨N, fun m hm => by
           beta_reduce; rw [ftruthA, show ftruth G O Pq m env' a' = _ from hN m hm]; simp⟩
+      · -- a negation that fails, as the Boolean negation of the assumption of what holds
+        rename_i a p' c'
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+        obtain ⟨⟨rfl, htl⟩, hc⟩ := hc
+        obtain rfl : c' = .BooleanLiteral true := by
+          cases c' with
+          | BooleanLiteral t => cases t <;> simp_all [trueLitP]
+          | _ => simp [trueLitP] at htl
+        obtain ⟨N, hN⟩ := ih γ env env' hI true a p' f hc hf (by simpa using ftruthA_not_inv hr)
+        refine ⟨N, fun m hm => ?_⟩
+        beta_reduce
+        have hpa : feval G O Pq m env' (.PropAssume p' (.BooleanLiteral true)) = .Ok (.BoolV true) := by
+          rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, hN m hm⟩]
+          rw [fevalA]
+        rw [ftruthA_leaf _ _ _ _ _ _ (by simp [propForm])]
+        simp [fevalA, feval_boolA, hpa, leafT]
       · -- a conjunction
         rename_i ps ps'
         simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
@@ -635,13 +709,32 @@ theorem lowA_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
     · split at hd
       · -- the body of an assumption of the input
         rename_i p c
-        exact ih γ env env' hI b c e' f hd hf (ftruthA_propAssume_inv hO hAL hr).2
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at hd
+        rcases hd with ⟨-, hd⟩ | hd
+        · exact ih γ env env' hI b c e' f hd hf (ftruthA_propAssume_inv hO hAL hr).2
+        · -- an assumption of the input lowered to a conjunction of its condition and its body
+          split at hd
+          · next p' c' =>
+            simp only [Bool.and_eq_true] at hd
+            obtain ⟨has, hb⟩ := ftruthA_propAssume_inv hO hAL hr
+            obtain ⟨N, hN⟩ := (hAs n γ env env' hI p p' hd.1 has).both
+              (ih γ env env' hI b c c' f hd.2 hf hb)
+            exact ⟨N, fun m hm => by
+              beta_reduce
+              rw [ftruthA, ftruth_allA, (hN m hm).1]
+              simp only [↓reduceDIte]
+              rw [ftruth_allA, (hN m hm).2]
+              cases b <;> simp [ftruth_allA]⟩
+          · cases hd
       · -- a binding of the input
         rename_i x v c
         simp only [Bool.or_eq_true, Bool.and_eq_true] at hd
-        rcases hd with ⟨hal, hv⟩ | hd
+        rcases hd with (⟨⟨hal, -⟩, hv⟩ | ⟨hx, hd⟩) | hd
         · obtain ⟨f', hf', hr'⟩ := ftruthA_alias_inv hO hAL hal hr
           exact ih γ env env' hI b v e' f' hv (le_trans hf' hf) hr'
+        · -- a binding whose variable the body doesn't read
+          exact ih γ env env' hI b c e' f hd hf
+            (ftruth_let_unused hO hAL (by simpa using hx) hr)
         · split at hd
           · next γ' hγ =>
             obtain ⟨w, hw, hcb⟩ := ftruthA_let_inv hO hAL hr
@@ -678,7 +771,8 @@ theorem low_assume_inv {n : Nat} {γ : C} {b : Bool} {p c e' : Expr}
     K.L γ b (.PropAssume p c) e' = true ∨ K.callB n γ b (.PropAssume p c) e' = true ∨
       (∃ p' c', e' = .PropAssume p' c' ∧ (K.low n γ true p p' = true ∨ K.Gq γ p' = true) ∧
         K.low n γ b c c' = true) ∨
-      K.low n γ b c e' = true ∨
+      (K.low n γ b c e' = true ∨ ∃ p' c', e' = .PropAnd [p', c'] ∧ K.low n γ true p p' = true ∧
+        K.low n γ b c c' = true) ∨
       (∃ p' c', e' = .PropAssume p' c' ∧
         ((K.Gq γ p' = true ∧ K.low n γ b (.PropAssume p c) c' = true) ∨
           (b = true ∧ c' = .BooleanLiteral true ∧ K.low n γ true (.PropAssume p c) p' = true))) ∨
@@ -694,7 +788,14 @@ theorem low_assume_inv {n : Nat} {γ : C} {b : Bool} {p c e' : Expr}
       simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
       exact .inr (.inr (.inl ⟨p', c', rfl, hc.1, hc.2⟩))
     | _ => simp at hc
-  · exact .inr (.inr (.inr (.inl hd)))
+  · simp only [Bool.and_eq_true] at hd
+    rcases hd with ⟨-, hd⟩ | hd
+    · exact .inr (.inr (.inr (.inl (.inl hd))))
+    · split at hd
+      · next p' c' =>
+        simp only [Bool.and_eq_true] at hd
+        exact .inr (.inr (.inr (.inl (.inr ⟨p', c', rfl, hd.1, hd.2⟩))))
+      · cases hd
   · cases e' with
     | PropAssume p' c' =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at ha
@@ -760,7 +861,7 @@ theorem chain_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
       rw [Inox.FLocal.ftruth_capture hAL] at hr
       exact ih (n + 1) γ env env' hI b e e' k hlow (le_refl k) hr
     · obtain ⟨has, hvc⟩ := fevalA_propAssume_inv hv
-      rcases low_assume_inv hlow with hl | hl | ⟨p', c', rfl, hpp, hc⟩ | hd |
+      rcases low_assume_inv hlow with hl | hl | ⟨p', c', rfl, hpp, hc⟩ | (hd | ⟨p', c', rfl, hpp, hc⟩) |
           ⟨p', c', rfl, ⟨hg, ha⟩ | ⟨rfl, rfl, hp⟩⟩ | ⟨x', v', c', γ', rfl, hγ, hq⟩
       · exact hK.leafOk γ env env' hI _ _ _ hl (k + 1) (ftruthA_of_read hO hAle hk rfl hv hr)
       · obtain ⟨_, _, _, he, _⟩ := callB_ok hK hI hl
@@ -769,6 +870,13 @@ theorem chain_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
           hpp.elim (fun h => hAs n γ env env' hI p p' h has) (hK.condOk γ env env' hI p')
         exact evAt_assume hO hpq (ihn hI hc hcc hvc hr)
       · exact ihn hI hd hcc hvc hr
+      · obtain ⟨N, hN⟩ := (hAs n γ env env' hI p p' hpp has).both (ihn hI hc hcc hvc hr)
+        exact ⟨N, fun m hm => by
+          beta_reduce
+          rw [ftruthA, ftruth_allA, (hN m hm).1]
+          simp only [↓reduceDIte]
+          rw [ftruth_allA, (hN m hm).2]
+          cases b <;> simp [ftruth_allA]⟩
       · exact evAt_assume hO (hK.condOk γ env env' hI p' hg) (ihn hI ha hch hv hr)
       · exact evAt_assume_true hO (ihn hI hp hch hv hr)
       · obtain ⟨w', Nv, hv', hI'⟩ := hK.extQOk γ env env' hI x' v' γ' hγ
@@ -840,7 +948,6 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
         cases hv
         simp only [leafT] at hr
         cases hr
-        simp only [Bool.or_eq_true, bne_self_eq_false, Bool.false_eq_true, false_or] at hm
         split at hm
         · rename_i l'
           simp only [beq_iff_eq] at hm
@@ -859,7 +966,8 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
               hm.1.elim (fun h => hAs N γ env env' hI p p' h has) (hK.condOk γ env env' hI p')
             exact evAt_assume hO hpq (ihn hI hm.2 hjb hc hvc hr)
           · cases hm
-        · exact ihn hI hm hjb hc hvc hr
+        · simp only [Bool.and_eq_true] at hm
+          exact ihn hI hm.2 hjb hc hvc hr
       · -- a conditional
         rename_i c a d
         obtain ⟨t, hct, hbr⟩ := fevalA_ifExpr_inv hv
@@ -867,7 +975,7 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
         · next q hq =>
           rcases q with ⟨c', a', d'⟩
           simp only [Bool.and_eq_true] at hm
-          obtain ⟨⟨⟨hcT, hcF⟩, ha⟩, hd⟩ := hm
+          obtain ⟨⟨⟨⟨-, hcT⟩, hcF⟩, ha⟩, hd⟩ := hm
           have hct' := ftruthA_of_bool hct
           cases t
           · exact qIf_sound hq (ih N γ env env' hI false c c' jb hcF hjb hct')

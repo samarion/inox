@@ -187,7 +187,7 @@ theorem eqHalts_step (hO : O.Sound) (hF : ClCtors E F T) (hs : OwnHalts O P T Cd
     | code h =>
       obtain ⟨_, _, _, rfl⟩ := hcl h
       simp [contains_function] at ca
-    | prim | any | fn | tupd => simp [clK] at hk
+    | prim | any | fn | tupd | truth => simp [clK] at hk
     | _ => cases hb; exact ⟨_, 0, fun m _ => by dsimp only; rw [hO.value_eq]⟩
 
 /-- **The comparisons of the values of the kinds of elements return**, and those of the values of

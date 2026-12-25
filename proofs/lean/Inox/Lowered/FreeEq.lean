@@ -34,7 +34,7 @@ def fvK (Q : Id → Bool) : LK → Bool
   | .mset _ e => fvK Q e
   | .mmap A _ k w => fvK Q k && A.any countless && fvK Q w
   | .tuple ks | .tupd _ ks => fvKs Q ks
-  | .prim | .any => false
+  | .prim | .any | .truth => false
 /-- `fvK` of each kind. -/
 def fvKs (Q : Id → Bool) : List LK → Bool
   | [] => true
@@ -57,7 +57,7 @@ def nfK (Q : Id → Bool) : LK → Bool
   | .mset _ e => nfK Q e
   | .mmap A _ k w => nfK Q k && A.any countless && nfK Q w
   | .tuple ks | .tupd _ ks => nfKs Q ks
-  | .prim | .any => false
+  | .prim | .any | .truth => false
 /-- `nfK` of each kind. -/
 def nfKs (Q : Id → Bool) : List LK → Bool
   | [] => true
@@ -69,7 +69,7 @@ mutual
 theorem nfK_fvK {Q : Id → Bool} : ∀ {k : LK}, nfK Q k = true → fvK Q k = true
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
-  | .fn _ _, h | .prim, h | .any, h => by simp [nfK] at h
+  | .fn _ _, h | .prim, h | .any, h | .truth, h => by simp [nfK] at h
   | .data _, h => by simpa only [nfK, fvK] using h
   | .mset _ _, h => by simp only [nfK] at h; simp only [fvK]; exact nfK_fvK h
   | .mmap _ _ _ _, h => by
@@ -212,7 +212,7 @@ theorem eqC2_fv_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List L
               exact ⟨by omega, h2' _ _ hm, (fb'.2 _ _ hm).2⟩
           exact ih va.1 vb.1 hk.2 va.2.1 vb.2.1 va.2.2 vb.2.2
     | code h | fn h => simp [hCd _ _ h] at fa
-    | prim | any => simp [fvK] at hk
+    | prim | any | truth => simp [fvK] at hk
     | _ => cases hb; constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
 
 /-- The semantics compares values without functions of a kind of `fvK` by their normal forms, where
@@ -733,7 +733,7 @@ theorem clK_nfK (hF : ∀ s, E s = true → F s = true) : ∀ {k : LK}, clK E F 
   | .data _, h => h
   | .code _, _ | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _
   | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h => by simp [clK] at h
+  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [clK] at h
 /-- `clK_nfK` of each kind. -/
 theorem clKs_nfKs (hF : ∀ s, E s = true → F s = true) :
     ∀ {ks : List LK}, clKs E F ks = true → nfKs F ks = true
@@ -756,7 +756,7 @@ theorem nfK_mono (hQ : ∀ s, Q s = true → Q' s = true) : ∀ {k : LK}, nfK Q 
   | .data _, h => hQ _ h
   | .code _, _ | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _
   | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .prim, h | .any, h | .fn _ _, h => by simp [nfK] at h
+  | .prim, h | .any, h | .fn _ _, h | .truth, h => by simp [nfK] at h
 /-- `nfK_mono` of each kind. -/
 theorem nfKs_mono (hQ : ∀ s, Q s = true → Q' s = true) :
     ∀ {ks : List LK}, nfKs Q ks = true → nfKs Q' ks = true

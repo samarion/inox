@@ -273,11 +273,69 @@ theorem ftruth_propAssume (hO : O.Sound) {n : Int} {env : Env} {p b : Expr} {r :
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at h
       exact (ftruth_mono_allA hO (Asm.Le.refl _) (by omega : n - 1 ≤ n) b _).ok h
 
-/-- The propositions that the proposition `e` assumes around it, which hold, with some fuel, where
-`e` holds or fails (`pcondsE_hold`). -/
+mutual
+/-- The proposition `e` and, where it is a conjunction, its conjuncts and theirs: the propositions
+that hold where `e` does (`pconjs_hold`). -/
+def pconjs : Expr → List Expr
+  | .PropAnd es => .PropAnd es :: pconjsL es
+  | e => [e]
+/-- `pconjs` of each proposition. -/
+def pconjsL : List Expr → List Expr
+  | [] => []
+  | e :: es => pconjs e ++ pconjsL es
+end
+
+/-- The propositions that the proposition `e` assumes around it, and their conjuncts, which hold,
+with some fuel, where `e` holds or fails (`pcondsE_hold`). -/
 def pcondsE : Expr → List Expr
-  | .PropAssume p b => p :: pcondsE b
+  | .PropAssume p b => pconjs p ++ pcondsE b
   | _ => []
+
+omit [FunTyping] [FunCodes] in
+/-- Where a conjunction holds, each of its conjuncts does. -/
+theorem ftruth_allA_true {A : Asm} {n : Int} {env : Env} :
+    ∀ {es : List Expr}, ftruth_allA A G O P n env es = .Ok true →
+      ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
+  | [], _, _, he => absurd he List.not_mem_nil
+  | e :: es, h, x, hx => by
+    rw [ftruth_allA] at h
+    split at h
+    · rename_i c hc
+      cases c
+      · simp at h
+      · rw [dite_eq_left_of_eq_true (eq_true rfl)] at h
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hc
+        · exact ftruth_allA_true h x hx
+    · cases h
+    · cases h
+
+omit [FunTyping] [FunCodes] in
+mutual
+/-- Where a proposition holds, so do the propositions of `pconjs` of it. -/
+theorem pconjs_hold {env : Env} :
+    ∀ {e : Expr} {n : Int}, ftruth G O P n env e = .Ok true →
+      ∀ p ∈ pconjs e, ∃ m, ftruth G O P m env p = .Ok true
+  | e, n, h, p, hp => by
+    cases e
+    case PropAnd es =>
+      simp only [pconjs, List.mem_cons] at hp
+      rcases hp with rfl | hp
+      · exact ⟨n, h⟩
+      · rw [ftruthA] at h
+        exact pconjsL_hold (n := n) (ftruth_allA_true h) p hp
+    all_goals (simp only [pconjs, List.mem_singleton] at hp; subst hp; exact ⟨n, h⟩)
+/-- `pconjs_hold` of each proposition of a conjunction that holds. -/
+theorem pconjsL_hold {env : Env} :
+    ∀ {es : List Expr} {n : Int}, (∀ e ∈ es, ftruth G O P n env e = .Ok true) →
+      ∀ p ∈ pconjsL es, ∃ m, ftruth G O P m env p = .Ok true
+  | [], _, _, p, hp => by simp [pconjsL] at hp
+  | e :: es, n, h, p, hp => by
+    simp only [pconjsL, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact pconjs_hold (h e List.mem_cons_self) p hp
+    · exact pconjsL_hold (fun x hx => h x (List.mem_cons_of_mem _ hx)) p hp
+end
 
 omit [FunTyping] [FunCodes] in
 /-- Where a proposition holds or fails, the propositions that it assumes around it hold. -/
@@ -288,8 +346,9 @@ theorem pcondsE_hold (hO : O.Sound) {env : Env} :
     cases e
     case PropAssume a b =>
       obtain ⟨ha, hb⟩ := ftruth_propAssume hO h
-      rcases List.mem_cons.mp hp with rfl | hp
-      · exact ha
+      rcases List.mem_append.mp hp with hp | hp
+      · obtain ⟨m, hm⟩ := ha
+        exact pconjs_hold hm p hp
       · exact pcondsE_hold hO hb p hp
     all_goals simp [pcondsE] at hp
 

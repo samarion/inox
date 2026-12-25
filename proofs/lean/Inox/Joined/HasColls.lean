@@ -92,6 +92,7 @@ theorem has_of_colls {T : Id → List Ty → Option (Id × List LK)} {Cd Cd' : V
   | wrap i => exact .wrap i
   | tupd _ ih => exact .tupd (ih hc)
   | bool b => exact .bool b
+  | truth p env => exact .truth p env
   | mset _ hA hn _ ih =>
     exact .mset (fun x hx => ih x hx (hc.set_inv.2 x hx)) hA hn hc.set_inv.1
   | mmap _ _ _ hA hB hn _ ih1 ih2 ih3 =>

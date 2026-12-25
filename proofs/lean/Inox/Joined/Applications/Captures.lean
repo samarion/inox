@@ -158,7 +158,7 @@ theorem codesIn_all : ∀ k : LK, Inox.Lowered.Own.codesIn (fun _ => true) (fun 
   | .mmap _ _ k w => by simp only [Inox.Lowered.Own.codesIn, codesIn_all k, codesIn_all w, Bool.and_self]
   | .tuple ks | .tupd _ ks => by simp only [Inox.Lowered.Own.codesIn, codesIns_all ks]
   | .code _ | .fn _ _ | .data _ | .any | .prim | .int | .bool | .real | .str | .char | .unit | .rm
-  | .bv _ _ | .sbv _ | .fp _ _ | .wrap _ => by simp only [Inox.Lowered.Own.codesIn]
+  | .bv _ _ | .sbv _ | .fp _ _ | .wrap _ | .truth => by simp only [Inox.Lowered.Own.codesIn]
 where
   /-- `codesIn_all` of each kind. -/
   codesIns_all : ∀ ks : List LK,

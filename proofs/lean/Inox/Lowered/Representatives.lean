@@ -125,6 +125,7 @@ theorem has_repV (hR : RepsOk O Ps P T Cd rep) : ∀ {v w : Value} {k : LK}, Rep
     | fp h hc => exact .fp h hc
     | rm m => exact .rm m
     | str h => exact .str h
+    | truth p env => exact .truth p env
     | _ => simp [isLeaf] at hl
   | _, _, _, .adt (c := c) hs, h => by
     have h0 := h
@@ -244,7 +245,7 @@ theorem value_eq_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
     have ih : CmpAt O Ps P T Cd E F rep n N := value_eq_rep hO hE hF hne hR n N
     intro sa sb hk ha hb ra rb h
     cases ha with
-    | any | prim | fn | tupd => simp [clK] at hk
+    | any | prim | fn | tupd | truth => simp [clK] at hk
     | code ha => obtain ⟨_, _, _, rfl⟩ := hR.clo ha; rw [hO.value_eq] at h; cases h
     | int | bool | bv | char | unit | real | sbv | fp | rm | str | wrap =>
       cases repV_leaf ra rfl

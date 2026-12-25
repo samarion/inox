@@ -240,13 +240,24 @@ theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
   simp only [lowerConsWBy_inBs, guardElem_inBs, freeElem_inBs, lamSub_inBs]
   rfl
 
+theorem pqLow0_inBs : (L.withInBs bs).pqLow0 R = L.pqLow0 R := by
+  unfold Link.pqLow0 Link.pqU Link.pqUfs Link.predPairs
+  simp only [sig_inBs]
+  rfl
+
+theorem callLow_inBs : callLow R r (L.withInBs bs) = callLow R r L := by
+  funext Γ b e e'
+  unfold callLow Link.predsOk
+  rw [pqLow0_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [keptPairs_inBs, falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantP_inBs, quantProp_inBs,
     sig_inBs, ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs,
-    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs]
+    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs, callLow_inBs]
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
   funext q q'
@@ -257,11 +268,6 @@ theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := b
   funext q
   unfold plowOk
   simp only [plowTo_inBs]
-
-theorem pqLow0_inBs : (L.withInBs bs).pqLow0 R = L.pqLow0 R := by
-  unfold Link.pqLow0 Link.pqU Link.pqUfs Link.predPairs
-  simp only [sig_inBs]
-  rfl
 
 theorem typingP_inBs (Γ : Id → Option (Expr × LK)) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),

@@ -248,7 +248,7 @@ def lkStr : Inox.Lowered.LK → String
   | .mmap _ _ k w => s!"mmap ({lkStr k}) ({lkStr w})"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
   | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
-  | .tupd c _ => s!"tupd {c}"
+  | .tupd c _ => s!"tupd {c}" | .truth => "truth"
 
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>

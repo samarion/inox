@@ -204,7 +204,7 @@ def wrapLow {C : Type} (bq : Expr → Bool) (H : Expr → Expr → Bool) (Gd : E
   (match e' with
     | .Assume g' b' => evalShape pos b' && (Gd g' && rec' γ e b' ||
         match e with
-        | .Assume q b => H q g' && rec' γ b b'
+        | .Assume q b | .PropAssume q b => H q g' && rec' γ b b'
         | _ => false)
     | .Implies g' b' => evalShape pos b' && gdT Gd g' && rec' γ e b'
     | .PropAssume g' b' => evalShape pos b' &&
@@ -1460,6 +1460,14 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (hbq : ∀ e, bq e = true → tyE
           obtain ⟨hq, hr⟩ := h
           obtain ⟨hqt, hb⟩ := ftruth_assume hO hAL hh
           obtain ⟨Ng, hNg⟩ := hB q g' hq (ftruth_of_boolA hqt)
+          obtain ⟨Nb, hNb⟩ := ihR b b' hr hb
+          exact hasm Ng hNg Nb hNb
+        · next q b =>
+          -- an assumed proposition whose truth the condition of the query entails
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨hq, hr⟩ := h
+          obtain ⟨hqt, hb⟩ := ftruth_propAssume hO hAL hh
+          obtain ⟨Ng, hNg⟩ := hBA q g' hq hqt
           obtain ⟨Nb, hNb⟩ := ihR b b' hr hb
           exact hasm Ng hNg Nb hNb
         · cases h

@@ -95,21 +95,35 @@ theorem codes_halt [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Typin
   · obtain ⟨gg, hgg, hs⟩ := hst vs'
     exact ⟨gg, hgg, fun q hq => by rw [hs] at hq; cases hq⟩
 
+/-- The quantifiers of the assumptions of the input have a truth (`QD`), at the lowering of the
+bodies of the lemmas of the link (`LSig.lemSig`). -/
+def AssumesQDL [ByResults] (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) :
+    Prop :=
+  ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
+    Lowers (((L.accepted R r).sig R).lemSig.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
+    ∀ (B : Int) (env env' : Env), EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
+      (codesT O R.program (linkCd O R.program)) ((L.accepted R r).sig R).kinds (CodeTy O R L) B Γ
+      env env' (linkCT O (linkCd O R.program) R L) →
+      TyOk O Θ env → QD O R.program env p
+
 /-- The graph of the link answers the applications of function values and the calls of
-uninterpreted functions only where those of the input halt. -/
-theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (hAsQ : AssumesQD G O R r L) (hll : L.looseLets = false) :
-    BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
+uninterpreted functions only where those of the input halt, at the signature that the bodies of
+lemmas are lowered with, which has no lemmas. -/
+theorem link_backExtraL [ByResults] (hO : O.Sound) (hRsp : O.Respects)
+    (hTW : O.TypingWF R.program) (hL : LinkTruth O R r L G) (hAsQL : AssumesQDL G O R r L)
+    (hll : L.looseLets = false) :
+    BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R).lemSig
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
   noSep := by
-    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, hL.noQuots]
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, LSig.lemSig, hL.noQuots]
   noLoose := by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hll
   own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (link_clKinds (L.accepted R r) R)
     (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R
       (by rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hL.noQuots))) codeTy_clo
   app g ks k hg w hw j B hj hB vs vs' hHas hvks := by
+    simp only [LSig.lemSig] at *
     obtain ⟨ha, -, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [ha] at hg
     rw [hk] at hHas
@@ -119,6 +133,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     obtain ⟨n, v, hv, -⟩ := hq q hq'
     exact ⟨n, by rw [fapply_of_apply hO (decides hO hRsp hTW _) hv]; simp⟩
   unint f c g hu ks k hg := by
+    simp only [LSig.lemSig] at *
     obtain ⟨ha, hun, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [hun] at hu
     rw [ha] at hg
@@ -139,6 +154,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
       exact ⟨n, hn⟩
     · cases hu
   unintT f θ c g hu ks k hg := by
+    simp only [LSig.lemSig] at *
     obtain ⟨ha, -, hunT, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [hunT] at hu
     rw [ha] at hg
@@ -162,6 +178,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
       · cases hu
     · cases hu
   gf f g ks k hg tps tenv vs hHas := by
+    simp only [LSig.lemSig] at *
     obtain ⟨-, -, -, hk, -, hgf⟩ := accepted_sig_parts L R r
     rw [hgf] at hg
     rw [hk] at hHas
@@ -169,7 +186,26 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     refine ⟨gg, hgg, fun q hq' => ?_⟩
     obtain ⟨n, hn⟩ := hq tps tenv vs q (has_tuple_length hHas) hq'
     exact ⟨n, by rw [fcall_of_call hO (decides hO hRsp hTW _) hn]; simp⟩
-  assumeQ := hAsQ
+  lem _ _ _ h := by simp [LSig.lemSig] at h
+  holds p h env := by
+    simp only [LSig.lemSig] at *
+    rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> exact closedTrue_holds (Bool.and_eq_true_iff.mp h).2 env
+  assumeQ := hAsQL
+
+
+/-- The graph of the link answers the applications of function values and the calls of
+uninterpreted functions only where those of the input halt. Where no proposition of the input is
+assumed, the link has no lemmas. -/
+theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hL : LinkTruth O R r L G) (hp : R.propAsm = false) (hAsQ : AssumesQD G O R r L)
+    (hAsQL : AssumesQDL G O R r L) (hll : L.looseLets = false) :
+    BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
+      (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+      (linkCT O (linkCd O R.program) R L) :=
+  { link_backExtraL hO hRsp hTW hL hAsQL hll with
+    lem := fun f _ _ h => by
+      rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> simp [Link.sig, hp] at h
+    assumeQ := hAsQ }
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a
 truth. -/
@@ -183,12 +219,25 @@ theorem assumesQD_of [ByResults] (htot : R.total = false) (hks : R.keepStuck = t
     hp] at h1
   cases h1
 
+/-- `assumesQD_of` at the signature of the bodies of lemmas. -/
+theorem assumesQDL_of [ByResults] (htot : R.total = false) (hp : R.propAsm = false) :
+    AssumesQDL G O R r L := by
+  intro Θ Γ p p' a a' k h
+  have h1 := lowers_propAsm h (by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, LSig.at, LSig.lemSig, htot]) ⟨p, a, rfl⟩
+  have h2 : ((L.accepted R r).sig R).propAsm = R.propAsm := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> rfl
+  rw [show (((L.accepted R r).sig R).lemSig.at Θ).propAsm = ((L.accepted R r).sig R).propAsm from rfl, h2,
+    hp] at h1
+  cases h1
+
 /-- Where the call of the query of the function `g` that a function `f` of the input is lowered to
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
 theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) (htot : R.total = false) (hks : R.keepStuck = true)
-    (hll : L.looseLets = false) (hAsQ : AssumesQD G O R r L)
+    (hp : R.propAsm = false) (hll : L.looseLets = false) (hAsQ : AssumesQD G O R r L)
+    (hAsQL : AssumesQDL G O R r L)
     {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
@@ -228,7 +277,7 @@ theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O
   have hpS : partialFns R.program = true := by simp [InputRead.program, partialFns, htot]
   have hSP : ((L.accepted R r).sig R).isPartial = true := by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, htot, hks]
-  have H := hL.truth.back rfl hpS hSP (link_backExtra hO hRsp hTW hL hAsQ hll)
+  have H := hL.truth.back rfl hpS hSP (link_backExtra hO hRsp hTW hL hp hAsQ hAsQL hll)
   have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
     (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
       simpa [env_vars] using h)
