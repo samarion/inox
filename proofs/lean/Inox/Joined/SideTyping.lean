@@ -209,14 +209,6 @@ theorem inTys_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   rw [hP] at ht hh hTW ⊢
   exact has_of_total hO hTW ht hh
 
-/-- The semantics gives types of `Sh` exactly the values of type-checked closures, position by
-position. -/
-theorem have_types_sh (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty}
-    (hT : ∀ T ∈ Ts, Sh P T) (E : List Binding) (xs : List Value) :
-    O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
-  rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
-  exact forall₂_congr_mem fun v _ T hm => has_type_sh_tcv hO hTW (hT T hm) E v
-
 /-- The function values of `sideFuns` have values at every argument, where functions are total. -/
 theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
