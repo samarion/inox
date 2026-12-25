@@ -756,10 +756,13 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
   rw [refinements_interps]
 
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
-    quotCapB { R with interps := is } r L Δ n k T u = quotCapB R r L Δ n k T u
+    quotCapB { R with interps := is } r L es Δ n k T u = quotCapB R r L es Δ n k T u
   | 0, _, _, _ => rfl
   | n + 1, k, T, u => by
-    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n]
+    have h : plainPairsB { R with interps := is } L es = plainPairsB R L es := by
+      funext A; simp only [plainPairsB, typedInsts_interps]; rfl
+    have h2 : ctorInsts { R with interps := is } L = ctorInsts R L := rfl
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2]
 
 theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
   have h1 : quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by

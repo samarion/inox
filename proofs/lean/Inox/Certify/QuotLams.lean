@@ -216,18 +216,28 @@ theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T 
       exact ⟨a, .prim (ik (hk a b hm)).2.2.1, ((ik (hk a b hm)).2.2.2 a).mpr rfl, ((iw (hg a)).2.2.2 _).mpr rfl⟩
 end
 
+/-- The datatypes of the link `A` (`kindsPairs`) whose values the query may rebuild as values of the input:
+the constructors of the link (`Link.κ`) of each are of no quotient, and none is of `typedInsts`. -/
+def plainPairsB (R : InputRead) (L : Link) (es : List Id) (A : List (Id × Id)) : Bool :=
+  A.all fun p => !(typedInsts R L es).contains p.1 &&
+    L.κ.all fun q => q.1.2 != p.1 || (sort_equality R.program q.1.1).isNone
+
 /-- Whether the term `u`, of the type `T`, has the value of what a value of the input of the kind `k` is
 lowered to, to the depth `n`: a code (`quotCapCodeB`), a term of a type without datatypes whose values are
-all lowerings of values of the kind, or of a set or a map of scalars that are lowered to themselves (`collIdB`), a constant that `Δ` defines as such a term, or the call of a function
+all lowerings of values of the kind, or of a set or a map of scalars that are lowered to themselves (`collIdB`),
+or of datatypes of `plainPairsB` (`lamArgsB`), a constant that `Δ` defines as such a term, or the call of a function
 that a lambda of the body of a function is lifted to, at such terms. -/
-def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (Δ : List (SmtTerm × SmtTerm)) :
+def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (Δ : List (SmtTerm × SmtTerm)) :
     Nat → LK → Ty → SmtTerm → Bool
   | 0, _, _, _ => false
   | n + 1, k, T, u => (match k with
     | .code g => (T matches .IntegerType) && quotCapCodeB R r L g u
     | k => capValB (dataOf r) (queryVars r) T u &&
-        ((kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T] || collIdB k T)) ||
-    (Δ.any fun d => decide (d.1 = u) && Inox.Rules.valueSortB d.2 && quotCapB R r L Δ n k T d.2) ||
+        ((kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T] || collIdB k T ||
+          lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) [k] [T] &&
+            plainPairsB R L es (closePairs (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L)
+              ((dataOf r).length + 1) (kindsPairs [k] [T])))) ||
+    (Δ.any fun d => decide (d.1 = u) && Inox.Rules.valueSortB d.2 && quotCapB R r L es Δ n k T d.2) ||
     (sigsR r).any fun s => !s.prop && (tyBeq s.ret T && tyBeq T .IntegerType) &&
       decide (u = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs u)) &&
       match L.lf.lookup s.name with
@@ -236,7 +246,7 @@ def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (Δ : List (SmtTerm × S
         decide ((smtArgs u).length = s.params.length) &&
         decide ((lamCaps L s.name).map Prod.fst).Nodup &&
         ((smtArgs u).zip ((lamCaps L s.name).zip s.params)).all fun a =>
-          quotCapB R r L Δ n ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
+          quotCapB R r L es Δ n ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
       | none => false
 
 /-- Whether `l` is a lambda of the body of a function of the input that the link lifts to a function
@@ -247,7 +257,7 @@ def quotLiftOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (l : Li
   | some (ps, b, h) => (L.lc.lookup l.sig.name).isNone &&
     decide ((lamCaps L l.sig.name).map Prod.fst = l.caps.map LiftCap.src) &&
     decide (l.caps.map LiftCap.src).Nodup && decide (l.caps.map LiftCap.id).Nodup &&
-    l.caps.all (fun p => quotCapB R r L l.defs 1000 ((L.sig R).lamKind l.sig.name p.src) p.ty p.tm) &&
+    l.caps.all (fun p => quotCapB R r L es l.defs 1000 ((L.sig R).lamKind l.sig.name p.src) p.ty p.tm) &&
     quotBodyOk R r L es l.eq h ps (letsE ((L.ld.lookup l.sig.name).getD []) b)
       (lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars) &&
     (sigsR r).any (fun s => decide (s.name = l.sig.name) &&
@@ -615,6 +625,56 @@ theorem takesCode_low {E : Bool → Id → Bool} {es : List Id} {F : Value → P
   obtain ⟨h1, B, h2, h3⟩ := h
   exact ⟨.code h1, Inox.Lowered.vk_code_of h2 h3⟩
 
+omit [FunTyping] [ByResults] in
+theorem lookup_some_mem {α β : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List (α × β)} {b : β},
+    l.lookup a = some b → (a, b) ∈ l
+  | [], _, h => by simp at h
+  | (x, y) :: l, b, h => by
+    by_cases hx : a = x
+    · subst hx
+      simp only [List.lookup_cons_self, Option.some.injEq] at h
+      subst h
+      exact .head _
+    · unfold List.lookup at h
+      rw [beq_false_of_ne hx] at h
+      exact .tail _ (lookup_some_mem h)
+
+omit [FunTyping] in
+/-- The constructions of the datatypes of `plainPairsB` are values of the input as they are. -/
+theorem plainPairs_dir {E : Bool → Id → Bool} {es : List Id} {F : Value → Prop} {A : List (Id × Id)}
+    (h : plainPairsB R L es A = true) {p : Id × Id} (hp : p ∈ A) {c : Id} {tps : List Ty} {ks : List LK}
+    (hc : (L.sig R).cmap.kinds c tps = some (p.1, ks)) (vs : List Value) :
+    (linkCodes E O R.program (linkCd O R.program)).rep c tps vs = vs ∧
+      (quotVals E O R L es F).data (.ADTV c tps vs) := by
+  simp only [plainPairsB, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+    Bool.or_eq_true, bne_iff_ne, ne_eq, Option.isNone_iff_eq_none] at h
+  obtain ⟨hT, hκ⟩ := h p hp
+  have hc' : L.ctorKinds R c tps = some (p.1, ks) := hc
+  refine ⟨?_, fun c' tps' vs' s ks' he hk hs => ?_⟩
+  · unfold Link.ctorKinds at hc'
+    dsimp only at hc'
+    split at hc'
+    swap
+    · cases hc'
+    split at hc'
+    swap
+    · cases hc'
+    next hif =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at hc'
+    obtain ⟨hi, -⟩ := hc'
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hif
+    obtain ⟨⟨⟨x, hx⟩, -⟩, -⟩ := hif
+    rw [hi] at hx
+    have := hκ _ (lookup_some_mem hx)
+    simp only [not_true_eq_false, false_or] at this
+    exact linkCodes_own this tps vs
+  · cases he
+    have : L.ctorKinds R c tps = some (s, ks') := hk
+    rw [hc'] at this
+    cases this
+    rw [hT] at hs
+    cases hs
+
 /-- A term that `quotCapB` accepts has the value of a value of its type, which one of the input of the
 kind `k` is lowered to. -/
 theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
@@ -625,7 +685,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
     (hcalls : ∀ m, CallsOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs') M) {Δ : List (SmtTerm × SmtTerm)}
     (hΔ : ∀ d ∈ Δ, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true) :
-    ∀ {n : Nat} {k : LK} {T : Ty} {u : SmtTerm}, quotCapB R r L Δ n k T u = true →
+    ∀ {n : Nat} {k : LK} {T : Ty} {u : SmtTerm}, quotCapB R r L es Δ n k T u = true →
     ∃ v w, HasV (dataOf r) v T ∧ __smtx_model_eval M u = trV (dataOf r) v ∧
       Has (L.sig R).kinds (quotVals E O R L es F) k w ∧
       VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k w v
@@ -679,12 +739,19 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         obtain ⟨h, hk⟩ := h
         obtain ⟨v, hv, he⟩ := capVal_spec hty hD hw hEnv hV (fun x T hx =>
           bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hx))) h
-        rcases hk with ⟨hkp, hbk⟩ | hk
-        swap
+        rcases hk with (⟨hkp, hbk⟩ | hk) | ⟨hk, hpp⟩
+        rotate_left
         · obtain ⟨w, hw1, hw2⟩ := collId_val (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
             (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
             (fun _ => trivial) hk hv
           exact ⟨v, w, hv, he, hw1, hw2⟩
+        · obtain ⟨ws, hws, hwv⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
+            (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) hk
+            (fun p hp c tps ks' hc vs => plainPairs_dir hpp hp hc vs) (.cons hv .nil)
+          cases hws with
+          | tupleCons hw1 hw2 =>
+            simp only [VKs] at hwv
+            exact ⟨v, _, hv, he, hw1, hwv.1⟩
         obtain ⟨ws, hws, hwv⟩ := back_vals (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
           (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
           (A := []) (cs := []) (D := dataOf r)
