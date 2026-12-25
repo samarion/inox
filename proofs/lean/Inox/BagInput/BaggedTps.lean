@@ -113,7 +113,7 @@ theorem baggedIn_interps (R0 : InputRead) (is : List Interpretation) (g : Id) (y
   have hb : bodyInsts { R0 with interps := is } = bodyInsts R0 := rfl
   dsimp only
   split
-  · rename_i xs ids pts body _
+  · rename_i xs ids pts _ body _
     rw [hb]
     cases hi : (bodyInsts R0 g xs).all isInstance with
     | false => simp
@@ -185,7 +185,7 @@ theorem bagged_okTy (hbc : baggedCheck C R0 = true)
   obtain ⟨⟨⟨⟨⟨hin, -⟩, hok⟩, hty⟩, hpa⟩, hys'⟩ := hb
   obtain ⟨U0, hU0⟩ := Option.isSome_iff_exists.1 hty
   have hq := bagged_eq (fs := R0.funs) (cs := R0.ctors) (ss := R0.sorts) (is := R0.interps) hcl
-    (TypeOfSubst.within_self hok) (groundTable_of_instances hin) hgt hm hl hU0 hpa (hys' x hx).2
+    (TypeOfSubst.within_self hok) (groundTable_of_instances (List.all_eq_true.2 hin)) hgt hm hl hU0 hpa (hys' x hx).2
   have := okTy_eq_type hgen hn hq
   rwa [TypeOfSubst.erase_sty] at this
 
