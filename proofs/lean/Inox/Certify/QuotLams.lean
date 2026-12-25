@@ -4,6 +4,7 @@ module
 public import Inox.Certify.Lambdas
 public import Inox.Joined.BuiltFacts
 public import Inox.Joined.DivApps
+public import Inox.Joined.QuotClasses
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -222,10 +223,19 @@ def plainPairsB (R : InputRead) (L : Link) (es : List Id) (A : List (Id × Id)) 
   A.all fun p => !(typedInsts R L es).contains p.1 &&
     L.κ.all fun q => q.1.2 != p.1 || (sort_equality R.program q.1.1).isNone
 
+/-- The kinds of the instances of `flatInsts`, of datatypes without invariants and quotients whose values
+are those of their types, whose values of the query are lowerings of values of the input (`flat_up`), at the
+type of the query of these. -/
+def flatCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (k : LK) (T : Ty) : Bool :=
+  let W := flatInsts R r L (es.length + 1) (typedInsts R L es)
+  W.all (fun s => (typedInsts R L es).contains s && flatInstB R r L W s) && repKind W.contains k &&
+    setTags L.srt (L.instTargs R) k && (wrapsIn k).all (tauWrap L) &&
+    tyBeq T (kindLowTy (quotData (dataOf r) L) k)
+
 /-- Whether the term `u`, of the type `T`, has the value of what a value of the input of the kind `k` is
 lowered to, to the depth `n`: a code (`quotCapCodeB`), a term of a type without datatypes whose values are
 all lowerings of values of the kind, or of a set or a map of scalars that are lowered to themselves (`collIdB`),
-or of datatypes of `plainPairsB` (`lamArgsB`), a constant that `Δ` defines as such a term, or the call of a function
+or of datatypes of `plainPairsB` (`lamArgsB`) or of `flatCapB`, a constant that `Δ` defines as such a term, or the call of a function
 that a lambda of the body of a function is lifted to, at such terms. -/
 def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (Δ : List (SmtTerm × SmtTerm)) :
     Nat → LK → Ty → SmtTerm → Bool
@@ -236,7 +246,7 @@ def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (Δ : Lis
         ((kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T] || collIdB k T ||
           lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) [k] [T] &&
             plainPairsB R L es (closePairs (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L)
-              ((dataOf r).length + 1) (kindsPairs [k] [T])))) ||
+              ((dataOf r).length + 1) (kindsPairs [k] [T])) || flatCapB R r L es k T)) ||
     (Δ.any fun d => decide (d.1 = u) && Inox.Rules.valueSortB d.2 && quotCapB R r L es Δ n k T d.2) ||
     (sigsR r).any fun s => !s.prop && (tyBeq s.ret T && tyBeq T .IntegerType) &&
       decide (u = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs u)) &&
@@ -679,6 +689,7 @@ theorem plainPairs_dir {E : Bool → Id → Bool} {es : List Id} {F : Value → 
 kind `k` is lowered to. -/
 theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     {Own : Value → Ty → Prop} {vs' : List Value} (H : QuotCtx E O R r L Q es F Own vs')
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hqt : quotTypesCheck R L es = true)
     (hty : LogosTyping) (hD : dataCheck (dataOf r) = true) {bs' : List Binding}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs')
     (hEnv : EnvTy (dataOf r) (queryVars r) (.Env [] bs')) {M : SmtModel} (hw : model_wf M)
@@ -739,7 +750,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         obtain ⟨h, hk⟩ := h
         obtain ⟨v, hv, he⟩ := capVal_spec hty hD hw hEnv hV (fun x T hx =>
           bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hx))) h
-        rcases hk with (⟨hkp, hbk⟩ | hk) | ⟨hk, hpp⟩
+        rcases hk with ((⟨hkp, hbk⟩ | hk) | ⟨hk, hpp⟩) | hk
         rotate_left
         · obtain ⟨w, hw1, hw2⟩ := collId_val (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
             (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
@@ -752,6 +763,12 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
           | tupleCons hw1 hw2 =>
             simp only [VKs] at hwv
             exact ⟨v, _, hv, he, hw1, hwv.1⟩
+        · simp only [flatCapB, Bool.and_eq_true, List.all_eq_true] at hk
+          obtain ⟨⟨⟨⟨hW, hk1⟩, hk2⟩, hk3⟩, hT⟩ := hk
+          cases tyBeq_eq _ _ hT
+          obtain ⟨w, -, hw1, hw2⟩ := flat_up hO hTW hqt H.toQuotBase (fun s hs => by simpa using hW s hs)
+            hk1 hk2 (List.all_eq_true.mpr hk3) hv
+          exact ⟨v, w, hv, he, hw1, hw2⟩
         obtain ⟨ws, hws, hwv⟩ := back_vals (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
           (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
           (A := []) (cs := []) (D := dataOf r)
@@ -763,7 +780,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
     · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨d, hd, ⟨rfl, hv⟩, h⟩ := h
       rw [eval_eq_true_eq (hΔ d hd) (Inox.Rules.ne_regLan_of_valueSortB hty hw hv)]
-      exact quotCap_spec H hty hD hbs hEnv hw hcalls hV hΔ h
+      exact quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV hΔ h
     · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
       obtain ⟨s, hs, ⟨⟨hsp, hsT, hT⟩, hu⟩, h⟩ := h
       cases tyBeq_eq _ _ hT
@@ -786,7 +803,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         rw [show l.map (·.2.2.2) = ((l.map (·.2)).map (·.2)).map (·.2) by
           simp only [List.map_map]; rfl, hl2, List.map_snd_zip (by omega)]
       have : Nonempty Value := ⟨.UnitV⟩
-      have hv := fun a ha => quotCap_spec H hty hD hbs hEnv hw hcalls hV hΔ (hargs a ha)
+      have hv := fun a ha => quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV hΔ (hargs a ha)
       choose! q w hq hqe hwh hwk using hv
       obtain ⟨-, -, -, j, hj, hve⟩ := quotCall_spec H.toQuotBase hcalls hs hsp hlf hsrc hst (hsrc ▸ hnd) hq hqe
         fun a ha => ⟨hwh a ha, hwk a ha⟩
@@ -800,8 +817,8 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
 an input with quotients. -/
 theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     {Own : Value → Ty → Prop} {vs' : List Value} (H : QuotCtx E O R r L Q es F Own vs')
-    (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hS : SigOk (dataOf r) (sigsR r))
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hqt : quotTypesCheck R L es = true) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L)) {bs' : List Binding}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs')
     (hEnv : EnvTy (dataOf r) (queryVars r) (.Env [] bs')) {M : SmtModel} (hw : model_wf M)
@@ -824,7 +841,7 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
   intro hg
   -- the values of the captured variables, in the query and in the input
   have : Nonempty Value := ⟨.UnitV⟩
-  have hval := fun p hp => quotCap_spec H hty hD hbs hEnv hw hcalls hV (guard_defs hg).1 (hcaps p hp)
+  have hval := fun p hp => quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV (guard_defs hg).1 (hcaps p hp)
   choose! f wf hf hfe hwf hwfk using hval
   have hbQ := lookups_zipBind LiftCap.id hni (Inox.Joined.forall₂_of_map (P := fun p v => v = f p) f l.caps
     fun _ _ => rfl)
@@ -872,8 +889,8 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
 values of its variables. -/
 theorem quotLamTab_means {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     {Own : Value → Ty → Prop} {vs' : List Value} (H : QuotCtx E O R r L Q es F Own vs')
-    (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hS : SigOk (dataOf r) (sigsR r))
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hqt : quotTypesCheck R L es = true) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L)) {bs' : List Binding}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs')
     (hEnv : EnvTy (dataOf r) (queryVars r) (.Env [] bs')) {M : SmtModel}
@@ -885,7 +902,7 @@ theorem quotLamTab_means {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
     · obtain ⟨e, he, hq⟩ := List.mem_filterMap.mp hq
       exact quotLam_runs H hO hTW hty hsrc hS hP hbs hEnv hA.2.1 (List.mem_filter.mp he).2 hq
     · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hq
-      exact quotLift_runs H hO hTW hty hsrc hS hP hbs hEnv hw hA.1 hA.2.1 (List.mem_filter.mp hl).2
+      exact quotLift_runs H hO hTW hqt hty hsrc hS hP hbs hEnv hw hA.1 hA.2.1 (List.mem_filter.mp hl).2
   fails _ h := by cases h
   same _ _ _ _ h := by cases h
 
