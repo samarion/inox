@@ -691,7 +691,7 @@ theorem nestRefs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     simp only [LamSrc.facts, LamSrc.tys, h4, kindClass_congr h1 h2 h3]
   have hb : LamSrc.bodies R L' = LamSrc.bodies R L := by
     funext s Ts
-    simp only [LamSrc.bodies, hf]
+    simp only [LamSrc.bodies, hf, LamSrc.tys, h4]
   have hc : ∀ s Ts U, LamSrc.typedB s R L' Ts U = LamSrc.typedB s R L Ts U := fun s Ts U => by
     simp only [LamSrc.typedB, LamSrc.ctx, h4]
   have hk : capKTy R L' = capKTy R L := by
