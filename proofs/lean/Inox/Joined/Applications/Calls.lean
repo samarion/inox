@@ -1126,6 +1126,20 @@ noncomputable def nfGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRea
           (L.argTyped R) (L.argsW cd O R C Ts) Ts U) vs = .Ok a))
     | _ => none
 
+/-- The graph of the functions of no parameters of the query that calls of uninterpreted functions without
+parameters are lowered to calls of (`Link.uk`): what the graph of the applications of their type
+answers the code of the interpretation, which has a value where the interpretation has one. So one
+that has none, which partial functions allow, is answered by none. -/
+noncomputable def ukGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
+    (c : Id) : Option (List Value → Result Value) :=
+  (L.uk.find? (·.2.2 == c)).bind fun p => match L.appTy R p.2.1 with
+    | some (.FunctionType Ts U) => some fun _ => wrapF (fnRes L.fg U)
+        (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R)
+          (L.argTyped R) (L.argsW cd O R C Ts) Ts U)
+        [.IntV (cd (interpTy R (L.fn p.1) ((L.θs.lookup p.1).getD []))
+          (interpAt R (L.fn p.1) ((L.θs.lookup p.1).getD [])))]
+    | _ => none
+
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
@@ -1138,7 +1152,7 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
       .Ok (.IntV (cd (interpTy R (L.fn f) ((L.θs.lookup f).getD []))
         (interpAt R (L.fn f) ((L.θs.lookup f).getD []))))
     | none => (((mergeGraph O cd R L g).or (typingGraph cd O R L C D g)).or (gfGraph O R L g)).or
-        (nfGraph cd O R L C g)
+        ((nfGraph cd O R L C g).or (ukGraph cd O R L C g))
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩

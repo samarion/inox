@@ -2032,6 +2032,12 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
   their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
+- **Without parameters.** A constant that only definitions call, of any type and at any type arguments,
+  is lowered to a function of the query without parameters (`Lowers.uconst`, `Link.uk`, `ukCheck`). The
+  graph of the link answers it with the value of the interpretation (`ukGraph`, `uconstsOk_link` in
+  [`UnintConstants.lean`](../Inox/Joined/Applications/UnintConstants.lean)). Under partial functions an
+  interpretation may have no value, and then the query's constant has none either: no theorem asks that it
+  has one, as the certificate check only takes a term to have a value where it shows it.
 - **Calls in lambdas.** The type check of the body of a lambda gives a call of an uninterpreted
   function without type parameters the type that the input declares (`lamGtU`). In a model whose
   interpretations are of the types of their functions, the bodies of the interpretations type check
