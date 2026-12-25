@@ -113,6 +113,28 @@ theorem kindFacts_hold {As : Asm} {O : Oracle} {P : Program}
       · cases hx
   · cases hx
 
+/-- The facts that hold in the body of a function of the parameters `params` of the kinds `ks`, in a
+program of the functions `fns`, where its type parameters have the types `Θ`. -/
+def bodyFacts (fns : List FunDef) (K : KindTab) (Θ : List (Id × Ty)) (params : List Id) (ks : List LK) :
+    List Fact :=
+  .tyArgs Θ :: kindFacts K params ks ++ (Inox.Steps.Exact.boolFns fns).map .boolFn
+
+theorem bodyFacts_hold {As : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    {K : KindTab} {Cd : Vals} {Θ : List (Id × Ty)} {params : List Id}
+    {ks : List LK} {vs : List Value} {bs : List Binding} {tys : List TypeBinding}
+    (hK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → K.targs s = tps ∧
+      ∃ fs, CtorIn c fs (.Program fns cs ss is eqm ft))
+    (h : Has K.kinds Cd (.tuple ks) (.TupleV vs)) (hb : bind_all params vs = .Ok bs)
+    (hT : TyOk O Θ (.Env tys bs)) (fuel : Int) :
+    ∀ f ∈ bodyFacts fns K Θ params ks, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · exact hT
+    · exact kindFacts_hold hK h hb fuel f hf
+  · exact Inox.Steps.Exact.boolFns_hold fuel _ f hf
+
 /-- Whether the step of the rule `rule` that rewrites `t` into `t'` keeps the result both ways. -/
 def bothWays (cs : List Constructor) (ss : List ADTSort) (rule : String) (Fs : List Fact)
     (t t' : Expr) : Bool :=
@@ -176,11 +198,12 @@ def findSteps (simps : List (Expr × List Step)) (b : Expr) : Option (List Step)
 
 /-- The body `b` of a function of the parameters `params` of the kinds `ks`, after the steps of
 its simplification among `simps`, with one assumption for each proposition (`splitAll`). The
-functions of the program are `fns`, and `K` gives the kinds of the fields of its constructors. -/
+functions of the program are `fns`, `K` gives the kinds of the fields of its constructors, and `Θ`
+the types of the type parameters of the function. -/
 def bodySimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool)
-    (K : KindTab) (simps : List (Expr × List Step))
+    (K : KindTab) (Θ : List (Id × Ty)) (simps : List (Expr × List Step))
     (params : List Id) (ks : List LK) (b : Expr) : Expr :=
-  let Fs := kindFacts K params ks ++ (Inox.Steps.Exact.boolFns fns).map .boolFn
+  let Fs := bodyFacts fns K Θ params ks
   splitAll cs ss part Fs (match findSteps simps b with
     | some steps => bodySteps fns cs ss tot part Fs steps b
     | none => b)
@@ -280,24 +303,24 @@ theorem bind_bound : ∀ {params : List Id} {vs : List Value} {bs : List Binding
 
 /-- A body of the same `norm` stands for the body of a function, whatever the graph answers: also
 next to quotients, whose representations are chosen values. -/
-theorem sameBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {params : List Id}
+theorem sameBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {Θ : List (Id × Ty)} {params : List Id}
     {ks : List LK} {k : LK} {b b1 : Expr} (h : SameBody.sameBody params b b1 = true) :
-    BodyTo Gs O P S params ks k b b1 := by
-  intro A _ _ _ Cd tys vs bs _ hb fuel
+    BodyTo Gs O P S Θ params ks k b b1 := by
+  intro A _ _ _ Cd tys vs bs _ hb _ fuel
   have he := fun fuel => SameBody.sameBody_eval (As := A) (G := Gs) (O := O) (P := P) h
     (fuel := fuel) (bind_bound (tys := tys) hb)
   rw [he fuel]
   exact ⟨fun v hv => ⟨v, hv, .inl rfl⟩, fun _ => ⟨id, fun h0 hv => ⟨fuel, h0, hv⟩⟩⟩
 
 /-- Where `b1` stands for the body of a function, so does its `norm`. -/
-theorem normBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {params : List Id}
-    {ks : List LK} {k : LK} {b b1 : Expr} (h : BodyTo Gs O P S params ks k b b1) :
-    BodyTo Gs O P S params ks k b (SameBody.norm 1000 params b1) := by
-  intro A hA hl hK Cd tys vs bs hv hb fuel
+theorem normBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {Θ : List (Id × Ty)} {params : List Id}
+    {ks : List LK} {k : LK} {b b1 : Expr} (h : BodyTo Gs O P S Θ params ks k b b1) :
+    BodyTo Gs O P S Θ params ks k b (SameBody.norm 1000 params b1) := by
+  intro A hA hl hK Cd tys vs bs hv hb hT fuel
   have he := fun fuel => SameBody.norm_eval (As := A) (G := Gs) (O := O) (P := P) 1000 params b1
     fuel _ (bind_bound (tys := tys) hb)
   rw [he fuel]
-  exact h A hA hl hK Cd tys vs bs hv hb fuel
+  exact h A hA hl hK Cd tys vs bs hv hb hT fuel
 
 /-! ## Guards of the lambdas whose bodies Inox simplified
 
@@ -353,9 +376,9 @@ def bodyStepsG (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (
 
 /-- `bodySimp`, where the lambdas whose bodies the steps simplify are under their guards. -/
 def bodySimpG (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot part : Bool)
-    (K : KindTab) (simps : List (Expr × List Step))
+    (K : KindTab) (Θ : List (Id × Ty)) (simps : List (Expr × List Step))
     (params : List Id) (ks : List LK) (b : Expr) : Expr :=
-  let Fs := kindFacts K params ks ++ (Inox.Steps.Exact.boolFns fns).map .boolFn
+  let Fs := bodyFacts fns K Θ params ks
   splitAll cs ss part Fs (match findSteps simps b with
     | some steps => bodyStepsG fns cs ss tot part Fs steps b
     | none => b)
@@ -501,21 +524,19 @@ end
 body. -/
 theorem bodySimpG_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hTW : O.Answered)
-    {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig)
+    {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig) (Θ : List (Id × Ty))
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
-    BodyTo noGraph O (.Program fns cs ss is eqm ft) S params ks k b
-      (bodySimpG fns cs ss tot S.isPartial ⟨S.kinds, S.dtargs⟩ simps params ks b) := by
+    BodyTo noGraph O (.Program fns cs ss is eqm ft) S Θ params ks k b
+      (bodySimpG fns cs ss tot S.isPartial ⟨S.kinds, S.dtargs⟩ Θ simps params ks b) := by
   unfold bodySimpG
-  intro A hL _ hK Cd tys vs bs hHas hbs fuel
-  have hF : ∀ f ∈ kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-      (Inox.Steps.Exact.boolFns fns).map Fact.boolFn,
-      f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := fun f hf =>
-    (List.mem_append.mp hf).elim (kindFacts_hold hK hHas hbs fuel f)
-      (Inox.Steps.Exact.boolFns_hold fuel _ f)
-  have h0 : Keeps A O (.Program fns cs ss is eqm ft) S.isPartial (kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-      (Inox.Steps.Exact.boolFns fns).map Fact.boolFn) b (match findSteps simps b with
-        | some steps => bodyStepsG fns cs ss tot S.isPartial (kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-            (Inox.Steps.Exact.boolFns fns).map Fact.boolFn) steps b
+  intro A hL _ hK Cd tys vs bs hHas hbs hT fuel
+  have hF : ∀ f ∈ bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks,
+      f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) :=
+    bodyFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hHas hbs hT fuel
+  have h0 : Keeps A O (.Program fns cs ss is eqm ft) S.isPartial
+      (bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks) b (match findSteps simps b with
+        | some steps => bodyStepsG fns cs ss tot S.isPartial
+            (bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks) steps b
         | none => b) := by
     split
     · exact bodyStepsG_keeps (As := A) hO hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
@@ -529,21 +550,19 @@ theorem bodySimpG_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {s
 /-- The body of a definition after its steps stands for the body. -/
 theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hTW : O.Answered)
-    {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig)
+    {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig) (Θ : List (Id × Ty))
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
-    BodyTo noGraph O (.Program fns cs ss is eqm ft) S params ks k b
-      (bodySimp fns cs ss tot S.isPartial ⟨S.kinds, S.dtargs⟩ simps params ks b) := by
+    BodyTo noGraph O (.Program fns cs ss is eqm ft) S Θ params ks k b
+      (bodySimp fns cs ss tot S.isPartial ⟨S.kinds, S.dtargs⟩ Θ simps params ks b) := by
   unfold bodySimp
-  intro A hL _ hK Cd tys vs bs hHas hbs fuel
-  have hF : ∀ f ∈ kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-      (Inox.Steps.Exact.boolFns fns).map Fact.boolFn,
-      f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := fun f hf =>
-    (List.mem_append.mp hf).elim (kindFacts_hold hK hHas hbs fuel f)
-      (Inox.Steps.Exact.boolFns_hold fuel _ f)
-  have h0 : Keeps A O (.Program fns cs ss is eqm ft) S.isPartial (kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-      (Inox.Steps.Exact.boolFns fns).map Fact.boolFn) b (match findSteps simps b with
-        | some steps => bodySteps fns cs ss tot S.isPartial (kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
-            (Inox.Steps.Exact.boolFns fns).map Fact.boolFn) steps b
+  intro A hL _ hK Cd tys vs bs hHas hbs hT fuel
+  have hF : ∀ f ∈ bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks,
+      f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) :=
+    bodyFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hHas hbs hT fuel
+  have h0 : Keeps A O (.Program fns cs ss is eqm ft) S.isPartial
+      (bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks) b (match findSteps simps b with
+        | some steps => bodySteps fns cs ss tot S.isPartial
+            (bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks) steps b
         | none => b) := by
     split
     · exact bodySteps_keeps (As := A) hO hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b

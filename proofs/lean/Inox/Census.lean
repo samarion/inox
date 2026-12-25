@@ -619,11 +619,12 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       go 0 q ss
   -- the steps of the simplifications of the bodies of functions that don't hold, which are left out
   let bodyStops := R.funs.flatMap fun
-   | .FunDef f _ ps _ _ b =>
-    -- the kinds of the parameters at the first instance that the link lowers
-    let ks := (L.φ.findSome? fun (h, _) =>
-      if L.fn h == f then (S.funs f (L.θs.lookup h)).map (·.2.1) else none).getD []
-    let Fs := Inox.Joined.kindFacts ⟨S.kinds, S.dtargs⟩ ps ks ++ (Inox.Steps.Exact.boolFns R.funs).map .boolFn
+   | .FunDef f tp ps _ _ b =>
+    -- the types and the kinds of the parameters at the first instance that the link lowers
+    let (Θ, ks) := (L.φ.findSome? fun (h, _) =>
+      if L.fn h == f then (S.funs f (L.θs.lookup h)).map fun (_, ks, _) =>
+        ((S.scope (L.θs.lookup h) tp).tenv, ks) else none).getD ([], [])
+    let Fs := Inox.Joined.bodyFacts R.funs ⟨S.kinds, S.dtargs⟩ Θ ps ks
     let rec goB (n k : Nat) (e : Expr) : List Inox.Simplified.Step → List String
       | [] => []
       | s :: ss =>

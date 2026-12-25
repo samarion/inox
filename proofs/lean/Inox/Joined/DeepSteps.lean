@@ -132,7 +132,7 @@ def isLam : Expr → Bool
 below: it says what a variable that isn't one of them is, or what an expression of these is that
 needs no fuel (`flatE`). -/
 def keepIn (xs : List Id) : Fact → Bool
-  | .noTys | .boolFn _ => true
+  | .noTys | .tyArgs _ | .boolFn _ => true
   | .typed x _ | .prim x | .self x | .kinded _ x _ => !xs.contains x
   | .holds e | .outer e => flatE e && xs.all fun x => !occurs_free x e
   | .binds x v => !xs.contains x && (flatE v || isLam v) && xs.all fun x => !occurs_free x v
@@ -162,6 +162,7 @@ theorem keepIn_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hBA :
   case kinded K x k => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
   case self x => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
   case noTys => exact hf
+  case tyArgs Θ => exact hf
   case boolFn f =>
     exact fun k tps tenv vs v hv => hf k tps tenv vs v
       ((Inox.FMono.fcall_mono_allA hO hBA (Int.le_refl k) _ _ _ _).ok hv)

@@ -4146,6 +4146,7 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
   | outer e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
   | kinded K x k => exact this
   | noTys => exact this
+  | tyArgs Θ => exact this
   | self x => exact this
   | boolFn f => exact this
   | refines t t' =>

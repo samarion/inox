@@ -1406,17 +1406,17 @@ theorem lookup_diag {xs : List Id} {x y : Id} (h : (xs.map fun x => (x, x)).look
 
 /-- Where `b1` stands for the body of a function, so does it with its calls inlined, with a graph that
 answers no call of the functions that it inlines. -/
-theorem inlBody_to (hO : O.Sound) {Gs : Graph} {S : LSig}
+theorem inlBody_to (hO : O.Sound) {Gs : Graph} {S : LSig} {Θ : List (Id × Ty)}
     {params ps : List Id} {ks : List LK} {k : LK} {b b1 : Expr} {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} (hP : ∃ is eq ft, P = .Program fs cs ss is eq ft)
-    (keep : Id → Bool) (hG : ∀ f, keep f = false → Gs.call f = none) (h : BodyTo Gs O P S params ks k b b1) :
-    BodyTo Gs O P S params ks k b (inlBody fs cs ss keep ps b1) := by
+    (keep : Id → Bool) (hG : ∀ f, keep f = false → Gs.call f = none) (h : BodyTo Gs O P S Θ params ks k b b1) :
+    BodyTo Gs O P S Θ params ks k b (inlBody fs cs ss keep ps b1) := by
   unfold inlBody
   cases hi : inlE fs cs ss keep 20 none (ps.map fun x => (x, x)) b1 with
   | none => exact h
   | some b2 =>
-    intro A hA hl hK Cd tys vs bs hv hb fuel
-    obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
+    intro A hA hl hK Cd tys vs bs hv hb hT fuel
+    obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb hT fuel
     have hle := inlE_le (A := A) hO hP hG 20 _ b1 (Nat.lt_succ_self _) hi (Int.le_refl fuel)
       (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) rfl fun x y hxy => by rw [lookup_diag hxy]
     refine ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
@@ -1424,7 +1424,7 @@ theorem inlBody_to (hO : O.Sound) {Gs : Graph} {S : LSig}
     have hge := inlE_ge (A := A) hO hP hG 20 _ b1 (Nat.lt_succ_self _) hi h0
       (Int.le_refl (fuel + (20 : Nat))) (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) rfl
       fun x y hxy => by rw [lookup_diag hxy]
-    obtain ⟨m, hm, hr⟩ := ((h A hA hl hK Cd tys vs bs hv hb (fuel + (20 : Nat))).2 hp).2
+    obtain ⟨m, hm, hr⟩ := ((h A hA hl hK Cd tys vs bs hv hb hT (fuel + (20 : Nat))).2 hp).2
       (by omega) (by rw [hge.resolve_left hf]; exact hf)
     exact ⟨m, hm, hr⟩
 
