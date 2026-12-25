@@ -402,12 +402,21 @@ theorem lamEqCalls_hold {r : TermSteps} {ns X : List SmtTerm} {M : SmtModel} (ht
   rw [eval_replT (eqReps_hold hty hsat hX)]
   exact hC u hu
 
+/-- The fact says that what its premise makes known is false. -/
+def failFact : SmtTerm → Bool
+  | .imp _ (.not _) => true
+  | _ => false
+
 /-- A fact that follows from the clauses of the steps and of the base, and from the calls whose
 instances start where they give values not failing (`callNoFailClauses`): such as the fact of the
 rule `Unreachable` that the failure literal of the instance of a call that a start reaches is
-false. -/
+false. The arguments of the call can be constants that the steps define, as the representatives of
+quotient values are: the second test puts their definitions in place. -/
 def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
-  entailedBy [] (ctxI r ++ callNoFailClauses r) [] (__eo_to_smt t)
+  entailedBy [] (ctxI r ++ callNoFailClauses r) [] (__eo_to_smt t) ||
+    failFact (__eo_to_smt t) && !(callNoFailClauses r).isEmpty &&
+      entailedBy [] ((ctxI r ++ callNoFailClauses r).map (Inox.Rules.pathsI r).norm) []
+        ((Inox.Rules.pathsI r).norm (__eo_to_smt t))
 
 /-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
 theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -541,8 +550,16 @@ theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te _ _ _ _ t ht assums hsub M hM
     hsat
   have hC := Inox.Rules.ctx_intended hty hM hnd hsub hsat hbase hE halls
-  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
-    (fun _ h => absurd h List.not_mem_nil) ht
+  simp only [callNoFailCheck, Bool.or_eq_true] at ht
+  refine have key := ?_
+    ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
+      (fun _ h => absurd h List.not_mem_nil) ht) fun ht => by
+    rw [Bool.and_eq_true] at ht
+    rw [← Inox.Rules.eval_norm hC hty]
+    refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 (fun u hu => ?_)
+      (fun _ h => absurd h List.not_mem_nil) ht.2
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+    exact (Inox.Rules.eval_norm hC hty v).trans (key v hv)
   intro u hu
   rcases List.mem_append.mp hu with hu | hu
   · exact eval_ctxI hty hC hsat hsub u hu
@@ -1478,18 +1495,26 @@ in place (`defForms`). -/
 structure TagCache where
   noFail : EntailCache
   callNoFail : EntailCache
+  /-- whether there are clauses of `callNoFail`, the definitions of the steps, and what `callNoFail` is with
+  these in place -/
+  callNorm : Thunk (Bool × Inox.Bridge.Paths × EntailCache)
   subst : Thunk (List (Term × SmtTerm × Term))
 
 /-- The `TagCache` of the certificate `r`. -/
 def tagCache (r : TermSteps) (te : TagEnv) : TagCache where
   noFail := entailCache [] (Inox.Rules.baseCtx r ++ noFailClauses r te) []
   callNoFail := entailCache [] (ctxI r ++ callNoFailClauses r) []
+  callNorm := Thunk.mk fun _ =>
+    let C := callNoFailClauses r
+    let P := Inox.Rules.pathsI r
+    (!C.isEmpty, P, entailCache [] ((ctxI r ++ C).map P.norm) [])
   subst := Thunk.mk fun _ => substitutedE r
 
 /-- The checks of `tagCheckList` with their tags, by the cache `c`. -/
 def TagCache.checks (c : TagCache) (r : TermSteps) (te : TagEnv) : List (ClauseTag × (Term → Bool)) :=
   [(some ("root", "no-failure"), fun t => c.noFail.entailedBy (__eo_to_smt t)),
-   (none, fun t => c.callNoFail.entailedBy (__eo_to_smt t)),
+   (none, fun t => c.callNoFail.entailedBy (__eo_to_smt t) || failFact (__eo_to_smt t) &&
+     c.callNorm.get.1 && c.callNorm.get.2.2.entailedBy (c.callNorm.get.2.1.norm (__eo_to_smt t))),
    (some ("function-invocation", "typing-by-truth"), refFactCheck r te),
    (some ("forall", "body"), forallBodyCheck r te),
    (some ("function-invocation", "typing-by-truth"), allInstCheck r te)]
@@ -1498,8 +1523,11 @@ theorem tagCache_checks (r : TermSteps) (te : TagEnv) :
     (tagCache r te).checks r te = tagCheckList.map fun c => (c.tag, c.check r te) := by
   have h1 : noFailCheck r te = fun t => (tagCache r te).noFail.entailedBy (__eo_to_smt t) :=
     funext fun t => (entailCache_entailedBy _ _ _ _).symm
-  have h2 : callNoFailCheck r te = fun t => (tagCache r te).callNoFail.entailedBy (__eo_to_smt t) :=
-    funext fun t => (entailCache_entailedBy _ _ _ _).symm
+  have h2 : callNoFailCheck r te = fun t => (tagCache r te).callNoFail.entailedBy (__eo_to_smt t) ||
+      failFact (__eo_to_smt t) && (tagCache r te).callNorm.get.1 &&
+        (tagCache r te).callNorm.get.2.2.entailedBy ((tagCache r te).callNorm.get.2.1.norm (__eo_to_smt t)) := by
+    funext t
+    simp only [tagCache, entailCache_entailedBy, Thunk.get, callNoFailCheck]
   simp only [TagCache.checks, tagCheckList, List.map, h1, h2]
 
 /-- `tagI` with the checks of the tag itself only, which cover most of its facts, and without congruence
@@ -1545,7 +1573,9 @@ theorem tagCache_own (r : TermSteps) (te : TagEnv) (t : Term) :
     simp only [TagCache.checks, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢
     rcases hc with rfl | rfl | rfl | rfl | rfl
     · exact ⟨_, .inl rfl, EntailCache.of_quick h⟩
-    · exact ⟨_, .inr (.inl rfl), EntailCache.of_quick h⟩
+    · refine ⟨_, .inr (.inl rfl), ?_⟩
+      rw [Bool.or_eq_true] at h ⊢
+      exact h.imp_left EntailCache.of_quick
     · exact ⟨_, .inr (.inr (.inl rfl)), h⟩
     · exact ⟨_, .inr (.inr (.inr (.inl rfl))), h⟩
     · exact ⟨_, .inr (.inr (.inr (.inr rfl))), h⟩
@@ -3297,7 +3327,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW
-    have e (p : Ty × Ty × Inox.Lowered.LK) :
+    have e (p : Ty × Ty × Inox.Lowered.LK × Option Id) :
         Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := rfl
     simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, InputRead.selfs_interps, funext e]
   have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by

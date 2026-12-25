@@ -396,7 +396,9 @@ value of a quotient that the input constructs, with the representation that it c
 of the query answers the calls of such a function by their results in the input (`Quots.ans`,
 `Lowered/Answered.lean`), and `builtX` (`Certify/BuiltClauses.lean`) gives the equations of these calls, which
 hold where the solver assumes that the function gives one result on the members of a class
-(`InputRead.QuotientsOk.builts`). The classes that such an equation gives as a result are arguments of further
+(`InputRead.QuotientsOk.builts`). The function may read the representation of a parameter, of a field of one at
+any depth, or of another expression that its body evaluates wherever it is evaluated (`strictAt`), such as the
+result of a function parameter. The classes that such an equation gives as a result are arguments of further
 calls, whose equations `builtX` gives too, with the constants that the steps define for these classes in
 their place (`defUnits`, `Certify/DefClauses.lean`). The calls that evaluation goes through in the body of such a
 function have values (`inv_builtVals`, `Certify/BuiltCalls.lean`). Where the query defines such a function by an equation, the equation is
@@ -432,7 +434,9 @@ function that nothing defines. The link leaves these out of the constraint (`dro
 input is lowered to, and these functions hold of every value. The set may be a field of a variable, or a
 component of a tuple in one (`partV_spec`), under constructors that are the only ones of their datatypes. An
 element of a type of a quotient is then its own class (`ownClass_part`, `Joined/QuotClasses.lean`).
-The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
+The solver also assumes typings of the results of uninterpreted functions, in the middle of an expression,
+that a variable of a quotient is its own class, and that a type parameter has a value. `dropCalls`
+(`Joined/TypedCalls.lean`) leaves these out too. The solver unfolds the typings of variables further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
 these steps follow from. The quotients inside of the fields of a variable, at any depth, are their own
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
@@ -450,23 +454,49 @@ The sort of a representation may have an invariant with Boolean results that ass
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
 to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
 one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
-(`ClassSig.full`).
+(`ClassSig.full`), and of the constructions whose representation is known to satisfy it: those of a
+constructor whose values all do, whatever their fields are (`headInvB`, `Joined/HeadInv.lean`;
+`Certify/Fine.lean`), and those that a call of the class function gives a value (`calledItems`,
+`Certify/BuiltNest.lean`).
 
 A quantifier over a sort without quotients in its values is lowered to one over its datatype, as each
 value of that datatype is one that a value of the sort is lowered to (`quotPairs_up`,
 `Joined/QuotClasses.lean`). This fails for a quotient: its datatype also has constructions of its class
-that are no value of the class function, and the query's quantifier says something of these too.
+that are no value of the class function, and the query's quantifier says something of these too. A parameter
+of the type of a type parameter of the input ranges over the datatype that the query has for it.
+
+The query's quantifier says nothing of a value at which its body gets stuck, so the calls in the body have to
+be known not to. Those of the functions of the query that are marked for it (`Equation.safe`) never do: the
+class functions, the functions whose bodies only call such functions (`safeFree`), and, where the functions of
+the input are total, the dispatchers of function values (`Link.neverStuck`), as the applications of
+these have results. The calls in the instances of a quantifier have values then (`inv_allVals`,
+`Certify/AllCalls.lean`), and give the equations that the solver unfolds at them.
+
+The equivalence of a quotient may be a proposition, with quantifiers over calls of functions. Where the input
+has it as a predicate (`InputRead.props`), the assumption is that the semantics decides it on the
+representations (`InputRead.QuotientsOk.decided`).
+
+A constraint that negates a quantifier says that its body fails for some values. The input that has these
+values among its variables (`InputRead.negated`, `Joined/NegInput.lean`) has a solution if the input has one
+(`inputSolution_negated`), so that its variables may be quotients, and the certificate is checked for it. The
+types of the variables hold no functions (`fnFreeB`).
 
 The checks take quotients with type parameters, quotients inside datatypes and representations,
-representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
+representations that are tuples or sets, sorts that aren't quotients and have fields of function types, function
+variables, and variables of sets, maps and tuples of
 quotients, and of datatypes with such fields: the constructions of these have no types to check
 (`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
 different. They take the lambdas that the query names by codes, by constants or by functions of the variables that
 they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors or function values
-(`lamsClosed`, `Joined/QuotLink.lean`), also where Inox doesn't give their closures the type of the lambda since it
+(`lamsClosed`, `Joined/QuotLink.lean`), those lifted to functions also with lets around them that compute
+scalars from the scalars that they capture (`letsPk`), which have the code of the function value of the lambda
+with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query states with the lets moved in
+(`quotLiftOk`, `bodyReads_lets`), also where Inox doesn't give their closures the type of the lambda since it
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
-`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. They take the comparison of function
+`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. Such a lambda may give a function value,
+or take and give values of datatypes with fields of function types that the program doesn't compare
+(`Link.clsSortL`, `Joined/QuotModel.lean`). They take the comparison of function
 values by the extensional equality at the types that the query compares by their results (`fnXq`,
 `Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
@@ -474,8 +504,11 @@ from a construction of a quotient. The certificates of these are refused too:
 
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
-- those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
-  values of one, whose representations have an invariant,
+- those with an invariant on the sort of a quotient itself, or that have sets of values of one whose
+  representations have an invariant,
+- those that need the class of a construction whose representation has an invariant, where neither the
+  constructors of the representation nor a call with a value of the class function show that it holds,
+- those that apply function values under partial functions in the bodies of quantifiers that they assume,
 - those that apply function values to datatypes that hold values of a type parameter of the input,
 - those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
   maps of them,

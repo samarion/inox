@@ -242,31 +242,6 @@ theorem chainPreds_eval [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO 
         · exact ⟨fu, hfu⟩
         · exact hq2 hc a ha
 
-/-- The conjunction of guards, as the query has it, has the value of their conjunction. -/
-theorem andOfE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
-    {gs : List Expr} {c : Bool} (hne : gs ≠ [])
-    (h : feval_andA A G O P f env gs = .Ok (.BoolV c)) :
-    feval_boolA A G O P f env (andOfE gs) = .Ok c := by
-  match gs, hne with
-  | [g], _ =>
-    rw [feval_andA] at h
-    split at h
-    · next b hb =>
-      split at h
-      · next hbt =>
-        subst hbt
-        simp [feval_andA] at h
-        simp only [andOfE, hb, h]
-      · next hbt =>
-        simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
-        subst h
-        simp only [Bool.not_eq_true] at hbt
-        simp only [andOfE, hb, hbt]
-    · cases h
-    · cases h
-  | g1 :: g2 :: gs, _ =>
-    simp only [andOfE, feval_boolA, fevalA, h]
-
 theorem lowerBody_lowers {S : LSig} {lc : List Param → Expr → Option Id} {n : Nat}
     {Γ : Id → Option (Expr × LK)} {bs : List Expr} {b b' : Expr}
     (h : lowerBody S lc n Γ bs b = some b') : Lowers S Γ b b' .prim := by

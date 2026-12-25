@@ -45,11 +45,45 @@ On the interpretations and the values:
   ([`ReadForm.lean`](../Inox/Certify/ReadForm.lean)). They ask something only of an input with
   quotients, sorts whose values are compared by an equivalence that the program gives. The first is
   what the solver assumes of these: that the equivalences are ones on the representations of the
-  quotients' values, and that no function or constraint tells the members of a class apart. Stainless
+  quotients' values, and that no function or constraint tells the members of a class apart, nor the
+  body of a quantifier that a constraint negates (`InputRead.negated`). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
 The checker checks none of these.
+
+Next to quotients, the lambdas that the query names by codes may take and give values of datatypes
+whose constructors have fields of function types, where the program doesn't compare these datatypes and
+their sorts have no equality of their own (`Link.clsSortL`,
+[`QuotModel.lean`](../Inox/Joined/QuotModel.lean)). What `QuotientsAssumed` asks of such a lambda is
+the congruence that it asks of function values, field by field
+([`CongruentArgs.lean`](../Inox/Quotient/CongruentArgs.lean)): two such arguments are related
+(`ArgRel`, `FieldRel` with `ArgFn`) where they are built by the same constructor, their fields of
+function types hold the same congruent function value, of a first-order type, and their other fields
+are related as arguments of their types; two such results are related (`ResRel`, `FieldRel` with
+`ResFn`) where they are built by the same constructor, their fields of function types hold congruent
+function values, and their other fields are related as results of their types. Its `lamReads` asks
+that the body of such a lambda gives the same value as its closure where the result holds such a
+datatype (`resFnFree`), as it already did where the result is a function value. Where the types at
+which a function value is admitted have no such datatypes, `congruentArgsAt_iff_cmp`
+([`CongruentCmp.lean`](../Inox/Quotient/CongruentCmp.lean)) proves that `CongruentArgsAt` is what was
+asked before; where no constructor has fields of function types, `resFnFree` is `fnFreeT`. Every input
+with quotients that the checker accepted before is such an input, so for these the hypotheses mean what
+they meant.
+
+The class dispatchers whose results hold function values (`resCodeOk`) need the results of the
+applications of the function values whose applications the solver answers to hold closures of lambdas
+that the query may name by codes only. `InputRead.Answers` asks of these function values that the
+closures they hold at any depth are coded (`DeepBy`), and `deepBy_apply`
+([`CodedClosed.lean`](../Inox/Joined/CodedClosed.lean)) proves the rest from evaluation's invariant
+([`LamsBy.lean`](../Inox/Joined/LamsBy.lean)). For this, unless the input has variables of functions,
+the checker refuses such an input where a lambda is not one that the query may name by a code
+(`InputRead.codedClosedB`), in the body of a function of the input (reached or not), of a coded lambda,
+or of a divisor of one (`InputRead.codedDivs`). That includes a lambda that is applied where it is
+written, and one more than 1000 deep. It also refuses such an input with uninterpreted functions, whose
+interpretations may make closures of any lambda; `InputRead.unintsFoB` and `interp_deepBy` are there to
+allow those whose results are of first-order types, once evaluation's invariant takes the types of
+interpretations into account.
 
 The other forms of the theorem differ in these hypotheses:
 
@@ -97,7 +131,9 @@ asked is not proved.
   argument aren't covered. No rule can cover them, as the solver answers UNSAT for inputs that have a
   solution here: `h ≠ k ∧ (λg. g h = 1 ∧ g k = 2) = (λg. g h = 1 ∧ g k = 3)` holds for an `h` that fails at
   an argument at which `k` has a value and that is `k` elsewhere. Evaluation doesn't compare functions, so a
-  `g` with a value at `h` has the same one at `k`; the `g` of the solver is `λf. if (f = h) 1 else 2`. Where
+  `g` with a value at `h` has the same one at `k`; the `g` of the solver is `λf. if (f = h) 1 else 2`. This is a
+  difference between the two semantics: with `function-equality` set to `extensional`, Inox takes such a `g`
+  as a function, and here the evaluation of a conditional on an extensional equality is stuck. Where
   functions are total, one of the two applications can't fail alone. Where the certificate doesn't have the
   body of the solver's lambda, the link gives the variable of such an argument any value of its type
   (`codeArgWits`), and the facts about what it returns aren't covered either.
@@ -135,6 +171,16 @@ asked is not proved.
   `(-> (-> Int Bool) Int)`, and an input that has both `(-> (-> Int Int) Int)` and
   `(-> (! Int :var m :restrict (> m 0)) Int)` where it needs that function values of the first terminate, as to
   compare them.
+- **Reads in functions on quotients built in place.** The solver unfolds a call on a value of a quotient
+  that is built from a representation with this representation for the reads of the value
+  (`InputRead.QuotientsOk.builts`). The checker takes such a function where each read is of a
+  parameter or of a field of one, anywhere in its body, or of another expression without reads, such
+  as the result of a function parameter, that the body evaluates wherever it is evaluated
+  (`strictAt`): in an argument of a call, of a construction or of an application, or in a binding.
+  The read of such an expression under a branch, a function value or a quantifier, of an expression
+  that reads a representation itself, or of one that the link doesn't lower to a value of a datatype
+  of the query, is refused (`builtReads`), and the function then gets no equations. `built_of_check`, which proves `BuiltChosen` of the functions that
+  `Decls.builtOk` accepts, still takes only reads of parameters.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares

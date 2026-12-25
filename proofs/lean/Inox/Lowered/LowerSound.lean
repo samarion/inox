@@ -1783,13 +1783,14 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
       · cases h
     case Forall ps b =>
       split at h
-      · next ks hks =>
+      · next ks gs hks =>
         obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
         cases h
         split at hks
         · cases hks
         next hl =>
-        exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ hr => ih hr) hb')
+        exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2.1
+          (quantKs_spec hks).2.2 (atK_lowers (fun _ _ hr => ih hr) hb')
       · cases h
     case PropAssume =>
       by_cases hpa : S.propAsm = true
