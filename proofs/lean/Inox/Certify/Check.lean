@@ -12,6 +12,7 @@ public import Inox.Joined.NegInput
 public import Inox.Joined.PerLinkCheck
 public import Inox.Joined.ExtInput
 public import Inox.BagInput.Check
+public import Inox.Certify.LetVars
 public import Inox.Certify.OwnVars
 public import Inox.Certify.Reads
 public import Inox.Certify.Cover
@@ -447,9 +448,10 @@ def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
 
 /-- `linkedAt` of the link that the certificate gives (`Link.choose`), or else with constants of the query for
 the variables of the input that only lambdas mention (`ownConsts`), if it has some: of the input extended by
-the lambdas that the solver makes. -/
-def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
-    Option String :=
+the lambdas that the solver makes. `own0` names constants of the query for variables of the input that the
+certificate names none for. -/
+def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
+    (own0 : List (Id × Id) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   -- the input extended by the lambdas that the solver makes, which the query names: first those that
@@ -461,7 +463,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let R := R.addMade (lams.filter fun e => (solverVars (tys R) [e]).isEmpty)
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
-      (own ++ us.map fun (w, _) => (w, w))
+      (own0 ++ own ++ us.map fun (w, _) => (w, w))
   let L0 := choose r []
   linkedAt n r R L0 tys late <|> match ownConsts R r L0 with
     | [] => none
@@ -478,11 +480,27 @@ def namedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   | [] => none
   | ds => if namedsCheck R ds then linkedWhy R.vars.length certificate checked r (R.nameLams ds) else none
 
-/-- The arms of the readings `Rs` of the input: each linked with the query, and then each with its
-lambdas named by variables. -/
+/-- The arm of the input `R` where variables stand for the lets that lambdas of its constraints capture, if it
+has some, and of the query with the definitions of their constants (`chooseLets`, `no_solution_nameLets`). -/
+def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  match letsOf R with
+  | [] => none
+  | lets => match chooseLets R r (Link.choose certificate checked R r) lets with
+    | [] => none
+    | ds =>
+      let ls := ds.map (·.1)
+      if nameLetsCheck R ls then
+        linkedWhy R.vars.length certificate checked (withLets r (ds.map (·.2))) (R.nameLets ls)
+          (ds.map fun (d, c, _) => (d.x, constId c))
+      else none
+
+/-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
+lets, and then each with its lambdas named by variables. -/
 def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (Rs : List InputRead) :
     Option String :=
-  (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|> Rs.findSome? (namedWhy certificate checked r)
+  (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|>
+    Rs.findSome? (letsWhy certificate checked r) <|> Rs.findSome? (namedWhy certificate checked r)
 
 /-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of first-order
 types (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,

@@ -29,7 +29,7 @@ other. -/
 def cutBy : List (Id × Expr) → Expr → Option Expr
   | [], e => some e
   | (x, l) :: H, e =>
-    let t := Naming.expr ⟨x, l⟩ e
+    let t := Naming.expr { x, lam := l } e
     if (substL x l 1000 t).any (Inox.Lowered.exprEq 1000 · e) then cutBy H t else none
 
 /-- The bindings `vs` with the variables `xs` bound to their values by `φ`. -/
