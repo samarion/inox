@@ -7601,44 +7601,6 @@ def trueLit : Expr → Bool
   | .BooleanLiteral true => true
   | _ => false
 
-/-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
-(`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
-that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
-(`quantP`), its negated
-quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
-of as that variable (`truthVarOf`), those whose bodies are propositions by `quantProp`, and Boolean
-expressions under bindings, where the constraints of the input say nothing of the variables, by
-`lowersCheck`. -/
-def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
-  let S := L.sig R
-  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  let D := dataOf r
-  let M := keptPairs R L (linkProgram R r L) L.sortPairs
-  let Fk := fun neg (c : LetCtx) a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k
-  plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => trueLit e' || if c.top then
-        holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
-          L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
-          truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e'
-      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e')
-    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
-      c.top && (Link.exs R).any (exprEq 1000 e) &&
-      falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
-      (L.gkeys R).all fun (y, _) => !occurs_free y e')
-    (boolExpr R.funs) (guardOkN R r L 4) (Fk false) (Fk true) 1000 ⟨L.ctx R, R.declTys, true⟩ q q'
-
-/-- The expression `q'` of the query is what the proposition `q` of the input is lowered to
-(`plowR`), and it has an equality of function values, or it evaluates to what the proposition does
-(`evalShape`). -/
-def plowTo [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
-  (Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q' || evalShape true q') &&
-  plowR R r L q q'
-
-/-- The expression `q'` of the query is what a proposition of the input is lowered to
-(`plowTo`). -/
-def plowOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
-  R.queryProps.any fun q => Inox.PropRead.isPropE q && plowTo R r L q q'
-
 /-- The predicates of the input, with the functions of the query that the link lowers them to and
 the kinds of their parameters: the functions of `φ` of Boolean results, and those of `tp`. Their
 bodies are lowered as bodies (`PolLow.blow`: propositions under assumptions, conditionals,
@@ -7674,6 +7636,78 @@ is said to hold of its own. The bodies of calls are in environments of any types
 parameter is taken for the type that the signature gives it. -/
 def Link.pqLow0 (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB ((L.sig R).at []) (L.predPairs R) (pqLeaf ((L.sig R).at [])) (fun _ _ => false) (L.pqU R)
+
+/-- The predicates of the input that the link pairs with predicates of the query
+(`Link.predPairs`) are lowered to them (`predPairOk`), whose equations the query has. -/
+def Link.predsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  (L.predPairs R).all fun p => predPairOk (L.pqLow0 R) R.funs
+    (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) p &&
+    r.equations.any fun e => (sigOf e).name == p.2.1
+
+/-- A proposition of the input lowered, in the context `Γ`, to a Boolean expression of the query
+that holds where it does (`b`), or fails where it fails, by the lowering of propositions that
+unfolds the calls of functions of the input and lowers those of its predicates to those of the
+query (`Link.pqLow0`). -/
+def callLow (R : InputRead) (r : TermSteps) (L : Link) (Γ : Id → Option (Expr × LK)) (b : Bool)
+    (e e' : Expr) : Bool :=
+  Inox.Lowered.boolHead e' && L.predsOk R r && (L.pqLow0 R).low 1000 (false, Γ) b e e'
+
+/-- The conjuncts `gs'` of the query are the conditions `cs` of the assumptions in the arguments of
+the call `q` of the input, lowered as Booleans, and then the call without them (`stripCall`), whose
+assumption is lowered to that of the last conjunct. -/
+def condsArgs (S : LSig) (Γ : Id → Option (Expr × LK)) (q : Expr) :
+    List Expr → List Expr → Bool
+  | [], [g] => lowersCheck S 1000 Γ (.PropAssume (stripCall q) (.BooleanLiteral true))
+      (.Assume g (.BooleanLiteral true)) .prim
+  | c :: cs, g :: gs => lowersCheck S 1000 Γ c g .prim && condsArgs S Γ q cs gs
+  | _, _ => false
+
+/-- A call of the input whose arguments are under assumptions lowered to the conjunction of their
+conditions and of the call without them (`condsArgs`): the conditions that the query hoists out of
+the arguments, which hold where the call has a value. -/
+def condsLow (S : LSig) (Γ : Id → Option (Expr × LK)) (q q' : Expr) : Bool :=
+  match q' with
+  | .And gs => !(callConds q).isEmpty && condsArgs S Γ q (callConds q) gs
+  | _ => false
+
+/-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
+(`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
+that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
+(`quantP`), its negated
+quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
+of as that variable (`truthVarOf`), those whose bodies are propositions by `quantProp`, and Boolean
+expressions under bindings, where the constraints of the input say nothing of the variables, by
+`lowersCheck`. -/
+def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
+  let S := L.sig R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let D := dataOf r
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
+  let Fk := fun neg (c : LetCtx) a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k
+  plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => (trueLit e' || if c.top then
+        holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
+          L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
+          truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e'
+      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
+      callLow R r L c.Γ true e e' || condsLow S c.Γ e e')
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
+      c.top && (Link.exs R).any (exprEq 1000 e) &&
+      falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
+      (L.gkeys R).all (fun (y, _) => !occurs_free y e') || callLow R r L c.Γ false e e')
+    (boolExpr R.funs) (guardOkN R r L 4) (Fk false) (Fk true) 1000 ⟨L.ctx R, R.declTys, true⟩ q q'
+
+/-- The expression `q'` of the query is what the proposition `q` of the input is lowered to
+(`plowR`), and it has an equality of function values, or it evaluates to what the proposition does
+(`evalShape`). -/
+def plowTo [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
+  (Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q' || evalShape true q') &&
+  plowR R r L q q'
+
+/-- The expression `q'` of the query is what a proposition of the input is lowered to
+(`plowTo`). -/
+def plowOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  R.queryProps.any fun q => Inox.PropRead.isPropE q && plowTo R r L q q'
 
 /-- A bound of the number of fields that a proposition selects one of another: that of its
 operands, through the connectives of propositions, `n` deep. -/

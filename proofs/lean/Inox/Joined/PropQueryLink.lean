@@ -174,12 +174,257 @@ def lowChk (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Opti
   | some (e', k) => if lowersCheck S 1000 Γ e e' k then some (e', k) else none
   | none => none
 
-/-- An argument of a call lowered (`lowChk`): one under an assumption as the expression that it
-assumes the condition of, whose value it has where it has one, or else as it is. -/
-def lowArg (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK)) :
-    Expr → Option (Expr × LK)
-  | .Assume p x => (lowChk S lc Γ x).or (lowChk S lc Γ (.Assume p x))
-  | a => lowChk S lc Γ a
+/-- The expression without the assumptions in its operands of arithmetic and in the branches of
+its conditionals: where the expression has a value, it has the same (`fevalA_stripAsm`). -/
+def stripAsm : Expr → Expr
+  | .Assume _ x => stripAsm x
+  | .Plus a b => .Plus (stripAsm a) (stripAsm b)
+  | .Minus a b => .Minus (stripAsm a) (stripAsm b)
+  | .Times a b => .Times (stripAsm a) (stripAsm b)
+  | .Division a b => .Division (stripAsm a) (stripAsm b)
+  | .Remainder a b => .Remainder (stripAsm a) (stripAsm b)
+  | .Modulo a b => .Modulo (stripAsm a) (stripAsm b)
+  | .UMinus a => .UMinus (stripAsm a)
+  | .IfExpr c a b => .IfExpr c (stripAsm a) (stripAsm b)
+  | e => e
+
+/-- An expression that has a value has it without its assumptions (`stripAsm`). -/
+theorem fevalA_stripAsm {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    (e : Expr) {v : Value} (h : fevalA A G O P f env e = .Ok v) :
+    fevalA A G O P f env (stripAsm e) = .Ok v := by
+  have bin : ∀ (mk : Expr → Expr → Expr) (op : Value → Value → Result Value) (a b : Expr),
+      (∀ A G O P f env x y, fevalA A G O P f env (mk x y) = (match fevalA A G O P f env x with
+        | .Ok a => (match fevalA A G O P f env y with
+          | .Ok b => op a b | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+        | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) →
+      fevalA A G O P f env (mk a b) = .Ok v →
+      (∀ w, fevalA A G O P f env a = .Ok w → fevalA A G O P f env (stripAsm a) = .Ok w) →
+      (∀ w, fevalA A G O P f env b = .Ok w → fevalA A G O P f env (stripAsm b) = .Ok w) →
+      fevalA A G O P f env (mk (stripAsm a) (stripAsm b)) = .Ok v := by
+    intro mk op a b hmk h ha hb
+    rw [hmk] at h ⊢
+    split at h
+    · next x hx =>
+      split at h
+      · next y hy => rw [ha _ hx, hb _ hy]; exact h
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+  cases e with
+  | Assume p x =>
+    rw [fevalA] at h
+    split at h
+    · split at h
+      · simp only [stripAsm]; exact fevalA_stripAsm x h
+      · cases h
+    · cases h
+    · cases h
+  | Plus a b =>
+    simp only [stripAsm]
+    exact bin .Plus arith_plus a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+        (fun _ h => fevalA_stripAsm a h) (fun _ h => fevalA_stripAsm b h)
+  | Minus a b =>
+    simp only [stripAsm]
+    exact bin .Minus arith_minus a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+        (fun _ h => fevalA_stripAsm a h) (fun _ h => fevalA_stripAsm b h)
+  | Times a b =>
+    simp only [stripAsm]
+    exact bin .Times arith_times a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+        (fun _ h => fevalA_stripAsm a h) (fun _ h => fevalA_stripAsm b h)
+  | Division a b =>
+    simp only [stripAsm]
+    exact bin .Division arith_div a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+        (fun _ h => fevalA_stripAsm a h) (fun _ h => fevalA_stripAsm b h)
+  | Remainder a b =>
+    simp only [stripAsm]
+    exact bin .Remainder arith_rem a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+        (fun _ h => fevalA_stripAsm a h) (fun _ h => fevalA_stripAsm b h)
+  | Modulo a b =>
+    simp only [stripAsm]
+    exact bin .Modulo arith_mod a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+        (fun _ h => fevalA_stripAsm a h) (fun _ h => fevalA_stripAsm b h)
+  | UMinus a =>
+    rw [fevalA] at h
+    split at h
+    · next x hx => simp only [stripAsm]; rw [fevalA, fevalA_stripAsm a hx]; exact h
+    · cases h
+    · cases h
+  | IfExpr c a b =>
+    rw [fevalA] at h
+    split at h
+    · next d hd =>
+      simp only [stripAsm]
+      rw [fevalA, hd]
+      split at h
+      · next hdt => simp only [hdt, dite_true]; exact fevalA_stripAsm a h
+      · next hdt => simp only [hdt]; exact fevalA_stripAsm b h
+    · cases h
+    · cases h
+  | _ => simpa only [stripAsm] using h
+termination_by sizeOf e
+
+/-- The values of expressions that have them are those of the expressions without their
+assumptions (`stripAsm`). -/
+theorem feval_listA_stripAsm {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
+    {env : Env} : ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P f env es = .Ok vs →
+      feval_listA A G O P f env (es.map stripAsm) = .Ok vs
+  | [], _, h => h
+  | e :: es, vs, h => by
+    rw [feval_listA] at h
+    split at h
+    · next v hv =>
+      split at h
+      · next ws hws =>
+        cases h
+        rw [List.map_cons, feval_listA, fevalA_stripAsm e hv, feval_listA_stripAsm hws]
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
+/-- The conditions of the assumptions of the expression in its operands of arithmetic, which
+hold where it has a value (`argConds_true`). -/
+def argConds : Expr → List Expr
+  | .Assume c x => c :: argConds x
+  | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b =>
+    argConds a ++ argConds b
+  | .UMinus a => argConds a
+  | _ => []
+
+theorem argConds_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    (e : Expr) {v : Value} (h : fevalA A G O P f env e = .Ok v) :
+    ∀ c ∈ argConds e, feval_boolA A G O P f env c = .Ok true := by
+  have bin : ∀ (mk : Expr → Expr → Expr) (op : Value → Value → Result Value) (a b : Expr),
+      (∀ A G O P f env x y, fevalA A G O P f env (mk x y) = (match fevalA A G O P f env x with
+        | .Ok a => (match fevalA A G O P f env y with
+          | .Ok b => op a b | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+        | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)) →
+      fevalA A G O P f env (mk a b) = .Ok v →
+      (∀ w, fevalA A G O P f env a = .Ok w → ∀ c ∈ argConds a, feval_boolA A G O P f env c = .Ok true) →
+      (∀ w, fevalA A G O P f env b = .Ok w → ∀ c ∈ argConds b, feval_boolA A G O P f env c = .Ok true) →
+      ∀ c ∈ argConds a ++ argConds b, feval_boolA A G O P f env c = .Ok true := by
+    intro mk op a b hmk h ha hb c hc
+    rw [hmk] at h
+    split at h
+    · next x hx =>
+      split at h
+      · next y hy =>
+        rcases List.mem_append.mp hc with hc | hc
+        · exact ha _ hx c hc
+        · exact hb _ hy c hc
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+  cases e with
+  | Assume p x =>
+    rw [fevalA] at h
+    split at h
+    · next d hd =>
+      split at h
+      · next hdt =>
+        subst hdt
+        intro c hc
+        rcases List.mem_cons.mp hc with rfl | hc
+        · exact hd
+        · exact argConds_true x h c hc
+      · cases h
+    · cases h
+    · cases h
+  | Plus a b =>
+    exact bin .Plus arith_plus a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+      (fun _ h => argConds_true a h) (fun _ h => argConds_true b h)
+  | Minus a b =>
+    exact bin .Minus arith_minus a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+      (fun _ h => argConds_true a h) (fun _ h => argConds_true b h)
+  | Times a b =>
+    exact bin .Times arith_times a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+      (fun _ h => argConds_true a h) (fun _ h => argConds_true b h)
+  | Division a b =>
+    exact bin .Division arith_div a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+      (fun _ h => argConds_true a h) (fun _ h => argConds_true b h)
+  | Remainder a b =>
+    exact bin .Remainder arith_rem a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+      (fun _ h => argConds_true a h) (fun _ h => argConds_true b h)
+  | Modulo a b =>
+    exact bin .Modulo arith_mod a b (fun _ _ _ _ _ _ _ _ => by rw [fevalA]; rfl) h
+      (fun _ h => argConds_true a h) (fun _ h => argConds_true b h)
+  | UMinus a =>
+    rw [fevalA] at h
+    split at h
+    · next x hx => exact argConds_true a hx
+    · cases h
+    · cases h
+  | _ => simp [argConds]
+termination_by sizeOf e
+
+/-- The conditions of the assumptions in the arguments of a call (`argConds`). -/
+def callConds : Expr → List Expr
+  | .FunctionInvocation _ _ args => args.flatMap argConds
+  | _ => []
+
+/-- The call with its arguments without their assumptions (`stripAsm`). -/
+def stripCall : Expr → Expr
+  | .FunctionInvocation f tps args => .FunctionInvocation f tps (args.map stripAsm)
+  | e => e
+
+theorem feval_listA_ok_mem {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
+    {env : Env} : ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P f env es = .Ok vs →
+      ∀ e ∈ es, ∃ v, fevalA A G O P f env e = .Ok v
+  | [], _, _, _, he => by cases he
+  | e :: es, vs, h, a, ha => by
+    rw [feval_listA] at h
+    split at h
+    · next v hv =>
+      split at h
+      · next ws hws =>
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact ⟨v, hv⟩
+        · exact feval_listA_ok_mem hws a ha
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
+/-- A call that holds or fails does so without the assumptions of its arguments (`stripCall`),
+whose conditions hold (`callConds`). -/
+theorem ftruthA_stripCall {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {e : Expr} {b : Bool} (h : ftruthA A G O P f env e = .Ok b) :
+    ftruthA A G O P f env (stripCall e) = .Ok b ∧
+      ∀ c ∈ callConds e, feval_boolA A G O P f env c = .Ok true := by
+  cases e with
+  | FunctionInvocation g tps args =>
+    rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at h
+    cases hv : fevalA A G O P f env (.FunctionInvocation g tps args) with
+    | Ok v =>
+      have hv' := hv
+      rw [fevalA] at hv'
+      split at hv'
+      · next vs hvs =>
+        refine ⟨?_, fun c hc => ?_⟩
+        · simp only [stripCall]
+          rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), fevalA,
+            feval_listA_stripAsm hvs]
+          dsimp only
+          rw [hv']
+          rw [hv] at h
+          exact h
+        · simp only [callConds, List.mem_flatMap] at hc
+          obtain ⟨a, ha, hc⟩ := hc
+          obtain ⟨w, hw⟩ := feval_listA_ok_mem hvs a ha
+          exact argConds_true a hw c hc
+      · cases hv'
+      · cases hv'
+    | Stuck => rw [hv] at h; cases h
+    | OutOfFuel => rw [hv] at h; cases h
+  | _ => exact ⟨h, fun c hc => by simp [callConds] at hc⟩
+
+/-- An argument of a call lowered (`lowChk`): as the expression without its assumptions
+(`stripAsm`), whose value it has where it has one, or else as it is. -/
+def lowArg (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK))
+    (a : Expr) : Option (Expr × LK) :=
+  (lowChk S lc Γ (stripAsm a)).or (lowChk S lc Γ a)
 
 /-- The arguments of a call lowered (`lowArg`): the expressions of the query and their kinds. -/
 def lowArgs (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK)) :
@@ -218,20 +463,17 @@ theorem lowArg_ok {S : LSig} {lc : List Param → Expr → Option Id} {Γ : Id �
     ∃ e, lowersCheck S 1000 Γ e a' k = true ∧ ∀ (A : Asm) (G : Graph) (O : Oracle) (P : Program)
       (f : Int) (env : Env) (v : Value), fevalA A G O P f env a = .Ok v →
         fevalA A G O P f env e = .Ok v := by
-  cases a
-  case Assume p x =>
-    simp only [lowArg] at h
-    cases hx : lowChk S lc Γ x with
-    | some r =>
-      rw [hx] at h
-      change some r = some (a', k) at h
-      cases h
-      exact ⟨x, lowChk_ok hx, fun _ _ _ _ _ _ _ hv => fevalA_assume_ok hv⟩
-    | none =>
-      rw [hx] at h
-      change lowChk S lc Γ (.Assume p x) = some (a', k) at h
-      exact ⟨_, lowChk_ok h, fun _ _ _ _ _ _ _ hv => hv⟩
-  all_goals (simp only [lowArg] at h; exact ⟨_, lowChk_ok h, fun _ _ _ _ _ _ _ hv => hv⟩)
+  unfold lowArg at h
+  cases hx : lowChk S lc Γ (stripAsm a) with
+  | some r =>
+    rw [hx] at h
+    change some r = some (a', k) at h
+    cases h
+    exact ⟨_, lowChk_ok hx, fun _ _ _ _ _ _ _ hv => fevalA_stripAsm _ hv⟩
+  | none =>
+    rw [hx] at h
+    change lowChk S lc Γ a = some (a', k) at h
+    exact ⟨_, lowChk_ok h, fun _ _ _ _ _ _ _ hv => hv⟩
 
 /-- The calls of the functions `ufs` of the input that the query unfolds into their bodies: the
 body of the function, in the context that lowers each of its parameters as the argument of the call
