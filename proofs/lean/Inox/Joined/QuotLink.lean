@@ -789,6 +789,27 @@ theorem foTys_plain {ss : List ADTSort} {E : List Id} : ∀ {Ts : List Ty}, capP
 termination_by Ts => sizeOf Ts
 end
 
+mutual
+/-- The `capPlain` types hold no maps, so their keys pass every check of keys. -/
+theorem keyCTy_plain {L : List (Id × Bool)} {tp : Bool} : ∀ {T : Ty}, capPlain T = true → keyCTy L tp T = true
+  | T, hp => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> rfl
+    · simp only [keyCTy]; exact keyCTys_plain hTs
+termination_by T => sizeOf T
+theorem keyCTys_plain {L : List (Id × Bool)} {tp : Bool} : ∀ {Ts : List Ty}, capPlains Ts = true → keyCTys L tp Ts = true
+  | [], _ => rfl
+  | T :: Ts, hp => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [keyCTys, keyCTy_plain hp1, keyCTys_plain hp2, Bool.and_self]
+termination_by Ts => sizeOf Ts
+end
+
+/-- The `capPlain` types pass the check of keys. -/
+theorem foKeys_plain {cs : List Constructor} {ss : List ADTSort} {T : Ty} (hp : capPlain T = true) :
+    foKeys cs ss T = true :=
+  keyCTy_plain hp
+
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type,
 not of function values (`Link.capG`), or one of function values whose dispatcher takes their codes. -/
 def Link.capQ (L : Link) (R : InputRead) (c x : Id) : Bool :=
