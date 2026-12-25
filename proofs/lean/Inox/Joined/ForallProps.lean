@@ -204,7 +204,7 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       · -- a Boolean body that gets stuck: so does that of the query, whose instances don't
         obtain ⟨m', hm'⟩ := hPlowS _ _ _ (hGood _ _ _ _ hg hbs' hfr')
           ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpS hpI ms hms
-        refine hns (hPP hpI) ⟨bs', hbs'⟩ ⟨max m' 1, ?_⟩
+        refine hns (hPP hpI) ⟨bs', hbs'⟩ ⟨max m' N0, ?_⟩
         simp only [finstanceA, hbs']
         exact underGuards_stuck (hall ▸ hge _ (by omega))
           ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'))
