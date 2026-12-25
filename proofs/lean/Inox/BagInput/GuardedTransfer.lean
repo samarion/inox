@@ -1072,7 +1072,7 @@ theorem hq_of_hyps {A : Ask} {O : Oracle} {R0 : InputRead} {is is' : List Interp
 
 /-- **`guardTransfer_parts`'s `hq` from the parts of the agreement**, with values typed in the program of the
 stand-ins `P0`, and in `Pu` for the unguarded agreement (`P0` without its interpretations, for instance): the questions agree by `opsAgreeAt_false`, so what is left is that
-the interpretations agree (`hI`, `hIU`, `hI'`, `hIU'`), the collections and the calls of the interpretations are typed
+the interpretations agree at each fuel where evaluation agrees below it (`hI`, `hIU`, `hI'`, `hIU'`), the collections and the calls of the interpretations are typed
 in `P0`, the parameters agree (`ParamsAgree`), the table `GT` of the queries is accepted by `P0`, the queries pass the
 checks of `ftruth_interps_iff` in the context of the variables, whose declared types are restricted, and what the
 semantics admits is of `A`. -/
@@ -1091,16 +1091,22 @@ theorem hq_of_parts {A : Ask} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R0
       ({ R0 with interps := is } : InputRead).program n)
     (hITU : ∀ qa n, InterpsTypedAt A Pu (O.withAnswers qa).unguarded
       ({ R0 with interps := is } : InputRead).program n)
-    (hI : ∀ qa qa', InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa)
-      ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program ∧
-      InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa')
-        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program)
-    (hIU : ∀ qa qa', InterpsAgree A Pu (O.withAnswers qa).unguarded
-      ({ R0 with interps := is } : InputRead).program (O.withAnswers qa').unguarded
-        ({ R0 with interps := is' } : InputRead).program ∧
-      InterpsAgree A Pu (O.withAnswers qa').unguarded
-        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa).unguarded
-          ({ R0 with interps := is } : InputRead).program)
+    (hI : ∀ qa qa' n, EvAgreeBelow A (standInProgram { R0 with interps := is }) Pu (fun _ => False) (O.withAnswers qa)
+        ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program n →
+      InterpsAgreeAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa)
+        ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program n)
+    (hIU : ∀ qa qa' n, EvAgreeBelow A (standInProgram { R0 with interps := is }) Pu (fun _ => False) (O.withAnswers qa)
+        ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program n →
+      InterpsAgreeAt A Pu (O.withAnswers qa).unguarded ({ R0 with interps := is } : InputRead).program
+        (O.withAnswers qa').unguarded ({ R0 with interps := is' } : InputRead).program n)
+    (hI' : ∀ qa qa' n, EvAgreeBelow A (standInProgram { R0 with interps := is }) Pu (fun _ => False) (O.withAnswers qa')
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n →
+      InterpsAgreeAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa')
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n)
+    (hIU' : ∀ qa qa' n, EvAgreeBelow A (standInProgram { R0 with interps := is }) Pu (fun _ => False) (O.withAnswers qa')
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n →
+      InterpsAgreeAt A Pu (O.withAnswers qa').unguarded ({ R0 with interps := is' } : InputRead).program
+        (O.withAnswers qa).unguarded ({ R0 with interps := is } : InputRead).program n)
     (hQ : AsmsIn A (standInProgram { R0 with interps := is }) (fun _ => False))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram { R0 with interps := is }) GT)
     {pok : List (Id × Ty) → List Param → Bool}
@@ -1122,8 +1128,7 @@ theorem hq_of_parts {A : Ask} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R0
   have H : InterpHyps A O (standInProgram { R0 with interps := is }) Pu
       ({ R0 with interps := is } : InputRead).program ({ R0 with interps := is' } : InputRead).program GT :=
     interpHyps_of hO (by unfold AlikeBut; rfl) (by unfold AlikeBut; rfl) hu hu' hC hCU hIT hITU hPu
-      (fun qa qa' n _ => (hI qa qa').1.at n) (fun qa qa' n _ => (hIU qa qa').1.at n)
-      (fun qa qa' n _ => (hI qa qa').2.at n) (fun qa qa' n _ => (hIU qa qa').2.at n) hQ hGT
+      hI hIU hI' hIU' hQ hGT
       (fun _ _ h => tcva_standIn h)
   refine hq_of_hyps H hTW hpa hqc fun vs hs bs hbs => ?_
   have := ctxVA_input hO hTWF hok (fun p hp v h => tcva_standIn (hAd p hp v h)) hs hbs
