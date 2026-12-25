@@ -194,7 +194,7 @@ theorem same_apply {Ts : List Ty} {U : Ty} {f g : Value} {n : Int} (hn : 0 < n) 
   rw [tcv_params hO hf]
   exact (hG vs).mpr hv
 
-omit hO hM hA hS in
+omit [EvalAdmits A P] [DataFree A] [CollsOk A O P] hO hM hA hS in
 theorem keys_valTy {K V : Ty} {xs : List MapEntry}
     (h : ∀ k w, MapEntry.MapEntry k w ∈ xs → TCVA A P K k ∧ TCVA A P V w) :
     ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true

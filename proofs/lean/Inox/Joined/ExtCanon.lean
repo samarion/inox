@@ -33,6 +33,35 @@ variable {O : Oracle} {P : Program}
 theorem ext_rhs (hEC : O.ExtCoherent) (a b : Value) :
     O.ext_equal P a b = O.rhsWith O.answer (.ext_equal P a b) := hEC P a b
 
+theorem ext_tuple (hEC : O.ExtCoherent) {xs ys : List Value} :
+    O.ext_equal P (.TupleV xs) (.TupleV ys) = all_ext_equal O P xs ys := by
+  rw [ext_rhs hEC]
+  simp only [Oracle.rhsWith, all_ext_equal_with_answer]
+
+theorem ext_adt (hEC : O.ExtCoherent) {c d : Id} {t t' : List Ty} {xs ys : List Value}
+    (hse : sort_equality P c = none) :
+    O.ext_equal P (.ADTV c t xs) (.ADTV d t' ys) = true ↔ d = c ∧ all_ext_equal O P xs ys = true := by
+  rw [ext_rhs hEC]
+  simp only [Oracle.rhsWith, hse, all_ext_equal_with_answer, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun h => ⟨h.1.symm, h.2⟩, fun h => ⟨h.1.symm, h.2⟩⟩
+
+theorem all_ext_cons {x y : Value} {xs ys : List Value} :
+    all_ext_equal O P (x :: xs) (y :: ys) = true ↔
+      O.ext_equal P x y = true ∧ all_ext_equal O P xs ys = true := by
+  simp only [all_ext_equal, Bool.and_eq_true]
+
+theorem ext_member_iff {xs : List Value} {v : Value} :
+    ext_member O P xs v = true ↔ ∃ w ∈ xs, O.ext_equal P v w = true := by
+  induction xs with
+  | nil => simp [ext_member]
+  | cons x rest ih => simp only [ext_member, Bool.or_eq_true, ih, List.mem_cons, exists_eq_or_imp]
+
+theorem ext_subset_iff {xs ys : List Value} :
+    ext_subset O P xs ys = true ↔ ∀ v ∈ xs, ext_member O P ys v = true := by
+  induction xs with
+  | nil => simp [ext_subset]
+  | cons x rest ih => simp only [ext_subset, Bool.and_eq_true, ih, List.mem_cons, forall_eq_or_imp]
+
 /-- `FoKeys` of a type is that of the type under its refinements. -/
 theorem FoKeys.unref : ∀ {T : Ty}, FoKeys P T → FoKeys P (unrefTy T)
   | .RefinementType _ T _, h => by simp only [unrefTy]; exact FoKeys.unref (FoKeys.refine h)

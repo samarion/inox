@@ -52,7 +52,7 @@ def holdTys (cs : List Constructor) (ss : List ADTSort) : Ty → List Ty
 determination: those of `HasTyOk` whose data types reach no sort with an equality of its own
 (`eqFreeB`), and those of `knTy`. -/
 def opensTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  decide (erase T = T) && (HasTyOk ss T && eqFreeB cs ss T || knTy cs ss (shSorts cs ss) (tcvSorts cs ss) T)
+  decide (erase T = T) && (HasTyOk ss T && eqFreeB cs ss T || knTy cs ss (fcSorts cs ss) (tcvSorts cs ss) T)
 
 /-- What `rankedOk` checks of a type: that values of type-checked closures have it (`typed`), that
 its values are told apart by what evaluation finds of them, as arguments (`arg`) or as results

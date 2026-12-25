@@ -142,32 +142,33 @@ theorem tr_set_mem (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Valu
         fun ⟨x, hx, he⟩ => ⟨x, hx, .inr he.symm⟩⟩ ⟨h1, h2⟩
 
 /-- Values of a first-order type of `Both` are related both ways. -/
-theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy P T ∧ FoKeysB P T) :
+theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy P T ∧ FoKeys P T) :
     Both Ws A P T a b → ∃ l : Leaf, LeafOks Ws A P l ∧ TRq Ws P l T a b ∧ TRq Ws P l T b a
   | .tr l hl h h' => ⟨l, hl, h, h'⟩
   | .per on h =>
-    have ⟨h1, h2, h3⟩ := perT_fo _ _ _ (hT on).1 (hT on).2 (h O hm)
-    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2.keys h1 h2 h3,
-      .perm (hT on).1 (hT on).2.keys h2 h1 h3.symm⟩
+    have h := h O hm
+    have h1 := tcv_valTy (perT_tcvB h).1
+    have h2 := tcv_valTy (perT_tcvB h).2
+    have h3 := perT_foI_fo _ _ _ (hT on).1 (hT on).2 h
+    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2 h1 h2 h3, .perm (hT on).1 (hT on).2 h2 h1 h3.symm⟩
 
-/-- Sets of values of a class, whose elements are first-order where the classes go by results. -/
-theorem selfT_set (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {t : Ty} {xs : List Value}
+/-- Sets of values of a class, at a type of `perTy` where the classes go by results. -/
+theorem selfT_set (hS : ByResults.on → perTy P (.SetType T) = true) {t : Ty} {xs : List Value}
     (h : ∀ x ∈ xs, SelfT O P T x) (hs : storedOk T t xs = true) (hd : Dist O P xs) :
     SelfT O P (.SetType T) (.SetV t xs) :=
   have ht : TCV O P (.SetType T) (.SetV t xs) :=
     .set (hA := ⟨hd⟩) (tcve_iff.2 fun x hm => (h x hm).1) hs
   ⟨ht, fun on _ hW => by
     obtain rfl := world_on on hW
-    exact perT_self_fo (by simpa only [FoTy, foTy] using (hfo on).1)
-      (by simpa only [FoKeysB, foKeys, keyCTy] using (hfo on).2) ht⟩
+    exact perS_set (hS on) ht fun x hm => (h x hm).2 on _ world_self⟩
 
-theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {t t' : Ty}
+theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perTy P (.SetType T) = true) {t t' : Ty}
     {xs ys : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (hy : ∀ y ∈ ys, SelfT O P T y) (h : CoversE xs ys)
     (h' : CoversE ys xs) (h1 : storedOk T t xs = true) (h2 : storedOk T t' ys = true)
     (d1 : Dist O P xs) (d2 : Dist O P ys) :
     CStep O P (.SetType T) (.SetV t xs) (.SetV t' ys) :=
-  ⟨selfT_set hfo hx h1 d1, selfT_set hfo hy h2 d2,
+  ⟨selfT_set hS hx h1 d1, selfT_set hS hy h2 d2,
     .inl (.tr none leafOks_none
       (tr_set_mem hT (fun x hm => (hx x hm).tr) (fun y hm => tcv_valTy (hy y hm).1) h h' h1 h2)
       (tr_set_mem hT (fun y hm => (hy y hm).tr) (fun x hm => tcv_valTy (hx x hm).1) h' h h2 h1))⟩
@@ -230,18 +231,46 @@ theorem ce_of_ev [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) 
   simp only [Result.Ok.injEq, decide_eq_false_iff_not] at hn
   exact hn he.1.symm
 
-theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {a b : Value} {xs : List Value}
+theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perTy P (.SetType T) = true) {a b : Value} {xs : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (h : CStep O P T a b) :
     CStep O P (.SetType T) (.SetV T (dedupV (a :: xs))) (.SetV T (dedupV (b :: xs))) := by
   obtain ⟨ha, hb, h⟩ := h
   have hs : ∀ {c}, SelfT O P T c → SelfT O P (.SetType T) (.SetV T (dedupV (c :: xs))) :=
     fun hc => by
       have hx : ∀ x ∈ _ :: xs, SelfT O P T x := List.forall_mem_cons.mpr ⟨hc, hx⟩
-      exact selfT_set hfo (fun x hm => hx x (mem_of_dedup hm)) (storedOk_dedup _)
+      exact selfT_set hS (fun x hm => hx x (mem_of_dedup hm)) (storedOk_dedup _)
         (dedupV_dist hO hT fun x hm => tcv_valTy (hx x hm).1)
   refine ⟨hs ha, hs hb, ?_⟩
   rcases h with h | h
-  · obtain ⟨l, hl, h1, h2⟩ := h.fo world_self hfo
+  · have fo : (∃ l : Leaf, LeafOks (World O P) (.admitted O P) P l ∧ TRq (World O P) P l T a b ∧
+        TRq (World O P) P l T b a) ∨ ∃ _ : ByResults.on,
+          ¬ foI P (.SetType T) ∧ PerS O P T a b := by
+      rcases (em (foI P (.SetType T))).symm with hf | hf
+      · cases h with
+        | tr l hl h1 h2 => exact .inl ⟨l, hl, h1, h2⟩
+        | per on h => exact .inr ⟨on, hf, h O world_self⟩
+      · exact .inl (h.fo world_self fun on =>
+          ⟨by simpa only [FoTy, foTy] using hf.1, hf.2.set⟩)
+    rcases fo with ⟨l, hl, h1, h2⟩ | ⟨on, hf, h⟩
+    swap
+    · refine .inl (.per on fun W hW => ?_)
+      obtain rfl := world_on on hW
+      have key : ∀ {a b}, SelfT W P T a → SelfT W P T b → PerS W P T a b →
+          ∀ x ∈ dedupV (a :: xs), ∃ y ∈ dedupV (b :: xs), PerS W P T x y := by
+        intro a b ha hb h x hm
+        have ce : ∀ {x}, SelfT W P T x → x ∈ b :: xs → ∃ y ∈ dedupV (b :: xs), PerS W P T x y :=
+          fun {x} hs hm => by
+            rcases covers_dedup (b :: xs) x hm with hy | ⟨y, hy, he⟩
+            · exact ⟨x, hy, hs.2 on W world_self⟩
+            · have hy' : SelfT W P T y :=
+                (List.forall_mem_cons.mpr ⟨hb, hx⟩ : ∀ x ∈ b :: xs, SelfT W P T x) y (mem_of_dedup hy)
+              exact ⟨y, hy, perT_of_ce hO.toSoundRest h.1 ⟨hs.1, hy'.1⟩ he⟩
+        rcases List.mem_cons.mp (mem_of_dedup hm) with rfl | hm
+        · obtain ⟨y, hy, h'⟩ := ce hb (.head _)
+          exact ⟨y, hy, perT_trans _ _ _ _ h h'⟩
+        · exact ce (hx x hm) (.tail _ hm)
+      exact perT_set_intro hf ⟨(hs ha).1, (hs hb).1⟩ (hS on) ⟨key ha hb h, fun y hy =>
+        let ⟨x, hx, h⟩ := key hb ha (perT_symm _ _ _ h) y hy; ⟨x, hx, perT_symm _ _ _ h⟩⟩
     have := hl.1
     have hx := fun x hm => tcv_tr (l := l) (Ws := World O P) (hx x hm).1
     have ha := tcv_tr (l := l) (Ws := World O P) ha.1
@@ -263,21 +292,21 @@ theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (p
 
 /-- Sets of the elements `xs` and `ys`, each once, are of one class if they are the same elements. -/
 theorem csame_set_dedups (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T)
-    (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {xs ys : List Value}
+    (hS : ByResults.on → perTy P (.SetType T) = true) {xs ys : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (h : ∀ x, x ∈ xs ↔ x ∈ ys) :
     CSame O P (.SetType T) (.SetV T (dedupV xs)) (.SetV T (dedupV ys)) :=
   have hy := fun y hm => hx y ((h y).mpr hm)
-  .step (cstep_set_mem hT hfo (fun x hm => hx x (mem_of_dedup hm)) (fun y hm => hy y (mem_of_dedup hm))
+  .step (cstep_set_mem hT hS (fun x hm => hx x (mem_of_dedup hm)) (fun y hm => hy y (mem_of_dedup hm))
     (covers_dedups fun x => (h x).mp) (covers_dedups fun x => (h x).mpr) (storedOk_dedup _)
     (storedOk_dedup _) (dedupV_dist hO hT fun x hm => tcv_valTy (hx x hm).1)
     (dedupV_dist hO hT fun x hm => tcv_valTy (hy x hm).1))
 
 /-- Sets of pairwise elements of one class. -/
-theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) : ∀ (ps : List (Value × Value))
+theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perTy P (.SetType T) = true) : ∀ (ps : List (Value × Value))
     (acc : List Value), (∀ p ∈ ps, CSame O P T p.1 p.2) → (∀ x ∈ acc, SelfT O P T x) →
       CSame O P (.SetType T) (.SetV T (dedupV (ps.map (·.1) ++ acc)))
         (.SetV T (dedupV (ps.map (·.2) ++ acc)))
-  | [], acc, _, ha => csame_set_dedups hO hT hfo (by simpa using ha) (by simp)
+  | [], acc, _, ha => csame_set_dedups hO hT hS (by simpa using ha) (by simp)
   | (a, b) :: ps, acc, hp, ha => by
     have hab := hp (a, b) (by simp)
     have hr : ∀ p ∈ ps, CSame O P T p.1 p.2 := fun p hm => hp p (by simp [hm])
@@ -291,15 +320,15 @@ theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (
       · obtain ⟨p, hq, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hq)).2
       · exact hb x hm
     refine .trans (gen_map (fun x => Value.SetV T (dedupV (x :: (ps.map (·.1) ++ acc))))
-      (fun _ _ h => cstep_set_head hO hT hfo h1 h) hab) (.trans (csame_set_dedups hO hT hfo
+      (fun _ _ h => cstep_set_head hO hT hS h1 h) hab) (.trans (csame_set_dedups hO hT hS
         (List.forall_mem_cons.mpr ⟨(csame_self hab).2, h1⟩) fun x => ?_)
-        (.trans (csame_set_pairs hO hT hfo ps (b :: acc) hr hb) (csame_set_dedups hO hT hfo h2 fun x => ?_)))
+        (.trans (csame_set_pairs hO hT hS ps (b :: acc) hr hb) (csame_set_dedups hO hT hS h2 fun x => ?_)))
     all_goals
       simp only [List.map_cons, List.cons_append, List.mem_cons, List.mem_append]; tauto
 
 /-- Sets whose elements are matched, each with one of the other of the same class, are of one
 class. -/
-theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {t t' : Ty} {xs ys : List Value}
+theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perTy P (.SetType T) = true) {t t' : Ty} {xs ys : List Value}
     (h1 : ∀ x ∈ xs, ∃ y ∈ ys, CSame O P T x y) (h2 : ∀ y ∈ ys, ∃ x ∈ xs, CSame O P T x y)
     (hx : storedOk T t xs = true) (hy : storedOk T t' ys = true) (d1 : Dist O P xs)
     (d2 : Dist O P ys) : CSame O P (.SetType T) (.SetV t xs) (.SetV t' ys) := by
@@ -319,12 +348,12 @@ theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P)
   -- each set, with its elements each once
   have hs : ∀ {t zs}, (∀ z ∈ zs, SelfT O P T z) → storedOk T t zs = true → Dist O P zs →
       CSame O P (.SetType T) (.SetV t zs) (.SetV T (dedupV zs)) := fun {_ zs} hz ho hd =>
-    .step (cstep_set_mem hT hfo hz (fun z hm => hz z (mem_of_dedup hm)) (covers_dedup zs)
+    .step (cstep_set_mem hT hS hz (fun z hm => hz z (mem_of_dedup hm)) (covers_dedup zs)
       (covers_of_mem fun _ => mem_of_dedup) ho (storedOk_dedup _) hd
       (dedupV_dist hO hT fun z hm => tcv_valTy (hz z hm).1))
-  exact .trans (hs r1 hx d1) (.trans (csame_set_dedups hO hT hfo r1 m1)
-    (.trans (csame_set_pairs hO hT hfo ps [] (fun p hm => (hp.mp hm).2) (by simp))
-      (.trans (csame_set_dedups hO hT hfo (fun y hm => r2 y ((m2 y).mp hm)) m2) (.symm (hs r2 hy d2)))))
+  exact .trans (hs r1 hx d1) (.trans (csame_set_dedups hO hT hS r1 m1)
+    (.trans (csame_set_pairs hO hT hS ps [] (fun p hm => (hp.mp hm).2) (by simp))
+      (.trans (csame_set_dedups hO hT hS (fun y hm => r2 y ((m2 y).mp hm)) m2) (.symm (hs r2 hy d2)))))
 
 /-! ## Maps -/
 

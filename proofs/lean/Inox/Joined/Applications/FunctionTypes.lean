@@ -804,20 +804,63 @@ theorem fnK_code {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
       rw [← loose_erase he]; exact clTyped_loose hc hT
     · exact .inr fun h => absurd h hc
 
+/-- **Where the classes go by results, a value that Inox gives a type is the same as itself as functions**: so are
+the function values inside of it, in tuples, sets, maps and datatypes, which Inox types at the types of the
+functions of Logos that apply them (`Link.kfIn`, `InputRead.innerOk`). -/
+theorem innerTy_per {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {L : Link} [PerLink O R L] (on : ByResults.on) {T' T : Ty} {k : LK} (hf : L.fnK R T = some k)
+    (hk : L.kfIn R = true) (hi : R.innerOk T' = true) (hp : perTy R.program (erase T) = true)
+    (he : erase T' = erase T) {x : Value} {E : List Binding} (hc : TCV O R.program (erase T) x)
+    (ht : O.has_type R.program (.Env [] E) x T' = true) : PerS O R.program (erase T) x x := by
+  have hlo := PerLink.looses (O := O) (R := R) (L := L) on
+  obtain ⟨hkf, h1, -⟩ := fnK_spec hf
+  let Cd : Vals := { code := fun g w => ∃ U, L.appTy R g = some U ∧ PerS O R.program (erase U) w w
+                     coll := Dist O R.program }
+  have hx := ofTy_of_tcv hc
+  refine kA_per (P := R.program) (Cd := Cd) (kindsF_link hkf) (kfdom_eqEv hkf) (fun F g v hg hv => ?_)
+    (fun _ h => h) _ x T (Nat.lt_succ_self _) h1 ?_ hx hp
+  · obtain ⟨U, hU, hv⟩ := hv
+    obtain ⟨Ts, V, hT, he, -⟩ := fnTyGraph_cg (Option.filter_eq_some_iff.mp hg).1
+    rw [hU] at hT; cases hT
+    rwa [he, erase_erase] at hv
+  refine kA_hasH (partsH_innerAt (N := fun _ => False) hO hTW hk hkf) (kindsF_link hkf) (fun F g ps b e hg hv => ?_)
+    (fun _ _ _ _ _ _ => trivial) (fun _ _ _ h => (hasColls_of_tcv h.1).collOf) _ x _
+    (Nat.lt_succ_self _) hx ⟨hc, .inl ⟨E, T', he, hi, ht⟩⟩ h1
+  obtain ⟨hv1, hv2⟩ := hv
+  obtain ⟨hg, -⟩ := Option.filter_eq_some_iff.mp hg
+  obtain ⟨Ts, U, hT, he, -⟩ := fnTyGraph_cg hg
+  rw [erase_erase] at he
+  have hF : isFnTy F = true := by rw [← isFnTy_erase_eq, ← he]; rfl
+  refine ⟨_, hT, ?_⟩
+  obtain ⟨hsf, hpT⟩ := PerLink.app (O := O) (R := R) (L := L) on g _ hT
+  rw [he] at hsf hpT ⊢
+  rcases hsf with h | h
+  · rcases hv2 with hv2 | hv2
+    · refine (((PerLink.res (L := L) on).told _ (hlo ▸ h) [] _).1 (hv2.has_type_fn hO hTW hF ?_ [])).2 on
+      have ht := toldTy_tight h
+      rw [← he] at ht
+      simp only [erase] at ht
+      rw [InputRead.loose, ← he]
+      simp only [erase, looseIn_up (tightTy_fn ht).1, Bool.and_false]
+    · exact (hv2 g (kindGs_fn hF hg)).elim
+  · exact (PerLink.res (L := L) on).loose _ _ (hlo ▸ h) hpT (erase_erase F) hv1
+
 /-- The values that Inox gives a type of `Link.gk` are ones that the classes speak of. -/
 theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link}
     [PerLink O R L] {T : Ty} {k : LK} (h : L.gk R T = some k) {E : List Binding} {v : Value}
     (ht : O.has_type R.program (.Env [] E) v T = true) : CVal O R.program (erase T) v := by
   have htc := tcv_of_clTy hO hTW (gk_spec h).1 ht
   refine ⟨htc, fun on => ?_⟩
+  have hfk := (gk_spec h).2.2.1
   unfold Link.gk at h
   obtain ⟨hc, -⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
     Bool.false_eq_true, false_or] at hc
-  rcases hc.2 with ⟨hf, hk⟩ | ⟨he, hT⟩
-  · exact (val_fo (P := R.program) hf hk htc).2 on
+  rcases hc.2 with (⟨hf, hfk⟩ | ⟨he, hT⟩) | ⟨⟨hk, hi⟩, hp⟩
+  · exact (val_fo (P := R.program) hf hfk htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
+  · exact innerTy_per hO hTW on hfk hk hi ((perTy_defs _).trans hp) rfl htc ht
 
 /-- The values that Inox gives a type `T'` are of the kind of the type `T` of the same erasure that they
 are lowered along, where `Link.innerTy` holds. -/

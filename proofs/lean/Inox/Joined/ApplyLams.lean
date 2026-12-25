@@ -506,7 +506,7 @@ open Classical in
 /-- The closures of the lambdas that evaluating the body of a closure that `Oracle.listing`
 admits comes to, in environments of admitted values that agree with that of the closure outside
 the binders that evaluation adds, are admitted, with free variables of declared types. -/
-theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
+theorem apply_listing (hG : GenericBodies P)
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty} (hGT : GTOk P GT)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -593,7 +593,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
         key _ (ctxBound_of hb0 hcv) hkw u hu'
       rw [listing_lambdas, mem_lamEntries] at hmem
       obtain ⟨Δ0, rfl, hl⟩ := hmem
-      obtain ⟨Δ1, hl1, hC1⟩ := lamIn_listed hO hcl (genSig_spec hG).1 hGT' hl
+      obtain ⟨Δ1, hl1, hC1⟩ := lamIn_listed hO (genSig_spec hG) hGT' hl
         (ctxSubst_body _ qs _) hin2
       have hag' := tyAgree_env_subst hO tw
       have hw := admissible_of_listed hO hD hGT' htc hag' hbw2 hvw2
@@ -606,7 +606,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
 check generically, whose type check is closed, and whose interpretations have pure bodies. -/
 theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) (hIP : InterpsPure P) :
     EvalAdmits (.admissible Oracle.listing P) P where
-  apply hGT hb hbd hval hag hA := apply_listing hG hcl hGT hb hbd hval hag (CloAsk.admissible hA)
+  apply hGT hb hbd hval hag hA := apply_listing hG hGT hb hbd hval hag (CloAsk.admissible hA)
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨_, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval

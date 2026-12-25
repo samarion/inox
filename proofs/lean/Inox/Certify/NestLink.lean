@@ -86,7 +86,7 @@ theorem nestClasses_sub {q : ClassSig} (h : q ∈ nestClasses R r L Q es) : q �
     · exact List.mem_of_mem_filter h
     · cases h
 
-/-- The fields of the classes of a quotient of `nestClasses` are their own classes. -/
+/-- The classes of a quotient of `nestClasses`, and their fields, are their own classes. -/
 theorem nestClasses_parts (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q : ClassSig}
     (h : q ∈ nestClasses R r L Q es) :
     PartsOwn (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
@@ -101,14 +101,16 @@ theorem nestClasses_parts (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q 
       cases ha : instsApart R L es with
       | true => rfl
       | false => simp [ha] at hn
-  intro n v w hn hw q' hq' w' hp
+  intro n v w hn hw
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem hq
   obtain ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, -⟩ := classAt_spec he
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have h0 : ¬ n ≤ 0 := fun h0 => by rw [fcall_zero h0] at hn; cases hn
   rw [fcall_graph (linkGraph_abs H.base h6 h1) h0] at hn
   obtain ⟨-, _, _, x, _, -, -, hx, hdx, -, hvw⟩ := absBy_some hn
-  obtain ⟨a1, a2⟩ := lowOf_part H ⟨.data s, _, h7, .data h1' (.tupleCons hx .tupleNil) hdx, hvw, by simp [wrapsIn]⟩ hw hp
+  have hl : LowInst O R L es F w := ⟨.data s, _, h7, .data h1' (.tupleCons hx .tupleNil) hdx, hvw, by simp [wrapsIn]⟩
+  refine ⟨lowInst_own H hq hap hl hw, fun q' hq' w' hp => ?_⟩
+  obtain ⟨a1, a2⟩ := lowOf_part H hl hw hp
   exact lowInst_own H hq' hap a1 a2
 
 omit [FunTyping] [ByResults] in

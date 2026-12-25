@@ -81,11 +81,13 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
         ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck
   /-- the truth of the quantifiers of the input is that of the lowered ones -/
   fa : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-    {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks → S.quants = true →
+    {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
+    (guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup) →
     Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
       (propK b) →
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
-      TyOk O Θ env → ∀ r, asmC noGraph O Ps env ps b = some r → asmC G O P env' ps' b' = some r
+      TyOk O Θ env → ∀ r, asmC noGraph O Ps env ps b = some r →
+        asmC G O P env' ps' (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b') = some r
   hSP : S.isPartial = true
   /-- the lowering drops no operand that can fail or not terminate (`LSig.loose`) -/
   hSL : S.loose = false
@@ -248,20 +250,20 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
     BackHyps G O Ps P S C Cd CT where
   hO := hO
   both := lowers_both hO hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-    (Asm.Le.refl _) Inox.FLocal.asmC_local
+    (Inox.FMono.Lv.asmC hO)
     (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-      (dstar noGraph O Ps)).1
+      _ (Inox.FMono.Lv.asmC hO)).1
     (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-      (dstar noGraph O Ps)).2
+      _ (Inox.FMono.Lv.asmC hO)).2
   fa := (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-    (dstar noGraph O Ps)).1 hX.noLoose
+    _ (Inox.FMono.Lv.asmC hO)).1 hX.noLoose
   stuck := fun h B env env' hΓ hTy fuel hs =>
     lowers_stuck hO hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      (Asm.Le.refl _) Inox.FLocal.asmC_local
+      (Inox.FMono.Lv.asmC hO)
       (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-        (dstar noGraph O Ps)).1
+        _ (Inox.FMono.Lv.asmC hO)).1
       (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-        (dstar noGraph O Ps)).2
+        _ (Inox.FMono.Lv.asmC hO)).2
       (fun _ _ _ _ _ _ => hpS) hSP hX.noLoose (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1 (hPS hpS hSP).2.2.2
       fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   hSP := hSP
@@ -382,6 +384,22 @@ macro "noOOF" : tactic => `(tactic| (repeat' (first
   | split
   | (simp_all; done))))
 
+/-- The operands of a comparison that has a value have one. -/
+theorem cmpE_args {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {a b : Expr}
+    {o o' : Expr → Expr → Expr} (ho : CmpE o o') {v : Value}
+    (hv : fevalA Am G O Q fuel env (o' a b) = .Ok v) :
+    (∃ w, fevalA Am G O Q fuel env a = .Ok w) ∧ ∃ w, fevalA Am G O Q fuel env b = .Ok w := by
+  cases ho <;> (
+    rw [fevalA] at hv
+    split at hv
+    · next h1 =>
+      split at hv
+      · next h2 => exact ⟨⟨_, h1⟩, _, h2⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv)
+
 set_option maxHeartbeats 4000000 in
 /-- A comparison halts where its operands do. -/
 theorem cmpE_halts {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {a b : Expr}
@@ -438,6 +456,49 @@ theorem ok_of_string {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : In
   · exact ⟨_, ‹_›⟩
   · cases h
   · cases h
+
+/-- The operands of a substring that has a value have one. -/
+theorem substr_args {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+    {a b c : Expr} {v : Value} (hv : fevalA Am G O Q fuel env (.SubString a b c) = .Ok v) :
+    (∃ w, fevalA Am G O Q fuel env a = .Ok w) ∧ (∃ w, fevalA Am G O Q fuel env b = .Ok w) ∧
+      ∃ w, fevalA Am G O Q fuel env c = .Ok w := by
+  rw [fevalA] at hv
+  split at hv
+  · next h1 =>
+    split at hv
+    · next h2 =>
+      split at hv
+      · next h3 => exact ⟨ok_of_string h1, ok_of_int h2, ok_of_int h3⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  · cases hv
+  · cases hv
+
+/-- A substring halts where its operands do. -/
+theorem substr_halts {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+    {a b c : Expr} (h1 : fevalA Am G O Q fuel env a ≠ .OutOfFuel)
+    (h2 : fevalA Am G O Q fuel env b ≠ .OutOfFuel) (h3 : fevalA Am G O Q fuel env c ≠ .OutOfFuel) :
+    fevalA Am G O Q fuel env (.SubString a b c) ≠ .OutOfFuel := by
+  rw [ne_eq, ← feval_stringA_oof] at h1
+  rw [ne_eq, ← feval_intA_oof] at h2 h3
+  rw [fevalA]
+  split
+  · split
+    · split
+      · split <;> exact fun h => by cases h
+      · exact fun h => by cases h
+      · next h => exact absurd h h3
+    · exact fun h => by cases h
+    · next h => exact absurd h h2
+  · exact fun h => by cases h
+  · next h => exact absurd h h1
+
+theorem iteFold_ite {e c a : Expr} {j : Bool} (h : iteFold e = some (j, c, a)) :
+    ∃ x y z, e = .IfExpr x y z := by
+  unfold iteFold at h
+  split at h <;> first | exact ⟨_, _, _, rfl⟩ | cases h
 
 theorem ok_of_set {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} {r} (h : feval_setA A G O P fuel env e = .Ok r) :
@@ -1403,6 +1464,13 @@ theorem feval_orGuardLet_oof {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : P
   · cases hb0
   · next hw => exact absurd hw hsel
 
+/-- Closes a case of `strict_oof` from the results of the operands, by these rewrites alone: `simp` with
+its whole set tries each of the many alternatives below for seconds. -/
+macro "oof0" : tactic =>
+  `(tactic| simp only [reduceCtorEq, or_true, true_or, or_false, false_or, or_self])
+/-- `oof0` with the equations `ls`. -/
+macro "oof " "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| simp only [$ls,*, reduceCtorEq, or_true, true_or, or_false, false_or, or_self])
 set_option maxHeartbeats 1000000 in
 mutual
 
@@ -1432,14 +1500,14 @@ theorem strict_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound)
       | (cases h)
       | (rcases ih _ h with h1 | h1 <;>
          first
-         | (rw [fevalA]; simp [h1]; done)
-         | (rw [fevalA]; simp [feval_boolA, h1]; done)
-         | (rw [fevalA]; simp [feval_stringA, h1]; done)
-         | (rw [fevalA]; simp [feval_intA, h1]; done)
-         | (rw [fevalA, feval_andA]; simp [feval_boolA, h1])
-         | (rw [fevalA, feval_orA]; simp [feval_boolA, h1]))
+         | (rw [fevalA]; oof [h1]; done)
+         | (rw [fevalA]; oof [feval_boolA, h1]; done)
+         | (rw [fevalA]; oof [feval_stringA, h1]; done)
+         | (rw [fevalA]; oof [feval_intA, h1]; done)
+         | (rw [fevalA, feval_andA]; oof [feval_boolA, h1])
+         | (rw [fevalA, feval_orA]; oof [feval_boolA, h1]))
       | (have hL := ihL _ h
-         rcases hL with h1 | h1 <;> (rw [fevalA]; simp [h1]))
+         rcases hL with h1 | h1 <;> (rw [fevalA]; oof [h1]))
       | (have hL := ihL _ h
          rename_i f es
          rw [feval_listA] at hL
@@ -1448,34 +1516,30 @@ theorem strict_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound)
          | Ok v =>
            cases he : feval_listA A G O P fuel env es with
            | Ok vs => simp [hf, he] at hL
-           | Stuck => simp
-           | OutOfFuel => simp
-         | Stuck => simp
-         | OutOfFuel => simp)
+           | Stuck => oof0
+           | OutOfFuel => oof0
+         | Stuck => oof0
+         | OutOfFuel => oof0)
       | (simp only [Bool.or_eq_true, Bool.and_eq_true] at h
          rcases h with h | ⟨h, h2⟩
          · rcases ih _ h with h1 | h1 <;>
-           first
-           | (rw [fevalA]; simp [h1]; done)
-           | (rw [fevalA]; simp [feval_boolA, h1])
-           | (rw [fevalA]; simp [feval_setA, h1])
-           | (rw [fevalA]; simp [feval_stringA, h1])
+             (rw [fevalA]; oof [feval_boolA, feval_setA, feval_stringA, h1])
          · first
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
-              · rcases ih _ h2 with h1 | h1 <;> (rw [fevalA]; simp [hv, h1]; done)
-              · rw [fevalA]; simp [hv])
+              · rcases ih _ h2 with h1 | h1 <;> (rw [fevalA]; oof [hv, h1]; done)
+              · rw [fevalA]; oof [hv])
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
               · rcases ih _ h2 with h1 | h1 <;>
-                  (rw [fevalA]; cases v <;> simp [feval_setA, hv, h1]; done)
-              · rw [fevalA]; simp [feval_setA, hv])
+                  (rw [fevalA]; cases v <;> oof [feval_setA, hv, h1]; done)
+              · rw [fevalA]; oof [feval_setA, hv])
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
               · rcases ih _ h2 with h1 | h1 <;>
-                  (rw [fevalA]; cases v <;> simp [feval_stringA, hv, h1]; done)
-              · rw [fevalA]; simp [feval_stringA, hv])
+                  (rw [fevalA]; cases v <;> oof [feval_stringA, hv, h1]; done)
+              · rw [fevalA]; oof [feval_stringA, hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               rcases ih _ h2 with h1 | h1 <;>
               first
-              | (rw [fevalA]; simp [h1]; done)
+              | (rw [fevalA]; oof [h1]; done)
               | (cases hk; rename_i b
                  rw [fevalA]; simp only [feval_boolA, hv, h1]; cases b <;> simp; done))
            | (obtain ⟨h, h3⟩ := h
@@ -1497,10 +1561,10 @@ theorem strictL_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound
   | n + 1, e :: es, h => by
     simp only [strictL, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h, h2⟩
-    · rcases strict_oof hO hΓ hni ha n e h with h1 | h1 <;> simp [feval_listA, h1]
+    · rcases strict_oof hO hΓ hni ha n e h with h1 | h1 <;> oof [feval_listA, h1]
     · rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
-      · rcases strictL_oof hO hΓ hni ha n es h2 with h1 | h1 <;> simp [feval_listA, hv, h1]
-      · simp [feval_listA, hv]
+      · rcases strictL_oof hO hΓ hni ha n es h2 with h1 | h1 <;> oof [feval_listA, hv, h1]
+      · oof [feval_listA, hv]
 
 end
 
@@ -1592,6 +1656,42 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           (show fuel ≤ max M fuel by omega) _ env').ok (toC hO hAl hv)] at h2
         cases h2
       · exact absurd h1 hN
+  case iteJunct e c a c' a' j ka es fs hf hk hs hs' hc ha ihc iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel_junct, spread_append hs hs'] at hv
+    split at hv
+    · next b hb =>
+      obtain ⟨N0, hN0⟩ := read_backA H hAl hc hΓ hTy
+        (ihc Bf env env' hΓ hTy fuel hfn _ (peel_ok _ (ok_of_bool hb).choose_spec).choose_spec) hb
+      split at hv
+      · next hbj =>
+        split at hv
+        · next d hd =>
+          obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+            (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ (ok_of_bool hd).choose_spec).choose_spec)
+          refine ⟨max N0 N1, ?_⟩
+          rw [iteFold_eval hf]
+          simp only [hN0 (max N0 N1) (by omega), hbj, ite_true, hN1 (max N0 N1) (by omega)]
+          exact hr1
+        · cases hv
+        · cases hv
+      · next hbj =>
+        refine ⟨N0, ?_⟩
+        rw [iteFold_eval hf]
+        simp [hN0 N0 (Int.le_refl _), hbj]
+    · cases hv
+    · cases hv
+  case selCtor c tps as f a e' k hs ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N, hN⟩ := iha Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, by rwa [selAt_eq hO H.hC hSP hΓ.has hs N]⟩
+  case impTrue a b e' m ha hb ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO (ihb Bf env env' hΓ hTy fuel hfn v' hv)
+    refine ⟨max N0 1, implies_halts ((trueB_ok hO H.hC hΓ.has (at_trueB.symm.trans ha)).2.1 hSP _
+      (by omega)) ?_⟩
+    rw [hN0 _ (by omega)]
+    exact hr0
   case letSubst x a b b' e' k m hs hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨N, hN⟩ := ihb Bf env env' hΓ hTy fuel hfn v' hv
@@ -2060,10 +2160,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
   case cmpChar o o' e a a' b b' ho he ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     subst he
-    have hw : (∃ w, fevalA Al G O P fuel env' a' = .Ok w) ∧ ∃ w, fevalA Al G O P fuel env' b' = .Ok w := by
-      cases ho <;> simp only [peelK, peel, fevalA] at hv <;>
-        cases h1 : fevalA Al G O P fuel env' a' <;> cases h2 : fevalA Al G O P fuel env' b' <;> simp_all
-    obtain ⟨⟨_, hw0⟩, _, hw1⟩ := hw
+    obtain ⟨⟨_, hw0⟩, _, hw1⟩ := cmpE_args ho (by cases ho <;> exact hv)
     obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
@@ -2970,7 +3067,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     clear hN0
     simp only [fevalA, hR0]
     cases r0 <;> noOOF
-  case forallQ ps ps' ks b b' hl hT hqt hb ihb =>
+  case forallQ ps ps' ks gs b b' hl hT hqt hn hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact ⟨0, by simp [fevalA]⟩
   case propNot a a' ha iha =>
@@ -3209,16 +3306,12 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     cases r0 <;> noOOF)
   case substr a a' b b' c c' ha hb hc iha ihb ihc =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    simp only [peelK, peel, fevalA] at hv
-    repeat' (split at hv <;> try cases hv)
-    all_goals (
-    obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by lowok
+    simp only [peelK, peel] at hv
+    obtain ⟨⟨_, hw0⟩, ⟨_, hw1⟩, _, hw2⟩ := substr_args hv
     obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
-    obtain ⟨_, hw1⟩ : ∃ w, fevalA Al G O P fuel env' b' = .Ok w := by lowok
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
       (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
-    obtain ⟨_, hw2⟩ : ∃ w, fevalA Al G O P fuel env' c' = .Ok w := by lowok
     obtain ⟨N2, r2, hr2, hN2⟩ := halts_stable hO
       (ihc Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw2).choose_spec)
     refine ⟨(max (max N0 N1) N2), ?_⟩
@@ -3228,8 +3321,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     clear hN1
     have hR2 := hN2 (max (max N0 N1) N2) (by omega)
     clear hN2
-    simp only [fevalA]
-    cases r0 <;> cases r1 <;> cases r2 <;> noOOF)
+    exact substr_halts (hR0 ▸ hr0) (hR1 ▸ hr1) (hR2 ▸ hr2)
   case plusZeroReal a a' b b' d hd ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
@@ -3470,8 +3562,8 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       obtain ⟨Nb, rb, hrb, hNb⟩ := halts_stable hO
         (ihm m0 (Nat.lt_succ_self m0) hlow 0 _ _ (envOk_params hl 0) hTyf (fuel - 1) (by omega)
           _ (peel_ok _ hbody).choose_spec)
-      obtain ⟨m1, -, hm1⟩ := ((hTo (asmC noGraph O Ps) (Asm.Le.refl _) Inox.FLocal.asmC_local
-        H.hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (max Nb 0)).2 hSP).2
+      obtain ⟨m1, -, hm1⟩ := ((hTo (asmC noGraph O Ps) (Inox.FMono.Lv.asmC hO) Inox.FLocal.asmC_local
+        H.hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf (max Nb 0)).2 hSP).2
         (by omega) (by rw [hNb _ (by omega)]; exact hrb)
       obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO ⟨m1, hm1⟩
       refine ⟨max (max N0 (N1 + 1)) 1, ?_⟩
@@ -4889,6 +4981,7 @@ theorem lowersAt_prop {S : LSig} {Θ : List (Id × Ty)} {Γ : Id → Option (Exp
     | (rw [flat_prop ‹flat _ = some _›] at hpf; cases hpf)
     | (rw [setArgs_prop ‹setArgs _ = some _›] at hpf; cases hpf)
     | (rw [‹Inox.FMono.propForm _ = false›] at hpf; cases hpf)
+    | (obtain ⟨_, _, _, rfl⟩ := iteFold_ite ‹iteFold _ = some _›; simp [Inox.FMono.propForm] at hpf)
     | (have h2 := ‹Inox.FMono.propForm _ = true → _ ∧ _› hpf
        simp [Inox.FMono.propForm] at h2
        done)
@@ -4907,6 +5000,7 @@ theorem lowersAt_propAsm {S : LSig} {Θ : List (Id × Ty)} {Γ : Id → Option (
   all_goals rintro ⟨p, a, he⟩
   all_goals first
     | (cases he; done)
+    | (obtain ⟨_, _, _, rfl⟩ := iteFold_ite ‹iteFold _ = some _›; cases he)
     | (cases ‹CmpE _ _› <;> simp_all)
     | assumption
     | (cases ‹BvBin› <;> cases he; done)
@@ -4981,12 +5075,12 @@ theorem truth_back [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al :
     · refine ih h1 ?_ B env env' hΓ hTy hq m b hft
       rw [(lowersAt_prop h1 hpt).1]
       simp [propK, hpt]
-  case forallQ ps ps' ks bd bd' hl hT hqt hbd ihb =>
+  case forallQ ps ps' ks gs bd bd' hl hT hqt hn hbd ihb =>
     cases hq with
     | leaf hf => simp [Inox.FMono.propForm] at hf
     | forall_ hne =>
     obtain ⟨r, hr⟩ := Option.ne_none_iff_exists'.mp hne
-    have h2 := H.fa hT hqt hbd B env env' hΓ hTy r hr
+    have h2 := H.fa hT hqt hn hbd B env env' hΓ hTy r hr
     simp only [ftruthA] at hft
     split at hft
     · next r' hr' =>

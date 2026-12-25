@@ -30,6 +30,8 @@ public import Inox.Lowered.TypingOf
 public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
+public import Inox.Joined.ExtEval
+public import Inox.Joined.ExtStep
 public import Inox.Joined.InlineCalls
 public import Inox.Quotient.CmpSorts
 public import Inox.ApplyTyping
@@ -1713,8 +1715,8 @@ structure InputRead where
   encodes the same -/
   contractArgs : List Ty → Bool := fun _ => true
   /-- whether, under partial functions, the lowering has to get stuck where the input does
-  (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, what the
-  contracts of the functions say of the calls of the query, and quotients need it -/
+  (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
+  contracts of the functions say of the calls of the query need it, and so do the quotients -/
   keepStuck : Bool := true
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
@@ -4253,12 +4255,50 @@ the types that the input declares. The steps of simplifications read the types o
 def InputRead.stepGt (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   gtOfU R.unintTys R.funs R.ctors R.sorts e
 
+/-- The proposition `e` after the step `s`: a step in the body of a lambda that it compares (`extStep`), or one
+to the literal that `e` is wherever it is decided (`sameOperands`, `Inox.ClosedEval.extDec`), whatever the
+variables are. -/
+def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
+  (extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or
+    (match s.pos, s.result with
+      | [], .BooleanLiteral b =>
+        if b && sameOperands R.ctors R.sorts R.stepGt R.funs R.extEq Γ e ||
+            Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b then
+          some (.BooleanLiteral b) else none
+      | _, _ => none)
+
+theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
+    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
+    (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
+    Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
+  rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+  · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
+  split at h
+  swap
+  · cases h
+  next b _ _ =>
+  split at h
+  swap
+  · cases h
+  next h' =>
+  cases h
+  rcases Bool.or_eq_true _ _ ▸ h' with h | h
+  · obtain ⟨rfl, h⟩ := (Bool.and_eq_true _ _).mp h
+    exact sameOperands_true (P := R.program) hO hTW.toAnswered hEC hG
+      (fun h => by simp [InputRead.program, h, IsExt]) h Fs
+  rintro n _ r - ⟨vs, rfl, -⟩ hr
+  cases Inox.ClosedEval.extDec_sound hO hR hTW.toAnswered hEC hTW.admitsConsts (P := R.program) (tot := R.total) (fe := R.extEq)
+    (by cases h : R.total <;> simp [InputRead.program, h, partialFns])
+    (fun h => by simp [InputRead.program, h, IsExt]) hG 100 .nil e b (beq_iff_eq.mp h) n vs r
+    (by simp [Inox.ClosedEval.RepE]) hr
+  exact ⟨n, Inox.FMono.ftruth_of_bool (by rw [fevalA])⟩
+
 /-- What the constraint `q` is after the steps of its simplification, if they hold, with the
 propositions that its lets name in the places of the names. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
-      (stepsApplyXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      (stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
 
 /-- The constraints after their simplifications, with the bodies of the calls of propositions with type
@@ -4289,7 +4329,7 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     · exact h0
     · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : InputRead)
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
@@ -4297,14 +4337,14 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : Input
     ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>
-    cases h : stepsApplyXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts ss q with
+    cases h : stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
       exact stepsApplyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)
         R.ctx R.facts ss q e h
   · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
 
@@ -4376,7 +4416,7 @@ theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
 before it that hold have been taken, with the facts of the types of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => stepsPartialXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.varFacts ss q
+  | some (_, ss) => stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q
   | none => q
 
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
@@ -4572,7 +4612,7 @@ theorem ctx_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
 `emptySetTy` isn't the empty set. -/
-theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
     (hC : O.AdmitsConsts R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
@@ -4594,7 +4634,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)
         R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
@@ -4981,6 +5021,15 @@ def widenSteps : Sexp → List Sexp → List Sexp
   | s, st :: steps => st :: widenSteps s steps
   | _, [] => []
 
+/-- What the source expressions of the simplifications are read with. The sorts that `cIn` reads as type
+parameters of the input are read as those here too, also those that no symbol of the sources declares. -/
+def simpCtx (certificate : Sexp) (us : List String) (cIn : Ctx) : Ctx :=
+  let st := unintTable certificate us (sectionOf certificate "source-symbols")
+  let usorts := cIn.table.rows.filter fun (a, k, _) => k == "usort" && st.kind a == ""
+  ⟨{ st with rows := (st.rows.map fun (a, k, d) =>
+      if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d)) ++ usorts },
+    [], some .IntegerType, fun _ => none⟩
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -4991,14 +5040,10 @@ a function of its own, it is also the constraint, read with the symbols of the i
 and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
 
-The bodies of the functions, with the steps of their simplifications, are among them. The sorts
-that `cIn` reads as type parameters of the input are read as those here too. -/
+The bodies of the functions, with the steps of their simplifications, are among them. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let t := unintTable certificate us (sectionOf certificate "source-symbols")
-  let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
-    if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
-  let c : Ctx := ⟨t, [], some .IntegerType, fun _ => none⟩
+  let c := simpCtx certificate us cIn
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
@@ -5592,6 +5637,23 @@ def undeclaredSorts (t : Table) (symbols definitions : List Sexp)
   let ofUnints := unints.flatMap fun (_, ps, ret) => (ret :: ps).flatMap (sortAtoms 100)
   ((ofVars ++ ofFuns ++ ofUnints).filter fun a => a.contains '!' && t.kind a == "").eraseDups
 
+/-- The sorts of the fields of the datatypes of the input that no symbol of the table declares, but the type
+parameters of the datatypes: uninterpreted sorts, as those of `undeclaredSorts`. -/
+def undeclaredFields (t : Table) (definitions : List Sexp) : List String :=
+  let ofCtors (cs : List Sexp) : List String := cs.flatMap fun
+    | .expr (_ :: fields) => fields.flatMap fun
+      | .expr [_, s] => sortAtoms 100 s
+      | _ => []
+    | _ => []
+  let atoms := definitions.flatMap fun
+    | .expr [.atom "declare-datatypes", _, .expr ds] => ds.flatMap fun
+      | .expr [.atom "par", .expr tps, .expr cs] =>
+        (ofCtors cs).filter fun a => tps.all fun | .atom b => a != b | _ => true
+      | .expr cs => ofCtors cs
+      | _ => []
+    | _ => []
+  (atoms.filter fun a => a.contains '!' && t.kind a == "").eraseDups
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
@@ -5644,6 +5706,7 @@ def readInputKinds (certificate0 : Sexp) :
     | _ => none
   -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
   let t0 := unintTable certificate us symbols
+  let t0 : Table := { t0 with rows := t0.rows ++ (undeclaredFields t0 definitions).map fun a => (a, "usort", []) }
   let dts := (Inox.Input.sortsOf ⟨t0, [], none, fun _ => none⟩ definitions).map (·.1)
   let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
@@ -5979,7 +6042,10 @@ def readInputKinds (certificate0 : Sexp) :
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
     Inox.PropRead.propify extEq eqs tySig props 1000 Γ e
   let read := (read.zip fs).map fun (d, f) => match d with
-    | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
+    | .FunDef g tps ps pts r b =>
+      -- the equality of a sort that is declared Boolean and whose body is a proposition gives propositions
+      let r := if eqs.any (·.2 == g) && props.contains g && r matches .BooleanType then .PropType else r
+      FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
   -- the comparisons that the semantics can't make as Inox does, of values with functions where
   -- functions aren't compared by their values, or of values whose types aren't known, are refused
   let bodies := (read.zip fs).map fun (d, f) => match d with
@@ -5999,8 +6065,9 @@ def readInputKinds (certificate0 : Sexp) :
     | FunDef.FunDef g tps xs _ _ b => do
       let (base, refs) := peelRefs 100 f.ret
       let (b, qs) ← peelPost refs.length b
+      -- a predicate gives propositions, which aren't of the type of the Booleans
       let U := qs.foldl (fun T (y, q) => Ty.RefinementType y T q)
-        (← Inox.Input.readSortTy f.ctx f.tparams 100 base)
+        (← if props.contains g then some .PropType else Inox.Input.readSortTy f.ctx f.tparams 100 base)
       if tyEq 100 (erase U) U && !total then none
       let ps ← (xs.zip f.sorts).mapM fun (x, s) =>
         (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (Param.Param x)
@@ -6053,10 +6120,11 @@ def readInputKinds (certificate0 : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
+  -- the lowering of an input with quotients keeps what gets stuck (`firstOrderCheck`)
+  let quots := R.sorts.any fun | .Sort _ _ _ eq => eq.isSome
   pure ({ R with
-    propAsm := R.hasE true false
-    keepStuck := R.hasE false true || !R.contracts.isEmpty ||
-      R.sorts.any fun | .Sort _ _ _ e => e.isSome }, sigsAt, readSimps certificate us c encs)
+      propAsm := R.hasE true false
+      keepStuck := R.hasE false true || !R.contracts.isEmpty || quots }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they

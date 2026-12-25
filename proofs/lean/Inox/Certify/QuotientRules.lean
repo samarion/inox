@@ -228,11 +228,11 @@ def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : 
 theorem coveredITExtFirst_or_or [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (b : Bool) :
-    (c.coversQuick r t || ((coveredITExtFirst c k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te ||
-        (c.coversChainQ r t || b)) ||
+    (c.coversFirst r t || ((c.coversQuick r t ||
+        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te (tagCache r te) || b)) ||
         coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t)) =
       (coveredITExtWith c k ids r Rf typed T Jl t te || b) := by
-  rw [← coveredITExtFirst_or, ← coversQuick_or_first, ← coveredITExtLast_quick]
+  rw [← coveredITExtFirst_or, ← coversFirst_or_rest, ← coveredITExtLast_quick]
   ac_rfl
 
 /-- `queryRulesCheck`, reading the certificate once rather than once for each fact, and asking what
@@ -252,9 +252,10 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let Ts := Inox.Rules.stepTab rc.B rc.F
     let ids := eqIdsOf r
     let te := queryTe R r L J
+    let tc := tagCache r te
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-    coverAllLast r true (X ++ silentX r) (c.coversQuick r)
-      (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te || (c.coversChainQ r t ||
+    coverAllLast r true (X ++ silentX r) (c.coversFirst r)
+      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed T Jl t te tc ||
         Inox.Rules.predUnfoldB r tot t))
       (coveredITExtLast c rc Ts r)
 
@@ -489,7 +490,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (queryTe R r L (callVals r V T.run)).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
     intro M hM hsat
     exact ⟨fun _ _ h => (by cases h), fun _ _ _ _ _ _ _ _ h => (by cases h), hJ M hM hsat, hRs M hM hsat,
-      fun _ h => (by cases h)⟩
+      fun _ h => (by cases h), fun _ _ h => (by cases h)⟩
   let K : SmtModel → Prop := Inox.Rules.Silent (Inox.Rules.silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r)
   have hfacts : FactsHoldExcept (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r)

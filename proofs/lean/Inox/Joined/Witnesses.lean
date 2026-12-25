@@ -354,11 +354,6 @@ def refsOf : Nat → Ty → List (Id × Ty × Expr)
   | n + 1, .RefinementType y U p => refsOf n U ++ [(y, U, p)]
   | _, _ => []
 
-/-- The conjunction of the guards `gs`: the guard itself where there is one. -/
-def andOfE : List Expr → Expr
-  | [g] => g
-  | gs => .And gs
-
 /-- The guard `g` of a refinement after the guards `pg` of those before it in a chain: Inox
 checks a predicate that may fail only where the predicates before it hold, `(ite c g' false)`,
 where `c` is their conjunction, which is `g'` where they hold. -/

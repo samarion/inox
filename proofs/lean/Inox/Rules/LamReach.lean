@@ -206,13 +206,33 @@ def appliedValues (p : Paths) (D : List Data) (qs : List LamCode) (cs : List Smt
     | u :: _ => u :: p.norm u :: appTerms (p.norm u)
     | [] => []).eraseDups
 
+/-- The body of the function or of the lambda of an equation. -/
+def calledBody (e : Equation) : SmtTerm := match __eo_to_smt e.term with
+  | .eq _ b => b
+  | t => t
+
+/-- The functions that evaluation may call: those that the base clauses, the quantifiers and the bodies of
+the functions of `p`, the bodies of the lambdas `qs` and the calls `J` call. The calls that literals make the
+same (`eqAlts`) are of the same function, so evaluation goes through no call of another. -/
+def callHeads (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
+    (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  (((p.base.map __eo_to_smt ++ p.alls.map (·.2.2) ++ p.eqs.map calledBody ++
+    qs.map (·.bodyT D S)).flatMap appTerms ++ J.map Prod.snd).map smtHead)
+
+/-- The candidates `gs`, without the calls of functions other than `hs`. -/
+def ofHeads (hs : List SmtTerm) (gs : List (SmtTerm × List SmtTerm)) : List (SmtTerm × List SmtTerm) :=
+  let H := @Std.HashSet.ofList _ smtBEq _ hs
+  gs.filterMap fun g =>
+    let cs := g.2.filter fun c => H.contains (smtHead c)
+    if cs.isEmpty then none else some (g.1, cs)
+
 /-- The calls `J`, and the candidates of `r` that evaluation goes through given these, in the
 bodies of the functions and of the lambdas `qs`. -/
 def lamCalls (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if qs.isEmpty || !dataCheck D then J
   else
-    let gs := byGuard (callCands r)
+    let gs := ofHeads (callHeads p D S qs J) (byGuard (callCands r))
     lamIter p D S (((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)) (appliedValues p D qs
       ((r.facts.map __eo_to_smt).flatMap appTerms ++ p.defs.flatMap fun d => appTerms d.2)) gs
       gs.length (J ++ J.map fun j => (j.1, p.normCall j.2))

@@ -501,12 +501,12 @@ theorem flatLets_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G P
     · rfl
 
 /-- The body with its lets in place may stand for that of the definition. -/
-theorem flatLets_to (hO : O.Sound) {S : LSig} {params : List Id} {ks : List LK} {k : LK} {b b1 : Expr}
-    (hK : F.K = ⟨S.kinds, S.dtargs⟩) (hne : ∀ c, F.ne c = true → sort_equality Pr c = none)
+theorem flatLets_to (hO : O.Sound) {S : LSig} {Θ : List (Id × Ty)} {params : List Id} {ks : List LK}
+    {k : LK} {b b1 : Expr} (hK : F.K = ⟨S.kinds, S.dtargs⟩) (hne : ∀ c, F.ne c = true → sort_equality Pr c = none)
     (hni : ∀ c, F.ni c = true → ∃ fs, CtorOf c fs Pr) (hsel : ∀ f, F.sel f = false → G.sel f = none)
-    (n : Nat) (h : BodyTo G O Pr S params ks k b b1) :
-    BodyTo G O Pr S params ks k b (flatLets F n (params.zip ks, []) b1) := by
-  intro A hA hl hc Cd tys vs bs hv hb fuel
+    (n : Nat) (h : BodyTo G O Pr S Θ params ks k b b1) :
+    BodyTo G O Pr S Θ params ks k b (flatLets F n (params.zip ks, []) b1) := by
+  intro A hA hl hc Cd tys vs bs hv hb hT fuel
   have hF : F.Ok G Pr := ⟨fun c s tps ks h => by
     rw [hK] at h ⊢
     obtain ⟨h1, fs, s', h2⟩ := hc c s tps ks h
@@ -516,7 +516,7 @@ theorem flatLets_to (hO : O.Sound) {S : LSig} {params : List Id} {ks : List LK} 
       obtain ⟨v, h1, h2⟩ := bind_kind hv hb hx
       exact ⟨v, h1, by rw [hK]; exact h2⟩, fun _ _ h => by cases h⟩
   rw [flatLets_eval (As := A) hO hl hF n _ _ _ hΓ]
-  exact h A hA hl hc Cd tys vs bs hv hb fuel
+  exact h A hA hl hc Cd tys vs bs hv hb hT fuel
 
 end
 

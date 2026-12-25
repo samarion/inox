@@ -877,6 +877,40 @@ fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
 evaluates to `false` never holds, whatever its variables, its assumptions and
 the steps of the simplification.
 
+### Function values that are equal, or differ ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean))
+
+Where functions are compared by their values, comparisons of function values, and of data and sets
+that hold them, may decide a constraint against the input (`InputRead.extFalse`,
+[`Joined/ExtInput.lean`](../Inox/Joined/ExtInput.lean)), for functions of any types:
+
+- Two functions differ (`differ`) where one has a value at an argument that the other doesn't have
+  there, or both have values that differ. The arguments that are tried are a few values of the types
+  of the parameters (`samples`): integers, reals and bit-vectors around the literals of the two bodies,
+  Booleans, short strings, constant functions, and tuples and constructions of these. The results may be functions or data in turn.
+- Two functions are equal (`alike`) where their results are, whatever their arguments are, or where
+  they are the same up to the names of their parameters, once the scalars that they capture are their
+  values, and have results of a first-order type.
+- Constructions of a sort with an equality of its own, a quotient, are equal or differ as that
+  equality evaluates at their fields (`quotEq`).
+
+`extDec` decides a constraint by these under any connectives, and `extDec_sound` states that the
+constraint has no other truth. A difference that shows only at an argument that isn't tried, or an
+equality that takes reasoning about the bodies, isn't found.
+
+A step of a simplification that makes a proposition `true` or `false` holds too where `extDec` finds the
+proposition to be this literal (`InputRead.stepEv`, `stepEv_refines` of [`Joined/Read.lean`](../Inox/Joined/Read.lean)),
+also inside of a constraint that the rest of it doesn't decide.
+
+So does a step of an equality between function values, or tuples and data that hold them, that changes the
+body of a lambda and keeps its results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)),
+also in the lambdas inside of it. An operand may also become the lambda that it evaluates to, as `add(1)`
+becomes `x => x + 1` where `add(k)` is `x => x + k` (`lamTo` of
+[`Joined/ExtCall.lean`](../Inox/Joined/ExtCall.lean)). These steps rest on `ext_same` of
+[`Joined/ExtSame.lean`](../Inox/Joined/ExtSame.lean): values that are the same up to the results of the
+functions that they hold, however deep, are equal alike, whatever the types of these functions' arguments
+are. So does a step that finds an operand equal to itself up to the names of the parameters of its lambdas
+(`sameOperands`).
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
@@ -889,7 +923,7 @@ rules:
 | `select` | The selection of a field of a construction is the argument of the field, and that of a component of a tuple that is constructed is the component. |
 | `bind` | A let of a subterm that the term always evaluates, to a variable that it doesn't mention. |
 | `expand` | A variable is the value of its let. |
-| `arith` | A product with a factor `0` is `0`, a sum with an operand `0` is the other, and an equality with itself is `true`, of an expression of a primitive type, or of a variable of a datatype or of a type of tuples whose fields or components have no function values (`noFnTy`). |
+| `arith` | A product with a factor `0` is `0`, a sum with an operand `0` is the other, terms of integers that are the same polynomial of the terms inside of them are equal however these are grouped (`Steps.Poly.polyCheck`), and an equality with itself is `true`, of an expression of a primitive type, or of a variable of a datatype or of a type of tuples whose fields or components have no function values (`noFnTy`). |
 | `evaluate` | A ground term of literals, arithmetic, comparisons, conditionals, concatenations of strings and operations on floating-point numbers is its value. Two lambdas of an integer are different where their bodies are different values at an integer, and equal where their bodies are the same up to the names of their parameters. |
 | `eta` | The construction of the fields of a variable of a datatype is the variable. |
 | `tuple` | The tuple of the components of a variable of a type of tuples, in their order, is the variable (`tupleEtaCheck`). |
@@ -1217,9 +1251,13 @@ is at the type without them. So whether functions are total is said for each typ
 - `ByResults.looses` lists the types without refinements of the function values that needn't terminate, which
   are those of the input (`InputRead.loosePats`). Two such values are the same where neither has a result, or
   both have related ones.
+- A type of functions that is made of one of these is one too (`looseUp`): a function value that terminates at
+  the total functions of a type needn't at the others.
 - The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
-- At one of these types with first-order parameters and results, every function value is related to itself, as
-  evaluation gives one result at most (`perS_looseFo`).
+- At the types of `selfFn`, every function value of these is related to itself (`perS_selfFn`): evaluation
+  takes function values with the same results to such values (`sameResLeaf_ok`), and there these are the
+  related ones (`perS_sameRes`). Parameters and results may be functions and tuples of these; what a parameter
+  takes in its turn must be first-order, or a function that needn't terminate.
 
 ### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
 
@@ -1387,11 +1425,25 @@ differ.
   [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
   lambda in the template of its body (`templateLams`), and the link reads its
   name from the two clauses. The body of a lambda can't compare functions, but
-  the solver's may, `λx. ite (x = λ₁) …`: the lambda of the constraint compares
-  the applications of `x` and of `λ₁` instead, at the values without variables
-  at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
-  They differ where the solver found the lambdas to differ, which is what the
-  facts about the solver's lambda need.
+  the solver's may, `λx. ite (x = f) …`, where `f` is a lambda or any other
+  function value: the lambda of the constraint compares the applications of `x`
+  and of `f` instead, at points at which the certificate compares `f` with the
+  other function values of the lambda (`comparePoints`). These are the points
+  without variables, which the solver takes from a model where two of them
+  differ, or else those of variables that the script declares before the lambda,
+  such as the argument where the two differ if they do (`pointsBefore` of
+  [`Terms.lean`](../Inox/Terms.lean)). They differ there, which is what the facts
+  about the solver's lambda need.
+- A lambda of the solver that mentions such arguments extends the input after
+  them, and may itself be one of the function values that later arguments are
+  about: `linkedWhy` adds the lambdas without variables of the solver, then the
+  arguments, and then the other lambdas (`solverVars`). The constraint holds in
+  every environment, so nothing is required of the lambda.
+- A lambda that another passes on, such as `λx. x` in `λg. g(λx. x)`, and that
+  nothing applies has no body in the certificate, but the body of the other
+  mentions its name. The query names it in such a clause too, and the
+  constraint has the lambda that the body of the input has in its place
+  (`innerTemplateLams`).
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -1846,13 +1898,17 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   values, two function values are extensionally equal exactly when they have the
   same code (`ext_iff_csame`, [`ExtTy.lean`](../Inox/Joined/ExtTy.lean)), so an
   extensional equality is lowered to the equality of the codes. The type is one
-  of functions, curried ones included, whose parameters and results are of
-  first-order types that Inox types by the shapes of the values (`extTy`,
+  of functions, curried ones included, whose parameters are of types that Inox
+  types by the shapes of the values (`toldTy`,
   [`ExtTypes.lean`](../Inox/Joined/ExtTypes.lean),
   [`ExtFo.lean`](../Inox/Joined/ExtFo.lean)): the primitive types, type
   parameters, tuples, sets, maps, and datatypes without invariants, equalities
-  of their own or refined fields. Parameters that are function values are out,
-  as the two relations take different arguments there.
+  of their own or refined fields, and, where functions are partial, functions
+  between such types. The results are of first-order types, or tuples and
+  datatypes without equalities of their own that hold functions (`extTy`). A
+  datatype may hold itself, but may not come back to itself through the result
+  of a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does: the
+  semantics doesn't determine whether two such values without an end are equal.
 - **Fields of function values.** A field of function values of a datatype is
   lowered to a field of integers, the codes of its values (`lowerV`,
   `fieldsMatch`), and the applications of its selections to calls of the
@@ -1982,8 +2038,9 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   function values that the quantifiers of the semantics range over
   ([`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean), `instsOf_ok`). Lambdas that call
   uninterpreted functions with type arguments are left out, as a model needn't have an
-  interpretation at each type argument, and so are all of them where the classes of function values
-  go by results (`ByResults`).
+  interpretation at each type argument. Where the classes of function values go by results
+  (`ByResults`), the interpretation of an uninterpreted function is itself a function value of its type,
+  which is the same as itself as a function (`keptFns_ok`), so its calls keep the classes and have values.
   The same holds of the predicates in the contracts of function types (`tyGtU`,
   [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
 - **Calls in lambdas under total functions.** Inox types a closure where its applications have values and
@@ -1991,6 +2048,17 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   have values at arguments of the types of the parameters (`sideUnints`, `unintVals`), and come to no
   `PropAssume` either (`unint_safe`, [`SafeUnints.lean`](../Inox/Joined/SafeUnints.lean)). A lambda that
   calls them is then typed as one that calls functions of the input is.
+  Where the classes go by results, a function of the input, recursive or not, has a value by its contract at
+  arguments that are the same as themselves as functions, function values included, where its parameters are of
+  types that the semantics gives exactly to such values (`keepsCalls_ok`,
+  [`KeptCalls.lean`](../Inox/Joined/KeptCalls.lean)). Functions with refined parameters aren't covered so:
+  their contracts say nothing of the arguments outside of the refinements.
+- **Lambdas that apply their parameters, under total functions.** A function that a lambda takes has a value
+  at arguments of the types of its parameters, where these hold no functions, as the typings of the closures
+  that the oracle admits are determined (`parTF_ok`,
+  [`ContractVals.lean`](../Inox/Joined/ContractVals.lean)). So the applications of a lambda that applies
+  such parameters have values, also in the lambdas of its body (`typedAs`, `lamRuns`,
+  [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)).
 - **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
   maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
   symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
@@ -2204,9 +2272,9 @@ any parameters and result. So the intended models know what `f` is of the applic
 An application of the code of a lambda has a value where the body does, whether the lambda is one of the
 input or a function creates it and returns it. The checker finds the applications of these that have
 values (`lamValues`, [`Rules/LamValues.lean`](../Inox/Rules/LamValues.lean)). For the function `h` that
-applies codes, it needs only that direction (`LamCode.Answers`), which holds of the lambdas in the
-bodies of functions too (`failsIn_answers`,
-[`Certify/CodeValues.lean`](../Inox/Certify/CodeValues.lean)).
+applies codes, it needs only that direction (`LamCode.ValuesOn`), which holds of the lambdas in the
+bodies of functions too (`valuesOn_of_failsIn`,
+[`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 
 Where Inox compares two functions that differ, it also asks whether they agree at the witness, with a
 Boolean constant that no other clause mentions: `d` in `d = (h x w = h y w)`. The reader makes it a
@@ -2259,7 +2327,7 @@ Predicates of strings, bit-vectors, reals and rounding modes, and those that cal
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
 their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A
 predicate may also apply the function values of the variables, and those that calls and applications
-return, as in `f(x)(y)`, since Inox types them (`typeH`). A term is
+return, as in `f(x)(y)`, since Inox types them (`typeH`), and pass them and lambdas to functions. A term is
 then of a refinement by such a predicate unless the negation of the predicate is true of the term
 (`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
 that say so (`typsX`, `typsX_hold`,
@@ -2298,8 +2366,12 @@ terminate. Those of a lambda of integers and Booleans do where the checker finds
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
 [`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
-values of calls and of captured function values, and apply them (`typedHead`,
-[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
+values of calls and of captured function values, apply them, and pass them and lambdas to functions
+(`typedHead`, `lamHead`,
+[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). Where the classes go by results, the function
+values of the query are of these classes, so those of a type that the semantics gives exactly to such
+values (`ResTold`) have it whatever the bodies of the lambdas are, and so do the function values that
+lambdas capture (`codeTyped_ok`). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.

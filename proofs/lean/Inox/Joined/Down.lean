@@ -1022,17 +1022,17 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : Wits) (ω : List (Id × Id)) (
     simp only [List.flatMap_subtype, List.unattach_attach]
     induction ps with
     | nil => simp
-    | cons q ps ihl =>
+    | cons q ps ihs =>
       simp only [List.flatMap_cons, List.map_append]
-      exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
+      exact (ih q List.mem_cons_self).append (ihs fun q' h => ih q' (List.mem_cons_of_mem _ h))
   next env ps ih =>
     simp only [witKeys]
     simp only [List.flatMap_subtype, List.unattach_attach]
     induction ps with
     | nil => simp
-    | cons q ps ihl =>
+    | cons q ps ihs =>
       simp only [List.flatMap_cons, List.map_append]
-      exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
+      exact (ih q List.mem_cons_self).append (ihs fun q' h => ih q' (List.mem_cons_of_mem _ h))
   next => simp
 
 open Classical in

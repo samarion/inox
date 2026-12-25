@@ -551,7 +551,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hcall : InvSound (classGraph O Ps (leastX O Ps (fieldShapes Ps)
       (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT) :
+      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT) (hqty : ∀ T, S.qtys T = none) :
     Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT :=
@@ -560,7 +560,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)
     (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
-    hN hG fun _ => trivial
+    hN hG (fun _ => trivial) (qtysOk_none hqty)
 
 end
 

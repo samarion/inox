@@ -127,7 +127,8 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ (linkCodes E O Ps cd) CT B N H)
     (hG : ∀ s, B s = true → H (.data s))
     (hcall : InvSound (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT) :
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT)
+    (hqty : ∀ T, S.qtys T = none) :
     InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT cd where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
@@ -140,7 +141,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
   src := by
     rw [linkCodes_of_eq hE] at hsig hN hcall ⊢
     exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hsep hcl hS hcmp hA hcon hsig hN hG
-      hcall
+      hcall hqty
   plain h := by rw [hq] at h; cases h
 
 end

@@ -34,18 +34,6 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
-theorem ext_member_iff {O : Oracle} {P : Program} {xs : List Value} {v : Value} :
-    ext_member O P xs v = true ↔ ∃ w ∈ xs, O.ext_equal P v w = true := by
-  induction xs with
-  | nil => simp [ext_member]
-  | cons x rest ih => simp only [ext_member, Bool.or_eq_true, ih, List.mem_cons, exists_eq_or_imp]
-
-theorem ext_subset_iff {O : Oracle} {P : Program} {xs ys : List Value} :
-    ext_subset O P xs ys = true ↔ ∀ v ∈ xs, ext_member O P ys v = true := by
-  induction xs with
-  | nil => simp [ext_subset]
-  | cons x rest ih => simp only [ext_subset, Bool.and_eq_true, ih, List.mem_cons, forall_eq_or_imp]
-
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
   {br : ByResults} {Fn : Id → Ty → Bool} {D : Id → Id → List Ty → Bool}

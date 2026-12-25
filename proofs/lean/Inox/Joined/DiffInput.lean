@@ -168,7 +168,7 @@ theorem forall₂_imp_mem {α β : Type} {r s : α → β → Prop} : ∀ {a : L
       (forall₂_imp_mem t fun x y hy => H x y (List.mem_cons_of_mem _ hy))
 
 theorem sigPlain_told [ByResults] {P : Program} {T : Ty} (hT : ToldR P T) : sigPlain T = T := by
-  cases T <;> first | rfl | simp [ToldR, toldTy, knR, knTy, shTy, shPrim] at hT
+  cases T <;> first | rfl | simp [ToldR, toldTy, knR, knTy, fcTy, shPrim] at hT
 
 /-- A type without refinements that isn't one of functions is that of the signature. -/
 theorem sigPlain_erased {T : Ty} (hT : erase T = T) (hf : isFnTy T = false) : sigPlain T = T := by
@@ -362,7 +362,8 @@ def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
     feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
     CVal O R.program (.FunctionType d.Ts d.U) fv ∧ CVal O R.program (.FunctionType d.Ts d.U) gv ∧
     (O.ext_equal R.program fv gv = false ∨
-      extTy R.program (.FunctionType d.Ts d.U) = true ∧ ∃ ys, CVals O R.program d.Ts ys) ∧
+      (extTy R.program (.FunctionType d.Ts d.U) = true ∨ fv = gv) ∧
+        ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true) ∧
     (R.total = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
       (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c))
 
@@ -387,6 +388,14 @@ def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → L
         feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
         (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv))) ∧
       DiffsHold O (R.addVars d.ws d.Ts) ds (bs ++ zipBinds d.ws ys) zs
+
+/-- Where the program compares functions by their values, a value is of its own class. -/
+theorem csame_refl {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hE : IsExt P)
+    {T : Ty} {v : Value} (h : CVal O P T v) : CSame O P T v v := by
+  by_cases on : ByResults.on
+  · exact (csame_iff_per on hO hTW).2 (h.2 on)
+  · exact .step (cstep_ext hE ⟨h.1, fun on' => (on on').elim⟩ ⟨h.1, fun on' => (on on').elim⟩
+      (.tr none leafOks_none (tcv_tr h.1) (tcv_tr h.1)))
 
 /-- Every solution of `R` extends to a solution of `R` extended by the arguments of definitions
 of `DiffsOkP`, where the values of the arguments are where the function values of the
@@ -418,13 +427,10 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
       · obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE (argsIn_of hO hTW hR hTs) (extIn_of hO hTW hR hU) hfE hgE he
         exact ⟨ys, hys, .inl (hd.wdiff fun htot => hT htot ys hys)⟩
       · obtain ⟨hTo, ys, hys⟩ := hne.resolve_left (by simp [he])
-        have hT := extT_of_extTy hO hTW hR hTo
-        have hA : ArgsVal O R.program d.Ts := by
-          cases hT with
-          | fo h => simp [FoTy, foTy] at h
-          | fn hA => exact hA
-          | adt G hT hG => obtain ⟨_, _, h, -⟩ := hG hT; cases h
-        exact ⟨ys, (hA ys).2 hys, .inr ((ext_iff_csame hO hTW hEC hE hT hfE hgE).1 he)⟩
+        refine ⟨ys, hys, .inr ?_⟩
+        rcases hTo with hTo | rfl
+        · exact (ext_iff_csame hO hTW hEC hE (extT_of_extTy hO hTW hR hTo) hfE hgE).1 he
+        · exact csame_refl hO hTW hE hfE
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hR hsol hTs hlen hys hfr hbs
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
     obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hR hok

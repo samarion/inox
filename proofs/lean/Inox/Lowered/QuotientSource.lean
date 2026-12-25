@@ -692,7 +692,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
-    (hcoll : ∀ xs, Cd.coll xs) :
+    (hcoll : ∀ xs, Cd.coll xs) (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
@@ -700,7 +700,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (LSig.keysInfIn_cmap hC.wrapInf) hR
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, hkeep, fun _ => hCd, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
-    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_⟩
+    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
       abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hkeep hcongr hf hc (hE hf hc) hx hd hv⟩
@@ -733,11 +733,12 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hS : QuotSig (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
-    (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs) :
+    (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs)
+    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
-    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll
+    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll hqty
 
 end
 

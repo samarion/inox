@@ -146,7 +146,7 @@ theorem Walk.mem_leaves {r : SmtTerm → SmtTerm} {c : SmtTerm} : ∀ {W : Walk}
 
 /-- The calls that evaluating the expression of a term may go through, seen through `w` (`reachesW`). -/
 def walkOf (w : SmtTerm → SmtTerm) : Bool → SmtTerm → Walk
-  | top, .Apply f a => 
+  | top, .Apply f a =>
     let W := (walkOf w false f).seq (walkOf w true a)
     if top && isCall f then .both (.call (w (SmtTerm.Apply f a))) W else W
   | _, .ite x a b => (walkOf w true x).seq (Walk.iteOf (w x) (walkOf w true a) (walkOf w true b))

@@ -129,23 +129,41 @@ def dataEqsIn : SmtTerm → List (SmtTerm × SmtTerm)
     | T => if (wholeTy T || isChosen a || isChosen b) && !isBuiltSet a && !isBuiltSet b && !isPartOf a b && !isPartOf b a then [(a, b)] else []
   | _ => []
 
-/-- For the equalities `es` and the parts `ps`, each with the term that it is a part of: the parts of a side
-of an equality, with the two sides, at most `n` parts deep. -/
-def sharedParts : Nat → List (SmtTerm × SmtTerm) → List (PartFn × SmtTerm) → List (PartFn × SmtTerm × SmtTerm)
-  | 0, _, _ => []
-  | n + 1, es, ps =>
-    let new := es.flatMap fun (a, b) => (ps.filterMap fun (f, x) =>
-      if x = a ∨ x = b then some (f, a, b) else none).eraseDups
-    let ps' := (ps ++ new.flatMap fun (f, a, b) => [(f, a), (f, b)]).eraseDups
-    let es' := (es ++ new.filterMap fun (f, a, b) =>
-      if wholeTy (__smtx_typeof (f.at a)) || isChosen (f.at a) then some (f.at a, f.at b) else none).eraseDups
-    if n = 0 ∨ ps'.length = ps.length ∧ es'.length = es.length then new else sharedParts n es' ps'
+/-- The parts of terms, by the terms. -/
+abbrev PartTab := @Std.HashMap SmtTerm (List PartFn) smtBEq _
+
+/-- The table with the part `f` of `x`, and whether it is a new one. -/
+def addPart (T : PartTab × Bool) (f : PartFn) (x : SmtTerm) : PartTab × Bool :=
+  let fs := T.1.getD x []
+  if fs.contains f then T else (T.1.insert x (f :: fs), true)
+
+/-- The equalities of terms that were found. -/
+abbrev EqSet := @Std.HashSet (SmtTerm × SmtTerm) (@instBEqProd _ _ smtBEq smtBEq) _
+
+/-- For the equalities `es`, which are the elements of `S`, and the parts `T`: the parts of a side
+of an equality, with the two sides, at most `n` parts deep, and no deeper once there are 1000: where an
+equality connects a value of a recursive datatype with one inside of another, the parts have no end. -/
+def sharedParts : Nat → List (SmtTerm × SmtTerm) → EqSet → PartTab → List (PartFn × SmtTerm × SmtTerm)
+  | 0, _, _, _ => []
+  | n + 1, es, S, T =>
+    let new := es.flatMap fun (a, b) =>
+      let fs := T.getD a []
+      (fs ++ (T.getD b []).filter (!fs.contains ·)).map fun f => (f, a, b)
+    let (T', more) := new.foldl (fun T (f, a, b) => addPart (addPart T f a) f b) (T, false)
+    let (es', S') := new.foldl (init := ([], S)) fun (es, S) (f, a, b) =>
+      if wholeTy (__smtx_typeof (f.at a)) || isChosen (f.at a) then
+        let e := (f.at a, f.at b)
+        if S.contains e then (es, S) else (e :: es, S.insert e)
+      else (es, S)
+    if n = 0 ∨ !more ∧ es'.isEmpty ∨ 1000 ≤ new.length then new else sharedParts n (es ++ es') S' T'
 
 /-- What the equalities in the clauses `C` say of the parts of their sides that the clauses name. -/
 def partClauses (C : List SmtTerm) : List SmtTerm :=
-  let es := (C.flatMap dataEqsIn).eraseDups
+  let (es, S) := (C.flatMap dataEqsIn).foldl (init := (([], ∅) : List (SmtTerm × SmtTerm) × EqSet))
+    fun (es, S) e => if S.contains e then (es, S) else (e :: es, S.insert e)
   if es.isEmpty then [] else
-  ((sharedParts 8 es (C.flatMap partsIn).eraseDups).filterMap fun (f, a, b) =>
+  let T := (C.flatMap partsIn).foldl (fun T (f, x) => addPart T f x) ((∅, false) : PartTab × Bool)
+  ((sharedParts 8 es S T.1).filterMap fun (f, a, b) =>
     (notSame a b).map fun G => Inox.TypedTerms.orAll G (.eq (f.at a) (f.at b))).filter fun c =>
       decide (__smtx_typeof c = .Bool)
 

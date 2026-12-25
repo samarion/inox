@@ -342,12 +342,17 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hcc : O.Consis
       have hr := hvs.2.1 _ _ _ _ hB hv hv'
       rw [hB'] at hr
       exact ⟨0, v, v', by simp [eval, env_vars, hv], by simp [eval, env_vars, hv'],
-        (trq_iff_per _ hp ⟨tv hV b1 (m := 0) (by simp [eval, env_vars, hv]),
+        (trq_iff_per hO.toSoundRest _ hp ⟨tv hV b1 (m := 0) (by simp [eval, env_vars, hv]),
           tv hV' b2 (m := 0) (by simp [eval, env_vars, hv'])⟩).1 hr⟩
     case SetType T =>
       subst h
-      exact fo (m := 0) (perFo_foI (by simpa only [perTy] using hp)) (by simp [eval, eval_list]; rfl)
-        (by simp [eval, eval_list]; rfl) (by simp [env_types])
+      have e1 : eval O P true 0 (.Env [] vs) (.FiniteSet [] T) = .Ok (.SetV (O.resolve [] T) []) := by
+        simp [eval, eval_list]; rfl
+      have e2 : eval O P true 0 (.Env [] vs') (.FiniteSet [] T) = .Ok (.SetV (O.resolve [] T) []) := by
+        simp [eval, eval_list]; rfl
+      by_cases hf : foI P (.SetType T)
+      · exact fo (m := 0) hf e1 e2 rfl
+      · exact ⟨0, _, _, e1, e2, perT_set_intro hf ⟨tv hV b1 e1, tv hV' b2 e2⟩ hp ⟨by simp, by simp⟩⟩
     case BagType T =>
       subst h
       exact fo (m := 0) (perFo_foI (by simpa only [perTy] using hp)) (by simp [eval, eval_bag_entries]; rfl)

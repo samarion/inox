@@ -138,15 +138,15 @@ theorem lookR_all {R : Value → Value → Prop} {xs ys : List MapEntry} {d e : 
     exact hd
 
 /-- The elements of a set of a first-order type are distinct up to their normal forms. -/
-theorem distinct_fo (hO : O.Sound) {n : Int} {T : Ty} (hF : FoTy P T) (hFk : FoKeys P T) :
+theorem distinct_fo (hO : O.SoundRest) {n : Int} {T : Ty} (hF : FoTy P T) (hFk : FoKeys P T) :
     ∀ {xs : List Value}, (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) →
       distinct_values O P n xs = .Ok true → xs.Pairwise fun a b => canonD a ≠ canonD b
   | [], _, _ => .nil
   | x :: xs, h, hd => by
     classical
     have hx := h x (.head _)
-    have hs := set_contains_c hO.toSoundRest (n := n) fun y hy =>
-      value_eq_canonD hO.toSoundRest hF hFk (h y (.tail _ hy)) hx
+    have hs := set_contains_c hO (n := n) fun y hy =>
+      value_eq_canonD hO hF hFk (h y (.tail _ hy)) hx
     simp only [distinct_values, without_functions_eq fun y hy => fo_no_closure hF (h y (.tail _ hy)),
       fo_no_closure hF hx, hs, Bool.false_eq_true, dite_false] at hd
     by_cases hm : ∃ y ∈ xs, canonD y = canonD x
@@ -157,7 +157,7 @@ theorem distinct_fo (hO : O.Sound) {n : Int} {T : Ty} (hF : FoTy P T) (hFk : FoK
 
 /-- Maps of first-order keys whose keys the semantics finds distinct have each class of keys at most
 once. -/
-theorem cls_of_distinct (hO : O.Sound) (hK : FoTy P K) (hKk : FoKeys P K) {xs : List MapEntry}
+theorem cls_of_distinct (hO : O.SoundRest) (hK : FoTy P K) (hKk : FoKeys P K) {xs : List MapEntry}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true) {n : Int}
     (h : distinct_values O P n (map_keys xs) = .Ok true) (κ : Int) : (clsE κ xs).length ≤ 1 := by
   have hk : ∀ {xs : List MapEntry} {k}, k ∈ map_keys xs → ∃ x ∈ xs, entryKey x = k := by

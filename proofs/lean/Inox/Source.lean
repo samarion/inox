@@ -2958,13 +2958,14 @@ def boolRes : SmtType → SmtType
 /-- The functions that the hints name as those that apply codes of function values, and as those of
 the failures of these applications, where only the facts and the definitions of the steps call them: the
 instances of a quantifier may apply function values of types that the query applies none of, and so
-may the definition of whether two function values differ at an argument. -/
+may the definition of whether two function values differ at an argument. So may only these have constant
+maps (`FnHints.consts`), such as that argument. -/
 def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
-  if r.fns.codeFails.isEmpty then [] else
+  if r.fns.codeFails.isEmpty && r.fns.consts.isEmpty then [] else
     ((r.base ++ r.facts ++ r.fresh.filterMap fun st => match st with
       | .define _ rhs | .defineGuarded _ _ rhs | .defineGuardedR _ _ rhs => some rhs
       | _ => none).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
-      r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
+      r.fns.consts.contains (idOf p.1) || r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
 
 /-- The functions that the hints name as those of the failures of the applications of codes of
 function values, of the sorts of the arguments of the functions of `hs` that apply these codes. -/
@@ -2973,7 +2974,7 @@ def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
   r.fns.codeFails.filterMap fun p => (hs.lookup p.2).map fun T => (p.1, boolRes T)
 
 /-- The functions that the query, the equations of `r` and the bodies of its
-lambdas call, those that apply codes (`codeHeads`), those that only the assumptions of a body call (in the
+lambdas call, those that apply codes and give constant maps (`codeHeads`), those that only the assumptions of a body call (in the
 equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
 that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
 (`globalsOf`) and that give the codes of uninterpreted functions in these or in the steps (`unintHeads`)

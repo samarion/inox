@@ -239,20 +239,20 @@ abbrev nbq (N : Names) : Ty → Bool := fun t => !noBag N t
 
 set_option hygiene false in
 /-- The encoding of a subexpression, by the hypothesis of induction. -/
-macro "ihc" a:term:max h:term:max : term => `(IH $a (by simp at hs; omega) _ _ _ $h
+local macro "ihc" a:term:max h:term:max : term => `(IH $a (by simp at hs; omega) _ _ _ $h
   (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
   (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
   (hA.of fun x hx => by simp [enc, encL, occurs_free, occurs_free_exprs, treeOf, hx]))
 
 set_option hygiene false in
 /-- The encoding of a list of subexpressions, as a tuple. -/
-macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
+local macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
   (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
   (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
   (hA.of fun x hx => by simp [enc, encL, occurs_free, occurs_free_exprs] at hx ⊢; simp [hx]))
 
 /-- The kind of a scalar type. -/
-macro "sck" h:term:max : term => `(scalar_kind _ $h)
+local macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
 theorem type_of_list_length {P : Program} {gt : List Inst} {sub ctx : List Param} :
     ∀ {es : List Expr} {ts : List Ty}, type_of_list P gt sub ctx es = some ts → ts.length = es.length

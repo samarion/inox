@@ -31,6 +31,7 @@ on it.
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Quotient (readB ctorSort)
+open Inox.Input (sectionOf Table)
 
 /-- The instances of `s` whose constructors have fields of kinds whose equality is kept, by at most `n`
 rounds of leaving out those that haven't. -/
@@ -118,6 +119,29 @@ def Link.withQueryInsts (R : InputRead) (L : Link) : Link :=
   let L := L.withFunInsts R
   { L with θs := L.θs.filter fun p => L.φ.any (·.1 == p.1) || (L.fi.lookup p.1).isSome ||
       !R.funs.any fun | .FunDef f _ _ _ _ _ => f == p.1 }
+
+/-- The link `L` with the functions of the sources that the session has no instance of, and that the script
+declares under the names of the sources (`Checker.missingFunctions`), such as one that only the body of an
+equivalence with a quantifier calls: each is lowered to the function of the query of this name, which no
+equation defines. The witness of the lowering doesn't name them. -/
+def Link.withSourceFns (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (L : Link) : Link :=
+  let source := sectionOf certificate "source-symbols"
+  let table := Table.of source
+  let session := (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr (.atom a :: _) => some a
+    | _ => none
+  let declared := checked.script.filterMap fun
+    | .expr [.atom "declare-fun", .atom f, _, _] => some f
+    | _ => none
+  let absent := (source.filterMap fun
+    | .expr (.atom a :: .atom "function" :: _) => some a
+    | _ => none).filter fun a => declared.contains a && !session.contains a &&
+      !L.φ.any (·.1 == table.id a)
+  if absent.isEmpty then L else
+  let free := (freeSigs r).map (·.name)
+  let names := (logosNames checked absent).filterMap fun (a, g) =>
+    if absent.contains a && free.contains g && !L.φ.any (·.2 == g) then some (table.id a, g) else none
+  { L with φ := L.φ ++ names }
 
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/

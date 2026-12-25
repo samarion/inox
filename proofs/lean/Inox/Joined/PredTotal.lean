@@ -226,10 +226,10 @@ theorem qTot_ok [FunTyping] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : Prog
       intro l
       induction l with
       | nil => intro _; exact ⟨true, by rw [feval_andA]⟩
-      | cons a l ihl =>
+      | cons a l ihs =>
         intro hl
         obtain ⟨c, ha⟩ := hbool (hes a (hl a List.mem_cons_self))
-        obtain ⟨b, hb⟩ := ihl fun x hx => hl x (List.mem_cons_of_mem _ hx)
+        obtain ⟨b, hb⟩ := ihs fun x hx => hl x (List.mem_cons_of_mem _ hx)
         rw [feval_andA, feval_boolA]
         cases c <;> simp [ha, hb]
     case Or es =>
@@ -242,10 +242,10 @@ theorem qTot_ok [FunTyping] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : Prog
       intro l
       induction l with
       | nil => intro _; exact ⟨false, by rw [feval_orA]⟩
-      | cons a l ihl =>
+      | cons a l ihs =>
         intro hl
         obtain ⟨c, ha⟩ := hbool (hes a (hl a List.mem_cons_self))
-        obtain ⟨b, hb⟩ := ihl fun x hx => hl x (List.mem_cons_of_mem _ hx)
+        obtain ⟨b, hb⟩ := ihs fun x hx => hl x (List.mem_cons_of_mem _ hx)
         rw [feval_orA, feval_boolA]
         cases c <;> simp [ha, hb]
     case Implies a b =>

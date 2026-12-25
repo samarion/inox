@@ -573,6 +573,96 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     | (split at hT <;> first | (cases hT; done) |
         (cases hT; simp only [erase, perTy] at hp ht ⊢; exact perT_self_fo (perFo_fo hp) (perFo_keysB hp) ht))
 
+/-- A value of a kind and a type of `xOk`, which the relation of the classes speaks of, is of one class with
+itself. -/
+theorem perS_of_xOk {O : Oracle} {R : InputRead} {L : Link} (on : ByResults.on) :
+    ∀ (n : Nat) (k : LK) (U : Ty) (v : Value), sizeOf v < n → xOk R L k U = true →
+      perTy R.program U = true → TCV O R.program U v → Has (L.sig R).kinds (CodeTy O R L) k v →
+      PerS O R.program U v v := by
+  intro n
+  induction n with
+  | zero => intros; omega
+  | succ n ih =>
+    have hl : ∀ (ks : List LK) (Us : List Ty) (vs : List Value), (∀ v ∈ vs, sizeOf v < n) →
+        xks R.ctors R.sorts (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) ks Us = true →
+        (∀ U ∈ Us, perTy R.program U = true) → TCVL O R.program Us vs →
+        Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → PerL (fnSpec O R.program) Us vs vs := by
+      intro ks
+      induction ks with
+      | nil =>
+        intro Us vs _ hx _ _ h
+        cases h
+        cases Us with
+        | nil => simp only [PerL]
+        | cons U Us => simp [xks] at hx
+      | cons k ks ihs =>
+        intro Us vs hs hx hp ht h
+        cases Us with
+        | nil => simp [xks] at hx
+        | cons U Us =>
+        cases h with
+        | tupleCons h h' =>
+        cases ht with
+        | cons t t' =>
+        simp only [xks, Bool.and_eq_true] at hx
+        simp only [PerL]
+        exact ⟨ih _ _ _ (hs _ (.head _)) hx.1 (hp _ (.head _)) t h,
+          ihs _ _ (fun v hv => hs v (.tail _ hv)) hx.2 (fun U hU => hp U (.tail _ hU)) t' h'⟩
+    intro k U v hs hx hp ht h
+    have hfo : ∀ {b : Bool}, (b && foTy R.sorts (foSorts R.ctors R.sorts) U && foKeys R.ctors R.sorts U) = true →
+        PerS O R.program U v v := fun h => by
+      simp only [Bool.and_eq_true] at h
+      exact perT_self_fo (P := R.program) h.1.2 h.2 ht
+    unfold xOk xk at hx
+    split at hx
+    · cases h with
+      | code hcd =>
+      obtain ⟨T, hT, -, -, hs⟩ := hcd
+      simp only [xFn, Bool.and_eq_true] at hx
+      obtain rfl := Inox.Lowered.tyEq_eq _ _ _ hx.2
+      simpa only [kindTy, hT, Option.getD_some] using hs on
+    · next ks Ts =>
+      obtain ⟨vs, rfl, tv⟩ := tcv_tuple ht
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      simp only [perTy] at hp
+      exact perT_tuple.2 ⟨_, _, rfl, rfl, hl ks Ts vs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hx
+        (perTys_iff.1 hp) tv h⟩
+    · next i s tps =>
+      rcases Bool.or_eq_true_iff.1 hx with hx | hx
+      swap
+      · exact hfo hx
+      obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt ht
+      cases h with
+      | data hc hh _ =>
+      have hsc := xDt_ok hx
+      simp only [xSort, List.all_eq_true] at hsc
+      obtain ⟨c0, fs, hlk⟩ : ∃ c0 fs, lookup_ctor (pCs R.program) c = .Ok (.Constructor c0 s fs) := by
+        unfold ctorTys at hF
+        split at hF
+        · next _ s1 fs _ _ _ _ h1 _ =>
+          split at hF
+          · next h => simp only [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨_, _, h.1 ▸ h1⟩
+          · cases hF
+        · cases hF
+      obtain ⟨hm, s1, fs1, he⟩ := Inox.Simplified.lookup_ctor_mem hlk
+      cases he
+      have hsc := hsc _ hm
+      simp only [bne_self_eq_false, Bool.false_or, hc, hF, Bool.and_eq_true] at hsc
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      exact perT_adt_intro hp hF ht (hl _ _ xs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hsc.2
+        (perTy_field hp hF) tx hh)
+    · next A e T =>
+      rcases Bool.or_eq_true_iff.1 hx with hx | hx
+      swap
+      · exact hfo hx
+      obtain ⟨t, xs, rfl, tx, -⟩ := tcv_set ht
+      cases h with
+      | mset hv =>
+      simp only [Value.SetV.sizeOf_spec] at hs
+      exact perS_set hp ht fun x hx' => ih e T x (by have := List.sizeOf_lt_of_mem hx'; omega) hx (perTy_set hp)
+        (tx x hx') (hv x hx')
+    · exact hfo hx
+
 /-- The variables of `opCtx` have values. -/
 theorem opCtx_lookup {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -678,14 +768,19 @@ theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
   rcases h1 with ⟨h1, hk⟩ | ⟨h1, h2⟩
   · exact val_fo (P := R.program) (T := erase T) h1 hk ht
   · refine ⟨ht, fun on => ?_⟩
-    obtain ⟨V, hV⟩ := Option.isSome_iff_exists.mp h1
-    obtain ⟨⟨z, k⟩, hΓ, hU⟩ := Option.bind_eq_some_iff.mp hV
+    obtain ⟨⟨z, k⟩, hΓ, h1⟩ : ∃ p, Γ x = some p ∧ _ := by simpa only [Option.any_eq_true] using h1
     obtain ⟨u, hu, hH, -⟩ := hE _ _ _ hΓ
     simp only [env_vars] at hu
     rw [ha] at hu
     cases hu
+    have h2 : perTy R.program (erase T) = true := (perTy_defs _).trans h2
+    rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
+    swap
+    · exact perS_of_xOk on _ k _ a (Nat.lt_succ_self _) h1 h2 ht hH
+    obtain ⟨V, hU⟩ := Option.isSome_iff_exists.mp h1
+    have hV : ((Γ x).bind fun p => kindVTy R L p.2) = some V := Option.bind_eq_some_iff.mpr ⟨_, hΓ, hU⟩
     obtain rfl : T = V := opCtx_kind hx hV
-    exact (val_of_has (plainSorts_ok L R) hH on).1 _ hU ((perTy_defs _).trans h2)
+    exact (val_of_has (plainSorts_ok L R) hH on).1 _ hU h2
 
 omit [FunTyping] in
 /-- The values of an expression of `leafShape` are those of the expressions of `ok`. -/
@@ -940,7 +1035,7 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
 
 /-- The value of an expression of `opTyped` is of the type, and its closures are type checked. -/
 theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
-    (hTW : O.TypingWF R.program)
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {L : Link} {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
@@ -954,7 +1049,9 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   · cases h
   next T hT =>
   obtain ⟨h, hp⟩ := Bool.and_eq_true_iff.mp h
-  obtain ⟨gt, hgt, hA, hgo⟩ := lamGtU_ext (instsOf_ok hO hTW) _
+  obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) a
+  have hL₀ := KeepsAdmitted.lamsOk_sub (O := O) hO hin.gt hp
+  have hT₀ := hT
   replace hp := lamsPure_mono (P := R.program) hA hT hp
   replace hT := tcE_mono hA _ _ _ hT
   have he : T = erase U := (ebeq_iff_r (erase_erase _)).mp h
@@ -972,10 +1069,9 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   have hB : CtxBound (opCtx R L Γ Δ a) vars (.Lambda [] a) := fun x hx =>
     opCtx_bound hE hΔ hfv x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
   have hE' := opCtx_same hE hΔ hs
-  cases hgo on
   simp only [opSame, Bool.and_eq_true] at hs
-  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hGT hT (KeepsAdmitted.lamsOk hO hGT hp) hs.2).nil hGT hT
+  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hT₀ hL₀ hs.2).nil hGT hT
     hB hB hE' h0
   rw [he, erase_erase] at hc
   exact (csame_val hc).1.2 on
@@ -1032,7 +1128,7 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     obtain ⟨⟨-, hsh⟩, ⟨⟨harr, hext⟩, hqf⟩, hty⟩ := hk
     replace hext := extIn_of_ite hext
-    have hfp := opTyped_tcv hO hTW hE hΔ hty hv
+    have hfp := opTyped_tcv hO hTW hR hE hΔ hty hv
     refine hst rfl hqf ⟨?_, (relK_of_funPlain (L := L) (k := .fn g n) (q := noQ) hO hTW (fun on => (hR on).told)
       rfl hext ⟨harr, hfp.1⟩ hfp).2⟩
     obtain ⟨ps, b, e, rfl⟩ := funPlain_closure (O := O) (R := R) ⟨harr, hfp.1⟩
@@ -1047,11 +1143,11 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
   · next g =>
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     exact hst rfl hk.1.2 (relK_of_vk hO hTW (extIn_of_ite hk.1.1.2) (fun on => (hR on).told) hk.1.1.1
-      (opTyped_tcv hO hTW hE hΔ hk.2 hv) hvk)
+      (opTyped_tcv hO hTW hR hE hΔ hk.2 hv) hvk)
   · next h1 h2 =>
     simp only [Bool.and_eq_true, Option.any_eq_true] at hk
     obtain ⟨-, U, hU, hx, hty⟩ := hk
-    refine .inr ⟨?_, U, hU, hx, opTyped_tcv hO hTW hE hΔ hty hv, hh, hvk⟩
+    refine .inr ⟨?_, U, hU, hx, opTyped_tcv hO hTW hR hE hΔ hty hv, hh, hvk⟩
     cases k <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
 
 /-- Where the function that the applications of the function values of a code call has a value of
@@ -1408,9 +1504,11 @@ def selfsNone (R : InputRead) : Bool :=
     R.sorts.all (fun | .Sort _ _ _ eq => eq.all fun f => !R.props.contains f))
 
 /-- `typedCheckW` with the functions that the invariants of the input are lowered to, where the
-variables of `InputRead.selfs` are of types that the laws of the quotients compare (`selfsOk`). -/
+variables of `InputRead.selfs` are of types that the laws of the quotients compare (`selfsOk`),
+and that pairs the types of the quantifiers in the bodies of its functions with those of the query
+(`Link.qtyOk`). -/
 def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && selfsOk R
+  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && (selfsOk R && L.qe.all (Link.qtyOk R r L))
 
 theorem typedCheck_W {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck R r L = true) :
     typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L = true :=

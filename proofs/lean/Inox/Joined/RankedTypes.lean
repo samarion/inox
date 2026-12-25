@@ -180,7 +180,7 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
       have hKk := FoKeys.of_foKeys h.1.1.2
       exact .map h.1.1.1 hKk (h.2.imp_right (cmpTy_of_ranked hL))
         (fun hf => hfk ⟨hf, h.1.1.2⟩) (fun k t xs d hA hx κ =>
-          let ⟨_, hd⟩ := hA; cls_of_distinct hO h.1.1.1 hKk.mapK hx hd κ) h.1.2
+          let ⟨_, hd⟩ := hA; cls_of_distinct hO.toSoundRest h.1.1.1 hKk.mapK hx hd κ) h.1.2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact .set h.1.1.2 (cmpTy_of_ranked hL h.2) (fun hf => hfk ⟨hf, h.1.1.1⟩) h.1.2
     · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true] at h

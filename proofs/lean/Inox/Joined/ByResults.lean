@@ -38,6 +38,45 @@ end
 terminate at every argument. -/
 def looseIn (lo : List Ty) (T : Ty) : Bool := lo.any (tyMatch · T)
 
+mutual
+/-- Whether the type `T` is made of a type of functions of `lo` (`looseIn`), itself included: a function value that
+takes function values that needn't terminate needn't terminate at each of them either, even if it does at
+those of its type with the refinements. -/
+def looseUp (lo : List Ty) : Ty → Bool
+  | .FunctionType Ts U => looseIn lo (.FunctionType Ts U) || (looseUps lo Ts || looseUp lo U)
+  | .TupleType Ts | .ADTType _ Ts => looseUps lo Ts
+  | .SetType T | .BagType T => looseUp lo T
+  | .MapType K V => looseUp lo K || looseUp lo V
+  | _ => false
+/-- `looseUp` of one of the types. -/
+def looseUps (lo : List Ty) : List Ty → Bool
+  | [] => false
+  | T :: Ts => looseUp lo T || looseUps lo Ts
+end
+
+/-- A type of functions of `lo` is made of itself. -/
+theorem looseIn_up {lo : List Ty} {Ts : List Ty} {U : Ty} (h : looseUp lo (.FunctionType Ts U) = false) :
+    looseIn lo (.FunctionType Ts U) = false := by
+  simp only [looseUp, Bool.or_eq_false_iff] at h
+  exact h.1
+
+mutual
+/-- No type is made of a type of functions of `lo` where there are none. -/
+theorem looseUp_empty {lo : List Ty} (h : lo.isEmpty = true) : ∀ T : Ty, looseUp lo T = false
+  | .FunctionType Ts U => by
+    have hl : looseIn lo (.FunctionType Ts U) = false := by simp [looseIn, List.isEmpty_iff.1 h]
+    simp only [looseUp, hl, looseUps_empty h Ts, looseUp_empty h U, Bool.or_self]
+  | .TupleType Ts | .ADTType _ Ts => by simp only [looseUp, looseUps_empty h Ts]
+  | .SetType T | .BagType T => by simp only [looseUp, looseUp_empty h T]
+  | .MapType K V => by simp only [looseUp, looseUp_empty h K, looseUp_empty h V, Bool.or_self]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by simp only [looseUp]
+theorem looseUps_empty {lo : List Ty} (h : lo.isEmpty = true) : ∀ Ts : List Ty, looseUps lo Ts = false
+  | [] => by simp only [looseUps]
+  | T :: Ts => by simp only [looseUps, looseUp_empty h T, looseUps_empty h Ts, Bool.or_self]
+end
+
 /-- Whether the classes of the codes relate functions by their results. -/
 class ByResults where
   on : Bool
@@ -54,8 +93,9 @@ class ByResults where
 def ByResults.full [ByResults] (T : Inox.Semantics.Ty) : Bool :=
   ByResults.fulls.any (tyBeq · T)
 
-/-- Whether the function values of the type `T` needn't terminate (`ByResults.looses`). -/
+/-- Whether the function values of the type `T` needn't terminate: it is made of a type of
+`ByResults.looses`. -/
 def ByResults.looseT [ByResults] (T : Inox.Semantics.Ty) : Bool :=
-  looseIn ByResults.looses T
+  looseUp ByResults.looses T
 
 end Inox.Joined

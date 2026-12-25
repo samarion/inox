@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Rules.LamBodyClauses
 public import Inox.Uniq
 public import Inox.Rules.Theorem
 public import Inox.Rules.Typed
@@ -33,12 +34,11 @@ public import Inox.Joined.ConstSelect
 public import Inox.TypedTerms.PredCalls
 public import Inox.Justified
 public import Inox.Certify.Cover
-public import Inox.Certify.LamTab
+public import Inox.Certify.LamEta
 public import Inox.Certify.RealConsts
 public import Inox.Certify.Witnesses
 public import Inox.Certify.CodeArgs
 public import Inox.Certify.FailDefaults
-public import Inox.Certify.CodeValues
 public import Inox.Certify.CollWits
 public import Inox.Rules.ExhaustOnce
 public import Inox.Rules.LamValues
@@ -150,9 +150,12 @@ structure TagEnv where
   resp : List Id := []
   /-- equations of calls under their guards -/
   eqs : List SmtTerm := []
+  /-- the equalities of the lambdas that the terms of clauses create with those of the query, and what
+  they need -/
+  lams : List SmtTerm → List SmtTerm := fun _ => []
 
-/-- What `te` says of the terms holds in the model `M`: the clauses `te.typs` and the equations `te.eqs`
-are true, the calls `te.vals` have values, and one of
+/-- What `te` says of the terms holds in the model `M`: the clauses `te.typs` and `te.lams` and the
+equations `te.eqs` are true, the calls `te.vals` have values, and one of
 the conditions `te.alts` of a term is, or the program `P` gives the type to a value of the value of
 the term. -/
 structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Oracle)
@@ -164,6 +167,7 @@ structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Or
   vals : Inv G O P D S M te.vals
   resp : Inox.Rules.RespOk G O P D S te.resp
   eqs : ∀ c ∈ te.eqs, __smtx_model_eval M c = SmtValue.Boolean true
+  lams : ∀ C, ∀ c ∈ te.lams C, __smtx_model_eval M c = SmtValue.Boolean true
 
 /-- The soundness of a check of facts: every fact that it accepts holds in the intended model of
 the steps, under the hypotheses that `no_input_solution_rules_at` has of that model. -/
@@ -398,6 +402,11 @@ theorem lamEqCalls_hold {r : TermSteps} {ns X : List SmtTerm} {M : SmtModel} (ht
   rw [eval_replT (eqReps_hold hty hsat hX)]
   exact hC u hu
 
+/-- The fact says that what its premise makes known is false. -/
+def failFact : SmtTerm → Bool
+  | .imp _ (.not _) => true
+  | _ => false
+
 /-- A fact that follows from the clauses of the steps and of the base, and from the calls whose
 instances start where they give values not failing (`callNoFailClauses`): such as the fact of the
 rule `Unreachable` that the failure literal of the instance of a call that a start reaches is
@@ -405,18 +414,16 @@ false. The arguments of the call can be constants that the steps define, as the 
 quotient values are: the second test puts their definitions in place. -/
 def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (ctxI r ++ callNoFailClauses r) [] (__eo_to_smt t) ||
-    (match __eo_to_smt t with
-      | .imp _ (.not _) =>
-        let C := callNoFailClauses r
-        !C.isEmpty && entailedBy [] ((ctxI r ++ C).map (Inox.Rules.pathsI r).norm) []
-          ((Inox.Rules.pathsI r).norm (__eo_to_smt t))
-      | _ => false)
+    failFact (__eo_to_smt t) && !(callNoFailClauses r).isEmpty &&
+      entailedBy [] ((ctxI r ++ callNoFailClauses r).map (Inox.Rules.pathsI r).norm) []
+        ((Inox.Rules.pathsI r).norm (__eo_to_smt t))
 
 /-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
 theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {call : Id → List SmtTerm → SmtTerm} (hcall : CallOk G O P D S call)
     {q : SmtTerm × SmtTerm} {e : Equation} {u : SmtTerm} (hEB : EqBody G O P D S e)
-    (h : callNoFail D S q e = some u) {M : SmtModel} (hwf : model_wf M)
+    (h : callNoFail call D S q e = some u) {M : SmtModel} (hwf : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hq1 : __smtx_typeof q.1 = .Bool)
     (hcalled : __smtx_model_eval M q.1 = .Boolean true → Called G O P D S M q.2) :
     __smtx_model_eval M u = .Boolean true := by
@@ -473,10 +480,10 @@ theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : Li
   have hval : Val G O P (Env.Env (bind_types [] [] []) bs) (Inox.Bridge.bodyOf e) := by
     obtain ⟨m, w, hm, -⟩ := hbody.unfold vs hvs n v hres bs hbs
     exact ⟨_, _, feval_wrapRefs_ok _ hm⟩
-  have hf := failO_ok hO hty hS hP callOk_false hbty hE htot hwf' (fun m => hcallsT m (hC m))
+  have hf := failO_ok hO hty hS hP hcall hbty hE htot hwf' (fun m => hcallsT m (hC m))
     (hVgen bs hbs) hval
   have hev : __smtx_model_eval M (substSmt (bindParams (ptys D (sigOf e).params) (smtArgs q.2))
-      (failO D S (fun _ _ => .Boolean false) (sigOf e).params (Inox.Bridge.bodyOf e))) =
+      (failO D S call (sigOf e).params (Inox.Bridge.bodyOf e))) =
       .Boolean false := by
     rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hus']
     exact hf
@@ -499,7 +506,44 @@ theorem callNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.F
   · simp at hu
   rename_i hc
   obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
-  exact eval_callNoFail hO hty hS hP (hEB e he) heu hwf hM.1.1 hc
+  exact eval_callNoFail hO hty hS hP callOk_false (hEB e he) heu hwf hM.1.1 hc
+    (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
+
+/-- The clauses of `callNoFailClauses` for the functions whose bodies apply codes of function values: these
+applications don't fail either where the call gives a value (`appFail`). -/
+def codeNoFailClauses (r : TermSteps) (nf : List (Id × Id)) : List SmtTerm :=
+  let ps := failPairsOf (sigsR r) nf
+  if ps.isEmpty then [] else
+  (Inox.Rules.callsI r).flatMap fun q =>
+    if __smtx_typeof q.1 = .Bool then
+      (funEqs r).filterMap fun e =>
+        let c := callNoFail (appFail (dataOf r) ps) (dataOf r) (sigsR r) q e
+        if c = callNoFail (fun _ _ => .Boolean false) (dataOf r) (sigsR r) q e then none else c
+    else []
+
+/-- The clauses of `codeNoFailClauses` hold in the intended models. -/
+theorem codeNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.FunTyping] (hO : O.Sound)
+    {P PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) {r : TermSteps} {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hEnv : EnvTy (dataOf r) Γ env) (hEB : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel}
+    (hM : Inox.Rules.Intended G O P (dataOf r) (sigsR r) Γ env r M)
+    (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M) (hwf : model_wf M)
+    {nf : List (Id × Id)} (hnf : ∀ p ∈ nf, NoAnswer G p.1 p.2) :
+    ∀ u ∈ codeNoFailClauses r nf, __smtx_model_eval M u = .Boolean true := by
+  intro u hu
+  unfold codeNoFailClauses at hu
+  simp only at hu
+  split at hu
+  · cases hu
+  obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
+  split at hu
+  swap
+  · cases hu
+  rename_i hc
+  obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
+  split at heu
+  · cases heu
+  exact eval_callNoFail hO hty hS hP (appFail_ok hS (failPairsOf_ok hnf)) (hEB e he) heu hwf hM.1.1 hc
     (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
 
 theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
@@ -510,9 +554,6 @@ theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
   refine have key := ?_
     ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
       (fun _ h => absurd h List.not_mem_nil) ht) fun ht => by
-    split at ht
-    swap
-    · cases ht
     rw [Bool.and_eq_true] at ht
     rw [← Inox.Rules.eval_norm hC hty]
     refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 (fun u hu => ?_)
@@ -877,6 +918,44 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
             if __smtx_typeof c = .Bool then some c else none
         else []
 
+/-- The equations of the functions whose bodies assume universal quantifiers. -/
+def quantEqs (r : TermSteps) : List Equation :=
+  (funEqs r).filter fun e => !(qasmsC (dataOf r) (sigsR r) (sigOf e).params [] (bodyOf e)).isEmpty
+
+/-- The instances at the terms `ks` of the universal quantifiers that the bodies of the functions of the
+calls `callsI` assume (`qasmsC`), with the terms of the arguments of the call for the parameters: each
+under the guard of the call and the conditions of the quantifier, under those of `te.alts`, one of which
+holds where the program doesn't give the type to the term, and where the body of the quantifier can get
+stuck, unless it fails there (`failsOf`). -/
+def bodyInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let es := quantEqs r
+  if es.isEmpty || !dataCheck D then [] else
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let cs := ratConsts r
+  ((Inox.Rules.callsI r).filter fun q => decide (__smtx_typeof q.1 = .Bool)).flatMap fun q =>
+    (es.filter fun e => smtHead (lhsOf e) == smtHead q.2 && paramsB e.params (smtArgs q.2) &&
+      (smtArgs q.2).all noVarB).flatMap fun e =>
+    ((qasmsC D S (sigOf e).params (bindParams e.params (smtArgs q.2)) (bodyOf e)).filter fun a =>
+      formulaCheck D S a.2.ctx (.Forall a.2.ps a.2.q)).flatMap fun (G, a) =>
+    let ps := paramPairs a.ps
+    let b := tr D S (ps ++ a.ctx) a.q
+    let fs := if safeB D S (ps ++ a.ctx) a.q then [[]] else
+      ((failsOf D S te.call (ps ++ a.ctx) a.q).filter fun f =>
+        noBinder f && (ptys D ps).all fun k => Inox.Fresh.avoidK k f).toList.map ([·])
+    fs.flatMap fun f => (instTuples ks (instConsts r) D ps).flatMap fun us =>
+      if (paramsB (ptys D ps) us && (ps.zip us).all (fun q => valueB cs Γ D q.1.2 q.2) &&
+          us.all fun u => noBinder u && decide (substSmt a.σ u = u)) = true then
+        let at' (t : SmtTerm) := substSmt (bindParams (ptys D ps) us) t
+        if noBinder (at' b) && f.all (noBinder <| at' ·) then
+          (altsOf te ps us).filterMap fun A =>
+            let c := Inox.TypedTerms.orAll ((.not q.1 :: (G ++ A ++ f.map fun t =>
+              substSmt a.σ (at' t))).filter (!Inox.TypedTerms.refuted ·)) (substSmt a.σ (at' b))
+            if __smtx_typeof c = .Bool then some c else none
+        else []
+      else []
+
 /-- The applications in the clauses `C` of a function to the two sides of an equation of `ks` are equal
 where the equation holds: what `C` has of the one says it of the other. -/
 def congClauses (ks C : List SmtTerm) : List SmtTerm :=
@@ -1146,6 +1225,112 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
     halls.1 hasm hp hvs hv hcl hft hsub (List.all_eq_true.mp hav)).symm.imp_left fun h =>
       ⟨_, List.mem_append_right _ (List.mem_singleton_self _), h⟩
 
+/-- The instances of `bodyInstClauses` hold where the calls have values. -/
+theorem bodyInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
+    (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    (hTQ : O.TypingWF (linkProgram R r L)) (hS_sig : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
+    {te : TagEnv} {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (Inox.Rules.callsI r))
+    (hrc : ∀ c ∈ ratConsts r, RatV (__smtx_model_eval M c))
+    (hvo : ValsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) M)
+    (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M)
+    (hcl : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) te.call) (ks : List SmtTerm) :
+    ∀ u ∈ bodyInstClauses r te ks, __smtx_model_eval M u = SmtValue.Boolean true := by
+  intro u hu
+  unfold bodyInstClauses at hu
+  dsimp only at hu
+  split at hu
+  · cases hu
+  next hD =>
+  have hF : FoData (dataOf r) := foData_of_check (by
+    cases h : dataCheck (dataOf r)
+    · simp [h] at hD
+    · rfl)
+  obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨hq, hqt⟩ := List.mem_filter.mp hq
+  obtain ⟨e, he, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨he, hem⟩ := List.mem_filter.mp he
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hem
+  obtain ⟨⟨hhead, hparams⟩, hnv⟩ := hem
+  obtain ⟨⟨Gs, a⟩, ha, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨ha, hfc⟩ := List.mem_filter.mp ha
+  obtain ⟨f, hf, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨us, -, hu⟩ := List.mem_flatMap.mp hu
+  split at hu
+  swap
+  · cases hu
+  next hp =>
+  split at hu
+  swap
+  · cases hu
+  next hnb =>
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hp hnb
+  obtain ⟨⟨hp, hRT⟩, hus⟩ := hp
+  obtain ⟨hnb, hnf⟩ := hnb
+  obtain ⟨A, hA, hu⟩ := List.mem_filterMap.mp hu
+  dsimp only at hu
+  split at hu
+  swap
+  · cases hu
+  next hbt =>
+  cases hu
+  refine Inox.TypedTerms.orAll_true hty hw hbt (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
+  by_cases hg : __smtx_model_eval M q.1 = SmtValue.Boolean true
+  swap
+  · obtain ⟨bg, hbg⟩ := eval_bool hty hw (of_decide_eq_true hqt)
+    refine .inl ⟨_, List.mem_cons_self, ?_⟩
+    cases bg with
+    | true => exact absurd hbg hg
+    | false =>
+      rw [__smtx_model_eval, hbg]
+      rfl
+  rcases qasmsC_of_called hO hty hS_sig hP (hEB e (List.mem_filter.mp he).1) hw hc (hJ q hq hg) hnv hhead
+    hparams _ ha with ⟨g, hg, hgt⟩ | ⟨bs, hC, hasm⟩
+  · exact .inl ⟨g, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ hg)), hgt⟩
+  obtain ⟨ctx, σ, aps, b⟩ := a
+  obtain ⟨ps, rfl, hB, hn, hb⟩ : ∃ ps, aps = ps.map (fun p => Param.Param p.1 p.2) ∧
+      (∀ p ∈ ps, QBinder (dataOf r) (sigsR r) p.1 p.2) ∧
+      (ps.map Prod.fst).Nodup ∧ HasTy (dataOf r) (sigsR r) (ps ++ ctx) b .BooleanType := by
+    have := formula_sound hS_sig.data hF (sigsR r) _ _ hfc
+    generalize hf : Expr.Forall aps b = f at this
+    cases this with
+    | leaf h => subst hf; cases h
+    | @forall_ x T b hB hb =>
+      cases hf
+      exact ⟨[(x, T)], rfl, by simpa using hB, by simp, hb⟩
+    | @foralls ps b _ hB hn hb =>
+      cases hf
+      exact ⟨ps, rfl, hB, hn, hb⟩
+  simp only [paramPairs_map] at hf hp hRT hnb hnf hA ⊢
+  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hvo hB hRT
+    (params_of_paramsB hty hw hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
+  · exact .inl ⟨g, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hg)), hgt⟩
+  have hs := fun (t : SmtTerm) h => eval_subst (fun e h => (hC.subst e h).1) M t h
+  replace hv : vs.map (trV (dataOf r)) = us.map (__smtx_model_eval (setConsts M (bindingValues M σ))) := by
+    rw [hv]
+    refine List.map_congr_left fun u hu => ?_
+    rw [← hs u (hus u hu).1, (hus u hu).2]
+  rw [hs _ hnb]
+  split at hf
+  · next hsb =>
+    exact .inr (eval_allsInst hO hTQ hty hS_sig hP hC.ty hC.wf hC.calls hC.vars hB hn hb hsb hC.bound hasm
+      hp hvs hv)
+  obtain ⟨ft, hft, rfl⟩ := List.mem_map.mp hf
+  obtain ⟨hft, hav⟩ := Option.filter_eq_some_iff.mp (Option.mem_toList.mp hft)
+  obtain ⟨hnt, hav⟩ := (Bool.and_eq_true _ _).mp hav
+  unfold failsOf at hft
+  split at hft
+  · cases hft
+  refine (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hC.ty hC.wf hC.calls hC.vars hB hn hb
+    hC.bound hasm hp hvs hv hcl (Option.filter_eq_some_iff.mp hft).1 (by rw [hnt]; rfl)
+    (List.all_eq_true.mp hav)).symm.imp_left fun h => ?_
+  refine ⟨_, List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton_self _)), ?_⟩
+  rw [hs _ (hnf ft (List.mem_singleton_self _))]
+  exact h
+
 /-- The equations `E` of the calls in the clauses `C`, and of those in the bodies of these calls, `n`
 times over. -/
 def eqsOf (E : List SmtTerm) : Nat → List SmtTerm → List SmtTerm
@@ -1172,25 +1357,53 @@ def otherTerms (r : TermSteps) (ks : List SmtTerm) : List SmtTerm :=
     if ks.any ofSort then none
     else r.facts.findSome? fun t => (Inox.Rules.groundsSmt [__eo_to_smt t]).find? ofSort
 
-/-- An instance of a quantifier that the query assumes, at any terms of the sorts of its parameters
+/-- The equalities that the clauses `E` conclude. -/
+def eqParts (E : List SmtTerm) : List SmtTerm :=
+  E.filterMap fun
+    | .imp _ (.eq a b) => some (.eq a b)
+    | .eq a b => some (.eq a b)
+    | _ => none
+
+/-- The clauses `te.lams` of the lambdas that the instances `I` create, with those that say that the
+applications to equal lambdas are equal (`congClauses`), in `I` and in the clauses `C`. -/
+def lamClausesOf (te : TagEnv) (I C : List SmtTerm) : List SmtTerm :=
+  let E := te.lams I
+  if E.isEmpty then [] else E ++ congClauses (eqParts E) (E ++ C)
+
+theorem lamClausesOf_hold (hty : LogosTyping) [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Program}
+    {D : List Data} {S : List Sig} {M : SmtModel} (hw : model_wf M) {te : TagEnv}
+    (hte : te.Holds G O P D S M) (I C : List SmtTerm) :
+    ∀ c ∈ lamClausesOf te I C, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  simp only [lamClausesOf] at hc
+  split at hc
+  · cases hc
+  · exact (List.mem_append.mp hc).elim (hte.lams I c) (congClauses_hold hty hw _ _ c)
+
+/-- An instance of a quantifier that the query assumes, or that the body of the function of a call does
+(`bodyInstClauses`), at any terms of the sorts of its parameters
 (`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
 (`congClauses`) and those of the calls of the instances and of
-the query (`eqsOf`), and given that the query has values (`noFailClauses`) and that each value of a
+the query (`eqsOf`), or with the equalities of the lambdas that the instances create with those of the
+query (`lamClausesOf`), and given that the query has values (`noFailClauses`) and that each value of a
 datatype is of one of its constructors (`exhaustClauses`). -/
 def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
-  (!(Inox.Rules.pathsI r).alls.isEmpty || (queryEv r).any fun q => !(condAlls q).isEmpty) &&
+  (!(Inox.Rules.pathsI r).alls.isEmpty || ((queryEv r).any fun q => !(condAlls q).isEmpty) ||
+    !(quantEqs r).isEmpty) &&
   let ks0 := instTerms r (__eo_to_smt t)
   let ks := ks0 ++ otherTerms r ks0
-  let I := altInstClauses r te ks ++ failInstClauses r te ks
+  let I := altInstClauses r te ks ++ failInstClauses r te ks ++ bodyInstClauses r te ks
   let C := allInstClauses r ks ++ te.typs ks ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·))
   -- also with the fields in place of their selections from constructions, as in the invariant of one
   let C := ctxI r ++ withSel (C ++ (congClauses ks C ++ exhaustClauses (dataOf r) C))
+  let Q := lamClausesOf te I C
   -- or with the definitions of the steps in place, as that of a lambda that the instance creates
   (entailedBy [] C [] (__eo_to_smt t) ||
     (!r.lifts.isEmpty && entailedBy [] (C.map (Inox.Rules.pathsI r).norm) []
-      ((Inox.Rules.pathsI r).norm (__eo_to_smt t))))
+      ((Inox.Rules.pathsI r).norm (__eo_to_smt t))) ||
+    (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t)))
 
 theorem holds_allInstCheck : TagSound allInstCheck := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ hqs htot te hpl hfr hcl htyp t
@@ -1199,9 +1412,11 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   have hte := htyp M hM ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩
   dsimp only [allInstCheck] at ht
   replace ht := (Bool.and_eq_true_iff.mp ht).2
-  rw [Bool.or_eq_true, Bool.and_eq_true] at ht
+  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht
   refine have key := ?_
-    ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
+    ht.symm.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1
+      (fun u hu => (List.mem_append.mp hu).elim (lamClausesOf_hold hty hsat.1 hte _ _ u) (key u))
+      (fun _ h => absurd h List.not_mem_nil) ht.2) fun ht => ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
       (fun _ h => absurd h List.not_mem_nil) ht) fun ht => by
     rw [← Inox.Rules.eval_norm hC hty]
     refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 (fun u hu => ?_)
@@ -1224,7 +1439,12 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   · exact noFailClauses_hold hO hty hS_sig hP hEnv htot hqs hcl hsat.1 hM.1.1 hM.1.2.1 u hu
   rcases List.mem_append.mp hu with hu | hu
   swap
-  · exact (List.mem_append.mp hu).elim
+  · rcases List.mem_append.mp hu with hu | hu
+    swap
+    · exact bodyInstClauses_hold hO hty hTQ hS_sig hP hEB hC.wf hC.calls
+        (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hC)
+        (ratConsts_ok hty hEnv htot hM hC) (valsOk_of hEnv htot hC.vars) hte hcl _ u hu
+    exact (List.mem_append.mp hu).elim
       (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
         (ratConsts_ok hty hEnv htot hM hC) (valsOk_of hEnv htot hC.vars) hte _ u)
       (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
@@ -1269,18 +1489,96 @@ def tagI (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   (r.facts.zip r.tags).any fun (u, tag) => u == t &&
     (tagChecks r te tag t || (defForms r t).any (tagChecks r te tag))
 
-/-- `tagI` with the checks of the tag itself only, which cover most of its facts: the checks of the
-other tags take longer than the rules that read no tag. -/
-def tagOwn (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
-  (r.facts.zip r.tags).any fun (u, tag) => u == t && (tagCheckList.filter (·.tag == tag)).any (·.check r te t)
+/-- What the checks of the tags read of the certificate, once for all facts: the clauses that say that
+nothing fails (`noFailCheck`, `callNoFailCheck`), and the facts with the definitions of their local symbols
+in place (`defForms`). -/
+structure TagCache where
+  noFail : EntailCache
+  callNoFail : EntailCache
+  /-- whether there are clauses of `callNoFail`, the definitions of the steps, and what `callNoFail` is with
+  these in place -/
+  callNorm : Thunk (Bool × Inox.Bridge.Paths × EntailCache)
+  subst : Thunk (List (Term × SmtTerm × Term))
 
-theorem tagOwn_or (r : TermSteps) (te : TagEnv) (t : Term) : (tagOwn r te t || tagI r te t) = tagI r te t := by
-  cases h : tagOwn r te t
+/-- The `TagCache` of the certificate `r`. -/
+def tagCache (r : TermSteps) (te : TagEnv) : TagCache where
+  noFail := entailCache [] (Inox.Rules.baseCtx r ++ noFailClauses r te) []
+  callNoFail := entailCache [] (ctxI r ++ callNoFailClauses r) []
+  callNorm := Thunk.mk fun _ =>
+    let C := callNoFailClauses r
+    let P := Inox.Rules.pathsI r
+    (!C.isEmpty, P, entailCache [] ((ctxI r ++ C).map P.norm) [])
+  subst := Thunk.mk fun _ => substitutedE r
+
+/-- The checks of `tagCheckList` with their tags, by the cache `c`. -/
+def TagCache.checks (c : TagCache) (r : TermSteps) (te : TagEnv) : List (ClauseTag × (Term → Bool)) :=
+  [(some ("root", "no-failure"), fun t => c.noFail.entailedBy (__eo_to_smt t)),
+   (none, fun t => c.callNoFail.entailedBy (__eo_to_smt t) || failFact (__eo_to_smt t) &&
+     c.callNorm.get.1 && c.callNorm.get.2.2.entailedBy (c.callNorm.get.2.1.norm (__eo_to_smt t))),
+   (some ("function-invocation", "typing-by-truth"), refFactCheck r te),
+   (some ("forall", "body"), forallBodyCheck r te),
+   (some ("function-invocation", "typing-by-truth"), allInstCheck r te)]
+
+theorem tagCache_checks (r : TermSteps) (te : TagEnv) :
+    (tagCache r te).checks r te = tagCheckList.map fun c => (c.tag, c.check r te) := by
+  have h1 : noFailCheck r te = fun t => (tagCache r te).noFail.entailedBy (__eo_to_smt t) :=
+    funext fun t => (entailCache_entailedBy _ _ _ _).symm
+  have h2 : callNoFailCheck r te = fun t => (tagCache r te).callNoFail.entailedBy (__eo_to_smt t) ||
+      failFact (__eo_to_smt t) && (tagCache r te).callNorm.get.1 &&
+        (tagCache r te).callNorm.get.2.2.entailedBy ((tagCache r te).callNorm.get.2.1.norm (__eo_to_smt t)) := by
+    funext t
+    simp only [tagCache, entailCache_entailedBy, Thunk.get, callNoFailCheck]
+  simp only [TagCache.checks, tagCheckList, List.map, h1, h2]
+
+/-- `tagI` with the checks of the tag itself only, which cover most of its facts, and without congruence
+where the clauses are those of the cache: the checks of the other tags take longer than the rules that read
+no tag. -/
+def TagCache.own (c : TagCache) (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
+  (r.facts.zip r.tags).any fun (u, tag) => u == t &&
+    ((({ c with noFail := c.noFail.quick, callNoFail := c.callNoFail.quick } : TagCache).checks r te).filter
+      (·.1 == tag)).any (·.2 t)
+
+/-- `tagI`, by the cache `c`. -/
+def TagCache.all (c : TagCache) (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
+  (r.facts.zip r.tags).any fun (u, _) => u == t &&
+    let C := c.checks r te
+    (C.any (·.2 t) ||
+      ((c.subst.get.filter fun q => q.1 == t && decide (__eo_to_smt q.2.2 = q.2.1)).map (·.2.2)).any
+        fun t' => C.any (·.2 t'))
+
+theorem tagCache_all (r : TermSteps) (te : TagEnv) : (tagCache r te).all r te = tagI r te := by
+  have key : ∀ tag, tagChecks r te tag = fun t => tagCheckList.any (·.check r te t) := by
+    intro tag
+    funext t
+    rw [Bool.eq_iff_iff]
+    simp only [tagChecks, Bool.or_eq_true, List.any_eq_true, List.mem_filter]
+    exact ⟨fun h => h.elim (fun ⟨c, hc, h⟩ => ⟨c, hc.1, h⟩) id, .inr⟩
+  funext t
+  have hs : (tagCache r te).subst.get = substitutedE r := rfl
+  unfold TagCache.all tagI
+  simp only [tagCache_checks, List.any_map, Function.comp_def, key, hs, defForms]
+
+theorem tagCache_own (r : TermSteps) (te : TagEnv) (t : Term) :
+    ((tagCache r te).own r te t || tagI r te t) = tagI r te t := by
+  cases h : (tagCache r te).own r te t
   · rfl
   · obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
-    rw [Bool.and_eq_true] at h
+    rw [Bool.and_eq_true, List.any_eq_true] at h
+    obtain ⟨hu, c, hc, h⟩ := h
+    rw [← tagCache_all]
     refine (List.any_eq_true.mpr ⟨q, hq, ?_⟩).symm
-    simp only [tagChecks, h.1, h.2, Bool.true_or, Bool.and_self]
+    simp only [hu, Bool.true_and, Bool.or_eq_true, List.any_eq_true]
+    left
+    have hc := (List.mem_filter.mp hc).1
+    simp only [TagCache.checks, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢
+    rcases hc with rfl | rfl | rfl | rfl | rfl
+    · exact ⟨_, .inl rfl, EntailCache.of_quick h⟩
+    · refine ⟨_, .inr (.inl rfl), ?_⟩
+      rw [Bool.or_eq_true] at h ⊢
+      exact h.imp_left EntailCache.of_quick
+    · exact ⟨_, .inr (.inr (.inl rfl)), h⟩
+    · exact ⟨_, .inr (.inr (.inr (.inl rfl))), h⟩
+    · exact ⟨_, .inr (.inr (.inr (.inr rfl))), h⟩
 
 theorem holds_tagI : TagSound tagI := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hbound hAdt hqs htot
@@ -1347,65 +1645,99 @@ def typedCalls (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
       (appCallIn R L D S c || (defEqIn es D c).isSome) && !knownUnder J G c).eraseDups
   (leastCalls Q).map fun (G, c) => (Inox.Rules.guardOf G, c)
 
-/-- The calls of the lambdas `qf`, and of `ql` at arguments of `CodeArgs`, at the arguments of the calls
+/-- The lambdas whose applications have values where their bodies do: those of closures, `clo`, those
+of the closures at arguments of `CodeArgs`, `cloAt`, and those that the numbers of the link name, `num`
+and `numAt`. -/
+structure ValueLams where
+  clo : List Inox.Rules.LamCode
+  cloAt : List Inox.Rules.LamCode
+  num : List Inox.Rules.LamCode
+  numAt : List Inox.Rules.LamCode
+
+/-- All of the lambdas. -/
+def ValueLams.all (q : ValueLams) : List Inox.Rules.LamCode := q.clo ++ q.cloAt ++ q.num ++ q.numAt
+
+/-- The lambdas of the query whose applications have values where their bodies do. -/
+def valueLams (R : InputRead) (r : TermSteps) (L : Link) : ValueLams where
+  clo := (lamTab R r L).fail
+  cloAt := lamFailsAt R r L
+  num := lamCodeFailsOf true R r L
+  numAt := lamCodeFailsAt R r L
+
+/-- The calls of the lambdas of `qs`, of some only at arguments of `CodeArgs`, at the arguments of the calls
 `C`, and those of `CA` that are applications which don't fail, each with a guard where it has a value,
-given that those of `J` have some where their guards hold. The arguments may be the lambdas `qg`. -/
-def callValues (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.Rules.LamCode)
+given that those of `J` have some where their guards hold. -/
+def callValues (R : InputRead) (r : TermSteps) (L : Link) (qs : ValueLams)
     (C CA : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r) (sigsR r) Γ qg qf (fun _ _ => [[]]) J (callResp R r L) C ++
-    ((if ql.isEmpty then [] else
+  let qg := qs.clo ++ qs.cloAt
+  let D := dataOf r
+  let S := sigsR r
+  let p := Inox.Rules.pathsI r
+  let Rs := callResp R r L
+  Inox.Rules.lamValues p D S Γ (·.app) qg qs.clo (fun _ _ => [[]]) J Rs C ++
+    (Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.num (fun _ _ => [[]]) J Rs C ++
+    ((if qs.cloAt.isEmpty && qs.numAt.isEmpty then [] else
       let V := linkVals R r L J
       let gs := typedWith R r L J
-      Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r) (sigsR r) Γ qg ql
-        (fun q us => codeArgsAt R r L V gs (dispOf (sigsR r) L q) (q.lamPars.map Prod.snd) us) J (callResp R r L) C) ++
-    Inox.Rules.appValues (dataOf r) (sigsR r) Γ qg J CA)
+      Inox.Rules.lamValues p D S Γ (·.app) qg qs.cloAt
+        (fun q us => codeArgsAt R r L V gs (lamDisp L q) (q.lamPars.map Prod.snd) us) J Rs C ++
+      Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.numAt
+        (fun q us => codeArgsAt R r L V gs (sigOf q.eq).name (q.lamPars.map Prod.snd) us) J Rs C) ++
+    Inox.Rules.appValues D S Γ qg J CA))
 
 /-- The calls `J`, whose values the steps give, with those that need no step: those of `totalK`, the
 applications of lambdas at the arguments of the calls `C` whose bodies have values with them
-(`Inox.Rules.lamValues`), also of the lambdas `ql` at arguments of `CodeArgs`, the calls of `CA` that
+(`Inox.Rules.lamValues`), of some only at arguments of `CodeArgs`, the calls of `CA` that
 are applications which don't fail (`Inox.Rules.appValues`), and those that the predicates of the
 typings go through (`typedCalls`), `n` times over. -/
-def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.Rules.LamCode)
+def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qs : ValueLams)
     (C CA : List SmtTerm) : Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
   | n + 1, J =>
     let J' := J ++ totalK R r L (lamRefs R r L) J
-    let B := (callValues R r L qg qf ql C CA J').withoutP J' ++ typedCalls R r L J'
-    if B.isEmpty then J' else valuesIter R r L qg qf ql C CA n (J' ++ B)
+    let B := (callValues R r L qs C CA J').withoutP J' ++ typedCalls R r L J'
+    if B.isEmpty then J' else valuesIter R r L qs C CA n (J' ++ B)
 
 /-- `valuesIter`, where `D`, `S`, `Γ`, `p`, `es`, `ls`, `cs` and `Rs` are what it reads of the query and
 of the link at each depth, and the terms are typed once at each depth. -/
 def valuesIterOf (R : InputRead) (r : TermSteps) (L : Link) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (p : Inox.Bridge.Paths) (es : List Equation) (ls : List Inox.TypedTerms.TRef)
-    (cs : List SmtTerm) (Rs : List Id) (qg qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) :
+    (cs : List SmtTerm) (Rs : List Id) (qs : ValueLams) (C CA : List SmtTerm) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
   | n + 1, J =>
     let J' := J ++ totalK R r L ls J
     let V := linkVals R r L J'
     let gs := typedAll R r L J' (codeFailTerms r L V cs) ls [] [] (defClauses r J')
-    let B0 := Inox.Rules.lamValues p D S Γ qg qf (fun _ _ => [[]]) J' Rs C ++
-      ((if ql.isEmpty then [] else Inox.Rules.lamValues p D S Γ qg ql
-        (fun q us => codeArgsAt R r L V gs (dispOf S L q) (q.lamPars.map Prod.snd) us) J' Rs C) ++
-      Inox.Rules.appValues D S Γ qg J' CA)
+    let qg := qs.clo ++ qs.cloAt
+    let Bs := appBuild R r L V gs []
+    let kt := linkKindTo R r L
+    let B0 := Inox.Rules.lamValues p D S Γ (·.app) qg qs.clo (fun _ _ => [[]]) J' Rs C ++
+      (Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.num (fun _ _ => [[]]) J' Rs C ++
+      ((if qs.cloAt.isEmpty && qs.numAt.isEmpty then [] else
+        Inox.Rules.lamValues p D S Γ (·.app) qg qs.cloAt
+          (fun q us => codeArgsOf Bs kt R L gs (lamDisp L q) (q.lamPars.map Prod.snd) us) J' Rs C ++
+        Inox.Rules.lamValues p D S Γ (!·.prop) qg qs.numAt
+          (fun q us => codeArgsOf Bs kt R L gs (sigOf q.eq).name (q.lamPars.map Prod.snd) us) J' Rs C) ++
+      Inox.Rules.appValues D S Γ qg J' CA))
     let Q := ((Inox.TypedTerms.leafCalls R.sorts (Inox.TypedTerms.linkPredCalls R r L)
       (Inox.TypedTerms.dropRefuted gs)).filter fun (G, c) =>
         (appCallIn R L D S c || (defEqIn es D c).isSome) && !knownUnder J' G c).eraseDups
     let B := B0.withoutP J' ++ (leastCalls Q).map fun (G, c) => (Inox.Rules.guardOf G, c)
-    if B.isEmpty then J' else valuesIterOf R r L D S Γ p es ls cs Rs qg qf ql C CA n (J' ++ B)
+    if B.isEmpty then J' else valuesIterOf R r L D S Γ p es ls cs Rs qs C CA n (J' ++ B)
 
 /-- `valuesIter`, which reads the query and the link once. -/
-def valuesIterOnce (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.Rules.LamCode)
+def valuesIterOnce (R : InputRead) (r : TermSteps) (L : Link) (qs : ValueLams)
     (C CA : List SmtTerm) (n : Nat) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let S := sigsR r
   valuesIterOf R r L (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query)
     (Inox.Rules.pathsI r) (funEqs r) (lamRefs R r L) ((lamTab R r L).run.map (·.code)) (callResp R r L)
-    qg qf ql C CA n J
+    qs C CA n J
 
 omit [ByResults] in
 @[csimp] theorem valuesIter_eq_once : @valuesIter = @valuesIterOnce := by
-  funext _ R r L qg qf ql C CA n J
+  funext _ R r L qs C CA n J
   induction n generalizing J with
   | zero => rfl
   | succ n ih =>
@@ -1417,22 +1749,19 @@ and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
 `Inox.Rules.stepCalls`), those that lift lambdas (`liftCalls`), and those that need no step
 (`valuesIter`). -/
 def valuesOf (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTerm) :=
-  let qg := (lamTab R r L).fail ++ lamFailsAt R r L
-  let qf := (lamTab R r L).fail.filter (Inox.Rules.appHeadB (sigsR r)) ++ codeValuesOf true R r L
-  let ql := (lamFailsAt R r L).filter (Inox.Rules.appHeadB (sigsR r)) ++
-    (codeValuesOf false R r L).filter fun q => !qf.any fun q' => decide (q'.code = q.code)
+  let qs := valueLams R r L
   let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
     (Inox.Rules.callsI r)
-  let C := if (qf ++ ql).isEmpty then [] else
+  let C := if qs.all.isEmpty then [] else
     (let D := dataOf r
-    (Inox.Rules.clauseCalls r fun c => (qf ++ ql).any fun q => decide (smtHead c = q.head D)).map
+    (Inox.Rules.clauseCalls r fun c => qs.all.any fun q => decide (smtHead c = q.head D)).map
       Prod.snd).uniqT
   let D := dataOf r
   let S := sigsR r
   let CA := if S.any (·.fail) then
     ((Inox.Rules.clauseCalls r fun c => S.any fun s => s.app &&
       decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty)).map Prod.snd).uniqT else []
-  valuesIter R r L qg qf ql C CA 4
+  valuesIter R r L qs C CA 4
     ((J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) ++ liftCalls R r L)
 
 theorem typedWith_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
@@ -1447,32 +1776,32 @@ theorem typedCalls_interps (R : InputRead) (is : List Interpretation) (r : TermS
   rfl
 
 theorem callValues_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (qg qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
-    callValues { R with interps := is } r L qg qf ql C CA J = callValues R r L qg qf ql C CA J := by
+    (qs : ValueLams) (C CA : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
+    callValues { R with interps := is } r L qs C CA J = callValues R r L qs C CA J := by
   simp only [callValues, linkVals_interps, typedWith_interps, callResp_interps, codeArgsAt_interps]
 
 theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (qg qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) :
-    ∀ n J, valuesIter { R with interps := is } r L qg qf ql C CA n J = valuesIter R r L qg qf ql C CA n J
+    (qs : ValueLams) (C CA : List SmtTerm) :
+    ∀ n J, valuesIter { R with interps := is } r L qs C CA n J = valuesIter R r L qs C CA n J
   | 0, _ => rfl
   | n + 1, J => by
     simp only [valuesIter, totalK_interps, callValues_interps, lamRefs_interps, typedCalls_interps,
-      valuesIter_interps R is r L qg qf ql C CA n]
+      valuesIter_interps R is r L qs C CA n]
 
 theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valuesOf { R with interps := is } r L = valuesOf R r L := by
-  simp only [valuesOf, valuesIter_interps, lamTab_interps, liftCalls_interps, lamFailsAt_interps,
-    codeValuesOf_interps]
+  simp only [valuesOf, valuesIter_interps, valueLams, lamTab_interps, liftCalls_interps, lamFailsAt_interps,
+    lamCodeFailsOf_interps, lamCodeFailsAt_interps]
   rfl
 
 /-- The calls of `valuesIter` have values where their guards hold, where those that `totalK`,
 `callValues` and `typedCalls` add to ones that do have some. -/
-theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qg qf ql : List Inox.Rules.LamCode}
+theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qs : ValueLams}
     {C CA : List SmtTerm} {Good : List (SmtTerm × SmtTerm) → Prop}
     (hK : ∀ J, Good J → Good (J ++ totalK R r L (lamRefs R r L) J))
-    (hL : ∀ J, Good J → ∀ p, Good (J ++ (callValues R r L qg qf ql C CA J).filter p))
+    (hL : ∀ J, Good J → ∀ p, Good (J ++ (callValues R r L qs C CA J).filter p))
     (hT : ∀ J J', Good J → Good J' → Good (J' ++ typedCalls R r L J)) :
-    ∀ n J, Good J → Good (valuesIter R r L qg qf ql C CA n J)
+    ∀ n J, Good J → Good (valuesIter R r L qs C CA n J)
   | 0, _, h => h
   | n + 1, J, h => by
     simp only [valuesIter]
@@ -1511,6 +1840,68 @@ theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     typsC { R with interps := is } r L = typsC R r L := by
   simp only [typsC, valuesOf_interps, linkVals_interps, typedWith_interps, knownBuild_interps]
 
+/-- `callFacts`, which reads the arguments of a call only where there is something to say of it. -/
+def callFactsQuick (D : List Data) (S : List Sig) (es : List Inox.Rules.FnDef) (eqs : Bool) (q : SmtTerm × SmtTerm) :
+    List SmtTerm :=
+  if !eqs && es.all (·.refs.isEmpty) then [] else
+  match es.find? fun e => decide (q.2 = spine (.UConst (nm e.sig.name) (e.sig.toDef D).ty)
+      (smtArgs q.2)) with
+  | some e => if !eqs && e.refs.isEmpty then [] else callFacts D S [e] eqs q
+  | none => []
+
+omit [ByResults] in
+theorem callFactsQuick_eq (D : List Data) (S : List Sig) (es : List Inox.Rules.FnDef) (eqs : Bool) :
+    callFacts D S es eqs = callFactsQuick D S es eqs := by
+  funext q
+  have hn : ∀ e : Inox.Rules.FnDef, (!eqs && e.refs.isEmpty) = true → callFacts D S [e] eqs q = [] := by
+    intro e he
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at he
+    unfold callFacts
+    split
+    · next hf =>
+      obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some hf)
+      simp [he.1, he.2]
+    · rfl
+  have ho : callFacts D S es eqs q = match es.find? fun e => decide (q.2 = spine
+      (.UConst (nm e.sig.name) (e.sig.toDef D).ty) (smtArgs q.2)) with
+      | some e => callFacts D S [e] eqs q
+      | none => [] := by
+    cases hf : es.find? fun e => decide (q.2 = spine
+      (.UConst (nm e.sig.name) (e.sig.toDef D).ty) (smtArgs q.2)) with
+    | none => simp only [callFacts, hf]
+    | some e =>
+      have he := List.find?_some hf
+      simp only [callFacts, hf, List.find?_cons, he]
+  have hm : callFacts D S es eqs q = match es.find? fun e => decide (q.2 = spine
+      (.UConst (nm e.sig.name) (e.sig.toDef D).ty) (smtArgs q.2)) with
+      | some e => if !eqs && e.refs.isEmpty then [] else callFacts D S [e] eqs q
+      | none => [] := by
+    rw [ho]
+    split
+    · split
+      · next h => exact hn _ h
+      · rfl
+    · rfl
+  unfold callFactsQuick
+  split
+  · next h =>
+    rw [hm]
+    simp only [Bool.and_eq_true] at h
+    split
+    · next e hf => rw [ite_eq_left (by simp [h.1, List.all_eq_true.mp h.2 e (List.mem_of_find?_eq_some hf)])]
+    · rfl
+  · exact hm
+
+/-- `callEqsAt`, given the equations `E0` of the calls (`defClauses`), and which terms are values (`V`). -/
+def callEqsOf (E0 : List SmtTerm) (V : Inox.TypedTerms.ValSig) (J : List (SmtTerm × SmtTerm)) (R : InputRead)
+    (r : TermSteps) (L : Link) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let F := freeFns R r L
+  let E := E0 ++ freeClauses F D S V J (callResp R r L) (J.map Prod.snd).uniqT
+  E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
+    (J.flatMap (callFactsQuick D S (callDefs r F) false)).uniqT)
+
 /-- The equations of the calls `J`, which have values, with the bodies of their functions (`defClauses`,
 `freeClauses`), also for the names that the steps give to these (`viaClauses`), and the refinements of
 the results of these calls (`callFacts`). -/
@@ -1521,6 +1912,11 @@ def callEqsAt (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L
   E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
     (J.flatMap (callFacts (dataOf r) (sigsR r) (callDefs r (freeFns R r L)) false)).uniqT)
 
+omit [ByResults] in
+theorem callEqsOf_eq (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L : Link) :
+    callEqsOf (defClauses r J) (linkVals R r L J) J R r L = callEqsAt J R r L := by
+  simp only [callEqsOf, callEqsAt, callFactsQuick_eq]
+
 /-- `callEqsAt` of the calls of `valuesOf`. -/
 def callEqs (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   callEqsAt (valuesOf R r L) R r L
@@ -1530,6 +1926,14 @@ def callsAt (C ks : List SmtTerm) : List SmtTerm :=
   C.filter fun c => (appTerms c).any fun
     | .Apply (.UConst _ _) z => ks.contains z
     | _ => false
+
+/-- The equalities of the lambdas that the clauses `C` create with those of the query (`lamEqOf`), with the
+clauses that the calls `J`, which have values, don't fail (`calledClauses`), as those of equal lambdas
+don't either. -/
+def lamsOf (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
+    List SmtTerm :=
+  let E := lamEqOf R r L C ++ etaClauses R r L (lamNamesIn R r L C)
+  if E.isEmpty then [] else calledClauses (dataOf r) (failPairsOf (sigsR r) L.nf) J ++ E
 
 /-- What the tag checks know of the program of the link: its clauses about the typings of terms are those
 that conclude them (`typsX`), and those that the typings of the terms of the query give
@@ -1543,7 +1947,8 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L (linkVals R r L J), vals := J, resp := callResp R r L, call := codeFailCall R r L,
-    eqs := callEqs R r L }
+    eqs := callEqs R r L,
+    lams := lamsOf R r L J }
 
 /-- The bodies of the functions without equations whose calls the graph doesn't answer have the
 checks that `freeChecks` reads off them. -/
@@ -1702,34 +2107,42 @@ def plainX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
         (F ++ (selClauses r ++ (witClausesW R r L ++ witTClauses R r L ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
-      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L))))))
+      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ etaClauses R r L (lamNames R r L)))))))
 
 /-- The clauses that hold in the intended models: `plainX`, with the failures that the facts say can't occur, and
 those that these go through, where they follow one level at a time (`Inox.Rules.failLevels`) from these clauses, the
-steps, and the calls that give values not failing (`callNoFailClauses`). -/
+steps, and the calls that give values not failing (`callNoFailClauses`, and `codeNoFailClauses`, which are
+there too). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let X := plainX R r L
   let Fs := r.facts.map __eo_to_smt
   let E := (extend r.base r.fresh).map __eo_to_smt
-  X ++ Inox.Rules.failLevels Fs E (X ++ callNoFailClauses r)
+  let C := codeNoFailClauses r L.nf
+  X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ callNoFailClauses r)))
 
 theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     callEqs { R with interps := is } r L = callEqs R r L := by
   simp only [callEqs, callEqsAt, valuesOf_interps, linkVals_interps]
   rfl
 
+theorem lamsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (J : List (SmtTerm × SmtTerm)) : lamsOf { R with interps := is } r L J = lamsOf R r L J := by
+  funext C
+  have hn : lamNamesIn { R with interps := is } r L C = lamNamesIn R r L C := rfl
+  simp only [lamsOf, lamEqOf_interps, etaClauses_interps, hn]
+
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
   simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps,
-    linkVals_interps, callEqs_interps,
+    linkVals_interps, callEqs_interps, lamsOf_interps,
     lamTab_interps, typedWith_interps, typedAppsX_interps]
   rfl
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
   have hn : lamNames { R with interps := is } r L = lamNames R r L := rfl
-  simp only [intendedX, plainX, hn, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
+  simp only [intendedX, plainX, hn, etaClauses_interps, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
     linkVals_interps, typsXD_interps, knownBuild_interps, witClausesW_interps, witTClauses, witTOk_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps, lamEqX_interps]
 
@@ -1750,18 +2163,19 @@ def silentX (r : TermSteps) : List SmtTerm :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
 
 /-- What the failures of the applications of the lambdas of the query are, by the terms of the failures
-of their bodies (`Inox.Rules.lamFailClauses`). -/
+of their bodies (`Inox.Rules.lamFailClauses`), and what their values are, by those of the bodies, where
+the certificate unfolds them to other terms (`Inox.Rules.lamBodyClauses`). -/
 def lamFailX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let T := lamTab R r L
-  withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r)
-    (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run (teOf R r L).vals)
-    (dataOf r) (sigsR r) T.fail)
+  let J := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run (teOf R r L).vals
+  withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) J (dataOf r) (sigsR r) T.fail ++
+    Inox.Rules.lamBodyClauses r (Inox.Rules.pathsI r) J (dataOf r) (sigsR r) T.run)
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its
 counterexamples are ones (`cxsOk`, `cxAllsCheck`), and each fact is covered in it (`coveredITExt`) or follows from the
 clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), with
-the failures of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
+the failures and the values of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
@@ -1803,18 +2217,18 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
 
 /-- `coveredITExtWith` without what `CoverIT.coversChain` and `Inox.Rules.witnessBP` cover. The rules
 that read all the paths for each fact (`factRulesWithB` and those of the steps) come after those that find it by
-its tag (`tagOwn`), and so do those that split on the atoms of the clauses (`CoverIT.coversFirst`)
-and the checks of the other tags (`tagI`). -/
+its tag (`TagCache.own`), and so do those that split on the atoms of the clauses (`CoverIT.coversFirst`)
+and the checks of the other tags (`TagCache.all`). -/
 def coveredITExtFirst (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
     (ids : List Id) (r : TermSteps) (Rf : List Refinement) (typed : Bool)
-    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) : Bool :=
-  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
-  tagOwn r te t ||
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (tc : TagCache) : Bool :=
+  tc.own r te t ||
   (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
   Inox.Rules.equalityIP k ids t ||
-  c.coversQuick r t ||
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
+  c.coversFast r t ||
   (Inox.Rules.dispatchedBM Ts k r t || Inox.Rules.sameLambdaBM Ts k r t) ||
-  tagI r te t ||
+  tc.all r te t ||
   c.coversFirst r t ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
@@ -1826,56 +2240,70 @@ def coveredITExtLast (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Ino
     (r : TermSteps) (t : Term) : Bool :=
   c.coversChain r t || Inox.Rules.witnessBM Ts k r t
 
-theorem coversQuick_or_first (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
+/-- `coveredITExtFirst` without `CoverIT.coversFirst`. -/
+def coveredITExtRest (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
     (ids : List Id) (r : TermSteps) (Rf : List Refinement) (typed : Bool)
-    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
-    (c.coversQuick r t || coveredITExtFirst c k Ts ids r Rf typed T Jl t te) =
-      coveredITExtFirst c k Ts ids r Rf typed T Jl t te := by
-  cases h : c.coversQuick r t with
-  | false => rfl
-  | true => simp only [coveredITExtFirst, h, Bool.or_true, Bool.true_or]
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (tc : TagCache) : Bool :=
+  tc.own r te t ||
+  (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
+  Inox.Rules.equalityIP k ids t ||
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
+  (Inox.Rules.dispatchedBM Ts k r t || Inox.Rules.sameLambdaBM Ts k r t) ||
+  tc.all r te t ||
+  Inox.Rules.openJunctionB r t ||
+  Inox.Rules.factRulesWithB r Rf typed [] t ||
+  (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t)
+
+theorem coversFirst_or_rest (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
+    (ids : List Id) (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (tc : TagCache) :
+    (c.coversFirst r t || coveredITExtRest k Ts ids r Rf typed T Jl t te tc) =
+      coveredITExtFirst c k Ts ids r Rf typed T Jl t te tc := by
+  simp only [coveredITExtRest, coveredITExtFirst]
+  rw [← c.coversFast_or r t]
+  ac_rfl
 
 theorem coveredITExtFirst_or (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
-    (coveredITExtFirst c k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te ||
+    (coveredITExtFirst c k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te (tagCache r te) ||
         coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t) =
       coveredITExtWith c k ids r Rf typed T Jl t te := by
   simp only [coveredITExtFirst, coveredITExtLast, coveredITExtWith, Inox.Rules.CoverIT.covers_eq,
     Inox.Rules.extraRulesBP, Inox.Rules.dispatchedBM_eq, Inox.Rules.sameLambdaBM_eq,
     Inox.Rules.witnessBM_eq]
-  rw [← tagOwn_or r te t, ← c.coversQuick_or r t]
+  rw [tagCache_all, ← tagCache_own r te t, ← c.coversFast_or r t]
   ac_rfl
 
 theorem coveredITExtLast_quick (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx)
     (Ts : Inox.Rules.StepTab) (r : TermSteps) (t : Term) :
-    (c.coversChainQ r t || coveredITExtLast c k Ts r t) = coveredITExtLast c k Ts r t := by
-  rw [coveredITExtLast, ← Bool.or_assoc, Inox.Rules.CoverIT.coversChainQ_or]
+    (c.coversQuick r t || coveredITExtLast c k Ts r t) = coveredITExtLast c k Ts r t := by
+  rw [coveredITExtLast, ← Bool.or_assoc, Inox.Rules.CoverIT.coversQuick_or]
 
-/-- `teOf`, given what `valuesOf` reads from the certificate. -/
-def teOfWith (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps)
-    (L : Link) : TagEnv :=
-  let V := linkVals R r L J
-  let B := codeFailTerms r L V ((lamTab R r L).run.map (·.code))
-  let gs := typedAll R r L J B (lamRefs R r L) [] [] (defClauses r J)
+/-- `teOf`, given what `valuesOf` reads from the certificate, the lambdas `T` that the rules know, which terms are
+values (`V`), and the equations `E0` of the calls (`defClauses`). -/
+def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig) (E0 : List SmtTerm)
+    (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
+  let B := codeFailTerms r L V (T.run.map (·.code))
+  let gs := typedAll R r L J B (lamRefs R r L) [] [] E0
   let c := knownBuild R r L V gs
   let A := typedAppsX R r L J B [] gs
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
-    alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := codeFailCall R r L, eqs := callEqsAt J R r L }
+    alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := codeFailCall R r L,
+    eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J }
 
-/-- `plainX`, given what `valuesOf` and `teOf` read from the certificate. -/
-def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
-    (r : TermSteps) (L : Link) : List SmtTerm :=
-  let V := linkVals R r L J
-  let T := (lamTab R r L).run
+/-- `plainX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
+def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig)
+    (E0 : List SmtTerm) (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let T := T.run
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
   let zs := witHolders r ws
   let as := guardedArgs r L
   let ks := (zs ++ as ++ diffArgs r).uniqT
-  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J) (sameFns r J)
+  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) E0 (sameFns r J)
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| withAlias (liftNames L) <| withCtors r <| A ++
@@ -1886,42 +2314,51 @@ def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
       ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++
           if zs.isEmpty then [] else cmpClauses (A ++ F))) ++
-        (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L))))))
+        (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ etaClauses R r L (lamNames R r L)))))))
 
-/-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate. -/
-def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
-    (r : TermSteps) (L : Link) : List SmtTerm :=
-  let X := plainXWith J te R r L
+/-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
+def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig)
+    (E0 : List SmtTerm) (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let X := plainXWith J te T V E0 R r L
   let Fs := r.facts.map __eo_to_smt
   let E := (extend r.base r.fresh).map __eo_to_smt
-  X ++ Inox.Rules.failLevels Fs E (X ++ callNoFailClauses r)
+  let C := codeNoFailClauses r L.nf
+  X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ callNoFailClauses r)))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
-    teOfWith (valuesOf R r L) R r L = teOf R r L := rfl
+    teOfWith (valuesOf R r L) (lamTab R r L) (linkVals R r L (valuesOf R r L)) (defClauses r (valuesOf R r L))
+      R r L = teOf R r L := by
+  simp only [teOfWith, callEqsOf_eq]
+  rfl
 
 theorem intendedXWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
-    intendedXWith (valuesOf R r L) (teOf R r L) R r L = intendedX R r L := rfl
+    intendedXWith (valuesOf R r L) (teOf R r L) (lamTab R r L) (linkVals R r L (valuesOf R r L))
+      (defClauses r (valuesOf R r L)) R r L = intendedX R r L := rfl
 
 /-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`, `lamFailX`) and of the check
 whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact,
-split into what is asked first (`coveredITExtFirst`), next (`CoverIT.coversChainQ`) and last
+split into what is asked first (`coveredITExtFirst`), next (`CoverIT.coversQuick`) and last
 (`coveredITExtLast`). -/
 def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
     (k : List SmtTerm → (Term → Bool) → (Term → Bool) → (Term → Bool) → α) : α :=
   let Rf := L.refinements R
   let typed := L.fnT.isEmpty
   let J := valuesOf R r L
-  let te := teOfWith J R r L
-  let X := intendedXWith J te R r L
+  let T := lamTab R r L
+  let V := linkVals R r L J
+  let E0 := defClauses r J
+  let te := teOfWith J T V E0 R r L
+  let X := intendedXWith J te T V E0 R r L
   let c := Inox.Rules.coverITX r Rf typed X
   let rc := Inox.Rules.ruleCtx r X
   let Ts := Inox.Rules.stepTab rc.B rc.F
   let ids := eqIdsOf r
-  let T := lamTab R r L
+  let tc := tagCache r te
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++
-      withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail))
-    (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te) (c.coversChainQ r)
+      withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail ++
+        Inox.Rules.lamBodyClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.run))
+    (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te tc) (c.coversQuick r)
     (coveredITExtLast c rc Ts r)
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
@@ -2191,7 +2628,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
         (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
           q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
-        Inox.Rules.LamsEq (lamNames R r L) (namePairs R r L) M ∧
+        (∀ C, Inox.Rules.LamsEq (lamNamesOf R r L C) (namePairs R r L) M ∧ EtasEq R r L (lamNamesOf R r L C) M) ∧
         ∀ q ∈ lamFailsOf false R r L, Inox.Rules.LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
           (linkProgram R r L) (dataOf r) (sigsR r) q M) →
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -2358,10 +2795,13 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1,
       fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP
         (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1,
-      lamNames_eq hO hEC hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1,
+      fun C => ⟨lamNames_eq hO hEC hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C,
+        lamNames_eta hO hEC hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C⟩,
       lamFailsOf_ok hO hRsp hTW hLams hinst hty hS_sig hP hFl hbs hEnv hw
         hM.1.1 hM.1.2.1⟩)
-    (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW hTr.interps (cloSorts_link hlink) hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1,
+    (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW (fun on => (PerLink.res (L := L) on).told) hTr.interps
+      (fun on => (PerLink.res (L := L) on).det)
+      (cloSorts_link hlink) hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1,
       inv_liftCalls hO hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1⟩)
     (by
       obtain ⟨Bs, h | h⟩ := hLams.link <;> subst h <;> subst hGL <;>
@@ -2431,7 +2871,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
         (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
           q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
-        Inox.Rules.LamsEq (lamNames R r L) (namePairs R r L) M ∧
+        (∀ C, Inox.Rules.LamsEq (lamNamesOf R r L C) (namePairs R r L) M ∧ EtasEq R r L (lamNamesOf R r L C) M) ∧
         ∀ q ∈ lamFailsOf false R r L, Inox.Rules.LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
           (linkProgram R r L) (dataOf r) (sigsR r) q M) →
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -2595,9 +3035,6 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M → ValsHold G O R r L M := fun M hM hw =>
     valsHold hO hty hsrc hP hTr hw hM.1.1 hEnv hM.1.2.1 htot
-  have hdck : dataCheck (dataOf r) = true := by
-    simp only [sourceCheck, Bool.and_eq_true] at hsrc
-    exact hsrc.1.1.1.1
   -- the typings of the terms hold in the intended models, where calls have values
   have hGs : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -2635,42 +3072,44 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (fun J hJ p => inv_append hJ fun q hq => ?_)
       (fun J J' hJ hJ' => inv_append hJ' (inv_typedCalls hO hRsp hTW hty hsrc hP hTr hM.1 hsat.1
         (hGs M hM hsat J hJ))) _ _ ?_
-    · obtain ⟨hLm, hLf, -, hLc⟩ := hLam M hM hsat.1
+    · obtain ⟨hLm, hLn, -, hLc⟩ := hLam M hM hsat.1
       have hLc : ∀ q ∈ lamFailsAt R r L, _ := fun q hq => hLc q (List.mem_filter.mp hq).1
-      have hcd : ∀ {all q}, q ∈ codeValuesOf all R r L → Inox.Rules.LamCode.Answers
-          (CodeArgs O R L all (dispOf (sigsR r) L q)) G O (linkProgram R r L) (dataOf r) (sigsR r) q M := by
-        intro all q hq
-        obtain ⟨hq, hc⟩ := List.mem_filter.mp hq
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-        have h := failsIn_answers hdck hty hsat.1 (hLf all q hq) hc.1
-        simpa only [dispOf, hc.2, Bool.false_eq_true, ↓reduceIte] using h
-      have hap : ∀ {q Q}, Inox.Rules.LamCode.FailsOn Q G O (linkProgram R r L) (dataOf r) (sigsR r) q M →
-          Inox.Rules.appHeadB (sigsR r) q = true →
-          Inox.Rules.LamCode.Answers Q G O (linkProgram R r L) (dataOf r) (sigsR r) q M :=
-        fun h ha => h.answers ha
       have hqg : ∀ q ∈ (lamTab R r L).fail ++ lamFailsAt R r L,
           ∃ Q, Inox.Rules.LamCode.FailsOn Q G O (linkProgram R r L) (dataOf r) (sigsR r) q M :=
         fun q hq => (List.mem_append.mp hq).elim (fun h => ⟨_, hLm.fails q h⟩) fun h => ⟨_, hLc q h⟩
+      have hall := fun (q : Inox.Rules.LamCode) (us : List SmtTerm) (ws : List Value) (B : List SmtTerm)
+          (_ : B ∈ [([] : List SmtTerm)])
+          (hv : List.Forall₂ (HasV (dataOf r)) ws (q.lamPars.map Prod.snd))
+          (hu : us.map (__smtx_model_eval M) = ws.map (trV (dataOf r))) =>
+        (.inr ⟨ws, hv, hu, .inl rfl⟩ : (∃ g ∈ B, __smtx_model_eval M g = .Boolean true) ∨
+          ∃ ws', List.Forall₂ (HasV (dataOf r)) ws' (q.lamPars.map Prod.snd) ∧
+            us.map (__smtx_model_eval M) = ws'.map (trV (dataOf r)) ∧
+              CodeArgs O R L true (sigOf q.eq).name ws')
       rcases List.mem_append.mp (List.mem_filter.mp hq).1 with hq | hq
-      · refine Inox.Rules.inv_lamValues hC hctx hJ htot hqg (Q := fun _ _ => True) (fun q hq => ?_)
+      · exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg (Q := fun _ _ => True)
+          (fun q h => (hLm.fails q h).values)
           (hRs M hM hsat) (fun _ _ ws _ _ hv hu => .inr ⟨ws, hv, hu, trivial⟩) _ q hq
-        rcases List.mem_append.mp hq with hq | hq
-        · obtain ⟨hq, ha⟩ := List.mem_filter.mp hq
-          exact hap (hLm.fails q hq) ha
-        · exact (hcd hq).mono fun _ _ => .inl rfl
+      rcases List.mem_append.mp hq with hq | hq
+      · exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg
+          (Q := fun q => CodeArgs O R L true (sigOf q.eq).name)
+          (fun q h => valuesOn_of_failsIn (hLn true q h)) (hRs M hM hsat) hall _ q hq
       rcases List.mem_append.mp hq with hq | hq
       swap
       · exact Inox.Rules.inv_appValues hC hctx hJ htot hqg _ q hq
       split at hq
       · cases hq
-      exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg
-        (Q := fun q => CodeArgs O R L false (dispOf (sigsR r) L q)) (fun q hq => by
-          rcases List.mem_append.mp hq with hq | hq
-          · obtain ⟨hq, ha⟩ := List.mem_filter.mp hq
-            simpa only [dispOf, ha, ↓reduceIte] using hap (hLc q hq) ha
-          · exact hcd (List.mem_filter.mp hq).1) (hRs M hM hsat)
-        (fun q us ws B hB hv hu => codeArgsAt_ok hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat.1
-          (hVls M hM hsat.1 _ hJ) (hGs M hM hsat J hJ) hB hv hu) _ q hq
+      have hat := fun (h : Id) (As : List Ty) us ws B (hB : B ∈ codeArgsAt R r L (linkVals R r L J)
+          (typedWith R r L J) h As us) hv hu =>
+        codeArgsAt_ok (ws := ws) hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat.1
+          (hVls M hM hsat.1 _ hJ) (hGs M hM hsat J hJ) hB hv hu
+      rcases List.mem_append.mp hq with hq | hq
+      · exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg
+          (Q := fun q => CodeArgs O R L false (lamDisp L q)) (fun q h => (hLc q h).values)
+          (hRs M hM hsat) (fun q => hat _ _) _ q hq
+      · exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg
+          (Q := fun q => CodeArgs O R L false (sigOf q.eq).name)
+          (fun q h => valuesOn_of_failsIn (hLn false q (List.mem_filter.mp h).1))
+          (hRs M hM hsat) (fun q => hat _ _) _ q hq
     exact inv_append (Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_lamCalls hC hctx
         (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx)
@@ -2716,7 +3155,17 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1 hGd
           (hVls M hM hsat.1 _ (hVal M hM hsat)) hFT hwT hwn hz,
-      hVal M hM hsat, hRs M hM hsat, hEqs M hM hsat⟩
+      hVal M hM hsat, hRs M hM hsat, hEqs M hM hsat, fun C c hc => by
+        simp only [teOf, lamsOf] at hc
+        split at hc
+        · cases hc
+        rcases List.mem_append.mp hc with hc | hc
+        · exact calledClauses_ok hty hS_sig hsat.1 hM.1.1
+            (failPairsOf_ok fun p hp => (hTr.fails p hp).2) (hVal M hM hsat) c hc
+        · have h := (hLam M hM hsat.1).2.2.1 C
+          rcases List.mem_append.mp hc with hc | hc
+          · exact lamEqOf_hold hty hsat.1 h.1 c hc
+          · exact etaClauses_hold hty hsat.1 (fun n hn => h.2 n (List.mem_append_right _ hn)) c hc⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
   have hCl := codeFailCall_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf
@@ -2733,10 +3182,13 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
             __smtx_model_eval M c = SmtValue.Boolean true := fun _ hc => by
           obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
           exact hsat.2 a ha
-        exact fun c hc => (List.mem_append.mp hc).elim (hX c)
+        have hcx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
+        have hN := codeNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hcx hsat.1
+          (nf := L.nf) fun p hp => (hTr.fails p hp).2
+        exact fun c hc => (List.mem_append.mp hc).elim (hX c) fun hc => (List.mem_append.mp hc).elim (hN c)
           (Inox.Rules.failLevels_hold hty hsat.1 hE' (fun c hc => (List.mem_append.mp hc).elim (hX c)
-            (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM
-              (Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls) hsat.1 c)) c)
+            fun hc => (List.mem_append.mp hc).elim (hN c)
+              (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hcx hsat.1 c)) c)
     refine withSel_hold hty hsat.1 (withAlias_hold hty hsat.1 (withCtors_hold hty hsat.1 hS_sig.data fun c hc => ?_))
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     obtain ⟨hLm, hLf, hLq, hLc⟩ := hLam M hM hsat.1
@@ -2760,8 +3212,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         rcases List.mem_append.mp hc with hc | hc
         · exact dfltClauses_ok hO hRsp hTW hty hsrc hS_sig hP hTysG hTr hsat hM.1 hdf
             (hVls M hM hsat.1) hJ (ctorInj_link hlink) hgs c hc
-        · exact lamEqCalls_hold hty hsat (fun c h => Inox.Rules.lamEqClauses_hold hty hsat.1 hLq c
-            (List.mem_eraseDups.mp h))
+        · exact lamEqCalls_hold hty hsat (fun c h => (List.mem_append.mp h).elim
+              (fun h => Inox.Rules.lamEqClauses_hold hty hsat.1 (fun q1 h1 q2 h2 =>
+                (hLq []).1 q1 (List.mem_append_left _ h1) q2 (List.mem_append_left _ h2)) c
+                (List.mem_eraseDups.mp h))
+              (etaClauses_hold hty hsat.1 (fun n hn => (hLq []).2 n (List.mem_append_left _ hn)) c))
             (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hctx hsat.1) c hc
       unfold witInsts at hc
       simp only at hc
@@ -2830,7 +3285,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hM.2.1.1 hM.2.1.2.1 hM.2.1.2.2 hsat c)
           (Inox.Rules.silentClauses_hold hty hsat.1 hM.2.2 c))
         (withCtors_hold hty hsat.1 hS_sig.data
-          (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat)) c)) hall
+          (fun c hc => (List.mem_append.mp hc).elim
+            (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)
+            (Inox.Rules.holds_lamBodyClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)) c)) hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty
         (intendedX R r L))
@@ -2945,8 +3402,10 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW
+    have e (p : Ty × Ty × Inox.Lowered.LK × Option Id) :
+        Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := rfl
     have e6 : selfsOk { R with interps := is } = selfsOk R := rfl
-    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, e6]
+    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, InputRead.selfs_interps, e6, funext e]
   have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by
     unfold linkQuants; rw [refs_interps]
   exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L

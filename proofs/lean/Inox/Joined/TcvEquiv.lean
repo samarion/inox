@@ -49,12 +49,11 @@ theorem ids_fit_exactly_iff : ∀ (xs : List Id) (ts : List Ty),
     simp only [ids_fit_exactly] at h
     simp [ids_fit_exactly_iff xs ts h]
 
-/-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
-theorem gtOk_of_instances_ok {P : Program} {gt : List Inst} (h : instances_ok P gt gt = true) :
-    GTOk P (instL gt) := by
+/-- An instance that `semantics.md` accepts is one whose body `tcE` accepts. -/
+theorem instOk_of_instances_ok {P : Program} {gt : List Inst} {i : Inst} (hc : instances_ok P gt [i] = true) :
+    ∀ q ∈ instL [i], InstOk P (instL gt) q := by
   intro q hq
-  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
-  have hc := instances_ok_mem h _ hi
+  obtain rfl := List.mem_singleton.mp hq
   obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
   cases i with
   | Instance g tps ts u =>
@@ -85,6 +84,13 @@ theorem gtOk_of_instances_ok {P : Program} {gt : List Inst} (h : instances_ok P 
     have := isTy_inv hty
     rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip] at this
     exact this
+
+/-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
+theorem gtOk_of_instances_ok {P : Program} {gt : List Inst} (h : instances_ok P gt gt = true) :
+    GTOk P (instL gt) := by
+  intro q hq
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
+  exact instOk_of_instances_ok (instances_ok_mem h _ hi) _ (List.mem_singleton.mpr rfl)
 
 /-- `semantics.md` accepts the instances `gt`. -/
 def GoodInsts (P : Program) (gt : List Inst) : Prop := instances_ok P gt gt = true

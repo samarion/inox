@@ -1,11 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Lowered.Fold
 public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
-public import Inox.FLocal
+public import Inox.Levels
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -1014,6 +1015,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
+      ctorArm S (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1229,11 +1231,26 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       -- a function whose body is itself such a call
       inlineArm S (lowersCheck S n)
         (lowersCheck (S.at (S.inlEnv S.tenv f tps)) n) Γ k f es (.FunctionInvocation g tps' es')
-    | .Application f es, .FunctionInvocation g _ (f' :: es') =>
+    | .Application f es, .FunctionInvocation g tpg (f' :: es') =>
       match S.apps g with
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
-      | none => false
+      -- a call of another function, such as the one that lifts a lambda that `f` returns
+      | none => match f with
+        | .Lambda ps b =>
+          (S.betas (.Lambda ps b) &&
+            (!S.isPartial || (ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any))))) &&
+          lowersCheck S n (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b
+            (.FunctionInvocation g tpg (f' :: es')) k
+        | .FunctionInvocation f0 tps [] =>
+          match S.inl f0 with
+          | some ([], .Lambda ps b) =>
+            S.betas (.Lambda ps b) &&
+              (!S.isPartial || (ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any)))) &&
+              lowersCheck (S.at (S.inlEnv S.tenv f0 tps)) n (inlineCtx Γ (param_ids ps) es) b
+                (.FunctionInvocation g tpg (f' :: es')) k
+          | _ => false
+        | _ => false
     | .Application (.Variable x) es, .Application f' es' =>
       match Γ x with
       | some (_, .fn h m) =>
@@ -1369,8 +1386,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Forall ps b, .Forall ps' b' =>
       (Sub .any k && !S.loose) &&
         match quantKs S ps ps' with
-        | some ks =>
-          lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
+        | some (ks, gs) =>
+          (bodyUnder (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b').any fun b' =>
+            lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
     | .PropAssume p a, .PropAssume p' a' =>
       (S.propAsm && lowersCheck S n Γ p p' (propK p)) && lowersCheck S n Γ a a' k ||
@@ -1992,6 +2010,20 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       LowersAt S Θ Γ (.Not (.And (a :: es))) (.Or (a' :: es')) .prim
   | implies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : LowersAt S Θ Γ a a' .any)
       (hb : LowersAt S Θ Γ b b' .any) : LowersAt S Θ Γ (.Implies a b) (.Implies a' b') .prim
+  /-- An implication whose premise is true (`LSig.trueB`): its conclusion. -/
+  | impTrue {Γ : Id → Option (Expr × LK)} {a b e' : Expr} {n : Nat} (ha : S.trueB Γ n a = true)
+      (hb : LowersAt S Θ Γ b e' .bool) : LowersAt S Θ Γ (.Implies a b) e' .bool
+  /-- A conditional with a Boolean literal as a branch, as a conjunction or a disjunction (`iteFold`), of
+  which the operands may be spread. -/
+  | iteJunct {Γ : Id → Option (Expr × LK)} {e c a c' a' : Expr} {j : Bool} {ka : LK}
+      {es fs : List Expr} (hf : iteFold e = some (j, c, a))
+      (hk : ka = .bool ∨ boolHead a = true ∧ ka = .any) (hs : Spread j c' es) (hs' : Spread j a' fs)
+      (hc : LowersAt S Θ Γ c c' .any) (ha : LowersAt S Θ Γ a a' ka) :
+      LowersAt S Θ Γ e (junct j (es ++ fs)) .prim
+  /-- The selection of a field of a construction: the argument of the construction (`LSig.selAt`). -/
+  | selCtor {Γ : Id → Option (Expr × LK)} {c : Id} {tps : List Ty} {as : List Expr} {f : Id}
+      {a e' : Expr} {k : LK} (hs : S.selAt Γ c tps as f = some a) (ha : LowersAt S Θ Γ a e' k) :
+      LowersAt S Θ Γ (.ADTSelector (.ADT c tps as) f) e' k
   | andNil {Γ : Id → Option (Expr × LK)} : LowersAt S Θ Γ (.And []) (.And []) .prim
   | andCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : LowersAt S Θ Γ a a' .any) (hr : LowersAt S Θ Γ (.And es) (.And es') .prim) :
@@ -2048,14 +2080,18 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | dropPropAssume {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
       (hnp : S.isPartial = false) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) a' k
-  /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
-  one or has a primitive value, where the instances that fail do in the query too (`LSig.loose`). Under
+  /-- A universal quantifier over the integers, the Booleans and the types of `LSig.qtys`: a proposition, whose body is
+  one or has a primitive value, under the functions that guard its parameters (`quantBody`), where the
+  instances that fail do in the query too (`LSig.loose`). Under
   partial functions, its instances that get stuck don't count, so the lowering has to keep those that do
   (`LSig.isPartial`). -/
-  | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
-      (hl : S.loose = false) (hT : PrimPs Θ ps ps' ks) (hq : S.quants = true)
+  | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK}
+      {gs : List (Option Id)} {b b' : Expr}
+      (hl : S.loose = false) (hT : QuantPs S.qtys Θ ps ps' ks gs) (hq : S.quants = true)
+      (hn : guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup)
       (hb : LowersAt S Θ (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
-      LowersAt S Θ Γ (.Forall ps b) (.Forall ps' b') .any
+      LowersAt S Θ Γ (.Forall ps b) (.Forall ps'
+        (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b')) .any
   /-- An assumption of a proposition. -/
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hpa : S.propAsm = true) (hp : LowersAt S Θ Γ p p' (propK p)) (ha : LowersAt S Θ Γ a a' k) :
@@ -2763,16 +2799,18 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 
 /-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
-has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
-decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-is stuck where `b` is, and terminates only where `b` does. The constructors that the kinds of `S` are about are those of `Ps`,
-at the type arguments of their instances. -/
-def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK)
-    (k : LK) (b b1 : Expr) : Prop :=
-  ∀ A : Asm, A.Le (asmC Gs O Ps) → Inox.FLocal.ALocal A →
+has the value of `b` where `b` has one, with the same fuel and at every level of the truth of
+quantifiers and of assumptions (`FMono.Lv`), and in a program with partial functions it
+is stuck where `b` is, and terminates only where `b` does. The type parameters have the types `Θ`,
+and the constructors that the kinds of `S` are about are those of `Ps`, at the type arguments of
+their instances. -/
+def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (Θ : List (Id × Ty))
+    (params : List Id) (ks : List LK) (k : LK) (b b1 : Expr) : Prop :=
+  ∀ A : Asm, Inox.FMono.Lv Gs O Ps A → Inox.FLocal.ALocal A →
     (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) →
     ∀ (Cd : Vals) tys vs bs,
-    Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs →
+    TyOk O Θ (.Env tys bs) → ∀ fuel,
       (∀ v, fevalA A Gs O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A Gs O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
       (S.isPartial = true →
@@ -2781,9 +2819,9 @@ def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id
         (0 ≤ fuel → fevalA A Gs O Ps fuel (.Env tys bs) b1 ≠ .OutOfFuel →
           ∃ m, 0 ≤ m ∧ fevalA A Gs O Ps m (.Env tys bs) b ≠ .OutOfFuel))
 
-theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {params : List Id}
-    {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
+theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {Θ : List (Id × Ty)}
+    {params : List Id} {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S Θ params ks k b b :=
+  fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
 
 /-- The functions of `S` are those of `Ps`, and where the graph `Gs` of `Ps` doesn't answer them,
 their bodies, at each of the instances that `S` lowers, or what the simplifications of the input
@@ -2794,7 +2832,7 @@ def Funs (Gs : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
     ∃ tparams params params' body body1 body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
-      BodyTo Gs O Ps S params ks k body body1 ∧
+      BodyTo Gs O Ps S (S.scope o tparams).tenv params ks k body body1 ∧
       Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an

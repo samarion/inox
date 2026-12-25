@@ -42,6 +42,20 @@ def nearAtoms : SmtTerm → List SmtTerm → List SmtTerm
   | t@(.UConst _ _), acc | t@(.Apply _ _), acc => t :: acc
   | _, acc => acc
 
+/-- The applications that are false where the term `t` of a failure is: its disjuncts, and those of the branches of
+its conditionals. -/
+def failApps : SmtTerm → List SmtTerm → List SmtTerm
+  | .or a b, acc | .ite _ a b, acc => failApps a (failApps b acc)
+  | t@(.Apply _ _), acc => t :: acc
+  | _, acc => acc
+
+/-- The applications that the clause `t` says don't fail, where one of its literals is that an expression has a
+value. -/
+def notFailApps (t : SmtTerm) : List SmtTerm :=
+  (clauseLits t []).flatMap fun
+    | .not φ@(.or _ _) | .not φ@(.ite _ _ _) => failApps φ []
+    | _ => []
+
 /-- The places of clauses by terms. -/
 abbrev PlaceMap := Std.HashMap SmtTerm (List Nat)
 
@@ -69,9 +83,9 @@ def NearTab.add (T : NearTab) (t : SmtTerm) : NearTab :=
   | _ =>
     let as := (nearAtoms t []).uniqT
     { T with
-      apps := T.apps.add ((clauseKeys t).filter isApp ++ (clauseLits t []).flatMap fun
+      apps := T.apps.add (((clauseKeys t).filter isApp ++ (clauseLits t []).flatMap fun
         | .eq a b => [a, b].filter isApp
-        | _ => []) i
+        | _ => []) ++ notFailApps t).uniqT i
       named := T.named.add (as.filter fun a => !isApp a) i }
 
 /-- The table of the clauses `C`. -/

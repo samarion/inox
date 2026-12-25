@@ -229,7 +229,8 @@ def coverAllLast (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov mid last : 
     Bool :=
   coverFromLast r cx (nearOf r X) cov mid last (Thunk.mk fun _ => clauseCache r X) r.facts
 
-theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (N : Inox.Rules.NearTab) (cov mid last : Term → Bool) :
+theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (N : Inox.Rules.NearTab)
+    (cov mid last : Term → Bool) :
     ∀ (ts : List Term) (c : Thunk Refute.RCache),
       coverFromLast r cx N cov mid last c ts =
         coverFrom r cx N (fun t => cov t || (mid t || last t)) c ts

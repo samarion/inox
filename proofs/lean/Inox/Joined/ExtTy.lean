@@ -187,23 +187,6 @@ theorem ext_fo (hO : O.Sound) (hEC : O.ExtCoherent) {T : Ty} (hT : FoTy P T) (hk
   ext_canonD hO hEC (max (sizeOf a) (sizeOf b) + 1) T a b (by omega) (by omega) hT hk (tcv_valTy ha)
     (tcv_valTy hb)
 
-theorem ext_tuple (hEC : O.ExtCoherent) {xs ys : List Value} :
-    O.ext_equal P (.TupleV xs) (.TupleV ys) = all_ext_equal O P xs ys := by
-  rw [ext_rhs hEC]
-  simp only [Oracle.rhsWith, all_ext_equal_with_answer]
-
-theorem ext_adt (hEC : O.ExtCoherent) {c d : Id} {t t' : List Ty} {xs ys : List Value}
-    (hse : sort_equality P c = none) :
-    O.ext_equal P (.ADTV c t xs) (.ADTV d t' ys) = true ↔ d = c ∧ all_ext_equal O P xs ys = true := by
-  rw [ext_rhs hEC]
-  simp only [Oracle.rhsWith, hse, all_ext_equal_with_answer, Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨fun h => ⟨h.1.symm, h.2⟩, fun h => ⟨h.1.symm, h.2⟩⟩
-
-theorem all_ext_cons {x y : Value} {xs ys : List Value} :
-    all_ext_equal O P (x :: xs) (y :: ys) = true ↔
-      O.ext_equal P x y = true ∧ all_ext_equal O P xs ys = true := by
-  simp only [all_ext_equal, Bool.and_eq_true]
-
 variable [br]
 
 /-- A value that the classes speak of: one of type-checked closures, the same as itself as a function
@@ -297,20 +280,18 @@ theorem set_dist {T t : Ty} {xs : List Value} (h : TCV O P (.SetType T) (.SetV t
   obtain ⟨_, _, e, -, -, d⟩ := tcva_set h
   cases e; exact d
 
-/-- The elements of sets, whose types are first-order where the classes go by results. -/
+/-- The elements of sets, at a type of `perTy` where the classes go by results. -/
 theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
     ∃ t xs, v = .SetV t xs ∧ (∀ x ∈ xs, CVal O P T x) ∧ storedOk T t xs = true ∧
-      (ByResults.on → FoTy P T ∧ FoKeysB P T) := by
+      (ByResults.on → perTy P (.SetType T) = true) := by
   obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
-  have hfk : ByResults.on → perFo P (.SetType T) = true := fun on =>
-    ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on)).2.1
-  have hfo : ByResults.on → FoTy P T := fun on => by
-    have h := perFo_fo (hfk on)
-    simpa only [FoTy, foTy] using h
-  exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on)
-    (FoKeysB.set (perFo_keysB (hfk on))) (hx x hm)⟩, ho,
-    fun on => ⟨hfo on, FoKeysB.set (perFo_keysB (hfk on))⟩⟩
+  refine ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => ?_⟩, ho, fun on => (h.2 on).1⟩
+  by_cases hf : foI P (.SetType T)
+  · exact perT_self_foI ⟨by simpa only [FoTy, foTy] using hf.1, FoKeys.set hf.2⟩ (perTy_set (h.2 on).1) (hx x hm)
+  · obtain ⟨-, -, _, _, _, _, e, -, hs⟩ := (perT_set hf).1 (h.2 on)
+    cases e
+    obtain ⟨_, _, h⟩ := hs.1 x hm
+    exact perT_left h
 
 /-- The entries of maps, at a type of `perTy` where the classes go by results. -/
 theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :

@@ -39,7 +39,7 @@ def bodyCalls (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (U : List 
   let args := smtArgs c
   let ps := b.zs ++ s.params
   let us := its.map Prod.snd ++ args
-  if (readHyps D b.reads args its).all (heldBy U) && paramsB (ptys D ps) us then
+  if (readHyps D S s.params b.reads args its).all (heldBy U) && paramsB (ptys D ps) us then
     let w := substSmt (bindParams (ptys D ps) us)
     let t := tr D S ps b.body
     (appTerms (w t)).filter (reachesW w [] · true t)
@@ -58,14 +58,8 @@ def builtCalls (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List 
           its.flatMap (bodyCalls D S b s U q.2)
       else []
 
-/-- The calls of the steps of `r` that are calls in the bodies of the functions `Bs`, up to the normal
-forms of their arguments, given the calls `J`. -/
-def builtVals (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) :
-    List (SmtTerm × SmtTerm) :=
-  if Bs.isEmpty then [] else
-  let U := unitsOf (builtX r Bs (leastGuards J)) 4
-  let A := (builtCalls (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (distinctTerms (U.flatMap quotSubterms)) Bs U J).eraseDups
+/-- The calls of the steps of `r` whose arguments have the normal forms of those of a call of `A`. -/
+def stepCallsLike (r : TermSteps) (A : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   if A.isEmpty then [] else
   let p := Inox.Rules.pathsI r
   let norm := fun c => spine (smtHead c) ((smtArgs c).map p.normSel)
@@ -73,6 +67,15 @@ def builtVals (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm
   let heads := (A.map smtHead).eraseDups
   let C := ((Inox.Rules.clauseCalls r fun _ => true).map Prod.snd).eraseDups
   (C.filter fun c => heads.contains (smtHead c) && N.contains (norm c)).map (.Boolean true, ·)
+
+/-- The calls of the steps of `r` that are calls in the bodies of the functions `Bs`, up to the normal
+forms of their arguments, given the calls `J`. -/
+def builtVals (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) :
+    List (SmtTerm × SmtTerm) :=
+  if Bs.isEmpty then [] else
+  let U := unitsOf (builtX r Bs (leastGuards J)) 4
+  stepCallsLike r (builtCalls (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (distinctTerms (U.flatMap quotSubterms)) Bs U J).eraseDups
 
 /-! ## The calls have values -/
 
@@ -96,7 +99,7 @@ theorem bodyCalls_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigO
   · cases ht
   next hchk =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hchk
-  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, -⟩ := built_run hS hs hsh hb hty hw hC hc hJ hits
+  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, -⟩ := built_run hO hP hS hs hsh hb hty hw hC hc hJ hits
     hchk.2 fun h hm => heldBy_true hU (hchk.1 h hm)
   obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0, hcall0⟩ :=
     called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP m) hk _ w hE hev N hwN (hcN m) hvN M _ hw hT []
@@ -146,6 +149,23 @@ theorem builtCalls_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Sig
 
 end Sound
 
+/-- The calls of `stepCallsLike` have values where those of `A` do. -/
+theorem inv_stepCallsLike [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {r : TermSteps}
+    (hty : LogosTyping) {M : SmtModel} {Γ : List (Id × Ty)} {env : Env}
+    (hctx : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M) {A : List SmtTerm}
+    (hA : ∀ a ∈ A, Called G O P (dataOf r) (sigsR r) M a) :
+    Inv G O P (dataOf r) (sigsR r) M (stepCallsLike r A) := by
+  unfold stepCallsLike
+  split
+  · exact fun _ h => by cases h
+  intro q hq _
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hq
+  have hN := (List.mem_filter.mp hc).2
+  simp only [Bool.and_eq_true, List.contains_iff_mem, List.mem_eraseDups, List.mem_map] at hN
+  obtain ⟨-, a, ha, he⟩ := hN
+  have hev := eval_normSel hctx hty
+  exact (Inox.Rules.called_map hev).mp (he ▸ (Inox.Rules.called_map hev).mpr (hA a ha))
+
 /-- **The calls of `builtVals` have values** in a model where those of `J` do where their guards hold and
 the equations of `builtX` hold. -/
 theorem inv_builtVals [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
@@ -168,16 +188,7 @@ theorem inv_builtVals [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} 
   unfold builtVals
   split
   · exact fun _ h => by cases h
-  dsimp only
-  split
-  · exact fun _ h => by cases h
-  intro q hq _
-  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hq
-  have hN := (List.mem_filter.mp hc).2
-  simp only [Bool.and_eq_true, List.contains_iff_mem, List.mem_eraseDups, List.mem_map] at hN
-  obtain ⟨-, a, ha, he⟩ := hN
-  have hev := eval_normSel hctx hty
-  have h := builtCalls_called hO hty hS hP hB hok hvars hctx.wf hC hV (unitsOf_true hX 4) hJ a ha
-  exact (Inox.Rules.called_map hev).mp (he ▸ (Inox.Rules.called_map hev).mpr h)
+  exact inv_stepCallsLike hty hctx fun a ha =>
+    builtCalls_called hO hty hS hP hB hok hvars hctx.wf hC hV (unitsOf_true hX 4) hJ a (List.mem_eraseDups.mp ha)
 
 end Inox.Certify
