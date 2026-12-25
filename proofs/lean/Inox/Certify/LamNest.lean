@@ -638,6 +638,29 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) {R : InputRead} [Keeps
     exact csame_of_ev_results hO hTW hU m2 hself (fun w _ _ _ _ hr => ⟨_, apply_equiv hO hTW w hev hr⟩)
       fun w _ _ _ _ hr => ⟨_, apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr⟩
 
+/-- The lambdas of `nestLifts` have the code of the lambda. -/
+theorem LamSrc.Coded.nestLifts {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
+    {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
+    {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
+    (h : s.Coded R L O D bs M u) {q : List HoleKind × LamSrc} (hq : q ∈ s.nestLifts R L) :
+    q.2.Coded R L O D bs M u := by
+  unfold LamSrc.nestLifts at hq
+  split at hq
+  swap
+  · cases hq
+  next Ts U hT =>
+  obtain ⟨c, hc, hq⟩ := List.mem_filterMap.mp hq
+  dsimp only at hq
+  split at hq
+  · cases hq
+  split at hq
+  swap
+  · cases hq
+  next ht =>
+  cases hq
+  exact h.nestLift hO hTW hR hD hty hw hT hc ht
+
 /-- **Lambdas whose terms of `nestPairs` are equal have one code.** -/
 theorem nestPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
@@ -648,28 +671,11 @@ theorem nestPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
     (ht : ∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
       __smtx_model_eval M t.1 = __smtx_model_eval M t.2) :
     __smtx_model_eval M u1 = __smtx_model_eval M u2 := by
-  have key : ∀ {s : LamSrc} {u : SmtTerm}, s.Coded R L O D bs M u → ∀ q ∈ s.nestLifts R L,
-      q.2.Coded R L O D bs M u := by
-    intro s u h q hq
-    unfold LamSrc.nestLifts at hq
-    split at hq
-    swap
-    · cases hq
-    next Ts U hT =>
-    obtain ⟨c, hc, hq⟩ := List.mem_filterMap.mp hq
-    dsimp only at hq
-    split at hq
-    · cases hq
-    split at hq
-    swap
-    · cases hq
-    next ht =>
-    cases hq
-    exact h.nestLift hO hTW hR hD hty hw hT hc ht
   obtain ⟨⟨k1, t1⟩, hm1, hts⟩ := List.mem_flatMap.mp hts
   obtain ⟨⟨k2, t2⟩, hm2, hts⟩ := List.mem_flatMap.mp hts
   obtain ⟨ts', hts', rfl⟩ := List.mem_map.mp hts
-  refine srcPairs_eq hO hTW hD (key h1 _ hm1) (key h2 _ hm2) (fun s Ts c hc => ?_)
+  refine srcPairs_eq hO hTW hD (h1.nestLifts hO hTW hR hD hty hw hm1)
+    (h2.nestLifts hO hTW hR hD hty hw hm2) (fun s Ts c hc => ?_)
     hts' fun t hm hr => ?_
   · rw [List.mem_singleton.mp hc]
     exact .head _
@@ -682,10 +688,9 @@ end
 section
 variable [ByResults]
 
-theorem nestRefs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
+theorem nestLifts_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
     (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L)
-    (h5 : L'.appTy R = L.appTy R) (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R)
-    (hs : letSrc? R L' = letSrc? R L) (D : List Data) : nestRefs R L' D = nestRefs R L D := by
+    (h5 : L'.appTy R = L.appTy R) : LamSrc.nestLifts R L' = LamSrc.nestLifts R L := by
   have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
     funext Ts
     simp only [LamSrc.facts, LamSrc.tys, h4, kindClass_congr h1 h2 h3]
@@ -701,22 +706,29 @@ theorem nestRefs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     simp only [NestTemplate.ctx, NestTemplate.ty, hk]
   have ho : ∀ t s Ts U c, NestTemplate.ok t R L' s Ts U c = NestTemplate.ok t R L s Ts U c := fun t s Ts U c => by
     simp only [NestTemplate.ok, hc, hx]
-  have hl : LamSrc.nestLifts R L' = LamSrc.nestLifts R L := by
-    funext s
-    simp only [LamSrc.nestLifts, hb, h5, ho]
+  funext s
+  simp only [LamSrc.nestLifts, hb, h5, ho]
+
+theorem nestRefs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
+    (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L)
+    (h5 : L'.appTy R = L.appTy R) (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R)
+    (hs : letSrc? R L' = letSrc? R L) (D : List Data) : nestRefs R L' D = nestRefs R L D := by
+  have hl := nestLifts_congr h1 h2 h3 h4 h5
   funext Γ n1 n2
   simp only [nestRefs, nestPairs, srcPairs, hs, hl, h5, h6, h7]
 
-theorem nestRefs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data) :
-    nestRefs { R with interps := is } L D = nestRefs R L D := by
+theorem nestLifts_interps (R : InputRead) (is : List Interpretation) (L : Link) (s : LamSrc) :
+    s.nestLifts { R with interps := is } L = s.nestLifts R L := by
   have h : ∀ (s : LamSrc) (Ts : List Ty),
       s.bodies { R with interps := is } L Ts = s.bodies R L Ts := fun s Ts => by
     simp only [LamSrc.bodies, sameBodies_interps, facts_interps, tys_interps]
-  have hl : ∀ s : LamSrc, s.nestLifts { R with interps := is } L = s.nestLifts R L := fun s => by
-    simp only [LamSrc.nestLifts, h]
-    rfl
+  simp only [LamSrc.nestLifts, h]
+  rfl
+
+theorem nestRefs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data) :
+    nestRefs { R with interps := is } L D = nestRefs R L D := by
   funext Γ n1 n2
-  simp only [nestRefs, nestPairs, hl]
+  simp only [nestRefs, nestPairs, nestLifts_interps]
   rfl
 
 /-! ## The lambdas that the query names -/

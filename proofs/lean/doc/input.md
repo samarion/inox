@@ -1373,13 +1373,22 @@ differ.
   the results differ at some arguments (`differ_args_has` of
   [`DifferAt.lean`](../Inox/Joined/DifferAt.lean)). The fact is then `WitVT`
   under partial functions too. The body of such a lambda has a value also where it only fails if a call
-  does that a constraint has evaluated, as `x => x + f(n)` where another constraint mentions `f(n)`.
+  does that a constraint has evaluated, as `x => x + f(n)` where another constraint mentions `f(n)`. The body may
+  also be a lambda, or an expression of functions with the same property (`hasIn`,
+  [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)).
 - The lambdas may capture the variable of a let, as in `let m = n * n in k(x => x + m)`. The query then
   captures a constant, which only a step of the certificate defines. The input gets the variable `m` as one of
   its own, with the constraint `m = n * n`, and the query the definition of the constant (`letsWhy`,
   [`LetVars.lean`](../Inox/Certify/LetVars.lean)): the extended input has a solution where the first one does
-  (`inputSolution_nameLet` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)). The value must be of a
-  type that the program compares.
+  (`inputSolution_nameLet` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)). The let may also be around a
+  quantifier or in its body, if its value mentions none of the variables of the quantifier (`Naming.lets` of
+  [`NameLets.lean`](../Inox/NameLets.lean)). The solver's steps rewrite such a constraint without its let, so the
+  constraint is also read with the value in the place of the variable (`letReadings`,
+  [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)).
+- A program that doesn't compare functions has no constraint `h = g(1)` for the variable of
+  `let h = g(1) in k(x => h(x) + 1)`. The link carries the let instead (`Link.lets`): the solutions that the theorems speak of
+  give the variable the value of the expression (`LetAt`), so the two have one code, which is what the
+  definition of the constant says (`letDefOk`, `letDefOk_sound`).
 - A value that the solver only names, which the query says nothing of but its
   type, is such a variable of the input too (`freeArgs`): the argument where a
   constant function and itself differ if they do, so any value of the type.

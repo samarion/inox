@@ -737,8 +737,8 @@ theorem diffsCheckP_interps [ByResults] (is : List Interpretation) : ∀ (ds : L
 
 /-- An input has no solution, whatever the interpretations of its uninterpreted functions, where
 its extension by the arguments of definitions of `diffsCheckP` has none whose values are where the
-function values of the definitions differ if they do. The variables of the input have the parts of the sets and maps that the link says, whatever
-other variables are bound, and its function values are of `CallsTyped`. -/
+function values of the definitions differ if they do. The variables of the input have the parts of the sets and maps and the
+values of lets that the link says, whatever other variables are bound, and its function values are of `CallsTyped`. -/
 theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
     (hn : L.outer ≤ R.vars.length)
@@ -757,8 +757,10 @@ theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.R
           PartAt O { R with interps := is } (bs ++ cs) d) →
         InputRead.CallsTyped O { R with interps := is } L.outer
           (InputRead.bindsOf { R with interps := is } vs) →
+        (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ p ∈ L.lets,
+            LetAt O ({ R with interps := is } : InputRead).program (bs ++ cs) p) →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW hKA vs hparts hcalls
+  intro is hit hTW hKA vs hparts hcalls hlets
   have h' := h is (by rw [← addVarsL_interps]; exact interpsOk_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hKA)
@@ -773,12 +775,14 @@ theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.R
   obtain ⟨cs, hcs, hd⟩ := diffsHold_at ds hc hbs hh
   rw [hcs] at hbs'
   cases hbs'
-  refine ⟨fun p hp => ?_, fun d hd' => ?_, ?_⟩
+  refine ⟨fun p hp => ?_, fun d hd' => ?_, ?_, fun p hp => ?_⟩
   rotate_left 2
   · rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     obtain ⟨h1, h2, h3⟩ := addVarsL_fields ds { R with interps := is }
     exact callsTyped_vars (addVarsL_program ds _) (addVarsL_total ds _) h1 h2 h3
       (addVarsL_take ds { R with interps := is } hn) hbs hcalls
+  · rw [addVarsL_program]
+    exact hlets bs hbs cs p hp
   · rw [addVarsL_program, addVarsL_total]
     exact hd p hp
   · exact partAt_vars (addVarsL_program ds _) (addVarsL_ctors ds _).1 (addVarsL_ctors ds _).2

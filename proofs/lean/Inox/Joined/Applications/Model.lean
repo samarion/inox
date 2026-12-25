@@ -2092,7 +2092,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hin := Inox.TypedTerms.inputVars_typed hSolIn hbs
       refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, ?_, inputVars_bound hSolIn hbs,
           L.witBs O R bs, fun g g0 k T δ h0 hf => by rw [← hinBs]; exact typingD_graph htysA h0 hf⟩, fun w hw => ?_⟩
-      · have h := (hWI bs hbs).2.2
+      · have h := (hWI bs hbs).2.2.1
         rcases hLL with rfl | rfl <;> exact h
       · obtain ⟨-, bs0, hbs0, hq⟩ := hSolIn
         rw [hbs] at hbs0; cases hbs0
@@ -3932,8 +3932,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · exact hPlowF b h
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with hq1 | hpq
-    swap
+    rcases hq1 with (hq1 | hpq) | hlet
+    pick_goal 3
+    · -- the code of a variable of a let, which is that of what the let binds
+      obtain ⟨N, hN⟩ := letDefOk_sound hO hTW hCC hSide
+        (by rw [show L.lets = L0.lets by rcases hLL with rfl | rfl <;> rfl]; exact (hWI bs hbs).2.2.2) hlet
+      exact .inl (hPHq q' ⟨N, fun m hm => phe_of_eval (hN m hm)⟩)
+    pick_goal 2
     · -- a proposition of the query that a proposition of the input is lowered to
       refine .inr ?_
       simp only [pqOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hpq

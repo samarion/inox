@@ -70,14 +70,16 @@ def lowersTo (R : InputRead) (r : TermSteps) (L : Link) (e : Expr) (t : Term) : 
 /-- The lets of the constraints of `R` that lambdas capture (`capturedLets`), after the simplifications. -/
 def letsOf (R : InputRead) : List (Id × Expr) := R.query.flatMap fun q => capturedLets 1000 (R.steppedOf q)
 
-/-- The variables for the lets `lets` (`letsOf`), each with the constant that a step of `r` defines as what its expression is lowered to, and which a lambda of the
-certificate mentions. -/
+/-- The variables for the lets `lets` (`letsOf`), each with the constant that a step of `r` defines as what its expression is lowered to: one that a lambda of the
+certificate mentions, if there is one. -/
 def chooseLets (R : InputRead) (r : TermSteps) (L : Link) (lets : List (Id × Expr)) :
     List (NamedLet × Term × Term) :=
   let cs := r.lambdas.foldl (fun l e => constTerms l e.term) []
   let defs := r.fresh.filterMap fun
-    | .define c t => if cs.contains c then some (c, t) else none
+    | .define c t => some (c, t)
     | _ => none
+  -- first those that a lambda of the certificate mentions
+  let defs := defs.filter (cs.contains ·.1) ++ defs.filter (!cs.contains ·.1)
   (lets.foldl (fun ((R', L', ds) : InputRead × Link × List (NamedLet × Term × Term)) (x, e) =>
     let same := (R', L', ds)
     if ds.any (·.1.x == x) then same else
@@ -87,7 +89,9 @@ def chooseLets (R : InputRead) (r : TermSteps) (L : Link) (lets : List (Id × Ex
       match defs.find? fun (c, t) => ds.all (·.2.1 != c) && lowersTo R' r L' e t with
       | some (c, t) =>
         let d : NamedLet := ⟨x, e, erase T⟩
-        (R'.nameLet d, { L' with ρ := L'.ρ ++ [(x, constId c)] }, ds ++ [(d, c, t)])
+        (R'.nameLet d, { L' with
+          ρ := L'.ρ ++ [(x, constId c)]
+          ψ := L'.ψ ++ if isFunArrow d.T then ((fnTyGraph L'.fg d.T).map (x, ·)).toList else [] }, ds ++ [(d, c, t)])
       | none => same
     | none => same) (R, L, [])).2.2
 

@@ -471,6 +471,9 @@ structure Link where
   values are arguments where the applications of the two differ if the two do (`WitFIn`), and the
   type of the two -/
   dw : List (Expr × Expr × List Id × Ty) := []
+  /-- variables of the input that hold function values, each with the expression of the input that a let binds
+  it to: the two have one value (`WitFIn`), which no constraint says, as the program may not compare functions -/
+  lets : List (Id × Expr) := []
   /-- the number of the variables of the input before those that name arguments where function values
   differ (`dw`) and parts of sets and maps (`parts`) -/
   outer : Nat := 0

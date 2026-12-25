@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.LamEta
+public import Inox.Certify.LamNest
 public import Inox.Joined.LetsSame
 public import Inox.Joined.ContractRuns
 public import Std.Data.String.ToNat
@@ -695,7 +696,7 @@ def LamSrc.capApp (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (ok 
   match cutApp R L D S ok s h c with
   | (e0, o :: _) => match s.valOf R L D S o.t with
     | some (k, ty, tm) =>
-      let s' := s.capturing z k ty tm (cutE (cut2 [(h, o.t, .Variable z)]) e0)
+      let s' := s.capturing z k ty tm ((absE (cutAppAt R L D S ok s z 20) c).run [o]).1
       if ok tm && (capKTy R L k).any fun T => captureOk R L s s' h z T o.t e0 Ts U c then some (tm, s') else none
     | none => none
   | _ => none
@@ -709,14 +710,19 @@ def LamSrc.capApps (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (ok
     | some (t, s') => let r := LamSrc.capApps R L D S ok Ts U n s'; (t :: r.1, r.2)
     | none => ([], s)
 
-/-- The lambdas that capture the values of the applications of the bodies of `s`, also after its terms (`LamSrc.lifts`),
+/-- The lambdas that capture the values of the terms of the bodies of `s` (`LamSrc.lifts`), of the lambdas in these too
+(`LamSrc.nestLifts`). -/
+def LamSrc.termLifts (R : InputRead) (L : Link) (s : LamSrc) : List LamSrc :=
+  (s.lifts R L ++ s.nestLifts R L).map (·.2)
+
+/-- The lambdas that capture the values of the applications of the bodies of `s`, also after its terms (`LamSrc.termLifts`),
 with the terms of these applications. -/
 def LamSrc.captured (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (ok : SmtTerm → Bool) (s : LamSrc) :
     List (List SmtTerm × LamSrc) :=
   match L.appTy R s.h with
   | some (.FunctionType Ts U) =>
     if s.okB && !L.jfTy (erase (L.dTy R s.h)) then
-      ((s :: (s.lifts R L).map (·.2)).map (·.capApps R L D S ok Ts U 100)).filter (!·.1.isEmpty)
+      ((s :: s.termLifts R L).map (·.capApps R L D S ok Ts U 100)).filter (!·.1.isEmpty)
     else []
   | _ => []
 
@@ -792,6 +798,42 @@ theorem LamSrc.capApps_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.pro
       exact LamSrc.capApps_coded H n (h2 ▸ hT) h1 fun t ht => hq t (.tail _ ht)
     · exact hs
 
+theorem LamSrc.termLifts_coded {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
+    (hs : s.Coded R L O D bs M u) {s' : LamSrc} (h : s' ∈ s.termLifts R L) : s'.Coded R L O D bs M u ∧ s'.h = s.h := by
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
+  rcases List.mem_append.mp hp with hp | hp
+  · refine ⟨LamSrc.lifts_coded hO hTW hD hty hw hs hp, ?_⟩
+    unfold LamSrc.lifts at hp
+    split at hp
+    swap
+    · cases hp
+    split at hp
+    swap
+    · cases hp
+    obtain ⟨c, -, hp⟩ := List.mem_filterMap.mp hp
+    dsimp only at hp
+    split at hp
+    swap
+    · cases hp
+    cases hp
+    rfl
+  · refine ⟨hs.nestLifts hO hTW hR hD hty hw hp, ?_⟩
+    unfold LamSrc.nestLifts at hp
+    split at hp
+    swap
+    · cases hp
+    obtain ⟨c, -, hp⟩ := List.mem_filterMap.mp hp
+    dsimp only at hp
+    split at hp
+    · cases hp
+    split at hp
+    swap
+    · cases hp
+    cases hp
+    rfl
+
 /-- **The lambdas that capture the values of the applications have the code of the lambda**, where evaluation goes through
 these applications. -/
 theorem LamSrc.captured_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
@@ -810,24 +852,8 @@ theorem LamSrc.captured_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.pr
   obtain ⟨s0, h0, rfl⟩ := List.mem_map.mp (List.mem_filter.mp hq).1
   rcases List.mem_cons.mp h0 with rfl | h0
   · exact LamSrc.capApps_coded H 100 hT hs hc
-  · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h0
-    have hh : p.2.h = s.h := by
-      unfold LamSrc.lifts at hp
-      split at hp
-      swap
-      · cases hp
-      split at hp
-      swap
-      · cases hp
-      obtain ⟨c, -, hp⟩ := List.mem_filterMap.mp hp
-      dsimp only at hp
-      split at hp
-      swap
-      · cases hp
-      cases hp
-      rfl
-    exact LamSrc.capApps_coded H 100 (hh ▸ hT)
-      (LamSrc.lifts_coded H.sound H.typing H.sigs.data H.logos H.wf hs hp) hc
+  · have h := LamSrc.termLifts_coded H.sound H.typing H.res H.sigs.data H.logos H.wf hs h0
+    exact LamSrc.capApps_coded H 100 (h.2 ▸ hT) h.1 hc
 
 end
 
@@ -837,7 +863,7 @@ end
 def refCaps (R : InputRead) (r : TermSteps) (L : Link) (ok : SmtTerm → Bool) (n : LamRef) : List (List SmtTerm × LamSrc) :=
   match letSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n with
   | some s => if srcOk2 R r L n && (s.okB && !L.jfTy (erase (L.dTy R s.h))) then
-      ([], s) :: ((s.lifts R L).map fun p => ([], p.2)) ++ s.captured R L (dataOf r) (sigsR r) ok else []
+      ([], s) :: ((s.termLifts R L).map fun s => ([], s)) ++ s.captured R L (dataOf r) (sigsR r) ok else []
   | none => []
 
 /-- The conditions of the calls `J` under which evaluation goes through all of the terms `ts`: one for each. -/
@@ -949,6 +975,10 @@ theorem capClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L :
     · exact himp hb fun hg => eval_eq_of_eq (key hg)
     · exact himp hb fun hg => eval_eq_of_eq (key hg).symm
 
+theorem termLifts_interps (R : InputRead) (is : List Interpretation) (L : Link) (s : LamSrc) :
+    s.termLifts { R with interps := is } L = s.termLifts R L := by
+  simp only [LamSrc.termLifts, lifts_interps, nestLifts_interps]
+
 theorem captured_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data) (S : List Sig)
     (ok : SmtTerm → Bool) : LamSrc.captured { R with interps := is } L D S ok = LamSrc.captured R L D S ok := by
   have hc : cutAppAt { R with interps := is } L D S ok = cutAppAt R L D S ok := by
@@ -971,7 +1001,7 @@ theorem captured_interps (R : InputRead) (is : List Interpretation) (L : Link) (
       intro s
       simp only [LamSrc.capApps, bodies_interps, ih, h0]
   funext s
-  simp only [LamSrc.captured, lifts_interps, h]
+  simp only [LamSrc.captured, termLifts_interps, h]
   rfl
 
 theorem capClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -979,7 +1009,7 @@ theorem capClauses_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h : refCaps { R with interps := is } r L = refCaps R r L := by
     funext ok n
     have h1 : letSrc? { R with interps := is } L = letSrc? R L := by funext D Γ n; cases n <;> rfl
-    simp only [refCaps, h1, srcOk2, srcOkB_interps, withRefs_interps, captured_interps, lifts_interps]
+    simp only [refCaps, h1, srcOk2, srcOkB_interps, withRefs_interps, captured_interps, termLifts_interps]
     rfl
   have h2 : ∀ s : LamSrc, s.etas { R with interps := is } L = s.etas R L := fun s => by
     simp only [LamSrc.etas, bodies_interps]
@@ -993,7 +1023,7 @@ theorem captured_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     (ha : (L'.sig R).apps = (L.sig R).apps) (he : (L'.sig R).eqSorts = (L.sig R).eqSorts)
     (hq : (L'.sig R).clSorts = (L.sig R).clSorts) (hu : (L'.sig R).funs = (L.sig R).funs)
     (hi : L'.callInsts = L.callInsts) (hoo : L'.looseLets = L.looseLets) :
-    LamSrc.bodies R L' = LamSrc.bodies R L ∧ LamSrc.lifts R L' = LamSrc.lifts R L ∧
+    LamSrc.bodies R L' = LamSrc.bodies R L ∧ LamSrc.termLifts R L' = LamSrc.termLifts R L ∧
       LamSrc.captured R L' = LamSrc.captured R L := by
   have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
     funext Ts
@@ -1005,9 +1035,9 @@ theorem captured_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     simp only [LamSrc.typedB, LamSrc.ctx, h4]
   have ho : ∀ t s Ts U c, Template.ok t R L' s Ts U c = Template.ok t R L s Ts U c := fun t s Ts U c => by
     simp only [Template.ok, hc]
-  have hl : LamSrc.lifts R L' = LamSrc.lifts R L := by
+  have hl : LamSrc.termLifts R L' = LamSrc.termLifts R L := by
     funext s
-    simp only [LamSrc.lifts, hb, h5, ho]
+    simp only [LamSrc.termLifts, LamSrc.lifts, hb, h5, ho, nestLifts_congr h1 h2 h3 h4 h5]
   have hk : capKTy R L' = capKTy R L := by
     funext k
     simp only [capKTy, h4]
@@ -1068,7 +1098,7 @@ theorem lamNames_caps [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact h
   have H : CapHyps O R L G (linkProgram R r L0) (dataOf r) (sigsR r) M :=
     ⟨hO, hTW, decides hO hRsp hTW.toAnswered _, hR, hty, hw, hS, hP, hL.apps, hB, hL.sim.eqk, hcalls⟩
-  obtain ⟨hB, hLi, hC⟩ : LamSrc.bodies R L = LamSrc.bodies R L0 ∧ LamSrc.lifts R L = LamSrc.lifts R L0 ∧
+  obtain ⟨hB, hLi, hC⟩ : LamSrc.bodies R L = LamSrc.bodies R L0 ∧ LamSrc.termLifts R L = LamSrc.termLifts R L0 ∧
       LamSrc.captured R L = LamSrc.captured R L0 := by
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> refine captured_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> rfl
   obtain ⟨hAT, hJF, hDT, hLS⟩ : L.appTy R = L0.appTy R ∧ L.jfTy = L0.jfTy ∧ L.dTy R = L0.dTy R ∧
@@ -1104,7 +1134,7 @@ theorem lamNames_caps [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     · rcases List.mem_cons.mp hq with rfl | hq
       · exact hc0
       · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
-        exact LamSrc.lifts_coded hO hTW hS.data hty hw hc0 (hLi ▸ hp)
+        exact (LamSrc.termLifts_coded hO hTW hR hS.data hty hw hc0 (hLi ▸ hp)).1
     · exact LamSrc.captured_coded H hc0 (hC ▸ hq) hc
   intro ok n1 hn1 hg1 q1 hq1 hc1
   have k1 := key ok n1 hn1 hg1 q1 hq1 hc1

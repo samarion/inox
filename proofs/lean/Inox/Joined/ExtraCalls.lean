@@ -146,14 +146,14 @@ of the values of the variables and of the quotients. -/
 theorem Link.withCalls_same {R : InputRead} {r r' : TermSteps} {L L' : Link}
     {all : Bool} (h : L.withCalls R r all = some (r', L')) :
     (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧ L'.dw = L.dw ∧
-      L'.parts = L.parts ∧ L'.outer = L.outer := by
+      L'.parts = L.parts ∧ L'.outer = L.outer ∧ L'.lets = L.lets := by
   unfold Link.withCalls at h
   dsimp only at h
   split at h
   · cases h
   · obtain ⟨_, -, h⟩ := Option.map_eq_some_iff.mp h
     cases h
-    exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+    exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl⟩
 
 /-- The equivalences of the quotients of the certificate that its steps call and that neither its query nor its
 equations mention, with their sorts: the solver compares two values of a quotient by a call that it needn't

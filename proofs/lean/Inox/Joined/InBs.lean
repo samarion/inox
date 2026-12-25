@@ -409,6 +409,12 @@ theorem unintsCheck_inBs : unintsCheck R r (L.withInBs bs) = unintsCheck R r L :
   simp only [unintsCheck, hg]
   rfl
 
+theorem letDefOk_inBs [ByResults] : letDefOk R r (L.withInBs bs) = letDefOk R r L := by
+  funext q'
+  unfold letDefOk
+  simp only [ctx_inBs, sideLowE_inBs]
+  rfl
+
 theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
   funext D c T' T
   unfold Link.tdFnOk
@@ -421,7 +427,7 @@ theorem linkCheckAt_inBs [ByResults] : linkCheckAt R r (L.withInBs bs) = linkChe
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, droppedOk_inBs, typFnsCheck_inBs,
     truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
-    unintsCheck_inBs, tdFnOk_inBs, pqOk_inBs, keptPairs_inBs, sortPairs_inBs, ω_inBs, wits_inBs, qdOf_inBs,
+    unintsCheck_inBs, tdFnOk_inBs, pqOk_inBs, letDefOk_inBs, keptPairs_inBs, sortPairs_inBs, ω_inBs, wits_inBs, qdOf_inBs,
     lowM_inBs, lamSub_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl

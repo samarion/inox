@@ -322,14 +322,20 @@ theorem inputSolution_nameLam (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
     rw [List.mem_singleton.mp hm, (h3 _ hq0).2] at hz; cases hz
   exact (lookup_append_fresh hbs (lookup_zipBinds_not hzx)).symm
 
-theorem namedCheck_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
-    namedCheck { R with interps := is } d = namedCheck R d := by
+theorem namedTyOk_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
+    namedTyOk { R with interps := is } d = namedTyOk R d := by
   have h : namedHead { R with interps := is } d = namedHead R d := by
     have h1 : appTy { R with interps := is } = appTy R := by funext T; cases T <;> rfl
     simp only [namedHead, h1, contractVals_interps, contractTys_interps, lamHead_interps]
     rfl
-  unfold namedCheck namedTyOk
+  unfold namedTyOk
   rw [h]
+  rfl
+
+theorem namedCheck_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
+    namedCheck { R with interps := is } d = namedCheck R d := by
+  unfold namedCheck
+  rw [namedTyOk_interps]
   rfl
 
 theorem namedsCheck_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (R : InputRead),

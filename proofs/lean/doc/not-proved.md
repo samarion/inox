@@ -146,8 +146,11 @@ asked is not proved.
   applications in the bodies are fine where a constraint has evaluated them. The fact isn't covered for other
   functions whose bodies may fail, such as those that call a function of the program at their own parameter.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
-  such lets are linked where the let is of a type that the program compares, and isn't around a quantifier. Lets of
-  function values, those around quantifiers, and those that lambdas inside of other lambdas capture are not.
+  such lets are linked where the let is of a type that the program compares, or of a type of functions. Lets of
+  other types with functions, such as tuples of functions, aren't. Where functions are total, a let of a function
+  value is linked where the types of the variables say that the value is a total function, as those of the
+  application of a variable do, or where it is a lambda whose body always has a value; a conditional between two
+  lambdas is neither.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

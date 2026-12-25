@@ -303,6 +303,45 @@ theorem sideLowE_read {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted
           hS.codeLeaf hO hTW (fun _ _ => rfl) h hv) hq h1)
     · subst ha; simp [sideKind] at hk
 
+/-- What the query says of a variable of a let that holds a function value (`letDefOk`) holds at the values that the
+link gives the variables of the query, where the variable of the input has the value that the let binds. -/
+theorem letDefOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} {Pq : Program}
+    {bs bs' : List Binding} (hS : SideRead cd O R r L Pq bs bs')
+    (hlets : ∀ p ∈ L.lets, LetAt O R.program bs p) {q' : Expr} (h : letDefOk R r L q' = true) :
+    ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m (.Env [] bs') q' =
+      .Ok (.BoolV true) := by
+  unfold letDefOk at h
+  split at h
+  swap
+  · cases h
+  next a b =>
+  obtain ⟨⟨x, e⟩, hm, h⟩ := List.any_eq_true.mp h
+  dsimp only at h
+  split at h
+  swap
+  · cases h
+  next g _ =>
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨n, v, hx, he⟩ := hlets _ hm
+  have key : ∀ {e e' : Expr}, sideLowE R r L g (.code g) e e' = true →
+      feval noGraph O R.program n (.Env [] bs) e = .Ok v → ∃ m : Int, ∀ m', m ≤ m' →
+        feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m' (.Env [] bs') e' =
+          .Ok (.IntV (cd (L.dTy R g) v)) := by
+    intro e e' hl hv
+    obtain ⟨m, v', h1, h2, h3, h4, h5⟩ := sideLowE_read (a := false) (n := 0) hO hTW hCC hS hl hv
+    have hc : ∃ ps b e, v = .ClosureV ps b e := by
+      cases h2 with
+      | code hc => obtain ⟨T, -, hP, -⟩ := hc; exact funPlain_closure hP
+    rw [vk_side_code hCC hc h3 h4 h5] at h1
+    exact ⟨m, fun m' hm' => Inox.Bridge.val_le hO hm' h1⟩
+  obtain ⟨m1, h1⟩ := key h.1 (by simpa only [fevalA, env_vars] using hx)
+  obtain ⟨m2, h2⟩ := key h.2 he
+  refine ⟨max m1 m2, fun m hm => ?_⟩
+  simp only [fevalA, h1 m (le_trans (le_max_left _ _) hm), h2 m (le_trans (le_max_right _ _) hm)]
+  rw [hO.value_eq]
+  simp
+
 /-- A witness of `diffWitOk` is one at the values that the link gives the variables of the query,
 where those of the input are where the expressions of `Link.dw` differ. -/
 theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}

@@ -488,14 +488,17 @@ theorem no_solution_withParts [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hE
       KeepsAdmitted O { R with interps := is }.program →
       ∀ vs, InputRead.CallsTyped O { R with interps := is } L.outer
           (InputRead.bindsOf { R with interps := is } vs) →
+        (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ p ∈ L.lets,
+            LetAt O ({ R with interps := is } : InputRead).program (bs ++ cs) p) →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW hKA vs hcalls hsol
+  intro is hit hTW hKA vs hcalls hlets hsol
   obtain ⟨-, bs, hbs, -⟩ := id hsol
   obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW
     (by rw [partsCheck_interps]; exact hps) hsol hbs
   rw [addParts_interps] at h1 h2
   refine no_solution_withWits hO hRsp hEC (R := R.addParts ps) (L := L) hok
-    (hn.trans (addParts_len ps R)) hR h is ?_ ?_ ?_ _ (fun bs' hbs' cs' d hd => ?_) ?_ h1
+    (hn.trans (addParts_len ps R)) hR h is ?_ ?_ ?_ _ (fun bs' hbs' cs' d hd => ?_) ?_
+    (fun bs' hbs' cs' p hp => ?_) h1
   · rw [← addParts_interps]; exact interpsOk_addParts ps hit
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hTW
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hKA
@@ -510,6 +513,10 @@ theorem no_solution_withParts [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hE
     obtain ⟨e1, e2, e3⟩ := addParts_fields ps { R with interps := is }
     exact callsTyped_vars (addParts_same ps _).1 (addParts_same ps _).2.1 e1 e2 e3
       (addParts_take ps { R with interps := is } hn) hbs hcalls
+  · rw [h2] at hbs'
+    cases hbs'
+    rw [← addParts_interps, (addParts_same ps _).1, List.append_assoc]
+    exact hlets bs hbs _ p hp
 
 end
 

@@ -307,12 +307,16 @@ theorem partAt_vars {O : Oracle} {R R' : InputRead} (hP : R'.program = R.program
   unfold PartAt at h ⊢
   rw [hP, hc, hs]; exact h
 
+/-- At the values `bs` of the variables of the input, the variable `p.1` has the value of the expression `p.2`. -/
+def LetAt (O : Oracle) (P : Program) (bs : List Binding) (p : Id × Expr) : Prop :=
+  ∃ n v, lookup_var bs p.1 = .Ok v ∧ feval noGraph O P n (.Env [] bs) p.2 = .Ok v
+
 /-- The values `vs` of the variables of the input are as the link `L` says of the function values
-of `Link.dw` and of the parts of `Link.parts`, and the function values of the first `Link.outer` ones
+of `Link.dw`, of the variables of `Link.lets` and of the parts of `Link.parts`, and the function values of the first `Link.outer` ones
 have results of their types at all arguments, where functions are total (`InputRead.CallsTyped`). -/
 def WitFIn [ByResults] (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
   ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     (∀ p ∈ L.dw, DiffAt O R.program R.total bs p) ∧ (∀ d ∈ L.parts, PartAt O R bs d) ∧
-      R.CallsTyped O L.outer bs
+      R.CallsTyped O L.outer bs ∧ ∀ p ∈ L.lets, LetAt O R.program bs p
 
 end Inox.Joined

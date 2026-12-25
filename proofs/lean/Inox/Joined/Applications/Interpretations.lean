@@ -620,13 +620,49 @@ theorem typFnsCheck_interps (R : InputRead) (is : List Interpretation) (r : Term
   rw [lp_interps, show typFnOk { R with interps := is } L = typFnOk R L from rfl]
   rfl
 
+theorem opTyped_interps (R : InputRead) (is : List Interpretation) (L : Link)
+    (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr) (U : Ty) :
+    opTyped { R with interps := is } L Γ Δ a U = opTyped R L Γ Δ a U := by
+  unfold opTyped
+  rfl
+
+theorem perTy_interps (R : InputRead) (is : List Interpretation) (T : Ty) :
+    perTy { R with interps := is }.program T = perTy R.program T := by
+  rw [perTy_eq, perTy_eq]
+  rfl
+
+theorem codeShape_interps (R : InputRead) (is : List Interpretation) (L : Link)
+    (Γt : List (Id × Ty)) (T : Ty) :
+    codeShape { R with interps := is } L Γt T = codeShape R L Γt T := by
+  funext e
+  have h : codeLeaf { R with interps := is } L Γt T = codeLeaf R L Γt T := by
+    funext e
+    unfold codeLeaf witCodeOk
+    simp only [sig_interps, ctx_interps, opTyped_interps, perTy_interps]
+    rfl
+  unfold codeShape
+  rw [h]
+
+theorem sideLowE_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    sideLowE { R with interps := is } r L = sideLowE R r L := by
+  funext h k e e'
+  unfold sideLowE sideLow
+  simp only [sig_interps, ctx_interps, codeShape_interps]
+  rfl
+
+theorem letDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    letDefOk { R with interps := is } r L = letDefOk R r L := by
+  funext q'
+  unfold letDefOk
+  simp only [ctx_interps, sideLowE_interps]
+
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, keptPairs_interps, lp_interps,
     fb_interps, finals_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps, droppedOk_interps,
-    lowerOk_interps, lowerOkW_interps, plowOk_interps, pqOk_interps, lowM_interps, truthDefOk_interps,
+    lowerOk_interps, lowerOkW_interps, plowOk_interps, pqOk_interps, letDefOk_interps, lowM_interps, truthDefOk_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, wits_interps, sorted_interps, qdOf_interps,
     typFnsCheck_interps]
   repeat' refine congrArg₂ Bool.and ?_ ?_
@@ -656,36 +692,6 @@ theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     linkAlts { R with interps := is } r L V = linkAlts R r L V := by
   unfold linkAlts
   rw [lowAlts_interps]
-  rfl
-
-theorem opTyped_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr) (U : Ty) :
-    opTyped { R with interps := is } L Γ Δ a U = opTyped R L Γ Δ a U := by
-  unfold opTyped
-  rfl
-
-theorem perTy_interps (R : InputRead) (is : List Interpretation) (T : Ty) :
-    perTy { R with interps := is }.program T = perTy R.program T := by
-  rw [perTy_eq, perTy_eq]
-  rfl
-
-theorem codeShape_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (Γt : List (Id × Ty)) (T : Ty) :
-    codeShape { R with interps := is } L Γt T = codeShape R L Γt T := by
-  funext e
-  have h : codeLeaf { R with interps := is } L Γt T = codeLeaf R L Γt T := by
-    funext e
-    unfold codeLeaf witCodeOk
-    simp only [sig_interps, ctx_interps, opTyped_interps, perTy_interps]
-    rfl
-  unfold codeShape
-  rw [h]
-
-theorem sideLowE_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    sideLowE { R with interps := is } r L = sideLowE R r L := by
-  funext h k e e'
-  unfold sideLowE sideLow
-  simp only [sig_interps, ctx_interps, codeShape_interps]
   rfl
 
 theorem injTy_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
