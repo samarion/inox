@@ -830,7 +830,7 @@ capture variables of `capPlain` types and function values of the input only (`Li
 `Link.lf` variables of `Link.capQ`. Both are lambdas of the input that the query may name by codes
 (`InputRead.codes`), with dispatchers of the variables or that the certificate states, whose function
 values have their types. Their other names (`Link.lr`) are such lambdas up to the names of the
-variables that they bind (`lrCheck`). The link names no lambdas by closures. -/
+variables that they bind, or once simplified (`lrCheck`). The link names no lambdas by closures. -/
 def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lc.all (fun p => lcCheck R r L p && L.capsPlain R r p.1 &&
     (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) &&

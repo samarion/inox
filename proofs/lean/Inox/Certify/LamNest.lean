@@ -503,7 +503,7 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U))
-    {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : NestTemplate}
+    {c : Expr} (hc : c ∈ sameBodies R (s.tys R L Ts) (s.facts R L Ts) s.ps s.b) {t : NestTemplate}
     (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
   simp only [NestTemplate.ok, Bool.and_eq_true] at ht
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, hcp⟩, hts⟩, hsk⟩, hU⟩, hhc⟩, hfv⟩, hxs⟩, htc⟩, hn⟩ := ht
@@ -595,7 +595,8 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
     next xs hxs' =>
     rw [List.all_eq_true] at hxs
     have hpe := lamPairsOf_eq hxs'
-    refine csame_of_evals hO hTW hU hc hpe (V1 := V) hs1 m1.1
+    refine csame_of_evals hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) hU hc hpe (V1 := V) hs1 m1.1
+      (fun ys hys bx hbx => LamSrc.ctxH ok1 hws hys hbx)
       (fun ys hys bx hbx => LamSrc.factsH ok1 hws hys hbx) (fun x y hm => ?_) fun W hW ys bx hbx n => ?_
     · have h := hxs _ hm
       dsimp only at h
@@ -710,7 +711,7 @@ theorem nestRefs_interps (R : InputRead) (is : List Interpretation) (L : Link) (
     nestRefs { R with interps := is } L D = nestRefs R L D := by
   have h : ∀ (s : LamSrc) (Ts : List Ty),
       s.bodies { R with interps := is } L Ts = s.bodies R L Ts := fun s Ts => by
-    simp only [LamSrc.bodies, sameBodies_interps, facts_interps]
+    simp only [LamSrc.bodies, sameBodies_interps, facts_interps, tys_interps]
   have hl : ∀ s : LamSrc, s.nestLifts { R with interps := is } L = s.nestLifts R L := fun s => by
     simp only [LamSrc.nestLifts, h]
     rfl

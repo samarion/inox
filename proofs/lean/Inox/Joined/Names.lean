@@ -3649,14 +3649,6 @@ theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : 
   reads f s := by simp only [Link.sig, h]
   selReads f s := by simp only [Link.sig, h]
 
-/-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
-and captures the variables of `Link.la`, as that of the constant does. -/
-def lrNamed (L : Link) : Id × List Param × Expr → Bool
-  | (c, ps, b) => match L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c) with
-    | some (ps0, b0, _) => Inox.Alpha.lamAlpha ps b ps0 b0 &&
-      ((L.la.lookup c).getD []).all fun p => occurs_free p.1 (.Lambda ps0 b0)
-    | none => false
-
 /-- The applications that `Link.sig` lowers to calls of a graph `g` that is none of `Link.na`. -/
 theorem sig_apps {L : Link} {R : InputRead} {g : Id} (h : L.na.contains g = false) :
     (L.sig R).apps g = (L.appTy R g).bind fun T =>
@@ -3884,11 +3876,13 @@ def Link.innerTy (L : Link) (R : InputRead) (T' T : Ty) : Bool :=
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
 have function values inside, type-checked closures (`InputRead.clTy`) of the functions that the link
 types (`Link.innerTy`), and those of dependent tuples. Where the classes go by results (`Link.qt`), the
-types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
+types are ones whose values are of the classes: without function values inside, of `toldTy`, or whose function
+values inside Inox types (`Link.kfIn`, `InputRead.innerOk`). -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
       foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T ||
+      L.kfIn R && R.innerOk T && perTy (defsProg R.funs R.ctors R.sorts) (erase T))
   then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the

@@ -1257,10 +1257,6 @@ theorem lamWfC_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   · next U hU => rw [hU, (ebeq_iff_r (erase_erase T)).mp h]
   · cases h
 
-/-- The types that the body of the lambda `c` gives the variables `as` that it captures. -/
-def Link.laCtx (L : Link) (R : InputRead) (c : Id) (as : List (Id × Id)) : List (Id × Ty) :=
-  as.map fun p => (p.1, (L.laTy R c p.1).getD .IntegerType)
-
 theorem laVal_none {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
     {bs : List Binding} {AW : List (Id × Value)} {p : Id × Id} (h : L.ψ.lookup p.1 = none)
     (hp : L.pre p.2 = none) (hT : ∀ T, (L.wkeys R).lookup p.2 = some T → T = .IntegerType) :
@@ -1469,26 +1465,36 @@ theorem lamTOk_of_lf {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
   exact ⟨fun p hp => laW_of_laTy (hψ p hp), hnd, hds, Ts, U, hT, hwf⟩
 
 /-- A lambda of `Link.lr`: it is as `lrNamed` says, and it type checks at the type of the dispatcher
-of its constant, as the lambda of the constant does. The constant has no lets around its lambda. -/
+of its constant, as the lambda of the constant does, whose results are of a type that `resOkB` takes where
+the two are the same only once simplified. The constant has no lets around its lambda. -/
 def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
   | (c, ps, b) =>
     let as := (L.la.lookup c).getD []
-    lrNamed L (c, ps, b) && (L.ld.lookup c).isNone &&
-    match (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)).bind fun q => L.appTy R q.2.2 with
-    | some (.FunctionType Ts U) => lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
+    let q0 := L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)
+    lrNamed R L (c, ps, b) && (L.ld.lookup c).isNone &&
+    match q0.bind fun q => L.appTy R q.2.2 with
+    | some (.FunctionType Ts U) =>
+      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R Ts U) &&
+        lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 
 theorem lrCheck_spec {R : InputRead} {L : Link} {c h : Id} {ps ps0 : List Param} {b b0 : Expr}
     (hc : lrCheck R L (c, ps, b) = true)
     (hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, h)) :
-    L.ld.lookup c = none ∧ Inox.Alpha.lamAlpha ps b ps0 b0 = true ∧
-      ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
-        LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
-  simp only [lrCheck, lrNamed, hl, Option.bind_some, Bool.and_eq_true,
+    L.ld.lookup c = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
+      LamAlike R (L.laCtx R c ((L.la.lookup c).getD [])) Ts U (ps, b) (ps0, b0) ∧
+      LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
+  simp only [lrCheck, lrNamed, hl, Option.bind_some, Option.any_some, Bool.and_eq_true,
     Option.isNone_iff_eq_none] at hc
   obtain ⟨⟨⟨ha, -⟩, hld⟩, hty⟩ := hc
   split at hty
-  · next Ts U hT => exact ⟨hld, ha, Ts, U, hT, lamWfC_spec hty⟩
+  · next Ts U hT =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at hty
+    simp only [hT, Bool.or_eq_true] at ha
+    refine ⟨hld, Ts, U, hT, ?_, lamWfC_spec hty.2⟩
+    rcases hty.1 with h | h
+    · exact .inl h
+    · exact ha.imp_right fun ha => ⟨ha, h⟩
   · cases hty
 
 /-- The lambdas that the link names by constants (`Link.lm`, `Link.lc`), those that the certificate
@@ -1532,10 +1538,10 @@ theorem lfCheck_refs : lfCheck R r { L with ur := u, rf := f } = lfCheck R r L :
   funext p; unfold lfCheck; simp only [Link.laCtx, laTy_refs]; rfl
 
 theorem lrCheck_inBs : lrCheck R (L.withInBs bs) = lrCheck R L := by
-  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_inBs]; rfl
+  funext p; unfold lrCheck lrNamed; simp only [Link.laCtx, laTy_inBs]; rfl
 
 theorem lrCheck_refs : lrCheck R { L with ur := u, rf := f } = lrCheck R L := by
-  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_refs]; rfl
+  funext p; unfold lrCheck lrNamed; simp only [Link.laCtx, laTy_refs]; rfl
 
 end Refs
 

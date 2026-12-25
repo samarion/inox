@@ -330,7 +330,7 @@ theorem ot_parts : PartTypes P (OT P) where
     | adt hs _ _ _ => rw [perSorts_noEq (knSorts_per hs)] at hq; cases hq
 
 /-- The types of `knR` are of `OT`. -/
-theorem ot_of_knR : ∀ (T : Ty), KnR P T → OT P T
+theorem ot_of_knR : ∀ (T : Ty), KnR false P T → OT P T
   | .FunctionType _ _, _ => .tcv (by simp only [tcvTy, tcvTyC])
   | .TupleType Ts, h => by
     simp only [KnR, knR, knRs_iff] at h
@@ -345,9 +345,10 @@ theorem ot_of_knR : ∀ (T : Ty), KnR P T → OT P T
     rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, hv⟩
     · exact ot_of_kn _ h
     · exact .map (.tcv (keyTy_tcv hk)) (ot_of_knR V hv)
+  | .SetType _, h => ot_of_kn _ (kn_of_knR_set h)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .TypeParameter _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => ot_of_kn _ h
 termination_by T => sizeOf T
 
@@ -357,7 +358,7 @@ include hO hTW
 
 /-- The values that any answers that agree with determination give a type of `knR` are values of
 type-checked closures of it. -/
-theorem knR_open {T : Ty} (hT : KnR P T) : OpenTcv O P T := by
+theorem knR_open {T : Ty} (hT : KnR false P T) : OpenTcv O P T := by
   intro E v h
   have hE := knR_erase T hT
   have hok := ot_of_knR T hT
@@ -389,8 +390,8 @@ include hO hTW hP
 /-- Types of `knR` are of `SameTy` with any answers that agree with determination, where Inox gives
 the smaller types of `knR` exactly to the values of type-checked closures. -/
 theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty),
-    (∀ U, sizeOf U < sizeOf T → KnR P U → ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) →
-    KnR P T → SameTy (.admitted O P) (O.withAnswers qa) P T
+    (∀ U, sizeOf U < sizeOf T → KnR false P U → ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) →
+    KnR false P T → SameTy (.admitted O P) (O.withAnswers qa) P T
   | .FunctionType Ts U, hk, h => by
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
@@ -422,9 +423,11 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
       exact .of_step (.map hKfo (.inr (cmpTy_of_cmpK hc)) (by simp [FoTy, foTy, hnf])
         (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo hx hA.choose_spec κ)
         (sameTyR hqa V (fun W hW => hk W (by omega)) hv))
+  | .SetType _, _, h =>
+    sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) (kn_of_knR_set h)
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
-  | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h
+  | .TypeParameter _, _, h | .BagType _, _, h
   | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h | .RefinementType _ _ _, _, h =>
     sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
 
@@ -432,7 +435,7 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
 
 /-- Where functions are partial, Inox gives the types of `knR` exactly to the values of type-checked
 closures of them. -/
-theorem has_type_knR : ∀ (T : Ty), KnR P T →
+theorem has_type_knR : ∀ (T : Ty), KnR false P T →
     ∀ (E : List Binding) (v : Value), O.has_type P (.Env [] E) v T = true ↔ TCV O P T v
   | .FunctionType Ts U, h, E, v => by
     have hEr := knR_erase _ h
@@ -478,9 +481,10 @@ theorem has_type_knR : ∀ (T : Ty), KnR P T →
     rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, hv⟩
     · exact has_type_kn hO hTW hP _ h E v
     · exact tyIff_map hO hTW hk (fun E v => has_type_knR V hv E v) E v
+  | .SetType _, h, E, v => has_type_kn hO hTW hP _ (kn_of_knR_set h) E v
   | .IntegerType, h, E, v | .BooleanType, h, E, v | .UnitType, h, E, v | .CharType, h, E, v
   | .RealType, h, E, v | .StringType, h, E, v | .BVType _ _, h, E, v | .FPType _ _, h, E, v
-  | .RoundingModeType, h, E, v | .TypeParameter _, h, E, v | .SetType _, h, E, v
+  | .RoundingModeType, h, E, v | .TypeParameter _, h, E, v
   | .BagType _, h, E, v | .PropType, h, E, v
   | .PiType _ _, h, E, v | .SigmaType _ _, h, E, v | .RefinementType _ _ _, h, E, v =>
     has_type_kn hO hTW hP _ h E v
