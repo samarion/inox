@@ -185,7 +185,7 @@ theorem admL_of_sigmaTyped {tys : List TypeBinding} {B0 : Ty} :
     | cons c cs =>
       rcases List.mem_cons.1 hm with hm | hm
       · cases hm; exact ih v List.mem_cons_self env t he c h.1
-      · exact admL_of_sigmaTyped (by rw [env_types_bind, he]) h.2 cs
+      · exact admL_of_sigmaTyped (by rw [Inox.Simplified.env_types_bind, he]) h.2 cs
           (fun a ha => ih a (List.mem_cons_of_mem _ ha)) _ _ hm
   | _, [], [], _, h, _, _ | _, _ :: _ :: _, [], _, h, _, _
   | _, [], .Param _ _ :: _, _, h, _, _ => by simp [MaySigma] at h
@@ -207,7 +207,7 @@ theorem admL_of_paramsTyped {tenv : List TypeBinding} {σ : List (Id × Ty)} (ha
         have e := tyAgree_erase hag t
         rw [← e] at c ⊢
         exact ih v List.mem_cons_self env t he c h.1
-      · exact admL_of_paramsTyped hag (by rw [env_types_bind, he]) h.2 cs
+      · exact admL_of_paramsTyped hag (by rw [Inox.Simplified.env_types_bind, he]) h.2 cs
           (fun a ha => ih a (List.mem_cons_of_mem _ ha)) _ _ hm
   | _, [], _ :: _, _, h, _, _ | _, _ :: _, [], _, h, _, _ => by simp [MayParams] at h
 

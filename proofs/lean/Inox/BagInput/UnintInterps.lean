@@ -258,9 +258,10 @@ theorem interp_rel_guard (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
   rw [← hcb] at hlam'
   rw [← hk] at hlam'
   obtain ⟨-, -, -, hcmp⟩ := closureFit_nil_of hel (hfit.1 gt hgt) hO
-  have hpok : (param_types qs).all (paramTyOk C.sig) = true := by
+  have hpok : (param_types qs).all (K_of C).paramOk = true := by
     simp only [declared_type, Bool.and_eq_true, ← hqt] at hd
-    exact List.all_eq_true.2 fun t ht => paramTyOk_declared har t (declared_types_mem _ hd.1 _ ht)
+    exact List.all_eq_true.2 fun t ht => Bool.and_eq_true_iff.2
+      ⟨paramTyOk_declared har t (declared_types_mem _ hd.1 _ ht), keyOk_declared har t (declared_types_mem _ hd.1 _ ht)⟩
   have hr := lambda_closure_rel (O := O) (P := Re.program) (R := relAt O C R0 Re) (E := fun _ => veq O R0.program)
     hlam' (vars := []) (vars' := []) (tysAt_nil (C := C) hO C.names fun _ h => h) (fun hca => by
       have hks : kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types qs))) = kindsOf (K_of C) ts := by
@@ -734,8 +735,9 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   rw [e, setGuard_guardWrap _ hxl]
   have hkl : ks.length = ps.length := by
     rw [← pkinds_kind C _ _ hks1, kindsOf_length, hlen]
-  have hp := ((encodesCheck_sound hec).move (sigOf_extends hfa)).mono_te
-    (fun i T h => teOf_of_TeOf hel h) hq0 hl0
+  have hp := ((encodesCheck_sound hec).move (sigOf_extends fun _ _ _ _ hm => by rw [hfa] at hm; cases hm)).mono_te
+    (fun i T h => teOf_of_TeOf hel h)
+    (fun _ _ h => KTy.mono (fun _ _ h => ⟨teOf_of_TeOf hel h.1, h.2⟩) h) hq0 hl0
   exact encodes_guardSwap hpl hxl (map_lookup_zip hq hkl) hd0 hdx hy0 hy0x he (by rw [hxs]; exact hp)
 
 /-- The results of a function value of its type are of the type of its result at all arguments, where the
@@ -1055,8 +1057,9 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         have hel' : elemsOk C.plain = true := by
           simp only [coverCheck, Bool.and_eq_true] at h
           exact h.1.1.1.1.1.1.1.2
-        have hpe := ((encodesCheck_sound hec).move (sigOf_extends hfa)).mono_te
-          (fun i T h => teOf_of_TeOf hel' h) hq0 hl0'
+        have hpe := ((encodesCheck_sound hec).move (sigOf_extends fun _ _ _ _ hm => by rw [hfa] at hm; cases hm)).mono_te
+          (fun i T h => teOf_of_TeOf hel' h)
+          (fun _ _ h => KTy.mono (fun _ _ h => ⟨teOf_of_TeOf hel' h.1, h.2⟩) h) hq0 hl0'
         rw [← hxs] at hpe
         obtain ⟨hpp, -, hg0, hpt⟩ := guardTyped_spec hgt'
         rw [← hxs] at hpt

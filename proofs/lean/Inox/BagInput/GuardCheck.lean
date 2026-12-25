@@ -144,6 +144,7 @@ def fnFreeOf (R : InputRead) : List Id :=
 
 theorem fnFreeOf_sorts (R : InputRead) : plainSorts R.ctors (fnFreeOf R) = true := by
   unfold fnFreeOf
+  dsimp only
   split
   · assumption
   · simp [plainSorts]
@@ -152,6 +153,7 @@ theorem fnFreeOf_sorts (R : InputRead) : plainSorts R.ctors (fnFreeOf R) = true 
 theorem fnFreeOf_noEq {R : InputRead} {s : Id} (hs : s ∈ fnFreeOf R) :
     ∃ tps cs, ADTSort.Sort s tps cs none ∈ R.sorts := by
   unfold fnFreeOf at hs
+  dsimp only at hs
   split at hs
   · obtain ⟨⟨s', tps', cs', eq'⟩, hm, he⟩ := List.mem_filterMap.1 hs
     cases eq' with
@@ -362,7 +364,7 @@ theorem guardedBody_cases (C : Coverage) (R0 Re : InputRead) (f : Id) (qs : List
   · next T' hT' =>
     rcases guardedBodyAt_cases (guardCheck C R0 Re f) (resGuard R0 f) T' qs c b' with e | ⟨y, B', p', ps, y0, b, hc, hr, hs, e⟩
     · exact .inl e
-    · exact .inr ⟨T', y, B', p', ps, y0, b, hc, rfl, hr, hs, e⟩
+    · exact .inr ⟨T', y, B', p', ps, y0, b, hc, hT', hr, hs, e⟩
   · exact .inl rfl
 
 theorem guardedBody_of_not {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = false)

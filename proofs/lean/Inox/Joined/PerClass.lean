@@ -37,13 +37,13 @@ variable {O : Oracle} {P : Program}
 def TotalFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .TotalFunctions
 
-/-- The values of types of functions that Inox gives: the admitted ones, total where functions
-are, but for those of the types of `lo`. Only the types of `perTy` have any, whose parts are all types that
+/-- The values of types of functions that Inox gives: those of type-checked closures that the semantics
+admits or has opaque (`CloAsk`), total where functions are, but for those of the types of `lo`. Only the types of `perTy` have any, whose parts are all types that
 `PerT` tells the values of. -/
 def fnSpecL (lo : Ty → Bool) (O : Oracle) (P : Program) : FnSpec O P where
   tot T := TotalFns P ∧ lo T = false
-  adm T v := erase T = T ∧ perTy P T = true ∧ admitted O P T v = true ∧ TCV O P T v
-  tcv h := h.2.2.2
+  adm T v := erase T = T ∧ perTy P T = true ∧ TCV O P T v
+  tcv h := h.2.2
 
 /-- `fnSpecL` where the function values of all types are total if functions are: what the semantics
 types. -/

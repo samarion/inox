@@ -193,10 +193,10 @@ end
 theorem _root_.Inox.Encoded.FnsTyAt.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
-    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {N : Names} {Te : Nat → Ty → Prop}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {G : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop} {b : Bool} {t : Ty}
-    {k : Kind} (h : FnsTyAt S N Te ok G D b t k) : FnsTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te ok G D b t k := by
+    {k : Kind} (h : FnsTyAt S N Te ok G D b t k) : FnsTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te ok G D b t k := by
   induction h with
   | base h ho => exact .base (h.move hX) ho
   | sort h hb => exact .sort h hb
@@ -323,7 +323,8 @@ types of functions of a coverage does so, where each of these functions has an e
 checks. -/
 theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
-    (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P) (hky : KeysOk S)
+    (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
+    (hky : ∀ O' : Oracle, O'.Sound → KeyAt O' C.names S T0)
     {L : List LambdaEntry} (hT0 : ∀ i, erase (T0 i) = T0 i)
     (hfwd : ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type Ps (.Env [] []) f t = true →
       ∃ w f', equiv_value f w = true ∧ Encoded.Rel O P C.names R E T0 S k w f' ∧
@@ -344,7 +345,7 @@ theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (fun t k h => (C.fnKinds_sound hC h).1) hm he (fun hks => ?_)
     (fun b w k' hb hu => litKindAt_rel (fun i hi => hlit i ⟨_, _, _, hi ▸ hm⟩)
       (h3 _ _ _ _ rfl rfl) hb hu) (hfwd _ _ hm he)
-  have := argTy_resolved hO1 hT0 (hky.at hO1 C.names T0) hTy (hc hks)
+  have := argTy_resolved hO1 hT0 (hky _ hO1) hTy (hc hks)
   rw [hO1.resolve] at this
   simp only [erase, Ty.FunctionType.injEq] at this he
   rwa [he.1] at this

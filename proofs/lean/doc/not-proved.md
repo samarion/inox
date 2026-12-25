@@ -319,12 +319,33 @@ of the types that Inox gives by their parts (`knTy`, `knF`, `congTy`, `sameTy`),
 values hold functions (`knD`, `knR`, `sameTy`), at the keys of merged maps (`mergeKeyTy`,
 `mergeWide`), and at the parameters of the functions whose results may be sets of functions
 (`congruent_of_tcv`), and at the first-order leaves of the types whose functions are related
-by their results (`perTy`, `perTyIn`, `perG`, by `perFo`, `Inox/Joined/Per.lean`). Where a comparison only needs to have a value, `value_eq` is total on
+by their results (`perTy`, `perTyIn`, `perG`, by `perFo`, `Inox/Joined/Per.lean`; the typed
+relation splits on the same condition as `foI`, so `perFo` is only its computed form), at the
+arguments of lambdas that are rich by their type (`foArg`, `Inox/Joined/AlwaysValued.lean`, in
+`richArgs`, the lambdas of `LamTyped` and `LamRefs`), at the variables of the side conditions
+(`sideSame`, `Inox/Joined/SideTyping.lean`), at the reflexive guards `x == x` of the queries
+(`reflGuard`, `Inox/Joined/Foralls.lean`), at the leaves of the told and compared types of the
+ranks (`toldOk`, `cmpOk`, `Inox/Joined/RankTy.lean`), at the keys of maps that the guards of the
+quotients reach onto (`ontoTy`, `Inox/Joined/OntoTypes.lean`), and at the results of closures that
+Inox compares (`resLeaf`, `resOkB`). A lambda with an argument, or a told type, that holds a map
+over finite keys is no longer rich by its type, so its certificate needs the other checks.
+Where a comparison only needs to have a value, `value_eq` is total on
 first-order values without the check (`value_eq_ok_fo`, `Inox/Joined/FoTotal.lean`). The first-order
 kinds of the Lowered layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`) ask for
 `countless` keys at every map. So these layers also refuse maps over infinite datatypes such as
 lists, whose keys `keysInf` counts as infinite. Comparing the maps of finite keys key by key in
 normal forms only changes the definition of `foKeys`.
+
+Left open while the comparison of maps over finite keys is decided (`finite-key-map-compare`):
+the lowered map comparisons take `keysInf` of their key types on trust (`vkF_eqC2`,
+`vkF_eqC2_fv`, `map_parts_low`, and `eqC2_typed` of `Inox/TypedTerms/Compared.lean`), and the
+merge of the bag encoding takes on trust, at the keys of primitive and plain types
+(`KeyEq.cover` in `keyEq_key` and `keyEq_plain` of `Inox/BagInput/MergeTyped.lean`), that where the
+keys of two maps cover their type (`keys_cover`, where the semantics skips the defaults), every key
+is equal to one of theirs, and that the keys of two other maps that hold each of theirs cover it
+too. The merge itself is proved from these (`same_map_E`, `same_look_E`, `det_congruent_merge`).
+The first is a count of the values of the type (`ValueCount.typed_count`), which needs the sorts
+to have constructors; the second is that `keys_cover` grows with the classes of the keys.
 
 In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
 forms of their keys only where the type of their keys passes the check of the keys of maps

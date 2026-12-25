@@ -84,7 +84,7 @@ theorem plainFuns_sound {C : Coverage} (h : plainFuns C = true) {f : Id} {ks : L
 equality (`CSig.eqs`): `coverCheck_base_sigOf` takes none, as quotient certificates await the laws of
 the input that `Inox.Encoded.QuotPremises` states. -/
 def sigOfCheck (C : Coverage) : Bool :=
-  belowCheck C && scopesBelow C && atsOk C &&
+  belowCheck C && keysCovCheck C && scopesBelow C && atsOk C &&
     (C.sig.fns.all fun f => f.1.all fun p => decide (p.1 < top C)) && plainFuns C &&
     (C.fnKinds.all fun p => match p.2 with | .fn _ (.elem i) => decide (i < top C) | _ => true) &&
     C.sig.eqs.isEmpty
@@ -98,9 +98,13 @@ theorem sigOfCheck_sound (h : sigOfCheck C = true) :
       ∀ t ks i, (t, .fn ks (.elem i)) ∈ C.fnKinds → i < top C := by
   unfold sigOfCheck at h
   simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨hb, hf⟩, ha⟩, hn⟩, -⟩, hk⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hb, -⟩, hf⟩, ha⟩, hn⟩, -⟩, hk⟩, -⟩ := h
   simp only [List.all_eq_true, decide_eq_true_eq] at hn hk
   exact ⟨hb, hf, atsOk_sound ha, fun L k t t' hm => hn _ hm, fun t ks i hm => by simpa using hk _ hm⟩
+
+theorem sigOfCheck_keysCov (h : sigOfCheck C = true) : keysCovCheck C = true := by
+  simp only [sigOfCheck, Bool.and_eq_true] at h
+  exact h.1.1.1.1.1.1.2
 
 theorem sigOfCheck_plainFuns (h : sigOfCheck C = true) : plainFuns C = true := by
   simp only [sigOfCheck, Bool.and_eq_true] at h
@@ -287,7 +291,7 @@ theorem coverCheck_sigOf_fixed (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {
   obtain ⟨hbl, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hFs0, -⟩ := coverCheck_defs hO h
   have hFs := funsDefs_elemsAt hsb hFs0
-  exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hbl hFs hi⟩
+  exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hbl (sigOfCheck_keysCov hc) hFs hi⟩
 
 /-- What `coverCheck` and `sigOfCheck` give at `sigOf C`: the functions of the coverage at the elements
 `elemsAt C`, and `Base`. -/

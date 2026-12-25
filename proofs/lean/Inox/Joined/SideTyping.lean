@@ -74,7 +74,7 @@ def hasVal [ByResults] (R : InputRead) (c e : Expr) : Bool :=
 of values of one class (`sameB`), as where the classes go by results. -/
 def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
-    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
+    | some T => foArg R.ctors R.sorts (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
     | none => false) &&
   lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (sideCtx R e) e
 
@@ -185,7 +185,7 @@ theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   rw [hT0] at h1
   simp only [Bool.or_eq_true] at h1
   rcases h1 with h1 | h1
-  · exact (val_fo (P := R.program) (T := erase T0) h1 hv1).selfT
+  · exact (val_fo (P := R.program) (T := erase T0) (foArg_fo h1) (foArg_keys h1) hv1).selfT
   · obtain ⟨w, hw, ht⟩ := inTys_typed h hbs hT0
     rw [hl] at hw; cases hw
     have he : erase T0 = T0 := toldTy_erase (P := R.program) h1
