@@ -20,18 +20,18 @@ open Inox.Semantics Inox.Bags
 
 section Lists
 
-theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
+theorem length_erase_all_kk : ∀ ts : List Ty, (erase_all ts).length = ts.length
   | [] => rfl
-  | _ :: ts => by simp [erase_all, length_erase_all ts]
+  | _ :: ts => by simp [erase_all, length_erase_all_kk ts]
 
-theorem length_subst_types (sub : List Param) : ∀ ts : List Ty, (subst_types sub ts).length = ts.length
+theorem length_subst_types_kk (sub : List Param) : ∀ ts : List Ty, (subst_types sub ts).length = ts.length
   | [] => by simp [subst_types]
-  | _ :: ts => by simp [subst_types, length_subst_types sub ts]
+  | _ :: ts => by simp [subst_types, length_subst_types_kk sub ts]
 
-theorem isEmpty_erase_all (ts : List Ty) : (erase_all ts).isEmpty = ts.isEmpty := by
+theorem isEmpty_erase_all_kk (ts : List Ty) : (erase_all ts).isEmpty = ts.isEmpty := by
   cases ts <;> rfl
 
-theorem isEmpty_subst_types (sub : List Param) (ts : List Ty) :
+theorem isEmpty_subst_types_kk (sub : List Param) (ts : List Ty) :
     (subst_types sub ts).isEmpty = ts.isEmpty := by
   cases ts <;> simp [subst_types]
 
@@ -122,7 +122,7 @@ theorem keyOkK_erase : ∀ {t : Ty}, keyOkK K ar pk tp t = true → keyOkK K ar 
     simp only [keyOkKs_append, keyOkKs, Bool.and_true, Bool.and_eq_true]
     exact ⟨keyOkKP_erase h.1, keyOkK_erase h.2⟩
   | .ADTType s ts, h => by
-    simp only [keyOkK, erase, Bool.and_eq_true, length_erase_all, isEmpty_erase_all] at h ⊢
+    simp only [keyOkK, erase, Bool.and_eq_true, length_erase_all_kk, isEmpty_erase_all_kk] at h ⊢
     refine ⟨h.1, ?_⟩
     by_cases hg : K.gen s
     · simp only [hg, ↓reduceIte] at h ⊢; exact keyOkKs_erase h.2
@@ -172,7 +172,7 @@ theorem keyOkK_subst : ∀ {t : Ty}, keyOkK K ar pk tp t = true →
     simp only [keyOkKs_append, keyOkKs, Bool.and_true, Bool.and_eq_true]
     exact ⟨keyOkKP_subst h.1, keyOkK_subst h.2⟩
   | .ADTType s ts, h => by
-    simp only [keyOkK, subst_type, Bool.and_eq_true, length_subst_types, isEmpty_subst_types] at h ⊢
+    simp only [keyOkK, subst_type, Bool.and_eq_true, length_subst_types_kk, isEmpty_subst_types_kk] at h ⊢
     refine ⟨h.1, ?_⟩
     by_cases hg : K.gen s
     · simp only [hg, ↓reduceIte] at h ⊢; exact keyOkKs_subst h.2

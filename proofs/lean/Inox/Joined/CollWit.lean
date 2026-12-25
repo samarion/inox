@@ -436,7 +436,7 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
           ⟨(collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hE' (hes _ hab).1).2,
             (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF (hes _ hab).2).2⟩)
         (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF hd).2,
-      hasV_map_of' he he' hFA hFB (collKey_inf hE) hEA hEB (collPrim_any hF hd)
+      hasV_map_of' he he' hFA hFB (.inl (collKey_inf hE)) hEA hEB (collPrim_any hF hd)
         fun e hm => ⟨collPrim_any hE' (hes e hm).1, collPrim_any hF (hes e hm).2⟩,
       p, q, rfl, hE, hF, he, he', hd, hes, hn⟩
 
