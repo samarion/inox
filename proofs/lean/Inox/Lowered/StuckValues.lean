@@ -103,7 +103,7 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
     (fun _ _ _ h => by simp [LSig.vals] at h)
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.vals] at h,
       fun _ _ _ _ h => by simp [LSig.vals] at h⟩
-    hMerge (fun h => absurd rfl h) .zero (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+    hMerge (fun h => absurd rfl h) .zero (fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
     (fun _ _ _ _ _ _ _ h => by cases h)
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
