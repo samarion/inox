@@ -145,62 +145,60 @@ theorem gtOfU_insts (R : InputRead) (e : Expr) :
       split at hf <;> cases hf
 
 /-- The instances of the functions that `b` calls, those of uninterpreted functions included, at the types
-that the input declares: `InstsOf` accepts them. Where the classes go by results, only those of
-`lamGt`. -/
-def lamGtU [ByResults] (R : InputRead) (b : Expr) : List Inst :=
-  if ByResults.on then lamGt R b else (R.stepGt b).map tupInst
+that the input declares: `InstsOf` accepts them. -/
+def lamGtU (R : InputRead) (b : Expr) : List Inst := (R.stepGt b).map tupInst
 
-theorem lamGtU_of_on [ByResults] (on : ByResults.on) (R : InputRead) (b : Expr) :
-    lamGtU R b = lamGt R b := by simp [lamGtU, on]
+theorem instL_lamGtU {R : InputRead} {b : Expr} : instL (lamGtU R b) = R.stepGt b := by
+  rw [lamGtU, instL_surj]
 
-theorem instL_lamGtU [ByResults] {R : InputRead} {b : Expr} (off : ¬ByResults.on) :
-    instL (lamGtU R b) = R.stepGt b := by
-  unfold lamGtU
-  rw [ite_eq_right off, instL_surj]
-
-theorem instsOf_of_gtOkB {R : InputRead} {gt : List Inst} (h : gtOkB R.program gt gt = true) :
-    InstsOf R gt gt := fun i hi => by
-  have := instances_ok_mem (instances_ok_of_gtOkB h) i hi
-  cases i with
-  | Instance => exact this
-  | Interp =>
-    have h := List.all_eq_true.mp h _ hi
-    cases h
-
-theorem lamGtU_ok [ByResults] (R : InputRead) (b : Expr) : InstsOf R (lamGtU R b) (lamGtU R b) := by
-  unfold lamGtU
-  split
-  · unfold lamGt
-    dsimp only
-    split
-    · next h => exact instsOf_of_gtOkB h
-    · exact fun _ h => by cases h
-  · exact gtOfU_insts R b
+theorem lamGtU_ok (R : InputRead) (b : Expr) : InstsOf R (lamGtU R b) (lamGtU R b) := gtOfU_insts R b
 
 /-- Instances that a checker reads make, with those of the interpretations, a list that `instances-ok`
-accepts, in which they have the same types. A model whose interpretations are of the types of their
+accepts, in which they have the same types, and which has them all. A model whose interpretations are of the types of their
 functions has it (`instsOf_ok`). -/
 def InstsExt (R : InputRead) : Prop :=
   ∀ gt, InstsOf R gt gt →
-    ∃ gt', instances_ok R.program gt' gt' = true ∧ InstAgree (instL gt) (instL gt')
+    ∃ gt', instances_ok R.program gt' gt' = true ∧ InstAgree (instL gt) (instL gt') ∧ ∀ i ∈ gt, i ∈ gt'
+
+/-- The instances of `InstsOf` are among those that it is extended with. -/
+theorem InstsOf.inOk {R : InputRead} {gt gt' : List Inst} (h : InstsOf R gt gt)
+    (h' : instances_ok R.program gt' gt' = true) (hA : InstAgree (instL gt) (instL gt')) (hs : ∀ i ∈ gt, i ∈ gt') :
+    InstsIn R.program (instL gt) (instL gt') where
+  fns q hq g hg := by
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
+    cases i with
+    | Instance => exact instOk_of_instances_ok (h _ hi) _ (List.mem_singleton.mpr rfl)
+    | Interp => cases hg
+  ok := gtOk_of_instances_ok h'
+  sub q hq := by
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
+    exact List.mem_map_of_mem (hs i hi)
+  agree := hA
+
+/-- What the check knows of the functions of the input `R`, where the classes go by results (`keptFns_ok`): the
+uninterpreted ones whose interpretations are the same as themselves as functions, with the types of their
+parameters and results, which are those of types that the semantics gives exactly to the values of the classes
+(`toldTy`), and those whose function values needn't terminate, of `selfFn`; and the functions that have values
+by their contracts (`InputRead.keepsCalls`). -/
+def keptFns [ByResults] (R : InputRead) : KeptFns where
+  call := R.keepsCalls
+  unint f := match R.unintTys.find? fun p => decide (p.1 = f) with
+    | some (_, [], T) => match erase T with
+      | .FunctionType Ts U =>
+        if isArrow T && perTy (defsProg R.funs R.ctors R.sorts) (.FunctionType Ts U) &&
+            (toldTy ByResults.looses true true R.ctors R.sorts T ||
+              selfFn ByResults.looses R.ctors R.sorts (.FunctionType Ts U)) then some (Ts, U)
+        else none
+      | _ => none
+    | _ => none
 
 /-- An expression that type checks with the instances of `lamGtU` does so with instances that
-`instances-ok` accepts, which are those of `lamGt` where the classes go by results. They extend the others. -/
-theorem lamGtU_ext [ByResults] {R : InputRead} (hX : InstsExt R) (b : Expr) :
+`instances-ok` accepts. They extend the others. -/
+theorem lamGtU_ext {R : InputRead} (hX : InstsExt R) (b : Expr) :
     ∃ gt, instances_ok R.program gt gt = true ∧ InstAgree (instL (lamGtU R b)) (instL gt) ∧
-      (ByResults.on → gt = lamGt R b) := by
-  by_cases on : ByResults.on
-  · exact ⟨_, lamGt_ok R b, by rw [lamGtU_of_on on]; exact instAgree_refl _, fun _ => rfl⟩
-  · obtain ⟨gt, h1, h2⟩ := hX _ (lamGtU_ok R b)
-    exact ⟨gt, h1, h2, fun h => absurd h on⟩
-
-theorem tcE_lamGtU [ByResults] {R : InputRead} (hX : InstsExt R) {b e : Expr}
-    {cs : List Constructor} {ss : List ADTSort} {σ Γ : List (Id × Ty)} {T : Ty}
-    (h : tcE cs ss (instL (lamGtU R b)) σ Γ e = some T) :
-    ∃ gt, instances_ok R.program gt gt = true ∧ tcE cs ss (instL gt) σ Γ e = some T ∧
-      (ByResults.on → gt = lamGt R b) :=
-  let ⟨gt, h1, h2, h3⟩ := lamGtU_ext hX b
-  ⟨gt, h1, tcE_mono h2 _ _ _ h, h3⟩
+      InstsIn R.program (instL (lamGtU R b)) (instL gt) :=
+  let ⟨gt, h1, h2, h3⟩ := hX _ (lamGtU_ok R b)
+  ⟨gt, h1, h2, (lamGtU_ok R b).inOk h1 h2 h3⟩
 
 /-- The expression `e`, a lambda or lets around one, names only variables of `Γ`, and it type
 checks at `T` without refinements, with the instances of the functions that it
@@ -211,7 +209,8 @@ classes go by results, it has the same results in environments of values of one 
 def lamWfB [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
   lamClosedIn (Γ.map Prod.fst) [] e &&
     (!ByResults.on ||
-      sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e) &&
+      sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (keptFns R)
+        (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e) &&
     (match tcE R.ctors R.sorts (instL (lamGtU R e)) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e with
     | some U => ebeq U (erase T)
@@ -221,7 +220,7 @@ def lamWfB [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty
 
 /-- The instances that the steps of simplifications read are among some that Inox accepts. -/
 theorem stepGt_ext {R : InputRead} (hX : InstsExt R) (e : Expr) : GTSub R.program (R.stepGt e) := by
-  obtain ⟨gt', h1, h2⟩ := hX _ (gtOfU_insts R e)
+  obtain ⟨gt', h1, h2, -⟩ := hX _ (gtOfU_insts R e)
   rw [instL_surj] at h2
   exact ⟨_, gtOk_of_instances_ok h1, h2⟩
 

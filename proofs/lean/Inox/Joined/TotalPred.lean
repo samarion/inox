@@ -1000,7 +1000,7 @@ theorem lam_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmit
   obtain ⟨⟨⟨⟨hl, h1⟩, h2⟩, h3⟩, h4⟩ := hs
   rw [eval] at hm
   cases hm
-  refine hTW.detC _ _ (typed_lam_res hO hTW hv ?_ h1 he.1 he.2 h2 hU (fun qa hqa xs hxs _ => ?_) E)
+  refine hTW.detC _ _ (typed_lam_res hO hTW hv ?_ h1 he.1 he.2 h2 hU (fun qa hqa _ xs hxs _ _ => ?_) E)
   · by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)
     refine .inr (.inr (lambda_noAsmV (noAsm_mono (safe_le hO hTW hN) h3) _ fun x w hx hw => ?_))
@@ -1035,7 +1035,7 @@ theorem typeU_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitt
   | n + 1, σ, Γ, H, e, T, tys, vs, hag, hTys, h, hE, hH => by
     have ih := fun {σ Γ H e T tys vs} => typeU_ok hO hRsp hTW hit n (σ := σ) (Γ := Γ) (H := H) (e := e) (T := T) (tys := tys) (vs := vs)
     have ihH := fun {σ Γ H e T tys vs} => typeH_ok hO hRsp hTW hit n (σ := σ) (Γ := Γ) (H := H) (e := e) (T := T) (tys := tys) (vs := vs)
-    have ihl := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag hTys h hE hH
+    have ihs := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag hTys h hE hH
     have iha := fun {ps es} => argTysOk_vals hO (ps := ps) (es := es) (fun a T h => ih (e := a) (T := T) hag hTys h hE hH)
       fun a T h => ihH (e := a) (T := T) hag hTys h hE hH
     unfold typeU at h
@@ -1068,7 +1068,7 @@ theorem typeU_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitt
         split at h
         · next hc =>
           obtain ⟨hlen, hθ, hd⟩ := hc
-          obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
+          obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihs hAs
           obtain ⟨bs, hbs⟩ := bind_all_ok' (hlen.trans (tcvl_length hx))
           obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih (tyAgree_bind hag tparams tps) (tysOk_bind hθ
             (by rw [erase_all_erase_all]; exact tyAgree_map hag tps) hd) h (envT_bind (tcvl_erased hx he) hbs)
@@ -1095,7 +1095,7 @@ theorem typeU_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitt
           simp only at h
           split at h
           · next hn =>
-            obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
+            obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihs hAs
             obtain ⟨bs, hbs⟩ := bind_all_ok' (hn.1.trans (tcvl_length hx))
             obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hTW hag hTys h (envT_bind (tcvl_erased hx he) hbs)
             refine ⟨w, ⟨max m k, ?_⟩, hw⟩
@@ -1120,7 +1120,7 @@ theorem typeH_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitt
   | n + 1, σ, Γ, H, e, T, tys, vs, hag, hTys, h, hE, hH => by
     have ih := fun {σ Γ H e T tys vs} => typeU_ok hO hRsp hTW hit n (σ := σ) (Γ := Γ) (H := H) (e := e) (T := T) (tys := tys) (vs := vs)
     have ihH := fun {σ Γ H e T tys vs} => typeH_ok hO hRsp hTW hit n (σ := σ) (Γ := Γ) (H := H) (e := e) (T := T) (tys := tys) (vs := vs)
-    have ihl := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag hTys h hE hH
+    have ihs := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag hTys h hE hH
     have iha := fun {ps es} => argTysOk_vals hO (ps := ps) (es := es) (fun a T h => ih (e := a) (T := T) hag hTys h hE hH)
       fun a T h => ihH (e := a) (T := T) hag hTys h hE hH
     unfold typeH at h
@@ -1177,7 +1177,7 @@ theorem typeH_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitt
         split at h
         · next hc =>
           obtain ⟨hlen, hθ, hd⟩ := hc
-          obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
+          obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihs hAs
           obtain ⟨bs, hbs⟩ := bind_all_ok' (hlen.trans (tcvl_length hx))
           obtain ⟨w, ⟨k, hk⟩, hw⟩ := ihH (tyAgree_bind hag tparams tps) (tysOk_bind hθ
             (by rw [erase_all_erase_all]; exact tyAgree_map hag tps) hd) h (envT_bind (tcvl_erased hx he) hbs)

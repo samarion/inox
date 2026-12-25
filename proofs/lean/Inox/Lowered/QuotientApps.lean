@@ -48,13 +48,21 @@ def AppTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : 
   N k r' ∧ (∃ r, AppAt Gs O Ps S C Cd CT g ks j vs' r ∧ TVK S.cmap C CT k r r') ∧
     ∀ r, AppAt Gs O Ps S C Cd CT g ks j vs' r → VK S.cmap C k r r' CT
 
+/-- The application of a function value of the code `j` to values that are lowered to `vs'` gets stuck. -/
+def AppStuck (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (g : Id) (ks : List LK) (j : Int) (vs' : List Value) : Prop :=
+  ∃ w vs n, TakesCode CT C Cd g j w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
+    VKs S.cmap C ks vs vs' CT ∧ fapply Gs O Ps n w vs = .Stuck
+
+open Classical in
 /-- The function that a dispatcher of function values with arguments of the kinds `ks` and results of
 the kind `k` is, on the graph of the lowered program: the lowering of the results of the
-applications (`AppTo`), and nothing where there is none. -/
+applications (`AppTo`), and no value where there is none. It gets stuck only where an application does. -/
 noncomputable def appBy (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) (N : LK → Value → Prop) (g : Id) (ks : List LK) (k : LK) : List Value → Result Value
-  | .IntV j :: vs' => someOf (AppTo Gs O Ps S C Cd CT N g ks k j vs')
-  | _ => .Stuck
+  | .IntV j :: vs' => if AppStuck Gs O Ps S C Cd CT g ks j vs' then .Stuck else
+      answered (someOf (AppTo Gs O Ps S C Cd CT N g ks k j vs'))
+  | _ => .OutOfFuel
 
 /-- The graph that answers the dispatchers of `S` with the results of the applications, and the other
 functions as `G`. -/
@@ -100,7 +108,9 @@ theorem appBy_some {g : Id} {ks : List LK} {k : LK} {ws : List Value} {r' : Valu
   unfold appBy at h
   split at h
   · next j vs' =>
-    obtain ⟨h2, ⟨r, hr, ht⟩, h3⟩ := someOf_some h
+    split at h
+    · cases h
+    obtain ⟨h2, ⟨r, hr, ht⟩, h3⟩ := someOf_some (answered_ok h)
     exact ⟨h2, j, vs', r, rfl, hr, h3 r hr, r, hr, ht⟩
   · cases h
 
@@ -117,18 +127,33 @@ theorem appBy_ok (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k
     ⟨hn, ⟨r, ⟨w, vs, n, hw, hvs, hv, hr⟩, h2⟩, by
       rintro u ⟨w', us, m, hw', hus, hu, hr'⟩
       exact ((hA hg hw hw' hvs hus hv hu hr).2.2 m).2 u hr' _ h2.vk⟩
-  exact ⟨h1, u, h4 r ⟨w, vs, n, hw, hvs, hv, hr⟩, h3⟩
+  refine ⟨h1, u, h4 r ⟨w, vs, n, hw, hvs, hv, hr⟩, ?_⟩
+  rw [appBy, ite_eq_right, h3]
+  · rfl
+  · rintro ⟨w', us, m, hw', hus, hu, hr'⟩
+    exact ((hA hg hw hw' hvs hus hv hu hr).2.2 m).1 hr'
 
 /-- A call of a dispatcher gets stuck where the application does. -/
-theorem appBy_stuck (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k : LK}
-    (hg : S.apps g = some (ks, k)) {w : Value} {j : Int} (hw : TakesCode CT C Cd g j w)
+theorem appBy_stuck {g : Id} {ks : List LK} {k : LK} {w : Value} {j : Int} (hw : TakesCode CT C Cd g j w)
     {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hv : VKs S.cmap C ks vs vs' CT) {n : Int} (hr : fapply Gs O Ps n w vs = .Stuck) :
     appBy Gs O Ps S C Cd CT N g ks k (.IntV j :: vs') = .Stuck := by
-  rw [appBy]
-  refine someOf_stuck ?_
-  rintro - ⟨-, ⟨u, ⟨w', us, m, hw', hus, hu, hr'⟩, -⟩, -⟩
-  exact ((hA hg hw' hw hus hvs hu hv hr').2.2 n).1 hr
+  rw [appBy, ite_eq_left ⟨w, vs, n, hw, hvs, hv, hr⟩]
+
+/-- A dispatcher never gets stuck where the applications of its function values have results. -/
+theorem appBy_ns (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k : LK}
+    (hg : S.apps g = some (ks, k)) (h : ∀ j w, TakesCode CT C Cd g j w → ∀ vs,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ n r, fapply Gs O Ps n w vs = .Ok r) (ws : List Value) :
+    appBy Gs O Ps S C Cd CT N g ks k ws ≠ .Stuck := by
+  unfold appBy
+  split
+  · split
+    · next hs =>
+      obtain ⟨w, vs, n, hw, hvs, hv, hr⟩ := hs
+      obtain ⟨m, r, hm⟩ := h _ w hw vs hvs
+      exact fun _ => ((hA hg hw hw hvs hvs hv hv hm).2.2 n).1 hr
+    · exact answered_ns _
+  · simp
 
 /-- What the lowering asks of the applications (`hApp` of `lowers_eval`) holds of a graph that answers
 the dispatchers as `appsBy`. -/
@@ -144,14 +169,13 @@ theorem appsBy_apps (hA : AppsAgree Gs O Ps S C Cd CT N)
     ⟨h1, r', h2, _, hG g ks k hg, h3⟩
 
 /-- What the lowering asks of the applications that get stuck (`PartialOk`) holds of such a graph. -/
-theorem appsBy_stuck (hA : AppsAgree Gs O Ps S C Cd CT N)
-    (hG : ∀ g ks k, S.apps g = some (ks, k) → G g = some (appBy Gs O Ps S C Cd CT N g ks k)) :
+theorem appsBy_stuck (hG : ∀ g ks k, S.apps g = some (ks, k) → G g = some (appBy Gs O Ps S C Cd CT N g ks k)) :
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel, fapply Gs O Ps fuel w vs = .Stuck →
           ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Stuck :=
   fun g ks k hg _ hw _ B hj hB _ _ hvs hv _ hr =>
-    ⟨_, hG g ks k hg, appBy_stuck hA hg ⟨hw, B, hj, hB⟩ hvs hv hr⟩
+    ⟨_, hG g ks k hg, appBy_stuck ⟨hw, B, hj, hB⟩ hvs hv hr⟩
 
 /-! ## Function values with equal results -/
 

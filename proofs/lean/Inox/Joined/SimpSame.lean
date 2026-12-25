@@ -32,7 +32,7 @@ the program compares functions by their values (`ResOk`).
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
-open Inox.Semantics Inox.Simplified Inox.Bridge
+open Inox.Semantics Inox.Simplified Inox.Bridge Follow
 
 /-! ## The steps -/
 
@@ -55,10 +55,16 @@ def eqStep (R : InputRead) (Fs0 : List Fact) (e : Expr) (s : Step) : Expr :=
         revCheck R.ctors R.sorts s.rule Fs t s.result then some s.result else none)
     (fun _ _ _ => true) Fs0 s.pos e).getD e
 
+/-- `e` after the step `s`, if the result has the values of `e` and only these, where the variables have
+values of the types `Γ` and the facts `Fs0` hold. -/
+def bothStep (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (e : Expr) (s : Step) : Expr :=
+  (typedStep R.ctors R.sorts R.stepGt R.funs Γ e s).getD (eqStep R Fs0 e s)
+
 /-- The bodies that the steps of the simplifications of the input make of the body `b` of a lambda of
-the parameters `ps`, with the same results where the facts `Fs0` hold, `b` first. -/
-def sameBodies (R : InputRead) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
-  b :: simpBodies R (eqStep R Fs0) [] ps b
+the parameters `ps`, with the same results where its variables have values of the types `Γ` and the facts
+`Fs0` hold, `b` first. -/
+def sameBodies (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
+  b :: simpBodies R (bothStep R Γ Fs0) [] ps b
 
 section
 variable {O : Oracle}
@@ -129,15 +135,35 @@ theorem eqStep_equiv (hO : O.Sound) {As : Asm} (hA : Inox.FLocal.ALocal As) {R :
       · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩
       · exact Inox.Steps.stepCheck_refines hO hA
 
-theorem sameBodies_equiv (hO : O.Sound) {As : Asm} (hA : Inox.FLocal.ALocal As) {R : InputRead}
-    {Fs0 : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Fs0 ps b) :
-    Equiv (A := As) O R.program Fs0 b c := by
+theorem bothStep_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs : List Fact} (e : Expr) (s : Step) :
+    ValsTo O R.program Γ Fs e (bothStep R Γ Fs e s) ∧ ValsTo O R.program Γ Fs (bothStep R Γ Fs e s) e := by
+  unfold bothStep
+  cases h : typedStep R.ctors R.sorts R.stepGt R.funs Γ e s with
+  | some e' => exact typedStep_vals hO hG h
+  | none =>
+    have hq : ∀ (qa : Question → Bool) (env : Env), (∀ m : Int, ∀ f ∈ Fs, f.Holds (A := answerAsm qa R.program) O R.program m env) →
+        ∀ m, eval (O.withAnswers qa) R.program true m env e =
+          eval (O.withAnswers qa) R.program true m env (eqStep R Fs e s) := fun qa env hF m => by
+      rw [eval_withAnswers_eq, eval_withAnswers_eq]
+      exact eqStep_equiv hO (answerAsm_local qa) e s _ _ (hF m)
+    exact ⟨fun qa env _ hF m v hv => ⟨m, hq qa env hF m ▸ hv⟩, fun qa env _ hF m v hv => ⟨m, (hq qa env hF m).trans hv⟩⟩
+
+theorem ValsTo.trans {P : Program} {Γ : List (Id × Ty)} {Fs : List Fact} {a b c : Expr}
+    (h1 : ValsTo O P Γ Fs a b) (h2 : ValsTo O P Γ Fs b c) : ValsTo O P Γ Fs a c := fun qa env hH hF m v hv =>
+  let ⟨_, h⟩ := h1 qa env hH hF m v hv
+  h2 qa env hH hF _ v h
+
+theorem sameBodies_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Γ Fs ps b) :
+    ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
+  have rf : ∀ e, ValsTo O R.program Γ Fs e e ∧ ValsTo O R.program Γ Fs e e := fun e =>
+    ⟨fun _ _ _ _ m _ hv => ⟨m, hv⟩, fun _ _ _ _ m _ hv => ⟨m, hv⟩⟩
   rcases List.mem_cons.mp h with rfl | h
-  · exact fun _ _ _ => rfl
+  · exact rf _
   · obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
-    exact lamBodySteps_ind (Q := Equiv (A := As) O R.program Fs0)
-      (fun _ _ _ _ => rfl) (fun h1 h2 n env hF => (h1 n env hF).trans (h2 n env hF))
-      (eqStep_equiv hO hA) ss e b
+    exact lamBodySteps_ind (Q := fun a b => ValsTo O R.program Γ Fs a b ∧ ValsTo O R.program Γ Fs b a)
+      rf (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩) (bothStep_vals hO hG) ss e b
 
 end
 
@@ -152,42 +178,46 @@ theorem world_answers {P : Program} {W : Oracle} (h : World O P W) : ∃ qa, W =
   · exact ⟨O.answer, h⟩
   · exact ⟨qa, h⟩
 
-/-- The closures of a lambda and of the lambda of a body that the steps make of its body have the same
-results. -/
-theorem apply_sameBodies (hO : O.Sound) {R : InputRead} {Fs0 : List Fact} {ps : List Param}
-    {b c : Expr} (h : c ∈ sameBodies R Fs0 ps b) {vs : List Binding} {xs : List Value}
+/-- The closure of the lambda of a body that has the values of the body of another has the results of its
+closure. -/
+theorem apply_valsTo (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)} {Fs0 : List Fact} {ps : List Param}
+    {b c : Expr} (h : ValsTo O R.program Γ Fs0 b c) {vs : List Binding} {xs : List Value}
+    (hC : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → CtxH O R.program Γ (.Env [] (append_env bx vs)))
     (hE : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → ∀ (As : Asm) (m : Int), ∀ f ∈ Fs0,
       f.Holds (A := As) O R.program m (.Env [] (append_env bx vs)))
-    {W : Oracle} (hW : World O R.program W) (n : Int) :
-    apply W R.program true n (.ClosureV ps b (.Env [] vs)) xs =
-      apply W R.program true n (.ClosureV ps c (.Env [] vs)) xs := by
+    {W : Oracle} (hW : World O R.program W) {n : Int} {r : Value}
+    (hr : apply W R.program true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
+    ∃ m, apply W R.program true m (.ClosureV ps c (.Env [] vs)) xs = .Ok r := by
   obtain ⟨qa, rfl⟩ := world_answers hW
-  rw [apply, apply]
-  split
-  · rfl
-  · cases hb : bind_all (param_ids ps) xs with
-    | Ok bx =>
-      simp only [eval_withAnswers_eq]
-      exact sameBodies_equiv hO (answerAsm_local qa) h _ _ (hE bx hb _ _)
-    | _ => rfl
+  rw [apply] at hr
+  split at hr
+  · cases hr
+  next hn =>
+  cases hb : bind_all (param_ids ps) xs with
+  | Ok bx =>
+    simp only [hb] at hr
+    obtain ⟨k, hk⟩ := h qa _ (hC bx hb) (hE bx hb _) _ _ hr
+    refine ⟨max k 0 + 1, ?_⟩
+    rw [apply]
+    split
+    · omega
+    · simp only [hb]
+      exact ((evalOk_withAnswers (P := R.program) hO qa).eval (by omega) _ _).ok hk
+  | _ => simp only [hb] at hr; cases hr
 
-/-- Closures of two lambdas that match, in environments that give the variables that the match pairs
-equivalent values, or none, are equivalent. -/
-theorem clo_ev_pairs {ps ps' : List Param} {b b' : Expr} {xs : List IdPair}
-    (h : pair_expr [] [] [] (.Lambda ps b) (.Lambda ps' b') = some xs) {vs vs' : List Binding}
-    (hv : ∀ x y, IdPair.IdPair x y ∈ xs →
-      Inox.Equivalent.RR Inox.Equivalent.EV (lookup_var vs x) (lookup_var vs' y)) :
-    Inox.Equivalent.EV (.ClosureV ps b (.Env [] vs)) (.ClosureV ps' b' (.Env [] vs')) := by
-  refine Inox.Equivalent.ev_closure (pairs := xs) (by unfold pair_expr at h; exact h) ?_
-  rw [Inox.Equivalent.captures_iff]
-  intro x y hm
-  rw [Inox.Equivalent.lookup_eq]
-  have := hv x y hm
-  cases h1 : lookup_var vs x <;> cases h2 : lookup_var vs' y <;> rw [h1, h2] at this
-  case Ok.Ok => simpa [Inox.Equivalent.lk, Inox.Equivalent.RR] using this
-  case Stuck.Stuck => simp [Inox.Equivalent.lk]
-  case OutOfFuel.OutOfFuel => exact absurd h1 (Inox.Equivalent.lookup_not_oof _ _)
-  all_goals exact this.elim
+/-- The closures of a lambda and of the lambda of a body that the steps make of its body have the same
+results. -/
+theorem apply_sameBodies (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs0 : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Γ Fs0 ps b)
+    {vs : List Binding} {xs : List Value}
+    (hC : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → CtxH O R.program Γ (.Env [] (append_env bx vs)))
+    (hE : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → ∀ (As : Asm) (m : Int), ∀ f ∈ Fs0,
+      f.Holds (A := As) O R.program m (.Env [] (append_env bx vs)))
+    {W : Oracle} (hW : World O R.program W) (r : Value) :
+    (∃ n, apply W R.program true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) ↔
+      ∃ n, apply W R.program true n (.ClosureV ps c (.Env [] vs)) xs = .Ok r :=
+  have hv := sameBodies_vals (O := O) hO hG h
+  ⟨fun ⟨_, hr⟩ => apply_valsTo hO hv.1 hC hE hW hr, fun ⟨_, hr⟩ => apply_valsTo hO hv.2 hC hE hW hr⟩
 
 /-- Functions from `Ts` to `U` with equivalent results are of one class: `U` holds no function values, or
 the program compares functions by their values. -/
@@ -267,11 +297,17 @@ of the variables, are of one class, where the results are of a first-order type 
 the match pairs have equivalent values. -/
 theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {F1 F2 : List Fact} {ps1 ps2 : List Param}
-    {b1 b2 c1 c2 : Expr} (h1 : c1 ∈ sameBodies R F1 ps1 b1) (h2 : c2 ∈ sameBodies R F2 ps2 b2)
+    (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {Γ1 Γ2 : List (Id × Ty)} {F1 F2 : List Fact}
+    {ps1 ps2 : List Param} {b1 b2 c1 c2 : Expr} (h1 : c1 ∈ sameBodies R Γ1 F1 ps1 b1)
+    (h2 : c2 ∈ sameBodies R Γ2 F2 ps2 b2)
     {vs1 vs2 : List Binding}
     (f1 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps1 b1 (.Env [] vs1)))
     (f2 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps2 b2 (.Env [] vs2)))
+    (hC1 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps1) xs = .Ok bx →
+      CtxH O R.program Γ1 (.Env [] (append_env bx vs1)))
+    (hC2 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps2) xs = .Ok bx →
+      CtxH O R.program Γ2 (.Env [] (append_env bx vs2)))
     (hE1 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps1) xs = .Ok bx →
       ∀ (As : Asm) (m : Int), ∀ f ∈ F1, f.Holds (A := As) O R.program m (.Env [] (append_env bx vs1)))
     (hE2 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps2) xs = .Ok bx →
@@ -279,14 +315,16 @@ theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.progra
     (hev : Inox.Equivalent.EV (.ClosureV ps1 c1 (.Env [] vs1)) (.ClosureV ps2 c2 (.Env [] vs2))) :
     CSame O R.program (.FunctionType Ts U) (.ClosureV ps1 b1 (.Env [] vs1))
       (.ClosureV ps2 b2 (.Env [] vs2)) := by
+  have b1 := sameBodies_vals (O := O) hO hG h1
+  have b2 := sameBodies_vals (O := O) hO hG h2
   refine csame_of_ev_results hO hTW hU f1 f2.1 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
-  · rw [apply_sameBodies hO h1 (hE1 xs hx) w] at hr
-    refine ⟨n, ?_⟩
-    rw [apply_sameBodies hO h2 (hE2 xs hx) w]
-    exact apply_equiv hO hTW w hev hr
-  · rw [apply_sameBodies hO h2 (hE2 xs hx) w] at hr
-    refine ⟨n, ?_⟩
-    rw [apply_sameBodies hO h1 (hE1 xs hx) w]
-    exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+  · obtain ⟨_, hr⟩ := apply_valsTo hO b1.1 (hC1 xs hx) (hE1 xs hx) w hr
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w hev hr
+    obtain ⟨m, hr'⟩ := apply_valsTo hO b2.2 (hC2 xs hx) (hE2 xs hx) w hr'
+    exact ⟨m, r', hr', he⟩
+  · obtain ⟨_, hr⟩ := apply_valsTo hO b2.1 (hC2 xs hx) (hE2 xs hx) w hr
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+    obtain ⟨m, hr'⟩ := apply_valsTo hO b1.2 (hC1 xs hx) (hE1 xs hx) w hr'
+    exact ⟨m, r', hr', he⟩
 
 end Inox.Joined

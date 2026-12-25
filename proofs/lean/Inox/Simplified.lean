@@ -3563,6 +3563,10 @@ def geval : Nat → Expr → Option Value
     | .Plus a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_plus x y)
     | .Minus a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_minus x y)
     | .Times a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_times x y)
+    | .Division a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_div x y)
+    | .Remainder a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_rem x y)
+    | .Modulo a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (arith_mod x y)
+    | .UMinus a => (geval n a).bind fun x => okOf (arith_neg x)
     | .StringConcat a b =>
       (geval n a).bind fun
         | .StringV x => (geval n b).bind fun
@@ -3740,6 +3744,17 @@ theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
     · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
         simpa only [Option.bind_eq_some_iff] using h
       rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [fevalA, ih _ hx]; exact okOf_eq h
     · next a b =>
       obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
       split at h

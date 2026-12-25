@@ -76,7 +76,7 @@ def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
     | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
     | none => false) &&
-  lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (sideCtx R e) e
+  lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (keptFns R) (sideCtx R e) e
 
 /-- The expression `e` of the variables of the input has a value of the type `T`, that the classes
 of the codes speak of, where the condition `c` holds. -/
@@ -209,6 +209,14 @@ theorem inTys_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   rw [hP] at ht hh hTW ⊢
   exact has_of_total hO hTW ht hh
 
+/-- The semantics gives types of `Sh` exactly the values of type-checked closures, position by
+position. -/
+theorem have_types_sh (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty}
+    (hT : ∀ T ∈ Ts, Sh P T) (E : List Binding) (xs : List Value) :
+    O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
+  rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
+  exact forall₂_congr_mem fun v _ T hm => has_type_sh_tcv hO hTW (hT T hm) E v
+
 /-- The function values of `sideFuns` have values at every argument, where functions are total. -/
 theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
@@ -227,7 +235,7 @@ theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   cases hy
   replace hsh : ∀ T ∈ As, Sh R.program T := List.all_eq_true.mp hsh
   exact inTys_total hO hTW htot h hbs hT hw
-    ((have_types_told hO hTW (fun T h => by simp [Told, toldTy, hsh T h]) bs xs).2 (tcvl_sh hO hsh hx))
+    ((have_types_sh hO hTW hsh bs xs).2 (tcvl_sh hO hsh hx))
 
 /-- What `sideKnown` says holds in every solution of the input where the condition does. -/
 theorem sideKnown_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -287,8 +295,9 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   next U hU₀ =>
   simp only [Bool.and_eq_true] at ht
   obtain ⟨ht, hp⟩ := ht
-  obtain ⟨gt, hgt, hA, hgo⟩ := lamGtU_ext (instsOf_ok hO hTW) e
+  obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) e
   have hU := tcE_mono hA _ _ _ hU₀
+  have hL₀ := KeepsAdmitted.lamsOk_sub (O := O) hO hin.gt hp
   replace hp := lamsPure_mono (P := R.program) hA hU₀ hp
   rw [← Inox.Lowered.tyEq_eq _ _ _ ht]
   obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hv
@@ -309,10 +318,9 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   have hB' : CtxBound (sideCtx R e) bs (.Lambda [] e) := fun x hx =>
     hB x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
   have hE := sideCtx_same hO hTW (hR on).told h hbs hv hs
-  cases hgo on
   simp only [sideSame, Bool.and_eq_true] at hs
-  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hGT hU (KeepsAdmitted.lamsOk hO hGT hp) hs.2).nil hGT hU
+  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hU₀ hL₀ hs.2).nil hGT hU
     hB' hB' hE hm
   exact (csame_val hc).1.2 on
 
@@ -393,7 +401,7 @@ def lamValuedB (R : InputRead) (Γ : List (Id × Ty)) (F : List (Id × List Ty))
     (Ts : List Ty) : Bool :=
   (param_ids ps).length == Ts.length &&
     valuedIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) noRich 1000 false []
-      (F.filter fun p => !mem_id p.1 (param_ids ps)) ((param_ids ps).zip Ts ++ Γ) b
+      { funs := F.filter fun p => !mem_id p.1 (param_ids ps) } ((param_ids ps).zip Ts ++ Γ) b
 
 /-- A function value that Inox types has a value at every argument of the types of its parameters, where
 functions are total. -/
@@ -405,10 +413,7 @@ theorem typed_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := (have_types_told hO hTW (fun T h => by
-    have := hTs T h
-    simp only [shB] at this
-    simp [Told, toldTy, this]) E xs).2 hxs
+  have hh := (have_types_sh hO hTW hTs E xs).2 hxs
   rw [hP] at h hh hTW ⊢
   exact has_of_total hO hTW h hh
 
@@ -434,13 +439,13 @@ theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
   have hGT := stepGt_sub hO hTW (.Lambda ps b)
   obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO)
     (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs) hGT
-    rich_none _ _ (.inr rfl) tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
+    rich_none _ _ ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
     (lamsAt_body hO hGT hT hE hp hV hB) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hcs)
     (ctxV_bind (ctxV_trim hV _) (by rw [hTs]; exact hyt) hcs)
     (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
-    (funsV_bind (fun f As w hf hw xs hx => hF f As w hf (lookup_trim_ok hw).2 xs hx.weak) hcs
+    (knownV_funs (funsV_bind (fun f As w hf hw xs hx => hF f As w hf (lookup_trim_ok hw).2 xs hx.weak) hcs
       (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
-        simp [Inox.Canon.mem_id_iff.mpr hm] at hf) (fun h => by cases h)
+        simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) (fun h => by cases h)
   exact ⟨a, k, cs, hcs, hk⟩
 
 /-- The function value of `e`, of `sideTy` at `FunctionType Ts U`, has a value at every argument,

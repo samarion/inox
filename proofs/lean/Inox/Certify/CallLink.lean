@@ -36,12 +36,12 @@ def noAnswerB (R : InputRead) (L : Link) (g : Id) : Bool :=
   ((L.sig R).apps g).isNone && ((L.sig R).lams g).isNone && !L.cs.any (·.1 == g) &&
   !L.mg.any (fun m => m.h == g || m.c == g)
 
-/-- The function `g` of the query is a dispatcher of function values, whose results the graph of the link
+/-- The function `g` of the query is a dispatcher of function values, but not one of classes, whose results the graph of the link
 answers with lowerings of values of the input (`QuotBase.disp`): their quotient parts are their own classes,
 where the instances that are lowered to the same constructor are of the same quotient (`instsApart`, of
 all the instances of the link), and the constructor of each quotient of `qs` is of its datatype. -/
 def dispOwnB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (g : Id) : Bool :=
-  ((L.sig R).apps g).isSome && instsApart R L ((quotTab R L).map (·.2.2.1)) &&
+  ((L.sig R).apps g).isSome && !L.clsDisp R g && instsApart R L ((quotTab R L).map (·.2.2.1)) &&
     qs.all fun q => (findCtor (dataOf r) q.c).all (·.1.name == q.d)
 
 /-- Each function of the query is a class function of the quotients `qs`, or has results without quotient
@@ -274,10 +274,10 @@ theorem graphOwn_link (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
         · rw [linkGraph_none hQ hc] at hg
           cases hg
       · simp only [dispOwnB, Bool.and_eq_true, List.all_eq_true] at hc
-        obtain ⟨⟨hd, hap⟩, hqd⟩ := hc
+        obtain ⟨⟨⟨hd, hcd⟩, hap⟩, hqd⟩ := hc
         obtain ⟨⟨ks, k⟩, hks⟩ := Option.isSome_iff_exists.mp hd
         exact own_of_lowInst H (instsApart_of_all hap) hqs hqd _ v s.ret (Nat.lt_succ_self _)
-          (H.disp s.name ks k hks g hg vs v hv) ((call_ty' hO hty hS hP 1).1 s hs hp [] vs v hvs (hcall _))
+          (H.disp s.name ks k hks (by simpa using hcd) g hg vs v hv) ((call_ty' hO hty hS hP 1).1 s hs hp [] vs v hvs (hcall _))
   · intro s hs hcls
     obtain ⟨q, hq, hqg⟩ := List.any_eq_true.mp hcls
     have hqg : q.g = s.name := by simpa using hqg

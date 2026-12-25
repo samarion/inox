@@ -308,7 +308,7 @@ theorem qasmsC_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 
 /-- Where a call gives a value, so does the body of its function, in the context of its parameters
 with the terms of its arguments. -/
-theorem body_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem body_of_called [G.Reads] (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {e : Equation} (he : EqBody G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {c' : SmtTerm} (hpar : Called G O P D S M c')
     (hnv : ∀ t ∈ smtArgs c', noVarB t = true) (hhead : smtHead (lhsOf e) = smtHead c')
@@ -351,7 +351,7 @@ theorem qasms_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk
     (hhead : smtHead (lhsOf e) = smtHead c') (hparams : paramsB e.params (smtArgs c') = true) :
     ∀ a ∈ qasms D S K (sigOf e).params (bindParams e.params (smtArgs c')) (bodyOf e),
       a.Holds G O P D S M := by
-  obtain ⟨bs, n, v, hC, hv⟩ := body_of_called hO hty hS hP he hw hcalls hpar hnv hhead hparams
+  obtain ⟨bs, n, v, hC, hv⟩ := body_of_called hty hS hP he hw hcalls hpar hnv hhead hparams
   exact qasms_hold hO hty hS hP.data (fun m => call_ty' hO hty hS hP m) hw hK he.2.2.1 hC hv
 
 /-- `qasms_of_called`, for the quantifiers of `qasmsC`. -/
@@ -362,7 +362,7 @@ theorem qasmsC_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigO
     (hhead : smtHead (lhsOf e) = smtHead c') (hparams : paramsB e.params (smtArgs c') = true) :
     ∀ a ∈ qasmsC D S (sigOf e).params (bindParams e.params (smtArgs c')) (bodyOf e),
       (∃ g ∈ a.1, __smtx_model_eval M g = SmtValue.Boolean true) ∨ a.2.HoldsA G O P D S M := by
-  obtain ⟨bs, n, v, hC, hv⟩ := body_of_called hO hty hS hP he hw hcalls hpar hnv hhead hparams
+  obtain ⟨bs, n, v, hC, hv⟩ := body_of_called hty hS hP he hw hcalls hpar hnv hhead hparams
   exact qasmsC_hold hO hty hS hP.data (fun m => call_ty' hO hty hS hP m) he.2.2.1 hC hv
 
 end Sound

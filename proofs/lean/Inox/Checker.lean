@@ -667,6 +667,13 @@ def lambdasOf : Nat → Sexp → List Sexp
   | n + 1, .expr es => es.flatMap (lambdasOf n)
   | _, _ => []
 
+/-- The symbols of the lambdas of `e`, to the depth `n`. -/
+def lambdaAtoms : Nat → Sexp → List String
+  | 0, _ => []
+  | _ + 1, l@(.expr (.atom "lambda" :: _)) => atomsS l
+  | n + 1, .expr es => es.flatMap (lambdaAtoms n)
+  | _, _ => []
+
 /-- The symbols of the term `v` of a template that stand for lambdas of the source `e` that `v` is
 the value of, with these lambdas, to the depth `n`: `e` may be a lambda itself, or have lambdas in
 the arguments of its operations and calls, such as in the components of a tuple. The call of an
@@ -1501,12 +1508,21 @@ def check (certificate : Sexp) : Check Checked := do
     -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
     let absent := tables.absentDecls sourceDefinitions
       (Std.HashSet.ofList (lowered.toList.flatMap (·.atoms)))
+    -- the variables of the input that only lambdas of quantifiers capture, which the solver doesn't
+    -- use: only the script of the templates declares them
+    let capturable : Std.HashSet String :=
+      Std.HashSet.ofList (queryExpressions.flatMap (lambdaAtoms 1000))
+    let capturedDecls := templateScript.filter fun
+      | .expr [.atom "declare-fun", .atom x, .expr [], _] | .expr [.atom "declare-const", .atom x, _] =>
+        capturable.contains x && !declared.contains x &&
+          !typingParams.toList.any fun d => match d with | .expr (_ :: .atom y :: _) => y == x | _ => false
+      | _ => false
     pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
       script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent ++
-        missingDecls,
+        missingDecls ++ capturedDecls,
       applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,

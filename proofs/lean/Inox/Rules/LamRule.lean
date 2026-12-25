@@ -96,9 +96,9 @@ def lamAssumesAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
   noBinder ψ && (J.map (·.2)).any fun call =>
     match smtArgs call with
     | u :: us =>
-      decide (call = spine (q.head D) (u :: us)) && lamIsB p D S prem u q &&
+      decide (call = spine (q.head D) (u :: us)) &&
         assumesW D S (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) (p.under prem) ψ (bodyOf q.eq) &&
-        paramsB q.eq.params (q.code :: us) && reachedIn p J prem call
+        lamIsB p D S prem u q && paramsB q.eq.params (q.code :: us) && reachedIn p J prem call
     | [] => false
 
 /-- Under `prem`, the term `u` has the value of a value of the type `T`: any term of the sort of a
@@ -210,6 +210,55 @@ def lamUnfoldB' (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S :
       | some (lhs, rhs) => qs.any (lamUnfoldAtB p J D S prem lhs rhs)
       | none => false) ||
     qs.any (lamAssumesAtB p J D S prem conc)
+
+/-- `lamAssumesAtB`, where `K` is what `prem` makes known. -/
+def lamAssumesAtK (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+    (prem ψ : SmtTerm) (K : Thunk (List (SmtTerm × Bool))) (q : LamCode) : Bool :=
+  J.any fun j =>
+    match smtArgs j.2 with
+    | u :: us =>
+      decide (j.2 = spine (q.head D) (u :: us)) &&
+        assumesW D S (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) K.get ψ (bodyOf q.eq) &&
+        lamIsB p D S prem u q && paramsB q.eq.params (q.code :: us) && reachedIn p J prem j.2
+    | [] => false
+
+/-- `lamUnfoldB'`, which reads what the premise makes known once. -/
+def lamUnfoldOnce (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+    (qs : List LamCode) : Term → Bool :=
+  impB fun prem conc =>
+    (match unfoldConc conc with
+      | some (lhs, rhs) => qs.any (lamUnfoldAtB p J D S prem lhs rhs)
+      | none => false) ||
+    (noBinder conc &&
+      let K := Thunk.mk fun _ => p.under prem
+      qs.any (lamAssumesAtK p J D S prem conc K))
+
+@[csimp] theorem lamUnfoldB'_eq_once : @lamUnfoldB' = @lamUnfoldOnce := by
+  funext p J D S qs
+  unfold lamUnfoldB' lamUnfoldOnce
+  congr 1
+  funext prem conc
+  congr 1
+  have h : lamAssumesAtB p J D S prem conc = fun q =>
+      noBinder conc && lamAssumesAtK p J D S prem conc (Thunk.mk fun _ => p.under prem) q := by
+    funext q
+    unfold lamAssumesAtB lamAssumesAtK
+    rw [List.any_map]
+    rfl
+  simp only [h]
+  cases noBinder conc <;> simp
+
+/-- `Paths.assumed`, which reads what the guard makes known once. -/
+def assumedOnce (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : SmtTerm → Bool
+  | .imp g ψ =>
+    decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
+      let K := p.under g
+      J.any fun q => decide (known K q.1 = some true) && assumesBody D S p.eqs K ψ q.2
+  | _ => false
+
+@[csimp] theorem assumed_eq_once : @Paths.assumed = @assumedOnce := by
+  funext p D S J φ
+  cases φ <;> rfl
 
 /-- Evaluation doesn't get where `prem` holds: it goes through the body of a lambda of `qs` or of a
 function whose assumption `ψ`, such as that a divisor isn't zero, is false there. -/
@@ -525,7 +574,7 @@ theorem lamAssumesAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : 
   · cases h
   next u us _ =>
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨hcall, his⟩, has⟩, hpar⟩, hre⟩ := h
+  obtain ⟨⟨⟨⟨hcall, has⟩, his⟩, hpar⟩, hre⟩ := h
   obtain ⟨hg, ⟨c, C', xs, s, hh, hxs⟩, -, hu⟩ := lamIs_spec C.hty hD hctx hp his
   have hcalled := called_of_reachedIn C hctx hJ hp hre
   rw [hcall] at hcalled

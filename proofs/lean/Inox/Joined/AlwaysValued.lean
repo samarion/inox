@@ -44,7 +44,7 @@ takes, as `tcE` finds them.
 With `q`, it also applies any function value to arguments that are functions, or hold them, where
 `A` holds of the expressions of both: `Rich` says of `A` that such expressions have values that are
 rich at their types, whenever the values of their variables are, and that a rich function value has
-a value at rich arguments.
+a value at rich arguments, as the functions that `A` names do.
 -/
 
 namespace Inox.Joined
@@ -2037,8 +2037,16 @@ def richArgs (cs : List Constructor) (ss : List ADTSort) (A : List (Id × Ty) �
     (Γ : List (Id × Ty)) (As : List Ty) (es : List Expr) : Bool :=
   (As.zip es).all fun p => foTy ss (foSorts cs ss) p.1 || A Γ p.2
 
-/-- No expression. -/
-def noRich : List (Id × Ty) → List (Id × Ty) → Expr → Bool := fun _ _ _ => false
+/-- The expressions whose values are rich, given the types of the type parameters and of the variables, the
+uninterpreted functions without type parameters that have values at rich arguments, given their types, and the
+functions of the program that do, given the types of the type parameters, their type arguments and these types. -/
+structure RichOn where
+  expr : List (Id × Ty) → List (Id × Ty) → Expr → Bool
+  unint : Id → List Ty → Bool
+  call : List (Id × Ty) → Id → List Ty → List Ty → Bool
+
+/-- No expression, and no function. -/
+def noRich : RichOn := ⟨fun _ _ _ => false, fun _ _ => false, fun _ _ _ _ => false⟩
 
 /-- A type of function values. -/
 def arrowTy : Ty → Bool
@@ -2053,25 +2061,29 @@ def arrowArgs (A : List (Id × Ty) → Expr → Bool) (Γ : List (Id × Ty)) (As
 functions of `W`, instantiated at the types that it gives, have values at arguments of its types, of which the
 function values are of `A`. -/
 def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Callee × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
-    Nat → Bool → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → Expr → Bool
+    (GT : List (Callee × List Ty × List Ty × Ty)) (A : RichOn) :
+    Nat → Bool → List (Id × Ty) → Known → List (Id × Ty) → Expr → Bool
   | 0, _, _, _, _, _ => false
   | n + 1, q, σ, F, Γ, e =>
     let ty := tcE cs ss GT σ Γ
     let V := valuedIn W fs cs ss GT A n q σ F Γ
     let coll := fun a => collArg (foTy ss (foSorts cs ss)) (ty a)
-    match e with
+    F.hasVal e || match e with
     | .IntegerLiteral _ | .BooleanLiteral _ | .UnitLiteral | .CharLiteral _ | .StringLiteral _
     | .BVLiteral _ _ _ | .FPLiteral _ _ _ | .Lambda _ _ | .RoundNearestTiesToEven
     | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
     | .FractionLiteral _ d => d != 0
     | .Variable x => (ibVarTy Γ x).isSome
     | .Let y v b => V v && match ty v with
-      | some T => valuedIn W fs cs ss GT A n (q && richArgs cs ss (A σ) Γ [T] [v]) σ (F.filter (·.1 != y)) ((y, T) :: Γ) b
+      | some T => valuedIn W fs cs ss GT A n (q && richArgs cs ss (A.expr σ) Γ [T] [v]) σ (F.keep (· != y)) ((y, T) :: Γ) b
       | none => false
-    | .IfExpr c t f => isTy .BooleanType (ty c) && V c && V t && V f
-    | .And es | .Or es => es.all fun a => isTy .BooleanType (ty a) && V a
-    | .Implies a b => isTy .BooleanType (ty a) && isTy .BooleanType (ty b) && V a && V b
+    | .IfExpr c t f => isTy .BooleanType (ty c) && V c &&
+      valuedIn W fs cs ss GT A n q σ (F.assume true c) Γ t &&
+      valuedIn W fs cs ss GT A n q σ (F.assume false c) Γ f
+    | .And es => inTurn (fun F a => isTy .BooleanType (ty a) && valuedIn W fs cs ss GT A n q σ F Γ a) true F es
+    | .Or es => inTurn (fun F a => isTy .BooleanType (ty a) && valuedIn W fs cs ss GT A n q σ F Γ a) false F es
+    | .Implies a b => isTy .BooleanType (ty a) && isTy .BooleanType (ty b) && V a &&
+      valuedIn W fs cs ss GT A n q σ (F.assume true a) Γ b
     | .Not a => isTy .BooleanType (ty a) && V a
     | .Equals a b => bothTy (foTy ss (foSorts cs ss)) (ty a) (ty b) && V a && V b
     | .Plus a b | .Minus a b | .Times a b => bothTy numTy (ty a) (ty b) && V a && V b
@@ -2116,56 +2128,61 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
     | .ADT c _ es => plainCtor cs ss c && es.all V && (tcL cs ss GT σ Γ es).isSome
     | .IsConstructor a _ => (ty e).isSome && V a
     | .ADTSelector a f => V a && match ty a with
-      | some (.ADTType s _) => everyField cs s f fun _ => false
+      | some (.ADTType s _) => everyField cs s f fun c => F.notCtor a c
       | _ => false
     | .Application f es => es.all V && match tcL cs ss GT σ Γ es with
       | some As => (match f with
-        | .Variable x => match F.lookup x with
+        | .Variable x => match F.funs.lookup x with
           | some Ts => (ibVarTy Γ x).isSome && ebeqs As Ts
           | none => false
         | .Lambda ps b => (param_ids ps).length == As.length && (ty e).isSome &&
-          valuedIn W fs cs ss GT A n (q && richArgs cs ss (A σ) Γ As es) σ
-            (F.filter fun p => !mem_id p.1 (param_ids ps)) ((param_ids ps).zip As ++ Γ) b
-        | _ => false) || q && richArgs cs ss (A σ) Γ As es && V f && A σ Γ f && match ty f with
+          valuedIn W fs cs ss GT A n (q && richArgs cs ss (A.expr σ) Γ As es) σ
+            (F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)) ((param_ids ps).zip As ++ Γ) b
+        | _ => false) || q && richArgs cs ss (A.expr σ) Γ As es && V f && A.expr σ Γ f && match ty f with
           | some (.FunctionType Ts _) => ebeqs As Ts
           | _ => false
       | none => false
     | .FunctionInvocation f tps es => es.all V && match tcL cs ss GT σ Γ es with
       | some As => W.any (fun w => w.1 == .DefinedFun f && ebeqs tps w.2.1 && ebeqs As w.2.2) &&
-          (!As.any arrowTy || q && arrowArgs (A σ) Γ As es) ||
+          (!As.any arrowTy || q && arrowArgs (A.expr σ) Γ As es) ||
+        q && richArgs cs ss (A.expr σ) Γ As es && A.call σ f tps As ||
         match tps, lookup_fun fs f with
         | [], .Ok (.FunDef _ [] xs _ _ b) => (match findInst GT f [] with
           | some (Ts, _) => xs.length == As.length && ebeqs As (erase_all Ts) &&
-            valuedIn W fs cs ss GT A n (q && richArgs cs ss (A σ) Γ As es) [] [] (xs.zip Ts) b
+            valuedIn W fs cs ss GT A n (q && richArgs cs ss (A.expr σ) Γ As es) [] {} (xs.zip Ts) b
           | none => false)
         | _, _ => false
       | none => false
     | .UninterpretedCall f tps es => es.all V && match tcL cs ss GT σ Γ es with
       | some As => W.any (fun w => w.1 == .UninterpretedFun f && ebeqs tps w.2.1 && ebeqs As w.2.2) &&
-          (!As.any arrowTy || q && arrowArgs (A σ) Γ As es)
+          (!As.any arrowTy || q && arrowArgs (A.expr σ) Γ As es) ||
+        q && richArgs cs ss (A.expr σ) Γ As es && tps.isEmpty && A.unint f As
       | none => false
     | _ => false
 
 /-- The expression has a value, as found within `n` of its nested expressions and calls. -/
 def valuedR (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Callee × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
-    Nat → Bool → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → Expr → Bool :=
+    (GT : List (Callee × List Ty × List Ty × Ty)) (A : RichOn) :
+    Nat → Bool → List (Id × Ty) → Known → List (Id × Ty) → Expr → Bool :=
   valuedIn [] fs cs ss GT A
 
 /-- What `valuedR` needs of the expressions of `A`: `R` says of the values of each type that they are
 rich, and `E` of environments that their values of the types of the variables are. -/
 structure Rich (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
-    (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) (R : Ty → Value → Prop)
+    (A : RichOn) (R : Ty → Value → Prop)
     (E : List (Id × Ty) → List Binding → Prop) (N : Prop := True) : Prop where
   fo : ∀ T v, FoTy P T → TCV O P T v → R T v
   nil : E [] []
   bind : ∀ Γ vs ids Ts xs bs, E Γ vs → List.Forall₂ R (erase_all Ts) xs → bind_all ids xs = .Ok bs →
     E (ids.zip Ts ++ Γ) (append_env bs vs)
   trim : ∀ Γ vs e, E Γ vs → E Γ (sort_bindings (trim_vars e [] vs))
-  eval : ∀ σ Γ e T tys vs m v Γ0 vs0, A σ Γ e = true → tcE (pCs P) (pSs P) GT σ Γ e = some T →
-    LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs → TyAgree σ tys → N ∨ tys = [] → CtxV O P Γ vs → CtxBound Γ vs e → E Γ vs →
+  eval : ∀ σ Γ e T tys vs m v Γ0 vs0, A.expr σ Γ e = true → tcE (pCs P) (pSs P) GT σ Γ e = some T →
+    LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs → (σ = [] → tys = []) → TyAgree σ tys → N ∨ tys = [] → CtxV O P Γ vs → CtxBound Γ vs e → E Γ vs →
     eval O P true m (.Env tys vs) e = .Ok v → R T v
   app : ∀ Ts U w xs, R (.FunctionType Ts U) w → List.Forall₂ R Ts xs → ∃ r, Has O P w xs r
+  interp : ∀ f As xs, A.unint f As = true → List.Forall₂ R As xs → ∃ n r, callInterp O P true n f [] [] xs = .Ok r
+  call : ∀ σ tys f tps As xs, A.call σ f tps As = true → (σ = [] → tys = []) → List.Forall₂ R As xs →
+    ∃ n r, call O P true n f tps tys xs = .Ok r
 
 /-- First-order values are rich, where no expression is of `A`. -/
 theorem rich_none {GT : List (Callee × List Ty × List Ty × Ty)} :
@@ -2176,6 +2193,8 @@ theorem rich_none {GT : List (Callee × List Ty × List Ty × Ty)} :
   trim _ _ _ _ := trivial
   eval _ _ _ _ _ _ _ _ _ _ h := by simp [noRich] at h
   app _ _ _ _ h := by simp [FoTy, foTy] at h
+  interp _ _ _ h := by simp [noRich] at h
+  call _ _ _ _ _ _ h := by simp [noRich] at h
 
 /-- The call of a function of the program, or the one of the interpretation of an uninterpreted function,
 at the type arguments `tps`. -/
@@ -2224,6 +2243,13 @@ theorem callInterp_up (hO : EvalOk O P) {m k : Int} {f : Id} {tps : List Ty} {te
     all_goals cases h
   all_goals cases h
 
+/-- A call of an uninterpreted function without type arguments reads no type bindings. -/
+theorem callInterp_no_tys (hO : O.SoundRest) {n : Int} {f : Id} {tenv : List TypeBinding} {xs : List Value} :
+    callInterp O P true n f [] [] xs = callInterp O P true n f [] tenv xs := by
+  obtain ⟨_, _, _, _, _, _⟩ := P
+  unfold callInterp
+  simp only [hO.resolve_all, erase_all]
+
 /-- The call of the interpretation of an uninterpreted function is the application of its closure. -/
 theorem callInterp_of_apply {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eq : FunctionEquality} {x : FunctionTypes} {n : Int} {f g : Id} {tps θ : List Ty} {tenv : List TypeBinding}
@@ -2244,25 +2270,46 @@ theorem callInterp_of_apply {fs : List FunDef} {cs : List Constructor} {ss : Lis
   · next hb => simp only [hb]; simpa only [append_env_list, List.append_nil] using h
   all_goals cases h
 
+/-- The application of the closure of an interpretation is a call of its function. -/
+theorem apply_of_callInterp {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eq : FunctionEquality} {x : FunctionTypes} {n : Int} {f g : Id} {tps θ : List Ty} {tenv : List TypeBinding}
+    {ids : List Id} {pts : List Ty} {rt : Ty} {b : Expr}
+    (hl : lookup_interpretation is f (erase_all (O.resolve_all tenv tps)) = .Ok (.Interpretation g θ ids pts rt b))
+    {ps : List Param} (hp : param_ids ps = ids) {xs : List Value} {v : Value}
+    (h : callInterp O (.Program fs cs ss is eq x) true n f tps tenv xs = .Ok v) :
+    apply O (.Program fs cs ss is eq x) true n (.ClosureV ps b (.Env [] [])) xs = .Ok v := by
+  unfold callInterp at h
+  rw [apply]
+  split at h
+  · cases h
+  next hn =>
+  rw [dite_eq_right hn]
+  simp only [hl] at h
+  rw [hp]
+  split at h
+  · next hb => simp only [hb]; simpa only [append_env_list, List.append_nil] using h
+  all_goals cases h
+
 set_option maxHeartbeats 800000 in
 /-- An expression of `valuedR` has a value, where the type parameters of `σ` are bound as in `tys`. -/
 theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] (hO : EvalOk O P)
     {W : List (Callee × List Ty × List Ty)} {R : Ty → Value → Prop} (hW : CallsV O P R W)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
-    {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool}
+    {A : RichOn}
     {E : List (Id × Ty) → List Binding → Prop} {N : Prop} (hA : Rich O P GT A R E N) :
-    ∀ (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : W = [] ∧ (q = true → N) ∨ tys = [])
+    ∀ (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} 
+      (_ : (W = [] ∧ (q = true → N) ∨ tys = []) ∧ (σ = [] → tys = []))
       (_ : TyAgree σ tys)
-      (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding)
+      (F : Known) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding)
       {Γ0 : List (Id × Ty)} {vs0 : List Binding},
       valuedIn W (pFs P) (pCs P) (pSs P) GT A n q σ F Γ e = true →
-      LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs → CtxV O P Γ vs → CtxBound Γ vs e → FunsV (.admitted O P) O P F vs →
+      LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs → CtxV O P Γ vs → CtxBound Γ vs e → KnownV (.admitted O P) O P tys F vs →
       (q = true → E Γ vs) → Val (.admitted O P) O P GT σ tys Γ vs e
   | 0, _, _, _, _, _, _, _, _, _, _, _, h, _, _, _, _, _, _ => by simp [valuedIn] at h
   | n + 1, q, σ, tys, hwt, hag, F, Γ, e, vs, Γ0, vs0, h, hL, hRt, hV, hB, hF, hE => by
-    replace hE : q = true → E Γ vs ∧ (N ∨ tys = []) := fun h => ⟨hE h, hwt.imp_left fun h' => h'.2 h⟩
-    have hwt' : ∀ b, W = [] ∧ ((q && b) = true → N) ∨ tys = [] := fun b =>
-      hwt.imp_left fun h => ⟨h.1, fun h' => h.2 (Bool.and_eq_true_iff.mp h').1⟩
+    replace hE : q = true → E Γ vs ∧ (N ∨ tys = []) := fun h => ⟨hE h, hwt.1.imp_left fun h' => h'.2 h⟩
+    have hwt' : ∀ b, (W = [] ∧ ((q && b) = true → N) ∨ tys = []) ∧ (σ = [] → tys = []) := fun b =>
+      ⟨hwt.1.imp_left fun h => ⟨h.1, fun h' => h.2 (Bool.and_eq_true_iff.mp h').1⟩, hwt.2⟩
     -- it has a value, whose type is that of the expression
     suffices hv : ∃ v m, eval O P true m (.Env tys vs) e = .Ok v by
       obtain ⟨v, m, hm⟩ := hv
@@ -2309,7 +2356,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       exact ⟨v, m, hm, hv T hT⟩
     -- arguments of `A` and first-order ones have rich values
     have rich : ∀ {As : List Ty} {es : List Expr} {xs : List Value} {m : Int},
-        richArgs (pCs P) (pSs P) (A σ) Γ As es = true → tcL (pCs P) (pSs P) GT σ Γ es = some As →
+        richArgs (pCs P) (pSs P) (A.expr σ) Γ As es = true → tcL (pCs P) (pSs P) GT σ Γ es = some As →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
         (∀ a ∈ es, LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ a) → TCVL O P As xs →
         eval_list O P true m (.Env tys vs) es = .Ok xs → E Γ vs ∧ (N ∨ tys = []) → List.Forall₂ R As xs := by
@@ -2335,7 +2382,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
             · next vs' hvs =>
               cases hm
               refine .cons (hr.1.elim (fun h => hA.fo _ _ h hx) fun h =>
-                hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hag hEv.2 hV (fun x hx => hB x (hs x ?_)) hEv.1 hv)
+                hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hwt.2 hag hEv.2 hV (fun x hx => hB x (hs x ?_)) hEv.1 hv)
                 (ih hr.2 h2 (fun x hx => hs x ?_) (fun a ha => hLs a (.tail _ ha)) hxs hvs hEv)
               · simp [occurs_free_exprs, hx]
               · simp [occurs_free_exprs, hx]
@@ -2344,7 +2391,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         · cases hAs
     -- the function values among the arguments are rich
     have arrows : ∀ {As : List Ty} {es : List Expr} {xs : List Value} {m : Int},
-        (!As.any arrowTy || q && arrowArgs (A σ) Γ As es) = true → tcL (pCs P) (pSs P) GT σ Γ es = some As →
+        (!As.any arrowTy || q && arrowArgs (A.expr σ) Γ As es) = true → tcL (pCs P) (pSs P) GT σ Γ es = some As →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
         (∀ a ∈ es, LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ a) → TCVL O P As xs →
         eval_list O P true m (.Env tys vs) es = .Ok xs → ArrowArgs R As xs := by
@@ -2370,7 +2417,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
             · next vs' hvs =>
               cases hm
               refine .cons (fun hT => hr.1.elim (fun h => by rw [hT] at h; cases h) fun h =>
-                hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hag (hE hq).2 hV (fun x hx => hB x (hs x ?_)) (hE hq).1 hv)
+                hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hwt.2 hag (hE hq).2 hV (fun x hx => hB x (hs x ?_)) (hE hq).1 hv)
                 (ih h2 (fun x hx => hs x ?_) (fun a ha => hLs a (.tail _ ha)) hxs hvs hr.2)
               · simp [occurs_free_exprs, hx]
               · simp [occurs_free_exprs, hx]
@@ -2379,30 +2426,19 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         · cases hAs
     have up := fun {m k : Int} {a : Expr} {v : Value} (hm : m ≤ k) =>
       eval_up (P := P) (env := .Env tys vs) (e := a) (v := v) hO hm
-    have andor : ∀ {es : List Expr}, (∀ a ∈ es, ∃ b m, eval O P true m (.Env tys vs) a = .Ok (.BoolV b)) →
-        (∃ v m, eval_and O P true m (.Env tys vs) es = .Ok v) ∧
-          ∃ v m, eval_or O P true m (.Env tys vs) es = .Ok v := by
-      intro es
-      induction es with
-      | nil => exact fun _ => ⟨⟨_, 0, by rw [eval_and]⟩, _, 0, by rw [eval_or]⟩
-      | cons a es ih =>
-        intro ha
-        obtain ⟨b, m, hm⟩ := ha a (.head _)
-        obtain ⟨⟨v, k, hk⟩, w, l, hl⟩ := ih fun c hc => ha c (.tail _ hc)
-        constructor
-        · cases b
-          · exact ⟨.BoolV false, m, by rw [eval_and]; simp [eval_bool, hm]⟩
-          · refine ⟨v, max m k, ?_⟩
-            rw [eval_and]
-            simp only [eval_bool, eval_up hO (le_max_left m k) hm, dite_true]
-            exact (up_and hO (le_max_right m k) es) hk
-        · cases b
-          · refine ⟨w, max m l, ?_⟩
-            rw [eval_or]
-            simp only [eval_bool, eval_up hO (le_max_left m l) hm, Bool.false_eq_true, dite_false]
-            exact (up_or hO (le_max_right m l) es) hl
-          · exact ⟨.BoolV true, m, by rw [eval_or]; simp [eval_bool, hm]⟩
-    cases e <;> simp only [valuedIn, Bool.false_eq_true] at h
+    -- the same where more is known
+    have IH' : ∀ {K : Known} {a : Expr}, KnownV (.admitted O P) O P tys K vs →
+        valuedIn W (pFs P) (pCs P) (pSs P) GT A n q σ K Γ a = true →
+        (∀ x, occurs_free x a = true → occurs_free x e = true) →
+        (_ : a ∈ valKids e := by kid_mem) → Val (.admitted O P) O P GT σ tys Γ vs a :=
+      fun hK ha hs hk => valuedIn_sound hO hW hGT hA n q hwt hag _ Γ _ vs ha (fun Δ ps b hm => hL Δ ps b (.kid hk hm)) hRt hV
+        (fun x hx => hB x (hs x hx)) hK fun h => (hE h).1
+    cases hk : F.hasVal e
+    rotate_left
+    · exact Known.hasVal_ok hF hk
+    unfold valuedIn at h
+    simp only [hk, Bool.false_or] at h
+    cases e <;> simp only [Bool.false_eq_true] at h
     case Variable x =>
       obtain ⟨a, ha⟩ := (hB x (by simp [occurs_free])).1 h
       exact ⟨a, 0, by simp [eval, env_vars, ha]⟩
@@ -2426,9 +2462,9 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         (fun Δ ps b hm => hL Δ ps b (.letV hT hm)) (hRt.cons y T w)
         (ctxV_cons hV y (by rw [tcE_erased' hT]; exact hw T hT))
         (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) T w)
-        (by
-          have := funsV_bind hF hb1 (q := fun f => f != y) (by simp)
-          simpa [append_env] using this)
+        (knownV_keep hF fun x hx => by
+          have hxy : x ≠ y := by simpa using hx
+          simp [lookup_var, hxy])
         (fun hq => by
           simp only [Bool.and_eq_true] at hq
           have := hA.bind Γ vs [y] [T] [w] _ (hE hq.1).1 (by
@@ -2446,35 +2482,72 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       simp only [Bool.and_eq_true] at h
       obtain ⟨⟨⟨hc, h1⟩, h2⟩, h3⟩ := h
       obtain ⟨b, m, hm⟩ := val_bool hc (IH h1 fun x hx => by simp [occurs_free, hx])
-      obtain ⟨v, ⟨k, hk⟩, -⟩ := IH h2 fun x hx => by simp [occurs_free, hx]
-      obtain ⟨w, ⟨l, hl⟩, -⟩ := IH h3 fun x hx => by simp [occurs_free, hx]
       cases b
-      · refine ⟨w, max m l, ?_⟩
+      · obtain ⟨w, ⟨l, hl⟩, -⟩ := IH' (knownV_assume hF hm) h3 fun x hx => by simp [occurs_free, hx]
+        refine ⟨w, max m l, ?_⟩
         rw [eval]
         simp only [eval_bool, eval_up hO (le_max_left m l) hm, Bool.false_eq_true, dite_false]
         exact eval_up hO (le_max_right m l) hl
-      · refine ⟨v, max m k, ?_⟩
+      · obtain ⟨v, ⟨k, hk⟩, -⟩ := IH' (knownV_assume hF hm) h2 fun x hx => by simp [occurs_free, hx]
+        refine ⟨v, max m k, ?_⟩
         rw [eval]
         simp only [eval_bool, eval_up hO (le_max_left m k) hm, dite_true]
         exact eval_up hO (le_max_right m k) hk
     case And es =>
-      simp only [List.all_eq_true, Bool.and_eq_true] at h
-      obtain ⟨⟨v, m, hm⟩, -⟩ := andor fun a ha => val_bool (h a ha).1 (IH (h a ha).2 fun x hx => by
-        simp only [occurs_free]; exact occurs_free_exprs_of_mem hx ha)
+      have H : ∀ (l : List Expr) (K : Known), KnownV (.admitted O P) O P tys K vs → (∀ a ∈ l, a ∈ es) →
+          inTurn (fun F a => isTy .BooleanType (tcE (pCs P) (pSs P) GT σ Γ a) &&
+            valuedIn W (pFs P) (pCs P) (pSs P) GT A n q σ F Γ a) true K l = true →
+          ∃ v m, eval_and O P true m (.Env tys vs) l = .Ok v := by
+        intro l
+        induction l with
+        | nil => exact fun _ _ _ _ => ⟨_, 0, by rw [eval_and]⟩
+        | cons a l ih =>
+          intro K hK hl h
+          simp only [inTurn, Bool.and_eq_true] at h
+          have ha := hl a (.head _)
+          obtain ⟨b, m, hm⟩ := val_bool h.1.1 (IH' hK h.1.2 fun x hx => by
+            simp only [occurs_free]; exact occurs_free_exprs_of_mem hx ha)
+          cases b
+          · exact ⟨.BoolV false, m, by rw [eval_and]; simp [eval_bool, hm]⟩
+          · obtain ⟨v, k, hk⟩ := ih _ (knownV_assume hK hm) (fun c hc => hl c (.tail _ hc)) h.2
+            refine ⟨v, max m k, ?_⟩
+            rw [eval_and]
+            simp only [eval_bool, eval_up hO (le_max_left m k) hm, dite_true]
+            exact (up_and hO (le_max_right m k) l) hk
+      obtain ⟨v, m, hm⟩ := H es F hF (fun _ h => h) h
       exact ⟨v, m, by rw [eval]; exact hm⟩
     case Or es =>
-      simp only [List.all_eq_true, Bool.and_eq_true] at h
-      obtain ⟨-, v, m, hm⟩ := andor fun a ha => val_bool (h a ha).1 (IH (h a ha).2 fun x hx => by
-        simp only [occurs_free]; exact occurs_free_exprs_of_mem hx ha)
+      have H : ∀ (l : List Expr) (K : Known), KnownV (.admitted O P) O P tys K vs → (∀ a ∈ l, a ∈ es) →
+          inTurn (fun F a => isTy .BooleanType (tcE (pCs P) (pSs P) GT σ Γ a) &&
+            valuedIn W (pFs P) (pCs P) (pSs P) GT A n q σ F Γ a) false K l = true →
+          ∃ v m, eval_or O P true m (.Env tys vs) l = .Ok v := by
+        intro l
+        induction l with
+        | nil => exact fun _ _ _ _ => ⟨_, 0, by rw [eval_or]⟩
+        | cons a l ih =>
+          intro K hK hl h
+          simp only [inTurn, Bool.and_eq_true] at h
+          have ha := hl a (.head _)
+          obtain ⟨b, m, hm⟩ := val_bool h.1.1 (IH' hK h.1.2 fun x hx => by
+            simp only [occurs_free]; exact occurs_free_exprs_of_mem hx ha)
+          cases b
+          · obtain ⟨v, k, hk⟩ := ih _ (knownV_assume hK hm) (fun c hc => hl c (.tail _ hc)) h.2
+            refine ⟨v, max m k, ?_⟩
+            rw [eval_or]
+            simp only [eval_bool, eval_up hO (le_max_left m k) hm, Bool.false_eq_true, dite_false]
+            exact (up_or hO (le_max_right m k) l) hk
+          · exact ⟨.BoolV true, m, by rw [eval_or]; simp [eval_bool, hm]⟩
+      obtain ⟨v, m, hm⟩ := H es F hF (fun _ h => h) h
       exact ⟨v, m, by rw [eval]; exact hm⟩
     case Implies a b =>
       simp only [Bool.and_eq_true] at h
       obtain ⟨⟨⟨ha, hb⟩, h1⟩, h2⟩ := h
       obtain ⟨c, m, hm⟩ := val_bool ha (IH h1 fun x hx => by simp [occurs_free, hx])
-      obtain ⟨d, k, hk⟩ := val_bool hb (IH h2 fun x hx => by simp [occurs_free, hx])
       cases c
       · exact ⟨_, m, by rw [eval]; simp [eval_bool, hm]; rfl⟩
-      · refine ⟨.BoolV d, max m k, ?_⟩
+      · obtain ⟨d, k, hk⟩ := val_bool hb (IH' (knownV_assume hF hm) h2 fun x hx => by
+          simp [occurs_free, hx])
+        refine ⟨.BoolV d, max m k, ?_⟩
         rw [eval]
         simp only [eval_bool, eval_up hO (le_max_left m k) hm, eval_up hO (le_max_right m k) hk,
           dite_true]
@@ -3181,7 +3254,12 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       cases hFs
       simp only [Bool.and_eq_true, beq_iff_eq] at hss
       have hf := List.all_eq_true.mp h _ (lookup_ctor_mem' hk)
-      simp only [hss.1, bne_self_eq_false, Bool.false_or] at hf
+      have hck : k = c := lookup_ctor_name hk
+      have hnc : F.notCtor a k = false := by
+        cases hn : F.notCtor a k
+        · rfl
+        · exact absurd hck.symm (Known.notCtor_ok hO hF hn hm)
+      simp only [hss.1, bne_self_eq_false, Bool.false_or, hnc] at hf
       obtain ⟨r, hr⟩ := select_field_any (xs := xs) (by
         rw [← tcvl_length hx, erase_all_len, List.length_map]) hf
       exact ⟨k, s', fs, r, hk, hr⟩
@@ -3216,7 +3294,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           fun x hx => by simp [occurs_free, hx]
         obtain ⟨w, ⟨k, hw⟩, -⟩ := IH hf hs
         obtain ⟨r, hr⟩ := hA.app _ _ _ _ (hA.eval σ Γ f _ tys vs k w Γ0 vs0 hAf hT
-          (fun Δ ps b hm => hL Δ ps b (.kid (by simp [valKids]) hm)) hRt hag (hE hq).2 hV
+          (fun Δ ps b hm => hL Δ ps b (.kid (by simp [valKids]) hm)) hRt hwt.2 hag (hE hq).2 hV
           (fun x hx => hB x (hs x hx)) (hE hq).1 hw) (hr ha (hE hq))
         exact ⟨w, k, r, hw, hr⟩
       split at h
@@ -3228,7 +3306,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         simp only [Bool.and_eq_true] at h
         obtain rfl := ebeqs_sound h.2
         obtain ⟨w, hw⟩ := (hB x (by simp [occurs_free])).1 h.1
-        obtain ⟨r, hr⟩ := hF x _ w hTs hw xs hx
+        obtain ⟨r, hr⟩ := hF.funs x _ w hTs hw xs hx
         exact ⟨w, 0, r, by simp [eval, env_vars, hw], hr⟩
       · next ps b =>
         simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at h
@@ -3262,9 +3340,11 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hbs)
           (ctxV_bind (ctxV_trim hV _) (by rw [tcL_erased' hAs]; exact hx) hbs)
           (CtxBound.bind hl hbs fun x h1 h2 => hB'.trim x (hocc x h1 h2))
-          (funsV_bind (fun f Ts w hf hw => hF f Ts w hf (lookup_trim_ok hw).2) hbs
-            (q := fun f => !mem_id f (param_ids ps)) (fun f hf hm => by
-              simp [Inox.Canon.mem_id_iff.mpr hm] at hf))
+          (knownV_keep hF fun x hx => by
+            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hx
+            rw [Inox.Bridge.lookup_bind_not _ hbs fun hm => by
+              simp [Inox.Canon.mem_id_iff.mpr hm] at hx]
+            exact Inox.Canon.lookup_sort_trim hx.1 vs)
           (fun hq => by
             simp only [Bool.and_eq_true] at hq
             exact hA.bind _ _ _ _ _ _ (hA.trim _ _ _ (hE hq.1).1)
@@ -3284,7 +3364,8 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
       have hr := fun h hEv => rich (es := es) h hAs (fun x hx => by simp [occurs_free, hx])
         (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm hEv
-      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      replace h := (or_congr_left (Bool.or_eq_true _ _).to_iff).1 (Bool.or_eq_true _ _ ▸ h)
+      rcases h with (h | h) | h
       · obtain ⟨h, ha⟩ := Bool.and_eq_true_iff.mp h
         replace ha := arrows ha hAs (fun x hx => by simp [occurs_free, hx])
           (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm
@@ -3292,17 +3373,23 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨⟨hf, hθ⟩, hAw⟩ := h
         obtain rfl := ebeqs_sound hθ
-        obtain rfl := hwt.resolve_left fun h => List.ne_nil_of_mem hq h.1
+        obtain rfl := hwt.1.resolve_left fun h => List.ne_nil_of_mem hq h.1
         obtain ⟨k, r, hr⟩ := hW w hq xs (ebeqs_sound hAw ▸ hx) (ebeqs_sound hAw ▸ ha)
         rw [hf] at hr
         simp only [calleeCall] at hr
         refine ⟨r, max m k, ?_⟩
         rw [eval, up_list hO (le_max_left _ _) es hm]
         exact (hO.call _ _ _ (le_max_right _ _) _ _ _ _).ok hr
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hq, hri⟩, hA'⟩ := h
+        obtain ⟨k, r, hr⟩ := hA.call σ tys f tps As xs hA' hwt.2 (hr hri (hE hq))
+        refine ⟨r, max m k, ?_⟩
+        rw [eval, up_list hO (le_max_left _ _) es hm]
+        exact (hO.call _ _ _ (le_max_right _ _) _ _ _ _).ok hr
       split at h
       rotate_left
       · cases h
-      next ids ptys res b hg _ =>
+      next ids ptys res b hg =>
       split at h
       rotate_left
       · cases h
@@ -3315,7 +3402,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       have hLb : LamsOk (.admitted O P) P GT [] (ids.zip Ts) b := lamsOk_call hGT hfi hg
       obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
       have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT hA n _ (.inr rfl) tyAgree_nil [] (ids.zip Ts) b bs h
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT hA n _ ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil {} (ids.zip Ts) b bs h
         (hLb.root (.inr tysOk_nil)) rooted_self
         (by
           have := ctxV_bind (A := .admitted O P) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := Ts)
@@ -3325,7 +3412,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           have := CtxBound.bind (Γ := []) (vs := []) (b := b) hlT hbs fun x _ _ => by
             simp [ibVarTy, lookup_var]
           rwa [List.append_nil, hap] at this)
-        (fun _ _ _ hf => by simp at hf)
+        knownV_nil
         (fun hq => by
           simp only [Bool.and_eq_true] at hq
           have := hA.bind [] [] ids Ts xs bs hA.nil
@@ -3346,6 +3433,15 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       · cases h
       next As hAs =>
       obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      swap
+      · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+        obtain ⟨⟨⟨hq, hr⟩, rfl⟩, hA'⟩ := h
+        obtain ⟨k, r, hr⟩ := hA.interp f As xs hA' (rich (es := es) hr hAs (fun x hx => by simp [occurs_free, hx])
+          (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm (hE hq))
+        refine ⟨r, max m k, ?_⟩
+        rw [eval_uninterpreted, up_list hO (le_max_left _ _) es hm]
+        exact callInterp_up hO (le_max_right _ _) (callInterp_no_tys hO.rest ▸ hr)
       obtain ⟨h, ha⟩ := Bool.and_eq_true_iff.mp h
       replace ha := arrows ha hAs (fun x hx => by simp [occurs_free, hx])
         (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm
@@ -3353,7 +3449,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨hf, hθ⟩, hAw⟩ := h
       obtain rfl := ebeqs_sound hθ
-      obtain rfl := hwt.resolve_left fun h => List.ne_nil_of_mem hq h.1
+      obtain rfl := hwt.1.resolve_left fun h => List.ne_nil_of_mem hq h.1
       obtain ⟨k, r, hr⟩ := hW w hq xs (ebeqs_sound hAw ▸ hx) (ebeqs_sound hAw ▸ ha)
       rw [hf] at hr
       simp only [calleeCall] at hr
@@ -3363,16 +3459,16 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
   termination_by n => n
 
 /-- An expression that `valuedR` accepts has a value of its type. -/
-theorem valuedR_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-    {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
+theorem valuedR_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
+    {A : RichOn} {R : Ty → Value → Prop}
     {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E)
-    (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys)
-    (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding)
+    (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} (h0 : σ = [] → tys = []) (hag : TyAgree σ tys)
+    (F : Known) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding)
     {Γ0 : List (Id × Ty)} {vs0 : List Binding}
     (h : valuedR (pFs P) (pCs P) (pSs P) GT A n q σ F Γ e = true)
     (hL : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) (hRt : Rooted Γ0 vs0 Γ vs) (hV : CtxV O P Γ vs)
-    (hB : CtxBound Γ vs e) (hF : FunsV (.admitted O P) O P F vs) (hE : q = true → E Γ vs) :
+    (hB : CtxBound Γ vs e) (hF : KnownV (.admitted O P) O P tys F vs) (hE : q = true → E Γ vs) :
     Val (.admitted O P) O P GT σ tys Γ vs e :=
-  valuedIn_sound hO (fun _ h => by cases h) hGT.sub hA n q (.inl ⟨rfl, fun _ => trivial⟩) hag F Γ e vs h hL hRt hV hB hF hE
+  valuedIn_sound hO (fun _ h => by cases h) hGT hA n q ⟨.inl ⟨rfl, fun _ => trivial⟩, h0⟩ hag F Γ e vs h hL hRt hV hB hF hE
 
 end Inox.Joined

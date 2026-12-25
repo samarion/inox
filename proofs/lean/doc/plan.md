@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 20:20 (Zurich).
+Last update: December 25, 2026, 03:25 (Zurich).
 
 ## The goal
 
@@ -41,8 +41,8 @@ The proof has one statement and one pipeline.
 | Merge of the lines of work | One tree with quotients, joined semantics, bags and polymorphic functions | Done, and kept up to date in batches |
 | Joined semantics | One semantics of admissible function values | On this branch |
 | Typed values, quantifiers | Quantifiers in connectives and over refined types | On this branch |
-| Collections in function values | Sets and maps of any type inside lambdas | On this branch, waiting for the full build |
-| Lambdas under partial functions | Function values that may not terminate | First part on this branch; the rest is ready on `partial-lets` |
+| Collections in function values | Sets and maps of any type inside lambdas | On this branch |
+| Lambdas under partial functions | Function values that may not terminate | On this branch; captured numbers and nested lambdas continue on `partial-lets` |
 | Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
 | Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is on `proof-lines-encoder` and `quotient-bags-certify` |
 | Maps with finitely many keys | A corrected comparison of maps in the semantics | On `proof-lines-encoder`, which still has an open case |
@@ -53,27 +53,93 @@ The proof has one statement and one pipeline.
 
 ### Checks
 
-| Commit | Full build | Regression certificates proved |
-|---|---|---|
-| `1f0d6f607` | Passes, 6,013 modules, no `sorry` | 399 of 444 (27 refused, 18 in files that take over 200 seconds) |
-| `3faa6377c` (`proof-lines-merged`) | Passes, 6,023 modules, no `sorry` | 399 of 444 |
-| `fcef9fa6d` | Running | Not measured yet |
+| Commit | Full build | Regression certificates proved | Quotient certificates accepted |
+|---|---|---|---|
+| `1f0d6f607` | Passes, 6,013 modules, no `sorry` | 399 of 444 (27 refused, 18 in files that take over 200 seconds) | not measured |
+| `3faa6377c` | Passes, 6,023 modules, no `sorry` | 399 of 444 | not measured |
+| `823e319e7` | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) | 4 of 42 |
+| `19dcbe01a` | Passes, 6,060 modules, no `sorry` | 403 of 444 (28 refused, 13 in files that take over 200 seconds) | 4 of 42 |
+| `a40b2f226` | Passes, 6,064 modules, no `sorry` | 403 of 444 (27 refused, 14 in files that take over 200 seconds) | 37 of 42 |
+| `1819c60db` (`proof-lines-merged`) | Passes, 6,064 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
 
-`certify_sound_closed`, the theorem without assumptions on Logos, is only built by the workflow on GitHub.
-It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished.
+The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
+`823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
+gets stuck where an input with quotients does, which the link of quotients needs. `82d6d3eea` repaired it.
+
+`certify_sound_closed`, the theorem without assumptions on Logos, passes at `82a8bcbb8` and `1f0d6f607`. Its
+check takes over three hours on GitHub, almost all of it for the proofs of Logos themselves. It is run again before a pull
+request, and when the version of Logos or the statement of the theorem changes, not at every merge.
 
 ## Next steps
 
-1. Finish the full build of `fcef9fa6d`, measure the certificates, and move `proof-lines-merged` to it.
-2. Merge the next batch: `merged-function-values` (sets and maps of any elements as arguments of witnesses)
-   and `partial-lets` (function values that need not terminate at types of any order, lambdas that call
-   uninterpreted functions).
+1. Merge the next batch, which the threads base on `1819c60db`: results of curried functions over quotients, lambdas next
+   to quotients that capture datatypes, and more calls in compared function values.
+2. Measure the quotient certificates and the 509 regression certificates at that build. `proof-lines-merged`
+   moves only if neither set loses any.
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
-4. Settle what is left for the quotients pull request, and prepare it.
+4. Close the inputs with quotients that the pull request needs (see below), and prepare it.
 5. Finish the converse: the steps of the simplification, then the rules.
 6. Take up the certificates that are still refused, and the clean-up.
 
+### Regression certificates that are still refused
+
+The regression certificates so far were of an Inox from before quotients, which encoded bags differently. A set of
+December 23 replaced them: of its 433 certificates, `a40b2f226` proves 406 and `1819c60db` proves 408. The set in use from now on is
+of an Inox with #814 and has more inputs: `1819c60db` proves 466 of its 509 certificates with 60 seconds for each file, and
+`flatmap-is-associative` with more time. The others:
+
+| Certificates | Why | Where |
+|---|---|---|
+| `expressions/bags`, `domain-bag-with-refined-elements`, `reads-of-nested-collections`, `split-preserves-content`, `MergeSort2` (11) | The current encoding of bags isn't linked | `proof-lines-encoder` |
+| `BinarySearchTreeQuant2` (2) | Calls of predicates in assumptions, invariants with quantifiers | In progress |
+| `Tutorial`, `Weird`, `Instantiation` | Steps of the simplification in bodies, under assumptions, propositional connectives and quantifiers | In progress |
+| `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2`, `Formulas-1` | The check takes over 200 seconds | The search is being made faster |
+| `PARSING/regression001`, from the older set | A datatype with a map whose keys are of a type with finitely many values | `proof-lines-encoder` |
+| `lambda-captures-a-value-of-an-abstract-sort` | The typing check of lambdas has no rule for abstract sorts | In progress |
+| `extensional-refined-parameters-are-compared-everywhere`, `extensional-total-functions-in-a-stream` | Comparisons of functions with refined parameters, and inside datatypes that hold functions | In progress |
+| `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
+
+### Inputs with quotients that are still refused
+
+Needed for the quotients pull request:
+
+| Input | Where |
+|---|---|
+| Quotients in bags | `quotient-bags-certify` |
+| Refined results of curried functions, lambdas and datatypes that hold functions, next to quotients | `refined-curried-apps`, `quotient-certify-captures` |
+| Interpretations of uninterpreted functions whose results hold quotients | `quotient-results-unints` |
+
+Can follow the pull request:
+
+- refined results of functions next to quotients;
+- invariants of sorts that hold quotients or have type parameters;
+- asserted quantifiers of several parameters whose body calls functions on quotients;
+- maps with keys of finite types next to quotients (`quotient-key-counts`).
+
+Refused by design: a function that returns the representative itself, since it gives different results for
+equal arguments.
+
 ## Changes
 
+- **December 25, 03:25.** The full build of `1819c60db` passes, and `proof-lines-merged` moves to it. No certificate is lost, and two more are
+  proved. New: the check of quotients covers the inputs that the common branch had lost, quantifiers over sets and maps in
+  the bodies of functions, sets of functions as arguments of witnesses, and division of literals.
+- **December 25, 00:55.** The regression certificates are now those of a newer Inox, and the refused ones are listed with their
+  reasons. The quotient work moves onto the common branch, apart from quotients in bags.
+- **December 25, 00:40.** The full build of `a40b2f226` passes, and `proof-lines-merged` moves to it. No certificate is lost in either
+  set. New: quantifiers over any type in the bodies of functions, datatypes that hold functions as arguments of
+  witnesses, lambdas that the solver makes up, and one check that compares functions of any type in place of
+  1,600 lines for lambdas of one integer.
+- **December 24, 23:05.** The next batch is merged and its full build is running. The list of quotient inputs that are still
+  refused is added.
+- **December 24, 23:06.** The full build of `19dcbe01a` passes: one more certificate is proved, none of the regression
+  certificates is lost. A second set of certificates showed that most quotient inputs were refused since the
+  batch before; this is repaired, and the set is now measured at every build.
+- **December 24, 21:55.** The check of the closed theorem no longer runs at every merge.
+- **December 24, 21:30.** The files that the new batch touches check one by one up to the rules; the full build is
+  running.
+- **December 24, 21:05.** The full build of `823e319e7` passes: `proof-lines-merged` moves to it. Three more
+  certificates are proved, none is lost, and measuring all of them takes less than half the time. The next batch is merged and under
+  repair.
 - **December 24, 20:20.** Page added. Since `3faa6377c`, the branch has gained lambdas as arguments, lambdas under
   partial functions, comparisons of functions by their results, and collections in function values.
