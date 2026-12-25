@@ -530,4 +530,154 @@ theorem RefTy.subst {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Ki
 
 end Subst
 
+section EncSubst
+open Inox.TypeSubst
+variable {N : Names} {θ θ' : Id → Option Ty}
+
+mutual
+/-- On types without refinements, substituting the encodings of types in the encoding of a type is encoding the type
+where the types are substituted. -/
+theorem dsubst_encTy (hθ : ∀ a, θ' a = (θ a).map (encTy N)) :
+    ∀ t : Ty, erase t = t → dsubst θ' (encTy N t) = encTy N (dsubst θ t)
+  | .TypeParameter a, _ => by
+    simp only [encTy, dsubst, hθ a]
+    cases θ a <;> rfl
+  | .TupleType ts, h => by
+    simp only [erase, Ty.TupleType.injEq] at h
+    simp only [encTy, dsubst, dsubsts_encTys hθ ts h]
+  | .SetType u, h => by
+    simp only [erase, Ty.SetType.injEq] at h
+    simp only [encTy, dsubst, dsubst_encTy hθ u h]
+  | .BagType u, h => by
+    simp only [erase, Ty.BagType.injEq] at h
+    simp only [encTy, dsubst, dsubsts, dsubst_encTy hθ u h]
+  | .MapType u w, h => by
+    simp only [erase, Ty.MapType.injEq] at h
+    simp only [encTy, dsubst, dsubst_encTy hθ u h.1, dsubst_encTy hθ w h.2]
+  | .FunctionType ts u, h => by
+    simp only [erase, Ty.FunctionType.injEq] at h
+    simp only [encTy, dsubst, dsubsts_encTys hθ ts h.1, dsubst_encTy hθ u h.2]
+  | .ADTType s ts, h => by
+    simp only [erase, Ty.ADTType.injEq, true_and] at h
+    simp only [encTy, dsubst, dsubsts_encTys hθ ts h]
+  | .RefinementType x u p, h => by
+    simp only [erase] at h
+    exact absurd h (erase_ne_ref _ _ _ _)
+  | .PiType _ _, h => by simp [erase] at h
+  | .SigmaType _ _, h => by simp [erase] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by simp only [encTy, dsubst]
+/-- `dsubst_encTy` of each type. -/
+theorem dsubsts_encTys (hθ : ∀ a, θ' a = (θ a).map (encTy N)) :
+    ∀ ts : List Ty, erase_all ts = ts → dsubsts θ' (encTys N ts) = encTys N (dsubsts θ ts)
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [erase_all, List.cons.injEq] at h
+    simp only [encTys, dsubsts, dsubst_encTy hθ t h.1, dsubsts_encTys hθ ts h.2]
+end
+
+end EncSubst
+
+section KeepSubst
+open Inox.TypeSubst
+variable {N : Names} {θ : Id → Option Ty}
+
+theorem noBags_append_types (b : Ty) : ∀ ts : List Ty, noBags N (append_types ts [b]) = (noBags N ts && noBag N b)
+  | [] => by simp [append_types, noBags]
+  | t :: ts => by simp only [append_types, noBags, noBags_append_types b ts, Bool.and_assoc]
+
+mutual
+/-- Substituting types without bags keeps types without bags, once refinements are erased. -/
+theorem noBag_erase_dsubst (hθ : ∀ a u, θ a = some u → noBag N (erase u) = true) :
+    ∀ A : Ty, noBag N (erase A) = true → noBag N (erase (dsubst θ A)) = true
+  | .TypeParameter a, h => by
+    simp only [dsubst]
+    cases e : θ a with
+    | some u => exact hθ a u e
+    | none => exact h
+  | .TupleType ts, h => by
+    simp only [erase, noBag, dsubst] at h ⊢; exact noBags_erase_dsubsts hθ ts h
+  | .SetType u, h => by
+    simp only [erase, noBag, dsubst] at h ⊢; exact noBag_erase_dsubst hθ u h
+  | .BagType u, h => by
+    simp only [erase, noBag, dsubst] at h ⊢; exact noBag_erase_dsubst hθ u h
+  | .MapType u w, h => by
+    simp only [erase, noBag, dsubst, Bool.and_eq_true] at h ⊢
+    exact ⟨noBag_erase_dsubst hθ u h.1, noBag_erase_dsubst hθ w h.2⟩
+  | .FunctionType ts u, h => by
+    simp only [erase, noBag, dsubst, Bool.and_eq_true] at h ⊢
+    exact ⟨noBags_erase_dsubsts hθ ts h.1, noBag_erase_dsubst hθ u h.2⟩
+  | .ADTType s ts, h => by
+    simp only [erase, noBag, dsubst, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, noBags_erase_dsubsts hθ ts h.2⟩
+  | .RefinementType x u p, h => by
+    simp only [erase, dsubst] at h ⊢; exact noBag_erase_dsubst hθ u h
+  | .PiType ps u, h => by
+    simp only [erase, noBag, dsubst, Bool.and_eq_true] at h ⊢
+    exact ⟨noBags_erase_psubst hθ ps h.1, noBag_erase_dsubst hθ u h.2⟩
+  | .SigmaType ps u, h => by
+    simp only [erase, noBag, dsubst, noBags_append_types, Bool.and_eq_true] at h ⊢
+    exact ⟨noBags_erase_psubst hθ ps h.1, noBag_erase_dsubst hθ u h.2⟩
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h => by simpa only [dsubst] using h
+theorem noBags_erase_dsubsts (hθ : ∀ a u, θ a = some u → noBag N (erase u) = true) :
+    ∀ ts : List Ty, noBags N (erase_all ts) = true → noBags N (erase_all (dsubsts θ ts)) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [erase_all, dsubsts, noBags, Bool.and_eq_true] at h ⊢
+    exact ⟨noBag_erase_dsubst hθ t h.1, noBags_erase_dsubsts hθ ts h.2⟩
+theorem noBags_erase_psubst (hθ : ∀ a u, θ a = some u → noBag N (erase u) = true) :
+    ∀ ps : List Param, noBags N (erase_params ps) = true → noBags N (erase_params (psubst θ ps)) = true
+  | [], _ => rfl
+  | .Param x t :: ps, h => by
+    simp only [erase_params, psubst, noBags, Bool.and_eq_true] at h ⊢
+    exact ⟨noBag_erase_dsubst hθ t h.1, noBags_erase_psubst hθ ps h.2⟩
+end
+
+mutual
+/-- A substitution keeps refinements and dependent types: where the instance is without them, so is the type. -/
+theorem erase_of_dsubst : ∀ A : Ty, erase (dsubst θ A) = dsubst θ A → erase A = A
+  | .TypeParameter a, _ => rfl
+  | .TupleType ts, h => by
+    simp only [dsubst, erase, Ty.TupleType.injEq] at h ⊢; exact erase_all_of_dsubsts ts h
+  | .SetType u, h => by
+    simp only [dsubst, erase, Ty.SetType.injEq] at h ⊢; exact erase_of_dsubst u h
+  | .BagType u, h => by
+    simp only [dsubst, erase, Ty.BagType.injEq] at h ⊢; exact erase_of_dsubst u h
+  | .MapType u w, h => by
+    simp only [dsubst, erase, Ty.MapType.injEq] at h ⊢; exact ⟨erase_of_dsubst u h.1, erase_of_dsubst w h.2⟩
+  | .FunctionType ts u, h => by
+    simp only [dsubst, erase, Ty.FunctionType.injEq] at h ⊢; exact ⟨erase_all_of_dsubsts ts h.1, erase_of_dsubst u h.2⟩
+  | .ADTType s ts, h => by
+    simp only [dsubst, erase, Ty.ADTType.injEq, true_and] at h ⊢; exact erase_all_of_dsubsts ts h
+  | .RefinementType x u p, h => by
+    simp only [dsubst, erase] at h; exact absurd h (erase_ne_ref _ _ _ _)
+  | .PiType _ _, h => by simp [dsubst, erase] at h
+  | .SigmaType _ _, h => by simp [dsubst, erase] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+theorem erase_all_of_dsubsts : ∀ ts : List Ty, erase_all (dsubsts θ ts) = dsubsts θ ts → erase_all ts = ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [dsubsts, erase_all, List.cons.injEq] at h ⊢
+    exact ⟨erase_of_dsubst t h.1, erase_all_of_dsubsts ts h.2⟩
+end
+
+/-- `erase_of_dsubst` for the check of `RefTy.resBag`. -/
+theorem tyEq_erase_dsubst {A : Ty} (h : Inox.Input.tyEq (erase A) A = false) :
+    Inox.Input.tyEq (erase (dsubst θ A)) (dsubst θ A) = false := by
+  cases e : Inox.Input.tyEq (erase (dsubst θ A)) (dsubst θ A)
+  · rfl
+  · have := erase_of_dsubst A (Inox.Input.tyEq_eq e)
+    rw [this] at h
+    rw [← h]
+    exact (tyBeq_refl A).symm
+
+/-- Substitutions keep the refined integers, Booleans and bit-vectors. -/
+theorem baseRef_dsubst : ∀ {A : Ty}, baseRef A = true → baseRef (dsubst θ A) = true
+  | .RefinementType _ t _, h => by simp only [baseRef, dsubst] at h ⊢; exact baseRef_dsubst h
+  | .IntegerType, _ | .BooleanType, _ | .BVType _ _, _ => rfl
+
+end KeepSubst
+
 end Inox.Encoded
