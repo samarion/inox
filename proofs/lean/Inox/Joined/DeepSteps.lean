@@ -124,7 +124,7 @@ end
 end
 
 /-- Whether the expression is a lambda. -/
-def isLam : Expr → Bool
+def isLambdaE : Expr → Bool
   | .Lambda _ _ => true
   | _ => false
 
@@ -136,7 +136,7 @@ def keepIn (xs : List Id) : Fact → Bool
   | .typed x _ | .prim x | .self x | .arg x _ => !xs.contains x
   | .kinded _ ys => ys.all fun p => !xs.contains p.1
   | .holds e | .outer e => flatE e && xs.all fun x => !occurs_free x e
-  | .binds x v => !xs.contains x && (flatE v || isLam v) && xs.all fun x => !occurs_free x v
+  | .binds x v => !xs.contains x && (flatE v || isLambdaE v) && xs.all fun x => !occurs_free x v
   | .refines _ _ => false
 
 theorem keepIn_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hBA : B.Le A)
@@ -155,7 +155,7 @@ theorem keepIn_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hBA :
     refine ⟨w, (hE _ h.1.1).trans hw, ?_⟩
     rcases h.1.2 with hl | hl
     · exact (flatE_eval v hl (hx h.2)).trans hv
-    · cases v <;> simp only [isLam, Bool.false_eq_true] at hl
+    · cases v <;> simp only [isLambdaE, Bool.false_eq_true] at hl
       rw [fevalA] at hv ⊢
       rw [← hv, Inox.Local.Agree.capture_eq (hx h.2) tys]
   case prim x => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
