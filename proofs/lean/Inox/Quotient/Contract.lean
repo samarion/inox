@@ -184,7 +184,7 @@ functions whose bodies are propositions (`Pr`), give Booleans on the representat
 structure QuotientAssumption (Rep : Id → List Ty → Value → Prop) (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
     (A : Id → Option (List Ty)) (vars : List (Id × Ty)) (qs : List Expr)
     (Ans : Value → Prop := fun _ => False) (I : Value → Prop := fun _ => True)
-    (Pr : Id → Prop := fun _ => False) : Prop where
+    (Pr : Id → Prop := fun _ => False) (ch : Value → Value := leastX O P F Rep) : Prop where
   /-- The equivalences, which may be propositions, are equivalences on the representations. -/
   laws : GLaws O P Rep
   /-- The equivalences that are not classified as propositions give only Booleans on the
@@ -195,33 +195,33 @@ structure QuotientAssumption (Rep : Id → List Ty → Value → Prop) (O : Orac
   equal : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
     Rep f tps y → Veq O P x y true → EqvH O P f tps x y
   /-- The bodies of the functions can't tell the members of a class apart. -/
-  bodies : BodiesChosen O P (leastX O P F Rep) A Ans I
+  bodies : BodiesChosen O P ch A Ans I
   /-- The constraints can't tell them apart. -/
-  reads : ReadsChosen O P (leastX O P F Rep) A vars qs Ans I
+  reads : ReadsChosen O P ch A vars qs Ans I
 
 section
 variable {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program}
   {F : Id → List Ty → Option (List Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
-  {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
+  {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop} {ch : Value → Value}
 
 /-- A representation of an equivalence that is not a proposition is one that `value_eq` compares. -/
-theorem QuotientAssumption.boolRep (h : QuotientAssumption Rep O P F A vars qs Ans I Pr) {c f : Id}
+theorem QuotientAssumption.boolRep (h : QuotientAssumption Rep O P F A vars qs Ans I Pr ch) {c f : Id}
     {tps : List Ty} {x : Value} (hc : sort_equality P c = some f) (hf : ¬ Pr f) (hx : Rep f tps x) :
     BoolRep O P Rep f tps x :=
   ⟨hx, fun y z hy hz => h.bools c f tps y z hc hf hy hz⟩
 
 /-- Where no equivalence is classified as a proposition, they all give Booleans. -/
-theorem QuotientAssumption.boolEqvs (h : QuotientAssumption Rep O P F A vars qs Ans I) :
+theorem QuotientAssumption.boolEqvs (h : QuotientAssumption Rep O P F A vars qs Ans I (ch := ch)) :
     BoolEqvs O P Rep :=
   fun c f tps x y hc hx hy => h.bools c f tps x y hc id hx hy
 
 /-- Where no equivalence is classified as a proposition, the laws are those of `value_eq`. -/
-theorem QuotientAssumption.boolLaws (h : QuotientAssumption Rep O P F A vars qs Ans I) :
+theorem QuotientAssumption.boolLaws (h : QuotientAssumption Rep O P F A vars qs Ans I (ch := ch)) :
     Laws O P Rep :=
   h.laws.ofBoolEqvs h.boolEqvs
 
 /-- Where no equivalence is classified as a proposition, they give `true` on equal representations. -/
-theorem QuotientAssumption.boolEqual (h : QuotientAssumption Rep O P F A vars qs Ans I)
+theorem QuotientAssumption.boolEqual (h : QuotientAssumption Rep O P F A vars qs Ans I (ch := ch))
     (c f : Id) (tps : List Ty) (x y : Value) (hc : sort_equality P c = some f) (hx : Rep f tps x)
     (hy : Rep f tps y) (e : Veq O P x y true) :
     ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true) :=
@@ -354,12 +354,12 @@ theorem assumption_of_laws {Rep : Id → List Ty → Value → Prop} {O : Oracle
 /-- Where no solution is one that reads the chosen members, there is no solution. -/
 theorem no_solution_of_chosen {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program}
     {F : Id → List Ty → Option (List Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
-    {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
-    (hA : QuotientAssumption Rep O P F A vars qs Ans I Pr) {vs : List Value} {bs : List Binding}
+    {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop} {ch : Value → Value}
+    (hA : QuotientAssumption Rep O P F A vars qs Ans I Pr ch) {vs : List Value} {bs : List Binding}
     (hb : bind_all (vars.map Prod.fst) vs = .Ok bs)
     (hv : List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs (vars.map Prod.snd))
     (hI : ∀ v ∈ vs, Within I v)
-    (h : ¬ ∀ q ∈ qs, ∃ n, ftruth (classGraph O P (leastX O P F Rep) A Ans) O P n (.Env [] bs) q =
+    (h : ¬ ∀ q ∈ qs, ∃ n, ftruth (classGraph O P ch A Ans) O P n (.Env [] bs) q =
       .Ok true) :
     ¬ ∀ q ∈ qs, ∃ n, ftruth noGraph O P n (.Env [] bs) q = .Ok true := fun hs =>
   h fun q hq => let ⟨n, hn⟩ := hs q hq; hA.reads vs bs hb hv hI q hq n true hn

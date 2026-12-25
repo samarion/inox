@@ -48,7 +48,7 @@ def QuotLawsOf (O : Oracle) (P : Program) (props : List Id) : Prop :=
 theorem quotLawsOf_assumed {O : Oracle} {R : InputRead} (h : R.QuotientsAssumed O) :
     QuotLawsOf O R.program R.props := fun hq _ _ _ hP => by
   unfold InputRead.QuotientsAssumed at h
-  have hA := (h hq).1.quots
+  have hA := (h hq).1.quots.choose_spec.2
   refine ⟨_, hA.laws.bool, fun f tps x hx => ?_⟩
   obtain ⟨-, c, -, -, -, hc, -⟩ := id hx
   exact hA.boolRep hc (by rw [hP c f hc]; decide) hx
