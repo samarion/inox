@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 25, 2026, 03:25 (Zurich).
+Last update: December 25, 2026, 03:45 (Zurich).
 
 ## The goal
 
@@ -72,8 +72,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Merge the next batch, which the threads base on `1819c60db`: results of curried functions over quotients, lambdas next
-   to quotients that capture datatypes, and more calls in compared function values.
+1. Build the next batch, which is merged: refined results of curried functions over quotients, lambdas of queries that
+   capture tuples, and more calls in compared function values.
 2. Measure the quotient certificates and the 509 regression certificates at that build. `proof-lines-merged`
    moves only if neither set loses any.
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
@@ -106,7 +106,7 @@ Needed for the quotients pull request:
 | Input | Where |
 |---|---|
 | Quotients in bags | `quotient-bags-certify` |
-| Refined results of curried functions, lambdas and datatypes that hold functions, next to quotients | `refined-curried-apps`, `quotient-certify-captures` |
+| Datatypes that hold functions, and lambdas that capture datatypes and collections, next to quotients | `quotient-certify-captures`; the captures widen what the theorem assumes of quotients, which is to be decided |
 | Interpretations of uninterpreted functions whose results hold quotients | `quotient-results-unints` |
 
 Can follow the pull request:
@@ -121,6 +121,7 @@ equal arguments.
 
 ## Changes
 
+- **December 25, 03:45.** The next batch is merged and its full build is running.
 - **December 25, 03:25.** The full build of `1819c60db` passes, and `proof-lines-merged` moves to it. No certificate is lost, and two more are
   proved. New: the check of quotients covers the inputs that the common branch had lost, quantifiers over sets and maps in
   the bodies of functions, sets of functions as arguments of witnesses, and division of literals.
