@@ -220,11 +220,11 @@ theorem set_sameIn (hO : O.Sound) (hT : O.Answered) {t : Ty} {k : Kind} {d : Int
         exact (h qa hqa _ _ _ _ _ _ (sy _ my) (sx _ mx) r1 r2 (hy1 _ my) (hx1 _ mx)).2]
 
 /-- `SameIn` for maps. -/
-theorem map_sameIn (hO : O.Sound) (hT : O.Answered) {t u : Ty} {kk kv : Kind} {d : Int} (hd : 0 < d) {n : Nat}
+theorem map_sameIn (hB : EqBase O Ps P N R E T0 S eq b1 b2) (hO : O.Sound) (hT : O.Answered) {t u : Ty} {kk kv : Kind} {d : Int} (hd : 0 < d) {n : Nat}
     (h : SameIn O Ps P N R E T0 S d t kk n) (h' : SameIn O Ps P N R E T0 S d u kv n) :
     SameIn O Ps P N R E T0 S d (.MapType t u) (.map kk kv) n := by
   intro qa hqa vars vars' a a' b b' hs hs' ha hb ta tb
-  obtain ⟨t1, t1', t2, t2', xs, xs', d0, d0', rfl, rfl, hx, hd0, -, -⟩ := rel_map_inv ha
+  obtain ⟨t1, t1', t2, t2', xs, xs', d0, d0', rfl, rfl, hx, hd0, ht1, -⟩ := rel_map_inv ha
   obtain ⟨u1, u1', u2, u2', ys, ys', e0, e0', rfl, rfl, hy, he0, -, -⟩ := rel_map_inv hb
   obtain ⟨_, _, _, _, e, -, -, td, hx1, -⟩ := (map_typed_iff hO hT).1 ta
   cases e
@@ -253,7 +253,7 @@ theorem map_sameIn (hO : O.Sound) (hT : O.Answered) {t u : Ty} {kk kv : Kind} {d
   constructor
   · have hK := fun a a' b b' h1 h2 r1 r2 => (hK a a' b b' h1 h2 r1 r2).1
     have hW := fun a a' b b' h1 h2 r1 r2 => (hW a a' b b' h1 h2 r1 r2).1
-    rw [hW _ _ _ _ kd ke hd0 he0,
+    rw [rel_covers hB ht1 hx hy, hW _ _ _ _ kd ke hd0 he0,
       entries_transport hK hW ke he0 hy ey .nil (fun _ _ h => by cases h) hx ex,
       entries_transport hK hW kd hd0 hx ex .nil (fun _ _ h => by cases h) hy ey]
   · have hK : ∀ a a' b b', Kp a → Kp b → (a = a' ∧ ∃ z, Rel O P N R E T0 S kk a z) →
@@ -350,7 +350,7 @@ theorem SameFld.sameIn {d : Int} {n : Nat}
       (ihr qa hqa _ _ _ _ _ _ (by simp only [Value.TupleV.sizeOf_spec]; omega)
         (by simp only [Value.TupleV.sizeOf_spec]; omega) a2 c2 t2 u2)
   | set _ ih => exact set_sameIn hO hT hd ih
-  | map _ _ ih ih' => exact map_sameIn hO hT hd ih ih'
+  | map _ _ ih ih' => exact map_sameIn hB.toBaseCore.eqs hO hT hd ih ih'
 
 omit hB hR hSo hF htot hFt hel hfo hb hfn in
 /-- The fields of a constructor. -/
