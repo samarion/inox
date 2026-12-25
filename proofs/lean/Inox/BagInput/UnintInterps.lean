@@ -462,6 +462,21 @@ def genBelowCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : Inp
       !noBags C.names (is.map (elemTy C.elems)) || genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
     | none => true
 
+/-- The half of `CovEnc` that typing encoded closures uses: the encoding of `T` is `T'` without refinements, and what
+relates to a value of `T`, where the variables `Γ` have values that relate, and is tidy is of `T'`. Unlike `CovEnc`
+it doesn't ask that values of `T` have encodings, which `FnsForward` gives only at the types of functions of the
+tables of the coverage. -/
+def CovPair (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (Γ : List (Id × Kind)) (T T' : Ty) (k : Kind) : Prop :=
+  erase T' = encTy C.names (erase T) ∧ ∀ vars vars' v v',
+    VarsRel O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) Γ vars vars' →
+    RelA O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) (erase T) k v v' →
+    Tidy O1 Re.program C.names (keptAt C.names (sigOf C)) T v' → O1.has_type R0.program (.Env [] vars) v T = true →
+      O1.has_type Re.program (.Env [] vars') v' T' = true
+
+theorem CovEnc.covPair {O1 : Oracle} {C : Coverage} {R0 Re : InputRead} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind}
+    (h : CovEnc O1 C R0 Re none false Γ T T' k) : CovPair O1 C R0 Re Γ T T' k :=
+  ⟨h.erased, fun vars vars' v v' => RefEnc.pair h rfl vars vars' v v'⟩
+
 /-- The premises of an instance of the uninterpreted function `f` with the type parameters `xs`, of the type `T` in
 the input, at the elements `is` of which one is past the coverage, where `sigOf C` has an entry from `polyUnint`. -/
 def PastInst (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) (T : Ty) (is : List Nat) : Prop :=
@@ -482,7 +497,7 @@ elements of the type parameters themselves, below `top C`, is the declaration, w
 to come from substituting the elements `is` for those (`CovEnc.subst`). -/
 def GenPastEnc (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) : Prop :=
   ∀ f xs T is, PastInst C R0 f xs T is →
-    CovEnc O1 C R0 Re none false [] (tyAt (xs.zip (is.map (elemsAt C))) T)
+    CovPair O1 C R0 Re [] (tyAt (xs.zip (is.map (elemsAt C))) T)
       (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T)))
       (Encoded.kindOf (K_of C) (erase (tyAt (xs.zip (is.map (elemsAt C))) T)))
 
@@ -947,7 +962,7 @@ theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respect
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
       (.TupleType (erase_all (paramTysOf T))) (.tuple ks))
     (hadS : plainS (.TupleType (erase_all (paramTysOf T)))) (hΓ : resScope T T' ks = some Γ)
-    (enc : CovEnc (varOracle O C R0 Re Ls) C R0 Re none false Γ (resTyOf T) (resTyOf T') k')
+    (enc : CovPair (varOracle O C R0 Re Ls) C R0 Re Γ (resTyOf T) (resTyOf T') k')
     {ps : List Param} {b : Expr} {f' : Value}
     (hr : RelA (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (erase T) k (.ClosureV ps b (.Env [] [])) f')
@@ -1015,7 +1030,7 @@ theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respect
     cases T <;> simp only [isArrow, Bool.false_eq_true] at hA <;> simpa only [tidyFree, resTyOf] using htf
   cases T <;> cases T' <;> simp only [resScope, reduceCtorEq, Option.some.injEq] at hΓ
   · subst hΓ
-    exact RefEnc.pair enc rfl [] [] r r' (varsRel_nil _ _) hrr (.free htu) (by rw [hty1]; exact hres)
+    exact enc.2 [] [] r r' (varsRel_nil _ _) hrr (.free htu) (by rw [hty1]; exact hres)
   · split at hΓ
     on_goal 2 => cases hΓ
     next hids =>
@@ -1024,7 +1039,7 @@ theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respect
     rw [hids] at hb'
     obtain ⟨bs, hbs, hV⟩ := varsRel_bind (varsRel_nil [] []) hw hwe hb'
     simp only [List.append_nil] at hV
-    exact RefEnc.pair enc rfl _ _ r r' hV hrr (.free htu) (by rw [hty1]; exact hres bs hbs)
+    exact enc.2 _ _ r r' hV hrr (.free htu) (by rw [hty1]; exact hres bs hbs)
 
 /-- What the encoded program types without refinements relates to values that the input does: the results of the encoding
 `f'` of a function `f` of the input are of the type of the result of `T'`, where those of `f` are of that of `T`
@@ -1086,7 +1101,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       hTe hcov (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hck none (fun h => by cases h)
     fun _ => rfl
   exact resultsRefined_ref_enc hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hkS hA hA'
-    hee htf rfl hasm hta hal hadS hΓ enc hr hs
+    hee htf rfl hasm hta hal hadS hΓ enc.covPair hr hs
 
 /-- **An encoded interpretation without a guard is of the declared type of the encoded input**, from what the
 encodings of the types say rather than from the checks that give it: the encoding of an interpretation of the input,
@@ -1108,7 +1123,7 @@ theorem encInterp_typed_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hco : ∀ g ts, (K_of C).callOk g ts = true)
     {T1 T : Ty} {qs : List Id} {c : Expr} (hA : isArrow T1 = true) (hA' : isArrow T = true)
     (hd : declared_type R0.sorts (erase T1) = true) (htf : tidyFree (keptAt C.names C.sig.sig) T1 = true)
-    (enc : CovEnc (varOracle O C R0 Re Ls) C R0 Re none false [] T1 T (Encoded.kindOf (K_of C) (erase T1)))
+    (enc : CovPair (varOracle O C R0 Re Ls) C R0 Re [] T1 T (Encoded.kindOf (K_of C) (erase T1)))
     (hres : Re.total = true → ∀ {ps : List Param} {b : Expr} {f' : Value},
       RelA (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (erase T1)
@@ -1134,7 +1149,7 @@ theorem encInterp_typed_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   obtain ⟨hgt, hp, hty, -, -⟩ := hE
   simp only [interpCtx] at hty
   have hplS := plainCheck_sort hpl
-  have hee := enc.erased
+  have hee := enc.1
   have hcl : ∀ b, interpClosure T qs b = .ClosureV (interpParams qs (encTys C.names (erase_all (paramTysOf T1)))) b
       (.Env [] []) := fun b => by
     rw [interpClosure_arrow hA']
@@ -1147,7 +1162,7 @@ theorem encInterp_typed_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     hpf hef ((varOracle O C R0 Re Ls).lambdas Re.program) hgt (by rw [← arrow_erase hA]; exact hd)
     (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
   rw [param_ids_interpParams, encParams_interpParams, ← arrow_erase hA] at hr ha
-  have hht' := RefEnc.pair enc rfl [] [] _ _ (varsRel_nil _ _) ⟨hr.toE, ha⟩ (.free htf) (by rw [hty1]; exact hht)
+  have hht' := enc.2 [] [] _ _ (varsRel_nil _ _) ⟨hr.toE, ha⟩ (.free htf) (by rw [hty1]; exact hht)
   have hft := funTyped_of_has_type (T := T) hO1 hT1 hA' hht'
   refine ⟨hft, hht', fun ht => ?_⟩
   exact hres ht ⟨hr.toE, ha⟩ hft (hrs (htot.trans ht))
@@ -1202,7 +1217,7 @@ theorem encInterp_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun h => by cases h) fun _ => rfl
   have hee := enc.erased
   refine encInterp_typed_enc hO hTW hR hok h hi' hc hfit hpl har hdc hUD hIF hb hpf hef hne htot (Ls := Ls)
-    hco hA hA' hd htf enc (fun ht _ _ _ hr hft hs => ?_) hq hE hht hrs
+    hco hA hA' hd htf enc.covPair (fun ht _ _ _ hr hft hs => ?_) hq hE hht hrs
   rcases har' ht with h3 | h3 | h3
   · exact resultsRefined_of hO1 hT1 hA' hft (.inl h3)
   · exact resultsRefined_of hO1 hT1 hA' hft (.inr h3)
@@ -1224,7 +1239,7 @@ def GenPastResEnc (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (plainS : Ty 
       plainS (.TupleType (erase_all (paramTysOf (tyAt (xs.zip (is.map (elemsAt C))) T)))) ∧
       resScope (tyAt (xs.zip (is.map (elemsAt C))) T)
         (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T))) ks = some Γ ∧
-      CovEnc O1 C R0 Re none false Γ (resTyOf (tyAt (xs.zip (is.map (elemsAt C))) T))
+      CovPair O1 C R0 Re Γ (resTyOf (tyAt (xs.zip (is.map (elemsAt C))) T))
         (resTyOf (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T)))) k'
 
 /-- **`GenPastRes` from the encodings of the instances past `top C`** (`GenPastEnc`, `GenPastResEnc`), where they
@@ -1248,7 +1263,7 @@ theorem genPastRes_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨-, ⟨-, ⟨⟨⟨⟨⟨-, hA⟩, -⟩, -⟩, -⟩, -⟩⟩, -⟩ := hc
     exact hA
   exact resultsRefined_ref_enc hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hkS (isArrow_tyAt hA0)
-    (isArrow_tyAt (isArrow_encTy_erase hA0)) (hge f xs T is hp).erased htf hkf hasm hta hal hadS hΓ enc hr hs
+    (isArrow_tyAt (isArrow_encTy_erase hA0)) (hge f xs T is hp).1 htf hkf hasm hta hal hadS hΓ enc hr hs
 
 /-- **The interpretations of the encoded input are of the types of its uninterpreted functions**, under
 the oracle `varOracle`, where those of the input are and evaluation of the encoded program keeps the values
