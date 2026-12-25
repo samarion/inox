@@ -8535,7 +8535,8 @@ classes are known from the lowerings. -/
 def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
   let S := L.sig R
   R.extEq && eqTyCheck (dataOf r) T' &&
-    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U &&
+        foKeys R.ctors R.sorts U ||
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
 
 /-- A witness that the function values of the expressions `a` and `b` of the query differ, applied by `t`

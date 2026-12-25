@@ -194,8 +194,8 @@ theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
   simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
   have hT' := eqTy_of_check hD h.1.2
   have hE : IsExt R.program := by simp [IsExt, InputRead.program, h.1.1]
-  rcases h.2 with ⟨hk, hU⟩ | ⟨hS, hk⟩
-  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hT'
+  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨hS, hk⟩
+  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hUk hT'
   · intro a c x y _ _ ta tc vx vy tx ty he
     exact classOk_csame hO hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
 
