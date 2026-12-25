@@ -375,3 +375,10 @@ checkers check `foKeys` of `Inox/Joined/KeyCheck.lean`, which implies it): sets 
 `countless` or that both maps have the same classes of keys), and the maps that the equality
 compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
 
+
+Left open while the guards of total functions are transferred (`guarded-transfer`): under total
+functions, `varsWhy_sound` of `Inox/Certify/Sound.lean` takes on trust `GuardTransfer` of
+`Inox/BagInput/GuardedLinked.lean`, an oracle under which the guarded interpretations
+(`guardInterps`) are typed and the solutions of the input are solutions with them
+(`guardTransfer_parts` of `Inox/BagInput/GuardedTransfer.lean` gives all of it at the same oracle
+but the facts of the oracle). Under partial functions `GuardsOk` holds of any interpretations.
