@@ -184,7 +184,7 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 
 ## Types of the semantics
 
-Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (20 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
+Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (21 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
 
 | Type | `Input.readSortTy` | `Source.kind` | `Lowered.LK` | Note |
 | --- | --- | --- | --- | --- |
@@ -211,7 +211,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.lean`. 31 / 114 `Expr` constructors are accepted in refinement predicates (83 not accepted).
+Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.lean`. 39 / 114 `Expr` constructors are accepted in refinement predicates (75 not accepted).
 
 | Name | Accepted |
 | --- | --- |
@@ -223,6 +223,7 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.le
 | `IfExpr` | yes |
 | `IntegerLiteral` | yes |
 | `BooleanLiteral` | yes |
+| `StringLiteral` | yes |
 | `ADT` | yes |
 | `IsConstructor` | yes |
 | `ADTSelector` | yes |
@@ -239,7 +240,14 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.le
 | `GreaterThan` | yes |
 | `LessEquals` | yes |
 | `GreaterEquals` | yes |
+| `BVNarrowingCast` | yes |
+| `BVWideningCast` | yes |
 | `BVToInt` | yes |
+| `IntToBV` | yes |
+| `FPFMA` | yes |
+| `FPCast` | yes |
+| `FPFromBinary` | yes |
+| `FPToBV` | yes |
 | `Tuple` | yes |
 | `TupleSelect` | yes |
 | `FiniteSet` | yes |
@@ -266,13 +274,14 @@ Informational table computed from the top-level match arms of `def lowerStep` in
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 3 theorem arms (1 in `linkedAt`, 2 in `inputWhy`) and 5 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 4 theorem arms (1 in `linkedAt`, 2 in `inputWhy`, 1 in `quotLinkedWhy`) and 5 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
 | `linkedAt` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
 | `inputWhy` | `R.extFalse` | the input has no solution: the values of its functions decide a constraint against it |
+| `quotLinkedWhy` | `(defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => let qs := quotClasses R r' L Q es let ns := nestClasses R r' L Q es let Bs := quotBuilts R r' L Q es quotCheck R r' L Q es (linkX R r' L qs ns Bs (partVars R L es)) (linkVs R r' L qs ns Bs)` | the input has no solution, where the equivalences of its quotients are congruences |
 
 ### `tagCheckList`
 

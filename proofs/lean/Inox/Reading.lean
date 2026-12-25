@@ -426,6 +426,70 @@ def signedToIntOf (x : Sexp) (z : String) : Sexp → Sexp → Bool
     0 < w && z == binOf w 0 && sexpEq x1 x && sexpEq x2 x && numeral p == some (2 ^ w)
   | _, _ => false
 
+/-- The width of the bit-vectors of a sort. -/
+def sortWidth : Sexp → Option Int
+  | .expr [.atom "_", .atom "BitVec", .atom w] =>
+    if !w.isEmpty && w.all Char.isDigit then some w.toNat! else none
+  | .expr (.atom "!" :: s :: _) => sortWidth s
+  | _ => none
+
+/-- Whether `l` is the literal of `v` at the width `w`, signed where `sg`, as Inox prints it. -/
+def bvLitOf (sg : Bool) (w : Nat) (v : Int) : Sexp → Bool
+  | .atom a => sg && a == binOf w v
+  | .expr [.atom "!", .atom a, .atom ":unsigned"] => !sg && a == binOf w v
+  | _ => false
+
+/-- The width, the signedness and the rounding mode of a conversion of the floating-point number
+`x` to a bit-vector, of which `b` is the term, as Inox prints it:
+SMT-LIB leaves the conversion of NaN, of infinities and of the numbers out of range unspecified,
+so Inox prints them as its semantics has them, NaN as `0` and the others saturated, around the
+conversion of SMT-LIB. -/
+def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
+  | .expr [.atom "ite", .expr [.atom "fp.isNaN", x1], z,
+      .expr [.atom "ite", .expr [.atom "fp.geq", r1,
+          .expr [.expr [.atom "_", .atom "to_fp", .atom ne1, .atom ns1], .atom "roundTowardPositive",
+            hiB]], hiV,
+        .expr [.atom "ite", .expr [.atom "fp.lt", r2,
+            .expr [.expr [.atom "_", .atom "to_fp", .atom ne2, .atom ns2],
+              .atom "roundTowardNegative", loB]], loV,
+          .expr [.expr [.atom "_", .atom op, .atom ws], m, x2]]]] =>
+    match numeral ws with
+    | some w =>
+      let sg := op == "fp.to_sbv"
+      let wn := w.toNat
+      let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
+      let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
+      let r := Sexp.expr [.atom "fp.roundToIntegral", m, x]
+      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && sexpEq x1 x && sexpEq x2 x &&
+          sexpEq r1 r && sexpEq r2 r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z &&
+          bvLitOf sg wn (hi - 1) hiV &&
+          bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
+        some (w, sg, m)
+      else none
+    | none => none
+  | _ => none
+
+/-- The width of the bit-vectors that a term of the input is, where the term tells it: the
+sort of a variable, the digits of a literal, and the operations on bit-vectors. -/
+def widthOf (c : Ctx) : Nat → Sexp → Option Int
+  | 0, _ => none
+  | n + 1, s =>
+    match s with
+    | .atom a =>
+      if a.startsWith "#b" then some (a.length - 2)
+      else if a.startsWith "#x" then some (4 * (a.length - 2))
+      else (c.table.sorts.lookup a).bind sortWidth
+    | .expr [.atom "!", e, .atom ":signed"] | .expr [.atom "!", e, .atom ":unsigned"] =>
+      widthOf c n e
+    | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], _] => (numeral i).map (· + 1)
+    | .expr [.expr [.atom "_", .atom "int2bv", .atom w], _] => numeral w
+    | .expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]
+    | .expr [.expr [.atom "_", .atom "sign_extend", .atom k], e] => do
+      pure ((← numeral k) + (← widthOf c n e))
+    | .expr [.atom "ite", _, a, _] => widthOf c n a
+    | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then widthOf c n a else none
+    | _ => none
+
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
 assumptions, calls, constructions, applications and selections, as the refinements of parameters
 have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
@@ -441,6 +505,7 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       -- the variables of the input, and those of the refinements of the types of typing symbols,
       -- which their names name by their depth (`Inox.alphaType`)
       else if c.table.kind a == "constructor" then some (.ADT (c.table.id a) [] [])
+      else if let some cs := strChars a then some (.StringLiteral cs)
       else if a.contains '!' || a.startsWith "_r" then some (.Variable a)
       else readScalar (readPure c ty n) s
     | .expr [.atom "not", a] => do pure (.Not (← readPure c ty n a))
@@ -448,13 +513,34 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
     | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "-", a] => do pure (.UMinus (← readPure c ty n a))
     | .expr [.atom "*", a, b] => do pure (.Times (← readPure c ty n a) (← readPure c ty n b))
+    | .expr (.atom "+" :: a :: b :: d :: es) => do
+      pure (.Plus (← readPure c ty n a) (← readPure c ty n (.expr (.atom "+" :: b :: d :: es))))
+    | .expr (.atom "*" :: a :: b :: d :: es) => do
+      pure (.Times (← readPure c ty n a) (← readPure c ty n (.expr (.atom "*" :: b :: d :: es))))
+    | .expr (.atom "bvadd" :: a :: b :: d :: es) => do
+      pure (.Plus (← readPure c ty n a) (← readPure c ty n (.expr (.atom "bvadd" :: b :: d :: es))))
+    | .expr (.atom "bvmul" :: a :: b :: d :: es) => do
+      pure (.Times (← readPure c ty n a) (← readPure c ty n (.expr (.atom "bvmul" :: b :: d :: es))))
     | .expr [.atom "ite", .expr [.atom "bvslt", x, .atom z], b, d] =>
       if signedToIntOf x z b d then do pure (.BVToInt (← readPure c ty n x))
       else do
         pure (.IfExpr (← readPure c ty n (.expr [.atom "bvslt", x, .atom z]))
           (← readPure c ty n b) (← readPure c ty n d))
+    | e@(.expr [.atom "ite", .expr [.atom "fp.isNaN", x], b, d]) =>
+      match fpToBVOf x e with
+      | some (w, sg, m) => do pure (.FPToBV w sg (← readPure c ty n m) (← readPure c ty n x))
+      | none => do
+        pure (.IfExpr (← readPure c ty n (.expr [.atom "fp.isNaN", x]))
+          (← readPure c ty n b) (← readPure c ty n d))
     | .expr [.atom "ite", a, b, d] => do
       pure (.IfExpr (← readPure c ty n a) (← readPure c ty n b) (← readPure c ty n d))
+    | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
+      match fpToBVOf (.atom x) b with
+      | some (w, sg, m) => do pure (.FPToBV w sg (← readPure c ty n m) (← readPure c ty n a))
+      | none => none
+    | .expr [.atom "fp.fma", m, a, b, d] => do
+      pure (.FPFMA (← readPure c ty n m) (← readPure c ty n a) (← readPure c ty n b)
+        (← readPure c ty n d))
     | .expr [.atom "bv2nat", a] =>
       if signedOf c 100 a == some true then none else do pure (.BVToInt (← readPure c ty n a))
     | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c ty n a) (← readPure c ty n b))
@@ -524,6 +610,28 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       else none
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], _], e] => do
       pure (.TupleSelect (← readPure c ty n e) (i.toNat! + 1))
+    | .expr [.expr [.atom "_", .atom "to_fp", .atom e, .atom s], m, a]
+    | .expr [.expr [.atom "_", .atom "to_fp_unsigned", .atom e, .atom s], m, a] =>
+      match numeral e, numeral s with
+      | some e, some s => do pure (.FPCast e s (← readPure c ty n m) (← readPure c ty n a))
+      | _, _ => none
+    | .expr [.expr [.atom "_", .atom "to_fp", .atom e, .atom s], a] =>
+      match numeral e, numeral s with
+      | some e, some s => do pure (.FPFromBinary e s (← readPure c ty n a))
+      | _, _ => none
+    | .expr [.expr [.atom "_", .atom "int2bv", .atom w], a] =>
+      match numeral w with
+      | some w => do pure (.IntToBV w true (← readPure c ty n a))
+      | none => none
+    | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], e] =>
+      match numeral i with
+      | some i => do pure (.BVNarrowingCast (← readPure c ty n e) (i + 1))
+      | none => none
+    | .expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]
+    | .expr [.expr [.atom "_", .atom "sign_extend", .atom k], e] =>
+      match numeral k, widthOf c 100 e with
+      | some k, some w => do pure (.BVWideningCast (← readPure c ty n e) (k + w))
+      | _, _ => none
     | _ => none
 
 /-- The predicate of a refinement: that of `readPure`, or what `c` reads it as. -/
@@ -654,69 +762,6 @@ partial def openAtoms (t : Table) : Sexp → List String
 def paramTyOf (c : Ctx) (sort : Sexp) : Option Ty :=
   (readSortTy c [] 100 sort).orElse fun _ =>
     readSortTy { c with params := c.params ++ openAtoms c.table (eraseSort sort) } [] 100 sort
-
-/-- The width of the bit-vectors of a sort. -/
-def sortWidth : Sexp → Option Int
-  | .expr [.atom "_", .atom "BitVec", .atom w] =>
-    if !w.isEmpty && w.all Char.isDigit then some w.toNat! else none
-  | .expr (.atom "!" :: s :: _) => sortWidth s
-  | _ => none
-
-/-- Whether `l` is the literal of `v` at the width `w`, signed where `sg`, as Inox prints it. -/
-def bvLitOf (sg : Bool) (w : Nat) (v : Int) : Sexp → Bool
-  | .atom a => sg && a == binOf w v
-  | .expr [.atom "!", .atom a, .atom ":unsigned"] => !sg && a == binOf w v
-  | _ => false
-
-/-- The width, the signedness and the rounding mode of a conversion of the floating-point number
-`x` to a bit-vector, of which `b` is the term, as Inox prints it:
-SMT-LIB leaves the conversion of NaN, of infinities and of the numbers out of range unspecified,
-so Inox prints them as its semantics has them, NaN as `0` and the others saturated, around the
-conversion of SMT-LIB. -/
-def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
-  | .expr [.atom "ite", .expr [.atom "fp.isNaN", x1], z,
-      .expr [.atom "ite", .expr [.atom "fp.geq", r1,
-          .expr [.expr [.atom "_", .atom "to_fp", .atom ne1, .atom ns1], .atom "roundTowardPositive",
-            hiB]], hiV,
-        .expr [.atom "ite", .expr [.atom "fp.lt", r2,
-            .expr [.expr [.atom "_", .atom "to_fp", .atom ne2, .atom ns2],
-              .atom "roundTowardNegative", loB]], loV,
-          .expr [.expr [.atom "_", .atom op, .atom ws], m, x2]]]] =>
-    match numeral ws with
-    | some w =>
-      let sg := op == "fp.to_sbv"
-      let wn := w.toNat
-      let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
-      let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
-      let r := Sexp.expr [.atom "fp.roundToIntegral", m, x]
-      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && sexpEq x1 x && sexpEq x2 x &&
-          sexpEq r1 r && sexpEq r2 r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z &&
-          bvLitOf sg wn (hi - 1) hiV &&
-          bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
-        some (w, sg, m)
-      else none
-    | none => none
-  | _ => none
-/-- The width of the bit-vectors that a term of the input is, where the term tells it: the
-sort of a variable, the digits of a literal, and the operations on bit-vectors. -/
-def widthOf (c : Ctx) : Nat → Sexp → Option Int
-  | 0, _ => none
-  | n + 1, s =>
-    match s with
-    | .atom a =>
-      if a.startsWith "#b" then some (a.length - 2)
-      else if a.startsWith "#x" then some (4 * (a.length - 2))
-      else (c.table.sorts.lookup a).bind sortWidth
-    | .expr [.atom "!", e, .atom ":signed"] | .expr [.atom "!", e, .atom ":unsigned"] =>
-      widthOf c n e
-    | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], _] => (numeral i).map (· + 1)
-    | .expr [.expr [.atom "_", .atom "int2bv", .atom w], _] => numeral w
-    | .expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]
-    | .expr [.expr [.atom "_", .atom "sign_extend", .atom k], e] => do
-      pure ((← numeral k) + (← widthOf c n e))
-    | .expr [.atom "ite", _, a, _] => widthOf c n a
-    | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then widthOf c n a else none
-    | _ => none
 
 /-- `tyOf`, refusing the input where it reads no type. -/
 def tyRead (c : Ctx) (s : Sexp) : Except String Ty :=
