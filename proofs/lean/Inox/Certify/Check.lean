@@ -514,6 +514,14 @@ theorem encodedSelfsB_sound {O : Oracle} {certificate : Logos.Sexp} {R0 Re : Inp
   · exact selfsB_sound h is
   · cases h
 
+/-- The readings of the encoded input of the certificate: the default one, and it with the kinds of the
+others where they are read (`kindInputs`). The encoder's datatypes have type parameters, so that its
+functions may have parameters of datatypes at type arguments, whose kinds only the others read. -/
+def encodedReadings (certificate : Logos.Sexp) : List InputRead :=
+  match readInputKinds (encodedInput certificate) with
+  | .ok (R, sigsAt, _) => R :: kindInputs R sigsAt
+  | .error _ => []
+
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
 uninterpreted functions (`Inox.BagInput.encodedInterps`): merges of maps, whose results hold no
@@ -524,8 +532,7 @@ quotients of scalar records. -/
 def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
-  match readInput encoded false false true with
-  | .ok Re =>
+  (encodedReadings certificate).findSome? fun Re =>
     let Re := { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re }
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
@@ -534,7 +541,6 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
       (linkedWhy 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
-  | .error _ => none
 
 /-- The arms of the input with bags whose variables or uninterpreted functions may be of any types that hold
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
@@ -545,8 +551,7 @@ whose results are of first-order types under total functions (`foResultsCheck`),
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
-  match readInput encoded false false true with
-  | .ok Re =>
+  (encodedReadings certificate).findSome? fun Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
     | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && Inox.BagInput.unguarded C R0 Re && foResultsCheck C Re &&
@@ -555,7 +560,6 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none
-  | .error _ => none
 
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and those of its bags, whose theorems take that the semantics admits
