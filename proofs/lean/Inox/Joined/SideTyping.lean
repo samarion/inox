@@ -75,7 +75,8 @@ def hasVal [ByResults] (R : InputRead) (c e : Expr) : Bool :=
 of values of one class (`sameB`), as where the classes go by results. -/
 def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
-    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
+    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T ||
+      selfFn ByResults.looses R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)
     | none => false) &&
   lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (keptFns R) (sideCtx R e) e
 
@@ -172,7 +173,7 @@ theorem sideCtx_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
 
 /-- The bindings of a solution have values of one class each for the variables of `sideSame`. -/
 theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    (hR : ResTold O R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hR : ResultsOk O R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (hv : sideVars R e = true)
     (hs : sideSame R e = true) : EnvSame O R.program (sideCtx R e) bs bs := by
   intro x T hx
@@ -184,14 +185,16 @@ theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   simp only [sideSame, Bool.and_eq_true] at hs
   have h1 := List.all_eq_true.mp hs.1.1 x hm
   rw [hT0] at h1
-  simp only [Bool.or_eq_true] at h1
-  rcases h1 with h1 | h1
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h1
+  rcases h1 with (h1 | h1) | ⟨h1, hp⟩
   · exact (val_fo (P := R.program) (T := erase T0) h1 hv1).selfT
   · obtain ⟨w, hw, ht⟩ := inTys_typed h hbs hT0
     rw [hl] at hw; cases hw
     have he : erase T0 = T0 := toldTy_erase (P := R.program) h1
     rw [he]
-    exact ((hR _ h1 _ _).1 ht).selfT
+    exact ((hR.told _ h1 _ _).1 ht).selfT
+  · exact (show CVal O R.program (erase T0) v from
+      ⟨hv1, fun _ => hR.loose _ _ h1 ((perTy_defs _).trans hp) (erase_erase _) hv1⟩).selfT
 
 /-- A variable that the input types as a function value has a value at every argument of the types
 of its parameters, where functions are total. -/
@@ -318,7 +321,7 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   have hs : sideSame R e = true := by simpa [on] using hon
   have hB' : CtxBound (sideCtx R e) bs (.Lambda [] e) := fun x hx =>
     hB x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
-  have hE := sideCtx_same hO hTW (hR on).told h hbs hv hs
+  have hE := sideCtx_same hO hTW (hR on) h hbs hv hs
   simp only [sideSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
   obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hU₀ hL₀ hs.2).nil hGT hU

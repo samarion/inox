@@ -141,16 +141,24 @@ asked is not proved.
   equality, the solver assumes of two function values that aren't of one code that they differ at an argument where
   neither fails. Under partial functions this doesn't hold in the semantics of `x => x` and
   `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where both functions
-  have a value at every argument, as `x => x + m` and `x => m + x` do ([input.md](input.md)), and where the two have
-  one code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)). Calls and
-  applications in the bodies are fine where a constraint has evaluated them. The fact isn't covered for other
-  functions whose bodies may fail, such as those that call a function of the program at their own parameter.
+  have a value at every argument, as `x => x + m` and `x => m + x` do ([input.md](input.md)), where the two have
+  one code, as those that are the same once simplified, or of which one only applies the other
+  ([rules.md](rules.md)). For two functions that fail at the same arguments because of a variable of the input
+  that may fail, as `x => h(x) + x` and `x => x + h(x)`, it isn't covered under partial functions, and can't be
+  for all `h` in the theorem of `certify`: the classes of its function values compare what these return under all
+  consistent answers of the oracle, so for an `h` that has a value at an argument only under other answers the two
+  may differ in class and nowhere else. Where functions are total, the theorem compares the
+  results under the answers at hand, and a function value may still fail outside of a refinement. The check then
+  covers two such functions if they fail at the same arguments ([input.md](input.md)). It reads what the bodies
+  evaluate, and the conditionals at their top. It doesn't do arithmetic on conditions, and two bodies that fail
+  alike because of what the functions that they call do aren't covered.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, or of a type of functions. Lets of
   other types with functions, such as tuples of functions, aren't. Where functions are total, a let of a function
   value is linked where the types of the variables say that the value is a total function, as those of the
   application of a variable do, or where it is a lambda whose body always has a value; a conditional between two
-  lambdas is neither.
+  lambdas is neither. Where functions are partial, a lambda inside of another that captures such a let isn't
+  linked if the solver lifts it with the expression of the let in the place of its variable.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

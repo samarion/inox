@@ -1376,6 +1376,15 @@ differ.
   does that a constraint has evaluated, as `x => x + f(n)` where another constraint mentions `f(n)`. The body may
   also be a lambda, or an expression of functions with the same property (`hasIn`,
   [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)).
+- Function values that may fail differ at an argument too, where the classes of function values go by results
+  (`ByResults`): two of different classes have an argument where one alone has a value, or where both have
+  values that differ (`differ_args_results` of [`DifferAt.lean`](../Inox/Joined/DifferAt.lean)). The solver takes the
+  latter, so the check asks that each has a value wherever the other has one (`diffLikeCheck`), as
+  `x => h(x) + x` and `x => x + h(x)` do: the expressions that the body of the one evaluates have values, and with
+  these the body of the other has one, in each branch of the conditionals at the top of either (`alikeIn` of
+  [`Alike.lean`](../Inox/Joined/Alike.lean)). Both have values at the witness then, so the bodies of the two lambdas
+  may be unfolded there (`witCalls`, [`Certify/Rules.lean`](../Inox/Certify/Rules.lean)). The classes go by
+  results in the theorem for total functions only.
 - The lambdas may capture the variable of a let, as in `let m = n * n in k(x => x + m)`. The query then
   captures a constant, which only a step of the certificate defines. The input gets the variable `m` as one of
   its own, with the constraint `m = n * n`, and the query the definition of the constant (`letsWhy`,

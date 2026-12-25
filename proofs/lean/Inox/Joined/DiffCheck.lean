@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.SideTyping
+public import Inox.Joined.Alike
 public import Inox.Joined.UnintInstances
 public import Inox.Joined.Inhabited
 public import Inox.Joined.WitVals
@@ -26,8 +26,8 @@ import all Logos.Sexp
 `diffsCheckP R ds` checks of each definition of `ds` that it is that of two expressions of the
 input, variables or lambdas, of one type of function values (`sideFnTy`) of parameters of `inTy` and
 results of `extIn`, that are variables that the input says differ (`neqIn`) or whose parameters are
-of types that have values, and, where the program doesn't compare functions, that have values at every argument
-(`diffHasCheck`), and that its variables are fresh: then the solutions of `R` extend to
+of types that have values, and, where neither the program nor the classes compare functions by their results,
+that have values at every argument (`diffHasCheck`), and that its variables are fresh: then the solutions of `R` extend to
 solutions of `R.addVarsL ds` (`diffsOkP_of_check`), whose values of the arguments are where the two
 function values differ if they do (`diffsHold_at`), so that `R` has no solution where the extension
 has none (`no_solution_withWits`).
@@ -37,15 +37,22 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 
+/-- Each of the function values of `d` has a value wherever the other has one (`sideHasLike`). -/
+def diffAlikeCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
+  let c := d.guard R.ctors
+  sideHasLike R c d.ws d.Ts d.f d.g && sideHasLike R c d.ws d.Ts d.g d.f
+
 /-- The definition `d` extends `R` by arguments where two expressions of the input differ: `f` and
 `g` have function values of parameters `Ts`, of `inTy`, and results `U`, of `extIn` (`sideTy`), which
 have values at every argument where functions are total (`sideTotal`, or since the classes go by
-results and the functions of the type are total); the variables `ws` are distinct, one for each parameter, and fresh. The function values exist
+results and the functions of the type are total), or, where the classes go by results, at the same arguments
+(`diffAlikeCheck`), as functions of refined parameters outside of the refinements; the variables `ws` are distinct, one for each parameter, and fresh. The function values exist
 under the condition of `DiffDef.guard`. -/
 def diffTyCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   let c := d.guard R.ctors
   sideTy R c d.f (.FunctionType d.Ts d.U) && sideTy R c d.g (.FunctionType d.Ts d.U) &&
-  (!R.total || ByResults.on && !ByResults.looseT (.FunctionType d.Ts d.U) || sideTotal R c d.f d.Ts d.U && sideTotal R c d.g d.Ts d.U) &&
+  (!R.total || ByResults.on && !ByResults.looseT (.FunctionType d.Ts d.U) || sideTotal R c d.f d.Ts d.U && sideTotal R c d.g d.Ts d.U ||
+    ByResults.on && diffAlikeCheck R d) &&
   d.Ts.all (inTy R.program) &&
   extIn R.program d.U &&
   tyEq 100 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
@@ -111,19 +118,40 @@ theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Res
   · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW h
     exact ⟨ys, hys⟩
 
+/-- Inox types every list of arguments of the types `Ts`. -/
+def diffTysCheck [ByResults] (R : InputRead) (Ts : List Ty) : Bool :=
+  Ts.all fun T => shB R.program T || !R.total && typedPart R.ctors R.sorts T
+
+/-- `diffTysCheck`. -/
+theorem diffTys_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) {Ts : List Ty} (hTs : ∀ T ∈ Ts, inTy R.program T = true)
+    (h : diffTysCheck R Ts = true) {ys : List Value} (hys : TCVL O R.program Ts ys) :
+    O.have_types R.program (.Env [] []) ys Ts = true := by
+  refine (Inox.Lowered.have_types_iff hO hTW).2 (forall₂_imp_mem (tcvl_iff_forall₂.1 hys) fun v T hT h' => ?_)
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h T hT) with hs | hs
+  · exact (has_type_sh_tcv hO hTW hs [] v).2 h'
+  · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hs
+    exact typed_of_typedPart hO hTW (by simp [Inox.Typing.PartialFns, InputRead.program, hs.1]) hs.2
+      (inTy_erase (hTs T hT)) [] h'
+
 /-- The function values of `d` have values at every list of arguments of the types of their parameters, which Inox
-types: where functions are total (`diffTyCheck`), or as those of expressions that always do (`sideHas`). -/
-def diffHasCheck (R : InputRead) (d : DiffDef) : Bool :=
-  if R.total then d.Ts.all (shB R.program)
-  else d.Ts.all (fun T => shB R.program T || typedPart R.ctors R.sorts T) && sideHas R (d.guard R.ctors) d.f d.Ts && sideHas R (d.guard R.ctors) d.g d.Ts
+types (`diffTysCheck`): where functions are total (`diffTyCheck`), or as those of expressions that always do (`sideHas`). -/
+def diffHasCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
+  diffTysCheck R d.Ts && (R.total || sideHas R (d.guard R.ctors) d.f d.Ts && sideHas R (d.guard R.ctors) d.g d.Ts)
+
+/-- One of the function values of `d` has a value only where the other has one: both have values at every argument
+(`diffHasCheck`), or have them at the same ones (`diffAlikeCheck`), as `diffTyCheck` asks where functions are total. -/
+def diffLikeCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
+  R.total || diffHasCheck R d || diffAlikeCheck R d
 
 /-- The definition `d` is of `diffTyCheck`, of function values that the input says differ, or
-of those of a type of `extTy`, where the program compares functions, or of one expression, or of `diffHasCheck`,
-whose parameters are of types that have values. -/
+of those of a type of `extTy`, where the program compares functions, or of one expression, or of `diffHasCheck`, or
+any where the classes go by results, whose parameters are of types that have values. -/
 def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   diffGuardCheck R d && diffTyCheck R d && (R.extEq && diffNeq R d ||
-    (R.extEq && extTy R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g || diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
-      d.Ts.all (hasValue R.ctors R.sorts)) && (!d.has || diffHasCheck R d)
+    (R.extEq && extTy R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g ||
+      if ByResults.on then diffTysCheck R d.Ts else diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
+      d.Ts.all (hasValue R.ctors R.sorts)) && (!d.has || diffLikeCheck R d)
 
 /-- `diffHasCheck`. -/
 theorem diffHas_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -137,20 +165,13 @@ theorem diffHas_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
     ∀ ys, TCVL O R.program d.Ts ys → O.have_types R.program (.Env [] []) ys d.Ts = true ∧
       (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c := by
   intro ys hys
-  unfold diffHasCheck at h
-  split at h
-  · next htot =>
-    have hh := (have_types_sh hO hTW (List.all_eq_true.mp h) [] ys).2 hys
-    exact ⟨hh, ht htot ys hh⟩
-  · next htot =>
-    simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨hp, h1⟩, h2⟩ := h
-    refine ⟨(Inox.Lowered.have_types_iff hO hTW).2 (forall₂_imp_mem (tcvl_iff_forall₂.1 hys) fun v T hT h => ?_),
-      side_has hO hTW hsol hbs hc h1 hf hys, side_has hO hTW hsol hbs hc h2 hg hys⟩
-    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp hp T hT) with hs | hs
-    · exact (has_type_sh_tcv hO hTW hs [] v).2 h
-    · exact typed_of_typedPart hO hTW (by simp [Inox.Typing.PartialFns, InputRead.program, htot]) hs
-        (inTy_erase (hTs T hT)) [] h
+  simp only [diffHasCheck, Bool.and_eq_true, Bool.or_eq_true] at h
+  have hh := diffTys_of_check hO hTW hTs h.1 hys
+  refine ⟨hh, ?_⟩
+  by_cases htot : R.total = true
+  · exact ht htot ys hh
+  · obtain ⟨h1, h2⟩ := h.2.resolve_left htot
+    exact ⟨side_has hO hTW hsol hbs hc h1 hf hys, side_has hO hTW hsol hbs hc h2 hg hys⟩
 
 /-- What `diffTyCheck` gives of a definition in every solution of `R` where its condition holds: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
@@ -168,7 +189,8 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       CVal O R.program (.FunctionType d.Ts d.U) fv ∧ CVal O R.program (.FunctionType d.Ts d.U) gv ∧
       (IsExt R.program → diffNeq R d = true → O.ext_equal R.program fv gv = false) ∧
       (R.total = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
-        (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c) := by
+        ((∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c) ∨
+          ByResults.on ∧ ((∃ a, Has O R.program fv ys a) ↔ ∃ c, Has O R.program gv ys c)) := by
   simp only [diffTyCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none, decide_eq_true_eq, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hsf, hsg⟩, htot⟩, hTs⟩, hU⟩, herase⟩, hnd⟩, hlen⟩, hfr⟩ := h
@@ -214,11 +236,17 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
     by_cases hon : ByResults.on = true ∧ ByResults.looseT (.FunctionType d.Ts d.U) = false
     · obtain ⟨on, hl⟩ := hon
       have hP : TotalFns R.program := by simp [InputRead.program, ht, TotalFns]
-      exact ⟨val_total on hP hl hfT hyt, val_total on hP hl hgT hyt⟩
+      exact .inl ⟨val_total on hP hl hfT hyt, val_total on hP hl hgT hyt⟩
     simp only [ht, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at htot
-    replace htot := htot.resolve_left hon
+    replace htot := or_assoc.mp htot |>.resolve_left hon
+    rcases htot with htot | ⟨on, hal⟩
+    swap
+    · simp only [diffAlikeCheck, Bool.and_eq_true] at hal
+      have hTe : erase_all d.Ts = d.Ts := erase_all_id fun T hT => inTy_erase (hTs T hT)
+      exact .inr ⟨on, side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.1 hf hg hyt.1,
+        side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.2 hg hf hyt.1⟩
     have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
-    exact ⟨side_total hO hTW ht hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
+    exact .inl ⟨side_total hO hTW ht hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
       side_total hO hTW ht hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
 
 /-! ## The definitions of the witnesses, and the theorem through them
@@ -234,7 +262,7 @@ def diffsCheckP [ByResults] (R : InputRead) : List DiffDef → Bool
   | d :: ds => diffStepCheckP R d && diffsCheckP (R.addVars d.ws d.Ts) ds
 
 /-- The expressions and the variables of the definition `d`, as `Link.dw` has them, with the type of the function
-values, refined if they have values at every argument (`hasTy`). -/
+values, refined if each has values where the other has them (`hasTy`). -/
 def DiffDef.dw (d : DiffDef) : Expr × Expr × List Id × Ty :=
   (d.f, d.g, d.ws, if d.has then .RefinementType "" (.FunctionType d.Ts d.U) (.BooleanLiteral true) else .FunctionType d.Ts d.U)
 
@@ -319,7 +347,7 @@ def witDiff [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (ws : Li
   match sideFrom R r L ws cs w.1 w.2.1, sideFrom R r L ws cs w.1 w.2.2.1 with
   | some f, some g => (sideFnTy R f).map fun (Ts, U) =>
     let d : DiffDef := ⟨f, g, w.2.2.2, Ts, U, false⟩
-    { d with has := diffHasCheck R d }
+    { d with has := diffLikeCheck R d }
   | _, _ => none
 
 /-- The applications of the function values of the definition `d` to its arguments: function values that
@@ -588,7 +616,7 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
     simp only [diffsCheckP, Bool.and_eq_true] at h
     have h1 := h.1
     simp only [diffStepCheckP, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h1
-    obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffTy_of_check hO hRsp hEC hTW hR h1.1.1.2
+    obtain ⟨hTs, hU, hnd, hlen, hfr, hfg⟩ := diffTy_of_check hO hRsp hEC hTW hR h1.1.1.2
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
     have : InterpsOk O (R.addVars d.ws d.Ts) := ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit (O := O) (R := R)⟩
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
@@ -600,17 +628,32 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs ⟨k, hk⟩
       have hE : R.extEq = true → IsExt R.program := fun h => by simp [IsExt, InputRead.program, h]
       have h7 : (R.total || d.has) = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
-          (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c := by
+          ((∃ a, Has O R.program fv ys a) ↔ ∃ c, Has O R.program gv ys c) := by
         intro ht ys hys
         rcases Bool.or_eq_true_iff.mp ht with ht | ht
-        · exact h6 ht ys hys
-        · exact (diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs (hhas.resolve_left (by simp [ht])) h1 h2 h6 ys
-            (argsIn_of hO hTW (fun on => (hR on).told) hTs ys hys).1).2
+        · exact (h6 ht ys hys).elim (fun h => iff_of_true h.1 h.2) And.right
+        · have hyt := (argsIn_of hO hTW (fun on => (hR on).told) hTs ys hys).1
+          by_cases htot : R.total = true
+          · exact (h6 htot ys hys).elim (fun h => iff_of_true h.1 h.2) And.right
+          have hl := hhas.resolve_left (by simp [ht])
+          simp only [diffLikeCheck, diffAlikeCheck, Bool.or_eq_true, Bool.and_eq_true] at hl
+          rcases or_assoc.mp hl |>.resolve_left htot with hl | ⟨hl1, hl2⟩
+          · have := (diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs hl h1 h2 (fun h => (htot h).elim) ys hyt).2
+            exact iff_of_true this.1 this.2
+          · have hTe : erase_all d.Ts = d.Ts := erase_all_id fun T hT => inTy_erase (hTs T hT)
+            exact ⟨side_hasLike hO hRsp hTW hs hbs ⟨k, hk⟩ hnd hTe hl1 h1 h2 hyt,
+              side_hasLike hO hRsp hTW hs hbs ⟨k, hk⟩ hnd hTe hl2 h2 h1 hyt⟩
       refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp (fun h => ⟨hE h.1, h5 (hE h.1) h.2⟩) fun ⟨hto, hi⟩ =>
         ⟨hto.imp (fun h => ⟨hE h.1, h.2⟩) (Or.imp (fun h => ?_) fun h => ?_), ?_⟩, h7⟩
       · rw [← exprBeq_eq _ _ h, h1] at h2
         cases h2; rfl
-      · exact ⟨deepTyB_spec h.2, fun ys hys => diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs h.1 h1 h2 h6 ys hys.1⟩
+      · split at h
+        · next on => exact ⟨fun ys hys => diffTys_of_check hO hTW hTs h hys.1, .inl on⟩
+        · next off =>
+          simp only [Bool.and_eq_true] at h
+          have hh := diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs h.1 h1 h2 fun ht ys hys =>
+            (h6 ht ys hys).resolve_right fun h => off h.1
+          exact ⟨fun ys hys => (hh ys hys.1).1, .inr ⟨deepTyB_spec h.2, fun ys hys => (hh ys hys.1).2⟩⟩
       · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW (List.all_eq_true.mpr hi)
         exact ⟨ys, hys⟩
 

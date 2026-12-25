@@ -52,13 +52,14 @@ theorem WDiff.mono [ByResults] {O : Oracle} {P : Program} {U : Ty} {tot tot' : B
   ⟨h.1, fun h' => h.2 (ht h')⟩
 
 theorem PDiff.wdiff [ByResults] {O : Oracle} {P : Program} {U : Ty} {tot : Bool} {f g : Value} {xs : List Value}
-    (h : PDiff O P U f g xs) (hv : tot = true → (∃ a, Has O P f xs a) ∧ ∃ c, Has O P g xs c) :
+    (h : PDiff O P U f g xs) (hv : tot = true → ((∃ a, Has O P f xs a) ↔ ∃ c, Has O P g xs c)) :
     WDiff O P U tot f g xs := by
   refine ⟨h, fun ht => ?_⟩
-  obtain ⟨⟨a, ha⟩, c, hc⟩ := hv ht
-  rcases h with ⟨-, h⟩ | ⟨h, -⟩ | h
-  · exact absurd hc (h c)
-  · exact absurd ha (h a)
+  rcases h with ⟨ha, h⟩ | ⟨h, hc⟩ | h
+  · obtain ⟨c, hc⟩ := (hv ht).1 ha
+    exact absurd hc (h c)
+  · obtain ⟨a, ha⟩ := (hv ht).2 hc
+    exact absurd ha (h a)
   · exact h
 
 /-- Type-checked function values of a type of `ExtIn` that aren't extensionally equal differ at some

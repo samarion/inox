@@ -1743,10 +1743,97 @@ omit [ByResults] in
     simp only [valuesIter, ih]
     rfl
 
+/-- The applications of the two function values of the witness `w` to its arguments, which have values where
+the two exist and differ. -/
+def witCallsAt (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : Inox.Bridge.WitT) :
+    List (SmtTerm × SmtTerm) :=
+  let F := SmtTerm.UConst (nm w.app.name) (w.app.toDef D).ty
+  let us := w.ws.map (gconst D)
+  let a := sideT D S Γ w.ty w.a
+  let b := sideT D S Γ w.ty w.b
+  let d : SmtTerm := .not (.eq a b)
+  let g := sideT D S Γ .BooleanType (witGuard D w)
+  let g : SmtTerm := if g = .Boolean true then d else .and g d
+  [(g, spine F (a :: us)), (g, spine F (b :: us))]
+
+/-- The applications of `witCallsAt` have values where their guards hold, for a witness (`WitVT`). -/
+theorem inv_witCallsAt [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D) (hP : ProgTy G O D S P)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hwf : model_wf M)
+    (hA : Agrees G O P D S Γ env M) {w : Inox.Bridge.WitT} (hs : Inox.Bridge.WitTSpec D S Γ w)
+    (h : Inox.Bridge.WitVT G O P D env true w) :
+    Inox.Bridge.Inv G O P D S M (witCallsAt D S Γ w) := by
+  obtain ⟨n0, bg, hbg, h⟩ := h
+  have hg := (sideT_eval hO hty hS hF hP hE hwf hA hs.g hbg).1
+  have key : __smtx_model_eval M (let g := sideT D S Γ .BooleanType (witGuard D w)
+        let d : SmtTerm := .not (.eq (sideT D S Γ w.ty w.a) (sideT D S Γ w.ty w.b))
+        if g = .Boolean true then d else .and g d) = SmtValue.Boolean true →
+      bg = true ∧ ∀ ca cb, __smtx_model_eval M (sideT D S Γ w.ty w.a) = trV D ca →
+        __smtx_model_eval M (sideT D S Γ w.ty w.b) = trV D cb → trV D ca ≠ trV D cb := by
+    intro hk
+    have hd : ∀ ca cb, __smtx_model_eval M (sideT D S Γ w.ty w.a) = trV D ca →
+        __smtx_model_eval M (sideT D S Γ w.ty w.b) = trV D cb →
+        __smtx_model_eval M (.not (.eq (sideT D S Γ w.ty w.a) (sideT D S Γ w.ty w.b))) =
+          .Boolean (!decide (trV D ca = trV D cb)) := by
+      intro ca cb ha hb
+      simp only [__smtx_model_eval, ha, hb, eval_eq_trV', __smtx_model_eval_not, native_not]
+    simp only at hk
+    split at hk
+    · next hgt =>
+      rw [hgt] at hg
+      simp only [__smtx_model_eval, trV, SmtValue.Boolean.injEq] at hg
+      refine ⟨hg.symm, fun ca cb ha hb => ?_⟩
+      rw [hd ca cb ha hb] at hk
+      simpa using hk
+    · have hand := hk
+      simp only [__smtx_model_eval, hg, trV] at hand
+      cases bg
+      · exfalso; revert hand
+        cases __smtx_model_eval_not (__smtx_model_eval_eq (__smtx_model_eval M (sideT D S Γ w.ty w.a))
+          (__smtx_model_eval M (sideT D S Γ w.ty w.b))) <;> simp [__smtx_model_eval_and, native_and]
+      · refine ⟨rfl, fun ca cb ha hb => ?_⟩
+        have := hd ca cb ha hb
+        simp only [__smtx_model_eval] at this
+        rw [this] at hand
+        simpa [__smtx_model_eval_and, native_and] using hand
+  have main : ∀ g, g ∈ (witCallsAt D S Γ w).map Prod.fst → __smtx_model_eval M g = .Boolean true →
+      ∀ q ∈ witCallsAt D S Γ w, Inox.Bridge.Called G O P D S M q.2 := by
+    intro g hgm hgt q hq
+    have hgt := key (by
+      simp only [witCallsAt, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, or_self] at hgm
+      rw [← hgm]; exact hgt)
+    obtain ⟨f, ca, cb, cs, hca, hcb, hcs, himp⟩ := h hgt.1
+    obtain ⟨hcs1, hcs2⟩ := gconsts_eval (Γ := Γ) (env := env) (D := D) (M := M)
+      (fun q c hq hc => ⟨hA.2.1 q.1 q.2 hq c hc, hE q.1 q.2 hq c hc⟩) hs.ws hcs
+    obtain ⟨ha1, ha2⟩ := sideT_eval hO hty hS hF hP hE hwf hA hs.a hca
+    obtain ⟨hb1, hb2⟩ := sideT_eval hO hty hS hF hP hE hwf hA hs.b hcb
+    obtain ⟨n, x, m, y, hx, hy, -⟩ := (himp (hgt.2 ca cb ha1 hb1)).2 rfl
+    simp only [witCallsAt, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl
+    · exact ⟨w.app, hs.app, _, ca :: cs, rfl, by simp only [List.map_cons, ha1, hcs1],
+        by rw [hs.tys]; exact .cons ha2 hcs2, n, x, hx⟩
+    · exact ⟨w.app, hs.app, _, cb :: cs, rfl, by simp only [List.map_cons, hb1, hcs1],
+        by rw [hs.tys]; exact .cons hb2 hcs2, m, y, hy⟩
+  exact fun q hq hv => main q.1 (List.mem_map_of_mem hq) hv q hq
+
+/-- `witCallsAt` of the witnesses whose clause says that the values at the arguments differ
+(`witTClauses`). -/
+def witCalls (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTerm) :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  ((Inox.Bridge.witTsOf r D S Γ).filter (witTOk R r L true)).flatMap (witCallsAt D S Γ)
+
+theorem witCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witCalls { R with interps := is } r L = witCalls R r L := by
+  have h : witTOk { R with interps := is } r L true = witTOk R r L true :=
+    congrFun (witTOk_interps R is r L) true
+  simp only [witCalls, h]
+
 /-- The calls that have values where their guards hold: those that the steps
 and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
-`Inox.Rules.stepCalls`), those that lift lambdas (`liftCalls`), and those that need no step
-(`valuesIter`). -/
+`Inox.Rules.stepCalls`), those that lift lambdas (`liftCalls`), those at the arguments where function
+values differ (`witCalls`), and those that need no step (`valuesIter`). -/
 def valuesOf (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTerm) :=
   let qs := valueLams R r L
   let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
@@ -1761,7 +1848,7 @@ def valuesOf (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTe
     ((Inox.Rules.clauseCalls r fun c => S.any fun s => s.app &&
       decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty)).map Prod.snd).uniqT else []
   valuesIter R r L qs C CA 4
-    ((J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) ++ liftCalls R r L)
+    ((J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) ++ (liftCalls R r L ++ witCalls R r L))
 
 theorem typedWith_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
@@ -1789,7 +1876,7 @@ theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermS
 
 theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valuesOf { R with interps := is } r L = valuesOf R r L := by
-  simp only [valuesOf, valuesIter_interps, valueLams, lamTab_interps, liftCalls_interps, lamFailsAt_interps,
+  simp only [valuesOf, valuesIter_interps, valueLams, lamTab_interps, liftCalls_interps, witCalls_interps, lamFailsAt_interps,
     lamCodeFailsOf_interps, lamCodeFailsAt_interps]
   rfl
 
@@ -3051,7 +3138,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     exact inv_append (Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_lamCalls hC hctx
         (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx)
-        (hLam M hM hsat.1).1.runs) (appCall R r L)) (hLr M hsat.1 hM.1).2
+        (hLam M hM hsat.1).1.runs) (appCall R r L)) (inv_append (hLr M hsat.1 hM.1).2 fun q hq => by
+          obtain ⟨w, hw, hq⟩ := List.mem_flatMap.mp hq
+          obtain ⟨hw, hok⟩ := List.mem_filter.mp hw
+          exact inv_witCallsAt hO hty hS_sig (foData_of_source hsrc) hP hEnv hsat.1 hM.1 (witTsOf_spec hw)
+            (by have h := hWv.2.2 true w hok; rwa [Bool.or_true] at h) q hq)
   -- the equations of the calls that have values hold in the intended models
   have hEqs : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →

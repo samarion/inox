@@ -5730,11 +5730,15 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- through the graph of another function variable of their type that it has as a code, if there is
   -- one, and otherwise through graphs of their own, which no function of the query is, one for each
   -- type, so that codes that the query compares are of one graph and the parameters of their types
-  -- take their codes (`cg`)
+  -- take their codes (`cg`). A variable that the certificate names none for (`own`), as one for a let, is
+  -- applied by the function that the certificate states applies the function values of its type
   let coded := L.ρ.filter fun (_, y) => Γt.lookup y matches some .IntegerType
   let graphAt (T : Ty) : Option Id :=
     let same := coded.filter fun (x, _) => (R.vars.lookup x).any (tyEq 100 T)
-    (same.findSome? fun (x, _) => ψ.lookup x) <|> same.head?.map fun (x, _) => "app$" ++ x
+    (same.findSome? fun (x, _) => ψ.lookup x) <|>
+      (if same.any fun (x, _) => own.any (·.1 == x) then
+        (stated.find? fun (g, U) => tyEq 100 (erase U) (erase T) && O.free.any (·.name == g)).map (·.1) else none) <|>
+      same.head?.map fun (x, _) => "app$" ++ x
   let ψ := ψ ++ L.ρ.filterMap fun (x, y) =>
     if ψ.any (·.1 == x) then none else
     match R.vars.lookup x, Γt.lookup y with
@@ -9025,7 +9029,7 @@ def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
       | _ => false) && witArgsOk Γ ks ys
   | _, _ => false
 
-/-- The type of two function values of `Link.dw` says that these have values at every argument: it is a refinement
+/-- The type of two function values of `Link.dw` says that each has values where the other has them: it is a refinement
 of the type of functions. -/
 def hasTy : Ty → Bool
   | .RefinementType _ _ _ => true
@@ -9061,8 +9065,8 @@ whose values are arguments where the applications of `f` and `g` differ if `f` a
 (`Link.dw`): the values of `a` and `b` are the closures that apply `f` and `g` through one function of the graph, or
 their codes for this function, which the query calls (`sideKind`), of parameters of the kinds of the arguments and of results whose
 classes are known from their SMT values (`Link.injTy`). The conditions
-under which the function values exist (`sideGuard`) are lowered to each other. If `has`, `f` and `g` have values at every
-argument (`hasTy`). -/
+under which the function values exist (`sideGuard`) are lowered to each other. If `has`, each of `f` and `g` has
+values where the other has them (`hasTy`). -/
 def diffWitOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (has : Bool) (t : Sig) (a b : Expr) (ws : List Id) : Bool :=
   let S := L.sig R
   let D := dataOf r
@@ -9087,7 +9091,7 @@ def witFOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : B
   diffWitOk R r L false w.2.1 (.Variable w.2.2.1.1) (.Variable w.2.2.2.1.1) (w.2.2.2.2.map Prod.fst)
 
 /-- `diffWitOk` of a witness of any two expressions of the query, at the link without and with the
-refinements of the results of calls. If `has`, both function values have values at every argument. -/
+refinements of the results of calls. If `has`, each function value has values where the other has them. -/
 def witTOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (has : Bool) (w : WitT) : Bool :=
   diffWitOk R r { L with ur := [] } has w.app w.a w.b (w.ws.map Prod.fst) &&
     diffWitOk R r (L.withRefs R r) has w.app w.a w.b (w.ws.map Prod.fst)
