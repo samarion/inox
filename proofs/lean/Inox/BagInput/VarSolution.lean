@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.BagInput.AdmHooksOf
 public import Inox.BagInput.QuantFns
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -68,7 +69,7 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   generalize varOracle O C R0 Re Ls = O1 at *
-  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   exact posTy_base (X := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C) (G := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
     (Y := fun b s args k => (b, s, args, k) ∈ argSorts C)
@@ -144,7 +145,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     hk hkS hG hY (fuel := refFuel) (a := a) (Γ := Γ) (t := t) (t' := t') (k := k)
   generalize varOracle O C R0 Re Ls = O1 at *
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
-  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the sorts at type arguments with refinements
   have hI := refInsts_sound hO1 hok h hc hbl hF hB Te
@@ -218,7 +219,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         simp only [dropsAt, Bool.and_eq_true] at hd'
         rw [eu] at hg ⊢
         exact ⟨.drop hg ha0 h3 (fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) g1) g2 hi ha hbk hd,
-          dropTyped_of hB hSo hFn.2.2.2 (dropCheck_of_cover h) hT hd'.1 hd'.2 hi (ha.move hE) (hE.bag _ _ hbk)
+          dropTyped_of hB hSo hFn.2.2.2 (dropKeysCheck_of_cover h) hT hd'.1.1 hd'.1.2 hi (ha.move hE) (hE.bag _ _ hbk)
             (by simpa only [erase, Ty.BagType.injEq] using eB), (hal0 g1 g2 eB).2.2⟩
     have ad := hadm (fun b s args k hs => (hY b s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       hpt hg (by rw [r0, ← ee, erase_erase]) (by rw [r0]; exact hpt.fn_tidy)
@@ -258,7 +259,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         exact ⟨w, f', q, hr, hc, .free (htd htf)⟩
       · obtain ⟨w, f', q, hr, hc, hs⟩ := adS f hf
         exact ⟨w, f', q, hr, hc, (hs hd).tidy T ee⟩
-  exact refTy_encAt hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap
+  exact refTy_encAt hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap (fun _ _ h => keyC_sound h)
     (fun _ t k ht => ⟨ht.1, fun _ => (pos t k ht.2 ht.1).1.toPair, (pos t k ht.2 ht.1).1.below hT1⟩) hpred
     (fun Γ ts ts' u ks k hc => hfnE Γ _ _ (.TupleType ts') _ _ u ks k _ _ hc (by simp only [erase])
       (by simp only [erase]) (by simp only [erase]) (teleQ_tuple hO1 hT1 ts) (teleQ_tuple hO1 hT1 ts')

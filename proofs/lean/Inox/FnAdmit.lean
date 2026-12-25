@@ -93,12 +93,14 @@ theorem tagAdmits_nil {Q : Program} {t : Ty} {f' : Value} :
     tagAdmits O P N [] Q t f' = O.admits Q t f' := by
   rw [tagAdmits, ite_eq_right fun ⟨_, _, _, _, _, h⟩ => by simp [ExactAt] at h]
 
+open Classical in
 /-- At the type of the opaque closures of a type of functions of `ExactAt`, `tagAdmits` has all closures. -/
 theorem tagAdmits_opaque {Ts : List Ty} {U : Ty} (h : ExactAt P N G (erase (.FunctionType Ts U))) {f' : Value} :
     tagAdmits O P N G P (.PiType [.Param "$opaque" (.TupleType Ts)] U) f' = true := by
   rw [tagAdmits, ite_eq_left ⟨rfl, _, _, _, rfl, h⟩]
   exact decide_eq_true ⟨_, _, rfl⟩
 
+open Classical in
 theorem tagAdmits_plain {Ts : List Ty} {U : Ty} (h : ExactAt P N G (erase (.FunctionType Ts U))) {f' : Value} :
     tagAdmits O P N G P (.PiType [.Param "$plain" (.TupleType Ts)] U) f' = false := by
   rw [tagAdmits, ite_eq_left ⟨rfl, _, _, _, rfl, h⟩]

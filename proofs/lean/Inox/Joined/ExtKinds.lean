@@ -63,12 +63,12 @@ variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : 
 include hO hEC
 
 /-- At first-order types, the equality of the semantics is the extensional one. -/
-theorem ext_value_eq {U : Ty} {v w : Value} {m : Int} (hT : FoTy P U) (hv : TCV O P U v)
+theorem ext_value_eq {U : Ty} {v w : Value} {m : Int} (hT : FoTy P U) (hKk : FoKeys P U) (hv : TCV O P U v)
     (hw : TCV O P U w) : O.value_eq P m v w = .Ok (O.ext_equal P v w) := by
   have h1 := tcv_valTy hv
   have h2 := tcv_valTy hw
-  rw [value_eq_canonD hO.toSoundRest hT h1 h2]
-  have := ext_canonD hO hEC (max (sizeOf v) (sizeOf w) + 1) U v w (by omega) (by omega) hT h1 h2
+  rw [value_eq_canonD hO.toSoundRest hT hKk h1 h2]
+  have := ext_canonD hO hEC (max (sizeOf v) (sizeOf w) + 1) U v w (by omega) (by omega) hT hKk h1 h2
   cases h : O.ext_equal P v w <;> simp_all
 
 omit hEC in
@@ -138,15 +138,15 @@ theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : Lis
 include hEq in
 /-- `xk_ext_both` for values of first-order types. -/
 theorem fo_ext_both {k : LK} {U : Ty} {v w v' w' : Value} {m : Int} (hk : eqLK E E k = true)
-    (hT : FoTy P U) (tv : TCV O P U v) (tw : TCV O P U w) (hv : Has K.kinds Cd k v)
+    (hT : FoTy P U) (hKk : FoKeys P U) (tv : TCV O P U v) (tw : TCV O P U w) (hv : Has K.kinds Cd k v)
     (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT) (rw' : VK K C k w w' CT) :
     O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
       O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w := by
-  have h1 := ext_value_eq hO hEC (m := m) hT tv tw
-  have h2 := ext_value_eq hO hEC (m := m) hT tw tv
+  have h1 := ext_value_eq hO hEC (m := m) hT hKk tv tw
+  have h2 := ext_value_eq hO hEC (m := m) hT hKk tw tv
   have hs : O.ext_equal P w v = O.ext_equal P v w := by
-    rw [value_eq_canonD hO.toSoundRest hT (tcv_valTy tv) (tcv_valTy tw)] at h1
-    rw [value_eq_canonD hO.toSoundRest hT (tcv_valTy tw) (tcv_valTy tv)] at h2
+    rw [value_eq_canonD hO.toSoundRest hT hKk (tcv_valTy tv) (tcv_valTy tw)] at h1
+    rw [value_eq_canonD hO.toSoundRest hT hKk (tcv_valTy tw) (tcv_valTy tv)] at h2
     rw [← Result.Ok.inj h1, ← Result.Ok.inj h2]
     exact decide_eq_decide.mpr eq_comm
   exact ⟨hEq k hk ⟨hv, rv⟩ ⟨hw, rw'⟩ h1, hEq k hk ⟨hw, rw'⟩ ⟨hv, rv⟩ (hs ▸ h2), hs⟩
@@ -199,13 +199,13 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
         simp only [e1, e2, e3, f1, f2, f3, all_ext_equal]
         cases O.ext_equal P _ _ <;> simp
     intro k U v w v' w' m hs hx tv tw hv hw rv rw'
-    have hfo : ∀ {k U}, (eqLK E E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U) = true →
+    have hfo : ∀ {k U}, (eqLK E E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U && foKeys (pCs P) (pSs P) U) = true →
         CVal O P U v → CVal O P U w → Has K.kinds Cd k v → Has K.kinds Cd k w → VK K C k v v' CT →
         VK K C k w w' CT → O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
           O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w :=
       fun hx => by
         simp only [Bool.and_eq_true] at hx
-        exact fun tv tw => fo_ext_both hO hEC hEq hx.1 hx.2 tv.1 tw.1
+        exact fun tv tw => fo_ext_both hO hEC hEq hx.1.1 hx.1.2 (FoKeys.of_foKeys hx.2) tv.1 tw.1
     unfold xk at hx
     split at hx
     · obtain ⟨i, j, rfl, rfl, h⟩ := hFn _ _ _ _ _ _ hx tv tw rv rw'
@@ -328,11 +328,11 @@ theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : I
       O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w := by
   unfold xk at hx
   simp only [Bool.or_eq_true, Bool.and_eq_true] at hx
-  rcases hx with hx | ⟨hk, hT⟩
+  rcases hx with hx | ⟨⟨hk, hT⟩, hKk⟩
   · exact xk_ext_both hO hEC hKF hD hrep hInj hQe hEq hFn _ k T v w v' w' m (Nat.lt_succ_self _) hx tv tw hv
       hw rv rw'
   · exact fo_ext_both hO hEC hEq (clK_eqLK hk)
-      (by simpa only [FoTy, foTy] using hT) tv.1 tw.1 hv hw rv rw'
+      (by simpa only [FoTy, foTy] using hT) (FoKeys.of_foKeys hKk).set tv.1 tw.1 hv hw rv rw'
 
 end
 

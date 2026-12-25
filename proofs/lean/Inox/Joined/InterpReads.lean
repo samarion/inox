@@ -3,7 +3,7 @@ module
 
 public import Inox.Joined.InterpAnswers
 public import Inox.Joined.TypedEval
-public import Inox.Joined.SameUptoWith
+public import Inox.Joined.EqFree
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -326,7 +326,7 @@ theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
           dsimp only
           by_cases hss : s = s2
           · subst hss
-            obtain ⟨Fs', hF', he, -⟩ := fields_bound hc hs hT
+            obtain ⟨Fs', hF', he, -⟩ := (tcvTy_parts (.Program fs cs ss is eq ft)).fields hc hs hT
             have hFs : Fs = Fs' := by
               have := hF.symm.trans hF'
               cases this; rfl
@@ -922,51 +922,8 @@ theorem some_ok_iff {g1 g2 g1' g2' : Int → Result Value} {K K' : Value → Val
 theorem sameRW_alike (hO : O.SoundRest) {T : Ty} (hT : FoTy (.Program fs cs ss is eq ft) T) {x y : Value}
     (hx : valTy cs ss T x = true) (hy : valTy cs ss T y = true) (n : Int) :
     sameRW O qa (.Program fs cs ss is eq ft) n x y ↔ sameRW O qa' (.Program fs cs ss is' eq ft) n x y := by
-  by_cases hn : 0 < n
-  · rw [same_foW hO hn hT hx hy, same_foW (P := .Program fs cs ss is' eq ft) hO hn hT hx hy]
-  · exact iff_of_true (same_zeroW (by omega) _ _) (same_zeroW (by omega) _ _)
-
-section Counts
-variable {n : Int} {S : Value → Prop}
-  (hE : ∀ a b, S a → S b →
-    same_upto_with O qa (.Program fs cs ss is eq ft) n a b = same_upto_with O qa' (.Program fs cs ss is' eq ft) n a b)
-include hE
-
-theorem count_alike : ∀ {ys : List BagEntry}, (∀ a ∈ bag_elems ys, S a) → ∀ {v : Value}, S v →
-    same_count_with O qa (.Program fs cs ss is eq ft) n ys v =
-      same_count_with O qa' (.Program fs cs ss is' eq ft) n ys v
-  | [], _, _, _ => by rw [same_count_with.eq_def, same_count_with.eq_def]
-  | .BagEntry y k :: ys, h, v, hv => by
-    rw [same_count_with.eq_def, same_count_with.eq_def]
-    simp only [hE v y hv (h y (by simp [bag_elems])),
-      count_alike (ys := ys) (fun a ha => h a (by simp [bag_elems, ha])) hv]
-
-theorem element_alike : ∀ {seen : List BagEntry}, (∀ a ∈ bag_elems seen, S a) → ∀ {v : Value}, S v →
-    same_element_with O qa (.Program fs cs ss is eq ft) n seen v =
-      same_element_with O qa' (.Program fs cs ss is' eq ft) n seen v
-  | [], _, _, _ => by rw [same_element_with.eq_def, same_element_with.eq_def]
-  | .BagEntry y k :: ys, h, v, hv => by
-    rw [same_element_with.eq_def, same_element_with.eq_def]
-    simp only [hE v y hv (h y (by simp [bag_elems])),
-      element_alike (seen := ys) (fun a ha => h a (by simp [bag_elems, ha])) hv]
-
-theorem counts_alike : ∀ {xs seen ys : List BagEntry}, (∀ a ∈ bag_elems xs, S a) →
-    (∀ a ∈ bag_elems seen, S a) → (∀ a ∈ bag_elems ys, S a) →
-    same_counts_with O qa (.Program fs cs ss is eq ft) n seen xs ys =
-      same_counts_with O qa' (.Program fs cs ss is' eq ft) n seen xs ys
-  | [], _, _, _, _, _ => by rw [same_counts_with.eq_def, same_counts_with.eq_def]
-  | .BagEntry x k :: xs, seen, ys, h1, h2, h3 => by
-    have hx : S x := h1 x (by simp [bag_elems])
-    have h1' : ∀ a ∈ bag_elems xs, S a := fun a ha => h1 a (by simp [bag_elems, ha])
-    rw [same_counts_with.eq_def, same_counts_with.eq_def]
-    simp only [element_alike hE h2 hx, count_alike hE h1' hx, count_alike hE h3 hx,
-      counts_alike (xs := xs) (seen := .BagEntry x k :: seen) (ys := ys) h1' (fun a ha => by
-        simp only [bag_elems, List.mem_cons] at ha
-        rcases ha with rfl | ha
-        · exact hx
-        · exact h2 a ha) h3]
-
-end Counts
+  exact Bool.eq_iff_iff.mp (same_upto_eqFree hO
+    (eqFree_of_fo (P := .Program fs cs ss is eq ft) hT hx) (eqFree_of_fo (P := .Program fs cs ss is eq ft) hT hy))
 
 /-- Values of first-order types, or bags of first-order elements, of type-checked closures, are the
 same in both programs alike, with any answers. -/
@@ -982,18 +939,11 @@ theorem sameRW_alike_cg (hO : O.SoundRest) {T : Ty} (hT : cgTy ss (foSorts cs ss
       cases hy with
       | base h => simp [baseV] at h
       | @bag _ t' ys hys _ _ =>
-        by_cases hn : 0 < n
-        · have hE : ∀ a b, TCVA A (.Program fs cs ss is eq ft) E a → TCVA A (.Program fs cs ss is eq ft) E b →
-              same_upto_with O qa (.Program fs cs ss is eq ft) n a b =
-                same_upto_with O qa' (.Program fs cs ss is' eq ft) n a b := fun a b ha hb =>
-            Bool.eq_iff_iff.mpr (sameRW_alike hO hT (tcv_valTy ha) (tcv_valTy hb) n)
-          have hxs' := tcvba_elems hxs
-          have hys' := tcvba_elems hys
-          unfold sameRW
-          rw [same_upto_with.eq_def, same_upto_with.eq_def]
-          simp only [show ¬n ≤ 0 by omega, dite_false]
-          rw [counts_alike hE hxs' (by simp [bag_elems]) hys', counts_alike hE hys' (by simp [bag_elems]) hxs']
-        · exact iff_of_true (same_zeroW (by omega) _ _) (same_zeroW (by omega) _ _)
+        have hE := fun z (hz : TCVA A (.Program fs cs ss is eq ft) E z) =>
+          eqFree_of_fo (P := .Program fs cs ss is eq ft) hT (tcv_valTy hz)
+        exact Bool.eq_iff_iff.mp (same_upto_eqFree hO
+          (eqFreeBag_elems fun z hz => hE z (tcvba_elems hxs z hz))
+          (eqFreeBag_elems fun z hz => hE z (tcvba_elems hys z hz)))
   | _ => exact sameRW_alike hO (by simp only [cgTy] at hT; exact hT) (tcv_valTy hx) (tcv_valTy hy) n
 
 theorem forall2_alike (hO : O.SoundRest) (n : Int) : ∀ {Ts : List Ty} {vs ws : List Value},

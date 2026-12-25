@@ -157,7 +157,7 @@ theorem clo_field_per (hS : L.CloSorts R S) {k : LK} {v : Value}
     ∀ T, plainField S (L.ins R) T = true → k = fieldKindOfTy L.nm T →
       perTy R.program (erase T) = true → PerS O R.program (erase T) v v
   | .IntegerType, hp, hk, _ | .BooleanType, hp, hk, _ =>
-    perT_self_fo (by simp only [erase, FoTy, foTy]) (clo_field_val hS hv.1 hv.2.2.1 hv.2.2.2 _ hp hk).2
+    perT_self_fo (by simp only [erase, FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy, erase]) (clo_field_val hS hv.1 hv.2.2.1 hv.2.2.2 _ hp hk).2
   | .ADTType s Us, hp, hk, ht => by
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true, beq_iff_eq] at hp
     obtain ⟨⟨hm, hs⟩, hU⟩ := hp
@@ -292,10 +292,9 @@ theorem clo_per (on : ByResults.on) (hS : L.CloSorts R S) {k : LK} {v : Value}
     refine ⟨fun s0 hs0 hm hp => ?_, by simp⟩
     cases hs0
     obtain ⟨-, ht⟩ := (clo_of_has hS h0).1 _ rfl hm
-    cases hf : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
-      (.ADTType (L.srt i) (L.instTargs R i))
+    cases hf : perFo R.program (.ADTType (L.srt i) (L.instTargs R i))
     swap
-    · exact perT_self_fo hf ht
+    · exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
     obtain ⟨fs, hl, -, rfl, rfl⟩ := link_kinds_inv hc
     obtain ⟨hmem, _, _, hk⟩ := Inox.Simplified.lookup_ctor_mem hl
     cases hk
@@ -328,7 +327,7 @@ theorem argP_of_has
     (argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
       (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha)
   exact ⟨h0, (argL_tcva (A' := .admitted O R.program) (P := R.program)
-    (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha h0 hC).1⟩
+    (richIn_link L R fun _ h => h) hS (fun _ h => InputRead.fo_fo h) T ha h0 hC).1⟩
 
 /-- The values of the kind of a dispatcher of codes are of the type of its function values. -/
 theorem cg_of_has {T : Ty} {g : Id} (hg : fnTyGraph (L.cg R) T = some g) {x : Value}
@@ -551,7 +550,7 @@ theorem argP_per
     (hp : perTy R.program (erase T) = true) : PerS O R.program (erase T) x x := by
   have ht := (argP_of_has hS ha h).2
   rw [argL_argK ha] at h
-  have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha
+  have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => InputRead.fo_fo h) T ha
     (argL_ofTy (dsIn_link L R) (richIn_link L R fun _ h => h) hS ha h)
   exact perS_foV _ _ _ (Nat.lt_succ_self _) h0.2 hp ht
 
@@ -616,9 +615,9 @@ theorem argN_val
     simp only [erase] at hp ⊢
     have ht := ho.2
     simp only [erase] at ht
-    cases hf : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (.MapType (erase A) (erase B))
+    cases hf : perFo R.program (.MapType (erase A) (erase B))
     swap
-    · exact perT_self_fo hf ht
+    · exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
     have hV := (perTy_rk_map hp hf).2.1
     simp only [argK, he, Option.getD_none] at h
     cases h with
@@ -631,8 +630,11 @@ theorem argN_val
   | .FPType _ _, ha, hp, x, h | .RoundingModeType, ha, hp, x, h | .BVType _ _, ha, hp, x, h
   | .TypeParameter _, ha, hp, x, h | .BagType _, ha, hp, x, h | .PropType, ha, hp, x, h => by
     have ht := (argN_of_has hS hcl ha h).2
-    refine ⟨ht, fun on => perT_self_fo ?_ ht⟩
-    simpa only [erase, perTy, FoTy] using hp on
+    refine ⟨ht, fun on => ?_⟩
+    have hf := hp on
+    simp only [erase] at hf ht ⊢
+    simp only [perTy] at hf
+    exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
   | .SigmaType _ _, ha, hp, x, h => by
     simp only [Link.argN] at ha
     exact ⟨(argP_of_has hS ha h).2, fun on => argP_per hS ha h (hp on)⟩

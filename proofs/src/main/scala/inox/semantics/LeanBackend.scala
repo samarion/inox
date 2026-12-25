@@ -166,6 +166,7 @@ object LeanBackend {
       "bit-xor" -> "termination_by a.toNat\ndecreasing_by omega",
       "isqrt-from" -> "termination_by x.toNat\ndecreasing_by omega",
       "eq-sorts-iter" -> "termination_by k.toNat\ndecreasing_by omega",
+      "iter-depths" -> "termination_by k.toNat\ndecreasing_by omega",
       // counting the values of a type unfolds its sorts at most `k` times
       "count-upto" -> "termination_by (k.toNat, 2, sizeOf t)",
       "count-product" -> "termination_by (k.toNat, 2, sizeOf ts)",

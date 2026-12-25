@@ -56,42 +56,42 @@ theorem canonD_map_idem {A B : Ty} {es : List MapEntry} {d : Value}
   refine ⟨hd, fun v => ?_⟩
   generalize hN : sortE (mapNF (canonDE es) (canonD d)) = N
   have hm : ∀ κ x, MapEntry.MapEntry κ x ∈ N ↔
-      canonD (clsVal d (keyCls κ es)) = x ∧ x ≠ canonD d := fun κ x => by
+      canonD (clsVal d (Lowered.keyCls κ es)) = x ∧ x ≠ canonD d := fun κ x => by
     rw [← hN, (sortE_perm _).mem_iff, mem_mapNF, lookupC_cls]
-  have hv : ∀ κ, canonD (canonD (clsVal d (keyCls κ es))) = canonD (clsVal d (keyCls κ es)) := by
+  have hv : ∀ κ, canonD (canonD (clsVal d (Lowered.keyCls κ es))) = canonD (clsVal d (Lowered.keyCls κ es)) := by
     intro κ
     simp only [clsVal]
-    cases hc : (keyCls κ es).head? with
+    cases hc : (Lowered.keyCls κ es).head? with
     | none => exact hd
     | some e =>
       obtain ⟨a, b⟩ := e
-      exact hw a b (mem_keyCls.mp (List.mem_of_mem_head? hc)).1
+      exact hw a b (Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)).1
   -- the keys of the normal form are in normal form
   have hkey : ∀ κ x, MapEntry.MapEntry κ x ∈ N → canonD κ = κ := by
     intro κ x h
     obtain ⟨h1, h2⟩ := (hm κ x).mp h
     simp only [clsVal] at h1
-    cases hc : (keyCls κ es).head? with
+    cases hc : (Lowered.keyCls κ es).head? with
     | none => rw [hc] at h1; exact absurd h1.symm h2
     | some e =>
       obtain ⟨a, b⟩ := e
-      obtain ⟨h3, h4⟩ := mem_keyCls.mp (List.mem_of_mem_head? hc)
+      obtain ⟨h3, h4⟩ := Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)
       simp only [entryKey] at h4
       rw [← h4]; exact hk a b h3
-  cases hc : (keyCls v N).head? with
+  cases hc : (Lowered.keyCls v N).head? with
   | none =>
     simp only [clsVal, hc, Option.elim, hd]
     by_contra hne
     have := List.head?_eq_none_iff.mp hc
-    have hmem : MapEntry.MapEntry v (canonD (clsVal d (keyCls v es))) ∈ N :=
+    have hmem : MapEntry.MapEntry v (canonD (clsVal d (Lowered.keyCls v es))) ∈ N :=
       (hm _ _).mpr ⟨rfl, fun e => hne e.symm⟩
-    have : MapEntry.MapEntry v (canonD (clsVal d (keyCls v es))) ∈ keyCls v N :=
-      mem_keyCls.mpr ⟨hmem, hkey _ _ hmem⟩
+    have : MapEntry.MapEntry v (canonD (clsVal d (Lowered.keyCls v es))) ∈ Lowered.keyCls v N :=
+      Lowered.mem_keyCls.mpr ⟨hmem, hkey _ _ hmem⟩
     rw [List.head?_eq_none_iff.mp hc] at this
     cases this
   | some e =>
     obtain ⟨κ, x⟩ := e
-    obtain ⟨h1, h2⟩ := mem_keyCls.mp (List.mem_of_mem_head? hc)
+    obtain ⟨h1, h2⟩ := Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)
     simp only [entryKey, hkey _ _ h1] at h2
     subst h2
     have h3 := ((hm _ _).mp h1).1
@@ -144,11 +144,11 @@ theorem mem_canonE {es : List MapEntry} {d κ x : Value}
   rw [(sortE_perm _).mem_iff, mem_mapNF, lookupC_cls] at h
   obtain ⟨h1, h2⟩ := h
   simp only [clsVal] at h1
-  cases hc : (keyCls κ es).head? with
+  cases hc : (Lowered.keyCls κ es).head? with
   | none => rw [hc] at h1; exact absurd h1.symm h2
   | some e =>
     obtain ⟨a, b⟩ := e
-    obtain ⟨h3, h4⟩ := mem_keyCls.mp (List.mem_of_mem_head? hc)
+    obtain ⟨h3, h4⟩ := Lowered.mem_keyCls.mp (List.mem_of_mem_head? hc)
     exact ⟨a, b, h3, h4, by simpa only [hc, Option.elim, entryVal] using h1⟩
 
 open Classical in
@@ -314,10 +314,10 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
       mget (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) (la a) =
         lb (mget es d a) := by
     intro a fa ra
-    have hcls : keyCls (canonD (la a))
+    have hcls : Lowered.keyCls (canonD (la a))
         (es.map fun e => MapEntry.MapEntry (la (entryKey e)) (lb (entryVal e))) =
-        (keyCls (canonD a) es).map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e)) := by
-      simp only [keyCls, List.filter_map]
+        (Lowered.keyCls (canonD a) es).map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e)) := by
+      simp only [Lowered.keyCls, List.filter_map]
       congr 1
       refine List.filter_congr fun e he => ?_
       obtain ⟨b, w⟩ := e
@@ -325,7 +325,7 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
       simp only [Function.comp, entryKey]
       exact decide_eq_decide.mpr (hk _ _ _ _ fb fa rb ra).symm
     simp only [mget, clsVal, hcls, List.head?_map]
-    cases (keyCls (canonD a) es).head? <;> rfl
+    cases (Lowered.keyCls (canonD a) es).head? <;> rfl
   have hval : ∀ a, Rw (mget es d a) (lb (mget es d a)) := fun a => by
     rcases mget_mem es d a with he | ⟨b, hb, -⟩
     · rw [he]; exact hd
@@ -431,7 +431,7 @@ theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us)
   | .MapType A B, _, h => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Bool.and_self]
+    next hk hw hc => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Option.any_some, hc, Bool.and_self]
   | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
   | .PiType _ _, _, h => by simp [ekOf] at h
 termination_by A => 2 * sizeOf A
@@ -491,7 +491,7 @@ theorem ek_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
   | .MapType A B, _, h, _, hx => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw =>
+    next hk hw hc =>
     cases hx with
     | map h1 h2 hd hA hB hn =>
       exact .mmap (fun a b hm => ek_hasT hD hk (h1 a b hm)) (fun a b hm => ek_hasT hD hw (h2 a b hm))
@@ -611,7 +611,7 @@ theorem ek_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE :
   | .MapType A B, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw =>
+    next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     refine (vk_own hr).mpr ?_
     simp only [lowC, Own.VK]
@@ -833,7 +833,7 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
   | .MapType A B, _, h, hok, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw =>
+    next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     simp only [ekTyOk, Bool.and_eq_true] at hok
     obtain ⟨⟨hA, hB⟩, hi⟩ := hok

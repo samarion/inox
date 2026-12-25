@@ -26,7 +26,7 @@ for each function that the body calls. Those that aren't recursive are inlined, 
 variables. `Link.withCalls` adds
 the others to the free functions of the query (`FnHints.calls`), under names of their own, each with the
 lowering of its body. `withFactEqvs` adds the equivalences of quotients that only the steps call, which
-the query says nothing of either. The theorems hold for any free functions, and the checks of the link say whether
+the query says nothing of either, and drops the source expressions that are trivially true. The theorems hold for any free functions, and the checks of the link say whether
 those that are added are right, so no proof relies on the choice.
 -/
 
@@ -173,23 +173,53 @@ def factEqvs (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Li
   ((namedTerms checked gs).flatMap fun (_, t) =>
     heads (__eo_to_smt t) ++ consts (__eo_to_smt t)).eraseDups.filter fun h => !known.contains (idOf h.1)
 
+/-- The term is true whatever the values of its constants, such as `(and (= t t) true)`, which the solver
+states of a call of a quantifier's body that has none of its parameters. -/
+def trivialB : SmtTerm → Bool
+  | .Boolean b => b
+  | .eq a b => decide (a = b)
+  | .and a b => trivialB a && trivialB b
+  | .imp _ b => trivialB b
+  | .ite _ a b => trivialB a && trivialB b
+  | _ => false
+
+/-- The steps `r` without the source expressions that are true whatever the values of their constants. The
+input needn't have a constraint that says so. -/
+def dropTrivial (r : TermSteps) : TermSteps :=
+  let keep := fun t => !trivialB (__eo_to_smt t)
+  { r with base := r.base.filter keep, query := r.query.filter keep }
+
 /-- The steps `r`, and these with the functions of `factEqvs` among the functions of the query, where there
 are some. Only the steps with them have the clauses about the equivalences, and the link has to lower the
-bodies of these. -/
+bodies of these. Then the same without the trivial source expressions (`dropTrivial`), where there are some. -/
 def withFactEqvs (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : List TermSteps :=
-  r :: match factEqvs certificate checked r with
+  let rs := r :: match factEqvs certificate checked r with
     | [] => []
     | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }]
+  if r.query.any fun t => trivialB (__eo_to_smt t) then rs ++ rs.map dropTrivial else rs
 
 /-- The functions that are added don't change what Logos reads of the certificate. -/
 theorem withFactEqvs_same {certificate : Logos.Sexp} {checked : Checked} {r r' : TermSteps}
     (h : r' ∈ withFactEqvs certificate checked r) : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  have h0 : ∀ {r'}, (r' ∈ r :: match factEqvs certificate checked r with
+      | [] => []
+      | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }]) →
+      r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+    intro r' h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨rfl, rfl⟩
+    · split at h
+      · cases h
+      · cases List.mem_singleton.mp h
+        exact ⟨rfl, rfl⟩
   unfold withFactEqvs at h
-  rcases List.mem_cons.mp h with rfl | h
-  · exact ⟨rfl, rfl⟩
-  · split at h
-    · cases h
-    · cases List.mem_singleton.mp h
-      exact ⟨rfl, rfl⟩
+  dsimp only at h
+  split at h
+  · rcases List.mem_append.mp h with h | h
+    · exact h0 h
+    · obtain ⟨r'', h1, rfl⟩ := List.mem_map.mp h
+      have h2 := h0 h1
+      exact h2
+  · exact h0 h
 
 end Inox.Joined

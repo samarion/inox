@@ -225,17 +225,32 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
         · exact Option.isSome_iff_exists.mp h
         · rw [hs] at hg; cases hg
       obtain ⟨rfl, hTN⟩ := laTy_argN hs hT
-      have hk : (L.sig R).lamKind c p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1) := by
+      have hk : (L.sig R).lamKind c p.1 =
+          tdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) := by
         simp only [Link.sig, hs]
       rw [hk] at hH hvk
       have hex : ∃ u v', Has (L.sig R).cmap.kinds (CodeTy O R L)
-          (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) u ∧
-          VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1))
+          (tdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1))) u ∧
+          VK (L.sig R).cmap (codesT O R.program cd)
+            (tdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)))
             u v' (linkCT O cd R L) ∧ canonD v' = canonD v := ⟨w, v, hH, hvk, rfl⟩
       obtain ⟨v', hd⟩ := hex.choose_spec
       refine .inl ⟨rfl, _, hT, ?_⟩
       simp only [Link.dec, hs, decodeK, dite_eq_left hex]
       generalize hex.choose = d at hd
+      -- a tuple that Logos passes as a construction of its components is read as the tuple
+      obtain ⟨hd1, hd2, hd3⟩ := hd
+      have hd : Has (L.sig R).cmap.kinds (CodeTy O R L) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) d ∧
+          VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1))
+            d (untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v') (linkCT O cd R L) ∧
+          canonD (untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v') =
+            canonD (untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v) :=
+        ⟨has_tdK.mp hd1, vk_tdK hd2, canon_untdK hvk hd2 hd3⟩
+      replace hH := has_tdK.mp hH
+      replace hvk := vk_tdK hvk
+      clear hd1 hd2 hd3 hex
+      generalize untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v' = v' at hd
+      generalize untdK (L.ltd.lookup p.1) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v = v at hd hvk
       rcases hTN with hI | ⟨hS, hN⟩
       · rw [hI] at hH hvk hd ⊢
         cases hH with | int i =>
@@ -246,7 +261,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
         simp only [canonD, Value.IntV.injEq] at hce
         subst hce
         have ht : ∀ i, CVal O R.program .IntegerType (.IntV i) := fun _ =>
-          val_fo (by simp [FoTy, foTy]) (.base rfl)
+          val_fo (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base rfl)
         exact ⟨ht _, .step (cstep_self (ht _).selfT)⟩
       · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
@@ -798,8 +813,8 @@ theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   obtain ⟨hc, -⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
     Bool.false_eq_true, false_or] at hc
-  rcases hc.2 with hf | ⟨he, hT⟩
-  · exact (val_fo (P := R.program) hf htc).2 on
+  rcases hc.2 with ⟨hf, hk⟩ | ⟨he, hT⟩
+  · exact (val_fo (P := R.program) hf hk htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
 

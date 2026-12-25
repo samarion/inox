@@ -78,16 +78,37 @@ theorem tightTys_empty (h : lo.isEmpty = true) : ∀ Ts : List Ty,
   | T :: Ts => by simp only [tightTys, tightTy_empty h T, tightTys_empty h Ts, Bool.and_self]
 end
 
+mutual
+/-- First-order types are of `tightTy`: they hold no functions. -/
+theorem tightTy_of_fo : ∀ {T : Ty}, foTy ss (foSorts cs ss) T = true → tightTy lo cs ss T = true
+  | .FunctionType _ _, h => by simp [foTy] at h
+  | .TupleType Ts, h => by
+    simp only [foTy] at h; simp only [tightTy]; exact tightTys_of_fo h
+  | .MapType _ V, h => by
+    simp only [foTy, Bool.and_eq_true] at h; simp only [tightTy]; exact tightTy_of_fo h.2
+  | .ADTType _ _, h => by simp only [tightTy, h, Bool.or_true]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _
+  | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ | .RefinementType _ _ _, _ => by
+    simp only [tightTy]
+theorem tightTys_of_fo : ∀ {Ts : List Ty}, foTys ss (foSorts cs ss) Ts = true →
+    tightTys lo cs ss Ts = true
+  | [], _ => by simp only [tightTys]
+  | T :: Ts, h => by
+    simp only [foTys, Bool.and_eq_true] at h
+    simp only [tightTys, tightTy_of_fo h.1, tightTys_of_fo h.2, Bool.and_self]
+end
+
 /-- Whether `T` is a type of functions of `lo`, whose function values needn't terminate, of parameters
 and results without function values inside. -/
 def looseFo (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => looseIn lo (.FunctionType Ts U) &&
-      foTys ss (foSorts cs ss) Ts && foTy ss (foSorts cs ss) U
+      foTys ss (foSorts cs ss) Ts && Ts.all (foKeys cs ss) && foTy ss (foSorts cs ss) U && foKeys cs ss U
   | _ => false
 
 theorem looseFo_loose {lo : List Ty} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : looseFo lo cs ss T = true) : looseIn lo T = true := by
   cases T <;> simp only [looseFo, Bool.false_eq_true, Bool.and_eq_true] at h
-  exact h.1.1
+  exact h.1.1.1.1
 
 end Inox.Joined

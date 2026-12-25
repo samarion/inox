@@ -7,6 +7,7 @@ public import Inox.SameFo
 public import Inox.ArgTyping
 public import Inox.SortTyping
 public import Inox.KeyTypes
+public import Inox.KeyBase
 import all Inox.Semantics
 
 @[expose] public section
@@ -622,7 +623,8 @@ quantifiers may range over is then determined. -/
 theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) (hKS : KeysOk S) {κ : Nat → Kind}
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} {kf : Nat → Bool} {TF : Nat → Ty}
+    (hKB : KeysBase Ps T0 S κ ar kf TF)
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
@@ -666,7 +668,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
   have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hCK cS cP pS pP hqs
-    (fun _ => keyTyOk_maps hO hKS) (hKS.pure T0) hA hfo hpk hf
+    (hKB.mapsStage hO) hKB.pure hA hfo hpk hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
       stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
@@ -720,9 +722,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     keyS := keyS, key := key
     keyT := fun h0 i hi fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.keyT h0 i hi fuel a b ⟨_, h1⟩ ⟨_, h2⟩
-    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS quot (keyTyOk_maps hO hKS) cS pS hA' hk hF⟩
+    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS quot (hKB.mapsElems hO) cS pS hA' hk hF⟩
     quot := quot, quotFo := hqF
-    keyAt := hKS.at hO N T0, keyMaps := keyTyOk_maps hO hKS, keyPure := hKS.pure T0
+    keyAt := hKB.at hO, keyMaps := hKB.mapsElems hO, keyPure := hKB.pure
     flat := fun i hfo' hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hfo' hi a a' b b' h1 h2
     noClosure := fun i hi v v' ⟨n, h⟩ => noClosure n i hi v v' h
@@ -781,7 +783,8 @@ equality are as `base_exists_fixed` assumes them. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) (hKS : KeysOk S) {κ : Nat → Kind}
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} {kf : Nat → Bool} {TF : Nat → Ty}
+    (hKB : KeysBase Ps T0 S κ ar kf TF)
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
@@ -820,7 +823,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A)
     (hef : ∀ f, S.erased f = true → ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hKS hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hKB hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
 
 end
 

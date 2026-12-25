@@ -168,7 +168,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_vals hxa.2) hvr hvr0)
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
-        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => h)
+        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => InputRead.fo_fo h)
           (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
@@ -564,12 +564,14 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
       exact perS_foV _ _ _ (Nat.lt_succ_self _) ht.2 hp ht.1
     · cases hT
   | _ =>
-    refine ⟨fun T hT hp => perT_self_fo ?_ ((tcv_of_has hS h0).1 T hT), fun _ h => by cases h⟩
+    refine ⟨fun T hT hp => ?_, fun _ h => by cases h⟩
+    have ht := (tcv_of_has hS h0).1 T hT
     simp only [kindVTy, kindVTyOf] at hT
     first
     | (simp at hT; done)
-    | (cases hT; simpa only [erase, perTy, FoTy] using hp)
-    | (split at hT <;> first | (cases hT; done) | (cases hT; simpa only [erase, perTy, FoTy] using hp))
+    | (cases hT; simp only [erase, perTy] at hp ht ⊢; exact perT_self_fo (perFo_fo hp) (perFo_keysB hp) ht)
+    | (split at hT <;> first | (cases hT; done) |
+        (cases hT; simp only [erase, perTy] at hp ht ⊢; exact perT_self_fo (perFo_fo hp) (perFo_keysB hp) ht))
 
 /-- The variables of `opCtx` have values. -/
 theorem opCtx_lookup {O : Oracle} {R : InputRead} {L : Link}
@@ -673,8 +675,8 @@ theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
   obtain ⟨a, ha⟩ := opCtx_lookup hE hΔ hx
   refine .inl ⟨a, a, ha, ha, .step (cstep_self (CVal.selfT ?_))⟩
   have ht := opCtx_val hE hΔ e x T a hx ha
-  rcases h1 with h1 | ⟨h1, h2⟩
-  · exact val_fo (P := R.program) (T := erase T) h1 ht
+  rcases h1 with ⟨h1, hk⟩ | ⟨h1, h2⟩
+  · exact val_fo (P := R.program) (T := erase T) h1 hk ht
   · refine ⟨ht, fun on => ?_⟩
     obtain ⟨V, hV⟩ := Option.isSome_iff_exists.mp h1
     obtain ⟨⟨z, k⟩, hΓ, hU⟩ := Option.bind_eq_some_iff.mp hV
@@ -911,7 +913,7 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
           simp only [xOk, xk, Bool.or_eq_true, Bool.and_eq_true] at hx
           refine hx.resolve_right fun h => ?_
           have := fo_no_closure (cs := R.ctors) (ss := R.sorts) (T := erase U)
-            (by simpa only [foTy] using h.2) (tcv_valTy ty.1)
+            (by simpa only [foTy] using h.1.2) (tcv_valTy ty.1)
           rw [this] at hcl; cases hcl
         simp only [xFn, Bool.and_eq_true] at hg
         obtain ⟨⟨⟨harr, hext⟩, hqf⟩, hT⟩ := hg
@@ -1389,14 +1391,34 @@ def typedCheckW (I IA : Id → Option Id) (R : InputRead) (r : TermSteps) (L : L
       refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) IA L.kf) &&
     L.τ.all fun (_, c) => (L.refinements R).all (·.1 != c)
 
-/-- `typedCheckW` with the functions that the invariants of the input are lowered to, for an input whose
-constraints are simplified without the laws of its quotients (`InputRead.selfs`). -/
+/-- The variables of `InputRead.selfs` are of types whose values the laws of the quotients compare: there
+are none, or the sorts that are compared are comparable (`cmpSortsB`) and the input has quotients. The
+link reads the program without its interpretations (`InputRead.sorted`), which have no say in this. -/
+def selfsOk (R : InputRead) : Bool :=
+  R.selfs.isEmpty ||
+    (let dc := Inox.Quotient.cmpDecls R.sorted
+     dc.cmpS.all (dc.cmp.contains ·) &&
+       (Inox.Quotient.ctors R.sorted).all (fun k => dc.ctorOk R.sorted (Inox.Quotient.ctorId k))) &&
+      (Inox.Quotient.ctors R.sorted).any fun k => (sort_equality R.sorted (Inox.Quotient.ctorId k)).isSome
+
+/-- The input has no variables of `selfs`, whatever its variables: its sorts with an equality are none, or
+the reader reads one of these equalities as a proposition. -/
+def selfsNone (R : InputRead) : Bool :=
+  !((R.sorts.any fun | .Sort _ _ _ eq => eq.isSome) &&
+    R.sorts.all (fun | .Sort _ _ _ eq => eq.all fun f => !R.props.contains f))
+
+/-- `typedCheckW` with the functions that the invariants of the input are lowered to, where the
+variables of `InputRead.selfs` are of types that the laws of the quotients compare (`selfsOk`). -/
 def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && R.selfs.isEmpty
+  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && selfsOk R
 
 theorem typedCheck_W {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck R r L = true) :
     typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L = true :=
   (Bool.and_eq_true_iff.mp h).1
+
+theorem typedCheck_selfs {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck R r L = true) :
+    selfsOk R = true :=
+  (Bool.and_eq_true_iff.mp h).2
 
 theorem forall₂_mapP {P : Value → Ty → Prop} (g : Id → Value) : ∀ {Γ : List (Id × Ty)},
     (∀ p ∈ Γ, P (g p.1) p.2) → List.Forall₂ P ((Γ.map Prod.fst).map g) (Γ.map Prod.snd)

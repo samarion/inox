@@ -261,6 +261,8 @@ object Semantics {
   final case class UnionOp() extends BagOp
   final case class DifferenceOp() extends BagOp
 
+  final case class SortDepth(sort: Id, depth: BigInt)
+
   sealed abstract class Inst
   final case class Instance(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
   final case class Interp(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
@@ -3253,19 +3255,130 @@ object Semantics {
           }
       })
 
-    def unfold_count(ss: List[Sort]): BigInt =
-      ((ss) match {
-        case Nil() => BigInt(0)
-        case Cons(Sort(_, _, None(), None()), rest) => (BigInt(1) + unfold_count(rest))
-        case Cons(_, rest) => unfold_count(rest)
+    def depth_max(a: Option[BigInt], b: Option[BigInt]): Option[BigInt] =
+      ((a) match {
+        case None() => None()
+        case Some(x) => ((b) match {
+            case None() => None()
+            case Some(y) => (if ((x <= y)) {
+                Some(y)
+              } else {
+                Some(x)
+              })
+          })
+      })
+
+    def countless_field(t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => true
+        case RealType() => true
+        case StringType() => true
+        case FunctionType(_, _) => true
+        case _ => false
+      })
+
+    def any_countless_field(ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => false
+        case Cons(t, rest) => (countless_field(t) || any_countless_field(rest))
+      })
+
+    def ctors_countless(s: Id, xs: List[Constructor]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(Constructor(_, s2, fs), rest) => (((s2 == s) && any_countless_field(param_types(fs))) || ctors_countless(s, rest))
+      })
+
+    def sort_uncounted(ss: List[Sort], cs: List[Constructor], s: Id): Boolean =
+      ((lookup_sort(ss, s)) match {
+        case Ok(Sort(_, _, _, None())) => ctors_countless(s, cs)
+        case _ => true
+      })
+
+    def lookup_depth(ds: List[SortDepth], s: Id): Option[BigInt] =
+      ((ds) match {
+        case Nil() => None()
+        case Cons(SortDepth(s2, d), rest) => (if ((s2 == s)) {
+            Some(d)
+          } else {
+            lookup_depth(rest, s)
+          })
+      })
+
+    def key_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], t: Type): Option[BigInt] =
+      ((t) match {
+        case TupleType(ts) => keys_depth(ss, cs, ds, ts)
+        case SetType(u) => key_depth(ss, cs, ds, u)
+        case MapType(u, w) => depth_max(key_depth(ss, cs, ds, u), key_depth(ss, cs, ds, w))
+        case ADTType(s, ts) => (if (sort_uncounted(ss, cs, s)) {
+            Some(BigInt(0))
+          } else {
+            ((lookup_depth(ds, s)) match {
+              case None() => None()
+              case Some(d) => ((keys_depth(ss, cs, ds, ts)) match {
+                  case None() => None()
+                  case Some(m) => Some((d + m))
+                })
+            })
+          })
+        case RefinementType(_, u, _) => key_depth(ss, cs, ds, u)
+        case SigmaType(ps, u) => depth_max(params_key_depth(ss, cs, ds, ps), key_depth(ss, cs, ds, u))
+        case _ => Some(BigInt(0))
+      })
+
+    def keys_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], ts: List[Type]): Option[BigInt] =
+      ((ts) match {
+        case Nil() => Some(BigInt(0))
+        case Cons(t, rest) => depth_max(key_depth(ss, cs, ds, t), keys_depth(ss, cs, ds, rest))
+      })
+
+    def params_key_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], ps: List[Param]): Option[BigInt] =
+      ((ps) match {
+        case Nil() => Some(BigInt(0))
+        case Cons(Param(_, t), rest) => depth_max(key_depth(ss, cs, ds, t), params_key_depth(ss, cs, ds, rest))
+      })
+
+    def ctors_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], s: Id, xs: List[Constructor]): Option[BigInt] =
+      ((xs) match {
+        case Nil() => Some(BigInt(0))
+        case Cons(Constructor(_, s2, fs), rest) => (if ((s2 == s)) {
+            depth_max(keys_depth(ss, cs, ds, param_types(fs)), ctors_depth(ss, cs, ds, s, rest))
+          } else {
+            ctors_depth(ss, cs, ds, s, rest)
+          })
+      })
+
+    def step_depths(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], ids: List[Id]): List[SortDepth] =
+      ((ids) match {
+        case Nil() => Nil()
+        case Cons(s, rest) => ((ctors_depth(ss, cs, ds, s, cs)) match {
+            case None() => step_depths(ss, cs, ds, rest)
+            case Some(d) => Cons(SortDepth(s, (d + BigInt(1))), step_depths(ss, cs, ds, rest))
+          })
+      })
+
+    def iter_depths(ss: List[Sort], cs: List[Constructor], k: BigInt, ds: List[SortDepth]): List[SortDepth] =
+      (if ((k <= BigInt(0))) {
+        ds
+      } else {
+        iter_depths(ss, cs, (k - BigInt(1)), step_depths(ss, cs, ds, sort_ids(ss)))
+      })
+
+    def sort_depths(ss: List[Sort], cs: List[Constructor]): List[SortDepth] =
+      iter_depths(ss, cs, (sort_count(ss) + BigInt(1)), Nil())
+
+    def bounded_count(ss: List[Sort], cs: List[Constructor], c: BigInt, t: Type): Option[BigInt] =
+      ((key_depth(ss, cs, sort_depths(ss, cs), t)) match {
+        case None() => None()
+        case Some(d) => count_upto(ss, cs, d, c, t)
       })
 
     def keys_cover(v_P: Program, fuel: BigInt, t: Type, xs: List[MapEntry], ys: List[MapEntry]): Result[Boolean] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (unfold_count(ss) + BigInt(1)), BigInt(1), erase(t))) match {
+        case Program(_, cs, ss, _, _, _) => ((bounded_count(ss, cs, BigInt(1), erase(t))) match {
             case None() => Ok(false)
             case Some(_) => distinct_keys(v_P, fuel, Nil(), append_entries(xs, ys)) match {
-                case Ok(n) => ((count_upto(ss, cs, (unfold_count(ss) + BigInt(1)), (n + BigInt(1)), erase(t))) match {
+                case Ok(n) => ((bounded_count(ss, cs, (n + BigInt(1)), erase(t))) match {
                   case Some(c) => Ok((c <= n))
                   case None() => Ok(false)
                 })

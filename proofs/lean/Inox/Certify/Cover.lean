@@ -154,8 +154,8 @@ def factEqs (F : List SmtTerm) : List (SmtTerm × SmtTerm) :=
 where they are: the entailment reads the calls of `C` as atoms, and so takes the equality of their
 arguments for one of the calls only from these clauses. -/
 def congrClauses (C F : List SmtTerm) : List SmtTerm :=
-  let apps := (C.flatMap appTerms).eraseDups
-  (factEqs F).flatMap fun (x, y) =>
+  let apps := (C.flatMap appTerms).uniqT
+  (factEqs F).uniqP.flatMap fun (x, y) =>
     if __smtx_typeof x = .Bool ∧ __smtx_typeof y = .Bool then
       apps.filterMap fun t =>
         let c := SmtTerm.imp (.eq x y) (.eq t (swapArg x y t))
@@ -238,10 +238,16 @@ theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (N : Inox.Rules.NearTab) (c
     have h : entailedQuick c t = true → follows r cx c t = true := fun h => by
       simp only [follows, entailedFrom_of_quick h, Bool.true_or]
     simp only [coverFromLast, coverFrom, coverFromLast_eq r cx N cov mid last ts]
-    congr 1
-    rw [Bool.eq_iff_iff]
-    simp only [Bool.or_eq_true]
-    grind
+    revert h
+    generalize coverFrom r cx N (fun t => cov t || (mid t || last t)) _ ts = X
+    generalize N.follows (__eo_to_smt t) = a
+    generalize entailedQuick c t = q
+    generalize follows r cx c t = f
+    generalize cov t = u
+    generalize mid t = m
+    generalize last t = l
+    revert X a q f u m l
+    decide
 
 theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm)
     (cov mid last : Term → Bool) :

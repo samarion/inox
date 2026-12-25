@@ -5,6 +5,7 @@ public import Inox.Joined.QuotParts
 public import Inox.Joined.QuotPred
 public import Inox.Joined.ElemGuard
 public import Inox.Joined.Inhabited
+public import Inox.Joined.HeadInv
 public import Inox.Joined.ParamTyping
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -84,6 +85,11 @@ def predOkB (R : InputRead) (r : TermSteps) (Q : Quots) (L : Link) (f : Id) (o :
   predFormsB (L.sig R) R.funs (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f o g ks &&
     bodyHeldB R f && !Q.ans.contains g
 
+/-- The constructors of the query that constructors of the input are lowered to whose values may not satisfy the
+invariant of their sort (`headInvB`). -/
+def badCtors (R : InputRead) (L : Link) : List Id :=
+  (quotTab R L).filterMap fun (c, θ, _, _) => if headInvB R.program c then none else L.ctorAt R c θ
+
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, which is `full`
 where its representations are of a kind of `W`, and has no variables but those of the input otherwise. No other constructor is of its datatype, its equivalence is
 lowered to a function of the query, and each variable of the query of its datatype is one of the
@@ -112,7 +118,8 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
             | some (.Variable y, k) => isSetOf s k || (queryVars r).all fun (y', T) =>
               y' != y || !tysEqB [T] [.SetType (.ADTType d [])]
             | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) then
-        some { d, c := c', g, f := gf, full := repKind W.contains k, prop := R.props.contains f }
+        some { d, c := c', g, f := gf, full := repKind W.contains k, prop := R.props.contains f,
+               bad := badCtors R L }
       else none
     | _ => none
   | _, _, _ => none
@@ -144,11 +151,6 @@ theorem quotTab_kinds {R : InputRead} {L : Link} {c s : Id} {θ : List Ty} {ks :
   obtain ⟨⟨s0, ks0⟩, hk, h⟩ := Option.map_eq_some_iff.mp h
   cases h
   exact hk
-
-theorem findCtor_mem {D : List Data} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)}
-    (h : findCtor D c = some (d, i, fs)) : d ∈ D ∧ ∃ p ∈ d.ctors, p.1 = c :=
-  have h := findCtor_spec h
-  ⟨h.1, _, List.mem_of_getElem? h.2, rfl⟩
 
 section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
@@ -357,6 +359,28 @@ theorem classAt_propEq {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify
   · cases h
 
 omit [FunTyping] [ByResults] in
+/-- The constructors that `classAt` gives a class are those of `badCtors`. -/
+theorem classAt_bad {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
+    (h : classAt R r L Q es W e = some q) : q.bad = badCtors R L := by
+  obtain ⟨c, θ, g⟩ := e
+  unfold classAt at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  · cases h
+
+omit [FunTyping] [ByResults] in
+/-- The values of a constructor that isn't lowered to one of `badCtors` satisfy the invariant of their sort. -/
+theorem headInv_of_bad {c s c' : Id} {θ : List Ty} {ks : List LK} (h : (c, θ, s, ks) ∈ quotTab R L)
+    (hc : L.ctorAt R c θ = some c') (hb : c' ∉ badCtors R L) : headInvB R.program c = true := by
+  by_contra hn
+  exact hb (List.mem_filterMap.mpr ⟨_, h, by simp only [hn, Bool.false_eq_true, ite_false]; exact hc⟩)
+
+omit [FunTyping] [ByResults] in
 /-- The classes of equivalences that give Booleans are of those that the reader doesn't read as
 predicates. -/
 theorem classAt_noProp {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
@@ -406,16 +430,6 @@ theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L
     exact ⟨_, fun s hs => by
       simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp hW).1 s hs, e, h⟩
   · cases h
-
-/-- The graph of the query answers the class functions of `quotClasses`. -/
-theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k : LK}
-    (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none)
-    (h : Q.absAt c θ = some g) (hk : L.ctorKinds R c θ = some (s, [k])) :
-    linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (quotVals E O R L es F)
-      (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
-      (linkLows r L) c θ s k) := by
-  have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
-  exact ansGraph_some hA (by simp only [baseGraph, quotGraph, Quots.absAt_find h, hk'])
 
 /-- **The clauses of the solver hold of the quotients of the query** (`Certify.ClassOk`). -/
 theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
@@ -483,26 +497,8 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     (hv : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
       (.data s) u v (linkCT O (linkCd O R.program) R L)) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
     Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q v v := by
-  have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
-  have hu0 := hu
-  cases hu with
-  | @data _ c1 θ1 ks us hc1 hus hd =>
-  -- the constructor of `u` is `c`, as the datatype has no other
-  have hB := H.hyps.kinds.eqOk
-  obtain ⟨c2, hc2⟩ := H.hyps.ctors _ _ _ _ hc1 h7
-  have hcc : c1 = c := by
-    obtain ⟨-, ⟨d, i, fs, g1, g2, -⟩, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
-    obtain ⟨hm, p, hp, e⟩ := findCtor_mem g1
-    have := h13 d hm (g2.trans h5.symm) p hp
-    refine H.lowers.ctors.ctorInj c1 θ1 c θ q.c ?_ h2
-    exact hc2.trans (by rw [← e, this])
-  subst hcc
-  obtain rfl : θ1 = θ := (hB _ _ _ _ hc1 h7).2.symm.trans (hB _ _ _ _ h1' h7).2
-  cases h1'.symm.trans hc1
-  match us, hus with
-  | [u], hus =>
-  obtain ⟨w', a1, a2, a3⟩ := own_class H.hyps h3 h1' h2 (h5 ▸ h8) hu0 hv (h5 ▸ hT)
-  exact ⟨1, w', by rw [fcall_graph (linkGraph_abs H.base h6 h1) (by decide)]; exact a1, h5 ▸ a2, a3⟩
+  obtain ⟨w', a1, a2, a3⟩ := own_low H h1 h2 h3 h5 h7 h8 h13 hu hv hT
+  exact ⟨1, w', by rw [fcall_graph (linkGraph_abs H.base h6 h1) (by decide)]; exact a1, a2, a3⟩
 
 /-- A value of the same SMT value as one that is its own class is its own class as well. -/
 theorem quotClasses_same (hO : O.Sound) (hTW : O.TypingWF R.program)

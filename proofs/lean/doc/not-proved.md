@@ -49,11 +49,26 @@ On the interpretations and the values:
   ([`ReadForm.lean`](../Inox/Certify/ReadForm.lean)). They ask something only of an input with
   quotients, sorts whose values are compared by an equivalence that the program gives. The first is
   what the solver assumes of these: that the equivalences are ones on the representations of the
-  quotients' values, and that no function or constraint tells the members of a class apart. Stainless
+  quotients' values, and that no function or constraint tells the members of a class apart, nor the
+  body of a quantifier that a constraint negates (`InputRead.negated`). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
 The checker checks none of these.
+
+The class dispatchers whose results hold function values (`resCodeOk`) need the results of the
+applications of the function values whose applications the solver answers to hold closures of lambdas
+that the query may name by codes only. `InputRead.Answers` asks of these function values that the
+closures they hold at any depth are coded (`DeepBy`), and `deepBy_apply`
+([`CodedClosed.lean`](../Inox/Joined/CodedClosed.lean)) proves the rest from evaluation's invariant
+([`LamsBy.lean`](../Inox/Joined/LamsBy.lean)). For this, unless the input has variables of functions,
+the checker refuses such an input where a lambda is not one that the query may name by a code
+(`InputRead.codedClosedB`), in the body of a function of the input (reached or not), of a coded lambda,
+or of a divisor of one (`InputRead.codedDivs`). That includes a lambda that is applied where it is
+written, and one more than 1000 deep. It also refuses such an input with uninterpreted functions, whose
+interpretations may make closures of any lambda; `InputRead.unintsFoB` and `interp_deepBy` are there to
+allow those whose results are of first-order types, once evaluation's invariant takes the types of
+interpretations into account.
 
 The other forms of the theorem differ in these hypotheses:
 
@@ -198,14 +213,15 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their
 defaults: `value_eq` asks `keys_cover` (`proofs/semantics.md`) whether the distinct keys of the two
-maps are all the values of the key type, counted exactly by `count_upto` (Booleans, the unit
+maps are all the values of the key type, counted exactly by `bounded_count` (Booleans, the unit
 type, characters, rounding modes, bit-vectors of every width, floating-point numbers with one NaN,
-and tuples, sets, maps and non-recursive datatypes of these that don't nest too deep, see below),
-and then compares the entries only. `count_upto` unfolds the sorts one more time than the program has sorts without an invariant nor an
-equality (`unfold_count`), so that the encoder of bags, whose sorts have one, keeps the counts
-(`countsCheck_count`, `Inox/CountsEnc.lean`). A datatype whose sorts nest deeper than that, such as
-an option of an option of an option of the unit type in a program of one sort, counts as infinite,
-and its maps compare as those of infinite key types.
+and tuples, sets, maps and datatypes of these whose sorts don't reach themselves through the types
+of their fields), and then compares the entries only. `bounded_count` counts with `count_upto` at a
+depth computed from the sorts and the type, which is always deep enough (`bounded_count_eq` and
+`boundedCount_eq`, `Inox/CountBridge.lean` and `Inox/CountBound.lean`), so that the encoder of bags
+keeps the counts (`countsCheck_count`, `Inox/CountsEncBound.lean`). A sort that reaches itself
+through the types of its fields counts as infinite, as Inox's `keyCount` counts it, even where such
+a type argument isn't used and the type has finitely many values.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
 In the SMT bridge, a map whose keys are Booleans or bit-vectors (and so characters, rounding modes
@@ -239,17 +255,24 @@ The maps of a kind of the encoding compare with an equivalence (`rel_keyEq`, `In
 where all the types of their keys at the kind count alike, and either count as infinite or have no more
 values, pairwise unequal, of the kind than the count (`KeyMaps`, `Inox/Encoded.lean`). The types of keys
 that a signature accepts at each kind (`Sig.keyTy`) are a premise of the map cases of the encodings, and
-the checks accept these (`keyTyOk`, `Inox/KeyTypes.lean`): at the kinds of integers, Booleans and primitive
-types but floating-point numbers, the type of the kind, and at the kinds of tuples, sets, maps, datatypes
-and bags, a type that every program counts as infinite: integers, reals, strings, and refinements,
-tuples, sets and maps with these. The encoding of bags thus refuses, by a check and not an assumption:
+the encoding of bags proves them for its signatures (`keysK_sigOf`, `KeysK`, `Inox/KeyKinds.lean`): the
+keys of a kind have the types that the kind describes (`KTy`): integers, Booleans and primitive types at
+their kinds, tuples, sets, maps and datatypes of the types of their kinds, bags at the kinds of bags, and
+at the kind of an element the types of the element. Datatypes, enumerations and lists alike, are thus
+accepted as keys, and their maps compare by the count that the program gives the type of their keys.
+The checks give this, by checks and not assumptions, for the types where keys are written: the types
+of declared values, of polymorphic instances, of lambda parameters and of merged maps (`keyOkC`,
+`Inox/BagInput/Fit.lean`), the map types of refined arguments and positions (`keyTyB` in `refArgCheck`,
+`posTyCheck` and `keyC`), and the kinds of the coverage (`keysCovCheck`, `Inox/KeysCov.lean`). The
+encoding of bags thus refuses:
 
 - maps whose keys are floating-point numbers, also in the types without bags (`PureTy.map` asks
   `flatKey` of the key type, `Inox/Typing.lean`), as their equality is not that of their values (NaN);
-- maps whose keys are datatypes, type parameters or elements of bags, unless the type of the keys holds
-  an integer, a real or a string in a tuple, a set or a map; a datatype of keys whose sorts are all
-  counted as infinite (lists) or finite (enumerations) could be accepted with a check of its count in
-  the program, as `countsCheckP` does for `CountsKept`.
+- maps whose keys are of a type parameter that isn't the type of a first-order element of the coverage
+  (`tpOk`), as nothing tells how many values such a parameter has;
+- maps whose keys are of a datatype with type arguments whose sort the encoding doesn't make generic,
+  unless these arguments are closed, first-order and of the kind of the type parameters of sorts
+  (`keyArgsK`, `pkOkOf`), and sorts with such type arguments whose fields put them in keys (`kpOf`).
 
 No certificate of the test suites has such keys (their maps have integer keys).
 
@@ -262,9 +285,10 @@ are not affected, but next to quotients.
 
 Next to quotients the check doesn't consult the program. A map is accepted only where its key type
 erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`), which every
-program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type or the rounding
-modes, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`): `keyOkS`
-and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
+program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type, the rounding
+modes, the characters, the bit-vectors of a width or the tuples of these, dependent pairs
+included, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`; a
+tuple counts the product of its components): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
 comparison of such maps is `mapEqC` (`Inox/Quotient/MapCount.lean`): the defaults are compared
 unless the classes of the keys of both maps, counted by `countB`, reach the number of keys of the
 type, and the entries are compared at every key. It is an equivalence on maps of keys and values
@@ -282,23 +306,77 @@ The check asks the key condition of the key types of the comparable types (`cmpT
 `Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
 of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry it.
 
+The count of characters and bit-vectors is exact only for values in range, so the values of a base
+shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it
+builds is: literals are accepted only in range (`litKind`, `Inox/Quotient/Scalar.lean`, which
+refuses only literals that Inox doesn't print), and the scalar operations stay in range
+(`op1_range`, `op2_range`, `op3_range`). Without it, two out-of-range keys of a 1-bit map could cover
+its type while the maps differ elsewhere, and the comparison would not be transitive.
+
 Refused next to quotients for now, by the same check:
 
-- characters and bit-vectors of every width: their count is exact only for values in range, and
-  the values of a shape (`HasS.base`) don't say that their bits fit their width, so two
-  out-of-range keys of a 1-bit map may cover its type while the maps differ elsewhere, and the
-  comparison would not be transitive;
-- floating-point numbers, tuples, sets, maps and datatypes, quotients included: their count
-  depends on the values of a shape that the quotient layer doesn't track, or on the sorts of the
-  program;
+- floating-point numbers, sets, maps and datatypes, quotients included, and tuples with one of
+  these or with an infinite component: their count depends on the values of a shape that the
+  quotient layer doesn't track, or on the sorts of the program, or, for tuples with an infinite
+  component, would need `infKey` to cover them;
 - keys of type parameters, even where their instance is infinite: proving `keysInf` of a sort needs
   the sorts of the program, at every instance of the type parameters.
 
-In normal forms the check is syntactic, since `foTy` doesn't see the constructors: a map is of a
-first-order type (`foTy`, `Inox/Joined/LamTR.lean`), or of a first-order kind of the Lowered
-layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`), only where its key type
-is `countless` (`Inox/Countless.lean`): integers, reals, strings, type parameters, and tuples, sets
-and maps with a part of such a type, which `count_upto` doesn't count. So these layers also refuse
-maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
-needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
-is checked.
+In normal forms the Joined layer checks the keys by one condition, `FoKeys P T`
+(`foKeys`, `Inox/Joined/KeyCheck.lean` and `Inox/Joined/FoKeys.lean`), separate from the first-order
+types (`foTy`, which stays the semantics' `fo_type`): every map that the values of `T` hold, in
+tuples, sets, maps and the fields of datatypes too, has a key type that is `countless`
+(`Inox/Countless.lean`): integers, reals, strings, type parameters, and tuples, sets and maps with
+a part of such a type, which `count_upto` doesn't count. The fields of datatypes are checked once
+per sort (`keySorts`), so only the types that reach a map over a key type that isn't `countless`
+are refused. A type that fails `FoKeys` is refused where its normal form would be used: in the
+first-order types of the extensional equalities (`extTyOf`, `extIn`), at the first-order leaves
+of the types that Inox gives by their parts (`knTy`, `knF`, `congTy`, `sameTy`), at the maps whose
+values hold functions (`knD`, `knR`, `sameTy`), at the keys of merged maps (`mergeKeyTy`,
+`mergeWide`), and at the parameters of the functions whose results may be sets of functions
+(`congruent_of_tcv`), and at the first-order leaves of the types whose functions are related
+by their results (`perTy`, `perTyIn`, `perG`, by `perFo`, `Inox/Joined/Per.lean`; the typed
+relation splits on the same condition as `foI`, so `perFo` is only its computed form), at the
+arguments of lambdas that are rich by their type (`foArg`, `Inox/Joined/AlwaysValued.lean`, in
+`richArgs`, the lambdas of `LamTyped` and `LamRefs`), at the variables of the side conditions
+(`sideSame`, `Inox/Joined/SideTyping.lean`), at the reflexive guards `x == x` of the queries
+(`reflGuard`, `Inox/Joined/Foralls.lean`), at the leaves of the told and compared types of the
+ranks (`toldOk`, `cmpOk`, `Inox/Joined/RankTy.lean`), at the keys of maps that the guards of the
+quotients reach onto (`ontoTy`, `Inox/Joined/OntoTypes.lean`), and at the results of closures that
+Inox compares (`resLeaf`, `resOkB`). The same check guards the first-order leaves of the kinds of
+classes (`ck`, `Inox/Joined/ClassTypes.lean`), of the arguments of links (`InputRead.fo`, and
+`countless` keys in `Link.argN`, `Inox/Joined/Names.lean`), of the deep types (`deepOk`), of the
+loose function types (`looseFo`, `Inox/Joined/TightTy.lean`), of the types with infinitely many
+classes (`infTy`, `twoTy`, `selfValN`, `Inox/Joined/InfTypes.lean`), of the told types (`toldTy`,
+whose values a class by results relates with itself, `Inox/Joined/ExtTypes.lean`; the values of the
+types of `shTy` still come without it, `have_types_sh`), of the guards of parameters (`Link.gk`), and
+of the operands that the dispatchers compare (`opSame`, `Inox/Joined/Operands.lean`). A lambda with
+an argument, or a told type, that holds a map over finite keys is no longer rich by its type, so
+its certificate needs the other checks.
+Where a comparison only needs to have a value, `value_eq` is total on
+first-order values without the check (`value_eq_ok_fo`, `Inox/Joined/FoTotal.lean`). The first-order
+kinds of the Lowered layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`) ask for
+`countless` keys at every map. So these layers also refuse maps over infinite datatypes such as
+lists, whose keys `keysInf` counts as infinite. Comparing the maps of finite keys key by key in
+normal forms only changes the definition of `foKeys`.
+
+Left open while the comparison of maps over finite keys is decided (`finite-key-map-compare`):
+the lowered map comparisons take `keysInf` of their key types on trust (`vkF_eqC2`,
+`vkF_eqC2_fv`, `map_parts_low`, and `eqC2_typed` of `Inox/TypedTerms/Compared.lean`), and the
+merge of the bag encoding takes on trust, at the keys of primitive and plain types
+(`KeyEq.cover` in `keyEq_key` and `keyEq_plain` of `Inox/BagInput/MergeTyped.lean`), that where the
+keys of two maps cover their type (`keys_cover`, where the semantics skips the defaults), every key
+is equal to one of theirs, and that the keys of two other maps that hold each of theirs cover it
+too. The merge itself is proved from these (`same_map_E`, `same_look_E`, `det_congruent_merge`).
+The first is a count of the values of the type (`ValueCount.typed_count`), which needs the sorts
+to have constructors; the second is that `keys_cover` grows with the classes of the keys.
+
+In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
+forms of their keys only where the type of their keys passes the check of the keys of maps
+(`FoKeys`, `KeyTy` of `Inox/Joined/KeyTy.lean`, which looks at the fields of datatypes at each
+instance and which the types that the semantics compares by normal forms, `CmpTy`, pass; the
+checkers check `foKeys` of `Inox/Joined/KeyCheck.lean`, which implies it): sets and maps of first-order types
+(`TRi.perm`), maps related class of keys by class (`TRi.mapS`, which also asks that the keys be
+`countless` or that both maps have the same classes of keys), and the maps that the equality
+compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
+

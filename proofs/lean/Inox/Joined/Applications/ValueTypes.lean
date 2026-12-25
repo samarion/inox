@@ -557,7 +557,7 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
     obtain ⟨⟨hA, hB⟩, -⟩ := hok
     simp only [ekOf] at he
     split at he <;> cases he
-    next kk ww hka hwb =>
+    next kk ww hka hwb _ =>
     cases hx with
     | @map _ _ A' B' es d h1 h2 hd =>
       simp only [lowC, lowTy]

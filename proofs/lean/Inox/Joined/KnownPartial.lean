@@ -58,7 +58,7 @@ mutual
 parameters are replaced by types of the set without refinements. -/
 theorem kc_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ R U)
     (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       R (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -85,7 +85,7 @@ theorem kc_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ 
 /-- `kc_dsubst` of each type. -/
 theorem kcs_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ R U)
     (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, R T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by
@@ -283,7 +283,7 @@ theorem ot_of_kn : ∀ (T : Ty), Kn P T → OT P T
   | .TypeParameter _, h | .SetType _, h | .MapType _ _, h | .BagType _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact .tcv h.2
+    exact .tcv h.1.2
 termination_by T => sizeOf T
 
 theorem ot_closed : KClosed P (OT P) where
@@ -323,7 +323,7 @@ theorem ot_parts : PartTypes P (OT P) where
           (esubst fun x => (tparams.zip tps).lookup x)) := by
         simp [ctorTys, hc, hl, hlen]
       refine kc_fields ot_closed hs (fun T hT => ⟨h T hT, erasedBs_iff.1 he T hT⟩) hF _ ?_
-      exact mem_erase_all (List.mem_map.2 ⟨T, hT, rfl⟩)
+      exact erase_mem_erase_all (List.mem_map.2 ⟨T, hT, rfl⟩)
   adtEq h hF hq := by
     cases h with
     | tcv h => exact (tcvTy_parts P).adtEq h hF hq
@@ -342,7 +342,7 @@ theorem ot_of_knR : ∀ (T : Ty), KnR P T → OT P T
     · exact .adt hs har he fun T hT => have := List.sizeOf_lt_of_mem hT; ot_of_knR T (h T hT)
   | .MapType K V, h => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, hv⟩
+    rcases h with h | ⟨⟨⟨⟨hk, -⟩, -⟩, -⟩, hv⟩
     · exact ot_of_kn _ h
     · exact .map (.tcv (keyTy_tcv hk)) (ot_of_knR V hv)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
@@ -416,11 +416,11 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
   | .MapType K V, hk, h => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
     simp only [Ty.MapType.sizeOf_spec] at hk
-    rcases h with h | ⟨⟨⟨hkK, hnf⟩, hc⟩, hv⟩
+    rcases h with h | ⟨⟨⟨⟨hkK, hkc⟩, hnf⟩, hc⟩, hv⟩
     · exact sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
     · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
-      exact .of_step (.map hKfo (.inr (cmpTy_of_cmpK hc)) (by simp [FoTy, foTy, hnf])
-        (fun _ _ _ _ hA hx κ => cls_of_distinct hO hKfo hx hA.choose_spec κ)
+      exact .of_step (.map hKfo (FoKeys.of_foKeys hkc) (.inr (cmpTy_of_cmpK hc)) (by simp [FoTy, foTy, hnf])
+        (fun _ _ _ _ hA hx κ => cls_of_distinct hO hKfo (FoKeys.of_foKeys hkc).mapK hx hA.choose_spec κ)
         (sameTyR hqa V (fun W hW => hk W (by omega)) hv))
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
@@ -474,7 +474,7 @@ theorem has_type_knR : ∀ (T : Ty), KnR P T →
           has_type_knR T (h T hT) E v) (erasedBs_iff.1 he T hT)) E v
   | .MapType K V, h, E, v => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, hv⟩
+    rcases h with h | ⟨⟨⟨⟨hk, -⟩, -⟩, -⟩, hv⟩
     · exact has_type_kn hO hTW hP _ h E v
     · exact tyIff_map hO hTW hk (fun E v => has_type_knR V hv E v) E v
   | .IntegerType, h, E, v | .BooleanType, h, E, v | .UnitType, h, E, v | .CharType, h, E, v

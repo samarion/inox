@@ -69,7 +69,7 @@ theorem tr_eqTy_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     simp only [eqTy, Bool.true_and, Bool.and_eq_true] at hT
     simp only [contains_function, Bool.or_eq_false_iff]
     exact ⟨any_no_closure_map_iff.mpr (trm_eqTy_cf h hT.1 hT.2), tr_eqTy_cf hd hT.2⟩
-  | _, _, _, _, .mapS (xs := xs) hKf _ h hd _, hT => by
+  | _, _, _, _, .mapS (xs := xs) hKf _ _ h hd _, hT => by
     simp only [eqTy, Bool.true_and, Bool.and_eq_true] at hT
     simp only [contains_function, Bool.or_eq_false_iff]
     refine ⟨any_no_closure_map_iff.mpr fun k v hm => ?_, tr_eqTy_cf hd hT.2⟩
@@ -159,9 +159,9 @@ theorem tr_eqTy_move : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b �
   | _, _, _, _, .map h hd hok, hT => by
     simp only [eqTy, Bool.true_and, Bool.and_eq_true] at hT
     exact .map (trm_eqTy_move h hT.1 hT.2) (tr_eqTy_move hd hT.2) hok
-  | _, _, _, _, .mapS hK hKc h hd hok, hT => by
+  | _, _, _, _, .mapS hK hKc hcov h hd hok, hT => by
     simp only [eqTy, Bool.true_and, Bool.and_eq_true] at hT
-    exact .mapS hK hKc (fun κ => trc_eqTy_move (h κ) hT.1 hT.2) (tr_eqTy_move hd hT.2) hok
+    exact .mapS hK hKc hcov (fun κ => trc_eqTy_move (h κ) hT.1 hT.2) (tr_eqTy_move hd hT.2) hok
   | _, _, _, _, .perm hf hKc ha hb h, _ => .perm hf hKc ha hb h
   | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT

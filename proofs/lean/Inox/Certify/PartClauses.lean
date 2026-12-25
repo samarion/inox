@@ -139,29 +139,6 @@ theorem impsOf_holds {M : SmtModel} {c : SmtTerm} (hb : ∃ b, __smtx_model_eval
     | false => rw [hg, hb']; rfl
     | true => rw [hg, ih fun h' => h (List.forall_mem_cons.mpr ⟨hg, h'⟩)]; rfl
 
-/-- A selection of a constructor of a datatype, applied to as many fields as it has. -/
-theorem eval_sel {d : Data} {i j : Nat} {Fs : List SmtType} {us : List Value} {w : Value}
-    (hF : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) i = some Fs)
-    (hl : us.length = Fs.length) (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
-    (ha : __smtx_model_eval M a = applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D))) :
-    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
-  simp only [__smtx_model_eval, ha, __smtx_model_eval_dt_sel, head_applyVs, __smtx_apply_head_value,
-    native_veq, native_ite, decide_true, ↓reduceIte]
-  rw [dt_num_sels d.decl, hF]
-  simp only [Option.map_some, Option.getD_some, ← hl]
-  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D)) j (trV D w) (by simp [hw])
-  simpa using this
-
-/-- A field of a construction, and the test of its constructor. -/
-theorem eval_field (hD : DataOk D) {c : Id} {us : List Value} {d : Data} {i j : Nat}
-    {fs : List (Id × Ty)} {w : Value} (hc : findCtor D c = some (d, i, fs)) (hl : us.length = fs.length)
-    (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
-    (ha : __smtx_model_eval M a = trV D (.ADTV c [] us)) :
-    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
-  obtain ⟨hd, hi⟩ := findCtor_spec hc
-  refine eval_sel (us := us) (Fs := _) (by rw [ctorFields_data hD hd, hi]; rfl) (by simpa using hl) hw ?_
-  rw [ha]; simp only [trV, hc, trVs_eq]
-
 /-- The value `w`, of the type `U`, is a part of the value `v` of the type `T` (`PartOf`), or an element of a
 set that is one. -/
 def InPart (D : List Data) (v : Value) (T : Ty) (w : Value) (U : Ty) : Prop :=

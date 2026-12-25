@@ -403,7 +403,12 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
     repKind E k = true →
       HasS O Ps (fieldShapes Ps) Rep' (shapeT (kindTy σ D k)) v := by
   induction h with
-  | int | bool | real | str | bv | char | sbv | wrap => exact fun _ => .base rfl
+  | int | bool | real | str | wrap => exact fun _ => .base rfl rfl
+  | bv h | sbv h =>
+    exact fun _ => .base rfl (by
+      simp only [Quotient.inRange, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨h.2.1, by rw [Inox.Prim.Valid.pow2_toNat _ _ rfl (by omega)]; exact h.2.2⟩)
+  | char h => exact fun _ => .base rfl (by simp [Quotient.inRange, h.1, h.2])
   | tupleNil => exact fun _ => .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     intro hk

@@ -122,7 +122,7 @@ theorem dropKeysCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} 
   have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
   simp only [programsCheck, Bool.and_eq_true] at h1
-  exact h1.2.2
+  exact h1.2.2.1
 
 /-- Where the coverage is checked, the types at which keys are dropped are closed and erased. -/
 theorem dropRes_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
@@ -132,7 +132,7 @@ theorem dropRes_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : c
     simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
   simp only [programsCheck, Bool.and_eq_true] at h1
   intro d hd T hT
-  obtain ⟨w, hw⟩ := drop_of_added (N := C.names) (S := C.plain.sig) h1.1.1.1.1.1.1.1 hi d hd
+  obtain ⟨w, hw⟩ := drop_of_added (N := C.names) (S := C.plain.sig) h1.1.1.1.1.1.1.1.2 hi d hd
   exact (hw T hT).2
 
 /-- Where the coverage is checked, the types at which keys are dropped are closed under the elements of bags. -/

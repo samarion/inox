@@ -264,7 +264,7 @@ theorem trq_fn_asks {rel : List Ty → Ty → Value → Value → Prop}
   | _, _, _, _, .tuple _, _, _, _, hT | _, _, _, _, .adt _ _ _ _, _, _, _, hT
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT | _, _, _, _, .set _ _, _, _, _, hT
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT | _, _, _, _, .map _ _ _, _, _, _, hT
-  | _, _, _, _, .refine _, _, _, _, hT | _, _, _, _, .mapS _ _ _ _ _, _, _, _, hT
+  | _, _, _, _, .refine _, _, _, _, hT | _, _, _, _, .mapS _ _ _ _ _ _, _, _, _, hT
   | _, _, _, _, .setS _ _ _ _ _ _, _, _, _, hT => by cases hT
 
 mutual
@@ -309,7 +309,7 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .map h hd hok, hL =>
     ⟨.map (trmq_tcv h hL).1 (trq_tcv hd hL).1 ⟨hok.1, hok.2.2⟩,
       .map (trmq_tcv h hL).2 (trq_tcv hd hL).2 ⟨hok.2.1, hok.2.2⟩⟩
-  | _, _, _, _, .mapS hK _ h hd hok, hL => by
+  | _, _, _, _, .mapS hK _ _ h hd hok, hL => by
     have hv := fun κ => trcq_tcv hK (h κ) hL
     refine ⟨.map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).1 ⟨hok.1.1, hok.2.1⟩,
       .map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).2 ⟨hok.1.2, hok.2.2⟩⟩
