@@ -170,14 +170,15 @@ theorem admCheck_interps_enc (L : BagLink) (C : Coverage) (R0 Re : InputRead) (j
   simp only [admCheck, admChecks, h, ha, bagEqB_interps]
   rfl
 
-/-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage of `varsOf` whose
-quantifiers don't range over functions. -/
+/-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage whose quantifiers don't
+range over functions that `coverCheck` accepts first, as `varsOf` tries them. -/
 def varsContracts (certificate : Logos.Sexp) (R0 Re : InputRead) : List Contract :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics)
-      R0 Re false
-    Re.contracts.filter (keepContract C R0 Re (some (resultBaseCheck C (dataSorts C R0.program Re.program))))
+    (coversFirst (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics fun C0 =>
+      let C := varsCover C0 R0 Re false
+      let cs := Re.contracts.filter (keepContract C R0 Re (some (resultBaseCheck C (dataSorts C R0.program Re.program))))
+      if coverCheck L C R0 (withMerges C { Re with contracts := cs }) then some cs else none).getD Re.contracts
   | none => Re.contracts
 
 /-- The interpretations of an input that are those of merges have pure bodies. -/

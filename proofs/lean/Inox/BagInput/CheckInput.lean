@@ -449,8 +449,8 @@ input may take that every function is admitted. -/
 def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C0 := coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics
     [false, true].findSome? fun quants =>
+      coversFirst (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics fun C0 =>
       let C := varsCover C0 R0 Re quants
       let Re := withMerges C Re
       if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C)
@@ -464,6 +464,7 @@ theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink
   unfold varsOf at h
   split at h
   · obtain ⟨quants, -, h⟩ := List.exists_of_findSome?_eq_some h
+    obtain ⟨C0, -, h⟩ := coversFirst_some h
     simp only at h
     split at h
     · next h1 =>
