@@ -254,7 +254,8 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           have hbv := typingGS_of_typingGB hbv
           by_cases hcl : collTy R.stepGt R.ctors R.sorts T = true
           · exact coll_param_typed hO hTW (stepGt_sub hO hTW) (dsIn_link L R) (richIn_link L R fun _ h => h)
-              (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => InputRead.fo_fo h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
+              (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => InputRead.fo_fo h)
+              (fun _ h => InputRead.fo_keys h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
             have hd2 := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2.2).resolve_right hcl)
             exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK

@@ -2962,7 +2962,7 @@ mutual
 /-- A type of values without function values that an argument of a function value may be, whose
 kind (`valK`) carries the typing of its values: scalars, a type parameter that `τ` wraps, a sort
 of the plain sorts `S` at its type arguments `A`, sets and maps of such types that `ekOf` has a kind
-for and `fo` says are first-order, first-order values of datatypes that are lowered along the types of
+for (maps with `countless` keys) and `fo` says are first-order, first-order values of datatypes that are lowered along the types of
 their fields, and refinements, tuples and dependent tuples of such types. -/
 def argL (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
     (fo : Ty → Bool) : Ty → Bool
@@ -2977,8 +2977,8 @@ def argL (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
   | .TupleType Ts => argLs S A τ ds fo Ts
   | .SigmaType ps U => argLps S A τ ds fo ps && argL S A τ ds fo U
   | .SetType E => (ekOf τ ds E).isSome && fo (.SetType E) && argL S A τ ds fo E
-  | .MapType E F => (ekOf τ ds E).isSome && (ekOf τ ds F).isSome && fo (.MapType E F) &&
-    argL S A τ ds fo E && argL S A τ ds fo F
+  | .MapType E F => (ekOf τ ds E).isSome && (ekOf τ ds F).isSome && countless (erase E) &&
+    fo (.MapType E F) && argL S A τ ds fo E && argL S A τ ds fo F
   | _ => false
 /-- `argL` of each type. -/
 def argLs (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
@@ -3079,15 +3079,15 @@ theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
   cases T <;> simp_all [primKeyTy, primElTy, argTyOk, argTyOk0]
 
 /-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
-primitive elements, maybe refined, primitive keys without refinements, as the SMT value of a map says
-nothing of a key of the default, and refinements of such types by predicates that type check, with the instances that `gt` gives. -/
+primitive elements, maybe refined, primitive keys without refinements that are `countless`, as the SMT
+value of a map says nothing of a key of the default, and refinements of such types by predicates that type check, with the instances that `gt` gives. -/
 def collTy (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .RefinementType x B p => collTy gt cs ss B &&
     match tcE cs ss (gt p) [] [(x, B)] p with
     | some .BooleanType => true
     | _ => false
   | .SetType E => primElTy E
-  | .MapType K V => primKeyTy K && primElTy V
+  | .MapType K V => primKeyTy K && countless (erase K) && primElTy V
   | _ => false
 
 /-- The types of sets and maps without refinements. -/
