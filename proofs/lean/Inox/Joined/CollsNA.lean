@@ -147,14 +147,14 @@ theorem lamIn_asmsOk {Q : Expr → Prop} {GT : List (Callee × List Ty × List T
 
 /-- The closures that the evaluation of an expression without assumptions makes are as
 `Ask.collsNA` asks. -/
-theorem lamsOk_collsNA {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
-    (he : AsmsOk (fun _ => False) e) : LamsOk (Ask.collsNA O P) P GT σ Γ e :=
+theorem lamsOk_collsNA {Pa : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
+    (he : AsmsOk (fun _ => False) e) : LamsOk (Ask.collsNA O Pa) P GT σ Γ e :=
   fun _ _ _ hm _ _ _ _ _ _ _ _ => .inl (lamIn_asmsOk hm he)
 
 /-- `lamsOk_collsNA`, in the body of a closure. -/
-theorem lamsAt_collsNA {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
+theorem lamsAt_collsNA {Pa : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr} (he : AsmsOk (fun _ => False) e) :
-    LamsAt (Ask.collsNA O P) P GT σ Γ0 tys vs0 Γ e :=
+    LamsAt (Ask.collsNA O Pa) P GT σ Γ0 tys vs0 Γ e :=
   fun _ _ _ hm _ _ _ _ _ _ _ => .inl (lamIn_asmsOk hm he)
 
 /-- The bodies of a closure that `Ask.collsNA` asks for at a type of functions come to no
@@ -174,11 +174,17 @@ def InterpsNA (P : Program) : Prop :=
     AsmsOk (fun _ => False) body
 
 /-- Evaluation in a program whose function bodies and interpretations come to no assumption makes
-closures as `Ask.collsNA` asks. -/
-theorem evalAdmits_collsNA (hF : FunsNA P) (hI : InterpsNA P) : EvalAdmits (Ask.collsNA O P) P where
+closures as `Ask.collsNA` of any program asks: what it asks of closures doesn't depend on the program. -/
+theorem evalAdmits_collsNA_at {Pa : Program} (hF : FunsNA P) (hI : InterpsNA P) :
+    EvalAdmits (Ask.collsNA O Pa) P where
   apply _ _ _ _ _ hA := lamsAt_collsNA (cloAsk_collsNA hA)
   call _ _ _ _ _ _ _ _ _ _ _ hf := lamsOk_collsNA (hF _ _ _ _ _ _ _ hf)
   interp _ _ _ _ _ _ _ _ _ _ _ hl := lamsOk_collsNA (hI _ _ _ _ _ _ _ _ hl)
+
+/-- Evaluation in a program whose function bodies and interpretations come to no assumption makes
+closures as `Ask.collsNA` asks. -/
+theorem evalAdmits_collsNA (hF : FunsNA P) (hI : InterpsNA P) : EvalAdmits (Ask.collsNA O P) P :=
+  evalAdmits_collsNA_at hF hI
 
 /-- In such a program, evaluation and the closures that `Ask.collsNA` asks for come to no
 assumption. -/
@@ -204,6 +210,12 @@ theorem CollsIn.collsNA {P' : Program} (h : CollsIn (Ask.colls O P) O' P' Pe) :
     (tcva_mono (fun _ _ => Ask.colls_of_collsNA) hk) (tcva_mono (fun _ _ => Ask.colls_of_collsNA) hw) hp
   mapWithout hx ha hw := h.mapWithout (fun x w hx' => ⟨tcva_mono (fun _ _ => Ask.colls_of_collsNA) (hx x w hx').1,
       tcva_mono (fun _ _ => Ask.colls_of_collsNA) (hx x w hx').2⟩) (Ask.colls_of_collsNA ha) hw
+
+/-- `collsIn_colls_at` for `Ask.collsNA`: with the values typed in any program of the constructors and
+sorts of `P`. -/
+theorem collsIn_collsNA_at {P' : Program} (hc : pCs P' = pCs P) (hs : pSs P' = pSs P) (hO : O.Sound)
+    (hO' : O'.SoundRest) (hEq : EqAlike O P Pe) : CollsIn (Ask.collsNA O P) O' P' Pe :=
+  (collsIn_colls_at hc hs hO hO' hEq).collsNA
 
 /-- `collsIn_colls` for `Ask.collsNA`. -/
 theorem collsIn_collsNA (hO : O.Sound) (hO' : O'.SoundRest) (hEq : EqAlike O P Pe) :

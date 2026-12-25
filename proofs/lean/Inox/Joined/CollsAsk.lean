@@ -83,9 +83,9 @@ theorem value_eq_in (hO : O.SoundRest) (hO' : O'.SoundRest) (hEq : EqAlike O P P
 
 /-- The results of the operations on collections in `Pe`, with the answers of `O'`, are what
 `Ask.colls O P` asks, if those that they take are, where the equality of values in `Pe` is that of
-`P`. -/
-theorem collsIn_colls (hO : O.Sound) (hO' : O'.SoundRest) (hEq : EqAlike O P Pe) :
-    CollsIn (Ask.colls O P) O' P Pe where
+`P`, with the values typed in any program `P'` of the constructors and sorts of `P`. -/
+theorem collsIn_colls_at {P' : Program} (hc : pCs P' = pCs P) (hs : pSs P' = pSs P) (hO : O.Sound)
+    (hO' : O'.SoundRest) (hEq : EqAlike O P Pe) : CollsIn (Ask.colls O P) O' P' Pe where
   adt _ _ _ _ := trivial
   setNil _ _ := dist_nil
   setInsert {T t n xs ys v} hx hd hv h := by
@@ -108,7 +108,7 @@ theorem collsIn_colls (hO : O.Sound) (hO' : O'.SoundRest) (hEq : EqAlike O P Pe)
       · cases h
       · cases h
   setFilter _ hd h := dist_sublist hO (Inox.set_filter_sublist h) hd
-  bagNil h := ⟨h, fun _ _ h => by simp at h, dist_nil⟩
+  bagNil h := ⟨by rw [← hs, ← hc]; exact h, fun _ _ h => by simp at h, dist_nil⟩
   bagSet {T t n k xs ys v} hx hd hv h := by
     obtain ⟨h1, h2, h3⟩ := hd
     change Dist O P (bag_elems xs) at h3
@@ -146,6 +146,11 @@ theorem collsIn_colls (hO : O.Sound) (hO' : O'.SoundRest) (hEq : EqAlike O P Pe)
     · cases h
     · cases h
   mapWithout _ hd h := dist_sublist hO (map_without_keys_sublist h) hd
+
+/-- `collsIn_colls_at` in `P` itself. -/
+theorem collsIn_colls (hO : O.Sound) (hO' : O'.SoundRest) (hEq : EqAlike O P Pe) :
+    CollsIn (Ask.colls O P) O' P Pe :=
+  collsIn_colls_at rfl rfl hO hO' hEq
 
 /-- `collsIn_colls`, with any answers. -/
 theorem collsIn_colls_with (hO : O.Sound) (hEq : EqAlike O P Pe) (qa : Question → Bool) :
