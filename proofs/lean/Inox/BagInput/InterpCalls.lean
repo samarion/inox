@@ -469,9 +469,21 @@ theorem results_merge
     (by simp [append_env, lookup_var, Ne.symm hmb0, Ne.symm hab0]) h0 h1 h2)
 end
 
-/-- The merges of keys and values of the types that `mergeTyOk` takes, at all the arguments of the
-types of their parameters as closures check them, have results of the type of the result of the
-function, refinements included, that hold no functions. -/
+/-- The values of the types of keys and values of merges hold no functions. -/
+theorem merge_noFun (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {wide : Ty → Bool} {V : Ty}
+    (hV : mergeKeyTy wide cs ss V = true) {okV : Value → Bool}
+    (h : TyDet O (.Program fs cs ss is eqs ft) V okV) {v : Value} (hv : okV v = true) :
+    contains_function v = false := by
+  have key : ∀ {ok D E}, KeyEq O (.Program fs cs ss is eqs ft) cs ss V ok D E → contains_function v = false :=
+    fun hK => hK.noFun v (hK.dom_ok v ((hO.det (hK.det [] v)).symm.trans ((hO.det (h.det [] v)).trans hv)))
+  simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
+  rcases hV with hV | ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩
+  · exact key (keyEq_key hO hV)
+  · exact key (keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk))
+
+/-- The merges of `mergeTyOk`, at all the arguments of the types of their parameters as closures check them,
+have results of the type of the result of the function, refinements included, that hold no functions. -/
 theorem mergeInterp_results (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty → Bool}
     (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true)
     {m a b : Id} (hn : [m, a, b].Nodup) {xs : List Value} {n : Int} {r : Value}
@@ -490,11 +502,10 @@ theorem mergeInterp_results (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty �
   simp only [env_types, Inox.Bridge.resolve_all_empty hO, mergeParams, param_types, erase_all, erase,
     hKe.erase, hVe.erase] at hargs
   exact results_merge hO hKe hVe hs' (fun _ h => setOkE_of_tcv hO hKe htK h)
-    (fun _ h => mapOkE_of_tcv hO hKe hVe htK htV h) hVe.noFun
+    (fun _ h => mapOkE_of_tcv hO hKe hVe htK htV h) (fun _ h => merge_noFun hO hV hVe.toTyDet h)
     hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0 hargs ha
 
-/-- **The merges of `mergesTypedCheck` meet `CallsTyped`**, of no variables: under total functions, their
-keys and values are of primitive types or type parameters (`mergeTcvOk`), so their results hold no
+/-- **The merges of `mergesTypedCheck` meet `CallsTyped`**, of no variables: their results hold no
 functions, and are of the type of the result of the function at all arguments as closures check them. -/
 theorem callsTyped_merges (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {is : List Interpretation}
     {wide : Ty → Bool} (h : mergesTypedCheck wide R is = true) (bs : List Binding) :
