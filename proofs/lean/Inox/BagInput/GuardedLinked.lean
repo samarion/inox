@@ -93,7 +93,7 @@ theorem guardsOk_unguarded {C : Coverage} {R0 Re : InputRead} (h : unguarded C R
   · exact guardsOk_partial h
   · intro f hg T' y B' p' hT
     have := List.all_eq_true.1 h _ (unintTyOf_mem hT)
-    exact absurd ((show guardCheck C R0 Re f = true from hg).symm.trans (by simpa using this)) (by decide)
+    exact absurd ((guardCheck_interps_l C R0 Re is f ▸ hg : guardCheck C R0 Re f = true).symm.trans (by simpa using this)) (by decide)
 
 /-- What the theorem of the checker asks of the guarded interpretations of `is` under total functions: an oracle with
 the properties that it asks of the oracle, under which the guarded interpretations are typed, of the declared types,
