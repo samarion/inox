@@ -1,0 +1,208 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Joined.Applications.Guards
+public import Inox.ResolvedTyping
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
+
+
+/-!
+# The types of quantifiers in the bodies of functions
+
+A quantifier in the body of a function of the input over a type `T` is lowered to one of the query over
+the type that `T` is lowered to (`Link.qtyElem`), and the one holds exactly where the other does: a value
+of the type of the query is what a value of `T` is lowered to (`guardUp_free_link`), and a value of `T` is
+lowered to a value that the program of the query types (`lowA_typed`). `T` may be a type of integers,
+datatypes, sets, maps, tuples and function values, nested in any way.
+-/
+
+namespace Inox.Joined
+
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping] [ByResults]
+open Inox.Semantics Inox.Bridge Inox.Lowered Logos
+open Inox.Simplified (OfTy OfTys substParams)
+
+theorem qk_spec {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : L.qk R T = some k) :
+    R.clTy T = true ∧ L.innerTy R T T = true ∧ L.fnK R T = some k := by
+  unfold Link.qk at h
+  obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
+  simp only [Bool.and_eq_true] at hc
+  exact ⟨hc.1.1, hc.1.2, h⟩
+
+/-- The values that Inox gives a type of `Link.qk` are of type-checked closures of the classes of values. -/
+theorem qk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) {L : Link} [PerLink O R L] {T : Ty} {k : LK} (h : L.qk R T = some k)
+    {E : List Binding} {v : Value} (ht : O.has_type R.program (.Env [] E) v T = true) :
+    CVal O R.program (erase T) v := by
+  have htc := tcv_of_clTy hO hTW (qk_spec h).1 ht
+  refine ⟨htc, fun on => ?_⟩
+  unfold Link.qk at h
+  obtain ⟨hc, -⟩ := Option.ite_none_right_eq_some.mp h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
+    Bool.false_eq_true, false_or] at hc
+  rcases hc.2 with hf | ⟨he, hT⟩
+  · exact (val_fo (P := R.program) hf htc).2 on
+  · rw [Inox.Lowered.tyEq_eq _ _ _ he]
+    exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
+
+/-- `refPos` and `refSelf` of a constructor whose fields the query doesn't refine. -/
+theorem refPos_none {F : List FunDef} {Rf : List Refinement} {I : Id → Option Id} {c' : Id}
+    {σ : List (Id × Ty)} (h : ∀ r ∈ Rf, r.1 ≠ c') :
+    ∀ {fs : List Param} {fs' : List (Id × Ty)}, fs.length = fs'.length →
+      refPos F Rf I c' σ fs fs' = true ∧ refSelf Rf c' σ fs fs' = true := by
+  have hf : ∀ f', Rf.find? (fun r => r.1 == c' && r.2.1 == f') = none := fun f' =>
+    List.find?_eq_none.mpr fun r hr => by simp [h r hr]
+  intro fs
+  induction fs with
+  | nil => intro fs' hl; cases fs' <;> simp [refPos, refSelf] at hl ⊢
+  | cons p fs ih =>
+    intro fs' hl
+    cases p with
+    | Param x T =>
+    cases fs' with
+    | nil => simp at hl
+    | cons p' fs' =>
+      obtain ⟨f', T'⟩ := p'
+      have := ih (fs' := fs') (by simpa using hl)
+      simp [refPos, refSelf, hf, this]
+
+theorem substParams_length (σ : List (Id × Ty)) : ∀ fs, (substParams σ fs).length = fs.length
+  | [] => rfl
+  | .Param _ _ :: fs => by simp [substParams, substParams_length σ fs]
+
+/-- What `Link.freeKf` says of a datatype. -/
+theorem freeKf_spec {R : InputRead} {L : Link} {s : Id} {Us : List Ty} (h : L.freeKf R s Us = true) :
+    L.kfdom s Us = true ∧ (∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+      (∃ ks, kAs L.τ (L.freeKf R) L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s Us c) = some ks) ∧
+      ∀ r ∈ L.refinements R, r.1 ≠ ((L.sig R).ctors c (erase_all Us)).getD c) := by
+  obtain ⟨hd, h⟩ := instFix_spec h
+  rw [Bool.and_eq_true] at h
+  refine ⟨hd, fun c fs hc => ⟨Option.isSome_iff_exists.mp (ctorFieldsAll_spec h.1 hc), ?_⟩⟩
+  have := List.all_eq_true.mp h.2 _ (Inox.Simplified.lookup_ctor_mem hc).1
+  simpa using this
+
+/-- The types of quantifiers that the link pairs (`Link.qtyOk`) have the same values. -/
+theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
+    [PerLink O R L] [KeepsAdmitted O R.program] {cd : Ty → Value → Int}
+    (hO : O.Sound) (hnq : L.quots = none) (hTW : O.TypingWF R.program)
+    (hCd : ClassCodes O R.program cd) (hTQ : O.TypingWF (linkProgram R r L0)) (hD : DataOk (dataOf r))
+    (hF : FoData (dataOf r)) (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
+    (hrmF : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
+    (hLrefs : L0.refinements R = L.refinements R)
+    (hwr : ∀ p ∈ L.τ, (L.refinements R).all (·.1 != p.2) = true) {up : Value → Value}
+    (hU : UpOk G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) up
+      (lowM R r L) (linkCT O cd R L)) (hq : ∀ p ∈ L.qe, L.qtyOk R r p = true) :
+    QTysOk O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
+      (linkCT O cd R L) := by
+  intro T T' k hT
+  simp only [Link.sig, hnq, Option.isSome_none, Bool.false_eq_true, ite_false] at hT
+  obtain ⟨⟨T1, T2, k1⟩, hf, he⟩ := Option.map_eq_some_iff.mp hT
+  cases he
+  have h1 := List.find?_some hf
+  cases Inox.Lowered.tyEq_eq _ _ _ h1
+  replace hq := hq _ (List.mem_of_find?_eq_some hf)
+  unfold Link.qtyOk at hq
+  split at hq
+  rotate_left
+  · cases hq
+  next U k0 hel =>
+  simp only [Bool.and_eq_true] at hq
+  obtain ⟨hU1, hk1⟩ := hq
+  cases Inox.Lowered.tyEq_eq _ _ _ hU1
+  cases LK.eqB_eq _ _ hk1
+  unfold Link.qtyElem at hel
+  obtain ⟨hc, hel⟩ := Option.ite_none_right_eq_some.mp hel
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨hkA, hqk⟩, hfn⟩ := hc
+  obtain ⟨kq, hqk⟩ := Option.isSome_iff_exists.mp hqk
+  have hg := guardUp_free_link hO hnq hTW hCd hTQ hD hC hrmF hLrefs hU hel
+  -- what `Link.freeElem` says of the type
+  have hel' := hel
+  unfold Link.freeElem at hel'
+  obtain ⟨hc, hel'⟩ := Option.ite_none_right_eq_some.mp hel'
+  obtain ⟨k', hk, he⟩ := Option.map_eq_some_iff.mp hel'
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl⟩ := he
+  rw [(qk_spec hqk).2.2] at hk
+  cases hk
+  simp only [Bool.and_eq_true, Link.typesTcv, Link.sortTyped] at hc
+  have her := Inox.Lowered.tyEq_eq _ _ _ hc.1.1.1
+  have hok := hc.1.2.1.1.1
+  have hP : linkProgram R r L0 = programWithR (dataOf r) (L.refinements R) r.equations
+      (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality := by
+    unfold linkProgram; rw [hLrefs]
+  -- the typing at a type that the environment makes `T1` of
+  have hres : ∀ E T0, O.resolve (env_types E) T0 = T1 → ∀ v,
+      O.has_type R.program E v T0 = O.has_type R.program (.Env [] []) v T1 := by
+    intro E T0 h v
+    cases E with
+    | Env tys vars =>
+    simp only [env_types] at h
+    rw [hTW.toAnswered.has_type_resolved hO (by rw [h]; exact her) R.program vars [] v, h]
+  refine ⟨fun E' w => hTW.wfc (hg E' w).1, fun E T0 h0 => ⟨fun E' w hw => ?_, fun u hu => ?_⟩⟩
+  · -- a value of the type of the query is what a value of the type is lowered to
+    rcases hfn with hfn | hfn
+    · obtain ⟨_, rfl, h⟩ := (hg E' w).2 hw
+      obtain ⟨u, -, hk, hv, ht⟩ := h rfl (.Env [] []) rfl
+      exact ⟨u, by rw [hres E T0 h0]; exact ht hfn, hk, hv⟩
+    · -- each integer is the code of a function value of the type
+      obtain ⟨g, hg0⟩ := Option.isSome_iff_exists.mp (show (L.qfn R (erase T1)).isSome = true from hfn)
+      rw [her] at hg0
+      have hg1 := hg0
+      unfold Link.qfn at hg1
+      obtain ⟨hc1, hg1⟩ := Option.ite_none_right_eq_some.mp hg1
+      simp only [Bool.and_eq_true] at hc1
+      have hk1 := (fnK_spec (qk_spec hqk).2.2).2.1
+      cases T1 <;> simp at hc1
+      rename_i As B
+      rw [lowTy, has_type_kept hO rfl] at hw
+      obtain ⟨i, rfl⟩ : ∃ i, w = .IntV i := by
+        cases w <;> simp [primOf, keptTy] at hw; exact ⟨_, rfl⟩
+      obtain ⟨u, ht, hk, hv⟩ := hU.code _ g hg0 (.Env [] []) i rfl
+      simp only [kA, her, Option.map_eq_some_iff] at hk1
+      obtain ⟨g', hg', rfl⟩ := hk1
+      cases hg1.symm.trans (Option.filter_eq_some_iff.mp hg').1
+      exact ⟨u, by rw [hres E T0 h0]; exact ht, hk, hv⟩
+  · -- and a value of the type is lowered to one of the type of the query
+    rw [hres E T0 h0] at hu
+    have hcv := qk_val hO hTW hqk hu
+    have hof : OfTy R.ctors R.sorts T1 u := ofTy_of_tcv hcv.1
+    refine ⟨lowA R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ T1 u, fun E' => ?_,
+      innerTy_has hO hTW (qk_spec hqk).2.2 (qk_spec hqk).2.1 rfl hcv hu,
+      fnK_vk hC.ctorInj (qk_spec hqk).2.2 (fun F g ps b e h => by
+        obtain ⟨_, hB0, hb0⟩ := codesAt_cd (linkCT_takes (O := O)) (O := O) (cd := cd) (R := R) (L := L) (h := g)
+          (T := F) (cgFn_dTy h) (.ClosureV ps b e)
+        exact vk_code_of hB0 hb0) (rep_self hof)⟩
+    rw [hP]
+    rw [hP] at hTQ
+    have hDt := dataTyF_link hrmF
+    exact lowA_typed (I := fun _ => none) (H := OfTy R.ctors R.sorts) (fns := R.funs) (is := R.interps)
+      (eqm := _) hO hTW hTQ hD hF
+      (fun s tps hd => hDt s tps (freeKf_spec hd).1)
+      (fun s tps hd c fs hc => ((freeKf_spec hd).2 c fs hc).1)
+      (fun s tps hd c fs d i fs' s0 tparams inv eq hc hs hfc => by
+        refine refPos_none ((freeKf_spec hd).2 c fs hc).2 ?_
+        obtain ⟨d1, i1, fs1, hfc1, -, hm, -⟩ := hDt s tps (freeKf_spec hd).1 c fs hc
+        rw [hfc] at hfc1
+        cases hfc1
+        have := congrArg List.length hm
+        simpa [lowTys_length, fieldsAt, hc, hs, substParams_length] using this.symm)
+      (fun c s h hw i env' => by
+        obtain ⟨a, ha⟩ := h
+        exact wrap_has_type hO hTQ hw (hwr (a, c) (Inox.Lowered.mem_of_lookup ha)) i env')
+      (fun _ _ h => by cases h) partsH_ofTy (sizeOf u + 1) u (Nat.lt_succ_self _) T1 (.Env [] []) E' hu T1
+      (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) hof hof
+      (Option.isSome_iff_exists.mp hkA) hok
+
+end Inox.Joined

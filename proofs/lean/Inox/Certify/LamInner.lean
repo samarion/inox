@@ -648,44 +648,4 @@ theorem innerPairs_interps (R : InputRead) (is : List Interpretation) (L : Link)
   simp only [innerPairs, sameBodies_interps, h, h']
   rfl
 
-/-! ## The lambdas that the query names -/
-
-/-- The lambdas that the query names and the link accepts (`srcOk2`). -/
-def namedSrcs (R : InputRead) (r : TermSteps) (L : Link) : List NamedSrc :=
-  (lamNames R r L).filterMap fun n => if srcOk2 R r L n.ref then
-    ((lamSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n.ref).filter
-      (·.okB)).map (⟨n, ·⟩) else none
-
-/-- `refPairs`, or, where there are none, `innerPairs` by the lambdas `Ns`. -/
-def namePairsWith (R : InputRead) (r : TermSteps) (L : Link) (Ns : List NamedSrc) (n1 n2 : LamRef) :
-    List (List (SmtTerm × SmtTerm)) :=
-  let ps := refPairs R r L n1 n2
-  if ps.isEmpty && srcOk2 R r L n1 && srcOk2 R r L n2 then
-    let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-    match lamSrc? R L (dataOf r) Γ n1, lamSrc? R L (dataOf r) Γ n2 with
-    | some s1, some s2 => innerPairs R L (dataOf r) Ns s1 s2
-    | _, _ => []
-  else ps
-
-/-- The lists of pairs of terms whose equalities make the lambdas that `n1` and `n2` name equal: of what
-they capture (`refPairs`), or also of the lambdas in their bodies. -/
-def namePairs (R : InputRead) (r : TermSteps) (L : Link) :
-    LamRef → LamRef → List (List (SmtTerm × SmtTerm)) :=
-  namePairsWith R r L (namedSrcs R r L)
-
-theorem lamSrc_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data)
-    (Γ : List (Id × Ty)) : lamSrc? { R with interps := is } L D Γ = lamSrc? R L D Γ := by
-  funext n
-  cases n <;> rfl
-
-theorem namePairs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    namePairs { R with interps := is } r L = namePairs R r L := by
-  have h2 : srcOk2 { R with interps := is } r L = srcOk2 R r L := by
-    funext n
-    simp only [srcOk2, srcOkB_interps, withRefs_interps]
-  have hn : lamNames { R with interps := is } r L = lamNames R r L := rfl
-  funext n1 n2
-  simp only [namePairs, namePairsWith, namedSrcs, refPairs_interps, h2, hn, innerPairs_interps,
-    lamSrc_interps]
-
 end Inox.Certify

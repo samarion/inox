@@ -63,13 +63,14 @@ theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty}
 
 /-- The value of a type-checked closure of a type of function values is of the type as Inox types it,
 in every environment of variables, where its applications to values of the types of the parameters
-terminate, their results are of the type of the result, and it is congruent and a closure that the
+terminate, their results are of the type of the result where Inox may type these values so (`openAns`), and it is congruent and a closure that the
 typings need (`Oracle.AdmitNeed`). -/
 theorem typed_of_tcv_res (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (E : List Binding) {ps : List Param} {b : Expr} {e : Env}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) (hN : O.AdmitNeed P (.ClosureV ps b e))
-    (hr : ∀ qa, O.ConsistentC qa → ∀ vs, TCVL O P Ts vs → (∀ x ∈ vs, O.AdmitNeed P x) → ∀ fuel r,
+    (hr : ∀ qa, O.ConsistentC qa → ∀ vs, TCVL O P Ts vs → (∀ x ∈ vs, O.AdmitNeed P x) →
+      openAns O (.have_types P (.Env [] E) vs Ts) = true → ∀ fuel r,
       apply_with O qa P true fuel (.ClosureV ps b e) vs = .Ok r →
         O.DetC QEquiv.SQ (.has_type P (.Env [] E) r U) true)
     (hterm : O.DetC QEquiv.SQ (.function_terminates P (.Env [] E) (.ClosureV ps b e) Ts) true)
@@ -106,7 +107,7 @@ theorem typed_of_tcv_res (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
           (admitNeed_of_types hO hTW (fun T hm => by
             have := hmem T hm
             rwa [QEquiv.resolveT_nil] at this)
-            (openAns_of hqa hv)) fuel r ha)]
+            (openAns_of hqa hv)) (openAns_of hqa hv) fuel r ha)]
       simp only [h1, Bool.and_self, Bool.or_true]
     · simp [ha]
   have hps : erase_all (O.resolve_all (env_types e) (param_types ps)) =

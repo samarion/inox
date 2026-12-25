@@ -2078,12 +2078,12 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | dropPropAssume {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
       (hnp : S.isPartial = false) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) a' k
-  /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
+  /-- A universal quantifier over the integers, the Booleans and the types of `LSig.qtys`: a proposition, whose body is
   one or has a primitive value, where the instances that fail do in the query too (`LSig.loose`). Under
   partial functions, its instances that get stuck don't count, so the lowering has to keep those that do
   (`LSig.isPartial`). -/
   | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
-      (hl : S.loose = false) (hT : PrimPs Θ ps ps' ks) (hq : S.quants = true)
+      (hl : S.loose = false) (hT : QuantPs S.qtys Θ ps ps' ks) (hq : S.quants = true)
       (hb : LowersAt S Θ (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
       LowersAt S Θ Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/

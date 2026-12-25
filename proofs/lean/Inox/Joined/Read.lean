@@ -30,6 +30,7 @@ public import Inox.Lowered.TypingOf
 public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
+public import Inox.Joined.ExtEval
 public import Inox.Joined.InlineCalls
 public import Inox.Quotient.CmpSorts
 public import Inox.ApplyTyping
@@ -1713,7 +1714,7 @@ structure InputRead where
   contractArgs : List Ty → Bool := fun _ => true
   /-- whether, under partial functions, the lowering has to get stuck where the input does
   (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
-  contracts of the functions say of the calls of the query need it -/
+  contracts of the functions say of the calls of the query need it, and so do the quotients -/
   keepStuck : Bool := true
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
@@ -4203,12 +4204,36 @@ the types that the input declares. The steps of simplifications read the types o
 def InputRead.stepGt (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   gtOfU R.unintTys R.funs R.ctors R.sorts e
 
+/-- Whether `e'` is the literal that the proposition `e` is wherever it is decided
+(`Inox.ClosedEval.extDec`), whatever the variables are. -/
+def InputRead.stepEv (R : InputRead) (e e' : Expr) : Bool :=
+  match e' with
+  | .BooleanLiteral b =>
+    Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b
+  | _ => false
+
+theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
+    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
+    (e e' : Expr) (h : R.stepEv e e' = true) (Γ : List (Id × Ty)) (Fs : List Fact) :
+    Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
+  rintro n _ r - ⟨vs, rfl, -⟩ hr
+  unfold InputRead.stepEv at h
+  split at h
+  swap
+  · cases h
+  next b =>
+  cases Inox.ClosedEval.extDec_sound hO hR hTW.toAnswered hEC hTW.admitsConsts (P := R.program) (tot := R.total) (fe := R.extEq)
+    (by cases h : R.total <;> simp [InputRead.program, h, partialFns])
+    (fun h => by simp [InputRead.program, h, IsExt]) hG 100 .nil e b (beq_iff_eq.mp h) n vs r
+    (by simp [Inox.ClosedEval.RepE]) hr
+  exact ⟨n, Inox.FMono.ftruth_of_bool (by rw [fevalA])⟩
+
 /-- What the constraint `q` is after the steps of its simplification, if they hold, with the
 propositions that its lets name in the places of the names. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
-      (stepsApplyXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      (stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
 
 /-- The constraints after their simplifications, with the bodies of the calls of propositions with type
@@ -4239,7 +4264,7 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     · exact h0
     · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : InputRead)
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
@@ -4247,14 +4272,14 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : Input
     ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>
-    cases h : stepsApplyXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts ss q with
+    cases h : stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
       exact stepsApplyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)
         R.ctx R.facts ss q e h
   · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
 
@@ -4326,7 +4351,7 @@ theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
 before it that hold have been taken, with the facts of the types of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => stepsPartialXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.varFacts ss q
+  | some (_, ss) => stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q
   | none => q
 
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
@@ -4522,7 +4547,7 @@ theorem ctx_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
 `emptySetTy` isn't the empty set. -/
-theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
     (hC : O.AdmitsConsts R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
@@ -4544,7 +4569,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)
         R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
@@ -5980,7 +6005,11 @@ def readInputKinds (certificate : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  pure ({ R with propAsm := R.hasE true false, keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
+  -- the lowering of an input with quotients keeps what gets stuck (`firstOrderCheck`)
+  let quots := R.sorts.any fun | .Sort _ _ _ eq => eq.isSome
+  pure ({ R with
+      propAsm := R.hasE true false
+      keepStuck := R.hasE false true || !R.contracts.isEmpty || quots }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they

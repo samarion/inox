@@ -289,6 +289,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .TupleSelect a _, .ADTSelector a' _ => pairsI I n a a'
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
+    -- a quantifier under the premise that its parameters are of their types, where the query has one
+    | .Forall _ b, .Forall _ (.Implies τ b') =>
+      let N := pairsI I n b (if impDepth 1000 b ≤ impDepth 1000 b' then b' else .Implies τ b')
+      if N.isEmpty && N.lams.isEmpty then pairsI I n b (.Implies τ b') else N
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) | e, .PropAssume p (.BooleanLiteral true) => pairsI I n e p
     -- under the premise that its parameters are of their types, or that these types have values, where
@@ -604,6 +608,9 @@ captures, with the code of the closure in the environment of these values, as fo
   /-- the parts of sets and maps of the input that the unfolded typings of the query name, whose
   variables are variables of the input that the values of the parts are given to (`PartAt`) -/
   parts : List PartDef := []
+  /-- the types of the quantifiers in the bodies of functions, with the type of the parameters of those of
+  the query and the kind of their values (`Link.qtyOk`) -/
+  qe : List (Ty × Ty × LK) := []
   /-- under partial functions, the lowering takes the values of local definitions, and the arguments of
   calls of functions that it writes the bodies of, that may fail or run out of fuel, where it leaves
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
@@ -3465,6 +3472,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   tenv := Inox.Lowered.absTys (L.τ.map (·.1))
   total := R.total
   isPartial := !R.total && R.keepStuck
+  qtys T := if L.quots.isSome then none else
+    (L.qe.find? fun p => Inox.Lowered.tyEq 100 p.1 T).map (·.2)
   propAsm := R.propAsm
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s

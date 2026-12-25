@@ -242,9 +242,11 @@ theorem levelParts_succ (k : Nat) : levelParts P GT N (k + 1) =
 /-! ## What the lambdas of a level give -/
 
 /-- What the classes by results need of the oracle: the semantics gives the types that the link
-tells the values of exactly to the values of a class (`ResTold`). -/
+tells the values of exactly to the values of a class (`ResTold`), and the types of the closures that it
+admits are determined. -/
 structure ResultsOk (O : Oracle) (P : Program) : Prop where
   told : ResTold O P
+  det : TypesDetR O P
   /-- a function value that needn't terminate is the same as itself as a function, at the types of `selfFn`
   (`perS_selfFn`) -/
   loose : ∀ T v, selfFn ByResults.looses (pCs P) (pSs P) T = true → perTy P T = true → erase T = T →

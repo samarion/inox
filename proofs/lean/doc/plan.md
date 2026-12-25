@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 21:30 (Zurich).
+Last update: December 24, 2026, 23:05 (Zurich).
 
 ## The goal
 
@@ -42,7 +42,7 @@ The proof has one statement and one pipeline.
 | Joined semantics | One semantics of admissible function values | On this branch |
 | Typed values, quantifiers | Quantifiers in connectives and over refined types | On this branch |
 | Collections in function values | Sets and maps of any type inside lambdas | On this branch |
-| Lambdas under partial functions | Function values that may not terminate | On this branch; the last part waits for the full build |
+| Lambdas under partial functions | Function values that may not terminate | On this branch; captured numbers and nested lambdas continue on `partial-lets` |
 | Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
 | Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is on `proof-lines-encoder` and `quotient-bags-certify` |
 | Maps with finitely many keys | A corrected comparison of maps in the semantics | On `proof-lines-encoder`, which still has an open case |
@@ -53,29 +53,63 @@ The proof has one statement and one pipeline.
 
 ### Checks
 
-| Commit | Full build | Regression certificates proved |
-|---|---|---|
-| `1f0d6f607` | Passes, 6,013 modules, no `sorry` | 399 of 444 (27 refused, 18 in files that take over 200 seconds) |
-| `3faa6377c` | Passes, 6,023 modules, no `sorry` | 399 of 444 |
-| `823e319e7` (`proof-lines-merged`) | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) |
+| Commit | Full build | Regression certificates proved | Quotient certificates accepted |
+|---|---|---|---|
+| `1f0d6f607` | Passes, 6,013 modules, no `sorry` | 399 of 444 (27 refused, 18 in files that take over 200 seconds) | not measured |
+| `3faa6377c` | Passes, 6,023 modules, no `sorry` | 399 of 444 | not measured |
+| `823e319e7` | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) | 4 of 42 |
+| `19dcbe01a` (`proof-lines-merged`) | Passes, 6,060 modules, no `sorry` | 403 of 444 (28 refused, 13 in files that take over 200 seconds) | 4 of 42 |
+| `82d6d3eea` | Not run; one file changed and checked | not measured | 37 of 42 |
 
-`certify_sound_closed`, the theorem without assumptions on Logos, is only built by the workflow on GitHub.
-It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished.
+The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
+`823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
+gets stuck where an input with quotients does, which the link of quotients needs. `82d6d3eea` repairs it.
+
+`certify_sound_closed`, the theorem without assumptions on Logos, passes at `82a8bcbb8` and `1f0d6f607`. Its
+check takes over three hours on GitHub, almost all of it for the proofs of Logos themselves. It is run again before a pull
+request, and when the version of Logos or the statement of the theorem changes, not at every merge.
 
 ## Next steps
 
-1. Finish the full build of the batch that was just merged, and measure it: sets and maps of any elements as
-   arguments of witnesses, function values that need not terminate at types of any order, lambdas that call
-   uninterpreted or recursive functions, and faster proofs of the lowering.
-   Then take the rest of `merged-function-values`: datatypes that hold functions as arguments of witnesses.
-2. Accept quantifiers over any type in the bodies of functions (in progress in its own branch).
+1. Build the batch that was just merged, and repair what fails: quantifiers over any type in the bodies of
+   functions, more of the lambda rules, datatypes that hold functions as arguments of witnesses, lambdas that the
+   solver makes up, and faster checks.
+2. Measure both sets of certificates at that build. `proof-lines-merged` moves only if neither loses any.
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
-4. Settle what is left for the quotients pull request, and prepare it.
+4. Close the inputs with quotients that the pull request needs (see below), and prepare it.
 5. Finish the converse: the steps of the simplification, then the rules.
 6. Take up the certificates that are still refused, and the clean-up.
 
+### Inputs with quotients that are still refused
+
+Needed for the quotients pull request:
+
+| Input | Where |
+|---|---|
+| A function parameter applied to give a quotient that is then read | `built-read-expressions` |
+| A function called on a call that builds a quotient over a type with a conditional invariant | In progress |
+| Equivalences with a quantifier | In progress; needs `propositional-equivalences` |
+| Quotients in bags | `quotient-bags-certify` |
+| Functions that return functions, and datatypes that hold functions, next to quotients | In progress in three branches |
+
+Can follow the pull request:
+
+- refined results of functions next to quotients;
+- invariants of sorts that hold quotients or have type parameters;
+- asserted quantifiers of several parameters whose body calls functions on quotients;
+- maps with keys of finite types next to quotients (`quotient-key-counts`).
+
+Refused by design: a function that returns the representative itself, since it gives different results for
+equal arguments.
+
 ## Changes
 
+- **December 24, 23:05.** The next batch is merged and its full build is running. The list of quotient inputs that are still
+  refused is added.
+- **December 24, 23:06.** The full build of `19dcbe01a` passes: one more certificate is proved, none of the regression
+  certificates is lost. A second set of certificates showed that most quotient inputs were refused since the
+  batch before; this is repaired, and the set is now measured at every build.
+- **December 24, 21:55.** The check of the closed theorem no longer runs at every merge.
 - **December 24, 21:30.** The files that the new batch touches check one by one up to the rules; the full build is
   running.
 - **December 24, 21:05.** The full build of `823e319e7` passes: `proof-lines-merged` moves to it. Three more

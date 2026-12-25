@@ -44,11 +44,11 @@ variable [ByResults]
 
 /-! ## The lambdas of the query -/
 
-/-- Inox types the closures of the lambda that the variable `c` of the query names, and the link
-reads the variables that it captures. -/
+/-- Inox types the closures of the lambda that the variable `c` of the query names (`codeTyped`), and the
+link reads the variables that it captures. -/
 def lamRefB (R : InputRead) (L : Link) (c : Id) : Bool :=
   match lamInfo L c with
-  | some (_, ps, b, h) => L.clTyped R h && (lamCaps L c).all fun p =>
+  | some (_, ps, b, h) => codeTyped R L h && (lamCaps L c).all fun p =>
       occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R c p
   | none => false
 
@@ -119,7 +119,7 @@ def letsTyped (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda [] e)).all (fun x => (ibVarTy Γ x).isSome) &&
-    typedAs W V R.funs R.ctors R.sorts (R.stepGt (.Lambda [] e)) (typedHeads R W V (R.stepGt (.Lambda [] e)))
+    typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda [] e)) (typedHeads R W V (R.stepGt (.Lambda [] e)))
       200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) e (.FunctionType Ts U) &&
     lamNeed R L c kd as [] e
 
@@ -150,8 +150,10 @@ theorem admitNeed_eval {O : Oracle} (hO : O.Sound) {P : Program} {vs : List Bind
 /-- The values of the lambdas of `letsTyped` are of their types. -/
 theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program)
     (hcl : L.CloSorts R (L.cloSorts R)) {W : List (Callee × List Ty × List Ty)}
-    (hW : CallsV O R.program (HeadV O R) W) {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
+    (hW : CallsV O R.program (HeadV O R) W) (hDt : ByResults.on → TypesDetR O R.program)
+    {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
@@ -162,18 +164,18 @@ theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp :
   simp only [letsTyped, Bool.and_eq_true] at hc
   obtain ⟨⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩, hnd⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
-  have hN := lamNeed_ok hO hTW hcl hS h (fun x hx => by
+  have hN := lamNeed_ok hO hTW hR hcl hS h (fun x hx => by
       obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hfv x (fvE_sound _ hx))
       obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hT)
       obtain ⟨U, -, he⟩ := Option.map_eq_some_iff.mp he
       cases he; exact ⟨p, hp, rfl⟩) hnd
   exact hTW.detC _ _ (typedAs_sound hO hRsp hTW hW (stepGt_sub hO hTW (.Lambda [] (letsE ds (.Lambda ps b))))
     (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda [] (letsE ds (.Lambda ps b)))) hRsp hW hV)
-    (fun _ _ _ => HeadV.typed) hV 200 _ tyAgree_nil _ _ _ _ _ _ hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
+    (fun _ _ _ => HeadV.typed) hV (parTF_ok hO hTW hDt) 200 _ tyAgree_nil _ _ _ _ _ _ hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ (by simpa [occurs_free, occurs_free_params, param_ids, mem_id] using hx))
       exact ⟨hbd x, fun _ => hs⟩)
-    (knownV_funs (capFuns_vals hO hTW h)) (capHeads_ok hTW h) (capTyped_ok hTW h) _ _ hv htcv (admitNeed_eval hO hN hv) E)
+    (knownV_funs (capFuns_vals hO hTW hR h)) (capHeads_ok hTW hR h) (capTyped_ok hTW hR h) _ _ hv htcv (admitNeed_eval hO hN hv) E)
 
 /-- The lambda that the function `f` of the query lifts, of the parameters `ps` and the body `b`, whose
 closures the dispatcher `h` applies, has values of its type, with the lets around it (`letsTyped`), if there
@@ -205,7 +207,7 @@ def liftRefB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)
         ((smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params)).all fun a =>
           capTermB R L D S Γ [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
     then match (L.sig R).lams s.name with
-      | some (ps, b, .code h) => if L.clTyped R h || liftValuedB R L W V s.name ps b h then
+      | some (ps, b, .code h) => if codeTyped R L h || liftValuedB R L W V s.name ps b h then
           some (s.name, h) else none
       | _ => none
     else none
@@ -372,9 +374,11 @@ theorem capKinds_ok {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
       | (rw [hk] at h3; cases h3; exact key _ ⟨_, rfl⟩)
 
 theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
+    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program (HeadV O R) W)
     {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
+    (hDt : ByResults.on → TypesDetR O R.program)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {qs : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
@@ -388,7 +392,7 @@ theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.
     next ks hks =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     exact appsDet_closure hO hTW (kindE_ok hO (fkOf_ok false _)) (capKinds_ok h) hks hc.1 hc.2
-  · exact lamRuns_det hO hRsp hTW hcl hW hV h hE1 hc
+  · exact lamRuns_det hO hRsp hTW hR hcl hW hV hDt h hE1 hc
 
 theorem lamDet_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamDet R (L.withInBs bs) = lamDet R L := by
@@ -427,7 +431,9 @@ theorem liftDetB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 /-- The variables of the query that name lambdas hold function values of the types of `clLamRefs`, whose
 applications have values where it says so. -/
 theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
+    (hDt : ByResults.on → TypesDetR O R.program)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs)
     {bs : List Binding}
@@ -473,13 +479,14 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp
   simp only [Bool.and_eq_true] at hB
   rw [hi] at ht
   cases ht
-  obtain ⟨ws0, ws, B, hcv, hj, hB', ⟨T, hT, -, hty⟩, hcap⟩ := lamVar_of_info hL hbs hi hB.2
+  obtain ⟨ws0, ws, B, hcv, hj, hB', hcd, hcap⟩ := lamVar_of_info hL hbs hi hB.2
   obtain ⟨⟨B1, hB1, hb1⟩, -⟩ := codesAt_inv hj hB'
   have hA := hEnv c C hc _ hcv
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
       (erase (L.dTy R h)) = true := by
-    rw [Link.dTy, hT]; exact hty.1 hB.1 []
+    obtain ⟨T, hT, -⟩ := id hcd
+    rw [Link.dTy, hT]; exact codeTyped_ok hR hB.1 hcd hT []
   refine ⟨rfl, rfl, .ClosureV ps b (.Env [] ws0), _, ⟨hval, hA, ⟨htyE, ?_⟩, ?_⟩, fun T hd => ?_⟩
   · cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
     · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
@@ -499,7 +506,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp
     cases he
     rw [hT]
     have hclL : L.CloSorts R (L.cloSorts R) := by obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hcl0
-    exact lamDet_ok hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _) (fun p hp => by
+    exact lamDet_ok hO hRsp hTW hR hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _) hDt (fun p hp => by
       obtain ⟨_, w, h1, -, h3⟩ := exists_of_forall₂ hcap p hp
       exact ⟨w, h1, h3.1⟩) (erase_all_erase_params _) hd
 
@@ -559,7 +566,9 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
 /-- The calls that lift lambdas hold function values of the types of `liftLamRefs`, whose applications
 have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
+    (hDt : ByResults.on → TypesDetR O R.program)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads]
     [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
@@ -623,12 +632,12 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
   rw [tyBeq_eq _ _ hr] at hvT
   cases hh with
   | code hcd =>
-  obtain ⟨T, hT, hpl, hty'⟩ := hcd
+  obtain ⟨T, hT, hpl, -⟩ := id hcd
   have hclL : L.CloSorts R (L.cloSorts R) := by obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hcl0
   refine ⟨rfl, rfl, _, v', ⟨hve, hvT, ⟨?_, vk_all hvk⟩, hvk⟩, fun T hd => ?_⟩
   · rw [Link.dTy, hT]
     rcases Bool.or_eq_true _ _ ▸ hcl with hcl | hcl
-    · exact hty'.1 hcl []
+    · exact codeTyped_ok hR hcl hcd hT []
     · simp only [liftValuedB, Bool.and_eq_true, List.all_eq_true] at hcl
       obtain ⟨hfree, hcl⟩ := hcl
       split at hcl
@@ -648,7 +657,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
             (.FunctionType Ts U) = true := fun he => by
         rw [he] at htcv ⊢
         simp only [capture] at htcv ⊢
-        refine lamValued_typed hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _)
+        refine lamValued_typed hO hRsp hTW hR hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) hDt (contractTys_ok hO hRsp hTW hit _)
           (fun p hp => ?_) hin htcv []
         obtain ⟨w, h1, h2⟩ := hcap p hp
         exact ⟨w, (Canon.lookup_sort_trim (hfree p hp) ws).trans h1, h2⟩
@@ -658,7 +667,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
           (letsE ((L.sig R).lamDefs s.name) (.Lambda ps b)) = .Ok v
       · obtain ⟨v, n, hv⟩ := hx
         rw [letsFn_eq hO hv] at htcv ⊢
-        exact letsTyped_ok hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _)
+        exact letsTyped_ok hO hRsp hTW hR hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) hDt (contractTys_ok hO hRsp hTW hit _)
           hcap hds hv htcv []
       · exact hclo (letsFn_none hx)
   · unfold liftDetB at hd
@@ -673,15 +682,17 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
     obtain ⟨⟨hds, hfree⟩, hk⟩ := hd
     rw [hT]
     intro E xs ho
-    obtain ⟨n, r, hr⟩ := lamDet_ok (vs := ws) hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _)
-      (contractTys_ok hO hRsp hTW hit _) hcap (erase_all_erase_params _) hk E xs ho
+    obtain ⟨n, r, hr⟩ := lamDet_ok (vs := ws) hO hRsp hTW hR hclL (contractVals_ok hO hRsp hTW hit headV_arrow _)
+      (contractTys_ok hO hRsp hTW hit _) hDt hcap (erase_all_erase_params _) hk E xs ho
     exact ⟨n, r, apply_letsFn hO (decides hO hRsp hTW R.program) hds hr⟩
 
 /-- The variables of the query that name lambdas, and the calls that lift lambdas, hold function
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
+    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
+    (hDt : ByResults.on → TypesDetR O R.program) {L0 L : Link}
     (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)
@@ -698,12 +709,12 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
   intro p hp
   rcases List.mem_append.mp hp with hp | hp
   · rcases List.mem_append.mp hp with hp | hp
-    · exact clLamRefs_hold hO hRsp hTW hit hcl0 hL hbs hEnv hV p hp
-    · exact liftLamRefs_hold hO hRsp hTW hit hcl0 hL hty hS hD hP hbs hEnv hw hcalls hV p hp
+    · exact clLamRefs_hold hO hRsp hTW hR hit hDt hcl0 hL hbs hEnv hV p hp
+    · exact liftLamRefs_hold hO hRsp hTW hR hit hDt hcl0 hL hty hS hD hP hbs hEnv hw hcalls hV p hp
   · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
     obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
     obtain ⟨bs', hc, f, f', hf⟩ :=
-      valLamRefs_hold hO hRsp hTW hit hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+      valLamRefs_hold hO hRsp hTW hR hit hDt hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
     rw [h2] at hc
     cases bs' with
     | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩

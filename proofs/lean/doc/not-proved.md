@@ -89,11 +89,23 @@ asked is not proved.
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those
   before it ([rules.md](rules.md)). `inox-solution` counts the others by the kinds of their rules
   and the tags of their clauses.
-- **Lambdas that the solver makes up.** The solver may compare two lambdas at a lambda of its own
-  (the function that the instance of an expression makes, such as one that fails at one of the
-  captured lambdas). The input is extended by that lambda ([input.md](input.md)) where the certificate
-  has its body and what it compares its argument with. Elsewhere the link gives the variable of such an
-  argument any value of its type (`codeArgWits`), and the facts about what it returns aren't covered.
+- **Lambdas that the solver makes up, at functions that fail.** The solver may compare two lambdas at a
+  lambda of its own that compares its argument with function values. The input has the same lambda, which
+  compares applications of the two instead, at the point where they differ
+  ([input.md](input.md)). Where only one of the two has a value there, no lambda of Inox gives other results
+  for them: it fails where the application does. The facts about what the solver's lambda returns at such an
+  argument aren't covered. No rule can cover them, as the solver answers UNSAT for inputs that have a
+  solution here: `h ≠ k ∧ (λg. g h = 1 ∧ g k = 2) = (λg. g h = 1 ∧ g k = 3)` holds for an `h` that fails at
+  an argument at which `k` has a value and that is `k` elsewhere. Evaluation doesn't compare functions, so a
+  `g` with a value at `h` has the same one at `k`; the `g` of the solver is `λf. if (f = h) 1 else 2`. Where
+  functions are total, one of the two applications can't fail alone. Where the certificate doesn't have the
+  body of the solver's lambda, the link gives the variable of such an argument any value of its type
+  (`codeArgWits`), and the facts about what it returns aren't covered either.
+- **Functions that fail at different arguments, where the program doesn't compare functions.** Without function
+  equality, the solver assumes of two function values that aren't of one code that they differ at an argument where
+  neither fails. Under partial functions this doesn't hold in the semantics of `x => x` and
+  `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where the two functions have one
+  code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)).
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

@@ -128,8 +128,8 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 114 in all
 | `PropEquals` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of an equality of which an operand is a proposition, which the certificate writes as that of Booleans. |
 | `PropIf` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean. |
 | `PropAssume` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of an assumption of a proposition, which the certificate writes as that of a Boolean. |
-| `ExtEquals` | lowered | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of an equality of values of a type that contains functions, where the solver compares functions by their values. Lowered between variables of function values, lambdas, and finite sets of these, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)) and in the bodies of negated quantifiers, at the variables of the query that witness their parameters, where the lambdas may capture them ([`FalseProps.lean`](../Inox/Joined/FalseProps.lean)); the inputs that compare two lambdas over an integer have a theorem of their own ([`LamExt.lean`](../Inox/LamExt.lean)), and so do those that compare functions that are fields of constructions that functions of the input build at integers ([`LamClo.lean`](../Inox/LamClo.lean)). |
-| `ExtElementOfSet` | lowered | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of a membership in a set of a value of a type that contains functions, where the solver compares functions by their values: it holds where the value is extensionally equal to an element (`ext_member`). Lowered to membership of integer codes in finite sets built by `FiniteSet`, `SetAdd`, and `SetUnion`, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)) and in the bodies of negated quantifiers ([`FalseProps.lean`](../Inox/Joined/FalseProps.lean)); the inputs whose only constraint is that a lambda over an integer is, or isn't, a member of a set of such lambdas have a theorem of their own ([`LamSetMem.lean`](../Inox/LamSetMem.lean)), and so do those whose functions are fields of constructions that functions of the input build at integers ([`LamClo.lean`](../Inox/LamClo.lean)). |
+| `ExtEquals` | lowered | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of an equality of values of a type that contains functions, where the solver compares functions by their values. Lowered between variables of function values and lambdas, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)) and in the bodies of negated quantifiers, at the variables of the query that witness their parameters, where the lambdas may capture them ([`FalseProps.lean`](../Inox/Joined/FalseProps.lean)); a comparison that the values of the functions decide, of any types and also in data, needs no lowering ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean)). |
+| `ExtElementOfSet` | lowered | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of a membership in a set of a value of a type that contains functions, where the solver compares functions by their values: it holds where the value is extensionally equal to an element (`ext_member`). Lowered to membership of integer codes in finite sets built by `FiniteSet`, `SetAdd`, and `SetUnion`, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)) and in the bodies of negated quantifiers ([`FalseProps.lean`](../Inox/Joined/FalseProps.lean)); a membership that the values of the functions decide, of any types and also in data, needs no lowering ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean)). |
 | `ExtSubsetOf` | lowered | none | The reader of the checker makes it of an inclusion of a set of a type that contains functions in another, where the solver compares functions by their values: it holds where every element of the first is extensionally a member of the second (`ext_subset`). Lowered to inclusion of sets of integer codes built by `FiniteSet`, `SetAdd`, and `SetUnion`, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)) and in the bodies of negated quantifiers ([`FalseProps.lean`](../Inox/Joined/FalseProps.lean)). No certificate of the regression suite has an inclusion of sets of functions. |
 
 ## Kinds of rules
@@ -211,7 +211,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 31 / 114 `Expr` constructors are accepted in refinement predicates (83 not accepted).
+Informational table computed from `def readPure` in `proofs/lean/Inox/Reading.lean`. 31 / 114 `Expr` constructors are accepted in refinement predicates (83 not accepted).
 
 | Name | Accepted |
 | --- | --- |
@@ -266,15 +266,13 @@ Informational table computed from the top-level match arms of `def lowerStep` in
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 5 theorem arms (1 in `linkedWhy`, 4 in `inputWhy`) and 5 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 3 theorem arms (1 in `linkedAt`, 2 in `inputWhy`) and 5 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
-| `linkedWhy` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
+| `linkedAt` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
-| `inputWhy` | `Inox.LamInput.lamExtCheck R` | the input has no solution: the bodies of its lambdas decide their extensional equality against it |
-| `inputWhy` | `Inox.LamInput.lamSetMemCheck R` | the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it |
-| `inputWhy` | `Inox.LamInput.lamCloCheck R` | the input has no solution: the outcomes of its functions decide their comparison against it |
+| `inputWhy` | `R.extFalse` | the input has no solution: the values of its functions decide a constraint against it |
 
 ### `tagCheckList`
 

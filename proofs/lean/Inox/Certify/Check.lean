@@ -9,10 +9,7 @@ public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
 public import Inox.Joined.PerLinkCheck
-public import Inox.LamInput
-public import Inox.LamExt
-public import Inox.LamSetMem
-public import Inox.LamClo
+public import Inox.Joined.ExtInput
 public import Inox.BagInput.Check
 public import Inox.Certify.OwnVars
 public import Inox.Certify.Reads
@@ -372,17 +369,19 @@ holds in the intended model of the steps, for one of the choices of the meanings
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). The function values of the first `n` variables of `R` are of `InputRead.CallsTyped`. The guards are typing symbols of the link also for the steps in their order, which
-add functions to the query. `tys` gives the types of the solver's variables. -/
+add functions to the query. `tys` gives the types of the solver's variables, and `late`
+the lambdas that the solver makes that mention some of these. -/
 def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
-    (tys : InputRead → List (Id × Ty)) : Option String :=
+    (tys : InputRead → List (Id × Ty)) (late : List Expr) : Option String :=
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
-  let ws := witDiffs R r L0 (tys R)
-  let R := R.addVarsL ws
+  let ws := witDiffs R r L0 (tys R) late
+  -- and then by the lambdas of the solver that mention these
+  let R := (R.addVarsL ws).addMade late
   withCalls R r (L0.addWits ws) fun r L =>
     -- the link of the steps with their functions that never get stuck marked, first, to give up early
     if !(R.funTysOk && linkedCheck R (markSafe R r L) L) then none else
@@ -397,14 +396,22 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
-  -- the input extended by the lambdas that the solver makes, which the query names
-  let R := R.addMade (madeLams certificate checked r)
-  let L0 := Link.choose certificate checked R r
-  linkedAt n r R L0 (solverVarTys certificate checked) <|> match ownConsts R r L0 with
+  -- the input extended by the lambdas that the solver makes, which the query names: first those that
+  -- mention no variable of the solver
+  let tys := solverVarTys certificate checked
+  let lams := madeLams certificate checked r
+  let late := lams.filter fun e => !(solverVars (tys R) [e]).isEmpty
+  let us := solverVars (tys R) late
+  let R := R.addMade (lams.filter fun e => (solverVars (tys R) [e]).isEmpty)
+  let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
+    Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
+      (own ++ us.map fun (w, _) => (w, w))
+  let L0 := choose r []
+  linkedAt n r R L0 tys late <|> match ownConsts R r L0 with
     | [] => none
     | own =>
       let r := withOwn r own
-      linkedAt n r R (Link.choose certificate checked R r (ownNames own)) (solverVarTys certificate checked)
+      linkedAt n r R (choose r (ownNames own)) tys late
 
 /-- The arm of the input `R` where variables name the lambdas of its constraints that capture
 variables which the query leaves out (`chooseNamed`), if it has some: the certificate says nothing
@@ -510,20 +517,13 @@ def hintedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (tups :
     | .error _ => none
 
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
-(`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
-decide its constraint against it (`Inox.LamInput.no_input_solution_lamExt`,
- `Inox.LamInput.no_input_solution_lamSetMem`,
-`Inox.LamInput.no_input_solution_lamClo`). -/
+(`no_input_solution_of_false`), or the values of its functions decide it against a solution
+(`Inox.Joined.no_input_solution_of_ext`). -/
 def inputWhy (certificate : Logos.Sexp) : Option String :=
   match readInput certificate with
   | .ok R =>
     arm R.isFalse "the input has no solution: a constraint simplifies to false" <|>
-    arm (Inox.LamInput.lamExtCheck R)
-      "the input has no solution: the bodies of its lambdas decide their extensional equality against it" <|>
-    arm (Inox.LamInput.lamSetMemCheck R)
-      "the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it" <|>
-    arm (Inox.LamInput.lamCloCheck R)
-      "the input has no solution: the outcomes of its functions decide their comparison against it"
+    arm R.extFalse "the input has no solution: the values of its functions decide a constraint against it"
   | .error _ => none
 
 /-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of

@@ -4826,14 +4826,36 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
     | .PiType ps U => if inside then [erase (.PiType ps U)] else []
     | _ => []
 
-/-- The types of functions without refinements over which the quantifiers of the constraints
-quantify without a guard (`openTys`), or inside the types over which they do (`partFnTys`; all of them where the type has no
+/-- The quantifiers in `e`, `n` deep, but for those inside of lambdas. -/
+def bodyForalls : Nat → Expr → List (List Param × Expr)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => (ps, b) :: bodyForalls n b
+    | .ADT _ _ es | .FunctionInvocation _ _ es | .And es | .Or es | .PropAnd es | .PropOr es =>
+      es.flatMap (bodyForalls n)
+    | .Let _ a b | .Assume a b | .Implies a b | .PropImplies a b | .PropEquals a b | .PropAssume a b =>
+      bodyForalls n a ++ bodyForalls n b
+    | .Not a | .PropNot a | .ADTSelector a _ | .IsConstructor a _ => bodyForalls n a
+    | .IfExpr c a b | .PropIf c a b => bodyForalls n c ++ bodyForalls n a ++ bodyForalls n b
+    | e => match operands e with
+      | some (_, es) => es.flatMap (bodyForalls n)
+      | none => []
+
+/-- The types of the parameters of the quantifiers in the bodies of the functions of the input that the
+query leaves without a guard, as `openTys` has them of the constraints. -/
+def bodyOpenTys (R : InputRead) : List Ty :=
+  R.funs.flatMap fun
+    | .FunDef _ _ _ _ _ b => (bodyForalls 100 b).flatMap fun (ps, b) => ps.filterMap fun
+      | .Param x T => if holdsByEq x 100 true b then none else some T
+
+/-- The types of functions without refinements over which the quantifiers of the constraints and of the
+bodies of functions quantify without a guard (`openTys`), or inside the types over which they do (`partFnTys`; all of them where the type has no
 refinements, as the query then has no guard for it), each once, that have a default function value
 (`Link.qf`): where functions are total, as the classes go by results (`Link.qt`), those of the
 values that the semantics tells. -/
 def quantFnTys [ByResults] (R : InputRead) : List Ty :=
   if R.total && !ByResults.on then [] else
-  ((R.final.flatMap (openTys 20 true)).flatMap fun T =>
+  ((R.final.flatMap (openTys 20 true) ++ bodyOpenTys R).flatMap fun T =>
       T :: partFnTys R 5 (tyEq 100 (erase T) T) T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T &&
       (if R.total then toldTy R.loosePats true true R.ctors R.sorts (erase T) else typedPart R.ctors R.sorts (erase T)) &&
@@ -5606,6 +5628,16 @@ def solverLam (R : InputRead) (eqs : List Equation) (L : Link) (apps : List (Id 
       some ((xs.zip Ts).map fun (x, T) => .Param x T, b)
     | _ => none
 
+/-- The fields of function values of the datatypes that the link matches (`Link.fieldKey`), with their
+types. -/
+def fnFieldsOf (L : Link) (R : InputRead) : List (Id × Ty) :=
+  ((L.instIds R).filter fun i => L.μ.any fun
+    | (.ADTType s Us, _) | (.RefinementType _ (.ADTType s Us) _, _) => L.nm s Us == i
+    | _ => false).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s != L.srt i then [] else fs.filterMap fun
+      | .Param f T => if isFnTy (L.instArrow R i T) then
+          some (L.fieldKey i f, fnFieldTy (L.instArrow R i T)) else none
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -5712,6 +5744,17 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     | some T, some (.FunctionType _ _) =>
       if isFunArrow T then some (x, fnGraph y) else none
     | _, _ => none
+  -- so are the fields of function values that the query doesn't apply, where only lambdas do. The query
+  -- has function values as integers whatever their types are, so that a function of the sorts of the
+  -- field that applies the function values of a variable of another type is none of the field
+  let ψ := ψ.filter fun (f, g) => (L.fieldFnTy R f).all fun T => !ψ.any fun (x, g') =>
+    g' == g && (R.vars.lookup x).any fun U => !tyEq 100 (erase U) (erase T)
+  let ψ := (fnFieldsOf L R).foldl (fun (ψ : List (Id × Id)) (f, T) =>
+    if ψ.any (·.1 == f) then ψ else
+    match ψ.find? fun (x, _) => (coded.any (·.1 == x) || (L.fieldFnTy R x).isSome) &&
+        (L.xTy R x).any fun U => tyEq 100 (erase U) (erase T) with
+    | some (_, g) => ψ ++ [(f, g)]
+    | none => ψ ++ [(f, "app$" ++ f)]) ψ
   -- a parameter of a quantifier that a variable of the query witnesses is no function variable of
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
@@ -5751,7 +5794,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- those of the quantifiers of the constraints capture parameters of these, and variables of the input
   let bound := (R.final.flatMap (qParams 1000)).map fun (x, T) => (x, erase T)
   let ofQuery (y : Id) : Option (Id × Ty) :=
-    ((F.vars.filterMap fun (x, y') => if y' == y then some x else none) ++ [y]).findSome? fun x =>
+    (((F.vars ++ L.ρ).filterMap fun (x, y') => if y' == y then some x else none) ++ [y]).findSome? fun x =>
       ((bound.lookup x).or (if L.ρ.lookup x == some y then R.vars.lookup x else none)).map (x, ·)
   -- and, with those of their bodies, the variables of these that they capture (`nestedLams`)
   let lifted : List Lifted := F.lfs.foldl (fun acc (c, ds, ps, b, ys) =>
@@ -5914,10 +5957,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let same (ps : List Param) (b : Expr) (ps' : List Param) (b' : Expr) : Bool :=
     Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b
   -- the lifted lambdas are compared as those that the query names by integers, by the function of
-  -- their type where there is one
+  -- their type where there is one: others may apply function values of other results
   let lfL := lamsL.filterMap fun (c, ps, b, xs) =>
     if L.lf.any (·.1 == c) then none else
-    (((appsOf ps).find? fun (_, U) => lamWfB R xs (.Lambda ps b) U).or (appsOf ps).head?).map
+    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b (some xs)
+    (((appsOf ps).find? fun (_, U) => lamWfB R xs (.Lambda ps b) U).or
+      ((appsOf ps).find? fun (_, U) => T.all fun T => tyEq 100 (erase T) (erase U))).map
       fun (g, _) => (c, ps, b, g)
   let lamsB : List (Id × List Param × Expr × List (Id × Ty)) :=
     lamsL ++ (if bodyL then bodyLams L R else []).filter fun (_, ps, b, _) =>
@@ -7147,6 +7192,74 @@ def Link.freeElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (
       L.sortTyped R r T && ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
         (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)) T
   then (L.fnK R T).map fun k => (lowTy L.τs L.μ T, k) else none
+
+/-- The datatypes of `kf`, at type arguments, that are lowered along the types of their fields to datatypes
+of the query without refined fields, as are those inside of them: the program of the query types all that
+their values are lowered to, whatever the functions that the invariants are lowered to return. -/
+def Link.freeKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
+  instFix L.kf fun dk s tps =>
+    ctorFieldsAll R s tps (fun Ts => (kAs L.τ dk L.nmE (L.cgFn R) Ts).isSome) &&
+      R.ctors.all fun | .Constructor c s0 _ => s0 != s ||
+        (L.refinements R).all (·.1 != ((L.sig R).ctors c (erase_all tps)).getD c)
+
+/-- The kind of the values of a type `T` that Inox types, along the type: of type-checked closures
+(`InputRead.clTy`) of the functions that the link types (`Link.innerTy`), of the classes of values where
+these go by results (as for `Link.gk`, here also for the types of function values). -/
+def Link.qk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
+  if R.clTy T && L.innerTy R T T && (!L.qt ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
+  then L.fnK R T else none
+
+/-- The type of the parameters and the kind of their values, for a quantifier in the body of a function
+over the type `T`: those of `Link.freeElem`, where the values of `T` are all lowered to ones that the
+program of the query types (`Link.freeKf`). A type of function values is one that every integer is the
+code of a value of (`Link.qfn`). -/
+def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome &&
+    (!isFnTy T || L.ontoFn R T) then L.freeElem R r T else none
+
+/-- Whether the pair `p` of `Link.qe` is that of `Link.qtyElem`. -/
+def Link.qtyOk (R : InputRead) (r : TermSteps) (L : Link) (p : Ty × Ty × LK) : Bool :=
+  match L.qtyElem R r p.1 with
+  | some (T', k) => Inox.Lowered.tyEq 100 T' p.2.1 && k.eqB p.2.2
+  | none => false
+
+/-- The types of the parameters of the quantifiers in the bodies of the functions of the input, at the
+type arguments that the link has their instances at. -/
+def Link.bodyQuants (L : Link) (R : InputRead) : List Ty :=
+  let tys := R.funs.flatMap fun
+    | .FunDef f tparams _ _ _ b =>
+      let Θs := [] :: L.θs.filterMap fun (h, tps) =>
+        if L.fn h == f then some (tparams.zip tps) else none
+      let Ts := (bodyForalls 100 b).flatMap fun q => param_types q.1
+      Θs.flatMap fun Θ => Ts.map (Inox.Lowered.tyAt Θ)
+  tys.foldl (fun acc T => if acc.any (Inox.Lowered.tyEq 100 · T) then acc else T :: acc) []
+
+/-- The datatypes inside of the values of the types `Ts`, at their type arguments, `n` deep, other than
+those of `acc`: function values are left out. -/
+def datasIn (R : InputRead) : Nat → List (Id × List Ty) → List Ty → List (Id × List Ty)
+  | 0, acc, _ | _ + 1, acc, [] => acc
+  | n + 1, acc, Ts =>
+    let new := (Ts.flatMap (typeDatas 100)).foldl (fun new T => match T with
+      | .ADTType s tps =>
+        if (acc ++ new).any (fun q => tyEq 100 (.ADTType q.1 q.2) T) then new else new ++ [(s, tps)]
+      | _ => new) []
+    datasIn R n (acc ++ new) ((new.flatMap fun (s, tps) => R.ctors.flatMap fun
+      | .Constructor c s0 _ => if s0 == s then fieldsAt R.ctors R.sorts s tps c else []).filter
+        (!isFnTy ·))
+
+/-- The link with the types of the quantifiers in the bodies of functions that it pairs with types of
+the query. The datatypes inside of these are lowered along the types of their fields, as those with
+function values inside are. -/
+def Link.withQuantTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+  let Ts := (L.bodyQuants R).filter (!Inox.Lowered.keptTy ·)
+  if Ts.isEmpty then L else
+  let kf := datasIn R 100 L.kf (Ts.filter (!isFnTy ·))
+  let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
+    (kf.length + 1) kf
+  let L := { L with kf }
+  { L with qe := Ts.filterMap fun T => (L.qtyElem R r T).map fun p => (T, p) }
 
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
 values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
@@ -9087,14 +9200,14 @@ it. The types of typing symbols may name the variables of refinements in their o
 (`Link.withAlphaTys`). -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (rich : Bool) (own : List (Id × Id) := []) : Link :=
-  let L := ((((Link.chooseWith certificate checked R r true rich own).withPathTys checked R
+  let L := (((((Link.chooseWith certificate checked R r true rich own).withQuantTys R r).withPathTys checked R
     r).withAlphaTys R).withTruths R r).withDeepTys R r
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
   if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    ((((Link.chooseWith certificate checked R r false rich own).withPathTys checked R
+    (((((Link.chooseWith certificate checked R r false rich own).withQuantTys R r).withPathTys checked R
       r).withAlphaTys R).withTruths R r).withDeepTys R r
   else L
 

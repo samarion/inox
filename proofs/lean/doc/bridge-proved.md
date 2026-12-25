@@ -26,8 +26,7 @@ functions that take functions ask for where they are total (`certifyTotal_sound`
 `certify` tries these arms, and accepts where one applies:
 
 - the input has no solution by itself, without the proof: one of its constraints simplifies to
-  false, or the bodies of its lambdas or the outcomes of its functions decide a comparison against
-  it (`inputWhy`);
+  false, or the values of its functions decide one against it (`inputWhy`);
 - the query of the certificate is linked with the input and the rules hold (`linkedWhy`), also with
   variables that name the lambdas of the constraints (`namedWhy`);
 - an input with bags is encoded without them, and the encoding takes the arm above (`bagsWhy`);

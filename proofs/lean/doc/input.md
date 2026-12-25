@@ -815,6 +815,30 @@ fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
 evaluates to `false` never holds, whatever its variables, its assumptions and
 the steps of the simplification.
 
+### Function values that are equal, or differ ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean))
+
+Where functions are compared by their values, comparisons of function values, and of data and sets
+that hold them, may decide a constraint against the input (`InputRead.extFalse`,
+[`Joined/ExtInput.lean`](../Inox/Joined/ExtInput.lean)), for functions of any types:
+
+- Two functions differ (`differ`) where one has a value at an argument that the other doesn't have
+  there, or both have values that differ. The arguments that are tried are a few values of the types
+  of the parameters (`samples`): integers around the literals of the two bodies, Booleans, constant
+  functions, and constructions of these. The results may be functions or data in turn.
+- Two functions are equal (`alike`) where their results are, whatever their arguments are, or where
+  they are the same up to the names of their parameters, once the scalars that they capture are their
+  values, and have results of a first-order type.
+- Constructions of a sort with an equality of its own, a quotient, are equal or differ as that
+  equality evaluates at their fields (`quotEq`).
+
+`extDec` decides a constraint by these under any connectives, and `extDec_sound` states that the
+constraint has no other truth. A difference that shows only at an argument that isn't tried, or an
+equality that takes reasoning about the bodies, isn't found.
+
+A step of a simplification that makes a proposition `true` or `false` holds too where `extDec` finds the
+proposition to be this literal (`InputRead.stepEv`, `stepEv_refines` of [`Joined/Read.lean`](../Inox/Joined/Read.lean)),
+also inside of a constraint that the rest of it doesn't decide.
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
@@ -1329,11 +1353,20 @@ differ.
   [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
   lambda in the template of its body (`templateLams`), and the link reads its
   name from the two clauses. The body of a lambda can't compare functions, but
-  the solver's may, `λx. ite (x = λ₁) …`: the lambda of the constraint compares
-  the applications of `x` and of `λ₁` instead, at the values without variables
-  at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
-  They differ where the solver found the lambdas to differ, which is what the
-  facts about the solver's lambda need.
+  the solver's may, `λx. ite (x = f) …`, where `f` is a lambda or any other
+  function value: the lambda of the constraint compares the applications of `x`
+  and of `f` instead, at points at which the certificate compares `f` with the
+  other function values of the lambda (`comparePoints`). These are the points
+  without variables, which the solver takes from a model where two of them
+  differ, or else those of variables that the script declares before the lambda,
+  such as the argument where the two differ if they do (`pointsBefore` of
+  [`Terms.lean`](../Inox/Terms.lean)). They differ there, which is what the facts
+  about the solver's lambda need.
+- A lambda of the solver that mentions such arguments extends the input after
+  them, and may itself be one of the function values that later arguments are
+  about: `linkedWhy` adds the lambdas without variables of the solver, then the
+  arguments, and then the other lambdas (`solverVars`). The constraint holds in
+  every environment, so nothing is required of the lambda.
 - A lambda that another passes on, such as `λx. x` in `λg. g(λx. x)`, and that
   nothing applies has no body in the certificate, but the body of the other
   mentions its name. The query names it in such a clause too, and the
@@ -1944,6 +1977,12 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   types that the semantics gives exactly to such values (`keepsCalls_ok`,
   [`KeptCalls.lean`](../Inox/Joined/KeptCalls.lean)). Functions with refined parameters aren't covered so:
   their contracts say nothing of the arguments outside of the refinements.
+- **Lambdas that apply their parameters, under total functions.** A function that a lambda takes has a value
+  at arguments of the types of its parameters, where these hold no functions, as the typings of the closures
+  that the oracle admits are determined (`parTF_ok`,
+  [`ContractVals.lean`](../Inox/Joined/ContractVals.lean)). So the applications of a lambda that applies
+  such parameters have values, also in the lambdas of its body (`typedAs`, `lamRuns`,
+  [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)).
 - **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
   maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
   symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
@@ -2253,7 +2292,10 @@ of the query that name such lambdas have their types too (`valLamRefs`,
 [`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
 values of calls and of captured function values, apply them, and pass them and lambdas to functions
 (`typedHead`, `lamHead`,
-[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
+[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). Where the classes go by results, the function
+values of the query are of these classes, so those of a type that the semantics gives exactly to such
+values (`ResTold`) have it whatever the bodies of the lambdas are, and so do the function values that
+lambdas capture (`codeTyped_ok`). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
