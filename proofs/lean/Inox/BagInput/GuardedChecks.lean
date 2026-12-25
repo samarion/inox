@@ -4,6 +4,8 @@ module
 public import Inox.BagInput.GuardedLinked
 public import Inox.BagInput.GuardedCaptured
 public import Inox.BagInput.GuardQuery
+public import Inox.BagInput.GuardedInterpsHyps
+public import Inox.BagInput.GuardedProgram
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -69,20 +71,22 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) :
     unintDeclCheck C R0 = true ∧ (Re.total = true → R0.total = true) ∧
-      (C.sig.unint ≠ [] → O.LamsPure { R0 with interps := is }) := by
+      (C.sig.unint ≠ [] → O.LamsPure { R0 with interps := is }) ∧
+      GenericBodies ({ R0 with interps := is } : InputRead).program ∧
+      closedTC ({ R0 with interps := is } : InputRead).program = true := by
   obtain ⟨-, hv⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ _ is] at hv
   rw [← admCheck_interps _ _ _ _ is] at hK
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq] at hK
   obtain ⟨-, -, hg0, -, hb0, -⟩ := hK
-  obtain ⟨hGB, -⟩ := genericB_ok hg0 hfit
+  obtain ⟨hGB, hcl⟩ := genericB_ok hg0 hfit
   have hGw0 := genSig_spec hGB
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at hv
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hud, -, -, -, -, -, -, -, htot, -, -, hlp, -⟩ := hv
   have hAg := sigAgree_of_declared hud hid hit hGw0.1
-  refine ⟨hud, fun he => by rw [htot]; exact he, fun hu ps b ctx hm => ?_⟩
+  refine ⟨hud, fun he => by rw [htot]; exact he, fun hu ps b ctx hm => ?_, hGB, hcl⟩
   have hL : LambdaEntry.LambdaEntry ps b ctx ∈ certLams C R0 := by
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
     rw [← progLamsC_eq hAg hb0] at hl
@@ -99,16 +103,8 @@ for it are pure; the hypotheses of the moves of typings across the interpretatio
 guarded program; the class of the types of the functions and of the variables; and the truth of the queries across
 the interpretations. -/
 structure GuardRest (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop where
-  keeps : KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
-  gt : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT →
-    GTOk ({ R0 with interps := is } : InputRead).program GT
-  adm : ∀ T v, Ask.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v →
-    Ask.admitted O ({ R0 with interps := is } : InputRead).program T v
-  lams : O.LamsPure { R0 with interps := guardInterps C R0 Re is }
-  hyps : InterpsHyps O R0.funs R0.ctors R0.sorts is (guardInterps C R0 Re is)
-    (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
-    (if R0.total then .TotalFunctions else .PartialFunctions)
-    (Ask.collsNA O (standInProgram { R0 with interps := is }))
+  adm : ∀ t v, admitted O ({ R0 with interps := is } : InputRead).program t v = true →
+    admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v = true
   contracts : InputRead.ContractsHold O { R0 with interps := guardInterps C R0 Re is }
   cl : ∀ f tparams T tps qs pts r c, (f, tparams, T) ∈ R0.unintTys →
     Interpretation.Interpretation f tps qs pts r c ∈ is → tparams.length = tps.length →
@@ -143,19 +139,37 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hchk : guardsUnused C R0 Re = false → funsNoAsm R0 = true ∧ fieldsClassCheck R0.ctors R0.sorts = true)
     (hrest : guardsUnused C R0 Re = false → GuardRest O C R0 Re is) :
     GuardTransfer O C R0 Re is := by
   cases hu : guardsUnused C R0 Re
   case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid hIP hfit hit
   case false =>
-  obtain ⟨hud, htot, hLP⟩ := guardFacts_of_checks hLL h hK is hid hfit hit
+  obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hfit hit
   have hL := hLP (unint_ne_of_guarded hud hu)
   have hsne : sortsNoEq R0 = true := by
     simp only [guardsUnused, List.all_eq_false, Bool.not_eq_eq_eq_not, Bool.not_true] at hu
     obtain ⟨⟨f, tparams, T⟩, -, hg⟩ := hu
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hs⟩ := guardCheck_noFn (Bool.not_eq_false _ ▸ hg)
     exact hs
-  obtain ⟨hkG, hGT', hA', hLG, hH, hC', hcl, hty, hq⟩ := hrest hu
+  obtain ⟨hPG, hC', hcl, hty, hq⟩ := hrest hu
+  have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
+  have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
+  have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
+  have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hL
+  have hadm : ∀ t v, admitted O ({ R0 with interps := is } : InputRead).program t v =
+      admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v := fun t v => by
+    cases h1 : admitted O ({ R0 with interps := is } : InputRead).program t v
+    · cases h2 : admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v
+      · rfl
+      · rw [admitted_of_guarded hO.toSoundRest hAA hLL hIP (fun n xs => distinct_values_of_alike hO.toSoundRest
+          (eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
+            (pCs_program { R0 with interps := guardInterps C R0 Re is })
+            (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs) h2] at h1
+        cases h1
+    · exact (hPG t v h1).symm
+  obtain ⟨hfna, hfc⟩ := hchk hu
+  have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := is } : InputRead).program :=
     admitsCaptured_collsNA_input hO.toSoundRest rfl rfl hL hsne
