@@ -50,6 +50,24 @@ inductive PartFn where
   | leq (n : native_Int)
 deriving DecidableEq
 
+/-- Whether the parts have the same numbers and names, where these are cheap to compare. -/
+def PartFn.near : PartFn → PartFn → Bool
+  | .tester _ _ i, .tester _ _ i' => i == i'
+  | .sel _ _ i j, .sel _ _ i' j' => i == i' && j == j'
+  | .tester _ _ _, .sel _ _ _ _ | .sel _ _ _ _, .tester _ _ _ => false
+  | _, _ => true
+
+theorem PartFn.near_self (f : PartFn) : f.near f = true := by
+  cases f <;> simp [PartFn.near]
+
+/-- Compares parts by their numbers before the declarations of their datatypes. -/
+def PartFn.decEqNear (f g : PartFn) : Decidable (f = g) :=
+  if h : f.near g = true then instDecidableEqPartFn.decEq f g else isFalse fun e => h (e ▸ f.near_self)
+
+@[csimp] theorem PartFn.decEq_eq_near : @instDecidableEqPartFn.decEq = @PartFn.decEqNear := by
+  funext f g
+  exact Subsingleton.elim _ _
+
 /-- The part of the term `x`. -/
 def PartFn.at : PartFn → SmtTerm → SmtTerm
   | .tester s d i, x => .Apply (.DtTester s d i) x
@@ -149,13 +167,15 @@ def sharedParts : Nat → List (SmtTerm × SmtTerm) → EqSet → PartTab → Li
     let new := es.flatMap fun (a, b) =>
       let fs := T.getD a []
       (fs ++ (T.getD b []).filter (!fs.contains ·)).map fun f => (f, a, b)
+    -- asked first, since the tables of many new parts take long to make
+    if n = 0 ∨ 1000 ≤ new.length then new else
     let (T', more) := new.foldl (fun T (f, a, b) => addPart (addPart T f a) f b) (T, false)
     let (es', S') := new.foldl (init := ([], S)) fun (es, S) (f, a, b) =>
       if wholeTy (__smtx_typeof (f.at a)) || isChosen (f.at a) then
         let e := (f.at a, f.at b)
         if S.contains e then (es, S) else (e :: es, S.insert e)
       else (es, S)
-    if n = 0 ∨ !more ∧ es'.isEmpty ∨ 1000 ≤ new.length then new else sharedParts n (es ++ es') S' T'
+    if !more ∧ es'.isEmpty then new else sharedParts n (es ++ es') S' T'
 
 /-- What the equalities in the clauses `C` say of the parts of their sides that the clauses name. -/
 def partClauses (C : List SmtTerm) : List SmtTerm :=

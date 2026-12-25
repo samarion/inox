@@ -1516,7 +1516,7 @@ theorem typedCheck_W {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck 
 
 theorem typedCheck_selfs {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck R r L = true) :
     selfsOk R = true :=
-  (Bool.and_eq_true_iff.mp h).2
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).1
 
 theorem forall₂_mapP {P : Value → Ty → Prop} (g : Id → Value) : ∀ {Γ : List (Id × Ty)},
     (∀ p ∈ Γ, P (g p.1) p.2) → List.Forall₂ P ((Γ.map Prod.fst).map g) (Γ.map Prod.snd)

@@ -1401,7 +1401,7 @@ def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   let Q := lamClausesOf te I C
   -- or with the definitions of the steps in place, as that of a lambda that the instance creates
   (entailedBy [] C [] (__eo_to_smt t) ||
-    (!r.lifts.isEmpty && entailedBy [] (C.map (Inox.Rules.pathsI r).norm) []
+    (!r.lifts.isEmpty && entailedBy [] ((Inox.Rules.pathsI r).normAll C) []
       ((Inox.Rules.pathsI r).norm (__eo_to_smt t))) ||
     (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t)))
 
@@ -3405,7 +3405,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     have e (p : Ty × Ty × Inox.Lowered.LK × Option Id) :
         Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := rfl
     have e6 : selfsOk { R with interps := is } = selfsOk R := rfl
-    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, InputRead.selfs_interps, e6, funext e]
+    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, e6, funext e]
   have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by
     unfold linkQuants; rw [refs_interps]
   exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L

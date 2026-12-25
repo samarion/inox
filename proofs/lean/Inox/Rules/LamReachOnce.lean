@@ -326,36 +326,43 @@ structure LitTab where
   l : List (SmtTerm × Bool)
   set : LitSet
   map : LitMap
-  eqs : EqTab
+  /-- the numbers of the terms of the equalities among them, and these by the numbers -/
+  eqs : NumTab × List (Nat × Nat)
   /-- whether all of these are terms that hold -/
   pos : Bool
 
 /-- The tables of the literals `l`. -/
 def litTab (l : List (SmtTerm × Bool)) : LitTab :=
-  ⟨l, litSet l, litMap l, eqTab (eqPairs l), l.all (·.2)⟩
+  ⟨l, litSet l, litMap l, NumTab.empty.addPairs (eqPairs l), l.all (·.2)⟩
 
 /-- `altEqs`, of the literals of `X` with `as` before them and `bs` after them. -/
 def LitTab.altEqs (X : LitTab) (as bs : List (SmtTerm × Bool)) (hs : List SmtTerm) : List (SmtTerm × Bool) :=
-  let ps := eqPairs as
-  let qs := eqPairs bs
-  let n := ps.length + (X.eqs.pairs.length + qs.length)
-  let T := eqTabX X.eqs ps qs
-  altEqsBy (fun t => if valueSortB t then T.same (fun _ => ps ++ (eqPairs X.l ++ qs)) n t else []) hs
+  let A := X.eqs.1.addPairs (eqPairs as)
+  let B := A.1.addPairs (eqPairs bs)
+  let ns := A.2 ++ (X.eqs.2 ++ B.2)
+  let n := ns.length
+  altEqsBy (fun t => if valueSortB t then B.1.same ns n t else []) hs
 
 theorem litTab_altEqs (l as bs : List (SmtTerm × Bool)) (hs : List SmtTerm) :
     (litTab l).altEqs as bs hs = Rules.altEqs (as ++ (l ++ bs)) hs := by
   have hp : eqPairs (as ++ (l ++ bs)) = eqPairs as ++ (eqPairs l ++ eqPairs bs) := by
     simp only [eqPairs, List.filterMap_append]
-  have hl : (eqTab (eqPairs l)).pairs.length = (eqPairs l).length := by simp [eqTab]
   rw [← altEqsBy_eq]
   unfold LitTab.altEqs litTab
   dsimp only
+  have h0 := NumTab.empty.addPairs_spec (eqPairs l)
+  generalize NumTab.empty.addPairs (eqPairs l) = L at h0
+  have h1 := L.1.addPairs_spec (eqPairs as)
+  generalize L.1.addPairs (eqPairs as) = A at h1
+  have h2 := A.1.addPairs_spec (eqPairs bs)
+  generalize A.1.addPairs (eqPairs bs) = B at h2
+  have h : B.1.Of (eqPairs (as ++ (l ++ bs))) (A.2 ++ (L.2 ++ B.2)) := by
+    rw [hp]
+    exact (h1.2.mono h2.1).append ((h0.2.mono (h1.1.trans h2.1)).append h2.2)
   congr 1
   funext t
-  rw [eqTabX_same, hl]
-  show _ = if valueSortB t then eqCloseLoop (eqPairs (as ++ (l ++ bs))) (eqPairs (as ++ (l ++ bs))).length [t]
-    else []
-  rw [hp, List.length_append, List.length_append]
+  rw [h.same, h.length]
+  rfl
 
 theorem eraseDups_eraseDups {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (l : List α), l.length ≤ n →
     l.eraseDups.eraseDups = l.eraseDups
@@ -419,6 +426,9 @@ theorem LitsX.has_eq (K : LitsX) (l : SmtTerm × Bool) :
   rw [LitsX.has, has_eq_contains h, hs, LitsX.all, Bool.eq_iff_iff]
   simp only [Bool.or_eq_true, List.contains_iff_mem, List.mem_append]
   grind
+
+theorem LitsX.has_fun (K : LitsX) : K.has (litSet (K.pre ++ K.post)) = K.all.contains :=
+  funext K.has_eq
 
 /-- `dedupLits (as ++ (X.l ++ bs))`, where `Y` has the literals of `X`, each once. -/
 def dedupX (X Y : LitTab) (hY : Y = litTab (dedupLits X.l)) (as bs : List (SmtTerm × Bool)) : LitsX :=
@@ -540,16 +550,30 @@ def appReads (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : Lis
         walk := Thunk.mk fun _ => walkOf (substSmt (q.subst D us)) true (q.bodyT D S) }
   | [] => []
 
-/-- The applications of lambdas among the calls of the table `T` where `m` has the literals `K`, where `rd`
-gives those of a call (`appReads`). -/
-def CallIdx.appsOf (T : CallIdx) (rd : SmtTerm → List AppRead) (m : LitO) (K : List (SmtTerm × Bool)) :
+/-- `termEqIn`, where `has` says what the literals are. -/
+def termEqBy (has : SmtTerm × Bool → Bool) (a b : SmtTerm) : Bool :=
+  decide (a = b) || has (.eq a b, true) || has (.eq b a, true)
+
+/-- `conjunctsTrueIn`, where `has` says what the literals are. -/
+def conjunctsTrueBy (has : SmtTerm × Bool → Bool) (g : SmtTerm) : Bool :=
+  decide (__smtx_typeof g = SmtType.Bool) && (conjuncts g).all fun t => decide (t = .Boolean true) || has (t, true)
+
+theorem conjunctsTrueBy_eq (K : List (SmtTerm × Bool)) (g : SmtTerm) :
+    conjunctsTrueBy K.contains g = conjunctsTrueIn K (.Boolean true) g := by
+  have ht : termTrueIn K (.Boolean true) = fun t => decide (t = .Boolean true) || K.contains (t, true) := by
+    funext t; simp [termTrueIn]
+  rw [conjunctsTrueBy, conjunctsTrueIn, ht]
+
+/-- The applications of lambdas among the calls of the table `T` where `m` has the literals and `has` says
+what these are, where `rd` gives those of a call (`appReads`). -/
+def CallIdx.appsOf (T : CallIdx) (rd : SmtTerm → List AppRead) (m : LitO) (has : SmtTerm × Bool → Bool) :
     List AppRead :=
   (T.apps.filter (T.called m)).flatMap fun c => (rd c).filter fun a =>
-    termEqIn K a.u a.q.code && conjunctsTrueIn K (.Boolean true) a.q.guard
+    termEqBy has a.u a.q.code && conjunctsTrueBy has a.q.guard
 
 theorem appsOf_map (T : CallIdx) (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : List LamCode)
     (m : LitO) (K : List (SmtTerm × Bool)) :
-    (T.appsOf (appReads nm D S qs) m K).map (fun a => (a.q, a.us)) = T.lamApps D qs m K := by
+    (T.appsOf (appReads nm D S qs) m K.contains).map (fun a => (a.q, a.us)) = T.lamApps D qs m K := by
   unfold CallIdx.appsOf CallIdx.lamApps
   rw [List.map_flatMap]
   refine List.flatMap_congr fun c _ => ?_
@@ -560,11 +584,12 @@ theorem appsOf_map (T : CallIdx) (nm : SmtTerm → SmtTerm) (D : List Data) (S :
     dsimp only
     rw [List.filter_map, List.filter_filter, List.map_map]
     refine congrArg _ (List.filter_congr fun q _ => ?_)
-    simp only [Function.comp_apply]
+    simp only [Function.comp_apply, conjunctsTrueBy_eq]
+    rw [show termEqBy K.contains u q.code = termEqIn K u q.code from rfl]
     ac_rfl
 
 theorem appsOf_read {T : CallIdx} {nm : SmtTerm → SmtTerm} {D : List Data} {S : List Sig} {qs : List LamCode}
-    {m : LitO} {K : List (SmtTerm × Bool)} {a : AppRead} (h : a ∈ T.appsOf (appReads nm D S qs) m K) :
+    {m : LitO} {has : SmtTerm × Bool → Bool} {a : AppRead} (h : a ∈ T.appsOf (appReads nm D S qs) m has) :
     a.eqs.get = (if noBinder (a.q.bodyT D S) then
       let b := substSmt (a.q.subst D a.us) (a.q.bodyT D S)
       [(.eq (a.q.call D (a.q.code :: a.us)) b, true), (.eq (a.q.call D (a.q.code :: a.us)) (nm b), true)]
@@ -580,18 +605,19 @@ theorem appsOf_read {T : CallIdx} {nm : SmtTerm → SmtTerm} {D : List Data} {S 
 /-- What evaluating the bodies of the lambdas `as` goes through. -/
 theorem appsOf_walks (T : CallIdx) (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : List LamCode)
     (m : LitO) (K : List (SmtTerm × Bool)) :
-    (T.appsOf (appReads nm D S qs) m K).map (·.walk.get) = lamWalks D S (T.lamApps D qs m K) := by
+    (T.appsOf (appReads nm D S qs) m K.contains).map (·.walk.get) = lamWalks D S (T.lamApps D qs m K) := by
   rw [← appsOf_map T nm D S, lamWalks, List.map_map]
   exact List.map_congr_left fun a h => (appsOf_read h).2
 
-/-- `Paths.lamEqs`, where `rd` gives the applications of a call and `m` has the literals `K`. -/
-def lamEqsBy (rd : SmtTerm → List AppRead) (T : CallIdx) (m : LitO) (K : List (SmtTerm × Bool)) :
+/-- `Paths.lamEqs`, where `rd` gives the applications of a call, `m` has the literals and `has` says what
+these are. -/
+def lamEqsBy (rd : SmtTerm → List AppRead) (T : CallIdx) (m : LitO) (has : SmtTerm × Bool → Bool) :
     List (SmtTerm × Bool) :=
-  (T.appsOf rd m K).flatMap (·.eqs.get)
+  (T.appsOf rd m has).flatMap (·.eqs.get)
 
 theorem lamEqsBy_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (J : List (SmtTerm × SmtTerm)) {m : LitO} {K : List (SmtTerm × Bool)} (hm : m.Of K) :
-    lamEqsBy (appReads p.norm D S qs) (Paths.idx p D qs J) m K = p.lamEqs D S qs J K := by
+    lamEqsBy (appReads p.norm D S qs) (Paths.idx p D qs J) m K.contains = p.lamEqs D S qs J K := by
   have hf {α β : Type} (f : α → Bool) (g : α → List β) (l : List α) :
       (l.filter f).flatMap g = l.flatMap fun a => if f a then g a else [] := by
     induction l with
@@ -604,9 +630,9 @@ theorem lamEqsBy_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCod
 def lamInM (rd : SmtTerm → List AppRead) (T : CallIdx) (hs : List SmtTerm) : Nat → LitsX → LitsX
   | 0, K => K
   | n + 1, K =>
-    let L := lamEqsBy rd T K.map K.all
-    if L.isEmpty then K else
     let m := litSet (K.pre ++ K.post)
+    let L := lamEqsBy rd T K.map (K.has m)
+    if L.isEmpty then K else
     let E := L.filter fun e => !K.has m e
     if E.isEmpty then K else
       let bs := K.post ++ E
@@ -622,7 +648,7 @@ theorem lamInM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     have ha : ∀ bs, K.tab.altEqs K.pre bs hs = altEqs (K.pre ++ (K.tab.l ++ bs)) hs := fun bs => by
       rw [K.ok.1]; exact litTab_altEqs _ _ _ _
     unfold lamInM Paths.lamIn
-    simp only [hl, K.has_eq]
+    simp only [K.has_fun, hl]
     split
     · next h => simp [List.isEmpty_iff.mp h]
     · split
@@ -648,8 +674,7 @@ def lamStepM (p : Paths) (mk : List (SmtTerm × SmtTerm) → CallIdx) (nc : SmtT
     let KK := KK.get.map fun Ks => Ks.map fun K => Thunk.mk fun _ =>
       let K := lamInM rd T hs J.1.length (knowPost p inst T hs X K)
       let m := K.map
-      let K := K.all
-      (K, m, (T.appsOf rd m K).map (·.walk.get))
+      (K.all, m, (T.appsOf rd m (K.has (litSet (K.pre ++ K.post)))).map (·.walk.get))
     let E := (new.filter fun c => KK.any fun Ks => Ks.all fun X => let (K, m, ls) := X.get
       T.lamBy p.alls m K ls c || T.lamBy p.alls m K ls (nc c) ||
         T.lamBy p.alls m K ls (p.pickCall K c)).flatMap fun c =>
@@ -677,13 +702,13 @@ theorem lamStepM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCod
         p.knowLam D S qs J hs K := by
     rw [lamInM_eq, knowPost_eq p D qs J hs]; rfl
   have hr (K : LitsX) : (Paths.idx p D qs J).lamBy p.alls K.map K.all
-      (((Paths.idx p D qs J).appsOf (appReads p.norm D S qs) K.map K.all).map (·.walk.fn ())) =
+      (((Paths.idx p D qs J).appsOf (appReads p.norm D S qs) K.map K.all.contains).map (·.walk.fn ())) =
         p.reachedLam D S qs J K.all := by
     refine Eq.trans (congrArg (CallIdx.lamBy _ _ _ _) (appsOf_walks ..)) ?_
     rw [callIdx_lamApps D qs J _ _ K.map_of, callIdx_lamBy p D S qs J K.map_of]
   unfold lamStepM lamStep
-  simp only [callIdx_guards, Thunk.get, casesPre, List.map_map, Function.comp_def, List.any_map, List.all_map,
-    hr]
+  simp only [LitsX.has_fun, callIdx_guards, Thunk.get, casesPre, List.map_map, Function.comp_def, List.any_map,
+    List.all_map, hr]
   simp only [hK]
   split
   · rfl

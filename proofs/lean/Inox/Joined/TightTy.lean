@@ -82,11 +82,12 @@ theorem tightTy_of_fo : ∀ {T : Ty}, foTy ss (foSorts cs ss) T = true → tight
   | .FunctionType _ _, h => by simp [foTy] at h
   | .TupleType Ts, h => by
     simp only [foTy] at h; simp only [tightTy]; exact tightTys_of_fo h
+  | .SetType _, h => by simp only [foTy] at h; simp only [tightTy]; exact tightTy_of_fo h
   | .MapType _ V, h => by
     simp only [foTy, Bool.and_eq_true] at h; simp only [tightTy]; exact tightTy_of_fo h.2
   | .ADTType _ _, h => by simp only [tightTy, h, Bool.or_true]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
   | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ | .RefinementType _ _ _, _ => by
     simp only [tightTy]
 theorem tightTys_of_fo : ∀ {Ts : List Ty}, foTys ss (foSorts cs ss) Ts = true →

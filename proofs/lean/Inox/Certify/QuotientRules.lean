@@ -202,10 +202,38 @@ def callsX (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (X : OfCalls SmtTerm)
   Y ++ (joinUnits U ++ (eqClauses T U Y ++ (caseClauses (Inox.Rules.pathsI r).normSel T U Y C ++
     testedCases (Inox.Rules.pathsI r).normSel T U Y C)))
 
-/-- What the tag checks know of the query without its input, where the calls of `J` have values. -/
+/-- Whether `c` calls a typing function of the link (`Link.typFns`) at a term `z` of the sort of the
+datatype of its parameter, a datatype that reaches no refined field (`Inox.TypedTerms.plainNames`), so
+that the value of `z` is that of a value that the program of the query types. -/
+def typCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
+  let D := dataOf r
+  let ns := Inox.TypedTerms.plainNames (L.refinements R) D
+  match smtArgs c with
+  | [z] => (sigsR r).any fun s => !s.prop && decide (c = spine (.UConst (nm s.name) (s.toDef D).ty) [z]) &&
+      match s.params with
+      | [(_, T)] => L.typFns.any (fun m => m.2.1 == s.name && tyBeq T (.ADTType m.2.2 [])) &&
+          (kind D T).isSome && fieldTyN ns T && smtNoReal (trT D T) && decide (__smtx_typeof z = trT D T)
+      | _ => false
+  | _ => false
+
+/-- The calls of the typing functions of the link (`typCall`) in the instances of the quantifiers at the
+arguments of the calls of the clauses: they have values, where the datatypes of the query reach no refined
+field. -/
+def typCalls (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTerm) :=
+  if !L.typFns.isEmpty && fieldDataN (Inox.TypedTerms.plainNames (L.refinements R) (dataOf r)) (dataOf r) then
+    (((Inox.Joined.instCalls r (typCall R r L) ((Inox.Rules.clauseCalls r fun _ => true).map Prod.snd)).uniqT).filter
+      (typCall R r L)).map (.Boolean true, ·)
+  else []
+
+/-- What the tag checks know of the query without its input, where the calls of `J` have values: also
+those of the typing functions (`typCalls`) and the equations of the calls (`defClauses`), and the values
+of the types that reach no refined field are typed. -/
 def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : TagEnv :=
-  { plain := (L.refinements R).isEmpty, vals := J, resp := queryResp r,
-    call := Inox.Rules.failCall r (dataOf r) (sigsR r) }
+  let J' := J ++ typCalls R r L
+  let ns := Inox.TypedTerms.plainNames (L.refinements R) (dataOf r)
+  { plain := (L.refinements R).isEmpty, vals := J', resp := queryResp r,
+    call := Inox.Rules.failCall r (dataOf r) (sigsR r), eqs := defClauses r J',
+    alts := fun T _ => if fieldDataN ns (dataOf r) && fieldTyN ns T then [[]] else [] }
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its counterexamples are ones
@@ -358,6 +386,78 @@ theorem inv_stepIter {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {r : Te
           · next h => simp only [h, List.all_cons, List.all_nil, Bool.and_true]; exact hmono hb
           · exact hb
 
+/-- The calls of `typCalls` have values, where the typing functions of the link have values at the values
+that the program of the query types. -/
+theorem inv_typCalls {G : Graph} [G.Reads] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    [Inox.Bridge.FunTyping] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {M : SmtModel} (hw : model_wf M)
+    (hTF : ∀ T g s', (T, g, s') ∈ L.typFns → ∀ v,
+      O.has_type (linkProgram R r L) (Env.Env [] []) v (.ADTType s' []) = true →
+        ∃ n b, fcall G O (linkProgram R r L) n g [] [] [v] = .Ok b) :
+    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (typCalls R r L) := by
+  have hF := foData_of_source hsrc
+  have hsrc' := hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+  have hD := dataOk_of_check hsrc'.1.1.1.1
+  rintro ⟨g, c⟩ hq -
+  unfold typCalls at hq
+  split at hq
+  swap
+  · cases hq
+  next hns =>
+  simp only [Bool.and_eq_true] at hns
+  replace hns := hns.2
+  obtain ⟨c', hc', he⟩ := List.mem_map.mp hq
+  cases he
+  have hk := (List.mem_filter.mp hc').2
+  unfold typCall at hk
+  dsimp only at hk
+  split at hk
+  swap
+  · cases hk
+  next z hz =>
+  obtain ⟨s, hs, hk⟩ := List.any_eq_true.mp hk
+  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hk
+  obtain ⟨⟨hpr, hsp⟩, hk⟩ := hk
+  split at hk
+  swap
+  · cases hk
+  next x T hps =>
+  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at hk
+  obtain ⟨⟨⟨⟨⟨m, hm, hmn, hmT⟩, hkd⟩, hft⟩, hR⟩, htz⟩ := hk
+  have hFT := fragTy_of_kind hF hkd
+  obtain ⟨h1, h2⟩ := Inox.TypedTerms.canonical_of_typeof hty hw htz (trT_ne hD hFT)
+  obtain ⟨u, hu, huT, hun⟩ := value_of_sort_k hD hns _ _ T (Nat.lt_succ_self _) hft hFT hR h1 h2
+  have hut := Inox.TypedTerms.typed_plainOn hO hTW hD hns hP.data Inox.TypedTerms.plainOn_programWithR _ u T
+    (Env.Env [] []) (Nat.lt_succ_self _) hft hFT huT hun
+  rw [tyBeq_eq _ _ hmT] at hut
+  obtain ⟨n, b, hb⟩ := hTF m.1 m.2.1 m.2.2 hm u hut
+  refine ⟨s, hs, [z], [u], hsp, by simp [hu], by rw [hps]; exact .cons huT .nil, n, b, .inl ⟨hpr, ?_⟩⟩
+  rw [← beq_iff_eq.mp hmn]
+  exact hb
+
+/-- What `queryTe` says holds, where its calls have values and its equations hold. -/
+theorem queryTe_holds {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    [Inox.Bridge.FunTyping] (hO : O.Sound) (hTW : O.Answered)
+    (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {M : SmtModel} {J : List (SmtTerm × SmtTerm)}
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ typCalls R r L))
+    (hR : Inox.Rules.RespOk G O (linkProgram R r L) (dataOf r) (sigsR r) (queryResp r))
+    (hE : ∀ c ∈ defClauses r (J ++ typCalls R r L), __smtx_model_eval M c = SmtValue.Boolean true) :
+    (queryTe R r L J).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
+  have hsrc' := hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+  refine ⟨fun _ _ h => (by cases h), fun T z w hFT hwT hwn _ A hA => ?_, hJ, hR, hE, fun _ _ h => (by cases h)⟩
+  dsimp only [queryTe] at hA
+  split at hA
+  · next hf =>
+    simp only [Bool.and_eq_true] at hf
+    exact .inr ⟨w, rfl, hwT, fun env' => Inox.TypedTerms.typed_plainOn hO hTW
+      (dataOk_of_check hsrc'.1.1.1.1) hf.1 hP.data Inox.TypedTerms.plainOn_programWithR _ _ _ env'
+      (Nat.lt_succ_self _) hf.2 hFT hwT hwn⟩
+  · cases hA
+
 /-- The query of `r` has no solution under a graph that answers the calls of a function of its
 equations only where the equation is marked `answered`, with values of its type that its body has
 (`AnswerOk`), where the values are typed in its program, `queryRulesCheck` accepts its steps, and the
@@ -397,7 +497,10 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       ∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
         T.Means G O (linkProgram R r L) (dataOf r) (sigsR r) M)
-    (htotP : Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) tot) :
+    (htotP : Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) tot)
+    (hTF : ∀ T g s', (T, g, s') ∈ L.typFns → ∀ v,
+      O.has_type (linkProgram R r L) (Env.Env [] []) v (.ADTType s' []) = true →
+        ∃ n b, fcall G O (linkProgram R r L) n g [] [] [v] = .Ok b) :
     ¬ SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (queryOf r.tuples (appIds r) r.query) vs' := by
@@ -489,8 +592,9 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       Satisfies M (extend r.base r.fresh) →
       (queryTe R r L (callVals r V T.run)).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
     intro M hM hsat
-    exact ⟨fun _ _ h => (by cases h), fun _ _ _ _ _ _ _ _ h => (by cases h), hJ M hM hsat, hRs M hM hsat,
-      fun _ h => (by cases h), fun _ _ h => (by cases h)⟩
+    have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
+    have hJ' := inv_append (hJ M hM hsat) (inv_typCalls hO hTQ.toAnswered hty hsrc hP hsat.1 hTF)
+    exact queryTe_holds hO hTQ.toAnswered hsrc hP hJ' (hRs M hM hsat) (defClauses_hold hO hty hS_sig hP hctx hJ')
   let K : SmtModel → Prop := Inox.Rules.Silent (Inox.Rules.silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r)
   have hfacts : FactsHoldExcept (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r)

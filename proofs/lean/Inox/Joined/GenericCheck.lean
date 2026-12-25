@@ -418,10 +418,10 @@ def InputRead.sigWith (R : InputRead) (X : USig) (U : List (Id × List Ty × Lis
 /-- `sigsDeclB`, where the instances `U` may also be of uninterpreted functions that the input doesn't declare,
 at the types of `X`, which mention only their type parameters and whose results are of declared types. -/
 def sigsDeclX (R : InputRead) (X : USig) (U : List (Id × List Ty × List Ty × Ty)) : Bool :=
-  (R.unintTys.all fun u => tpClosed (R.declSig u.1).1 (erase (R.declSig u.1).2.2) &&
+  (R.unintTys.all fun u => tpFree R.program (R.declSig u.1).1 (erase (R.declSig u.1).2.2) &&
     declared_type R.sorts (erase (R.declSig u.1).2.2)) &&
     U.all fun (f, us, ts, u) =>
-      tpClosed (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) &&
+      tpFree R.program (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) &&
         declared_type R.sorts (erase (R.sigWith X U f).2.2) &&
         decide ((R.sigWith X U f).1.length = us.length) &&
         ebeqs (erase_all ts) (erase_all ((R.sigWith X U f).2.1.map
@@ -436,7 +436,7 @@ theorem sigsDeclX_ok {R : InputRead} {X : USig} {U : List (Id × List Ty × List
       ∃ ts u, (f, us, ts, u) ∈ U ∧ erase_all pts = erase_all ts ∧ erase r = erase u) :
     InputRead.SigsFit { R with interps := is } := by
   simp only [sigsDeclX, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-  have hu : ∀ f, tpClosed (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) = true ∧
+  have hu : ∀ f, tpFree R.program (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) = true ∧
       declared_type R.sorts (erase (R.sigWith X U f).2.2) = true := fun f => by
     by_cases hf : R.unintTys.any (·.1 == f) = true
     · obtain ⟨u, hu, he⟩ := List.any_eq_true.1 hf
@@ -450,7 +450,7 @@ theorem sigsDeclX_ok {R : InputRead} {X : USig} {U : List (Id × List Ty × List
         rw [eq_of_beq he] at this
         exact ⟨this.1.1.1.1, this.1.1.1.2⟩
       · simp only [InputRead.sigWith, hf, hg, Bool.false_eq_true, ite_false]
-        simp [erase, tpClosed, declared_type]
+        simp [erase, tpIn, declared_type]
   refine ⟨R.sigWith X U, ⟨fun f => (hu f).1, fun f us qs pts r body hm => ?_⟩,
     fun f hf => by show (if _ then _ else _) = _; exact ite_eq_left_of_eq_true _ _ (eq_true hf), fun f => (hu f).2⟩
   obtain ⟨ts, u, hm, e1, e2⟩ := hU _ _ _ _ _ _ hm

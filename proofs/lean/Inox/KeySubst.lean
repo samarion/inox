@@ -75,6 +75,12 @@ theorem foKs_kind_false (σ : KSub) : ∀ {ks : List Kind}, foKs ks = false → 
 termination_by ks => sizeOf ks
 end
 
+theorem KSub.bagKds (σ : KSub) {ks : List Kind} (h : ks.all bagKd = true) : (ks.map σ.kind).all bagKd = true := by
+  simp only [List.all_map, List.all_eq_true, Function.comp_apply] at h ⊢
+  intro k hk
+  have := h k hk
+  cases k <;> simp_all [bagKd, KSub.kind]
+
 section
 variable (σ : KSub) {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} {E E' : Nat → Ty → Prop}
   (hpk : σ.kind pk = pk) (hE : ∀ i t, E i t → E' (σ.bag i) t)
@@ -108,9 +114,9 @@ theorem KTy.subst : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek
     refine .adt ha hp ?_
     have := KTys.subst h
     rwa [KSub.kinds_eq, List.map_replicate, hpk] at this
-  | _, _, .app (ts := ts) ha h => by
+  | _, _, .app (ts := ts) ha hb h => by
     rw [KSub.kind_app]
-    refine .app ha ?_
+    refine .app ha (by rw [← List.map_drop]; exact σ.bagKds hb) ?_
     have := KTys.subst h
     rw [KSub.kinds_eq] at this
     rwa [← List.map_take]

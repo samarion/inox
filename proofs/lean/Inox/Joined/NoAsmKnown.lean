@@ -201,11 +201,11 @@ theorem kfs_iff {X : List Id} {Ts : List Ty} :
 /-- `tenv` binds each type parameter of `X`, to a type of `knR` whose typing is determined in the
 empty environment, which `σ` gives it, or to a type of `KF` in an environment of `KEn` (to depth
 `k`), which `σ` gives it with the type parameters of that environment replaced. The types that `σ`
-gives have no refinements. -/
+gives have no refinements, and their maps have keys of infinite types. -/
 def KEn (O : Oracle) (P : Program) (st : Bool) :
     Nat → (Id → Option Ty) → List TypeBinding → List Id → Prop
   | 0, _, _, _ => False
-  | k + 1, σ, tenv, X => (∀ z U, σ z = some U → erasedB U = true) ∧
+  | k + 1, σ, tenv, X => (∀ z U, σ z = some U → erasedB U = true ∧ foKeys (pCs P) (pSs P) U = true) ∧
       ∀ x ∈ X, ∃ a t uenv, lookup_type tenv x = some (.TypeBinding a t uenv) ∧
         ((uenv = [] ∧ σ x = some t ∧ KnR st P t ∧ KnOkAt O P (.Env [] []) t) ∨
           ∃ σ' X', KEn O P st k σ' uenv X' ∧ σ x = some (dsubst σ' t) ∧ KF st P X' t)
@@ -213,7 +213,12 @@ def KEn (O : Oracle) (P : Program) (st : Bool) :
 theorem ken_erased : ∀ {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {X : List Id},
     KEn O P st k σ tenv X → ∀ z U, σ z = some U → erasedB U = true
   | 0, _, _, _, h => h.elim
-  | _ + 1, _, _, _, h => h.1
+  | _ + 1, _, _, _, h => fun z U hz => (h.1 z U hz).1
+
+theorem ken_keys : ∀ {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {X : List Id},
+    KEn O P st k σ tenv X → ∀ z U, σ z = some U → foKeys (pCs P) (pSs P) U = true
+  | 0, _, _, _, h => h.elim
+  | _ + 1, _, _, _, h => fun z U hz => (h.1 z U hz).2
 
 /-- The types that the environments of `KEn` give the type parameters are of `knR`. -/
 theorem ken_knR : ∀ {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {X : List Id},
@@ -223,7 +228,7 @@ theorem ken_knR : ∀ {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding
     obtain ⟨_, t, _, _, hb⟩ := h.2 x hx
     rcases hb with ⟨-, hs, hk, -⟩ | ⟨σ', X', hk', hs, ht⟩
     · exact ⟨t, hs, hk⟩
-    · exact ⟨_, hs, knR_dsubst_of (ken_knR hk') (ken_erased hk') ht⟩
+    · exact ⟨_, hs, knR_dsubst_of (ken_knR hk') (ken_erased hk') (ken_keys hk') ht⟩
 
 theorem lookup_bind_types_some {env : List TypeBinding} : ∀ (ids : List Id) (Us : List Ty) {x : Id},
     ids.length = Us.length → x ∈ ids →
@@ -250,7 +255,8 @@ theorem lookupZ_mem : ∀ {ids : List Id} {Us : List Ty} {x : Id} {U : Ty},
 /-- The environment of the fields of a datatype of `KF`. -/
 theorem ken_bind {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {X : List Id}
     (hk : KEn O P st (k + 1) σ tenv X) {tparams : List Id} {tps : List Ty}
-    (hl : tparams.length = tps.length) (ht : ∀ t ∈ tps, KF st P X t) :
+    (hl : tparams.length = tps.length)
+    (hc : keyCTys (keySorts (pCs P) (pSs P)) false tps = true) (ht : ∀ t ∈ tps, KF st P X t) :
     KEn O P st (k + 2) (bindS σ (bind_types tparams tps tenv)) (bind_types tparams tps tenv)
       tparams := by
   refine ⟨fun z U hz => ?_, fun x hx => ?_⟩
@@ -259,18 +265,20 @@ theorem ken_bind {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {X 
     · next a t uenv hlk =>
       cases hz
       obtain ⟨rfl, htm⟩ := lookup_bind_types tparams tps hlk
-      exact erasedB_dsubst hk.1 t (knRF_erasedB t (ht t htm))
+      have he := knRF_erasedB t (ht t htm)
+      exact ⟨erasedB_dsubst (ken_erased hk) t he, foKeys_dsubst (ken_keys hk) he (keyCTys_all.1 hc t htm)⟩
     · cases hz
   · obtain ⟨a, t, hlk, htm⟩ := lookup_bind_types_some (env := tenv) tparams tps hl hx
     exact ⟨a, t, tenv, hlk, .inr ⟨σ, X, hk, by simp [bindS, hlk], ht t htm⟩⟩
 
 /-- The environment of the fields of a datatype at types of `knR` whose typings are determined. -/
 theorem ken_base {tparams : List Id} {tps : List Ty} (hl : tparams.length = tps.length)
-    (he : erasedBs tps = true) (ht : ∀ t ∈ tps, KnR st P t ∧ KnOkAt O P (.Env [] []) t) :
+    (he : erasedBs tps = true) (hc : tps.all (foKeys (pCs P) (pSs P)) = true)
+    (ht : ∀ t ∈ tps, KnR st P t ∧ KnOkAt O P (.Env [] []) t) :
     KEn O P st 1 (bindS noS (bind_types tparams tps [])) (bind_types tparams tps []) tparams := by
   refine ⟨fun z U hz => ?_, fun x hx => ?_⟩
   · rw [bindS_bind_types_lookup] at hz
-    exact erasedBs_iff.1 he U (lookupZ_mem hz)
+    exact ⟨erasedBs_iff.1 he U (lookupZ_mem hz), List.all_eq_true.1 hc U (lookupZ_mem hz)⟩
   · obtain ⟨a, t, hlk, htm⟩ := lookup_bind_types_some (env := []) tparams tps hl hx
     exact ⟨a, t, [], hlk, .inl ⟨rfl, by simp [bindS, hlk, dsubst_noS], (ht t htm).1, (ht t htm).2⟩⟩
 
@@ -294,7 +302,7 @@ theorem resolve_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBin
   | k + 1, σ, tenv, X, hk, .ADTType s tps, hF => by
     simp only [KF, knRF, Bool.and_eq_true] at hF
     rw [hO.resolve]
-    simp only [dsubst, resolve_all_ken (k + 1) σ tenv X hk tps hF.2]
+    simp only [dsubst, resolve_all_ken (k + 1) σ tenv X hk tps hF.2.2]
   | k + 1, σ, tenv, X, hk, .TupleType Ts, hF => by
     simp only [KF, knRF] at hF
     rw [hO.resolve]
@@ -306,14 +314,14 @@ theorem resolve_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBin
       resolve_ken (k + 1) σ tenv X hk U hF.2]
   | k + 1, σ, tenv, X, hk, .SetType T, hF => by
     simp only [KF, knRF, Bool.or_eq_true, Bool.and_eq_true] at hF
-    rcases hF with hF | ⟨-, hF⟩
+    rcases hF with hF | ⟨-, -, hF⟩
     · simp only [knFree, Bool.and_eq_true] at hF
       rw [resolve_free hO tenv _ hF.1.1 hF.1.2, dsubst_tpFree _ hF.1.1 hF.1.2]
     · rw [hO.resolve]
       simp only [dsubst, resolve_ken (k + 1) σ tenv X hk T hF]
   | k + 1, σ, tenv, X, hk, .MapType A V, hF => by
     simp only [KF, knRF, Bool.or_eq_true, Bool.and_eq_true] at hF
-    rcases hF with hF | ⟨⟨⟨hkA, hf⟩, -⟩, hF⟩
+    rcases hF with hF | ⟨⟨⟨hkA, hf⟩, -⟩, -, hF⟩
     · simp only [knFree, Bool.and_eq_true] at hF
       rw [resolve_free hO tenv _ hF.1.1 hF.1.2, dsubst_tpFree _ hF.1.1 hF.1.2]
     · rw [hO.resolve]
@@ -626,7 +634,7 @@ theorem kfOk_lvl (M : Nat)
   case ADTType s tps =>
     have hF' := hF
     simp only [KF, knRF, Bool.and_eq_true, decide_eq_true_eq] at hF'
-    obtain ⟨⟨hs, har⟩, htps⟩ := hF'
+    obtain ⟨⟨hs, har⟩, hkc, htps⟩ := hF'
     have htps' : ∀ t ∈ tps, KF st P X t := kfs_iff.1 htps
     have hR : O.resolve_all tenv tps = dsubsts σ tps :=
       resolve_all_ken hO (k + 1) σ tenv X hk tps htps
@@ -643,7 +651,7 @@ theorem kfOk_lvl (M : Nat)
               dsubst (bindS noS (bind_types tparams (dsubsts σ tps) [])) F := by
             congr 1; funext z; exact bindS_bind_types_dsubst σ tparams tps tenv z
           obtain ⟨w1, i1⟩ := ihn x (by have := List.sizeOf_lt_of_mem hx; omega) (k + 2) _ _ w'
-            tparams F (ken_bind hk hl htps') hKF (by rw [e]; exact Nat.le_trans (fd_bind hFd) hM)
+            tparams F (ken_bind hk hl hkc htps') hKF (by rw [e]; exact Nat.le_trans (fd_bind hFd) hM)
           refine ⟨w1, fun h => ?_⟩
           rw [← e]
           exact i1 h
@@ -672,7 +680,7 @@ theorem kfOk_lvl (M : Nat)
   case FunctionType Fs G =>
     simp only [KF, knRF, Bool.and_eq_true] at hF
     have hKR : KnR st P (dsubst σ (.FunctionType Fs G)) :=
-      knR_dsubst_of (ken_knR hk) (ken_erased hk) hF0
+      knR_dsubst_of (ken_knR hk) (ken_erased hk) (ken_keys hk) hF0
     have hRF := resolve_ken hO (k + 1) σ tenv X hk _ hF0
     simp only [dsubst] at hKR hM hRF ⊢
     have hKR' := hKR
@@ -696,7 +704,7 @@ theorem kfOk_lvl (M : Nat)
       hRF v
   case SetType T =>
     simp only [KF, knRF, Bool.or_eq_true, Bool.and_eq_true] at hF
-    rcases hF with hf | ⟨-, hT⟩
+    rcases hF with hf | ⟨-, -, hT⟩
     · exact free_step hO hA hf tenv w σ v
     · have hR := resolve_ken hO (k + 1) σ tenv X hk T hT
       simp only [dsubst] at hM ⊢
@@ -708,7 +716,7 @@ theorem kfOk_lvl (M : Nat)
       all_goals exact ok_false fun _ => rfl
   case MapType A V =>
     simp only [KF, knRF, Bool.or_eq_true, Bool.and_eq_true] at hF
-    rcases hF with hf | ⟨⟨⟨hkA, hf⟩, -⟩, hV⟩
+    rcases hF with hf | ⟨⟨⟨hkA, hf⟩, -⟩, -, hV⟩
     · exact free_step hO hA hf tenv w σ v
     · have hRA : O.resolve tenv A = A := resolve_free hO tenv A hf (keyTy_erasedB hkA)
       have hRV := resolve_ken hO (k + 1) σ tenv X hk V hV
@@ -796,7 +804,7 @@ theorem sameN_lvl (M : Nat)
   case ADTType s tps =>
     have hk' := hk
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at hk'
-    rcases hk' with hk' | ⟨⟨⟨hs, -⟩, he⟩, htps⟩
+    rcases hk' with hk' | ⟨⟨⟨hs, -⟩, he⟩, hks, htps⟩
     · exact (knOk_sameOk hO hA _ hk').2 qa qa' hqa hqa' m a b ha hb na nb h
     · by_cases hm : 0 < m
       · cases ha with
@@ -813,7 +821,7 @@ theorem sameN_lvl (M : Nat)
             refine (same_adt hm hse).2 ⟨rfl, ?_⟩
             simp only [noAsmV] at na nb
             simp only [Value.ADTV.sizeOf_spec] at hsa hsb
-            have hfl := knR_fields hs he htps hF
+            have hfl := knR_fields hs he hks htps hF
             exact samesN_transfer (fun F hm => ihn F (hfl F hm).1 (Nat.le_trans (hfl F hm).2 hM))
               hqa hqa' (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
               (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hl hl' na nb hfs
@@ -957,7 +965,7 @@ theorem knOk_lvl (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → KnOk O P 
   | .ADTType s tps, hk, hM => by
     have hk' := hk
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at hk'
-    rcases hk' with hk' | ⟨⟨⟨hs, har⟩, he⟩, h⟩
+    rcases hk' with hk' | ⟨⟨⟨hs, har⟩, he⟩, hks, h⟩
     · exact (knOk_sameOk hO hA _ hk').1
     · have hMs := hM
       simp only [fdR, fnD] at hMs
@@ -969,7 +977,7 @@ theorem knOk_lvl (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → KnOk O P 
       case ADTV c t vs =>
         exact adt_step E hs har (by rw [resolve_all_empty hO, erase_all_of_erasedBs he]) he rfl
           fun tparams hl x _ F hKF hFd w' =>
-            hkf x 1 _ _ w' tparams F (ken_base hl he fun t ht => ⟨h t ht, fun v => hTs t ht [] v⟩)
+            hkf x 1 _ _ w' tparams F (ken_base hl he hks fun t ht => ⟨h t ht, fun v => hTs t ht [] v⟩)
               hKF (Nat.le_trans (fd_bind hFd) hM)
       all_goals exact ok_false fun _ => rfl
   | .MapType K V, hk, hM => by

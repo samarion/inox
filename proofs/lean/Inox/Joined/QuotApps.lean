@@ -950,9 +950,9 @@ theorem argRel_scalar {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Valu
     rcases h with ⟨-, n, rfl⟩ | ⟨-, b, rfl⟩ <;> simp⟩
   rcases h with ⟨rfl, n, rfl⟩ | ⟨rfl, b, rfl⟩
   · exact (Inox.Quotient.argRel_data rfl Inox.Quotient.adtCmp_int).2
-      ⟨⟨.base rfl, .base rfl⟩, ⟨.base rfl, .base rfl⟩, hv⟩
+      ⟨⟨.base rfl rfl, .base rfl⟩, ⟨.base rfl rfl, .base rfl⟩, hv⟩
   · exact (Inox.Quotient.argRel_data rfl Inox.Quotient.adtCmp_bool).2
-      ⟨⟨.base rfl, .base rfl⟩, ⟨.base rfl, .base rfl⟩, hv⟩
+      ⟨⟨.base rfl rfl, .base rfl⟩, ⟨.base rfl rfl, .base rfl⟩, hv⟩
 
 /-- Arguments of scalar kinds and of codes of function values of function types, where these are congruent,
 are related to themselves. -/
@@ -1068,8 +1068,8 @@ theorem goodArgs_cls {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Value
       simp only [clsTys, List.getElem?_cons_zero, Option.some.injEq] at e1 e2
       subst e1 e2
       rcases hk k (.head _) with (rfl | rfl | ⟨g, ts, u, rfl, he⟩) | ⟨s, rfl, hs⟩
-      · cases h; exact ⟨.base rfl, .base rfl⟩
-      · cases h; exact ⟨.base rfl, .base rfl⟩
+      · cases h; exact ⟨.base rfl rfl, .base rfl⟩
+      · cases h; exact ⟨.base rfl rfl, .base rfl⟩
       · cases h with | code h =>
         show GoodArg O Ps Rep (τc g) _
         rw [he]

@@ -5659,10 +5659,12 @@ over the sorts that are read, that of a datatype or that of the invariant of a d
 is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
 kinds of its default reading, and comes with the kinds of the other readings (`SigsAt`), which
 change nothing else of it, and with the steps of its simplifications as they are written. The
-input reads the steps with extensional equalities as the constraints are, so that they rewrite
+uninterpreted functions that are declared at type arguments are functions of their own
+(`Inox.Input.instInput`). The input reads the steps with extensional equalities as the constraints are, so that they rewrite
 the constraints that compare functions; as they are written, they rewrite only the others. -/
-def readInputKinds (certificate : Sexp) :
+def readInputKinds (certificate0 : Sexp) :
     Except String (InputRead × SigsAt × List (Expr × List Step)) := do
+  let certificate := Inox.Input.instInput certificate0
   let written := sectionOf certificate "input"
   -- the calls of generic functions in refinements, at their type parameters (`atTypeParams`)
   let gens : List (String × List Sexp × List Sexp) := (written.flatMap fun

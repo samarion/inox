@@ -127,13 +127,14 @@ private theorem mem_zip_of {α β : Type} : ∀ {xs : List α} {ys : List β} {a
 mutual
 theorem KTyF.foK {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} :
     ∀ {k : Kind} {t : Ty}, KTyF ar pk T k t → foK k = true
-  | _, _, .elem _ | _, _, .int | _, _, .bool | _, _, .prim | _, _, .bag | _, _, .adt _ _
+  | _, _, .elem _ | _, _, .int | _, _, .bool | _, _, .prim | _, _, .adt _ _
   | _, _, .tparam _ => by
     simp [foKind]
+  | k, _, .bag h => by cases k <;> simp_all [bagKd, foKind]
   | _, _, .tuple h => by simp only [foKind]; exact KTysF.foKs h
   | _, _, .set h => by simp only [foKind]; exact KTyF.foK h
   | _, _, .map h h' => by simp only [foKind, Bool.and_eq_true]; exact ⟨KTyF.foK h, KTyF.foK h'⟩
-  | _, _, .app _ hf _ => by simp only [foKind, Bool.true_and]; exact hf
+  | _, _, .app _ hf _ _ => by simp only [foKind, Bool.true_and]; exact hf
 theorem KTysF.foKs {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} :
     ∀ {ks : List Kind} {ts : List Ty}, KTysF ar pk T ks ts → Encoded.foKs ks = true
   | _, _, .nil => rfl
@@ -161,7 +162,7 @@ structure KindsTyped (ss : List ADTSort) (cs : List Constructor) (T0 TF : Nat �
     (∃ A, S.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length → foKs ks = true →
-    KTysF ar S.paramKind TF (ks.take ts.length) ts →
+    (ks.drop ts.length).all bagKd = true → KTysF ar S.paramKind TF (ks.take ts.length) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF ar S.paramKind TF ((substFields ks fs).map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs')))
@@ -202,14 +203,25 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
     (h : Rel O P N R E T0 S k v v') : foKind A k = true → ∀ {t : Ty}, KTyF ar S.paramKind TF k t → erase t = t →
       ∀ {j m : Int}, count_upto ss cs j 1 t = some m → ValueCount.Typed ss cs t v := by
   induction h with
-  | elem i v v' h => intro hfo t ht _ j m hm; cases ht; exact hR i v v' h j m hm
-  | int n => intro hfo t ht _ j m hm; cases ht; rw [count_int] at hm; cases hm
-  | bool b => intro hfo t ht _ j m hm; cases ht; exact .prim rfl rfl
+  | elem i v v' h => intro hfo t ht _ j m hm; cases ht with
+    | elem => exact hR i v v' h j m hm
+    | bag h => cases h
+  | int n =>
+    intro hfo t ht _ j m hm
+    cases ht with
+    | int => rw [count_int] at hm; cases hm
+    | bag => rw [count_bag] at hm; cases hm
+  | bool b => intro hfo t ht _ j m hm; cases ht with
+    | bool => exact .prim rfl rfl
+    | bag h => cases h
   | bag => intro hfo t ht _ j m hm; cases ht; rw [count_bag] at hm; cases hm
-  | tupleNil => intro hfo t ht _ j m hm; cases ht with | tuple h => cases h; exact .tuple .nil
+  | tupleNil => intro hfo t ht _ j m hm; cases ht with
+    | tuple h => cases h; exact .tuple .nil
+    | bag h => cases h
   | tupleCons _ _ ih ihr =>
     intro hfo t ht he j m hm
     cases ht with
+    | bag h => cases h
     | tuple h =>
       cases h with
       | cons h1 hs =>
@@ -222,6 +234,7 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
   | adt hc hr _ ih =>
     intro hfo t ht he j m hm
     cases ht with
+    | bag h => cases h
     | adt ha h =>
       obtain ⟨n, tparams, inv, hs, hcs⟩ := count_adt hm
       have hff := (hA.1 _ _ _ hc hfo).1
@@ -229,24 +242,32 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
       obtain ⟨_, hfm⟩ := count_ctors_mem hcs (lookup_ctor_mem' hl)
       exact .adt hl hs (typed_tuple (ih hff (.tuple hf) (by simp only [erase, erase_all_erase_all])
         (by rw [count_tuple]; exact hfm)))
-  | closure => intro hfo t ht; cases ht
-  | const => intro hfo t ht; cases ht
-  | prim c v h => intro hfo t ht _ j m hm; cases ht with | prim => exact prim_typed h hm
-  | other => intro hfo t ht _ j m hm; cases ht; rw [count_upto.eq_def] at hm; cases hm
+  | closure => intro hfo t ht; cases ht with | bag h => cases h
+  | const => intro hfo t ht; cases ht with | bag h => cases h
+  | prim c v h => intro hfo t ht _ j m hm; cases ht with
+    | prim => exact prim_typed h hm
+    | bag h => cases h
+  | other =>
+    intro hfo t ht _ j m hm
+    cases ht with
+    | tparam => rw [count_upto.eq_def] at hm; cases hm
+    | bag h => cases h
   | app hc hr _ _ ih =>
     intro hfo t ht he j m hm
     cases ht with
-    | app ha hks h =>
+    | bag h => cases h
+    | app ha hks hb h =>
       obtain ⟨n, tparams, inv, hs, hcs⟩ := count_adt hm
       simp only [foKind, Bool.and_eq_true] at hfo
       have hff := (hA.2 _ _ _ hc hfo.1).1
-      obtain ⟨c', fs', hl, hf⟩ := hK.pctors _ _ _ hc ⟨A, hA, hff⟩ _ _ n tparams inv hs ha hks h
+      obtain ⟨c', fs', hl, hf⟩ := hK.pctors _ _ _ hc ⟨A, hA, hff⟩ _ _ n tparams inv hs ha hks hb h
       obtain ⟨_, hfm⟩ := count_ctors_mem hcs (lookup_ctor_mem' hl)
       exact .adt hl hs (typed_tuple (ih (by simp only [foKind, substFields_snd]; exact foKinds_subst hfo.2 _ hff) (.tuple hf) (by simp only [erase, erase_all_erase_all])
         (by rw [count_tuple]; exact hfm)))
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ hkk ihk ihw ihd =>
     intro hfo t ht he j m hm
     cases ht with
+    | bag h => cases h
     | map h1 h2 =>
       rename_i kk kv t1 t2
       simp only [foKind, Bool.and_eq_true] at hfo
@@ -268,13 +289,14 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
   | set t t' xs xs' hl _ _ ih =>
     intro hfo u ht he j m hm
     cases ht with
+    | bag h => cases h
     | set h =>
       simp only [erase, Ty.SetType.injEq] at he
       obtain ⟨_, hum⟩ := count_set hm
       refine .set fun x hx => ?_
       obtain ⟨x', hb⟩ := mem_zip_of hx hl
       exact ih x x' hb hfo h he hum
-  | prop => intro hfo t ht; cases ht
+  | prop => intro hfo t ht; cases ht with | bag h => cases h
 
 /-- The keys of maps of each first-order kind are no more than the count of each type of the kind,
 where the program counts it as finite. -/

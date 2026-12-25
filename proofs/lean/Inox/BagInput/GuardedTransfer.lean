@@ -70,9 +70,9 @@ theorem anyE_kid {p : Expr → Bool} {q : Ty → Bool} {e a : Expr} (ha : a ∈ 
 /-- The evaluation of an expression of no lambdas comes to none. -/
 theorem anyE_isLam_of_lamIn {q : Ty → Bool} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr} (h : LamIn P GT σ Γ e Δ ps b) :
-    anyE isLam q e = true := by
+    anyE Encoded.isLam q e = true := by
   induction h with
-  | lam => simp [anyE, isLam]
+  | lam => simp [anyE, Encoded.isLam]
   | kid ha _ ih => exact anyE_kid ha ih
   | letV _ _ ih => simp [anyE, ih]
   | letA _ ih => simp [anyE, ih]
@@ -91,7 +91,7 @@ theorem not_lamIn_variable {P : Program} {GT : List (Callee × List Ty × List T
     {σ Γ Δ : List (Id × Ty)} {z : Id} {ps : List Param} {b : Expr} :
     ¬ LamIn P GT σ Γ (.Variable z) Δ ps b := fun h => by
   have := anyE_isLam_of_lamIn (q := fun _ => false) h
-  simp [anyE, isLam] at this
+  simp [anyE, Encoded.isLam] at this
 
 /-- The lambdas that evaluating `letVars xs zs e` comes to are those of `e`, in a larger context. -/
 theorem lamIn_letVars {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Δ : List (Id × Ty)}
@@ -110,7 +110,7 @@ theorem lamIn_letVars {P : Program} {GT : List (Callee × List Ty × List Ty × 
 lambdas. -/
 theorem lamIn_guardWrap {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)}
     {ps' : List Param} {b' : Expr} {ps qs xs : List Id} {y y0 : Id} {c p : Expr}
-    (hp : anyE isLam (fun _ => false) p = false) (h : LamIn P GT σ Γ (guardWrap ps qs xs y y0 c p) Δ ps' b') :
+    (hp : anyE Encoded.isLam (fun _ => false) p = false) (h : LamIn P GT σ Γ (guardWrap ps qs xs y y0 c p) Δ ps' b') :
     ∃ Γ', LamIn P GT σ Γ' c Δ ps' b' := by
   simp only [guardWrap] at h
   cases h with
@@ -129,8 +129,8 @@ theorem lamIn_guardWrap {P : Program} {GT : List (Callee × List Ty × List Ty �
         have := anyE_isLam_of_lamIn (q := fun _ => false) hk
         rcases ha with e | e | e <;> rw [e] at this
         · rw [hp] at this; cases this
-        · simp [anyE, isLam] at this
-        · simp [anyE, isLam] at this
+        · simp [anyE, Encoded.isLam] at this
+        · simp [anyE, Encoded.isLam] at this
 
 /-! ### The shape of the guarded interpretations -/
 

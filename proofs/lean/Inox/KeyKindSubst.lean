@@ -20,11 +20,11 @@ open Inox.Semantics Inox.Bags
 
 section Lists
 
-theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
+private theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
   | [] => rfl
   | _ :: ts => by simp [erase_all, length_erase_all ts]
 
-theorem length_subst_types (sub : List Param) : ∀ ts : List Ty, (subst_types sub ts).length = ts.length
+private theorem length_subst_types (sub : List Param) : ∀ ts : List Ty, (subst_types sub ts).length = ts.length
   | [] => by simp [subst_types]
   | _ :: ts => by simp [subst_types, length_subst_types sub ts]
 

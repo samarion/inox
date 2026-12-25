@@ -1322,4 +1322,71 @@ def encoderSymbols (certificate : Sexp) : List String :=
       | _ => []
     | _ => []
 
+/-- A term where the calls of the uninterpreted functions of `us` have the type parameters of their
+declarations as type arguments. Inox declares such a function for each of the type arguments that it
+is called at, with the type parameters in these, and prints a call with the sort of its result, or with
+its type arguments. -/
+partial def unintArgs (us : List (String × List Sexp)) : Sexp → Sexp
+  | .expr [.atom "as", .atom f, s] => match us.lookup f with
+    | some [] => .atom f
+    | some tps => .expr [.atom "as", .atom f, if isArgs s then s else .expr tps]
+    | none => .expr [.atom "as", .atom f, unintArgs us s]
+  | .expr (.expr [.atom "as", .atom f, s] :: args) =>
+    .expr (unintArgs us (.expr [.atom "as", .atom f, s]) :: args.map (unintArgs us))
+  | .expr xs => .expr (xs.map (unintArgs us))
+  | s => s
+where
+  /-- Whether this is a list of sorts, and not the application of one. -/
+  isArgs : Sexp → Bool
+    | .expr [_] => true
+    | .expr (.atom a :: _) => ["Int", "Bool", "Real", "String", "Char"].contains a
+    | .expr _ => true
+    | _ => false
+
+/-- The uninterpreted functions of a table that others have the names of. -/
+def Table.sameUnints (t : Table) : List String :=
+  let us := t.rows.filter (·.2.1 == "uninterpreted")
+  (us.filter fun (a, _, ds) => us.any fun (b, _, es) => b != a && es.head? == ds.head?).map (·.1)
+
+/-- The table where the uninterpreted functions `us` are named by their symbols. -/
+def Table.unints (t : Table) (us : List String) : Table :=
+  { t with rows := t.rows.map fun (a, k, ds) =>
+      if k == "uninterpreted" && us.contains a then (a, k, [a]) else (a, k, ds) }
+
+/-- The uninterpreted functions that are declared without type parameters, which are functions of their own: Inox
+declares one for each of the type arguments that a function with type parameters is called at. The printer of
+the sources of total programs also declares the function with its type parameters, and those at its instances
+aren't of their own then. -/
+def instUnints (symbols definitions : List Sexp) : List String :=
+  let t := Table.of symbols
+  let pars := definitions.filterMap fun
+    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr (.atom f :: _)]] => some (t.id f)
+    | _ => none
+  definitions.filterMap fun
+    | .expr [.atom "declare-fun", .atom f, _, _] => if pars.contains (t.id f) then none else some f
+    | _ => none
+
+/-- The certificate that the input is read from: its sections that the input is read from, with the symbols that
+the encoders made, where the uninterpreted functions of `instUnints` have no type arguments, neither in their
+calls nor in the table of symbols, and are named by their symbols where several are instances of the same one. -/
+def instInput (certificate : Sexp) : Sexp :=
+  let input := sectionOf certificate "input"
+  let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
+  let insts := instUnints symbols (input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => [])
+  let same := (Table.of symbols).sameUnints.filter insts.contains
+  let calls := unintArgs (insts.map (·, []))
+  let row : Sexp → Sexp
+    | .expr (.atom f :: .atom "uninterpreted" :: d :: sorts) =>
+      .expr (.atom f :: .atom "uninterpreted" :: (if same.contains f then .atom ("\"" ++ f ++ "\"") else d) :: sorts)
+    | s => s
+  let part (name : String) (items : List Sexp) : Sexp := .expr (.atom name :: items)
+  .expr [
+    part "input" (input.map fun
+      | .expr (.atom "symbols" :: rows) => .expr (.atom "symbols" :: rows.map row)
+      | s => calls s),
+    part "simplifications" ((sectionOf certificate "simplifications").map calls),
+    part "source-symbols" ((sectionOf certificate "source-symbols").map row),
+    part "source-definitions" ((sectionOf certificate "source-definitions").map calls),
+    part "lowering" [.expr [.atom "encoders", .expr (.atom "symbols" :: (encoderSymbols certificate).map .atom)]]]
+
 end Inox.Input

@@ -503,7 +503,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) (hAC :
   refine typed_of_ranked (A := .checked O P) (ok := fun n T => ok n T ∧ erase T = T) hO hT
     (fun qa hq => collsOk_checked hO hF hB hq)
     ⟨fun n => ⟨fun hk T hm => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk hF T hm => ?_⟩,
-      fun hk => ?_⟩ descends_true (fun _ Ts U f _ h _ => admitted_of_tcv_checked hAC (checked_admitted h))
+      fun hk => ?_⟩ descends_true (fun _ _ _ h _ => admitted_of_tcv_checked hAC (checked_admitted h))
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun n T v hk h _ ha hN => ?_)
     (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h trivial hE
   · have := hk.2

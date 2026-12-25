@@ -1196,8 +1196,9 @@ def Build.inner (B : Build) (t : SmtTerm) (k : NKind) (bo : Bool) : Build × Nat
   match B.keys[k]? with
   | some i => (B, i)
   | none =>
-    ({ B with nodes := B.nodes.push ⟨t, k, bo⟩, keys := B.keys.insert k B.nodes.size },
-      B.nodes.size)
+    -- the size is read first, so that nothing else has the array where a node is added
+    let n := B.nodes.size
+    ({ B with nodes := B.nodes.push ⟨t, k, bo⟩, keys := B.keys.insert k n }, n)
 
 /-- The number of the atom `t`, which is added if the table doesn't have it: as a literal if its
 value is `decided`. -/
@@ -1263,8 +1264,9 @@ def Build.atomL (add : Nat → Build → SmtTerm → Build × Nat) (lift : Nat) 
         match rb.1.atoms[t]? with
         | some i => (rb.1, i)
         | none =>
+          let n := rb.1.nodes.size
           ({ rb.1 with nodes := rb.1.nodes.push ⟨t, .case rc.2 ra.2 rb.2, true⟩,
-                       atoms := rb.1.atoms.insert t rb.1.nodes.size }, rb.1.nodes.size)
+                       atoms := rb.1.atoms.insert t n }, n)
       else rb.1.atom t
     | _, _ => B.atom t
 

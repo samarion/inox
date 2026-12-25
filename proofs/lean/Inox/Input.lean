@@ -838,6 +838,9 @@ structure Read where
   vars : List (Id × Ty)
   /-- The types of the variables with the refinements inside of them, and those after the encoders. -/
   varTys : List (Id × Ty × Ty) := []
+  /-- The types of the variables of refinements of types without functions at the top, with these refinements, and
+  their encodings. -/
+  refTys : List (Ty × Ty) := []
   constraints : List (Except String (Expr × Expr))
   /-- The types of elements of bags in the constraints and in the variables, and the type parameters. -/
   elems : List Ty
@@ -955,37 +958,6 @@ partial def sortsIn : Sexp → List Sexp
   | .expr xs => xs.flatMap sortsIn
   | _ => []
 
-/-- A term where the calls of the uninterpreted functions of `us` have the type parameters of their
-declarations as type arguments. Inox declares such a function for each of the type arguments that it
-is called at, with the type parameters in these, and prints a call with the sort of its result, or with
-its type arguments. -/
-partial def unintArgs (us : List (String × List Sexp)) : Sexp → Sexp
-  | .expr [.atom "as", .atom f, s] => match us.lookup f with
-    | some [] => .atom f
-    | some tps => .expr [.atom "as", .atom f, if isArgs s then s else .expr tps]
-    | none => .expr [.atom "as", .atom f, s]
-  | .expr (.expr [.atom "as", .atom f, s] :: args) =>
-    .expr (unintArgs us (.expr [.atom "as", .atom f, s]) :: args.map (unintArgs us))
-  | .expr xs => .expr (xs.map (unintArgs us))
-  | s => s
-where
-  /-- Whether this is a list of sorts, and not the application of one. -/
-  isArgs : Sexp → Bool
-    | .expr [_] => true
-    | .expr (.atom a :: _) => ["Int", "Bool", "Real", "String", "Char"].contains a
-    | .expr _ => true
-    | _ => false
-
-/-- The uninterpreted functions of a table that others have the names of. -/
-def Table.sameUnints (t : Table) : List String :=
-  let us := t.rows.filter (·.2.1 == "uninterpreted")
-  (us.filter fun (a, _, ds) => us.any fun (b, _, es) => b != a && es.head? == ds.head?).map (·.1)
-
-/-- The table where the uninterpreted functions `us` are named by their symbols. -/
-def Table.unints (t : Table) (us : List String) : Table :=
-  { t with rows := t.rows.map fun (a, k, ds) =>
-      if k == "uninterpreted" && us.contains a then (a, k, [a]) else (a, k, ds) }
-
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
 def splitDatatypes : Sexp → List Sexp
@@ -1048,6 +1020,11 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds.flatMap splitDatatypes | _ => []
+  -- the uninterpreted functions that are functions of their own, without the other declarations at instances
+  let insts := instUnints symbols definitions
+  let definitions := definitions.filter fun
+    | .expr [.atom "declare-fun", .atom f, _, _] => insts.contains f
+    | _ => true
   let us : List (String × List Sexp) := definitions.filterMap fun
     | .expr [.atom "declare-fun", .atom f, _, _] => some (f, [])
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr (.atom f :: _)]] =>
@@ -1064,7 +1041,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
       some (unintArgs us i, unintArgs us e)
     | _ => none
   let tin := (Table.of symbols).oneInstance certificate
-  let same := tin.sameUnints
+  let same := tin.sameUnints.filter insts.contains
   let tin := tin.unints same
   let tout := (Table.of (sectionOf certificate "source-symbols")).oneInstance certificate
   let made := encoderSymbols certificate
@@ -1174,6 +1151,13 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     match base cin s, s'.bind (base cout) with
     | some T, some T' => some (x, T, T')
     | _, _ => some (x, T0, encTy N T0)
+  let refTys : List (Ty × Ty) := varSorts.filterMap fun (_, s, s') => do
+    match readSortTy cin [] 100 s, readSortTy cout [] 100 (← s') with
+    | some (.RefinementType x T p), some (.RefinementType x' T' p') =>
+      match T with
+      | .FunctionType _ _ | .PiType _ _ => none
+      | _ => some (.RefinementType x T p, .RefinementType x' T' p')
+    | _, _ => none
   let varRefs : List ((List Expr → Expr) × List (Sexp × Sexp)) := varSorts.filterMap fun (x, s, s') => do
     let s' ← s'
     let (_, rs, mk) ← Inox.Joined.varRefs (readSortTy cin [] 100) x s
@@ -1237,7 +1221,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
     unints := unints, invs := invs.map fun (s, f, _) => (s, f.name), eqs := eqs
     merge := merge, extEq := extEq, totalFuns := totalFuns, vars := vars
-    varTys := varTys
+    varTys := varTys, refTys := refTys
     constraints := (pairs.map fun p => readCon (·.headD (.BooleanLiteral true)) [p]) ++
       varRefs.map fun (mk, ps) => readCon mk ps
     elems := elems, calls := calls, lams := (pairs ++ refPairs).flatMap fun (i, _) => lamsIn cin i
@@ -1768,7 +1752,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let refQuants := (quants.filter fun (_, t, _) => !tyEq (erase t) t).map (·.2)
   let preds := dedupPreds <|
     (quants.flatMap fun (C, t, t') => (predsIn N S C.types t t').map fun (L, e) => (L, [], e)) ++
-      (R.varTys.map (·.2) ++ refQuants).flatMap fun (t, t') => refPreds (E.of closed) closed.types [[]] t t'
+      (R.varTys.map (·.2) ++ R.refTys ++ refQuants).flatMap fun (t, t') => refPreds (E.of closed) closed.types [[]] t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es
@@ -1981,6 +1965,22 @@ where
     | n + 1, l =>
       let l' := (l ++ names ((R.funs.filter fun f => l.contains f.name).flatMap (·.calls))).eraseDups
       if l'.length == l.length then l else go n l'
+
+/-- The coverages of the input where the bodies of functions have values where their encodings do, as they need where
+a solution may give any functions to the input, at each of the types that the type parameters of the sorts of
+quantifiers may be of the kind of: the first that `f` accepts, given that they cover every constraint. -/
+def coversFirst {α : Type} (R : Read) (f : Coverage → Option α) : Option α :=
+  (topsOf R).findSome? fun top =>
+    let C := coversAt R true top
+    if C.covered.length == C.constraints then f C else none
+
+theorem coversFirst_some {α : Type} {R : Read} {f : Coverage → Option α} {a : α} (h : coversFirst R f = some a) :
+    ∃ C : Coverage, C.Ok ∧ f C = some a := by
+  obtain ⟨top, -, h⟩ := List.exists_of_findSome?_eq_some h
+  simp only at h
+  split at h
+  · exact ⟨_, coversAt_ok _ _ _, h⟩
+  · cases h
 
 /-- The coverage of the input that covers the most constraints among those where the bodies of functions
 have values where their encodings do, as they need where a solution may give any functions to the

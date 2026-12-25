@@ -313,7 +313,7 @@ theorem perG_subst
     simp only [Inox.Local.tsubst, erase, perTyIn, rkT, Bool.or_eq_true]
     rcases hg with hg | hg
     · rw [Inox.Local.tsubst_free σ hg.2, he]
-      exact ⟨.inl (by simpa only [foTy] using hg.1), by omega⟩
+      exact ⟨.inl (by simpa only [foTy, foKeys, keyCTy, Bool.and_eq_true] using hg.1), by omega⟩
     · obtain ⟨b1, b2⟩ := perG_subst hσ T hg he
       exact ⟨.inr b1, b2⟩
   | .BagType T, hg, he | .IntegerType, hg, he

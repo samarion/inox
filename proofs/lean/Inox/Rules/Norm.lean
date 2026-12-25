@@ -38,6 +38,17 @@ open Inox.Bridge
 def valueSortB (t : SmtTerm) : Bool :=
   !decide (__smtx_typeof t = SmtType.None) && !decide (__smtx_typeof t = SmtType.RegLan)
 
+/-- `valueSortB`, which types the term once. -/
+def valueSortBOnce (t : SmtTerm) : Bool :=
+  match __smtx_typeof t with
+  | .None | .RegLan => false
+  | _ => true
+
+@[csimp] theorem valueSortB_eq_once : @valueSortB = @valueSortBOnce := by
+  funext t
+  unfold valueSortB valueSortBOnce
+  cases __smtx_typeof t <;> rfl
+
 /-- The constants of the definitions `ds` that aren't Booleans, with their definitions. -/
 def bindsOf (ds : List (SmtTerm × SmtTerm)) : List (native_String × SmtType × SmtTerm) :=
   ds.filterMap fun d => match d.1 with
@@ -64,6 +75,160 @@ def normT (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm �
 /-- The term `t` with the definitions of `p` in place, and its sums, products, conjunctions and
 disjunctions grouped to the right. -/
 def _root_.Inox.Bridge.Paths.norm (p : Paths) (t : SmtTerm) : SmtTerm := flatT (normT p.binds 8 t)
+
+/-- What `bindsOf ds` gives the constant `s` of the sort `T`: only the definition of this one is typed. -/
+def findBind (ds : List (SmtTerm × SmtTerm)) (s : native_String) (T : SmtType) : SmtTerm :=
+  match ds.find? fun d => (match d.1 with
+    | .UConst s' T' => s' == s && T' == T
+    | _ => false) && (decide (Unreserved s) && !decide (T = SmtType.Bool) && plainHead d.2 && valueSortB d.2) with
+  | some d => d.2
+  | none => .UConst s T
+
+theorem findBind_eq (s : native_String) (T : SmtType) : ∀ (ds : List (SmtTerm × SmtTerm)),
+    findBind ds s T = substConst (bindsOf ds) s T
+  | [] => rfl
+  | d :: ds => by
+    have ih := findBind_eq s T ds
+    obtain ⟨a, b⟩ := d
+    unfold findBind substConst at ih ⊢
+    rw [List.find?_cons, bindsOf, List.filterMap_cons, ← bindsOf]
+    cases a
+    case UConst s' T' =>
+      by_cases hc : (decide (Unreserved s') && !decide (T' = SmtType.Bool) && plainHead b &&
+          valueSortB b) = true
+      · by_cases he : (s' == s && T' == T) = true
+        · obtain ⟨rfl, rfl⟩ : s' = s ∧ T' = T := by simpa using he
+          simp [hc]
+        · simp only [he, hc, ite_true, List.find?_cons, Bool.false_and]
+          exact ih
+      · by_cases he : (s' == s && T' == T) = true
+        · obtain ⟨rfl, rfl⟩ : s' = s ∧ T' = T := by simpa using he
+          simp only [hc, Bool.and_false]
+          exact ih
+        · simp only [he, hc, Bool.false_and]
+          exact ih
+    all_goals exact ih
+
+/-- `substSmt`, where `f` gives the terms of the constants that `σ` binds. -/
+def substSmtL (f : native_String → SmtType → SmtTerm) (σ : Thunk (List (native_String × SmtType × SmtTerm))) :
+    SmtTerm → SmtTerm
+  | .UConst s T => f s T
+  | .Boolean b => .Boolean b
+  | .Numeral n => .Numeral n
+  | .DtCons s d i => .DtCons s d i
+  | .DtSel s d i j => .DtSel s d i j
+  | .DtTester s d i => .DtTester s d i
+  | .not a => .not (substSmtL f σ a)
+  | .Apply a b => .Apply (substSmtL f σ a) (substSmtL f σ b)
+  | .or a b => .or (substSmtL f σ a) (substSmtL f σ b)
+  | .and a b => .and (substSmtL f σ a) (substSmtL f σ b)
+  | .imp a b => .imp (substSmtL f σ a) (substSmtL f σ b)
+  | .eq a b => .eq (substSmtL f σ a) (substSmtL f σ b)
+  | .plus a b => .plus (substSmtL f σ a) (substSmtL f σ b)
+  | .neg a b => .neg (substSmtL f σ a) (substSmtL f σ b)
+  | .mult a b => .mult (substSmtL f σ a) (substSmtL f σ b)
+  | .lt a b => .lt (substSmtL f σ a) (substSmtL f σ b)
+  | .leq a b => .leq (substSmtL f σ a) (substSmtL f σ b)
+  | .gt a b => .gt (substSmtL f σ a) (substSmtL f σ b)
+  | .geq a b => .geq (substSmtL f σ a) (substSmtL f σ b)
+  | .ite c a b => .ite (substSmtL f σ c) (substSmtL f σ a) (substSmtL f σ b)
+  | t => substSmt σ.get t
+
+theorem substSmtL_eq {f : native_String → SmtType → SmtTerm}
+    {σ : Thunk (List (native_String × SmtType × SmtTerm))}
+    (h : ∀ s T, f s T = substConst σ.get s T) (t : SmtTerm) : substSmtL f σ t = substSmt σ.get t := by
+  fun_induction substSmtL f σ t <;> simp only [substSmt, *]
+
+/-- `normT`, where `f` gives the terms of the constants that `σ` binds. -/
+def normTL (f : native_String → SmtType → SmtTerm) (σ : Thunk (List (native_String × SmtType × SmtTerm))) :
+    Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t =>
+    if noBinder t then
+      let t' := substSmtL f σ t
+      if t' = t then t else normTL f σ n t'
+    else t
+
+theorem normTL_eq {f : native_String → SmtType → SmtTerm} {σ : Thunk (List (native_String × SmtType × SmtTerm))}
+    (h : ∀ s T, f s T = substConst σ.get s T) : ∀ (n : Nat) (t : SmtTerm), normTL f σ n t = normT σ.get n t
+  | 0, _ => rfl
+  | n + 1, t => by simp only [normTL, normT, substSmtL_eq h, normTL_eq h n]
+
+/-- The terms that constants are bound to, each found out when it is first asked for. -/
+abbrev BindTab := @Std.HashMap SmtTerm (Thunk SmtTerm) smtBEq _
+
+/-- The term of the constant `s` of the sort `T` in `m`. -/
+def BindTab.find (m : BindTab) (s : native_String) (T : SmtType) : SmtTerm :=
+  match m[SmtTerm.UConst s T]? with
+  | some t => t.get
+  | none => .UConst s T
+
+/-- The terms that `findBind ds` gives. -/
+def bindTab : List (SmtTerm × SmtTerm) → BindTab
+  | [] => ∅
+  | d :: ds =>
+    let m := bindTab ds
+    match d.1 with
+    | .UConst s T =>
+      let u := m[SmtTerm.UConst s T]?
+      m.insert (.UConst s T) (Thunk.mk fun _ =>
+        if decide (Unreserved s) && !decide (T = SmtType.Bool) && plainHead d.2 && valueSortB d.2 then d.2 else
+          match u with
+          | some t => t.get
+          | none => .UConst s T)
+    | _ => m
+
+theorem bindTab_find (s : native_String) (T : SmtType) : ∀ (ds : List (SmtTerm × SmtTerm)),
+    (bindTab ds).find s T = findBind ds s T
+  | [] => by simp [bindTab, BindTab.find, findBind]
+  | (a, b) :: ds => by
+    have ih := bindTab_find s T ds
+    unfold bindTab
+    cases a
+    case UConst s' T' =>
+      unfold BindTab.find at ih ⊢
+      dsimp only
+      rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+        (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+      by_cases he : s' = s ∧ T' = T
+      · obtain ⟨rfl, rfl⟩ := he
+        rw [ite_eq_left ((smtBEq_iff _ _).mpr rfl)]
+        by_cases hc : (decide (Unreserved s') && !decide (T' = SmtType.Bool) && plainHead b && valueSortB b) = true
+        · simp [Thunk.get, findBind, hc]
+        · simp only [Thunk.get, hc]
+          refine ih.trans ?_
+          simp only [findBind, List.find?_cons, hc, Bool.and_false]
+      · rw [ite_eq_right fun h => he (by simpa using (smtBEq_iff _ _).mp h)]
+        have hb : (s' == s && T' == T) = false := Bool.eq_false_iff.mpr fun h => he (by simpa using h)
+        refine ih.trans ?_
+        simp only [findBind, List.find?_cons, hb, Bool.false_and]
+    all_goals
+      refine ih.trans ?_
+      simp only [findBind, List.find?_cons, Bool.false_and]
+
+/-- `Paths.norm`, which types only the definitions of the constants of the term. -/
+def normOnce (p : Paths) (t : SmtTerm) : SmtTerm :=
+  flatT (normTL (bindTab p.defs).find (Thunk.mk fun _ => p.binds) 8 t)
+
+@[csimp] theorem norm_eq_once : @Inox.Bridge.Paths.norm = @normOnce := by
+  funext p t
+  exact (congrArg flatT (normTL_eq (σ := Thunk.mk fun _ => p.binds)
+    (fun s T => (bindTab_find s T p.defs).trans (findBind_eq s T p.defs)) 8 t)).symm
+
+/-- The terms `ts` with the definitions of `p` in place (`Paths.norm`). -/
+def _root_.Inox.Bridge.Paths.normAll (p : Paths) (ts : List SmtTerm) : List SmtTerm := ts.map p.norm
+
+/-- `Paths.normAll`, which makes the table of the definitions once. -/
+def normAllOnce (p : Paths) (ts : List SmtTerm) : List SmtTerm :=
+  let m := bindTab p.defs
+  let σ := Thunk.mk fun _ => p.binds
+  ts.map fun t => flatT (normTL m.find σ 8 t)
+
+@[csimp] theorem normAll_eq_once : @Inox.Bridge.Paths.normAll = @normAllOnce := by
+  funext p ts
+  refine List.map_congr_left fun t _ => ?_
+  exact (congrArg flatT (normTL_eq (σ := Thunk.mk fun _ => p.binds)
+    (fun s T => (bindTab_find s T p.defs).trans (findBind_eq s T p.defs)) 8 t)).symm
 
 /-- The terms `t` and `u` are the same with the definitions of `p` in place, or once they are reduced
 under `K` too: Inox leaves out of a body the operands that the values of captured variables or of

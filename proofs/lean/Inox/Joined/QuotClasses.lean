@@ -227,15 +227,22 @@ theorem matchOk_of_firstOrder {xq : LK → Bool} {M : List (Id × List Ty × Id)
 theorem quotPairs_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
     (hsrc : sourceCheck r = true) (hty : quotTypesCheck R L es = true)
     (hM : matchOk R r L (quotPairs R r L es) = true)
-    (H : QuotBase (cmpSorts R.program) O R r L Q es F) :
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) (D : Id → Prop) (u0 : Value → Value)
+    (hDu : ∀ m ∈ quotPairs R r L es, D m.2.2 → ∀ v' E', O.has_type (linkProgram R r L) E' v' (.ADTType m.2.2 []) = true →
+      (∀ E, env_types E = [] → O.has_type R.program E (u0 v') (.ADTType m.1 m.2.1) = true) ∧
+        Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F)
+          (fieldKindOfTy (L.sig R).instOf (.ADTType m.1 m.2.1)) (u0 v') ∧
+        VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+          (fieldKindOfTy (L.sig R).instOf (.ADTType m.1 m.2.1)) (u0 v') v' (linkCT O (linkCd O R.program) R L)) :
     ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R)
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-      (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) up (quotPairs R r L es) := by
+      (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) up (quotPairs R r L es) ∧
+      ∀ v' s' E', D s' → O.has_type (linkProgram R r L) E' v' (.ADTType s' []) = true → up v' = u0 v' := by
   have hD : DataOk (dataOf r) := by
     unfold sourceCheck at hsrc
     simp only [Bool.and_eq_true] at hsrc
     exact dataOk_of_check hsrc.1.1.1.1
-  refine upPairs_of hO hTQ (fun m hm m' hm' he => ?_) fun m hm v' E' ht => ?_
+  refine upPairs_of hO hTQ D u0 (fun m hm m' hm' he => ?_) (fun m hm _ v' E' ht => ?_) hDu
   · simp only [matchOk, List.all_eq_true, Bool.and_eq_true] at hM
     have := (hM m hm).2 m' hm'
     simp only [he, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at this

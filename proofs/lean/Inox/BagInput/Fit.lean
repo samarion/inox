@@ -221,6 +221,9 @@ noncomputable def K0 (C : Coverage) : EncCfg where
   fresh := freshOf
   inner s ts := (innerElems C s ts).map fun u => .bag (bagOf C u)
 
+theorem K0_inner (C : Coverage) (s : Id) (ts : List Ty) : ((K0 C).inner s ts).all bagKd = true := by
+  simp [K0, bagKd]
+
 /-- The types of functions, possibly refined: their values are closures. -/
 def fnTy : Ty → Bool
   | .FunctionType _ _ | .PiType _ _ => true
@@ -1039,7 +1042,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
   | some js, some (xs, ps, body, body') => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
     | some (ks, k), some c =>
       xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
-        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body ||
+        (C.sig.cmpArgs.isEmpty || !anyE Encoded.isLam (fun _ => false) body ||
           encodesCheck C.names (lamSig C xs (!polyPlain C d.1) c.types) c.types (kindOf C.kinds C.sig c)
             (C.sig.total.contains (d.1, js)) (ps.zip ks) body body' k (C.sig.flat.contains (d.1, js)) &&
             C.sig.cmpArgs.all (argKindsOk C))) &&
@@ -2805,7 +2808,7 @@ theorem keyTy_sigOf_te {Te : Nat → Ty → Prop}
     (sigOf C).keyTy Te (Encoded.kindOf (K_of C) (erase (subst_type [] kt))) kt := by
   rw [kindOf_K]
   show KTy _ _ _ _ _ _
-  refine kty_kindOf (K0 C) [] (fun a _ => ?_) h
+  refine kty_kindOf (K0 C) [] (fun a _ => ?_) (K0_inner C) h
   rw [subst_nil]
   simp only [erase, Encoded.kindOf, K0]
   have hi : ¬ top C + 2 * tyCode (.TypeParameter a) < top C := by omega

@@ -366,9 +366,9 @@ theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
         exact ⟨_, hc, by simpa [hF] using hU⟩)
       have := all_ext_alike hTW hqa (lists hm tx ty hx hy) hx.length_eq hy.length_eq
       exact ⟨fun h => ⟨h.1, this.1 h.2⟩, fun h => ⟨h.1, this.2 h.2⟩⟩
-    | clo GT hGT σ Γ hb hbd hval hag hdecl =>
+    | clo GT hGT σ Γ hb hbd hval hag =>
       have tf : TCW O P (.FunctionType (erase_all ((param_types _).map (esubst fun x => σ.lookup x))) (erase _))
-        (.ClosureV _ _ (.Env _ _)) := .clo GT hGT σ Γ hb hbd hval hag hdecl
+        (.ClosureV _ _ (.Env _ _)) := .clo GT hGT σ Γ hb hbd hval hag
       generalize erase_all ((param_types _).map (esubst fun x => σ.lookup x)) = Ts at tf tg hT
       generalize erase _ = U at tf tg hT
       obtain ⟨qs, c, d, rfl⟩ := tcv_closure tg

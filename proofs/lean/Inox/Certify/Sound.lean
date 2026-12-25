@@ -11,6 +11,7 @@ public import Inox.Joined.CollDistinct
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
+public import Inox.BagInput.GuardedLinked
 public import Inox.Certify.SelfsLaws
 import all Inox.Semantics
 import all Cpc.Logos
@@ -185,7 +186,9 @@ theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C :
     simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
     exact foResTy_tyAt (h3.resolve_left (by simp [hk.1])) _
   · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
-    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he
+    obtain ⟨_, _, _, _, _, _, he', hi⟩ := Inox.BagInput.guardedInterp_spec he
+    cases hi
+    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he'
     have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
     subst ht
     simp only [List.zip_nil_left, tyAt_nil]
@@ -485,9 +488,9 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next L C hv =>
       split at h
       · next hK =>
-        obtain ⟨⟨hK, hun⟩, hnone⟩ := by simpa only [Bool.and_eq_true] using hK
-        refine Inox.BagInput.no_solution_of_admCheck hO hRsp hEC (hTW R0.program) hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit
-          fun O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
+        obtain ⟨⟨⟨hK, hgu⟩, hun⟩, hnone⟩ := by simpa only [Bool.and_eq_true] using hK
+        refine Inox.BagInput.no_solution_of_admCheck hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared
+          hfit.pure hfit.sigs hit (Inox.BagInput.guardsOk_unguarded hgu is) fun O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs

@@ -253,6 +253,25 @@ def lhsOf (e : Equation) : SmtTerm :=
   | .eq lhs _ => lhs
   | t => t
 
+/-- `lhsOf`, which doesn't read the right side. -/
+def lhsOfFast (e : Equation) : SmtTerm :=
+  match e.term with
+  | .Apply (.Apply (.UOp .eq) l) _ => __eo_to_smt l
+  | t => match __eo_to_smt t with
+    | .eq lhs _ => lhs
+    | t => t
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem lhsOf_eq_fast : @lhsOf = @lhsOfFast := by
+  funext e
+  unfold lhsOfFast
+  split
+  · next h =>
+    unfold lhsOf
+    rw [h]
+    rfl
+  · rfl
+
 /-- `(=> g (= lhs rhs))` is an instance of a defining equation of `eqs` guarded by a Boolean that
 guards its call in `J`. -/
 def guardedEq0 (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) (g lhs rhs : SmtTerm) : Bool :=
