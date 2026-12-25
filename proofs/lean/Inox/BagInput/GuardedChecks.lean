@@ -7,6 +7,7 @@ public import Inox.BagInput.GuardQuery
 public import Inox.BagInput.GuardedInterpsHyps
 public import Inox.BagInput.GuardedProgram
 public import Inox.BagInput.GuardHoldsNA
+public import Inox.BagInput.GuardedClasses
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -94,6 +95,121 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
   simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
   exact hlp.resolve_left hu _ (lamsCertOf_lams C R0 (withMerges C Re) hL)
+
+/-! ## The parameters of the contracts, back from the guarded program -/
+
+/-- An input without its contracts has typed interpretations where the input does: the other parts of
+`InputRead.InterpsTyped` don't read the contracts. -/
+theorem interpsTyped_noContracts {O : Oracle} {R : InputRead} (h : InputRead.InterpsTyped O R) :
+    InputRead.InterpsTyped O { R with contracts := [] } :=
+  ⟨fun _ hc => absurd hc List.not_mem_nil, h.2.1, h.2.2⟩
+
+/-- **The values that the guarded program types at the parameters of a contract, the program of the interpretations
+types too** (`GuardRest`'s parameters), from the checks of `guardTransfer_of_checks` where some function is guarded,
+the class of the types of the uninterpreted functions (`hcl`) and of the contracts (`contractsClassOk`) at tables
+that the program of the stand-ins accepts (`hGTs`). Evaluation agrees back from the guarded interpretations
+(`interpHyps_guard_back`), which asks the guarded interpretations to be typed: that holds of the input without its
+contracts (`interpsTyped_guardInterps` without `hC'`), which has the same programs. -/
+theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hAA : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ P, LamsListed O P (genSig P))
+    {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
+    [hk : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
+    (hid : InterpsDeclared { R0 with interps := is })
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hfit : InputRead.SigsFit { R0 with interps := is })
+    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hu : guardsUnused C R0 Re = false)
+    (hchk : queryGuardOk R0 = true ∧ fieldsClassCheck R0.ctors R0.sorts = true)
+    (hcl : ∀ f tparams T tps qs pts r c, (f, tparams, T) ∈ R0.unintTys →
+      Interpretation.Interpretation f tps qs pts r c ∈ is → tparams.length = tps.length →
+        TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+          (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] []) (tyAt (tparams.zip tps) T) ∧
+        ∀ xs, List.Forall₂ (ArgOf O { R0 with interps := is }) xs (paramTys (tyAt (tparams.zip tps) T)) →
+          ∀ vars, ResVars (tyAt (tparams.zip tps) T) xs vars →
+          TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+            (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] vars) (fnResultTy (tyAt (tparams.zip tps) T)) ∧
+          tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
+            (erase (Intended.resolveT [] (fnResultTy (tyAt (tparams.zip tps) T)))) = true)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGTs : GTOk (standInProgram { R0 with interps := is }) GT)
+    (hck : contractsClassOk R0 GT = true) :
+    ∀ c ∈ R0.contracts, ∀ vs,
+      Inox.Lowered.ParamsTyped O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.Env [] []) vs c.ps →
+        Inox.Lowered.ParamsTyped O ({ R0 with interps := is } : InputRead).program (.Env [] []) vs c.ps := by
+  obtain ⟨hud, htot, hLP, hGB, hclP⟩ := guardFacts_of_checks hLL h hK is hid hfit hit
+  have hL := hLP (unint_ne_of_guarded hud hu)
+  have hsne : sortsNoEq R0 = true := by
+    simp only [guardsUnused, List.all_eq_false, Bool.not_eq_eq_eq_not, Bool.not_true] at hu
+    obtain ⟨⟨f, tparams, T⟩, -, hg⟩ := hu
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hs⟩ := guardCheck_noFn (Bool.not_eq_false _ ▸ hg)
+    exact hs
+  have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
+  have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
+  have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
+  have hLG := lamsPure_guarded (C := C) (Re := Re) hLL hL
+  have hadm := admitted_guarded_eq (C := C) (Re := Re) hO.toSoundRest hAA hLL hIP hid (unintTyOf_of_decl hud)
+    (fun n xs => (distinct_values_of_alike hO.toSoundRest
+      (eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
+        (pCs_program { R0 with interps := guardInterps C R0 Re is })
+        (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs).symm)
+  obtain ⟨hqk, hfc⟩ := hchk
+  have hfna := (queryGuardOk_plain hqk).1
+  have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
+  have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
+      O ({ R0 with interps := is } : InputRead).program :=
+    admitsCaptured_collsNA_input hO.toSoundRest rfl rfl hL hsne
+  have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
+      O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program :=
+    admitsCaptured_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
+  have hmono := collsNA_of_admitted_input hO.toSoundRest (R' := { R0 with interps := is }) rfl rfl hL hsne
+  have hAg : ∀ f T, unintTyOf R0 f = some T → guardCheck C R0 Re f = true → ∀ {vs},
+      TCVLA (Ask.collsNA O (standInProgram { R0 with interps := is })) ({ R0 with interps := is } : InputRead).program
+        (erase_all (paramTys T)) vs →
+      TCVLA (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program
+        (erase_all (paramTys T)) vs :=
+    fun f T hT hg _ hx => tcvl_guarded_admitted_input hO.toSoundRest hT hg hx
+  -- the guarded interpretations of the input without its contracts are typed
+  have hitc : InputRead.InterpsTyped O { { R0 with contracts := [] } with interps := is } := interpsTyped_noContracts hit
+  have hgd := guarded_of_check hO hTA hH hAg (admitsChecked_of_all (hAA _)) hL hit (unintTyOf_of_decl hud) htot
+    (declared_of_decl hud)
+  have hitGc : InputRead.InterpsTyped O { { R0 with contracts := [] } with interps := guardInterps C R0 Re is } :=
+    @interpsTyped_guardInterps O hO hTA C { R0 with contracts := [] } Re is _ hkG ‹_› ‹_› hmono hH hGT' hA' hitc
+      (fun _ hc => absurd hc List.not_mem_nil) (unintTyOf_of_decl hud) hcl hgd
+  have hIPG : InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := interpsPure_guardInterps hIP
+  have Hb : InterpHyps (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is })
+      (standInNil R0) ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      ({ R0 with interps := is } : InputRead).program GT :=
+    interpHyps_guard_back (R0 := { R0 with contracts := [] }) hO hTA hfna hsne hid hitc hL hIP
+      (unintTyOf_of_decl hud) htot (interpsDeclared_guardInterps hid) hitGc hLG hIPG hGTs
+  have Hb0 : InterpHyps (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is })
+      (standInNil R0) ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      ({ R0 with interps := is } : InputRead).program [] :=
+    interpHyps_guard_back (R0 := { R0 with contracts := [] }) hO hTA hfna hsne hid hitc hL hIP
+      (unintTyOf_of_decl hud) htot (interpsDeclared_guardInterps hid) hitGc hLG hIPG gtOk_nil
+  have : AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) := admitsBags_collsNA_input hO.toSoundRest rfl rfl hL hsne
+  have : AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
+    admitsBags_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
+  have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) := admitsCaptured_collsNA_input hO.toSoundRest rfl rfl hL hsne
+  have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
+    admitsCaptured_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
+    evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := [] }) hfna) (interpsNA_standIn _)
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) :=
+    evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
+    evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := guardInterps C R0 Re is }) hfna) (interpsNA_of_pure hIPG)
+  have hGTb := gtOk_guarded_agree (C := C) (Re := Re) hO.toSoundRest hIP hid (unintTyOf_of_decl hud)
+  have hHb : InterpsHyps O R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) is
+      (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (if R0.total then .TotalFunctions else .PartialFunctions) (Ask.collsNA O (standInProgram { R0 with interps := is })) :=
+    InterpsHyps.ofSteps (A' := Ask.collsNA O (standInProgram { R0 with interps := is })) (fs := R0.funs) (cs := R0.ctors)
+      (ss := R0.sorts) (is := guardInterps C R0 Re is) (is' := is)
+      (eq := if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (ft := if R0.total then .TotalFunctions else .PartialFunctions) Hb0
+      (collsOk_guard_of (is := is) hO hsne (guardInterps C R0 Re is)) hTA hGTb (fun _ _ h => h)
+      (fun t v => (hadm t v).symm) (fields_of_check hfc)
+  exact hpt_of_back (A' := Ask.collsNA O (standInProgram { R0 with interps := is })) hO hTA Hb hHb hGTb
+    (fun _ _ h => h) hck
 
 /-! ## The guarded transfer from the checks -/
 

@@ -188,7 +188,7 @@ theorem paramsTyped_interps {A' : Ask} {fs : List FunDef} {cs : List Constructor
     (hO : O.Sound) (hTW : O.Answered)
     (H : InterpHyps A O P0 Pu (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) GT)
     (hH : InterpsHyps O fs cs ss is is' eq ft A)
-    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
     (hA' : ∀ T v, A' T v → A T v) :
     ∀ (ps : List Param) (Γ : List (Id × Ty)) (vars : List Binding) (vs : List Value),
       paramsClassCheck cs ss GT Γ ps = true → (∀ T ∈ param_types ps, tcvTy ss (tcvSorts cs ss) (erase T) = true) →
@@ -202,7 +202,7 @@ theorem paramsTyped_interps {A' : Ask} {fs : List FunDef} {cs : List Constructor
     have ht := tyC_of_check H t Γ vars hc.1 hE fun y hy => hB y (by simp [occurs_free_params, hy])
     have htv : tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT [] t)) = true := by
       rw [Inox.QEquiv.resolveT_nil]; exact hT t (by simp [param_types])
-    refine ⟨has_type_interps (A' := A') hH hTW hGT' hA' ht htv h1, ?_⟩
+    refine ⟨has_type_interps_agree (A' := A') hH hTW hGT' hA' ht htv h1, ?_⟩
     have hv : TCVA A P0 (erase t) v := by
       have := tcva_of_true (A := A) hO hTW (tcvTy_parts (.Program fs cs ss is eq ft)) htv h1
       rw [Inox.QEquiv.resolveT_nil] at this
@@ -309,7 +309,7 @@ theorem hpt_of_back {A' : Ask} (hO : O.Sound) (hTW : O.Answered) [EvalAdmits A P
       (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R0.total then .TotalFunctions else .PartialFunctions) A)
     (hGT : ∀ GT, GTOk ({ R0 with interps := is } : InputRead).program GT →
-      GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT)
+      ∃ GT', InstAgree GT GT' ∧ GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT')
     (hA' : ∀ T v, A' T v → A T v) (hck : contractsClassOk R0 GT = true) :
     ∀ c ∈ R0.contracts, ∀ vs,
       ParamsTyped O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.Env [] []) vs c.ps →
