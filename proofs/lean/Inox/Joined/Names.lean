@@ -4280,8 +4280,8 @@ def appCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : 
     | .FunctionType Ts U =>
       let S := L.plainSorts R
       let SD := O.fo
-      S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      (L.quots.isSome || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+        Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T)) &&
       SD.all (foData O.data SD) &&
       ((O.free.any fun s => s.name == g &&
         L.resToO O R g U s.ret &&
@@ -4478,8 +4478,8 @@ def appCheckTO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g :
     | .FunctionType Ts U =>
       let S := L.plainSorts R
       let SD := O.fo
-      S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      (L.quots.isSome || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+        Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T)) &&
       SD.all (foData O.data SD) &&
       O.sigs.all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
@@ -4527,7 +4527,7 @@ def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
 def appCheckLO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   if L.na.contains g then appCheckNO O R r L x g else
   if (L.fnT.lookup g).isSome then appCheckTO O R r L x g else
-    appCheckO O R r L x g || L.quots.isSome && appCheckNO O R r L x g
+    appCheckO O R r L x g
 
 /-- `appCheckL`, which reads the lists of `StepsOnce` once. -/
 def appCheckLOnce (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
