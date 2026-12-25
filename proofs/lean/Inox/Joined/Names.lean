@@ -987,6 +987,33 @@ def tyParsInL : List Ty → List Id
   | T :: Ts => tyParsIn T ++ tyParsInL Ts
 end
 
+/-- The wrappers (`wrapPairs`) of the parameters and the results of the functions of the input that the
+names `N` match with functions of the query, whose signatures are `sigs`. -/
+def funWraps (R : InputRead) (D : List Data) (sigs : List Sig) (N : Names) : List (Id × Id × Id) :=
+  N.funs.eraseDups.flatMap fun (f, g) =>
+    match lookup_fun R.funs f, sigs.find? (·.name == g) with
+    | .Ok (.FunDef _ tparams _ Ts T _), some s =>
+      let θ := ((N.finsts.find? fun (f0, _, g0) => f0 == f && g0 == g).map (·.2.1)).getD []
+      if tparams.length == θ.length then
+        let Ts := (Inox.Simplified.substParams (tparams.zip θ) ((Ts ++ [T]).map (Param.Param ""))).map paramTy
+        (Ts.zip (s.params.map Prod.snd ++ [s.ret])).flatMap fun (T, T') => wrapPairs D 100 T T'
+      else []
+    | _, _ => []
+
+/-- The wrappers (`wrapPairs`) of the parameters and the results of the uninterpreted functions of
+the input without type parameters, with the functions of the query of the signatures `free` that
+apply them. -/
+def unintWraps (R : InputRead) (D : List Data) (free : List Sig) (N : Names) : List (Id × Id × Id) :=
+  N.apps.eraseDups.flatMap fun (x, g) =>
+    match R.unintTys.find? (·.1 == x), free.find? (·.name == g) with
+    | some (_, [], T), some s =>
+      let Ts := match T with
+        | .FunctionType Ts U => U :: Ts
+        | .PiType ps U => U :: param_types ps
+        | _ => []
+      (Ts.zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => wrapPairs D 100 T T'
+    | _, _ => []
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -1186,7 +1213,10 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | none => []
       | _ => []
     | _ => []
-  let τw := (τv ++ τf ++ τq ++ τd).eraseDups
+  -- and of the parameters and the results of the functions and the uninterpreted functions that the
+  -- input calls: no variable may be of an uninterpreted sort
+  let τg := funWraps R D sigs N ++ unintWraps R D free N
+  let τw := (τv ++ τf ++ τq ++ τd ++ τg).eraseDups
   -- the other type parameters inside of the types of the variables, whose values the query never has
   -- by themselves, such as those of the function values that a tuple holds: a wrapper of the query that is of
   -- none of the above, or one of its own

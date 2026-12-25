@@ -63,6 +63,19 @@ theorem zip_zip_snd : ∀ (tparams : List Id) (tps : List Ty),
   | _ :: _, [] => by simp
   | _ :: xs, _ :: ts => by simp [zip_zip_snd xs ts]
 
+theorem lookup_type_bind_none : ∀ (tps : List Id) (args : List Ty) {a : Id},
+    (tps.zip args).lookup a = none → lookup_type (bind_types tps args []) a = none
+  | [], _, _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, [], _, _ => by simp [bind_types, lookup_type]
+  | x :: xs, t :: ts, a, h => by
+    simp only [List.zip_cons_cons, List.lookup] at h
+    split at h
+    · cases h
+    · next hx =>
+      have hx : a ≠ x := by simpa using hx
+      simp only [bind_types, lookup_type, hx, dite_false]
+      exact lookup_type_bind_none xs ts h
+
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
 theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
@@ -74,9 +87,21 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
   cases U with
   | TypeParameter a =>
     simp only [fieldTyAt] at hT
-    (rw [(hTW.so hO).has_type] at hu <;> try twf)
-    simp only [hE, lookup_type_bind [] tparams tps hT] at hu
-    exact ⟨_, rfl, hu⟩
+    cases hl : (tparams.zip tps).lookup a with
+    | some T' =>
+      rw [hl, Option.getD_some, Option.some.injEq] at hT
+      subst hT
+      (rw [(hTW.so hO).has_type] at hu <;> try twf)
+      simp only [hE, lookup_type_bind [] tparams tps hl] at hu
+      exact ⟨_, rfl, hu⟩
+    | none =>
+      rw [hl, Option.getD_none, Option.some.injEq] at hT
+      subst hT
+      refine ⟨.Env [] [], rfl, ?_⟩
+      (rw [(hTW.so hO).has_type] at hu <;> try twf)
+      (rw [(hTW.so hO).has_type] <;> try twf)
+      simp only [hE, lookup_type_bind_none tparams tps hl] at hu
+      simpa only [env_types, lookup_type] using hu
   | _ =>
     simp only [fieldTyAt] at hT
     split at hT

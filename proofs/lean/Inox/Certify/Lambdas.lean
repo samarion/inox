@@ -450,6 +450,36 @@ def liftPairB (q1 q2 : LamCode) : Bool :=
     q1.caps.all fun p => decide (p.1 ∈ lamFVs q1.lamPars (bodyOf q1.eq))
   | _ => false
 
+/-- `Link.rfreeOf`, where `O` has the functions of the query, and `es` those of the equations. -/
+def rfreeOnce (O : StepsOnce) (es : List FunDef) (R : InputRead) (r : TermSteps) : Nat → Link → List Id
+  | 0, L => L.rf
+  | n + 1, L =>
+    let S := L.sig R
+    let ds := es ++ freeDefs O.free (freeBodiesO O R L)
+    let rf := L.rf.filter fun f => match S.rfuns (L.fn f) (L.θs.lookup f) with
+      | some (g, ks, k) => funCheck S.base R ds (L.fn f) (L.θs.lookup f) g ks k
+      | none => false
+    if rf.length == L.rf.length then rf else rfreeOnce O es R r n { L with rf }
+
+omit [ByResults] in
+theorem rfreeOnce_eq (R : InputRead) (r : TermSteps) : ∀ (n : Nat) (L : Link),
+    rfreeOnce (stepsOnce r) (r.equations.map funOf) R r n L = Link.rfreeOf R r n L
+  | 0, _ => rfl
+  | n + 1, L => by
+    unfold rfreeOnce Link.rfreeOf
+    simp only [rfreeOnce_eq R r n]
+    rfl
+
+/-- `Link.withRefs`, which reads the functions of the query once. -/
+def withRefsOnce (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+  let L0 := { L with ur := L.refsOf R, rf := L.φ.map Prod.fst }
+  { L0 with rf := rfreeOnce (stepsOnce r) (r.equations.map funOf) R r (L.φ.length + 1) L0 }
+
+omit [ByResults] in
+@[csimp] theorem withRefs_eq_once : @Link.withRefs = @withRefsOnce := by
+  funext L R r
+  exact congrArg (fun rf => { L with ur := L.refsOf R, rf := rf }) (rfreeOnce_eq R r _ _).symm
+
 /-- Whether the link accepts the lambda `l` of the body of a function (`liftOkB`), whether it lowers the
 refinements of the results of uninterpreted functions or not. -/
 def liftOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (l : LiftLam) : Bool :=

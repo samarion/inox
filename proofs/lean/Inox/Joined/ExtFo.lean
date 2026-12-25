@@ -64,24 +64,11 @@ omit [KeepsAdmitted O P] in
 /-- The types of `extTyOf` are those of `ext_iff_csame`, if the semantics gives those of `toldTy`
 exactly the values that the classes speak of. -/
 theorem extT_of_told [ByResults] {lo : List Ty} {part on : Bool} (h : ∀ T, toldTy lo part on (pCs P) (pSs P) T = true →
-    ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v) :
-    ∀ {T : Ty}, extTyOf lo part on (pCs P) (pSs P) T = true → ExtT O P T
-  | .FunctionType Ts U, hT => by
-    simp only [extTyOf, Bool.and_eq_true, List.all_eq_true] at hT
-    refine .fn (fun xs => ?_) (extT_of_told h hT.2)
+    ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v)
+    {T : Ty} (hT : extTyOf lo part on (pCs P) (pSs P) T = true) : ExtT O P T :=
+  byResults_rec (M := ExtT O P) .fo .tuple (fun hTs hU => .fn (fun xs => by
     rw [Inox.Lowered.have_types_iff hO hTW, vals_iff_forall₂]
-    exact forall₂_congr_mem fun v _ T hm => h T (hT.1 T hm) v
-  | .TupleType Ts, hT => by
-    simp only [extTyOf, extTysOf_iff] at hT
-    exact .tuple fun T hm =>
-      have := List.sizeOf_lt_of_mem hm
-      extT_of_told h (hT T hm)
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
-    simp only [extTyOf, Bool.and_eq_true] at h; exact .fo h.1 h.2
+    exact forall₂_congr_mem fun v _ T hm => h T (hTs T hm) v) hU) .adt hT
 
 /-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
 are the same as themselves as functions, in every environment. -/

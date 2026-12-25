@@ -7385,12 +7385,13 @@ def refTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
   | none => false
 
 /-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
-binds to its type parameters: the type argument of a type parameter, `U` itself where the
+binds to its type parameters: the type argument of a type parameter, or itself where it is an uninterpreted
+sort, which `σ` doesn't bind, `U` itself where the
 datatype has no type arguments, or `U` with its type parameters replaced by their type arguments
 where it is plain over the sorts of `ok` (`Inox.Local.plainTy`) or the type arguments mention no
 variable, also in the predicates of its refinements. -/
 def fieldTyAt (ok : Id → Bool) (σ : List (Id × Ty)) : Ty → Option Ty
-  | .TypeParameter a => σ.lookup a
+  | .TypeParameter a => some ((σ.lookup a).getD (.TypeParameter a))
   | U => if σ.isEmpty then some U
     else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
       some (Inox.Local.tsubst (fun a => σ.lookup a) U)

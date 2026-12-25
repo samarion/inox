@@ -80,6 +80,72 @@ def samples (cs : List Constructor) (ss : List ADTSort) (is : List Int) : Nat �
       else []
     | _ => unk
 
+/-! ## Types that are ground without their refinements -/
+
+open Inox.Local (tyGround tysGround)
+
+theorem grounds_append : ∀ {ts us : List Ty}, tysGround (append_types ts us) = true →
+    tysGround ts = true ∧ tysGround us = true
+  | [], _, h => ⟨rfl, h⟩
+  | t :: ts, us, h => by
+    simp only [append_types, tysGround, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1, (grounds_append h.2).1⟩, (grounds_append h.2).2⟩
+
+section
+variable {O : Oracle} (hO : O.Sound)
+include hO
+
+mutual
+/-- A type that is ground without its refinements and its dependencies is resolved to one that is
+the same without these. -/
+theorem erase_resolve_ground (tys : List TypeBinding) : ∀ {t : Ty}, tyGround (erase t) = true →
+    erase (O.resolve tys t) = erase t
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+    rw [hO.resolve]
+  | .TypeParameter _, h | .PropType, h => by simp [erase, tyGround] at h
+  | .TupleType ts, h => by
+    simp only [erase, tyGround] at h; rw [hO.resolve]; simp only [erase, erase_resolve_all_ground tys h]
+  | .SetType u, h | .BagType u, h => by
+    simp only [erase, tyGround] at h; rw [hO.resolve]; simp only [erase, erase_resolve_ground tys h]
+  | .MapType u w, h => by
+    simp only [erase, tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_ground tys h.1, erase_resolve_ground tys h.2]
+  | .FunctionType ts u, h => by
+    simp only [erase, tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_all_ground tys h.1, erase_resolve_ground tys h.2]
+  | .ADTType s ts, h => by
+    simp only [erase, tyGround] at h; rw [hO.resolve]; simp only [erase, erase_resolve_all_ground tys h]
+  | .RefinementType x u p, h => by
+    simp only [erase] at h; rw [hO.resolve]; simp only [erase, erase_resolve_ground tys h]
+  | .PiType ps u, h => by
+    simp only [erase, tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_params_ground tys h.1, erase_resolve_ground tys h.2]
+  | .SigmaType ps u, h => by
+    simp only [erase, tyGround] at h
+    have h := grounds_append h
+    simp only [tysGround, Bool.and_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_params_ground tys h.1, erase_resolve_ground tys h.2]
+/-- `erase_resolve_ground` of each type. -/
+theorem erase_resolve_all_ground (tys : List TypeBinding) : ∀ {ts : List Ty},
+    tysGround (erase_all ts) = true → erase_all (O.resolve_all tys ts) = erase_all ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [erase_all, tysGround, Bool.and_eq_true] at h
+    rw [hO.resolve_all]
+    simp only [erase_all, erase_resolve_ground tys h.1, erase_resolve_all_ground tys h.2]
+/-- `erase_resolve_ground` of the type of each parameter. -/
+theorem erase_resolve_params_ground (tys : List TypeBinding) : ∀ {ps : List Param},
+    tysGround (erase_params ps) = true → erase_params (O.resolve_params tys ps) = erase_params ps
+  | [], _ => by rw [hO.resolve_params]
+  | .Param x t :: ps, h => by
+    simp only [erase_params, tysGround, Bool.and_eq_true] at h
+    rw [hO.resolve_params]
+    simp only [erase_params, erase_resolve_ground tys h.1, erase_resolve_params_ground tys h.2]
+end
+
+end
+
 /-! ## Values that are equal -/
 
 /-- Whether the sort of the constructor `c` has no equality of its own. -/
@@ -135,7 +201,7 @@ def alike (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     let b' := closedBody ps' b0' g'
     let r := (unknowns (param_ids ps)).over g
     let r' := (unknowns (param_ids ps')).over g'
-    Inox.Local.tysGround (param_types ps) &&
+    Inox.Local.tysGround (erase_all (param_types ps)) &&
     ((param_ids ps).length == (param_ids ps').length &&
       (neverV fns cs 100 r b0 && neverV fns cs 100 r' b0' ||
         hasV fns cs ss 100 r b0 && hasV fns cs ss 100 r' b0' &&
@@ -180,7 +246,7 @@ def differ (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Nat
   | n + 1, .adt c g, .adt d h => noSortEq cs ss c && (d != c || differF fns cs ss n g h) ||
       quotEq fns cs ss c g h == some false
   | n + 1, .tup g, .tup h => differF fns cs ss n g h
-  | n + 1, .clo ps b g, .clo ps' b' g' => Inox.Local.tysGround (param_types ps) &&
+  | n + 1, .clo ps b g, .clo ps' b' g' => Inox.Local.tysGround (erase_all (param_types ps)) &&
       let is := ((argInts (.clo ps b g) ++ argInts (.clo ps' b' g')).flatMap fun i => [i, i + 1, i - 1]) ++
         [0, 1, -1, 2, -2]
       (choices 400 (ps.map fun | .Param x T => (x, samples cs ss is.eraseDups 4 (erase T)))).any fun a =>
@@ -694,7 +760,7 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
     obtain ⟨tys', vars', rfl, hg'⟩ := hr'
     simp only [alike, Bool.and_eq_true] at h
     obtain ⟨hT, h⟩ := h
-    rw [ext_equal_closure hO hE (hEC P _ _), env_types, Inox.Local.resolve_all_ground hO _ hT]
+    rw [ext_equal_closure hO hE (hEC P _ _), env_types, erase_resolve_all_ground hO _ hT]
     intro vs hvs
     rcases Bool.or_eq_true _ _ ▸ h with h | h
     · obtain ⟨hl, h⟩ := (Bool.and_eq_true _ _).mp h
@@ -811,7 +877,7 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
       · rw [ext_rhs hEC] at he; simp [Oracle.rhsWith] at he
       · rfl
     have he := (ext_equal_closure hO hE (hEC P _ _)).1 he
-    rw [env_types, Inox.Local.resolve_all_ground hO _ hT] at he
+    rw [env_types, erase_resolve_all_ground hO _ hT] at he
     have ha := choices_chosen ha
     obtain ⟨hn, vs, hav, hty⟩ := chosen_args (S := samples (pCs P) (pSs P) _ 4) hTW
       (samples_typed hO hTW hC 4) ps a ha

@@ -771,13 +771,15 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if qs.isEmpty || !dataCheck D then J
   else
-    let gs := byGuard (callCands r)
+    let gs := ofHeads (callHeads p D S qs J) (byGuard (callCands r))
     let σ := p.binds
     let σT := constTab σ
     let nm0 := fun t => flatT (normTT σ σT 8 t)
     let hs := appliedValuesBy nm0 D qs
       ((r.facts.map __eo_to_smt).flatMap appTerms ++ p.defs.flatMap fun d => appTerms d.2)
-    let tab := tabOf nm0 (p.K0.map Prod.fst)
+    let gs := gs.map fun g => (g.1, g.2, p.casesOf g.1)
+    let tab := tabOf nm0 (p.K0.map Prod.fst ++ p.defs.map Prod.fst ++
+      gs.flatMap fun g => (g.2.2.flatMap fun Ks => Ks.flatMap fun K => K.map Prod.fst) ++ g.2.1.flatMap smtArgs)
     let nm := byTab nm0 tab
     let W := watchTab (boolDefs p)
     let X := litTab2 (defEqsOf p nm hs)
@@ -785,7 +787,7 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     let es := eqBodies p.eqs
     let bs := baseWalks p
     let nc := fun c => spine (smtHead c) ((smtArgs c).map nm)
-    let cs := gs.flatMap (·.2)
+    let cs := gs.flatMap (·.2.1)
     let ncs := lazyOf nc cs
     let all := J.map Prod.snd ++ (cs ++ cs.map (lazyGet nc ncs))
     let ws := lazyOf (bodyWalk es) all
@@ -797,8 +799,7 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     let ins := lazyOf inst hs
     let mk := fun J => callIdx D qs bs (lazyGet (bodyWalk es) ws) J
     lamIterM p mk (lazyGet nc ncs) (lazyGet inst ins) (lazyGet rd rds) hs X
-      (gs.map fun g => (g.1, g.2, Thunk.mk fun _ =>
-        (p.casesOf g.1).map fun Ks => Ks.map (knowPre W nm)))
+      (gs.map fun g => (g.1, g.2.1, Thunk.mk fun _ => g.2.2.map fun Ks => Ks.map (knowPre W nm)))
       gs.length (J, mk J)
 
 @[csimp] theorem lamCalls_eq_once : @lamCalls = @lamCallsOnce := by
@@ -806,7 +807,8 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
   have hn : (fun t => flatT (normT p.binds 8 t)) = p.norm := rfl
   have hq : LamCode.normBy p.norm = LamCode.norm p := rfl
   unfold lamCalls lamCallsOnce
-  simp only [normTT_eq, hn, byTab_tabOf, appliedValuesBy_eq, hq, lazyGet_eq, shareP_eq]
+  simp only [normTT_eq, hn, byTab_tabOf, appliedValuesBy_eq, hq, lazyGet_eq, shareP_eq, List.map_map, List.length_map,
+    Function.comp_def]
   split
   · rfl
   · exact (lamIterM_eq p D S _ _ _ _ _).symm
