@@ -31,6 +31,7 @@ public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
 public import Inox.Joined.ExtEval
+public import Inox.Joined.ExtStep
 public import Inox.Joined.InlineCalls
 public import Inox.Quotient.CmpSorts
 public import Inox.ApplyTyping
@@ -4204,24 +4205,38 @@ the types that the input declares. The steps of simplifications read the types o
 def InputRead.stepGt (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   gtOfU R.unintTys R.funs R.ctors R.sorts e
 
-/-- Whether `e'` is the literal that the proposition `e` is wherever it is decided
-(`Inox.ClosedEval.extDec`), whatever the variables are. -/
-def InputRead.stepEv (R : InputRead) (e e' : Expr) : Bool :=
-  match e' with
-  | .BooleanLiteral b =>
-    Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b
-  | _ => false
+/-- The proposition `e` after the step `s`: a step in the body of a lambda that it compares (`extStep`), or one
+to the literal that `e` is wherever it is decided (`sameOperands`, `Inox.ClosedEval.extDec`), whatever the
+variables are. -/
+def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
+  (extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or
+    (match s.pos, s.result with
+      | [], .BooleanLiteral b =>
+        if b && sameOperands R.ctors R.sorts R.stepGt R.funs R.extEq Γ e ||
+            Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b then
+          some (.BooleanLiteral b) else none
+      | _, _ => none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
-    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
-    (e e' : Expr) (h : R.stepEv e e' = true) (Γ : List (Id × Ty)) (Fs : List Fact) :
+    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
+    (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
-  rintro n _ r - ⟨vs, rfl, -⟩ hr
-  unfold InputRead.stepEv at h
+  rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+  · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
   split at h
   swap
   · cases h
-  next b =>
+  next b _ _ =>
+  split at h
+  swap
+  · cases h
+  next h' =>
+  cases h
+  rcases Bool.or_eq_true _ _ ▸ h' with h | h
+  · obtain ⟨rfl, h⟩ := (Bool.and_eq_true _ _).mp h
+    exact sameOperands_true (P := R.program) hO hTW.toAnswered hEC hG
+      (fun h => by simp [InputRead.program, h, IsExt]) h Fs
+  rintro n _ r - ⟨vs, rfl, -⟩ hr
   cases Inox.ClosedEval.extDec_sound hO hR hTW.toAnswered hEC hTW.admitsConsts (P := R.program) (tot := R.total) (fe := R.extEq)
     (by cases h : R.total <;> simp [InputRead.program, h, partialFns])
     (fun h => by simp [InputRead.program, h, IsExt]) hG 100 .nil e b (beq_iff_eq.mp h) n vs r

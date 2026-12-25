@@ -839,6 +839,11 @@ A step of a simplification that makes a proposition `true` or `false` holds too 
 proposition to be this literal (`InputRead.stepEv`, `stepEv_refines` of [`Joined/Read.lean`](../Inox/Joined/Read.lean)),
 also inside of a constraint that the rest of it doesn't decide.
 
+So does a step of an equality between function values that changes the body of a lambda and keeps its
+results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)), also in the lambdas inside of
+it, and one that finds an operand equal to itself up to the names of the parameters of its lambdas
+(`sameOperands`).
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
@@ -851,7 +856,7 @@ rules:
 | `select` | The selection of a field of a construction is the argument of the field, and that of a component of a tuple that is constructed is the component. |
 | `bind` | A let of a subterm that the term always evaluates, to a variable that it doesn't mention. |
 | `expand` | A variable is the value of its let. |
-| `arith` | A product with a factor `0` is `0`, a sum with an operand `0` is the other, and an equality with itself is `true`, of an expression of a primitive type, or of a variable of a datatype or of a type of tuples whose fields or components have no function values (`noFnTy`). |
+| `arith` | A product with a factor `0` is `0`, a sum with an operand `0` is the other, terms of integers that are the same polynomial of the terms inside of them are equal however these are grouped (`Steps.Poly.polyCheck`), and an equality with itself is `true`, of an expression of a primitive type, or of a variable of a datatype or of a type of tuples whose fields or components have no function values (`noFnTy`). |
 | `evaluate` | A ground term of literals, arithmetic, comparisons, conditionals, concatenations of strings and operations on floating-point numbers is its value. Two lambdas of an integer are different where their bodies are different values at an integer, and equal where their bodies are the same up to the names of their parameters. |
 | `eta` | The construction of the fields of a variable of a datatype is the variable. |
 | `tuple` | The tuple of the components of a variable of a type of tuples, in their order, is the variable (`tupleEtaCheck`). |
