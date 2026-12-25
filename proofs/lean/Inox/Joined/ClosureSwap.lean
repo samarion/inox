@@ -227,7 +227,7 @@ theorem has_type_interps {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq
   by_cases hv : TCVA A (.Program fs cs ss is eq ft) (erase (Intended.resolveT tenv T)) v
   · exact hTW.detC _ _ (Oracle.DetC.interps hH hTW hd
       ⟨_, QEquiv.sq_equivalence.refl _, rfl, hty, hv⟩)
-  · have hf := (bothFalse_has_type hH.sound hTW hGT' hA' (vars := vars) hT hv).1
+  · have hf := (bothFalse_has_type hH.sound hTW (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) hA' (vars := vars) hT hv).1
     exact absurd (Oracle.DetC.classFun QEquiv.sq_equivalence hTW.rhs_sq hd
       (QEquiv.sq_equivalence.refl _) hf) (by simp)
 

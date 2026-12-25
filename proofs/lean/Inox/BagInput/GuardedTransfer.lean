@@ -370,7 +370,7 @@ theorem resultsRefined_interps {O : Oracle} {R : InputRead} {is' : List Interpre
     (hRR : ResultsRefined O R T v) : ResultsRefined O { R with interps := is' } T v := by
   intro xs hxs n r hr
   have hxs' : List.Forall₂ (ArgOf O R) xs (paramTys T) :=
-    hxs.imp fun _ _ h => ⟨h.1, tcva_interps hGT' hA' h.2⟩
+    hxs.imp fun _ _ h => ⟨h.1, tcva_interps (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) hA' h.2⟩
   have hv := args_tcv hxs'
   rw [← argTysE_eq hT] at hv
   obtain ⟨m, hm⟩ := (hap O.answer O.answer xs r (tcvla_mono hmono hv)).2 ⟨n, by rw [apply_with_answer']; exact hr⟩
