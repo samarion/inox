@@ -46,7 +46,14 @@ theorem skolemB_forall1 {s : native_String} {T F c ψ : Term} {sc : native_Strin
     (hg : ψ = Inox.Instantiate.unguard ψ)
     (hT : Tc = __eo_to_smt_type T) :
     skolemB c (Inox.Skolem.forall1 s T F) ψ = true := by
-  simp only [skolemB, Inox.Skolem.forall1, hi, hu, hg, hc, hT, decide_true, Bool.and_self]
+  change Inox.Instantiate.instanceOf (Inox.Skolem.forall1 s T F) ψ &&
+    decide (Inox.Instantiate.instTerm (Inox.Skolem.forall1 s T F) ψ = some c) &&
+    decide (ψ = Inox.Instantiate.unguard ψ) &&
+    (match __eo_to_smt c with
+     | .UConst _ T' => decide (T' = __eo_to_smt_type T)
+     | _ => false) = true
+  rw [hi, hu, hc, hT]
+  simp only [decide_eq_true hg, decide_true, Bool.and_self]
 
 theorem freshB_skolem {c q ψ : Term} {names : Std.HashSet native_String}
     {s : native_String} {T : SmtType}

@@ -84,9 +84,8 @@ theorem axiomB_of_skolem {r : TermSteps} {σ : List (native_String × SmtType ×
     (hv : verify [] r.baseLits
       (Inox.Sources.substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ))) = true) :
     Inox.Sources.axiomB r σ (Inox.Extend.mkImp e φ) = true := by
-  simp only [Inox.Sources.axiomB, Inox.Extend.mkImp, Bool.and_eq_true, decide_eq_true_eq,
-    List.any_eq_true]
-  exact ⟨htb, (c, k, q, ψ), hmem, ⟨hi, hb⟩, hv⟩
+  simp only [Inox.Sources.axiomB, Inox.Extend.mkImp, Bool.and_eq_true, List.any_eq_true]
+  exact ⟨decide_eq_true htb, (c, k, q, ψ), hmem, ⟨hi, hb⟩, hv⟩
 
 theorem axiomB_of_skolem_query {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
     {c k q ψ e φ : Term}

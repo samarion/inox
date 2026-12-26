@@ -46,8 +46,7 @@ theorem decreases_read_none (b d : Logos.Sexp) :
   ruleClauses_kernel (.decreases b d none) trivial trivial
 
 theorem decreases_read_unless (b d u : Logos.Sexp) :
-    (do ruleClauses "Decreases"
-      (← Arguments.make "Decreases" (KRule.decreases b d (some u)).args)) =
+    (do ruleClauses "Decreases" (← Arguments.make "Decreases" (KRule.decreases b d (some u)).args)) =
       .ok [Inox.mkImplies b (Inox.mkOr [d, u])] :=
   ruleClauses_kernel (.decreases b d (some u)) trivial trivial
 
@@ -90,7 +89,7 @@ theorem unconstrainedOk_iff (eqs : List Equation) (base : List Term) (fresh : Li
       cases hc
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq,
         List.all_eq_true]
-      exact ⟨⟨⟨⟨rfl, hU⟩, hB⟩, hC⟩, hE⟩
+      exact ⟨⟨⟨⟨trivial, hU⟩, hB⟩, hC⟩, hE⟩
 
 theorem mem_unconstrained_of_leftOpen {eqs : List Equation} {base : List Term} {fresh : List Step}
     {defs facts leftOpen : List Term} {skip : Term → Bool} {c : Term}
@@ -126,7 +125,7 @@ theorem mem_unconstrained_of_fact {eqs : List Equation} {base : List Term} {fres
   refine List.mem_filter.mpr ⟨List.mem_append_right _ ?_, hok⟩
   refine List.mem_filterMap.mpr
     ⟨Inox.Extend.mkImp g (Inox.Extend.mkEq (.UConst i T) rhs), hf, ?_⟩
-  change (if skip (.UConst i T) then none else some (.UConst i T)) = some (.UConst i T)
+  change (if skip (Term.UConst i T) then none else some (Term.UConst i T)) = some (Term.UConst i T)
   exact ite_eq_right (by rw [hskip]; exact Bool.false_ne_true)
 
 /-- Every step emitted by `unconstrained` is a `Step.root` of a symbol satisfying
