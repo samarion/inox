@@ -213,17 +213,15 @@ theorem truth_stuck {m : Int} {E : Env} {e : Expr} (h : feval noGraph O P m E e 
   rfl
 
 /-- An operand of `bshF V F` gets stuck as a Boolean where its truth does. -/
-theorem bshF_stuck {V F : List Id} {m : Int} {E : Env} (hV : Prims V E) (hF : BoolFns O P F)
+theorem bshF_stuck {V F : List Id} {m : Int} {E : Env} (_hV : Prims V E) (_hF : BoolFns O P F)
     {e : Expr} (he : bshF V F e = true) (h : ftruth noGraph O P m E e = .Stuck) :
     feval_bool noGraph O P m E e = .Stuck := by
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (bshF_leaf he)] at h
   rw [feval_boolA]
   cases hf : fevalA (asmC noGraph O P) noGraph O P m E e with
   | Ok v =>
-    have hnp := bshF_val hV hF he hf
     rw [hf] at h
     cases v <;> simp [Inox.FMono.leafT] at h ⊢
-    exact absurd rfl (hnp _ _)
   | Stuck => rfl
   | OutOfFuel => rw [hf] at h; cases h
 
@@ -722,6 +720,7 @@ theorem forall_inst_prop (hO : O.Sound) (hTW : O.Answered) {zs : List Param} {b 
   rw [Inox.FMono.ftruth_forall] at h
   refine (Inox.FLocal.asmC_true_iff hO).1 h ws ((open_iff hTW).2 hws) ?_
   intro _ ⟨bs, hbs⟩ ⟨k, hk⟩
+  cases E
   simp only [finstanceA, hbs] at hk
   exact propForm_ne_stuck hp hk
 
@@ -764,7 +763,8 @@ theorem and_lift_prop (hO : O.Sound) (hTW : O.Answered) {pre post : List Expr} {
         cases d with
         | true =>
           obtain ⟨ws, hws⟩ := inhab_vals hO zs hin E
-          obtain ⟨m1, hm1⟩ := forall_inst_prop hO hTW hp hq (fun _ => (pht_capture hO hTW).trans hws)
+          obtain ⟨m1, hm1⟩ := forall_inst_prop hO hTW hp hq
+            ((open_iff hTW).1 (fun _ => (pht_capture hO hTW).trans hws))
           exact ⟨ws, hws, m1, fun c hc => by cases hc; exact hm1⟩
         | false =>
           rw [Inox.FMono.ftruth_forall] at hq
@@ -1055,66 +1055,65 @@ theorem prenexPart_sound (hO : O.Sound) (hTW : O.Answered) {Fs : List Fact}
   rcases Bool.or_eq_true_iff.mp h with h | hbf
   swap
   · exact prenexPartBoolF_sound hO hTW hbf fuel env r hFs ht
-  split at h
-  swap
-  · cases h
-  next ps' b0 =>
-  dsimp only at h
-  have hmem : ∀ x ∈ (primVars Fs).filter (fun x => !(param_ids ps').contains x),
+  cases t' with
+  | Forall ps' _ =>
+    dsimp only at h
+    have hmem : ∀ x ∈ (primVars Fs).filter (fun x => !(param_ids ps').contains x),
       x ∈ primVars Fs ∧ x ∉ param_ids ps' := fun x hx => by simpa using List.mem_filter.mp hx
-  split at h
-  · next x T xr S =>
     split at h
-    swap
-    · cases h
-    next qs R hl =>
-    simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨hsep, _⟩, hd⟩, h⟩ := h
-    obtain ⟨B, hB, he⟩ := any_some h
-    have he := exprEq_eq _ _ _ he
-    have hps : ps' = .Param x T :: (xr ++ qs) := by injection he with h1 _; exact h1.symm
-    rw [← he]
-    have L := liftPart_lifts (O := O) (P := P) hO hTW hl hB fun y hy hq =>
-      (hmem y hy).2 (by rw [hps]; simp [param_ids, param_ids_append, hq])
-    refine qextQ hO hTW (Q := Prims _) hsep (all_not_contains hd) (envInv B) L.holds
-      (fun _ m E _ hs => absurd hs (L.value m E)) L.fails (fun tys vars Bs he hk y hy => ?_) ht
-    subst he
-    obtain ⟨w, hw, hp⟩ := hprims y (hmem y hy).1
-    refine ⟨w, ?_, hp⟩
-    simp only [env_vars] at hw ⊢
-    rw [lookup_append_out Bs vars _ (by
-      rw [hk]
-      intro hc
-      refine (hmem y hy).2 ?_
-      rw [hps]
-      simp only [param_ids, param_ids_append, List.mem_cons, List.mem_append] at hc ⊢
-      tauto)]
-    exact hw
-  · split at h
-    swap
-    · cases h
-    next qs R hl =>
-    obtain ⟨B, hB, he⟩ := any_some h
-    have he := exprEq_eq _ _ _ he
-    have hps : ps' = qs := by injection he with h1 _; exact h1.symm
-    rw [← he]
-    have L := liftPart_lifts (O := O) (P := P) hO hTW hl hB fun y hy hq =>
-      (hmem y hy).2 (by rw [hps]; exact hq)
-    have hV : Prims ((primVars Fs).filter fun x => !(param_ids ps').contains x) env :=
-      fun y hy => hprims y (hmem y hy).1
-    refine ⟨fuel, ?_⟩
-    rw [Inox.FMono.ftruth_forall]
-    cases r with
-    | false =>
-      obtain ⟨ws, hws, m, hm⟩ := L.fails fuel env hV ht
-      rw [← pht_capture (E := env) hO hTW] at hws
-      exact (Inox.FLocal.asmC_false_iff hO).2 ⟨ws, hTW.wf (q := .params_have_types _ _ _ _) hws, hws,
-        m, hm⟩
-    | true =>
-      refine (Inox.FLocal.asmC_true_iff hO).2 fun ws hws hns => ?_
-      have hl := hTW.length_of_open hws
-      refine L.holds fuel env hV ht ws ((open_iff hTW).1 hws) fun hp hk => hns hp ?_ hk
-      exact bind_of_length _ _ (by rw [param_ids_length]; exact hl)
+    · next x T xr S =>
+      split at h
+      swap
+      · cases h
+      next qs R hl =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨⟨⟨hsep, _⟩, hd⟩, h⟩ := h
+      obtain ⟨B, hB, he⟩ := any_some h
+      have he := exprEq_eq _ _ _ he
+      have hps : ps' = .Param x T :: (xr ++ qs) := by injection he with h1 _; exact h1.symm
+      rw [← he]
+      have L := liftPart_lifts (O := O) (P := P) hO hTW hl hB fun y hy hq =>
+        (hmem y hy).2 (by rw [hps]; simp [param_ids, param_ids_append, hq])
+      refine qextQ hO hTW (Q := Prims _) hsep (all_not_contains hd) (envInv B) L.holds
+        (fun _ m E _ hs => absurd hs (L.value m E)) L.fails (fun tys vars Bs he hk y hy => ?_) ht
+      subst he
+      obtain ⟨w, hw, hp⟩ := hprims y (hmem y hy).1
+      refine ⟨w, ?_, hp⟩
+      simp only [env_vars] at hw ⊢
+      rw [lookup_append_out Bs vars _ (by
+        rw [hk]
+        intro hc
+        refine (hmem y hy).2 ?_
+        rw [hps]
+        simp only [param_ids, param_ids_append, List.mem_cons, List.mem_append] at hc ⊢
+        tauto)]
+      exact hw
+    · split at h
+      swap
+      · cases h
+      next qs R hl =>
+      obtain ⟨B, hB, he⟩ := any_some h
+      have he := exprEq_eq _ _ _ he
+      have hps : ps' = qs := by injection he with h1 _; exact h1.symm
+      rw [← he]
+      have L := liftPart_lifts (O := O) (P := P) hO hTW hl hB fun y hy hq =>
+        (hmem y hy).2 (by rw [hps]; exact hq)
+      have hV : Prims ((primVars Fs).filter fun x => !(param_ids ps').contains x) env :=
+        fun y hy => hprims y (hmem y hy).1
+      refine ⟨fuel, ?_⟩
+      rw [Inox.FMono.ftruth_forall]
+      cases r with
+      | false =>
+        obtain ⟨ws, hws, m, hm⟩ := L.fails fuel env hV ht
+        rw [← pht_capture (E := env) hO hTW] at hws
+        exact (Inox.FLocal.asmC_false_iff hO).2 ⟨ws, hTW.wf (q := .params_have_types _ _ _ _) hws, hws,
+          m, hm⟩
+      | true =>
+        refine (Inox.FLocal.asmC_true_iff hO).2 fun ws hws hns => ?_
+        have hl := hTW.length_of_open hws
+        refine L.holds fuel env hV ht ws ((open_iff hTW).1 hws) fun hp hk => hns hp ?_ hk
+        exact bind_of_length _ _ (by rw [param_ids_length]; exact hl)
+  | _ => cases h
 
 end
 
