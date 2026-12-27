@@ -67,15 +67,16 @@ theorem splitForall_append_forall :
             .Forall qs1 c1 ∈ pre
   | [], zs, b, post => .inl rfl
   | e :: pre, zs, b, post => by
-    cases e with
-    | Forall qs c => exact .inr ⟨[], qs, c, pre ++ .Forall zs b :: post, rfl, List.mem_cons_self⟩
-    | _ =>
+    by_cases he : ∃ qs c, e = .Forall qs c
+    · obtain ⟨qs, c, rfl⟩ := he
+      exact .inr ⟨[], qs, c, pre ++ .Forall zs b :: post, rfl, List.mem_cons_self⟩
+    · have hnf : NotForall e := fun qs c h => he ⟨qs, c, h⟩
       rcases splitForall_append_forall pre zs b post with h | ⟨pre1, qs1, c1, post1, h, hm⟩
       · refine .inl ?_
-        rw [List.cons_append, splitForall_cons _ (fun _ _ he => by cases he), h]
+        rw [List.cons_append, splitForall_cons _ hnf, h]
         rfl
       · refine .inr ⟨e :: pre1, qs1, c1, post1, ?_, List.mem_cons_of_mem _ hm⟩
-        rw [List.cons_append, splitForall_cons _ (fun _ _ he => by cases he), h]
+        rw [List.cons_append, splitForall_cons _ hnf, h]
         rfl
 
 theorem liftAndInhab_at {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id}
@@ -459,11 +460,14 @@ theorem prenex_or_bshF (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr : Lis
   have hne : (rn zs ys).isEmpty = false := by
     rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, hR.rn_length, List.length_pos_iff]
     exact hR.1
+  have htb : Prenex.toBoolF ((primVars Fs).filter fun y =>
+      !(param_ids (.Param x T :: (xr ++ rn zs ys))).contains y) (boolFns Fs) (.PropOr (pre ++ [b'])) =
+      some (.Or (pre ++ [b'])) := by
+    simp only [Prenex.toBoolF, List.all_eq_true.mpr hb, ite_true]
   have hc : prenexPartBoolF Fs (.Forall (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])))
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Or (pre ++ [b']))) = true := by
-    simp only [prenexPartBoolF, names_of hl, hlp, hs, ho, hne, Prenex.toBoolF,
-      List.all_eq_true.mpr hb]
-    simp [Accepts.exprEq_self]
+    simp only [prenexPartBoolF, names_of hl, hlp, hs, ho, hne, htb, Bool.and_self, Bool.not_false,
+      Option.any_some, Accepts.exprEq_self]
   rw [truthCheck_prenex, prenexPart_of_boolF hc]
   simp
 
@@ -491,7 +495,7 @@ theorem prenex_implies_bshF (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr 
   have hc : prenexPartBoolF Fs (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Implies a b')) = true := by
     simp only [prenexPartBoolF, names_of hl, hlp, hs, ho, hne, htb, Bool.and_self, Bool.not_false,
-      ite_true, Option.any_some, Accepts.exprEq_self]
+      Option.any_some, Accepts.exprEq_self]
   rw [truthCheck_prenex, prenexPart_of_boolF hc]
   simp
 
