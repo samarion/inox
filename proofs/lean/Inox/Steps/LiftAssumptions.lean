@@ -1467,8 +1467,8 @@ theorem feval_bool_assume_inv {n : Int} {env : Env} {q b : Expr} {c : Bool}
       unfold feval_boolA at h
       rw [fevalA, hq] at h
       dsimp only at h
-      rw [dif_pos rfl] at h
-      exact ⟨rfl, h⟩
+      rw [dite_eq_left rfl] at h
+      exact ⟨rfl, by unfold feval_boolA; exact h⟩
 
 end
 
