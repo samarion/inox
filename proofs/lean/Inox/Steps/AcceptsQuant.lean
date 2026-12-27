@@ -853,7 +853,7 @@ theorem propMatchStep_propLifts : ∀ (seen pqs : List (Bool × Expr)),
     have ih := propMatchStep_propLifts [pq] pqs
     simp [propLifts, propMatchStep, propMatchOne, Accepts.exprEq_self, ih]
   | s :: ss, pq :: pqs => by
-    have ih := propMatchStep_propLifts ((s :: ss) ++ [pq]) pqs
+    have ih := propMatchStep_propLifts (s :: (ss ++ [pq])) pqs
     simp [propLifts, propMatchStep, propMatchOne, propMatchConj, Accepts.exprEq_self, ih]
 
 open Inox.Steps.LiftAsm in
@@ -865,8 +865,8 @@ theorem propMatchStep_bool_lifts (onlyBool : Bool) : ∀ (seen qs : List Expr),
     simp only [List.map_cons, List.map_nil] at ih
     simp [lifts, propMatchStep, propMatchOne, Accepts.exprEq_self, ih]
   | s :: ss, q :: qs => by
-    have ih := propMatchStep_bool_lifts onlyBool ((s :: ss) ++ [q]) qs
-    simp only [List.map_append, List.map_singleton] at ih
+    have ih := propMatchStep_bool_lifts onlyBool (s :: (ss ++ [q])) qs
+    simp only [List.map_cons, List.map_append, List.map_singleton] at ih
     simp [lifts, propMatchStep, propMatchOne, Accepts.exprEq_self,
       List.map_map, Function.comp_def, ih]
 
