@@ -866,7 +866,7 @@ theorem propMatchStep_bool_lifts (onlyBool : Bool) : ∀ (seen qs : List Expr),
     simp [lifts, propMatchStep, propMatchOne, Accepts.exprEq_self, ih]
   | s :: ss, q :: qs => by
     have ih := propMatchStep_bool_lifts onlyBool (s :: (ss ++ [q])) qs
-    simp only [List.map_cons, List.map_append, List.map_singleton] at ih
+    simp only [List.map_cons, List.map_append, List.map_nil] at ih
     simp [lifts, propMatchStep, propMatchOne, Accepts.exprEq_self,
       List.map_map, Function.comp_def, ih]
 
