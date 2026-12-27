@@ -40,7 +40,7 @@ theorem splitInhabForall_cons_skip {e : Expr} {es : List Expr}
   unfold splitInhabForall
   cases e with
   | Forall qs c => simp [he qs c rfl]
-  | _ => rfl
+  | _ => simp
 
 theorem splitInhabForall_none : ∀ {es : List Expr}, NoInhabForall es → splitInhabForall es = none
   | [], _ => rfl

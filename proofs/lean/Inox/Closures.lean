@@ -2262,6 +2262,25 @@ theorem colMode_cases {ms : List Nat} {m : Nat} (h : colMode ms = some m) :
     · next h1 => cases h; exact .inr ⟨h1, rfl⟩
     · cases h
 
+/-- The mode of a datatype construction: `0` only when the type environments and type arguments
+agree (`sameTys = true`, since a sort invariant call reads `env_types`) and all fields have mode
+`0`; `1` when all fields have mode at most `1`. -/
+def adtMode (sameTys : Bool) (ms : List Nat) : Option Nat :=
+  if sameTys && ms.foldr max 0 = 0 then some 0 else if ms.foldr max 0 ≤ 1 then some 1 else none
+
+theorem adtMode_cases {sameTys : Bool} {ms : List Nat} {m : Nat}
+    (h : adtMode sameTys ms = some m) :
+    (sameTys = true ∧ ms.foldr max 0 = 0 ∧ m = 0) ∨ (ms.foldr max 0 ≤ 1 ∧ m = 1) := by
+  unfold adtMode at h
+  split at h
+  · next h0 =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h0
+    cases h
+    exact .inl ⟨h0.1, h0.2, rfl⟩
+  · split at h
+    · next h1 => cases h; exact .inr ⟨h1, rfl⟩
+    · cases h
+
 /-- The body of a call is what the step gives where its variables have the values that `σ`
 gives them, with the mode of the relation of the two values, `n` deep. -/
 def idEntry (σ : List (Id × Expr × Nat)) (y : Id) : Bool :=
@@ -2359,7 +2378,8 @@ def simC (st : Bool) : Nat → List (Id × Expr × Nat) → Expr → Expr → Op
       | .ADT c tps es, .ADT c' tps' es' =>
         optWhen (c == c' && es.length == es'.length &&
             ((tps.isEmpty && tps'.isEmpty) || (st && tysBeq tps tps')))
-          (((es.zip es').mapM (fun p => simC st n σ p.1 p.2)).bind colMode)
+          (((es.zip es').mapM (fun p => simC st n σ p.1 p.2)).bind
+            (adtMode (st && tysBeq tps tps')))
       | _, _ => none
 
 /-- `evaluate` of a call to a function, with any type parameters, to arguments that are variables,
@@ -2895,18 +2915,6 @@ theorem fconstruct_ev (hC : Inox.Quotient.CodeOk noGraph O P) {n : Int} {c : Id}
       (Inox.SameValues.asm_code hC) hC.ext _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1)
     hC.graph hC.oracle c ht v1 v2 hv).ok h
 
-theorem fconstruct_zero (hO : O.Sound) {tys1 tys2 : List TypeBinding} {vars1 vars2 : List Binding}
-    {c : Id} {tps tps' : List Ty} {vs : List Value}
-    (htps : (tps = [] ∧ tps' = []) ∨ (tys1 = tys2 ∧ tps = tps')) {fuel : Int} :
-    fconstructA (asmC noGraph O P) noGraph O P fuel (.Env tys1 vars1) c tps vs =
-      fconstructA (asmC noGraph O P) noGraph O P fuel (.Env tys2 vars2) c tps' vs := by
-  have hres : O.resolve_all tys1 tps = O.resolve_all tys2 tps' := by
-    rcases htps with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · rw [Inox.Scoped.resolve_all_nil hO, Inox.Scoped.resolve_all_nil hO]
-    · rfl
-  unfold fconstructA
-  simp only [env_types, hres]
-
 /-- What `simC` relates has related values, where the variables of `σ` and their expressions
 have related values. -/
 theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo : funEq P = false)
@@ -3296,14 +3304,14 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
             obtain ⟨ws, rfl, hws⟩ := (Inox.Equivalent.eqv_iff _ _).1 hr
             cases P with
             | Program _ cs _ _ _ _ =>
-              simp only [noGraph] at hv ⊢
+              simp only at hv ⊢
               cases hk : lookup_ctor cs c with
               | Ok k =>
                 rw [hk] at hv
                 obtain ⟨_, _, fields⟩ := k
                 exact (Inox.Equivalent.select_field_rr f fields vs ws hws).ok hv
               | _ => rw [hk] at hv; cases hv
-          | _ => simp [noGraph] at hv
+          | _ => simp at hv
         | _ + 2, hr =>
           simp only [ModeR] at hr ⊢
           cases hr with
@@ -3311,7 +3319,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
           | adt _ hs =>
             cases P with
             | Program _ cs _ _ _ _ =>
-              simp only [noGraph] at hv ⊢
+              simp only at hv ⊢
               cases hk : lookup_ctor cs _ with
               | Ok k =>
                 rw [hk] at hv
@@ -3319,23 +3327,23 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
                 exact select_ext hs hv
               | _ => rw [hk] at hv; cases hv
           | ev hC' hNo' hs =>
-            cases va <;> try (simp [noGraph] at hv)
+            cases va <;> try (simp at hv)
             obtain ⟨ws, rfl, hw⟩ := Inox.SameValues.same_adt hs
             cases P with
             | Program _ cs _ _ _ _ =>
-              simp only [noGraph] at hv ⊢
+              simp only at hv ⊢
               cases hk : lookup_ctor cs _ with
               | Ok k =>
                 rw [hk] at hv
                 obtain ⟨_, _, fields⟩ := k
                 exact select_ext (exts_of_same hC' hNo' hw) hv
               | _ => rw [hk] at hv; cases hv
-          | set _ | clo _ _ _ _ _ _ | prop _ _ => simp [noGraph] at hv
+          | set _ | clo _ _ _ _ _ _ | prop _ _ => simp at hv
       | _ => rw [hav] at hv; cases hv
     · -- Tuple
       next es es' =>
-      obtain ⟨hl, h1⟩ := optWhen_some h
-      simp only [beq_iff_eq] at hl
+      obtain ⟨hln, h1⟩ := optWhen_some h
+      simp only [beq_iff_eq] at hln
       obtain ⟨ms, hms, hcm⟩ := Option.bind_eq_some_iff.mp h1
       simp only [fevalA] at hv ⊢
       cases hvs : feval_list noGraph O P fuel (.Env tys1 vars1) es with
@@ -3344,7 +3352,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
         simp only [Result.Ok.injEq] at hv
         subst hv
         obtain ⟨vs', hvs', hrs, hz⟩ := sims_list (fun e e' m hm u hu =>
-          ih σ e e' m hm tys1 tys2 vars1 vars2 hT hS fuel u hu) es es' ms hl hms vs hvs
+          ih σ e e' m hm tys1 tys2 vars1 vars2 hT hS fuel u hu) es es' ms hln hms vs hvs
         rw [hvs']
         rcases colMode_cases hcm with ⟨h0, rfl⟩ | ⟨hle, rfl⟩
         · rw [hz h0]; exact ⟨_, rfl, rfl⟩
@@ -3386,7 +3394,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
       obtain ⟨hcond, h1⟩ := optWhen_some h
       clear h
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
-      obtain ⟨⟨rfl, hl⟩, htps⟩ := hcond
+      obtain ⟨⟨rfl, hln⟩, htps⟩ := hcond
       have htps' : (tps = [] ∧ tps' = []) ∨ (tys1 = tys2 ∧ tps = tps') := by
         rcases htps with ⟨he1, he2⟩ | ⟨hst, htq⟩
         · exact .inl ⟨List.isEmpty_iff.mp he1, List.isEmpty_iff.mp he2⟩
@@ -3397,10 +3405,14 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
       | Ok vs =>
         rw [hvs] at hv
         obtain ⟨vs', hvs', hrs, hz⟩ := sims_list (fun e e' m hm u hu =>
-          ih σ e e' m hm tys1 tys2 vars1 vars2 hT hS fuel u hu) es es' ms hl hms vs hvs
+          ih σ e e' m hm tys1 tys2 vars1 vars2 hT hS fuel u hu) es es' ms hln hms vs hvs
         rw [hvs']
-        rcases colMode_cases hcm with ⟨h0, rfl⟩ | ⟨hle, rfl⟩
-        · rw [hz h0, ← fconstruct_zero hO htps']
+        simp only at hv ⊢
+        rcases adtMode_cases hcm with ⟨hsame, h0, rfl⟩ | ⟨hle, rfl⟩
+        · simp only [Bool.and_eq_true] at hsame
+          obtain rfl := hT hsame.1
+          obtain rfl := tysBeq_eq tps tps' hsame.2
+          rw [hz h0]
           exact ⟨v, hv, rfl⟩
         · have hpt : ∃ ps0, pair_types tys1 tys2 [] tps tps' = some ps0 := by
             rcases htps' with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩

@@ -558,9 +558,10 @@ theorem simC_adt {st : Bool} {n : Nat} {σ : List (Id × Expr × Nat)} {c : Id}
   unfold simC
   cases leafEq σ (.ADT c tps es) (.ADT c tps' es') ||
       litLeaf σ (.ADT c tps es) (.ADT c tps' es')
-  · by_cases h0 : ms.foldr max 0 = 0
-    · exact ⟨0, by simp [optWhen, hl, ht, h, colMode, h0]⟩
-    · exact ⟨1, by simp [optWhen, hl, ht, h, colMode, h0, hm]⟩
+  · by_cases h0 : (st && tysBeq tps tps') && decide (ms.foldr max 0 = 0)
+    · exact ⟨0, by simp [optWhen, hl, ht, h, adtMode, h0]⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h0
+      exact ⟨1, by simp [optWhen, hl, ht, h, adtMode, h0, hm]⟩
   · exact ⟨0, rfl⟩
 
 theorem letSim_equals {cs : List Constructor} {ss : List ADTSort} {fns : List FunDef}
