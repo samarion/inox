@@ -189,7 +189,8 @@ theorem coveredITX_imp_eqInstS {r : TermSteps} {Rf : List Inox.Bridge.Refinement
         K' (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = true)) :
     Inox.Rules.coveredITX r Rf typed X c = true :=
   coveredITX_of_srcClause hi hc (by
-    simp only [srcClauseB, hb, Bool.true_and, hcl, subst2_imp, subst2_eq]
+    simp only [srcClauseB, hb, Bool.true_and]
+    rw [hcl, subst2_imp, subst2_eq]
     exact verifyS_imp_eqInstS hbt het hinst)
 
 theorem coveredITX_definitionRed {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
