@@ -1463,7 +1463,12 @@ theorem feval_bool_assume_inv {n : Int} {env : Env} {q b : Expr} {c : Bool}
   | Ok qb =>
     cases qb with
     | false => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
-    | true => unfold feval_boolA at h; rw [fevalA, hq] at h; exact ⟨rfl, h⟩
+    | true =>
+      unfold feval_boolA at h
+      rw [fevalA, hq] at h
+      dsimp only at h
+      rw [dif_pos rfl] at h
+      exact ⟨rfl, h⟩
 
 end
 
