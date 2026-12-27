@@ -112,7 +112,9 @@ theorem mem_codeFailClauses_lam [ByResults] {R : InputRead} {r : TermSteps} {L :
   refine List.mem_flatMap.mpr ⟨p, hp, List.mem_flatMap.mpr ⟨u :: us, hus, ?_⟩⟩
   rw [hval]
   refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨q, List.mem_filter.mpr ⟨hq, hlam⟩, ?_⟩)
-  rw [hft, ite_eq_left hnb]
+  rw [hft]
+  dsimp only
+  rw [ite_eq_left hnb]
   refine List.mem_flatMap.mpr ⟨[], List.mem_singleton_self _, ?_⟩
   rw [List.append_nil]
   exact mem_condClause hty
