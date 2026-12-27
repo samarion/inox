@@ -37,10 +37,11 @@ theorem splitInhabForall_cons_skip {e : Expr} {es : List Expr}
     (he : ∀ qs c, e = .Forall qs c → inhab qs = false) :
     splitInhabForall (e :: es) =
       (splitInhabForall es).map fun r => (e :: r.1, r.2.1, r.2.2.1, r.2.2.2) := by
-  unfold splitInhabForall
-  cases e with
-  | Forall qs c => simp [he qs c rfl]
-  | _ => simp
+  conv_lhs => rw [splitInhabForall.eq_def]
+  simp only
+  split
+  · next qs c => simp [he qs c rfl]
+  · rfl
 
 theorem splitInhabForall_none : ∀ {es : List Expr}, NoInhabForall es → splitInhabForall es = none
   | [], _ => rfl

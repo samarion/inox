@@ -3413,7 +3413,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
           obtain rfl := hT hsame.1
           obtain rfl := tysBeq_eq tps tps' hsame.2
           rw [hz h0]
-          exact ⟨v, hv, rfl⟩
+          exact ⟨v, by unfold fconstructA at hv ⊢; simpa only [env_types] using hv, rfl⟩
         · have hpt : ∃ ps0, pair_types tys1 tys2 [] tps tps' = some ps0 := by
             rcases htps' with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
             · exact ⟨[], by unfold pair_types; rfl⟩
