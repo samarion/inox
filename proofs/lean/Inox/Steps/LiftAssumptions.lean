@@ -1457,14 +1457,13 @@ theorem bool_and2_of_true {n : Int} {E : Env} {a b : Expr} {c : Bool}
 theorem feval_bool_assume_inv {n : Int} {env : Env} {q b : Expr} {c : Bool}
     (h : feval_bool noGraph O P n env (.Assume q b) = .Ok c) :
     feval_bool noGraph O P n env q = .Ok true ∧ feval_bool noGraph O P n env b = .Ok c := by
-  unfold feval_boolA at h ⊢
   cases hq : feval_bool noGraph O P n env q with
-  | Stuck => rw [fevalA, hq] at h; cases h
-  | OutOfFuel => rw [fevalA, hq] at h; cases h
+  | Stuck => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
+  | OutOfFuel => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
   | Ok qb =>
     cases qb with
-    | false => rw [fevalA, hq] at h; cases h
-    | true => rw [fevalA, hq] at h; exact ⟨rfl, h⟩
+    | false => unfold feval_boolA at h; rw [fevalA, hq] at h; cases h
+    | true => unfold feval_boolA at h; rw [fevalA, hq] at h; exact ⟨hq, h⟩
 
 end
 
