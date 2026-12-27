@@ -126,25 +126,25 @@ theorem clausesIT_witness {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {ty
 /-! ## Eliminating `GapClause` from `witClausesV` -/
 
 theorem mem_witClausesV_witClauseF {r : TermSteps} {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {w : WitF} (hw : w ∈ witFsC r D S Γ) :
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)} {w : WitF} (hw : w ∈ witFsC r D S Γ) :
     witClauseF D w ∈ witClausesV r D S Γ true := by
   unfold witClausesV
   exact List.mem_append_right _ (List.mem_map_of_mem hw)
 
 theorem mem_witClausesV_witClauseF_of_witFsOf {r : TermSteps} {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {w : WitF} (hw : w ∈ witFsOf r D S Γ)
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)} {w : WitF} (hw : w ∈ witFsOf r D S Γ)
     (hc : (w.1.fail || !w.2.1.app) = true) :
     witClauseF D w ∈ witClausesV r D S Γ true :=
   mem_witClausesV_witClauseF (List.mem_filter.mpr ⟨hw, hc⟩)
 
 theorem mem_witClausesV_appOkClause {r : TermSteps} {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {a : AppOk} (ha : a ∈ appOksOf r D S Γ) :
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)} {a : AppOk} (ha : a ∈ appOksOf r D S Γ) :
     appOkClause D a ∈ witClausesV r D S Γ true := by
   unfold witClausesV
   exact List.mem_append_left _ (List.mem_map_of_mem ha)
 
 theorem gapClause_of_witFsC {r : TermSteps} {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {X : List SmtTerm} {w : WitF}
+    {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)} {X : List SmtTerm} {w : WitF}
     (hsub : witClausesV r D S Γ true ⊆ X) (hw : w ∈ witFsC r D S Γ) :
     GapClause X (.not (.eq (gconst D w.2.2.1) (gconst D w.2.2.2.1)))
       (let F := SmtTerm.UConst (nm w.1.name) (w.1.toDef D).ty
@@ -162,7 +162,7 @@ theorem gapClause_of_witFsC {r : TermSteps} {D : List Data} {S : List Sig}
 /-- `clausesIT` covers a `Witness` rule directly from `witClausesV r D S Γ true ⊆ X` and
 `w ∈ witFsC r D S Γ`, eliminating the `GapClause` premise. -/
 theorem clausesIT_witness_of_witFsC {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
-    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
     {X : List SmtTerm} {start g f1 f2 φ : Term} {w : WitF}
     (hdef : Step.define start (witnessStart g f1 f2) ∈ r.fresh)
     (hsub : witClausesV r D S Γ true ⊆ X) (hw : w ∈ witFsC r D S Γ)
@@ -190,7 +190,7 @@ theorem clausesIT_witness_of_witFsC {r : TermSteps} {Rf : List Inox.Bridge.Refin
 /-- Variant of `clausesIT_witness_of_witFsC` taking membership in `witFsOf` and the `witFsC`
 filter condition directly. -/
 theorem clausesIT_witness_of_witFsOf {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
-    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
     {X : List SmtTerm} {start g f1 f2 φ : Term} {w : WitF}
     (hdef : Step.define start (witnessStart g f1 f2) ∈ r.fresh)
     (hsub : witClausesV r D S Γ true ⊆ X) (hw : w ∈ witFsOf r D S Γ)
@@ -217,7 +217,7 @@ theorem clausesIT_witness_of_witFsOf {r : TermSteps} {Rf : List Inox.Bridge.Refi
 /-- `clausesIT` covers `(=> b (not fails))` for a witness application in `appOksOf` whose clause
 is emitted by `witClausesV`, eliminating the `GapClause` premise. -/
 theorem clausesIT_witness_appOk_unreachable {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
-    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    {typed : Bool} {D : List Data} {S : List Sig} {Γ : List (Inox.Semantics.Id × Inox.Semantics.Ty)}
     {X : List SmtTerm} {b fails : Term} {a : AppOk}
     (hsub : witClausesV r D S Γ true ⊆ X) (ha : a ∈ appOksOf r D S Γ)
     (hdef : Step.define fails

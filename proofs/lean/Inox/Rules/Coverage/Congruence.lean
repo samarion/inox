@@ -262,7 +262,8 @@ theorem congB_mono {K K' : List (SmtTerm × Bool)}
         · next g b => exact absurd rfl (hny g b)
         · cases hrec
   · have hnx : ∀ f a, x ≠ .Apply f a := fun f a h' => hx ⟨f, a, h'⟩
-    rw [congB_of_ne_apply K hnx, congB_of_ne_apply K' hnx] at h ⊢
+    rw [congB_of_ne_apply K hnx] at h
+    rw [congB_of_ne_apply K' hnx]
     simp only [Bool.or_eq_true] at h ⊢
     exact h.imp id (hm _ _)
 termination_by x
