@@ -94,11 +94,11 @@ theorem mem_codeFailClauses_lam [ByResults] {R : InputRead} {r : TermSteps} {L :
     (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
-    (hnb : Inox.noBinder ft = true)
+    (hnb : Inox.Fresh.noBinder ft = true)
     (hty : __smtx_typeof (Inox.TypedTerms.orAll (notLam q u ++ A)
-      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.substSmt (q.subst (dataOf r) us) ft))) = .Bool) :
+      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft))) = .Bool) :
     Inox.TypedTerms.orAll (notLam q u ++ A)
-      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.substSmt (q.subst (dataOf r) us) ft)) ∈
+      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft)) ∈
       codeFailClauses R r L V J run := by
   unfold codeFailClauses
   dsimp only
@@ -108,7 +108,7 @@ theorem mem_codeFailClauses_lam [ByResults] {R : InputRead} {r : TermSteps} {L :
     | cons _ _ => rfl
   rw [ite_eq_right (by simp [hne])]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ ?_))
-  unfold lamClauses
+  unfold Inox.Certify.lamClauses
   refine List.mem_flatMap.mpr ⟨p, hp, List.mem_flatMap.mpr ⟨u :: us, hus, ?_⟩⟩
   rw [hval]
   refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨q, List.mem_filter.mpr ⟨hq, hlam⟩, ?_⟩)
@@ -173,19 +173,19 @@ theorem clausesIT_dispatchFailure_of_codeFail_orAll [ByResults]
     (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
-    (hnb : Inox.noBinder ft = true)
+    (hnb : Inox.Fresh.noBinder ft = true)
     (hfa : __eo_to_smt fa = callT (dataOf r) p.1 (u :: us))
-    (hfb : __eo_to_smt fb = Inox.substSmt (q.subst (dataOf r) us) ft)
+    (hfb : __eo_to_smt fb = Inox.Fresh.substSmt (q.subst (dataOf r) us) ft)
     (hA : ∀ g ∈ notLam q u ++ A, UDerives (Inox.Rules.clausesOfIT r Rf typed X)
       [(__eo_to_smt e, true), (__eo_to_smt (Inox.Extend.mkEq fa fb), false)] (g, false))
     (he : __smtx_typeof (__eo_to_smt e) = .Bool)
     (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
     (hty : __smtx_typeof (Inox.TypedTerms.orAll (notLam q u ++ A)
-      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.substSmt (q.subst (dataOf r) us) ft))) = .Bool) :
+      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft))) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
   have hmem := hsub (mem_codeFailClauses_lam (J := J) (run := run) hp hus hval hq hlam hft hnb hty)
   have heq : __eo_to_smt (Inox.Extend.mkEq fa fb) =
-      .eq (callT (dataOf r) p.1 (u :: us)) (Inox.substSmt (q.subst (dataOf r) us) ft) := by
+      .eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft) := by
     rw [eo_to_smt_mkEq, hfa, hfb]
   exact clausesIT_dispatchFailure_of_orAll (by rw [heq]; exact hmem) hA he hφ
 
@@ -208,13 +208,13 @@ theorem clausesIT_dispatchFailure_of_codeFail_direct [ByResults]
     (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
-    (hnb : Inox.noBinder ft = true)
+    (hnb : Inox.Fresh.noBinder ft = true)
     (hfa : __eo_to_smt fa = callT (dataOf r) p.1 (u :: us))
-    (hfb : __eo_to_smt fb = Inox.substSmt (q.subst (dataOf r) us) ft)
+    (hfb : __eo_to_smt fb = Inox.Fresh.substSmt (q.subst (dataOf r) us) ft)
     (he : __smtx_typeof (__eo_to_smt e) = .Bool)
     (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
     (hty : __smtx_typeof (.eq (callT (dataOf r) p.1 (u :: us))
-      (Inox.substSmt (q.subst (dataOf r) us) ft)) = .Bool) :
+      (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft)) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true :=
   clausesIT_dispatchFailure_of_codeFail_orAll hsub hp hus hval hq hlam hft hnb hfa hfb
     (fun g hg => by simp [hnot] at hg) he hφ (by simp [hnot, Inox.TypedTerms.orAll, hty])
@@ -239,16 +239,16 @@ theorem clausesIT_dispatchFailure_of_codeFail_subst [ByResults]
     (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
-    (hnb : Inox.noBinder ft = true)
+    (hnb : Inox.Fresh.noBinder ft = true)
     (hsubst : substituted r.fresh e (Inox.Extend.mkEq fa fb) =
-      .eq (callT (dataOf r) p.1 (u :: us)) (Inox.substSmt (q.subst (dataOf r) us) ft))
+      .eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft))
     (hs : GapSubstOk r.fresh e (Inox.Extend.mkEq fa fb))
     (he : __smtx_typeof (__eo_to_smt e) = .Bool)
     (hφ : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq fa fb)) = .Bool)
     (hφ' : __smtx_typeof (substituted r.fresh e (Inox.Extend.mkEq fa fb)) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
   have hty : __smtx_typeof (Inox.TypedTerms.orAll (notLam q u ++ [])
-      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.substSmt (q.subst (dataOf r) us) ft))) = .Bool := by
+      (.eq (callT (dataOf r) p.1 (u :: us)) (Inox.Fresh.substSmt (q.subst (dataOf r) us) ft))) = .Bool := by
     rw [hnot, List.nil_append]
     simpa only [Inox.TypedTerms.orAll, List.foldr_nil, hsubst] using hφ'
   have hmem := hsub (mem_codeFailClauses_lam (J := J) (run := run) hp hus hval hq hlam hft hnb hty)
@@ -296,8 +296,7 @@ theorem clausesIT_dispatchFailure_of_codeFail_called [ByResults]
     simp [known_of_mem hjR]
   have hntR : (__eo_to_smt (Term.Apply (.UOp .not) fails), true) ∈ R := by
     rw [hnot]
-    exact hcl _ (List.mem_append_right _ hclR) _ (by simp [Inox.TypedTerms.orAll, ugive, hnotj,
-      mem_ugive_self])
+    exact hcl _ (List.mem_append_right _ hclR) _ (by simp [Inox.TypedTerms.orAll, ugive, hnotj])
   have hntF : (__eo_to_smt (Term.Apply (.UOp .not) fails), false) ∈ R :=
     hsubR (by simp [S])
   have hu : unitFact C (.imp (__eo_to_smt e) (__eo_to_smt (Term.Apply (.UOp .not) fails))) = true := by

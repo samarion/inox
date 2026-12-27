@@ -198,13 +198,17 @@ theorem clausesIT_sameLambda_of_lamEqClauses {α : Type} {r : TermSteps}
     (hφ' : __smtx_typeof (substituted r.fresh start (Inox.Extend.mkEq c1 c2)) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (mkImp start (Inox.Extend.mkEq c1 c2)) = true := by
   have hmem := hsub (Inox.Rules.mem_lamEqClauses h1 h2 hc htsQ hty)
-  have hfilt1 : [n1.guard, n2.guard].filter (· ≠ .Boolean true) = [] := by
-    simp [hg1, hg2]
-  have hfilt2 : (ts.filter fun t => t.1 ≠ t.2) = [] :=
-    List.filter_eq_nil_iff.mpr fun t ht => by simp [hts t ht]
+  have hcl_eq : Inox.Rules.lamEqClause n1 n2 ts = .eq n1.code n2.code := by
+    unfold Inox.Rules.lamEqClause Inox.Rules.impAll
+    have h1 : ([n1.guard, n2.guard].filter fun x => decide (x ≠ .Boolean true)) = [] := by
+      simp [hg1, hg2]
+    have h2 : (ts.filter fun t => decide (t.1 ≠ t.2)) = [] :=
+      List.filter_eq_nil_iff.mpr fun t ht => by simp [hts t ht]
+    rw [h1, h2]
+    simp
   have hcl : substituted r.fresh start (Inox.Extend.mkEq c1 c2) ∈ X := by
-    rw [hsubst]
-    simpa [Inox.Rules.lamEqClause, Inox.Rules.impAll, hfilt1, hfilt2] using hmem
+    rw [hsubst, ← hcl_eq]
+    exact hmem
   exact clausesIT_of_chain hs hstart hφ hφ' (.clause (mem_clausesOfIT_X hcl) .self)
 
 /-- `LambdaEquality` specialization where both guards follow from `b` along `StepChain`s and all
