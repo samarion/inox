@@ -3327,7 +3327,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
                 exact select_ext hs hv
               | _ => rw [hk] at hv; cases hv
           | ev hC' hNo' hs =>
-            cases va <;> try (simp at hv)
+            cases va <;> simp at hv
             obtain ⟨ws, rfl, hw⟩ := Inox.SameValues.same_adt hs
             cases P with
             | Program _ cs _ _ _ _ =>
@@ -3384,7 +3384,7 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
           cases hr with
           | refl => exact ⟨v, hv, .refl v⟩
           | ev hC' hNo' hs =>
-            cases va <;> try (simp at hv)
+            cases va <;> simp at hv
             obtain ⟨ws, rfl, hw⟩ := Inox.SameValues.same_tuple hs
             exact nth_ext (exts_of_same hC' hNo' hw) hv
           | adt _ _ | set _ | clo _ _ _ _ _ _ | prop _ _ => simp at hv

@@ -74,7 +74,7 @@ theorem splitForall_append_forall :
       · refine .inl ?_
         rw [List.cons_append, splitForall_cons _ (fun _ _ he => by cases he), h]
         rfl
-      · refine .inr ⟨_ :: pre1, qs1, c1, post1, ?_, List.mem_cons_of_mem _ hm⟩
+      · refine .inr ⟨e :: pre1, qs1, c1, post1, ?_, List.mem_cons_of_mem _ hm⟩
         rw [List.cons_append, splitForall_cons _ (fun _ _ he => by cases he), h]
         rfl
 
@@ -105,19 +105,24 @@ theorem liftBareAndInhab_at {zs : List Param} {ys : List Id}
 theorem lift1_and_none {ps : List Param} {es : List Expr} {names : List Id}
     (h : NoInhabForall es) : lift1 ps (.PropAnd es) names = none := by
   unfold lift1
-  split
-  · rfl
-  · next x T xr =>
-    have hli : liftAndInhab x T xr es names = none := by
-      simp [liftAndInhab, splitInhabForall_none h]
-    split
-    · next pre zs b post hsp =>
-      have hm : .Forall zs b ∈ es := by rw [splitForall_eq hsp]; simp
-      have hfalse : inhab zs = false := h (.Forall zs b) hm zs b rfl
-      split
-      · simp [hfalse, hli]
-      · exact hli
-    · rfl
+  cases ps with
+  | nil => rfl
+  | cons p xr =>
+    cases p with
+    | Param x T =>
+      have hli : liftAndInhab x T xr es names = none := by
+        simp [liftAndInhab, splitInhabForall_none h]
+      dsimp only
+      cases hsp : splitForall es with
+      | none => rfl
+      | some r =>
+        obtain ⟨pre, zs, b, post⟩ := r
+        have hm : .Forall zs b ∈ es := by rw [splitForall_eq hsp]; simp
+        have hfalse : inhab zs = false := h (.Forall zs b) hm zs b rfl
+        dsimp only
+        cases substBody zs (names.take zs.length) b with
+        | none => exact hli
+        | some b' => simp [hfalse, hli]
 
 theorem lift1_and_skip {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id}
     {pre post : List Expr} {b b' : Expr} (hR : Renamed zs ys b b') (hin : inhab zs = true)
@@ -135,11 +140,12 @@ theorem lift1_and_skip {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id}
       ite_true]
   · have hfalse : inhab qs1 = false := hpre (.Forall qs1 c1) hm qs1 c1 rfl
     unfold lift1
+    dsimp only
     rw [hsp]
     dsimp only
-    split
-    · simp [hfalse, hli]
-    · exact hli
+    cases substBody qs1 (ys.take qs1.length) c1 with
+    | none => exact hli
+    | some c1' => simp [hfalse, hli]
 
 theorem liftBare1_and_skip {zs : List Param} {ys : List Id}
     {pre post : List Expr} {b b' : Expr} (hR : Renamed zs ys b b') (hin : inhab zs = true)
@@ -157,11 +163,12 @@ theorem liftBare1_and_skip {zs : List Param} {ys : List Id}
       htav, Bool.and_self, ite_true]
   · have hfalse : inhab qs1 = false := hpre (.Forall qs1 c1) hm qs1 c1 rfl
     unfold liftBare1
+    dsimp only
     rw [hsp]
     dsimp only
-    split
-    · simp [hfalse, hli]
-    · exact hli
+    cases substBody qs1 (ys.take qs1.length) c1 with
+    | none => exact hli
+    | some c1' => simp [hfalse, hli]
 
 /-- Q2 on a conjunction: `prenexCheck` lifts an inhabited quantifier past earlier non-inhabited
 quantifiers in `pre` that stay. -/
@@ -207,11 +214,12 @@ theorem prenex_bare_and_skip (Fs : List Fact) (pre post : List Expr) (zs : List 
     · rcases List.mem_cons.mp h with rfl | h
       · exact absurd heq (hR.notForall qs c)
       · exact hpost e h qs c heq
-  have hnames : (param_ids (rn zs ys)).drop (rn zs ys).length = [] := by
-    rw [← param_ids_length]; exact List.drop_length
+  have hnames : ys.drop (rn zs ys).length = [] := by
+    rw [show (rn zs ys).length = ys.length by rw [← param_ids_length, rn_ids _ _ hl]]
+    exact List.drop_length
   have hc : prenexBare Fs (.PropAnd (pre ++ .Forall zs b :: post))
       (.Forall (rn zs ys) (.PropAnd (pre ++ b' :: post))) = true := by
-    simp only [prenexBare, h1, hnames, prenexGo, lift1_and_none hno, prenexFinish,
+    simp only [prenexBare, rn_ids _ _ hl, h1, hnames, prenexGo, lift1_and_none hno, prenexFinish,
       Accepts.exprEq_self, Bool.true_or]
   rw [truthCheck_prenex, hc]
   simp
@@ -256,6 +264,24 @@ theorem liftPartProp_implies {a : Expr} {zs : List Param} {ys : List Id} {b b' :
   have hne : zs.isEmpty = false := List.isEmpty_eq_false_iff.mpr hR.1
   simp [liftPartProp, take_names hl, hR.substBody, hp, hne, hR.rnTys, hR.renStep, tav_of_offX ha]
 
+theorem liftPartProp1_of {x : Id} {T : Ty} {xr qs : List Param} {S R : Expr} {names : List Id}
+    (hl : liftPartProp S names = some (qs, R))
+    (hs : sep (.Param x T :: xr) qs = true)
+    (ho : (param_ids (.Param x T :: xr)).all (fun y => !(param_ids qs).contains y) = true) :
+    liftPartProp1 (.Param x T :: xr) S names = some (.Param x T :: (xr ++ qs), R) := by
+  simp only [liftPartProp1, hl, hs, ho, Bool.and_self, ite_true]
+
+theorem liftPartProp_or_none {pre : List Expr} {b' : Expr} (hnf : NotForall b') (ns : List Id) :
+    liftPartProp (.PropOr (pre ++ [b'])) ns = none := by
+  unfold liftPartProp
+  simp only [List.reverse_append, List.reverse_singleton, List.singleton_append]
+  cases b' <;> first | rfl | exact absurd rfl (hnf _ _)
+
+theorem liftPartProp_implies_none {a b' : Expr} (hnf : NotForall b') (ns : List Id) :
+    liftPartProp (.PropImplies a b') ns = none := by
+  unfold liftPartProp
+  cases b' <;> first | rfl | exact absurd rfl (hnf _ _)
+
 /-- Q2 under partial functions: lifting a propositional-body quantifier out of a conjunction
 (possibly past non-inhabited quantifiers in `pre`) while keeping `PropAnd`. -/
 theorem prenex_and_prop_part (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
@@ -270,9 +296,7 @@ theorem prenex_and_prop_part (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropAnd (pre ++ b' :: post))) = true := by
   have hl := hR.2.1
   obtain ⟨hs, ho⟩ := sep_out hl hnd (zs := zs)
-  have h1 : liftPartProp1 (.Param x T :: xr) (.PropAnd (pre ++ .Forall zs b :: post)) ys =
-      some (.Param x T :: (xr ++ rn zs ys), .PropAnd (pre ++ b' :: post)) := by
-    simp [liftPartProp1, liftPartProp_and hp hR hin hpre hpp, hs, ho]
+  have h1 := liftPartProp1_of (liftPartProp_and hp hR hin hpre hpp) hs ho
   have hno : NoInhabForall (pre ++ b' :: post) := fun e he qs c heq => by
     rcases List.mem_append.mp he with h | h
     · exact hpre e h qs c heq
@@ -304,18 +328,15 @@ theorem prenex_or_prop_part (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr 
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropOr (pre ++ [b']))) = true := by
   have hl := hR.2.1
   obtain ⟨hs, ho⟩ := sep_out hl hnd (zs := zs)
-  have h1 : liftPartProp1 (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])) ys =
-      some (.Param x T :: (xr ++ rn zs ys), .PropOr (pre ++ [b'])) := by
-    simp [liftPartProp1, liftPartProp_or hp hR hpre, hs, ho]
+  have h1 := liftPartProp1_of (liftPartProp_or hp hR hpre) hs ho
   have h2 : ∀ ps ns, liftPartProp1 ps (.PropOr (pre ++ [b'])) ns = none := by
     intro ps ns
     unfold liftPartProp1
-    split
-    · rfl
-    · simp only [liftPartProp, List.reverse_append, List.reverse_singleton, List.singleton_append]
-      split
-      · next zs' c _ heq => exact absurd (List.cons.inj heq).1 (hnf zs' c)
-      · rfl
+    cases ps with
+    | nil => rfl
+    | cons p xr' =>
+      cases p with
+      | Param _ _ => simp [liftPartProp_or_none hnf ns]
   have hc : prenexPartProp (.Forall (.Param x T :: xr) (.PropOr (pre ++ [.Forall zs b])))
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropOr (pre ++ [b']))) = true := by
     simp only [prenexPartProp, List.length_cons]
@@ -335,17 +356,15 @@ theorem prenex_implies_prop_part (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty)
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropImplies a b')) = true := by
   have hl := hR.2.1
   obtain ⟨hs, ho⟩ := sep_out hl hnd (zs := zs)
-  have h1 : liftPartProp1 (.Param x T :: xr) (.PropImplies a (.Forall zs b)) ys =
-      some (.Param x T :: (xr ++ rn zs ys), .PropImplies a b') := by
-    simp [liftPartProp1, liftPartProp_implies hp hR ha, hs, ho]
+  have h1 := liftPartProp1_of (liftPartProp_implies hp hR ha) hs ho
   have h2 : ∀ ps ns, liftPartProp1 ps (.PropImplies a b') ns = none := by
     intro ps ns
     unfold liftPartProp1
-    split
-    · rfl
-    · unfold liftPartProp
-      split
-      all_goals first | rfl | exact absurd rfl (hnf _ _)
+    cases ps with
+    | nil => rfl
+    | cons p xr' =>
+      cases p with
+      | Param _ _ => simp [liftPartProp_implies_none hnf ns]
   have hc : prenexPartProp (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.PropImplies a b')) = true := by
     simp only [prenexPartProp, List.length_cons]
@@ -365,14 +384,14 @@ theorem prenex_bare_or_prop_part (tot : Bool) (Fs : List Fact) (pre : List Expr)
   have h2 : ∀ ps ns, liftPartProp1 ps (.PropOr (pre ++ [b'])) ns = none := by
     intro ps ns
     unfold liftPartProp1
-    split
-    · rfl
-    · simp only [liftPartProp, List.reverse_append, List.reverse_singleton, List.singleton_append]
-      split
-      · next zs' c _ heq => exact absurd (List.cons.inj heq).1 (hnf zs' c)
-      · rfl
+    cases ps with
+    | nil => rfl
+    | cons p xr' =>
+      cases p with
+      | Param _ _ => simp [liftPartProp_or_none hnf ns]
   have hnames : ys.drop (rn zs ys).length = [] := by
-    rw [← rn_ids _ _ hR.2.1, ← param_ids_length]; exact List.drop_length
+    rw [show (rn zs ys).length = ys.length by rw [← param_ids_length, rn_ids _ _ hR.2.1]]
+    exact List.drop_length
   have hc : prenexPartProp (.PropOr (pre ++ [.Forall zs b]))
       (.Forall (rn zs ys) (.PropOr (pre ++ [b']))) = true := by
     simp only [prenexPartProp, rn_ids _ _ hR.2.1, h1, hnames, prenexPartPropGo, h2,
@@ -391,13 +410,14 @@ theorem prenex_bare_implies_prop_part (tot : Bool) (Fs : List Fact) (a : Expr)
   have h2 : ∀ ps ns, liftPartProp1 ps (.PropImplies a b') ns = none := by
     intro ps ns
     unfold liftPartProp1
-    split
-    · rfl
-    · unfold liftPartProp
-      split
-      all_goals first | rfl | exact absurd rfl (hnf _ _)
+    cases ps with
+    | nil => rfl
+    | cons p xr' =>
+      cases p with
+      | Param _ _ => simp [liftPartProp_implies_none hnf ns]
   have hnames : ys.drop (rn zs ys).length = [] := by
-    rw [← rn_ids _ _ hR.2.1, ← param_ids_length]; exact List.drop_length
+    rw [show (rn zs ys).length = ys.length by rw [← param_ids_length, rn_ids _ _ hR.2.1]]
+    exact List.drop_length
   have hc : prenexPartProp (.PropImplies a (.Forall zs b))
       (.Forall (rn zs ys) (.PropImplies a b')) = true := by
     simp only [prenexPartProp, rn_ids _ _ hR.2.1, h1, hnames, prenexPartPropGo, h2,
@@ -464,10 +484,14 @@ theorem prenex_implies_bshF (tot : Bool) (Fs : List Fact) (x : Id) (T : Ty) (xr 
   have hne : (rn zs ys).isEmpty = false := by
     rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, hR.rn_length, List.length_pos_iff]
     exact hR.1
+  have htb : Prenex.toBoolF ((primVars Fs).filter fun y =>
+      !(param_ids (.Param x T :: (xr ++ rn zs ys))).contains y) (boolFns Fs) (.PropImplies a b') =
+      some (.Implies a b') := by
+    simp only [Prenex.toBoolF, hba, hbb, Bool.and_self, ite_true]
   have hc : prenexPartBoolF Fs (.Forall (.Param x T :: xr) (.PropImplies a (.Forall zs b)))
       (.Forall (.Param x T :: (xr ++ rn zs ys)) (.Implies a b')) = true := by
-    simp only [prenexPartBoolF, names_of hl, hlp, hs, ho, hne, Prenex.toBoolF]
-    simp [hba, hbb, Accepts.exprEq_self]
+    simp only [prenexPartBoolF, names_of hl, hlp, hs, ho, hne, htb, Bool.and_self, Bool.not_false,
+      ite_true, Option.any_some, Accepts.exprEq_self]
   rw [truthCheck_prenex, prenexPart_of_boolF hc]
   simp
 
