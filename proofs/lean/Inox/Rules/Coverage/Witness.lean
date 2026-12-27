@@ -233,7 +233,8 @@ theorem clausesIT_witness_appOk_unreachable {r : TermSteps} {Rf : List Inox.Brid
     rcases hdef with hd | heq
     · have hcl : SmtTerm.eq (__eo_to_smt fails) (.Boolean false) ∈
           Inox.Rules.clausesOfIT r Rf typed X := by
-        simpa only [eo_to_smt_mkEq] using
+        have hfalse : __eo_to_smt (Term.Boolean false) = .Boolean false := rfl
+        simpa only [eo_to_smt_mkEq, hfalse] using
           mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hd
             (φ := Inox.Extend.mkEq fails (.Boolean false)) rfl
       exact unitFact_of_false hb hf (.eqT_L (.clause hcl) (.notE (v := false) (.base (by simp))))

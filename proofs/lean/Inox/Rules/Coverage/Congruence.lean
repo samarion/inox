@@ -234,31 +234,42 @@ theorem eqKnown_append_left {K1 K2 : List (SmtTerm × Bool)} {x y : SmtTerm}
   simp only [eqKnown, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at h ⊢
   exact ⟨⟨h.1.1.imp known_append_of_some known_append_of_some, h.1.2⟩, h.2⟩
 
+private theorem congB_of_ne_apply (K : List (SmtTerm × Bool)) {x y : SmtTerm}
+    (hx : ∀ f a, x ≠ .Apply f a) :
+    congB K x y = (decide (x = y) || eqKnown K x y) := by
+  unfold congB
+  split
+  · next f a => exact absurd rfl (hx f a)
+  · rfl
+
 theorem congB_mono {K K' : List (SmtTerm × Bool)}
-    (hm : ∀ x y, eqKnown K x y = true → eqKnown K' x y = true) :
-    ∀ {x y : SmtTerm}, congB K x y = true → congB K' x y = true := by
-  intro x y h
-  cases x with
-  | Apply f a =>
+    (hm : ∀ x y, eqKnown K x y = true → eqKnown K' x y = true)
+    (x y : SmtTerm) (h : congB K x y = true) : congB K' x y = true := by
+  by_cases hx : ∃ f a, x = .Apply f a
+  · obtain ⟨f, a, rfl⟩ := hx
     simp only [congB, Bool.or_eq_true] at h ⊢
     rcases h with (hs | he) | hrec
     · exact Or.inl (Or.inl hs)
     · exact Or.inl (Or.inr (hm _ _ he))
     · right
-      cases y with
-      | Apply g b =>
+      by_cases hy : ∃ g b, y = .Apply g b
+      · obtain ⟨g, b, rfl⟩ := hy
         simp only [Bool.and_eq_true, Bool.or_eq_true] at hrec ⊢
-        exact ⟨hrec.1.imp id fun ⟨⟨hpf, hpg⟩, hfg⟩ => ⟨⟨hpf, hpg⟩, congB_mono hm hfg⟩,
-          congB_mono hm hrec.2⟩
-      | _ => cases hrec
-  | _ =>
-    simp only [congB, Bool.or_eq_true] at h ⊢
+        exact ⟨hrec.1.imp id fun ⟨⟨hpf, hpg⟩, hfg⟩ => ⟨⟨hpf, hpg⟩, congB_mono hm f g hfg⟩,
+          congB_mono hm a b hrec.2⟩
+      · have hny : ∀ g b, y ≠ .Apply g b := fun g b h' => hy ⟨g, b, h'⟩
+        split at hrec
+        · next g b => exact absurd rfl (hny g b)
+        · cases hrec
+  · have hnx : ∀ f a, x ≠ .Apply f a := fun f a h' => hx ⟨f, a, h'⟩
+    rw [congB_of_ne_apply K hnx, congB_of_ne_apply K' hnx] at h ⊢
+    simp only [Bool.or_eq_true] at h ⊢
     exact h.imp id (hm _ _)
 termination_by x
 
 theorem congB_append_left {K1 K2 : List (SmtTerm × Bool)} {x y : SmtTerm}
     (h : congB K1 x y = true) : congB (K1 ++ K2) x y = true :=
-  congB_mono (fun _ _ => eqKnown_append_left) h
+  congB_mono (fun _ _ => eqKnown_append_left) x y h
 
 theorem eqKnown_of_mem_consistent {K : List (SmtTerm × Bool)} {x y : SmtTerm}
     (hmem : (SmtTerm.eq x y, true) ∈ K)
@@ -337,6 +348,20 @@ theorem verify_imp_congEq_of_inConj (eqs : List Equation) {K : List (SmtTerm × 
     verify eqs K (.imp (__eo_to_smt p) (.eq (__eo_to_smt x) (__eo_to_smt y))) = true :=
   verify_imp_congEq eqs hp hxy hnor (congB_under_of_inConj hin hcons hn hr)
 
+private theorem forall₂_congB_of_inConj {K : List (SmtTerm × Bool)} {p : Term}
+    {as bs : List Term}
+    (hargs : List.Forall₂ (fun a b =>
+      inConj (Inox.Extend.mkEq a b) p = true ∧
+      (∀ q ∈ withUnits (lits (red K (__eo_to_smt p)) true ++ lits (__eo_to_smt p) true ++ K),
+        q.1 = .eq (__eo_to_smt a) (__eo_to_smt b) → q.2 = true) ∧
+      __smtx_typeof (__eo_to_smt a) ≠ .None ∧ __smtx_typeof (__eo_to_smt a) ≠ .RegLan) as bs) :
+    List.Forall₂
+      (fun a b => congB (withUnits (lits (red K (__eo_to_smt p)) true ++ lits (__eo_to_smt p) true ++ K)) a b = true)
+      (as.map __eo_to_smt) (bs.map __eo_to_smt) := by
+  induction hargs with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons (congB_under_of_inConj h.1 h.2.1 h.2.2.1 h.2.2.2) ih
+
 /-- `verify` accepts `(=> p (= (f as...) (f bs...)))` when each argument equality `(= a b)`
 appears as a conjunct of the non-`or` antecedent `p`. -/
 theorem verify_imp_congEq_apps_same_of_inConj (eqs : List Equation) {K : List (SmtTerm × Bool)}
@@ -351,11 +376,8 @@ theorem verify_imp_congEq_apps_same_of_inConj (eqs : List Equation) {K : List (S
         q.1 = .eq (__eo_to_smt a) (__eo_to_smt b) → q.2 = true) ∧
       __smtx_typeof (__eo_to_smt a) ≠ .None ∧ __smtx_typeof (__eo_to_smt a) ≠ .RegLan) as bs) :
     verify eqs K (.imp (__eo_to_smt p) (.eq ((as.map __eo_to_smt).foldl .Apply f)
-      ((bs.map __eo_to_smt).foldl .Apply f))) = true := by
-  refine verify_imp_congEq_apps_same eqs hp hxy hnor ?_
-  induction hargs with
-  | nil => exact .nil
-  | cons h _ ih => exact .cons (congB_under_of_inConj h.1 h.2.1 h.2.2.1 h.2.2.2) ih
+      ((bs.map __eo_to_smt).foldl .Apply f))) = true :=
+  verify_imp_congEq_apps_same eqs hp hxy hnor (forall₂_congB_of_inConj hargs)
 
 /-- `verify` accepts `(=> p (= (f as...) (g bs...)))` when `(= f g)` and every argument equality
 appear as conjuncts of the non-`or` antecedent `p`. -/
@@ -376,12 +398,9 @@ theorem verify_imp_congEq_apps_of_inConj (eqs : List Equation) {K : List (SmtTer
         q.1 = .eq (__eo_to_smt a) (__eo_to_smt b) → q.2 = true) ∧
       __smtx_typeof (__eo_to_smt a) ≠ .None ∧ __smtx_typeof (__eo_to_smt a) ≠ .RegLan) as bs) :
     verify eqs K (.imp (__eo_to_smt p) (.eq ((as.map __eo_to_smt).foldl .Apply (__eo_to_smt f))
-      ((bs.map __eo_to_smt).foldl .Apply (__eo_to_smt g)))) = true := by
-  refine verify_imp_congEq_apps_of eqs hp hxy hnor hf hg
-    (congB_under_of_inConj hfg_in hfg_cons hf_n hf_r) ?_
-  induction hargs with
-  | nil => exact .nil
-  | cons h _ ih => exact .cons (congB_under_of_inConj h.1 h.2.1 h.2.2.1 h.2.2.2) ih
+      ((bs.map __eo_to_smt).foldl .Apply (__eo_to_smt g)))) = true :=
+  verify_imp_congEq_apps_of eqs hp hxy hnor hf hg
+    (congB_under_of_inConj hfg_in hfg_cons hf_n hf_r) (forall₂_congB_of_inConj hargs)
 
 /-- `verify` accepts `(=> (or p1 p2) (= x y))` when `verifyUnder` accepts each disjunct. -/
 theorem verify_imp_congEq_or (eqs : List Equation) {K : List (SmtTerm × Bool)}

@@ -114,9 +114,11 @@ theorem clausesIT_cong_bool_both_true {r : TermSteps} {Rf : List Inox.Bridge.Ref
   have hu : unitFact C (.imp (__eo_to_smt b) (.eq (__eo_to_smt q1) (__eo_to_smt q2))) = true := by
     simp only [unitFact, hb, heq, decide_true, Bool.true_and]
     exact clash_of_mem h2R h2F
+  dsimp only [C] at hu
   refine Inox.Rules.clausesIT_of_base ?_
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, hu, Bool.true_or,
-    Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
+  rw [hu]
+  simp
 
 /-- `clausesIT` covers `(=> b (= q1 q2))` for two Boolean quantifier instances when unit
 propagation derives both `q1` and `q2` false under `b` and `(not (= q1 q2))`. -/
@@ -149,8 +151,10 @@ theorem clausesIT_cong_bool_both_false {r : TermSteps} {Rf : List Inox.Bridge.Re
   have hu : unitFact C (.imp (__eo_to_smt b) (.eq (__eo_to_smt q1) (__eo_to_smt q2))) = true := by
     simp only [unitFact, hb, heq, decide_true, Bool.true_and]
     exact clash_of_mem h2T h2R
+  dsimp only [C] at hu
   refine Inox.Rules.clausesIT_of_base ?_
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, hu, Bool.true_or,
-    Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
+  rw [hu]
+  simp
 
 end Inox.Rules.Coverage

@@ -303,7 +303,10 @@ theorem clausesIT_dispatchFailure_of_codeFail_called [ByResults]
   have hu : unitFact C (.imp (__eo_to_smt e) (__eo_to_smt (Term.Apply (.UOp .not) fails))) = true := by
     simp only [unitFact, he, hf, decide_true, Bool.true_and]
     exact clash_of_mem hntR hntF
+  dsimp only [C] at hu
   refine Inox.Rules.clausesIT_of_base ?_
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hu, Bool.true_or, Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp]
+  rw [hu]
+  simp
 
 end Inox.Rules.Coverage

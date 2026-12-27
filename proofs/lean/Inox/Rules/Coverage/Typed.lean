@@ -290,7 +290,7 @@ theorem StepChain.inConj_pre {r : TermSteps} {c : Term} :
       · have heq := beq_iff_eq.mp hm
         subst heq
         exact .andL h
-      · exact .andR (ih hm h)
+      · exact .andR (ih hm)
     | case2 b _ =>
       have heq := beq_iff_eq.mp hin
       subst heq
@@ -401,7 +401,8 @@ def mkAndAll (ts : List Term) : Term :=
     __eo_to_smt (mkAndAll ts) = (ts.map __eo_to_smt).foldr .and (.Boolean true)
   | [] => rfl
   | _ :: ts => by
-    simp only [mkAndAll, List.foldr_cons, eo_to_smt_mkAnd, List.map_cons, eo_to_smt_mkAndAll ts]
+    rw [mkAndAll, List.foldr_cons, eo_to_smt_mkAnd, List.map_cons, List.foldr_cons]
+    exact congrArg _ (eo_to_smt_mkAndAll ts)
 
 /-- `clausesIT` accepts `(=> b (= c true))` whenever `c` is equated by unit propagation to a
 `true`-terminated conjunction whose components are all derived under `b`. -/
@@ -436,10 +437,12 @@ theorem clausesIT_typed_of_eq_andAll {r : TermSteps} {Rf : List Inox.Bridge.Refi
   have hu : unitFact C (.imp (__eo_to_smt b) (.eq (__eo_to_smt c) (.Boolean true))) = true := by
     simp only [unitFact, hbool.1, hbool.2, decide_true, Bool.true_and]
     exact uDerives_foldr_and_clash hcl hsub' handF hts
+  dsimp only [C] at hu
   refine Inox.Rules.clausesIT_of_base ?_
   have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, htrue, hu,
-    Bool.true_or, Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, htrue]
+  rw [hu]
+  simp
 
 /-- `clausesIT` accepts `(=> b (= c true))` whenever `Step.define c true ∈ r.fresh` (base
 primitive or empty collection typing). -/
@@ -451,7 +454,8 @@ theorem clausesIT_typed_define_true {r : TermSteps} {Rf : List Inox.Bridge.Refin
       (Inox.Extend.mkImp b (Inox.Extend.mkEq c (.Boolean true))) = true :=
   clausesIT_typed_of_eq_andAll (ts := [])
     (.clause (by
-      simpa only [eo_to_smt_mkEq] using
+      have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
+      simpa only [eo_to_smt_mkEq, htrue, List.foldr_nil] using
         mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hs
           (φ := Inox.Extend.mkEq c (.Boolean true)) rfl))
     (fun _ ht => by cases ht) hc hbool
@@ -534,10 +538,12 @@ theorem clausesIT_typed_define_and2 {r : TermSteps} {Rf : List Inox.Bridge.Refin
   have hu : unitFact C (.imp (__eo_to_smt b) (.eq (__eo_to_smt c) (.Boolean true))) = true := by
     simp only [unitFact, hbool.1, hbool.2, decide_true, Bool.true_and]
     exact clash_of_mem (ht1.mem hcl hsub') (hf1.mem hcl hsub')
+  dsimp only [C] at hu
   refine Inox.Rules.clausesIT_of_base ?_
   have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, htrue, hu,
-    Bool.true_or, Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, htrue]
+  rw [hu]
+  simp
 
 /-- `clausesIT` accepts `(=> b (= c true))` for a guarded binary conjunctive typing definition
 `Step.defineGuarded c g (mkAnd t1 t2) ∈ r.fresh` where `g`, `t1`, and `t2` follow from `b` along
@@ -582,10 +588,12 @@ theorem clausesIT_typed_defineGuarded_and2 {r : TermSteps} {Rf : List Inox.Bridg
   have hu : unitFact C (.imp (__eo_to_smt b) (.eq (__eo_to_smt c) (.Boolean true))) = true := by
     simp only [unitFact, hbool.1, hbool.2, decide_true, Bool.true_and]
     exact clash_of_mem (ht1.mem hcl hsub') (hf1.mem hcl hsub')
+  dsimp only [C] at hu
   refine Inox.Rules.clausesIT_of_base ?_
   have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, htrue, hu,
-    Bool.true_or, Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, eo_to_smt_mkEq, htrue]
+  rw [hu]
+  simp
 
 /-- Guarded refined primitive typing: `Step.defineGuarded c g (mkAnd base pred) ∈ r.fresh`. -/
 theorem clausesIT_typed_refined {r : TermSteps} {Rf : List Inox.Bridge.Refinement}

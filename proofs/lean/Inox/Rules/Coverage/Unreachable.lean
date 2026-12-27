@@ -187,7 +187,8 @@ theorem clausesIT_unreachable_def_false {r : TermSteps} {Rf : List Inox.Bridge.R
     Inox.Rules.clausesIT r Rf typed X (mkImp b (.Apply (.UOp .not) fails)) = true := by
   have hd : SmtTerm.eq (__eo_to_smt fails) (.Boolean false) ∈
       Inox.Rules.clausesOfIT r Rf typed X := by
-    simpa only [eo_to_smt_mkEq] using
+    have hfalse : __eo_to_smt (Term.Boolean false) = .Boolean false := rfl
+    simpa only [eo_to_smt_mkEq, hfalse] using
       mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hdef
         (φ := Inox.Extend.mkEq fails (.Boolean false)) rfl
   have hfls : UDerives (Inox.Rules.clausesOfIT r Rf typed X)
