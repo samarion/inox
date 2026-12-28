@@ -205,7 +205,7 @@ theorem outside_mentions_refused (s e c : Sexp) (cs : List Sexp)
   have hs : Arguments.several ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
       "sets" none = .ok (c :: cs) := rfl
   simp only [hmk, bind, Except.bind, ruleClauses, ho, he, hs]
-  rw [if_pos hm]
+  rw [ite_eq_left hm]
   rfl
 
 end Inox.Rules.Coverage
