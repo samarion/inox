@@ -435,10 +435,10 @@ theorem clausesIT_dispatchFailure_of_guardedSubst_selAll {r : TermSteps}
     (hnb : substNB (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
       (__eo_to_smt (Inox.Extend.mkEq fa fb)) = true)
     (hchg : let φ' := substN (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
-        (__eo_to_smt (Inox.Extend.mkEq fa fb))
+        (__eo_to_smt (Inox.Extend.mkEq fa fb));
       selAll φ' ≠ φ')
     (hent : let φ' := substN (guardedBindings r.fresh e) ((guardedBindings r.fresh e).length + 1)
-        (__eo_to_smt (Inox.Extend.mkEq fa fb))
+        (__eo_to_smt (Inox.Extend.mkEq fa fb));
       entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
         (.imp (__eo_to_smt e) (selAll φ')) = true) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
@@ -448,8 +448,10 @@ theorem clausesIT_dispatchFailure_of_guardedSubst_selAll {r : TermSteps}
     | cons _ _ => rfl
   have hgs : guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
       (Inox.Extend.mkImp e (Inox.Extend.mkEq fa fb)) = true := by
+    dsimp only at hchg hent
     simp only [guardedSubst, Inox.Extend.mkImp, hne', Bool.not_false, he, hφ, decide_true, hnb,
-      Bool.true_and, hchg, hent, Bool.and_self, Bool.or_true]
+      Bool.true_and, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    exact .inr ⟨hchg, hent⟩
   exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hgs])
 
 /-- Combines a `codeFailClauses` lambda clause with arbitrary non-empty guards `notLam q u ++ A`

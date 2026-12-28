@@ -1058,7 +1058,7 @@ theorem axiomB_of_skolem_or {r : TermSteps} {σ : List (native_String × SmtType
         verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
           r.baseLits (.or p1 p2)) from rfl]
   rw [verifyUnder_match_ax]
-  simp only [hpt, hψt, decide_true, Bool.true_and, hv1, hv2, Bool.and_self]
+  simp only [hpt, hψt, decide_true, hv1, hv2, Bool.and_self]
 
 theorem axiomB_of_skolem_query_red {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
     {c k q ψ e φ : Term}

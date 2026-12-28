@@ -1460,7 +1460,7 @@ theorem valueTemplate_eq_cases_coveredITX {r : TermSteps} {Rf : List Inox.Bridge
     · exact verifyS_eqInstS hinst
     · have hredEq : red (under r.baseLits l)
           (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) =
-          .Boolean true := red_eq_of_eq (hu _ (List.mem_singleton_self _)) hred
+          .Boolean true := red_eq_same (hu _ (List.mem_singleton_self _)) hred
       rw [verifyS_eq]
       simp only [hredEq, decide_true, Bool.true_or]
     · exact verifyS_congEq (fun _ _ e => by cases e) (congEq_of_congB hcong)
@@ -1474,7 +1474,9 @@ theorem valueTemplate_eq_clausesIT_entailedBy {r : TermSteps} {Rf : List Inox.Br
     (hent : Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
       (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs))) = true) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)) = true :=
-  Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hent])
+  Inox.Rules.clausesIT_of_base (by
+    unfold Inox.Rules.clausesBaseIT
+    simp only [hent, Bool.true_or])
 
 /-- `clausesIT` accepts any `valueTemplate` equation `(=> b (= lhs rhs))` (including non-Boolean
 types) via `guardedSubst` once the definitions guarded by `b` are in place (or after `selAll`). -/
@@ -1486,7 +1488,7 @@ theorem valueTemplate_eq_clausesIT_guardedSubst {r : TermSteps} {Rf : List Inox.
     (hnb : substNB (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
       (__eo_to_smt (Inox.Extend.mkEq lhs rhs)) = true)
     (hent : let φ' := substN (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
-        (__eo_to_smt (Inox.Extend.mkEq lhs rhs))
+        (__eo_to_smt (Inox.Extend.mkEq lhs rhs));
       Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
         (.imp (__eo_to_smt b) φ') = true ∨
       (selAll φ' ≠ φ' ∧
@@ -1499,10 +1501,15 @@ theorem valueTemplate_eq_clausesIT_guardedSubst {r : TermSteps} {Rf : List Inox.
       cases h : guardedBindings r.fresh b with
       | nil => exact absurd h hne
       | cons _ _ => rfl
-    simp only [guardedSubst, Inox.Extend.mkImp, hne', Bool.not_false, hb, he, decide_true, hnb,
-      Bool.true_and, Bool.or_eq_true, decide_eq_true_eq]
+    dsimp only at hent
+    simp only [guardedSubst, Inox.Extend.mkImp]
+    rw [hne']
+    simp only [Bool.not_false, hb, he, decide_true, hnb, Bool.true_and,
+      Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
     exact hent
-  exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hgs])
+  exact Inox.Rules.clausesIT_of_base (by
+    unfold Inox.Rules.clausesBaseIT
+    simp only [hgs, Bool.true_or, Bool.or_true])
 
 /-- `clausesIT` accepts any `valueTemplate` equation `(=> b (= lhs rhs))` via `plainSubst`
 (unfolding non-Boolean local symbols from `valueBindings r.fresh`, and optionally `selAll`). -/
@@ -1515,7 +1522,7 @@ theorem valueTemplate_eq_clausesIT_plainSubst {r : TermSteps} {Rf : List Inox.Br
     (hnb : substNB (valueBindings r.fresh) 4
       (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs))) = true)
     (hent : let t' := substN (valueBindings r.fresh) 4
-        (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)))
+        (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)));
       Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits t' = true ∨
       (selAll t' ≠ t' ∧
         Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits (selAll t') = true)) :
@@ -1526,10 +1533,13 @@ theorem valueTemplate_eq_clausesIT_plainSubst {r : TermSteps} {Rf : List Inox.Br
       cases h : valueBindings r.fresh with
       | nil => exact absurd h hne
       | cons _ _ => rfl
-    simp only [plainSubst, hne', Bool.not_false, hchg, hnb, decide_true, Bool.true_and,
-      Bool.or_eq_true, decide_eq_true_eq]
-    exact hent
-  exact Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hps])
+    dsimp only at hent
+    simp only [plainSubst, hne', Bool.not_false, hnb, Bool.true_and, Bool.and_true,
+      Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨hchg, hent⟩
+  exact Inox.Rules.clausesIT_of_base (by
+    unfold Inox.Rules.clausesBaseIT
+    simp only [hps, Bool.true_or, Bool.or_true])
 
 /-! ### `QuotientPointTemplate`, `QuotientHalfTemplate`, and `QuotientTieTemplate` equivalences -/
 
@@ -1696,6 +1706,8 @@ theorem capture_decreases_entailedBy_clausesIT {r : TermSteps} {Rf : List Inox.B
     (hent : Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
       (__eo_to_smt (Inox.Extend.mkImp b d)) = true) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
-  Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hent])
+  Inox.Rules.clausesIT_of_base (by
+    unfold Inox.Rules.clausesBaseIT
+    simp only [hent, Bool.true_or])
 
 end Inox.Rules.Coverage
