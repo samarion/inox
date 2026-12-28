@@ -955,47 +955,54 @@ theorem logic_not_let (cs : List Constructor) (ss : List ADTSort) (Fs : List Fac
 
 /-! ### `Exact.factLit` -/
 
+/-- An expression that `Exact.litsOf` records directly as a literal fact (not a top-level
+`Not`, `And`, `Or`, or `Implies`). -/
+def IsFactAtom : Expr → Prop
+  | .Not _ | .And _ | .Or _ | .Implies _ _ => False
+  | _ => True
+
+private theorem litsOf_atom {n : Nat} {b : Bool} {t : Expr} (ht : IsFactAtom t) :
+    (b, t) ∈ Exact.litsOf (n + 1) b t := by
+  cases b <;> unfold Exact.litsOf <;> split <;> first | simp | simp [IsFactAtom] at ht
+
 theorem stepCheck_logic_of_factLit {Fs : List Fact} {t t' : Expr}
     (h : Exact.factLit Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨Exact.factLit, fun _ _ h => Exact.factLit_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem logic_factLit_mem {Fs : List Fact} {b : Bool} {t : Expr}
     (h : (b, t) ∈ Exact.factLits Fs) :
     stepCheck "logic" Fs t (.BooleanLiteral b) = true :=
   stepCheck_logic_of_factLit (List.any_eq_true.mpr ⟨(b, t), h, by simp [exprEq_self]⟩)
 
-theorem logic_factLit_holds {Fs : List Fact} {t : Expr} (h : .holds t ∈ Fs) :
-    stepCheck "logic" Fs t (.BooleanLiteral true) = true := by
-  refine logic_factLit_mem (List.mem_flatMap.mpr ⟨.holds t, h, ?_⟩)
-  unfold Exact.litsOf
-  split <;> simp
+theorem logic_factLit_holds {Fs : List Fact} {t : Expr} (h : .holds t ∈ Fs)
+    (ht : IsFactAtom t) :
+    stepCheck "logic" Fs t (.BooleanLiteral true) = true :=
+  logic_factLit_mem (List.mem_flatMap.mpr ⟨.holds t, h, litsOf_atom ht⟩)
 
-theorem logic_factLit_not_holds {Fs : List Fact} {t : Expr} (h : .holds (.Not t) ∈ Fs) :
-    stepCheck "logic" Fs t (.BooleanLiteral false) = true := by
-  refine logic_factLit_mem (List.mem_flatMap.mpr ⟨.holds (.Not t), h, ?_⟩)
-  simp only [Exact.litsOf]
-  split <;> simp
+theorem logic_factLit_not_holds {Fs : List Fact} {t : Expr} (h : .holds (.Not t) ∈ Fs)
+    (ht : IsFactAtom t) :
+    stepCheck "logic" Fs t (.BooleanLiteral false) = true :=
+  logic_factLit_mem (List.mem_flatMap.mpr ⟨.holds (.Not t), h, by
+    simpa [Exact.litsOf] using litsOf_atom (n := 98) (b := false) ht⟩)
 
-theorem logic_factLit_outer {Fs : List Fact} {t : Expr} (h : .outer t ∈ Fs) :
-    stepCheck "logic" Fs t (.BooleanLiteral true) = true := by
-  refine logic_factLit_mem (List.mem_flatMap.mpr ⟨.outer t, h, ?_⟩)
-  unfold Exact.litsOf
-  split <;> simp
+theorem logic_factLit_outer {Fs : List Fact} {t : Expr} (h : .outer t ∈ Fs)
+    (ht : IsFactAtom t) :
+    stepCheck "logic" Fs t (.BooleanLiteral true) = true :=
+  logic_factLit_mem (List.mem_flatMap.mpr ⟨.outer t, h, litsOf_atom ht⟩)
 
 theorem logic_factLit_and {Fs : List Fact} {es : List Expr} {t : Expr}
-    (h : .holds (.And es) ∈ Fs) (ht : t ∈ es) :
-    stepCheck "logic" Fs t (.BooleanLiteral true) = true := by
-  refine logic_factLit_mem (List.mem_flatMap.mpr ⟨.holds (.And es), h, ?_⟩)
-  simp only [Exact.litsOf]
-  exact List.mem_flatMap.mpr ⟨t, ht, by unfold Exact.litsOf; split <;> simp⟩
+    (h : .holds (.And es) ∈ Fs) (hmem : t ∈ es) (ht : IsFactAtom t) :
+    stepCheck "logic" Fs t (.BooleanLiteral true) = true :=
+  logic_factLit_mem (List.mem_flatMap.mpr ⟨.holds (.And es), h, by
+    simpa [Exact.litsOf] using List.mem_flatMap.mpr ⟨t, hmem, litsOf_atom (n := 98) (b := true) ht⟩⟩)
 
 /-! ### `LetsSame.letsSame` -/
 
 theorem stepCheck_logic_of_letsSame {Fs : List Fact} {t t' : Expr}
     (h : LetsSame.letsSame Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨LetsSame.letsSame, fun _ hA h => LetsSame.letsSame_refines hA h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem letsSame_self {Fs : List Fact} {x : Id} {v b u : Expr}
     (ha : LetsSame.apart (LetsSame.letBinds 100 (.Let x v b)) = true)
@@ -1003,31 +1010,36 @@ theorem letsSame_self {Fs : List Fact} {x : Id} {v b u : Expr}
     stepCheck "logic" Fs (.Let x v b) (.Let x v b) = true := by
   apply stepCheck_logic_of_letsSame
   simp only [LetsSame.letsSame, ha, hu, exprEq_self, Bool.true_and]
-  exact List.all_eq_true.mpr fun q hq => List.any_eq_true.mpr ⟨q, hq, exprEq_self q.2⟩
+  exact List.all_eq_true.mpr fun (q : Id × Expr) hq =>
+    List.any_eq_true.mpr ⟨q, hq, exprEq_self q.2⟩
 
 /-! ### `NotLet.notLetCheck` -/
 
 theorem stepCheck_logic_of_notLet {Fs : List Fact} {t t' : Expr}
     (h : NotLet.notLetCheck Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨NotLet.notLetCheck, fun _ _ h => NotLet.notLetCheck_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem stepCheck_not_let_one {Fs : List Fact} {x : Id} {v b b' : Expr}
     (h : logicCheck [] (.Not b) b' = true) :
-    stepCheck "logic" Fs (.Not (.Let x v b)) (.Let x v b') = true :=
-  stepCheck_logic_of_notLet (by simp [NotLet.notLetCheck, NotLet.notLet, exprEq_self, h])
+    stepCheck "logic" Fs (.Not (.Let x v b)) (.Let x v b') = true := by
+  apply stepCheck_logic_of_notLet
+  unfold NotLet.notLetCheck
+  simp [NotLet.notLet, exprEq_self, h]
 
 theorem stepCheck_not_let_step {Fs : List Fact} {x : Id} {v b b' : Expr}
     (h : NotLet.notLet 99 (.Not b) b' = true) :
-    stepCheck "logic" Fs (.Not (.Let x v b)) (.Let x v b') = true :=
-  stepCheck_logic_of_notLet (by simp [NotLet.notLetCheck, NotLet.notLet, exprEq_self, h])
+    stepCheck "logic" Fs (.Not (.Let x v b)) (.Let x v b') = true := by
+  apply stepCheck_logic_of_notLet
+  unfold NotLet.notLetCheck
+  simp [NotLet.notLet, exprEq_self, h]
 
 /-! ### `LetIte.letIte` -/
 
 theorem stepCheck_logic_of_letIte {Fs : List Fact} {t t' : Expr}
     (h : LetIte.letIte Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨LetIte.letIte, fun _ hA h => LetIte.letIte_refines hA h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem stepCheck_let_ite {Fs : List Fact} {x : Id} {c a b a2 b2 : Expr}
     (hx : occurs_free x c = false) :
@@ -1040,7 +1052,7 @@ theorem stepCheck_let_ite {Fs : List Fact} {x : Id} {c a b a2 b2 : Expr}
 theorem stepCheck_logic_of_litIte {Fs : List Fact} {t t' : Expr}
     (h : Logic.litIte Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨Logic.litIte, fun _ _ h => Logic.litIte_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem logic_lit_ite_true (Fs : List Fact) (a b : Expr) :
     stepCheck "logic" Fs (.IfExpr (.BooleanLiteral true) a b) a = true :=
@@ -1053,7 +1065,7 @@ theorem logic_lit_ite_false (Fs : List Fact) (a b : Expr) :
 theorem stepCheck_logic_of_trueAssume {Fs : List Fact} {t t' : Expr}
     (h : Logic.trueAssume Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨Logic.trueAssume, fun _ _ h => Logic.trueAssume_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem logic_true_assume (Fs : List Fact) (b : Expr) :
     stepCheck "logic" Fs (.Assume (.BooleanLiteral true) b) b = true :=
@@ -1062,7 +1074,7 @@ theorem logic_true_assume (Fs : List Fact) (b : Expr) :
 theorem stepCheck_logic_of_boolId {Fs : List Fact} {t t' : Expr}
     (h : Logic.boolId Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨Logic.boolId, fun _ _ h => Logic.boolId_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem logic_boolId_not_not (Fs : List Fact) (x : Expr) :
     stepCheck "logic" Fs (.Not (.Not x)) x = true :=
@@ -1135,7 +1147,7 @@ theorem logic_boolId_or_singleton (Fs : List Fact) (x : Expr) :
 theorem stepCheck_logic_of_andOrCheck {Fs : List Fact} {t t' : Expr}
     (h : Logic.andOrCheck Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 theorem logic_andOr_and_false {Fs : List Fact} {es : List Expr}
     (h : Logic.hasAndFalseL es = true) :
@@ -1152,25 +1164,29 @@ theorem logic_andOr_or_true {Fs : List Fact} {es : List Expr}
 theorem stepCheck_logic_of_sameSums {Fs : List Fact} {t t' : Expr}
     (h : Assoc.sameSums Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
   stepCheck_of (c := ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩)
-    (by simp [table, List.lookup]) h
+    (by simp [table]) h
 
 private theorem addR_assoc (a b c : Expr) :
     Assoc.addR (Assoc.addR a b) c = Assoc.addR a (Assoc.addR b c) := by
-  induction a generalizing b c with
-  | Plus x y ihx ihy =>
-    simp only [Assoc.addR]
-    rw [ihx (Assoc.addR y b) c, ihy b c]
-  | _ =>
-    simp only [Assoc.addR]
+  cases a with
+  | Plus x y =>
+    have ih1 := addR_assoc x (Assoc.addR y b) c
+    have ih2 := addR_assoc y b c
+    change Assoc.addR (Assoc.addR x (Assoc.addR y b)) c = Assoc.addR x (Assoc.addR y (Assoc.addR b c))
+    rw [ih1, ih2]
+  | _ => rfl
+termination_by sizeOf a
 
 private theorem mulR_assoc (a b c : Expr) :
     Assoc.mulR (Assoc.mulR a b) c = Assoc.mulR a (Assoc.mulR b c) := by
-  induction a generalizing b c with
-  | Times x y ihx ihy =>
-    simp only [Assoc.mulR]
-    rw [ihx (Assoc.mulR y b) c, ihy b c]
-  | _ =>
-    simp only [Assoc.mulR]
+  cases a with
+  | Times x y =>
+    have ih1 := mulR_assoc x (Assoc.mulR y b) c
+    have ih2 := mulR_assoc y b c
+    change Assoc.mulR (Assoc.mulR x (Assoc.mulR y b)) c = Assoc.mulR x (Assoc.mulR y (Assoc.mulR b c))
+    rw [ih1, ih2]
+  | _ => rfl
+termination_by sizeOf a
 
 theorem logic_sameSums_plus_assoc (Fs : List Fact) {a b c : Expr}
     (ha : Assoc.sumNorm 998 a = Assoc.sumNorm 999 a)
@@ -1178,8 +1194,15 @@ theorem logic_sameSums_plus_assoc (Fs : List Fact) {a b c : Expr}
     (hc : Assoc.sumNorm 998 c = Assoc.sumNorm 999 c) :
     stepCheck "logic" Fs (.Plus (.Plus a b) c) (.Plus a (.Plus b c)) = true := by
   apply stepCheck_logic_of_sameSums
+  unfold Assoc.sameSums
+  dsimp only
   have hu : unlet 100 (.Plus (.Plus a b) c) = .Plus (.Plus a b) c := rfl
-  simp only [Assoc.sameSums, hu, Assoc.sumNorm, ha, hb, hc, addR_assoc, exprEq_self, Bool.true_or]
+  rw [hu]
+  change (exprEq 1000
+      (Assoc.addR (Assoc.addR (Assoc.sumNorm 998 a) (Assoc.sumNorm 998 b)) (Assoc.sumNorm 999 c))
+      (Assoc.addR (Assoc.sumNorm 999 a) (Assoc.addR (Assoc.sumNorm 998 b) (Assoc.sumNorm 998 c))) ||
+    _) = true
+  rw [ha, hb, hc, addR_assoc, exprEq_self, Bool.true_or]
 
 theorem logic_sameSums_times_assoc (Fs : List Fact) {a b c : Expr}
     (ha : Assoc.sumNorm 998 a = Assoc.sumNorm 999 a)
@@ -1187,8 +1210,15 @@ theorem logic_sameSums_times_assoc (Fs : List Fact) {a b c : Expr}
     (hc : Assoc.sumNorm 998 c = Assoc.sumNorm 999 c) :
     stepCheck "logic" Fs (.Times (.Times a b) c) (.Times a (.Times b c)) = true := by
   apply stepCheck_logic_of_sameSums
+  unfold Assoc.sameSums
+  dsimp only
   have hu : unlet 100 (.Times (.Times a b) c) = .Times (.Times a b) c := rfl
-  simp only [Assoc.sameSums, hu, Assoc.sumNorm, ha, hb, hc, mulR_assoc, exprEq_self, Bool.true_or]
+  rw [hu]
+  change (exprEq 1000
+      (Assoc.mulR (Assoc.mulR (Assoc.sumNorm 998 a) (Assoc.sumNorm 998 b)) (Assoc.sumNorm 999 c))
+      (Assoc.mulR (Assoc.sumNorm 999 a) (Assoc.mulR (Assoc.sumNorm 998 b) (Assoc.sumNorm 998 c))) ||
+    _) = true
+  rw [ha, hb, hc, mulR_assoc, exprEq_self, Bool.true_or]
 
 theorem logic_sameSums_unlet {Fs : List Fact} {t t' : Expr}
     (h : Assoc.sumNorm 1000 (unlet 100 t) = Assoc.sumNorm 1000 t') :

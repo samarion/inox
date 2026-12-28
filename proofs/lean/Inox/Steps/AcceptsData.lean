@@ -150,8 +150,8 @@ theorem chain_trans {Fs : List Fact} : ∀ {n m : Nat} {x y : Id} {v : Expr},
   | _, m, _, _, _, .last hb, h2 => by
     rw [show 1 + m = m + 1 by omega]
     exact .var hb h2
-  | _, m, _, _, _, .var hb h1, h2 => by
-    rw [show _ + 1 + m = _ + m + 1 by omega]
+  | n + 1, m, _, _, _, .var hb h1, h2 => by
+    rw [show n + 1 + m = (n + m) + 1 by omega]
     exact .var hb (chain_trans h1 h2)
 
 theorem chainTo_iff {Fs : List Fact} : ∀ {n : Nat} {x : Id} {v : Expr},
@@ -238,34 +238,69 @@ def IsPolyAtom : Expr → Prop
 
 private theorem atoms_of_atom {a : Expr} (ha : IsPolyAtom a) : Poly.atoms a = [a] := by
   unfold Poly.atoms
-  split <;> first | rfl | exact absurd trivial ha | simp [IsPolyAtom] at ha
+  split <;> first | rfl | simp [IsPolyAtom] at ha
 
 private theorem polyOf_of_atom (as : List Expr) {a : Expr} (ha : IsPolyAtom a) :
     Poly.polyOf as a = [([as.findIdx fun x => exprEq 1000 x a], 1)] := by
   unfold Poly.polyOf
-  split <;> first | rfl | exact absurd trivial ha | simp [IsPolyAtom] at ha
+  split <;> first | rfl | simp [IsPolyAtom] at ha
 
 private theorem monos_of_atom {a : Expr} (ha : IsPolyAtom a) : Poly.monos a = 1 := by
   unfold Poly.monos
-  split <;> first | rfl | exact absurd trivial ha | simp [IsPolyAtom] at ha
+  split <;> first | rfl | simp [IsPolyAtom] at ha
 
 private theorem intPart_of_atom {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     Poly.intPart Fs a = Arith.intShaped Fs a := by
   unfold Poly.intPart
-  split <;> first | rfl | exact absurd trivial ha | simp [IsPolyAtom] at ha
+  split <;> first | rfl | simp [IsPolyAtom] at ha
 
-private theorem findIdx_eq (a : Expr) (as : List Expr) :
-    (a :: as).findIdx (fun x => exprEq 1000 x a) = 0 := by
-  rw [List.findIdx_cons]
-  simp [exprEq_self]
+private theorem mergeSort_nat_pairwise (xs : List Nat) :
+    (xs.mergeSort (· ≤ ·)).Pairwise (· ≤ ·) := by
+  have := List.pairwise_mergeSort (le := fun a b : Nat => decide (a ≤ b))
+    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
+    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; omega) xs
+  simpa using this
 
-private theorem findIdx_ne {a b : Expr} (as : List Expr) (h : a ≠ b) :
-    (a :: as).findIdx (fun x => exprEq 1000 x b) =
-      as.findIdx (fun x => exprEq 1000 x b) + 1 := by
-  have hne : exprEq 1000 a b = false :=
-    Bool.eq_false_iff.mpr fun he => h (exprEq_eq _ _ _ he)
-  rw [List.findIdx_cons]
-  simp [hne]
+private theorem mergeSort_nat_eq_of_perm {xs ys : List Nat} (h : xs.Perm ys) :
+    xs.mergeSort (· ≤ ·) = ys.mergeSort (· ≤ ·) :=
+  List.Perm.eq_of_pairwise (fun _ _ _ _ h1 h2 => Nat.le_antisymm h1 h2)
+    (mergeSort_nat_pairwise xs) (mergeSort_nat_pairwise ys)
+    (((List.mergeSort_perm xs _).trans h).trans (List.mergeSort_perm ys _).symm)
+
+private theorem isZero_pair (m : List Nat) (c : Int) :
+    Poly.isZero [(m, c), (m, -c)] = true := by
+  simp [Poly.isZero, Poly.addMono]
+
+private theorem isZero_two (m n : List Nat) (c d : Int) :
+    Poly.isZero [(m, c), (n, d), (m, -c), (n, -d)] = true := by
+  by_cases h : m = n
+  · subst h
+    simp only [Poly.isZero, Poly.addMono, List.foldr_cons, List.foldr_nil, beq_self_eq_true,
+      ↓reduceIte, List.all_cons, List.all_nil, Bool.and_true, beq_iff_eq]
+    omega
+  · simp [Poly.isZero, Poly.addMono, h]
+
+private theorem isZero_two_swap (m n : List Nat) (c d : Int) :
+    Poly.isZero [(m, c), (n, d), (n, -d), (m, -c)] = true := by
+  by_cases h : m = n
+  · subst h
+    simp only [Poly.isZero, Poly.addMono, List.foldr_cons, List.foldr_nil, beq_self_eq_true,
+      ↓reduceIte, List.all_cons, List.all_nil, Bool.and_true, beq_iff_eq]
+    omega
+  · simp [Poly.isZero, Poly.addMono, Ne.symm h]
+
+private theorem isZero_three (m n p : List Nat) :
+    Poly.isZero [(m, 1), (n, 1), (p, 1), (m, -1), (n, -1), (p, -1)] = true := by
+  by_cases h1 : m = n
+  · subst h1
+    by_cases h2 : m = p
+    · subst h2; simp [Poly.isZero, Poly.addMono]
+    · simp [Poly.isZero, Poly.addMono, h2]
+  · by_cases h2 : m = p
+    · subst h2; simp [Poly.isZero, Poly.addMono, Ne.symm h1]
+    · by_cases h3 : n = p
+      · subst h3; simp [Poly.isZero, Poly.addMono, h1]
+      · simp [Poly.isZero, Poly.addMono, h1, h2, h3]
 
 /-- Helper for `Poly.polyCheck` on concrete 1-, 2-, and 3-atom identities. -/
 private theorem poly_step {Fs : List Fact} {t t' : Expr} (h : Poly.polyCheck Fs t t' = true) :
@@ -280,10 +315,9 @@ theorem poly_plus_comm {Fs : List Fact} {a b : Expr}
     atoms_of_atom ha, atoms_of_atom hb, monos_of_atom ha, monos_of_atom hb,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb,
     hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b
-  · subst hab; simp only [findIdx_eq]; decide
-  · simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ (Ne.symm hab)]; decide
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.scale, List.map_cons, List.map_nil, mul_one]
+  exact isZero_two_swap _ _ 1 1
 
 theorem poly_times_comm {Fs : List Fact} {a b : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hi : Arith.intShaped Fs a = true) :
@@ -292,11 +326,12 @@ theorem poly_times_comm {Fs : List Fact} {a b : Expr}
   simp only [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, atoms_of_atom hb, monos_of_atom ha, monos_of_atom hb,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b
-  · subst hab; simp only [findIdx_eq]; decide
-  · simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ (Ne.symm hab)]; decide
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one]
+  rw [mergeSort_nat_eq_of_perm (List.Perm.swap _ _ [])]
+  exact isZero_pair _ 1
 
 theorem poly_plus_assoc_l {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -308,14 +343,9 @@ theorem poly_plus_assoc_l {Fs : List Fact} {a b c : Expr}
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
     hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (simp only [hab, hac, hbc, findIdx_eq, findIdx_ne]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.scale, List.map_cons, List.map_nil, mul_one]
+  exact isZero_three _ _ _
 
 theorem poly_plus_assoc_r {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -327,13 +357,9 @@ theorem poly_plus_assoc_r {Fs : List Fact} {a b c : Expr}
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
     hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.scale, List.map_cons, List.map_nil, mul_one]
+  exact isZero_three _ _ _
 
 theorem poly_times_assoc_l {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -344,14 +370,18 @@ theorem poly_times_assoc_l {Fs : List Fact} {a b c : Expr}
     atoms_of_atom ha, atoms_of_atom hb, atoms_of_atom hc,
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one]
+  have hp : ∀ i j k : Nat,
+      (([i, j].mergeSort (· ≤ ·) ++ [k]).mergeSort (· ≤ ·)) =
+        ((i :: [j, k].mergeSort (· ≤ ·)).mergeSort (· ≤ ·)) := fun i j k =>
+    mergeSort_nat_eq_of_perm
+      (((List.mergeSort_perm [i, j] _).append_right [k]).trans
+        (List.Perm.cons i (List.mergeSort_perm [j, k] _)).symm)
+  rw [hp]
+  exact isZero_pair _ 1
 
 theorem poly_times_assoc_r {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -362,14 +392,18 @@ theorem poly_times_assoc_r {Fs : List Fact} {a b c : Expr}
     atoms_of_atom ha, atoms_of_atom hb, atoms_of_atom hc,
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one]
+  have hp : ∀ i j k : Nat,
+      ((i :: [j, k].mergeSort (· ≤ ·)).mergeSort (· ≤ ·)) =
+        (([i, j].mergeSort (· ≤ ·) ++ [k]).mergeSort (· ≤ ·)) := fun i j k =>
+    mergeSort_nat_eq_of_perm
+      ((List.Perm.cons i (List.mergeSort_perm [j, k] _)).trans
+        ((List.mergeSort_perm [i, j] _).append_right [k]).symm)
+  rw [hp]
+  exact isZero_pair _ 1
 
 theorem poly_distrib_left {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -380,14 +414,11 @@ theorem poly_distrib_left {Fs : List Fact} {a b c : Expr}
     atoms_of_atom ha, atoms_of_atom hb, atoms_of_atom hc,
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one]
+  exact isZero_two _ _ 1 1
 
 theorem poly_distrib_right {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -398,14 +429,11 @@ theorem poly_distrib_right {Fs : List Fact} {a b c : Expr}
     atoms_of_atom ha, atoms_of_atom hb, atoms_of_atom hc,
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one]
+  exact isZero_two _ _ 1 1
 
 theorem poly_distrib_sub_left {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -416,14 +444,11 @@ theorem poly_distrib_sub_left {Fs : List Fact} {a b c : Expr}
     atoms_of_atom ha, atoms_of_atom hb, atoms_of_atom hc,
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one, Int.mul_neg, neg_neg]
+  exact isZero_two _ _ 1 (-1)
 
 theorem poly_distrib_sub_right {Fs : List Fact} {a b c : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hc : IsPolyAtom c)
@@ -434,14 +459,11 @@ theorem poly_distrib_sub_right {Fs : List Fact} {a b c : Expr}
     atoms_of_atom ha, atoms_of_atom hb, atoms_of_atom hc,
     monos_of_atom ha, monos_of_atom hb, monos_of_atom hc,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb, polyOf_of_atom _ hc,
-    hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b <;> by_cases hac : a = c <;> by_cases hbc : b = c
-  all_goals first
-    | (subst_vars; simp only [findIdx_eq]; decide)
-    | (simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ hac, findIdx_ne _ hbc,
-         findIdx_ne _ (Ne.symm hab), findIdx_ne _ (Ne.symm hac), findIdx_ne _ (Ne.symm hbc)]; decide)
-    | (subst_vars; simp only [findIdx_eq, findIdx_ne _ (by assumption)]; decide)
+    hi, exprEq_self, List.cons_append, List.nil_append, List.append_nil, List.all_cons, List.all_nil,
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.mul, Poly.scale, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
+    mul_one, Int.mul_neg, neg_neg]
+  exact isZero_two _ _ 1 (-1)
 
 theorem poly_neg_plus {Fs : List Fact} {a b : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hi : Arith.intShaped Fs a = true) :
@@ -451,10 +473,9 @@ theorem poly_neg_plus {Fs : List Fact} {a b : Expr}
     atoms_of_atom ha, atoms_of_atom hb, monos_of_atom ha, monos_of_atom hb,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb,
     hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b
-  · subst hab; simp only [findIdx_eq]; decide
-  · simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ (Ne.symm hab)]; decide
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.scale, List.map_cons, List.map_nil, mul_one, Int.mul_neg, neg_neg]
+  exact isZero_two _ _ (-1) (-1)
 
 theorem poly_neg_minus {Fs : List Fact} {a b : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hi : Arith.intShaped Fs a = true) :
@@ -464,10 +485,9 @@ theorem poly_neg_minus {Fs : List Fact} {a b : Expr}
     atoms_of_atom ha, atoms_of_atom hb, monos_of_atom ha, monos_of_atom hb,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb,
     hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b
-  · subst hab; simp only [findIdx_eq]; decide
-  · simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ (Ne.symm hab)]; decide
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.scale, List.map_cons, List.map_nil, mul_one, Int.mul_neg, neg_neg]
+  exact isZero_two_swap _ _ (-1) 1
 
 theorem poly_sub_eq_plus_neg {Fs : List Fact} {a b : Expr}
     (ha : IsPolyAtom a) (hb : IsPolyAtom b) (hi : Arith.intShaped Fs a = true) :
@@ -477,10 +497,9 @@ theorem poly_sub_eq_plus_neg {Fs : List Fact} {a b : Expr}
     atoms_of_atom ha, atoms_of_atom hb, monos_of_atom ha, monos_of_atom hb,
     intPart_of_atom ha, polyOf_of_atom _ ha, polyOf_of_atom _ hb,
     hi, exprEq_self, List.cons_append, List.nil_append, List.all_cons, List.all_nil,
-    List.any_cons, List.any_nil, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and]
-  by_cases hab : a = b
-  · subst hab; simp only [findIdx_eq]; decide
-  · simp only [findIdx_eq, findIdx_ne _ hab, findIdx_ne _ (Ne.symm hab)]; decide
+    List.any_cons, Bool.true_or, Bool.or_true, Bool.and_true, Bool.true_and,
+    Poly.scale, List.map_cons, List.map_nil, mul_one, Int.mul_neg, neg_neg]
+  exact isZero_two _ _ 1 (-1)
 
 theorem poly_double_add {Fs : List Fact} {a : Expr}
     (ha : IsPolyAtom a) (hi : Arith.intShaped Fs a = true) :
@@ -488,49 +507,49 @@ theorem poly_double_add {Fs : List Fact} {a : Expr}
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, intPart_of_atom ha, polyOf_of_atom _ ha,
-    hi, exprEq_self, findIdx_eq, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
+    hi, exprEq_self, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_plus_zero_r {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     stepCheck "arith" Fs (.Plus a (.IntegerLiteral 0)) a = true := by
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, polyOf_of_atom _ ha,
-    Arith.intShaped, exprEq_self, findIdx_eq, Poly.scale, Poly.isZero, Poly.addMono]
+    Arith.intShaped, exprEq_self, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_plus_zero_l {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     stepCheck "arith" Fs (.Plus (.IntegerLiteral 0) a) a = true := by
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, polyOf_of_atom _ ha,
-    Arith.intShaped, exprEq_self, findIdx_eq, Poly.scale, Poly.isZero, Poly.addMono]
+    Arith.intShaped, exprEq_self, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_times_one_r {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     stepCheck "arith" Fs (.Times a (.IntegerLiteral 1)) a = true := by
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, polyOf_of_atom _ ha,
-    Arith.intShaped, exprEq_self, findIdx_eq, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
+    Arith.intShaped, exprEq_self, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_times_one_l {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     stepCheck "arith" Fs (.Times (.IntegerLiteral 1) a) a = true := by
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, polyOf_of_atom _ ha,
-    Arith.intShaped, exprEq_self, findIdx_eq, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
+    Arith.intShaped, exprEq_self, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_times_zero_r {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     stepCheck "arith" Fs (.Times a (.IntegerLiteral 0)) (.IntegerLiteral 0) = true := by
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, polyOf_of_atom _ ha,
-    Arith.intShaped, findIdx_eq, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
+    Arith.intShaped, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_times_zero_l {Fs : List Fact} {a : Expr} (ha : IsPolyAtom a) :
     stepCheck "arith" Fs (.Times (.IntegerLiteral 0) a) (.IntegerLiteral 0) = true := by
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, polyOf_of_atom _ ha,
-    Arith.intShaped, findIdx_eq, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
+    Arith.intShaped, Poly.mul, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_minus_self {Fs : List Fact} {a : Expr}
     (ha : IsPolyAtom a) (hi : Arith.intShaped Fs a = true) :
@@ -538,7 +557,7 @@ theorem poly_minus_self {Fs : List Fact} {a : Expr}
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, intPart_of_atom ha, polyOf_of_atom _ ha,
-    hi, findIdx_eq, Poly.scale, Poly.isZero, Poly.addMono]
+    hi, Poly.scale, Poly.isZero, Poly.addMono]
 
 theorem poly_uminus_uminus {Fs : List Fact} {a : Expr}
     (ha : IsPolyAtom a) (hi : Arith.intShaped Fs a = true) :
@@ -546,6 +565,6 @@ theorem poly_uminus_uminus {Fs : List Fact} {a : Expr}
   apply poly_step
   simp [Poly.polyCheck, Poly.atoms, Poly.monos, Poly.intPart, Poly.polyOf,
     atoms_of_atom ha, monos_of_atom ha, intPart_of_atom ha, polyOf_of_atom _ ha,
-    hi, exprEq_self, findIdx_eq, Poly.scale, Poly.isZero, Poly.addMono]
+    hi, exprEq_self, Poly.scale, Poly.isZero, Poly.addMono]
 
 end Inox.Steps.AcceptsData

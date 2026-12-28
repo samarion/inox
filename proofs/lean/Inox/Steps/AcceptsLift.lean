@@ -154,7 +154,7 @@ theorem lift_assumptions_bare_one_gen (Fs : List Fact) (ps : List Param) (q b : 
   have hc : liftAsmBare Fs (.Forall ps (.Assume q b)) (.Assume q (.Forall ps b)) = true := by
     unfold liftAsmBare
     apply Bool.or_eq_true_iff.mpr; right
-    simp only [LiftAsm.peel, exprEq_self, freeOf_bool hf, hin, Bool.and_self]
+    simp only [LiftAsm.peel, Option.map_some, exprEq_self, freeOf_bool hf, hin, Bool.and_self]
   rw [truthCheck_liftAssumptions]; simp [hc]
 
 /-! ## Generalized `propOuterCheck` helpers and uncovered `liftPropAsm` arms -/
@@ -436,6 +436,7 @@ theorem lift_forall_chain_prop_one_gen (Fs : List Fact) (pss : List (List Param)
   have hc : liftForallChain Fs (forallChain pss (pAsmChain [(fl, q)] b))
       (.PropAssume q (forallChain pss b)) = true := by
     unfold liftForallChain
+    dsimp only
     rw [hm]
     dsimp only
     apply Bool.or_eq_true_iff.mpr; right
@@ -462,6 +463,7 @@ theorem lift_forall_chain_prop_many_gen (Fs : List Fact) (pss : List (List Param
   have hc : liftForallChain Fs (forallChain pss (pAsmChain pqs b))
       (.PropAssume (.PropAnd (pqs.map Prod.snd)) (forallChain pss b)) = true := by
     unfold liftForallChain
+    dsimp only
     rw [hm]
     dsimp only
     apply Bool.or_eq_true_iff.mpr; left
@@ -490,6 +492,7 @@ theorem lift_forall_chain_prop_lifts_gen (Fs : List Fact) (pss : List (List Para
   have hc : liftForallChain Fs (forallChain pss (pAsmChain pqs b))
       (.PropAssume (.PropAnd (propLifts [] pqs)) (forallChain pss b)) = true := by
     unfold liftForallChain
+    dsimp only
     rw [hm]
     dsimp only
     apply Bool.or_eq_true_iff.mpr; left
@@ -511,6 +514,7 @@ theorem lift_forall_chain_bool_one_gen (Fs : List Fact) (pss : List (List Param)
   have hc : liftForallChain Fs (forallChain pss (asmChain [q] b))
       (.Assume q (forallChain pss b)) = true := by
     unfold liftForallChain
+    dsimp only
     rw [hm]
     dsimp only
     apply Bool.or_eq_true_iff.mpr; right
@@ -537,6 +541,7 @@ theorem lift_forall_chain_bool_and_gen (Fs : List Fact) (pss : List (List Param)
   have hc : liftForallChain Fs (forallChain pss (asmChain qs b))
       (.Assume (.And qs) (forallChain pss b)) = true := by
     unfold liftForallChain
+    dsimp only
     rw [hm]
     dsimp only
     apply Bool.or_eq_true_iff.mpr; left
@@ -564,6 +569,7 @@ theorem lift_forall_chain_bool_lifts_gen (Fs : List Fact) (pss : List (List Para
   have hc : liftForallChain Fs (forallChain pss (asmChain qs b))
       (.Assume (.And (lifts [] qs)) (forallChain pss b)) = true := by
     unfold liftForallChain
+    dsimp only
     rw [hm]
     dsimp only
     apply Bool.or_eq_true_iff.mpr; left
