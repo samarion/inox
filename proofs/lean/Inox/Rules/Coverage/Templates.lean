@@ -1487,13 +1487,18 @@ theorem valueTemplate_eq_clausesIT_guardedSubst {r : TermSteps} {Rf : List Inox.
     (he : __smtx_typeof (__eo_to_smt (Inox.Extend.mkEq lhs rhs)) = .Bool)
     (hnb : substNB (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
       (__eo_to_smt (Inox.Extend.mkEq lhs rhs)) = true)
-    (hent : let φ' := substN (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
-        (__eo_to_smt (Inox.Extend.mkEq lhs rhs));
-      Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
-        (.imp (__eo_to_smt b) φ') = true ∨
-      (selAll φ' ≠ φ' ∧
+    (hent : Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+        (.imp (__eo_to_smt b)
+          (substN (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
+            (__eo_to_smt (Inox.Extend.mkEq lhs rhs)))) = true ∨
+      (selAll (substN (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
+          (__eo_to_smt (Inox.Extend.mkEq lhs rhs))) ≠
+        substN (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
+          (__eo_to_smt (Inox.Extend.mkEq lhs rhs)) ∧
         Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
-          (.imp (__eo_to_smt b) (selAll φ')) = true)) :
+          (.imp (__eo_to_smt b)
+            (selAll (substN (guardedBindings r.fresh b) ((guardedBindings r.fresh b).length + 1)
+              (__eo_to_smt (Inox.Extend.mkEq lhs rhs))))) = true)) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)) = true := by
   have hgs : guardedSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
       (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)) = true := by
@@ -1501,7 +1506,6 @@ theorem valueTemplate_eq_clausesIT_guardedSubst {r : TermSteps} {Rf : List Inox.
       cases h : guardedBindings r.fresh b with
       | nil => exact absurd h hne
       | cons _ _ => rfl
-    dsimp only at hent
     simp only [guardedSubst, Inox.Extend.mkImp]
     rw [hne']
     simp only [Bool.not_false, hb, he, decide_true, hnb, Bool.true_and,
@@ -1521,11 +1525,16 @@ theorem valueTemplate_eq_clausesIT_plainSubst {r : TermSteps} {Rf : List Inox.Br
       __eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)))
     (hnb : substNB (valueBindings r.fresh) 4
       (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs))) = true)
-    (hent : let t' := substN (valueBindings r.fresh) 4
-        (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)));
-      Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits t' = true ∨
-      (selAll t' ≠ t' ∧
-        Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits (selAll t') = true)) :
+    (hent : Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+        (substN (valueBindings r.fresh) 4
+          (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)))) = true ∨
+      (selAll (substN (valueBindings r.fresh) 4
+          (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)))) ≠
+        substN (valueBindings r.fresh) 4
+          (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs))) ∧
+        Inox.entailedBy [] (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
+          (selAll (substN (valueBindings r.fresh) 4
+            (__eo_to_smt (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs))))) = true)) :
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)) = true := by
   have hps : plainSubst r.fresh (Inox.Rules.clausesOfIT r Rf typed X) r.baseLits
       (Inox.Extend.mkImp b (Inox.Extend.mkEq lhs rhs)) = true := by
@@ -1533,7 +1542,6 @@ theorem valueTemplate_eq_clausesIT_plainSubst {r : TermSteps} {Rf : List Inox.Br
       cases h : valueBindings r.fresh with
       | nil => exact absurd h hne
       | cons _ _ => rfl
-    dsimp only at hent
     simp only [plainSubst, hne', Bool.not_false, hnb, Bool.true_and, Bool.and_true,
       Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨hchg, hent⟩
