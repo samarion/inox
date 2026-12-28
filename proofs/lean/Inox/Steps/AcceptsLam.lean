@@ -41,37 +41,41 @@ theorem ffragF_mono {cs : List Constructor} {ss : List ADTSort} {B B' : List Id}
   | n + 1, e, h => by
     simp only [ffragF] at h ⊢
     split at h
-    all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
     all_goals first
       | exact h
-      | exact ⟨ffragF_mono hsub n _ h.1, ffragF_mono hsub n _ h.2⟩
       | exact ffragF_mono hsub n _ h
-      | exact ⟨⟨ffragF_mono hsub n _ h.1.1, ffragF_mono hsub n _ h.1.2⟩, ffragF_mono hsub n _ h.2⟩
-      | exact fun a ha => ffragF_mono hsub n a (h a ha)
-      | exact ⟨h.1, fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
-      | exact ⟨List.contains_iff_mem.mpr (hsub _ (List.contains_iff_mem.mp h.1)),
-          fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
+      | (simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
+         first
+         | exact ⟨ffragF_mono hsub n _ h.1, ffragF_mono hsub n _ h.2⟩
+         | exact ⟨⟨ffragF_mono hsub n _ h.1.1, ffragF_mono hsub n _ h.1.2⟩,
+             ffragF_mono hsub n _ h.2⟩
+         | exact fun a ha => ffragF_mono hsub n a (h a ha)
+         | exact ⟨h.1, fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
+         | exact ⟨List.contains_iff_mem.mpr (hsub _ (List.contains_iff_mem.mp h.1)),
+             fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩)
 
 theorem ffragF_of_ffrag {cs : List Constructor} {ss : List ADTSort} {B : List Id}
     {n : Nat} {e : Expr} (h : ffrag cs ss n e = true) : ffragF cs ss B n e = true :=
-  ffragF_mono (fun _ hm => nomatch hm) n e h
+  ffragF_mono (fun _ hm => False.elim (List.not_mem_nil hm)) n e h
 
 theorem ffragF_depth_mono {cs : List Constructor} {ss : List ADTSort} {B : List Id} :
     ∀ {n m : Nat} {e : Expr}, n ≤ m → ffragF cs ss B n e = true → ffragF cs ss B m e = true
   | 0, _, _, _, h => by simp [ffragF] at h
   | _ + 1, 0, _, hle, _ => by omega
   | n + 1, m + 1, e, hle, h => by
-    have ih := fun a ha => ffragF_depth_mono (Nat.le_of_succ_le_succ hle) (e := a) ha
+    have ih : ∀ a, ffragF cs ss B n a = true → ffragF cs ss B m a = true :=
+      fun a ha => ffragF_depth_mono (Nat.le_of_succ_le_succ hle) ha
     simp only [ffragF] at h ⊢
     split at h
-    all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
     all_goals first
       | exact h
-      | exact ⟨ih _ h.1, ih _ h.2⟩
       | exact ih _ h
-      | exact ⟨⟨ih _ h.1.1, ih _ h.1.2⟩, ih _ h.2⟩
-      | exact fun a ha => ih a (h a ha)
-      | exact ⟨h.1, fun a ha => ih a (h.2 a ha)⟩
+      | (simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
+         first
+         | exact ⟨ih _ h.1, ih _ h.2⟩
+         | exact ⟨⟨ih _ h.1.1, ih _ h.1.2⟩, ih _ h.2⟩
+         | exact fun a ha => ih a (h a ha)
+         | exact ⟨h.1, fun a ha => ih a (h.2 a ha)⟩)
 
 theorem ffragF_lambda (cs : List Constructor) (ss : List ADTSort) (B : List Id) (n : Nat)
     (ps : List Param) (b : Expr) : ffragF cs ss B (n + 1) (.Lambda ps b) = true := rfl
@@ -80,7 +84,7 @@ theorem ffragF_call {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n
     {f : Id} {tps : List Ty} {es : List Expr} (hf : f ∈ B)
     (hes : ∀ e ∈ es, ffragF cs ss B n e = true) :
     ffragF cs ss B (n + 1) (.FunctionInvocation f tps es) = true := by
-  simp [ffragF, hf, hes]
+  simpa [ffragF, hf] using hes
 
 theorem ffragF_let {cs : List Constructor} {ss : List ADTSort} {B : List Id} {n : Nat}
     {x : Id} {a b : Expr} (ha : ffragF cs ss B n a = true) (hb : ffragF cs ss B n b = true) :
@@ -179,8 +183,8 @@ theorem bodyStep_of_rev {cs : List Constructor} {ss : List ADTSort} {s : Step}
 
 /-- Conditions ensuring `b` and `b'` are well-scoped and closed over their captured variables. -/
 def BodyScoped (ps : List Param) (b b' : Expr) : Prop :=
-  inScope (param_ids ps ++ capsOf ps b) b = true ∧
-  inScope (param_ids ps ++ capsOf ps b') b' = true ∧
+  Inox.Scoped.inScope (param_ids ps ++ capsOf ps b) b = true ∧
+  Inox.Scoped.inScope (param_ids ps ++ capsOf ps b') b' = true ∧
   (∀ x ∈ capsOf ps b, occurs_free x (.Lambda ps b) = true) ∧
   (∀ x ∈ capsOf ps b', occurs_free x (.Lambda ps b') = true)
 
@@ -247,13 +251,13 @@ theorem stepL_lamEq (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
     {ps ps' : List Param} {b b' : Expr} (h : lamEq ps b ps' b' = true) :
     stepL cs ss true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
       (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
-  simp [stepL, isTrue, h]
+  simp [stepL, LamBodies.isTrue, h]
 
 theorem stepLF_lamEq (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef)
     (Fs : List Fact) {ps ps' : List Param} {b b' : Expr} (h : lamEq ps b ps' b' = true) :
     stepLF cs ss fns true ⟨"evaluate", [], .BooleanLiteral true⟩ Fs []
       (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) = some (.BooleanLiteral true) := by
-  simp [stepLF, isTrue, h]
+  simp [stepLF, LamBodies.isTrue, h]
 
 theorem stepL_body_left {cs : List Constructor} {ss : List ADTSort} {fe : Bool} {s : Step}
     {Fs : List Fact} {p : List Nat} {ps : List Param} {b b' c : Expr}
@@ -368,7 +372,9 @@ theorem inOrder_cons_tail {cs : List Constructor} {nc : Id → Bool} {B ids : Li
     {z : Expr × Expr} {zs : List (Expr × Expr)}
     (ht : ∀ w ∈ zs, isParam ids w.2 = false) (hzs : inOrder cs nc B ids zs = true) :
     inOrder cs nc B ids (z :: zs) = true := by
-  simp [inOrder, List.all_eq_true.mpr fun w hw => by simp [ht w hw], hzs]
+  have hall : zs.all (fun w => !isParam ids w.2) = true :=
+    List.all_eq_true.mpr fun w hw => by rw [ht w hw]; rfl
+  simp [inOrder, hall, hzs]
 
 theorem opStep_of_refines {cs : List Constructor} {nc : Id → Bool} {B : List Id} {u u' : Expr}
     (hb : betaB u u' = true) (hs : stuckB cs nc B u u' = true) :
