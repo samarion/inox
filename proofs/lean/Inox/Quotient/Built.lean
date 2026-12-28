@@ -132,6 +132,21 @@ theorem look_bind {x : Id} {T : ST} {v : Value} : ∀ {ids : List Id} {Ts : List
 
 /-! ## Two evaluations with the reads of the chosen members -/
 
+/-- Values of the same class satisfy the same invariants. -/
+theorem pos_class {O : Oracle} {P : Program} {v w : Value} (h : Classes.Same v w) :
+    Pos O P v ↔ Pos O P w := by
+  induction h with
+  | step h => exact ⟨fun hv => pos_ev hv h, fun hw => pos_ev hw (Equivalent.eqv_symm h)⟩
+  | symm _ ih => exact ih.symm
+  | trans _ _ i1 i2 => exact i1.trans i2
+
+/-- Values of the same class are good alike. -/
+theorem good_class {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+    {Rep : Id → List Ty → Value → Prop} (hR : O.Respects) (hs : RespRep P Rep)
+    {S : Shape} {v w : Value} (h : Classes.Same v w) :
+    Good O P F Rep S v ↔ Good O P F Rep S w :=
+  and_congr (hasS_class hR hs h) (pos_class h)
+
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
   {Te : List TypeBinding → List TypeBinding → Prop} {A : Id → Option (List Ty)}
@@ -232,21 +247,6 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     dsimp only
     rw [e2]; exact readRep_of hs hd'
 
-/-- Values of the same class satisfy the same invariants. -/
-theorem pos_class {O : Oracle} {P : Program} {v w : Value} (h : Classes.Same v w) :
-    Pos O P v ↔ Pos O P w := by
-  induction h with
-  | step h => exact ⟨fun hv => pos_ev hv h, fun hw => pos_ev hw (Equivalent.eqv_symm h)⟩
-  | symm _ ih => exact ih.symm
-  | trans _ _ i1 i2 => exact i1.trans i2
-
-/-- Values of the same class are good alike. -/
-theorem good_class {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
-    {Rep : Id → List Ty → Value → Prop} (hR : O.Respects) (hs : RespRep P Rep)
-    {S : Shape} {v w : Value} (h : Classes.Same v w) :
-    Good O P F Rep S v ↔ Good O P F Rep S w :=
-  and_congr (hasS_class hR hs h) (pos_class h)
-
 /-- `BuiltChosen` holds of bodies that are checked where the variables of the reads are
 representations and the read expressions themselves type-check over the parameters, on values
 related to themselves, or of the classes of such values. -/
@@ -288,17 +288,17 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
         · obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
             hr hbs
           rw [hbs] at h4; cases h4
-          rw [append_env_nil, append_env_nil, List.append_nil] at he
+          rw [List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ e4'
           exact (r_sh.1 hrw).1
         · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
           obtain ⟨bu, hbu, eu⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _ hs).1
             bs hbs
-          obtain ⟨vu, hvu, hsv⟩ := (eu n0 r.2.1).1 _ e4'
+          obtain ⟨vu, hvu, hsv⟩ := (eu n0 _).1 _ e4'
           obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
             hr hbu
           rw [hbu] at h4; cases h4
-          rw [append_env_nil, append_env_nil, List.append_nil] at he
+          rw [List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ hvu
           exact (good_class hc.code.oracle hc.rep hsv).2 (r_sh.1 hrw).1
       have ha := alike_chosen hch e3 hgood_a
