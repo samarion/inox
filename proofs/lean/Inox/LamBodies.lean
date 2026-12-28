@@ -158,7 +158,6 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
 
-set_option maxHeartbeats 1200000 in
 theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {B : List Id} (A : Asm) (fuel : Int)
@@ -197,30 +196,51 @@ theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {
         · rw [feval_listA, eval_list_with, ih a ha, h1]; mclose
         · rw [feval_andA, eval_and_with, hb a ha, h2]; mclose
         · rw [feval_orA, eval_or_with, hb a ha, h3]; mclose
-    unfold ffragF at h
-    split at h
-    all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h
-    all_goals first
-      | (rw [fevalA, eval_with]; done)
-      | (rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [ih _ h]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hb _ h.1, ih _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hb _ h]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hi _ h]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hs _ h.1, hs _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hs _ h]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hs _ h.1.1, hi _ h.1.2, hi _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hset _ h.1, ih _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [ih _ h.1, hset _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hset _ h.1, hset _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose)
-      | (rw [fevalA, eval_with]; exact (hl _ h env).2.1)
-      | (rw [fevalA, eval_with]; exact (hl _ h env).2.2)
-      | (rw [fevalA, eval_with]; simp only [(hl _ h env).1]; mclose)
-      | (rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, construct_eval_noinv (qa := qa) hO hP h.1]; mclose)
-      | (rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, hB _ (List.contains_iff_mem.mp h.1)]; mclose)
-      | (simp at h)
+    cases e <;> simp only [ffragF, Bool.and_eq_true, List.all_eq_true, reduceCtorEq] at h <;>
+      try exact h.elim
+    case Variable | IntegerLiteral | BooleanLiteral | UnitLiteral | CharLiteral | StringLiteral
+       | BVLiteral | FractionLiteral | FPLiteral | RoundNearestTiesToEven | RoundNearestTiesToAway
+       | RoundTowardPositive | RoundTowardNegative | RoundTowardZero | Error | Lambda =>
+      rw [fevalA, eval_with]
+    case Plus | Minus | Times | Division | Remainder | Modulo | LessThan | GreaterThan
+       | LessEquals | GreaterEquals | Equals | Let | BVAnd | BVOr | BVXor | BVShiftLeft
+       | BVAShiftRight | BVLShiftRight =>
+      rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]; mclose
+    case Implies =>
+      rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]; mclose
+    case Assume =>
+      rw [fevalA, eval_with]; simp only [hb _ h.1, ih _ h.2]; mclose
+    case StringConcat =>
+      rw [fevalA, eval_with]; simp only [hs _ h.1, hs _ h.2]; mclose
+    case Not =>
+      rw [fevalA, eval_with]; simp only [hb _ h]; mclose
+    case UMinus | IsConstructor | ADTSelector | TupleSelect | BVNot | BVNarrowingCast
+       | BVWideningCast | BVUnsignedToSigned | BVSignedToUnsigned | BVToInt =>
+      rw [fevalA, eval_with]; simp only [ih _ h]; mclose
+    case StringLength =>
+      rw [fevalA, eval_with]; simp only [hs _ h]; mclose
+    case IntToBV =>
+      rw [fevalA, eval_with]; simp only [hi _ h]; mclose
+    case IfExpr =>
+      rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose
+    case SubString =>
+      rw [fevalA, eval_with]; simp only [hs _ h.1.1, hi _ h.1.2, hi _ h.2]; mclose
+    case And =>
+      rw [fevalA, eval_with]; exact (hl _ h env).2.1
+    case Or =>
+      rw [fevalA, eval_with]; exact (hl _ h env).2.2
+    case Tuple | FiniteSet =>
+      rw [fevalA, eval_with]; simp only [(hl _ h env).1]; mclose
+    case SetAdd =>
+      rw [fevalA, eval_with]; simp only [hset _ h.1, ih _ h.2]; mclose
+    case ElementOfSet =>
+      rw [fevalA, eval_with]; simp only [ih _ h.1, hset _ h.2]; mclose
+    case SubsetOf | SetUnion | SetIntersection | SetDifference =>
+      rw [fevalA, eval_with]; simp only [hset _ h.1, hset _ h.2]; mclose
+    case ADT =>
+      rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, construct_eval_noinv (qa := qa) hO hP h.1]; mclose
+    case FunctionInvocation =>
+      rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, hB _ (List.contains_iff_mem.mp h.1)]; mclose
 
 theorem ffragFns_call_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -258,7 +278,7 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     (hP : P = .Program fns cs ss is eqm ft) (n : Nat) (e : Expr) (h : ffrag cs ss n e = true)
     (A : Asm) (fuel : Int) (env : Env) :
     fevalA A noGraph O P fuel env e = eval_with O qa P true fuel env e :=
-  ffragF_eval (qa := qa) hO hP A fuel (fun _ hf => nomatch hf) n e h env
+  ffragF_eval (qa := qa) hO hP A fuel (fun _ hf => by cases hf) n e h env
 
 theorem feval_evalF (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -323,48 +343,89 @@ theorem arith_plus_base {a b v : Value} (ha : BaseV a) (hb : BaseV b)
   cases a <;> try exact ha.elim
   all_goals cases b <;> try exact hb.elim
   all_goals simp only [arith_plus] at h
-  all_goals repeat' (first | (cases h; trivial) | (cases h; simp only [bv, BaseV]; trivial) | split at h | cases h)
+  case IntV.IntV => cases h; trivial
+  case BVV.BVV => split at h <;> cases h; trivial
+  all_goals cases h
 
 theorem arith_minus_base {a b v : Value} (ha : BaseV a) (hb : BaseV b)
     (h : arith_minus a b = .Ok v) : BaseV v := by
   cases a <;> try exact ha.elim
   all_goals cases b <;> try exact hb.elim
   all_goals simp only [arith_minus] at h
-  all_goals repeat' (first | (cases h; trivial) | (cases h; simp only [bv, BaseV]; trivial) | split at h | cases h)
+  case IntV.IntV => cases h; trivial
+  case BVV.BVV => split at h <;> cases h; trivial
+  all_goals cases h
 
 theorem arith_times_base {a b v : Value} (ha : BaseV a) (hb : BaseV b)
     (h : arith_times a b = .Ok v) : BaseV v := by
   cases a <;> try exact ha.elim
   all_goals cases b <;> try exact hb.elim
   all_goals simp only [arith_times] at h
-  all_goals repeat' (first | (cases h; trivial) | (cases h; simp only [bv, BaseV]; trivial) | split at h | cases h)
+  case IntV.IntV => cases h; trivial
+  case BVV.BVV => split at h <;> cases h; trivial
+  all_goals cases h
 
 theorem arith_div_base {a b v : Value} (ha : BaseV a) (hb : BaseV b)
     (h : arith_div a b = .Ok v) : BaseV v := by
   cases a <;> try exact ha.elim
   all_goals cases b <;> try exact hb.elim
   all_goals simp only [arith_div] at h
-  all_goals repeat' (first | (cases h; trivial) | (cases h; simp only [bv, BaseV]; trivial) | split at h | cases h)
+  case IntV.IntV =>
+    split at h
+    · cases h
+    · cases h; trivial
+  case BVV.BVV =>
+    split at h
+    · repeat' (first | (cases h; trivial) | split at h)
+    · cases h
+  all_goals cases h
 
 theorem arith_neg_base {a v : Value} (ha : BaseV a) (h : arith_neg a = .Ok v) : BaseV v := by
   cases a <;> try exact ha.elim
-  all_goals simp only [arith_neg] at h
-  all_goals cases h; first | trivial | (simp only [bv, BaseV]; trivial)
+  case IntV => simp only [arith_neg] at h; cases h; trivial
+  case BoolV => simp only [arith_neg] at h; cases h
+  case BVV => simp only [arith_neg] at h; cases h; trivial
 
 theorem arith_rem_base {a b v : Value} (h : arith_rem a b = .Ok v) : BaseV v := by
-  unfold arith_rem at h
-  repeat' (first | (cases h; trivial) | (cases h; simp only [bv, BaseV]; trivial) | split at h | cases h)
+  cases a <;> try (simp only [arith_rem] at h; cases h)
+  case IntV =>
+    cases b <;> try (simp only [arith_rem] at h; cases h)
+    simp only [arith_rem] at h
+    split at h
+    · cases h
+    · cases h; trivial
+  case BVV =>
+    cases b <;> try (simp only [arith_rem] at h; cases h)
+    simp only [arith_rem] at h
+    split at h
+    · split at h
+      · cases h; trivial
+      · cases h; trivial
+    · cases h
 
 theorem arith_mod_base {a b v : Value} (h : arith_mod a b = .Ok v) : BaseV v := by
-  unfold arith_mod at h
-  repeat' (first | (cases h; trivial) | (cases h; simp only [bv, BaseV]; trivial) | split at h | cases h)
+  cases a <;> try (simp only [arith_mod] at h; cases h)
+  case IntV =>
+    cases b <;> try (simp only [arith_mod] at h; cases h)
+    simp only [arith_mod] at h
+    split at h
+    · cases h
+    · cases h; trivial
+  case BVV =>
+    cases b <;> try (simp only [arith_mod] at h; cases h)
+    simp only [arith_mod] at h
+    split at h
+    · split at h
+      · cases h; trivial
+      · cases h; trivial
+    · cases h
 
 theorem bv_binary_base {op : BitOp} {a b v : Value} (h : bv_binary op a b = .Ok v) : BaseV v := by
   unfold bv_binary at h
   split at h
   · split at h
     · split at h
-      · cases h; cases op <;> (simp only [bit_op]; first | trivial | (simp only [bv, BaseV]; trivial))
+      · cases h; cases op <;> (simp only [bit_op]; trivial)
       · cases h
     · cases h
   · cases h
@@ -372,7 +433,7 @@ theorem bv_binary_base {op : BitOp} {a b v : Value} (h : bv_binary op a b = .Ok 
 theorem bv_cast_base {a v : Value} {w : Int} (h : bv_cast a w = .Ok v) : BaseV v := by
   unfold bv_cast at h
   split at h
-  · cases h; simp only [bv, BaseV]; trivial
+  · cases h; trivial
   · cases h
 
 /-- A body whose values are integers, Booleans, or bitvectors (`BaseV`), where the variables `xs`
@@ -557,7 +618,7 @@ theorem ibResD_eval : ∀ (d : Nat) {xs : List Id} {env : Env} {n : Int} {e : Ex
       · cases hv
     all_goals
       rw [eval_with] at hv
-      repeat' (first | (cases hv; trivial) | (cases hv; simp only [bv, BaseV]; trivial) | split at hv)
+      repeat' (first | (cases hv; done) | (cases hv; trivial) | split at hv)
 
 theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     (hws : ∀ w ∈ ws, BaseV w) (hcs : bind_all (param_ids ps) ws = .Ok cs) {X : List Binding}
@@ -565,7 +626,9 @@ theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     (hv : eval_with O qa P true n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v :=
   ibResD_eval 100 (fun x hx w hl => by
     obtain ⟨u, hu, hlu⟩ := lookup_bound X hcs x hx
-    cases hlu.symm.trans hl; exact hws u hu) he hv
+    rw [hlu] at hl
+    cases hl
+    exact hws u hu) he hv
 
 theorem have_types_baseV (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts : List Ty},
     (∀ T ∈ Ts, BaseTy T) → O.have_types P env vs Ts = true → ∀ w ∈ vs, BaseV w
@@ -991,7 +1054,7 @@ theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : 
         bodyRw_spec hO hP hb env hF⟩)
     · cases h
 termination_by p => p.length
-decreasing_by all_goals (simp_all)
+decreasing_by all_goals (simp only [List.length_cons]; omega)
 
 /-- A step of `stepLF` keeps whether the proposition holds or fails, with each fuel. -/
 theorem stepLF_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
@@ -1056,7 +1119,7 @@ theorem stepLF_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs :
         bodyRwF_spec hO hP hb env hF⟩)
     · cases h
 termination_by p => p.length
-decreasing_by all_goals (simp_all)
+decreasing_by all_goals (simp only [List.length_cons]; omega)
 
 theorem isExt_of_funEq (h : funEq P = true) : IsExt P := by
   obtain ⟨_, _, _, _, eq, _⟩ := P
