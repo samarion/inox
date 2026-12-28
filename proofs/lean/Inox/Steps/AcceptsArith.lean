@@ -198,7 +198,7 @@ theorem intArith_self_cmps (cs : List Constructor) (ss : List ADTSort) (Fs : Lis
     simp [Arith.intArith, hx, exprEq_self]
 
 theorem intArith_fold_consts (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
-    {x : Expr} (i j : Int) (hx : Arith.intShaped Fs x = true) :
+    {x : Expr} (i j : Int) (hx : Arith.intShaped Fs x = true) (hnl : ∀ k, x ≠ .IntegerLiteral k) :
     rootCheck cs ss "arith" Fs (.Plus (.Plus x (.IntegerLiteral i)) (.IntegerLiteral j))
       (.Plus x (.IntegerLiteral (i + j))) = true ∧
     rootCheck cs ss "arith" Fs (.Plus (.Plus (.IntegerLiteral i) x) (.IntegerLiteral j))
@@ -210,9 +210,19 @@ theorem intArith_fold_consts (cs : List Constructor) (ss : List ADTSort) (Fs : L
     rootCheck cs ss "arith" Fs (.Minus (.Plus (.IntegerLiteral i) x) (.IntegerLiteral j))
       (.Plus x (.IntegerLiteral (i - j))) = true ∧
     rootCheck cs ss "arith" Fs (.Minus (.Minus x (.IntegerLiteral i)) (.IntegerLiteral j))
-      (.Minus x (.IntegerLiteral (i + j))) = true := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> apply arith_of_intArith <;>
-    simp [Arith.intArith, hx, exprEq_self]
+      (.Minus x (.IntegerLiteral (i + j))) = true :=
+  ⟨arith_of_intArith (by simp [Arith.intArith, hx, exprEq_self]),
+   arith_of_intArith (by
+     cases x with
+     | IntegerLiteral k => exact absurd rfl (hnl k)
+     | _ => simp [Arith.intArith, hx, exprEq_self]),
+   arith_of_intArith (by simp [Arith.intArith, hx, exprEq_self]),
+   arith_of_intArith (by simp [Arith.intArith, hx, exprEq_self]),
+   arith_of_intArith (by
+     cases x with
+     | IntegerLiteral k => exact absurd rfl (hnl k)
+     | _ => simp [Arith.intArith, hx, exprEq_self]),
+   arith_of_intArith (by simp [Arith.intArith, hx, exprEq_self])⟩
 
 /-! ## `arith`: `Poly.polyCheck` -/
 
@@ -241,7 +251,9 @@ theorem coeff_scale (k : List Nat) (c : Int) : ∀ p : Poly.Sum,
     coeff k (Poly.scale c p) = c * coeff k p
   | [] => by simp [Poly.scale, coeff]
   | m :: p => by
-    simp only [Poly.scale, List.map_cons, coeff_cons, coeff_scale k c p]
+    have ih := coeff_scale k c p
+    simp only [Poly.scale, List.map_cons, coeff_cons] at ih ⊢
+    rw [ih]
     split <;> simp [Int.mul_add]
 
 theorem addMono_coeff (k : List Nat) (m : List Nat × Int) : ∀ p : Poly.Sum,
@@ -402,7 +414,7 @@ theorem poly_add_sub_cancel (cs : List Constructor) (ss : List ADTSort) (Fs : Li
     (hm : Poly.monos a + Poly.monos b + Poly.monos b ≤ 200) :
     rootCheck cs ss "arith" Fs (.Minus (.Plus a b) b) a = true :=
   arith_of_polyCheck (polyCheck_intro Fs rfl (by simp only [Poly.monos]; omega)
-    (by simp only [Poly.monos]; omega) (by simp [Poly.intPart, hi])
+    (by omega) (by simp [Poly.intPart, hi])
     (atoms_all_perm fun x hx => by
       simp only [Poly.atoms, List.mem_append]; exact .inl (.inl hx))
     fun k => by
@@ -414,7 +426,7 @@ theorem poly_sub_add_cancel (cs : List Constructor) (ss : List ADTSort) (Fs : Li
     (hm : Poly.monos a + Poly.monos b + Poly.monos b ≤ 200) :
     rootCheck cs ss "arith" Fs (.Plus (.Minus a b) b) a = true :=
   arith_of_polyCheck (polyCheck_intro Fs rfl (by simp only [Poly.monos]; omega)
-    (by simp only [Poly.monos]; omega) (by simp [Poly.intPart, hi])
+    (by omega) (by simp [Poly.intPart, hi])
     (atoms_all_perm fun x hx => by
       simp only [Poly.atoms, List.mem_append]; exact .inl (.inl hx))
     fun k => by
@@ -426,7 +438,7 @@ theorem poly_mul_add_distrib (cs : List Constructor) (ss : List ADTSort) (Fs : L
     (hm : Poly.monos a * (Poly.monos b + Poly.monos c) ≤ 200) :
     rootCheck cs ss "arith" Fs (.Times a (.Plus b c)) (.Plus (.Times a b) (.Times a c)) = true :=
   arith_of_polyCheck (polyCheck_intro Fs rfl (by simpa [Poly.monos] using hm)
-    (by simp only [Poly.monos]; have : Poly.monos a * Poly.monos b + Poly.monos a * Poly.monos c ≤ 200 := by rwa [← Nat.mul_add]; exact this)
+    (by simp only [Poly.monos]; rwa [← Nat.mul_add])
     hi
     (atoms_all_perm fun x hx => by
       simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
@@ -439,7 +451,7 @@ theorem poly_add_mul_distrib (cs : List Constructor) (ss : List ADTSort) (Fs : L
     (hm : (Poly.monos a + Poly.monos b) * Poly.monos c ≤ 200) :
     rootCheck cs ss "arith" Fs (.Times (.Plus a b) c) (.Plus (.Times a c) (.Times b c)) = true :=
   arith_of_polyCheck (polyCheck_intro Fs rfl (by simpa [Poly.monos] using hm)
-    (by simp only [Poly.monos]; have : Poly.monos a * Poly.monos c + Poly.monos b * Poly.monos c ≤ 200 := by rwa [← Nat.add_mul]; exact this)
+    (by simp only [Poly.monos]; rwa [← Nat.add_mul])
     hi
     (atoms_all_perm fun x hx => by
       simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
@@ -546,8 +558,8 @@ theorem foldConst_fp_canon (cs : List Constructor) (ss : List ADTSort) (Fs : Lis
     {e s x y : Int} (h : fp_canonical e s x = fp_canonical e s y) :
     rootCheck cs ss "fold" Fs (.FPLiteral e s x) (.FPLiteral e s y) = true :=
   fold_of_foldConst (foldConst_of_eval Fs
-    (show Fold.foldEval 100 (.FPLiteral e s x) = some (.FPV e s (fp_canonical e s x)) rfl)
-    (show Fold.foldEval 100 (.FPLiteral e s y) = some (.FPV e s (fp_canonical e s y)) rfl)
+    (show Fold.foldEval 100 (.FPLiteral e s x) = some (.FPV e s (fp_canonical e s x)) from rfl)
+    (show Fold.foldEval 100 (.FPLiteral e s y) = some (.FPV e s (fp_canonical e s y)) from rfl)
     (by simp [Fold.foldLitEq, h]))
 
 theorem foldConst_fp_nan (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
@@ -626,7 +638,7 @@ theorem eta_sels_all (t' : Expr) : ∀ (fs : List Param),
   | p :: fs => by
     simp [List.zip_cons_cons, eta_isSelOf_self, eta_sels_all t' fs]
 
-theorem eta_noInvAt_none {ss : List ADTSort} {s s' : Id} {tparams : List Id} {inv : Bool}
+theorem eta_noInvAt_none {ss : List ADTSort} {s s' : Id} {tparams : List Id} {inv : Option Id}
     (h : lookup_sort ss s = .Ok (.Sort s' tparams none inv)) : Eta.noInvAt ss s = true := by
   simp [Eta.noInvAt, h]
 
@@ -659,7 +671,12 @@ theorem eta_etaE_var (fns : List FunDef) (cs : List Constructor) (ss : List ADTS
       (.ADT c tps (fs.map fun p => .ADTSelector (.Variable x) (fieldName p))) (.Variable x) =
       true :=
   eta_etaE_accepts fns cs ss part Fs hl hinv hne hnd hargs (by
-    simp only [Eta.builtE, Bool.or_eq_true]
+    change (([] : List (Id × Bool)).lookup x == some true || Fs.any fun
+      | .binds y v => y == x && Eta.builtE fns cs c (erase_all θ) fs.length 99 [] [] Fs v
+      | .typed y T => y == x && Eta.builtTy cs c (erase_all θ) fs.length T
+      | .kinded K xs => (xs.lookup x).any (Eta.builtK cs K c (erase_all θ) fs.length)
+      | _ => false) = true
+    rw [Bool.or_eq_true]
     exact .inr (List.any_eq_true.mpr ⟨.typed x T, htyped, by simp [hbt]⟩))
 
 /-- Eta acceptance when `t'` is a direct constructor application of the same constructor. -/
@@ -674,8 +691,9 @@ theorem eta_etaE_adt (fns : List FunDef) (cs : List Constructor) (ss : List ADTS
       (.ADT c tps (fs.map fun p => .ADTSelector (.ADT c tps es) (fieldName p))) (.ADT c tps es) =
       true :=
   eta_etaE_accepts fns cs ss part Fs hl hinv hne hnd hargs (by
-    simp only [Eta.builtE, beq_self_eq_true, hlen, Bool.and_self, Bool.true_and, hargs,
-      Option.any_some]
+    change (c == c && es.length == fs.length &&
+      (Eta.argsAt Fs tps).any fun θ' => tysBeq (erase_all θ') (erase_all θ)) = true
+    simp only [beq_self_eq_true, hlen, Bool.and_self, Bool.true_and, hargs, Option.any_some]
     exact tysBeq_refl (erase_all θ))
 
 /-! ## `ite`: `IteTree` and `LetIte` -/
@@ -685,7 +703,7 @@ theorem logic_of_iteCheckAll {cs : List Constructor} {ss : List ADTSort} {Fs : L
     rootCheck cs ss "logic" Fs t t' = true :=
   rootCheck_of_stepCheck (stepCheck_of
     (c := ⟨IteTree.iteCheckAll, fun _ _ h => IteTree.iteCheckAll_refines h⟩)
-    (by simp [table, List.lookup]) h)
+    (by simp [table]) h)
 
 theorem iteTree_refl (Fs : List Expr) (c a b : Expr)
     (hd : tdepth (.IfExpr c a b) < 100) (hdF : ∀ f ∈ Fs, depth f < 1000) :
@@ -767,7 +785,7 @@ theorem logic_of_letIte {cs : List Constructor} {ss : List ADTSort} {Fs : List F
     {t t' : Expr} (h : LetIte.letIte Fs t t' = true) : rootCheck cs ss "logic" Fs t t' = true :=
   rootCheck_of_stepCheck (stepCheck_of
     (c := ⟨LetIte.letIte, fun _ hA h => LetIte.letIte_refines hA h⟩)
-    (by simp [table, List.lookup]) h)
+    (by simp [table]) h)
 
 theorem letIte_accepts (Fs : List Fact) (x : Id) (c a b a2 b2 : Expr)
     (hx : occurs_free x c = false) :
@@ -788,7 +806,7 @@ theorem logic_of_notLetCheck {cs : List Constructor} {ss : List ADTSort} {Fs : L
     rootCheck cs ss "logic" Fs t t' = true :=
   rootCheck_of_stepCheck (stepCheck_of
     (c := ⟨NotLet.notLetCheck, fun _ _ h => NotLet.notLetCheck_refines h⟩)
-    (by simp [table, List.lookup]) h)
+    (by simp [table]) h)
 
 theorem notLet_base (n : Nat) (x : Id) (v b b' : Expr)
     (h : logicCheck [] (.Not b) b' = true) :
@@ -846,7 +864,7 @@ theorem logic_of_sameSums {cs : List Constructor} {ss : List ADTSort} {Fs : List
     {t t' : Expr} (h : Assoc.sameSums Fs t t' = true) : rootCheck cs ss "logic" Fs t t' = true :=
   rootCheck_of_stepCheck (stepCheck_of
     (c := ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩)
-    (by simp [table, List.lookup]) h)
+    (by simp [table]) h)
 
 theorem addR_append (a b c : Expr) :
     Assoc.addR (Assoc.addR a b) c = Assoc.addR a (Assoc.addR b c) := by
