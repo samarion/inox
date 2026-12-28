@@ -288,7 +288,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
         · obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
             hr hbs
           rw [hbs] at h4; cases h4
-          rw [List.append_nil] at he
+          rw [append_env_nil, List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ e4'
           exact (r_sh.1 hrw).1
         · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
@@ -298,7 +298,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
           obtain ⟨b1, h4, he⟩ := (EnvR.nil (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te)).bind
             hr hbu
           rw [hbu] at h4; cases h4
-          rw [List.append_nil] at he
+          rw [append_env_nil, List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ hvu
           exact (good_class hc.code.oracle hc.rep hsv).2 (r_sh.1 hrw).1
       have ha := alike_chosen hch e3 hgood_a
