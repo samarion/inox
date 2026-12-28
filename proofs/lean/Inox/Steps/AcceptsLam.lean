@@ -39,7 +39,7 @@ theorem ffragF_mono {cs : List Constructor} {ss : List ADTSort} {B B' : List Id}
     ∀ (n : Nat) (e : Expr), ffragF cs ss B n e = true → ffragF cs ss B' n e = true
   | 0, _, h => by simp [ffragF] at h
   | n + 1, e, h => by
-    unfold ffragF at h ⊢
+    simp only [ffragF] at h ⊢
     split at h
     all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
     all_goals first
@@ -51,7 +51,6 @@ theorem ffragF_mono {cs : List Constructor} {ss : List ADTSort} {B B' : List Id}
       | exact ⟨h.1, fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
       | exact ⟨List.contains_iff_mem.mpr (hsub _ (List.contains_iff_mem.mp h.1)),
           fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
-      | (simp at h)
 
 theorem ffragF_of_ffrag {cs : List Constructor} {ss : List ADTSort} {B : List Id}
     {n : Nat} {e : Expr} (h : ffrag cs ss n e = true) : ffragF cs ss B n e = true :=
@@ -63,7 +62,7 @@ theorem ffragF_depth_mono {cs : List Constructor} {ss : List ADTSort} {B : List 
   | _ + 1, 0, _, hle, _ => by omega
   | n + 1, m + 1, e, hle, h => by
     have ih := fun a ha => ffragF_depth_mono (Nat.le_of_succ_le_succ hle) (e := a) ha
-    unfold ffragF at h ⊢
+    simp only [ffragF] at h ⊢
     split at h
     all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
     all_goals first
@@ -73,7 +72,6 @@ theorem ffragF_depth_mono {cs : List Constructor} {ss : List ADTSort} {B : List 
       | exact ⟨⟨ih _ h.1.1, ih _ h.1.2⟩, ih _ h.2⟩
       | exact fun a ha => ih a (h a ha)
       | exact ⟨h.1, fun a ha => ih a (h.2 a ha)⟩
-      | (simp at h)
 
 theorem ffragF_lambda (cs : List Constructor) (ss : List ADTSort) (B : List Id) (n : Nat)
     (ps : List Param) (b : Expr) : ffragF cs ss B (n + 1) (.Lambda ps b) = true := rfl
