@@ -491,7 +491,7 @@ def widthOf (c : Ctx) : Nat → Sexp → Option Int
     | _ => none
 
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives, lets,
-assumptions, calls, constructions, applications and selections, as the refinements of parameters
+assumptions, errors, calls, constructions, applications and selections, as the refinements of parameters
 have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
 types that it mentions. -/
 def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
@@ -670,6 +670,7 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       match numeral k, widthOf c 100 e with
       | some k, some w => do pure (.BVWideningCast (← readPure c ty n e) (k + w))
       | _, _ => none
+    | .expr [.atom "error", _, _] => some .Error
     | _ => none
 
 /-- The predicate of a refinement: that of `readPure`, or what `c` reads it as. -/
