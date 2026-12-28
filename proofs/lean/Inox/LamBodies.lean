@@ -158,6 +158,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
 
+set_option maxHeartbeats 1000000 in
 theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {B : List Id} (A : Asm) (fuel : Int)
@@ -170,16 +171,16 @@ theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {
     have ih := ffragF_eval hO hP A fuel hB n
     have hb : ∀ a, ffragF cs ss B n a = true → ∀ env,
         feval_boolA A noGraph O P fuel env a = eval_bool_with O qa P true fuel env a := fun a ha env => by
-      rw [feval_boolA, eval_bool_with, ih a ha]; mclose
+      rw [feval_boolA, eval_bool_with, ih a ha]
     have hi : ∀ a, ffragF cs ss B n a = true → ∀ env,
         feval_intA A noGraph O P fuel env a = eval_int_with O qa P true fuel env a := fun a ha env => by
-      rw [feval_intA, eval_int_with, ih a ha]; mclose
+      rw [feval_intA, eval_int_with, ih a ha]
     have hs : ∀ a, ffragF cs ss B n a = true → ∀ env,
         feval_stringA A noGraph O P fuel env a = eval_string_with O qa P true fuel env a := fun a ha env => by
-      rw [feval_stringA, eval_string_with, ih a ha]; mclose
+      rw [feval_stringA, eval_string_with, ih a ha]
     have hset : ∀ a, ffragF cs ss B n a = true → ∀ env,
         feval_setA A noGraph O P fuel env a = eval_set_with O qa P true fuel env a := fun a ha env => by
-      rw [feval_setA, eval_set_with, ih a ha]; mclose
+      rw [feval_setA, eval_set_with, ih a ha]
     have hl : ∀ (es : List Expr), (∀ a ∈ es, ffragF cs ss B n a = true) → ∀ env,
         feval_listA A noGraph O P fuel env es = eval_list_with O qa P true fuel env es ∧
         feval_andA A noGraph O P fuel env es = eval_and_with O qa P true fuel env es ∧
@@ -193,9 +194,9 @@ theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {
         have ha := hall a List.mem_cons_self
         obtain ⟨h1, h2, h3⟩ := iha (fun x hx => hall x (List.mem_cons_of_mem _ hx)) env
         refine ⟨?_, ?_, ?_⟩
-        · rw [feval_listA, eval_list_with, ih a ha, h1]; mclose
-        · rw [feval_andA, eval_and_with, hb a ha, h2]; mclose
-        · rw [feval_orA, eval_or_with, hb a ha, h3]; mclose
+        · rw [feval_listA, eval_list_with]; simp only [ih a ha, h1]
+        · rw [feval_andA, eval_and_with]; simp only [hb a ha, h2]
+        · rw [feval_orA, eval_or_with]; simp only [hb a ha, h3]
     cases e <;> simp only [ffragF, Bool.and_eq_true, List.all_eq_true, reduceCtorEq] at h <;>
       try exact h.elim
     case Variable | IntegerLiteral | BooleanLiteral | UnitLiteral | CharLiteral | StringLiteral
@@ -205,42 +206,44 @@ theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {
     case Plus | Minus | Times | Division | Remainder | Modulo | LessThan | GreaterThan
        | LessEquals | GreaterEquals | Equals | Let | BVAnd | BVOr | BVXor | BVShiftLeft
        | BVAShiftRight | BVLShiftRight =>
-      rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]
     case Implies =>
-      rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]
     case Assume =>
-      rw [fevalA, eval_with]; simp only [hb _ h.1, ih _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hb _ h.1, ih _ h.2]
     case StringConcat =>
-      rw [fevalA, eval_with]; simp only [hs _ h.1, hs _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hs _ h.1, hs _ h.2]
     case Not =>
-      rw [fevalA, eval_with]; simp only [hb _ h]; mclose
-    case UMinus | IsConstructor | ADTSelector | TupleSelect | BVNot | BVNarrowingCast
-       | BVWideningCast | BVUnsignedToSigned | BVSignedToUnsigned | BVToInt =>
+      rw [fevalA, eval_with]; simp only [hb _ h]
+    case ADTSelector =>
       rw [fevalA, eval_with]; simp only [ih _ h]; mclose
+    case UMinus | IsConstructor | TupleSelect | BVNot | BVNarrowingCast
+       | BVWideningCast | BVUnsignedToSigned | BVSignedToUnsigned | BVToInt =>
+      rw [fevalA, eval_with]; simp only [ih _ h]
     case StringLength =>
-      rw [fevalA, eval_with]; simp only [hs _ h]; mclose
+      rw [fevalA, eval_with]; simp only [hs _ h]
     case IntToBV =>
-      rw [fevalA, eval_with]; simp only [hi _ h]; mclose
+      rw [fevalA, eval_with]; simp only [hi _ h]
     case IfExpr =>
-      rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]
     case SubString =>
-      rw [fevalA, eval_with]; simp only [hs _ h.1.1, hi _ h.1.2, hi _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hs _ h.1.1, hi _ h.1.2, hi _ h.2]
     case And =>
       rw [fevalA, eval_with]; exact (hl _ h env).2.1
     case Or =>
       rw [fevalA, eval_with]; exact (hl _ h env).2.2
     case Tuple | FiniteSet =>
-      rw [fevalA, eval_with]; simp only [(hl _ h env).1]; mclose
+      rw [fevalA, eval_with]; simp only [(hl _ h env).1]
     case SetAdd =>
-      rw [fevalA, eval_with]; simp only [hset _ h.1, ih _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hset _ h.1, ih _ h.2]
     case ElementOfSet =>
-      rw [fevalA, eval_with]; simp only [ih _ h.1, hset _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [ih _ h.1, hset _ h.2]
     case SubsetOf | SetUnion | SetIntersection | SetDifference =>
-      rw [fevalA, eval_with]; simp only [hset _ h.1, hset _ h.2]; mclose
+      rw [fevalA, eval_with]; simp only [hset _ h.1, hset _ h.2]
     case ADT =>
-      rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, construct_eval_noinv (qa := qa) hO hP h.1]; mclose
+      rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, construct_eval_noinv (qa := qa) hO hP h.1]
     case FunctionInvocation =>
-      rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, hB _ (List.contains_iff_mem.mp h.1)]; mclose
+      rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, hB _ (List.contains_iff_mem.mp h.1)]
 
 theorem ffragFns_call_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -626,7 +629,7 @@ theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     (hv : eval_with O qa P true n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v :=
   ibResD_eval 100 (fun x hx w hl => by
     obtain ⟨u, hu, hlu⟩ := lookup_bound X hcs x hx
-    rw [hlu] at hl
+    rw [env_vars, hlu] at hl
     cases hl
     exact hws u hu) he hv
 
@@ -995,11 +998,11 @@ theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
 theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step)
-    (Fs : List Fact) :
-    ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s Fs p e = some e' →
-      ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
-        ftruthA A G O P m env e = ftruthA A G O P m env e'
-  | p, e, e', h => by
+    (Fs : List Fact) (p : List Nat) (e e' : Expr) (h : stepL cs ss fe s Fs p e = some e') :
+    ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
+      ftruthA A G O P m env e = ftruthA A G O P m env e' := by
+  induction p generalizing e e' with
+  | nil =>
     unfold stepL at h
     split at h
     · split at h
@@ -1008,63 +1011,101 @@ theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : 
         simp only [Bool.and_eq_true] at hc
         exact fun _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hc.2 _ _ _ _
       · cases h
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
-      have ih := stepL_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
-      rw [ftruthA, ftruthA]
-      exact (ftruth_all_at hd ih).1
-    · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
-      have ih := stepL_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
-      rw [ftruthA, ftruthA]
-      exact (ftruth_all_at hd ih).2
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
-        bodyRw_spec hO hP hb env hF⟩) (.inl rfl)
-    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
-        bodyRw_spec hO hP hb env hF⟩)
     · cases h
-termination_by p => p.length
-decreasing_by all_goals (simp only [List.length_cons]; omega)
+  | cons i p ih =>
+    cases i with
+    | zero => unfold stepL at h; split at h <;> cases h
+    | succ i =>
+      cases e
+      case PropNot a =>
+        cases i with
+        | zero =>
+          obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+        | succ _ => cases h
+      case PropAnd es =>
+        obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
+        intro A G m env m0 hF
+        have hih := ih t t' ht' A G m env m0 hF
+        rw [ftruthA, ftruthA]
+        exact (ftruth_all_at hd hih).1
+      case PropOr es =>
+        obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
+        intro A G m env m0 hF
+        have hih := ih t t' ht' A G m env m0 hF
+        rw [ftruthA, ftruthA]
+        exact (ftruth_all_at hd hih).2
+      case PropImplies a b =>
+        cases i with
+        | zero =>
+          obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+        | succ i =>
+          cases i with
+          | zero =>
+            obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+            intro A G m env m0 hF
+            rw [ftruthA, ftruthA, ih b b' hb A G m env m0 hF]
+          | succ _ => cases h
+      case PropEquals a b =>
+        cases i with
+        | zero =>
+          obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+        | succ i =>
+          cases i with
+          | zero =>
+            obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+            intro A G m env m0 hF
+            rw [ftruthA, ftruthA, ih b b' hb A G m env m0 hF]
+          | succ _ => cases h
+      case PropIf c a b =>
+        cases i with
+        | zero =>
+          obtain ⟨c', hc, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih c c' hc A G m env m0 hF]
+        | succ i =>
+          cases i with
+          | zero =>
+            obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+            intro A G m env m0 hF
+            rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+          | succ i =>
+            cases i with
+            | zero =>
+              obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+              intro A G m env m0 hF
+              rw [ftruthA, ftruthA, ih b b' hb A G m env m0 hF]
+            | succ _ => cases h
+      case ExtEquals l r =>
+        unfold stepL at h
+        split at h
+        · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+            bodyRw_spec hO hP hb env hF⟩) (.inl rfl)
+        · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+            bodyRw_spec hO hP hb env hF⟩)
+        · cases h
+      all_goals cases h
 
 /-- A step of `stepLF` keeps whether the proposition holds or fails, with each fuel. -/
 theorem stepLF_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step)
-    (Fs : List Fact) :
-    ∀ (p : List Nat) (e e' : Expr), stepLF cs ss fns fe s Fs p e = some e' →
-      ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
-        ftruthA A G O P m env e = ftruthA A G O P m env e'
-  | p, e, e', h => by
+    (Fs : List Fact) (p : List Nat) (e e' : Expr) (h : stepLF cs ss fns fe s Fs p e = some e') :
+    ∀ A G m env m0, (∀ f ∈ Fs, f.Holds O P m0 env) →
+      ftruthA A G O P m env e = ftruthA A G O P m env e' := by
+  induction p generalizing e e' with
+  | nil =>
     unfold stepLF at h
     split at h
     · split at h
@@ -1073,53 +1114,91 @@ theorem stepLF_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs :
         simp only [Bool.and_eq_true] at hc
         exact fun _ _ _ _ _ _ => lamEq_truth hO (hfe hc.1.1.1) hc.2 _ _ _ _
       · cases h
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
-      have ih := stepLF_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
-      rw [ftruthA, ftruthA]
-      exact (ftruth_all_at hd ih).1
-    · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
-      intro A G m env m0 hF
-      have ih := stepLF_truth hO hTW hP hfe s Fs _ _ _ ht' A G m env m0 hF
-      rw [ftruthA, ftruthA]
-      exact (ftruth_all_at hd ih).2
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      rw [ftruthA, ftruthA, stepLF_truth hO hTW hP hfe s Fs _ _ _ ha A G m env m0 hF]
-    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
-        bodyRwF_spec hO hP hb env hF⟩) (.inl rfl)
-    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      intro A G m env m0 hF
-      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
-        bodyRwF_spec hO hP hb env hF⟩)
     · cases h
-termination_by p => p.length
-decreasing_by all_goals (simp only [List.length_cons]; omega)
+  | cons i p ih =>
+    cases i with
+    | zero => unfold stepLF at h; split at h <;> cases h
+    | succ i =>
+      cases e
+      case PropNot a =>
+        cases i with
+        | zero =>
+          obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+        | succ _ => cases h
+      case PropAnd es =>
+        obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
+        intro A G m env m0 hF
+        have hih := ih t t' ht' A G m env m0 hF
+        rw [ftruthA, ftruthA]
+        exact (ftruth_all_at hd hih).1
+      case PropOr es =>
+        obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
+        intro A G m env m0 hF
+        have hih := ih t t' ht' A G m env m0 hF
+        rw [ftruthA, ftruthA]
+        exact (ftruth_all_at hd hih).2
+      case PropImplies a b =>
+        cases i with
+        | zero =>
+          obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+        | succ i =>
+          cases i with
+          | zero =>
+            obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+            intro A G m env m0 hF
+            rw [ftruthA, ftruthA, ih b b' hb A G m env m0 hF]
+          | succ _ => cases h
+      case PropEquals a b =>
+        cases i with
+        | zero =>
+          obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+        | succ i =>
+          cases i with
+          | zero =>
+            obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+            intro A G m env m0 hF
+            rw [ftruthA, ftruthA, ih b b' hb A G m env m0 hF]
+          | succ _ => cases h
+      case PropIf c a b =>
+        cases i with
+        | zero =>
+          obtain ⟨c', hc, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          rw [ftruthA, ftruthA, ih c c' hc A G m env m0 hF]
+        | succ i =>
+          cases i with
+          | zero =>
+            obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+            intro A G m env m0 hF
+            rw [ftruthA, ftruthA, ih a a' ha A G m env m0 hF]
+          | succ i =>
+            cases i with
+            | zero =>
+              obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+              intro A G m env m0 hF
+              rw [ftruthA, ftruthA, ih b b' hb A G m env m0 hF]
+            | succ _ => cases h
+      case ExtEquals l r =>
+        unfold stepLF at h
+        split at h
+        · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+            bodyRwF_spec hO hP hb env hF⟩) (.inl rfl)
+        · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+          intro A G m env m0 hF
+          refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+            bodyRwF_spec hO hP hb env hF⟩)
+        · cases h
+      all_goals cases h
 
 theorem isExt_of_funEq (h : funEq P = true) : IsExt P := by
   obtain ⟨_, _, _, _, eq, _⟩ := P
