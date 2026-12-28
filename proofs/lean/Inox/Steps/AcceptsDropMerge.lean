@@ -101,7 +101,7 @@ theorem inhabTyExt_of_inhabTy : ∀ (T : Ty), inhabTy T = true → inhabTyExt T 
 termination_by T => sizeOf T
 decreasing_by
   all_goals simp_wf
-  all_goals omega
+  omega
 
 theorem inhabTysExt_of_inhabTys : ∀ (ts : List Ty), inhabTys ts = true → inhabTysExt ts = true
   | [], _ => rfl
@@ -111,7 +111,7 @@ theorem inhabTysExt_of_inhabTys : ∀ (ts : List Ty), inhabTys ts = true → inh
 termination_by ts => sizeOf ts
 decreasing_by
   all_goals simp_wf
-  all_goals omega
+  omega
 
 theorem inhabExt_of_inhab : ∀ (ps : List Param), inhab ps = true → inhabExt ps = true
   | [], _ => rfl
@@ -121,7 +121,7 @@ theorem inhabExt_of_inhab : ∀ (ps : List Param), inhab ps = true → inhabExt 
 termination_by ps => sizeOf ps
 decreasing_by
   all_goals simp_wf
-  all_goals omega
+  omega
 end
 
 /-! ## `drop-variables` / `unused`: `Drop.dropCheck` -/
