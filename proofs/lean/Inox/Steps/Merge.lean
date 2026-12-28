@@ -59,24 +59,23 @@ theorem merge_step {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered)
       obtain ⟨ws, -, hws, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hS
       exact ⟨ws, (pht_capture hO hTW).symm.trans hws, m, hm⟩) ht
 
-theorem mergeChain_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) :
-    ∀ (b : Expr) (acc : List Param) (t' : Expr), mergeChain acc b t' = true →
-      ∀ (fuel : Int) (env : Env) (r : Bool),
-        ftruth noGraph O P fuel env (.Forall acc b) = .Ok r →
-        ∃ m, ftruth noGraph O P m env t' = .Ok r := by
-  intro b
-  induction b with
-  | Forall qs b ih =>
-    intro acc t' h fuel env r ht
+theorem mergeChain_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered)
+    (b : Expr) (acc : List Param) (t' : Expr) (h : mergeChain acc b t' = true)
+    (fuel : Int) (env : Env) (r : Bool)
+    (ht : ftruth noGraph O P fuel env (.Forall acc b) = .Ok r) :
+    ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+  cases b with
+  | Forall qs b =>
     unfold mergeChain at h
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with he | ⟨⟨hs, hd⟩, hm⟩
     · exact ⟨fuel, by rw [← exprEq_eq _ _ _ he]; exact ht⟩
     · obtain ⟨m, hm1⟩ := merge_step hO hTW hs hd ht
-      exact ih (acc ++ qs) t' hm m env r hm1
+      exact mergeChain_sound hO hTW b (acc ++ qs) t' hm m env r hm1
   | _ =>
-    intro acc t' h fuel _ _ ht
     exact ⟨fuel, by unfold mergeChain at h; rw [← exprEq_eq _ _ _ h]; exact ht⟩
+termination_by sizeOf b
+decreasing_by simp_wf; omega
 
 theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : mergeCheck Fs t t' = true) :
@@ -87,7 +86,7 @@ theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answ
   split at h
   · next qs b =>
     obtain ⟨m, hm⟩ := merge_step hO hTW (ps := []) (qs := qs) (b := b)
-      (by simp [sep]) (by simp [param_ids]) ht
+      (by simp [sep, param_ids]) (by simp [param_ids]) ht
     exact mergeChain_sound hO hTW b qs t' h m env r (by simpa using hm)
   · next x T xr qs b =>
     simp only [Bool.and_eq_true] at h
