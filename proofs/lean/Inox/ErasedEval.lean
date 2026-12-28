@@ -177,6 +177,58 @@ theorem tpFreePs_mem : ∀ {ps : List Param}, tpFreePs ps = true →
     · cases ha; exact h.1
     · exact tpFreePs_mem h.2 ha
 
+set_option hygiene false in
+/-- One step of the expression part of `tpFree_refl_all`. -/
+macro "tpf_e_auto" : tactic => `(tactic| repeat' (first
+  | exact Refl.nil
+  | exact Refl.pairs_if _
+  | (simp only [eq_self, decide_true, pairs_if_true]; exact Refl.nil)
+  | exact Refl.var hd _
+  | (apply ihE <;> first | omega | assumption | exact Diag.cons _ hd | exact Diag.bind hd _)
+  | (apply ihT <;> first | omega | assumption)
+  | (refine refl_exprs _ _ hd fun a ha rho' hd' => ?_
+     apply ihE <;> first
+       | (have := List.sizeOf_lt_of_mem ha; omega)
+       | exact tpFreeEs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_types _ _ hd fun a ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := List.sizeOf_lt_of_mem ha; omega)
+       | exact tpFreeTs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_params _ _ hd fun x t ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := param_size ha; omega)
+       | exact tpFreePs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_entries _ _ hd fun a b ha => ⟨fun rho' hd' => ?_, fun rho' hd' => ?_⟩ <;>
+     apply ihE <;> first
+       | (have := pair_size_left ha; omega)
+       | exact (tpFreePairs_mem (by assumption) ha).1
+       | exact (tpFreePairs_mem (by assumption) ha).2
+       | exact hd')
+  | apply Refl.join))
+
+set_option hygiene false in
+/-- One step of the type part of `tpFree_refl_all`. -/
+macro "tpf_t_auto" : tactic => `(tactic| repeat' (first
+  | exact Refl.nil
+  | exact Refl.pairs_if _
+  | (simp only [eq_self, decide_true, pairs_if_true]; exact Refl.nil)
+  | (apply ihE <;> first | omega | assumption | exact Diag.cons _ hd)
+  | (apply ihT <;> first | omega | assumption | exact Diag.bind hd _ | exact Diag.seq _ hd)
+  | (refine refl_types _ _ hd fun a ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := List.sizeOf_lt_of_mem ha; omega)
+       | exact tpFreeTs_mem (by assumption) ha
+       | exact hd')
+  | (refine refl_params _ _ hd fun x t ha rho' hd' => ?_
+     apply ihT <;> first
+       | (have := param_size ha; omega)
+       | exact tpFreePs_mem (by assumption) ha
+       | exact hd')
+  | apply Refl.join))
+
 set_option maxHeartbeats 8000000 in
 theorem tpFree_refl_all {ta tb : List TypeBinding} : ∀ s : Nat,
     (∀ e : Expr, sizeOf e < s → tpFreeE e = true → ∀ rho, Diag rho →
@@ -192,36 +244,8 @@ theorem tpFree_refl_all {ta tb : List TypeBinding} : ∀ s : Nat,
         try casesm* _ ∧ _
       all_goals
         unfold pair_expr
-        try dsimp only
-        repeat' (first
-          | exact Refl.nil
-          | exact Refl.pairs_if _
-          | (simp only [eq_self, decide_true, pairs_if_true]; exact Refl.nil)
-          | exact Refl.var hd _
-          | (apply ihE <;> first | omega | assumption | exact hd | exact Diag.cons _ hd | exact Diag.bind hd _)
-          | (apply ihT <;> first | omega | assumption | exact hd)
-          | (refine refl_exprs _ _ hd fun a ha rho' hd' => ?_
-             apply ihE <;> first
-               | (have := List.sizeOf_lt_of_mem ha; omega)
-               | exact tpFreeEs_mem (by assumption) ha
-               | exact hd')
-          | (refine refl_types _ _ hd fun a ha rho' hd' => ?_
-             apply ihT <;> first
-               | (have := List.sizeOf_lt_of_mem ha; omega)
-               | exact tpFreeTs_mem (by assumption) ha
-               | exact hd')
-          | (refine refl_params _ _ hd fun x t ha rho' hd' => ?_
-             apply ihT <;> first
-               | (have := param_size ha; omega)
-               | exact tpFreePs_mem (by assumption) ha
-               | exact hd')
-          | (refine refl_entries _ _ hd fun a b ha => ⟨fun rho' hd' => ?_, fun rho' hd' => ?_⟩ <;>
-             apply ihE <;> first
-               | (have := pair_size_left ha; omega)
-               | exact (tpFreePairs_mem (by assumption) ha).1
-               | exact (tpFreePairs_mem (by assumption) ha).2
-               | exact hd')
-          | apply Refl.join)
+        dsimp only
+        tpf_e_auto
     · intro t hs hf rho hd
       have hnt : ∀ x, t ≠ .TypeParameter x := fun x hx => by subst hx; simp [tpFreeT] at hf
       rw [pair_type_shape hnt (not_bound hnt)]
@@ -229,24 +253,8 @@ theorem tpFree_refl_all {ta tb : List TypeBinding} : ∀ s : Nat,
         try casesm* _ ∧ _
       all_goals
         unfold pair_shape
-        try dsimp only
-        repeat' (first
-          | exact Refl.nil
-          | exact Refl.pairs_if _
-          | (simp only [eq_self, decide_true, pairs_if_true]; exact Refl.nil)
-          | (apply ihE <;> first | omega | assumption | exact Diag.cons _ hd)
-          | (apply ihT <;> first | omega | assumption | exact hd | exact Diag.bind hd _ | exact Diag.seq _ hd)
-          | (refine refl_types _ _ hd fun a ha rho' hd' => ?_
-             apply ihT <;> first
-               | (have := List.sizeOf_lt_of_mem ha; omega)
-               | exact tpFreeTs_mem (by assumption) ha
-               | exact hd')
-          | (refine refl_params _ _ hd fun x t ha rho' hd' => ?_
-             apply ihT <;> first
-               | (have := param_size ha; omega)
-               | exact tpFreePs_mem (by assumption) ha
-               | exact hd')
-          | apply Refl.join)
+        dsimp only
+        tpf_t_auto
 
 theorem tpFree_refl_expr {ta tb : List TypeBinding} {e : Expr} (hf : tpFreeE e = true)
     {rho : List IdPair} (hd : Diag rho) : Refl (pair_expr ta tb rho e e) :=
