@@ -1352,13 +1352,17 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
                 refine .unintRes hu htt hte hg ht (ihs _ _ _ _ ha) (ih _ _ _ _ he)
                   (fun ts hug u hu' => ?_) (fun ts hug hp => ?_)
                   (fun ts hug hp p hp' => ?_) (fun ts hug hp p hp' => ?_)
-                · rw [hug] at hguard
+                · dsimp only [LSig.at] at hug
+                  rw [hug] at hguard
                   exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hguard).1 (some u) hu'
-                · rw [hug] at hguard
+                · dsimp only [LSig.at] at hug hp
+                  rw [hug] at hguard
                   exact (chk_free (Bool.and_eq_true_iff.mp hguard).2 hp).1
-                · rw [hug] at hguard
+                · dsimp only [LSig.at] at hug hp
+                  rw [hug] at hguard
                   exact ih _ _ _ _ ((chk_free (Bool.and_eq_true_iff.mp hguard).2 hp).2 p hp').1
-                · rw [hug] at hguard
+                · dsimp only [LSig.at] at hug hp
+                  rw [hug] at hguard
                   exact totalB_sound ((chk_free (Bool.and_eq_true_iff.mp hguard).2 hp).2 p hp').2
               · cases h
             · cases h
