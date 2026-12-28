@@ -191,7 +191,8 @@ theorem tpFree_refl_all {ta tb : List TypeBinding} : ∀ s : Nat,
       cases e <;> (simp at hs) <;> simp only [tpFreeE, Bool.and_eq_true] at hf <;>
         try casesm* _ ∧ _
       all_goals
-        dsimp only [pair_expr]
+        unfold pair_expr
+        try dsimp only
         repeat' (first
           | exact Refl.nil
           | exact Refl.pairs_if _
@@ -227,7 +228,8 @@ theorem tpFree_refl_all {ta tb : List TypeBinding} : ∀ s : Nat,
       cases t <;> (simp at hs) <;> simp only [tpFreeT, Bool.and_eq_true] at hf <;>
         try casesm* _ ∧ _
       all_goals
-        dsimp only [pair_shape]
+        unfold pair_shape
+        try dsimp only
         repeat' (first
           | exact Refl.nil
           | exact Refl.pairs_if _
