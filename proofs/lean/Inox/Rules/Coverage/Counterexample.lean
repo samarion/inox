@@ -239,9 +239,6 @@ theorem cxVacCheck_iff (r : TermSteps) :
           (__eo_to_smt p.2.2.1) (__eo_to_smt p.2.2.2) = true := by
   unfold Inox.Justified.cxVacCheck
   simp only [List.all_eq_true]
-  constructor
-  · intro h ⟨c, k, q, ψ⟩ hm; exact h (c, k, q, ψ) hm
-  · intro h ⟨c, k, q, ψ⟩ hm; exact h (c, k, q, ψ) hm
 
 theorem cxVacCheck_of_not_inst_all {r : TermSteps}
     (h : ∀ p ∈ r.skolems,

@@ -411,6 +411,15 @@ private theorem verify_nonimp_of_clash (eqs : List Equation) {K : List (SmtTerm 
   · next a b => exact absurd rfl (hφ a b)
   · simp only [h, Bool.or_true]
 
+private theorem verifyUnder_nonor {k : List (SmtTerm × Bool) → Bool}
+    {K : List (SmtTerm × Bool)} {p : SmtTerm} (hnor : ∀ a b, p ≠ .or a b)
+    (hk : k (withUnits (lits (red K p) true ++ lits p true ++ K)) = true) :
+    verifyUnder k K p = true := by
+  rw [verifyUnder_match_ax]
+  split
+  · next p1 p2 => exact absurd rfl (hnor p1 p2)
+  · simp only [hk, Bool.or_true]
+
 theorem axiomB_of_skolem_red {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
     {c k q ψ e φ : Term}
     (hmem : (c, k, q, ψ) ∈ Inox.Justified.skolemsJ r)
@@ -434,11 +443,7 @@ theorem axiomB_of_skolem_red {r : TermSteps} {σ : List (native_String × SmtTyp
         verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
           r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) from rfl]
   simp only [he, hψ, decide_true, Bool.true_and]
-  rw [verifyUnder_match_ax]
-  split
-  · next a b => exact absurd rfl (hnor a b)
-  · simp only [Bool.or_eq_true]
-    exact .inr (verify_nonimp_of_red [] hnimp hred)
+  exact verifyUnder_nonor hnor (verify_nonimp_of_red [] hnimp hred)
 
 theorem axiomB_of_skolem_setSplit {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
     {c k q ψ e φ : Term}
@@ -464,11 +469,7 @@ theorem axiomB_of_skolem_setSplit {r : TermSteps} {σ : List (native_String × S
         verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
           r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) from rfl]
   simp only [he, hψ, decide_true, Bool.true_and]
-  rw [verifyUnder_match_ax]
-  split
-  · next a b => exact absurd rfl (hnor a b)
-  · simp only [Bool.or_eq_true]
-    exact .inr (verify_nonimp_of_setSplit [] hnimp hsp)
+  exact verifyUnder_nonor hnor (verify_nonimp_of_setSplit [] hnimp hsp)
 
 theorem axiomB_of_skolem_clash {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
     {c k q ψ e φ : Term}
@@ -493,11 +494,7 @@ theorem axiomB_of_skolem_clash {r : TermSteps} {σ : List (native_String × SmtT
         verifyUnder (fun K' => verify [] K' (Inox.Sources.substIter σ 3 (__eo_to_smt ψ)))
           r.baseLits (Inox.Sources.substIter σ 3 (__eo_to_smt e))) from rfl]
   simp only [he, hψ, decide_true, Bool.true_and]
-  rw [verifyUnder_match_ax]
-  split
-  · next a b => exact absurd rfl (hnor a b)
-  · simp only [Bool.or_eq_true]
-    exact .inr (verify_nonimp_of_clash [] hnimp hclash)
+  exact verifyUnder_nonor hnor (verify_nonimp_of_clash [] hnimp hclash)
 
 theorem axiomB_of_skolem_query_true {r : TermSteps} {σ : List (native_String × SmtType × SmtTerm)}
     {c k q ψ e φ : Term} {e' : SmtTerm}
