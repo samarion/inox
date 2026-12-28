@@ -256,9 +256,9 @@ theorem fn_inertWit_det (hO : O.Sound) (Ts : List Ty) {U : Ty} {wu : Expr}
         · cases ha
     · left; exact ha
   apply Oracle.Det.step; intro qa hqa
-  have hP : erase_all (O.resolve_all (env_types (Env.Env [] [])) (param_types (witParams Ts'))) =
+  have hP : erase_all (O.resolve_all [] (param_types (witParams Ts'))) =
       erase_all (O.resolve_all tys Ts) := by
-    simp only [env_types, param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
+    simp only [param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
       Inox.Semantics.erase_all_erase_all]
   have heq : erase (O.resolve tys (.FunctionType Ts U)) = .FunctionType Ts' (erase U) := by
     rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
@@ -321,9 +321,9 @@ theorem pi_inertWit_det (hO : O.Sound) (ps : List Param) {U : Ty} {wu : Expr}
         simp [hb, hne]
       · simp [hb]
   apply Oracle.Det.step; intro qa hqa
-  have hP : erase_all (O.resolve_all (env_types (Env.Env [] [])) (param_types (witParams Ts'))) =
+  have hP : erase_all (O.resolve_all [] (param_types (witParams Ts'))) =
       erase_params (O.resolve_params tys ps) := by
-    simp only [env_types, param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
+    simp only [param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
       Inox.Semantics.erase_all_erase_params]
   have heq : erase (O.resolve tys (.PiType ps U)) = .FunctionType Ts' (erase U) := by
     rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
