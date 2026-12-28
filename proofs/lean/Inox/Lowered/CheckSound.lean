@@ -1337,13 +1337,33 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             exact .unintTyp hu htt hte ht (ih _ _ _ _ he)
           · cases h
         · split at h
-          · next hu =>
+          · next θ c g' hu =>
             obtain ⟨hu, htt, hte⟩ := unintOf_spec hu
             split at h
-            · simp only [Bool.and_eq_true, beq_iff_eq] at h
-              obtain ⟨⟨⟨⟨ht, rfl⟩, hn⟩, ha⟩, he⟩ := h
-              obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
-              exact .unintRes hu htt hte ‹_› ht (ihs _ _ _ _ ha) (ih _ _ _ _ he)
+            · next t tpt g tps' c' es2 heq =>
+              split at h
+              · next ks _ _ hg hq =>
+                have hpg : p' = guardedRef (S.uguard f θ) es2
+                    (.FunctionInvocation t tpt [.FunctionInvocation g tps' (c' :: es2)]) := by
+                  rw [underGuard_guarded hq, underGuard_eq_body hq, heq]
+                simp only [Bool.and_eq_true, beq_iff_eq] at h
+                obtain ⟨⟨⟨⟨⟨hguard, ht⟩, rfl⟩, hn⟩, ha⟩, he⟩ := h
+                obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
+                have hguard' : ∀ ts, S.uguard f θ = some ts →
+                    (∀ u, some u ∈ ts → S.typs u = true) ∧
+                    (S.isPartial = true → es.length = es2.length ∧ ∀ p ∈ guardFree ts es es2,
+                      lowersCheck S n Γ p.1 p.2 .any = true ∧ totalB 1000 Γ p.1 .any = true) := by
+                  intro ts hug
+                  rw [hug] at hguard
+                  obtain ⟨hgtys, hgf⟩ := Bool.and_eq_true_iff.mp hguard
+                  exact ⟨fun u hu' => List.all_eq_true.mp hgtys (some u) hu', chk_free hgf⟩
+                rw [hpg]
+                exact .unintRes hu htt hte hg ht (ihs _ _ _ _ ha) (ih _ _ _ _ he)
+                  (fun ts hug => (hguard' ts hug).1)
+                  (fun ts hug hp => ((hguard' ts hug).2 hp).1)
+                  (fun ts hug hp p hp' => ih _ _ _ _ (((hguard' ts hug).2 hp).2 p hp').1)
+                  (fun ts hug hp p hp' => totalB_sound (((hguard' ts hug).2 hp).2 p hp').2)
+              · cases h
             · cases h
           · cases h
       · split at h
