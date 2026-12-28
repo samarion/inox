@@ -963,7 +963,8 @@ def IsFactAtom : Expr → Prop
 
 private theorem litsOf_atom {n : Nat} {b : Bool} {t : Expr} (ht : IsFactAtom t) :
     (b, t) ∈ Exact.litsOf (n + 1) b t := by
-  cases b <;> unfold Exact.litsOf <;> split <;> first | simp | simp [IsFactAtom] at ht
+  cases b <;> unfold Exact.litsOf <;> split
+  all_goals first | exact False.elim ht | exact List.mem_singleton_self _
 
 theorem stepCheck_logic_of_factLit {Fs : List Fact} {t t' : Expr}
     (h : Exact.factLit Fs t t' = true) : stepCheck "logic" Fs t t' = true :=
@@ -1009,7 +1010,7 @@ theorem letsSame_self {Fs : List Fact} {x : Id} {v b u : Expr}
     (hu : Lets.unletIn 100 (.Let x v b) = some u) :
     stepCheck "logic" Fs (.Let x v b) (.Let x v b) = true := by
   apply stepCheck_logic_of_letsSame
-  simp only [LetsSame.letsSame, ha, hu, exprEq_self, Bool.true_and]
+  simp only [LetsSame.letsSame, ha, hu, exprEq_self, Bool.true_and, Bool.and_true]
   exact List.all_eq_true.mpr fun (q : Id × Expr) hq =>
     List.any_eq_true.mpr ⟨q, hq, exprEq_self q.2⟩
 
@@ -1024,15 +1025,15 @@ theorem stepCheck_not_let_one {Fs : List Fact} {x : Id} {v b b' : Expr}
     (h : logicCheck [] (.Not b) b' = true) :
     stepCheck "logic" Fs (.Not (.Let x v b)) (.Let x v b') = true := by
   apply stepCheck_logic_of_notLet
-  unfold NotLet.notLetCheck
-  simp [NotLet.notLet, exprEq_self, h]
+  rw [NotLet.notLetCheck, show (100 : Nat) = 99 + 1 from rfl, NotLet.notLet]
+  simp only [beq_self_eq_true, exprEq_self, h, Bool.and_self, Bool.or_true]
 
 theorem stepCheck_not_let_step {Fs : List Fact} {x : Id} {v b b' : Expr}
     (h : NotLet.notLet 99 (.Not b) b' = true) :
     stepCheck "logic" Fs (.Not (.Let x v b)) (.Let x v b') = true := by
   apply stepCheck_logic_of_notLet
-  unfold NotLet.notLetCheck
-  simp [NotLet.notLet, exprEq_self, h]
+  rw [NotLet.notLetCheck, show (100 : Nat) = 99 + 1 from rfl, NotLet.notLet]
+  simp only [beq_self_eq_true, exprEq_self, h, Bool.and_self, Bool.true_or]
 
 /-! ### `LetIte.letIte` -/
 
