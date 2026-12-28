@@ -1411,7 +1411,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨m, hm⟩ := st_of (ihx Bf env env' hΓ hTy fuel hfn hsf)
       exact ⟨m, fun f' hf' => by simp [fevalA, feval_boolA, feval_listA, hm f' hf']⟩
     · cases hs0
-  case unintRes f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h hts hgn hgl hgt iha ih _ =>
+  case unintRes Θ Γ f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h hts hgn hgl hgt iha ih _ =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
     obtain ⟨m0, h0⟩ := st_of (ih Bf env env' hΓ hTy fuel hfn hs)
