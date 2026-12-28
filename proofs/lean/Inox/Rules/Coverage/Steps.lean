@@ -414,7 +414,8 @@ theorem freshB_mono {st : Step} {n1 n2 : Std.HashSet native_String}
 
 theorem stepsFreshB_singleton (names : Std.HashSet native_String) (st : Step) :
     stepsFreshB names [st] = true ↔ freshB st names = true := by
-  rw [stepsFreshB_cons, stepsFreshB_nil, and_true]
+  rw [stepsFreshB_cons, stepsFreshB_nil]
+  exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
 
 theorem stepsFreshB_append_left {names : Std.HashSet native_String} {xs ys : List Step}
     (h : stepsFreshB names (xs ++ ys) = true) : stepsFreshB names xs = true :=
