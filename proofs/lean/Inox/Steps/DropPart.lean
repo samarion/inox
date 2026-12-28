@@ -52,20 +52,23 @@ theorem inertWit_mem {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
     (wu = .IntegerLiteral 0 ∧ erase U = .IntegerType) ∨
     (wu = .BooleanLiteral true ∧ erase U = .BooleanType) ∨
     (wu = .UnitLiteral ∧ erase U = .UnitType) := by
-  cases U with
-  | IntegerType => cases h; exact .inl ⟨rfl, rfl⟩
-  | BooleanType => cases h; exact .inr (.inl ⟨rfl, rfl⟩)
-  | UnitType => cases h; exact .inr (.inr ⟨rfl, rfl⟩)
-  | RefinementType _ u p =>
+  cases hU : U with
+  | IntegerType => rw [hU] at h; cases h; exact .inl ⟨rfl, rfl⟩
+  | BooleanType => rw [hU] at h; cases h; exact .inr (.inl ⟨rfl, rfl⟩)
+  | UnitType => rw [hU] at h; cases h; exact .inr (.inr ⟨rfl, rfl⟩)
+  | RefinementType x u p =>
+    rw [hU] at h
     cases p with
     | BooleanLiteral b =>
       cases b with
-      | true => exact inertWit_mem h
+      | true =>
+        simp only [inertWit] at h
+        exact inertWit_mem (U := u) h
       | false => simp [inertWit] at h
     | _ => simp [inertWit] at h
-  | _ => simp [inertWit] at h
+  | _ => rw [hU] at h; simp [inertWit] at h
 termination_by sizeOf U
-decreasing_by simp_wf; omega
+decreasing_by rw [hU]; simp_wf; omega
 
 theorem inertWit_inert {U : Ty} {wu : Expr} (h : inertWit U = some wu) :
     inert_expr wu = true := by
@@ -131,53 +134,57 @@ theorem inertWit_typed (hO : O.Sound) {U : Ty} {wu : Expr} (h : inertWit U = som
          (∀ qa fuel env, eval_with O qa P true fuel env wu = .Ok v) ∧
          (∀ env', O.Det (.has_type P env' v U) true) ∧
          (∀ env', O.Det (.has_type P env' v (erase U)) true) := by
-  cases U with
+  cases hU : U with
   | IntegerType =>
-    cases h
+    rw [hU] at h; cases h
     exact ⟨.IntV 0, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
       fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
   | BooleanType =>
-    cases h
+    rw [hU] at h; cases h
     exact ⟨.BoolV true, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
       fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
   | UnitType =>
-    cases h
+    rw [hU] at h; cases h
     exact ⟨.UnitV, fun _ _ => by simp only [eval], fun _ _ _ => by simp only [eval_with],
       fun _ => Oracle.Det.leaf fun _ _ => rfl, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
   | RefinementType x u p =>
+    rw [hU] at h
     cases p with
     | BooleanLiteral b =>
       cases b with
       | true =>
-        obtain ⟨v, hev, hevw, ht, hte⟩ := inertWit_typed hO h
+        simp only [inertWit] at h
+        obtain ⟨v, hev, hevw, ht, hte⟩ := inertWit_typed hO (U := u) h
         exact ⟨v, hev, hevw, fun env' => Oracle.Det.step fun qa hqa => by
           simp only [Oracle.rhsWith, hqa _ _ (ht env'), hqa _ _ (holds_true_det hO _),
             Bool.and_self], hte⟩
       | false => simp [inertWit] at h
     | _ => simp [inertWit] at h
-  | _ => simp [inertWit] at h
+  | _ => rw [hU] at h; simp [inertWit] at h
 termination_by sizeOf U
-decreasing_by simp_wf; omega
+decreasing_by rw [hU]; simp_wf; omega
 
 theorem inertWit_resolve (hO : O.Sound) {U : Ty} {wu : Expr} (h : inertWit U = some wu)
     (tys : List TypeBinding) : erase (O.resolve tys U) = erase U := by
-  cases U with
-  | IntegerType => rw [hO.resolve]; rfl
-  | BooleanType => rw [hO.resolve]; rfl
-  | UnitType => rw [hO.resolve]; rfl
-  | RefinementType _ u p =>
+  cases hU : U with
+  | IntegerType => rw [hO.resolve]
+  | BooleanType => rw [hO.resolve]
+  | UnitType => rw [hO.resolve]
+  | RefinementType x u p =>
+    rw [hU] at h
     cases p with
     | BooleanLiteral b =>
       cases b with
       | true =>
         rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type,
           Inox.Semantics.erase_subst_resolve hO tys]
-        exact inertWit_resolve hO h tys
+        simp only [inertWit] at h
+        exact inertWit_resolve hO (U := u) h tys
       | false => simp [inertWit] at h
     | _ => simp [inertWit] at h
-  | _ => simp [inertWit] at h
+  | _ => rw [hU] at h; simp [inertWit] at h
 termination_by sizeOf U
-decreasing_by simp_wf; omega
+decreasing_by rw [hU]; simp_wf; omega
 
 theorem resolve_params_length (hO : O.Sound) (tys : List TypeBinding) :
     ∀ ps : List Param, (O.resolve_params tys ps).length = ps.length
@@ -257,7 +264,7 @@ theorem fn_inertWit_det (hO : O.Sound) (Ts : List Ty) {U : Ty} {wu : Expr}
     rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
     simp only [erase, Inox.Semantics.erase_subst_resolve_all hO tys Ts,
       Inox.Semantics.erase_subst_resolve hO tys U, hU, Ts']
-  have hadm := inertClosure_admitted hO hu heq
+  have hadm := inertClosure_admitted (P := P) hO hu heq
   have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts')
     (body := wu) (cenv := .Env [] []) (inertWit_inert hu))
   simp only [Oracle.rhsWith, env_types, hP, decide_true, Bool.true_and,
@@ -284,7 +291,7 @@ theorem pi_inertWit_det (hO : O.Sound) (ps : List Param) {U : Ty} {wu : Expr}
       by_cases hl : vs.length = ps.length
       · obtain ⟨fuel, r, h⟩ := Inox.Typing.apply_ok_of_body (ps := witParams Ts') (cenv := .Env [] [])
           (fun qa env'' => ⟨0, Int.le_refl 0, r', hevw qa 0 env''⟩) qa (vs := vs)
-          (by rw [hl, ← hlen])
+          (by rw [hl, ← hlen, witParams_length])
         exact .inr ⟨fuel, r, by simpa using h⟩
       · exact .inl (hqa _ _ (Inox.Typing.params_have_types_len_det vs ps hl))
   have hU : erase (O.resolve tys U) = erase U := inertWit_resolve hO hu tys
@@ -322,7 +329,7 @@ theorem pi_inertWit_det (hO : O.Sound) (ps : List Param) {U : Ty} {wu : Expr}
     rw [← Inox.Semantics.erase_subst_resolve hO tys, subst_type]
     simp only [erase, Inox.Semantics.erase_subst_resolve_params hO tys ps,
       Inox.Semantics.erase_subst_resolve hO tys U, hU, Ts']
-  have hadm := inertClosure_admitted hO hu heq
+  have hadm := inertClosure_admitted (P := P) hO hu heq
   have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts')
     (body := wu) (cenv := .Env [] []) (inertWit_inert hu))
   simp only [Oracle.rhsWith, env_types, hP, decide_true, Bool.true_and,

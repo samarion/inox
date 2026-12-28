@@ -64,18 +64,20 @@ theorem mergeChain_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answ
     (fuel : Int) (env : Env) (r : Bool)
     (ht : ftruth noGraph O P fuel env (.Forall acc b) = .Ok r) :
     ∃ m, ftruth noGraph O P m env t' = .Ok r := by
-  cases b with
-  | Forall qs b =>
+  cases hb : b with
+  | Forall qs b0 =>
+    rw [hb] at h ht
     unfold mergeChain at h
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with he | ⟨⟨hs, hd⟩, hm⟩
     · exact ⟨fuel, by rw [← exprEq_eq _ _ _ he]; exact ht⟩
     · obtain ⟨m, hm1⟩ := merge_step hO hTW hs hd ht
-      exact mergeChain_sound hO hTW b (acc ++ qs) t' hm m env r hm1
+      exact mergeChain_sound hO hTW b0 (acc ++ qs) t' hm m env r hm1
   | _ =>
+    rw [hb] at h ht
     exact ⟨fuel, by unfold mergeChain at h; rw [← exprEq_eq _ _ _ h]; exact ht⟩
 termination_by sizeOf b
-decreasing_by simp_wf; omega
+decreasing_by rw [hb]; simp_wf; omega
 
 theorem mergeCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) {Fs : List Fact}
     {t t' : Expr} (h : mergeCheck Fs t t' = true) :
