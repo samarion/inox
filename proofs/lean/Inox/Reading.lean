@@ -565,6 +565,7 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
     | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readPure c ty n)))
     | .expr [.atom "=>", a, b] => do pure (.Implies (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "error", _, _] => some .Error
     | .expr [.atom "as", .atom "emptyset", t] => do pure (.FiniteSet [] (← ty t))
     | .expr [.atom "as", .atom "bag.empty", t] => do pure (.FiniteBag [] (← ty t))
     | .expr [.atom "bag.singleton", e, k] => do
@@ -670,7 +671,6 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       match numeral k, widthOf c 100 e with
       | some k, some w => do pure (.BVWideningCast (← readPure c ty n e) (k + w))
       | _, _ => none
-    | .expr [.atom "error", _, _] => some .Error
     | _ => none
 
 /-- The predicate of a refinement: that of `readPure`, or what `c` reads it as. -/
