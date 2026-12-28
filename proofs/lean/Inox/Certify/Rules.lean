@@ -2138,7 +2138,7 @@ private theorem forcesVar_true {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
         cases c
         · exfalso
           rw [eval, eval_and] at he
-          simp only [eval_bool, eval, hl] at he
+          simp only [Inox.Semantics.eval_bool, eval, hl] at he
           cases he
           simp [value_holds] at hv
         · rfl
@@ -2170,7 +2170,7 @@ private theorem interp_true_typ {O : Oracle} (hO : O.Sound) {R : InputRead}
       induction Ts with
       | nil => rfl
       | cons T Ts ih =>
-        simp only [detTys, hTs T List.mem_cons_self, Bool.true_and]
+        simp only [detTys, hTs T List.mem_cons_self]
         exact ih fun U hU => hTs U (List.mem_cons_of_mem _ hU)
     exact this _ hq
   have hterm : O.pi_terminates R.program (.Env [] [])
@@ -2489,7 +2489,7 @@ def oneInt : List Ty → Bool
   | _ => false
 
 /-- The kinds at which an integer is lowered to itself. -/
-def intKind : LK → Bool
+def intKind : Inox.Lowered.LK → Bool
   | .int | .prim | .any => true
   | _ => false
 
@@ -2543,9 +2543,10 @@ theorem typInstX_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     typInstX { R with interps := is } r L = typInstX R r L := by
   unfold typInstX; simp only [intChainOk_interps]
 
-theorem typInstX_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hit : R.InterpsTyped O) {r : TermSteps} {L : Link} {G : Graph} {P : Program}
-    {opn : Id → Inox.Joined.Mng} {C : Ty → Codes} {M : SmtModel}
+theorem typInstX_hold [Inox.Bridge.FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound)
+    {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {r : TermSteps} {L : Link} {G : Graph} {P : Program}
+    {opn : Id → Inox.Joined.Mng} {C : Ty → Inox.Lowered.Codes} {M : SmtModel}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program (L.sig R).cmap C L.tys)
     (hcalls : CallsOk G O P (dataOf r) (sigsR r) 1 M) :
     ∀ c ∈ typInstX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
@@ -2572,7 +2573,7 @@ theorem typInstX_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
           cases k <;> simp [intKind] at hk
           · exact ⟨⟨n, rfl⟩, rfl⟩
           · exact ⟨rfl, rfl⟩
-          · exact .prim rfl
+          · exact ⟨.IntV n, .leaf rfl, .prim rfl⟩
         · cases hc
       · cases hc
     · cases hc
