@@ -321,7 +321,7 @@ theorem refuted_orAll {C : List SmtTerm} {S : List Lit} :
     ∀ {xs : List SmtTerm}, (∀ x ∈ xs, Refuted C S x) →
       Refuted C S (xs.foldr .or (.Boolean false))
   | [], _ => .fls
-  | x :: xs, h =>
+  | x :: _, h =>
     .or (h x List.mem_cons_self) (refuted_orAll fun y hy => h y (List.mem_cons_of_mem _ hy))
 
 /-- A right-nested `false`-terminated disjunction of disjuncts along `FailPath`s of a query failure

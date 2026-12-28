@@ -541,7 +541,7 @@ theorem coveredITX_typedFn_of_step {r : TermSteps} {Rf : List Inox.Bridge.Refine
   simp only [hbool_s, hbool_tp, decide_true, Bool.true_and, List.any_eq_true]
   refine ⟨.defineGuarded tp s rhs, hs, ?_⟩
   simp only [Bool.and_eq_true, beq_iff_eq]
-  exact ⟨⟨rfl, rfl⟩, hch⟩
+  exact ⟨⟨trivial, trivial⟩, hch⟩
 
 /-- **`type-adttype guarded`**: `clausesIT` accepts `(=> b (= e (and tp0 tp1)))` via `splitB`
 whenever `clausesBaseIT` accepts `(=> b e)`, `(=> b tp0)`, and `(=> b tp1)`. -/
@@ -613,9 +613,8 @@ theorem coveredITX_refinement_of_clause {r : TermSteps} {Rf : List Inox.Bridge.R
     (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool) :
     Inox.Rules.coveredITX r Rf typed X (Inox.Extend.mkImp b φ) = true := by
   have hu : unitFact (Inox.Rules.clausesOfIT r Rf typed X)
-      (__eo_to_smt (Inox.Extend.mkImp b φ)) = true := by
-    rw [eo_to_smt_mkImp]
-    exact unitFact_of_derives hb hφ (.impT (.clause hmem) (.base (by simp))) (.base (by simp))
+      (.imp (__eo_to_smt b) (__eo_to_smt φ)) = true :=
+    unitFact_of_derives hb hφ (.impT (.clause hmem) (.base (by simp))) (.base (by simp))
   have hcl : Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b φ) = true :=
     Inox.Rules.clausesIT_of_base (by simp [Inox.Rules.clausesBaseIT, hu])
   simp [Inox.Rules.coveredITX, hcl]

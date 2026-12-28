@@ -200,12 +200,12 @@ theorem outside_mentions_refused (s e c : Sexp) (cs : List Sexp)
       .ok ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩ := rfl
   have ho : Arguments.only ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
       ["start", "element", "sets"] = .ok () := rfl
-  let bn : List (String × List Sexp) := [("start", [s]), ("element", [e]), ("sets", c :: cs)]
-  have l1 : bn.lookup "element" = some [e] := rfl
-  have l2 : bn.lookup "sets" = some (c :: cs) := rfl
-  simp only [hmk, bind, Except.bind]
-  simp [bn] at l1 l2
-  simp [ruleClauses, ho, hm, l1, l2, Arguments.one, Arguments.several, bind, Except.bind, fail,
-    Except.toOption]
+  have he : Arguments.one ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
+      "element" = .ok e := rfl
+  have hs : Arguments.several ⟨"Outside", [("start", [s]), ("element", [e]), ("sets", c :: cs)]⟩
+      "sets" none = .ok (c :: cs) := rfl
+  simp only [hmk, bind, Except.bind, ruleClauses, ho, he, hs]
+  rw [if_pos hm]
+  rfl
 
 end Inox.Rules.Coverage
