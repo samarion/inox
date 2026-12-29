@@ -768,7 +768,7 @@ private theorem polyEq_mul_comm_singleton (m : List Nat × Int) : ∀ q : Poly.S
       mergeSort_nat_eq_of_perm List.perm_append_comm
     have hcoef : m.2 * n.2 = n.2 * m.2 := Int.mul_comm _ _
     simp only [Poly.mul, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
-      List.append_nil, List.cons_append, List.nil_append, coeffOf_append] at hk ⊢
+      List.append_nil, List.cons_append, List.nil_append] at hk ⊢
     simp only [coeffOf, hkey, hcoef] at hk ⊢
     omega
 

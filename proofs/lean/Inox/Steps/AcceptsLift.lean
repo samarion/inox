@@ -603,47 +603,43 @@ theorem truthCheck_liftConn_iff (Fs : List Fact) (t t' : Expr) :
   · intro h
     unfold liftConn at h
     rcases Bool.or_eq_true_iff.mp h with h | h
-    · split at h
-      · next a q b a1 q' a2 b' =>
-        simp only [Bool.and_eq_true] at h
+    · unfold liftConnRight at h
+      split at h
+      · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
-        exact Or.inl ⟨a, q, b, rfl, rfl⟩
-      · next a q b a1 q' a2 b' =>
-        simp only [Bool.and_eq_true] at h
+        exact Or.inl ⟨_, _, _, rfl, rfl⟩
+      · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
-        exact Or.inr (Or.inl ⟨a, q, b, rfl, rfl⟩)
-      · next a q b a1 q' a2 b' =>
-        simp only [Bool.and_eq_true] at h
+        exact Or.inr (Or.inl ⟨_, _, _, rfl, rfl⟩)
+      · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
-        exact Or.inr (Or.inr (Or.inl ⟨a, q, b, rfl, rfl⟩))
-      · next a q b a1 q' a2 b' =>
-        simp only [Bool.and_eq_true] at h
+        exact Or.inr (Or.inr (Or.inl ⟨_, _, _, rfl, rfl⟩))
+      · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3, ← exprEq_eq _ _ _ h4]
-        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨a, q, b, rfl, rfl⟩)))
+        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, _, rfl, rfl⟩)))
       · cases h
-    · split at h
-      · next q b a q' b' a' =>
-        simp only [Bool.and_eq_true] at h
+    · unfold liftConnLeft at h
+      split at h
+      · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨h1, h2⟩, h3⟩ := h
         rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3]
-        exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨a, q, b, rfl, rfl⟩))))
-      · next q b a q' b' a' =>
-        simp only [Bool.and_eq_true] at h
+        exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, _, rfl, rfl⟩))))
+      · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨h1, h2⟩, h3⟩ := h
         rw [← exprEq_eq _ _ _ h1, ← exprEq_eq _ _ _ h2, ← exprEq_eq _ _ _ h3]
-        exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨a, q, b, rfl, rfl⟩))))
+        exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨_, _, _, rfl, rfl⟩))))
       · cases h
   · rintro (⟨a, q, b, rfl, rfl⟩ | ⟨a, q, b, rfl, rfl⟩ | ⟨a, q, b, rfl, rfl⟩ |
       ⟨a, q, b, rfl, rfl⟩ | ⟨a, q, b, rfl, rfl⟩ | ⟨a, q, b, rfl, rfl⟩)
-    · simp [liftConn, exprEq_self]
-    · simp [liftConn, exprEq_self]
-    · simp [liftConn, exprEq_self]
-    · simp [liftConn, exprEq_self]
-    · simp [liftConn, exprEq_self]
-    · simp [liftConn, exprEq_self]
+    · simp [liftConn, liftConnRight, exprEq_self]
+    · simp [liftConn, liftConnRight, exprEq_self]
+    · simp [liftConn, liftConnRight, exprEq_self]
+    · simp [liftConn, liftConnRight, exprEq_self]
+    · simp [liftConn, liftConnLeft, exprEq_self]
+    · simp [liftConn, liftConnLeft, exprEq_self]
 
 end Inox.Steps.AcceptsLift
