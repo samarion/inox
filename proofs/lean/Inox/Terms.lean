@@ -4426,23 +4426,6 @@ def eqKnown (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool :=
   (known K (.eq x y) == some true || known K (.eq y x) == some true) &&
     decide (__smtx_typeof x ≠ .None) && decide (__smtx_typeof x ≠ .RegLan)
 
-/-- `x` and `y` have the same value in each model where the literals `K` have their values: they
-are the same term, or `K` makes their equality known, or they are applications of the same
-function, or of functions that have the same value and are not selectors or testers, to arguments
-that have the same value. -/
-def congB (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Bool
-  | .Apply f a, y =>
-    decide (SmtTerm.Apply f a = y) || eqKnown K (.Apply f a) y ||
-      match y with
-      | .Apply g b => (decide (f = g) || (plainHead f && plainHead g && congB K f g)) && congB K a b
-      | _ => false
-  | x, y => decide (x = y) || eqKnown K x y
-
-/-- `φ` is an equality of terms that have the same value under the literals `K`, by congruence. -/
-def congEq (K : List (SmtTerm × Bool)) : SmtTerm → Bool
-  | .eq x y => congB K x y
-  | _ => false
-
 /-- Single-step equality neighbors of `x` from true equality literals in `K`, when `x` is of a
 sort that has values and is not that of regular languages. -/
 def eqNeighbors (K : List (SmtTerm × Bool)) (x : SmtTerm) : List SmtTerm :=
@@ -4488,20 +4471,22 @@ theorem eqNeighbors_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm}
       all_goals cases hpy
   · rw [ite_eq_right ht] at h; cases h
 
-/-- Congruence closure over `K` using transitive equality reachability (`eqReach`). -/
-def congBTrans (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Bool
+/-- `x` and `y` have the same value in each model where the literals `K` have their values: they
+are the same term, or `eqReach` connects them along true equality literals of `K` (at a sort that
+has values and is not that of regular languages), or they are applications of the same function, or
+of functions that have the same value and are not selectors or testers, to arguments that have the
+same value. -/
+def congB (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Bool
   | .Apply f a, y =>
     decide (SmtTerm.Apply f a = y) || eqReach K (.Apply f a) y ||
       match y with
-      | .Apply g b =>
-        (decide (f = g) || (plainHead f && plainHead g && congBTrans K f g)) &&
-          congBTrans K a b
+      | .Apply g b => (decide (f = g) || (plainHead f && plainHead g && congB K f g)) && congB K a b
       | _ => false
   | x, y => decide (x = y) || eqReach K x y
 
-/-- `φ` is an equality of terms accepted by `congBTrans`. -/
-def congEqTrans (K : List (SmtTerm × Bool)) : SmtTerm → Bool
-  | .eq x y => congBTrans K x y
+/-- `φ` is an equality of terms that have the same value under the literals `K`, by congruence. -/
+def congEq (K : List (SmtTerm × Bool)) : SmtTerm → Bool
+  | .eq x y => congB K x y
   | _ => false
 
 /-- `k` holds of the literals that `p` being true makes known, as it is and reduced under `K`, with
@@ -4534,13 +4519,6 @@ def verify (eqs : List Equation) (K : List (SmtTerm × Bool)) : SmtTerm → Bool
   | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
       verifyUnder (fun K' => verify eqs K' q) K p
   | φ => red K φ = .Boolean true || eqInst eqs φ || mpInst eqs K φ || congEq K φ ||
-      setSplit K φ || clash K
-
-/-- `verify` using transitive equality congruence (`congEqTrans`). -/
-def verifyTrans (eqs : List Equation) (K : List (SmtTerm × Bool)) : SmtTerm → Bool
-  | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      verifyUnder (fun K' => verifyTrans eqs K' q) K p
-  | φ => red K φ = .Boolean true || eqInst eqs φ || mpInst eqs K φ || congEqTrans K φ ||
       setSplit K φ || clash K
 
 /-- The binding of the constant that a definition `(= v D)` defines to `D`, if `v` is a constant
