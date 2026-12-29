@@ -3364,12 +3364,8 @@ assumes: without its contracts (`plainTy`), one of the types of arguments of fun
 def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
   L.argC R (erase T) || L.fnPar R T
 
-/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
-names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
-this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
-either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
-`f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827). -/
-def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
+/-- Body of `Link.restypOf`. -/
+def Link.restypOfAux (L : Link) (R : InputRead) (f t : Id) : Bool :=
   match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
   | some T, some g, some (_, k', U') =>
     match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
@@ -3383,6 +3379,51 @@ def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
         (tyEq 100 U' U || tyEq 100 U' (baseTy U))
     | _, _ => false
   | _, _, _ => false
+
+/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
+names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
+this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
+either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
+`f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827).
+Stripping `L.inBs` and `R.interps` keeps definitional equality on `Link.sig` and `guardSortsOk`
+fast without unfolding `Link.argN`. -/
+def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
+  Link.restypOfAux { L with inBs := [] } { R with interps := [] } f t
+
+mutual
+private theorem argN_norm (L : Link) (R : InputRead) : ∀ T : Ty,
+    Link.argN { L with inBs := [] } { R with interps := [] } T = L.argN R T
+  | .RefinementType _ T _ => by simp only [Link.argN, argN_norm L R T]
+  | .TupleType Ts => by simp only [Link.argN, argNs_norm L R Ts]
+  | .SetType E => by simp only [Link.argN, argN_norm L R E]; rfl
+  | .MapType A B => by simp only [Link.argN, argN_norm L R B]; rfl
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
+private theorem argNs_norm (L : Link) (R : InputRead) : ∀ Ts : List Ty,
+    Link.argNs { L with inBs := [] } { R with interps := [] } Ts = L.argNs R Ts
+  | [] => by simp only [Link.argNs]
+  | T :: Ts => by simp only [Link.argNs, argN_norm L R T, argNs_norm L R Ts]
+end
+
+theorem restypOf_eq (L : Link) (R : InputRead) (f t : Id) :
+    L.restypOf R f t = L.restypOfAux L R f t := by
+  have hRef : Link.refPar { L with inBs := [] } { R with interps := [] } = L.refPar R := by
+    funext T; simp only [Link.refPar, Link.argC, argN_norm L R]; rfl
+  have hu : Link.unintTyOf { L with inBs := [] } { R with interps := [] } f = L.unintTyOf R f := rfl
+  have ha : ∀ g, Link.appTy { L with inBs := [] } { R with interps := [] } g = L.appTy R g :=
+    fun _ => rfl
+  have hd : Link.ds { L with inBs := [] } { R with interps := [] } = L.ds R := rfl
+  have hcg : Link.cg { L with inBs := [] } { R with interps := [] } = L.cg R := rfl
+  have hrd : Link.resData { L with inBs := [] } { R with interps := [] } = L.resData R := rfl
+  have hat : Link.argTyped { L with inBs := [] } { R with interps := [] } = L.argTyped R := rfl
+  have hfp : Link.freePar { L with inBs := [] } { R with interps := [] } = L.freePar R := rfl
+  have hug : Link.uguardOf { L with inBs := [] } { R with interps := [] } f = L.uguardOf R f := rfl
+  have hfk : ∀ U k, Link.fnKindOk { L with inBs := [] } { R with interps := [] } U k =
+      L.fnKindOk R U k := fun _ _ => rfl
+  have hrc : ∀ g, Link.resCode { L with inBs := [] } g = L.resCode g := fun _ => rfl
+  unfold Link.restypOf Link.restypOfAux
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc]
 
 /-- The primitive types are of `argL`. -/
 theorem argL_basicTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}

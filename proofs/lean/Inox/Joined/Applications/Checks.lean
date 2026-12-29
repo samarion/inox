@@ -1584,7 +1584,8 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
           gt [v'] = .Ok (.BoolV true)) := by
   have ht0 := ht
-  unfold Link.restypOf at ht
+  rw [restypOf_eq] at ht
+  unfold Link.restypOfAux at ht
   split at ht
   · next T g' t' k' U' hfd hg' hft =>
     rw [hg] at hg'
