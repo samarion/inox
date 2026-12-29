@@ -98,11 +98,18 @@ theorem uguardOf_length {L : Link} {R : InputRead} {f : Id} {ps : List Param} {U
     (hts : L.uguardOf R f = some ts) : ts.length = (param_types ps).length := by
   unfold Link.uguardOf at hts
   rw [hfd] at hts
-  split at hts
-  · split at hts
+  cases U with
+  | RefinementType _ _ _ =>
+    dsimp only at hts
+    split at hts
     · cases hts
     · exact paramSyms_length hts
-  · cases hts
+  | IntegerType | BooleanType | UnitType | CharType | RealType | StringType
+  | BVType _ _ | FPType _ _ | RoundingModeType | TypeParameter _ | TupleType _
+  | SetType _ | BagType _ | MapType _ _ | FunctionType _ _ | ADTType _ _
+  | PropType | PiType _ _ | SigmaType _ _ =>
+    dsimp only at hts
+    cases hts
 
 /-- No dispatcher applies the codes of the values of a type of no function values. -/
 theorem fnTyGraph_noFn {R : InputRead} {L : Link} {T : Ty} (h : isFnTy T = false) :
