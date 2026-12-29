@@ -356,7 +356,7 @@ theorem countIs_progKeyN {O : Oracle} {P : Program} (hO : O.Sound)
   cases hb : bounded_count ss cs 1 (erase kt) with
   | none => simp [CountIs, keysInf, hb]
   | some m =>
-    obtain ⟨n, -, hc, -, -⟩ := ValueCount.typed_count hO hS hb
+    obtain ⟨n, -, hc, -, -⟩ := ValueCount.typed_count (fs := fs) (is := is) (fe := fe) (ft := ft) hO hS hb
     have hex : ∃ n : Int, ∀ c, 0 < c → bounded_count ss cs c (erase kt) = some (Semantics.min n c) :=
       ⟨n, hc⟩
     simp only [hb, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hex, ↓reduceDIte]
