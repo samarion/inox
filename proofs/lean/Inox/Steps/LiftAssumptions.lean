@@ -1697,7 +1697,7 @@ theorem liftConnLeft_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List 
                                 simp only [Bool.false_eq_true, ↓reduceDIte, Result.Ok.injEq] at ht
                                 exact ht
                               | true =>
-                                simp only [↓reduceDIte, ftruth_allA, Result.Ok.injEq] at ht
+                                simp only [↓reduceDIte, Result.Ok.injEq] at ht
                                 exact ht
                             subst hba
                             have hb1 := truth_mono hO (show m ≤ max m fuel by omega) hb
@@ -1764,7 +1764,7 @@ theorem liftConnLeft_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List 
                                   Result.Ok.injEq] at ht
                                 exact ht
                               | true =>
-                                simp only [↓reduceDIte, feval_andA, Inox.FMono.leafT,
+                                simp only [↓reduceDIte, Inox.FMono.leafT,
                                   Result.Ok.injEq] at ht
                                 exact ht
                             subst hba
