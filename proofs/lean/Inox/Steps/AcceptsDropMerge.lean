@@ -44,7 +44,7 @@ theorem inhabTyExt_fn_unit (Ts : List Ty) : inhabTyExt (.FunctionType Ts .UnitTy
 
 theorem inhabTyExt_fn_inert (Ts : List Ty) {U : Ty} {wu : Expr} (h : Drop.inertWit U = some wu) :
     inhabTyExt (.FunctionType Ts U) = true := by
-  simp [inhabTyExt, Drop.inhabTy, h]
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_pi_int (ps : List Param) : inhabTyExt (.PiType ps .IntegerType) = true := rfl
 
@@ -54,11 +54,11 @@ theorem inhabTyExt_pi_unit (ps : List Param) : inhabTyExt (.PiType ps .UnitType)
 
 theorem inhabTyExt_pi_inert (ps : List Param) {U : Ty} {wu : Expr} (h : Drop.inertWit U = some wu) :
     inhabTyExt (.PiType ps U) = true := by
-  simp [inhabTyExt, Drop.inhabTy, h]
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_refinement_true (x : Id) {u : Ty} (h : inhabTyExt u = true) :
     inhabTyExt (.RefinementType x u (.BooleanLiteral true)) = true := by
-  simp [inhabTyExt, Drop.inhabTy, Drop.trivTrue, Drop.trivBool, h]
+  simp [Drop.inhabTy, Drop.trivTrue, Drop.trivBool, h]
 
 theorem inhabTy_refinement_trivTrue (x : Id) {u : Ty} {p : Expr}
     (hp : Drop.trivTrue p = true) (h : inhabTy u = true) :
@@ -72,15 +72,15 @@ theorem inertWit_refinement_trivTrue (x : Id) {u : Ty} {p : Expr} {wu : Expr}
 
 theorem inhabTyExt_map (u : Ty) {w : Ty} (h : inhabTyExt w = true) :
     inhabTyExt (.MapType u w) = true := by
-  simp [inhabTyExt, Drop.inhabTy, h]
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_tuple {ts : List Ty} (h : inhabTysExt ts = true) :
     inhabTyExt (.TupleType ts) = true := by
-  simp [inhabTyExt, Drop.inhabTy, h]
+  simp [Drop.inhabTy, h]
 
 theorem inhabTyExt_sigma {ps : List Param} {tb : Ty} (hp : inhabExt ps = true)
     (ht : inhabTyExt tb = true) : inhabTyExt (.SigmaType ps tb) = true := by
-  simp [inhabTyExt, Drop.inhabTy, hp, ht]
+  simp [Drop.inhabTy, hp, ht]
 
 theorem inhabTyExt_of_inhabTy (T : Ty) (h : inhabTy T = true) : inhabTyExt T = true := h
 

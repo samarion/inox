@@ -338,7 +338,8 @@ theorem trivBool_eval_with {O : Oracle} {P : Program} :
     | _ => rw [he] at h; simp [trivBool] at h
 termination_by e _ _ _ _ _ => sizeOf e
 decreasing_by
-  all_goals (rw [he]; simp_wf; omega)
+  all_goals (rw [he]; simp_wf)
+  all_goals omega
 
 theorem trivAnd_eval_with {O : Oracle} {P : Program} :
     ∀ (es : List Expr) {b : Bool}, trivAnd es = some b →
@@ -800,7 +801,8 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
     exact ⟨v, hv env rfl⟩
 termination_by T _ _ => sizeOf T
 decreasing_by
-  all_goals (simp_wf; omega)
+  all_goals simp_wf
+  all_goals omega
 
 theorem inhabTys_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTys ts = true →
     ∀ env, ∃ vs, O.Det (.have_types P env vs ts) true
