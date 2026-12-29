@@ -3004,26 +3004,6 @@ def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     | none => none
   | _, _ => none
 
-/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
-names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
-this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
-either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
-`f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827). -/
-def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
-  match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
-  | some T, some g, some (_, k', U') =>
-    match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
-    | some (Ts, U), some (_, k) =>
-      closedIn 100 [] U &&
-        (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
-          (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
-            (R.total || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
-        symKind k' (((L.resCode g).map LK.code).getD k) &&
-        L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
-        (tyEq 100 U' U || tyEq 100 U' (baseTy U))
-    | _, _ => false
-  | _, _, _ => false
-
 /-- The types of the elements of the sets, and of the keys and the values of the maps, of
 arguments of function values: those whose values the lowering keeps as they are. -/
 def primElTy : Ty → Bool
@@ -3377,6 +3357,32 @@ theorem openTys_find {L : Link} {R : InputRead} {g g0 : Id} {k : LK} {T : Ty}
 
 /-- A type of an argument of a function value that is no function value: a type of `argN`. -/
 def Link.argC (L : Link) (R : InputRead) (T : Ty) : Bool := !isFnTy T && L.argN R T
+
+/-- The type of a parameter of an uninterpreted function whose refinements of results the lowering
+assumes: without its contracts (`plainTy`), one of the types of arguments of function values
+(`Link.argC`), or of function values that the link applies (`Link.fnPar`). -/
+def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  L.argC R (erase T) || L.fnPar R T
+
+/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
+names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
+this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
+either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
+`f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827). -/
+def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
+  match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
+  | some T, some g, some (_, k', U') =>
+    match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
+    | some (Ts, U), some (_, k) =>
+      closedIn 100 [] U &&
+        (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
+          (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
+            (R.total || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
+        symKind k' (((L.resCode g).map LK.code).getD k) &&
+        L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
+        (tyEq 100 U' U || tyEq 100 U' (baseTy U))
+    | _, _ => false
+  | _, _, _ => false
 
 /-- The primitive types are of `argL`. -/
 theorem argL_basicTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
@@ -3742,12 +3748,6 @@ theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.ds R s = true) 
   change L.elemData R s = true at h
   simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at h
   exact ⟨⟨h.1.1.1, h.1.1.2.1.1, h.1.1.2.1.2, h.1.1.2.2⟩, h.1.2, h.2⟩
-
-/-- The type of a parameter of an uninterpreted function whose refinements of results the lowering
-assumes: without its contracts (`plainTy`), one of the types of arguments of function values
-(`Link.argC`), or of function values that the link applies (`Link.fnPar`). -/
-def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  L.argC R (erase T) || L.fnPar R T
 
 /-- The uninterpreted functions of the input, and their instances, whose results are refined,
 of parameters of types of `Link.refPar`, whose refinements, if any, have
