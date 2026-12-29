@@ -624,7 +624,7 @@ theorem eqNeighbors_of_mem_left {K : List (SmtTerm × Bool)} {x y : SmtTerm}
     y ∈ eqNeighbors K x := by
   unfold eqNeighbors
   rw [ite_eq_left ⟨hn, hr⟩]
-  exact List.mem_filterMap.mpr ⟨(.eq x y, true), h, by rw [ite_eq_left rfl]⟩
+  exact List.mem_filterMap.mpr ⟨(.eq x y, true), h, by dsimp only; rw [ite_eq_left rfl]⟩
 
 theorem eqNeighbors_of_mem_right {K : List (SmtTerm × Bool)} {x y : SmtTerm}
     (h : (SmtTerm.eq y x, true) ∈ K)
@@ -633,6 +633,7 @@ theorem eqNeighbors_of_mem_right {K : List (SmtTerm × Bool)} {x y : SmtTerm}
   unfold eqNeighbors
   rw [ite_eq_left ⟨hn, hr⟩]
   refine List.mem_filterMap.mpr ⟨(.eq y x, true), h, ?_⟩
+  dsimp only
   by_cases heq : y = x
   · rw [ite_eq_left heq, heq]
   · rw [ite_eq_right heq, ite_eq_left rfl]
@@ -914,16 +915,16 @@ theorem verifyUnder_mono {k k' : List (SmtTerm × Bool) → Bool}
     (h : verifyUnder k K p = true) : verifyUnder k' K p = true := by
   by_cases hp : ∃ p1 p2, p = .or p1 p2
   · obtain ⟨p1, p2, rfl⟩ := hp
-    simp only [verifyUnder_match, Bool.and_eq_true] at h ⊢
+    rw [verifyUnder_match] at h ⊢
+    dsimp only at h ⊢
+    simp only [Bool.and_eq_true] at h ⊢
     exact ⟨verifyUnder_mono hm K p1 h.1, verifyUnder_mono hm K p2 h.2⟩
   · have hnor : ∀ p1 p2, p ≠ .or p1 p2 := fun p1 p2 heq => hp ⟨p1, p2, heq⟩
     rw [verifyUnder_match] at h ⊢
     split at h
     · next p1 p2 => exact absurd rfl (hnor p1 p2)
-    · split
-      · next p1 p2 => exact absurd rfl (hnor p1 p2)
-      · simp only [Bool.or_eq_true] at h ⊢
-        exact h.imp id (hm _)
+    · simp only [Bool.or_eq_true] at h ⊢
+      exact h.imp id (hm _)
 termination_by sizeOf p
 
 /-- `verifyTrans` strictly generalizes `verify`. -/
