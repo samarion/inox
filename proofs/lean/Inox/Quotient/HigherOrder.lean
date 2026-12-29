@@ -39,8 +39,10 @@ theorem erase_resolveT_infKey {tenv : List TypeBinding} : ∀ {t : Ty}, infKey t
 /-- A key type of `keyT` erases to the same type with its type parameters resolved. -/
 theorem erase_resolveT_keyT {tenv : List TypeBinding} {t : Ty} (h : keyT t = true) :
     erase (Intended.resolveT tenv t) = erase t := by
-  rcases Bool.or_eq_true_iff.1 h with h | h
+  simp only [keyT, Bool.or_eq_true] at h
+  rcases h with (h | h) | h
   · exact erase_resolveT_infKey h
+  · exact erase_resolveT_sortFreeTy (sortFreeTy_of_infKeyE h)
   · exact erase_resolveT_finTy h
 
 mutual

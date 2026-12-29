@@ -156,9 +156,129 @@ values are all of their shape: the Booleans, the unit, the characters, the round
 bit-vectors. -/
 def finTy (t : Ty) : Bool := KeyCount.finKey (erase t)
 
-/-- The key types that the checks accept: counted as infinite by every program (`infKey`), or
-counted exactly (`finTy`). -/
-def keyT (t : Ty) : Bool := infKey t || finTy t
+mutual
+/-- Whether `t` has no sorts and no type parameters, and only types that `count_upto`,
+`key_depth` and `resolveT` traverse without consulting a program or a type environment. -/
+def sortFreeTy : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .TupleType ts => sortFreeTys ts
+  | .SetType u => sortFreeTy u
+  | .MapType u w => sortFreeTy u && sortFreeTy w
+  | _ => false
+/-- `sortFreeTy` of each type. -/
+def sortFreeTys : List Ty → Bool
+  | [] => true
+  | t :: ts => sortFreeTy t && sortFreeTys ts
+end
+
+mutual
+/-- Whether the erased type `t` is counted as infinite by every program: `Int`, `Real`, `String`,
+a tuple with an infinite component, a set of an infinite type, or a map with an infinite key or
+value type, with sort-free, parameter-free components so `CountsSame.inS` and `resolveT` hold
+without consulting a program or type environment. -/
+def infKeyE : Ty → Bool
+  | .IntegerType | .RealType | .StringType => true
+  | .TupleType ts => infKeysSome ts && sortFreeTys ts
+  | .SetType u => infKeyE u
+  | .MapType u w => (infKeyE u || infKeyE w) && sortFreeTy u && sortFreeTy w
+  | _ => false
+/-- Whether some type in the list is of `infKeyE`. -/
+def infKeysSome : List Ty → Bool
+  | [] => false
+  | t :: ts => infKeyE t || infKeysSome ts
+end
+
+theorem sortFreeTy_of_infKeyE : ∀ {t : Ty}, infKeyE t = true → sortFreeTy t = true
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => rfl
+  | .TupleType _, h => by
+    simp only [infKeyE, Bool.and_eq_true] at h; simp only [sortFreeTy]; exact h.2
+  | .SetType _, h => by
+    simp only [infKeyE] at h; simp only [sortFreeTy]; exact sortFreeTy_of_infKeyE h
+  | .MapType _ _, h => by
+    simp only [infKeyE, Bool.and_eq_true] at h
+    simp only [sortFreeTy, Bool.and_eq_true]; exact ⟨h.1.2, h.2⟩
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h | .FunctionType _ _, h
+  | .ADTType _ _, h | .PropType, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [infKeyE] at h
+
+mutual
+theorem inS_of_sortFreeTy (S : Id → Bool) : ∀ {t : Ty}, sortFreeTy t = true →
+    CountsSame.inS S t = true
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+    simp only [CountsSame.inS]
+  | .TupleType _, h => by
+    simp only [sortFreeTy] at h; simp only [CountsSame.inS]; exact inSs_of_sortFreeTys S h
+  | .SetType _, h => by
+    simp only [sortFreeTy] at h; simp only [CountsSame.inS]; exact inS_of_sortFreeTy S h
+  | .MapType _ _, h => by
+    simp only [sortFreeTy, Bool.and_eq_true] at h
+    simp only [CountsSame.inS, Bool.and_eq_true]
+    exact ⟨inS_of_sortFreeTy S h.1, inS_of_sortFreeTy S h.2⟩
+  | .TypeParameter _, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [sortFreeTy] at h
+theorem inSs_of_sortFreeTys (S : Id → Bool) : ∀ {ts : List Ty}, sortFreeTys ts = true →
+    CountsSame.inSs S ts = true
+  | [], _ => by simp only [CountsSame.inSs]
+  | _ :: _, h => by
+    simp only [sortFreeTys, Bool.and_eq_true] at h
+    simp only [CountsSame.inSs, Bool.and_eq_true]
+    exact ⟨inS_of_sortFreeTy S h.1, inSs_of_sortFreeTys S h.2⟩
+end
+
+mutual
+theorem count_upto_infKeyE {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
+    ∀ {t : Ty}, infKeyE t = true → count_upto ss cs k c t = none
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by rw [count_upto]
+  | .TupleType _, h => by
+    simp only [infKeyE, Bool.and_eq_true] at h
+    rw [count_upto]
+    exact count_product_infKeysSome h.1
+  | .SetType _, h => by
+    simp only [infKeyE] at h
+    rw [count_upto, count_upto_infKeyE h]
+  | .MapType u _, h => by
+    simp only [infKeyE, Bool.and_eq_true, Bool.or_eq_true] at h
+    rw [count_upto]
+    rcases h.1.1 with hu | hw
+    · rw [count_upto_infKeyE hu]
+    · cases count_upto ss cs k c u with
+      | none => rfl
+      | some _ => dsimp only; rw [count_upto_infKeyE hw]
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h | .FunctionType _ _, h
+  | .ADTType _ _, h | .PropType, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [infKeyE] at h
+theorem count_product_infKeysSome {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
+    ∀ {ts : List Ty}, infKeysSome ts = true → count_product ss cs k c ts = none
+  | [], h => by simp [infKeysSome] at h
+  | t :: _, h => by
+    simp only [infKeysSome, Bool.or_eq_true] at h
+    rw [count_product]
+    rcases h with ht | hts
+    · rw [count_upto_infKeyE ht]
+    · cases count_upto ss cs k c t with
+      | none => rfl
+      | some _ => dsimp only; rw [count_product_infKeysSome hts]
+end
+
+/-- A key type whose erasure is of `infKeyE` is counted as infinite by every program. -/
+theorem keysInf_of_infKeyE {P : Program} {t : Ty} (h : infKeyE (erase t) = true) :
+    keysInf P t = true := by
+  cases P with
+  | Program _ cs ss _ _ _ =>
+  simp only [keysInf, bounded_count]
+  cases key_depth ss cs (sort_depths ss cs) (erase t) with
+  | none => rfl
+  | some _ => dsimp only; rw [count_upto_infKeyE h]; rfl
+
+/-- The key types that the checks accept: counted as infinite by every program (`infKey`, or a
+sort-free, parameter-free compound type with an infinite component, `infKeyE`), or counted exactly
+(`finTy`). -/
+def keyT (t : Ty) : Bool := infKey t || infKeyE (erase t) || finTy t
 
 theorem finTy_congr {t t' : Ty} (h : erase t = erase t') : finTy t = finTy t' := by
   simp only [finTy, h]
@@ -167,16 +287,17 @@ theorem keyT_of_infKey {t : Ty} (h : infKey t = true) : keyT t = true := by
   simp [keyT, h]
 
 theorem keyT_congr {t t' : Ty} (h : erase t = erase t') : keyT t = keyT t' := by
-  simp only [keyT, finTy_congr h, infKey_congr h]
+  simp only [keyT, finTy_congr h, infKey_congr h, h]
 
 /-- The number of keys of a shape, where every program counts them alike. -/
 def keyN (k : Shape) : Option Int := (finShape k).map KeyCount.keyCard
 
-/-- The key type `t` of a map whose keys are of shape `K`: one of `infKey`, which every program
-counts as infinite, where the shape is not of `finShape`, or else of the type of the shape. -/
+/-- The key type `t` of a map whose keys are of shape `K`: one counted as infinite by every
+program (`infKey` or `infKeyE`), where the shape is not of `finShape`, or else of the type of the
+shape. -/
 def keyOkS (K : Shape) (t : Ty) : Bool :=
   match finShape K, erase t with
-  | none, _ => infKey t
+  | none, _ => infKey t || infKeyE (erase t)
   | some u, t => KeyCount.keyEq u t
 
 /-- The keys of a map are of shape `k` and of type `kt` of `keyOkS`. -/
@@ -201,7 +322,9 @@ theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
   unfold KeysOk keyOkS at h
   unfold keyN
   cases hf : finShape k with
-  | none => simp only [hf] at h; exact keysInf_of_infKey h
+  | none =>
+    simp only [hf, Bool.or_eq_true] at h
+    exact h.elim keysInf_of_infKey keysInf_of_infKeyE
   | some u =>
     have hu : erase kt = u := by
       simp only [hf] at h; exact (KeyCount.keyEq_eq h).symm
@@ -250,7 +373,10 @@ theorem keyCnt_of_keysOk {P : Program} {k : Shape} {kt : Ty} (h : KeysOk k kt) :
   refine ⟨?_, countIs_of_keysOk h⟩
   unfold KeysOk keyOkS at h
   cases hf : finShape k with
-  | none => simp only [hf] at h; exact CountsSame.inS_of_infKey _ h
+  | none =>
+    simp only [hf, Bool.or_eq_true] at h
+    exact h.elim (CountsSame.inS_of_infKey _) fun h =>
+      inS_of_sortFreeTy _ (sortFreeTy_of_infKeyE h)
   | some u =>
     have hu : erase kt = u := by
       simp only [hf] at h; exact (KeyCount.keyEq_eq h).symm
