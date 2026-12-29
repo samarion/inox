@@ -882,8 +882,9 @@ theorem guardSortsOk_restyp {R : InputRead} {r : TermSteps} {L : Link}
   have h2 := List.all_eq_true.mp hg.2 _ hf
   have hany : L.tys.any (fun q => L.restypOf R f q.1) = true :=
     List.any_eq_true.mpr ⟨(t', k', U'), hmt, by rwa [hte]⟩
-  simp only [hts, hfd, hna, hany, Bool.not_false, Bool.true_and, ite_true,
-    List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
+  simp only [hts, hfd] at h2
+  rw [if_pos (by rw [hna, hany]; rfl)] at h2
+  simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
   exact ⟨hg.1.1, fun T hT => (h2 T hT).symm⟩
 
 theorem mergeKeyCheck_spec {D : List Data} {cs : List Constructor} {K : Ty}
@@ -1648,12 +1649,12 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         rcases hcond with hbad | ⟨⟨hTref, _⟩, hdom⟩
         · exact absurd hbad hTs
         obtain ⟨ps, y, B, pred, rfl⟩ : ∃ ps y B pred, T = .PiType ps (.RefinementType y B pred) := by
-          cases T <;> dsimp only at hTref
-          case PiType ps U0 =>
-            cases U0 <;> dsimp only at hTref
+          cases T
+          case «PiType» ps U0 =>
+            cases U0
             case RefinementType y B pred => exact ⟨ps, y, B, pred, rfl⟩
-            all_goals cases hTref
-          all_goals cases hTref
+            all_goals (change false = true at hTref; cases hTref)
+          all_goals (change false = true at hTref; cases hTref)
         simp only [unintSigTys, Option.some.injEq, Prod.mk.injEq] at hst
         obtain ⟨rfl, rfl⟩ := hst
         have hargO : List.Forall₂ (ArgOf O R) vs (param_types ps) := args_of_argT hargs
