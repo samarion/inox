@@ -230,10 +230,10 @@ theorem refuteUnder_sound {S : List Lit} (hS : LitsHold M S) {f : SmtTerm} :
       exact refute_sound hty hwf hC hS' _ f h
     · obtain ⟨v1, v2, hv1, hv2, hv⟩ := ev_or hb
       cases v1 with
-      | true => first | exact ih1 h1 hv1 | exact ih2 h1 hv1
+      | true => exact ih1 h1 hv1
       | false =>
         cases v2 with
-        | true => first | exact ih1 h2 hv2 | exact ih2 h2 hv2
+        | true => exact ih2 h2 hv2
         | false => cases hv
   | case3 b _ _ =>
     intro h hb
