@@ -329,7 +329,6 @@ theorem countIs_of_sameCounts {Ps P : Program} (h : CountsSame.sameCountsP Ps P 
     subst hP
     cases Ps with | Program fs' cs' ss' is' fe' ft' =>
     have := CountsSame.sameCounts_keys h (erase t) c
-    dsimp only at this
     rw [this]
     exact ht c hc rfl
 
@@ -360,7 +359,7 @@ theorem countIs_progKeyN {O : Oracle} {P : Program} (hO : O.Sound)
     obtain ⟨n, -, hc, -, -⟩ := ValueCount.typed_count hO hS hb
     have hex : ∃ n : Int, ∀ c, 0 < c → bounded_count ss cs c (erase kt) = some (Semantics.min n c) :=
       ⟨n, hc⟩
-    simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hex, ↓reduceDIte]
+    simp only [hb, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, hex, ↓reduceDIte]
     intro c hc0 _ _ _ _ _ _ hP
     cases hP
     exact hex.choose_spec c hc0
@@ -388,7 +387,8 @@ theorem progKeyN_of_keysOk {P : Program} {k : Shape} {kt : Ty} (h : KeysOk k kt)
 theorem progKeyN_congr {P : Program} {t t' : Ty} (h : erase t = erase t') :
     progKeyN P t = progKeyN P t' := by
   cases P with | Program fs cs ss is fe ft =>
-  simp only [progKeyN, h]
+  simp only [progKeyN]
+  rw [h]
 
 theorem progKeyN_of_bisim {O : Oracle} {Ps P : Program} {R : Ty → Ty → Prop}
     (hO : O.Sound) (hS : ValueCount.SortsInhabited (CountsSame.progSorts Ps) (CountsSame.progCtors Ps))
@@ -1357,7 +1357,8 @@ theorem bound_of_countIs_typed
   have heq : (some n' : Option Int) = some n :=
     countIs_unique (fun c hc _ _ _ _ _ _ hP => by cases hP; exact hc' c hc) hN
   cases heq
-  exact hb L (fun x hx => hT x (hL x hx)) (hd.imp fun h ⟨fuel, hf⟩ => by
+  exact hb L (fun x hx => hT x (hL x hx)) (hd.imp fun h => by
+    rintro ⟨fuel, hf⟩
     have hv : Veq O (.Program fs cs ss is fe ft) _ _ true := (veq_iff hO).2 ⟨fuel, hf⟩
     rw [eqB_of_veq hv] at h; cases h)
 
