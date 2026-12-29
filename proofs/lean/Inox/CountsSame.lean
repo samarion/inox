@@ -557,8 +557,9 @@ theorem pow_upto_pos : ∀ (acc b e c : Int), 1 ≤ acc → 1 ≤ b → 1 ≤ c 
   · split
     · exact ha
     · split
-      · nlinarith
-      · exact pow_upto_pos (acc * b) b (e - 1) c (by nlinarith) hb hc
+      · have := Int.mul_le_mul ha hb (by omega) (by omega); omega
+      · have := Int.mul_le_mul ha hb (by omega) (by omega)
+        exact pow_upto_pos (acc * b) b (e - 1) c (by omega) hb hc
 termination_by _ _ e _ _ _ _ => e.toNat
 decreasing_by omega
 
@@ -683,7 +684,7 @@ theorem count_ctors_perm {ss : List ADTSort} {cs : List Constructor} {k c : Int}
       count_ctors.eq_def (xs := .Constructor ix sx fx :: l)]
     simp only [hk, ↓reduceDIte]
     cases hl : count_ctors ss cs k c s σ l with
-    | none => by_cases hsx : sx = s <;> by_cases hsy : sy = s <;> simp [hsx, hsy]
+    | none => by_cases hsx : sx = s <;> by_cases hsy : sy = s <;> simp
     | some m =>
       have hm := count_ctors_nonneg hc s σ l hl
       by_cases hsx : sx = s <;> by_cases hsy : sy = s
@@ -691,10 +692,10 @@ theorem count_ctors_perm {ss : List ADTSort} {cs : List Constructor} {k c : Int}
         cases ha : count_product ss cs (k - 1) c (erase_all (subst_types σ (param_types fy))) with
         | none =>
           cases hb : count_product ss cs (k - 1) c (erase_all (subst_types σ (param_types fx))) <;>
-            simp [ha, hb]
+            simp
         | some a =>
           cases hb : count_product ss cs (k - 1) c (erase_all (subst_types σ (param_types fx))) with
-          | none => simp [ha, hb]
+          | none => simp
           | some b =>
             have ha0 := count_product_nonneg hc ha
             have hb0 := count_product_nonneg hc hb
@@ -744,7 +745,7 @@ theorem count_product_eq_boundedProduct {ss : List ADTSort} {cs : List Construct
   | t :: ts, d, h, hk => by
     simp only [keysDepth] at h
     obtain ⟨a, b, ha, hb, rfl⟩ := omax_some h
-    rw [count_product, boundedProduct, bounded_count_eq, ← boundedCount_eq ha (by omega),
+    rw [count_product, boundedProduct, bounded_count_eq, boundedCount_eq ha (by omega),
       count_product_eq_boundedProduct hb (by omega)]
 
 theorem bounded_count_tuple (ss : List ADTSort) (cs : List Constructor) (c : Int) (ts : List Ty) :
@@ -762,7 +763,9 @@ theorem bounded_count_set (ss : List ADTSort) (cs : List Constructor) (c : Int) 
   rw [bounded_count_eq, bounded_count_eq]
   cases h : keyDepth ss cs (sortDepths ss cs) u with
   | none => simp [boundedCount, keyDepth, h]
-  | some d => simp [boundedCount, keyDepth, h, count_upto]
+  | some d =>
+    simp only [boundedCount, keyDepth, h, count_upto]
+    cases count_upto ss cs d c u <;> rfl
 
 theorem bounded_count_map (ss : List ADTSort) (cs : List Constructor) (c : Int) (u w : Ty) :
     bounded_count ss cs c (.MapType u w) =
@@ -771,15 +774,20 @@ theorem bounded_count_map (ss : List ADTSort) (cs : List Constructor) (c : Int) 
       | _, _ => none := by
   rw [bounded_count_eq, bounded_count_eq, bounded_count_eq]
   cases hu : keyDepth ss cs (sortDepths ss cs) u with
-  | none => simp [boundedCount, keyDepth, hu]
+  | none => simp [boundedCount, keyDepth, hu, omax]
   | some a =>
     cases hw : keyDepth ss cs (sortDepths ss cs) w with
     | none => simp [boundedCount, keyDepth, hu, hw, omax]
     | some b =>
       simp only [boundedCount, keyDepth, hu, hw, omax, count_upto]
-      rw [← boundedCount_eq hu (k := (max a b : Nat)) (by omega),
-        ← boundedCount_eq hw (k := (max a b : Nat)) (by omega)]
+      rw [← boundedCount_eq hu (k := ((max a b : Nat) : Int)) (by omega),
+        ← boundedCount_eq hw (k := ((max a b : Nat) : Int)) (by omega)]
       simp only [boundedCount, hu, hw]
+
+/-- Pointwise relation between two lists (pure Lean 4 core, no Mathlib dependency). -/
+inductive RelL {α β : Type} (R : α → β → Prop) : List α → List β → Prop where
+  | nil : RelL R [] []
+  | cons {a : α} {b : β} {as : List α} {bs : List β} : R a b → RelL R as bs → RelL R (a :: as) (b :: bs)
 
 /-- All-types count bisimulation across two programs `(ss, cs)` and `(ss', cs')`.
 Supports renamed sorts, monomorphized ADTs (different type parameters and nesting depths),
@@ -792,7 +800,7 @@ structure CountBisim (ss : List ADTSort) (cs : List Constructor) (ss' : List ADT
     (keyDepth ss cs (sortDepths ss cs) t = some 0 ∧
      keyDepth ss' cs' (sortDepths ss' cs') t' = some 0 ∧
      ∀ c, 1 ≤ c → count_upto ss cs 0 c t = count_upto ss' cs' 0 c t') ∨
-    (∃ ts ts', t = .TupleType ts ∧ t' = .TupleType ts' ∧ List.Forall2 R ts ts') ∨
+    (∃ ts ts', t = .TupleType ts ∧ t' = .TupleType ts' ∧ RelL R ts ts') ∨
     (∃ u u', t = .SetType u ∧ t' = .SetType u' ∧ R u u') ∨
     (∃ u w u' w', t = .MapType u w ∧ t' = .MapType u' w' ∧ R u u' ∧ R w w') ∨
     (∃ s tps s' tps' tparams tparams' xs xs',
@@ -802,8 +810,8 @@ structure CountBisim (ss : List ADTSort) (cs : List Constructor) (ss' : List ADT
       (keyDepth ss cs (sortDepths ss cs) t = none ↔
        keyDepth ss' cs' (sortDepths ss' cs') t' = none) ∧
       xs.Perm (sortCtors cs s) ∧ xs'.Perm (sortCtors cs' s') ∧
-      List.Forall2 (fun x x' =>
-        List.Forall2 R
+      RelL (fun x x' =>
+        RelL R
           (erase_all (subst_types (zip_params tparams tps) (ctorTypes x)))
           (erase_all (subst_types (zip_params tparams' tps') (ctorTypes x')))) xs xs')
 
@@ -812,7 +820,7 @@ variable {ss : List ADTSort} {cs : List Constructor} {ss' : List ADTSort} {cs' :
   {R : Ty → Ty → Prop}
 
 theorem countBisim_field_depth {s : Id} {tps : List Ty} {tparams : List Id} {d : Nat}
-    (hn : noCount ss cs s = false) (hv : countView ss s = some tparams)
+    (hn : noCount ss cs s = false)
     (hd : keyDepth ss cs (sortDepths ss cs) (.ADTType s tps) = some d)
     {x : Constructor} (hx : x ∈ sortCtors cs s) :
     1 ≤ d ∧ ∃ e, keyDepth ss cs (sortDepths ss cs) (.TupleType (erase_all (subst_types (zip_params tparams tps) (ctorTypes x)))) = some e ∧ e ≤ d - 1 := by
@@ -859,7 +867,7 @@ theorem countBisim_at (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 ≤ c) 
       boundedCount_eq h1 (by omega), boundedCount_eq h2 (by omega), heq c hc]
   · simp only [keyDepth] at hd hd'
     rw [count_upto, count_upto]
-    have prod : ∀ {as bs : List Ty} {a b : Nat}, List.Forall2 R as bs →
+    have prod : ∀ {as bs : List Ty} {a b : Nat}, RelL R as bs →
         keysDepth ss cs (sortDepths ss cs) as = some a → a ≤ k →
         keysDepth ss' cs' (sortDepths ss' cs') bs = some b → b ≤ k →
         (∀ u ∈ as, sizeOf u < sizeOf (Ty.TupleType ts)) →
@@ -903,8 +911,8 @@ theorem countBisim_at (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 ≤ c) 
       ← count_ctors_perm hc s' (zip_params tparams' tps') hp',
       ← count_ctors_perm hc s (zip_params tparams tps) hp]
     have ctors : ∀ {as bs : List Constructor},
-        List.Forall2 (fun x x' =>
-          List.Forall2 R
+        RelL (fun x x' =>
+          RelL R
             (erase_all (subst_types (zip_params tparams tps) (ctorTypes x)))
             (erase_all (subst_types (zip_params tparams' tps') (ctorTypes x')))) as bs →
         (∀ x ∈ as, x ∈ sortCtors cs s) → (∀ x' ∈ bs, x' ∈ sortCtors cs' s') →
@@ -927,10 +935,10 @@ theorem countBisim_at (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 ≤ c) 
         simp only [hk0, ↓reduceDIte, hxs, hx's]
         rw [ih (fun z hz => has z (List.mem_cons_of_mem _ hz))
           (fun z hz => hbs z (List.mem_cons_of_mem _ hz))]
-        obtain ⟨_, e, he, hek⟩ := countBisim_field_depth hn hv hd hxm
-        obtain ⟨_, e', he', he'k⟩ := countBisim_field_depth hn' hv' hd' hx'm
+        obtain ⟨_, e, he, hek⟩ := countBisim_field_depth (tparams := tparams) hn hd hxm
+        obtain ⟨_, e', he', he'k⟩ := countBisim_field_depth (tparams := tparams') hn' hd' hx'm
         simp only [keyDepth, ctorTypes] at he he'
-        have hprod : ∀ {fs fs' : List Ty} {ef ef' : Nat}, List.Forall2 R fs fs' →
+        have hprod : ∀ {fs fs' : List Ty} {ef ef' : Nat}, RelL R fs fs' →
             keysDepth ss cs (sortDepths ss cs) fs = some ef → ef ≤ k - 1 →
             keysDepth ss' cs' (sortDepths ss' cs') fs' = some ef' → ef' ≤ k - 1 →
             count_product ss' cs' ((k : Int) - 1) c fs' =
@@ -967,7 +975,7 @@ theorem countBisim_bounded (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 �
   · rw [bounded_count_eq, bounded_count_eq,
       boundedCount_eq h1 (by omega), boundedCount_eq h2 (by omega), heq c hc]
   · rw [bounded_count_tuple, bounded_count_tuple]
-    have prod : ∀ {as bs : List Ty}, List.Forall2 R as bs →
+    have prod : ∀ {as bs : List Ty}, RelL R as bs →
         (∀ u ∈ as, sizeOf u < sizeOf (Ty.TupleType ts)) →
         boundedProduct ss' cs' c bs = boundedProduct ss cs c as := by
       intro as bs hab
@@ -1020,9 +1028,12 @@ mutual
 def renameTy (ρ : Id → Id) : Ty → Ty
   | .TupleType ts => .TupleType (renameTys ρ ts)
   | .SetType u => .SetType (renameTy ρ u)
+  | .BagType u => .BagType (renameTy ρ u)
   | .MapType u w => .MapType (renameTy ρ u) (renameTy ρ w)
+  | .FunctionType ts u => .FunctionType (renameTys ρ ts) (renameTy ρ u)
   | .ADTType s ts => .ADTType (ρ s) (renameTys ρ ts)
   | .RefinementType x u p => .RefinementType x (renameTy ρ u) p
+  | .PiType ps u => .PiType (renameParams ρ ps) (renameTy ρ u)
   | .SigmaType ps u => .SigmaType (renameParams ρ ps) (renameTy ρ u)
   | t => t
 def renameTys (ρ : Id → Id) : List Ty → List Ty
@@ -1057,15 +1068,17 @@ mutual
 theorem renameTy_erase (ρ : Id → Id) : ∀ (t : Ty), renameTy ρ (erase t) = erase (renameTy ρ t)
   | .TupleType ts => by simp only [erase, renameTy, renameTys_erase ρ ts]
   | .SetType u => by simp only [erase, renameTy, renameTy_erase ρ u]
+  | .BagType u => by simp only [erase, renameTy, renameTy_erase ρ u]
   | .MapType u w => by simp only [erase, renameTy, renameTy_erase ρ u, renameTy_erase ρ w]
+  | .FunctionType ts u => by simp only [erase, renameTy, renameTys_erase ρ ts, renameTy_erase ρ u]
   | .ADTType _ ts => by simp only [erase, renameTy, renameTys_erase ρ ts]
   | .RefinementType _ u _ => by simp only [erase, renameTy, renameTy_erase ρ u]
+  | .PiType ps u => by simp only [erase, renameTy, renameParams_erase ρ ps, renameTy_erase ρ u]
   | .SigmaType ps u => by
     simp only [erase, renameTy, renameTys_append, renameParams_erase ρ ps, renameTys,
       renameTy_erase ρ u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _
-  | .FunctionType _ _ | .PropType | .PiType _ _ => rfl
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => rfl
 theorem renameTys_erase (ρ : Id → Id) : ∀ (ts : List Ty),
     renameTys ρ (erase_all ts) = erase_all (renameTys ρ ts)
   | [] => rfl
@@ -1082,9 +1095,14 @@ theorem renameTy_subst (ρ : Id → Id) (σ : List Param) : ∀ (t : Ty),
     renameTy ρ (subst_type σ t) = subst_type (renameParams ρ σ) (renameTy ρ t)
   | .TupleType ts => by simp only [subst_type, renameTy, renameTys_subst ρ σ ts]
   | .SetType u => by simp only [subst_type, renameTy, renameTy_subst ρ σ u]
+  | .BagType u => by simp only [subst_type, renameTy, renameTy_subst ρ σ u]
   | .MapType u w => by simp only [subst_type, renameTy, renameTy_subst ρ σ u, renameTy_subst ρ σ w]
+  | .FunctionType ts u => by
+    simp only [subst_type, renameTy, renameTys_subst ρ σ ts, renameTy_subst ρ σ u]
   | .ADTType _ ts => by simp only [subst_type, renameTy, renameTys_subst ρ σ ts]
   | .RefinementType _ u _ => by simp only [subst_type, renameTy, renameTy_subst ρ σ u]
+  | .PiType ps u => by
+    simp only [subst_type, renameTy, renameParams_subst ρ σ ps, renameTy_subst ρ σ u]
   | .SigmaType ps u => by
     simp only [subst_type, renameTy, renameTys_append, renameParams_subst ρ σ ps, renameTys,
       renameTy_subst ρ σ u]
@@ -1092,8 +1110,7 @@ theorem renameTy_subst (ρ : Id → Id) (σ : List Param) : ∀ (t : Ty),
     simp only [subst_type, renameTy, ctx_type_rename]
     cases ctx_type σ x <;> rfl
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .BagType _ | .FunctionType _ _
-  | .PropType | .PiType _ _ => rfl
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
 theorem renameTys_subst (ρ : Id → Id) (σ : List Param) : ∀ (ts : List Ty),
     renameTys ρ (subst_types σ ts) = subst_types (renameParams ρ σ) (renameTys ρ ts)
   | [] => rfl
@@ -1257,7 +1274,7 @@ theorem count_sameBy (H : SameOnBy ρ S ss cs ss' cs') (C : Closed S cs) (k c : 
           split at hv'
           · next i' tparams' inv' hl' =>
             cases hv'; rw [hl']; simp only
-            rw [count_ctors_filter, count_ctors_filter (ss := ss)]
+            rw [count_ctors_filter, count_ctors_filter (ss := ss), ← renameParams_zip]
             exact count_ctors_sameBy H C k c s _ _ _ (tyssBeq_eq hc) (fun _ hx => mem_sortCtors hx)
               (fun _ hx => mem_sortCtors hx) (C s h.1)
               (fun _ _ hm => inS_of_mem h.2 (mem_zip_params hm))
@@ -1379,8 +1396,8 @@ theorem sameOnBy_countBisim (H : SameOnBy ρ S ss cs ss' cs') (C : Closed S cs) 
         have pair : ∀ (xs' xs : List Constructor),
             xs'.map ctorTypes = xs.map (fun x => renameTys ρ (ctorTypes x)) →
             (∀ x ∈ xs, inSs S (ctorTypes x) = true) →
-            List.Forall2 (fun x x' =>
-              List.Forall2 (fun t t' => inS S t = true ∧ t' = renameTy ρ t)
+            RelL (fun x x' =>
+              RelL (fun t t' => inS S t = true ∧ t' = renameTy ρ t)
                 (erase_all (subst_types (zip_params tparams tps) (ctorTypes x)))
                 (erase_all (subst_types (zip_params tparams (renameTys ρ tps)) (ctorTypes x'))))
               xs xs' := by
@@ -1410,7 +1427,8 @@ theorem sameOnBy_countBisim (H : SameOnBy ρ S ss cs ss' cs') (C : Closed S cs) 
   | IntegerType | RealType | StringType | TypeParameter _ | BagType _ | FunctionType _ _
   | RefinementType _ _ _ | PropType | PiType _ _ | SigmaType _ _ =>
     refine .inl fun c _ => ?_
-    simp [bounded_count_eq, boundedCount, renameTy, count_upto]
+    constructor
+    all_goals rw [bounded_count_eq]; unfold boundedCount; split <;> simp [renameTy, count_upto]
 
 end SameOnByProofs
 
