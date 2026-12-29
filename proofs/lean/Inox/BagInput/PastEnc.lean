@@ -385,5 +385,295 @@ theorem genPastEnc_fo (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
   genPastEnc_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hx hasm hpa hgf
     (foInst_of hO hTW hR hok h hi hc hU hne hsc hbl hel hqp hk.keeps)
 
+/-! ## Checked first-order restriction of `polyUnint` -/
+
+section PolyUnintFo
+variable {C : Coverage} {R0 Re : InputRead}
+
+/-- `foEncIn` is preserved when substituting first-order types `es` for the type parameters `xs`. -/
+theorem foEncIn_dsubst {xs : List Id} {es : List Ty} {t : Ty} (hl : xs.length = es.length)
+    (hd : foEncIn C Re xs t = true) (hes : ∀ e ∈ es, foEncIn C Re [] e = true) :
+    foEncIn C Re [] (dsubst (fun a => (xs.zip es).lookup a) t) = true := by
+  simp only [foEncIn, Bool.and_eq_true] at hd ⊢
+  have hθ : ∀ a ∈ xs, ∃ u, (xs.zip es).lookup a = some u ∧ foEncIn C Re [] u = true := fun a ha => by
+    obtain ⟨u, hu, hlk⟩ := lookup_zip_len_mem hl ha
+    exact ⟨u, hlk, hes u hu⟩
+  exact ⟨foTyIn_dsubst (fun a ha => (hθ a ha).imp fun u hu => ⟨hu.1, by
+      have := hu.2; simp only [foEncIn, Bool.and_eq_true] at this; exact this.1⟩) t hd.1,
+    encOk_dsubst_fo (fun a ha => (hθ a ha).imp fun u hu => ⟨hu.1, by
+      have := hu.2; simp only [foEncIn, Bool.and_eq_true] at this; exact this.2⟩) t hd.1 hd.2⟩
+
+/-- **The checked first-order restriction of `polyUnint`**: keeps entries strictly below `top C`
+unchanged, and restricts entries with an element past `top C` to instances where every element
+satisfies `foEncIn C Re []`. `polyUnint` itself remains unrestricted for `PolyFns`/`UnintCalls`. -/
+noncomputable def polyUnintFo (C : Coverage) (Re : InputRead) (f : Id) (is : List Nat) :
+    Option (List Kind × Kind) :=
+  if is.all (fun i => decide (i < top C)) || is.all (fun i => foEncIn C Re [] (elemsAt C i))
+  then polyUnint C f is
+  else none
+
+theorem polyUnintFo_of_below {f : Id} {is : List Nat} (hb : ∀ i ∈ is, i < top C) :
+    polyUnintFo C Re f is = polyUnint C f is := by
+  have hall : is.all (fun i => decide (i < top C)) = true :=
+    List.all_eq_true.2 fun i hi => decide_eq_true (hb i hi)
+  simp only [polyUnintFo, hall, Bool.true_or, ↓reduceIte]
+
+theorem polyUnintFo_past_spec {f : Id} {is : List Nat} (hp : ∃ i ∈ is, top C ≤ i)
+    (h : (polyUnintFo C Re f is).isSome = true) :
+    ∀ i ∈ is, foEncIn C Re [] (elemsAt C i) = true := by
+  unfold polyUnintFo at h
+  split at h
+  · next hc =>
+    rcases Bool.or_eq_true_iff.1 hc with hbl | hfo
+    · obtain ⟨i, hi, hle⟩ := hp
+      have hlt : i < top C := of_decide_eq_true (List.all_eq_true.1 hbl i hi)
+      omega
+    · exact fun i hi => List.all_eq_true.1 hfo i hi
+  · simp at h
+
+/-- `GenPastFo` holds whenever every instance past `top C` is accepted by `polyUnintFo`. -/
+theorem genPastFo_of_polyUnintFo (hel0 : elemsOk C.plain = true)
+    (hpu : ∀ f xs T is, PastInst C R0 f xs T is → (polyUnintFo C Re f is).isSome = true) :
+    GenPastFo (fun e => foEncIn C Re [] e = true) C R0 :=
+  fun f xs T is hp i hi =>
+    ⟨elemsAt_erase hel0 i, polyUnintFo_past_spec hp.2.2.2.1 (hpu f xs T is hp) i hi⟩
+
+/-- `PastInst` restricted to first-order instances past `top C` accepted by `polyUnintFo`. -/
+def PastInstFo (C : Coverage) (R0 Re : InputRead) (f : Id) (xs : List Id) (T : Ty) (is : List Nat) : Prop :=
+  PastInst C R0 f xs T is ∧ (∀ i ∈ is, foEncIn C Re [] (elemsAt C i) = true)
+
+theorem pastInstFo_of_polyUnintFo {f : Id} {xs : List Id} {T : Ty} {is : List Nat}
+    (hp : PastInst C R0 f xs T is) (hpu : (polyUnintFo C Re f is).isSome = true) :
+    PastInstFo C R0 Re f xs T is :=
+  ⟨hp, polyUnintFo_past_spec hp.2.2.2.1 hpu⟩
+
+/-- `GenPastEnc` restricted to first-order instances past `top C` (`PastInstFo`). -/
+def GenPastEncFo (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) : Prop :=
+  ∀ f xs T is, PastInstFo C R0 Re f xs T is →
+    CovPair O1 C R0 Re [] (tyAt (xs.zip (is.map (elemsAt C))) T)
+      (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T)))
+      (Encoded.kindOf (K_of C) (erase (tyAt (xs.zip (is.map (elemsAt C))) T)))
+
+theorem foLeaf_tidyFree (ow : Ty → Bool) : ∀ {t : Ty}, foLeaf t = true → tidyFree ow t = true
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
+  | .ADTType _ [], _ => rfl
+  | .ADTType _ (_ :: _), h | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h
+  | .PropType, h => by simp [foLeaf] at h
+
+mutual
+theorem tidyFree_foTyIn (ow : Ty → Bool) : ∀ t : Ty, foTyIn C [] t = true → tidyFree ow t = true
+  | .TypeParameter _, hf => by simp [foTyIn] at hf
+  | .TupleType ts, hf => by simp only [foTyIn] at hf; exact tidyFrees_foTysIn ow ts hf
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
+  | .ADTType _ _, hf | .SetType _, hf | .BagType _, hf | .MapType _ _, hf
+  | .FunctionType _ _, hf | .RefinementType _ _ _, hf | .PiType _ _, hf | .SigmaType _ _, hf
+  | .PropType, hf => foLeaf_tidyFree ow (foTyIn_leafOf hf (by intro _ h; cases h) (by intro _ h; cases h))
+theorem tidyFrees_foTysIn (ow : Ty → Bool) : ∀ ts : List Ty, foTysIn C [] ts = true → tidyFrees ow ts = true
+  | [], _ => rfl
+  | t :: ts, hf => by
+    simp only [foTysIn, Bool.and_eq_true] at hf
+    simp only [tidyFrees, tidyFree_foTyIn ow t hf.1, tidyFrees_foTysIn ow ts hf.2, Bool.and_self]
+end
+
+mutual
+theorem tidyFree_dsubst_fo (ow : Ty → Bool) {xs : List Id} {θ : Id → Option Ty}
+    (hθ : ∀ a ∈ xs, ∃ u, θ a = some u ∧ tidyFree ow u = true) :
+    ∀ t : Ty, foTyIn C xs t = true → tidyFree ow (dsubst θ t) = true
+  | .TypeParameter a, hf => by
+    simp only [foTyIn, List.contains_iff_mem] at hf
+    obtain ⟨u, hu, ht⟩ := hθ a hf
+    simp only [dsubst, hu]; exact ht
+  | .TupleType ts, hf => by
+    simp only [foTyIn] at hf
+    simp only [dsubst, tidyFree]
+    exact tidyFrees_dsubst_fo ow hθ ts hf
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
+  | .ADTType _ _, hf | .SetType _, hf | .BagType _, hf | .MapType _ _, hf
+  | .FunctionType _ _, hf | .RefinementType _ _ _, hf | .PiType _ _, hf | .SigmaType _ _, hf
+  | .PropType, hf => by
+    have hl := foTyIn_leafOf hf (by intro _ h; cases h) (by intro _ h; cases h)
+    rw [foLeaf_dsubst θ hl]
+    exact foLeaf_tidyFree ow hl
+theorem tidyFrees_dsubst_fo (ow : Ty → Bool) {xs : List Id} {θ : Id → Option Ty}
+    (hθ : ∀ a ∈ xs, ∃ u, θ a = some u ∧ tidyFree ow u = true) :
+    ∀ ts : List Ty, foTysIn C xs ts = true → tidyFrees ow (dsubsts θ ts) = true
+  | [], _ => rfl
+  | t :: ts, hf => by
+    simp only [foTysIn, Bool.and_eq_true] at hf
+    simp only [dsubsts, tidyFrees, Bool.and_eq_true]
+    exact ⟨tidyFree_dsubst_fo ow hθ t hf.1, tidyFrees_dsubst_fo ow hθ ts hf.2⟩
+end
+
+/-- Instances of declarations passing `pastArrowCheck (foEncIn C Re)` at first-order elements are `tidyFree`. -/
+theorem tidyFree_pastArrow_fo {ow : Ty → Bool} (hpa : pastArrowCheck (foEncIn C Re) R0 = true)
+    {f : Id} {xs : List Id} {T : Ty} {is : List Nat} (hp : PastInst C R0 f xs T is)
+    (hfo : ∀ i ∈ is, foEncIn C Re [] (elemsAt C i) = true) :
+    tidyFree ow (tyAt (xs.zip (is.map (elemsAt C))) T) = true := by
+  obtain ⟨ts, u, rfl, -, -, -, hdu⟩ := pastArrowCheck_spec hpa hp.2.1 (unintTParams_ne_nil hp.1)
+  simp only [foEncIn, Bool.and_eq_true] at hdu
+  have hl : xs.length = (is.map (elemsAt C)).length := by rw [List.length_map, hp.2.2.1]
+  have hθ : ∀ a ∈ xs, ∃ w, (xs.zip (is.map (elemsAt C))).lookup a = some w ∧ tidyFree ow w = true :=
+    fun a ha => by
+      obtain ⟨w, hw, hlk⟩ := lookup_zip_len_mem hl ha
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hw
+      have hfi := hfo i hi
+      simp only [foEncIn, Bool.and_eq_true] at hfi
+      exact ⟨_, hlk, tidyFree_foTyIn ow _ hfi.1⟩
+  exact tidyFree_dsubst_fo ow hθ u hdu.1
+
+/-- `GenPastDecl` from `pastArrowCheck (foEncIn C Re)`, `GenPastFo`, and declarations of the first-order
+elements: the `tidyFree` half is discharged by `tidyFree_pastArrow_fo`. -/
+theorem genPastDecl_fo_of_decl (hpa : pastArrowCheck (foEncIn C Re) R0 = true)
+    (hgf : GenPastFo (fun e => foEncIn C Re [] e = true) C R0)
+    (hdec : ∀ i, foEncIn C Re [] (elemsAt C i) = true → declared_type R0.sorts (elemsAt C i) = true) :
+    GenPastDecl C R0 := by
+  intro f xs T is hp
+  have hfo : ∀ i ∈ is, foEncIn C Re [] (elemsAt C i) = true := fun i hi => (hgf f xs T is hp i hi).2
+  refine ⟨?_, tidyFree_pastArrow_fo hpa hp hfo⟩
+  have hall : ∀ js : List Nat, (∀ i ∈ js, foEncIn C Re [] (elemsAt C i) = true) →
+      declared_types R0.sorts (js.map (elemsAt C)) = true := by
+    intro js hj
+    induction js with
+    | nil => rfl
+    | cons j js ih =>
+      simp only [List.map_cons, declared_types, Bool.and_eq_true]
+      exact ⟨hdec j (hj j List.mem_cons_self), ih fun i hi => hj i (List.mem_cons_of_mem _ hi)⟩
+  exact hall is hfo
+
+end PolyUnintFo
+
+/-- **`GenPastEncFo` unconditionally from the checks**, for every instance past `top C` accepted by
+`polyUnintFo`: needs neither `not_pastInst` nor an external `GenPastFo` hypothesis. -/
+theorem genPastEncFo_of_checks (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
+    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) (hbl : belowCheck C = true) {n : Nat}
+    (hel : elemsCheck C R0 Re n = true) (hqp : quantPaired C = true)
+    {Ls : List LambdaEntry} (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re))
+    (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
+    (hpa : pastArrowCheck (foEncIn C Re) R0 = true) :
+    GenPastEncFo (varOracle O C R0 Re Ls) C R0 Re := by
+  intro f xs T is ⟨hp, hfo⟩
+  have hel0 : elemsOk C.plain = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.1.1.1.2
+  have hxs : xs ≠ [] := unintTParams_ne_nil hp.1
+  obtain ⟨ts, u, rfl, hts, hu, hdA, hdu⟩ := pastArrowCheck_spec hpa hp.2.1 hxs
+  have hes : erase_all (is.map (elemsAt C)) = is.map (elemsAt C) := by
+    have : ∀ js : List Nat, (∀ i ∈ js, erase (elemsAt C i) = elemsAt C i) →
+        erase_all (js.map (elemsAt C)) = js.map (elemsAt C) := by
+      intro js hj
+      induction js with
+      | nil => rfl
+      | cons j js ih =>
+        simp only [List.map_cons, erase_all, List.cons.injEq]
+        exact ⟨hj j (by simp), ih fun i hi => hj i (by simp [hi])⟩
+    exact this is fun i _ => elemsAt_erase hel0 i
+  have hfe : ∀ e ∈ is.map (elemsAt C), foEncIn C Re [] e = true := by
+    intro e he
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 he
+    exact hfo i hi
+  have eA : erase (.TupleType ts) = .TupleType ts := by simp only [erase, hts]
+  have hl : xs.length = (is.map (elemsAt C)).length := by rw [List.length_map, hp.2.2.1]
+  have hfi := foInst_of hO hTW hR hok h hi hc hU hne hsc hbl hel hqp hk.keeps
+  obtain ⟨hA, hAs⟩ := hfi xs (is.map (elemsAt C)) _ hl eA hdA hfe
+  obtain ⟨hR', hRs⟩ := hfi xs (is.map (elemsAt C)) _ hl hu hdu hfe
+  exact covPair_arrowInst hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hx hasm hes hts hu hA hAs hR' hRs
+
+/-- **`GenPastEnc` via `genPastEnc_fo` and `polyUnintFo`**, without requiring `not_pastInst` or a
+separate `GenPastFo` hypothesis. -/
+theorem genPastEnc_fo_of_polyUnintFo (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
+    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) (hbl : belowCheck C = true) {n : Nat}
+    (hel : elemsCheck C R0 Re n = true) (hqp : quantPaired C = true)
+    {Ls : List LambdaEntry} (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re))
+    (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
+    (hpa : pastArrowCheck (foEncIn C Re) R0 = true)
+    (hpu : ∀ f xs T is, PastInst C R0 f xs T is → (polyUnintFo C Re f is).isSome = true) :
+    GenPastEnc (varOracle O C R0 Re Ls) C R0 Re := by
+  have hel0 : elemsOk C.plain = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.1.1.1.2
+  exact genPastEnc_fo hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl hel hqp hk hx hasm hpa
+    (genPastFo_of_polyUnintFo hel0 hpu)
+
+/-- **`GenPastRes` at first-order instances past the coverage**, where the encoded result types
+satisfy `argTyOk` (`resultsRefined_of`). -/
+theorem genPastRes_fo (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
+    (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry}
+    (hpa : pastArrowCheck (foEncIn C Re) R0 = true)
+    (hgf : GenPastFo (fun e => foEncIn C Re [] e = true) C R0)
+    (harg : ∀ e, foEncIn C Re [] e = true → argTyOk Re.ctors Re.sorts (encTy C.names e) = true) :
+    GenPastRes O (varOracle O C R0 Re Ls) C R0 Re := by
+  intro f xs T is hp _ _ _ _ _ hft _
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  obtain ⟨ts, u, rfl, hts, hu, -, hdu⟩ := pastArrowCheck_spec hpa hp.2.1 (unintTParams_ne_nil hp.1)
+  have hl : xs.length = (is.map (elemsAt C)).length := by rw [List.length_map, hp.2.2.1]
+  have hfe : ∀ e ∈ is.map (elemsAt C), foEncIn C Re [] e = true := by
+    intro e he
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 he
+    exact (hgf f xs _ is hp i hi).2
+  have hres : foEncIn C Re [] (dsubst (fun a => (xs.zip (is.map (elemsAt C))).lookup a) u) = true :=
+    foEncIn_dsubst hl hdu hfe
+  have eT : erase (.FunctionType ts u) = .FunctionType ts u := by simp only [erase, hts, hu]
+  have eE : tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase (.FunctionType ts u))) =
+      .FunctionType (encTys C.names (dsubsts (fun a => (xs.zip (is.map (elemsAt C))).lookup a) ts))
+        (encTy C.names (dsubst (fun a => (xs.zip (is.map (elemsAt C))).lookup a) u)) := by
+    rw [eT]
+    exact dsubst_encTy (lookup_zip_encTys C.names xs (is.map (elemsAt C))) _ eT
+  rw [eE] at hft ⊢
+  exact resultsRefined_of hO1 hT1 rfl hft (.inl (harg _ hres))
+
+/-- **`allInterps_typed` with `GenPastEnc` discharged by `genPastEnc_fo` and `polyUnintFo`**, without
+requiring `not_pastInst`, keeping `UnintInterps.allInterps_typed` and all `Certify/`-facing
+signatures unchanged. -/
+theorem allInterps_typed_fo (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
+    (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hIF : InstsFit C.names (K_of C) R0.program Re.program)
+    (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
+    (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    (hfc : fnsForwardCheck C = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true)
+    (hel : elemsCheck C R0 Re n = true) (hqp : quantPaired C = true)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plainS : Ty → Prop}
+    (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re))
+    (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C))
+    (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names
+      (relAt (varOracle O C R0 Re Ls) C R0 Re) (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
+    [KeepsAdmitted (varOracle O C R0 Re Ls) Re.program]
+    (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
+    (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) (hG : GuardsOk C R0 Re)
+    (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
+    (hpa : pastArrowCheck (foEncIn C Re) R0 = true)
+    (hpu : ∀ f xs T is, PastInst C R0 f xs T is → (polyUnintFo C Re f is).isSome = true)
+    (hdec : ∀ i, foEncIn C Re [] (elemsAt C i) = true → declared_type R0.sorts (elemsAt C i) = true)
+    (harg : ∀ e, foEncIn C Re [] e = true → argTyOk Re.ctors Re.sorts (encTy C.names e) = true) :
+    InputRead.InterpsTyped (varOracle O C R0 Re Ls) Re := by
+  have hel0 : elemsOk C.plain = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.1.1.1.2
+  have hgf : GenPastFo (fun e => foEncIn C Re [] e = true) C R0 :=
+    genPastFo_of_polyUnintFo hel0 hpu
+  have hgd : GenPastDecl C R0 := genPastDecl_fo_of_decl hpa hgf hdec
+  have hU := unintsAt_of hO h hi hfit hpl har hdc hUD hck hit hL hco hgd
+  have hi' := allInterps_merges hi
+  have hge := genPastEnc_fo hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl hel hqp hk hx hasm hpa hgf
+  have hgr := genPastRes_fo hO hR hTW hne (Ls := Ls) hpa hgf harg
+  exact allInterps_typed hO hTW hR hTWF hok h hi hc hfit hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc hbl how hel
+    hf hEx hk hkS hY hD hW hck hit hL hco hG hgd hge hgr
+
 end Inox.BagInput
 
