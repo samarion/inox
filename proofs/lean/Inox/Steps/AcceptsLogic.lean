@@ -1796,103 +1796,133 @@ private theorem orSeq_self : ∀ (seen es : List Expr), OrSeq seen es es
   | _, [] => .nil
   | seen, e :: es => .keep (orSeq_self (e :: seen) es)
 
-private theorem andFlat_match_ne (x : Expr) :
-    x ≠ .BooleanLiteral true → (∀ ys, x ≠ .And ys) →
-    (match x with | .BooleanLiteral true => [] | _ => Logic.andFlat x) = [x] := by
-  cases x with
+private theorem logic_andOr_and_seq_eq {Fs : List Fact} {es : List Expr} {t' : Expr}
+    {rest : List Expr} (h : AndSeq [] (Logic.andFlatL es) rest)
+    (hrhs : (match t' with | .BooleanLiteral true => [] | _ => Logic.andFlat t') = rest) :
+    stepCheck "logic" Fs (.And es) t' = true := by
+  apply stepCheck_logic_of_andOrCheck
+  unfold Logic.andOrCheck
+  apply Bool.or_eq_true_iff.mpr; right
+  cases t' with
   | BooleanLiteral b => cases b with
-    | true => intro hx _; exact absurd rfl hx
-    | false => intro _ _; rfl
-  | And ys => intro _ hna; exact absurd rfl (hna ys)
-  | _ => intro _ _; rfl
+    | true => rw [hrhs]; exact andSeqOK_of_andSeq h
+    | false => rw [hrhs]; exact andSeqOK_of_andSeq h
+  | _ => rw [hrhs]; exact andSeqOK_of_andSeq h
 
-private theorem orFlat_match_ne (x : Expr) :
-    x ≠ .BooleanLiteral false → (∀ ys, x ≠ .Or ys) →
-    (match x with | .BooleanLiteral false => [] | _ => Logic.orFlat x) = [x] := by
-  cases x with
+private theorem logic_andOr_or_seq_eq {Fs : List Fact} {es : List Expr} {t' : Expr}
+    {rest : List Expr} (h : OrSeq [] (Logic.orFlatL es) rest)
+    (hrhs : (match t' with | .BooleanLiteral false => [] | _ => Logic.orFlat t') = rest) :
+    stepCheck "logic" Fs (.Or es) t' = true := by
+  apply stepCheck_logic_of_andOrCheck
+  unfold Logic.andOrCheck
+  apply Bool.or_eq_true_iff.mpr; right
+  cases t' with
   | BooleanLiteral b => cases b with
-    | false => intro hx _; exact absurd rfl hx
-    | true => intro _ _; rfl
-  | Or ys => intro _ hno; exact absurd rfl (hno ys)
-  | _ => intro _ _; rfl
+    | false => rw [hrhs]; exact orSeqOK_of_orSeq h
+    | true => rw [hrhs]; exact orSeqOK_of_orSeq h
+  | _ => rw [hrhs]; exact orSeqOK_of_orSeq h
 
 theorem logic_andOr_and_flatten (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.And es) (normAnd (Logic.andFlatL es)) = true := by
-  apply logic_andOr_and_seq
   have hno : ∀ x ∈ Logic.andFlatL es, ∀ ys, x ≠ .And ys := fun _ hx =>
     andFlatL_no_and es hx
   cases hf : Logic.andFlatL es with
-  | nil => simp [normAnd]; exact .nil
+  | nil =>
+    exact logic_andOr_and_seq_eq (by rw [hf]; exact .nil) rfl
   | cons x xs =>
     cases xs with
     | nil =>
       simp only [normAnd]
       by_cases hx : x = .BooleanLiteral true
-      · subst hx; exact .dropTrue .nil
-      · rw [andFlat_match_ne x hx (hno x (by simp [hf]))]
-        exact .keep .nil
+      · subst hx
+        exact logic_andOr_and_seq_eq (by rw [hf]; exact .dropTrue .nil) rfl
+      · refine logic_andOr_and_seq_eq (rest := [x]) (by rw [hf]; exact .keep .nil) ?_
+        cases x with
+        | BooleanLiteral b => cases b with
+          | true => exact absurd rfl hx
+          | false => rfl
+        | And ys => exact absurd rfl (hno (.And ys) (by simp [hf]) ys)
+        | _ => rfl
     | cons y ys =>
+      refine logic_andOr_and_seq_eq (rest := x :: y :: ys)
+        (by rw [hf]; exact andSeq_self [] (x :: y :: ys)) ?_
       simp only [normAnd, Logic.andFlat, andFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
-      exact andSeq_self [] (x :: y :: ys)
 
 theorem logic_andOr_or_flatten (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.Or es) (normOr (Logic.orFlatL es)) = true := by
-  apply logic_andOr_or_seq
   have hno : ∀ x ∈ Logic.orFlatL es, ∀ ys, x ≠ .Or ys := fun _ hx =>
     orFlatL_no_or es hx
   cases hf : Logic.orFlatL es with
-  | nil => simp [normOr]; exact .nil
+  | nil =>
+    exact logic_andOr_or_seq_eq (by rw [hf]; exact .nil) rfl
   | cons x xs =>
     cases xs with
     | nil =>
       simp only [normOr]
       by_cases hx : x = .BooleanLiteral false
-      · subst hx; exact .dropFalse .nil
-      · rw [orFlat_match_ne x hx (hno x (by simp [hf]))]
-        exact .keep .nil
+      · subst hx
+        exact logic_andOr_or_seq_eq (by rw [hf]; exact .dropFalse .nil) rfl
+      · refine logic_andOr_or_seq_eq (rest := [x]) (by rw [hf]; exact .keep .nil) ?_
+        cases x with
+        | BooleanLiteral b => cases b with
+          | false => exact absurd rfl hx
+          | true => rfl
+        | Or ys => exact absurd rfl (hno (.Or ys) (by simp [hf]) ys)
+        | _ => rfl
     | cons y ys =>
+      refine logic_andOr_or_seq_eq (rest := x :: y :: ys)
+        (by rw [hf]; exact orSeq_self [] (x :: y :: ys)) ?_
       simp only [normOr, Logic.orFlat, orFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
-      exact orSeq_self [] (x :: y :: ys)
 
 theorem logic_andOr_and_norm (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.And es) (normAnd (normAndL [] (Logic.andFlatL es))) = true := by
-  apply logic_andOr_and_seq
   have hseq := andSeq_normAndL [] (Logic.andFlatL es)
   have hno : ∀ x ∈ normAndL [] (Logic.andFlatL es), ∀ ys, x ≠ .And ys := fun _ hx =>
     andFlatL_no_and es (normAndL_subset hx)
   have hnt : .BooleanLiteral true ∉ normAndL [] (Logic.andFlatL es) := normAndL_ne_true
   cases hf : normAndL [] (Logic.andFlatL es) with
-  | nil => simp [normAnd]; rwa [hf] at hseq
+  | nil =>
+    exact logic_andOr_and_seq_eq (by rwa [hf] at hseq) rfl
   | cons x xs =>
     cases xs with
     | nil =>
       simp only [normAnd]
       have hx : x ≠ .BooleanLiteral true := fun heq => hnt (by rw [hf, heq]; exact List.mem_cons_self)
-      rw [andFlat_match_ne x hx (hno x (by simp [hf]))]
-      rwa [hf] at hseq
+      refine logic_andOr_and_seq_eq (rest := [x]) (by rwa [hf] at hseq) ?_
+      cases x with
+      | BooleanLiteral b => cases b with
+        | true => exact absurd rfl hx
+        | false => rfl
+      | And ys => exact absurd rfl (hno (.And ys) (by simp [hf]) ys)
+      | _ => rfl
     | cons y ys =>
+      refine logic_andOr_and_seq_eq (rest := x :: y :: ys) (by rwa [hf] at hseq) ?_
       simp only [normAnd, Logic.andFlat, andFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
-      rwa [hf] at hseq
 
 theorem logic_andOr_or_norm (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.Or es) (normOr (normOrL [] (Logic.orFlatL es))) = true := by
-  apply logic_andOr_or_seq
   have hseq := orSeq_normOrL [] (Logic.orFlatL es)
   have hno : ∀ x ∈ normOrL [] (Logic.orFlatL es), ∀ ys, x ≠ .Or ys := fun _ hx =>
     orFlatL_no_or es (normOrL_subset hx)
   have hnf : .BooleanLiteral false ∉ normOrL [] (Logic.orFlatL es) := normOrL_ne_false
   cases hf : normOrL [] (Logic.orFlatL es) with
-  | nil => simp [normOr]; rwa [hf] at hseq
+  | nil =>
+    exact logic_andOr_or_seq_eq (by rwa [hf] at hseq) rfl
   | cons x xs =>
     cases xs with
     | nil =>
       simp only [normOr]
       have hx : x ≠ .BooleanLiteral false := fun heq => hnf (by rw [hf, heq]; exact List.mem_cons_self)
-      rw [orFlat_match_ne x hx (hno x (by simp [hf]))]
-      rwa [hf] at hseq
+      refine logic_andOr_or_seq_eq (rest := [x]) (by rwa [hf] at hseq) ?_
+      cases x with
+      | BooleanLiteral b => cases b with
+        | false => exact absurd rfl hx
+        | true => rfl
+      | Or ys => exact absurd rfl (hno (.Or ys) (by simp [hf]) ys)
+      | _ => rfl
     | cons y ys =>
+      refine logic_andOr_or_seq_eq (rest := x :: y :: ys) (by rwa [hf] at hseq) ?_
       simp only [normOr, Logic.orFlat, orFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
-      rwa [hf] at hseq
 
 /-! ### Depth stability for `Assoc.sumNorm` -/
 
