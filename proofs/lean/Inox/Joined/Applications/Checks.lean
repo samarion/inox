@@ -883,7 +883,7 @@ theorem guardSortsOk_restyp {R : InputRead} {r : TermSteps} {L : Link}
   have hany : L.tys.any (fun q => L.restypOf R f q.1) = true :=
     List.any_eq_true.mpr ⟨(t', k', U'), hmt, by rwa [hte]⟩
   simp only [hts, hfd] at h2
-  rw [if_pos (by rw [hna, hany]; rfl)] at h2
+  rw [ite_eq_left (by simp [hna, hany])] at h2
   simp only [List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
   exact ⟨hg.1.1, fun T hT => (h2 T hT).symm⟩
 
@@ -1696,7 +1696,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
               erase_all_eq_map, List.length_map]
           refine ⟨fun _ gs hgs hall => ?_, fun hne => absurd hlen hne⟩
           obtain ⟨hQ, hsorts⟩ := guardSortsOk_restyp hυ htot (Inox.Lowered.mem_of_lookup hu)
-            hfd hts hTsF ht0 (List.mem_of_find?_eq_some hft) (beq_iff_eq.mp (List.find?_some hft))
+            hfd hts hTsF ht0 (List.mem_of_find?_eq_some hft) (by simpa using List.find?_some hft)
           have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
               collTy R.stepGt R.ctors R.sorts T = true ∨
                 ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A :=

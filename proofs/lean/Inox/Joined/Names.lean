@@ -3385,14 +3385,14 @@ names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed t
 this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
 either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
 `f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827).
-Stripping `L.inBs` and `R.interps` keeps definitional equality on `Link.sig` and `guardSortsOk`
-fast without unfolding `Link.argN`. -/
+Stripping `L.inBs`, `L.ur`, `L.rf`, and `R.interps` keeps definitional equality on `Link.sig` and
+`guardSortsOk` fast without unfolding `Link.argN`. -/
 def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
-  Link.restypOfAux { L with inBs := [] } { R with interps := [] } f t
+  Link.restypOfAux { L with inBs := [], ur := [], rf := [] } { R with interps := [] } f t
 
 mutual
 private theorem argN_inBs' (L : Link) (R : InputRead) : ∀ T : Ty,
-    Link.argN { L with inBs := [] } R T = L.argN R T
+    Link.argN { L with inBs := [], ur := [], rf := [] } R T = L.argN R T
   | .RefinementType _ T _ => by simp only [Link.argN, argN_inBs' L R T]
   | .TupleType Ts => by simp only [Link.argN, argNs_inBs' L R Ts]
   | .SetType E => by simp only [Link.argN, argN_inBs' L R E]; rfl
@@ -3401,7 +3401,7 @@ private theorem argN_inBs' (L : Link) (R : InputRead) : ∀ T : Ty,
   | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
   | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
 private theorem argNs_inBs' (L : Link) (R : InputRead) : ∀ Ts : List Ty,
-    Link.argNs { L with inBs := [] } R Ts = L.argNs R Ts
+    Link.argNs { L with inBs := [], ur := [], rf := [] } R Ts = L.argNs R Ts
   | [] => by simp only [Link.argNs]
   | T :: Ts => by simp only [Link.argNs, argN_inBs' L R T, argNs_inBs' L R Ts]
 end
@@ -3423,40 +3423,40 @@ private theorem argNs_interps' (L : Link) (R : InputRead) : ∀ Ts : List Ty,
 end
 
 private theorem restypOfAux_inBs' (L : Link) (R : InputRead) (f t : Id) :
-    Link.restypOfAux { L with inBs := [] } R f t = L.restypOfAux R f t := by
-  have hu : Link.unintTyOf { L with inBs := [] } R f = L.unintTyOf R f := rfl
-  have ha : ∀ g, Link.appTy { L with inBs := [] } R g = L.appTy R g := fun _ => rfl
-  have hd : Link.ds { L with inBs := [] } R = L.ds R := rfl
-  have hcg : Link.cg { L with inBs := [] } R = L.cg R := rfl
-  have hrd : Link.resData { L with inBs := [] } R = L.resData R := rfl
-  have hat : Link.argTyped { L with inBs := [] } R = L.argTyped R := rfl
-  have hfk : ∀ U k, Link.fnKindOk { L with inBs := [] } R U k = L.fnKindOk R U k := fun _ _ => rfl
-  have hrc : ∀ g, Link.resCode { L with inBs := [] } g = L.resCode g := fun _ => rfl
-  have hfg : ({ L with inBs := [] } : Link).fg = L.fg := rfl
-  have hjf : Link.jfTy { L with inBs := [] } = L.jfTy := rfl
-  have hfnP : Link.fnPar { L with inBs := [] } R = L.fnPar R := by
+    Link.restypOfAux { L with inBs := [], ur := [], rf := [] } R f t = L.restypOfAux R f t := by
+  have hu : Link.unintTyOf { L with inBs := [], ur := [], rf := [] } R f = L.unintTyOf R f := rfl
+  have ha : ∀ g, Link.appTy { L with inBs := [], ur := [], rf := [] } R g = L.appTy R g := fun _ => rfl
+  have hd : Link.ds { L with inBs := [], ur := [], rf := [] } R = L.ds R := rfl
+  have hcg : Link.cg { L with inBs := [], ur := [], rf := [] } R = L.cg R := rfl
+  have hrd : Link.resData { L with inBs := [], ur := [], rf := [] } R = L.resData R := rfl
+  have hat : Link.argTyped { L with inBs := [], ur := [], rf := [] } R = L.argTyped R := rfl
+  have hfk : ∀ U k, Link.fnKindOk { L with inBs := [], ur := [], rf := [] } R U k = L.fnKindOk R U k := fun _ _ => rfl
+  have hrc : ∀ g, Link.resCode { L with inBs := [], ur := [], rf := [] } g = L.resCode g := fun _ => rfl
+  have hfg : ({ L with inBs := [], ur := [], rf := [] } : Link).fg = L.fg := rfl
+  have hjf : Link.jfTy { L with inBs := [], ur := [], rf := [] } = L.jfTy := rfl
+  have hfnP : Link.fnPar { L with inBs := [], ur := [], rf := [] } R = L.fnPar R := by
     funext T; simp only [Link.fnPar, hcg, hfg]
-  have hfp : Link.freePar { L with inBs := [] } R = L.freePar R := by
+  have hfp : Link.freePar { L with inBs := [], ur := [], rf := [] } R = L.freePar R := by
     funext T; simp only [Link.freePar, hfnP, hat]
-  have hps : Link.plainSorts { L with inBs := [] } R = L.plainSorts R := rfl
-  have hins : Link.ins { L with inBs := [] } R = L.ins R := rfl
-  have hdt : Link.decTy { L with inBs := [] } R = L.decTy R := by
+  have hps : Link.plainSorts { L with inBs := [], ur := [], rf := [] } R = L.plainSorts R := rfl
+  have hins : Link.ins { L with inBs := [], ur := [], rf := [] } R = L.ins R := rfl
+  have hdt : Link.decTy { L with inBs := [], ur := [], rf := [] } R = L.decTy R := by
     funext T; simp only [Link.decTy, hps, hins, hd]
-  have hpk : Link.parKind { L with inBs := [] } R = L.parKind R := by
+  have hpk : Link.parKind { L with inBs := [], ur := [], rf := [] } R = L.parKind R := by
     funext T; simp only [Link.parKind, hd, hcg, hfg]
-  have hdfn : Link.decFn { L with inBs := [] } R = L.decFn R := by
+  have hdfn : Link.decFn { L with inBs := [], ur := [], rf := [] } R = L.decFn R := by
     funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk]
-  have hdd : Link.decDeep { L with inBs := [] } R = L.decDeep R := by
+  have hdd : Link.decDeep { L with inBs := [], ur := [], rf := [] } R = L.decDeep R := by
     funext T; simp only [Link.decDeep, hdt, hcg, hd, hjf]
-  have hst : Link.symTy { L with inBs := [] } R = L.symTy R := by
+  have hst : Link.symTy { L with inBs := [], ur := [], rf := [] } R = L.symTy R := by
     funext T; simp only [Link.symTy, hd]
-  have hpsy : Link.paramSym { L with inBs := [] } R = L.paramSym R := by
+  have hpsy : Link.paramSym { L with inBs := [], ur := [], rf := [] } R = L.paramSym R := by
     funext T; simp only [Link.paramSym, hfp, hdt, hdfn, hdd, hpk, hst]
-  have hpsyms : Link.paramSyms { L with inBs := [] } R = L.paramSyms R := by
+  have hpsyms : Link.paramSyms { L with inBs := [], ur := [], rf := [] } R = L.paramSyms R := by
     funext Ts; simp only [Link.paramSyms, hpsy]
-  have hug : Link.uguardOf { L with inBs := [] } R f = L.uguardOf R f := by
+  have hug : Link.uguardOf { L with inBs := [], ur := [], rf := [] } R f = L.uguardOf R f := by
     simp only [Link.uguardOf, hu, hfp, hpsyms]
-  have hRef : Link.refPar { L with inBs := [] } R = L.refPar R := by
+  have hRef : Link.refPar { L with inBs := [], ur := [], rf := [] } R = L.refPar R := by
     funext T; simp only [Link.refPar, Link.argC, argN_inBs' L R, hfnP]
   unfold Link.restypOfAux
   simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc, hfg]
