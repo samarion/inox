@@ -3479,15 +3479,18 @@ private theorem restypOfAux_interps' (L : Link) (R : InputRead) (f t : Id) :
   have hps : L.plainSorts { R with interps := [] } = L.plainSorts R := rfl
   have hins : L.ins { R with interps := [] } = L.ins R := rfl
   have hsg : InputRead.stepGt { R with interps := [] } = R.stepGt := rfl
+  have hfo : InputRead.fo { R with interps := [] } = R.fo := rfl
   have hdt : L.decTy { R with interps := [] } = L.decTy R := by
-    funext T; simp only [Link.decTy, hps, hins, hd, hsg]
+    funext T; simp only [Link.decTy, hps, hins, hd, hsg, hfo]
   have hpk : L.parKind { R with interps := [] } = L.parKind R := by
     funext T; simp only [Link.parKind, hd, hcg]
   have hgtu : ∀ T, tyGtU { R with interps := [] } T = tyGtU R T := fun _ => rfl
   have hdfn : L.decFn { R with interps := [] } = L.decFn R := by
     funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk, hgtu]
+  have heqc : ∀ T, eqCovB ({ R with interps := [] } : InputRead).program T =
+      eqCovB R.program T := fun T => eqCovB_interps T
   have hdd : L.decDeep { R with interps := [] } = L.decDeep R := by
-    funext T; simp only [Link.decDeep, hdt, hcg, hd, hgtu, hhtf]
+    funext T; simp only [Link.decDeep, hdt, hcg, hd, hgtu, hhtf, heqc]
   have hst : L.symTy { R with interps := [] } = L.symTy R := by
     funext T; simp only [Link.symTy, hd]
   have hpsy : L.paramSym { R with interps := [] } = L.paramSym R := by
