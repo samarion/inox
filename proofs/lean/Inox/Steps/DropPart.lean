@@ -512,7 +512,7 @@ theorem drop1_ext_sound (hO : O.Sound) (hTW : O.Answered) {pre post : List Param
     rw [← List.take_append_drop pre.length us] at hus hns ⊢
     have hl1 : (us.take pre.length).length = pre.length := by rw [List.length_take]; omega
     have hl2 : (us.drop pre.length).length = post.length := by rw [List.length_drop]; omega
-    obtain ⟨ws, hws⟩ := inhabExt_vals (P := P) hO [.Param z U] (by simp [inhabExt, hin])
+    obtain ⟨ws, hws⟩ := inhabExt_vals (P := P) hO [.Param z U] (by simp [inhab, hin])
       (.Env tys (bindSeq vars pre (us.take pre.length)))
     have hlw := params_length hO hws
     rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> simp at hlw
