@@ -4447,10 +4447,10 @@ def congEq (K : List (SmtTerm × Bool)) : SmtTerm → Bool
 sort that has values and is not that of regular languages. -/
 def eqNeighbors (K : List (SmtTerm × Bool)) (x : SmtTerm) : List SmtTerm :=
   if __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan then
-    K.filterMap fun p => match p with
-      | (.eq a b, true) =>
+    K.filterMap fun p => match p.2, p.1 with
+      | true, .eq a b =>
         if a = x then some b else if b = x then some a else none
-      | _ => none
+      | _, _ => none
   else []
 
 /-- Bounded DFS over undirected true equality literals in `K` with a visited list. -/
