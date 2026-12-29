@@ -3006,15 +3006,18 @@ def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
 
 /-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
 names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
-this type refines, its kind is the kind of the results of the applications of `f` (`symKind`),
-and the arguments of the applications are of the types of the parameters of `f` (`argAsIs`). The
-lowering of the calls of `f` assumes it of their results (`LSig.restyp`), as Inox does. -/
+this type refines, its kind is the kind of the results of the applications of `f` (`symKind`), and
+either the arguments of the applications are of the types of the parameters of `f` (`argAsIs`), or
+`f` has a refined result with parameters of `Link.refPar` guarded by `Link.uguardOf` (#827). -/
 def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
   match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
   | some T, some g, some (_, k', U') =>
     match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
     | some (Ts, U), some (_, k) =>
-      closedIn 100 [] U && Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) &&
+      closedIn 100 [] U &&
+        (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
+          (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
+            (R.total || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
         symKind k' (((L.resCode g).map LK.code).getD k) &&
         L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
         (tyEq 100 U' U || tyEq 100 U' (baseTy U))
