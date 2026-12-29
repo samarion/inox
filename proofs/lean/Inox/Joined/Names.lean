@@ -3432,13 +3432,7 @@ private theorem restypOfAux_inBs' (L : Link) (R : InputRead) (f t : Id) :
   have hat : Link.argTyped { L with inBs := [] } R = L.argTyped R := rfl
   have hfk : ∀ U k, Link.fnKindOk { L with inBs := [] } R U k = L.fnKindOk R U k := fun _ _ => rfl
   have hrc : ∀ g, Link.resCode { L with inBs := [] } g = L.resCode g := fun _ => rfl
-  have hψ : ({ L with inBs := [] } : Link).ψ = L.ψ := rfl
-  have htys : ({ L with inBs := [] } : Link).tys = L.tys := rfl
-  have hτ : ({ L with inBs := [] } : Link).τ = L.τ := rfl
-  have hτs : ({ L with inBs := [] } : Link).τs = L.τs := rfl
-  have hμ : ({ L with inBs := [] } : Link).μ = L.μ := rfl
   have hfg : ({ L with inBs := [] } : Link).fg = L.fg := rfl
-  have hsy : ({ L with inBs := [] } : Link).sy = L.sy := rfl
   have hjf : Link.jfTy { L with inBs := [] } = L.jfTy := rfl
   have hfnP : Link.fnPar { L with inBs := [] } R = L.fnPar R := by
     funext T; simp only [Link.fnPar, hcg, hfg]
@@ -3447,17 +3441,17 @@ private theorem restypOfAux_inBs' (L : Link) (R : InputRead) (f t : Id) :
   have hps : Link.plainSorts { L with inBs := [] } R = L.plainSorts R := rfl
   have hins : Link.ins { L with inBs := [] } R = L.ins R := rfl
   have hdt : Link.decTy { L with inBs := [] } R = L.decTy R := by
-    funext T; simp only [Link.decTy, hps, hins, hd, hτ]
+    funext T; simp only [Link.decTy, hps, hins, hd]
   have hpk : Link.parKind { L with inBs := [] } R = L.parKind R := by
-    funext T; simp only [Link.parKind, hd, hcg, hτ, hfg]
+    funext T; simp only [Link.parKind, hd, hcg, hfg]
   have hdfn : Link.decFn { L with inBs := [] } R = L.decFn R := by
     funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk]
   have hdd : Link.decDeep { L with inBs := [] } R = L.decDeep R := by
     funext T; simp only [Link.decDeep, hdt, hcg, hd, hjf]
   have hst : Link.symTy { L with inBs := [] } R = L.symTy R := by
-    funext T; simp only [Link.symTy, hd, hsy, hτ, hτs, hμ]
+    funext T; simp only [Link.symTy, hd]
   have hpsy : Link.paramSym { L with inBs := [] } R = L.paramSym R := by
-    funext T; simp only [Link.paramSym, hfp, hdt, hdfn, hdd, hpk, hst, htys]
+    funext T; simp only [Link.paramSym, hfp, hdt, hdfn, hdd, hpk, hst]
   have hpsyms : Link.paramSyms { L with inBs := [] } R = L.paramSyms R := by
     funext Ts; simp only [Link.paramSyms, hpsy]
   have hug : Link.uguardOf { L with inBs := [] } R f = L.uguardOf R f := by
@@ -3465,7 +3459,7 @@ private theorem restypOfAux_inBs' (L : Link) (R : InputRead) (f t : Id) :
   have hRef : Link.refPar { L with inBs := [] } R = L.refPar R := by
     funext T; simp only [Link.refPar, Link.argC, argN_inBs' L R, hfnP]
   unfold Link.restypOfAux
-  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc, hψ, htys, hτ, hfg]
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc, hfg]
 
 private theorem restypOfAux_interps' (L : Link) (R : InputRead) (f t : Id) :
     L.restypOfAux { R with interps := [] } f t = L.restypOfAux R f t := by
@@ -3476,40 +3470,36 @@ private theorem restypOfAux_interps' (L : Link) (R : InputRead) (f t : Id) :
   have hrd : L.resData { R with interps := [] } = L.resData R := rfl
   have hat : L.argTyped { R with interps := [] } = L.argTyped R := rfl
   have hfk : ∀ U k, L.fnKindOk { R with interps := [] } U k = L.fnKindOk R U k := fun _ _ => rfl
-  have hct : ({ R with interps := [] } : InputRead).ctors = R.ctors := rfl
-  have hso : ({ R with interps := [] } : InputRead).sorts = R.sorts := rfl
-  have hfo : InputRead.fo { R with interps := [] } = R.fo := rfl
-  have htot : ({ R with interps := [] } : InputRead).total = R.total := rfl
-  have hee : ({ R with interps := [] } : InputRead).extEq = R.extEq := rfl
-  have hpg : InputRead.program { R with interps := [] } = R.program := rfl
+  have hhtf : hasTyFieldsB ({ R with interps := [] } : InputRead).program =
+      hasTyFieldsB R.program := rfl
   have hfnP : L.fnPar { R with interps := [] } = L.fnPar R := by
     funext T; simp only [Link.fnPar, hcg]
   have hfp : L.freePar { R with interps := [] } = L.freePar R := by
-    funext T; simp only [Link.freePar, hfnP, hat, hct, hso, htot]
+    funext T; simp only [Link.freePar, hfnP, hat]
   have hps : L.plainSorts { R with interps := [] } = L.plainSorts R := rfl
   have hins : L.ins { R with interps := [] } = L.ins R := rfl
   have hsg : InputRead.stepGt { R with interps := [] } = R.stepGt := rfl
   have hdt : L.decTy { R with interps := [] } = L.decTy R := by
-    funext T; simp only [Link.decTy, hps, hins, hd, hsg, hct, hso, hfo]
+    funext T; simp only [Link.decTy, hps, hins, hd, hsg]
   have hpk : L.parKind { R with interps := [] } = L.parKind R := by
     funext T; simp only [Link.parKind, hd, hcg]
   have hgtu : ∀ T, tyGtU { R with interps := [] } T = tyGtU R T := fun _ => rfl
   have hdfn : L.decFn { R with interps := [] } = L.decFn R := by
-    funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk, hgtu, hct, hso, htot, hee]
+    funext T; simp only [Link.decFn, hfnP, hat, hcg, hfk, hpk, hgtu]
   have hdd : L.decDeep { R with interps := [] } = L.decDeep R := by
-    funext T; simp only [Link.decDeep, hdt, hcg, hd, hgtu, hct, hso, htot, hee, hpg]
+    funext T; simp only [Link.decDeep, hdt, hcg, hd, hgtu, hhtf]
   have hst : L.symTy { R with interps := [] } = L.symTy R := by
-    funext T; simp only [Link.symTy, hd, hct, hso]
+    funext T; simp only [Link.symTy, hd]
   have hpsy : L.paramSym { R with interps := [] } = L.paramSym R := by
     funext T; simp only [Link.paramSym, hfp, hdt, hdfn, hdd, hpk, hst]
   have hpsyms : L.paramSyms { R with interps := [] } = L.paramSyms R := by
     funext Ts; simp only [Link.paramSyms, hpsy]
   have hug : L.uguardOf { R with interps := [] } f = L.uguardOf R f := by
-    simp only [Link.uguardOf, hu, hfp, hpsyms, htot]
+    simp only [Link.uguardOf, hu, hfp, hpsyms]
   have hRef : L.refPar { R with interps := [] } = L.refPar R := by
     funext T; simp only [Link.refPar, Link.argC, argN_interps' L R, hfnP]
   unfold Link.restypOfAux
-  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hct, hso, htot]
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk]
 
 theorem restypOf_eq (L : Link) (R : InputRead) (f t : Id) :
     L.restypOf R f t = L.restypOfAux R f t := by
