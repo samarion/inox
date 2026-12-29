@@ -4443,6 +4443,65 @@ def congEq (K : List (SmtTerm × Bool)) : SmtTerm → Bool
   | .eq x y => congB K x y
   | _ => false
 
+/-- Single-step equality neighbors of `x` from true equality literals in `K`, when `x` is of a
+sort that has values and is not that of regular languages. -/
+def eqNeighbors (K : List (SmtTerm × Bool)) (x : SmtTerm) : List SmtTerm :=
+  if __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan then
+    K.filterMap fun p => match p with
+      | (.eq a b, true) =>
+        if a = x then some b else if b = x then some a else none
+      | _ => none
+  else []
+
+/-- Bounded DFS over undirected true equality literals in `K` with a visited list. -/
+def eqReachAux (K : List (SmtTerm × Bool)) : Nat → List SmtTerm → SmtTerm → SmtTerm → Bool
+  | 0, _, x, y => decide (x = y)
+  | n + 1, seen, x, y =>
+    decide (x = y) ||
+    if x ∈ seen then false
+    else (eqNeighbors K x).any fun z => eqReachAux K n (x :: seen) z y
+
+/-- Transitive reachability between `x` and `y` along true equality literals in `K`. -/
+def eqReach (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool :=
+  eqReachAux K K.length [] x y
+
+theorem eqNeighbors_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : y ∈ eqNeighbors K x) :
+    __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan ∧
+      ((SmtTerm.eq x y, true) ∈ K ∨ (SmtTerm.eq y x, true) ∈ K) := by
+  unfold eqNeighbors at h
+  by_cases ht : __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan
+  · rw [ite_eq_left ht] at h
+    obtain ⟨p, hp, hpy⟩ := List.mem_filterMap.mp h
+    cases p with
+    | mk t b =>
+      split at hpy
+      · next a c =>
+        by_cases ha : a = x
+        · rw [ite_eq_left ha] at hpy; cases hpy; subst ha; exact ⟨ht.1, ht.2, Or.inl hp⟩
+        · rw [ite_eq_right ha] at hpy
+          by_cases hb : c = x
+          · rw [ite_eq_left hb] at hpy; cases hpy; subst hb; exact ⟨ht.1, ht.2, Or.inr hp⟩
+          · rw [ite_eq_right hb] at hpy; cases hpy
+      · cases hpy
+  · rw [ite_eq_right ht] at h; cases h
+
+/-- Congruence closure over `K` using transitive equality reachability (`eqReach`). -/
+def congBTrans (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Bool
+  | .Apply f a, y =>
+    decide (SmtTerm.Apply f a = y) || eqReach K (.Apply f a) y ||
+      match y with
+      | .Apply g b =>
+        (decide (f = g) || (plainHead f && plainHead g && congBTrans K f g)) &&
+          congBTrans K a b
+      | _ => false
+  | x, y => decide (x = y) || eqReach K x y
+
+/-- `φ` is an equality of terms accepted by `congBTrans`. -/
+def congEqTrans (K : List (SmtTerm × Bool)) : SmtTerm → Bool
+  | .eq x y => congBTrans K x y
+  | _ => false
+
 /-- `k` holds of the literals that `p` being true makes known, as it is and reduced under `K`, with
 `K`, or `p` is false under `K`: for each operand of `p` if it is a disjunction. -/
 def verifyUnder (k : List (SmtTerm × Bool) → Bool) (K : List (SmtTerm × Bool)) :
@@ -4473,6 +4532,13 @@ def verify (eqs : List Equation) (K : List (SmtTerm × Bool)) : SmtTerm → Bool
   | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
       verifyUnder (fun K' => verify eqs K' q) K p
   | φ => red K φ = .Boolean true || eqInst eqs φ || mpInst eqs K φ || congEq K φ ||
+      setSplit K φ || clash K
+
+/-- `verify` using transitive equality congruence (`congEqTrans`). -/
+def verifyTrans (eqs : List Equation) (K : List (SmtTerm × Bool)) : SmtTerm → Bool
+  | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      verifyUnder (fun K' => verifyTrans eqs K' q) K p
+  | φ => red K φ = .Boolean true || eqInst eqs φ || mpInst eqs K φ || congEqTrans K φ ||
       setSplit K φ || clash K
 
 /-- The binding of the constant that a definition `(= v D)` defines to `D`, if `v` is a constant

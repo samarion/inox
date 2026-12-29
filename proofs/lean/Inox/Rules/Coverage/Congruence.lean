@@ -28,9 +28,18 @@ This module proves:
 * `verify_congEq`, `verify_imp_congEq`, `verify_imp_congEq_apps_of`, and
   `verify_imp_congEq_apps_same` showing `verify` accepts the resulting congruence clause.
 
-What remains unproved inside `Inox.congB` / `verify` is transitivity across `(= q1 d1)`,
-`(= q2 d2)`, and `(= d1 d2)` (which requires modifying `Inox/Terms.lean`); `CongruenceDefs.lean`
-proves transitivity across those definitions for `clausesIT`.
+This module also proves soundness and converse acceptance for transitive equality closure
+(`eqReach`, `congBTrans`, `congEqTrans`, `verifyTrans` in `Inox/Terms.lean`):
+
+* `eqReach_sound`, `congBTrans_sound`, `congEqTrans_sound`, and `verifyTrans_base_sound`;
+* `eqReach_refl`, `eqReach_of_eqKnown`, `eqReach_of_chain2`, `eqReach_trans_defs`;
+* `congBTrans_of_congB`, `congBTrans_apps_of`, `congBTrans_apps_same`, `congBTrans_trans_defs`;
+* `verifyTrans_of_verify`, `verifyTrans_imp_congEqTrans_trans_defs`, and
+  `verifyTrans_imp_congEqTrans_quant_defs`.
+
+Note: wiring `congBTrans`/`verifyTrans` into the live `Inox.congB`/`Inox.verify` definitions
+requires updating unowned `Inox/Instances.lean` (`eval_of_eqKnown`, `congB_sound`, `verify_base`,
+`verify_sound`), which unfold those definitions directly.
 -/
 
 namespace Inox.Rules.Coverage
@@ -460,5 +469,530 @@ theorem verify_imp_congEq_quant_eq_symm (eqs : List Equation) {K : List (SmtTerm
     verify eqs K (.imp (__eo_to_smt p)
       (.eq (.Apply f (__eo_to_smt q1)) (.Apply f (__eo_to_smt q2)))) = true :=
   verify_imp_congEq eqs hp hxy hnor (congB_app_same (congB_under_of_inConj_symm hin hcons hn hr))
+
+/-! ## Transitive equality closure (`eqReach`, `congBTrans`, `congEqTrans`, `verifyTrans`) -/
+
+private theorem typeof_value_reglan_aux (r : SmtRegLan) :
+    __smtx_typeof_value (SmtValue.RegLan r) = SmtType.RegLan := by
+  simp [__smtx_typeof_value]
+
+private theorem eval_eq_self_val (v : SmtValue) :
+    __smtx_model_eval_eq v v = .Boolean true := by
+  cases v <;> simp [__smtx_model_eval_eq, native_veq]
+
+private theorem non_reglan_of_typing (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {x : SmtTerm} (hn : __smtx_typeof x ≠ .None) (hr : __smtx_typeof x ≠ .RegLan) :
+    ∀ r, __smtx_model_eval M x ≠ SmtValue.RegLan r := by
+  intro r heq
+  have htv := (hty.1 M x hwf hn).1
+  rw [heq, typeof_value_reglan_aux] at htv
+  exact hr htv.symm
+
+private theorem eval_eq_of_non_reglan {M : SmtModel} {x y : SmtTerm}
+    (hnr : ∀ r, __smtx_model_eval M x ≠ SmtValue.RegLan r)
+    (h : __smtx_model_eval M (.eq x y) = .Boolean true) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · next r1 _ h1 _ => exact absurd h1 (hnr r1)
+  · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
+    exact h
+
+private theorem eval_eq_of_non_reglan_symm {M : SmtModel} {x y : SmtTerm}
+    (hnr : ∀ r, __smtx_model_eval M x ≠ SmtValue.RegLan r)
+    (h : __smtx_model_eval M (.eq y x) = .Boolean true) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  simp only [__smtx_model_eval] at h
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · next _ r2 _ h2 => exact absurd h2 (hnr r2)
+  · simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h
+    exact h.symm
+
+/-- Every neighbor returned by `eqNeighbors K x` evaluates to the same value as `x`. -/
+theorem eqNeighbors_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : ∀ p ∈ K, __smtx_model_eval M p.1 = .Boolean p.2)
+    {x y : SmtTerm} (h : y ∈ eqNeighbors K x) :
+    __smtx_model_eval M x = __smtx_model_eval M y := by
+  obtain ⟨hn, hr, hmem⟩ := eqNeighbors_mem h
+  have hnr := non_reglan_of_typing hty hwf hn hr
+  rcases hmem with hxy | hyx
+  · exact eval_eq_of_non_reglan hnr (hK _ hxy)
+  · exact eval_eq_of_non_reglan_symm hnr (hK _ hyx)
+
+/-- `eqReachAux` is sound for every fuel and visited list. -/
+theorem eqReachAux_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : ∀ p ∈ K, __smtx_model_eval M p.1 = .Boolean p.2) :
+    ∀ (n : Nat) (seen : List SmtTerm) (x y : SmtTerm),
+      eqReachAux K n seen x y = true → __smtx_model_eval M x = __smtx_model_eval M y
+  | 0, _, _, _, h => by
+    simp only [eqReachAux, decide_eq_true_eq] at h
+    rw [h]
+  | n + 1, seen, x, y, h => by
+    simp only [eqReachAux, Bool.or_eq_true, decide_eq_true_eq] at h
+    rcases h with rfl | h
+    · rfl
+    · by_cases hs : x ∈ seen
+      · rw [ite_eq_left hs] at h; cases h
+      · rw [ite_eq_right hs] at h
+        obtain ⟨z, hz, hzy⟩ := List.any_eq_true.mp h
+        exact (eqNeighbors_sound hty hwf hK hz).trans
+          (eqReachAux_sound hty hwf hK n (x :: seen) z y hzy)
+
+/-- Transitive equality reachability (`eqReach`) is sound in every well-formed model satisfying
+`K`. -/
+theorem eqReach_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : ∀ p ∈ K, __smtx_model_eval M p.1 = .Boolean p.2)
+    {x y : SmtTerm} (h : eqReach K x y = true) :
+    __smtx_model_eval M x = __smtx_model_eval M y :=
+  eqReachAux_sound hty hwf hK K.length [] x y h
+
+/-- Congruence closure with transitive equality reachability (`congBTrans`) is sound in every
+well-formed model satisfying `K`. -/
+theorem congBTrans_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : ∀ p ∈ K, __smtx_model_eval M p.1 = .Boolean p.2)
+    (x : SmtTerm) :
+    ∀ y, congBTrans K x y = true → __smtx_model_eval M x = __smtx_model_eval M y := by
+  intro y h
+  cases x
+  case Apply f a =>
+    simp only [congBTrans, Bool.or_eq_true, decide_eq_true_eq] at h
+    rcases h with (h | h) | h
+    · rw [h]
+    · exact eqReach_sound hty hwf hK h
+    · split at h
+      · next g b =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+        obtain ⟨hfg, hab⟩ := h
+        have hab' := congBTrans_sound hty hwf hK a b hab
+        rcases hfg with hfg | ⟨⟨hf, hg⟩, hfg⟩
+        · subst hfg
+          cases f <;> simp only [__smtx_model_eval, hab']
+        · have hfp : __smtx_model_eval M (SmtTerm.Apply f a) =
+              __smtx_model_eval_apply M (__smtx_model_eval M f) (__smtx_model_eval M a) := by
+            cases f <;> first | (simp [plainHead] at hf; done) | simp only [__smtx_model_eval]
+          have hgp : __smtx_model_eval M (SmtTerm.Apply g b) =
+              __smtx_model_eval_apply M (__smtx_model_eval M g) (__smtx_model_eval M b) := by
+            cases g <;> first | (simp [plainHead] at hg; done) | simp only [__smtx_model_eval]
+          rw [hfp, hgp, congBTrans_sound hty hwf hK f g hfg, hab']
+      · simp at h
+  all_goals
+    simp only [congBTrans, Bool.or_eq_true, decide_eq_true_eq] at h
+    rcases h with h | h
+    · rw [h]
+    · exact eqReach_sound hty hwf hK h
+termination_by structural x
+
+/-- `congEqTrans` is sound in every well-formed model satisfying `K`. -/
+theorem congEqTrans_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : ∀ p ∈ K, __smtx_model_eval M p.1 = .Boolean p.2)
+    {φ : SmtTerm} (h : congEqTrans K φ = true) :
+    __smtx_model_eval M φ = .Boolean true := by
+  unfold congEqTrans at h
+  split at h
+  · next x y =>
+    simp only [__smtx_model_eval]
+    rw [congBTrans_sound hty hwf hK x y h]
+    exact eval_eq_self_val _
+  · cases h
+
+/-- Base soundness of `verifyTrans` given soundness of the five non-congruence disjuncts of
+`verify` (which live in unowned `Inox/Instances.lean`). -/
+theorem verifyTrans_base_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}
+    (hwf : model_wf M) {K : List (SmtTerm × Bool)}
+    (hK : ∀ p ∈ K, __smtx_model_eval M p.1 = .Boolean p.2) {φ : SmtTerm}
+    (hother : (decide (red K φ = .Boolean true) || eqInst eqs φ || mpInst eqs K φ ||
+      setSplit K φ || clash K) = true → __smtx_model_eval M φ = .Boolean true)
+    (hv : (decide (red K φ = .Boolean true) || eqInst eqs φ || mpInst eqs K φ ||
+      congEqTrans K φ || setSplit K φ || clash K) = true) :
+    __smtx_model_eval M φ = .Boolean true := by
+  simp only [Bool.or_eq_true, decide_eq_true_eq] at hv
+  rcases hv with ((((hv | hv) | hv) | hv) | hv) | hv
+  · exact hother (by simp [hv])
+  · exact hother (by simp [hv])
+  · exact hother (by simp [hv])
+  · exact congEqTrans_sound hty hwf hK hv
+  · exact hother (by simp [hv])
+  · exact hother (by simp [hv])
+
+/-! ### Converse acceptance for `eqReach`, `congBTrans`, `congEqTrans`, and `verifyTrans` -/
+
+theorem eqNeighbors_of_mem_left {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : (SmtTerm.eq x y, true) ∈ K)
+    (hn : __smtx_typeof x ≠ .None) (hr : __smtx_typeof x ≠ .RegLan) :
+    y ∈ eqNeighbors K x := by
+  unfold eqNeighbors
+  rw [ite_eq_left ⟨hn, hr⟩]
+  exact List.mem_filterMap.mpr ⟨(.eq x y, true), h, by rw [ite_eq_left rfl]⟩
+
+theorem eqNeighbors_of_mem_right {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : (SmtTerm.eq y x, true) ∈ K)
+    (hn : __smtx_typeof x ≠ .None) (hr : __smtx_typeof x ≠ .RegLan) :
+    y ∈ eqNeighbors K x := by
+  unfold eqNeighbors
+  rw [ite_eq_left ⟨hn, hr⟩]
+  refine List.mem_filterMap.mpr ⟨(.eq y x, true), h, ?_⟩
+  by_cases heq : y = x
+  · rw [ite_eq_left heq, heq]
+  · rw [ite_eq_right heq, ite_eq_left rfl]
+
+theorem eqReachAux_refl (K : List (SmtTerm × Bool)) (n : Nat) (seen : List SmtTerm) (x : SmtTerm) :
+    eqReachAux K n seen x x = true := by
+  cases n <;> simp [eqReachAux]
+
+theorem eqReachAux_of_step {K : List (SmtTerm × Bool)} {n : Nat} {seen : List SmtTerm}
+    {x z y : SmtTerm} (hseen : x ∉ seen) (hz : z ∈ eqNeighbors K x)
+    (hzy : eqReachAux K n (x :: seen) z y = true) :
+    eqReachAux K (n + 1) seen x y = true := by
+  simp only [eqReachAux, Bool.or_eq_true]
+  right
+  rw [ite_eq_right hseen]
+  exact List.any_eq_true.mpr ⟨z, hz, hzy⟩
+
+theorem eqReach_refl (K : List (SmtTerm × Bool)) (x : SmtTerm) : eqReach K x x = true :=
+  eqReachAux_refl K K.length [] x
+
+private theorem length_ge_two_of_mem {α : Type} {l : List α} {a b : α}
+    (ha : a ∈ l) (hb : b ∈ l) (hab : a ≠ b) : 2 ≤ l.length := by
+  cases l with
+  | nil => cases ha
+  | cons x xs =>
+    simp only [List.length_cons]
+    rcases List.mem_cons.mp ha with rfl | ha'
+    · rcases List.mem_cons.mp hb with rfl | hb'
+      · exact absurd rfl hab
+      · have := List.length_pos_of_mem hb'; omega
+    · have := List.length_pos_of_mem ha'; omega
+
+private theorem length_ge_three_of_mem {α : Type} [DecidableEq α] {l : List α} {a b c : α}
+    (ha : a ∈ l) (hb : b ∈ l) (hc : c ∈ l) (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) :
+    3 ≤ l.length := by
+  have hb' : b ∈ l.erase a := (List.mem_erase_of_ne hab.symm).mpr hb
+  have hc' : c ∈ l.erase a := (List.mem_erase_of_ne hac.symm).mpr hc
+  have h2 : 2 ≤ (l.erase a).length := length_ge_two_of_mem hb' hc' hbc
+  have hl : (l.erase a).length = l.length - 1 := List.length_erase_of_mem ha
+  omega
+
+theorem eqReach_of_chain1 {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : (SmtTerm.eq x y, true) ∈ K ∨ (SmtTerm.eq y x, true) ∈ K)
+    (hn : __smtx_typeof x ≠ .None) (hr : __smtx_typeof x ≠ .RegLan) :
+    eqReach K x y = true := by
+  have hpos : 0 < K.length := by
+    rcases h with h | h <;> exact List.length_pos_of_mem h
+  obtain ⟨k, hk⟩ : ∃ k, K.length = k + 1 := ⟨K.length - 1, by omega⟩
+  unfold eqReach
+  rw [hk]
+  have hz : y ∈ eqNeighbors K x :=
+    h.elim (fun h1 => eqNeighbors_of_mem_left h1 hn hr) (fun h2 => eqNeighbors_of_mem_right h2 hn hr)
+  exact eqReachAux_of_step (by simp) hz (eqReachAux_refl K k [x] y)
+
+theorem eqReach_of_eqKnown {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : eqKnown K x y = true) : eqReach K x y = true := by
+  simp only [eqKnown, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  obtain ⟨⟨hk, hn⟩, hr⟩ := h
+  exact eqReach_of_chain1 (hk.imp mem_of_known mem_of_known) hn hr
+
+theorem eqReach_of_chain2 {K : List (SmtTerm × Bool)} {a b c : SmtTerm}
+    (h1 : (SmtTerm.eq a b, true) ∈ K) (h2 : (SmtTerm.eq b c, true) ∈ K)
+    (hna : __smtx_typeof a ≠ .None) (hra : __smtx_typeof a ≠ .RegLan)
+    (hnb : __smtx_typeof b ≠ .None) (hrb : __smtx_typeof b ≠ .RegLan) :
+    eqReach K a c = true := by
+  by_cases hac : a = c
+  · rw [hac]; exact eqReach_refl K c
+  by_cases hab : a = b
+  · rw [hab]; exact eqReach_of_chain1 (Or.inl h2) hnb hrb
+  by_cases hbc : b = c
+  · rw [← hbc]; exact eqReach_of_chain1 (Or.inl h1) hna hra
+  have hne : (SmtTerm.eq a b, true) ≠ (SmtTerm.eq b c, true) := fun h => by
+    injection h with h' _
+    injection h' with ha' _
+    exact hab ha'
+  have hlen : 2 ≤ K.length := length_ge_two_of_mem h1 h2 hne
+  obtain ⟨k, hk⟩ : ∃ k, K.length = k + 2 := ⟨K.length - 2, by omega⟩
+  unfold eqReach
+  rw [hk]
+  exact eqReachAux_of_step (by simp) (eqNeighbors_of_mem_left h1 hna hra)
+    (eqReachAux_of_step (by simp [Ne.symm hab]) (eqNeighbors_of_mem_left h2 hnb hrb)
+      (eqReachAux_refl K k [b, a] c))
+
+theorem eqReach_of_chain2_right {K : List (SmtTerm × Bool)} {a b c : SmtTerm}
+    (h1 : (SmtTerm.eq a b, true) ∈ K) (h2 : (SmtTerm.eq c b, true) ∈ K)
+    (hna : __smtx_typeof a ≠ .None) (hra : __smtx_typeof a ≠ .RegLan)
+    (hnb : __smtx_typeof b ≠ .None) (hrb : __smtx_typeof b ≠ .RegLan) :
+    eqReach K a c = true := by
+  by_cases hac : a = c
+  · rw [hac]; exact eqReach_refl K c
+  by_cases hab : a = b
+  · rw [hab]; exact eqReach_of_chain1 (Or.inr h2) hnb hrb
+  by_cases hbc : b = c
+  · rw [← hbc]; exact eqReach_of_chain1 (Or.inl h1) hna hra
+  have hne : (SmtTerm.eq a b, true) ≠ (SmtTerm.eq c b, true) := fun h => by
+    injection h with h' _
+    injection h' with ha' _
+    exact hac ha'
+  have hlen : 2 ≤ K.length := length_ge_two_of_mem h1 h2 hne
+  obtain ⟨k, hk⟩ : ∃ k, K.length = k + 2 := ⟨K.length - 2, by omega⟩
+  unfold eqReach
+  rw [hk]
+  exact eqReachAux_of_step (by simp) (eqNeighbors_of_mem_left h1 hna hra)
+    (eqReachAux_of_step (by simp [Ne.symm hab]) (eqNeighbors_of_mem_right h2 hnb hrb)
+      (eqReachAux_refl K k [b, a] c))
+
+/-- `eqReach` proves transitivity across `(= q1 d1)`, `(= q2 d2)`, and `(= d1 d2)` in `K`,
+including all degenerate cases where terms coincide. -/
+theorem eqReach_trans_defs {K : List (SmtTerm × Bool)} {q1 q2 d1 d2 : SmtTerm}
+    (h1 : (SmtTerm.eq q1 d1, true) ∈ K)
+    (h2 : (SmtTerm.eq q2 d2, true) ∈ K)
+    (h3 : (SmtTerm.eq d1 d2, true) ∈ K)
+    (hnq1 : __smtx_typeof q1 ≠ .None) (hrq1 : __smtx_typeof q1 ≠ .RegLan)
+    (hnd1 : __smtx_typeof d1 ≠ .None) (hrd1 : __smtx_typeof d1 ≠ .RegLan)
+    (hnd2 : __smtx_typeof d2 ≠ .None) (hrd2 : __smtx_typeof d2 ≠ .RegLan) :
+    eqReach K q1 q2 = true := by
+  by_cases hqq : q1 = q2
+  · rw [hqq]; exact eqReach_refl K q2
+  by_cases hq1d1 : q1 = d1
+  · rw [hq1d1]; exact eqReach_of_chain2_right h3 h2 hnd1 hrd1 hnd2 hrd2
+  by_cases hd1d2 : d1 = d2
+  · rw [hd1d2] at h1; exact eqReach_of_chain2_right h1 h2 hnq1 hrq1 hnd2 hrd2
+  by_cases hd2q2 : d2 = q2
+  · rw [hd2q2] at h3; exact eqReach_of_chain2 h1 h3 hnq1 hrq1 hnd1 hrd1
+  by_cases hq1d2 : q1 = d2
+  · rw [hq1d2]; exact eqReach_of_chain1 (Or.inr h2) hnd2 hrd2
+  by_cases hd1q2 : d1 = q2
+  · rw [← hd1q2]; exact eqReach_of_chain1 (Or.inl h1) hnq1 hrq1
+  have h12 : (SmtTerm.eq q1 d1, true) ≠ (SmtTerm.eq q2 d2, true) := fun h => by
+    injection h with h' _; injection h' with ha _; exact hqq ha
+  have h13 : (SmtTerm.eq q1 d1, true) ≠ (SmtTerm.eq d1 d2, true) := fun h => by
+    injection h with h' _; injection h' with ha _; exact hq1d1 ha
+  have h23 : (SmtTerm.eq q2 d2, true) ≠ (SmtTerm.eq d1 d2, true) := fun h => by
+    injection h with h' _; injection h' with ha _; exact hd1q2 ha.symm
+  have hlen : 3 ≤ K.length := length_ge_three_of_mem h1 h2 h3 h12 h13 h23
+  obtain ⟨k, hk⟩ : ∃ k, K.length = k + 3 := ⟨K.length - 3, by omega⟩
+  unfold eqReach
+  rw [hk]
+  exact eqReachAux_of_step (by simp) (eqNeighbors_of_mem_left h1 hnq1 hrq1)
+    (eqReachAux_of_step (by simp [Ne.symm hq1d1]) (eqNeighbors_of_mem_left h3 hnd1 hrd1)
+      (eqReachAux_of_step (by simp [Ne.symm hd1d2, Ne.symm hq1d2])
+        (eqNeighbors_of_mem_right h2 hnd2 hrd2)
+        (eqReachAux_refl K k [d2, d1, q1] q2)))
+
+theorem congBTrans_refl (K : List (SmtTerm × Bool)) (x : SmtTerm) : congBTrans K x x = true := by
+  cases x <;> simp [congBTrans]
+
+theorem congBTrans_of_eqReach {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : eqReach K x y = true) : congBTrans K x y = true := by
+  cases x <;> simp [congBTrans, h]
+
+theorem congBTrans_of_eqKnown {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : eqKnown K x y = true) : congBTrans K x y = true :=
+  congBTrans_of_eqReach (eqReach_of_eqKnown h)
+
+theorem congBTrans_app_same {K : List (SmtTerm × Bool)} {f a b : SmtTerm}
+    (hab : congBTrans K a b = true) : congBTrans K (.Apply f a) (.Apply f b) = true := by
+  simp [congBTrans, hab]
+
+theorem congBTrans_app {K : List (SmtTerm × Bool)} {f g a b : SmtTerm}
+    (hf : plainHead f = true) (hg : plainHead g = true)
+    (hfg : congBTrans K f g = true) (hab : congBTrans K a b = true) :
+    congBTrans K (.Apply f a) (.Apply g b) = true := by
+  simp [congBTrans, hf, hg, hfg, hab]
+
+theorem congBTrans_apps_of {K : List (SmtTerm × Bool)} :
+    ∀ {as bs : List SmtTerm} {f g : SmtTerm},
+      plainHead f = true → plainHead g = true → congBTrans K f g = true →
+      List.Forall₂ (fun a b => congBTrans K a b = true) as bs →
+      congBTrans K (as.foldl .Apply f) (bs.foldl .Apply g) = true
+  | [], [], _, _, _, _, hfg, .nil => hfg
+  | a :: _, b :: _, f, g, hf, hg, hfg, .cons hab hrest =>
+    congBTrans_apps_of (f := .Apply f a) (g := .Apply g b) rfl rfl (congBTrans_app hf hg hfg hab)
+      hrest
+
+theorem congBTrans_apps_same {K : List (SmtTerm × Bool)} (f : SmtTerm)
+    {as bs : List SmtTerm} (h : List.Forall₂ (fun a b => congBTrans K a b = true) as bs) :
+    congBTrans K (as.foldl .Apply f) (bs.foldl .Apply f) = true := by
+  cases h with
+  | nil => exact congBTrans_refl K f
+  | @cons a b _ _ hab hrest =>
+    exact congBTrans_apps_of (f := .Apply f a) (g := .Apply f b) rfl rfl (congBTrans_app_same hab)
+      hrest
+
+private theorem congBTrans_of_ne_apply (K : List (SmtTerm × Bool)) {x y : SmtTerm}
+    (hx : ∀ f a, x ≠ .Apply f a) :
+    congBTrans K x y = (decide (x = y) || eqReach K x y) := by
+  unfold congBTrans
+  split
+  · next f a => exact absurd rfl (hx f a)
+  · rfl
+
+/-- `congBTrans` strictly generalizes `congB`. -/
+theorem congBTrans_of_congB {K : List (SmtTerm × Bool)} (x y : SmtTerm)
+    (h : congB K x y = true) : congBTrans K x y = true := by
+  by_cases hx : ∃ f a, x = .Apply f a
+  · obtain ⟨f, a, rfl⟩ := hx
+    simp only [congB, congBTrans, Bool.or_eq_true] at h ⊢
+    rcases h with (hs | he) | hrec
+    · exact Or.inl (Or.inl hs)
+    · exact Or.inl (Or.inr (eqReach_of_eqKnown he))
+    · right
+      by_cases hy : ∃ g b, y = .Apply g b
+      · obtain ⟨g, b, rfl⟩ := hy
+        simp only [Bool.and_eq_true, Bool.or_eq_true] at hrec ⊢
+        exact ⟨hrec.1.imp id fun ⟨⟨hpf, hpg⟩, hfg⟩ =>
+            ⟨⟨hpf, hpg⟩, congBTrans_of_congB f g hfg⟩,
+          congBTrans_of_congB a b hrec.2⟩
+      · have hny : ∀ g b, y ≠ .Apply g b := fun g b h' => hy ⟨g, b, h'⟩
+        split at hrec
+        · next g b => exact absurd rfl (hny g b)
+        · cases hrec
+  · have hnx : ∀ f a, x ≠ .Apply f a := fun f a h' => hx ⟨f, a, h'⟩
+    rw [congB_of_ne_apply K hnx] at h
+    rw [congBTrans_of_ne_apply K hnx]
+    simp only [Bool.or_eq_true] at h ⊢
+    exact h.imp id eqReach_of_eqKnown
+termination_by x
+
+/-- `congBTrans` accepts `(= q1 q2)` across `(= q1 d1)`, `(= q2 d2)`, and `(= d1 d2)` in `K`. -/
+theorem congBTrans_trans_defs {K : List (SmtTerm × Bool)} {q1 q2 d1 d2 : SmtTerm}
+    (h1 : (SmtTerm.eq q1 d1, true) ∈ K)
+    (h2 : (SmtTerm.eq q2 d2, true) ∈ K)
+    (h3 : (SmtTerm.eq d1 d2, true) ∈ K)
+    (hnq1 : __smtx_typeof q1 ≠ .None) (hrq1 : __smtx_typeof q1 ≠ .RegLan)
+    (hnd1 : __smtx_typeof d1 ≠ .None) (hrd1 : __smtx_typeof d1 ≠ .RegLan)
+    (hnd2 : __smtx_typeof d2 ≠ .None) (hrd2 : __smtx_typeof d2 ≠ .RegLan) :
+    congBTrans K q1 q2 = true :=
+  congBTrans_of_eqReach (eqReach_trans_defs h1 h2 h3 hnq1 hrq1 hnd1 hrd1 hnd2 hrd2)
+
+theorem congEqTrans_of_congEq {K : List (SmtTerm × Bool)} {φ : SmtTerm}
+    (h : congEq K φ = true) : congEqTrans K φ = true := by
+  unfold congEq at h
+  unfold congEqTrans
+  split at h
+  · next x y => exact congBTrans_of_congB x y h
+  · cases h
+
+theorem verifyTrans_congEqTrans (eqs : List Equation) {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (h : congBTrans K x y = true) : verifyTrans eqs K (.eq x y) = true := by
+  simp [verifyTrans, congEqTrans, h]
+
+theorem verifyTrans_imp_congEqTrans (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p x y : SmtTerm}
+    (hp : __smtx_typeof p = .Bool) (hxy : __smtx_typeof (.eq x y) = .Bool)
+    (hnor : ∀ a b, p ≠ .or a b)
+    (h : congBTrans (withUnits (lits (red K p) true ++ lits p true ++ K)) x y = true) :
+    verifyTrans eqs K (.imp p (.eq x y)) = true := by
+  rw [show verifyTrans eqs K (.imp p (.eq x y)) =
+      (decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof (.eq x y) = .Bool) &&
+        verifyUnder (fun K' => verifyTrans eqs K' (.eq x y)) K p) from rfl]
+  simp only [hp, hxy, decide_true, Bool.true_and]
+  rw [verifyUnder_match]
+  split
+  · next p1 p2 => exact absurd rfl (hnor p1 p2)
+  · simp only [Bool.or_eq_true]
+    exact .inr (verifyTrans_congEqTrans eqs h)
+
+private theorem verify_eq_of_ne_imp (eqs : List Equation) (K : List (SmtTerm × Bool))
+    {φ : SmtTerm} (hφ : ∀ p q, φ ≠ .imp p q) :
+    verify eqs K φ = (decide (red K φ = .Boolean true) || eqInst eqs φ || mpInst eqs K φ ||
+      congEq K φ || setSplit K φ || clash K) := by
+  unfold verify
+  split
+  · next p q => exact absurd rfl (hφ p q)
+  · rfl
+
+private theorem verifyTrans_eq_of_ne_imp (eqs : List Equation) (K : List (SmtTerm × Bool))
+    {φ : SmtTerm} (hφ : ∀ p q, φ ≠ .imp p q) :
+    verifyTrans eqs K φ = (decide (red K φ = .Boolean true) || eqInst eqs φ || mpInst eqs K φ ||
+      congEqTrans K φ || setSplit K φ || clash K) := by
+  unfold verifyTrans
+  split
+  · next p q => exact absurd rfl (hφ p q)
+  · rfl
+
+theorem verifyUnder_mono {k k' : List (SmtTerm × Bool) → Bool}
+    (hm : ∀ K, k K = true → k' K = true) (K : List (SmtTerm × Bool)) (p : SmtTerm)
+    (h : verifyUnder k K p = true) : verifyUnder k' K p = true := by
+  by_cases hp : ∃ p1 p2, p = .or p1 p2
+  · obtain ⟨p1, p2, rfl⟩ := hp
+    simp only [verifyUnder_match, Bool.and_eq_true] at h ⊢
+    exact ⟨verifyUnder_mono hm K p1 h.1, verifyUnder_mono hm K p2 h.2⟩
+  · have hnor : ∀ p1 p2, p ≠ .or p1 p2 := fun p1 p2 heq => hp ⟨p1, p2, heq⟩
+    rw [verifyUnder_match] at h ⊢
+    split at h
+    · next p1 p2 => exact absurd rfl (hnor p1 p2)
+    · split
+      · next p1 p2 => exact absurd rfl (hnor p1 p2)
+      · simp only [Bool.or_eq_true] at h ⊢
+        exact h.imp id (hm _)
+termination_by sizeOf p
+
+/-- `verifyTrans` strictly generalizes `verify`. -/
+theorem verifyTrans_of_verify (eqs : List Equation) (φ : SmtTerm)
+    {K : List (SmtTerm × Bool)} (h : verify eqs K φ = true) : verifyTrans eqs K φ = true := by
+  by_cases hφ : ∃ p q, φ = .imp p q
+  · obtain ⟨p, q, rfl⟩ := hφ
+    simp only [verify, verifyTrans, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, verifyUnder_mono (fun K' => verifyTrans_of_verify eqs q) K p h.2⟩
+  · have hneq : ∀ p q, φ ≠ .imp p q := fun p q heq => hφ ⟨p, q, heq⟩
+    rw [verify_eq_of_ne_imp eqs K hneq] at h
+    rw [verifyTrans_eq_of_ne_imp eqs K hneq]
+    simp only [Bool.or_eq_true] at h ⊢
+    rcases h with ((((h | h) | h) | h) | h) | h
+    · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h))))
+    · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr h))))
+    · exact Or.inl (Or.inl (Or.inl (Or.inr h)))
+    · exact Or.inl (Or.inl (Or.inr (congEqTrans_of_congEq h)))
+    · exact Or.inl (Or.inr h)
+    · exact Or.inr h
+termination_by sizeOf φ
+
+/-- `verifyTrans` accepts `(=> p (= q1 q2))` whenever `(= q1 d1)`, `(= q2 d2)`, and `(= d1 d2)`
+appear as conjuncts of the non-`or` antecedent `p` (with no consistency premise needed). -/
+theorem verifyTrans_imp_congEqTrans_trans_defs (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p q1 q2 d1 d2 : Term}
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hqq : __smtx_typeof (.eq (__eo_to_smt q1) (__eo_to_smt q2)) = .Bool)
+    (hnor : ∀ a b, __eo_to_smt p ≠ .or a b)
+    (h1 : inConj (Inox.Extend.mkEq q1 d1) p = true)
+    (h2 : inConj (Inox.Extend.mkEq q2 d2) p = true)
+    (h3 : inConj (Inox.Extend.mkEq d1 d2) p = true)
+    (hnq1 : __smtx_typeof (__eo_to_smt q1) ≠ .None)
+    (hrq1 : __smtx_typeof (__eo_to_smt q1) ≠ .RegLan)
+    (hnd1 : __smtx_typeof (__eo_to_smt d1) ≠ .None)
+    (hrd1 : __smtx_typeof (__eo_to_smt d1) ≠ .RegLan)
+    (hnd2 : __smtx_typeof (__eo_to_smt d2) ≠ .None)
+    (hrd2 : __smtx_typeof (__eo_to_smt d2) ≠ .RegLan) :
+    verifyTrans eqs K (.imp (__eo_to_smt p) (.eq (__eo_to_smt q1) (__eo_to_smt q2))) = true :=
+  verifyTrans_imp_congEqTrans eqs hp hqq hnor
+    (congBTrans_trans_defs
+      (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h1)
+      (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h2)
+      (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h3)
+      hnq1 hrq1 hnd1 hrd1 hnd2 hrd2)
+
+/-- `verifyTrans` accepts `(=> p (= (f q1) (f q2)))` whenever `(= q1 d1)`, `(= q2 d2)`, and
+`(= d1 d2)` appear as conjuncts of the non-`or` antecedent `p`. -/
+theorem verifyTrans_imp_congEqTrans_quant_defs (eqs : List Equation) {K : List (SmtTerm × Bool)}
+    {p q1 q2 d1 d2 : Term} {f : SmtTerm}
+    (hp : __smtx_typeof (__eo_to_smt p) = .Bool)
+    (hxy : __smtx_typeof (.eq (.Apply f (__eo_to_smt q1)) (.Apply f (__eo_to_smt q2))) = .Bool)
+    (hnor : ∀ a b, __eo_to_smt p ≠ .or a b)
+    (h1 : inConj (Inox.Extend.mkEq q1 d1) p = true)
+    (h2 : inConj (Inox.Extend.mkEq q2 d2) p = true)
+    (h3 : inConj (Inox.Extend.mkEq d1 d2) p = true)
+    (hnq1 : __smtx_typeof (__eo_to_smt q1) ≠ .None)
+    (hrq1 : __smtx_typeof (__eo_to_smt q1) ≠ .RegLan)
+    (hnd1 : __smtx_typeof (__eo_to_smt d1) ≠ .None)
+    (hrd1 : __smtx_typeof (__eo_to_smt d1) ≠ .RegLan)
+    (hnd2 : __smtx_typeof (__eo_to_smt d2) ≠ .None)
+    (hrd2 : __smtx_typeof (__eo_to_smt d2) ≠ .RegLan) :
+    verifyTrans eqs K (.imp (__eo_to_smt p)
+      (.eq (.Apply f (__eo_to_smt q1)) (.Apply f (__eo_to_smt q2)))) = true :=
+  verifyTrans_imp_congEqTrans eqs hp hxy hnor
+    (congBTrans_app_same (congBTrans_trans_defs
+      (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h1)
+      (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h2)
+      (by simpa only [eo_to_smt_mkEq] using mem_under_of_inConj (K := K) h3)
+      hnq1 hrq1 hnd1 hrd1 hnd2 hrd2))
 
 end Inox.Rules.Coverage
