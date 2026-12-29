@@ -2218,7 +2218,8 @@ theorem GuardVals.unique {G : Graph} : ∀ {ts : List (Option Id)} {vs : List Va
   | [], [], [], _ :: _, _, h2 => by cases h2
   | [], [], _ :: _, _, h1, _ => by cases h1
   | [], _ :: _, _, _, h1, _ => by cases h1
-  | _ :: _, [], _, _, h1, _ => by cases h1
+  | none :: _, [], _, _, h1, _ => by cases h1
+  | some _ :: _, [], _, _, h1, _ => by cases h1
   | some _ :: _, _ :: _, [], _, h1, _ => by cases h1
   | some _ :: _, _ :: _, _ :: _, [], _, h2 => by cases h2
 
@@ -2231,7 +2232,8 @@ theorem GuardVals.length_eq {G : Graph} : ∀ {ts : List (Option Id)} {vs : List
     congrArg Nat.succ (GuardVals.length_eq (ts := ts) (vs := vs) h)
   | [], [], _ :: _, h => by cases h
   | [], _ :: _, _, h => by cases h
-  | _ :: _, [], _, h => by cases h
+  | none :: _, [], _, h => by cases h
+  | some _ :: _, [], _, h => by cases h
   | some _ :: _, _ :: _, [], h => by cases h
 
 /-- Total typing symbols yield `GuardVals` on any value list of the same length. -/
