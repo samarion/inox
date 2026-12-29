@@ -232,7 +232,7 @@ end
 mutual
 theorem count_upto_infKeyE {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
     ∀ {t : Ty}, infKeyE t = true → count_upto ss cs k c t = none
-  | .IntegerType, _ | .RealType, _ | .StringType, _ => by rw [count_upto]
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by simp [count_upto]
   | .TupleType _, h => by
     simp only [infKeyE, Bool.and_eq_true] at h
     rw [count_upto]
