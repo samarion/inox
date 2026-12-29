@@ -116,12 +116,10 @@ theorem clashFrom_eq (C : List SmtTerm) (S : List Lit) (t : SmtTerm) :
 def refuteUnderM (C : List SmtTerm) (f : SmtTerm) (S : List Lit) : SmtTerm → Bool
   | .Boolean false => true
   | b@(.or b1 b2) =>
-    let s := propagateM C ((b, true) :: S)
-    refuteM C (clashFrom C ((b, true) :: S) s) C.length f ||
+    refuteM C (clashFrom C ((b, true) :: S) (propagateM C ((b, true) :: S))) C.length f ||
       (refuteUnderM C f S b1 && refuteUnderM C f S b2)
   | b =>
-    let s := propagateM C ((b, true) :: S)
-    refuteM C (clashFrom C ((b, true) :: S) s) C.length f
+    refuteM C (clashFrom C ((b, true) :: S) (propagateM C ((b, true) :: S))) C.length f
 
 theorem refuteUnderM_eq (C : List SmtTerm) (f : SmtTerm) (S : List Lit) (b : SmtTerm) :
     refuteUnderM C f S b = refuteUnder C f S b := by
@@ -214,19 +212,15 @@ theorem refute_sound {S : List Lit} (hS : LitsHold M S) :
 
 theorem refuteUnder_sound {S : List Lit} (hS : LitsHold M S) {f : SmtTerm} :
     ∀ b, refuteUnder C f S b = true → __smtx_model_eval M b = .Boolean true →
-      __smtx_model_eval M f ≠ .Boolean true
-  | .Boolean v, h, hb => by
-    cases v with
-    | false => simp [__smtx_model_eval] at hb
-    | true =>
-      have hS' : LitsHold M ((.Boolean true, true) :: S) := by
-        intro l hl
-        rcases List.mem_cons.mp hl with rfl | hl
-        · exact hb
-        · exact hS l hl
-      exact refute_sound hty hwf hC hS' _ f h
-  | .or b1 b2, h, hb => by
-    simp only [refuteUnder, Bool.or_eq_true, Bool.and_eq_true] at h
+      __smtx_model_eval M f ≠ .Boolean true := by
+  intro b
+  fun_induction refuteUnder C f S b with
+  | case1 =>
+    intro _ hb
+    simp [__smtx_model_eval] at hb
+  | case2 b1 b2 ih1 ih2 =>
+    intro h hb
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h1, h2⟩
     · have hS' : LitsHold M ((.or b1 b2, true) :: S) := by
         intro l hl
@@ -236,12 +230,13 @@ theorem refuteUnder_sound {S : List Lit} (hS : LitsHold M S) {f : SmtTerm} :
       exact refute_sound hty hwf hC hS' _ f h
     · obtain ⟨v1, v2, hv1, hv2, hv⟩ := ev_or hb
       cases v1 with
-      | true => exact refuteUnder_sound hS b1 h1 hv1
+      | true => first | exact ih1 h1 hv1 | exact ih2 h1 hv1
       | false =>
         cases v2 with
-        | true => exact refuteUnder_sound hS b2 h2 hv2
+        | true => first | exact ih1 h2 hv2 | exact ih2 h2 hv2
         | false => cases hv
-  | b, h, hb => by
+  | case3 b _ _ =>
+    intro h hb
     have hS' : LitsHold M ((b, true) :: S) := by
       intro l hl
       rcases List.mem_cons.mp hl with rfl | hl
