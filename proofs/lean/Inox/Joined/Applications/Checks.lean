@@ -1648,11 +1648,12 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         rcases hcond with hbad | ⟨⟨hTref, _⟩, hdom⟩
         · exact absurd hbad hTs
         obtain ⟨ps, y, B, pred, rfl⟩ : ∃ ps y B pred, T = .PiType ps (.RefinementType y B pred) := by
-          cases T with
-          | PiType ps U0 => cases U0 with
-            | RefinementType y B pred => exact ⟨ps, y, B, pred, rfl⟩
-            | _ => simp at hTref
-          | _ => simp at hTref
+          cases T <;> dsimp only at hTref
+          case PiType ps U0 =>
+            cases U0 <;> dsimp only at hTref
+            case RefinementType y B pred => exact ⟨ps, y, B, pred, rfl⟩
+            all_goals cases hTref
+          all_goals cases hTref
         simp only [unintSigTys, Option.some.injEq, Prod.mk.injEq] at hst
         obtain ⟨rfl, rfl⟩ := hst
         have hargO : List.Forall₂ (ArgOf O R) vs (param_types ps) := args_of_argT hargs
