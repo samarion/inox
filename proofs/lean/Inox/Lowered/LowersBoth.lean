@@ -1401,9 +1401,16 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         ∀ t, S.restyp f θ t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true) := by
+          (S.uguard f θ = none → ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true)) ∧
+          ∀ ts, S.uguard f θ = some ts → ∀ vs', VKs S.cmap C ks vs vs' CT →
+            (ts.length = vs'.length → ∀ gs, GuardVals G ts vs' gs → gs.all id = true →
+              ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true)) ∧
+            (ts.length ≠ vs'.length → ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true)) := by
     rintro f θ c g (⟨rfl, hu⟩ | hu) fuel vs r hr
-    · exact hUn f c g hu fuel vs r hr
+    · obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv, h1, h2⟩ := hUn f c g hu fuel vs r hr
+      exact ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv, h1, fun t ht ks k hk hHas v' hv' =>
+        ⟨fun _ => h2 t ht ks k hk hHas v' hv', fun _ _ _ _ =>
+          ⟨fun _ _ _ _ => h2 t ht ks k hk hHas v' hv', fun _ => h2 t ht ks k hk hHas v' hv'⟩⟩⟩
     · obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv⟩ := hUnT f θ c g hu fuel vs r hr
       obtain ⟨h1, h2⟩ := hRef.2 f θ c g hu fuel vs r hr
       exact ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv, fun t ht => h1 t ht gc j hgc hgcv, h2⟩
@@ -5279,7 +5286,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
       obtain ⟨-, r', rr, gg, hgg, hggv⟩ :=
         hAppI g ks k' hg _ hcd j _ hc hb vs vs' hHas hvrs fuel hfn v hfa
-      obtain ⟨gt, hgt, hgtv⟩ := hty t ht ks k' hg hHas r' rr
+      have hty := hty t ht ks k' hg hHas r' rr
       refine ⟨hk, v', rv, max (max Bf Ne1) Ne2, fun hu => by
         have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
       have ey : feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
@@ -5292,9 +5299,10 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         simp only [fevalA, feval_listA, ey, es]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
         exact hggv
-      have ecnd : feval G O P f' env' (.FunctionInvocation t tpt
-          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) =
-          .Ok (.BoolV true) := by
+      have ecnd_of : (∃ gt, G t = some gt ∧ gt [r'] = .Ok (.BoolV true)) →
+          feval G O P f' env' (.FunctionInvocation t tpt
+            [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) =
+            .Ok (.BoolV true) := fun ⟨gt, hgt, hgtv⟩ => by
         simp only [fevalA, feval_listA, ecall]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
         exact hgtv
@@ -5303,12 +5311,18 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
             [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)])) =
           .Ok (.BoolV true) := by
         cases hug : (S.at []).uguard f θ with
-        | none => exact ecnd
+        | none => exact ecnd_of (hty.1 hug)
         | some ts =>
-          obtain ⟨b, hb'⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
-            (fun u hu' => hLamC.bool u (hts ts hug u hu')) es
           simp only [guardedRef]
-          exact implies_eval hb' fun _ => ecnd
+          by_cases hlen : ts.length = vs'.length
+          · obtain ⟨gs, hgs⟩ := guardVals_of_len hlen fun u hu' =>
+              hLamC.bool u (hts ts hug u hu')
+            exact implies_eval (andE_eval (guardCalls_eval (P := P) (O := O)
+              (fuel := f') (by omega) es hgs)) fun hall =>
+                ecnd_of ((hty.2 ts hug vs' hvrs).1 hlen gs hgs hall)
+          · obtain ⟨b, hb'⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
+              (fun u hu' => hLamC.bool u (hts ts hug u hu')) es
+            exact implies_eval hb' fun _ => ecnd_of ((hty.2 ts hug vs' hvrs).2 hlen)
       rw [fevalA, feval_boolA, hgd']
       exact e1 f' (by omega)
     · cases hv
