@@ -1099,7 +1099,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       intro f θ c g h fuel vs res hr
       obtain ⟨n, hn, rfl, rfl, hc, hg⟩ := unintAt_key (.inr h)
       refine ⟨fun t ht gc j hgc hj => ?_, fun t ht ks k hk hHas v' hv' => by
-        have hres := restyp_graph hO hTW hit hgtc hψ hυ htys hnq hc hg
+        have hres := restyp_graph (D := dataOf r) hO hTW hit hgtc hψ hυ htys hnq hc hg
           (by simpa only [Link.sig, hn, Option.any_some] using ht) hk hHas hr hv'
         exact ⟨fun _ => hres, fun _ _ _ _ => ⟨fun _ _ _ _ => hres, fun _ => hres⟩⟩⟩
       simp only [Link.sig, hn, Option.bind_some] at ht
