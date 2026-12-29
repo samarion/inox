@@ -855,6 +855,7 @@ private theorem coeffOf_map_mul_scale (c : Int) (m : List Nat × Int) (t : List 
   | [] => by simp [coeffOf]
   | n :: q => by
     have ih := coeffOf_map_mul_scale c m t q
+    simp only [Int.mul_assoc] at ih
     simp only [List.map_cons, coeffOf, Int.mul_add, Int.mul_assoc]
     rw [ih]; split <;> simp
 

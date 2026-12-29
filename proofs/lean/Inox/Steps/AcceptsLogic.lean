@@ -1796,25 +1796,25 @@ private theorem orSeq_self : ∀ (seen es : List Expr), OrSeq seen es es
   | _, [] => .nil
   | seen, e :: es => .keep (orSeq_self (e :: seen) es)
 
-private theorem andFlat_match_ne {x : Expr} (hx : x ≠ .BooleanLiteral true)
-    (hna : ∀ ys, x ≠ .And ys) :
+private theorem andFlat_match_ne (x : Expr) :
+    x ≠ .BooleanLiteral true → (∀ ys, x ≠ .And ys) →
     (match x with | .BooleanLiteral true => [] | _ => Logic.andFlat x) = [x] := by
   cases x with
   | BooleanLiteral b => cases b with
-    | true => exact absurd rfl hx
-    | false => rfl
-  | And ys => exact absurd rfl (hna ys)
-  | _ => rfl
+    | true => intro hx _; exact absurd rfl hx
+    | false => intro _ _; rfl
+  | And ys => intro _ hna; exact absurd rfl (hna ys)
+  | _ => intro _ _; rfl
 
-private theorem orFlat_match_ne {x : Expr} (hx : x ≠ .BooleanLiteral false)
-    (hno : ∀ ys, x ≠ .Or ys) :
+private theorem orFlat_match_ne (x : Expr) :
+    x ≠ .BooleanLiteral false → (∀ ys, x ≠ .Or ys) →
     (match x with | .BooleanLiteral false => [] | _ => Logic.orFlat x) = [x] := by
   cases x with
   | BooleanLiteral b => cases b with
-    | false => exact absurd rfl hx
-    | true => rfl
-  | Or ys => exact absurd rfl (hno ys)
-  | _ => rfl
+    | false => intro hx _; exact absurd rfl hx
+    | true => intro _ _; rfl
+  | Or ys => intro _ hno; exact absurd rfl (hno ys)
+  | _ => intro _ _; rfl
 
 theorem logic_andOr_and_flatten (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.And es) (normAnd (Logic.andFlatL es)) = true := by
@@ -1829,7 +1829,7 @@ theorem logic_andOr_and_flatten (Fs : List Fact) (es : List Expr) :
       simp only [normAnd]
       by_cases hx : x = .BooleanLiteral true
       · subst hx; exact .dropTrue .nil
-      · rw [andFlat_match_ne hx (hno x (by simp [hf]))]
+      · rw [andFlat_match_ne x hx (hno x (by simp [hf]))]
         exact .keep .nil
     | cons y ys =>
       simp only [normAnd, Logic.andFlat, andFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
@@ -1848,7 +1848,7 @@ theorem logic_andOr_or_flatten (Fs : List Fact) (es : List Expr) :
       simp only [normOr]
       by_cases hx : x = .BooleanLiteral false
       · subst hx; exact .dropFalse .nil
-      · rw [orFlat_match_ne hx (hno x (by simp [hf]))]
+      · rw [orFlat_match_ne x hx (hno x (by simp [hf]))]
         exact .keep .nil
     | cons y ys =>
       simp only [normOr, Logic.orFlat, orFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
@@ -1868,7 +1868,7 @@ theorem logic_andOr_and_norm (Fs : List Fact) (es : List Expr) :
     | nil =>
       simp only [normAnd]
       have hx : x ≠ .BooleanLiteral true := fun heq => hnt (by rw [hf, heq]; exact List.mem_cons_self)
-      rw [andFlat_match_ne hx (hno x (by simp [hf]))]
+      rw [andFlat_match_ne x hx (hno x (by simp [hf]))]
       rwa [hf] at hseq
     | cons y ys =>
       simp only [normAnd, Logic.andFlat, andFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
@@ -1888,7 +1888,7 @@ theorem logic_andOr_or_norm (Fs : List Fact) (es : List Expr) :
     | nil =>
       simp only [normOr]
       have hx : x ≠ .BooleanLiteral false := fun heq => hnf (by rw [hf, heq]; exact List.mem_cons_self)
-      rw [orFlat_match_ne hx (hno x (by simp [hf]))]
+      rw [orFlat_match_ne x hx (hno x (by simp [hf]))]
       rwa [hf] at hseq
     | cons y ys =>
       simp only [normOr, Logic.orFlat, orFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
@@ -1938,26 +1938,22 @@ theorem sumNorm_succ_eq_of_depth_le : ∀ {n : Nat} {e : Expr},
       simp only [sumDepth, Nat.add_le_add_iff_right, Nat.max_le] at h
       conv_lhs => rw [Assoc.sumNorm]
       conv_rhs => rw [Assoc.sumNorm]
-      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h.1, sumNorm_succ_eq_of_depth_le h.2]
     | UMinus a | Not a | IsConstructor a _ | ADTSelector a _ | TupleSelect a _ =>
       simp only [sumDepth, Nat.add_le_add_iff_right] at h
       conv_lhs => rw [Assoc.sumNorm]
       conv_rhs => rw [Assoc.sumNorm]
-      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h]
     | IfExpr c a b =>
       simp only [sumDepth, Nat.add_le_add_iff_right, Nat.max_le] at h
       conv_lhs => rw [Assoc.sumNorm]
       conv_rhs => rw [Assoc.sumNorm]
-      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h.1, sumNorm_succ_eq_of_depth_le h.2.1,
         sumNorm_succ_eq_of_depth_le h.2.2]
     | And es | Or es | Tuple es | ADT _ _ es | FunctionInvocation _ _ es =>
       simp only [sumDepth, Nat.add_le_add_iff_right] at h
       conv_lhs => rw [Assoc.sumNorm]
       conv_rhs => rw [Assoc.sumNorm]
-      dsimp only
       congr 1
       exact List.map_congr_left fun x hx =>
         sumNorm_succ_eq_of_depth_le (Nat.le_trans (sumDepthL_mem hx) h)
@@ -1965,7 +1961,6 @@ theorem sumNorm_succ_eq_of_depth_le : ∀ {n : Nat} {e : Expr},
       simp only [sumDepth, Nat.add_le_add_iff_right, Nat.max_le] at h
       conv_lhs => rw [Assoc.sumNorm]
       conv_rhs => rw [Assoc.sumNorm]
-      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h.1]
       congr 1
       exact List.map_congr_left fun x hx =>
