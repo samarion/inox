@@ -2092,7 +2092,7 @@ def addCallQuants (fns : List FunDef) (X es : List Expr) : List Expr :=
 /-- Existential (negated universal) quantifiers appearing in the bodies of functions called from `e`,
 instantiated at their call arguments and type arguments (for all types, capture-avoiding). `d` bounds
 call unfolding depth (with `seen` blocking cycles) and `n` bounds expression traversal per body. -/
-@[irreducible] def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × Expr))
+def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × Expr))
     (p : Option Bool) (e : Expr) : List Expr :=
   match n with
   | 0 => []
