@@ -2077,7 +2077,7 @@ def exParamIds (fns : List FunDef) : Expr → List Id
   | e => negParamIds e
 
 /-- Whether `e` and `f` share any quantifier witness parameter (including inside called bodies). -/
-def sharesCallWits (fns : List FunDef) (e f : Expr) : Bool :=
+@[irreducible] def sharesCallWits (fns : List FunDef) (e f : Expr) : Bool :=
   sharesWits e f || (exParamIds fns e).any (exParamIds fns f).contains
 
 /-- The quantifiers of `X`, and those of `es` whose witnesses are of no quantifier before them. -/
@@ -2092,7 +2092,7 @@ def addCallQuants (fns : List FunDef) (X es : List Expr) : List Expr :=
 /-- Existential (negated universal) quantifiers appearing in the bodies of functions called from `e`,
 instantiated at their call arguments and type arguments (for all types, capture-avoiding). `d` bounds
 call unfolding depth (with `seen` blocking cycles) and `n` bounds expression traversal per body. -/
-def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × Expr))
+@[irreducible] def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × Expr))
     (p : Option Bool) (e : Expr) : List Expr :=
   match n with
   | 0 => []
@@ -2180,9 +2180,9 @@ def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × E
     | .RoundTowardNegative | .RoundTowardZero => []
 termination_by (d, n)
 
-/-- `Link.exs` factored over the fields it reads (`funs` and `final`) so definitional equality
-under `{ R with interps := is }` finishes without unfolding `callExs`. -/
-def Link.exsOf (funs : List FunDef) (final : List Expr) : List Expr :=
+/-- `Link.exs` factored over the fields it reads (`funs` and `final`) and marked irreducible so
+definitional equality under `{ R with interps := is }` finishes without unfolding `callExs`. -/
+@[irreducible] def Link.exsOf (funs : List FunDef) (final : List Expr) : List Expr :=
   addCallQuants funs
     (addQuants (final.flatMap (topEx 1000))
       ((final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true))))
@@ -2197,8 +2197,9 @@ def Link.exs (R : InputRead) : List Expr :=
 
 /-- The quantifiers that `topEx` finds in a constraint are among those of the constraints. -/
 theorem mem_exs {R : InputRead} {q e : Expr} (hq : q ∈ R.final) (he : e ∈ topEx 1000 q) :
-    e ∈ Link.exs R :=
-  List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, hq, he⟩))
+    e ∈ Link.exs R := by
+  unfold Link.exs Link.exsOf addCallQuants addQuants
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, hq, he⟩))
 
 /-- The type, without its refinements, of the parameter `x` of a function type of a quantifier of
 one parameter whose negation may hold: its witness is a function value that the input applies. -/
