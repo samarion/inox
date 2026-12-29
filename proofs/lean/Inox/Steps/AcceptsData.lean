@@ -602,7 +602,7 @@ private theorem mem_addMono_fst {n : List Nat × Int} {m : List Nat} : ∀ {p : 
     simp only [Poly.addMono] at h
     split at h
     · simp only [List.map_cons, List.mem_cons] at h ⊢
-      exact h
+      exact Or.inr h
     · simp only [List.map_cons, List.mem_cons] at h ⊢
       rcases h with rfl | h
       · exact Or.inr (Or.inl rfl)
@@ -658,7 +658,7 @@ private theorem all_zero_of_nodup_coeffOf : ∀ {q : Poly.Sum},
         simp only [coeffOf, beq_eq_false_iff_ne.mpr (Ne.symm hm), Bool.false_eq_true, ↓reduceIte,
           Int.zero_add] at this
         exact this
-    simp only [List.all_cons, beq_iff_eq, hn0, true_and]
+    simp only [List.all_cons, hn0, beq_self_eq_true, Bool.true_and]
     exact all_zero_of_nodup_coeffOf hnd.2 hq0
 
 theorem isZero_iff_coeffOf (p : Poly.Sum) :
@@ -689,8 +689,9 @@ theorem coeffOf_scale (m : List Nat) (c : Int) : ∀ p : Poly.Sum,
     coeffOf m (Poly.scale c p) = c * coeffOf m p
   | [] => by simp [Poly.scale, coeffOf]
   | n :: p => by
-    simp only [Poly.scale, List.map_cons, coeffOf, coeffOf_scale m c p, Int.mul_add]
-    split <;> simp
+    have ih := coeffOf_scale m c p
+    simp only [Poly.scale, List.map_cons, coeffOf, Int.mul_add] at ih ⊢
+    rw [ih]; split <;> simp
 
 /-- Equality of formal polynomials modulo collecting like monomials. -/
 def PolyEq (p q : Poly.Sum) : Prop := ∀ m, coeffOf m p = coeffOf m q
@@ -735,7 +736,7 @@ theorem polyEq_scale_neg_neg (p : Poly.Sum) :
 
 theorem polyEq_sub_self (p : Poly.Sum) :
     PolyEq (p ++ Poly.scale (-1) p) [([], 0)] := fun m => by
-  rw [coeffOf_append, coeffOf_scale]; simp [coeffOf]; omega
+  rw [coeffOf_append, coeffOf_scale]; simp [coeffOf]
 
 theorem polyEq_append_zero_r (p : Poly.Sum) : PolyEq (p ++ [([], 0)]) p := fun m => by
   rw [coeffOf_append]; simp [coeffOf]
@@ -853,8 +854,9 @@ private theorem coeffOf_map_mul_scale (c : Int) (m : List Nat × Int) (t : List 
         c * coeffOf t (q.map fun n => ((m.1 ++ n.1).mergeSort (· ≤ ·), m.2 * n.2))
   | [] => by simp [coeffOf]
   | n :: q => by
-    simp only [List.map_cons, coeffOf, coeffOf_map_mul_scale c m t q, Int.mul_add, Int.mul_assoc]
-    split <;> simp
+    have ih := coeffOf_map_mul_scale c m t q
+    simp only [List.map_cons, coeffOf, Int.mul_add, Int.mul_assoc]
+    rw [ih]; split <;> simp
 
 theorem polyEq_mul_scale_l (c : Int) : ∀ p q : Poly.Sum,
     PolyEq (Poly.mul (Poly.scale c p) q) (Poly.scale c (Poly.mul p q))
@@ -868,7 +870,7 @@ theorem polyEq_mul_scale_l (c : Int) : ∀ p q : Poly.Sum,
         (q.map fun n => ((m.1 ++ n.1).mergeSort (· ≤ ·), m.2 * n.2)) ++
           Poly.mul p q := rfl
     rw [hl, hr, coeffOf_append, coeffOf_scale, coeffOf_append, Int.mul_add,
-      coeffOf_map_mul_scale c m t q, ← coeffOf_scale, hp]
+      coeffOf_map_mul_scale c m t q, hp, coeffOf_scale]
 
 theorem polyEq_mul_scale_r (c : Int) (p q : Poly.Sum) :
     PolyEq (Poly.mul p (Poly.scale c q)) (Poly.scale c (Poly.mul p q)) :=
@@ -938,10 +940,6 @@ def IsPolyOp : Expr → Prop
   | .Plus _ _ | .Minus _ _ | .Times _ _ | .UMinus _ => True
   | _ => False
 
-private theorem isPolyOp_bool {e : Expr} (h : IsPolyOp e) :
-    (match e with | .Plus _ _ | .Minus _ _ | .Times _ _ | .UMinus _ => true | _ => false) = true := by
-  cases e <;> first | rfl | exact False.elim h
-
 theorem atoms_subset_all_any {t t' : Expr}
     (hsub : ∀ x ∈ Poly.atoms t', x ∈ Poly.atoms t) :
     (Poly.atoms t').all (fun a => (Poly.atoms t).any (exprEq 1000 · a)) = true :=
@@ -958,9 +956,12 @@ theorem polyCheck_of_polyEq {Fs : List Fact} {t t' : Expr}
     (hsub : ∀ x ∈ Poly.atoms t', x ∈ Poly.atoms t)
     (heq : PolyEq (Poly.polyOf (Poly.atoms t) t) (Poly.polyOf (Poly.atoms t) t')) :
     Poly.polyCheck Fs t t' = true := by
-  unfold Poly.polyCheck
-  simp only [isPolyOp_bool hop, decide_eq_true hm, decide_eq_true hm', hi,
-    atoms_subset_all_any hsub, (isZero_sub_iff _ _).mpr heq, Bool.and_self]
+  have hs := atoms_subset_all_any hsub
+  have hz := (isZero_sub_iff _ _).mpr heq
+  cases t with
+  | Plus _ _ | Minus _ _ | Times _ _ | UMinus _ =>
+    simp only [Poly.polyCheck, decide_eq_true hm, decide_eq_true hm', hi, hs, hz, Bool.and_self]
+  | _ => exact False.elim hop
 
 theorem stepCheck_arith_of_polyEq {Fs : List Fact} {t t' : Expr}
     (hop : IsPolyOp t)
@@ -987,7 +988,7 @@ theorem poly_times_comm_gen {Fs : List Fact} {a b : Expr}
     (hi : Poly.intPart Fs a = true ∨ Poly.intPart Fs b = true) :
     stepCheck "arith" Fs (.Times a b) (.Times b a) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm (by simp [Poly.monos]; rw [Nat.mul_comm]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; exact hx.symm)
     (polyEq_mul_comm _ _)
 
@@ -996,7 +997,7 @@ theorem poly_plus_assoc_l_gen {Fs : List Fact} {a b c : Expr}
     (hi : Poly.intPart Fs a = true ∨ Poly.intPart Fs b = true ∨ Poly.intPart Fs c = true) :
     stepCheck "arith" Fs (.Plus (.Plus a b) c) (.Plus a (.Plus b c)) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm (by simp [Poly.monos]; omega)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_append_assoc _ _ _)
 
@@ -1005,7 +1006,7 @@ theorem poly_plus_assoc_r_gen {Fs : List Fact} {a b c : Expr}
     (hi : Poly.intPart Fs a = true ∨ Poly.intPart Fs b = true ∨ Poly.intPart Fs c = true) :
     stepCheck "arith" Fs (.Plus a (.Plus b c)) (.Plus (.Plus a b) c) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm (by simp [Poly.monos]; omega)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_symm (polyEq_append_assoc _ _ _))
 
@@ -1015,7 +1016,7 @@ theorem poly_times_assoc_l_gen {Fs : List Fact} {a b c : Expr}
     stepCheck "arith" Fs (.Times (.Times a b) c) (.Times a (.Times b c)) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm
     (by simp [Poly.monos]; rw [← Nat.mul_assoc]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_mul_assoc _ _ _)
 
@@ -1025,7 +1026,7 @@ theorem poly_times_assoc_r_gen {Fs : List Fact} {a b c : Expr}
     stepCheck "arith" Fs (.Times a (.Times b c)) (.Times (.Times a b) c) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm
     (by simp [Poly.monos]; rw [Nat.mul_assoc]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_symm (polyEq_mul_assoc _ _ _))
 
@@ -1035,7 +1036,7 @@ theorem poly_distrib_left_gen {Fs : List Fact} {a b c : Expr}
     stepCheck "arith" Fs (.Times a (.Plus b c)) (.Plus (.Times a b) (.Times a c)) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm
     (by simp [Poly.monos]; rw [← Nat.mul_add]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_mul_append_r _ _ _)
 
@@ -1045,7 +1046,7 @@ theorem poly_distrib_right_gen {Fs : List Fact} {a b c : Expr}
     stepCheck "arith" Fs (.Times (.Plus a b) c) (.Plus (.Times a c) (.Times b c)) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm
     (by simp [Poly.monos]; rw [← Nat.add_mul]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_mul_append_l _ _ _)
 
@@ -1055,7 +1056,7 @@ theorem poly_distrib_sub_left_gen {Fs : List Fact} {a b c : Expr}
     stepCheck "arith" Fs (.Times a (.Minus b c)) (.Minus (.Times a b) (.Times a c)) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm
     (by simp [Poly.monos]; rw [← Nat.mul_add]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_trans (polyEq_mul_append_r _ _ _)
       (polyEq_append_congr (polyEq_refl _) (polyEq_mul_scale_r (-1) _ _)))
@@ -1066,7 +1067,7 @@ theorem poly_distrib_sub_right_gen {Fs : List Fact} {a b c : Expr}
     stepCheck "arith" Fs (.Times (.Minus a b) c) (.Minus (.Times a c) (.Times b c)) = true :=
   stepCheck_arith_of_polyEq (by trivial) hm
     (by simp [Poly.monos]; rw [← Nat.add_mul]; exact hm)
-    (by simp [Poly.intPart, hi])
+    (by simp [Poly.intPart]; tauto)
     (fun x hx => by simp only [Poly.atoms, List.mem_append] at hx ⊢; tauto)
     (polyEq_trans (polyEq_mul_append_l _ _ _)
       (polyEq_append_congr (polyEq_refl _) (polyEq_mul_scale_l (-1) _ _)))

@@ -1261,10 +1261,13 @@ theorem litsOf_mem_of_derived {n : Nat} {b : Bool} {e : Expr} {p : Bool × Expr}
   | orFalse hm _ ih => exact List.mem_flatMap.mpr ⟨_, hm, ih⟩
   | impliesL _ ih => exact List.mem_append_left _ ih
   | impliesR _ ih => exact List.mem_append_right _ ih
-  | base hbase =>
-    rename_i n b e
-    cases b <;> unfold Exact.litsOf <;> split
-    all_goals first | exact False.elim hbase | exact List.mem_singleton_self _
+  | @base n b e hbase =>
+    cases e with
+    | Not _ => exact False.elim hbase
+    | And _ => cases b <;> first | exact False.elim hbase | exact List.mem_singleton_self _
+    | Or _ => cases b <;> first | exact False.elim hbase | exact List.mem_singleton_self _
+    | Implies _ _ => cases b <;> first | exact False.elim hbase | exact List.mem_singleton_self _
+    | _ => cases b <;> exact List.mem_singleton_self _
 
 theorem derived_of_litsOf_mem : ∀ {n : Nat} {b : Bool} {e : Expr} {p : Bool × Expr},
     p ∈ Exact.litsOf n b e → FactLitDerived n b e p
@@ -1333,7 +1336,7 @@ theorem logic_factLit_outer_derived {Fs : List Fact} {e t : Expr} {b : Bool}
 
 private theorem factLitDerived_atom {n : Nat} {b : Bool} {t : Expr} (ht : IsFactAtom t) :
     FactLitDerived (n + 1) b t (b, t) :=
-  .base (by cases b <;> cases t <;> first | trivial | exact False.elim ht)
+  .base (by cases b <;> cases t <;> trivial)
 
 theorem logic_factLit_not_not {Fs : List Fact} {t : Expr}
     (h : .holds (.Not (.Not t)) ∈ Fs) (ht : IsFactAtom t) :
@@ -1413,13 +1416,16 @@ theorem letsSame_drop_unused {Fs : List Fact} {x : Id} {v b u : Expr}
     (h2 : Lets.unletIn 100 b = some u)
     (hb : ∀ e1 e2 e3, b ≠ .Let e1 e2 e3) :
     stepCheck "logic" Fs (.Let x v b) b = true := by
+  have hlb99 : LetsSame.letBinds 99 b = [] := by
+    cases b with
+    | Let e1 e2 e3 => exact absurd rfl (hb e1 e2 e3)
+    | _ => rfl
   have hlb : LetsSame.letBinds 100 b = [] := by
     cases b with
     | Let e1 e2 e3 => exact absurd rfl (hb e1 e2 e3)
     | _ => rfl
   apply letsSame_of_subset (u := u) _ _ _ h1 h2
-  · show LetsSame.apart [(x, v)] = true
-    simp [LetsSame.apart, hx]
+  · simp [LetsSame.letBinds, hlb99, LetsSame.apart, hx]
   · rw [hlb]; rfl
   · intro q hq; rw [hlb] at hq; cases hq
 
@@ -1578,13 +1584,13 @@ theorem logic_andOr_and_seq {Fs : List Fact} {es : List Expr} {t' : Expr}
     (h : AndSeq [] (Logic.andFlatL es)
       (match t' with | .BooleanLiteral true => [] | _ => Logic.andFlat t')) :
     stepCheck "logic" Fs (.And es) t' = true :=
-  stepCheck_logic_of_andOrCheck (by simp [Logic.andOrCheck, andSeqOK_of_andSeq h])
+  stepCheck_logic_of_andOrCheck (Bool.or_eq_true_iff.mpr (Or.inr (andSeqOK_of_andSeq h)))
 
 theorem logic_andOr_or_seq {Fs : List Fact} {es : List Expr} {t' : Expr}
     (h : OrSeq [] (Logic.orFlatL es)
       (match t' with | .BooleanLiteral false => [] | _ => Logic.orFlat t')) :
     stepCheck "logic" Fs (.Or es) t' = true :=
-  stepCheck_logic_of_andOrCheck (by simp [Logic.andOrCheck, orSeqOK_of_orSeq h])
+  stepCheck_logic_of_andOrCheck (Bool.or_eq_true_iff.mpr (Or.inr (orSeqOK_of_orSeq h)))
 
 /-- Canonical removal of `true` and left-to-right deduplication for `And` operands. -/
 def normAndL (seen : List Expr) : List Expr → List Expr
@@ -1790,6 +1796,26 @@ private theorem orSeq_self : ∀ (seen es : List Expr), OrSeq seen es es
   | _, [] => .nil
   | seen, e :: es => .keep (orSeq_self (e :: seen) es)
 
+private theorem andFlat_match_ne {x : Expr} (hx : x ≠ .BooleanLiteral true)
+    (hna : ∀ ys, x ≠ .And ys) :
+    (match x with | .BooleanLiteral true => [] | _ => Logic.andFlat x) = [x] := by
+  cases x with
+  | BooleanLiteral b => cases b with
+    | true => exact absurd rfl hx
+    | false => rfl
+  | And ys => exact absurd rfl (hna ys)
+  | _ => rfl
+
+private theorem orFlat_match_ne {x : Expr} (hx : x ≠ .BooleanLiteral false)
+    (hno : ∀ ys, x ≠ .Or ys) :
+    (match x with | .BooleanLiteral false => [] | _ => Logic.orFlat x) = [x] := by
+  cases x with
+  | BooleanLiteral b => cases b with
+    | false => exact absurd rfl hx
+    | true => rfl
+  | Or ys => exact absurd rfl (hno ys)
+  | _ => rfl
+
 theorem logic_andOr_and_flatten (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.And es) (normAnd (Logic.andFlatL es)) = true := by
   apply logic_andOr_and_seq
@@ -1803,14 +1829,8 @@ theorem logic_andOr_and_flatten (Fs : List Fact) (es : List Expr) :
       simp only [normAnd]
       by_cases hx : x = .BooleanLiteral true
       · subst hx; exact .dropTrue .nil
-      · have hne : (match x with | .BooleanLiteral true => [] | _ => Logic.andFlat x) = [x] := by
-          cases x with
-          | BooleanLiteral b => cases b with
-            | true => exact absurd rfl hx
-            | false => rfl
-          | And ys => exact absurd rfl (hno (.And ys) (by simp [hf]) ys)
-          | _ => rfl
-        rw [hne]; exact .keep .nil
+      · rw [andFlat_match_ne hx (hno x (by simp [hf]))]
+        exact .keep .nil
     | cons y ys =>
       simp only [normAnd, Logic.andFlat, andFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
       exact andSeq_self [] (x :: y :: ys)
@@ -1828,14 +1848,8 @@ theorem logic_andOr_or_flatten (Fs : List Fact) (es : List Expr) :
       simp only [normOr]
       by_cases hx : x = .BooleanLiteral false
       · subst hx; exact .dropFalse .nil
-      · have hne : (match x with | .BooleanLiteral false => [] | _ => Logic.orFlat x) = [x] := by
-          cases x with
-          | BooleanLiteral b => cases b with
-            | false => exact absurd rfl hx
-            | true => rfl
-          | Or ys => exact absurd rfl (hno (.Or ys) (by simp [hf]) ys)
-          | _ => rfl
-        rw [hne]; exact .keep .nil
+      · rw [orFlat_match_ne hx (hno x (by simp [hf]))]
+        exact .keep .nil
     | cons y ys =>
       simp only [normOr, Logic.orFlat, orFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
       exact orSeq_self [] (x :: y :: ys)
@@ -1854,14 +1868,8 @@ theorem logic_andOr_and_norm (Fs : List Fact) (es : List Expr) :
     | nil =>
       simp only [normAnd]
       have hx : x ≠ .BooleanLiteral true := fun heq => hnt (by rw [hf, heq]; exact List.mem_cons_self)
-      have hne : (match x with | .BooleanLiteral true => [] | _ => Logic.andFlat x) = [x] := by
-        cases x with
-        | BooleanLiteral b => cases b with
-          | true => exact absurd rfl hx
-          | false => rfl
-        | And ys => exact absurd rfl (hno (.And ys) (by simp [hf]) ys)
-        | _ => rfl
-      rw [hne]; rwa [hf] at hseq
+      rw [andFlat_match_ne hx (hno x (by simp [hf]))]
+      rwa [hf] at hseq
     | cons y ys =>
       simp only [normAnd, Logic.andFlat, andFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
       rwa [hf] at hseq
@@ -1880,14 +1888,8 @@ theorem logic_andOr_or_norm (Fs : List Fact) (es : List Expr) :
     | nil =>
       simp only [normOr]
       have hx : x ≠ .BooleanLiteral false := fun heq => hnf (by rw [hf, heq]; exact List.mem_cons_self)
-      have hne : (match x with | .BooleanLiteral false => [] | _ => Logic.orFlat x) = [x] := by
-        cases x with
-        | BooleanLiteral b => cases b with
-          | false => exact absurd rfl hx
-          | true => rfl
-        | Or ys => exact absurd rfl (hno (.Or ys) (by simp [hf]) ys)
-        | _ => rfl
-      rw [hne]; rwa [hf] at hseq
+      rw [orFlat_match_ne hx (hno x (by simp [hf]))]
+      rwa [hf] at hseq
     | cons y ys =>
       simp only [normOr, Logic.orFlat, orFlatL_eq_self (fun z hz => hno z (by rw [hf]; exact hz))]
       rwa [hf] at hseq
@@ -1934,26 +1936,36 @@ theorem sumNorm_succ_eq_of_depth_le : ∀ {n : Nat} {e : Expr},
     | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b | Equals a b
     | Implies a b | Assume a b =>
       simp only [sumDepth, Nat.add_le_add_iff_right, Nat.max_le] at h
-      simp only [Assoc.sumNorm]
+      conv_lhs => rw [Assoc.sumNorm]
+      conv_rhs => rw [Assoc.sumNorm]
+      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h.1, sumNorm_succ_eq_of_depth_le h.2]
     | UMinus a | Not a | IsConstructor a _ | ADTSelector a _ | TupleSelect a _ =>
       simp only [sumDepth, Nat.add_le_add_iff_right] at h
-      simp only [Assoc.sumNorm]
+      conv_lhs => rw [Assoc.sumNorm]
+      conv_rhs => rw [Assoc.sumNorm]
+      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h]
     | IfExpr c a b =>
       simp only [sumDepth, Nat.add_le_add_iff_right, Nat.max_le] at h
-      simp only [Assoc.sumNorm]
+      conv_lhs => rw [Assoc.sumNorm]
+      conv_rhs => rw [Assoc.sumNorm]
+      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h.1, sumNorm_succ_eq_of_depth_le h.2.1,
         sumNorm_succ_eq_of_depth_le h.2.2]
     | And es | Or es | Tuple es | ADT _ _ es | FunctionInvocation _ _ es =>
       simp only [sumDepth, Nat.add_le_add_iff_right] at h
-      simp only [Assoc.sumNorm]
+      conv_lhs => rw [Assoc.sumNorm]
+      conv_rhs => rw [Assoc.sumNorm]
+      dsimp only
       congr 1
       exact List.map_congr_left fun x hx =>
         sumNorm_succ_eq_of_depth_le (Nat.le_trans (sumDepthL_mem hx) h)
     | Application f es =>
       simp only [sumDepth, Nat.add_le_add_iff_right, Nat.max_le] at h
-      simp only [Assoc.sumNorm]
+      conv_lhs => rw [Assoc.sumNorm]
+      conv_rhs => rw [Assoc.sumNorm]
+      dsimp only
       rw [sumNorm_succ_eq_of_depth_le h.1]
       congr 1
       exact List.map_congr_left fun x hx =>
