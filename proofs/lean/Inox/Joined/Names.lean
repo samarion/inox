@@ -2180,15 +2180,20 @@ def callExs (fns : List FunDef) (d n : Nat) (seen : List Id) (σ : List (Id × E
     | .RoundTowardNegative | .RoundTowardZero => []
 termination_by (d, n)
 
+/-- `Link.exs` factored over the fields it reads (`funs` and `final`) so definitional equality
+under `{ R with interps := is }` finishes without unfolding `callExs`. -/
+def Link.exsOf (funs : List FunDef) (final : List Expr) : List Expr :=
+  addCallQuants funs
+    (addQuants (final.flatMap (topEx 1000))
+      ((final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true))))
+    (final.flatMap (callExs funs 16 1000 [] [] (some true)))
+
 /-- The quantifiers of the constraints of the input that may fail: those whose negations
 `holdsCheck` may find, the others of its propositions that may fail (`failQs`), which the query
 may have a variable for the truth of, and the existentials in the bodies of predicates called by
 the constraints instantiated at their call arguments (`callExs`). -/
 def Link.exs (R : InputRead) : List Expr :=
-  addCallQuants R.funs
-    (addQuants (R.final.flatMap (topEx 1000))
-      ((R.final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true))))
-    (R.final.flatMap (callExs R.funs 16 1000 [] [] (some true)))
+  Link.exsOf R.funs R.final
 
 /-- The quantifiers that `topEx` finds in a constraint are among those of the constraints. -/
 theorem mem_exs {R : InputRead} {q e : Expr} (hq : q ∈ R.final) (he : e ∈ topEx 1000 q) :
