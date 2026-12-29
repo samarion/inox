@@ -519,7 +519,7 @@ theorem YieldsG.of_orAll {C : List SmtTerm} {b c : SmtTerm} :
       YieldsG C b (Inox.TypedTerms.orAll A c) c
   | [], _ => .self
   | a :: _, hA => by
-    have ih := YieldsG.of_orAll fun g hg => hA g (List.mem_cons_of_mem _ hg)
+    have ih := YieldsG.of_orAll (c := c) fun g hg => hA g (List.mem_cons_of_mem _ hg)
     change YieldsG C b (.or a (Inox.TypedTerms.orAll _ c)) c
     rcases hA a List.mem_cons_self with rfl | hnot | ⟨k, rfl, hk⟩
     · exact .orR ih
