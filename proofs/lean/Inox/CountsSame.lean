@@ -795,6 +795,7 @@ theorem bounded_count_map (ss : List ADTSort) (cs : List Constructor) (c : Int) 
         simp only [boundedCount, hw] at h2
         exact h2.symm
       rw [eu, ew]
+      cases count_upto ss cs a c u <;> cases count_upto ss cs b c w <;> rfl
 
 /-- Pointwise relation between two lists (pure Lean 4 core, no Mathlib dependency). -/
 inductive RelL {α β : Type} (R : α → β → Prop) : List α → List β → Prop where
