@@ -1803,11 +1803,14 @@ private theorem logic_andOr_and_seq_eq {Fs : List Fact} {es : List Expr} {t' : E
   apply stepCheck_logic_of_andOrCheck
   unfold Logic.andOrCheck
   apply Bool.or_eq_true_iff.mpr; right
+  have hok : Logic.andSeqOK [] (Logic.andFlatL es) rest = true := andSeqOK_of_andSeq h
   cases t' with
-  | BooleanLiteral b => cases b with
-    | true => rw [hrhs]; exact andSeqOK_of_andSeq h
-    | false => rw [hrhs]; exact andSeqOK_of_andSeq h
-  | _ => rw [hrhs]; exact andSeqOK_of_andSeq h
+  | BooleanLiteral b =>
+    cases b <;> exact (congrArg (fun r => Logic.andSeqOK [] (Logic.andFlatL es) r = true)
+      hrhs.symm).mp hok
+  | _ =>
+    exact (congrArg (fun r => Logic.andSeqOK [] (Logic.andFlatL es) r = true)
+      hrhs.symm).mp hok
 
 private theorem logic_andOr_or_seq_eq {Fs : List Fact} {es : List Expr} {t' : Expr}
     {rest : List Expr} (h : OrSeq [] (Logic.orFlatL es) rest)
@@ -1816,11 +1819,14 @@ private theorem logic_andOr_or_seq_eq {Fs : List Fact} {es : List Expr} {t' : Ex
   apply stepCheck_logic_of_andOrCheck
   unfold Logic.andOrCheck
   apply Bool.or_eq_true_iff.mpr; right
+  have hok : Logic.orSeqOK [] (Logic.orFlatL es) rest = true := orSeqOK_of_orSeq h
   cases t' with
-  | BooleanLiteral b => cases b with
-    | false => rw [hrhs]; exact orSeqOK_of_orSeq h
-    | true => rw [hrhs]; exact orSeqOK_of_orSeq h
-  | _ => rw [hrhs]; exact orSeqOK_of_orSeq h
+  | BooleanLiteral b =>
+    cases b <;> exact (congrArg (fun r => Logic.orSeqOK [] (Logic.orFlatL es) r = true)
+      hrhs.symm).mp hok
+  | _ =>
+    exact (congrArg (fun r => Logic.orSeqOK [] (Logic.orFlatL es) r = true)
+      hrhs.symm).mp hok
 
 theorem logic_andOr_and_flatten (Fs : List Fact) (es : List Expr) :
     stepCheck "logic" Fs (.And es) (normAnd (Logic.andFlatL es)) = true := by
