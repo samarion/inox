@@ -4472,18 +4472,20 @@ theorem eqNeighbors_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm}
   unfold eqNeighbors at h
   by_cases ht : __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan
   · rw [ite_eq_left ht] at h
-    obtain ⟨p, hp, hpy⟩ := List.mem_filterMap.mp h
-    cases p with
-    | mk t b =>
-      split at hpy
-      · next a c =>
+    obtain ⟨⟨t, b⟩, hp, hpy⟩ := List.mem_filterMap.mp h
+    refine ⟨ht.1, ht.2, ?_⟩
+    cases b
+    · cases hpy
+    · cases t
+      case eq a c =>
+        dsimp only at hpy
         by_cases ha : a = x
-        · rw [ite_eq_left ha] at hpy; cases hpy; subst ha; exact ⟨ht.1, ht.2, Or.inl hp⟩
+        · rw [ite_eq_left ha] at hpy; injection hpy with hcy; rw [ha, hcy] at hp; exact Or.inl hp
         · rw [ite_eq_right ha] at hpy
           by_cases hb : c = x
-          · rw [ite_eq_left hb] at hpy; cases hpy; subst hb; exact ⟨ht.1, ht.2, Or.inr hp⟩
+          · rw [ite_eq_left hb] at hpy; injection hpy with hay; rw [hb, hay] at hp; exact Or.inr hp
           · rw [ite_eq_right hb] at hpy; cases hpy
-      · cases hpy
+      all_goals cases hpy
   · rw [ite_eq_right ht] at h; cases h
 
 /-- Congruence closure over `K` using transitive equality reachability (`eqReach`). -/
