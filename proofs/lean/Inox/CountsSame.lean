@@ -784,12 +784,14 @@ theorem bounded_count_map (ss : List ADTSort) (cs : List Constructor) (c : Int) 
     | none => simp [boundedCount, keyDepth, hu, hw, omax]
     | some b =>
       simp only [boundedCount, keyDepth, hu, hw, omax, count_upto]
-      have eu : count_upto ss cs (Int.ofNat (max a b)) c u = count_upto ss cs a c u := by
-        have h1 := boundedCount_eq (c := c) hu (k := Int.ofNat (max a b)) (by omega)
+      have eu : count_upto ss cs ((max a b : Nat) : Int) c u = count_upto ss cs a c u := by
+        have h1 := boundedCount_eq (c := c) hu (k := ((max a b : Nat) : Int))
+          (Int.ofNat_le.2 (Nat.le_max_left a b))
         simp only [boundedCount, hu] at h1
         exact h1.symm
-      have ew : count_upto ss cs (Int.ofNat (max a b)) c w = count_upto ss cs b c w := by
-        have h2 := boundedCount_eq (c := c) hw (k := Int.ofNat (max a b)) (by omega)
+      have ew : count_upto ss cs ((max a b : Nat) : Int) c w = count_upto ss cs b c w := by
+        have h2 := boundedCount_eq (c := c) hw (k := ((max a b : Nat) : Int))
+          (Int.ofNat_le.2 (Nat.le_max_right a b))
         simp only [boundedCount, hw] at h2
         exact h2.symm
       rw [eu, ew]
@@ -877,13 +879,15 @@ theorem countBisim_at (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 ≤ c) 
       boundedCount_eq h1 (k := 0) (by omega), boundedCount_eq h2 (k := 0) (by omega), heq c hc]
   · have hts_sz : ∀ x ∈ ts, sizeOf x < sizeOf t := fun x hx => by
       have := List.sizeOf_lt_of_mem hx; rw [ht]; simp; omega
-    subst ht ht'
-    simp only [keyDepth] at hd hd'
-    rw [count_upto, count_upto]
+    have h1 : keysDepth ss cs (sortDepths ss cs) ts = some d := by
+      rw [ht] at hd; simpa only [keyDepth] using hd
+    have h2 : keysDepth ss' cs' (sortDepths ss' cs') ts' = some d' := by
+      rw [ht'] at hd'; simpa only [keyDepth] using hd'
+    rw [ht, ht', count_upto, count_upto]
     have prod : ∀ {as bs : List Ty} {a b : Nat}, RelL R as bs →
         keysDepth ss cs (sortDepths ss cs) as = some a → a ≤ k →
         keysDepth ss' cs' (sortDepths ss' cs') bs = some b → b ≤ k →
-        (∀ x ∈ as, sizeOf x < sizeOf (Ty.TupleType ts)) →
+        (∀ x ∈ as, sizeOf x < sizeOf t) →
         count_product ss' cs' k c bs = count_product ss cs k c as := by
       intro as bs a b hab
       induction hab generalizing a b with
@@ -893,22 +897,26 @@ theorem countBisim_at (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 ≤ c) 
         simp only [keysDepth] at ha hb
         obtain ⟨xa, aa, hxa, haa, rfl⟩ := omax_some ha
         obtain ⟨yb, bb, hyb, hbb, rfl⟩ := omax_some hb
-        have hxlt : sizeOf x < sizeOf (Ty.TupleType ts) := hsz x (by simp)
+        have hxlt : sizeOf x < sizeOf t := hsz x (by simp)
         rw [count_product, count_product,
           countBisim_at H hc k x y hxy ⟨xa, hxa, by omega⟩ ⟨yb, hyb, by omega⟩,
           ih haa (by omega) hbb (by omega) (fun z hz => hsz z (List.mem_cons_of_mem _ hz))]
-    exact prod hts hd hdk hd' hd'k hts_sz
+    exact prod hts h1 hdk h2 hd'k hts_sz
   · have hlt : sizeOf u < sizeOf t := by rw [ht]; simp
-    subst ht ht'
-    simp only [keyDepth] at hd hd'
-    rw [count_upto, count_upto, countBisim_at H hc k u u' hu ⟨d, hd, hdk⟩ ⟨d', hd', hd'k⟩]
+    have h1 : keyDepth ss cs (sortDepths ss cs) u = some d := by
+      rw [ht] at hd; simpa only [keyDepth] using hd
+    have h2 : keyDepth ss' cs' (sortDepths ss' cs') u' = some d' := by
+      rw [ht'] at hd'; simpa only [keyDepth] using hd'
+    rw [ht, ht', count_upto, count_upto, countBisim_at H hc k u u' hu ⟨d, h1, hdk⟩ ⟨d', h2, hd'k⟩]
   · have hlt1 : sizeOf u < sizeOf t := by rw [ht]; simp; omega
     have hlt2 : sizeOf w < sizeOf t := by rw [ht]; simp; omega
-    subst ht ht'
-    simp only [keyDepth] at hd hd'
-    obtain ⟨a, b, ha, hb, rfl⟩ := omax_some hd
-    obtain ⟨a', b', ha', hb', rfl⟩ := omax_some hd'
-    rw [count_upto, count_upto,
+    have h1 : omax (keyDepth ss cs (sortDepths ss cs) u) (keyDepth ss cs (sortDepths ss cs) w) = some d := by
+      rw [ht] at hd; simpa only [keyDepth] using hd
+    have h2 : omax (keyDepth ss' cs' (sortDepths ss' cs') u') (keyDepth ss' cs' (sortDepths ss' cs') w') = some d' := by
+      rw [ht'] at hd'; simpa only [keyDepth] using hd'
+    obtain ⟨a, b, ha, hb, rfl⟩ := omax_some h1
+    obtain ⟨a', b', ha', hb', rfl⟩ := omax_some h2
+    rw [ht, ht', count_upto, count_upto,
       countBisim_at H hc k u u' hu ⟨a, ha, by omega⟩ ⟨a', ha', by omega⟩,
       countBisim_at H hc k w w' hw ⟨b, hb, by omega⟩ ⟨b', hb', by omega⟩]
   · subst ht ht'
@@ -983,7 +991,7 @@ decreasing_by
   all_goals simp_wf
   all_goals first
     | (apply Prod.Lex.left; omega)
-    | (apply Prod.Lex.right; first | omega | (simp only [Ty.TupleType.sizeOf_spec] at *; omega))
+    | (apply Prod.Lex.right; assumption)
 
 /-- Under an all-types count bisimulation, both programs compute the exact same `bounded_count`
 for every pair of related types (finite or infinite, including renamed/monomorphized/recursive ADTs). -/
@@ -997,28 +1005,26 @@ theorem countBisim_bounded (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 �
       boundedCount_eq h1 (k := 0) (by omega), boundedCount_eq h2 (k := 0) (by omega), heq c hc]
   · have hts_sz : ∀ x ∈ ts, sizeOf x < sizeOf t := fun x hx => by
       have := List.sizeOf_lt_of_mem hx; rw [ht]; simp; omega
-    subst ht ht'
-    rw [bounded_count_tuple, bounded_count_tuple]
+    rw [ht, ht', bounded_count_tuple, bounded_count_tuple]
     have prod : ∀ {as bs : List Ty}, RelL R as bs →
-        (∀ x ∈ as, sizeOf x < sizeOf (Ty.TupleType ts)) →
+        (∀ x ∈ as, sizeOf x < sizeOf t) →
         boundedProduct ss' cs' c bs = boundedProduct ss cs c as := by
       intro as bs hab
       induction hab with
       | nil => intro _; simp [boundedProduct]
       | @cons x y as bs hxy _ ih =>
         intro hsz
-        have hxlt : sizeOf x < sizeOf (Ty.TupleType ts) := hsz x (by simp)
+        have hxlt : sizeOf x < sizeOf t := hsz x (by simp)
         rw [boundedProduct, boundedProduct,
           countBisim_bounded H hc hxy,
           ih (fun z hz => hsz z (List.mem_cons_of_mem _ hz))]
     exact prod hts hts_sz
   · have hlt : sizeOf u < sizeOf t := by rw [ht]; simp
-    subst ht ht'
-    rw [bounded_count_set, bounded_count_set, countBisim_bounded H hc hu]
+    rw [ht, ht', bounded_count_set, bounded_count_set, countBisim_bounded H hc hu]
   · have hlt1 : sizeOf u < sizeOf t := by rw [ht]; simp; omega
     have hlt2 : sizeOf w < sizeOf t := by rw [ht]; simp; omega
-    subst ht ht'
-    rw [bounded_count_map, bounded_count_map, countBisim_bounded H hc hu, countBisim_bounded H hc hw]
+    rw [ht, ht', bounded_count_map, bounded_count_map, countBisim_bounded H hc hu,
+      countBisim_bounded H hc hw]
   · subst ht ht'
     cases hd : keyDepth ss cs (sortDepths ss cs) (.ADTType s tps) with
     | none =>
@@ -1037,9 +1043,7 @@ theorem countBisim_bounded (H : CountBisim ss cs ss' cs' R) {c : Int} (hc : 1 �
 termination_by sizeOf t
 decreasing_by
   all_goals simp_wf
-  all_goals first
-    | omega
-    | (simp only [Ty.TupleType.sizeOf_spec] at *; omega)
+  all_goals assumption
 
 /-- Under an all-types count bisimulation, both programs agree on `keysInf` for related erased types. -/
 theorem countBisim_keysInf {Ps P : Program}
@@ -1406,10 +1410,11 @@ theorem sameOnBy_countBisim (H : SameOnBy ρ S ss cs ss' cs') (C : Closed S cs) 
     simp only [inS, Bool.and_eq_true] at ht
     by_cases hn : noCount ss cs s = true
     · refine .inl fun c _ => ?_
+      have hn' : noCount ss' cs' (ρ s) = true := by rw [noCount_sameBy H ht.1, hn]
       constructor
-      · rw [bounded_count_eq]; unfold boundedCount; simp [keyDepth, hn]
+      · rw [bounded_count_eq]; unfold boundedCount; simp [keyDepth, hn, count_noCount hn]
       · rw [bounded_count_eq]; unfold boundedCount; dsimp only [renameTy]
-        simp [keyDepth, noCount_sameBy H ht.1, hn]
+        simp [keyDepth, hn', count_noCount hn']
     · have hnf : noCount ss cs s = false := by simpa using hn
       have hn' : noCount ss' cs' (ρ s) = false := by rw [noCount_sameBy H ht.1, hnf]
       have hs := H s ht.1
@@ -1466,7 +1471,8 @@ theorem sameOnBy_countBisim (H : SameOnBy ρ S ss cs ss' cs') (C : Closed S cs) 
   | IntegerType | RealType | StringType | TypeParameter _ | PropType =>
     refine .inl fun c _ => ?_
     constructor
-    all_goals rw [bounded_count_eq]; unfold boundedCount; split <;> simp [count_upto]
+    · rw [bounded_count_eq]; unfold boundedCount; simp [keyDepth, count_upto]
+    · rw [bounded_count_eq]; unfold boundedCount; dsimp only [renameTy]; simp [keyDepth, count_upto]
   | BagType _ | FunctionType _ _ | RefinementType _ _ _ | PiType _ _ | SigmaType _ _ =>
     refine .inl fun c _ => ?_
     constructor
