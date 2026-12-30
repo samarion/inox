@@ -172,6 +172,27 @@ theorem hasV_tagKeys {D : List Data} {u : Value} {A : Ty} (hA : FragTy D A) (hu 
     exact hasV_bv_of hA (Int.natCast_nonneg i) (by simp only [Int.ofNat_eq_natCast]; exact_mod_cast hi)
   | _ => simp [tagKeys] at hu
 
+/-- Each SMT value of the sort of a Boolean or bit-vector type is that of one of its tag keys. -/
+theorem tagKeys_onto {D : List Data} {A : Ty} (hA : FragTy D A) (hT : finTag A = true)
+    {x : SmtValue} (hx : __smtx_typeof_value x = trT D A) : ∃ κ ∈ tagKeys A, trV D κ = x := by
+  cases A with
+  | BooleanType =>
+    have := mem_keysOf (T := .Bool) rfl (by simpa [trT] using hx)
+    simp only [keysOf, List.mem_cons, List.not_mem_nil, or_false] at this
+    rcases this with rfl | rfl
+    · exact ⟨.BoolV false, by simp [tagKeys], rfl⟩
+    · exact ⟨.BoolV true, by simp [tagKeys], rfl⟩
+  | BVType s w =>
+    simp only [FragTy] at hA
+    have := mem_keysOf (T := .BitVec w.toNat) rfl (by simpa [trT] using hx)
+    simp only [keysOf, List.mem_map, List.mem_range] at this
+    obtain ⟨i, hi, rfl⟩ := this
+    refine ⟨.BVV s w (Int.ofNat i), ?_, ?_⟩
+    · simp only [tagKeys, List.mem_map, List.mem_range]; exact ⟨i, hi, rfl⟩
+    · have hw : SmtEval.native_nat_to_int w.toNat = w := Int.toNat_of_nonneg (by omega)
+      simp only [trV, hw]
+  | _ => simp [finTag] at hT
+
 theorem canonK_tagKeys {A : Ty} {u : Value} (hu : u ∈ tagKeys A) : canonK u = u := by
   cases A <;> simp only [tagKeys, List.mem_cons, List.not_mem_nil, or_false, List.mem_map] at hu
   · rcases hu with rfl | rfl <;> rfl

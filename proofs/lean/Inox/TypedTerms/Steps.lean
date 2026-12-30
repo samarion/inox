@@ -588,6 +588,17 @@ theorem keyTyped_eval {M : SmtModel} (hty : LogosTyping) (hwf : model_wf M) {D :
   simp only [keyTyped, hf, Bool.not_true, Bool.false_or, decide_eq_true_eq] at h
   rw [(hty.1 M t hwf (by rw [h]; intro h0; rw [h0] at hf; simp [finKey] at hf)).1, h]
 
+/-- The kind `k` of tables is of the keys of the type `A` of Booleans or bit-vectors. -/
+def tabTyB : LK → Ty → Bool
+  | .bool, .BooleanType => true
+  | .bv s w, .BVType s' w' => s == s' && w == w'
+  | _, _ => false
+
+theorem tabTyB_spec {k : LK} {A : Ty} (h : tabTyB k A = true) : k.tabKeys = tagKeys A ∧ finTag A = true := by
+  cases k <;> cases A <;> simp [tabTyB] at h
+  · exact ⟨rfl, rfl⟩
+  · obtain ⟨rfl, rfl⟩ := h; exact ⟨rfl, rfl⟩
+
 /-- The terms that hold values of the parts of the type of `r`, each with the conditions under
 which it may not. -/
 def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
@@ -603,14 +614,16 @@ def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : C
         if a = r.z then some (G, { r with z := S }) else none
     | _, _ => []
   | .MapType U W => match r.A, r.k with
-    | .MapType A B, .mmap _ _ kk w =>
+    | .MapType A B, .mmap A0 _ kk w =>
+      -- a table is selected at keys of the type of its kind
       (sc.selects.filterMap fun (m, t) =>
-        if m = r.z ∧ keyTyped D A t = true then
+        if m = r.z ∧ keyTyped D A t = true ∧ (tabAtB A0 kk = false ∨ tabTyB kk A = true) then
           some ([], { r with z := .select m t, k := w, T := W, A := B })
         else none) ++
       sc.dflts.flatMap fun (m, d) =>
         -- the default of a table of every key of a finite sort is that of the sort of its values
-        if m = r.z ∧ finKey (trT D A) = false then ([], { r with z := d, k := w, T := W, A := B }) ::
+        if m = r.z ∧ finKey (trT D A) = false ∧ tabAtB A0 kk = false then
+          ([], { r with z := d, k := w, T := W, A := B }) ::
           -- a key that finds another value than the default is one of an entry of the input,
           -- where a value has one lowering
           if foK sc.fo w then sc.selects.filterMap fun (m, t) =>
@@ -994,6 +1007,65 @@ theorem map_typed_tab (hO : O.Sound) (hTW : O.Answered) {P : Program}
     have hv := vk_rep.mpr ⟨_, hwr, hv⟩
     exact ⟨_, ⟨⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩, fun _ _ _ => .value hb⟩
 
+/-- The select of a map at a key is the lookup of its SMT entries. -/
+theorem eval_select_lookup (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}
+    {d : Value} (hm : __smtx_model_eval M m = trV D (.MapV A' B' es d))
+    (hv : HasV D (.MapV A' B' es d) (.MapType A B))
+    (ht : finKey (trT D A) = true → __smtx_typeof_value (__smtx_model_eval M t) = trT D A) :
+    __smtx_model_eval M (.select m t) =
+      lookupE (trV D d) (__smtx_model_eval M t) (trEs D es) := by
+  obtain ⟨_, _, _, _, he, hAe, -, hA, hB, hkA, hd, hes⟩ := hasV_map hv
+  cases he
+  rw [__smtx_model_eval.eq_def]
+  simp only
+  rcases hkA with hkA | hkF
+  swap
+  · rw [hm]
+    simp only [trV, hAe]
+    have hdo := agrees_trV hD M.usortDom d B hd
+    have hxc := entries_canonical hD M.usortDom hes
+    rw [mapV_fin hkF.1, hdo.1]
+    exact select_tableOf M.usortDom (default_table_canonical M.usortDom hkF.1 hkF.2)
+      (fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical M.usortDom v = true) hdo.2
+        fun p hp => (hxc p hp).2)
+      (mem_keysOf hkF.1 (ht hkF.1))
+  rw [hm, trV, hAe, mapV_inf hkA.finKey]
+  have hc := (agrees_trV hD M.usortDom _ _ hv).2
+  rw [trV] at hc
+  simp only [__smtx_value_canonical] at hc
+  refine select_eq M.usortDom _ _ ?_ _ ?_ _
+  · have hd1 := agrees_trV hD M.usortDom _ _
+      (show HasV D (.MapV A' B' [] d) (.MapType A B) by
+        simp only [HasV] at hv ⊢
+        exact ⟨hv.1, hv.2.1, hv.2.2.1, hv.2.2.2.1, hv.2.2.2.2.1, hv.2.2.2.2.2.1, trivial⟩)
+    simpa only [trV, trEs, hAe, mapV_inf hkA.finKey, mapOf, __smtx_value_canonical] using hd1.2
+  · intro e he
+    rw [trEs_eq] at he
+    obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
+    exact ⟨(agrees_trV hD M.usortDom _ _ (hes e0 he0).1).2,
+      (agrees_trV hD M.usortDom _ _ (hes e0 he0).2).2⟩
+
+/-- The select of a map over the keys of a Boolean or bit-vector type is the lookup of its normal
+form at the tag key that the key evaluates to. -/
+theorem eval_select_tab (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}
+    {d : Value} (hm : __smtx_model_eval M m = trV D (.MapV A' B' es d))
+    (hv : HasV D (.MapV A' B' es d) (.MapType A B)) (hT : finTag A = true)
+    (ht : __smtx_typeof_value (__smtx_model_eval M t) = trT D A) :
+    ∃ a' ∈ tagKeys A, trV D a' = __smtx_model_eval M t ∧
+      __smtx_model_eval M (.select m t) = trV D (mgetK es d a') ∧ HasV D (mgetK es d a') B := by
+  have hE := (Inox.Joined.hasV_eqTys hv).1
+  obtain ⟨_, _, _, _, he, -, -, hA, -, -, hd, hes⟩ := hasV_map hv
+  cases he
+  obtain ⟨a', ha', hta⟩ := Inox.Joined.tagKeys_onto hA hT ht
+  have hsel := eval_select_lookup (t := t) hD hm hv fun _ => ht
+  have hg := Inox.Joined.getE_clsK_eq (d := d) hD hE (fun e he => (hes e he).1)
+    (Inox.Joined.hasV_tagKeys hA ha')
+  refine ⟨a', ha', hta, ?_, ?_⟩
+  · rw [hsel, ← hta, ← trV_getE, hg]; rfl
+  · have := (getE_props (k := a') hd hes A' B').1
+    rw [hg] at this
+    exact this
+
 /-- The value of a map at a key is its default or that which one of its keys finds. -/
 theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}
     {d : Value} (hm : __smtx_model_eval M m = trV D (.MapV A' B' es d))
@@ -1005,36 +1077,7 @@ theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es 
   have hE := (Inox.Joined.hasV_eqTys hv).1
   obtain ⟨_, _, _, _, he, hAe, -, hA, hB, hkA, hd, hes⟩ := hasV_map hv
   cases he
-  have hsel : __smtx_model_eval M (.select m t) =
-      lookupE (trV D d) (__smtx_model_eval M t) (trEs D es) := by
-    rw [__smtx_model_eval.eq_def]
-    simp only
-    rcases hkA with hkA | hkF
-    swap
-    · rw [hm]
-      simp only [trV, hAe]
-      have hdo := agrees_trV hD M.usortDom d B hd
-      have hxc := entries_canonical hD M.usortDom hes
-      rw [mapV_fin hkF.1, hdo.1]
-      exact select_tableOf M.usortDom (default_table_canonical M.usortDom hkF.1 hkF.2)
-        (fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical M.usortDom v = true) hdo.2
-          fun p hp => (hxc p hp).2)
-        (mem_keysOf hkF.1 (ht hkF.1))
-    rw [hm, trV, hAe, mapV_inf hkA.finKey]
-    have hc := (agrees_trV hD M.usortDom _ _ hv).2
-    rw [trV] at hc
-    simp only [__smtx_value_canonical] at hc
-    refine select_eq M.usortDom _ _ ?_ _ ?_ _
-    · have hd1 := agrees_trV hD M.usortDom _ _
-        (show HasV D (.MapV A' B' [] d) (.MapType A B) by
-          simp only [HasV] at hv ⊢
-          exact ⟨hv.1, hv.2.1, hv.2.2.1, hv.2.2.2.1, hv.2.2.2.2.1, hv.2.2.2.2.2.1, trivial⟩)
-      simpa only [trV, trEs, hAe, mapV_inf hkA.finKey, mapOf, __smtx_value_canonical] using hd1.2
-    · intro e he
-      rw [trEs_eq] at he
-      obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
-      exact ⟨(agrees_trV hD M.usortDom _ _ (hes e0 he0).1).2,
-        (agrees_trV hD M.usortDom _ _ (hes e0 he0).2).2⟩
+  have hsel := eval_select_lookup (t := t) hD hm hv ht
   rw [hsel]
   suffices h : ∃ w, lookupE (trV D d) (__smtx_model_eval M t) (trEs D es) = trV D w ∧
       HasV D w B ∧ (w = d ∨ ∃ e ∈ es, w = getE D d (entKey e) es ∧
@@ -1235,29 +1278,46 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
   · -- a map
     next U W =>
     split at hm
-    · next A' B _ _ kk w' =>
-      obtain ⟨A1, B1, es, d, rfl, hA1, -, -, -, -, hdB, hesB⟩ := hasV_map hA
-      obtain ⟨⟨u, hu, hp⟩, hes⟩ := map_typed hO hTW hT hV
+    · next A' B A0 _ kk w' =>
+      obtain ⟨A1, B1, es, d, rfl, hA1, -, hFA, -, -, hdB, hesB⟩ := hasV_map hA
+      obtain ⟨hdu, hes⟩ := map_typed hO hTW hT hV
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨⟨m, t⟩, -, hmt⟩ := List.mem_filterMap.mp hm
         split at hmt
         · next hmz =>
           cases hmt
-          obtain ⟨hmz, hkt⟩ := hmz
+          obtain ⟨hmz, hkt, htab⟩ := hmz
           simp only at hmz
           subst hmz
-          obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA (keyTyped_eval hty hwf hkt)
-          rcases hor with rfl | ⟨e, hee, rfl, -, -⟩
-          · exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
-          · obtain ⟨u, hu, hp⟩ := (hes e hee).1
+          cases hL : tabAt A0 kk with
+          | none =>
+            obtain ⟨u, hu, hp⟩ := hdu hL
+            obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA (keyTyped_eval hty hwf hkt)
+            rcases hor with rfl | ⟨e, hee, rfl, -, -⟩
+            · exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
+            · obtain ⟨u, hu, hp⟩ := (hes e hee).1
+              exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
+          | some L =>
+            have hB : tabAtB A0 kk = true := by
+              simp only [tabAt] at hL; split at hL <;> simp_all
+            obtain ⟨hLk, hfT⟩ := tabTyB_spec (htab.resolve_left (by simp [hB]))
+            have hLL : L = tagKeys A' := by
+              simp only [tabAt, hB, if_true, Option.some.injEq] at hL; rw [← hL, hLk]
+            have hfk : finKey (trT D A') = true := by
+              cases A' <;> simp_all [finTag, trT, finKey]
+            obtain ⟨a', ha', -, hw', hwB⟩ :=
+              eval_select_tab (t := t) hD he hA hfT (keyTyped_eval hty hwf hkt hfk)
+            obtain ⟨u, hu, hp⟩ := map_typed_tab hO hTW hL hT hV a' (hLL ▸ ha')
             exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
         · cases hmt
       · obtain ⟨⟨m, d'⟩, hmd, hm⟩ := List.mem_flatMap.mp hm
         split at hm
         · next hmz =>
-          obtain ⟨hmz, hnf⟩ := hmz
+          obtain ⟨hmz, hnf, hnt⟩ := hmz
           simp only at hmz
           subst hmz
+          have hL : tabAt A0 kk = none := by simp [tabAt, hnt]
+          obtain ⟨u, hu, hp⟩ := hdu hL
           have hz := he
           rw [trV, hA1, mapV_inf hnf] at hz
           have hd' := hdf _ hmd _ hz
@@ -1286,7 +1346,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
                 exact Inox.Fresh.eval_eq_self _
               · rcases hor with rfl | ⟨a, ha, rfl, haA, hkt⟩
                 · exact absurd rfl hwd
-                · obtain ⟨u, hu, hp⟩ := (hes a ha).2 hf fun h =>
+                · obtain ⟨u, hu, hp⟩ := (hes a ha).2 hL hf fun h =>
                     hwd (Inox.Joined.trV_eq_of_canonD_eq hD (Inox.Joined.hasV_eqTys hA).2 hwB hdB h)
                   exact .inr ⟨bs, hc, u, _, ⟨hkt.symm, haA, hu⟩, hQ (hp _ _ _) hq⟩
             · cases hmt
