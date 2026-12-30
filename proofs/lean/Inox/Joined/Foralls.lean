@@ -8249,11 +8249,11 @@ def substMatch (σ : List (Id × Expr)) : Expr → Expr → Bool
     | none => match t with | .Variable z => y == z | _ => false
   | .Application f as, .Application f' as' => substMatch σ f f' && substMatchL σ as as'
   | .FunctionInvocation f tps as, .FunctionInvocation f' tps' as' =>
-    f == f' && decide (tps = tps') && substMatchL σ as as'
+    f == f' && Inox.Lowered.tysEqB tps tps' && substMatchL σ as as'
   | .Equals a b, .Equals a' b' => substMatch σ a a' && substMatch σ b b'
   | .Not a, .Not a' => substMatch σ a a'
   | .ADT c tps as, .ADT c' tps' as' =>
-    c == c' && decide (tps = tps') && substMatchL σ as as'
+    c == c' && Inox.Lowered.tysEqB tps tps' && substMatchL σ as as'
   | .IsConstructor a c, .IsConstructor a' c' => c == c' && substMatch σ a a'
   | .ADTSelector a s, .ADTSelector a' s' => s == s' && substMatch σ a a'
   | .Tuple as, .Tuple as' => substMatchL σ as as'
@@ -8318,15 +8318,15 @@ def witPlainNames (D : List Data) (Rf : List Refinement) : List Id :=
 /-- Whether each witness expression in `σ` is well-typed at its corresponding parameter type in
 `ts'` within query context `Γq`, and each parameter type is directly typed from `HasV` under
 `PlainData D ns P` with `witPlainFields`. -/
-def witTyOk (D : List Data) (Sq : List Sig) (ns : List Id) (Γq : List (Id × Ty)) :
+def witParamTyOk (D : List Data) (Sq : List Sig) (ns : List Id) (Γq : List (Id × Ty)) :
     List Param → List (Id × Expr) → Bool
   | [], [] => true
   | .Param x T' :: ts', (y, w') :: σ =>
     x == y && witPlainB D ns T' &&
       (match Inox.Bridge.infer D Sq Γq w' with
-      | some k => decide (k.ty = T')
+      | some k => Inox.Lowered.tyEq 1000 k.ty T'
       | none => false) &&
-      witTyOk D Sq ns Γq ts' σ
+      witParamTyOk D Sq ns Γq ts' σ
   | _, _ => false
 
 /-- The body `bt'` of a negated-existential quantifier as `.Not c0` or `.PropNot c0`. -/
@@ -8373,7 +8373,7 @@ def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id 
               | some c0 =>
                 match witnessSubst ts' c0 r' with
                 | some σ =>
-                  witTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ &&
+                  witParamTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ &&
                     !Inox.Bridge.hasFnEq D Sq Γt r' && evalShape true r' &&
                     recCheck c' q1 (.PropAssume (.Forall ts' bt') (.BooleanLiteral true)) &&
                     plow recCheck c' r r'

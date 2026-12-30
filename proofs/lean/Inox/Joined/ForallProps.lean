@@ -526,8 +526,9 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       | Stuck => rw [hf] at hr; cases hr
       | OutOfFuel => rw [hf] at hr; cases hr
     · next f tps as f' tps' as' =>
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hsm
-      obtain ⟨⟨rfl, rfl⟩, hasm⟩ := hsm
+      simp only [Bool.and_eq_true, beq_iff_eq] at hsm
+      obtain ⟨⟨rfl, htps⟩, hasm⟩ := hsm
+      have htps' := Inox.Lowered.tysEqB_eq htps; subst htps'
       rw [fevalA] at hr ⊢
       cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
       | Ok vs =>
@@ -559,8 +560,9 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       | Stuck => rw [ha] at hr; cases hr
       | OutOfFuel => rw [ha] at hr; cases hr
     · next c tps as c' tps' as' =>
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hsm
-      obtain ⟨⟨rfl, rfl⟩, hasm⟩ := hsm
+      simp only [Bool.and_eq_true, beq_iff_eq] at hsm
+      obtain ⟨⟨rfl, htps⟩, hasm⟩ := hsm
+      have htps' := Inox.Lowered.tysEqB_eq htps; subst htps'
       rw [fevalA] at hr ⊢
       cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
       | Ok vs =>
@@ -848,7 +850,7 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       (∀ x ∈ param_ids qs', Γt.lookup x = none) →
       bind_all (param_ids qs') vs' = .Ok bs' →
       O.params_have_types P (capture (.Env [] bsX) (.Forall qs' (.BooleanLiteral true))) vs' qs' = true →
-      witTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ = true →
+      witParamTyOk D Sq ns (qs'.map pparam ++ Γt) ts' σ = true →
       List.Forall₂ (fun p w => feval G O P m (.Env [] (append_env bs' bsX)) p.2 = .Ok w) σ ws →
       ∀ penv', O.WFC (.params_have_types P penv' ws ts') ∧ O.params_have_types P penv' ws ts' = true)
     (hPlow : ∀ A, QuantsOk G O Ps P S C Cd CT Good (· = E0) A → ∀ c vars bsX, Good bsX →

@@ -246,7 +246,7 @@ private theorem witPlain_wf_k {O : Oracle} {D : List Data} {Rf : List Refinement
             have := List.sizeOf_lt_of_mem hv
             simp only [Value.ADTV.sizeOf_spec] at hk
             omega
-          apply Inox.Bridge.wf_adt
+          apply wf_adt
           intro c1 s2 fields s3 tparams inv eqf hl hsort hss _
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hl
           obtain ⟨hlc, hfs⟩ := witPlainFields_spec hwpf c d i fs hc (by simpa [hss] using hT.1)
@@ -279,9 +279,8 @@ private theorem pht_witPlain_wf {O : Oracle} {D : List Data} {Rf : List Refineme
   | _ :: _, [], _, _ => by wf_leaf
   | v :: vs, .Param x T :: ps, env, hp => by
     simp only [List.map_cons, List.all_cons, pparam, Bool.and_eq_true] at hp
-    exact Inox.Bridge.wf_params_cons
-      (witPlain_wf_k hPD hwpf (sizeOf v + 1) v T env (Nat.lt_succ_self _) hp.1)
-      fun _ => pht_witPlain_wf hPD hwpf vs ps (env_bind env x v) hp.2
+    obtain ⟨β, hβ⟩ := witPlain_wf_k hPD hwpf (sizeOf v + 1) v T env (Nat.lt_succ_self _) hp.1
+    exact wf_params_cons hβ fun _ => pht_witPlain_wf hPD hwpf vs ps (env_bind env x v) hp.2
 
 private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data}
     {Rf : List Refinement} {ns : List Id} {eqs : List Equation} {extra : List FunDef}
@@ -307,7 +306,7 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
     | BVType sg w =>
       constructor
       · intro h; exact Inox.Bridge.has_type_of_hasV_prim hO (.inr (.inr (.inl ⟨sg, w, rfl⟩))) h env
-      · intro h; exact Inox.Bridge.hasV_bv_of_has_type hO (by simpa [witPlainB] using hT) h
+      · intro h; exact Inox.Bridge.hasV_bv_of_has_type hO (fragTy_of_witPlainB hT) h
     | TupleType Ts =>
       have hFr : FragTy D (.TupleType Ts) := fragTy_of_witPlainB hT
       simp only [witPlainB, Bool.and_eq_true] at hT
@@ -4221,7 +4220,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               (linkProgram R r L0) (dataOf r) (sigsR r) m :=
             Inox.Bridge.call_ty hO hty hS0 hProgTy0 m.toNat m rfl
           have hws_ok : ∀ (ts0 : List Param) (σ0 : List (Id × Expr)) (ws0 : List Value),
-              witTyOk (dataOf r) (sigsR r) ns
+              witParamTyOk (dataOf r) (sigsR r) ns
                 (qs'.map pparam ++ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ts0 σ0 = true →
               List.Forall₂ (fun p w => feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
                 (linkProgram R r L0) m (.Env [] (append_env bsQ bsX)) p.2 = .Ok w) σ0 ws0 →
@@ -4233,27 +4232,27 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               intro σ0 ws0 hw0 hws0
               cases σ0 with
               | nil => cases hws0; exact ⟨rfl, .nil⟩
-              | cons => simp [witTyOk] at hw0
+              | cons => simp [witParamTyOk] at hw0
             | cons t0 ts0' ih =>
               intro σ0 ws0 hw0 hws0
               cases σ0 with
-              | nil => simp [witTyOk] at hw0
+              | nil => simp [witParamTyOk] at hw0
               | cons p0 σ0' =>
                 cases t0 with
                 | Param x0 T0 =>
                   cases ws0 with
                   | nil => cases hws0
                   | cons w0 ws0' =>
-                    simp only [witTyOk, Bool.and_eq_true, beq_iff_eq] at hw0
+                    simp only [witParamTyOk, Bool.and_eq_true, beq_iff_eq] at hw0
                     cases hws0 with
                     | cons he0 hws0' =>
                       cases hi : Inox.Bridge.infer (dataOf r) (sigsR r)
                           (qs'.map pparam ++ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) p0.2 with
                       | none => simp [hi] at hw0
                       | some k0 =>
-                        simp only [hi, decide_eq_true_eq] at hw0
+                        simp only [hi] at hw0
                         have hty0 := Inox.Bridge.infer_sound hD0 hF0 (sigsR r) _ _ k0 hi
-                        rw [hw0.1.2] at hty0
+                        rw [Inox.Lowered.tyEq_eq 1000 _ _ hw0.1.2] at hty0
                         have hw0V := (Inox.Bridge.ev hO hty hS0 hPD0 hct0 hty0 _ _ hEnvQ he0).1
                         obtain ⟨hp', hv'⟩ := ih σ0' ws0' hw0.2 hws0'
                         exact ⟨by simp [pparam, hw0.1.1.2, hp'], .cons hw0V hv'⟩
