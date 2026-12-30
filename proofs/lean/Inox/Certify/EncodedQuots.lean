@@ -197,7 +197,7 @@ theorem _root_.Inox.Quotient.QuotientAssumption.ofNoFn {Rep : Id → List Ty →
   bools := h.bools
   equal := h.equal
   bodies := bodiesChosen_none _ _ _ _ _
-  reads vs bs hb ht _ := h.reads vs bs hb ht fun v hv f hf => (noFn_holds hf (hv vs bs hb ht v hv)).elim
+  reads vs bs hb ht _ := h.reads vs bs hb ht fun v hm _ hf => (noFn_holds hf (hv vs bs hb ht v hm)).elim
 
 theorem forall₂_right {α β : Type} {r : α → β → Prop} {p : β → Prop} {q : α → Prop}
     (hr : ∀ a b, r a b → p b → q a) : ∀ {as : List α} {bs : List β}, List.Forall₂ r as bs →
@@ -387,7 +387,7 @@ theorem assumption_of_encoded :
     -- without variables of functions, the values of the variables hold none, and no function value is answered
     simp only [hfv, Bool.false_or] at h6
     have hW : Inox.Quotient.DetFields O R'.program (dataSort dc.E) :=
-      (checkData_ok hI hO.toSoundRest hD).sorts (by rw [← hE] at hS; exact hS)
+      (checkData_ok hI hO.toSoundRest hD).sorts hS
     have hno : ∀ v, ¬ R'.Answers O v := by
       rintro v ⟨h | ⟨ps, b, e, -, hc, -⟩, -⟩
       · exact absurd h (by rw [show R'.hasFnVars = R.hasFnVars from rfl, hfv]; decide)
