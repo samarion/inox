@@ -899,8 +899,11 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
           (fun hit' vs hS => quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr hs _ (hAA _).listed
             (sigsFitB_ok hsig) (Inox.BagInput.interpsDeclared_of_all hD) (Inox.BagInput.interpsPure_of_merges hty')
             hA hit' vs
-            (Inox.BagInput.congruentValues_of_solution hO hRsp (hTW _)
-              ((Inox.BagInput.congruentTysB_congr rfl rfl _).trans hck)
+            (Inox.BagInput.congruentValues_of_solution
+              (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re }) hO hRsp (hTW _)
+              ((Inox.BagInput.congruentTysB_congr
+                (P := ({ Re with interps := Inox.BagInput.encodedInterps certificate R0 Re } : InputRead).program)
+                (P' := Re.program) rfl rfl _).trans hck)
               (repsClosed_of_encoded hO hTW hqb _ hU) hS) hS)
       · simp at h
     · simp at h
