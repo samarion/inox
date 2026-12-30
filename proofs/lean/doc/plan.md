@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 25, 2026, 07:02 (Zurich).
+Last update: December 30, 2026, 19:46 (Zurich).
 
 ## The goal
 
@@ -31,25 +31,23 @@ The proof has one statement and one pipeline.
 | Pull request | Content | Status |
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
-| 2 | Quotients: sorts compared by an equivalence that the program gives, in the lowering, the link and the rules | On this branch; the remaining gates are to be settled |
-| 3 | One semantics of admissible function values (maps with function keys, sets of functions), and the converse | The semantics is on this branch; the converse is in progress |
+| 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
+| Next | What `main` still lacks, see below | On `proof-gaps`, not compiled yet |
 
 ## Status
 
-| Piece | What it adds | Status |
+`main` at `13d8f3979` holds the tree that joined the lines of work, and more of the converse. It is the base of all
+work from now on; `proof-lines-merged`, `proof-lines-next` and `encoder-join` are no longer continued. A comparison of the
+declarations of about 600 branches with `main` leaves six pieces that it lacks:
+
+| Piece | Branch | Status |
 |---|---|---|
-| Merge of the lines of work | One tree with quotients, joined semantics, bags and polymorphic functions | Done, and kept up to date in batches |
-| Joined semantics | One semantics of admissible function values | On this branch |
-| Typed values, quantifiers | Quantifiers in connectives and over refined types | On this branch |
-| Collections in function values | Sets and maps of any type inside lambdas | On this branch |
-| Lambdas under partial functions | Function values that may not terminate | On this branch; captured numbers and nested lambdas continue on `partial-lets` |
-| Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
-| Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | On `encoder-join`, which compiles; inputs guarded by refined results of uninterpreted functions are refused for now |
-| Maps with finitely many keys | A corrected comparison of maps in the semantics | On `encoder-join`, which compiles; equalities of maps with such keys continue |
-| Converse: reading | Every printed input is read back | On this branch |
-| Converse: well-typed inputs | A checker that names why an input isn't well typed for the lowering | On this branch, proved sound |
-| Converse: steps and rules | Every simplification step and every clause that Inox records is accepted | In progress |
-| Clean-up | Input page, coverage page, stale names, dead code | Not started |
+| Uninterpreted functions without parameters in definitions; steps of the simplification in bodies of predicates | `uninterpreted-constants-in-bodies` | Merged on `proof-gaps`, its authors still to confirm that it is complete |
+| Quantifiers over disjunctions of propositions | `quantified-disjunctions-main` | Paused: other branches work on the same topic |
+| Arguments at which two function values differ | `function-value-witnesses` | Compiling |
+| Inputs with bags and quotients: more encoded inputs accepted, invariants that are always true, comparisons of such bags | `encoded-input-results`, and an arm on the encoded input | Being completed; it goes into a later batch |
+| The rules that introduce symbols are accepted, a faster search, the marks of lambdas that the solver makes | `introducing-steps-accepted`, `compute-types-once`, `quotient-made-lambda-marks-main` | Merged on `proof-gaps` |
+| Normal forms of maps with finitely many keys | | Paused: other branches work on the same topic |
 
 ### Checks
 
@@ -63,6 +61,9 @@ The proof has one statement and one pipeline.
 | `1819c60db` | Passes, 6,096 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
 | `8890836ac` (`proof-lines-merged`) | Passes, 6,106 modules, no `sorry` | 466 of 509 | 39 of 42 |
 | `14f1cc54e` (`proof-lines-next`) | Passes, no `sorry` | 470 of 509: five more, one lost | 39 of 42, the same ones |
+| `13d8f3979` (`main` of epfl-lara) | Passes, no `sorry` | 471 of 509: two more, one lost | 39 of 42, the same ones; one needs 73 seconds |
+
+The regression certificates have 60 seconds for each file.
 
 The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
 `823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
@@ -74,45 +75,38 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Compile the next batch on `encoder-join`: steps in the bodies of definitions (`collections-in-function-values`), calls of
-   predicates in assumptions (`prop-not-assume`), the reading of maps with finitely many keys (`finite-key-maps-merged`), faster
-   searches (`faster-lambda-and-value-searches`), and the repair of the certificate that `14f1cc54e` lost:
-   number 8 of `quantified-collection-instances`, an equality of two maps. `LK.weak` forgot the type of the keys of a map, which the
-   comparison of maps now asks for, so no equality of maps was lowered.
-2. Measure both sets at that build. `proof-lines-merged` moves only if neither loses any.
-3. Merge the inputs that are guarded by what the program assumes (`guarded-input-solutions`, `refined-args-on-encoder`), which build on the
-   encoder's branch. Until the guarded interpretations are proved to keep the solutions, `encoder-join` refuses inputs with bags,
-   under total functions, whose uninterpreted functions have refined results (`unguarded` in `BagInput/GuardedLinked`).
-4. Close the inputs with quotients that the pull request needs (see below), and prepare it.
-5. Finish the converse: the steps of the simplification, then the rules.
+1. Compile `proof-gaps` once the pieces that are being finished are in it, and measure both sets.
+2. Find why `main` refuses `refined-calls/dependent-not-lucky`, which `14f1cc54e` accepted: one fact of the rule
+   `Unreachable` isn't covered.
+3. Take up the two paused pieces, or drop them, once it is settled who works on them.
+4. Finish the converse: the steps of the simplification, then the rules.
+5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
 6. Take up the certificates that are still refused, and the clean-up.
 
 ### Regression certificates that are still refused
 
-The regression certificates so far were of an Inox from before quotients, which encoded bags differently. A set of
-December 23 replaced them: of its 433 certificates, `a40b2f226` proves 406 and `1819c60db` proves 408. The set in use from now on is
-of an Inox with #814 and has more inputs: `14f1cc54e` proves 470 of its 509 certificates with 60 seconds for each file. The others:
+The set is of an Inox with #814: 509 certificates, of which `main` proves 471. The others:
 
 | Certificates | Why | Where |
 |---|---|---|
-| `quantified-collection-instances` 8 | Lost at `14f1cc54e`, see above | Repaired in the next batch |
-| `expressions/bags` (5), `domain-bag-with-refined-elements` (2), `reads-of-nested-collections` (2), `split-preserves-content`, `MergeSort2` (2) | The current encoding of bags isn't linked in these inputs | The threads on bags |
-| `BinarySearchTreeQuant2` (2) | Calls of predicates in assumptions, invariants with quantifiers | `prop-not-assume`, and a question of design |
-| `Tutorial`, `Weird`, `Instantiation` | Steps of the simplification in bodies, under assumptions, propositional connectives and quantifiers | `collections-in-function-values` |
-| `extensional-lambdas-on-functions-and-abstract-values` (12), `sort-preserves-content-2`, `Formulas-1` | The check takes too long | The search is being made faster |
-| `PARSING/regression001`, from the older set | A datatype with a map whose keys are of a type with finitely many values | The encoder |
-| `extensional-total-functions-in-a-stream` (2) | No rule for datatypes that come back to themselves through the result of a function | To be started on this build |
+| `dependent-not-lucky` | Lost since `14f1cc54e`: a fact of the rule `Unreachable` isn't covered | Being looked into |
+| `expressions/bags` (5), `domain-bag-with-refined-elements` (2), `reads-of-nested-collections` | The current encoding of bags isn't linked in these inputs | The threads on bags |
+| `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
+| `BinarySearchTreeQuant2` (2) | One isn't linked; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
+| `Weird`, `Instantiation`, `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | `uninterpreted-constants-in-bodies`, and a fix that renames witnesses |
+| `MergeSort2` (2), `split-preserves-content`, `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2`, `Formulas-1` | The check takes over 60 seconds | The search is being made faster |
+| `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values | The encoder |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
 ### Inputs with quotients that are still refused
 
-Needed for the quotients pull request:
+Still to do:
 
 | Input | Where |
 |---|---|
-| Datatypes that hold functions, and lambdas that capture datatypes and collections, next to quotients | `quotient-certify-captures`; the captures widen what the theorem assumes of quotients, which is to be decided |
+| Datatypes that hold functions, and lambdas that capture datatypes and collections, next to quotients | Partly in `main`; that the captures are of their declared types widens what the theorem assumes of quotients, which is to be decided |
 
-Can follow the pull request:
+Can follow:
 
 - refined results of functions next to quotients;
 - invariants of sorts that hold quotients or have type parameters;
@@ -124,6 +118,8 @@ equal arguments.
 
 ## Changes
 
+- **December 30, 19:46.** The base is now `main` of epfl-lara at `13d8f3979`. Its full build passes, and it proves 471 of the 509
+  regression certificates. The pieces that it lacks are collected on `proof-gaps`.
 - **December 25, 08:54.** The full build of `14f1cc54e` passes, with the encoding of bags, maps with finitely many keys, bags of
   quotients and lambdas that the solver makes. Five more regression certificates are proved and one is lost, so `proof-lines-merged`
   stays. The next batch is merged with the repair.
