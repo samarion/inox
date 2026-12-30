@@ -529,8 +529,8 @@ def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : 
     Option String :=
   (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|> Rs.findSome? (namedWhy certificate checked r)
 
-/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of first-order
-types (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types
+without functions (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,
 which the encoder interprets (`Inox.BagInput.encInterps`), any for those with type parameters that it interprets
 (`closedResTy`), and those of the functions that it adds (`Inox.BagInput.addedInterps`). Then the interpretations of `Re`, where they are typed, meet
 `InputRead.CallsTyped` (`callsTyped_of_foResults`). Where results hold functions, nothing tells that these
@@ -589,7 +589,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
 the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
-whose results are of first-order types under total functions (`foResultsCheck`), and without variables of
+whose results hold no functions under total functions (`foResultsCheck`), and without variables of
 `InputRead.selfs` or with quotients whose laws hold (`selfsB`), where no interpretation is guarded
 (`Inox.BagInput.guardsUnused`) or the checks of the guarded interpretations hold (`Inox.BagInput.queryGuardOk` and
 the classes of the types that the guards read). -/

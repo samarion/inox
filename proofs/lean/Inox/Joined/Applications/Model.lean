@@ -1652,7 +1652,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hfd' : L.unintTyOf R n = some (.PiType ps (.RefinementType y B pred)) := by
         rw [← hfd, Link.unintTyOf, Link.unintTyOf, hfm, hθm]
       simp only [Link.sig, hn, Option.bind_some] at ht
-      exact rtyp_graph hO hTW htys hfd' hgψ hg ht (hof _ _ hfd')
+      rcases rtypSym_some ht with ht | ⟨hng, ht⟩
+      · exact rtyp_graph hO hTW htys hfd' hgψ hg ht (hof _ _ hfd')
+      · obtain ⟨_, _, _, hft⟩ := restypOf_sym ht
+        refine ⟨_, tysGraph_appGraph htys _ _ _ _ hft, fun v' hv' => ?_⟩
+        obtain ⟨gt, hgt, hgv⟩ := (restyp_graph hO hTW hCC.1 hit hgtc hψ hυ hDo (foData_of_check hDc)
+          hdm hC.ctorInj htys hnq hc hgψ ht hg hHas hv hv').1 hng
+        rw [tysGraph_appGraph htys _ _ _ _ hft, Option.some.injEq] at hgt
+        exact hgt ▸ hgv
     -- under partial functions, the graph gets stuck where the applications and the calls of
     -- uninterpreted functions of the input do
     have hPS : Inox.Lowered.PartialOk noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
@@ -3115,16 +3122,19 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             L.tys.find? (·.1 == g) = some (g0, k', T') ∧ symKind k' k = true ∧
             L.fnKindOk R T' k = true ∧ ∀ w, lookup_var bs x = .Ok w →
               O.has_type R.program (Env.Env [] []) w T' = true := by
-          have hTa : ∀ {x T T'}, R.vars.lookup x = some T → tyAlpha T' (R.tyOf x T) = true →
+          have hTa : ∀ {x T T'}, R.vars.lookup x = some T →
+              (tyAlpha T' (R.tyOf x T) = true ∨ widerFnTy R T' (R.tyOf x T) = true) →
               closedIn 100 [] (R.tyOf x T) = true → ∀ w, lookup_var bs x = .Ok w →
               O.has_type R.program (Env.Env [] []) w T' = true := fun hxT hal hcl w hw => by
             obtain ⟨w', hw', hty⟩ := hTy _ _ hxT
             cases hw.symm.trans hw'
-            exact (tyAlpha_has_type hTW hal [] w).trans (hty hcl)
+            rcases hal with hal | hw
+            · exact (tyAlpha_has_type hTW hal [] w).trans (hty hcl)
+            · exact typed_of_widerFn hO hTW hw (hty hcl)
           rcases hqg with hqg | hfa
           · rcases hqg.imp_left typedVars_spec with
               (⟨x, T, T', k, k', g0, hxT, -, hcl, hctx, hkk, hf, hal, hkT⟩ | hfa) | hfa
-            · exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, hTa hxT hal hcl⟩
+            · exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, hTa hxT (.inl hal) hcl⟩
             all_goals
               obtain ⟨x, T, T', k, k', g0, hxT, -, hcl, hctx, hkk, hf, hal, hkT⟩ := fnTypedAsm_spec hfa
               exact ⟨x, T, T', k, k', g0, hxT, hctx, hf, hkk, hkT, hTa hxT hal hcl⟩

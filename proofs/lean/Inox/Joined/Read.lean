@@ -5144,9 +5144,17 @@ def compSort (s : Sexp) : Bool :=
   | .expr (.atom h :: _) => ["->", "Set", "Array", "Tuple"].contains h
   | _ => false
 
+/-- The predicates of the refinements that `s` mentions, `n` deep. -/
+def restrictions : Nat → Sexp → List Sexp
+  | 0, _ => []
+  | n + 1, .expr [.atom "!", base, .atom ":var", .atom _, .atom ":restrict", p] =>
+    p :: restrictions n base
+  | n + 1, .expr items => items.flatMap (restrictions n)
+  | _, .atom _ => []
+
 /-- Whether the function `f` is one of the program that the input is read as: the definitions
-`definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
-the calls of a variable of function values say nothing of the refinement, or one that takes or gives
+`definitions` of the input call it, or it is an uninterpreted function whose result is refined, or holds
+refined values, as the calls of a variable of function values say nothing of the refinement, or one that takes or gives
 function values, sets, maps or tuples, as the variables of function values that are read don't. One
 with type parameters is one of these last two only where `par` holds: its interpretation isn't
 linked, so that it is read as a variable of its type, whatever its result, where the input mentions it
@@ -5156,9 +5164,7 @@ def calledIn (definitions : List Sexp) (f : String) (par : Bool := true) : Bool 
     | 0, _ => true
     | _ + 1, .atom a => a == f
     | n + 1, .expr items => items.any (mentions f n)
-  let refined : Sexp → Bool
-    | .expr (.atom "!" :: _) => true
-    | _ => false
+  let refined : Sexp → Bool := fun s => !(restrictions 1000 s).isEmpty
   definitions.any fun d => match d with
     | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret] =>
       g == f && (refined ret || (ret :: ps).any compSort)
@@ -5166,14 +5172,6 @@ def calledIn (definitions : List Sexp) (f : String) (par : Bool := true) : Bool 
       g == f && par && (refined ret || (ret :: ps).any compSort)
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
-
-/-- The predicates of the refinements that `s` mentions, `n` deep. -/
-def restrictions : Nat → Sexp → List Sexp
-  | 0, _ => []
-  | n + 1, .expr [.atom "!", base, .atom ":var", .atom _, .atom ":restrict", p] =>
-    p :: restrictions n base
-  | n + 1, .expr items => items.flatMap (restrictions n)
-  | _, .atom _ => []
 
 /-- The uninterpreted functions of the input that are read as variables, with the sorts of their
 parameters and of their results: those that no definition calls (`calledIn`), as those that definitions

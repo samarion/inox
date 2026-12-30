@@ -37,6 +37,7 @@ public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
 public import Inox.Joined.PropQueryLink
 public import Inox.BagInput.Typed
+public import Inox.ErasedCheck
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -4243,16 +4244,30 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The function type `T'` is `T` with contracts on its parameters, whose arguments are all ones of the
+parameters of `T`: those of `domCheck`, or of types without functions whose datatypes are of `erasedSorts`. A
+function value of `T` is one of `T'` (`typed_of_widerFn`). -/
+def widerFnTy (R : InputRead) (T' T : Ty) : Bool :=
+  match T' with
+  | .FunctionType As U => tyEq 100 (erase T') T && freeFnTy R.total U &&
+      As.all fun A => domCheck R.total A ||
+        Inox.Encoded.noFunCheck (Inox.Encoded.erasedSorts (Inox.Encoded.bareProg R.program)).contains A
+  | _ => freeFnTy R.total T' && tyEq 100 (erase T') T
+
 /-- The typing symbol `g` of the link holds of the variable `q` of the query, a function value:
 `q` is the lowering of a variable of the input of a closed type of function values, to its code
-(`.code`) or to a closure (`.fn`), and `g` is the typing symbol of that type at a kind of such
-values (`symKind`). -/
+(`.code`) or to a closure (`.fn`), and `g` is the typing symbol, at a kind of such values (`symKind`), of
+that type, or of one that only adds contracts to its parameters (`widerFnTy`): a query may have one symbol
+for the typings of functions whose types differ in the refinements of their parameters
+(`Link.withUnintTys`), and a value of the type without these refinements is of the type with them. -/
 def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
   R.vars.any fun (x, _) => match R.vars.lookup x with
     | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
       (match L.ctx R x, L.tys.find? (·.1 == g) with
         | some (.Variable q', k), some (_, k', T') =>
-          q' == q && symKind k' k && tyAlpha T' (R.tyOf x T) && L.fnKindOk R T' k
+          q' == q && symKind k' k &&
+            (tyAlpha T' (R.tyOf x T) || widerFnTy R T' (R.tyOf x T)) &&
+            L.fnKindOk R T' k
         | _, _ => false)
     | none => false
 
