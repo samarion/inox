@@ -56,7 +56,6 @@ types of the variables of the query are `tys`. The witnesses may also be about t
 constraints that the input is extended by after its witnesses. -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))
     (late : List Expr := []) : List DiffDef :=
-  if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let ps : List WitQ := ((witFsC r (dataOf r) (sigsR r) Γ).map fun w =>
       (w.2.1, Expr.Variable w.2.2.1.1, Expr.Variable w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)) ++
@@ -74,17 +73,14 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
 
 theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))
     (late : List Expr) :
-    diffsCheckP R (witDiffs R r L tys late) = true ∧ (witDiffs R r L tys late = [] ∨ R.extEq = true) := by
+    diffsCheckP R (witDiffs R r L tys late) = true := by
   unfold witDiffs
+  have hv := fun Ts ws => diffsCheckP_append _ _ _ (anyDefs_ok (varsOf r.tuples (fnVars r.tuples r.fns)
+    (sigsR r) r.query) Ts
+    ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly) R L) (anyPass_ok ws _)
+  refine diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _)
   split
-  · exact ⟨rfl, .inl rfl⟩
-  · next h =>
-    have hv := fun Ts ws => diffsCheckP_append _ _ _ (anyDefs_ok (varsOf r.tuples (fnVars r.tuples r.fns)
-      (sigsR r) r.query) Ts
-      ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly) R L) (anyPass_ok ws _)
-    refine ⟨diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _), .inr (by simpa using h)⟩
-    split
-    · exact hv _ _
-    · exact allPasses_ok _ _ _ _ _ _ _ _ (hv _ _)
+  · exact hv _ _
+  · exact allPasses_ok _ _ _ _ _ _ _ _ (hv _ _)
 
 end Inox.Joined
