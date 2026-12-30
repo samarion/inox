@@ -37,28 +37,6 @@ open Inox.Simplified (OfTy OfTys substParams)
 variable {L : Link} {R : InputRead}
 
 mutual
-/-- The kinds of elements have maps with first-order keys only, of datatypes of any `F` with those of
-`E`. -/
-theorem keysFo_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
-    ∀ {k : LK}, elK E k = true → keysFo E F k = true
-  | .data _, h => hF _ h
-  | .mset _ e, h => keysFo_of_elF hF (k := e) h
-  | .mmap _ _ k w, h => by
-    simp only [elK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_elF hF h.2, Bool.and_self]
-  | .tuple ks, h => keysFos_of_elF hF (ks := ks) h
-  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
-  | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [elK] at h
-theorem keysFos_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
-    ∀ {ks : List LK}, elKs E ks = true → keysFos E F ks = true
-  | [], _ => rfl
-  | k :: ks, h => by
-    simp only [elKs, Bool.and_eq_true] at h
-    simp only [keysFos, keysFo_of_elF hF h.1, keysFos_of_elF hF h.2, Bool.and_self]
-end
-
-mutual
 /-- The kinds of the fields of the datatypes of elements have maps with first-order keys only. -/
 theorem keysFo_of_cl {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
     ∀ {k : LK}, clK E F k = true → keysFo E F k = true

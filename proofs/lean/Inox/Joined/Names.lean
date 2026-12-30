@@ -2796,13 +2796,23 @@ def Link.kdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
 /-- The name of the instance of the sort `s` at the type arguments `tps`. -/
 def Link.nmE (L : Link) (s : Id) (tps : List Ty) : Id := L.nm s (erase_all tps)
 
-/-- The values of the datatypes of `kd` have the kinds of the types of their fields: the lowering keeps
-the equality of each (`eqList`), and all its constructors have the kinds of these types. -/
+/-- The instances whose values may be the keys of maps of the kinds of the fields of the datatypes of
+`kd`: those whose equality the lowering keeps (`eqList`), and those of `kd`. -/
+def Link.kdP (L : Link) (R : InputRead) (i : Id) : Bool :=
+  (L.eqList R).contains i || L.kd.any fun (s, tps) => L.nmE s tps == i
+
+/-- The lowering keeps the equality of each datatype of `kd` (`eqList`). -/
+def Link.kdEq (L : Link) (R : InputRead) : Bool :=
+  L.kd.all fun (s, tps) => (L.eqList R).contains (L.nmE s tps)
+
+/-- The values of the datatypes of `kd` have the kinds of the types of their fields: all their
+constructors have the kinds of these types, whose maps have keys of first-order kinds (`keysFo`).
+Where the equality of the datatypes is used, `kdEq` or the check of the datatype asks for it. -/
 def Link.kdOk (L : Link) (R : InputRead) : Bool :=
   let E := L.eqList R
   L.kd.all fun (s, tps) => match lookup_sort R.sorts s with
     | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
-      L.srt (L.nmE s tps) == s && E.contains (L.nmE s tps) &&
+      L.srt (L.nmE s tps) == s &&
       Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
       R.ctors.all fun
         | .Constructor c s0 fs => s0 != s || (fs.all fun
@@ -2810,14 +2820,16 @@ def Link.kdOk (L : Link) (R : InputRead) : Bool :=
                 (erase (esubst (fun x => (tparams.zip tps).lookup x) T))) &&
           match L.ctorKinds R c (erase_all tps),
               kAs L.τ L.kdom L.nmE (fun _ => none) (fieldsAt R.ctors R.sorts s tps c) with
-          | some (i, ks), some ks' => i == L.nmE s tps && LK.eqBs ks ks'
+          | some (i, ks), some ks' => i == L.nmE s tps && LK.eqBs ks ks' &&
+            keysFos E.contains (L.kdP R) ks'
           | _, _ => false
     | _ => false
 
 /-- The datatypes of the input, at type arguments, whose values are lowered along the types of their
-fields: their instances are of `rich`. -/
+fields: their instances are of `rich`, and the lowering keeps their equality. -/
 def Link.richAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
-  L.kdom s tps && richIn L.μ s tps && L.kdOk R && L.rich (L.nmE s tps)
+  L.kdom s tps && richIn L.μ s tps && L.kdOk R && L.rich (L.nmE s tps) &&
+    (L.eqList R).contains (L.nmE s tps)
 
 /-- The datatypes whose values are elements of the sets and the maps of the variables of the input
 that are read at their kinds: those of `dataKind` without type parameters whose equality the
