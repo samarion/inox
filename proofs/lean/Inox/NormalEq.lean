@@ -207,7 +207,7 @@ theorem nodup_length_le_of_subset {α : Type} : ∀ {K U : List α},
     have h1 := List.length_erase_of_mem haU
     have h2 := List.length_pos_of_mem haU
     have ih := nodup_length_le_of_subset hK.2 (U := U.erase a) fun x hx =>
-      (List.mem_erase_of_ne (fun h => hK.1 (h ▸ hx))).mpr (hsub x (List.mem_cons_of_mem _ hx))
+      (List.mem_erase_of_ne (by rintro rfl; exact hK.1 hx)).mpr (hsub x (List.mem_cons_of_mem _ hx))
     simp only [List.length_cons]
     omega
 
@@ -366,7 +366,7 @@ theorem distinct_keys_c : ∀ {es : List MapEntry} {acc : List Value},
       .Ok (decide (canonD (entryKey y) = canonD (entryKey x)))) →
     ∃ m : Nat, distinct_keys O P n acc es = .Ok (Int.ofNat m) ∧
       m + (canonDs acc).dedup.length = (canonDs acc ++ (canonDE es).map entryKey).dedup.length
-  | [], acc, _, _ => ⟨0, by simp [distinct_keys], by simp⟩
+  | [], acc, _, _ => ⟨0, by simp [distinct_keys], by simp [canonDE, Nat.zero_add]⟩
   | .MapEntry k v :: es, acc, hacc, hes => by
     have hs := set_contains_c hO (xs := acc) (v := k) fun y hy =>
       hacc (.MapEntry k v) List.mem_cons_self y hy
@@ -375,7 +375,7 @@ theorem distinct_keys_c : ∀ {es : List MapEntry} {acc : List Value},
         (fun x hx y hy => hacc x (List.mem_cons_of_mem _ hx) y hy)
         (fun x hx y hy => hes x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy))
       have hk' : canonD k ∈ canonDs acc := by
-        rw [canonDs_eq_map]; obtain ⟨y, hy, rfl⟩ := hk; exact List.mem_map.mpr ⟨y, hy, rfl⟩
+        rw [canonDs_eq_map]; obtain ⟨y, hy, hyk⟩ := hk; exact List.mem_map.mpr ⟨y, hy, hyk⟩
       refine ⟨m, by simp only [distinct_keys, hs, decide_eq_true hk, dite_true, hm], ?_⟩
       rw [hlen]
       refine dedup_length_eq_of_mem_iff fun a => ?_
@@ -409,14 +409,14 @@ theorem distinct_keys_c : ∀ {es : List MapEntry} {acc : List Value},
           simp only [canonDs, canonDE, List.map_cons, entryKey, List.cons_append,
             List.mem_append, List.mem_cons]
           constructor
-          · rintro ((rfl | ha) | ha)
+          · rintro (rfl | ha | ha)
             · exact .inr (.inl rfl)
             · exact .inl ha
             · exact .inr (.inr ha)
           · rintro (ha | rfl | ha)
-            · exact .inl (.inr ha)
-            · exact .inl (.inl rfl)
-            · exact .inr ha
+            · exact .inr (.inl ha)
+            · exact .inl rfl
+            · exact .inr (.inr ha)
         omega
 
 theorem distinct_keys_c_append {xs ys : List MapEntry}
@@ -426,7 +426,7 @@ theorem distinct_keys_c_append {xs ys : List MapEntry}
   rw [append_entries_eq]
   obtain ⟨m, hm, hlen⟩ := distinct_keys_c hO (es := xs ++ ys) (acc := [])
     (fun _ _ _ hy => by cases hy) (fun x hx y hy => hks y hy x hx)
-  simp only [canonDs, List.dedup_nil, List.length_nil, add_zero, List.nil_append] at hlen
+  simp only [canonDs, List.dedup_nil, List.length_nil, Nat.add_zero, List.nil_append] at hlen
   rwa [show m = distinctCountC xs ys from hlen] at hm
 
 /-- Where `O.value_eq` compares keys by `canonD`, `keys_cover` agrees with `keysCoverC`. -/
@@ -435,11 +435,16 @@ theorem keys_cover_c {k : Ty} {xs ys : List MapEntry}
       .Ok (decide (canonD (entryKey x) = canonD (entryKey y)))) :
     keys_cover O P n k xs ys = .Ok (keysCoverC P k xs ys) := by
   have hd := distinct_keys_c_append hO (n := n) hks
-  cases P
-  simp only [keys_cover, keysCoverC]
-  split
-  · rfl
-  · rw [hd]; dsimp only; split <;> rfl
+  cases P with
+  | Program _ cs ss _ _ _ =>
+    simp only [keys_cover, keysCoverC]
+    cases bounded_count ss cs 1 (erase k) with
+    | none => rfl
+    | some _ =>
+      dsimp only
+      rw [hd]
+      dsimp only
+      cases bounded_count ss cs (Int.ofNat (distinctCountC xs ys) + 1) (erase k) <;> rfl
 
 /-- **All-types canonical map equality**: for ANY key type `k` (infinite primitives, infinite ADTs
 like `List`, and finite key types alike), where `O.value_eq` compares keys and values by their

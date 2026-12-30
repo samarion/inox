@@ -450,7 +450,7 @@ theorem noCount_of_sort_uncounted {ss : List ADTSort} {cs : List Constructor} {s
   cases hlk : lookup_sort ss s with
   | Ok sr =>
     cases sr with
-    | Sort _ _ _ eqf =>
+    | ADTSort.Sort _ _ _ eqf =>
       cases eqf with
       | none =>
         simp only [hlk] at h ⊢
@@ -594,7 +594,7 @@ theorem noCount_or_noDepth_of_keyCntInf {cs : List Constructor} {ss : List ADTSo
       · exact .inl fun k c => by simp only [erase, count_upto, hnc k c]
       · exact .inr (by simp only [erase, key_depth, hnd]; rfl)
     · rcases noCount_or_noDepth_of_keyCntInf hW with hnc | hnd
-      · exact .inl fun k c => by simp only [erase, count_upto]; split <;> [simp only [hnc k c]; rfl]
+      · exact .inl fun k c => by simp only [erase, count_upto]; split <;> first | simp only [hnc k c] | rfl
       · exact .inr (by simp only [erase, key_depth, hnd, depth_max_none_right])
   | _, .RefinementType _ T _, h => by
     simp only [keyCntInf] at h; simp only [erase]
@@ -619,7 +619,7 @@ theorem noCount_or_noDepth_of_keyCntInfs {cs : List Constructor} {ss : List ADTS
       · exact .inl fun k c => by simp only [erase_all, count_product, hnc k c]
       · exact .inr (by simp only [erase_all, keys_depth, hnd]; rfl)
     · rcases noCount_or_noDepth_of_keyCntInfs hTs with hnc | hnd
-      · exact .inl fun k c => by simp only [erase_all, count_product]; split <;> [simp only [hnc k c]; rfl]
+      · exact .inl fun k c => by simp only [erase_all, count_product]; split <;> first | simp only [hnc k c] | rfl
       · exact .inr (by simp only [erase_all, keys_depth, hnd, depth_max_none_right])
 end
 
@@ -976,7 +976,7 @@ private theorem keyInfInit_length (ss : List ADTSort) :
 private theorem keySortsIter_sub (cs : List Constructor) :
     ∀ (k : Nat) (L : List (Id × Bool)), ∀ p ∈ keySortsIter cs k L, p ∈ L
   | 0, _, _, hp => hp
-  | k + 1, L, p, hp => (List.mem_filter.mp (keySortsIter_sub cs k _ p hp)).1
+  | k + 1, _, p, hp => (List.mem_filter.mp (keySortsIter_sub cs k _ p hp)).1
 
 private theorem keySorts_sub_iter (cs : List Constructor) (ss : List ADTSort)
     {L1 : List (Id × Bool)} (hf : L1.all (sortFieldsKeyC cs L1) = true) :
