@@ -532,8 +532,8 @@ theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSt
   funext c e e'
   unfold quantProp
   rw [sig_interps, plowIn_interps, lowM_interps, guardElem_interps, freeElem_interps]
-  have href : L.refinements { R with interps := is } = L.refinements R := rfl
-  rw [href]
+  rw [refs_interps]
+  rfl
 
 theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     quantP { R with interps := is } r L = quantP R r L := by
