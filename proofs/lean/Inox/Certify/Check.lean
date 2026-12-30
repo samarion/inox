@@ -415,11 +415,13 @@ def withDispatchers (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps �
 /-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
 the certificate doesn't have (`Link.withCalls`), where its functions call some: the recursive ones, or all, as
 calls at arguments other than variables aren't inlined; each with the functions that apply codes that
-the certificate doesn't have (`withDispatchers`). -/
-def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
-    Option String :=
-  withDispatchers R r L f <|> [false, true].findSome? fun all =>
-    (L.withCalls R r all).bind fun p => withDispatchers R p.1 p.2 f
+the certificate doesn't have (`withDispatchers`). If `eqvs` and the certificate doesn't have the equivalences of
+some quotients (`missingEqvs`), with these first, as no fact about such a quotient holds without them. -/
+def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String)
+    (eqvs : Bool := false) : Option String :=
+  let calls := fun (all, eqvs) => (L.withCalls R r all eqvs).bind fun p => withDispatchers R p.1 p.2 f
+  (if eqvs && !(missingEqvs R L).isEmpty then [(false, true), (true, true)] else []).findSome? calls <|>
+    withDispatchers R r L f <|> [(false, false), (true, false)].findSome? calls
 
 /-- The number of the variables of `R` whose function values are of `InputRead.CallsTyped`: all of them
 where `own` says so, and none otherwise. -/
@@ -689,7 +691,8 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
   (withFactEqvs certificate checked r).findSome? fun r =>
-  withCalls R r (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
+  withCalls (eqvs := true) R r
+      (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
       fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => let r := r.answering Q.ans

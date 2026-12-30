@@ -3397,8 +3397,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let closed := closeAll cxsAll
     let defsT := defTable defs
     -- the counterexample of a rule is defined by its first clause, of the instance: the others
-    -- define the local symbols of the paths of its body, which aren't counterexamples
-    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1
+    -- define the local symbols of the paths of its body, which aren't counterexamples; those of
+    -- values, such as that of the representative that its body compares the counterexample with,
+    -- may come before it
+    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1 &&
+      decide (__smtx_typeof (__eo_to_smt e.2.1) = .Bool)
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
     let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with

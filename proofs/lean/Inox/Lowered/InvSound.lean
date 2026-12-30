@@ -47,6 +47,7 @@ theorem ctors_invB (hC : Ctors Ps P S) : Ctors Ps P S.invB where
   partialP := hC.partialP
   totalP := hC.totalP
   noInv := hC.noInv
+  invHead := hC.invHead
   tctor := hC.tctor
   shapes := hC.shapes
 

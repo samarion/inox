@@ -77,18 +77,25 @@ theorem withDispatchers_isSome {R : InputRead} {r : TermSteps} {L : Link}
     exact ⟨r', Link.withDispatchers_same hp, by rw [hs]; rfl⟩
 
 theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
-    {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
+    {f : TermSteps → Link → Option String} {eqvs : Bool} (h : (withCalls R r L f eqvs).isSome = true) :
     ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
       (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.outer = L.outer ∧ L'.lets = L.lets) ∧ (f r' L').isSome = true := by
-  rcases isSome_orElse h with h | h
-  · obtain ⟨r', h1, h⟩ := withDispatchers_isSome h
-    exact ⟨r', L, h1, ⟨rfl, rfl, rfl, rfl⟩, h⟩
-  · obtain ⟨_, _, h⟩ := isSome_findSome? h
+  have calls : ∀ {l : List (Bool × Bool)}, (l.findSome? fun (all, eqvs) =>
+      (L.withCalls R r all eqvs).bind fun p => withDispatchers R p.1 p.2 f).isSome = true →
+      ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+        (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.outer = L.outer ∧ L'.lets = L.lets) ∧ (f r' L').isSome = true := fun h => by
+    obtain ⟨_, _, h⟩ := isSome_findSome? h
     obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
     obtain ⟨h1, h2⟩ := Link.withCalls_same hp
     obtain ⟨r'', h3, h⟩ := withDispatchers_isSome (f := f) (by rw [hs]; rfl)
     exact ⟨r'', L', ⟨h3.1.trans h1.1, h3.2.trans h1.2⟩, h2, h⟩
+  rcases isSome_orElse h with h | h
+  · exact calls h
+  · rcases isSome_orElse h with h | h
+    · obtain ⟨r', h1, h⟩ := withDispatchers_isSome h
+      exact ⟨r', L, h1, ⟨rfl, rfl, rfl, rfl⟩, h⟩
+    · exact calls h
 
 theorem arm_isSome {b : Bool} {why : String} (h : (arm b why).isSome = true) : b = true := by
   cases b <;> simp_all [arm]
@@ -788,7 +795,7 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
   have := hKA
   dsimp only at h
-  obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs input checked' r, (withCalls _ r0 _ _).isSome = true := by
+  obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs input checked' r, (withCalls _ r0 _ _ _).isSome = true := by
     simpa only [List.findSome?_isSome_iff] using h
   rw [← (withFactEqvs_same hr0).1] at hassums
   rw [← (withFactEqvs_same hr0).2] at htr
@@ -807,7 +814,8 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [quotArm, ← quotCheck_interps R is, ← quotClasses_interps R is, ← nestClasses_interps R is,
-        ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← linkVs_interps R is] at h
+        ← quotBuilts_interps R is, ← bagSigs_interps R is, ← partVars_interps R is,
+          ← linkX_interps R is, ← linkVs_interps R is] at h
       exact no_input_solution_quotients (fun h => by cases h) rfl sound hO hEC hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
         hDecl hRsp vs hC hS
