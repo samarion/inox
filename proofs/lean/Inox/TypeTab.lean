@@ -300,6 +300,19 @@ def shareLits (l : List (SmtTerm × Bool)) : List (SmtTerm × Bool) := (Met.lits
 
 theorem shareLits_eq (l : List (SmtTerm × Bool)) : shareLits l = l := (Met.lits {} l).2
 
+/-- The terms `l`, with the same objects for equal subterms and declarations. -/
+def Met.all (S : Met) : (l : List SmtTerm) → { l' // l' = l }
+  | [] => ⟨[], rfl⟩
+  | t :: l =>
+    let a := S.term t
+    let r := a.S.all l
+    ⟨a.val :: r.1, congr (congrArg _ a.eq) r.2⟩
+
+/-- The terms `l`, with the same objects for equal subterms and declarations. -/
+def shareAll (l : List SmtTerm) : List SmtTerm := (Met.all {} l).1
+
+theorem shareAll_eq (l : List SmtTerm) : shareAll l = l := (Met.all {} l).2
+
 /-- The objects of the table `m`, for terms that are met after. -/
 def Shared.ofTypes (m : TyTab) : Shared :=
   m.1.fold (fun S t _ => match t with
