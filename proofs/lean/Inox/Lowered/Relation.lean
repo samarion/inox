@@ -814,6 +814,38 @@ theorem underGuardP_guarded {g : Option (List (Option Id))} {es : List Expr} {q 
     · cases h
   · cases h
 
+/-- The refinement of a result that a let names `y` is assumed as `q`: that of `chk`, or the conjunction of it
+with the typing symbol of the type that the result refines (`LSig.rtyp`), applied to `y`. -/
+def typedRefB (S : LSig) (chk : Expr → Bool) (f : Id) (θ : List Ty) (y : Id) (q : Expr) : Bool :=
+  chk q || match q with
+    | .And (.FunctionInvocation t _ [.Variable y'] :: ps) => S.rtyp f θ == some t && y' == y &&
+      (chk (.And ps) || match ps with
+        | [q'] => chk q'
+        | _ => false)
+    | _ => false
+
+/-- The expression `q` that `typedRefB` accepts, where its check accepts `p`: `p`, or the conjunction of the
+typing of `y` with `p` or its conjuncts. -/
+def TypedRef (S : LSig) (f : Id) (θ : List Ty) (y : Id) (p q : Expr) : Prop :=
+  q = p ∨ ∃ t tps ps, S.rtyp f θ = some t ∧ q = .And (.FunctionInvocation t tps [.Variable y] :: ps) ∧
+    (p = .And ps ∨ ps = [p])
+
+theorem typedRefB_spec {S : LSig} {chk : Expr → Bool} {f : Id} {θ : List Ty} {y : Id} {q : Expr}
+    (h : typedRefB S chk f θ y q = true) : ∃ p, chk p = true ∧ TypedRef S f θ y p q := by
+  unfold typedRefB at h
+  simp only [Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact ⟨q, h, .inl rfl⟩
+  · split at h
+    · rename_i t tps y' ps
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨ht, rfl⟩, h | h⟩ := h
+      · exact ⟨_, h, .inr ⟨t, tps, ps, ht, rfl, .inl rfl⟩⟩
+      · split at h
+        · exact ⟨_, h, .inr ⟨t, tps, _, ht, rfl, .inr rfl⟩⟩
+        · cases h
+    · cases h
+
 /-- The check of an uninterpreted call with a refinement that is lowered to lets of its
 arguments and of the call (`unintRefLet`), with the check `chkB` of the refinement and `args` of
 the arguments. -/
@@ -831,7 +863,7 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
         args es res.reverse ks &&
         !Inox.FMono.propForm pred &&
         match underGuard (S.uguard f θ) (rys.reverse.map .Variable) p' with
-        | some q => chkB (refCtx xs ks (rys.reverse.map .Variable) r k0 (.Variable r')) pred q .any
+        | some q => typedRefB S (chkB (refCtx xs ks (rys.reverse.map .Variable) r k0 (.Variable r')) pred · .any) f θ r' q
         | none => false
     | none => false)
     | _, _ => false
@@ -2309,17 +2341,19 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   lowered arguments to the variables `ys`, in order, and of the call of `g` to `r'`, around the
   refinement of `r'` and of the variables: the lowered expression evaluates the arguments and the
   call before the refinement, as the input evaluates them, so it is lowered under partial
-  functions too. -/
+  functions too. The refinement may come with the typing of `r'` (`TypedRef`). -/
   | unintRefLet {Γ : Id → Option (Expr × LK)} {f c g r r' : Id} {xs ys : List Id} {ks : List LK}
       {k : LK} {tps θ tps' tpc : List Ty} {es es' : List Expr} {pred p' : Expr} {n : Nat}
+      {p0 : Expr}
       (hu : S.UnintAt f θ c g) (htt : TysAt Θ tps θ) (hte : erase_all θ = θ)
       (hg : S.apps g = some (ks, k))
       (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = false)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hy : (r' :: ys).Nodup) (hl : ys.length = es'.length)
       (hf : ∀ y ∈ ys, occurs_free_exprs y es' = false)
-      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p'
-        .any = true) (hug : S.uguard f θ = none) :
+      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p0
+        .any = true) (hug : S.uguard f θ = none)
+      (hto : TypedRef S f θ r' p0 p') :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (lets ys es' (.Let r' (.FunctionInvocation g tps'
           (.FunctionInvocation c tpc [] :: ys.map .Variable)) (.Assume p' (.Variable r')))) k
@@ -2345,15 +2379,16 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | unintRefGuardLet {Γ : Id → Option (Expr × LK)} {f c g r r' : Id}
       {xs ys : List Id} {ks : List LK}
       {k : LK} {tps θ tps' tpc : List Ty} {es es' : List Expr} {pred p' : Expr} {n : Nat}
-      {ts : List (Option Id)}
+      {ts : List (Option Id)} {p0 : Expr}
       (hu : S.UnintAt f θ c g) (htt : TysAt Θ tps θ) (hte : erase_all θ = θ)
       (hg : S.apps g = some (ks, k))
       (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = false)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hy : (r' :: ys).Nodup) (hl : ys.length = es'.length)
       (hf : ∀ y ∈ ys, occurs_free_exprs y es' = false)
-      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p'
-        .any = true) (hug : S.uguard f θ = some ts) :
+      (hp : lowersCheck S.base n (refCtx xs ks (ys.map .Variable) r k (.Variable r')) pred p0
+        .any = true) (hug : S.uguard f θ = some ts)
+      (hto : TypedRef S f θ r' p0 p') :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (lets ys es' (.Let r' (.FunctionInvocation g tps'
           (.FunctionInvocation c tpc [] :: ys.map .Variable))

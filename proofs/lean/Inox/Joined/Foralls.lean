@@ -8069,14 +8069,52 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
       (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L g')) ||
   reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g'
 
-/-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
+/-- `guardOk`, given what it reads of the certificate and of the link whatever the condition `g'` is. -/
+def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (M : List (Id × List Ty × Id))
+    (Hs Xs : List Expr) (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
+  typedAsm R L Γt g' ||
+  Hs.any (fun e =>
+    holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs
+      (L.wits R) L.ω Xs 1000 e (lamSub L g')) ||
+  reflGuard P Γt g'
+
+/-- `ok` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/
-def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool
-  | 0, g' => guardOk R r L g'
-  | n + 1, g' => guardOk R r L g' || match g' with
-    | .IfExpr (.BooleanLiteral true) a _ => guardOkN R r L n a
-    | .And gs => gs.all (guardOkN R r L n)
+def heldN (ok : Expr → Bool) : Nat → Expr → Bool
+  | 0, g' => ok g'
+  | n + 1, g' => ok g' || match g' with
+    | .IfExpr (.BooleanLiteral true) a _ => heldN ok n a
+    | .And gs => gs.all (heldN ok n)
     | _ => false
+
+/-- `guardOk` of a condition, or of its parts within `n` of them (`heldN`). -/
+def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool := heldN (guardOk R r L)
+
+/-- The assumptions of the expression `q'` of the query, and their conjuncts. -/
+def asmParts (q' : Expr) : List Expr :=
+  (asmConds 100 q').flatMap fun
+    | .And gs => .And gs :: gs
+    | g => [g]
+
+/-- `f` of the expressions `es`. -/
+def memoOf (es : List Expr) (f : Expr → Bool) : List (Expr × Bool) := es.map fun e => (e, f e)
+
+/-- `f`, with its values in the table `tab` read there. -/
+def memoAt (tab : List (Expr × Bool)) (f : Expr → Bool) (e : Expr) : Bool :=
+  match tab.find? fun p => Inox.Lowered.exprEq 1000 p.1 e with
+  | some p => p.2
+  | none => f e
+
+theorem memoAt_eq (es : List Expr) (f : Expr → Bool) : memoAt (memoOf es f) f = f := by
+  funext e
+  unfold memoAt
+  split
+  · next p h =>
+    obtain ⟨y, -, he⟩ := List.mem_map.mp (List.mem_of_find?_eq_some h)
+    have h2 := Inox.Lowered.exprEq_eq _ _ _ (List.find?_some h)
+    subst he
+    exact congrArg f h2
+  · rfl
 
 /-- The quantifier of the input whose truth the Boolean variable `y` of the query stands for
 (`Link.tv`), where nothing else gives the variable its value: it is matched with no variable of the
@@ -8716,7 +8754,7 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
 
 /-- `qArms`, given what it reads of the certificate and of the link whatever the expression `q'` is. -/
 def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (Qt : List Expr)
-    (W : List (Id × Ty)) (M N : List (Id × List Ty × Id)) (Hs Xs : List Expr)
+    (W : List (Id × Ty)) (M N : List (Id × List Ty × Id)) (Hs Xs : List Expr) (P : Program)
     (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   truthDefOk R r L q' || lowerOk R L N q' || litOk L W Γt Qt q' ||
@@ -8727,8 +8765,10 @@ def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × 
     (let ok := fun b => trueLit b || lowerOkW R r L N b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk (guardOkN R r L 3) ok 4 q' || strippedOk (guardOkN R r L 3) ok q' ||
-      droppedOk R r L Γt (guardOkN R r L 3) ok q')) ||
+    let hd := heldN (guardOkGiven P Γ Γt M Hs Xs R r L) 3
+    let tab := memoOf (asmParts q') hd
+    (typedAsmsOk (memoAt tab hd) ok 4 q' || strippedOk (memoAt tab hd) ok q' ||
+      droppedOk R r L Γt (memoAt tab hd) ok q')) ||
     pqOk R r L q'
 
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
@@ -8995,13 +9035,13 @@ def linkCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool 
   let N := lowM R r L
   let Hs := R.heldFacts
   let Xs := Link.exs R
-  linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs R r L) R r L
+  linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs (linkProgram R r L) R r L) R r L
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by
   funext _ R r L
   unfold linkCheckAt linkCheckOnce linkCheckWith linkCheckOn
-  simp only [Link.ctxTab, tabAt_eq]
+  simp only [Link.ctxTab, tabAt_eq, qArmsGiven, memoAt_eq]
   rfl
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of

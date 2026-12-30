@@ -95,6 +95,34 @@ theorem operand_truth {A : Asm} {a a' : Expr} {n : Nat} {Bf : Int} {env env' : E
     | Stuck => rw [hv] at hr; cases hr
     | OutOfFuel => rw [hv] at hr; cases hr
 
+/-- What `TypedRef` accepts is true where the refinement is and the typing symbol of the result holds of the
+value `w` of the variable. -/
+theorem typedRef_eval {f : Id} {θ : List Ty} {y : Id} {p q : Expr} {w : Value} {env : Env} {B : Int}
+    (h : TypedRef S f θ y p q) (hty : ∀ t, S.rtyp f θ = some t → ∃ gt, G t = some gt ∧ gt [w] = .Ok (.BoolV true))
+    (hy : ∀ f', feval G O P f' env (.Variable y) = .Ok w) (hB : 0 < B)
+    (hp : ∀ f', B ≤ f' → feval G O P f' env p = .Ok (.BoolV true)) :
+    ∀ f', B ≤ f' → feval G O P f' env q = .Ok (.BoolV true) := by
+  rcases h with rfl | ⟨t, tps, ps, ht, rfl, h⟩
+  · exact hp
+  intro f' hf'
+  obtain ⟨gt, hgt, hgtv⟩ := hty t ht
+  have et : feval G O P f' env (.FunctionInvocation t tps [.Variable y]) = .Ok (.BoolV true) := by
+    have hy' := hy f'
+    simp only [fevalA, feval_listA] at hy' ⊢
+    simp only [hy']
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+    exact hgtv
+  have hps : feval_and G O P f' env ps = .Ok (.BoolV true) := by
+    rcases h with rfl | rfl
+    · simpa only [fevalA] using hp f' hf'
+    · rw [feval_andA]
+      simp only [feval_boolA, hp f' hf', dite_true]
+      simp [feval_andA]
+  simp only [fevalA]
+  rw [feval_andA]
+  simp only [feval_boolA, et, dite_true]
+  exact hps
+
 /-- A comparison of floating-point numbers evaluates its operands in order, then compares them. -/
 theorem fevalA_cmp {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     (c : FpCmp) (a b : Expr) :
@@ -4780,8 +4808,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ecall f' (by omega)
     · cases hv
     · cases hv
-  | @unintRefLet Θ _ f c g r r' xs ys ks k tps θ tps' tpc es es' pred p' m
-      hu htt hte hg hr hpq _ hy hl hfr hp hug iha =>
+  | @unintRefLet Θ _ f c g r r' xs ys ks k tps θ tps' tpc es es' pred p' m p0
+      hu htt hte hg hr hpq _ hy hl hfr hp hug hto iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4820,7 +4848,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         exact hggv
       have hne : S.urefs ≠ [] := by
         intro h; simp [LSig.uref, LSig.at, h] at hr
-      obtain ⟨bs, hbs, hpl, -, -⟩ :=
+      obtain ⟨bs, hbs, hpl, hty, -⟩ :=
         (hRef.1 f θ xs r pred hr c g ks k hu hg).2 fuel vs v hHas hu'
       obtain ⟨fuel0, hpred, -⟩ := hpl hug
       have hE := envOk_ref (B := Bf) (r := r) (tys := []) (env' := .Env tys' (.Binding r' r1 ::
@@ -4829,6 +4857,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         (fun f' _ => by simp [fevalA, env_vars, lookup_var])
       obtain ⟨_, pv, rp, Bp, hp'⟩ := (hBase hne).1 m _ _ _ _ hp _ _ _ hE fuel0 _ (hpred hpq)
       rw [any_prim rp rfl] at hp'
+      replace hp' := typedRef_eval (B := max Bp fuel) hto (fun t ht => (hty t ht).imp fun gt h => ⟨h.1, h.2 r1 rr⟩)
+        (fun f' => by simp [fevalA, env_vars, lookup_var]) (by omega) fun f' hf' => hp' f' (by omega)
       refine ⟨hkr, r1, rr, max (max Bf Ne1) (max Bp fuel), fun hu => absurd hu hne,
         fun f' hf' => ?_⟩
       rw [lets_ok hfr hl (eval_tuple_inv (e1 f' (by omega)))]
@@ -4836,8 +4866,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       simp [feval_boolA, hp' f' (by omega), env_vars, lookup_var]
     · cases hv
     · cases hv
-  | @unintRefGuardLet Θ _ f c g r r' xs ys ks k tps θ tps' tpc es es' pred p' m ts
-      hu htt hte hg hr hpq _ hy hl hfr hp hug iha =>
+  | @unintRefGuardLet Θ _ f c g r r' xs ys ks k tps θ tps' tpc es es' pred p' m ts p0
+      hu htt hte hg hr hpq _ hy hl hfr hp hug hto iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -4876,7 +4906,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         exact hggv
       have hne : S.urefs ≠ [] := by
         intro h; simp [LSig.uref, LSig.at, h] at hr
-      obtain ⟨bs, hbs, -, -, hgd⟩ :=
+      obtain ⟨bs, hbs, -, hty, hgd⟩ :=
         (hRef.1 f θ xs r pred hr c g ks k hu hg).2 fuel vs v hHas hu'
       obtain ⟨gs, hgs, hpred⟩ := hgd ts hug vs' hvrs
       have hE := envOk_ref (B := Bf) (r := r) (tys := []) (env' := .Env tys' (.Binding r' r1 ::
@@ -4889,7 +4919,9 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         · obtain ⟨fuel0, hpred, -⟩ := hpred hall
           obtain ⟨_, pv, rp, Bp, hp'⟩ := (hBase hne).1 m _ _ _ _ hp _ _ _ hE fuel0 _ (hpred hpq)
           rw [vk_bool_eq rp] at hp'
-          exact ⟨Bp, fun _ => hp'⟩
+          exact ⟨max Bp fuel, fun _ => typedRef_eval hto
+            (fun t ht => (hty t ht).imp fun gt h => ⟨h.1, h.2 r1 rr⟩)
+            (fun f' => by simp [fevalA, env_vars, lookup_var]) (by omega) fun f' hf' => hp' f' (by omega)⟩
         · exact ⟨0, fun h => absurd h hall⟩
       obtain ⟨Bp, hp'⟩ := hq
       refine ⟨hkr, r1, rr, max (max Bf Ne1) (max Bp fuel), fun hu => absurd hu hne,

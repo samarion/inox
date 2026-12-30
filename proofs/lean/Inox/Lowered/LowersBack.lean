@@ -4836,8 +4836,8 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       simp only [hcs, hss]
       rw [← eval_call_var (q := q), hR1]
       cases r1 <;> noOOF
-  case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m
-      hu htt hte hg hr hpq ha hy hl hfr hp hug iha =>
+  case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m p0
+      hu htt hte hg hr hpq ha hy hl hfr hp hug hto iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unintA hu ks k0 hg
     cases env' with
@@ -4936,8 +4936,8 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       · cases hq
     · cases hv
     · cases hv
-  case unintRefGuardLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m ts
-      hu htt hte hg hr hpq ha hy hl hfr hp hug iha =>
+  case unintRefGuardLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m ts p0
+      hu htt hte hg hr hpq ha hy hl hfr hp hug hto iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨gc, j, hgc, hgcj, hU⟩ := H.unintA hu ks k0 hg
     cases env' with
