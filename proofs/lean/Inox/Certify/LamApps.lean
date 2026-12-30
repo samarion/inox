@@ -994,15 +994,26 @@ theorem LamSrc.capTm_holds {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdm
         exact scalTm_holds hO hty hS.data hw h0 fun h' hc' => hrec h' fun c h => hc c (hc' c h)
       · exact scalTm_holds hO hty hS.data hw h fun h' hc' => hrec h' fun c h => hc c (hc' c h)
 
+/-- What `LamSrc.valOf` takes for a value to capture: only applications, calls, fields and components, also what is built from
+such values, or also whether such a value is of a constructor. A test in the place of the value leaves the other reads of it
+without what tells that they have values. -/
+inductive CapMode where
+  | reads | built | tests
+
+/-- Whether the expression `e` is one that `CapMode` takes. -/
+def CapMode.takes (big : CapMode) (e : Expr) : Bool :=
+  match e with
+  | .Variable _ => false
+  | .Application _ _ | .FunctionInvocation _ _ _ | .ADTSelector _ _ | .TupleSelect _ _ => true
+  | .IsConstructor _ _ => (big matches .tests)
+  | _ => !(big matches .reads)
+
 /-- `capTm` of an expression that is more than a variable, where the lowering of its values keeps their classes: of an application,
-a call, a field or a component, and with `big` also of what is built from such values, but not of a scalar of the captured variables,
-which `LamSrc.termLifts` captures. -/
-def LamSrc.valOf (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (big : Bool) (s : LamSrc) (e : Expr) : Option CapTm :=
-  if (match e with
-    | .Variable _ => false
-    | .Application _ _ | .FunctionInvocation _ _ _ | .ADTSelector _ _ | .TupleSelect _ _ => true
-    | _ => big) then
-    (s.capTm R L D S N 20 e).filter fun t => classKind R L D t.k t.ty && !(big && selfK t.k && t.calls.isEmpty)
+a call, a field or a component, and with other modes than `CapMode.reads` also of what is built from such values, but not of a
+scalar of the captured variables, which `LamSrc.termLifts` captures. -/
+def LamSrc.valOf (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (big : CapMode) (s : LamSrc) (e : Expr) : Option CapTm :=
+  if big.takes e then
+    (s.capTm R L D S N 20 e).filter fun t => classKind R L D t.k t.ty && ((big matches .reads) || !(selfK t.k && t.calls.isEmpty))
   else none
 
 end
@@ -1010,7 +1021,7 @@ end
 /-! ## The lambdas that capture the values of the applications of a body -/
 
 /-- The variable `h`, where `e` is the value of the hole, or the first value of captured variables whose calls `ok` accepts. -/
-def cutHere (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : Bool)
+def cutHere (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : CapMode)
     (s : LamSrc) (h : Id) (e : Expr) : StateM (List Hole) (Option Expr) := do
   match ← get with
   | [] =>
@@ -1021,7 +1032,7 @@ def cutHere (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List 
   | o :: _ => return if exprEq 1000 e o.t then some (.Variable h) else none
 
 /-- What `cutApp` makes of an expression in the body of `s`, `k` lambdas deep. -/
-def cutAppAt (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : Bool)
+def cutAppAt (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : CapMode)
     (s : LamSrc) (h : Id) : Nat → Expr → StateM (List Hole) (Option Expr)
   | k + 1, .Lambda ps b => do
     match ← cutHere R L D S N ok big s h (.Lambda ps b) with
@@ -1033,13 +1044,13 @@ def cutAppAt (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List
 
 /-- The body `c` with the variable `h` in the place of the first value of captured variables (`valOf`) whose calls `ok` accepts,
 at each position of evaluation that has it, also of the lambdas of the body, and the expression of this value. -/
-def cutApp (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : Bool) (s : LamSrc) (h : Id) (c : Expr) :
+def cutApp (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : CapMode) (s : LamSrc) (h : Id) (c : Expr) :
     Expr × List Hole :=
   (absE (cutAppAt R L D S N ok big s h 20) c).run []
 
 /-- The lambda `s` that captures the first value of `cutApp` in its body `c` instead, as the `i`th
 variable, with the terms of the calls of this. -/
-def LamSrc.capApp (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : Bool) (Ts : List Ty) (U : Ty)
+def LamSrc.capApp (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : CapMode) (Ts : List Ty) (U : Ty)
     (i : Nat) (s : LamSrc) (c : Expr) : Option (List SmtTerm × LamSrc) :=
   let h := "call!" ++ toString i
   let z := "value!" ++ toString i
@@ -1053,7 +1064,7 @@ def LamSrc.capApp (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N :
 
 /-- The lambda `s` that captures the values of `capApp`, in at most `n` steps, with
 the terms of their calls, if there is one. -/
-def LamSrc.capApps (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : Bool) (Ts : List Ty) (U : Ty) :
+def LamSrc.capApps (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N : List NamedSrc) (ok : SmtTerm → Bool) (big : CapMode) (Ts : List Ty) (U : Ty) :
     Nat → LamSrc → Option (List SmtTerm × LamSrc)
   | 0, _ => none
   | n + 1, s => ((s.bodies R L Ts).findSome? (s.capApp R L D S N ok big Ts U n)).map fun q =>
@@ -1073,7 +1084,7 @@ def LamSrc.captured (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (N
   match L.appTy R s.h with
   | some (.FunctionType Ts U) =>
     if s.okB && !L.jfTy (erase (L.dTy R s.h)) then
-      [false, true].flatMap fun big => (s :: s.termLifts R L).filterMap (·.capApps R L D S N ok big Ts U 100)
+      [.reads, .built, .tests].flatMap fun big => (s :: s.termLifts R L).filterMap (·.capApps R L D S N ok big Ts U 100)
     else []
   | _ => []
 
@@ -1104,7 +1115,7 @@ structure CapHyps (O : Oracle) (R : InputRead) (L : Link) (G : Graph) (Pl : Prog
 
 theorem LamSrc.capApp_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] {L : Link} [CloOk R L] {G : Graph}
     [G.Reads] {Pl : Program} {D : List Data} {S : List Sig} {M : SmtModel} {N : List NamedSrc} {bs : List Binding} (H : CapHyps O R L G Pl D S N bs M)
-    {ok : SmtTerm → Bool} {big : Bool} {Ts : List Ty} {U : Ty} {i : Nat} {s : LamSrc} (hT : L.appTy R s.h = some (.FunctionType Ts U))
+    {ok : SmtTerm → Bool} {big : CapMode} {Ts : List Ty} {U : Ty} {i : Nat} {s : LamSrc} (hT : L.appTy R s.h = some (.FunctionType Ts U))
     {u : SmtTerm} (hs : s.Coded R L O D bs M u) {c : Expr} (hc : c ∈ s.bodies R L Ts)
     {q : List SmtTerm × LamSrc} (h : s.capApp R L D S N ok big Ts U i c = some q) (hq : ∀ t ∈ q.1, Called G O Pl D S M t) :
     q.2.Coded R L O D bs M u ∧ q.2.h = s.h := by
@@ -1134,7 +1145,7 @@ theorem LamSrc.capApp_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.prog
 
 theorem LamSrc.capApps_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] {L : Link} [CloOk R L] {G : Graph}
     [G.Reads] {Pl : Program} {D : List Data} {S : List Sig} {M : SmtModel} {N : List NamedSrc} {bs : List Binding} (H : CapHyps O R L G Pl D S N bs M)
-    {ok : SmtTerm → Bool} {big : Bool} {Ts : List Ty} {U : Ty} {u : SmtTerm} : ∀ (n : Nat) {s : LamSrc},
+    {ok : SmtTerm → Bool} {big : CapMode} {Ts : List Ty} {U : Ty} {u : SmtTerm} : ∀ (n : Nat) {s : LamSrc},
     L.appTy R s.h = some (.FunctionType Ts U) → s.Coded R L O D bs M u → ∀ {q : List SmtTerm × LamSrc},
       s.capApps R L D S N ok big Ts U n = some q → (∀ t ∈ q.1, Called G O Pl D S M t) → q.2.Coded R L O D bs M u
   | 0, _, _, _, _, h, _ => by cases h

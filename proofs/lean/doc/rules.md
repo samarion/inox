@@ -254,7 +254,9 @@ the simplification. A lambda whose body has a term of the variables that it capt
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
 equal where they capture other variables, or where one has a literal in the place of a variable of the
-other: `x => x + 3`, and `x => x + n` where `n` is 3. The terms may also be in lambdas of the body, at any depth
+other: `x => x + 3`, and `x => x + n` where `n` is 3. The certificate prints sums and products without their
+grouping, so `(x + c) + y` is read as `x + (c + y)`, where `x + c` is no term: the operands that a lambda captures
+are grouped again if they are next to each other (`grouped`, [`Joined/SimpSame.lean`](../Inox/Joined/SimpSame.lean)). The terms may also be in lambdas of the body, at any depth
 (`nestOk_same`, [`Certify/LamNest.lean`](../Inox/Certify/LamNest.lean)): evaluation then gives closures that
 capture other values, which are of one class as their results are (`csame_of_at`,
 [`Joined/SameAt.lean`](../Inox/Joined/SameAt.lean)). The lambdas that are compared are those of the query and
@@ -278,7 +280,9 @@ of these, of operations on scalars, of lambdas that the query names
 ([`Certify/CapTm.lean`](../Inox/Certify/CapTm.lean)), and of operations on sets and maps: updates and selections of maps, and
 insertions, unions, intersections, differences, memberships, inclusions and non-empty finite sets, of tests of constructors,
 and of comparisons of values whose equality the lowering keeps
-([`Certify/CapOps.lean`](../Inox/Certify/CapOps.lean)). The value of each of these in the query is found once for all of them, by
+([`Certify/CapOps.lean`](../Inox/Certify/CapOps.lean)). A term may be captured whole or in parts, so three choices
+are tried (`CapMode`): the terms that only read others, those that build values too, and tests of constructors
+besides, as in a conditional between values of a datatype. The value of each of these in the query is found once for all of them, by
 the translation of the operation on variables (`op_smt`). Constant maps aren't captured as terms. All of this holds in the lambdas
 of the body too: `x => g(1).f(x)` has the code of
 `x => h(x)` that captures the value of `g(1).f`. They are captured one after the other, so those of

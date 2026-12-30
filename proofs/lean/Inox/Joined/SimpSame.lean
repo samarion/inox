@@ -59,11 +59,76 @@ values of the types `Γ` and the facts `Fs0` hold. -/
 def bothStep (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (e : Expr) (s : Step) : Expr :=
   (typedStep R.ctors R.sorts R.stepGt R.funs Γ e s).getD (eqStep R Fs0 e s)
 
+/-- The operands of the sum or the product `e` of the operation `op`, which `parts` takes apart. -/
+def chainOf (parts : Expr → Option (Expr × Expr)) : Nat → Expr → List Expr
+  | 0, e => [e]
+  | n + 1, e => match parts e with
+    | some (a, b) => chainOf parts n a ++ chainOf parts n b
+    | none => [e]
+
+/-- The operands `es` of `op`, where those next to each other that `own` takes none of are one, nested to the right. -/
+def groupRuns (own : Expr → Bool) (op : Expr → Expr → Expr) : List Expr → List Expr
+  | [] => []
+  | e :: es => match groupRuns own op es with
+    | r :: rs => if own e || own r then e :: r :: rs else op e r :: rs
+    | [] => [e]
+
+/-- The operation `op` on the operands `es`, nested to the right, and `e` where there are none. -/
+def nestR (op : Expr → Expr → Expr) (e : Expr) : List Expr → Expr
+  | [] => e
+  | [a] => a
+  | a :: as => op a (nestR op e as)
+
+/-- `e`, `n` deep, where the operands of a sum or of a product that mention none of the variables `xs` are one operand if they are
+next to each other: `x + (c + y)` is `(x + c) + y` where `xs` has `y`. A lambda captures their value. -/
+def groupCaps (xs : List Id) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let go := groupCaps xs n
+    let own (e : Expr) : Bool := xs.any (occurs_free · e)
+    let chain (op : Expr → Expr → Expr) (parts : Expr → Option (Expr × Expr)) : Expr :=
+      nestR op e (groupRuns own op ((chainOf parts 1000 e).map go))
+    match e with
+    | .Plus _ _ => chain .Plus fun | .Plus a b => some (a, b) | _ => none
+    | .Times _ _ => chain .Times fun | .Times a b => some (a, b) | _ => none
+    | .Minus a b => .Minus (go a) (go b)
+    | .Division a b => .Division (go a) (go b)
+    | .Remainder a b => .Remainder (go a) (go b)
+    | .Modulo a b => .Modulo (go a) (go b)
+    | .UMinus a => .UMinus (go a)
+    | .LessThan a b => .LessThan (go a) (go b)
+    | .GreaterThan a b => .GreaterThan (go a) (go b)
+    | .LessEquals a b => .LessEquals (go a) (go b)
+    | .GreaterEquals a b => .GreaterEquals (go a) (go b)
+    | .Equals a b => .Equals (go a) (go b)
+    | .Not a => .Not (go a)
+    | .Implies a b => .Implies (go a) (go b)
+    | .IfExpr c a b => .IfExpr (go c) (go a) (go b)
+    | .Assume c a => .Assume (go c) (go a)
+    | .IsConstructor a c => .IsConstructor (go a) c
+    | .ADTSelector a f => .ADTSelector (go a) f
+    | .TupleSelect a i => .TupleSelect (go a) i
+    | .And es => .And (es.map go)
+    | .Or es => .Or (es.map go)
+    | .Tuple es => .Tuple (es.map go)
+    | .ADT c tps es => .ADT c tps (es.map go)
+    | .Application f es => .Application (go f) (es.map go)
+    | .FunctionInvocation f tps es => .FunctionInvocation f tps (es.map go)
+    | e => e
+
+/-- The body `b` of a lambda of the parameters `ps` with its sums and products grouped by `groupCaps`, if this is another body: it
+is the same with these nested to the right (`Inox.Steps.Assoc.sumNorm`). -/
+def grouped (ps : List Param) (b : Expr) : Option Expr :=
+  let c := groupCaps (param_ids ps) 1000 b
+  if !Inox.Lowered.exprEq 1000 c b && Inox.Lowered.exprEq 1000 (Inox.Steps.Assoc.sumNorm 1000 c) (Inox.Steps.Assoc.sumNorm 1000 b)
+  then some c else none
+
 /-- The bodies that the steps of the simplifications of the input make of the body `b` of a lambda of
 the parameters `ps`, with the same results where its variables have values of the types `Γ` and the facts
-`Fs0` hold, `b` first. -/
+`Fs0` hold, `b` first, and these with their sums and products grouped by what the lambda captures (`grouped`). -/
 def sameBodies (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
-  b :: simpBodies R (bothStep R Γ Fs0) [] ps b
+  let bs := b :: simpBodies R (bothStep R Γ Fs0) [] ps b
+  bs ++ bs.filterMap (grouped ps)
 
 section
 variable {O : Oracle}
@@ -153,16 +218,46 @@ theorem ValsTo.trans {P : Program} {Γ : List (Id × Ty)} {Fs : List Fact} {a b 
   let ⟨_, h⟩ := h1 qa env hH hF m v hv
   h2 qa env hH hF _ v h
 
+theorem grouped_vals {P : Program} {Γ : List (Id × Ty)} {Fs : List Fact} {ps : List Param} {b c : Expr}
+    (h : grouped ps b = some c) : ValsTo O P Γ Fs b c ∧ ValsTo O P Γ Fs c b := by
+  unfold grouped at h
+  dsimp only at h
+  split at h
+  swap
+  · cases h
+  next hc =>
+  cases h
+  simp only [Bool.and_eq_true] at hc
+  have he := Inox.Lowered.exprEq_eq _ _ _ hc.2
+  have hs : ∀ (qa : Question → Bool) (env : Env) (m : Int) (v : Value),
+      eval (O.withAnswers qa) P true m env b = .Ok v ↔
+        eval (O.withAnswers qa) P true m env (groupCaps (param_ids ps) 1000 b) = .Ok v := fun qa env m v => by
+    rw [eval_withAnswers_eq, eval_withAnswers_eq]
+    have h1 := Inox.Steps.Assoc.sumNorm_same (As := answerAsm qa P) (O := O) (P := P) (fuel := m) (env := env) 1000 b v
+    have h2 := Inox.Steps.Assoc.sumNorm_same (As := answerAsm qa P) (O := O) (P := P) (fuel := m) (env := env) 1000
+      (groupCaps (param_ids ps) 1000 b) v
+    rw [he] at h2
+    exact h1.symm.trans h2
+  exact ⟨fun qa env _ _ m v hv => ⟨m, (hs qa env m v).mp hv⟩, fun qa env _ _ m v hv => ⟨m, (hs qa env m v).mpr hv⟩⟩
+
 theorem sameBodies_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
     {Γ : List (Id × Ty)} {Fs : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Γ Fs ps b) :
     ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
   have rf : ∀ e, ValsTo O R.program Γ Fs e e ∧ ValsTo O R.program Γ Fs e e := fun e =>
     ⟨fun _ _ _ _ m _ hv => ⟨m, hv⟩, fun _ _ _ _ m _ hv => ⟨m, hv⟩⟩
-  rcases List.mem_cons.mp h with rfl | h
-  · exact rf _
-  · obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
-    exact lamBodySteps_ind (Q := fun a b => ValsTo O R.program Γ Fs a b ∧ ValsTo O R.program Γ Fs b a)
-      rf (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩) (bothStep_vals hO hG) ss e b
+  have hb : ∀ c ∈ b :: simpBodies R (bothStep R Γ Fs) [] ps b, ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
+    intro c h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact rf _
+    · obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
+      exact lamBodySteps_ind (Q := fun a b => ValsTo O R.program Γ Fs a b ∧ ValsTo O R.program Γ Fs b a)
+        rf (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩) (bothStep_vals hO hG) ss e b
+  rcases List.mem_append.mp h with h | h
+  · exact hb c h
+  · obtain ⟨d, hd, hg⟩ := List.mem_filterMap.mp h
+    have h1 := hb d hd
+    have h2 := grouped_vals (O := O) (P := R.program) (Γ := Γ) (Fs := Fs) hg
+    exact ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩
 
 end
 

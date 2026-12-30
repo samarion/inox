@@ -61,25 +61,40 @@ theorem fnLets_cons (d : NamedLet) (ds : List NamedLet) : fnLets (d :: ds) = fnL
 
 /-- The values of `e` are of the type `T` for the semantics, as `L` finds of the expressions that conditionals choose
 from and that tuples, constructions without an invariant, and the literals, updates and merges of maps are made of,
-up to the depth `n`. -/
-def builtTy (L : Expr → Ty → Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → Expr → Ty → Bool
+and of the function values that are applied to such, and the tuples, maps and datatypes that components are of, which are
+of the types that `I` gives, up to the depth `n`. -/
+def builtTy (L : Expr → Ty → Bool) (I : Expr → Option Ty) (cs : List Constructor) (ss : List ADTSort) : Nat → Expr → Ty → Bool
   | 0, e, T => L e T
   | n + 1, e, T => L e T || match e, T with
-    | .IfExpr _ a b, T => builtTy L cs ss n a T && builtTy L cs ss n b T
-    | .Tuple es, .TupleType Ts => es.length == Ts.length && (es.zip Ts).all fun p => builtTy L cs ss n p.1 p.2
+    | .IfExpr _ a b, T => builtTy L I cs ss n a T && builtTy L I cs ss n b T
+    | .Tuple es, .TupleType Ts => es.length == Ts.length && (es.zip Ts).all fun p => builtTy L I cs ss n p.1 p.2
     | .ADT c tps es, .ADTType s Us => Inox.Closures.noInvCtor cs ss c && ebeqs tps Us && Us.all (closedIn 1000 []) &&
       match lookup_ctor cs c, lookup_sort ss s with
       | .Ok (.Constructor _ s' fs), .Ok (.Sort _ xs _ _) => s' == s && es.length == fs.length &&
         (es.zip fs).all fun
           | (e, .Param _ F) => closedIn 1000 [] F &&
-            builtTy L cs ss n e (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types xs Us [])) F)
+            builtTy L I cs ss n e (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types xs Us [])) F)
       | _, _ => false
-    | .FiniteMap ps d K V, .MapType K' V' => ebeq K K' && ebeq V V' && builtTy L cs ss n d V &&
-      ps.all fun | .ExprPair k v => builtTy L cs ss n k K && builtTy L cs ss n v V
-    | .MapUpdated m k v, .MapType K V => builtTy L cs ss n m (.MapType K V) && builtTy L cs ss n k K &&
-      builtTy L cs ss n v V
-    | .MapMerge a m m', .MapType K V => builtTy L cs ss n a (.SetType K) && builtTy L cs ss n m (.MapType K V) &&
-      builtTy L cs ss n m' (.MapType K V)
+    | .FiniteMap ps d K V, .MapType K' V' => ebeq K K' && ebeq V V' && builtTy L I cs ss n d V &&
+      ps.all fun | .ExprPair k v => builtTy L I cs ss n k K && builtTy L I cs ss n v V
+    | .MapUpdated m k v, .MapType K V => builtTy L I cs ss n m (.MapType K V) && builtTy L I cs ss n k K &&
+      builtTy L I cs ss n v V
+    | .MapMerge a m m', .MapType K V => builtTy L I cs ss n a (.SetType K) && builtTy L I cs ss n m (.MapType K V) &&
+      builtTy L I cs ss n m' (.MapType K V)
+    | .Application f es, T => match I f with
+      | some (.FunctionType Ts U) => ebeq U T && es.length == Ts.length && builtTy L I cs ss n f (.FunctionType Ts U) &&
+        (es.zip Ts).all fun p => builtTy L I cs ss n p.1 p.2
+      | _ => false
+    | .TupleSelect a i, T => match I a with
+      | some (.TupleType Ts) => decide (1 ≤ i) && Ts[(i - 1).toNat]?.any (ebeq · T) && builtTy L I cs ss n a (.TupleType Ts)
+      | _ => false
+    | .MapApply a _, T => match I a with
+      | some (.MapType K V) => ebeq V T && builtTy L I cs ss n a (.MapType K V)
+      | _ => false
+    | .ADTSelector a f, T => match I a with
+      | some (.ADTType s As) => (semFieldTy cs ss s As f).any (ebeq · T) && sameClosed [] T T &&
+        builtTy L I cs ss n a (.ADTType s As)
+      | _ => false
     | _, _ => false
 
 section
@@ -145,17 +160,20 @@ theorem paramsTyped_of (hTW : O.TypingWF P) {xs : List Id} {Us : List Ty} (hU : 
       fun U hm => pair_closedIn (hU U hm)) w E _ F (pair_closedIn hF)
 
 /-- The values of the expressions of `builtTy` are of the type, if those of `L` are. -/
-theorem builtTy_sound (hO : O.Sound) (hTW : O.TypingWF P) {bs E : List Binding} {L : Expr → Ty → Bool}
-    (hL : ∀ e T v, L e T = true → feval noGraph O P m (.Env [] bs) e = .Ok v → O.has_type P (.Env [] E) v T = true) :
-    ∀ (n : Nat) (e : Expr) (T : Ty) (v : Value), builtTy L (pCs P) (pSs P) n e T = true →
+theorem builtTy_sound (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF P) (hft : TotalFns P) {bs : List Binding}
+    {L : Expr → Ty → Bool} {I : Expr → Option Ty}
+    (hL : ∀ (E : List Binding) e T v, L e T = true → feval noGraph O P m (.Env [] bs) e = .Ok v →
+      O.has_type P (.Env [] E) v T = true) :
+    ∀ (n : Nat) (E : List Binding) (e : Expr) (T : Ty) (v : Value), builtTy L I (pCs P) (pSs P) n e T = true →
       feval noGraph O P m (.Env [] bs) e = .Ok v → O.has_type P (.Env [] E) v T = true
-  | 0, e, T, v, h, hv => hL e T v h hv
-  | n + 1, e, T, v, h, hv => by
-    have ih := builtTy_sound hO hTW hL n
+  | 0, E, e, T, v, h, hv => hL E e T v h hv
+  | n + 1, E, e, T, v, h, hv => by
+    have ihE := builtTy_sound hO hRsp hTW hft (I := I) hL n
+    have ih := ihE E
     have hA := hTW.toAnswered
     unfold builtTy at h
     rcases (Bool.or_eq_true ..).mp h with h | h
-    · exact hL e T v h hv
+    · exact hL E e T v h hv
     split at h
     · next c a b T _ =>
       simp only [Bool.and_eq_true] at h
@@ -299,6 +317,118 @@ theorem builtTy_sound (hO : O.Sound) (hTW : O.TypingWF P) {bs E : List Binding} 
         · cases hv
       · cases hv
       · cases hv
+    · next T f es _ =>
+      split at h
+      swap
+      · cases h
+      next Ts U _ =>
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+      obtain ⟨⟨⟨hU, hl⟩, hf⟩, hes⟩ := h
+      obtain rfl := ebeq_sound hU
+      rw [fevalA] at hv
+      split at hv
+      · next w hw =>
+        split at hv
+        · next xs hxs =>
+          have hx : O.have_types P (.Env [] E) xs Ts = true := by
+            have hf' := listA_forall₂ hxs
+            refine (Inox.Lowered.have_types_iff hO hA).mpr (List.forall₂_iff_zip.mpr ⟨hf'.length_eq.symm.trans hl,
+              fun {v T} hm => ?_⟩)
+            obtain ⟨i, hi, he⟩ := List.mem_iff_getElem.mp hm
+            simp only [List.length_zip] at hi
+            have hi' : i < es.length := by have := hf'.length_eq; omega
+            simp only [List.getElem_zip, Prod.mk.injEq] at he
+            obtain ⟨rfl, rfl⟩ := he
+            exact ih _ _ _ (hes (es[i], Ts[i]) (List.mem_iff_getElem.mpr ⟨i, by simp only [List.length_zip]; omega,
+              by simp only [List.getElem_zip]⟩)) (hf'.get hi' (by omega))
+          obtain ⟨ps, body, ⟨tys, vars⟩, rfl, -, hfh, hfr, -⟩ := (Inox.Lowered.has_type_fn hO hA).mp (ih _ _ _ hf hw)
+          obtain ⟨l, r, hr⟩ := terminates_apply hO hA hft hfr hx
+          have ht := Inox.Lowered.function_has_type_apply hO hA hfh hr hx
+          have hr' : fapplyA (asmC noGraph O P) noGraph O P l (.ClosureV ps body (.Env tys vars)) xs = .Ok r := by
+            rw [apply] at hr
+            rw [fapplyA_closure]
+            split at hr
+            · cases hr
+            · next hl0 =>
+              rw [dite_eq_right hl0]
+              split at hr
+              · next bs' hbs' =>
+                rw [hbs']
+                exact Inox.Complete.feval_of_eval hO hRsp hTW hr
+              · cases hr
+              · cases hr
+          obtain rfl := Inox.FMono.fapply_ok_unique hO hv hr'
+          exact ht
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · next T a i _ =>
+      split at h
+      swap
+      · cases h
+      next Ts _ =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Option.any_eq_true] at h
+      obtain ⟨⟨hi, U, hU, hUT⟩, ha⟩ := h
+      obtain rfl := ebeq_sound hUT
+      rw [fevalA] at hv
+      split at hv
+      · next w hw =>
+        obtain ⟨xs, rfl, hx⟩ := (Inox.Lowered.has_type_tuple hO hA).mp (ih _ _ _ ha hw)
+        obtain ⟨r, hr, ht⟩ := nth_comp_typed hx hi hU
+        rw [show nth xs i = .Ok v from hv] at hr
+        cases hr
+        exact ht
+      · cases hv
+      · cases hv
+    · next T a b _ =>
+      split at h
+      swap
+      · cases h
+      next K V _ =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hV, ha⟩ := h
+      obtain rfl := ebeq_sound hV
+      rw [fevalA] at hv
+      split at hv
+      · next w hw =>
+        obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := (Inox.Lowered.has_type_map hO hA).mp (ih _ _ _ ha hw)
+        split at hv
+        · next k _ =>
+          rcases Inox.Bridge.map_get_val hO.toSoundRest (show O.map_get P m xs k d = .Ok v from hv) with rfl | ⟨x, hx⟩
+          · exact hd
+          · exact (hxs _ _ hx).2
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · next T a f _ =>
+      split at h
+      swap
+      · cases h
+      next s As _ =>
+      simp only [Bool.and_eq_true, Option.any_eq_true] at h
+      obtain ⟨⟨⟨U, hU, hUT⟩, hc⟩, ha⟩ := h
+      obtain rfl := ebeq_sound hUT
+      rw [has_type_sameClosed hTW hc E []]
+      rw [fevalA] at hv
+      split at hv
+      · next w hw =>
+        refine semFieldTy_sound hO hTW hU (ihE [] _ _ _ ha hw) ?_
+        dsimp only [noGraph] at hv
+        split at hv
+        · next c vtps xs =>
+          obtain ⟨_, cs, _, _, _, _⟩ := P
+          dsimp only at hv
+          split at hv
+          · next q hq =>
+            obtain ⟨k, s', fs⟩ := q
+            exact ⟨_, _, _, _, _, _, rfl, hq, hv⟩
+          · cases hv
+          · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
     · cases h
 
 end
@@ -315,12 +445,15 @@ def letLeaf (R : InputRead) (e : Expr) (T : Ty) : Bool :=
   | .Lambda ps b, .FunctionType Ts U => namedTyOk R ⟨"", ps, b, Ts, U⟩
   | _, _ => false
 
+/-- The type of `e`, by those of the variables of `R`. -/
+def letTy (R : InputRead) (e : Expr) : Option Ty := (tcE R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e).map erase
+
 /-- The semantics gives the values of the expression of `d`, which are or hold function values, the type of `d`: where functions are partial, one
 whose function values are type-checked closures (`typedPart`), and where they are total, what the parts of the
 expression have (`builtTy`) of the types that the variables of `R` give them, or as lambdas whose bodies always have
 values (`letLeaf`). -/
 def fnLetTyped (R : InputRead) (d : NamedLet) : Bool :=
-  if R.total then builtTy (letLeaf R) R.ctors R.sorts 1000 d.e d.T else typedPart R.ctors R.sorts d.T
+  if R.total then builtTy (letLeaf R) (letTy R) R.ctors R.sorts 1000 d.e d.T else typedPart R.ctors R.sorts d.T
 
 /-- The expression of `d` has a value of its type, with function values if `d.fn`, wherever the constraints of `R` hold,
 and its variable is fresh for `R`. -/
@@ -390,7 +523,9 @@ theorem fnLet_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     (E : List Binding) : O.has_type R.program (.Env [] E) v d.T = true := by
   unfold fnLetTyped at hd
   split at hd
-  · next htot => exact builtTy_sound (P := R.program) hO hTW (letLeaf_sound hO hRsp hTW htot h hbs) _ _ _ _ hd hv
+  · next htot =>
+    exact builtTy_sound (P := R.program) hO hRsp hTW (by simp [TotalFns, InputRead.program, htot])
+      (fun _ => letLeaf_sound hO hRsp hTW htot h hbs) _ _ _ _ _ hd hv
   · next hpart =>
     exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
@@ -473,6 +608,7 @@ theorem nameLetCheck_interps (R : InputRead) (is : List Interpretation) (d : Nam
       rfl
     unfold fnLetTyped
     rw [h]
+    rfl
   unfold nameLetCheck
   rw [h]
   rfl

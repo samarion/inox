@@ -68,7 +68,7 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
     ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly)
   let fs := freeArgs r L tys
   let vs := vs ++ anyPass (R.addVarsL vs) (fs.filter fun f => !ps.any (·.2.2.2.contains f.1))
-  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R ++ (late.flatMap (openSubs 1000)).filter (· matches .Lambda _ _)) ps (2 * ps.length + 1) vs
+  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R ++ (late.flatMap (openSubs 1000)).filter (· matches .Lambda _ _ | .Application (.Lambda _ _) _ | .Let _ _ _)) ps (2 * ps.length + 1) vs
   ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ ++ fs)
 
 theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))

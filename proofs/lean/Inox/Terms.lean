@@ -1990,7 +1990,9 @@ around `b` that `e` doesn't have are left out. -/
 def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) :
     Nat → Sexp → Sexp → List (String × Sexp)
   | 0, _, _ => []
-  | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v => ((liftedCall lams σ l).map (v, ·)).toList
+  -- a lambda that only applies a function is this function for the solver, whose symbol is not one of the lambda
+  | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v =>
+    (((liftedCall lams σ l).filter (!mentionsAtomS v ·)).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
     -- the names of the operations, those with the indices or the sorts of an identifier too
     let same : Bool := match as, bs with
@@ -2069,16 +2071,17 @@ function that lifts it, where its body has lambdas: of those of `lams`, one whos
 the applications `apps` of the lambdas of the body if one has these, and otherwise one whose body has
 lambdas in the places of symbols of `e`. `insts` are the other applications of the lambda, at the
 arguments of instances, with their bodies: the lambdas of these are the ones that `apps` may apply, as
-two lambdas may differ only in the bodies of the lambdas that they return. Only the lambdas of its body
-use this (`nestedDefs`). -/
+two lambdas may differ only in the bodies of the lambdas that they return. The lambda of the number `first` goes
+before the others, as several may have such a body. Only the lambdas of its body use this (`nestedDefs`). -/
 def queryCall (lams : List (Sexp × List (String × Sexp))) (apps : List (Sexp × Sexp))
-    (insts : List (List Sexp × Sexp) := []) : Sexp → Sexp → Option Sexp
+    (insts : List (List Sexp × Sexp) := []) (first : Option Nat := none) : Sexp → Sexp → Option Sexp
   | .expr (_ :: _ :: args), e =>
     let σ (bs : List Sexp) (x : String) : Option Sexp := ((binderNames bs).zip args).lookup x
     let cands := lams.zipIdx.filter fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] =>
         bs.length == args.length && !(nestedCalls lams (fun x => some ((σ bs x).getD (.atom x))) 1000 b e).isEmpty
       | _ => false
+    let cands := cands.filter (first == some ·.2) ++ cands
     let fits (apps : List (Sexp × Sexp)) := cands.find? fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] => fitsLambdas apps 1000 (σ bs) b e && insts.all fun (as, e) =>
           fitsLambdas apps 1000 (((binderNames bs).zip as).lookup ·) b e
@@ -2296,14 +2299,18 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     | .expr [.atom h, c, e] => if h == nestedIn then some (v, c, e) else none
     | _ => none)
   -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
+  -- the symbols of the lambdas of the constraints are in the order of these lambdas
+  let symbols := ((checked.expressions.flatMap atomsS).filter ("lambda!".isPrefixOf ·)).eraseDups
+  let ordered : List (Sexp × Nat) := (symbols.zip qls).filterMap fun (v, l) =>
+    (lams.findIdx? (sameLambda ·.1 (inBodies l))).map (.atom v, ·)
   let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
     match c with
     | .expr (_ :: v :: _) =>
       let insts := nested.filterMap fun (_, c, e) => match c with
         | .expr (_ :: v' :: as) => if v' == v then some (as, e) else none
         | _ => none
-      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams applied insts c
-          e).map (v, ·)
+      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else
+        (queryCall lams applied insts (ordered.lookup v) c e).map (v, ·)
     | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)

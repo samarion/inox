@@ -1542,8 +1542,8 @@ def check (certificate : Sexp) : Check Checked := do
     -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
     let absent := tables.absentDecls sourceDefinitions
       (Std.HashSet.ofList (lowered.toList.flatMap (·.atoms)))
-    -- the variables of the input that only lambdas of quantifiers capture, which the solver doesn't
-    -- use: only the script of the templates declares them
+    -- the variables of the input that only lambdas of quantifiers capture, or lambdas that a body of a lambda
+    -- has, which the solver doesn't use: only the script of the templates declares them
     let absentSorts : Std.HashSet String := Std.HashSet.ofList (absent.flatMap fun c => match c with
       | .expr [.atom "declare-datatypes", .expr ss, _] => ss.filterMap fun s => match s with
         | .expr [.atom n, _] => some n
@@ -1557,7 +1557,9 @@ def check (certificate : Sexp) : Check Checked := do
       | .expr [.atom "declare-const", _, S] => declSortOk S
       | _ => true
     let capturable : Std.HashSet String :=
-      Std.HashSet.ofList (queryExpressions.flatMap (lambdaAtoms 1000))
+      let ofInput := Std.HashSet.ofList (inputNames.toList.flatMap fun (_, y) => atomsS y)
+      Std.HashSet.ofList (queryExpressions.flatMap (lambdaAtoms 1000) ++
+        ((lambdaSources.toList ++ queryLambdas ++ defined.toList.flatMap (·.map Prod.snd)).flatMap atomsS).filter ofInput.contains)
     let capturedDecls := templateScript.filter fun d => match d with
       | .expr [.atom "declare-fun", .atom x, .expr [], _] | .expr [.atom "declare-const", .atom x, _] =>
         declOk d && capturable.contains x && !declared.contains x &&

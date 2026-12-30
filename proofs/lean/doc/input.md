@@ -1468,7 +1468,9 @@ differ.
   give the variable the value of the expression (`LetAt`), so the two have one code, which is what the
   definition of the constant says (`letDefOk`, `letDefOk_sound`). A let may also be of a tuple or a datatype
   that holds functions, as `let h = g(1) in k(x => h.f(x) + 1)`: values of these types that are of one
-  class have one code (`detK`, [`DetKinds.lean`](../Inox/Joined/DetKinds.lean)).
+  class have one code (`detK`, [`DetKinds.lean`](../Inox/Joined/DetKinds.lean)). Where the types of the variables say
+  that the value of a type with functions is one of the semantics, as those of applications, fields, entries of maps and components
+  of tuples do, the let is linked (`builtTy` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
 - A value that the solver only names, which the query says nothing of but its
   type, is such a variable of the input too (`freeArgs`): the argument where a
   constant function and itself differ if they do, so any value of the type.
@@ -1504,6 +1506,11 @@ differ.
   [`DiffCheck.lean`](../Inox/Joined/DiffCheck.lean), `side_value` of
   [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)). The link lowers them to
   the terms that the fact compares (`sideLowE`).
+- One of them may also be a lambda in the body of another lambda, which the solver compares where it applies the
+  outer one, as `y => x + y` in `x => k(y => x + y)` at the argument `w`. The expression of the input is then the
+  application of a lambda of the outer parameters to the arguments of witnesses, `(x => (y => x + y))(w)`, and the lets
+  around the inner lambda stay (`innerLams` of [`LetVars.lean`](../Inox/Certify/LetVars.lean)), so the inner lambda
+  keeps the form that the link has a code for. This is done for lambdas up to three deep in others.
 - An expression has a value where evaluation can't fail, or where a constraint
   that holds has evaluated it (`settled` of
   [`QueryKnown.lean`](../Inox/Joined/QueryKnown.lean)). A field that not every

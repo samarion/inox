@@ -179,7 +179,7 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n, lets := lets }
-  let ws := Inox.Joined.witDiffs R r L0 tys late
+  let ws := Inox.Joined.witDiffs R r L0 tys (comparedLams R r tys late)
   let R := (R.addVarsL ws).addMade late
   let L := L0.addWits ws
   let r0 := r

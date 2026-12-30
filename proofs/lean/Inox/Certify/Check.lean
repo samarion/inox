@@ -439,7 +439,7 @@ def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
   let L0 := { L0.addParts ps with outer := n, lets := lets }
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
-  let ws := witDiffs R r L0 (tys R) late
+  let ws := witDiffs R r L0 (tys R) (comparedLams R r (tys R) late)
   -- and then by the lambdas of the solver that mention these
   let R := (R.addVarsL ws).addMade late
   withCalls R r (L0.addWits ws) fun r L =>
@@ -512,19 +512,29 @@ def armsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
   (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|>
     Rs.findSome? (letsWhy certificate checked r) <|> Rs.findSome? (namedWhy certificate checked r)
 
-/-- The steps `r` whose query has no equalities of a term other than a constant with itself, up to nested conjunctions and
-disjunctions (`flatOps`): the solver has a source expression for what a lambda captures, which is such an equality where the
-certificate defines the constant of it as the expression. No constraint of the input is one. Those of two terms are facts. -/
+/-- Whether `t` says of terms that they are themselves, up to nested conjunctions and disjunctions (`flatOps`): an equality
+of a term, or a conjunction of such, as of the fields of a value. -/
+def reflTerm : Term → Bool
+  | .Apply (.Apply (.UOp .eq) a) b => a == b || flatOps a == flatOps b
+  | .Apply (.Apply (.UOp .and) a) b => reflTerm a && reflTerm b
+  | .Boolean true => true
+  | _ => false
+
+/-- The steps `r` whose query says of no terms other than constants that they are themselves (`reflTerm`): the solver has a
+source expression for what a lambda captures, which is such an equality where the certificate defines the constant of it
+as the expression. No constraint of the input is one. Those that aren't an equality of one term are facts. -/
 def withoutRefl (r : TermSteps) : TermSteps :=
-  let refl : Term → Bool
-    | .Apply (.Apply (.UOp .eq) a) b => a == b && (match a with | .UConst _ _ => false | _ => true) || a != b && flatOps a == flatOps b
-    | _ => false
   let same : Term → Bool
     | .Apply (.Apply (.UOp .eq) a) b => a == b
     | _ => false
+  let refl (t : Term) : Bool := reflTerm t && match t with
+    | .Apply (.Apply (.UOp .eq) (.UConst _ _)) _ | .Boolean _ => false
+    | _ => true
+  let new := r.base.filter fun t => refl t && !same t
   { r with base := r.base.filter (!refl ·), query := r.query.filter (!refl ·)
            expressions := r.expressions - ((r.query.take r.expressions).filter refl).length
-           facts := (r.base.filter fun t => refl t && !same t) ++ r.facts }
+           facts := new ++ r.facts, kinds := new.map (fun _ => ("Reflexive", .atom "true")) ++ r.kinds
+           tags := new.map (fun _ => none) ++ r.tags }
 
 theorem withoutRefl_same (r : TermSteps) :
     (withoutRefl r).assums = r.assums ∧ (withoutRefl r).trusted = r.trusted := ⟨rfl, rfl⟩
