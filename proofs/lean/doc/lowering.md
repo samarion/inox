@@ -518,7 +518,11 @@ or take and give values of datatypes with fields of function types that the prog
 values by the extensional equality at the types that the query compares by their results (`fnXq`,
 `Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The applications of a lambda run its body in the query
 where the equation of the certificate has the lowering of the body (`quotBodyOk`, `Certify/QuotLams.lean`), also
-with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). The simplified body of a
+with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). Where a body reads its parameters of quotients
+with functions of quotients, it has the same value with any members of the classes of the arguments, as the function
+values are congruent. The clause of the application is then with the members that the certificate has
+(`lamReadsX`, `Certify/LamReads.lean`, `quotLamReads_runs`, `Certify/LamReadsLink.lean`), so that a construction in
+the body is one of these. The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 
