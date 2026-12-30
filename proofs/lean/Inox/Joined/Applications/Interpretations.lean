@@ -390,8 +390,9 @@ theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermStep
 
 theorem guardOkN_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     ∀ n, guardOkN { R with interps := is } r L n = guardOkN R r L n := by
+  intro n
   unfold guardOkN
-  simp only [guardOk_interps, implies_true]
+  rw [guardOk_interps]
 
 theorem lowerQuant_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (M : List (Id × List Ty × Id)) :

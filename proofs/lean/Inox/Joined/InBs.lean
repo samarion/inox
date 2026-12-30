@@ -165,8 +165,9 @@ theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
   rfl
 
 theorem guardOkN_inBs : ∀ n, guardOkN R r (L.withInBs bs) n = guardOkN R r L n := by
+  intro n
   unfold guardOkN
-  simp only [guardOk_inBs, implies_true]
+  rw [guardOk_inBs]
 
 theorem droppedOk_inBs (Γs : List (Id × Ty)) (hd ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs hd ok = droppedOk R r L Γs hd ok := by

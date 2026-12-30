@@ -118,7 +118,7 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
     unfold readInput
     rw [h]
     rfl
-  · obtain ⟨⟨sk, gd⟩, hk, hR⟩ := List.mem_filterMap.mp hR
+  · obtain ⟨⟨sk, gd⟩, hk, hR⟩ := List.mem_filterMap.mp (kindInputs_all hR)
     simp only at hR
     cases hs : sigsAt sk gd with
     | error e => simp [hs] at hR
