@@ -1991,6 +1991,52 @@ def addClauseNames (acc : Std.HashSet SmtEval.native_String) (ts : List Term) :
     Std.HashSet SmtEval.native_String :=
   ts.foldl (fun acc t => Fresh.addNames acc (__eo_to_smt t)) acc
 
+/-- The head of the application `t` is a constant, a variable, or a constructor or selector. -/
+def plainSpine : Term → Bool
+  | .Apply f _ => plainSpine f
+  | .UConst _ _ | .Var _ _ | .DtCons _ _ _ | .DtSel _ _ _ _ => true
+  | _ => false
+
+/-- `t` is a list of variables, as a quantifier binds. -/
+def varList : Term → Bool
+  | .__eo_List_nil => true
+  | .Apply (.Apply .__eo_List_cons (.Var (.String _) _)) vs => varList vs
+  | _ => false
+
+/-- A set of names of constants: those of the numbers `nums` (`native_uconst_id`), which take long
+to write, and `strs`. -/
+structure ConstNames where
+  nums : Std.HashSet Nat := {}
+  strs : Std.HashSet SmtEval.native_String := {}
+
+/-- Adds the names of the constants that `t` mentions. -/
+def ConstNames.addSmt (N : ConstNames) (t : SmtTerm) : ConstNames :=
+  { N with strs := Fresh.addNames N.strs t }
+
+/-- Adds the names of the constants that the translation of a term mentions, without the
+translation of the terms that the clauses are mostly made of. -/
+def ConstNames.addTerm (N : ConstNames) : Term → ConstNames
+  | .Apply (.Apply (.Apply (.UOp .ite) c) a) b => ((N.addTerm c).addTerm a).addTerm b
+  | .Apply (.Apply (.UOp .and) a) b | .Apply (.Apply (.UOp .or) a) b
+  | .Apply (.Apply (.UOp .imp) a) b | .Apply (.Apply (.UOp .eq) a) b
+  | .Apply (.Apply (.UOp .plus) a) b | .Apply (.Apply (.UOp .neg) a) b
+  | .Apply (.Apply (.UOp .leq) a) b | .Apply (.Apply (.UOp .lt) a) b
+  | .Apply (.Apply (.UOp .geq) a) b | .Apply (.Apply (.UOp .gt) a) b =>
+    (N.addTerm a).addTerm b
+  | .Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons v) vs)) a =>
+    if varList (.Apply (.Apply .__eo_List_cons v) vs) then N.addTerm a
+    else N.addSmt (__eo_to_smt (.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons v) vs)) a))
+  | .Apply (.UOp .not) a | .Apply (.UOp1 .is (.DtCons _ _ _)) a => N.addTerm a
+  | .Apply f a =>
+    if plainSpine f then (N.addTerm f).addTerm a
+    else N.addSmt (__eo_to_smt (.Apply f a))
+  | .UConst i _ => { N with nums := N.nums.insert i }
+  | .DtCons _ _ _ | .DtSel _ _ _ _ | .Boolean _ | .Numeral _ => N
+  | t => N.addSmt (__eo_to_smt t)
+
+/-- Adds the names of the constants that the translations of the terms mention. -/
+def ConstNames.addTerms (N : ConstNames) (ts : List Term) : ConstNames := ts.foldl ConstNames.addTerm N
+
 /-- The name of the constant that a step introduces. -/
 def symName (st : Step) : Option SmtEval.native_String :=
   (asConst (__eo_to_smt st.const)).map (·.1)
@@ -2016,12 +2062,18 @@ def placeRounds : Nat → List Step → List Step × List Step
       let (ord, left) := placeRounds n (sts.filter (!readyB names ·))
       (now ++ ord, left)
 
-/-- The clauses of no step mention the constant of a later one, nor does `names` have it. -/
-def orderedB : Std.HashSet SmtEval.native_String → List Step → Bool
+/-- `N` has the name of the constant that the step introduces. -/
+def ConstNames.has (N : ConstNames) (st : Step) : Bool :=
+  match st.const with
+  | .UConst i _ => N.nums.contains i || N.strs.contains (native_uconst_id i)
+  | _ => match symName st with
+    | some s => N.nums.toList.any (native_uconst_id · == s) || N.strs.contains s
+    | none => false
+
+/-- The clauses of no step mention the constant of a later one, nor does `N` have it. -/
+def orderedB : ConstNames → List Step → Bool
   | _, [] => true
-  | names, st :: sts => (match symName st with
-      | some s => !names.contains s
-      | none => true) && orderedB (addClauseNames names st.clauses) sts
+  | N, st :: sts => !N.has st && orderedB (N.addTerms st.clauses) sts
 
 /-- The steps in an order where each step whose constant another step's clauses mention comes
 before it, where there is one, and how many of them follow their dependencies: the order of
@@ -2034,7 +2086,7 @@ def orderStepsPlaced (sts : List Step) : List Step × Nat :=
   let ord := places.filterMap (arr[·]?)
   let (done, left) := (ord.take n, ord.drop n)
   if places.mergeSort == List.range sts.length && orderedB {} done && (left.isEmpty ||
-      orderedB (addClauseNames {} (done.flatMap Step.clauses)) (left.map fun st => .root st.const)) then
+      orderedB (.addTerms {} (done.flatMap Step.clauses)) (left.map fun st => .root st.const)) then
     let (more, cyclic) := placeRounds left.length left
     (done ++ more ++ cyclic, done.length + more.length)
   else
@@ -2981,42 +3033,71 @@ def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : Li
     if others && skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
   | none => none
 
+/-- A step that makes a constant a counterexample, which waits for its place: the symbol `c` that is
+defined as the instance at the counterexample, the step, and the names of its clauses. -/
+structure PendingSkolem where
+  c : Term
+  step : Step
+  names : ConstNames
+
+/-- For each constant, by its number, one more than the place of the last of the steps that
+introduces it. -/
+def lastPlaces (sts : List Step) : Std.HashMap Nat Nat :=
+  sts.zipIdx.foldl (fun m (st, n) => match constNumber st.const with
+    | some i => m.insert i (n + 1)
+    | none => m) {}
+
+/-- The clauses of `p` mention no constant that one of the steps `sts` introduces, which are those
+from the place `n` on, where `last` is `lastPlaces`. -/
+def PendingSkolem.ready (p : PendingSkolem) (last : Std.HashMap Nat Nat) (n : Nat)
+    (sts : List Step) : Bool :=
+  p.names.nums.toList.all (last.getD · 0 ≤ n) && (p.names.strs.isEmpty || sts.all fun st =>
+    match symName st with
+    | some s => !p.names.strs.contains s
+    | none => true)
+
+/-- The steps of `ps` that `ready` says can be placed, and that are fresh where `N` has the names of
+what comes before, in turn, with these names and theirs, and the others. -/
+def placeSkolems (ready : PendingSkolem → Bool) :
+    ConstNames → List PendingSkolem → List Step × ConstNames × List PendingSkolem
+  | N, [] => ([], N, [])
+  | N, p :: ps =>
+    if ready p && !N.has p.step && freshB p.step {} then
+      let (placed, N, rest) := placeSkolems ready (N.addTerms p.step.clauses) ps
+      (p.step :: placed, N, rest)
+    else
+      let (placed, N, rest) := placeSkolems ready N ps
+      (placed, N, p :: rest)
+
+/-- The steps `sts` with those of `ps`, where `N` has the names of what comes before them, and `n`
+steps do: each as early as the steps before it introduce every symbol that its clause mentions, and
+before the definition of `c` and the first step that mentions its constant. -/
+def insertSkolems (last : Std.HashMap Nat Nat) :
+    ConstNames → Nat → List PendingSkolem → List Step → List Step
+  | N, _, ps, [] => (placeSkolems (fun _ => true) N ps).1
+  | N, n, ps, st :: sts =>
+    if ps.isEmpty then st :: sts else
+    let (placed, N, rest) := placeSkolems (·.ready last n (st :: sts)) N ps
+    let own := ConstNames.addTerms {} st.clauses
+    placed ++ st :: insertSkolems last (N.addTerms st.clauses) (n + 1)
+      (rest.filter fun p => !(st.const == p.c || own.has p.step)) sts
+
 /-- The steps `fresh` with, for each counterexample `(c, k, q, ψ)` of a quantifier, a step that
 makes the constant `k` a counterexample of the quantifier `q` of which `ψ` is the instance at `k`
-(`statedCounterexample`): as early as the steps before it define every other symbol that its
-clause mentions and some step defines, and before the definition of `c` and before the first
-step that mentions `k`, if it can be fresh there.
-Nothing relies on this: the check decides it. -/
+(`statedCounterexample`), where it can be fresh (`insertSkolems`). Where the order of `fresh` has no
+place for one, all the steps are ordered anew (`orderSteps`), which finds an order if there is one
+(`Introduced.withSkolems_mem`). Nothing relies on this: the check decides it. -/
 def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (fresh : List Step) :
-    List Step := Id.run do
-  let mut names := addClauseNames {} base
-  let mut out : Array Step := #[]
-  -- the number of steps still to come that define each symbol
-  let mut later : Std.HashMap Nat Nat := {}
-  for st in fresh do
-    if let some i := constNumber st.const then later := later.insert i (later.getD i 0 + 1)
-  let mut pending := cs.map fun (c, k, q, ψ) =>
-    (c, k, Step.skolem k q ψ, ((Step.skolem k q ψ).clauses.foldl uconsts {}).erase
-      ((constNumber k).getD 0))
-  for st in fresh do
-    let mut rest := []
-    for p@(c, k, sk, others) in pending do
-      let ready := others.toList.all fun i => (later.getD i 0) == 0
-      let due := st.const == c || st.clauses.any fun t => (constTerms [] t).contains k
-      if ready && freshB sk names then
-        out := out.push sk
-        names := addClauseNames names sk.clauses
-      else if !due then
-        rest := p :: rest
-    pending := rest.reverse
-    if let some i := constNumber st.const then later := later.insert i (later.getD i 0 - 1)
-    out := out.push st
-    names := addClauseNames names st.clauses
-  for (_, _, sk, _) in pending do
-    if freshB sk names then
-      out := out.push sk
-      names := addClauseNames names sk.clauses
-  return out.toList
+    List Step :=
+  if cs.isEmpty then fresh else
+  let N := ConstNames.addTerms {} base
+  let placed := insertSkolems (lastPlaces fresh) N 0 (cs.map fun (c, k, q, ψ) =>
+    ⟨c, .skolem k q ψ, .addTerms {} (Step.skolem k q ψ).clauses⟩) fresh
+  let left := (cs.map fun (_, k, q, ψ) => Step.skolem k q ψ).filter fun sk =>
+    !placed.any (·.const == sk.const) && !N.has sk && freshB sk {}
+  if left.isEmpty then placed else
+  let all := orderSteps (placed ++ left)
+  if orderedB N all then all else placed
 
 /-- The variables of lambdas of the equations `lams` that the bodies of the lambdas of the variables
 `cs` mention, other than `cs`, with those that the bodies of these mention, `n` deep. -/
@@ -3102,21 +3183,21 @@ def falseSyms (facts : List Term) : List Term :=
 /-- The Boolean symbols that the facts `facts` of the rules of kind `Unreachable` say are false,
 and those that they are defined from under a guard, through the guarded definitions of `fresh`:
 the failures of the calls that cannot fail, and of the calls of their bodies. -/
-def unreachedSyms (fresh : List Step) (facts : List Term) : List Term := Id.run do
-  let isBool (c : Term) : Bool := decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
-  let mut seen : List Term := falseSyms facts
-  let mut todo := seen
-  for _ in [0:fresh.length + 1] do
-    if todo.isEmpty then break
-    let next := (todo.flatMap fun c => fresh.flatMap fun st => match st with
-      | .defineGuarded c' _ rhs => if c' == c then (constsOf rhs).filter isBool else []
-      | _ => []).eraseDups.filter fun c =>
-        !seen.contains c && fresh.all fun st => match st with
-          | .defineGuarded _ _ _ => true
-          | st => st.const != c
-    seen := seen ++ next
-    todo := next
-  return seen
+def unreachedSyms (fresh : List Step) (facts : List Term) : List Term :=
+  go (fresh.length + 1) (falseSyms facts) (falseSyms facts)
+where
+  /-- `seen` with the symbols that those of `todo` are defined from, `n` deep. -/
+  go : Nat → List Term → List Term → List Term
+    | 0, seen, _ => seen
+    | n + 1, seen, todo =>
+      if todo.isEmpty then seen else
+      let next := ((todo.flatMap fun c => fresh.flatMap fun st => match st with
+        | .defineGuarded c' _ rhs => if c' == c then constsOf rhs else []
+        | _ => []).filter fun c => decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)).eraseDups.filter
+          fun c => !seen.contains c && fresh.all fun st => match st with
+            | .defineGuarded _ _ _ => true
+            | st => st.const != c
+      go n (seen ++ next) next
 
 /-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
 `(=> b (=> (not g) (not c)))` of `facts` says are false where the guard is: the value of a
@@ -3143,13 +3224,16 @@ def sameSyms (facts : List Term) : List Term :=
     | .Apply (.Apply (.UOp .eq) c@(.UConst _ _)) d@(.UConst _ _) => [c, d]
     | _ => []).eraseDups.filter fun c => decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
 
+/-- The step of `strictDefs` in the place of `st`. -/
+def strictStep (syms : List Term) (st : Step) : Step := match st with
+  | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
+  | st => st
+
 /-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of `syms` is the
 definition `(= c (and g rhs))`, which makes `c` false where the guard is, and the clauses of these guarded
 definitions, which are then facts. -/
 def strictDefs (fresh : List Step) (syms : List Term) : List Step × List Term :=
-  (fresh.map fun st => match st with
-    | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
-    | st => st,
+  (fresh.map (strictStep syms),
    fresh.flatMap fun st => match st with
     | .defineGuarded c _ _ => if syms.contains c then st.clauses else []
     | _ => [])
