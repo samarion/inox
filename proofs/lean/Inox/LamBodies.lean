@@ -1593,16 +1593,17 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
                   (bind_types tparams args tenv) :=
                 TEnvOkF.bind_types hte (dataParamTList_all.mp hargs)
               by_cases htps : tpsv = erase_all (O.resolve_all tenv args)
-              · refine wf_and_const (c := true)
-                  (fun qa => by
-                    rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hlc, hls]; dsimp only
-                    simp [htps]) ?_
-                refine wf_params_have_types_of fun vars' w hw p hp => ?_
-                have _ := List.sizeOf_lt_of_mem hw
-                cases p with
-                | Param _ ft =>
-                  exact has_type_data_wf rfl w (bind_types tparams args tenv) vars' ft tparams
-                    hte' (hkf _ hp)
+              · have ⟨β, hβ⟩ := wf_params_have_types_of (P := .Program fns cs ss is eqm ft) (O := O)
+                  (tenv := bind_types tparams args tenv) (vars := []) (vs := vs) (ps := fields)
+                  fun vars' w hw p hp => by
+                    have _ := List.sizeOf_lt_of_mem hw
+                    cases p with
+                    | Param _ ft =>
+                      exact has_type_data_wf rfl w (bind_types tparams args tenv) vars' ft tparams
+                        hte' (hkf _ hp)
+                exact ⟨β, Oracle.Det.step fun qa hqa => by
+                  rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hlc, hls]; dsimp only
+                  simp [htps, hqa _ _ hβ]⟩
               · refine wf_const fun _ => ?_
                 rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hlc, hls]; dsimp only
                 simp [htps]
@@ -1611,7 +1612,7 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
     | _ => exact wf_const fun _ => rfl
   | FunctionType _ _ => simp [dataParamTFWith] at hT
   | RefinementType _ _ _ => simp [dataParamTFWith] at hT
-  | PiType _ _ => simp [dataParamTFWith] at hT
+  | «PiType» _ _ => simp [dataParamTFWith] at hT
   | SigmaType _ _ => simp [dataParamTFWith] at hT
 termination_by (sizeOf v, sizeOf tenv)
 decreasing_by
@@ -2638,37 +2639,40 @@ theorem primMapD_eval (hO : O.Sound) :
         rw [eval_set_with] at hks
         split at hks
         · next k0 hk0 =>
-          cases k0 <;> cases hks
-          split at hv
-          · next m1v hm1v =>
+          cases k0 with
+          | SetV _ ke =>
+            cases hks
             split at hv
-            · next m2v hm2v =>
-              cases m1v with
-              | MapV _ _ xs1 d1 =>
-                cases m2v with
-                | MapV _ _ xs2 d2 =>
-                  dsimp only at hv
-                  cases hrest : map_without O P n xs2 (set_elems ks) with
-                  | Ok rest =>
-                    rw [hrest] at hv
-                    cases hzs : map_take O P n rest (set_elems ks) xs1 d1 with
-                    | Ok zs =>
-                      rw [hzs] at hv; cases hv
-                      have h1 := primMapD_eval hO d hx he.1.2 hm1v
-                      have h2 := primMapD_eval hO d hx he.2 hm2v
-                      have hsub := map_without_sub hrest
-                      have hacc : PrimMapOk O P rest d2 :=
-                        ⟨h2.1, fun e' he' => h2.2.1 e' (hsub.subset he'),
-                          h2.2.2.sublist (map_keys_sublist hsub)⟩
-                      exact map_take_primOk hO h1 hacc (primSetD_eval d hx he.1.1 hk0) hzs
-                    | Stuck | OutOfFuel => rw [hzs] at hv; cases hv
-                  | Stuck | OutOfFuel => rw [hrest] at hv; cases hv
+            · next m1v hm1v =>
+              split at hv
+              · next m2v hm2v =>
+                cases m1v with
+                | MapV _ _ xs1 d1 =>
+                  cases m2v with
+                  | MapV _ _ xs2 d2 =>
+                    dsimp only at hv
+                    cases hrest : map_without O P n xs2 ke with
+                    | Ok rest =>
+                      rw [hrest] at hv
+                      cases hzs : map_take O P n rest ke xs1 d1 with
+                      | Ok zs =>
+                        rw [hzs] at hv; cases hv
+                        have h1 := primMapD_eval hO d hx he.1.2 hm1v
+                        have h2 := primMapD_eval hO d hx he.2 hm2v
+                        have hsub := map_without_sub hrest
+                        have hacc : PrimMapOk O P rest d2 :=
+                          ⟨h2.1, fun e' he' => h2.2.1 e' (hsub.subset he'),
+                            h2.2.2.sublist (map_keys_sublist hsub)⟩
+                        exact map_take_primOk hO h1 hacc (primSetD_eval d hx he.1.1 hk0) hzs
+                      | Stuck | OutOfFuel => rw [hzs] at hv; cases hv
+                    | Stuck | OutOfFuel => rw [hrest] at hv; cases hv
+                  | _ => cases hv
                 | _ => cases hv
-              | _ => cases hv
+              · cases hv
+              · cases hv
             · cases hv
             · cases hv
-          · cases hv
-          · cases hv
+          | _ => cases hks
         · cases hks
         · cases hks
       · cases hv
@@ -3091,38 +3095,41 @@ theorem dataResD_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         rw [eval_set_with] at hks
         split at hks
         · next k0 hk0 =>
-          cases k0 <;> cases hks
-          split at hv
-          · next m1v hm1v =>
+          cases k0 with
+          | SetV _ ke =>
+            cases hks
             split at hv
-            · next m2v hm2v =>
-              cases m1v with
-              | MapV _ _ xs1 d1 =>
-                cases m2v with
-                | MapV _ _ xs2 d2 =>
-                  dsimp only at hv
-                  cases hrest : map_without O P n xs2 (set_elems ks) with
-                  | Ok rest =>
-                    rw [hrest] at hv
-                    cases hzs : map_take O P n rest (set_elems ks) xs1 d1 with
-                    | Ok zs =>
-                      rw [hzs] at hv; cases hv
-                      have h1 := primMapD_eval hO d hp he.1.2 hm1v
-                      have h2 := primMapD_eval hO d hp he.2 hm2v
-                      have hsub := map_without_sub hrest
-                      have hacc : PrimMapOk O P rest d2 :=
-                        ⟨h2.1, fun e' he' => h2.2.1 e' (hsub.subset he'),
-                          h2.2.2.sublist (map_keys_sublist hsub)⟩
-                      exact dataVGood_of_primMapOk hO
-                        (map_take_primOk hO h1 hacc (primSetD_eval d hp he.1.1 hk0) hzs)
-                    | Stuck | OutOfFuel => rw [hzs] at hv; cases hv
-                  | Stuck | OutOfFuel => rw [hrest] at hv; cases hv
+            · next m1v hm1v =>
+              split at hv
+              · next m2v hm2v =>
+                cases m1v with
+                | MapV _ _ xs1 d1 =>
+                  cases m2v with
+                  | MapV _ _ xs2 d2 =>
+                    dsimp only at hv
+                    cases hrest : map_without O P n xs2 ke with
+                    | Ok rest =>
+                      rw [hrest] at hv
+                      cases hzs : map_take O P n rest ke xs1 d1 with
+                      | Ok zs =>
+                        rw [hzs] at hv; cases hv
+                        have h1 := primMapD_eval hO d hp he.1.2 hm1v
+                        have h2 := primMapD_eval hO d hp he.2 hm2v
+                        have hsub := map_without_sub hrest
+                        have hacc : PrimMapOk O P rest d2 :=
+                          ⟨h2.1, fun e' he' => h2.2.1 e' (hsub.subset he'),
+                            h2.2.2.sublist (map_keys_sublist hsub)⟩
+                        exact dataVGood_of_primMapOk hO
+                          (map_take_primOk hO h1 hacc (primSetD_eval d hp he.1.1 hk0) hzs)
+                      | Stuck | OutOfFuel => rw [hzs] at hv; cases hv
+                    | Stuck | OutOfFuel => rw [hrest] at hv; cases hv
+                  | _ => cases hv
                 | _ => cases hv
-              | _ => cases hv
+              · cases hv
+              · cases hv
             · cases hv
             · cases hv
-          · cases hv
-          · cases hv
+          | _ => cases hks
         · cases hks
         · cases hks
       · cases hv
@@ -3288,7 +3295,7 @@ private theorem dataParamTFWith_mono {A B : List Id} (hsub : ∀ x ∈ A, x ∈ 
     exact ⟨hsub s h.1, dataParamTList_mono hsub args h.2⟩
   | FunctionType _ _ => simp [dataParamTFWith] at h
   | RefinementType _ _ _ => simp [dataParamTFWith] at h
-  | PiType _ _ => simp [dataParamTFWith] at h
+  | «PiType» _ _ => simp [dataParamTFWith] at h
   | SigmaType _ _ => simp [dataParamTFWith] at h
 termination_by sizeOf T
 
@@ -3323,7 +3330,7 @@ private theorem plainDataTFWith_to_param {S tps : List Id} (T : Ty)
   | PropType => simp [plainDataTFWith] at h
   | FunctionType _ _ => simp [plainDataTFWith] at h
   | RefinementType _ _ _ => simp [plainDataTFWith] at h
-  | PiType _ _ => simp [plainDataTFWith] at h
+  | «PiType» _ _ => simp [plainDataTFWith] at h
   | SigmaType _ _ => simp [plainDataTFWith] at h
 termination_by sizeOf T
 
@@ -3476,7 +3483,8 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
   | TypeParameter x =>
     cases hl : lookup_type tenv x with
     | none =>
-      rw [hO.has_type _ _ _ _ hwf, Oracle.rhsWith_tparam_none (env := .Env tenv vars) _ hl] at ht
+      rw [hO.has_type _ _ _ _ hwf, Oracle.rhs_has_type_eq,
+        Oracle.rhsWith_tparam_none (env := .Env tenv vars) _ hl] at ht
       cases v <;> simp at ht
       exact .generic
     | some tb =>
@@ -3631,7 +3639,6 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
             cases eq with
             | some _ => simp at hok
             | none =>
-              dsimp only at ht
               simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.and_true] at ht
               obtain ⟨⟨hss, _⟩, hpt⟩ := ht
               subst hss
@@ -3688,7 +3695,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
   | PropType => simp [plainDataTFWith] at hT
   | FunctionType _ _ => simp [plainDataTFWith] at hT
   | RefinementType _ _ _ => simp [plainDataTFWith] at hT
-  | PiType _ _ => simp [plainDataTFWith] at hT
+  | «PiType» _ _ => simp [plainDataTFWith] at hT
   | SigmaType _ _ => simp [plainDataTFWith] at hT
 termination_by (sizeOf v, sizeOf tenv)
 decreasing_by
