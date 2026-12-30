@@ -57,12 +57,14 @@ theorem ffragF_mono {cs : List Constructor} {ss : List ADTSort} {B B' : List Id}
              cases p with
              | ExprPair a b =>
                have hp' := (Bool.and_eq_true _ _).mp (h _ hp)
-               exact ⟨ffragF_mono hsub n a hp'.1, ffragF_mono hsub n b hp'.2⟩
+               exact (Bool.and_eq_true _ _).mpr
+                 ⟨ffragF_mono hsub n a hp'.1, ffragF_mono hsub n b hp'.2⟩
          | exact ⟨fun p hp => by
              cases p with
              | ExprPair a b =>
                have hp' := (Bool.and_eq_true _ _).mp (h.1 _ hp)
-               exact ⟨ffragF_mono hsub n a hp'.1, ffragF_mono hsub n b hp'.2⟩,
+               exact (Bool.and_eq_true _ _).mpr
+                 ⟨ffragF_mono hsub n a hp'.1, ffragF_mono hsub n b hp'.2⟩,
              ffragF_mono hsub n _ h.2⟩
          | exact ⟨h.1, fun a ha => ffragF_mono hsub n a (h.2 a ha)⟩
          | exact ⟨List.contains_iff_mem.mpr (hsub _ (List.contains_iff_mem.mp h.1)),
@@ -94,12 +96,12 @@ theorem ffragF_depth_mono {cs : List Constructor} {ss : List ADTSort} {B : List 
              cases p with
              | ExprPair a b =>
                have hp' := (Bool.and_eq_true _ _).mp (h _ hp)
-               exact ⟨ih a hp'.1, ih b hp'.2⟩
+               exact (Bool.and_eq_true _ _).mpr ⟨ih a hp'.1, ih b hp'.2⟩
          | exact ⟨fun p hp => by
              cases p with
              | ExprPair a b =>
                have hp' := (Bool.and_eq_true _ _).mp (h.1 _ hp)
-               exact ⟨ih a hp'.1, ih b hp'.2⟩,
+               exact (Bool.and_eq_true _ _).mpr ⟨ih a hp'.1, ih b hp'.2⟩,
              ih _ h.2⟩
          | exact ⟨h.1, fun a ha => ih a (h.2 a ha)⟩)
 
@@ -507,7 +509,22 @@ theorem lamEqD_of {cs : List Constructor} {ss : List ADTSort} {ps ps' : List Par
       ((ps.filter fun | .Param _ T => primT T).map fun | .Param x _ => x)
       ((ps.filter fun | .Param _ T => plainDataT cs ss T).map fun | .Param x _ => x) b = true) :
     lamEqD cs ss ps b ps' b' = true := by
-  simp [lamEqD, hR, hnd, List.all_eq_true.mpr hT, hb]
+  have heq : ∀ (f g : Param → Bool) (m₁ m₂ : Param → Id),
+      (∀ p, f p = g p) → (∀ p, m₁ p = m₂ p) →
+      (ps.filter f).map m₁ = (ps.filter g).map m₂ := fun _ _ _ _ hf hm => by
+    rw [funext hf, funext hm]
+  have hdata : ∀ (f g : Param → Bool) (m₁ m₂ : Param → Id)
+      (f' g' : Param → Bool) (m₁' m₂' : Param → Id),
+      (∀ p, f p = g p) → (∀ p, m₁ p = m₂ p) →
+      (∀ p, f' p = g' p) → (∀ p, m₁' p = m₂' p) →
+      dataResD cs ss 100 ((ps.filter f).map m₁) ((ps.filter f').map m₁') b =
+      dataResD cs ss 100 ((ps.filter g).map m₂) ((ps.filter g').map m₂') b :=
+    fun _ _ _ _ _ _ _ _ hf hm hf' hm' => by
+      rw [heq _ _ _ _ hf hm, heq _ _ _ _ hf' hm']
+  simp only [lamEqD, hR, hnd, List.all_eq_true.mpr hT, Bool.true_and]
+  exact (hdata _ _ _ _ _ _ _ _
+    (fun p => by cases p; rfl) (fun p => by cases p; rfl)
+    (fun p => by cases p; rfl) (fun p => by cases p; rfl)).trans hb
 
 /-! ## `bodyStep`, `bodyRw`, `bodyRwF`, `stepL`, `stepLF`, and `stepXL` acceptance -/
 
