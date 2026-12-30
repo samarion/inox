@@ -672,12 +672,12 @@ end
 for **every** key type (since their erasures match). -/
 theorem keyOkA_storedAt {Ps : Program} {A : Option Ty} {A' : Ty}
     (hA : StoredAt A A') (h : A.isSome = true) :
-    Quotient.KeyOkA Ps (A.getD .UnitType) A' := by
+    Quotient.KeyOkA Ps (erase (A.getD .UnitType)) A' := by
   cases A with
   | none => cases h
   | some T =>
-    simp only [Option.getD_some, Quotient.KeyOkA, ← hA T rfl, erase_erase]
-    intro _; rfl
+    intro _
+    simp [Option.getD_some, ← hA T rfl, erase_erase]
 
 /-- All-types analogue of `RepKinds` for `Quotient.AHasS`. -/
 structure RepKindsA (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
@@ -715,7 +715,7 @@ theorem RepKindsA.ahasS {O : Oracle} {Ps : Program} {T : Id → List Ty → Opti
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKindA, Bool.and_eq_true] at hk
     exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
-      (keyOkA_storedAt hA hk.2)
+      (keyOkA_storedAt (Ps := Ps) hA hk.2)
   | _ => simp [repKindA] at hk
 
 end Inox.Lowered
