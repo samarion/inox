@@ -917,7 +917,7 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
               (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re }) hO hRsp (hTW _)
               ((Inox.BagInput.congruentTysB_congr
                 (P := ({ Re with interps := Inox.BagInput.encodedInterps certificate R0 Re } : InputRead).program)
-                (P' := Re.program) rfl rfl _).trans hck)
+                (P' := Re.program) rfl rfl rfl _).trans hck)
               (repsClosed_of_encoded hO hTW hqb _ hU) hS) hS)
       · simp at h
     · simp at h
