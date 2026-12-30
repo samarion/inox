@@ -136,6 +136,76 @@ theorem withVars_same (r : TermSteps) (cs : List Term) :
   extract_lets names new es
   split <;> exact ⟨rfl, rfl⟩
 
+/-- The lambdas of `e` that no other lambda of `e` is around, `n` deep. Those that mention the variables of lets around them are
+given under these lets, whose code the link has, and with the values of the lets. -/
+def openLams : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) : List Expr := es.flatMap (openLams n)
+    match e with
+    | .Lambda ps b => [.Lambda ps b]
+    | .Let x a b => openLams n a ++ (openLams n b).flatMap fun l =>
+        if occurs_free x l then .Let x a l :: (substExOpt [(x, a)] l).toList else [l]
+    | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => openLams n a
+    | .PropAssume a b | .PropImplies a b | .PropEquals a b | .ExtEquals a b => all [a, b]
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match Inox.Joined.operands e with
+      | some (_, es) => all es
+      | none => []
+
+/-- The lists of variables of `vs` of the types `Ts`, one variable for each. -/
+def argLists (vs : List (Id × Ty)) : List Ty → List (List Id)
+  | [] => [[]]
+  | T :: Ts =>
+    let rest := argLists vs Ts
+    (vs.filter fun w => tyBeq (erase w.2) T).flatMap fun w => rest.map (w.1 :: ·)
+
+/-- The lambda under the lets of `e`, with the function that puts an expression under these. -/
+def underLets : Expr → Expr × (Expr → Expr)
+  | .Let x a b => let (l, f) := underLets b; (l, fun e => .Let x a (f e))
+  | e => (e, id)
+
+/-- The lambdas in the bodies of the lambdas `ls`, `n` deep: those that mention none of their parameters, and the others with
+each list of variables that `args` gives for the types of the parameters as their arguments. The solver compares such lambdas where
+it applies the ones around them. Each lambda of `ls` has a function that puts an expression of its variables under the parameters
+of the lambdas around it, applied to such arguments: the lambda is then one of the input itself, whose code the link has. -/
+def innerLams (args : List Ty → List (List Id)) : Nat → List (Expr × (Expr → Expr)) → List Expr
+  | 0, _ => []
+  | n + 1, ls =>
+    let new := ls.flatMap fun (l, wrap) =>
+      let (l, lets) := underLets l
+      match l with
+      | .Lambda ps b =>
+        let wrap := wrap ∘ lets
+        let (closed, under) := (openLams 1000 b).partition fun l => !(param_ids ps).any (occurs_free · l)
+        closed.map (·, wrap) ++ if under.isEmpty then [] else (args ((param_types ps).map erase)).flatMap fun ws =>
+          under.map (·, fun e => wrap (.Application (.Lambda ps e) (ws.map .Variable)))
+      | _ => []
+    new.map (fun (l, wrap) => wrap l) ++ innerLams args n new
+
+/-- The arguments of the types `Ts` of a function of the input whose result a witness of `r` compares: those of another witness,
+or variables that the solver only names, where the function values that the witnesses compare mention them. The types of the
+variables are `tys`. -/
+def comparedArgs (r : TermSteps) (tys : List (Id × Ty)) : List Ty → List (List Id) :=
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let qs := witTsOf r (dataOf r) (sigsR r) Γ
+  let sides := (qs.flatMap fun w => [w.a, w.b]).filter fun | .Variable _ => false | _ => true
+  let vs := tys.filter fun w => sides.any (occurs_free w.1)
+  let ws := (qs.map (·.ws.map Prod.fst) ++ (witFsC r (dataOf r) (sigsR r) Γ).map (·.2.2.2.2.map Prod.fst)).eraseDups
+  let ws := (ws.filter (·.any fun w => vs.any (·.1 == w))).filterMap (·.mapM fun w => (tys.lookup w).map (w, ·))
+  fun Ts =>
+    let ws := ws.filter fun w => w.length == Ts.length && (w.zip Ts).all fun (w, T) => tyBeq (erase w.2) T
+    (ws.map (·.map Prod.fst) ++ (argLists vs Ts).take 100).eraseDups
+
+/-- The lambdas that the witnesses of `r` may compare beside the expressions of the input `R`: those of `late`, and those in the
+bodies of other lambdas (`innerLams`). -/
+def comparedLams (R : InputRead) (r : TermSteps) (tys : List (Id × Ty)) (late : List Expr) : List Expr :=
+  let ls := (R.query ++ late).flatMap (openLams 1000)
+  let ls := ls.foldl (fun acc e => if acc.any (Inox.Lowered.exprEq 1000 e) then acc else acc ++ [e]) []
+  late ++ innerLams (comparedArgs r tys) 3 (ls.map (·, id))
+
 /-- The steps `r` whose query has the definitions of the constants of the lets of `ds`, without their guards, and
 the constants of its lambdas (`letLamClauses`). That a copy of a constant is equal to it is a fact. -/
 def withLets (r : TermSteps) (ds : LetNames) : TermSteps :=
@@ -146,7 +216,9 @@ def withLets (r : TermSteps) (ds : LetNames) : TermSteps :=
     base := r.base ++ es
     query := r.query.take r.expressions ++ es ++ (r.query.drop r.expressions).filter (!es.contains ·)
     expressions := r.expressions + es.length
-    facts := ds.copies.map (fun (c, c') => Extend.mkEq c c') ++ r.facts }
+    facts := ds.copies.map (fun (c, c') => Extend.mkEq c c') ++ r.facts
+    kinds := ds.copies.map (fun _ => ("Copy", .atom "true")) ++ r.kinds
+    tags := ds.copies.map (fun _ => none) ++ r.tags }
 
 theorem withLets_same (r : TermSteps) (ds : LetNames) :
     (withLets r ds).assums = r.assums ∧ (withLets r ds).trusted = r.trusted := ⟨rfl, rfl⟩
@@ -162,7 +234,9 @@ def lamsAt : Nat → Expr → Expr → List (Expr × Id)
     | .IsConstructor a _, .IsConstructor b _ | .ADTSelector a _, .ADTSelector b _ => lamsAt n a b
     | .ADT _ _ es, .ADT _ _ ts => all es ts
     | .FunctionInvocation _ _ es, .FunctionInvocation _ _ ts | .UninterpretedCall _ _ es, .UninterpretedCall _ _ ts => all es ts
-    | .Application f es, .Application g ts => all (f :: es) (g :: ts)
+    -- the query may apply a function value by a function that takes its code
+    | .Application f es, .Application g ts => if ts.length == es.length + 1 then all (f :: es) ts else all (f :: es) (g :: ts)
+    | .Application f es, .FunctionInvocation _ _ ts | .Application f es, .UninterpretedCall _ _ ts => all (f :: es) ts
     | .IfExpr c a b, .IfExpr c' a' b' => all [c, a, b] [c', a', b']
     | .Tuple es, .Tuple ts => all es ts
     | e, t => match Inox.Joined.operands e, Inox.Joined.operands t with

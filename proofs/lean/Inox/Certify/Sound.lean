@@ -330,9 +330,11 @@ theorem linkedAt_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : Te
   unfold linkedAt at h
   simp only at h
   have hws := witDiffs_ok (R.addParts (chooseParts R r L0)) r
-    { L0.addParts (chooseParts R r L0) with outer := n, lets := lets } (tys (R.addParts (chooseParts R r L0))) late
-  -- which types of variables these are doesn't matter
+    { L0.addParts (chooseParts R r L0) with outer := n, lets := lets } (tys (R.addParts (chooseParts R r L0)))
+    (comparedLams (R.addParts (chooseParts R r L0)) r (tys (R.addParts (chooseParts R r L0))) late)
+  -- which types of variables these are doesn't matter, nor which lambdas the witnesses compare
   generalize tys (R.addParts (chooseParts R r L0)) = tys at h hws
+  generalize comparedLams (R.addParts (chooseParts R r L0)) r tys late = compared at h hws
   have htot : ByResults.on → R.total = true := fun on => by
     obtain ⟨r1, L1, -, -, h⟩ := withCalls_isSome h
     have ht : InputRead.total (InputRead.addVarsL _ _) = true := rulesArm_total (R := InputRead.addMade _ late) on h
