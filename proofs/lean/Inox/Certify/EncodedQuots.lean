@@ -70,9 +70,12 @@ def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
     qfn := false }
 
 /-- What the checks of the types of constructed values take of the invariants of an encoded input: the
-invariant of the trees gives Booleans. -/
+invariant of the trees, and those of the sorts of data of the input (`cmpSorts`), such as those of the elements of
+its bags, give Booleans. -/
 def encodedInvs (inv : Id) (R : InputRead) : InvDecls :=
-  { fo := [inv], ho := [inv], un := (funs R.program).map (fun | .FunDef f _ _ _ _ _ => f), bools := [inv] }
+  let invs := inv :: (sorts R.program).filterMap fun
+    | .Sort s _ i _ => if cmpSorts R.program true s then i else none
+  { fo := invs, ho := invs, un := (funs R.program).map (fun | .FunDef f _ _ _ _ _ => f), bools := invs }
 
 /-- The check of an encoded input whose quotients meet what the solver assumes (`quotients_of_encoded`). -/
 def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
