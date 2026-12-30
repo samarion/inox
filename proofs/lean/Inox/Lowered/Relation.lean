@@ -10,6 +10,7 @@ public import Inox.FLocal
 public import Inox.Lowered.FuelFree
 public import Inox.Levels
 public import Inox.ArgVals
+public import Inox.HeadEval
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -857,7 +858,7 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
   match e, e' with
   | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || (S.invs c).isNone || S.invHead c) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
   | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
@@ -1398,7 +1399,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .UninterpretedCall f tps es, .Let x a b =>
       unintRefLetArm S (lowersCheck S.base n) (lowersArgs S n Γ) k f tps es (.Let x a b)
     | .ADT c tps es, .ADT c' _ es' =>
-      S.ctorAtB c tps c' && (!S.isPartial || (S.invs c).isNone) &&
+      S.ctorAtB c tps c' && (!S.isPartial || (S.invs c).isNone || S.invHead c) &&
         ((match S.kindsAt c tps with
           | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
           | none => false) ||
@@ -2490,11 +2491,12 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | tupAny {Γ : Id → Option (Expr × LK)} {ks : List LK} {es es' : List Expr}
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true) :
       LowersAt S Θ Γ (.Tuple es) (.Tuple es') .any
-  /-- A construction, of a constructor of a sort without an invariant (`Ctors`). -/
+  /-- A construction, of a constructor of a sort without an invariant (`Ctors`), or under partial functions
+  one whose values all satisfy it. -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : (S.at Θ).CtorAt c tps c')
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true)
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invs c = none ∨ S.invHead c = true) :
       LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') .any
   /-- A test of a constructor that is lowered to one constructor, of any value. -/
   | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors1 c = some c')
@@ -2514,7 +2516,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hk : S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks))
       (htp : boundTys Θ tps = true)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invs c = none ∨ S.invHead c = true) :
       LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
   where the construction has a value: any value, or one of the datatype of the constructor where
@@ -2589,7 +2591,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invs c = none ∨ S.invHead c = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
   is a selection of the field that has it (`LSig.reads`). -/
@@ -2948,6 +2950,78 @@ def CtorOf (c : Id) (fs : List Param) : Program → Prop
   | .Program _ cs ss _ _ _ => ∃ s tps eq, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
       lookup_sort ss s = .Ok (.Sort s tps none eq)
 
+/-- The program has the constructor `c`, of a sort with an invariant that all the values of `c` satisfy, as the
+constructor of its argument decides it (`Inox.Joined.headE`). -/
+def InvHead (c : Id) : Program → Prop
+  | .Program fns cs ss _ _ _ => ∃ s fs s0 tps i eq tparams p Ts T b, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
+      lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) ∧ lookup_fun fns i = .Ok (.FunDef i tparams [p] Ts T b) ∧
+        Inox.Joined.headE [(p, .ctor c)] b = some (.bool true)
+
+/-- Whether `InvHead` holds of a program with the functions `fns`, the constructors `cs` and the sorts `ss`. -/
+def invHeadB (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor c0 s _) => match lookup_sort ss s with
+    | .Ok (.Sort _ _ (some i) _) => match lookup_fun fns i with
+      | .Ok (.FunDef f _ [p] _ _ b) => c0 == c && f == i && match Inox.Joined.headE [(p, .ctor c)] b with
+        | some (.bool true) => true
+        | _ => false
+      | _ => false
+    | _ => false
+  | _ => false
+
+theorem invHeadB_sound {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqm : FunctionEquality} {ft : FunctionTypes} {c : Id} (h : invHeadB fns cs ss c = true) :
+    InvHead c (.Program fns cs ss is eqm ft) := by
+  unfold invHeadB at h
+  split at h
+  swap
+  · cases h
+  next c0 s fs hc =>
+  split at h
+  swap
+  · cases h
+  next s0 tps i eq hs =>
+  split at h
+  swap
+  · cases h
+  next f tparams p Ts T b hf =>
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+  split at h
+  · next hb => exact ⟨s, fs, s0, tps, f, eq, tparams, p, Ts, T, b, hc, hs, hf, hb⟩
+  · cases h
+
+/-- A construction of a constructor whose values all satisfy the invariant of their sort has a value, with
+fuel for the call of the invariant. -/
+theorem InvHead.construct {A : Asm} {G : Graph} {O : Oracle} {P : Program} {c : Id} (h : InvHead c P)
+    (hG : ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq, P = .Program fns cs ss is eqm ft →
+      lookup_ctor cs c = .Ok (.Constructor c0 s fs) → lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → G i = none)
+    (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstructA A G O P fuel env c tps vs = if fuel ≤ 0 then .OutOfFuel else
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+  cases P with
+  | Program fns cs ss is eqm ft =>
+  obtain ⟨s, fs, s0, tps0, i, eq, tparams, p, Ts, T, b, hc, hs, hf, hb⟩ := h
+  have hGi := hG _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hc hs
+  rw [fconstructA]
+  simp only [hc, hs]
+  rw [fcallA]
+  by_cases h0 : fuel ≤ 0
+  · simp [h0]
+  · obtain ⟨_, hv, rfl⟩ := Inox.Joined.headE_ok (A := A) (G := G) (O := O) (P := .Program fns cs ss is eqm ft)
+      (n := fuel - 1) b (Γ := [(p, .ctor c)]) (env := .Env (bind_types tparams tps (env_types env))
+        [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+      (fun y k hk => by
+        rw [List.lookup_cons] at hk
+        split at hk
+        · next hy =>
+          cases hk
+          obtain rfl : y = p := by simpa using hy
+          exact ⟨.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs,
+            by simp [env_vars, lookup_var], _, _, rfl⟩
+        · simp at hk) hb
+    simp [h0, hGi, hf, bind_all, hv]
+
 /-- The names of the fields. -/
 def fieldNames : List Param → List Id
   | [] => []
@@ -2990,6 +3064,8 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm ft c0 s s0 tps eq inv tparams,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
       lookup_sort ss s = .Ok (.Sort s0 tps (some inv) eq) ∧ FunIn inv tparams [p] B Ps
+  /-- the constructors of `S.invHead` are ones whose values all satisfy the invariant of their sort -/
+  invHead : ∀ c, S.invHead c = true → InvHead c Ps := by intros; simp_all
   /-- the function of the invariant of a constructor of `S.invFn` is that of its sort -/
   invFn : ∀ c f, S.invFn c = some f → ∃ fns cs ss is eqm ft c0 s fs s0 tps eq,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧

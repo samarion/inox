@@ -3133,11 +3133,11 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · cases hs
   case adt c c' ks tps tps' es es' hc ha hp hni iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' (ctorAt_val hO hC hTy hc) hni'
+    have hni' : S.invs c = none ∨ S.invHead c = true := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    have hcf := hC.construct_ok (Am := A) (G := Gs) (O := O) hSP (ctorAt_val hO hC hTy hc) hni' (hSrc.inv c)
     simp only [fevalA] at hs
     split at hs
-    · rw [construct_of hcf] at hs; cases hs
+    · exact absurd hs (hcf _ _ _ _).1
     · next hsl =>
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
@@ -3145,11 +3145,11 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · cases hs
   case adtData c c' s ks tps tps' es es' hc hk htp ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' (ctorAt_val hO hC hTy hc) hni'
+    have hni' : S.invs c = none ∨ S.invHead c = true := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    have hcf := hC.construct_ok (Am := A) (G := Gs) (O := O) hSP (ctorAt_val hO hC hTy hc) hni' (hSrc.inv c)
     simp only [fevalA] at hs
     split at hs
-    · rw [construct_of hcf] at hs; cases hs
+    · exact absurd hs (hcf _ _ _ _).1
     · next hsl =>
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
@@ -3331,11 +3331,11 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · cases hs
   case quot c c' g s k0 tps tps' tps0 a a' hq htp hc' ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' hc' hni'
+    have hni' : S.invs c = none ∨ S.invHead c = true := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    have hcf := hC.construct_ok (Am := A) (G := Gs) (O := O) hSP hc' hni' (hSrc.inv c)
     simp only [fevalA] at hs
     split at hs
-    · rw [construct_of hcf] at hs; cases hs
+    · exact absurd hs (hcf _ _ _ _).1
     · next hsl =>
       simp only [feval_listA] at hsl
       split at hsl

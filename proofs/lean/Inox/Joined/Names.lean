@@ -4089,6 +4089,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
+  invHead := invHeadB R.funs R.ctors R.sorts
   invSep := L.quots.isSome
   invFuns f o := match L.nameAt f o with
     | some h => match L.ri.contains h, L.φ.lookup h, R.sigs.lookup f with

@@ -456,7 +456,7 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
-      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
+      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invHead := fun _ h => invHeadB_sound h, invFn := fun c f hf => ?_,
       noEq := sortEq_programWithR _ _ _ _,
       wrapInf := fun _ hs => noCount_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,
