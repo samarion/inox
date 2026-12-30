@@ -21,6 +21,9 @@ public import Inox.Joined.Dispatchers
 public import Inox.Certify.QuotCheck
 public import Inox.QuotientRead
 public import Inox.Certify.SelfsLaws
+public import Inox.Certify.EncodedQuots
+public import Inox.BagInput.EncodedDeclared
+public import Inox.Joined.BuiltsTrivial
 public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
@@ -689,6 +692,53 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
     | .error _ => none
   | .error _ => none
 
+/-- The checks of the quotients of an encoded input `Re` for the arm of quotients (`quotNegWhy`): their laws are
+those of the bags, in `Re` and in the input with the variables of the quantifiers that its constraints negate
+(`encodedQuotsB`), the functions that the constraints reach read no representation (`Inox.Joined.builtsTrivB`), and
+each equality belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
+def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
+  let _ : ByResults := ⟨false, [], []⟩
+  encodedQuotsB L Re && Inox.Joined.builtsTrivB Re &&
+    (!negCheck Re || encodedQuotsB L Re.negated && Inox.Joined.builtsTrivB Re.negated) &&
+    Inox.BagInput.eqCtorsB Re.program
+
+/-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients
+(`quotNegWhy`), where a solution of the input `R0` gives one of `Re` (`Inox.BagInput.varsOf`) and evaluation keeps
+closures admissible in both (`Inox.BagInput.admCheck`), as in `varsWhy`. The steps are read with the classes of the
+constructions of the quotients of `Re` (`quotientRead`), whose laws are those of the bags (`encodedQuotsB`), and the
+solver assumes nothing else of the quotients of `Re`. -/
+def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+  let _ : ByResults := ⟨false, [], []⟩
+  let encoded := encodedInput certificate
+  let checked := quotientRead encoded checked
+  match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
+      (quotientHints encoded checked) with
+  | .ok r =>
+    if !r.trusted.isEmpty then none else
+    (encodedReadings certificate).findSome? fun Re =>
+      let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
+      match Inox.BagInput.varsOf certificate R0 Re with
+      | some (L, C) =>
+        if Inox.BagInput.admCheck L C R0 Re && encodedQuotsOk L Re &&
+            Inox.BagInput.encDeclCheck C R0 Re &&
+            Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) &&
+            (Inox.BagInput.guardsUnused C R0 Re ||
+              Inox.BagInput.queryGuardOk R0 && Inox.Joined.fieldsClassCheck R0.ctors R0.sorts &&
+              Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
+              Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
+              Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
+          (quotNegWhy encoded checked r Re).map fun _ =>
+            "the input has no solution, through the encoding of its bags as quotients"
+        else none
+      | none => none
+  | .error _ => none
+
+/-- `encodedQuotWhy` of the input of the certificate. -/
+def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
+  match readInputKinds certificate with
+  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0
+  | .error _ => none
+
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
 and of the input. The arms of the input alone come first: they need no proof to be read. -/
@@ -697,6 +747,8 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
       quotientWhy certificate checked <|>
+        -- the arm of the bags that the constraints compare: their encoding has quotients
+        (if _inst.on then none else encodedWhy certificate checked) <|>
         (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
     | .error _ => none
 
