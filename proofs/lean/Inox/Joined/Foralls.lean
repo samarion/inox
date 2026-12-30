@@ -9368,6 +9368,25 @@ def Link.withResultApps (L : Link) (R : InputRead) : Link :=
     | _ => none
   { L with ψr := L.ψr ++ ms, wa := L.wa.filter fun p => ms.all (·.2 != p.1) }
 
+/-- The link where the results of the applications of curried function values are applied by a function
+of `Link.wa`, and no longer by `Link.ψr`, where another function of `Link.wa` applies the function
+values of their type: the function of the query takes its place, so that these results and the other
+function values of the type are codes that the same function applies, also where they are arguments. -/
+def Link.withResultCodes (L : Link) (R : InputRead) : Link :=
+  let ms := L.ψr.filterMap fun (x, g) => match L.xTy R x with
+    | some (.FunctionType _ T@(.FunctionType _ _)) =>
+      (L.wa.find? fun p => "lamP$".isPrefixOf p.1 && tyEq 100 p.2 (erase T)).map fun p => (p.1, x, g)
+    | _ => none
+  let gs := ms.map (·.2.2)
+  { L with
+    ψr := L.ψr.filter fun p => !gs.contains p.2
+    wa := L.wa.map fun p => match ms.lookup p.1 with
+      | some (_, g) => (g, p.2)
+      | none => p
+    wr := L.wr.map fun p => match ms.lookup p.2 with
+      | some (_, g) => (p.1, g)
+      | none => p }
+
 /-- The link where the datatypes of the typing symbols that differ from those of `Link.kf` only in the names
 of the variables of the refinements of their type arguments are lowered as these are, along the types
 of their fields: the symbols that guard the parameters of quantifiers have names of their own there. So
@@ -9414,7 +9433,8 @@ uninterpreted functions have the types with refinements (`Link.withUnintTys`) wh
 them. The fields that no
 function applies, and the results of curried function values that it applies only where calls return
 them, have that of their type (`Link.withFieldApps`, `Link.withResultApps`) where the link links with
-it. The types of typing symbols may name the variables of refinements in their own way
+it, and so are the results that are codes as the other function values of their type
+(`Link.withResultCodes`). The types of typing symbols may name the variables of refinements in their own way
 (`Link.withAlphaTys`). The functions that are lemmas (`Link.withLemmas`) are lemmas where the link
 with them links. -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
@@ -9424,7 +9444,9 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
+  let C := L.withResultCodes R
   let X := if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
+    if C.ψr.length != L.ψr.length && !linkCheck R r L && linkCheck R r C then C else
     if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
       ((((((Link.chooseWith certificate checked R r false rich own).withQuantTys R r).withPathTys checked R
         r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r

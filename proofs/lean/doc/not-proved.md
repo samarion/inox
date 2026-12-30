@@ -158,11 +158,15 @@ asked is not proved.
   alike because of what the functions that they call do aren't covered.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
-  tuple or datatype that holds functions. Lets of sets and maps of functions aren't. Where functions are total, a let of a function
+  tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function
   value is linked where the types of the variables say that the value is a total function, as those of the
   application of a variable do, or where it is a lambda whose body always has a value; a conditional between two
   lambdas is neither. Where functions are partial, a lambda inside of another that captures such a let isn't
   linked if the solver lifts it with the expression of the let in the place of its variable.
+- **Lambdas that ask whether a function is in a set.** Where the program compares functions by their values, the
+  membership of a function in a set is a proposition here (`ExtElementOfSet`), which evaluation doesn't decide, so a
+  lambda whose body has a conditional on one, as `x => if (h ∈ s) x else 0`, is stuck. The solver takes it as a function,
+  so an input that compares two such lambdas isn't linked.
 - **Lambdas inside of lambdas, at uninterpreted sorts.** Where the body of a lambda of the program has lambdas
   of its own, it may not call a function, apply an uninterpreted function or select a field whose type mentions
   an uninterpreted sort (`InputRead.opsClosed`). The proof types such a body again under the type bindings

@@ -304,12 +304,13 @@ theorem builtTy_sound (hO : O.Sound) (hTW : O.TypingWF P) {bs E : List Binding} 
 end
 
 /-- Where functions are total, the values of `e` are of the type `T`: the type that the variables of `R` give it
-(`hasTyE`), or that of a lambda whose body always has a value (`namedTyOk`). -/
+(`hasTyE`), a type without function values (`shB`), such as that of a literal, or that of a lambda whose body always has a
+value (`namedTyOk`). -/
 def letLeaf (R : InputRead) (e : Expr) (T : Ty) : Bool :=
   let : ByResults := ⟨false, [], []⟩
   (hasTyE R.funs R.ctors R.sorts (instL (lamGtU R e)) 1000 [] (sideTys R e) (sideKnown R noCond e)
       (sideCtx R e) e).any (ebeq T) && sameClosed [] T T && sideVars R e &&
-    (tcE R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e).isSome ||
+    (tcE R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e).isSome || shB R.program T && sideTy R noCond e T ||
   match e, T with
   | .Lambda ps b, .FunctionType Ts U => namedTyOk R ⟨"", ps, b, Ts, U⟩
   | _, _ => false
@@ -348,7 +349,16 @@ theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
   unfold letLeaf at hd
   extract_lets inst at hd
   rcases Bool.or_eq_true _ _ ▸ hd with hd | hd
-  · simp only [Bool.and_eq_true, Option.any_eq_true] at hd
+  · rcases Bool.or_eq_true _ _ ▸ hd with hd | hd
+    swap
+    · obtain ⟨hs, hty⟩ := Bool.and_eq_true_iff.mp hd
+      obtain ⟨w, m', hw', ht⟩ := side_value hO hRsp hTW h hbs noCond_holds (fun on => by cases on) hty
+      have e1 := Inox.Bridge.val_le hO (le_max_left m m') hv
+      have e2 := Inox.Bridge.val_le hO (le_max_right m m') hw'
+      rw [e1] at e2
+      cases e2
+      exact (has_type_sh_tcv hO hTW hs E v).2 ht.1
+    simp only [Bool.and_eq_true, Option.any_eq_true] at hd
     obtain ⟨⟨⟨⟨T, hT, hTT⟩, hc⟩, hvs⟩, -⟩ := hd
     obtain rfl := ebeq_sound hTT
     obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) e

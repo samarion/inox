@@ -180,10 +180,19 @@ def nextConst (r : TermSteps) : Nat :=
     r.lambdas.map (·.term) ++ r.fresh.map (·.const)).foldl constTerms []
   (cs.filterMap constNumber).foldl max 0 + 1
 
+/-- The conjunction or disjunction `t`, whose last operand may be one that the guards of a definition leave, with the
+operands of that one in its place. -/
+def flatOps : Term → Term
+  | .Apply (.Apply (.UOp .and) (.Apply (.Apply (.UOp .and) a) b)) (.Boolean true) => flatOps (.Apply (.Apply (.UOp .and) a) b)
+  | .Apply (.Apply (.UOp .or) (.Apply (.Apply (.UOp .or) a) b)) (.Boolean false) => flatOps (.Apply (.Apply (.UOp .or) a) b)
+  | .Apply (.Apply (.UOp .and) a) b => .Apply (.Apply (.UOp .and) a) (flatOps b)
+  | .Apply (.Apply (.UOp .or) a) b => .Apply (.Apply (.UOp .or) a) (flatOps b)
+  | t => t
+
 /-- The variables for the lets `lets` (`letsOf`), each with a constant that a step of `r` defines as
-what its expression is lowered to: one that a lambda of the certificate mentions, if there is one. Where the expression
-has lambdas, the definition gives their constants. The link of an input and steps is `choose`, with names of variables of the
-input. -/
+what its expression is lowered to, up to nested conjunctions and disjunctions (`flatOps`): one that a lambda of the
+certificate mentions, if there is one. Where the expression has lambdas, the definition gives their constants. The link of
+an input and steps is `choose`, with names of variables of the input. -/
 def chooseLets (choose : InputRead → TermSteps → List (Id × Id) → Link) (R : InputRead) (r : TermSteps)
     (lets : List (Id × Expr)) : LetNames :=
   let cs := r.lambdas.foldl (fun l e => constTerms l e.term) []
@@ -210,13 +219,14 @@ def chooseLets (choose : InputRead → TermSteps → List (Id × Id) → Link) (
           | _ => (t, ds, new)) (p.2, ds, false)
     let L' := if !new then L' else choose (R'.addMade (letLamConstraints ds.lams)) (withLets r ds) ds.own
     match tcE R.ctors R.sorts (R'.stepGt e) [] (sideCtx R' e) e with
-    | some T => if lowersTo R' r L' e t then
+    | some T => match [t, flatOps t].find? (lowersTo R' r L' e) with
+      | some t =>
         let d : NamedLet := ⟨x, e, erase T, !(shB R'.program (erase T) && foTy R.sorts (foSorts R.ctors R.sorts) (erase T))⟩
         some (R'.nameLet d, { L' with
           ρ := L'.ρ ++ [(x, constId p.1)]
           ψ := L'.ψ ++ if isFunArrow d.T then ((fnTyGraph L'.fg d.T).map (x, ·)).toList else [] },
           { ds with lets := ds.lets ++ [⟨d, p.1, t⟩] })
-      else none
+      | none => none
     | none => none
   (lets.foldl (fun st (x, e) =>
     if st.2.2.lets.any (·.d.x == x) then st else

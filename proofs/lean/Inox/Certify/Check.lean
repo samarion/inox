@@ -512,15 +512,19 @@ def armsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
   (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|>
     Rs.findSome? (letsWhy certificate checked r) <|> Rs.findSome? (namedWhy certificate checked r)
 
-/-- The steps `r` whose query has no equalities of a term other than a constant with itself: the solver has a
-source expression for what a lambda captures, which is such an equality where the certificate defines the constant of it
-as the expression. No constraint of the input is one. -/
+/-- The steps `r` whose query has no equalities of a term other than a constant with itself, up to nested conjunctions and
+disjunctions (`flatOps`): the solver has a source expression for what a lambda captures, which is such an equality where the
+certificate defines the constant of it as the expression. No constraint of the input is one. Those of two terms are facts. -/
 def withoutRefl (r : TermSteps) : TermSteps :=
   let refl : Term → Bool
-    | .Apply (.Apply (.UOp .eq) a) b => a == b && (match a with | .UConst _ _ => false | _ => true)
+    | .Apply (.Apply (.UOp .eq) a) b => a == b && (match a with | .UConst _ _ => false | _ => true) || a != b && flatOps a == flatOps b
+    | _ => false
+  let same : Term → Bool
+    | .Apply (.Apply (.UOp .eq) a) b => a == b
     | _ => false
   { r with base := r.base.filter (!refl ·), query := r.query.filter (!refl ·)
-           expressions := r.expressions - ((r.query.take r.expressions).filter refl).length }
+           expressions := r.expressions - ((r.query.take r.expressions).filter refl).length
+           facts := (r.base.filter fun t => refl t && !same t) ++ r.facts }
 
 theorem withoutRefl_same (r : TermSteps) :
     (withoutRefl r).assums = r.assums ∧ (withoutRefl r).trusted = r.trusted := ⟨rfl, rfl⟩
