@@ -193,11 +193,11 @@ def noneInConsts (cs : List native_String) (t : SmtTerm) : Bool :=
 
 /-- Extracts the Boolean value of a `.Boolean b` literal without splitting all `SmtTerm`
 constructors. -/
-private def asBoolLit : SmtTerm → Option Bool
+def asBoolLit : SmtTerm → Option Bool
   | .Boolean b => some b
   | _ => none
 
-private theorem eq_boolean_of_asBoolLit {t : SmtTerm} {b : Bool} (h : asBoolLit t = some b) :
+theorem eq_boolean_of_asBoolLit {t : SmtTerm} {b : Bool} (h : asBoolLit t = some b) :
     t = .Boolean b := by
   unfold asBoolLit at h
   split at h
@@ -1274,7 +1274,7 @@ theorem eval_assignValStep_fresh {st : Step} {s : native_String} {T : SmtType}
     (ht : mentions s T t = false) :
     __smtx_model_eval (assignValStep st M) t = __smtx_model_eval M t := by
   rcases assignValStep_reinterprets hv M with hEq | ⟨s', T', w, hc', hM⟩
-  · rw [← hEq]
+  · rw [hEq]
   · have hc := (step_const_eq_of_valStepConst hv).1
     rw [hc] at hc'
     cases hc'
@@ -1371,7 +1371,8 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
     rw [eo_to_smt_mkImp, eo_to_smt_mkEq, hc] at hcl
     obtain ⟨hgb, heqb⟩ := typeof_imp_bool hcl
     obtain ⟨hr, hne⟩ := typeof_eq_bool heqb
-    rw [typeof_uconst hne] at hr hne
+    have hT : __smtx_typeof (SmtTerm.UConst s T) = T := typeof_uconst hne
+    rw [hT] at hr hne
     obtain ⟨hvR, hcan⟩ := hty.1 M _ hwf (by rw [hr]; exact hne)
     rw [hr] at hvR
     have hgB := eval_bool hty hwf hgb
@@ -1395,7 +1396,7 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
             .Boolean false := (eval_setConst hs M _ _ hgM).trans hgf
         simp only [__smtx_model_eval, hg']
         obtain ⟨br, hbr⟩ := eval_eq_bool'
-          (__smtx_model_eval (setConst s .Bool M (.Boolean true)) (.UConst s .Bool))
+          (native_model_lookup (setConst s .Bool M (.Boolean true)) s .Bool)
           (__smtx_model_eval (setConst s .Bool M (.Boolean true)) (__eo_to_smt rhs))
         rw [hbr]; cases br <;> rfl
       · have hgT : evalTruth M (__eo_to_smt g) = true := by
@@ -1429,7 +1430,7 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
         subst hcl'
         rw [eo_to_smt_mkImp, eo_to_smt_mkEq, hc]
         exact hdg.2.2
-      · rw [hc, typeof_uconst hne] at hBool
+      · rw [hc, hT] at hBool
         exact absurd hBool hTB
   | defineGuardedR c g rhs =>
     simp only [Step.const] at hc
@@ -1489,22 +1490,23 @@ theorem extend_sat_val_steps (hty : LogosTyping) {Good : SmtModel → Prop} :
     have ⟨hg1, hs1, ho1⟩ := extend_sat_val_step hty hfs (hk st List.mem_cons_self) hgood hsat
     have ⟨hg2, hs2, hos⟩ := extend_sat_val_steps hty hfss
       (fun st' h' => hk st' (List.mem_cons_of_mem _ h')) hg1 hs1
-    refine ⟨hg2, by simpa [List.flatMap_cons, List.append_assoc] using hs2, fun st' h' => ?_⟩
+    refine ⟨hg2, by simpa [assignValSteps, List.flatMap_cons, List.append_assoc] using hs2, fun st' h' => ?_⟩
     rcases List.mem_cons.mp h' with rfl | h'
-    · -- `st.Only` is preserved by all subsequent value steps since its clauses are in `assums ++ st.clauses`.
+    · -- `st'.Only` is preserved by all subsequent value steps since its clauses are in `assums ++ st'.clauses`.
       suffices hpres : ∀ (rest : List Step) (A : List Term) (M0 : SmtModel),
-          ValStepsFresh rest A → (∀ cl ∈ st.clauses, cl ∈ A) → st.Only M0 →
-          st.Only (assignValSteps rest M0) from
-        hpres sts (assums ++ st.clauses) (assignValStep st M) hfss
+          ValStepsFresh rest A → (∀ cl ∈ st'.clauses, cl ∈ A) → st'.Only M0 →
+          st'.Only (assignValSteps rest M0) from
+        hpres sts (assums ++ st'.clauses) (assignValStep st' M) hfss
           (fun cl hcl => List.mem_append_right _ hcl) ho1
       intro rest
       induction rest with
       | nil => intro _ _ _ _ ho; exact ho
       | cons r rs ih =>
-        intro A M0 ⟨⟨sr, Tr, hvr, hur, hfar, _, _⟩, hfrs⟩ hsub ho
-        have hkeepO : st.Only (assignValStep r M0) := by
+        intro A M0 hfr hsub ho
+        obtain ⟨⟨sr, Tr, hvr, hur, hfar, _, _⟩, hfrs⟩ := hfr
+        have hkeepO : st'.Only (assignValStep r M0) := by
           rcases assignValStep_reinterprets hvr M0 with hEq | ⟨s', T', w, hcr, hMr⟩
-          · rw [← hEq]; exact ho
+          · rw [hEq]; exact ho
           · have hcr' := (step_const_eq_of_valStepConst hvr).1
             rw [hcr] at hcr'
             cases hcr'
@@ -1529,7 +1531,7 @@ theorem means_assignValSteps_invar {means : Term → SmtModel → Prop} {c : Ter
   | st :: sts, assums, ⟨⟨s, T, hv, hu, hfa, _, _⟩, hfss⟩, hmk, M => by
     have hstep : means c (assignValStep st M) ↔ means c M := by
       rcases assignValStep_reinterprets hv M with hEq | ⟨s', T', w, hc', hM⟩
-      · rw [← hEq]; exact Iff.rfl
+      · rw [hEq]; exact Iff.rfl
       · have hc := (step_const_eq_of_valStepConst hv).1
         rw [hc] at hc'
         cases hc'
