@@ -59,12 +59,14 @@ def bagElems (N : Inox.Bags.Names) (R : InputRead) : List Ty :=
 
 /-- The declarations of an encoded input: the sorts that are compared (`cmpDecls`), the laws of `treeGet` and of
 the invariant `inv` of the trees, and those of the constructors of nodes and of empty trees, at each type of
-elements of its bags (`bagElems`). -/
+elements of its bags (`bagElems`), and those of the trees of one element where the type of the elements is flat
+(`Inox.BagInput.flatArgB`: its values of its shape are of it) and each equality belongs to one constructor. -/
 def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
   let ts := bagElems N R
   { cmpDecls R.program with
     sigs := ts.flatMap fun t => Bag.sigs N eq inv t (shapeT t)
-    claws := ts.flatMap fun t => (Bag.claws N eq t (shapeT t)).filter fun p => p.1 != N.elem
+    claws := ts.flatMap fun t => (Bag.claws N eq t (shapeT t)).filter fun p =>
+      p.1 != N.elem || Inox.BagInput.flatArgB R.program t && Inox.BagInput.eqCtorsB R.program
     qfn := false }
 
 /-- What the checks of the types of constructed values take of the invariants of an encoded input: the
@@ -353,7 +355,16 @@ theorem assumption_of_encoded :
       · intro xs ys
         exact Bag.node_claw (dc := dc.congruent O R'.program Rep F) T hO hL hR fun hl hr hi => (hRe _ _ _).1 (Bag.node_typed T (hT R'.program) hO hc hI hD
           het hθ hcm hd' hb hd ((hRe _ _ _).2 hl) ((hRe _ _ _).2 hr) hi)
-      · simp at hne
+      · dsimp only at hne
+        simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hne
+        obtain ⟨hfl, hU⟩ := hne
+        have hRC := repsClosed_of_encoded hO hT h0 is hU
+        have hfl' : Inox.BagInput.flatArgB R'.program t = true := by
+          have e : cmpSorts R'.program = cmpSorts R.program := cmpSorts_congr rfl rfl
+          cases t <;> simp only [Inox.BagInput.flatArgB] at hfl ⊢ <;> first | exact hfl | (rw [e]; exact hfl)
+        exact Bag.elem_claw (dc := dc.congruent O R'.program Rep F) T hO hL het hR fun hk _ hi =>
+          (hRe _ _ _).1 (Bag.elem_typed T (hT R'.program) hO hc hI hD het hθ hcm hd' hb hd
+            (Inox.BagInput.flat_typed hO hRC hfl' hk) hi)
       · intro xs ys
         exact Bag.leaf_claw (dc := dc.congruent O R'.program Rep F) T hO hL hR fun hi => (hRe _ _ _).1 (Bag.leaf_typed T (hT R'.program) hO hc hI hD
           het hθ hcm hd' hb hd hi)
