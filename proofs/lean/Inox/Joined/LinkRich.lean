@@ -45,6 +45,10 @@ theorem elKs_eq_all (E : Id → Bool) : ∀ ks : List LK, elKs E ks = ks.all (el
   | [] => rfl
   | k :: ks => by simp only [elKs, List.all_cons, elKs_eq_all E ks]
 
+theorem foKs_eq_all (E : Id → Bool) : ∀ ks : List LK, foKs E ks = ks.all (foK E)
+  | [] => rfl
+  | k :: ks => by simp only [foKs, List.all_cons, foKs_eq_all E ks]
+
 /-- The kinds of the fields of a constructor are those that `fieldsAll` checks. -/
 theorem kinds_all {L : Link} {R : InputRead} {c s : Id} {tps : List Ty} {ks : List LK}
     {chk : LK → Bool} {l : Id → Bool} (hk : (L.sig R).kinds c tps = some (s, ks))
@@ -113,8 +117,12 @@ theorem foCtors_link
   refine ⟨link_kindsFn L R, fun c s tps ks hk hs => ?_⟩
   rcases Bool.or_eq_true_iff.mp hs with h | h
   · exact foKs_mono (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) ((foCtors_plain hS).2 c s tps ks hk h)
-  · exact foKs_mono (fun i h => Bool.or_eq_true_iff.mpr (.inr h))
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact foKs_mono (fun i h => Bool.or_eq_true_iff.mpr (.inr (Bool.or_eq_true_iff.mpr (.inl h))))
       ((link_elKinds L R).fo.2 c s tps ks hk h)
+  · refine foKs_mono (fun i h => Bool.or_eq_true_iff.mpr (.inr (Bool.or_eq_true_iff.mpr (.inr h)))) ?_
+    rw [foKs_eq_all]
+    exact kinds_all hk h (foList_spec h)
 
 theorem kdom_mem {s : Id} {tps : List Ty} (h : L.kdom s tps = true) : (s, tps) ∈ L.kd := by
   simp only [Link.kdom, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
@@ -201,7 +209,7 @@ theorem kindsA_link (h : L.kdOk R = true) :
 
 theorem richAt_spec {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) :
     L.kdom s Us = true ∧ richIn L.μ s Us = true ∧ L.kdOk R = true ∧
-      (L.sig R).eqSorts (L.nmE s Us) = true := by
+      L.foE R (L.nmE s Us) = true := by
   change L.richAt R s Us = true at h
   simp only [Link.richAt, Bool.and_eq_true] at h
   exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.2⟩
@@ -226,7 +234,7 @@ theorem richIn_link (L : Link) (R : InputRead) {fo : Ty → Bool} (hfo : ∀ T, 
   val s Us h hf x hx := by
     have hv := kA_valTy (kindsA_link (richAt_spec h).2.2.1) _ x _ (Nat.lt_succ_self _) hx (kA_rich h)
     exact ⟨hv, foV_of_fo (P := R.program) (InputRead.fo_fo (hfo _ hf)) hv⟩
-  el s Us h := Bool.or_eq_true_iff.mpr (.inr (richAt_spec h).2.2.2)
+  el s Us h := (richAt_spec h).2.2.2
 
 /-- Without datatypes that are lowered along the types of their fields. -/
 theorem richIn_none {cs : List Constructor} {ss : List ADTSort} {fo : Ty → Bool} :

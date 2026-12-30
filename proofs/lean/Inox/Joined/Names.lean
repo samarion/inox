@@ -2708,6 +2708,22 @@ are integers and values of such sorts. -/
 def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
   plainOf R.ctors R.sorts (L.ins R) ((L.instIds R).length + 1) (L.instIds R)
 
+/-- The largest set of datatypes of the input whose fields are of first-order kinds (`foK`) of that set,
+found as `keptList` finds its sets, whether or not some sorts have equalities of their own: the lowering
+keeps their normal forms, though maybe not their equality. -/
+def Link.foList (L : Link) (R : InputRead) : List Id :=
+  let step := fun (l : List Id) => l.filter fun s => L.fieldsAll R (foK (l.contains ·)) (· == s)
+  let l := Nat.iterate step (L.instIds R).length ((L.instIds R).filter fun s => !L.propSort R s)
+  if L.fieldsAll R (foK (l.contains ·)) (l.contains ·) then l else []
+
+theorem foList_spec {L : Link} {R : InputRead} {s : Id} (h : (L.foList R).contains s = true) :
+    L.fieldsAll R (foK ((L.foList R).contains ·)) ((L.foList R).contains ·) = true := by
+  unfold Link.foList at h ⊢
+  dsimp only at h ⊢
+  split at h
+  · next hok => rw [ite_eq_left hok]; exact hok
+  · cases h
+
 /-- `plainSort` holds of the sorts of `plainSorts`. -/
 theorem plainSorts_ok (L : Link) (R : InputRead) :
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true :=
@@ -2825,11 +2841,15 @@ def Link.kdOk (L : Link) (R : InputRead) : Bool :=
           | _, _ => false
     | _ => false
 
+/-- The sorts whose values have a first-order kind: those of `plainSorts`, those whose equality
+the lowering keeps, and those of `foList`. -/
+def Link.foE (L : Link) (R : InputRead) (i : Id) : Bool :=
+  (L.plainSorts R).contains i || ((L.eqList R).contains i || (L.foList R).contains i)
+
 /-- The datatypes of the input, at type arguments, whose values are lowered along the types of their
-fields: their instances are of `rich`, and the lowering keeps their equality. -/
+fields: their instances are of `rich`, and their values have first-order kinds (`foE`). -/
 def Link.richAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
-  L.kdom s tps && richIn L.μ s tps && L.kdOk R && L.rich (L.nmE s tps) &&
-    (L.eqList R).contains (L.nmE s tps)
+  L.kdom s tps && richIn L.μ s tps && L.kdOk R && L.rich (L.nmE s tps) && L.foE R (L.nmE s tps)
 
 /-- The datatypes whose values are elements of the sets and the maps of the variables of the input
 that are read at their kinds: those of `dataKind` without type parameters whose equality the
@@ -3484,11 +3504,6 @@ def Link.fnAt (L : Link) (R : InputRead) (k : LK) (U : Ty) : Bool :=
 /-- The instance `i` is one of `S`, of the datatype `s` at the type arguments `tps`. -/
 def Link.instAt (L : Link) (R : InputRead) (S : List Id) (i s : Id) (tps : List Ty) : Bool :=
   S.contains i && s == L.srt i && Inox.Lowered.tysEqB tps (erase_all (L.instTargs R i))
-
-/-- The sorts whose values have a first-order kind: those of `plainSorts`, and those whose equality
-the lowering keeps. -/
-def Link.foE (L : Link) (R : InputRead) (i : Id) : Bool :=
-  (L.plainSorts R).contains i || (L.eqList R).contains i
 
 /-- The instances of sorts whose values are of one class where they are lowered to equal values (`ck`). -/
 def Link.classSorts (L : Link) (R : InputRead) : List Id :=
