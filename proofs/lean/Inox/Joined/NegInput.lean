@@ -313,7 +313,7 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
     (selfs_refl hO hTW hS (fun x hx T hT => by
       obtain ⟨T', hT', h, -⟩ := R.selfs_spec hx
       cases hT.symm.trans hT'
-      exact h) (hA hHQ).quots) hsol
+      exact h) (hA hHQ).quots.choose_spec.2) hsol
   have : KeepsAdmitted O ({ R with query := R.final, simps := [] } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.final, simps := [] } :=
     ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
