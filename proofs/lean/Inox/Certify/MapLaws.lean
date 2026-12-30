@@ -1061,10 +1061,6 @@ theorem map_diff_law {a b : SmtTerm} {A B : SmtType}
       rw [__smtx_model_eval.eq_def]
       simp only [h1, __smtx_model_eval_select, __smtx_map_select]
     rwa [ev1] at ht1
-  have heq_d : __smtx_model_eval M (.map_diff a b) = native_eval_map_diff M m1 m2 := by
-    rw [__smtx_model_eval.eq_def]
-    simp only [h1, h2]
-    rfl
   have heL : __smtx_model_eval M (.eq (.select a (.map_diff a b)) (.select b (.map_diff a b))) =
       .Boolean (native_veq (__smtx_map_lookup m1 (__smtx_model_eval M (.map_diff a b)))
         (__smtx_map_lookup m2 (__smtx_model_eval M (.map_diff a b)))) := by
@@ -1093,8 +1089,12 @@ theorem map_diff_law {a b : SmtTerm} {A B : SmtType}
   by_contra hne
   have hNe : __smtx_model_eval_eq (.Map m1) (.Map m2) = .Boolean false := by
     simpa [__smtx_model_eval_eq, native_veq] using hne
-  have hf := map_diff_selects_of_ext hw.2.2.2 t1 t2 c1 c2 hBR hD hNe
-  rw [← heq_d] at hf
+  have hf : __smtx_model_eval_eq
+      (__smtx_map_lookup m1 (__smtx_model_eval M (.map_diff a b)))
+      (__smtx_map_lookup m2 (__smtx_model_eval M (.map_diff a b))) = .Boolean false := by
+    have := map_diff_selects_of_ext hw.2.2.2 t1 t2 c1 c2 hBR hD hNe
+    simp only [__smtx_model_eval, h1, h2, __smtx_map_diff]
+    exact this
   rw [eval_eq_veq_left (by rw [hsel1Ty]; exact hBR), h] at hf
   cases hf
 
