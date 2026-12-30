@@ -686,11 +686,11 @@ theorem ek_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss 
   | .MapType A B, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw _ =>
+    next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     refine (vk_own hr).mpr ?_
     simp only [lowC, Own.VK]
-    refine ⟨LowKeys.keyTag A, ?_⟩
+    refine ⟨LowKeys.keyTag A, (mapLooks_none (tabAt_countless (by simpa using hc) _)).mpr ?_⟩
     exact lookRel_map (let ⟨_, hdE, hE'⟩ := hE; Own.vk_keepsD hK hE' (ekOf_foK hdE hk))
       (fun a b hm => ⟨ek_foV hD hE hk (hes a b hm).1,
         (vk_own hr).mp (ek_vk hr hD hE hK hk (hes a b hm).1),

@@ -77,7 +77,8 @@ that the stored key type is lowered to. -/
 theorem vk_mmap_plain (hr : C.Plain) {A0 B0 : Option Ty} {k w : LK} {A B A' B' : Ty}
     {xs ys : List MapEntry} {d e : Value} :
     VK K C (.mmap A0 B0 k w) (.MapV A B xs d) (.MapV A' B' ys e) CT ↔
-      K.KeyTag A0 A' ∧ LookRel (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) xs d ys e := by
+      K.KeyTag A0 A' ∧
+        MapLooks (fun x y => VK K C k x y CT) (fun x y => VK K C w x y CT) A0 k xs d ys e := by
   simp only [vk_own hr, Own.VK]
 
 mutual

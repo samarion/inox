@@ -170,6 +170,7 @@ form. -/
 theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {ss : List ADTSort}
     {K : CMap} {C : Codes} {CT CT' : DCodes} {E F : Ty} (hE : primKeyTy E = true)
     (hF : primElTy F = true) {p q : PK} (hp : p.ty = erase E) {A0 B0 : Option Ty}
+    (ht : Lowered.tabAt A0 p.lk = none)
     {A B A' B' : Ty} {xs ys : List MapEntry} {d e u' v' : Value}
     (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → OfTy cs ss E a ∧ OfTy cs ss F b)
     (hy : ∀ a b, MapEntry.MapEntry a b ∈ ys → OfTy cs ss E a ∧ OfTy cs ss F b)
@@ -183,10 +184,10 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
     cases v' <;> simp only [VK] at h2; exact ⟨_, _, _, _, rfl⟩
   replace h1 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
     (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hx a b hm).1).2.1,
-      (primEl_val hF (hx a b hm).2).2.1⟩) (primEl_val hF hd).2.1 h1
+      (primEl_val hF (hx a b hm).2).2.1⟩) (primEl_val hF hd).2.1 ht h1
   replace h2 := lookRel_of_prims (PK.lk_primLike p) (PK.lk_primLike q)
     (fun a b hm => ⟨(primEl_val (primKeyTy_spec hE).1 (hy a b hm).1).2.1,
-      (primEl_val hF (hy a b hm).2).2.1⟩) (primEl_val hF he).2.1 h2
+      (primEl_val hF (hy a b hm).2).2.1⟩) (primEl_val hF he).2.1 ht h2
   simp only [trV, SmtValue.Map.injEq] at h
   have hE' := (primKeyTy_spec hE).1
   have hpE : ∀ {a : Value}, OfTy cs ss E a → p.ofV a := by
@@ -498,7 +499,7 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {gt : Expr → List (Callee 
     cases hu with
     | map hk hw hd => cases hv with
       | map hk' hw' hd' =>
-      exact map_trV_canonD hD hT.1.1 hT.2 hpt (fun a b hm => ⟨hk a b hm, hw a b hm⟩)
+      exact map_trV_canonD hD hT.1.1 hT.2 hpt (Lowered.tabAt_countless (by simpa using hT.1.2) _) (fun a b hm => ⟨hk a b hm, hw a b hm⟩)
         (fun a b hm => ⟨hk' a b hm, hw' a b hm⟩) hd hd' h1 h2 h
   | .IntegerType, h, _, _, _, _, _, _, _, _, _ | .BooleanType, h, _, _, _, _, _, _, _, _, _
   | .UnitType, h, _, _, _, _, _, _, _, _, _ | .CharType, h, _, _, _, _, _, _, _, _, _
