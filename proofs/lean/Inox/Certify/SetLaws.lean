@@ -35,11 +35,11 @@ namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Joined
 
-private def dedupByAux {α : Type} (eq : α → α → Bool) : List α → List α → List α
+def dedupByAux {α : Type} (eq : α → α → Bool) : List α → List α → List α
   | [], acc => acc.reverse
   | x :: xs, acc => dedupByAux eq xs (if acc.any (eq x) then acc else x :: acc)
 
-private theorem mem_dedupByAux {α : Type} (eq : α → α → Bool) :
+theorem mem_dedupByAux {α : Type} (eq : α → α → Bool) :
     ∀ {xs acc : List α} {x : α}, x ∈ dedupByAux eq xs acc → x ∈ xs ∨ x ∈ acc
   | [], acc, _, h => .inr (List.mem_reverse.mp h)
   | y :: ys, acc, x, h => by
@@ -98,7 +98,7 @@ def termEqs (ts : List SmtTerm) : List (SmtTerm × SmtTerm) :=
 /-- The laws of the sets of the terms `ts`, for the elements that these name. -/
 def setLawsAt (ts : List SmtTerm) : List SmtTerm :=
   let ps := setPairs ts
-  let xs := (setElems ts ++ ps.map fun p => .map_diff p.1 p.2.1).eraseDups
+  let xs := (setElems ts ++ ps.map fun p => SmtTerm.map_diff p.1 p.2.1).eraseDups
   let eqs := termEqs ts
   ts.filterMap (fun
     | .set_subset a b => some (.eq (.set_subset a b) (.eq (.set_inter a b) a))
@@ -236,6 +236,7 @@ theorem members_law {a b x : SmtTerm} {T : SmtType} (ha : __smtx_typeof a = .Set
   · rw [of_decide_eq_true h, hb2] at hb1
     simpa using hb1.symm
 
+omit hty hw in
 theorem eval_eq_veq_left {a b : SmtValue} (h : __smtx_typeof_value a ≠ .RegLan) :
     __smtx_model_eval_eq a b = .Boolean (native_veq a b) := by
   unfold __smtx_model_eval_eq

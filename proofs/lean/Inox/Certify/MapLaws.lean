@@ -277,7 +277,7 @@ theorem defSort_default : ∀ {T : SmtType}, defSort T = true →
   | .Real, _ => by simp [__smtx_type_default, __smtx_typeof_value, __smtx_value_canonical]
   | .BitVec w, _ => by
     refine ⟨?_, fun _ _ => ?_⟩
-    · simp [__smtx_type_default, __smtx_typeof_value, native_ite, native_and, native_zleq,
+    · simp [__smtx_type_default, __smtx_typeof_value, native_ite, SmtEval.native_and, native_zleq,
         native_zeq, native_mod_total, native_nat_to_int, native_int_to_nat]
     · simp [__smtx_type_default, __smtx_value_canonical, native_ite, native_zleq, native_zeq,
         native_mod_total, native_nat_to_int]
@@ -351,8 +351,7 @@ theorem twoOrUnitOk_defSort : ∀ {T : SmtType}, twoOrUnitOk T = true → defSor
   | .Map _ B, h => by
     simp only [twoOrUnitOk, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with hU | ⟨_, hB⟩
-    · clear hU
-      induction B with
+    · induction B with
       | BitVec w => rfl
       | Map _ B' ih => exact ih (by simpa [unitSort] using hU)
       | _ => simp [unitSort] at hU
@@ -893,6 +892,7 @@ theorem eval_mapBase_default {A B : SmtType} (t : SmtTerm) :
     intro mt mb _ hmt hmb
     exact congrArg __smtx_map_get_default (SmtValue.Map.inj (hmt.symm.trans hmb))
 
+omit hty hw in
 theorem eval_select_store {m k1 k2 v : SmtTerm} {mv : SmtMap}
     (hm : __smtx_model_eval M m = .Map mv) :
     __smtx_model_eval M (.select (.store m k1 v) k2) =
@@ -1147,7 +1147,7 @@ def mapLawsAt (ts : List SmtTerm) : List SmtTerm :=
   let stores := mapStores ts
   let sels := mapSelects ts
   let eqs := termEqs ts
-  let ks := (setElems ts ++ ps.map fun p => .map_diff p.1 p.2.1).eraseDups
+  let ks := (setElems ts ++ ps.map fun p => SmtTerm.map_diff p.1 p.2.1).eraseDups
   let ds := ps.filterMap fun (a, b, A, _) =>
     let d := SmtTerm.map_diff a b
     if __smtx_typeof d = A then some (a, b, d, A) else none
@@ -1176,7 +1176,7 @@ def mapLawsAt (ts : List SmtTerm) : List SmtTerm :=
         [.imp (.eq u v) (.eq (.select m u) (.select m v))] else [])) ++
   ps.flatMap fun (a, b, A, _) =>
     let d := SmtTerm.map_diff a b
-    (if __smtx_typeof d = A && (mapBase a == mapBase b || keyExtOk A) then
+    (if decide (__smtx_typeof d = A) && (mapBase a == mapBase b || keyExtOk A) then
       [.imp (.eq (.select a d) (.select b d)) (.eq a b)]
      else []) ++
     (ks.filter fun k => decide (__smtx_typeof k = A)).map fun k =>
