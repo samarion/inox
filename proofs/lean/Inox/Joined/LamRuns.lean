@@ -555,7 +555,7 @@ theorem runs_of_answer [ByResults] (hFP : FnParamsTy) {O : Oracle} (hO : O.Sound
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) (hcs : Inox.Subst.ConstsOk G cs vars)
     (hEt : EnvTy D q.ctx (.Env tys vars))
-    (hbody : HasTy D S (xs0 ++ q.ctx) (Inox.Bridge.bodyOf q.eq) (sigOf q.eq).ret)
+    (hbody : Inox.Bridge.HasTy D S (xs0 ++ q.ctx) (Inox.Bridge.bodyOf q.eq) (sigOf q.eq).ret)
     {ws : List Value} (hws : List.Forall₂ (fun u p => HasV D u p.2) ws xs0) {a : Value}
     {gg : List Value → Result Value} (hgg : G h = some gg) (hans : gg (.IntV i :: ws) = .Ok a)
     (haT : HasV D a (sigOf q.eq).ret) :

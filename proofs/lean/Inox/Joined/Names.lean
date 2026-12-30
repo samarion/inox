@@ -2331,7 +2331,7 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
 refinements (`fnTyGraph`): where the functions of `cg` are total, one of a type that gives their
 termination (`totalFnTy`), unless `cg` says that they needn't terminate. -/
 def witGraph (cg : List (Ty × Id × Bool)) (T : Ty) : Option Id :=
-  (cg.find? fun p => Inox.Lowered.tyEq 100 p.1 (erase T) && (!p.2.2 || totalFnTy T)).map (·.2.1)
+  (cg.find? fun p => Inox.Lowered.tyEq 100 p.1 (erase T) && (!p.2.2 || totalFnTy (fun _ => false) T)).map (·.2.1)
 
 /-- The functions of `wa`, and then those of `ψ` that are no graphs of typed function variables, at
 the types without refinements of the function values that they apply (`witGraph`), with whether
@@ -2352,7 +2352,7 @@ where functions are total (`totalFnTy`), unless they needn't terminate (`InputRe
 theorem witGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : witGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
-      (R.loose T = false → R.total = true → totalFnTy T = true) := by
+      (R.loose T = false → R.total = true → totalFnTy (fun _ => false) T = true) := by
   unfold witGraph at hf
   obtain ⟨⟨T0, h0, t⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
@@ -2802,7 +2802,7 @@ def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
         | some (_, k, U) =>
           if (k matches .any | .code _) &&
-              tyEq 100 U (if !R.total || totalFnTy T then erase T else T) then some t else none
+              tyEq 100 U (if !R.total || totalFnTy R.detTy T then erase T else T) then some t else none
         | none => none
     else none
   | none => none

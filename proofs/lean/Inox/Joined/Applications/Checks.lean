@@ -1415,7 +1415,7 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     · next hfn =>
       obtain ⟨⟨t1, k1, T1⟩, -, he⟩ := List.exists_of_findSome?_eq_some ht
       simp only at he
-      generalize hV : (if (!R.total || totalFnTy T) = true then erase T else T) = V at he
+      generalize hV : (if (!R.total || totalFnTy R.detTy T) = true then erase T else T) = V at he
       split at he
       · next t0 U hf =>
         obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp he

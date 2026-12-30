@@ -8037,6 +8037,22 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | none => false) ||
   setTypingAsm R L Γs a
 
+/-- `typedAsm`, given how the link lowers the variables of the input (`Link.ctx`). -/
+def typedAsmGiven (Γ : Id → Option (Expr × LK)) (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Bool :=
+  (match a with
+    | .FunctionInvocation g [] [.Variable q] =>
+      (L.typedVars R).contains (q, g) || fnTypedAsm R L g q || refTypedAsm R L g q
+    | _ => false) ||
+  (match a with
+    | .FunctionInvocation g [] [e] =>
+      pathTypedAsm R L g e || witTypedAsm R L g e || depTypedAsm R L g e
+    | _ => false) ||
+  (R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => closedIn 100 [] (R.tyOf x T) &&
+      unfTypingOk R L (fun _ => false) Γ L.parts 40 (.Variable x) (R.tyOf x T) none a
+    | none => false) ||
+  setTypingAsm R L Γs a
+
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold, those of
 `hd`, within `n` of them: an assumption that holds, or the conjunction of one with
 another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
@@ -8073,7 +8089,7 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
 /-- `guardOk`, given what it reads of the certificate and of the link whatever the condition `g'` is. -/
 def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (M : List (Id × List Ty × Id))
     (Hs Xs : List Expr) (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
-  typedAsm R L Γt g' ||
+  typedAsmGiven Γ R L Γt g' ||
   Hs.any (fun e =>
     holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs
       (L.wits R) L.ω Xs 1000 e (lamSub L g')) ||
@@ -9411,7 +9427,7 @@ interpretation is of the type with them only (`Link.utypOf`). -/
 def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
   if !R.total then L else
   let Ts := L.ψ.filterMap fun (f, _) =>
-    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy T
+    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy R.detTy T
   { L with tys := L.tys.map fun (g, k, T) =>
       (g, k, if k matches .any | .code _ then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
 

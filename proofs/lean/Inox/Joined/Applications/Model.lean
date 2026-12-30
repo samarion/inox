@@ -609,7 +609,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       fun hlo E => by
         rw [he]
         exact has_type_erase_fn hO hTW hs (fun h => totalFnTy_shape hs
-          (hP ((loose_erase he).symm.trans hlo) h)) ht E
+          (totalFnTy_mono (D' := R.detTy) (fun _ h => by cases h)
+            (hP ((loose_erase he).symm.trans hlo) h))) ht E
   -- the typing functions of the link
   have htyp' := htyp
   simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]
@@ -1936,7 +1937,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (p.1.app = false ∧ p.1.fail = false ∧
           appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
           (splitRefs p.2).1 = [] ∧
-          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
+          Inox.Bridge.HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
           safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true) ∨
           AnswersNS (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (dataOf r) p.1 := by
       intro p hp hs

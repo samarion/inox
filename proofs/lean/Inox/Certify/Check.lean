@@ -161,10 +161,32 @@ of the instances of datatypes with type parameters. -/
 def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
 /-- The input `R0` with the kinds of the other readings, where they are read. -/
-def kindInputs (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
+def kindInputsAll (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
   kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
     | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
     | .error _ => none
+
+/-- The kinds of functions that `a` and `b` list are the same. -/
+def sigsEqB (a b : List (Id × List Inox.Lowered.LK × Inox.Lowered.LK)) : Bool :=
+  a.length == b.length && (a.zip b).all fun ((f, ks, k), (g, ks', k')) => f == g && Inox.Lowered.LK.eqBs ks ks' && k.eqB k'
+
+/-- `kindInputsAll`, without the second of two inputs whose functions have the same kinds: no check tells the two
+apart, and each costs as much time. -/
+def kindInputs (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
+  match kindInputsAll R0 sigsAt with
+  | [R, R'] => if sigsEqB R.sigs R'.sigs then [R] else [R, R']
+  | Rs => Rs
+
+theorem kindInputs_all {R0 R : InputRead} {sigsAt : SigsAt} (h : R ∈ kindInputs R0 sigsAt) :
+    R ∈ kindInputsAll R0 sigsAt := by
+  unfold kindInputs at h
+  split at h
+  · next hk =>
+    rw [hk]
+    split at h
+    · exact List.mem_cons.mpr (.inl (List.mem_singleton.mp h))
+    · exact h
+  · exact h
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
@@ -676,6 +698,8 @@ def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R
   let _ : ByResults := ⟨false, [], []⟩
   if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
 
+read_once quotNegWhy
+
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the
 certificate is read with the classes of the constructions of quotients (`quotientRead`), and with its
 tuples. -/
@@ -777,9 +801,10 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
       quotientWhy certificate checked <|>
-        -- the arm of the bags that the constraints compare: their encoding has quotients
-        (if _inst.on then none else encodedWhy certificate checked) <|>
-        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+        ((hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h) <|>
+        -- the arm of the bags that the constraints compare, whose encoding has quotients: it reads the
+        -- script again, with the hints of these
+        if _inst.on then none else encodedWhy certificate checked
     | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
