@@ -697,6 +697,8 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
       fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => let r := r.answering Q.ans
+      -- the link of the steps with their functions that never get stuck marked, first, to give up early
+      if !quotLinked R (markSafe R r L) L Q es then none else
       -- (every construction of the other quotients has a class, which `builtX` reads without these)
       arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es)
         "the input has no solution, where the equivalences of its quotients are congruences"

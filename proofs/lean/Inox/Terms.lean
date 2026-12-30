@@ -4482,8 +4482,8 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .set_subset x y => mixHash (mixHash 31 (smtHashD n x)) (smtHashD n y)
   | _ + 1, t => hash t.ctorIdx
 
-/-- `smtHashD`, of the top 8 levels, which tell most terms apart. -/
-def smtHash (t : SmtTerm) : UInt64 := smtHashD 8 t
+/-- `smtHashD`, of the top 5 levels, which tell most terms apart, and which are few enough to read. -/
+def smtHash (t : SmtTerm) : UInt64 := smtHashD 5 t
 
 instance : Hashable SmtTerm := ⟨smtHash⟩
 

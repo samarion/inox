@@ -1727,6 +1727,28 @@ def appCallIn (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (c : Smt
   S.any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty) &&
     decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
 
+/-- `appCallIn`, which reads the call once for all signatures, and the type of a signature only where the name
+is the one of the call. -/
+def appCallInOnce (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (c : SmtTerm) : Bool :=
+  match smtHead c with
+  | .UConst n T =>
+    let k := (smtArgs c).length
+    S.any fun s => k == s.params.length && (n == nm s.name && decide (T = (s.toDef D).ty)) &&
+      (s.app || ((L.sig R).apps s.name).isSome)
+  | _ => false
+
+@[csimp] theorem appCallIn_eq_once : @appCallIn = @appCallInOnce := by
+  funext R L D S c
+  unfold appCallIn appCallInOnce
+  split
+  · next n T h =>
+    refine congrArg S.any (funext fun s => ?_)
+    rw [h, Bool.eq_iff_iff]
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, SmtTerm.UConst.injEq]
+    tauto
+  · next h =>
+    exact List.any_eq_false.mpr fun s _ => by simp [show smtHead c ≠ _ from fun e => h _ _ e]
+
 /-- The call `c` is one of a function of the query that applies function values, to all its
 arguments. -/
 def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
