@@ -325,10 +325,14 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         appCheck_spec (appCheckL_res (hψ _ (List.mem_of_find?_eq_some hf)) hrc)
       rw [hx] at hxc
       cases hxc
-      have hsig' := hsig.resolve_right fun h => by
-        rw [hrc] at h; exact absurd h.2.1 (by simp)
-      obtain ⟨s, -, -, -, hUc, -⟩ := hsig'
-      obtain ⟨-, ⟨Ts1, U1, rfl⟩, hnf, hgT0⟩ := hUc g0 hrc
+      obtain ⟨⟨Ts1, U1, rfl⟩, hnf, hgT0⟩ : (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧
+          fnRes L.fg U = none ∧ L.appTy R g0 = some U := by
+        rcases hsig with ⟨s, -, -, -, hUc, -⟩ | ⟨-, T', hr⟩
+        · exact (hUc g0 hrc).2
+        · rcases resTo_spec hr with ⟨h0, -⟩ | ⟨g1, Ts1, U1, hc, hU1, -, hf1, ha⟩
+          · rw [hrc] at h0; cases h0
+          · rw [hrc] at hc; cases hc
+            exact ⟨⟨Ts1, U1, hU1⟩, hf1, ha⟩
       exact clsC Ts Ts1 U1 g0 rfl hrc hgT0 hnf hS hTs
         (mem_resGs.mpr (.inl (List.mem_map.mpr ⟨_, List.mem_of_find?_eq_some hf, rfl⟩)))
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc1, hS, -, -, -, -, s0, -, -, hU, -⟩ :=

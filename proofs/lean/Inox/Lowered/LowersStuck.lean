@@ -3712,6 +3712,37 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega),
         tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
     · cases hs
+  case uconst f c g k0 tps θ tpc hu ht hte hg =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hsC := (Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) _ env).stuck hs
+    have hu' : unintEvalAt Gs O Ps fuel f θ [] = .Stuck := by
+      rw [← feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte])
+          (by simp only [feval_listA])]
+      exact hsC
+    obtain ⟨gc, hgc, -, hst, -⟩ := hSrc.uconst f θ c g k0 hu hg
+    refine ⟨1, fun f' hf' => ?_⟩
+    simp only [peelK, peel, fevalA, feval_listA]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+    exact hst fuel hu'
+  case uconstRef f c g r xs k0 tps θ tpc pred p' m m2 hu ht hte hg hr hpq hp hstr =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hsC := (Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) _ env).stuck hs
+    have hu' : unintEvalAt Gs O Ps fuel f θ [] = .Stuck := by
+      rw [← feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte])
+          (by simp only [feval_listA])]
+      exact hsC
+    obtain ⟨gc, hgc, -, hst, -⟩ := hSrc.uconst f θ c g k0 hu hg
+    refine ⟨1, fun f' hf' => ?_⟩
+    have hcs : feval G O P f' env' (.FunctionInvocation c tpc []) = .Stuck := by
+      simp only [fevalA, feval_listA]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+      exact hst fuel hu'
+    have hps := strict_stuck (T := S.kinds) (Cd := Cd) (Γ := fun _ => none) (ni := fun _ _ => false) hO
+      (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h) hcs _ p'
+      (hstr (by simp [LSig.at, hSP]))
+    simp only [peelK, peel, fevalA, feval_boolA, hps]
+  case uconstRefProp f c g r xs k0 tps θ tpc pred p' m hu ht hte hg hr hpq hp hnp =>
+    exact absurd hnp (by simp [LSig.at, hSP])
   case fpCmp c e s g tps a a' b b' hg ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [fevalA_cmp] at hs
