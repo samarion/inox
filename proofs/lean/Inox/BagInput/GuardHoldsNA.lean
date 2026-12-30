@@ -4,6 +4,7 @@ module
 public import Inox.BagInput.GuardedAnswers
 public import Inox.BagInput.GuardedSteps
 public import Inox.BagInput.AdmittedOfCollsNA
+public import Inox.BagInput.GuardedCaptured
 import all Inox.Semantics
 
 @[expose] public section
@@ -191,12 +192,13 @@ theorem hq_guarded_steps {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inp
     ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
       ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
         ∃ n, ftruth noGraph O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n (.Env [] bs) q = .Ok true := by
-  obtain ⟨hfna, -⟩ := queryGuardOk_plain hqk
+  have hfna := queryGuardOk_noAsm hqk
   have hB := bodiesTyped_na hO.toSoundRest hid hit hL hIP
   have hAQ : ∀ f us ps pts r c, Interpretation.Interpretation f us ps pts r c ∈ is → AsmsOk (fun _ => False) c :=
     fun _ _ _ _ _ c hi => asmsOk_of_pure _ c (Nat.lt_succ_self _) (hIP _ _ _ _ _ _ hi).1
   have hGd := guardHolds_collsNA (C := C) (Re := Re) hO hTA hfna hsne hid hit hL hIP hU htot
   exact hq_guarded_na hO hTA hqk hsne hid hit hL hIP hU hTWF
+    (collsNA_of_admitted_input hO.toSoundRest rfl rfl hL hsne)
     (fun qa qa' n hb => interpsAgreeAt_guard (Pu := standInNil R0) hB hAQ hGd qa qa' n hb)
     (fun qa qa' n hb => interpsAgreeAt_guard_back (Pu := standInNil R0) hO hB hAQ hGd qa qa' n hb) hpa
 
