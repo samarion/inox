@@ -44,7 +44,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 |---|---|---|
 | Uninterpreted functions without parameters in definitions; steps of the simplification in bodies of predicates | `uninterpreted-constants-in-bodies` | Merged on `proof-gaps`, its authors still to confirm that it is complete |
 | Quantifiers over disjunctions of propositions | `quantified-disjunctions-main` | Paused: other branches work on the same topic |
-| Arguments at which two function values differ | `function-value-witnesses` | Compiling |
+| Arguments at which two function values differ | `function-value-witnesses` | Merged on `proof-gaps` |
 | Inputs with bags and quotients: more encoded inputs accepted, invariants that are always true, comparisons of such bags | `encoded-input-results`, and an arm on the encoded input | The comparison of bags (`quotient-arm-encoded`) is merged on `proof-gaps`; the rest is being completed for a later batch |
 | The rules that introduce symbols are accepted, a faster search, the marks of lambdas that the solver makes | `introducing-steps-accepted`, `compute-types-once`, `quotient-made-lambda-marks-main` | Merged on `proof-gaps` |
 | Normal forms of maps with finitely many keys | | Paused: other branches work on the same topic |

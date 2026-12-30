@@ -242,12 +242,12 @@ theorem declared : decls.Laws prog O (RepP hO hT) := by
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs | hs
     · exact Sets.sigs_law sets hO (laws hO hT) (rep_set hO hT) rfl s hs
-    · exact Bag.sigs_law bags hO (laws hO hT) (rep_bag hO hT) rfl s hs
+    · exact Bag.sigs_law bags hO (laws hO hT) rfl (rep_bag hO hT) s hs
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> cases hl
   · rcases List.mem_append.1 hp with hp | hp
     · exact Sets.claws_law sets hO (laws hO hT) (rep_set hO hT) rfl p hp
-    · exact Bag.claws_law bags hO (laws hO hT) (rep_bag hO hT) rfl p hp
+    · exact Bag.claws_law bags hO (laws hO hT) rfl (rep_bag hO hT) p hp
 
 /-- What the solver assumes holds of the program and the constraints, whichever closures the oracle
 admits, since these apply no function value. -/
