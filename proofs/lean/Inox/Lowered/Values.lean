@@ -492,6 +492,81 @@ theorem construct_of {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {c : Id} 
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
   simp [fconstructA, hc, hs]
 
+/-- The body of an invariant whose value on a value of `c` the constructor decides (`invVal`) has it,
+where `p` is such a value. -/
+theorem feval_invVal {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {f : Int} {env : Env}
+    {c p : Id} {tps : List Ty} {vs : List Value}
+    (hp : lookup_var (env_vars env) p = .Ok (.ADTV c tps vs)) :
+    ∀ (n : Nat) (e : Expr) (b : Bool), invVal c p n e = some b → fevalA Am G O Q f env e = .Ok (.BoolV b)
+  | 0, _, _, h => by simp [invVal] at h
+  | n + 1, e, b, h => by
+    have ih := feval_invVal (Am := Am) (G := G) (O := O) (Q := Q) (f := f) hp n
+    unfold invVal at h
+    split at h
+    · cases h; simp [fevalA]
+    · next a =>
+      obtain ⟨b', h1, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [fevalA, feval_boolA, ih a b' h1]
+    · next q d =>
+      by_cases hq : q = p
+      · subst hq
+        simp only [ite_true, Option.some.injEq] at h
+        subst h
+        simp [fevalA, hp]
+      · simp [hq] at h
+    · cases h; simp [fevalA, feval_andA]
+    · next a rest =>
+      split at h
+      · next ha =>
+        have e1 := ih a true ha
+        have e2 := ih (.And rest) b h
+        simp only [fevalA] at e2 ⊢
+        rw [feval_andA, feval_boolA, e1]
+        simpa using e2
+      · next ha =>
+        cases h
+        rw [fevalA, feval_andA, feval_boolA, ih a false ha]
+        simp
+      · cases h
+    · cases h; simp [fevalA, feval_orA]
+    · next a rest =>
+      split at h
+      · next ha =>
+        cases h
+        rw [fevalA, feval_orA, feval_boolA, ih a true ha]
+        simp
+      · next ha =>
+        have e2 := ih (.Or rest) b h
+        simp only [fevalA] at e2 ⊢
+        rw [feval_orA, feval_boolA, ih a false ha]
+        simpa using e2
+      · cases h
+    · cases h
+
+/-- A construction of a constructor whose invariant holds of all its values (`LSig.invTrue`) has its
+value in the input, with some fuel, where the graph answers no call. -/
+theorem Ctors.construct_invTrue {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) {c : Id}
+    (h : S.invTrue c = true) {Am : Asm} {G : Graph} {O : Oracle} (hG : ∀ g, G g = none) {fuel : Int}
+    (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstructA Am G O Ps fuel env c tps vs =
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+  unfold LSig.invTrue at h
+  split at h
+  · next p fs B hv =>
+    obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tps0, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
+      hC.inv c p fs B hv
+    subst hPs
+    rw [fconstructA]
+    simp only [hcs, hss]
+    rw [fcall_fun (hG inv) hfun hf tps (env_types env)
+      (bs := [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+      (by simp [bind_all])]
+    rw [feval_invVal (c := c) (p := p) (tps := erase_all (O.resolve_all (env_types env) tps)) (vs := vs)
+      (env := Env.Env (bind_types tparams tps (env_types env))
+        [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+      (by simp [env_vars, lookup_var]) 1000 B true (by simpa using h)]
+  · cases h
+
 /-- Under partial functions, the constructions of the constructors that `nofB` reads
 (`LSig.noInvB`) have values in the input. -/
 theorem Ctors.noInv_ok {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) (hSP : S.isPartial = true)

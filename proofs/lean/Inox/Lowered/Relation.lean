@@ -850,6 +850,40 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _ => false
   | _, _, _ => false
 
+/-- The value of the body `e` of an invariant of the parameter `p` on a value of the constructor `c`,
+where the constructor alone decides it, `n` deep: literals, whether `p` is of a constructor, `not`,
+and `and` and `or` from the left, as they evaluate, so that the rest of a decided `and` or `or` may
+read fields that `c` doesn't have. -/
+def invVal (c p : Id) : Nat → Expr → Option Bool
+  | 0, _ => none
+  | n + 1, e => match e with
+    | .BooleanLiteral b => some b
+    | .Not a => (invVal c p n a).map (!·)
+    | .IsConstructor (.Variable q) d => if q = p then some (decide (d = c)) else none
+    | .And [] => some true
+    | .And (a :: rest) => match invVal c p n a with
+      | some true => invVal c p n (.And rest)
+      | some false => some false
+      | none => none
+    | .Or [] => some false
+    | .Or (a :: rest) => match invVal c p n a with
+      | some true => some true
+      | some false => invVal c p n (.Or rest)
+      | none => none
+    | _ => none
+
+/-- The invariant of the constructor `c` holds of all its values, as the constructor alone decides
+it (`invVal`): its constructions need not check it, under partial functions too. -/
+def LSig.invTrue (S : LSig) (c : Id) : Bool :=
+  match S.invs c with
+  | some (p, _, B) => invVal c p 1000 B == some true
+  | none => false
+
+/-- A constructor whose construction needs no check of an invariant under partial functions: it has
+none in `S.invs`, or one that holds of all its values (`LSig.invTrue`). -/
+def LSig.noInvChk (S : LSig) (c : Id) : Bool :=
+  !S.isPartial || (S.invs c).isNone || S.invTrue c
+
 /-- The checks of a construction of a value of a quotient (`quot`) and of a call that reads its
 representative (`read`), with the check `chk` of their arguments. -/
 def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
@@ -857,7 +891,7 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
   match e, e' with
   | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && S.noInvChk c && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
   | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
@@ -1398,7 +1432,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .UninterpretedCall f tps es, .Let x a b =>
       unintRefLetArm S (lowersCheck S.base n) (lowersArgs S n Γ) k f tps es (.Let x a b)
     | .ADT c tps es, .ADT c' _ es' =>
-      S.ctorAtB c tps c' && (!S.isPartial || (S.invs c).isNone) &&
+      S.ctorAtB c tps c' && S.noInvChk c &&
         ((match S.kindsAt c tps with
           | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
           | none => false) ||
@@ -2494,7 +2528,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : (S.at Θ).CtorAt c tps c')
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true)
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invs c = none ∨ S.invTrue c = true) :
       LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') .any
   /-- A test of a constructor that is lowered to one constructor, of any value. -/
   | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors1 c = some c')
@@ -2514,7 +2548,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hk : S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks))
       (htp : boundTys Θ tps = true)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invs c = none ∨ S.invTrue c = true) :
       LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
   where the construction has a value: any value, or one of the datatype of the constructor where
@@ -2589,7 +2623,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
-      (hni : S.isPartial = true → S.invs c = none) :
+      (hni : S.isPartial = true → S.invs c = none ∨ S.invTrue c = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
   is a selection of the field that has it (`LSig.reads`). -/
