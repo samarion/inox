@@ -462,7 +462,8 @@ trait Expressions { self: Trees =>
         // an equivalence between propositions, or between values that hold them
         case tpe if s.containsProposition(tpe) =>
           if (s.hasPropositionalEquality(tpe)) PropType() else Untyped
-        case _ => BooleanType()
+        // so is an equality between functions
+        case tpe => s.comparisonType(tpe)
       }
     }
   }
@@ -956,7 +957,7 @@ trait Expressions { self: Trees =>
   sealed case class Tuple(exprs: Seq[Expr]) extends Expr with CachingTyped {
     require(exprs.size >= 2)
 
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = 
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
       TupleType(exprs.map(_.getTpe(stripRefinements))).getTpe(stripRefinements)
   }
 
@@ -998,23 +999,23 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `set.contains(element)` or `set(element)` */
   sealed case class ElementOfSet(element: Expr, set: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols) = getSetType(set)(stripRefinements) match {
-      case SetType(base) => checkParamType(element, base.getType, BooleanType())
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols) = getSetType(set)(stripRefinements) match {
+      case SetType(base) => checkParamType(element, base.getType, s.comparisonType(base.getType))
       case _ => Untyped
     }
   }
 
   /** $encodingof `set.subsetOf(set2)` */
   sealed case class SubsetOf(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements) match {
-      case st: SetType => BooleanType()
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = getSetType(lhs, rhs)(stripRefinements) match {
+      case SetType(base) => s.comparisonType(base.getType)
       case _ => Untyped
     }
   }
 
   /** $encodingof `set & set2` */
   sealed case class SetIntersection(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkKeys(getSetType(lhs, rhs)(stripRefinements))
   }
 
   /** $encodingof `set ++ set2` */
@@ -1024,7 +1025,7 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `set -- set2` */
   sealed case class SetDifference(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkKeys(getSetType(lhs, rhs)(stripRefinements))
   }
 
 
@@ -1033,39 +1034,40 @@ trait Expressions { self: Trees =>
   /** $encodingof `Bag[base](elements)` */
   sealed case class FiniteBag(elements: Seq[(Expr, Expr)], base: Type) extends Expr with CachingTyped {
     override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
-      checkParamTypes(
+      checkKeys(checkParamTypes(
         elements.map(_._1.getType) ++ elements.map(_._2.getType),
         List.fill(elements.size)(base) ++ List.fill(elements.size)(IntegerType()),
         BagType(base)
-      )
+      ))
   }
 
   /** $encodingof `bag + elem` */
   sealed case class BagAdd(bag: Expr, elem: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(bag, BagType(elem.getTpe(stripRefinements)))(stripRefinements)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      checkKeys(getBagType(bag, BagType(elem.getTpe(stripRefinements)))(stripRefinements))
   }
 
   /** $encodingof `bag.get(element)` or `bag(element)` */
   sealed case class MultiplicityInBag(element: Expr, bag: Expr) extends Expr with CachingTyped {
     override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(bag)(stripRefinements) match {
-      case BagType(base) => checkParamType(element, base.getType, IntegerType())
+      case BagType(base) => checkKeys(base, checkParamType(element, base.getType, IntegerType()))
       case _ => Untyped
     }
   }
 
   /** $encodingof `lhs & rhs` */
   sealed case class BagIntersection(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(lhs, rhs)(stripRefinements)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkKeys(getBagType(lhs, rhs)(stripRefinements))
   }
 
   /** $encodingof `lhs ++ rhs` */
   sealed case class BagUnion(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(lhs, rhs)(stripRefinements)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkKeys(getBagType(lhs, rhs)(stripRefinements))
   }
 
   /** $encodingof `lhs -- rhs` */
   sealed case class BagDifference(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(lhs, rhs)(stripRefinements)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkKeys(getBagType(lhs, rhs)(stripRefinements))
   }
 
 
@@ -1075,17 +1077,17 @@ trait Expressions { self: Trees =>
   sealed case class FiniteMap(pairs: Seq[(Expr, Expr)], default: Expr, keyType: Type, valueType: Type)
     extends Expr with CachingTyped {
 
-    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkParamTypes(
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkKeys(checkParamTypes(
       pairs.map(_._1.getType) ++ pairs.map(_._2.getType) :+ default.getType,
       List.fill(pairs.size)(keyType) ++ List.fill(pairs.size + 1)(valueType),
       MapType(keyType, valueType)
-    )
+    ))
   }
 
   /** $encodingof `map.apply(key)` (or `map(key)`) */
   sealed case class MapApply(map: Expr, key: Expr) extends Expr with CachingTyped {
     override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getMapType(map)(stripRefinements) match {
-      case MapType(from, to) => checkParamType(key, from.getType, to)
+      case MapType(from, to) => checkKeys(from, checkParamType(key, from.getType, to))
       case _ => Untyped
     }
   }
@@ -1093,7 +1095,8 @@ trait Expressions { self: Trees =>
   /** $encodingof `map.updated(key, value)` (or `map + (key -> value)`) */
   sealed case class MapUpdated(map: Expr, key: Expr, value: Expr) extends Expr with CachingTyped {
     override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getMapType(map)(stripRefinements) match {
-      case mt @ MapType(from, to) => checkParamType(key, from.getType, getMapType(mt, MapType(from, value.getTpe(stripRefinements)))(stripRefinements))
+      case mt @ MapType(from, to) => checkKeys(from,
+        checkParamType(key, from.getType, getMapType(mt, MapType(from, value.getTpe(stripRefinements)))(stripRefinements)))
       case _ => Untyped
     }
   }
@@ -1105,7 +1108,7 @@ trait Expressions { self: Trees =>
    */
   case class MapMerge(mask: Expr, map1: Expr, map2: Expr) extends Expr with CachingTyped {
     override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = (getMapType(map1, map2)(stripRefinements), getSetType(mask)(stripRefinements)) match {
-      case (mt @ MapType(from, to), SetType(mask)) => checkParamType(mask, from.getType, mt)
+      case (mt @ MapType(from, to), SetType(mask)) => checkKeys(from, checkParamType(mask, from.getType, mt))
       case _ => Untyped
     }
   }
