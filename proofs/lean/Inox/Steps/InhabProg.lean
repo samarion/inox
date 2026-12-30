@@ -223,7 +223,7 @@ theorem inhabTysP_of_inhabTys (cs : List Constructor) (ss : List ADTSort) :
         inhabTysP_mono n2 (max n1 n2) ts (Nat.le_max_right _ _) hn2]⟩
 termination_by ts _ => sizeOf ts
 decreasing_by
-  all_goals (simp_wf; omega)
+  all_goals first | (simp_wf; done) | (simp_wf; omega)
 
 theorem inhabP_of_inhab (cs : List Constructor) (ss : List ADTSort) :
     ∀ (ps : List Param), inhab ps = true → ∃ n, inhabP cs ss n ps = true
@@ -237,7 +237,7 @@ theorem inhabP_of_inhab (cs : List Constructor) (ss : List ADTSort) :
         inhabP_mono n2 (max n1 n2) ps (Nat.le_max_right _ _) hn2]⟩
 termination_by ps _ => sizeOf ps
 decreasing_by
-  all_goals (simp_wf; omega)
+  all_goals first | (simp_wf; done) | (simp_wf; omega)
 end
 
 /-- Direct converse rule for `ADTType s args`: any sort without invariant that has a constructor
@@ -1310,5 +1310,7 @@ theorem truthCheckP_prenexAnd_adt {cs : List Constructor} {ss : List ADTSort} {n
   have hpa := prenexAndP_accepts Fs x T xr pre post [.Param z (.ADTType s args)] [y] b b'
     hpre (by simp [inhabP, hadt]) rfl hsb hok hpp
   simp [truthCheckP, hpa]
+
+end
 
 end Inox.Steps.InhabProg
