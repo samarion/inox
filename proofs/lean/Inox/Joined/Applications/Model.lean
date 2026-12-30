@@ -1484,6 +1484,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
         noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA,
         results_link (cd := cd) hO hTW hCC hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R)⟩
+    -- the bodies of the predicates of the input after their steps keep their truth
+    have hSb : ∀ ps ks b vs bs, Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
+        bind_all ps vs = .Ok bs → ∀ tys,
+        TruthTo noGraph O R.program (.Env tys bs) b (L.predSb R ps ks b) :=
+      fun ps ks b vs bs h hb tys => predSimp_to hO hRsp hTW.toAnswered (fun h => by rw [h]; rfl)
+        (K := (L.sig R).tab) hC.kindsIn hLamC.pred R.simps b h hb tys
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
       intro n f hf
       rcases List.mem_append.mp hf with hf | hf
@@ -1805,7 +1811,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (U := unfoldQ (L.sig R).lemSig L.lamCode R.funs (L.pqUfs R)) (Ps := R.funs)
         (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
         (Itop := fun _ _ => True) (leaf := pqLeaf (L.sig R).lemSig) (Gq := fun _ _ => false) hO
-        (fun p hp => (hpp p hp).1) (fun _ _ => rfl)
+        (fun p hp => (hpp p hp).1) hSb (fun _ _ => rfl)
         (fun p hp => by
           obtain ⟨e, he, hen⟩ := (hpp p hp).2
           rw [← beq_iff_eq.mp hen]
@@ -3464,7 +3470,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hok0 := qLow_okU (U := L.pqU R) (Ps := R.funs)
         (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
         (Itop := fun _ _ => True) (leaf := pqLeaf ((L.sig R).at [])) (Gq := fun _ _ => false) hO
-        (fun p hp => (hprs p hp).1) (fun _ _ => rfl)
+        (fun p hp => (hprs p hp).1) hSb (fun _ _ => rfl)
         (fun p hp => by
           obtain ⟨e, he, hen⟩ := (hprs p hp).2
           rw [← beq_iff_eq.mp hen]
@@ -4238,7 +4244,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (fun p hp => by
           have h := (hprs p hp).1
           rw [predPairOk_pqLow] at h
-          exact h) (fun _ _ => rfl)
+          exact h) hSb (fun _ _ => rfl)
         (fun p hp => by
           obtain ⟨e, he, hen⟩ := (hprs p hp).2
           rw [← beq_iff_eq.mp hen]
@@ -4274,7 +4280,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
         (Itop := fun env env' => env = Env.Env [] bs ∧ env' = Env.Env [] bs')
         (leaf := pqLeaf ((L.sig R).at [])) (Gq := L.guardQ R) hO
-        (fun p hp => (hprs p hp).1) (fun _ _ => rfl)
+        (fun p hp => (hprs p hp).1) hSb (fun _ _ => rfl)
         (fun p hp => by
           obtain ⟨e, he, hen⟩ := (hprs p hp).2
           rw [← beq_iff_eq.mp hen]

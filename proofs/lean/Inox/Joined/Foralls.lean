@@ -28,6 +28,7 @@ public import Inox.Joined.LamInstances
 public import Inox.Joined.LamNames
 public import Inox.Joined.ScopedTyping
 public import Inox.Joined.BodySteps
+public import Inox.Joined.TruthSteps
 public import Inox.Joined.InlineBody
 public import Inox.Joined.PlainSorts
 public import Inox.Joined.HasTypeTcv
@@ -8287,10 +8288,15 @@ parameter is taken for the type that the signature gives it. -/
 def Link.pqLow0 (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB ((L.sig R).at []) (L.predPairs R) (pqLeaf ((L.sig R).at [])) (fun _ _ => false) (L.pqU R)
 
+/-- What the lowering of the predicates of the input takes for their bodies where it doesn't lower these
+as they are: the bodies after their steps, which keep their truth (`predSimp`). -/
+def Link.predSb (R : InputRead) (L : Link) : List Id → List LK → Expr → Expr :=
+  predSimp R.funs R.ctors R.sorts R.total (L.sig R).tab R.simps
+
 /-- The predicates of the input that the link pairs with predicates of the query
 (`Link.predPairs`) are lowered to them (`predPairOk`), whose equations the query has. -/
 def Link.predsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  (L.predPairs R).all fun p => predPairOk (L.pqLow0 R) R.funs
+  (L.predPairs R).all fun p => predPairOk (L.pqLow0 R) (L.predSb R) R.funs
     (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) p &&
     r.equations.any fun e => (sigOf e).name == p.2.1
 
@@ -8455,7 +8461,7 @@ def lemsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lem.isEmpty || (L.lemPairs R).all (fun p => lemmaPairOk (L.lemLow R) R.funs Pqs p &&
     r.equations.any fun e => (sigOf e).name == p.2.1) &&
   (L.lemPairs R).all (fun p => (R.sigs.lookup p.1).isSome && L.plainFn p.1) &&
-  (L.predPairs R).all (fun p => predPairOk (L.lemLow R) R.funs Pqs p &&
+  (L.predPairs R).all (fun p => predPairOk (L.lemLow R) (L.predSb R) R.funs Pqs p &&
     r.equations.any fun e => (sigOf e).name == p.2.1)
 
 /-- The link with the functions of `φ` that are lemmas (`lemmaPairOk`) as lemmas (`Link.lem`). -/
@@ -8552,8 +8558,8 @@ theorem pqBlow_inner (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)
   fun n => (pqLow_blow_inner R L Γ n).2
 
 /-- The predicates that `Link.pqLow` links are those that `Link.pqLow0` does. -/
-theorem predPairOk_pqLow (R : InputRead) (L : Link) (Ps Pqs : List FunDef) (p : Id × Id × List LK) :
-    predPairOk (L.pqLow R) Ps Pqs p = predPairOk (L.pqLow0 R) Ps Pqs p := by
+theorem predPairOk_pqLow (R : InputRead) (L : Link) (sb : List Id → List LK → Expr → Expr) (Ps Pqs : List FunDef) (p : Id × Id × List LK) :
+    predPairOk (L.pqLow R) sb Ps Pqs p = predPairOk (L.pqLow0 R) sb Ps Pqs p := by
   unfold predPairOk
   simp only [pqBlow_inner]
 
@@ -8565,7 +8571,7 @@ def pqOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   pchain q' &&
     (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       q').isNone &&
-    (L.predPairs R).all (fun p => predPairOk (L.pqLow R) R.funs
+    (L.predPairs R).all (fun p => predPairOk (L.pqLow R) (L.predSb R) R.funs
       (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) p &&
       r.equations.any fun e => (sigOf e).name == p.2.1) &&
     R.queryProps.any fun q => (L.pqLow R).low 1000 (true, L.ctx R) true q q'
