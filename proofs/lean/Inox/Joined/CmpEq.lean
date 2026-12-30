@@ -783,7 +783,7 @@ theorem value_eq_cmp_map_all {K V k t k' t' : Ty} {xs ys : List MapEntry} {d e :
   have hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
       .Ok (decide (canonD (entryKey x) = canonD (entryKey y))) := fun x hx y hy =>
     value_eq_canonD_keysInf hO hKf hKc
-      ((List.mem_append.mp hx).elim kx ky) ((List.mem_append.mp hy).elim kx ky)
+      ((List.mem_append.mp hx).elim (kx x) (ky x)) ((List.mem_append.mp hy).elim (kx y) (ky y))
   have hEntries : ∀ (hdef : canonD d = canonD e ∨ keysCoverC P k xs ys = true),
       (match O.same_entries P n xs xs d ys e with
        | .Ok l => if _ : l = true then O.same_entries P n ys xs d ys e else .Ok false
