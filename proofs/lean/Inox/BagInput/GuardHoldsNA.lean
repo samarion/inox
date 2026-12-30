@@ -71,12 +71,12 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
-    (htot : Re.total = true → R0.total = true) :
+    (htot : GuardsRefined O C R0 Re is) :
     GuardHolds O C R0 Re is (Ask.collsNA O (standInProgram { R0 with interps := is }))
       (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program
       ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := by
   intro qa qb GT f Ts U qs pts r c T' y B q xs v hGT hf hx hl hk hT' hr hlq hv
-  obtain ⟨hte, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl1, -, -, -, hfp, -,
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl1, -, -, -, hfp, -,
     -, -, -, -, hgt, -⟩ := guardCheck_spec hk
   rw [hT', Option.some.injEq] at hT1'
   subst hT1'
@@ -93,9 +93,7 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
   rw [hT1, Option.some.injEq] at hTT
   subst hTT
   simp only [List.zip_nil_left, tyAt_nil] at hpts hrt
-  obtain ⟨-, -, hRR⟩ := hit.2.2 f [] T1 hT [] qs pts r c hi rfl
-  simp only [List.zip_nil_left, tyAt_nil] at hRR
-  have hRR := hRR (htot hte)
+  have hRR := htot f T1 qs pts r c hT hi hk
   -- the signature of the instance
   obtain ⟨f0, us0, ps0, pts0, r0, b0, hl0, hlen0, hts0, hu0⟩ := findInterp_sig hGT hf
   have hl' := lookup_interpretation_map_of interpKey_standIn hl
@@ -185,7 +183,7 @@ theorem hq_guarded_steps {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inp
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
-    (htot : Re.total = true → R0.total = true)
+    (htot : GuardsRefined O C R0 Re is)
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
     (hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program)
     (hpa : ParamsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (paramsPok R0.ctors R0.sorts (queryGT R0))) :
