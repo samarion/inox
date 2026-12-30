@@ -1682,31 +1682,34 @@ theorem erFreeAt_of_erFree {ap : Bool} {F C : Id → Bool} :
             ihP _ (by omega) cl hz hf.2⟩
   exact fun e => (hall _).1 e (Nat.lt_succ_self _) [] (fun _ h => by cases h)
 
+mutual
 /-- Values related at currying rank `r`:
 - at rank `0`, exact `equiv_value` (`EV`) across all types;
 - at rank `r + 1`, two closures built from the same `Lambda ps b` over `ErasedAlike` type
-  environments and `VarsAt`-related captured variables whose body `b` satisfies `erFreeAt`
+  environments and `CloRes`-related captured variables whose body `b` satisfies `erFreeAt`
   at rank `r`. -/
 inductive CloAt (ap : Bool) (F C : Id → Bool) (O : Oracle) : Nat → Value → Value → Prop where
   | ev {v w : Value} (h : EV v w) : CloAt ap F C O 0 v w
   | clo {r : Nat} {ps : List Param} {b : Expr} {cl : List (Id × Nat)}
       {ta tb : List TypeBinding} {v1 v2 : List Binding}
       (hT : ErasedAlike O ta tb)
-      (hv : ∀ x,
-        (lookup_var v1 x = .Stuck ∧ lookup_var v2 x = .Stuck) ∨
-        ∃ v w, lookup_var v1 x = .Ok v ∧ lookup_var v2 x = .Ok w ∧
-          CloAt ap F C O ((cl.lookup x).getD 0) v w)
+      (hv : ∀ x, CloRes ap F C O ((cl.lookup x).getD 0) (lookup_var v1 x) (lookup_var v2 x))
       (hf : erFreeAt ap F C (cl.filter fun p => !(param_ids ps).contains p.1) r b = true) :
       CloAt ap F C O (r + 1) (.ClosureV ps b (.Env ta v1)) (.ClosureV ps b (.Env tb v2))
+
+/-- Variable-lookup results related by `CloAt` at rank `r`: either both unbound, or both `Ok`
+with `CloAt`-related values. -/
+inductive CloRes (ap : Bool) (F C : Id → Bool) (O : Oracle) :
+    Nat → Result Value → Result Value → Prop where
+  | stuck {r : Nat} : CloRes ap F C O r .Stuck .Stuck
+  | ok {r : Nat} {v w : Value} (h : CloAt ap F C O r v w) : CloRes ap F C O r (.Ok v) (.Ok w)
+end
 
 /-- Environment relation: each variable `x` is either unbound in both environments, or bound to
 values related by `CloAt` at rank `(cl.lookup x).getD 0`. -/
 def VarsAt (ap : Bool) (F C : Id → Bool) (O : Oracle) (cl : List (Id × Nat))
     (v1 v2 : List Binding) : Prop :=
-  ∀ x,
-    (lookup_var v1 x = .Stuck ∧ lookup_var v2 x = .Stuck) ∨
-    ∃ v w, lookup_var v1 x = .Ok v ∧ lookup_var v2 x = .Ok w ∧
-      CloAt ap F C O ((cl.lookup x).getD 0) v w
+  ∀ x, CloRes ap F C O ((cl.lookup x).getD 0) (lookup_var v1 x) (lookup_var v2 x)
 
 theorem cloAt_zero {ap : Bool} {F C : Id → Bool} {O : Oracle} :
     CloAt ap F C O 0 = EV :=
@@ -1718,10 +1721,10 @@ theorem rl_clo0 {ap : Bool} {F C : Id → Bool} {O : Oracle} {r s : Result Value
 
 theorem VarsAt.lookup_rl {ap : Bool} {F C : Id → Bool} {O : Oracle}
     {cl : List (Id × Nat)} {v1 v2 : List Binding} (h : VarsAt ap F C O cl v1 v2) (x : Id) :
-    RL (CloAt ap F C O ((cl.lookup x).getD 0)) (lookup_var v1 x) (lookup_var v2 x) :=
-  match h x with
-  | .inl ⟨l1, l2⟩ => by rw [l1, l2]; exact .inr trivial
-  | .inr ⟨_, _, l1, l2, hc⟩ => by rw [l1, l2]; exact .inr hc
+    RL (CloAt ap F C O ((cl.lookup x).getD 0)) (lookup_var v1 x) (lookup_var v2 x) := by
+  cases h x with
+  | stuck => exact .inr trivial
+  | ok hc => exact .inr hc
 
 theorem VarsAt.of_ev {ap : Bool} {F C : Id → Bool} {O : Oracle}
     {v1 v2 : List Binding} (h : VarsEV v1 v2) : VarsAt ap F C O [] v1 v2 := fun x => by
@@ -1730,8 +1733,20 @@ theorem VarsAt.of_ev {ap : Bool} {F C : Id → Bool} {O : Oracle}
   have h2 := lookup_not_oof v2 x
   rcases hl with he | hr
   · exact absurd he h1
-  · revert hr h1 h2
-    cases lookup_var v1 x <;> cases lookup_var v2 x <;> simp_all [RR, cloAt_zero]
+  · cases h1e : lookup_var v1 x with
+    | Ok v =>
+      rw [h1e] at hr
+      cases h2e : lookup_var v2 x with
+      | Ok w => rw [h2e] at hr; exact .ok (.ev hr)
+      | Stuck => rw [h2e] at hr; exact False.elim hr
+      | OutOfFuel => exact absurd h2e h2
+    | Stuck =>
+      rw [h1e] at hr
+      cases h2e : lookup_var v2 x with
+      | Ok w => rw [h2e] at hr; exact False.elim hr
+      | Stuck => exact .stuck
+      | OutOfFuel => exact absurd h2e h2
+    | OutOfFuel => exact absurd h1e h1
 
 theorem VarsAt.cons {ap : Bool} {F C : Id → Bool} {O : Oracle}
     {cl : List (Id × Nat)} {v1 v2 : List Binding} (h : VarsAt ap F C O cl v1 v2)
@@ -1741,7 +1756,7 @@ theorem VarsAt.cons {ap : Bool} {F C : Id → Bool} {O : Oracle}
   by_cases hy : y = x
   · subst hy
     simp only [beq_self_eq_true, Option.getD_some, ↓reduceDIte]
-    exact .inr ⟨v, w, rfl, rfl, hv⟩
+    exact .ok hv
   · have hb : (y == x) = false := by simpa using hy
     simp only [hb, hy, ↓reduceDIte]
     exact h y
@@ -1756,7 +1771,7 @@ theorem VarsAt.append_binds {ap : Bool} {F C : Id → Bool} {O : Oracle}
   · rw [lookup_filter_mem ids cl x hx]
     obtain ⟨v, w, l1, l2, hve⟩ := bind_all_lookup_mem hb1 hb2 hvw x hx
     rw [lookup_var_append_env, lookup_var_append_env, l1, l2]
-    exact .inr ⟨v, w, rfl, rfl, .ev hve⟩
+    exact .ok (.ev hve)
   · rw [lookup_filter_not_mem ids cl x hx]
     rw [lookup_var_append_env, lookup_var_append_env,
       bind_all_lookup_none hb1 x hx, bind_all_lookup_none hb2 x hx]
@@ -1775,7 +1790,7 @@ theorem VarsAt.capture {ap : Bool} {F C : Id → Bool} {O : Oracle}
       Inox.Canon.lookup_not_mem fun v hm =>
         hx ((Inox.Canon.mem_trim e [] l x v).1 (Inox.Canon.mem_sort.mp hm)).1
     rw [hnot v1, hnot v2]
-    exact .inl ⟨rfl, rfl⟩
+    exact .stuck
 
 theorem VarsAt.rel_nil_of {ap : Bool} {F C : Id → Bool} {O : Oracle}
     {cl : List (Id × Nat)} {v1 v2 : List Binding} (h : VarsAt ap F C O cl v1 v2)
@@ -1786,9 +1801,11 @@ theorem VarsAt.rel_nil_of {ap : Bool} {F C : Id → Bool} {O : Oracle}
   obtain ⟨rfl, hz⟩ := hd x y (hm _ List.mem_cons_self)
   have h0 : (cl.lookup x).getD 0 = 0 := by simpa [isZeroCl] using hz
   rw [lookup_eq]
-  rcases h x with ⟨l1, l2⟩ | ⟨v, w, l1, l2, hc⟩
-  · rw [l1, l2]; trivial
-  · rw [l1, l2]; rw [h0] at hc; cases hc with | ev he => exact he
+  have hx := h x
+  rw [h0] at hx
+  cases hx with
+  | stuck => trivial
+  | ok hc => cases hc with | ev he => exact he
 
 set_option hygiene false in
 /-- The induction hypothesis of `feval_erasedAt` for a subexpression at rank `0`. -/
