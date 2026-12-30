@@ -31,16 +31,21 @@ and the final theorem trusts none of them:
 - `map-merge` makes a merge of maps the call of the encoder's function. The
   lowering relates the merge of the input to that call, which evaluates to the
   merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
-- `bags` is the one whose encoding the theorem goes through: where the input
-  has bags of primitive values, type parameters, tuples, sets, maps and bags of
-  these, nested to any depth, next to functions and datatypes that both inputs
-  define as the coverage reads them, and no uninterpreted functions, a solution of
-  the input gives one of the encoded input (`BagInput.solution_encoded`), so
-  that the input has no solution where the encoded one has none. Other
-  inputs with bags are not lowered (the bag operations are `none` in the
-  [coverage](coverage.md)) and get no theorem.
+- `bags` is the one whose encoding the theorem goes through: a solution of the
+  input gives one of the encoded input (`BagInput.solution_encoded`), so that
+  the input has no solution where the encoded one has none. The elements may be
+  of any type that both inputs define as the coverage reads them, bags of
+  bags among them, and the input may have functions, function values,
+  uninterpreted functions and datatypes of its own (`BagInput.varsOf`,
+  `BagInput.admCheck`). The encoded input is linked with the query as any
+  other (`bagsWhy`, `varsWhy`), or, where its constraints compare bags or have
+  sets or maps of them, as an input whose quotients are those of the encoder
+  (`encodedWhy`, `Certify/EncodedQuots.lean`): what the solver assumes of
+  quotients is proved of these from the laws of the encoding
+  (`encodedQuotsOk`), and nothing is assumed. Inputs whose encoding the checks
+  refuse get no theorem.
 
-What is left of the encoders is that fragment of bags. The sources of the
+What is left of the encoders is the inputs with bags whose encoding is refused. The sources of the
 templates are another matter: nothing relates the encoded constraints to them
 (see [What is not proved yet](not-proved.md)).
 
@@ -659,8 +664,7 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
   that evaluation asks may differ from those under its own, or a sort of the input has an equality of its own
   (`sortsNoEq`), which could call the interpretations, so that the equality of values with them would not be that
   with the guarded ones, or, where a guard is used, a function of the input assumes a proposition (`funsNoAsm`),
-  whose answers would be questions on different programs, or a variable holds functions or propositions
-  (`varsPlain`), or the queries, the uninterpreted functions, the variables and the contracts aren't of the classes
+  whose answers would be questions on different programs, or the queries, the uninterpreted functions, the variables and the contracts aren't of the classes
   of types that the agreement of evaluation across the interpretations reads (`queryGuardOk`, `fieldsClassCheck`,
   `unintClassOk`, `varsClassOk`, `contractsClassOk`);
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes

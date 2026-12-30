@@ -284,7 +284,7 @@ theorem cpTerm_val {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {M : SmtModel
   have hev := ev (G := noGraph) (P := P0) hO hty hS0 (n := 0) (by
       refine ⟨fun c d i fs h => ?_, fun c k h => ?_⟩
       · simp [findCtor] at h
-      · simp [lookup_ctor] at h) (by simp [CallTy]) hty0 (.Env [] (cpEnv cp v)) u
+      · simp [lookup_ctor] at h) (by simp [Bridge.CallTy]) hty0 (.Env [] (cpEnv cp v)) u
     (fun x T hx w hw => by
       rw [cpCtx_lookup] at hx
       obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp hx

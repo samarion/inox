@@ -495,7 +495,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (nestClasses R r L Q es) (quotBuilts R r L Q es)
       (bagSigs R r L Q es) (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hD : Inox.BagInput.InterpsDeclared R) (hRsp : O.Respects)
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hD : R.unintsFoB = true → R.InterpsNoClo) (hRsp : O.Respects)
     [KeepsAdmitted O R.program] [InterpsOk O R] :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS

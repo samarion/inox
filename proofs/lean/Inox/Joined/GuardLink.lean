@@ -103,10 +103,16 @@ theorem ontoKd_spec {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) :
         ∃ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
           (L.sig R).ctors c (erase_all Us) = some c' := by
   obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨hk, hq⟩ := Bool.and_eq_true_iff.mp hk
   have he : L.ontoKd R r = L.ontoIn R r L.kd (fun _ => none) (fun _ => false) := by
-    funext s tps; unfold Link.ontoKd; rw [hk]; rfl
+    funext s tps; unfold Link.ontoKd; rw [hk, hq]; rfl
   rw [he]
   exact ⟨hk, ontoIn_spec h⟩
+
+/-- The lowering keeps the equality of the datatypes of `kd` where `Link.ontoKd` holds of one. -/
+theorem ontoKd_kdEq {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) : L.kdEq R = true := by
+  simp only [Link.ontoKd, Bool.and_eq_true] at h
+  exact h.1.2
 
 /-- What the checks of `Link.ontoKf` say of a datatype. -/
 theorem ontoKf_spec {s : Id} {Us : List Ty} (h : L.ontoKf R r s Us = true) :
@@ -220,8 +226,7 @@ omit [FunTyping] [FunCodes] in
 /-- The datatypes of `ontoKd` are among those of closures. -/
 theorem ontoKd_clSorts (s : Id) (Us : List Ty) (hd : L.kdom s Us = true)
     (h : L.ontoKd R r s Us = true) : (L.sig R).clSorts (L.nmE s Us) = true := by
-  obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kdOk_spec (ontoKd_spec h).1 hd
-  exact eqSorts_clSorts hE
+  exact eqSorts_clSorts (kdEq_spec (ontoKd_kdEq h) hd)
 
 /-- `DataOnto` of the instances of a link: the values of the datatypes of `ontoKd` are what values of
 the input are lowered to by those of their fields (`kind_onto`), and those of the others by `UpOk`. -/
@@ -306,7 +311,7 @@ theorem LinkInsts.dataRight {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {
       hfn hK hE foA_spec
       (fun s Us _ h => ⟨(ontoKd_spec h).2.2.2, (ontoKd_spec h).2.2.1⟩) hwrap
       ⟨_, ontoKd_clSorts, hcoll⟩)
-    hfn hK hE foA_spec (fun s Us hd _ => (kdOk_spec hk hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
+    hfn hK hE foA_spec (fun s Us hd ho => kdEq_spec (ontoKd_kdEq ho) hd) hEl.1
     (fun c s tps ks hks hs => keysFos_of_el (hEl.2 _ _ _ _ hks hs))
     (fun s Us _ h => (rightKd_spec h).2.2) n).data s Us (rightKd_spec hd).2.1 hd
 

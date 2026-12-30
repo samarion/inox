@@ -109,10 +109,19 @@ def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_St
   fails ++ (fns.apps.filter fun a => fails.all (·.2 != a.1)).map fun a =>
     (a.1 ++ "$fails".toList.map Char.toNat, a.1)
 
+/-- The class functions of the quotients that the table of the solver's symbols names, as Logos reads
+them. The steps of a certificate may apply one that its query doesn't: there it is the identity
+(`Inox.Joined.dfltBody`). -/
+def classFunNames (certificate : Logos.Sexp) (checked : Checked) : List String :=
+  let gs := (Input.sectionOf certificate "solver-symbols").filterMap fun
+    | .expr (.atom g :: .atom "quotient-class" :: _) => some g
+    | _ => none
+  if gs.isEmpty then [] else (logosNames checked gs).map (·.2)
+
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
 function values with, and with the symbols of the variables of the input (`loweredVars`), of the
 codes of its uninterpreted functions (`loweredCodes`) and of the lambdas that only the bodies of its lambdas
-mention (`Inox.Joined.innerTemplateLams`), and with the functions of the constant maps. -/
+mention (`Inox.Joined.innerTemplateLams`), and with the functions of the constant maps and of the classes of quotients. -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -124,7 +133,7 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
     ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
     codes := loweredCodes certificate checked,
     inner := (Inox.Joined.innerTemplateLams certificate).map (·.1),
-    consts := constFunNames checked }
+    consts := constFunNames checked ++ classFunNames certificate checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
 symbols of the variables of the input, of the codes of its uninterpreted functions, of the constant maps and
@@ -154,10 +163,32 @@ of the instances of datatypes with type parameters. -/
 def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
 /-- The input `R0` with the kinds of the other readings, where they are read. -/
-def kindInputs (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
+def kindInputsAll (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
   kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
     | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
     | .error _ => none
+
+/-- The kinds of functions that `a` and `b` list are the same. -/
+def sigsEqB (a b : List (Id × List Inox.Lowered.LK × Inox.Lowered.LK)) : Bool :=
+  a.length == b.length && (a.zip b).all fun ((f, ks, k), (g, ks', k')) => f == g && Inox.Lowered.LK.eqBs ks ks' && k.eqB k'
+
+/-- `kindInputsAll`, without the second of two inputs whose functions have the same kinds: no check tells the two
+apart, and each costs as much time. -/
+def kindInputs (R0 : InputRead) (sigsAt : SigsAt) : List InputRead :=
+  match kindInputsAll R0 sigsAt with
+  | [R, R'] => if sigsEqB R.sigs R'.sigs then [R] else [R, R']
+  | Rs => Rs
+
+theorem kindInputs_all {R0 R : InputRead} {sigsAt : SigsAt} (h : R ∈ kindInputs R0 sigsAt) :
+    R ∈ kindInputsAll R0 sigsAt := by
+  unfold kindInputs at h
+  split at h
+  · next hk =>
+    rw [hk]
+    split at h
+    · exact List.mem_cons.mpr (.inl (List.mem_singleton.mp h))
+    · exact h
+  · exact h
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
@@ -455,6 +486,14 @@ def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
       r'.guards.all (L.guardSyms R r').contains)
       "the input has no solution"
 
+/-- `r` with one defining equation for each function, the first. The certificate has one for each instance of
+a function with type parameters, and instances at types that the solver lowers to the same sort, such as those
+of a type and of a refinement of it, are the same function of the script. -/
+def oneEach (r : TermSteps) : TermSteps :=
+  { r with equations := (r.equations.foldl (fun (es, names) e =>
+      let g := (sigOf e).name
+      if names.contains g then (es, names) else (e :: es, names.insert g)) (([] : List Equation), ({} : Std.HashSet Id))).1.reverse }
+
 /-- `linkedAt` of the link that the certificate gives (`Link.choose`), or else with constants of the query for
 the variables of the input that only lambdas mention (`ownConsts`), if it has some: of the input extended by
 the lambdas that the solver makes. `own0` names constants of the query for variables of the input that the
@@ -464,6 +503,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
+  let r := oneEach r
   -- the input extended by the lambdas that the solver makes, which the query names: first those that
   -- mention no variable of the solver
   let tys := solverVarTys certificate checked
@@ -722,6 +762,8 @@ def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R
   let _ : ByResults := ⟨false, [], []⟩
   if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
 
+read_once quotNegWhy
+
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the
 certificate is read with the classes of the constructions of quotients (`quotientRead`), and with its
 tuples. -/
@@ -766,7 +808,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       match Inox.BagInput.varsOf certificate R0 Re with
       | some (L, C) =>
         if Inox.BagInput.admCheck L C R0 Re && encodedQuotsOk L Re &&
-            Inox.BagInput.encDeclCheck C R0 Re &&
+            Inox.BagInput.encNoCloCheck C R0 Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) &&
             (Inox.BagInput.guardsUnused C R0 Re ||
               Inox.BagInput.queryGuardOk R0 && Inox.Joined.fieldsClassCheck R0.ctors R0.sorts &&
@@ -779,10 +821,40 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       | none => none
   | .error _ => none
 
-/-- `encodedQuotWhy` of the input of the certificate. -/
+/-- The arms of the input with bags that its constraints compare, where the encoded input `Re` is that of
+`bagsWhy` (`Inox.BagInput.check`), with the merges of maps as interpretations (`Inox.BagInput.encodedInterps`): that
+of `Re` with quotients (`quotNegWhy`), as in `encodedQuotWhy`. The interpretations are of the types that `Re`
+declares (`Inox.BagInput.interpDeclared`), and the values of the variables of `Re` are congruent by their types
+(`Inox.BagInput.congruentTysB`). -/
+def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+  let _ : ByResults := ⟨false, [], []⟩
+  let encoded := encodedInput certificate
+  let checked := quotientRead encoded checked
+  match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
+      (quotientHints encoded checked) with
+  | .ok r =>
+    if !r.trusted.isEmpty then none else
+    (encodedReadings certificate).findSome? fun Re =>
+      let Re := { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re }
+      match Inox.BagInput.coverageOf certificate R0 Re with
+      | some (L, _) =>
+        if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
+            Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
+              (Inox.BagInput.encodedInterps certificate R0 Re) &&
+            sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) &&
+            (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
+            encodedQuotsOk L Re &&
+            Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
+          (quotNegWhy encoded checked r Re).map fun _ =>
+            "the input has no solution, through the encoding of its bags as quotients"
+        else none
+      | none => none
+  | .error _ => none
+
+/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate. -/
 def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
-  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0
+  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
@@ -793,9 +865,10 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
       quotientWhy certificate checked <|>
-        -- the arm of the bags that the constraints compare: their encoding has quotients
-        (if _inst.on then none else encodedWhy certificate checked) <|>
-        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+        ((hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h) <|>
+        -- the arm of the bags that the constraints compare, whose encoding has quotients: it reads the
+        -- script again, with the hints of these
+        if _inst.on then none else encodedWhy certificate checked
     | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the

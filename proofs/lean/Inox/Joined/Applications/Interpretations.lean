@@ -331,23 +331,9 @@ theorem typedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) (
   unfold fnTypedAsm refTypedAsm setTypingAsm refTypingAt
   rfl
 
-theorem typedAsmsOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (Γs : List (Id × Ty)) (ok : Expr → Bool) (n : Nat) :
-    typedAsmsOk { R with interps := is } L Γs ok n = typedAsmsOk R L Γs ok n := by
-  induction n with
-  | zero => funext q; rfl
-  | succ n ih =>
-    funext q
-    cases q <;> simp only [typedAsmsOk, typedAsm_interps, ih]
-
-theorem strippedOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (Γs : List (Id × Ty)) (ok : Expr → Bool) :
-    strippedOk { R with interps := is } L Γs ok = strippedOk R L Γs ok := by
-  funext q; simp only [strippedOk, typedAsm_interps]
-
 theorem droppedOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (Γs : List (Id × Ty)) (ok : Expr → Bool) :
-    droppedOk { R with interps := is } r L Γs ok = droppedOk R r L Γs ok := by
+    (Γs : List (Id × Ty)) (hd ok : Expr → Bool) :
+    droppedOk { R with interps := is } r L Γs hd ok = droppedOk R r L Γs hd ok := by
   funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_interps]
   rfl
 
@@ -403,9 +389,8 @@ theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermStep
   rfl
 
 theorem guardOkN_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    ∀ n, guardOkN { R with interps := is } r L n = guardOkN R r L n
-  | 0 => by funext g; simp only [guardOkN, guardOk_interps]
-  | n + 1 => by funext g; simp only [guardOkN, guardOk_interps, guardOkN_interps R is r L n]
+    ∀ n, guardOkN { R with interps := is } r L n = guardOkN R r L n := by
+  intro n; unfold guardOkN; rw [guardOk_interps]
 
 theorem lowerQuant_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (M : List (Id × List Ty × Id)) :
@@ -675,7 +660,7 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
   unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, keptPairs_interps, lp_interps,
     fb_interps, finals_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
-    instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps, droppedOk_interps,
+    instFields_interps, unints_interps, fieldKind_interps, guardOkN_interps, droppedOk_interps,
     lowerOk_interps, lowerOkW_interps, plowOk_interps, pqOk_interps, letDefOk_interps, lowM_interps, truthDefOk_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, wits_interps, sorted_interps, qdOf_interps,
     typFnsCheck_interps]

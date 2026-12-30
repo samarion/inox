@@ -7186,9 +7186,10 @@ def Link.ontoIn (L : Link) (R : InputRead) (r : TermSteps) (l : List (Id × List
           | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
           | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1
 
-/-- `Link.ontoIn` of the datatypes without function values in their fields. -/
+/-- `Link.ontoIn` of the datatypes without function values in their fields, where the lowering keeps
+the equality of the datatypes of `kd` (`Link.kdEq`). -/
 def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.ontoIn R r L.kd (fun _ => none) (fun _ => false) s tps
+  L.kdOk R && L.kdEq R && L.ontoIn R r L.kd (fun _ => none) (fun _ => false) s tps
 
 /-- Every integer stands for a function value of the type `T` (`Link.qfn`). -/
 def Link.ontoFn (L : Link) (R : InputRead) (T : Ty) : Bool := (L.qfn R (erase T)).isSome
@@ -8102,14 +8103,30 @@ omit [Inox.Bridge.FunTyping] in
   funext R L Γs a
   simp only [typedAsm, typedAsmOnce, Link.ctxTab, tabAt_eq]
 
-/-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
-(`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with
+/-- `typedAsm`, given how the link lowers the variables of the input (`Link.ctx`). -/
+def typedAsmGiven (Γ : Id → Option (Expr × LK)) (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Bool :=
+  (match a with
+    | .FunctionInvocation g [] [.Variable q] =>
+      (L.typedVars R).contains (q, g) || fnTypedAsm R L g q || refTypedAsm R L g q
+    | _ => false) ||
+  (match a with
+    | .FunctionInvocation g [] [e] =>
+      pathTypedAsm R L g e || witTypedAsm R L g e || depTypedAsm R L g e
+    | _ => false) ||
+  (R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => closedIn 100 [] (R.tyOf x T) &&
+      unfTypingOk R L (fun _ => false) Γ L.parts 40 (.Variable x) (R.tyOf x T) none a
+    | none => false) ||
+  setTypingAsm R L Γs a
+
+/-- The expression `q'` of the query is accepted by `ok` under assumptions that hold, those of
+`hd`, within `n` of them: an assumption that holds, or the conjunction of one with
 another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
-def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) : Nat → Expr → Bool
+def typedAsmsOk (hd ok : Expr → Bool) : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, .Assume a b => typedAsm R L Γs a && (ok b || typedAsmsOk R L Γs ok n b) ||
+  | n + 1, .Assume a b => hd a && (ok b || typedAsmsOk hd ok n b) ||
     (match a with
-      | .And [a1, c] => typedAsm R L Γs a1 && (ok (.Assume c b) || typedAsmsOk R L Γs ok n (.Assume c b))
+      | .And [a1, c] => hd a1 && (ok (.Assume c b) || typedAsmsOk hd ok n (.Assume c b))
       | _ => false)
   | _ + 1, _ => false
 
@@ -8135,14 +8152,53 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
       (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L g')) ||
   reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g'
 
-/-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
+/-- `guardOk`, given what it reads of the certificate and of the link whatever the condition `g'` is. -/
+def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (M : List (Id × List Ty × Id))
+    (Hs Xs : List Expr) (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
+  typedAsmGiven Γ R L Γt g' ||
+  Hs.any (fun e =>
+    holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs
+      (L.wits R) L.ω Xs 1000 e (lamSub L g')) ||
+  reflGuard P Γt g'
+
+/-- `ok` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/
-def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool
-  | 0, g' => guardOk R r L g'
-  | n + 1, g' => guardOk R r L g' || match g' with
-    | .IfExpr (.BooleanLiteral true) a _ => guardOkN R r L n a
-    | .And gs => gs.all (guardOkN R r L n)
+def heldN (ok : Expr → Bool) : Nat → Expr → Bool
+  | 0, g' => ok g'
+  | n + 1, g' => ok g' || match g' with
+    | .IfExpr (.BooleanLiteral true) a _ => heldN ok n a
+    | .And gs => gs.all (heldN ok n)
     | _ => false
+
+/-- `guardOk` of a condition, or of its parts within `n` of them (`heldN`). -/
+def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool := heldN (guardOk R r L)
+
+/-- The assumptions of the expression `q'` of the query, and their conjuncts. -/
+def asmParts (q' : Expr) : List Expr :=
+  (asmConds 100 q').flatMap fun
+    | .And gs => .And gs :: gs
+    | g => [g]
+
+/-- `f` of the expressions `es`. -/
+def memoOf (es : List Expr) (f : Expr → Bool) : List (Expr × Bool) := es.map fun e => (e, f e)
+
+/-- `f`, with its values in the table `tab` read there. -/
+def memoAt (tab : List (Expr × Bool)) (f : Expr → Bool) (e : Expr) : Bool :=
+  match tab.find? fun p => Inox.Lowered.exprEq 1000 p.1 e with
+  | some p => p.2
+  | none => f e
+
+theorem memoAt_eq (es : List Expr) (f : Expr → Bool) : memoAt (memoOf es f) f = f := by
+  funext e
+  unfold memoAt
+  split
+  · next p h =>
+    obtain ⟨y, -, he⟩ := List.mem_map.mp (List.mem_of_find?_eq_some h)
+    have h1 : Inox.Lowered.exprEq 1000 p.1 e = true := by simpa using List.find?_some h
+    have h2 := Inox.Lowered.exprEq_eq _ _ _ h1
+    subst he
+    exact congrArg f h2
+  · rfl
 
 /-- The quantifier of the input whose truth the Boolean variable `y` of the query stands for
 (`Link.tv`), where nothing else gives the variable its value: it is matched with no variable of the
@@ -8768,11 +8824,6 @@ def Link.withTruths [ByResults] (L : Link) (R : InputRead) (r : TermSteps) : Lin
         (Qt.filter (condVar · == some y)).all fun q =>
           (det || truthPos r y == condPos q) && truthDef R r L y e q).map (y, ·) }
 
-/-- An expression, or the one that a conditional on `true` takes. -/
-def iteTrue : Expr → Expr
-  | .IfExpr (.BooleanLiteral true) t _ => t
-  | e => e
-
 /-- The conjuncts of a condition. -/
 def condsOf : Expr → List Expr
   | .And es => es
@@ -8813,11 +8864,10 @@ def guardDepth : Nat → Expr → Nat
   | _, _ => 0
 
 /-- The expression `q'` of the query is accepted by `ok` without the conditions of its assumptions
-and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`), of those
+and of its negated implications that hold, those of `hd`, down to some depth (`guardStrip`), of those
 that it has (`guardDepth`). -/
-def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) (q' : Expr) :
-    Bool :=
-  (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
+def strippedOk (hd ok : Expr → Bool) (q' : Expr) : Bool :=
+  (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip hd (k + 1) q')
 
 /-- The expression `e` is a Boolean variable of the query that nothing gives a value, and that the
 model of the query makes true: it is matched with no variable of the input, witnesses nothing, stands for
@@ -8830,10 +8880,10 @@ def freeTrue (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) 
   | _ => false
 
 /-- The conditions of the assumptions anywhere in the expression `q'` of the query, outside its
-binders, that `typedAsm` says hold, and the premises of implications that do (`freeTrue`). -/
-def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) :
+binders, that `hd` says hold, and the premises of implications that do (`freeTrue`). -/
+def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (hd : Expr → Bool) (q' : Expr) :
     List Expr :=
-  ((asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)) ++
+  (asmConds 100 q').filter hd ++
     (impConds 100 q').filter (freeTrue R r L Γs)
 
 /-- The conditions of the assumptions in the bodies of the quantifiers that the expression `q'` of the
@@ -8843,11 +8893,11 @@ def heldQuants (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : 
     (e matches .FunctionInvocation _ [] [.Variable _])
 
 /-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
-without its assumptions of typings of the variables, nor its premises that hold (`heldConds`), wherever
+without its assumptions that `hd` says hold, nor its premises that hold (`heldConds`), wherever
 they are outside of its binders, or also in the quantifiers that it assumes (`heldQuants`). -/
-def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
+def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (hd ok : Expr → Bool)
     (q' : Expr) : Bool :=
-  let gs := heldConds R r L Γs q'
+  let gs := heldConds R r L Γs hd q'
   let hs := heldQuants R L Γs q'
   let dropped (q : Expr) : Bool :=
     !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q) && ok (dropG gs 100 q)
@@ -8857,7 +8907,8 @@ def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty))
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`), what
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
-assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`, `droppedOk`), or a conjunct that a
+assumptions that hold (`guardOkN`), such as those of the typings of the variables (`typedAsmsOk`,
+`strippedOk`, `droppedOk`), or a conjunct that a
 constraint entails, what a proposition is lowered to or `true`, under such assumptions, or a
 proposition of the query that one of the input is lowered to (`pqOk`), or what a let binds its variable to
 (`letDefOk`). -/
@@ -8876,7 +8927,8 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
     (let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
+    (typedAsmsOk (guardOkN R r L 3) ok 4 q' || strippedOk (guardOkN R r L 3) ok q' ||
+      droppedOk R r L Γt (guardOkN R r L 3) ok q')) ||
     pqOk R r L q' || letDefOk R r L q'
 
 /-- `lowerOk`, given the first constraint `c` after its simplification, the typings `gs` and the constraints
@@ -8897,7 +8949,7 @@ def lowerOkGiven (c : Expr) (gs Is : List Expr) (R : InputRead) (L : Link) (M : 
 constraints after their simplifications among it. -/
 def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (Qt : List Expr)
     (W : List (Id × Ty)) (M N : List (Id × List Ty × Id)) (Hs Xs : List Expr)
-    (c : Expr) (gs Is Fs : List Expr) (Ps : Thunk (List Expr))
+    (c : Expr) (gs Is Fs : List Expr) (Ps : Thunk (List Expr)) (P : Program)
     (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let plow (b : Expr) : Bool := Ps.get.any fun q => Inox.PropRead.isPropE q && plowTo R r L q b
@@ -8909,8 +8961,30 @@ def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × 
     (let ok := fun b => trueLit b || lowerConsW R r L N gs Is b || (Fs.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q
         (lamSub L b)) || plow b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
+    let hd := heldN (guardOkGiven P Γ Γt M Hs Xs R r L) 3
+    let tab := memoOf (asmParts q') hd
+    (typedAsmsOk (memoAt tab hd) ok 4 q' || strippedOk (memoAt tab hd) ok q' ||
+      droppedOk R r L Γt (memoAt tab hd) ok q')) ||
     pqOk R r L q' || letDefOk R r L q'
+
+omit [Inox.Bridge.FunTyping] in
+theorem qArmsGiven_eq [ByResults] (R : InputRead) (r : TermSteps) (L : Link) :
+    qArmsGiven (L.ctx R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (queryOf r.tuples (appIds r) r.query) (L.wkeys R) (keptPairs R L (linkProgram R r L) L.sortPairs)
+      (lowM R r L) R.heldFacts (Link.exs R) (R.final.headD (.BooleanLiteral true)) (typings R)
+      (match R.final with
+        | [] => []
+        | c :: cs => c :: cs.filter (boolExpr R.funs))
+      (R.final ++ if R.total then [] else R.final.filterMap fun q =>
+        (relaxStep R.ctors 1000 q).map fun _ => relax R.ctors R.sorts 100 q)
+      (.mk fun _ => R.queryProps) (linkProgram R r L) R r L = qArms R r L := by
+  funext q'
+  have hg : guardOkGiven (linkProgram R r L) (L.ctx R)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (keptPairs R L (linkProgram R r L) L.sortPairs) R.heldFacts (Link.exs R) R r L = guardOk R r L := rfl
+  unfold qArmsGiven qArms guardOkN
+  simp only [hg, memoAt_eq]
+  rfl
 
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
@@ -9184,14 +9258,14 @@ def linkCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool 
     | [] => []
     | c :: cs => c :: cs.filter (boolExpr R.funs)
   linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs (fin.headD (.BooleanLiteral true)) gs Is Fs
-    (.mk fun _ => R.queryProps) R r L) R r L
+    (.mk fun _ => R.queryProps) (linkProgram R r L) R r L) R r L
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by
   funext _ R r L
   unfold linkCheckAt linkCheckOnce linkCheckWith linkCheckOn
   simp only [Link.ctxTab, tabAt_eq]
-  rfl
+  exact congrArg (fun q => linkCheckOn _ q R r L) (qArmsGiven_eq R r L).symm
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
@@ -9516,7 +9590,7 @@ interpretation is of the type with them only (`Link.utypOf`). -/
 def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
   if !R.total then L else
   let Ts := L.ψ.filterMap fun (f, _) =>
-    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy T
+    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy R.detTy T
   { L with tys := L.tys.map fun (g, k, T) =>
       (g, k, if k matches .any | .code _ then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
 

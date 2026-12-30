@@ -9,7 +9,7 @@ public import Inox.Joined.QuotModel
 public import Inox.Quotient.CallIds
 public import Inox.Quotient.ConstructedTypes
 public import Inox.BagInput.UnintTypes
-import Inox.Joined.CodedClosed
+public import Inox.Joined.CodedClosed
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -720,7 +720,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (hxq : ∀ k, xq k = true → quotXq R.program es.contains L.srt k = true ∨ fnXq R L k = true) (hft : R.funTysOk = true)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
-    (hIDecl : Inox.BagInput.InterpsDeclared R)
+    (hIDecl : R.unintsFoB = true → R.InterpsNoClo)
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
     (hI : ∀ v ∈ vs, R.Congruent O v) {Own : Value → Ty → Prop}
     (hOwnS : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
@@ -1017,7 +1017,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       simp only [hfv, Bool.false_or, Bool.and_eq_true] at hgate
       have : EvalLams (.lamsBy R.Coded O R.program) R.program := evalLams_lamsBy (lamsClosedL_coded hgate.1)
       have : EvalInterps (.lamsBy R.Coded O R.program) O R.program :=
-        evalInterps_lamsBy hO.toSoundRest hO.toSoundRest (callMono_withAnswers hO O.answer) hIDecl hgate.2
+        evalInterps_lamsBy_noClo hO.toSoundRest hO.toSoundRest (callMono_withAnswers hO O.answer) (hIDecl hgate.2)
       have hdw : DeepBy R.Coded w := by
         rcases hj.1.2.1.1 with h | ⟨_, _, _, -, -, h⟩
         · rw [hfv] at h; cases h

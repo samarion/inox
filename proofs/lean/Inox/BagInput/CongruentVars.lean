@@ -18,6 +18,11 @@ public import Inox.MonoAll
 public import Inox.CheckEquiv
 public import Inox.ExprEq
 public import Inox.Quotient.Bound
+public import Inox.Joined.PerKnown
+public import Inox.Joined.RepTyped
+public import Inox.Joined.TypedEval
+public import Inox.Lowered.TypingOf
+public import Inox.Joined.TcvOfTyped
 import all Inox.Semantics
 
 @[expose] public section
@@ -32,11 +37,18 @@ are therefore congruent as `CongruentAt` asks (`congruentAt_of_typed`), where
 
 - the closure is admitted at one type only, up to erasure (`admitted_erase_eq`), so that the types that
   `CongruentAt` quantifies over are its declared one;
-- its arguments and its result are of types whose values `same_upto` compares by the equality of the
-  semantics, whatever the depth: integers, Booleans, the unit, characters, bit-vectors, rounding modes
-  and quotients (`flatArgB`), and whose values of the shape of the type are of the type: for
-  quotients, where the representations of `LinkRep` make values of the type in the empty
-  environment (`RepsClosed`).
+- its arguments and its result are of flat types (`flatTyS`), whose values `same_upto` compares by the
+  equality of the semantics, whatever the depth: integers, Booleans, the unit, characters, bit-vectors,
+  rounding modes, quotients, tuples of flat types, and data types without an invariant or an equality
+  whose fields are of flat types; and its arguments are of types without refinements, so that their
+  values of the shape of the type are of the type (`flatIn_typed`): for quotients, where the
+  representations of `LinkRep` make values of the type in the empty environment (`RepsClosed`).
+
+A function value of any type whose erasure is between flat types without quotients is congruent as well
+(`congruentAt_exact`), whatever its type refines: two arguments alike at such shapes are the same value
+(`exact_eq`), and the semantics types its results from their erasures (`Inox.Joined.apply_tcv`). Where
+an argument holds a quotient under refinements, the closure is not known to be congruent on the
+arguments that its type rules out, which `CongruentAt` asks of every value of the shape.
 
 The values of the other variables, of types of data that the program compares, hold no function value
 (`noFn_not_holds`). `congruentValues_of_solution` derives `InputRead.CongruentValues` of the values of a
@@ -57,19 +69,148 @@ theorem admitted_erase_eq (hO : O.SoundRest) {P : Program} {T T' : Ty} {f : Valu
   obtain ⟨_, _, h2⟩ := Inox.Joined.tcv_of_admissible hO (admissible_of_admitted h')
   simpa only [erase_erase] using Inox.Joined.tcv_type_ev hO h1 h2 (Inox.Equivalent.eqv_refl f)
 
-/-! ## Flat types -/
+/-! ## Flat types
+
+The types of the arguments and of the results of the function values that are known to be congruent:
+the types whose values `same_upto` compares by the equality of the semantics at every depth. They are
+integers, Booleans, the unit, rounding modes (and, with `q`, characters and bit-vectors), tuples of
+flat types, quotients (with `q`), and the data types of a list `E` whose sorts have neither an
+invariant nor an equality, and whose fields, at the type arguments, are of flat types (`plainDataS`).
+The data types may be recursive: `flatTyS` collects those that a type reaches (`plainReach`), and
+checks each once.
+
+With `q`, a value of the shape of a flat type without refinements is of the type (`flatIn_typed`).
+Without `q`, two values of the shape of a flat type that the semantics finds equal are the same
+(`exact_eq`), so that a function value has equal results on them, whatever its type says of its
+arguments. -/
 
 /-- The sort has an equality: its values are values of a quotient. -/
-def quotSortB (P : Program) (s : Id) : Bool :=
-  match lookup_sort (sorts P) s with
+def quotSortS (ss : List ADTSort) (s : Id) : Bool :=
+  match lookup_sort ss s with
   | .Ok (.Sort _ _ _ (some _)) => true
   | _ => false
 
-theorem quotSort_eq {P : Program} {c s : Id} (hc : ctorSort P c = some s) (hq : quotSortB P s = true) :
+/-- The sort has neither an invariant nor an equality. -/
+def plainSortS (ss : List ADTSort) (s : Id) : Bool :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ _ none none) => true
+  | _ => false
+
+/-- The constructors of the sort give their fields types without refinements. -/
+def erasedFieldsS (cs : List Constructor) (s : Id) : Bool :=
+  cs.all fun | .Constructor _ s' fs => s' != s || Inox.Joined.erasedBs (param_types fs)
+
+/-- The sort of a constructor. -/
+def ctorSortS (cs : List Constructor) (c : Id) : Option Id :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ s _) => some s
+  | _ => none
+
+/-- `fieldTys`, of the constructors and the sorts. -/
+def fieldTysS (cs : List Constructor) (ss : List ADTSort) (c : Id) (tps : List Ty) : Option (List Ty) :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ s fields) =>
+    match lookup_sort ss s with
+    | .Ok (.Sort _ tparams _ _) =>
+      some (erase_all (Intended.resolveA (bind_types tparams tps []) (param_types fields)))
+    | _ => none
+  | _ => none
+
+mutual
+/-- The flat types, given the data types `E`. -/
+def flatIn (ss : List ADTSort) (C : Bool → Id → Bool) (E : List Ty) (q : Bool) : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .RoundingModeType => true
+  | .CharType | .BVType _ _ => q
+  | .TupleType ts => flatsIn ss C E q ts
+  | .ADTType s tps => (q && quotSortS ss s && cmpT C false (.ADTType s tps)) ||
+      E.any (tyBeq (.ADTType s tps))
+  | _ => false
+/-- `flatIn` of each type. -/
+def flatsIn (ss : List ADTSort) (C : Bool → Id → Bool) (E : List Ty) (q : Bool) : List Ty → Bool
+  | [] => true
+  | t :: ts => flatIn ss C E q t && flatsIn ss C E q ts
+end
+
+/-- A data type whose sort has neither an invariant nor an equality, and whose constructors have
+fields of types of `flatIn`, at its type arguments; with `q`, without refinements. -/
+def plainDataS (cs : List Constructor) (ss : List ADTSort) (C : Bool → Id → Bool) (E : List Ty)
+    (q : Bool) : Ty → Bool
+  | .ADTType s tps => plainSortS ss s && Inox.Joined.sortArityEq ss s tps &&
+      (!q || erasedFieldsS cs s) &&
+      cs.all fun k => ctorSortS cs (ctorId k) != some s ||
+        match fieldTysS cs ss (ctorId k) tps with
+        | some ts => flatsIn ss C E q ts
+        | none => false
+  | _ => false
+
+/-- The data types without an equality that the types `W` hold, through tuples and fields, `n` steps
+deep, added to `E`. -/
+def plainReach (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → List Ty → List Ty
+  | 0, _, E => E
+  | _ + 1, [], E => E
+  | n + 1, T :: W, E =>
+    match T with
+    | .TupleType ts => plainReach cs ss n (ts ++ W) E
+    | .ADTType s tps =>
+      if quotSortS ss s || E.any (tyBeq T) then plainReach cs ss n W E
+      else plainReach cs ss n ((cs.filterMap fun k =>
+          if ctorSortS cs (ctorId k) == some s then fieldTysS cs ss (ctorId k) tps else none).flatten ++ W)
+        (T :: E)
+    | _ => plainReach cs ss n W E
+
+/-- The type is flat, given the data types that it reaches, and its values are compared. -/
+def flatTyS (cs : List Constructor) (ss : List ADTSort) (C : Bool → Id → Bool) (q : Bool) (t : Ty) :
+    Bool :=
+  let E := plainReach cs ss 1000 [t] []
+  E.all (plainDataS cs ss C E q) && flatIn ss C E q t && cmpT C false t
+
+theorem flatTy_parts {cs : List Constructor} {ss : List ADTSort} {C : Bool → Id → Bool} {q : Bool}
+    {t : Ty} (h : flatTyS cs ss C q t = true) :
+    ∃ E, E.all (plainDataS cs ss C E q) = true ∧ flatIn ss C E q t = true ∧ cmpT C false t = true := by
+  simp only [flatTyS, Bool.and_eq_true] at h
+  exact ⟨_, h.1.1, h.1.2, h.2⟩
+
+theorem sortAr_of {ss : List ADTSort} {s : Id} {tps : List Ty}
+    (h : Inox.Joined.sortArityEq ss s tps = true) : Inox.Joined.sortAr ss s tps.length = true := by
+  unfold Inox.Joined.sortArityEq at h
+  unfold Inox.Joined.sortAr
+  split at h <;> simp_all
+
+theorem flatsIn_mem {ss : List ADTSort} {C : Bool → Id → Bool} {E : List Ty} {q : Bool} :
+    ∀ {ts : List Ty}, flatsIn ss C E q ts = true → ∀ t ∈ ts, flatIn ss C E q t = true
+  | [], _, _, h => by cases h
+  | t :: ts, h, u, hu => by
+    simp only [flatsIn, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact flatsIn_mem h.2 u hu
+
+theorem cmpA_of {C : Bool → Id → Bool} {b : Bool} : ∀ {ts : List Ty}, (∀ t ∈ ts, cmpT C b t = true) →
+    cmpA C b ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [cmpA, Bool.and_eq_true]
+    exact ⟨h t List.mem_cons_self, cmpA_of fun u hu => h u (List.mem_cons_of_mem _ hu)⟩
+
+/-! ### The sorts of the program -/
+
+section Sorts
+variable {P : Program}
+
+theorem ctorSort_S (P : Program) (c : Id) : ctorSort P c = ctorSortS (ctors P) c := by cases P; rfl
+
+theorem fieldTys_S (P : Program) (c : Id) (tps : List Ty) :
+    fieldTys P c tps = fieldTysS (ctors P) (sorts P) c tps := by cases P; rfl
+
+theorem pSs_eq (P : Program) : Inox.Joined.pSs P = sorts P := by cases P; rfl
+
+theorem pCs_eq (P : Program) : Inox.Joined.pCs P = ctors P := by cases P; rfl
+
+theorem quotSort_eq {c s : Id} (hc : ctorSort P c = some s) (hq : quotSortS (sorts P) s = true) :
     ∃ f, sort_equality P c = some f := by
   obtain ⟨fs, cs, ss, is, eqm, ft⟩ := P
   simp only [ctorSort] at hc
-  simp only [quotSortB, sorts] at hq
+  simp only [quotSortS, sorts] at hq
   simp only [sort_equality]
   split at hc
   · next k s' fs' hk =>
@@ -80,9 +221,312 @@ theorem quotSort_eq {P : Program} {c s : Id} (hc : ctorSort P c = some s) (hq : 
     · cases hq
   · cases hc
 
-/-- The types of the arguments and results of the function values that are known to be congruent: types whose
-values `same_upto` compares by the equality of the semantics at every depth, and whose values of the shape
-of the type are of the type. -/
+theorem plainSort_eq {c s : Id} (hc : ctorSort P c = some s) (hp : plainSortS (sorts P) s = true) :
+    sort_equality P c = none := by
+  obtain ⟨fs, cs, ss, is, eqm, ft⟩ := P
+  simp only [ctorSort] at hc
+  simp only [plainSortS, sorts] at hp
+  simp only [sort_equality]
+  split at hc
+  · next k s' fs' hk =>
+    cases hc
+    rw [hk]
+    split at hp
+    · next n ys hl => simp only [hl]
+    · cases hp
+  · cases hc
+
+/-- The invariant of a sort without one holds. -/
+theorem plainSort_inv {O : Oracle} {c s : Id} (hc : ctorSort P c = some s)
+    (hp : plainSortS (sorts P) s = true) (θ : List Ty) (xs : List Value) : InvHolds O P c θ xs := by
+  intro k s' fs n tparams inv eq hk hl
+  obtain ⟨fs0, cs, ss, is, eqm, ft⟩ := P
+  simp only [ctorSort, ctors] at hc hk
+  rw [hk] at hc
+  simp only [Option.some.injEq] at hc
+  subst hc
+  simp only [sorts] at hl
+  simp only [plainSortS, sorts, hl] at hp
+  cases hp
+
+theorem plainSort_sortEq {s : Id} (hp : plainSortS (sorts P) s = true) :
+    Inox.Joined.sortEq (Inox.Joined.pSs P) s = false := by
+  rw [pSs_eq]
+  simp only [plainSortS] at hp
+  simp only [Inox.Joined.sortEq]
+  split at hp
+  · next n ys hl => simp only [hl, Option.isSome_none]
+  · cases hp
+
+theorem erasedSort_of {s : Id} (hp : plainSortS (sorts P) s = true)
+    (he : erasedFieldsS (ctors P) s = true) :
+    Inox.Joined.ErasedSort (Inox.Joined.pCs P) (Inox.Joined.pSs P) s := by
+  intro c c0 fs hc
+  rw [pCs_eq] at hc
+  rw [pSs_eq]
+  simp only [plainSortS] at hp
+  split at hp
+  · next s0 tparams hl =>
+    refine ⟨s0, tparams, hl, fun F hF => ?_⟩
+    have := List.all_eq_true.1 he _ (lookup_ctor_spec hc).1
+    simp only [bne_self_eq_false, Bool.false_or] at this
+    exact Inox.Joined.erasedBs_iff.1 this F hF
+  · cases hp
+
+theorem ctorSort_mem {c s : Id} (hc : ctorSort P c = some s) : ∃ k ∈ ctors P, ctorId k = c := by
+  obtain ⟨fs, cs, ss, is, eqm, ft⟩ := P
+  simp only [ctorSort] at hc
+  split at hc
+  · next k s' fs' hk => exact ⟨_, (lookup_ctor_spec hk).1, (lookup_ctor_spec hk).2⟩
+  · cases hc
+
+/-- A constructor of the erased fields `ctorTys` gives is of its sort, and these are those of
+`fieldTys`. -/
+theorem fieldTys_of_ctorTys {s c : Id} {tps Fs : List Ty}
+    (h : Inox.Joined.ctorTys (Inox.Joined.pCs P) (Inox.Joined.pSs P) s tps c = some Fs) :
+    ctorSort P c = some s ∧ fieldTys P c tps = some (erase_all Fs) := by
+  have key : ctorSort P c = some s ∧ Inox.Joined.sortArityEq (Inox.Joined.pSs P) s tps = true ∧
+      ∃ ts, fieldTys P c tps = some ts := by
+    obtain ⟨fs, cs, ss, is, eqm, ft⟩ := P
+    simp only [Inox.Joined.pCs, Inox.Joined.pSs, Inox.Joined.ctorTys] at h
+    simp only [ctorSort, fieldTys, Inox.Joined.sortArityEq, Inox.Joined.pSs]
+    match hk : lookup_ctor cs c, hl : lookup_sort ss s with
+    | .Ok (.Constructor c' s' fl), .Ok (.Sort nm tparams inv eqf) =>
+      simp only [hk, hl] at h
+      split at h
+      · rename_i hss
+        simp only [Bool.and_eq_true, beq_iff_eq] at hss
+        obtain ⟨rfl, hl'⟩ := hss
+        simp [hl, hl']
+      · cases h
+    | .Ok (.Constructor _ _ _), .Stuck | .Ok (.Constructor _ _ _), .OutOfFuel
+    | .Stuck, _ | .OutOfFuel, _ => simp [hk, hl] at h
+  obtain ⟨h1, h2, ts, h3⟩ := key
+  obtain ⟨Fs', h4, h5⟩ := Inox.Joined.ctorTys_of_fieldTys h1 h3 h2
+  rw [h] at h4
+  cases h4
+  exact ⟨h1, h3.trans (congrArg some h5.symm)⟩
+
+theorem plainData_adt {C : Bool → Id → Bool} {E : List Ty} {q : Bool} {s : Id} {tps : List Ty}
+    (h : plainDataS (ctors P) (sorts P) C E q (.ADTType s tps) = true) :
+    plainSortS (sorts P) s = true ∧ Inox.Joined.sortArityEq (Inox.Joined.pSs P) s tps = true ∧
+      (q = true → erasedFieldsS (ctors P) s = true) ∧
+      ∀ c, ctorSort P c = some s → ∃ ts, fieldTys P c tps = some ts ∧
+        ∀ t ∈ ts, flatIn (sorts P) C E q t = true := by
+  simp only [plainDataS, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  refine ⟨h1, by rw [pSs_eq]; exact h2, fun hq => ?_, fun c hc => ?_⟩
+  · subst hq
+    rcases h3 with h3 | h3
+    · cases h3
+    · exact h3
+  · obtain ⟨k, hk, rfl⟩ := ctorSort_mem hc
+    have := h4 k hk
+    rw [← ctorSort_S, hc, ← fieldTys_S] at this
+    simp only [bne_self_eq_false, Bool.false_eq_true, false_or] at this
+    split at this
+    · next ts hts => exact ⟨ts, hts, flatsIn_mem this⟩
+    · cases this
+
+theorem flatIn_adt {C : Bool → Id → Bool} {E : List Ty} {q : Bool}
+    (hD : E.all (plainDataS (ctors P) (sorts P) C E q) = true) {s : Id} {tps : List Ty}
+    (h : flatIn (sorts P) C E q (.ADTType s tps) = true) :
+    (q = true ∧ quotSortS (sorts P) s = true ∧ cmpT C false (.ADTType s tps) = true) ∨
+      plainDataS (ctors P) (sorts P) C E q (.ADTType s tps) = true := by
+  simp only [flatIn, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at h
+  rcases h with ⟨⟨h1, h2⟩, h3⟩ | ⟨D, hD', he⟩
+  · exact .inl ⟨h1, h2, h3⟩
+  · cases tyBeq_eq _ _ he
+    exact .inr (List.all_eq_true.1 hD _ hD')
+
+end Sorts
+
+theorem shapeT_adt {t : Ty} {s : Id} {tps : List Ty} (h : shapeT t = .adt s tps) :
+    t = .ADTType s tps := by
+  cases t <;> simp only [shapeT, reduceCtorEq, Shape.adt.injEq] at h
+  obtain ⟨rfl, rfl⟩ := h
+  rfl
+
+/-! ### Lists -/
+
+theorem forall₂_zip_shapeA {R : Value → Ty → Prop} : ∀ {xs : List Value} {ts : List Ty},
+    xs.length = (shapeA ts).length →
+    (∀ p ∈ xs.zip (shapeA ts), ∀ t, shapeT t = p.2 → t ∈ ts → R p.1 t) → List.Forall₂ R xs ts
+  | [], [], _, _ => .nil
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [shapeA] at h
+  | x :: xs, t :: ts, hl, h =>
+    .cons (h (x, shapeT t) (by simp [shapeA]) t rfl List.mem_cons_self)
+      (forall₂_zip_shapeA (by simpa [shapeA] using hl) fun p hp t' hs hm =>
+        h p (by simp only [shapeA, List.zip_cons_cons]; exact List.mem_cons_of_mem _ hp) t' hs
+          (List.mem_cons_of_mem _ hm))
+
+theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} : ∀ {xs : List α} {ys : List β},
+    List.Forall₂ R xs ys → ∀ x ∈ xs, ∃ y ∈ ys, R x y
+  | [], [], _, _, h => by cases h
+  | _ :: _, y :: _, .cons h hs, x, hx => by
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨y, List.mem_cons_self, h⟩
+    · obtain ⟨y', hy, h'⟩ := forall₂_mem_left hs x hx
+      exact ⟨y', List.mem_cons_of_mem _ hy, h'⟩
+
+theorem forall₂_zip {α β : Type} {R : α → β → Prop} : ∀ {xs : List α} {ys : List β},
+    List.Forall₂ R xs ys → ∀ p ∈ xs.zip ys, R p.1 p.2
+  | [], [], _, _, h => by cases h
+  | _ :: _, _ :: _, .cons h hs, p, hp => by
+    rcases List.mem_cons.1 hp with rfl | hp
+    · exact h
+    · exact forall₂_zip hs p hp
+
+theorem forall₂_self {α β : Type} {R : α → α → Prop} : ∀ {xs : List α} {ts : List β},
+    List.Forall₂ (fun x _ => R x x) xs ts → List.Forall₂ R xs xs
+  | [], [], _ => .nil
+  | _ :: _, _ :: _, .cons h hs => .cons h (forall₂_self hs)
+
+theorem shapeA_getElem? : ∀ (ts : List Ty) (i : Nat), (shapeA ts)[i]? = ts[i]?.map shapeT
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: ts, i + 1 => shapeA_getElem? ts i
+
+theorem tcvla_of_forall₂ {A : Inox.Joined.Ask} {P : Program} : ∀ {xs : List Value} {ts : List Ty},
+    List.Forall₂ (fun x t => Inox.Joined.TCVA A P t x) xs ts → Inox.Joined.TCVLA A P ts xs
+  | [], [], _ => .nil
+  | _ :: _, _ :: _, .cons h hs => .cons h (tcvla_of_forall₂ hs)
+
+theorem forall₂_of_tcvla {A : Inox.Joined.Ask} {P : Program} : ∀ {xs : List Value} {ts : List Ty},
+    Inox.Joined.TCVLA A P ts xs → List.Forall₂ (fun x t => Inox.Joined.TCVA A P t x) xs ts
+  | [], [], _ => .nil
+  | [], _ :: _, h | _ :: _, [], h => by cases h
+  | _ :: _, _ :: _, h => by
+    cases h with
+    | cons h hs => exact .cons h (forall₂_of_tcvla hs)
+
+/-! ### The comparison of lists of values -/
+
+section Compare
+variable {O : Oracle} {P : Program} (hO : O.Sound)
+include hO
+
+theorem ev_values_nil : Ev (fun n => O.values_eq P n [] []) true :=
+  ev_const fun m => by rw [hO.toSoundRest.values_eq]
+
+/-- Two lists of values compare as equal from some fuel on where their heads and tails do. -/
+theorem ev_values_cons {x y : Value} {xs ys : List Value} :
+    Ev (fun n => O.values_eq P n (x :: xs) (y :: ys)) true ↔
+      Veq O P x y true ∧ Ev (fun n => O.values_eq P n xs ys) true := by
+  constructor
+  · rintro ⟨N, hN⟩
+    have key : ∀ m, N ≤ m → O.value_eq P m x y = .Ok true ∧ O.values_eq P m xs ys = .Ok true := by
+      intro m hm
+      have h := hN m hm
+      dsimp only at h
+      rw [hO.toSoundRest.values_eq] at h
+      dsimp only at h
+      split at h
+      · next same hs =>
+        split at h
+        · next ht => subst ht; exact ⟨hs, h⟩
+        · cases h
+      · cases h
+      · cases h
+    exact ⟨⟨N, fun m hm => (key m hm).1⟩, ⟨N, fun m hm => (key m hm).2⟩⟩
+  · rintro ⟨h1, h2⟩
+    obtain ⟨N, hN⟩ := h1.and h2
+    refine ⟨N, fun m hm => ?_⟩
+    obtain ⟨e1, e2⟩ := hN m hm
+    show O.values_eq P m (x :: xs) (y :: ys) = _
+    rw [hO.toSoundRest.values_eq]
+    dsimp only
+    rw [e1]
+    simpa using e2
+
+/-- Lists of values that are pairwise equal compare as equal. -/
+theorem ev_values_of : ∀ {xs ys : List Value}, List.Forall₂ (fun x y => Veq O P x y true) xs ys →
+    Ev (fun n => O.values_eq P n xs ys) true
+  | [], [], _ => ev_values_nil hO
+  | _ :: _, _ :: _, .cons h hs => (ev_values_cons hO).2 ⟨h, ev_values_of hs⟩
+
+/-- Lists of values that compare as equal, and whose pairs are the same where they compare as equal,
+are the same. -/
+theorem list_eq_of : ∀ {xs ys : List Value}, List.Forall₂ (fun x y => Veq O P x y true → x = y) xs ys →
+    Ev (fun n => O.values_eq P n xs ys) true → xs = ys
+  | [], [], _, _ => rfl
+  | _ :: _, _ :: _, .cons h hs, hv => by
+    obtain ⟨h1, h2⟩ := (ev_values_cons hO).1 hv
+    rw [h h1, list_eq_of hs h2]
+
+end Compare
+
+/-! ### Values of flat types with quotients: their typing and their comparison -/
+
+/-- The representations of `LinkRep` make values of the quotients of the program in the empty
+environment. -/
+def RepsClosed (O : Oracle) (P : Program) : Prop :=
+  ∀ c s f tps x, ctorSort P c = some s → sort_equality P c = some f →
+    Inox.Joined.LinkRep (cmpSorts P) O P f tps x →
+      O.has_type P (.Env [] []) (.ADTV c tps [x]) (.ADTType s tps) = true
+
+section Quot
+variable {O : Oracle} {P : Program}
+
+/-- The values of the shape of a flat type without refinements are of the type. -/
+theorem flatIn_typed (hO : O.Sound) (hTW : O.TypingWF P) (hRC : RepsClosed O P) {E : List Ty}
+    (hD : E.all (plainDataS (ctors P) (sorts P) (cmpSorts P) E true) = true) {S : Shape} {a : Value}
+    (h : HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) S a) :
+    ∀ {t : Ty}, shapeT t = S → flatIn (sorts P) (cmpSorts P) E true t = true → Inox.Joined.erasedB t = true →
+      O.has_type P (.Env [] []) a t = true := by
+  induction h with
+  | @base k v hk hr =>
+    intro t hS ht _
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.base.injEq] at ht hS
+    all_goals
+      subst hS
+      rw [hO.has_type _ _ _ _ (by wf_leaf)]
+      clear hD hRC
+      cases v <;> simp_all [baseKind, inRange, prim_has_type]
+  | tuple hl _ ih =>
+    intro t hS ht he
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.tuple.injEq] at ht hS
+    rename_i ts
+    subst hS
+    simp only [Inox.Joined.erasedB] at he
+    rw [Inox.Lowered.has_type_tuple hO hTW.toAnswered]
+    exact ⟨_, rfl, forall₂_zip_shapeA hl fun p hp t' hs hm =>
+      ih p hp hs (flatsIn_mem ht t' hm) (Inox.Joined.erasedBs_iff.1 he t' hm)⟩
+  | set | bag | map =>
+    intro t hS ht _
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq] at ht hS
+  | @adt s c tps ss vs hs he hF hl _ ih =>
+    intro t hS ht het
+    obtain rfl := shapeT_adt hS
+    rcases flatIn_adt hD ht with ⟨-, hq, -⟩ | hd
+    · obtain ⟨f, hf⟩ := quotSort_eq hs hq
+      rw [hf] at he; cases he
+    · obtain ⟨hp, har, hqe, hfl⟩ := plainData_adt hd
+      have hef := hqe rfl
+      simp only [Inox.Joined.erasedB] at het
+      simp only [fieldShapes, Option.map_eq_some_iff] at hF
+      obtain ⟨ts, hts, rfl⟩ := hF
+      obtain ⟨ts', hts', hfl'⟩ := hfl _ hs
+      rw [hts] at hts'
+      cases hts'
+      obtain ⟨Fs, hFs, heF⟩ := Inox.Joined.ctorTys_of_fieldTys hs hts har
+      rw [Inox.Joined.has_type_erasedS hO hTW (erasedSort_of hp hef) (sortAr_of har) het]
+      refine ⟨c, vs, Fs, rfl, hFs, ?_⟩
+      rw [heF]
+      exact forall₂_zip_shapeA hl fun p hp t' hs' hm => ih p hp hs' (hfl' t' hm)
+        (by rw [← heF] at hm; exact Inox.Joined.erasedBs_iff.1 (Inox.Joined.erasedBs_erase_all Fs) t' hm)
+  | quot hs he hr =>
+    intro t hS ht _
+    obtain rfl := shapeT_adt hS
+    rcases flatIn_adt hD ht with - | hd
+    · exact hRC _ _ _ _ _ hs he hr
+    · rw [plainSort_eq hs (plainData_adt hd).1] at he; cases he
+
+/-- The sort has an equality, in the program. -/
+def quotSortB (P : Program) (s : Id) : Bool := quotSortS (sorts P) s
+
+/-- The flat types of `flatIn` without tuples nor data types without an equality: the types of the
+elements of the bags whose trees of one element are known to be typed (`flat_typed`). -/
 def flatArgB (P : Program) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .BVType _ _ | .RoundingModeType => true
   | .ADTType s tps => quotSortB P s && cmpT (cmpSorts P) false (.ADTType s tps)
@@ -92,22 +536,8 @@ theorem flat_cmpT {P : Program} {t : Ty} (h : flatArgB P t = true) : cmpT (cmpSo
   cases t <;> simp only [flatArgB, Bool.false_eq_true, Bool.and_eq_true] at h <;> first
     | rfl | exact h.2
 
-theorem flat_cmpA {P : Program} : ∀ {ts : List Ty}, (∀ t ∈ ts, flatArgB P t = true) →
-    cmpA (cmpSorts P) false ts = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [cmpA, Bool.and_eq_true]
-    exact ⟨flat_cmpT (h t List.mem_cons_self), flat_cmpA fun u hu => h u (List.mem_cons_of_mem _ hu)⟩
-
-/-- The representations of `LinkRep` make values of the quotients of the program in the empty
-environment. -/
-def RepsClosed (O : Oracle) (P : Program) : Prop :=
-  ∀ c s f tps x, ctorSort P c = some s → sort_equality P c = some f →
-    Inox.Joined.LinkRep (cmpSorts P) O P f tps x →
-      O.has_type P (.Env [] []) (.ADTV c tps [x]) (.ADTType s tps) = true
-
-/-- The values of the shape of a flat type are of the type. -/
-theorem flat_typed (hO : O.Sound) {P : Program} (hRC : RepsClosed O P) {t : Ty} (ht : flatArgB P t = true)
+/-- The values of the shape of a type of `flatArgB` are of the type. -/
+theorem flat_typed (hO : O.Sound) (hRC : RepsClosed O P) {t : Ty} (ht : flatArgB P t = true)
     {a : Value}
     (h : HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) :
     O.has_type P (.Env [] []) a t = true := by
@@ -126,29 +556,18 @@ theorem flat_typed (hO : O.Sound) {P : Program} (hRC : RepsClosed O P) {t : Ty} 
       rw [hO.has_type _ _ _ _ (by wf_leaf)]
       cases a <;> simp_all [baseKind, inRange, prim_has_type]
 
-/-- A typed value of a flat type is of its shape, and its bags have positive multiplicities. -/
-theorem flat_good {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) {P : Program}
-    (hC : SortsCmp (cmpSorts P) P) {t : Ty} (ht : flatArgB P t = true) (he : erase t = t)
-    {vars : List Binding} {r : Value} (h : O.has_type P (.Env [] vars) r t = true) :
-    Inox.Quotient.Good O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) r := by
-  have hE := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) h
-  rw [show env_types (.Env [] vars) = [] from rfl, Inox.QEquiv.resolveT_nil, he] at hE
-  refine ⟨?_, pos_of_hasE hC hE (flat_cmpT ht)⟩
-  cases t <;> simp only [flatArgB, Bool.false_eq_true, Bool.and_eq_true] at ht
-  case ADTType s tps =>
-    cases hE with
-    | @adt _ c _ ts vs hs hf hl _ hty =>
-      obtain ⟨f, hq⟩ := quotSort_eq hs ht.1
-      have h1 := hl.trans (hC.one _ _ _ _ hq hf)
-      match vs, h1, hty with
-      | [x], _, ⟨env, args, hty⟩ =>
-        have h2 := ht.2
-        simp only [cmpT, Bool.and_eq_true] at h2
-        exact .quot hs hq ⟨h2.2, c, env, s, args, hq, hty⟩
-    | prim h => simp [prim_has_type] at h
-  all_goals
-    cases hE with
-    | prim h =>
+/-- A value of the erasure of a flat type is of its shape. -/
+theorem flatIn_hasS {E : List Ty} (hD : E.all (plainDataS (ctors P) (sorts P) (cmpSorts P) E true) = true)
+    (hC : SortsCmp (cmpSorts P) P) {T : Ty} {r : Value} (h : HasE O P T r) :
+    flatIn (sorts P) (cmpSorts P) E true T = true →
+      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT T) r := by
+  induction h with
+  | @prim T v h =>
+    intro ht
+    cases T <;> simp only [flatIn, Bool.false_eq_true] at ht
+    case TupleType => simp [prim_has_type] at h
+    case ADTType => simp [prim_has_type] at h
+    all_goals
       simp only [prim_has_type] at h
       split at h <;> first
         | exact .base rfl rfl
@@ -157,68 +576,423 @@ theorem flat_good {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) {P : Progra
            obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
            exact .base rfl (by simp [inRange, h1, h2]))
         | cases h
+  | generic | set | bag | map | clo | prop => intro ht; simp [flatIn] at ht
+  | tuple hl _ ih =>
+    intro ht
+    simp only [flatIn] at ht
+    exact .tuple (by rw [shapeA_length, hl]) (zip_shapeA fun p hp =>
+      ih p hp (flatsIn_mem ht _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
+  | @adt s c tps ts vs hs hf hl _ ht' ih =>
+    intro ht
+    rcases flatIn_adt hD ht with ⟨-, hq, h2⟩ | hd
+    · obtain ⟨f, he⟩ := quotSort_eq hs hq
+      have h1 := hl.trans (hC.one _ _ _ _ he hf)
+      obtain ⟨env, args, hty⟩ := ht'
+      match vs, h1, hty with
+      | [x], _, hty =>
+        simp only [cmpT, Bool.and_eq_true] at h2
+        exact .quot hs he ⟨h2.2, c, env, s, args, he, hty⟩
+    · obtain ⟨hp, -, -, hfl⟩ := plainData_adt hd
+      obtain ⟨ts', hts', hfl'⟩ := hfl _ hs
+      rw [hf] at hts'
+      cases hts'
+      exact .adt hs (plainSort_eq hs hp) (by simp only [fieldShapes, hf, Option.map_some])
+        (by rw [shapeA_length, hl])
+        (zip_shapeA fun p hp => ih p hp (hfl' _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
+
+/-- A typed value of a flat type is of the shape of its erasure, and its bags have positive
+multiplicities. -/
+theorem flatIn_good {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) {E : List Ty}
+    (hD : E.all (plainDataS (ctors P) (sorts P) (cmpSorts P) E true) = true)
+    (hC : SortsCmp (cmpSorts P) P) {t : Ty} (ht : flatIn (sorts P) (cmpSorts P) E true (erase t) = true)
+    (hc : cmpT (cmpSorts P) false (erase t) = true) {vars : List Binding} {r : Value}
+    (h : O.has_type P (.Env [] vars) r t = true) :
+    Inox.Quotient.Good O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT (erase t)) r := by
+  have hE := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) h
+  rw [show env_types (.Env [] vars) = [] from rfl, Inox.QEquiv.resolveT_nil] at hE
+  exact ⟨flatIn_hasS hD hC hE ht, pos_of_hasE hC hE hc⟩
 
 open Classical in
-/-- `same_upto` compares a value of the shape of a flat type to any value by the equality of the
-semantics, at every positive depth. -/
-theorem flat_same_pos {P : Program} {F : Id → List Ty → Option (List Shape)} {Rep : Id → List Ty → Value → Prop}
-    {t : Ty} (ht : flatArgB P t = true) {a : Value} (ha : HasS O P F Rep (shapeT t) a)
-    (qa : Question → Bool) (b : Value) {n : Int} (hn : 0 < n) :
-    same_upto_with O qa P n a b = decide (∃ fuel, O.value_eq P fuel a b = .Ok true) := by
-  cases t <;> simp only [flatArgB, Bool.false_eq_true, Bool.and_eq_true] at ht
-  case ADTType s tps =>
-    simp only [shapeT] at ha
-    cases ha with
-    | adt hs he _ _ _ =>
-      obtain ⟨f, hf⟩ := quotSort_eq hs ht.1
-      rw [hf] at he; cases he
-    | quot hs he _ => exact Inox.Encoded.same_upto_eq_adt hn he _ _ _
-  all_goals
-    simp only [shapeT] at ha
-    cases ha with
-    | base hk _ =>
-      exact Inox.Encoded.same_upto_leaf hn (by cases a <;> simp_all [baseKind, Inox.Encoded.LeafV]) b
+theorem same_iff_of (hO : O.Sound) {qa : Question → Bool} {a b : Value}
+    (h : ∀ n, 0 < n → same_upto_with O qa P n a b = decide (∃ fuel, O.value_eq P fuel a b = .Ok true)) :
+    (∀ n, same_upto_with O qa P n a b = true) ↔ Veq O P a b true := by
+  rw [veq_iff hO]
+  constructor
+  · intro h'
+    have := h 1 (by omega)
+    rw [h' 1] at this
+    exact of_decide_eq_true this.symm
+  · intro h' n
+    by_cases hn : n ≤ 0
+    · exact Inox.Encoded.same_upto_nonpos hn a b
+    · rw [h n (by omega)]; exact decide_eq_true h'
+
+/-- Lists of values are the same at every positive depth where they are pairwise the same at every
+depth, and compare as equal where they pairwise do. -/
+theorem all_same_nil {qa : Question → Bool} (n : Int) : all_same_upto_with O qa P n [] [] = true := by
+  rw [all_same_upto_with.eq_def]
+
+theorem all_same_cons {qa : Question → Bool} (n : Int) (x y : Value) (xs ys : List Value) :
+    all_same_upto_with O qa P n (x :: xs) (y :: ys) =
+      (same_upto_with O qa P n x y && all_same_upto_with O qa P n xs ys) := by
+  rw [all_same_upto_with.eq_def]
+
+theorem all_same_iff (hO : O.Sound) {qa : Question → Bool} : ∀ {xs ys : List Value},
+    List.Forall₂ (fun x y => (∀ n, same_upto_with O qa P n x y = true) ↔ Veq O P x y true) xs ys →
+      ((∀ n, 0 < n → all_same_upto_with O qa P n xs ys = true) ↔
+        Ev (fun n => O.values_eq P n xs ys) true)
+  | [], [], _ => by
+    simp only [all_same_nil, implies_true, true_iff]
+    exact ev_values_nil hO
+  | x :: xs, y :: ys, .cons h hs => by
+    rw [ev_values_cons hO, ← h, ← all_same_iff hO hs]
+    simp only [all_same_cons, Bool.and_eq_true]
+    constructor
+    · intro h'
+      refine ⟨fun n => ?_, fun n hn => (h' n hn).2⟩
+      by_cases hn : n ≤ 0
+      · exact Inox.Encoded.same_upto_nonpos hn x y
+      · exact (h' n (by omega)).1
+    · intro h' n hn
+      exact ⟨h'.1 n, h'.2 n hn⟩
+
+/-- Two lists of values of the shapes of types, each pair compared by `R`. -/
+theorem forall₂_pairs {F : Id → List Ty → Option (List Shape)} {Rep : Id → List Ty → Value → Prop}
+    {R : Value → Value → Prop} {K : Value → Ty → Prop} :
+    ∀ {xs ys : List Value} {ts : List Ty}, List.Forall₂ K xs ts →
+      List.Forall₂ (fun y t => HasS O P F Rep (shapeT t) y) ys ts →
+      (∀ x y t, K x t → HasS O P F Rep (shapeT t) y → R x y) → List.Forall₂ R xs ys
+  | [], [], [], _, _, _ => .nil
+  | [], _ :: _, _, h1, h2, _ => by cases h1; cases h2
+  | _ :: _, [], _, h1, h2, _ => by cases h1; cases h2
+  | _ :: _, _ :: _, _ :: _, .cons h1 hs1, .cons h2 hs2, h => .cons (h _ _ _ h1 h2) (forall₂_pairs hs1 hs2 h)
 
 open Classical in
 /-- Values of the shape of a flat type are the same at every depth where the semantics finds them
 equal. -/
-theorem flat_same_iff (hO : O.Sound) {P : Program} {F : Id → List Ty → Option (List Shape)}
-    {Rep : Id → List Ty → Value → Prop} {t : Ty} (ht : flatArgB P t = true) {a : Value}
-    (ha : HasS O P F Rep (shapeT t) a) (qa : Question → Bool) (b : Value) :
-    (∀ n, same_upto_with O qa P n a b = true) ↔ Veq O P a b true := by
-  rw [veq_iff hO]
-  constructor
-  · intro h
-    have := flat_same_pos ht ha qa b (n := 1) (by omega)
-    rw [h 1] at this
-    exact of_decide_eq_true this.symm
-  · intro h n
-    by_cases hn : n ≤ 0
-    · exact Inox.Encoded.same_upto_nonpos hn a b
-    · rw [flat_same_pos ht ha qa b (by omega)]; exact decide_eq_true h
+theorem flatIn_same (hO : O.Sound) {F : Id → List Ty → Option (List Shape)} (hF : F = fieldShapes P)
+    {Rep : Id → List Ty → Value → Prop} {C : Bool → Id → Bool} {E : List Ty} {q : Bool}
+    (hD : E.all (plainDataS (ctors P) (sorts P) C E q) = true) {S : Shape} {a : Value}
+    (h : HasS O P F Rep S a) :
+    ∀ {t : Ty} {b : Value}, shapeT t = S → flatIn (sorts P) C E q t = true → HasS O P F Rep S b →
+      ∀ qa, ((∀ n, same_upto_with O qa P n a b = true) ↔ Veq O P a b true) := by
+  subst hF
+  induction h with
+  | @base k v hk _ =>
+    intro t b _ _ _ qa
+    have hl : Inox.Encoded.LeafV v := by cases v <;> simp_all [baseKind, Inox.Encoded.LeafV]
+    exact same_iff_of hO fun n hn => Inox.Encoded.same_upto_leaf hn hl b
+  | quot _ he _ =>
+    intro t b _ _ _ qa
+    exact same_iff_of hO fun n hn => Inox.Encoded.same_upto_eq_adt hn he _ _ _
+  | set | bag | map =>
+    intro t b hS ht _ _
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq] at ht hS
+  | @tuple ss xs hl _ ih =>
+    intro t b hS ht hb qa
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.tuple.injEq] at ht hS
+    rename_i ts
+    subst hS
+    cases hb with
+    | @tuple _ ys hl' hz' =>
+    have hp := forall₂_pairs (R := fun x y => (∀ n, same_upto_with O qa P n x y = true) ↔ Veq O P x y true)
+      (K := fun x t => (x, shapeT t) ∈ xs.zip (shapeA ts) ∧ flatIn (sorts P) C E q t = true)
+      (forall₂_zip_shapeA hl fun p hp t' hs hm => ⟨by rw [hs]; exact hp, flatsIn_mem ht t' hm⟩)
+      (forall₂_zip_shapeA hl' fun p hp t' hs hm => by rw [hs]; exact hz' p hp)
+      fun x y t' hk hy => ih _ hk.1 rfl hk.2 hy qa
+    have e : (fun n => O.value_eq P n (.TupleV xs) (.TupleV ys)) = fun n => O.values_eq P n xs ys :=
+      funext fun n => ve_tuple hO.toSoundRest xs ys n
+    rw [Veq, e, ← all_same_iff hO hp]
+    constructor
+    · intro h' n hn; rw [← Inox.Encoded.same_upto_tuple hn]; exact h' n
+    · intro h' n
+      by_cases hn : n ≤ 0
+      · exact Inox.Encoded.same_upto_nonpos hn _ _
+      · rw [Inox.Encoded.same_upto_tuple (by omega)]; exact h' n (by omega)
+  | @adt s c tps ss xs hs he hF hl _ ih =>
+    intro t b hS ht hb qa
+    obtain rfl := shapeT_adt hS
+    cases hb with
+    | quot hd he' _ => rw [sort_equality_same hs hd, he'] at he; cases he
+    | @adt _ d _ ss' ys hd _ hF' hl' hz' =>
+    by_cases hcd : c = d
+    · subst hcd
+      have e : (fun n => O.value_eq P n (.ADTV c tps xs) (.ADTV c tps ys)) =
+          fun n => O.values_eq P n xs ys :=
+        funext fun n => by rw [ve_adt_none hO.toSoundRest he n]; simp
+      rw [Veq, e]
+      rw [hF] at hF'
+      cases hF'
+      rcases flatIn_adt hD ht with ⟨-, hq, -⟩ | hdt
+      · obtain ⟨f, hf⟩ := quotSort_eq hs hq; rw [hf] at he; cases he
+      obtain ⟨-, -, -, hfl⟩ := plainData_adt hdt
+      obtain ⟨ts, hts, hfl'⟩ := hfl _ hs
+      simp only [fieldShapes, hts, Option.map_some, Option.some.injEq] at hF
+      subst hF
+      have hp := forall₂_pairs (R := fun x y => (∀ n, same_upto_with O qa P n x y = true) ↔ Veq O P x y true)
+        (K := fun x t => (x, shapeT t) ∈ xs.zip (shapeA ts) ∧ flatIn (sorts P) C E q t = true)
+        (forall₂_zip_shapeA hl fun p hp t' hs hm => ⟨by rw [hs]; exact hp, hfl' t' hm⟩)
+        (forall₂_zip_shapeA hl' fun p hp t' hs hm => by rw [hs]; exact hz' p hp)
+        fun x y t' hk hy => ih _ hk.1 rfl hk.2 hy qa
+      rw [← all_same_iff hO hp]
+      constructor
+      · intro h' n hn
+        have := h' n
+        rw [Inox.Encoded.same_upto_adt hn he] at this
+        simpa using this
+      · intro h' n
+        by_cases hn : n ≤ 0
+        · exact Inox.Encoded.same_upto_nonpos hn _ _
+        · rw [Inox.Encoded.same_upto_adt (by omega) he]; simpa using h' n (by omega)
+    · have e : (fun n => O.value_eq P n (.ADTV c tps xs) (.ADTV d tps ys)) = fun _ => .Ok false :=
+        funext fun n => by rw [ve_adt_none hO.toSoundRest he n]; simp [hcd]
+      rw [Veq, e]
+      constructor
+      · intro h'
+        have := h' 1
+        rw [Inox.Encoded.same_upto_adt (by omega) he] at this
+        simp [hcd] at this
+      · rintro ⟨N, hN⟩
+        cases hN N (Int.le_refl _)
+
+end Quot
+
+/-! ### Values of flat types without quotients: their equality is that of the values -/
+
+section Exact
+variable {O : Oracle} {P : Program} {C : Bool → Id → Bool} {E : List Ty}
+  {Rep : Id → List Ty → Value → Prop}
+
+/-- A value of the shape of a flat type without quotients is a value of `TCW` at the type. -/
+theorem exact_tcw (hD : E.all (plainDataS (ctors P) (sorts P) C E false) = true) {S : Shape} {a : Value}
+    (h : HasS O P (fieldShapes P) Rep S a) :
+    ∀ {t : Ty}, shapeT t = S → flatIn (sorts P) C E false t = true → Inox.Joined.TCW O P t a := by
+  induction h with
+  | @base k v hk _ =>
+    intro t hS ht
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.base.injEq] at ht hS
+    all_goals
+      subst hS
+      exact .base (by cases v <;> simp_all [baseKind, Inox.Joined.baseV])
+  | tuple hl _ ih =>
+    intro t hS ht
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.tuple.injEq] at ht hS
+    rename_i ts
+    subst hS
+    exact .tuple (tcvla_of_forall₂ (forall₂_zip_shapeA hl fun p hp t' hs hm =>
+      ih p hp hs (flatsIn_mem ht t' hm)))
+  | set | bag | map =>
+    intro t hS ht
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq] at ht hS
+  | @adt s c tps ss vs hs he hF hl _ ih =>
+    intro t hS ht
+    obtain rfl := shapeT_adt hS
+    rcases flatIn_adt hD ht with ⟨h, -⟩ | hd
+    · cases h
+    · obtain ⟨hp, har, -, hfl⟩ := plainData_adt hd
+      simp only [fieldShapes, Option.map_eq_some_iff] at hF
+      obtain ⟨ts, hts, rfl⟩ := hF
+      obtain ⟨ts', hts', hfl'⟩ := hfl _ hs
+      rw [hts] at hts'
+      cases hts'
+      obtain ⟨Fs, hFs, heF⟩ := Inox.Joined.ctorTys_of_fieldTys hs hts har
+      refine .adt hFs ?_ (fun h => by rw [plainSort_sortEq hp] at h; cases h) rfl
+      rw [heF]
+      exact tcvla_of_forall₂ (forall₂_zip_shapeA hl fun p hp t' hs' hm => ih p hp hs' (hfl' t' hm))
+  | quot hs he _ =>
+    intro t hS ht
+    obtain rfl := shapeT_adt hS
+    rcases flatIn_adt hD ht with ⟨h, -⟩ | hd
+    · cases h
+    · rw [plainSort_eq hs (plainData_adt hd).1] at he; cases he
+
+/-- A value of `TCW` at a flat type without quotients is of its shape, and its bags have positive
+multiplicities: it holds none. -/
+theorem exact_good (hD : E.all (plainDataS (ctors P) (sorts P) C E false) = true) :
+    ∀ (n : Nat) {t : Ty} {r : Value}, sizeOf r < n → flatIn (sorts P) C E false t = true →
+      Inox.Joined.TCW O P t r → HasS O P (fieldShapes P) Rep (shapeT t) r ∧ Pos O P r
+  | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, t, r, hs, ht0, h => by
+    have ht := ht0
+    cases t <;> simp only [flatIn, Bool.false_eq_true] at ht
+    case TupleType ts =>
+      cases h with
+      | base h => simp [Inox.Joined.baseV] at h
+      | @tuple _ xs h =>
+        have hz := forall₂_of_tcvla h
+        have ih : ∀ x t, x ∈ xs → t ∈ ts → Inox.Joined.TCW O P t x →
+            HasS O P (fieldShapes P) Rep (shapeT t) x ∧ Pos O P x := fun x t hx ht' hxt =>
+          exact_good hD n (by have := size_tuple hx; omega) (flatsIn_mem ht t ht') hxt
+        refine ⟨.tuple (by rw [shapeA_length, hz.length_eq]) (zip_shapeA fun p hp =>
+          (ih p.1 p.2 (List.of_mem_zip hp).1 (List.of_mem_zip hp).2 (forall₂_zip hz p hp)).1),
+          .tuple fun x hx => ?_⟩
+        obtain ⟨t, htm, hxt⟩ := forall₂_mem_left hz x hx
+        exact (ih x t hx htm hxt).2
+    case ADTType s tps =>
+      cases h with
+      | base h => simp [Inox.Joined.baseV] at h
+      | @adt _ _ c tv xs Fs hF h _ hta =>
+        have hsz : ∀ x ∈ xs, sizeOf x < n := fun x hx => by
+          have := size_adt (c := c) (tps := tv) hx; omega
+        subst hta
+        rcases flatIn_adt hD ht0 with ⟨h, -⟩ | hd
+        · cases h
+        obtain ⟨hp, -, -, hfl⟩ := plainData_adt hd
+        obtain ⟨hcs, hft⟩ := fieldTys_of_ctorTys hF
+        obtain ⟨ts, hts, hfl'⟩ := hfl _ hcs
+        rw [hft] at hts
+        cases hts
+        have hz := forall₂_of_tcvla h
+        have ih : ∀ x t, x ∈ xs → t ∈ erase_all Fs → Inox.Joined.TCW O P t x →
+            HasS O P (fieldShapes P) Rep (shapeT t) x ∧ Pos O P x := fun x t hx ht' hxt =>
+          exact_good hD n (hsz x hx) (hfl' t ht') hxt
+        refine ⟨.adt hcs (plainSort_eq hcs hp) (by simp only [fieldShapes, hft, Option.map_some])
+          (by rw [shapeA_length, hz.length_eq]) (zip_shapeA fun p hp =>
+            (ih p.1 p.2 (List.of_mem_zip hp).1 (List.of_mem_zip hp).2 (forall₂_zip hz p hp)).1),
+          .adt (.inv (plainSort_inv hcs hp _ _)) fun x hx => ?_⟩
+        obtain ⟨t, htm, hxt⟩ := forall₂_mem_left hz x hx
+        exact (ih x t hx htm hxt).2
+    all_goals
+      cases h with
+      | base h =>
+        cases r <;> simp only [Inox.Joined.baseV, Bool.false_eq_true] at h
+        exact ⟨.base rfl rfl, .base rfl⟩
+
+/-- Two values of the shape of a flat type without quotients that the semantics finds equal are the
+same. -/
+theorem exact_eq (hO : O.Sound) (hD : E.all (plainDataS (ctors P) (sorts P) C E false) = true)
+    {S : Shape} {a : Value} (h : HasS O P (fieldShapes P) Rep S a) :
+    ∀ {t : Ty} {b : Value}, shapeT t = S → flatIn (sorts P) C E false t = true →
+      HasS O P (fieldShapes P) Rep S b → Veq O P a b true → a = b := by
+  induction h with
+  | @base k v hk _ =>
+    intro t b _ _ hb hv
+    cases hb with
+    | base hk' _ =>
+    obtain ⟨N, hN⟩ := hv
+    have := hN N (Int.le_refl _)
+    dsimp only at this
+    rw [ve_base hO.toSoundRest hk hk'] at this
+    simp only [Result.Ok.injEq, decide_eq_true_eq] at this
+    exact this
+  | set | bag | map =>
+    intro t b hS ht _ _
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq] at ht hS
+  | quot hs he _ =>
+    intro t b hS ht _ _
+    obtain rfl := shapeT_adt hS
+    rcases flatIn_adt hD ht with ⟨h, -⟩ | hd
+    · cases h
+    · rw [plainSort_eq hs (plainData_adt hd).1] at he; cases he
+  | @tuple ss xs hl _ ih =>
+    intro t b hS ht hb hv
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.tuple.injEq] at ht hS
+    rename_i ts
+    subst hS
+    cases hb with
+    | @tuple _ ys hl' hz' =>
+    have e : (fun n => O.value_eq P n (.TupleV xs) (.TupleV ys)) = fun n => O.values_eq P n xs ys :=
+      funext fun n => ve_tuple hO.toSoundRest xs ys n
+    rw [Veq, e] at hv
+    have hp := forall₂_pairs (R := fun x y => Veq O P x y true → x = y)
+      (K := fun x t => (x, shapeT t) ∈ xs.zip (shapeA ts) ∧ flatIn (sorts P) C E false t = true)
+      (forall₂_zip_shapeA hl fun p hp t' hs hm => ⟨by rw [hs]; exact hp, flatsIn_mem ht t' hm⟩)
+      (forall₂_zip_shapeA hl' fun p hp t' hs hm => by rw [hs]; exact hz' p hp)
+      fun x y t' hk hy => ih _ hk.1 rfl hk.2 hy
+    rw [list_eq_of hO hp hv]
+  | @adt s c tps ss xs hs he hF hl _ ih =>
+    intro t b hS ht hb hv
+    obtain rfl := shapeT_adt hS
+    cases hb with
+    | quot hd he' _ => rw [sort_equality_same hs hd, he'] at he; cases he
+    | @adt _ d _ ss' ys hd _ hF' hl' hz' =>
+    by_cases hcd : c = d
+    · subst hcd
+      have e : (fun n => O.value_eq P n (.ADTV c tps xs) (.ADTV c tps ys)) =
+          fun n => O.values_eq P n xs ys :=
+        funext fun n => by rw [ve_adt_none hO.toSoundRest he n]; simp
+      rw [Veq, e] at hv
+      rw [hF] at hF'
+      cases hF'
+      rcases flatIn_adt hD ht with ⟨h, -⟩ | hdt
+      · cases h
+      obtain ⟨-, -, -, hfl⟩ := plainData_adt hdt
+      obtain ⟨ts, hts, hfl'⟩ := hfl _ hs
+      simp only [fieldShapes, hts, Option.map_some, Option.some.injEq] at hF
+      subst hF
+      have hp := forall₂_pairs (R := fun x y => Veq O P x y true → x = y)
+        (K := fun x t => (x, shapeT t) ∈ xs.zip (shapeA ts) ∧ flatIn (sorts P) C E false t = true)
+        (forall₂_zip_shapeA hl fun p hp t' hs hm => ⟨by rw [hs]; exact hp, hfl' t' hm⟩)
+        (forall₂_zip_shapeA hl' fun p hp t' hs hm => by rw [hs]; exact hz' p hp)
+        fun x y t' hk hy => ih _ hk.1 rfl hk.2 hy
+      rw [list_eq_of hO hp hv]
+    · have e : (fun n => O.value_eq P n (.ADTV c tps xs) (.ADTV d tps ys)) = fun _ => .Ok false :=
+        funext fun n => by rw [ve_adt_none hO.toSoundRest he n]; simp [hcd]
+      rw [Veq, e] at hv
+      obtain ⟨N, hN⟩ := hv
+      cases hN N (Int.le_refl _)
+
+/-- A value of the shape of a flat type without quotients equals itself. -/
+theorem exact_refl (hO : O.Sound) (hD : E.all (plainDataS (ctors P) (sorts P) C E false) = true)
+    {S : Shape} {a : Value} (h : HasS O P (fieldShapes P) Rep S a) :
+    ∀ {t : Ty}, shapeT t = S → flatIn (sorts P) C E false t = true → Veq O P a a true := by
+  induction h with
+  | @base k v hk _ =>
+    intro _ _ _
+    exact ev_const fun m => by rw [ve_base hO.toSoundRest hk hk]; simp
+  | set | bag | map =>
+    intro t hS ht
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq] at ht hS
+  | quot hs he _ =>
+    intro t hS ht
+    obtain rfl := shapeT_adt hS
+    rcases flatIn_adt hD ht with ⟨h, -⟩ | hd
+    · cases h
+    · rw [plainSort_eq hs (plainData_adt hd).1] at he; cases he
+  | @tuple ss xs hl _ ih =>
+    intro t hS ht
+    cases t <;> simp only [flatIn, shapeT, Bool.false_eq_true, reduceCtorEq, Shape.tuple.injEq] at ht hS
+    rename_i ts
+    subst hS
+    have e : (fun n => O.value_eq P n (.TupleV xs) (.TupleV xs)) = fun n => O.values_eq P n xs xs :=
+      funext fun n => ve_tuple hO.toSoundRest xs xs n
+    rw [Veq, e]
+    exact ev_values_of hO (forall₂_self (forall₂_zip_shapeA hl fun p hp t' hs hm =>
+      ih p hp hs (flatsIn_mem ht t' hm)))
+  | @adt s c tps ss xs hs he hF hl _ ih =>
+    intro t hS ht
+    obtain rfl := shapeT_adt hS
+    have e : (fun n => O.value_eq P n (.ADTV c tps xs) (.ADTV c tps xs)) =
+        fun n => O.values_eq P n xs xs :=
+      funext fun n => by rw [ve_adt_none hO.toSoundRest he n]; simp
+    rw [Veq, e]
+    rcases flatIn_adt hD ht with ⟨h, -⟩ | hdt
+    · cases h
+    obtain ⟨-, -, -, hfl⟩ := plainData_adt hdt
+    obtain ⟨ts, hts, hfl'⟩ := hfl _ hs
+    simp only [fieldShapes, hts, Option.map_some, Option.some.injEq] at hF
+    subst hF
+    exact ev_values_of hO (forall₂_self (forall₂_zip_shapeA hl fun p hp t' hs' hm =>
+      ih p hp hs' (hfl' t' hm)))
+
+end Exact
 
 /-! ## Congruent closures -/
 
-theorem forall₂_zip {α β : Type} {R : α → β → Prop} : ∀ {xs : List α} {ys : List β},
-    List.Forall₂ R xs ys → ∀ p ∈ xs.zip ys, R p.1 p.2
-  | [], [], _, _, h => by cases h
-  | _ :: _, _ :: _, .cons h hs, p, hp => by
-    rcases List.mem_cons.1 hp with rfl | hp
-    · exact h
-    · exact forall₂_zip hs p hp
+section Closures
+variable {O : Oracle}
 
 /-- Arguments that are alike at the shapes of flat types are of these shapes, and the same at every
 depth. -/
-theorem alike_args (hO : O.Sound) {P : Program} {F : Id → List Ty → Option (List Shape)}
-    {Rep : Id → List Ty → Value → Prop} (qa : Question → Bool) :
-    ∀ {ts : List Ty} {vs vs' : List Value}, (∀ t ∈ ts, flatArgB P t = true) →
+theorem alike_args (hO : O.Sound) {P : Program} {Rep : Id → List Ty → Value → Prop} (qa : Question → Bool) :
+    ∀ {ts : List Ty} {vs vs' : List Value}, (∀ t ∈ ts, flatTyS (ctors P) (sorts P) (cmpSorts P) true t = true) →
       vs.length = ts.length → vs'.length = ts.length →
       (∀ (i : Nat) T a b, (shapeA ts)[i]? = some T → vs[i]? = some a → vs'[i]? = some b →
-        Alike O P F Rep T a b) →
-      List.Forall₂ (fun a t => HasS O P F Rep (shapeT t) a) vs ts ∧
-        List.Forall₂ (fun a t => HasS O P F Rep (shapeT t) a) vs' ts ∧
+        Alike O P (fieldShapes P) Rep T a b) →
+      List.Forall₂ (fun a t => HasS O P (fieldShapes P) Rep (shapeT t) a) vs ts ∧
+        List.Forall₂ (fun a t => HasS O P (fieldShapes P) Rep (shapeT t) a) vs' ts ∧
         ∀ n, all_same_upto_with O qa P n vs vs' = true
-  | [], [], [], _, _, _, _ => ⟨.nil, .nil, fun n => by rw [all_same_upto_with.eq_def]⟩
+  | [], [], [], _, _, _, _ => ⟨.nil, .nil, fun n => all_same_nil n⟩
   | [], _ :: _, _, _, hl, _, _ | _ :: _, [], _, _, hl, _, _ => by simp at hl
   | [], [], _ :: _, _, _, hl, _ | _ :: _, _ :: _, [], _, _, hl, _ => by simp at hl
   | t :: ts, a :: vs, b :: vs', hf, hl, hl', h => by
@@ -226,29 +1000,33 @@ theorem alike_args (hO : O.Sound) {P : Program} {F : Id → List Ty → Option (
     obtain ⟨i1, i2, i3⟩ := alike_args hO qa (fun u hu => hf u (List.mem_cons_of_mem _ hu))
       (by simpa using hl) (by simpa using hl') (fun i T a b => h (i + 1) T a b)
     refine ⟨.cons h0.1.1 i1, .cons h0.2.1.1 i2, fun n => ?_⟩
-    rw [all_same_upto_with.eq_def]
+    rw [all_same_cons]
     simp only [Bool.and_eq_true]
-    exact ⟨(flat_same_iff hO (hf t List.mem_cons_self) h0.1.1 qa b).2 h0.2.2 n, i3 n⟩
+    obtain ⟨E, hD, hfl, -⟩ := flatTy_parts (hf t List.mem_cons_self)
+    exact ⟨(flatIn_same hO rfl hD h0.1.1 rfl hfl h0.2.1.1 qa).2 h0.2.2 n, i3 n⟩
 
 open Classical in
-/-- A closure typed at a type of functions between flat types is congruent at every type that it is
-admitted at, which is of the erasure of that type. -/
+/-- A closure typed at a type of functions without refinements between flat types is congruent at
+every type that it is admitted at, which is of the erasure of that type. -/
 theorem congruentAt_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW : O.TypingWF P)
     (hC : SortsCmp (cmpSorts P) P) (hRC : RepsClosed O P) {ts : List Ty} {u : Ty}
-    (hts : ∀ t ∈ ts, flatArgB P t = true) (hu : flatArgB P u = true)
+    (hts : ∀ t ∈ ts, flatTyS (ctors P) (sorts P) (cmpSorts P) true t = true)
+    (hu : flatTyS (ctors P) (sorts P) (cmpSorts P) true u = true)
     (he : erase (.FunctionType ts u) = .FunctionType ts u) {f : Value}
     (hf : O.has_type P (.Env [] []) f (.FunctionType ts u) = true) :
     CongruentAt (cmpSorts P) O P (Inox.Joined.LinkRep (cmpSorts P) O P) f := by
   have hA := hTW.toAnswered
   simp only [erase, Ty.FunctionType.injEq] at he
   obtain ⟨hets, heu⟩ := he
+  obtain ⟨Eu, hDu, hflu, hcu⟩ := flatTy_parts hu
   intro T ts0 u0 hT hadm
-  have e := admitted_erase_eq hO.toSoundRest hadm (Inox.Encoded.typed_admitted_fn hO hA (t := .FunctionType ts u) trivial hf)
+  have e := admitted_erase_eq hO.toSoundRest hadm
+    (Inox.Encoded.typed_admitted_fn hO hA (t := .FunctionType ts u) trivial hf)
   rw [hT] at e
   simp only [erase, hets, heu, Ty.FunctionType.injEq] at e
   obtain ⟨e1, e2⟩ := e
   subst ts0 u0
-  refine ⟨flat_cmpA hts, flat_cmpT hu, ?_⟩
+  refine ⟨cmpA_of fun t ht => by obtain ⟨_, _, _, h⟩ := flatTy_parts (hts t ht); exact h, hcu, ?_⟩
   obtain ⟨ps, b, tys, vars, rfl⟩ : ∃ ps b tys vars, f = .ClosureV ps b (.Env tys vars) := by
     have h := hf
     rw [(hA.so hO).has_type _ _ _ _ (hA.wf (q := .has_type ..) h)] at h
@@ -262,8 +1040,12 @@ theorem congruentAt_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW
   have ty : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
       HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws ts →
       O.have_types P (.Env [] []) ws ts = true := fun h =>
-    hA.detC _ _ (det_types hTW h.length_eq fun p m => hA.det hO
-      (flat_typed hO hRC (hts _ (List.of_mem_zip m).2) (forall₂_zip h p m)))
+    hA.detC _ _ (det_types hTW h.length_eq fun p m => hA.det hO (by
+      have hm := (List.of_mem_zip m).2
+      obtain ⟨E, hD, hfl, -⟩ := flatTy_parts (hts _ hm)
+      have hE' : Inox.Joined.erasedBs ts = true := hets ▸ Inox.Joined.erasedBs_erase_all ts
+      exact flatIn_typed hO hTW hRC hD (forall₂_zip h p m) rfl hfl
+        (Inox.Joined.erasedBs_iff.1 hE' _ hm)))
   have hap' := Inox.Truth.fapply_sound_guarded_with hO hA hA.consistentC hap
   have cS := (hA.det hO (q := .congruent P (.ClosureV ps b (.Env tys vars))) cg).rhs hA.consistentC
   simp only [Oracle.rhsWith] at cS
@@ -281,9 +1063,82 @@ theorem congruentAt_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW
     rw [apply_with_answer'] at h2
     refine ⟨fuel, y, Inox.Joined.fapply_of_apply hO (Inox.Joined.decides hO hR hA P) h2, ?_⟩
     rw [← apply_with_answer'] at h2
-    have r1 := flat_good hTW hO hC hu heu ((Inox.Joined.fht_with hO hA fht hA.consistentC hap').2 (ty g1))
-    have r2 := flat_good hTW hO hC hu heu ((Inox.Joined.fht_with hO hA fht hA.consistentC h2).2 (ty g2))
-    exact ⟨r1, r2, (flat_same_iff hO hu r1.1 O.answer y).1 h3⟩
+    have r1 := flatIn_good hTW hO hDu hC (t := u) (by rw [heu]; exact hflu) (by rw [heu]; exact hcu)
+      ((Inox.Joined.fht_with hO hA fht hA.consistentC hap').2 (ty g1))
+    have r2 := flatIn_good hTW hO hDu hC (t := u) (by rw [heu]; exact hflu) (by rw [heu]; exact hcu)
+      ((Inox.Joined.fht_with hO hA fht hA.consistentC h2).2 (ty g2))
+    rw [heu] at r1 r2
+    exact ⟨r1, r2, (flatIn_same hO rfl hDu r1.1 rfl hflu r2.1 O.answer).1 h3⟩
+
+theorem tcwl_of_get {P : Program} : ∀ (ts : List Ty) (vs : List Value), vs.length = ts.length →
+    (∀ (i : Nat) t a, ts[i]? = some t → vs[i]? = some a → Inox.Joined.TCW O P t a) →
+    Inox.Joined.TCWL O P ts vs
+  | [], [], _, _ => .nil
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp at h
+  | t :: ts, v :: vs, h, hp =>
+    .cons (hp 0 t v rfl rfl) (tcwl_of_get ts vs (by simpa using h) fun i t a => hp (i + 1) t a)
+
+/-- Arguments alike at the shapes of flat types without quotients are values of `TCW` at the types,
+and are the same. -/
+theorem exact_args (hO : O.Sound) {P : Program} {Rep : Id → List Ty → Value → Prop} {ts : List Ty}
+    (hts : ∀ t ∈ ts, flatTyS (ctors P) (sorts P) (cmpSorts P) false t = true) {vs vs' : List Value}
+    (hl : vs.length = ts.length) (hl' : vs'.length = ts.length)
+    (hal : ∀ (i : Nat) T a b, (shapeA ts)[i]? = some T → vs[i]? = some a → vs'[i]? = some b →
+      Alike O P (fieldShapes P) Rep T a b) :
+    vs = vs' ∧ Inox.Joined.TCWL O P ts vs := by
+  have pt : ∀ (i : Nat) t, ts[i]? = some t → ∃ a b, vs[i]? = some a ∧ vs'[i]? = some b ∧
+      Inox.Joined.TCW O P t a ∧ a = b := by
+    intro i t hi
+    obtain ⟨hlt, -⟩ := List.getElem?_eq_some_iff.1 hi
+    refine ⟨vs[i], vs'[i], List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega), ?_⟩
+    have hab := hal i (shapeT t) vs[i] vs'[i] (by rw [shapeA_getElem?, hi]; rfl)
+      (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega))
+    obtain ⟨E, hD, hfl, -⟩ := flatTy_parts (hts t (List.mem_of_getElem? hi))
+    exact ⟨exact_tcw hD hab.1.1 rfl hfl, exact_eq hO hD hab.1.1 rfl hfl hab.2.1.1 hab.2.2⟩
+  refine ⟨List.ext_getElem? fun i => ?_, ?_⟩
+  · cases hi : ts[i]? with
+    | none =>
+      rw [List.getElem?_eq_none_iff] at hi
+      rw [List.getElem?_eq_none_iff.2 (by omega), List.getElem?_eq_none_iff.2 (by omega)]
+    | some t =>
+      obtain ⟨a, b, ha, hb, -, rfl⟩ := pt i t hi
+      rw [ha, hb]
+  · exact tcwl_of_get ts vs hl fun i t a hi ha => by
+      obtain ⟨a', b, ha', -, ht, -⟩ := pt i t hi
+      rw [ha] at ha'
+      cases ha'
+      exact ht
+
+/-- A function value of a type of functions whose erasure is between flat types without quotients is
+congruent at every type that it is admitted at, whatever the refinements of its type: its arguments
+alike at the erasure are the same. -/
+theorem congruentAt_exact (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty} {ts : List Ty}
+    {u : Ty} (hT : erase T = .FunctionType ts u) (hfn : Inox.Encoded.IsFn T)
+    (hts : ∀ t ∈ ts, flatTyS (ctors P) (sorts P) (cmpSorts P) false t = true)
+    (hu : flatTyS (ctors P) (sorts P) (cmpSorts P) false u = true) {vars : List Binding} {f : Value}
+    (hf : O.has_type P (.Env [] vars) f T = true) :
+    CongruentAt (cmpSorts P) O P (Inox.Joined.LinkRep (cmpSorts P) O P) f := by
+  have hA := hTW.toAnswered
+  have had := Inox.Encoded.typed_admitted_fn hO hA hfn hf
+  obtain ⟨-, -, hcw⟩ := Inox.Joined.tcv_of_admissible hO.toSoundRest (admissible_of_admitted had)
+  rw [hT] at hcw
+  obtain ⟨Eu, hDu, hflu, hcu⟩ := flatTy_parts hu
+  intro T' ts0 u0 hT' hadm
+  have e := admitted_erase_eq hO.toSoundRest hadm had
+  rw [hT', hT] at e
+  simp only [Ty.FunctionType.injEq] at e
+  obtain ⟨e1, e2⟩ := e
+  rw [e1, e2]
+  refine ⟨cmpA_of fun t ht => by obtain ⟨_, _, _, h⟩ := flatTy_parts (hts t ht); exact h, hcu, ?_⟩
+  intro vs vs' hl hl' hal n v hap
+  obtain ⟨rfl, hx⟩ := exact_args hO hts (hl.trans (shapeA_length _)) (hl'.trans (shapeA_length _)) hal
+  refine ⟨n, v, hap, ?_⟩
+  have hr := Inox.Joined.apply_tcv hO hcw hx (Inox.Truth.fapply_sound_guarded hO hA hap)
+  obtain ⟨g1, g2⟩ := exact_good (Rep := Inox.Joined.LinkRep (cmpSorts P) O P) hDu _
+    (Nat.lt_succ_self _) hflu hr
+  exact ⟨⟨g1, g2⟩, ⟨g1, g2⟩, exact_refl hO hDu g1 rfl hflu⟩
+
+end Closures
 
 /-! ## The values of the variables -/
 
@@ -312,13 +1167,19 @@ theorem noFn_not_holds {v f : Value} (h : Holds v f) : NoFn v → False := by
     | scalar h => simp [Equivalent.scalar] at h
     | map _ _ h => exact ih h
 
-/-- The types of the variables whose values are known to be congruent: types of functions without
-refinements between flat types, and types of data that the program compares, whose values hold no
-function. -/
-def congruentTyB (P : Program) (T : Ty) : Bool :=
+/-- The types of the variables whose values are known to be congruent, of the constructors, the
+sorts and the compared sorts of a program: types of functions without refinements between flat
+types; types of functions whose erasure is between flat types without quotients; and types of data
+that the program compares, whose values hold no function. -/
+def congruentTyS (cs : List Constructor) (ss : List ADTSort) (C : Bool → Id → Bool) (T : Ty) : Bool :=
   match T with
-  | .FunctionType ts u => tyBeq (erase T) T && ts.all (flatArgB P) && flatArgB P u
-  | _ => cmpT (cmpSorts P) true (erase T)
+  | .FunctionType ts u =>
+    (tyBeq (erase T) T && ts.all (flatTyS cs ss C true) && flatTyS cs ss C true u) ||
+      ((erase_all ts).all (flatTyS cs ss C false) && flatTyS cs ss C false (erase u))
+  | _ => cmpT C true (erase T)
+
+/-- `congruentTyS` of the program. -/
+def congruentTyB (P : Program) : Ty → Bool := congruentTyS (ctors P) (sorts P) (cmpSorts P)
 
 /-- `congruentTyB` of each type, in a program whose sorts are compared as `cmpSorts` says. -/
 def congruentTysB (P : Program) (Ts : List Ty) : Bool :=
@@ -330,12 +1191,6 @@ theorem congruentTysB_congr {P P' : Program} (hc : ctors P = ctors P') (hs : sor
   have he : sort_equality P = sort_equality P' := by
     obtain ⟨_, _, _, _, _, _⟩ := P; obtain ⟨_, _, _, _, _, _⟩ := P'
     simp only [ctors, sorts] at hc hs; subst hc hs; rfl
-  have hq : quotSortB P = quotSortB P' := by
-    funext s; simp only [quotSortB, hs]
-  have hf : flatArgB P = flatArgB P' := by
-    funext t; cases t <;> simp only [flatArgB, hq, cmpSorts_congr hc hs]
-  have hk : congruentTyB P = congruentTyB P' := by
-    funext t; cases t <;> simp only [congruentTyB, hf, cmpSorts_congr hc hs]
   have hd : cmpDecls P = cmpDecls P' := by
     have h1 : allCtors P = allCtors P' := by
       obtain ⟨_, _, _, _, _, _⟩ := P; obtain ⟨_, _, _, _, _, _⟩ := P'
@@ -348,25 +1203,23 @@ theorem congruentTysB_congr {P P' : Program} (hc : ctors P = ctors P') (hs : sor
     simp only [cmpDecls, sortNames, hs, h]
   have hb : Inox.Joined.cmpSortsB P = Inox.Joined.cmpSortsB P' := by
     simp only [Inox.Joined.cmpSortsB, hd, Decls.ctorOk, hc, he]
-  simp only [congruentTysB, hk, hb]
+  simp only [congruentTysB, congruentTyB, hb, hc, hs, cmpSorts_congr hc hs]
 
 theorem congruentTyB_cases {P : Program} {T : Ty} (h : congruentTyB P T = true) :
-    (∃ ts u, T = .FunctionType ts u ∧ erase T = T ∧ (∀ t ∈ ts, flatArgB P t = true) ∧
-      flatArgB P u = true) ∨ cmpT (cmpSorts P) true (erase T) = true := by
+    (∃ ts u, T = .FunctionType ts u ∧ erase T = T ∧
+      (∀ t ∈ ts, flatTyS (ctors P) (sorts P) (cmpSorts P) true t = true) ∧
+      flatTyS (ctors P) (sorts P) (cmpSorts P) true u = true) ∨
+    (∃ ts u, T = .FunctionType ts u ∧
+      (∀ t ∈ erase_all ts, flatTyS (ctors P) (sorts P) (cmpSorts P) false t = true) ∧
+      flatTyS (ctors P) (sorts P) (cmpSorts P) false (erase u) = true) ∨
+    cmpT (cmpSorts P) true (erase T) = true := by
   cases T
   case FunctionType ts u =>
-    simp only [congruentTyB, Bool.and_eq_true, List.all_eq_true] at h
-    exact .inl ⟨ts, u, rfl, tyBeq_eq _ _ h.1.1, h.1.2, h.2⟩
-  all_goals exact .inr h
-
-theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} : ∀ {xs : List α} {ys : List β},
-    List.Forall₂ R xs ys → ∀ x ∈ xs, ∃ y ∈ ys, R x y
-  | [], [], _, _, h => by cases h
-  | _ :: _, y :: _, .cons h hs, x, hx => by
-    rcases List.mem_cons.1 hx with rfl | hx
-    · exact ⟨y, List.mem_cons_self, h⟩
-    · obtain ⟨y', hy, h'⟩ := forall₂_mem_left hs x hx
-      exact ⟨y', List.mem_cons_of_mem _ hy, h'⟩
+    simp only [congruentTyB, congruentTyS, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
+    rcases h with h | h
+    · exact .inl ⟨ts, u, rfl, tyBeq_eq _ _ h.1.1, h.1.2, h.2⟩
+    · exact .inr (.inl ⟨ts, u, rfl, h.1, h.2⟩)
+  all_goals exact .inr (.inr h)
 
 /-- The function values that a value of a type of `congruentTyB` holds are congruent. -/
 theorem congruent_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW : O.TypingWF P)
@@ -375,15 +1228,18 @@ theorem congruent_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW :
     Within (CongruentAt (cmpSorts P) O P (Inox.Joined.LinkRep (cmpSorts P) O P)) v := by
   have hA := hTW.toAnswered
   intro g hg
-  rcases congruentTyB_cases hT with ⟨ts, u, rfl, he, hts, hu⟩ | hc
+  have self : ∀ {ts : List Ty} {u : Ty} {vars' : List Binding},
+      O.has_type P (.Env [] vars') v (.FunctionType ts u) = true → g = v := by
+    intro ts u vars' h
+    rw [(hA.so hO).has_type _ _ _ _ (hA.wf (q := .has_type ..) h)] at h
+    cases hg <;> simp at h
+    rfl
+  rcases congruentTyB_cases hT with ⟨ts, u, rfl, he, hts, hu⟩ | ⟨ts, u, rfl, hts, hu⟩ | hc
   · have hv0 := (Inox.Encoded.has_type_vars hO hA he P vars [] v).symm.trans hv
-    have e : g = v := by
-      have h := hv0
-      rw [(hA.so hO).has_type _ _ _ _ (hA.wf (q := .has_type ..) h)] at h
-      cases hg <;> simp at h
-      rfl
-    subst e
+    cases self hv0
     exact congruentAt_of_typed hO hR hTW hC hRC hts hu he hv0
+  · cases self hv
+    exact congruentAt_exact hO hTW (T := .FunctionType ts u) rfl trivial hts hu hv
   · have hE := hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) hv
     rw [show env_types (.Env [] vars) = [] from rfl, Inox.QEquiv.resolveT_nil] at hE
     exact (noFn_not_holds hg (noFn_hasE (W := dataSort (cmpSorts P))

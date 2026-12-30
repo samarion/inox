@@ -279,8 +279,8 @@ asked is not proved.
   proved of each part. The theorem trusts none of the encoders: it is about
   the input as it is, with its propositions and merges of maps, and about the
   encoded input only for bags, where a solution of the input gives one of it
-  (`BagInput.solution_encoded`). What is left: bags in inputs with functions or
-  datatypes of their own; nothing relates
+  (`BagInput.solution_encoded`). What is left: the inputs with bags whose encoding
+  `BagInput.varsOf` and `BagInput.admCheck` refuse; nothing relates
   the encoded constraints to the sources of the templates; and the constructs
   that the lowering doesn't relate.
 - **The link between the proof and the script.** Nothing is left to prove

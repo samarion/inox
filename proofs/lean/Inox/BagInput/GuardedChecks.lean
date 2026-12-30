@@ -153,7 +153,7 @@ theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
         (pCs_program { R0 with interps := guardInterps C R0 Re is })
         (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs).symm)
   obtain ⟨hqk, hfc⟩ := hchk
-  have hfna := (queryGuardOk_plain hqk).1
+  have hfna := queryGuardOk_noAsm hqk
   have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := is } : InputRead).program :=
@@ -252,7 +252,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
         (pCs_program { R0 with interps := guardInterps C R0 Re is })
         (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs).symm)
   obtain ⟨hqk, hfc, hcu, hcv, hcc⟩ := hchk hu
-  have hfna := (queryGuardOk_plain hqk).1
+  have hfna := queryGuardOk_noAsm hqk
   have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := is } : InputRead).program :=

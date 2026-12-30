@@ -1247,6 +1247,9 @@ structure LSig where
   /-- the kinds whose values each typing symbol of the query holds of, whatever expression gives
   them: those of its type, where Inox types every value of the kind (`ValTypOk`) -/
   valKinds : Id → List LK := fun _ => []
+  /-- the typing symbols of the query that hold of the results of the applications of the function
+  values that a function of `apps` applies: those of the type of these results (`AppTypOk`) -/
+  apptyp : Id → Id → Bool := fun _ _ => false
   /-- the typing symbols of the query, whose calls are `true` or `false` of every value
   (`TypBoolOk`) -/
   typs : Id → Bool := fun _ => false
@@ -1568,7 +1571,8 @@ def LSig.invB (S : LSig) : LSig :=
     absf := fun _ _ => none, reads := fun _ _ => none, selReads := fun _ _ => none,
     apps := fun _ => none, unints := fun _ => none, unintsT := fun _ _ => none,
     uconst := fun _ _ => none, gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
-    lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
+    lams := fun _ => none, valKinds := fun _ => [],
+    apptyp := fun _ _ => false, typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
     inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
     constOf := fun _ _ => none, fpOf := fun _ => none, lemmas := fun _ => none,
@@ -3508,6 +3512,66 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
       | o => o.map .Or
     | .FunctionInvocation f [] es => (es.mapM r).map (.FunctionInvocation f [])
     | _ => none
+
+/-- The integer that `e` is in the body of the invariant of a construction, as `instInv` reads it: a literal,
+or the selection of a field of `p` whose argument is a literal. -/
+def intVal (p : Id) (fields : List Param) (args : List Expr) : Expr → Option Int
+  | .IntegerLiteral i => some i
+  | .ADTSelector (.Variable q) f => if q = p then match pick fields args f with
+      | some (.IntegerLiteral i) => some i
+      | _ => none
+    else none
+  | _ => none
+
+/-- The conjunction of the values that `r` gives the expressions, up to the first that is false. -/
+def andVal (r : Expr → Option Bool) : List Expr → Option Bool
+  | [] => some true
+  | e :: es => match r e with
+    | some true => andVal r es
+    | some false => some false
+    | none => none
+
+/-- The disjunction of the values that `r` gives the expressions, up to the first that is true. -/
+def orVal (r : Expr → Option Bool) : List Expr → Option Bool
+  | [] => some false
+  | e :: es => match r e with
+    | some true => some true
+    | some false => orVal r es
+    | none => none
+
+/-- The value of the body `e` of the invariant of a construction of the constructor `c`, of the parameter
+`p`, where the arguments `args` of the fields `fields` decide it, `n` deep: whether `p` is of a constructor
+is whether it is `c`, and the parts that a condition leaves out may select fields that `c` doesn't have.
+Inox drops the check of an invariant that it simplifies to `true` so. -/
+def invVal (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Bool
+  | 0, _ => none
+  | n + 1, e =>
+    let r := invVal c p fields args n
+    let i := intVal p fields args
+    match e with
+    | .BooleanLiteral b => some b
+    | .Not a => (r a).map (!·)
+    | .IsConstructor (.Variable q) d => if q = p then some (decide (d = c)) else none
+    | .LessEquals a b => (i a).bind fun x => (i b).map fun y => decide (x ≤ y)
+    | .LessThan a b => (i a).bind fun x => (i b).map fun y => decide (x < y)
+    | .GreaterEquals a b => (i a).bind fun x => (i b).map fun y => decide (y ≤ x)
+    | .GreaterThan a b => (i a).bind fun x => (i b).map fun y => decide (y < x)
+    | .And es => andVal r es
+    | .Or es => orVal r es
+    | .Implies a b => match r a with
+      | some true => r b
+      | some false => some true
+      | none => none
+    | .IfExpr d a b => match r d with
+      | some true => r a
+      | some false => r b
+      | none => none
+    | _ => none
+
+/-- The sort of the constructor `c` has no invariant, or one that all the values of `c` satisfy (`LSig.invHead`),
+or one that holds of the construction of `es` whatever the values of its variables (`invVal`). -/
+def LSig.invTrue (S : LSig) (c : Id) (es : List Expr) : Bool :=
+  S.invHead c || (S.invs c).all fun (p, fields, B) => S.plainFields fields && invVal c p fields es 1000 B == some true
 
 /-- `Γ` where the variable `x` is `true`. -/
 def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=

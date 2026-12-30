@@ -625,7 +625,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       fun hlo E => by
         rw [he]
         exact has_type_erase_fn hO hTW hs (fun h => totalFnTy_shape hs
-          (hP ((loose_erase he).symm.trans hlo) h)) ht E
+          (totalFnTy_mono (D' := R.detTy) (fun _ h => by cases h)
+            (hP ((loose_erase he).symm.trans hlo) h))) ht E
   -- the typing functions of the link
   have htyp' := htyp
   simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]
@@ -1482,7 +1483,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨h1, v', h2, -⟩ := hLam' Θ c e k hl env hTy ws hws fuel v hv
       exact ⟨h1, v', h2⟩
     have hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
-        noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA,
+        noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, apptyp_graph hO hTW hgtc hψ htys,
+        typs_graph htysA,
         results_link (cd := cd) hO hTW hCC hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R)⟩
     -- the bodies of the predicates of the input after their steps keep their truth
     have hSb : ∀ ps ks b vs bs, Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
@@ -1962,7 +1964,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (p.1.app = false ∧ p.1.fail = false ∧
           appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
           (splitRefs p.2).1 = [] ∧
-          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
+          Inox.Bridge.HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
           safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true) ∨
           AnswersNS (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (dataOf r) p.1 := by
       intro p hp hs
@@ -3502,6 +3504,29 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (qdOf_wf hO (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR
         1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
+    -- the conditions that hold where the input does
+    have hGuard : ∀ g', guardOk R r L g' = true → ∃ N : Int, ∀ m, N ≤ m →
+        feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') g' = .Ok (.BoolV true) := by
+      intro g' hg
+      -- a guard that a typing or a final constraint entails
+      unfold guardOk at hg
+      rw [← hLp0] at hg
+      simp only [Bool.or_eq_true, List.any_eq_true] at hg
+      rcases hg with (hg | ⟨e, he, hH⟩) | hg
+      · -- an assumption of the typings of the variables
+        obtain ⟨Na, hNa⟩ := hAsm g' hg
+        exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
+      rotate_left
+      · -- the equality of a variable of the query with itself
+        exact ⟨0, fun m _ => reflGuard_true hO hTQ hl' hvsT' hg m⟩
+      obtain ⟨m0, hm0⟩ := hNt e he
+      exact hLS g' (holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
+          hRef hMerge hBase hPS (L.sig_tyOk0 R hO) (Pc := R.sorted) ⟨rfl, rfl, rfl⟩
+          (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hNsQ hCgW hEnv hW (keysIn_link hwkN)
+          (qdOf_wf hO (dataOk_of_check (by
+            simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR
+          1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
+          ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0))
     -- what the query says of the variable for the truth of a quantifier
     -- an expression of the query that a proposition of the input is lowered to
     have hPlowT : ∀ f0 q q', plowTo R r L q q' = true →
@@ -4078,26 +4103,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
           exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local
-        (guardOkN_sound (fun g' hg => by
-          -- a guard that a typing or a final constraint entails
-          unfold guardOk at hg
-          rw [← hLp0] at hg
-          simp only [Bool.or_eq_true, List.any_eq_true] at hg
-          rcases hg with (hg | ⟨e, he, hH⟩) | hg
-          · -- an assumption of the typings of the variables
-            obtain ⟨Na, hNa⟩ := hAsm g' hg
-            exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
-          rotate_left
-          · -- the equality of a variable of the query with itself
-            exact ⟨0, fun m _ => reflGuard_true hO hTQ hl' hvsT' hg m⟩
-          obtain ⟨m0, hm0⟩ := hNt e he
-          exact hLS g' (holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-              hRef hMerge hBase hPS (L.sig_tyOk0 R hO) (Pc := R.sorted) ⟨rfl, rfl, rfl⟩
-              (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hBI hIH hTr hRH hGFs hTI hUp rfl hNsQ hCgW hEnv hW (keysIn_link hwkN)
-              (qdOf_wf hO (dataOk_of_check (by
-                simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _ hEnv fun _ _ h => h) hBxR
-              1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
-              ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0))) 4)
+        (guardOkN_sound hGuard 4)
         (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ hc hw => by
           subst hE1
           obtain ⟨h1, h2, h3⟩ := envOk_bind
@@ -4351,16 +4357,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     pick_goal 5
     · -- the conjunct that the constraints are lowered to, under assumptions of typings
       rcases hasm with (hasm | hasm) | hasm
-      · exact hPHq q' (typedAsmsOk_holds hAsm hOk 4 q' hasm)
+      · exact hPHq q' (typedAsmsOk_holds (fun a ha => (guardOkN_sound hGuard 3 a ha).imp
+          fun _ h m hm => by rw [feval_boolA, h m hm]) hOk 4 q' hasm)
       · obtain ⟨k, -, hok⟩ := List.any_eq_true.mp hasm
         obtain ⟨N, hN⟩ := hOk _ hok
         obtain ⟨N', hN'⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
             (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) _
-          fun e he => (hAsm (iteTrue e) (stripGuards_hd (hd := fun e => typedAsm R L
-              (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (iteTrue e)) _ _ _ he)).imp fun _ h m hm =>
-            fevalA_of_boolA (iteTrue_true (h m hm))
-        exact hPHq q' ⟨max N N', fun m hm => guardStrip_phe (hd := fun e => typedAsm R L
-          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (iteTrue e)) (k + 1) q'
+          fun e he => guardOkN_sound hGuard 3 e (stripGuards_hd (hd := guardOkN R r L 3) _ _ _ he)
+        exact hPHq q' ⟨max N N', fun m hm => guardStrip_phe (hd := guardOkN R r L 3) (k + 1) q'
           (hN' _ (le_trans (le_max_right N N') hm)) (hN _ (le_trans (le_max_left N N') hm))⟩
       · -- without the typings that are assumed anywhere in it
         have hdrop : ∃ q0, (∃ N0 : Int, ∀ m, N0 ≤ m → feval (appGraph cd O R L (codesT O R.program cd)
@@ -4369,14 +4373,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q') ∧
             Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
               (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-              (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+              (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardOkN R r L 3) q')
                 100 q0) = false ∧
-            (trueLit (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
-              100 q0) || lowerOkW R r L (lowM R r L) (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+            (trueLit (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardOkN R r L 3) q')
+              100 q0) || lowerOkW R r L (lowM R r L) (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardOkN R r L 3) q')
               100 q0) || (R.finals.any fun q => holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
               (keptPairs R L (linkProgram R r L0) L.sortPairs) (L.ctx R)
-              R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
-              100 q0))) || plowOk R r L (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+              R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardOkN R r L 3) q')
+              100 q0))) || plowOk R r L (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardOkN R r L 3) q')
               100 q0)) = true := by
           simp only [droppedOk, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hasm
           rcases hasm with ⟨-, hfe, hok⟩ | ⟨-, hfe, hok⟩
@@ -4396,8 +4400,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         obtain ⟨N', hN'⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
             (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) _
           fun e he => (List.mem_append.mp he).elim
-            (fun he => (hAsm (iteTrue e) (List.mem_filter.mp he).2).imp fun _ h m hm =>
-              fevalA_of_boolA (iteTrue_true (h m hm)))
+            (fun he => guardOkN_sound hGuard 3 e (List.mem_filter.mp he).2)
             fun he => ⟨0, fun m _ => hFree e (List.mem_filter.mp he).2 m⟩
         exact hPHq q' ⟨max N0 (max N N'), fun m hm => phe_of_eval
           ((hq0 m (le_trans (le_max_left _ _) hm)).symm.trans ((dropG_eval

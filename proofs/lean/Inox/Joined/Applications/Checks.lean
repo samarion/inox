@@ -1419,7 +1419,7 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     · next hfn =>
       obtain ⟨⟨t1, k1, T1⟩, -, he⟩ := List.exists_of_findSome?_eq_some ht
       simp only at he
-      generalize hV : (if (!R.total || totalFnTy T) = true then erase T else T) = V at he
+      generalize hV : (if (!R.total || totalFnTy R.detTy T) = true then erase T else T) = V at he
       split at he
       · next t0 U hf =>
         obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp he
@@ -1804,6 +1804,63 @@ theorem valKinds_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
       · cases hk
   · cases hk
 
+/-- `apply_has_type` of an oracle that types the values that it answers for. -/
+theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
+    {env : Env} {f : Value} {As : List Ty} {B : Ty}
+    (hf : O.has_type P env f (.FunctionType As B) = true) {vs : List Value}
+    (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
+    (ha : apply O P true n f vs = .Ok r) : O.has_type P env r B = true := by
+  rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hf
+  cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
+  have h := hf.1.2
+  rw [(hTW.so hO).function_has_type _ _ _ _ _ (by twf)] at h
+  simp only [decide_eq_true_eq] at h
+  have h := h vs n r
+  simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
+  exact h.2
+
+/-- The typing symbols of `Link.apptypOf` hold of what the results of the applications of function values
+are lowered to: Inox types the function values and their arguments, and so the results. -/
+theorem apptyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {r : TermSteps} {L : Link} [PerLink O R L] (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true)
+    (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true) (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) :
+    AppTypOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L) noGraph
+      (appGraph cd O R L (codesT O R.program cd) D) O R.program := by
+  intro g t ht ks k hk
+  simp only [Link.sig, Link.apptypOf, argC_argR] at ht
+  split at ht
+  · next t' k' U' Ts U hft hT =>
+    simp only [Bool.and_eq_true] at ht
+    obtain ⟨⟨⟨⟨⟨hcl, hU⟩, hkk⟩, hkT⟩, hS⟩, hTs⟩ := ht
+    have hG := tysGraph_appGraph (cd := cd) (D := D) (O := O) (C := codesT O R.program cd) htys _ _ _ _ hft
+    refine ⟨_, hG, fun w vs fuel v v' hw hHas hv hvk => ?_⟩
+    obtain ⟨-, hk⟩ := sig_apps_inv hk
+    simp only [hT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hk
+    obtain ⟨rfl, rfl⟩ := hk
+    have hTs' := fun T h => by simpa only [Bool.and_eq_true, Bool.or_eq_true] using List.all_eq_true.mp hTs T h
+    have hxs := (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt
+      (fun T h => or_assoc.mp (hTs' T h).2) (argTys_per (O := O) hT) hHas).2
+    have hE : erase_all Ts = Ts := by
+      clear * - hTs'
+      induction Ts with
+      | nil => rfl
+      | cons T0 Ts ih =>
+        rw [erase_all_cons, Inox.Lowered.tyEq_eq _ _ _ (hTs' T0 (.head _)).1.2,
+          ih fun T h => hTs' T (.tail _ h)]
+    obtain ⟨T', hT', -, hty, -⟩ := hw
+    rw [hT] at hT'
+    cases hT'
+    have hwt := hty hcl []
+    simp only [erase, hE] at hwt
+    have hvT := apply_has_type_tw hO hTW hwt
+      (have_types_argAsIs hO hTW (List.all_eq_true.mpr fun T h => (hTs' T h).1.1) hxs)
+      (Inox.Truth.fapply_sound_guarded hO hTW hv)
+    rw [← Inox.Lowered.tyEq_eq _ _ _ hU] at hvT
+    obtain ⟨a, hl, ha⟩ := vk_of_symKind hkk ((codesAtTy_link hO hTW).vk hkT hvT hvk)
+    simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
+    exact holds_self (holdsC_of ⟨a, hl, v, hvT, ha⟩)
+  · cases ht
+
 /-- The typing symbol of the type that the result of an uninterpreted function refines
 (`Link.rtypOf`) holds of what its results, values of that type, are lowered to. -/
 theorem rtyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -2154,15 +2211,14 @@ theorem guardStrip_phe {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S
     (h : PHe G O P D S Γ env m (guardStrip hd k q)) : PHe G O P D S Γ env m q :=
   ⟨(guardStrip_qh k q H).1 h.1, fun hf => guardStrip_eval' k q _ H (h.2 (guardStrip_noFnEq k q hf))⟩
 
-/-- What an expression under assumptions that `typedAsm` accepts needs to hold: that the assumptions
+/-- What an expression under assumptions that `hd` accepts needs to hold: that the assumptions
 hold, and that what `ok` accepts under them does. -/
 theorem typedAsmsOk_holds {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {Γ : List (Id × Ty)} {env : Env} {R : InputRead} {L : Link} {Γs : List (Id × Ty)}
-    {ok : Expr → Bool}
-    (hAsm : ∀ a, typedAsm R L Γs a = true → ∃ N : Int, ∀ m, N ≤ m →
+    {Γ : List (Id × Ty)} {env : Env} {hd ok : Expr → Bool}
+    (hAsm : ∀ a, hd a = true → ∃ N : Int, ∀ m, N ≤ m →
       feval_boolA (asmC G O P) G O P m env a = .Ok true)
     (hok : ∀ b, ok b = true → ∃ N : Int, ∀ m, N ≤ m → PHe G O P D S Γ env m b) :
-    ∀ n q', typedAsmsOk R L Γs ok n q' = true →
+    ∀ n q', typedAsmsOk hd ok n q' = true →
       ∃ N : Int, ∀ m, N ≤ m → PHe G O P D S Γ env m q' := by
   intro n
   induction n with

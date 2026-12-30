@@ -15,7 +15,7 @@ import all Inox.Semantics
 arguments, and the functions and constructors that satisfy laws. It gives the rules of `J`
 (`Decls.rules`) and, in the body of each function, the table that `infer` reads
 (`Decls.table`), whose entries are computed from the program and hold of the rules
-(`table_sound`). Quantifiers range over data without invariants and over functions (`bndB`), and need total functions. Extensional
+(`table_sound`). Quantifiers range over data whose typing is determined and over functions (`bndB`), and need total functions. Extensional
 equality has no types in these rules yet, so that `infer` rejects the bodies that have some.
 -/
 
@@ -274,6 +274,7 @@ structure Decls where
   data : List (Id × List Ty)
   ans : List (Id × List Ty)
   det : List (Id × List Ty) := []
+  detq : Bool := false
   inv : List Id := []
   exps : List (Tm × List ST × ST) := []
   depth : Nat := 8
@@ -292,6 +293,12 @@ variable (P : Program) (dc : Decls)
 
 /-- The sorts whose values are compared. -/
 def Decls.E (b : Bool) (s : Id) : Bool := if b then dc.cmpS.contains s else dc.cmp.contains s
+
+/-- The sorts whose typing is determined: those of `det`, without invariants, and, where `detq` is set, the
+sorts that are compared at type arguments that are compared (`dataSort`), whose invariants the laws determine
+(`Decls.Laws.detq`). -/
+def Decls.detV (s : Id) (ts : List Ty) : Bool :=
+  inList dc.det s ts || dc.detq && (dc.E true s && cmpA dc.E true ts)
 
 /-- The fields of a constructor, at type arguments, and the shapes of the constructor hold values
 that are compared. -/
@@ -328,7 +335,7 @@ def Decls.rules (O : Oracle) : Rules where
   Con c θ := (c, θ) ∈ dc.cons
   Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
   Bnd tys _ ps Ts := partialFns P = false ∧ simpleA (O.resolve_all tys (param_types ps)) = true ∧
-    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) dc.qfn t = true) ∧
+    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data dc.detV dc.qfn t = true) ∧
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
@@ -407,7 +414,7 @@ def Decls.plainTable (σ : List Param) : Table where
     | _ => true
   bnd _ ps :=
     let ts := subst_types σ (param_types ps)
-    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det) dc.qfn) then
+    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data dc.detV dc.qfn) then
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain

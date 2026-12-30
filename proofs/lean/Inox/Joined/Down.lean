@@ -4,6 +4,7 @@ module
 public import Inox.Joined.Link
 public import Inox.Joined.ElemLow
 public import Inox.Joined.Flatten
+public import Inox.Joined.Truth
 public import Inox.Lowered.ConjunctsSound
 public import Inox.Lowered.Representatives
 import all Inox.FEval
@@ -1568,6 +1569,14 @@ theorem conjs_holds {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.Typing
       · rw [List.mem_singleton.mp ha]
         exact ⟨max f 0, by omega,
           (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok h⟩
+    · next k x v b hk =>
+      cases hk
+      obtain ⟨c, hc, rfl⟩ := List.mem_map.mp ha
+      obtain ⟨w, hw, hb⟩ := ftruth_let hO Inox.FLocal.asmC_local h
+      obtain ⟨m, hm0, hm⟩ := conjs_holds hO hTW _ _ hb c hc
+      exact ⟨max (max f m) 0 + 1, by omega, ftruth_let_of hO Inox.FLocal.asmC_local (f := max f m)
+        ((Inox.FMono.feval_mono_all hO (by omega) v env).ok hw)
+        ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm)⟩
     · simp only [List.mem_singleton] at ha
       subst ha
       exact ⟨max f 0, by omega, (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok h⟩

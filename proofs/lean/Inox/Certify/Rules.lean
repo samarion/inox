@@ -2171,7 +2171,9 @@ def witInsts (R : InputRead) (r : TermSteps) (L : Link) (X : List SmtTerm) : Lis
 theorem qryFun_linked {G : Graph} {P : Program} {R : InputRead} {r : TermSteps} {L0 L : Link}
     (h : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs) (hF : Inox.Lowered.Defines G P (qryFun R r L0)) :
     Inox.Lowered.Defines G P (qryFun R r L) := by
-  obtain ⟨_, rfl | rfl⟩ := h <;> exact hF
+  obtain ⟨_, rfl | rfl⟩ := h
+  · rw [qryFun_inBs, qryFun_ur]; exact hF
+  · rw [qryFun_inBs, qryFun_withRefs]; exact hF
 
 /-- The clauses `X`, and that the terms of datatypes that they apply testers to are of one of the
 constructors of these datatypes (`Inox.Bridge.exhaustClauses`). -/
