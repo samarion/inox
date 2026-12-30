@@ -351,7 +351,12 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
         have hls : lookup_sort (D.map fun d => ADTSort.Sort d.name [] none none) s =
             .Ok (.Sort s [] none none) := by
           simpa [hsn] using lookup_sort_of hdm
-        have hADT := Inox.Lowered.has_type_adt (O := O) hO hTW (env := env) (v := u) (s := s) (args := [])
+        have hADT := Inox.Lowered.has_type_adt (O := O) hO hTW
+          (fs := eqs.map funOf ++ extra)
+          (cs := D.flatMap (ctorsOfDataR Rf))
+          (ss := D.map fun d => ADTSort.Sort d.name [] none none)
+          (is := []) (fe := fe) (ft := .PartialFunctions)
+          (env := env) (v := u) (s := s) (args := [])
         change O.has_type (programWithR D Rf eqs extra fe) env u (.ADTType s []) = true ↔ _ at hADT
         rw [hADT]
         constructor
@@ -368,21 +373,28 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
             refine ⟨c, [], vs, c, fs.map fun f => .Param f.1 f.2, d.name, [], none, none,
               rfl, hlc, hls, by simp [hO.resolve_all], ?_, fun f hf => by cases hf⟩
             have hvs' := hasVs_iff.mp hvs
-            clear hvs hlc hc
-            generalize Env.Env (bind_types [] [] (env_types env)) [] = E0
-            induction fs generalizing vs E0 with
-            | nil =>
-              cases vs with
-              | nil => exact trivial
-              | cons => simp at hvs'
-            | cons f fs' ih =>
-              cases vs with
-              | nil => simp at hvs'
-              | cons v vs' =>
-                simp only [List.map_cons, ParamsTyped, List.forall₂_cons] at hvs' ⊢
-                exact ⟨(witPlain_has_type_iff_k hO hPD hTW hwpf k _ _ (hvsz _ (.head _))
-                  (hfs f (.head _)) E0).mp hvs'.1,
-                  ih vs' _ (fun w hwm => hvsz w (.tail _ hwm)) (fun g hg => hfs g (.tail _ hg)) hvs'.2⟩
+            have hpt : ∀ (fs0 : List (Id × Ty)) (vs0 : List Value) (E0 : Env),
+                (∀ w ∈ vs0, sizeOf w < k) → (∀ g ∈ fs0, witPlainB D ns g.2 = true) →
+                List.Forall₂ (HasV D) vs0 (fs0.map Prod.snd) →
+                ParamsTyped O (programWithR D Rf eqs extra fe) E0 vs0
+                  (fs0.map fun f => .Param f.1 f.2) := by
+              intro fs0
+              induction fs0 with
+              | nil =>
+                intro vs0 _ _ _ hvs0
+                cases vs0 with
+                | nil => exact trivial
+                | cons => simp at hvs0
+              | cons f fs' ih =>
+                intro vs0 E0 hv0 hf0 hvs0
+                cases vs0 with
+                | nil => simp at hvs0
+                | cons v vs' =>
+                  simp only [List.map_cons, ParamsTyped, List.forall₂_cons] at hvs0 ⊢
+                  exact ⟨(witPlain_has_type_iff_k hO hPD hTW hwpf k _ _ (hv0 _ (.head _))
+                    (hf0 f (.head _)) E0).mp hvs0.1,
+                    ih vs' _ (fun w hwm => hv0 w (.tail _ hwm)) (fun g hg => hf0 g (.tail _ hg)) hvs0.2⟩
+            exact hpt fs vs _ hvsz hfs hvs'
           | _ => cases h
         · rintro ⟨c, tps, vs, c0, fields, s0, tparams, inv, eqf, rfl, hlc, hs0, htps, hp, -⟩
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hlc
@@ -398,21 +410,28 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
             simp only [Value.ADTV.sizeOf_spec] at hk
             omega
           refine ⟨by simpa [hO.resolve_all] using htps, d, i, fs, hc, rfl, hasVs_iff.mpr ?_⟩
-          clear hlc' hc
-          generalize Env.Env (bind_types [] [] (env_types env)) [] = E0 at hp
-          induction fs generalizing vs E0 with
-          | nil =>
-            cases vs with
-            | nil => exact .nil
-            | cons => simp [ParamsTyped] at hp
-          | cons f fs' ih =>
-            cases vs with
-            | nil => simp [ParamsTyped] at hp
-            | cons v vs' =>
-              simp only [List.map_cons, ParamsTyped] at hp ⊢
-              exact .cons ((witPlain_has_type_iff_k hO hPD hTW hwpf k _ _ (hvsz _ (.head _))
-                (hfs f (.head _)) E0).mpr hp.1)
-                (ih vs' _ (fun w hw => hvsz w (.tail _ hw)) (fun g hg => hfs g (.tail _ hg)) hp.2)
+          have hpt : ∀ (fs0 : List (Id × Ty)) (vs0 : List Value) (E0 : Env),
+              (∀ w ∈ vs0, sizeOf w < k) → (∀ g ∈ fs0, witPlainB D ns g.2 = true) →
+              ParamsTyped O (programWithR D Rf eqs extra fe) E0 vs0
+                (fs0.map fun f => .Param f.1 f.2) →
+              List.Forall₂ (HasV D) vs0 (fs0.map Prod.snd) := by
+            intro fs0
+            induction fs0 with
+            | nil =>
+              intro vs0 _ _ _ hp0
+              cases vs0 with
+              | nil => exact .nil
+              | cons => simp [ParamsTyped] at hp0
+            | cons f fs' ih =>
+              intro vs0 E0 hv0 hf0 hp0
+              cases vs0 with
+              | nil => simp [ParamsTyped] at hp0
+              | cons v vs' =>
+                simp only [List.map_cons, ParamsTyped] at hp0 ⊢
+                exact .cons ((witPlain_has_type_iff_k hO hPD hTW hwpf k _ _ (hv0 _ (.head _))
+                  (hf0 f (.head _)) E0).mpr hp0.1)
+                  (ih vs' _ (fun w hw => hv0 w (.tail _ hw)) (fun g hg => hf0 g (.tail _ hg)) hp0.2)
+          exact hpt fs vs _ hvsz hfs hp
     | _ => simp [witPlainB] at hT
 
 private theorem params_witPlain_iff {O : Oracle} (hO : O.Sound) {D : List Data}
