@@ -49,16 +49,41 @@ def ofInputTy (R : InputRead) : Nat → Ty → Bool
     | .ADTType _ Ts => Ts.all (ofInputTy R n)
     | T => closedTy T
 
-/-- The body of the function `f` calls another function of the instances `θs`, which the lowering finds
-at type arguments only. -/
-def callsInst (R : InputRead) (θs : List (Id × List Ty)) (f : Id) : Bool := match lookup_fun R.funs f with
-  | .Ok (.FunDef _ _ _ _ _ b) => (callInsts [] 10000 b).any fun (g, _) => g != f && (θs.lookup g).isSome
-  | _ => false
+/-- The expression, read `n` deep, compares one of the variables `xs` with another value. -/
+def comparesIn (xs : List Id) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e =>
+    let isVar := fun | Expr.Variable x => xs.contains x | _ => false
+    let go (es : List Expr) : Bool := es.any (comparesIn xs n)
+    match e with
+    | .Equals a b => isVar a || isVar b || go [a, b]
+    | .ADTSelector a _ | .IsConstructor a _ | .TupleSelect a _ => go [a]
+    | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es | .ADT _ _ es => go es
+    | .Let _ v b => go [v, b]
+    | .Lambda _ b | .Forall _ b => go [b]
+    | .Application g es => go (g :: es)
+    | e => match operands e with
+      | some (_, es) => go es
+      | none => false
+
+/-- The function `f`, or one that it calls, at most `n` calls away, is found at type arguments only by the
+lowering: its body calls another function of the instances `θs`, or compares a parameter whose type is a type
+parameter, as the encoder's lookup of an element in the tree of a bag does. -/
+def callsInst (R : InputRead) (θs : List (Id × List Ty)) : Nat → Id → Bool
+  | 0, _ => false
+  | n + 1, f => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ _ xs ts _ b) =>
+      let ys := (xs.zip ts).filterMap fun
+        | (x, .TypeParameter _) => some x
+        | _ => none
+      !ys.isEmpty && comparesIn ys 10000 b ||
+        (callInsts [] 10000 b).any fun (g, _) => g != f && ((θs.lookup g).isSome || callsInst R θs n g)
+    | _ => false
 
 /-- The instances `θs` of functions with type parameters with those that the bodies of these and of the
 functions `fs` without type parameters call, each function at the first type arguments that are
 found, by at most `n` rounds: at integers and Booleans, and also at the types of the input for the
-functions that call such an instance. -/
+functions that call such an instance or compare values of a type parameter (`callsInst`). -/
 def calledInsts (R : InputRead) (fs : List Id) : Nat → List (Id × List Ty) → List (Id × List Ty)
   | 0, θs => θs
   | n + 1, θs =>
@@ -66,7 +91,7 @@ def calledInsts (R : InputRead) (fs : List Id) : Nat → List (Id × List Ty) �
       | .Ok (.FunDef _ tps _ _ _ b) => callInsts (tps.zip θ) 10000 b
       | _ => []
     match calls.find? fun (f, θ) => !θ.isEmpty &&
-        (θ.all atomTy || θ.all (ofInputTy R 100) && callsInst R θs f) && (θs.lookup f).isNone with
+        (θ.all atomTy || θ.all (ofInputTy R 100) && callsInst R θs 4 f) && (θs.lookup f).isNone with
     | some i => calledInsts R fs n (θs ++ [i])
     | none => θs
 
