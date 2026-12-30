@@ -7147,9 +7147,10 @@ def Link.ontoIn (L : Link) (R : InputRead) (r : TermSteps) (l : List (Id × List
           | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
           | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1
 
-/-- `Link.ontoIn` of the datatypes without function values in their fields. -/
+/-- `Link.ontoIn` of the datatypes without function values in their fields, where the lowering keeps
+the equality of the datatypes of `kd` (`Link.kdEq`). -/
 def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.ontoIn R r L.kd (fun _ => none) (fun _ => false) s tps
+  L.kdOk R && L.kdEq R && L.ontoIn R r L.kd (fun _ => none) (fun _ => false) s tps
 
 /-- Every integer stands for a function value of the type `T` (`Link.qfn`). -/
 def Link.ontoFn (L : Link) (R : InputRead) (T : Ty) : Bool := (L.qfn R (erase T)).isSome
