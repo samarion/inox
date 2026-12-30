@@ -1452,7 +1452,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           rcases hty with rfl | hty
           · exact Inox.Equivalent.eqv_refl _
           · exact ev_lam_tys hty tys [] _)⟩)
-        (lamAlike_csame hO hEC hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (fun on => (PerLink.res (L := L0) on).told) ha (envSame_vals hb hrel)
+        (lamAlike_csame hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) ha (envSame_vals hb hrel)
           (CVal.selfT ⟨hf1.1.2, hf1.2⟩) (CVal.selfT ⟨hf0.1.2, hf0.2⟩)))) hc
     have hLam' := fun Θ c e k (hN : ((L.sig R).at Θ).NamesLam c e k) env => hLamG Θ c e k env (.inl hN)
     have hLam : LamOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
@@ -2222,7 +2222,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hin := Inox.TypedTerms.inputVars_typed hSolIn hbs
       refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, ?_, inputVars_bound hSolIn hbs,
           L.witBs O R bs, fun g g0 k T δ h0 hf => by rw [← hinBs]; exact typingD_graph htysA h0 hf⟩, fun w hw => ?_⟩
-      · have h := (hWI bs hbs).2.2
+      · have h := (hWI bs hbs).2.2.1
         rcases hLL with rfl | rfl <;> exact h
       · obtain ⟨-, bs0, hbs0, hq⟩ := hSolIn
         rw [hbs] at hbs0; cases hbs0
@@ -4187,8 +4187,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · exact hPlowF b h
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with hq1 | hpq
-    swap
+    rcases hq1 with (hq1 | hpq) | hlet
+    pick_goal 3
+    · -- the code of a variable of a let, which is that of what the let binds
+      obtain ⟨N, hN⟩ := letDefOk_sound hO hTW hCC hC hSide
+        (by rw [show L.lets = L0.lets by rcases hLL with rfl | rfl <;> rfl]; exact (hWI bs hbs).2.2.2) hlet
+      exact .inl (hPHq q' ⟨N, fun m hm => phe_of_eval (hN m hm)⟩)
+    pick_goal 2
     · -- a proposition of the query that a proposition of the input is lowered to
       refine .inr ?_
       simp only [pqOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hpq
@@ -4532,15 +4537,15 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     -- the check takes, whose arguments are where the functions differ, and whose variable is true
     rw [hbs0] at hb
     cases hb
-    have hwF : ∀ {t : Sig} {a b : Expr} {ws : List Id}, diffWitOk R r L t a b ws = true → _ := fun {t a b ws} h =>
-      diffWitOk_sound hO hEC hTW hCC (dataOk_of_check (by
+    have hwF : ∀ {has : Bool} {t : Sig} {a b : Expr} {ws : List Id}, diffWitOk R r L has t a b ws = true → _ :=
+      fun {has t a b ws} h => diffWitOk_sound hO hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
         (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hrm hrmF hψ hψr hgtc hwac hnq hC hKp hEnvI
         (by rw [hLdw]; exact (hWI bs hbs).1) (fun h => chainCodeT_eq h) hSide0 h
     unfold WitsW
     dsimp only
     rw [← and_assoc]
-    refine ⟨?_, fun w hw => ?_⟩
+    refine ⟨?_, fun has w hw => ?_⟩
     swap
     · -- the witnesses without failures
       simp only [witTOk, Bool.and_eq_true] at hw

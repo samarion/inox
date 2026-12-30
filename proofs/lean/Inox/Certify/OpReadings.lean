@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Read
+public import Inox.Joined.Names
 public import Inox.Steps.OpLams
 import all Inox.Semantics
 import all Cpc.Logos
@@ -24,6 +24,11 @@ Inox makes an operation of the body of a quantifier the application of a lambda 
 lambda, as the template of its applications. `opReadings` are the readings of the input whose
 simplifications end with these steps, where the operations of its quantifiers match such lambdas
 (`queryOps`). The steps are checked as all others are (`LamBodies.stepXL`).
+
+It also takes the lambdas that mention no variable of the quantifiers around them out of the quantifiers, with
+the values of the lets that they capture: the solver then has one lambda, that captures what the values mention,
+where the evaluation of the constraint has one that captures the variables of the lets. So there are readings
+whose simplifications end with the steps that put these values into the lambdas too (`queryLets`).
 -/
 
 namespace Inox.Certify
@@ -133,10 +138,71 @@ def queryOps (R : InputRead) (ls : List OpLam) : List (Expr × List Step) :=
     | [] => none
     | os => some (q, ss ++ os)
 
-/-- The readings `Rs` of the input of the certificate, and those of them with operations as
-applications of its lambdas. -/
+/-- The lets of `e` in quantifiers, `n` deep, whose variables lambdas capture and whose values mention no variable
+of the quantifiers, `bound`, each with its position after `p`. -/
+def quantLets : Nat → List Nat → List Id → Expr → List (List Nat × Id × Expr)
+  | 0, _, _, _ => []
+  | n + 1, p, bound, e =>
+    let kids (bound : List Id) : List (List Nat × Id × Expr) :=
+      (kidsAt e).1.flatMap fun (q, a) => quantLets n (p ++ q) bound a
+    match e with
+    | .Lambda _ _ => []
+    | .Forall ps _ => kids (param_ids ps ++ bound)
+    | .Let x v b =>
+      (if !bound.isEmpty && !bound.any (occurs_free · v) && lamCaptures x b then [(p, x, v)] else []) ++
+        kids (if bound.isEmpty then [] else x :: bound)
+    | _ => kids bound
+
+/-- The steps that put the values of the lets of `quantLets` in the places of their variables, from `e` on, `n` lets at
+most, where they hold by `step`. -/
+def quantLetSteps (step : Expr → Step → Option Expr) : Nat → Expr → List Step
+  | 0, _ => []
+  | n + 1, e =>
+    match (quantLets 1000 [] [] e).findSome? (fun (p, x, v) => do
+      let some (.Let _ _ b) := Inox.Closures.subAt p e | none
+      let ss : List Step := (usesAt x 1000 (p ++ [2]) b).map fun q => ⟨"expand", q, v⟩
+      let e1 ← runSteps step ss e
+      let some (.Let _ _ b1) := Inox.Closures.subAt p e1 | none
+      let e2 ← step e1 ⟨"logic", p, b1⟩
+      some (ss ++ [⟨"logic", p, b1⟩], e2)) with
+    | some (ss, e') => ss ++ quantLetSteps step n e'
+    | none => []
+
+/-- The simplifications of the constraints of `R` that `quantLetSteps` extends, with these steps. -/
+def queryLets (R : InputRead) : List (Expr × List Step) :=
+  R.query.filterMap fun q =>
+    let ss := match R.simps.find? (fun p => exprEq 1000 p.1 q) with
+      | some (_, ss) => ss
+      | none => []
+    let (ss, e) := match stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
+      | some e => (ss, e)
+      | none => ([], q)
+    match quantLetSteps (stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts) 100 e with
+    | [] => none
+    | os => some (q, ss ++ os)
+
+/-- The readings `Rs` of the input of the certificate, and those of them with the values of lets in the lambdas
+of quantifiers. -/
+def letReadings (Rs : List InputRead) : List InputRead :=
+  Rs ++ Rs.filterMap fun R => match queryLets R with
+    | [] => none
+    | qs => some { R with simps := qs ++ R.simps }
+
+/-- The readings of `letReadings` differ from those that it is given in the simplifications only. -/
+theorem letReadings_read {Rs : List InputRead} {R : InputRead} (h : R ∈ letReadings Rs) :
+    ∃ R1 ∈ Rs, R = { R1 with simps := R.simps } := by
+  rcases List.mem_append.mp h with h | h
+  · exact ⟨R, h, rfl⟩
+  · obtain ⟨R1, h1, h⟩ := List.mem_filterMap.mp h
+    refine ⟨R1, h1, ?_⟩
+    split at h
+    · cases h
+    · cases h; rfl
+
+/-- The readings `Rs` of the input of the certificate, those of them with operations as
+applications of its lambdas, and those with the values of lets in the lambdas of quantifiers. -/
 def opReadings (certificate : Logos.Sexp) (Rs : List InputRead) : List InputRead :=
-  Rs ++ Rs.filterMap fun R => match opLamsOf certificate R.sortTy with
+  letReadings <| Rs ++ Rs.filterMap fun R => match opLamsOf certificate R.sortTy with
     | [] => none
     | ls => match queryOps R ls with
       | [] => none
@@ -145,8 +211,12 @@ def opReadings (certificate : Logos.Sexp) (Rs : List InputRead) : List InputRead
 /-- The readings of `opReadings` differ from those that it is given in the simplifications only. -/
 theorem opReadings_read {certificate : Logos.Sexp} {Rs : List InputRead} {R : InputRead}
     (h : R ∈ opReadings certificate Rs) : ∃ R1 ∈ Rs, R = { R1 with simps := R.simps } := by
+  obtain ⟨R2, h, h2⟩ := letReadings_read h
+  suffices ∃ R1 ∈ Rs, R2 = { R1 with simps := R2.simps } by
+    obtain ⟨R1, h1, h3⟩ := this
+    exact ⟨R1, h1, by rw [h2, h3]⟩
   rcases List.mem_append.mp h with h | h
-  · exact ⟨R, h, rfl⟩
+  · exact ⟨R2, h, rfl⟩
   · obtain ⟨R1, h1, h⟩ := List.mem_filterMap.mp h
     refine ⟨R1, h1, ?_⟩
     split at h

@@ -482,6 +482,9 @@ structure Link where
   values are arguments where the applications of the two differ if the two do (`WitFIn`), and the
   type of the two -/
   dw : List (Expr × Expr × List Id × Ty) := []
+  /-- variables of the input that hold function values, each with the expression of the input that a let binds
+  it to: the two have one value (`WitFIn`), which no constraint says, as the program may not compare functions -/
+  lets : List (Id × Expr) := []
   /-- the number of the variables of the input before those that name arguments where function values
   differ (`dw`) and parts of sets and maps (`parts`) -/
   outer : Nat := 0
@@ -1287,17 +1290,23 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let rec base : Ty → Ty
     | .RefinementType _ T _ => base T
     | T => T
-  let plainA := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
+  let plainOf (fns : Bool) := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
     fieldsMatch S fs fs' && fs.all fun p => match base (paramTy p) with
       | .IntegerType | .BooleanType => true
       | .ADTType _ tps => tysEqB (erase_all tps) tps
+      | .FunctionType _ _ | .PiType _ _ => fns
       | _ => false)) (plain.length + 1) plain
+  let plainA := plainOf false
   let appArgs := N.apps.eraseDups.flatMap fun (x, g) =>
     match R.vars.lookup x, free.find? (·.name == g) with
     | some (.FunctionType Ts _), some s =>
       (Ts.zip ((s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => dataPairs 100 T T'
     | _, _ => []
-  let plain := if appArgs.any fun e => among kfs e && among plain e && !among plainA e then plainA
+  -- as are the datatypes with function values next to other fields that a lambda may capture (`Link.cloSorts`
+  -- has the ones without other fields), whose typing the kinds of their fields give
+  let held := if R.query.any (fun q => !(lamsIn 1000 q).isEmpty) then μ2.filter (!among kds ·) else []
+  let odd (S : List (Ty × Id)) e := among kfs e && among plain e && !among S e
+  let plain := if appArgs.any (odd plainA) || (!held.isEmpty && held.any (odd (plainOf true))) then plainA
     else plain
   let anyRich := !μq.isEmpty || (kfs.any fun e => !among plain e) ||
     (inColls.any fun e => among kfs e && (!among kds e || e.1 matches .ADTType _ (_ :: _))) ||

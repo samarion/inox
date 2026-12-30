@@ -701,6 +701,28 @@ def forallsOf : Nat → Sexp → List (List String × Sexp)
       | _ => []) ++ es.flatMap (forallsOf n)
   | _, _ => []
 
+/-- `e` with the values of the lets in quantifiers, to the depth `n`, in the places of their variables, where lambdas
+capture these and the values mention no variable of `bound`, those that the quantifiers bind: the solver takes such
+lambdas out of the quantifiers. -/
+def inlineQuantLets : Nat → List String → Sexp → Sexp
+  | 0, _, e => e
+  | _ + 1, _, l@(.expr (.atom "lambda" :: _)) => l
+  | n + 1, bound, .expr [.atom "let", .expr [.expr [.atom x, d]], b] =>
+    if !bound.isEmpty && !(atomsS d).any bound.contains && (lambdaAtoms 1000 b).contains x then
+      inlineQuantLets n bound (substitute (Std.HashMap.ofList [(x, d)]) [] b)
+    else .expr [.atom "let", .expr [.expr [.atom x, inlineQuantLets n bound d]],
+      inlineQuantLets n (if bound.isEmpty then [] else x :: bound) b]
+  | n + 1, bound, .expr [.atom "forall", .expr bs, b] =>
+    let xs := bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
+    .expr [.atom "forall", .expr bs, inlineQuantLets n (xs ++ bound) b]
+  | n + 1, bound, .expr es => .expr (es.map (inlineQuantLets n bound))
+  | _, _, a => a
+
+/-- The source `s` with the lets of the quantifiers of an expression in place (`inlineQuantLets`). -/
+def inlineSource : Lowering.Source → Lowering.Source
+  | .expression t ms => .expression (inlineQuantLets 1000 [] t) (ms.map fun (l, r) => (l, inlineQuantLets 1000 [] r))
+  | s => s
+
 /-- The symbols of the term `v` of a template that stand for lambdas of `e`, with these lambdas, to
 the depth `n`, where `v` is `e` but for them, for assumptions, and for symbols that stand for what
 `ms` gives. -/
@@ -1162,7 +1184,7 @@ def check (certificate : Sexp) : Check Checked := do
       | _ => []
     -- the quantifiers of the source expressions, whose instances have templates of their own
     let quantified := templateLines.flatMap fun
-      | .expr (_ :: _ :: s :: _) => match Lowering.Source.ofSexp s with
+      | .expr (_ :: _ :: s :: _) => match (Lowering.Source.ofSexp s).map inlineSource with
         | some (.expression t ms) => (t :: ms.map (·.2)).flatMap (forallsOf 1000)
         | _ => []
       | _ => []
@@ -1184,7 +1206,7 @@ def check (certificate : Sexp) : Check Checked := do
         let (source, indices) ← match rest with
           | s :: indices => match Lowering.Source.ofSexp s with
             -- the tags of the clauses, `(tags ...)`, follow their indices
-            | some source => pure (source, indices.filter (!isTagsList ·))
+            | some source => pure (inlineSource source, indices.filter (!isTagsList ·))
             | none => fail s!"template {i} has no source"
           | [] => fail s!"template {i} has no source"
         let definition := match source with

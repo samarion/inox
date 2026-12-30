@@ -1,0 +1,227 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Certify.LamInner
+public import Inox.Certify.OwnVars
+public import Inox.Joined.NamedLets
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
+
+/-!
+# Constants of the solver for the lets that lambdas capture
+
+A lambda of a constraint may capture the variable of a let, as `let m = n * n in k(x => x + m)` does. The
+solver has a constant for the value, which the lambda of the query captures and which only a step of the
+certificate defines. The input is then read with the variable of the let as one of its own
+(`InputRead.nameLets`), which a constraint says to equal the expression that the let binds, and the query with
+the definition of the constant (`withLets`), so that the lambdas are linked as others are. This assumes nothing more
+of the query than the certificate does: the definition holds in the model that a solution of the input
+gives, by the constraint.
+-/
+
+namespace Inox.Certify
+
+open Eo SmtEval Smtm Logos
+open Inox Inox.Bridge Inox.Joined Inox.Semantics
+
+/-- The lets of `e`, outside of lambdas, `n` deep, whose variables lambdas capture, or other such lets mention:
+each after those that it may mention. Those in quantifiers mention none of their variables. -/
+def capturedLets : Nat → Expr → List (Id × Expr)
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) : List (Id × Expr) := es.flatMap (capturedLets n)
+    match e with
+    | .Let x v b =>
+      let ls := capturedLets n b
+      capturedLets n v ++
+        (if (Inox.Joined.lamsIn 1000 b).any (fun l => occurs_free x (.Lambda l.1 l.2)) ||
+          ls.any (fun l => occurs_free x l.2) then [(x, v)] else []) ++ ls
+    | .Lambda _ _ => []
+    | .Forall ps b => (capturedLets n b).filter fun l => !(param_ids ps).any (occurs_free · l.2)
+    | .PropAssume _ a | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => capturedLets n a
+    | .PropImplies a b | .PropEquals a b | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => all [a, b]
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match Inox.Joined.operands e with
+      | some (_, es) => all es
+      | none => []
+
+/-- The name of a constant of the query. -/
+def constId (c : Term) : Id := match __eo_to_smt c with
+  | .UConst s _ => idOf s
+  | _ => ""
+
+/-- Whether the expression `e` of the input is lowered to the term `t` of the query, by the link `L`. -/
+def lowersTo (R : InputRead) (r : TermSteps) (L : Link) (e : Expr) (t : Term) : Bool :=
+  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) e with
+  | some (_, k) => (queryOf r.tuples (appIds r) [t]).any fun t' =>
+    Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L t') k
+  | none => false
+
+/-- The lets of the constraints of `R` that lambdas capture (`capturedLets`), after the simplifications. -/
+def letsOf (R : InputRead) : List (Id × Expr) := R.query.flatMap fun q => capturedLets 1000 (R.steppedOf q)
+
+/-- A variable for a let, with the constant `c` that the certificate defines as the term `t`. -/
+structure LetDef where
+  d : NamedLet
+  c : Term
+  t : Term
+
+/-- What the arm with variables for lets names: the lets, and the lambdas in their values, each with its constant
+of the query. -/
+structure LetNames where
+  lets : List LetDef := []
+  lams : List (Term × Expr) := []
+  /-- Constants for other lambdas that a constant of the query stands for too, each with that constant: the
+  solver has one for lambdas that differ in the names of their parameters. -/
+  copies : List (Term × Term) := []
+
+/-- The constraints `true ∨ λ = λ` of the lambdas `ls`, that the link reads their constants from, as those of
+the lambdas that the solver makes (`madeLams`). -/
+def letLamConstraints (ls : List (Term × Expr)) : List Expr :=
+  ls.map fun (_, l) => .Or [.BooleanLiteral true, .Equals l l]
+
+/-- The clauses `true ∨ c = c` of the constants of `ls`, as those of the lambdas that the solver makes
+(`madeClauses`). -/
+def letLamClauses (ls : List (Term × Expr)) : List Term := ls.map fun (c, _) =>
+  .Apply (.Apply (.UOp .or) (.Boolean true)) (.Apply (.Apply (.UOp .or) (Extend.mkEq c c)) (.Boolean false))
+
+/-- The names of the query of the variables of `ds`. -/
+def LetNames.own (ds : LetNames) : List (Id × Id) := ds.lets.map fun d => (d.d.x, constId d.c)
+
+/-- The constants that the steps of `r` define, with their definitions. -/
+def definedConsts (r : TermSteps) : List (Term × Term) :=
+  r.fresh.filterMap fun
+    | .define c t | .defineGuarded c _ t | .defineGuardedR c _ t => some (c, t)
+    | _ => none
+
+/-- The steps `r` that define none of the constants that `named` says: the clauses of the script that defined these
+are facts, and other definitions, which the steps chose, are gone. -/
+def withFree (r : TermSteps) (named : Term → Bool) : TermSteps :=
+  let (gone, fresh) := r.fresh.partition fun
+    | .define c _ | .defineGuarded c _ _ | .defineGuardedR c _ _ => named c
+    | _ => false
+  { r with fresh, facts := r.facts ++ (gone.flatMap (·.clauses)).filter r.assums.contains }
+
+/-- The steps `r` whose query has the constants `cs` of variables of the input: its steps define none of them, and
+it says that those that nothing else in it mentions are equal to themselves (`Inox.Bridge.namedVars`). -/
+def withVars (r : TermSteps) (cs : List Term) : TermSteps :=
+  let names := addClauseNames {} r.base
+  let new := cs.filter fun c => match asConst (__eo_to_smt c) with
+    | some (s, T) => !names.contains s && match r.fns.vars.lookup s with
+      | some A => r.fns.apps.any fun p => beqFnTy A p.2
+      | none => match T with
+        | .Int | .Bool | .Real | .BitVec _ | .Seq .Char => true
+        | .Datatype _ _ | .Set _ | .Map _ _ => r.fns.fields.isEmpty
+        | _ => false
+    | none => false
+  if new.isEmpty then r else
+    let es := new.eraseDups.map fun c => Extend.mkEq c c
+    let r := withFree r new.contains
+    { r with base := r.base ++ es, query := r.query ++ es }
+
+theorem withVars_same (r : TermSteps) (cs : List Term) :
+    (withVars r cs).assums = r.assums ∧ (withVars r cs).trusted = r.trusted := by
+  unfold withVars
+  extract_lets names new es
+  split <;> exact ⟨rfl, rfl⟩
+
+/-- The steps `r` whose query has the definitions of the constants of the lets of `ds`, without their guards, and
+the constants of its lambdas (`letLamClauses`). That a copy of a constant is equal to it is a fact. -/
+def withLets (r : TermSteps) (ds : LetNames) : TermSteps :=
+  let es := (ds.lets.map fun d => Term.Apply (.Apply (.UOp .eq) d.c) d.t).eraseDups ++ letLamClauses ds.lams
+  let named (c : Term) : Bool := ds.lets.any (·.c == c) || ds.lams.any (·.1 == c)
+  let r := withFree r named
+  { r with
+    base := r.base ++ es
+    query := r.query.take r.expressions ++ es ++ (r.query.drop r.expressions).filter (!es.contains ·)
+    expressions := r.expressions + es.length
+    facts := ds.copies.map (fun (c, c') => Extend.mkEq c c') ++ r.facts }
+
+theorem withLets_same (r : TermSteps) (ds : LetNames) :
+    (withLets r ds).assums = r.assums ∧ (withLets r ds).trusted = r.trusted := ⟨rfl, rfl⟩
+
+/-- The lambdas of `e`, outside of other lambdas, that the expression `t` has variables for, each with the
+variable: the two are of one form otherwise. -/
+def lamsAt : Nat → Expr → Expr → List (Expr × Id)
+  | 0, _, _ => []
+  | n + 1, e, t =>
+    let all (es ts : List Expr) : List (Expr × Id) := (es.zip ts).flatMap fun (e, t) => lamsAt n e t
+    match e, t with
+    | .Lambda ps b, .Variable x => [(.Lambda ps b, x)]
+    | .IsConstructor a _, .IsConstructor b _ | .ADTSelector a _, .ADTSelector b _ => lamsAt n a b
+    | .ADT _ _ es, .ADT _ _ ts => all es ts
+    | .FunctionInvocation _ _ es, .FunctionInvocation _ _ ts | .UninterpretedCall _ _ es, .UninterpretedCall _ _ ts => all es ts
+    | .Application f es, .Application g ts => all (f :: es) (g :: ts)
+    | .IfExpr c a b, .IfExpr c' a' b' => all [c, a, b] [c', a', b']
+    | .Tuple es, .Tuple ts => all es ts
+    | e, t => match Inox.Joined.operands e, Inox.Joined.operands t with
+      | some (i, es), some (j, ts) => if i == j then all es ts else []
+      | _, _ => []
+
+/-- The term `t` with the constant `c'` in the place of `c`. -/
+def replaceConst (c c' : Term) : Term → Term
+  | .Apply f a => .Apply (replaceConst c c' f) (replaceConst c c' a)
+  | t => if t == c then c' else t
+
+/-- The number of a constant that `r` doesn't have, nor any after it. -/
+def nextConst (r : TermSteps) : Nat :=
+  let cs := (r.assums ++ r.base ++ r.query ++ r.facts ++ r.equations.map (·.term) ++
+    r.lambdas.map (·.term) ++ r.fresh.map (·.const)).foldl constTerms []
+  (cs.filterMap constNumber).foldl max 0 + 1
+
+/-- The variables for the lets `lets` (`letsOf`), each with a constant that a step of `r` defines as
+what its expression is lowered to: one that a lambda of the certificate mentions, if there is one. Where the expression
+has lambdas, the definition gives their constants. The link of an input and steps is `choose`, with names of variables of the
+input. -/
+def chooseLets (choose : InputRead → TermSteps → List (Id × Id) → Link) (R : InputRead) (r : TermSteps)
+    (lets : List (Id × Expr)) : LetNames :=
+  let cs := r.lambdas.foldl (fun l e => constTerms l e.term) []
+  let defs := definedConsts r
+  -- first those that a lambda of the certificate mentions
+  let defs := defs.filter (cs.contains ·.1) ++ defs.filter (!cs.contains ·.1)
+  let n := nextConst r
+  let name (st : InputRead × Link × LetNames) (x : Id) (e : Expr) (p : Term × Term) : Option (InputRead × Link × LetNames) :=
+    let (R', L', ds) := st
+    let consts := constTerms [] p.2
+    let lams := (queryOf r.tuples (appIds r) [p.2]).flatMap (lamsAt 1000 e)
+    let lams := lams.filterMap fun (l, c) => (consts.find? (constId · == c)).map (·, l)
+    if lams.length != (topLams 1000 e).length then none else
+    -- one constant for each lambda, up to the names in it
+    let same (l l' : Expr) : Bool := Inox.Lowered.exprEq 1000 l l'
+    let (t, ds, new) := lams.foldl (fun (t, ds, new) (c, l) =>
+      match ds.lams.find? fun p => (p.1 == c || ds.copies.contains (p.1, c)) && same p.2 l with
+      | some (c', _) => (replaceConst c c' t, ds, new)
+      | none => if ds.lams.all (·.1 != c) then (t, { ds with lams := ds.lams ++ [(c, l)] }, true) else
+          match c with
+          | .UConst _ S =>
+            let c' := .UConst (n + ds.copies.length) S
+            (replaceConst c c' t, { ds with lams := ds.lams ++ [(c', l)], copies := ds.copies ++ [(c', c)] }, true)
+          | _ => (t, ds, new)) (p.2, ds, false)
+    let L' := if !new then L' else choose (R'.addMade (letLamConstraints ds.lams)) (withLets r ds) ds.own
+    match tcE R.ctors R.sorts (R'.stepGt e) [] (sideCtx R' e) e with
+    | some T => if lowersTo R' r L' e t then
+        let d : NamedLet := ⟨x, e, erase T, !(shB R'.program (erase T) && foTy R.sorts (foSorts R.ctors R.sorts) (erase T))⟩
+        some (R'.nameLet d, { L' with
+          ρ := L'.ρ ++ [(x, constId p.1)]
+          ψ := L'.ψ ++ if isFunArrow d.T then ((fnTyGraph L'.fg d.T).map (x, ·)).toList else [] },
+          { ds with lets := ds.lets ++ [⟨d, p.1, t⟩] })
+      else none
+    | none => none
+  (lets.foldl (fun st (x, e) =>
+    if st.2.2.lets.any (·.d.x == x) then st else
+    let e := st.2.2.lets.foldl (fun e d => d.d.naming.expr e) e
+    (defs.findSome? fun p => if st.2.2.lets.any (·.c == p.1) then none else name st x e p).getD st)
+    (R, choose R r [], {})).2.2
+
+end Inox.Certify

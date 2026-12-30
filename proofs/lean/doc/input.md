@@ -917,6 +917,13 @@ functions that they hold, however deep, are equal alike, whatever the types of t
 are. So does a step that finds an operand equal to itself up to the names of the parameters of its lambdas
 (`sameOperands`).
 
+The lambda may also stand deeper: in the arguments of calls and applications, the fields of constructions,
+the elements and entries of collections and the values of lets, wherever the term around it is one of the
+language, as in `f(add(1)) == f(x => x + 1)` (`operandStep`). The two terms then have the same results, or
+results that hold functions with the same results, which are equal alike
+([`Joined/ExtArg.lean`](../Inox/Joined/ExtArg.lean)). The same steps are read in conditions, assumptions
+and connectives, and in any Boolean term of the constraint (`boolStep`).
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
@@ -1351,7 +1358,13 @@ call with literal arguments whose function returns a lambda, as from `p = k(1)` 
 `p = (y => y + 1)`, and the renaming of the parameters of a lambda. The two closures have the
 same results at the same arguments whatever the oracle answers, so their extensional
 equalities are determined alike (`ext_equal_same`). Such steps deeper inside an operand, as
-in the argument of a call, aren't read.
+in the argument of a call, are those of `extStep` above.
+
+The simplifier puts the value of a let into the lambdas of its body in one step, from
+`let m = n * n in k(x => x + m)` to `k(x => x + n * n)`. The closures of the two lambdas capture different
+values, so `letStep` ([`LetSteps.lean`](../Inox/Joined/LetSteps.lean)) takes the step as several ones that
+are each checked at its position: they expand the variable where the results have its value, drop the let, and
+rewrite the operands that still differ.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -1422,6 +1435,40 @@ differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
+- Where the program doesn't compare functions, two function values that differ
+  nowhere may still have two codes. Then the check asks that both have a value at
+  every argument (`diffHasCheck`), as the lambdas `x => x + m` and `x => m + x` do:
+  either their results are of one class at every argument, and so are the two, or
+  the results differ at some arguments (`differ_args_has` of
+  [`DifferAt.lean`](../Inox/Joined/DifferAt.lean)). The fact is then `WitVT`
+  under partial functions too. The body of such a lambda has a value also where it only fails if a call
+  does that a constraint has evaluated, as `x => x + f(n)` where another constraint mentions `f(n)`. The body may
+  also be a lambda, or an expression of functions with the same property (`hasIn`,
+  [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)).
+- Function values that may fail differ at an argument too, where the classes of function values go by results
+  (`ByResults`): two of different classes have an argument where one alone has a value, or where both have
+  values that differ (`differ_args_results` of [`DifferAt.lean`](../Inox/Joined/DifferAt.lean)). The solver takes the
+  latter, so the check asks that each has a value wherever the other has one (`diffLikeCheck`), as
+  `x => h(x) + x` and `x => x + h(x)` do: the expressions that the body of the one evaluates have values, and with
+  these the body of the other has one, in each branch of the conditionals at the top of either (`alikeIn` of
+  [`Alike.lean`](../Inox/Joined/Alike.lean)). Both have values at the witness then, so the bodies of the two lambdas
+  may be unfolded there (`witCalls`, [`Certify/Rules.lean`](../Inox/Certify/Rules.lean)). The classes go by
+  results in the theorem for total functions only.
+- The lambdas may capture the variable of a let, as in `let m = n * n in k(x => x + m)`. The query then
+  captures a constant, which only a step of the certificate defines. The input gets the variable `m` as one of
+  its own, with the constraint `m = n * n`, and the query the definition of the constant (`letsWhy`,
+  [`LetVars.lean`](../Inox/Certify/LetVars.lean)): the extended input has a solution where the first one does
+  (`inputSolution_nameLet` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)). The let may also be around a
+  quantifier or in its body, if its value mentions none of the variables of the quantifier (`Naming.lets` of
+  [`NameLets.lean`](../Inox/NameLets.lean)). The solver's steps rewrite such a constraint without its let, so the
+  constraint is also read with the value in the place of the variable (`letReadings`,
+  [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)).
+- A program that doesn't compare functions has no constraint `h = g(1)` for the variable of
+  `let h = g(1) in k(x => h(x) + 1)`. The link carries the let instead (`Link.lets`): the solutions that the theorems speak of
+  give the variable the value of the expression (`LetAt`), so the two have one code, which is what the
+  definition of the constant says (`letDefOk`, `letDefOk_sound`). A let may also be of a tuple or a datatype
+  that holds functions, as `let h = g(1) in k(x => h.f(x) + 1)`: values of these types that are of one
+  class have one code (`detK`, [`DetKinds.lean`](../Inox/Joined/DetKinds.lean)).
 - A value that the solver only names, which the query says nothing of but its
   type, is such a variable of the input too (`freeArgs`): the argument where a
   constant function and itself differ if they do, so any value of the type.

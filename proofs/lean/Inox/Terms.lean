@@ -2367,6 +2367,21 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
       | d :: ds => (added ++ d) :: ds
       | [] => [] }
 
+/-- The constant of the script that a fact says to equal `d`, as the solver has one for the value of a let. -/
+def constOf (script : List Sexp) (d : Sexp) : Option Sexp :=
+  script.findSome? fun
+    | .expr [.atom "assert", .expr [.atom "=>", _, .expr [.atom "=", .atom c, e]]] =>
+      if e == d then some (.atom c) else none
+    | _ => none
+
+/-- The lambda `l` of a constraint under its lets, with the constants of the script (`constOf`) in the places of the
+variables of these, as the bodies of the certificate have them where the solver has these constants. -/
+def letsConsts (script : List Sexp) : Nat → Sexp → Sexp
+  | n + 1, .expr [.atom "let", .expr [.expr [.atom x, d]], l] => match constOf script d with
+    | some c => letsConsts script n (substitute (Std.HashMap.ofList [(x, c)]) [] l)
+    | none => .expr [.atom "let", .expr [.expr [.atom x, d]], letsConsts script n l]
+  | _, l => l
+
 /-- The definitions of the values of the lambdas that the instances of the bodies of functions make
 (`Inox.lambdaIn`), and of those that their applications give (`Inox.nestedIn`), each the call of the
 function that lifts the lambda in the defining equations (`liftSourcesL`), at the values of what it
@@ -2379,6 +2394,7 @@ def liftDefined (checked : Checked) : Checked :=
     | _ => false
   -- a lambda whose body has no lambda is only of interest where its application has one
   let qls := if checked.lambdaSources.length ≤ 1 then [] else checked.queryLambdas
+  let qls := qls ++ (qls.map (letsConsts checked.script 1000)).filter fun l => !qls.contains l
   if qls.isEmpty && !checked.defined.any (·.any special) && !checked.expressions.any hasLambda then
     checked else
   match (if qls.isEmpty then none else liftDefinedWith checked qls).orElse fun _ =>

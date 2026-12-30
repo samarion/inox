@@ -232,6 +232,12 @@ lambdas: from the calls that it goes through, an application of a known lambda a
 body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
 covered too.
 
+**The arguments of an application.** An application stands for one of a function value of Inox only where its
+arguments are values of Inox (`argValB`): terms of a sort whose elements all are, captured variables, and calls that
+evaluation goes through. The elements of the sort of the reals aren't, as the reals of Inox are the rational numbers,
+so an argument of this sort is a term of arithmetic over literals and over such variables and calls (`ratB`,
+[`Rules/RatTerms.lean`](../Inox/Rules/RatTerms.lean)).
+
 **Bodies that the solver simplified.** The equation of a lambda that a function creates is that of the
 instance, where captured values may have been folded in: a lambda that captures one value twice, or a
 value that is also a literal of its body, can't be read back from it. The certificate has the
@@ -241,9 +247,10 @@ from there, and from the instance where the two differ.
 **Lambdas that are equal.** Two lambdas of one body are equal where the terms that they capture are
 (`lamPairs_eq`, [`Certify/LamPairs.lean`](../Inox/Certify/LamPairs.lean)): the two bodies are compared
 after the simplification of the input, up to the names of variables, and the pairs of captured terms are
-those that this match pairs. Where the results are function values or hold some, and the input doesn't compare
-functions by their results (`resOkB`), the bodies are compared as the input has them, without the
-simplification. A lambda whose body has a term of the variables that it captures alone, such
+those that this match pairs. Two lambdas with the same results are one, also where these results are functions,
+or tuples and data of functions (`csame_of_ev_results`, [`Joined/SameDeep.lean`](../Inox/Joined/SameDeep.lean)).
+Where the results hold collections of functions (`resOkB`), the bodies are compared as the input has them, without
+the simplification. A lambda whose body has a term of the variables that it captures alone, such
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
 equal where they capture other variables, or where one has a literal in the place of a variable of the
@@ -259,6 +266,19 @@ those that a clause names by a call of the function that lifts them (`lamNamesOf
 fails where `g` does, so the two have one code (`LamSrc.etas_eq`,
 [`Certify/LamEta.lean`](../Inox/Certify/LamEta.lean)), whatever the program compares functions by. The body may be
 such an application only once simplified.
+
+**Lambdas that apply what a call returns.** `x => g(1)(x)` captures `g`, and has the results of the lambda `x => h(x)`
+that captures the value `h` of `g(1)`, where evaluation goes through `g(1)`: in the query, where the call of this
+application has a value (`LamSrc.Coded.capture`, [`Certify/LamApps.lean`](../Inox/Certify/LamApps.lean)). The same holds of
+the calls of the functions of the input, under partial functions (`CallsBack`), and of results that aren't functions, whose
+equality the lowering keeps, or tuples and values of datatypes that hold functions, where the type of the term is of such
+a kind (`cloK`, [`Certify/CapClass.lean`](../Inox/Certify/CapClass.lean)). What is captured is any term of captured values,
+literals, applications, calls, fields and components of tuples (`LamSrc.capTm`), in the lambdas of the body too: `x =>
+g(1).f(x)` has the code of `x => h(x)` that captures the value of `g(1).f`. They are captured one after the other, so those of
+their results are too (`LamSrc.captured`). The typings of the captured values are those of `capDTy`
+([`Certify/CapTypes.lean`](../Inox/Certify/CapTypes.lean)). The lambdas that
+this gives have one code with the function values that they only apply, and with the lambdas that have the same body, under
+the conditions of the calls (`capClauses`).
 
 **Functions that return function values.** The applications of the codes that a dispatcher returns are
 those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth

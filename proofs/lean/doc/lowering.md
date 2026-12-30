@@ -187,7 +187,8 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   of those that the lambda captures (`lamArgs_dec` in
   [`Applications.lean`](../Inox/Joined/Applications.lean)). It isn't asked that the lowering keeps
   their equality: captured values may be sets, maps, tuples and values of datatypes with function
-  values in them. The parameters of functions that lambdas capture have these kinds, too, so the
+  values in them. A captured tuple that the query passes as a value of the datatype of the tuples
+  is of the kind of this datatype (`Link.capOk`). The parameters of functions that lambdas capture have these kinds, too, so the
   arguments of the calls are of them. For the results of operations, `shapeK`
   ([`Shape.lean`](../Inox/Lowered/Shape.lean)) gives the kind of Booleans, of literal strings and of
   unsigned bit-vectors.
