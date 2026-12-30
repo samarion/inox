@@ -4,6 +4,7 @@ module
 public import Inox.Certify.SelfsLaws
 public import Inox.Quotient.BagTyped
 public import Inox.Quotient.CongruentArgs
+public import Inox.BagInput.CongruentVars
 import all Inox.Semantics
 import all Inox.FEval
 import all Inox.Quotient.Invariants
@@ -168,6 +169,48 @@ section
 variable [ByResults] {O : Oracle} (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) {L : Inox.BagInput.BagLink}
   {R : InputRead} (h : encodedQuotsB L R = true) (is : List Interpretation)
 include hO hT h
+
+omit [ByResults] in
+/-- The representations of the quotients of an encoded input make values of their sorts, where each equality
+belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
+theorem repsClosed_of_encoded
+    (hU : Inox.BagInput.eqCtorsB ({ R with interps := is } : InputRead).program = true) :
+    Inox.BagInput.RepsClosed O ({ R with interps := is } : InputRead).program := by
+  let R' : InputRead := { R with interps := is }
+  let dc := encodedDecls L.N L.inv L.eq R
+  let I := encodedInvs L.inv R
+  have hP : R'.program = .Program R.funs R.ctors R.sorts is
+      (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (if R.total then .TotalFunctions else .PartialFunctions) := rfl
+  unfold encodedQuotsB at h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, h3⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+  have hints : dc.ints = [] := rfl
+  have hc : dc.check R'.program (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final = true := by
+    rw [hP, ← check_interps (is := R.interps) hints]; exact h1
+  have hI : checkInvs R'.program dc I = true := by
+    rw [hP, ← checkInvs_interps (is := R.interps)]; exact h2
+  have hD : checkData dc.E R'.program I = true := by
+    rw [hP, ← checkData_interps (is := R.interps)]; exact h3
+  have hE : dc.E = cmpSorts R'.program := show cmpSorts R.program = _ from cmpSorts_congr rfl rfl
+  have hS : SortsCmp dc.E R'.program := by
+    have := hc
+    simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at this
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := this
+    exact sortsCmp_ok c1 c2
+  have hDP := checkData_ok hI hO.toSoundRest hD
+  have hW := hDP.sorts hS
+  have hdet : InvDet O R'.program (dataSort dc.E) := by
+    intro _ _ _ _ _ _ _ _ _ _ _ _
+    exact checkInvs_det hI hO.toSoundRest (hT _) hW (checkData_bools hD)
+  rw [hE] at hDP hS hdet
+  exact Inox.BagInput.repsClosed_of hO (hT _) hDP hS hdet hU
 
 omit [ByResults] in
 /-- **What the solver assumes of the quotients of an encoded input holds of them**, at any interpretations of
