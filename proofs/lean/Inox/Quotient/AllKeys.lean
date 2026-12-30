@@ -268,7 +268,11 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
           · simp
           · rw [ha1, ha2] at h1; simp at h1
           · rw [ha1, ha2] at h1; simp at h1
-          · simpa using h2
+          · cases hp1 : count_product ss cs k c1 as <;> cases hp2 : count_product ss cs k c2 as
+            · simp
+            · rw [hp1, hp2] at h2; simp at h2
+            · rw [hp1, hp2] at h2; simp at h2
+            · simp
       exact go ts (fun a ha => by have := List.sizeOf_lt_of_mem ha; simp; omega)
     | SetType u =>
       rw [count_upto, count_upto]
@@ -302,6 +306,7 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
         | some _ => simp
         | none =>
           have hk0 : k ≤ 0 := by omega
+          dsimp only
           rw [count_ctors.eq_def, count_ctors.eq_def]
           simp only [hk0, ↓reduceDIte, iff_self]
     | _ => simp [count_upto]
@@ -326,7 +331,11 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
           · simp
           · rw [ha1, ha2] at h1; simp at h1
           · rw [ha1, ha2] at h1; simp at h1
-          · simpa using h2
+          · cases hp1 : count_product ss cs k c1 as <;> cases hp2 : count_product ss cs k c2 as
+            · simp
+            · rw [hp1, hp2] at h2; simp at h2
+            · rw [hp1, hp2] at h2; simp at h2
+            · simp
       exact go ts (fun a ha => by have := List.sizeOf_lt_of_mem ha; simp; omega)
     | SetType u =>
       rw [count_upto, count_upto]
@@ -360,7 +369,8 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
         | some _ => simp
         | none =>
           by_cases hk0 : k ≤ 0
-          · rw [count_ctors.eq_def, count_ctors.eq_def]
+          · dsimp only
+            rw [count_ctors.eq_def, count_ctors.eq_def]
             simp only [hk0, ↓reduceDIte, iff_self]
           · have hk1 : (k - 1).toNat ≤ kn := by omega
             have pgo : ∀ as : List Ty,
@@ -377,15 +387,18 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
                 · simp
                 · rw [ha1, ha2] at h1; simp at h1
                 · rw [ha1, ha2] at h1; simp at h1
-                · simpa using ih
+                · cases hp1 : count_product ss cs (k - 1) c1 as <;>
+                    cases hp2 : count_product ss cs (k - 1) c2 as
+                  · simp
+                  · rw [hp1, hp2] at ih; simp at ih
+                  · rw [hp1, hp2] at ih; simp at ih
+                  · simp
             have cgo : ∀ xs : List Constructor,
                 (count_ctors ss cs k c1 s (zip_params tparams tps) xs = none ↔
                   count_ctors ss cs k c2 s (zip_params tparams tps) xs = none) := by
               intro xs
               induction xs with
-              | nil =>
-                rw [count_ctors.eq_def, count_ctors.eq_def]
-                simp only [hk0, ↓reduceDIte, reduceCtorEq, iff_self]
+              | nil => rw [count_ctors.eq_def, count_ctors.eq_def]
               | cons hd tl ih =>
                 cases hd with
                 | Constructor _ s2 fds =>
@@ -418,7 +431,8 @@ decreasing_by
     first
     | exact Prod.Lex.left _ _ (by omega)
     | (apply Prod.Lex.right; exact hsz a List.mem_cons_self)
-    | (apply Prod.Lex.right; simp; omega)
+    | (apply Prod.Lex.right; omega)
+    | (apply Prod.Lex.right; simp)
 
 /-- Two types with the same `CountIs` in `P` agree on `bounded_count` at every positive cap. -/
 theorem keyOkA_of_countIs {P : Program} {kt kt_val : Ty} {N : Option Int}
@@ -681,9 +695,11 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
               | none => rw [hd] at hb; cases hb
               | some d =>
                 rw [hd] at hb
+                dsimp only at hb
                 rw [count_upto.eq_def] at hb
                 dsimp only at hb
                 rw [hls] at hb
+                dsimp only at hb
                 have hmem := (ValueCount.lookup_ctor_name' hlc).2
                 obtain ⟨mv, hmv⟩ := ValueCount.count_ctors_fields hb hmem
                 have hno : noCount ss cs s = false := by
@@ -882,13 +898,13 @@ private theorem listEqB_euclA {N : Nat}
       listEqB (eqB O P) us vs = true →
       listEqB (eqB O P) us ws = listEqB (eqB O P) vs ws
   | [], [], [], _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | [], [], _ :: _, [], _, _, hw, _, _, _, _, _, _, _, _ => by cases hw
+  | [], [], _ :: _, [], _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
   | [], [], _ :: _, _ :: _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | [], _ :: _, _, [], _, hv, _, _, _, _, _, _, _, _, _ => by cases hv
+  | [], _ :: _, _, [], _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
   | [], _ :: _, _, _ :: _, _, _, _, _, _, _, _, _, _, _, h => by cases h
-  | _ :: _, _, [], _, hu, _, _, _, _, _, _, _, _, _, _ => by cases hu
-  | _ :: _, [], _ :: _, _, _, hv, _, _, _, _, _, _, _, _, _ => by cases hv
-  | _ :: _, _ :: _, [], _ :: _, _, _, hw, _, _, _, _, _, _, _, _ => by cases hw
+  | _ :: _, _, _, [], _, hu, _, _, _, _, _, _, _, _, _ => by cases hu
+  | _ :: _, [], _, _ :: _, _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
+  | _ :: _, _ :: _, [], _ :: _, _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
   | a :: as, b :: bs, c :: cs, t :: ts, hwt, hu, hv, hw, hus, hvs, hws, su, sv, sw, h => by
     simp only [List.length_cons, Nat.add_right_cancel_iff] at hu hv hw
     have d1 : listEqB (eqB O P) (a :: as) (b :: bs) = (eqB O P a b && listEqB (eqB O P) as bs) := rfl
