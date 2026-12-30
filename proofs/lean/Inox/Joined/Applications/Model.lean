@@ -366,18 +366,18 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
             have hvs' := hasVs_iff.mp hvs
             clear hvs hlc hc
             generalize Env.Env (bind_types [] [] (env_types env)) [] = E0
-            induction hvs' generalizing fs E0 with
+            induction fs generalizing vs E0 with
             | nil =>
-              cases fs <;> simp at *
+              cases vs <;> simp at hvs'
               exact trivial
-            | cons hv hrest ih =>
-              cases fs with
-              | nil => simp at *
-              | cons f fs' =>
-                simp only [List.map_cons, List.cons.injEq] at *
+            | cons f fs' ih =>
+              cases vs with
+              | nil => simp at hvs'
+              | cons v vs' =>
+                simp only [List.map_cons, List.forall₂_cons] at hvs' ⊢
                 exact ⟨(witPlain_has_type_iff_k hO hPD hTW hwpf k _ _ (hvsz _ (.head _))
-                  (hfs f (.head _)) E0).mp hv,
-                  ih (fun v hvm => hvsz v (.tail _ hvm)) (fun g hg => hfs g (.tail _ hg)) _⟩
+                  (hfs f (.head _)) E0).mp hvs'.1,
+                  ih vs' (fun w hwm => hvsz w (.tail _ hwm)) (fun g hg => hfs g (.tail _ hg)) hvs'.2 _⟩
           | _ => cases h
         · rintro ⟨c, tps, vs, c0, fields, s0, tparams, inv, eqf, rfl, hlc, hs0, htps, hp, -⟩
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hlc

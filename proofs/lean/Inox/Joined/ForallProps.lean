@@ -38,6 +38,16 @@ theorem propForm_not_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m :
     {b : Expr} (h : Inox.FMono.propForm b = true) : fevalA A G O P m env b ≠ .Stuck := by
   cases b <;> simp only [Inox.FMono.propForm, Bool.false_eq_true] at h <;> rw [fevalA] <;> simp
 
+private theorem feval_boolA_ok_inv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int}
+    {env : Env} {e : Expr} {b : Bool} (h : feval_boolA A G O P m env e = .Ok b) :
+    fevalA A G O P m env e = .Ok (.BoolV b) := by
+  rw [feval_boolA] at h
+  cases he : fevalA A G O P m env e with
+  | Ok v =>
+    rw [he] at h; cases v <;> simp at h; subst h; rfl
+  | Stuck => rw [he] at h; cases h
+  | OutOfFuel => rw [he] at h; cases h
+
 /-- The body of a quantifier under guards that aren't all `true` holds as a proposition. -/
 theorem underGuardsP_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
     {gs : List Expr} {b : Expr} (h : feval_andA A G O P m env gs = .Ok (.BoolV false)) :
@@ -47,8 +57,8 @@ theorem underGuardsP_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m :
   · next hg => rw [List.isEmpty_iff.mp hg] at h; simp [feval_andA] at h
   · next hg =>
     split
-    · rw [ftruthA, Inox.FMono.ftruth_of_bool (andOfE_eval (by simpa using hg) h)]; rfl
-    · exact Inox.FMono.ftruth_of_bool (underGuards_false h)
+    · rw [ftruthA, Inox.FMono.ftruth_of_bool (feval_boolA_ok_inv (andOfE_eval (by simpa using hg) h))]; rfl
+    · exact Inox.FMono.ftruth_of_bool (by rw [fevalA, andOfE_eval (by simpa using hg) h]; rfl)
 
 /-- The body of a quantifier under guards that are `true` holds where the body alone does. -/
 theorem underGuardsP_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
@@ -64,10 +74,12 @@ theorem underGuardsP_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : 
   · next hg =>
     split
     · next hpb =>
-      rw [ftruthA, Inox.FMono.ftruth_of_bool (andOfE_eval (by simpa using hg) h)]
+      rw [ftruthA, Inox.FMono.ftruth_of_bool (feval_boolA_ok_inv (andOfE_eval (by simpa using hg) h))]
       simpa using hp hpb
     · next hpb =>
-      exact Inox.FMono.ftruth_of_bool (underGuards_true h (hb (Bool.eq_false_iff.mpr hpb)))
+      exact Inox.FMono.ftruth_of_bool (by
+        rw [fevalA, andOfE_eval (by simpa using hg) h]
+        simp [feval_boolA, hb (Bool.eq_false_iff.mpr hpb)])
 
 /-- A Boolean body under guards that are `true` gets stuck where the body alone gets stuck. -/
 theorem underGuardsP_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
@@ -88,12 +100,13 @@ theorem stripPropNotNot_truth {A : Asm} {G : Graph} {O : Oracle} {P : Program} {
       ftruthA A G O P f env e = .Ok r →
       ftruthA A G O P f env (stripPropNotNot n e) = .Ok r
   | 0, _, _, h => h
-  | n + 1, .PropNot (.PropNot a), _, h =>
-    stripPropNotNot_truth n (ftruth_propNot_propNot h)
-  | n + 1, .PropNot a, _, h => by
-    cases a <;> simpa [stripPropNotNot] using h
   | n + 1, e, _, h => by
-    cases e <;> simpa [stripPropNotNot] using h
+    cases e with
+    | PropNot a =>
+      cases a with
+      | PropNot a' => exact stripPropNotNot_truth n (ftruth_propNot_propNot h)
+      | _ => exact h
+    | _ => exact h
 
 /-- If `impDisj? b = some (q1, r)` and `b` holds, then either `q1` holds, or `q1` fails and `r`
 holds. -/
@@ -127,7 +140,7 @@ theorem impDisj?_spec {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
             cases ba with
             | true => exact .inl hq
             | false =>
-              simp only [Bool.not_false, ↓reduceIte] at ht
+              simp only [Bool.not_false] at ht
               exact .inr ⟨hq, ht⟩
           | Stuck => rw [hta] at hna; cases hna
           | OutOfFuel => rw [hta] at hna; cases hna
@@ -155,8 +168,8 @@ theorem impDisj?_spec {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
               cases bl with
               | true => exact .inl hq
               | false =>
-                simp only [Bool.false_eq_true, ↓reduceIte, ftruth_anyA] at ht
-                cases htr : ftruthA A G O P f env r0 with
+                simp only [Bool.false_eq_true, ftruth_anyA] at ht
+                cases htr : ftruthA A G O P f env r with
                 | Ok br =>
                   rw [htr] at ht
                   cases br with
@@ -180,21 +193,108 @@ theorem disjBody?_spec {b' q1' r' : Expr} {isProp : Bool} (h : disjBody? b' = so
     (isProp = false → Inox.FMono.propForm b' = false ∧
       (b' = .Or [.PropAssume q1' (.BooleanLiteral true), r'] ∨
        b' = .Implies (.BooleanLiteral true) (.Or [.PropAssume q1' (.BooleanLiteral true), r']))) := by
-  unfold disjBody? at h
-  split at h
-  · next ts' bt' r0 =>
-    cases h
-    exact ⟨⟨ts', bt', rfl⟩, fun _ => ⟨rfl, .inl rfl⟩, fun h => by cases h⟩
-  · next ts' bt' r0 =>
-    cases h
-    exact ⟨⟨ts', bt', rfl⟩, fun _ => ⟨rfl, .inr rfl⟩, fun h => by cases h⟩
-  · next ts' bt' r0 =>
-    cases h
-    exact ⟨⟨ts', bt', rfl⟩, fun h => by cases h, fun _ => ⟨rfl, .inl rfl⟩⟩
-  · next ts' bt' r0 =>
-    cases h
-    exact ⟨⟨ts', bt', rfl⟩, fun h => by cases h, fun _ => ⟨rfl, .inr rfl⟩⟩
-  · cases h
+  cases b' with
+  | PropOr es =>
+    cases es with
+    | cons a rest =>
+      cases a with
+      | Forall ts' bt' =>
+        cases rest with
+        | cons r0 rest0 =>
+          cases rest0 with
+          | nil =>
+            simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl, rfl⟩ := h
+            exact ⟨⟨ts', bt', rfl⟩, fun _ => ⟨rfl, .inl rfl⟩, fun h => by cases h⟩
+          | cons => simp [disjBody?] at h
+        | nil => simp [disjBody?] at h
+      | _ => simp [disjBody?] at h
+    | nil => simp [disjBody?] at h
+  | PropImplies g d =>
+    cases g with
+    | BooleanLiteral bv =>
+      cases bv with
+      | true =>
+        cases d with
+        | PropOr es =>
+          cases es with
+          | cons a rest =>
+            cases a with
+            | Forall ts' bt' =>
+              cases rest with
+              | cons r0 rest0 =>
+                cases rest0 with
+                | nil =>
+                  simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
+                  obtain ⟨rfl, rfl, rfl⟩ := h
+                  exact ⟨⟨ts', bt', rfl⟩, fun _ => ⟨rfl, .inr rfl⟩, fun h => by cases h⟩
+                | cons => simp [disjBody?] at h
+              | nil => simp [disjBody?] at h
+            | _ => simp [disjBody?] at h
+          | nil => simp [disjBody?] at h
+        | _ => simp [disjBody?] at h
+      | false => simp [disjBody?] at h
+    | _ => simp [disjBody?] at h
+  | Or es =>
+    cases es with
+    | cons a rest =>
+      cases a with
+      | PropAssume q bd =>
+        cases q with
+        | Forall ts' bt' =>
+          cases bd with
+          | BooleanLiteral bv =>
+            cases bv with
+            | true =>
+              cases rest with
+              | cons r0 rest0 =>
+                cases rest0 with
+                | nil =>
+                  simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
+                  obtain ⟨rfl, rfl, rfl⟩ := h
+                  exact ⟨⟨ts', bt', rfl⟩, fun h => by cases h, fun _ => ⟨rfl, .inl rfl⟩⟩
+                | cons => simp [disjBody?] at h
+              | nil => simp [disjBody?] at h
+            | false => simp [disjBody?] at h
+          | _ => simp [disjBody?] at h
+        | _ => simp [disjBody?] at h
+      | _ => simp [disjBody?] at h
+    | nil => simp [disjBody?] at h
+  | Implies g d =>
+    cases g with
+    | BooleanLiteral bv =>
+      cases bv with
+      | true =>
+        cases d with
+        | Or es =>
+          cases es with
+          | cons a rest =>
+            cases a with
+            | PropAssume q bd =>
+              cases q with
+              | Forall ts' bt' =>
+                cases bd with
+                | BooleanLiteral bv2 =>
+                  cases bv2 with
+                  | true =>
+                    cases rest with
+                    | cons r0 rest0 =>
+                      cases rest0 with
+                      | nil =>
+                        simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
+                        obtain ⟨rfl, rfl, rfl⟩ := h
+                        exact ⟨⟨ts', bt', rfl⟩, fun h => by cases h, fun _ => ⟨rfl, .inr rfl⟩⟩
+                      | cons => simp [disjBody?] at h
+                    | nil => simp [disjBody?] at h
+                  | false => simp [disjBody?] at h
+                | _ => simp [disjBody?] at h
+              | _ => simp [disjBody?] at h
+            | _ => simp [disjBody?] at h
+          | nil => simp [disjBody?] at h
+        | _ => simp [disjBody?] at h
+      | false => simp [disjBody?] at h
+    | _ => simp [disjBody?] at h
+  | _ => simp [disjBody?] at h
 
 private theorem noFreeIn_spec {xs : List Id} {e : Expr} (h : noFreeIn xs e = true) {x : Id}
     (hx : x ∈ xs) : occurs_free x e = false := by
@@ -211,16 +311,6 @@ private theorem lookup_eq_none_of_not_mem_map {σ : List (Id × Expr)} {x : Id}
   cases hl : σ.lookup x with
   | none => rfl
   | some w => exact absurd (occurs_free_of_lookup_some hl) h
-
-private theorem feval_boolA_ok_inv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int}
-    {env : Env} {e : Expr} {b : Bool} (h : feval_boolA A G O P m env e = .Ok b) :
-    fevalA A G O P m env e = .Ok (.BoolV b) := by
-  rw [feval_boolA] at h
-  cases he : fevalA A G O P m env e with
-  | Ok v =>
-    rw [he] at h; cases v <;> simp at h; subst h; rfl
-  | Stuck => rw [he] at h; cases h
-  | OutOfFuel => rw [he] at h; cases h
 
 private theorem feval_setA_ok_iff {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int}
     {env : Env} {e : Expr} {s : Value} :
@@ -257,7 +347,7 @@ private theorem lookup_append_env_mem_eq : ∀ {ids : List Id} {vs : List Value}
   | [], _ :: _, _, _, _, _, hb, _ => by simp [bind_all] at hb
   | _ :: _, [], _, _, _, _, hb, _ => by simp [bind_all] at hb
   | x :: ids, v :: vs, bs, v1, v2, z, hb, hz => by
-    rw [bind_all] at hb
+    rw [Inox.Semantics.bind_all.eq_def] at hb
     split at hb
     · next bs0 hb0 =>
       cases hb
@@ -280,7 +370,7 @@ private theorem substMatch_wits {G : Graph} {O : Oracle} {P : Program} {m : Int}
   | c0, r', v, hsm, hr, x, w, hlx, hfx => by
     unfold substMatch at hsm
     split at hsm
-    · next y t =>
+    · next t y =>
       cases hly : σ.lookup y with
       | some w0 =>
         rw [hly] at hsm
@@ -433,11 +523,12 @@ private theorem substMatch_wits {G : Graph} {O : Oracle} {P : Program} {m : Int}
           rw [hk] at hr
           cases hv : fevalA (asmC G O P) G O P m (.Env [] vars) vl' with
           | Ok vv =>
-            simp only [occurs_free, Bool.or_eq_true] at hfx
-            rcases hfx with (hfx | hfx) | hfx
-            · exact substMatch_wits mp mp' hsm.1.1 hm x w hlx hfx
-            · exact substMatch_wits k k' hsm.1.2 hk x w hlx hfx
-            · exact substMatch_wits vl vl' hsm.2 hv x w hlx hfx
+            rw [occurs_free] at hfx
+            rcases Bool.or_eq_true_iff.mp hfx with hmk | hvl
+            · rcases Bool.or_eq_true_iff.mp hmk with hmp | hk'
+              · exact substMatch_wits mp mp' hsm.1.1 hm x w hlx hmp
+              · exact substMatch_wits k k' hsm.1.2 hk x w hlx hk'
+            · exact substMatch_wits vl vl' hsm.2 hv x w hlx hvl
           | Stuck => rw [hv] at hr; cases hr
           | OutOfFuel => rw [hv] at hr; cases hr
         | Stuck => rw [hk] at hr; cases hr
@@ -454,9 +545,9 @@ private theorem substMatchL_wits {G : Graph} {O : Oracle} {P : Program} {m : Int
     {vars : List Binding} {σ : List (Id × Expr)} :
     ∀ (as bs : List Expr) {vs : List Value}, substMatchL σ as bs = true →
       feval_listA (asmC G O P) G O P m (.Env [] vars) bs = .Ok vs →
-      ∀ x w, σ.lookup x = some w → occurs_free_list x as = true →
+      ∀ x w, σ.lookup x = some w → occurs_free_exprs x as = true →
       ∃ u, feval G O P m (.Env [] vars) w = .Ok u
-  | [], [], _, _, _, _, _, _, hfx => by simp [occurs_free_list] at hfx
+  | [], [], _, _, _, _, _, _, hfx => by simp [occurs_free_exprs] at hfx
   | a :: as, b :: bs, _, hsm, hvs, x, w, hlx, hfx => by
     simp only [substMatchL, Bool.and_eq_true] at hsm
     rw [feval_listA] at hvs
@@ -465,7 +556,7 @@ private theorem substMatchL_wits {G : Graph} {O : Oracle} {P : Program} {m : Int
       rw [hb] at hvs
       cases hbs : feval_listA (asmC G O P) G O P m (.Env [] vars) bs with
       | Ok bvs =>
-        simp only [occurs_free_list, Bool.or_eq_true] at hfx
+        simp only [occurs_free_exprs, Bool.or_eq_true] at hfx
         rcases hfx with hfx | hfx
         · exact substMatch_wits a b hsm.1 hb x w hlx hfx
         · exact substMatchL_wits as bs hsm.2 hbs x w hlx hfx
@@ -492,7 +583,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
   | c0, r', v, hsm, hr => by
     unfold substMatch at hsm
     split at hsm
-    · next y t =>
+    · next t y =>
       cases hly : σ.lookup y with
       | some w0 =>
         rw [hly] at hsm
@@ -520,7 +611,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
         | Ok vs =>
           rw [has] at hr
           rw [substMatch_eval hB hN f f' hsm.1 hf, substMatchL_eval hB hN as as' hsm.2 has]
-          exact hr
+          dsimp only; exact hr
         | Stuck => rw [has] at hr; cases hr
         | OutOfFuel => rw [has] at hr; cases hr
       | Stuck => rw [hf] at hr; cases hr
@@ -533,7 +624,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
       | Ok vs =>
         rw [has] at hr
-        rw [substMatchL_eval hB hN as as' hasm has]; exact hr
+        rw [substMatchL_eval hB hN as as' hasm has]; dsimp only; exact hr
       | Stuck => rw [has] at hr; cases hr
       | OutOfFuel => rw [has] at hr; cases hr
     · next a b a' b' =>
@@ -545,7 +636,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
         cases hb : fevalA (asmC G O P) G O P m (.Env [] vars) b' with
         | Ok bv =>
           rw [hb] at hr
-          rw [substMatch_eval hB hN a a' hsm.1 ha, substMatch_eval hB hN b b' hsm.2 hb]; exact hr
+          rw [substMatch_eval hB hN a a' hsm.1 ha, substMatch_eval hB hN b b' hsm.2 hb]; dsimp only; exact hr
         | Stuck => rw [hb] at hr; cases hr
         | OutOfFuel => rw [hb] at hr; cases hr
       | Stuck => rw [ha] at hr; cases hr
@@ -567,7 +658,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
       | Ok vs =>
         rw [has] at hr
-        rw [substMatchL_eval hB hN as as' hasm has]; exact hr
+        rw [substMatchL_eval hB hN as as' hasm has]; dsimp only; exact hr
       | Stuck => rw [has] at hr; cases hr
       | OutOfFuel => rw [has] at hr; cases hr
     · next a c a' c' =>
@@ -577,7 +668,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
       | Ok av =>
         rw [ha] at hr
-        rw [substMatch_eval hB hN a a' ham ha]; exact hr
+        rw [substMatch_eval hB hN a a' ham ha]; dsimp only; exact hr
       | Stuck => rw [ha] at hr; cases hr
       | OutOfFuel => rw [ha] at hr; cases hr
     · next a s a' s' =>
@@ -587,7 +678,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
       | Ok av =>
         rw [ha] at hr
-        rw [substMatch_eval hB hN a a' ham ha]; exact hr
+        rw [substMatch_eval hB hN a a' ham ha]; dsimp only; exact hr
       | Stuck => rw [ha] at hr; cases hr
       | OutOfFuel => rw [ha] at hr; cases hr
     · next as as' =>
@@ -595,7 +686,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
       | Ok vs =>
         rw [has] at hr
-        rw [substMatchL_eval hB hN as as' hsm has]; exact hr
+        rw [substMatchL_eval hB hN as as' hsm has]; dsimp only; exact hr
       | Stuck => rw [has] at hr; cases hr
       | OutOfFuel => rw [has] at hr; cases hr
     · next a i a' i' =>
@@ -605,7 +696,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
       | Ok av =>
         rw [ha] at hr
-        rw [substMatch_eval hB hN a a' ham ha]; exact hr
+        rw [substMatch_eval hB hN a a' ham ha]; dsimp only; exact hr
       | Stuck => rw [ha] at hr; cases hr
       | OutOfFuel => rw [ha] at hr; cases hr
     · next a s a' s' =>
@@ -619,7 +710,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
           rw [hs] at hr
           obtain ⟨hsShape, hsEq⟩ := feval_setA_ok_iff.mp hs
           have hs' := substMatch_eval hB hN s s' hsm.2 hsEq
-          rw [substMatch_eval hB hN a a' hsm.1 ha, feval_setA_ok_iff.mpr ⟨hsShape, hs'⟩]; exact hr
+          rw [substMatch_eval hB hN a a' hsm.1 ha, feval_setA_ok_iff.mpr ⟨hsShape, hs'⟩]; dsimp only; exact hr
         | Stuck => rw [hs] at hr; cases hr
         | OutOfFuel => rw [hs] at hr; cases hr
       | Stuck => rw [ha] at hr; cases hr
@@ -637,7 +728,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
           obtain ⟨hbShape, hbEq⟩ := feval_setA_ok_iff.mp hb
           have ha' := substMatch_eval hB hN a a' hsm.1 haEq
           have hb' := substMatch_eval hB hN b b' hsm.2 hbEq
-          rw [feval_setA_ok_iff.mpr ⟨haShape, ha'⟩, feval_setA_ok_iff.mpr ⟨hbShape, hb'⟩]; exact hr
+          rw [feval_setA_ok_iff.mpr ⟨haShape, ha'⟩, feval_setA_ok_iff.mpr ⟨hbShape, hb'⟩]; dsimp only; exact hr
         | Stuck => rw [hb] at hr; cases hr
         | OutOfFuel => rw [hb] at hr; cases hr
       | Stuck => rw [ha] at hr; cases hr
@@ -651,7 +742,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
         cases hk : fevalA (asmC G O P) G O P m (.Env [] vars) k' with
         | Ok kv =>
           rw [hk] at hr
-          rw [substMatch_eval hB hN mp mp' hsm.1 hm, substMatch_eval hB hN k k' hsm.2 hk]; exact hr
+          rw [substMatch_eval hB hN mp mp' hsm.1 hm, substMatch_eval hB hN k k' hsm.2 hk]; dsimp only; exact hr
         | Stuck => rw [hk] at hr; cases hr
         | OutOfFuel => rw [hk] at hr; cases hr
       | Stuck => rw [hm] at hr; cases hr
@@ -669,7 +760,7 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
           | Ok vv =>
             rw [hv] at hr
             rw [substMatch_eval hB hN mp mp' hsm.1.1 hm, substMatch_eval hB hN k k' hsm.1.2 hk,
-              substMatch_eval hB hN vl vl' hsm.2 hv]; exact hr
+              substMatch_eval hB hN vl vl' hsm.2 hv]; dsimp only; exact hr
           | Stuck => rw [hv] at hr; cases hr
           | OutOfFuel => rw [hv] at hr; cases hr
         | Stuck => rw [hk] at hr; cases hr
@@ -680,11 +771,10 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
       simp only [Bool.and_eq_true] at hsm
       have hab := Inox.Lowered.exprEq_eq _ _ _ hsm.1
       subst hab
-      rw [Inox.FLocal.feval_local (v1 := vars') (v2 := vars) (fun z hz =>
+      exact (Inox.FLocal.feval_local (v1 := vars') (v2 := vars) (fun z hz =>
         hN z (lookup_eq_none_of_not_mem_map fun hm => by
           have := noFreeIn_spec hsm.2 hm
-          simp [this] at hz))]
-      exact hr
+          simp [this] at hz)) m).trans hr
 
 /-- `substMatch_eval` across aligned argument lists. -/
 private theorem substMatchL_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
@@ -705,7 +795,7 @@ private theorem substMatchL_eval {G : Graph} {O : Oracle} {P : Program} {m : Int
       cases hbs : feval_listA (asmC G O P) G O P m (.Env [] vars) bs with
       | Ok bvs =>
         rw [hbs] at hvs
-        rw [substMatch_eval hB hN a b hsm.1 hb, substMatchL_eval hB hN as bs hsm.2 hbs]; exact hvs
+        rw [substMatch_eval hB hN a b hsm.1 hb, substMatchL_eval hB hN as bs hsm.2 hbs]; dsimp only; exact hvs
       | Stuck => rw [hbs] at hvs; cases hvs
       | OutOfFuel => rw [hbs] at hvs; cases hvs
     | Stuck => rw [hb] at hvs; cases hvs
@@ -735,7 +825,7 @@ private theorem forall₂_lookup_wit {G : Graph} {O : Oracle} {P : Program} {m :
   | @cons p u σ' ws' hu _ ih =>
     intro x w hx
     simp only [List.map_cons, List.nodup_cons] at hnd
-    rw [bind_all] at hb
+    rw [Inox.Semantics.bind_all.eq_def] at hb
     split at hb
     · next bs0 hb0 =>
       cases hb
@@ -958,7 +1048,8 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
     case h_1 σ hwsig =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwmatch
     obtain ⟨⟨⟨⟨hwto, hfe⟩, hsh⟩, hrec⟩, hpl⟩ := hwmatch
-    obtain ⟨⟨ts', bt', rfl⟩, hdisjP, hdisjB⟩ := disjBody?_spec hdisj
+    obtain ⟨⟨ts', bt', hq1'⟩, hdisjP, hdisjB⟩ := disjBody?_spec hdisj
+    subst hq1'
     -- Extract witness substitution invariants
     unfold witnessSubst at hwsig
     split at hwsig
