@@ -1306,7 +1306,7 @@ theorem interps_at {O : Oracle} {R : InputRead} (hit : R.InterpsTyped O) {L : Li
     (hmi : Interpretation.Interpretation (L.fn f) (L.unintTargs f) ps pts r b ∈ R.interps) :
     FunTyped O R T (interpClosure T ps b) ∧
       O.has_type R.program (.Env [] []) (interpClosure T ps b) T = true ∧
-      (R.total = true → ResultsRefined O R T (interpClosure T ps b)) := by
+      (R.refinedAt (L.fn f) = true → ResultsRefined O R T (interpClosure T ps b)) := by
   obtain ⟨tps, T0, hfm, -, hl, rfl⟩ := unintTyOf_spec hT
   exact hit.2.2 _ tps T0 hfm _ ps _ _ b hmi hl
 
@@ -1658,7 +1658,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         simp only [unintSigTys, Option.some.injEq, Prod.mk.injEq] at hst
         obtain ⟨rfl, rfl⟩ := hst
         have hargO : List.Forall₂ (ArgOf O R) vs (param_types ps) := args_of_argT hargs
-        have htyped : (R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
+        have htyped : (R.refinedAt (L.fn f) = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
             O.has_type R.program (.Env [] []) v (.RefinementType y B pred) = true := by
           intro hpt
           obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW _ hv

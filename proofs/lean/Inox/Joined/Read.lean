@@ -1719,6 +1719,16 @@ structure InputRead where
   (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
   contracts of the functions say of the calls of the query need it, and so do the quotients -/
   keepStuck : Bool := true
+  /-- the uninterpreted functions whose interpretations have results of the types of their results at
+  all arguments of the types of their parameters without refinements, also where functions are partial
+  (`InputRead.refinedAt`): those of an encoded input whose interpretations check the refinements of
+  their results -/
+  refined : List Id := []
+
+/-- Whether the interpretations of the uninterpreted function `f` have results of the types of their
+results at all arguments of the types of their parameters without refinements (`ResultsRefined`): where
+functions are total, or where the input says so of `f` (`InputRead.refined`). -/
+def InputRead.refinedAt (R : InputRead) (f : Id) : Bool := R.total || R.refined.contains f
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
 of the erasures of the types of their parameters: functions are total, and one of the types of the
@@ -2801,6 +2811,18 @@ def InputRead.ContractsHold (O : Oracle) (R : InputRead) : Prop :=
       (R.total = true →
         ∃ n r, eval O R.program true n (.Env (bind_types c.tparams θ []) bs) c.body = .Ok r)
 
+/-- `InputRead.InterpsTyped`, where the results of the interpretations of the functions of `ok` are refined at all
+arguments. -/
+def InputRead.InterpsTypedAt (O : Oracle) (R : InputRead) (ok : Id → Prop) : Prop :=
+  R.ContractsHold O ∧ (∀ f T, (f, [], T) ∈ R.unintTys →
+      ∃ ps pts r b, Interpretation.Interpretation f [] ps pts r b ∈ R.interps) ∧
+  ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps pts r b,
+    Interpretation.Interpretation f tps ps pts r b ∈ R.interps → tparams.length = tps.length →
+      let T' := tyAt (tparams.zip tps) T
+      FunTyped O R T' (interpClosure T' ps b) ∧
+        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
+        (ok f → ResultsRefined O R T' (interpClosure T' ps b))
+
 /-- The interpretations of the uninterpreted functions that the definitions call are function
 values of their types, at the type arguments of the interpretation: their results are of the
 type of the result, refinements included, as those of the variables of function values are,
@@ -2810,18 +2832,12 @@ Under total functions, their results are of the type of the result also where th
 have the refinements of the parameters (`ResultsRefined`): Logos assumes this of every call, whose
 arguments the encoding doesn't guard in that mode. Where the front-end has checked every call, this
 loses nothing: what an interpretation does outside the domain of its function changes no evaluation,
-and it may have no result there.
+and it may have no result there. So are those of the functions that the input says check the
+refinements of their results (`InputRead.refinedAt`), whatever the functions.
 
 The contracts of the functions of the input hold too (`ContractsHold`). -/
 def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
-  R.ContractsHold O ∧ (∀ f T, (f, [], T) ∈ R.unintTys →
-      ∃ ps pts r b, Interpretation.Interpretation f [] ps pts r b ∈ R.interps) ∧
-  ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps pts r b,
-    Interpretation.Interpretation f tps ps pts r b ∈ R.interps → tparams.length = tps.length →
-      let T' := tyAt (tparams.zip tps) T
-      FunTyped O R T' (interpClosure T' ps b) ∧
-        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
-        (R.total = true → ResultsRefined O R T' (interpClosure T' ps b))
+  R.InterpsTypedAt O (fun f => R.refinedAt f = true)
 
 /-- A value of a type without its refinements is one of the type. -/
 theorem ofTy_of_base {cs : List Constructor} {ss : List ADTSort} {x : Value} :
@@ -5691,7 +5707,7 @@ change nothing else of it, and with the steps of its simplifications as they are
 uninterpreted functions that are declared at type arguments are functions of their own
 (`Inox.Input.instInput`). The input reads the steps with extensional equalities as the constraints are, so that they rewrite
 the constraints that compare functions; as they are written, they rewrite only the others. -/
-def readInputKinds (certificate0 : Sexp) :
+def readInputKindsRaw (certificate0 : Sexp) :
     Except String (InputRead × SigsAt × List (Expr × List Step)) := do
   let certificate := Inox.Input.instInput certificate0
   let written := sectionOf certificate "input"
@@ -6155,6 +6171,12 @@ def readInputKinds (certificate0 : Sexp) :
       propAsm := R.hasE true false
       keepStuck := R.hasE false true || !R.contracts.isEmpty || quots }, sigsAt, readSimps certificate us c encs)
 
+/-- `readInputKindsRaw`, which says of no function that its results are refined at all arguments
+(`InputRead.refined`): only the encoded inputs whose interpretations check them do (`Inox.BagInput.refinedIn`). -/
+def readInputKinds (certificate0 : Sexp) :
+    Except String (InputRead × SigsAt × List (Expr × List Step)) :=
+  (readInputKindsRaw certificate0).map fun (R, sigsAt, simps) => ({ R with refined := [] }, sigsAt, simps)
+
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they
 are written. -/
@@ -6165,5 +6187,38 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (genData : Bool :=
     let sigs ← sigsAt setKinds genData
     pure { R with sigs, reading := (setKinds, genData) }
   else pure R
+
+theorem readInputKinds_refined {certificate : Sexp} {R : InputRead} {sigsAt : SigsAt}
+    {simps : List (Expr × List Step)} (h : readInputKinds certificate = .ok (R, sigsAt, simps)) : R.refined = [] := by
+  unfold readInputKinds at h
+  cases e : readInputKindsRaw certificate with
+  | error _ => rw [e] at h; cases h
+  | ok a =>
+    rw [e] at h
+    simp only [Except.map, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, -, -⟩ := h
+    rfl
+
+/-- The input of a certificate says of no function that its results are refined at all arguments. -/
+theorem readInput_refined {certificate : Sexp} {setKinds genData propSteps : Bool} {R : InputRead}
+    (h : readInput certificate setKinds genData propSteps = .ok R) : R.refined = [] := by
+  unfold readInput at h
+  cases e : readInputKinds certificate with
+  | error _ => rw [e] at h; cases h
+  | ok a =>
+    obtain ⟨R0, sigsAt, simps⟩ := a
+    have h0 := readInputKinds_refined e
+    rw [e] at h
+    simp only [bind, Except.bind] at h
+    split at h
+    · split at h
+      · cases h
+      · next hs =>
+        simp only [pure, Except.pure, Except.ok.injEq] at h
+        subst h
+        split <;> exact h0
+    · simp only [pure, Except.pure, Except.ok.injEq] at h
+      subst h
+      split <;> exact h0
 
 end Inox.Joined

@@ -112,7 +112,7 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
     (hX : GuardTransfer O C R0 Re is)
     (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
-      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := js } Re) →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -133,7 +133,7 @@ theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
     (hck : congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) = true)
     (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
-      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := js } Re) →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
         ∀ vs, (RepsClosed O1 (withInterps C { R0 with interps := js } Re).program →
           InputRead.CongruentValues O1 (withInterps C { R0 with interps := js } Re) vs) →

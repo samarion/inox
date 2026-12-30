@@ -523,7 +523,8 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit hchk)
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
-        exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
+        rw [Inox.BagInput.refinedIn_withInterps] at hit1
+        exact fun vs => linkedWhy_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs
           (callsTyped_foResults h1 (h4 Re.program).toAnswered hun hit1 _)
       · simp at h
@@ -892,7 +893,7 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
             (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit hchk) hck
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 vs hC hS => ?_
         have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
-            Re).isSome = true := by simpa using h
+            (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
         have hDecl := Inox.BagInput.interpsDeclared_withInterps hv hD js
         have hA : InputRead.QuotientsAssumed O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re) := by
           unfold InputRead.QuotientsAssumed Inox.BagInput.withInterps
@@ -904,8 +905,9 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
           obtain ⟨hqn, hbn⟩ := by simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true] using hqn
           rw [negated_interps]
           exact quotients_of_encoded h1 h4 hqn _ (Inox.Joined.builts_of_trivB hbn _ h1 h4)
-        exact quotNegWhy_sound_of sound hty h1 h3 h2 h4 hAccept hassums htr hs _ hKA hfit1 hDecl hA hit1 vs
-          (hC (repsClosed_of_encoded h1 h4 hq _ hU)) hS
+        rw [Inox.BagInput.refinedIn_withInterps] at hit1
+        exact quotNegWhy_sound_of (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hassums htr hs _
+          hKA hfit1 hDecl hA hit1 vs (hC (repsClosed_of_encoded h1 h4 hq _ hU)) hS
       · simp at h
     · simp at h
   · simp at h
@@ -982,7 +984,7 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hi hA hfit vs hC hc
-  have hit := interpsTyped_of hO hi hc
+  have hit := interpsTyped_of hO hi hc (readInput_refined hR)
   unfold inputSolutionWhy at h
   rcases isSome_orElse h with h | h
   · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs

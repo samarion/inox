@@ -3803,7 +3803,7 @@ def Link.restypOfAux (L : Link) (R : InputRead) (f t : Id) : Bool :=
       closedIn 100 [] U &&
         (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
           (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
-            (R.total || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
+            (R.refinedAt (L.fn f) || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
         symKind k' (((L.resCode g).map LK.code).getD k) &&
         L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
         (tyEq 100 U' U || tyEq 100 U' (baseTy U))
@@ -3888,8 +3888,9 @@ private theorem restypOfAux_inBs' (L : Link) (R : InputRead) (f t : Id) :
     simp only [Link.uguardOf, hu, hfp, hpsyms]
   have hRef : Link.refPar { L with inBs := [], ur := [], rf := [] } R = L.refPar R := by
     funext T; simp only [Link.refPar, Link.argC, argN_inBs' L R, hfnP]
+  have hfn : ({ L with inBs := [], ur := [], rf := [] } : Link).fn = L.fn := rfl
   unfold Link.restypOfAux
-  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc, hfg]
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hrc, hfg, hfn]
 
 private theorem restypOfAux_interps' (L : Link) (R : InputRead) (f t : Id) :
     L.restypOfAux { R with interps := [] } f t = L.restypOfAux R f t := by
@@ -3931,8 +3932,9 @@ private theorem restypOfAux_interps' (L : Link) (R : InputRead) (f t : Id) :
     simp only [Link.uguardOf, hu, hfp, hpsyms]
   have hRef : L.refPar { R with interps := [] } = L.refPar R := by
     funext T; simp only [Link.refPar, Link.argC, argN_interps' L R, hfnP]
+  have hra : InputRead.refinedAt { R with interps := [] } = R.refinedAt := rfl
   unfold Link.restypOfAux
-  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk]
+  simp only [hRef, hu, ha, hd, hcg, hrd, hat, hfp, hug, hfk, hra]
 
 theorem restypOf_eq (L : Link) (R : InputRead) (f t : Id) :
     L.restypOf R f t = L.restypOfAux R f t := by
@@ -4323,14 +4325,15 @@ theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.ds R s = true) 
   exact ⟨⟨h.1.1.1, h.1.1.2.1.1, h.1.1.2.1.2, h.1.1.2.2⟩, h.1.2, h.2⟩
 
 /-- The uninterpreted functions of the input, and their instances, whose results are refined,
-of parameters of types of `Link.refPar`, whose refinements, if any, have
+of parameters of types of `Link.refPar`, whose results are refined at all arguments
+(`InputRead.refinedAt`) or whose refinements, if any, have
 typing symbols (`Link.paramSym`), that have codes: their parameters, the result and the
 refinement, a Boolean expression or a proposition. -/
 def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
   L.υ.filterMap fun (f, _) => match L.unintTyOf R f with
     | some (.PiType ps (.RefinementType r _ pred)) =>
       if (param_types ps).all (L.refPar R) &&
-          (R.total || (param_types ps).all (L.freePar R) ||
+          (R.refinedAt (L.fn f) || (param_types ps).all (L.freePar R) ||
             (L.paramSyms R (param_types ps)).isSome) &&
           (boolExpr R.funs pred || Inox.FMono.propForm pred) then
         some (f, param_ids ps, r, pred)
@@ -4342,7 +4345,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     ∃ ps B, L.unintTyOf R f = some (.PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
       ((∀ T ∈ param_types ps, L.refPar R T = true) ∧
-        ((R.total = true ∨ ∀ T ∈ param_types ps, L.freePar R T = true) ∨
+        ((R.refinedAt (L.fn f) = true ∨ ∀ T ∈ param_types ps, L.freePar R T = true) ∨
           (L.paramSyms R (param_types ps)).isSome = true)) ∧
       (boolExpr R.funs pred = true ∨ Inox.FMono.propForm pred = true) := by
   simp only [Link.refsOf, List.mem_filterMap] at h

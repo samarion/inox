@@ -504,6 +504,19 @@ theorem lamsIn_intended (P : Program) (Ls : List LambdaEntry) : Oracle.intended.
 noncomputable def withInterps (C : Coverage) (R0 Re : InputRead) : InputRead :=
   { Re with interps := allInterps C R0 Re }
 
+/-- `refinedIn` of the encoded input with the interpretations of the solution is the encoded input of `refinedIn`
+with them. -/
+theorem refinedIn_withInterps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) :
+    refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re) =
+      { refinedIn C R0 Re with interps := allInterps C { R0 with interps := js } Re } := by
+  have e : guardCheck C { R0 with interps := js } (withInterps C { R0 with interps := js } Re) =
+      guardCheck C R0 Re := by
+    funext f
+    rw [withInterps, guardCheck_interps_r, guardCheck_interps_l]
+  unfold refinedIn
+  rw [e]
+  rfl
+
 /-- **The input of a certificate that `varsOf` accepts has no solution, whatever its interpretations are
 where they are typed, where the encoded input has none** under the oracles that admit every function or, where
 quantifiers range over functions or functions take functions, those that admit its lambdas, for all typed
@@ -531,7 +544,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
-      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
+      InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨hok, h⟩ := varsOf_sound h
