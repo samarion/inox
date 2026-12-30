@@ -569,7 +569,7 @@ theorem varST_of_not {T : Ty} (h : dc.tvars T = false) : dc.varST T = stT dc.E (
 /-- `assumption_of_check_fns_at`, where the check gives the variables of `dc.tvars` the types of the
 program (`Decls.checkTy`): the values of these types are those of `dc.typ` (`htyp`), and the function
 values of these types are related to themselves, or of the classes of such values (`hfn`). -/
-theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : Id → List Ty → Value → Prop}
+theorem assumption_of_check_fns_ty {P0 : Program} {F I I₀ : Value → Prop} {Rep : Id → List Ty → Value → Prop}
     {vars : List (Id × Ty)} {qs : List Expr} {ch : Value → Value} (hc : dc.checkTy P vars qs = true) (hO : O.Sound)
     (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
@@ -577,8 +577,12 @@ theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : 
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
     (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I₀)
     (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch)
+    (hAI : ∀ f θ, dc.A f = some θ → ∀ vs, TypedArgs O P f θ [] vs → (∀ v ∈ vs, Within I v) →
+      ∀ v ∈ vs, Within I₀ v)
+    (hv0 : ∀ t ∈ vars.map Prod.snd, ¬ (dc.tvars t = true ∧ ∃ ts u, t = .FunctionType ts u) →
+      ∀ bs v, O.has_type P (.Env [] bs) v t = true → Within I v → Within I₀ v)
     (htyp : ∀ t bs v, dc.tvars t = true → O.has_type P (.Env [] bs) v t = true → dc.typ t v)
     (hfn : HasQuotients P → ∀ ts u, .FunctionType ts u ∈ vars.map Prod.snd →
       dc.tvars (.FunctionType ts u) = true → ∀ bs v,
@@ -595,7 +599,7 @@ theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : 
     (W := fun s ts => (s, ts) ∈ dc.data) hO hT hL hS hE hR (fun hn => ⟨?_, hN hn⟩)
     hck (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
     (fun c s θ ts hs hm h => by
-        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ dc.varST ?_ ?_ hch
+        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ hAI dc.varST ?_ ?_ hch
   · rcases Bool.or_eq_true _ _ ▸ c0 with h | h
     · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
     · obtain ⟨k, -, h⟩ := List.any_eq_true.1 h
@@ -626,11 +630,13 @@ theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : 
     · rw [e]; exact ST.sameL_eq h6
     · simp only [tparamsOf, hf]
       rw [tysBeq_eq _ _ h4]; exact .refl _
-  · intro hQ t ht bs v h hI
+  · intro hQ t ht bs v h hI'
     have hk : okT dc.E (fun s ts => (s, ts) ∈ dc.data) (erase t) := by
       obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ht
       exact okB_ok (c9 p hp)
-    have near : NearV (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) (stT dc.E (erase t)) v := by
+    have near : Within I₀ v →
+        NearV (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) (stT dc.E (erase t)) v := by
+      intro hI
       have := r_near_type (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
         (W := fun s ts => (s, ts) ∈ dc.data) hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
         (fun c s θ ts hs hm h => by
@@ -638,11 +644,12 @@ theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : 
         hQ hR hT (env := .Env [] bs) (by simpa only [env_types, QEquiv.resolveT_nil] using hk) h hI
       simpa only [env_types, QEquiv.resolveT_nil] using this
     cases htv : dc.tvars t
-    · rw [varST_of_not htv]; exact near
+    · rw [varST_of_not htv]; exact near (hv0 t ht (by simp [htv]) bs v h hI')
     by_cases hf : ∃ ts u, t = .FunctionType ts u
     · obtain ⟨ts, u, rfl⟩ := hf
       simp only [Decls.varST, htv, ite_true]
-      exact hfn hQ ts u ht htv bs v h hI
+      exact hfn hQ ts u ht htv bs v h hI'
+    have hI := hv0 t ht (fun h => hf h.2) bs v h hI'
     rw [varST_of_noFn htv fun ts u e => hf ⟨ts, u, e⟩]
     unfold argST
     split
@@ -654,7 +661,7 @@ theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : 
       simp only [env_types, QEquiv.resolveT_nil] at r
       have ty : (dc.rules P O).Typ t v := ⟨v, Equivalent.eqv_refl v, htyp t bs v htv h⟩
       exact .of (.both r (.ty ty ty))
-    · exact near
+    · exact near hI
   · intro q hq
     obtain ⟨T, hT, h⟩ := truthy_of (hqs q hq)
     refine ⟨T, h, ?_⟩

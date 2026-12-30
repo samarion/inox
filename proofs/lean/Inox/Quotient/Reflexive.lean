@@ -425,7 +425,7 @@ theorem quotientAssumption_of_classes_vars {P0 : Program} {A : Id → Option (Li
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
       Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
         .Ok (.BoolV true))
-    {F I : Value → Prop} (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te I)
+    {F I I₀ : Value → Prop} (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te I₀)
     (hA : ¬ HasQuotients P → (A = fun _ => none) ∧ F = fun _ => False)
     (h : HasQuotients P → Checked D O P Rep Te A F)
     (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
@@ -439,6 +439,8 @@ theorem quotientAssumption_of_classes_vars {P0 : Program} {A : Id → Option (Li
         (∀ t ∈ erase_all (resolveA (bind_types tparams θ []) ptypes), okT E W t) ∧
         D.Body f (bind_types tparams θ [])
           (stA E (erase_all (resolveA (bind_types tparams θ []) ptypes))) U ∧ U.Plain)
+    (hAI : ∀ f θ, A f = some θ → ∀ vs, TypedArgs O P f θ [] vs → (∀ v ∈ vs, Within I v) →
+      ∀ v ∈ vs, Within I₀ v)
     (Vt : Ty → ST)
     (hv : HasQuotients P → ∀ t ∈ vars.map Prod.snd, ∀ bs v, O.has_type P (.Env [] bs) v t = true →
       Within I v → NearV (Coded O P Rep) D O P Rep Te (Vt t) v)
@@ -454,12 +456,13 @@ theorem quotientAssumption_of_classes_vars {P0 : Program} {A : Id → Option (Li
   · refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
     obtain ⟨g, tparams, params, ptypes, r, body, U, h1, h2, h3, h4, h5⟩ := hB f θ hf
     refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht hI => ?_⟩
+    have hI0 := hAI f θ hf vs ht hI
     cases P with
     | Program fs cs ss is eqm ft =>
     obtain ⟨g', tparams', params', ptypes', r', body', bs, e1, -, e2⟩ := ht
     simp only [funs] at h1
     rw [h1] at e1; cases e1
-    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2 hI
+    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2 hI0
   · refine readsChosen_of hO hL (h hQ) hch (fun vs bs _ ht hI => ?_) hq
     refine NearV.list (f := Vt) ht.length_eq fun p hp => ?_
     have hm := List.of_mem_zip hp
@@ -493,7 +496,7 @@ theorem quotientAssumption_of_classes_at {P0 : Program} {A : Id → Option (List
     (hch : HasQuotients P → Choice O P D.F Rep ch) :
     QuotientAssumption Rep O P (fieldShapes P) A vars qs F I (ch := ch) :=
   quotientAssumption_of_classes_vars hO hT hL hS hE hR hA h hC hW hF hFT hTe hN hCap hB
-    (fun t => stT E (erase (resolveT [] t)))
+    (fun _ _ _ _ _ h => h) (fun t => stT E (erase (resolveT [] t)))
     (fun hQ t ht bs _ h hI => r_near_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] bs)
       (by simpa only [env_types] using hv t ht) h hI)
     hq hch

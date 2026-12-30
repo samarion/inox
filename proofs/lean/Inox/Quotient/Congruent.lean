@@ -180,6 +180,133 @@ theorem assumption_of_check_answered {P0 : Program} {vars : List (Id × Ty)} {qs
     obtain ⟨h1, h2, h3⟩ := hv T ts u hT' ha
     exact .inl ⟨h1, h2, v, .refl v, .inl rfl, ⟨hQ, closure_of_admitted ha, _, _, v, .refl v, h3⟩, h3⟩
 
+/-! ## Function values congruent on typed arguments -/
+
+/-- Arguments that a function value congruent at the types `Ts` of the check takes alike: values
+alike at a shape, and, at a type of the program (`ST.ty`), values alike at the shape that are of
+this type (`Typ`). -/
+def ArgAlike (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+    (Typ : Ty → Value → Prop) : ST → Value → Value → Prop
+  | .sh S, a, b => Alike O P (fieldShapes P) Rep S a b
+  | .both (.sh S) (.ty t), a, b => Alike O P (fieldShapes P) Rep S a b ∧ Typ t a ∧ Typ t b
+  | _, _, _ => True
+
+/-- The function value `f` has results alike, of the shape `S`, on arguments alike at the types `Ts`
+of the check (`ArgAlike`). -/
+def CongruentFnTy (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+    (Typ : Ty → Value → Prop) (Ts : List ST) (S : Shape) (f : Value) : Prop :=
+  ∀ vs vs' : List Value, vs.length = Ts.length → vs'.length = Ts.length →
+    (∀ (i : Nat) T a b, Ts[i]? = some T → vs[i]? = some a → vs'[i]? = some b →
+      ArgAlike O P Rep Typ T a b) →
+    ∀ n v, fapply noGraph O P n f vs = .Ok v → ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧
+      Alike O P (fieldShapes P) Rep S v w
+
+/-- The function values of `F` that are congruent at their types of the check, on typed arguments
+where these are of types of the program. -/
+def CongruentInTy (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (F : Value → Prop)
+    (Typ : Ty → Value → Prop) (Ts : List ST) (U : ST) (f : Value) : Prop :=
+  F f ∧ ∃ S, U = .sh S ∧ CongruentFnTy O P Rep Typ Ts S f
+
+/-- The values of the types of the program of the rules of declarations. -/
+def Decls.typUp (dc : Decls) (t : Ty) (v : Value) : Prop := ∃ w, equiv_value w v = true ∧ dc.typ t w
+
+/-- The declarations, where the function values of `F` that are congruent on typed arguments are
+related to themselves. -/
+abbrev Decls.congruentTy (dc : Decls) (O : Oracle) (P : Program)
+    (Rep : Id → List Ty → Value → Prop) (F : Value → Prop) : Decls :=
+  { dc with fn := CongruentInTy O P Rep F dc.typUp }
+
+theorem Decls.table_fn (P : Program) (dc : Decls) (fn : List ST → ST → Value → Prop) (σ : List Param) :
+    Decls.table P { dc with fn } σ = dc.table P σ := by
+  have h : ∀ n, Decls.tableN P { dc with fn } σ n = dc.tableN P σ n := fun n => by
+    induction n with
+    | zero => rfl
+    | succ n ih => simp only [Decls.tableN, ih]; rfl
+  exact h _
+
+/-- `Decls.checkTy` doesn't read `fn`. -/
+theorem Decls.checkTy_fn (P : Program) (dc : Decls) (fn : List ST → ST → Value → Prop) :
+    Decls.checkTy P { dc with fn } = dc.checkTy P := by
+  funext vars qs
+  unfold Decls.checkTy
+  rw [Decls.check_fn, Decls.table_fn]
+  rfl
+
+theorem argAlike_of_r {D : Rules} {Te : List TypeBinding → List TypeBinding → Prop}
+    {Typ : Ty → Value → Prop} (hF : D.F = fieldShapes P) (hT : ∀ t v, D.Typ t v → Typ t v)
+    {T : ST} {a b : Value} (h : R D O P Rep Te T a b) : ArgAlike O P Rep Typ T a b := by
+  cases h with
+  | sh h => rw [hF] at h; exact h
+  | both h1 h2 =>
+    cases h1 with
+    | sh h1 =>
+      cases h2 with
+      | ty t1 t2 => rw [hF] at h1; exact ⟨h1, hT _ _ t1, hT _ _ t2⟩
+      | _ => trivial
+    | _ => trivial
+  | _ => trivial
+
+theorem congruentFnTy_of_fn {Typ : Ty → Value → Prop} {Ss : List Shape} {S : Shape} {f : Value}
+    (h : CongruentFn O P Rep Ss S f) : CongruentFnTy O P Rep Typ (Ss.map .sh) S f := by
+  intro vs vs' h1 h2 ha
+  simp only [List.length_map] at h1 h2
+  exact h vs vs' h1 h2 fun i T a b e1 e2 e3 => ha i (.sh T) a b (by simp [e1]) e2 e3
+
+theorem Decls.Fns.congruentTy
+    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w) :
+    (dc.congruentTy O P Rep F).Fns P O Rep F where
+  ans h := h.1
+  res := by
+    rintro _ _ f vs vs' n v ⟨-, S, rfl, h⟩ hr hv
+    obtain ⟨m, w, h1, h2⟩ := h vs vs' hr.length.1 hr.length.2 (fun i T a b e1 e2 e3 =>
+      argAlike_of_r rfl (fun _ _ h => h) (hr.at i T a b e1 e2 e3)) n v hv
+    exact ⟨m, w, h1, .sh h2⟩
+  cls := hF
+
+/-- `assumption_of_check_congruent_at`, where the check gives the variables of `dc.tvars` the types of the
+program (`Decls.checkTy`). The function values of these variables are congruent on typed arguments
+(`hIty`), the others fully (`hI`), and the values of the other variables hold function values of
+`I₀`. -/
+theorem assumption_of_check_congruent_ty {P0 : Program} {vars : List (Id × Ty)} {qs : List Expr}
+    {ch : Value → Value} {I₀ : Value → Prop}
+    (hc : dc.checkTy P vars qs = true) (hq : dc.qfn = false) (hO : O.Sound) (hT : O.TypingWF P0)
+    (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+      Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
+    (hD : (dc.congruentTy O P Rep F).Laws P O Rep)
+    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hN : ¬ HasQuotients P → F = fun _ => False)
+    (hI : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
+      I₀ v → (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
+          ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
+            CongruentFn O P Rep (shapeA ts) (shapeT u) w) ∨
+        NearV (Coded O P Rep) ((dc.congruentTy O P Rep F).rules P O) O P Rep (SameTys O)
+          (.fn (stA dc.E ts) (stT dc.E u)) v)
+    (hIty : HasQuotients P → ∀ ts u, .FunctionType ts u ∈ vars.map Prod.snd →
+      dc.tvars (.FunctionType ts u) = true → ∀ bs v,
+        O.has_type P (.Env [] bs) v (.FunctionType ts u) = true → Within I v →
+          cmpT dc.E false (erase u) = true ∧ ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
+            CongruentFnTy O P Rep dc.typUp (ts.map (argST dc.E)) (shapeT (erase u)) w)
+    (htyp : ∀ t bs v, dc.tvars t = true → O.has_type P (.Env [] bs) v t = true → dc.typ t v)
+    (hAI : ∀ f θ, dc.A f = some θ → ∀ vs, TypedArgs O P f θ [] vs → (∀ v ∈ vs, Within I v) →
+      ∀ v ∈ vs, Within I₀ v)
+    (hv0 : ∀ t ∈ vars.map Prod.snd, ¬ (dc.tvars t = true ∧ ∃ ts u, t = .FunctionType ts u) →
+      ∀ bs v, O.has_type P (.Env [] bs) v t = true → Within I v → Within I₀ v)
+    (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch) :
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I (ch := ch) := by
+  refine assumption_of_check_fns_ty (dc := dc.congruentTy O P Rep F)
+    (by rw [Decls.checkTy_fn]; exact hc) hO hT hL hS hE hD (.congruentTy hF)
+    hN (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hch hAI hv0 htyp
+    (fun hQ ts u hm ht bs v hv hW => ?_)
+  · rcases hI hQ T v ts u hT' ha hv with ⟨h1, h2, w, h3, h4, h5, h6⟩ | h
+    · refine ⟨w, h3, h4, .opq (.inr ⟨h5, _, stT_cmp h2, ?_⟩)⟩
+      rw [show (dc.congruentTy O P Rep F).E = dc.E from rfl, stA_map h1]
+      exact congruentFnTy_of_fn h6
+    · exact h
+  · obtain ⟨h1, w, h3, h4, h5, h6⟩ := hIty hQ ts u hm ht bs v hv hW
+    exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, stT_cmp h1, h6⟩)⟩
+
 namespace Undisciplined
 
 /-- The declarations for the check of the constraint. -/
