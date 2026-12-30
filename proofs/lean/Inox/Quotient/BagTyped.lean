@@ -14,8 +14,8 @@ The laws of the functions and of the constructors of the encoder's bags (`Bag.si
 `Bag.leaf_claw`) hold at the representations of the values of the types of bags (`TypedRep`), in a program that the
 checks of the types of constructed values accept (`typed_checked`): the trees of typed representations have the type
 of trees (`tree_typed`), and the nodes and the empty trees of such trees, whose invariant holds, are typed
-representations (`node_typed`, `leaf_typed`). The trees of one element are typed where the element is, which its shape
-doesn't tell, so that the law of their constructor is not one of these.
+representations (`node_typed`, `leaf_typed`). The trees of one element are typed where the element is (`elem_typed`),
+which its shape tells where the type of the elements is flat (`Inox.BagInput.flat_typed`).
 -/
 
 namespace Inox.Quotient.Bag
@@ -101,6 +101,25 @@ theorem node_typed {op : Int} {l r : Value} (hl : TypedRep (CmpArgs dc.E) O P eq
   · exact .inl ⟨.prim (by simp [prim_has_type]), .flat rfl⟩
   · exact .inr (tree_typed T hT hO hl)
   · exact .inr (tree_typed T hT hO hr)
+
+/-- The tree of one element, of a value of the type of the elements and of a count, whose invariant holds, is
+the tree of a typed representation. -/
+theorem elem_typed {k : Value} {n : Int} (hk : O.has_type P (.Env [] []) k t = true)
+    (hi : InvHolds O P N.elem [t] [k, .IntV n]) :
+    TypedRep (CmpArgs dc.E) O P eq [t] (.ADTV N.elem [t] [k, .IntV n]) := by
+  have hc' : lookup_ctor (ctors P) N.elem = .Ok (.Constructor N.elem N.bag
+      [.Param N.key (.TypeParameter N.T), .Param N.value .IntegerType]) := by
+    have := T.bags; cases P; exact this.2.2
+  have hs : lookup_sort (sorts P) N.bag = .Ok (.Sort N.bag [N.T] (some inv) none) := by
+    have := T.sort; cases P; exact this.2.1
+  refine wrap_typed T hT hO hC hI hP ht hθ hc hd' (typed_checked hT hO hC hI hP hi hθ hc' hd
+    (by simp [simpleA, simpleT, param_types]) (T.fields_elem _) rfl (fun p hp => ?_)
+    (fun h => by rw [hs] at h; cases h; exact .inl hb))
+  simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · refine .inr ⟨.Env [] [], t, hk, ?_⟩
+    rw [argTy_one, ht, show env_types (Env.Env [] []) = [] from rfl, Inox.QEquiv.resolveT_nil, ht]
+  · exact .inl ⟨.prim (by simp [prim_has_type]), .flat rfl⟩
 
 /-- The empty tree, whose invariant holds, is the tree of a typed representation. -/
 theorem leaf_typed (hi : InvHolds O P N.leaf [t] []) :
