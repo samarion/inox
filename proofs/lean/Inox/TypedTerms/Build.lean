@@ -459,7 +459,7 @@ keys, which may be of any type. -/
 def mapAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (ctx : List CVar)
     (z : SmtTerm) (k : LK) (U W A B : Ty) : List (List SmtTerm) :=
   match mapKinds k with
-  | some (a0, b) => if !c.key.tag (mapTag k) A then [] else
+  | some (a0, b) => if !c.key.tag (mapTag k) A || tabAtB (mapTag k) a0 then [] else
     let a := elemKind A a0
     let one := fun k T A y => withVals c A y (rec full tenv ctx y k T A)
     if c.key tenv U a then
@@ -1681,7 +1681,8 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
   split at hL
   · cases hL
   next ht =>
-  have htag := hkey.1 _ _ (by simpa using ht)
+  have ht' : c.key.tag (mapTag k) A = true ∧ tabAtB (mapTag k) a0 = false := by simpa using ht
+  have htag := hkey.1 _ _ ht'.1
   simp only at hL
   have hF : FragTy c.data (.MapType A B) := let ⟨_, hw, _⟩ := hz; hasV_fragTy hw
   have hone : ∀ {k T A'}, ∀ y, ∀ G ∈ withVals c A' y (rec full tenv ctx y k T A'),
@@ -1695,7 +1696,7 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
   · split at hL
     · next v hv =>
       exact (hone v L hL).imp_right fun h =>
-        constMap_typed hO hTW hrp hk htag hF (constArg_ok hcst hcalls hv) h
+        constMap_typed hO hTW hrp hk htag ht'.2 hF (constArg_ok hcst hcalls hv) h
     · cases hL
   next hU =>
   refine (mapPartAlts_ok (Q := fun z => MapIs c.data O P c.names C CT full M (.Env tenv bs)
@@ -1712,7 +1713,7 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
           fun ⟨_, k, v, v', hk, _, hv', hT⟩ =>
             mapIs_of_typed hO hTW hrp (hle _) hkey hU hk hT hw he hv') G1 h1).imp_right And.right
   · exact mapIs_const hF (constArg_ok hcst hcalls ha) h
-  · exact mapIs_typed hO hTW hrp hk hkey hU htag ⟨xs, d, ys, e, he, hx, hd, hn,
+  · exact mapIs_typed hO hTW hrp hk hkey hU htag ht'.2 ⟨xs, d, ys, e, he, hx, hd, hn,
       lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
         lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
 

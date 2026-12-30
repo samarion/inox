@@ -116,19 +116,21 @@ def mapTag : LK → Option Ty
   | _ => none
 
 theorem vk_mapKinds {K : CMap} {C : Codes} (hrp : C.Plain) {CT : DCodes} {k a b : LK}
-    (hk : mapKinds k = some (a, b)) {A B A' B' : Ty} (ht : K.KeyTag (mapTag k) A') {xs ys : List MapEntry} {d e : Value}
+    (hk : mapKinds k = some (a, b)) {A B A' B' : Ty} (ht : K.KeyTag (mapTag k) A')
+    (hnt : tabAtB (mapTag k) a = false) {xs ys : List MapEntry} {d e : Value}
     (h : LookRel (fun x y => VK K C a x y CT) (fun x y => VK K C b x y CT) xs d ys e) :
     VK K C k (.MapV A B xs d) (.MapV A' B' ys e) CT := by
   cases k <;> simp only [mapKinds, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hk
   · obtain ⟨rfl, rfl⟩ := hk
-    exact vk_sub (k := .mmap none none .any .any) rfl ((vk_mmap_plain hrp).mpr ⟨K.keyTag_none _, h⟩)
+    exact vk_sub (k := .mmap none none .any .any) rfl ((vk_mmap_plain hrp).mpr ⟨K.keyTag_none _,
+      (mapLooks_none (by simp [Lowered.tabAt, tabAtB])).mpr h⟩)
   · obtain ⟨rfl, rfl⟩ := hk
-    exact (vk_mmap_plain hrp).mpr ⟨ht, h⟩
+    exact (vk_mmap_plain hrp).mpr ⟨ht, (mapLooks_none (by simp only [mapTag] at hnt; simp [Lowered.tabAt, hnt])).mpr h⟩
 
 /-- The kinds of typing symbols whose maps say of their keys that they are typed at the kind `a`, and
 of their values that they are at the kind `b`. -/
 def mapSymKind (a b : LK) : LK → Bool
-  | .mmap _ _ a' b' => a'.noFn && b'.noFn && kindLe a' a && kindLe b' b
+  | .mmap A _ a' b' => a'.noFn && b'.noFn && kindLe a' a && kindLe b' b && !tabAtB A a'
   | _ => false
 
 theorem mapSymKind_noFn {a b k : LK} (h : mapSymKind a b k = true) : k.noFn = true := by
@@ -241,7 +243,9 @@ theorem mapIs_of_typed (hrp : C.Plain) {C' : Codes} (hle : CodesLe C' C) {tenv :
   have hC : ∀ {k k'}, kindLe k k' = true → ∀ p q, VK K C' k p q → VK K C k' p q := fun hk p q h =>
     vk_mono hle (fun h => by simpa only [codesAt_all] using hle) (kindLe_sound hk h)
   refine ⟨xs, d, ys, e, ?_, hx, hd, by simpa using hdis,
-    lookRel_mono (hC hk.1.2) (hC hk.2) (hr.look (hle.rep.symm.trans hrp)), fun h => by cases h⟩
+    lookRel_mono (hC hk.1.1.2) (hC hk.1.2)
+      ((mapLooks_none (by simp only [Bool.not_eq_true'] at hk; simp [Lowered.tabAt, hk.2])).mp
+        (hr.2.look (hle.rep.symm.trans hrp))), fun h => by cases h⟩
   -- the maps of Logos are of one sort of keys
   rw [he, ← hvw]
   simp only [trV, SmtValue.Map.injEq] at hvw ⊢
@@ -253,22 +257,23 @@ theorem mapIs_of_typed (hrp : C.Plain) {C' : Codes} (hle : CodesLe C' C) {tenv :
 theorem mapIs_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
     {k a b : LK} (hk : mapKinds k = some (a, b))
     {key : KeyChk} (hkey : KeyOk O P K C key) {a' : LK}
-    (hU : key tenv U a' = true) (htag : K.KeyTag (mapTag k) A)
+    (hU : key tenv U a' = true) (htag : K.KeyTag (mapTag k) A) (hnt : tabAtB (mapTag k) a = false)
     (h : MapIs D O P K C CT full M (.Env tenv bs) a b z U W A B) :
     ∃ v w, __smtx_model_eval M z = trV D w ∧
       (full = true → HasV D w (.MapType A B) ∧ VK K C k v w CT) ∧
       O.has_type P (.Env tenv bs) v (.MapType U W) = true ∧ VK K C k v w := by
   obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := h
   refine ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) xs d, _, he,
-    fun h => ⟨(hf h).1, vk_mapKinds hrp hk htag (hf h).2⟩,
-    (has_type_map hO hTW).mpr ⟨_, _, xs, d, rfl, rfl, rfl, hd, hx, 0, ?_⟩, vk_mapKinds hrp hk htag hr⟩
+    fun h => ⟨(hf h).1, vk_mapKinds hrp hk htag hnt (hf h).2⟩,
+    (has_type_map hO hTW).mpr ⟨_, _, xs, d, rfl, rfl, rfl, hd, hx, 0, ?_⟩, vk_mapKinds hrp hk htag hnt hr⟩
   have hT : ∀ c ∈ entryKeys xs, O.has_type P (.Env tenv bs) c U = true := fun c hc =>
     let ⟨_, h⟩ := entryKeys_mem hc; (hx _ _ h).1
   exact distinct_of_canonD hO hn fun p hp q hq _ _ => (hkey.2 _ _ _ hU).2.1 bs p q (hT p hp) (hT q hq)
 
 /-- A constant map of a typed value is of a type of maps, of any keys: it has none. -/
 theorem constMap_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
-    {k a b : LK} (hk : mapKinds k = some (a, b)) (htag : K.KeyTag (mapTag k) A) (hT : FragTy D (.MapType A B)) {s : SmtValue}
+    {k a b : LK} (hk : mapKinds k = some (a, b)) (htag : K.KeyTag (mapTag k) A)
+    (hnt : tabAtB (mapTag k) a = false) (hT : FragTy D (.MapType A B)) {s : SmtValue}
     (hz : ∀ v, HasV D v B → s = trV D v → __smtx_model_eval M z = trV D (.MapV A B [] v))
     (h : ElemTyped D O P K C CT full (.Env tenv bs) b W B s) :
     ∃ v w, __smtx_model_eval M z = trV D w ∧
@@ -279,9 +284,9 @@ theorem constMap_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Bind
   exact ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) [] v, .MapV A B [] w,
     by rw [hz u hu rfl, trV, trV, hw],
     fun h => ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 (hf h).1 (by simp),
-      vk_mapKinds hrp hk htag (lookRel_nil (hf h).2)⟩,
+      vk_mapKinds hrp hk htag hnt (lookRel_nil (hf h).2)⟩,
     (has_type_map hO hTW).mpr ⟨_, _, [], v, rfl, rfl, rfl, hty, by simp, 0,
-      by simp [map_keys, distinct_values]⟩, vk_mapKinds hrp hk htag (lookRel_nil hr)⟩
+      by simp [map_keys, distinct_values]⟩, vk_mapKinds hrp hk htag hnt (lookRel_nil hr)⟩
 
 end
 end Inox.TypedTerms
