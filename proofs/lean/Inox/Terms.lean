@@ -1087,12 +1087,13 @@ def isEnablesStep : Step → Bool
   | .enables _ _ => true
   | _ => false
 
-/-- The steps in an order where each step whose constant another step's clauses mention comes
-before it, where there is one; the others keep their order. An `Enables` step is placed only when
+/-- The places of the steps in an order where each step whose constant another step's clauses mention
+comes before it, where there is one, and how many of them follow their dependencies; the others keep
+their order. `orderStepsPlaced` checks the order. An `Enables` step is placed only when
 no other step can be: so the definitions that don't depend on the target of any `Enables` step,
 such as those of the values that the instances name, come before every target, whose meaning is
 about these values (`Inox/Rules/Means.lean`). -/
-def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
+def orderTried (sts : List Step) : List Nat × Nat := Id.run do
   let arr := sts.toArray
   let mut byConst : Std.HashMap Nat Nat := {}
   for h : j in [0:arr.size] do
@@ -1115,7 +1116,7 @@ def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
     if indeg[j]! == 0 then
       if isEnablesStep arr[j]! then readyE := readyE.push j else ready := ready.push j
   let mut placed : Array Bool := Array.replicate arr.size false
-  let mut order : Array Step := #[]
+  let mut order : Array Nat := #[]
   let mut next := 0
   let mut nextE := 0
   -- `ready` and `readyE` grow as the steps are placed; each step is placed once, so this
@@ -1128,7 +1129,7 @@ def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
     if let some j := pick then
       if next < ready.size then next := next + 1 else nextE := nextE + 1
       placed := placed.set! j true
-      order := order.push arr[j]!
+      order := order.push j
       for k in (dependents[j]!).reverse do
         indeg := indeg.set! k (indeg[k]! - 1)
         if indeg[k]! == 0 then
@@ -1136,11 +1137,8 @@ def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
   -- the steps of a cycle, as they are: the check refuses them
   let n := order.size
   for j in [0:arr.size] do
-    if !placed[j]! then order := order.push arr[j]!
+    if !placed[j]! then order := order.push j
   return (order.toList, n)
-
-/-- `orderStepsPlaced`, without the number of the steps that follow their dependencies. -/
-def orderSteps (sts : List Step) : List Step := (orderStepsPlaced sts).1
 
 /-- Whether `m` is a conjunct of a term: an operand of an `and` along its right spine, or the term
 itself. -/
@@ -1768,6 +1766,170 @@ def probes (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Na
     rest := rest.drop n
   return out
 
+/-- The clauses `terms` of the rules `applied`, by rule. -/
+def ruleGroups : List (String × Nat) → List Term → List (String × List Term)
+  | [], _ => []
+  | (kind, n) :: applied, terms => (kind, terms.take n) :: ruleGroups applied (terms.drop n)
+
+/-- The number of the constant that a clause of a rule of kind `kind` introduces, for the kinds
+that introduce one. -/
+def introNumber (kind : String) (t : Term) : Option Nat :=
+  match kind, t with
+  | "Define", .Apply (.Apply (.UOp .eq) c) _
+  | "Define", .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _)
+  | "Hypothesis", .Apply (.Apply (.UOp .imp) (.Apply (.Apply (.UOp .and) c) _)) _
+  | "Root", c
+  | "Enables", .Apply (.Apply (.UOp .imp) _) c
+  | "Outside", .Apply (.Apply (.UOp .imp) _)
+      (.Apply (.UOp .not) (.Apply (.Apply (.UOp .set_member) c) _)) => constNumber c
+  | _, _ => none
+
+/-- What the clauses of the rules are read with, besides the steps before them. -/
+structure RuleEnv where
+  /-- the plain definitions of the `Define` rules, by the number of their constant -/
+  defs : Std.HashMap Nat Term
+  /-- the constants that the rules introduce (`introNumber`) -/
+  defined : Std.HashSet Nat
+  /-- the constants of whether the applications of a witness differ, which the instance of its
+  expression defines, those of whether two function values agree at a point, and those that the
+  instances of the source expressions define: their definitions are steps rather than facts of the
+  source expression, which fails where an application fails -/
+  own : Nat → Bool
+  /-- the constants that the source expressions mention -/
+  free : List Nat
+  /-- the constants that the instance of each rule makes -/
+  made : List (Std.HashSet Nat)
+
+/-- The steps and the facts of the clauses that are read, the clauses that follow from a definition,
+and the targets of the `Enables` rules by the number of their constant, with their blockers, and in
+the order of the first rule of each. -/
+structure RuleAcc where
+  fresh : Array Step := #[]
+  facts : Array Term := #[]
+  derived : Array Derived := #[]
+  targets : Std.HashMap Nat (Term × Array Term) := {}
+  targetOrder : Array Nat := #[]
+
+namespace RuleAcc
+
+/-- One more fact. -/
+def fact (a : RuleAcc) (t : Term) : RuleAcc := { a with facts := a.facts.push t }
+
+/-- One more step. -/
+def step (a : RuleAcc) (st : Step) : RuleAcc := { a with fresh := a.fresh.push st }
+
+/-- Whether a step introduces the constant `c`. -/
+def has (a : RuleAcc) (c : Term) : Bool := a.fresh.any (constNumber ·.const == constNumber c)
+
+/-- The clause `t` of an `Enables` rule: it follows from the definition of its blocker, or is one
+more blocker of its target. -/
+def enables (E : RuleEnv) (a : RuleAcc) (t : Term) : Except String RuleAcc :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) b) c => match constNumber c with
+    | none => .error "the target of an Enables rule is not a constant"
+    | some i =>
+      match (constNumber b).bind E.defs.get? with
+      | some rhs =>
+        if inConj c rhs then .ok { a with derived := a.derived.push ⟨b, rhs, c⟩ } else blocker i b c
+      | none => blocker i b c
+  | _ => .error "a clause of an Enables rule doesn't have the shape of its kind"
+where
+  blocker (i : Nat) (b c : Term) : Except String RuleAcc :=
+    match a.targets.get? i with
+    | some (c', bs) =>
+      if c' == c then .ok { a with targets := a.targets.insert i (c', bs.push b) } else .ok (a.fact t)
+    | none => .ok { a with
+        targets := a.targets.insert i (c, #[b])
+        targetOrder := a.targetOrder.push i }
+
+/-- The clause `t` of the instance of a counterexample, of the `r`-th rule. One that defines no
+constant, as the definition of a path that is stated with its literal on the right,
+`(= (and b c) p)`, is a fact; and so is one of a constant that a rule or an earlier clause defines:
+the equation of a path that is its blocker, `(= start b)`, or the second case of a definition by
+cases; and one of a constant that the instance doesn't make. -/
+def counterexample (E : RuleEnv) (r : Nat) (a : RuleAcc) (t : Term) : RuleAcc :=
+  match freshStep "Define" t with
+  | .ok st => match constNumber st.const with
+    | some i =>
+      if E.defined.contains i || E.free.contains i || a.has st.const ||
+          !(E.made.getD r {}).contains i then a.fact t
+      else a.step st
+    | none => a.fact t
+  | .error _ => a.fact t
+
+/-- The clause `t` of another instance: a step where it defines a constant of `RuleEnv.own`. -/
+def inst (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) rhs) =>
+    if E.own i && !E.defined.contains i && !a.has c then a.step (.defineGuarded c g rhs) else a.fact t
+  | _ => a.fact t
+
+/-- The clause `t` of a `SameLambda` rule: the representative of a lambda is a fresh constant that
+the lambda defines, unless a rule or an earlier step has it. -/
+def sameLambda (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst i _)) =>
+    if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuardedR c g l)
+  | _ => a.fact t
+
+/-- The constant, the guard and the set of a clause of an `Outside` rule. -/
+def outsideParts : Term → Option (Term × Term × Term)
+  | .Apply (.Apply (.UOp .imp) g)
+      (.Apply (.UOp .not) (.Apply (.Apply (.UOp .set_member) c) S)) => some (c, g, S)
+  | _ => none
+
+/-- The clauses `ts` of an `Outside` rule: the element outside the sets is a fresh constant that
+the rule introduces, when its clauses are those of a step; otherwise they are facts. -/
+def outside (a : RuleAcc) (ts : List Term) : RuleAcc :=
+  match ts.map outsideParts with
+  | some (c, g, _) :: _ =>
+    if (ts.map outsideParts).all (fun p => match p with
+        | some (c', g', _) => c' == c && g' == g
+        | none => false) && !a.has c then
+      a.step (.outside c g ((ts.filterMap outsideParts).map (·.2.2)))
+    else { a with facts := a.facts ++ ts.toArray }
+  | _ => { a with facts := a.facts ++ ts.toArray }
+
+/-- The clause `t` of the `r`-th rule, of kind `kind`, but for the `Outside` rules. -/
+def clause (E : RuleEnv) (r : Nat) (kind : String) (a : RuleAcc) (t : Term) :
+    Except String RuleAcc :=
+  match kind with
+  | "Define" | "Hypothesis" | "Root" => (freshStep kind t).map a.step
+  | "Enables" => a.enables E t
+  | "Counterexample" => .ok (a.counterexample E r t)
+  | "Instance" => .ok (a.inst E t)
+  | "SameLambda" => .ok (a.sameLambda E t)
+  | _ => .ok (a.fact t)
+
+/-- The clauses `ts` of the `r`-th rule, of kind `kind`. -/
+def rule (E : RuleEnv) (a : RuleAcc) : (String × List Term) × Nat → Except String RuleAcc
+  | (("Outside", ts), _) => .ok (a.outside ts)
+  | ((kind, ts), r) => ts.foldlM (clause E r kind) a
+
+/-- The targets of the `Enables` rules with their blockers, in the order of their first rules, and
+whether a step introduces the constant of each. -/
+def blockers (a : RuleAcc) : List (Term × List Term × Bool) :=
+  let steps : Std.HashSet Nat := a.fresh.foldl (fun acc st => match constNumber st.const with
+    | some i => acc.insert i
+    | none => acc) {}
+  a.targetOrder.toList.filterMap fun i =>
+    (a.targets.get? i).map fun (c, bs) => (c, bs.toList, steps.contains i)
+
+/-- The steps: the rules are in the order in which the solver applied them, and the first `Enables`
+rule of a target introduces it, unless a step of another rule does. -/
+def steps (a : RuleAcc) : List Step :=
+  a.fresh.toList ++ a.blockers.filterMap fun (c, bs, taken) =>
+    if taken then none else some (.enables c (bs.take 1))
+
+/-- The clauses of the other `Enables` rules, which add the blockers of the paths that reach a
+target afterwards: they are facts, which hold where each target holds only if one of its blockers
+does. -/
+def cyclic (a : RuleAcc) : List Term :=
+  a.blockers.flatMap fun (c, bs, taken) =>
+    (if taken then bs else bs.drop 1).map (Extend.mkImp · c)
+
+end RuleAcc
+
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. The clauses that define the
@@ -1775,132 +1937,26 @@ constants `free`, which the source expressions mention, are facts, and the insta
 expressions that define the constants `own` (`ownDefs`) are steps. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term)
     (made : List (Std.HashSet Nat)) (free : List Nat := []) (own : Std.HashSet Nat := {}) :
-    Except String (List Step × List Term × List Derived × List Term) := do
-  -- the plain definitions, by the number of their constant, and the constants that the `Define`,
-  -- `Root` and `Enables` rules define
-  let mut defs : Std.HashMap Nat Term := {}
-  let mut defined : Std.HashSet Nat := {}
-  let mut rest := terms
-  for (kind, n) in applied do
-    if kind == "Define" then
-      for t in rest.take n do
-        match t with
-        | .Apply (.Apply (.UOp .eq) c) rhs =>
-          if let some i := constNumber c then
-            defs := defs.insert i rhs
-            defined := defined.insert i
-        | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _) =>
-          if let some i := constNumber c then defined := defined.insert i
-        | _ => pure ()
-    else if kind == "Root" then
-      for t in rest.take n do
-        if let some i := constNumber t then defined := defined.insert i
-    else if kind == "Enables" then
-      for t in rest.take n do
-        if let .Apply (.Apply (.UOp .imp) _) c := t then
-          if let some i := constNumber c then defined := defined.insert i
-    rest := rest.drop n
-  -- the constants of whether the applications of a witness differ, which the
-  -- instance of its expression defines: the definition is a step rather than a fact of the source
-  -- expression, which fails where an application fails; and so are those of whether two function
-  -- values agree at a point
+    Except String (List Step × List Term × List Derived × List Term) :=
+  let n := (applied.map (·.2)).sum
+  if terms.length < n then .error "the parse has fewer assumptions than there are clauses" else
+  let groups := ruleGroups applied terms
   let differs := witFailDiffers applied terms
   let probes := probes applied terms
-  let mut terms := terms
-  let mut fresh : Array Step := #[]
-  let mut facts : Array Term := #[]
-  let mut derived : Array Derived := #[]
-  let mut targets : Std.HashMap Nat (Term × Array Term) := {}
-  let mut targetOrder : Array Nat := #[]
-  for ((kind, n), r) in applied.zipIdx do
-    let ts := terms.take n
-    terms := terms.drop n
-    -- whether the instance of the rule makes the constant `c`
-    let makes (c : Term) : Bool := match constNumber c with
-      | some i => (made.getD r {}).contains i
-      | none => false
-    if ts.length != n then throw "the parse has fewer assumptions than there are clauses"
-    match kind with
-    | "Define" | "Hypothesis" | "Root" =>
-      for t in ts do fresh := fresh.push (← freshStep kind t)
-    | "Enables" =>
-      for t in ts do
-        match t with
-        | .Apply (.Apply (.UOp .imp) b) c =>
-          let some i := constNumber c | throw "the target of an Enables rule is not a constant"
-          match (constNumber b).bind defs.get? with
-          | some rhs =>
-            if inConj c rhs then
-              derived := derived.push ⟨b, rhs, c⟩
-              continue
-          | none => pure ()
-          match targets.get? i with
-          | some (c', bs) => targets := targets.insert i (c', bs.push b)
-          | none =>
-            targets := targets.insert i (c, #[b])
-            targetOrder := targetOrder.push i
-        | _ => throw "a clause of an Enables rule doesn't have the shape of its kind"
-    | "Counterexample" =>
-      for t in ts do
-        -- a clause that defines no constant, as the definition of a path that is stated with
-        -- its literal on the right, `(= (and b c) p)`, is a fact
-        match freshStep "Define" t with
-        | .ok st =>
-          match constNumber st.const with
-          | some i =>
-            -- nor is one of a constant that a rule or an earlier clause defines: the equation of
-            -- a path that is its blocker, `(= start b)`, or the second case of a definition by
-            -- cases; nor one of a constant that the instance doesn't make
-            if defined.contains i || free.contains i || fresh.any (·.const == st.const) ||
-                !makes st.const then
-              facts := facts.push t
-            else fresh := fresh.push st
-          | none => facts := facts.push t
-        | .error _ => facts := facts.push t
-    | "Outside" =>
-      -- the element outside the sets is a fresh constant that the rule introduces, when its
-      -- clauses are those of a step; otherwise they are facts
-      let parsed := ts.map fun t => match t with
-        | .Apply (.Apply (.UOp .imp) g)
-            (.Apply (.UOp .not) (.Apply (.Apply (.UOp .set_member) c) S)) => some (c, g, S)
-        | _ => none
-      match parsed with
-      | some (c, g, _) :: _ =>
-        if parsed.all (fun p => match p with
-            | some (c', g', _) => c' == c && g' == g
-            | none => false) && !fresh.any (·.const == c) then
-          fresh := fresh.push (.outside c g (parsed.filterMap (·.map (·.2.2))))
-        else facts := facts ++ ts.toArray
-      | _ => facts := facts ++ ts.toArray
-    | "Instance" =>
-      for t in ts do
-        match t with
-        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) rhs) =>
-          if (differs.contains i || own.contains i || probes.contains i) && !defined.contains i &&
-              !fresh.any (·.const == c) then
-            fresh := fresh.push (.defineGuarded c g rhs)
-          else facts := facts.push t
-        | _ => facts := facts.push t
-    | "SameLambda" =>
-      -- the representative of a lambda is a fresh constant that the lambda defines, unless an
-      -- earlier step has it
-      for t in ts do
-        match t with
-        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst _ _)) =>
-          if fresh.any (·.const == c) then facts := facts.push t
-          else fresh := fresh.push (.defineGuardedR c g l)
-        | _ => facts := facts.push t
-    | _ => facts := facts ++ ts.toArray
-  -- The rules are in the order in which the solver applied them: the first `Enables` rule of a
-  -- target introduces it, and the others add the blockers of paths that reach it afterwards, whose
-  -- clauses are facts (`cyclic`), which hold where each target holds only if one of its blockers
-  -- does.
-  let mut cyclic : Array Term := #[]
-  for i in targetOrder do
-    if let some (c, bs) := targets.get? i then
-      cyclic := cyclic ++ (bs.toList.drop 1).toArray.map (Extend.mkImp · c)
-      fresh := fresh.push (.enables c (bs.toList.take 1))
-  return (fresh.toList, facts.toList ++ terms, derived.toList, cyclic.toList)
+  let E : RuleEnv := {
+    defs := groups.foldl (fun defs (kind, ts) => if kind != "Define" then defs else
+      ts.foldl (fun defs t => match t with
+        | .Apply (.Apply (.UOp .eq) c) rhs => match constNumber c with
+          | some i => defs.insert i rhs
+          | none => defs
+        | _ => defs) defs) {}
+    defined := groups.foldl (fun acc (kind, ts) => ts.foldl (fun acc t => match introNumber kind t with
+      | some i => acc.insert i
+      | none => acc) acc) {}
+    own := fun i => differs.contains i || own.contains i || probes.contains i
+    free, made }
+  (groups.zipIdx.foldlM (RuleAcc.rule E) {}).map fun a =>
+    (a.steps, a.facts.toList ++ terms.drop n, a.derived.toList, a.cyclic)
 
 /-! ## The check -/
 
@@ -1934,6 +1990,59 @@ def asConst : SmtTerm → Option (SmtEval.native_String × SmtType)
 def addClauseNames (acc : Std.HashSet SmtEval.native_String) (ts : List Term) :
     Std.HashSet SmtEval.native_String :=
   ts.foldl (fun acc t => Fresh.addNames acc (__eo_to_smt t)) acc
+
+/-- The name of the constant that a step introduces. -/
+def symName (st : Step) : Option SmtEval.native_String :=
+  (asConst (__eo_to_smt st.const)).map (·.1)
+
+/-- The names of the constants that the steps introduce. -/
+def introducedNames (sts : List Step) : Std.HashSet SmtEval.native_String :=
+  sts.foldl (fun acc st => match symName st with
+    | some s => acc.insert s
+    | none => acc) {}
+
+/-- The clauses of the step mention no constant of `names` but its own. -/
+def readyB (names : Std.HashSet SmtEval.native_String) (st : Step) : Bool :=
+  (addClauseNames {} st.clauses).toList.all fun s => symName st == some s || !names.contains s
+
+/-- The steps in rounds, each of those that mention the constants of no other step that is left,
+and the steps that are left when there is no such step, or after `n` rounds. -/
+def placeRounds : Nat → List Step → List Step × List Step
+  | 0, sts => ([], sts)
+  | n + 1, sts =>
+    let names := introducedNames sts
+    let now := sts.filter (readyB names)
+    if now.isEmpty then ([], sts) else
+      let (ord, left) := placeRounds n (sts.filter (!readyB names ·))
+      (now ++ ord, left)
+
+/-- The clauses of no step mention the constant of a later one, nor does `names` have it. -/
+def orderedB : Std.HashSet SmtEval.native_String → List Step → Bool
+  | _, [] => true
+  | names, st :: sts => (match symName st with
+      | some s => !names.contains s
+      | none => true) && orderedB (addClauseNames names st.clauses) sts
+
+/-- The steps in an order where each step whose constant another step's clauses mention comes
+before it, where there is one, and how many of them follow their dependencies: the order of
+`orderTried`, as far as it is one, and then `placeRounds`, which `Introduced.orderSteps_fresh`
+(`Inox/Rules/Coverage/Introduced.lean`) proves to place all the steps where there is an order. The
+steps of a cycle and those after them come last. -/
+def orderStepsPlaced (sts : List Step) : List Step × Nat :=
+  let (places, n) := orderTried sts
+  let arr := sts.toArray
+  let ord := places.filterMap (arr[·]?)
+  let (done, left) := (ord.take n, ord.drop n)
+  if places.mergeSort == List.range sts.length && orderedB {} done && (left.isEmpty ||
+      orderedB (addClauseNames {} (done.flatMap Step.clauses)) (left.map fun st => .root st.const)) then
+    let (more, cyclic) := placeRounds left.length left
+    (done ++ more ++ cyclic, done.length + more.length)
+  else
+    let (more, cyclic) := placeRounds sts.length sts
+    (more ++ cyclic, more.length)
+
+/-- `orderStepsPlaced`, without the number of the steps that follow their dependencies. -/
+def orderSteps (sts : List Step) : List Step := (orderStepsPlaced sts).1
 
 /-- Decides `Step.Fresh`, given a set that contains the name of each constant that the
 assumptions mention. -/
