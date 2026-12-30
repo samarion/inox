@@ -454,9 +454,9 @@ theorem noCount_of_sort_uncounted {ss : List ADTSort} {cs : List Constructor} {s
     | none =>
       simp only [hlk] at h ⊢
       exact count_ctors_of_ctors_countless ss cs k c s _ h
-    | some _ => simp only [hlk]
-  | Stuck => simp only [hlk]
-  | OutOfFuel => simp only [hlk]
+    | some _ => rfl
+  | Stuck => rfl
+  | OutOfFuel => rfl
 
 theorem key_depth_none_of_sortInfB {ss : List ADTSort} {cs : List Constructor} {s : Id}
     (h : sortInfB ss cs s = true) (tps : List Ty) :
