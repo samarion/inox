@@ -1214,7 +1214,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · split at h
           · next hc =>
             obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-            exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => .inl <| by
+            exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => by
               cases hi : S.invs c
               · have hi' : (S.at []).invs c = none := hi
                 simp [LSig.invTrue, hi']
