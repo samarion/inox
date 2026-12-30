@@ -6,7 +6,7 @@ package ast
 import inox.collections.*
 
 
-import utils.Position
+import utils.{Lazy, Position}
 
 import scala.reflect._
 import scala.collection.immutable.HashMap
@@ -147,6 +147,151 @@ trait TypeOps {
       case ADTType(id, tps) => tps.forall(rec) && (!seen.add(id) || lookupSort(id).forall(
         _.constructors.forall(_.fields.forall(vd => rec(vd.tpe)))))
       case NAryType(tps, _) => tps.forall(rec)
+    }
+    rec(tpe)
+  }
+
+  /** Whether the values of `tpe` can contain functions, as a component, a field, an element, a key
+    * and so on. Type parameters are assumed not to, unless they are flagged with
+    * [[Definitions.MayContainFunctions]]. */
+  def containsFunctions(tpe: Type): Boolean = findsFunction(tpe)(_ => None)
+
+  /** Whether comparing two values of `tpe` compares functions: whether they contain functions,
+    * other than in the values of a quotient, which are compared with its equivalence (see
+    * [[Definitions.IsQuotient]]). */
+  def comparesFunctions(tpe: Type): Boolean =
+    findsFunction(tpe)(sort => Option.when(sort.isQuotient)(false))
+
+  /** The type of a comparison of values of `tpe`: their equality, or an operation of sets that
+    * observes the equality of their elements.
+    *
+    * Whether two functions are equal is a statement about all their arguments, like a quantifier,
+    * so a comparison of functions is a proposition where quantifiers are (see [[QuantifierMode]]).
+    * So is a comparison of the values of a quotient whose equivalence is a proposition. */
+  def comparisonType(tpe: Type): Type = modes.quantifiers match {
+    case QuantifierMode.Boolean => BooleanType()
+    case QuantifierMode.Propositional =>
+      val isProposition = findsFunction(tpe)(_.flags.collectFirst { case IsQuotient(eqv) =>
+        lookupFunction(eqv).exists(_.returnType.getType == PropType())
+      })
+      if (isProposition) PropType() else BooleanType()
+  }
+
+  /** Whether terms can compute with the equality of values of `tpe`: whether a map can look up
+    * its keys, a bag count its elements, and so on. The result of such an operation is data, which
+    * can't depend on a proposition, so these values can't contain functions where comparing them is
+    * a proposition (see [[comparisonType]]). The operations that don't depend on whether two of
+    * these values are equal, such as the union of sets, don't need this. */
+  def hasComputableEquality(tpe: Type): Boolean = modes.quantifiers match {
+    case QuantifierMode.Boolean => true
+    case QuantifierMode.Propositional => !comparesFunctions(tpe)
+  }
+
+  /** The type of the values that `e` itself compares, if it is one of the comparisons typed by
+    * [[comparisonType]] or one of the operations that need a [[hasComputableEquality]]. */
+  private def comparedType(e: Expr): Option[Type] = e match {
+    case Equals(l, _) => Some(l.getType)
+    case ElementOfSet(_, s) => Some(s.getType)
+    case SubsetOf(s, _) => Some(s.getType)
+    case (_: SetIntersection) | (_: SetDifference) | (_: FiniteBag) | (_: BagAdd) | (_: BagIntersection) |
+         (_: BagUnion) | (_: BagDifference) => Some(e.getType)
+    case MultiplicityInBag(_, b) => Some(b.getType)
+    // the values of a map aren't compared
+    case FiniteMap(_, _, from, _) => Some(from)
+    case MapApply(m, _) => keysOf(m)
+    case MapUpdated(m, _, _) => keysOf(m)
+    case MapMerge(_, m, _) => keysOf(m)
+    case _ => None
+  }
+
+  private def keysOf(map: Expr): Option[Type] = map.getType match {
+    case MapType(from, _) => Some(from)
+    case _ => None
+  }
+
+  /** The type parameters of the function `id`, by their indices, whose values it compares: in its
+    * body or in its types, directly or through the functions it calls. The function types
+    * differently where these stand for types that contain functions, so it can only be called at
+    * such types where they are flagged with [[Definitions.MayContainFunctions]]. */
+  def comparedTypeParameters(id: Identifier): Set[Int] = {
+    // the types of the operands don't depend on the mode, except that a program whose propositions
+    // aren't inferred yet only types where they are booleans
+    if (modes.quantifiers == QuantifierMode.Boolean) _comparedTypeParameters.get.getOrElse(id, OrderedSet.empty)
+    else booleanView.get.comparedTypeParameters(id)
+  }
+
+  private val booleanView: Lazy[Symbols] = Lazy(symbols.withQuantifiers(QuantifierMode.Boolean))
+
+  private val _comparedTypeParameters: Lazy[Map[Identifier, Set[Int]]] = Lazy {
+    // the type parameters of `fd` that can make `tpe` contain functions where it doesn't already
+    def parametersIn(fd: FunDef, tpe: Type): Set[Int] = if (comparesFunctions(tpe)) OrderedSet.empty else {
+      val in = typeOps.typeParamsOf(tpe)
+      fd.typeArgs.zipWithIndex.collect { case (tp, i) if in(tp) => i }.toOrderedSet
+    }
+
+    // what each generic function compares itself, and the calls it makes at its type parameters
+    val generic = functions.values.filter(_.tparams.nonEmpty).toSeq
+    var calls: Map[Identifier, Seq[(Identifier, Seq[Set[Int]])]] = OrderedMap.empty
+    var compared: Map[Identifier, Set[Int]] = OrderedMap.empty
+    for (fd <- generic) {
+      var own: Set[Int] = OrderedSet.empty
+      val called = scala.collection.mutable.ListBuffer.empty[(Identifier, Seq[Set[Int]])]
+      object collector extends ConcreteSelfTreeTraverser {
+        override def traverse(e: Expr): Unit = {
+          for (tpe <- comparedType(e)) own ++= parametersIn(fd, tpe)
+          e match {
+            case FunctionInvocation(id, tps, _) if tps.nonEmpty => called += id -> tps.map(parametersIn(fd, _))
+            case _ =>
+          }
+          super.traverse(e)
+        }
+      }
+      collector.traverse(fd)
+      compared = compared.updated(fd.id, own)
+      calls = calls.updated(fd.id, called.distinct.toSeq)
+    }
+
+    var changed = true
+    while (changed) {
+      changed = false
+      for (fd <- generic) {
+        val before = compared(fd.id)
+        val after = calls(fd.id).foldLeft(before) { case (acc, (id, tps)) =>
+          compared.getOrElse(id, OrderedSet.empty).foldLeft(acc)((acc, i) => acc ++ tps.applyOrElse(i, _ => OrderedSet.empty[Int]))
+        }
+        if (after.size != before.size) {
+          compared = compared.updated(fd.id, after)
+          changed = true
+        }
+      }
+    }
+    compared
+  }
+
+  /** The type parameters of the function `id`, by their indices, that the call at the types `tps`
+    * instantiates with types that contain functions although the function compares their values as
+    * booleans (see [[comparedTypeParameters]]). Such a call doesn't type. */
+  def misusedTypeParameters(id: Identifier, tps: Seq[Type]): Set[Int] =
+    if (modes.quantifiers == QuantifierMode.Boolean) OrderedSet.empty else {
+      val functional = tps.indices.filter(i => comparesFunctions(tps(i))).toOrderedSet
+      if (functional.isEmpty) functional else functional & comparedTypeParameters(id)
+    }
+
+  /** Whether `tpe` is or has a function type as a component, where `select` can answer for a sort
+    * instead of its type arguments and its fields. */
+  private def findsFunction(tpe: Type)(select: ADTSort => Option[Boolean]): Boolean = {
+    // the sorts already looked into: a recursive field adds nothing to the others
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def rec(tpe: Type): Boolean = tpe match {
+      case (_: FunctionType) | (_: PiType) => true
+      case TypeParameter(_, flags) => flags.contains(MayContainFunctions)
+      case RefinementType(vd, _) => rec(vd.tpe)
+      case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
+      case ADTType(id, tps) =>
+        val sort = lookupSort(id)
+        sort.flatMap(select).getOrElse(tps.exists(rec) || (seen.add(id) && sort.exists(
+          _.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))))
+      case NAryType(tps, _) => tps.exists(rec)
     }
     rec(tpe)
   }

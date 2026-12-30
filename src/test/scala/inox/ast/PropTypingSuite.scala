@@ -124,8 +124,8 @@ class PropTypingSuite extends AnyFunSuite {
     val boolean = Lambda(Seq("y" :: IntegerType()), b)
     typed(PropType(), Application(Lambda(Seq(q), Application(q.toVariable, Seq(i))), Seq(boolean)))
     // an equality between predicates is a proposition, and so is a choice between them
-    typed(PropType(), Equals(pred, pred), Equals(pred, boolean))
-    typed(BooleanType(), Equals(boolean, boolean))
+    // or between functions
+    typed(PropType(), Equals(pred, pred), Equals(pred, boolean), Equals(boolean, boolean))
     typed(predT, IfExpr(positive, pred, pred))
     typed(Untyped, IfExpr(Equals(pred, pred), i, i))
     // one can't quantify over propositions or predicates
@@ -298,11 +298,214 @@ class PropTypingSuite extends AnyFunSuite {
     typed(FunctionType(Seq(predT), PropType()), at1)
     typed(Untyped, Equals(at1, at1), Equals(curried, curried), Equals(inPair, inPair),
       Equals(Tuple(Seq(at1, i)), Tuple(Seq(at1, i))))
-    // functions that take predicates but don't return propositions keep a boolean equality
+    // functions that take predicates but don't return propositions are compared like the others
     val count = Lambda(Seq(q), i)
-    typed(BooleanType(), Equals(count, count))
+    typed(PropType(), Equals(count, count))
     // and predicates are still compared
     typed(PropType(), Equals(pred, pred))
+  }
+
+  test("Comparisons of functions are propositions where quantifiers are") {
+    val holderID = FreshIdentifier("Holder")
+    val holderConsID = FreshIdentifier("HolderCons")
+    val holder = mkSort(holderID)() { _ => Seq((holderConsID, Seq(ValDef(FreshIdentifier("f"), fT)))) }
+    // quotients of functions, by a proposition and by a boolean
+    def quotient(name: String, result: Type)(eqv: (Expr, Expr) => Expr) = {
+      val eqvID = FreshIdentifier(name + "Eqv")
+      val fd = mkFunDef(eqvID)() { _ => (Seq("f" :: fT, "g" :: fT), result, { case Seq(f, g) => eqv(f, g) }) }
+      val sort = mkSort(FreshIdentifier(name), IsQuotient(eqvID))() { _ =>
+        Seq((FreshIdentifier(name + "Cons"), Seq(ValDef(FreshIdentifier("rep"), fT)))) }
+      (sort, fd)
+    }
+    val (everywhere, everywhereEqv) = quotient("Everywhere", PropType()) { (f, g) =>
+      forall("x" :: IntegerType())(x => f(x) === g(x)) }
+    val (atOne, atOneEqv) = quotient("AtOne", BooleanType())((f, g) => f(i) === g(i))
+
+    val syms = propositional.withSorts(Seq(holder, everywhere, atOne)).withFunctions(Seq(everywhereEqv, atOneEqv))
+    syms.ensureWellFormed
+
+    def comparisons(tpe: Type): Seq[Expr] = {
+      val x = Variable.fresh("x", tpe)
+      val s = Variable.fresh("s", SetType(tpe))
+      Seq(Equals(x, x), Equals(s, s), ElementOfSet(x, s), SubsetOf(s, s))
+    }
+    val functions = Seq(
+      fT, TupleType(Seq(IntegerType(), fT)), SetType(fT), BagType(fT), MapType(fT, IntegerType()),
+      MapType(IntegerType(), fT), ADTType(boxID, Seq(fT)), ADTType(holderID, Seq()),
+      PiType(Seq("x" :: IntegerType()), IntegerType()), SigmaType(Seq("x" :: IntegerType()), fT),
+      RefinementType("f" :: fT, b), ADTType(everywhere.id, Seq()),
+      TupleType(Seq(ADTType(everywhere.id, Seq()), IntegerType())))
+    val others = Seq(
+      IntegerType(), TupleType(Seq(IntegerType(), BooleanType())), ADTType(boxID, Seq(IntegerType())),
+      TypeParameter.fresh("A"), ADTType(atOne.id, Seq()), TupleType(Seq(ADTType(atOne.id, Seq()), IntegerType())))
+
+    locally {
+      given Symbols = syms
+      for (tpe <- functions; e <- comparisons(tpe)) {
+        typed(PropType(), e, Not(e), And(e, b))
+        // a term can't branch on the comparison
+        typed(Untyped, IfExpr(e, i, i))
+      }
+      for (tpe <- others; e <- comparisons(tpe)) typed(BooleanType(), e)
+      // what is in the values can still be compared
+      typed(BooleanType(), Equals(f(i), i))
+      typed(Untyped, ElementOfSet(i, Variable.fresh("s", SetType(fT))))
+    }
+    locally {
+      given Symbols = syms.withQuantifiers(QuantifierMode.Boolean)
+      for (tpe <- functions ++ others; e <- comparisons(tpe)) typed(BooleanType(), e)
+    }
+  }
+
+  test("Collections can't compute with the equality of functions") {
+    val keyT = TupleType(Seq(IntegerType(), fT))
+    def operations(tpe: Type): Seq[Expr] = {
+      val x = Variable.fresh("x", tpe)
+      val s = Variable.fresh("s", SetType(tpe))
+      val g = Variable.fresh("g", BagType(tpe))
+      val m = Variable.fresh("m", MapType(tpe, IntegerType()))
+      Seq(
+        SetIntersection(s, s), SetDifference(s, s),
+        FiniteBag(Seq(x -> i), tpe), BagAdd(g, x), MultiplicityInBag(x, g),
+        BagIntersection(g, g), BagUnion(g, g), BagDifference(g, g),
+        FiniteMap(Seq(x -> i), i, tpe, IntegerType()), MapApply(m, x), MapUpdated(m, x, i), MapMerge(s, m, m))
+    }
+    locally {
+      given Symbols = propositional
+      typed(Untyped, operations(keyT)*)
+      for (e <- operations(IntegerType())) assert(e.getType != Untyped, s"for $e")
+      // these don't depend on which elements are equal
+      val x = Variable.fresh("x", keyT)
+      val s = Variable.fresh("s", SetType(keyT))
+      typed(SetType(keyT), FiniteSet(Seq(x, x), keyT), SetAdd(s, x), SetUnion(s, s))
+      // the values of a map aren't compared
+      typed(fT, MapApply(FiniteMap(Seq(i -> f), f, IntegerType(), fT), i))
+    }
+    locally {
+      given Symbols = boolean
+      for (e <- operations(keyT)) assert(e.getType != Untyped, s"for $e")
+    }
+  }
+
+  test("Functions that compare functions are inferred to be predicates") {
+    val sT = SetType(fT)
+    val includedID = FreshIdentifier("included")
+    val included = mkFunDef(includedID)() { _ =>
+      (Seq("a" :: sT, "b" :: sT), BooleanType(), { case Seq(a, b) => SubsetOf(a, b) })
+    }
+    val sameID = FreshIdentifier("same")
+    val same = mkFunDef(sameID)() { _ =>
+      (Seq("a" :: sT, "b" :: sT), BooleanType(), { case Seq(a, b) =>
+        And(FunctionInvocation(includedID, Seq(), Seq(a, b)), FunctionInvocation(includedID, Seq(), Seq(b, a))) })
+    }
+    val pickID = FreshIdentifier("pick")
+    val pick = mkFunDef(pickID)() { _ =>
+      (Seq("a" :: sT, "b" :: sT), sT, { case Seq(a, b) => IfExpr(FunctionInvocation(sameID, Seq(), Seq(a, b)), a, b) })
+    }
+    val inference = transformers.PropositionInference(inox.trees)
+    val syms = NoSymbols.withFunctions(Seq(included, same))
+    assert(inference.transform(syms) eq syms)
+    val inferred = inference.transform(syms.withQuantifiers(QuantifierMode.Propositional))
+    inferred.ensureWellFormed
+    assert(inferred.getFunction(includedID).returnType == PropType())
+    assert(inferred.getFunction(sameID).returnType == PropType())
+    // a function that chooses a value with such a comparison doesn't type
+    val picking = syms.withFunctions(Seq(pick))
+    picking.ensureWellFormed
+    val chosen = inference.transform(picking.withQuantifiers(QuantifierMode.Propositional))
+    intercept[chosen.TypeErrorException](chosen.ensureWellFormed)
+  }
+
+  test("Generic functions compare functions with a version of their own") {
+    // def incl[T](a: Set[T], b: Set[T]): Boolean = a.subsetOf(b)
+    // def same[T, U](a: Set[T], b: Set[T], u: U): Boolean = incl(a, b) && incl(b, a)
+    // def nest[T](a: Set[T], n: BigInt): Boolean = if (n <= 0) incl(a, a) else nest(Set((a, a)), n - 1)
+    def boolean(id: Identifier, names: String*)(params: Seq[Type] => Seq[ValDef])(body: (Seq[Type], Seq[Variable]) => Expr) =
+      mkFunDef(id)(names*) { tps => (params(tps), BooleanType(), vs => body(tps, vs)) }
+    val inclID = FreshIdentifier("incl")
+    val incl = boolean(inclID, "T") { case Seq(t) => Seq("a" :: SetType(t), "b" :: SetType(t)) } {
+      (_, vs) => SubsetOf(vs(0), vs(1)) }
+    val sameID = FreshIdentifier("same")
+    val same = boolean(sameID, "T", "U") { case Seq(t, u) => Seq("a" :: SetType(t), "b" :: SetType(t), "u" :: u) } {
+      (tps, vs) =>
+        val (t, a, b) = (tps.head, vs(0), vs(1))
+        And(FunctionInvocation(inclID, Seq(t), Seq(a, b)), FunctionInvocation(inclID, Seq(t), Seq(b, a))) }
+    val nestID = FreshIdentifier("nest")
+    val nest = boolean(nestID, "T") { case Seq(t) => Seq("a" :: SetType(t), "n" :: IntegerType()) } {
+      (tps, vs) =>
+        val (t, a, n) = (tps.head, vs(0), vs(1))
+        val pairT = TupleType(Seq(SetType(t), SetType(t)))
+        IfExpr(n <= E(BigInt(0)), FunctionInvocation(inclID, Seq(t), Seq(a, a)),
+          FunctionInvocation(nestID, Seq(pairT), Seq(FiniteSet(Seq(Tuple(Seq(a, a))), pairT), n - E(BigInt(1))))) }
+
+    val generic = NoSymbols.withFunctions(Seq(incl, same, nest, id))
+    val syms = generic.withQuantifiers(QuantifierMode.Propositional)
+    syms.ensureWellFormed
+    for (s <- Seq(syms, generic)) {
+      assert(s.comparedTypeParameters(inclID) == Set(0))
+      assert(s.comparedTypeParameters(sameID) == Set(0))
+      assert(s.comparedTypeParameters(nestID) == Set(0))
+      assert(s.comparedTypeParameters(idID) == Set())
+    }
+
+    def set(tpe: Type) = Variable.fresh("s", SetType(tpe))
+    val (fs, is) = (set(fT), set(IntegerType()))
+    def sameAt(s: Variable, t: Type, u: Expr, uT: Type) = FunctionInvocation(sameID, Seq(t, uT), Seq(s, s, u))
+    val onFunctions = sameAt(fs, fT, i, IntegerType())
+    val onIntegers = sameAt(is, IntegerType(), f, fT)
+    val nested = FunctionInvocation(nestID, Seq(fT), Seq(fs, i))
+    val inference = transformers.PropositionInference(inox.trees)
+    locally {
+      given Symbols = syms
+      typed(Untyped, onFunctions, nested, FunctionInvocation(inclID, Seq(fT), Seq(fs, fs)))
+      typed(BooleanType(), onIntegers)
+      typed(fT, FunctionInvocation(idID, Seq(fT), Seq(f)))
+    }
+    // calls that don't compare functions keep the function
+    assert(inference.transform(syms) eq syms)
+    locally {
+      val (same, e) = inference.transform(syms, onIntegers)
+      assert((same eq syms) && e == onIntegers)
+    }
+    val query = And(Seq(onIntegers, onFunctions, nested))
+    val (inferred, e) = inference.transform(syms, query)
+    inferred.ensureWellFormed
+    given Symbols = inferred
+    val And(Seq(first, second, third)) = e: @unchecked
+    assert(first == onIntegers)
+    typed(BooleanType(), first)
+    typed(PropType(), second, third)
+    typed(Untyped, IfExpr(second, i, i))
+    // a single version of each function, which recursion at larger types shares, and the function itself
+    assert(inferred.functions.values.groupBy(_.id.name).map((name, fds) => name -> fds.size) ==
+      Map("incl" -> 2, "same" -> 2, "nest" -> 2, "id" -> 1))
+    for (id <- Seq(inclID, sameID, nestID)) assert(inferred.getFunction(id) == syms.getFunction(id))
+    for (fd <- inferred.functions.values if !syms.functions.contains(fd.id)) {
+      assert(fd.returnType == PropType())
+      assert(fd.tparams.map(_.flags.contains(MayContainFunctions)) == fd.tparams.indices.map(_ == 0))
+      assert(inferred.comparedTypeParameters(fd.id) == Set())
+    }
+    assert(inference.transform(inferred) eq inferred)
+    // under boolean quantifiers, the functions are left as they are
+    val (unchanged, sameQuery) = inference.transform(generic, query)
+    assert((unchanged eq generic) && sameQuery == query)
+    assert(query.getType(using generic) == BooleanType())
+  }
+
+  test("Generic functions can't choose a value by comparing functions") {
+    // def add[T](s: Set[T], x: T, n: BigInt): BigInt = if (s.contains(x)) n else n + 1
+    val addID = FreshIdentifier("add")
+    val add = mkFunDef(addID)("T") { case Seq(t) =>
+      (Seq("s" :: SetType(t), "x" :: t, "n" :: IntegerType()), IntegerType(), { case Seq(s, x, n) =>
+        IfExpr(ElementOfSet(x, s), n, n + E(BigInt(1))) })
+    }
+    val syms = NoSymbols.withFunctions(Seq(add)).withQuantifiers(QuantifierMode.Propositional)
+    syms.ensureWellFormed
+    val inference = transformers.PropositionInference(inox.trees)
+    val call = FunctionInvocation(addID, Seq(fT), Seq(Variable.fresh("s", SetType(fT)), f, i))
+    assert(call.getType(using syms) == Untyped)
+    val (inferred, _) = inference.transform(syms, call)
+    intercept[inferred.TypeErrorException](inferred.ensureWellFormed)
   }
 
   test("Propositions can be refined") {

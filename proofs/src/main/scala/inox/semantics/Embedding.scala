@@ -54,12 +54,6 @@ object Embedding {
     if (cs.forall(_.isDefined)) Some(list(cs.flatten)) else None
   }
 
-  /** Whether the values of `t` may contain functions, whose equality is a proposition. */
-  def hasFunctions(t: Type)(using Symbols): Boolean = typeOps.exists {
-    case _: FunctionType | _: PiType => true
-    case _ => false
-  }(t)
-
   /** Whether `e` is a proposition: a quantifier, a term of type `PropType`, a connective,
     * condition, equality or assumption of propositions, or a call of a function whose body is
     * one (apart from its own calls). The semantics has terms of their own for these, which
@@ -88,10 +82,10 @@ object Embedding {
     case Or(es) => es.exists(isProposition(_, seen, vars))
     case Implies(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars)
     case Not(a) => isProposition(a, seen, vars)
-    case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || hasFunctions(l.getType) ||
+    case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || symbols.comparesFunctions(l.getType) ||
       propEquality(l.getType, seen).isDefined
-    case ElementOfSet(a, _) => hasFunctions(a.getType)
-    case SubsetOf(a, _) => hasFunctions(a.getType)
+    case ElementOfSet(a, _) => symbols.comparesFunctions(a.getType)
+    case SubsetOf(a, _) => symbols.comparesFunctions(a.getType)
     case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
     case Assume(_, b) => isProposition(b, seen, vars)
     case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
@@ -102,7 +96,7 @@ object Embedding {
   }
 
   /** An Inox expression in the semantics, if it is in its fragment. */
-  def expr(e: Expr)(using Symbols): Option[S.Expr] = {
+  def expr(e: Expr)(using symbols: Symbols): Option[S.Expr] = {
     def all(es: Seq[Expr]): Option[S.List[S.Expr]] = {
       val cs = es.map(expr)
       if (cs.forall(_.isDefined)) Some(list(cs.flatten)) else None
@@ -181,10 +175,10 @@ object Embedding {
       case FiniteSet(es, b) => for (xs <- all(es); t <- tpe(b)) yield S.FiniteSet(xs, t)
       case SetAdd(a, b) => two(a, b)(S.SetAdd(_, _))
       // membership of a value with functions compares them extensionally: it's a proposition
-      case ElementOfSet(a, b) if hasFunctions(a.getType) => two(a, b)(S.ExtElementOfSet(_, _))
+      case ElementOfSet(a, b) if symbols.comparesFunctions(a.getType) => two(a, b)(S.ExtElementOfSet(_, _))
       case ElementOfSet(a, b) => two(a, b)(S.ElementOfSet(_, _))
       // so is the inclusion of sets of such values
-      case SubsetOf(a, b) if hasFunctions(a.getType) => two(a, b)(S.ExtSubsetOf(_, _))
+      case SubsetOf(a, b) if symbols.comparesFunctions(a.getType) => two(a, b)(S.ExtSubsetOf(_, _))
       case SubsetOf(a, b) => two(a, b)(S.SubsetOf(_, _))
       case SetIntersection(a, b) => two(a, b)(S.SetIntersection(_, _))
       case SetUnion(a, b) => two(a, b)(S.SetUnion(_, _))
@@ -218,7 +212,7 @@ object Embedding {
         val rep = l.getType.asInstanceOf[ADTType].getSort.definition.representation.id
         for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r))
           yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b).map(S.ADTSelector(_, rep))))
-      case Equals(l, r) if !isProposition(l) && !isProposition(r) && hasFunctions(l.getType) =>
+      case Equals(l, r) if !isProposition(l) && !isProposition(r) && symbols.comparesFunctions(l.getType) =>
         two(l, r)(S.ExtEquals(_, _))
       case e @ Equals(l, r) if isProposition(e) => two(l, r)(S.PropEquals(_, _))
       case e @ And(es) if isProposition(e) => all(es).map(S.PropAnd(_))

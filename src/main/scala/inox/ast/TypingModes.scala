@@ -8,7 +8,8 @@ package ast
   * - [[QuantifierMode.Boolean]]: a `Forall` is a boolean, which evaluators compute by calling a
   *   solver. Quantifiers can then appear anywhere a boolean can.
   * - [[QuantifierMode.Propositional]]: a `Forall` is a proposition (see `PropType`). It has a
-  *   truth value but no evaluation rule, and can't be used as a value.
+  *   truth value but no evaluation rule, and can't be used as a value. So is a comparison of
+  *   functions, which quantifies over their arguments (see [[TypeOps.comparisonType]]).
   */
 enum QuantifierMode {
   case Boolean, Propositional

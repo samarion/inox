@@ -115,7 +115,7 @@ class SerializationSuite extends AnyFunSuite {
   }
 
   test("Definitions") {
-    val tp = TypeParameter.fresh("T")
+    val tp = TypeParameter.fresh("T", Seq(MayContainFunctions))
     val listId = FreshIdentifier("List")
     val consId = FreshIdentifier("Cons")
     val nilId = FreshIdentifier("Nil")
@@ -129,6 +129,7 @@ class SerializationSuite extends AnyFunSuite {
     val back = roundTrip(sort)
     assert(back.id == sort.id)
     assert(back.tparams == sort.tparams)
+    assert(back.tparams.map(_.flags) == sort.tparams.map(_.flags))
     assert(back.constructors == sort.constructors)
     assert(back.constructors.map(_.fields) == sort.constructors.map(_.fields))
     assert(back.flags == sort.flags)

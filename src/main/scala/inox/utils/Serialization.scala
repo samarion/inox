@@ -683,6 +683,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     // Stainless uses the identifiers from 120 to 280, and 145 is its `SymbolIdentifier`
     classSerializer[IsQuotient]     (300),
     // 301 was the flag of the functions that respect the equivalences of quotients, which all do
+    classSerializer[MayContainFunctions.type] (302),
 
     // Inox Definitions
     mappingSerializer[ValDef](94)(_.toVariable)(_.toVal),

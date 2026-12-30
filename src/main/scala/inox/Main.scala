@@ -384,8 +384,14 @@ class InoxMain extends MainHelpers {
       val queryCtx = withScriptOptions(ctx, options)
       val quantifiers = queryCtx.options.findOptionOrDefault(ast.optQuantifiers)
       val inference = transformers.PropositionInference(inox.trees)
-      val symbols = inference.transform(p.symbols.withQuantifiers(quantifiers))
-      (InoxProgram(symbols), e.map(inference.transform(_)(using symbols)), getProof, queryCtx)
+      val declared = p.symbols.withQuantifiers(quantifiers)
+      val (symbols, expr) = e match {
+        case Some(e) =>
+          val (symbols, expr) = inference.transform(declared, e)
+          (symbols, Some(expr))
+        case None => (inference.transform(declared), None)
+      }
+      (InoxProgram(symbols), expr, getProof, queryCtx)
     }
   }
 
