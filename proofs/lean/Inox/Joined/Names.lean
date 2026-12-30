@@ -4003,7 +4003,7 @@ def Link.restypOfAux (L : Link) (R : InputRead) (f t : Id) : Bool :=
             (R.total || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
         symKind k' (((L.resCode g).map LK.code).getD k) &&
         L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
-        (tyEq 100 U' U || tyEq 100 U' (baseTy U))
+        (tyAlpha U' U || tyAlpha U' (baseTy U))
     | _, _ => false
   | _, _, _ => false
 
@@ -4135,6 +4135,36 @@ theorem restypOf_eq (L : Link) (R : InputRead) (f t : Id) :
     L.restypOf R f t = L.restypOfAux R f t := by
   unfold Link.restypOf
   rw [restypOfAux_interps', restypOfAux_inBs']
+
+/-- The typing symbol of the query of the type that the result of the uninterpreted function that `f`
+names refines (`Link.rtypOf`): one that says that every value is of its type, or else one that holds of
+every result of `f` (`Link.restypOf`), whatever its arguments. -/
+def Link.rtypSym (L : Link) (R : InputRead) (f : Id) : Option Id :=
+  (L.rtypOf R f).or (match L.unintTyOf R f, L.uguardOf R f with
+    | some (.PiType _ (.RefinementType _ B _)), none =>
+      L.tys.findSome? fun (t, _, U') => if tyAlpha U' (baseTy B) && L.restypOf R f t then some t else none
+    | _, _ => none)
+
+/-- What `Link.rtypSym` finds. -/
+theorem rtypSym_some {L : Link} {R : InputRead} {f t : Id} (h : L.rtypSym R f = some t) :
+    L.rtypOf R f = some t ∨ L.uguardOf R f = none ∧ L.restypOf R f t = true := by
+  unfold Link.rtypSym at h
+  cases hr : L.rtypOf R f with
+  | some t' => rw [hr] at h; exact .inl h
+  | none =>
+    rw [hr] at h
+    rw [Option.none_or] at h
+    split at h
+    · next hg =>
+      obtain ⟨⟨t1, k, U'⟩, -, he⟩ := List.exists_of_findSome?_eq_some h
+      simp only at he
+      split at he
+      · next hc =>
+        cases he
+        simp only [Bool.and_eq_true] at hc
+        exact .inr ⟨hg, hc.2⟩
+      · cases he
+    · cases h
 
 /-- The primitive types are of `argL`. -/
 theorem argL_basicTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
@@ -4427,7 +4457,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   uconst f θ := if L.quots.isSome then none else
     (L.ukey f θ).bind fun h => (L.uk.lookup h).map fun p => (p.2, p.1)
   utyp f θ := (L.ukey f θ).bind (L.utypOf R)
-  rtyp f θ := (L.ukey f θ).bind (L.rtypOf R)
+  rtyp f θ := (L.ukey f θ).bind (L.rtypSym R)
   restyp f θ t := (L.ukey f θ).any fun h => L.restypOf R h t
   valKinds t := L.valKindsOf R t
   apptyp g t := L.apptypOf R g t

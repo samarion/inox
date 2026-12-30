@@ -32,7 +32,25 @@ def Link.withInBs (L : Link) (bs : List Binding) : Link := { L with inBs := bs }
 section
 variable (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
 
-theorem sig_inBs : (L.withInBs bs).sig R = L.sig R := rfl
+theorem restypOf_inBs : (L.withInBs bs).restypOf R = L.restypOf R := by
+  funext f t
+  unfold Link.restypOf
+  rfl
+
+theorem tys_inBs : (L.withInBs bs).tys = L.tys := rfl
+
+theorem rtypSym_inBs : (L.withInBs bs).rtypSym R = L.rtypSym R := by
+  funext f
+  have h1 : (L.withInBs bs).rtypOf R f = L.rtypOf R f := rfl
+  have h2 : (L.withInBs bs).unintTyOf R f = L.unintTyOf R f := rfl
+  have h3 : (L.withInBs bs).uguardOf R f = L.uguardOf R f := rfl
+  unfold Link.rtypSym
+  rw [h1, h2, h3, restypOf_inBs, tys_inBs]
+
+theorem sig_inBs : (L.withInBs bs).sig R = L.sig R := by
+  unfold Link.sig
+  rw [rtypSym_inBs]
+  rfl
 
 theorem ds_inBs : (L.withInBs bs).ds R = L.ds R := rfl
 
@@ -48,19 +66,36 @@ theorem wkeys_inBs : (L.withInBs bs).wkeys R = L.wkeys R := rfl
 
 theorem qdOf_inBs : qdOf R r (L.withInBs bs) = qdOf R r L := rfl
 
-theorem lowM_inBs : lowM R r (L.withInBs bs) = lowM R r L := rfl
-
 theorem refinements_inBs : (L.withInBs bs).refinements R = L.refinements R := rfl
 
-theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := rfl
+theorem freeBody_inBs : freeBody R (L.withInBs bs) = freeBody R L := by
+  funext s
+  have h : ({ L.withInBs bs with ur := [], rf := [] } : Link) =
+      ({ L with ur := [], rf := [] } : Link).withInBs bs := rfl
+  unfold freeBody
+  simp only [h, sig_inBs]
+  rfl
 
-theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
+theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := by
+  unfold freeBodies
+  simp only [freeBody_inBs]
+  rfl
+
+theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := by
+  unfold linkProgram
+  rw [freeBodies_inBs, refinements_inBs]
+
+theorem lowM_inBs : lowM R r (L.withInBs bs) = lowM R r L := by
+  unfold lowM
+  rw [linkProgram_inBs]
+  rfl
 
 theorem codeShape_inBs [ByResults] (Γt : List (Id × Ty)) (T : Ty) :
     codeShape R (L.withInBs bs) Γt T = codeShape R L Γt T := by
   have h : codeLeaf R (L.withInBs bs) Γt T = codeLeaf R L Γt T := by
     funext e
     unfold codeLeaf
+    simp only [sig_inBs, ctx_inBs]
     rfl
   funext e
   unfold codeShape
@@ -71,7 +106,7 @@ theorem sideLowE_inBs [ByResults] (h : Id) (k : LK) :
     sideLowE R r (L.withInBs bs) h k = sideLowE R r L h k := by
   funext e e'
   unfold sideLowE
-  simp only [codeShape_inBs]
+  simp only [codeShape_inBs, sig_inBs, ctx_inBs]
   rfl
 
 theorem falseQ_inBs [ByResults] (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
@@ -94,6 +129,46 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
+theorem aboutPath_inBs (Γ : Id → Option (Expr × LK)) : aboutPath R (L.withInBs bs) Γ = aboutPath R L Γ := by
+  funext es a
+  unfold aboutPath
+  rw [sig_inBs]
+  rfl
+
+theorem testAt_inBs (Γ : Id → Option (Expr × LK)) : testAt R (L.withInBs bs) Γ = testAt R L Γ := by
+  funext es c Ts g
+  unfold testAt
+  simp only [sig_inBs]
+  rfl
+
+theorem splitsHere_inBs (Γ : Id → Option (Expr × LK)) :
+    splitsHere R (L.withInBs bs) Γ = splitsHere R L Γ := by
+  funext es T κ a
+  unfold splitsHere
+  simp only [testAt_inBs]
+
+theorem refTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
+    refTypingOk R (L.withInBs bs) Γ = refTypingOk R L Γ := by
+  funext es T c
+  unfold refTypingOk
+  simp only [sig_inBs]
+  rfl
+
+theorem fnKindOk_inBs : (L.withInBs bs).fnKindOk R = L.fnKindOk R := rfl
+
+theorem leafTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) :
+    leafTypingOk R (L.withInBs bs) tv Γ = leafTypingOk R L tv Γ := by
+  funext es T c
+  unfold leafTypingOk
+  simp only [sig_inBs, tys_inBs, fnKindOk_inBs, refTypingOk_inBs]
+  rfl
+
+theorem partGuard_inBs (Γ : Id → Option (Expr × LK)) :
+    partGuard R (L.withInBs bs) Γ = partGuard R L Γ := by
+  funext ok T d a
+  unfold partGuard
+  rfl
+
 theorem unfTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
       unfTypingOk R (L.withInBs bs) tv Γ ps n es T κ a = unfTypingOk R L tv Γ ps n es T κ a
@@ -102,8 +177,7 @@ theorem unfTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) (p
     have ih : unfTypingOk R (L.withInBs bs) tv Γ ps n = unfTypingOk R L tv Γ ps n := by
       funext es T κ a; exact unfTypingOk_inBs tv Γ ps n es T κ a
     unfold unfTypingOk
-    simp only [ih]
-    rfl
+    simp only [ih, aboutPath_inBs, testAt_inBs, splitsHere_inBs, leafTypingOk_inBs, partGuard_inBs]
 
 theorem witTypedAsm_inBs : witTypedAsm R (L.withInBs bs) = witTypedAsm R L := by
   funext g e
@@ -117,14 +191,59 @@ theorem typGuards_inBs : typGuards R r (L.withInBs bs) = typGuards R r L := by
   funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs, trueVar_inBs]
 
 theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
-    setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := rfl
+    setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := by
+  have h : refTypingAt R (L.withInBs bs) = refTypingAt R L := by
+    funext e' k T c
+    unfold refTypingAt
+    rw [sig_inBs]
+  funext a
+  unfold setTypingAsm
+  simp only [h]
+  rfl
+
+theorem fnTypedAsm_inBs : fnTypedAsm R (L.withInBs bs) = fnTypedAsm R L := by
+  funext g q
+  unfold fnTypedAsm
+  simp only [ctx_inBs, tys_inBs, fnKindOk_inBs]
+
+theorem typedVars_inBs : (L.withInBs bs).typedVars R = L.typedVars R := by
+  unfold Link.typedVars
+  simp only [ctx_inBs, tys_inBs, fnTypedAsm_inBs]
+  rfl
+
+theorem refTypedAsm_inBs : refTypedAsm R (L.withInBs bs) = refTypedAsm R L := rfl
+
+theorem parts_inBs : (L.withInBs bs).parts = L.parts := rfl
+
+theorem pathTypedIn_inBs (ok : Ty → LK → Bool) (S : LSig) (Γ : Id → Option (Expr × LK)) (g : Id) (e : Expr) :
+    pathTypedIn R ok (L.withInBs bs) S Γ g e = pathTypedIn R ok L S Γ g e := by
+  unfold pathTypedIn
+  simp only [pathsTo_inBs]
+  rfl
+
+theorem depTypedIn_inBs (ok : Ty → LK → Bool) (S : LSig) (Γ : Id → Option (Expr × LK)) (g : Id) (e : Expr) :
+    depTypedIn R ok (L.withInBs bs) S Γ g e = depTypedIn R ok L S Γ g e := by
+  unfold depTypedIn
+  simp only [pathsTo_inBs]
+  rfl
+
+theorem pathTypedAsm_inBs : pathTypedAsm R (L.withInBs bs) = pathTypedAsm R L := by
+  funext g e
+  unfold pathTypedAsm
+  rw [pathTypedIn_inBs, fnKindOk_inBs, sig_inBs, ctx_inBs]
+
+theorem depTypedAsm_inBs : depTypedAsm R (L.withInBs bs) = depTypedAsm R L := by
+  funext g e
+  unfold depTypedAsm
+  rw [depTypedIn_inBs, fnKindOk_inBs, sig_inBs, ctx_inBs]
+  rfl
 
 theorem typedAsm_inBs (Γs : List (Id × Ty)) :
     typedAsm R (L.withInBs bs) Γs = typedAsm R L Γs := by
   funext a
-  unfold typedAsm pathTypedAsm depTypedAsm pathTypedIn depTypedIn
-  simp only [pathsTo_inBs, unfTypingOk_inBs, setTypingAsm_inBs, witTypedAsm_inBs]
-  rfl
+  unfold typedAsm
+  simp only [pathTypedAsm_inBs, depTypedAsm_inBs, unfTypingOk_inBs, setTypingAsm_inBs, witTypedAsm_inBs,
+    fnTypedAsm_inBs, typedVars_inBs, refTypedAsm_inBs, ctx_inBs, parts_inBs]
 
 theorem truth_inBs (y : Id) : (L.withInBs bs).truth R r y = L.truth R r y := by
   unfold Link.truth
@@ -161,7 +280,7 @@ theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
 theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
   funext q
   unfold guardOk
-  simp only [typGuards_inBs, typedAsm_inBs]
+  simp only [typGuards_inBs, typedAsm_inBs, sig_inBs, ctx_inBs, qdOf_inBs, linkProgram_inBs]
   rfl
 
 theorem guardOkN_inBs : ∀ n, guardOkN R r (L.withInBs bs) n = guardOkN R r L n := by
@@ -183,8 +302,6 @@ theorem sortPairs_inBs : (L.withInBs bs).sortPairs = L.sortPairs := rfl
 theorem ω_inBs : (L.withInBs bs).ω = L.ω := rfl
 
 theorem ωg_inBs : (L.withInBs bs).ωg = L.ωg := rfl
-
-theorem tys_inBs : (L.withInBs bs).tys = L.tys := rfl
 
 theorem wits_inBs : (L.withInBs bs).wits R = L.wits R := rfl
 

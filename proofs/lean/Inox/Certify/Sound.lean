@@ -188,7 +188,7 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
 /-! ## The arms -/
 
 /-- The interpretations of the encoded input of `varsWhy`, where they are typed, meet `CallsTyped`: under
-total functions, `foResultsCheck` gives them results of first-order types. -/
+total functions, `foResultsCheck` gives them results without functions. -/
 theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inox.Input.Coverage}
     {R0 Re : InputRead} (h : foResultsCheck C Re = true)
     (hit : InputRead.InterpsTyped O { Re with interps := Inox.BagInput.allInterps C R0 Re })

@@ -1861,13 +1861,14 @@ def argRefs (R : InputRead) (L : Link) (A : List AppTerm) : List (List SmtTerm �
     | some (.FunctionType Ts _), .IntegerType :: As => argRefsOf R L a.G Ts As a.us
     | _, _ => []
 
-/-- The variables of the input of types of function values that mention variables that the query has no terms
-for, such as uninterpreted functions, at the erasure of these types, where the typings give it: always under
-partial functions, and where the parameters have no refinements under total ones (`has_type_erase_isFn`). -/
+/-- The variables of the input of types of function values that have refinements, or that mention variables that
+the query has no terms for, such as uninterpreted functions, at the erasure of these types, where the typings
+give it: always under partial functions, and where the parameters have no refinements under total ones
+(`has_type_erase_isFn`). -/
 def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
   let vs := (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (QVar.cvar (dataOf r))
   vs.filterMap fun c =>
-    if (ctxOver vs (fvT c.T)).isNone && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
+    if ((ctxOver vs (fvT c.T)).isNone || !tyEq 100 (erase c.T) c.T) && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
 /-- The terms `rs`, and those that the definitions `defs` of the script say equal to them, such as the
@@ -1900,11 +1901,12 @@ def eraseRef (R : InputRead) (t : TRef) : Option TRef :=
   if t.tenv.isEmpty && isFnTy t.T && (!R.total || totalFnTy R.detTy t.T) then
     some { t with T := erase t.T } else none
 
-/-- The typings of `gs` of function values at types that mention variables without values, at the erasures of
-these (`eraseRef`). -/
+/-- The typings of `gs` of function values at types that have refinements, or that mention variables without
+values, at the erasures of these (`eraseRef`): a script may type the results of a function at the types without
+their refinements too. -/
 def bareRefs (R : InputRead) (gs : List (List SmtTerm × TRef)) : List (List SmtTerm × TRef) :=
   gs.filterMap fun (G, t) =>
-    if (fvT t.T).all (cnames t.ctx).contains then none else (eraseRef R t).map (G, ·)
+    if (fvT t.T).all (cnames t.ctx).contains && tyEq 100 (erase t.T) t.T then none else (eraseRef R t).map (G, ·)
 
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
 those of `openRefs`, of the terms that the script says equal to these (`aliasRefs`), of the terms of the typing symbols (`knownRefs`), of the uninterpreted functions and their results

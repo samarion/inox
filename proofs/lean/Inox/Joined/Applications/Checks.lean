@@ -1624,8 +1624,8 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
             gt [v'] = .Ok (.BoolV true) := fun hvT => by
         have hvT' : O.has_type R.program (.Env [] []) v U' = true := by
           rcases hU' with h | h
-          · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact hvT
-          · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact has_type_base hO hTW U hvT
+          · rw [tyAlpha_has_type hTW h]; exact hvT
+          · rw [tyAlpha_has_type hTW h]; exact has_type_base hO hTW U hvT
         have hG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd)
           htys _ _ _ _ hft
         refine ⟨_, hG, ?_⟩
@@ -1861,6 +1861,15 @@ theorem apptyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     exact holds_self (holdsC_of ⟨a, hl, v, hvT, ha⟩)
   · cases ht
 
+/-- What `Link.restypOf` reads of the typing symbol. -/
+theorem restypOf_sym {R : InputRead} {L : Link} {f t : Id} (ht : L.restypOf R f t = true) :
+    ∃ t' k' U', L.tys.find? (·.1 == t) = some (t', k', U') := by
+  rw [restypOf_eq] at ht
+  unfold Link.restypOfAux at ht
+  split at ht
+  · next h => exact ⟨_, _, _, h⟩
+  · cases ht
+
 /-- The typing symbol of the type that the result of an uninterpreted function refines
 (`Link.rtypOf`) holds of what its results, values of that type, are lowered to. -/
 theorem rtyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -1973,12 +1982,13 @@ theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.t
   · cases hx
 
 /-- What `fnTypedAsm` says: `q` is the lowering of a function variable of the input, of a closed
-function type, whose typing symbol is `g`. -/
+function type, whose typing symbol, or that of the type with contracts on its parameters, is `g`. -/
 theorem fnTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : fnTypedAsm R L g q = true) :
     ∃ x T T' k k' g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = true ∧
       closedIn 100 [] (R.tyOf x T) = true ∧ L.ctx R x = some (.Variable q, k) ∧
       symKind k' k = true ∧ L.tys.find? (·.1 == g) = some (g0, k', T') ∧
-      tyAlpha T' (R.tyOf x T) = true ∧ L.fnKindOk R T' k = true := by
+      (tyAlpha T' (R.tyOf x T) = true ∨ widerFnTy R T' (R.tyOf x T) = true) ∧
+      L.fnKindOk R T' k = true := by
   unfold fnTypedAsm at h
   obtain ⟨⟨x, T0⟩, -, hx⟩ := List.any_eq_true.mp h
   simp only at hx
@@ -1988,7 +1998,7 @@ theorem fnTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : fnTypedAsm R 
     obtain ⟨⟨hf, hc⟩, hm⟩ := hx
     split at hm
     · next q' k g0 k' T' hq hfd =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hm
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hm
       obtain ⟨⟨⟨rfl, hk⟩, hty⟩, hkT⟩ := hm
       exact ⟨x, T, T', k, k', g0, hT, hf, hc, hq, hk, hfd, hty, hkT⟩
     · cases hm
