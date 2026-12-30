@@ -8298,12 +8298,13 @@ def plowQIn (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → 
 
 /-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers, or `plowQIn` where
 the query states them as propositions, and whose Boolean bodies are lowered to what gets stuck where they
-do by `lowersCheck`. -/
+do by `lowersCheck`, with a signature that lowers partial functions and no loose definitions. -/
 def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
   lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys L.tysD (R.vars.map Prod.fst)
     (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) (plowQIn R r L)
-    (fun c q q' => lowersCheck (L.sig R) 1000 c.Γ q (lamSub L q') .prim) 5 c e e'
+    (fun c q q' => (L.sig R).isPartial && !(L.sig R).loose &&
+      lowersCheck (L.sig R) 1000 c.Γ q (lamSub L q') .prim) 5 c e e'
 
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
 mentions, or for a quantifier that it needs no instance of. -/

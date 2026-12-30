@@ -3882,8 +3882,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         case hPlowS =>
           -- the Boolean bodies get stuck in the query where they do in the input
           rintro c vars bsX hgX ⟨⟨B1, hE⟩, -⟩ - q q' hl hpI m hs
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hl
+          obtain ⟨⟨hSP, hSL⟩, hl⟩ := hl
           obtain ⟨m', hm'⟩ := Inox.Lowered.lowers_stuck0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
-            hRef hMerge hBase hPS hpI (L.sig_tyOk0 R hO) ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hl)
+            hRef hMerge hBase hPS hpI hSP hSL (L.sig_tyOk0 R hO) ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hl)
             hE rfl hs
           refine ⟨max m' 1, ?_⟩
           have hm1 := (Inox.FMono.feval_mono_all hO (le_max_left m' 1) _ _).stuck hm'
