@@ -398,7 +398,7 @@ private theorem feval_eq_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {en
   | Stuck => rw [ha] at h; cases h
   | OutOfFuel => rw [ha] at h; cases h
 
-private theorem feval_not_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+private theorem feval_not_ok' {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
     {a : Expr} {v : Value} (h : feval G O P m env (.Not a) = .Ok v) :
     ∃ ab, feval G O P m env a = .Ok (.BoolV ab) := by
   rw [fevalA] at h
@@ -585,8 +585,11 @@ private theorem feval_adt_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {v
   | Ok vs =>
     rw [h2] at hr
     rw [has vs h2]
-    dsimp only [fconstructA, env_types] at hr ⊢
-    exact hr
+    dsimp only at hr ⊢
+    have hfc : fconstructA (asmC G O P) G O P m (.Env [] v1) c tps vs =
+        fconstructA (asmC G O P) G O P m (.Env [] v2) c tps vs := by
+      cases P; rfl
+    rw [← hfc]; exact hr
   | Stuck => rw [h2] at hr; cases hr
   | OutOfFuel => rw [h2] at hr; cases hr
 
@@ -715,144 +718,180 @@ private theorem feval_mupd_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {
   | Stuck => rw [h1] at hr; cases hr
   | OutOfFuel => rw [h1] at hr; cases hr
 
-mutual
+private theorem substMatch_wits_step {G : Graph} {O : Oracle} {P : Program} {m : Int}
+    {vars : List Binding} {σ : List (Id × Expr)} {n : Nat}
+    (ih : ∀ c0 r' : Expr, sizeOf c0 < n → ∀ {v : Value}, substMatch σ c0 r' = true →
+      feval G O P m (.Env [] vars) r' = .Ok v →
+      ∀ x w, σ.lookup x = some w → occurs_free x c0 = true →
+      ∃ u, feval G O P m (.Env [] vars) w = .Ok u)
+    (ihL : ∀ as bs : List Expr, sizeOf as < n → ∀ {vs : List Value}, substMatchL σ as bs = true →
+      feval_listA (asmC G O P) G O P m (.Env [] vars) bs = .Ok vs →
+      ∀ x w, σ.lookup x = some w → occurs_free_exprs x as = true →
+      ∃ u, feval G O P m (.Env [] vars) w = .Ok u)
+    (c0 r' : Expr) (hsz : sizeOf c0 < n + 1) {v : Value} (hsm : substMatch σ c0 r' = true)
+    (hr : feval G O P m (.Env [] vars) r' = .Ok v)
+    (x : Id) (w : Expr) (hlx : σ.lookup x = some w) (hfx : occurs_free x c0 = true) :
+    ∃ u, feval G O P m (.Env [] vars) w = .Ok u := by
+  unfold substMatch at hsm
+  split at hsm
+  · next t y =>
+    cases hly : σ.lookup y with
+    | some w0 =>
+      rw [hly] at hsm
+      have hwt := Inox.Lowered.exprEq_eq _ _ _ hsm
+      simp only [occurs_free, decide_eq_true_eq] at hfx; subst hfx
+      rw [hly] at hlx; cases hlx
+      exact ⟨v, hwt.symm ▸ hr⟩
+    | none =>
+      rw [hly] at hsm
+      simp only [occurs_free, decide_eq_true_eq] at hfx; subst hfx
+      rw [hly] at hlx; cases hlx
+  · next f as f' as' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, _, hf, has⟩ := feval_app_ok hr
+    simp only [occurs_free, Bool.or_eq_true] at hfx
+    rcases hfx with hfx | hfx
+    · exact ih f f' (by simp at hsz; omega) hsm.1 hf x w hlx hfx
+    · exact ihL as as' (by simp at hsz; omega) hsm.2 has x w hlx hfx
+  · next f tps as f' tps' as' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, has⟩ := feval_finv_ok hr
+    have hnf : occurs_free_types x tps = false := by
+      have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
+      simpa using h
+    simp only [occurs_free, hnf, Bool.false_or] at hfx
+    exact ihL as as' (by simp at hsz; omega) hsm.2 has x w hlx hfx
+  · next a b a' b' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, _, ha, hb⟩ := feval_eq_ok hr
+    simp only [occurs_free, Bool.or_eq_true] at hfx
+    rcases hfx with hfx | hfx
+    · exact ih a a' (by simp at hsz; omega) hsm.1 ha x w hlx hfx
+    · exact ih b b' (by simp at hsz; omega) hsm.2 hb x w hlx hfx
+  · next a a' =>
+    obtain ⟨_, ha⟩ := feval_not_ok' hr
+    simp only [occurs_free] at hfx
+    exact ih a a' (by simp at hsz; omega) hsm ha x w hlx hfx
+  · next c tps as c' tps' as' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, has⟩ := feval_adt_ok hr
+    have hnf : occurs_free_types x tps = false := by
+      have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
+      simpa using h
+    simp only [occurs_free, hnf, Bool.false_or] at hfx
+    exact ihL as as' (by simp at hsz; omega) hsm.2 has x w hlx hfx
+  · next a c a' c' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, ha⟩ := feval_isctor_ok hr
+    simp only [occurs_free] at hfx
+    exact ih a a' (by simp at hsz; omega) hsm.2 ha x w hlx hfx
+  · next a s a' s' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, ha⟩ := feval_sel_ok hr
+    simp only [occurs_free] at hfx
+    exact ih a a' (by simp at hsz; omega) hsm.2 ha x w hlx hfx
+  · next as as' =>
+    obtain ⟨_, has⟩ := feval_tup_ok hr
+    simp only [occurs_free] at hfx
+    exact ihL as as' (by simp at hsz; omega) hsm has x w hlx hfx
+  · next a i a' i' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, ha⟩ := feval_tupsel_ok hr
+    simp only [occurs_free] at hfx
+    exact ih a a' (by simp at hsz; omega) hsm.2 ha x w hlx hfx
+  · next a s a' s' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, _, ha, hs⟩ := feval_elem_ok hr
+    simp only [occurs_free, Bool.or_eq_true] at hfx
+    rcases hfx with hfx | hfx
+    · exact ih a a' (by simp at hsz; omega) hsm.1 ha x w hlx hfx
+    · exact ih s s' (by simp at hsz; omega) hsm.2 hs x w hlx hfx
+  · next a b a' b' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, _, ha, hb⟩ := feval_sub_ok hr
+    simp only [occurs_free, Bool.or_eq_true] at hfx
+    rcases hfx with hfx | hfx
+    · exact ih a a' (by simp at hsz; omega) hsm.1 ha x w hlx hfx
+    · exact ih b b' (by simp at hsz; omega) hsm.2 hb x w hlx hfx
+  · next mp k mp' k' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, _, hm, hk⟩ := feval_mapp_ok hr
+    simp only [occurs_free, Bool.or_eq_true] at hfx
+    rcases hfx with hfx | hfx
+    · exact ih mp mp' (by simp at hsz; omega) hsm.1 hm x w hlx hfx
+    · exact ih k k' (by simp at hsz; omega) hsm.2 hk x w hlx hfx
+  · next mp k vl mp' k' vl' =>
+    simp only [Bool.and_eq_true] at hsm
+    obtain ⟨_, _, _, hm, hk, hv⟩ := feval_mupd_ok hr
+    simp only [occurs_free, Bool.or_eq_true] at hfx
+    rcases hfx with hmp | hk' | hvl
+    · exact ih mp mp' (by simp at hsz; omega) hsm.1.1 hm x w hlx hmp
+    · exact ih k k' (by simp at hsz; omega) hsm.1.2 hk x w hlx hk'
+    · exact ih vl vl' (by simp at hsz; omega) hsm.2 hv x w hlx hvl
+  · next a b =>
+    simp only [Bool.and_eq_true] at hsm
+    have hnf := noFreeIn_spec hsm.2 (occurs_free_of_lookup_some hlx)
+    simp [hnf] at hfx
+
+private theorem substMatchL_wits_step {G : Graph} {O : Oracle} {P : Program} {m : Int}
+    {vars : List Binding} {σ : List (Id × Expr)} {n : Nat}
+    (ih : ∀ c0 r' : Expr, sizeOf c0 < n → ∀ {v : Value}, substMatch σ c0 r' = true →
+      feval G O P m (.Env [] vars) r' = .Ok v →
+      ∀ x w, σ.lookup x = some w → occurs_free x c0 = true →
+      ∃ u, feval G O P m (.Env [] vars) w = .Ok u)
+    (ihL : ∀ as bs : List Expr, sizeOf as < n → ∀ {vs : List Value}, substMatchL σ as bs = true →
+      feval_listA (asmC G O P) G O P m (.Env [] vars) bs = .Ok vs →
+      ∀ x w, σ.lookup x = some w → occurs_free_exprs x as = true →
+      ∃ u, feval G O P m (.Env [] vars) w = .Ok u)
+    (as bs : List Expr) (hsz : sizeOf as < n + 1) {vs : List Value} (hsm : substMatchL σ as bs = true)
+    (hvs : feval_listA (asmC G O P) G O P m (.Env [] vars) bs = .Ok vs)
+    (x : Id) (w : Expr) (hlx : σ.lookup x = some w) (hfx : occurs_free_exprs x as = true) :
+    ∃ u, feval G O P m (.Env [] vars) w = .Ok u := by
+  cases as with
+  | nil => simp [occurs_free_exprs] at hfx
+  | cons a as =>
+    cases bs with
+    | nil => simp [substMatchL] at hsm
+    | cons b bs =>
+      simp only [substMatchL, Bool.and_eq_true] at hsm
+      rw [feval_listA] at hvs
+      cases hb : fevalA (asmC G O P) G O P m (.Env [] vars) b with
+      | Ok bv =>
+        rw [hb] at hvs
+        cases hbs : feval_listA (asmC G O P) G O P m (.Env [] vars) bs with
+        | Ok bvs =>
+          simp only [occurs_free_exprs, Bool.or_eq_true] at hfx
+          rcases hfx with hfx | hfx
+          · exact ih a b (by simp at hsz; omega) hsm.1 hb x w hlx hfx
+          · exact ihL as bs (by simp at hsz; omega) hsm.2 hbs x w hlx hfx
+        | Stuck => rw [hbs] at hvs; cases hvs
+        | OutOfFuel => rw [hbs] at hvs; cases hvs
+      | Stuck => rw [hb] at hvs; cases hvs
+      | OutOfFuel => rw [hb] at hvs; cases hvs
+
+private theorem substMatch_wits_all {G : Graph} {O : Oracle} {P : Program} {m : Int}
+    {vars : List Binding} {σ : List (Id × Expr)} : ∀ n : Nat,
+    (∀ c0 r' : Expr, sizeOf c0 < n → ∀ {v : Value}, substMatch σ c0 r' = true →
+      feval G O P m (.Env [] vars) r' = .Ok v →
+      ∀ x w, σ.lookup x = some w → occurs_free x c0 = true →
+      ∃ u, feval G O P m (.Env [] vars) w = .Ok u) ∧
+    (∀ as bs : List Expr, sizeOf as < n → ∀ {vs : List Value}, substMatchL σ as bs = true →
+      feval_listA (asmC G O P) G O P m (.Env [] vars) bs = .Ok vs →
+      ∀ x w, σ.lookup x = some w → occurs_free_exprs x as = true →
+      ∃ u, feval G O P m (.Env [] vars) w = .Ok u)
+  | 0 => ⟨fun _ _ h => by omega, fun _ _ h => by omega⟩
+  | n + 1 =>
+    let ⟨ih, ihL⟩ := substMatch_wits_all n
+    ⟨substMatch_wits_step ih ihL, substMatchL_wits_step ih ihL⟩
+
 /-- Every variable bound in `σ` that occurs free in `c0` has its witness expression evaluate to a
 value whenever `r'` evaluates to a value and `substMatch σ c0 r' = true`. -/
 private theorem substMatch_wits {G : Graph} {O : Oracle} {P : Program} {m : Int}
-    {vars : List Binding} {σ : List (Id × Expr)} :
-    ∀ (c0 r' : Expr) {v : Value}, substMatch σ c0 r' = true →
-      feval G O P m (.Env [] vars) r' = .Ok v →
-      ∀ x w, σ.lookup x = some w → occurs_free x c0 = true →
-      ∃ u, feval G O P m (.Env [] vars) w = .Ok u
-  | c0, r', v, hsm, hr, x, w, hlx, hfx => by
-    unfold substMatch at hsm
-    split at hsm
-    · next t y =>
-      cases hly : σ.lookup y with
-      | some w0 =>
-        rw [hly] at hsm
-        have hwt := Inox.Lowered.exprEq_eq _ _ _ hsm
-        simp only [occurs_free, decide_eq_true_eq] at hfx; subst hfx
-        rw [hly] at hlx; cases hlx
-        exact ⟨v, hwt.symm ▸ hr⟩
-      | none =>
-        rw [hly] at hsm
-        simp only [occurs_free, decide_eq_true_eq] at hfx; subst hfx
-        rw [hly] at hlx; cases hlx
-    · next f as f' as' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, _, hf, has⟩ := feval_app_ok hr
-      simp only [occurs_free, Bool.or_eq_true] at hfx
-      rcases hfx with hfx | hfx
-      · exact substMatch_wits f f' hsm.1 hf x w hlx hfx
-      · exact substMatchL_wits as as' hsm.2 has x w hlx hfx
-    · next f tps as f' tps' as' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, has⟩ := feval_finv_ok hr
-      have hnf : occurs_free_types x tps = false := by
-        have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
-        simpa using h
-      simp only [occurs_free, hnf, Bool.false_or] at hfx
-      exact substMatchL_wits as as' hsm.2 has x w hlx hfx
-    · next a b a' b' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, _, ha, hb⟩ := feval_eq_ok hr
-      simp only [occurs_free, Bool.or_eq_true] at hfx
-      rcases hfx with hfx | hfx
-      · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
-      · exact substMatch_wits b b' hsm.2 hb x w hlx hfx
-    · next a a' =>
-      obtain ⟨_, ha⟩ := feval_not_ok hr
-      simp only [occurs_free] at hfx
-      exact substMatch_wits a a' hsm ha x w hlx hfx
-    · next c tps as c' tps' as' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, has⟩ := feval_adt_ok hr
-      have hnf : occurs_free_types x tps = false := by
-        have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
-        simpa using h
-      simp only [occurs_free, hnf, Bool.false_or] at hfx
-      exact substMatchL_wits as as' hsm.2 has x w hlx hfx
-    · next a c a' c' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, ha⟩ := feval_isctor_ok hr
-      simp only [occurs_free] at hfx
-      exact substMatch_wits a a' hsm.2 ha x w hlx hfx
-    · next a s a' s' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, ha⟩ := feval_sel_ok hr
-      simp only [occurs_free] at hfx
-      exact substMatch_wits a a' hsm.2 ha x w hlx hfx
-    · next as as' =>
-      obtain ⟨_, has⟩ := feval_tup_ok hr
-      simp only [occurs_free] at hfx
-      exact substMatchL_wits as as' hsm has x w hlx hfx
-    · next a i a' i' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, ha⟩ := feval_tupsel_ok hr
-      simp only [occurs_free] at hfx
-      exact substMatch_wits a a' hsm.2 ha x w hlx hfx
-    · next a s a' s' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, _, ha, hs⟩ := feval_elem_ok hr
-      simp only [occurs_free, Bool.or_eq_true] at hfx
-      rcases hfx with hfx | hfx
-      · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
-      · exact substMatch_wits s s' hsm.2 hs x w hlx hfx
-    · next a b a' b' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, _, ha, hb⟩ := feval_sub_ok hr
-      simp only [occurs_free, Bool.or_eq_true] at hfx
-      rcases hfx with hfx | hfx
-      · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
-      · exact substMatch_wits b b' hsm.2 hb x w hlx hfx
-    · next mp k mp' k' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, _, hm, hk⟩ := feval_mapp_ok hr
-      simp only [occurs_free, Bool.or_eq_true] at hfx
-      rcases hfx with hfx | hfx
-      · exact substMatch_wits mp mp' hsm.1 hm x w hlx hfx
-      · exact substMatch_wits k k' hsm.2 hk x w hlx hfx
-    · next mp k vl mp' k' vl' =>
-      simp only [Bool.and_eq_true] at hsm
-      obtain ⟨_, _, _, hm, hk, hv⟩ := feval_mupd_ok hr
-      simp only [occurs_free, Bool.or_eq_true] at hfx
-      rcases hfx with hmp | hk' | hvl
-      · exact substMatch_wits mp mp' hsm.1.1 hm x w hlx hmp
-      · exact substMatch_wits k k' hsm.1.2 hk x w hlx hk'
-      · exact substMatch_wits vl vl' hsm.2 hv x w hlx hvl
-    · next a b =>
-      simp only [Bool.and_eq_true] at hsm
-      have hnf := noFreeIn_spec hsm.2 (occurs_free_of_lookup_some hlx)
-      simp [hnf] at hfx
-
-/-- `substMatch_wits` across aligned argument lists. -/
-private theorem substMatchL_wits {G : Graph} {O : Oracle} {P : Program} {m : Int}
-    {vars : List Binding} {σ : List (Id × Expr)} :
-    ∀ (as bs : List Expr) {vs : List Value}, substMatchL σ as bs = true →
-      feval_listA (asmC G O P) G O P m (.Env [] vars) bs = .Ok vs →
-      ∀ x w, σ.lookup x = some w → occurs_free_exprs x as = true →
-      ∃ u, feval G O P m (.Env [] vars) w = .Ok u
-  | [], [], _, _, _, _, _, _, hfx => by simp [occurs_free_exprs] at hfx
-  | a :: as, b :: bs, _, hsm, hvs, x, w, hlx, hfx => by
-    simp only [substMatchL, Bool.and_eq_true] at hsm
-    rw [feval_listA] at hvs
-    cases hb : fevalA (asmC G O P) G O P m (.Env [] vars) b with
-    | Ok bv =>
-      rw [hb] at hvs
-      cases hbs : feval_listA (asmC G O P) G O P m (.Env [] vars) bs with
-      | Ok bvs =>
-        simp only [occurs_free_exprs, Bool.or_eq_true] at hfx
-        rcases hfx with hfx | hfx
-        · exact substMatch_wits a b hsm.1 hb x w hlx hfx
-        · exact substMatchL_wits as bs hsm.2 hbs x w hlx hfx
-      | Stuck => rw [hbs] at hvs; cases hvs
-      | OutOfFuel => rw [hbs] at hvs; cases hvs
-    | Stuck => rw [hb] at hvs; cases hvs
-    | OutOfFuel => rw [hb] at hvs; cases hvs
-  | [], _ :: _, _, hsm, _, _, _, _, _ | _ :: _, [], _, hsm, _, _, _, _, _ => by
-    simp [substMatchL] at hsm
-end
+    {vars : List Binding} {σ : List (Id × Expr)} (c0 r' : Expr) {v : Value}
+    (hsm : substMatch σ c0 r' = true) (hr : feval G O P m (.Env [] vars) r' = .Ok v)
+    (x : Id) (w : Expr) (hlx : σ.lookup x = some w) (hfx : occurs_free x c0 = true) :
+    ∃ u, feval G O P m (.Env [] vars) w = .Ok u :=
+  (substMatch_wits_all (sizeOf c0 + 1)).1 c0 r' (Nat.lt_succ_self _) hsm hr x w hlx hfx
 
 mutual
 /-- If `substMatch σ c0 r' = true` and `vars'` binds each variable in `σ` to the value of its
@@ -1273,15 +1312,14 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
                 simp only [ftinstanceA] at hm
                 split at hm
                 · next bs hbs =>
-                  have hctx' : LowCtxOk G O Ps P S C Cd CT
-                      (c.under (declTy Ps) ps (param_ids qs') ks) (append_env bs vars) (append_env bs' bsX) :=
-                    ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩
                   have hgood' := hGood _ _ _ _ hg hbs' hfr'
                   rcases impDisj?_spec himp hm with hq1T | ⟨_, hrT⟩
                   · -- Premise quantifier `q1` holds
-                    obtain ⟨N1, hN1⟩ := ih _ _ _ hgood' hctx' (fun hc => by simp [LetCtx.under] at hc) _ _ hrec ⟨m, hq1T⟩
+                    obtain ⟨N1, hN1⟩ := ih _ _ _ hgood'
+                      ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩
+                      (fun hc => by simp [LetCtx.under] at hc) _ _ hrec ⟨m, hq1T⟩
                     have hq1e := hN1 N1 (Int.le_refl _)
-                    obtain ⟨m1, hm1⟩ := (Inox.FLocal.feval_propAssume_inv hO hq1e).1
+                    obtain ⟨m1, hm1⟩ := (Inox.FMono.feval_propAssume_inv hO hq1e).1
                     have hq1_true : asmC G O P (.Env [] (append_env bs' bsX)) ts' bt' = some true :=
                       (Inox.FMono.ftruth_forall G O P m1 _ ts' bt' true).1 hm1
                     refine ⟨max N1 N0, ?_⟩
@@ -1307,7 +1345,9 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
                       · rw [fevalA]
                         simp [feval_boolA, fevalA, feval_orA, hq1m]
                   · -- Conclusion `r` holds, witnessed by `σ`
-                    obtain ⟨N2, hN2⟩ := hPlow _ ih _ _ _ hgood' hctx' rfl _ _ hpl ⟨m, hrT⟩
+                    obtain ⟨N2, hN2⟩ := hPlow _ ih _ _ _ hgood'
+                      ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩
+                      rfl _ _ hpl ⟨m, hrT⟩
                     have hre := (hN2 N2 (Int.le_refl _)).2 hfe hsh
                     have hndσ : (σ.map Prod.fst).Nodup := by rw [hdom]; exact hndT
                     obtain ⟨ws, hws⟩ := collect_wits σ fun p hp =>
@@ -1330,7 +1370,7 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
                     have hq1_false : asmC G O P (.Env [] (append_env bs' bsX)) ts' bt' = some false :=
                       (Inox.FLocal.asmC_false_iff hO).mpr ⟨ws, (hwt _).1, (hwt _).2, N2, hftf⟩
                     have hq1_as_false : (asmC G O P).as (.Env [] (append_env bs' bsX)) (.Forall ts' bt') = some false :=
-                      (Inox.FLocal.asmC_as_iff hO).mpr
+                      (Inox.FMono.asmC_as_iff hO).mpr
                         ⟨N2, (Inox.FMono.ftruth_forall G O P N2 _ ts' bt' false).2 hq1_false⟩
                     cases isProp with
                     | true =>
