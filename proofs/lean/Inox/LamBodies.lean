@@ -180,7 +180,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
 
-set_option maxHeartbeats 1000000 in
+set_option maxHeartbeats 4000000 in
 theorem ffragF_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {B : List Id} (A : Asm) (fuel : Int)
@@ -945,8 +945,12 @@ theorem primV_value_eq_fuel (hO : O.Sound) {a b : Value} (ha : PrimV a) (f1 f2 :
 theorem primV_det_ext_self (hO : O.Sound) {v : Value} (hv : PrimV v) :
     O.Det (.ext_equal P v v) true :=
   Oracle.Det.leaf fun _ _ => by
+    have h0 := primV_value_eq_self hO hv 0
     cases v <;> try exact hv.elim
-    all_goals simp [Oracle.rhsWith, primV_value_eq_self hO (by trivial) 0]
+    all_goals
+      rw [Oracle.rhsWith]
+      dsimp only
+      exact decide_eq_true ⟨0, decide_eq_true h0⟩
 
 theorem primV_noFun {v : Value} (hv : PrimV v) : contains_function v = false := by
   cases v <;> first | exact hv.elim | rfl
@@ -959,48 +963,58 @@ theorem real_primV {n d : Int} {v : Value} (h : real n d = .Ok v) : PrimV v := b
 
 theorem arith_plus_primV {a b v : Value} (h : arith_plus a b = .Ok v) : PrimV v := by
   cases a <;> cases b <;> simp only [arith_plus] at h <;> try cases h
-  · cases h; trivial
+  · trivial
   · exact real_primV h
-  · split at h <;> cases h; trivial
+  · split at h
+    · cases h; trivial
+    · cases h
 
 theorem arith_minus_primV {a b v : Value} (h : arith_minus a b = .Ok v) : PrimV v := by
   cases a <;> cases b <;> simp only [arith_minus] at h <;> try cases h
-  · cases h; trivial
+  · trivial
   · exact real_primV h
-  · split at h <;> cases h; trivial
+  · split at h
+    · cases h; trivial
+    · cases h
 
 theorem arith_times_primV {a b v : Value} (h : arith_times a b = .Ok v) : PrimV v := by
   cases a <;> cases b <;> simp only [arith_times] at h <;> try cases h
-  · cases h; trivial
+  · trivial
   · exact real_primV h
-  · split at h <;> cases h; trivial
+  · split at h
+    · cases h; trivial
+    · cases h
 
 theorem arith_div_primV {a b v : Value} (h : arith_div a b = .Ok v) : PrimV v := by
   cases a <;> cases b <;> simp only [arith_div] at h <;> try cases h
-  · split at h <;> cases h; trivial
-  · exact real_primV h
   · split at h
-    · repeat' (first | (cases h; trivial) | split at h)
+    · cases h
+    · cases h; trivial
+  · split at h
+    · cases h
+    · exact real_primV h
+  · split at h
+    · repeat' (first | (cases h; done) | (cases h; simp [bv, PrimV]) | split at h)
     · cases h
 
 theorem arith_neg_primV {a v : Value} (h : arith_neg a = .Ok v) : PrimV v := by
   cases a <;> simp only [arith_neg] at h <;> try cases h
-  · cases h; trivial
+  · trivial
   · exact real_primV h
-  · cases h; trivial
+  · simp [bv, PrimV]
 
 theorem fp_rel_primV {rel : FPRel} {a b v : Value} (h : fp_rel rel a b = .Ok v) : PrimV v := by
   unfold fp_rel at h
-  repeat' (first | (cases h; trivial) | split at h)
+  repeat' (first | (cases h; done) | (cases h; trivial) | split at h)
 
 theorem fp_binary_primV {op : FPOp} {rm : RoundingMode} {a b v : Value}
     (h : fp_binary op rm a b = .Ok v) : PrimV v := by
   unfold fp_binary at h
-  repeat' (first | (cases h; trivial) | split at h)
+  repeat' (first | (cases h; done) | (cases h; trivial) | split at h)
 
 theorem fp_class_primV {k : FPClass} {a v : Value} (h : fp_class k a = .Ok v) : PrimV v := by
   unfold fp_class at h
-  repeat' (first | (cases h; trivial) | split at h)
+  repeat' (first | (cases h; done) | (cases h; trivial) | split at h)
 
 theorem eval_and_primV {env : Env} {n : Int} {es : List Expr} {v : Value}
     (h : eval_and_with O qa P true n env es = .Ok v) : PrimV v :=
@@ -1121,7 +1135,7 @@ theorem primResD_eval : ∀ (d : Nat) {xs : List Id} {env : Env} {n : Int} {e : 
       · cases hv
     all_goals
       rw [eval_with] at hv
-      repeat' (first | (cases hv; done) | (cases hv; simp [bv, PrimV]; done) | exact real_primV hv | split at hv)
+      repeat' (first | (cases hv; done) | (cases hv; simp [bv, PrimV]) | exact real_primV hv | split at hv)
 
 /-! ### All data types (`dataParamT` / `keyT` / `dataT`) and well-founded typing -/
 
@@ -1280,9 +1294,11 @@ theorem noEqCtor_sort_equality {fns : List FunDef} {cs : List Constructor} {ss :
     sort_equality (.Program fns cs ss is eqm ft) c = none := by
   unfold noEqCtor at h
   unfold sort_equality
+  dsimp only
   split at h <;> try cases h
   next s _ hc =>
   rw [hc]
+  dsimp only
   split at h <;> try cases h
   next tparams inv hs =>
   rw [hs]
@@ -1307,23 +1323,22 @@ theorem resolve_dataParamTFWith (hO : O.Sound) {S : List Id} (tenv : List TypeBi
     by rw [hO.resolve]
   | .TypeParameter _, h => by simp [dataParamTFWith] at h
   | .TupleType ts, h => by
-    rw [hO.resolve]; congr 1
-    exact resolve_all_dataParamTList hO tenv h
+    rw [hO.resolve]; dsimp only
+    exact congrArg Ty.TupleType (resolve_all_dataParamTList hO tenv h)
   | .SetType u, h => by
-    rw [hO.resolve]; congr 1
-    exact resolve_dataParamTFWith hO tenv h
+    rw [hO.resolve]; dsimp only
+    exact congrArg Ty.SetType (resolve_dataParamTFWith hO tenv h)
   | .BagType u, h => by
-    rw [hO.resolve]; congr 1
-    exact resolve_dataParamTFWith hO tenv h
+    rw [hO.resolve]; dsimp only
+    exact congrArg Ty.BagType (resolve_dataParamTFWith hO tenv h)
   | .MapType u w, h => by
     simp only [dataParamTFWith, Bool.and_eq_true] at h
-    rw [hO.resolve]; congr 1
-    · exact resolve_dataParamTFWith hO tenv h.1
-    · exact resolve_dataParamTFWith hO tenv h.2
+    rw [hO.resolve]; dsimp only
+    rw [resolve_dataParamTFWith hO tenv h.1, resolve_dataParamTFWith hO tenv h.2]
   | .ADTType s args, h => by
     simp only [dataParamTFWith, Bool.and_eq_true] at h
-    rw [hO.resolve]; congr 1
-    exact resolve_all_dataParamTList hO tenv h.2
+    rw [hO.resolve]; dsimp only
+    exact congrArg (Ty.ADTType s) (resolve_all_dataParamTList hO tenv h.2)
   | .FunctionType .., h | .RefinementType .., h | .PiType .., h | .SigmaType .., h => by
     simp [dataParamTFWith] at h
 
@@ -1343,8 +1358,8 @@ theorem erase_dataParamTFWith {S : List Id} :
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
   | .TypeParameter _, h => by simp [dataParamTFWith] at h
   | .TupleType ts, h => by simp [erase, erase_all_dataParamTList h]
-  | .SetType u, h => by simp [erase, erase_dataParamTFWith h]
-  | .BagType u, h => by simp [erase, erase_dataParamTFWith h]
+  | .SetType u, h => congrArg Ty.SetType (erase_dataParamTFWith h)
+  | .BagType u, h => congrArg Ty.BagType (erase_dataParamTFWith h)
   | .MapType u w, h => by
     simp only [dataParamTFWith, Bool.and_eq_true] at h
     simp [erase, erase_dataParamTFWith h.1, erase_dataParamTFWith h.2]
@@ -1409,7 +1424,7 @@ private theorem wf_bag_has_type_of {env : Env} {u : Ty} : ∀ {xs : List BagEntr
   | [], _ => wf_const fun _ => rfl
   | .BagEntry x n :: xs, h => by
     have ⟨β1, h1⟩ := h x (by simp [bag_elems])
-    have ⟨β2, h2⟩ := wf_bag_has_type_of fun w hw => h w (by simp [bag_elems, hw])
+    have ⟨β2, h2⟩ := wf_bag_has_type_of (xs := xs) fun w hw => h w (by simp [bag_elems, hw])
     exact ⟨decide ((0 : Int) < n) && β1 && β2, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2]⟩
 
@@ -1432,12 +1447,10 @@ private theorem wf_params_have_types_of {tenv : List TypeBinding} :
   | _, [], [], _ | _, [], _ :: _, _ | _, _ :: _, [], _ => wf_const fun _ => rfl
   | vars, v :: vs, .Param x t :: ps, h => by
     have ⟨β1, h1⟩ := h vars v List.mem_cons_self (.Param x t) List.mem_cons_self
-    have ⟨β2, h2⟩ := wf_params_have_types_of (vars := env_bind_vars vars x v) fun vars' w hw p hp =>
+    have ⟨β2, h2⟩ := wf_params_have_types_of (vars := .Binding x v :: vars) fun vars' w hw p hp =>
       h vars' w (List.mem_cons_of_mem _ hw) p (List.mem_cons_of_mem _ hp)
     exact ⟨β1 && β2, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, env_bind, hqa _ _ h1, hqa _ _ h2]⟩
-  where env_bind_vars (vars : List Binding) (x : Id) (v : Value) : List Binding :=
-    .Binding x v :: vars
 
 /-- Every type binding in `tenv` maps to a type in `okT` whose own closure environment also
 satisfies `TEnvOkF`. -/
@@ -1465,7 +1478,7 @@ theorem TEnvOkF.bind_types {okT : List Id → Ty → Bool} {e : List TypeBinding
     ∀ {ids : List Id} {args : List Ty},
       (∀ a ∈ args, okT tps_outer a = true) → TEnvOkF okT (bind_types ids args e)
   | [], _, _ | _ :: _, [], _ => .nil
-  | id :: ids, a :: args, hargs =>
+  | _ :: _, a :: _, hargs =>
     .cons ⟨tps_outer, hargs a List.mem_cons_self⟩ he
       (TEnvOkF.bind_types he fun a' ha' => hargs a' (List.mem_cons_of_mem _ ha'))
 
@@ -1482,24 +1495,29 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
     exact wf_const fun _ => rfl
   | TypeParameter x =>
     cases hl : lookup_type tenv x with
-    | none => exact wf_const fun _ => by simp [Oracle.rhsWith, env_types, hl]
+    | none =>
+      refine wf_const fun _ => ?_
+      rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hl]
     | some tb =>
       obtain ⟨y, u, e⟩ := tb
       obtain ⟨hsz, hok, tps', hu⟩ := hte.lookup hl
       have ⟨β, hβ⟩ := has_type_data_wf hP v e [] u tps' hok hu
-      exact ⟨β, hβ.of_rhs fun qa => by simp only [Oracle.rhsWith, env_types, hl, Oracle.rhs_has_type_eq]⟩
+      exact ⟨β, hβ.of_rhs fun qa => by
+        rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hl, Oracle.rhs_has_type_eq]⟩
   | TupleType ts =>
     cases v with
     | TupleV vs =>
-      refine wf_and_const (c := true) (fun qa => by simp [Oracle.rhsWith]) ?_
-      refine wf_have_types_of fun w hw U hU => ?_
-      have _ := List.sizeOf_lt_of_mem hw
-      exact has_type_data_wf hP w tenv vars U tps hte (dataParamTList_all.mp hT U hU)
+      have ⟨β, hβ⟩ := wf_have_types_of (P := P) (O := O) (env := .Env tenv vars) (vs := vs) (ts := ts)
+        fun w hw U hU => by
+          have _ := List.sizeOf_lt_of_mem hw
+          exact has_type_data_wf hP w tenv vars U tps hte (dataParamTList_all.mp hT U hU)
+      exact ⟨β, Oracle.Det.step fun qa hqa => by
+        rw [Oracle.rhsWith]; dsimp only; exact hqa _ _ hβ⟩
     | _ => exact wf_const fun _ => rfl
   | SetType u =>
     cases v with
     | SetV base xs =>
-      refine wf_and3_const (fun qa => by simp [Oracle.rhsWith]) ?_
+      refine wf_and3_const (fun qa => by rw [Oracle.rhsWith]) ?_
       refine wf_all_have_type_of fun w hw => ?_
       have _ := List.sizeOf_lt_of_mem hw
       exact has_type_data_wf hP w tenv vars u tps hte hT
@@ -1507,7 +1525,7 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
   | BagType u =>
     cases v with
     | BagV base xs =>
-      refine wf_and3_const (fun qa => by simp [Oracle.rhsWith]) ?_
+      refine wf_and3_const (fun qa => by rw [Oracle.rhsWith]) ?_
       refine wf_bag_has_type_of fun w hw => ?_
       have : sizeOf w < sizeOf xs := by
         clear hT hte
@@ -1526,7 +1544,7 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
     simp only [dataParamTFWith, Bool.and_eq_true] at hT
     cases v with
     | MapV kt vt xs d =>
-      refine wf_map_const (fun qa => by simp [Oracle.rhsWith]) ?_ ?_
+      refine wf_map_const (fun qa => by rw [Oracle.rhsWith]) ?_ ?_
       · have _ : sizeOf d < sizeOf (Value.MapV kt vt xs d) := by simp; omega
         exact has_type_data_wf hP d tenv vars w tps hte hT.2
       · refine wf_map_has_type_of fun e he => ?_
@@ -1547,15 +1565,19 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
     | ADTV c tpsv vs =>
       subst hP
       cases hlc : lookup_ctor cs c with
-      | Stuck | OutOfFuel => exact wf_const fun _ => by simp [Oracle.rhsWith, hlc]
+      | Stuck | OutOfFuel =>
+        refine wf_const fun _ => ?_
+        rw [Oracle.rhsWith]; dsimp only; rw [hlc]
       | Ok k =>
         obtain ⟨c', s2, fields⟩ := k
         cases hls : lookup_sort ss s with
-        | Stuck | OutOfFuel => exact wf_const fun _ => by simp [Oracle.rhsWith, hlc, hls]
+        | Stuck | OutOfFuel =>
+          refine wf_const fun _ => ?_
+          rw [Oracle.rhsWith]; dsimp only; rw [hlc, hls]
         | Ok srt =>
           rw [hls] at hok
           cases srt with
-          | Sort s' tparams inv eq =>
+          | .Sort s' tparams inv eq =>
             cases inv with
             | some _ => simp at hok
             | none =>
@@ -1570,14 +1592,19 @@ theorem has_type_data_wf {fns : List FunDef} {cs : List Constructor} {ss : List 
                 have hte' : TEnvOkF (dataParamTFWith (paramDataSorts cs ss))
                     (bind_types tparams args tenv) :=
                   TEnvOkF.bind_types hte (dataParamTList_all.mp hargs)
-                refine wf_and_const (fun qa => by simp [Oracle.rhsWith, env_types, hlc, hls]) ?_
+                refine wf_and_const (c := decide (s = s) &&
+                    decide (tpsv = erase_all (O.resolve_all tenv args)))
+                  (fun qa => by
+                    rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hlc, hls]; dsimp only
+                    exact Bool.and_true _) ?_
                 refine wf_params_have_types_of fun vars' w hw p hp => ?_
                 have _ := List.sizeOf_lt_of_mem hw
                 cases p with
                 | Param _ ft =>
                   exact has_type_data_wf rfl w (bind_types tparams args tenv) vars' ft tparams
                     hte' (hkf _ hp)
-              · exact wf_const fun _ => by simp [Oracle.rhsWith, hlc, hls, hss]
+              · refine wf_const fun _ => ?_
+                rw [Oracle.rhsWith]; dsimp only; rw [hlc, hls]; simp [hss]
     | _ => exact wf_const fun _ => rfl
   | FunctionType .. | RefinementType .. | PiType .. | SigmaType .. =>
     simp [dataParamTFWith] at hT
@@ -1614,7 +1641,8 @@ inductive DataVGood (O : Oracle) (P : Program) : Value → Prop where
       DataVGood O P (.BagV b xs)
   | map {kt vt : Ty} {xs : List MapEntry} {d : Value} :
       DataVGood O P d →
-      (∀ e ∈ xs, match e with | .MapEntry k v => DataVGood O P k ∧ DataVGood O P v) →
+      (∀ k v, .MapEntry k v ∈ xs → DataVGood O P k) →
+      (∀ k v, .MapEntry k v ∈ xs → DataVGood O P v) →
       (∃ fuel, O.value_eq P fuel (.MapV kt vt xs d) (.MapV kt vt xs d) = .Ok true) →
       DataVGood O P (.MapV kt vt xs d)
   | adt {c : Id} {tps : List Ty} {vs : List Value} :
@@ -1654,30 +1682,33 @@ theorem DataVGood.det_ext_self (hO : O.Sound) {v : Value} (hv : DataVGood O P v)
   induction hv with
   | prim hp => exact primV_det_ext_self hO hp
   | generic =>
-    exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, hO.value_eq]
+    exact Oracle.Det.leaf fun _ _ => by
+      rw [Oracle.rhsWith]; dsimp only
+      exact decide_eq_true ⟨0, decide_eq_true (by rw [hO.value_eq]; simp)⟩
   | tuple _ ih =>
     refine Oracle.Det.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith]
+    rw [Oracle.rhsWith]; dsimp only
     exact all_ext_equal_self fun x hx => hqa _ _ (ih x hx)
   | set _ ih =>
     refine Oracle.Det.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith]
+    rw [Oracle.rhsWith]; dsimp only
     have hsub := ext_subset_self (O := O) (P := P) (qa := qa) (fun _ h => h)
       fun x hx => hqa _ _ (ih x hx)
     simp [hsub]
   | bag _ heq =>
     obtain ⟨fuel, hfuel⟩ := heq
     exact Oracle.Det.leaf fun _ _ => by
-      simp only [Oracle.rhsWith, decide_eq_true_eq]
-      exact ⟨fuel, by simp [hfuel]⟩
-  | map _ _ heq =>
+      rw [Oracle.rhsWith]; dsimp only
+      exact decide_eq_true ⟨fuel, decide_eq_true hfuel⟩
+  | map _ _ _ heq =>
     obtain ⟨fuel, hfuel⟩ := heq
     exact Oracle.Det.leaf fun _ _ => by
-      simp only [Oracle.rhsWith, decide_eq_true_eq]
-      exact ⟨fuel, by simp [hfuel]⟩
+      rw [Oracle.rhsWith]; dsimp only
+      exact decide_eq_true ⟨fuel, decide_eq_true hfuel⟩
   | adt hne _ ih =>
     refine Oracle.Det.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, hne, decide_true, Bool.true_and]
+    rw [Oracle.rhsWith]; dsimp only
+    simp only [hne, decide_true, Bool.true_and]
     exact all_ext_equal_self fun x hx => hqa _ _ (ih x hx)
 
 theorem DataVGood.of_prim {v : Value} (h : PrimV v) : DataVGood O P v := .prim h
@@ -1803,7 +1834,7 @@ private theorem bag_remove_sub {fuel : Int} {v : Value} :
         · next zs hz =>
           cases h
           obtain ⟨hsub, hne⟩ := bag_remove_sub hz
-          refine ⟨.cons₂ _ hsub, ?_⟩
+          refine ⟨.cons_cons _ hsub, ?_⟩
           intro y hy
           simp only [bag_elems, List.mem_cons] at hy
           rcases hy with rfl | hy
@@ -1832,7 +1863,7 @@ private theorem map_remove_sub {fuel : Int} {k : Value} :
         · next zs hz =>
           cases h
           obtain ⟨hsub, hne⟩ := map_remove_sub hz
-          refine ⟨.cons₂ _ hsub, ?_⟩
+          refine ⟨.cons_cons _ hsub, ?_⟩
           intro y hy
           simp only [map_keys, List.mem_cons] at hy
           rcases hy with rfl | hy
@@ -1848,14 +1879,14 @@ private theorem bag_elems_sublist {xs ys : List BagEntry} (h : ys.Sublist xs) :
   induction h with
   | slnil => exact .slnil
   | cons a _ ih => cases a; exact .cons _ ih
-  | cons₂ a _ ih => cases a; exact .cons₂ _ ih
+  | cons_cons a _ ih => cases a; exact .cons_cons _ ih
 
 private theorem map_keys_sublist {xs ys : List MapEntry} (h : ys.Sublist xs) :
     (map_keys ys).Sublist (map_keys xs) := by
   induction h with
   | slnil => exact .slnil
   | cons a _ ih => cases a; exact .cons _ ih
-  | cons₂ a _ ih => cases a; exact .cons₂ _ ih
+  | cons_cons a _ ih => cases a; exact .cons_cons _ ih
 
 private theorem bag_get_of_pairwise (hO : O.Sound) {fuel : Int} :
     ∀ {xs : List BagEntry},
@@ -1867,10 +1898,10 @@ private theorem bag_get_of_pairwise (hO : O.Sound) {fuel : Int} :
     simp only [bag_elems, List.pairwise_cons] at hp
     obtain ⟨hhead, htail⟩ := hp
     rcases List.mem_cons.mp hm with rfl | hm
-    · rw [hO.bag_get]; simp [hxx y (by simp [bag_elems])]
+    · dsimp only; rw [hO.bag_get]; simp [hxx y (by simp [bag_elems])]
     · cases e with
       | BagEntry x n =>
-        rw [hO.bag_get]
+        dsimp only; rw [hO.bag_get]
         simp only [(hhead x (mem_bag_elems_of_mem hm)).1, ↓reduceDIte]
         exact bag_get_of_pairwise hO htail
           (fun z hz => hxx z (by simp [bag_elems, hz])) (.BagEntry x n) hm
@@ -1884,13 +1915,13 @@ private theorem sub_bag_self_of_pairwise (hO : O.Sound) {fuel : Int} {ys : List 
     have hmem := hs.subset List.mem_cons_self
     have hg' := hg (.BagEntry x n) hmem
     simp only [hg', ↓reduceDIte]
-    exact sub_bag_self_of_pairwise hO hg (List.Sublist.of_cons_left hs)
+    exact sub_bag_self_of_pairwise hO hg ((List.sublist_cons_self _ _).trans hs)
 
 private theorem bag_eq_self_of_pairwise (hO : O.Sound) {b : Ty} {xs : List BagEntry} {fuel : Int}
     (hp : (bag_elems xs).Pairwise fun x y => O.value_eq P fuel x y = .Ok false ∧ O.value_eq P fuel y x = .Ok false)
     (hxx : ∀ x ∈ bag_elems xs, O.value_eq P fuel x x = .Ok true) :
     O.value_eq P fuel (.BagV b xs) (.BagV b xs) = .Ok true := by
-  have hs := sub_bag_self_of_pairwise hO (bag_get_of_pairwise hO hp hxx) List.Sublist.refl
+  have hs := sub_bag_self_of_pairwise hO (bag_get_of_pairwise hO hp hxx) (List.Sublist.refl xs)
   rw [hO.value_eq]; simp [hs]
 
 private theorem map_get_of_pairwise (hO : O.Sound) {fuel : Int} {d : Value} :
@@ -1903,10 +1934,10 @@ private theorem map_get_of_pairwise (hO : O.Sound) {fuel : Int} {d : Value} :
     simp only [map_keys, List.pairwise_cons] at hp
     obtain ⟨hhead, htail⟩ := hp
     rcases List.mem_cons.mp hm with rfl | hm
-    · rw [hO.map_get]; simp [hkk y (by simp [map_keys])]
+    · dsimp only; rw [hO.map_get]; simp [hkk y (by simp [map_keys])]
     · cases e with
       | MapEntry k v =>
-        rw [hO.map_get]
+        dsimp only; rw [hO.map_get]
         simp only [(hhead k (mem_map_keys_of_mem hm)).1, ↓reduceDIte]
         exact map_get_of_pairwise hO htail
           (fun z hz => hkk z (by simp [map_keys, hz])) (.MapEntry k v) hm
@@ -1920,8 +1951,8 @@ private theorem same_entries_self_of_pairwise (hO : O.Sound) {fuel : Int} {xs : 
   | .MapEntry k v :: ks, hs => by
     rw [hO.same_entries]
     have hmem := hs.subset List.mem_cons_self
-    simp only [hg (.MapEntry k v) hmem, hvv (.MapEntry k v) hmem,
-      same_entries_self_of_pairwise hO hg hvv (List.Sublist.of_cons_left hs), Bool.and_self]
+    have ih := same_entries_self_of_pairwise hO hg hvv ((List.sublist_cons_self _ _).trans hs)
+    simp only [hg (.MapEntry k v) hmem, hvv (.MapEntry k v) hmem, ih, Bool.true_and]
 
 private theorem map_eq_self_of_pairwise (hO : O.Sound) {kt vt : Ty} {xs : List MapEntry}
     {d : Value} {fuel : Int}
@@ -1930,7 +1961,7 @@ private theorem map_eq_self_of_pairwise (hO : O.Sound) {kt vt : Ty} {xs : List M
     (hdd : O.value_eq P fuel d d = .Ok true)
     (hvv : ∀ e ∈ xs, match e with | .MapEntry _ v => O.value_eq P fuel v v = .Ok true) :
     O.value_eq P fuel (.MapV kt vt xs d) (.MapV kt vt xs d) = .Ok true := by
-  have hs := same_entries_self_of_pairwise hO (map_get_of_pairwise hO hp hkk) hvv List.Sublist.refl
+  have hs := same_entries_self_of_pairwise hO (map_get_of_pairwise hO hp hkk) hvv (List.Sublist.refl xs)
   rw [hO.value_eq]; simp [hdd, hs]
 
 private theorem distinct_values_pairwise (hO : O.Sound) {fuel : Int} :
@@ -2124,7 +2155,7 @@ private theorem map_without_sub {fuel : Int} {ks : List Value} :
       · next zs hz =>
         split at h
         · cases h; exact .cons _ (map_without_sub hz)
-        · cases h; exact .cons₂ _ (map_without_sub hz)
+        · cases h; exact .cons_cons _ (map_without_sub hz)
       · cases h
       · cases h
     · cases h
@@ -2725,10 +2756,11 @@ private theorem dataVGood_of_primBagOk (hO : O.Sound) {b : Ty} {xs : List BagEnt
 private theorem dataVGood_of_primMapOk (hO : O.Sound) {kt vt : Ty} {xs : List MapEntry}
     {d : Value} (h : PrimMapOk O P xs d) : DataVGood O P (.MapV kt vt xs d) :=
   .map (.prim h.1)
-    (fun e he => by cases e; obtain ⟨hk, hv⟩ := h.2.1 _ he; exact ⟨.prim hk, .prim hv⟩)
+    (fun _ _ he => .prim (h.2.1 _ he).1)
+    (fun _ _ he => .prim (h.2.1 _ he).2)
     ⟨0, prim_map_veq_self hO h⟩
 
-set_option maxHeartbeats 1200000 in
+set_option maxHeartbeats 4000000 in
 theorem dataResD_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
@@ -3109,10 +3141,10 @@ theorem dataResD_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         · next kv _ =>
           cases mv <;> try cases hv
           cases ih hp hx he hmv with
-          | map hd hes _ =>
+          | map hd _ hv_ok _ =>
             rcases map_get_mem hO hv with rfl | ⟨k', hk'⟩
             · exact hd
-            · exact (hes _ hk').2
+            · exact hv_ok k' v hk'
         · cases hv
         · cases hv
       · cases hv
@@ -3168,7 +3200,7 @@ theorem dataResD_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
       · cases hv
     all_goals
       rw [eval_with] at hv
-      repeat' (first | (cases hv; done) | (cases hv; exact .prim (by simp [bv, PrimV]); done) | exact .prim (real_primV hv) | split at hv)
+      repeat' (first | (cases hv; done) | (cases hv; exact .prim (by simp [bv, PrimV])) | exact .prim (real_primV hv) | split at hv)
 
 /-! ### `plainDataT`: parameter types whose values satisfy `DataVGood` -/
 
@@ -3405,7 +3437,8 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
     cases hl : lookup_type tenv x with
     | none =>
       rw [hO.has_type _ _ _ _ hwf] at ht
-      simp only [Oracle.rhsWith, env_types, hl] at ht
+      dsimp only [env_types] at ht
+      rw [hl] at ht
       cases v <;> simp at ht
       exact .generic
     | some tb =>
@@ -3414,17 +3447,18 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
       have hwfu := has_type_data_wf hP v e [] u tps' (TEnvOkF_plain_to_param hok)
         (plainDataTFWith_dataParam hu)
       have htu : O.has_type P (.Env e []) v u = true := by
-        rw [hO.has_type _ _ _ _ hwf] at ht
-        simp only [Oracle.rhsWith, env_types, hl, Oracle.rhs_has_type_eq] at ht
-        have heq := hO.has_type _ _ _ _ hwfu
-        simp only [Oracle.rhsWith] at heq
-        rwa [← heq] at ht
+        obtain ⟨β, hβ⟩ := hwfu
+        have h1 := hO.det hβ
+        have h2 := hO.det (hβ.of_rhs fun qa => by
+          rw [Oracle.rhsWith]; dsimp only [env_types]; rw [hl, Oracle.rhs_has_type_eq])
+        simp only [Oracle.answer] at h1 h2
+        exact h1.trans (h2.symm.trans ht)
       exact has_type_dataVGood hO hP v e [] u tps' hok hu htu
   | TupleType ts =>
     cases v with
     | TupleV vs =>
       rw [hO.has_type _ _ _ _ hwf] at ht
-      simp only [Oracle.rhsWith] at ht
+      dsimp only at ht
       have hres : ∀ {vs' : List Value} {ts' : List Ty},
           (∀ w ∈ vs', sizeOf w < sizeOf (Value.TupleV vs)) →
           plainDataTList (plainDataSorts cs ss) tps ts' = true →
@@ -3455,12 +3489,13 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
             · exact ih (fun w' hw' => hsz w' (List.mem_cons_of_mem _ hw')) hts'.2 hty.2 w hw
       exact .tuple (hres (fun w hw => by have := List.sizeOf_lt_of_mem hw; simp; omega) hT ht)
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp [Oracle.rhsWith] at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
   | SetType u =>
     cases v with
     | SetV base xs =>
       rw [hO.has_type _ _ _ _ hwf] at ht
-      simp only [Oracle.rhsWith, Bool.and_eq_true] at ht
+      dsimp only at ht
+      simp only [Bool.and_eq_true] at ht
       have hres : ∀ {xs' : List Value},
           (∀ w ∈ xs', sizeOf w < sizeOf (Value.SetV base xs)) →
           O.all_have_type P (.Env tenv vars) xs' u = true →
@@ -3482,12 +3517,13 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
           · exact ih (fun w' hw' => hsz w' (List.mem_cons_of_mem _ hw')) hty.2 w hw
       exact .set (hres (fun w hw => by have := List.sizeOf_lt_of_mem hw; simp; omega) ht.2.1)
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp [Oracle.rhsWith] at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
   | BagType u =>
     cases v with
     | BagV base xs =>
       rw [hO.has_type _ _ _ _ hwf] at ht
-      simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at ht
+      dsimp only at ht
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at ht
       obtain ⟨_, hbt, fuel, hdist⟩ := ht
       have hprims := bag_has_type_primV hO hT hbt
       have hpw := distinct_values_pairwise hO (fun x hx => primV_noFun (hprims x hx))
@@ -3500,13 +3536,14 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
           exact ⟨h1, h2⟩
       exact dataVGood_of_primBagOk hO ⟨hprims, hpw0⟩
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp [Oracle.rhsWith] at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
   | MapType u w =>
     simp only [plainDataTFWith, Bool.and_eq_true] at hT
     cases v with
     | MapV kt vt xs d =>
       rw [hO.has_type _ _ _ _ hwf] at ht
-      simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at ht
+      dsimp only at ht
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at ht
       obtain ⟨_, hd, hmt, fuel, hdist⟩ := ht
       have hd' := has_type_primT_primV hO hT.2 (.Env tenv vars) hd
       have hes := map_has_type_primV hO hT.1 hT.2 hmt
@@ -3530,7 +3567,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
           exact ⟨h1, h2⟩
       exact dataVGood_of_primMapOk hO ⟨hd', hes, hpw0⟩
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp [Oracle.rhsWith] at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
   | ADTType s args =>
     simp only [plainDataTFWith, Bool.and_eq_true, List.contains_iff_mem] at hT
     obtain ⟨hs_mem, hargs⟩ := hT
@@ -3540,7 +3577,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
     | ADTV c tpsv vs =>
       subst hP
       rw [hO.has_type _ _ _ _ hwf] at ht
-      simp only [Oracle.rhsWith] at ht
+      dsimp only at ht
       cases hlc : lookup_ctor cs c with
       | Stuck | OutOfFuel => simp [hlc] at ht
       | Ok k =>
@@ -3550,18 +3587,19 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
         | Ok srt =>
           rw [hls] at hok ht
           cases srt with
-          | Sort s' tparams inv eq =>
+          | .Sort s' tparams inv eq =>
             cases inv with
             | some _ => simp at hok
             | none =>
               cases eq with
               | some _ => simp at hok
               | none =>
-                simp only [Bool.and_eq_true, decide_eq_true_eq] at ht
+                dsimp only at ht
+                simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.and_true] at ht
                 obtain ⟨⟨hss, _⟩, hpt⟩ := ht
                 subst hss
                 have hnoEq : noEqCtor cs ss c = true := by
-                  simp [noEqCtor, hlc, hls]
+                  unfold noEqCtor; dsimp only; rw [hlc]; dsimp only; rw [hls]
                 have hkf : ∀ p ∈ fields, match p with
                     | .Param _ ft => plainDataTFWith (plainDataSorts cs ss) tparams ft = true := by
                   have hc_mem := lookup_ctor_is_mem hlc
@@ -3609,7 +3647,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
                 exact .adt (noEqCtor_sort_equality hnoEq)
                   (hres [] (fun w hw => by have := List.sizeOf_lt_of_mem hw; simp; omega) hkf hpt)
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp [Oracle.rhsWith] at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
   | PropType | FunctionType .. | RefinementType .. | PiType .. | SigmaType .. =>
     simp [plainDataTFWith] at hT
 termination_by (sizeOf v, sizeOf tenv)
