@@ -397,7 +397,7 @@ theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Opti
       fun a ha _ => ⟨a, Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (own_vk_pk.mpr ⟨hk a ha, rfl⟩),
         own_vk_pk.mpr ⟨hk a ha, rfl⟩, by rw [mgetK_prim (isPrim_ofV (hk a ha))]; exact own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
       fun a ha => Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (own_vk_pk.mpr ⟨hk a ha, rfl⟩),
-      own_vk_pk.mpr ⟨hd, rfl⟩, fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+      ⟨d, own_vk_pk.mpr ⟨hd, rfl⟩⟩, fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
 
 /-- A set or a map of the query is no primitive value. -/
 theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = true := by

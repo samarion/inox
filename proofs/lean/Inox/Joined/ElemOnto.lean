@@ -298,7 +298,8 @@ theorem tab_right {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀
   rw [tabRel_iff hLp] at hx ⊢
   have hkL : ∀ a' ∈ entryKeys ys, a' ∈ L := fun a' ha =>
     let ⟨_, _, r⟩ := hy a' ha; hLm _ _ r
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hkL, he0 _ _ hx.2.2.2.1 (canonD_map_get.mp he).1,
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hkL,
+    (let ⟨u, r⟩ := hx.2.2.2.1; ⟨u, he0 _ _ r (canonD_map_get.mp he).1⟩),
     fun a' b' hm => ?_⟩
   · obtain ⟨a, fa, r1, r2⟩ := hx.1 a' ha
     exact ⟨a, fa, r1, hT r2⟩
@@ -331,7 +332,7 @@ theorem tabRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : Li
     TabRel Rk Rw L (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) (ub d) es d := by
   obtain ⟨-, h2, h3, h4⟩ := lookRel_unmap hk h hd
   rw [tabRel_iff hLp]
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, hd, h4⟩
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, ⟨_, hd⟩, h4⟩
   · by_cases h0 : ∃ b ∈ entryKeys es, canonD b = canonD a'
     · obtain ⟨b, hb, e⟩ := h0
       obtain rfl := canonD_prim_eq (hLp a' ha) e.symm

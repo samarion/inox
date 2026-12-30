@@ -943,11 +943,11 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {es : List MapEntry} {d : Value}
     (h : LTyped O P K C E (.mmap A B k w) (.MapType U W) v (.MapV A' B' es d))
     (hc : VK K C (.mmap A B k w) v (.MapV A' B' es d) CT) :
-    (∃ u, (LTyped O P K C E w W u d ∧ VK K C w u d CT) ∧
+    (tabAt A k = none → ∃ u, (LTyped O P K C E w W u d ∧ VK K C w u d CT) ∧
         ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u) ∧
       ∀ a ∈ entryKeys es, (∃ u, (LTyped O P K C E w W u (mget es d a) ∧ VK K C w u (mget es d a) CT) ∧
           ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u) ∧
-        (FnD (fun x x' => VK K C w x x' CT) → canonD (mget es d a) ≠ canonD d →
+        (tabAt A k = none → FnD (fun x x' => VK K C w x x' CT) → canonD (mget es d a) ≠ canonD d →
           ∃ u, (LTyped O P K C E k U u a ∧ VK K C k u a CT) ∧
             ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E U u) := by
   obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
@@ -956,18 +956,43 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
   | leaf h => simp [isLeaf] at h
   | map hes hd0 =>
   obtain ⟨-, hc⟩ := hc
-  have hd' := vk_rep.mpr ⟨_, hd0, mapLooks_default hc⟩
-  refine ⟨⟨d0, ⟨⟨hd, vk_all hd'⟩, hd'⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
+  have hd' := fun ht => vk_rep.mpr ⟨_, hd0, mapLooks_default ht hc⟩
+  refine ⟨fun ht => ⟨d0, ⟨⟨hd, vk_all (hd' ht)⟩, hd' ht⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
   obtain ⟨u, -, hk, hv⟩ := mapLooks_look hc a ha
   rcases mget_mem _ _ u with he | ⟨b', hb', he⟩
   · rw [he] at hv
     have hv := vk_rep.mpr ⟨_, hd0, hv⟩
-    exact ⟨⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ _ => .default⟩, fun hf hn => absurd (hf _ _ _ hv hd') hn⟩
+    exact ⟨⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ _ => .default⟩, fun ht hf hn => absurd (hf _ _ _ hv (hd' ht)) hn⟩
   · obtain ⟨b, w0, hb, hbr, hwr⟩ := repVE_mem hes hb'
     have hk' := vk_rep.mpr ⟨_, hbr, Own.vk_leftD k _ _ _ hk he.symm⟩
     have hv := vk_rep.mpr ⟨_, hwr, hv⟩
     exact ⟨⟨_, ⟨⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩, fun _ _ _ => .value hb⟩,
-      fun _ _ => ⟨b, ⟨⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩, fun _ _ _ => .key hb⟩⟩
+      fun _ _ _ => ⟨b, ⟨⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩, fun _ _ _ => .key hb⟩⟩
+
+/-- At a table, what each key of the table finds in the lowered map is a lowering of a value of the
+type of the values. -/
+theorem map_typed_tab (hO : O.Sound) (hTW : O.Answered) {P : Program}
+    {E : Env} {A B : Option Ty} {k w : LK} {U W : Ty} {v : Value} {A' B' : Ty}
+    {es : List MapEntry} {d : Value} {L : List Value} (hL : tabAt A k = some L)
+    (h : LTyped O P K C E (.mmap A B k w) (.MapType U W) v (.MapV A' B' es d))
+    (hc : VK K C (.mmap A B k w) v (.MapV A' B' es d) CT) :
+    ∀ a' ∈ L, ∃ u, (LTyped O P K C E w W u (mgetK es d a') ∧ VK K C w u (mgetK es d a') CT) ∧
+      ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u := by
+  obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
+  obtain ⟨_, hr0, hc⟩ := hc
+  cases hr0 with
+  | leaf h => simp [isLeaf] at h
+  | map hes hd0 =>
+  obtain ⟨-, hc⟩ := hc
+  intro a' ha
+  obtain ⟨u, -, -, hv⟩ := ((mapLooks_some hL).mp hc).1 a' ha
+  rcases mget_mem _ _ u with he | ⟨b', hb', he⟩
+  · rw [he] at hv
+    have hv := vk_rep.mpr ⟨_, hd0, hv⟩
+    exact ⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ _ => .default⟩
+  · obtain ⟨b, w0, hb, -, hwr⟩ := repVE_mem hes hb'
+    have hv := vk_rep.mpr ⟨_, hwr, hv⟩
+    exact ⟨_, ⟨⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩, fun _ _ _ => .value hb⟩
 
 /-- The value of a map at a key is its default or that which one of its keys finds. -/
 theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}

@@ -96,10 +96,9 @@ theorem tab_rightD {Rk Rw : Value → Value → Prop} (rw' : RightD Rw) {L : Lis
   rw [tabRel_iff hLp] at hx hy ⊢
   have hR : ∀ a', ∃ b, Rw b (mget ys' e' a') := fun a' => by
     rcases mget_mem ys' e' a' with h | ⟨b, h, -⟩
-    · exact ⟨e, by rw [h]; exact hy.2.2.2.1⟩
+    · rw [h]; exact hy.2.2.2.1
     · exact hy.2.2.2.2 _ _ h
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hy.2.2.1,
-    rw' _ _ _ _ hx.2.2.2.1 hy.2.2.2.1 (canonD_map_get.mp he).1, hy.2.2.2.2⟩
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hy.2.2.1, hy.2.2.2.1, hy.2.2.2.2⟩
   · obtain ⟨a, fa, r1, r2⟩ := hx.1 a' ha
     obtain ⟨_, h'⟩ := hR a'
     exact ⟨a, fa, r1, rw' _ _ _ _ r2 h' (hg a')⟩

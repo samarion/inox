@@ -290,7 +290,7 @@ theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T 
         fun x hx _ => ⟨x, Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (rk x hx).1, (rk x hx).1,
           by rw [mgetK_prim (rk x hx).2]; exact ((iw (hg x)).2.2.2 _).mpr rfl⟩,
         fun x hx => Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (rk x hx).1,
-        ((iw hd).2.2.2 d).mpr rfl, fun x b hm => ⟨b, ((iw (hb x b hm)).2.2.2 b).mpr rfl⟩⟩
+        ⟨d, ((iw hd).2.2.2 d).mpr rfl⟩, fun x b hm => ⟨b, ((iw (hb x b hm)).2.2.2 b).mpr rfl⟩⟩
 end
 
 /-- The datatypes of the link `A` (`kindsPairs`) whose values the query may rebuild as values of the input:

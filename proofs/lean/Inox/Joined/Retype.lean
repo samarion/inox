@@ -561,7 +561,7 @@ theorem tabRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty} {L : List V
   have hg : ∀ a, HasV D (retype D B (mget xs' d' a)) B := fun a => by
     rw [← mget_retypeEs]; exact hasV_mget hd he a
   rw [tabRel_iff hL] at h ⊢
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, hw hd h.2.2.2.1, fun a' b' hm => ?_⟩
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, (let ⟨u, r⟩ := h.2.2.2.1; ⟨u, hw hd r⟩), fun a' b' hm => ?_⟩
   · obtain ⟨a, hf, h1, h2⟩ := h.1 a' ha
     exact ⟨a, hf, h1, by rw [mget_retypeEs]; exact hw (hg a') h2⟩
   · obtain ⟨a', hm, h1, h2⟩ := h.2.1 a ha hn
