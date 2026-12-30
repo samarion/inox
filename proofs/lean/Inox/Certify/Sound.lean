@@ -358,6 +358,11 @@ theorem linkedAt_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : Te
       -- the lambdas of the solver that mention the arguments of witnesses
       (inputSolution_addMade late hsol)
 
+omit sound hty hO hEC hRsp hTW [ByResults] in
+/-- `oneEach` keeps the assumptions and the trusted facts of the steps. -/
+theorem oneEach_same (r : TermSteps) : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted :=
+  ⟨rfl, rfl⟩
+
 /-- The arm of an input linked with the query (`linkedWhy`), whichever link it is. -/
 theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
@@ -372,11 +377,13 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
         ¬ InputSolution O { R with interps := is } vs := by
   intro hn is hit hKA hsl vs hcalls
   unfold linkedWhy at h
+  have hs1 := oneEach_same r
+  generalize oneEach r = r1 at h hs1
   split at h
   · simp at h
   simp only at h
   -- the input extended by the lambdas that the solver makes, of the same variables and functions
-  generalize (madeLams input checked r).filter (fun e =>
+  generalize (madeLams input checked r1).filter (fun e =>
     (solverVars (solverVarTys input checked R) [e]).isEmpty) = made at h
   intro hvs
   obtain ⟨-, bs, hbs, -⟩ := id hvs
@@ -397,10 +404,12 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       ResultsIf O { R.addMade made with interps := is }.program := hRes
   refine (?_ : ¬ InputSolution O { R.addMade made with interps := is } vs) hvs
   rcases isSome_orElse h with h | h
-  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr ⟨rfl, rfl⟩ htrust hRes h hn is hit hKA hsl vs hcalls
+  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr hs1 htrust hRes h hn is hit hKA hsl vs hcalls
   · split at h
     · simp at h
-    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr (withOwn_same _ _) htrust hRes h hn is hit hKA hsl vs hcalls
+    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr
+        ⟨(withOwn_same _ _).1.trans hs1.1, (withOwn_same _ _).2.trans hs1.2⟩
+        htrust hRes h hn is hit hKA hsl vs hcalls
 
 variable (hLL : ∀ P, LamsListed O P (genSig P))
 include hLL
