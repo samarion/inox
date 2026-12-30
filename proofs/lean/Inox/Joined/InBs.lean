@@ -156,11 +156,18 @@ theorem refTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
 
 theorem fnKindOk_inBs : (L.withInBs bs).fnKindOk R = L.fnKindOk R := rfl
 
+theorem typFnLeafOk_inBs (Γ : Id → Option (Expr × LK)) :
+    typFnLeafOk R (L.withInBs bs) Γ = typFnLeafOk R L Γ := by
+  funext es T c
+  unfold typFnLeafOk
+  simp only [sig_inBs]
+  rfl
+
 theorem leafTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) :
     leafTypingOk R (L.withInBs bs) tv Γ = leafTypingOk R L tv Γ := by
   funext es T c
   unfold leafTypingOk
-  simp only [sig_inBs, tys_inBs, fnKindOk_inBs, refTypingOk_inBs]
+  simp only [sig_inBs, tys_inBs, fnKindOk_inBs, refTypingOk_inBs, typFnLeafOk_inBs]
   rfl
 
 theorem partGuard_inBs (Γ : Id → Option (Expr × LK)) :
