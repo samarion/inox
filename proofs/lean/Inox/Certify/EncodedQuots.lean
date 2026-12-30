@@ -362,6 +362,7 @@ theorem assumption_of_encoded :
         have hfl' : Inox.BagInput.flatArgB R'.program t = true := by
           have e : cmpSorts R'.program = cmpSorts R.program := cmpSorts_congr rfl rfl
           cases t <;> simp only [Inox.BagInput.flatArgB] at hfl ⊢ <;> first | exact hfl | (rw [e]; exact hfl)
+        intro xs ys
         exact Bag.elem_claw (dc := dc.congruent O R'.program Rep F) T hO hL het hR fun hk _ hi =>
           (hRe _ _ _).1 (Bag.elem_typed T (hT R'.program) hO hc hI hD het hθ hcm hd' hb hd
             (Inox.BagInput.flat_typed hO hRC hfl' hk) hi)
