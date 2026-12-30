@@ -840,6 +840,73 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
   exact quotNegWhy_sound_of sound hty hO hEC hRsp hTW hAccept hassums htr h is hKA hfit hDecl hA hit
 
 set_option maxHeartbeats 2000000 in
+/-- What the solver assumes of the quotients of an encoded input that `encodedQuotsOk` accepts holds of them, at
+any interpretations. -/
+theorem quotientsAssumed_of_ok {O : Oracle} (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) {L : Inox.BagInput.BagLink}
+    {Re : InputRead} (h : encodedQuotsOk L Re = true) (is : List Interpretation) :
+    InputRead.QuotientsAssumed O { Re with interps := is } ∧ Inox.BagInput.eqCtorsB Re.program = true ∧
+      encodedQuotsB L Re = true := by
+  let _ : ByResults := ⟨false, [], []⟩
+  unfold encodedQuotsOk at h
+  obtain ⟨⟨⟨hq, hb⟩, hqn⟩, hU⟩ := by simpa only [Bool.and_eq_true] using h
+  refine ⟨?_, hU, hq⟩
+  unfold InputRead.QuotientsAssumed
+  dsimp only
+  intro _
+  refine ⟨quotients_of_encoded hO hT hq _ (Inox.Joined.builts_of_trivB hb _ hO hT), fun hn => ?_⟩
+  have hn' : negCheck Re = true := (negCheck_interps Re _).symm.trans hn
+  rw [hn'] at hqn
+  obtain ⟨hqn, hbn⟩ := by simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true] using hqn
+  rw [negated_interps]
+  exact quotients_of_encoded hO hT hqn _ (Inox.Joined.builts_of_trivB hbn _ hO hT)
+
+set_option maxHeartbeats 1000000 in
+/-- **The arm of the input with bags that its constraints compare, without variables of functions**: the encoded
+input of `bagsWhy` has no solution by the arm of quotients, whose laws are those of the bags. -/
+theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
+    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
+    (hAccept : accept certificate = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
+    (h : (encodedBagsWhy certificate checked R0).isSome = true) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+      InterpsFit { R0 with interps := is } →
+      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  intro is hit _
+  let _ : ByResults := ⟨false, [], []⟩
+  unfold encodedBagsWhy at h
+  dsimp (config := { proj := false }) only at h
+  split at h
+  · next r hr =>
+    split at h
+    · simp at h
+    next htr =>
+    have htr : r.trusted = [] := by simpa using htr
+    have hassums := termSteps_parse hr
+    have hp : (quotientRead (encodedInput certificate) checked).proof = checked.proof := by
+      simp only [quotientRead, quotientReadWith]
+      split <;> rfl
+    rw [hp] at hassums
+    obtain ⟨Re, -, h⟩ := List.findSome?_isSome_iff.mp h
+    generalize ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead) = Re at h
+    split at h
+    · next L C hv =>
+      split at h
+      · next hK =>
+        obtain ⟨⟨⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hD⟩, hq⟩, hck⟩ := by simpa only [Bool.and_eq_true] using hK
+        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
+            Re).isSome = true := by simpa using h
+        obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok hO hTW hq (Inox.BagInput.encodedInterps certificate R0 Re)
+        exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
+          (fun hit' vs hS => quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr hs _ (hAA _).listed
+            (sigsFitB_ok hsig) (Inox.BagInput.interpsDeclared_of_all hD) (Inox.BagInput.interpsPure_of_merges hty')
+            hA hit' vs
+            (Inox.BagInput.congruentValues_of_solution hO hRsp (hTW _)
+              ((Inox.BagInput.congruentTysB_congr rfl rfl _).trans hck)
+              (repsClosed_of_encoded hO hTW hqb _ hU) hS) hS)
+      · simp at h
+    · simp at h
+  · simp at h
+
 set_option maxHeartbeats 1000000 in
 /-- **The arm of the input with bags that its constraints compare**: the encoded input has no solution by the
 arm of quotients, whose laws are those of the bags. -/
@@ -996,7 +1063,9 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
       split at h
       · next R0 sigsAt plain hk =>
         cases (readInput_eq hk).symm.trans hR
-        exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) h is hit hfit vs
+        rcases isSome_orElse h with h | h
+        · exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) h is hit hfit vs
+        · exact encodedBagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) h is hit hfit vs
       · simp at h
     obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
     exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit

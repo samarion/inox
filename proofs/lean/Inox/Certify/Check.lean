@@ -733,10 +733,40 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       | none => none
   | .error _ => none
 
-/-- `encodedQuotWhy` of the input of the certificate. -/
+/-- The arms of the input with bags that its constraints compare, where the encoded input `Re` is that of
+`bagsWhy` (`Inox.BagInput.check`), with the merges of maps as interpretations (`Inox.BagInput.encodedInterps`): that
+of `Re` with quotients (`quotNegWhy`), as in `encodedQuotWhy`. The interpretations are of the types that `Re`
+declares (`Inox.BagInput.interpDeclared`), and the values of the variables of `Re` are congruent by their types
+(`Inox.BagInput.congruentTysB`). -/
+def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+  let _ : ByResults := ⟨false, [], []⟩
+  let encoded := encodedInput certificate
+  let checked := quotientRead encoded checked
+  match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
+      (quotientHints encoded checked) with
+  | .ok r =>
+    if !r.trusted.isEmpty then none else
+    (encodedReadings certificate).findSome? fun Re =>
+      let Re := { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re }
+      match Inox.BagInput.coverageOf certificate R0 Re with
+      | some (L, _) =>
+        if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
+            Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
+              (Inox.BagInput.encodedInterps certificate R0 Re) &&
+            sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) &&
+            (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
+            encodedQuotsOk L Re &&
+            Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
+          (quotNegWhy encoded checked r Re).map fun _ =>
+            "the input has no solution, through the encoding of its bags as quotients"
+        else none
+      | none => none
+  | .error _ => none
+
+/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate. -/
 def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
-  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0
+  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a

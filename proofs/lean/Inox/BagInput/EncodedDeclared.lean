@@ -68,6 +68,11 @@ def encDeclCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
       | some T => declaresAt Re u.1 [] (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
       | none => true
 
+/-- Interpretations whose functions the input declares at their types (`interpDeclared`) are of its declared types. -/
+theorem interpsDeclared_of_all {R : InputRead} {is : List Interpretation} (h : is.all (interpDeclared R) = true) :
+    InterpsDeclared { R with interps := is } := fun _ _ _ _ _ _ hm =>
+  declaresAt_spec (List.all_eq_true.1 h _ hm)
+
 /-- `encDeclCheck` doesn't read the interpretations of the input. -/
 theorem encDeclCheck_interps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) :
     encDeclCheck C { R0 with interps := js } Re = encDeclCheck C R0 Re := rfl
