@@ -265,7 +265,7 @@ theorem callsTyped_of_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {
   · revert hf
     cases tyAt (tparams.zip tps) T0 <;> simp [foResTy]
   have hargs := argsOf_of_clo hO hFT hx
-  refine ⟨?_, hRR htot xs hargs n r ha⟩
+  refine ⟨?_, hRR (by simp only [InputRead.refinedAt, htot, Bool.true_or]) xs hargs n r ha⟩
   have hFT := hFT.2
   generalize tyAt (tparams.zip tps) T0 = T at *
   cases T <;> simp only [foResTy, Bool.false_eq_true] at hf

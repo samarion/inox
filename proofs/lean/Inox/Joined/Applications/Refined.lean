@@ -564,13 +564,13 @@ theorem unint_answer {O : Oracle} (hO : O.Sound) {R : InputRead}
   obtain ⟨hof, hty⟩ := (hft.2.2 vs hargs).answer hTW fuel v happ
   exact ⟨hof, hty⟩
 
-/-- The typed result of `unint_answer` where the functions are total, whatever the refinements of the parameters
-(`ResultsRefined`), or where the arguments have the types of the parameters. -/
+/-- The typed result of `unint_answer` where the results of the function are refined at all arguments
+(`InputRead.refinedAt`, `ResultsRefined`), or where the arguments have the types of the parameters. -/
 theorem unint_typed {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L : Link} {f : Id} {ps : List Param}
     {U : Ty} (hfd : L.unintTyOf R f = some (.PiType ps U)) {fuel : Int} {vs : List Value} {v : Value}
     (hargs : List.Forall₂ (ArgOf O R) vs (param_types ps))
-    (hpt : R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true)
+    (hpt : R.refinedAt (L.fn f) = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true)
     (hv : unintEvalAt noGraph O R.program fuel (L.fn f) (L.unintTargs f) vs = .Ok v) :
     ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
       O.has_type R.program (.Env [] (append_env bs [])) v U = true := by
@@ -675,7 +675,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     (List.forall₂_map_right_iff.mp hargT).imp fun v T h => ⟨h.1, fun hf ha E => by
       rw [← erase_erase T]; exact h.2.1 (by rw [isFnTy_erase_eq]; exact hf) ha E⟩
   -- the refinement holds where the arguments are of the types of the parameters, and in total mode
-  have hheld : (R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
+  have hheld : (R.refinedAt (L.fn f) = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
       Inox.Lowered.RefHolds noGraph O R.program (.Env [] (.Binding y v :: bs)) pred := by
     intro hpht
     obtain ⟨bs2, hbs2, ht⟩ := unint_typed hO hTW hit hfd hargs hpht hv
@@ -687,11 +687,11 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     split at hug
     · next hall =>
       rcases Bool.or_eq_true _ _ ▸ hall with htot | hall
-      · exact hheld (.inl htot)
+      · exact hheld (.inl (by simp only [InputRead.refinedAt, htot, Bool.true_or]))
       · exact hheld (.inr (params_free (L := L) hO hTW hargP (List.all_eq_true.mp hall)))
     · next hall =>
       rcases hsy with (htot | hsy) | hsy
-      · simp [htot] at hall
+      · exact hheld (.inl (by rw [hfn]; exact htot))
       · simp [List.all_eq_true.mpr hsy] at hall
       · rw [hug] at hsy; cases hsy
   · rw [hfd] at hfd''

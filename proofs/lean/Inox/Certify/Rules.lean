@@ -2315,7 +2315,7 @@ private theorem interp_true_typ {O : Oracle} (hO : O.Sound) {R : InputRead}
       argOfs_prims hbasic (hvs.imp fun {_ _} ⟨hT, i, hv⟩ => by subst hT hv; exact .int i)
     obtain ⟨bs', hbs'⟩ := Inox.Typing.bind_all_of_length (param_ids qs) vs (by
       rw [hvs.length_eq, param_types_len, Inox.Simplified.param_ids_length])
-    have ht := hRR htot vs hargs fuel res ha' bs' hbs'
+    have ht := hRR (by simp only [InputRead.refinedAt, htot, Bool.true_or]) vs hargs fuel res ha' bs' hbs'
     obtain ⟨hbool, -⟩ := (Inox.Lowered.has_type_ref hO hTW.toAnswered).mp ht
     obtain ⟨⟨hw_hh, hh⟩, -⟩ := refHolds_of_has_type hO hTW.toAnswered _ ht
     have hpb := (Inox.Lowered.has_type_prim hO hTW.toAnswered (.inr (.inl rfl))).mp hbool
