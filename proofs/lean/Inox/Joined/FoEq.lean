@@ -410,7 +410,7 @@ theorem value_eq_map_fo_all (hO : O.SoundRest) {K V k t k' t' : Ty}
     (hb : valTy (pCs P) (pSs P) (.MapType K V) (.MapV k' t' ys e) = true) :
     O.value_eq P n (.MapV k t xs d) (.MapV k' t' ys e) =
       .Ok (decide (mapEqC P k xs d ys e)) := by
-  simp only [valTy, baseV, Bool.and_eq_true] at ha hb
+  simp only [valTy, Bool.and_eq_true] at ha hb
   replace ha := ha.1.1
   replace hb := hb.1.1
   rw [valMap_iff] at ha hb
