@@ -1393,6 +1393,8 @@ where the input does (`lowers_stuck`) -/
   then has the value of the expression where this has one, but may have one where it has none, so that
   no quantifiers are lowered, whose instances that fail don't count -/
   loose : Bool := false
+  /-- the constructors whose values all satisfy the invariant of their sort -/
+  invHead : Id → Bool := fun _ => false
 
 /-- Whether the operands that the lowering drops or inlines must have values: under partial functions,
 unless the signature lets them fail (`LSig.loose`). -/

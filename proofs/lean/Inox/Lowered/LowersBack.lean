@@ -3479,56 +3479,58 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     all_goals noOOF)
   case adt c c' ks tps tps' es es' hc ha hp hni iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨fs, hcf⟩ := H.hC.noInv hSP c _ c' (ctorAt_val hO H.hC hTy hc) hni'
+    have hni' : S.invs c = none ∨ S.invHead c = true := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    have hcf := H.hC.construct_ok (Am := asmC noGraph O Ps) (G := noGraph) (O := O) hSP (ctorAt_val hO H.hC hTy hc) hni'
+      (H.hSrc.inv c)
     simp only [peelK, peel, fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨N, r, hr, hN⟩ := halts_stable hO
         (iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [peelK, peel, fevalA, hvs]))
-      refine ⟨N, ?_⟩
-      have hR := hN N (Int.le_refl _)
+      refine ⟨max N 1, ?_⟩
+      have hR := hN (max N 1) (by omega)
       simp only [fevalA]
-      cases hl : feval_listA (asmC noGraph O Ps) noGraph O Ps N env es with
+      cases hl : feval_listA (asmC noGraph O Ps) noGraph O Ps (max N 1) env es with
       | OutOfFuel => simp only [fevalA, hl] at hR; exact absurd hR.symm hr
       | Stuck => simp
-      | Ok ws => simp [construct_of hcf]
+      | Ok ws => simp [(hcf (max N 1) env tps ws).2 (by omega)]
     · cases hv
     · cases hv
   case adtData c c' s ks tps tps' es es' hc hk htp ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨fs, hcf⟩ := H.hC.noInv hSP c _ c' (ctorAt_val hO H.hC hTy hc) hni'
+    have hni' : S.invs c = none ∨ S.invHead c = true := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    have hcf := H.hC.construct_ok (Am := asmC noGraph O Ps) (G := noGraph) (O := O) hSP (ctorAt_val hO H.hC hTy hc) hni'
+      (H.hSrc.inv c)
     simp only [peelK, peel, fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨N, r, hr, hN⟩ := halts_stable hO
         (iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [peelK, peel, fevalA, hvs]))
-      refine ⟨N, ?_⟩
-      have hR := hN N (Int.le_refl _)
+      refine ⟨max N 1, ?_⟩
+      have hR := hN (max N 1) (by omega)
       simp only [fevalA]
-      cases hl : feval_listA (asmC noGraph O Ps) noGraph O Ps N env es with
+      cases hl : feval_listA (asmC noGraph O Ps) noGraph O Ps (max N 1) env es with
       | OutOfFuel => simp only [fevalA, hl] at hR; exact absurd hR.symm hr
       | Stuck => simp
-      | Ok ws => simp [construct_of hcf]
+      | Ok ws => simp [(hcf (max N 1) env tps ws).2 (by omega)]
     · cases hv
     · cases hv
   case quot c c' g s k0 tps tps' tps0 a a' hq htp hc' ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨fs, hcf⟩ := H.hC.noInv hSP c _ c' hc' hni'
+    have hni' : S.invs c = none ∨ S.invHead c = true := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    have hcf := H.hC.construct_ok (Am := asmC noGraph O Ps) (G := noGraph) (O := O) hSP hc' hni' (H.hSrc.inv c)
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by
       cases h0 : fevalA Al G O P fuel env' a' with
       | Ok w => exact ⟨w, rfl⟩
       | _ => simp [peelK, peel, fevalA, feval_listA, h0] at hv
     obtain ⟨N, r, hr, hN⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
-    refine ⟨N, ?_⟩
-    simp only [fevalA, feval_listA, hN N (Int.le_refl _)]
+    refine ⟨max N 1, ?_⟩
+    simp only [fevalA, feval_listA, hN (max N 1) (by omega)]
     cases r with
     | OutOfFuel => exact absurd rfl hr
     | Stuck => simp
-    | Ok w => simp [construct_of hcf]
+    | Ok w => simp [(hcf (max N 1) env tps [w]).2 (by omega)]
   case read f f' s k0 tps a a' hr ha iha =>
     obtain ⟨_, h, -⟩ := H.hSrc.read f s f' k0 hr
     cases h

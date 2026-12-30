@@ -73,7 +73,7 @@ def quotArm [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Low
   let qs := quotClasses R r L Q es
   let ns := nestClasses R r L Q es
   let Bs := quotBuilts R r L Q es
-  quotCheck R r L Q es (linkX R r L qs ns Bs (partVars R L es)) (linkVs R r L qs ns Bs)
+  quotCheck R r L Q es (linkX R r L qs ns Bs (bagSigs R r L Q es) (partVars R L es)) (linkVs R r L qs ns Bs)
 
 set_option Elab.async false in
 read_once Link.withQuots nestClasses quotArm
