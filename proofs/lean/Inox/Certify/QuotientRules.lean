@@ -239,27 +239,28 @@ def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Smt
 query doesn't have (`apart`), the intended model of these steps exists, its counterexamples are ones
 (`cxAllsCheck`, `cxVacCheck`), no typing symbols guard its quantifiers, and each fact is covered in that model
 (`coveredITX`, or `coveredITExt`, which takes longer) or follows from the facts before it (`coverAll`), where the symbols that the query
-doesn't constrain are false (`silentX`) and the clauses `X` hold, and the codes of the lambdas `T` have
+doesn't constrain are false (`silentX`), and the clauses `X` and those of the predicates that `tot` marks
+(`predX`) hold, and the codes of the lambdas `T` have
 their meaning. -/
 def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
-    (coverAll r true (callsX r (callVals r V T.run) X ++ silentX r)
+    (coverAll r true (callsX r (callVals r V T.run) X ++ (silentX r ++ predX r tot))
       (Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V T.run) X)) ||
-    coverAll r true (callsX r (callVals r V T.run) X ++ silentX r) fun t =>
+    coverAll r true (callsX r (callVals r V T.run) X ++ (silentX r ++ predX r tot)) fun t =>
       coveredITExt r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V T.run) X) T t
-        (queryTe R r L (callVals r V T.run)) || Inox.Rules.predUnfoldB r tot t)
+        (queryTe R r L (callVals r V T.run)))
 
-/-- `coveredITExtWith` and `b`, in the order that the check asks them. -/
-theorem coveredITExtFirst_or_or [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
+/-- `coveredITExtWith`, in the order that the check asks its parts. -/
+theorem coveredITExtFirst_or_rest [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
-    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (b : Bool) :
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
     (c.coversFirst r t || ((c.coversQuick r t ||
-        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te (tagCache r te) || b)) ||
+        coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te (tagCache r te)) ||
         coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t)) =
-      (coveredITExtWith c k ids r Rf typed T Jl t te || b) := by
+      coveredITExtWith c k ids r Rf typed T Jl t te := by
   rw [← coveredITExtFirst_or, ← coversFirst_or_rest, ← coveredITExtLast_quick]
   ac_rfl
 
@@ -282,14 +283,13 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let te := queryTe R r L J
     let tc := tagCache r te
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-    coverAllLast r true (X ++ silentX r) (c.coversFirst r)
-      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed T Jl t te tc ||
-        Inox.Rules.predUnfoldB r tot t))
+    coverAllLast r true (X ++ (silentX r ++ predX r tot)) (c.coversFirst r)
+      (fun t => c.coversQuick r t || coveredITExtRest rc Ts ids r Rf typed T Jl t te tc)
       (coveredITExtLast c rc Ts r)
 
 @[csimp] theorem queryRulesCheck_eq_once : @queryRulesCheck = @queryRulesCheckOnce := by
   funext _ R r L X V T tot
-  simp only [queryRulesCheck, queryRulesCheckOnce, coverAllLast_eq, coveredITExtFirst_or_or,
+  simp only [queryRulesCheck, queryRulesCheckOnce, coverAllLast_eq, coveredITExtFirst_or_rest,
     coveredITExtWith_eq]
   rw [coverAll_or fun t h => ?_]
   simp only [coveredITExt, h, Bool.true_or]
@@ -603,27 +603,24 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V T.run) X0))
       (extend r.base r.fresh) r.facts := by
     have hcov := fun cov => coverAll_sound (cx := true) (cov := cov) hty
+      (X := callsX r (callVals r V T.run) X0 ++ (silentX r ++ predX r tot))
       (Good := fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
       (fun _ M hM hsat => hcx M hM.1 hsat.1 fun a ha => hsat.2 a (base_subset_extend _ _ ha))
       (fun M hM hsat c hc => (List.mem_append.mp hc).elim (hX M hM.1 hsat c)
-        (Inox.Rules.silentClauses_hold hty hsat.1 hM.2 c))
+        fun hc => (List.mem_append.mp hc).elim (Inox.Rules.silentClauses_hold hty hsat.1 hM.2 c) 
+          (predX_hold hty hS_sig.data (foData_of_source hsrc) hPE htotP hsat.1 hM.1.1 hEnv htot hsat.2 c))
     rcases Bool.or_eq_true_iff.mp hall with hall | hall
     · exact hcov _ hall
     have hfacts' := hcov _ hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V T.run) X0))
       (cov2 := fun t => coveredITExt r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V T.run) X0)
-        T t (queryTe R r L (callVals r V T.run)) || Inox.Rules.predUnfoldB r tot t)
+        T t (queryTe R r L (callVals r V T.run)))
       (base := extend r.base r.fresh) (L := r.facts)
       (Good := fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
       (fun t ht => by
-        rcases Bool.or_eq_true_iff.mp ht with ht | ht
-        swap
-        · exact .inr fun assums hsub M hM hsat =>
-            Inox.Rules.holds_predUnfoldB hty hPE htotP hsat.1 hM.1.1 hEnv htot
-              (fun c hc => hsat.2 c (hsub c (List.mem_append_left _ hc))) ht
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls
           (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs htot hin hC
           (T := T) (fun M hM hw => hLams hbs hS_sig hP hEnv M hw hM.1)
