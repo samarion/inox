@@ -374,7 +374,7 @@ theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] {k : LK
   cases hk
   have ht := (tcv_of_cap hv).1 _ hT
   refine selfT_of_tcv ht fun on => ?_
-  simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
+  simp only [Bool.or_eq_true, Bool.not_eq_true'] at hc
   have key : ∀ {g : Id}, L.appTy R g = some T → CodeTy O R L g v → PerS O R.program (erase T) v v := by
     intro g hg h
     have := (codeTy_val h).2 on
@@ -383,8 +383,8 @@ theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] {k : LK
   · rw [on] at hc; cases hc
   · exact (per_of_cap hv on).1 _ hT hc
   · split at hc
-    · exact key (by simpa only [capDTy, kindVTyOf] using hT) (by cases hv; assumption)
-    · exact key (by simpa only [capDTy, kindVTyOf] using hT) (by cases hv; assumption)
+    · exact key (by simpa only [capDTy, capTyOf, kindVTyOf] using hT) (by cases hv; assumption)
+    · exact key (by simpa only [capDTy, capTyOf, kindVTyOf] using hT) (by cases hv; assumption)
     · cases hc
 
 /-- **Lambdas whose terms of `innerTerms` are equal have one code.** -/

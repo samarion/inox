@@ -279,10 +279,17 @@ such an application only once simplified.
 that captures the value `h` of `g(1)`, where evaluation goes through `g(1)`: in the query, where the call of this
 application has a value (`LamSrc.Coded.capture`, [`Certify/LamApps.lean`](../Inox/Certify/LamApps.lean)). The same holds of
 the calls of the functions of the input, under partial functions (`CallsBack`), and of results that aren't functions, whose
-equality the lowering keeps, or tuples and values of datatypes that hold functions, where the type of the term is of such
-a kind (`cloK`, [`Certify/CapClass.lean`](../Inox/Certify/CapClass.lean)). What is captured is any term of captured values,
-literals, applications, calls, fields and components of tuples (`LamSrc.capTm`), in the lambdas of the body too: `x =>
-g(1).f(x)` has the code of `x => h(x)` that captures the value of `g(1).f`. They are captured one after the other, so those of
+equality the lowering keeps, or sets, maps, tuples and values of datatypes that hold functions, where the type of the term is of such
+a kind (`cloK`, `classOk_same`, [`Certify/CapClass.lean`](../Inox/Certify/CapClass.lean)). What is captured is any term of captured
+values, literals, applications, calls, fields and components of tuples (`LamSrc.capTm`), of conditionals, constructions and tuples
+of these, of operations on scalars, of lambdas that the query names
+([`Certify/CapTm.lean`](../Inox/Certify/CapTm.lean)), and of operations on sets and maps: updates and selections of maps, and
+insertions, unions, intersections, differences, memberships, inclusions and non-empty finite sets, of tests of constructors,
+and of comparisons of values whose equality the lowering keeps
+([`Certify/CapOps.lean`](../Inox/Certify/CapOps.lean)). The value of each of these in the query is found once for all of them, by
+the translation of the operation on variables (`op_smt`). Constant maps aren't captured as terms. All of this holds in the lambdas
+of the body too: `x => g(1).f(x)` has the code of
+`x => h(x)` that captures the value of `g(1).f`. They are captured one after the other, so those of
 their results are too (`LamSrc.captured`). The typings of the captured values are those of `capDTy`
 ([`Certify/CapTypes.lean`](../Inox/Certify/CapTypes.lean)). The lambdas that
 this gives have one code with the function values that they only apply, and with the lambdas that have the same body, under

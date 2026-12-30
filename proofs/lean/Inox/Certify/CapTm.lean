@@ -309,26 +309,29 @@ theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ {l : List α} {l' :
     · obtain ⟨a', ha', h⟩ := mapM_mem hl b hb
       exact ⟨a', .tail _ ha', h⟩
 
-/-- What stands for an expression in a scalar of values: a variable, and the largest applications, calls, fields, components and
-conditionals. -/
-def cutScal (e : Expr) : StateM (List Hole) (Option Expr) := do
+/-- What stands for an expression in a scalar of values: a variable, and the largest applications, calls, fields, components,
+conditionals, values of maps, memberships, inclusions, tests of constructors, and with `eqs` also comparisons. -/
+def cutScal (eqs : Bool) (e : Expr) : StateM (List Hole) (Option Expr) := do
   let hs ← get
-  match e with
-  | .Variable _ | .Application _ _ | .FunctionInvocation _ _ _ | .ADTSelector _ _ | .TupleSelect _ _ | .IfExpr _ _ _ =>
-    match hs.find? fun h => exprEq 1000 e h.t with
-    | some h => return some (.Variable h.h)
-    | none =>
-      let x := "arg!" ++ toString hs.length
-      set (hs ++ [(⟨x, e, x, .IntegerType⟩ : Hole)])
-      return some (.Variable x)
-  | _ => return none
+  let cut := match e with
+  | .Variable _ | .Application _ _ | .FunctionInvocation _ _ _ | .ADTSelector _ _ | .TupleSelect _ _ | .IfExpr _ _ _
+  | .MapApply _ _ | .ElementOfSet _ _ | .SubsetOf _ _ | .IsConstructor _ _ => true
+  | .Equals _ _ => eqs
+  | _ => false
+  if !cut then return none
+  match hs.find? fun h => exprEq 1000 e h.t with
+  | some h => return some (.Variable h.h)
+  | none =>
+    let x := "arg!" ++ toString hs.length
+    set (hs ++ [(⟨x, e, x, .IntegerType⟩ : Hole)])
+    return some (.Variable x)
 
 /-- The value that the variable of the hole of `p` stands for. -/
 def argCap (p : Hole × CapTm) : LiftCap := ⟨p.1.h, p.1.h, p.2.ty, p.2.tm⟩
 
-/-- The scalar `e` of the values that `f` gives. -/
-def scalTm (f : Expr → Option CapTm) (e : Expr) : Option CapTm :=
-  let q := (absE cutScal e).run []
+/-- The scalar `e` of the values that `f` gives, which with `eqs` are also those of the comparisons in it. -/
+def scalTm (eqs : Bool) (f : Expr → Option CapTm) (e : Expr) : Option CapTm :=
+  let q := (absE (cutScal eqs) e).run []
   (q.2.mapM fun h => (f h.t).map (h, ·)).bind fun ps =>
     let cp := ps.map fun p => (p.1.h, argCap p)
     let σ := ps.map fun p => (p.1.h, p.1.t, Expr.Variable p.1.h)
@@ -374,7 +377,7 @@ theorem holes_vals {Q : Hole × CapTm → Value → Int → Prop} (hQ : ∀ p r 
       simpa only [argCap, hne, ite_false] using this
 
 /-- The calls of a scalar are those of the values in it, which `f` gives. -/
-theorem scalTm_calls {f : Expr → Option CapTm} {e : Expr} {t : CapTm} (h : scalTm f e = some t) :
+theorem scalTm_calls {eqs : Bool} {f : Expr → Option CapTm} {e : Expr} {t : CapTm} (h : scalTm eqs f e = some t) :
     ∃ ps : List (Hole × CapTm), (∀ p ∈ ps, f p.1.t = some p.2) ∧ t.calls = ps.flatMap fun p => p.2.calls := by
   unfold scalTm at h
   obtain ⟨ps, hps, h⟩ := Option.bind_eq_some_iff.mp h
@@ -394,8 +397,8 @@ theorem scalTm_calls {f : Expr → Option CapTm} {e : Expr} {t : CapTm} (h : sca
 
 /-- **The value of a scalar of values.** -/
 theorem scalTm_holds {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
-    {M : SmtModel} (hw : model_wf M) {cs : List LiftCap} {w : LiftCap → Value} {f : Expr → Option CapTm} {e : Expr} {t : CapTm}
-    (h : scalTm f e = some t)
+    {M : SmtModel} (hw : model_wf M) {cs : List LiftCap} {w : LiftCap → Value} {eqs : Bool} {f : Expr → Option CapTm} {e : Expr} {t : CapTm}
+    (h : scalTm eqs f e = some t)
     (hf : ∀ {e' t'}, f e' = some t' → (∀ c ∈ t'.calls, c ∈ t.calls) → t'.Holds O R L D M cs w e') :
     t.Holds O R L D M cs w e := by
   unfold scalTm at h

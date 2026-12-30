@@ -93,7 +93,7 @@ theorem capDTy_plainField {R : InputRead} {L : Link} [hcl : CloOk R L] : ∀ {T 
     have heU : erase_all Us = Us := by rw [hU]; exact he
     simp only [Link.ins] at hm hs hU
     refine ⟨⟨.ADTType s Us, ?_, rfl⟩, fun hd => ?_⟩
-    · simp only [fieldKindOfTy, heU, capDTy, kindVTyOf, cloTy, List.contains_iff_mem.mpr hm, Bool.or_true, Bool.true_or, ite_true, hs,
+    · simp only [fieldKindOfTy, heU, capDTy, capTyOf, kindVTyOf, cloTy, List.contains_iff_mem.mpr hm, Bool.or_true, Bool.true_or, ite_true, hs,
         ← hU]
     · simp only [fieldKindOfTy, heU, detP] at hd
       simp only [fieldKindOfTy, heU, cloK, List.contains_iff_mem.mpr hm, hd, Bool.true_or, Bool.and_self]
@@ -104,7 +104,7 @@ theorem capDTy_plainField {R : InputRead} {L : Link} [hcl : CloOk R L] : ∀ {T 
 /-- The kinds of the fields of a sort of `Link.cloSorts` tell their types. -/
 theorem capDTy_fields {R : InputRead} {L : Link} [hcl : CloOk R L] {i : Id} {σ : List (Id × Ty)} (hri : L.rich i = false) :
     ∀ {fs : List Param}, (∀ f T, Param.Param f T ∈ fs → L.CloField R (L.cloSorts R) i σ f T) →
-      (∃ Ts, kindVTysOf (L.appTy R) (cloTy R L) ((Inox.Simplified.substParams σ fs).map (L.fieldKind R i)) = some Ts ∧
+      (∃ Ts, capDTys R L ((Inox.Simplified.substParams σ fs).map (L.fieldKind R i)) = some Ts ∧
         erase_all Ts = erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) ∧
       (detPs (fun h => !L.jfTy (erase (L.dTy R h))) (L.detSorts R).contains
         ((Inox.Simplified.substParams σ fs).map (L.fieldKind R i)) = true →
@@ -122,11 +122,10 @@ theorem capDTy_fields {R : InputRead} {L : Link} [hcl : CloOk R L] {i : Id} {σ 
         obtain ⟨⟨T', a, b⟩, c⟩ := capDTy_plainField hpf
         exact ⟨⟨T', a, b.trans he⟩, c⟩
       · rw [hg]
-        exact ⟨⟨U, by simpa only [capDTy, kindVTyOf] using hU, he⟩, fun h => by simpa only [detP, cloK] using h⟩
+        exact ⟨⟨U, by simpa only [capDTy, capTyOf, kindVTyOf] using hU, he⟩, fun h => by simpa only [detP, cloK] using h⟩
     obtain ⟨⟨T', a, b⟩, c⟩ := key
-    simp only [capDTy] at a
     refine ⟨⟨T' :: Ts, ?_, ?_⟩, fun hd => ?_⟩
-    · simp only [Inox.Simplified.substParams, List.map_cons, kindVTysOf, a, h1, Option.bind_some, Option.map_some]
+    · simp only [Inox.Simplified.substParams, List.map_cons, capDTys_cons, a, h1, Option.bind_some, Option.map_some]
     · simp only [param_types, List.map_cons, erase_all, b, h2]
     · simp only [Inox.Simplified.substParams, List.map_cons, detPs, Bool.and_eq_true] at hd
       simp only [Inox.Simplified.substParams, List.map_cons, cloKs, c hd.1, h3 hd.2, Bool.and_self]
@@ -145,7 +144,7 @@ theorem capDTy_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {T : 
     obtain ⟨ks, hks, rfl⟩ := h
     simp only [detP] at hd
     obtain ⟨⟨Ts', h1, h2⟩, h3⟩ := capDTys_kA hkf hks hd
-    exact ⟨⟨.TupleType Ts', by simp only [capDTy, kindVTyOf, h1, Option.map_some], by simp only [erase, h2]⟩,
+    exact ⟨⟨.TupleType Ts', by simp only [capDTy_tuple, h1, Option.map_some], by simp only [erase, h2]⟩,
       by simpa only [cloK] using h3⟩
   | .SigmaType ps U, k, h, hd => by
     simp only [kA, Option.map_eq_some_iff] at h
@@ -158,16 +157,15 @@ theorem capDTy_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {T : 
         next k hk =>
         simp only [detPs, Bool.and_true] at hd
         obtain ⟨⟨T', a, b⟩, c⟩ := capDTy_kA hkf hk hd
-        simp only [capDTy] at a
-        exact ⟨⟨[T'], by simp only [kindVTysOf, a, Option.bind_some, Option.map_some], by simp only [erase_all, b]⟩,
+        exact ⟨⟨[T'], by simp only [capDTys_cons, capDTys_nil, a, Option.bind_some, Option.map_some], by simp only [erase_all, b]⟩,
           by simp only [cloKs, c, Bool.and_self]⟩) hks hd
-    refine ⟨⟨.TupleType Ts', by simp only [capDTy, kindVTyOf, h1, Option.map_some], ?_⟩, by simpa only [cloK] using h3⟩
+    refine ⟨⟨.TupleType Ts', by simp only [capDTy_tuple, h1, Option.map_some], ?_⟩, by simpa only [cloK] using h3⟩
     simp only [erase, h2, erase_all]
   | .FunctionType As B, k, h, hd | .PiType As B, k, h, hd => by
     simp only [kA, Option.map_eq_some_iff] at h
     obtain ⟨g, hg, rfl⟩ := h
     obtain ⟨Ts, U, h1, h2, -⟩ := fnTyGraph_cg (Option.filter_eq_some_iff.mp hg).1
-    exact ⟨⟨_, by simpa only [capDTy, kindVTyOf] using h1, h2.trans (erase_erase _)⟩, by simpa only [detP, cloK] using hd⟩
+    exact ⟨⟨_, by simpa only [capDTy, capTyOf, kindVTyOf] using h1, h2.trans (erase_erase _)⟩, by simpa only [detP, cloK] using hd⟩
   | .ADTType s tps, k, h, hd => by
     simp only [kA] at h
     split at h <;> cases h
@@ -178,7 +176,7 @@ theorem capDTy_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {T : 
       exact ⟨_, kfdom_mem hk, by simp⟩
     simp only [detP] at hd
     refine ⟨⟨.ADTType (L.srt (L.nmE s tps)) (L.instTargs R (L.nmE s tps)), by
-      simp only [capDTy, kindVTyOf, cloTy, hc, Bool.or_true, ite_true], ?_⟩, by
+      simp only [capDTy, capTyOf, kindVTyOf, cloTy, hc, Bool.or_true, ite_true], ?_⟩, by
       simp only [cloK, hc, hd, Bool.or_true, Bool.and_self]⟩
     simp only [hs, ht, erase, erase_all_erase_all]
   | .BVType s w, k, h, hd => by
@@ -188,7 +186,7 @@ theorem capDTy_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {T : 
   | .FPType e s, k, h, hd => by
     simp only [kA] at h
     split at h <;> cases h
-    next hc => exact ⟨⟨_, by simp only [capDTy, kindVTyOf, hc, and_self, ite_true], rfl⟩, rfl⟩
+    next hc => exact ⟨⟨_, by simp only [capDTy, capTyOf, kindVTyOf, hc, and_self, ite_true], rfl⟩, rfl⟩
   | .IntegerType, k, h, hd | .BooleanType, k, h, hd | .UnitType, k, h, hd | .CharType, k, h, hd
   | .RealType, k, h, hd | .StringType, k, h, hd | .RoundingModeType, k, h, hd => by
     cases h
@@ -210,7 +208,7 @@ theorem capDTy_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {T : 
 theorem capDTys_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {Ts : List Ty} {ks : List LK},
     kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks →
       detPs (fun h => !L.jfTy (erase (L.dTy R h))) (L.detSorts R).contains ks = true →
-        (∃ Ts', kindVTysOf (L.appTy R) (cloTy R L) ks = some Ts' ∧ erase_all Ts' = erase_all Ts) ∧ cloKs R L ks = true
+        (∃ Ts', capDTys R L ks = some Ts' ∧ erase_all Ts' = erase_all Ts) ∧ cloKs R L ks = true
   | [], ks, h, hd => by
     cases h
     exact ⟨⟨[], rfl, rfl⟩, rfl⟩
@@ -221,16 +219,15 @@ theorem capDTys_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) : ∀ {Ts 
     simp only [detPs, Bool.and_eq_true] at hd
     obtain ⟨⟨T', a, b⟩, c⟩ := capDTy_kA hkf h1 hd.1
     obtain ⟨⟨Ts', a', b'⟩, c'⟩ := capDTys_kA hkf h2 hd.2
-    simp only [capDTy] at a
-    exact ⟨⟨T' :: Ts', by simp only [kindVTysOf, a, a', Option.bind_some, Option.map_some],
+    exact ⟨⟨T' :: Ts', by simp only [capDTys_cons, a, a', Option.bind_some, Option.map_some],
       by simp only [erase_all, b, b']⟩, by simp only [cloKs, c, c', Bool.and_self]⟩
 /-- `capDTy_kA` of the types of parameters, before other types. -/
 theorem capDPs_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) {Us : List Ty} {us : Option (List LK)}
     (hU : ∀ ks, us = some ks → detPs (fun h => !L.jfTy (erase (L.dTy R h))) (L.detSorts R).contains ks = true →
-      (∃ Ts', kindVTysOf (L.appTy R) (cloTy R L) ks = some Ts' ∧ erase_all Ts' = erase_all Us) ∧ cloKs R L ks = true) :
+      (∃ Ts', capDTys R L ks = some Ts' ∧ erase_all Ts' = erase_all Us) ∧ cloKs R L ks = true) :
     ∀ {ps : List Param} {ks : List LK}, kPs L.τ L.kfdom L.nmE (L.cgFn R) ps us = some ks →
       detPs (fun h => !L.jfTy (erase (L.dTy R h))) (L.detSorts R).contains ks = true →
-        (∃ Ts', kindVTysOf (L.appTy R) (cloTy R L) ks = some Ts' ∧
+        (∃ Ts', capDTys R L ks = some Ts' ∧
           erase_all Ts' = append_types (erase_params ps) (erase_all Us)) ∧ cloKs R L ks = true
   | [], ks, h, hd => hU ks (by simpa only [kPs] using h) hd
   | .Param _ T :: ps, ks, h, hd => by
@@ -240,8 +237,7 @@ theorem capDPs_kA {R : InputRead} {L : Link} (hkf : L.kfOk R = true) {Us : List 
     simp only [detPs, Bool.and_eq_true] at hd
     obtain ⟨⟨T', a, b⟩, c⟩ := capDTy_kA hkf h1 hd.1
     obtain ⟨⟨Ts', a', b'⟩, c'⟩ := capDPs_kA hkf hU h2 hd.2
-    simp only [capDTy] at a
-    exact ⟨⟨T' :: Ts', by simp only [kindVTysOf, a, a', Option.bind_some, Option.map_some],
+    exact ⟨⟨T' :: Ts', by simp only [capDTys_cons, a, a', Option.bind_some, Option.map_some],
       by simp only [erase_all, b, b', erase_params, append_types]⟩, by simp only [cloKs, c, c', Bool.and_self]⟩
 end
 
@@ -280,7 +276,7 @@ theorem csame_adt_ev {O : Oracle} {P : Program} {s c : Id} {tps Fs : List Ty} (h
 theorem capDTy_data {R : InputRead} {L : Link} [hcl : CloOk R L] {s c : Id} {tps0 : List Ty} {ks : List LK}
     (hk : cloK R L (.data s) = true) (hc : (L.sig R).kinds c tps0 = some (s, ks)) :
     ∃ T Fs Ts, capDTy R L (.data s) = some T ∧ erase T = .ADTType (L.srt s) (L.instTargs R s) ∧
-      ctorTys R.ctors R.sorts (L.srt s) (L.instTargs R s) c = some Fs ∧ kindVTysOf (L.appTy R) (cloTy R L) ks = some Ts ∧
+      ctorTys R.ctors R.sorts (L.srt s) (L.instTargs R s) c = some Fs ∧ capDTys R L ks = some Ts ∧
       erase_all Ts = erase_all Fs ∧ cloKs R L ks = true ∧
       (sortEq R.sorts (L.srt s) = true → EqEv R.program (L.srt s) (L.instTargs R s) Fs) := by
   simp only [cloK, Bool.and_eq_true] at hk
@@ -299,7 +295,7 @@ theorem capDTy_data {R : InputRead} {L : Link} [hcl : CloOk R L] {s c : Id} {tps
         (esubst fun x => (tparams.zip (L.instTargs R s)).lookup x)) := by
       simp [ctorTys, hl, hls, hlen]
     refine ⟨.ADTType (L.srt s) (L.instTargs R s), _, Ts,
-      by simp only [capDTy, kindVTyOf, cloTy, hk1, Bool.or_true, Bool.true_or, ite_true],
+      by simp only [capDTy, capTyOf, kindVTyOf, cloTy, hk1, Bool.or_true, Bool.true_or, ite_true],
       by simp only [erase, herase], hF, hTs, heT, hck hdet, fun h => ?_⟩
     simp [sortEq, hls] at h
   · obtain ⟨hkf, tps, hd, hn, ht⟩ := kfSort_spec hk1
@@ -313,7 +309,7 @@ theorem capDTy_data {R : InputRead} {L : Link} [hcl : CloOk R L] {s c : Id} {tps
     have hF : ctorTys R.ctors R.sorts (L.srt s) (L.instTargs R s) c = some ((param_types fs).map
         (esubst fun x => (tparams.zip (erase_all tps)).lookup x)) := by
       simp [ctorTys, hl, hls, hlen, ht, erase_all_len]
-    refine ⟨.ADTType (L.srt s) (L.instTargs R s), _, Ts, by simp only [capDTy, kindVTyOf, cloTy, hk1, Bool.or_true, ite_true],
+    refine ⟨.ADTType (L.srt s) (L.instTargs R s), _, Ts, by simp only [capDTy, capTyOf, kindVTyOf, cloTy, hk1, Bool.or_true, ite_true],
       by simp only [erase, ht, erase_all_erase_all], hF, hTs,
       heT.trans (erase_fieldsAt (kindsF_link hkf) hd hl hls), hck, fun h => ?_⟩
     rw [ht] at hF ⊢
@@ -329,7 +325,7 @@ theorem cloK_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a' x (linkCT O (linkCd O R.program) R L) →
       CSame O R.program (erase T) a a') ∧
     ∀ ks vs vs' xs Ts, k = .tuple ks → a = .TupleV vs → cloKs R L ks = true →
-      kindVTysOf (L.appTy R) (cloTy R L) ks = some Ts → (ByResults.on → perTys R.program (erase_all Ts) = true) →
+      capDTys R L ks = some Ts → (ByResults.on → perTys R.program (erase_all Ts) = true) →
       Has (L.sig R).kinds (CodeTy O R L) k (.TupleV vs') →
       VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs xs (linkCT O (linkCd O R.program) R L) →
       VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs' xs (linkCT O (linkCd O R.program) R L) →
@@ -337,7 +333,7 @@ theorem cloK_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
   have h0 := h
   have tup : ∀ {ks : List LK} {vs : List Value},
       (∀ vs' xs Ts, cloKs R L ks = true →
-        kindVTysOf (L.appTy R) (cloTy R L) ks = some Ts → (ByResults.on → perTys R.program (erase_all Ts) = true) →
+        capDTys R L ks = some Ts → (ByResults.on → perTys R.program (erase_all Ts) = true) →
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs') →
         VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs xs (linkCT O (linkCd O R.program) R L) →
         VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs' xs (linkCT O (linkCd O R.program) R L) →
@@ -350,7 +346,7 @@ theorem cloK_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
           (linkCT O (linkCd O R.program) R L) →
         CSame O R.program (erase T) (.TupleV vs) a' := by
     intro ks vs hk a' x T hc hT hp h2 v1 v2
-    simp only [capDTy, kindVTyOf, Option.map_eq_some_iff] at hT
+    simp only [capDTy_tuple, Option.map_eq_some_iff] at hT
     obtain ⟨Ts, hTs, rfl⟩ := hT
     obtain ⟨xs, rfl, v1⟩ := vk_tuple_inv v1
     obtain ⟨vs', rfl⟩ : ∃ vs', a' = .TupleV vs' := by cases h2 <;> exact ⟨_, rfl⟩
@@ -362,26 +358,26 @@ theorem cloK_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
   | tupleNil =>
     refine ⟨tup ?_, ?_⟩
     · intro vs' xs Ts _ hT _ h2 _ _
-      simp only [kindVTysOf, Option.some.injEq] at hT
+      simp only [capDTys_nil, Option.some.injEq] at hT
       subst hT
       cases h2
       simp only [erase_all, RelTs]
     · intro ks vs vs' xs Ts e1 e2 _ hT _ h2 _ _
       cases e1; cases e2
-      simp only [kindVTysOf, Option.some.injEq] at hT
+      simp only [capDTys_nil, Option.some.injEq] at hT
       subst hT
       cases h2
       simp only [erase_all, RelTs]
   | @tupleCons k ks v vs hv hr ih1 ihr =>
     have key : ∀ vs' xs Ts, cloKs R L (k :: ks) = true →
-        kindVTysOf (L.appTy R) (cloTy R L) (k :: ks) = some Ts → (ByResults.on → perTys R.program (erase_all Ts) = true) →
+        capDTys R L (k :: ks) = some Ts → (ByResults.on → perTys R.program (erase_all Ts) = true) →
         Has (L.sig R).kinds (CodeTy O R L) (.tuple (k :: ks)) (.TupleV vs') →
         VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (k :: ks) (v :: vs) xs
           (linkCT O (linkCd O R.program) R L) →
         VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (k :: ks) vs' xs (linkCT O (linkCd O R.program) R L) →
         RelTs (CSame O R.program) (erase_all Ts) (v :: vs) vs' := by
       intro vs' xs Ts hc hTs hp h2 v1 v2
-      simp only [kindVTysOf, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hTs
+      simp only [capDTys_cons, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hTs
       obtain ⟨T, hT, Us, hUs, rfl⟩ := hTs
       cases h2 with
       | tupleCons h2 hs2 =>
@@ -438,7 +434,7 @@ theorem cloK_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
   | @code g v hcd =>
     refine ⟨fun a' x T hk hT _ h2 v1 v2 => ?_, by simp⟩
     have hg : L.dTy R g = T := by
-      simp only [capDTy, kindVTyOf] at hT
+      simp only [capDTy, capTyOf, kindVTyOf] at hT
       simp only [Link.dTy, hT, Option.getD_some]
     have c2 : CodeTy O R L g a' := by cases h2; assumption
     simp only [cloK, Bool.not_eq_true'] at hk
@@ -456,5 +452,23 @@ theorem cloK_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
     | (simp only [cloK, Bool.false_eq_true] at hk; done)
     | (rw [cloK_scalar h0 h2 rfl v1 v2]
        exact .step (cstep_self (selfT_of_tcv ((tcv_of_cap h0).1 _ hT) fun on => (per_of_cap h0 on).1 _ hT (hp on))))
+
+/-- **Two values of a kind and a type of `Link.classOk` that are lowered to values of one normal form are of one class**,
+whatever sets, maps, tuples and datatypes hold their function values. -/
+theorem classOk_same {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {L : Link} [hcl : CloOk R L]
+    (hInj : ∀ c θ d θ' c', (L.sig R).cmap c θ = some c' → (L.sig R).cmap d θ' = some c' → c = d) {k : LK} {T : Ty}
+    (hT : capDTy R L k = some T) (hk : L.classOk R k (erase T) = true)
+    (hp : ByResults.on → perTy R.program (erase T) = true) {a a' x x' : Value}
+    (h1 : Has (L.sig R).kinds (CodeTy O R L) k a) (h2 : Has (L.sig R).kinds (CodeTy O R L) k a')
+    (v1 : VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a x (linkCT O (linkCd O R.program) R L))
+    (v2 : VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a' x' (linkCT O (linkCd O R.program) R L))
+    (hc : canonD x = canonD x') : CSame O R.program (erase T) a a' :=
+  classOk_csame hO hInj (classCodes_chain hO.toSoundRest) (plainSorts_ok L R) hk
+    ⟨(tcv_of_cap h1).1 T hT, fun on => (per_of_cap h1 on).1 T hT (hp on)⟩
+    ⟨(tcv_of_cap h2).1 T hT, fun on => (per_of_cap h2 on).1 T hT (hp on)⟩ v1 v2 hc
+
+/-- `Link.classOk` doesn't read the interpretations. -/
+theorem classOk_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    L.classOk { R with interps := is } = L.classOk R := rfl
 
 end Inox.Certify
