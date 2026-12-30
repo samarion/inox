@@ -1722,7 +1722,10 @@ theorem rl_clo0 {ap : Bool} {F C : Id → Bool} {O : Oracle} {r s : Result Value
 theorem VarsAt.lookup_rl {ap : Bool} {F C : Id → Bool} {O : Oracle}
     {cl : List (Id × Nat)} {v1 v2 : List Binding} (h : VarsAt ap F C O cl v1 v2) (x : Id) :
     RL (CloAt ap F C O ((cl.lookup x).getD 0)) (lookup_var v1 x) (lookup_var v2 x) := by
-  cases h x with
+  have hx := h x
+  generalize lookup_var v1 x = r1 at hx ⊢
+  generalize lookup_var v2 x = r2 at hx ⊢
+  cases hx with
   | stuck => exact .inr trivial
   | ok hc => exact .inr hc
 
@@ -1803,9 +1806,20 @@ theorem VarsAt.rel_nil_of {ap : Bool} {F C : Id → Bool} {O : Oracle}
   rw [lookup_eq]
   have hx := h x
   rw [h0] at hx
+  generalize lookup_var v1 x = r1 at hx ⊢
+  generalize lookup_var v2 x = r2 at hx ⊢
   cases hx with
   | stuck => trivial
   | ok hc => cases hc with | ev he => exact he
+
+theorem cloAt_app_eq {ap : Bool} {F C : Id → Bool} {O : Oracle} {r : Nat} {g1 g2 : Value}
+    (h : CloAt ap F C O (r + 1) g1 g2) :
+    ∃ ps b cl ta tb v1 v2,
+      g1 = .ClosureV ps b (.Env ta v1) ∧ g2 = .ClosureV ps b (.Env tb v2) ∧
+      ErasedAlike O ta tb ∧ VarsAt ap F C O cl v1 v2 ∧
+      erFreeAt ap F C (cl.filter fun p => !(param_ids ps).contains p.1) r b = true := by
+  cases h with
+  | clo hT hv hf => exact ⟨_, _, _, _, _, _, _, rfl, rfl, hT, hv, hf⟩
 
 set_option hygiene false in
 /-- The induction hypothesis of `feval_erasedAt` for a subexpression at rank `0`. -/
@@ -1955,22 +1969,21 @@ theorem feval_erasedAt : ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
         rl_step' (el_list args (fun a ha =>
           rl_clo0 (ih a (by have := List.sizeOf_lt_of_mem ha; omega) 0 cl ta tb v1 v2 hT hv
             (erFreesAt_mem hargs ha)))) with vs ws hws
-        cases hfg with
-        | clo hT' hv' hf' =>
-          unfold fapplyA
-          rw [hU.app, hU.app]
-          by_cases hmn : n ≤ 0
-          · simp only [hmn, dite_true]; exact Or.inl rfl
-          · simp only [hmn, dite_false]
-            have hvl := values_length hws
-            rcases bind_cases (param_ids _) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
-              rcases bind_cases (param_ids _) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
-            · rw [hb, hb']
-              exact hprev (n - 1) (by omega) _ r _ _ _ _ _ hT'
-                (VarsAt.append_binds hv' hb hb' hws) hf'
-            · omega
-            · omega
-            · rw [hb, hb']; exact Or.inr trivial
+        obtain ⟨ps', b', cl', ta', tb', v1', v2', rfl, rfl, hT', hv', hf'⟩ := cloAt_app_eq hfg
+        unfold fapplyA
+        rw [hU.app, hU.app]
+        by_cases hmn : n ≤ 0
+        · simp only [hmn, dite_true]; exact Or.inl rfl
+        · simp only [hmn, dite_false]
+          have hvl := values_length hws
+          rcases bind_cases (param_ids ps') vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
+            rcases bind_cases (param_ids ps') ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+          · rw [hb, hb']
+            exact hprev (n - 1) (by omega) b' r _ ta' tb' _ _ hT'
+              (hv'.append_binds hb hb' hws) hf'
+          · omega
+          · omega
+          · rw [hb, hb']; exact Or.inr trivial
       · subst hr
         rw [cloAt_zero]
         rl_step' (rl_clo0 (ih callee (by omega) 0 cl ta tb v1 v2 hT hv hcal)) with g1 g2 hfg
