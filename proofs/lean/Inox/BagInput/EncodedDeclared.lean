@@ -3,6 +3,8 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.CheckInput
+public import Inox.BagInput.GuardedObligations
+public import Inox.Joined.CodedClosed
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -33,6 +35,13 @@ coverage at the encodings of the types of the input. It reads no interpretations
   and the input has no interpretations of functions with type parameters to encode (`genInterps`);
 * `interpsDeclared_withInterps`: the same for the inputs of a certificate that `varsOf` accepts, whatever the
   interpretations of the input.
+
+What the quotients of the encoded input take of its interpretations is weaker: that their results hold no closures
+(`InputRead.InterpsNoClo`). That holds of the functions that drop keys too, which `encNoCloCheck` checks of the types
+of the results of all the interpretations that the checker makes.
+
+* `interpsNoClo_withInterps`: `InputRead.InterpsNoClo` of `withInterps C {R0 with interps := js} Re`, for the inputs
+  of a certificate that `varsOf` accepts, where `encNoCloCheck` holds.
 -/
 
 namespace Inox.BagInput
@@ -109,5 +118,63 @@ theorem interpsDeclared_withInterps {certificate : Logos.Sexp} {R0 Re : InputRea
     exact hud
   exact interpsDeclared_withInterps_of (genInterps_nil_of (R0 := { R0 with interps := js }) hud)
     ((encDeclCheck_interps C R0 Re js).trans hD)
+
+/-! ## The results of the interpretations hold no closures -/
+
+/-- Whether the values of the type `T` in the input `R` hold no closures: it is of the sorts whose constructors carry
+none (`plainSortsOf`), up to refinements. -/
+def noCloTy (R : InputRead) (T : Ty) : Bool :=
+  plainSorts R.ctors (plainSortsOf R) && Inox.BagInput.plainTy (plainSortsOf R).contains (erase T)
+
+theorem noCloV_of_noCloTy {R : InputRead} {P : Program} (hP : pCs P = R.ctors) {T : Ty} (h : noCloTy R T = true)
+    {A : Ask} {v : Value} (hv : TCVA A P (erase T) v) : noCloV v = true := by
+  simp only [noCloTy, Bool.and_eq_true] at h
+  exact noCloV_of_tcva (hP ▸ h.1) hv h.2
+
+/-- Whether the interpretations of the encoded input `Re` that the checker makes have results whose values hold no
+closures: those of merges and of the functions that drop keys, at the types of each, and those of the uninterpreted
+functions of the coverage, at the encodings of the types of their results in the input `R0`. -/
+def encNoCloCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
+  (addedInterps C.names C.plain.sig Re).all (fun | .Interpretation _ _ _ _ r _ => noCloTy Re r) &&
+    C.sig.unint.all fun u => match unintTyOf R0 u.1 with
+      | some T => noCloTy Re (encTy C.names (erase (resTyOf T)))
+      | none => true
+
+/-- `encNoCloCheck` doesn't read the interpretations of the input. -/
+theorem encNoCloCheck_interps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) :
+    encNoCloCheck C { R0 with interps := js } Re = encNoCloCheck C R0 Re := rfl
+
+/-- **The interpretations of the encoded input have results that hold no closures**, where `encNoCloCheck` holds and
+the input has no interpretations of uninterpreted functions with type parameters to encode. -/
+theorem interpsNoClo_withInterps_of {C : Coverage} {R0 Re : InputRead} (hg : genInterps C R0 = [])
+    (hN : encNoCloCheck C R0 Re = true) : (withInterps C R0 Re).InterpsNoClo := by
+  simp only [encNoCloCheck, Bool.and_eq_true, List.all_eq_true] at hN
+  obtain ⟨ha, hu⟩ := hN
+  intro f tps ps pts r b hm A v hv
+  change _ ∈ allInterps C R0 Re at hm
+  simp only [allInterps, guardedInterps, hg, List.append_nil, List.mem_append] at hm
+  rcases hm with hm | hm
+  · exact noCloV_of_noCloTy rfl (ha _ hm) hv
+  · obtain ⟨u, hu0, he⟩ := List.mem_filterMap.1 hm
+    obtain ⟨g, tps', ps', pts', r', b', hen, hei⟩ := guardedInterp_spec he
+    simp only [Interpretation.Interpretation.injEq] at hei
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, -⟩ := hei
+    obtain ⟨rfl, rfl, T, -, -, -, -, -, hT, -, rfl, rfl, -⟩ := encInterp_spec hen
+    have h := hu u hu0
+    rw [hT] at h
+    exact noCloV_of_noCloTy rfl h hv
+
+/-- **The interpretations of the encoded input of a certificate that `varsOf` accepts have results that hold no
+closures**, whatever the interpretations of the input, where `encNoCloCheck` holds. -/
+theorem interpsNoClo_withInterps {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) (hN : encNoCloCheck C R0 Re = true) (js : List Interpretation) :
+    (withInterps C { R0 with interps := js } Re).InterpsNoClo := by
+  obtain ⟨-, hv⟩ := varsOf_sound h
+  have hud : unintDeclCheck C R0 = true := by
+    simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at hv
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hud, -⟩ := hv
+    exact hud
+  exact interpsNoClo_withInterps_of (genInterps_nil_of (R0 := { R0 with interps := js }) hud)
+    ((encNoCloCheck_interps C R0 Re js).trans hN)
 
 end Inox.BagInput
