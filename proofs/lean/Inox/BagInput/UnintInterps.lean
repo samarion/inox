@@ -623,7 +623,8 @@ theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   obtain ⟨hg, hbo⟩ := interp_enc_body hO h hfit hpl har hdc hUD hco hgt (by rw [← arrow_erase hA]; exact hd)
     (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
   rw [param_ids_interpParams] at hbo
-  exact ⟨ps, pts, r, b, hl, hq, interpInsts_spec (gt := gt) ⟨hgt, hp, hty, hg, hbo⟩, ht.2⟩
+  exact ⟨ps, pts, r, b, hl, hq, interpInsts_spec (gt := gt) ⟨hgt, hp, hty, hg, hbo⟩, ht.2.1,
+    fun htot => ht.2.2 (by simp only [InputRead.refinedAt, htot, Bool.true_or])⟩
 
 theorem isArrow_tyAt {σ : List (Id × Ty)} {T : Ty} (h : isArrow T = true) : isArrow (tyAt σ T) = true := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at h <;> rfl
@@ -1386,16 +1387,19 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         obtain ⟨-, -, gt, hEn⟩ := hEG _ _ _ _ _ _ _ _ hys hT0 hkp hm0
         have ht := hit.2.2 _ _ _ (unintTyAt_mem hT0) _ _ _ _ _ hm0 hlen
         -- a function with type parameters is not guarded
-        refine (fun h => ⟨h.1, h.2.1, fun hr => h.2.2 (hr.resolve_right fun hg => ?_)⟩) ?_
-        · obtain ⟨-, -, -, -, Tg', -, -, -, -, -, -, -, -, hTg', -⟩ := guardCheck_spec hg
+        have hng : guardCheck C R0 Re f ≠ true := fun hg => by
+          obtain ⟨-, -, -, -, Tg', -, -, -, -, -, -, -, -, hTg', -⟩ := guardCheck_spec hg
           exact hxne (hall _ _ (unintTyOf_mem hTg')).1.symm
+        refine (fun (hh : _ ∧ _ ∧ (Re.total = true → _)) =>
+          ⟨hh.1, hh.2.1, fun hr => hh.2.2 (hr.resolve_right hng)⟩) ?_
         rcases hgi with hgi | ⟨is, rfl, hpi, htf⟩
         · obtain ⟨hA, hA', hd, htf, hrt, har'⟩ := genInstOk_spec hgi
           have hcl0 := admissible_of_admitted ht.1.1
           rw [interpClosure_arrow hA] at hcl0
           obtain ⟨-, -, hq, -, -⟩ := QEquiv.closed_checks (P := R0.program) hO.toSoundRest (hL hne0) (arrow_erase hA) hcl0
           exact encInterp_typed hO hTW hR hTWF hok h hi' hc hfit hpl har hdc hUD hIF hb hpf hef hne htot hsc hbl how hel hf
-            hEx hk hkS hY hD hW hU htb (hco hne0) hA hA' hd htf hrt har' hq (interpInsts_spec hEn) ht.2.1 ht.2.2
+            hEx hk hkS hY hD hW hU htb (hco hne0) hA hA' hd htf hrt har' hq (interpInsts_spec hEn) ht.2.1
+            (fun h0 => ht.2.2 (by simp only [InputRead.refinedAt, h0, Bool.true_or]))
         · obtain ⟨_, _, hT5, -, -, -, hA5, -⟩ := genDecl_of hck hkp
           have hA0 : isArrow T0 = true := by rw [hT0] at hT5; cases hT5; exact hA5
           obtain ⟨e', he', hef'⟩ := unintTParams_mem hys
@@ -1410,7 +1414,8 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
             (arrow_erase (isArrow_tyAt hA0)) hcl0
           exact encInterp_typed_enc hO hTW hR hok h hi' hc hfit hpl har hdc hUD hIF hb hpf hef hne htot (Ls := Ls)
             (hco hne0) (isArrow_tyAt hA0) (isArrow_tyAt (isArrow_encTy_erase hA0)) (declared_type_tyAt hA0 hd0 hds) htf
-            (hge _ _ _ _ hpi) (fun ht' => hgr _ _ _ _ hpi ht') hq (interpInsts_spec hEn) ht.2.1 ht.2.2
+            (hge _ _ _ _ hpi) (fun ht' => hgr _ _ _ _ hpi ht') hq (interpInsts_spec hEn) ht.2.1
+            (fun h0 => ht.2.2 (by simp only [InputRead.refinedAt, h0, Bool.true_or]))
       obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
       obtain ⟨g, tps, ps', pts', r', b0, hen, hei⟩ := guardedInterp_spec he
       simp only [Interpretation.Interpretation.injEq] at hei

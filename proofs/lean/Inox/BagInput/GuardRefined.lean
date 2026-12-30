@@ -96,7 +96,7 @@ theorem guardsRefined_of {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Cov
   obtain ⟨hF, -, hRR⟩ := hit.2.2 f [] T hf [] qs pts r c hi rfl
   simp only [List.zip_nil_left, tyAt_nil] at hF hRR
   rcases (guardCheck_spec hk).1 with ht | ⟨T0, hT0, hp⟩
-  · exact hRR (htot ht)
+  · exact hRR (by simp only [InputRead.refinedAt, htot ht, Bool.true_or])
   · rw [hU f T hf, Option.some.injEq] at hT0
     subst hT0
     have hTW : O.TypingWF ({ R0 with interps := is } : InputRead).program :=

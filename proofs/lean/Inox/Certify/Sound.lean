@@ -48,6 +48,7 @@ namespace Inox.Certify
 
 open Inox Inox.Bridge Inox.Joined Inox.Semantics Logos
 
+
 /-! ## Options and lists -/
 
 theorem isSome_orElse {α : Type} {a b : Option α} (h : (a <|> b).isSome = true) :
@@ -183,9 +184,11 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
 /-- The interpretations of the encoded input of `varsWhy`, where they are typed, meet `CallsTyped`: under
 total functions, `foResultsCheck` gives them results of first-order types. -/
 theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inox.Input.Coverage}
-    {R0 Re : InputRead} (h : foResultsCheck C Re = true)
-    (hit : InputRead.InterpsTyped O { Re with interps := Inox.BagInput.allInterps C R0 Re })
-    (bs : List Binding) : InputRead.CallsTyped O { Re with interps := Inox.BagInput.allInterps C R0 Re } 0 bs := by
+    {R0 R1 Re : InputRead} (h : foResultsCheck C Re = true)
+    (hit : InputRead.InterpsTyped O
+      { Inox.BagInput.refinedIn C R1 Re with interps := Inox.BagInput.allInterps C R0 Re })
+    (bs : List Binding) :
+    InputRead.CallsTyped O { Inox.BagInput.refinedIn C R1 Re with interps := Inox.BagInput.allInterps C R0 Re } 0 bs := by
   refine callsTyped_of_foResults hO hTA hit (fun htot T v hv => ?_) bs
   obtain ⟨f, tparams, T0, tps, ps, pts, r, b, hm, hb, hl, rfl, -⟩ := hv
   have htot : Re.total = true := htot
@@ -196,6 +199,7 @@ theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C :
   obtain ⟨⟨h1, h3⟩, h2⟩ := h
   rcases List.mem_append.1 hb with hb | hb
   · have := h2 _ hb
+    show foResTy Re.ctors Re.sorts _ = true
     simpa [hl] using this
   rcases List.mem_append.1 hb with hb | hb
   swap
@@ -210,6 +214,7 @@ theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C :
     have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
     subst ht
     simp only [List.zip_nil_left, tyAt_nil]
+    show foResTy Re.ctors Re.sorts _ = true
     simpa using h1
 
 /-- The variables in the place of the lambdas change none of the types that the input declares. -/
@@ -907,7 +912,8 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
           exact quotients_of_encoded h1 h4 hqn _ (Inox.Joined.builts_of_trivB hbn _ h1 h4)
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
         exact quotNegWhy_sound_of (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hassums htr hs _
-          hKA hfit1 hDecl hA hit1 vs (hC (repsClosed_of_encoded h1 h4 hq _ hU)) hS
+          hKA hfit1 hDecl (quotientsAssumed_refined hA) hit1 vs
+          (congruentValues_refined (hC (repsClosed_of_encoded h1 h4 hq _ hU))) hS
       · simp at h
     · simp at h
   · simp at h
@@ -984,7 +990,7 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hi hA hfit vs hC hc
-  have hit := interpsTyped_of hO hi hc (readInput_refined hR)
+  have hit := interpsTyped_of hO hi hc (show R.refined = [] from readInput_refined hR)
   unfold inputSolutionWhy at h
   rcases isSome_orElse h with h | h
   · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
