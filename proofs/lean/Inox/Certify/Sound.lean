@@ -375,8 +375,11 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   split at h
   · simp at h
   simp only at h
+  -- one defining equation of each function
+  have hone : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted := ⟨rfl, rfl⟩
+  generalize oneEach r = r1 at h hone
   -- the input extended by the lambdas that the solver makes, of the same variables and functions
-  generalize (madeLams input checked r).filter (fun e =>
+  generalize (madeLams input checked r1).filter (fun e =>
     (solverVars (solverVarTys input checked R) [e]).isEmpty) = made at h
   intro hvs
   obtain ⟨-, bs, hbs, -⟩ := id hvs
@@ -397,10 +400,11 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       ResultsIf O { R.addMade made with interps := is }.program := hRes
   refine (?_ : ¬ InputSolution O { R.addMade made with interps := is } vs) hvs
   rcases isSome_orElse h with h | h
-  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr ⟨rfl, rfl⟩ htrust hRes h hn is hit hKA hsl vs hcalls
+  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr hone htrust hRes h hn is hit hKA hsl vs hcalls
   · split at h
     · simp at h
-    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr (withOwn_same _ _) htrust hRes h hn is hit hKA hsl vs hcalls
+    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr
+        ⟨(withOwn_same _ _).1.trans hone.1, (withOwn_same _ _).2.trans hone.2⟩ htrust hRes h hn is hit hKA hsl vs hcalls
 
 variable (hLL : ∀ P, LamsListed O P (genSig P))
 include hLL
@@ -942,7 +946,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
       have hs : ∃ sigs rd, R' = { R with sigs := sigs, reading := rd } := by
         rcases List.mem_cons.mp hmem with rfl | hm
         · exact ⟨_, _, rfl⟩
-        obtain ⟨⟨sk, gd⟩, -, hR'⟩ := List.mem_filterMap.mp hm
+        obtain ⟨⟨sk, gd⟩, -, hR'⟩ := List.mem_filterMap.mp (kindInputs_all hm)
         dsimp only at hR'
         split at hR'
         · cases hR'
