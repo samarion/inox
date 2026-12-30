@@ -6,6 +6,7 @@ public import Inox.Joined.LamFirstOrder
 public import Inox.Joined.RepLow
 public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
+public import Inox.Joined.RefParts
 public import Inox.Joined.TypedCalls
 public import Inox.Joined.ElemRep
 public import Inox.Joined.OwnSorts
@@ -222,11 +223,25 @@ def trueVars (r : TermSteps) (L : Link) : List Id :=
     ((queryVars r).lookup y matches some .BooleanType) &&
     !negated (queryOf r.tuples (appIds r) r.query) y
 
+/-- The type of the variable of the input that the link matches with the variable `y` of the query. -/
+def refTyOf (R : InputRead) (L : Link) (y : Id) : Option Ty :=
+  (R.vars.find? fun (x, _) => match L.ctx R x with
+    | some (.Variable y', _) => y' == y
+    | _ => false).map fun (x, Tx) => R.tyOf x Tx
+
+/-- The datatypes of the input that the link lowers along `μ`, whose fields `quotRef` reads the refinements of. -/
+def refOk (L : Link) (T : Ty) : Bool := L.μ.any fun p => Inox.Lowered.tyEq 100 (unRich p.1) T
+
+/-- The atoms of the typings of the query that are the refinements of the types of the input at parts of
+the variables that the link matches with variables of the input (`refAtom`). -/
+def quotRef (R : InputRead) (r : TermSteps) (L : Link) : List (Expr × Id) → Expr → Bool :=
+  refAtom R.ctors R.sorts L.κ (refOk L) (dataOf r) (queryVars r) (refTyOf R L)
+
 /-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
 applications in it, without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
 def dropTyp (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (q' : Expr) : Expr :=
   dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwn R r L xq) (trueVars r L) 100
-    (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r) q')
+    (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (quotRef R r L) (setPartsR r) q')
 
 /-- The variables of the query that the link matches with variables of the input, where the query unfolds
 the typings of these, or of their parts, that are sets. -/
@@ -2050,6 +2065,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
       (R.vars.map fun p => R.tyOf p.1 p.2))
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
+    (hRefS : ∀ x Tx y k v v' a z B p w, (x, Tx) ∈ R.vars → L.ctx R x = some (.Variable y, k) →
+      lookup_var bs x = .Ok v → Has (L.sig R).kinds Cd k v →
+      VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) →
+      inTyAt R.ctors R.sorts L.κ (refOk L) (dataOf r) (R.tyOf x Tx) a = some (.RefinementType z B p) →
+      partRoot a = some y → partV (dataOf r) (fun _ => .Ok v') a = .Ok w →
+      ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true))
     (hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v →
         Has (L.sig R).kinds Cd k v)
@@ -2571,6 +2592,26 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases hv0.symm.trans hv1
       exact hInvS g x _ k u _ T0 v T h (List.mem_map_of_mem hx) hctx hh hvk hT1 hp
     · cases hy
+  have hrf : RefAtoms G O (linkProgram R r L) (.Env [] bs') (quotRef R r L) :=
+    refAtoms_of hO hDo hPD hHV hbs' (Q := R.program) fun a y T z B p w hy hT hp hw => by
+      simp only [refTyOf, Option.map_eq_some_iff] at hT
+      obtain ⟨⟨x, Tx⟩, hfd, rfl⟩ := hT
+      have hx := List.mem_of_find?_eq_some hfd
+      have hc := List.find?_some hfd
+      simp only at hc
+      split at hc
+      · next y1 k hctx =>
+        simp only [beq_iff_eq] at hc
+        subst hc
+        obtain ⟨u, hu, hh, v', hvk, hf⟩ := hEnv x _ _ hctx
+        have hf := hf 0 (le_refl _)
+        rw [fevalA] at hf
+        refine hRefS x Tx y1 k u v' a z B p w hx hctx hu hh hvk hp hy ?_
+        rw [← hw]
+        refine partV_congr fun y' hy' => ?_
+        cases hy.symm.trans hy'
+        exact hf.symm
+      · cases hc
   -- the variables of quotients are their own classes
   -- the values of the Boolean variables that the solver assumed of its own
   have hlv : ∀ y, (coreVars r).any (·.1 == y) = true → L.pre y = none →
@@ -2894,7 +2935,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             hsc hcs).trans h
         · exact h
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
-        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP (B := max B 1) fun m hm =>
+        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hrf hSP (B := max B 1) fun m hm =>
           dropCalls_ok hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
             (le_trans (le_max_right _ _) hm) (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _ (hB2 m hm)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
@@ -2973,7 +3014,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         (fun _ h => boolQ_tyE h)
         1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp R r L xq q') hp hn
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
-        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP
+        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hrf hSP
         (B := max N 1) fun m hm => dropCalls_ok hDo hPD hHV hbs'
           (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) (le_trans (le_max_right _ _) hm)
           (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _

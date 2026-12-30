@@ -896,6 +896,17 @@ def InvsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSt
       HasV (dataOf r) v' T0 → PartOf (dataOf r) v' T0 w T → ∃ M : Int, ∀ m, M ≤ m →
         fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true)
 
+/-- The refinements of the types of the input at the parts of its variables that the link matches with variables
+of the query hold of the parts of what the values `vs` of the variables are lowered to. -/
+def RefsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (es : List Id)
+    (F : Value → Prop) (vs : List Value) : Prop :=
+  ∀ x Tx y k v v' a z B p w, (x, Tx) ∈ R.vars → L.ctx R x = some (.Variable y, k) →
+    lookup_var (R.bindsOf vs) x = .Ok v → Has (L.sig R).kinds (quotVals E O R L es F) k v →
+    VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v' (linkCT O (linkCd O R.program) R L) →
+    inTyAt R.ctors R.sorts L.κ (refOk L) (dataOf r) (R.tyOf x Tx) a = some (.RefinementType z B p) →
+    partRoot a = some y → partV (dataOf r) (fun _ => .Ok v') a = .Ok w →
+    ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)
+
 omit [FunTyping] [ByResults] in
 /-- Reading the representative of a value never runs out of fuel. -/
 theorem readRep_ne_oof (P : Program) (sel : Id) (v : Value) :
@@ -1352,6 +1363,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A)
     (hInvS : QuotBase E O R r L Q es F → InvsHold E O R r L es F)
+    (hRefS : QuotBase E O R r L Q es F → RefsHold E O R r L es F vs)
     (hUp : QuotBase E O R r L Q es F → ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R)
       (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F)
       (linkCT O (linkCd O R.program) R L) up M ∧
@@ -2508,7 +2520,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hNS hAp hGa hGm hGc hUp1 => firstOrder_model off hful hO hRsp hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ _ => trivial)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
-    hvG hL hIn hGt hGf hGlf hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs hHas
+    hvG hL hIn hGt hGf hGlf hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs
+    (fun x Tx y k v v' a z B p w hx hctx hv => hRefS hBase x Tx y k v v' a z B p w hx hctx (hbe ▸ hv)) hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol hUp1 hIL
     (fun k v w v' w' m hk => (hxq k hk).elim (hBase.hyps.quotExt hTW.toAnswered k v w v' w' m)
       (fnXq_ext (Cd := Cd) off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))

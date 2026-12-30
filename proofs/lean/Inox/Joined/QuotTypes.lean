@@ -6,6 +6,7 @@ public import Inox.Joined.InvFlat
 public import Inox.Joined.HeldIn
 public import Inox.Joined.CodedCheck
 public import Inox.Joined.QuotModel
+public import Inox.Joined.QuotRefs
 public import Inox.Quotient.CallIds
 public import Inox.Quotient.ConstructedTypes
 public import Inox.BagInput.UnintTypes
@@ -922,18 +923,10 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have h := h8.1 _ (List.of_mem_zip (a := p.1) m).2
     simp only [hlcT, hPt, hcg, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
     exact argTyped_det hO hTW hD hDi h.1 (fun v hv => stored_flat hO hv h.2) (hz p m)
-  refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2) rfl
-    (fun s hs => t3 s (List.contains_iff_mem.mp hs))
-    (fun x hx T hT => by
-      obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
-      rw [hT] at hT'; cases hT'
-      exact hc) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
-    (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
-    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hRd hdec
-    hFc0 hFn0
-    (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
-    (constructsTyped_flat t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ hOwnS hdflt hInvS hUp
-  · intro s tps s' hm c fs hc hne
+  have hRT : RepsTyped O R.program (L.μ.map fun p => (unRich p.1, p.2))
+      (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)).rep := by
+    refine repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_
+    intro s tps s' hm c fs hc hne
     obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
     simp only [Prod.mk.injEq] at he
     have h5 := t5 _ hp
@@ -946,6 +939,18 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       rw [hc])
     simp only [Bool.or_eq_true, Option.isNone_iff_eq_none, hne, false_or, Bool.and_eq_true] at h
     exact h
+  refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2) rfl
+    (fun s hs => t3 s (List.contains_iff_mem.mp hs))
+    (fun x hx T hT => by
+      obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
+      rw [hT] at hT'; cases hT'
+      exact hc) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
+    (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
+    hRT hA hRd hdec
+    hFc0 hFn0
+    (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
+    (constructsTyped_flat t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ hOwnS hdflt hInvS
+    (fun H => refsHold_of_reps hO hTW hRT hSol H) hUp
   · intro g ks k hg hdd hcg i hi hdt
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
