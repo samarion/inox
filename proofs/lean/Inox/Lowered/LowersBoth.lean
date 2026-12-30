@@ -5246,6 +5246,37 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
     · cases hv
     · cases hv
+  | @appResTyp Θ _ t g ks k0 k tpt f f' x' e' es es' hg ht _ _ _ _ ihf iha ihx ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihf := ihf.1
+    replace iha := iha.1
+    replace ihx := ihx.1
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, w', rw', Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next w hw =>
+      obtain ⟨hkf, -⟩ := ihf Bf env env' hΓ hTy fuel hfn w hw
+      cases hkf with
+      | code hcd =>
+      split at hv
+      · next vs hvs =>
+        obtain ⟨hHas, -⟩ := iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        obtain ⟨gt, hgt, hgtv⟩ := hLamC.app g t ht ks k0 hg
+        refine ⟨hk, v', rv, max 1 (max Ne1 Ne2), fun hu => by
+          have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
+        have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+          simp only [fevalA, feval_listA, e2 f' (by omega)]
+          rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+          exact hgtv w vs fuel v w' hcd hHas
+            ((Inox.FMono.fapply_mono_allA hO hAle (Int.le_refl _) _ _).ok hv) rw'
+        simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   | @unintRes Θ _ f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht _ _ hts _ _ _ iha ih _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

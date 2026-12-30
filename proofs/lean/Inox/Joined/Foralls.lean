@@ -8036,14 +8036,14 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | none => false) ||
   setTypingAsm R L Γs a
 
-/-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
-(`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with
+/-- The expression `q'` of the query is accepted by `ok` under assumptions that hold, those of
+`hd`, within `n` of them: an assumption that holds, or the conjunction of one with
 another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
-def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) : Nat → Expr → Bool
+def typedAsmsOk (hd ok : Expr → Bool) : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, .Assume a b => typedAsm R L Γs a && (ok b || typedAsmsOk R L Γs ok n b) ||
+  | n + 1, .Assume a b => hd a && (ok b || typedAsmsOk hd ok n b) ||
     (match a with
-      | .And [a1, c] => typedAsm R L Γs a1 && (ok (.Assume c b) || typedAsmsOk R L Γs ok n (.Assume c b))
+      | .And [a1, c] => hd a1 && (ok (.Assume c b) || typedAsmsOk hd ok n (.Assume c b))
       | _ => false)
   | _ + 1, _ => false
 
@@ -8608,11 +8608,6 @@ def Link.withTruths [ByResults] (L : Link) (R : InputRead) (r : TermSteps) : Lin
         (Qt.filter (condVar · == some y)).all fun q =>
           (det || truthPos r y == condPos q) && truthDef R r L y e q).map (y, ·) }
 
-/-- An expression, or the one that a conditional on `true` takes. -/
-def iteTrue : Expr → Expr
-  | .IfExpr (.BooleanLiteral true) t _ => t
-  | e => e
-
 /-- The conjuncts of a condition. -/
 def condsOf : Expr → List Expr
   | .And es => es
@@ -8653,11 +8648,10 @@ def guardDepth : Nat → Expr → Nat
   | _, _ => 0
 
 /-- The expression `q'` of the query is accepted by `ok` without the conditions of its assumptions
-and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`), of those
+and of its negated implications that hold, those of `hd`, down to some depth (`guardStrip`), of those
 that it has (`guardDepth`). -/
-def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) (q' : Expr) :
-    Bool :=
-  (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
+def strippedOk (hd ok : Expr → Bool) (q' : Expr) : Bool :=
+  (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip hd (k + 1) q')
 
 /-- The expression `e` is a Boolean variable of the query that nothing gives a value, and that the
 model of the query makes true: it is matched with no variable of the input, witnesses nothing, stands for
@@ -8670,10 +8664,10 @@ def freeTrue (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) 
   | _ => false
 
 /-- The conditions of the assumptions anywhere in the expression `q'` of the query, outside its
-binders, that `typedAsm` says hold, and the premises of implications that do (`freeTrue`). -/
-def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) :
+binders, that `hd` says hold, and the premises of implications that do (`freeTrue`). -/
+def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (hd : Expr → Bool) (q' : Expr) :
     List Expr :=
-  ((asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)) ++
+  (asmConds 100 q').filter hd ++
     (impConds 100 q').filter (freeTrue R r L Γs)
 
 /-- The conditions of the assumptions in the bodies of the quantifiers that the expression `q'` of the
@@ -8683,11 +8677,11 @@ def heldQuants (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : 
     (e matches .FunctionInvocation _ [] [.Variable _])
 
 /-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
-without its assumptions of typings of the variables, nor its premises that hold (`heldConds`), wherever
+without its assumptions that `hd` says hold, nor its premises that hold (`heldConds`), wherever
 they are outside of its binders, or also in the quantifiers that it assumes (`heldQuants`). -/
-def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
+def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (hd ok : Expr → Bool)
     (q' : Expr) : Bool :=
-  let gs := heldConds R r L Γs q'
+  let gs := heldConds R r L Γs hd q'
   let hs := heldQuants R L Γs q'
   let dropped (q : Expr) : Bool :=
     !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q) && ok (dropG gs 100 q)
@@ -8697,7 +8691,8 @@ def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty))
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`), what
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
-assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`, `droppedOk`), or a conjunct that a
+assumptions that hold (`guardOkN`), such as those of the typings of the variables (`typedAsmsOk`,
+`strippedOk`, `droppedOk`), or a conjunct that a
 constraint entails, what a proposition is lowered to or `true`, under such assumptions, or a
 proposition of the query that one of the input is lowered to (`pqOk`). -/
 def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
@@ -8715,7 +8710,8 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
     (let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
+    (typedAsmsOk (guardOkN R r L 3) ok 4 q' || strippedOk (guardOkN R r L 3) ok q' ||
+      droppedOk R r L Γt (guardOkN R r L 3) ok q')) ||
     pqOk R r L q'
 
 /-- `qArms`, given what it reads of the certificate and of the link whatever the expression `q'` is. -/
@@ -8731,7 +8727,8 @@ def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × 
     (let ok := fun b => trueLit b || lowerOkW R r L N b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
+    (typedAsmsOk (guardOkN R r L 3) ok 4 q' || strippedOk (guardOkN R r L 3) ok q' ||
+      droppedOk R r L Γt (guardOkN R r L 3) ok q')) ||
     pqOk R r L q'
 
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model

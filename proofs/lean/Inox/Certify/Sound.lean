@@ -13,6 +13,7 @@ public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
 public import Inox.BagInput.GuardQuery
 public import Inox.BagInput.GuardedChecks
+public import Inox.BagInput.GuardedLinked
 public import Inox.Certify.SelfsLaws
 import all Inox.Semantics
 import all Cpc.Logos

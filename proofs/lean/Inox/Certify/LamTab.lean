@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.LamNest
+public import Inox.Certify.CodeFails
 import all Inox.FEval
 import all Inox.Rules.LamCheck
 import all Inox.Semantics
@@ -179,7 +180,9 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
   unfold lamTab
   have hD : Decides O R.program := decides hO hR hTW _
   have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
-    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
+    obtain ⟨_, rfl | rfl⟩ := hL.link
+    · rw [qryFun_inBs, qryFun_ur]; exact hF
+    · rw [qryFun_inBs, qryFun_withRefs]; exact hF
   -- the lambdas of the table are ones of the link of the graph
   have hok : ∀ q ∈ lamCodesOf R r L0, ∃ u e, lamOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = true ∧

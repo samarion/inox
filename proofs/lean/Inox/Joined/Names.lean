@@ -112,7 +112,7 @@ theorem withBefore_mem : ∀ {bs pre : List Expr} {q : List Expr × Expr}, q ∈
 /-- The expressions that hold where `q` does: the conjuncts of a conjunction, the premise and the
 negation of the conclusion of the negation of an implication, what an assumption assumes and what
 it gives, the quantifiers of the conjuncts of a quantifier over a conjunction of propositions, also
-under those before them that may fail, and the quantifier over all parameters of nested quantifiers,
+under those before them that may fail, the lets of the parts of a body, and the quantifier over all parameters of nested quantifiers,
 `n` deep. -/
 def conjs : Nat → Expr → List Expr
   | 0, q => [q]
@@ -128,10 +128,14 @@ def conjs : Nat → Expr → List Expr
     bs.flatMap fun b => conjs n (.Forall ps (.PropImplies p b))
   | n + 1, .Forall ps (.Forall qs b) =>
     if (param_ids (ps ++ qs)).Nodup then conjs n (.Forall (ps ++ qs) b) else [.Forall ps (.Forall qs b)]
+  | n + 1, .Let x a b => (conjs n b).map (.Let x a)
   | _ + 1, q => [q]
 
-/-- Whether `conjs` gives other quantifiers for the quantifier `q`. -/
+/-- Whether `conjs` gives other quantifiers for the quantifier `q`, or for the body of a let, or takes
+the only conjunct of such a body out of its conjunction. -/
 def nestedQ : Expr → Bool
+  | .Let _ _ (.And _) | .Let _ _ (.PropAnd _) => true
+  | .Let _ _ b => nestedQ b
   | .Forall _ (.PropAnd _) | .Forall _ (.PropImplies _ (.PropAnd _)) => true
   | .Forall ps (.Forall qs _) => (param_ids (ps ++ qs)).Nodup
   | _ => false
@@ -1374,6 +1378,25 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         | some s => (instOf tps (pos ++ [pk]) (s.params.map Prod.snd ++ [s.ret])).map ((f, g), ·)
         | none => none
     | _, _ => none
+  -- and, for a function of the input that is matched with several of Logos, such as the invariant of a
+  -- datatype that has values of datatypes of the same sort inside, the type arguments of the datatypes
+  -- that its parameters and its result are matched with
+  let θs' := N.funs.eraseDups.filterMap fun (f, g) =>
+    if !(N.funs.any fun p => p.1 == f && p.2 != g) then none else
+    match lookup_fun R.funs f, sigs.find? (·.name == g) with
+    | .Ok (.FunDef _ tps@(_ :: _) _ pts ret _), some s =>
+      let bound := ((pts ++ [ret]).zip (s.params.map Prod.snd ++ [s.ret])).flatMap fun
+        | (.ADTType s0 Us, .ADTType s' []) => μp.flatMap fun
+          | (.ADTType s1 θ, s'') => if s1 == s0 && s'' == s' && Us.length == θ.length then
+              (Us.zip (erase_all θ)).filterMap fun
+                | (.TypeParameter a, V) => some (a, V)
+                | _ => none
+            else []
+          | _ => []
+        | _ => []
+      (tps.mapM fun a => bound.lookup a).map ((f, g), ·)
+    | _, _ => none
+  let θf := θf ++ θs'
   -- the instances of these functions: those that the calls are matched at, whose type arguments are
   -- of `argTys`, with their refinements, and those that only the types of the parameters of the
   -- function of Logos give. The first instance of a function has its name.
@@ -3455,6 +3478,58 @@ def Link.argNs (L : Link) (R : InputRead) : List Ty → Bool
   | T :: Ts => L.argN R T && L.argNs R Ts
 end
 
+mutual
+/-- What `argN` asks, over what it reads of the link and of the input: `P` for `argP`, `F` for the types of
+`cg`, `K` for the types that `ekOf` gives no kind, `C` for `classOk` at the kind of the type, and `D` for the
+datatypes. Two links that give the same functions have the same `argN` by definition. -/
+def argG (P F K C : Ty → Bool) (D : Id → List Ty → Bool) : Ty → Bool
+  | .FunctionType As B => F (.FunctionType As B)
+  | .PiType ps B => F (.PiType ps B)
+  | .RefinementType _ T _ => argG P F K C D T
+  | .TupleType Ts => argGs P F K C D Ts
+  | .SetType E => P (.SetType E) || K (.SetType E) && argG P F K C D E && C E
+  | .MapType A B => P (.MapType A B) || K (.MapType A B) &&
+      P A && (keyTy (erase A) && countless (erase A)) && argG P F K C D B && C B
+  | .ADTType s Us => P (.ADTType s Us) || D s Us
+  | T => P T
+/-- `argG` of each type. -/
+def argGs (P F K C : Ty → Bool) (D : Id → List Ty → Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => argG P F K C D T && argGs P F K C D Ts
+end
+
+/-- `argN` as an instance of `argG`. -/
+def Link.argR (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  argG (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
+    (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
+    (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
+      L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us))) T
+
+mutual
+theorem argR_eq (L : Link) (R : InputRead) : ∀ T : Ty, L.argR R T = L.argN R T
+  | .RefinementType _ T _ => by
+    have h := argR_eq L R T; unfold Link.argR at h ⊢; simp only [argG, Link.argN, h]
+  | .TupleType Ts => by
+    have h := argRs_eq L R Ts; unfold Link.argR; simp only [argG, Link.argN, h]
+  | .SetType E => by
+    have h := argR_eq L R E; unfold Link.argR at h ⊢; simp only [argG, Link.argN, h]
+  | .MapType A B => by
+    have h := argR_eq L R B; unfold Link.argR at h ⊢; simp only [argG, Link.argN, h]
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
+    unfold Link.argR; simp only [argG, Link.argN]
+theorem argRs_eq (L : Link) (R : InputRead) : ∀ Ts : List Ty,
+    argGs (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
+      (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
+      (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
+        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us))) Ts = L.argNs R Ts
+  | [] => by simp only [argGs, Link.argNs]
+  | T :: Ts => by
+    have h := argR_eq L R T; unfold Link.argR at h
+    simp only [argGs, Link.argNs, h, argRs_eq L R Ts]
+end
+
 theorem argLps_append {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool} {U : Ty} :
     ∀ ps : List Param, argLs S A τ ds fo (param_types ps ++ [U]) = (argLps S A τ ds fo ps && argL S A τ ds fo U)
   | [] => by simp [param_types, argLs, argLps]
@@ -3894,6 +3969,23 @@ def Link.valKindsOf (L : Link) (R : InputRead) (t : Id) : List LK :=
     | _ => []
   | none => []
 
+/-- The typing symbol `t` of the query holds of the results of the applications of the function values that
+`g` applies (`LSig.apptyp`): Inox types these function values (`Link.clTyped`) and their arguments
+(`argAsIs`), so that it types the results, of the type of `t`. The query assumes it of the results of the
+variables of function types, such as of those that are datatypes with invariants. -/
+def Link.apptypOf (L : Link) (R : InputRead) (g t : Id) : Bool :=
+  match L.tys.find? (·.1 == t), L.appTy R g with
+  | some (_, k', U'), some (.FunctionType Ts U) =>
+    let k := ((L.resCode g).map LK.code).getD (resKindF L.τ (L.ds R) L.fg (L.cg R) (L.resData R) U)
+    L.clTyped R g && tyEq 100 U' (erase U) && symKind k' k && L.fnKindOk R U' k &&
+      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
+      Ts.all fun T => argAsIs (L.argTyped R) R.ctors R.sorts T && tyEq 100 (erase T) T &&
+        (!isFnTy T && L.argR R T || fnArg L.fg T || fnArg (L.cg R) T)
+  | _, _ => false
+
+theorem argC_argR (L : Link) (R : InputRead) (T : Ty) : (!isFnTy T && L.argR R T) = L.argC R T := by
+  rw [argR_eq]; rfl
+
 /-- The arguments `es` are the variables `xs`. -/
 def argsAreVars : List Id → List Expr → Bool
   | [], [] => true
@@ -4116,6 +4208,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rtyp f θ := (L.ukey f θ).bind (L.rtypOf R)
   restyp f θ t := (L.ukey f θ).any fun h => L.restypOf R h t
   valKinds t := L.valKindsOf R t
+  apptyp g t := L.apptypOf R g t
   typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))

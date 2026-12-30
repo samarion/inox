@@ -37,6 +37,7 @@ structure ApplyLams (S : LSig) : Prop where
   unintsT : ∀ f θ, S.unintsT f θ = none
   gfuns : ∀ f, S.gfuns f = none
   valKinds : ∀ t, S.valKinds t = []
+  apptyp : ∀ g t, S.apptyp g t = false
   urefs : S.urefs = []
   fps : ∀ g, S.fps g = none
   nf : ∀ f, S.nf f = none
@@ -235,6 +236,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun g t h => (by rw [hS.apptyp] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     hInl
     hS.refsOk
