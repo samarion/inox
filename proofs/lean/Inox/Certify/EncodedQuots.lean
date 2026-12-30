@@ -62,7 +62,8 @@ def bagElems (N : Inox.Bags.Names) (R : InputRead) : List Ty :=
 the invariant `inv` of the trees, and those of the constructors of nodes and of empty trees, at each type of
 elements of its bags (`bagElems`), and those of the trees of one element where the type of the elements is flat
 (`Inox.BagInput.flatArgB`: its values of its shape are of it) and each equality belongs to one constructor, and
-those of the constructors of the scalar records of the quotients of the input (`scalarClaws`). -/
+those of the constructors of the scalar records of the quotients of the input (`scalarClaws`). Quantifiers range
+over the sorts that are compared (`detq`), as the bags, whose invariants the checks of the invariants determine. -/
 def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
   let ts := bagElems N R
   { cmpDecls R.program with
@@ -70,7 +71,8 @@ def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
     claws := (ts.flatMap fun t => (Bag.claws N eq t (shapeT t)).filter fun p =>
       p.1 != N.elem || Inox.BagInput.flatArgB R.program t && Inox.BagInput.eqCtorsB R.program) ++
       scalarClaws (cmpSorts R.program) R.program
-    qfn := false }
+    qfn := false
+    detq := true }
 
 /-- What the checks of the types of constructed values take of the invariants of an encoded input: the
 invariant of the trees, and those of the sorts of data of the input (`cmpSorts`), such as those of the elements of
@@ -350,6 +352,9 @@ theorem assumption_of_encoded :
     refine laws_of_entries hO (fun s hs _ => ?_) (fun p hp => ?_)
       (fun hm _ => by simp [dc, encodedDecls, cmpDecls] at hm) (fun {f θ v} hv => ?_)
       (fun p hp => by simp [dc, encodedDecls, cmpDecls] at hp)
+      (hq := fun _ => by
+        have hW := (checkData_ok hI hO.toSoundRest hD).sorts hS
+        exact ⟨hW, fun {_ _ _ _ _ _ _ _ _ _ _ _} => checkInvs_det hI hO.toSoundRest (hT R'.program) hW (checkData_bools hD)⟩)
     · obtain ⟨t, ht, hs⟩ := List.mem_flatMap.1 hs
       exact Bag.sigs_law_of T hO hL (bagElems_erase ht) hR s hs
     · rcases List.mem_append.1 hp with hp | hp

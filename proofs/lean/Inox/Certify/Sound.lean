@@ -375,8 +375,11 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   split at h
   · simp at h
   simp only at h
+  -- the steps with one equation of each function have the same assumptions
+  have hs1 : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted := ⟨rfl, rfl⟩
+  generalize oneEach r = r1 at h hs1
   -- the input extended by the lambdas that the solver makes, of the same variables and functions
-  generalize (madeLams input checked r).filter (fun e =>
+  generalize (madeLams input checked r1).filter (fun e =>
     (solverVars (solverVarTys input checked R) [e]).isEmpty) = made at h
   intro hvs
   obtain ⟨-, bs, hbs, -⟩ := id hvs
@@ -397,10 +400,11 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       ResultsIf O { R.addMade made with interps := is }.program := hRes
   refine (?_ : ¬ InputSolution O { R.addMade made with interps := is } vs) hvs
   rcases isSome_orElse h with h | h
-  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr ⟨rfl, rfl⟩ htrust hRes h hn is hit hKA hsl vs hcalls
+  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr hs1 htrust hRes h hn is hit hKA hsl vs hcalls
   · split at h
     · simp at h
-    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr (withOwn_same _ _) htrust hRes h hn is hit hKA hsl vs hcalls
+    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr
+        ⟨(withOwn_same _ _).1.trans hs1.1, (withOwn_same _ _).2.trans hs1.2⟩ htrust hRes h hn is hit hKA hsl vs hcalls
 
 variable (hLL : ∀ P, LamsListed O P (genSig P))
 include hLL
