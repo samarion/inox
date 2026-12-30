@@ -173,10 +173,15 @@ include hO hT h
 omit [ByResults] in
 /-- The representations of the quotients of an encoded input make values of their sorts, where each equality
 belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
-theorem repsClosed_of_encoded
-    (hU : Inox.BagInput.eqCtorsB ({ R with interps := is } : InputRead).program = true) :
+theorem repsClosed_of_encoded (hU : Inox.BagInput.eqCtorsB R.program = true) :
     Inox.BagInput.RepsClosed O ({ R with interps := is } : InputRead).program := by
   let R' : InputRead := { R with interps := is }
+  replace hU : Inox.BagInput.eqCtorsB R'.program = true := by
+    have hc : ctors R'.program = ctors R.program := rfl
+    have he : sort_equality R'.program = sort_equality R.program := rfl
+    unfold Inox.BagInput.eqCtorsB
+    rw [hc, he]
+    exact hU
   let dc := encodedDecls L.N L.inv L.eq R
   let I := encodedInvs L.inv R
   have hP : R'.program = .Program R.funs R.ctors R.sorts is
@@ -208,7 +213,7 @@ theorem repsClosed_of_encoded
   have hW := hDP.sorts hS
   have hdet : InvDet O R'.program (dataSort dc.E) := by
     intro _ _ _ _ _ _ _ _ _ _ _ _
-    exact checkInvs_det hI hO.toSoundRest (hT _) hW (checkData_bools hD)
+    exact checkInvs_det hI hO.toSoundRest (hT R'.program) hW (checkData_bools hD)
   rw [hE] at hDP hS hdet
   exact Inox.BagInput.repsClosed_of hO (hT _) hDP hS hdet hU
 

@@ -839,33 +839,6 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
   exact quotNegWhy_sound_of sound hty hO hEC hRsp hTW hAccept hassums htr h is hKA hfit hDecl hA hit
 
 set_option maxHeartbeats 2000000 in
-/-- `Inox.BagInput.no_solution_of_admCheck_any`, where the interpretations of the input at which the encoded
-input is to have no solution are of the declared types. -/
-theorem no_solution_of_admCheck_decl {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
-    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} {R0 Re : InputRead} {L : Inox.BagInput.BagLink} {C : Inox.Input.Coverage}
-    (h : Inox.BagInput.varsOf certificate R0 Re = some (L, C)) (hK : Inox.BagInput.admCheck L C R0 Re = true)
-    (is : List Interpretation)
-    (hid : Inox.BagInput.InterpsDeclared { R0 with interps := is })
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
-    (hfit : InputRead.SigsFit { R0 with interps := is })
-    (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hX : Re.total = true → Inox.BagInput.GuardTransfer O C R0 Re is)
-    (hno : ∀ js : List Interpretation, Inox.BagInput.InterpsDeclared { R0 with interps := js } →
-      ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
-      KeepsAdmitted O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re).program →
-      InputRead.InterpsTyped O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re) →
-      InputRead.SigsFit (Inox.BagInput.withInterps C { R0 with interps := js } Re) →
-        ∀ vs, ¬ InputSolution O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re) vs) :
-    ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  cases ht : Re.total
-  · exact Inox.BagInput.no_solution_of_admCheck hO hR hE hTA hTW hLL h hK is hid hIP hfit hit
-      (Inox.BagInput.guardsOk_partial ht) (hno is hid)
-  · obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX ht
-    intro vs hv
-    exact Inox.BagInput.no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit'
-      (Inox.BagInput.guardsOk_guardInterps hO hit) (hno _ hid') vs (hs vs hv)
-
 set_option maxHeartbeats 1000000 in
 /-- **The arm of the input with bags that its constraints compare**: the encoded input has no solution by the
 arm of quotients, whose laws are those of the bags. -/
@@ -898,15 +871,26 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     · next L C hv =>
       split at h
       · next hK =>
-        obtain ⟨⟨hK, hq⟩, hqn⟩ := by simpa only [Bool.and_eq_true] using hK
-        have hX : Re.total = true → Inox.BagInput.GuardTransfer O C R0 Re is :=
-          sorry /- OPEN: guardTransfer_parts asks for the agreement of evaluation across the guarded interpretations -/
-        refine no_solution_of_admCheck_decl hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared
-          hfit.pure hfit.sigs hit hX fun js hjd O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
+        obtain ⟨⟨⟨⟨hK, hq⟩, hD⟩, hck⟩, hgu⟩ := by simpa only [Bool.and_eq_true] using hK
+        have hchk : Inox.BagInput.guardsUnused C R0 Re = false → Inox.BagInput.queryGuardOk R0 = true ∧
+            Inox.Joined.fieldsClassCheck R0.ctors R0.sorts = true ∧
+            Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) = true ∧
+            Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) = true ∧
+            Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0) = true := fun hf => by
+          simp only [hf, Bool.false_or, Bool.and_eq_true] at hgu
+          exact ⟨hgu.1.1.1.1, hgu.1.1.1.2, hgu.1.1.2, hgu.1.2, hgu.2⟩
+        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hfit.sigs hit
+        have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
+          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.pure
+        unfold encodedQuotsOk at hq
+        obtain ⟨⟨hq, hqn⟩, hU⟩ := by simpa only [Bool.and_eq_true] using hq
+        refine Inox.BagInput.no_solution_of_admCheck_congruent hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK
+          is hfit.declared hfit.pure hfit.sigs hit (fun _ => Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
+            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit hchk) hck
+          fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 vs hC hS => ?_
         have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
             Re).isSome = true := by simpa using h
-        have hDecl : Inox.BagInput.InterpsDeclared (Inox.BagInput.withInterps C { R0 with interps := js } Re) :=
-          sorry /- OPEN (delegated): the interpretations of the encoded input are of its declared types -/
+        have hDecl := Inox.BagInput.interpsDeclared_withInterps hv hD js
         have hA : InputRead.QuotientsAssumed O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re) := by
           unfold InputRead.QuotientsAssumed Inox.BagInput.withInterps
           dsimp only
@@ -916,10 +900,8 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
           rw [hn'] at hqn
           rw [negated_interps]
           exact quotients_of_encoded h1 h4 (by simpa using hqn) _ sorry
-        intro vs hS
-        have hC : InputRead.CongruentValues O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re) vs :=
-          sorry /- OPEN (delegated): the function values of a solution of the encoded input are congruent -/
-        exact quotNegWhy_sound_of sound hty h1 h3 h2 h4 hAccept hassums htr hs _ hKA hfit1 hDecl hA hit1 vs hC hS
+        exact quotNegWhy_sound_of sound hty h1 h3 h2 h4 hAccept hassums htr hs _ hKA hfit1 hDecl hA hit1 vs
+          (hC (repsClosed_of_encoded h1 h4 hq _ hU)) hS
       · simp at h
     · simp at h
   · simp at h
