@@ -694,6 +694,23 @@ theorem quotLinkCheck_interps :
   simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps]
   rfl
 
+theorem fieldsFlat_interps : Joined.fieldsFlat ({ R with interps := is } : InputRead).program =
+    Joined.fieldsFlat R.program := by
+  have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl
+  have h2 : sorts ({ R with interps := is } : InputRead).program = sorts R.program := rfl
+  have h3 : ∀ p n S, keepFns ({ R with interps := is } : InputRead).program p n S = keepFns R.program p n S := by
+    intro p n
+    induction n with
+    | zero => intro S; rfl
+    | succ n ih => intro S; simp only [keepFns, h1, ih]
+  have h4 : Inox.Quotient.sortB ({ R with interps := is } : InputRead).program = Inox.Quotient.sortB R.program := by
+    funext dc I s
+    cases s
+    simp only [Inox.Quotient.sortB, Inox.Quotient.invOf, h2]
+  funext ts
+  simp only [Joined.fieldsFlat, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
+    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, List.all_nil]
+
 theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead).program =
     Joined.flatInst R.program := by
   have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
@@ -703,7 +720,7 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   have h7 : eqCovB ({ R with interps := is } : InputRead).program = eqCovB R.program :=
     funext fun T => eqCovB_interps T
   funext W p
-  simp only [Joined.flatInst, h1, h2, h3, h6, h7]
+  simp only [Joined.flatInst, h1, h2, h3, h6, h7, fieldsFlat_interps]
 
 theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).program = invsFlat R.program := by
   have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl

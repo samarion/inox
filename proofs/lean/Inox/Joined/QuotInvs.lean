@@ -48,7 +48,7 @@ theorem inv_of_typed {O : Oracle} {P P0 : Program} {W : List (Id × List Ty)} (h
     | prim h => simp [Semantics.prim_has_type] at h
     | adt => rfl
   have hv : Inox.Quotient.NoFn (.ADTV c θ xs) := by
-    refine Inox.Quotient.noFn_typed hT hO.toSoundRest (detFields_flat hW O) h ?_
+    refine Inox.Quotient.noFn_typed hT hO.toSoundRest (detFields_flat hW hO.toSoundRest) h ?_
     rw [Intended.soundRest_resolve_all_eq hO.toSoundRest] at ht
     simp only [Intended.resolveT, erase, ht, Inox.Quotient.detB, hθ, hi, Bool.and_self]
   obtain ⟨b, m', rfl, h3⟩ := callsAlike_flat hO.toSoundRest (Bool.and_eq_true_iff.mp hW).2 hi hs hv

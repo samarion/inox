@@ -1320,7 +1320,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         fapply noGraph O R.program m w vs = .Ok r ∧ ValPart r x) →
       FnVal E O R L F g' x)
     (hcon : ConstructsTyped (linkSrc E O R F) O R.program (L.ctorKinds R)
-      (typedInsts R L es).contains)
+      (typedInsts R L es).contains
+      (fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f))
     (hTc : ∀ g, L.totalDisp R g = true → L.clsDisp R g = false)
     (hTot : ∀ g ts u, L.totalDisp R g = true → erase (L.dTy R g) = .FunctionType ts u → ∀ w, FnVal E O R L F g w →
       ∀ us, us.length = ts.length → (∀ p ∈ us.zip ts, ArgTyped O R.program p.2 p.1) →
@@ -1657,7 +1658,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩)
-      hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
+      hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA
+      (hcon.mono fun c hc => by
+        rcases hc with hc | ⟨tps, ⟨g, s, k⟩, h⟩
+        · exact .inl hc
+        · exact .inr (hsig.abs c tps g s k h).1) hsig hLow
       (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
       (hIS fun _ _ => rfl) hLem (fun _ h _ => by
         rw [show (L.sig R).holdsP _ = (L.quots.isNone && _) from rfl, hQL] at h; cases h)
