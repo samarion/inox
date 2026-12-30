@@ -20,6 +20,7 @@ public import Inox.Rules.Arrange
 public import Inox.Joined.ExtraCalls
 public import Inox.Joined.Dispatchers
 public import Inox.Certify.QuotCheck
+public import Inox.Certify.QuotReads
 public import Inox.QuotientRead
 public import Inox.Certify.SelfsLaws
 public import Inox.Certify.EncodedQuots
@@ -689,11 +690,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   | some (L, es) => match L.quots with
     | some Q => let r := r.answering Q.ans
       -- (every construction of the other quotients has a class, which `builtX` reads without these)
-      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' =>
-        let qs := quotClasses R r' L Q es
-        let ns := nestClasses R r' L Q es
-        let Bs := quotBuilts R r' L Q es
-        quotCheck R r' L Q es (linkX R r' L qs ns Bs (partVars R L es)) (linkVs R r' L qs ns Bs))
+      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es)
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none

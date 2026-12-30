@@ -6094,6 +6094,13 @@ def readInputKinds (certificate0 : Sexp) :
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
     let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
     (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
+  -- the sorts that no symbol of the sources declares, such as the type parameters of
+  -- `declare-type-var`, are the uninterpreted sorts of the input, as there
+  let st := unintTable certificate us (sectionOf certificate "source-symbols")
+  let src : Inox.Input.Ctx :=
+    ⟨{ st with rows := st.rows.map (fun (a, k, d) => if t.kind a == "usort" then (a, "usort", d)
+        else (a, k, d)) ++ t.rows.filter fun (a, k, _) => k == "usort" && st.kind a == "" },
+      [], some .IntegerType, fun _ => none⟩
   let R := InputRead.withLoose {
       funs := read ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
@@ -6119,13 +6126,6 @@ def readInputKinds (certificate0 : Sexp) :
       -- read as those of the input
       sortTy := fun s0 =>
         let s := unintApps us 1000 s0
-        -- the sorts that no symbol of the sources declares, such as the type parameters of
-        -- `declare-type-var`, are the uninterpreted sorts of the input, as there
-        let st := unintTable certificate us (sectionOf certificate "source-symbols")
-        let src : Inox.Input.Ctx :=
-          ⟨{ st with rows := st.rows.map (fun (a, k, d) => if t.kind a == "usort" then (a, "usort", d)
-              else (a, k, d)) ++ t.rows.filter fun (a, k, _) => k == "usort" && st.kind a == "" },
-            [], some .IntegerType, fun _ => none⟩
         -- those that the input doesn't name either are the type parameters that they are inside of
         let ps := (sortAtoms 100 s).filter fun a =>
           a.contains '!' && (st.kind a == "" || st.kind a == "usort")

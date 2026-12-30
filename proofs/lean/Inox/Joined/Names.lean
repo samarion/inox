@@ -698,6 +698,37 @@ and the type arguments. -/
 def Link.insts (L : Link) : List (Id × Id × List Ty) :=
   (L.μ.map fun p => (unRich p.1, p.2)).foldl addInst []
 
+/-- `addInst`, with the type arguments of each instance without refinements next to it. -/
+def addInstE (l : List ((Id × Id × List Ty) × List Ty)) :
+    Ty × Id → List ((Id × Id × List Ty) × List Ty)
+  | (.ADTType s Ts, s') =>
+    let Es := erase_all Ts
+    if l.any fun ((_, s0, _), Us) => s0 == s && tysEqB Us Es then l
+    else l ++ [((if l.any (·.1.2.1 == s) then s ++ "@" ++ s' else s, s, Ts), Es)]
+  | _ => l
+
+theorem foldl_addInstE (ps : List (Ty × Id)) : ∀ l : List (Id × Id × List Ty),
+    (ps.foldl addInstE (l.map fun p => (p, erase_all p.2.2))).map (·.1) = ps.foldl addInst l := by
+  induction ps with
+  | nil => intro l; simp [Function.comp_def]
+  | cons p ps ih =>
+    intro l
+    have h : addInstE (l.map fun p => (p, erase_all p.2.2)) p =
+        (addInst l p).map fun p => (p, erase_all p.2.2) := by
+      obtain ⟨T, s'⟩ := p
+      cases T <;> simp only [addInstE, addInst, List.any_map, Function.comp_def]
+      split <;> simp
+    rw [List.foldl_cons, List.foldl_cons, h, ih]
+
+/-- `Link.insts`, which removes the refinements of the type arguments of each instance once. -/
+def Link.instsOnce (L : Link) : List (Id × Id × List Ty) :=
+  ((L.μ.map fun p => (unRich p.1, p.2)).foldl addInstE []).map (·.1)
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.insts_eq_once : @Link.insts = @Link.instsOnce := by
+  funext L
+  exact (foldl_addInstE _ []).symm
+
 /-- The name of the instance of the sort `s` of the input at the type arguments `θ`, without
 refinements: that of the sort where `μ` matches none. -/
 def Link.nm (L : Link) (s : Id) (θ : List Ty) : Id := instName L.insts s θ
@@ -1775,6 +1806,49 @@ def Link.ins (L : Link) (R : InputRead) : Insts where
     (if R.total then .TotalFunctions else .PartialFunctions))
     (.ADTType (L.srt i) (L.instTargs R i))
 
+/-- The sort of the instance `i` among `l`. -/
+def srtIn (l : List (Id × Id × List Ty)) (i : Id) : Id :=
+  match l.lookup i with
+  | some (s, _) => s
+  | none => i
+
+/-- `Link.sortTargs`, given the instances `l` of the link. -/
+def Link.sortTargsIn (L : Link) (l : List (Id × Id × List Ty)) (i : Id) : List Ty :=
+  let ok := boundTys (Inox.Lowered.absTys (L.τ.map (·.1)))
+  match l.lookup i with
+  | some (_, Ts) => if ok Ts then Ts else if ok (erase_all Ts) then erase_all Ts else []
+  | none => []
+
+/-- `Link.instTargs`, which reads the instances of the link once. -/
+def Link.instTargsOnce (L : Link) (R : InputRead) (i : Id) : List Ty :=
+  let l := L.insts
+  match lookup_sort R.sorts (srtIn l i) with
+  | .Ok (.Sort _ tps _ _) => if tps.isEmpty then [] else erase_all (L.sortTargsIn l i)
+  | _ => []
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.instTargs_eq_once : @Link.instTargs = @Link.instTargsOnce := rfl
+
+/-- `Link.ins`, which reads the instances of the link once and not at each question. -/
+def Link.insOnce (L : Link) (R : InputRead) : Insts :=
+  let l := L.insts
+  let nm := instName l
+  let targs : Id → List Ty := fun i => match lookup_sort R.sorts (srtIn l i) with
+    | .Ok (.Sort _ tps _ _) => if tps.isEmpty then [] else erase_all (L.sortTargsIn l i)
+    | _ => []
+  { name := nm
+    sort := srtIn l
+    targs
+    richId := fun i => ((L.kd ++ L.kf).any fun (s, tps) => richIn L.μ s tps && nm s (erase_all tps) == i) &&
+      L.μ.all fun p => match p.1 with
+        | .ADTType s tps => nm s (erase_all tps) != i
+        | _ => true
+    eqTyped := fun i => eqCovB (.Program R.funs R.ctors R.sorts [] R.funEq
+      (if R.total then .TotalFunctions else .PartialFunctions)) (.ADTType (srtIn l i) (targs i)) }
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.ins_eq_once : @Link.ins = @Link.insOnce := rfl
+
 /-- The type parameters of the sort of the instance `i` with its type arguments (`instTargs`). -/
 def Link.instSub (L : Link) (R : InputRead) (i : Id) : List (Id × Ty) :=
   match lookup_sort R.sorts (L.srt i) with
@@ -1787,6 +1861,16 @@ def Link.instFields (L : Link) (R : InputRead) (i : Id) (fs : List Param) : List
   match lookup_sort R.sorts (L.srt i) with
   | .Ok (.Sort _ tps _ _) => Inox.Simplified.substParams (tps.zip (erase_all (L.sortTargs i))) fs
   | _ => fs
+
+/-- `Link.instFields`, which reads the instances of the link once. -/
+def Link.instFieldsOnce (L : Link) (R : InputRead) (i : Id) (fs : List Param) : List Param :=
+  let l := L.insts
+  match lookup_sort R.sorts (srtIn l i) with
+  | .Ok (.Sort _ tps _ _) => Inox.Simplified.substParams (tps.zip (erase_all (L.sortTargsIn l i))) fs
+  | _ => fs
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.instFields_eq_once : @Link.instFields = @Link.instFieldsOnce := rfl
 
 /-- The type of function values `T` of a field of the sort of the instance `i`, at its type
 arguments. -/
@@ -1808,6 +1892,21 @@ def Link.fieldFnTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
       (fs.find? fun p => L.fieldKey i (paramName p) == x).bind fun
         | .Param _ T => if isFnTy (L.instArrow R i T) then some (fnFieldTy (L.instArrow R i T))
           else none
+
+/-- `Link.fieldFnTy`, which reads the instances of the link once. -/
+def Link.fieldFnTyOnce (L : Link) (R : InputRead) (x : Id) : Option Ty :=
+  if (R.fvTy x).isSome then none else
+  let l := L.insts
+  (L.instIds R).findSome? fun i =>
+    let s0 := srtIn l i
+    R.ctors.findSome? fun
+    | .Constructor _ s fs => if s != s0 then none else
+      (fs.find? fun p => (if s0 == i then paramName p else paramName p ++ "@" ++ i) == x).bind fun
+        | .Param _ T => if isFnTy (L.instArrow R i T) then some (fnFieldTy (L.instArrow R i T))
+          else none
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.fieldFnTy_eq_once : @Link.fieldFnTy = @Link.fieldFnTyOnce := rfl
 
 /-- The type of the instance `f` of an uninterpreted function with type parameters, without the
 refinements and the dependency of its result. -/
@@ -2765,6 +2864,32 @@ def Link.dataKind (L : Link) (R : InputRead) (i : Id) : Bool :=
   S.contains i && S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
   S.all fun i => R.ctors.all fun
     | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome
+
+/-- The constructors of the sort of the instance `i` among `l` are all matched by `κ`. -/
+def Link.ctorsIn (L : Link) (R : InputRead) (l : List (Id × Id × List Ty)) (i : Id) : Bool :=
+  let s := srtIn l i
+  R.ctors.all fun
+    | .Constructor c s0 _ => s0 != s || (L.κ.lookup (c, i)).isSome
+
+/-- `Link.dataSorts`, given the instances `l` of the link and what it says of them (`Link.ins`). -/
+def Link.dataSortsIn (L : Link) (R : InputRead) (l : List (Id × Id × List Ty)) (A : Insts) : List Id :=
+  plainOf R.ctors R.sorts A ((L.instIds R).length + 1) ((L.plainSorts R).filter (L.ctorsIn R l))
+
+/-- `Link.dataSorts`, which reads the instances of the link once. -/
+def Link.dataSortsOnce (L : Link) (R : InputRead) : List Id := L.dataSortsIn R L.insts (L.ins R)
+
+/-- `Link.dataKind`, which reads the instances of the link once. -/
+def Link.dataKindOnce (L : Link) (R : InputRead) (i : Id) : Bool :=
+  let l := L.insts
+  let A := L.ins R
+  let S := L.dataSortsIn R l A
+  S.contains i && S.all (plainSort R.ctors R.sorts S A) && S.all (L.ctorsIn R l)
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.dataSorts_eq_once : @Link.dataSorts = @Link.dataSortsOnce := rfl
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.dataKind_eq_once : @Link.dataKind = @Link.dataKindOnce := rfl
 
 /-- Whether a Logos type `T` of a map-merge function matches the element kind `e`: primitive types
 match their primitive kinds, and a wrapper datatype `s` matches `.wrap (a, c)` when `τ`/`τs` pair
@@ -4094,6 +4219,16 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
   | .Constructor _ s fs => if s != L.srt i then none else
     ((L.instFields R i fs).find? (paramName · == f)).map (L.fieldKind R i)
 
+/-- `Link.fieldKindAt`, which reads the sort of the instance once. -/
+def Link.fieldKindAtOnce (L : Link) (R : InputRead) (i f : Id) : Option LK :=
+  let s0 := L.srt i
+  R.ctors.findSome? fun
+  | .Constructor _ s fs => if s != s0 then none else
+    ((L.instFields R i fs).find? (paramName · == f)).map (L.fieldKind R i)
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.fieldKindAt_eq_once : @Link.fieldKindAt = @Link.fieldKindAtOnce := rfl
+
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
@@ -4248,6 +4383,99 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some Q => Q.selReadAt f s
     | none => none
   loose := L.looseLets
+
+/-- The kinds of the fields of the constructor `p.1` of the instance `p.2`. -/
+def Link.kindRow (L : Link) (R : InputRead) (p : Id × Id) : List LK :=
+  match lookup_ctor R.ctors p.1 with
+  | .Ok (.Constructor _ _ fs) => (L.instFields R p.2 fs).map (L.fieldKind R p.2)
+  | _ => []
+
+/-- `Link.kindRow` of the constructors of the instances that `κ` matches, each computed where it is
+first needed. -/
+def Link.kindRows (L : Link) (R : InputRead) : List ((Id × Id) × Thunk (List LK)) :=
+  L.κ.map fun p => (p.1, Thunk.mk fun _ => L.kindRow R p.1)
+
+omit [Inox.Bridge.FunTyping] in
+theorem lookup_kindRows {κ : List ((Id × Id) × Id)} {β : Type} (f : Id × Id → β) (k : Id × Id) :
+    (κ.map fun p => (p.1, f p.1)).lookup k = (κ.lookup k).map fun _ => f k := by
+  induction κ with
+  | nil => rfl
+  | cons p κ ih =>
+    obtain ⟨a, b⟩ := p
+    simp only [List.map_cons, List.lookup_cons]
+    split
+    · next h => rw [eq_of_beq h]; rfl
+    · exact ih
+
+/-- `Link.ctorKinds`, given the instances `l` of the link and the kinds of `kindRows`. -/
+def Link.ctorKindsIn (R : InputRead) (l : List (Id × Id × List Ty)) (targs : Id → List Ty)
+    (T : List ((Id × Id) × Thunk (List LK))) (c : Id) (θ : List Ty) : Option (Id × List LK) :=
+  match lookup_ctor R.ctors c with
+  | .Ok (.Constructor _ s _) =>
+    let i := instName l s θ
+    match T.lookup (c, i) with
+    | some ks => if srtIn l i == s && tysEqB (targs i) θ then some (i, ks.get) else none
+    | none => none
+  | _ => none
+
+omit [Inox.Bridge.FunTyping] in
+theorem ctorKinds_eq_in (L : Link) (R : InputRead) :
+    L.ctorKinds R = Link.ctorKindsIn R L.insts (L.instTargs R) (L.kindRows R) := by
+  funext c θ
+  unfold Link.ctorKinds Link.ctorKindsIn
+  split
+  · next c0 s fs h =>
+    have hl : (L.kindRows R).lookup (c, instName L.insts s θ) =
+        (L.κ.lookup (c, instName L.insts s θ)).map fun _ =>
+          Thunk.mk fun _ => L.kindRow R (c, instName L.insts s θ) :=
+      lookup_kindRows (fun p => Thunk.mk fun _ => L.kindRow R p) _
+    have hk : L.kindRow R (c, instName L.insts s θ) =
+        (L.instFields R (instName L.insts s θ) fs).map (L.fieldKind R (instName L.insts s θ)) := by
+      simp only [Link.kindRow, h]
+    dsimp only
+    rw [hl]
+    show (if (L.κ.lookup (c, instName L.insts s θ)).isSome && srtIn L.insts (instName L.insts s θ) == s &&
+      tysEqB (L.instTargs R (instName L.insts s θ)) θ then _ else none) = _
+    cases L.κ.lookup (c, instName L.insts s θ) with
+    | none => simp
+    | some c' =>
+      simp only [Option.isSome_some, Bool.true_and, Option.map_some]
+      show _ = if _ then some (_, L.kindRow R (c, instName L.insts s θ)) else none
+      rw [hk]
+      rfl
+  · rfl
+
+/-- `Link.sig`, where what it reads of the instances of the sorts, of the kinds of the fields of their
+constructors and of the sorts that are compared is computed once, where it is first needed. -/
+def Link.sigOnce (L : Link) (R : InputRead) : LSig :=
+  let l := Thunk.mk fun _ => L.insts
+  let T := Thunk.mk fun _ => L.kindRows R
+  let E := Thunk.mk fun _ => L.eqList R
+  let C := Thunk.mk fun _ => L.clList R
+  let J := Thunk.mk fun _ => L.injList R
+  let targs : Id → List Ty := fun i => match lookup_sort R.sorts (srtIn l.get i) with
+    | .Ok (.Sort _ tps _ _) => if tps.isEmpty then [] else erase_all (L.sortTargsIn l.get i)
+    | _ => []
+  { L.sig R with
+    eqSorts := fun s => E.get.contains s
+    clSorts := fun s => E.get.contains s || C.get.contains s
+    injSorts := fun s => J.get.contains s
+    kinds := fun c θ => Link.ctorKindsIn R l.get targs T.get c θ
+    dtargs := targs
+    instOf := fun s θ => instName l.get s θ
+    ctors := fun c θ => match lookup_ctor R.ctors c with
+      | .Ok (.Constructor _ s _) => L.κ.lookup (c, instName l.get s θ)
+      | _ => none
+    insts := fun x => R.ctors.flatMap fun
+      | .Constructor c s fs => if c == x || fs.any (paramName · == x) then
+          (L.instIds R).filter (srtIn l.get · == s) else [] }
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.sig_eq_once : @Link.sig = @Link.sigOnce := by
+  funext L R
+  show L.sig R = { L.sig R with kinds := Link.ctorKindsIn R L.insts (L.instTargs R) (L.kindRows R) }
+  rw [← ctorKinds_eq_in]
+  rfl
 
 /-- A signature reads the quotients of `L.quots` as the lowering of quotients does. -/
 theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : L.quots = some Q) :

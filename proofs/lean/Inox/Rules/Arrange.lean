@@ -99,17 +99,16 @@ def orderCycles (sts : List Step) : List Step :=
 values, has all its blockers, those of the facts `(=> b c)` included, and where the steps that
 depend on each other are next to each other. -/
 def arrangement (r : TermSteps) : List Step :=
-  let sem := semTargets r
-  let whole := Std.HashSet.ofList ((cycTargets r).filter (!sem.contains ·))
-  let more := r.facts.filterMap fun t => match t with
+  let sem := TermTab.addAll ∅ (semTargets r)
+  let whole := TermTab.addAll ∅ ((cycTargets r).filter (!sem.contains ·))
+  -- the other blockers of each of these
+  let more : @Std.HashMap SmtTerm (List Term) smtBEq _ := r.facts.foldr (fun t m => match t with
     | .Apply (.Apply (.UOp .imp) b) c =>
       let c := __eo_to_smt c
-      if whole.contains c then some (c, b) else none
-    | _ => none
+      if whole.contains c then m.insert c (b :: m.getD c []) else m
+    | _ => m) ∅
   orderCycles (if more.isEmpty then r.fresh else r.fresh.map fun st => match st with
-    | .enables c bs =>
-      let c' := __eo_to_smt c
-      .enables c (bs ++ (more.filter (·.1 == c')).map (·.2)).eraseDups
+    | .enables c bs => .enables c (bs ++ more.getD (__eo_to_smt c) []).eraseDups
     | st => st)
 
 /-- `r` with the steps of its `arrangement`, where its intended model exists (`intendedCheck`), and

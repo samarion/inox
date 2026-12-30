@@ -34,8 +34,24 @@ open Eo SmtEval Smtm Inox.Bridge Inox.Fresh
 def varsAt (r : TermSteps) : List (Inox.Semantics.Id × Inox.Semantics.Ty) :=
   varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
 
+/-- The signatures of the functions that the equations of `r` define. -/
+def eqSigs (r : TermSteps) : List Inox.Bridge.Sig := sigsOf r.equations
+
+/-- The functions that the equations of `r` define. -/
+def eqFuns (r : TermSteps) : List Inox.Semantics.FunDef := r.equations.map funOf
+
+/-- `programWithR`, with the functions `F` of the equations. -/
+def programWithFuns (F : List Inox.Semantics.FunDef) (D : List Inox.Bridge.Data) (R : List Refinement)
+    (extra : List Inox.Semantics.FunDef) (fe : Inox.Semantics.FunctionEquality) : Inox.Semantics.Program :=
+  .Program (F ++ extra) (D.flatMap (ctorsOfDataR R))
+    (D.map fun d => .Sort d.name [] none none) [] fe .PartialFunctions
+
 /-- What the functions of the link read from a certificate, each computed where it is first needed. -/
 structure Reads where
+  eqs : Thunk (List Inox.Bridge.Sig)
+  funs : Thunk (List Inox.Semantics.FunDef)
+  ids : Thunk BackHints
+  steps : Thunk StepsOnce
   free : Thunk (List Inox.Bridge.Sig)
   sigs : Thunk (List Inox.Bridge.Sig)
   data : Thunk (List Inox.Bridge.Data)
@@ -44,8 +60,18 @@ structure Reads where
 /-- What the functions of the link read from `r`. -/
 def readsOf (r : TermSteps) : Reads :=
   let free := Thunk.mk fun _ => freeSigs r
-  let sigs := Thunk.mk fun _ => sigsOf r.equations ++ free.get
-  { free, sigs, data := Thunk.mk fun _ => dataOf r
+  let eqs := Thunk.mk fun _ => sigsOf r.equations
+  let sigs := Thunk.mk fun _ => eqs.get ++ free.get
+  let data := Thunk.mk fun _ => dataOf r
+  { eqs, free, sigs, data
+    funs := Thunk.mk fun _ => r.equations.map funOf
+    ids := Thunk.mk fun _ =>
+      { apps := r.fns.apps.map fun p => idOf p.1
+        vars := (fnVars r.tuples r.fns).map fun p => (idOf p.1, p.2)
+        calls := (sigs.get.filter fun s => s.params.isEmpty).map fun s => nm s.name
+        props := (eqs.get.filter (·.prop)).map (·.name) }
+    steps := Thunk.mk fun _ =>
+      { dataT := data, freeT := free, sigsT := sigs, foT := .mk fun _ => foDatas data.get }
     vars := Thunk.mk fun _ => varsOf r.tuples (fnVars r.tuples r.fns) sigs.get r.query }
 
 /-- `freeSigs`, of what is read once. -/
@@ -56,7 +82,19 @@ def sigsRR (r : TermSteps) : List Inox.Bridge.Sig := (readsOf r).sigs.get
 def dataOfR (r : TermSteps) : List Inox.Bridge.Data := (readsOf r).data.get
 /-- `varsAt`, of what is read once. -/
 def varsAtR (r : TermSteps) : List (Inox.Semantics.Id × Inox.Semantics.Ty) := (readsOf r).vars.get
+/-- `eqSigs`, of what is read once. -/
+def eqSigsR (r : TermSteps) : List Inox.Bridge.Sig := (readsOf r).eqs.get
+/-- `eqFuns`, of what is read once. -/
+def eqFunsR (r : TermSteps) : List Inox.Semantics.FunDef := (readsOf r).funs.get
+/-- `appIds`, of what is read once. -/
+def appIdsR (r : TermSteps) : BackHints := (readsOf r).ids.get
+/-- `stepsOnce`, of what is read once. -/
+def stepsOnceR (r : TermSteps) : StepsOnce := (readsOf r).steps.get
 
+theorem eqSigs_eq_R : @eqSigs = @eqSigsR := rfl
+theorem eqFuns_eq_R : @eqFuns = @eqFunsR := rfl
+theorem appIds_eq_R : @appIds = @appIdsR := rfl
+theorem stepsOnce_eq_R : @stepsOnce = @stepsOnceR := rfl
 theorem freeSigs_eq_R : @freeSigs = @freeSigsR := rfl
 theorem sigsR_eq_R : @sigsR = @sigsRR := rfl
 theorem dataOf_eq_R : @dataOf = @dataOfR := rfl
@@ -126,7 +164,11 @@ meta def sources : List Source :=
      readers := [(``freeSigs, ``Reads.free, ``freeSigsR, ``freeSigs_eq_R),
        (``sigsR, ``Reads.sigs, ``sigsRR, ``sigsR_eq_R),
        (``dataOf, ``Reads.data, ``dataOfR, ``dataOf_eq_R),
-       (``varsAt, ``Reads.vars, ``varsAtR, ``varsAt_eq_R)] },
+       (``varsAt, ``Reads.vars, ``varsAtR, ``varsAt_eq_R),
+       (``eqSigs, ``Reads.eqs, ``eqSigsR, ``eqSigs_eq_R),
+       (``eqFuns, ``Reads.funs, ``eqFunsR, ``eqFuns_eq_R),
+       (``appIds, ``Reads.ids, ``appIdsR, ``appIds_eq_R),
+       (``stepsOnce, ``Reads.steps, ``stepsOnceR, ``stepsOnce_eq_R)] },
    { reads := ``declReadsOf, type := ``DeclReads, args := [``Checked]
      readers := [(``declarations, ``DeclReads.decls, ``declarationsR, ``declarations_eq_R),
        (``allDeclarations, ``DeclReads.all, ``allDeclarationsR, ``allDeclarations_eq_R)] },
@@ -184,6 +226,24 @@ meta def foldVars (e : Expr) : MetaM Expr := do
       let q := e.appArg!
       if q.isAppOfArity ``TermSteps.query 1 && e == body.instantiate1 q.appArg! then
         return .done (mkApp (mkConst ``varsAt) q.appArg!)
+    return .continue)
+
+/-- `e` with what it computes of the equations of a certificate as calls of `eqSigs` and `eqFuns`. -/
+meta def foldEqs (e : Expr) : MetaM Expr := do
+  let cs := e.getUsedConstants
+  if !cs.contains ``TermSteps.equations || !(cs.contains ``sigsOf || cs.contains ``funOf ||
+    cs.contains ``programWithR) then return e
+  let of? (q : Expr) : Option Expr :=
+    if q.isAppOfArity ``TermSteps.equations 1 then some q.appArg! else none
+  Core.transform e (pre := fun e => do
+    if e.isAppOfArity ``sigsOf 1 then
+      if let some r := of? e.appArg! then return .visit (mkApp (mkConst ``eqSigs) r)
+    if e.isAppOfArity ``List.map 4 && (e.getArg! 2).eta.isConstOf ``funOf then
+      if let some r := of? e.appArg! then return .visit (mkApp (mkConst ``eqFuns) r)
+    if e.isAppOfArity ``programWithR 5 then
+      if let some r := of? (e.getArg! 2) then
+        return .visit (mkAppN (mkConst ``programWithFuns)
+          #[mkApp (mkConst ``eqFuns) r, e.getArg! 0, e.getArg! 1, e.getArg! 3, e.getArg! 4])
     return .continue)
 
 /-- `e` where the readers and the functions of `st` take what they read of the variables `rds` from
@@ -276,7 +336,7 @@ meta partial def visit (f : Name) : StateRefT State MetaM Unit := do
   let env ← getEnv
   let some (.defnInfo info) := env.find? g | return
   if (← isProp info.type) then return
-  let v ← foldVars info.value
+  let v ← foldEqs (← foldVars info.value)
   let mut eqs := []
   let mut reads := false
   for c in v.getUsedConstants do
