@@ -3321,7 +3321,7 @@ end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
-a type parameter that is a datatype at the instance, of datatypes of type parameters, and of types that
+a type parameter that is a datatype or a tuple at the instance, of datatypes of type parameters, and of types that
 hold datatypes whose values are lowered along the types of their fields, and next to quotients, all of
 them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
@@ -3331,7 +3331,7 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
     if ks.length != pts.length then (ks, k) else
     let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
     let atData : Ty → Bool := fun
-      | .TypeParameter a => (σ a).any (· matches .ADTType _ _)
+      | .TypeParameter a => (σ a).any (· matches .ADTType _ _ | .TupleType _)
       | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
       | _ => false
     -- (and those that hold datatypes whose values are lowered along the types of their fields)
