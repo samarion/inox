@@ -229,7 +229,7 @@ theorem infCanon_map_of_vals {uc : SmtUSortDom} {A B : SmtType} {k d : SmtValue}
   refine ⟨.Map m, hmem, ?_, mapOf_value_canonical uc A d hd [(k, v)] hEC⟩
   exact mapOf_typeof A B d hdt [(k, v)] (by simpa using ⟨hkt, hvt⟩)
 
-theorem keyExt_usort {uc : SmtUSortDom} (huc : usort_dom_wf uc) (n : native_Nat) :
+theorem keyExt_usort {uc : SmtUSortDom} (n : native_Nat) :
     KeyExt uc (.USort n) := by
   by_cases hfin : native_usort_finite uc n = true
   · exact .inl (by simp [__smtx_is_finite_type, __smtx_type_bounded, native_ite, hfin])
@@ -297,7 +297,7 @@ theorem defSort_default : ∀ {T : SmtType}, defSort T = true →
       native_ite, __smtx_typeof_value]
   | .USort n, _ => by
     refine ⟨by simp [__smtx_type_default, __smtx_typeof_value], fun uc huc => ?_⟩
-    simp [__smtx_type_default, __smtx_value_canonical, native_usort_mem, (huc n).1]
+    simp [__smtx_type_default, __smtx_value_canonical, native_usort_mem, native_id_zero, (huc n).1]
   | .FunType _ _, _ => by
     simp [__smtx_type_default, __smtx_typeof_value, __smtx_value_canonical]
   | .Map _ B, h => by
@@ -367,8 +367,8 @@ theorem twoOrUnitOk_defSort : ∀ {T : SmtType}, twoOrUnitOk T = true → defSor
 theorem twoOrUnitOk_sound {uc : SmtUSortDom} (huc : usort_dom_wf uc) :
     ∀ {T : SmtType}, twoOrUnitOk T = true → TwoOrUnit uc T
   | .Bool, _ => .inr ⟨.Boolean true, rfl, rfl, by simp [__smtx_type_default]⟩
-  | .Char, _ => .inr ⟨.Char 97, by simp [__smtx_typeof_value, native_ite],
-      by simp [__smtx_value_canonical]; decide, by simp [__smtx_type_default]; decide⟩
+  | .Char, _ => .inr ⟨.Char 97, by simp [__smtx_typeof_value, native_ite]; decide,
+      by simp [__smtx_value_canonical]; decide, by simp [__smtx_type_default]⟩
   | .Int, _ => .inr ⟨.Numeral 1, rfl, rfl, by simp [__smtx_type_default]⟩
   | .Real, _ => .inr ⟨.Real 1, rfl, rfl, by simp [__smtx_type_default, native_mk_real]⟩
   | .FunType T1 T2, _ => .inr ⟨.Fun 1 T1 T2, rfl, rfl,
@@ -385,10 +385,9 @@ theorem twoOrUnitOk_sound {uc : SmtUSortDom} (huc : usort_dom_wf uc) :
       exact_mod_cast this
     have hm : (1 : Int) % 2 ^ (w + 1) = 1 := Int.emod_eq_of_lt (by omega) hpow
     refine .inr ⟨.Binary (native_nat_to_int (w + 1)) 1, binary_typeof (by omega) hpow, ?_, ?_⟩
-    · simp only [__smtx_value_canonical, native_ite, native_zleq, native_zeq, native_mod_total]
-      right
-      rw [show (w : Int) + 1 = ((w + 1 : Nat) : Int) by push_cast; rfl, nat_pow2_eq']
-      exact hm.symm
+    · simp only [__smtx_value_canonical, native_ite, native_zleq, native_zeq, native_mod_total,
+        nat_pow2_eq, hm]
+      simp [native_nat_to_int]
     · simp [__smtx_type_default]
   | .Seq T, h => by
     obtain ⟨hT1, hT2⟩ := defSort_default (by simpa [twoOrUnitOk] using h)
@@ -535,6 +534,7 @@ theorem finDt_bounded {uc : SmtUSortDom} {B : SmtDatatypeDecl} :
   | .null, _ => by simp [__smtx_datatype_bounded, native_not]
   | .sum c .null, h => by
     simp only [finDt, Bool.and_true] at h
+    simp only [__smtx_datatype_bounded]
     exact finCons_bounded (uc := uc) (B := B) h
   | .sum c (.sum c2 d2), h => by
     simp only [finDt, Bool.and_eq_true] at h
@@ -593,8 +593,8 @@ theorem twoCanonOk_sound {uc : SmtUSortDom} (huc : usort_dom_wf uc) :
       ∃ v : SmtValue, __smtx_typeof_value v = T ∧
         __smtx_value_canonical uc v = true ∧ v ≠ __smtx_type_default T
   | .Bool, _ => ⟨.Boolean true, rfl, rfl, by simp [__smtx_type_default]⟩
-  | .Char, _ => ⟨.Char 97, by simp [__smtx_typeof_value, native_ite],
-      by simp [__smtx_value_canonical]; decide, by simp [__smtx_type_default]; decide⟩
+  | .Char, _ => ⟨.Char 97, by simp [__smtx_typeof_value, native_ite]; decide,
+      by simp [__smtx_value_canonical]; decide, by simp [__smtx_type_default]⟩
   | .Int, _ => ⟨.Numeral 1, rfl, rfl, by simp [__smtx_type_default]⟩
   | .Real, _ => ⟨.Real 1, rfl, rfl, by simp [__smtx_type_default, native_mk_real]⟩
   | .FunType T1 T2, _ => ⟨.Fun 1 T1 T2, rfl, rfl,
@@ -726,7 +726,7 @@ theorem keyExtOk_sound {uc : SmtUSortDom} (huc : usort_dom_wf uc) :
       (outsideValue_typed (.inl rfl)) (outsideValue_canonical (.inl rfl) uc))
   | .Real, _ => .inr (infCanon_of_inj (outsideValue_inj (.inr (.inl rfl)))
       (outsideValue_typed (.inr (.inl rfl))) (outsideValue_canonical (.inr (.inl rfl)) uc))
-  | .USort n, _ => keyExt_usort huc n
+  | .USort n, _ => keyExt_usort n
   | .FunType T1 T2, _ => .inr (infCanon_of_inj
       (f := fun n : Nat => SmtValue.Fun (n : ModelId) T1 T2)
       (fun _ _ h => by exact_mod_cast (SmtValue.Fun.inj h).1)
@@ -1063,7 +1063,8 @@ theorem map_diff_law {a b : SmtTerm} {A B : SmtType}
     rwa [ev1] at ht1
   have heq_d : __smtx_model_eval M (.map_diff a b) = native_eval_map_diff M m1 m2 := by
     rw [__smtx_model_eval.eq_def]
-    simp only [h1, h2, __smtx_map_diff]
+    simp only [h1, h2]
+    rfl
   have heL : __smtx_model_eval M (.eq (.select a (.map_diff a b)) (.select b (.map_diff a b))) =
       .Boolean (native_veq (__smtx_map_lookup m1 (__smtx_model_eval M (.map_diff a b)))
         (__smtx_map_lookup m2 (__smtx_model_eval M (.map_diff a b)))) := by
@@ -1147,11 +1148,11 @@ theorem mapStores_spec {ts : List SmtTerm} {m k v : SmtTerm} {A B : SmtType}
   · next m' k' v' =>
     obtain ⟨⟨A', B'⟩, hAB, h⟩ := List.mem_filterMap.mp h
     by_cases hkv : __smtx_typeof k' = A' ∧ __smtx_typeof v' = B'
-    · simp only [if_pos hkv, Option.some.injEq, Prod.mk.injEq] at h
+    · simp only [ite_eq_left hkv, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
       obtain ⟨hm, hok⟩ := mapSort1_spec (Option.mem_toList.mp hAB)
       exact ⟨hm, hkv.1, hkv.2, hok⟩
-    · simp only [if_neg hkv, reduceCtorEq] at h
+    · simp only [ite_eq_right hkv, reduceCtorEq] at h
   · cases h
 
 theorem mapSelects_spec {ts : List SmtTerm} {m k : SmtTerm} {A B : SmtType}
@@ -1163,11 +1164,11 @@ theorem mapSelects_spec {ts : List SmtTerm} {m k : SmtTerm} {A B : SmtType}
   · next m' k' =>
     obtain ⟨⟨A', B'⟩, hAB, h⟩ := List.mem_filterMap.mp h
     by_cases hk : __smtx_typeof k' = A'
-    · simp only [if_pos hk, Option.some.injEq, Prod.mk.injEq] at h
+    · simp only [ite_eq_left hk, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl, rfl, rfl⟩ := h
       obtain ⟨hm, hok⟩ := mapSort1_spec (Option.mem_toList.mp hAB)
       exact ⟨hm, hk, hok⟩
-    · simp only [if_neg hk, reduceCtorEq] at h
+    · simp only [ite_eq_right hk, reduceCtorEq] at h
   · cases h
 
 /-- The laws of the maps of the terms `ts`. -/
@@ -1225,13 +1226,13 @@ theorem mapLawsAt_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (ts 
         have hdTy : __smtx_typeof d = A' := by
           obtain ⟨⟨pa, pb, pA, _⟩, -, hd'⟩ := List.mem_filterMap.mp hd
           by_cases hdt : __smtx_typeof (SmtTerm.map_diff pa pb) = pA
-          · simp only [if_pos hdt, Option.some.injEq, Prod.mk.injEq] at hd'
+          · simp only [ite_eq_left hdt, Option.some.injEq, Prod.mk.injEq] at hd'
             obtain ⟨-, -, rfl, rfl⟩ := hd'
             exact hdt
-          · simp only [if_neg hdt, reduceCtorEq] at hd'
+          · simp only [ite_eq_right hdt, reduceCtorEq] at hd'
         by_cases hcond :
             ((mapBase a == mapBase m || mapBase b == mapBase m) && native_Teq A A') = true
-        · simp only [if_pos hcond] at hc
+        · simp only [ite_eq_left hcond] at hc
           have hAA' : A = A' := by
             have := (Bool.and_eq_true _ _).mp hcond
             simpa [native_Teq] using this.2
@@ -1240,7 +1241,7 @@ theorem mapLawsAt_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (ts 
           · exact row_diff_law hty hw hm hAN hAR hBN hBR hk1 hdTy
           · rw [List.mem_singleton.mp hc]
             exact row_eq_law hty hw hm hAN hAR hBN hBR hk1 hv
-        · simp only [if_neg hcond, List.not_mem_nil] at hc
+        · simp only [ite_eq_right hcond, List.not_mem_nil] at hc
     · obtain ⟨⟨m, k2, A, B⟩, hs, hc⟩ := List.mem_flatMap.mp hc
       obtain ⟨hm, hk2, hAN, hAR, hBN, hBR⟩ := mapSelects_spec hs
       rcases List.mem_append.mp hc with hc | hc
