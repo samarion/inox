@@ -833,7 +833,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       rotate_right
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
-          obtain ⟨⟨hp, (⟨kk, hk, hx⟩ | ⟨y, -, hy⟩)⟩, he⟩ := h
+          obtain ⟨⟨hp, (⟨kk, hk, hx⟩ | ⟨y, -, hy⟩) | hr⟩, he⟩ := h
           · rcases hx with hx | hx
             · exact .valTyp hp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
             · split at hx
@@ -847,6 +847,15 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               obtain rfl := LK.eqB_eq _ _ hkk
               exact .varTyp hp hΓy hk (ih _ _ _ _ he)
             · cases hy
+          · split at hr
+            · split at hr
+              · next hg =>
+                simp only [Bool.and_eq_true] at hr
+                obtain ⟨⟨ht, hf⟩, ha⟩ := hr
+                exact .appResTyp hg ht (ih _ _ _ _ hf) (ihs _ _ _ _ ha)
+                  (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) (ih _ _ _ _ he)
+              · cases hr
+            · cases hr
         · next g p e0 =>
           simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
           obtain ⟨⟨⟨hpf, hg⟩, he⟩, hp⟩ := h
@@ -1358,17 +1367,37 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           (fun _ _ _ h => ihs _ _ _ _ h) h
       · exact unintRefLetArm_sound (fun _ _ _ h => ihs _ _ _ _ h) h
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-        obtain ⟨⟨hc, hni⟩, h | ⟨hs, ha⟩⟩ := h
+        obtain ⟨⟨hc, hni⟩, h⟩ := h
+        rename_i c tps es c' _ es'
+        by_cases hin : S.isPartial = true ∧ S.invs c ≠ none
+        · obtain ⟨hP, hv⟩ := hin
+          obtain ⟨⟨p, fields, B⟩, hv⟩ := Option.ne_none_iff_exists'.mp hv
+          simp only [hP, Bool.not_true, Bool.false_eq_true, false_or, LSig.invTrue, hv, Option.all_some,
+            Bool.and_eq_true, beq_iff_eq] at hni
+          rcases h with h | ⟨hs, ha⟩
+          · split at h
+            · next s0 ks hk =>
+              simp only [Bool.and_eq_true] at h
+              obtain ⟨hs, ha⟩ := h
+              obtain ⟨hcl, hk⟩ := kindsAt_spec hk
+              exact .weaken (.adtInvT (ctorAtB_spec hc) hv hni.1 hni.2 (ihs _ _ _ _ ha)
+                (.inr ⟨s0, rfl, hk, hcl⟩)) hs
+            · cases h
+          · exact .weaken (.adtInvT (ctorAtB_spec hc) hv hni.1 hni.2 (ihs _ _ _ _ ha)
+              (.inl ⟨rfl, subAny_map _⟩)) hs
+        replace hni : S.isPartial = true → S.invs c = none := fun hP =>
+          Classical.byContradiction fun hv => hin ⟨hP, hv⟩
+        rcases h with h | ⟨hs, ha⟩
         · split at h
           · next s0 ks hk =>
             simp only [Bool.and_eq_true] at h
             obtain ⟨hs, ha⟩ := h
             obtain ⟨hcl, hk⟩ := kindsAt_spec hk
             exact .weaken (.adtData (ctorAtB_spec hc) hk hcl (ihs _ _ _ _ ha)
-              (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
+              hni) hs
           · cases h
         · exact .weaken (.adt (ctorAtB_spec hc) (ihs _ _ _ _ ha) (subAny_map _)
-            (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
+            hni) hs
       · split at h
         · next p fields B hv =>
           simp only [Bool.and_eq_true, Bool.or_eq_true] at h

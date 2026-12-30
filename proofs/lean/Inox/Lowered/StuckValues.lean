@@ -99,7 +99,7 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       qty := hSrc.qty }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
-    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩
+    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, fun _ _ _ _ _ h => by simp [LSig.vals] at h, hLamC.bool⟩
     (fun _ _ _ h => by simp [LSig.vals] at h)
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.vals] at h,
       fun _ _ _ _ h => by simp [LSig.vals] at h⟩

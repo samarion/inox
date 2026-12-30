@@ -1004,13 +1004,19 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     -- has its typing, which holds of every value of the kind
     (match e' with
     | .Assume (.FunctionInvocation t _ [x']) e0 => !Inox.FMono.propForm e &&
-      ((S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
+      (((S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
         | .Application f _ => lowersCheck S n Γ f x' kk
         | _ => false) ||
         -- or of what a variable of `e` is lowered to
         (Inox.Joined.fvE e).any fun y => match Γ y with
           | some (y', ky) => exprEq 1000 y' x' && (S.valKinds t).any (·.eqB ky)
-          | none => false) && lowersCheck S n Γ e e0 k
+          | none => false) ||
+        -- or the typing of the result of the application of a function value
+        match e, x' with
+        | .Application f es, .FunctionInvocation g _ (f' :: es') => (match S.apps g with
+          | some (ks, _) => S.apptyp g t && lowersCheck S n Γ f f' (.code g) && lowersArgs S n Γ es es' ks
+          | none => false)
+        | _, _ => false) && lowersCheck S n Γ e e0 k
     -- under an assumption that holds, or only where typing symbols of arguments do
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
@@ -1352,7 +1358,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .UninterpretedCall f tps es, .Let x a b =>
       unintRefLetArm S (lowersCheck S.base n) (lowersArgs S n Γ) k f tps es (.Let x a b)
     | .ADT c tps es, .ADT c' _ es' =>
-      S.ctorAtB c tps c' && (!S.isPartial || (S.invs c).isNone) &&
+      S.ctorAtB c tps c' && (!S.isPartial || S.invTrue c es) &&
         ((match S.kindsAt c tps with
           | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
           | none => false) ||
@@ -2369,6 +2375,13 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       {es : List Expr} (ht : kk ∈ S.valKinds t) (hx : LowersAt S Θ Γ f x' kk)
       (h : LowersAt S Θ Γ (.Application f es) e' k) :
       LowersAt S Θ Γ (.Application f es) (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An application under the assumption that its result, what `x'` gives, has the typing `t` of the
+  results of the function values that `g` applies (`AppTypOk`): the application lowered as without it. -/
+  | appResTyp {Γ : Id → Option (Expr × LK)} {t g : Id} {ks : List LK} {k0 k : LK} {tpt : List Ty}
+      {f f' x' e' : Expr} {es es' : List Expr} (hg : S.apps g = some (ks, k0)) (ht : S.apptyp g t = true)
+      (hf : LowersAt S Θ Γ f f' (.code g)) (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hx : LowersAt S Θ Γ (.Application f es) x' k0) (h : LowersAt S Θ Γ (.Application f es) e' k) :
+      LowersAt S Θ Γ (.Application f es) (.Assume (.FunctionInvocation t tpt [x']) e') k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments, and its type parameters the type arguments (`LSig.inlEnv`). -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
@@ -2460,6 +2473,17 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
         S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
         boundTys Θ tps = true) (ht : ArgsTotal S Γ es) :
       LowersAt S Θ Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
+  /-- A construction of a constructor with an invariant that its arguments decide (`invVal`): the lowered
+  expression doesn't check it. -/
+  | adtInvT {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B : Expr}
+      {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr}
+      (hc : (S.at Θ).CtorAt c tps c') (hv : S.invs c = some (p, fields, B)) (hq : S.plainFields fields = true)
+      (hI : invVal c p fields es n B = some true)
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
+        S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
+        boundTys Θ tps = true) :
+      LowersAt S Θ Γ (.ADT c tps es) (.ADT c' tps' es') k
   /-- A construction of a constructor with an invariant, lowered to lets of the lowered
   arguments to the variables `xs`, in order, around the check of the invariant of the variables
   and their construction: the lowered expression evaluates the arguments before the invariant, as

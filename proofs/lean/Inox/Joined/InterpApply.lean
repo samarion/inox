@@ -161,11 +161,12 @@ theorem InterpsHyps.ofEval {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is 
       Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
     (hfields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
+      tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv (.ADTType s args))) = true →
       TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
       ParamsC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
         (.Env (bind_types tparams args tenv) []) fps) :
     InterpsHyps O fs cs ss is is' eq ft A :=
-  InterpsHyps.ofTyped hO hTW hGT' hA' hadm (apply_interps_iff hO hC hops hops' hI hI' hQ)
+  InterpsHyps.ofTyped hO hTW (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) hA' hadm (apply_interps_iff hO hC hops hops' hI hI' hQ)
     (fun qa _ _ _ _ _ _ hf hx hr => apply_interps_typed hO hC qa hf hx hr)
     (fun T xs _ hx => by
       have h1 := fun n (h : distinct_values O (.Program fs cs ss is eq ft) n xs = .Ok true) =>

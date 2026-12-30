@@ -174,7 +174,8 @@ theorem sq_setProgram (P' : Program) {r r' : Question} (h : QEquiv.SQ r r') :
   | trans _ _ ih1 ih2 => exact .trans ih1 ih2
 
 variable (hO : O.Sound) (hTW : O.Answered)
-  (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+  (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT →
+      ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
   (hA' : ∀ T v, A' T v → A T v)
 include hO hTW hGT' hA'
 

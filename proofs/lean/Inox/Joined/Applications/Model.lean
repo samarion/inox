@@ -1405,7 +1405,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨h1, v', h2, -⟩ := hLam' Θ c e k hl env hTy ws hws fuel v hv
       exact ⟨h1, v', h2⟩
     have hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
-        noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA⟩
+        noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := 
+          ⟨hLam, valKinds_graph hO hTW htys, apptyp_graph hO hTW hgtc hψ htys, typs_graph htysA⟩
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
       intro n f hf
       rcases List.mem_append.mp hf with hf | hf

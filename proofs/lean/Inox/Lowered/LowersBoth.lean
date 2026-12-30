@@ -5185,6 +5185,37 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
     · cases hv
     · cases hv
+  | @appResTyp Θ _ t g ks k0 k tpt f f' x' e' es es' hg ht _ _ _ _ ihf iha ihx ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihf := ihf.1
+    replace iha := iha.1
+    replace ihx := ihx.1
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, w', rw', Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next w hw =>
+      obtain ⟨hkf, -⟩ := ihf Bf env env' hΓ hTy fuel hfn w hw
+      cases hkf with
+      | code hcd =>
+      split at hv
+      · next vs hvs =>
+        obtain ⟨hHas, -⟩ := iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        obtain ⟨gt, hgt, hgtv⟩ := hLamC.app g t ht ks k0 hg
+        refine ⟨hk, v', rv, max 1 (max Ne1 Ne2), fun hu => by
+          have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
+        have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+          simp only [fevalA, feval_listA, e2 f' (by omega)]
+          rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+          exact hgtv w vs fuel v w' hcd hHas
+            ((Inox.FMono.fapply_mono_allA hO hAle (Int.le_refl _) _ _).ok hv) rw'
+        simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   | @unintRes Θ _ f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht _ _ iha ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -5493,6 +5524,38 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       refine ⟨.any _, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs', vk_any.mpr (.adt hc (by rw [hown]; exact hvrs)),
         (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, eval_tuple_inv (e1 f (by omega))]
+      rw [construct_of hP]
+    · cases hv
+    · cases hv
+  | @adtInvT Θ _ c c' p fields B n0 ks k0 tps tps' es es' hc hv0 hq _ _ hk0 iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hq0 : S.quots c = false := hc.1
+    have hown := hSrc.own c hc.1
+    replace hc := ctorAt_val hO hC hTy hc
+    obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      have hw := hv
+      cases fconstruct_ok hw
+      obtain ⟨hks, t', rt, Ne2, Ue2, e2⟩ :=
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+      have hk : Has S.kinds Cd k0 (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+        rcases hk0 with ⟨rfl, -⟩ | ⟨s1, rfl, hs1, hcl⟩
+        · exact .any _
+        · have hs1' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy hcl)).trans hs1
+          exact .data hs1' hks (hSrc.good (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
+      refine ⟨hk, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
+        (by
+          rcases hk0 with ⟨rfl, hp⟩ | ⟨s1, rfl, hs1, hcl⟩
+          · exact vk_any.mpr (.adt hc (by rw [hown]; exact vks_anyRs hp hvks))
+          · exact vk_data.mpr (.mk hc (by rw [resolve_all_tyAt hO hTy hcl]; exact hs1)
+              (vks_rels.mp (by rw [hown]; exact hvks)))), max Bf Ne2,
+        fun hu => by have := Ue2 hu; omega, fun f hf => ?_⟩
+      simp only [fevalA, eval_tuple_inv (e2 f (by omega))]
       rw [construct_of hP]
     · cases hv
     · cases hv

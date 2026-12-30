@@ -602,21 +602,6 @@ theorem dataHas_link {O : Oracle} {R : InputRead} {L : Link} {D : List Data} {CT
       (fun _ _ _ _ _ _ => trivial) (fun _ x _ => by unfold Vals.CollOf; split <;> trivial) hx,
       fun _ hy => rich_vk hK codesT_plain hs hy⟩
 
-/-- `apply_has_type` of an oracle that types the values that it answers for. -/
-theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
-    {env : Env} {f : Value} {As : List Ty} {B : Ty}
-    (hf : O.has_type P env f (.FunctionType As B) = true) {vs : List Value}
-    (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P true n f vs = .Ok r) : O.has_type P env r B = true := by
-  rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hf
-  cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
-  have h := hf.1.2
-  rw [(hTW.so hO).function_has_type _ _ _ _ _ (by twf)] at h
-  simp only [decide_eq_true_eq] at h
-  have h := h vs n r
-  simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
-  exact h.2
-
 /-- A value of a sort of `dataKind`, at the type arguments of the instance that is matched, is of
 the kind of the values of the sort. -/
 theorem has_dataKind {L : Link} {R : InputRead} {Cd : Vals} {i s : Id} {Us : List Ty}

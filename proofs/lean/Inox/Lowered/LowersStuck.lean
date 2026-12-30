@@ -1373,6 +1373,12 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨m, hm⟩ := st_of (ihx Bf env env' hΓ hTy fuel hfn hsf)
       exact ⟨m, fun f' hf' => by simp [fevalA, feval_boolA, feval_listA, hm f' hf']⟩
     · cases hs0
+  case appResTyp t g ks k0 k tpt f f' x' e' es es' hg ht hf ha hx h ihf iha ihx ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨m, hm⟩ := st_of (ihx Bf env env' hΓ hTy fuel hfn hs)
+    exact ⟨m, fun f hf => by
+      rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
+      simp [fevalA, feval_boolA, feval_listA, hm f hf]⟩
   case unintRes f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h iha ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
@@ -3083,6 +3089,44 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     simp only [fevalA] at hs
     split at hs
     · rw [construct_of hcf] at hs; cases hs
+    · next hsl =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
+    · cases hs
+  case adtInvT c c' p fields B n0 ks k0 tps tps' es es' hc hv0 hq hI ha hk0 iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
+      hC.inv c p fields B hv0
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      subst hPs
+      rw [fconstructA] at hs
+      simp only [hcs, hss] at hs
+      have hI0 : fevalA A Gs O (.Program fns cs ss is eqm ft) fuel (Env.Env (bind_types tparams tps (env_types env))
+            [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)]) B = .Ok (.BoolV true) :=
+        invVal_eval (tps := erase_all (O.resolve_all (env_types env) tps))
+          (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hvs
+            (fun _ _ h => LSig.Selects.none (Gs := Gs) _ (LSig.plainFields_pick hq h)) n0 B true hI
+      split at hs
+      · next holds hcall =>
+        obtain ⟨_, bs, hbs, hB⟩ := fcall_inv (hSrc.inv _ _ hv0 _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hcs hss) hfun hcall
+        simp only [bind_all, Result.Ok.injEq] at hbs
+        subst hbs
+        replace hB := (Inox.FMono.feval_mono_all hO (by omega : fuel - 1 ≤ fuel) _ _).ok hB
+        rw [hI0] at hB
+        cases hB
+        simp at hs
+      · next hcall =>
+        obtain ⟨_, hb | ⟨bs, hbs, hB⟩⟩ := fcall_stuck_inv (hSrc.inv _ _ hv0 _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hcs hss) hfun hcall
+        · simp [bind_all] at hb
+        simp only [bind_all, Result.Ok.injEq] at hbs
+        subst hbs
+        replace hB := (Inox.FMono.feval_mono_all hO (by omega : fuel - 1 ≤ fuel) _ _).stuck hB
+        rw [hI0] at hB
+        cases hB
+      · cases hs
     · next hsl =>
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by

@@ -67,6 +67,8 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     gfuns := fun f => by simp [Link.sig, hgf]
     valKinds := fun t => by
       simp [Link.sig, Link.valKindsOf, htys]
+    apptyp := fun g t => by
+      simp [Link.sig, Link.apptypOf, htys]
     urefs := by simp [Link.sig, hur]
     fps := fun g => by simp [Link.sig, hfps]
     nf := fun f => by simp [Link.sig, hnf]
@@ -1536,6 +1538,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun g t h => (by rw [hS.apptyp] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
     hS.refsOk
@@ -1606,6 +1609,7 @@ theorem ownInv_low [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] [(L.sig R).A
       (fun f _ _ _ h => by rw [hL.first.unintsT] at h; cases h)
       (fun f _ _ _ h => by rw [hL.first.gfuns] at h; cases h)
       ⟨hL.lam, fun t k h => (by rw [hL.first.valKinds] at h; cases h),
+        fun g t h => (by rw [hL.first.apptyp] at h; cases h),
         fun t h => (by rw [hL.first.typs] at h; cases h)⟩
       hL.inl hL.first.refsOk
       ⟨hL.merges, hL.constOk, fun g _ h => (by rw [hL.first.fps] at h; cases h)⟩

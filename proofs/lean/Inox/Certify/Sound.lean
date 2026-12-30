@@ -12,6 +12,7 @@ public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
 public import Inox.BagInput.GuardedLinked
+public import Inox.BagInput.GuardQuery
 public import Inox.Certify.SelfsLaws
 import all Inox.Semantics
 import all Cpc.Logos
@@ -202,9 +203,10 @@ theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C :
     simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
     exact foResTy_tyAt (h3.resolve_left (by simp [hk.1])) _
   · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
-    obtain ⟨_, _, _, _, _, _, he', hi⟩ := Inox.BagInput.guardedInterp_spec he
-    cases hi
-    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he'
+    obtain ⟨g, tps', ps', pts', r', b0, hen, hei⟩ := Inox.BagInput.guardedInterp_spec he
+    simp only [Interpretation.Interpretation.injEq] at hei
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
+    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec hen
     have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
     subst ht
     simp only [List.zip_nil_left, tyAt_nil]
@@ -502,11 +504,21 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next L C hv =>
       split at h
       · next hK =>
-        obtain ⟨⟨hK, hun⟩, hnone⟩ := by simpa only [Bool.and_eq_true] using hK
-        have hX : Re.total = true → Inox.BagInput.GuardTransfer O C R0 Re is :=
-          sorry /- OPEN: guardTransfer_parts asks for the agreement of evaluation across the guarded interpretations -/
-        refine Inox.BagInput.no_solution_of_admCheck_any hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared
-          hfit.pure hfit.sigs hit hX fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
+        obtain ⟨⟨⟨hK, hun⟩, hnone⟩, hgu⟩ := by simpa only [Bool.and_eq_true] using hK
+        have hchk : Inox.BagInput.guardsUnused C R0 Re = false → Inox.BagInput.queryGuardOk R0 = true ∧
+            Inox.Joined.fieldsClassCheck R0.ctors R0.sorts = true ∧
+            Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) = true ∧
+            Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) = true ∧
+            Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0) = true := fun hf => by
+          simp only [hf, Bool.false_or, Bool.and_eq_true] at hgu
+          exact ⟨hgu.1.1.1.1, hgu.1.1.1.2, hgu.1.1.2, hgu.1.2, hgu.2⟩
+        obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hfit.sigs hit
+        have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
+          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.pure
+        refine Inox.BagInput.no_solution_of_admCheck_any hO hRsp hEC (hTW R0.program) hAA hLL hv hK is hfit.declared
+          hfit.pure hfit.sigs hit (fun _ => Inox.BagInput.guardTransfer_of_checks hO hRsp hEC (hTW R0.program) hAA hLL
+            hv hK is hfit.declared hfit.pure hfit.sigs hit hchk)
+          fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs

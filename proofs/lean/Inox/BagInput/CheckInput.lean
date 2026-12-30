@@ -56,13 +56,13 @@ theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (
 /-- `guardCheck` doesn't read the interpretations of the inputs. -/
 theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :
     guardCheck C { R0 with interps := is } Re f = guardCheck C R0 Re f := by
-  unfold guardCheck guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain
+  unfold guardCheck guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain eqFieldsPlain plainSortsOf eqTables sortsNoEq
   simp only [guardTyped_interps]
   rfl
 
 theorem guardCheck_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) (f : Id) :
     guardCheck C R0 { Re with interps := js } f = guardCheck C R0 Re f := by
-  unfold guardCheck guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain
+  unfold guardCheck guardCheckAt guardCheckCore guardNoFn fnFreeOf eqPlain eqFieldsPlain plainSortsOf eqTables sortsNoEq
   simp only [guardTyped_interps]
   rfl
 
@@ -213,9 +213,16 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     simp only [guardCheck_interps_l]
     rw [hty]
     rfl
+  have hgi : ∀ F T T', genInstOk C F { R0 with interps := is } Re T T' = genInstOk C F R0 Re T T' := fun F T T' => by
+    unfold genInstOk resultsRefCheck
+    rw [hty]
+  have hgb : ∀ F, genBelowCheck C F { R0 with interps := is } Re = genBelowCheck C F R0 Re := fun F => by
+    unfold genBelowCheck genInstAt
+    simp only [hgi]
+    rfl
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re := fun F => by
     unfold unintInterpsCheck
-    rw [huc]
+    rw [huc, hgb]
     rfl
   have hve : varsEncCheck C ({ R0 with interps := is } : InputRead).program Re.program = varsEncCheck C R0.program Re.program := by
     dsimp only [varsEncCheck]

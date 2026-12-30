@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.TypedClosures
+public import Inox.Joined.GTMono
 import all Inox.Semantics
 
 @[expose] public section
@@ -24,14 +25,15 @@ open Inox.Semantics
 section
 variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is is' : List Interpretation}
   {eq : FunctionEquality} {ft : FunctionTypes} {A A' : Ask}
-  (hGT : ∀ GT, GTOk (.Program fs cs ss is eq ft) GT → GTOk (.Program fs cs ss is' eq ft) GT)
+  (hGT : ∀ GT, GTOk (.Program fs cs ss is eq ft) GT →
+    ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is' eq ft) GT')
   (hA : ∀ T v, A T v → A' T v)
 include hGT hA
 
 omit hA in
 theorem eqEv_interps {s : Id} {tps Fs : List Ty} (h : EqEv (.Program fs cs ss is eq ft) s tps Fs) :
     EqEv (.Program fs cs ss is' eq ft) s tps Fs :=
-  ⟨h.1, let ⟨GT, hg, he⟩ := h.2; ⟨GT, hGT GT hg, he⟩⟩
+  ⟨h.1, let ⟨GT, hg, he⟩ := h.2; let ⟨GT', ha, hg'⟩ := hGT GT hg; ⟨GT', hg', eqOk_mono ha he⟩⟩
 
 set_option linter.unusedSectionVars false
 
@@ -52,7 +54,8 @@ theorem tcva_interps :
     .map (hA := ⟨hA _ _ h1.out⟩) (tcvma_interps h) (tcva_interps hd) hok
   | _, _, .refine h => .refine (tcva_interps h)
   | _, _, .clo (hA := _) GT hG σ Γ hb' hbd hval hag =>
-    .clo (hA := ⟨(‹Asked (CloAsk A _ _ _)›).out.imp (hA _ _) (hA _ _)⟩) GT (hGT GT hG) σ Γ hb' hbd
+    let ⟨_, hag', hG'⟩ := hGT GT hG
+    .clo (hA := ⟨(‹Asked (CloAsk A _ _ _)›).out.imp (hA _ _) (hA _ _)⟩) _ hG' σ Γ (tcE_mono hag' _ _ _ hb') hbd
       (fun x T a hx ha => tcva_interps (hval x T a hx ha)) hag
 theorem tcvla_interps :
     ∀ {Ts : List Ty} {xs : List Value}, TCVLA A (.Program fs cs ss is eq ft) Ts xs →

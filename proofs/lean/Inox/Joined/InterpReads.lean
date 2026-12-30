@@ -64,6 +64,7 @@ structure InterpsHyps (O : Oracle) (fs : List FunDef) (cs : List Constructor) (s
       ∃ n, distinct_values O (.Program fs cs ss is' eq ft) n xs = .Ok true)
   fields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
     lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
+    tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv (.ADTType s args))) = true →
     TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
     ParamsC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
       (.Env (bind_types tparams args tenv) []) fps
@@ -74,7 +75,8 @@ values of the first. -/
 theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
     [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] [AdmitsBags A O (.Program fs cs ss is eq ft)]
     [AdmitsBags A' O (.Program fs cs ss is' eq ft)] (hO : O.Sound) (hTW : O.Answered)
-    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT →
+      ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
     (hA' : ∀ T v, A' T v → A T v)
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v = Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
     (hap : ∀ (qa qa' : Question → Bool) Ts U f vs r, TCVA A (.Program fs cs ss is eq ft) (.FunctionType Ts U) f →
@@ -89,6 +91,7 @@ theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is
         ∃ n, distinct_values O (.Program fs cs ss is' eq ft) n xs = .Ok true))
     (hfields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
+      tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv (.ADTType s args))) = true →
       TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
       ParamsC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
         (.Env (bind_types tparams args tenv) []) fps) :
@@ -336,7 +339,7 @@ theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
               rw [erase_params_resolveP, he]; exact hx
             rw [hag.asks (r := .params_have_types (.Program fs cs ss is eq ft)
                 (.Env (bind_types tparams args (env_types env)) []) xs fps)
-              ⟨rfl, hH.fields c c' s fps s3 tparams inv eqf args (env_types env) hc hs hargs, hx'⟩]
+              ⟨rfl, hH.fields c c' s fps s3 tparams inv eqf args (env_types env) hc hs hT hargs, hx'⟩]
             cases inv with
             | none => rfl
             | some f =>

@@ -108,7 +108,7 @@ theorem unfTypingOk_inBs (tv : Id → Bool) (Γ : Id → Option (Expr × LK)) (p
 theorem witTypedAsm_inBs : witTypedAsm R (L.withInBs bs) = witTypedAsm R L := by
   funext g e
   unfold witTypedAsm pathTypedIn depTypedIn
-  simp only [pathsTo_inBs]
+  simp only [pathsTo_inBs, sig_inBs]
   rfl
 
 theorem trueVar_inBs : trueVar R r (L.withInBs bs) = trueVar R r L := rfl
@@ -154,7 +154,8 @@ theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
   funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_inBs, freeTrue_inBs]
 
-theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
+theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := by
+  unfold Link.guardElem; simp only [sig_inBs]; rfl
 
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 

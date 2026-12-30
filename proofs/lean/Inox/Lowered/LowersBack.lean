@@ -1899,6 +1899,13 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
     exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+  case appResTyp t g ks k0 k tpt f f' x' e' es es' hg ht hf ha hx h ihf iha ihx ih =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
+    exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case unintRes f c g t ks k k' tps θ tpt tps' tpc es es2 e' hu htt hte hg ht ha h iha ih =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -3458,6 +3465,37 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
   case selRead f f' s k0 a a' hr ha iha =>
     obtain ⟨_, h, -⟩ := H.hSrc.selRead f s f' k0 hr
     cases h
+  case adtInvT c c' p fields B n0 ks k0 tps tps' es es' hc hv0 hq hI ha hk0 iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
+      H.hC.inv c p fields B hv0
+    simp only [peelK, peel] at hv
+    obtain ⟨vs', hvs'⟩ := adt_args_ok hv
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn (.TupleV vs') (by simp only [peelK, peel, fevalA, hvs']))
+    refine ⟨max N0 0 + 1, ?_⟩
+    have hT1 := hN0 (max N0 0 + 1) (by omega)
+    have hT0 := hN0 (max N0 0 + 1 - 1) (by omega)
+    cases r0 with
+    | OutOfFuel => exact absurd rfl hr0
+    | Stuck => simp only [fevalA, tuple_stuck.mp hT1]; simp
+    | Ok tv =>
+      obtain ⟨hks, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) _ hT1
+      obtain ⟨vs, rfl⟩ : ∃ vs, tv = .TupleV vs := by cases hks <;> exact ⟨_, rfl⟩
+      have hl1 := eval_tuple_inv hT1
+      have hl0 := eval_tuple_inv hT0
+      subst hPs
+      simp only [fevalA, hl1]
+      rw [fconstructA]
+      simp only [hcs, hss]
+      rw [fcall_fun rfl hfun (by omega) tps (env_types env)
+        (bs := [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+        (by simp [bind_all])]
+      rw [invVal_eval (tps := erase_all (O.resolve_all (env_types env) tps))
+        (env1 := Env.Env (bind_types tparams tps (env_types env))
+          [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+        (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hl0 (fun _ _ _ => rfl) n0 B true hI]
+      noOOF
   case adtInv c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hq hI hi ha hk0 ht ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=

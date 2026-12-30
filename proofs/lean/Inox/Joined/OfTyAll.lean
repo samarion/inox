@@ -166,6 +166,11 @@ theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {i
 section
 variable {cs : List Constructor} {ss : List ADTSort}
 
+/-- Erasing parameters keeps their number. -/
+theorem erase_params_length : ∀ ps : List Param, (erase_params ps).length = ps.length
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [erase_params, erase_params_length ps]
+
 mutual
 /-- A value of the shape of the erasure of a type is a value of the type. -/
 theorem ofTy_of_valTy_erase : ∀ (T : Ty) (v : Value), valTy cs ss (erase T) v = true →

@@ -191,7 +191,7 @@ theorem hasTyEs_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
       split at hx
       · next xs' hxs =>
         cases hx
-        obtain ⟨v', k, hv', ht⟩ := hasTyE_sound hO hGT n hag (.inl fun _ _ => trivial) S F Γ a vs ha ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self hV
+        obtain ⟨v', k, hv', ht⟩ := hasTyE_sound hO hGT n hag (.inl fun _ _ _ => trivial) S F Γ a vs ha ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self hV
           (hB a (.head _)) hF hS
         have h1 := eval_up hO (le_max_left m k) hv
         rw [eval_up hO (le_max_right m k) hv'] at h1
@@ -248,7 +248,7 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       fun {es As k xs} hb hAs hxs => ⟨by
         rw [← tcL_erased' hAs]
         exact tcv_list hAs (fun a ha T hT v hv => tcva_eval_sub hO.rest hO.call k hGT hT
-          ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self hV (hb a ha) hag v hv) hxs, fun Bs hBs => hasTyEs_sound hO hGT n hag hV hF hS hb hBs hxs⟩
+          ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self hV (hb a ha) hag v hv) hxs, fun Bs hBs => hasTyEs_sound hO hGT n hag hV hF hS hb hBs hxs⟩
     unfold totS at h
     rw [Bool.or_eq_true] at h
     rcases h with h | h
@@ -256,7 +256,7 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       split at h
       · next Us U hT =>
         obtain rfl := ebeqs_sound h
-        obtain ⟨w, k, hw, ht⟩ := hasTyE_sound hO hGT n hag (.inl fun _ _ => trivial) S F Γ e vs hT ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self hV hB hF hS
+        obtain ⟨w, k, hw, ht⟩ := hasTyE_sound hO hGT n hag (.inl fun _ _ _ => trivial) S F Γ e vs hT ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self hV hB hF hS
         have h1 := eval_up hO (le_max_left m k) hev
         rw [eval_up hO (le_max_right m k) hw] at h1
         cases h1
@@ -270,8 +270,8 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       cases hev
       intro ys hyt hyh
       obtain ⟨cs, hcs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hyt))
-      obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n hag (.inl fun _ _ => trivial) _ _ _ b
-        (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self
+      obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n hag (.inl fun _ _ _ => trivial) _ _ _ b
+        (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self
         (ctxV_bind (ctxV_trim hV _) (by rwa [erase_all_id hTs]) hcs)
         (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
         (knownV_keep hF fun x hx => by
@@ -297,7 +297,7 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       · cases hev
       next u hu =>
       have hBv : CtxBound Γ vs w := fun x hx => hB x (by simp [occurs_free, hx])
-      have hwc := tcva_eval_sub hO.rest hO.call m hGT hT ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial))
+      have hwc := tcva_eval_sub hO.rest hO.call m hGT hT ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial))
         rooted_self hV hBv hag u hu
       have hb1 : bind_all [y] [u] = .Ok [.Binding y u] := by simp [bind_all]
       refine totS_sound hO hSo hTW hft hGT hTs n hag _ _ _ b (.Binding y u :: vs) h
@@ -312,7 +312,7 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
           simp [lookup_var, hxy]
       split
       · next U hU =>
-        obtain ⟨u', k, hu', ht⟩ := hasTyE_sound hO hGT n hag (.inl fun _ _ => trivial) S F Γ w vs hU ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self hV hBv hF hS
+        obtain ⟨u', k, hu', ht⟩ := hasTyE_sound hO hGT n hag (.inl fun _ _ _ => trivial) S F Γ w vs hU ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self hV hBv hF hS
         have h1 := eval_up hO (le_max_left m k) hu
         rw [eval_up hO (le_max_right m k) hu'] at h1
         cases h1
