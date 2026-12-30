@@ -3669,28 +3669,31 @@ def CtxFresh (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) : Prop :=
   ∀ x', fresh x' = true → ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x'
 
 /-- The body of a function of the input lowered to the body of its function in the program, both
-checking their results: lets of the result whose values are lowered at a kind, the program's
-variable a fresh one, and whose bodies, the checks, are lowered. -/
-def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) (b b' : Expr)
-    (k : LK) : Bool :=
-  match b, b' with
-  | .Let x a c, .Let x' a' c' =>
+checking their results: lets of the result whose values are lowered at a kind, or are such bodies
+themselves where the type of the result is refined several times, the program's variable a fresh one, and
+whose bodies, the checks, are lowered. -/
+def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) :
+    Expr → Expr → LK → Bool
+  | .Let x a c, .Let x' a' c', k =>
     fresh x' && (k :: [LK.bool, .prim, .int, .any]).any fun ka =>
-      lowersCheck S 1000 Γ a a' ka &&
+      (lowersCheck S 1000 Γ a a' ka || letLetCheck S Γ fresh a a' ka) &&
         lowersCheck S 1000 (bindCtx Γ x (some (.Variable x', ka))) c c' k
-  | _, _ => false
+  | _, _, _ => false
 
 theorem letLetCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {fresh : Id → Bool}
     {b b' : Expr} {k : LK} (hfr : CtxFresh Γ fresh) (h : letLetCheck S Γ fresh b b' k = true) :
     Lowers S Γ b b' k := by
-  unfold letLetCheck at h
-  split at h
-  · rename_i x a c x' a' c'
-    simp only [Bool.and_eq_true, List.any_eq_true] at h
+  fun_induction letLetCheck S Γ fresh b b' k with
+  | case1 x a c x' a' c' k ih =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at h
     obtain ⟨hf, ka, -, ha, hc⟩ := h
-    exact .letLet (hfr x' hf) ((lowers_sound _ 1000).1 _ _ _ _ ha)
-      ((lowers_sound _ 1000).1 _ _ _ _ hc)
-  · cases h
+    have hc := (lowers_sound _ 1000).1 _ _ _ _ hc
+    rcases ha with ha | ha
+    · exact .letLet (hfr x' hf) ((lowers_sound _ 1000).1 _ _ _ _ ha) hc
+    · have ha := ih ka ha
+      unfold Lowers at ha
+      exact .letLet (hfr x' hf) ha hc
+  | case2 => cases h
 
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
