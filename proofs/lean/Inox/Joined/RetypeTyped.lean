@@ -223,7 +223,7 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       simp only [FragTy] at hF
       simp only [retype, HasV]
       refine ⟨erase_frag hF.1, erase_frag hF.2.1, hF.1, hF.2.1, hF.2.2,
-        ih hr.2 hF.2.1 ofO_none (mapLooks_default h), hasEs_iff.mpr fun e he => ?_⟩
+        ih hr.2 hF.2.1 ofO_none (mapLooks_default_ex h).choose_spec, hasEs_iff.mpr fun e he => ?_⟩
       obtain ⟨a, b⟩ := e
       obtain ⟨a0, b0, hm, rfl, rfl⟩ := mem_retypeEs he
       obtain ⟨b1, hb⟩ := mapLooks_vals h a0 b0 hm

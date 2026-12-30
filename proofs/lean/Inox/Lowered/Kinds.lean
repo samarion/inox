@@ -4748,6 +4748,28 @@ def foKs (E : Id → Bool) : List LK → Bool
 end
 
 mutual
+/-- No map of the kind is a table (`tabAtB`), at any depth of its sets, maps and tuples. -/
+def LK.tabFree : LK → Bool
+  | .mmap A _ k w => !tabAtB A k && k.tabFree && w.tabFree
+  | .mset _ e => e.tabFree
+  | .tuple ks | .tupd _ ks => LK.tabFrees ks
+  | _ => true
+/-- `LK.tabFree` of each kind. -/
+def LK.tabFrees : List LK → Bool
+  | [] => true
+  | k :: ks => k.tabFree && LK.tabFrees ks
+end
+
+theorem LK.tabFrees_iff : ∀ {ks : List LK}, LK.tabFrees ks = true ↔ ∀ k ∈ ks, k.tabFree = true
+  | [] => by simp [LK.tabFrees]
+  | k :: ks => by simp [LK.tabFrees, LK.tabFrees_iff (ks := ks)]
+
+theorem LK.tabFree_mmap {A B : Option Ty} {k w : LK} (h : (LK.mmap A B k w).tabFree = true) :
+    tabAt A k = none ∧ k.tabFree = true ∧ w.tabFree = true := by
+  simp only [LK.tabFree, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
+  exact ⟨by simp [tabAt, h.1.1], h.1.2, h.2⟩
+
+mutual
 /-- The kinds of the elements of sets and of the keys of maps: those whose equality the lowering
 keeps and whose values the equality of the semantics always compares, with maps of a known
 `countless` type of keys. -/
