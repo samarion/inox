@@ -853,7 +853,7 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
   intro is hit hfit
   let _ : ByResults := ⟨false, [], []⟩
   unfold encodedQuotWhy at h
-  dsimp only at h
+  dsimp (config := { proj := false }) only at h
   split at h
   · next r hr =>
     split at h
