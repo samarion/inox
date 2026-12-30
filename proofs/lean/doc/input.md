@@ -1535,7 +1535,9 @@ differ.
   clause `c = c`, where `c` is the constant that the certificate names for it, which the
   facts about the bodies of the lambdas mention, or else a new one (`ownConsts` of
   [`OwnVars.lean`](../Inox/Certify/OwnVars.lean)). The variable may be of any type, and the
-  clause holds in every model.
+  clause holds in every model. The lambdas of the sources may be inside other lambdas or in the
+  bodies of functions: the solver has the constant in the place of the uninterpreted function
+  there too (`Lowering.interpretedConsts`).
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
