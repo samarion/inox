@@ -345,17 +345,135 @@ theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × 
   simp only [enablesSemWith, enablesSemBQ, List.isEmpty_map, List.all_map]
   rfl
 
+/-! ### Reading only the calls whose guards hold -/
+
+/-- The calls of `J` whose guards the literals `K` make true. -/
+def heldCalls (K : List (SmtTerm × Bool)) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  J.filter fun j => decide (known K j.1 = some true)
+
+theorem any_heldCalls (K : List (SmtTerm × Bool)) (J : List (SmtTerm × SmtTerm)) (f : SmtTerm × SmtTerm → Bool) :
+    (heldCalls K J).any f = J.any fun j => decide (known K j.1 = some true) && f j := List.any_filter
+
+theorem any_heldCalls_known (K : List (SmtTerm × Bool)) (J : List (SmtTerm × SmtTerm))
+    (f : SmtTerm × SmtTerm → Bool) : ((heldCalls K J).any fun j => decide (known K j.1 = some true) && f j) =
+      J.any fun j => decide (known K j.1 = some true) && f j := by
+  simp only [any_heldCalls, ← Bool.and_assoc, Bool.and_self]
+
+theorem heldCalls_map (K : List (SmtTerm × Bool)) (J : List (SmtTerm × SmtTerm)) (g : SmtTerm → SmtTerm) :
+    heldCalls K (J.map fun j => (j.1, g j.2)) = (heldCalls K J).map fun j => (j.1, g j.2) := List.filter_map
+
+theorem any_same {α : Type _} {l l' : List α} (h : ∀ x, x ∈ l ↔ x ∈ l') (f : α → Bool) : l.any f = l'.any f := by
+  rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+  exact exists_congr fun x => and_congr_left fun _ => h x
+
+/-- Which calls evaluation goes through depends on the calls of `J` whose guards hold only, in any order. -/
+theorem reachedBy_held (eqs : List Equation) (base : List Term)
+    (alls : List (native_String × SmtType × SmtTerm)) {J J' : List (SmtTerm × SmtTerm)}
+    {K : List (SmtTerm × Bool)} (h : ∀ j, j ∈ J' ↔ j ∈ heldCalls K J) (c : SmtTerm) :
+    reachedBy eqs base alls J' K c = reachedBy eqs base alls J K c := by
+  have h : reachedBy0 eqs base alls J' K = reachedBy0 eqs base alls J K := by
+    funext c
+    simp only [reachedBy0, any_same h, any_heldCalls_known]
+  simp only [reachedBy, h]
+
+theorem condReached_held (s : CondSrc) (eqs : List Equation) {J J' : List (SmtTerm × SmtTerm)}
+    {K : List (SmtTerm × Bool)} (h : ∀ j, j ∈ J' ↔ j ∈ heldCalls K J) (c : SmtTerm) :
+    condReached s eqs J' K c = condReached s eqs J K c := by
+  simp only [condReached, any_same h, any_heldCalls_known]
+
+/-- `reachedRed`, where `held` gives the calls whose guards given literals make true: only these are
+reduced. -/
+def reachedRedHeld (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
+    (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  let c := redCall nm K c
+  let K' := redLits K
+  let J := (held K').map fun j => (j.1, redCall nm K j.2)
+  J.any (fun j => decide (j.2 = c)) || (reachedBy p.eqs p.base p.alls J K' c || condReached s p.eqs J K' c)
+
+theorem reachedRedHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
+    {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
+    (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    reachedRedHeld s p nm held K c = reachedRed s p nm J K c := by
+  have h' : ∀ j, j ∈ (held (redLits K)).map (fun j => (j.1, redCall nm K j.2)) ↔
+      j ∈ heldCalls (redLits K) (J.map fun j => (j.1, redCall nm K j.2)) := fun j => by
+    rw [heldCalls_map, List.mem_map, List.mem_map]
+    exact exists_congr fun x => and_congr_left fun _ => h _ x
+  simp only [reachedRedHeld, reachedRed, reachedBy_held _ _ _ h', condReached_held _ _ h', any_same h', any_heldCalls,
+    Bool.and_comm]
+
+/-- `reachedInCases`, where `held` gives the calls whose guards given literals make true, and `under` the
+literals that hold where one does (`Paths.under`). -/
+def reachedInHeld (s : CondSrc) (p : Paths) (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
+    (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (c : SmtTerm) : Nat → List (SmtTerm × Bool) → Bool
+  | 0, K => clashK K || reachedRedHeld s p nm held K c
+  | n + 1, K => (clashK K || reachedRedHeld s p nm held K c) || match openOr K with
+    | none => false
+    | some (x, y) => [x, y].all fun t =>
+      let K' := under t
+      reachedInHeld s p under nm held c n (K ++ (K' ++ K'.map fun k => (nm k.1, k.2)))
+
+theorem reachedInHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
+    {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
+    (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (c : SmtTerm) : ∀ (n : Nat) (K : List (SmtTerm × Bool)),
+      reachedInHeld s p p.under nm held c n K = reachedInCases s p nm J c n K
+  | 0, K => by simp only [reachedInHeld, reachedInCases, reachedRedHeld_eq s p nm h]
+  | n + 1, K => by
+    simp only [reachedInHeld, reachedInCases, reachedRedHeld_eq s p nm h, reachedInHeld_eq s p nm h c n]
+
+/-- `enablesSemWith`, where `cs` are the calls that the target starts, `held` gives the calls of the steps
+before whose guards given literals make true, and `under` the literals that hold where one does: only the calls whose
+guards hold are looked at. -/
+def enablesSemHeld (s : CondSrc) (p : Paths) (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
+    (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (cs : List SmtTerm) (bs : List Term) : Bool :=
+  let cs := cs.map fun c => (c, spine (smtHead c) ((smtArgs c).map nm))
+  cs.isEmpty || bs.all fun b =>
+    let K := under (__eo_to_smt b)
+    let K := K ++ (K.map fun k => (nm k.1, k.2)).filter fun k => !K.contains k
+    let on := held K
+    let on' := on ++ on.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))
+    cs.all fun c =>
+      on.any (fun j => decide (j.2 = c.1)) ||
+        ((reachedBy p.eqs p.base p.alls on' K c.1 || reachedBy p.eqs p.base p.alls on' K c.2) ||
+          (condReached s p.eqs on' K c.1 || condReached s p.eqs on' K c.2)) ||
+        reachedInHeld s p under nm held c.1 8 K
+
+theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
+    {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
+    (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
+    enablesSemHeld s p p.under nm held ((cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2)) bs =
+      enablesSemWith s p nm J (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) cands c bs := by
+  have h' : ∀ K j, j ∈ held K ++ (held K).map (fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) ↔
+      j ∈ heldCalls K (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) := fun K j => by
+    rw [heldCalls, List.filter_append, ← heldCalls, ← heldCalls,
+      heldCalls_map K J fun t => spine (smtHead t) ((smtArgs t).map nm), List.mem_append, List.mem_append, h K j,
+      List.mem_map, List.mem_map]
+    exact or_congr_right (exists_congr fun x => and_congr_left fun _ => h K x)
+  simp only [enablesSemHeld, enablesSemWith, List.map_map, Function.comp_def, reachedBy_held _ _ _ (h' _),
+    condReached_held _ _ (h' _), reachedInHeld_eq s p nm h, any_same (h _), any_heldCalls, Bool.and_comm]
+
+/-- `enablesSemHeld` reads only the equations, the base clauses and the quantifiers of the paths. -/
+theorem enablesSemHeld_paths (s : CondSrc) {p p' : Paths} (h1 : p.eqs = p'.eqs) (h2 : p.base = p'.base)
+    (h3 : p.alls = p'.alls) (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
+    (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (cs : List SmtTerm) (bs : List Term) :
+    enablesSemHeld s p under nm held cs bs = enablesSemHeld s p' under nm held cs bs := by
+  have h : ∀ c n K, reachedInHeld s p under nm held c n K = reachedInHeld s p' under nm held c n K := by
+    intro c n
+    induction n with
+    | zero => simp only [reachedInHeld, reachedRedHeld, h1, h2, h3, implies_true]
+    | succ n ih => simp only [reachedInHeld, reachedRedHeld, h1, h2, h3, ih, implies_true]
+  simp only [enablesSemHeld, h, h1, h2, h3]
+
 /-- `enablesSemBQ`, reading the definitions once. -/
 def enablesSemBQOnce (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
     (bs : List Term) : Bool :=
   let σ := p.binds
-  let nm := fun t => flatT (normT σ 8 t)
-  enablesSemWith s p nm J (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm)))
-    cands c bs
+  let c' := __eo_to_smt c
+  enablesSemHeld s p p.under (fun t => flatT (normT σ 8 t)) (heldCalls · J)
+    ((cands.filter fun q => decide (q.1 = c')).map (·.2)) bs
 
 @[csimp] theorem enablesSemBQ_eq_once : @enablesSemBQ = @enablesSemBQOnce := by
   funext s p J cands c bs
-  exact (enablesSemWith_eq s p J cands c bs).symm
+  exact ((enablesSemHeld_eq s p _ (fun _ _ => Iff.rfl) cands c bs).trans (enablesSemWith_eq s p J cands c bs)).symm
 
 /-- `enablesSemB`, from the paths `p0` of the certificate, which the check reads once, and what the check of the conditions of assumptions reads of it. -/
 def enablesSemBP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
