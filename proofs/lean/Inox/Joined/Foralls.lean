@@ -7537,12 +7537,28 @@ def ownEqTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (
       | none => false)
   | _, _ => false
 
+/-- The assumption `c` of the query is the call of the typing function of `Link.typFns` of the type
+`T`, a closed type of a datatype, at the lowering of `es`, at the kind of the values of `T`
+(`fieldKindOfTy`), where the fields of the types of the typing functions are of `simpleTy`
+(`typFnsSimple`). -/
+def typFnLeafOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es : Expr) (T : Ty)
+    (c : Expr) : Bool :=
+  match c, T with
+  | .FunctionInvocation g [] [e'], .ADTType s Ts =>
+    closedIn 100 [] T && typFnsSimple R L.typFns &&
+      (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es, typFnOf L.typFns T with
+        | some (e'', k), some (g0, _) =>
+          g0 == g && Inox.Lowered.exprEq 1000 e'' e' && LK.eqB k (.data (L.nm s (erase_all Ts)))
+        | _, _ => false)
+  | _, _ => false
+
 /-- The assumption `c` of the query is one of the typing of the lowering of `es`, an expression of
 the input of the type `T`: the call of the typing symbol of `T`, a closed type, or, where `T` is
 `{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at `es`, lowered, or the
 predicate of one of the refinements of `T` (`refTypingOk`), or, where `T` is a datatype with an
 invariant, the call of the invariant at `es`, lowered, or, where its sort has an equality of its own,
-the equality of the lowering with itself (`ownEqTypingOk`). -/
+the equality of the lowering with itself (`ownEqTypingOk`), or the call of the typing function of
+`T` (`typFnLeafOk`). -/
 def leafTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Option (Expr × LK))
     (es : Expr) (T : Ty) (c : Expr) : Bool :=
   ((match c with
@@ -7572,7 +7588,8 @@ def leafTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Opti
   (match c, T with
   | .Variable y, .TypeParameter _ => tv y
   | _, _ => false) ||
-  ownEqTypingOk R L Γ es T c
+  ownEqTypingOk R L Γ es T c ||
+  typFnLeafOk R L Γ es T c
 
 /-- A value of the constructor `cI` at the type arguments `θ` that is lowered at the kind `k` is
 lowered to the constructor of this instance: `k` is the kind of the instance, or the datatype has
