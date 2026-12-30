@@ -184,7 +184,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
         obtain ⟨a1, a2, a3, -⟩ := up_guarded (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
           (Cd := quotVals (cmpSorts R.program) O R L es F) hO hTW hTQ hdl htf hG hCd hrep hrepG
           (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
-          (by rw [hE]; exact resolve_argTys hO hc.1.1.1.1.1) h hf
+          (by rw [hE]; exact resolve_argTys hO hc.1.1.1.1.1.1) h hf
         exact ⟨a1, a3, a2⟩
       | _ => simp at hc
   exact ⟨up, hU, tf _ hGb, tf _ hGl⟩

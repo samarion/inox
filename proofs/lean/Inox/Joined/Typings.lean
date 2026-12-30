@@ -194,7 +194,8 @@ def instCtors (R : InputRead) (s : Id) : List Constructor :=
 type arguments of `argTys`, `s'` is a datatype of Logos without type parameters, each of whose
 constructors `κ` matches with one of the sort, of as many fields, of distinct names, at type
 arguments that are those of `T` without their refinements, and the body of `g` checks the fields
-of the constructors of the sort and its invariant (`branchesOk`, `invTail`), which `κ` matches with distinct constructors. -/
+of the constructors of the sort and its invariant (`branchesOk`, `invTail`), which `κ` matches with distinct constructors,
+of `s'`. -/
 def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty × Id))
     (A : List (Ty × Id × Id)) : Ty × Id × Id → Bool :=
   fun (T, g, s') => match T with
@@ -209,7 +210,7 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
       g0 == g && s0 == s && tps.length == Ts.length &&
         branchesOk R.funs A M L Q p i (tps.zip Ts) (invTail R.funs inv p) (instCtors R s) body
     | _, _ => false) &&
-    (Inox.Simplified.ctorsOf Q).all fun
+    ((Inox.Simplified.ctorsOf Q).all fun
       | .Constructor c'' s2 fs' => s2 != s' || match L.ctorPre c'' with
         | some (c, j) => j == i && L.κ.lookup (c, i) == some c'' &&
           tyEq 100 (.ADTType s (erase_all (L.targs c''))) (.ADTType s (erase_all Ts)) &&
@@ -223,8 +224,32 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
             (fs.zip fs').all fun
               | (.Param _ T, .Param _ _) => !isFnTy (Inox.Simplified.substTy (L.instSub R i) T)
           | _ => false
+        | none => false) &&
+    (instCtors R s).all fun
+      | .Constructor c _ _ => match L.κ.lookup (c, i) with
+        | some c'' => match lookup_ctor (Inox.Simplified.ctorsOf Q) c'' with
+          | .Ok (.Constructor _ s3 _) => s3 == s'
+          | _ => false
         | none => false
   | _ => false
+
+/-- The types of fields whose values are lowered at kinds that say their forms: integers, Booleans,
+reals and datatypes, maybe refined. -/
+def simpleTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .ADTType _ _ => true
+  | .RefinementType _ T _ => simpleTy T
+  | _ => false
+
+/-- The fields of the constructors of the types of the typing functions of `A`, at their type
+arguments, are of `simpleTy`. -/
+def typFnsSimple (R : InputRead) (A : List (Ty × Id × Id)) : Bool :=
+  A.all fun (T, _, _) => match T with
+    | .ADTType s Ts => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ tps _ _) => (instCtors R s).all fun
+        | .Constructor _ _ fs => (Inox.Simplified.substParams (tps.zip Ts) fs).all fun
+          | .Param _ U => simpleTy U
+      | _ => false
+    | _ => false
 
 /-- `typFnEntryOk` of each typing function of `A`. -/
 def typFnOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty × Id))
@@ -799,7 +824,7 @@ theorem typing_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRea
     cases U with
     | ADTType s Ts =>
       simp only [Bool.and_eq_true] at hc
-      obtain ⟨⟨⟨⟨-, hsQ⟩, hnd⟩, hfn⟩, hcs⟩ := hc
+      obtain ⟨⟨⟨⟨⟨-, hsQ⟩, hnd⟩, hfn⟩, hcs⟩, -⟩ := hc
       have hnd := of_decide_eq_true hnd
       have hG' := hG _ _ _ hm
       cases Q with
@@ -1053,7 +1078,7 @@ theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.pr
     have hc := List.all_eq_true.mp hA _ hm
     simp only [typFnEntryOk] at hc
     simp only [Bool.and_eq_true] at hc
-    obtain ⟨⟨⟨⟨⟨-, hsrt⟩, hsQ⟩, hnd⟩, hfn⟩, hcs⟩ := hc
+    obtain ⟨⟨⟨⟨⟨⟨-, hsrt⟩, hsQ⟩, hnd⟩, hfn⟩, hcs⟩, -⟩ := hc
     rw [beq_iff_eq] at hsrt
     generalize hnm : L.nm s (erase_all Ts) = i at hsrt hnd hfn hcs
     have hG' := hG _ _ _ hm
