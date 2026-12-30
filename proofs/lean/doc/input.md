@@ -883,6 +883,25 @@ fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
 evaluates to `false` never holds, whatever its variables, its assumptions and
 the steps of the simplification.
 
+### Steps in the bodies of predicates ([`TruthSteps.lean`](../Inox/Joined/TruthSteps.lean))
+
+The body of a function is lowered after its steps, which keep its value. A function that the query has as
+a predicate, defined for its truth, is asked less: its steps only have to keep the truth of the body
+(`predPairOk`, `Link.predSb`). Where the body gives a proposition, itself or in the branches of its
+conditionals, under its assumptions and in its lets (`truthStep`), Inox may then also
+
+- merge, reorder and simplify the propositions of connectives, quantifiers included (`propLogic`),
+- rename the variables that they bind, and
+- unfold the calls in them, of predicates too.
+
+The predicate may call itself, and what it calls is lowered by the same check. So a step may not make
+these calls need more fuel: it keeps the truth of the body at each level of the truth of quantifiers, and
+the body after it is evaluated, or its proposition read, with less fuel or with the same (`TruthTo`,
+[`TruthTo.lean`](../Inox/Joined/TruthTo.lean)). `PolLow.sound`
+([`PolLink.lean`](../Inox/Joined/PolLink.lean)) follows by induction on the fuel of the reading and then on
+that of the evaluation. A call that takes the place of the body of its function takes more fuel, and is
+only a step of the constraints.
+
 ### Function values that are equal, or differ ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean))
 
 Where functions are compared by their values, comparisons of function values, and of data and sets

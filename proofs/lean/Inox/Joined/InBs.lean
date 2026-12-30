@@ -247,8 +247,8 @@ theorem pqLow0_inBs : (L.withInBs bs).pqLow0 R = L.pqLow0 R := by
 
 theorem callLow_inBs : callLow R r (L.withInBs bs) = callLow R r L := by
   funext Γ b e e'
-  unfold callLow Link.predsOk
-  rw [pqLow0_inBs]
+  unfold callLow Link.predsOk Link.predSb
+  rw [pqLow0_inBs, sig_inBs]
   rfl
 
 set_option maxHeartbeats 1000000 in
@@ -287,7 +287,7 @@ theorem guardQ_inBs : (L.withInBs bs).guardQ R = L.guardQ R := by
 
 theorem pqOk_inBs [ByResults] : pqOk R r (L.withInBs bs) = pqOk R r L := by
   funext q'
-  unfold pqOk Link.pqLow Link.pqU Link.pqUfs Link.predPairs
+  unfold pqOk Link.pqLow Link.pqU Link.pqUfs Link.predSb Link.predPairs
   simp only [sig_inBs, ctx_inBs, freeBodies_inBs, guardQ_inBs]
   rfl
 
