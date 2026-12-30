@@ -1936,7 +1936,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (p.1.app = false ∧ p.1.fail = false ∧
           appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
           (splitRefs p.2).1 = [] ∧
-          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
+          Inox.Bridge.HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
           safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true) ∨
           AnswersNS (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (dataOf r) p.1 := by
       intro p hp hs

@@ -1166,10 +1166,12 @@ theorem upErase_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     exact (has_type_tuple hO hTW).mpr ⟨vs, rfl, upErases_sound hO hTW h E' hvs⟩
   | .FunctionType Ts U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+    exact has_type_erase_isFn hO hTW rfl
+      (fun ht => totalFnTy_mono (fun _ h => by cases h) (h.resolve_left (by simp [ht]))) hv E'
   | .PiType ps U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+    exact has_type_erase_isFn hO hTW rfl
+      (fun ht => totalFnTy_mono (fun _ h => by cases h) (h.resolve_left (by simp [ht]))) hv E'
   | .SetType T, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.or_eq_true] at h
     rcases h with (h | h) | h
