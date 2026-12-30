@@ -122,7 +122,7 @@ def quickEntails (c : Refute.RCache) (lf : Refute.Nodes → Refute.Vals → Bool
   let P : Refute.Adj := ⟨Refute.addParents T n c.P.P, r.1.excl⟩
   let f := r.2
   let fuel := Refute.fuelOf T
-  c.ok && Refute.okFrom T n && smtBEq.beq (Refute.termAt T f) φ && decide (c.s.V.size = n) &&
+  c.ok && Refute.okWith r.1.tys T n && smtBEq.beq (Refute.termAt T f) φ && decide (c.s.V.size = n) &&
     (let s := Refute.propagate T P fuel (Refute.extState c.s n X.size)
     let s1 := Refute.propagate T P fuel (s.assign f false)
     Refute.boolAt T f &&
