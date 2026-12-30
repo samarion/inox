@@ -287,8 +287,8 @@ theorem guardQ_inBs : (L.withInBs bs).guardQ R = L.guardQ R := by
 
 theorem pqOk_inBs [ByResults] : pqOk R r (L.withInBs bs) = pqOk R r L := by
   funext q'
-  unfold pqOk Link.pqLow Link.pqU Link.pqUfs Link.predSb Link.predPairs
-  simp only [sig_inBs, ctx_inBs, freeBodies_inBs, guardQ_inBs]
+  unfold pqOk Link.pqLow Link.topLeaf Link.pqU Link.pqUfs Link.predSb Link.predPairs
+  simp only [sig_inBs, ctx_inBs, freeBodies_inBs, guardQ_inBs, plowTo_inBs]
   rfl
 
 set_option maxHeartbeats 1000000 in

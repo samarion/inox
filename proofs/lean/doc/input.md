@@ -902,6 +902,11 @@ the body after it is evaluated, or its proposition read, with less fuel or with 
 that of the evaluation. A call that takes the place of the body of its function takes more fuel, and is
 only a step of the constraints.
 
+A constraint may join such a call with quantifiers that the query negates, as `p(x) ==> forall y. q(y)`
+does. At the top of the constraint, where nothing is compared as a function value, these quantifiers are
+lowered at their witnesses, as those of a constraint without calls are (`Link.topLeaf`,
+[`Foralls.lean`](../Inox/Joined/Foralls.lean)).
+
 ### Function values that are equal, or differ ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean))
 
 Where functions are compared by their values, comparisons of function values, and of data and sets
