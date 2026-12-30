@@ -167,45 +167,44 @@ def _root_.Inox.Joined.InputRead.SelfsRefl (O : Oracle) (R : InputRead) : Prop :
     O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true →
       ∀ n s, O.value_eq R.program n v v = .Ok s → s = true
 
+mutual
 private theorem fragTy_of_witPlainB {D : List Data} {ns : List Id} :
     ∀ {T : Ty}, witPlainB D ns T = true → FragTy D T
   | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ => trivial
-  | .BVType _ w, h => by simpa [witPlainB] using h
+  | .BVType _ w, h => by simpa [witPlainB, FragTy] using h
   | .ADTType s [], h => by
     simp only [witPlainB, Bool.and_eq_true] at h
     exact h.2
   | .TupleType Ts, h => by
     simp only [witPlainB, Bool.and_eq_true] at h
-    refine ⟨?_, h.2⟩
-    have hb := h.1
-    clear h
-    induction Ts with
-    | nil => trivial
-    | cons T Ts ih =>
-      simp only [witPlainBs, Bool.and_eq_true] at hb ⊢
-      exact ⟨fragTy_of_witPlainB hb.1, ih hb.2⟩
+    exact ⟨fragTys_of_witPlainBs h.1, h.2⟩
   | .ADTType _ (_ :: _), h | .SetType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .RefinementType _ _ _, h | .SigmaType _ _, h | .PiType _ _, h | .TypeParameter _, h
   | .CharType, h | .UnitType, h | .FPType _ _, h | .RoundingModeType, h | .BagType _, h => by
     simp [witPlainB] at h
 
+private theorem fragTys_of_witPlainBs {D : List Data} {ns : List Id} :
+    ∀ {Ts : List Ty}, witPlainBs D ns Ts = true → FragTys D Ts
+  | [], _ => trivial
+  | _ :: _, h => by
+    simp only [witPlainBs, Bool.and_eq_true] at h
+    exact ⟨fragTy_of_witPlainB h.1, fragTys_of_witPlainBs h.2⟩
+end
+
 private theorem witPlainFields_spec {D : List Data} {Rf : List Refinement} {ns : List Id}
-    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (h : witPlainFields D Rf ns = true) :
     ∀ c d i fs, findCtor D c = some (d, i, fs) → ns.contains d.name = true →
-      (match programWithR D Rf eqs extra fe with
-       | .Program _ cs _ _ _ _ =>
-         lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))) ∧
+      lookup_ctor (D.flatMap (ctorsOfDataR Rf)) c =
+          .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2)) ∧
       ∀ f ∈ fs, witPlainB D ns f.2 = true := by
   intro c d i fs hc hn
   obtain ⟨hd, hk⟩ := findCtor_spec hc
   have h1 := List.all_eq_true.mp h d hd
   simp only [Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.and_eq_true] at h1
   rcases h1 with h1 | h1
-  · simp [hn] at h1
+  · exact absurd (List.contains_iff_mem.mp hn) h1
   · obtain ⟨hr, hf⟩ := h1 _ (List.mem_of_getElem? hk)
-    refine ⟨?_, hf⟩
-    rw [programWithR, lookup_ctor_ofR Rf hc, refineParams_plain (List.all_eq_true.mpr hr)]
+    exact ⟨by rw [lookup_ctor_ofR Rf hc, refineParams_plain (List.all_eq_true.mpr hr)], hf⟩
 
 private theorem witPlainBs_mem {D : List Data} {ns : List Id} :
     ∀ {Ts : List Ty}, witPlainBs D ns Ts = true → ∀ T ∈ Ts, witPlainB D ns T = true
@@ -231,7 +230,8 @@ private theorem witPlain_wf_k {O : Oracle} {D : List Data} {Rf : List Refinement
       cases u with
       | TupleV vs =>
         exact Inox.Bridge.wf_tuple_of (Inox.Bridge.ht_wf
-          (fun v T' env' hsz hT' => witPlain_wf_k hPD hwpf k v T' env' hsz hT'.1)
+          (Q := fun T' => witPlainB D ns T' = true)
+          (fun v T' env' hsz hT' _ => witPlain_wf_k hPD hwpf k v T' env' hsz hT')
           vs Ts env (Inox.Bridge.tup_sizes hk)
           fun T' hTm => ⟨witPlainBs_mem hT.1 T' hTm, fragTy_of_witPlainB (witPlainBs_mem hT.1 T' hTm)⟩)
       | _ => wf_leaf
@@ -249,8 +249,10 @@ private theorem witPlain_wf_k {O : Oracle} {D : List Data} {Rf : List Refinement
           apply wf_adt
           intro c1 s2 fields s3 tparams inv eqf hl hsort hss _
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hl
-          obtain ⟨hlc, hfs⟩ := witPlainFields_spec hwpf c d i fs hc (by simpa [hss] using hT.1)
-          rw [programWithR] at hlc
+          have hds : d.name = s := by
+            obtain ⟨⟨ps, hlc', _⟩, _⟩ := hPD.1 c d i fs hc
+            rw [hlc'] at hl; cases hl; exact hss.symm
+          obtain ⟨hlc, hfs⟩ := witPlainFields_spec hwpf c d i fs hc (by simpa [hds] using hT.1)
           rw [hlc] at hl; cases hl
           obtain ⟨w, hw⟩ := Inox.Bridge.pht_wf
             (Q := fun T' => witPlainB D ns T' = true)
@@ -319,6 +321,7 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
           have hvs : List.Forall₂ (HasV D) vs Ts := hasVs_iff.mp h.2
           have hvsz := Inox.Bridge.tup_sizes hk
           have hTs := witPlainBs_mem hT.1
+          clear hFr hT
           induction hvs with
           | nil => exact .nil
           | cons hv _ ih =>
@@ -330,6 +333,7 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
         refine ⟨hFr, hasVs_iff.mpr ?_⟩
         have hvsz := Inox.Bridge.tup_sizes hk
         have hTs := witPlainBs_mem hT.1
+        clear hFr hT
         induction hvs with
         | nil => exact .nil
         | cons hv _ ih =>
@@ -368,16 +372,17 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
             generalize Env.Env (bind_types [] [] (env_types env)) [] = E0
             induction fs generalizing vs E0 with
             | nil =>
-              cases vs <;> simp at hvs'
-              exact trivial
+              cases vs with
+              | nil => exact trivial
+              | cons => simp at hvs'
             | cons f fs' ih =>
               cases vs with
               | nil => simp at hvs'
               | cons v vs' =>
-                simp only [List.map_cons, List.forall₂_cons] at hvs' ⊢
+                simp only [List.map_cons, ParamsTyped, List.forall₂_cons] at hvs' ⊢
                 exact ⟨(witPlain_has_type_iff_k hO hPD hTW hwpf k _ _ (hvsz _ (.head _))
                   (hfs f (.head _)) E0).mp hvs'.1,
-                  ih vs' (fun w hwm => hvsz w (.tail _ hwm)) (fun g hg => hfs g (.tail _ hg)) hvs'.2 _⟩
+                  ih vs' _ (fun w hwm => hvsz w (.tail _ hwm)) (fun g hg => hfs g (.tail _ hg)) hvs'.2⟩
           | _ => cases h
         · rintro ⟨c, tps, vs, c0, fields, s0, tparams, inv, eqf, rfl, hlc, hs0, htps, hp, -⟩
           obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hlc
@@ -396,7 +401,10 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
           clear hlc' hc
           generalize Env.Env (bind_types [] [] (env_types env)) [] = E0 at hp
           induction fs generalizing vs E0 with
-          | nil => cases vs <;> simp [ParamsTyped] at hp ⊢; exact .nil
+          | nil =>
+            cases vs with
+            | nil => exact .nil
+            | cons => simp [ParamsTyped] at hp
           | cons f fs' ih =>
             cases vs with
             | nil => simp [ParamsTyped] at hp
@@ -417,7 +425,8 @@ private theorem params_witPlain_iff {O : Oracle} (hO : O.Sound) {D : List Data}
       (ps.map pparam).all (fun p => witPlainB D ns p.2) = true →
       (List.Forall₂ (HasV D) vs ((ps.map pparam).map Prod.snd) ↔
         O.params_have_types (programWithR D Rf eqs extra fe) env vs ps = true)
-  | [], [], _, _ => (Inox.Lowered.params_have_types_iff hO hTW).symm
+  | [], [], _, _ => by
+    rw [Inox.Lowered.params_have_types_iff hO hTW]; simp [ParamsTyped]
   | [], _ :: _, _, _ => by
     rw [Inox.Lowered.params_have_types_iff hO hTW]; simp [ParamsTyped]
   | _ :: _, [], _, _ => by
@@ -4179,12 +4188,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                 | nil => intro _ _ _ _ h; cases h
                 | cons q0 qs0' ih =>
                   intro vs0 hnd0 hl0 hv0 hlk0
-                  cases vs0 with
-                  | nil => cases hl0
-                  | cons v0 vs0' =>
-                    cases q0 with
-                    | Param y0 U0 =>
-                      simp only [param_ids, List.map_cons, List.nodup_cons, List.forall₂_cons, pparam] at hnd0 hl0 hv0 hlk0
+                  cases q0 with
+                  | Param y0 U0 =>
+                    simp only [param_ids] at hnd0 hl0
+                    cases vs0 with
+                    | nil => cases hl0
+                    | cons v0 vs0' =>
+                      simp only [List.map_cons, List.nodup_cons, List.forall₂_cons, pparam] at hnd0 hl0 hv0 hlk0
                       rw [List.lookup_cons] at hlk0
                       by_cases hxy : x = y0
                       · subst hxy
@@ -4199,21 +4209,29 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             | none =>
               rw [hxq] at hx
               have hxn : x ∉ param_ids qs' := fun hm => by
-                obtain ⟨q0, hq0, hqx⟩ := List.mem_map.mp hm
-                cases q0 with
-                | Param y0 U0 =>
-                  simp only at hqx; subst hqx
-                  have : (qs'.map pparam).lookup x ≠ none :=
-                    lookup_ne_none_of_mem (List.mem_map.mpr ⟨.Param x U0, hq0, rfl⟩)
-                  exact this hxq
+                have hmem_p : ∀ qs0 : List Param, x ∈ param_ids qs0 → ∃ U0, Param.Param x U0 ∈ qs0 := by
+                  intro qs0
+                  induction qs0 with
+                  | nil => intro h; cases h
+                  | cons q0 qs0' ih =>
+                    cases q0 with
+                    | Param y0 U0 =>
+                      simp only [param_ids, List.mem_cons]
+                      rintro (rfl | h)
+                      · exact ⟨U0, .head _⟩
+                      · obtain ⟨U1, hU1⟩ := ih h; exact ⟨U1, .tail _ hU1⟩
+                obtain ⟨U0, hq0⟩ := hmem_p qs' hm
+                have : (qs'.map pparam).lookup x ≠ none :=
+                  lookup_ne_none_of_mem (List.mem_map.mpr ⟨.Param x U0, hq0, rfl⟩)
+                exact this hxq
               rw [Inox.TypedTerms.lookup_append_env_none hbsQ hxn] at hw
               have hxm : x ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
                 List.mem_map.mpr ⟨(x, T), Inox.Lowered.mem_of_lookup hx, rfl⟩
               have hg_ok := hgX x hxm
               have := Result.Ok.inj (hw.symm.trans hg_ok)
               subst this
-              obtain ⟨u, hu, huV⟩ := bind_lookup (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-                _ bs' hbs' hvs' x T hx
+              obtain ⟨u, hu, huV⟩ := Inox.Bridge.bind_lookup
+                (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) _ bs' hbs' hvs' x T hx
               have := Result.Ok.inj (hu.symm.trans (hl' x hxm))
               subst this; exact huV
           have hct0 : Inox.Bridge.CallTy (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
