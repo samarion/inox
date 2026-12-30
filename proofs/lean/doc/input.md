@@ -902,6 +902,12 @@ the body after it is evaluated, or its proposition read, with less fuel or with 
 that of the evaluation. A call that takes the place of the body of its function takes more fuel, and is
 only a step of the constraints.
 
+A proposition of the query only has to be false where
+that of the input is: one that is never false (`neverFails`,
+[`NeverFails.lean`](../Inox/Joined/NeverFails.lean)) is lowered where it has to hold only. The assumptions of
+a body are lowered as propositions as well, and its lets are left out where nothing reads them or where the
+body is their variable alone.
+
 A constraint may join such a call with quantifiers that the query negates, as `p(x) ==> forall y. q(y)`
 does. At the top of the constraint, where nothing is compared as a function value, these quantifiers are
 lowered at their witnesses, as those of a constraint without calls are (`Link.topLeaf`,
@@ -1231,7 +1237,9 @@ too. Three rules keep the results:
   not terminate is put in place (`flatLets` in
   [`Joined/FlatLets.lean`](../Inox/Joined/FlatLets.lean)): the results are the
   same with the same fuel (`flatLets_eval`), also next to quotients, and also where
-  the let is under an assumption or in an argument of a construction (`flatArgs`). The function
+  the let is under an assumption or in an argument of a construction (`flatArgs`). A let that the
+  body doesn't read is left out where what the body evaluates before anything else has a value
+  only where that of the let has one (`failsAlike`). The function
   that reads the multiplicities of an encoded bag has such lets;
 - otherwise the link is one with `Link.looseLets`, tried where the others don't
   link: any let is put in place or left out, and so are the arguments of the calls
@@ -1475,6 +1483,12 @@ differ.
   mentions its name. The query names it in such a clause too, and the
   constraint has the lambda that the body of the input has in its place
   (`innerTemplateLams`).
+- A variable of the input, or an uninterpreted function without parameters, that only
+  lambdas mention is in no clause of the query. Where the link needs it, the query gets the
+  clause `c = c`, where `c` is the constant that the certificate names for it, which the
+  facts about the bodies of the lambdas mention, or else a new one (`ownConsts` of
+  [`OwnVars.lean`](../Inox/Certify/OwnVars.lean)). The variable may be of any type, and the
+  clause holds in every model.
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of

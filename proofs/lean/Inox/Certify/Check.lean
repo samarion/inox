@@ -457,6 +457,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   -- the input extended by the lambdas that the solver makes, which the query names: first those that
   -- mention no variable of the solver
   let tys := solverVarTys certificate checked
+  let named := ((readLowering certificate checked).map (·.vars)).getD []
   let lams := madeLams certificate checked r
   let late := lams.filter fun e => !(solverVars (tys R) [e]).isEmpty
   let us := solverVars (tys R) late
@@ -465,7 +466,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
       (own ++ us.map fun (w, _) => (w, w))
   let L0 := choose r []
-  linkedAt n r R L0 tys late <|> match ownConsts R r L0 with
+  linkedAt n r R L0 tys late <|> match ownConsts R r L0 named with
     | [] => none
     | own =>
       let r := withOwn r own
