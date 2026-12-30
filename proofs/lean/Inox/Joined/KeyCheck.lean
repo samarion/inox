@@ -391,9 +391,9 @@ theorem count_product_none_of_mem {ss : List ADTSort} {cs : List Constructor} {k
   | u :: ts, t, h, hnone => by
     rw [count_product]
     rcases List.mem_cons.mp h with rfl | h'
-    · rw [hnone]
+    · simp only [hnone]
     · split
-      · exact count_product_none_of_mem h' hnone
+      · simp only [count_product_none_of_mem h' hnone]
       · rfl
 
 private theorem any_countless_field_exists : ∀ {ts : List Ty},
@@ -433,12 +433,12 @@ theorem count_ctors_of_ctors_countless (ss : List ADTSort) (cs : List Constructo
       simp only [ctors_countless, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
       rcases h with ⟨rfl, hf⟩ | hr
       · split
-        · simp only [↓reduceDIte]
+        · rw [dite_eq_left rfl]
           obtain ⟨t, ht, hcf⟩ := any_countless_field_exists hf
-          exact count_product_none_of_mem (mem_erase_all_subst_types targs ht)
-            (count_upto_none_of_countless_field hcf)
+          simp only [count_product_none_of_mem (mem_erase_all_subst_types targs ht)
+            (count_upto_none_of_countless_field hcf)]
         · rfl
-      · rw [count_ctors_of_ctors_countless ss cs k c s targs hr]
+      · simp only [count_ctors_of_ctors_countless ss cs k c s targs hr]
 
 theorem noCount_of_sort_uncounted {ss : List ADTSort} {cs : List Constructor} {s : Id}
     (h : sort_uncounted ss cs s = true) (tps : List Ty) :
@@ -594,7 +594,7 @@ theorem noCount_or_noDepth_of_keyCntInf {cs : List Constructor} {ss : List ADTSo
       · exact .inl fun k c => by simp only [erase, count_upto, hnc k c]
       · exact .inr (by simp only [erase, key_depth, hnd]; rfl)
     · rcases noCount_or_noDepth_of_keyCntInf hW with hnc | hnd
-      · exact .inl fun k c => by simp only [erase, count_upto]; split <;> [exact hnc k c; rfl]
+      · exact .inl fun k c => by simp only [erase, count_upto]; split <;> [simp only [hnc k c]; rfl]
       · exact .inr (by simp only [erase, key_depth, hnd, depth_max_none_right])
   | _, .RefinementType _ T _, h => by
     simp only [keyCntInf] at h; simp only [erase]
@@ -619,7 +619,7 @@ theorem noCount_or_noDepth_of_keyCntInfs {cs : List Constructor} {ss : List ADTS
       · exact .inl fun k c => by simp only [erase_all, count_product, hnc k c]
       · exact .inr (by simp only [erase_all, keys_depth, hnd]; rfl)
     · rcases noCount_or_noDepth_of_keyCntInfs hTs with hnc | hnd
-      · exact .inl fun k c => by simp only [erase_all, count_product]; split <;> [exact hnc k c; rfl]
+      · exact .inl fun k c => by simp only [erase_all, count_product]; split <;> [simp only [hnc k c]; rfl]
       · exact .inr (by simp only [erase_all, keys_depth, hnd, depth_max_none_right])
 end
 
