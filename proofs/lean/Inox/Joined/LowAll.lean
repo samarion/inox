@@ -652,7 +652,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
     | SetType A =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hkT
       obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
-      have hok : ekTyOk D τ τs M A = true := hok
+      have hok : ekTyOk D τ τs M A = true := by simp only [ekTyOk, Bool.and_eq_true] at hok; exact hok.1
       simp only [lowA, lowTy, lowAl_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hok), ⟨ek_frag hF hok, .inl (ek_eq hF hok)⟩,
         hasVall_iff.mpr fun z hz => ?_⟩
