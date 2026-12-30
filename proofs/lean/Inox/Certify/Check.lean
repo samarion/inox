@@ -23,6 +23,7 @@ public import Inox.QuotientRead
 public import Inox.Certify.SelfsLaws
 public import Inox.Certify.EncodedQuots
 public import Inox.BagInput.EncodedDeclared
+public import Inox.Joined.BuiltsTrivial
 public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
@@ -675,10 +676,13 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
 
 /-- The checks of the quotients of an encoded input `Re` for the arm of quotients (`quotNegWhy`): their laws are
 those of the bags, in `Re` and in the input with the variables of the quantifiers that its constraints negate
-(`encodedQuotsB`), and each equality belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
+(`encodedQuotsB`), the functions that the constraints reach read no representation (`Inox.Joined.builtsTrivB`), and
+each equality belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
 def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
   let _ : ByResults := ⟨false, [], []⟩
-  encodedQuotsB L Re && (!negCheck Re || encodedQuotsB L Re.negated) && Inox.BagInput.eqCtorsB Re.program
+  encodedQuotsB L Re && Inox.Joined.builtsTrivB Re &&
+    (!negCheck Re || encodedQuotsB L Re.negated && Inox.Joined.builtsTrivB Re.negated) &&
+    Inox.BagInput.eqCtorsB Re.program
 
 /-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients
 (`quotNegWhy`), where a solution of the input `R0` gives one of `Re` (`Inox.BagInput.varsOf`) and evaluation keeps

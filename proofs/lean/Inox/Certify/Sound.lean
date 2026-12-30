@@ -883,7 +883,7 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
           keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.pure
         unfold encodedQuotsOk at hq
-        obtain ⟨⟨hq, hqn⟩, hU⟩ := by simpa only [Bool.and_eq_true] using hq
+        obtain ⟨⟨⟨hq, hb⟩, hqn⟩, hU⟩ := by simpa only [Bool.and_eq_true] using hq
         refine Inox.BagInput.no_solution_of_admCheck_congruent hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK
           is hfit.declared hfit.pure hfit.sigs hit (fun _ => Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
             (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit hchk) hck
@@ -895,11 +895,12 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
           unfold InputRead.QuotientsAssumed Inox.BagInput.withInterps
           dsimp only
           intro _
-          refine ⟨quotients_of_encoded h1 h4 hq _ sorry /- OPEN (delegated): the functions that the constraints reach read no representation -/, fun hn => ?_⟩
+          refine ⟨quotients_of_encoded h1 h4 hq _ (Inox.Joined.builts_of_trivB hb _ h1 h4), fun hn => ?_⟩
           have hn' : negCheck Re = true := (negCheck_interps Re _).symm.trans hn
           rw [hn'] at hqn
+          obtain ⟨hqn, hbn⟩ := by simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true] using hqn
           rw [negated_interps]
-          exact quotients_of_encoded h1 h4 (by simpa using hqn) _ sorry
+          exact quotients_of_encoded h1 h4 hqn _ (Inox.Joined.builts_of_trivB hbn _ h1 h4)
         exact quotNegWhy_sound_of sound hty h1 h3 h2 h4 hAccept hassums htr hs _ hKA hfit1 hDecl hA hit1 vs
           (hC (repsClosed_of_encoded h1 h4 hq _ hU)) hS
       · simp at h
