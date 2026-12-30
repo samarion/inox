@@ -676,7 +676,7 @@ theorem keyOkA_storedAt {Ps : Program} {A : Option Ty} {A' : Ty}
   cases A with
   | none => cases h
   | some T =>
-    simp only [Option.getD_some, Quotient.KeyOkA, hA T rfl, erase_erase]
+    simp only [Option.getD_some, Quotient.KeyOkA, ← hA T rfl, erase_erase]
     intro _; rfl
 
 /-- All-types analogue of `RepKinds` for `Quotient.AHasS`. -/

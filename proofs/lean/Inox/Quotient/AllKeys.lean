@@ -55,13 +55,27 @@ theorem prim_has_type_of_inRangeAll {t : Ty} {v : Value} (ht : ValueCount.primTy
       | .BooleanType => .BoolV false
       | .UnitType => .UnitV
       | .CharType => .CharV 0
-      | .RoundingModeType => .RoundingModeV .RoundNearestTiesToEven
+      | .RoundingModeType => .RoundingModeV .RNE
       | .BVType s w => .BVV s w 0
       | .FPType e s => .FPV e s 0
       | _ => .UnitV))
     (hr : inRangeAll v = true) : prim_has_type v t = true := by
-  cases t <;> simp only [ValueCount.primTy, Bool.false_eq_true] at ht
-  all_goals cases v <;> simp_all [baseKind, prim_has_type, inRangeAll]
+  cases t with
+  | BooleanType => cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk; rfl
+  | UnitType => cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk; rfl
+  | CharType =>
+    cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk
+    simpa [prim_has_type, inRangeAll] using hr
+  | RoundingModeType => cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk; rfl
+  | BVType s w =>
+    cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq, Kind.bv.injEq] at hk
+    obtain ⟨rfl, rfl⟩ := hk
+    simpa [prim_has_type, inRangeAll] using hr
+  | FPType e s =>
+    cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq, Kind.fp.injEq] at hk
+    obtain ⟨rfl, rfl⟩ := hk
+    simpa [prim_has_type, inRangeAll] using hr
+  | _ => simp [ValueCount.primTy] at ht
 
 /-! ## All-types shapes and program-level key agreement -/
 
@@ -106,7 +120,7 @@ def shapeTA : Ty → AShape
   | .SetType u => .set (shapeTA u)
   | .BagType u => .bag (shapeTA u)
   | .MapType u w => .map (erase u) (shapeTA u) (shapeTA w)
-  | .ADTType s ts => .adt s ts
+  | .ADTType s ts => .adt s (erase_all ts)
   | .RefinementType _ u _ => shapeTA u
   | .SigmaType ps u => .tuple (shapePA ps ++ [shapeTA u])
   | _ => .base .none
@@ -217,7 +231,7 @@ theorem keyOkA_of_sameOnBy {ρ : Id → Id} {S : Id → Bool} {Ps P : Program}
     {kt kt_val : Ty} (ht : CountsSame.inS S (erase kt) = true) (hv : CountsSame.inS S (erase kt_val) = true)
     (h : KeyOkA Ps kt kt_val) : KeyOkA P (CountsSame.renameTy ρ kt) (CountsSame.renameTy ρ kt_val) := by
   intro c
-  rw [CountsSame.renameTy_erase, CountsSame.renameTy_erase,
+  rw [← CountsSame.renameTy_erase, ← CountsSame.renameTy_erase,
     CountsSame.bounded_count_sameBy H C c hv,
     CountsSame.bounded_count_sameBy H C c ht, h c]
 
@@ -232,35 +246,51 @@ theorem countIs_of_bisim_keyOkA {Ps P : Program} {R : Ty → Ty → Prop}
 private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor} :
     ∀ (kn : Nat) (k : Int) (c1 c2 : Int) (t : Ty),
       k.toNat ≤ kn →
-      (count_upto ss cs k c1 t = none ↔ count_upto ss cs k c2 t = none) := by
-  intro kn
-  induction kn with
-  | zero =>
-    intro k c1 c2 t hk
+      (count_upto ss cs k c1 t = none ↔ count_upto ss cs k c2 t = none)
+  | 0, k, c1, c2, t, hk => by
     cases t with
-    | BooleanType | UnitType | CharType | RoundingModeType | BVType _ _ | FPType _ _ =>
-      simp [count_upto]
+    | BooleanType | UnitType | CharType | RoundingModeType => simp [count_upto]
+    | BVType _ _ => simp [count_upto]
+    | FPType _ _ => simp [count_upto]
     | TupleType ts =>
-      have go : ∀ as : List Ty, (count_product ss cs k c1 as = none ↔ count_product ss cs k c2 as = none) := by
+      rw [count_upto, count_upto]
+      have go : ∀ as : List Ty, (∀ a ∈ as, sizeOf a < sizeOf (Ty.TupleType ts)) →
+          (count_product ss cs k c1 as = none ↔ count_product ss cs k c2 as = none) := by
         intro as
         induction as with
-        | nil => simp [count_product]
+        | nil => intro _; simp [count_product]
         | cons a as ih =>
-          simp only [count_product]
+          intro hsz
+          rw [count_product, count_product]
           have h1 := count_upto_isNone_iff 0 k c1 c2 a hk
-          cases ha1 : count_upto ss cs k c1 a <;> cases ha2 : count_upto ss cs k c2 a <;>
-            simp_all [ih]
-      exact go ts
+          have h2 := ih (fun x hx => hsz x (List.mem_cons_of_mem _ hx))
+          cases ha1 : count_upto ss cs k c1 a <;> cases ha2 : count_upto ss cs k c2 a
+          · simp
+          · rw [ha1, ha2] at h1; simp at h1
+          · rw [ha1, ha2] at h1; simp at h1
+          · simpa using h2
+      exact go ts (fun a ha => by have := List.sizeOf_lt_of_mem ha; simp; omega)
     | SetType u =>
-      simp only [count_upto]
+      rw [count_upto, count_upto]
       have h1 := count_upto_isNone_iff 0 k c1 c2 u hk
-      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u <;> simp_all
+      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u
+      · simp
+      · rw [ha1, ha2] at h1; simp at h1
+      · rw [ha1, ha2] at h1; simp at h1
+      · simp
     | MapType u w =>
-      simp only [count_upto]
+      rw [count_upto, count_upto]
       have h1 := count_upto_isNone_iff 0 k c1 c2 u hk
       have h2 := count_upto_isNone_iff 0 k c1 c2 w hk
-      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u <;>
-        cases hb1 : count_upto ss cs k c1 w <;> cases hb2 : count_upto ss cs k c2 w <;> simp_all
+      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u
+      · simp
+      · rw [ha1, ha2] at h1; simp at h1
+      · rw [ha1, ha2] at h1; simp at h1
+      · cases hb1 : count_upto ss cs k c1 w <;> cases hb2 : count_upto ss cs k c2 w
+        · simp
+        · rw [hb1, hb2] at h2; simp at h2
+        · rw [hb1, hb2] at h2; simp at h2
+        · simp
     | ADTType s tps =>
       rw [count_upto, count_upto]
       cases lookup_sort ss s with
@@ -272,16 +302,15 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
         | some _ => simp
         | none =>
           have hk0 : k ≤ 0 := by omega
-          simp [count_ctors, hk0]
-    | IntegerType | RealType | StringType | TypeParameter _ | PropType
-    | BagType _ | FunctionType _ _ | PiType _ _ | RefinementType _ _ _ | SigmaType _ _ =>
-      simp [count_upto]
-  | succ kn ihk =>
-    intro k c1 c2 t hk
+          rw [count_ctors, count_ctors, dif_pos hk0, dif_pos hk0]
+    | _ => simp [count_upto]
+  | kn + 1, k, c1, c2, t, hk => by
     cases t with
-    | BooleanType | UnitType | CharType | RoundingModeType | BVType _ _ | FPType _ _ =>
-      simp [count_upto]
+    | BooleanType | UnitType | CharType | RoundingModeType => simp [count_upto]
+    | BVType _ _ => simp [count_upto]
+    | FPType _ _ => simp [count_upto]
     | TupleType ts =>
+      rw [count_upto, count_upto]
       have go : ∀ as : List Ty, (∀ a ∈ as, sizeOf a < sizeOf (Ty.TupleType ts)) →
           (count_product ss cs k c1 as = none ↔ count_product ss cs k c2 as = none) := by
         intro as
@@ -289,22 +318,36 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
         | nil => intro _; simp [count_product]
         | cons a as ih =>
           intro hsz
-          simp only [count_product]
+          rw [count_product, count_product]
           have h1 := count_upto_isNone_iff (kn + 1) k c1 c2 a hk
           have h2 := ih (fun x hx => hsz x (List.mem_cons_of_mem _ hx))
-          cases ha1 : count_upto ss cs k c1 a <;> cases ha2 : count_upto ss cs k c2 a <;>
-            simp_all
-      simpa [count_upto] using go ts (fun a ha => by have := List.sizeOf_lt_of_mem ha; simp; omega)
+          cases ha1 : count_upto ss cs k c1 a <;> cases ha2 : count_upto ss cs k c2 a
+          · simp
+          · rw [ha1, ha2] at h1; simp at h1
+          · rw [ha1, ha2] at h1; simp at h1
+          · simpa using h2
+      exact go ts (fun a ha => by have := List.sizeOf_lt_of_mem ha; simp; omega)
     | SetType u =>
-      simp only [count_upto]
+      rw [count_upto, count_upto]
       have h1 := count_upto_isNone_iff (kn + 1) k c1 c2 u hk
-      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u <;> simp_all
+      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u
+      · simp
+      · rw [ha1, ha2] at h1; simp at h1
+      · rw [ha1, ha2] at h1; simp at h1
+      · simp
     | MapType u w =>
-      simp only [count_upto]
+      rw [count_upto, count_upto]
       have h1 := count_upto_isNone_iff (kn + 1) k c1 c2 u hk
       have h2 := count_upto_isNone_iff (kn + 1) k c1 c2 w hk
-      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u <;>
-        cases hb1 : count_upto ss cs k c1 w <;> cases hb2 : count_upto ss cs k c2 w <;> simp_all
+      cases ha1 : count_upto ss cs k c1 u <;> cases ha2 : count_upto ss cs k c2 u
+      · simp
+      · rw [ha1, ha2] at h1; simp at h1
+      · rw [ha1, ha2] at h1; simp at h1
+      · cases hb1 : count_upto ss cs k c1 w <;> cases hb2 : count_upto ss cs k c2 w
+        · simp
+        · rw [hb1, hb2] at h2; simp at h2
+        · rw [hb1, hb2] at h2; simp at h2
+        · simp
     | ADTType s tps =>
       rw [count_upto, count_upto]
       cases lookup_sort ss s with
@@ -316,7 +359,7 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
         | some _ => simp
         | none =>
           by_cases hk0 : k ≤ 0
-          · simp [count_ctors, hk0]
+          · rw [count_ctors, count_ctors, dif_pos hk0, dif_pos hk0]
           · have hk1 : (k - 1).toNat ≤ kn := by omega
             have pgo : ∀ as : List Ty,
                 (count_product ss cs (k - 1) c1 as = none ↔
@@ -325,38 +368,45 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
               induction as with
               | nil => simp [count_product]
               | cons a as ih =>
-                simp only [count_product]
-                have h1 := ihk (k - 1) c1 c2 a hk1
+                rw [count_product, count_product]
+                have h1 := count_upto_isNone_iff kn (k - 1) c1 c2 a hk1
                 cases ha1 : count_upto ss cs (k - 1) c1 a <;>
-                  cases ha2 : count_upto ss cs (k - 1) c2 a <;> simp_all
+                  cases ha2 : count_upto ss cs (k - 1) c2 a
+                · simp
+                · rw [ha1, ha2] at h1; simp at h1
+                · rw [ha1, ha2] at h1; simp at h1
+                · simpa using ih
             have cgo : ∀ xs : List Constructor,
                 (count_ctors ss cs k c1 s (zip_params tparams tps) xs = none ↔
                   count_ctors ss cs k c2 s (zip_params tparams tps) xs = none) := by
               intro xs
               induction xs with
-              | nil => simp [count_ctors, hk0]
+              | nil => rw [count_ctors, count_ctors, dif_neg hk0, dif_neg hk0]
               | cons hd tl ih =>
                 cases hd with
                 | Constructor _ s2 fds =>
                   rw [count_ctors, count_ctors, dif_neg hk0, dif_neg hk0]
-                  by_cases hs : s2 = s
-                  · subst hs
-                    simp only [beq_self_eq_true, ↓reduceIte]
-                    have hp := pgo (subst_types (zip_params tparams tps) (param_types fds))
-                    cases hp1 : count_product ss cs (k - 1) c1
-                        (subst_types (zip_params tparams tps) (param_types fds)) <;>
-                      cases hp2 : count_product ss cs (k - 1) c2
-                        (subst_types (zip_params tparams tps) (param_types fds)) <;>
-                      cases hc1 : count_ctors ss cs k c1 s (zip_params tparams tps) tl <;>
-                      cases hc2 : count_ctors ss cs k c2 s (zip_params tparams tps) tl <;>
-                      simp_all
-                  · simp only [beq_iff_eq, hs, ↓reduceIte]
-                    exact ih
+                  cases hc1 : count_ctors ss cs k c1 s (zip_params tparams tps) tl <;>
+                    cases hc2 : count_ctors ss cs k c2 s (zip_params tparams tps) tl
+                  · simp
+                  · rw [hc1, hc2] at ih; simp at ih
+                  · rw [hc1, hc2] at ih; simp at ih
+                  · by_cases hs : s2 = s
+                    · subst hs
+                      simp only [↓reduceDIte]
+                      have hp := pgo (erase_all (subst_types (zip_params tparams tps) (param_types fds)))
+                      cases hp1 : count_product ss cs (k - 1) c1
+                          (erase_all (subst_types (zip_params tparams tps) (param_types fds))) <;>
+                        cases hp2 : count_product ss cs (k - 1) c2
+                          (erase_all (subst_types (zip_params tparams tps) (param_types fds)))
+                      · simp
+                      · rw [hp1, hp2] at hp; simp at hp
+                      · rw [hp1, hp2] at hp; simp at hp
+                      · simp
+                    · simp only [hs, ↓reduceDIte]
             exact cgo cs
-    | IntegerType | RealType | StringType | TypeParameter _ | PropType
-    | BagType _ | FunctionType _ _ | PiType _ _ | RefinementType _ _ _ | SigmaType _ _ =>
-      simp [count_upto]
-termination_by (kn, sizeOf t)
+    | _ => simp [count_upto]
+termination_by kn _ _ _ t _ => (kn, sizeOf t)
 
 /-- Two types with the same `CountIs` in `P` agree on `bounded_count` at every positive cap. -/
 theorem keyOkA_of_countIs {P : Program} {kt kt_val : Ty} {N : Option Int}
@@ -367,12 +417,12 @@ theorem keyOkA_of_countIs {P : Program} {kt kt_val : Ty} {N : Option Int}
   simp only [CountsSame.progSorts, CountsSame.progCtors]
   cases N with
   | none =>
-    simp only [CountIs, keysInf] at h1 h2
+    simp only [CountIs, keysInf, Option.isNone_iff_eq_none] at h1 h2
     have hnone : ∀ {t : Ty}, bounded_count ss cs 1 (erase t) = none →
         bounded_count ss cs c (erase t) = none := by
       intro t ht
-      rw [CountsSame.bounded_count_eq] at ht ⊢
-      unfold CountsSame.boundedCount at ht ⊢
+      rw [bounded_count_eq] at ht ⊢
+      unfold boundedCount at ht ⊢
       cases hd : keyDepth ss cs (sortDepths ss cs) (erase t) with
       | none => rfl
       | some d =>
@@ -420,12 +470,34 @@ variable {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
 
 private theorem base_prim_of_ahasS {t : Ty} {v : Value} (ht : ValueCount.primTy t = true)
     (h : AHasS O P (fieldShapesA P) Rep (shapeTA t) v) : prim_has_type v t = true := by
-  cases t <;> simp only [ValueCount.primTy, Bool.false_eq_true] at ht
-  all_goals
-    simp only [shapeTA] at h
-    cases h with
+  cases t with
+  | BooleanType =>
+    simp only [shapeTA] at h; cases h with
+    | base hk _ => cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk; rfl
+  | UnitType =>
+    simp only [shapeTA] at h; cases h with
+    | base hk _ => cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk; rfl
+  | CharType =>
+    simp only [shapeTA] at h; cases h with
     | base hk hr =>
-      cases v <;> simp_all [baseKind, prim_has_type, inRangeAll]
+      cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk
+      simpa [prim_has_type, inRangeAll] using hr
+  | RoundingModeType =>
+    simp only [shapeTA] at h; cases h with
+    | base hk _ => cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at hk; rfl
+  | BVType s w =>
+    simp only [shapeTA] at h; cases h with
+    | base hk hr =>
+      cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq, Kind.bv.injEq] at hk
+      obtain ⟨rfl, rfl⟩ := hk
+      simpa [prim_has_type, inRangeAll] using hr
+  | FPType e s =>
+    simp only [shapeTA] at h; cases h with
+    | base hk hr =>
+      cases v <;> simp only [baseKind, reduceCtorEq, Option.some.injEq, Kind.fp.injEq] at hk
+      obtain ⟨rfl, rfl⟩ := hk
+      simpa [prim_has_type, inRangeAll] using hr
+  | _ => simp [ValueCount.primTy] at ht
 
 /-- Every value of `AHasS O P (fieldShapesA P) Rep (shapeTA (erase t))` is `ValueCount.Typed` at
 `erase t` whenever `P` counts `erase t` (`bounded_count ss cs 1 (erase t) = some m`).
@@ -440,14 +512,10 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
   | 0, _, _, _, hs, _, _, _ => absurd hs (Nat.not_lt_zero _)
   | N + 1, t, v, m, hs, he, hb, ha => by
     cases t with
-    | BooleanType | UnitType | CharType | RoundingModeType | BVType _ _ | FPType _ _ =>
+    | BooleanType | UnitType | CharType | RoundingModeType =>
       exact .prim rfl (base_prim_of_ahasS rfl ha)
-    | IntegerType | RealType | StringType | TypeParameter _ | PropType
-    | BagType _ | FunctionType _ _ | PiType _ _ | RefinementType _ _ _ | SigmaType _ _ =>
-      cases t <;> try (simp [erase] at he; done)
-      all_goals
-        rw [CountsSame.bounded_count_eq] at hb
-        simp [CountsSame.boundedCount, keyDepth, count_upto] at hb
+    | BVType _ _ => exact .prim rfl (base_prim_of_ahasS rfl ha)
+    | FPType _ _ => exact .prim rfl (base_prim_of_ahasS rfl ha)
     | TupleType ts =>
       simp only [shapeTA] at ha
       cases ha with
@@ -525,7 +593,8 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
               (typed_of_ahasS_shapeTA N
                 (Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ hs)) hpair.2 hbw hd)
     | ADTType s tps =>
-      simp only [shapeTA] at ha
+      have htps : erase_all tps = tps := by simpa only [erase, Ty.ADTType.injEq] using he
+      simp only [shapeTA, htps] at ha
       cases ha with
       | @quot _ c f _ x hcs heq _ =>
         cases P with
@@ -594,8 +663,8 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
                           (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) ⟨mas, ha2⟩)
             have hpd : ∃ mv, CountsSame.boundedProduct ss cs 1
                 (erase_all (subst_types (zip_params tparams tps) (param_types fields))) = some mv := by
-              rw [CountsSame.bounded_count_eq] at hb
-              unfold CountsSame.boundedCount at hb
+              rw [bounded_count_eq] at hb
+              unfold boundedCount at hb
               cases hd : keyDepth ss cs (sortDepths ss cs) (.ADTType s tps) with
               | none => rw [hd] at hb; cases hb
               | some d =>
@@ -603,17 +672,20 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
                 rw [count_upto, hls] at hb
                 have hmem := (ValueCount.lookup_ctor_name' hlc).2
                 obtain ⟨mv, hmv⟩ := ValueCount.count_ctors_fields hb hmem
-                have hno : CountsSame.noCount ss cs s = false := by
-                  cases hn : CountsSame.noCount ss cs s with
+                have hno : noCount ss cs s = false := by
+                  cases hn : noCount ss cs s with
                   | false => rfl
                   | true => simp [keyDepth, hn] at hd
-                have hxmem : Constructor.Constructor c' s fields ∈ CountsSame.sortCtors cs s := by
-                  simp [CountsSame.sortCtors, hmem]
+                have hxmem : Constructor.Constructor c' s fields ∈ sortCtors cs s := by
+                  simp [sortCtors, ctorSortId, hmem]
                 obtain ⟨_, e, he, hle⟩ := CountsSame.countBisim_field_depth (tparams := tparams) hno hd hxmem
-                simp only [keyDepth, CountsSame.ctorTypes] at he
+                simp only [keyDepth, ctorTypes] at he
                 exact ⟨mv, by rw [← CountsSame.count_product_eq_boundedProduct he (by omega)]; exact hmv⟩
             exact .adt hlc hls (hfields (erase_all_erase_all _) hvs hl
               (fun y hy => Nat.lt_of_lt_of_le (size_adt hy) (Nat.le_of_lt_succ hs)) hpd)
+    | _ =>
+      rw [bounded_count_eq] at hb
+      simp [boundedCount, keyDepth, count_upto] at hb
 termination_by N
 
 /-- All-types `Bound` theorem for `AHasS`: in any program whose sorts are inhabited, **every**
@@ -624,10 +696,10 @@ theorem bound_ahasS (hO : O.Sound)
     (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P)) (kt : Ty) :
     Bound (AHasS O P (fieldShapesA P) Rep (shapeTA (erase kt))) (eqB O P) (progKeyN P kt) := by
   have hN := countIs_progKeyN hO hS kt
-  cases hp : progKeyN P kt with
-  | none => intro n hn; rw [hn] at hp; cases hp
+  generalize progKeyN P kt = N at hN ⊢
+  cases N with
+  | none => intro n hn; cases hn
   | some n =>
-    rw [hp] at hN
     refine bound_of_countIs_typed hO hS hN fun v hv => ?_
     cases P with | Program fs cs ss is fe ft =>
     have hb := hN 1 (by omega) rfl
@@ -655,10 +727,11 @@ theorem shapeWF_shapeTA : ∀ t : Ty, ShapeWF (shapeTA t)
   | .TupleType ts => by
     simp only [shapeTA, ShapeWF, shapeAA_map]
     intro s hs; obtain ⟨u, _, rfl⟩ := List.mem_map.1 hs; exact shapeWF_shapeTA u
-  | .SetType u => shapeWF_shapeTA u
-  | .BagType u => shapeWF_shapeTA u
-  | .MapType u w => ⟨(shapeTA_erase u).symm, shapeWF_shapeTA u, shapeWF_shapeTA w⟩
-  | .RefinementType _ u _ => shapeWF_shapeTA u
+  | .SetType u => by simp only [shapeTA, ShapeWF]; exact shapeWF_shapeTA u
+  | .BagType u => by simp only [shapeTA, ShapeWF]; exact shapeWF_shapeTA u
+  | .MapType u w => by
+    simp only [shapeTA, ShapeWF]; exact ⟨(shapeTA_erase u).symm, shapeWF_shapeTA u, shapeWF_shapeTA w⟩
+  | .RefinementType _ u _ => by simp only [shapeTA]; exact shapeWF_shapeTA u
   | .SigmaType ps u => by
     simp only [shapeTA, ShapeWF]
     intro s hs
@@ -674,8 +747,141 @@ theorem shapeWF_shapeTA : ∀ t : Ty, ShapeWF (shapeTA t)
           · exact ih hp
     · simp only [List.mem_singleton] at hu; subst hu; exact shapeWF_shapeTA u
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
-  | .ADTType _ _ | .FunctionType _ _ | .PiType _ _ | .PropType => trivial
+  | .RoundingModeType | .PropType => by simp [shapeTA, ShapeWF]
+  | .BVType _ _ => by simp [shapeTA, ShapeWF]
+  | .FPType _ _ => by simp [shapeTA, ShapeWF]
+  | .TypeParameter _ => by simp [shapeTA, ShapeWF]
+  | .ADTType _ _ => by simp [shapeTA, ShapeWF]
+  | .FunctionType _ _ => by simp [shapeTA, ShapeWF]
+  | .PiType _ _ => by simp [shapeTA, ShapeWF]
+
+private theorem ev_values_eqA {N : Nat}
+    (ih : ∀ T' x y z, ShapeWF T' → sizeOf x < N → sizeOf y < N → sizeOf z < N →
+      AHasS O P (fieldShapesA P) Rep T' x → AHasS O P (fieldShapesA P) Rep T' y →
+      AHasS O P (fieldShapesA P) Rep T' z → Tri O P x y z)
+    (hR : O.SoundRest) :
+    ∀ {as bs : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
+      as.length = ts.length → bs.length = ts.length →
+      (∀ p ∈ as.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ p ∈ bs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ x ∈ as, sizeOf x < N) → (∀ x ∈ bs, sizeOf x < N) →
+      Ev (fun m => O.values_eq P m as bs) (listEqB (eqB O P) as bs)
+  | [], [], _, _, _, _, _, _, _, _ => ev_const fun m => by simp [listEqB, hR.values_eq]
+  | [], _ :: _, [], _, ha, hb, _, _, _, _ => by cases ha; cases hb
+  | [], _ :: _, _ :: _, _, ha, hb, _, _, _, _ => by cases ha; cases hb
+  | _ :: _, _, [], _, ha, _, _, _, _, _ => by cases ha
+  | _ :: _, [], _ :: _, _, _, hb, _, _, _, _ => by cases hb
+  | a :: as, b :: bs, t :: ts, hwt, ha, hb, has, hbs, sa, sb => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at ha hb
+    have h0 := (ih t a b a (hwt t List.mem_cons_self) (sa a List.mem_cons_self)
+      (sb b List.mem_cons_self) (sa a List.mem_cons_self) (has (a, t) List.mem_cons_self)
+      (hbs (b, t) List.mem_cons_self) (has (a, t) List.mem_cons_self)).veq
+    have hr := ev_values_eqA ih hR (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) ha hb
+      (fun p hp => has p (List.mem_cons_of_mem _ hp))
+      (fun p hp => hbs p (List.mem_cons_of_mem _ hp))
+      (fun x hx => sa x (List.mem_cons_of_mem _ hx))
+      (fun x hx => sb x (List.mem_cons_of_mem _ hx))
+    obtain ⟨M, hM⟩ := h0.and hr
+    refine ⟨M, fun m hm => ?_⟩
+    obtain ⟨e1, e2⟩ := hM m hm
+    dsimp only at e1 e2 ⊢
+    rw [hR.values_eq]
+    have hdef : listEqB (eqB O P) (a :: as) (b :: bs) = (eqB O P a b && listEqB (eqB O P) as bs) := rfl
+    rw [hdef, e1]
+    cases eqB O P a b <;> simp [e2]
+
+private theorem listEqB_reflA {N : Nat}
+    (ih : ∀ T' x y z, ShapeWF T' → sizeOf x < N → sizeOf y < N → sizeOf z < N →
+      AHasS O P (fieldShapesA P) Rep T' x → AHasS O P (fieldShapesA P) Rep T' y →
+      AHasS O P (fieldShapesA P) Rep T' z → Tri O P x y z) :
+    ∀ {us : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
+      us.length = ts.length →
+      (∀ p ∈ us.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ x ∈ us, sizeOf x < N) → listEqB (eqB O P) us us = true
+  | [], _, _, _, _, _ => rfl
+  | _ :: _, [], _, hu, _, _ => by cases hu
+  | a :: as, t :: ts, hwt, hu, hus, su => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hu
+    have hdef : listEqB (eqB O P) (a :: as) (a :: as) = (eqB O P a a && listEqB (eqB O P) as as) := rfl
+    rw [hdef, Bool.and_eq_true]
+    exact ⟨(ih t a a a (hwt t List.mem_cons_self) (su a List.mem_cons_self)
+      (su a List.mem_cons_self) (su a List.mem_cons_self) (hus (a, t) List.mem_cons_self)
+      (hus (a, t) List.mem_cons_self) (hus (a, t) List.mem_cons_self)).refl,
+      listEqB_reflA ih (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) hu
+        (fun p hp => hus p (List.mem_cons_of_mem _ hp))
+        (fun x hx => su x (List.mem_cons_of_mem _ hx))⟩
+
+private theorem listEqB_symmA {N : Nat}
+    (ih : ∀ T' x y z, ShapeWF T' → sizeOf x < N → sizeOf y < N → sizeOf z < N →
+      AHasS O P (fieldShapesA P) Rep T' x → AHasS O P (fieldShapesA P) Rep T' y →
+      AHasS O P (fieldShapesA P) Rep T' z → Tri O P x y z) :
+    ∀ {us vs : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
+      us.length = ts.length → vs.length = ts.length →
+      (∀ p ∈ us.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ p ∈ vs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) →
+      listEqB (eqB O P) us vs = listEqB (eqB O P) vs us
+  | [], [], _, _, _, _, _, _, _, _ => rfl
+  | [], _ :: _, [], _, hu, hv, _, _, _, _ => by cases hu; cases hv
+  | [], _ :: _, _ :: _, _, hu, hv, _, _, _, _ => by cases hu; cases hv
+  | _ :: _, _, [], _, hu, _, _, _, _, _ => by cases hu
+  | _ :: _, [], _ :: _, _, _, hv, _, _, _, _ => by cases hv
+  | a :: as, b :: bs, t :: ts, hwt, hu, hv, hus, hvs, su, sv => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hu hv
+    have d1 : listEqB (eqB O P) (a :: as) (b :: bs) = (eqB O P a b && listEqB (eqB O P) as bs) := rfl
+    have d2 : listEqB (eqB O P) (b :: bs) (a :: as) = (eqB O P b a && listEqB (eqB O P) bs as) := rfl
+    have tri := ih t a b a (hwt t List.mem_cons_self) (su a List.mem_cons_self)
+      (sv b List.mem_cons_self) (su a List.mem_cons_self) (hus (a, t) List.mem_cons_self)
+      (hvs (b, t) List.mem_cons_self) (hus (a, t) List.mem_cons_self)
+    rw [d1, d2, (eqB_of_veq (tri.2.2.1 _ tri.veq)).symm,
+      listEqB_symmA ih (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) hu hv
+        (fun p hp => hus p (List.mem_cons_of_mem _ hp))
+        (fun p hp => hvs p (List.mem_cons_of_mem _ hp))
+        (fun x hx => su x (List.mem_cons_of_mem _ hx))
+        (fun x hx => sv x (List.mem_cons_of_mem _ hx))]
+
+private theorem listEqB_euclA {N : Nat}
+    (ih : ∀ T' x y z, ShapeWF T' → sizeOf x < N → sizeOf y < N → sizeOf z < N →
+      AHasS O P (fieldShapesA P) Rep T' x → AHasS O P (fieldShapesA P) Rep T' y →
+      AHasS O P (fieldShapesA P) Rep T' z → Tri O P x y z) :
+    ∀ {us vs ws : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
+      us.length = ts.length → vs.length = ts.length → ws.length = ts.length →
+      (∀ p ∈ us.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ p ∈ vs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ p ∈ ws.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
+      (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) → (∀ x ∈ ws, sizeOf x < N) →
+      listEqB (eqB O P) us vs = true →
+      listEqB (eqB O P) us ws = listEqB (eqB O P) vs ws
+  | [], [], [], _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | [], [], _ :: _, [], _, _, hw, _, _, _, _, _, _, _ => by cases hw
+  | [], [], _ :: _, _ :: _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
+  | [], _ :: _, _, [], _, hv, _, _, _, _, _, _, _, _ => by cases hv
+  | [], _ :: _, _, _ :: _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
+  | _ :: _, _, _, [], hu, _, _, _, _, _, _, _, _, _ => by cases hu
+  | _ :: _, [], _, _ :: _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
+  | _ :: _, _ :: _, [], _ :: _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
+  | a :: as, b :: bs, c :: cs, t :: ts, hwt, hu, hv, hw, hus, hvs, hws, su, sv, sw, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hu hv hw
+    have d1 : listEqB (eqB O P) (a :: as) (b :: bs) = (eqB O P a b && listEqB (eqB O P) as bs) := rfl
+    have d2 : listEqB (eqB O P) (a :: as) (c :: cs) = (eqB O P a c && listEqB (eqB O P) as cs) := rfl
+    have d3 : listEqB (eqB O P) (b :: bs) (c :: cs) = (eqB O P b c && listEqB (eqB O P) bs cs) := rfl
+    rw [d1, Bool.and_eq_true] at h
+    have tri := ih t a b c (hwt t List.mem_cons_self) (su a List.mem_cons_self)
+      (sv b List.mem_cons_self) (sw c List.mem_cons_self) (hus (a, t) List.mem_cons_self)
+      (hvs (b, t) List.mem_cons_self) (hws (c, t) List.mem_cons_self)
+    have hab : Veq O P a b true := by have := tri.veq; rwa [h.1] at this
+    have hac : Veq O P a c (eqB O P a c) :=
+      (ih t a c a (hwt t List.mem_cons_self) (su a List.mem_cons_self)
+        (sw c List.mem_cons_self) (su a List.mem_cons_self) (hus (a, t) List.mem_cons_self)
+        (hws (c, t) List.mem_cons_self) (hus (a, t) List.mem_cons_self)).veq
+    rw [d2, d3, (eqB_of_veq (tri.2.2.2 hab _ hac)).symm,
+      listEqB_euclA ih (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) hu hv hw
+        (fun p hp => hus p (List.mem_cons_of_mem _ hp))
+        (fun p hp => hvs p (List.mem_cons_of_mem _ hp))
+        (fun p hp => hws p (List.mem_cons_of_mem _ hp))
+        (fun x hx => su x (List.mem_cons_of_mem _ hx))
+        (fun x hx => sv x (List.mem_cons_of_mem _ hx))
+        (fun x hx => sw x (List.mem_cons_of_mem _ hx)) h.2]
 
 /-- Under `Laws` and `SortsInhabited`, `Tri` holds on all triples of `AHasS` values of any
 `AShape` whose constructor fields are `fieldShapesA P`. -/
@@ -699,8 +905,8 @@ theorem tri_belowA (hO : O.Sound) (hL : Laws O P Rep)
       cases hc with | base hk'' =>
       exact tri_base hO.toSoundRest hk hk' hk''
     | @tuple ss xs hx hxs =>
-      cases hb with | tuple hy hys =>
-      cases hc with | tuple hz hzs =>
+      cases hb with | @tuple _ ys hy hys =>
+      cases hc with | @tuple _ zs hz hzs =>
       have hR := hO.toSoundRest
       have v : ∀ {us vs : List Value}, us.length = ss.length → vs.length = ss.length →
           (∀ p ∈ us.zip ss, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
@@ -708,141 +914,18 @@ theorem tri_belowA (hO : O.Sound) (hL : Laws O P Rep)
           (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) →
           Veq O P (.TupleV us) (.TupleV vs) (listEqB (eqB O P) us vs) := by
         intro us vs hu hv hus hvs su sv
-        have go : ∀ {as bs : List Value} {ts : List AShape},
-            (∀ t ∈ ts, ShapeWF t) → as.length = ts.length → bs.length = ts.length →
-            (∀ p ∈ as.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-            (∀ p ∈ bs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-            (∀ x ∈ as, sizeOf x < N) → (∀ x ∈ bs, sizeOf x < N) →
-            Ev (fun m => O.values_eq P m as bs) (listEqB (eqB O P) as bs) := by
-          intro as bs ts hwt ha' hb' has hbs sa' sb'
-          induction as generalizing bs ts with
-          | nil =>
-            cases bs with
-            | nil => exact ev_const fun m => by simp [listEqB, hR.values_eq]
-            | cons _ _ => cases ts <;> simp at ha' hb'
-          | cons u as ih' =>
-            cases ts with
-            | nil => simp at ha'
-            | cons t ts =>
-              cases bs with
-              | nil => simp at hb'
-              | cons w bs =>
-                simp only [List.length_cons, Nat.add_right_cancel_iff] at ha' hb'
-                have h0 := (ihAll t u w u (hwt t List.mem_cons_self)
-                  (sa' u List.mem_cons_self) (sb' w List.mem_cons_self)
-                  (sa' u List.mem_cons_self) (has (u, t) List.mem_cons_self)
-                  (hbs (w, t) List.mem_cons_self) (has (u, t) List.mem_cons_self)).veq
-                have hr := ih' (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) ha' hb'
-                  (fun p hp => has p (List.mem_cons_of_mem _ hp))
-                  (fun p hp => hbs p (List.mem_cons_of_mem _ hp))
-                  (fun x hx => sa' x (List.mem_cons_of_mem _ hx))
-                  (fun x hx => sb' x (List.mem_cons_of_mem _ hx))
-                obtain ⟨M, hM⟩ := h0.and hr
-                refine ⟨M, fun m hm => ?_⟩
-                obtain ⟨e1, e2⟩ := hM m hm
-                dsimp only at e1 e2 ⊢
-                rw [hR.values_eq, listEqB]; simp only [e1]
-                cases eqB O P u w <;> simp [e2, listEqB]
-        obtain ⟨M, hM⟩ := go hwf hu hv hus hvs su sv
+        obtain ⟨M, hM⟩ := ev_values_eqA ihAll hR hwf hu hv hus hvs su sv
         exact ⟨M, fun m hm => by dsimp only; rw [ve_tuple hR]; exact hM m hm⟩
       have sx : ∀ x ∈ xs, sizeOf x < N := fun _ m => Nat.lt_of_lt_of_le (size_tuple m) (Nat.le_of_lt_succ sa)
       have sy : ∀ x ∈ ys, sizeOf x < N := fun _ m => Nat.lt_of_lt_of_le (size_tuple m) (Nat.le_of_lt_succ sb)
       have sz : ∀ x ∈ zs, sizeOf x < N := fun _ m => Nat.lt_of_lt_of_le (size_tuple m) (Nat.le_of_lt_succ sc)
-      have hrefl : ∀ {us : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
-          us.length = ts.length → (∀ p ∈ us.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-          (∀ x ∈ us, sizeOf x < N) → listEqB (eqB O P) us us = true := by
-        intro us ts hwt hu hus su
-        induction us generalizing ts with
-        | nil => rfl
-        | cons u us ih' =>
-          cases ts with
-          | nil => simp at hu
-          | cons t ts =>
-            simp only [List.length_cons, Nat.add_right_cancel_iff] at hu
-            simp only [listEqB, List.zip_cons_cons, List.all_cons, Bool.and_eq_true]
-            exact ⟨(ihAll t u u u (hwt t List.mem_cons_self) (su u List.mem_cons_self)
-              (su u List.mem_cons_self) (su u List.mem_cons_self)
-              (hus (u, t) List.mem_cons_self) (hus (u, t) List.mem_cons_self)
-              (hus (u, t) List.mem_cons_self)).refl,
-              ih' (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) hu
-                (fun p hp => hus p (List.mem_cons_of_mem _ hp))
-                (fun x hx => su x (List.mem_cons_of_mem _ hx))⟩
-      have hsymm : ∀ {us vs : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
-          us.length = ts.length → vs.length = ts.length →
-          (∀ p ∈ us.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-          (∀ p ∈ vs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-          (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) →
-          listEqB (eqB O P) us vs = listEqB (eqB O P) vs us := by
-        intro us vs ts hwt hu hv hus hvs su sv
-        induction us generalizing vs ts with
-        | nil => cases vs with | nil => rfl | cons _ _ => cases ts <;> simp at hu hv
-        | cons u us ih' =>
-          cases ts with
-          | nil => simp at hu
-          | cons t ts =>
-            cases vs with
-            | nil => simp at hv
-            | cons w vs =>
-              simp only [List.length_cons, Nat.add_right_cancel_iff] at hu hv
-              simp only [listEqB, List.zip_cons_cons, List.all_cons]
-              have tri := ihAll t u w u (hwt t List.mem_cons_self) (su u List.mem_cons_self)
-                (sv w List.mem_cons_self) (su u List.mem_cons_self)
-                (hus (u, t) List.mem_cons_self) (hvs (w, t) List.mem_cons_self)
-                (hus (u, t) List.mem_cons_self)
-              rw [(eqB_of_veq (tri.2.2.1 _ tri.veq)).symm,
-                ih' (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) hu hv
-                  (fun p hp => hus p (List.mem_cons_of_mem _ hp))
-                  (fun p hp => hvs p (List.mem_cons_of_mem _ hp))
-                  (fun x hx => su x (List.mem_cons_of_mem _ hx))
-                  (fun x hx => sv x (List.mem_cons_of_mem _ hx))]
-      have heucl : ∀ {us vs ws : List Value} {ts : List AShape}, (∀ t ∈ ts, ShapeWF t) →
-          us.length = ts.length → vs.length = ts.length → ws.length = ts.length →
-          (∀ p ∈ us.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-          (∀ p ∈ vs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-          (∀ p ∈ ws.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-          (∀ x ∈ us, sizeOf x < N) → (∀ x ∈ vs, sizeOf x < N) → (∀ x ∈ ws, sizeOf x < N) →
-          listEqB (eqB O P) us vs = true →
-          listEqB (eqB O P) us ws = listEqB (eqB O P) vs ws := by
-        intro us vs ws ts hwt hu hv hw hus hvs hws su sv sw h
-        induction us generalizing vs ws ts with
-        | nil => cases vs <;> cases ws <;> cases ts <;> simp_all [listEqB]
-        | cons u us ih' =>
-          cases ts with
-          | nil => simp at hu
-          | cons t ts =>
-            cases vs with
-            | nil => simp at hv
-            | cons w vs =>
-              cases ws with
-              | nil => simp at hw
-              | cons q ws =>
-                simp only [List.length_cons, Nat.add_right_cancel_iff] at hu hv hw
-                simp only [listEqB, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h ⊢
-                have tri := ihAll t u w q (hwt t List.mem_cons_self) (su u List.mem_cons_self)
-                  (sv w List.mem_cons_self) (sw q List.mem_cons_self)
-                  (hus (u, t) List.mem_cons_self) (hvs (w, t) List.mem_cons_self)
-                  (hws (q, t) List.mem_cons_self)
-                have huw : Veq O P u w true := by have := tri.veq; rwa [h.1] at this
-                have huq : Veq O P u q (eqB O P u q) :=
-                  (ihAll t u q u (hwt t List.mem_cons_self) (su u List.mem_cons_self)
-                    (sw q List.mem_cons_self) (su u List.mem_cons_self)
-                    (hus (u, t) List.mem_cons_self) (hws (q, t) List.mem_cons_self)
-                    (hus (u, t) List.mem_cons_self)).veq
-                rw [(eqB_of_veq (tri.2.2.2 _ huw huq)).symm,
-                  ih' (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) hu hv hw
-                    (fun p hp => hus p (List.mem_cons_of_mem _ hp))
-                    (fun p hp => hvs p (List.mem_cons_of_mem _ hp))
-                    (fun p hp => hws p (List.mem_cons_of_mem _ hp))
-                    (fun x hx => su x (List.mem_cons_of_mem _ hx))
-                    (fun x hx => sv x (List.mem_cons_of_mem _ hx))
-                    (fun x hx => sw x (List.mem_cons_of_mem _ hx)) h.2]
       exact tri_of (v hx hy hxs hys sx sy) (v hx hx hxs hxs sx sx) (v hy hx hys hxs sy sx)
         (v hx hz hxs hzs sx sz) (v hy hz hys hzs sy sz)
-        (hrefl hwf hx hxs sx) (hsymm hwf hx hy hxs hys sx sy)
-        (heucl hwf hx hy hz hxs hys hzs sx sy sz)
+        (listEqB_reflA ihAll hwf hx hxs sx) (listEqB_symmA ihAll hwf hx hy hxs hys sx sy)
+        (listEqB_euclA ihAll hwf hx hy hz hxs hys hzs sx sy sz)
     | @set S _ xs hxs =>
-      cases hb with | set hys =>
-      cases hc with | set hzs =>
+      cases hb with | @set _ _ ys hys =>
+      cases hc with | @set _ _ zs hzs =>
       let C := fun x => AHasS O P (fieldShapesA P) Rep S x ∧ sizeOf x < N
       have hE : EquivOn C (eqB O P) :=
         equivOn_of fun x y z hx hy hz => ihAll S x y z hwf hx.2 hy.2 hz.2 hx.1 hy.1 hz.1
@@ -858,8 +941,8 @@ theorem tri_belowA (hO : O.Sound) (hL : Laws O P Rep)
       exact tri_of (v cx cy) (v cx cx) (v cy cx) (v cx cz) (v cy cz) (setEqB_refl hE cx)
         (setEqB_symm _ _) (setEqB_eucl hE cx cy cz)
     | @bag S _ xs hxs dx =>
-      cases hb with | bag hys dy =>
-      cases hc with | bag hzs dz =>
+      cases hb with | @bag _ _ ys hys dy =>
+      cases hc with | @bag _ _ zs hzs dz =>
       let C := fun x => AHasS O P (fieldShapesA P) Rep S x ∧ sizeOf x < N
       have hE : EquivOn C (eqB O P) :=
         equivOn_of fun x y z hx hy hz => ihAll S x y z hwf hx.2 hy.2 hz.2 hx.1 hy.1 hz.1
@@ -954,93 +1037,19 @@ theorem tri_belowA (hO : O.Sound) (hL : Laws O P Rep)
         by_cases hd : d1 = d2
         · subst hd
           rw [hf1'] at hf2'; cases hf2'
-          have hwt := wfF hf1'
-          have go : ∀ {as bs : List Value} {ts : List AShape},
-              (∀ t ∈ ts, ShapeWF t) → as.length = ts.length → bs.length = ts.length →
-              (∀ p ∈ as.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-              (∀ p ∈ bs.zip ts, AHasS O P (fieldShapesA P) Rep p.2 p.1) →
-              (∀ x ∈ as, sizeOf x < N) → (∀ x ∈ bs, sizeOf x < N) →
-              Ev (fun m => O.values_eq P m as bs) (listEqB (eqB O P) as bs) := by
-            intro as bs ts hwt' ha' hb' has hbs sa' sb'
-            induction as generalizing bs ts with
-            | nil =>
-              cases bs with
-              | nil => exact ev_const fun m => by simp [listEqB, hR.values_eq]
-              | cons _ _ => cases ts <;> simp at ha' hb'
-            | cons u as ih' =>
-              cases ts with
-              | nil => simp at ha'
-              | cons t ts =>
-                cases bs with
-                | nil => simp at hb'
-                | cons w bs =>
-                  simp only [List.length_cons, Nat.add_right_cancel_iff] at ha' hb'
-                  have h0 := (ihAll t u w u (hwt' t List.mem_cons_self)
-                    (sa' u List.mem_cons_self) (sb' w List.mem_cons_self)
-                    (sa' u List.mem_cons_self) (has (u, t) List.mem_cons_self)
-                    (hbs (w, t) List.mem_cons_self) (has (u, t) List.mem_cons_self)).veq
-                  have hr := ih' (fun x hx => hwt' x (List.mem_cons_of_mem _ hx)) ha' hb'
-                    (fun p hp => has p (List.mem_cons_of_mem _ hp))
-                    (fun p hp => hbs p (List.mem_cons_of_mem _ hp))
-                    (fun x hx => sa' x (List.mem_cons_of_mem _ hx))
-                    (fun x hx => sb' x (List.mem_cons_of_mem _ hx))
-                  obtain ⟨M, hM⟩ := h0.and hr
-                  refine ⟨M, fun m hm => ?_⟩
-                  obtain ⟨e1, e2⟩ := hM m hm
-                  dsimp only at e1 e2 ⊢
-                  rw [hR.values_eq, listEqB]; simp only [e1]
-                  cases eqB O P u w <;> simp [e2, listEqB]
-          obtain ⟨M, hM⟩ := go hwt hu hv hus hvs su sv
+          obtain ⟨M, hM⟩ := ev_values_eqA ihAll hR (wfF hf1') hu hv hus hvs su sv
           exact ⟨M, fun m hm => by dsimp only; simp only [ve_adt_none hR he, ite_true]; exact hM m hm⟩
         · exact ev_const fun m => by simp only [ve_adt_none hR he, hd, ite_false]
       have sx : ∀ x ∈ xs, sizeOf x < N := fun _ m => Nat.lt_of_lt_of_le (size_adt m) (Nat.le_of_lt_succ sa)
       have sy : ∀ x ∈ ys, sizeOf x < N := fun _ m => Nat.lt_of_lt_of_le (size_adt m) (Nat.le_of_lt_succ sb)
       have sz : ∀ x ∈ zs, sizeOf x < N := fun _ m => Nat.lt_of_lt_of_le (size_adt m) (Nat.le_of_lt_succ sc)
-      have hrefl : listEqB (eqB O P) xs xs = true := by
-        have hwt := wfF hf1
-        induction xs generalizing ss1 with
-        | nil => rfl
-        | cons u us ih' =>
-          cases ss1 with
-          | nil => simp at hx
-          | cons t ts =>
-            simp only [List.length_cons, Nat.add_right_cancel_iff] at hx
-            simp only [listEqB, List.zip_cons_cons, List.all_cons, Bool.and_eq_true]
-            exact ⟨(ihAll t u u u (hwt t List.mem_cons_self) (sx u List.mem_cons_self)
-              (sx u List.mem_cons_self) (sx u List.mem_cons_self)
-              (hxs (u, t) List.mem_cons_self) (hxs (u, t) List.mem_cons_self)
-              (hxs (u, t) List.mem_cons_self)).refl,
-              ih' (fun p hp => hxs p (List.mem_cons_of_mem _ hp))
-                (fun x hx => sx x (List.mem_cons_of_mem _ hx)) hx
-                (fun x hx => hwt x (List.mem_cons_of_mem _ hx))⟩
       refine tri_of (v he1 hf1 hf2 hx hy hxs hys sx sy) (v he1 hf1 hf1 hx hx hxs hxs sx sx)
         (v he2 hf2 hf1 hy hx hys hxs sy sx) (v he1 hf1 hf3 hx hz hxs hzs sx sz)
-        (v he2 hf2 hf3 hy hz hys hzs sy sz) (by simp [hrefl]) ?_ ?_
+        (v he2 hf2 hf3 hy hz hys hzs sy sz)
+        (by simp [listEqB_reflA ihAll (wfF hf1) hx hxs sx]) ?_ ?_
       · by_cases hd : c1 = c2
         · subst hd; rw [hf1] at hf2; cases hf2
-          simp only [ite_true]
-          have hwt := wfF hf1
-          induction xs generalizing ys ss1 with
-          | nil => cases ys with | nil => rfl | cons _ _ => cases ss1 <;> simp at hx hy
-          | cons u us ih' =>
-            cases ss1 with
-            | nil => simp at hx
-            | cons t ts =>
-              cases ys with
-              | nil => simp at hy
-              | cons w ws =>
-                simp only [List.length_cons, Nat.add_right_cancel_iff] at hx hy
-                simp only [listEqB, List.zip_cons_cons, List.all_cons]
-                have tri := ihAll t u w u (hwt t List.mem_cons_self) (sx u List.mem_cons_self)
-                  (sy w List.mem_cons_self) (sx u List.mem_cons_self)
-                  (hxs (u, t) List.mem_cons_self) (hys (w, t) List.mem_cons_self)
-                  (hxs (u, t) List.mem_cons_self)
-                rw [(eqB_of_veq (tri.2.2.1 _ tri.veq)).symm,
-                  ih' (fun p hp => hxs p (List.mem_cons_of_mem _ hp))
-                    (fun x hx => sx x (List.mem_cons_of_mem _ hx)) hx
-                    (fun p hp => hys p (List.mem_cons_of_mem _ hp))
-                    (fun x hx => sy x (List.mem_cons_of_mem _ hx)) hy
-                    (fun x hx => hwt x (List.mem_cons_of_mem _ hx))]
+          simp only [ite_true]; exact listEqB_symmA ihAll (wfF hf1) hx hy hxs hys sx sy
         · simp [hd, Ne.symm hd]
       · intro h
         by_cases hd : c1 = c2
@@ -1048,40 +1057,7 @@ theorem tri_belowA (hO : O.Sound) (hL : Laws O P Rep)
           simp only [ite_true] at h ⊢
           by_cases hd' : c1 = c3
           · subst hd'; rw [hf1] at hf3; cases hf3
-            simp only [ite_true]
-            have hwt := wfF hf1
-            induction xs generalizing ys zs ss1 with
-            | nil => cases ys <;> cases zs <;> cases ss1 <;> simp_all [listEqB]
-            | cons u us ih' =>
-              cases ss1 with
-              | nil => simp at hx
-              | cons t ts =>
-                cases ys with
-                | nil => simp at hy
-                | cons w ws =>
-                  cases zs with
-                  | nil => simp at hz
-                  | cons q qs =>
-                    simp only [List.length_cons, Nat.add_right_cancel_iff] at hx hy hz
-                    simp only [listEqB, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h ⊢
-                    have tri := ihAll t u w q (hwt t List.mem_cons_self) (sx u List.mem_cons_self)
-                      (sy w List.mem_cons_self) (sz q List.mem_cons_self)
-                      (hxs (u, t) List.mem_cons_self) (hys (w, t) List.mem_cons_self)
-                      (hzs (q, t) List.mem_cons_self)
-                    have huw : Veq O P u w true := by have := tri.veq; rwa [h.1] at this
-                    have huq : Veq O P u q (eqB O P u q) :=
-                      (ihAll t u q u (hwt t List.mem_cons_self) (sx u List.mem_cons_self)
-                        (sz q List.mem_cons_self) (sx u List.mem_cons_self)
-                        (hxs (u, t) List.mem_cons_self) (hzs (q, t) List.mem_cons_self)
-                        (hxs (u, t) List.mem_cons_self)).veq
-                    rw [(eqB_of_veq (tri.2.2.2 _ huw huq)).symm,
-                      ih' (fun p hp => hxs p (List.mem_cons_of_mem _ hp))
-                        (fun x hx => sx x (List.mem_cons_of_mem _ hx)) hx
-                        (fun p hp => hys p (List.mem_cons_of_mem _ hp))
-                        (fun x hx => sy x (List.mem_cons_of_mem _ hx)) hy
-                        (fun p hp => hzs p (List.mem_cons_of_mem _ hp))
-                        (fun x hx => sz x (List.mem_cons_of_mem _ hx)) hz
-                        (fun x hx => hwt x (List.mem_cons_of_mem _ hx)) h.2]
+            simp only [ite_true]; exact listEqB_euclA ihAll (wfF hf1) hx hy hz hxs hys hzs sx sy sz h
           · simp [hd']
         · simp [hd] at h
     | quot hs1 he1 hx =>
@@ -1129,7 +1105,7 @@ theorem veq_euclA (hO : O.Sound) (hL : Laws O P Rep)
     (ha : AHasS O P (fieldShapesA P) Rep T a) (hb : AHasS O P (fieldShapesA P) Rep T b)
     (hc : AHasS O P (fieldShapesA P) Rep T c)
     (h1 : Veq O P a b true) (h2 : Veq O P a c r) : Veq O P b c r :=
-  (tri_of_ahasS hO hL hS hwf ha hb hc).2.2.2 r h1 h2
+  (tri_of_ahasS hO hL hS hwf ha hb hc).2.2.2 h1 r h2
 
 theorem veq_transA (hO : O.Sound) (hL : Laws O P Rep)
     (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P))
@@ -1373,12 +1349,21 @@ inductive LowsA : Value → Value → Prop where
 
 variable {Ps RK K Q}
 
-theorem LowsA.quot_inv {c f : Id} {tps : List Ty} {x a' : Value} (h : LowsA Ps RK K Q (.ADTV c tps [x]) a')
-    (he : sort_equality Ps c = some f) : Q (.ADTV c tps [x]) a' := by
+theorem LowsA.quot_inv {a a' : Value} (h : LowsA Ps RK K Q a a') {c f : Id} {tps : List Ty}
+    {x : Value} (ha : a = .ADTV c tps [x]) (he : sort_equality Ps c = some f) : Q a a' := by
   cases h with
-  | base hk => simp [baseKind] at hk
-  | adt h0 => rw [he] at h0; cases h0
+  | base hk => subst ha; simp [baseKind] at hk
+  | adt h0 => injection ha with e; subst e; rw [he] at h0; cases h0
   | quot _ hq => exact hq
+  | _ => cases ha
+
+private theorem zip_shapeA {R : AShape → Value → Prop} {ps qs : List (Value × Value)}
+    {ss : List AShape} (h1 : (ps.map (·.1)).length = ss.length)
+    (h2 : (qs.map (·.1)).length = ss.length)
+    (hp : ∀ p ∈ (ps.map (·.1)).zip ss, R p.2 p.1) (hq : ∀ p ∈ (qs.map (·.1)).zip ss, R p.2 p.1) :
+    ∀ r ∈ ps.zip qs, ∃ S, R S r.1.1 ∧ R S r.2.1 := fun r hr =>
+  zip_common h1 h2 hp hq (r.1.1, r.2.1) (by
+    rw [List.zip_map]; exact List.mem_map.2 ⟨r, hr, rfl⟩)
 
 /-- `Q` keeps equality on `AHasS` quotient values. -/
 def KeepsEqA (O : Oracle) (Ps P : Program) (F : Id → List Ty → Option (List AShape))
@@ -1438,7 +1423,7 @@ theorem lowsA_veq_below {O : Oracle} {P : Program} {F : Id → List Ty → Optio
       | @tuple qs lq =>
       obtain ⟨r, h1, h2⟩ := agree_values (Ps := Ps) (P := P) hO (by simpa using hx.trans hy.symm)
         fun r hr => by
-          obtain ⟨S, s1, s2⟩ := zip_shape hx hy hxs hys r hr
+          obtain ⟨S, s1, s2⟩ := zip_shapeA hx hy hxs hys r hr
           have m := List.of_mem_zip (a := r.1) (b := r.2) hr
           exact ih S _ _ _ _ (Nat.lt_of_lt_of_le (size_tuple (mem_snd m.1)) (Nat.le_of_lt_succ sa))
             (Nat.lt_of_lt_of_le (size_tuple (mem_snd m.2)) (Nat.le_of_lt_succ sb)) s1 s2
@@ -1585,7 +1570,7 @@ theorem lowsA_veq_below {O : Oracle} {P : Program} {F : Id → List Ty → Optio
         rw [hf1] at hf2; cases hf2
         obtain ⟨r, h1, h2⟩ := agree_values (Ps := Ps) (P := P) hO (by simpa using hx.trans hy.symm)
           fun r hr => by
-            obtain ⟨S, s1, s2⟩ := zip_shape hx hy hxs hys r hr
+            obtain ⟨S, s1, s2⟩ := zip_shapeA hx hy hxs hys r hr
             have m := List.of_mem_zip (a := r.1) (b := r.2) hr
             exact ih S _ _ _ _ (Nat.lt_of_lt_of_le (size_adt (mem_snd m.1)) (Nat.le_of_lt_succ sa))
               (Nat.lt_of_lt_of_le (size_adt (mem_snd m.2)) (Nat.le_of_lt_succ sb)) s1 s2
@@ -1597,13 +1582,13 @@ theorem lowsA_veq_below {O : Oracle} {P : Program} {F : Id → List Ty → Optio
           ev_const fun m => by simp only [ve_adt_none hO (hne _), hcd', ite_false]⟩
     | @quot s c f tps x hs1 he1 hx =>
       have hA : AHasS O Ps F Rep (.adt s tps) (.ADTV c tps [x]) := .quot hs1 he1 hx
-      have qa := la.quot_inv he1
+      have qa := la.quot_inv rfl he1
       have hB := hb
       cases hb with
       | adt hs2 he2 _ _ _ =>
         have := (sort_equality_same hs1 hs2).trans he2; rw [he1] at this; cases this
       | @quot _ d g _ y hs2 he2 hy =>
-      exact hQ s tps _ _ _ _ sa sb hA hB qa (lb.quot_inv he2)
+      exact hQ s tps _ _ _ _ sa sb hA hB qa (lb.quot_inv rfl he2)
 
 /-- All-types lowering preserves comparison across **every** shape under `CountsSame.CountBisim`. -/
 theorem lowsA_veq {O : Oracle} {P : Program} {F : Id → List Ty → Option (List AShape)}
