@@ -3,6 +3,7 @@ module
 
 public import Inox.Instances
 public import Inox.LinArith
+public import Inox.TypeTab
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -175,6 +176,42 @@ def okFrom (T : Nodes) (k : Nat) : Bool :=
   (List.range' k (T.size - k)).all fun n => match T[n]? with
     | some nd => nodeOk (termAt T) (boolAt T) n nd
     | none => true
+
+/-- `nodeOk`, where `isB` says which terms are Booleans. -/
+def nodeOkW (isB : SmtTerm → Bool) (tm : Nat → SmtTerm) (bl : Nat → Bool) (n : Nat) (nd : Node) : Bool :=
+  match nd.term, nd.kind with
+  | t, .lit b => decided t == some b && (!nd.bool || isB t)
+  | .not x, .not a => decide (a < n) && (smtBEq.beq x (tm a) && (!nd.bool || bl a))
+  | .and x y, .and a b => decide (a < n) && decide (b < n) &&
+      (smtBEq.beq x (tm a) && smtBEq.beq y (tm b) && (!nd.bool || (bl a && bl b)))
+  | .or x y, .or a b => decide (a < n) && decide (b < n) &&
+      (smtBEq.beq x (tm a) && smtBEq.beq y (tm b) && (!nd.bool || (bl a && bl b)))
+  | .imp x y, .imp a b => decide (a < n) && decide (b < n) &&
+      (smtBEq.beq x (tm a) && smtBEq.beq y (tm b) && (!nd.bool || (bl a && bl b)))
+  | .eq x y, .iff a b => decide (a < n) && decide (b < n) &&
+      (smtBEq.beq x (tm a) && smtBEq.beq y (tm b) && (bl a && bl b))
+  | .ite c x y, .ite ci a b => decide (ci < n) && decide (a < n) && decide (b < n) &&
+      (smtBEq.beq c (tm ci) && smtBEq.beq x (tm a) && smtBEq.beq y (tm b) &&
+        (bl ci && bl a && bl b))
+  | t, .case ci a b => decide (ci < n) && decide (a < n) && decide (b < n) &&
+      (bl ci && bl a && bl b) && isB t &&
+      (smtBEq.beq (red [(tm ci, true)] t) (red [(tm ci, true)] (tm a)) &&
+        smtBEq.beq (red [(tm ci, false)] t) (red [(tm ci, false)] (tm b)))
+  | t, .atom => !nd.bool || isB t
+  | _, _ => false
+
+/-- `okFrom`, with the types that `m` has. -/
+def okWith (m : FastTerms.TyTab) (T : Nodes) (k : Nat) : Bool :=
+  (List.range' k (T.size - k)).all fun n => match T[n]? with
+    | some nd => nodeOkW (fun t => decide (m.typ t = SmtType.Bool)) (termAt T) (boolAt T) n nd
+    | none => true
+
+theorem okWith_eq (m : FastTerms.TyTab) (T : Nodes) (k : Nat) : okWith m T k = okFrom T k := by
+  have h : (fun t => decide (m.typ t = SmtType.Bool)) = fun t => decide (__smtx_typeof t = SmtType.Bool) :=
+    funext fun t => by rw [m.typ_smt]
+  unfold okWith okFrom
+  rw [h]
+  rfl
 
 theorem nodeOk_congr {tm tm' : Nat → SmtTerm} {bl bl' : Nat → Bool} {n : Nat}
     (htm : ∀ a, a < n → tm a = tm' a) (hbl : ∀ a, a < n → bl a = bl' a) (nd : Node) :
@@ -1190,6 +1227,18 @@ structure Build where
   round -/
   testers : @Std.HashMap SmtTerm (List Nat) smtBEq _
   excl : Array (List Nat)
+  /-- the types of the atoms and of their subterms -/
+  tys : FastTerms.TyTab := ∅
+  /-- the objects for the subterms -/
+  shared : FastTerms.Shared := {}
+
+/-- Whether `t` is a Boolean term, with the table that has its type. -/
+@[inline] def Build.isBool (B : Build) (t : SmtTerm) : Build × Bool :=
+  let m := B.tys
+  let B := { B with tys := ∅ }
+  let m := m.fill t
+  let b := decide (m.typ t = SmtType.Bool)
+  ({ B with tys := m }, b)
 
 /-- The number of the node of the connective `k`, which is added if the table doesn't have it. -/
 def Build.inner (B : Build) (t : SmtTerm) (k : NKind) (bo : Bool) : Build × Nat :=
@@ -1210,7 +1259,8 @@ def Build.atom (B : Build) (t : SmtTerm) : Build × Nat :=
       | some b => NKind.lit b
       | none => NKind.atom
     let n := B.nodes.size
-    let B := { B with nodes := B.nodes.push ⟨t, k, decide (__smtx_typeof t = SmtType.Bool)⟩,
+    let (B, b) := B.isBool t
+    let B := { B with nodes := B.nodes.push ⟨t, k, b⟩,
                       atoms := B.atoms.insert t n }
     let link := fun (B : Build) (os : List Nat) =>
       let E := os.foldl (fun E o => E.modify o (n :: ·))
@@ -1247,8 +1297,8 @@ def Build.atomL (add : Nat → Build → SmtTerm → Build × Nat) (lift : Nat) 
   match B.atoms[t]? with
   | some i => (B, i)
   | none =>
-    match lift, (if (decided t).isNone && decide (__smtx_typeof t = SmtType.Bool) then iteCond t
-      else none) with
+    let (B, b) := B.isBool t
+    match lift, (if (decided t).isNone && b then iteCond t else none) with
     | lift + 1, some c =>
       let ta := red [(c, true)] t
       if smtBEq.beq ta t then B.atom t else
@@ -1310,7 +1360,10 @@ def Build.addF (lift : Nat) : Nat → Build → SmtTerm → Build × Nat
 /-- The number of the node of `t`, with the table that has it and those of its subterms. An
 atom is added with its cases to three `ite`s deep. -/
 def Build.add (B : Build) (t : SmtTerm) : Build × Nat :=
-  B.addF 3 (1 <<< 62) t
+  let S := B.shared
+  let B := { B with shared := {} }
+  let (S, t) := S.term t
+  Build.addF 3 (1 <<< 62) { B with shared := S } t
 
 /-- The numbers of the nodes of the terms `ts`, with the table that has them. -/
 def Build.addAll (B : Build) : List SmtTerm → Build × List Nat
@@ -1377,12 +1430,12 @@ def mkCache (B : Build) (ids : List Nat) (lits : List (SmtTerm × Bool)) : RCach
     s := propagate B.nodes P (fuelOf B.nodes)
       (assignRoots B.nodes ⟨Array.replicate B.nodes.size none, List.range B.nodes.size, false⟩
         (ids.zip lits))
-    ok := okFrom B.nodes 0 }
+    ok := okWith B.tys B.nodes 0 }
 
 /-- The cache of the clauses `C`, which hold, and the literals `K`. -/
 def refuteCache (C : List SmtTerm) (K : List (SmtTerm × Bool)) : RCache :=
   let lits := C.map (fun c => (c, true)) ++ K
-  let r := Build.addAll ⟨#[], ∅, ∅, ∅, #[]⟩ (lits.map (·.1))
+  let r := Build.addAll { nodes := #[], keys := ∅, atoms := ∅, testers := ∅, excl := #[] } (lits.map (·.1))
   mkCache r.1 r.2 lits
 
 /-- The values of a cache hold in the models of its clauses and literals. -/
@@ -1452,7 +1505,7 @@ theorem mkCache_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (B :
     (ids : List Nat) {lits : List (SmtTerm × Bool)} (hl : KSound M lits) :
     (mkCache B ids lits).Sound M := by
   intro hok
-  have hT : Wf B.nodes := wf_of_ok hok
+  have hT : Wf B.nodes := wf_of_ok ((okWith_eq _ _ _).symm.trans hok)
   refine ⟨hT, propagate_sound hty hwf hT _ _ (assignRoots_sound _ ⟨fun i b h => ?_, rfl⟩
     (fun r hr => hl r.2 (List.of_mem_zip hr).2)), ?_⟩
   · rw [valAt_replicate] at h; cases h
@@ -1704,7 +1757,7 @@ def RCache.entails {β : Type} (c : RCache) (lf : Nodes → Vals → Bool) (lb :
   let r := c.B.add φ
   let n := c.B.nodes.size
   let X := r.1.nodes.extract n r.1.nodes.size
-  c.ok && okFrom (c.B.nodes ++ X) n && smtBEq.beq (termAt (c.B.nodes ++ X) r.2) φ &&
+  c.ok && okWith r.1.tys (c.B.nodes ++ X) n && smtBEq.beq (termAt (c.B.nodes ++ X) r.2) φ &&
     decide (c.s.V.size = n) &&
     entailsAt (c.B.nodes ++ X) ⟨addParents (c.B.nodes ++ X) n c.P.P, r.1.excl⟩ (extState c.s n X.size) r.2
       (lf (c.B.nodes ++ X)) (lb (c.B.nodes ++ X)) (lc (c.B.nodes ++ X))
@@ -1729,6 +1782,7 @@ theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf 
   unfold RCache.entails at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨hok, hX⟩, hφ⟩, hsz⟩, hm⟩ := h
+  rw [okWith_eq] at hX
   obtain ⟨hT, hs, _⟩ := hc hok
   have hφ' := (smtBEq_iff _ _).mp hφ
   have := entailsAt_sound hty hwf (wf_append hT hX) (extState_sound hs hsz _ _)
