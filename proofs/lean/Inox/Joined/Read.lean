@@ -14,6 +14,7 @@ public import Inox.Input
 public import Inox.Lowered
 public import Inox.MergeFn
 public import Inox.Joined.BoolInv
+public import Inox.Joined.SettledDefs
 public import Inox.Simplified
 public import Inox.Closures
 public import Inox.LamBodies
@@ -3589,20 +3590,24 @@ def detTys : List Ty → Bool
 end
 
 /-- The types of function values, possibly refined, whose parameters have no refinements (and are
-of `detTy`, where they are dependent): under total functions, their typing gives the termination
-of their values at their erasure. -/
-def totalFnTy : Ty → Bool
-  | .RefinementType _ B _ => totalFnTy B
+of `detTy`, or of `D`, where they are dependent): under total functions, their typing gives the
+termination of their values at their erasure, where the typings at the types of `D` are determined. -/
+def totalFnTy (D : Ty → Bool) : Ty → Bool
+  | .RefinementType _ B _ => totalFnTy D B
   | .FunctionType As _ => As.all fun A => tyEq 100 (erase A) A
-  | .PiType qs _ => detTys (param_types qs)
+  | .PiType qs _ => (param_types qs).all fun A => detTy A || D A
   | _ => false
+
+/-- The types of the parameters of dependent types of function values whose typings the program
+of the input decides (`detParamTy`), such as those of the data of its bags. -/
+def InputRead.detTy (R : InputRead) (T : Ty) : Bool := detParamTy R.program T
 
 /-- Under total functions, the function values of the type `T` terminate at its erasure (`totalFnTy`),
 or are of those that needn't (`InputRead.loose`). -/
-def InputRead.fnOk (R : InputRead) (T : Ty) : Bool := !R.total || totalFnTy T || R.loose T
+def InputRead.fnOk (R : InputRead) (T : Ty) : Bool := !R.total || totalFnTy R.detTy T || R.loose T
 
 theorem fnOk_spec {R : InputRead} {T : Ty} (h : R.fnOk T = true) (hl : R.loose T = false) :
-    R.total = true → totalFnTy T = true := by
+    R.total = true → totalFnTy R.detTy T = true := by
   intro ht
   simpa [InputRead.fnOk, ht, hl] using h
 
@@ -4065,13 +4070,26 @@ theorem erase_all_of_all : ∀ {As : List Ty}, (As.all fun A => tyEq 100 (erase 
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [erase_all, Inox.Lowered.tyEq_eq _ _ _ h.1, erase_all_of_all h.2]
 
-theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
+theorem totalFnTy_mono {D D' : Ty → Bool} (hD : ∀ A, D A = true → D' A = true) :
+    ∀ {T : Ty}, totalFnTy D T = true → totalFnTy D' T = true
+  | .RefinementType _ B _, h => by simp only [totalFnTy] at h ⊢; exact totalFnTy_mono hD h
+  | .FunctionType _ _, h => h
+  | .PiType _ _, h => by
+    simp only [totalFnTy, List.all_eq_true, Bool.or_eq_true] at h ⊢
+    exact fun A hA => (h A hA).imp_right (hD A)
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .ADTType _ _, h | .PropType, h | .SigmaType _ _, h => by simp [totalFnTy] at h
+
+theorem totalFnTy_spec {D : Ty → Bool} : ∀ {T : Ty}, totalFnTy D T = true →
     (∃ As W, baseTy T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, baseTy T = .PiType qs W ∧ detTys (param_types qs) = true
+      ∃ qs W, baseTy T = .PiType qs W ∧ ∀ A ∈ param_types qs, detTy A = true ∨ D A = true
   | .RefinementType _ B _, h => by
     simp only [totalFnTy] at h; simp only [baseTy]; exact totalFnTy_spec h
   | .FunctionType As W, h => .inl ⟨As, W, rfl, erase_all_of_all h⟩
-  | .PiType qs W, h => .inr ⟨qs, W, rfl, h⟩
+  | .PiType qs W, h => .inr ⟨qs, W, rfl, fun A hA => by
+      simpa only [Bool.or_eq_true] using List.all_eq_true.mp h A hA⟩
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
@@ -4951,7 +4969,7 @@ def InputRead.withLoose (R : InputRead) : InputRead :=
   let (fns, args) := fnTysInL tys
   { R with
     looseArgs := args
-    loosePats := (fns.filter fun T => !totalFnTy T || args && hasTyVar T).map erase |>.foldl
+    loosePats := (fns.filter fun T => !totalFnTy R.detTy T || args && hasTyVar T).map erase |>.foldl
       (fun Ts T => if Ts.any (tyEq 100 T) then Ts else Ts ++ [T]) [] }
 
 /-- The position `p` in `s`, `n` deep, where `s` is read with the calls of the uninterpreted
