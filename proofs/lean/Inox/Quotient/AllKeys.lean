@@ -430,7 +430,6 @@ decreasing_by
     simp_wf
     first
     | exact Prod.Lex.left _ _ (by omega)
-    | (apply Prod.Lex.right; exact hsz a List.mem_cons_self)
     | (apply Prod.Lex.right; have h := hsz a List.mem_cons_self; simp only [Ty.TupleType.sizeOf_spec] at h; omega)
     | (apply Prod.Lex.right; omega)
 
@@ -907,7 +906,7 @@ private theorem listEqB_euclA {N : Nat}
   | [], [], _ :: _, [], _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
   | [], [], _ :: _, _ :: _, _, _, _, _, _, _, _, _, _, _, _ => rfl
   | [], _ :: _, _, [], _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
-  | [], _ :: _, _, _ :: _, _, _, _, _, _, _, _, _, _, _, h => by simp [listEqB] at h
+  | [], _ :: _, _, _ :: _, _, hu, _, _, _, _, _, _, _, _, _ => by cases hu
   | _ :: _, _, _, [], _, hu, _, _, _, _, _, _, _, _, _ => by cases hu
   | _ :: _, [], _, _ :: _, _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
   | _ :: _, _ :: _, [], _ :: _, _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
