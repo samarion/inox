@@ -7,6 +7,7 @@ public import Inox.Joined.HeldIn
 public import Inox.Joined.CodedCheck
 public import Inox.Joined.QuotModel
 public import Inox.Joined.QuotRefs
+public import Inox.Joined.RepBags
 public import Inox.Quotient.CallIds
 public import Inox.Quotient.ConstructedTypes
 public import Inox.BagInput.UnintTypes
@@ -488,7 +489,7 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   es.all (fun s => cmpT (cmpSorts P) false (.ADTType (L.srt s) (L.instTargs R s))) &&
   (V.all (varInst P V W) && R.vars.all (fun p => isFunArrow p.2 || varTyB V (erase p.2))) &&
   L.μ.all (fun (T, _) => match unRich T with
-    | .ADTType s tps => allCtors P s fun c => (sort_equality P c).isNone ||
+    | .ADTType s tps => bagRefB P s tps || allCtors P s fun c => (sort_equality P c).isNone ||
         (simpleA tps && inList W s tps)
     | _ => true) &&
   (quotTab R L).all (fun (c, θ, s, _) => !(typedInsts R L es).contains s || match ctorSort P c with
@@ -925,12 +926,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     exact argTyped_det hO hTW hD hDi h.1 (fun v hv => stored_flat hO hv h.2) (hz p m)
   have hRT : RepsTyped O R.program (L.μ.map fun p => (unRich p.1, p.2))
       (chosenRep O R.program (Inox.Quotient.fieldShapes R.program) (LinkRep (cmpSorts R.program) O R.program)) := by
-    refine repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_
-    intro s tps s' hm c fs hc hne
+    refine repsTyped_chosenB hO hTW hA.laws (sortsCmp_cmpSorts t2) (fun h h' => hK.inj h h') hD hDi ?_
+    intro s tps s' hm
     obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
     simp only [Prod.mk.injEq] at he
     have h5 := t5 _ hp
-    simp only [he.1] at h5
+    simp only [he.1, Bool.or_eq_true] at h5
+    refine h5.imp id fun h5 c fs hc hne => ?_
     have h := allCtors_ok h5 (c := c) (by
       revert hc
       cases R.program
