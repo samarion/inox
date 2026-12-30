@@ -92,10 +92,10 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
       ∀ x, ValOf ys d x → canonD x = canonD d → R x δ := by
   cases h with
   | fo hT hk h =>
-    obtain ⟨e, w, t', u', bs, δ, rfl, h1⟩ := low_map h
+    obtain ⟨_, e, w, t', u', bs, δ, rfl, h1⟩ := low_map h
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
-    exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 hk.mapV r.2, looks_of h1,
-      fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩⟩
+    exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 hk.mapV r.2, looks_of_mapLooks h1,
+      fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ (mapLooks_default h1) he.symm⟩⟩
   | same hT h => exact absurd hT.step (by simp [ToldStep, scalarT])
   | map hA _ hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
 
@@ -242,7 +242,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     simp only [erase] at hv hb hn hQ
     obtain ⟨_, _, xs, d, rfl, -, -, hud, hue, -⟩ := (has_type_map hO hTW).mp hu
     obtain ⟨_, _, ys, d', rfl, hkt, hvt, hvd, hve, hdist⟩ := (has_type_map hO hTW).mp hv
-    obtain ⟨e, w, _, _, as, δ, rfl, h1⟩ := low_map ha
+    obtain ⟨_, e, w, _, _, as, δ, rfl, h1⟩ := low_map ha
     obtain ⟨_, _, bs, δ', rfl, e', R, hR, h2, hd2⟩ := coded_map hb
     rw [hA] at hve hkt
     have valU : ∀ {x}, ValOf xs d x → O.has_type P (.Env [] E) x B = true := fun h =>
@@ -256,15 +256,15 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
       have := tcv_of_has_type_nil hO hTW hF hAt hQ.mapK (hve _ _ h).1; rwa [hA] at this
     have H := look_match_eqv (E := fun x y => O.has_type P (.Env [] E) x B = true ↔
         O.has_type P (.Env [] E) y B = true) (fun h => h.symm) (fun h h' => h.trans h')
-      (looks_of h1) h2 hc (Own.vk_leftD e) (Own.vk_leftD e')
+      (looks_of_mapLooks h1) h2 hc (Own.vk_leftD e) (Own.vk_leftD e')
       (fun p hp q hq c c' r1 r2 h => by
         obtain ⟨_, hm⟩ := entryKeys_mem hp
         obtain ⟨_, hm'⟩ := entryKeys_mem hq
         exact low_canonD hK hFA hA (keyU hm) (keyV hm') r1 r2 h)
-      (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩) hd2
+      (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ (mapLooks_default h1) he.symm⟩) hd2
       fun x y c c' hx hy _ hc' r1 r2 h => ⟨fun _ => typed_of_low hB ht.2 hQ.mapV (valU hx) (valV hy) r1.2
         (hR _ _ r2) (fun h => hn (.map hy hc' h)) h, fun _ => valU hx⟩
-    have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hQ.mapV hud hvd h1.1 (hR _ _ h2.1)
+    have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hQ.mapV hud hvd (mapLooks_default h1) (hR _ _ h2.1)
       (fun h => hn (.map (.inl rfl) (.inl rfl) h)) (canonD_map_cls.mp hc).1
     obtain ⟨n, hdist⟩ := hdist
     have hpw := distinct_fo hO.toSoundRest hFA (FoKeys.of_foKeys hFk) (fun x hx => by

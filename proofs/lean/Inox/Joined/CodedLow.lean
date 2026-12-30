@@ -382,12 +382,13 @@ theorem low_set {t : Ty} {xs : List Value} {a : Value} (h : Own.VK K C k (.SetV 
 
 /-- A map is lowered to a map of the lowerings of its lookups. -/
 theorem low_map {t u : Ty} {xs : List MapEntry} {d a : Value} (h : Own.VK K C k (.MapV t u xs d) a CT) :
-    ∃ e w t' u' as δ, a = .MapV t' u' as δ ∧
-      LookRel (fun x x' => Own.VK K C e x x' CT) (fun x x' => Own.VK K C w x x' CT) xs d as δ := by
+    ∃ A e w t' u' as δ, a = .MapV t' u' as δ ∧
+      MapLooks (fun x x' => Own.VK K C e x x' CT) (fun x x' => Own.VK K C w x x' CT) A e xs d as δ := by
   have map : ∀ {A B e w}, Own.VK K C (.mmap A B e w) (.MapV t u xs d) a CT →
-      ∃ e w t' u' as δ, a = .MapV t' u' as δ ∧
-        LookRel (fun x x' => Own.VK K C e x x' CT) (fun x x' => Own.VK K C w x x' CT) xs d as δ := fun h => by
-    cases a <;> simp only [Own.VK] at h; exact ⟨_, _, _, _, _, _, rfl, h.2⟩
+      ∃ A e w t' u' as δ, a = .MapV t' u' as δ ∧
+        MapLooks (fun x x' => Own.VK K C e x x' CT) (fun x x' => Own.VK K C w x x' CT) A e xs d as δ :=
+    fun h => by
+    cases a <;> simp only [Own.VK] at h; exact ⟨_, _, _, _, _, _, _, rfl, h.2⟩
   cases k with
   | any =>
     cases Own.vk_any.mp h with
@@ -488,6 +489,17 @@ theorem looks_of {Rk Rw : Value → Value → Prop} {xs xs' : List MapEntry} {d 
     (h : LookRel Rk Rw xs d xs' d') : Looks Rk (fun a b => ValOf xs d a ∧ Rw a b) xs d xs' d' :=
   ⟨⟨.inl rfl, h.1⟩, fun a ha hn => let ⟨a', h1, h2⟩ := h.2.1 a ha hn; ⟨a', h1, mget_valOf _ _ _, h2⟩,
     fun a' ha => let ⟨a, _, h1, h2⟩ := h.2.2.1 a' ha; ⟨a, h1, mget_valOf _ _ _, h2⟩⟩
+
+/-- `looks_of` where the maps may be tables. -/
+theorem looks_of_mapLooks {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {xs xs' : List MapEntry}
+    {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') :
+    Looks Rk (fun a b => ValOf xs d a ∧ Rw a b) xs d xs' d' := by
+  cases hL : Lowered.tabAt A k
+  · exact looks_of ((mapLooks_none hL).mp h)
+  · have h := (tabRel_iff (fun _ => tabAt_prim hL)).mp ((mapLooks_some hL).mp h)
+    exact ⟨⟨.inl rfl, h.2.2.2.1⟩,
+      fun a ha hn => let ⟨a', _, h1, h2⟩ := h.2.1 a ha hn; ⟨a', h1, mget_valOf _ _ _, h2⟩,
+      fun a' ha => let ⟨a, _, h1, h2⟩ := h.1 a' (h.2.2.1 a' ha); ⟨a, h1, mget_valOf _ _ _, h2⟩⟩
 
 /-- Maps whose lookups are related to those of maps of one normal form have related lookups: the
 values that a key finds in both are related, or the one that it finds in the first map is related to
@@ -681,19 +693,19 @@ theorem low_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
       simp only [Bool.and_eq_true] at hT
       obtain ⟨_, _, xs, d, rfl, tx, td, -⟩ := tcv_map tu
       obtain ⟨_, _, ys, d', rfl, ty, td', -⟩ := tcv_map tv
-      obtain ⟨e, w, _, _, as, δ, rfl, h1⟩ := low_map hu
-      obtain ⟨e', w', _, _, bs, δ', rfl, h2⟩ := low_map hv
+      obtain ⟨_, e, w, _, _, as, δ, rfl, h1⟩ := low_map hu
+      obtain ⟨_, e', w', _, _, bs, δ', rfl, h2⟩ := low_map hv
       have H := look_match_eqv (E := fun x y => canonD x = canonD y) (fun h => h.symm)
-        (fun h h' => h.trans h') (looks_of h1) (looks_of h2) hc (Own.vk_leftD e) (Own.vk_leftD e')
+        (fun h h' => h.trans h') (looks_of_mapLooks h1) (looks_of_mapLooks h2) hc (Own.vk_leftD e) (Own.vk_leftD e')
         (fun p hp q hq c c' r1 r2 h => by
           obtain ⟨_, hm⟩ := entryKeys_mem hp
           obtain ⟨_, hm'⟩ := entryKeys_mem hq
           exact ih (sizeOf_key hs hp) (tx _ _ hm).1 r1 ⟨⟨hT.1, hE.1⟩, (ty _ _ hm').1, _, r2⟩ h)
-        (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩)
-        (fun y hy he => ⟨hy, Own.vk_leftD w' _ _ _ h2.1 he.symm⟩)
+        (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ (mapLooks_default h1) he.symm⟩)
+        (fun y hy he => ⟨hy, Own.vk_leftD w' _ _ _ (mapLooks_default h2) he.symm⟩)
         fun x y c c' hx hy _ _ r1 r2 h => ih (sizeOf_valOf hs hx) (tcv_valOf tx td hx) r1.2
           ⟨⟨hT.2, hE.2⟩, tcv_valOf ty td' hy, _, r2.2⟩ h
-      exact canonD_map_get.mpr ⟨ih (sizeOf_valOf hs (.inl rfl)) td h1.1 ⟨⟨hT.2, hE.2⟩, td', _, h2.1⟩
+      exact canonD_map_get.mpr ⟨ih (sizeOf_valOf hs (.inl rfl)) td (mapLooks_default h1) ⟨⟨hT.2, hE.2⟩, td', _, (mapLooks_default h2)⟩
         (canonD_map_cls.mp hc).1, fun κ _ => H κ⟩
     case RefinementType => simp only [erase] at hE; exact absurd hE (erase_ne_refine _ _ _ _)
 
@@ -945,18 +957,18 @@ theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) 
       have hKT : FoTy P A := foTy_of_keyTy hA
       obtain ⟨_, _, xs, d, rfl, tx, td, ox, hfo⟩ := val_map tu
       obtain ⟨_, _, _, _, e, ty, td', oy, -⟩ := val_map tv; cases e
-      obtain ⟨e, w, _, _, as, δ, rfl, h1⟩ := low_map hu
+      obtain ⟨_, e, w, _, _, as, δ, rfl, h1⟩ := low_map hu
       have H := look_match_eqv (E := CSame O P B) (fun h => .symm h) (fun h h' => .trans h h')
-        (looks_of h1) h2 hc
+        (looks_of_mapLooks h1) h2 hc
         (Own.vk_leftD e) (Own.vk_leftD e')
         (fun p hp q hq c c' r1 r2 h => by
           obtain ⟨_, hm⟩ := entryKeys_mem hp
           obtain ⟨_, hm'⟩ := entryKeys_mem hq
           exact low_canonD hK hKT hE.1 (tx _ _ hm).1.1 (ty _ _ hm').1.1 r1 r2 h)
-        (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩) hd2
+        (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ (mapLooks_default h1) he.symm⟩) hd2
         fun x y c c' hx hy _ hc' r1 r2 h => ih (sizeOf_valOf hs hx) (tcv_valOf tx td hx) r1.2
           ⟨⟨hE.2, tcv_valOf ty td' hy⟩, hR _ _ r2, fun h => hn (.map hy hc' h)⟩ h
-      have hdd : CSame O P B d d' := ih (sizeOf_valOf hs (.inl rfl)) td h1.1
+      have hdd : CSame O P B d d' := ih (sizeOf_valOf hs (.inl rfl)) td (mapLooks_default h1)
         ⟨⟨hE.2, td'⟩, hR _ _ h2.1, fun h => hn (.map (.inl rfl) (.inl rfl) h)⟩ (canonD_map_cls.mp hc).1
       have kf : ∀ {zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
           CVal O P A k ∧ CVal O P B w) → ∀ e ∈ zs, TCV O P A (entryKey e) :=

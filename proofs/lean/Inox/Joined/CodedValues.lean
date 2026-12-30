@@ -116,8 +116,8 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
         cases a <;> simp only [Own.VK] at h1
         replace h1 := h1.2
         exact .map hkt.1 hkt.2 (cmpTy_of_ck hD hk)
-          (fun x a ⟨hx, r⟩ => ih (sizeOf_valOf hs hx) hk (tcv_valOf tx td hx) r) (looks_of h1)
-          fun x hx he => ⟨hx, (vk_own codesT_plain).mp (vk_leftD codesT_plain w _ _ _ ((vk_own codesT_plain).mpr h1.1) he.symm)⟩
+          (fun x a ⟨hx, r⟩ => ih (sizeOf_valOf hs hx) hk (tcv_valOf tx td hx) r) (looks_of_mapLooks h1)
+          fun x hx he => ⟨hx, (vk_own codesT_plain).mp (vk_leftD codesT_plain w _ _ _ ((vk_own codesT_plain).mpr (mapLooks_default h1)) he.symm)⟩
       · exact .fo hk.2.1 hk.2.2 h1
     · obtain ⟨j, hj, h⟩ := hFn hk tx h1
       exact .fn hj h
@@ -457,7 +457,7 @@ theorem coded_of_argN
     simp only [Link.classOk, ck, Bool.or_eq_true, Bool.and_eq_true]
     have hfa := argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
       (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha
-    exact .inl ⟨⟨by rw [argL_argK ha]; exact hfa, hkt⟩, hk⟩
+    exact .inl ⟨⟨⟨by rw [argL_argK ha]; exact hfa, by simpa using hkt.2⟩, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with hT | ⟨-, hk⟩

@@ -4286,7 +4286,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy fuel hfn hst
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
-  case mapMerge t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
+  case mapMerge t t' a a' b b' kk w g tps hg hkk hwk htab htab1 ht ha hb iht iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hok := elK_of_key (E := S.eqSorts) hkk
     simp only [fevalA] at hs

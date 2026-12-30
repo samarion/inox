@@ -251,6 +251,28 @@ theorem map_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD
   · obtain ⟨a, fa, r1, r2⟩ := h.2.2.1 a' ha
     exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
 
+theorem tab_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD Rw) {A B A' B' : Ty}
+    {L : List Value} {xs ys xs' : List MapEntry} {d e d' : Value} (h : TabRel Rk Rw L xs d xs' d')
+    (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L ys e xs' d' := by
+  have hg := mget_canonD he
+  have hd := (canonD_map_get.mp he).1
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h.2.2.1, hw _ _ _ h.2.2.2.1 hd, h.2.2.2.2⟩
+  · obtain ⟨a, fa, r1, r2⟩ := h.1 a' ha
+    exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
+  · rw [← hg, ← hd] at hn
+    obtain ⟨b, hb, e⟩ : ∃ b ∈ entryKeys xs, canonD b = canonD a := by
+      by_contra h1; exact hn (by rw [mget_none h1])
+    obtain ⟨a', hm, r1, r2⟩ := h.2.1 b hb (by rwa [mget_congr e])
+    exact ⟨a', hm, hk _ _ _ r1 e, hw _ _ _ r2 (by rw [mget_congr e]; exact hg a)⟩
+
+theorem mapLooks_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD Rw)
+    {A B A' B' : Ty} {T : Option Ty} {k : LK} {xs ys xs' : List MapEntry} {d e d' : Value}
+    (h : MapLooks Rk Rw T k xs d xs' d') (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) :
+    MapLooks Rk Rw T k ys e xs' d' := by
+  cases hL : tabAt T k
+  · rw [mapLooks_none hL] at h ⊢; exact map_leftD hk hw h he
+  · rw [mapLooks_some hL] at h ⊢; exact tab_leftD hk hw h he
+
 theorem set_leftD {R : Value → Value → Prop} (hR : LeftD R) {A A' : Ty} {xs ys xs' : List Value}
     (h : Pm R xs xs') (he : canonD (.SetV A xs) = canonD (.SetV A' ys)) : Pm R ys xs' := by
   obtain ⟨h1, h2⟩ := canonD_set_eq.mp he
@@ -362,7 +384,7 @@ theorem vkF_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)
   case mmap A B k w =>
     cases x <;> cases x' <;> try exact h.elim
     cases y <;> try (simp only [canonD, reduceCtorEq] at he; done)
-    exact ⟨h.1, map_leftD (hR k) (hR w) h.2 he⟩
+    exact ⟨h.1, mapLooks_leftD (hR k) (hR w) h.2 he⟩
   case truth =>
     obtain ⟨⟨p, env, rfl⟩, h2⟩ := h
     cases y <;> simp only [canonD, reduceCtorEq] at he
@@ -472,7 +494,7 @@ theorem vkF_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases y <;> cases b <;> try exact h2.elim
-    exact map_keepsD (hR k hk.1.1) (hR w hk.2) (hl w) fx fy h1.2 h2.2
+    exact map_keepsD (hR k hk.1.1) (hR w hk.2) (hl w) fx fy (K.looks_inf h1 hk.1.2) (K.looks_inf h2 hk.1.2)
 
 theorem vkn_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) : ∀ (n : Nat) (k : LK), foK E k = true → KeepsD (VKn K C CT n k)
@@ -809,8 +831,12 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     rename_i xs d _ _ xs' d'
     cases b <;> cases b' <;> try exact h2.elim
     rename_i ys e _ _ ys' e'
-    obtain ⟨t1, h1⟩ := h1
-    obtain ⟨t2, h2⟩ := h2
+    have l1 := K.looks_inf h1 hk.1.2
+    have l2 := K.looks_inf h2 hk.1.2
+    obtain ⟨t1, -⟩ := h1
+    obtain ⟨t2, -⟩ := h2
+    replace h1 := l1
+    replace h2 := l2
     refine eqC2_map hO (CMap.keyTag_keysInf t1 hk.1.2 hP) (CMap.keyTag_keysInf t2 hk.1.2 hP)
       (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') → ∃ x, R k x a := by
@@ -890,7 +916,7 @@ theorem vkn_foV (hE : ClCtors E F K.kinds) : ∀ (n : Nat) (k : LK), clK E F k =
       exact .set fun x hx => let ⟨_, _, r⟩ := h.2 x hx; hR _ hk r
     case mmap A B k w =>
       cases a <;> cases a' <;> try exact h.elim
-      replace h := h.2
+      replace h := K.looks_inf h hk.1.2
       exact .map (hR _ hk.2 h.1)
         (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ (elK_clK hE.2.1 hk.1.1) r)
         (fun k v hm => let ⟨_, r⟩ := h.2.2.2 k v hm; hR _ hk.2 r)

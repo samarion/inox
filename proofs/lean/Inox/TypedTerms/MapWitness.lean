@@ -227,7 +227,7 @@ def KeyWit.free (w : KeyWit) (s : native_String) (S : SmtType) : Bool :=
 the keys are infinitely many, and all lowerings (`keyVal`). -/
 def KeyWit.ok (D : List Data) (key : KeyChk) (w : KeyWit) : Bool :=
   decide (w.c ≠ w.n) && ((w.consts D).all fun p => decide (Unreserved p.1) && !mentions p.1 p.2 w.z) &&
-    (mapKinds w.k).isSome && (key [] w.U w.a && key.tag (mapTag w.k) w.A) && (keyVal D w.U w.A).isSome &&
+    ((mapKinds w.k).any fun p => !tabAtB (mapTag w.k) p.1) && (key [] w.U w.a && key.tag (mapTag w.k) w.A) && (keyVal D w.U w.A).isSome &&
     ((tyBeq w.U .IntegerType && Sub .int w.a) || (leafAlts D (w.key D) w.a w.U w.A).contains [])
 
 /-- The typings that the constants of `w` give of its map: it is of its type unless `c`, and where its
@@ -391,7 +391,8 @@ theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : 
   · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
   simp only [KeyWit.ok, Bool.and_eq_true] at hok
   obtain ⟨⟨⟨⟨-, hmk⟩, hU⟩, -⟩, -⟩ := hok
-  obtain ⟨⟨a0, b0⟩, hmk⟩ := Option.isSome_iff_exists.mp hmk
+  obtain ⟨⟨a0, b0⟩, hmk, hnt⟩ := (Option.any_eq_true _ _).mp hmk
+  simp only [Bool.not_eq_true'] at hnt
   have ha : w.a = elemKind w.A a0 := by simp [KeyWit.a, hmk]
   have hbk : w.b = b0 := by simp [KeyWit.b, hmk]
   rcases h hat with h | ⟨hc, hak, hno⟩
@@ -399,7 +400,7 @@ theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : 
     obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := h
     rw [ha, hbk] at hr hf
     obtain ⟨v, u, h1, h2, h3, h4⟩ := mapIs_typed (z := w.z) (K := K) (C := C) (CT := CT) (full := true)
-      hO hTW hrp hmk hkey hU.1 (hkey.1 _ _ hU.2) ⟨xs, d, ys, e, he, hx, hd, hn,
+      hO hTW hrp hmk hkey hU.1 (hkey.1 _ _ hU.2) hnt ⟨xs, d, ys, e, he, hx, hd, hn,
         lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
           lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
     exact ⟨[], trivial, v, u, h1, (h2 rfl).1, ⟨h3, h4⟩, (h2 rfl).2⟩

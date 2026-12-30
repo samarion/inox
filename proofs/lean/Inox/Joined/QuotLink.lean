@@ -1068,9 +1068,10 @@ theorem capSetMap_val {O : Oracle} {P : Program} (hO : O.Sound) (hcoll : Cd.Dist
         clear * - ha hcA
         unfold capElTy at ha
         split at ha <;> first | exact absurd hcA (by decide) | rfl | cases hcA | cases ha
-      refine ⟨K.keyTag_countless _ hcl, ((helb hd').2.2.1 d).mpr rfl,
+      have hAt : Lowered.tabAt (some A) ka = none := Lowered.tabAt_countless (by simpa using hcA) _
+      refine ⟨K.keyTag_countless _ hcl, (mapLooks_none hAt).mpr ⟨((helb hd').2.2.1 d).mpr rfl,
         fun a ha' _ => ⟨a, ?_, ((helb (hg a)).2.2.1 _).mpr rfl⟩,
-        fun a ha' => ?_, fun a b hm => ⟨b, ((helb (hw' a b hm)).2.2.1 b).mpr rfl⟩⟩
+        fun a ha' => ?_, fun a b hm => ⟨b, ((helb (hw' a b hm)).2.2.1 b).mpr rfl⟩⟩⟩
       · obtain ⟨b, hm⟩ := entryKeys_mem ha'
         exact ((hela (hk' a b hm)).2.2.1 a).mpr rfl
       · obtain ⟨b, hm⟩ := entryKeys_mem ha'
@@ -1239,7 +1240,7 @@ theorem vkF_codeEq (hC : C.code = C'.code) (h : ∀ k v v', R k v v' → R' k v 
   case tuple => cases v <;> cases v' <;> first | exact hv.elim | exact Own.rels_mono h hv
   case tupd => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, Own.rels_mono h hv.2⟩
   case mset => cases v <;> cases v' <;> first | exact hv.elim | exact pm_mono (h _) hv
-  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, lookRel_mono (h _) (h _) hv.2⟩
+  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, mapLooks_mono (h _) (h _) hv.2⟩
   case code g => exact codeR_codeEq (codesAt_codeEq hC g) hv
   case fn g n =>
     obtain ⟨j, ps, h1, h2⟩ := hv

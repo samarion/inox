@@ -617,6 +617,42 @@ theorem lookRel_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {xs 
     · rw [mget_off hk hx]
 
 omit [FunTyping] in
+/-- `lookRel_mget` at tables. -/
+theorem tabRel_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {L : List Value}
+    (hLp : ∀ x ∈ L, IsPrim x = true) {xs es : List MapEntry}
+    {d d' : Value} (hpx : ∀ x, IsPrim (mget xs d x) = true) (hpd : IsPrim d = true)
+    (h : TabRel (fun x x' => Own.VK K C a x x' CT) (fun x x' => Own.VK K C b x x' CT) L xs d es d')
+    (hka : ∀ x x0, Own.VK K C a x0 x CT → x0 = x) {k : Value} (hk : IsPrim k = true) :
+    mget es d' k = mget xs d k := by
+  rw [tabRel_iff hLp] at h
+  obtain ⟨h1, h2, h3, h4, -⟩ := h
+  cases scalK_eq hb hpd h4
+  by_cases hkL : k ∈ L
+  · obtain ⟨a0, -, r0, rw0⟩ := h1 k hkL
+    cases hka k a0 r0
+    exact scalK_eq hb (hpx _) rw0
+  · have hm : k ∉ entryKeys es := fun h => hkL (h3 k h)
+    rw [mget_off hk hm]
+    by_cases hx : k ∈ entryKeys xs
+    · by_cases hc : canonD (mget xs d k) = canonD d
+      · exact canonD_prim_eq (hpx _) hc
+      · obtain ⟨a', ha', hr, -⟩ := h2 k hx hc
+        cases scalK_eq ha hk hr
+        exact absurd ha' hkL
+    · rw [mget_off hk hx]
+
+omit [FunTyping] in
+theorem mapLooks_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {A0 : Option Ty}
+    {xs es : List MapEntry} {d d' : Value} (hpx : ∀ x, IsPrim (mget xs d x) = true)
+    (hpd : IsPrim d = true)
+    (h : MapLooks (fun x x' => Own.VK K C a x x' CT) (fun x x' => Own.VK K C b x x' CT) A0 a xs d es d')
+    (hka : ∀ x x0, Own.VK K C a x0 x CT → x0 = x) {k : Value} (hk : IsPrim k = true) :
+    mget es d' k = mget xs d k := by
+  cases hL : Lowered.tabAt A0 a
+  · exact lookRel_mget ha hb hpx hpd ((mapLooks_none hL).mp h) (fun x _ => hka x) hk
+  · exact tabRel_mget ha hb (fun _ => tabAt_prim hL) hpx hpd ((mapLooks_some hL).mp h) hka hk
+
+omit [FunTyping] in
 /-- The type of the elements of a set is told by its SMT value. -/
 theorem trT_of_set {A B : Ty} {xs ys : List Value} (h : trV D (.SetV A xs) = trV D (.SetV B ys)) :
     trT D (erase A) = trT D (erase B) := by
@@ -759,9 +795,8 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, Own.VK K C a x x CT := fun x hx =>
       (symKey_spec ha).2.2 hx
     have hbb : ∀ y, IsPrim y = true → HasV D y B → Own.VK K C b y y CT' := fun y hp hy => by
-      exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 hr.1)
-    have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx => by
-      obtain ⟨x0, -, h, -⟩ := hr.2.2.1 x hx; exact ⟨x0, h⟩
+      exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 (mapLooks_default hr))
+    have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx => mapLooks_keys hr x hx
     have hlk : ∀ x, HasV D x A → getE D d' x ys = getE D d x xs := fun x hx => by
       rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) hD ha hx (hys y hy) e)
           fun y hy => let ⟨_, h⟩ := hys y hy; (hself _ _ h).2.1,
@@ -769,23 +804,32 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
           obtain ⟨z, hz⟩ := entryKeys_mem hy
           exact symKey_inj (K := K) (C := C) (CT := CT) hD ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
           fun y hy => by obtain ⟨z, hz⟩ := entryKeys_mem hy; exact (hkv _ _ hz).1.2]
-      exact lookRel_mget hsa hb hpx hdv.2 hr (fun y _ y0 h => (hself _ _ h).1) (hkA x hx).1
+      exact mapLooks_mget hsa hb hpx hdv.2 hr (fun y y0 h => (hself _ _ h).1) (hkA x hx).1
     have hE : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e hm => by
       obtain ⟨x, y⟩ := e; exact ⟨(hkv x y hm).1.1, (hkv x y hm).2.1⟩
-    have hdd := scalK_eq hb hdv.2 hr.1
-    refine ⟨.MapV A B xs d, ⟨htag, hbb d hdv.2 hdv.1, fun x hx _ => ?_, fun x hx => ?_, fun x y hm => ?_⟩,
+    have hdd := scalK_eq hb hdv.2 (mapLooks_default hr)
+    have hv : ∀ x, Own.VK K C b (mget xs d x) (mget xs d x) CT' := fun x => by
+      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
+      · rw [h]; exact hbb d hdv.2 hdv.1
+      · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
+    have hka' : ∀ x ∈ entryKeys xs, Own.VK K C a x x CT' := fun x hx => by
+      obtain ⟨z, hz⟩ := entryKeys_mem hx; exact (hkA x (hkv _ _ hz).1.1).2 _
+    have hkp : ∀ x ∈ entryKeys xs, IsPrim x = true := fun x hx => by
+      obtain ⟨z, hz⟩ := entryKeys_mem hx; exact (hkv _ _ hz).1.2
+    have hrel : MapLooks (fun x x' => Own.VK K C a x x' CT') (fun x x' => Own.VK K C b x x' CT') A0 a
+        xs d xs d := by
+      cases hL : Lowered.tabAt A0 a
+      · exact (mapLooks_none hL).mpr ⟨hbb d hdv.2 hdv.1, fun x hx _ => ⟨x, hka' x hx, hv x⟩,
+          fun x hx => ⟨x, .prim (hkp x hx), hka' x hx, hv x⟩,
+          fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
+      · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (tabAt_prim hL hx), Own.vk_tab_refl hL hx,
+            by rw [mgetK_prim (tabAt_prim hL hx)]; exact hv x⟩,
+          fun x hx _ => ⟨x, Own.vk_tab_mem hL (hka' x hx), hka' x hx,
+            by rw [mgetK_prim (hkp x hx)]; exact hv x⟩,
+          fun x hx => Own.vk_tab_mem hL (hka' x hx), hbb d hdv.2 hdv.1,
+          fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
+    refine ⟨.MapV A B xs d, ⟨htag, hrel⟩,
       hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2 hdv.1 hE, ?_⟩
-    · obtain ⟨z, hz⟩ := entryKeys_mem hx
-      refine ⟨x, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩
-      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
-      · rw [h]; exact hbb d hdv.2 hdv.1
-      · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
-    · obtain ⟨z, hz⟩ := entryKeys_mem hx
-      refine ⟨x, .prim (hkv _ _ hz).1.2, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩
-      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
-      · rw [h]; exact hbb d hdv.2 hdv.1
-      · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
-    · exact ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩
     · rw [trV_map_retag (A := A) (B := B) es dw hA1 hB.1]
       have he' := he
       simp only [trV, Smtm.SmtValue.Map.injEq] at he'

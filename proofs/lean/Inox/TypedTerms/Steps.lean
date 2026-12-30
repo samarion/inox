@@ -942,9 +942,9 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
   | leaf h => simp [isLeaf] at h
   | map hes hd0 =>
   obtain ⟨-, hc⟩ := hc
-  have hd' := vk_rep.mpr ⟨_, hd0, hc.1⟩
+  have hd' := vk_rep.mpr ⟨_, hd0, mapLooks_default hc⟩
   refine ⟨⟨d0, ⟨⟨hd, vk_all hd'⟩, hd'⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
-  obtain ⟨u, -, hk, hv⟩ := hc.2.2.1 a ha
+  obtain ⟨u, -, hk, hv⟩ := mapLooks_look hc a ha
   rcases mget_mem _ _ u with he | ⟨b', hb', he⟩
   · rw [he] at hv
     have hv := vk_rep.mpr ⟨_, hd0, hv⟩

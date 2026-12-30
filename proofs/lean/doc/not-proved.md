@@ -331,6 +331,22 @@ and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by 
 entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
 not by an assumption.
 
+The relation of lowered values (`VK`, `Inox/Lowered/Kinds.lean`) relates a map whose stored key
+type is Booleans or bit-vectors, at a kind of keys of these, as a table over all the keys of the
+type (`tabAt`, `TabRel`, `MapLooks`): each key of the type finds related values, as `mgetK` looks
+them up by `canonK` (`Inox/NormalFormK.lean`), and the keys of the lowered map are keys of the
+table. Every other map is related by its lookups and default as before (`LookRel`). Some steps still
+refuse tables by a check, which no certificate accepted before loses, since `ekOf`
+(`Inox/Joined/Read.lean`) still gives map kinds only to `countless` key types:
+- merges of maps (`MapMerge` in `Inox/Lowered/Lower.lean`, `lowersCheck` and the `mapMerge` rule ask
+  `tabAtB` false);
+- the classes of map values (`ck`, `Inox/Joined/ClassTypes.lean`, asks a `countless` stored key
+  type);
+- the typings of maps by symbols and witnesses of keys (`mapSymKind`, `mapAlts` and `KeyWit.ok`,
+  `Inox/TypedTerms`, ask `tabAtB` false), whose `MapIs` still states lookups by `LookRel`.
+The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
+over finite keys.
+
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of

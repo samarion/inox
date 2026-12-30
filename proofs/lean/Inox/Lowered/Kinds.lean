@@ -6,6 +6,7 @@ public import Inox.Lowered.Mk
 public import Inox.Countless
 public import Inox.ExprEq
 public import Inox.NormalForm
+public import Inox.NormalFormK
 public import Inox.InstSubst
 public import Inox.InProgram
 public import Inox.FSound
@@ -900,9 +901,36 @@ noncomputable def clsVal (d : Value) (C : List MapEntry) : Value := C.head?.elim
 /-- What a lookup of the key `a` finds in the entries `es`, or `d`. -/
 noncomputable def mget (es : List MapEntry) (d a : Value) : Value := clsVal d (keyCls (canonD a) es)
 
+/-- What a lookup of the key `a` finds in the entries `es`, or `d`, where keys are compared by the
+normal form `canonK`, which compares maps over Booleans and bit-vectors by their tables. -/
+noncomputable def mgetK (es : List MapEntry) (d a : Value) : Value :=
+  clsVal d (keyCls (canonK a) es canonK)
+
 theorem mem_keyCls {v : Value} {l : List MapEntry} {e : MapEntry} :
     e ∈ keyCls v l nf ↔ e ∈ l ∧ nf (entryKey e) = v := by
   simp [keyCls]
+
+theorem prim_of_canonD {x y : Value} (hp : IsPrim x = true) (h : canonD y = x) : y = x := by
+  cases y <;> simp only [canonD] at h <;> subst h <;> first | rfl | simp [IsPrim] at hp
+
+theorem prim_of_canonK {x y : Value} (hp : IsPrim x = true) (h : canonK y = x) : y = x := by
+  cases y <;> simp only [canonK] at h <;> (try split at h) <;> subst h <;>
+    first | rfl | simp [IsPrim] at hp
+
+/-- At keys that are primitive values, such as Booleans and bit-vectors, both lookups find the same
+value. -/
+theorem mgetK_prim {es : List MapEntry} {d a : Value} (ha : IsPrim a = true) :
+    mgetK es d a = mget es d a := by
+  have h1 : canonK a = a := by cases a <;> simp_all [IsPrim, canonK]
+  have h2 : canonD a = a := by cases a <;> simp_all [IsPrim, canonD]
+  have : keyCls (canonK a) es canonK = keyCls (canonD a) es := by
+    rw [h1, h2]; unfold keyCls
+    congr 1; funext e
+    apply decide_eq_decide.mpr
+    constructor
+    · intro h; rw [prim_of_canonK ha h, h2]
+    · intro h; rw [prim_of_canonD ha h, h1]
+  simp only [mgetK, mget, this]
 
 end Lookups
 
@@ -1028,9 +1056,32 @@ def LK.primLike : LK → Bool
   | .int | .prim | .bool | .real | .bv _ _ | .str => true
   | _ => false
 
+/-- The kinds of keys of tables: the Booleans and the bit-vectors of a positive width, whose values
+are lowered to themselves. -/
+def LK.isTab : LK → Bool
+  | .bool => true
+  | .bv _ w => decide (0 < w)
+  | _ => false
+
+/-- The values of a kind of keys of tables. -/
+def LK.tabKeys : LK → List Value
+  | .bool => tagKeys .BooleanType
+  | .bv s w => tagKeys (.BVType s w)
+  | _ => []
+
+/-- Maps whose stored keys are of the type `A` and of the kind `k` are tables: the type is one of
+Booleans or bit-vectors (`finTag`) and so is the kind. -/
+def tabAtB (A : Option Ty) (k : LK) : Bool := A.any (fun T => finTag (erase T)) && k.isTab
+
+/-- The keys of the tables of maps whose stored keys are of the type `A` and of the kind `k`: all the
+values of the kind where these maps are tables (`tabAtB`), and none otherwise. -/
+def tabAt (A : Option Ty) (k : LK) : Option (List Value) :=
+  if tabAtB A k then some k.tabKeys else none
+
 mutual
 /-- The kind `k` is in the kind `k'`: the kinds whose primitive values are lowered to themselves are
-in that of any value, and tuples, sets and maps of kinds in others are in those of the others. -/
+in that of any value, and tuples, sets and maps of kinds in others are in those of the others. A map
+is a table in both kinds or in neither (`tabAtB`). -/
 def Sub : LK → LK → Bool
   | .int, .int | .int, .prim | .int, .any | .prim, .prim | .prim, .any | .any, .any => true
   | .data s, .data s' => s == s'
@@ -1041,7 +1092,8 @@ def Sub : LK → LK → Bool
   | .bool, .bool | .bool, .prim | .bool, .any => true
   | .mset A e, .mset A' e' => (optTyEq A A' || A'.isNone) && Sub e e'
   | .mmap A B k w, .mmap A' B' k' w' =>
-    (optTyEq A A' || A'.isNone) && (optTyEq B B' || B'.isNone) && Sub k k' && Sub w w'
+    (optTyEq A A' || A'.isNone) && (optTyEq B B' || B'.isNone) && Sub k k' && Sub w w' &&
+      tabAtB A k == tabAtB A' k'
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
   | .real, .real | .real, .prim | .real, .any => true
@@ -1097,9 +1149,9 @@ theorem has_sub {T : Id → List Ty → Option (Id × List LK)} : ∀ {k k' : LK
     · exact .any v
     cases h with
     | mmap hk hw hd hA hB hn hc =>
-      exact .mmap (fun a b hx => has_sub hs.1.2 (hk a b hx)) (fun a b hx => has_sub hs.2 (hw a b hx))
-        (has_sub hs.2 hd) (storedAt_sub (by simpa using hs.1.1.1) hA)
-        (storedAt_sub (by simpa using hs.1.1.2) hB) hn hc
+      exact .mmap (fun a b hx => has_sub hs.1.1.2 (hk a b hx)) (fun a b hx => has_sub hs.1.2 (hw a b hx))
+        (has_sub hs.1.2 hd) (storedAt_sub (by simpa using hs.1.1.1.1) hA)
+        (storedAt_sub (by simpa using hs.1.1.1.2) hB) hn hc
   | .int, k', hs, v, h | .prim, k', hs, v, h | .any, k', hs, v, h | .wrap _, k', hs, v, h
   | .bool, k', hs, v, h | .bv _ _, k', hs, v, h | .real, k', hs, v, h | .char, k', hs, v, h
   | .unit, k', hs, v, h | .sbv _, k', hs, v, h | .fp _ _, k', hs, v, h | .rm, k', hs, v, h
@@ -1987,6 +2039,9 @@ def Codes.Plain (C : Codes) : Prop := C.rep = fun _ _ vs => vs
 
 instance : CoeFun Codes fun _ => Int → Option (Value → Prop) := ⟨Codes.code⟩
 
+theorem finTag_of_countless {T : Ty} (h : countless T = true) : finTag T = false := by
+  cases T <;> first | rfl | simp [countless] at h
+
 /-- What the lowering makes of the constructors of the input: the constructor that each is lowered
 to at its type arguments, and the instance of its datatype there with the kinds of its fields. -/
 structure CMap where
@@ -2185,12 +2240,168 @@ def LookRel (Rk Rw : Value → Value → Prop) (xs : List MapEntry) (d : Value) 
   (∀ a' ∈ entryKeys xs', ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
   ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
 
+/-- The entries `xs` with the default `d` have the lookups of the table `xs'` with the default `d'`,
+over the keys `L` of a finite type, where keys are related by `Rk` and values by `Rw`: each key of
+`L` is related to a key that finds a related value in `xs`, each key of `xs` that finds another
+value than the default is related to one of `L` that finds a related value in `xs'`, the keys of `xs'` are among `L`, and the defaults
+are related, as are the values of the entries of `xs'` to some values, as those of `LookRel`. -/
+def TabRel (Rk Rw : Value → Value → Prop) (L : List Value) (xs : List MapEntry) (d : Value)
+    (xs' : List MapEntry) (d' : Value) : Prop :=
+  (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
+  (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
+    ∃ a' ∈ L, Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
+  (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ Rw d d' ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
+
+theorem tagKeys_prim {T : Ty} {a : Value} (h : a ∈ tagKeys T) : IsPrim a = true := by
+  cases T <;> simp [tagKeys] at h
+  · rcases h with rfl | rfl <;> rfl
+  · obtain ⟨_, -, rfl⟩ := h; rfl
+
+/-- At keys that are primitive values, such as those of the types of tables, the lookups of
+`TabRel` are those of `mget`. -/
+theorem tabRel_iff {Rk Rw : Value → Value → Prop} {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+    {xs xs' : List MapEntry} {d d' : Value} :
+    TabRel Rk Rw L xs d xs' d' ↔
+      (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
+      (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
+        ∃ a' ∈ L, Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
+      (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ Rw d d' ∧
+        ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b' := by
+  unfold TabRel
+  constructor
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨fun a' ha => by rw [← mgetK_prim (hL a' ha)]; exact h1 a' ha,
+      fun a ha hn => let ⟨a', hm, r1, r2⟩ := h2 a ha hn
+        ⟨a', hm, r1, by rw [← mgetK_prim (hL a' hm)]; exact r2⟩, h3⟩
+  · rintro ⟨h1, h2, h3⟩
+    exact ⟨fun a' ha => by rw [mgetK_prim (hL a' ha)]; exact h1 a' ha,
+      fun a ha hn => let ⟨a', hm, r1, r2⟩ := h2 a ha hn
+        ⟨a', hm, r1, by rw [mgetK_prim (hL a' hm)]; exact r2⟩, h3⟩
+
+theorem tabAt_prim {A : Option Ty} {k : LK} {L : List Value} (h : tabAt A k = some L) {a : Value}
+    (ha : a ∈ L) : IsPrim a = true := by
+  simp only [tabAt] at h
+  split at h
+  · cases h; cases k <;> simp only [LK.tabKeys] at ha <;> first | exact tagKeys_prim ha | cases ha
+  · cases h
+
+theorem finTag_erase_of_countless : ∀ {T : Ty}, countless T = true → finTag (erase T) = false
+  | .RefinementType _ b _, h => by
+    simp only [countless] at h; simp only [erase]; exact finTag_erase_of_countless h
+  | .BooleanType, h | .BVType _ _, h => by simp [countless] at h
+  | .IntegerType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _ | .BagType _, _
+  | .MapType _ _, _ | .FunctionType _ _, _ | .TupleType _, _ | .ADTType _ _, _ | .SigmaType _ _, _
+  | .PiType _ _, _ => by simp [erase, finTag]
+
+/-- Maps whose stored keys are of a `countless` type are not tables. -/
+theorem tabAt_countless {A : Option Ty} (h : A.any countless = true) (k : LK) : tabAt A k = none := by
+  obtain ⟨T, rfl, hc⟩ := (Option.any_eq_true _ _).mp h
+  simp [tabAt, tabAtB, finTag_erase_of_countless hc]
+
+/-- Kinds of maps in one another are tables over the same keys or neither are. -/
+theorem tabAt_sub {A A' : Option Ty} {k k' : LK} (hs : Sub k k' = true)
+    (ht : tabAtB A k = tabAtB A' k') : tabAt A k = tabAt A' k' := by
+  unfold tabAt
+  rw [← ht]
+  split
+  · rename_i h
+    have h' : tabAtB A' k' = true := ht ▸ h
+    simp only [tabAtB, Bool.and_eq_true] at h h'
+    obtain ⟨-, h⟩ := h
+    obtain ⟨-, h'⟩ := h'
+    cases k <;> simp only [LK.isTab, reduceCtorEq] at h <;> cases k' <;>
+      simp only [LK.isTab, reduceCtorEq] at h' <;> simp [Sub] at hs <;> simp_all [LK.tabKeys]
+  · rfl
+
+/-- The relation of the lookups of maps whose stored keys are of the type `A` and of the kind `k`: key
+by key over all the keys where these are Booleans or bit-vectors (`tabAt`, `TabRel`), and otherwise
+by the keys that the maps list and their defaults (`LookRel`). The kind of the map decides, not the
+lowered type of its keys, so that maps of one kind are always related in the same way. -/
+def MapLooks (Rk Rw : Value → Value → Prop) (A : Option Ty) (k : LK) (xs : List MapEntry)
+    (d : Value) (xs' : List MapEntry) (d' : Value) : Prop :=
+  match tabAt A k with
+  | some L => TabRel Rk Rw L xs d xs' d'
+  | none => LookRel Rk Rw xs d xs' d'
+
+theorem mapLooks_none {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} (h : tabAt A k = none)
+    {xs xs' : List MapEntry} {d d' : Value} :
+    MapLooks Rk Rw A k xs d xs' d' ↔ LookRel Rk Rw xs d xs' d' := by
+  simp only [MapLooks, h]
+
+theorem mapLooks_some {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {L : List Value}
+    (h : tabAt A k = some L) {xs xs' : List MapEntry} {d d' : Value} :
+    MapLooks Rk Rw A k xs d xs' d' ↔ TabRel Rk Rw L xs d xs' d' := by
+  simp only [MapLooks, h]
+
+theorem tabRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
+    (hw : ∀ a b, Rw a b → Rw' a b) {L : List Value} {xs xs' : List MapEntry} {d d' : Value}
+    (h : TabRel Rk Rw L xs d xs' d') : TabRel Rk' Rw' L xs d xs' d' :=
+  ⟨fun a' ha => let ⟨a, hf, h1, h2⟩ := h.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
+    fun a ha hn => let ⟨a', hm, h1, h2⟩ := h.2.1 a ha hn; ⟨a', hm, hk _ _ h1, hw _ _ h2⟩, h.2.2.1,
+    hw _ _ h.2.2.2.1,
+    fun a' b' hm => let ⟨b, r⟩ := h.2.2.2.2 a' b' hm; ⟨b, hw _ _ r⟩⟩
+
 theorem lookRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
     (hw : ∀ a b, Rw a b → Rw' a b) {xs xs' : List MapEntry} {d d' : Value}
     (h : LookRel Rk Rw xs d xs' d') : LookRel Rk' Rw' xs d xs' d' :=
   ⟨hw _ _ h.1, fun a ha hn => let ⟨a', h1, h2⟩ := h.2.1 a ha hn; ⟨a', hk _ _ h1, hw _ _ h2⟩,
     fun a' ha => let ⟨a, hf, h1, h2⟩ := h.2.2.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
     fun a' b' he => let ⟨b, h2⟩ := h.2.2.2 a' b' he; ⟨b, hw _ _ h2⟩⟩
+
+/-- Maps whose stored keys are of a `countless` type are related by `LookRel`. -/
+theorem CMap.looks_inf (K : CMap) {Rk Rw : Value → Value → Prop} {A : Option Ty} {A' : Ty}
+    {k : LK} {xs xs' : List MapEntry} {d d' : Value}
+    (h : K.KeyTag A A' ∧ MapLooks Rk Rw A k xs d xs' d') (hA : A.any countless = true) :
+    LookRel Rk Rw xs d xs' d' :=
+  (mapLooks_none (tabAt_countless hA k)).mp h.2
+
+/-- Each key of the lowered map is related to one of the map. -/
+theorem mapLooks_keys {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {xs xs' : List MapEntry}
+    {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') : ∀ a' ∈ entryKeys xs', ∃ a, Rk a a' := by
+  intro a' ha
+  cases hL : tabAt A k
+  · obtain ⟨a, -, r, -⟩ := ((mapLooks_none hL).mp h).2.2.1 a' ha; exact ⟨a, r⟩
+  · have h := (mapLooks_some hL).mp h
+    obtain ⟨a, -, r, -⟩ := h.1 a' (h.2.2.1 a' ha); exact ⟨a, r⟩
+
+/-- Each key of the lowered map finds a value that is related to what a key of the map finds. -/
+theorem mapLooks_look {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {xs xs' : List MapEntry}
+    {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') :
+    ∀ a' ∈ entryKeys xs', ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a') := by
+  intro a' ha
+  cases hL : tabAt A k
+  · exact ((mapLooks_none hL).mp h).2.2.1 a' ha
+  · exact ((tabRel_iff (fun _ => tabAt_prim hL)).mp ((mapLooks_some hL).mp h)).1 a'
+      (((mapLooks_some hL).mp h).2.2.1 a' ha)
+
+/-- The defaults of related maps are related. -/
+theorem mapLooks_default {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK}
+    {xs xs' : List MapEntry} {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') : Rw d d' := by
+  cases hL : tabAt A k
+  · exact ((mapLooks_none hL).mp h).1
+  · exact ((mapLooks_some hL).mp h).2.2.2.1
+
+/-- The values of the entries of the lowered map are related to some values. -/
+theorem mapLooks_vals {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK}
+    {xs xs' : List MapEntry} {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') :
+    ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b' := by
+  cases hL : tabAt A k
+  · exact ((mapLooks_none hL).mp h).2.2.2
+  · exact ((mapLooks_some hL).mp h).2.2.2.2
+
+/-- The relation of maps of a kind holds at those of kinds that it is in. -/
+theorem mapLooks_sub {Rk Rw : Value → Value → Prop} {A A' : Option Ty} {k k' : LK}
+    (hs : Sub k k' = true) (ht : tabAtB A k = tabAtB A' k') {xs xs' : List MapEntry} {d d' : Value}
+    (h : MapLooks Rk Rw A k xs d xs' d') : MapLooks Rk Rw A' k' xs d xs' d' := by
+  unfold MapLooks at h ⊢; rwa [← tabAt_sub hs ht]
+
+theorem mapLooks_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
+    (hw : ∀ a b, Rw a b → Rw' a b) {A : Option Ty} {k : LK} {xs xs' : List MapEntry} {d d' : Value}
+    (h : MapLooks Rk Rw A k xs d xs' d') : MapLooks Rk' Rw' A k xs d xs' d' := by
+  cases hL : tabAt A k
+  · rw [mapLooks_none hL] at h ⊢; exact lookRel_mono hk hw h
+  · rw [mapLooks_some hL] at h ⊢; exact tabRel_mono hk hw h
 
 /-- The kinds of datatypes, sets and maps, whose values `.any` relates as at their kinds. -/
 def LK.coll : LK → Bool
@@ -2396,7 +2607,7 @@ def VKF (K : CMap) (C : Codes) (CT : DCodes) (R : LK → Value → Value → Pro
   | .tupd _ _, _, _ => False
   | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (R e) xs xs'
   | .mset _ _, _, _ => False
-  | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' => K.KeyTag A A' ∧ LookRel (R k) (R w) xs d xs' d'
+  | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' => K.KeyTag A A' ∧ MapLooks (R k) (R w) A k xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
   | k, v, v' => AtomR C CT k v v'
 
@@ -2434,7 +2645,7 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
   | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (fun x x' => VK K C e x x' CT) xs xs'
   | .mset _ _, _, _ => False
   | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' =>
-    K.KeyTag A A' ∧ LookRel (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) xs d xs' d'
+    K.KeyTag A A' ∧ MapLooks (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) A k xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c ∧ BvOk 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
@@ -2502,7 +2713,7 @@ theorem vkF_mono (hC : CodesLe C C')
   case tuple => cases v <;> cases v' <;> first | exact hv.elim | exact rels_mono h hv
   case tupd => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, rels_mono h hv.2⟩
   case mset => cases v <;> cases v' <;> first | exact hv.elim | exact pm_mono (h _) hv
-  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, lookRel_mono (h _) (h _) hv.2⟩
+  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, mapLooks_mono (h _) (h _) hv.2⟩
   case code g => exact codeR_mono (hA g) hv
   case fn g n =>
     obtain ⟨j, ps, h1, h2⟩ := hv
@@ -2617,6 +2828,54 @@ theorem lookRel_cont {k w : LK} {xs xs' : List MapEntry} {d d' : Value}
   · obtain ⟨b, r2⟩ := h3 _ he a' b' rfl
     exact ⟨b, vkn_le (by omega) r2⟩
 
+open Classical in
+theorem tabRel_cont {k w : LK} {L : List Value} {xs xs' : List MapEntry} {d d' : Value}
+    (h : TabRel (VKw K C CT k) (VKw K C CT w) L xs d xs' d') :
+    ∃ n, TabRel (VKn K C CT n k) (VKn K C CT n w) L xs d xs' d' := by
+  obtain ⟨h1, h2, h3, ⟨n3, h4⟩, h5⟩ := h
+  obtain ⟨n5, h5⟩ := all_bound (l := xs')
+    (P := fun n e => ∀ a' b', e = MapEntry.MapEntry a' b' → ∃ b, VKn K C CT n w b b')
+    (fun _ _ _ hle hp a' b' he => let ⟨b, r2⟩ := hp a' b' he; ⟨b, vkn_le hle r2⟩)
+    fun e he => by
+      obtain ⟨a', b'⟩ := e
+      obtain ⟨b, m, r2⟩ := h5 a' b' he
+      refine ⟨m, fun a'' b'' h => ?_⟩
+      cases h
+      exact ⟨b, r2⟩
+  obtain ⟨n1, h1⟩ := all_bound (l := L)
+    (P := fun n a' => ∃ a, FoV a ∧ VKn K C CT n k a a' ∧
+      VKn K C CT n w (mget xs d a) (mgetK xs' d' a'))
+    (fun _ _ _ hle ⟨a, f, r1, r2⟩ => ⟨a, f, vkn_le hle r1, vkn_le hle r2⟩)
+    fun a' ha => let ⟨a, f, ⟨n, r1⟩, m, r2⟩ := h1 a' ha
+      ⟨max n m, a, f, vkn_le (Nat.le_max_left _ _) r1, vkn_le (Nat.le_max_right _ _) r2⟩
+  obtain ⟨n2, h2⟩ := all_bound (l := entryKeys xs)
+    (P := fun n a => canonD (mget xs d a) ≠ canonD d → ∃ a' ∈ L, VKn K C CT n k a a' ∧
+      VKn K C CT n w (mget xs d a) (mgetK xs' d' a'))
+    (fun _ _ _ hle h hn => let ⟨a', hm, r1, r2⟩ := h hn; ⟨a', hm, vkn_le hle r1, vkn_le hle r2⟩)
+    fun a ha => by
+      by_cases hn : canonD (mget xs d a) ≠ canonD d
+      · obtain ⟨a', hm, ⟨n, r1⟩, m, r2⟩ := h2 a ha hn
+        exact ⟨max n m, fun _ => ⟨a', hm, vkn_le (Nat.le_max_left _ _) r1,
+          vkn_le (Nat.le_max_right _ _) r2⟩⟩
+      · exact ⟨0, fun h => (hn h).elim⟩
+  refine ⟨max (max n1 n2) (max n3 n5), fun a' ha => ?_, fun a ha hn => ?_, h3,
+    vkn_le (by omega) h4, fun a' b' he => ?_⟩
+  · obtain ⟨a, f, r1, r2⟩ := h1 a' ha
+    have hle : n1 ≤ max (max n1 n2) (max n3 n5) := by omega
+    exact ⟨a, f, vkn_le hle r1, vkn_le hle r2⟩
+  · obtain ⟨a', hm, r1, r2⟩ := h2 a ha hn
+    have hle : n2 ≤ max (max n1 n2) (max n3 n5) := by omega
+    exact ⟨a', hm, vkn_le hle r1, vkn_le hle r2⟩
+  · obtain ⟨b, r⟩ := h5 _ he a' b' rfl
+    exact ⟨b, vkn_le (by omega) r⟩
+
+theorem mapLooks_cont {k w : LK} {A : Option Ty} {xs xs' : List MapEntry} {d d' : Value}
+    (h : MapLooks (VKw K C CT k) (VKw K C CT w) A k xs d xs' d') :
+    ∃ n, MapLooks (VKn K C CT n k) (VKn K C CT n w) A k xs d xs' d' := by
+  cases hL : tabAt A k
+  · rw [mapLooks_none hL] at h; obtain ⟨n, hn⟩ := lookRel_cont h; exact ⟨n, (mapLooks_none hL).mpr hn⟩
+  · rw [mapLooks_some hL] at h; obtain ⟨n, hn⟩ := tabRel_cont h; exact ⟨n, (mapLooks_some hL).mpr hn⟩
+
 /-- The relation in some number of steps is a fixed point of the step. -/
 theorem vkw_iff {k : LK} {v v' : Value} : VKw K C CT k v v' ↔ VKF K C CT (VKw K C CT) k v v' := by
   constructor
@@ -2641,7 +2900,7 @@ theorem vkw_iff {k : LK} {v v' : Value} : VKw K C CT k v v' ↔ VKF K C CT (VKw 
     case mmap =>
       cases v <;> cases v' <;> first
         | exact h.elim
-        | (obtain ⟨n, hn⟩ := lookRel_cont h.2; exact ⟨n, h.1, hn⟩)
+        | (obtain ⟨n, hn⟩ := mapLooks_cont h.2; exact ⟨n, h.1, hn⟩)
     all_goals exact ⟨0, h⟩
 
 mutual
@@ -2661,8 +2920,8 @@ theorem vk_iff_vkw : ∀ {k : LK} {v v' : Value}, VK K C k v v' CT ↔ VKw K C C
     rw [vkw_iff]
     cases v <;> cases v' <;> try exact Iff.rfl
     simp only [VK, VKF]
-    exact and_congr Iff.rfl ⟨lookRel_mono (fun _ _ => vk_iff_vkw.mp) fun _ _ => vk_iff_vkw.mp,
-      lookRel_mono (fun _ _ => vk_iff_vkw.mpr) fun _ _ => vk_iff_vkw.mpr⟩
+    exact and_congr Iff.rfl ⟨mapLooks_mono (fun _ _ => vk_iff_vkw.mp) fun _ _ => vk_iff_vkw.mp,
+      mapLooks_mono (fun _ _ => vk_iff_vkw.mpr) fun _ _ => vk_iff_vkw.mpr⟩
   | .int, _, _ | .prim, _, _ | .any, _, _ | .wrap _, _, _ | .bool, _, _ | .bv _ _, _, _
   | .real, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fp _ _, _, _ | .rm, _, _
   | .str, _, _ | .data _, _, _ | .code _, _, _ | .fn _ _, _, _ | .truth, _, _ => by rw [vkw_iff]; exact Iff.rfl
@@ -2723,6 +2982,58 @@ theorem vks_mono (hC : CodesLe C C')
     (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C')) {ks : List LK}
     {vs vs' : List Value} (h : VKs K C ks vs vs' CT) : VKs K C' ks vs vs' CT' :=
   vks_rels.mpr (rels_mono (fun _ _ _ => vk_mono hC hA) (vks_rels.mp h))
+
+theorem bvv_tagKeys {s : Bool} {w x : Int} (h : BvOk w x) : Value.BVV s w x ∈ tagKeys (.BVType s w) := by
+  simp only [tagKeys, List.mem_map, List.mem_range, Value.BVV.injEq, true_and]
+  obtain ⟨-, h0, h1⟩ := h
+  refine ⟨x.toNat, ?_, Int.toNat_of_nonneg h0⟩
+  have : (x.toNat : Int) < ((2 ^ w.toNat : Nat) : Int) := by
+    rw [Int.toNat_of_nonneg h0]; exact_mod_cast h1
+  exact_mod_cast this
+
+/-- What a key of a kind of tables is lowered to is one of the keys of the table. -/
+theorem vk_tab_mem {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = some L) {a a' : Value}
+    (h : VK K C k a a' CT) : a' ∈ L := by
+  simp only [tabAt] at hL
+  split at hL
+  · rename_i ht
+    cases hL
+    simp only [tabAtB, Bool.and_eq_true] at ht
+    obtain ⟨-, ht⟩ := ht
+    cases k <;> simp [LK.isTab] at ht
+    · obtain ⟨⟨b, rfl⟩, rfl⟩ : (∃ b, a = .BoolV b) ∧ a' = a := h
+      cases b <;> simp [LK.tabKeys, tagKeys]
+    · obtain ⟨⟨x, rfl, hx⟩, rfl⟩ : (∃ x, a = .BVV _ _ x ∧ BvOk _ x) ∧ a' = a := h
+      exact bvv_tagKeys hx
+  · cases hL
+
+/-- Each key of the table of a kind of tables is lowered to itself. -/
+theorem vk_tab_refl {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = some L) {a : Value}
+    (ha : a ∈ L) : VK K C k a a CT := by
+  simp only [tabAt] at hL
+  split at hL
+  · rename_i ht
+    cases hL
+    simp only [tabAtB, Bool.and_eq_true] at ht
+    obtain ⟨-, ht⟩ := ht
+    cases k <;> simp [LK.isTab] at ht
+    · simp only [LK.tabKeys, tagKeys, List.mem_cons, List.not_mem_nil, or_false] at ha
+      show (∃ b, a = .BoolV b) ∧ a = a
+      rcases ha with rfl | rfl <;> exact ⟨⟨_, rfl⟩, rfl⟩
+    · simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
+      obtain ⟨i, hi, rfl⟩ := ha
+      show (∃ x, Value.BVV _ _ (Int.ofNat i) = Value.BVV _ _ x ∧ BvOk _ x) ∧ _ = _
+      exact ⟨⟨_, rfl, ht, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩, rfl⟩
+  · cases hL
+
+/-- Empty maps of related defaults are related. -/
+theorem mapLooks_nil {A : Option Ty} {k w : LK} {d d' : Value} (h : VK K C w d d' CT) :
+    MapLooks (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) A k [] d [] d' := by
+  cases hL : tabAt A k
+  · exact (mapLooks_none hL).mpr ⟨h, by simp [map_keys], by simp [map_keys], by simp⟩
+  · exact (mapLooks_some hL).mpr ⟨fun a' ha => ⟨a', .prim (tabAt_prim hL ha), vk_tab_refl hL ha,
+      by simpa only [mget, mgetK, keyCls, List.filter_nil, clsVal, List.head?_nil, Option.elim] using h⟩,
+      by simp [map_keys], by simp [map_keys], h, by simp⟩
 
 end Fix
 
@@ -2910,7 +3221,8 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
     · exact .kind (k := .mmap A B k w) rfl (vk_iff_vkw.mp h)
     · cases v <;> cases v' <;> try exact (h : False).elim
       simp only [VK] at h ⊢
-      exact ⟨CMap.keyTag_sub hs.1.1.1 h.1, lookRel_mono (fun _ _ => vk_sub hs.1.2) (fun _ _ => vk_sub hs.2) h.2⟩
+      exact ⟨CMap.keyTag_sub hs.1.1.1.1 h.1,
+        mapLooks_sub hs.1.1.2 hs.2 (mapLooks_mono (fun _ _ => vk_sub hs.1.1.2) (fun _ _ => vk_sub hs.1.2) h.2)⟩
   | .data s, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
     · exact .kind (k := .data s) rfl (vk_iff_vkw.mp h)

@@ -458,7 +458,7 @@ theorem keepsEq_reps (hO : O.Sound)
     | mmap _ _ h3 hA hB hn =>
       exact .mmap (fun a b h => (r2 a b h).1) (fun a b h => (r2 a b h).2) h3 hA hB
         (map_put_pd hO.toSoundRest hn h) (hc _)
-  · intro A B A3 B3 kk w A1 B1 A2 B2 A4 B4 A5 B5 ks ks' xs xs' ys ys' rest zs d d' d2 d2' fuel hk hks
+  · intro A B A3 B3 kk w A1 B1 A2 B2 A4 B4 A5 B5 ks ks' xs xs' ys ys' rest zs d d' d2 d2' fuel hk hA3 hks
       hx rx hy ry h1 h2
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨us, e, rfl, px, hd⟩ := map_rep hx ru
@@ -481,7 +481,7 @@ theorem keepsEq_reps (hO : O.Sound)
         obtain ⟨l', r', hr'⟩ := vk_rep.mp hr.2
         obtain ⟨l, hl, r⟩ := m1 k hm
         exact ⟨l, hl, has_repV hR r hr.1, repV_det r' r ▸ hr'⟩
-    obtain ⟨-, rest', zs', g3, g4, g5⟩ := Own.map_merge_vk (Ps := P) hO hK hE hs hne hP (.true_ok fun _ => trivial) hk hls'
+    obtain ⟨-, rest', zs', g3, g4, g5⟩ := Own.map_merge_vk (Ps := P) hO hK hE hs hne hP (.true_ok fun _ => trivial) hk hA3 hls'
       (has_repV hR ru hx) hu (has_repV hR rv hy) hv g1 g2
     obtain ⟨r1, r2⟩ := repVE_of_pwe pz
     refine ⟨?_, rest', zs', g3, g4, vk_rep.mpr ⟨_, .map r1 hd2.2, g5⟩⟩

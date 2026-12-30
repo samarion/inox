@@ -552,6 +552,41 @@ theorem lookRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty}
     obtain ⟨b, h⟩ := h.2.2.2 a0 b0 hm0
     exact ⟨b, hw hb h⟩
 
+theorem tabRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty} {L : List Value}
+    (hL : ∀ a ∈ L, IsPrim a = true)
+    (hw : ∀ {v w}, HasV D (retype D B w) B → Rw v w → Rw v (retype D B w))
+    {xs xs' : List MapEntry} {d d' : Value} (hd : HasV D (retype D B d') B)
+    (he : HasEs D (retypeEs D A B xs') A B) (h : TabRel Rk Rw L xs d xs' d') :
+    TabRel Rk Rw L xs d (retypeEs D A B xs') (retype D B d') := by
+  have hg : ∀ a, HasV D (retype D B (mget xs' d' a)) B := fun a => by
+    rw [← mget_retypeEs]; exact hasV_mget hd he a
+  rw [tabRel_iff hL] at h ⊢
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, hw hd h.2.2.2.1, fun a' b' hm => ?_⟩
+  · obtain ⟨a, hf, h1, h2⟩ := h.1 a' ha
+    exact ⟨a, hf, h1, by rw [mget_retypeEs]; exact hw (hg a') h2⟩
+  · obtain ⟨a', hm, h1, h2⟩ := h.2.1 a ha hn
+    exact ⟨a', hm, h1, by rw [mget_retypeEs]; exact hw (hg a') h2⟩
+  rotate_left
+  · have hb := hasEs_vals he a' b' hm
+    obtain ⟨a0, b0, hm0, rfl, rfl⟩ := mem_retypeEs hm
+    obtain ⟨b, h⟩ := h.2.2.2.2 a0 b0 hm0
+    exact ⟨b, hw hb h⟩
+  · rw [entryKeys_retypeEs] at ha
+    obtain ⟨a0, ha0, rfl⟩ := List.mem_map.mp ha
+    have := h.2.2.1 a0 ha0
+    rwa [retype_prim (hL a0 this)]
+
+theorem mapLooks_retypeT {Rk Rw : Value → Value → Prop} {E : Option Ty} {k : LK} {A B : Ty}
+    (hk : ∀ {v w}, HasV D (retype D A w) A → Rk v w → Rk v (retype D A w))
+    (hw : ∀ {v w}, HasV D (retype D B w) B → Rw v w → Rw v (retype D B w))
+    {xs xs' : List MapEntry} {d d' : Value} (hd : HasV D (retype D B d') B)
+    (he : HasEs D (retypeEs D A B xs') A B) (h : MapLooks Rk Rw E k xs d xs' d') :
+    MapLooks Rk Rw E k xs d (retypeEs D A B xs') (retype D B d') := by
+  cases hL : tabAt E k
+  · rw [mapLooks_none hL] at h ⊢; exact lookRel_retypeT (Rk := Rk) (Rw := Rw) hk hw hd he h
+  · rw [mapLooks_some hL] at h ⊢
+    exact tabRel_retypeT (Rk := Rk) (Rw := Rw) (fun _ => tabAt_prim hL) hw hd he h
+
 theorem vkn_retypeT (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) = true) :
     ∀ n : Nat, RetypesT K D S (Own.VKn K C CT n)
   | 0, _, _, _, _, _, _, h => h.elim
@@ -638,7 +673,7 @@ theorem vkn_retypeT (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) =
       cases A <;> simp only [retype, Own.VKF] <;> try exact h
       simp only [TagsAt] at ht
       simp only [retype, HasV] at hv
-      exact ⟨ht.1, lookRel_retypeT (Rk := Own.VKn K C CT n e) (Rw := Own.VKn K C CT n f)
+      exact ⟨ht.1, mapLooks_retypeT (Rk := Own.VKn K C CT n e) (Rw := Own.VKn K C CT n f)
         (fun hx r => ih _ _ _ _ ht.2.1 hx r) (fun hx r => ih _ _ _ _ ht.2.2 hx r) hv.2.2.2.2.2.1 hv.2.2.2.2.2.2 h.2⟩
     | _ => simp only [Own.VKF] at h ⊢; exact atom h
 

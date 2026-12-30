@@ -345,6 +345,45 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
     cases he
     exact ⟨b, (h a b hab).2.2⟩
 
+/-- `lookRel_map` at a table over the keys `L`, where each key of `L` is related to some key and
+only keys of `L` are related to keys. -/
+theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List Value}
+    (hLp : ∀ a ∈ L, IsPrim a = true) (hLr : ∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a')
+    (hLm : ∀ a a', Rk a a' → a' ∈ L) {la lb : Value → Value} {es : List MapEntry} {d : Value}
+    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ Rk a (la a) ∧ Rw b (lb b)) (hd : Rw d (lb d)) :
+    TabRel Rk Rw L es d (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) := by
+  obtain ⟨-, h2, h3, h4⟩ := lookRel_map hk h hd
+  rw [tabRel_iff hLp]
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, hd, h4⟩
+  · obtain ⟨a, fa, ra⟩ := hLr a' ha
+    by_cases h0 : ∃ b ∈ entryKeys es, canonD b = canonD a
+    · obtain ⟨b, hb, e⟩ := h0
+      obtain ⟨w, hm⟩ := entryKeys_mem hb
+      obtain ⟨fb, rb, -⟩ := h b w hm
+      have e' : canonD (la b) = canonD a' := (hk _ _ _ _ fb fa rb ra).mp e
+      have hm' : MapEntry.MapEntry (la b) (lb w) ∈
+          es.map fun e => MapEntry.MapEntry (la (entryKey e)) (lb (entryVal e)) :=
+        List.mem_map.mpr ⟨_, hm, rfl⟩
+      obtain ⟨a0, f0, r0, rw0⟩ := h3 (la b) (mem_entryKeys hm')
+      have e0 : canonD a0 = canonD a := ((hk _ _ _ _ f0 fb r0 rb).mpr rfl).trans e
+      rw [mget_congr e0, mget_congr e'] at rw0
+      exact ⟨a, fa, ra, rw0⟩
+    · refine ⟨a, fa, ra, ?_⟩
+      have h0' : ¬∃ b ∈ entryKeys (es.map fun e => MapEntry.MapEntry (la (entryKey e))
+          (lb (entryVal e))), canonD b = canonD a' := by
+        rintro ⟨b', hb', e'⟩
+        obtain ⟨w', hm'⟩ := entryKeys_mem hb'
+        obtain ⟨⟨b, w⟩, hm, he⟩ := List.mem_map.mp hm'
+        simp only [MapEntry.MapEntry.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        obtain ⟨fb, rb, -⟩ := h b w hm
+        exact h0 ⟨b, mem_entryKeys hm, (hk _ _ _ _ fb fa rb ra).mpr e'⟩
+      rw [mget_none h0, mget_none h0']; exact hd
+  · obtain ⟨a', ra, r⟩ := h2 a ha hn
+    exact ⟨a', hLm _ _ ra, ra, r⟩
+  · obtain ⟨a, -, ra, -⟩ := h3 a' ha
+    exact hLm _ _ ra
+
 /-- A set of primitive values is lowered to itself. -/
 theorem any_set_prims {K : CMap} {C : Codes} {CT : DCodes} {b : Ty} {xs : List Value}
     (h : ∀ x ∈ xs, IsPrim x = true) : VK K C .any (.SetV b xs) (.SetV b xs) CT :=
@@ -686,11 +725,11 @@ theorem ek_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss 
   | .MapType A B, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw _ =>
+    next hk hw hc =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     refine (vk_own hr).mpr ?_
     simp only [lowC, Own.VK]
-    refine ⟨LowKeys.keyTag A, ?_⟩
+    refine ⟨LowKeys.keyTag A, (mapLooks_none (tabAt_countless (by simpa using hc) _)).mpr ?_⟩
     exact lookRel_map (let ⟨_, hdE, hE'⟩ := hE; Own.vk_keepsD hK hE' (ekOf_foK hdE hk))
       (fun a b hm => ⟨ek_foV hD hE hk (hes a b hm).1,
         (vk_own hr).mp (ek_vk hr hD hE hK hk (hes a b hm).1),
