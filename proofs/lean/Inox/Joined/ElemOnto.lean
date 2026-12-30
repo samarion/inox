@@ -218,7 +218,7 @@ structure DataRight (O : Oracle) (P : Program) (D : List Data) (K : CMap) (C : C
 /-- The normal forms of the values of a type that the semantics compares are distinct where it finds the
 values distinct. -/
 theorem canonD_nodup_of_distinct {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} (hD : DataOk D)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) {fuel : Int} :
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) (hfA : finFreeD D A = true) {fuel : Int} :
     ∀ {xs : List Value}, distinct_values O P fuel xs = .Ok true → (∀ x ∈ xs, HasV D x A) →
       (xs.map canonD).Nodup
   | [], _, _ => List.nodup_nil
@@ -231,12 +231,13 @@ theorem canonD_nodup_of_distinct {O : Oracle} (hO : O.Sound) {P : Program} {D : 
       set_contains_c hO.toSoundRest fun y hy => by
         rw [value_eq_hasV hD hO P hPD hE (hxs y hy) (hx x (.head _))]
         exact congrArg Result.Ok (decide_eq_decide.mpr
-          (trV_canonD_eq hD hE (hxs y hy) (hx x (.head _))))] at h
+          (trV_canonD_eq hD hE (hxs y hy) (hx x (.head _)) (noFin_hasV hfA (hxs y hy))
+            (noFin_hasV hfA (hx x (.head _)))))] at h
     dsimp only at h
     split at h
     · cases h
     · next hn =>
-      refine List.nodup_cons.mpr ⟨fun hm => hn ?_, canonD_nodup_of_distinct hO hD hPD hE h hxs⟩
+      refine List.nodup_cons.mpr ⟨fun hm => hn ?_, canonD_nodup_of_distinct hO hD hPD hE hfA h hxs⟩
       simpa only [List.mem_map, decide_eq_true_eq] using hm
 
 end
@@ -880,7 +881,7 @@ theorem kA_right [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C
     obtain ⟨kt, vt, es, d, rfl, hkt, -, hd, hes, fuel, hdi⟩ := (has_type_map hO hTW).mp hw
     rw [Inox.Local.resolve_closed hO _ (kA_closed hk hoA)] at hkt
     simp only [HasV] at hV
-    obtain ⟨-, -, -, -, ⟨-, hEq, -⟩, hVd, hVe⟩ := hV
+    obtain ⟨-, -, -, -, ⟨-, hEq, -, hfk⟩, hVd, hVe⟩ := hV
     have hVe' := hasEs_iff.mp hVe
     simp only [Value.MapV.sizeOf_spec] at hsz
     have hs := fun a b (h : MapEntry.MapEntry a b ∈ es) => sizeOf_entries h
@@ -906,7 +907,7 @@ theorem kA_right [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C
       obtain ⟨x, h1, -, h2⟩ := kA_onto hO hTW hrp hD hfn hK hE hky hk hoA
         (by have := hs a' b hm; omega) (hes a' b hm).1
       exact ⟨x, h1 hkf, h2⟩
-    · refine canonD_nodup_of_distinct hO hDk hPD hEq hdi fun x hx => ?_
+    · refine canonD_nodup_of_distinct hO hDk hPD hEq hfk hdi fun x hx => ?_
       obtain ⟨b, hm⟩ := entryKeys_mem hx
       exact (hVe' _ hm).1
   | .ADTType s Us, k, h, hu, env, w, hsz, hw, hV, v, v', hv, he => by

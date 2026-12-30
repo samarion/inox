@@ -435,7 +435,7 @@ theorem trV_canonD {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty} (h1 :
 theorem hasV_eqTys {D : List Data} {A B A' B' : Ty} {es : List MapEntry} {d : Value}
     (h : HasV D (.MapV A' B' es d) (.MapType A B)) : EqTy D A ∧ EqTy D B := by
   simp only [HasV] at h
-  exact h.2.2.2.2.1.2
+  exact ⟨h.2.2.2.2.1.2.1, h.2.2.2.2.1.2.2.1⟩
 
 private theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
     (h : List.Forall₂ R xs ys) {x : α} (hx : x ∈ xs) : ∃ y ∈ ys, R x y := by
@@ -498,6 +498,91 @@ private theorem foV_hasV_k {D : List Data} : ∀ (k : Nat) (a : Value) (T : Ty),
         simp only [Value.TupleV.sizeOf_spec] at hka
         omega) (eqTy_tuple hE U hU) hxU
 
+theorem noFins_iff : ∀ {xs : List Value}, noFins xs = true ↔ ∀ x ∈ xs, noFin x = true
+  | [] => by simp [noFins]
+  | x :: xs => by simp [noFins, noFins_iff (xs := xs)]
+
+theorem noFinE_iff : ∀ {es : List MapEntry},
+    noFinE es = true ↔ ∀ e ∈ es, noFin (entKey e) = true ∧ noFin (entVal e) = true
+  | [] => by simp [noFinE]
+  | .MapEntry k v :: es => by
+    simp only [noFinE, Bool.and_eq_true, noFinE_iff, List.forall_mem_cons, entKey, entVal, and_assoc]
+
+theorem finFrees_iff {dt : Bool} : ∀ {Ts : List Ty},
+    finFrees dt Ts = true ↔ ∀ T ∈ Ts, finFree dt T = true
+  | [] => by simp [finFrees]
+  | T :: Ts => by simp only [finFrees, Bool.and_eq_true, finFrees_iff, List.forall_mem_cons]
+
+private theorem noFin_hasV_k {D : List Data} {dt : Bool} (hD : dt = true → dataFinFree D = true) :
+    ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → finFree dt T = true → HasV D a T →
+      noFin a = true
+  | 0, _, _, h, _, _ => by omega
+  | k + 1, a, T, hka, hT, ha => by
+    rcases fragTy_cases (hasV_fragTy ha) with
+      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int ha; rfl
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; rfl
+    · obtain ⟨p, rfl⟩ := hasV_real ha; rfl
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; rfl
+    · cases a <;> try no_hasV ha
+      rfl
+    · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
+      simp only [noFin]
+      refine noFins_iff.mpr fun x hx => ?_
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left hxs hx
+      refine noFin_hasV_k hD k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hka
+        omega) ?_ hxU
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+      have hdt : dt = true := by simpa only [finFree] using hT
+      have hdm := (findCtor_spec hc).1
+      have hcm := List.mem_of_getElem? (findCtor_spec hc).2
+      have hD' := hD hdt
+      simp only [dataFinFree, List.all_eq_true] at hD'
+      rw [hdt]
+      exact hD' d1 hdm (c, fs) hcm f hf
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      simp only [noFin]
+      refine noFins_iff.mpr fun x hx => noFin_hasV_k hD k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) (by simpa only [finFree] using hT) (hxs x hx)
+    · obtain ⟨A1, B1, xs, d, rfl, hA1, -, -, -, -, hd, hes⟩ := hasV_map ha
+      simp only [finFree, Bool.and_eq_true, Bool.not_eq_true'] at hT
+      obtain ⟨⟨hk, hTA⟩, hTB⟩ := hT
+      simp only [Value.MapV.sizeOf_spec] at hka
+      simp only [noFin, hA1, hk, Bool.not_false, Bool.true_and, Bool.and_eq_true]
+      refine ⟨noFinE_iff.mpr fun e he => ?_, noFin_hasV_k hD k d B (by omega) hTB hd⟩
+      have h1 := List.sizeOf_lt_of_mem he
+      obtain ⟨a, b⟩ := e
+      simp only [MapEntry.MapEntry.sizeOf_spec] at h1
+      exact ⟨noFin_hasV_k hD k a A (by omega) hTA (hes _ he).1,
+        noFin_hasV_k hD k b B (by omega) hTB (hes _ he).2⟩
+    · cases a <;> try no_hasV ha
+      rfl
+    · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
+      simp only [noFin]
+      refine noFins_iff.mpr fun x hx => ?_
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left hxs hx
+      exact noFin_hasV_k hD k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hka
+        omega) (finFrees_iff.mp (by simpa only [finFree] using hT) U hU) hxU
+
+/-- The values of a type of `finFreeD` hold no map over Booleans or bit-vectors. -/
+theorem noFin_hasV {D : List Data} {a : Value} {T : Ty} (hT : finFreeD D T = true)
+    (ha : HasV D a T) : noFin a = true :=
+  noFin_hasV_k (dt := dataFinFree D) id _ a T (Nat.lt_succ_self _) hT ha
+
+/-- The keys of a map of the bridge hold no map over Booleans or bit-vectors. -/
+theorem noFin_keys {D : List Data} {A B A' B' : Ty} {es : List MapEntry} {d : Value}
+    (h : HasV D (.MapV A' B' es d) (.MapType A B)) : ∀ e ∈ es, noFin (entKey e) = true := by
+  obtain ⟨_, _, _, _, he, -, -, -, -, -, -, hes⟩ := hasV_map h
+  cases he
+  exact fun e hm => noFin_hasV (hasV_map_finFree h) (hes e hm).1
+
 /-- The values of a type that the semantics compares are first-order. -/
 theorem foV_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) : FoV a :=
   foV_hasV_k _ a T (Nat.lt_succ_self _) hE ha
@@ -514,6 +599,149 @@ theorem trV_canonD_eq {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty} (h
     (h1 : HasV D v T) (h2 : HasV D v' T) (n1 : noFin v = true) (n2 : noFin v' = true) :
     trV D v = trV D v' ↔ canonD v = canonD v' :=
   trV_canonD hD h1 h2 (foV_hasV hE h1) (foV_hasV hE h2) n1 n2
+
+theorem keyCls_congr {nf nf' : Value → Value} {v : Value} {es : List MapEntry}
+    (h : ∀ e ∈ es, nf (entryKey e) = nf' (entryKey e)) : keyCls v es nf = keyCls v es nf' := by
+  simp only [keyCls]
+  exact List.filter_congr fun e he => by rw [h e he]
+
+/-- Values of a type of the bridge with the same normal form `canonD` have the same normal form
+`canonK`: the keys of their maps hold no map over Booleans or bit-vectors (`finFreeD`), so the two
+normal forms class them alike. -/
+theorem canonK_of_canonD {D : List Data} {v v' : Value} {T : Ty} (h1 : HasV D v T)
+    (h2 : HasV D v' T) (h : canonD v = canonD v') : canonK v = canonK v' := by
+  suffices H : ∀ s v v' T, sizeOf v < s → sizeOf v' < s → HasV D v T → HasV D v' T →
+      canonD v = canonD v' → canonK v = canonK v' from
+    H _ v v' T (Nat.lt_succ_of_le (Nat.le_max_left _ _))
+      (Nat.lt_succ_of_le (Nat.le_max_right _ _)) h1 h2 h
+  clear h1 h2 h
+  intro s
+  induction s with
+  | zero => intro _ _ _ h; omega
+  | succ s ih =>
+  have hl : ∀ (vs vs' : List Value) (Ts : List Ty), (∀ x ∈ vs, sizeOf x < s) →
+      (∀ x ∈ vs', sizeOf x < s) → HasVs D vs Ts → HasVs D vs' Ts →
+      canonDs vs = canonDs vs' → canonKs vs = canonKs vs' := by
+    intro vs
+    induction vs with
+    | nil =>
+      intro vs' Ts _ _ h1 h2 _
+      cases Ts <;> cases vs' <;> simp_all [HasVs, canonKs]
+    | cons v vs ihv =>
+      intro vs' Ts hs hs' h1 h2 he
+      cases Ts with
+      | nil => simp [HasVs] at h1
+      | cons T Ts =>
+      cases vs' with
+      | nil => simp [HasVs] at h2
+      | cons v' vs' =>
+      simp only [HasVs] at h1 h2
+      simp only [canonDs, List.cons.injEq] at he
+      simp only [canonKs, List.cons.injEq]
+      exact ⟨ih v v' T (hs v (.head _)) (hs' v' (.head _)) h1.1 h2.1 he.1,
+        ihv vs' Ts (fun x hx => hs x (.tail _ hx)) (fun x hx => hs' x (.tail _ hx)) h1.2 h2.2 he.2⟩
+  intro v v' T hs hs' h1 h2 he
+  cases T with
+  | MapType A B =>
+    obtain ⟨A1, B1, xs, d, rfl, hA1, -, hA, -, hk, hd, hxs⟩ := hasV_map h1
+    obtain ⟨A2, B2, ys, e, rfl, hA2, -, -, -, -, he', hys⟩ := hasV_map h2
+    have nx := noFin_keys h1
+    have ny := noFin_keys h2
+    have cx : ∀ v, keyCls v xs canonK = keyCls v xs canonD := fun v =>
+      keyCls_congr fun z hz => canonK_eq_canonD (nx z hz)
+    have cy : ∀ v, keyCls v ys canonK = keyCls v ys canonD := fun v =>
+      keyCls_congr fun z hz => canonK_eq_canonD (ny z hz)
+    obtain ⟨hde, hcl⟩ := canonD_map_cls.mp he
+    have hlk : ∀ v, canonK (clsVal d (keyCls v xs canonK)) = canonK (clsVal e (keyCls v ys canonK)) := by
+      intro v
+      obtain ⟨gx, sx⟩ : HasV D (clsVal d (keyCls v xs)) B ∧
+          sizeOf (clsVal d (keyCls v xs)) < sizeOf (Value.MapV A1 B1 xs d) := by
+        simp only [clsVal]
+        cases hc : (keyCls v xs).head? with
+        | none => exact ⟨hd, by simp only [Option.elim, Value.MapV.sizeOf_spec]; omega⟩
+        | some z =>
+          have hz := (mem_keyCls.mp (List.mem_of_mem_head? hc)).1
+          have := sizeOf_entries hz
+          obtain ⟨zk, zv⟩ := z
+          exact ⟨(hxs _ hz).2, by simp only [entryVal, entVal, Value.MapV.sizeOf_spec, Option.elim] at this ⊢; omega⟩
+      obtain ⟨gy, sy⟩ : HasV D (clsVal e (keyCls v ys)) B ∧
+          sizeOf (clsVal e (keyCls v ys)) < sizeOf (Value.MapV A2 B2 ys e) := by
+        simp only [clsVal]
+        cases hc : (keyCls v ys).head? with
+        | none => exact ⟨he', by simp only [Option.elim, Value.MapV.sizeOf_spec]; omega⟩
+        | some z =>
+          have hz := (mem_keyCls.mp (List.mem_of_mem_head? hc)).1
+          have := sizeOf_entries hz
+          obtain ⟨zk, zv⟩ := z
+          exact ⟨(hys _ hz).2, by simp only [entryVal, entVal, Value.MapV.sizeOf_spec, Option.elim] at this ⊢; omega⟩
+      rw [cx, cy]
+      exact ih _ _ B (by omega) (by omega) gx gy (hcl v)
+    by_cases hT : finTag A = true
+    · rw [canonK_map_fin (by rw [hA1]; exact hT) (hA2.trans hA1.symm)]
+      intro κ _
+      rw [lookupC_clsK, lookupC_clsK]
+      exact hlk κ
+    · have hT' : finTag A = false := by simpa using hT
+      rw [canonK_map_cls (by rw [hA1]; exact hT') (by rw [hA2]; exact hT')]
+      exact ⟨ih d e B (by simp only [Value.MapV.sizeOf_spec] at hs; omega)
+        (by simp only [Value.MapV.sizeOf_spec] at hs'; omega) hd he' hde, hlk⟩
+  | SetType E =>
+    cases v <;> simp only [HasV] at h1
+    cases v' <;> simp only [HasV] at h2
+    rename_i B xs B' ys
+    obtain ⟨-, -, hx⟩ := h1
+    obtain ⟨-, -, hy⟩ := h2
+    replace hx := hasVall_iff.mp hx
+    replace hy := hasVall_iff.mp hy
+    simp only [Value.SetV.sizeOf_spec] at hs hs'
+    obtain ⟨e1, e2⟩ := canonD_set_eq.mp he
+    refine canonK_set_eq.mpr ⟨fun x hxm => ?_, fun y hym => ?_⟩
+    · obtain ⟨y, hym, ey⟩ := e1 x hxm
+      exact ⟨y, hym, ih y x E (by have := List.sizeOf_lt_of_mem hym; omega)
+        (by have := List.sizeOf_lt_of_mem hxm; omega) (hy y hym) (hx x hxm) ey⟩
+    · obtain ⟨x, hxm, ex⟩ := e2 y hym
+      exact ⟨x, hxm, ih x y E (by have := List.sizeOf_lt_of_mem hxm; omega)
+        (by have := List.sizeOf_lt_of_mem hym; omega) (hx x hxm) (hy y hym) ex⟩
+  | ADTType s args =>
+    cases args with
+    | cons _ _ => cases v <;> simp [HasV] at h1
+    | nil =>
+    cases v <;> simp only [HasV] at h1
+    cases v' <;> simp only [HasV] at h2
+    rename_i c tps vs c' tps' vs'
+    obtain ⟨rfl, d, i, fs, hc, hd, hvs⟩ := h1
+    obtain ⟨rfl, d', i', fs', hc', hd', hvs'⟩ := h2
+    simp only [canonD, Value.ADTV.injEq, true_and] at he
+    obtain ⟨rfl, he⟩ := he
+    rw [hc] at hc'
+    cases hc'
+    simp only [Value.ADTV.sizeOf_spec] at hs hs'
+    simp only [canonK, Value.ADTV.injEq, true_and]
+    exact hl vs vs' _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+      (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hvs hvs' he
+  | TupleType Ts =>
+    cases v <;> simp only [HasV] at h1
+    cases v' <;> simp only [HasV] at h2
+    rename_i vs vs'
+    simp only [Value.TupleV.sizeOf_spec] at hs hs'
+    simp only [canonD, Value.TupleV.injEq] at he
+    simp only [canonK, Value.TupleV.injEq]
+    exact hl vs vs' _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+      (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h1.2 h2.2 he
+  | _ =>
+    cases v <;> cases v' <;> first | (simp only [HasV] at h1; done) | (simp only [HasV] at h2; done) |
+      (simp only [canonD] at he; simp only [canonK, he])
+
+/-- Values of a type of the bridge with the same normal form `canonD` are the same SMT value. -/
+theorem trV_eq_of_canonD {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty} (h1 : HasV D v T)
+    (h2 : HasV D v' T) (f1 : FoV v) (f2 : FoV v') (h : canonD v = canonD v') : trV D v = trV D v' :=
+  (trV_canonK hD h1 h2 f1 f2).mpr (canonK_of_canonD h1 h2 h)
+
+/-- Values of a type that the semantics compares, with the same normal form `canonD`, are the same
+SMT value. -/
+theorem trV_eq_of_canonD_eq {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty} (hE : EqTy D T)
+    (h1 : HasV D v T) (h2 : HasV D v' T) (h : canonD v = canonD v') : trV D v = trV D v' :=
+  trV_eq_of_canonD hD h1 h2 (foV_hasV hE h1) (foV_hasV hE h2) h
 
 /-- The value of a key of the entries of a map of Logos is that of the first entry of its class for
 `canonK`. -/

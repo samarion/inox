@@ -849,7 +849,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
           fun x hx => Own.vk_tab_mem hL (hka' x hx), hbb d hdv.2 hdv.1,
           fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
     refine ⟨.MapV A B xs d, ⟨htag, hrel⟩,
-      hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2 hdv.1 hE, ?_⟩
+      hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2.1 hB.2.2.2.2.2 hdv.1 hE, ?_⟩
     · rw [trV_map_retag (A := A) (B := B) es dw hA1 hB.1]
       have he' := he
       simp only [trV, Smtm.SmtValue.Map.injEq] at he'

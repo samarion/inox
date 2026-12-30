@@ -202,7 +202,7 @@ theorem mapIs_const (hD : DataOk D) {E : Env} {a b : LK} {U W A B : Ty} {z : Smt
   simp only [FragTy] at hT
   refine ⟨[], v, [], w, by rw [hz u hu rfl, trV, trV, hw], by simp, hty, by simp [map_keys], lookRel_nil hr,
     fun h => ?_, fun h => ?_⟩
-  · exact ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 (hf h).1 (by simp),
+  · exact ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 (hf h).1 (by simp),
       lookRel_nil (hf h).2⟩
   · rw [erase_frag hT.1] at h
     rw [trV, erase_frag hT.1]
@@ -242,7 +242,7 @@ theorem mapIs_store (hrp : C.Plain) (hD : DataOk D) {tenv : List TypeBinding} {b
     obtain ⟨_, _, _, _, hv, -, -, -, -, -, hde, hes⟩ := hasV_map (hf h).1
     cases hv
     simp only [FragTy] at hF
-    refine hasV_map_of hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1 hF.2.2.2.2 hde fun p hp => ?_
+    refine hasV_map_of hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1 hF.2.2.2.2.1 hF.2.2.2.2.2 hde fun p hp => ?_
     rcases List.mem_cons.mp hp with rfl | hp
     · exact ⟨(hfx h).1, (hfy h).1⟩
     · exact hes p hp
@@ -321,7 +321,7 @@ theorem constMap_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Bind
   simp only [FragTy] at hT
   exact ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) [] v, .MapV A B [] w,
     by rw [hz u hu rfl, trV, trV, hw],
-    fun h => ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 (hf h).1 (by simp),
+    fun h => ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 (hf h).1 (by simp),
       vk_mapKinds hrp hk htag hnt (lookRel_nil (hf h).2)⟩,
     (has_type_map hO hTW).mpr ⟨_, _, [], v, rfl, rfl, rfl, hty, by simp, 0,
       by simp [map_keys, distinct_values]⟩, vk_mapKinds hrp hk htag hnt (lookRel_nil hr)⟩

@@ -7,6 +7,7 @@ public import Inox.Model
 public import Inox.Sets
 public import Inox.Maps
 public import Inox.FinMaps
+public import Inox.NormalFormK
 public import Inox.Classes
 public import Cpc.Proofs.TypePreservation.Helpers
 import all Inox.Semantics
@@ -287,6 +288,31 @@ is only made where it could. -/
 def SetEl (D : List Data) (T : Ty) : Prop := EqTy D T ∨ IsFn T
 
 mutual
+/-- The type holds no map whose keys are Booleans or bit-vectors (`finTag`), where a datatype holds
+none exactly where `dt` holds. The semantics compares such maps key by key, and their normal forms
+`canonD` are not those of the semantics, while lookups of the lowered maps class keys by `canonD`: on
+values without such maps, these are the normal forms of the semantics (`canonK_eq_canonD`). -/
+def finFree (dt : Bool) : Ty → Bool
+  | .ADTType _ _ => dt
+  | .SetType A => finFree dt A
+  | .MapType A B => !finTag A && finFree dt A && finFree dt B
+  | .TupleType Ts => finFrees dt Ts
+  | _ => true
+/-- `finFree` of each type. -/
+def finFrees (dt : Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => finFree dt T && finFrees dt Ts
+end
+
+/-- The fields of the datatypes of `D` hold no map over Booleans or bit-vectors. -/
+def dataFinFree (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => finFree true f.2
+
+/-- The values of the type `T` of the bridge hold no map over Booleans or bit-vectors, in the fields
+of the datatypes of `D` too. -/
+def finFreeD (D : List Data) (T : Ty) : Bool := finFree (dataFinFree D) T
+
+mutual
 /-- The types of the bridge. The elements of a set and the keys and the values of a map are of
 types that the semantics compares (`EqTy`). A type of functions is over types of the bridge. -/
 def FragTy (D : List Data) : Ty → Prop
@@ -296,7 +322,7 @@ def FragTy (D : List Data) : Ty → Prop
   | .BVType _ w => 0 < w
   | .StringType => True
   | .SetType A => FragTy D A ∧ SetEl D A
-  | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyOk D A B ∧ EqTy D A ∧ EqTy D B
+  | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyOk D A B ∧ EqTy D A ∧ EqTy D B ∧ finFreeD D A = true
   | .ADTType s [] => (findData D s).isSome
   | .FunctionType As B => FragTys D As ∧ FragTy D B
   | .TupleType Ts => FragTys D Ts ∧ (findTuple D (trTs D Ts)).isSome
@@ -836,7 +862,8 @@ def HasV (D : List Data) : Value → Ty → Prop
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
   | .SetV B xs, .SetType A => erase B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
   | .MapV A' B' es d, .MapType A B =>
-    erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyOk D A B ∧ EqTy D A ∧ EqTy D B) ∧
+    erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧
+      (KeyOk D A B ∧ EqTy D A ∧ EqTy D B ∧ finFreeD D A = true) ∧
       HasV D d B ∧ HasEs D es A B
   | .ClosureV ps b e, .FunctionType As B =>
     (FragTys D As ∧ FragTy D B) ∧ FunTyping.ok (.ClosureV ps b e) As B
@@ -1005,21 +1032,29 @@ theorem trV_map_retag {D : List Data} {A B A' B' : Ty} (es : List MapEntry) (d :
     trV D (.MapV A' B' es d) = trV D (.MapV A B es d) := by
   simp only [trV, hA', erase_frag hA]
 
+/-- The keys of a map of the bridge hold no map over Booleans or bit-vectors. -/
+theorem hasV_map_finFree {D : List Data} {v : Value} {A B : Ty} (h : HasV D v (.MapType A B)) :
+    finFreeD D A = true := by
+  cases v <;> try no_hasV h
+  case MapV A' B' es d =>
+    simp only [HasV] at h
+    exact h.2.2.2.2.1.2.2.2
+
 theorem hasV_map_of' {D : List Data} {A B A' B' : Ty} {es : List MapEntry} {d : Value}
     (hA' : erase A' = A) (hB' : erase B' = B)
     (hA : FragTy D A) (hB : FragTy D B) (hk : KeyOk D A B) (hEA : EqTy D A) (hEB : EqTy D B)
-    (hd : HasV D d B)
+    (hfk : finFreeD D A = true) (hd : HasV D d B)
     (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) :
     HasV D (.MapV A' B' es d) (.MapType A B) := by
   simp only [HasV]
-  exact ⟨hA', hB', hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
+  exact ⟨hA', hB', hA, hB, ⟨hk, hEA, hEB, hfk⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_map_of {D : List Data} {A B : Ty} {es : List MapEntry} {d : Value}
     (hA : FragTy D A) (hB : FragTy D B) (hk : KeyOk D A B) (hEA : EqTy D A) (hEB : EqTy D B)
-    (hd : HasV D d B)
+    (hfk : finFreeD D A = true) (hd : HasV D d B)
     (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) : HasV D (.MapV A B es d) (.MapType A B) := by
   simp only [HasV]
-  exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
+  exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB, hfk⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : FragTy D T := by
   cases T <;> try (cases v <;> no_hasV h)
@@ -1917,7 +1952,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) {N : Ty → Prop} (hN : InvC
         exact ⟨typed_inv_k hD hN uc k _ (by omega) A hA (hN.map _ _ hne).1 h1 h3,
           typed_inv_k hD hN uc k _ (by omega) B hB (hN.map _ _ hne).2 h2 h4⟩
       obtain ⟨es, hes, hents⟩ := exists_entries hex
-      refine ⟨.MapV A B es dv, hasV_map_of hA hB hkA hT.2.2.2.1 hT.2.2.2.2 hdv hes, ?_⟩
+      refine ⟨.MapV A B es dv, hasV_map_of hA hB hkA hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hdv hes, ?_⟩
       simp only [trV, erase_frag hA]
       rw [← hents, ← hdeq]
       rcases hkA with hinf | ⟨hfin, _⟩
@@ -3003,14 +3038,14 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
         have h1 := getE_props (k := entKey q) hd hxs A1 B1
         have h2 := getE_props (k := entKey q) he hys A2 B2
         simp only [Value.MapV.sizeOf_spec] at h1 h2
-        exact value_eq_k hD hO P hPD k _ _ B (by omega) (by omega) hF.2.2.2.2 h1.1 h2.1
+        exact value_eq_k hD hO P hPD k _ _ B (by omega) (by omega) hF.2.2.2.2.1 h1.1 h2.1
       rcases hkA with hkA | hkF
       · have hiff := trV_map_eq hD hA hkA hd he hxs hys
         rw [← trV_map_retag (A' := A1) (B' := B1) (B := B) xs d hA1 hA,
           ← trV_map_retag (A' := A2) (B' := B2) (B := B) ys e hA2 hA] at hiff
         rw [hO.value_eq]
         dsimp only
-        rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2 hd he]
+        rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2.1 hd he]
         dsimp only
         by_cases hde : trV D d = trV D e
         · rw [dite_eq_left_of_eq_true (by simp [hde]),
@@ -3068,7 +3103,7 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
           ← trV_map_retag (A' := A2) (B' := B2) (B := B) ys e hA2 hA] at hiff
         rw [hO.value_eq]
         dsimp only
-        rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2 hd he]
+        rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2.1 hd he]
         dsimp only
         by_cases hde : trV D d = trV D e
         · rw [dite_eq_left_of_eq_true (by simp [hde])]
@@ -3156,12 +3191,12 @@ theorem no_closure_k {D : List Data} :
       obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
       simp only [Value.MapV.sizeOf_spec] at hka
       simp only [contains_function, Bool.or_eq_false_iff]
-      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
+      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2.1 hd⟩
       have h1 := sizeOf_entries hm
       have h2 := hxs _ hm
       simp only [entKey, entVal] at h1 h2
       exact ⟨no_closure_k k k' A (by omega) hf.2.2.2.1 h2.1,
-        no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
+        no_closure_k k v B (by omega) hf.2.2.2.2.1 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
       simp only [contains_function]

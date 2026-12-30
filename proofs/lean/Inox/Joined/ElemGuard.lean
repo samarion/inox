@@ -158,7 +158,7 @@ theorem map_typedAs {A B A' B' : Ty} {es : List MapEntry} {d : Value}
   obtain ⟨_, _, _, _, he, hA', hB', hFA, hFB, hKI, hdV, hesV⟩ := hasV_map hw
   cases he
   obtain ⟨hEA, hEB⟩ : EqTy D A ∧ EqTy D B := by
-    simp only [HasV] at hw; exact hw.2.2.2.2.1.2
+    simp only [HasV] at hw; exact ⟨hw.2.2.2.2.1.2.1, hw.2.2.2.2.1.2.2.1⟩
   obtain ⟨d', hd1, hd2, hd3⟩ := hd
   have hK : ∀ a : Value, ∃ u, (∃ e ∈ es, entKey e = a) → TypedAs D O P A a u := fun a => by
     by_cases h : ∃ e ∈ es, entKey e = a
@@ -180,7 +180,7 @@ theorem map_typedAs {A B A' B' : Ty} {es : List MapEntry} {d : Value}
     obtain ⟨e, he, rfl⟩ := hys y hy
     exact ⟨(hf _ ⟨e, he, rfl⟩).2.1, (hg _ ⟨e, he, rfl⟩).2.1⟩
   refine ⟨.MapV A B ys d', ?_, hasV_map_of' (erase_frag hFA) (erase_frag hFB) hFA hFB hKI hEA hEB
-    hd2 hyV, fun env' => ?_⟩
+    (hasV_map_finFree hw) hd2 hyV, fun env' => ?_⟩
   · have h1 : trV D (.MapV A' B' es d) = trV D (.MapV A B es d) := by
       simp only [trV, hA', erase_frag hFA]
     rw [h1]

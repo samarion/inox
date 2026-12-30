@@ -375,7 +375,7 @@ theorem atTy_store (hD : DataOk D) {m k v : SmtTerm} {A B : Ty} (hm : AtTy D M m
       rcases List.mem_cons.mp he with rfl | he
       · exact ⟨hx, hy⟩
       · exact hxs e he
-  exact ⟨_, hasV_map_of hA hB hkA hE.1 hE.2 hd hys, by
+  exact ⟨_, hasV_map_of hA hB hkA hE.1 hE.2.1 hE.2.2 hd hys, by
     simp only [__smtx_model_eval, hem, hex, hey]
     exact trV_store_ok hD hA hkA hd hxs hys hx hy fun _ _ => rfl⟩
 
@@ -485,7 +485,7 @@ theorem valOp_ok (hty : LogosTyping) (hw : model_wf M) (hD : DataOk D) (hF : FoD
     have hT := fragTy_of_kind hF hk
     simp only [FragTy] at hT
     exact (hrec _ _ _ h).imp_right fun ⟨v, hv, he⟩ => ⟨.MapV K V [] v,
-      hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hv (by simp), hcst _ _ _ _ ha v hv he⟩
+      hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2.1 hT.2.2.2.2.2 hv (by simp), hcst _ _ _ _ ha v hv he⟩
   · cases h
 
 /-- The value of a term is one of the type, unless a condition of `valT` holds. -/

@@ -230,6 +230,12 @@ theorem collKey_prim {E : Ty} {p : PK} (h : collKey E = some p) : collPrim E = s
   unfold collKey at h
   split at h <;> cases h <;> rfl
 
+/-- The keys of a type of `collKey` hold no map. -/
+theorem collKey_finFree {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) :
+    finFreeD D E = true := by
+  unfold collKey at h
+  split at h <;> first | rfl | cases h
+
 theorem collKey_inf {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) : KeyInf D E := by
   unfold collKey at h
   split at h
@@ -448,7 +454,8 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
             (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF (hes _ hab).2).2⟩)
         (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hF hd).2
         (K.keyTag_stored fun T hT => by cases hT; exact he),
-      hasV_map_of' he he' hFA hFB (.inl (collKey_inf hE)) hEA hEB (collPrim_any hF hd)
+      hasV_map_of' he he' hFA hFB (.inl (collKey_inf hE)) hEA hEB
+        (collKey_finFree hE) (collPrim_any hF hd)
         fun e hm => ⟨collPrim_any hE' (hes e hm).1, collPrim_any hF (hes e hm).2⟩,
       p, q, rfl, hE, hF, he, he', hd, hes, hn⟩
 

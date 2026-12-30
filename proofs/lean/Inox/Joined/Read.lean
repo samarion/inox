@@ -964,8 +964,9 @@ def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty
     (findData D (lowData M s tps)).isSome && (foNames D).contains (lowData M s tps)
   | .RefinementType _ T _ => ekTyOk D τ τs M T
   | .TupleType Ts => ekTysOk D τ τs M Ts && (findTuple D (trTs D (lowTys τs M Ts))).isSome
-  | .SetType A => ekTyOk D τ τs M A
-  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && infSort (trT D (lowTy τs M A))
+  | .SetType A => ekTyOk D τ τs M A && finFreeD D (lowTy τs M A)
+  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B &&
+    (infSort (trT D (lowTy τs M A)) && finFreeD D (lowTy τs M A))
   | .SigmaType ps U => ekPsOk D τ τs M ps && ekTyOk D τ τs M U &&
     (findTuple D (trTs D (lowTys τs M (param_types ps ++ [U])))).isSome
   | _ => false

@@ -987,7 +987,7 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
         .MapV k1 v1 xs d1, .MapV k2 v2 ys d2] ∧ erase b = K ∧
         erase k1 = K ∧ erase k2 = K ∧ erase v2 = B ∧
         (∀ x ∈ ks, HasV D x K) ∧ FragTy D K ∧
-        (KeyOk D K B ∧ EqTy D K ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
+        (KeyOk D K B ∧ EqTy D K ∧ EqTy D B ∧ finFreeD D K = true) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
         (∀ e ∈ xs, HasV D (entKey e) K ∧ HasV D (entVal e) B) ∧
         (∀ e ∈ ys, HasV D (entKey e) K ∧ HasV D (entVal e) B) := by
     intro vs h

@@ -94,10 +94,6 @@ theorem mapFreesIn_iff {ns : List Id} : ∀ {Ts : List Ty}, mapFreesIn ns Ts = t
   | [] => by simp [mapFreesIn]
   | T :: Ts => by simp [mapFreesIn, mapFreesIn_iff (Ts := Ts)]
 
-theorem noFins_iff : ∀ {xs : List Value}, noFins xs = true ↔ ∀ x ∈ xs, noFin x = true
-  | [] => by simp [noFins]
-  | x :: xs => by simp [noFins, noFins_iff (xs := xs)]
-
 private theorem forall₂_mem_left' {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
     (h : List.Forall₂ R xs ys) {x : α} (hx : x ∈ xs) : ∃ y ∈ ys, R x y := by
   induction h with

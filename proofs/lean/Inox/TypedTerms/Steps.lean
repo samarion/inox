@@ -1017,7 +1017,8 @@ theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es 
     obtain ⟨w, h1, h2, h3⟩ := h
     refine ⟨w, h1, h2, h3.imp_right fun ⟨e, he, h4, h5⟩ => ⟨entKey e, ?_, ?_, (hes e he).1, h5⟩⟩
     · obtain ⟨a, b⟩ := e; exact mem_entryKeys he
-    · rw [h4, Inox.Joined.getE_mget hD hE (fun e he => (hes e he).1) (hes e he).1]
+    · rw [h4, Inox.Joined.getE_mget hD hE (fun e he => (hes e he).1) (hes e he).1
+        (Inox.Joined.noFin_keys hv) (Inox.Joined.noFin_keys hv e he)]
   clear hsel hm hv
   induction es with
   | nil => exact ⟨d, by simp [trEs, lookupE], hd, .inl rfl⟩
@@ -1261,7 +1262,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
               · rcases hor with rfl | ⟨a, ha, rfl, haA, hkt⟩
                 · exact absurd rfl hwd
                 · obtain ⟨u, hu, hp⟩ := (hes a ha).2 hf fun h =>
-                    hwd ((Inox.Joined.trV_canonD_eq hD (Inox.Joined.hasV_eqTys hA).2 hwB hdB).mpr h)
+                    hwd (Inox.Joined.trV_eq_of_canonD_eq hD (Inox.Joined.hasV_eqTys hA).2 hwB hdB h)
                   exact .inr ⟨bs, hc, u, _, ⟨hkt.symm, haA, hu⟩, hQ (hp _ _ _) hq⟩
             · cases hmt
         · cases hm

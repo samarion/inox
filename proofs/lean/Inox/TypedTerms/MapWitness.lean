@@ -302,7 +302,7 @@ theorem hasV_map_at {A B : Ty} {v : Value} (h : HasV D v (.MapType A B)) :
   obtain ⟨A', B', xs, d, rfl, hA', -, hA, -, -, hd, hes⟩ := hasV_map h
   simp only [FragTy] at hF
   exact ⟨xs, d, trV_map_retag xs d hA' hA,
-    hasV_map_of hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1 hF.2.2.2.2 hd hes⟩
+    hasV_map_of hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1 hF.2.2.2.2.1 hF.2.2.2.2.2 hd hes⟩
 
 /-- A model takes a key of the map of `w` whose value isn't of the type of the values, where there is
 one, and what its other constants say (`Good`) stays. -/
