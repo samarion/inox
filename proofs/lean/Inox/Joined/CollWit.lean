@@ -350,6 +350,18 @@ theorem lookRel_of_prims {K : CMap} {C : Codes} {CT : DCodes} {k1 k2 : LK} (h1 :
   exact lookRel_mono (fun _ _ => vk_of_own_prim h1) (fun _ _ => vk_of_own_prim h2)
     ((mapLooks_none ht).mp h.2)
 
+/-- The lowering of a map of primitive keys and values has a stored type of keys of its kind
+(`CMap.KeyTag`). -/
+theorem keyTag_of_prims {K : CMap} {C : Codes} {CT : DCodes} {k1 k2 : LK} {A0 B0 : Option Ty}
+    {A B A' B' : Ty} {es es' : List MapEntry} {d d' : Value}
+    (hes : ∀ a b, MapEntry.MapEntry a b ∈ es → IsPrim a = true ∧ IsPrim b = true)
+    (hd : IsPrim d = true) (h : VK K C (.mmap A0 B0 k1 k2) (.MapV A B es d) (.MapV A' B' es' d') CT) :
+    K.KeyTag A0 A' := by
+  simp only [VK] at h
+  obtain ⟨u, hu, h⟩ := h
+  cases repV_det hu (.map (repVE_prims hes) (.leaf (isLeaf_prim hd)))
+  exact h.1
+
 /-- A map of primitive keys and values of one kind each is related to itself, where the lowering gives its
 stored type of keys (`CMap.KeyTag`). -/
 theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option Ty}
