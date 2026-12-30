@@ -3,6 +3,7 @@ module
 
 public import Inox.FEquivalent
 public import Inox.ErasedAlike
+public import Inox.Canon
 import all Inox.Semantics
 import all Inox.FEval
 
@@ -1169,6 +1170,21 @@ theorem VarsAt.append_binds {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n
       bind_all_lookup_none hb1 x hx, bind_all_lookup_none hb2 x hx]
     exact h x
 
+theorem VarsAt.capture {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Nat}
+    {cl : List (Id × Nat)} {v1 v2 : List Binding} (e : Expr)
+    (h : VarsAt A Gr O P n cl v1 v2) :
+    VarsAt A Gr O P n cl (sort_bindings (trim_vars e [] v1))
+      (sort_bindings (trim_vars e [] v2)) := by
+  intro x
+  by_cases hx : occurs_free x e = true
+  · rw [Inox.Canon.lookup_sort_trim hx v1, Inox.Canon.lookup_sort_trim hx v2]
+    exact h x
+  · have hnot : ∀ l, lookup_var (sort_bindings (trim_vars e [] l)) x = .Stuck := fun l =>
+      Inox.Canon.lookup_not_mem fun v hm =>
+        hx ((Inox.Canon.mem_trim e [] l x v).1 (Inox.Canon.mem_sort.mp hm)).1
+    rw [hnot v1, hnot v2]
+    exact .inr trivial
+
 /-- A variable holds an `EV`-equivalent value under `cl` (its rank defaults to `0`). -/
 def isZeroCl (cl : List (Id × Nat)) (x : Id) : Bool := ((cl.lookup x).getD 0) == 0
 
@@ -1637,20 +1653,30 @@ theorem erFreePairsAt_mem {ap : Bool} {F C : Id → Bool} {cl : List (Id × Nat)
     · cases ha; exact h.1
     · exact erFreePairsAt_mem h.2 ha
 
-theorem clFree_of_nil : ∀ (bvs : List Id),
-    (∀ e : Expr, clFreeE bvs (isZeroCl []) e = true) ∧
-    (∀ es : List Expr, clFreeEs bvs (isZeroCl []) es = true) ∧
-    (∀ es : List ExprPair, clFreePairs bvs (isZeroCl []) es = true) ∧
-    (∀ t : Ty, clFreeT bvs (isZeroCl []) t = true) ∧
-    (∀ ts : List Ty, clFreeTs bvs (isZeroCl []) ts = true) ∧
-    (∀ ps : List Param, clFreePs bvs (isZeroCl []) ps = true) := by
+theorem allZero_lookup : ∀ {cl : List (Id × Nat)}, (∀ p ∈ cl, p.2 = 0) →
+    ∀ x, (cl.lookup x).getD 0 = 0
+  | [], _, _ => rfl
+  | (a, r) :: cl, h, x => by
+    have hr : r = 0 := h (a, r) List.mem_cons_self
+    simp only [List.lookup_cons]
+    split
+    · exact hr
+    · exact allZero_lookup (fun p hp => h p (List.mem_cons_of_mem _ hp)) x
+
+theorem clFree_of_true (ok : Id → Bool) (hok : ∀ x, ok x = true) : ∀ (bvs : List Id),
+    (∀ e : Expr, clFreeE bvs ok e = true) ∧
+    (∀ es : List Expr, clFreeEs bvs ok es = true) ∧
+    (∀ es : List ExprPair, clFreePairs bvs ok es = true) ∧
+    (∀ t : Ty, clFreeT bvs ok t = true) ∧
+    (∀ ts : List Ty, clFreeTs bvs ok ts = true) ∧
+    (∀ ps : List Param, clFreePs bvs ok ps = true) := by
   have hall : ∀ s : Nat,
-      (∀ e : Expr, sizeOf e < s → ∀ bvs, clFreeE bvs (isZeroCl []) e = true) ∧
-      (∀ es : List Expr, sizeOf es < s → ∀ bvs, clFreeEs bvs (isZeroCl []) es = true) ∧
-      (∀ es : List ExprPair, sizeOf es < s → ∀ bvs, clFreePairs bvs (isZeroCl []) es = true) ∧
-      (∀ t : Ty, sizeOf t < s → ∀ bvs, clFreeT bvs (isZeroCl []) t = true) ∧
-      (∀ ts : List Ty, sizeOf ts < s → ∀ bvs, clFreeTs bvs (isZeroCl []) ts = true) ∧
-      (∀ ps : List Param, sizeOf ps < s → ∀ bvs, clFreePs bvs (isZeroCl []) ps = true) := by
+      (∀ e : Expr, sizeOf e < s → ∀ bvs, clFreeE bvs ok e = true) ∧
+      (∀ es : List Expr, sizeOf es < s → ∀ bvs, clFreeEs bvs ok es = true) ∧
+      (∀ es : List ExprPair, sizeOf es < s → ∀ bvs, clFreePairs bvs ok es = true) ∧
+      (∀ t : Ty, sizeOf t < s → ∀ bvs, clFreeT bvs ok t = true) ∧
+      (∀ ts : List Ty, sizeOf ts < s → ∀ bvs, clFreeTs bvs ok ts = true) ∧
+      (∀ ps : List Param, sizeOf ps < s → ∀ bvs, clFreePs bvs ok ps = true) := by
     intro s
     induction s with
     | zero => exact ⟨fun _ h => by omega, fun _ h => by omega, fun _ h => by omega,
@@ -1658,14 +1684,14 @@ theorem clFree_of_nil : ∀ (bvs : List Id),
     | succ s ih =>
       obtain ⟨ihE, ihEs, ihP, ihT, ihTs, ihPs⟩ := ih
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro e hs bvs; cases e <;> (simp [clFreeE, isZeroCl] at hs ⊢) <;>
+      · intro e hs bvs; cases e <;> (simp [clFreeE, hok] at hs ⊢) <;>
           repeat' (first | constructor | exact ihE _ (by omega) _ | exact ihEs _ (by omega) _ |
             exact ihP _ (by omega) _ | exact ihT _ (by omega) _ | exact ihTs _ (by omega) _ |
             exact ihPs _ (by omega) _)
       · intro es hs bvs; cases es <;> (simp [clFreeEs] at hs ⊢) <;>
           exact ⟨ihE _ (by omega) _, ihEs _ (by omega) _⟩
       · intro es hs bvs; cases es with
-        | nil => rfl
+        | nil => simp [clFreePairs]
         | cons p es => cases p; simp [clFreePairs] at hs ⊢; exact ⟨⟨ihE _ (by omega) _, ihE _ (by omega) _⟩, ihP _ (by omega) _⟩
       · intro t hs bvs; cases t <;> (simp [clFreeT] at hs ⊢) <;>
           repeat' (first | constructor | exact ihE _ (by omega) _ | exact ihT _ (by omega) _ |
@@ -1673,7 +1699,7 @@ theorem clFree_of_nil : ∀ (bvs : List Id),
       · intro ts hs bvs; cases ts <;> (simp [clFreeTs] at hs ⊢) <;>
           exact ⟨ihT _ (by omega) _, ihTs _ (by omega) _⟩
       · intro ps hs bvs; cases ps with
-        | nil => rfl
+        | nil => simp [clFreePs]
         | cons p ps => cases p; simp [clFreePs] at hs ⊢; exact ⟨ihT _ (by omega) _, ihPs _ (by omega) _⟩
   intro bvs
   exact ⟨fun e => (hall _).1 e (Nat.lt_succ_self _) bvs,
@@ -1683,30 +1709,49 @@ theorem clFree_of_nil : ∀ (bvs : List Id),
     fun ts => (hall _).2.2.2.2.1 ts (Nat.lt_succ_self _) bvs,
     fun ps => (hall _).2.2.2.2.2 ps (Nat.lt_succ_self _) bvs⟩
 
+theorem clFree_of_nil : ∀ (bvs : List Id),
+    (∀ e : Expr, clFreeE bvs (isZeroCl []) e = true) ∧
+    (∀ es : List Expr, clFreeEs bvs (isZeroCl []) es = true) ∧
+    (∀ es : List ExprPair, clFreePairs bvs (isZeroCl []) es = true) ∧
+    (∀ t : Ty, clFreeT bvs (isZeroCl []) t = true) ∧
+    (∀ ts : List Ty, clFreeTs bvs (isZeroCl []) ts = true) ∧
+    (∀ ps : List Param, clFreePs bvs (isZeroCl []) ps = true) :=
+  clFree_of_true (isZeroCl []) fun _ => rfl
+
 /-- Every expression accepted by `erFree` is accepted by `erFreeAt` at `cl = []` and `r = 0`. -/
 theorem erFreeAt_of_erFree {ap : Bool} {F C : Id → Bool} :
     (∀ e : Expr, erFree ap F C e = true → erFreeAt ap F C [] 0 e = true) := by
   have hall : ∀ s : Nat,
-      (∀ e : Expr, sizeOf e < s → erFree ap F C e = true → erFreeAt ap F C [] 0 e = true) ∧
-      (∀ es : List Expr, sizeOf es < s → erFrees ap F C es = true → erFreesAt ap F C [] es = true) ∧
-      (∀ es : List ExprPair, sizeOf es < s → erFreePairs ap F C es = true → erFreePairsAt ap F C [] es = true) := by
+      (∀ e : Expr, sizeOf e < s → ∀ cl, (∀ p ∈ cl, p.2 = 0) →
+        erFree ap F C e = true → erFreeAt ap F C cl 0 e = true) ∧
+      (∀ es : List Expr, sizeOf es < s → ∀ cl, (∀ p ∈ cl, p.2 = 0) →
+        erFrees ap F C es = true → erFreesAt ap F C cl es = true) ∧
+      (∀ es : List ExprPair, sizeOf es < s → ∀ cl, (∀ p ∈ cl, p.2 = 0) →
+        erFreePairs ap F C es = true → erFreePairsAt ap F C cl es = true) := by
     intro s
     induction s with
     | zero => exact ⟨fun _ h => by omega, fun _ h => by omega, fun _ h => by omega⟩
     | succ s ih =>
       obtain ⟨ihE, ihEs, ihP⟩ := ih
       refine ⟨?_, ?_, ?_⟩
-      · intro e hs hf
+      · intro e hs cl hz hf
+        have hok : ∀ x, isZeroCl cl x = true := fun x => by
+          simp [isZeroCl, allZero_lookup hz x]
         cases e <;> simp at hs <;>
           simp only [erFree, erFreeAt, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hf ⊢
+        case Variable x => exact allZero_lookup hz x
         case Let x a b =>
-          exact .inr ⟨ihE _ (by omega) hf.1, ihE _ (by omega) hf.2⟩
+          refine .inr ⟨ihE _ (by omega) cl hz hf.1, ihE _ (by omega) ((x, 0) :: cl) ?_ hf.2⟩
+          intro p hp; rcases List.mem_cons.1 hp with rfl | hp
+          · rfl
+          · exact hz p hp
         case Application f es =>
-          exact .inr ⟨⟨⟨rfl, hf.1.1⟩, ihE _ (by omega) hf.1.2⟩, ihEs _ (by omega) hf.2⟩
+          exact .inr ⟨⟨⟨trivial, hf.1.1⟩, ihE _ (by omega) cl hz hf.1.2⟩,
+            ihEs _ (by omega) cl hz hf.2⟩
         case Lambda ps b =>
-          exact ⟨hf, (clFree_of_nil []).1 (.Lambda ps b)⟩
+          exact ⟨hf, (clFree_of_true (isZeroCl cl) hok []).1 (.Lambda ps b)⟩
         case Forall ps b =>
-          exact ⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 (.Forall ps b)⟩
+          exact ⟨⟨⟨trivial, hf.1⟩, hf.2⟩, (clFree_of_true (isZeroCl cl) hok []).1 (.Forall ps b)⟩
         case PropAssume _ _ => cases hf
         all_goals
           try casesm* _ ∧ _
@@ -1714,25 +1759,26 @@ theorem erFreeAt_of_erFree {ap : Bool} {F C : Id → Bool} :
             | rfl
             | exact trivial
             | assumption
-            | exact (clFree_of_nil []).1 _
-            | exact (clFree_of_nil []).2.1 _
+            | exact (clFree_of_true (isZeroCl cl) hok []).1 _
+            | exact (clFree_of_true (isZeroCl cl) hok []).2.1 _
             | constructor
-            | exact ihE _ (by omega) (by assumption)
-            | exact ihEs _ (by omega) (by assumption)
-            | exact ihP _ (by omega) (by assumption))
-      · intro es hs hf
+            | exact ihE _ (by omega) cl hz (by assumption)
+            | exact ihEs _ (by omega) cl hz (by assumption)
+            | exact ihP _ (by omega) cl hz (by assumption))
+      · intro es hs cl hz hf
         cases es with
-        | nil => rfl
+        | nil => simp [erFreesAt]
         | cons e es =>
           simp at hs; simp only [erFrees, erFreesAt, Bool.and_eq_true] at hf ⊢
-          exact ⟨ihE _ (by omega) hf.1, ihEs _ (by omega) hf.2⟩
-      · intro es hs hf
+          exact ⟨ihE _ (by omega) cl hz hf.1, ihEs _ (by omega) cl hz hf.2⟩
+      · intro es hs cl hz hf
         cases es with
-        | nil => rfl
+        | nil => simp [erFreePairsAt]
         | cons p es =>
           cases p; simp at hs; simp only [erFreePairs, erFreePairsAt, Bool.and_eq_true] at hf ⊢
-          exact ⟨⟨ihE _ (by omega) hf.1.1, ihE _ (by omega) hf.1.2⟩, ihP _ (by omega) hf.2⟩
-  exact fun e => (hall _).1 e (Nat.lt_succ_self _)
+          exact ⟨⟨ihE _ (by omega) cl hz hf.1.1, ihE _ (by omega) cl hz hf.1.2⟩,
+            ihP _ (by omega) cl hz hf.2⟩
+  exact fun e => (hall _).1 e (Nat.lt_succ_self _) [] (fun _ h => by cases h)
 
 set_option hygiene false in
 /-- The induction hypothesis of `feval_erasedAt` for a subexpression at rank `0`. -/
@@ -1872,7 +1918,7 @@ theorem feval_erasedAt : ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
     case Application callee args =>
       simp only [erFreeAt, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hf
       rw [fevalA, fevalA]
-      rcases hf with ⟨⟨_, hcal⟩, hargs⟩ | ⟨⟨hr, hapt⟩, hcal, hargs⟩
+      rcases hf with ⟨⟨_, hcal⟩, hargs⟩ | ⟨⟨⟨hr, hapt⟩, hcal⟩, hargs⟩
       · rl_step' (ih callee (by omega) (r + 1) cl ta tb v1 v2 hT hv hcal) with g1 g2 hfg
         rl_step' (el_list args (fun a ha =>
           ih a (by have := List.sizeOf_lt_of_mem ha; omega) 0 cl ta tb v1 v2 hT hv
@@ -1898,16 +1944,16 @@ theorem feval_erasedAt : ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
         intro m hm vs ws hws
         unfold fapplyA
         rw [hU.app, hU.app]
-        dsimp only
-        split
-        · exact Or.inl rfl
-        · rename_i hmn
+        simp only [capture]
+        by_cases hmn : m ≤ 0
+        · simp only [hmn, dite_true]; exact Or.inl rfl
+        · simp only [hmn, dite_false]
           have hvl := values_length hws
           rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
             rcases bind_cases (param_ids ps) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
           · rw [hb, hb']
             exact hprev (m - 1) (by omega) b k _ ta tb _ _ hT
-              ((hv.mono (by omega)).append_binds hb hb' hws) hf
+              (((hv.capture (.Lambda ps b)).mono (by omega)).append_binds hb hb' hws) hf
           · omega
           · omega
           · rw [hb, hb']; exact Or.inr trivial
@@ -2303,8 +2349,8 @@ theorem calls_and_erasedAt_ev : ∀ (k : Nat),
       RL (CloAt A Gr O P n.toNat r)
         (fevalA A Gr O P n (.Env ta v1) e) (fevalA A Gr O P n (.Env tb v2) e)) := by
   intro k
-  induction k using Nat.strong_induction_on with
-  | h k ih =>
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
     have hprev_all : ∀ (m : Int), m.toNat < k → ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
         (ta tb : List TypeBinding) (v1 v2 : List Binding),
         ErasedAlike O ta tb → VarsAt A Gr O P m.toNat cl v1 v2 →
