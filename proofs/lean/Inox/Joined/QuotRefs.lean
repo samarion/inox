@@ -36,8 +36,9 @@ variable [FunTyping] [ByResults] {E : Bool → Id → Bool} {O : Oracle} {R : In
 /-- **The refinements that the query states of the parts of its variables hold** of the lowerings of the values
 of a solution of the input, where the representatives of the values of the types of the link have their types. -/
 theorem refsHold_of_reps (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hHQ : Inox.Quotient.HasQuotients R.program)
     (hRT : RepsTyped O R.program (L.μ.map fun p => (unRich p.1, p.2))
-      (linkCodes E O R.program (linkCd O R.program)).rep)
+      (chosenRep O R.program (Inox.Quotient.fieldShapes R.program) (LinkRep E O R.program)))
     {vs : List Value} (hSol : InputSolution O R vs) (H : QuotBase E O R r L Q es F) :
     RefsHold E O R r L es F vs := by
   sorry
