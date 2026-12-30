@@ -202,7 +202,7 @@ private theorem witPlainFields_spec {D : List Data} {Rf : List Refinement} {ns :
   have h1 := List.all_eq_true.mp h d hd
   simp only [Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.and_eq_true] at h1
   rcases h1 with h1 | h1
-  · exact absurd (List.contains_iff_mem.mp hn) h1
+  · rw [hn] at h1; cases h1
   · obtain ⟨hr, hf⟩ := h1 _ (List.mem_of_getElem? hk)
     exact ⟨by rw [lookup_ctor_ofR Rf hc, refineParams_plain (List.all_eq_true.mpr hr)], hf⟩
 
@@ -321,7 +321,7 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
           have hvs : List.Forall₂ (HasV D) vs Ts := hasVs_iff.mp h.2
           have hvsz := Inox.Bridge.tup_sizes hk
           have hTs := witPlainBs_mem hT.1
-          clear hFr hT
+          clear hFr hT hk h
           induction hvs with
           | nil => exact .nil
           | cons hv _ ih =>
@@ -333,7 +333,7 @@ private theorem witPlain_has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Da
         refine ⟨hFr, hasVs_iff.mpr ?_⟩
         have hvsz := Inox.Bridge.tup_sizes hk
         have hTs := witPlainBs_mem hT.1
-        clear hFr hT
+        clear hFr hT hk
         induction hvs with
         | nil => exact .nil
         | cons hv _ ih =>
@@ -4218,8 +4218,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                     | Param y0 U0 =>
                       simp only [param_ids, List.mem_cons]
                       rintro (rfl | h)
-                      · exact ⟨U0, .head _⟩
-                      · obtain ⟨U1, hU1⟩ := ih h; exact ⟨U1, .tail _ hU1⟩
+                      · exact ⟨U0, Or.inl rfl⟩
+                      · obtain ⟨U1, hU1⟩ := ih h; exact ⟨U1, Or.inr hU1⟩
                 obtain ⟨U0, hq0⟩ := hmem_p qs' hm
                 have : (qs'.map pparam).lookup x ≠ none :=
                   lookup_ne_none_of_mem (List.mem_map.mpr ⟨.Param x U0, hq0, rfl⟩)
