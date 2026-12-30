@@ -103,6 +103,14 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   its body, where the certificate unfolds it to another term (`lamBodyClauses`,
   [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
   function values where that of the input compares their applications.
+- `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
+  step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
+  [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
+  the facts that unfold a call into the symbols that name the parts of its body, whatever connectives
+  join them. The predicate must hold or fail at any arguments of its types (`propTotB`,
+  [`Inox/Joined/PredTotal.lean`](../Inox/Joined/PredTotal.lean)): its body is made of connectives,
+  quantifiers, nested ones included, and Boolean expressions that have a value. The quantifiers may range
+  over functions neither directly nor inside of a datatype.
 
 ## The rules theorem, once
 
