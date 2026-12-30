@@ -256,6 +256,13 @@ def LSig.lemSig (S : LSig) : LSig :=
 theorem Ctors.lemSig {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) : Ctors Ps P S.lemSig :=
   { hC with }
 
+/-- What `S` keeps of `UconstsOk` at `S.lemSig`, which reads no refinements of results. -/
+theorem UconstsOk.lemSig {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : UconstsOk Gs G O Ps S C Cd CT) : UconstsOk Gs G O Ps S.lemSig C Cd CT :=
+  fun f θ c g k hu hg =>
+    let ⟨gc, h1, h2, h3, h4, _⟩ := h f θ c g k hu hg
+    ⟨gc, h1, h2, h3, h4, fun _ _ _ hr => by simp [LSig.uref, LSig.lemSig] at hr⟩
+
 /-- `lowers_eval0` at `S.lemSig`, from what `lowers_eval0` needs at `S` but `Source`, which it
 needs at `S.lemSig`, and what the functions, lemmas and refinements of results that `S.lemSig`
 drops need. -/

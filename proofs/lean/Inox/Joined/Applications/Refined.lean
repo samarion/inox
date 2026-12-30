@@ -586,6 +586,29 @@ theorem param_ids_types_length : ∀ ps : List Param, (param_ids ps).length = (p
   | [] => rfl
   | .Param _ _ :: ps => by simp [param_ids, param_types, param_ids_types_length ps]
 
+/-- A value of a refined type has the refinement, with some fuel, where this is a Boolean expression or
+a proposition. -/
+theorem ref_held {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead}
+    (hTW : O.TypingWF R.program) {y : Id} {B : Ty} {pred : Expr} {bs : List Binding} {v : Value}
+    (hbe : boolExpr R.funs pred = true ∨ Inox.FMono.propForm pred = true)
+    (ht : O.has_type R.program (.Env [] (append_env bs [])) v (.RefinementType y B pred) = true) :
+    Inox.Lowered.RefHolds noGraph O R.program (.Env [] (.Binding y v :: bs)) pred := by
+  obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
+  have hh0 := hh
+  rcases hbe with hbe | hpf
+  · rw [(hTW.so hO).holds _ _ _ hw_hh] at hh
+    simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
+    obtain ⟨fuel0, w0, he, hw0⟩ := hh
+    obtain rfl := holds_bool (by
+      simp only [InputRead.program] at he
+      exact boolExpr_eval hO hbe he) hw0
+    obtain ⟨fuel1, hp1⟩ := feval_of_holds hO hR hTW hh0 he
+    simp only [env_bind, append_env_nil] at hp1
+    exact ⟨fuel1, fun _ => hp1, fun _ => Inox.FMono.ftruth_of_bool hp1⟩
+  · obtain ⟨fuel1, hp1⟩ := ftruth_of_holds hO hR hTW hh0
+    exact ⟨fuel1, fun h => (by rw [hpf] at h; cases h),
+      fun _ => by simpa [env_bind, append_env_nil] using hp1⟩
+
 /-- The refinements of the results of the uninterpreted functions of `refsOf` hold of the
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call, and, where the parameters have
@@ -658,21 +681,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     obtain ⟨bs2, hbs2, ht⟩ := unint_typed hO hTW hit hfd hargs hpht hv
     rw [hbs] at hbs2
     cases hbs2
-    obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
-    have hh0 := hh
-    rcases hbe with hbe | hpf
-    · rw [(hTW.so hO).holds _ _ _ hw_hh] at hh
-      simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
-      obtain ⟨fuel0, w0, he, hw0⟩ := hh
-      obtain rfl := holds_bool (by
-        simp only [InputRead.program] at he
-        exact boolExpr_eval hO hbe he) hw0
-      obtain ⟨fuel1, hp1⟩ := feval_of_holds hO hR hTW hh0 he
-      simp only [env_bind, append_env_nil] at hp1
-      exact ⟨fuel1, fun _ => hp1, fun _ => Inox.FMono.ftruth_of_bool hp1⟩
-    · obtain ⟨fuel1, hp1⟩ := ftruth_of_holds hO hR hTW hh0
-      exact ⟨fuel1, fun h => (by rw [hpf] at h; cases h),
-        fun _ => by simpa [env_bind, append_env_nil] using hp1⟩
+    exact ref_held hO hR hTW hbe ht
   refine ⟨bs, hbs, fun hug => ?_, fun ps'' U'' hfd'' => ?_, fun ts hts vs' hvs' => ?_⟩
   · simp only [Link.uguardOf, hfd] at hug
     split at hug
