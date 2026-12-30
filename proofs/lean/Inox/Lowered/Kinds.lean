@@ -2250,7 +2250,7 @@ def TabRel (Rk Rw : Value → Value → Prop) (L : List Value) (xs : List MapEnt
   (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
   (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
     ∃ a' ∈ L, Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
-  (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ Rw d d' ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
+  (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ (∃ u, Rw u d') ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
 
 theorem tagKeys_prim {T : Ty} {a : Value} (h : a ∈ tagKeys T) : IsPrim a = true := by
   cases T <;> simp [tagKeys] at h
@@ -2265,7 +2265,7 @@ theorem tabRel_iff {Rk Rw : Value → Value → Prop} {L : List Value} (hL : ∀
       (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
       (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
         ∃ a' ∈ L, Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
-      (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ Rw d d' ∧
+      (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ (∃ u, Rw u d') ∧
         ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b' := by
   unfold TabRel
   constructor
@@ -2339,7 +2339,7 @@ theorem tabRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk
     (h : TabRel Rk Rw L xs d xs' d') : TabRel Rk' Rw' L xs d xs' d' :=
   ⟨fun a' ha => let ⟨a, hf, h1, h2⟩ := h.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
     fun a ha hn => let ⟨a', hm, h1, h2⟩ := h.2.1 a ha hn; ⟨a', hm, hk _ _ h1, hw _ _ h2⟩, h.2.2.1,
-    hw _ _ h.2.2.2.1,
+    (let ⟨u, r⟩ := h.2.2.2.1; ⟨u, hw _ _ r⟩),
     fun a' b' hm => let ⟨b, r⟩ := h.2.2.2.2 a' b' hm; ⟨b, hw _ _ r⟩⟩
 
 theorem lookRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
@@ -2375,11 +2375,17 @@ theorem mapLooks_look {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK
   · exact ((tabRel_iff (fun _ => tabAt_prim hL)).mp ((mapLooks_some hL).mp h)).1 a'
       (((mapLooks_some hL).mp h).2.2.1 a' ha)
 
-/-- The defaults of related maps are related. -/
+/-- The defaults of related maps are related, but for tables, whose defaults no lookup reads. -/
 theorem mapLooks_default {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK}
-    {xs xs' : List MapEntry} {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') : Rw d d' := by
+    {xs xs' : List MapEntry} {d d' : Value} (ht : tabAt A k = none) (h : MapLooks Rk Rw A k xs d xs' d') :
+    Rw d d' :=
+  ((mapLooks_none ht).mp h).1
+
+/-- The default of the lowered map is related to some value. -/
+theorem mapLooks_default_ex {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK}
+    {xs xs' : List MapEntry} {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') : ∃ u, Rw u d' := by
   cases hL : tabAt A k
-  · exact ((mapLooks_none hL).mp h).1
+  · exact ⟨d, ((mapLooks_none hL).mp h).1⟩
   · exact ((mapLooks_some hL).mp h).2.2.2.1
 
 /-- The values of the entries of the lowered map are related to some values. -/
@@ -2832,7 +2838,7 @@ open Classical in
 theorem tabRel_cont {k w : LK} {L : List Value} {xs xs' : List MapEntry} {d d' : Value}
     (h : TabRel (VKw K C CT k) (VKw K C CT w) L xs d xs' d') :
     ∃ n, TabRel (VKn K C CT n k) (VKn K C CT n w) L xs d xs' d' := by
-  obtain ⟨h1, h2, h3, ⟨n3, h4⟩, h5⟩ := h
+  obtain ⟨h1, h2, h3, ⟨u3, n3, h4⟩, h5⟩ := h
   obtain ⟨n5, h5⟩ := all_bound (l := xs')
     (P := fun n e => ∀ a' b', e = MapEntry.MapEntry a' b' → ∃ b, VKn K C CT n w b b')
     (fun _ _ _ hle hp a' b' he => let ⟨b, r2⟩ := hp a' b' he; ⟨b, vkn_le hle r2⟩)
@@ -2859,7 +2865,7 @@ theorem tabRel_cont {k w : LK} {L : List Value} {xs xs' : List MapEntry} {d d' :
           vkn_le (Nat.le_max_right _ _) r2⟩⟩
       · exact ⟨0, fun h => (hn h).elim⟩
   refine ⟨max (max n1 n2) (max n3 n5), fun a' ha => ?_, fun a ha hn => ?_, h3,
-    vkn_le (by omega) h4, fun a' b' he => ?_⟩
+    ⟨u3, vkn_le (by omega) h4⟩, fun a' b' he => ?_⟩
   · obtain ⟨a, f, r1, r2⟩ := h1 a' ha
     have hle : n1 ≤ max (max n1 n2) (max n3 n5) := by omega
     exact ⟨a, f, vkn_le hle r1, vkn_le hle r2⟩
@@ -3033,7 +3039,7 @@ theorem mapLooks_nil {A : Option Ty} {k w : LK} {d d' : Value} (h : VK K C w d d
   · exact (mapLooks_none hL).mpr ⟨h, by simp [map_keys], by simp [map_keys], by simp⟩
   · exact (mapLooks_some hL).mpr ⟨fun a' ha => ⟨a', .prim (tabAt_prim hL ha), vk_tab_refl hL ha,
       by simpa only [mget, mgetK, keyCls, List.filter_nil, clsVal, List.head?_nil, Option.elim] using h⟩,
-      by simp [map_keys], by simp [map_keys], h, by simp⟩
+      by simp [map_keys], by simp [map_keys], ⟨d, h⟩, by simp⟩
 
 end Fix
 

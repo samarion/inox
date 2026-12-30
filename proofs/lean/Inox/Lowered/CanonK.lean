@@ -256,7 +256,7 @@ theorem tab_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD
     (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L ys e xs' d' := by
   have hg := mget_canonD he
   have hd := (canonD_map_get.mp he).1
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h.2.2.1, hw _ _ _ h.2.2.2.1 hd, h.2.2.2.2⟩
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
   · obtain ⟨a, fa, r1, r2⟩ := h.1 a' ha
     exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
   · rw [← hg, ← hd] at hn

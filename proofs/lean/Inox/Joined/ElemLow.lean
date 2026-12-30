@@ -354,7 +354,7 @@ theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List
     TabRel Rk Rw L es d (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) := by
   obtain ⟨-, h2, h3, h4⟩ := lookRel_map hk h hd
   rw [tabRel_iff hLp]
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, hd, h4⟩
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, ⟨d, hd⟩, h4⟩
   · obtain ⟨a, fa, ra⟩ := hLr a' ha
     by_cases h0 : ∃ b ∈ entryKeys es, canonD b = canonD a
     · obtain ⟨b, hb, e⟩ := h0

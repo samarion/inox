@@ -615,12 +615,12 @@ theorem MapRel.look {K : CMap} {C : Codes} (hr : C.Plain) {A : Option Ty} {a b :
   simpa only [vk_own hr] using h
 
 theorem MapRel.default {K : CMap} {C : Codes} {A : Option Ty} {a b : LK} {kt vt : Ty}
-    {xs xs' : List MapEntry} {d d' : Value} (h : MapRel K C A a b kt vt xs d xs' d') :
+    {xs xs' : List MapEntry} {d d' : Value} (ht : tabAt A a = none) (h : MapRel K C A a b kt vt xs d xs' d') :
     VK K C b d d' := by
   obtain ⟨ys, e, r, h⟩ := h
   cases r with
   | leaf hl => simp [isLeaf] at hl
-  | map _ rd => exact vk_rep.mpr ⟨_, rd, mapLooks_default h⟩
+  | map _ rd => exact vk_rep.mpr ⟨_, rd, mapLooks_default ht h⟩
 
 /-! ## One step of the typing of a lowered value -/
 
@@ -698,7 +698,7 @@ def Unfold (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK
     (∀ x y, MapEntry.MapEntry x y ∈ xs →
       O.has_type P env x u = true ∧ O.has_type P env y w = true) ∧
     K.KeyTag A kt' ∧ MapRel K C A a b kt vt xs d xs' d' ∧
-    LTyped O P K C env b w d d') ∨
+    (tabAt A a = none → LTyped O P K C env b w d d')) ∨
     -- a map at a kind of no maps: its typing as it is
     ((¬ ∃ A B a b, k = .mmap A B a b) ∧ LTyped O P K C env k (.MapType u w) v v')
   | .BagType u, v, v' => VK K C k v v' ∧ ∃ b xs, v = .BagV b xs ∧
@@ -781,7 +781,7 @@ theorem typed_unfold {P : Program} {K : CMap} {C : Codes} (hR : C.RepTyped O P)
       obtain ⟨A, B, a, b, rfl⟩ := hkm
       obtain ⟨kt', vt', xs', d', rfl, hA, hl⟩ := vk_map hk
       exact .inl ⟨A, B, a, b, kt, vt, xs, d, kt', vt', xs', d', rfl, rfl, rfl, hu, hw, hdist, hxs,
-        hA, hl, hd, hl.default⟩
+        hA, hl, fun ht => ⟨hd, hl.default ht⟩⟩
     · exact .inr ⟨hkm, h, hk⟩
   | .BagType u, v, v', ⟨h, hk⟩ => ⟨hk, (has_type_bag hO hTW).mp h⟩
   | .ADTType s args, v, v', ⟨h, hk⟩ => by

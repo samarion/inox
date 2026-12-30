@@ -338,7 +338,8 @@ theorem tab_rightN {Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hw 
       exact ⟨_, by rw [hb', mget_congr hb, h1], mget_canonD he a, qm a⟩
   have hd := (canonD_map_get.mp he).1
   rw [tabRel_iff hL] at h ⊢
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, hw _ _ _ h.2.2.2.1 hd qd,
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_,
+    (let ⟨u, r⟩ := h.2.2.2.1; ⟨u, hw _ _ _ r hd qd⟩),
     fun a' b' hm => ?_⟩
   · obtain ⟨a, fa, r1, r2⟩ := h.1 a' ha
     obtain ⟨u, h1, h2, q⟩ := hY a'
@@ -351,7 +352,7 @@ theorem tab_rightN {Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hw 
     obtain ⟨-, -, rfl⟩ := mem_nrmEs.mp hm
     obtain ⟨x, hx⟩ : ∃ x, Rw x (mget as da a') := by
       rcases mget_mem as da a' with e | ⟨c, hc, -⟩
-      · rw [e]; exact ⟨_, h.2.2.2.1⟩
+      · rw [e]; exact h.2.2.2.1
       · exact h.2.2.2.2 _ _ hc
     exact ⟨x, by rw [mget_nrmE hK]; exact hw _ _ _ hx (mget_canonD he a') (qm a')⟩
   · -- the keys that stay are those of `bs` that find other values than the default, which are keys
