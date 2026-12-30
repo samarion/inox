@@ -502,9 +502,9 @@ theorem typing_true {R : InputRead} {L : Link} (hO : O.Sound) (hTW : O.TypingWF 
                           simpa only [Link.instSub, hsrt, hls4, hIT] using nfn_of_zip hl1 hfs
                         simp only [hls4] at hpk
                         simp only [Link.instFields, hsrt, hls4, hT] at hks
-                        rw [fieldKinds_nfn L R (plainKinds_spec hpk).1 hn (plainKinds_spec hpk).2,
-                          fieldKinds_erase] at hks
                         rw [← hks] at hvs
+                        replace hvs := typKinds_vks hpk hn hvs
+                        rw [fieldKinds_erase] at hvs
                         have hp : lookup_var (env_vars (.Env [] [.Binding p0
                             (.ADTV c'' (erase_all (O.resolve_all (env_types E') [])) vs)])) p0 =
                             .Ok (.ADTV c'' (erase_all (O.resolve_all (env_types E') [])) vs) := by
@@ -847,9 +847,9 @@ theorem typing_trueV {R : InputRead} {L : Link} (hO : O.Sound) (hTW : O.TypingWF
                       simpa only [Link.instSub, hsrt, hls4, hIT] using nfn_of_zip hl1 hfs
                     simp only [hls4] at hpk
                     simp only [Link.instFields, hsrt, hls4, hT] at hks
-                    rw [fieldKinds_nfn L R (plainKinds_spec hpk).1 hn (plainKinds_spec hpk).2,
-                      fieldKinds_erase] at hks
                     rw [← hks] at hvs
+                    replace hvs := typKinds_vks hpk hn hvs
+                    rw [fieldKinds_erase] at hvs
                     have hp : lookup_var (env_vars (.Env [] [.Binding p0 (.ADTV c'' tps' vs)])) p0 =
                         .Ok (.ADTV c'' tps' vs) := by
                       simp [env_vars, lookup_var]
