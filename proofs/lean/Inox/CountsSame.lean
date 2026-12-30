@@ -1498,13 +1498,13 @@ theorem count_upto_adt_no_eq {ss : List ADTSort} {cs : List Constructor} {k c m 
     ∃ n tparams inv, lookup_sort ss s = .Ok (.Sort n tparams inv none) := by
   rw [count_upto] at h
   cases hl : lookup_sort ss s with
-  | Err e => rw [hl] at h; cases h
+  | Stuck => rw [hl] at h; cases h
+  | OutOfFuel => rw [hl] at h; cases h
   | Ok sd =>
-    cases sd with
-    | Sort n tparams inv eqv =>
-      cases eqv with
-      | none => exact ⟨n, tparams, inv, rfl⟩
-      | some f => rw [hl] at h; cases h
+    obtain ⟨n, tparams, inv, eqv⟩ := sd
+    cases eqv with
+    | none => exact ⟨n, tparams, inv, rfl⟩
+    | some f => rw [hl] at h; cases h
 
 /-- Any ADT type that `bounded_count` counts has a sort with no equality. -/
 theorem bounded_count_adt_no_eq {ss : List ADTSort} {cs : List Constructor} {c m : Int}

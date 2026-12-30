@@ -264,15 +264,15 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
     | ADTType s tps =>
       rw [count_upto, count_upto]
       cases lookup_sort ss s with
-      | Err _ => simp
+      | Stuck => simp
+      | OutOfFuel => simp
       | Ok sd =>
-        cases sd with
-        | Sort _ tparams _ eqv =>
-          cases eqv with
-          | some _ => simp
-          | none =>
-            have hk0 : k ≤ 0 := by omega
-            simp [count_ctors, hk0]
+        obtain ⟨_, tparams, _, eqv⟩ := sd
+        cases eqv with
+        | some _ => simp
+        | none =>
+          have hk0 : k ≤ 0 := by omega
+          simp [count_ctors, hk0]
     | IntegerType | RealType | StringType | TypeParameter _ | PropType
     | BagType _ | FunctionType _ _ | PiType _ _ | RefinementType _ _ _ | SigmaType _ _ =>
       simp [count_upto]
@@ -308,51 +308,51 @@ private theorem count_upto_isNone_iff {ss : List ADTSort} {cs : List Constructor
     | ADTType s tps =>
       rw [count_upto, count_upto]
       cases lookup_sort ss s with
-      | Err _ => simp
+      | Stuck => simp
+      | OutOfFuel => simp
       | Ok sd =>
-        cases sd with
-        | Sort _ tparams _ eqv =>
-          cases eqv with
-          | some _ => simp
-          | none =>
-            by_cases hk0 : k ≤ 0
-            · simp [count_ctors, hk0]
-            · have hk1 : (k - 1).toNat ≤ kn := by omega
-              have pgo : ∀ as : List Ty,
-                  (count_product ss cs (k - 1) c1 as = none ↔
-                    count_product ss cs (k - 1) c2 as = none) := by
-                intro as
-                induction as with
-                | nil => simp [count_product]
-                | cons a as ih =>
-                  simp only [count_product]
-                  have h1 := ihk (k - 1) c1 c2 a hk1
-                  cases ha1 : count_upto ss cs (k - 1) c1 a <;>
-                    cases ha2 : count_upto ss cs (k - 1) c2 a <;> simp_all
-              have cgo : ∀ xs : List Constructor,
-                  (count_ctors ss cs k c1 s (zip_params tparams tps) xs = none ↔
-                    count_ctors ss cs k c2 s (zip_params tparams tps) xs = none) := by
-                intro xs
-                induction xs with
-                | nil => simp [count_ctors, hk0]
-                | cons hd tl ih =>
-                  cases hd with
-                  | Constructor _ s2 fds =>
-                    rw [count_ctors, count_ctors, dif_neg hk0, dif_neg hk0]
-                    by_cases hs : s2 = s
-                    · subst hs
-                      simp only [beq_self_eq_true, ↓reduceIte]
-                      have hp := pgo (subst_types (zip_params tparams tps) (param_types fds))
-                      cases hp1 : count_product ss cs (k - 1) c1
-                          (subst_types (zip_params tparams tps) (param_types fds)) <;>
-                        cases hp2 : count_product ss cs (k - 1) c2
-                          (subst_types (zip_params tparams tps) (param_types fds)) <;>
-                        cases hc1 : count_ctors ss cs k c1 s (zip_params tparams tps) tl <;>
-                        cases hc2 : count_ctors ss cs k c2 s (zip_params tparams tps) tl <;>
-                        simp_all
-                    · simp only [beq_iff_eq, hs, ↓reduceIte]
-                      exact ih
-              exact cgo cs
+        obtain ⟨_, tparams, _, eqv⟩ := sd
+        cases eqv with
+        | some _ => simp
+        | none =>
+          by_cases hk0 : k ≤ 0
+          · simp [count_ctors, hk0]
+          · have hk1 : (k - 1).toNat ≤ kn := by omega
+            have pgo : ∀ as : List Ty,
+                (count_product ss cs (k - 1) c1 as = none ↔
+                  count_product ss cs (k - 1) c2 as = none) := by
+              intro as
+              induction as with
+              | nil => simp [count_product]
+              | cons a as ih =>
+                simp only [count_product]
+                have h1 := ihk (k - 1) c1 c2 a hk1
+                cases ha1 : count_upto ss cs (k - 1) c1 a <;>
+                  cases ha2 : count_upto ss cs (k - 1) c2 a <;> simp_all
+            have cgo : ∀ xs : List Constructor,
+                (count_ctors ss cs k c1 s (zip_params tparams tps) xs = none ↔
+                  count_ctors ss cs k c2 s (zip_params tparams tps) xs = none) := by
+              intro xs
+              induction xs with
+              | nil => simp [count_ctors, hk0]
+              | cons hd tl ih =>
+                cases hd with
+                | Constructor _ s2 fds =>
+                  rw [count_ctors, count_ctors, dif_neg hk0, dif_neg hk0]
+                  by_cases hs : s2 = s
+                  · subst hs
+                    simp only [beq_self_eq_true, ↓reduceIte]
+                    have hp := pgo (subst_types (zip_params tparams tps) (param_types fds))
+                    cases hp1 : count_product ss cs (k - 1) c1
+                        (subst_types (zip_params tparams tps) (param_types fds)) <;>
+                      cases hp2 : count_product ss cs (k - 1) c2
+                        (subst_types (zip_params tparams tps) (param_types fds)) <;>
+                      cases hc1 : count_ctors ss cs k c1 s (zip_params tparams tps) tl <;>
+                      cases hc2 : count_ctors ss cs k c2 s (zip_params tparams tps) tl <;>
+                      simp_all
+                  · simp only [beq_iff_eq, hs, ↓reduceIte]
+                    exact ih
+            exact cgo cs
     | IntegerType | RealType | StringType | TypeParameter _ | PropType
     | BagType _ | FunctionType _ _ | PiType _ _ | RefinementType _ _ _ | SigmaType _ _ =>
       simp [count_upto]
@@ -533,7 +533,8 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
         simp only [CountsSame.progSorts, CountsSame.progCtors] at hb
         simp only [ctorSort] at hcs
         cases hlc : lookup_ctor cs c with
-        | Err e => rw [hlc] at hcs; cases hcs
+        | Stuck => rw [hlc] at hcs; cases hcs
+        | OutOfFuel => rw [hlc] at hcs; cases hcs
         | Ok ctor =>
           cases ctor with
           | Constructor c' s' fields =>
@@ -546,7 +547,8 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
         simp only [CountsSame.progSorts, CountsSame.progCtors] at hb ⊢
         simp only [ctorSort] at hcs
         cases hlc : lookup_ctor cs c with
-        | Err e => rw [hlc] at hcs; cases hcs
+        | Stuck => rw [hlc] at hcs; cases hcs
+        | OutOfFuel => rw [hlc] at hcs; cases hcs
         | Ok ctor =>
           cases ctor with
           | Constructor c' s' fields =>
