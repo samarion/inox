@@ -153,21 +153,12 @@ theorem bagEntriesA_agree {env1 env2 : Env} : ∀ (acc : List BagEntry) (es : Li
       fevalA A G O P n env1 c = fevalA A G O P n env2 c) →
     feval_bag_entriesA A G O P n env1 acc es = feval_bag_entriesA A G O P n env2 acc es
   | _, [], _ => by simp only [feval_bag_entriesA]
-  | acc, .ExprPair k c :: es, h => by
+  | _, .ExprPair k c :: es, h => by
     obtain ⟨hk, hc⟩ := h k c List.mem_cons_self
-    simp only [feval_bag_entriesA, feval_intA, hk, hc]
-    cases fevalA A G O P n env2 k with
-    | Stuck | OutOfFuel => rfl
-    | Ok v =>
-      cases fevalA A G O P n env2 c with
-      | Stuck | OutOfFuel => rfl
-      | Ok cv =>
-        cases cv <;> try rfl
-        next m =>
-        cases bag_set O P n acc v m with
-        | Stuck | OutOfFuel => rfl
-        | Ok acc2 =>
-          exact bagEntriesA_agree acc2 es fun k' c' hm => h k' c' (List.mem_cons_of_mem _ hm)
+    have ih : ∀ acc2, feval_bag_entriesA A G O P n env1 acc2 es =
+        feval_bag_entriesA A G O P n env2 acc2 es :=
+      fun acc2 => bagEntriesA_agree acc2 es fun k' c' hm => h k' c' (List.mem_cons_of_mem _ hm)
+    simp only [feval_bag_entriesA, feval_intA, hk, hc, ih]
 
 theorem mapEntriesA_agree {env1 env2 : Env} : ∀ (acc : List MapEntry) (es : List ExprPair),
     (∀ k v, .ExprPair k v ∈ es →
@@ -175,19 +166,12 @@ theorem mapEntriesA_agree {env1 env2 : Env} : ∀ (acc : List MapEntry) (es : Li
       fevalA A G O P n env1 v = fevalA A G O P n env2 v) →
     feval_map_entriesA A G O P n env1 acc es = feval_map_entriesA A G O P n env2 acc es
   | _, [], _ => by simp only [feval_map_entriesA]
-  | acc, .ExprPair k v :: es, h => by
+  | _, .ExprPair k v :: es, h => by
     obtain ⟨hk, hv⟩ := h k v List.mem_cons_self
-    simp only [feval_map_entriesA, hk, hv]
-    cases fevalA A G O P n env2 k with
-    | Stuck | OutOfFuel => rfl
-    | Ok kv =>
-      cases fevalA A G O P n env2 v with
-      | Stuck | OutOfFuel => rfl
-      | Ok vv =>
-        cases map_put O P n acc kv vv with
-        | Stuck | OutOfFuel => rfl
-        | Ok acc2 =>
-          exact mapEntriesA_agree acc2 es fun k' v' hm => h k' v' (List.mem_cons_of_mem _ hm)
+    have ih : ∀ acc2, feval_map_entriesA A G O P n env1 acc2 es =
+        feval_map_entriesA A G O P n env2 acc2 es :=
+      fun acc2 => mapEntriesA_agree acc2 es fun k' v' hm => h k' v' (List.mem_cons_of_mem _ hm)
+    simp only [feval_map_entriesA, hk, hv, ih]
 
 /-- An expression of `avoids X` has the same result in environments whose variables outside `X`
 have the same values. -/
@@ -225,7 +209,7 @@ theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
     intro hp
     simp only [avoids] at hp
     simp only [fevalA, feval_intA,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp]
+      ih _ (by subst hn; simp) a rfl vs vs' h hp]
   | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
   | GreaterEquals a b | Equals a b | Implies a b | Assume a b | Division a b | Remainder a b
   | Modulo a b | ElementOfSet a b | SubsetOf a b | SetUnion a b | SetIntersection a b
