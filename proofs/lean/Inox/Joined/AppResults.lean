@@ -2042,6 +2042,24 @@ def typedAppsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List 
     ws.flatMap fun w => witTyping D S (L.openTys R) (L.fnKindOk R) w ++
       ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf D S J ++ B) w)
 
+/-- `typedAppsX`, which reads the link for the predicates once. -/
+def typedAppsXOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
+    (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let c := Thunk.mk fun _ => Inox.TypedTerms.linkPred R r (L.accepted R r)
+  let E := fun tenv ctx p => Inox.TypedTerms.predTr c.get tenv ctx p
+  leafClauses
+    (fun t => typingLeaf D S L.tys (L.fnKindOk R) t ++
+      (erasedLeaf R r L.tys (L.fnKindOk R) t ++
+        (predLeaf E t ++ invLeaf R.sorts E t)))
+    (dropRefuted gs) ++ chosenClauses (typedScan R r L) ++
+    let V := linkVals R r L J
+    ws.flatMap fun w => witTyping D S (L.openTys R) (L.fnKindOk R) w ++
+      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf D S J ++ B) w)
+
+@[csimp] theorem typedAppsX_eq_once : @typedAppsX = @typedAppsXOnce := rfl
+
 /-- What the typings `gs` say by the typing symbols of the types of their terms. -/
 def symTypings (R : InputRead) (r : TermSteps) (L : Link) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
   leafClauses (typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R)) gs

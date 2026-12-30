@@ -244,6 +244,13 @@ as an assumption that fails would have no value:
   expression does, so an expression that fails or doesn't terminate is still lowered to one that
   may.
 
+- The result of an uninterpreted function whose result type is a refinement is lowered to the call
+  under the assumption of the refinement at it. Where the refinement mentions a parameter, Inox binds
+  the arguments and the result first: `(let ((a e)) (let ((r (u a))) (assume (and (typing r) p) r)))`
+  (`Lowers.unintRefLet`, and `Lowers.unintRefGuardLet` where the interpretation of the function
+  guards the refinement by the typings of its arguments). The assumption may have the typing of the
+  result by the symbol of the result type as its first conjunct (`TypedRef`).
+
 ## What the query is, read from the certificates
 
 What the simplifier, the printer and Logos's reader make of the constraints, beyond the names:
