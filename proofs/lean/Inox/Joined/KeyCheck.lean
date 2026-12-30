@@ -449,15 +449,14 @@ theorem noCount_of_sort_uncounted {ss : List ADTSort} {cs : List Constructor} {s
   unfold sort_uncounted at h
   cases hlk : lookup_sort ss s with
   | Ok sr =>
-    cases sr with
-    | ADTSort.Sort _ _ _ eqf =>
-      cases eqf with
-      | none =>
-        simp only [hlk] at h ⊢
-        exact count_ctors_of_ctors_countless ss cs k c s _ h
-      | some _ => rfl
-  | Stuck => rfl
-  | OutOfFuel => rfl
+    obtain ⟨_, _, _, eqf⟩ := sr
+    cases eqf with
+    | none =>
+      simp only [hlk] at h ⊢
+      exact count_ctors_of_ctors_countless ss cs k c s _ h
+    | some _ => simp only [hlk]
+  | Stuck => simp only [hlk]
+  | OutOfFuel => simp only [hlk]
 
 theorem key_depth_none_of_sortInfB {ss : List ADTSort} {cs : List Constructor} {s : Id}
     (h : sortInfB ss cs s = true) (tps : List Ty) :
@@ -594,7 +593,7 @@ theorem noCount_or_noDepth_of_keyCntInf {cs : List Constructor} {ss : List ADTSo
       · exact .inl fun k c => by simp only [erase, count_upto, hnc k c]
       · exact .inr (by simp only [erase, key_depth, hnd]; rfl)
     · rcases noCount_or_noDepth_of_keyCntInf hW with hnc | hnd
-      · exact .inl fun k c => by simp only [erase, count_upto]; split <;> first | simp only [hnc k c] | rfl
+      · exact .inl fun k c => by simp only [erase, count_upto]; split <;> simp only [hnc k c]
       · exact .inr (by simp only [erase, key_depth, hnd, depth_max_none_right])
   | _, .RefinementType _ T _, h => by
     simp only [keyCntInf] at h; simp only [erase]
@@ -619,7 +618,7 @@ theorem noCount_or_noDepth_of_keyCntInfs {cs : List Constructor} {ss : List ADTS
       · exact .inl fun k c => by simp only [erase_all, count_product, hnc k c]
       · exact .inr (by simp only [erase_all, keys_depth, hnd]; rfl)
     · rcases noCount_or_noDepth_of_keyCntInfs hTs with hnc | hnd
-      · exact .inl fun k c => by simp only [erase_all, count_product]; split <;> first | simp only [hnc k c] | rfl
+      · exact .inl fun k c => by simp only [erase_all, count_product]; split <;> simp only [hnc k c]
       · exact .inr (by simp only [erase_all, keys_depth, hnd, depth_max_none_right])
 end
 
