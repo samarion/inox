@@ -258,7 +258,7 @@ theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} 
   have hty := eqCheck_of_P (List.all_eq_true.mp hsrc.1.1.2 e he) a2
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hty
   obtain ⟨k0, hk0⟩ := Option.isSome_iff_exists.mp hty.1.2
-  have hbty : HasTy (dataOf r) (sigsR r) (sigOf e).params (bodyOf e) (sigOf e).ret := by
+  have hbty : Inox.Bridge.HasTy (dataOf r) (sigsR r) (sigOf e).params (bodyOf e) (sigOf e).ret := by
     rw [kind_spec hk0]
     exact infer_sound hDk hDf _ _ _ k0 (hty.2.trans hk0)
   intro vs hvs n v hc bs hbs

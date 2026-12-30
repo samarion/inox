@@ -1134,8 +1134,8 @@ values of the types of their parts are of the erasures of these. -/
 def upErase (tot : Bool) (up : Ty → Bool) : Ty → Bool
   | .RefinementType _ U _ => upErase tot up U
   | .TupleType Ts => upErases tot up Ts
-  | .FunctionType Ts U => !tot || totalFnTy (.FunctionType Ts U)
-  | .PiType ps U => !tot || totalFnTy (.PiType ps U)
+  | .FunctionType Ts U => !tot || totalFnTy (fun _ => false) (.FunctionType Ts U)
+  | .PiType ps U => !tot || totalFnTy (fun _ => false) (.PiType ps U)
   | .SetType T => sameClosed [] (.SetType T) (erase (.SetType T)) || up (.SetType T) || upErase tot up T
   | .BagType T => sameClosed [] (.BagType T) (erase (.BagType T)) || up (.BagType T) || upErase tot up T
   | .MapType K V => sameClosed [] (.MapType K V) (erase (.MapType K V)) || up (.MapType K V) ||
@@ -1166,10 +1166,12 @@ theorem upErase_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     exact (has_type_tuple hO hTW).mpr ⟨vs, rfl, upErases_sound hO hTW h E' hvs⟩
   | .FunctionType Ts U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+    exact has_type_erase_isFn hO hTW rfl
+      (fun ht => totalFnTy_mono (fun _ h => by cases h) (h.resolve_left (by simp [ht]))) hv E'
   | .PiType ps U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
-    exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+    exact has_type_erase_isFn hO hTW rfl
+      (fun ht => totalFnTy_mono (fun _ h => by cases h) (h.resolve_left (by simp [ht]))) hv E'
   | .SetType T, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.or_eq_true] at h
     rcases h with (h | h) | h
@@ -1843,7 +1845,7 @@ partial functions, and where the parameters have no refinements under total ones
 def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
   let vs := (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (QVar.cvar (dataOf r))
   vs.filterMap fun c =>
-    if (ctxOver vs (fvT c.T)).isNone && isFnTy c.T && (!R.total || totalFnTy c.T) then
+    if (ctxOver vs (fvT c.T)).isNone && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
 /-- The terms `rs`, and those that the definitions `defs` of the script say equal to them, such as the
@@ -1873,7 +1875,7 @@ theorem aliasRefs_hold [FunTyping] {D : List Data} {O : Oracle} {P : Program} {K
 under partial functions, and where the parameters have no refinements under total ones
 (`has_type_erase_isFn`). -/
 def eraseRef (R : InputRead) (t : TRef) : Option TRef :=
-  if t.tenv.isEmpty && isFnTy t.T && (!R.total || totalFnTy t.T) then
+  if t.tenv.isEmpty && isFnTy t.T && (!R.total || totalFnTy R.detTy t.T) then
     some { t with T := erase t.T } else none
 
 /-- The typings of `gs` of function values at types that mention variables without values, at the erasures of

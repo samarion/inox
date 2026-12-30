@@ -9427,7 +9427,7 @@ interpretation is of the type with them only (`Link.utypOf`). -/
 def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
   if !R.total then L else
   let Ts := L.ψ.filterMap fun (f, _) =>
-    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy T
+    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy R.detTy T
   { L with tys := L.tys.map fun (g, k, T) =>
       (g, k, if k matches .any | .code _ then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
 
