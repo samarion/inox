@@ -8249,11 +8249,13 @@ def substMatch (σ : List (Id × Expr)) : Expr → Expr → Bool
     | none => match t with | .Variable z => y == z | _ => false
   | .Application f as, .Application f' as' => substMatch σ f f' && substMatchL σ as as'
   | .FunctionInvocation f tps as, .FunctionInvocation f' tps' as' =>
-    f == f' && Inox.Lowered.tysEqB tps tps' && substMatchL σ as as'
+    f == f' && Inox.Lowered.tysEqB tps tps' &&
+      (σ.map Prod.fst).all (fun x => !occurs_free_types x tps) && substMatchL σ as as'
   | .Equals a b, .Equals a' b' => substMatch σ a a' && substMatch σ b b'
   | .Not a, .Not a' => substMatch σ a a'
   | .ADT c tps as, .ADT c' tps' as' =>
-    c == c' && Inox.Lowered.tysEqB tps tps' && substMatchL σ as as'
+    c == c' && Inox.Lowered.tysEqB tps tps' &&
+      (σ.map Prod.fst).all (fun x => !occurs_free_types x tps) && substMatchL σ as as'
   | .IsConstructor a c, .IsConstructor a' c' => c == c' && substMatch σ a a'
   | .ADTSelector a s, .ADTSelector a' s' => s == s' && substMatch σ a a'
   | .Tuple as, .Tuple as' => substMatchL σ as as'
