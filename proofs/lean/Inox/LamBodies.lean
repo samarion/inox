@@ -2661,7 +2661,7 @@ theorem primMapD_eval (hO : O.Sound) :
                         have h1 := primMapD_eval hO d hx he.1.2 hm1v
                         have h2 := primMapD_eval hO d hx he.2 hm2v
                         have hsub := map_without_sub hrest
-                        have hacc : PrimMapOk O P rest d2 :=
+                        have hacc : PrimMapOk O P rest dv :=
                           ⟨h2.1, fun e' he' => h2.2.1 e' (hsub.subset he'),
                             h2.2.2.sublist (map_keys_sublist hsub)⟩
                         exact map_take_primOk hO h1 hacc (primSetD_eval d hx he.1.1 hk0) hzs
@@ -3184,7 +3184,7 @@ theorem dataResD_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         have hok := hlist es vs he.2 hvs
         subst hP
         unfold construct_with at hv
-        repeat' (first | (cases hv; exact .adt (noEqCtor_sort_equality he.1) hok) | (cases hv; done) | split at hv)
+        repeat' (first | (cases hv; exact .adt (noEqCtor_sort_equality he.1) hok) | cases hv | split at hv)
       · cases hv
       · cases hv
     case IfExpr _ a b =>
@@ -3519,6 +3519,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
     cases hv_eq : v with
     | TupleV vs =>
       rw [hO.has_type _ _ _ _ hwf] at ht
+      rw [hv_eq] at ht
       dsimp only at ht
       have hres : ∀ {vs' : List Value} {ts' : List Ty},
           (∀ w ∈ vs', sizeOf w < sizeOf (Value.TupleV vs)) →
@@ -3550,11 +3551,12 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
             · exact ih (fun w' hw' => hsz w' (List.mem_cons_of_mem _ hw')) hts'.2 hty.2 w hw
       exact .tuple (hres (fun w hw => by have := List.sizeOf_lt_of_mem hw; simp; omega) hT ht)
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; rw [hv_eq] at ht; simp at ht
   | SetType u =>
     cases hv_eq : v with
     | SetV base xs =>
       rw [hO.has_type _ _ _ _ hwf] at ht
+      rw [hv_eq] at ht
       dsimp only at ht
       simp only [Bool.and_eq_true] at ht
       have hres : ∀ {xs' : List Value},
@@ -3578,7 +3580,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
           · exact ih (fun w' hw' => hsz w' (List.mem_cons_of_mem _ hw')) hty.2 w hw
       exact .set (hres (fun w hw => by have := List.sizeOf_lt_of_mem hw; simp; omega) ht.2.1)
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; rw [hv_eq] at ht; simp at ht
   | BagType u =>
     cases v with
     | BagV base xs =>
@@ -3637,7 +3639,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
     cases hv_eq : v with
     | ADTV c tpsv vs =>
       rw [hO.has_type _ _ _ _ hwf] at ht
-      rw [hP] at ht
+      rw [hP, hv_eq] at ht
       dsimp only at ht
       cases hlc : lookup_ctor cs c with
       | Stuck | OutOfFuel => simp [hlc] at ht
@@ -3710,7 +3712,7 @@ theorem has_type_dataVGood (hO : O.Sound) {fns : List FunDef} {cs : List Constru
               exact .adt hse
                 (hres [] (fun w hw => by have := List.sizeOf_lt_of_mem hw; simp; omega) hkf hpt')
     | _ =>
-      rw [hO.has_type _ _ _ _ hwf] at ht; simp at ht
+      rw [hO.has_type _ _ _ _ hwf] at ht; rw [hv_eq] at ht; simp at ht
   | PropType => simp [plainDataTFWith] at hT
   | FunctionType _ _ => simp [plainDataTFWith] at hT
   | RefinementType _ _ _ => simp [plainDataTFWith] at hT
