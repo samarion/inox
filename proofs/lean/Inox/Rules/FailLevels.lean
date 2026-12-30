@@ -259,8 +259,9 @@ theorem failLevels_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {Fs
     | nil => exact fun _ _ hN => hN
     | cons d ds ih =>
       intro N hds hN
-      exact ih _ (fun d' h => hds d' (List.mem_cons_of_mem _ h))
-        (failStep_hold hty hw hT hN (hE _ (mem_boolSymDefs (hds d List.mem_cons_self))))
+      have hd := hE _ (mem_boolSymDefs (hds d List.mem_cons_self))
+      rw [List.foldl_cons]
+      exact ih (failStep T N d) (fun d' h => hds d' (List.mem_cons_of_mem _ h)) (failStep_hold hty hw hT hN hd)
   exact fun q hq _ => key _ _ (fun _ h => List.mem_of_mem_filter h) (fun _ h => absurd h List.not_mem_nil) q hq
 
 end Inox.Rules
