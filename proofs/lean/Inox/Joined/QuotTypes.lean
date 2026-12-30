@@ -952,7 +952,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     hFc0 hFn0
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
     (constructsTyped_flat t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ hOwnS hdflt hInvS
-    (fun H => refsHold_of_reps hO hTW hHQ hRT hSol H) hUp
+    (fun H => refsHold_of_reps hO hTW (by rw [linkCodes_of_eq hHQ]; exact hRT) hSol H) hUp
   · intro g ks k hg hdd hcg i hi hdt
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx

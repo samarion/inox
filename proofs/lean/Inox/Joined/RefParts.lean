@@ -116,40 +116,71 @@ def ctorOfQ (κ : List ((Id × Id) × Id)) (c' : Id) : Option Id :=
 
 /-- The type of the input of the part `e` of a variable of the type `T` of the input, along the
 selections of `e`: the field of a selector of a constructor of the query `D`, from a type of `ok`, is that of
-the constructor of the input that `κ` matches with it, at the position of the selector, with the type arguments of the
-datatype in place of the type parameters of its sort. -/
+the constructor of the input that `κ` matches with it, at the position of the selector, at the type arguments of
+the datatype (`fieldTyAt`, over the plain sorts `pk`). -/
 def inTyAt (cs : List Constructor) (ss : List ADTSort) (κ : List ((Id × Id) × Id)) (ok : Ty → Bool)
-    (D : List Data) (T : Ty) : Expr → Option Ty
+    (pk : Id → Bool) (D : List Data) (T : Ty) : Expr → Option Ty
   | .Variable _ => some T
-  | .ADTSelector a x => match inTyAt cs ss κ ok D T a, findSel D x with
+  | .ADTSelector a x => match inTyAt cs ss κ ok pk D T a, findSel D x with
     | some U, some (d, i, j, _) => if !ok (unRef U) then none else match unRef U, d.ctors[i]? with
       | .ADTType s tps, some (c', _) => match ctorOfQ κ c' with
         | some c => match lookup_ctor cs c, lookup_sort ss s with
           | .Ok (.Constructor _ s' fs), .Ok (.Sort _ ps _ _) =>
             if s' == s && ps.length == tps.length then
-              (fs[j]?).map fun | .Param _ F => Inox.Simplified.substTy (ps.zip tps) F
+              (fs[j]?).bind fun | .Param _ F => fieldTyAt pk (ps.zip tps) F
             else none
           | _, _ => none
         | none => none
       | _, _ => none
     | _, _ => none
-  | .TupleSelect a i => match inTyAt cs ss κ ok D T a with
+  | .TupleSelect a i => match inTyAt cs ss κ ok pk D T a with
     | some U => match unRef U with
       | .TupleType Ts => if 1 ≤ i then Ts[(i - 1).toNat]? else none
       | _ => none
     | none => none
   | _ => none
 
+/-- The types of the refinements whose predicates `refAtom` accepts: integers and Booleans, whose values the
+lowering keeps. -/
+def refBase : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | _ => false
+
+/-- The value of `e`, a part of a variable, where the variables have the values `lk` (`partV`), selecting the
+fields of a constructor only from its values. -/
+def partVc (D : List Data) (lk : Id → Result Value) : Expr → Result Value
+  | .Variable y => lk y
+  | .ADTSelector a x => match partVc D lk a, findSel D x with
+    | .Ok (.ADTV c _ vs), some (d, i, j, _) =>
+      if (d.ctors[i]?).any (·.1 == c) then (vs[j]?).elim .Stuck .Ok else .Stuck
+    | _, _ => .Stuck
+  | .TupleSelect a i => match partVc D lk a with
+    | .Ok (.TupleV vs) => (vs[(i - 1).toNat]?).elim .Stuck .Ok
+    | _ => .Stuck
+  | _ => .Stuck
+
+theorem partVc_congr {D : List Data} {lk lk' : Id → Result Value} : ∀ {e : Expr},
+    (∀ y, partRoot e = some y → lk y = lk' y) → partVc D lk e = partVc D lk' e := by
+  intro e
+  fun_induction partRoot e with
+  | case1 y => exact fun h => h y rfl
+  | case2 a x ih => intro h; rw [partVc, partVc, ih h]
+  | case3 a i ih => intro h; rw [partVc, partVc, ih h]
+  | case4 e h1 h2 h3 =>
+    intro _
+    cases e <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _ _) | exact absurd rfl (h3 _ _)
+
 /-- The atom `c` of a typing, where `K` holds, is the predicate of the refinement of the type of the input
-at a part of a variable of `Γ`, at the part, where `ity` gives the type of the input of the variable. -/
+at a part of a variable of `Γ`, at the part, where `ity` gives the type of the input of the variable, of
+integers or Booleans (`refBase`). -/
 def refAtom (cs : List Constructor) (ss : List ADTSort) (κ : List ((Id × Id) × Id)) (ok : Ty → Bool)
-    (D : List Data)
+    (pk : Id → Bool) (D : List Data)
     (Γ : List (Id × Ty)) (ity : Id → Option Ty) (K : List (Expr × Id)) (c : Expr) : Bool :=
   match firstPart c with
   | some a => (varPart D Γ K a).isSome && match partRoot a with
     | some y => match ity y with
-      | some T => match inTyAt cs ss κ ok D T a with
-        | some (.RefinementType z _ p) => pureB z p && Inox.Lowered.exprEq 0 (substVar z a p) c
+      | some T => match inTyAt cs ss κ ok pk D T a with
+        | some (.RefinementType z B p) => refBase B && pureB z p && Inox.Lowered.exprEq 0 (substVar z a p) c
         | _ => false
       | none => false
     | none => false
@@ -158,17 +189,59 @@ def refAtom (cs : List Constructor) (ss : List ADTSort) (κ : List ((Id × Id) �
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {P Q : Program} {D : List Data}
 
+/-- The parts of variables of `varPart` select the fields of constructors from their values: `partVc` and
+`partV` give them the same values. -/
+theorem varPart_partVc [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
+    {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
+    {K : List (Expr × Id)} (hK : KnownCtors G O P (.Env [] bs) K) :
+    ∀ (e : Expr) {T : Ty}, varPart D Γ K e = some T →
+      partVc D (lookup_var bs) e = partV D (lookup_var bs) e := by
+  intro e
+  fun_induction varPart D Γ K e with
+  | case1 y => intro _ _; rfl
+  | case2 a x d i j T s ha hx hc ih =>
+    intro T' hT
+    cases hT
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.any_eq_true, Option.any_eq_true] at hc
+    obtain ⟨rfl, hc⟩ := hc
+    obtain ⟨v, he, hv, hpv, -⟩ := varPart_eval hD hPD hvs hbs hK a ha
+    obtain ⟨c', ws, d', i', fs', rfl, hc', hname, -⟩ := hasV_data hv
+    obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+    obtain ⟨hd, c, fs, hi, -⟩ := findSel_spec hx
+    obtain rfl : d' = d := data_eq_of_name hD.nodup hd' hd hname
+    obtain rfl : i' = i := by
+      rcases hc with hc | ⟨p, hp, hpa, q, hq, hqi⟩
+      · have h1 := (List.getElem?_eq_some_iff.mp hi).1
+        have h2 := (List.getElem?_eq_some_iff.mp hi').1
+        omega
+      · obtain ⟨us, hus⟩ := hK p hp
+        have hus := hus 0
+        rw [Inox.Lowered.exprEq_eq _ _ _ hpa, he] at hus
+        cases hus
+        rw [hc'] at hq
+        cases hq
+        exact hqi
+    have hpc := (ih ha).trans hpv
+    simp only [partVc, partV, hpc, hpv, hx, hi', Option.any_some, beq_self_eq_true, ite_true]
+  | case5 a i Ts ha hi ih =>
+    intro T' _
+    rw [partVc, partV, ih ha]
+    rfl
+  | _ => exact fun h => nomatch h
+
 /-- **The refinements that `refAtom` accepts hold** where their predicates hold of the values of the parts
 of the variables. -/
 theorem refAtoms_of [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {cs : List Constructor} {ss : List ADTSort} {κ : List ((Id × Id) × Id)} {ok : Ty → Bool}
-    {ity : Id → Option Ty}
+    {pk : Id → Bool} {ity : Id → Option Ty}
     (H : ∀ a y T z B p w, partRoot a = some y → ity y = some T →
-      inTyAt cs ss κ ok D T a = some (.RefinementType z B p) → partV D (lookup_var bs) a = .Ok w →
+      inTyAt cs ss κ ok pk D T a = some (.RefinementType z B p) → refBase B = true → pureB z p = true →
+      partVc D (lookup_var bs) a = .Ok w →
       ∃ M : Int, ∀ m, M ≤ m → eval O Q true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)) :
-    RefAtoms G O P (.Env [] bs) (refAtom cs ss κ ok D Γ ity) := by
+    RefAtoms G O P (.Env [] bs) (refAtom cs ss κ ok pk D Γ ity) := by
   intro K c h hK
   unfold refAtom at h
   split at h
@@ -182,10 +255,10 @@ theorem refAtoms_of [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P
         split at h
         · next z B p hp =>
           simp only [Bool.and_eq_true] at h
-          obtain ⟨hpu, he⟩ := h
+          obtain ⟨⟨hB, hpu⟩, he⟩ := h
           obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he
           obtain ⟨w, hx, -, hw, -⟩ := varPart_eval hD hPD hvs hbs hK a hU
-          obtain ⟨M, hM⟩ := H a y T z B p w hy hT hp hw
+          obtain ⟨M, hM⟩ := H a y T z B p w hy hT hp hB hpu ((varPart_partVc hD hPD hvs hbs hK a hU).trans hw)
           refine ⟨M, fun m hm => ?_⟩
           rw [feval_boolA, feval_substVar hO (Q' := Q) (hx m) (pureB_spec hpu) [] [], hM m hm]
         · cases h

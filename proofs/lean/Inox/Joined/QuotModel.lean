@@ -896,15 +896,17 @@ def InvsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSt
       HasV (dataOf r) v' T0 → PartOf (dataOf r) v' T0 w T → ∃ M : Int, ∀ m, M ≤ m →
         fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true)
 
-/-- The refinements of the types of the input at the parts of its variables that the link matches with variables
-of the query hold of the parts of what the values `vs` of the variables are lowered to. -/
+/-- The refinements of integers and Booleans of the types of the input at the parts of its variables that the
+link matches with variables of the query hold of the parts of what the values `vs` of the variables are lowered
+to, selected from values of the constructors of the selectors. -/
 def RefsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (es : List Id)
     (F : Value → Prop) (vs : List Value) : Prop :=
-  ∀ x Tx y k v v' a z B p w, (x, Tx) ∈ R.vars → L.ctx R x = some (.Variable y, k) →
+  ∀ x Tx y k v v' a z B p w, R.vars.lookup x = some Tx → L.ctx R x = some (.Variable y, k) →
     lookup_var (R.bindsOf vs) x = .Ok v → Has (L.sig R).kinds (quotVals E O R L es F) k v →
     VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v' (linkCT O (linkCd O R.program) R L) →
-    inTyAt R.ctors R.sorts L.κ (refOk L) (dataOf r) (R.tyOf x Tx) a = some (.RefinementType z B p) →
-    partRoot a = some y → partV (dataOf r) (fun _ => .Ok v') a = .Ok w →
+    inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a =
+      some (.RefinementType z B p) → refBase B = true → pureB z p = true →
+    partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
     ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)
 
 omit [FunTyping] [ByResults] in
