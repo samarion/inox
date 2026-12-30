@@ -1409,15 +1409,16 @@ macro "tpf_in_e_auto" : tactic => `(tactic| repeat' (first
   | exact ReflIn.pairs_if _
   | (simp only [eq_self, decide_true, pairs_if_true]; exact ReflIn.nil)
   | (refine ReflIn.var hd _ ?_
-     rcases (Bool.or_eq_true _ _).1 (by assumption : (_ || _) = true) with hbc | hok
-     · exact .inl (hbvs _ (List.contains_iff_mem.1 hbc))
-     · exact .inr hok)
+     exact (Bool.or_eq_true_iff.mp (by assumption)).imp
+       (fun hbc => hbvs _ (List.contains_iff_mem.1 hbc)) id)
   | (apply ihE <;> first
        | omega
        | assumption
        | exact Diag.cons _ hd
        | exact Diag.bind hd _
-       | (intro y hy; rcases List.mem_cons.1 hy with rfl | hy <;> simp [hbvs])
+       | (intro y hy; rcases List.mem_cons.1 hy with rfl | hy
+          · rw [List.any_cons]; dsimp only; rw [beq_self_eq_true, Bool.true_or]
+          · rw [List.any_cons, hbvs y hy, Bool.or_true])
        | (intro y hy; exact any_bind_pairs _ _ y ((List.mem_append.1 hy).imp_right (hbvs y))))
   | (apply ihT <;> first | omega | assumption)
   | (refine refl_exprs_in _ _ fun a ha => ?_
@@ -1462,7 +1463,9 @@ macro "tpf_in_t_auto" : tactic => `(tactic| repeat' (first
        | omega
        | assumption
        | exact Diag.cons _ hd
-       | (intro y hy; rcases List.mem_cons.1 hy with rfl | hy <;> simp [hbvs]))
+       | (intro y hy; rcases List.mem_cons.1 hy with rfl | hy
+          · rw [List.any_cons]; dsimp only; rw [beq_self_eq_true, Bool.true_or]
+          · rw [List.any_cons, hbvs y hy, Bool.or_true]))
   | (apply ihT <;> first
        | omega
        | assumption
@@ -1602,16 +1605,16 @@ def erFreeAt (ap : Bool) (F C : Id → Bool) (cl : List (Id × Nat)) (r : Nat) :
   | .FPFMA a b c d =>
     r == 0 && erFreeAt ap F C cl 0 a && erFreeAt ap F C cl 0 b &&
       erFreeAt ap F C cl 0 c && erFreeAt ap F C cl 0 d
-termination_by _ _ _ _ _ e => sizeOf e
+termination_by e => sizeOf e
 def erFreesAt (ap : Bool) (F C : Id → Bool) (cl : List (Id × Nat)) : List Expr → Bool
   | [] => true
   | e :: es => erFreeAt ap F C cl 0 e && erFreesAt ap F C cl es
-termination_by _ _ _ _ es => sizeOf es
+termination_by es => sizeOf es
 def erFreePairsAt (ap : Bool) (F C : Id → Bool) (cl : List (Id × Nat)) : List ExprPair → Bool
   | [] => true
   | .ExprPair a b :: es =>
     erFreeAt ap F C cl 0 a && erFreeAt ap F C cl 0 b && erFreePairsAt ap F C cl es
-termination_by _ _ _ _ es => sizeOf es
+termination_by es => sizeOf es
 end
 
 theorem erFreesAt_mem {ap : Bool} {F C : Id → Bool} {cl : List (Id × Nat)} :
@@ -1656,16 +1659,17 @@ theorem clFree_of_nil : ∀ (bvs : List Id),
       obtain ⟨ihE, ihEs, ihP, ihT, ihTs, ihPs⟩ := ih
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro e hs bvs; cases e <;> (simp [clFreeE, isZeroCl] at hs ⊢) <;>
-          repeat' (first | constructor | apply ihE (by omega) | apply ihEs (by omega) |
-            apply ihP (by omega) | apply ihT (by omega) | apply ihTs (by omega) | apply ihPs (by omega))
+          repeat' (first | constructor | exact ihE _ (by omega) _ | exact ihEs _ (by omega) _ |
+            exact ihP _ (by omega) _ | exact ihT _ (by omega) _ | exact ihTs _ (by omega) _ |
+            exact ihPs _ (by omega) _)
       · intro es hs bvs; cases es <;> (simp [clFreeEs] at hs ⊢) <;>
           exact ⟨ihE _ (by omega) _, ihEs _ (by omega) _⟩
       · intro es hs bvs; cases es with
         | nil => rfl
         | cons p es => cases p; simp [clFreePairs] at hs ⊢; exact ⟨⟨ihE _ (by omega) _, ihE _ (by omega) _⟩, ihP _ (by omega) _⟩
       · intro t hs bvs; cases t <;> (simp [clFreeT] at hs ⊢) <;>
-          repeat' (first | constructor | apply ihE (by omega) | apply ihT (by omega) |
-            apply ihTs (by omega) | apply ihPs (by omega))
+          repeat' (first | constructor | exact ihE _ (by omega) _ | exact ihT _ (by omega) _ |
+            exact ihTs _ (by omega) _ | exact ihPs _ (by omega) _)
       · intro ts hs bvs; cases ts <;> (simp [clFreeTs] at hs ⊢) <;>
           exact ⟨ihT _ (by omega) _, ihTs _ (by omega) _⟩
       · intro ps hs bvs; cases ps with
@@ -1694,33 +1698,15 @@ theorem erFreeAt_of_erFree {ap : Bool} {F C : Id → Bool} :
       refine ⟨?_, ?_, ?_⟩
       · intro e hs hf
         cases e <;> simp at hs <;>
-          simp only [erFree, erFreeAt, Bool.and_eq_true, Bool.or_eq_true] at hf ⊢
+          simp only [erFree, erFreeAt, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hf ⊢
         case Let x a b =>
           exact .inr ⟨ihE _ (by omega) hf.1, ihE _ (by omega) hf.2⟩
         case Application f es =>
-          exact .inr ⟨⟨rfl, hf.1.1⟩, ihE _ (by omega) hf.1.2, ihEs _ (by omega) hf.2⟩
+          exact .inr ⟨⟨⟨rfl, hf.1.1⟩, ihE _ (by omega) hf.1.2⟩, ihEs _ (by omega) hf.2⟩
         case Lambda ps b =>
           exact ⟨hf, (clFree_of_nil []).1 (.Lambda ps b)⟩
         case Forall ps b =>
           exact ⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 (.Forall ps b)⟩
-        case PropAnd es =>
-          exact ⟨⟨rfl, hf⟩, (clFree_of_nil []).2.1 es⟩
-        case PropOr es =>
-          exact ⟨⟨rfl, hf⟩, (clFree_of_nil []).2.1 es⟩
-        case PropNot a =>
-          exact ⟨⟨rfl, hf⟩, (clFree_of_nil []).1 a⟩
-        case PropImplies a b =>
-          exact ⟨⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 a⟩, (clFree_of_nil []).1 b⟩
-        case PropEquals a b =>
-          exact ⟨⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 a⟩, (clFree_of_nil []).1 b⟩
-        case ExtEquals a b =>
-          exact ⟨⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 a⟩, (clFree_of_nil []).1 b⟩
-        case ExtElementOfSet a b =>
-          exact ⟨⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 a⟩, (clFree_of_nil []).1 b⟩
-        case ExtSubsetOf a b =>
-          exact ⟨⟨⟨⟨rfl, hf.1⟩, hf.2⟩, (clFree_of_nil []).1 a⟩, (clFree_of_nil []).1 b⟩
-        case PropIf a b c =>
-          exact ⟨⟨⟨⟨⟨⟨rfl, hf.1.1⟩, hf.1.2⟩, hf.2⟩, (clFree_of_nil []).1 a⟩, (clFree_of_nil []).1 b⟩, (clFree_of_nil []).1 c⟩
         case PropAssume _ _ => cases hf
         all_goals
           try casesm* _ ∧ _
@@ -1728,10 +1714,12 @@ theorem erFreeAt_of_erFree {ap : Bool} {F C : Id → Bool} :
             | rfl
             | exact trivial
             | assumption
+            | exact (clFree_of_nil []).1 _
+            | exact (clFree_of_nil []).2.1 _
             | constructor
-            | apply ihE (by omega) (by assumption)
-            | apply ihEs (by omega) (by assumption)
-            | apply ihP (by omega) (by assumption))
+            | exact ihE _ (by omega) (by assumption)
+            | exact ihEs _ (by omega) (by assumption)
+            | exact ihP _ (by omega) (by assumption))
       · intro es hs hf
         cases es with
         | nil => rfl
