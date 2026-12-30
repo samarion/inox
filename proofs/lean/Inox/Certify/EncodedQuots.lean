@@ -72,12 +72,23 @@ def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
       scalarClaws (cmpSorts R.program) R.program
     qfn := false }
 
+/-- The functions `fs` and those that their bodies call, within `n` rounds: the invariants of sorts are checked
+with the functions that they call. -/
+def invReach (P : Program) : Nat → List Id → List Id
+  | 0, fs => fs
+  | n + 1, fs =>
+    let gs := fs.flatMap fun f => match lookup_fun (funs P) f with
+      | .Ok (.FunDef _ _ _ _ _ b) => (Inox.Joined.calleesIn 1000 b).filter fun g =>
+          !fs.contains g && (funs P).any fun | .FunDef h _ _ _ _ _ => h == g
+      | _ => []
+    if gs.isEmpty then fs else invReach P n (fs ++ gs.eraseDups)
+
 /-- What the checks of the types of constructed values take of the invariants of an encoded input: the
 invariant of the trees, and those of the sorts of data of the input (`cmpSorts`), such as those of the elements of
 its bags, give Booleans. -/
 def encodedInvs (inv : Id) (R : InputRead) : InvDecls :=
-  let invs := inv :: (sorts R.program).filterMap fun
-    | .Sort s _ i _ => if cmpSorts R.program true s then i else none
+  let invs := inv :: invReach R.program (funs R.program).length (inv :: (sorts R.program).filterMap fun
+    | .Sort s _ i _ => if cmpSorts R.program true s then i else none)
   { fo := invs, ho := invs, un := (funs R.program).map (fun | .FunDef f _ _ _ _ _ => f), bools := invs }
 
 /-- The check of an encoded input whose quotients meet what the solver assumes (`quotients_of_encoded`). -/
