@@ -23,6 +23,10 @@ class RuleCheckFailure(msg: String) extends Exception(msg)
   *  - each fresh symbol that a rule introduces, the literal of a [[Rule.Define]] or of a
   *    [[Rule.Hypothesis]], or the root blocker of a [[Rule.Root]], is introduced by one rule
   *    application only, as their arguments require;
+  *  - these symbols, with the targets of [[Rule.Enables]] rules and the elements of [[Rule.Outside]]
+  *    rules, have an order in which each comes after the symbols that the other arguments of its
+  *    rule mention (see [[checkInOrder]]), where the solver gives the symbols of its terms (see
+  *    [[constantsOf]]);
   *  - every check whose unsatisfiable answer the solver returns only assumes the assumptions of
   *    the query and the completeness of the open conjunctions and disjunctions that refutations may
   *    assume (see [[OpenJunctions.AssumedComplete]]), and has no clauses that only restrict its
@@ -47,7 +51,11 @@ trait RuleChecker { self: Templates =>
     /** The completeness assumptions that the refutation checks may make. */
     private[RuleChecker] val refutable = new IncrementalSet[Encoded]
 
-    val incrementals: Seq[IncrementalState] = Seq(built, introduced, refutable)
+    /** The rules that introduce a symbol, or may, in the order in which the solver applied them,
+      * with the symbols that their other arguments mention (see [[checkInOrder]]). */
+    private[RuleChecker] val steps = new IncrementalSeq[Step]
+
+    val incrementals: Seq[IncrementalState] = Seq(built, introduced, refutable, steps)
   }
 
   import ruleCheckerState._
@@ -95,6 +103,8 @@ trait RuleChecker { self: Templates =>
         case Rule.Root(start) => Some(start)
         case _ => None
       }
+
+      recordStep(rule)
 
       for (s <- symbol) introduced.get(s) match {
         case Some(other) =>
@@ -164,12 +174,122 @@ trait RuleChecker { self: Templates =>
   /** Checks that the check that gave an unsatisfiable answer may refute the query: it assumed
     * `assumptions`, if it had no clauses of its own, and the query assumes `allowed`. */
   def checkRefutation(assumptions: Option[Iterable[Encoded]], allowed: Set[Encoded]): Unit =
-    if (checkingRules) assumptions match {
-      case None =>
-        fail("An unsatisfiable answer comes from a check with clauses that only restrict its models")
-      case Some(as) =>
-        for (a <- as if !allowed(a) && !refutable(a)) {
-          fail("An unsatisfiable answer relies on " + asString(a) + ", which refutations don't assume")
-        }
+    if (checkingRules) {
+      checkInOrder()
+      assumptions match {
+        case None =>
+          fail("An unsatisfiable answer comes from a check with clauses that only restrict its models")
+        case Some(as) =>
+          for (a <- as if !allowed(a) && !refutable(a)) {
+            fail("An unsatisfiable answer relies on " + asString(a) + ", which refutations don't assume")
+          }
+      }
     }
+
+  /** The symbols that `e` mentions, if the solver can tell. Where it can't, [[checkInOrder]] checks
+    * nothing. */
+  protected def constantsOf(e: Encoded): Option[Set[Encoded]] = None
+
+  /** The conjuncts of `e`, or `e` itself if it is no conjunction. */
+  protected def conjunctsOf(e: Encoded): Seq[Encoded] = Seq(e)
+
+  /** A rule of kind `kind` that may introduce `symbol`, whose other arguments `parts` mention
+    * `mentions`. For a [[Rule.Define]], `value` is its value when it has no guard; for an
+    * [[Rule.Enables]] rule, `parts` is its blocker. */
+  private[RuleChecker] case class Step(kind: String, symbol: Encoded, parts: Seq[Encoded],
+                                       mentions: Set[Encoded], value: Option[Encoded])
+
+  private def recordStep(rule: Rule): Unit = {
+    def step(kind: String, symbol: Encoded, parts: Seq[Encoded], value: Option[Encoded] = None): Unit = {
+      val ms = parts.map(constantsOf)
+      if (ms.forall(_.isDefined)) steps += Step(kind, symbol, parts, ms.flatMap(_.get).toSet, value)
+    }
+    rule match {
+      case Rule.Define(guard, literal, value) =>
+        step("Define", literal, guard.toSeq :+ value, if (guard.isEmpty) Some(value) else None)
+      case Rule.Hypothesis(literal, condition, fact) => step("Hypothesis", literal, Seq(condition, fact))
+      case Rule.Root(start) => step("Root", start, Seq.empty)
+      case Rule.Enables(blocker, target) => step("Enables", target, Seq(blocker))
+      case Rule.Outside(start, element, _, sets, _) if sets.nonEmpty =>
+        // a step only where the element is a symbol (see `ruleSteps` in `proofs/lean/Inox/Terms.lean`)
+        if (constantsOf(element).contains(Set(element))) step("Outside", element, start +: sets)
+      case _ =>
+    }
+  }
+
+  /** The steps that the checker makes of the rules (see `ruleSteps` in
+    * `proofs/lean/Inox/Terms.lean`): those of the [[Rule.Define]], [[Rule.Hypothesis]] and
+    * [[Rule.Root]] rules, of the first [[Rule.Outside]] rule of each element, and of the first
+    * [[Rule.Enables]] rule of each target that no other of these rules introduces and that doesn't
+    * follow from a definition: one whose blocker has a [[Rule.Define]] without a guard of which the
+    * target is a conjunct. The later ones are facts. */
+  private def currentSteps: Seq[Step] = {
+    val all = steps.toSeq
+    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v)) => s -> v }.toMap
+    val introducing = all.filter(st => st.kind != "Enables" && st.kind != "Outside").map(_.symbol).toSet
+    val seen = scala.collection.mutable.Set.empty[Encoded]
+    all.filter { st =>
+      if (st.kind == "Enables") {
+        !introducing(st.symbol) &&
+          !values.get(st.parts.head).exists(v => conjunctsOf(v).contains(st.symbol)) &&
+          seen.add(st.symbol)
+      } else if (st.kind == "Outside") {
+        !introducing(st.symbol) && seen.add(st.symbol)
+      } else true
+    }
+  }
+
+  /** Checks `InOrder` (see `proofs/lean/Inox/Rules/Coverage/Introduced.lean`): that the symbols of
+    * the steps have an order in which each comes after the symbols of the steps that the other
+    * arguments of its step mention, that is, that the steps have no cycle. */
+  def checkInOrder(): Unit = if (checkingRules) {
+    val sts = currentSteps
+    val bySymbol: Map[Encoded, Step] = sts.map(st => st.symbol -> st).toMap
+    val succ: Map[Encoded, Seq[Encoded]] =
+      sts.map(st => st.symbol -> st.mentions.toSeq.filter(bySymbol.contains)).toMap
+
+    // Tarjan's strongly connected components, without recursion
+    val index = scala.collection.mutable.Map.empty[Encoded, Int]
+    val low = scala.collection.mutable.Map.empty[Encoded, Int]
+    val onStack = scala.collection.mutable.Set.empty[Encoded]
+    val stack = scala.collection.mutable.Stack.empty[Encoded]
+    var next = 0
+    val cycles = scala.collection.mutable.ListBuffer.empty[Seq[Encoded]]
+
+    for (root <- sts.map(_.symbol) if !index.contains(root)) {
+      val work = scala.collection.mutable.Stack.empty[(Encoded, Iterator[Encoded])]
+      def visit(v: Encoded): Unit = {
+        index(v) = next; low(v) = next; next += 1
+        stack.push(v); onStack += v
+        work.push(v -> succ(v).iterator)
+      }
+      visit(root)
+      while (work.nonEmpty) {
+        val (v, it) = work.top
+        if (it.hasNext) {
+          val w = it.next()
+          if (!index.contains(w)) visit(w)
+          else if (onStack(w)) low(v) = low(v) min index(w)
+        } else {
+          work.pop()
+          if (work.nonEmpty) { val u = work.top._1; low(u) = low(u) min low(v) }
+          if (low(v) == index(v)) {
+            val comp = scala.collection.mutable.ListBuffer.empty[Encoded]
+            var w: Encoded = v
+            while ({ w = stack.pop(); onStack -= w; comp += w; w != v }) ()
+            if (comp.size > 1 || succ(v).contains(v)) cycles += comp.toList
+          }
+        }
+      }
+    }
+
+    if (cycles.nonEmpty) {
+      def show(s: Encoded): String = {
+        val st = bySymbol(s)
+        s"${st.kind} ${asString(s)} <- " + st.parts.map(asString).mkString(", ")
+      }
+      fail(s"The fresh symbols have no order (InOrder): ${cycles.size} cycle(s), the first of " +
+        s"${cycles.head.size} step(s): " + cycles.head.map(show).mkString("; "))
+    }
+  }
 }
