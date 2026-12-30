@@ -21,7 +21,8 @@ a constant. A check that asks for the types of many terms with common subterms d
 
 `Shared.term` gives equal subterms and equal declarations of datatypes the same objects, so that the
 comparisons, which look at the pointers first (`Inox.TermEq`), don't read them again. Nothing is proved
-about it.
+about it. `shareLits` does this for a list of terms, which it hashes from their leaves, each node from the
+hashes of its parts. It gives the same list (`shareLits_eq`).
 -/
 
 namespace Inox.FastTerms
@@ -184,5 +185,126 @@ def Shared.term (S : Shared) (t : SmtTerm) : Shared × SmtTerm :=
     let c := S.term c; let a := c.1.term a; let b := a.1.term b
     b.1.node (.ite c.2 a.2 b.2)
   | t => S.node t
+
+/-- What the sharing of a list met so far: its terms with shared parts by the hashes of the whole terms, and
+its declarations. -/
+structure Met where
+  terms : Std.HashMap UInt64 (List SmtTerm) := ∅
+  decls : Std.HashMap Nat (List SmtDatatypeDecl) := ∅
+
+/-- The object for the term `t`, with the hash of the whole term. -/
+structure Met.Of (t : SmtTerm) where
+  S : Met
+  val : SmtTerm
+  eq : val = t
+  key : UInt64
+
+/-- The object for the declaration `d`. -/
+def Met.decl (S : Met) (d : SmtDatatypeDecl) : Met × { d' // d' = d } :=
+  let k := declKey d 0
+  let ds := S.decls.getD k []
+  match h : ds.find? fun d' => decide (d = d') with
+  | some d' => (S, ⟨d', (of_decide_eq_true (List.find?_some (p := fun d' => decide (d = d')) h)).symm⟩)
+  | none => ({ S with decls := S.decls.insert k (d :: ds) }, ⟨d, rfl⟩)
+
+/-- `T`, with the objects for its declarations. -/
+def Met.type (S : Met) : (T : SmtType) → Met × { T' // T' = T }
+  | .Datatype s d => let r := S.decl d; (r.1, ⟨.Datatype s r.2.1, by rw [r.2.2]⟩)
+  | .FunType A B => let a := S.type A; let b := a.1.type B; (b.1, ⟨.FunType a.2.1 b.2.1, congr (congrArg _ a.2.2) b.2.2⟩)
+  | .Map A B => let a := S.type A; let b := a.1.type B; (b.1, ⟨.Map a.2.1 b.2.1, congr (congrArg _ a.2.2) b.2.2⟩)
+  | .Set A => let a := S.type A; (a.1, ⟨.Set a.2.1, congrArg _ a.2.2⟩)
+  | T => (S, ⟨T, rfl⟩)
+
+/-- The object for `t`, which is `u`, whose parts are shared, or the one that the table has, where `k` is the
+hash of the whole term. -/
+@[inline] def Met.node (S : Met) (t u : SmtTerm) (e : u = t) (k : UInt64) : Met.Of t :=
+  match h : (S.terms.getD k []).find? fun v => smtBEq.beq v u with
+  | some v => ⟨S, v, ((smtBEq_iff _ _).mp (List.find?_some (p := fun v => smtBEq.beq v u) h)).trans e, k⟩
+  | none => ⟨{ S with terms := S.terms.insert k (u :: S.terms.getD k []) }, u, e, k⟩
+
+/-- The object for the leaf `t`, which `mk` makes with shared parts where it is new. -/
+@[inline] def Met.leaf (S : Met) (t : SmtTerm) (mk : Met → Met × { u // u = t }) : Met.Of t :=
+  let k := smtHashD 1 t
+  match h : (S.terms.getD k []).find? fun v => smtBEq.beq v t with
+  | some v => ⟨S, v, (smtBEq_iff _ _).mp (List.find?_some (p := fun v => smtBEq.beq v t) h), k⟩
+  | none =>
+    let r := mk S
+    ⟨{ r.1 with terms := r.1.terms.insert k (r.2.1 :: r.1.terms.getD k []) }, r.2.1, r.2.2, k⟩
+
+/-- `t`, with the same objects for equal subterms and declarations. -/
+def Met.term (S : Met) : (t : SmtTerm) → Met.Of t
+  | .UConst s T => S.leaf _ fun S => let r := S.type T; (r.1, ⟨.UConst s r.2.1, congrArg _ r.2.2⟩)
+  | .Var s T => S.leaf _ fun S => let r := S.type T; (r.1, ⟨.Var s r.2.1, congrArg _ r.2.2⟩)
+  | .DtCons s d i => S.leaf _ fun S => let r := S.decl d; (r.1, ⟨.DtCons s r.2.1 i, congrArg (SmtTerm.DtCons s · i) r.2.2⟩)
+  | .DtSel s d i j => S.leaf _ fun S => let r := S.decl d; (r.1, ⟨.DtSel s r.2.1 i j, congrArg (SmtTerm.DtSel s · i j) r.2.2⟩)
+  | .DtTester s d i => S.leaf _ fun S =>
+    let r := S.decl d; (r.1, ⟨.DtTester s r.2.1 i, congrArg (SmtTerm.DtTester s · i) r.2.2⟩)
+  | .Apply f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.Apply a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 40 a.key) b.key)
+  | .eq f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.eq a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 41 a.key) b.key)
+  | .and f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.and a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 42 a.key) b.key)
+  | .or f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.or a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 43 a.key) b.key)
+  | .imp f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.imp a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 44 a.key) b.key)
+  | .plus f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.plus a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 45 a.key) b.key)
+  | .neg f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.neg a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 46 a.key) b.key)
+  | .mult f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.mult a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 47 a.key) b.key)
+  | .lt f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.lt a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 48 a.key) b.key)
+  | .leq f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.leq a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 49 a.key) b.key)
+  | .gt f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.gt a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 50 a.key) b.key)
+  | .geq f x =>
+    let a := S.term f; let b := a.S.term x
+    b.S.node _ (.geq a.val b.val) (congr (congrArg _ a.eq) b.eq) (mixHash (mixHash 51 a.key) b.key)
+  | .not f =>
+    let a := S.term f
+    a.S.node _ (.not a.val) (congrArg _ a.eq) (mixHash 60 a.key)
+  | .uneg f =>
+    let a := S.term f
+    a.S.node _ (.uneg a.val) (congrArg _ a.eq) (mixHash 61 a.key)
+  | .ite c f x =>
+    let q := S.term c; let a := q.S.term f; let b := a.S.term x
+    b.S.node _ (.ite q.val a.val b.val) (congr (congr (congrArg _ q.eq) a.eq) b.eq)
+      (mixHash (mixHash (mixHash 62 q.key) a.key) b.key)
+  | t => S.node t t rfl (smtHash t)
+
+/-- The literals `l`, with the same objects for equal subterms and declarations. -/
+def Met.lits (S : Met) : (l : List (SmtTerm × Bool)) → { l' // l' = l }
+  | [] => ⟨[], rfl⟩
+  | (t, b) :: l =>
+    let a := S.term t
+    let r := a.S.lits l
+    ⟨(a.val, b) :: r.1, congr (congrArg _ (congrArg (·, b) a.eq)) r.2⟩
+
+/-- The literals `l`, with the same objects for equal subterms and declarations. -/
+def shareLits (l : List (SmtTerm × Bool)) : List (SmtTerm × Bool) := (Met.lits {} l).1
+
+theorem shareLits_eq (l : List (SmtTerm × Bool)) : shareLits l = l := (Met.lits {} l).2
+
+/-- The objects of the table `m`, for terms that are met after. -/
+def Shared.ofTypes (m : TyTab) : Shared :=
+  m.1.fold (fun S t _ => match t with
+    | .UConst _ T | .Var _ T => let S := (S.type T).1; { S with terms := S.terms.insert t t }
+    | .DtCons _ d _ | .DtSel _ d _ _ | .DtTester _ d _ => let S := (S.decl d).1; { S with terms := S.terms.insert t t }
+    | t => { S with terms := S.terms.insert t t }) {}
 
 end Inox.FastTerms

@@ -8036,6 +8036,28 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | none => false) ||
   setTypingAsm R L Γs a
 
+/-- `typedAsm`, which computes the context of the variables of the input once. -/
+def typedAsmOnce (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Bool :=
+  (match a with
+    | .FunctionInvocation g [] [.Variable q] =>
+      (L.typedVars R).contains (q, g) || fnTypedAsm R L g q || refTypedAsm R L g q
+    | _ => false) ||
+  (match a with
+    | .FunctionInvocation g [] [e] =>
+      pathTypedAsm R L g e || witTypedAsm R L g e || depTypedAsm R L g e
+    | _ => false) ||
+  (let tab := L.ctxTab R
+  R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => closedIn 100 [] (R.tyOf x T) &&
+      unfTypingOk R L (fun _ => false) (tabAt tab (L.ctx R)) L.parts 40 (.Variable x) (R.tyOf x T) none a
+    | none => false) ||
+  setTypingAsm R L Γs a
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem typedAsm_eq_once : @typedAsm = @typedAsmOnce := by
+  funext R L Γs a
+  simp only [typedAsm, typedAsmOnce, Link.ctxTab, tabAt_eq]
+
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
 (`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with
 another assumption `c`, `(assume (and a c) b)`, which holds where `(assume c b)` does. -/
@@ -8718,19 +8740,36 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
     pqOk R r L q'
 
-/-- `qArms`, given what it reads of the certificate and of the link whatever the expression `q'` is. -/
+/-- `lowerOk`, given the first constraint `c` after its simplification, the typings `gs` and the constraints
+`Is` that it lowers. -/
+def lowerOkGiven (c : Expr) (gs Is : List Expr) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id))
+    (q' : Expr) : Bool :=
+  match Inox.Lowered.lowerC (L.sig R) L.lamCode M
+      (splitRf (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode [] 1000) (boolExpr R.funs) 1000
+        (Link.operand c q') (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q)))
+      (callRc L.lamCode M (fun S => lowerForallR S L.lamCode [] 1000) (boolExpr R.funs) 1000
+        (Link.operand c q') (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q)))
+      (Link.binders c q') (boolExpr R.funs)
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wits R) L.ω qs) 1000 (L.ctx R) gs Is with
+    | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
+    | none => false
+
+/-- `qArms`, given what it reads of the certificate and of the link whatever the expression `q'` is, of the
+constraints after their simplifications among it. -/
 def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (Qt : List Expr)
     (W : List (Id × Ty)) (M N : List (Id × List Ty × Id)) (Hs Xs : List Expr)
+    (c : Expr) (gs Is Fs : List Expr) (Ps : Thunk (List Expr))
     (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
-  truthDefOk R r L q' || lowerOk R L N q' || litOk L W Γt Qt q' ||
-    (R.finals.any fun q =>
+  let plow (b : Expr) : Bool := Ps.get.any fun q => Inox.PropRead.isPropE q && plowTo R r L q b
+  truthDefOk R r L q' || lowerOkGiven c gs Is R L N q' || litOk L W Γt Qt q' ||
+    (Fs.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q (lamSub L q') ||
       letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
-    plowOk R r L q' ||
-    (let ok := fun b => trueLit b || lowerOkW R r L N b || (R.finals.any fun q =>
+    plow q' ||
+    (let ok := fun b => trueLit b || lowerConsW R r L N gs Is b || (Fs.any fun q =>
       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q
-        (lamSub L b)) || plowOk R r L b
+        (lamSub L b)) || plow b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
     pqOk R r L q'
 
@@ -8993,12 +9032,20 @@ def linkCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool 
   let tab := L.ctxTab R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let Qt := queryOf r.tuples (appIds r) r.query
-  let W := L.wkeys R
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let N := lowM R r L
-  let Hs := R.heldFacts
-  let Xs := Link.exs R
-  linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs R r L) R r L
+  let fin := R.final
+  let gs := typings R
+  let Hs := gs ++ pathTypings R ++ fin
+  let Xs := Link.exsOf R.funs fin
+  let W := Xs.flatMap (witKeysC R.funs (L.wits R) L.ω)
+  let Fs := fin ++ if R.total then [] else fin.filterMap fun q =>
+    (relaxStep R.ctors 1000 q).map fun _ => relax R.ctors R.sorts 100 q
+  let Is := match fin with
+    | [] => []
+    | c :: cs => c :: cs.filter (boolExpr R.funs)
+  linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs (fin.headD (.BooleanLiteral true)) gs Is Fs
+    (.mk fun _ => R.queryProps) R r L) R r L
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by

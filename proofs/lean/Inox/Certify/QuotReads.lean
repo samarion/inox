@@ -75,7 +75,15 @@ def quotArm [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Low
   let Bs := quotBuilts R r L Q es
   quotCheck R r L Q es (linkX R r L qs ns Bs (partVars R L es)) (linkVs R r L qs ns Bs)
 
+/-- The checks of `quotCheck` of the link `L` alone, which don't read the rules: those that the steps `r` fail
+before they are arranged, they fail after too. -/
+def quotLinked [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
+    (es : List Semantics.Id) : Bool :=
+  sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
+    firstOrderCheck R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) (quotPairs R r L es) &&
+    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && typFnsQuotCheck R r L es
+
 set_option Elab.async false in
-read_once Link.withQuots nestClasses quotArm
+read_once Link.withQuots nestClasses quotLinked quotArm
 
 end Inox.Certify

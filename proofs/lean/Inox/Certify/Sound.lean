@@ -709,6 +709,8 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   · next L es _ =>
     split at h
     · next Q hQ =>
+      split at h
+      · simp at h
       obtain ⟨r2, hr2, h⟩ := List.any_eq_true.mp (arm_isSome h)
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp h
       have hr1 : r'.assums = r0.assums ∧ r'.trusted = r0.trusted := by

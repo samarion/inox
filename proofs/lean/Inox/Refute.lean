@@ -1231,6 +1231,8 @@ structure Build where
   tys : FastTerms.TyTab := ∅
   /-- the objects for the subterms -/
   shared : FastTerms.Shared := {}
+  /-- the nodes of the terms that are connectives -/
+  seen : @Std.HashMap SmtTerm Nat smtBEq _ := @Std.HashMap.emptyWithCapacity _ _ smtBEq _ 8
 
 /-- Whether `t` is a Boolean term, with the table that has its type. -/
 @[inline] def Build.isBool (B : Build) (t : SmtTerm) : Build × Bool :=
@@ -1243,11 +1245,11 @@ structure Build where
 /-- The number of the node of the connective `k`, which is added if the table doesn't have it. -/
 def Build.inner (B : Build) (t : SmtTerm) (k : NKind) (bo : Bool) : Build × Nat :=
   match B.keys[k]? with
-  | some i => (B, i)
+  | some i => ({ B with seen := B.seen.insert t i }, i)
   | none =>
     -- the size is read first, so that nothing else has the array where a node is added
     let n := B.nodes.size
-    ({ B with nodes := B.nodes.push ⟨t, k, bo⟩, keys := B.keys.insert k n }, n)
+    ({ B with nodes := B.nodes.push ⟨t, k, bo⟩, keys := B.keys.insert k n, seen := B.seen.insert t n }, n)
 
 /-- The number of the atom `t`, which is added if the table doesn't have it: as a literal if its
 value is `decided`. -/
@@ -1325,6 +1327,9 @@ depth `fuel`: a term below it is an atom. -/
 def Build.addF (lift : Nat) : Nat → Build → SmtTerm → Build × Nat
   | 0, B, t => B.atom t
   | fuel + 1, B, t =>
+    match B.seen[t]? with
+    | some i => (B, i)
+    | none =>
     match t with
     | .Boolean b => B.inner t (.lit b) true
     | .not x =>
@@ -1372,6 +1377,13 @@ def Build.addAll (B : Build) : List SmtTerm → Build × List Nat
     let r := B.add t
     let r' := r.1.addAll ts
     (r'.1, r.2 :: r'.2)
+
+/-- `Build.addAll`, of terms whose parts are shared. -/
+def Build.addShared (B : Build) (ts : List SmtTerm) : Build × List Nat :=
+  let r := ts.foldl (fun (r : Build × List Nat) t =>
+    let a := Build.addF 3 (1 <<< 62) r.1 t
+    (a.1, a.2 :: r.2)) (B, [])
+  (r.1, r.2.reverse)
 
 /-- The operands of a node. -/
 def NKind.kids : NKind → List Nat
@@ -1434,9 +1446,9 @@ def mkCache (B : Build) (ids : List Nat) (lits : List (SmtTerm × Bool)) : RCach
 
 /-- The cache of the clauses `C`, which hold, and the literals `K`. -/
 def refuteCache (C : List SmtTerm) (K : List (SmtTerm × Bool)) : RCache :=
-  let lits := C.map (fun c => (c, true)) ++ K
-  let r := Build.addAll { nodes := #[], keys := ∅, atoms := ∅, testers := ∅, excl := #[] } (lits.map (·.1))
-  mkCache r.1 r.2 lits
+  let lits := FastTerms.shareLits (C.map (fun c => (c, true)) ++ K)
+  let r := Build.addShared { nodes := #[], keys := ∅, atoms := ∅, testers := ∅, excl := #[] } (lits.map (·.1))
+  mkCache { r.1 with shared := .ofTypes r.1.tys } r.2 lits
 
 /-- The values of a cache hold in the models of its clauses and literals. -/
 def RCache.Sound (M : SmtModel) (c : RCache) : Prop :=
@@ -1516,9 +1528,11 @@ theorem mkCache_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (B :
 theorem refuteCache_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) : (refuteCache C K).Sound M :=
-  mkCache_sound hty hwf _ _ (kSound_append (fun p hp => by
-    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hp
-    exact hC c hc) hK)
+  mkCache_sound hty hwf _ _ (by
+    rw [FastTerms.shareLits_eq]
+    exact kSound_append (fun p hp => by
+      obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hp
+      exact hC c hc) hK)
 
 /-- The nodes that the search splits on (`decisions`), those that the node `f` reaches through
 the operands and the parents of the nodes first, nearest first, and the others after them. The
@@ -1673,9 +1687,9 @@ theorem splitL_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : 
 /-- The conditions of the conditionals of the table, the last first: those of the fact are its last
 nodes. -/
 def conditions (T : Nodes) : List Nat :=
-  (T.toList.filterMap fun nd => match nd.kind with
-    | .ite c _ _ | .case c _ _ => some c
-    | _ => none).reverse.eraseDups
+  (T.foldr (fun nd (r : Array Bool × List Nat) => match nd.kind with
+    | .ite c _ _ | .case c _ _ => if r.1[c]? == some false then (r.1.set! c true, c :: r.2) else r
+    | _ => r) (Array.replicate T.size false, [])).2.reverse
 
 /-- `lf` accepts the values of `s`, or those that propagation gives under each value of the conditions of
 conditionals, or of the atoms nearest to `f` (`splitL`). -/

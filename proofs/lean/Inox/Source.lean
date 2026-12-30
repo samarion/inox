@@ -3103,6 +3103,73 @@ theorem headsP_eq (p : native_String → Bool) (t : Term) (acc : List (native_St
     | (next ih1 ih2 => exact h2 rfl (ih2.trans (by rw [ih1])))
     | rfl
 
+/-- The constants of the conversion of `t` whose names are in `p` (`consts`), before those of `acc`. -/
+def constsP (p : native_String → Bool) : Term → List (native_String × SmtType) → List (native_String × SmtType)
+  | .Apply (.UOp .not) a, acc => constsP p a acc
+  | .Apply (.Apply (.UOp .and) a) b, acc | .Apply (.Apply (.UOp .or) a) b, acc
+  | .Apply (.Apply (.UOp .imp) a) b, acc | .Apply (.Apply (.UOp .eq) a) b, acc
+  | .Apply (.Apply (.UOp .plus) a) b, acc | .Apply (.Apply (.UOp .neg) a) b, acc
+  | .Apply (.Apply (.UOp .mult) a) b, acc | .Apply (.Apply (.UOp .lt) a) b, acc
+  | .Apply (.Apply (.UOp .leq) a) b, acc | .Apply (.Apply (.UOp .gt) a) b, acc
+  | .Apply (.Apply (.UOp .geq) a) b, acc => constsP p a (constsP p b acc)
+  | .Apply (.Apply (.Apply (.UOp .ite) c) a) b, acc => constsP p c (constsP p a (constsP p b acc))
+  | .Apply (.UConst _ _) a, acc => constsP p a acc
+  | .UConst i T, acc => if p (native_uconst_id i) then (native_uconst_id i, __eo_to_smt_type T) :: acc else acc
+  | .Boolean _, acc | .Numeral _, acc => acc
+  | .Apply f a, acc =>
+    if appliesConst f then constsP p f (constsP p a acc)
+    else (consts (__eo_to_smt (.Apply f a))).filter (fun q => p q.1) ++ acc
+  | t, acc => (consts (__eo_to_smt t)).filter (fun q => p q.1) ++ acc
+
+theorem consts_apply {f a : SmtTerm} (h : ∀ s T, f ≠ .UConst s T) :
+    consts (.Apply f a) = consts f ++ consts a := by
+  cases f <;> first | rfl | exact absurd rfl (h _ _)
+
+theorem constsP_eq (p : native_String → Bool) (t : Term) (acc : List (native_String × SmtType)) :
+    constsP p t acc = (consts (__eo_to_smt t)).filter (fun q => p q.1) ++ acc := by
+  have h2 : ∀ {g : SmtTerm} {a b : Term} {acc l : List (native_String × SmtType)},
+      consts g = consts (__eo_to_smt a) ++ consts (__eo_to_smt b) →
+      l = (consts (__eo_to_smt a)).filter (fun q => p q.1) ++
+        ((consts (__eo_to_smt b)).filter (fun q => p q.1) ++ acc) →
+      l = (consts g).filter (fun q => p q.1) ++ acc := fun hg hl => by
+    rw [hl, hg, List.filter_append, List.append_assoc]
+  fun_induction constsP p t acc
+  case case13 c a b acc ih1 ih2 ih3 =>
+    rw [ih3, ih2, ih1]
+    show _ = (consts (.ite (__eo_to_smt c) (__eo_to_smt a) (__eo_to_smt b))).filter _ ++ acc
+    simp only [consts, List.filter_append, List.append_assoc]
+  case case1 ih => exact ih
+  case case14 ih => exact ih
+  case case15 i T acc hp =>
+    show _ = (consts (.UConst (native_uconst_id i) (__eo_to_smt_type T))).filter _ ++ acc
+    simp only [consts, List.filter_cons, hp, ite_true, List.filter_nil, List.cons_append, List.nil_append]
+  case case16 i T acc hp =>
+    show _ = (consts (.UConst (native_uconst_id i) (__eo_to_smt_type T))).filter _ ++ acc
+    simp only [consts, List.filter_cons, hp, List.filter_nil]
+    rfl
+  case case19 f a acc _ _ _ _ _ _ _ _ _ _ _ _ _ hc hf ih1 ih2 =>
+    refine h2 ?_ (ih2.trans (by rw [ih1]))
+    rw [eo_to_smt_applies hf, consts_apply (applies_ne_uconst hf hc)]
+  all_goals first
+    | (next ih1 ih2 => exact h2 rfl (ih2.trans (by rw [ih1])))
+    | rfl
+
+/-- `unintHeads`, looking at the terms as they are. -/
+def unintHeadsOnce (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codes.isEmpty then [] else
+  let p := fun s => r.fns.codes.contains (idOf s)
+  r.query.foldr (constsP p) (r.facts.foldr (constsP p) [])
+
+theorem foldr_constsP (p : native_String → Bool) (ts : List Term) (acc : List (native_String × SmtType)) :
+    ts.foldr (constsP p) acc = (ts.flatMap fun t => consts (__eo_to_smt t)).filter (fun q => p q.1) ++ acc := by
+  induction ts with
+  | nil => rfl
+  | cons t ts ih => rw [List.foldr_cons, ih, constsP_eq, List.flatMap_cons, List.filter_append, List.append_assoc]
+
+@[csimp] theorem unintHeads_eq_once : @unintHeads = @unintHeadsOnce := by
+  funext r
+  simp only [unintHeads, unintHeadsOnce, foldr_constsP, List.append_nil, List.flatMap_append, List.filter_append]
+
 /-! ### Each of the functions, looking at the terms as they are -/
 
 /-- `callsUnder` of the conversion of a term. -/
