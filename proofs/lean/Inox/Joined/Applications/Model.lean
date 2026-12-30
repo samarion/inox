@@ -4279,13 +4279,21 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hok := qLow_okU (U := L.pqU R) (Ps := R.funs)
         (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
         (Itop := fun env env' => env = Env.Env [] bs ∧ env' = Env.Env [] bs')
-        (leaf := pqLeaf ((L.sig R).at [])) (Gq := L.guardQ R) hO
+        (leaf := L.topLeaf R r) (Gq := L.guardQ R) hO
         (fun p hp => (hprs p hp).1) hSb (fun _ _ => rfl)
         (fun p hp => by
           obtain ⟨e, he, hen⟩ := (hprs p hp).2
           rw [← beq_iff_eq.mp hen]
           exact hGe e he)
         (fun γ env env' hI b e e' hl f hf => by
+          rcases Bool.or_eq_true_iff.mp hl with hl | hl
+          swap
+          · -- a quantifier of the constraint, or the negation of one, at its top
+            simp only [Bool.and_eq_true, Bool.not_eq_true'] at hl
+            obtain ⟨⟨⟨⟨hγ, rfl⟩, -⟩, hfe⟩, hp⟩ := hl
+            obtain ⟨rfl, rfl⟩ := hI.1 hγ
+            obtain ⟨N, hN⟩ := hPlowT f e e' hp hf
+            exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool ((hN m hm).2 hfe)⟩
           obtain ⟨B, hEo⟩ := hI.2
           have hLw := (Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hl
           exact Inox.Lowered.lowers_truth hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef
@@ -4326,7 +4334,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               · cases hl
           · cases hxg)
         hValP (unfoldQ_ok (fun _ _ => rfl) hValP)
-      have hl' := (low_inv_eq (L.pqLow R) (qInv (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
+      have hl' := (low_inv_eq (L.pqLow R r) (qInv (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L)
         (linkCT O cd R L) fun env env' => env = Env.Env [] bs ∧ env' = Env.Env [] bs') 1000 (true, L.ctx R) true q q').trans hlq
       obtain ⟨N, hN⟩ := PolLow.sound hO hok (γ := (true, L.ctx R)) ⟨fun _ => ⟨rfl, rfl⟩, 0, hEnv⟩ hl' hf0

@@ -534,6 +534,9 @@ def forallPairs : Nat → Expr → Expr → List (Expr × Expr)
 where the lowering of the constraint at their position stops. -/
 def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
   let L := Link.choose certificate checked R r
+  -- where functions are predicates of the query, what fails with them paired for their truth
+  let T := L.withTruthPreds R r
+  let L := if !T.tp.isEmpty && T.predsOk R r then T else L
   let ps := chooseParts R r L
   let R := R.addParts ps
   let L := L.addParts ps
@@ -621,6 +624,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
           | some e' => go (n + 1) e' ss
           | none => some s!"step {n} of {n + ss.length + 1}, {s.rule} at {s.pos}, doesn't hold: {ppE 8 s.result}\n    in {ppE 14 e}"
       go 0 q ss
+  let preds := L.predPairs R
   -- the steps of the simplifications of the bodies of functions that don't hold, which are left out
   let bodyStops := R.funs.flatMap fun
    | .FunDef f tp ps _ _ b =>
@@ -632,8 +636,10 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     let rec goB (n k : Nat) (e : Expr) : List Inox.Simplified.Step → List String
       | [] => []
       | s :: ss =>
-        match Inox.Joined.bodyStepG R.funs R.ctors R.sorts R.total (!R.total)
-            Fs s e with
+        -- where the query has the function as a predicate, the steps that keep the truth of the body too
+        match (Inox.Joined.bodyStepG R.funs R.ctors R.sorts R.total (!R.total) Fs s e).or
+            (if preds.any (·.1 == f) then
+              Inox.Joined.truthStepAt R.funs R.ctors R.sorts R.total Fs s e else none) with
         | some e' => goB (n + 1) k e' ss
         | none => s!"the body of {f}: step {n} of {k}, {s.rule} at {s.pos}, is left out: {ppE 8 s.result}{
             if n == 0 then s!"\n    in {ppE 14 e}" else ""}" :: goB (n + 1) k e ss
@@ -648,14 +654,23 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     match S.funs f o with
     | some (g, ks, k) =>
       if funCheck S R P f o g ks k then none
+      else if preds.any (fun p => p.1 == f && p.2.1 == g &&
+        Inox.Joined.predPairOk (L.pqLow0 R) (L.predSb R) R.funs P p) then none
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
+          let b0 := b
           let b := Inox.Joined.bodySimp R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv
             R.simps ps ks b
           let b := if S.isPartial then Inox.Joined.flatBody (S.scope o tp) R ps ks b else b
           some (match blame (S.scope o tp) (paramsCtx ps ps' ks) 1000 b b' with
             | some (a, a') => s!"the body of {f}, of {ks.map lkStr} to {lkStr k}, stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
-            | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
+            | none => s!"the body of {f} is lowered, but not at its kind or its parameters") |>.map fun e =>
+            if preds.any (·.1 == f) then
+              let K := L.pqLow0 R
+              let low (c : Bool) (b : Expr) := K.blow 1001 (false, paramsCtx ps ps' ks) c b b'
+              s!"{e}\n    as a predicate: {ppE 14 (L.predSb R ps ks b0)}\n    ~> {ppE 14 b'}\n    {
+                ""}where it holds: {low true b0}, after its steps: {low true (L.predSb R ps ks b0)}; where it fails: {
+                low false b0}, after its steps: {low false (L.predSb R ps ks b0)}" else e
         | _, _ => some s!"{f} or {g} has no body"
     | none => none
   -- the types of the quantifiers in the bodies of functions that the link doesn't pair, and why
