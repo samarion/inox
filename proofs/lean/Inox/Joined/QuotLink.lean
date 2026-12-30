@@ -229,13 +229,33 @@ def refTyOf (R : InputRead) (L : Link) (y : Id) : Option Ty :=
     | some (.Variable y', _) => y' == y
     | _ => false).map fun (x, Tx) => R.tyOf x Tx
 
+/-- The element that `find?` gives of a list of pairs, by a predicate of their first components, is the
+one that `lookup` gives its first component. -/
+theorem lookup_of_find? {β : Type} {P : Id × β → Bool} (hP : ∀ a b b', P (a, b) = P (a, b')) :
+    ∀ {l : List (Id × β)} {a : Id} {b : β}, l.find? P = some (a, b) → l.lookup a = some b
+  | [], _, _, h => by simp at h
+  | (a', b') :: l, a, b, h => by
+    have ht := List.find?_some h
+    rw [List.find?_cons] at h
+    split at h
+    · cases h
+      simp
+    · next hn =>
+      by_cases ha : a = a'
+      · subst ha
+        rw [hP a b b'] at ht
+        exact absurd ht (by simpa using hn)
+      · have hb : (a == a') = false := by simpa using ha
+        rw [List.lookup_cons, hb]
+        exact lookup_of_find? hP h
+
 /-- The datatypes of the input that the link lowers along `μ`, whose fields `quotRef` reads the refinements of. -/
 def refOk (L : Link) (T : Ty) : Bool := L.μ.any fun p => Inox.Lowered.tyEq 100 (unRich p.1) T
 
 /-- The atoms of the typings of the query that are the refinements of the types of the input at parts of
 the variables that the link matches with variables of the input (`refAtom`). -/
 def quotRef (R : InputRead) (r : TermSteps) (L : Link) : List (Expr × Id) → Expr → Bool :=
-  refAtom R.ctors R.sorts L.κ (refOk L) (dataOf r) (queryVars r) (refTyOf R L)
+  refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (queryVars r) (refTyOf R L)
 
 /-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
 applications in it, without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
@@ -2065,11 +2085,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
       (R.vars.map fun p => R.tyOf p.1 p.2))
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
-    (hRefS : ∀ x Tx y k v v' a z B p w, (x, Tx) ∈ R.vars → L.ctx R x = some (.Variable y, k) →
+    (hRefS : ∀ x Tx y k v v' a z B p w, R.vars.lookup x = some Tx → L.ctx R x = some (.Variable y, k) →
       lookup_var bs x = .Ok v → Has (L.sig R).kinds Cd k v →
       VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) →
-      inTyAt R.ctors R.sorts L.κ (refOk L) (dataOf r) (R.tyOf x Tx) a = some (.RefinementType z B p) →
-      partRoot a = some y → partV (dataOf r) (fun _ => .Ok v') a = .Ok w →
+      inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a =
+        some (.RefinementType z B p) → refBase B = true → pureB z p = true →
+      partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
       ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true))
     (hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v →
@@ -2593,10 +2614,10 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       exact hInvS g x _ k u _ T0 v T h (List.mem_map_of_mem hx) hctx hh hvk hT1 hp
     · cases hy
   have hrf : RefAtoms G O (linkProgram R r L) (.Env [] bs') (quotRef R r L) :=
-    refAtoms_of hO hDo hPD hHV hbs' (Q := R.program) fun a y T z B p w hy hT hp hw => by
+    refAtoms_of hO hDo hPD hHV hbs' (Q := R.program) fun a y T z B p w hy hT hp hB hpu hw => by
       simp only [refTyOf, Option.map_eq_some_iff] at hT
       obtain ⟨⟨x, Tx⟩, hfd, rfl⟩ := hT
-      have hx := List.mem_of_find?_eq_some hfd
+      have hx := lookup_of_find? (fun _ _ _ => rfl) hfd
       have hc := List.find?_some hfd
       simp only at hc
       split at hc
@@ -2606,9 +2627,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         obtain ⟨u, hu, hh, v', hvk, hf⟩ := hEnv x _ _ hctx
         have hf := hf 0 (le_refl _)
         rw [fevalA] at hf
-        refine hRefS x Tx y1 k u v' a z B p w hx hctx hu hh hvk hp hy ?_
+        refine hRefS x Tx y1 k u v' a z B p w hx hctx hu hh hvk hp hB hpu hy ?_
         rw [← hw]
-        refine partV_congr fun y' hy' => ?_
+        refine partVc_congr fun y' hy' => ?_
         cases hy.symm.trans hy'
         exact hf.symm
       · cases hc
