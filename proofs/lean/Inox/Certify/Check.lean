@@ -771,9 +771,10 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
       quotientWhy certificate checked <|>
-        -- the arm of the bags that the constraints compare: their encoding has quotients
-        (if _inst.on then none else encodedWhy certificate checked) <|>
-        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+        ((hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h) <|>
+        -- the arm of the bags that the constraints compare, whose encoding has quotients: it reads the
+        -- script again, with the hints of these
+        if _inst.on then none else encodedWhy certificate checked
     | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the

@@ -993,18 +993,18 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     rcases isSome_orElse h with h | h
     · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept h hR is (hAL _ ⟨R, is, .inl hR, rfl⟩) hfit hA hit vs hC
     rcases isSome_orElse h with h | h
-    · split at h
-      · simp at h
-      next hon =>
-      unfold encodedWhy at h
-      split at h
-      · next R0 sigsAt plain hk =>
-        cases (readInput_eq hk).symm.trans hR
-        exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) h is hit hfit vs
-      · simp at h
-    obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
-    exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit
-      (.inl (quotLawsOf_assumed hA)) vs hc
+    · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
+      exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit
+        (.inl (quotLawsOf_assumed hA)) vs hc
+    split at h
+    · simp at h
+    next hon =>
+    unfold encodedWhy at h
+    split at h
+    · next R0 sigsAt plain hk =>
+      cases (readInput_eq hk).symm.trans hR
+      exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) h is hit hfit vs
+    · simp at h
   · cases h
 
 /-- `solutionWhyWith` is `inputSolutionWhy` with some types whose codes are all the integers. -/
