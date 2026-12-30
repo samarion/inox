@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.OwnVars
 public import Inox.Joined
 public import Inox.Joined.QuotLink
 import all Inox.Semantics
@@ -182,9 +183,35 @@ def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr �
             else none
           | .TupleSelect a _, .TupleSelect a' _ | .ADTSelector a _, .ADTSelector a' _ =>
             blame S Γ n a a'
+          | .PropAssume p b, .PropAssume p' b' =>
+            (blame S Γ n b b').orElse fun _ => if exprEq 1000 p p' then none else some (p, p')
+          | .Let x v b, .Let x' v' b' => match (blame S Γ n v v'), kindOf S Γ v with
+            | some q, _ => some q
+            | none, some k => blame S (bindCtx Γ x (some (.Variable x', k))) n b b'
+            | none, none => none
           | .Forall _ b, .Forall _ b' | .Let _ _ b, b' => blame S Γ n b b'
           | _, _ => none
       some (inner.getD (e, e'))
+
+/-- The deepest propositions of `e` and `e'` at which the lowering `K` of propositions by their truth stops,
+`n` deep, and whether it is asked where `e` holds: as `blame`, through what `PolLow.low` looks through. -/
+def blameP {C : Type} (K : Inox.Joined.PolLow C) : Nat → C → Bool → Expr → Expr → Option (Bool × Expr × Expr)
+  | 0, _, b, e, e' => some (b, e, e')
+  | n + 1, γ, b, e, e' =>
+    if K.blow 1000 γ b e e' || K.low 1000 γ b e e' then none else
+      let inner := match e, e' with
+        | .PropNot a, .PropNot a' => blameP K n γ (!b) a a'
+        | .PropAnd ps, .PropAnd ps' | .PropOr ps, .PropOr ps' =>
+          if ps.length == ps'.length then (ps.zip ps').findSome? fun (a, a') => blameP K n γ b a a' else none
+        | .PropAssume p c, .PropAnd [p', c'] => (blameP K n γ true p p').orElse fun _ => blameP K n γ b c c'
+        | .PropAssume p c, .PropAssume p' c' =>
+          if b && Inox.Joined.trueLitP c' then blameP K n γ true e p'
+          else (blameP K n γ true p p').orElse fun _ => blameP K n γ b c c'
+        | .Let x v c, e' =>
+          if Inox.Joined.aliasBody x c then blameP K n γ b v e'
+          else if occurs_free x c then none else blameP K n γ b c e'
+        | e, e' => (K.U γ e).bind fun q => blameP K n q.1 b q.2 e'
+      some (inner.getD (b, e, e'))
 
 /-- The names of the heads of `e` and `e'`, and of their operands. -/
 def shape (e : Expr) : String :=
@@ -250,6 +277,14 @@ def lkStr : Inox.Lowered.LK → String
   | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
   | .tupd c _ => s!"tupd {c}" | .truth => "truth"
 
+/-- What the equality of `a` and `b`, lowered to `a'`, is compared at, and whether each is lowered there. -/
+def eqNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a b : Expr) : Expr → String
+  | .Equals a' b' => match eqKindOf S Γ a b with
+    | some k => s!" [compared at {lkStr k}, allowed: {S.eqOk k}, operands lowered there: {
+        lowersCheck S 1000 Γ a a' k}, {lowersCheck S 1000 Γ b b' k}]"
+    | none => " [no kind to compare at]"
+  | _ => ""
+
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>
     let g : String := match S.funAt h tps, a' with
@@ -258,7 +293,7 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
           s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 Γ x x' k}"
       | _, _ => "none"
     s!" (funs {h} ↦ {g}, inl {(S.inl h).isSome})"
-  | .Equals (.ADTSelector a f) _ =>
+  | .Equals (.ADTSelector a f) b => eqNote S Γ (.ADTSelector a f) b a' ++
     let fk := ", ".intercalate ((S.instsOf Γ a f).map fun i =>
       s!"{i} {(S.fieldKinds i f).map lkStr} {S.fields i f}")
     let ak := match a with
@@ -267,6 +302,7 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
         | none => "unbound"
       | _ => "?"
     s!" [fieldKinds {f} = {fk}, fields {S.fields1 f}, var kind {ak}]"
+  | .Equals a b => eqNote S Γ a b a'
   | .Application (.Variable x) es =>
     match Γ x with
     | some (_, k) =>
@@ -535,6 +571,11 @@ where the lowering of the constraint at their position stops. -/
 def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (own : List (Id × Id) := []) (lets : List (Id × Expr) := []) : List String :=
   let L := { Link.choose certificate checked R r own with lets := lets }
+  -- with constants of the query for the variables that only lambdas mention, where there are some
+  let consts := Inox.Certify.ownConsts R r L (((readLowering certificate checked).map (·.vars)).getD [])
+  let r := if consts.isEmpty then r else Inox.Certify.withOwn r consts
+  let L := if consts.isEmpty then L else
+    { Link.choose certificate checked R r (own ++ Inox.Certify.ownNames consts) with lets := lets }
   -- where functions are predicates of the query, what fails with them paired for their truth
   let T := L.withTruthPreds R r
   let L := if !T.tp.isEmpty && T.predsOk R r then T else L
@@ -615,6 +656,30 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
             | st => s!"step not read: {st}"
         | _ => []
     else []
+  -- the deepest part of an expression that doesn't type, with the types `GT` of the instances of functions
+  let rec untyped (GT : List (Callee × List Ty × List Ty × Ty)) : Nat → List (Id × Ty) → Expr → Option Expr
+    | 0, _, _ => none
+    | n + 1, Γ, e =>
+      if (Inox.Joined.tcE R.ctors R.sorts GT [] Γ e).isSome then none else
+      some ((match e with
+        | .Let x v b => (untyped GT n Γ v).orElse fun _ => (Inox.Joined.tcE R.ctors R.sorts GT [] Γ v).bind fun T => untyped GT n ((x, T) :: Γ) b
+        | .Lambda ps b => untyped GT n (ps.map (fun p => match p with | Inox.Semantics.Param.Param x T => (x, T)) ++ Γ) b
+        | .FunctionInvocation _ _ es | .ADT _ _ es => es.findSome? (untyped GT n Γ)
+        | .ADTSelector a _ => untyped GT n Γ a
+        | e => (kids e).bind fun (_, es) => es.findSome? (untyped GT n Γ)).getD e)
+  -- what the check of the step `s` of `e` asks that fails
+  let probe (e : Expr) (s : Inox.Simplified.Step) : String :=
+    let GT := R.stepGt (.Tuple [e, s.result])
+    let ty := Inox.Joined.tcE R.ctors R.sorts GT []
+    let holdsAt (f : List (Id × Ty) → Expr → Bool) : Bool := (Inox.Joined.stepIn R.ctors R.sorts GT []
+      (fun Γ _ t => if f Γ t then some s.result else none) R.ctx [] s.pos e).isSome
+    if (ty R.ctx e).isNone then
+      s!" [the expression doesn't type at {((untyped GT 1000 R.ctx e).map (ppE 8)).getD ""}]"
+    else if !holdsAt (fun _ _ => true) then " [the position isn't reached]"
+    else if !holdsAt (fun Γ t => match ty Γ t, ty Γ s.result with
+        | some T, some U => Inox.tyBeq T U
+        | _, _ => false) then " [the result isn't of the type of the expression in its place]"
+    else ""
   -- the first step of the simplification of each constraint that doesn't hold, after those before it
   let stepStops := R.query.filterMap fun q =>
     (R.simps.find? fun p => exprEq 1000 p.1 q).bind fun (_, ss) =>
@@ -623,7 +688,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
         | s :: ss =>
           match Inox.Joined.stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts e s with
           | some e' => go (n + 1) e' ss
-          | none => some s!"step {n} of {n + ss.length + 1}, {s.rule} at {s.pos}, doesn't hold: {ppE 8 s.result}\n    in {ppE 14 e}"
+          | none => some s!"step {n} of {n + ss.length + 1}, {s.rule} at {s.pos}, doesn't hold: {ppE 8 s.result}{probe e s}\n    in {ppE 14 e}"
       go 0 q ss
   let preds := L.predPairs R
   -- the steps of the simplifications of the bodies of functions that don't hold, which are left out
@@ -671,7 +736,10 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
               let low (c : Bool) (b : Expr) := K.blow 1001 (false, paramsCtx ps ps' ks) c b b'
               s!"{e}\n    as a predicate: {ppE 14 (L.predSb R ps ks b0)}\n    ~> {ppE 14 b'}\n    {
                 ""}where it holds: {low true b0}, after its steps: {low true (L.predSb R ps ks b0)}; where it fails: {
-                low false b0}, after its steps: {low false (L.predSb R ps ks b0)}" else e
+                low false b0}, after its steps: {low false (L.predSb R ps ks b0)}{
+                "".intercalate ([true, false].map fun c => match blameP K 100 (false, paramsCtx ps ps' ks) c b0 b' with
+                  | some (c, a, a') => s!"\n    stops where it {if c then "holds" else "fails"} at {ppE 8 a} ~> {ppE 8 a'}"
+                  | none => "")}" else e
         | _, _ => some s!"{f} or {g} has no body"
     | none => none
   -- the types of the quantifiers in the bodies of functions that the link doesn't pair, and why
@@ -754,7 +822,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("lamWfB", Inox.Joined.lamWfB R Γl (.Lambda ps b) (.FunctionType Ts U))]
         | _ => [])
-    some s!"lambda {c} -> {h}: fails {(checks.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}; it captures {as.map Prod.fst} and is {ppE 8 (.Lambda ps b)}"
+    some s!"lambda {c} -> {h}: fails {(checks.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}; it captures {as.map fun (x, y) => s!"{x} as {y}{if laCheck R r L c (x, y) then "" else s!" (refused: of the type {ppT 4 (L.ltTy c x)} there, {(R.vars.lookup x).map (ppT 4)} in the input and {((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y).map (ppT 4)} in the query, where it names {L.pre y})"}"} and is {ppE 8 (.Lambda ps b)}"
   -- the parts of `lfCheck` that fail, for each lambda of the link that a function body creates
   let liftDiag := L.lf.map fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []

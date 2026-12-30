@@ -67,15 +67,39 @@ def inlineAtoms (θ : List (String × Sexp)) : Nat → Sexp → Sexp
     | none => .atom a
   | n + 1, .expr es => .expr (es.map (inlineAtoms θ n))
 
+/-- The expression `s` of a template as the input has it: without the typings that the solver assumes of the
+uninterpreted functions that the body calls (`typingSymbol`), and with the uninterpreted functions without
+parameters in the place of the variables that interpret them, `names`. -/
+partial def asInput (names : List (String × String)) : Sexp → Sexp
+  | .atom a => .atom ((names.lookup a).getD a)
+  | .expr [.atom "assume", c, e] =>
+    if (typingSymbol c).isSome then asInput names e else .expr [.atom "assume", asInput names c, asInput names e]
+  | .expr es => .expr (es.map (asInput names))
+
+/-- The variables that interpret the uninterpreted functions of the input that have no parameters, with these. -/
+def constInterpretations (certificate : Sexp) : List (String × String) :=
+  let consts := (Inox.Input.sectionOf certificate "input").flatMap fun
+    | .expr (.atom "definitions" :: ds) => ds.filterMap fun
+      | .expr [.atom "declare-fun", .atom f, .expr [], _] => some f
+      | _ => none
+    | _ => []
+  if consts.isEmpty then [] else
+  (Inox.Input.sectionOf certificate "lowering").flatMap fun
+    | .expr (.atom "interpretations" :: ps) => ps.filterMap fun
+      | .expr [.atom f, .atom v] => if consts.contains f then some (v, f) else none
+      | _ => none
+    | _ => []
+
 /-- The lambdas of the templates of the certificate, each with the symbol that names it: the source of the
 template of a lambda gives its application to its parameters, with the sorts of these, and its body. -/
 def templateLams (certificate : Sexp) : List (String × Sexp) :=
+  let names := constInterpretations certificate
   (Inox.Input.sectionOf certificate "templates").filterMap fun
     | .expr (.atom _ :: .expr (.atom "params" :: _) ::
         .expr (.atom "function" ::
           .expr (.expr [.atom "as", .atom "@", .expr (.atom "->" :: ss)] :: .atom l :: xs) :: b :: _) :: _) =>
       if ss.length == xs.length + 1 then
-        some (l, .expr [.atom "lambda", .expr ((xs.zip ss).map fun (x, s) => .expr [x, s]), b])
+        some (l, .expr [.atom "lambda", .expr ((xs.zip ss).map fun (x, s) => .expr [x, s]), asInput names b])
       else none
     | _ => none
 

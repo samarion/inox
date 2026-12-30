@@ -164,18 +164,27 @@ def whyLoose [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps)
       (s!"is no expression of its kind: {ppE 8 b}", infer D S s.params b == kind D s.ret),
       (s!"may get stuck: {ppE 8 b}", safeB D S s.params b)].filterMap fun (w, ok) => if ok then none else some w))
 
-/-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
-def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
-    (R : Inox.Joined.InputRead) (own : List (Inox.Semantics.Id × Inox.Semantics.Id) := [])
+/-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`), with constants of the query for the
+variables that only lambdas mention where `owned` says so. -/
+def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certificate : Logos.Sexp) (checked : Checked)
+    (r : TermSteps) (remaining : Bool) (R : Inox.Joined.InputRead)
+    (own0 : List (Inox.Semantics.Id × Inox.Semantics.Id) := [])
     (lets : List (Inox.Semantics.Id × Inox.Semantics.Expr) := [])
     (made : List (Eo.Term × Inox.Semantics.Expr) := []) : Option Report :=
   let tys := Inox.Joined.solverVarTys certificate checked R
+  let named := ((Inox.Joined.readLowering certificate checked).map (·.vars)).getD []
   let lams := Inox.Joined.madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
   let late := lams.filter fun e => !(Inox.Joined.solverVars tys [e]).isEmpty
   let R := R.addMade (letLamConstraints made ++ lams.filter fun e => (Inox.Joined.solverVars tys [e]).isEmpty)
   let us := Inox.Joined.solverVars tys late
-  let L0 := Inox.Joined.Link.choose certificate checked
-    ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (own ++ us.map fun (w, _) => (w, w))
+  let choose (r : TermSteps) (own : List (Inox.Semantics.Id × Inox.Semantics.Id)) : Inox.Joined.Link :=
+    Inox.Joined.Link.choose certificate checked
+      ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (own0 ++ own ++ us.map fun (w, _) => (w, w))
+  let L0 := choose r []
+  let own := if owned then ownConsts R r L0 named else []
+  if owned && own.isEmpty then none else
+  let r := if owned then withOwn r own else r
+  let L0 := if owned then choose r (ownNames own) else L0
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n, lets := lets }
@@ -204,8 +213,16 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
       some { stage := 3, left := varsLeft R r L, why
              census := s!"result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {
                (r.equations.filter (!·.refs.isEmpty)).length} equations" ::
-               census certificate checked R r own lets }
+               census certificate checked R r (own0 ++ ownNames own) lets }
     | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
+
+/-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`), of the link that goes further. -/
+def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
+    (R : Inox.Joined.InputRead) (own : List (Inox.Semantics.Id × Inox.Semantics.Id) := [])
+    (lets : List (Inox.Semantics.Id × Inox.Semantics.Expr) := [])
+    (made : List (Eo.Term × Inox.Semantics.Expr) := []) : Option Report :=
+  Report.best ([false, true].filterMap fun owned =>
+    diagnoseLinkedAt owned n certificate checked r remaining R own lets made)
 
 /-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
 def diagnoseNamed [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
