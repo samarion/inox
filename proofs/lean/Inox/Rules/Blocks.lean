@@ -191,10 +191,23 @@ section CycleBlock
 def noneInConsts (cs : List native_String) (t : SmtTerm) : Bool :=
   cs.all fun s => !mentions s .Bool t
 
+/-- Extracts the Boolean value of a `.Boolean b` literal without splitting all `SmtTerm`
+constructors. -/
+private def asBoolLit : SmtTerm → Option Bool
+  | .Boolean b => some b
+  | _ => none
+
+private theorem eq_boolean_of_asBoolLit {t : SmtTerm} {b : Bool} (h : asBoolLit t = some b) :
+    t = .Boolean b := by
+  unfold asBoolLit at h
+  split at h
+  · cases h; rfl
+  · cases h
+
 mutual
 /-- Computable check that Boolean constants `cs` only appear positively (monotonically) in `t`:
-rejects occurrences under `not`, on the left of `imp`, in `ite` conditions, under `eq`/`xor`,
-under `Apply`, and inside quantifiers or other operators. -/
+accepts Boolean constants, Boolean connectives, equalities with Boolean literals, and `ite`
+expressions with a constant condition or a Boolean-literal branch. -/
 def posInConsts (cs : List native_String) : SmtTerm → Bool
   | .UConst s T => if T == .Bool then true else noneInConsts cs (.UConst s T)
   | .not x => negInConsts cs x
@@ -202,20 +215,22 @@ def posInConsts (cs : List native_String) : SmtTerm → Bool
   | .or x y => posInConsts cs x && posInConsts cs y
   | .imp x y => negInConsts cs x && posInConsts cs y
   | .eq x y =>
-    match x, y with
-    | .Boolean b, y' => if b then posInConsts cs y' else negInConsts cs y'
-    | x', .Boolean b => if b then posInConsts cs x' else negInConsts cs x'
-    | x', y' => noneInConsts cs (.eq x' y')
+    match asBoolLit x with
+    | some b => if b then posInConsts cs y else negInConsts cs y
+    | none =>
+      match asBoolLit y with
+      | some b => if b then posInConsts cs x else negInConsts cs x
+      | none => noneInConsts cs (.eq x y)
   | .ite c x y =>
     if noneInConsts cs c then
       posInConsts cs x && posInConsts cs y
     else
-      match x, y with
-      | .Boolean true, y' => posInConsts cs c && posInConsts cs y'
-      | .Boolean false, y' => negInConsts cs c && posInConsts cs y'
-      | x', .Boolean false => posInConsts cs c && posInConsts cs x'
-      | x', .Boolean true => negInConsts cs c && posInConsts cs x'
-      | _, _ => false
+      match asBoolLit x, asBoolLit y with
+      | some true, _ => posInConsts cs c && posInConsts cs y
+      | some false, _ => negInConsts cs c && posInConsts cs y
+      | _, some false => posInConsts cs c && posInConsts cs x
+      | _, some true => negInConsts cs c && posInConsts cs x
+      | none, none => false
   | t => noneInConsts cs t
 
 /-- Computable check that Boolean constants `cs` only appear negatively (antimonotonically) in `t`. -/
@@ -226,20 +241,22 @@ def negInConsts (cs : List native_String) : SmtTerm → Bool
   | .or x y => negInConsts cs x && negInConsts cs y
   | .imp x y => posInConsts cs x && negInConsts cs y
   | .eq x y =>
-    match x, y with
-    | .Boolean b, y' => if b then negInConsts cs y' else posInConsts cs y'
-    | x', .Boolean b => if b then negInConsts cs x' else posInConsts cs x'
-    | x', y' => noneInConsts cs (.eq x' y')
+    match asBoolLit x with
+    | some b => if b then negInConsts cs y else posInConsts cs y
+    | none =>
+      match asBoolLit y with
+      | some b => if b then negInConsts cs x else posInConsts cs x
+      | none => noneInConsts cs (.eq x y)
   | .ite c x y =>
     if noneInConsts cs c then
       negInConsts cs x && negInConsts cs y
     else
-      match x, y with
-      | .Boolean true, y' => negInConsts cs c && negInConsts cs y'
-      | .Boolean false, y' => posInConsts cs c && negInConsts cs y'
-      | x', .Boolean false => negInConsts cs c && negInConsts cs x'
-      | x', .Boolean true => posInConsts cs c && negInConsts cs x'
-      | _, _ => false
+      match asBoolLit x, asBoolLit y with
+      | some true, _ => negInConsts cs c && negInConsts cs y
+      | some false, _ => posInConsts cs c && negInConsts cs y
+      | _, some false => negInConsts cs c && negInConsts cs x
+      | _, some true => posInConsts cs c && negInConsts cs x
+      | none, none => false
   | t => noneInConsts cs t
 end
 
@@ -571,10 +588,13 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
     constructor
     · intro hpos htru
       rw [posInConsts] at hpos
-      split at hpos
-      · next b y' =>
-        have hy : __smtx_typeof y' = .Bool := heqTy
-        have ih := assignModel_mono_eval hty hu hnd hwf huv y' hy
+      cases hax : asBoolLit x with
+      | some b =>
+        simp only [hax] at hpos
+        have hxEq : x = .Boolean b := eq_boolean_of_asBoolLit hax
+        subst hxEq
+        have hy : __smtx_typeof y = .Bool := heqTy
+        have ih := assignModel_mono_eval hty hu hnd hwf huv y hy
         have hbu := eval_eq_bool_lit_left (b := b) (eval_bool hty hwU hy)
         have hbv := eval_eq_bool_lit_left (b := b) (eval_bool hty hwV hy)
         cases b
@@ -585,35 +605,44 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           cases bv
           · exact hbv'
           · have hcon := ih.2 hpos hbv'
-            rw [hyt] at hcon
-            cases hcon
+            rw [hyt] at hcon; cases hcon
         · simp only [↓reduceIte] at hpos hbu hbv
           exact hbv.mpr (ih.1 hpos (hbu.mp htru))
-      · next x' b =>
-        have hx : __smtx_typeof x' = .Bool := heqTy.symm
-        have ih := assignModel_mono_eval hty hu hnd hwf huv x' hx
-        have hbu := eval_eq_bool_lit_right (b := b) (eval_bool hty hwU hx)
-        have hbv := eval_eq_bool_lit_right (b := b) (eval_bool hty hwV hx)
-        cases b
-        · simp only [Bool.false_eq_true, ↓reduceIte] at hpos hbu hbv
-          have hxt := hbu.mp htru
-          refine hbv.mpr ?_
-          obtain ⟨bv, hbv'⟩ := eval_bool hty hwV hx
-          cases bv
-          · exact hbv'
-          · have hcon := ih.2 hpos hbv'
-            rw [hxt] at hcon
-            cases hcon
-        · simp only [↓reduceIte] at hpos hbu hbv
-          exact hbv.mpr (ih.1 hpos (hbu.mp htru))
-      · rw [← eval_noneInConsts (u := u) (v := v) hu hpos]
-        exact htru
+      | none =>
+        simp only [hax] at hpos
+        cases hay : asBoolLit y with
+        | some b =>
+          simp only [hay] at hpos
+          have hyEq : y = .Boolean b := eq_boolean_of_asBoolLit hay
+          subst hyEq
+          have hx : __smtx_typeof x = .Bool := heqTy.symm
+          have ih := assignModel_mono_eval hty hu hnd hwf huv x hx
+          have hbu := eval_eq_bool_lit_right (b := b) (eval_bool hty hwU hx)
+          have hbv := eval_eq_bool_lit_right (b := b) (eval_bool hty hwV hx)
+          cases b
+          · simp only [Bool.false_eq_true, ↓reduceIte] at hpos hbu hbv
+            have hxt := hbu.mp htru
+            refine hbv.mpr ?_
+            obtain ⟨bv, hbv'⟩ := eval_bool hty hwV hx
+            cases bv
+            · exact hbv'
+            · have hcon := ih.2 hpos hbv'
+              rw [hxt] at hcon; cases hcon
+          · simp only [↓reduceIte] at hpos hbu hbv
+            exact hbv.mpr (ih.1 hpos (hbu.mp htru))
+        | none =>
+          simp only [hay] at hpos
+          rw [← eval_noneInConsts (u := u) (v := v) hu hpos]
+          exact htru
     · intro hneg htru
       rw [negInConsts] at hneg
-      split at hneg
-      · next b y' =>
-        have hy : __smtx_typeof y' = .Bool := heqTy
-        have ih := assignModel_mono_eval hty hu hnd hwf huv y' hy
+      cases hax : asBoolLit x with
+      | some b =>
+        simp only [hax] at hneg
+        have hxEq : x = .Boolean b := eq_boolean_of_asBoolLit hax
+        subst hxEq
+        have hy : __smtx_typeof y = .Bool := heqTy
+        have ih := assignModel_mono_eval hty hu hnd hwf huv y hy
         have hbu := eval_eq_bool_lit_left (b := b) (eval_bool hty hwU hy)
         have hbv := eval_eq_bool_lit_left (b := b) (eval_bool hty hwV hy)
         cases b
@@ -626,27 +655,33 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           cases bu
           · exact hbu'
           · have hcon := ih.1 hneg hbu'
-            rw [hyt] at hcon
-            cases hcon
-      · next x' b =>
-        have hx : __smtx_typeof x' = .Bool := heqTy.symm
-        have ih := assignModel_mono_eval hty hu hnd hwf huv x' hx
-        have hbu := eval_eq_bool_lit_right (b := b) (eval_bool hty hwU hx)
-        have hbv := eval_eq_bool_lit_right (b := b) (eval_bool hty hwV hx)
-        cases b
-        · simp only [Bool.false_eq_true, ↓reduceIte] at hneg hbu hbv
-          exact hbu.mpr (ih.2 hneg (hbv.mp htru))
-        · simp only [↓reduceIte] at hneg hbu hbv
-          have hxt := hbv.mp htru
-          refine hbu.mpr ?_
-          obtain ⟨bu, hbu'⟩ := eval_bool hty hwU hx
-          cases bu
-          · exact hbu'
-          · have hcon := ih.1 hneg hbu'
-            rw [hxt] at hcon
-            cases hcon
-      · rw [eval_noneInConsts (u := u) (v := v) hu hneg]
-        exact htru
+            rw [hyt] at hcon; cases hcon
+      | none =>
+        simp only [hax] at hneg
+        cases hay : asBoolLit y with
+        | some b =>
+          simp only [hay] at hneg
+          have hyEq : y = .Boolean b := eq_boolean_of_asBoolLit hay
+          subst hyEq
+          have hx : __smtx_typeof x = .Bool := heqTy.symm
+          have ih := assignModel_mono_eval hty hu hnd hwf huv x hx
+          have hbu := eval_eq_bool_lit_right (b := b) (eval_bool hty hwU hx)
+          have hbv := eval_eq_bool_lit_right (b := b) (eval_bool hty hwV hx)
+          cases b
+          · simp only [Bool.false_eq_true, ↓reduceIte] at hneg hbu hbv
+            exact hbu.mpr (ih.2 hneg (hbv.mp htru))
+          · simp only [↓reduceIte] at hneg hbu hbv
+            have hxt := hbv.mp htru
+            refine hbu.mpr ?_
+            obtain ⟨bu, hbu'⟩ := eval_bool hty hwU hx
+            cases bu
+            · exact hbu'
+            · have hcon := ih.1 hneg hbu'
+              rw [hxt] at hcon; cases hcon
+        | none =>
+          simp only [hay] at hneg
+          rw [eval_noneInConsts (u := u) (v := v) hu hneg]
+          exact htru
   | ite c x y =>
     obtain ⟨hc, hx, hy⟩ := typeof_ite_bool hbool
     have ihc := assignModel_mono_eval hty hu hnd hwf huv c hc
@@ -659,7 +694,7 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
     · intro hpos htru
       rw [posInConsts] at hpos
       by_cases hnone : noneInConsts cs c = true
-      · rw [if_pos hnone, Bool.and_eq_true] at hpos
+      · simp only [hnone, ↓reduceIte, Bool.and_eq_true] at hpos
         have hcv : __smtx_model_eval (assignModel cs v M) c = .Boolean bc :=
           (eval_noneInConsts (v := v) hu hnone).symm.trans hbc
         cases bc
@@ -667,49 +702,63 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           exact ihy.1 hpos.2 htru
         · simp only [__smtx_model_eval, hbc, hcv, __smtx_model_eval_ite] at htru ⊢
           exact ihx.1 hpos.1 htru
-      · rw [if_neg hnone] at hpos
-        split at hpos
-        · simp only [Bool.and_eq_true] at hpos
-          cases bc
-          · simp only [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
-            have hyt := ihy.1 hpos.2 htru
-            obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
-            cases bv
-            · simp [__smtx_model_eval, hbv, hyt, __smtx_model_eval_ite]
-            · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite]
-          · have hcv := ihc.1 hpos.1 hbc
-            simp [__smtx_model_eval, hcv, __smtx_model_eval_ite]
-        · simp only [Bool.and_eq_true] at hpos
-          cases bc
-          · simp only [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
-            have hyt := ihy.1 hpos.2 htru
-            obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
-            cases bv
-            · simp [__smtx_model_eval, hbv, hyt, __smtx_model_eval_ite]
-            · have hcon := ihc.2 hpos.1 hbv
-              rw [hbc] at hcon
-              cases hcon
-          · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
-        · simp only [Bool.and_eq_true] at hpos
-          cases bc
-          · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
-          · simp only [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
-            have hcv := ihc.1 hpos.1 hbc
-            have hxv := ihx.1 hpos.2 htru
-            simp [__smtx_model_eval, hcv, hxv, __smtx_model_eval_ite]
-        · simp only [Bool.and_eq_true] at hpos
-          obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
-          cases bv
-          · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite]
-          · have hcu := ihc.2 hpos.1 hbv
-            simp only [__smtx_model_eval, hcu, __smtx_model_eval_ite] at htru
-            have hxv := ihx.1 hpos.2 htru
-            simp [__smtx_model_eval, hbv, hxv, __smtx_model_eval_ite]
-        · cases hpos
+      · simp only [hnone, ↓reduceIte] at hpos
+        cases hax : asBoolLit x with
+        | some bx =>
+          simp only [hax] at hpos
+          have hxEq : x = .Boolean bx := eq_boolean_of_asBoolLit hax
+          subst hxEq
+          cases bx
+          · simp only [Bool.and_eq_true] at hpos
+            cases bc
+            · simp only [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
+              have hyt := ihy.1 hpos.2 htru
+              obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
+              cases bv
+              · simp [__smtx_model_eval, hbv, hyt, __smtx_model_eval_ite]
+              · have hcon := ihc.2 hpos.1 hbv
+                rw [hbc] at hcon; cases hcon
+            · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
+          · simp only [Bool.and_eq_true] at hpos
+            cases bc
+            · simp only [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
+              have hyt := ihy.1 hpos.2 htru
+              obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
+              cases bv
+              · simp [__smtx_model_eval, hbv, hyt, __smtx_model_eval_ite]
+              · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite]
+            · have hcv := ihc.1 hpos.1 hbc
+              simp [__smtx_model_eval, hcv, __smtx_model_eval_ite]
+        | none =>
+          simp only [hax] at hpos
+          cases hay : asBoolLit y with
+          | some by0 =>
+            simp only [hay] at hpos
+            have hyEq : y = .Boolean by0 := eq_boolean_of_asBoolLit hay
+            subst hyEq
+            cases by0
+            · simp only [Bool.and_eq_true] at hpos
+              cases bc
+              · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
+              · simp only [__smtx_model_eval, hbc, __smtx_model_eval_ite] at htru
+                have hcv := ihc.1 hpos.1 hbc
+                have hxv := ihx.1 hpos.2 htru
+                simp [__smtx_model_eval, hcv, hxv, __smtx_model_eval_ite]
+            · simp only [Bool.and_eq_true] at hpos
+              obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
+              cases bv
+              · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite]
+              · have hcu := ihc.2 hpos.1 hbv
+                simp only [__smtx_model_eval, hcu, __smtx_model_eval_ite] at htru
+                have hxv := ihx.1 hpos.2 htru
+                simp [__smtx_model_eval, hbv, hxv, __smtx_model_eval_ite]
+          | none =>
+            simp only [hay] at hpos
+            cases hpos
     · intro hneg htru
       rw [negInConsts] at hneg
       by_cases hnone : noneInConsts cs c = true
-      · rw [if_pos hnone, Bool.and_eq_true] at hneg
+      · simp only [hnone, ↓reduceIte, Bool.and_eq_true] at hneg
         have hcv : __smtx_model_eval (assignModel cs v M) c = .Boolean bc :=
           (eval_noneInConsts (v := v) hu hnone).symm.trans hbc
         cases bc
@@ -717,45 +766,59 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           exact ihy.2 hneg.2 htru
         · simp only [__smtx_model_eval, hbc, hcv, __smtx_model_eval_ite] at htru ⊢
           exact ihx.2 hneg.1 htru
-      · rw [if_neg hnone] at hneg
-        split at hneg
-        · simp only [Bool.and_eq_true] at hneg
-          obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
-          cases bv
-          · simp only [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
-            have hyt := ihy.2 hneg.2 htru
-            cases bc
-            · simp [__smtx_model_eval, hbc, hyt, __smtx_model_eval_ite]
-            · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite]
-          · have hcu := ihc.2 hneg.1 hbv
-            simp [__smtx_model_eval, hcu, __smtx_model_eval_ite]
-        · simp only [Bool.and_eq_true] at hneg
-          obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
-          cases bv
-          · simp only [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
-            have hyt := ihy.2 hneg.2 htru
-            cases bc
-            · simp [__smtx_model_eval, hbc, hyt, __smtx_model_eval_ite]
-            · have hcon := ihc.1 hneg.1 hbc
-              rw [hbv] at hcon
-              cases hcon
-          · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
-        · simp only [Bool.and_eq_true] at hneg
-          obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
-          cases bv
-          · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
-          · simp only [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
-            have hcu := ihc.2 hneg.1 hbv
-            have hxu := ihx.2 hneg.2 htru
-            simp [__smtx_model_eval, hcu, hxu, __smtx_model_eval_ite]
-        · simp only [Bool.and_eq_true] at hneg
-          cases bc
-          · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite]
-          · have hcv := ihc.1 hneg.1 hbc
-            simp only [__smtx_model_eval, hcv, __smtx_model_eval_ite] at htru
-            have hxu := ihx.2 hneg.2 htru
-            simp [__smtx_model_eval, hbc, hxu, __smtx_model_eval_ite]
-        · cases hneg
+      · simp only [hnone, ↓reduceIte] at hneg
+        cases hax : asBoolLit x with
+        | some bx =>
+          simp only [hax] at hneg
+          have hxEq : x = .Boolean bx := eq_boolean_of_asBoolLit hax
+          subst hxEq
+          cases bx
+          · simp only [Bool.and_eq_true] at hneg
+            obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
+            cases bv
+            · simp only [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
+              have hyt := ihy.2 hneg.2 htru
+              cases bc
+              · simp [__smtx_model_eval, hbc, hyt, __smtx_model_eval_ite]
+              · have hcon := ihc.1 hneg.1 hbc
+                rw [hbv] at hcon; cases hcon
+            · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
+          · simp only [Bool.and_eq_true] at hneg
+            obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
+            cases bv
+            · simp only [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
+              have hyt := ihy.2 hneg.2 htru
+              cases bc
+              · simp [__smtx_model_eval, hbc, hyt, __smtx_model_eval_ite]
+              · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite]
+            · have hcu := ihc.2 hneg.1 hbv
+              simp [__smtx_model_eval, hcu, __smtx_model_eval_ite]
+        | none =>
+          simp only [hax] at hneg
+          cases hay : asBoolLit y with
+          | some by0 =>
+            simp only [hay] at hneg
+            have hyEq : y = .Boolean by0 := eq_boolean_of_asBoolLit hay
+            subst hyEq
+            cases by0
+            · simp only [Bool.and_eq_true] at hneg
+              obtain ⟨bv, hbv⟩ := eval_bool hty hwV hc
+              cases bv
+              · simp [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
+              · simp only [__smtx_model_eval, hbv, __smtx_model_eval_ite] at htru
+                have hcu := ihc.2 hneg.1 hbv
+                have hxu := ihx.2 hneg.2 htru
+                simp [__smtx_model_eval, hcu, hxu, __smtx_model_eval_ite]
+            · simp only [Bool.and_eq_true] at hneg
+              cases bc
+              · simp [__smtx_model_eval, hbc, __smtx_model_eval_ite]
+              · have hcv := ihc.1 hneg.1 hbc
+                simp only [__smtx_model_eval, hcv, __smtx_model_eval_ite] at htru
+                have hxu := ihx.2 hneg.2 htru
+                simp [__smtx_model_eval, hbc, hxu, __smtx_model_eval_ite]
+          | none =>
+            simp only [hay] at hneg
+            cases hneg
   | _ =>
     constructor
     · intro hpos htru
@@ -1131,22 +1194,22 @@ theorem step_const_eq_of_valStepConst {st : Step} {s : native_String} {T : SmtTy
   cases st with
   | define c _ | defineGuarded c _ _ | defineGuardedR c _ _ =>
     simp only [valStepConst, Step.const] at h ⊢
-    cases hc : __eo_to_smt c with
-    | UConst s' T' =>
-      simp only [hc] at h
+    split at h
+    · next s' T' hc =>
       by_cases hvalid : T' ≠ .None ∧ T' ≠ .RegLan
       · simp only [decide_eq_true hvalid.1, decide_eq_true hvalid.2, Bool.and_self, ↓reduceIte,
           Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨rfl, hvalid.1, hvalid.2⟩
+        exact ⟨hc, hvalid.1, hvalid.2⟩
       · have hf : (decide (T' ≠ .None) && decide (T' ≠ .RegLan)) = false := by
-          cases h1 : decide (T' ≠ .None) <;> cases h2 : decide (T' ≠ .RegLan)
-          · rfl
-          · rfl
-          · rfl
-          · exact absurd ⟨of_decide_eq_true h1, of_decide_eq_true h2⟩ hvalid
-        simp [hf] at h
-    | _ => simp [hc] at h
+          by_cases h1 : T' = .None
+          · simp [h1]
+          · have h2 : T' = .RegLan := by
+              by_contra h2
+              exact hvalid ⟨h1, h2⟩
+            simp [h2]
+        simp only [hf, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at h
+    · cases h
   | _ => simp [valStepConst] at h
 
 theorem step_const_eq_of_anyStepConst {st : Step} {s : native_String} {T : SmtType}
@@ -1210,8 +1273,8 @@ theorem eval_assignValStep_fresh {st : Step} {s : native_String} {T : SmtType}
     (hv : valStepConst st = some (s, T)) (hs : Unreserved s) (M : SmtModel) {t : SmtTerm}
     (ht : mentions s T t = false) :
     __smtx_model_eval (assignValStep st M) t = __smtx_model_eval M t := by
-  rcases assignValStep_reinterprets hv M with rfl | ⟨s', T', w, hc', hM⟩
-  · rfl
+  rcases assignValStep_reinterprets hv M with hEq | ⟨s', T', w, hc', hM⟩
+  · rw [← hEq]
   · have hc := (step_const_eq_of_valStepConst hv).1
     rw [hc] at hc'
     cases hc'
@@ -1250,7 +1313,7 @@ theorem valStepFresh_of_valStepFreshB {st : Step} {names : Std.HashSet native_St
     obtain ⟨s, T⟩ := p
     simp only [hv, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.all_eq_true] at h
     obtain ⟨⟨⟨hu, hn⟩, hparts⟩, hcl⟩ := h
-    refine ⟨s, T, rfl, hu, fun a ha => ?_, hparts, hcl⟩
+    refine ⟨s, T, hv, hu, fun a ha => ?_, hparts, hcl⟩
     cases hm : mentions s T (__eo_to_smt a)
     · rfl
     · rw [hcov a ha s T hm] at hn
@@ -1323,7 +1386,6 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
         have hif : (if (SmtType.Bool == SmtType.Bool && evalTruth M (__eo_to_smt g) == false) = true
             then SmtValue.Boolean true else __smtx_model_eval M (__eo_to_smt rhs)) =
             SmtValue.Boolean true := by simp [hgF]
-        dsimp only
         rw [hif]
         refine ⟨wf_setConst_bool hwf true, fun cl hcl' => ?_, fun _ _ => by rw [hc, eval_setConst_self]⟩
         simp only [Step.clauses, List.mem_singleton] at hcl'
@@ -1344,7 +1406,6 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
         have hif : (if (SmtType.Bool == SmtType.Bool && evalTruth M (__eo_to_smt g) == false) = true
             then SmtValue.Boolean true else __smtx_model_eval M (__eo_to_smt rhs)) =
             __smtx_model_eval M (__eo_to_smt rhs) := by simp [hgT]
-        dsimp only
         rw [hif]
         have hdg := define_guarded_sat (cs := []) hs hwf (by simp) hrM hvR hcan hgM hgB
         refine ⟨hdg.1, fun cl hcl' => ?_, fun _ hgf => ?_⟩
@@ -1361,7 +1422,6 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
       have hif : (if (T == SmtType.Bool && evalTruth M (__eo_to_smt g) == false) = true
           then SmtValue.Boolean true else __smtx_model_eval M (__eo_to_smt rhs)) =
           __smtx_model_eval M (__eo_to_smt rhs) := by simp [hbeq]
-      dsimp only
       rw [hif]
       have hdg := define_guarded_sat (cs := []) hs hwf (by simp) hrM hvR hcan hgM hgB
       refine ⟨hdg.1, fun cl hcl' => ?_, fun hBool => ?_⟩
@@ -1424,10 +1484,10 @@ theorem extend_sat_val_steps (hty : LogosTyping) {Good : SmtModel → Prop} :
         Satisfies (assignValSteps valSteps M) (assums ++ valSteps.flatMap Step.clauses) ∧
         (∀ st ∈ valSteps, st.Only (assignValSteps valSteps M))
   | [], assums, _, _, M, hgood, hsat =>
-    ⟨hgood, by simpa using hsat, fun _ h => absurd h List.not_mem_nil⟩
+    ⟨hgood, by simpa [assignValSteps] using hsat, fun _ h => absurd h List.not_mem_nil⟩
   | st :: sts, assums, ⟨hfs, hfss⟩, hk, M, hgood, hsat => by
     have ⟨hg1, hs1, ho1⟩ := extend_sat_val_step hty hfs (hk st List.mem_cons_self) hgood hsat
-    have ⟨hg2, hs2, hos⟩ := extend_sat_val_steps hfss
+    have ⟨hg2, hs2, hos⟩ := extend_sat_val_steps hty hfss
       (fun st' h' => hk st' (List.mem_cons_of_mem _ h')) hg1 hs1
     refine ⟨hg2, by simpa [List.flatMap_cons, List.append_assoc] using hs2, fun st' h' => ?_⟩
     rcases List.mem_cons.mp h' with rfl | h'
@@ -1443,13 +1503,13 @@ theorem extend_sat_val_steps (hty : LogosTyping) {Good : SmtModel → Prop} :
       | cons r rs ih =>
         intro A M0 ⟨⟨sr, Tr, hvr, hur, hfar, _, _⟩, hfrs⟩ hsub ho
         have hkeepO : st.Only (assignValStep r M0) := by
-          rcases assignValStep_reinterprets hvr M0 with rfl | ⟨s', T', w, hcr, hMr⟩
-          · exact ho
+          rcases assignValStep_reinterprets hvr M0 with hEq | ⟨s', T', w, hcr, hMr⟩
+          · rw [← hEq]; exact ho
           · have hcr' := (step_const_eq_of_valStepConst hvr).1
             rw [hcr] at hcr'
             cases hcr'
             rw [hMr]
-            exact only_setConst hsub hur hfar w ho
+            exact Step.only_setConst hsub hur hfar w ho
         exact ih (A ++ r.clauses) (assignValStep r M0) hfrs
           (fun cl hcl => List.mem_append_left _ (hsub cl hcl)) hkeepO
     · exact hos st' h'
@@ -1457,7 +1517,9 @@ theorem extend_sat_val_steps (hty : LogosTyping) {Good : SmtModel → Prop} :
 theorem valStep_only_eq_semOnly {means : Term → SmtModel → Prop} {st : Step} {s : native_String}
     {T : SmtType} (hv : valStepConst st = some (s, T)) {M : SmtModel} :
     SemOnly means st M ↔ st.Only M := by
-  cases st <;> simp only [valStepConst, SemOnly] at hv ⊢
+  cases st with
+  | enables _ _ => cases hv
+  | _ => exact Iff.rfl
 
 theorem means_assignValSteps_invar {means : Term → SmtModel → Prop} {c : Term} :
     ∀ {valSteps : List Step} {assums : List Term},
@@ -1466,8 +1528,8 @@ theorem means_assignValSteps_invar {means : Term → SmtModel → Prop} {c : Ter
   | [], _, _, _, _ => Iff.rfl
   | st :: sts, assums, ⟨⟨s, T, hv, hu, hfa, _, _⟩, hfss⟩, hmk, M => by
     have hstep : means c (assignValStep st M) ↔ means c M := by
-      rcases assignValStep_reinterprets hv M with rfl | ⟨s', T', w, hc', hM⟩
-      · exact Iff.rfl
+      rcases assignValStep_reinterprets hv M with hEq | ⟨s', T', w, hc', hM⟩
+      · rw [← hEq]; exact Iff.rfl
       · have hc := (step_const_eq_of_valStepConst hv).1
         rw [hc] at hc'
         cases hc'
@@ -1543,9 +1605,9 @@ theorem extend_sat_val_bool_block (hty : LogosTyping) {Good : SmtModel → Prop}
           st.Only M') →
       ∀ c bs, Step.enables c bs ∈ boolSteps → sem c = true → ∀ b ∈ bs,
         __smtx_model_eval M' (__eo_to_smt b) = SmtValue.Boolean true → means c M')
+    {M : SmtModel} (hgood : Good M) (hsat : Satisfies M assums)
     (hmono : ∀ [DecidablePred (fun c => means c M)],
-      MonotoneFn (valBoolOp sem M means valSteps boolSteps hfresh.1))
-    {M : SmtModel} (hgood : Good M) (hsat : Satisfies M assums) :
+      MonotoneFn (valBoolOp sem M means valSteps boolSteps hfresh.1)) :
     ∃ M', Good M' ∧
       Satisfies M' (assums ++ valSteps.flatMap Step.clauses ++ boolSteps.flatMap Step.clauses) ∧
       (∀ st ∈ valSteps, st.Only M') ∧
@@ -1749,7 +1811,7 @@ theorem extend_sat_stratified_val_bool (hty : LogosTyping) {Good : SmtModel → 
       have hc' := step_const_eq_of_cycleStepConst hs'
       rw [hc] at hc'; cases hc'
       refine ⟨hkeepB st hst s .Bool hc M0 v hM0, fun st0 h0 => ?_⟩
-      exact only_setConst (fun cl hcl => List.mem_append_right _ (List.mem_flatMap.mpr ⟨st0, h0, hcl⟩))
+      exact Step.only_setConst (fun cl hcl => List.mem_append_right _ (List.mem_flatMap.mpr ⟨st0, h0, hcl⟩))
         hu ha v (ho0 st0 h0))
     hmk hbs
     (fun M' ⟨hM', ho0⟩ hsat' hpre => hbl M' hM' hsat' ho0 hpre)
@@ -1863,9 +1925,11 @@ theorem extend_sat_strata (hty : LogosTyping) {Good : SmtModel → Prop}
       rcases List.mem_append.mp h0 with h0 | h0
       · exact (hkept st0 h0).mono fun a ha => List.mem_append_left _ ha
       · rw [List.mem_singleton.mp h0]
-        cases st <;> simp only [valStepConst, SemKept] at hv ⊢
-    obtain ⟨M', hg', hs', ho'⟩ := extend_sat_strata hrest hsub1 hkept1
-      (fun st0 h0 => hk st0 (by simp [BlockStratum.steps, h0]))
+        cases st with
+        | enables _ _ => cases hv
+        | _ => exact trivial
+    obtain ⟨M', hg', hs', ho'⟩ := extend_sat_strata hty hrest hsub1 hkept1
+      (fun st0 h0 => hk st0 (by simp only [List.flatMap_cons, List.mem_append]; exact .inr h0))
       (fun sts hsts => hne sts (List.mem_cons_of_mem _ hsts))
       hmk
       (fun sts hsts => hbs sts (List.mem_cons_of_mem _ hsts))
@@ -1917,8 +1981,8 @@ theorem extend_sat_strata (hty : LogosTyping) {Good : SmtModel → Prop}
         | _ => trivial
     have hdone1 : ∀ st0 ∈ done ++ sts, SemOnly means st0 M1 := fun st0 h0 =>
       (List.mem_append.mp h0).elim (hd1 st0) (ho1 st0)
-    obtain ⟨M', hg', hs', ho'⟩ := extend_sat_strata hrest hsub1 hkept1
-      (fun st0 h0 => hk st0 (by simp [BlockStratum.steps, h0]))
+    obtain ⟨M', hg', hs', ho'⟩ := extend_sat_strata hty hrest hsub1 hkept1
+      (fun st0 h0 => hk st0 (by simp only [List.flatMap_cons, List.mem_append]; exact .inr h0))
       (fun s hs => hne s (List.mem_cons_of_mem _ hs))
       hmkR
       (fun s hs => hbs s (List.mem_cons_of_mem _ hs))
