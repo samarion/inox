@@ -252,7 +252,7 @@ theorem disjBody?_spec {b' q1' r' : Expr} {isProp : Bool} (h : disjBody? b' = so
                 | nil =>
                   simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
                   obtain ⟨rfl, rfl, rfl⟩ := h
-                  exact ⟨⟨ts', bt', rfl⟩, fun h => nomatch h, fun _ => ⟨rfl, .inl rfl⟩⟩
+                  exact ⟨⟨ts', bt', rfl⟩, (fun h => absurd h Bool.false_ne_true), fun _ => ⟨rfl, .inl rfl⟩⟩
                 | cons => simp [disjBody?] at h
               | nil => simp [disjBody?] at h
             | false => simp [disjBody?] at h
@@ -283,7 +283,7 @@ theorem disjBody?_spec {b' q1' r' : Expr} {isProp : Bool} (h : disjBody? b' = so
                       | nil =>
                         simp only [disjBody?, Option.some.injEq, Prod.mk.injEq] at h
                         obtain ⟨rfl, rfl, rfl⟩ := h
-                        exact ⟨⟨ts', bt', rfl⟩, fun h => nomatch h, fun _ => ⟨rfl, .inr rfl⟩⟩
+                        exact ⟨⟨ts', bt', rfl⟩, (fun h => absurd h Bool.false_ne_true), fun _ => ⟨rfl, .inr rfl⟩⟩
                       | cons => simp [disjBody?] at h
                     | nil => simp [disjBody?] at h
                   | false => simp [disjBody?] at h
@@ -360,6 +360,361 @@ private theorem lookup_append_env_mem_eq : ∀ {ids : List Id} {vs : List Value}
     | Stuck => rw [hb0] at hb; cases hb
     | OutOfFuel => rw [hb0] at hb; cases hb
 
+private theorem feval_app_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {f : Expr} {as : List Expr} {v : Value} (h : feval G O P m env (.Application f as) = .Ok v) :
+    ∃ fv vs, feval G O P m env f = .Ok fv ∧ feval_listA (asmC G O P) G O P m env as = .Ok vs := by
+  rw [fevalA] at h
+  cases hf : fevalA (asmC G O P) G O P m env f with
+  | Ok fv =>
+    rw [hf] at h
+    cases has : feval_listA (asmC G O P) G O P m env as with
+    | Ok vs => exact ⟨fv, vs, rfl, rfl⟩
+    | Stuck => rw [has] at h; cases h
+    | OutOfFuel => rw [has] at h; cases h
+  | Stuck => rw [hf] at h; cases h
+  | OutOfFuel => rw [hf] at h; cases h
+
+private theorem feval_finv_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {f : Id} {tps : List Ty} {as : List Expr} {v : Value}
+    (h : feval G O P m env (.FunctionInvocation f tps as) = .Ok v) :
+    ∃ vs, feval_listA (asmC G O P) G O P m env as = .Ok vs := by
+  rw [fevalA] at h
+  cases has : feval_listA (asmC G O P) G O P m env as with
+  | Ok vs => exact ⟨vs, rfl⟩
+  | Stuck => rw [has] at h; cases h
+  | OutOfFuel => rw [has] at h; cases h
+
+private theorem feval_eq_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a b : Expr} {v : Value} (h : feval G O P m env (.Equals a b) = .Ok v) :
+    ∃ av bv, feval G O P m env a = .Ok av ∧ feval G O P m env b = .Ok bv := by
+  rw [fevalA] at h
+  cases ha : fevalA (asmC G O P) G O P m env a with
+  | Ok av =>
+    rw [ha] at h
+    cases hb : fevalA (asmC G O P) G O P m env b with
+    | Ok bv => exact ⟨av, bv, rfl, rfl⟩
+    | Stuck => rw [hb] at h; cases h
+    | OutOfFuel => rw [hb] at h; cases h
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_not_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a : Expr} {v : Value} (h : feval G O P m env (.Not a) = .Ok v) :
+    ∃ ab, feval G O P m env a = .Ok (.BoolV ab) := by
+  rw [fevalA] at h
+  cases ha : feval_boolA (asmC G O P) G O P m env a with
+  | Ok ab => exact ⟨ab, feval_boolA_ok_inv ha⟩
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_adt_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {c : Id} {tps : List Ty} {as : List Expr} {v : Value}
+    (h : feval G O P m env (.ADT c tps as) = .Ok v) :
+    ∃ vs, feval_listA (asmC G O P) G O P m env as = .Ok vs := by
+  rw [fevalA] at h
+  cases has : feval_listA (asmC G O P) G O P m env as with
+  | Ok vs => exact ⟨vs, rfl⟩
+  | Stuck => rw [has] at h; cases h
+  | OutOfFuel => rw [has] at h; cases h
+
+private theorem feval_isctor_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a : Expr} {c : Id} {v : Value} (h : feval G O P m env (.IsConstructor a c) = .Ok v) :
+    ∃ av, feval G O P m env a = .Ok av := by
+  rw [fevalA] at h
+  cases ha : fevalA (asmC G O P) G O P m env a with
+  | Ok av => exact ⟨av, rfl⟩
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_sel_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a : Expr} {s : Id} {v : Value} (h : feval G O P m env (.ADTSelector a s) = .Ok v) :
+    ∃ av, feval G O P m env a = .Ok av := by
+  rw [fevalA] at h
+  cases ha : fevalA (asmC G O P) G O P m env a with
+  | Ok av => exact ⟨av, rfl⟩
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_tup_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {as : List Expr} {v : Value} (h : feval G O P m env (.Tuple as) = .Ok v) :
+    ∃ vs, feval_listA (asmC G O P) G O P m env as = .Ok vs := by
+  rw [fevalA] at h
+  cases has : feval_listA (asmC G O P) G O P m env as with
+  | Ok vs => exact ⟨vs, rfl⟩
+  | Stuck => rw [has] at h; cases h
+  | OutOfFuel => rw [has] at h; cases h
+
+private theorem feval_tupsel_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a : Expr} {i : Int} {v : Value} (h : feval G O P m env (.TupleSelect a i) = .Ok v) :
+    ∃ av, feval G O P m env a = .Ok av := by
+  rw [fevalA] at h
+  cases ha : fevalA (asmC G O P) G O P m env a with
+  | Ok av => exact ⟨av, rfl⟩
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_elem_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a s : Expr} {v : Value} (h : feval G O P m env (.ElementOfSet a s) = .Ok v) :
+    ∃ av sv, feval G O P m env a = .Ok av ∧ feval G O P m env s = .Ok sv := by
+  rw [fevalA] at h
+  cases ha : fevalA (asmC G O P) G O P m env a with
+  | Ok av =>
+    rw [ha] at h
+    cases hs : feval_setA (asmC G O P) G O P m env s with
+    | Ok sv => exact ⟨av, sv, rfl, (feval_setA_ok_iff.mp hs).2⟩
+    | Stuck => rw [hs] at h; cases h
+    | OutOfFuel => rw [hs] at h; cases h
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_sub_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {a b : Expr} {v : Value} (h : feval G O P m env (.SubsetOf a b) = .Ok v) :
+    ∃ av bv, feval G O P m env a = .Ok av ∧ feval G O P m env b = .Ok bv := by
+  rw [fevalA] at h
+  cases ha : feval_setA (asmC G O P) G O P m env a with
+  | Ok av =>
+    rw [ha] at h
+    cases hb : feval_setA (asmC G O P) G O P m env b with
+    | Ok bv => exact ⟨av, bv, (feval_setA_ok_iff.mp ha).2, (feval_setA_ok_iff.mp hb).2⟩
+    | Stuck => rw [hb] at h; cases h
+    | OutOfFuel => rw [hb] at h; cases h
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+private theorem feval_mapp_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {mp k : Expr} {v : Value} (h : feval G O P m env (.MapApply mp k) = .Ok v) :
+    ∃ mv kv, feval G O P m env mp = .Ok mv ∧ feval G O P m env k = .Ok kv := by
+  rw [fevalA] at h
+  cases hm : fevalA (asmC G O P) G O P m env mp with
+  | Ok mv =>
+    rw [hm] at h
+    cases hk : fevalA (asmC G O P) G O P m env k with
+    | Ok kv => exact ⟨mv, kv, rfl, rfl⟩
+    | Stuck => rw [hk] at h; cases h
+    | OutOfFuel => rw [hk] at h; cases h
+  | Stuck => rw [hm] at h; cases h
+  | OutOfFuel => rw [hm] at h; cases h
+
+private theorem feval_mupd_ok {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+    {mp k vl : Expr} {v : Value} (h : feval G O P m env (.MapUpdated mp k vl) = .Ok v) :
+    ∃ mv kv vv, feval G O P m env mp = .Ok mv ∧ feval G O P m env k = .Ok kv ∧ feval G O P m env vl = .Ok vv := by
+  rw [fevalA] at h
+  cases hm : fevalA (asmC G O P) G O P m env mp with
+  | Ok mv =>
+    rw [hm] at h
+    cases hk : fevalA (asmC G O P) G O P m env k with
+    | Ok kv =>
+      rw [hk] at h
+      cases hv : fevalA (asmC G O P) G O P m env vl with
+      | Ok vv => exact ⟨mv, kv, vv, rfl, rfl, rfl⟩
+      | Stuck => rw [hv] at h; cases h
+      | OutOfFuel => rw [hv] at h; cases h
+    | Stuck => rw [hk] at h; cases h
+    | OutOfFuel => rw [hk] at h; cases h
+  | Stuck => rw [hm] at h; cases h
+  | OutOfFuel => rw [hm] at h; cases h
+
+private theorem feval_app_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {f f' : Expr} {as as' : List Expr} {v : Value}
+    (hf : ∀ fv, feval G O P m e1 f' = .Ok fv → feval G O P m e2 f = .Ok fv)
+    (has : ∀ vs, feval_listA (asmC G O P) G O P m e1 as' = .Ok vs → feval_listA (asmC G O P) G O P m e2 as = .Ok vs)
+    (hr : feval G O P m e1 (.Application f' as') = .Ok v) :
+    feval G O P m e2 (.Application f as) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 f' with
+  | Ok fv =>
+    rw [h1] at hr
+    cases h2 : feval_listA (asmC G O P) G O P m e1 as' with
+    | Ok vs => rw [h2] at hr; rw [hf fv h1, has vs h2]; dsimp only at hr ⊢; exact hr
+    | Stuck => rw [h2] at hr; cases hr
+    | OutOfFuel => rw [h2] at hr; cases hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_finv_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {v1 v2 : List Binding}
+    {f : Id} {tps : List Ty} {as as' : List Expr} {v : Value}
+    (has : ∀ vs, feval_listA (asmC G O P) G O P m (.Env [] v1) as' = .Ok vs →
+      feval_listA (asmC G O P) G O P m (.Env [] v2) as = .Ok vs)
+    (hr : feval G O P m (.Env [] v1) (.FunctionInvocation f tps as') = .Ok v) :
+    feval G O P m (.Env [] v2) (.FunctionInvocation f tps as) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h2 : feval_listA (asmC G O P) G O P m (.Env [] v1) as' with
+  | Ok vs => rw [h2] at hr; rw [has vs h2]; dsimp only [env_types] at hr ⊢; exact hr
+  | Stuck => rw [h2] at hr; cases hr
+  | OutOfFuel => rw [h2] at hr; cases hr
+
+private theorem feval_eq_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' b b' : Expr} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hb : ∀ bv, feval G O P m e1 b' = .Ok bv → feval G O P m e2 b = .Ok bv)
+    (hr : feval G O P m e1 (.Equals a' b') = .Ok v) :
+    feval G O P m e2 (.Equals a b) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 a' with
+  | Ok av =>
+    rw [h1] at hr
+    cases h2 : fevalA (asmC G O P) G O P m e1 b' with
+    | Ok bv => rw [h2] at hr; rw [ha av h1, hb bv h2]; dsimp only at hr ⊢; exact hr
+    | Stuck => rw [h2] at hr; cases hr
+    | OutOfFuel => rw [h2] at hr; cases hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_not_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' : Expr} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hr : feval G O P m e1 (.Not a') = .Ok v) :
+    feval G O P m e2 (.Not a) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : feval_boolA (asmC G O P) G O P m e1 a' with
+  | Ok ab =>
+    rw [h1] at hr
+    have ha' := ha _ (feval_boolA_ok_inv h1)
+    simp only [feval_boolA, ha']; dsimp only at hr ⊢; exact hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_adt_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {v1 v2 : List Binding}
+    {c : Id} {tps : List Ty} {as as' : List Expr} {v : Value}
+    (has : ∀ vs, feval_listA (asmC G O P) G O P m (.Env [] v1) as' = .Ok vs →
+      feval_listA (asmC G O P) G O P m (.Env [] v2) as = .Ok vs)
+    (hr : feval G O P m (.Env [] v1) (.ADT c tps as') = .Ok v) :
+    feval G O P m (.Env [] v2) (.ADT c tps as) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h2 : feval_listA (asmC G O P) G O P m (.Env [] v1) as' with
+  | Ok vs =>
+    rw [h2] at hr
+    rw [has vs h2]
+    dsimp only [fconstructA, env_types] at hr ⊢
+    exact hr
+  | Stuck => rw [h2] at hr; cases hr
+  | OutOfFuel => rw [h2] at hr; cases hr
+
+private theorem feval_isctor_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' : Expr} {c : Id} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hr : feval G O P m e1 (.IsConstructor a' c) = .Ok v) :
+    feval G O P m e2 (.IsConstructor a c) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 a' with
+  | Ok av => rw [h1] at hr; rw [ha av h1]; dsimp only at hr ⊢; exact hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_sel_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' : Expr} {s : Id} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hr : feval G O P m e1 (.ADTSelector a' s) = .Ok v) :
+    feval G O P m e2 (.ADTSelector a s) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 a' with
+  | Ok av => rw [h1] at hr; rw [ha av h1]; dsimp only at hr ⊢; exact hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_tup_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {as as' : List Expr} {v : Value}
+    (has : ∀ vs, feval_listA (asmC G O P) G O P m e1 as' = .Ok vs → feval_listA (asmC G O P) G O P m e2 as = .Ok vs)
+    (hr : feval G O P m e1 (.Tuple as') = .Ok v) :
+    feval G O P m e2 (.Tuple as) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h2 : feval_listA (asmC G O P) G O P m e1 as' with
+  | Ok vs => rw [h2] at hr; rw [has vs h2]; dsimp only at hr ⊢; exact hr
+  | Stuck => rw [h2] at hr; cases hr
+  | OutOfFuel => rw [h2] at hr; cases hr
+
+private theorem feval_tupsel_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' : Expr} {i : Int} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hr : feval G O P m e1 (.TupleSelect a' i) = .Ok v) :
+    feval G O P m e2 (.TupleSelect a i) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 a' with
+  | Ok av => rw [h1] at hr; rw [ha av h1]; dsimp only at hr ⊢; exact hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_elem_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' s s' : Expr} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hs : ∀ sv, feval G O P m e1 s' = .Ok sv → feval G O P m e2 s = .Ok sv)
+    (hr : feval G O P m e1 (.ElementOfSet a' s') = .Ok v) :
+    feval G O P m e2 (.ElementOfSet a s) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 a' with
+  | Ok av =>
+    rw [h1] at hr
+    cases h2 : feval_setA (asmC G O P) G O P m e1 s' with
+    | Ok sv =>
+      rw [h2] at hr
+      obtain ⟨hSh, hEq⟩ := feval_setA_ok_iff.mp h2
+      rw [ha av h1, feval_setA_ok_iff.mpr ⟨hSh, hs sv hEq⟩]; dsimp only at hr ⊢; exact hr
+    | Stuck => rw [h2] at hr; cases hr
+    | OutOfFuel => rw [h2] at hr; cases hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_sub_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {a a' b b' : Expr} {v : Value}
+    (ha : ∀ av, feval G O P m e1 a' = .Ok av → feval G O P m e2 a = .Ok av)
+    (hb : ∀ bv, feval G O P m e1 b' = .Ok bv → feval G O P m e2 b = .Ok bv)
+    (hr : feval G O P m e1 (.SubsetOf a' b') = .Ok v) :
+    feval G O P m e2 (.SubsetOf a b) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : feval_setA (asmC G O P) G O P m e1 a' with
+  | Ok av =>
+    rw [h1] at hr
+    cases h2 : feval_setA (asmC G O P) G O P m e1 b' with
+    | Ok bv =>
+      rw [h2] at hr
+      obtain ⟨hSh1, hEq1⟩ := feval_setA_ok_iff.mp h1
+      obtain ⟨hSh2, hEq2⟩ := feval_setA_ok_iff.mp h2
+      rw [feval_setA_ok_iff.mpr ⟨hSh1, ha av hEq1⟩, feval_setA_ok_iff.mpr ⟨hSh2, hb bv hEq2⟩]; dsimp only at hr ⊢; exact hr
+    | Stuck => rw [h2] at hr; cases hr
+    | OutOfFuel => rw [h2] at hr; cases hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_mapp_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {mp mp' k k' : Expr} {v : Value}
+    (hm : ∀ mv, feval G O P m e1 mp' = .Ok mv → feval G O P m e2 mp = .Ok mv)
+    (hk : ∀ kv, feval G O P m e1 k' = .Ok kv → feval G O P m e2 k = .Ok kv)
+    (hr : feval G O P m e1 (.MapApply mp' k') = .Ok v) :
+    feval G O P m e2 (.MapApply mp k) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 mp' with
+  | Ok mv =>
+    rw [h1] at hr
+    cases h2 : fevalA (asmC G O P) G O P m e1 k' with
+    | Ok kv => rw [h2] at hr; rw [hm mv h1, hk kv h2]; dsimp only at hr ⊢; exact hr
+    | Stuck => rw [h2] at hr; cases hr
+    | OutOfFuel => rw [h2] at hr; cases hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
+private theorem feval_mupd_eq {G : Graph} {O : Oracle} {P : Program} {m : Int} {e1 e2 : Env}
+    {mp mp' k k' vl vl' : Expr} {v : Value}
+    (hm : ∀ mv, feval G O P m e1 mp' = .Ok mv → feval G O P m e2 mp = .Ok mv)
+    (hk : ∀ kv, feval G O P m e1 k' = .Ok kv → feval G O P m e2 k = .Ok kv)
+    (hv : ∀ vv, feval G O P m e1 vl' = .Ok vv → feval G O P m e2 vl = .Ok vv)
+    (hr : feval G O P m e1 (.MapUpdated mp' k' vl') = .Ok v) :
+    feval G O P m e2 (.MapUpdated mp k vl) = .Ok v := by
+  rw [fevalA] at hr ⊢
+  cases h1 : fevalA (asmC G O P) G O P m e1 mp' with
+  | Ok mv =>
+    rw [h1] at hr
+    cases h2 : fevalA (asmC G O P) G O P m e1 k' with
+    | Ok kv =>
+      rw [h2] at hr
+      cases h3 : fevalA (asmC G O P) G O P m e1 vl' with
+      | Ok vv => rw [h3] at hr; rw [hm mv h1, hk kv h2, hv vv h3]; dsimp only at hr ⊢; exact hr
+      | Stuck => rw [h3] at hr; cases hr
+      | OutOfFuel => rw [h3] at hr; cases hr
+    | Stuck => rw [h2] at hr; cases hr
+    | OutOfFuel => rw [h2] at hr; cases hr
+  | Stuck => rw [h1] at hr; cases hr
+  | OutOfFuel => rw [h1] at hr; cases hr
+
 mutual
 /-- Every variable bound in `σ` that occurs free in `c0` has its witness expression evaluate to a
 value whenever `r'` evaluates to a value and `substMatch σ c0 r' = true`. -/
@@ -377,184 +732,95 @@ private theorem substMatch_wits {G : Graph} {O : Oracle} {P : Program} {m : Int}
       | some w0 =>
         rw [hly] at hsm
         have hwt := Inox.Lowered.exprEq_eq _ _ _ hsm
-        simp only [occurs_free, decide_eq_true_eq] at hfx
-        subst hfx
+        simp only [occurs_free, decide_eq_true_eq] at hfx; subst hfx
         rw [hly] at hlx; cases hlx
         exact ⟨v, hwt.symm ▸ hr⟩
       | none =>
         rw [hly] at hsm
-        simp only [occurs_free, decide_eq_true_eq] at hfx
-        subst hfx
+        simp only [occurs_free, decide_eq_true_eq] at hfx; subst hfx
         rw [hly] at hlx; cases hlx
     · next f as f' as' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases hf : fevalA (asmC G O P) G O P m (.Env [] vars) f' with
-      | Ok fv =>
-        rw [hf] at hr
-        cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-        | Ok vs =>
-          simp only [occurs_free, Bool.or_eq_true] at hfx
-          rcases hfx with hfx | hfx
-          · exact substMatch_wits f f' hsm.1 hf x w hlx hfx
-          · exact substMatchL_wits as as' hsm.2 has x w hlx hfx
-        | Stuck => rw [has] at hr; cases hr
-        | OutOfFuel => rw [has] at hr; cases hr
-      | Stuck => rw [hf] at hr; cases hr
-      | OutOfFuel => rw [hf] at hr; cases hr
+      obtain ⟨_, _, hf, has⟩ := feval_app_ok hr
+      simp only [occurs_free, Bool.or_eq_true] at hfx
+      rcases hfx with hfx | hfx
+      · exact substMatch_wits f f' hsm.1 hf x w hlx hfx
+      · exact substMatchL_wits as as' hsm.2 has x w hlx hfx
     · next f tps as f' tps' as' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-      | Ok vs =>
-        have hnf : occurs_free_types x tps = false := by
-          have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
-          simpa using h
-        simp only [occurs_free, hnf, Bool.false_or] at hfx
-        exact substMatchL_wits as as' hsm.2 has x w hlx hfx
-      | Stuck => rw [has] at hr; cases hr
-      | OutOfFuel => rw [has] at hr; cases hr
+      obtain ⟨_, has⟩ := feval_finv_ok hr
+      have hnf : occurs_free_types x tps = false := by
+        have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
+        simpa using h
+      simp only [occurs_free, hnf, Bool.false_or] at hfx
+      exact substMatchL_wits as as' hsm.2 has x w hlx hfx
     · next a b a' b' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        cases hb : fevalA (asmC G O P) G O P m (.Env [] vars) b' with
-        | Ok bv =>
-          simp only [occurs_free, Bool.or_eq_true] at hfx
-          rcases hfx with hfx | hfx
-          · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
-          · exact substMatch_wits b b' hsm.2 hb x w hlx hfx
-        | Stuck => rw [hb] at hr; cases hr
-        | OutOfFuel => rw [hb] at hr; cases hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, _, ha, hb⟩ := feval_eq_ok hr
+      simp only [occurs_free, Bool.or_eq_true] at hfx
+      rcases hfx with hfx | hfx
+      · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
+      · exact substMatch_wits b b' hsm.2 hb x w hlx hfx
     · next a a' =>
-      rw [fevalA] at hr
-      cases ha : feval_boolA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok ab =>
-        simp only [occurs_free] at hfx
-        exact substMatch_wits a a' hsm (feval_boolA_ok_inv ha) x w hlx hfx
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, ha⟩ := feval_not_ok hr
+      simp only [occurs_free] at hfx
+      exact substMatch_wits a a' hsm ha x w hlx hfx
     · next c tps as c' tps' as' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-      | Ok vs =>
-        have hnf : occurs_free_types x tps = false := by
-          have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
-          simpa using h
-        simp only [occurs_free, hnf, Bool.false_or] at hfx
-        exact substMatchL_wits as as' hsm.2 has x w hlx hfx
-      | Stuck => rw [has] at hr; cases hr
-      | OutOfFuel => rw [has] at hr; cases hr
+      obtain ⟨_, has⟩ := feval_adt_ok hr
+      have hnf : occurs_free_types x tps = false := by
+        have h := List.all_eq_true.mp hsm.1.2 x (occurs_free_of_lookup_some hlx)
+        simpa using h
+      simp only [occurs_free, hnf, Bool.false_or] at hfx
+      exact substMatchL_wits as as' hsm.2 has x w hlx hfx
     · next a c a' c' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        simp only [occurs_free] at hfx
-        exact substMatch_wits a a' hsm.2 ha x w hlx hfx
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, ha⟩ := feval_isctor_ok hr
+      simp only [occurs_free] at hfx
+      exact substMatch_wits a a' hsm.2 ha x w hlx hfx
     · next a s a' s' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        simp only [occurs_free] at hfx
-        exact substMatch_wits a a' hsm.2 ha x w hlx hfx
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, ha⟩ := feval_sel_ok hr
+      simp only [occurs_free] at hfx
+      exact substMatch_wits a a' hsm.2 ha x w hlx hfx
     · next as as' =>
-      rw [fevalA] at hr
-      cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-      | Ok vs =>
-        simp only [occurs_free] at hfx
-        exact substMatchL_wits as as' hsm has x w hlx hfx
-      | Stuck => rw [has] at hr; cases hr
-      | OutOfFuel => rw [has] at hr; cases hr
+      obtain ⟨_, has⟩ := feval_tup_ok hr
+      simp only [occurs_free] at hfx
+      exact substMatchL_wits as as' hsm has x w hlx hfx
     · next a i a' i' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        simp only [occurs_free] at hfx
-        exact substMatch_wits a a' hsm.2 ha x w hlx hfx
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, ha⟩ := feval_tupsel_ok hr
+      simp only [occurs_free] at hfx
+      exact substMatch_wits a a' hsm.2 ha x w hlx hfx
     · next a s a' s' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        cases hs : feval_setA (asmC G O P) G O P m (.Env [] vars) s' with
-        | Ok sv =>
-          simp only [occurs_free, Bool.or_eq_true] at hfx
-          rcases hfx with hfx | hfx
-          · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
-          · exact substMatch_wits s s' hsm.2 (feval_setA_ok_iff.mp hs).2 x w hlx hfx
-        | Stuck => rw [hs] at hr; cases hr
-        | OutOfFuel => rw [hs] at hr; cases hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, _, ha, hs⟩ := feval_elem_ok hr
+      simp only [occurs_free, Bool.or_eq_true] at hfx
+      rcases hfx with hfx | hfx
+      · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
+      · exact substMatch_wits s s' hsm.2 hs x w hlx hfx
     · next a b a' b' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases ha : feval_setA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        cases hb : feval_setA (asmC G O P) G O P m (.Env [] vars) b' with
-        | Ok bv =>
-          simp only [occurs_free, Bool.or_eq_true] at hfx
-          rcases hfx with hfx | hfx
-          · exact substMatch_wits a a' hsm.1 (feval_setA_ok_iff.mp ha).2 x w hlx hfx
-          · exact substMatch_wits b b' hsm.2 (feval_setA_ok_iff.mp hb).2 x w hlx hfx
-        | Stuck => rw [hb] at hr; cases hr
-        | OutOfFuel => rw [hb] at hr; cases hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      obtain ⟨_, _, ha, hb⟩ := feval_sub_ok hr
+      simp only [occurs_free, Bool.or_eq_true] at hfx
+      rcases hfx with hfx | hfx
+      · exact substMatch_wits a a' hsm.1 ha x w hlx hfx
+      · exact substMatch_wits b b' hsm.2 hb x w hlx hfx
     · next mp k mp' k' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases hm : fevalA (asmC G O P) G O P m (.Env [] vars) mp' with
-      | Ok mv =>
-        rw [hm] at hr
-        cases hk : fevalA (asmC G O P) G O P m (.Env [] vars) k' with
-        | Ok kv =>
-          simp only [occurs_free, Bool.or_eq_true] at hfx
-          rcases hfx with hfx | hfx
-          · exact substMatch_wits mp mp' hsm.1 hm x w hlx hfx
-          · exact substMatch_wits k k' hsm.2 hk x w hlx hfx
-        | Stuck => rw [hk] at hr; cases hr
-        | OutOfFuel => rw [hk] at hr; cases hr
-      | Stuck => rw [hm] at hr; cases hr
-      | OutOfFuel => rw [hm] at hr; cases hr
+      obtain ⟨_, _, hm, hk⟩ := feval_mapp_ok hr
+      simp only [occurs_free, Bool.or_eq_true] at hfx
+      rcases hfx with hfx | hfx
+      · exact substMatch_wits mp mp' hsm.1 hm x w hlx hfx
+      · exact substMatch_wits k k' hsm.2 hk x w hlx hfx
     · next mp k vl mp' k' vl' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr
-      cases hm : fevalA (asmC G O P) G O P m (.Env [] vars) mp' with
-      | Ok mv =>
-        rw [hm] at hr
-        cases hk : fevalA (asmC G O P) G O P m (.Env [] vars) k' with
-        | Ok kv =>
-          rw [hk] at hr
-          cases hv : fevalA (asmC G O P) G O P m (.Env [] vars) vl' with
-          | Ok vv =>
-            simp only [occurs_free, Bool.or_eq_true] at hfx
-            rcases hfx with hmp | hk' | hvl
-            · exact substMatch_wits mp mp' hsm.1.1 hm x w hlx hmp
-            · exact substMatch_wits k k' hsm.1.2 hk x w hlx hk'
-            · exact substMatch_wits vl vl' hsm.2 hv x w hlx hvl
-          | Stuck => rw [hv] at hr; cases hr
-          | OutOfFuel => rw [hv] at hr; cases hr
-        | Stuck => rw [hk] at hr; cases hr
-        | OutOfFuel => rw [hk] at hr; cases hr
-      | Stuck => rw [hm] at hr; cases hr
-      | OutOfFuel => rw [hm] at hr; cases hr
+      obtain ⟨_, _, _, hm, hk, hv⟩ := feval_mupd_ok hr
+      simp only [occurs_free, Bool.or_eq_true] at hfx
+      rcases hfx with hmp | hk' | hvl
+      · exact substMatch_wits mp mp' hsm.1.1 hm x w hlx hmp
+      · exact substMatch_wits k k' hsm.1.2 hk x w hlx hk'
+      · exact substMatch_wits vl vl' hsm.2 hv x w hlx hvl
     · next a b =>
       simp only [Bool.and_eq_true] at hsm
       have hnf := noFreeIn_spec hsm.2 (occurs_free_of_lookup_some hlx)
@@ -619,174 +885,60 @@ private theorem substMatch_eval {G : Graph} {O : Oracle} {P : Program} {m : Int}
         | Variable z =>
           simp only [beq_iff_eq] at hsm; subst hsm
           rw [fevalA] at hr ⊢
+          simp only [env_vars] at hr ⊢
           rw [hN y hly]; exact hr
         | _ => cases hsm
     · next f as f' as' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr ⊢
-      cases hf : fevalA (asmC G O P) G O P m (.Env [] vars) f' with
-      | Ok fv =>
-        rw [hf] at hr
-        cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-        | Ok vs =>
-          rw [has] at hr
-          rw [substMatch_eval hB hN f f' hsm.1 hf, substMatchL_eval hB hN as as' hsm.2 has]
-          dsimp only; exact hr
-        | Stuck => rw [has] at hr; cases hr
-        | OutOfFuel => rw [has] at hr; cases hr
-      | Stuck => rw [hf] at hr; cases hr
-      | OutOfFuel => rw [hf] at hr; cases hr
+      exact feval_app_eq (fun _ => substMatch_eval hB hN f f' hsm.1)
+        (fun _ => substMatchL_eval hB hN as as' hsm.2) hr
     · next f tps as f' tps' as' =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hsm
       obtain ⟨⟨⟨rfl, htps⟩, _⟩, hasm⟩ := hsm
       have htps' := Inox.Lowered.tysEqB_eq htps; subst htps'
-      rw [fevalA] at hr ⊢
-      cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-      | Ok vs =>
-        rw [has] at hr
-        rw [substMatchL_eval hB hN as as' hasm has]; dsimp only; exact hr
-      | Stuck => rw [has] at hr; cases hr
-      | OutOfFuel => rw [has] at hr; cases hr
+      exact feval_finv_eq (fun _ => substMatchL_eval hB hN as as' hasm) hr
     · next a b a' b' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr ⊢
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        cases hb : fevalA (asmC G O P) G O P m (.Env [] vars) b' with
-        | Ok bv =>
-          rw [hb] at hr
-          rw [substMatch_eval hB hN a a' hsm.1 ha, substMatch_eval hB hN b b' hsm.2 hb]; dsimp only; exact hr
-        | Stuck => rw [hb] at hr; cases hr
-        | OutOfFuel => rw [hb] at hr; cases hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_eq_eq (fun _ => substMatch_eval hB hN a a' hsm.1)
+        (fun _ => substMatch_eval hB hN b b' hsm.2) hr
     · next a a' =>
-      rw [fevalA] at hr ⊢
-      cases ha : feval_boolA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok ab =>
-        rw [ha] at hr
-        have ha' := substMatch_eval hB hN a a' hsm (feval_boolA_ok_inv ha)
-        simp only [feval_boolA, ha']; exact hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_not_eq (fun _ => substMatch_eval hB hN a a' hsm) hr
     · next c tps as c' tps' as' =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hsm
       obtain ⟨⟨⟨rfl, htps⟩, _⟩, hasm⟩ := hsm
       have htps' := Inox.Lowered.tysEqB_eq htps; subst htps'
-      rw [fevalA] at hr ⊢
-      cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-      | Ok vs =>
-        rw [has] at hr
-        rw [substMatchL_eval hB hN as as' hasm has]; dsimp only; exact hr
-      | Stuck => rw [has] at hr; cases hr
-      | OutOfFuel => rw [has] at hr; cases hr
+      exact feval_adt_eq (fun _ => substMatchL_eval hB hN as as' hasm) hr
     · next a c a' c' =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hsm
       obtain ⟨rfl, ham⟩ := hsm
-      rw [fevalA] at hr ⊢
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        rw [substMatch_eval hB hN a a' ham ha]; dsimp only; exact hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_isctor_eq (fun _ => substMatch_eval hB hN a a' ham) hr
     · next a s a' s' =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hsm
       obtain ⟨rfl, ham⟩ := hsm
-      rw [fevalA] at hr ⊢
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        rw [substMatch_eval hB hN a a' ham ha]; dsimp only; exact hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_sel_eq (fun _ => substMatch_eval hB hN a a' ham) hr
     · next as as' =>
-      rw [fevalA] at hr ⊢
-      cases has : feval_listA (asmC G O P) G O P m (.Env [] vars) as' with
-      | Ok vs =>
-        rw [has] at hr
-        rw [substMatchL_eval hB hN as as' hsm has]; dsimp only; exact hr
-      | Stuck => rw [has] at hr; cases hr
-      | OutOfFuel => rw [has] at hr; cases hr
+      exact feval_tup_eq (fun _ => substMatchL_eval hB hN as as' hsm) hr
     · next a i a' i' =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hsm
       obtain ⟨rfl, ham⟩ := hsm
-      rw [fevalA] at hr ⊢
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        rw [substMatch_eval hB hN a a' ham ha]; dsimp only; exact hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_tupsel_eq (fun _ => substMatch_eval hB hN a a' ham) hr
     · next a s a' s' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr ⊢
-      cases ha : fevalA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        cases hs : feval_setA (asmC G O P) G O P m (.Env [] vars) s' with
-        | Ok sv =>
-          rw [hs] at hr
-          obtain ⟨hsShape, hsEq⟩ := feval_setA_ok_iff.mp hs
-          have hs' := substMatch_eval hB hN s s' hsm.2 hsEq
-          rw [substMatch_eval hB hN a a' hsm.1 ha, feval_setA_ok_iff.mpr ⟨hsShape, hs'⟩]; dsimp only; exact hr
-        | Stuck => rw [hs] at hr; cases hr
-        | OutOfFuel => rw [hs] at hr; cases hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_elem_eq (fun _ => substMatch_eval hB hN a a' hsm.1)
+        (fun _ => substMatch_eval hB hN s s' hsm.2) hr
     · next a b a' b' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr ⊢
-      cases ha : feval_setA (asmC G O P) G O P m (.Env [] vars) a' with
-      | Ok av =>
-        rw [ha] at hr
-        cases hb : feval_setA (asmC G O P) G O P m (.Env [] vars) b' with
-        | Ok bv =>
-          rw [hb] at hr
-          obtain ⟨haShape, haEq⟩ := feval_setA_ok_iff.mp ha
-          obtain ⟨hbShape, hbEq⟩ := feval_setA_ok_iff.mp hb
-          have ha' := substMatch_eval hB hN a a' hsm.1 haEq
-          have hb' := substMatch_eval hB hN b b' hsm.2 hbEq
-          rw [feval_setA_ok_iff.mpr ⟨haShape, ha'⟩, feval_setA_ok_iff.mpr ⟨hbShape, hb'⟩]; dsimp only; exact hr
-        | Stuck => rw [hb] at hr; cases hr
-        | OutOfFuel => rw [hb] at hr; cases hr
-      | Stuck => rw [ha] at hr; cases hr
-      | OutOfFuel => rw [ha] at hr; cases hr
+      exact feval_sub_eq (fun _ => substMatch_eval hB hN a a' hsm.1)
+        (fun _ => substMatch_eval hB hN b b' hsm.2) hr
     · next mp k mp' k' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr ⊢
-      cases hm : fevalA (asmC G O P) G O P m (.Env [] vars) mp' with
-      | Ok mv =>
-        rw [hm] at hr
-        cases hk : fevalA (asmC G O P) G O P m (.Env [] vars) k' with
-        | Ok kv =>
-          rw [hk] at hr
-          rw [substMatch_eval hB hN mp mp' hsm.1 hm, substMatch_eval hB hN k k' hsm.2 hk]; dsimp only; exact hr
-        | Stuck => rw [hk] at hr; cases hr
-        | OutOfFuel => rw [hk] at hr; cases hr
-      | Stuck => rw [hm] at hr; cases hr
-      | OutOfFuel => rw [hm] at hr; cases hr
+      exact feval_mapp_eq (fun _ => substMatch_eval hB hN mp mp' hsm.1)
+        (fun _ => substMatch_eval hB hN k k' hsm.2) hr
     · next mp k vl mp' k' vl' =>
       simp only [Bool.and_eq_true] at hsm
-      rw [fevalA] at hr ⊢
-      cases hm : fevalA (asmC G O P) G O P m (.Env [] vars) mp' with
-      | Ok mv =>
-        rw [hm] at hr
-        cases hk : fevalA (asmC G O P) G O P m (.Env [] vars) k' with
-        | Ok kv =>
-          rw [hk] at hr
-          cases hv : fevalA (asmC G O P) G O P m (.Env [] vars) vl' with
-          | Ok vv =>
-            rw [hv] at hr
-            rw [substMatch_eval hB hN mp mp' hsm.1.1 hm, substMatch_eval hB hN k k' hsm.1.2 hk,
-              substMatch_eval hB hN vl vl' hsm.2 hv]; dsimp only; exact hr
-          | Stuck => rw [hv] at hr; cases hr
-          | OutOfFuel => rw [hv] at hr; cases hr
-        | Stuck => rw [hk] at hr; cases hr
-        | OutOfFuel => rw [hk] at hr; cases hr
-      | Stuck => rw [hm] at hr; cases hr
-      | OutOfFuel => rw [hm] at hr; cases hr
+      exact feval_mupd_eq (fun _ => substMatch_eval hB hN mp mp' hsm.1.1)
+        (fun _ => substMatch_eval hB hN k k' hsm.1.2)
+        (fun _ => substMatch_eval hB hN vl vl' hsm.2) hr
     · next a b =>
       simp only [Bool.and_eq_true] at hsm
       have hab := Inox.Lowered.exprEq_eq _ _ _ hsm.1
@@ -1059,6 +1211,9 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
     simp only [Bool.and_eq_true] at hwit
     obtain ⟨⟨⟨hq, hwpf⟩, hqw⟩, hwmatch⟩ := hwit
     have hq := Inox.Lowered.exprEq_eq _ _ _ hq
+    have hb'_eq : (if guardsE (param_ids qs') gs = [] then e1 else concl e1) = b' := by
+      simpa only [List.isEmpty_iff] using hb'
+    rw [hb'_eq] at hwmatch hq
     cases himp : impDisj? b with
     | none => simp [himp] at hwmatch
     | some p1 =>
