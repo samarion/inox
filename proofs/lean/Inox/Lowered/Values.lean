@@ -543,29 +543,57 @@ theorem feval_invVal {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {f : Int}
       · cases h
     · cases h
 
+/-- The graph `G` answers no call of the function of an invariant of `S.invs`, as `Source.inv` says. -/
+def InvsUnanswered (G : Graph) (Ps : Program) (S : LSig) : Prop :=
+  ∀ c x, S.invs c = some x → ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq,
+    Ps = .Program fns cs ss is eqm ft → lookup_ctor cs c = .Ok (.Constructor c0 s fs) →
+      lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → G i = none
+
 /-- A construction of a constructor whose invariant holds of all its values (`LSig.invTrue`) has its
-value in the input, with some fuel, where the graph answers no call. -/
+value in the input with some fuel, and runs out of it without. -/
 theorem Ctors.construct_invTrue {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) {c : Id}
-    (h : S.invTrue c = true) {Am : Asm} {G : Graph} {O : Oracle} (hG : ∀ g, G g = none) {fuel : Int}
-    (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
+    (h : S.invTrue c = true) {Am : Asm} {G : Graph} {O : Oracle} (hG : InvsUnanswered G Ps S)
+    (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
     fconstructA Am G O Ps fuel env c tps vs =
-      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+      if 0 < fuel then .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
+      else .OutOfFuel := by
   unfold LSig.invTrue at h
   split at h
   · next p fs B hv =>
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tps0, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fs B hv
+    have hGi := hG c _ hv fns cs ss is eqm ft c0 s fs s0 tps0 inv eq hPs hcs hss
     subst hPs
     rw [fconstructA]
     simp only [hcs, hss]
-    rw [fcall_fun (hG inv) hfun hf tps (env_types env)
-      (bs := [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
-      (by simp [bind_all])]
-    rw [feval_invVal (c := c) (p := p) (tps := erase_all (O.resolve_all (env_types env) tps)) (vs := vs)
-      (env := Env.Env (bind_types tparams tps (env_types env))
-        [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
-      (by simp [env_vars, lookup_var]) 1000 B true (by simpa using h)]
+    by_cases hf : 0 < fuel
+    · rw [fcall_fun hGi hfun hf tps (env_types env)
+        (bs := [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+        (by simp [bind_all])]
+      rw [feval_invVal (c := c) (p := p) (tps := erase_all (O.resolve_all (env_types env) tps)) (vs := vs)
+        (env := Env.Env (bind_types tparams tps (env_types env))
+          [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+        (by simp [env_vars, lookup_var]) 1000 B true (by simpa using h)]
+      simp [hf]
+    · rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))]
+      simp [hf]
   · cases h
+
+/-- Under partial functions, a construction of a constructor without an invariant in `S.invs`, or with
+one that holds of all its values, has its value with some fuel and never gets stuck. -/
+theorem Ctors.construct_noInvChk {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) (hSP : S.isPartial = true)
+    {c c' : Id} {tps0 : List Ty} (hc : S.ctors c tps0 = some c') (hni : S.invs c = none ∨ S.invTrue c = true)
+    {Am : Asm} {G : Graph} {O : Oracle} (hG : InvsUnanswered G Ps S) (fuel : Int) (env : Env)
+    (tps : List Ty) (vs : List Value) :
+    (0 < fuel → fconstructA Am G O Ps fuel env c tps vs =
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)) ∧
+      fconstructA Am G O Ps fuel env c tps vs ≠ .Stuck := by
+  rcases hni with hni | hni
+  · obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' hc hni
+    rw [construct_of hcf]
+    exact ⟨fun _ => rfl, by simp⟩
+  · rw [hC.construct_invTrue hni hG]
+    by_cases hf : 0 < fuel <;> simp [hf]
 
 /-- Under partial functions, the constructions of the constructors that `nofB` reads
 (`LSig.noInvB`) have values in the input. -/

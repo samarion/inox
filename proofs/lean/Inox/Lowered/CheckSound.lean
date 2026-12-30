@@ -102,9 +102,12 @@ theorem chk_free {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)}
     List.all_eq_true] at h
   exact h
 
-theorem chk_noInv {S : LSig} {c : Id} (h : (!S.isPartial || (S.invs c).isNone) = true) :
-    S.isPartial = true → S.invs c = none :=
-  fun hp => by simp [hp] at h; exact h
+theorem chk_noInv {S : LSig} {c : Id} (h : S.noInvChk c = true) :
+    S.isPartial = true → S.invs c = none ∨ S.invTrue c = true :=
+  fun hp => by
+    simp only [LSig.noInvChk, hp, Bool.not_true, Bool.false_or, Bool.or_eq_true,
+      Option.isNone_iff_eq_none] at h
+    exact h
 
 theorem chk_beta {S : LSig} {Γ : Id → Option (Expr × LK)} {ps : List Param} {es : List Expr}
     (h : (!S.isPartial || (ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any)))) = true) :
@@ -1407,10 +1410,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             obtain ⟨hs, ha⟩ := h
             obtain ⟨hcl, hk⟩ := kindsAt_spec hk
             exact .weaken (.adtData (ctorAtB_spec hc) hk hcl (ihs _ _ _ _ ha)
-              (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
+              (chk_noInv hni)) hs
           · cases h
         · exact .weaken (.adt (ctorAtB_spec hc) (ihs _ _ _ _ ha) (subAny_map _)
-            (chk_noInv (Bool.or_eq_true _ _ ▸ hni))) hs
+            (chk_noInv hni)) hs
       · split at h
         · next p fields B hv =>
           simp only [Bool.and_eq_true, Bool.or_eq_true] at h
