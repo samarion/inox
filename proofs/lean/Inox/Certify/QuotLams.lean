@@ -859,18 +859,32 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
       obtain ⟨a1, a2⟩ := takesCode_low hj
       exact ⟨.IntV j, _, trivial, by rw [hu, ← hl1, hve]; rfl, a1, a2⟩
 
-/-- **The applications of a lambda that `quotLiftOk` accepts run its body**, in the graph of the query of
-an input with quotients. -/
-theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+/-- The environment of a lambda that `quotLiftOk` accepts: the values `vs` of the input of the variables that it
+captures, whose lowerings `vars` are the values of the terms of these, and the code that its dispatcher takes
+for its closure there. -/
+theorem quotLift_env {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     {Own : Value → Ty → Prop} {vs' : List Value} (H : QuotCtx E O R r L Q es F Own vs')
     (hO : O.Sound) (hTW : O.TypingWF R.program) (hqt : quotTypesCheck R L es = true) (hty : LogosTyping)
-    (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
-    (hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L)) {bs' : List Binding}
+    (hsrc : sourceCheck r = true) {bs' : List Binding}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs')
     (hEnv : EnvTy (dataOf r) (queryVars r) (.Env [] bs')) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs') M) {l : LiftLam} (he : quotLiftOk R r L es l = true) :
-    (l.code (dataOf r) []).Runs (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) M := by
+    __smtx_model_eval M (l.code (dataOf r) []).guard = .Boolean true → ∃ ps b h vs vars,
+      L.lf.lookup l.sig.name = some (ps, b, h) ∧
+      (L.lc.lookup l.sig.name <|> L.lf.lookup l.sig.name) = some (ps, b, h) ∧
+      quotBodyOk R r L es l.eq h ps (letsE ((L.ld.lookup l.sig.name).getD []) b)
+        (lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars) = true ∧
+      (l.code (dataOf r) []).EnvOk (dataOf r) M [] vars ∧
+      EnvOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (L.sig R).cmap
+        (linkCodes E O R.program (linkCd O R.program)) (L.sig R).kinds (quotVals E O R L es F) 1
+        (lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars) (.Env [] vs) (.Env [] vars)
+        (linkCT O (linkCd O R.program) R L) ∧
+      CapKinds R L l.sig.name vs ∧
+      CapturesOk E O R L F ps (letsE ((L.ld.lookup l.sig.name).getD []) b) vs ∧
+      ∃ j, TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
+          (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup l.sig.name).getD []) ps b vs) ∧
+        __smtx_model_eval M (l.code (dataOf r) []).code = .Numeral j := by
   unfold quotLiftOk at he
   split at he
   swap
@@ -920,8 +934,7 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     refine envOk_caps (ws := l.caps.map f) (List.forall₂_map_left_iff.mpr
       (Inox.Joined.forall₂_of_map f l.caps fun p hp => ?_))
     exact ⟨wf p, hbI p hp, hbQ p hp, hwf p hp, hwfk p hp⟩
-  refine ⟨[], _, ⟨hEt, fun z T hz => ?_⟩, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP hbody hlc
-    rfl hEt hEv (hsn ▸ hkd) (hsn ▸ hcap) (hsn ▸ hj) hcode⟩
+  refine ⟨ps, b, h, _, _, hlf, hlc, hbody, ⟨hEt, fun z T hz => ?_⟩, hEv, hsn ▸ hkd, hsn ▸ hcap, j, hsn ▸ hj, hcode⟩
   obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T (by simpa [LiftLam.code] using hz)
   refine ⟨f p, hbQ p hp, ?_⟩
   have h1 : (l.code (dataOf r) []).caps.lookup p.id = some (p.ty, p.tm) :=
@@ -930,6 +943,23 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
       (List.mem_map_of_mem (f := fun p : LiftCap => (p.id, p.ty, p.tm)) hp)
   simp only [LamCode.term, h1]
   exact hfe p hp
+
+/-- **The applications of a lambda that `quotLiftOk` accepts run its body**, in the graph of the query of
+an input with quotients. -/
+theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    {Own : Value → Ty → Prop} {vs' : List Value} (H : QuotCtx E O R r L Q es F Own vs')
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hqt : quotTypesCheck R L es = true) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L)) {bs' : List Binding}
+    (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs')
+    (hEnv : EnvTy (dataOf r) (queryVars r) (.Env [] bs')) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs') M) {l : LiftLam} (he : quotLiftOk R r L es l = true) :
+    (l.code (dataOf r) []).Runs (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) M := by
+  intro hg
+  obtain ⟨ps, b, h, vs, vars, -, hlc, hbody, hE, hEv, hkd, hcap, j, hj, hcode⟩ :=
+    quotLift_env H hO hTW hqt hty hsrc hbs hEnv hw hcalls hV he hg
+  exact ⟨[], vars, hE, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP hbody hlc rfl hE.ty hEv hkd hcap hj hcode⟩
 
 /-- **The rules about lambdas hold of those of `quotLamTab`**, in the models of the query that have the
 values of its variables. -/
