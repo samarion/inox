@@ -8112,7 +8112,8 @@ theorem memoAt_eq (es : List Expr) (f : Expr → Bool) : memoAt (memoOf es f) f 
   split
   · next p h =>
     obtain ⟨y, -, he⟩ := List.mem_map.mp (List.mem_of_find?_eq_some h)
-    have h2 := Inox.Lowered.exprEq_eq _ _ _ (List.find?_some h)
+    have h1 : Inox.Lowered.exprEq 1000 p.1 e = true := by simpa using List.find?_some h
+    have h2 := Inox.Lowered.exprEq_eq _ _ _ h1
     subst he
     exact congrArg f h2
   · rfl
@@ -8772,6 +8773,18 @@ def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × 
       droppedOk R r L Γt (memoAt tab hd) ok q')) ||
     pqOk R r L q'
 
+omit [Inox.Bridge.FunTyping] in
+theorem qArmsGiven_eq [ByResults] (R : InputRead) (r : TermSteps) (L : Link) :
+    qArmsGiven (L.ctx R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (queryOf r.tuples (appIds r) r.query) (L.wkeys R) (keptPairs R L (linkProgram R r L) L.sortPairs)
+      (lowM R r L) R.heldFacts (Link.exs R) (linkProgram R r L) R r L = qArms R r L := by
+  funext q'
+  have hg : guardOkGiven (linkProgram R r L) (L.ctx R)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (keptPairs R L (linkProgram R r L) L.sortPairs) R.heldFacts (Link.exs R) R r L = guardOk R r L := rfl
+  unfold qArmsGiven qArms guardOkN
+  simp only [hg, memoAt_eq]
+
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
 def Link.answers (L : Link) (g : Id) : Bool :=
@@ -9042,8 +9055,7 @@ omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by
   funext _ R r L
   unfold linkCheckAt linkCheckOnce linkCheckWith linkCheckOn
-  simp only [Link.ctxTab, tabAt_eq, qArmsGiven, memoAt_eq]
-  rfl
+  simp only [Link.ctxTab, tabAt_eq, qArmsGiven_eq]
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
