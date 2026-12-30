@@ -647,8 +647,6 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
         have hbv := eval_eq_bool_lit_left (b := b) (eval_bool hty hwV hy)
         cases b
         · simp only [Bool.false_eq_true, ↓reduceIte] at hneg hbu hbv
-          exact hbu.mpr (ih.2 hneg (hbv.mp htru))
-        · simp only [↓reduceIte] at hneg hbu hbv
           have hyt := hbv.mp htru
           refine hbu.mpr ?_
           obtain ⟨bu, hbu'⟩ := eval_bool hty hwU hy
@@ -656,6 +654,8 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           · exact hbu'
           · have hcon := ih.1 hneg hbu'
             rw [hyt] at hcon; cases hcon
+        · simp only [↓reduceIte] at hneg hbu hbv
+          exact hbu.mpr (ih.2 hneg (hbv.mp htru))
       | none =>
         simp only [hax] at hneg
         cases hay : asBoolLit y with
@@ -669,8 +669,6 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           have hbv := eval_eq_bool_lit_right (b := b) (eval_bool hty hwV hx)
           cases b
           · simp only [Bool.false_eq_true, ↓reduceIte] at hneg hbu hbv
-            exact hbu.mpr (ih.2 hneg (hbv.mp htru))
-          · simp only [↓reduceIte] at hneg hbu hbv
             have hxt := hbv.mp htru
             refine hbu.mpr ?_
             obtain ⟨bu, hbu'⟩ := eval_bool hty hwU hx
@@ -678,6 +676,8 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
             · exact hbu'
             · have hcon := ih.1 hneg hbu'
               rw [hxt] at hcon; cases hcon
+          · simp only [↓reduceIte] at hneg hbu hbv
+            exact hbu.mpr (ih.2 hneg (hbv.mp htru))
         | none =>
           simp only [hay] at hneg
           rw [eval_noneInConsts (u := u) (v := v) hu hneg]
@@ -702,7 +702,8 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           exact ihy.1 hpos.2 htru
         · simp only [__smtx_model_eval, hbc, hcv, __smtx_model_eval_ite] at htru ⊢
           exact ihx.1 hpos.1 htru
-      · simp only [hnone, ↓reduceIte] at hpos
+      · have hnoneF : noneInConsts cs c = false := Bool.eq_false_iff.mpr hnone
+        simp only [hnoneF, Bool.false_eq_true, ↓reduceIte] at hpos
         cases hax : asBoolLit x with
         | some bx =>
           simp only [hax] at hpos
@@ -766,7 +767,8 @@ theorem assignModel_mono_eval (hty : LogosTyping) {cs : List native_String}
           exact ihy.2 hneg.2 htru
         · simp only [__smtx_model_eval, hbc, hcv, __smtx_model_eval_ite] at htru ⊢
           exact ihx.2 hneg.1 htru
-      · simp only [hnone, ↓reduceIte] at hneg
+      · have hnoneF : noneInConsts cs c = false := Bool.eq_false_iff.mpr hnone
+        simp only [hnoneF, Bool.false_eq_true, ↓reduceIte] at hneg
         cases hax : asBoolLit x with
         | some bx =>
           simp only [hax] at hneg
@@ -1531,7 +1533,7 @@ theorem means_assignValSteps_invar {means : Term → SmtModel → Prop} {c : Ter
   | st :: sts, assums, ⟨⟨s, T, hv, hu, hfa, _, _⟩, hfss⟩, hmk, M => by
     have hstep : means c (assignValStep st M) ↔ means c M := by
       rcases assignValStep_reinterprets hv M with hEq | ⟨s', T', w, hc', hM⟩
-      · rw [hEq]; exact Iff.rfl
+      · rw [hEq]
       · have hc := (step_const_eq_of_valStepConst hv).1
         rw [hc] at hc'
         cases hc'
