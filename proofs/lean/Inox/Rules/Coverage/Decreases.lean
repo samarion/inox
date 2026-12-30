@@ -384,7 +384,8 @@ theorem clausesIT_decreases_plain_of_defineGuarded {r : TermSteps}
     Inox.Rules.clausesIT r Rf typed X (Inox.Extend.mkImp b d) = true :=
   clausesIT_decreases_plain_derives
     (.clause (by
-        simpa only [eo_to_smt_mkImp, eo_to_smt_mkEq] using
+        have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
+        simpa only [eo_to_smt_mkImp, eo_to_smt_mkEq, htrue] using
           mem_clausesOfIT_one (Rf := Rf) (typed := typed) (X := X) hs
             (φ := Inox.Extend.mkImp b (Inox.Extend.mkEq d (.Boolean true))) rfl)
       (.imp (.eqR .self .tru) .refl))
