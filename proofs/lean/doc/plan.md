@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 30, 2026, 19:46 (Zurich).
+Last update: December 30, 2026, 20:41 (Zurich).
 
 ## The goal
 
@@ -79,9 +79,28 @@ request, and when the version of Logos or the statement of the theorem changes, 
 2. Find why `main` refuses `refined-calls/dependent-not-lucky`, which `14f1cc54e` accepted: one fact of the rule
    `Unreachable` isn't covered.
 3. Take up the two paused pieces, or drop them, once it is settled who works on them.
-4. Finish the converse: the steps of the simplification, then the rules.
+4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
 6. Take up the certificates that are still refused, and the clean-up.
+
+### What the converse still needs
+
+For each kind of rule there are theorems that the checker accepts its clauses under premises
+([Which clauses of Inox the checker is proved to accept](accepted-rules.md)), and `coverAll` accepts a certificate whose
+facts each meet these. That Inox meets the premises is not proved for any kind. What is missing, in the order in which
+the parts depend on each other:
+
+1. **The order of the symbols** (`InOrder`): each symbol comes after those that the other arguments of its step mention. It
+   may break where the blocker of an `Enables` rule depends on its own target, and where the new operands of an open conjunction
+   depend on it. Nothing in Inox checks it yet. `RuleChecker` can, as it checks that no two rules introduce the same symbol.
+2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
+   steps from the blocker to what the rule says. The solver has this chain when it applies the rule, so the premise can be
+   stated of the sequence of rules before it, for all these kinds at once, in place of one lemma for each shape of chain.
+3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
+   premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
+4. **The counterexamples and the axioms**, which rest on both.
+
+A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
 ### Regression certificates that are still refused
 
@@ -118,6 +137,8 @@ equal arguments.
 
 ## Changes
 
+- **December 30, 20:41.** `proof-gaps` also holds the comparison of bags and the arguments at which two function values differ; its
+  full build is running. The page says what the converse still needs.
 - **December 30, 19:46.** The base is now `main` of epfl-lara at `13d8f3979`. Its full build passes, and it proves 471 of the 509
   regression certificates. The pieces that it lacks are collected on `proof-gaps`.
 - **December 25, 08:54.** The full build of `14f1cc54e` passes, with the encoding of bags, maps with finitely many keys, bags of
