@@ -431,8 +431,8 @@ decreasing_by
     first
     | exact Prod.Lex.left _ _ (by omega)
     | (apply Prod.Lex.right; exact hsz a List.mem_cons_self)
+    | (apply Prod.Lex.right; have h := hsz a List.mem_cons_self; simp only [Ty.TupleType.sizeOf_spec] at h; omega)
     | (apply Prod.Lex.right; omega)
-    | (apply Prod.Lex.right; simp)
 
 /-- Two types with the same `CountIs` in `P` agree on `bounded_count` at every positive cap. -/
 theorem keyOkA_of_countIs {P : Program} {kt kt_val : Ty} {N : Option Int}
@@ -705,12 +705,18 @@ theorem typed_of_ahasS_shapeTA : ∀ (N : Nat) {t : Ty} {v : Value} {m : Int},
                 have hno : noCount ss cs s = false := by
                   cases hn : noCount ss cs s with
                   | false => rfl
-                  | true => simp [keyDepth, hn] at hd
+                  | true =>
+                    simp [keyDepth, hn] at hd
+                    subst hd
+                    rw [count_ctors.eq_def] at hb
+                    simp at hb
                 have hxmem : Constructor.Constructor c' s fields ∈ sortCtors cs s := by
                   simp [sortCtors, ctorSortId, hmem]
                 obtain ⟨_, e, he, hle⟩ := CountsSame.countBisim_field_depth (tparams := tparams) hno hd hxmem
                 simp only [keyDepth, ctorTypes] at he
-                exact ⟨mv, by rw [← CountsSame.count_product_eq_boundedProduct he (by omega)]; exact hmv⟩
+                exact ⟨mv, by
+                  rw [← CountsSame.count_product_eq_boundedProduct (k := (d : Int) - 1) he (by omega)]
+                  exact hmv⟩
             exact .adt hlc hls (hfields (erase_all_erase_all _) hvs hl
               (fun y hy => Nat.lt_of_lt_of_le (size_adt hy) (Nat.le_of_lt_succ hs)) hpd)
     | RefinementType _ _ _ =>
@@ -901,7 +907,7 @@ private theorem listEqB_euclA {N : Nat}
   | [], [], _ :: _, [], _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
   | [], [], _ :: _, _ :: _, _, _, _, _, _, _, _, _, _, _, _ => rfl
   | [], _ :: _, _, [], _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
-  | [], _ :: _, _, _ :: _, _, _, _, _, _, _, _, _, _, _, h => by cases h
+  | [], _ :: _, _, _ :: _, _, _, _, _, _, _, _, _, _, _, h => by simp [listEqB] at h
   | _ :: _, _, _, [], _, hu, _, _, _, _, _, _, _, _, _ => by cases hu
   | _ :: _, [], _, _ :: _, _, _, hv, _, _, _, _, _, _, _, _ => by cases hv
   | _ :: _, _ :: _, [], _ :: _, _, _, _, hw, _, _, _, _, _, _, _ => by cases hw
