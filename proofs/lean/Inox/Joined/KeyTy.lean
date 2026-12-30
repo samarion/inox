@@ -341,9 +341,9 @@ private theorem keyInfCTyTop_tsubst {cs : List Constructor} {ss : List ADTSort}
     refine ⟨keyInfCTysTop_tsubsts hσ tps h.1, h.2.imp id fun h' => ⟨h'.1, fun T hT => ?_⟩⟩
     obtain ⟨U, hU, rfl⟩ := mem_tsubsts hT
     exact keyCntInf_tsubst (fun x u hx ht => (hσ x u hx).2 ht) U (h'.2 U hU)
-  | .RefinementType _ T _, h => by
-    simp only [keyInfCTy] at h; simp only [Inox.Local.tsubst, keyInfCTyTop]
-    exact keyInfCTyTop_tsubst hσ T h
+  | .RefinementType _ _ _, h => by
+    simp only [Inox.Local.tsubst]
+    exact keyInfCTyTop_of_keyInfCTy (keyInfCTy_mono h)
   | .SigmaType _ _, h => by
     simp only [Inox.Local.tsubst]
     exact keyInfCTyTop_of_keyInfCTy (keyInfCTy_mono h)
