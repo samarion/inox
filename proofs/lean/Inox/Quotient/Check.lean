@@ -405,6 +405,32 @@ def isErr : Expr → Bool
 section
 variable (K : Table)
 
+/-- The type of a variable of the query as other expressions see it: without the type of the
+program that it also has (`ST.ty`). -/
+def ST.plainPart : ST → ST
+  | .both T (.ty _) => T
+  | T => T
+
+theorem ST.proj_plainPart : ∀ T : ST, T.Proj T.plainPart
+  | .both _ (.ty _) => .left .refl
+  | .sh _ | .tup _ | .adt _ _ | .raw _ _ | .map _ _ | .fn _ _ | .prop | .rep _ _ | .ty _ => .refl
+  | .both _ (.sh _) | .both _ (.tup _) | .both _ (.adt _ _) | .both _ (.raw _ _) | .both _ (.map _ _)
+  | .both _ (.fn _ _) | .both _ .prop | .both _ (.rep _ _) | .both _ (.both _ _) => .refl
+
+/-- The type of an argument: where it is a variable that has a type of the program (`ST.ty`), the
+type of the variable itself. -/
+def typedArg (Γ : List (Id × ST)) : Expr → ST → ST
+  | .Variable x, T =>
+    match look Γ x with
+    | some (.both U (.ty t)) => .both U (.ty t)
+    | _ => T
+  | _, T => T
+
+/-- `typedArg` of each argument. -/
+def typedArgs (Γ : List (Id × ST)) : List Expr → List ST → List ST
+  | e :: es, T :: Ts => typedArg Γ e T :: typedArgs Γ es Ts
+  | _, Ts => Ts
+
 /-- An expression of the type `T` has the type `U`. -/
 def coe (T : ST) : ST → Bool
   | .rep g θ => T.same (.rep g θ) || K.rept g θ T
@@ -435,7 +461,7 @@ def repOf : Option ST → Id → Option ST
 
 /-- The free variables of `e` can be captured. -/
 def caps (Γ : List (Id × ST)) (e : Expr) : Bool :=
-  freeIn (fun x => match look Γ x with | some T => K.cap T | none => false) e
+  freeIn (fun x => match look Γ x with | some T => K.cap T.plainPart | none => false) e
 
 /-- The result of the first type of a function that takes arguments of the types `Ts`. -/
 def resOf (Ts : List ST) : List (List ST × ST) → Option ST
@@ -483,7 +509,7 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
   match K.exp Γ e with
   | some T => some T
   | none => match e with
-  | .Variable x => look Γ x
+  | .Variable x => (look Γ x).map ST.plainPart
   | .Error => none
   | .IntegerLiteral _ => some (.sh (.base .int))
   | .BooleanLiteral _ => some (.sh (.base .bool))
@@ -575,7 +601,10 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
   | .Application f es =>
     if K.opq then none else
     match infer Γ false f with
-    | some (.fn Ts U) => callT K [(Ts, U)] (inferL Γ true es)
+    | some (.fn Ts U) =>
+      match callT K [(Ts, U)] (inferL Γ true es) with
+      | some T => some T
+      | none => callT K [(Ts, U)] ((inferL Γ true es).map (typedArgs Γ es))
     | _ => none
   | .FunctionInvocation f tps es =>
     match K.read f with
@@ -777,7 +806,7 @@ theorem caps_sound {e : Expr} (h : caps K Γ e = true) : Captures D Γ e := by
   intro x hx
   have := freeIn_ok h hx
   split at this
-  · next T hT => exact ⟨T, T, hT, .refl, hK.cap this⟩
+  · next T hT => exact ⟨T, T.plainPart, hT, T.proj_plainPart, hK.cap this⟩
   · cases this
 
 theorem coe_sound {e : Expr} {T U : ST} (h : coe K T U = true) (hj : Jt Γ e T) : Jt Γ e U := by
@@ -804,6 +833,23 @@ theorem JL.cons {e : Expr} {es : List Expr} {T : ST} {Ts : List ST} (h : Jt Γ e
   rcases List.mem_cons.1 hp with rfl | hp
   · exact h
   · exact hs.2 p hp
+
+omit hK in
+theorem typedArg_sound {e : Expr} {T : ST} (h : Jt Γ e T) : Jt Γ e (typedArg Γ e T) := by
+  unfold typedArg
+  split
+  · split
+    · next U t hx => exact .var hx .refl
+    · exact h
+  · exact h
+
+omit hK in
+theorem typedArgs_sound : ∀ {es : List Expr} {Ts : List ST}, JL D O P tys Γ es Ts →
+    JL D O P tys Γ es (typedArgs Γ es Ts)
+  | [], Ts, h => by cases Ts <;> exact h
+  | e :: es, [], h => h
+  | e :: es, T :: Ts, h => .cons (typedArg_sound (h.2 (e, T) List.mem_cons_self))
+      (typedArgs_sound ⟨by simpa using h.1, fun p hp => h.2 p (List.mem_cons_of_mem _ hp)⟩)
 
 theorem coeL_sound : ∀ {es : List Expr} {Ts Us : List ST}, coeL K Ts Us = true →
     JL D O P tys Γ es Ts → JL D O P tys Γ es Us
@@ -928,7 +974,10 @@ theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {
 termination_by (sizeOf e, 1)
 theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T : ST} :
     ∀ e : Expr, K.exp Γ e = none → infer K Γ w e = some T → J D O P tys Γ e T
-  | .Variable x, hx, h => .var (by simpa only [infer, hx] using h) .refl
+  | .Variable x, hx, h => by
+    simp only [infer, hx, Option.map_eq_some_iff] at h
+    obtain ⟨U, hU, rfl⟩ := h
+    exact .var hU U.proj_plainPart
   | .Error, hx, h => by simp [infer, hx] at h
   | .CharLiteral _, hx, h | .BVLiteral _ _ _, hx, h => by
     simp only [infer, hx] at h; split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
@@ -1139,9 +1188,18 @@ theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T
     split at h
     case h_2 => cases h
     next hf =>
-    obtain ⟨Ts, hm, h1, h2⟩ := callT_sound hK (inferL_sound hK Γ true es) h
-    cases List.mem_singleton.1 hm
-    exact .app (hK.opq (by simpa using hn)) (infer_sound hK Γ false f hf) h1 h2
+    split at h
+    · next h' =>
+      cases h
+      obtain ⟨Ts, hm, h1, h2⟩ := callT_sound hK (inferL_sound hK Γ true es) h'
+      cases List.mem_singleton.1 hm
+      exact .app (hK.opq (by simpa using hn)) (infer_sound hK Γ false f hf) h1 h2
+    · obtain ⟨Ts, hm, h1, h2⟩ := callT_sound hK (fun {Ts} e => by
+        simp only [Option.map_eq_some_iff] at e
+        obtain ⟨Us, hu, rfl⟩ := e
+        exact typedArgs_sound (inferL_sound hK Γ true es hu)) h
+      cases List.mem_singleton.1 hm
+      exact .app (hK.opq (by simpa using hn)) (infer_sound hK Γ false f hf) h1 h2
   | .FunctionInvocation f tps es, hx, h => by
     rw [infer, hx] at h; dsimp only at h
     split at h

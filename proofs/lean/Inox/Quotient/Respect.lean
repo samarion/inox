@@ -88,6 +88,8 @@ structure Rules.Stable (D : Rules) (P : Program) : Prop where
   /-- The function values that are related to themselves whatever their code are so as their
   class. -/
   fn : ∀ {Ts U v w}, D.Fn Ts U v → equiv_value v w = true → D.Fn Ts U w
+  /-- The values of the types of `ST.ty` are so as their class. -/
+  typ : ∀ {T v w}, D.Typ T v → equiv_value v w = true → D.Typ T w
 
 section
 variable {ta tb : List TypeBinding} {rho : List IdPair}
@@ -666,6 +668,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
     obtain ⟨c, hc⟩ := hs.sort h.1
     exact .rep ⟨hs.rep hw h.1, hs.rep hw h.1, hL.refl c _ _ _ hc (hs.rep hw h.1)⟩
   | both _ _ iha ihb => exact .both (iha hw) (ihb hw)
+  | ty h1 _ => exact .ty (hS.typ h1 hw) (hS.typ h1 hw)
 
 end
 end

@@ -437,6 +437,7 @@ theorem r_left (hO : O.Sound) (hL : Laws O P Rep)
     obtain ⟨c, hc⟩ := hs h.1
     exact .rep ⟨h.1, h.1, hL.refl c _ _ _ hc h.1⟩
   | both _ _ iha ihb => exact .both iha ihb
+  | ty h1 _ => exact .ty h1 h1
 
 section
 variable (hO : O.Sound) (hL : Laws O P Rep)

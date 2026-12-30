@@ -33,7 +33,9 @@ open Inox.Semantics Inox.Bridge
 of the values of a sort without an equivalence at type arguments, `raw` of these values where their
 own invariant may not hold, as the argument of the invariant itself, `rep f θ` of the
 representations that the equivalence `f` compares, `both T U` of the values that have both types: one
-variable may stand for two that closures equivalent to its own capture. -/
+variable may stand for two that closures equivalent to its own capture. `ty T` is of the values of
+the type `T` of the program, refinements included: only variables of the query have it, so that
+functions of the input are applied to typed values. -/
 inductive ST : Type where
   | sh (S : Shape)
   | tup (Ts : List ST)
@@ -44,6 +46,7 @@ inductive ST : Type where
   | prop
   | rep (f : Id) (θ : List Ty)
   | both (T U : ST)
+  | ty (T : Ty)
 
 /-- The values of the type `T` have the type `U`, as one of those that `T` names. -/
 inductive ST.Proj : ST → ST → Prop where
@@ -84,6 +87,8 @@ structure Rules where
   Exp : Tm → List ST → ST → Prop
   Opaque : Prop := False
   Fn : List ST → ST → Value → Prop := fun _ _ _ => False
+  /-- The values of the type, refinements included, of `ST.ty`. -/
+  Typ : Ty → Value → Prop := fun _ _ => False
 
 /-- The interpretations of the uninterpreted functions of a program. -/
 def interps : Program → List Interpretation
@@ -305,6 +310,7 @@ inductive R : ST → Value → Value → Prop where
       R .prop (.PropV e (.Env tys vs)) (.PropV e (.Env tys' vs'))
   | rep {f θ x y} : RepR O P Rep f θ x y → R (.rep f θ) x y
   | both {T U a b} : R T a b → R U a b → R (.both T U) a b
+  | ty {T a b} : D.Typ T a → D.Typ T b → R (.ty T) a b
 
 /-- `R` position by position. -/
 inductive RL : List ST → List Value → List Value → Prop where

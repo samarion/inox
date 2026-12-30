@@ -221,6 +221,7 @@ theorem r_same (hO : O.Sound) (hL : Laws O P Rep) (hT : ∀ a b, Te a b → Same
     exact .prop (hT _ _ ht) h
   | rep _ => intro hp; cases hp
   | both _ _ ih _ => intro hp; cases hp with | both h _ => exact ih h
+  | ty => intro hp; cases hp
 
 end
 

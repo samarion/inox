@@ -49,7 +49,7 @@ def noFnT (N : List (Id × List Ty)) : ST → Bool
   | .tup Ts => noFnA N Ts
   | .adt s θ | .raw s θ => inList N s θ
   | .map _ V => noFnT N V
-  | .fn _ _ | .prop => false
+  | .fn _ _ | .prop | .ty _ => false
   | .both T U => noFnT N T || noFnT N U
 def noFnA (N : List (Id × List Ty)) : List ST → Bool
   | [] => true
@@ -132,6 +132,7 @@ theorem noFn_related {D : Rules} {Te : List TypeBinding → List TypeBinding →
     intro hT
     simp only [noFnT, Bool.or_eq_true] at hT
     exact hT.elim i1 i2
+  | ty => intro hT; simp [noFnT] at hT
 
 end
 

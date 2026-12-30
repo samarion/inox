@@ -5,6 +5,7 @@ public import Inox.Quotient.Respect
 public import Inox.Quotient.Decide
 public import Inox.Quotient.Exists
 public import Inox.Quotient.Match
+public import Inox.EquivTrans
 import all Inox.Semantics
 
 @[expose] public section
@@ -55,7 +56,8 @@ theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true)
     rw [soundRest_resolve_eq hO]
     exact bind_simple (List.all_eq_true.1 hf.2 s hm)
   refine ⟨key, key, fun {tys tys' rho ps as bs Γ Γ' Ts} hp _ h => ?_,
-    fun h => by simp [Decls.rules, List.isEmpty_iff.1 hf.1] at h, hn⟩
+    fun h => by simp [Decls.rules, List.isEmpty_iff.1 hf.1] at h, hn,
+    fun ⟨u, hu, ht⟩ hw => ⟨u, Inox.Equivalent.eqv_trans hu hw, ht⟩⟩
   simp only [Decls.rules, soundRest_resolve_all_eq hO] at h ⊢
   rw [pair_params_eq hp h.2.1]
   exact h

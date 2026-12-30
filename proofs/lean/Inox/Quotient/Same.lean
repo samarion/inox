@@ -231,6 +231,7 @@ theorem r_symm (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (ht : ∀
       fun x T v w e1 e2 e3 => i2 x T w v e1 e3 e2
   | rep h1 => exact .rep (inv h1)
   | both _ _ i1 i2 => exact .both i1 i2
+  | ty h1 h2 => exact .ty h2 h1
 
 /-- The value of `c` at `θ` that holds `xs` is one that programs compute or compare: it has a shape
 or is related to itself. -/
@@ -398,6 +399,7 @@ theorem r_mono (h : SameData O O')
     exact .prop Γ τ (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
   | rep h1 => exact .rep (repR_same h ▸ h1)
   | both _ _ i1 i2 => exact .both i1 i2
+  | ty h1 h2 => exact .ty h1 h2
 
 /-- Two oracles that agree on the values relate the same ones, where the invariants of the sorts have
 the same results whatever is assumed, on the values of a property `X` that those that programs compute

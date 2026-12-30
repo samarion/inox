@@ -210,7 +210,7 @@ def ST.plain : ST → Bool
   | .sh _ | .adt _ _ | .fn _ _ | .prop => true
   | .tup Ts => ST.plainL Ts
   | .map _ V => V.plain
-  | .raw _ _ | .rep _ _ => false
+  | .raw _ _ | .rep _ _ | .ty _ => false
   | .both T U => T.plain && U.plain
 def ST.plainL : List ST → Bool
   | [] => true
@@ -225,7 +225,7 @@ theorem ST.plain_ok : ∀ {T : ST}, T.plain = true → T.Plain
   | .prop, _ => .prop
   | .tup Ts, h => .tup (ST.plainL_ok (by simpa only [ST.plain] using h))
   | .map _ V, h => .map _ (ST.plain_ok (by simpa only [ST.plain] using h))
-  | .raw _ _, h | .rep _ _, h => by simp [ST.plain] at h
+  | .raw _ _, h | .rep _ _, h | .ty _, h => by simp [ST.plain] at h
   | .both _ _, h => by
     simp only [ST.plain, Bool.and_eq_true] at h
     exact .both (ST.plain_ok h.1) (ST.plain_ok h.2)
@@ -280,6 +280,11 @@ structure Decls where
   opq : Bool := false
   qfn : Bool := true
   fn : List ST → ST → Value → Prop := fun _ _ _ => False
+  /-- The values of the types of the program that variables of the query have (`ST.ty`). -/
+  typ : Ty → Value → Prop := fun _ _ => False
+  /-- The declared types of variables of the query that `Decls.checkTy` gives the types of the program
+  (`Decls.varST`). -/
+  tvars : Ty → Bool := fun _ => false
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -335,6 +340,7 @@ def Decls.rules (O : Oracle) : Rules where
   Exp t Ts U := (t, Ts, U) ∈ dc.exps ∧ t.sels.all (fun s => !isRepB P s) = true
   Opaque := dc.opq = true
   Fn := dc.fn
+  Typ T v := ∃ w, equiv_value w v = true ∧ dc.typ T w
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=

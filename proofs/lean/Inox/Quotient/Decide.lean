@@ -120,6 +120,22 @@ def Decls.ansOk (p : Id × List Ty) : Bool :=
           s.U.plain
     | _ => false
 
+/-- The type of the check of an argument of a function variable: a type of the program, where it
+refines one whose values are compared. -/
+def argST (E : Bool → Id → Bool) (t : Ty) : ST :=
+  if cmpT E false (erase t) && !tyBeq (erase t) t then .both (stT E (erase t)) (.ty t)
+  else stT E (erase t)
+
+/-- The type of the check of a variable of the query of the declared type `T`, in `Decls.checkTy`: one
+of `dc.tvars` has the types of the program where it can (`argST`), and the others the type of the
+erasure. -/
+def Decls.varST (T : Ty) : ST :=
+  if dc.tvars T then
+    match T with
+    | .FunctionType ts u => .fn (ts.map (argST dc.E)) (stT dc.E (erase u))
+    | T => argST dc.E T
+  else stT dc.E (erase T)
+
 /-- The program and the constraints `qs` on the variables `vars` meet the conditions. -/
 def Decls.check (vars : List (Id × Ty)) (qs : List Expr) : Bool :=
   (dc.ans.isEmpty || (ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
@@ -129,6 +145,13 @@ def Decls.check (vars : List (Id × Ty)) (qs : List Expr) : Bool :=
   dc.ans.all (dc.ansOk P) && vars.all (fun p => okB dc.E dc.data (erase p.2)) &&
   qs.all fun q => isTruthy (infer (dc.table P [])
     (vars.map fun p => (p.1, stT dc.E (erase p.2))) false q)
+
+/-- `Decls.check`, where the variables of `dc.tvars` have the types of the program
+(`Decls.varST`), so that the constraints apply function values only to typed values where
+these take them. -/
+def Decls.checkTy (vars : List (Id × Ty)) (qs : List Expr) : Bool :=
+  dc.check P vars [] && qs.all fun q => isTruthy (infer (dc.table P [])
+    (vars.map fun p => (p.1, dc.varST p.2)) false q)
 
 /-- What a program that is checked must satisfy: the laws of the functions, of the constructors and
 of the templates that are declared, and that the declared plain types are of representations. -/
@@ -535,6 +558,110 @@ theorem assumption_of_check_fns_at {P0 : Program} {F I : Value → Prop} {Rep : 
     rwa [show (vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t =>
       stT dc.E (erase (resolveT [] t))) = vars.map fun p => (p.1, stT dc.E (erase p.2)) by
         simp only [QEquiv.resolveT_nil, List.map_map, List.zip_map']; rfl]
+
+theorem varST_of_noFn {T : Ty} (h : dc.tvars T = true) (hf : ∀ ts u, T ≠ .FunctionType ts u) :
+    dc.varST T = argST dc.E T := by
+  cases T <;> simp_all [Decls.varST]
+
+theorem varST_of_not {T : Ty} (h : dc.tvars T = false) : dc.varST T = stT dc.E (erase T) := by
+  simp [Decls.varST, h]
+
+/-- `assumption_of_check_fns_at`, where the check gives the variables of `dc.tvars` the types of the
+program (`Decls.checkTy`): the values of these types are those of `dc.typ` (`htyp`), and the function
+values of these types are related to themselves, or of the classes of such values (`hfn`). -/
+theorem assumption_of_check_fns_ty {P0 : Program} {F I : Value → Prop} {Rep : Id → List Ty → Value → Prop}
+    {vars : List (Id × Ty)} {qs : List Expr} {ch : Value → Value} (hc : dc.checkTy P vars qs = true) (hO : O.Sound)
+    (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
+      Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
+    (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
+    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch)
+    (htyp : ∀ t bs v, dc.tvars t = true → O.has_type P (.Env [] bs) v t = true → dc.typ t v)
+    (hfn : HasQuotients P → ∀ ts u, .FunctionType ts u ∈ vars.map Prod.snd →
+      dc.tvars (.FunctionType ts u) = true → ∀ bs v,
+        O.has_type P (.Env [] bs) v (.FunctionType ts u) = true → Within I v →
+          NearV (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O)
+            (.fn (ts.map (argST dc.E)) (stT dc.E (erase u))) v) :
+    QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I (ch := ch) := by
+  simp only [Decls.checkTy, Bool.and_eq_true, List.all_eq_true] at hc
+  obtain ⟨hc, hqs⟩ := hc
+  have hck := checked_prog_classes hc hO hT hL hS hD hF hA
+  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, -⟩, -⟩, -⟩, -⟩, -⟩, c8⟩, c9⟩, -⟩ := hc
+  refine quotientAssumption_of_classes_vars (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
+    (W := fun s ts => (s, ts) ∈ dc.data) hO hT hL hS hE hR (fun hn => ⟨?_, hN hn⟩)
+    hck (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
+    (fun c s θ ts hs hm h => by
+        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ dc.varST ?_ ?_ hch
+  · rcases Bool.or_eq_true _ _ ▸ c0 with h | h
+    · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
+    · obtain ⟨k, -, h⟩ := List.any_eq_true.1 h
+      obtain ⟨g, h⟩ := Option.isSome_iff_exists.1 h
+      exact absurd ⟨_, g, h⟩ hn
+  · intro c θ Ts hf T hm
+    simp only [Decls.rules, Decls.ft] at hf
+    split at hf
+    · cases hf
+    simp only [Option.map_eq_some_iff] at hf
+    obtain ⟨ts, -, rfl⟩ := hf
+    exact stA_plain ts T hm
+  · intro f θ hA
+    have := c8 _ (A_mem hA)
+    simp only [Decls.ansOk, Bool.and_eq_true] at this
+    obtain ⟨-, h⟩ := this
+    split at h
+    case h_2 => cases h
+    next g xs params ptypes r body hf =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true, List.all_eq_true,
+      Bool.not_eq_true'] at h
+    obtain ⟨⟨h1, h2⟩, s, hm, ⟨⟨⟨h3, h4⟩, h5⟩, h6⟩, h7⟩ := h
+    have e : erase_all (resolveA (bind_types xs θ []) ptypes) =
+        erase_all (subst_types (zip_params xs θ) ptypes) := by
+      rw [← QEquiv.erase_subst_resolveA _ hO.toSoundRest, env_subst_closed hO.toSoundRest]
+    refine ⟨g, xs, params, ptypes, r, body, s.U, hf, h1, fun t ht => okB_ok (h2 t (e ▸ ht)),
+      ⟨s, hm, h3, ?_, rfl, h5, ?_⟩, ST.plain_ok h7⟩
+    · rw [e]; exact ST.sameL_eq h6
+    · simp only [tparamsOf, hf]
+      rw [tysBeq_eq _ _ h4]; exact .refl _
+  · intro hQ t ht bs v h hI
+    have hk : okT dc.E (fun s ts => (s, ts) ∈ dc.data) (erase t) := by
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ht
+      exact okB_ok (c9 p hp)
+    have near : NearV (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) (stT dc.E (erase t)) v := by
+      have := r_near_type (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
+        (W := fun s ts => (s, ts) ∈ dc.data) hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
+        (fun c s θ ts hs hm h => by
+          simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
+        hQ hR hT (env := .Env [] bs) (by simpa only [env_types, QEquiv.resolveT_nil] using hk) h hI
+      simpa only [env_types, QEquiv.resolveT_nil] using this
+    cases htv : dc.tvars t
+    · rw [varST_of_not htv]; exact near
+    by_cases hf : ∃ ts u, t = .FunctionType ts u
+    · obtain ⟨ts, u, rfl⟩ := hf
+      simp only [Decls.varST, htv, ite_true]
+      exact hfn hQ ts u ht htv bs v h hI
+    rw [varST_of_noFn htv fun ts u e => hf ⟨ts, u, e⟩]
+    unfold argST
+    split
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      have r := r_cmp_type (D := dc.rules P O) (E := dc.E) (Te := SameTys O) hO hL hS
+        (sortsCmp_ok c1 c2) rfl hT (env := .Env [] bs)
+        (by simpa only [env_types, QEquiv.resolveT_nil] using hc.1) h
+      simp only [env_types, QEquiv.resolveT_nil] at r
+      have ty : (dc.rules P O).Typ t v := ⟨v, Equivalent.eqv_refl v, htyp t bs v htv h⟩
+      exact .of (.both r (.ty ty ty))
+    · exact near
+  · intro q hq
+    obtain ⟨T, hT, h⟩ := truthy_of (hqs q hq)
+    refine ⟨T, h, ?_⟩
+    have := infer_sound (table_sound (P := P) (dc := dc) (xs := []) (θ := []) hO (.refl _)) _ _ _ hT
+    rwa [show (vars.map Prod.fst).zip ((vars.map Prod.snd).map dc.varST) =
+        vars.map fun p => (p.1, dc.varST p.2) by
+      simp only [List.map_map, List.zip_map']; rfl]
 
 /-- The assumption of the solver on a program with quotients that the check accepts, from the laws
 that are declared and the discipline, asked of the classes of the function values of the input,
