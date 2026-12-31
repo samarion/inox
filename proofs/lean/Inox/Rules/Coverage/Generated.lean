@@ -416,6 +416,34 @@ theorem role_or_short {g n e : SmtTerm} (hleaf : orLeaves g = [g])
       · exact red_not_of_false hn (red_of_known hx')
     exact red_orTo_true hto (hu _ (by simp)) hxt hz
 
+/-- **A definition up to the reduction**, `(=> g (= x y))` whose sides reduce to the same term
+under the literals of the guard, as the `then` and `else` of a conditional (`role_then`,
+`role_else`) and the `last` of a chain (`role_last`) do. -/
+theorem role_reduces {g x y : SmtTerm} (hleaf : orLeaves g = [g])
+    (hg : __smtx_typeof g = .Bool) (he : __smtx_typeof (.eq x y) = .Bool)
+    (h : Guarded K g fun K' => GapUnknown K' [.eq x y] ∧ red K' x = red K' y) :
+    Role K (.imp g (.eq x y)) :=
+  .definitionRed hg he (Guarded.lits hleaf h)
+
+/-- **A short circuit up to the reduction**, `(=> g (=> (not n) m))` whose conclusion reduces to
+true under the literals of the negation of the next path, as those of conjunctions and
+disjunctions do (`role_and_short`, `role_or_short`). -/
+theorem role_short {g n m : SmtTerm} (hleaf : orLeaves g = [g])
+    (hg : __smtx_typeof g = .Bool) (hi : __smtx_typeof (.imp (.not n) m) = .Bool)
+    (hnt : __smtx_typeof (.not n) = .Bool) (hmt : __smtx_typeof m = .Bool)
+    (hmi : ∀ a q, m ≠ .imp a q)
+    (h : Guarded K g fun K' => red K' (.not n) = .Boolean false ∨
+      red (under K' (.not n)) m = .Boolean true) :
+    Role K (.imp g (.imp (.not n) m)) := by
+  refine .nested hg hi fun l hl hf0 => ?_
+  rw [hleaf, List.mem_singleton] at hl
+  rw [hl] at hf0 ⊢
+  have h' := h.resolve_left hf0
+  refine .holds hnt hmt hmi fun l' hl' hf => ?_
+  have hl'e : l' = .not n := by simpa [orLeaves] using hl'
+  rw [hl'e] at hf ⊢
+  exact h'.resolve_left hf
+
 end Roles
 
 /-! ## The clauses of the connectives, and their coverage -/
@@ -455,6 +483,19 @@ inductive GenClause (K : List (SmtTerm × Bool)) : SmtTerm → Prop
   | holdsTrue {g : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
       Guarded K g (fun K' => Inox.known K' (.Boolean true) ≠ some false) →
       GenClause K (.imp g (.Boolean true))
+  /-- a definition up to the reduction, of which `ifThen`, `ifElse` and `last` are cases with the
+  reasons spelled out -/
+  | reduces {g x y : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+      __smtx_typeof (.eq x y) = .Bool →
+      Guarded K g (fun K' => GapUnknown K' [.eq x y] ∧ red K' x = red K' y) →
+      GenClause K (.imp g (.eq x y))
+  /-- a short circuit up to the reduction, of which `andShort` and `orShort` are cases -/
+  | short {g n m : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+      __smtx_typeof (.imp (.not n) m) = .Bool → __smtx_typeof (.not n) = .Bool →
+      __smtx_typeof m = .Bool → (∀ a q, m ≠ .imp a q) →
+      Guarded K g (fun K' => red K' (.not n) = .Boolean false ∨
+        red (under K' (.not n)) m = .Boolean true) →
+      GenClause K (.imp g (.imp (.not n) m))
   /-- `and short-circuit` -/
   | andShort {g n e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.imp (.not n) (.not e)) = .Bool →
@@ -477,6 +518,8 @@ theorem GenClause.role {K : List (SmtTerm × Bool)} {φ : SmtTerm} : GenClause K
   | .last hl hg he h => role_last hl hg he h
   | .failure hl hg he h => role_failure hl hg he h
   | .holdsTrue hl hg h => role_holds_true hl hg h
+  | .reduces hl hg he h => role_reduces hl hg he h
+  | .short hl hg hi hn hm hmi h => role_short hl hg hi hn hm hmi h
   | .andShort hl hg hi hn he h => role_and_short hl hg hi hn he h
   | .orShort hl hg hi hn he hei h => role_or_short hl hg hi hn he hei h
 
