@@ -555,12 +555,15 @@ def typeOfC (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param)
       | _ =>
         Option.none)
     | (Expr.Lambda ps b) =>
-      (let ts := (subst_types sub (param_types ps))
-      (match (typeOfC P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
-      | (Option.some u) =>
-        (Option.some (Ty.FunctionType (erase_all ts) u))
-      | Option.none =>
-        Option.none))
+      (if _h : ((ctxVarsC ctx e) = true) ∧ ((declared_params ss (free_ctx e ctx ctx)) = true) then
+        (let ts := (subst_types sub (param_types ps))
+        (match (typeOfC P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
+        | (Option.some u) =>
+          (Option.some (Ty.FunctionType (erase_all ts) u))
+        | Option.none =>
+          Option.none))
+      else
+        Option.none)
     | (Expr.Application f args) =>
       (match (typeOfC P gt sub ctx f) with
       | (Option.some (Ty.FunctionType ts u)) =>

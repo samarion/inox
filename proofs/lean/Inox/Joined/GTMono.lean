@@ -746,6 +746,21 @@ theorem tcE_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : I
     · cases h
   | .Lambda ps b, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
+    split at h
+    case isFalse => cases h
+    rename_i hd
+    simp only [Bool.and_eq_true] at hd
+    have hv : ctxVars Γ' (.Lambda ps b) = true := ctxVars_mono hC hd.1
+    have hd' : declared_params ss (freeTc (.Lambda ps b) Γ' Γ') = true := by
+      refine declared_freeTc_self.2 fun x T' hx hf => ?_
+      simp only [ctxVars, List.all_eq_true] at hd
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 (hd.1 x (fvE_sound _ hf))
+      obtain ⟨T'', hT'', he, -⟩ := hC x T hT
+      rw [hx] at hT''
+      cases hT''
+      rw [he]
+      exact declared_freeTc_self.1 hd.2 x T hT hf
+    rw [ite_eq_left (by simp [hv, hd'])]
     rw [hσ.all]
     rcases hx : tcE cs ss GT σ ((param_ids ps).zip (erase_all ((param_types ps).map
       (esubst fun x => σ.lookup x))) ++ Γ) b with _ | X

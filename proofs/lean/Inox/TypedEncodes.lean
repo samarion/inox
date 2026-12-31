@@ -1451,7 +1451,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       have hpk : (param_types ps).all K.paramOk = true := by
         simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg; exact hg.1
       have hnb : noBagPs N ps = true := noBagPs_of_any (by

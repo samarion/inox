@@ -165,21 +165,14 @@ def genericAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   let GT := sigTable R e
   (tcE R.ctors R.sorts GT [] Γ e).isSome && lamsDeclB R.ctors R.sorts GT 1000 Γ e
 
-/-- The fields of the constructors and the results of the functions of the input are of declared
-types. -/
-def declsB (R : InputRead) : Bool :=
-  (R.ctors.all fun | .Constructor _ _ fl => declared_params R.sorts fl) &&
-    R.funs.all fun | .FunDef _ _ _ _ r _ => declared_type R.sorts r
-
-/-- The bodies of the functions of the input that have lambdas type check generically, the results
+/-- The bodies of the functions of the input that have lambdas type check generically, and the results
 of its functions and the fields of its constructors mention only their own type parameters and
-uninterpreted sorts, and are of declared types. What the bodies of lambdas with lambdas in them call and select mentions no
+uninterpreted sorts. The results may be propositions. What the bodies of lambdas with lambdas in them call and select mentions no
 uninterpreted sorts either. -/
 def genericB (R : InputRead) : Bool :=
   closedTC R.program && (R.funs.all fun
     | .FunDef _ _ ids pts _ body => (!hasLam 1000 body ||
-      (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed 1000 body))) &&
-    declsB R
+      (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed 1000 body)))
 
 theorem sigTable_ok {R : InputRead} {S : USig}
     (hS : R.SigAgree S) (e : Expr) :
@@ -305,18 +298,16 @@ uninterpreted functions that the input declares, where its interpretations decla
 theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) (hI : InterpsWf R.program) :
     (∃ S, R.SigAgree S ∧ GenericWith R.program S) ∧
       closedTC R.program = true := by
-  obtain ⟨S, h1, h2, h4⟩ := hS
+  obtain ⟨S, h1, h2, -⟩ := hS
   have hsig : ∀ f, (R.unintTys.any (·.1 == f) && sigFits R.declSig f) = true → sigFits S f = true := by
     intro f hf
     rw [Bool.and_eq_true] at hf
     simpa only [sigFits, h2 f hf.1] using hf.2
   replace h2 := InputRead.SigAgree.of_eq h2
-  rw [genericB, Bool.and_eq_true, Bool.and_eq_true] at h
-  obtain ⟨⟨hc, h⟩, hd⟩ := h
+  rw [genericB, Bool.and_eq_true] at h
+  obtain ⟨hc, h⟩ := h
   refine ⟨?_, hc⟩
-  simp only [declsB, Bool.and_eq_true, List.all_eq_true] at hd
-  refine ⟨S, h2, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_,
-    fun c s fl hm => hd.1 _ hm, fun nm tparams ids pts r body hm => hd.2 _ hm, h4⟩
+  refine ⟨S, h2, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_⟩
   · obtain ⟨GT, σ, Γ, Δ, ps, b, hlam⟩ := hx
     have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
     simp only [hasLam_of_lamIn hlam, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
