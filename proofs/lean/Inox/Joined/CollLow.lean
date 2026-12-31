@@ -746,13 +746,13 @@ mutual
 value: function values by codes that give those of one class one code, first-order values by their
 normal form. -/
 theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T)) :
+    (hfo : ∀ T, fo T = true → FoTy P (erase T) ∧ FoKeys P (erase T)) :
     ∀ (U T' : Ty) {r r0 : Value}, resTyOk D M τ τs ds fo U T' = true →
       OfTy (pCs P) (pSs P) U r0 → CSame O P (erase U) r r0 →
       lowerD (pCs P) (pSs P) cd K τ τs M U r = lowerD (pCs P) (pSs P) cd K τ τs M U r0
   | .SetType E, T', r, r0, h, _, hc | .MapType A B, T', r, r0, h, _, hc => by
     simp only [resTyOk, Bool.and_eq_true] at h
-    simp only [lowerD, csame_fo (hfo _ h.2) hc]
+    simp only [lowerD, csame_fo (hfo _ h.2).1 (hfo _ h.2).2 hc]
   | .TupleType Ts, T', r, r0, h, hr, hc => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     simp only [erase] at hc
@@ -771,7 +771,7 @@ theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M 
     simp only [resTyOk, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     swap
-    · simp only [lowerD, csame_fo (hfo _ h.2) hc]
+    · simp only [lowerD, csame_fo (hfo _ h.2).1 (hfo _ h.2).2 hc]
     have hN := noColl_fieldTy hM hr h
     simp only [lowerD, lowC, richIn_field hM h, Bool.false_eq_true, ite_false]
     rw [unCanon_eq hN (valTy_fieldTy hM hr h),
@@ -784,13 +784,14 @@ theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M 
   | .CharType, _, r, r0, _, _, hc | .UnitType, _, r, r0, _, _, hc
   | .FPType _ _, _, r, r0, _, _, hc | .RoundingModeType, _, r, r0, _, _, hc
   | .BVType _ _, _, r, r0, _, _, hc | .TypeParameter _, _, r, r0, _, _, hc => by
-    simp only [lowerD, csame_fo (by simp [FoTy, erase, foTy]) hc]
+    simp only [lowerD, csame_fo (by simp [FoTy, erase, foTy])
+      (FoKeysB.keys (by simp [FoKeysB, foKeys, keyCTy, erase])) hc]
   | .BagType _, T', r, r0, h, _, _ | .PropType, T', r, r0, h, _, _
   | .SigmaType _ _, T', r, r0, h, _, _ => by
     simp [resTyOk, isConvTy] at h
 /-- `resTy_csame` position by position. -/
 theorem resTys_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T)) :
+    (hfo : ∀ T, fo T = true → FoTy P (erase T) ∧ FoKeys P (erase T)) :
     ∀ (Us Ts' : List Ty) {rs rs0 : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
       List.Forall₂ (fun v T => OfTy (pCs P) (pSs P) T v) rs0 Us →
       RelTs (CSame O P) (erase_all Us) rs rs0 →
@@ -824,7 +825,7 @@ theorem lowerR_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : V
 /-- Results of one class of a type that `resOk` accepts are lowered to one value, where those of the
 types of `Insts.low` have lowerings of one normal form. -/
 theorem resOk_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T))
+    (hfo : ∀ T, fo T = true → FoTy P (erase T) ∧ FoKeys P (erase T))
     (hL : ∀ {U k r r0}, ds.lowOf U = some k → OfTy (pCs P) (pSs P) U r0 → CSame O P (erase U) r r0 →
       canonD (lowA (pCs P) (pSs P) cd K τ τs M U r) = canonD (lowA (pCs P) (pSs P) cd K τ τs M U r0))
     {U T' : Ty}

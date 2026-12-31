@@ -166,19 +166,19 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
          rw [(Inox.Equivalent.eqv_iff _ _).1 he])
 
 /-- Values of one class at a first-order type have the same normal form. -/
-theorem sameW_fo {Ws : Oracle → Prop} (hm : Ws O) {A : Ask} {T : Ty} (hT : FoTy P T)
+theorem sameW_fo {Ws : Oracle → Prop} (hm : Ws O) {A : Ask} {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T)
     {a b : Value} (h : SameW Ws A P T a b) : canonD a = canonD b := by
   induction h with
   | step h =>
     obtain ⟨h1, h2, h | h⟩ := h
     · obtain ⟨l, h, -⟩ := h.trq hm
-      exact tr_fo h hT
+      exact tr_fo h hT hTk
     · exact ev_fo _ T _ _ (Nat.lt_succ_self _) hT (tcv_valTy h1.1) (tcv_valTy h2.1) h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
-theorem csame_fo {T : Ty} (hT : FoTy P T) {a b : Value} (h : CSame O P T a b) :
-    canonD a = canonD b := sameW_fo world_self hT h
+theorem csame_fo {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) {a b : Value} (h : CSame O P T a b) :
+    canonD a = canonD b := sameW_fo world_self hT hTk h
 
 /-! ## The types -/
 
@@ -653,7 +653,7 @@ theorem trq_sameRes {T : Ty} {b c : Value} (h : SameRes O P T b c) : ∀ {a : Va
   intro T b c hs hbc a h
   have ⟨_, hb, hc⟩ := hbc.vals
   cases hbc.out with
-  | fo hT hk he => exact .perm hT hk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans he)
+  | fo hT hk he => exact .perm hT hk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT hk).trans he)
   | tuple hh =>
     obtain ⟨_, _, rfl, e, t⟩ := tr_tuple_cases h
     cases e
@@ -726,7 +726,7 @@ theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) {a b : Value} (h : TCV O P T
   rintro T a b ⟨hT, ha, hb, h, h'⟩
   refine ⟨⟨hT, ha, hb⟩, ?_⟩
   cases hT.out with
-  | fo hT hk => exact .fo hT hk (tr_fo h hT)
+  | fo hT hk => exact .fo hT hk (tr_fo h hT hk)
   | @tuple Ts hTs =>
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
     obtain ⟨_, _, e1, e2, hl'⟩ := tr_tuple_cases h'
@@ -775,7 +775,7 @@ theorem sameRes_of_csame (off : ¬ByResults.on) {T : Ty} (hT : ResultTy P T) {a 
   rintro T a b ⟨hT, hc⟩
   refine ⟨⟨hT, (csame_self hc).1.1, (csame_self hc).2.1⟩, ?_⟩
   cases hT.out with
-  | fo hT hk => exact .fo hT hk (csame_fo hT hc)
+  | fo hT hk => exact .fo hT hk (csame_fo hT hk hc)
   | tuple hTs =>
     obtain ⟨xs, ys, rfl, rfl, h⟩ := csame_tuple_inv hc
     exact .tuple (relTs_map (fun T hT _ _ h => ⟨hTs T hT, h⟩) h)
@@ -977,7 +977,7 @@ theorem ext_of_csame {T : Ty} (hT : ExtIn O P T) : ∀ {a b : Value}, CSame O P 
   induction hT with
   | fo hT hk =>
     intro a b hc
-    exact (ext_fo hO hEC hT hk (csame_self hc).1.1 (csame_self hc).2.1).2 (csame_fo hT hc)
+    exact (ext_fo hO hEC hT hk (csame_self hc).1.1 (csame_self hc).2.1).2 (csame_fo hT hk hc)
   | tuple _ ih =>
     intro a b hc
     obtain ⟨xs, ys, rfl, rfl, h⟩ := csame_tuple_inv hc
