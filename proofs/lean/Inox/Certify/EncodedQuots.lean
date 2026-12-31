@@ -84,11 +84,6 @@ def encodedDecls0 (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
     detq := true
     eqv := R.takesFns }
 
-/-- The check of a lambda of an encoded input that the query names by a code: that of the program accepts it at
-the declarations `encodedDecls` (`Inox.Joined.codedLamB`). -/
-def encodedLams (L : Inox.BagInput.BagLink) : LamCheck := fun R =>
-  codedLamB (encodedDecls L.N L.inv L.eq R) R.program
-
 /-- `encodedDecls0`, with the types of the bodies of the functions of the input that check, at the types of
 the elements of its bags (`Decls.bodySigs`): the functions that the input defines on bags are typed by their
 bodies, as the fundamental theorem relates their results on related arguments. -/
@@ -96,6 +91,11 @@ def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
   let d := encodedDecls0 N inv eq R
   let cs := bodyCands d.E (bagElems N R) (funs R.program)
   { d with sigs := d.sigs ++ d.bodySigs R.program (cs.length + 1) cs }
+
+/-- The check of a lambda of an encoded input that the query names by a code: that of the program accepts it at
+the declarations `encodedDecls` (`Inox.Joined.codedLamB`). -/
+def encodedLams (L : Inox.BagInput.BagLink) : LamCheck := fun R =>
+  codedLamB (encodedDecls L.N L.inv L.eq R) R.program
 
 /-- The functions `fs` and those that their bodies call, within `n` rounds: the invariants of sorts are checked
 with the functions that they call. -/

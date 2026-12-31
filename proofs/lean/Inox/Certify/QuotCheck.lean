@@ -894,12 +894,6 @@ theorem adtsCmpT_interps : Inox.Quotient.adtsCmpT ({ R with interps := is } : In
     Inox.Quotient.adtsCmpT R.program :=
   funext (adtsCmpT_congr (by unfold Inox.Quotient.cmpSorts; rw [cmpDecls_interps]))
 
-theorem urefsQuotCheck_interps : urefsQuotCheck { R with interps := is } L = urefsQuotCheck R L := rfl
-
-theorem urefsDispCheck_interps : urefsDispCheck { R with interps := is } L = urefsDispCheck R L := by
-  unfold urefsDispCheck
-  rw [clsDisp_interps]
-
 section
 variable {fs fs' : List FunDef} {cs : List Constructor} {ss : List ADTSort} {i i' : List Interpretation}
   {b b' : FunctionEquality} {T T' : FunctionTypes}
@@ -976,14 +970,19 @@ theorem capsClsB_interps : capsClsB { R with interps := is } L es = capsClsB R L
   simp only [capsClsB, h4, capCollQ_interps]
   rfl
 
+theorem urefsQuotCheck_interps : urefsQuotCheck { R with interps := is } L = urefsQuotCheck R L := rfl
+
+theorem urefsDispCheck_interps : urefsDispCheck { R with interps := is } L = urefsDispCheck R L := by
+  unfold urefsDispCheck
+  rw [clsDisp_interps]
+  rfl
+
 theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
   unfold quotTypesCheck cmpSortsB cmpSorts dispatchTys flatAll
   simp only [flatInst_interps, invsFlat_interps, cmpDecls_interps, varInst_interps, plainInst_interps, plainInsts_interps,
     quotInsts_interps, typedInsts_interps, clsCodes_interps, clsDisp_interps, adtsCmpT_interps, InputRead.uintSig_interps,
-    urefsQuotCheck_interps, urefsDispCheck_interps]
-
-    capsClsB_interps]
+    capsClsB_interps, urefsQuotCheck_interps, urefsDispCheck_interps]
   rfl
 
 theorem invInstOk_interps : invInstOk { R with interps := is } r L es = invInstOk R r L es := by
@@ -1022,7 +1021,7 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
 theorem capSyn_interps : capSyn { R with interps := is } r L es = capSyn R r L es := by
   have h : fieldKind { R with interps := is } L = fieldKind R L := rfl
   funext u
-  induction u using capSyn.induct R r L es <;> simp only [capSyn, ctx_interps, h, *]
+  induction u using capSyn.induct R r L es <;> simp only [capSyn, ctx_interps, *]
 
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
     quotCapB { R with interps := is } r L es Δ n k T u = quotCapB R r L es Δ n k T u
