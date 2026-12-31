@@ -1658,7 +1658,14 @@ ones, and characters to the unsigned bit-vectors of 16 bits of their codes. -/
 def lowKeyTy : Ty → Ty
   | .BVType _ w => .BVType false w
   | .CharType => .BVType false 16
+  | .RoundingModeType => .BVType false 3
   | T => T
+
+/-- The values that the keys of a type of keys of tables are lowered to: all those of the lowered type
+of keys, but for rounding modes, whose codes are 5 of the 8 bit-vectors of 3 bits. -/
+def lowTagKeys : Ty → List Value
+  | .RoundingModeType => [0, 1, 2, 3, 4].map (Value.BVV false 3)
+  | T => tagKeys (lowKeyTy T)
 
 /-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
 there is one: of `qArg`, and either without maps over Booleans or bit-vectors (`qArgF`) or, where
