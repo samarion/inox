@@ -85,7 +85,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 1. Collect the eighth batch on `eighth-batch` and build it once: extensional equality of datatypes that come back to themselves through
    functions, with one more certificate (`extensional-total-functions-in-a-stream` 1), and uninterpreted functions next to quotients. Measure both sets.
    Then the ninth batch on `ninth-batch`: function values that differ at the arguments of witnesses, for any body of the lambdas (merged, not
-   compiled as a whole), lambdas that capture values, and the bag inputs whose lets are encoded.
+   compiled as a whole), invariants next to quotients (merged), representations of calls that may fail (merged), lambdas that capture
+   values, and the bag inputs whose lets are encoded.
 2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
@@ -159,6 +160,9 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 10:05.** `ninth-batch` also holds invariants of sorts next to quotients, under one more assumption for invariants that read
+  representations: they don't tell the members of a class apart (`InvsRead`). Both checkers read which calls can't fail where a
+  representation is defined twice.
 - **December 31, 09:25.** `ninth-batch` starts from `eighth-batch` with the witnesses at which function values differ, for any body of the
   lambdas. The checker then also reads a certificate with templates added for the functions that have none (`certificatesOf`), so the
   main theorems ask what they assume of bags (`BagInterpsPure`) and of types of closures for each certificate read. Not compiled yet.
