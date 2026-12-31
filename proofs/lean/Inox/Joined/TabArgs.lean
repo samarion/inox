@@ -189,9 +189,10 @@ of the keys. -/
 theorem mem_lowKeyTy_of_lowTagKeys {A : Ty} {κ : Value} (h : κ ∈ lowTagKeys A) :
     κ ∈ tagKeys (lowKeyTy A) := by
   cases A <;> try exact h
-  have e : tagKeys (lowKeyTy .RoundingModeType) =
-      lowTagKeys .RoundingModeType ++ [5, 6, 7].map (Value.BVV false 3) := rfl
-  rw [e]; exact List.mem_append_left _ h
+  · exact Inox.Lowered.mem_tagKeys_fp.mpr (.inl h)
+  · have e : tagKeys (lowKeyTy .RoundingModeType) =
+        lowTagKeys .RoundingModeType ++ [5, 6, 7].map (Value.BVV false 3) := rfl
+    rw [e]; exact List.mem_append_left _ h
 
 section
 variable [Inox.Bridge.FunTyping]
@@ -281,12 +282,21 @@ theorem valK_tab {S : List Id} {I : Insts} {τ : List (Id × Id)} {ds : Insts} {
     obtain ⟨m, rfl⟩ : ∃ m, κ = .RoundingModeV m := by
       rcases hκ with rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
     exact ⟨.BVV false 3 (rmCode m), fun CT => by simp only [valK]; exact ⟨m, rfl, rfl⟩⟩
+  | .FPType e s, hf, _ => by
+    have hes : 1 ≤ e ∧ 2 ≤ s := by simpa [erase, finTag] using hf
+    refine ⟨by simp [Inox.Lowered.tabAt, tabAtB, erase, finTag, valK, LK.isTab, hes.1, hes.2],
+      fun κ hκ => ?_⟩
+    simp only [erase, tagKeys, KeyCount.fpKeys, List.mem_map] at hκ
+    obtain ⟨x, hx, rfl⟩ := hκ
+    obtain ⟨h0, h1, hc⟩ := (KeyCount.mem_fpBits hes.1 hes.2).mp hx
+    exact ⟨.BVV false (e + s) x, fun CT => by
+      simp only [valK]; exact ⟨x, rfl, rfl, ⟨h0, by rwa [← pow2_eq (by omega)]⟩, hc⟩⟩
   | .RefinementType _ T _, hf, hA => by
     simp only [erase_refinement] at hf ⊢
     simp only [argL] at hA
     simpa only [valK] using valK_tab (K := K) (C := C) hf hA
   | .IntegerType, hf, _ | .UnitType, hf, _ | .RealType, hf, _ | .StringType, hf, _
-  | .FPType _ _, hf, _ | .TypeParameter _, hf, _ | .TupleType _, hf, _
+  | .TypeParameter _, hf, _ | .TupleType _, hf, _
   | .SetType _, hf, _ | .MapType _ _, hf, _ | .ADTType _ _, hf, _ | .BagType _, hf, _
   | .FunctionType _ _, hf, _ | .PropType, hf, _ | .PiType _ _, hf, _ | .SigmaType _ _, hf, _ => by
     simp [erase, finTag] at hf
@@ -298,12 +308,12 @@ theorem tabKeys_valK {τ : List (Id × Id)} {ds : Insts} : ∀ {A : Ty}, finTag 
     (valK τ ds A).tabKeys = lowTagKeys (erase A)
   | .BooleanType, _ => rfl
   | .BVType sg w, _ => by cases sg <;> rfl
-  | .CharType, _ | .RoundingModeType, _ => rfl
+  | .CharType, _ | .RoundingModeType, _ | .FPType _ _, _ => rfl
   | .RefinementType _ T _, hf => by
     simp only [erase_refinement] at hf ⊢
     simpa only [valK] using tabKeys_valK hf
   | .IntegerType, hf | .UnitType, hf | .RealType, hf | .StringType, hf
-  | .FPType _ _, hf | .TypeParameter _, hf | .TupleType _, hf
+  | .TypeParameter _, hf | .TupleType _, hf
   | .SetType _, hf | .MapType _ _, hf | .ADTType _ _, hf | .BagType _, hf
   | .FunctionType _ _, hf | .PropType, hf | .PiType _ _, hf | .SigmaType _ _, hf => by
     simp [erase, finTag] at hf
@@ -318,12 +328,15 @@ theorem tabAtB_valK {S : List Id} {I : Insts} {τ : List (Id × Id)} {ds : Insts
     simp only [argL, decide_eq_true_eq] at hA
     cases sg <;> simp [tabAtB, erase, finTag, valK, LK.isTab, hA]
   | .CharType, _, _ | .RoundingModeType, _, _ => by simp [tabAtB, erase, finTag, valK, LK.isTab]
+  | .FPType e s, hf, _ => by
+    have hes : 1 ≤ e ∧ 2 ≤ s := by simpa [erase, finTag] using hf
+    simp [tabAtB, erase, finTag, valK, LK.isTab, hes.1, hes.2]
   | .RefinementType _ T _, hf, hA => by
     simp only [erase_refinement] at hf ⊢
     simp only [argL] at hA
     simpa only [valK] using tabAtB_valK hf hA
   | .IntegerType, hf, _ | .UnitType, hf, _ | .RealType, hf, _ | .StringType, hf, _
-  | .FPType _ _, hf, _ | .TypeParameter _, hf, _ | .TupleType _, hf, _
+  | .TypeParameter _, hf, _ | .TupleType _, hf, _
   | .SetType _, hf, _ | .MapType _ _, hf, _ | .ADTType _ _, hf, _ | .BagType _, hf, _
   | .FunctionType _ _, hf, _ | .PropType, hf, _ | .PiType _ _, hf, _ | .SigmaType _ _, hf, _ => by
     simp [erase, finTag] at hf

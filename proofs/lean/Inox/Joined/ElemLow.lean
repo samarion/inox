@@ -992,8 +992,8 @@ theorem tabK_spec {A B : Ty} {e : LK} (h : tabK τ ds A B = some e) :
   split at h <;> cases h
   next hk hw hc => exact ⟨_, _, hk, hw, hc, rfl⟩
 
-/-- A kind of keys of `ekOf` that has tables is that of the Booleans, of bit-vectors, of characters
-or of rounding modes, whose tables are over values of the lowered type: the values of the lowered type
+/-- A kind of keys of `ekOf` that has tables is that of the Booleans, of bit-vectors, of characters,
+of rounding modes or of floating-point numbers, whose tables are over values of the lowered type: the values of the lowered type
 are the keys of the tables and those that no key is lowered to (`LK.tabExtra`). -/
 theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab = true →
     finTag (lowTy τs M A) = true ∧ ∀ a, a ∈ tagKeys (lowTy τs M A) ↔ a ∈ k.tabKeys ∨ a ∈ k.tabExtra
@@ -1011,10 +1011,10 @@ theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab 
     exact ⟨rfl, fun a => by rw [e, List.mem_append]⟩
   | .IntegerType, _, h, ht | .RealType, _, h, ht | .StringType, _, h, ht
   | .UnitType, _, h, ht => by cases h; simp [LK.isTab] at ht
-  | .FPType _ _, _, h, ht => by
+  | .FPType e s, _, h, ht => by
     simp only [ekOf] at h
     split at h <;> cases h
-    simp [LK.isTab] at ht
+    exact ⟨rfl, fun a => Inox.Lowered.mem_tagKeys_fp⟩
   | .TypeParameter _, _, h, ht => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
   | .ADTType s Us, _, h, ht => by

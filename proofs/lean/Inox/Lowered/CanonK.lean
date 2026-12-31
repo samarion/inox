@@ -900,19 +900,28 @@ theorem eqC2_lowKey (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' 
     (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK}
     (hk : elK E k = true) {a' b' : Value} (h1 : LowKey K C CT k a') (h2 : LowKey K C CT k b') :
     EqC2 O P a' b' := by
-  have hx : ∀ {c'}, c' ∈ k.tabExtra → k = .rm ∧ ∃ i, c' = .BVV false 3 i := fun h => by
-    cases k <;> simp [LK.tabExtra] at h
-    rcases h with rfl | rfl | rfl <;> exact ⟨rfl, _, rfl⟩
+  have hx : ∀ {c'}, c' ∈ k.tabExtra → ∃ w i, c' = .BVV false w i := fun h => by
+    cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at h <;>
+      obtain ⟨i, -, rfl⟩ := h <;> exact ⟨_, i, rfl⟩
+  have hv : ∀ {c c' d'}, d' ∈ k.tabExtra → VK K C k c c' CT → ∃ w i, c' = .BVV false w i :=
+    fun hm h => by
+      cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at hm
+      · simp only [VK] at h
+        obtain ⟨x, -, rfl, -⟩ := h
+        exact ⟨_, _, rfl⟩
+      · simp only [VK] at h
+        obtain ⟨m, -, rfl⟩ := h
+        exact ⟨_, _, rfl⟩
   rcases h1 with ⟨a, h1⟩ | h1 <;> rcases h2 with ⟨b, h2⟩ | h2
   · exact eqC2_low hO hK hE hne hP hk h1 h2
-  · obtain ⟨rfl, j, rfl⟩ := hx h2
-    obtain ⟨m, rfl, rfl⟩ : ∃ m, a = .RoundingModeV m ∧ a' = .BVV false 3 (rmCode m) := h1
+  · obtain ⟨_, _, rfl⟩ := hv h2 h1
+    obtain ⟨_, _, rfl⟩ := hx h2
     exact eqC2_bvv hO
-  · obtain ⟨rfl, i, rfl⟩ := hx h1
-    obtain ⟨m, rfl, rfl⟩ : ∃ m, b = .RoundingModeV m ∧ b' = .BVV false 3 (rmCode m) := h2
+  · obtain ⟨_, _, rfl⟩ := hv h1 h2
+    obtain ⟨_, _, rfl⟩ := hx h1
     exact eqC2_bvv hO
-  · obtain ⟨-, i, rfl⟩ := hx h1
-    obtain ⟨-, j, rfl⟩ := hx h2
+  · obtain ⟨_, _, rfl⟩ := hx h1
+    obtain ⟨_, _, rfl⟩ := hx h2
     exact eqC2_bvv hO
 
 theorem rels_foV {R : LK → Value → Value → Prop}

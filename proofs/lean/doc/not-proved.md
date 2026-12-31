@@ -395,6 +395,30 @@ refuse tables by a check, which no certificate accepted before loses, since `ekO
 The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
 over finite keys.
 
+Tables are kept for the key types whose values the semantics counts exactly and that Logos reads as
+bit-vectors: the Booleans, the bit-vectors, the characters (16-bit codes), the rounding modes (3-bit
+codes, `rmCode`) and the floating-point numbers of a format with `1 ≤ e` and `2 ≤ s` (their `e + s`
+bits, `KeyCount.fpKeys`). `finTag` and `tagKeys` (`Inox/NormalFormK.lean`) give these types and their
+values, and `LK.isTab` and `LK.tabKeys` (`Inox/Lowered/Kinds.lean`) the kinds and the values their
+keys are lowered to. Where the lowered sort has more values than the key type, a table is partial:
+it covers the values that keys are lowered to, and the lowered map may also store the other values
+of the sort (`LK.tabExtra`: the codes 5 to 7 for rounding modes, and the NaN patterns other than the
+canonical one, `fpTabBits`), which no lookup of the map reads (`TabRel`, its third clause). No filler
+of these values can be chosen instead, since lowered maps come from the stores and constants of the
+query itself. The tables of the arguments of dispatchers are read at the lowered keys only
+(`lowTagKeys`, `canonA`, `Inox/Joined/TabArgs.lean`).
+
+Known gap: equality of maps over finite keys is not lowered. An equality of maps is lowered only
+where their key type is `countless` (`EqK`, `clK`), so two maps over Booleans, bit-vectors,
+characters, rounding modes or floating-point numbers can't be compared in a query. For the key
+types whose lowered sort has extra values (rounding modes and floating-point numbers) this would
+also be unsound as it stands: two maps equal in Inox may differ in Logos at the extra values, so
+lowering it needs an equality of Logos that compares the lowered maps at the lowered keys only.
+
+Maps over the unit type are not tables either: that needs Logos to accept the empty tuple in
+signatures, a single sort for the unit (`Unit!0` and the empty tuple are both read as it today) and
+keys of finite datatypes on the SMT side. None of these follows from the tables above.
+
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
@@ -440,7 +464,9 @@ erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`)
 program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type, the rounding
 modes, the characters, the bit-vectors of a width or the tuples of these, dependent pairs
 included, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`; a
-tuple counts the product of its components): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
+tuple counts the product of its components). Floating-point numbers are counted too, but a value
+of a floating-point shape may carry any bits (`inRange`), so their maps stay refused (`finTy` asks
+`KeyCount.bitKey`): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
 comparison of such maps is `mapEqC` (`Inox/Quotient/MapCount.lean`): the defaults are compared
 unless the classes of the keys of both maps, counted by `countB`, reach the number of keys of the
 type, and the entries are compared at every key. It is an equivalence on maps of keys and values

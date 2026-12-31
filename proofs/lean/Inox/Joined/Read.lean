@@ -1654,17 +1654,21 @@ def tabKeyOf : Ty → Option Ty
   | _ => none
 
 /-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
-ones, and characters to the unsigned bit-vectors of 16 bits of their codes. -/
+ones, characters to the unsigned bit-vectors of 16 bits of their codes, rounding modes to those of 3
+bits, and floating-point numbers to those of their bits. -/
 def lowKeyTy : Ty → Ty
   | .BVType _ w => .BVType false w
   | .CharType => .BVType false 16
   | .RoundingModeType => .BVType false 3
+  | .FPType e s => .BVType false (e + s)
   | T => T
 
 /-- The values that the keys of a type of keys of tables are lowered to: all those of the lowered type
-of keys, but for rounding modes, whose codes are 5 of the 8 bit-vectors of 3 bits. -/
+of keys, but for rounding modes, whose codes are 5 of the 8 bit-vectors of 3 bits, and for
+floating-point numbers, whose bits are the canonical patterns of their format. -/
 def lowTagKeys : Ty → List Value
   | .RoundingModeType => [0, 1, 2, 3, 4].map (Value.BVV false 3)
+  | .FPType e s => (fpTabBits e s true).map (Value.BVV false (e + s))
   | T => tagKeys (lowKeyTy T)
 
 /-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
