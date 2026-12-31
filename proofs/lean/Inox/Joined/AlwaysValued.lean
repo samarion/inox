@@ -1838,7 +1838,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
           · cases hT
           next Ts' U' As' hU hA' =>
           cases hA'
-          obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hU
+          obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp (ite_none_some hU)
           cases he
           split at hT
           rotate_left
@@ -3480,7 +3480,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           · cases hT
           next Ts' U' As' hU hA' =>
           cases hA'
-          obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hU
+          obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp (ite_none_some hU)
           cases he
           split at hT
           rotate_left
