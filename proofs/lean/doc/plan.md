@@ -86,7 +86,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
    functions, with one more certificate (`extensional-total-functions-in-a-stream` 1), and uninterpreted functions next to quotients. Measure both sets.
 2. State the premises of the recursive `Enables` and of `Holds`, which have no chain of earlier steps. Those of `Unreachable` and
    `Congruence` are stated and proved sufficient (see below).
-3. Remove the hypothesis that interpretations of uninterpreted functions have no quantifiers (`InterpsPure`).
+3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
+   values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Take up the two paused pieces, or drop them, once it is settled who works on them.
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
