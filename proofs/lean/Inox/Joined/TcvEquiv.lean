@@ -156,7 +156,9 @@ theorem findInst_norm (g : Id) (tps : List Ty) : findInst (instL (GT.map tupInst
       simp only [instL, List.map_cons, tupInst, List.find?_cons] at ih ⊢
     · split <;> simp_all
     · split <;> simp_all
-    · simpa using ih
+    · have e : ∀ a b c, (Callee.Assumption a b c == Callee.DefinedFun g) = false := fun _ _ _ => by simp
+      simp only [e, Bool.false_and]
+      exact ih
 
 theorem findInterp_norm (f : Id) (tps : List Ty) :
     findInterp (instL (GT.map tupInst)) f tps = findInterp GT f tps := by
@@ -168,7 +170,9 @@ theorem findInterp_norm (f : Id) (tps : List Ty) :
       simp only [instL, List.map_cons, tupInst, List.find?_cons] at ih ⊢
     · split <;> simp_all
     · split <;> simp_all
-    · simpa using ih
+    · have e : ∀ a b c, (Callee.Assumption a b c == Callee.UninterpretedFun f) = false := fun _ _ _ => by simp
+      simp only [e, Bool.false_and]
+      exact ih
 
 theorem assumedAt_norm (σ Γ : List (Id × Ty)) (p : Expr) :
     assumedAt (instL (GT.map tupInst)) σ Γ p = assumedAt GT σ Γ p := by

@@ -33,12 +33,19 @@ variable (A : Ask) (O : Oracle) (P : Program) (GT : List (Callee × List Ty × L
 /-- The erasure of the type `T`, with the type parameters of `σ` replaced by their types. -/
 abbrev etype (T : Ty) : Ty := erase (esubst (fun y => σ.lookup y) T)
 
+/-- The evaluation of `e` with the type bindings `tys` comes to no lambda, or to those whose closures are of
+`A`. -/
+def LamsFit (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+    (tys : List TypeBinding) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
+  (∀ Δ ps b, ¬LamIn P GT σ Γ e Δ ps b) ∨
+    (LamsOk A P GT σ Γ e ∧ ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ tys))
+
 mutual
 /-- `e` is a Boolean expression that type checks, or a proposition whose parts are of `PropOk`. -/
 inductive OperOk : List (Id × Ty) → List Binding → Expr → Prop
   | bool {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} {U : Ty}
       (ht : tcE (pCs P) (pSs P) GT σ Γ e = some U) (hU : erase U = .BooleanType)
-      (hl : LamsOk A P GT σ Γ e) (hb : CtxBound Γ vs e) : OperOk Γ vs e
+      (hl : LamsFit A P GT σ tys Γ e) (hb : CtxBound Γ vs e) : OperOk Γ vs e
   | prop {Γ : List (Id × Ty)} {vs : List Binding} {p : Expr} (h : PropOk Γ (cvars tys vs p) p) : OperOk Γ vs p
 
 /-- The parts of the proposition `p`, in the environment that it captures. -/

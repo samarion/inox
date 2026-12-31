@@ -148,7 +148,7 @@ theorem ends_apply_aux (hO : O.Sound) (hq : AnsTo P qs qt) (hW : Ws (O.withAnswe
     rename_i hn
     split at hw
     · rename_i bs' hbs'
-      obtain ⟨bs, hbs⟩ := bind_all_of_len' (ids := param_ids _) (vs := xs)
+      obtain ⟨bs, hbs⟩ := Inox.Closures.bind_all_of_len' (ids := param_ids _) (vs := xs)
         (by rw [bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
       rw [hbs] at hst
       obtain ⟨bs2, hbs2, hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
@@ -218,7 +218,7 @@ theorem ends_call (hl : LeafOk Ws P l) (hpred : 0 < n → TvEnds Ws O qs qt P l 
         · rename_i bs' hbs'
           obtain ⟨_, _, _, _, _, _, hl', hlen, -, hok⟩ := hGT.fns.fn hmem hq1
           cases hfd.symm.trans hl'
-          obtain ⟨bs, hbs⟩ := bind_all_of_len' (ids := params) (vs := xs)
+          obtain ⟨bs, hbs⟩ := Inox.Closures.bind_all_of_len' (ids := params) (vs := xs)
             (by rw [bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
           rw [hbs] at hst
           dsimp only at hst
@@ -288,7 +288,7 @@ theorem ends_interp (hl : LeafOk Ws P l) (hpred : 0 < n → TvEnds Ws O qs qt P 
         simp only [pIs] at hfd'
         rw [hfd] at hfd'
         cases hfd'
-        obtain ⟨bs, hbs⟩ := bind_all_of_len' (ids := params) (vs := xs)
+        obtain ⟨bs, hbs⟩ := Inox.Closures.bind_all_of_len' (ids := params) (vs := xs)
           (by rw [bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
         rw [hbs] at hst
         dsimp only at hst
@@ -338,7 +338,7 @@ theorem tr_ends {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Ask} {L :
           call := fun _ hg tps0 tenv {_ _} hxy hx hy hag htd {_ _} hw => ends_call hl hpred hGT hg tps0 tenv hxy hx hy hag htd hw
           interp := fun _ hg tps0 tenv {_ _} hxy hx hy htps {_ _} hw => ends_interp hl hpred hGT hg tps0 tenv hxy hx hy htps hw
           fails := fun _ hp hE hG1 hG2 hag htys hB' _ => hF GT hGT hp hE hG1 hG2 hag htys hB'
-          to := hq
+          ans := hq
           flip := fun ⟨h, h1, h2⟩ => ⟨trq_flip ht hs h rfl, fun _ e => by cases e; exact (ht.tcv _ rfl (h2 _ rfl)).weak,
             fun _ e => by cases e; exact (ht.tcv _ rfl (h1 _ rfl)).weak⟩
           tys' := fun _ e => by cases e; trivial }

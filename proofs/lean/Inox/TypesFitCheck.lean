@@ -1096,7 +1096,8 @@ theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G
   obtain ⟨i1, hf⟩ := Option.isSome_iff_exists.1 hsome
   have hm1 := List.mem_of_find?_eq_some hf
   have hp := List.find?_some hf
-  obtain ⟨h1, us1, ts1, u1⟩ | ⟨_, _, _, _⟩ := i1
+  obtain ⟨h1, us1, ts1, u1⟩ | ⟨_, _, _, _⟩ | ⟨_, _, _⟩ := i1
+  on_goal 2 => simp [isInstOf] at hp
   on_goal 2 => simp [isInstOf] at hp
   simp only [isInstOf, decide_eq_true_eq] at hp
   subst hp

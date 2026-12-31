@@ -156,9 +156,9 @@ theorem tcE_noTyParams {O : Oracle} (hO : O.SoundRest) {P : Program} {GT : List 
     rw [hd x y (hm _ List.mem_cons_self)]
   refine ⟨instL gt', gtOk_of_instances_ok hg, hA, ?_⟩
   obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
+  have hT' : tcE cs ss (instL gt') (ctxL (env_subst O tys)) Γ e = some T := tcE_mono_of hA hσ e (ctxAgree_refl Γ) T hT
   rw [type_of_eq fs cs ss is eqs fx gt' _ e (Nat.lt_succ_self _),
-    type_of_eq fs cs ss is eqs fx gt' _ e (Nat.lt_succ_self _), ctxL_pCtx,
-    tcE_mono_of hA hσ e (ctxAgree_refl Γ) T hT] at H
+    type_of_eq fs cs ss is eqs fx gt' _ e (Nat.lt_succ_self _), ctxL_pCtx, hT'] at H
   exact tcE_mono_of (instAgree_refl _) hσ' e (ctxAgree_refl Γ) T H.symm
 
 /-- The types that a type environment binds, resolved. -/

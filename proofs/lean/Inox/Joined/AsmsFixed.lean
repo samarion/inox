@@ -317,7 +317,7 @@ theorem sameVar_var1 {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
 theorem sameTy_scalar {T : Ty} (h : scalarTy T = true) : sameTy (pCs P) (pSs P) T = true :=
   scalarTy_eqTy h
 
-theorem sc1_some {o : Option Ty} {T : Ty} (h : sc1 o = some T) : o = some T ∧ scalarTy T = true := by
+theorem sc1_var {o : Option Ty} {T : Ty} (h : sc1 o = some T) : o = some T ∧ scalarTy T = true := by
   cases o with
   | none => simp [sc1] at h
   | some U =>
@@ -326,7 +326,7 @@ theorem sc1_some {o : Option Ty} {T : Ty} (h : sc1 o = some T) : o = some T ∧ 
     · next hU => cases h; exact ⟨rfl, hU⟩
     · cases h
 
-theorem sc2_some {o o' : Option Ty} {T : Ty} (h : sc2 o o' = some T) :
+theorem sc2_var {o o' : Option Ty} {T : Ty} (h : sc2 o o' = some T) :
     o = some T ∧ o' = some T ∧ scalarTy T = true := by
   cases o <;> cases o' <;> simp only [sc2, reduceCtorEq] at h
   split at h
@@ -417,7 +417,7 @@ theorem sameTy_sameE (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {T : Ty
     simp only [tcE] at h
     first
       | (cases h; rfl)
-      | exact sameTy_scalar (sc2_some h).2.2
+      | exact sameTy_scalar (sc2_var h).2.2
       | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; rfl)
 
 theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
@@ -459,7 +459,8 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
         swap
         · cases h
         next hB =>
-        rcases List.mem_append.1 hz with hz | hz
+        replace hz := List.mem_append.1 hz
+        rcases hz with hz | hz
         · clear hn
           induction es generalizing As with
           | nil => simp at hz
@@ -474,7 +475,7 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
             simp only [List.flatMap_cons, List.mem_append] at hz
             rcases hz with hz | hz
             · exact sameVar_var1 h1 (ebeq_sound hB.1 ▸ rfl) z hz
-            · exact ih _ hz h2 hB.2
+            · exact ih _ h2 hB.2 hz
         · exact hl _ (by omega) hAs z hz
       case IfExpr c a b =>
         simp only [tcE] at h
@@ -558,15 +559,15 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
       all_goals
         simp only [tcE] at h
         first
-          | (obtain ⟨h1, h2, h3⟩ := sc2_some h
+          | (obtain ⟨h1, h2, h3⟩ := sc2_var h
              exact two (by omega) (by omega) h1 h2 (sameTy_scalar h3) (sameTy_scalar h3) z hz)
           | (obtain ⟨_, h, -⟩ := Option.map_eq_some_iff.1 h
-             obtain ⟨h1, h2, h3⟩ := sc2_some h
+             obtain ⟨h1, h2, h3⟩ := sc2_var h
              exact two (by omega) (by omega) h1 h2 (sameTy_scalar h3) (sameTy_scalar h3) z hz)
-          | (obtain ⟨h1, h3⟩ := sc1_some h
+          | (obtain ⟨h1, h3⟩ := sc1_var h
              exact one (by omega) h1 (sameTy_scalar h3) z hz)
           | (obtain ⟨_, h, -⟩ := Option.map_eq_some_iff.1 h
-             obtain ⟨h1, h3⟩ := sc1_some h
+             obtain ⟨h1, h3⟩ := sc1_var h
              exact one (by omega) h1 (sameTy_scalar h3) z hz)
     · rcases es with _ | ⟨e, es⟩
       · simp [fixedL] at hz
@@ -721,8 +722,10 @@ theorem capture_sameVars {Ws : Oracle → Prop} {P : Program} {l : Leaf} {Γ : L
 
 /-- **Where the functions of a program assume nothing about function values** (`asmsFixed`), what they
 assume holds alike in related environments, with any oracle. -/
-theorem asmsAlike_of_fixed {O : Oracle} {P : Program} (h : asmsFixed P = true) : AsmsAlike O P :=
-  ⟨fun _ _ _ _ _ _ _ _ _ _ hGT {_ _ _ tys _ _} ha hE _ _ _ _ _ hA =>
-    capture_sameVars hE (sameVars_of_fixed h hGT ha) tys ▸ hA⟩
+theorem asmsAlike_of_fixed {O : Oracle} {P : Program} (h : asmsFixed P = true) : AsmsAlike O P where
+  asms := by
+    intro qa _ A Ws L _ _ _ _ _ GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ hA
+    rw [← capture_sameVars hE (sameVars_of_fixed h hGT ha) tys]
+    exact hA
 
 end Inox.Joined

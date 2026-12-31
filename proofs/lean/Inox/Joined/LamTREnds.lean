@@ -3,6 +3,8 @@ module
 
 public import Inox.Joined.OpForms
 public import Inox.Bridge.AnswerMono
+public import Inox.Closures
+public import Inox.Mono
 import all Inox.Semantics
 
 @[expose] public section
@@ -129,9 +131,10 @@ theorem reKid_op {e : Expr} (ho : opE e = true) {ks : List Expr} (h : ks.length 
         | (simp at h; done)
         | (exfalso; simp only [List.length_cons, List.length_nil] at h; omega)
 
-theorem op_free {e : Expr} (ho : opE e = true) (x : Id) : occurs_free x e = occurs_free_exprs x (kidsE e) := by
+theorem op_free {e : Expr} (ho : opE e = true) {x : Id} (h : occurs_free_exprs x (kidsE e) = true) :
+    occurs_free x e = true := by
   cases e <;> (first | (cases ho; done) | skip) <;>
-    simp [occurs_free, kidsE, occurs_free_exprs]
+    simp_all [occurs_free, kidsE, occurs_free_exprs]
 
 theorem op_parts {Q : Parts} {tc : List (Id × Ty) → Expr → Option Ty} {Γ : List (Id × Ty)} {e : Expr}
     (ho : opE e = true) (h : partsOk Q tc Γ e = true) : partsOkL Q tc Γ (kidsE e) = true := by
@@ -149,7 +152,7 @@ theorem vars_look {y : Id} {v : Value} : ∀ {ids : List Id} {vs : List Value} {
   | _, _, _, _, .nil => .nil
   | _, _, _, h, .cons h1 t => by
     simp only [List.mem_cons, not_or] at h
-    exact .cons (by simp only [lookup_var, fun e => h.1 (Eq.symm e), dite_false]; exact h1) (vars_look h.2 t)
+    exact .cons (by rw [lookup_var, dif_neg fun e => h.1 e.symm]; exact h1) (vars_look h.2 t)
 
 theorem bind_look {l : List Binding} : ∀ {ids : List Id} {vs : List Value} {bs : List Binding}, ids.Nodup →
     bind_all ids vs = .Ok bs → List.Forall₂ (fun x w => lookup_var (append_env bs l) x = .Ok w) ids vs
@@ -183,7 +186,7 @@ theorem vars_ctx {y : Id} {U : Ty} : ∀ {ids : List Id} {Ts : List Ty} {Γ : Li
   | _, _, _, _, .nil => .nil
   | _, _, _, h, .cons h1 t => by
     simp only [List.mem_cons, not_or] at h
-    exact .cons (by simp only [ibVarTy, fun e => h.1 (Eq.symm e), ite_false]; exact h1) (vars_ctx h.2 t)
+    exact .cons (by rw [ibVarTy, if_neg fun e => h.1 e.symm]; exact h1) (vars_ctx h.2 t)
 
 theorem zip_look {Γ : List (Id × Ty)} : ∀ {ids : List Id} {Ts : List Ty}, ids.Nodup → ids.length = Ts.length →
     List.Forall₂ (fun x T => ibVarTy (ids.zip Ts ++ Γ) x = some T) ids Ts
@@ -253,7 +256,7 @@ theorem op_vals {qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : Li
     | nil => intro vs h; rw [el_nil h]; rfl
     | cons a es ih => intro Us h; obtain ⟨_, _, rfl, -, h⟩ := el_cons h; simp [ih h]
   obtain ⟨ids, hl, hnd⟩ := names (kidsE e).length
-  obtain ⟨b1, hb1⟩ := bind_all_of_len' (ids := ids) (vs := xs) (by rw [hl, hlv hxs])
+  obtain ⟨b1, hb1⟩ := Inox.Closures.bind_all_of_len' (ids := ids) (vs := xs) (by rw [hl, hlv hxs])
   obtain ⟨b2, hb2, hE⟩ := tenv_bind (tenv_nil [] []) hxy.1 hb1
   have hz := zip_look (Γ := []) hnd (by rw [hl, hlen hTs])
   have hlk : (ids.map Expr.Variable).length = (kidsE e).length := by rw [List.length_map, hl]
@@ -261,8 +264,7 @@ theorem op_vals {qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : Li
   have hb : ∀ {vs bs}, bind_all ids vs = .Ok bs →
       CtxBound (ids.zip Ts ++ []) (append_env bs []) (reKid e (ids.map .Variable)) := fun h =>
     CtxBound.bind (by rw [hl, hlen hTs]) h fun x hx hf => by
-      rw [op_free hop, hkids] at hf
-      rw [Inox.Canon.mem_id_iff.2 (vars_free hf)] at hx; cases hx
+      simp [ibVarTy, lookup_var]
   refine ⟨reKid e (ids.map .Variable), .Env tys (append_env b1 []), .Env tys (append_env b2 []),
     eval_reKid ho hxs (vars_eval (bind_look hnd hb1)), eval_reKid ho hys (vars_eval (bind_look hnd hb2)), ?_⟩
   have ht : tcL (pCs P) (pSs P) GT σ (ids.zip Ts ++ []) (ids.map .Variable) = some Ts := by
@@ -321,7 +323,7 @@ end
 
 /-- A result that is eventually the value `a`, and only grows with the fuel, has none or this one. -/
 theorem back_le {α β : Type} {R : β → α → Prop} {g : Int → Result α} {r : Result β} {b : β} (h : ER R r g)
-    (hb : r = .Ok b) {n : Int} (hle : ∀ {m}, n ≤ m → Inox.Mono.Le (g n) (g m)) : Back (fun a b => R b a) (g n) b := by
+    (hb : r = .Ok b) {n : Int} (hle : ∀ {m}, n ≤ m → Inox.Bridge.Le (g n) (g m)) : Back (fun a b => R b a) (g n) b := by
   obtain ⟨N, a, hab, hN⟩ := h b hb
   have h1 := hN (max n N) (by omega)
   rcases hle (m := max n N) (by omega) with h2 | h2
@@ -358,15 +360,16 @@ theorem ns_bag_entries {qs qt : Question → Bool} {e1 e2 : Env} {T : Ty}
         · rename_i acc2' hacc
           rcases (hk k c (.head _)).1 v' hv' with h1 | ⟨v, h1, hvv, hvv'⟩
           · rw [h1] at h; cases h
-          rcases (hk k c (.head _)).2 i hi with h2 | ⟨_, h2, rfl⟩
+          rcases (hk k c (.head _)).2 i hi with h2 | ⟨i2, h2, hi2⟩
           · rw [h1, h2] at h; cases h
+          rw [hi2] at h2
           rw [bag_set_with] at hacc h
           rw [h1, h2] at h; dsimp only at h
           rcases back_le (rr_bag_set (tr_hv_eqTy hO.toSoundRest hM (hC m) hT) i ha' hvv') hacc
-            (n := n) (fun hnm => Inox.Mono.le_bag_set (Inox.Bridge.value_eq_mono_all hO hnm)) with h3 | ⟨acc2, h3, h4⟩
+            (n := n) (fun hnm => Inox.Bridge.le_bag_set (Inox.Bridge.value_eq_mono_all hO hnm)) with h3 | ⟨acc2, h3, h4⟩
           · rw [h3] at h; cases h
           · obtain ⟨N, z, h5, h6⟩ := rr_bag_set (tr_hv_eqTy hO.toSoundRest hM (hC n) hT) i ha hvv _ h3
-            have h7 := (Inox.Mono.le_bag_set (O := O) (P := P) (Inox.Bridge.value_eq_mono_all hO (Int.le_max_left m N))).ok hacc
+            have h7 := (Inox.Bridge.le_bag_set (O := O) (P := P) (Inox.Bridge.value_eq_mono_all hO (Int.le_max_left m N))).ok hacc
             have h6 := h6 (max m N) (by omega)
             dsimp only at h6
             rw [h7] at h6; cases h6
@@ -402,10 +405,10 @@ theorem ns_map_entries {qs qt : Question → Bool} {e1 e2 : Env} {K V : Ty} (hK 
           rw [map_put_with] at hacc h
           rw [h1, h2] at h; dsimp only at h
           rcases back_le (rr_map_put (sr_hv hO.toSoundRest hM (hC m) (erase K)) (rm_sr_comp hK ha') (sr_of_comp hK hvv') hxx') hacc
-            (n := n) (fun hnm => Inox.Mono.le_map_put (Inox.Bridge.value_eq_mono_all hO hnm)) with h3 | ⟨acc2, h3, h4⟩
+            (n := n) (fun hnm => Inox.Bridge.le_map_put (Inox.Bridge.value_eq_mono_all hO hnm)) with h3 | ⟨acc2, h3, h4⟩
           · rw [h3] at h; cases h
           · obtain ⟨N, z, h5, h6⟩ := rr_map_put (sr_hv hO.toSoundRest hM (hC n) (erase K)) (rm_sr_comp hK ha) (sr_of_comp hK hvv) hxx _ h3
-            have h7 := (Inox.Mono.le_map_put (O := O) (P := P) (Inox.Bridge.value_eq_mono_all hO (Int.le_max_left m N))).ok hacc
+            have h7 := (Inox.Bridge.le_map_put (O := O) (P := P) (Inox.Bridge.value_eq_mono_all hO (Int.le_max_left m N))).ok hacc
             have h6 := h6 (max m N) (by omega)
             dsimp only at h6
             rw [h7] at h6; cases h6
@@ -446,7 +449,7 @@ structure EndOk (Ws : Oracle → Prop) (O : Oracle) (qs qt : Question → Bool) 
     TyAgree σ tys → leafTys l σ tys → Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
     I tys Γ vs1 vs2 → (O.withAnswers qs).assumption_fails P (capture (.Env tys vs1) p) p = true →
     (O.withAnswers qt).assumption_holds P (capture (.Env tys vs2) p) p = false
-  to : AnsTo P qs qt
+  ans : AnsTo P qs qt
   /-- the relation the other way around, with another leaf relation: operations don't apply functions, so it may relate
   all of them -/
   flip : ∀ {T : Ty} {a b : Value}, TRasked Ws P l T a b → TRasked Ws P l' T b a
@@ -558,7 +561,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
     have kid : ∀ a ∈ kidsE e, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U → ∃ w,
         Back (TRasked Ws P l (erase U)) (eval (O.withAnswers qs) P true n (.Env tys vs1) a) w := fun a ha U hU => by
       obtain ⟨w, hw⟩ := el_mem hys a ha
-      exact ⟨w, IH a U ⟨ha, fun x hx => by rw [op_free ho]; exact occurs_free_exprs_of_mem hx ha, partsOkL_mem hkp ha⟩ hU hw⟩
+      exact ⟨w, IH a U ⟨ha, fun x hx => op_free ho (occurs_free_exprs_of_mem hx ha), partsOkL_mem hkp ha⟩ hU hw⟩
     obtain ⟨xs, hxs⟩ := kids_of_ends (cs := pCs P) (ss := pSs P) (O := O.withAnswers qs) (P := P) (g := true) (n := n)
       (env := .Env tys vs1) ho hok
       (fun a ha U v hU hv => by
@@ -572,7 +575,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
         · rw [h] at h'; cases h'
         · rw [h] at h'; cases h')
       (by rw [hst]; exact fun h => by cases h)
-    rcases IHL (kidsE e) Ts ⟨fun _ h => h, fun x hx => by rw [op_free ho]; exact hx, hkp⟩ hTs hys with h | ⟨xs', h, hx1, hx2, hx3⟩
+    rcases IHL (kidsE e) Ts ⟨fun _ h => h, fun x hx => op_free ho hx, hkp⟩ hTs hys with h | ⟨xs', h, hx1, hx2, hx3⟩
     · rw [hxs] at h; cases h
     · rw [hxs] at h; cases h
       have hsl : ∀ {Us : List Ty} {xs ys : List Value}, TRLasked Ws P l Us xs ys → TRLasked Ws P l' Us ys xs := by
@@ -592,7 +595,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
       rw [h1] at hw
       rw [h2] at hst
       obtain ⟨N, v, -, hN⟩ := h3 w hw
-      exact hX.to.not_stuck hO hst (hN N (Int.le_refl _))
+      exact hX.ans.not_stuck hO hst (hN N (Int.le_refl _))
   cases e <;> (first | (exact absurd rfl ho) | skip) <;> simp only [tcE] at hok <;>
     simp only [partsOk, Bool.and_eq_true] at hQ
   case Variable x =>
@@ -740,7 +743,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
           rw [h] at hst; dsimp only at hst
           split at hw
           · rename_i ys hys
-            rcases IHL args _ (by so) hAs hys with h | ⟨xs, h, hxy, hx1, hx2⟩
+            rcases IHL args _ ⟨fun a ha => .tail _ ha, fun x hx => by simp [occurs_free, hx], hQ.2⟩ hAs hys with h | ⟨xs, h, hxy, hx1, hx2⟩
             · rw [h] at hst; cases hst
             rw [h] at hst
             exact hX.app hff hxy hx1 hx2 hw hst
@@ -887,7 +890,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
       rw [eval] at hw hst
       split at hw
       · rename_i zs hzs
-        refine ns_bag_entries (acc := []) hO hM hC (l := l) (l' := l') (eqTy_erase hP.1) .nil .nil (fun k c hm => ?_) hzs ?_
+        refine ns_bag_entries (Ws := Ws) (n := n) (acc := []) (qs := qs) (e1 := .Env tys vs1) hO hM hC (l := l) (l' := l') (eqTy_erase hP.1) .nil .nil (fun k c hm => ?_) hzs ?_
         · obtain ⟨hk, hc⟩ : tcE (pCs P) (pSs P) GT σ Γ k = some _ ∧ tcE (pCs P) (pSs P) GT σ Γ c = some .IntegerType :=
             tcP_mem hP.2 hm
           refine ⟨fun w hw => ?_, fun w hw => ?_⟩
@@ -916,7 +919,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
         rw [eval] at hw hst
         split at hw
         · rename_i zs hzs
-          have h1 := ns_map_entries (n := n) (acc := []) (qs := qs) (e1 := .Env tys vs1) hO hM hC (l := l) (l' := l') (compTy_erase hcT) .nil .nil (fun k c hm => by
+          have h1 := ns_map_entries (Ws := Ws) (n := n) (acc := []) (qs := qs) (e1 := .Env tys vs1) hO hM hC (l := l) (l' := l') (compTy_erase hcT) .nil .nil (fun k c hm => by
             obtain ⟨hk, hc⟩ := tcP_mem hP hm
             refine ⟨fun w hw => ?_, fun w hw => ?_⟩
             · rcases IH k _ ⟨.tail _ (pairExprs_mem hm).1, fun x hx => by
@@ -946,7 +949,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
           (O.withAnswers qt).assumption_holds P (capture (.Env tys vs2) p) p = false := fun h => by
         rcases (Bool.or_eq_true ..).mp he with he | he
         · rw [← capture_eqVars hE he tys]
-          exact hX.to.fails _ _ h
+          exact hX.ans.fails _ _ h
         · exact hX.fails hQ.1 he hE hG1 hG2 hag htys
             ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (by simp [occurs_free, hx]),
               fun x hx => (hB.out L h).2 x (by simp [occurs_free, hx])⟩⟩ hI h
