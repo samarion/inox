@@ -3803,15 +3803,15 @@ theorem lamEqP_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : E
       | Stuck | OutOfFuel => rw [hcs] at hx; cases hx
 
 theorem lamEqP_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
-    (h : lamEqP ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env) :
+    (h : lamEqP ps b ps' b' = true) (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) :
     ftruthA A G O P m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
       ftruthA A G O P m env (.BooleanLiteral true) := by
   have hd := lamEqP_det hO hE h env
   have h1 := hO.det hd
   have e1 : fevalA A G O P m env (.Lambda ps b) =
-      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
+      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA, Graph.clo_unfolds]
   have e2 : fevalA A G O P m env (.Lambda ps' b') =
-      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
+      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA, Graph.clo_unfolds]
   have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
   have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
@@ -3956,15 +3956,15 @@ theorem lamEqD_det (hO : O.Sound) (hE : IsExt P) {fns : List FunDef} {cs : List 
 theorem lamEqD_truth (hO : O.Sound) (hE : IsExt P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {ps ps' : List Param} {b b' : Expr}
-    (h : lamEqD cs ss ps b ps' b' = true) (A : Asm) (G : Graph) (m : Int) (env : Env) :
+    (h : lamEqD cs ss ps b ps' b' = true) (A : Asm) (G : Graph) [G.Unfolds] (m : Int) (env : Env) :
     ftruthA A G O P m env (.ExtEquals (.Lambda ps b) (.Lambda ps' b')) =
       ftruthA A G O P m env (.BooleanLiteral true) := by
   have hd := lamEqD_det hO hE hP h env
   have h1 := hO.det hd
   have e1 : fevalA A G O P m env (.Lambda ps b) =
-      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA]
+      .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by rw [fevalA, Graph.clo_unfolds]
   have e2 : fevalA A G O P m env (.Lambda ps' b') =
-      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA]
+      .Ok (.ClosureV ps' b' (capture env (.Lambda ps' b'))) := by rw [fevalA, Graph.clo_unfolds]
   have e3 : fevalA A G O P m env (.BooleanLiteral true) = .Ok (.BoolV true) := by rw [fevalA]
   have e4 : ftruthA A G O P m env (.BooleanLiteral true) = .Ok true := by
     rw [ftruthA.eq_def]; simp only [e3]
