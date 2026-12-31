@@ -223,11 +223,22 @@ def trueVars (r : TermSteps) (L : Link) : List Id :=
     ((queryVars r).lookup y matches some .BooleanType) &&
     !negated (queryOf r.tuples (appIds r) r.query) y
 
+/-- The variable of the input, with its type, that the link matches with the variable `y` of the query. -/
+def refVar (R : InputRead) (L : Link) (y : Id) : Option (Id × Ty) :=
+  R.vars.find? fun (x, _) => match L.ctx R x with
+    | some (.Variable y', _) => y' == y
+    | _ => false
+
 /-- The type of the variable of the input that the link matches with the variable `y` of the query. -/
 def refTyOf (R : InputRead) (L : Link) (y : Id) : Option Ty :=
-  (R.vars.find? fun (x, _) => match L.ctx R x with
-    | some (.Variable y', _) => y' == y
-    | _ => false).map fun (x, Tx) => R.tyOf x Tx
+  (refVar R L y).map fun (x, Tx) => R.tyOf x Tx
+
+/-- The predicates that the constraints of the input state of the part `a` of the variable of the input that
+the link matches with the variable `y` of the query (`consPreds`). -/
+def quotCons (R : InputRead) (L : Link) (y : Id) (a : Expr) : List (Id × Expr) :=
+  match refVar R L y with
+  | some (x, _) => consPreds R.query x a
+  | none => []
 
 /-- The element that `find?` gives of a list of pairs, by a predicate of their first components, is the
 one that `lookup` gives its first component. -/
@@ -255,7 +266,7 @@ def refOk (L : Link) (T : Ty) : Bool := L.μ.any fun p => Inox.Lowered.tyEq 100 
 /-- The atoms of the typings of the query that are the refinements of the types of the input at parts of
 the variables that the link matches with variables of the input (`refAtom`). -/
 def quotRef (R : InputRead) (r : TermSteps) (L : Link) : List (Expr × Id) → Expr → Bool :=
-  refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (queryVars r) (refTyOf R L)
+  refAtom R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (quotCons R L) (queryVars r) (refTyOf R L)
 
 /-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
 applications in it, without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
@@ -2092,6 +2103,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         some (.RefinementType z B p) → refBase B = true → pureB z p = true →
       partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
       ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true))
+    (hConsS : ∀ x Tx y k v v' a U z p w, R.vars.lookup x = some Tx → L.ctx R x = some (.Variable y, k) →
+      lookup_var bs x = .Ok v → Has (L.sig R).kinds Cd k v →
+      VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) →
+      inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a = some U →
+      refBase (unRef U) = true → (z, p) ∈ consPreds R.query x a → pureB z p = true →
+      partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
+      ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true))
     (hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v →
         Has (L.sig R).kinds Cd k v)
@@ -2614,8 +2632,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       exact hInvS g x _ k u _ T0 v T h (List.mem_map_of_mem hx) hctx hh hvk hT1 hp
     · cases hy
   have hrf : RefAtoms G O (linkProgram R r L) (.Env [] bs') (quotRef R r L) :=
-    refAtoms_of hO hDo hPD hHV hbs' (Q := R.program) fun a y T z B p w hy hT hp hB hpu hw => by
-      simp only [refTyOf, Option.map_eq_some_iff] at hT
+    refAtoms_of hO hDo hPD hHV hbs' (Q := R.program) (fun a y T z B p w hy hT hp hB hpu hw => by
+      simp only [refTyOf, refVar, Option.map_eq_some_iff] at hT
       obtain ⟨⟨x, Tx⟩, hfd, rfl⟩ := hT
       have hx := lookup_of_find? (fun _ _ _ => rfl) hfd
       have hc := List.find?_some hfd
@@ -2628,6 +2646,27 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         have hf := hf 0 (le_refl _)
         rw [fevalA] at hf
         refine hRefS x Tx y1 k u v' a z B p w hx hctx hu hh hvk hp hB hpu hy ?_
+        rw [← hw]
+        refine partVc_congr fun y' hy' => ?_
+        cases hy.symm.trans hy'
+        exact hf.symm
+      · cases hc)
+      fun a y T U z p w hy hT hp hB hq hpu hw => by
+      simp only [refTyOf, Option.map_eq_some_iff] at hT
+      obtain ⟨⟨x, Tx⟩, hfd, rfl⟩ := hT
+      simp only [quotCons, hfd] at hq
+      simp only [refVar] at hfd
+      have hx := lookup_of_find? (fun _ _ _ => rfl) hfd
+      have hc := List.find?_some hfd
+      simp only at hc
+      split at hc
+      · next y1 k hctx =>
+        simp only [beq_iff_eq] at hc
+        subst hc
+        obtain ⟨u, hu, hh, v', hvk, hf⟩ := hEnv x _ _ hctx
+        have hf := hf 0 (le_refl _)
+        rw [fevalA] at hf
+        refine hConsS x Tx y1 k u v' a U z p w hx hctx hu hh hvk hp hB hq hpu hy ?_
         rw [← hw]
         refine partVc_congr fun y' hy' => ?_
         cases hy.symm.trans hy'
