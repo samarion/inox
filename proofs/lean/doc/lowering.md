@@ -428,6 +428,11 @@ the call where it has a value, with the selection of its field as its representa
 `Certify/CallClauses.lean`). The graph of the link gives such values where it answers only the class
 functions and functions whose results hold no quotient (`graphOwn_link`, `Certify/CallLink.lean`).
 
+The solver checks the body of a function without an equation against the refined type of its result, where
+the check may assume that the call has the value that it is of (`freeChecks`, `Certify/Rules.lean`). These
+checks are read next to quotients too, for the functions that neither the link nor the clauses of the
+quotients give an answer (`Link.quotAnswers`, `queryTe`, `Certify/QuotientRules.lean`).
+
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
 equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. A
