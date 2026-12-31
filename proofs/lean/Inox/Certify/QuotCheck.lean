@@ -1021,7 +1021,7 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
 theorem capSyn_interps : capSyn { R with interps := is } r L es = capSyn R r L es := by
   have h : fieldKind { R with interps := is } L = fieldKind R L := rfl
   funext u
-  induction u using capSyn.induct R r L es <;> simp only [capSyn, ctx_interps, h, *]
+  induction u using capSyn.induct R r L es <;> simp only [capSyn, ctx_interps, *]
 
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
     quotCapB { R with interps := is } r L es Δ n k T u = quotCapB R r L es Δ n k T u

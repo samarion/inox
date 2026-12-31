@@ -6,6 +6,7 @@ public import Lean.Meta.AppBuilder
 public import Inox.Source
 public import Inox.Joined.LamSteps
 public import Inox.Joined.Names
+public import Inox.Joined.Foralls
 
 @[expose] public section
 
@@ -20,7 +21,8 @@ parse its declarations, and the functions ask them
 again for each type, name and expression that they look at, which on large certificates takes most
 of the time of the verdict.
 
-`Reads`, `NameReads`, `DeclReads` and `InputReads` (of the input) are what they read, each computed where it is first needed. The command `read_once f g …`
+`Reads`, `NameReads`, `DeclReads`, `InputReads` (of the input) and `LinkReads` (of a link with the input) are
+what they read, each computed where it is first needed. The command `read_once f g …`
 declares, for each function that `f`, `g`, … run and that reads the certificate, the same function
 given what it reads (`f.read`) and that which reads it once (`f.once`), but for those that recurse, shows that the latter is the
 function, and has the compiler run it in its place in the modules that import this
@@ -175,6 +177,106 @@ theorem final_eq_R : @InputRead.final = @finalR := rfl
 theorem exs_eq_R : @Link.exs = @exsR := rfl
 theorem simpTrails_eq_R : @simpTrails = @simpTrailsR := rfl
 
+/-- `Link.ins`, which asks once whether the equality of each instance of the link is typed. -/
+def Link.insMemo (L : Link) (R : InputRead) : Insts :=
+  let A := L.ins R
+  let tab := (L.instIds R).map fun i => (i, Thunk.mk fun _ => A.eqTyped i)
+  { A with eqTyped := fun i => match tab.lookup i with
+      | some t => t.get
+      | none => A.eqTyped i }
+
+/-- The instances of `Link.dataKind`, given what `Link.ins` says of the instances of the link. -/
+def Link.dataSetIn (L : Link) (R : InputRead) (A : Insts) : List Inox.Semantics.Id :=
+  let l := L.insts
+  let S := L.dataSortsIn R l A
+  if S.all (plainSort R.ctors R.sorts S A) && S.all (L.ctorsIn R l) then S else []
+
+/-- The instances of `Link.dataKind`. -/
+def Link.dataSet (L : Link) (R : InputRead) : List Inox.Semantics.Id := L.dataSetIn R (L.ins R)
+
+/-- `Link.dataKind`, which asks whether the instance is one of `Link.dataSet`. -/
+def Link.dataKindIn (L : Link) (R : InputRead) (i : Inox.Semantics.Id) : Bool := (L.dataSet R).contains i
+
+@[csimp] theorem Link.dataKind_eq_in : @Link.dataKind = @Link.dataKindIn := by
+  funext L R i
+  change Link.dataKindOnce L R i = _
+  unfold Link.dataKindOnce Link.dataKindIn Link.dataSet Link.dataSetIn
+  dsimp only
+  cases h : (List.all _ _ && List.all _ (L.ctorsIn R L.insts))
+  · rw [Bool.and_assoc, h]; simp
+  · rw [Bool.and_assoc, h]; simp
+
+/-- What the functions of the link compute of the link itself, each where it is first needed: the instances of the
+sorts, those whose values are lowered and compared as plain ones, those whose equality the lowering keeps, whether
+the datatypes that are lowered along their types pass their checks. -/
+structure LinkReads where
+  ins : Thunk Insts
+  data : Thunk (List Inox.Semantics.Id)
+  eqs : Thunk (List Inox.Semantics.Id)
+  cls : Thunk (List Inox.Semantics.Id)
+  kd : Thunk Bool
+  kf : Thunk Bool
+  fns : Thunk (List Inox.Semantics.Id)
+  typed : Thunk (List Inox.Semantics.Id)
+
+/-- What the functions of the link compute of `L` with the input `R`. -/
+def linkReadsOf (L : Link) (R : InputRead) : LinkReads :=
+  let ins := Thunk.mk fun _ => L.insMemo R
+  { ins
+    data := Thunk.mk fun _ => L.dataSetIn R ins.get
+    eqs := Thunk.mk fun _ => L.eqList R
+    cls := Thunk.mk fun _ => L.clList R
+    kd := Thunk.mk fun _ => L.kdOk R
+    kf := Thunk.mk fun _ => L.kfOk R
+    fns := Thunk.mk fun _ => L.fnSorts R
+    typed := Thunk.mk fun _ => L.typedGs R }
+
+theorem Link.insMemo_eq {L : Link} {R : InputRead} : L.insMemo R = L.ins R := by
+  have h : ∀ (l : List Inox.Semantics.Id) (f : Inox.Semantics.Id → Bool) (i : Inox.Semantics.Id),
+      (match (l.map fun i => (i, Thunk.mk fun _ => f i)).lookup i with
+        | some t => t.get
+        | none => f i) = f i := by
+    intro l f i
+    induction l with
+    | nil => rfl
+    | cons j l ih =>
+      simp only [List.map_cons, List.lookup_cons]
+      cases e : i == j
+      · exact ih
+      · cases beq_iff_eq.mp e; rfl
+  unfold Link.insMemo
+  dsimp only
+  simp only [h]
+
+/-- `Link.ins`, of what is read once. -/
+def linkInsR (L : Link) (R : InputRead) : Insts := (linkReadsOf L R).ins.get
+/-- `Link.dataSet`, of what is read once. -/
+def linkDataR (L : Link) (R : InputRead) : List Inox.Semantics.Id := (linkReadsOf L R).data.get
+/-- `Link.eqList`, of what is read once. -/
+def linkEqsR (L : Link) (R : InputRead) : List Inox.Semantics.Id := (linkReadsOf L R).eqs.get
+/-- `Link.clList`, of what is read once. -/
+def linkClsR (L : Link) (R : InputRead) : List Inox.Semantics.Id := (linkReadsOf L R).cls.get
+/-- `Link.kdOk`, of what is read once. -/
+def linkKdR (L : Link) (R : InputRead) : Bool := (linkReadsOf L R).kd.get
+/-- `Link.kfOk`, of what is read once. -/
+def linkKfR (L : Link) (R : InputRead) : Bool := (linkReadsOf L R).kf.get
+/-- `Link.fnSorts`, of what is read once. -/
+def linkFnsR (L : Link) (R : InputRead) : List Inox.Semantics.Id := (linkReadsOf L R).fns.get
+/-- `Link.typedGs`, of what is read once. -/
+def linkTypedR (L : Link) (R : InputRead) : List Inox.Semantics.Id := (linkReadsOf L R).typed.get
+theorem linkIns_eq_R : @Link.ins = @linkInsR := by funext L R; exact Link.insMemo_eq.symm
+theorem linkData_eq_R : @Link.dataSet = @linkDataR := by
+  funext L R
+  change _ = L.dataSetIn R (L.insMemo R)
+  rw [Link.insMemo_eq]
+  rfl
+theorem linkEqs_eq_R : @Link.eqList = @linkEqsR := rfl
+theorem linkCls_eq_R : @Link.clList = @linkClsR := rfl
+theorem linkKd_eq_R : @Link.kdOk = @linkKdR := rfl
+theorem linkKf_eq_R : @Link.kfOk = @linkKfR := rfl
+theorem linkFns_eq_R : @Link.fnSorts = @linkFnsR := rfl
+theorem linkTyped_eq_R : @Link.typedGs = @linkTypedR := rfl
+
 namespace ReadOnce
 
 open Lean Meta Elab Command
@@ -208,11 +310,34 @@ meta def sources : List Source :=
    { reads := ``nameReadsOf, type := ``NameReads, args := [``Logos.Sexp, ``Checked]
      readers := [(``readLowering, ``NameReads.lowering, ``readLoweringR, ``readLowering_eq_R),
        (``appNames, ``NameReads.apps, ``appNamesR, ``appNames_eq_R),
-       (``readWitnesses, ``NameReads.witnesses, ``readWitnessesR, ``readWitnesses_eq_R)] }]
+       (``readWitnesses, ``NameReads.witnesses, ``readWitnessesR, ``readWitnesses_eq_R)] },
+   { reads := ``linkReadsOf, type := ``LinkReads, args := [``Link, ``InputRead]
+     readers := [(``Link.ins, ``LinkReads.ins, ``linkInsR, ``linkIns_eq_R),
+       (``Link.dataSet, ``LinkReads.data, ``linkDataR, ``linkData_eq_R),
+       (``Link.eqList, ``LinkReads.eqs, ``linkEqsR, ``linkEqs_eq_R),
+       (``Link.clList, ``LinkReads.cls, ``linkClsR, ``linkCls_eq_R),
+       (``Link.kdOk, ``LinkReads.kd, ``linkKdR, ``linkKd_eq_R),
+       (``Link.kfOk, ``LinkReads.kf, ``linkKfR, ``linkKf_eq_R),
+       (``Link.fnSorts, ``LinkReads.fns, ``linkFnsR, ``linkFns_eq_R),
+       (``Link.typedGs, ``LinkReads.typed, ``linkTypedR, ``linkTyped_eq_R)] }]
+
+/-- The record of the signature of the names that a link matches and of the kinds of the variables of the
+input, which are computed of those of `linkReadsOf`: the commands that come after `sigReadsOf` use it. -/
+meta def sigSource : Source :=
+  { reads := `Inox.Certify.sigReadsOf, type := `Inox.Certify.SigReads, args := [``Link, ``InputRead]
+    readers := [(``Link.sig, `Inox.Certify.SigReads.sig, `Inox.Certify.linkSigR, `Inox.Certify.linkSig_eq_R),
+      (``Link.ctxTab, `Inox.Certify.SigReads.ctx, `Inox.Certify.linkCtxR, `Inox.Certify.linkCtx_eq_R)] }
+
+/-- The records that a command uses. -/
+meta class Sources where
+  all : List Source
+
+meta section
+variable [Sources]
 
 /-- The function `c` as one that a record has the results of. -/
 meta def reader? (c : Name) : Option (Source × Name × Name × Name) :=
-  sources.findSome? fun S => (S.readers.find? (·.1 == c)).map fun p => (S, p.2)
+  Sources.all.findSome? fun S => (S.readers.find? (·.1 == c)).map fun p => (S, p.2)
 
 /-- A function that has a version that reads once: `read`, which is given what it reads of its
 arguments, those of the records `sources` at the places that these come with, and `once`, with the
@@ -240,7 +365,7 @@ meta def placesOf (S : Source) (xs : Array Expr) : MetaM (Option (List Nat)) := 
 /-- The records that a function of the variables `xs` can be given, with the places of what they
 read. -/
 meta def sourcesOf (xs : Array Expr) : MetaM (List (Source × List Nat)) :=
-  sources.filterMapM fun S => return (← placesOf S xs).map (S, ·)
+  Sources.all.filterMapM fun S => return (← placesOf S xs).map (S, ·)
 
 /-- What the record `S` has of the arguments `as`: the variable of `rds` that has it, or this read
 again. -/
@@ -321,14 +446,14 @@ where
     match known with
     | [] => rewrite st rds b
     | (x, t) :: known =>
-      match sources.find? fun S => S.args.length == 1 && S.args.all t.isConstOf with
+      match Sources.all.find? fun S => S.args.length == 1 && S.args.all t.isConstOf with
       | some S => withLetDecl `reads (mkConst S.type) (mkApp (mkConst S.reads) x) fun rd => do
           mkLetFVars #[rd] (← unders (⟨S, [x], rd⟩ :: rds) known b)
       | none => unders rds known b
   /-- The body `b` under the binder `x` of the type `t`: with what is read of it, where a record reads
   this type alone. -/
   under (x t b : Expr) : MetaM Expr := do
-    match sources.find? fun S => S.args.length == 1 && S.args.all t.isConstOf with
+    match Sources.all.find? fun S => S.args.length == 1 && S.args.all t.isConstOf with
     | some S => withLetDecl `reads (mkConst S.type) (mkApp (mkConst S.reads) x) fun rd => do
         mkLetFVars #[rd] (← rewrite st (⟨S, [x], rd⟩ :: rds) b)
     | none => rewrite st rds b
@@ -380,9 +505,11 @@ meta partial def visit (f : Name) : StateRefT State MetaM Unit := do
   modify (·.insert f none)
   let base := privateToUserName f
   if !(`Inox).isPrefixOf base then return
-  -- the versions of a function that an earlier command declared
+  -- the versions of a function that an earlier command declared, with the records that it had then
   if (← getEnv).contains (base ++ `eq_once) then
+    let used := (← getConstInfo (base ++ `read)).type.getUsedConstants
     let sources ← forallTelescope (← getConstInfo f).type fun xs _ => sourcesOf xs
+    let sources := sources.filter fun (S, _) => used.contains S.type
     modify (·.insert f (some
       { sources, read := base ++ `read, once := base ++ `once, thm := base ++ `eq_once }))
     return
@@ -390,7 +517,17 @@ meta partial def visit (f : Name) : StateRefT State MetaM Unit := do
   let env ← getEnv
   let some (.defnInfo info) := env.find? g | return
   if (← isProp info.type) then return
-  let v ← foldEqs (← foldVars info.value)
+  -- a definition that takes most of what `f` has from `f` itself reads what `f` reads
+  let own := match env.find? f with
+    | some (.defnInfo d) => if g == f || recurses env d.value then none else some d
+    | _ => none
+  let value := match own with
+    | some d => info.value.replace fun
+      | .const c us => if c == f then some (d.value.instantiateLevelParams d.levelParams us) else none
+      | _ => none
+    | none => info.value
+  let value ← if own.isSome then Core.betaReduce value else pure value
+  let v ← foldEqs (← foldVars value)
   let mut eqs := []
   let mut reads := false
   for c in v.getUsedConstants do
@@ -469,10 +606,14 @@ where
       | _ => pure ()
     return out
 
+end
+
 /-- Has the compiler run the functions, and those that they run, with what they read from the
 certificate read once. -/
 elab "read_once" fs:ident+ : command => liftTermElabM do
   let names ← fs.mapM fun f => realizeGlobalConstNoOverloadWithInfo f
+  let hasSig := (← getEnv).contains sigSource.reads
+  letI : Sources := ⟨if hasSig then sources ++ [sigSource] else sources⟩
   withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) do
     discard <| (names.forM visit).run {}
 
