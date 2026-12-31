@@ -1499,7 +1499,19 @@ object Semantics {
                     case Sort(_, _, Some(inv), _) => call(v_P, guarded, fuel, inv, tps, env_types(env), Cons(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs), Nil())) match {
                         case Ok(holds) => ((holds) match {
                           case BoolV(true) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
-                          case PropV(_, _) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                          case PropV(t, penv) => (if (guarded) {
+                              (if (assumption_holds(v_P, penv, t)) {
+                                Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                              } else {
+                                (if (assumption_fails(v_P, penv, t)) {
+                                  Stuck()
+                                } else {
+                                  OutOfFuel()
+                                })
+                              })
+                            } else {
+                              Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                            })
                           case _ => Stuck()
                         })
                         case Stuck() => Stuck()
