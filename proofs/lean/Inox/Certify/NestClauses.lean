@@ -193,8 +193,10 @@ def nestCalls (r : TermSteps) (qs ns : List ClassSig) : List (SmtTerm × SmtTerm
     let F := freeFineData D qs V
     let es := funEqs r
     let cs := defCases r
-    let keep := fun c => (Inox.Joined.defEqIn es D c).isSome || cs.any fun p => nestCallOk D (sigsR r) Γ F V qs ns p.2 c
-    nestCallsWith D (sigsR r) Γ F V qs ns cs (Inox.Joined.bodyCands (Inox.Joined.srcCalls es D) keep 2
+    -- the signatures of the equations, computed once (`defEqT_eq`, `srcCallsT_eq`)
+    let T := Inox.Joined.defTab es D
+    let keep := fun c => (Inox.Joined.defEqT T c).isSome || cs.any fun p => nestCallOk D (sigsR r) Γ F V qs ns p.2 c
+    nestCallsWith D (sigsR r) Γ F V qs ns cs (Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2
       ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
 
 /-! ## The clauses hold -/
