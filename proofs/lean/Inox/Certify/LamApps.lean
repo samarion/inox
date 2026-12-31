@@ -416,23 +416,49 @@ def appTm (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (f : CapTm) 
     | _, _ => none
   | _ => none
 
-/-- The field `f` of the value `t` of a datatype of one constructor. -/
+/-- Whether the term is a test of a constructor. -/
+def isTest : SmtTerm → Bool
+  | .Apply (.DtTester _ _ _) _ => true
+  | _ => false
+
+omit [ByResults] in
+theorem isTest_head {t : SmtTerm} (h : isTest t = true) : ∃ s d i, smtHead t = .DtTester s d i := by
+  unfold isTest at h
+  split at h
+  · exact ⟨_, _, _, rfl⟩
+  · cases h
+
+omit [ByResults] in
+theorem isTest_spine {n : native_String} {A : SmtType} {us : List SmtTerm} : isTest (spine (.UConst n A) us) = false := by
+  cases h : isTest (spine (.UConst n A) us) with
+  | false => rfl
+  | true =>
+    obtain ⟨_, _, _, h⟩ := isTest_head h
+    rw [smtHead_uconst_spine] at h
+    cases h
+
+/-- What an expression needs of the terms of `CapTm.calls`: the tests of constructors hold, and `P` holds of the others,
+which are calls. -/
+def MetBy (P : SmtTerm → Prop) (M : SmtModel) (t : SmtTerm) : Prop :=
+  if isTest t then __smtx_model_eval M t = .Boolean true else P t
+
+/-- The field `f` of the value `t` of a datatype, where it is of a constructor that has the field, as a test says if the
+datatype has others. -/
 def selTm (R : InputRead) (L : Link) (D : List Data) (t : CapTm) (f : Id) : Option CapTm :=
   match t.k, t.ty with
-  | .data s, .ADTType d' [] => match findData D d' with
-    | some d => match d.ctors with
-      | [(c', fs')] => (L.κ.find? fun p => p.2 == c').bind fun p =>
-        match lookup_ctor R.ctors p.1.1, (L.sig R).kinds p.1.1 (L.instTargs R s) with
-        | .Ok (.Constructor _ _ fs), some (_, ks) =>
-          let j := (Lowered.fieldNames fs).idxOf f
-          match ks[j]?, fs'[j]? with
-          | some k, some q =>
-            if (L.κ.all fun q => !(q.2 == c') || q.1.1 == p.1.1) && decide (j < (Lowered.fieldNames fs).length) then
-              some ⟨k, q.2, .Apply (.DtSel (nm d.name) d.decl 0 j) t.tm, t.calls⟩ else none
-          | _, _ => none
+  | .data s, .ADTType d' [] => (findData D d').bind fun d => d.ctors.findSome? fun q0 =>
+    (L.κ.find? fun p => p.2 == q0.1).bind fun p =>
+      match findCtor D q0.1, lookup_ctor R.ctors p.1.1, (L.sig R).kinds p.1.1 (L.instTargs R s) with
+      | some (d1, i, fs'), .Ok (.Constructor _ _ fs), some (_, ks) =>
+        let j := (Lowered.fieldNames fs).idxOf f
+        match ks[j]?, fs'[j]? with
+        | some k, some q =>
+          if d1.name == d' && (L.κ.all fun q => !(q.2 == q0.1) || q.1.1 == p.1.1) &&
+              decide (j < (Lowered.fieldNames fs).length) then
+            some ⟨k, q.2, .Apply (.DtSel (nm d1.name) d1.decl i j) t.tm,
+              if d1.ctors.length = 1 then t.calls else .Apply (.DtTester (nm d1.name) d1.decl i) t.tm :: t.calls⟩ else none
         | _, _ => none
-      | _ => none
-    | none => none
+      | _, _, _ => none
   | _, _ => none
 
 /-- The component `i` of the tuple `t`. -/
@@ -558,28 +584,40 @@ theorem select_at {f : Id} : ∀ {fs : List Param} {vs : List Value} {v : Value}
       rw [dite_eq_right_of_eq_false (eq_false he)]
       exact select_at hv h
 
-/-- **The value of a field of a value of a datatype of one constructor.** -/
-theorem selTm_holds {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {M : SmtModel}
+/-- The test of the constructor `c'` of a value of a datatype. -/
+theorem test_eval {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {D : List Data} (hD : DataOk D) {P : Program}
+    (hPD : ProgData D P) {M : SmtModel} (hw : model_wf M) {d : Data} {i : Nat} {c' c2 : Id} {fs : List (Id × Ty)}
+    (hf : findCtor D c' = some (d, i, fs)) {tps : List Ty} {vs : List Value} {tm : SmtTerm}
+    (hv : HasV D (.ADTV c2 tps vs) (.ADTType d.name [])) (hm : __smtx_model_eval M tm = trV D (.ADTV c2 tps vs)) :
+    __smtx_model_eval M (.Apply (.DtTester (nm d.name) d.decl i) tm) = .Boolean (decide (c' = c2)) := by
+  obtain ⟨-, N', hN, hu⟩ := op_smt hO hty hD hPD hw (l := [("a", .ADTType d.name [], .ADTV c2 tps vs)])
+    (by simp only [List.mem_cons, List.not_mem_nil, or_false]; rintro p rfl; assumption)
+    (e := .IsConstructor (.Variable "a") c') (T := .BooleanType)
+    (.isCons hf (.var rfl (hasV_fragTy hv)))
+    (n := 1) (u := .BoolV (decide (c' = c2))) (by simp [fevalA, lookup_var, env_vars])
+  have e1 := hN "a" _ (.ADTV c2 tps vs) rfl (by simp [lookup_var])
+  simp only [tr, hf, __smtx_model_eval] at hu e1 ⊢
+  rw [hm, ← e1]
+  exact hu
+
+/-- **The value of a field of a value of a datatype**, of a constructor that has the field. -/
+theorem selTm_holds {O : Oracle} (hO : O.Sound) (hsm : LogosTyping) {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
+    {P : Program} (hPD : ProgData D P) {M : SmtModel} (hw : model_wf M)
     {cs : List LiftCap} {w : LiftCap → Value} {t0 t : CapTm} {e : Expr} {f : Id} (h : selTm R L D t0 f = some t)
+    (hts : ∀ c ∈ t.calls, isTest c = true → __smtx_model_eval M c = .Boolean true)
     (he : t0.Holds O R L D M cs w e) : t.Holds O R L D M cs w (.ADTSelector e f) := by
   unfold selTm at h
   split at h
   swap
   · cases h
   next s d' hk hty =>
-  split at h
-  swap
-  · cases h
-  next d hd =>
-  split at h
-  swap
-  · cases h
-  next c' fs' hcs =>
+  obtain ⟨d, hd, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨q0, hq0, h⟩ := List.exists_of_findSome?_eq_some h
   obtain ⟨p, -, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
   swap
   · cases h
-  next c0 s0 fs s1 ks hl hks =>
+  next d2 i2 fs' c0 s0 fs s1 ks hf2 hl hks =>
   dsimp only at h
   split at h
   swap
@@ -590,7 +628,7 @@ theorem selTm_holds {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   cases h
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq,
     decide_eq_true_eq] at hok
-  obtain ⟨hall, hjl⟩ := hok
+  obtain ⟨⟨rfl, hall⟩, hjl⟩ := hok
   obtain ⟨r, r', N, hH, hV, hvt, hvm, hE⟩ := he
   rw [hk] at hH hV
   rw [hty] at hvt
@@ -605,17 +643,23 @@ theorem selTm_holds {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   -- the constructor
   obtain ⟨c3, vs3, d1, i, fs1, hv3, hf3, hdn, hvs3⟩ := hasV_data hvt
   cases hv3
-  obtain ⟨hdm, hdi⟩ := findCtor_spec hf3
-  obtain ⟨hdm', hdn'⟩ := findData_spec hd
-  obtain rfl := data_eq_of_name hD.nodup hdm hdm' (hdn.trans hdn'.symm)
-  rw [hcs] at hdi
-  obtain ⟨rfl, hdi⟩ : i = 0 ∧ (c', fs') = (c2, fs1) := by
-    cases i with
-    | zero => exact ⟨rfl, by simpa using hdi⟩
-    | succ i => simp at hdi
-  cases hdi
+  obtain rfl : q0.1 = c2 := by
+    by_cases h1 : d2.ctors.length = 1
+    · obtain ⟨hdm, hdi⟩ := findCtor_spec hf3
+      obtain ⟨hdm', hdi'⟩ := findCtor_spec hf2
+      obtain rfl := data_eq_of_name hD.nodup hdm hdm' hdn
+      obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp h1
+      rw [hx] at hdi hdi'
+      have e1 := List.mem_singleton.mp (List.mem_of_getElem? hdi)
+      have e2 := List.mem_singleton.mp (List.mem_of_getElem? hdi')
+      exact congrArg Prod.fst (e2.trans e1.symm)
+    · have h2 := hts (.Apply (.DtTester (nm d2.name) d2.decl i2) t0.tm) (by simp [h1]) rfl
+      rw [test_eval hO hsm hD hPD hw hf2 hvt hvm] at h2
+      simpa using h2
+  rw [hf2] at hf3
+  cases hf3
   have hcp : c = p.1.1 := by
-    have hc2 : L.ctorAt R c _ = some c' := hc2
+    have hc2 : L.ctorAt R c _ = some q0.1 := hc2
     unfold Link.ctorAt at hc2
     split at hc2
     swap
@@ -633,7 +677,7 @@ theorem selTm_holds {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
     simp only [List.get_eq_getElem, List.getElem_map, (List.getElem?_eq_some_iff.mp hu').2,
       (List.getElem?_eq_some_iff.mp hqj).2] at this
     exact this
-  refine ⟨u, u', N, hHu, hVu, hut, eval_field hD hf3 (by simpa using hvs3.length_eq) hu' hvm, fun E h n hn => ?_⟩
+  refine ⟨u, u', N, hHu, hVu, hut, eval_field hD hf2 (by simpa using hvs3.length_eq) hu' hvm, fun E h n hn => ?_⟩
   rw [eval, hE E (fun p hp hx => h p hp (by simp [occurs_free, hx])) n hn]
   simp only [InputRead.program, hl]
   exact select_at hu hjl
@@ -916,17 +960,13 @@ theorem callTm_calls {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {
   rfl
 
 theorem selTm_calls {R : InputRead} {L : Link} {D : List Data} {t0 t : CapTm} {f : Id} (h : selTm R L D t0 f = some t) :
-    t.calls = t0.calls := by
+    ∀ c ∈ t0.calls, c ∈ t.calls := by
   unfold selTm at h
   split at h
   swap
   · cases h
-  split at h
-  swap
-  · cases h
-  split at h
-  swap
-  · cases h
+  obtain ⟨d, -, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨q0, -, h⟩ := List.exists_of_findSome?_eq_some h
   obtain ⟨p, -, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
   swap
@@ -936,7 +976,11 @@ theorem selTm_calls {R : InputRead} {L : Link} {D : List Data} {t0 t : CapTm} {f
   swap
   · cases h
   split at h <;> cases h
-  rfl
+  intro c hc
+  dsimp only
+  split
+  · exact hc
+  · exact .tail _ hc
 
 theorem compTm_calls {D : List Data} {t0 t : CapTm} {i : Int} (h : compTm D t0 i = some t) : t.calls = t0.calls := by
   unfold compTm at h
@@ -948,6 +992,34 @@ theorem compTm_calls {D : List Data} {t0 t : CapTm} {i : Int} (h : compTm D t0 i
   · cases h
   split at h <;> cases h
   rfl
+
+theorem appTm_called {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {tf t : CapTm} {ts : List CapTm}
+    (h : appTm R L D S tf ts = some t) {P : SmtTerm → Prop} {M : SmtModel} (hm : MetBy P M t.tm) : P t.tm := by
+  unfold appTm at h
+  split at h
+  swap
+  · cases h
+  split at h
+  swap
+  · cases h
+  split at h <;> cases h
+  simpa [MetBy, isTest_spine] using hm
+
+theorem callTm_called {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {f : Id} {θ : List Ty} {t : CapTm}
+    {ts : List CapTm} (h : callTm R L D S f θ ts = some t) {P : SmtTerm → Prop} {M : SmtModel} (hm : MetBy P M t.tm) :
+    P t.tm := by
+  unfold callTm at h
+  obtain ⟨o, -, h⟩ := List.exists_of_findSome?_eq_some h
+  split at h
+  swap
+  · cases h
+  split at h
+  swap
+  · cases h
+  dsimp only at h
+  rw [Option.ite_none_right_eq_some] at h
+  cases h.2
+  simpa [MetBy, isTest_spine] using hm
 
 /-- **The value of an expression of captured variables.** Where the query calls the terms of the applications and the calls in it,
 the expression has a value in the input, to which that of its term is lowered. -/
@@ -965,14 +1037,14 @@ theorem LamSrc.capTm_holds {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdm
       (∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
         (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p) ∧
       HasV D (v p) p.ty ∧ __smtx_model_eval M p.tm = trV D (v p)) →
-    ∀ (n : Nat) {e : Expr} {t : CapTm}, s.capTm R L D S N n e = some t → (∀ c ∈ t.calls, Called G O Pl D S M c) →
+    ∀ (n : Nat) {e : Expr} {t : CapTm}, s.capTm R L D S N n e = some t → (∀ c ∈ t.calls, MetBy (Called G O Pl D S M) M c) →
       t.Holds O R L D M s.caps w e
   | s, w, v, hv, n + 1, e, t, h, hc => by
     have hargs : ∀ {es : List Expr} {ts : List CapTm}, es.mapM (s.capTm R L D S N n) = some ts →
-        (∀ t ∈ ts, ∀ c ∈ t.calls, Called G O Pl D S M c) →
+        (∀ t ∈ ts, ∀ c ∈ t.calls, MetBy (Called G O Pl D S M) M c) →
         List.Forall₂ (fun t e => t.Holds O R L D M s.caps w e) ts es := fun hm hts =>
       .flip (forall₂_imp_mem (.flip (mapM_forall₂ hm)) fun e t ht h => capTm_holds hO hTW hR hty hS hP hA hB hI hK hw hcalls hN hv n h (hts t ht))
-    have hrec : ∀ {e : Expr} {t : CapTm}, s.capTm R L D S N n e = some t → (∀ c ∈ t.calls, Called G O Pl D S M c) →
+    have hrec : ∀ {e : Expr} {t : CapTm}, s.capTm R L D S N n e = some t → (∀ c ∈ t.calls, MetBy (Called G O Pl D S M) M c) →
         t.Holds O R L D M s.caps w e := fun h hc => capTm_holds hO hTW hR hty hS hP hA hB hI hK hw hcalls hN hv n h hc
     unfold LamSrc.capTm at h
     split at h
@@ -985,16 +1057,16 @@ theorem LamSrc.capTm_holds {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdm
     · obtain ⟨tf, hf, h⟩ := Option.bind_eq_some_iff.mp h
       obtain ⟨ts, hts, h⟩ := Option.bind_eq_some_iff.mp h
       rw [appTm_calls h] at hc
-      exact appTm_holds hO hty hS hP hA hcalls h (hc _ (by simp))
+      exact appTm_holds hO hty hS hP hA hcalls h (appTm_called h (hc _ (by simp)))
         (capTm_holds hO hTW hR hty hS hP hA hB hI hK hw hcalls hN hv n hf fun c h => hc c (by simp [h]))
         (hargs hts fun t ht c h => hc c (List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, ht, h⟩)))
     · obtain ⟨ts, hts, h⟩ := Option.bind_eq_some_iff.mp h
       rw [callTm_calls h] at hc
-      exact callTm_holds hO hty hS hP hB hcalls h (hc _ (.head _))
+      exact callTm_holds hO hty hS hP hB hcalls h (callTm_called h (hc _ (.head _)))
         (hargs hts fun t ht c h => hc c (.tail _ (List.mem_flatMap.mpr ⟨t, ht, h⟩)))
     · obtain ⟨t0, h0, h⟩ := Option.bind_eq_some_iff.mp h
-      rw [selTm_calls h] at hc
-      exact selTm_holds hS.data h (capTm_holds hO hTW hR hty hS hP hA hB hI hK hw hcalls hN hv n h0 hc)
+      exact selTm_holds hO hty hS.data hP.data hw h (fun c h ht => by simpa [MetBy, ht] using hc c h)
+        (capTm_holds hO hTW hR hty hS hP hA hB hI hK hw hcalls hN hv n h0 fun c hm => hc c (selTm_calls h c hm))
     · obtain ⟨t0, h0, h⟩ := Option.bind_eq_some_iff.mp h
       rw [compTm_calls h] at hc
       exact compTm_holds hS.data h (capTm_holds hO hTW hR hty hS hP hA hB hI hK hw hcalls hN hv n h0 hc)
@@ -1271,7 +1343,7 @@ theorem LamSrc.capApp_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.prog
     [G.Reads] {Pl : Program} {D : List Data} {S : List Sig} {M : SmtModel} {N : List NamedSrc} {bs : List Binding} (H : CapHyps O R L G Pl D S N bs M)
     {ok : SmtTerm → Bool} {big : CapMode} {Ts : List Ty} {U : Ty} {i : Nat} {s : LamSrc} (hT : L.appTy R s.h = some (.FunctionType Ts U))
     {u : SmtTerm} (hs : s.Coded R L O D bs M u) {c : Expr} (hc : c ∈ s.bodies R L Ts)
-    {q : List SmtTerm × LamSrc} (h : s.capApp R L D S N ok big Ts U i c = some q) (hq : ∀ t ∈ q.1, Called G O Pl D S M t) :
+    {q : List SmtTerm × LamSrc} (h : s.capApp R L D S N ok big Ts U i c = some q) (hq : ∀ t ∈ q.1, MetBy (Called G O Pl D S M) M t) :
     q.2.Coded R L O D bs M u ∧ q.2.h = s.h := by
   unfold LamSrc.capApp at h
   dsimp only at h
@@ -1327,12 +1399,12 @@ theorem LamSrc.capApps_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.pro
     [G.Reads] {Pl : Program} {D : List Data} {S : List Sig} {M : SmtModel} {N : List NamedSrc} {bs : List Binding} (H : CapHyps O R L G Pl D S N bs M)
     {ok : SmtTerm → Bool} {big : CapMode} {Ts : List Ty} {U : Ty} {u : SmtTerm} : ∀ (n : Nat) {s : LamSrc},
     L.appTy R s.h = some (.FunctionType Ts U) → s.Coded R L O D bs M u → ∀ {q : List SmtTerm × LamSrc},
-      s.capApps R L D S N ok big Ts U n = some q → (∀ t ∈ q.1, Called G O Pl D S M t) → q.2.Coded R L O D bs M u
+      s.capApps R L D S N ok big Ts U n = some q → (∀ t ∈ q.1, MetBy (Called G O Pl D S M) M t) → q.2.Coded R L O D bs M u
   | 0, _, _, _, _, h, _ => by cases h
   | n + 1, s, hT, hs, q, h, hq => by
     unfold LamSrc.capApps at h
     obtain ⟨q0, hf, rfl⟩ := Option.map_eq_some_iff.mp h
-    have key : (∀ t ∈ q0.1, Called G O Pl D S M t) → q0.2.Coded R L O D bs M u ∧ q0.2.h = s.h := fun hq0 => by
+    have key : (∀ t ∈ q0.1, MetBy (Called G O Pl D S M) M t) → q0.2.Coded R L O D bs M u ∧ q0.2.h = s.h := fun hq0 => by
       cases hx : (s.bodies R L Ts).findSome? (s.capApp R L D S N ok big Ts U n) with
       | some q1 =>
         rw [hx] at hf
@@ -1397,7 +1469,7 @@ theorem LamSrc.captured_coded {O : Oracle} {R : InputRead} [KeepsAdmitted O R.pr
     {L : Link} [CloOk R L] {G : Graph} [G.Reads] {Pl : Program} {D : List Data} {S : List Sig} {M : SmtModel}
     {N : List NamedSrc} {bs : List Binding} (H : CapHyps O R L G Pl D S N bs M) {ok : SmtTerm → Bool} {u : SmtTerm} {s : LamSrc}
     (hs : s.Coded R L O D bs M u) {q : List SmtTerm × LamSrc} (hq : q ∈ s.captured R L D S N ok)
-    (hc : ∀ t ∈ q.1, Called G O Pl D S M t) : q.2.Coded R L O D bs M u := by
+    (hc : ∀ t ∈ q.1, MetBy (Called G O Pl D S M) M t) : q.2.Coded R L O D bs M u := by
   unfold LamSrc.captured at hq
   split at hq
   swap
@@ -1461,23 +1533,38 @@ def putDefCalls (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) (J 
       some (ds.foldr (fun d g => .and (.eq d.1 d.2) g) q.1,
         spine (smtHead q.2) (us.map fun u => ds.foldl (fun u _ => putDefs ds u) u))
 
-/-- The conditions of the calls `J` under which evaluation goes through all of the terms `ts`: one for each. -/
+/-- The conditions of the calls `J` under which evaluation goes through all of the terms `ts`: one for each, which is the
+term itself for a test of a constructor. -/
 def callGuards (J : List (SmtTerm × SmtTerm)) : List SmtTerm → List (List SmtTerm)
   | [] => [[]]
   | t :: ts =>
     let gs := ((J.filter fun q => decide (q.2 = t)).map Prod.fst).eraseDups
-    let gs := if gs.contains (.Boolean true) then [.Boolean true] else gs
+    let gs := if isTest t then [t] else if gs.contains (.Boolean true) then [.Boolean true] else gs
     gs.flatMap fun g => (callGuards J ts).map (g :: ·)
+
+/-- The readings of the lambda `n` with the values that it captures, those of the terms of `calls`: also of fields that
+only some constructors have, and without these. -/
+def capRefs (R : InputRead) (r : TermSteps) (L : Link) (calls : List SmtTerm) (n : LamRef) :
+    List (Bool × List SmtTerm × LamSrc) :=
+  let l := refCaps R r L (namedSrcs R r L) (fun t => isTest t || calls.contains t) n
+  if l.any fun q => q.2.1.any isTest then l ++ refCaps R r L (namedSrcs R r L) calls.contains n else l
+
+theorem capRefs_mem {R : InputRead} {r : TermSteps} {L : Link} {calls : List SmtTerm} {n : LamRef}
+    {q : Bool × List SmtTerm × LamSrc} (h : q ∈ capRefs R r L calls n) : ∃ ok, q ∈ refCaps R r L (namedSrcs R r L) ok n := by
+  unfold capRefs at h
+  dsimp only at h
+  split at h
+  · exact (List.mem_append.mp h).elim (⟨_, ·⟩) (⟨_, ·⟩)
+  · exact ⟨_, h⟩
 
 /-- The equalities of the lambdas `ns1` with the function values that they only apply, and with the lambdas `ns2`, where
 one captures the values of applications (`LamSrc.captured`): evaluation goes through these, by the calls `J`. -/
 def capClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (ns1 ns2 : List (LamName LamRef)) :
     List SmtTerm :=
-  let ok := (J.map Prod.snd).contains
+  let calls := J.map Prod.snd
   let imp (gs : List SmtTerm) (c : SmtTerm) := impAll (gs.filter (· ≠ .Boolean true)) c
-  let Ns := namedSrcs R r L
-  let l1 := ns1.map fun n => (n, refCaps R r L Ns ok n.ref)
-  let l2 := ns2.map fun n => (n, refCaps R r L Ns ok n.ref)
+  let l1 := ns1.map fun n => (n, capRefs R r L calls n.ref)
+  let l2 := ns2.map fun n => (n, capRefs R r L calls n.ref)
   ((l1.flatMap fun (n, l) => l.flatMap fun (cap, ts, s) => if !cap then [] else
       (s.etas R L).flatMap fun t => (callGuards J ts).map fun gs => imp (n.guard :: gs) (.eq n.code t)) ++
     l1.flatMap fun (n1, l1) => l2.flatMap fun (n2, l2) => if n1.code = n2.code then [] else
@@ -1493,10 +1580,10 @@ that they only apply, and are equal where the terms that they capture are. -/
 def CapsEq (R : InputRead) (r : TermSteps) (L : Link) (ns : List (LamName LamRef)) (P : SmtTerm → Prop) (M : SmtModel) :
     Prop :=
   ∀ ok, ∀ n1 ∈ ns, __smtx_model_eval M n1.guard = SmtValue.Boolean true →
-    ∀ q1 ∈ refCaps R r L (namedSrcs R r L) ok n1.ref, (∀ t ∈ q1.2.1, P t) →
+    ∀ q1 ∈ refCaps R r L (namedSrcs R r L) ok n1.ref, (∀ t ∈ q1.2.1, MetBy P M t) →
       (∀ t ∈ q1.2.2.etas R L, __smtx_model_eval M n1.code = __smtx_model_eval M t) ∧
       ∀ n2 ∈ ns, __smtx_model_eval M n2.guard = SmtValue.Boolean true →
-        ∀ q2 ∈ refCaps R r L (namedSrcs R r L) ok n2.ref, (∀ t ∈ q2.2.1, P t) →
+        ∀ ok2, ∀ q2 ∈ refCaps R r L (namedSrcs R r L) ok2 n2.ref, (∀ t ∈ q2.2.1, MetBy P M t) →
           ∀ ts ∈ srcPairs R L (dataOf r) (LamSrc.bodies R L) q1.2.2 q2.2.2,
             (∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) → __smtx_model_eval M t.1 = __smtx_model_eval M t.2) →
               __smtx_model_eval M n1.code = __smtx_model_eval M n2.code
@@ -1564,13 +1651,22 @@ theorem putDefCalls_called [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P :
   exact key es u
 
 omit [ByResults] in
-theorem callGuards_mem {J : List (SmtTerm × SmtTerm)} {Q : SmtTerm → Prop} {P : SmtTerm → Prop}
-    (hJ : ∀ q ∈ J, Q q.1 → P q.2) : ∀ {ts gs : List SmtTerm}, gs ∈ callGuards J ts → (∀ g ∈ gs, Q g) → ∀ t ∈ ts, P t
+theorem callGuards_mem {J : List (SmtTerm × SmtTerm)} {M : SmtModel} {P : SmtTerm → Prop}
+    (hJ : ∀ q ∈ J, __smtx_model_eval M q.1 = SmtValue.Boolean true → P q.2) : ∀ {ts gs : List SmtTerm},
+    gs ∈ callGuards J ts → (∀ g ∈ gs, __smtx_model_eval M g = SmtValue.Boolean true) → ∀ t ∈ ts, MetBy P M t
   | t :: ts, gs, h, hg, t', ht => by
     simp only [callGuards, List.mem_flatMap, List.mem_map] at h
     obtain ⟨g, hm, gs, hgs, rfl⟩ := h
     rcases List.mem_cons.mp ht with rfl | ht
-    · have hm : g ∈ ((J.filter fun q => decide (q.2 = t')).map Prod.fst).eraseDups := by
+    · unfold MetBy
+      split at hm
+      · next ht =>
+        simp only [ht, ite_true]
+        rw [← List.mem_singleton.mp hm]
+        exact hg _ (.head _)
+      next ht =>
+      simp only [ht, Bool.false_eq_true, ite_false]
+      have hm : g ∈ ((J.filter fun q => decide (q.2 = t')).map Prod.fst).eraseDups := by
         split at hm
         · next h => rw [List.mem_singleton.mp hm]; simpa using h
         · exact hm
@@ -1602,7 +1698,8 @@ theorem capClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L :
     · cases hc
     obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp hc
     obtain ⟨gs, hgs, rfl⟩ := List.mem_map.mp hc
-    refine himp hb fun hg => eval_eq_of_eq ((h _ n (h1 n hn) (hg _ (.head _)) _ hs ?_).1 t ht)
+    obtain ⟨ok, hs⟩ := capRefs_mem hs
+    refine himp hb fun hg => eval_eq_of_eq ((h ok n (h1 n hn) (hg _ (.head _)) _ hs ?_).1 t ht)
     exact callGuards_mem hJ hgs fun g h => hg g (.tail _ h)
   · obtain ⟨_, hm1, hc⟩ := List.mem_flatMap.mp hc
     obtain ⟨n1, hn1, rfl⟩ := List.mem_map.mp hm1
@@ -1616,14 +1713,16 @@ theorem capClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L :
     dsimp only at hc
     split at hc
     · cases hc
+    obtain ⟨ok1, hs1⟩ := capRefs_mem hs1
+    obtain ⟨ok2, hs2⟩ := capRefs_mem hs2
     obtain ⟨ps, hps, hc⟩ := List.mem_flatMap.mp hc
     obtain ⟨gs, hgs, hc⟩ := List.mem_flatMap.mp hc
     have key : (∀ g ∈ n1.guard :: n2.guard :: gs ++ (ps.filter fun t => t.1 ≠ t.2).map fun t => SmtTerm.eq t.1 t.2,
         __smtx_model_eval M g = SmtValue.Boolean true) → __smtx_model_eval M n1.code = __smtx_model_eval M n2.code := by
       intro hg
       have hP := callGuards_mem hJ hgs fun g h => hg g (List.mem_append_left _ (.tail _ (.tail _ h)))
-      refine (h _ n1 (h1 n1 hn1) (hg _ (.head _)) _ hs1 fun t ht => hP t (List.mem_append_left _ ht)).2 n2 (h2 n2 hn2)
-        (hg _ (.tail _ (.head _))) _ hs2 (fun t ht => hP t (List.mem_append_right _ ht)) ps hps fun t ht hr => ?_
+      refine (h ok1 n1 (h1 n1 hn1) (hg _ (.head _)) _ hs1 fun t ht => hP t (List.mem_append_left _ ht)).2 n2 (h2 n2 hn2)
+        (hg _ (.tail _ (.head _))) ok2 _ hs2 (fun t ht => hP t (List.mem_append_right _ ht)) ps hps fun t ht hr => ?_
       by_cases he : t.1 = t.2
       · rw [he]
       · exact eval_eq_true_eq
@@ -1710,7 +1809,7 @@ theorem capClauses_interps (R : InputRead) (is : List Interpretation) (r : TermS
       simp only [srcOk2, srcOkB_interps, withRefs_interps]
     simp only [namedSrcs, h4, lamSrc_interps, show lamNames { R with interps := is } r L = lamNames R r L from rfl]
   funext J ns1 ns2
-  simp only [capClauses, h, h2, h3, bodies_interps, srcPairs_interps]
+  simp only [capClauses, capRefs, h, h2, h3, bodies_interps, srcPairs_interps]
 
 theorem captured_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.sig R).kinds)
     (h2 : L'.κ = L.κ) (h3 : L'.instTargs R = L.instTargs R) (h4 : capDTy R L' = capDTy R L)
@@ -1904,7 +2003,7 @@ theorem lamNames_caps [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     funext B s1 s2
     simp only [srcPairs, hAT, hJF, hDT]
   have key : ∀ ok, ∀ n ∈ lamNamesOf R r L0 C, __smtx_model_eval M n.guard = SmtValue.Boolean true →
-      ∀ q ∈ refCaps R r L0 (namedSrcs R r L0) ok n.ref, (∀ t ∈ q.2.1, Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M t) →
+      ∀ q ∈ refCaps R r L0 (namedSrcs R r L0) ok n.ref, (∀ t ∈ q.2.1, MetBy (Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M) M t) →
         q.2.2.Coded R L O (dataOf r) bs M n.code := by
     intro ok n hn hg q hq hc
     unfold refCaps at hq
@@ -1929,8 +2028,8 @@ theorem lamNames_caps [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       exact LamSrc.captured_coded H hc0 (hC ▸ hp) hc
   intro ok n1 hn1 hg1 q1 hq1 hc1
   have k1 := key ok n1 hn1 hg1 q1 hq1 hc1
-  refine ⟨fun t ht => LamSrc.etas_eq hO hTW k1 (hE ▸ ht), fun n2 hn2 hg2 q2 hq2 hc2 ts hts ht => ?_⟩
+  refine ⟨fun t ht => LamSrc.etas_eq hO hTW k1 (hE ▸ ht), fun n2 hn2 hg2 ok2 q2 hq2 hc2 ts hts ht => ?_⟩
   rw [hSP, ← hB] at hts
-  exact srcPairs_eq hO hTW hS.data k1 (key ok n2 hn2 hg2 q2 hq2 hc2) (fun _ _ _ h => h) hts ht
+  exact srcPairs_eq hO hTW hS.data k1 (key ok2 n2 hn2 hg2 q2 hq2 hc2) (fun _ _ _ h => h) hts ht
 
 end Inox.Certify
