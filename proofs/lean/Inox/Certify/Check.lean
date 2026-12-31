@@ -420,7 +420,8 @@ theorem defChoices_same {facts : Bool} {r r' : TermSteps} (h : r' ∈ defChoices
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
-and in an order where each target comes with what it means (`arranged`), and then with the values of
+and in an order where each target comes with what it means (`arranged`), also where fewer targets mean that their calls give
+values (`openStarts`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
 constants (`okSkolems`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
@@ -432,7 +433,9 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := okSkolems R rg L }
   let rs := (startChoices r).map fun starts => { rk with starts }
-  (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).flatMap fun r =>
+    let ra := Inox.Rules.arranged r
+    ra :: (Inox.Rules.openStarts ra).toList
 
 theorem copyDefs_same (r : TermSteps) :
     (copyDefs r).assums = r.assums ∧ (copyDefs r).trusted = r.trusted := ⟨rfl, rfl⟩
@@ -446,8 +449,13 @@ theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   obtain ⟨b, -, h⟩ := List.mem_flatMap.mp h
   have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
-  obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
-  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
+  obtain ⟨r1, h1, h⟩ := List.mem_flatMap.mp h
+  have hr' : r'.assums = r1.assums ∧ r'.trusted = r1.trusted := by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Inox.Rules.arranged_same r1
+    · obtain ⟨h2, h3⟩ := Inox.Rules.openStarts_same (Option.mem_toList.mp h)
+      exact ⟨h2.trans (Inox.Rules.arranged_assums r1), h3.trans (Inox.Rules.arranged_trusted r1)⟩
+  rw [hr'.1, hr'.2, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
