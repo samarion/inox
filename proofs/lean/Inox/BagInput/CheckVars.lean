@@ -165,6 +165,15 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     rw [erase_all_enc, erase_all_erase_all]
     exact this.1
 
+/-- Each entry of the input of a certificate with its encoding, those with type parameters too: an entry
+with type parameters is encoded at the substitution `[]`, where its type parameters stay, so that its
+closures that capture values of these type parameters (`GenericV`) encode as those of an entry without. -/
+def LamsCert.allCerts (LC : LamsCert) : List (LambdaEntry × LamCert) :=
+  LC.certs ++ LC.poly.map fun p => (p.1, p.2.2)
+
+theorem LamsCert.allCerts_fst (LC : LamsCert) : LC.allCerts.map Prod.fst = LC.lams := by
+  simp [LamsCert.allCerts, LamsCert.lams, Function.comp_def]
+
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
 def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) :
@@ -216,7 +225,7 @@ def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
       lamsSubstCheck C R0 Re LC),
     ("the lambdas of the encoded input are encodings, where these are the functions that quantifiers range over",
       exactLamsCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
-        LC.certs es)]
+        LC.allCerts es)]
 
 /-- Whether the hypotheses of `no_solution_of_checkVars` that are computed hold. -/
 def checkVars (L : BagLink) (C : Coverage) (es : List LamEntry)
@@ -295,7 +304,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
     (hkS : InKeeps (varOracle O C R0 Re LC.entries) C R0 Re plainS)
     [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
-    (hin : exactFns C ≠ [] → O.AdmitsTyped R0.program (LC.certs.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
+    (hin : exactFns C ≠ [] → O.AdmitsTyped R0.program (LC.allCerts.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
       (exactFns C ≠ [] → O1.AdmitsLams Re.program es) → ResAdm O1 Re.program → O1.Respects → O1.ExtCoherent →
       KeepsAdmitted O1 Re.program →
