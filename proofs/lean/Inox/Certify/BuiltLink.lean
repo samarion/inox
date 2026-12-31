@@ -672,7 +672,8 @@ theorem veq_prim (hO : O.Sound) {P : Program} {v w : Value} (hv : Inox.Encoded.I
 
 /-- **The solver may unfold a call on values that are built in place with their representations.** -/
 theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hty : quotTypesCheck R L es = true) (hA : R.QuotientsOk O)
+    (hty : quotTypesCheck R L es = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
+    (hA : R.QuotientsOk O C)
     (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O)) {W : List Id}
     (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true)
     (hS : SigOk (dataOf r) (sigsR r))
@@ -928,7 +929,8 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
 
 /-- The functions of `quotBuilts` have `BuiltOk`. -/
 theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hty : quotTypesCheck R L es = true) (hA : R.QuotientsOk O)
+    (hty : quotTypesCheck R L es = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
+    (hA : R.QuotientsOk O C)
     (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O))
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O (dataOf r) (sigsR r)

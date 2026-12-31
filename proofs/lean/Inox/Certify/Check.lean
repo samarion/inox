@@ -741,8 +741,8 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients
 (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
 rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
-holds (`no_input_solution_quotients`). -/
-def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+holds (`no_input_solution_quotients`), which covers the lambdas that `K` accepts. -/
+def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (K : Option LamCheck) :
     Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
@@ -757,17 +757,17 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
       -- the link of the steps with their functions that never get stuck marked, first, to give up early
       if !quotLinked R (markSafe R r L) L Q es then none else
       -- (every construction of the other quotients has a class, which `builtX` reads without these)
-      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es)
+      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es K)
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
 
 /-- The arms of the reading `R` of an input with quotients, and of the steps `r`: that of the input, or, where
 its constraints negate quantifiers, that of the input that has their variables (`InputRead.negated`). -/
-def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (K : Option LamCheck) (R : InputRead) :
     Option String :=
   let _ : ByResults := ⟨false, [], []⟩
-  if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
+  if negCheck R then quotLinkedWhy certificate checked r R.negated K else quotLinkedWhy certificate checked r R K
 
 read_once quotNegWhy
 
@@ -783,7 +783,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r none)
     | .error _ => none
   | .error _ => none
 
@@ -823,7 +823,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
               Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-          (quotNegWhy encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+          (quotNegWhy encoded checked r (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
@@ -853,7 +853,7 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
             (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
             encodedQuotsOk L Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
-          (quotNegWhy encoded checked r Re).map fun _ =>
+          (quotNegWhy encoded checked r (some (encodedLams L)) Re).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none

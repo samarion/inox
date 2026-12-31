@@ -1358,7 +1358,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           ((L.la.lookup c).getD []) ws := hws
       generalize has : (L.la.lookup c).getD [] = as at hws hwit hnd hgr hwf hwf' ⊢
       -- the values decoded from the codes of the captured values are of the classes of these
-      have hdec := lamArgs_dec (O := O) (cd := cd) hO hCC.1 hC.ctorInj
+      have hdec := lamArgs_dec (O := O) (cd := cd) hO hnq hCC.1 hC.ctorInj
         (cloSorts_spec hψ (cloSorts_ok L R)) hwit hws
       have hrel : EnvSame O R.program (L.laCtx R c as) vs
           (zipB (as.map Prod.fst) (decArgs (L.decs O cd R c as) ws)) := by

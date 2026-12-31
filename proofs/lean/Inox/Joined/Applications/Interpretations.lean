@@ -159,7 +159,7 @@ theorem argC_interps (L : Link) : L.argC { R with interps := is } = L.argC R := 
 theorem laTy_interps (L : Link) : L.laTy { R with interps := is } = L.laTy R := by
   have h : L.capTy { R with interps := is } = L.capTy R := by
     funext T; simp only [Link.capTy, argN_interps]; rfl
-  funext c x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h, argN_interps]; rfl
 
 theorem laCheck_interps (r : TermSteps) (L : Link) : laCheck { R with interps := is } r L = laCheck R r L := by
   funext c p; unfold laCheck; simp only [laTy_interps]; rfl

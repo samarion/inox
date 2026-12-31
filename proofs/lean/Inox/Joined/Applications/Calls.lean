@@ -1539,7 +1539,7 @@ carries (`Link.inBs`) don't matter for the checks of its lambdas. -/
 theorem laTy_refs : ({ L with ur := u, rf := f } : Link).laTy R = L.laTy R := by
   have h : ({ L with ur := u, rf := f } : Link).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_refs]; rfl
-  funext c x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h, argN_refs]; rfl
 
 theorem laCheck_refs : laCheck R r { L with ur := u, rf := f } = laCheck R r L := by
   funext c p; unfold laCheck; simp only [laTy_refs]; rfl

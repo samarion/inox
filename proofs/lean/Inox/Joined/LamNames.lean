@@ -33,11 +33,12 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 /-- The type that the body of the lambda `c` of the link gives a variable `x` that it captures: the
 integers, or the type that `Link.lt` gives it, or, for a function value, which `Link.capG`
-reads at a graph, the function type of its graph, whatever its parameters and result are. -/
+reads at a graph, the function type of its graph, whatever its parameters and result are. Without quotients,
+`Link.lt` gives types of arguments of function values only (`Link.argN`). -/
 def Link.laTy (L : Link) (R : InputRead) (c x : Id) : Option Ty :=
   match L.capG R c x with
   | none => match L.lt.lookup (c, x) with
-    | some T => if L.capTy R T then some T else none
+    | some T => if L.capTy R T && (L.quots.isSome || L.argN R T) then some T else none
     | none => some .IntegerType
   | some g => match L.appTy R g with
     | some (.FunctionType Ts U) => some (.FunctionType Ts U)

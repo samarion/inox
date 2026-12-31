@@ -69,13 +69,13 @@ def rinvOfOnce (R : InputRead) (r : TermSteps) (n : Nat) (L : Link) : List Seman
     rfl
 
 /-- Whether the steps `r` of an input `R` with the quotients `Q`, linked by `L`, show that it has no
-solution, where the classes and the clauses are those that the link finds (`quotCheck`). -/
+solution, where the classes and the clauses are those that the link finds (`quotCheck`), and `K` accepts its lambdas. -/
 def quotArm [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
-    (es : List Semantics.Id) : Bool :=
+    (es : List Semantics.Id) (K : Option LamCheck) : Bool :=
   let qs := quotClasses R r L Q es
   let ns := nestClasses R r L Q es
   let Bs := quotBuilts R r L Q es
-  quotCheck R r L Q es (linkX R r L qs ns Bs (bagSigs R r L Q es) (partVars R L es)) (linkVs R r L qs ns Bs)
+  quotCheck R r L Q es (linkX R r L qs ns Bs (bagSigs R r L Q es) (partVars R L es)) (linkVs R r L qs ns Bs) K
 
 /-- The checks of `quotCheck` of the link `L` alone, which don't read the rules: those that the steps `r` fail
 before they are arranged, they fail after too. -/

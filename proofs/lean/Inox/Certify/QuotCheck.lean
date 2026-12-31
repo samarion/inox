@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.CodedLamCheck
 public import Inox.Certify.BagLink
 public import Inox.Certify.BuiltCalls
 public import Inox.Certify.BuiltNest
@@ -59,12 +60,13 @@ def lamReadsX (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots
 
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. The input
-may have variables of functions. -/
+may have variables of functions. The lambdas that the query names by codes are ones that `K` accepts. -/
 def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
-    (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
+    (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) (K : Option LamCheck) : Bool :=
   sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
     firstOrderCheck R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) (quotPairs R r L es) &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && typFnsQuotCheck R r L es &&
+    codedLamsB K R L &&
     (let Y := lamReadsX R r L Q es
      let Z := appPartsX R r L Q es
      queryRulesCheck R r L
@@ -497,16 +499,16 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
     {es : List Semantics.Id} (hQ : L.quots = some Q) {X : OfCalls SmtTerm}
-    {V : OfCalls (SmtTerm × SmtTerm)}
+    {V : OfCalls (SmtTerm × SmtTerm)} {K : Option LamCheck}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (nestClasses R r L Q es) (quotBuilts R r L Q es)
-      (bagSigs R r L Q es) (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hD : R.unintsFoB = true → R.InterpsNoClo) (hRsp : O.Respects)
+      (bagSigs R r L Q es) (partVars R L es) X V) (h : quotCheck R r L Q es X V K = true)
+    (hA : HasQuotients R.program → R.QuotientsOk O (LamCheck.Holds K R)) (hD : R.unintsFoB = true → R.InterpsNoClo) (hRsp : O.Respects)
     [KeepsAdmitted O R.program] [InterpsOk O R] :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
   simp only [quotCheck, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, htfq⟩, hrules⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, htfq⟩, hlams⟩, hrules⟩ := h
   have hI := hI (hasQuotients_of_check hqt)
   have hh : heldOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
@@ -515,7 +517,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
-    rfl hA hD (fun _ => hRsp) hS hI ownClass_part
+    rfl hA (codedLamsB_ok hlams) hD (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
     (quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq)
@@ -688,19 +690,6 @@ theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
     final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps, ownInvFn_interps]
   rfl
-
-theorem cmpRound_interps (E : Id → Bool) (b : Bool) : ∀ n S,
-    cmpRound ({ R with interps := is } : InputRead).program E b n S = cmpRound R.program E b n S
-  | 0, _ => rfl
-  | n + 1, S => by
-    have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
-    have h2 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
-    have h3 : ctors ({ R with interps := is } : InputRead).program = ctors R.program := rfl
-    simp only [cmpRound, h1, h2, h3, cmpRound_interps E b n]
-
-theorem cmpDecls_interps : cmpDecls ({ R with interps := is } : InputRead).program = cmpDecls R.program := by
-  have h : sortNames ({ R with interps := is } : InputRead).program = sortNames R.program := rfl
-  simp only [cmpDecls, h, cmpRound_interps]
 
 theorem negCheck_interps [ByResults] : negCheck { R with interps := is } = negCheck R := by
   unfold negCheck cmpSortsB
@@ -1150,14 +1139,16 @@ theorem appPartsX_interps : appPartsX { R with interps := is } r L Q es = appPar
   simp only [h1, h2, quotClasses_interps]
   rfl
 
-theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
-    quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
+theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) {K : Option LamCheck}
+    (hK : LamCheck.Interps K) :
+    quotCheck { R with interps := is } r L Q es X V K = quotCheck R r L Q es X V K := by
   unfold quotCheck lamReadsX
   rw [appPartsX_interps]
   have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
       fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
   rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps, typFnsQuotCheck_interps,
-    quotLamTab_interps, quotLamReads_interps, varX_interps, predTot_interps, queryRulesCheck_interps, funTysOk_interps]
+    quotLamTab_interps, quotLamReads_interps, varX_interps, predTot_interps, queryRulesCheck_interps, funTysOk_interps,
+    codedLamsB_interps hK]
 
 end
 

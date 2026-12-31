@@ -4726,12 +4726,19 @@ theorem sig_apps_inv {L : Link} {R : InputRead} {g : Id} {p : List LK × LK}
     cases h
   | false => exact ⟨rfl, (sig_apps hn).symm.trans h⟩
 
+/-- The type may be one of values of quotients of the input, or of sets of them, which the lambdas of an input
+with quotients capture as members of their classes (`Inox.Joined.capClsTy`). -/
+def quotCapTy (R : InputRead) (T : Ty) : Bool :=
+  (R.sorts.any fun | .Sort _ _ _ q => q.isSome) && match erase T with
+    | .SetType _ | .ADTType _ _ => true
+    | _ => false
+
 /-- The values of the type `T` that a lambda captures are those that an argument of a function value
 may be (`Link.argN`): their kind (`argK`) carries their typing, and those that a value of the query
-stands for are of one class. -/
+stands for are of one class. Next to quotients they may be of a type of `quotCapTy`. -/
 def Link.capTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
-    L.argN R T
+    (L.argN R T || quotCapTy R T)
 
 theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.ds R s = true) :
     (L.dataKind R s = true ∧ L.srt s = s ∧ L.nm s [] = s ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧

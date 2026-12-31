@@ -27,7 +27,8 @@ at each stage at a sort with an equality are of its type (`dom`), and that the c
 on the fields of values that relate are alike in both programs (`calls`). -/
 theorem _root_.Inox.Input.Coverage.QuotOk.ofQuotients {O : Oracle} (hO : O.Sound) {L : BagLink}
     {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
-    (hA : Inox.Quotient.HasQuotients R0.program → R0.QuotientsOk O)
+    {K : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
+    (hA : Inox.Quotient.HasQuotients R0.program → R0.QuotientsOk O K)
     (hS : cmpSortsB R0.program = true)
     (hpr : ∀ c f, sort_equality R0.program c = some f → R0.props.contains f = false)
     (T : Id → Ty) (hT : ∀ s, C.plain.sig.sig.eqs s ≠ none →
