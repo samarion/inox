@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.ClassSet
 public import Inox.Joined.FnFields
+public import Inox.Joined.SelfRes
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -134,20 +135,61 @@ theorem relTs_canon : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo
       relTs_canon (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) hxs hys h.2⟩
 
 omit [ByResults] in
-/-- The types of `selfResTy` are ones at which values may have the same results. -/
-theorem resultTy_self {lo : List Ty} {up : Bool} : ∀ {T : Ty}, selfResTy lo (pCs P) (pSs P) up T = true → ResultTy P T
+theorem resultTy_selfRes {lo : List Ty} {D : Bool → Ty → Bool} (hD : ∀ up T, D up T = true → ResultTy P T) {up : Bool} :
+    ∀ {T : Ty}, selfRes lo (pCs P) (pSs P) D up T = true → ResultTy P T
   | .FunctionType Ts U, h => by
-    simp only [selfResTy, Bool.and_eq_true] at h
-    exact .into (.fn trivial (resultTy_self h.2.2))
+    simp only [selfRes, Bool.and_eq_true] at h
+    exact .into (.fn trivial (resultTy_selfRes hD h.2.2))
   | .TupleType Ts, h => by
-    simp only [selfResTy, selfResTys_iff] at h
-    exact .into (.tuple fun T hT => have := List.sizeOf_lt_of_mem hT; resultTy_self (h T hT))
+    simp only [selfRes, selfRess_iff] at h
+    exact .into (.tuple fun T hT => have := List.sizeOf_lt_of_mem hT; resultTy_selfRes hD (h T hT))
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .RefinementType _ _ _, h => by
-    simp only [selfResTy, Bool.and_eq_true] at h; exact .into (.fo h.1 (FoKeys.of_foKeys h.2))
+    simp only [selfRes, Bool.or_eq_true, Bool.and_eq_true] at h
+    exact h.elim (fun h => .into (.fo h.1 (FoKeys.of_foKeys h.2))) (hD _ _)
+
+omit [ByResults] in
+/-- What the datatypes of `selfResData` are: ones of a family without equalities of their own, closed under fields
+up to those of `selfRes`. -/
+theorem selfResData_family {lo : List Ty} {n : Nat} {up : Bool} {T : Ty}
+    (h : selfResData lo (pCs P) (pSs P) (n + 1) up T = true) : ∃ G : Ty → Prop, G T ∧
+      (∀ {U : Ty}, G U → ∃ s tps, U = .ADTType s tps ∧ sortEq (pSs P) s = false) ∧
+      ∀ {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty} {F : Ty}, G (.ADTType s tps) →
+        ctorTys (pCs P) (pSs P) s tps c = some Fs → F ∈ erase_all Fs → ¬G F →
+        selfRes lo (pCs P) (pSs P) (selfResData lo (pCs P) (pSs P) n) up F = true := by
+  simp only [selfResData, familyOk, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hT, h⟩ := h
+  generalize fieldFamily (pCs P) (pSs P) 100 [T] = Gs at hT h
+  refine ⟨(· ∈ Gs), mem_of_any_tyBeq hT, fun {U} hU => ?_, fun {s tps c Fs F} hG hc hF hn => ?_⟩
+  · have hU := (h U hU).1
+    split at hU
+    · exact ⟨_, _, rfl, by simpa using hU⟩
+    · cases hU
+  · have hF := (Bool.or_eq_true _ _).mp ((h _ hG).2 F (mem_fieldTysOf hc hF))
+    exact hF.resolve_left fun h => hn (mem_of_any_tyBeq h)
+
+omit [ByResults] in
+theorem resultTy_selfResData {lo : List Ty} : ∀ (n : Nat) {up : Bool} {T : Ty},
+    selfResData lo (pCs P) (pSs P) n up T = true → ResultTy P T
+  | 0, _, _, h => by simp [selfResData] at h
+  | n + 1, up, T, h => by
+    obtain ⟨G, hT, hG, hF⟩ := selfResData_family h
+    refine ⟨fun T => G T ∨ ResultTy P T, fun T h => ?_, .inl hT⟩
+    rcases h with h | h
+    · obtain ⟨s, tps, rfl, heq⟩ := hG h
+      refine .adt heq fun {c Fs F} hc hm => ?_
+      by_cases hg : G F
+      · exact .inl hg
+      · exact .inr (resultTy_selfRes (fun _ _ => resultTy_selfResData n) (hF h hc hm hg))
+    · exact h.out.mono (fun _ h => h) fun _ h => .inr h
+
+omit [ByResults] in
+/-- The types of `selfResTy` are ones at which values may have the same results. -/
+theorem resultTy_self {lo : List Ty} {up : Bool} {T : Ty} (h : selfResTy lo (pCs P) (pSs P) up T = true) : ResultTy P T :=
+  resultTy_selfRes (fun _ _ => resultTy_selfResData 4) h
 
 omit [ByResults] in
 /-- Values of type-checked closures have the same results as themselves. -/
@@ -239,11 +281,76 @@ theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleT
         ih _ tx _ ty (fun T h => hF T (.tail _ h)) h.2 (fun T h => hk T (.tail _ h))⟩
   | tuple hl => exact ⟨_, _, rfl, rfl, hl⟩
 
-/-- At the types of `selfResTy`, values with the same results are the same as functions, or the other way around. -/
-theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') :
+omit [ByResults] in
+/-- The fields of a type of `ResultTy` are of such types. -/
+theorem resultTy_field {s c : Id} {tps Fs : List Ty} (h : ResultTy P (.ADTType s tps))
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) : ∀ F ∈ erase_all Fs, ResultTy P F := fun F hm => by
+  cases h.out with
+  | fo h hk => exact .into (.fo (foTys_all.1 (ctorTys_foTys hF h) F hm) (FoKeys.ctorTys hF hk F hm))
+  | adt _ h => exact h hF hm
+
+omit [ByResults] in
+/-- The fields of a type of `perTy` are of such types. -/
+theorem perTy_field {s c : Id} {tps Fs : List Ty} (hp : perTy P (.ADTType s tps) = true)
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) : ∀ F ∈ erase_all Fs, perTy P F = true := fun F hm => by
+  by_cases hf : foI P (.ADTType s tps)
+  · exact perTy_fields hp hf.1 hF F hm
+  · exact (perTy_rk_adt hp (perFo_false hf) hF F hm).1
+
+omit [ByResults] in
+theorem relTs_canonD : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) → (∀ T ∈ Ts, FoKeys P T) →
+    TCVL O P Ts xs → TCVL O P Ts ys → canonDs xs = canonDs ys → RelTs (SameRes O P) Ts xs ys
+  | [], _, _, _, _, .nil, .nil, _ => trivial
+  | T :: Ts, _, _, hT, hk, .cons hx hxs, .cons hy hys, h => by
+    simp only [canonDs, List.cons.injEq] at h
+    exact ⟨sameRes_fo (hT T (.head _)) (hk T (.head _)) hx hy h.1,
+      relTs_canonD (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) hxs hys h.2⟩
+
+omit [ByResults] in
+/-- Data values of one normal form have one constructor and fields of one normal form. -/
+theorem canonD_adt {s : Id} {tps : List Ty} {a b : Value} (ha : TCV O P (.ADTType s tps) a)
+    (hb : TCV O P (.ADTType s tps) b) (h : canonD a = canonD b) : ∃ c xs ys Fs, a = .ADTV c tps xs ∧ b = .ADTV c tps ys ∧
+      ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TCVL O P (erase_all Fs) xs ∧ TCVL O P (erase_all Fs) ys ∧
+      canonDs xs = canonDs ys := by
+  obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt ha
+  obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt hb
+  simp only [canonD, Value.ADTV.injEq] at h
+  obtain ⟨rfl, -, h⟩ := h
+  cases hF.symm.trans hF'
+  exact ⟨_, _, _, _, rfl, rfl, hF, tx, ty, h⟩
+
+omit [ByResults] in
+/-- Data values with the same results have fields with the same results. -/
+theorem sameRes_adt_inv {s : Id} {tps : List Ty} {a b : Value} (_ : sortEq (pSs P) s = false)
+    (h : SameRes O P (.ADTType s tps) a b) : ∃ c xs ys Fs, a = .ADTV c tps xs ∧ b = .ADTV c tps ys ∧
+      ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ RelTs (SameRes O P) (erase_all Fs) xs ys := by
+  have ⟨ha, hb⟩ := h.tcv
+  cases h.out with
+  | fo hT hk h =>
+    obtain ⟨c, xs, ys, Fs, rfl, rfl, hF, tx, ty, h⟩ := canonD_adt ha hb h
+    exact ⟨c, xs, ys, Fs, rfl, rfl, hF, relTs_canonD (foTys_all.1 (ctorTys_foTys hF hT)) (FoKeys.ctorTys hF hk) tx ty h⟩
+  | adt _ hF hl => exact ⟨_, _, _, _, rfl, rfl, hF, hl⟩
+
+/-- Data values that are the same as functions have fields that are. -/
+theorem perS_adt_inv {s : Id} {tps : List Ty} {a b : Value} (_ : sortEq (pSs P) s = false)
+    (h : PerS O P (.ADTType s tps) a b) : ∃ c xs ys Fs, a = .ADTV c tps xs ∧ b = .ADTV c tps ys ∧
+      ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ RelTs (PerS O P) (erase_all Fs) xs ys := by
+  by_cases hf : foI P (.ADTType s tps)
+  · have ⟨⟨ha, hb⟩, hc⟩ := perT_foI hf (fun _ h => by cases h) h
+    obtain ⟨c, xs, ys, Fs, rfl, rfl, hF, tx, ty, hc⟩ := canonD_adt ha hb hc
+    exact ⟨c, xs, ys, Fs, rfl, rfl, hF, perL_iff_relTs.1 (perL_of_foI (foTys_all.1 (ctorTys_foTys hF hf.1))
+      (FoKeys.ctorTys hF hf.2) (perTy_fields (perT_perTy h) hf.1 hF) tx ty hc)⟩
+  · obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, h⟩ := (perT_adt hf).1 h
+    exact ⟨c, xs, ys, Fs, rfl, rfl, hF, perL_iff_relTs.1 h⟩
+
+/-- `perS_sameRes`, where it holds of the datatypes of `D`. -/
+theorem perS_selfRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {D : Bool → Ty → Bool}
+    (hRes : ∀ up T, D up T = true → ResultTy P T)
+    (hD : ∀ T, perTy P T = true → erase T = T → (D true T = true → ∀ a b, SameRes O P T a b → PerS O P T a b) ∧
+      (D false T = true → ∀ a b, PerS O P T a b → SameRes O P T a b)) :
     ∀ (T : Ty), perTy P T = true → erase T = T →
-      (selfResTy ByResults.looses (pCs P) (pSs P) true T = true → ∀ a b, SameRes O P T a b → PerS O P T a b) ∧
-      (selfResTy ByResults.looses (pCs P) (pSs P) false T = true → ∀ a b, PerS O P T a b → SameRes O P T a b)
+      (selfRes ByResults.looses (pCs P) (pSs P) D true T = true → ∀ a b, SameRes O P T a b → PerS O P T a b) ∧
+      (selfRes ByResults.looses (pCs P) (pSs P) D false T = true → ∀ a b, PerS O P T a b → SameRes O P T a b)
   | .FunctionType Ts U, hp, hE => by
     have hE' := hE
     simp only [erase, Ty.FunctionType.injEq] at hE'
@@ -251,13 +358,13 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
     simp only [perTy, Bool.and_eq_true] at hp'
     have eT : ∀ T ∈ Ts, erase T = T := fun _ h => erase_mem_self hE'.1 h
     have ihT := fun T (hT : T ∈ Ts) => have := List.sizeOf_lt_of_mem hT
-      perS_sameRes hO hTW T (perTys_iff.1 hp'.1 T hT) (eT T hT)
-    have ihU := perS_sameRes hO hTW U hp'.2 hE'.2
+      perS_selfRes hO hTW hRes hD T (perTys_iff.1 hp'.1 T hT) (eT T hT)
+    have ihU := perS_selfRes hO hTW hRes hD U hp'.2 hE'.2
     constructor
     · intro h f g hfg
-      simp only [selfResTy, Bool.and_eq_true, Bool.not_true, Bool.false_or, selfResTys_iff] at h
+      simp only [selfRes, Bool.and_eq_true, Bool.not_true, Bool.false_or, selfRess_iff] at h
       obtain ⟨hl, hTs, hU⟩ := h
-      have hr := resultTy_self hU
+      have hr := resultTy_selfRes hRes hU
       have ⟨hf, hg⟩ := hfg.tcv
       refine perT_fn_intro hp ⟨hE, hp, hf⟩ ⟨hE, hp, hg⟩ fun xs ys hxy => ?_
       have hx := perL_tcvl hxy
@@ -270,14 +377,14 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
       · obtain ⟨n, r, hr', h⟩ := sameRes_apply hO hTW hr hfg.symm hy hx (rel (perL_symm hxy)) hs
         exact ⟨n, r, hr', ihU.1 hU _ _ h.symm⟩
     · intro h f g hfg
-      simp only [selfResTy, Bool.and_eq_true, Bool.not_false, Bool.true_or, true_and, selfResTys_iff] at h
+      simp only [selfRes, Bool.and_eq_true, Bool.not_false, Bool.true_or, true_and, selfRess_iff] at h
       obtain ⟨hTs, hU⟩ := h
-      have hr := resultTy_self hU
+      have hr := resultTy_selfRes hRes hU
       have ⟨⟨_, _, hf⟩, ⟨_, _, hg⟩, ha⟩ := perT_fn hfg
       have self : ∀ {xs}, TCVL O P Ts xs → PerL (fnSpec O P) Ts xs xs := by
         intro xs hx
         exact perL_iff_relTs.2 (relTs_imp (fun T hT => (ihT T hT).1 (hTs T hT))
-          (relTs_of_tcv (fun T hT _ => sameRes_self hO hTW (resultTy_self (hTs T hT))) hx))
+          (relTs_of_tcv (fun T hT _ => sameRes_self hO hTW (resultTy_selfRes hRes (hTs T hT))) hx))
       refine .into ⟨.into (.fn trivial hr), hf, hg⟩ <| .fn (fun xs a hx ⟨n, h⟩ => ?_) (fun xs b hx ⟨n, h⟩ => ?_) fun xs a b hx ⟨n, h⟩ ⟨m, h'⟩ => ?_
       · obtain ⟨m, s, hs, -⟩ := (ha xs xs (self hx)).2.1 n a h
         exact ⟨s, m, hs⟩
@@ -290,14 +397,14 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
     simp only [erase, Ty.TupleType.injEq] at hE
     simp only [perTy] at hp
     have ihT := fun T (hT : T ∈ Ts) => have := List.sizeOf_lt_of_mem hT
-      perS_sameRes hO hTW T (perTys_iff.1 hp T hT) (erase_mem_self hE hT)
+      perS_selfRes hO hTW hRes hD T (perTys_iff.1 hp T hT) (erase_mem_self hE hT)
     constructor
     · intro h a b hab
-      simp only [selfResTy, selfResTys_iff] at h
+      simp only [selfRes, selfRess_iff] at h
       obtain ⟨xs, ys, rfl, rfl, h'⟩ := sameRes_tuple_inv hab
       exact perT_tuple.2 ⟨xs, ys, rfl, rfl, perL_iff_relTs.2 (relTs_imp (fun T hT => (ihT T hT).1 (h T hT)) h')⟩
     · intro h a b hab
-      simp only [selfResTy, selfResTys_iff] at h
+      simp only [selfRes, selfRess_iff] at h
       obtain ⟨xs, ys, rfl, rfl, h'⟩ := perT_tuple.1 hab
       exact sameRes_tuple (relTs_imp (fun T hT => (ihT T hT).2 (h T hT)) (perL_iff_relTs.1 h'))
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
@@ -305,11 +412,49 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
   | .TypeParameter _, _, _ | .SetType _, _, _ | .BagType _, _, _
   | .MapType _ _, _, _ | .ADTType _ _, _, _ | .PropType, _, _ | .PiType _ _, _, _
   | .SigmaType _ _, _, _ | .RefinementType _ _ _, _, _ => by
-    simp only [selfResTy]
-    exact ⟨fun h a b hab => perT_of_fo _ a b (perFo_fo h) (perFo_keysB h) hab.tcv.1 hab.tcv.2
-        (tr_fo (trq_sameRes hab (tcv_tr hab.tcv.1)) (perFo_fo h)),
-      fun h a b hab => sameRes_fo (perFo_fo h) (perFo_keys h) (perT_tcvB hab).1 (perT_tcvB hab).2 ((perT_fo_iff h (fun _ h => by cases h)).1 hab).2⟩
+    rename_i hp hE
+    simp only [selfRes, Bool.or_eq_true, Bool.and_eq_true]
+    refine ⟨fun h => h.elim (fun h a b hab => ?_) ((hD _ hp hE).1), fun h => h.elim (fun h a b hab => ?_) ((hD _ hp hE).2)⟩
+    · have h := Bool.and_eq_true_iff.2 h
+      exact perT_of_fo _ a b (perFo_fo h) (perFo_keysB h) hab.tcv.1 hab.tcv.2
+        (tr_fo (trq_sameRes hab (tcv_tr hab.tcv.1)) (perFo_fo h))
+    · have h := Bool.and_eq_true_iff.2 h
+      exact sameRes_fo (perFo_fo h) (perFo_keys h) (perT_tcvB hab).1 (perT_tcvB hab).2
+        ((perT_fo_iff h (fun _ h => by cases h)).1 hab).2
 termination_by T => sizeOf T
+
+/-- `perS_sameRes` at datatypes. -/
+theorem perS_selfResData [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : ∀ (n : Nat) (T : Ty),
+    perTy P T = true → erase T = T →
+      (selfResData ByResults.looses (pCs P) (pSs P) n true T = true → ∀ a b, SameRes O P T a b → PerS O P T a b) ∧
+      (selfResData ByResults.looses (pCs P) (pSs P) n false T = true → ∀ a b, PerS O P T a b → SameRes O P T a b)
+  | 0, _, _, _ => by simp [selfResData]
+  | n + 1, T, hp, _ => by
+    have ih := perS_selfRes (P := P) hO hTW (D := selfResData ByResults.looses (pCs P) (pSs P) n) (fun _ _ => resultTy_selfResData n) (perS_selfResData hO hTW n)
+    constructor
+    · intro h a b hab
+      obtain ⟨G, hT, hG, hF⟩ := selfResData_family h
+      refine adt_pairs (G := G) (R := SameRes O P) (M := fun T a b => perTy P T = true → PerS O P T a b) hG
+        (fun heq h => sameRes_adt_inv heq h) (fun {s tps c Fs xs ys} heq h hc hl hp => ?_)
+        (fun {s tps c Fs F} hU hc hm hg a b hab hp => (ih F hp (erase_mem_self (erase_all_erase_all Fs) hm)).1
+          (hF hU hc hm hg) a b hab) hT hab hp
+      exact perT_adt_intro hp hc h.tcv.1 (perL_iff_relTs.2
+        (relTs_imp (fun F hm _ _ h => h (perTy_field hp hc F hm)) hl))
+    · intro h a b hab
+      obtain ⟨G, hT, hG, hF⟩ := selfResData_family h
+      refine adt_pairs (G := G) (R := PerS O P) (M := fun T a b => ResultTy P T → SameRes O P T a b) hG
+        (fun heq h => perS_adt_inv heq h) (fun {s tps c Fs xs ys} heq h hc hl hr => ?_)
+        (fun {s tps c Fs F} hU hc hm hg a b hab _ => (ih F (perT_perTy hab) (erase_mem_self (erase_all_erase_all Fs) hm)).2
+          (hF hU hc hm hg) a b hab) hT hab (resultTy_selfResData _ h)
+      exact .into ⟨hr, (perT_tcvB h).1, (perT_tcvB h).2⟩ (.adt heq hc
+        (relTs_imp (fun F hm _ _ h => h (resultTy_field hr hc F hm)) hl))
+
+/-- At the types of `selfResTy`, values with the same results are the same as functions, or the other way around. -/
+theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (T : Ty)
+    (hp : perTy P T = true) (hE : erase T = T) :
+      (selfResTy ByResults.looses (pCs P) (pSs P) true T = true → ∀ a b, SameRes O P T a b → PerS O P T a b) ∧
+      (selfResTy ByResults.looses (pCs P) (pSs P) false T = true → ∀ a b, PerS O P T a b → SameRes O P T a b) :=
+  perS_selfRes (P := P) hO hTW (D := selfResData ByResults.looses (pCs P) (pSs P) 4) (fun _ _ => resultTy_selfResData 4) (perS_selfResData hO hTW 4) T hp hE
 
 /-- **Function values that needn't terminate are the same as themselves as functions**, at the types of
 `selfFn`: what they do with related arguments is what evaluation gives them. -/

@@ -969,7 +969,7 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
     | .ADTSelector a _ | .IsConstructor a _ => ctorInsts n a
     | .PropAnd es | .PropOr es => es.flatMap (ctorInsts n)
     | .PropImplies a b | .PropEquals a b | .PropAssume a b => ctorInsts n a ++ ctorInsts n b
-    | .PropNot a | .Forall _ a => ctorInsts n a
+    | .PropNot a | .Forall _ a | .Lambda _ a => ctorInsts n a
     | .PropIf c a b => ctorInsts n c ++ ctorInsts n a ++ ctorInsts n b
     | e => match operands e with
       | some (_, es) => es.flatMap (ctorInsts n)
@@ -1164,6 +1164,18 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := fal
     | some s, some s' => sortPairs R.ctors D s s'
     | _, _ => []
   let κ1 := ctorClosure R.ctors D (R.ctors.length + 1) κ0.eraseDups
+  -- and those of the sorts without type parameters of the other constructions, which the query only has in what a
+  -- lambda captures
+  let κ1 :=
+    let Ts := ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
+      if !tps.isEmpty || (κ1.lookup c).isSome then none else (ctorSort R.ctors c).map (Ty.ADTType · [])
+    if Ts.isEmpty then κ1 else
+    let M := κ1.filterMap fun (c, c') => match ctorSort R.ctors c, ctorSort cs c' with
+      | some s, some s' => some (.ADTType s [], s')
+      | _, _ => none
+    ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ (dataGuesses R.ctors R.sorts D M Ts).flatMap fun
+      | (.ADTType s _, s') => sortPairs R.ctors D s s'
+      | _ => []).eraseDups
   -- the parameters of quantifiers, which are not variables of the input, are left out
   let ρ := N.vars.eraseDups.filter fun (x, _) => (R.vars.lookup x).isSome
   -- the types of the datatypes of the variables of the query, and of their fields, and the sorts
@@ -1571,7 +1583,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := fal
     (free.filter (·.app)).map (·.name)).eraseDups
   let sorts0 : List (Id × Id × List Ty) := R.sorts.filterMap fun (d : ADTSort) => match d with
     | .Sort s tps _ _ => if tps.isEmpty && noInst s then some (s, s, []) else none
-  let ψf : List (Id × Id) := (is ++ sorts0).flatMap fun (i, s, θ) =>
+  let ψfs : List (Id × Id × Id) := (is ++ sorts0).flatMap fun (i, s, θ) =>
     match lookup_sort R.sorts s with
     | .Ok (.Sort _ tps _ _) =>
       let Θ := tps.zip (erase_all θ)
@@ -1579,7 +1591,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := fal
         | .Constructor _ s0 fs => if s0 != s then [] else fs.filterMap fun (d : Param) => match d with
           | .Param f T => match arrowAt Θ T with
             | .FunctionType Ts U =>
-              ((((N.apps.filter (·.1 == f)).map (·.2)) ++ dispatchers).find? (applies Ts U)).map ((if i == s then f else f ++ "@" ++ i), ·)
+              ((((N.apps.filter (·.1 == f)).map (·.2)) ++ dispatchers).find? (applies Ts U)).map
+                (f, (if i == s then f else f ++ "@" ++ i), ·)
             | _ => none
     | _ => []
   let υ := (N.unints.eraseDups.filter fun (f, _) => !uis.any (·.2.1 == f)) ++
@@ -1590,8 +1603,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := fal
     (h, "const@" ++ c, c)
   let υ := υ.filter fun (h, _) => !uk.any (·.1 == h)
   let ψ := (N.apps.eraseDups.filter fun (f, _) =>
-      !uis.any (·.2.1 == f) && !ψf.any (·.1 == f)) ++
-    (uis.filter fun (h, _) => !uk.any (·.1 == h)).map (fun (h, _, _, _, g) => (h, g)) ++ ψf ++
+      !uis.any (·.2.1 == f) && !ψfs.any (·.1 == f)) ++
+    (uis.filter fun (h, _) => !uk.any (·.1 == h)).map (fun (h, _, _, _, g) => (h, g)) ++ ψfs.map Prod.snd ++
     uk.map fun (h, g, _) => (h, g)
   let θs := uis.map (fun (h, _, θ, _) => (h, θ)) ++ fis.map fun (h, _, θ, _) => (h, θ)
   let fi := (uis.map (fun p => (p.1, p.2.1)) ++ fis.map fun p => (p.1, p.2.1)).filter fun p =>
@@ -1746,9 +1759,10 @@ reads its function with (`logosNames`). The sorts of the functions of Logos don'
 types of function values, whose codes are integers. -/
 def readInsts (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id × List Ty × Id) :=
   let rows := (sectionOf certificate "solver-symbols").filterMap fun
-    | .expr [.atom g, .atom "function", .atom f, _, .expr Ts@(_ :: _)] => match Ts.mapM R.sortTy with
-      | some θ => some (g, f.replace "\"" "", θ)
-      | none => none
+    -- a description of each type argument, and then these
+    | .expr (.atom g :: .atom "function" :: .atom f :: ds) => match ds.getLast? with
+      | some (.expr Ts@(_ :: _)) => (Ts.mapM R.sortTy).map (g, f.replace "\"" "", ·)
+      | _ => none
     | _ => none
   if rows.isEmpty then [] else
   let names := logosNames checked (rows.map (·.1)).eraseDups

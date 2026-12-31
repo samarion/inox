@@ -508,12 +508,12 @@ and an unfolding may go back, as may a rule with the same results or one from a 
 (`tupleEtaT`), and so is a construction of its fields (`adtEtaT`). A step of any rule is one where the
 results of the conditions in the two terms make them the same (`casesCheck`), and one may use the
 functions of the program and the values that the facts give (`Steps.Values`), as `eta` of a call whose
-results are constructions. -/
+results are constructions. A term without variables may have the literal that it evaluates to (`closedCheck`). -/
 def stepRootV (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
     (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ ++ Gs.filter isPath
   let free := fun a => freeOfStuck cs ss GT fns Γ a || Inox.Steps.Valued.valuedBy Fs (Γ.map Prod.fst) 1000 a
-  if (tcE cs ss GT [] Γ t).isSome && (oneWay cs ss s.rule Fs t s.result &&
+  if (tcE cs ss GT [] Γ t).isSome && ((oneWay cs ss s.rule Fs t s.result || Inox.LamBodies.closedCheck cs ss fns t s.result) &&
       (!keep || revCheck cs ss s.rule Fs t s.result || free t ||
         keepsStuck cs (noInvCtor cs ss) free t s.result) ||
       oneWay cs ss s.rule Fs s.result t && (revCheck cs ss s.rule Fs s.result t ||
@@ -1209,7 +1209,11 @@ theorem stepRootV_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
       have hv := (hE.eval (Int.le_max_left m k) _ _).ok hv
       rw [← feval_mix] at hv ⊢
       exact hr _ _ v (hFs _ (Int.le_max_right _ _)) hv
-  have hr := oneWay_ok hO h1
+  have hr : Inox.Simplified.Refines (A := asmC noGraph O P) O P (ctxFacts Γ ++ Gs.filter isPath) e s.result := by
+    rcases Bool.or_eq_true _ _ ▸ h1 with h1 | h1
+    · exact oneWay_ok hO h1
+    · obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+      exact Inox.LamBodies.closedCheck_refines hO rfl h1 _
   refine ⟨fun m v hv => ⟨max m k, ?_⟩, fun hk m hm => ⟨max m k, ?_⟩⟩
   · have hv := (hE.eval (Int.le_max_left m k) _ _).ok hv
     rw [← feval_mix] at hv ⊢

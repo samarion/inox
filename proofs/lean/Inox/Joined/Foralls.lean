@@ -5175,7 +5175,7 @@ where these are not variables of the query. -/
     (known : List Id) : List (Id × List Param × Expr × Id) × List (Id × Ty) :=
   lams.foldl (fun (acc, wc) (y, ps, b, caps) =>
     if known.contains y || acc.any (·.1 == y) then (acc, wc)
-    else match L.lamTy R r ps b caps caps.isNone with
+    else match L.lamTy R r ps b caps true with
       | none => (acc, wc)
       | some T => match (apps ++ wc).find? (fun (_, U) => tyEq 100 (erase U) (erase T)) with
         | some (g, _) => (acc ++ [(y, ps, b, g)], wc)
@@ -6042,7 +6042,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- their type where there is one: others may apply function values of other results
   let lfL := lamsL.filterMap fun (c, ps, b, xs) =>
     if L.lf.any (·.1 == c) then none else
-    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b (some xs)
+    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b (some xs) true
     (((appsOf ps).find? fun (_, U) => lamWfB R xs (.Lambda ps b) U).or
       ((appsOf ps).find? fun (_, U) => T.all fun T => tyEq 100 (erase T) (erase U))).map
       fun (g, _) => (c, ps, b, g)
