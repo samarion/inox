@@ -2064,12 +2064,12 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
     eqs := callEqs R r L,
     lams := lamsOf R r L J }
 
-/-- The bodies of the functions without equations whose calls the graph doesn't answer have the
-checks that `freeChecks` reads off them. -/
-theorem checksOk_freeChecks {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
-    (hsrc : sourceCheck r = true) (hAns : ∀ g, L.answers g = false → G g = none) :
-    Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) := by
-  intro s ws h
+/-- The body of a function without equations whose calls the graph doesn't answer has the checks that
+`freeChecks` reads off it. -/
+theorem checksOk_freeChecks_at {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
+    (hsrc : sourceCheck r = true) {s : Sig} {ws : List (Id × Expr)} (h : (s, ws) ∈ freeChecks R r L)
+    (hAns : L.answers s.name = false → G s.name = none) : s ∈ sigsR r ∧
+      ∃ body, Inox.Bridge.HasBodyW G (linkProgram R r L) s ws body := by
   obtain ⟨⟨s', b⟩, hp, he⟩ := List.mem_filterMap.mp h
   simp only at he
   split at he
@@ -2081,11 +2081,17 @@ theorem checksOk_freeChecks {G : Graph} {R : InputRead} {r : TermSteps} {L : Lin
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     obtain ⟨⟨⟨⟨hD', hS'⟩, -⟩, -⟩, -⟩ := hsrc'
     have hb := hasBody_free (sigOk_of_check (dataOk_of_check hD') (foData_of_check hD') hS').nodup hp
-      (by simp [hA, hFl]) (hAns _ hans)
+      (by simp [hA, hFl]) (hAns hans)
     refine ⟨List.mem_append_right _ (List.of_mem_zip hp).1, (Inox.Bridge.splitRefs b).2, hb.1, ?_⟩
     rw [Inox.Bridge.wrapRefs_splitRefs]
     exact hb.2
   · cases he
+
+/-- The checks of `freeChecks` hold, where the graph answers no function that the link doesn't answer. -/
+theorem checksOk_freeChecks {G : Graph} {R : InputRead} {r : TermSteps} {L : Link}
+    (hsrc : sourceCheck r = true) (hAns : ∀ g, L.answers g = false → G g = none) :
+    Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) :=
+  fun _ _ h => checksOk_freeChecks_at hsrc h (hAns _)
 
 /-- The facts covered by `Inox.Rules.coveredITX`, `Inox.Rules.extraRulesB` (`Dispatched`,
 `SameLambda`, `Witness`), N-ary/refined body instantiation (`Inox.Rules.bodyInstNI`), open-junction
