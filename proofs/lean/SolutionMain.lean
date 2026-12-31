@@ -214,6 +214,7 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
       some { stage := 3, left := varsLeft R r L, why
              census := s!"result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {
                (r.equations.filter (!·.refs.isEmpty)).length} equations" ::
+               ((linkParts R r L).filter (!·.2)).map (s!"fails: {·.1}") ++
                census certificate checked R r (own0 ++ ownNames own) lets }
     | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
 

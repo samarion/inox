@@ -578,6 +578,8 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     { Link.choose certificate checked R r (own ++ Inox.Certify.ownNames consts) with lets := lets }
   -- where functions are predicates of the query, what fails with them paired for their truth
   let T := L.withTruthPreds R r
+  let withoutPreds := if !T.tp.isEmpty && T.predsOk R r then
+    ((linkParts R r L).filter (!·.2)).map (s!"fails without the predicates for the truth: {·.1}") else []
   let L := if !T.tp.isEmpty && T.predsOk R r then T else L
   let ps := chooseParts R r L
   let R := R.addParts ps
@@ -626,8 +628,8 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
   let noDefault := (Link.exs R).filterMap fun
     | .Forall ps b => if (R.total || Inox.Joined.nsQ R ps b) && L.instPs R ps then none else
       some s!"no default witnesses: {ps.map fun p => let (x, U) := Inox.Joined.pparam p
-        (ppT 4 U, (Inox.Joined.witVar (L.wits R) L.ω x U).map fun (y, _) =>
-          (closedIn 100 [] U, L.dfltOk R U, L.instKey R y U))} total {R.total} {Inox.Joined.nsQ R ps b}: {ppE 6 b}"
+        (ppT 4 U, (Inox.Joined.witVar (L.wits R) L.ω x U).map fun (q : Id × Inox.Lowered.LK) =>
+          (Inox.Joined.closedIn 100 [] U, L.dfltOk R U, L.instKey R q.1 U))} total {R.total} {Inox.Joined.nsQ R ps b}: {ppE 6 b}"
     | _ => none
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"] ++
@@ -856,7 +858,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
   let guards := if funStops.isEmpty then [] else L.qe.filterMap fun (T, _, _, g) => g.map fun g =>
     s!"the quantifiers in bodies over {ppT 6 T} are guarded by {g}, of the typing symbols {
       (L.tys.filter fun t => Inox.Joined.tyAlpha t.2.2 T).map (·.1)}"
-  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ noDefault ++ varStops ++ funStops ++
+  withoutPreds ++ failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ noDefault ++ varStops ++ funStops ++
     unread ++ stepStops ++ bodyStops ++ guards ++ quantNotes ++ unmatched ++ fdiag ++ tabDiag ++ lamDiag ++ liftDiag
 
 end Census
