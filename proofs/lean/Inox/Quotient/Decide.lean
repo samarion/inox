@@ -54,6 +54,42 @@ def Decls.sigOk (s : Sig) : Bool :=
           dc.has P (zip_params xs s.θ) (params.zip s.Ts) body s.U
       | _ => true)
 
+/-- The candidates `cs` of types of bodies that check (`sigOk`) along with each other and the
+declarations of `dc`, within `n` rounds: each round drops those that don't. What it keeps have no law,
+so they ask for no law of their functions (`laws_of_entries`), and `Decls.check` checks them again. -/
+def Decls.bodySigs : Nat → List Sig → List Sig
+  | 0, _ => []
+  | n + 1, cs =>
+    let d := { dc with sigs := dc.sigs ++ cs }
+    let ks := cs.filter fun s => !s.law && d.sigOk P s
+    if ks.length == cs.length then ks else Decls.bodySigs n ks
+
+theorem Decls.mem_bodySigs : ∀ {n : Nat} {cs : List Sig} {s : Sig}, s ∈ dc.bodySigs P n cs →
+    s ∈ cs ∧ s.law = false
+  | 0, _, _, h => by simp [Decls.bodySigs] at h
+  | n + 1, cs, s, h => by
+    simp only [Decls.bodySigs] at h
+    split at h
+    · obtain ⟨hm, hk⟩ := List.mem_filter.1 h
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hk
+      exact ⟨hm, hk.1⟩
+    · obtain ⟨hm, hk⟩ := Decls.mem_bodySigs h
+      exact ⟨(List.mem_filter.1 hm).1, hk⟩
+
+/-- Lists of `k` types of `ts`. -/
+def tyTuples (ts : List Ty) : Nat → List (List Ty)
+  | 0 => [[]]
+  | k + 1 => (tyTuples ts k).flatMap fun θ => ts.map fun t => θ ++ [t]
+
+/-- The candidate types of the bodies of the functions of a program at type arguments of `ts`: the
+erased types of their parameters and of their results, as the check types the variables (`stT`). -/
+def bodyCands (E : Bool → Id → Bool) (ts : List Ty) : List FunDef → List Sig
+  | [] => []
+  | .FunDef f xs _ pts r _ :: fs =>
+    (tyTuples ts xs.length).map (fun θ =>
+      ⟨f, θ, (subst_types (zip_params xs θ) pts).map (fun t => stT E (erase t)),
+        stT E (erase (subst_type (zip_params xs θ) r)), false⟩) ++ bodyCands E ts fs
+
 /-- The interpretation of an uninterpreted function has the declared type, where function values are applied. -/
 def Decls.intOk (p : Id × List Ty × List ST × ST) : Bool :=
   !dc.opq && tysBeq p.2.1 p.2.1 && (interps P).all fun

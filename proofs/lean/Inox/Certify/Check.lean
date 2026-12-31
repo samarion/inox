@@ -811,12 +811,12 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
 
 /-- The checks of the quotients of an encoded input `Re` for the arm of quotients (`quotNegWhy`): their laws are
 those of the bags, in `Re` and in the input with the variables of the quantifiers that its constraints negate
-(`encodedQuotsB`), the functions that the constraints reach read no representation (`Inox.Joined.builtsTrivB`), and
+(`encodedQuotsB`), the functions that the constraints reach read the members of the classes alike (`builtsEncB`), and
 each equality belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
 def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
   let _ : ByResults := ⟨false, [], []⟩
-  encodedQuotsB L Re && Inox.Joined.builtsTrivB Re && Inox.BagInput.uintsCongruentB Re &&
-    (!negCheck Re || encodedQuotsB L Re.negated && Inox.Joined.builtsTrivB Re.negated &&
+  encodedQuotsB L Re && builtsEncB L Re && Inox.BagInput.uintsCongruentB Re &&
+    (!negCheck Re || encodedQuotsB L Re.negated && builtsEncB L Re.negated &&
       Inox.BagInput.uintsCongruentB Re.negated) &&
     Inox.BagInput.eqCtorsB Re.program
 

@@ -1034,6 +1034,17 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
       exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP
   exact quotNegWhy_sound_of sound hty hO hEC hRsp hTW hAccept hassums htr h is hKA hfit hDecl hA hit
 
+/-- The input with the variables of the quantifiers that its constraints negate has the program of the input. -/
+theorem hasQuotients_negated [ByResults] (R : InputRead) (is : List Interpretation)
+    (hQ : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program) :
+    Inox.Quotient.HasQuotients ({ R.negated with interps := is } : InputRead).program := by
+  obtain ⟨qs, vars, hshape⟩ := openAll_shape 100 { ({ R with interps := is } : InputRead) with
+    query := ({ R with interps := is } : InputRead).final, simps := [] }
+  replace hshape := (negated_interps R is).symm.trans hshape
+  have hP : ({ R.negated with interps := is } : InputRead).program = ({ R with interps := is } : InputRead).program := by
+    rw [hshape]; rfl
+  rw [hP]; exact hQ
+
 /-- The uninterpreted functions of an encoded input that `encodedQuotsB` and `Inox.BagInput.uintsCongruentB`
 accept are congruent, at typed interpretations. -/
 theorem uints_of_encoded {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hT : ∀ Q, O.TypingWF Q)
@@ -1064,9 +1075,9 @@ theorem quotientsAssumed_of_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (
   refine ⟨fun ok hit => ?_, hU, hq⟩
   unfold InputRead.QuotientsAssumed
   dsimp only
-  intro _
+  intro hQ
   refine ⟨quotients_of_encoded hO hT hq _ (uints_of_encoded hO hRsp hT hq hu _ hU hit)
-    (Inox.Joined.builts_of_trivB hb _ hO hT), fun hn => ?_⟩
+    (builts_of_encB hO hT hq _ (uints_of_encoded hO hRsp hT hq hu _ hU hit) hb hQ), fun hn => ?_⟩
   have hn' : negCheck Re = true := (negCheck_interps Re _).symm.trans hn
   rw [hn'] at hqn
   obtain ⟨⟨hqn, hbn⟩, hun⟩ := by simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true] using hqn
@@ -1078,7 +1089,7 @@ theorem quotientsAssumed_of_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (
   have hitn : InputRead.InterpsTypedAt O { Re.negated with interps := is } ok := by rw [hshape]; exact hit
   rw [negated_interps]
   exact quotients_of_encoded hO hT hqn _ (uints_of_encoded hO hRsp hT hqn hun _ hUn hitn)
-    (Inox.Joined.builts_of_trivB hbn _ hO hT)
+    (builts_of_encB hO hT hqn _ (uints_of_encoded hO hRsp hT hqn hun _ hUn hitn) hbn (hasQuotients_negated Re is hQ))
 
 set_option maxHeartbeats 1000000 in
 /-- **The arm of the input with bags that its constraints compare, without variables of functions**: the encoded
