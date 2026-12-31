@@ -427,12 +427,15 @@ def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
     | .Ok (.Constructor _ s _) => some s
     | _ => none
 
-/-- Expressions are compared by `exprBeq`, and types by `tyBeq`. -/
-instance decExpr : DecidableEq Expr := fun a b =>
+/-- Expressions are compared by `exprBeq`, and types by `tyBeq`: in this file only, as the definitions of
+the semantics compare them classically. -/
+@[implicit_reducible] def decExpr : DecidableEq Expr := fun a b =>
   decidable_of_iff (exprBeq a b = true) ⟨exprBeq_eq a b, fun h => h ▸ exprBeq_refl a⟩
 
-instance decTy : DecidableEq Ty := fun a b =>
+@[implicit_reducible] def decTy : DecidableEq Ty := fun a b =>
   decidable_of_iff (tyBeq a b = true) ⟨tyBeq_eq a b, fun h => h ▸ tyBeq_refl a⟩
+
+attribute [local instance] decExpr decTy
 
 /-- The function of an instance: a function of the program, or an uninterpreted function. The instance
 of an assumption is of the proposition `p` that it assumes, with the types `σ` of its type parameters

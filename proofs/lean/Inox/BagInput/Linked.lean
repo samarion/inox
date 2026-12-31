@@ -170,7 +170,7 @@ theorem admCheck_interps_enc (L : BagLink) (C : Coverage) (R0 Re : InputRead) (j
     fun U G => relInstsOk_interps U G
   have ha : encAds C ({ Re with interps := js } : InputRead).program = encAds C Re.program := rfl
   have hf : asmsFixed ({ Re with interps := js } : InputRead).program = asmsFixed Re.program :=
-    asmsFixed_interps _ _
+    rfl
   simp only [admCheck, admChecks, h, ha, hf, bagEqB_interps]
   rfl
 

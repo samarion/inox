@@ -5,6 +5,7 @@ public import Inox.CheckEquiv
 public import Inox.PairTrans
 public import Inox.Joined.PairDrop
 public import Inox.Joined.GTCombine
+public import Inox.Joined.FreeVarsComplete
 import all Inox.Semantics
 
 @[expose] public section
@@ -36,7 +37,7 @@ theorem Fin1.or {A B : Expr → Bool} (ha : Fin1 A) (hb : Fin1 B) : Fin1 fun q =
   obtain ⟨M, hM⟩ := hb
   exact ⟨L ++ M, fun q h => List.mem_append.2 ((Bool.or_eq_true _ _ ▸ h).imp (hL q) (hM q))⟩
 
-theorem Fin1.eq (p : Expr) : Fin1 fun q => decide (p = q) :=
+theorem Fin1.eq (p : Expr) {d : ∀ q, Decidable (p = q)} : Fin1 fun q => @decide (p = q) (d q) :=
   ⟨[p], fun q h => by simpa using (of_decide_eq_true h).symm⟩
 
 theorem assumes_fin_lt : ∀ n : Nat,
@@ -155,6 +156,7 @@ theorem assumed_at_iff {s c : List Param} {p : Expr} : ∀ {gt : List Inst}, ass
       · left; simpa using h
       · exact .inr ⟨s0, c0, hm, h⟩
 
+open Classical in
 theorem same_ctx_iff {c c' : List Param} {p : Expr} : same_ctx c c' p = true ↔
     ∀ z, occurs_free z p = true → ∃ t t', ctx_type c z = some t ∧ ctx_type c' z = some t' ∧ erase t = erase t' := by
   unfold same_ctx
@@ -279,8 +281,8 @@ theorem assumed_sat {gt : List Inst} {K : List (Expr × List Param)} {ta tb : Li
     · exact .inst hm fun z hz => let ⟨t, _, h, _⟩ := same_ctx_iff.1 hc0 z hz; ⟨t, h⟩
     · obtain ⟨_, _, _, he, hv⟩ := satOf_mem hm; cases he; exact hv
   have hv2 : VarOf gt q s2 c2 := .step hv (sameAsm_of_pair HS hp hc hs hc0)
-  obtain ⟨c', hc', h1⟩ := cands_mem (zs := fvE q) fun z hz => hv2.types z (fvE_sound q hz)
-  have hcc : same_ctx c' c2 q = true := same_ctx_iff.2 fun z hz => h1 z (fvE_complete q hz)
+  obtain ⟨c', hc', h1⟩ := cands_mem (zs := fvE q) fun z hz => hv2.types z (fvE_complete q hz)
+  have hcc : same_ctx c' c2 q = true := same_ctx_iff.2 fun z hz => h1 z (fvE_sound q hz)
   have hv3 : VarOf gt q s2 c' := by
     refine .step hv2 ?_
     obtain ⟨ps0, hp0, hd⟩ := refl_expr (tys1 := []) (tys2 := []) (fun x => by
@@ -329,8 +331,8 @@ theorem exists_variants {P : Program} {gt : List Inst} (hgt : instances_ok P gt 
     intro p q rho ps c1 c2 h1 h2 _ hp hc
     obtain ⟨ps', hp', hs⟩ := Inox.PairTrans.sw_expr rho p q ps hp
     rw [Bool.eq_iff_iff]
-    exact ⟨assumed_sat HS (List.mem_append_right _ (List.mem_map_of_mem h2)) hp hc,
-      assumed_sat (subPair_swap HS) (List.mem_append_left _ (List.mem_map_of_mem h1)) hp'
+    exact ⟨assumed_sat HS (List.mem_append_right _ (List.mem_map_of_mem (f := (·, s2)) h2)) hp hc,
+      assumed_sat (subPair_swap HS) (List.mem_append_left _ (List.mem_map_of_mem (f := (·, s1)) h1)) hp'
         (crel_swap hc hs)⟩
 
 /-- Matching expressions that both type check have one type. -/

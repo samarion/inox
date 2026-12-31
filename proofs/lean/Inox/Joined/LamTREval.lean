@@ -218,7 +218,7 @@ theorem tr_typed {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hW' : Ws O.u
     (hag : TyAgree σ tys) {v : Value} (hv : eval O P true n (.Env tys vs1) e = .Ok v) :
     ∃ w, TR Ws P (erase T) v w := by
   obtain ⟨-, w, hw, -⟩ := tr_congr_k (qs := O.answer) (qt := O.unguarded.answer) (l := none) hW'
-    (fun q h => by cases q <;> first | exact h | rfl) hO hM leafOk_none asmAt_unguarded _ n
+    (fun _ _ _ => rfl) hO hM leafOk_none asmAt_unguarded _ n
     (Nat.le_refl _) GT hGT σ Γ e T tys vs1 vs2 hok hE hag leafTys_none inferInstance v hv
   exact ⟨w, hw⟩
 

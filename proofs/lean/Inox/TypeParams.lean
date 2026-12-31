@@ -39,8 +39,14 @@ def noTPPs : List Param → Bool
   | .Param _ t :: ps => noTP t && noTPPs ps
 end
 
-/-- Whether no type that annotates an expression has type parameters. -/
-def noTPE (e : Expr) : Bool := !anyE (fun _ => false) (fun t => !noTP t) e
+/-- An assumption of a proposition. -/
+def isAsmE : Expr → Bool
+  | .PropAssume _ _ => true
+  | _ => false
+
+/-- Whether no type that annotates an expression has type parameters, and the expression assumes no
+proposition, which type checks at instances of the substitution. -/
+def noTPE (e : Expr) : Bool := !anyE isAsmE (fun t => !noTP t) e
 
 section
 variable (s1 s2 : List Param)
@@ -89,11 +95,11 @@ theorem noTPs_all : ∀ {ts : List Ty}, (∀ t ∈ ts, noTP t = true) → noTPs 
 
 /-- The types under two substitutions, at expressions below a size. -/
 theorem type_of_noTP_lt (P : Program) (gt : List Inst) (s1 s2 : List Param) : ∀ n : Nat,
-    (∀ e ctx, sizeOf e < n → anyE (fun _ => false) (fun t => !noTP t) e = false →
+    (∀ e ctx, sizeOf e < n → anyE isAsmE (fun t => !noTP t) e = false →
         type_of P gt s1 ctx e = type_of P gt s2 ctx e) ∧
-      (∀ es ctx, sizeOf es < n → anyL (fun _ => false) (fun t => !noTP t) es = false →
+      (∀ es ctx, sizeOf es < n → anyL isAsmE (fun t => !noTP t) es = false →
         type_of_list P gt s1 ctx es = type_of_list P gt s2 ctx es) ∧
-      ∀ es ctx k v, sizeOf es < n → anyPairs (fun _ => false) (fun t => !noTP t) es = false →
+      ∀ es ctx k v, sizeOf es < n → anyPairs isAsmE (fun t => !noTP t) es = false →
         type_of_pairs P gt s1 ctx k v es = type_of_pairs P gt s2 ctx k v es
   | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
       fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
@@ -106,19 +112,20 @@ theorem type_of_noTP_lt (P : Program) (gt : List Inst) (s1 s2 : List Param) : �
       cases e
       case ADT c tps args =>
         simp at h
-        simp only [anyE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
+        simp only [anyE, isAsmE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
           Bool.not_eq_false, Bool.false_or] at ha
         simp only [type_of]
         rw [hts tps ha.1, hl args ctx (by omega) ha.2]
       case FiniteMap es d kt vt =>
         simp at h
-        simp only [anyE, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.false_or] at ha
+        simp only [anyE, isAsmE, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.false_or] at ha
         simp only [type_of]
         rw [subst_type_noTP s1 s2 kt ha.1.2, subst_type_noTP s1 s2 vt ha.2,
           he d ctx (by omega) ha.1.1.2, hp es ctx _ _ (by omega) ha.1.1.1]
+      case PropAssume => simp [anyE, isAsmE] at ha
       all_goals
         simp at h
-        simp only [anyE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
+        simp only [anyE, isAsmE, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true',
           Bool.not_eq_false, Bool.false_or, Bool.not_eq_false'] at ha
         try casesm* _ ∧ _
         first

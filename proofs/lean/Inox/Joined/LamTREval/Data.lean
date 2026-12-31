@@ -162,7 +162,7 @@ theorem stepAt_data {e : Expr}
           intro fv' hff
           split at hv
           · rename_i xs hxs
-            refine absorbV (IHLG rfl args _ (by so) hAs xs hxs) ?_
+            refine absorbV (IHLG rfl args _ ⟨fun _ h => by simp [kidsE, h], fun x hx => by simp [occurs_free, hx], by simp [hQ]⟩ hAs xs hxs) ?_
             rintro ys ⟨hys, hx1, hx2⟩
             refine absorbV (hS.app hff hys hx1 hx2 v hv) ?_
             intro w hw

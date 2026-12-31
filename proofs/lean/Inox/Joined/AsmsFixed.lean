@@ -4,6 +4,8 @@ module
 public import Inox.CheckEquiv
 public import Inox.Joined.TypedClosures
 public import Inox.Joined.LamTREval.Base
+public import Inox.Joined.TcESubst
+public import Inox.Joined.FreeVarsComplete
 import all Inox.Semantics
 
 @[expose] public section
@@ -292,9 +294,6 @@ def asmsFixed : Program → Bool
     | .FunDef _ _ _ _ _ b => allAsmE (fun p =>
         let F := fixedP cs ss fs p
         (fvE p).all fun z => F.contains z) b
-
-theorem asmsFixed_interps (R : InputRead) (js : List Interpretation) :
-    asmsFixed ({ R with interps := js } : InputRead).program = asmsFixed R.program := rfl
 
 /-! ## Their types -/
 
@@ -670,10 +669,10 @@ theorem asmOk_sameVars (hF : asmsFixed P = true) (hGT : GTOk P GT) {σ Γ : List
   | @step p q σ Γ σ' Γ' _ hs ih =>
     obtain ⟨ta, tb, ps, -, hp, hT⟩ := hs
     intro z hz
-    obtain ⟨x, qs, hq, hm, hx⟩ := (Inox.QEquiv.cv_expr hp).2 z (fvE_sound p hz)
+    obtain ⟨x, qs, hq, hm, hx⟩ := (Inox.QEquiv.cv_expr hp).2 z (fvE_complete p hz)
     simp only [pair_var, Option.some.injEq] at hq
     subst hq
-    obtain ⟨T, h1, h2⟩ := ih x (fvE_complete q hx)
+    obtain ⟨T, h1, h2⟩ := ih x (fvE_sound q hx)
     have := hT x z (hm _ List.mem_cons_self)
     rw [h1, Option.map_some] at this
     obtain ⟨T', h3, h4⟩ := Option.map_eq_some_iff.1 this.symm

@@ -702,6 +702,7 @@ theorem same_subst_eq (sub sub2 : List Param) : same_subst sub sub2 = substSame 
   · rw [not_or] at hx
     simp only [esubst, Inox.Local.tsubst, erase, lookup_none_of_not_mem hx.1, lookup_none_of_not_mem hx.2]
 
+open Classical in
 theorem same_ctx_eq (ctx ctx2 : List Param) (e : Expr) :
     same_ctx ctx ctx2 e = ctxSame (ctxL ctx) (ctxL ctx2) e := by
   unfold same_ctx ctxSame
@@ -722,6 +723,7 @@ theorem same_ctx_eq (ctx ctx2 : List Param) (e : Expr) :
       | false => exact .inl rfl
       | true => exact .inr ((key z).2 (h z (fvE_sound e hz)))⟩
 
+open Classical in
 theorem assumed_at_eq (sub ctx : List Param) (p : Expr) : ∀ gt : List Inst,
     assumed_at gt sub ctx p = assumedAt (instL gt) (ctxL sub) (ctxL ctx) p
   | [] => rfl
@@ -1020,16 +1022,18 @@ theorem prop_checks_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADT
     obtain ⟨hp, ho, hos, ht, hts, hps⟩ := prop_checks_eq fs cs ss is eqs x gt sub n
     have hP : ∀ p ctx, sizeOf p < n + 1 → prop_checks (.Program fs cs ss is eqs x) gt sub ctx p =
         propTc cs ss (instL gt) (ctxL sub) (ctxL ctx) p := fun p ctx h => by
-      cases p <;> (try simp at h) <;>
-        simp (disch := omega) only [prop_checks, propTc, ho, hos, hps, ctxL_append, ctxL_param]
+      cases p <;> (try simp at h) <;> first
+        | (simp (disch := omega) only [prop_checks, propTc, ho, hos, hps, ctxL_append, ctxL_param]; done)
+        | rw [prop_checks.eq_def, propTc.eq_def]
     refine ⟨hP, fun e ctx h => ?_, fun es ctx h => ?_, fun t ctx h => ?_, fun ts ctx h => ?_,
       fun ps ctx h => ?_⟩
     · rw [operand_checks, operTc, hP e ctx h, is_type_eq (u := Ty.BooleanType) rfl,
         type_of_eq fs cs ss is eqs x gt _ e (Nat.lt_succ_self _)]
     · cases es <;> (try simp at h) <;> simp (disch := omega) only [operands_check, opersTc, ho, hos]
-    · cases t <;> (try simp at h) <;>
-        simp (disch := omega) only [preds_check, tyTc, ho, ht, hts, hps, ctxL_append, ctxL_param, ctxL_bind,
-          ctxL_cons, subst_type_eq]
+    · cases t <;> (try simp at h) <;> first
+        | (simp (disch := omega) only [preds_check, tyTc, ho, ht, hts, hps, ctxL_append, ctxL_param, ctxL_bind,
+            ctxL_cons, subst_type_eq]; done)
+        | rw [preds_check.eq_def, tyTc.eq_def]
     · cases ts <;> (try simp at h) <;> simp (disch := omega) only [all_preds_check, tysTc, ht, hts]
     · rcases ps with _ | ⟨⟨y, t⟩, ps⟩ <;> (try simp at h) <;>
         simp (disch := omega) only [params_check, paramsTc, ht, hps, ctxL_cons, subst_type_eq]
@@ -1049,6 +1053,7 @@ theorem same_pairs_iff {c c' : List Param} : ∀ {ps : List IdPair}, same_pairs 
     · cases hm; exact h.1
     · exact h.2 x y hm
 
+open Classical in
 theorem same_assumption_iff {p q : Expr} {s c s' c' : List Param} : same_assumption p s c q s' c' = true ↔
     SameAsm p (ctxL s) (ctxL c) q (ctxL s') (ctxL c') := by
   unfold same_assumption SameAsm
@@ -1082,7 +1087,7 @@ theorem assumption_ok_iff {P : Program} {gt : List Inst} {p : Expr} {sub ctx : L
   simp only [instances_ok, Bool.and_true, InstOk, some_assumption_ok, decide_eq_true_eq]
   constructor
   · rintro ⟨steps, h⟩
-    refine ⟨⟨rfl, rfl, rfl⟩, ?_⟩
+    refine ⟨by simp, ?_⟩
     induction steps generalizing p sub ctx with
     | nil => obtain ⟨⟨h1, h2⟩, h3⟩ := (base _ _ _).1 h; exact .base h1 h2 h3
     | cons i rest ih =>
