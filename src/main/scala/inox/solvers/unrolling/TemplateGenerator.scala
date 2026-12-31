@@ -686,9 +686,15 @@ trait TemplateGenerator { self: Templates =>
   protected def mkExprStructure(
     pathVar: Variable,
     expr: Expr,
-    substMap: Map[Variable, Encoded]
+    substMap: Map[Variable, Encoded],
+    facts: Set[Expr] = OrderedSet.empty
   ): (Expr, TemplateStructure, Map[Variable, Encoded]) = {
-    val (struct, depsByScope) = normalizeStructure(expr)
+    // the facts that hold at `pathVar` let a quantifier lift the subterms that only fail where they
+    // don't (see the lifting in `normalizeStructure`)
+    val (struct, depsByScope) = expr match {
+      case forall: Forall if facts.nonEmpty => normalizeStructure(forall, facts.toSeq)
+      case _ => normalizeStructure(expr)
+    }
     val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 
     // the dependencies that aren't simple, which the source of their clauses is of, when the
@@ -1086,6 +1092,8 @@ trait TemplateGenerator { self: Templates =>
         // where its failure literal is equal to its negation.
         val e = rec(pathVar, cond, if (modes.partialFunctions) None else Some(true))
         storeFailure(pathVar, e)
+        // the evaluation that follows on the path only goes on where the assumption holds
+        pathFacts(pathVar) = factsOf(pathVar) ++ conjuncts(cond)
         rec(pathVar, body, pol)
 
       case a @ Assume(cond, body) =>
@@ -1372,7 +1380,7 @@ trait TemplateGenerator { self: Templates =>
             val forall = Forall(conjArgs, conj)
             pol match {
               case Some(p) =>
-                val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst)
+                val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst, facts = factsOf(pathVar))
                 registerQuantification(template)
                 // the literal that stands for the quantifier of the conjunct in the source
                 if (!p) storeMeaning(res, forall)
@@ -1380,13 +1388,13 @@ trait TemplateGenerator { self: Templates =>
                 // templates' (see [[QuantificationTemplate]])
                 (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
               case None =>
-                val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst)
+                val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst, facts = factsOf(pathVar))
 
                 val inst = Variable.fresh("neg-inst", BooleanType(), true)
                 storeExpr(inst)
                 iff(inst, res, "negated-instance")
 
-                val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true)
+                val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true, facts = factsOf(pathVar))
                 registerQuantification(negTemplate)
                 registerQuantification(posTemplate)
                 storeMeaning(res, forall)
