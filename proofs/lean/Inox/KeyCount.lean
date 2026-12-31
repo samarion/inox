@@ -36,6 +36,37 @@ def finKeys : List Ty → Bool
   | t :: ts => finKey t && finKeys ts
 end
 
+mutual
+/-- The types of `finKey` without floating-point numbers: the Booleans, the unit, the characters,
+the rounding modes, the bit vectors and the tuples of these, whose values are those of their
+primitive types in range, with no canonical bit pattern to check. -/
+def bitKey : Ty → Bool
+  | .BooleanType | .UnitType | .CharType | .RoundingModeType | .BVType _ _ => true
+  | .TupleType ts => bitKeys ts
+  | _ => false
+
+/-- All types of the list are of `bitKey`. -/
+def bitKeys : List Ty → Bool
+  | [] => true
+  | t :: ts => bitKey t && bitKeys ts
+end
+
+mutual
+theorem finKey_of_bitKey : ∀ {t : Ty}, bitKey t = true → finKey t = true
+  | .TupleType ts, h => by simp only [bitKey] at h; simp only [finKey]; exact finKeys_of_bitKeys h
+  | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RoundingModeType, _ | .BVType _ _, _ => rfl
+  | .IntegerType, h | .RealType, h | .StringType, h | .FPType _ _, h | .TypeParameter _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [bitKey] at h
+
+theorem finKeys_of_bitKeys : ∀ {ts : List Ty}, bitKeys ts = true → finKeys ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [bitKeys, Bool.and_eq_true] at h
+    simp only [finKeys, finKey_of_bitKey h.1, finKeys_of_bitKeys h.2, Bool.and_self]
+end
+
 /-- The number of floating-point numbers of the format `e`, `s`, where `1 ≤ e` and `2 ≤ s`: the
 `2 ^ e - 1` exponents that are not the largest, with their sign and significand, then the two
 infinities and the NaN, which all patterns of the largest exponent and a nonzero significand are
