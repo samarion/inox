@@ -310,7 +310,7 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
     exact ⟨_, f, h⟩
   have hS := sortsCmp_cmpSorts hcmp
-  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hEC hRsp hTW (stepGt_sub hO hTW) hft hvT
+  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hEC hRsp hTW (stepGt_sub hO hTW) hft (fun p hp => (hvT p hp).imp_right (·.1))
     (selfs_refl hO hTW hS (fun x hx T hT => by
       obtain ⟨T', hT', h, -⟩ := R.selfs_spec hx
       cases hT.symm.trans hT'
