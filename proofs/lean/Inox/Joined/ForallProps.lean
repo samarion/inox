@@ -1300,9 +1300,6 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
     simp only [Bool.and_eq_true] at hwit
     obtain ⟨⟨⟨hq, hwpf⟩, hqw⟩, hwmatch⟩ := hwit
     have hq := Inox.Lowered.exprEq_eq _ _ _ hq
-    have hb'_eq : (if guardsE (param_ids qs') gs = [] then e1 else concl e1) = b' := by
-      simpa only [List.isEmpty_iff] using hb'
-    rw [hb'_eq] at hwmatch hq
     cases himp : impDisj? b with
     | none => simp [himp] at hwmatch
     | some p1 =>
