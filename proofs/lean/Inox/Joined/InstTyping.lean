@@ -121,6 +121,19 @@ theorem tcE_inst (hO : O.SoundRest) {GT : List (Callee × List Ty × List Ty × 
     show ctxL (env_subst O []) = [] by simp [env_subst, ctxL], tcE_mono (instAgree_trans hA hA') _ _ _ hT] at e1
   exact tcE_mono_of (instAgree_refl _) hσ e (ctxAgree_refl _) U e1
 
+/-- `LamsOk.up` for a lambda whose body type checks, whether what it captures is of declared types or not. -/
+theorem LamsOk.up_lambda {A : Ask} {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {T : Ty}
+    (hT : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some T)
+    (h : LamsOk A P GT σ Γ (.Lambda ps b)) : LamsOk A P GT' σ Γ (.Lambda ps b) := by
+  intro Δ ps' b' hm U hU
+  cases hm with
+  | lam =>
+    cases (tcE_mono hA _ _ _ hT).symm.trans hU
+    exact h _ _ _ .lam _ hT
+  | kid ha _ => simp [valKids] at ha
+
 /-- `let_val` where the first environment binds the type parameters of `Θ`, which the expression
 may name, to the types of `Θ`, and the expression of the second has these types in their place. -/
 theorem let_val_inst [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
@@ -139,11 +152,8 @@ theorem let_val_inst [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typ
     SelfT O P (erase U) v ∧ ∃ m v',
       eval O P true m (.Env [] vs2) (Inox.TypeSubst.esubst (instS Θ) e) = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v' := by
-  obtain ⟨Tl, hTl⟩ : ∃ T, tcE (pCs P) (pSs P) GT [] Γ (.Lambda [] (Inox.TypeSubst.esubst (instS Θ) e)) = some T :=
-    ⟨_, by simp only [tcE, param_ids, param_types, List.map_nil, erase_all, List.zip_nil_left, List.nil_append, hT,
-      Option.map_some]; rfl⟩
   obtain ⟨GT', hGT', hA, hT1⟩ := tcE_inst hO.toSoundRest hGT hr he hX hT
-  exact (let_val hO hTW hGT' (tyAgree_tysE tys) hT1 (tcE_mono hA _ _ _ hT) (hL.up hA hTl) hl (ev_inst_clo hr he (ps := []) rfl hX vs1)
+  exact (let_val hO hTW hGT' (tyAgree_tysE tys) hT1 (tcE_mono hA _ _ _ hT) (LamsOk.up_lambda hA (ps := []) hT hL) hl (ev_inst_clo hr he (ps := []) rfl hX vs1)
     (fun x hx => (by simpa only [occurs_free, occ_inst (σ := instS Θ) he] using hx))
     hbd hbd2 h).1 hv
 
