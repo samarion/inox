@@ -155,7 +155,8 @@ Still to do:
 Can follow:
 
 - refined results of functions next to quotients;
-- asserted quantifiers of several parameters whose body calls functions on quotients;
+- asserted quantifiers over the values of quotients: the certificate states them over the whole datatype, so it needs a
+  guard that says that the parameter is its own class, as the solver only instantiates them at such values;
 - maps with keys of finite types next to quotients (`quotient-key-counts`).
 
 Refused by design: a function that returns the representative itself, since it gives different results for

@@ -486,6 +486,18 @@ class functions, the functions whose bodies only call such functions (`safeFree`
 the input are total, the dispatchers of function values (`Link.neverStuck`), as the applications of
 these have results. The calls in the instances of a quantifier have values then (`inv_allVals`,
 `Certify/AllCalls.lean`), and give the equations that the solver unfolds at them.
+Where a quantifier of any number of parameters is asserted under conditions, an instance gives its calls values in
+the branches where the conditions hold (`condVals`, `Certify/QuotientRules.lean`, from `condAlls`). A condition
+may be a guard that several enabling blockers imply.
+
+The query assumes, in the body of a quantifier as elsewhere, the typing symbols of the calls of uninterpreted functions
+and of the function values that it applies. These symbols hold of every value, so the link reads the body without them
+(`dropLead`, `Joined/QuantTypings.lean`), which gets stuck, and diverges, exactly where the body with them does
+(`dropLead_eval`): a quantifier that holds says nothing of the instances that get stuck. The instances of the solver are
+read without them too (`CondAll.dropSyms`, `Joined/InstTypings.lean`, `queryAlls`, `Certify/Rules.lean`).
+
+A quantifier over the values of a quotient, or of a sort that holds one, is refused: the certificate
+states it over the whole datatype, without a guard that says that its parameter is its own class.
 
 The equivalence of a quotient may be a proposition, with quantifiers over calls of functions. Where the input
 has it as a predicate (`InputRead.props`), the assumption is that the semantics decides it on the
@@ -540,7 +552,8 @@ from a construction of a quotient. The certificates of these are refused too:
 - those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,
-- those that apply function values under partial functions in the bodies of quantifiers that they assume,
+- those that apply function values under partial functions in the bodies of quantifiers that they assume, where
+  the clauses of an instance don't give these applications values,
 - those that apply function values to datatypes that hold values of a type parameter of the input,
 - those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
   maps of them,
