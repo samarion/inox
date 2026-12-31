@@ -293,7 +293,8 @@ theorem namedIn_spec {Ls : List (List Param × Expr)} {p : Expr} {x : Id} {T : T
 leaves the closures of the lambdas to their bodies. -/
 theorem nameAssumes_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {sel : Expr → Bool}
     {Ls : List (List Param × Expr)}
-    (hLs : ∀ l ∈ Ls, ∀ e, G.app (.ClosureV l.1 l.2 e) = none) (env : Env) :
+    (hLs : ∀ l ∈ Ls, ∀ e, G.app (.ClosureV l.1 l.2 e) = none ∧
+      G.clo (.ClosureV l.1 l.2 e) = .ClosureV l.1 l.2 e) (env : Env) :
     ∀ (n : Nat) (e : Expr), ∃ N : Int, ∀ m, N ≤ m → ∀ v, fevalA A G O P m env e = .Ok v →
       fevalA A G O P m env (nameAssumes sel Ls n e) = .Ok v
   | 0, e => ⟨0, fun m _ v h => by unfold nameAssumes; cases e <;> exact h⟩
@@ -357,7 +358,7 @@ theorem nameAssumes_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {sel : Expr 
               simp [param_ids, bind_all]
             rw [fevalA]
             simp only [fevalA, feval_listA, ha]
-            rw [hcap, fapplyA, hLs _ hmem]
+            rw [hcap, (hLs _ hmem _).2, fapplyA, (hLs _ hmem _).1]
             have hm0 : ¬ m ≤ 0 := by omega
             simp only [hm0, dite_false, hbs]
             rw [← hbody]
