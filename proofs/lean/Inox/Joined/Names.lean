@@ -4567,7 +4567,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | _, _, _ => none
     | none => none
   held := heldSet R.funs R.ctors R.sorts
-  heldSel := nonRep R.ctors R.sorts
+  heldSel := heldIds R.funs R.ctors R.sorts
   typFns := L.typFns
   invSorts := L.invSorts
   shapes i := some (R.ctors.filterMap fun

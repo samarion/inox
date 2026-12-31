@@ -116,7 +116,7 @@ variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 expression of that value is true in the truth evaluator, with enough fuel, whether it gives a
 Boolean or a proposition. -/
 theorem inv_call_truth {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hIH : InvsOn noGraph O R.program) {bs : List Binding} {e : Expr}
+    (hTW : O.TypingWF R.program) (hIH : InvsHeld O R.program) {bs : List Binding} {e : Expr}
     {s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (he : ∀ m, feval noGraph O R.program m (.Env [] bs) e = .Ok v)
     {w : List Binding} (hv : O.has_type R.program (.Env [] w) v (.ADTType s tps) = true)
@@ -140,7 +140,7 @@ theorem inv_call_truth {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputR
         decide_eq_true_eq] at hv
       obtain ⟨_, _, N, r, hN, hr⟩ := hv
       simp only [env_types] at hN
-      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
+      have hN := hIH _ _ _ _ _ hs _ _ _ _ _ hN
       have hcall : feval noGraph O (.Program R.funs R.ctors R.sorts R.interps
           (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
           (if R.total then .TotalFunctions else .PartialFunctions)) N (.Env [] bs)
@@ -294,7 +294,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     hgtc⟩, hwac⟩, ⟨-, htyp⟩⟩, ⟨hgnd, hgk⟩, htdc⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO
   have hD : Decides O R.program := decides hO hRsp hTW _
-  have hIH : InvsOn noGraph O R.program := invsOn_noGraph (invsHeld hO hD)
+  have hIH0 : InvsHeld O R.program := invsHeld hO hD
+  have hIH : InvsOn noGraph O R.program := invsOn_noGraph hIH0
   have hRH : ∀ {ok}, RefsOn noGraph O R.program ok (!(L.sig R).hasQuots) :=
     refsOn_noGraph hO hTW (refsHeld hO hD)
   have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph
@@ -3231,7 +3232,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · -- the unfolded typing of a variable
         obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
         have hty1 : O.has_type R.program (Env.Env [] []) v0 (R.tyOf x T) = true := hty hcl
-        refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEnv (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq (fun hS => hTFt hS _) (tv := fun _ => false) (fun _ h => by cases h)
+        refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH0 hEnv (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq (fun hS => hTFt hS _) (tv := fun _ => false) (fun _ h => by cases h)
           (by rw [show L.parts = L0.parts by rcases hLL with rfl | rfl <;> rfl]
               exact fun d hd => ⟨(hWI bs hbs).2.1 d hd, ⟨hC.ctorInj, hC.noEq, LSig.keysInfIn_cmap hC.wrapInf, codesT_plain, oneCode_link hCC⟩,
                 _, oneCode_own hCC, hEnvO⟩)
@@ -3362,7 +3363,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           (.Env [] bsX) (linkCT O cd R L) → (∀ y v, lookup_var bs' y = .Ok v → lookup_var bsX y = .Ok v) → TypGuardsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
         R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) 0 (.Env [] bsX) (typGuards R r L) :=
       fun bsX hEnvX hX => typGuards_ok hO hTW (codesAtTy_link hO hTW) (fun _ => rfl)
-        (tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys) hRH hBI hIH
+        (tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys) hRH hBI hIH0
         (fun hl B bs env' hE fuel v hv => by
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
             hLamC hInl hRef hMerge hBase hPS (L.sig_tyOk0 R hO) fuel.toNat hl _ _ _ hE rfl
@@ -4340,7 +4341,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             simp only [Bool.and_eq_true] at hxg
             obtain ⟨hcl, ht⟩ := hxg
             obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
-            refine typingP_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEo
+            refine typingP_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH0 hEo
               (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq (fun hS => hTFt hS _)
               (fun es T a hl v bsE hu hty => ?_) 40 _ _ none p'
               ht v0 [] (fun A m => by simp only [fevalA, env_vars, hv0]) (hty hcl)
@@ -4355,7 +4356,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               · next s tps =>
                 split at hl
                 · next s0 tp f eqf hsl =>
-                  obtain ⟨N0, hN0⟩ := inv_call_truth hO hRsp hTW hIH (bs := bs) (fun m => hu _ m) hty hsl
+                  obtain ⟨N0, hN0⟩ := inv_call_truth hO hRsp hTW hIH0 (bs := bs) (fun m => hu _ m) hty hsl
                   have hl0 := (low_inv_eq (L.pqLow0 R) (qInv (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L)
         (linkCT O cd R L) fun _ _ => True) 1000

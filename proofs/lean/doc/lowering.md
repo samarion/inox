@@ -459,8 +459,8 @@ quotient has a class then, but those of representations whose quotient parts are
 fields of these classes, which are their own classes too (`nestClasses_parts`). A kind of maps of quotients in
 a representation is left out (`nestKind`).
 
-The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
-`Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
+The sort of a quotient or of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
+`Joined/InvFlat.lean`), which may call functions on the quotients in a value (`InvsRead`, `Joined/InvsRead.lean`), as the values of the input then have their types whatever the solver assumes. The query
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
 to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
 one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
@@ -537,8 +537,7 @@ from a construction of a quotient. The certificates of these are refused too:
 - those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
-- those with an invariant on the sort of a quotient itself, or that have sets of values of one whose
-  representations have an invariant,
+- those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,
 - those that apply function values under partial functions in the bodies of quantifiers that they assume,

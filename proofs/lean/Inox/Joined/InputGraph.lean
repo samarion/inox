@@ -93,7 +93,7 @@ theorem heldOn_classGraph' {ch : Value → Value} {A : Id → Option (List Ty)} 
   refine ⟨fun f hf => ?_, fun s hs => ?_⟩
   · obtain ⟨h1, h2⟩ := h f hf
     simp [Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1, h2]
-  · simp [Inox.Quotient.classGraph, Inox.Quotient.readGraph, not_isRep_of_nonRep hs]
+  · simp [Inox.Quotient.classGraph, Inox.Quotient.readGraph, not_isRep_of_nonRep (heldIds_nonRep hs)]
 
 theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F : Value → Prop}
     (h : ∀ f, (heldSet fns cs ss).contains f = true → readFn Ps f = none ∧ A f = none) :
@@ -107,8 +107,8 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     {code : Id → Value → Prop} {B Bt : Id → Bool} {D : Id → List Ty}
     {N : LK → Value → Prop} {H : LK → Prop} {ch ch' : Value → Value}
     (hch : Inox.Quotient.AgreesX O Ps (fieldShapes Ps) (LinkRep E O Ps) ch) (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns cs ss = true) (hB : S.held = heldSet fns cs ss) (hBs : S.heldSel = nonRep cs ss)
-    (hq : S.hasQuots = true)
+    (hh : heldOk fns cs ss = true) (hB : S.held = heldSet fns cs ss) (hBs : S.heldSel = heldIds fns cs ss)
+    (hq : S.hasQuots = true) (hinv : InvsOn (Inox.Quotient.classGraph O Ps ch A F) O Ps)
     (hr : ∀ f, (heldSet fns cs ss).contains f = true → readFn Ps f = none ∧ A f = none)
     (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQt : QuotKinds Ps S.kinds Bt D σ)
     (hKt : KindTys Ps S.kinds Bt D σ) (hQ : QuotKinds Ps S.kinds B D σ)
@@ -137,7 +137,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
       ftruth (Inox.Quotient.classGraph O Ps ch A F) O Ps m env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
     InputOn (Inox.Quotient.classGraph O Ps ch A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT cd where
-  invs := invsOn_of_heldOk hh (heldOn_classGraph' hr)
+  invs := hinv
   refs := {
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_classGraph' hr)
       (by simpa [truthOk, hq, hB, hBs] using h) hw⟩

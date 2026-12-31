@@ -10,6 +10,7 @@ public import Inox.Joined.QuotFnExt
 public import Inox.Joined.QuotInsts
 public import Inox.Joined.QuotLink
 public import Inox.Joined.QuotPred
+public import Inox.Joined.InvsRead
 public import Inox.Joined.QuotLams
 public import Inox.Joined.Answered
 public import Inox.Joined.UnintInstances
@@ -1094,6 +1095,10 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
     LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → Inox.Quotient.BoolOn O R.program f tps x y
   plain : (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true
   held : HeldOn (linkSrc E O R F) R.funs R.ctors R.sorts
+  /-- the invariants that read representations of quotients can't tell the members of a class apart, and are of
+  sorts that `readInvsOk` accepts -/
+  invs : InvsRead (linkSrc E O R F) O R.program
+  readInvs : readInvsOk R.funs R.ctors R.sorts = true
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none
   typing : ∀ g ∈ typingSyms r L, linkGraph E O R r L Q es F g = none
   srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
@@ -1327,6 +1332,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → PredDecided O R.program f tps x y)
     (hFc : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e) (hFn : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false →
       ¬ F (.ClosureV ps b e))
+    (hRI : InvsRead (linkSrc E O R F) O R.program)
     (hD : (∃ v, F v) → Decides O R.program) {N : Ty → Prop} (hN : FlatTys R.program N)
     (hNk : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.deadDisp R g = false → L.clsDisp R g = false →
       ∀ i ∈ ks, dataT (L.argTy R i) = true → N (L.argTy R i))
@@ -1558,12 +1564,16 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     fun hf hk hs hx => hA.boolRep hf (hPr hf hk (.inr hs)) hx
   have hrepK := repKinds_typed (Cd := quotVals E O R L es F) hTW hO hQt hKt hQ hK (fun _ => .rfl) (fun _ h => h) hS hcmp
     hBb hKb hcmpb hrbk hbr
-  have hheld : heldOk R.funs R.ctors R.sorts = true := by
+  obtain ⟨hheld, hri⟩ : heldOk R.funs R.ctors R.sorts = true ∧ readInvsOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQL] using hl.1.2.1
+  have hHG : HeldOn Gs R.funs R.ctors R.sorts := heldOn_classGraph' fun f hf => ⟨by
+    have := q5 f (List.contains_iff_mem.mp hf)
+    rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
+    exact this, rfl⟩
   have hcl : ∀ {g : Id} {v : Value}, FnVal E O R L F g v → ∃ ps b env, v = .ClosureV ps b env :=
     fun h => codeTy_clo h.1
   have hrd : ∀ f, readFn R.program f = none → Gs f = none := fun f h => by
@@ -1678,7 +1688,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         cases ht : R.total <;> simp [Link.sig, ht] at h ⊢)
       (.inr fun _ => .rfl)
   have hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT cd :=
-    inputOn_quotients linkCh_agrees hO hTW hheld rfl rfl hRQ.hasQuots (fun f hf => ⟨by
+    inputOn_quotients linkCh_agrees hO hTW hheld rfl rfl hRQ.hasQuots (invsOn_of_read hO hTW hheld hri hHQ hHG hRI) (fun f hf => ⟨by
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩)
@@ -2365,10 +2375,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     selects := hSel
     apps := hAp.answered hnone
     plain := q15
-    held := heldOn_classGraph' fun f hf => ⟨by
-      have := q5 f (List.contains_iff_mem.mp hf)
-      rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
-      exact this, rfl⟩
+    held := hHG
+    invs := hRI
+    readInvs := hri
     base := hnone
     typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg)
     srcs := fun f o g ks k h => (hfn f o g ks k h).1
@@ -2481,12 +2490,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hl
       exact hdm
     simp only [typedCheckW, Bool.and_eq_true] at htyped
-    have hh := hheld
-    refine ownInv_low hO hTW hsrc0 (fun s s0 tps f eq hs fuel targs tenv vs r hr => ⟨fuel, ?_⟩) hL0 hIn.src hAp
+    refine ownInv_low hO hTW hsrc0 (invsOn_of_read hO hTW hheld hri hHQ hHG hRI) hL0 hIn.src hAp
       hnoE hdm (refCtors_of (K := (L.sig R).cmap) htyped.1.1) hflat (fun c tps vs h => ?_) hHas
-    · refine call_heldOn hh hBase.held ?_ hr
-      simp only [heldOk, Bool.and_eq_true, List.all_eq_true] at hh
-      exact hh.2 _ (List.mem_filterMap.mpr ⟨_, Inox.Simplified.lookup_sort_mem hs, rfl⟩)
     · rw [hCrep]
       exact chosenRep_own h tps vs
   -- the variables of quotients are their own classes, on a graph that answers the class functions
