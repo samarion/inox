@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.ValuedFns
+public import Inox.Joined.RecValued
 public import Inox.Joined.DiffInput
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.HasTypeTcv
@@ -484,6 +485,11 @@ theorem sideUnints_ok {R : InputRead} {Rv : Ty → Value → Prop} (hit : R.Inte
   simp only [calleeCall]
   exact callInterp_of_apply (by simpa only [hO'.resolve_all, erase_all] using hl) (param_ids_interpParams _ _) ha
 
+/-- The functions that have values at every argument of the given types: the uninterpreted ones of `sideUnints`,
+and those of the program whose recursion ends (`recCallees`), whether functions are total or not. -/
+def sideCalls (R : InputRead) (GT : List (Callee × List Ty × List Ty × Ty)) : List (Callee × List Ty × List Ty) :=
+  recCallees R.funs R.ctors R.sorts GT 100 (sideUnints R)
+
 /-- The lambdas in the body of a lambda of `lamsPure` are ones that the semantics admits, where the
 variables of the body have values of their types and the others those of the closure of the lambda. -/
 theorem lamsAt_body {P : Program} (hO : O.Sound) [KeepsAdmitted O P]
@@ -506,12 +512,12 @@ theorem lamsAt_body {P : Program} (hO : O.Sound) [KeepsAdmitted O P]
       (rooted_self.at fun x hx => Inox.Canon.lookup_sort_trim hx vs))
 
 /-- The body of the lambda of the parameters `ps` and the body `b` always has a value (`valuedIn`) where the
-parameters are of the types `Ts`, what `K` says of the captured variables holds, and the uninterpreted
-functions of `sideUnints` have values at every argument. -/
+parameters are of the types `Ts`, what `K` says of the captured variables holds, and the
+functions of `sideCalls` have values at every argument. -/
 def lamValuedB (R : InputRead) (Γ : List (Id × Ty)) (K : Known) (ps : List Param) (b : Expr)
     (Ts : List Ty) : Bool :=
   (param_ids ps).length == Ts.length &&
-    valuedIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) noRich 1000 false []
+    valuedIn (sideCalls R (R.stepGt (.Lambda ps b))) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) noRich 1000 false []
       (K.keep fun x => (fvE (.Lambda ps b)).contains x && !mem_id x (param_ids ps)) ((param_ids ps).zip Ts ++ Γ) b
 
 /-- A function value that Inox types has a value at every argument of the types of its parameters, where
@@ -527,6 +533,13 @@ theorem typed_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   have hh := (have_types_sh hO hTW hTs E xs).2 hxs
   rw [hP] at h hh hTW ⊢
   exact has_of_total hO hTW h hh
+
+/-- The functions of `sideCalls` have values at every such argument. -/
+theorem sideCalls_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub R.program GT) :
+    CallsV O R.program (fun T v => FoTy R.program T ∧ TCV O R.program T v) (sideCalls R GT) :=
+  recCallees_ok (evalOk_of_sound hO) hGT 100
+    (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs)
 
 /-- The body of a type-checked lambda of `lamValuedB` has a value at values of the types of its parameters. -/
 theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
@@ -559,7 +572,7 @@ theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
         exact Inox.Canon.lookup_sort_trim (fvE_complete _ hx.1) bs
     exact ⟨fun f As w hf hw xs hx => hK'.funs f As w hf hw xs hx.weak, hK'.vals, hK'.trues, hK'.lams⟩
   obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO)
-    (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs) hGT
+    (sideCalls_ok hO hTW hGT) hGT
     rich_none _ _ ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
     (lamsAt_body hO hGT hT hE hp hV hB) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hcs)
     (ctxV_bind (ctxV_trim hV _) (by rw [hTs]; exact hyt) hcs)
@@ -571,7 +584,7 @@ theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
 condition `c` hold: it calls and applies functions only where these say that they have a value. -/
 def sideHas (R : InputRead) (c e : Expr) (Ts : List Ty) : Bool :=
   sideVars R e && lamsPure R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e &&
-    hasIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt e) 1000 [] (sideKnown R c e) (sideCtx R e) e [Ts]
+    hasIn (sideCalls R (R.stepGt e)) R.funs R.ctors R.sorts (R.stepGt e) 1000 [] (sideKnown R c e) (sideCtx R e) e [Ts]
 
 /-- A function value of `sideHas` has a value at arguments of the types of its parameters, also where functions are
 partial. -/
@@ -588,7 +601,7 @@ theorem side_has (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [Int
   have hK := sideKnown_ok hO hTW h hbs hc e
   have hv := Inox.Truth.feval_sound_guarded hO hTW hev
   obtain ⟨a, ha, -⟩ := hasIn_sound hO (evalOk_of_sound hO) hGT rich_none _
-    (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs)
+    (sideCalls_ok hO hTW hGT)
     ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ e _ bs he ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hV hB
     ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams⟩ hv ys hyt
   exact ⟨a, ha⟩
@@ -596,7 +609,7 @@ theorem side_has (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [Int
 /-- The function value of `e`, of `sideTy` at `FunctionType Ts U`, has a value at every argument,
 where functions are total and the classes don't go by results: `e` is a variable of the type, or an expression of `totS`, where the
 semantics types the parameters, of `inTy`, and the variables of the input, or one of `sideHas`, which may call the
-uninterpreted functions of `sideUnints` too. -/
+functions of `sideCalls` too. -/
 def sideTotal [ByResults] (R : InputRead) (c e : Expr) (Ts : List Ty) (U : Ty) : Bool :=
   (match e with
   | .Variable x => ((inTys R).lookup x).any fun T => Inox.Lowered.tyEq 100 T (.FunctionType Ts U)

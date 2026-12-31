@@ -422,7 +422,7 @@ quotient values are: the second test puts their definitions in place. -/
 def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (ctxI r ++ callNoFailClauses r) [] (__eo_to_smt t) ||
     failFact (__eo_to_smt t) && !(callNoFailClauses r).isEmpty &&
-      entailedBy [] ((ctxI r ++ callNoFailClauses r).map (Inox.Rules.pathsI r).norm) []
+      entailedBy [] ((Inox.Rules.pathsI r).normAll (ctxI r ++ callNoFailClauses r)) []
         ((Inox.Rules.pathsI r).norm (__eo_to_smt t))
 
 /-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
@@ -1557,7 +1557,7 @@ def tagCache (r : TermSteps) (te : TagEnv) : TagCache where
   callNorm := Thunk.mk fun _ =>
     let C := callNoFailClauses r
     let P := Inox.Rules.pathsI r
-    (!C.isEmpty, P, entailCache [] ((ctxI r ++ C).map P.norm) [])
+    (!C.isEmpty, P, entailCache [] (P.normAll (ctxI r ++ C)) [])
   subst := Thunk.mk fun _ => substitutedE r
 
 /-- The checks of `tagCheckList` with their tags, by the cache `c`. -/
@@ -2905,7 +2905,7 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [Inox.Rules.ruleCtx, Bool.or_assoc]
   simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
-/-- `coveredITExtWith` without what `CoverIT.coversChain` and `Inox.Rules.witnessBP` cover. The rules
+/-- `coveredITExtWith` without what `coveredITExtLast` covers. The rules
 that read all the paths for each fact (`factRulesWithB` and those of the steps) come after those that find it by
 its tag (`TagCache.own`), and so do those that split on the atoms of the clauses (`CoverIT.coversFirst`)
 and the checks of the other tags (`TagCache.all`). -/
@@ -2920,15 +2920,16 @@ def coveredITExtFirst (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : In
   (Inox.Rules.dispatchedBM Ts k r t || Inox.Rules.sameLambdaBM Ts k r t) ||
   tc.all r te t ||
   c.coversFirst r t ||
-  Inox.Rules.openJunctionB r t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t)
 
-/-- What the check asks last: the chains of clauses with congruence, and the choices of witnesses, which look for a
-contradiction with each of the clauses. -/
+/-- What the check asks last: the chains of clauses with congruence, the choices of witnesses, which look for a
+contradiction with each of the clauses, and the search through the definitions of the steps
+(`openJunctionB`), whose questions differ in the guards on the way to them, so that it can take very long where
+it finds nothing. -/
 def coveredITExtLast (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
     (r : TermSteps) (t : Term) : Bool :=
-  c.coversChain r t || Inox.Rules.witnessBM Ts k r t
+  c.coversChain r t || (Inox.Rules.witnessBM Ts k r t || Inox.Rules.openJunctionB r t)
 
 /-- `coveredITExtFirst` without `CoverIT.coversFirst`. -/
 def coveredITExtRest (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
@@ -2940,7 +2941,6 @@ def coveredITExtRest (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
   Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   (Inox.Rules.dispatchedBM Ts k r t || Inox.Rules.sameLambdaBM Ts k r t) ||
   tc.all r te t ||
-  Inox.Rules.openJunctionB r t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t)
 
@@ -3510,7 +3510,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         (defines_qryFun hS_sig hEB hAns) hbs hEnv hw hM.1.1 hM.1.2.1,
       fun C => ⟨lamNames_eq hO hRsp hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C,
         lamNames_eta hO hRsp hTW hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C,
-        lamNames_caps hO hRsp hTW (PerLink.res (L := L)) hLams hTr (ctorInj_link hlink) (keysInf_link hlink) hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C⟩,
+        lamNames_caps hO hRsp hTW hit (PerLink.res (L := L)) hLams hTr (ctorInj_link hlink) (keysInf_link hlink) hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1 C⟩,
       lamFailsOf_ok hO hRsp hTW hLams hinst hty hS_sig hP hFl hbs hEnv hw
         hM.1.1 hM.1.2.1⟩)
     (fun M hw hM _ => ⟨lamRefsD_hold hO hRsp hTW (fun on => (PerLink.res (L := L) on).told) hTr.interps

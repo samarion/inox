@@ -28,8 +28,9 @@ What `Inox/Rules/Model.lean` needs of a certificate for its intended model to ex
   those that the templates give (`TermSteps.starts`).
 
 The meaning is chosen target by target: a target that starts no call, such as that of an instance
-of a quantifier, or whose blockers aren't shown to reach its calls, means that one of its blockers
-holds, and the others keep theirs.
+of a quantifier, or whose blockers aren't shown to reach its calls, or whose step doesn't depend on itself through
+others, means that one of its blockers holds, and the others keep theirs. That one of its blockers holds says more
+than that its calls give values: evaluation goes through the calls where it does, with the tests on the way to them.
 -/
 
 namespace Inox.Rules
@@ -97,22 +98,26 @@ def semOfBlock (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (d
       enablesSemBP s p0 cands (cyc ++ new.map fun q => __eo_to_smt q.1) done q.1 q.2
     if new'.length == new.length then new else semOfBlock s p0 cands done cyc n new'
 
+/-- The `Enables` steps of the block `b` whose targets start a call of `cands`, given the clauses `assums` before the
+block: none where the block has one step, whose blockers are then the ones before it. -/
+def startsOfBlock (cands : List (SmtTerm × SmtTerm)) (assums : List Term) (b : List Step) : List (Term × List Term) :=
+  match b with
+  | [_] => []
+  | _ => b.filterMap fun st => match st with
+    | .enables c bs =>
+      if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
+    | _ => none
+
 /-- The targets of `cyc` and those of `blocks` whose meaning is semantic, given the steps `done` and
-the clauses `assums` before them: of the targets that start a call, those whose blockers reach their
-calls. -/
+the clauses `assums` before them: of the targets that start a call in blocks of steps that depend on each other, those
+whose blockers reach their calls. -/
 def semTargetsP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
     List SmtTerm → List Step → List Term → List (List Step) → List SmtTerm
   | cyc, _, _, [] => cyc
   | cyc, done, assums, b :: bs =>
-    let new := b.filterMap fun st => match st with
-      | .enables c bs =>
-        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
-      | _ => none
-    let before := match b with
-      | [_] => done
-      | _ => done ++ b
+    let new := startsOfBlock cands assums b
     semTargetsP s p0 cands
-      (cyc ++ (semOfBlock s p0 cands before cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
+      (cyc ++ (semOfBlock s p0 cands (done ++ b) cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
       (done ++ b) (assums ++ b.flatMap Step.clauses) bs
 
 /-! ### The meanings, reading each step once
@@ -509,6 +514,16 @@ theorem semOfBlockW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.b
       rw [TermTab.contains_addAll, hc, List.contains_append]
     simp only [semOfBlockW_eq s hp hs hd hc n, hd.sem_eq s hp hs hc']
 
+/-- `startsOfBlock`, where `starts` are the calls by their targets, and `consts` the constants before the block. -/
+def startsOfBlockW (starts : PairTab) (consts : ConstTab) (b : List Step) : List (Term × List Term) :=
+  match b with
+  | [_] => []
+  | _ => b.filterMap fun st => match st with
+    | .enables c bs =>
+      let cs := starts.getD (__eo_to_smt c) []
+      if !cs.isEmpty && callsBeforeT cs consts then some (c, bs) else none
+    | _ => none
+
 /-- `semTargetsP`, where `d` is what it asks of the steps before the blocks, and `cs` are the targets
 `cyc`. -/
 def semTargetsW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
@@ -516,22 +531,13 @@ def semTargetsW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → S
     Before → TermTab → List SmtTerm → List (List Step) → List SmtTerm
   | _, _, cyc, [] => cyc
   | d, cs, cyc, b :: bs =>
-    let new := b.filterMap fun st => match st with
-      | .enables c bs =>
-        let cs := starts.getD (__eo_to_smt c) []
-        if !cs.isEmpty && callsBeforeT cs d.consts then some (c, bs) else none
-      | _ => none
+    let new := startsOfBlockW starts d.consts b
     -- the steps before are not kept for later where nothing asks of them, so that their tables are extended
     -- in place
     if new.isEmpty then semTargetsW cr p0 starts (d.push b) cs cyc bs else
-    match b with
-    | [_] =>
-      let more := (semOfBlockW cr p0 starts d cs (new.length + 1) new).map fun q => __eo_to_smt q.1
-      semTargetsW cr p0 starts (d.push b) (cs.addAll more) (more.reverse ++ cyc) bs
-    | _ =>
-      let d' := d.push b
-      let more := (semOfBlockW cr p0 starts d' cs (new.length + 1) new).map fun q => __eo_to_smt q.1
-      semTargetsW cr p0 starts d' (cs.addAll more) (more.reverse ++ cyc) bs
+    let d' := d.push b
+    let more := (semOfBlockW cr p0 starts d' cs (new.length + 1) new).map fun q => __eo_to_smt q.1
+    semTargetsW cr p0 starts d' (cs.addAll more) (more.reverse ++ cyc) bs
 
 theorem semTargetsW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
     {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
@@ -544,20 +550,23 @@ theorem semTargetsW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.b
     have he : ∀ t, (!(starts.getD t []).isEmpty) = cands.any (·.1 == t) := fun t => by
       rw [hs, Bool.eq_iff_iff]
       simp [List.any_eq_true]
+    have hn : startsOfBlockW starts d.consts b = startsOfBlock cands assums b := by
+      unfold startsOfBlockW startsOfBlock
+      simp only [he]
+      simp only [hs, hd.callsBefore_eq]
     unfold semTargetsW semTargetsP
-    simp only [he]
-    simp only [hs, hd.callsBefore_eq, ← List.reverse_append]
+    simp only [hn, ← List.reverse_append]
     have next : ∀ more, (semTargetsW (condReached s p.eqs) p starts (d.push b) (cs.addAll more)
         (cyc ++ more).reverse bs).reverse =
           semTargetsP s p0 cands (cyc ++ more) (done ++ b) (assums ++ b.flatMap Step.clauses) bs := fun more =>
       semTargetsW_eq s hp hs bs (hd.push b) fun t => by rw [TermTab.contains_addAll, hc, List.contains_append]
-    generalize List.filterMap _ b = new
+    generalize startsOfBlock cands assums b = new
     split
     · next h =>
       rw [List.isEmpty_iff.1 h]
       simp only [semOfBlock, List.filter_nil, beq_self_eq_true, ite_true, List.map_nil, List.append_nil]
       exact semTargetsW_eq s hp hs bs (hd.push b) hc
-    · split <;> simp only [next, semOfBlockW_eq s hp hs hd hc, semOfBlockW_eq s hp hs (hd.push _) hc]
+    · simp only [next, semOfBlockW_eq s hp hs (hd.push _) hc]
 
 theorem startTab_eq (cands : List (SmtTerm × SmtTerm)) (t : SmtTerm) :
     (PairTab.addAll ∅ cands).getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2) := by

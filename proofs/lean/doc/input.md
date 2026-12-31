@@ -1586,6 +1586,10 @@ differ.
   evaluation goes through the call and the call of the input has a value where that of the query has (`callParts` of
   [`Lambdas.lean`](../Inox/Certify/Lambdas.lean)). For another call, as one of a recursive function with total functions, the clauses that
   compare the lambda with one that captures the value of another term say so where the call is equal to this term (`equalNames`).
+  With total functions, a call has a value by the contract of its function, unless it takes functions (`callContract` of
+  [`CapCalls.lean`](../Inox/Certify/CapCalls.lean)), and a function that recurses on parts of a datatype value has
+  one everywhere, where the value may be taken to be of one of its constructors (`structAt` of
+  [`Structural.lean`](../Inox/Joined/Structural.lean)).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
   such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
@@ -1669,6 +1673,8 @@ differ.
   functions to datatypes or tuples of functions has a value too, as the semantics types these (`hasTyE` of
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)). So does one that applies a variable to a lambda, which has
   the type that its body is given (`lamSem` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)).
+  Where the query lifts the inner lambda of `h => x => h(x) + c` and the witness compares it at a function value that a field
+  of the input holds, the expression is the lambda under a let of `h` (`Link.sideE`).
 - The lambdas of the constraints are read both as the input has them and as Inox simplifies them
   (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
@@ -1685,6 +1691,15 @@ differ.
   nothing, divides only integers by literals, selects only fields that exist on
   the path that it is on, and calls only functions whose bodies do so and
   aren't recursive.
+- Where functions are partial and the program doesn't compare them, the two
+  function values need a value at every argument. A function that calls itself
+  has one where each recursive call is at a smaller argument: a part of the
+  datatype value or tuple that a parameter holds, at any depth, or a smaller
+  integer where the parameter is positive (`recCallees` of
+  [`RecValued.lean`](../Inox/Joined/RecValued.lean)).
+  Without this, two functions that have a value at the same arguments only, as
+  `f` and `x => f(x)` for a partial `f`, may have distinct codes, and the
+  witness isn't accepted.
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
