@@ -402,9 +402,6 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   split at h
   · simp at h
   simp only at h
-  -- the steps with one equation of each function have the same assumptions
-  have hs1 : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted := ⟨rfl, rfl⟩
-  generalize oneEach r = r1 at h hs1
   -- the input extended by the lambdas that the solver makes, of the same variables and functions
   generalize letLamConstraints inner ++ lateMade input checked _ R _ _ (splitMade (solverVarTys input checked R) (madeLams input checked _)).1 = made at h
   intro hvs
@@ -1024,7 +1021,7 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
               (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re }) hO hRsp (hTW _)
               ((Inox.BagInput.congruentTysB_congr
                 (P := ({ Re with interps := Inox.BagInput.encodedInterps certificate R0 Re } : InputRead).program)
-                (P' := Re.program) rfl rfl _).trans hck)
+                (P' := Re.program) rfl rfl rfl _).trans hck)
               (repsClosed_of_encoded hO hTW hqb _ hU) hS) hS)
       · simp at h
     · simp at h

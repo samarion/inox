@@ -16,6 +16,7 @@ public import Inox.Certify.ReadForm
 public import Inox.Certify.SetClauses
 public import Inox.Certify.RefinedApps
 public import Inox.Certify.QuotTypFns
+public import Inox.Certify.VarClauses
 public import Inox.Joined.QuotClasses
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.QuotChoose
@@ -64,7 +65,9 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
     firstOrderCheck R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) (quotPairs R r L es) &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && typFnsQuotCheck R r L es &&
     (let Y := lamReadsX R r L Q es
-     queryRulesCheck R r L (fun J => X J ++ Y J) V (quotLamTab R r L es) (predTot R r L Q.ans))
+     queryRulesCheck R r L
+      (fun J => (X J ++ varX R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k)) ++ Y J) V
+      (quotLamTab R r L es) (predTot R r L Q.ans))
 
 theorem lamReadsX_holds [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} (hO : O.Sound) (hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {Q : Inox.Lowered.Quots} {es : List Semantics.Id}
@@ -531,7 +534,11 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
           (invParts_of_ctx (invsHold_of_check hO (hTW _) hQ hqt hh hinv H.toQuotBase) H hbs)
           (fun _ h => bagSigs_ok hO (hTW _) H.toQuotBase hh h)
             hS hP M hM hsat hctx hR J hJ
-      refine ⟨fun c hc => (List.mem_append.mp hc).elim (hx.1 c) fun hc => ?_, hx.2⟩
+      refine ⟨fun c hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim (hx.1 c)
+        (varX_hold hty H hQ (invsHold_of_check hO (hTW _) hQ hqt hh hinv H.toQuotBase)
+          (fun s h => (Bool.or_eq_true _ _).mp h |>.elim
+            (fun h => by simp only [quotXq, Bool.and_eq_true] at h; exact h.1) fun h => by simp [fnXq] at h)
+          h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c)) fun hc => ?_, hx.2⟩
       have hlook := fun x T hx => bind_lookup_typed _ vs' bs hbs h4.1 x T hx
       refine lamReadsX_holds hO hty hS hP (env := .Env [] bs)
         (fun b hb => quotLamReads_runs H hO (hTW _) hqt hh hty hsrc hS hP hbs
@@ -757,6 +764,23 @@ theorem quotLinkCheck_interps :
   simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps]
   rfl
 
+theorem fieldsFlat_interps : Joined.fieldsFlat ({ R with interps := is } : InputRead).program =
+    Joined.fieldsFlat R.program := by
+  have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl
+  have h2 : sorts ({ R with interps := is } : InputRead).program = sorts R.program := rfl
+  have h3 : ∀ p n S, keepFns ({ R with interps := is } : InputRead).program p n S = keepFns R.program p n S := by
+    intro p n
+    induction n with
+    | zero => intro S; rfl
+    | succ n ih => intro S; simp only [keepFns, h1, ih]
+  have h4 : Inox.Quotient.sortB ({ R with interps := is } : InputRead).program = Inox.Quotient.sortB R.program := by
+    funext dc I s
+    cases s
+    simp only [Inox.Quotient.sortB, Inox.Quotient.invOf, h2]
+  funext ts
+  simp only [Joined.fieldsFlat, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
+    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, List.all_nil]
+
 theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead).program =
     Joined.flatInst R.program := by
   have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
@@ -766,7 +790,7 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   have h7 : eqCovB ({ R with interps := is } : InputRead).program = eqCovB R.program :=
     funext fun T => eqCovB_interps T
   funext W p
-  simp only [Joined.flatInst, h1, h2, h3, h6, h7]
+  simp only [Joined.flatInst, h1, h2, h3, h6, h7, fieldsFlat_interps]
 
 theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).program = invsFlat R.program := by
   have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl
@@ -916,6 +940,10 @@ theorem predTot_interps (ans : List Id) : predTot { R with interps := is } r L a
   funext g
   unfold predTot totNames
   rw [refinements_interps]
+
+unseal Inox.Joined.Link.rtypSym in
+theorem varX_interps [ByResults] (xq : Lowered.LK → Bool) :
+    varX { R with interps := is } r L xq = varX R r L xq := rfl
 
 unseal Link.rtypSym in
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
@@ -1094,7 +1122,7 @@ theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTer
   have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
       fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
   rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps, typFnsQuotCheck_interps,
-    quotLamTab_interps, quotLamReads_interps, predTot_interps, queryRulesCheck_interps, funTysOk_interps]
+    quotLamTab_interps, quotLamReads_interps, varX_interps, predTot_interps, queryRulesCheck_interps, funTysOk_interps]
 
 end
 

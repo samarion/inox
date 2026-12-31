@@ -37,12 +37,12 @@ open Inox.Quotient (HasE ctorSort fieldTys fieldTysB simpleA inList Stored detB 
 
 /-! ## The instances without quotients -/
 
-/-- The constructors of the instance `s` are of no quotient and of a sort without an invariant, with fields of
-kinds of `W`, and those of its datatype in the query are ones that they are lowered to. -/
+/-- The constructors of the instance `s` are of no quotient and of a sort without an invariant, declare fields
+without refinements, with fields of kinds of `W`, and those of its datatype in the query are ones that they are lowered to. -/
 def flatInstB (R : InputRead) (r : TermSteps) (L : Link) (W : List Id) (s : Id) : Bool :=
   let tab := quotTab R L
   tab.all (fun (c, _, s', ks) => s' != s || (sort_equality R.program c).isNone && ks.all (repKind W.contains) &&
-      (ctorSort R.program c).all (noInvB R.program)) &&
+      (ctorSort R.program c).all (noInvB R.program) && ctorSimple R.program c) &&
     (dataOf r).all fun d => d.name != quotData (dataOf r) L s || d.ctors.all fun k =>
       tab.any fun (c, θ, s', _) => s' == s && tysEqB θ (L.instTargs R s) && L.ctorAt R c θ == some k.1
 
@@ -175,13 +175,13 @@ theorem flat_up {E : Bool → Id → Bool} (hO : O.Sound) (hTW : O.TypingWF R.pr
   have hW' : ∀ {s}, W.contains s = true → s ∈ W := fun h => List.contains_iff_mem.mp h
   have hq : ∀ c θ s ks, L.ctorKinds R c θ = some (s, ks) → W.contains s = true →
       sort_equality R.program c = none ∧ ks.all (repKind W.contains) = true ∧
-        ∀ s0, ctorSort R.program c = some s0 → noInvB R.program s0 = true := by
+        (∀ s0, ctorSort R.program c = some s0 → noInvB R.program s0 = true) ∧ ctorSimple R.program c = true := by
     intro c θ s ks h hs
     have h1 := (hW s (hW' hs)).2
     simp only [flatInstB, Bool.and_eq_true] at h1
     have h1 := List.all_eq_true.mp h1.1 _ (hTab _ _ _ _ h)
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-    exact ⟨h1.1.1, h1.1.2, fun s0 h0 => by simpa [h0] using h1.2⟩
+    exact ⟨h1.1.1.1, h1.1.1.2, fun s0 h0 => by simpa [h0] using h1.1.2, h1.2⟩
   have hUp : CtorsUp (dataOf r) (L.sig R).cmap W.contains (L.instTargs R) (quotData (dataOf r) L) := by
     intro s c' d i fs hs hf hd
     have h1 := (hW s (hW' hs)).2
@@ -203,7 +203,7 @@ theorem flat_up {E : Bool → Id → Bool} (hO : O.Sound) (hTW : O.TypingWF R.pr
     have h6 := t6 _ (hTab _ _ _ _ h)
     simp only [hes, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h, Bool.and_eq_true] at h6
     exact ⟨_, _, flat_adt t1 hTW hO (H.hyps.kinds.sort h) h6.1 h6.2.1 (H.typedTys.fields h hes) (by simpa using hl) hx
-      (.inl ((hq c _ s ks h hs).2.2 _ (H.hyps.kinds.sort h)))⟩
+      (.inl ((hq c _ s ks h hs).2.2.1 _ (H.hyps.kinds.sort h))) (hq c _ s ks h hs).2.2.2⟩
   obtain ⟨v, a1, a2, a3, a4⟩ := (up_ex (O := O) (Ps := R.program) (K := (L.sig R).cmap)
     (Cd := quotVals E O R L es F) (C := linkCodes E O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
@@ -461,9 +461,10 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     rintro c1 tps1 vs1 s1 ks1 e hc1 -
     cases e
     have h6 := t6 _ (quotTab_in R L _ _ _ _ h1)
-    simp only [H.typedKinds.quot h3 h1', Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6
+    simp only [H.typedKinds.quot h3 h1', Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', h3, Option.isNone_some,
+      Bool.and_eq_true] at h6
     exact ⟨_, _, _, H.hyps.kinds.sort h1', flat_adt t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2.1 (H.tys.fields h1 h7) rfl
-      (by simpa using a1) (.inl (by simpa [h3] using h6.2.2))⟩
+      (by simpa using a1) (.inl h6.2.2.1) h6.2.2.2⟩
   · have := H.applies
     have := H.selects
     exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source

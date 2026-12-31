@@ -23,6 +23,11 @@ public import Inox.Joined.RepTyped
 public import Inox.Joined.TypedEval
 public import Inox.Lowered.TypingOf
 public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.NoStuckQ
+public import Inox.Joined.SetUnfold
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.EqCov
+public import Inox.Joined.ClosedEnv
 import all Inox.Semantics
 
 @[expose] public section
@@ -46,9 +51,14 @@ are therefore congruent as `CongruentAt` asks (`congruentAt_of_typed`), where
 
 A function value of any type whose erasure is between flat types without quotients is congruent as well
 (`congruentAt_exact`), whatever its type refines: two arguments alike at such shapes are the same value
-(`exact_eq`), and the semantics types its results from their erasures (`Inox.Joined.apply_tcv`). Where
-an argument holds a quotient under refinements, the closure is not known to be congruent on the
-arguments that its type rules out, which `CongruentAt` asks of every value of the shape.
+(`exact_eq`), and the semantics types its results from their erasures (`Inox.Joined.apply_tcv`).
+
+A closure whose type refines arguments of flat types, quotients included, is congruent as well
+(`congruentAt_of_refined`): `Question.congruent` asks `same_upto` on arguments of the erased types of
+its parameters, which hold the arguments that the refinements rule out, and the semantics types its
+results on them from the erasure of its type (`refinedFnB`: the type mentions no variable, and the
+values of its erased parameter types are type-checked closures, with typed equalities,
+`tcva_of_has_type_nil`).
 
 The values of the other variables, of types of data that the program compares, hold no function value
 (`noFn_not_holds`). `congruentValues_of_solution` derives `InputRead.CongruentValues` of the values of a
@@ -1138,6 +1148,101 @@ theorem congruentAt_exact (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T :
     (Nat.lt_succ_self _) hflu hr
   exact ⟨⟨g1, g2⟩, ⟨g1, g2⟩, exact_refl hO hDu g1 rfl hflu⟩
 
+/-- A value of a type without free variables (`closedIn`) is of it in every environment of
+variables. -/
+theorem has_type_vars_closedIn {P : Program} (hTW : O.TypingWF P) {v : Value} {T : Ty}
+    {tys : List TypeBinding} {E E' : List Binding} {n : Nat} (hc : Inox.Joined.closedIn n [] T = true)
+    (h : O.has_type P (.Env tys E) v T = true) : O.has_type P (.Env tys E') v T = true := by
+  have := hTW.respecting _ _ (Inox.Local.sq_has_type_agree (P := P) (tys := tys) (v1 := E) (v2 := E')
+    (v := v) (T := T) fun z hz => absurd (Inox.Joined.fv_closedIn n [] T hc hz) (List.not_mem_nil))
+  simp only [Oracle.answer] at this
+  rw [← this]; exact h
+
+open Classical in
+/-- A closure typed at a closed type of functions between flat types, whose arguments may be refined,
+is congruent at every type that it is admitted at: the semantics asks of it that it takes arguments
+of the erased types of its parameters that are the same to the same results (`congruent`), and its
+results on these are of the erased result type (`apply_tcv`). -/
+theorem congruentAt_of_refined (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW : O.TypingWF P)
+    (hRC : RepsClosed O P) {ts : List Ty} {u : Ty}
+    (hts : ∀ t ∈ erase_all ts, flatTyS (ctors P) (sorts P) (cmpSorts P) true t = true)
+    (hF : Inox.Joined.hasTyFieldsB P = true)
+    (htv : ∀ t ∈ erase_all ts, Inox.Joined.HasTyOk (Inox.Joined.pSs P) t = true ∧
+      Inox.Joined.eqCovB P t = true)
+    (hu : flatTyS (ctors P) (sorts P) (cmpSorts P) false (erase u) = true)
+    {n : Nat} (hcl : Inox.Joined.closedIn n [] (.FunctionType ts u) = true) {vars : List Binding}
+    {f : Value} (hf : O.has_type P (.Env [] vars) f (.FunctionType ts u) = true) :
+    CongruentAt (cmpSorts P) O P (Inox.Joined.LinkRep (cmpSorts P) O P) f := by
+  have hA := hTW.toAnswered
+  have hf0 : O.has_type P (.Env [] []) f (.FunctionType ts u) = true :=
+    has_type_vars_closedIn hTW hcl hf
+  have had := Inox.Encoded.typed_admitted_fn hO hA (t := .FunctionType ts u) trivial hf0
+  obtain ⟨-, -, hcw⟩ := Inox.Joined.tcv_of_admissible hO.toSoundRest (admissible_of_admitted had)
+  simp only [erase] at hcw
+  obtain ⟨Eu, hDu, hflu, hcu⟩ := flatTy_parts hu
+  intro T ts0 u0 hT hadm
+  have e := admitted_erase_eq hO.toSoundRest hadm had
+  rw [hT] at e
+  simp only [erase, Ty.FunctionType.injEq] at e
+  obtain ⟨e1, e2⟩ := e
+  subst ts0 u0
+  refine ⟨cmpA_of fun t ht => by obtain ⟨_, _, _, h⟩ := flatTy_parts (hts t ht); exact h, hcu, ?_⟩
+  obtain ⟨ps, b, tys, cvars, rfl⟩ : ∃ ps b tys vars, f = .ClosureV ps b (.Env tys vars) := by
+    have h := hf0
+    rw [(hA.so hO).has_type _ _ _ _ (hA.wf (q := .has_type ..) h)] at h
+    cases f <;> simp at h
+    next ps b e => cases e; exact ⟨_, _, _, _, rfl⟩
+  obtain ⟨pg, -, cg, -⟩ := Inox.Encoded.typed_closure hO hA hf0
+  intro vs vs' hl hl' hal n v hap
+  obtain ⟨g1, g2, sm⟩ := alike_args hO O.answer hts (hl.trans (shapeA_length _))
+    (hl'.trans (shapeA_length _)) hal
+  have hE' : Inox.Joined.erasedBs (erase_all ts) = true := Inox.Joined.erasedBs_erase_all ts
+  have ty1 : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
+      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
+      ∀ p ∈ ws.zip (erase_all ts), O.has_type P (.Env [] []) p.1 p.2 = true := fun h p m => by
+    have hm := (List.of_mem_zip m).2
+    obtain ⟨E, hD, hfl, -⟩ := flatTy_parts (hts _ hm)
+    exact flatIn_typed hO hTW hRC hD (forall₂_zip h p m) rfl hfl (Inox.Joined.erasedBs_iff.1 hE' _ hm)
+  have ty : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
+      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
+      O.have_types P (.Env [] []) ws (erase_all ts) = true := fun h =>
+    hA.detC _ _ (det_types hTW h.length_eq fun p m => hA.det hO (ty1 h p m))
+  have tw : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
+      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
+      Inox.Joined.TCWL O P (erase_all ts) ws := fun {ws} h =>
+    tcwl_of_get _ _ h.length_eq fun i t a e1 e2 => by
+      have m : (a, t) ∈ ws.zip (erase_all ts) :=
+        List.mem_of_getElem? (i := i) (List.getElem?_zip_eq_some.2 ⟨e2, e1⟩)
+      have hm := (List.of_mem_zip m).2
+      have he := Inox.Joined.erase_of_erasedB (Inox.Joined.erasedBs_iff.1 hE' _ hm)
+      have := Inox.Joined.tcva_of_has_type_nil (A := .none O) hO hA (Inox.Joined.hasTyFieldsB_ok hF)
+        (htv t hm).1 (by rw [he]; exact Inox.Joined.eqCovB_ok (htv t hm).2) (ty1 h _ m)
+      rwa [he] at this
+  have hap' := Inox.Truth.fapply_sound_guarded_with hO hA hA.consistentC hap
+  have cS := (hA.det hO (q := .congruent P (.ClosureV ps b (.Env tys cvars))) cg).rhs hA.consistentC
+  simp only [Oracle.rhsWith] at cS
+  rw [decide_eq_true_iff] at cS
+  simp only [env_types, pg] at cS
+  have c1 := cS vs vs'
+  have t1 : O.answer (.have_types P (.Env [] []) vs (erase_all ts)) = true := ty g1
+  have t2 : O.answer (.have_types P (.Env [] []) vs' (erase_all ts)) = true := ty g2
+  simp only [sm, t1, t2, implies_true, decide_true, Bool.and_true, Bool.not_true, Bool.false_or,
+    Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true] at c1
+  rcases c1 with c1 | ⟨fuel, x, y, ⟨h1, h2⟩, h3⟩
+  · have := c1 n v
+    simp [hap'] at this
+  · cases Inox.BridgeWith.apply_ok_unique hO hap' h1
+    rw [apply_with_answer'] at h2
+    refine ⟨fuel, y, Inox.Joined.fapply_of_apply hO (Inox.Joined.decides hO hR hA P) h2, ?_⟩
+    have a1 := Inox.Truth.fapply_sound_guarded hO hA hap
+    have r1 := Inox.Joined.apply_tcv hO hcw (tw g1) a1
+    have r2 := Inox.Joined.apply_tcv hO hcw (tw g2) h2
+    obtain ⟨p1, q1⟩ := exact_good (Rep := Inox.Joined.LinkRep (cmpSorts P) O P) hDu _
+      (Nat.lt_succ_self _) hflu r1
+    obtain ⟨p2, q2⟩ := exact_good (Rep := Inox.Joined.LinkRep (cmpSorts P) O P) hDu _
+      (Nat.lt_succ_self _) hflu r2
+    exact ⟨⟨p1, q1⟩, ⟨p2, q2⟩, (flatIn_same hO rfl hDu p1 rfl hflu p2 O.answer).1 h3⟩
+
 end Closures
 
 /-! ## The values of the variables -/
@@ -1171,15 +1276,25 @@ theorem noFn_not_holds {v f : Value} (h : Holds v f) : NoFn v → False := by
 sorts and the compared sorts of a program: types of functions without refinements between flat
 types; types of functions whose erasure is between flat types without quotients; and types of data
 that the program compares, whose values hold no function. -/
-def congruentTyS (cs : List Constructor) (ss : List ADTSort) (C : Bool → Id → Bool) (T : Ty) : Bool :=
+def congruentTyS (cs : List Constructor) (ss : List ADTSort) (C : Bool → Id → Bool) (R : Ty → Bool) (T : Ty) :
+    Bool :=
   match T with
   | .FunctionType ts u =>
     (tyBeq (erase T) T && ts.all (flatTyS cs ss C true) && flatTyS cs ss C true u) ||
-      ((erase_all ts).all (flatTyS cs ss C false) && flatTyS cs ss C false (erase u))
+      ((erase_all ts).all (flatTyS cs ss C false) && flatTyS cs ss C false (erase u)) ||
+      (R T && (erase_all ts).all (flatTyS cs ss C true) && flatTyS cs ss C false (erase u))
   | _ => cmpT C true (erase T)
 
+/-- The function types whose values `congruentAt_of_refined` takes: closed, and whose erased
+parameter types the semantics types as type-checked closures (`tcva_of_has_type_nil`). -/
+def refinedFnB (P : Program) (T : Ty) : Bool :=
+  match T with
+  | .FunctionType ts _ => Inox.Joined.closedIn 100 [] T && Inox.Joined.hasTyFieldsB P &&
+      (erase_all ts).all fun t => Inox.Joined.HasTyOk (Inox.Joined.pSs P) t && Inox.Joined.eqCovB P t
+  | _ => false
+
 /-- `congruentTyS` of the program. -/
-def congruentTyB (P : Program) : Ty → Bool := congruentTyS (ctors P) (sorts P) (cmpSorts P)
+def congruentTyB (P : Program) : Ty → Bool := congruentTyS (ctors P) (sorts P) (cmpSorts P) (refinedFnB P)
 
 /-- `congruentTyB` of each type, in a program whose sorts are compared as `cmpSorts` says. -/
 def congruentTysB (P : Program) (Ts : List Ty) : Bool :=
@@ -1187,7 +1302,18 @@ def congruentTysB (P : Program) (Ts : List Ty) : Bool :=
 
 /-- `congruentTysB` depends only on the constructors and the sorts of the program. -/
 theorem congruentTysB_congr {P P' : Program} (hc : ctors P = ctors P') (hs : sorts P = sorts P')
-    (Ts : List Ty) : congruentTysB P Ts = congruentTysB P' Ts := by
+    (hf : Inox.Joined.progFuns P = Inox.Joined.progFuns P') (Ts : List Ty) :
+    congruentTysB P Ts = congruentTysB P' Ts := by
+  have hr : refinedFnB P = refinedFnB P' := by
+    funext T
+    obtain ⟨fs, cs, ss, is, fe, ft⟩ := P; obtain ⟨fs', cs', ss', is', fe', ft'⟩ := P'
+    simp only [ctors, sorts, Inox.Joined.progFuns] at hc hs hf; subst hc hs hf
+    have e : ∀ T, Inox.Joined.eqCovB (.Program fs cs ss is fe ft) T =
+        Inox.Joined.eqCovB (.Program fs cs ss is' fe' ft') T := fun T =>
+      (Inox.Joined.eqCovB_program (.Program fs cs ss is fe ft) [] fe ft T).symm.trans
+        (Inox.Joined.eqCovB_program (.Program fs cs ss is' fe' ft') [] fe ft T)
+    cases T <;> simp only [refinedFnB, e]
+    rfl
   have he : sort_equality P = sort_equality P' := by
     obtain ⟨_, _, _, _, _, _⟩ := P; obtain ⟨_, _, _, _, _, _⟩ := P'
     simp only [ctors, sorts] at hc hs; subst hc hs; rfl
@@ -1203,7 +1329,7 @@ theorem congruentTysB_congr {P P' : Program} (hc : ctors P = ctors P') (hs : sor
     simp only [cmpDecls, sortNames, hs, h]
   have hb : Inox.Joined.cmpSortsB P = Inox.Joined.cmpSortsB P' := by
     simp only [Inox.Joined.cmpSortsB, hd, Decls.ctorOk, hc, he]
-  simp only [congruentTysB, congruentTyB, hb, hc, hs, cmpSorts_congr hc hs]
+  simp only [congruentTysB, congruentTyB, hb, hc, hs, hr, cmpSorts_congr hc hs]
 
 theorem congruentTyB_cases {P : Program} {T : Ty} (h : congruentTyB P T = true) :
     (∃ ts u, T = .FunctionType ts u ∧ erase T = T ∧
@@ -1212,14 +1338,22 @@ theorem congruentTyB_cases {P : Program} {T : Ty} (h : congruentTyB P T = true) 
     (∃ ts u, T = .FunctionType ts u ∧
       (∀ t ∈ erase_all ts, flatTyS (ctors P) (sorts P) (cmpSorts P) false t = true) ∧
       flatTyS (ctors P) (sorts P) (cmpSorts P) false (erase u) = true) ∨
+    (∃ ts u, T = .FunctionType ts u ∧ Inox.Joined.closedIn 100 [] T = true ∧
+      Inox.Joined.hasTyFieldsB P = true ∧
+      (∀ t ∈ erase_all ts, Inox.Joined.HasTyOk (Inox.Joined.pSs P) t = true ∧
+        Inox.Joined.eqCovB P t = true) ∧
+      (∀ t ∈ erase_all ts, flatTyS (ctors P) (sorts P) (cmpSorts P) true t = true) ∧
+      flatTyS (ctors P) (sorts P) (cmpSorts P) false (erase u) = true) ∨
     cmpT (cmpSorts P) true (erase T) = true := by
   cases T
   case FunctionType ts u =>
     simp only [congruentTyB, congruentTyS, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
-    rcases h with h | h
+    rcases h with (h | h) | h
     · exact .inl ⟨ts, u, rfl, tyBeq_eq _ _ h.1.1, h.1.2, h.2⟩
     · exact .inr (.inl ⟨ts, u, rfl, h.1, h.2⟩)
-  all_goals exact .inr (.inr h)
+    · simp only [refinedFnB, Bool.and_eq_true, List.all_eq_true] at h
+      exact .inr (.inr (.inl ⟨ts, u, rfl, h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩))
+  all_goals exact .inr (.inr (.inr h))
 
 /-- The function values that a value of a type of `congruentTyB` holds are congruent. -/
 theorem congruent_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW : O.TypingWF P)
@@ -1234,12 +1368,15 @@ theorem congruent_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW :
     rw [(hA.so hO).has_type _ _ _ _ (hA.wf (q := .has_type ..) h)] at h
     cases hg <;> simp at h
     rfl
-  rcases congruentTyB_cases hT with ⟨ts, u, rfl, he, hts, hu⟩ | ⟨ts, u, rfl, hts, hu⟩ | hc
+  rcases congruentTyB_cases hT with ⟨ts, u, rfl, he, hts, hu⟩ | ⟨ts, u, rfl, hts, hu⟩ |
+      ⟨ts, u, rfl, hcl, hF, htv, hts, hu⟩ | hc
   · have hv0 := (Inox.Encoded.has_type_vars hO hA he P vars [] v).symm.trans hv
     cases self hv0
     exact congruentAt_of_typed hO hR hTW hC hRC hts hu he hv0
   · cases self hv
     exact congruentAt_exact hO hTW (T := .FunctionType ts u) rfl trivial hts hu hv
+  · cases self hv
+    exact congruentAt_of_refined hO hR hTW hRC hts hF htv hu hcl hv
   · have hE := hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) hv
     rw [show env_types (.Env [] vars) = [] from rfl, Inox.QEquiv.resolveT_nil] at hE
     exact (noFn_not_holds hg (noFn_hasE (W := dataSort (cmpSorts P))

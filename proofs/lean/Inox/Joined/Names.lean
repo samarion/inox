@@ -4443,6 +4443,13 @@ omit [Inox.Bridge.FunTyping] in
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
+/-- The constructor declares fields without refinements: the lowered input of a link with quotients only
+constructs these (`LSig.builds`), as a construction doesn't check the refinements. -/
+def ctorPlainB (cs : List Constructor) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ _ fs) => Inox.Quotient.simpleA (param_types fs)
+  | _ => true
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   abs := L.τ.map (·.1)
@@ -4509,6 +4516,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _ => none
   invHead := invHeadB R.funs R.ctors R.sorts
   invSep := L.quots.isSome
+  builds c := L.quots.isNone || ctorPlainB R.ctors c
   invFuns f o := match L.nameAt f o with
     | some h => match L.ri.contains h, L.φ.lookup h, R.sigs.lookup f with
       | true, some g, some (ks, k) =>
