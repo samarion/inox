@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 21:05 (Zurich).
+Last update: December 31, 2026, 21:38 (Zurich).
 
 ## The goal
 
@@ -178,6 +178,10 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 21:38.** The full build of `fourteenth-batch` is running, with everything that is ready: the variables that stand for the parameters of a
+  quantifier have values of their types whether it holds or not (`instParams`), at the kinds of their datatypes (`wctxD`), so its instances are covered at
+  datatypes and maps too; the faster rule check of quotients (`quotient-rule-speed`); and the instance clauses that chain through others (`coveredITX_of_chained`).
+  Four threads take the rest of the quantifiers: sets, function values, those named by a Boolean, and generic datatypes.
 - **December 31, 21:05.** The thirteenth batch is merged upstream (#833), and `fourteenth-batch` is on main again. All checks of the pull request passed; the build of the
   closed theorem on the proofs of Logos, of the same Lean files, is still running.
 - **December 31, 20:49.** On `fourteenth-batch`: quantifiers of the input at every type of their variables, measured with one generated input for each place of a
