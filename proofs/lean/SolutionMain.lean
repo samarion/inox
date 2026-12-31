@@ -339,7 +339,8 @@ def main (args : List String) : IO UInt32 := do
                   let ms := Inox.Rules.blockerMisses r
                   let ens := r.fresh.countP fun st => st matches .enables ..
                   IO.println s!"blockers {file} {n}: {ens} targets, {if ms.isEmpty then "all before" else s!"before none: {", ".intercalate ms}"}"
-        match certificates.findSome? fun (certificate, acc) => solutionWhyWithW byResults certificate acc with
+        match certificates.findSome? fun (certificate, acc) =>
+          if byResults then solutionWhyWithW true certificate acc else certifyOneW certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"

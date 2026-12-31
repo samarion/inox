@@ -1152,7 +1152,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         have hlo := PerLink.looses (O := O) (R := R) (L := L) on
         rcases PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl) with ⟨h1, h2⟩ | ⟨h1 | ⟨h1, h3⟩, h2⟩
         rotate_left
-        · exact (PerLink.res (L := L) on).loose _ _ (hlo ▸ h1) h2 (erase_erase T) (he ▸ tcv_of_clTy hO hTW
+        · exact (PerLink.res (L := L) on).loose _ _ (selfFn_res (hlo ▸ h1)) h2 (erase_erase T) (he ▸ tcv_of_clTy hO hTW
             (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht)
         · exact innerTy_per hO hTW on (fk_spec hk).2.2.2 h1 h3 h2 he (he ▸ tcv_of_clTy hO hTW
             (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht) ht

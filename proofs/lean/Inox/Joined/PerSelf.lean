@@ -431,12 +431,11 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
     fun h => let ⟨_, hT, hG⟩ := selfResTy_closed h
       (perS_parts hO hTW hG _ T (Nat.lt_succ_self _) hp hE).2 hT⟩
 
-/-- **Function values that needn't terminate are the same as themselves as functions**, at the types of
-`selfFn`: what they do with related arguments is what evaluation gives them. -/
-theorem perS_selfFn [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {T : Ty} {f : Value}
-    (hT : selfFn ByResults.looses (pCs P) (pSs P) T = true) (hp : perTy P T = true)
+/-- **Function values that needn't terminate, and data that hold them, are the same as themselves as functions**, at the types
+of `selfResTy`: what the function values do with related arguments is what evaluation gives them. -/
+theorem perS_self [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {T : Ty} {f : Value}
+    (hT : selfResTy ByResults.looses (pCs P) (pSs P) true T = true) (hp : perTy P T = true)
     (hE : erase T = T) (hf : TCV O P T f) : PerS O P T f f := by
-  cases T <;> simp only [selfFn, Bool.false_eq_true] at hT
   obtain ⟨_, hT', hG⟩ := selfResTy_closed hT
   exact (perS_sameRes hO hTW _ hp hE).1 hT _ _ (sameRes_self hO hTW (resultTy_parts hG hT') hf)
 

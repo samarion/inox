@@ -71,11 +71,9 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
     (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
-    have ht := toldTy_tight (part := partFns P) (by simpa only [ToldR, on] using hT)
-    rcases toldTy_cases hT with ⟨h, hk⟩ | ⟨-, h⟩
-    · simp [toldTy, h, hk, ht]
-    · rw [on] at h
-      simp [toldTy, h, ht]
+    have hT : toldTy ByResults.looses (partFns P) true (pCs P) (pSs P) T = true := by
+      simpa only [ToldR, on] using hT
+    simpa only [toldTy, Bool.or_true, Bool.true_or, Bool.true_and] using hT
   · refine (has_type_told hO hTW (by simpa [Told, ToldR, toldTy, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 

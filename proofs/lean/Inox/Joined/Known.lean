@@ -72,6 +72,36 @@ def Known.assume (K : Known) (b : Bool) (e : Expr) : Known :=
 /-- The expression has a value. -/
 def Known.hasVal (K : Known) (e : Expr) : Bool := K.vals.any (exprBeq · e)
 
+/-- The value of a numeral. -/
+def numeralV : Expr → Option Value
+  | .IntegerLiteral n => some (.IntV n)
+  | .FractionLiteral n d => match real n d with
+    | .Ok v => some v
+    | _ => none
+  | _ => none
+
+/-- The operands of a comparison of numbers, and what it gives for their values. -/
+def numCmp : Expr → Option (Expr × Expr × (Value → Value → Result Bool))
+  | .LessThan a b => some (a, b, arith_lt)
+  | .GreaterThan a b => some (a, b, fun v w => arith_lt w v)
+  | .LessEquals a b => some (a, b, arith_le)
+  | .GreaterEquals a b => some (a, b, fun v w => arith_le w v)
+  | .Equals a b => some (a, b, fun v w => match v, w with
+    | .IntV i, .IntV j => .Ok (decide (i = j))
+    | .RealV n d, .RealV n' d' => .Ok (decide (n = n' ∧ d = d'))
+    | _, _ => .Stuck)
+  | _ => none
+
+/-- The value of `a` isn't `z`: a comparison with a numeral has another value at `z` than it is known to have. -/
+def Known.isnt (K : Known) (z : Value) (a : Expr) : Bool :=
+  let other := fun (b : Bool) (r : Result Bool) => match r with
+    | .Ok b' => b' != b
+    | _ => false
+  K.trues.any fun p => match numCmp p.2 with
+    | some (x, y, f) => exprBeq x a && (numeralV y).any (fun l => other p.1 (f z l)) ||
+      exprBeq y a && (numeralV x).any (fun l => other p.1 (f l z))
+    | none => false
+
 /-- The value of `a` isn't of the constructor `c`. -/
 def Known.notCtor (K : Known) (a : Expr) (c : Id) : Bool :=
   K.trues.any fun
@@ -284,6 +314,64 @@ theorem Known.hasVal_ok {tys : List TypeBinding} {K : Known} {vs : List Binding}
   obtain ⟨a, ha, he⟩ := List.any_eq_true.mp he
   rw [← exprBeq_eq _ _ he]
   exact h.vals a ha
+
+theorem numeralV_eval {e : Expr} {v : Value} (h : numeralV e = some v) (m : Int) (env : Env) : eval O P true m env e = .Ok v := by
+  unfold numeralV at h
+  split at h
+  · cases h; rw [eval]
+  · next n d =>
+    split at h
+    · next hr => cases h; rw [eval, hr]
+    · cases h
+  · cases h
+
+/-- The value of a comparison of numbers is that of the values of its operands. -/
+theorem numCmp_eval (hO : O.SoundRest) {e x y : Expr} {f : Value → Value → Result Bool} (h : numCmp e = some (x, y, f)) {m : Int}
+    {env : Env} {b : Bool} (he : eval O P true m env e = .Ok (.BoolV b)) :
+    ∃ v w, eval O P true m env x = .Ok v ∧ eval O P true m env y = .Ok w ∧ ∀ c, f v w = .Ok c → c = b := by
+  unfold numCmp at h
+  split at h <;> cases h <;> rw [eval] at he <;> split at he <;> try cases he
+  all_goals
+    next v hv =>
+    split at he <;> try cases he
+    next w hw =>
+    refine ⟨v, w, hv, hw, fun c hc => ?_⟩
+    first
+      | (rw [hc] at he; cases he; rfl)
+      | (dsimp only at hc; rw [hc] at he; cases he; rfl)
+      | (dsimp only at hc
+         rw [hO.value_eq] at he
+         split at hc <;> cases hc <;> simpa [equiv_value] using he)
+
+/-- The value of an expression isn't `z`, as known. -/
+theorem Known.isnt_ok (hO : EvalOk O P) {tys : List TypeBinding} {K : Known} {vs : List Binding}
+    (h : KnownV A O P tys K vs) {a : Expr} {z : Value} (hc : K.isnt z a = true) {m : Int} {v : Value}
+    (ha : eval O P true m (.Env tys vs) a = .Ok v) : v ≠ z := by
+  rintro rfl
+  obtain ⟨p, hp, hc⟩ := List.any_eq_true.mp hc
+  split at hc
+  rotate_left
+  · cases hc
+  next x y f hf =>
+  obtain ⟨k, hk⟩ := h.trues _ hp
+  obtain ⟨v1, w1, h1, h2, h3⟩ := numCmp_eval hO.rest hf hk
+  have up : ∀ {e u}, eval O P true k (.Env tys vs) e = .Ok u → eval O P true (max k m) (.Env tys vs) e = .Ok u :=
+    fun h => (hO.eval (le_max_left k m) _ _).ok h
+  have ha := (hO.eval (le_max_right k m) a (.Env tys vs)).ok ha
+  have key : ∀ {r : Result Bool}, (match r with | .Ok b' => b' != p.1 | _ => false) = true → (∀ c, r = .Ok c → c = p.1) → False := by
+    intro r hr h
+    split at hr
+    · simp [h _ rfl] at hr
+    · cases hr
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+  rcases hc with ⟨he, hl⟩ | ⟨he, hl⟩ <;> obtain rfl := exprBeq_eq _ _ he <;>
+    obtain ⟨l, hl, hr⟩ := (Option.any_eq_true _ _).mp hl
+  · have e1 := up h1; rw [ha] at e1; cases e1
+    rw [numeralV_eval hl] at h2; cases h2
+    exact key hr h3
+  · have e1 := up h2; rw [ha] at e1; cases e1
+    rw [numeralV_eval hl] at h1; cases h1
+    exact key hr h3
 
 /-- The value of an expression isn't of a constructor, as known. -/
 theorem Known.notCtor_ok (hO : EvalOk O P) {tys : List TypeBinding} {K : Known} {vs : List Binding}
