@@ -1402,6 +1402,26 @@ theorem lamClausesOf_hold (hty : LogosTyping) [Inox.Bridge.FunTyping] {G : Graph
   · cases hc
   · exact (List.mem_append.mp hc).elim (hte.lams I c) (congClauses_hold hty hw _ _ c)
 
+/-- The terms at the positions of `t` where `p` has the constant `x`. -/
+def posArgs (x : SmtTerm) : SmtTerm → SmtTerm → List SmtTerm
+  | .Apply f a, .Apply g b => posArgs x f g ++ posArgs x a b
+  | p, t => if decide (p = x) then [t] else []
+
+/-- The terms where the query evaluates the bodies of the quantifiers that it assumes (`queryAlls`), at each of their
+parameters: the arguments, at the positions of the parameter in a call of the body, of the calls of the same functions
+that have values (`te.vals`), such as the counterexample of a quantifier of the same body that the query names false. -/
+def evalWits (r : TermSteps) (te : TagEnv) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let cs := te.vals.map Prod.snd
+  if cs.isEmpty then [] else
+  ((queryAlls r te).flatMap fun a =>
+    let ts := (Inox.Rules.subtermsSmt (tr D S (a.ps ++ Γ) a.body)).filter fun t => cs.any fun c =>
+      decide (smtHead t = smtHead c)
+    (ptys D a.ps).flatMap fun (x, T) => ts.flatMap fun t => cs.flatMap fun c =>
+      if smtHead t = smtHead c then posArgs (.UConst x T) t c else []).uniqT
+
 /-- The terms of the instances `I` that the terms `ks` leave out: the terms that they instantiate quantifiers at,
 where the fact has none of their sorts (`instConsts`), and the calls of their bodies and of their conditions. Their typings
 (`TagEnv.typs`) are those that make false the conditions under which an instance may have no value, such as
@@ -1410,7 +1430,8 @@ def instGrounds (ks I : List SmtTerm) : List SmtTerm :=
   (Inox.Rules.groundsSmt I).filter fun u => !ks.contains u
 
 /-- An instance of a quantifier that the query assumes, or that the body of the function of a call does
-(`bodyInstClauses`), at any terms of the sorts of its parameters
+(`bodyInstClauses`), at any terms of the sorts of its parameters, those where the query evaluates its body
+(`evalWits`) included
 (`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms and of those of the instances (`instGrounds`) conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
 (`congClauses`) and those of the calls of the instances, of its terms and of
@@ -1421,7 +1442,7 @@ def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   (!(Inox.Rules.pathsI r).alls.isEmpty || ((queryEv r).any fun q => !(condAlls q).isEmpty) ||
     !(quantEqs r).isEmpty) &&
   let ks0 := instTerms r (__eo_to_smt t)
-  let ks := ks0 ++ otherTerms r ks0
+  let ks := ks0 ++ otherTerms r ks0 ++ (evalWits r te).filter fun u => !ks0.contains u
   let I := altInstClauses r te ks ++ failInstClauses r te ks ++ bodyInstClauses r te ks
   let C := allInstClauses r ks ++ te.typs (ks ++ instGrounds ks I) ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·) ++ ks)
