@@ -1022,20 +1022,20 @@ theorem prop_checks_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADT
     obtain ⟨hp, ho, hos, ht, hts, hps⟩ := prop_checks_eq fs cs ss is eqs x gt sub n
     have hP : ∀ p ctx, sizeOf p < n + 1 → prop_checks (.Program fs cs ss is eqs x) gt sub ctx p =
         propTc cs ss (instL gt) (ctxL sub) (ctxL ctx) p := fun p ctx h => by
-      cases p <;> (try simp at h) <;> first
-        | (simp (disch := omega) only [prop_checks, propTc, ho, hos, hps, ctxL_append, ctxL_param]; done)
+      cases p <;> (simp at h) <;> first
+        | (simp (disch := omega) only [prop_checks, propTc, ho, hos, hps, ctxL_append, ctxL_param])
         | rw [prop_checks.eq_def, propTc.eq_def]
     refine ⟨hP, fun e ctx h => ?_, fun es ctx h => ?_, fun t ctx h => ?_, fun ts ctx h => ?_,
       fun ps ctx h => ?_⟩
     · rw [operand_checks, operTc, hP e ctx h, is_type_eq (u := Ty.BooleanType) rfl,
         type_of_eq fs cs ss is eqs x gt _ e (Nat.lt_succ_self _)]
-    · cases es <;> (try simp at h) <;> simp (disch := omega) only [operands_check, opersTc, ho, hos]
-    · cases t <;> (try simp at h) <;> first
+    · cases es <;> (simp at h) <;> simp (disch := omega) only [operands_check, opersTc, ho, hos]
+    · cases t <;> (simp at h) <;> first
         | (simp (disch := omega) only [preds_check, tyTc, ho, ht, hts, hps, ctxL_append, ctxL_param, ctxL_bind,
-            ctxL_cons, subst_type_eq]; done)
+            ctxL_cons, subst_type_eq])
         | rw [preds_check.eq_def, tyTc.eq_def]
-    · cases ts <;> (try simp at h) <;> simp (disch := omega) only [all_preds_check, tysTc, ht, hts]
-    · rcases ps with _ | ⟨⟨y, t⟩, ps⟩ <;> (try simp at h) <;>
+    · cases ts <;> (simp at h) <;> simp (disch := omega) only [all_preds_check, tysTc, ht, hts]
+    · rcases ps with _ | ⟨⟨y, t⟩, ps⟩ <;> (simp at h) <;>
         simp (disch := omega) only [params_check, paramsTc, ht, hps, ctxL_cons, subst_type_eq]
 
 theorem ctxL_surj : ∀ Γ : List (Id × Ty), ∃ c : List Param, ctxL c = Γ

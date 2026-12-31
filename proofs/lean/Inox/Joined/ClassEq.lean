@@ -35,7 +35,7 @@ theorem csame_noFn {T : Ty} {a b : Value} (h : CSame O P T a b) : contains_funct
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 /-- **Values of one class are equal to the same values**, where they hold no function value. -/
-theorem value_eq_csame (off : ¬ByResults.on) (hO : O.Sound) (hR : O.Respects) {P' : Program} [EvalAdmits (.admitted O P) P] (hT : O.TypingWF P') {T : Ty} {a b c : Value}
+theorem value_eq_csame (off : ¬ByResults.on) (hO : O.Sound) (hR : O.Respects) {P' : Program} [EvalAdmits (.admitted O P) P] (_hT : O.TypingWF P') {T : Ty} {a b c : Value}
     (h : CSame O P T a b) (hc : TCV O P T c) (hfa : contains_function a = false)
     (hfc : contains_function c = false) {r : Bool} :
     (∃ n, O.value_eq P n c a = .Ok r) ↔ ∃ n, O.value_eq P n c b = .Ok r := by

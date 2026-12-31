@@ -49,7 +49,7 @@ theorem assumes_fin_lt : ∀ n : Nat,
   | n + 1 => by
     obtain ⟨he, hl, hp⟩ := assumes_fin_lt n
     refine ⟨fun e h => ?_, fun es h => ?_, fun es h => ?_⟩
-    · cases e <;> (try simp at h) <;> simp only [assumes] <;>
+    · cases e <;> (simp at h) <;> simp only [assumes] <;>
         repeat' first
           | exact Fin1.false
           | exact Fin1.eq _
@@ -57,10 +57,10 @@ theorem assumes_fin_lt : ∀ n : Nat,
           | exact hl _ (by omega)
           | exact hp _ (by omega)
           | apply Fin1.or
-    · rcases es with _ | ⟨e, es⟩ <;> (try simp at h) <;> simp only [list_assumes]
+    · rcases es with _ | ⟨e, es⟩ <;> (simp at h) <;> simp only [list_assumes]
       · exact Fin1.false
       · exact (he _ (by omega)).or (hl _ (by omega))
-    · rcases es with _ | ⟨⟨a, b⟩, es⟩ <;> (try simp at h) <;> simp only [pairs_assume]
+    · rcases es with _ | ⟨⟨a, b⟩, es⟩ <;> (simp at h) <;> simp only [pairs_assume]
       · exact Fin1.false
       · exact ((he _ (by omega)).or (he _ (by omega))).or (hp _ (by omega))
 
@@ -180,7 +180,7 @@ theorem substSame_all {σ σ' : List (Id × Ty)} (h : substSame σ σ' = true) (
       · subst hx
         rw [resolveT_tp_some (y := x) (u := t) (uenv := []) (by simp [lookup_type]), esubst_tp,
           Inox.QEquiv.resolveT_nil]
-        simp [erase_erase]
+        simp
       · have hb : (x == y) = false := by simpa using hx
         have e1 : lookup_type (((y, t) :: σ).map fun p => .TypeBinding p.1 p.2 []) x =
             lookup_type (σ.map fun p => .TypeBinding p.1 p.2 []) x := by simp [lookup_type, hx]

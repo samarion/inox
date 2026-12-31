@@ -4468,7 +4468,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
     swap
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     next hfix =>
-    haveI := Follow.asmsSim_of_fixed hfix
+    have := Follow.asmsSim_of_fixed hfix
     cases h : stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
@@ -4768,7 +4768,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       swap
       · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
       next hfix =>
-      haveI := Follow.asmsSim_of_fixed hfix
+      have := Follow.asmsSim_of_fixed hfix
       exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])

@@ -18,6 +18,8 @@ evaluation. The leaf relation must relate closures both ways (`LeafSym`).
 
 set_option linter.unusedVariables false
 
+set_option linter.unusedSectionVars false
+
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.AnswerMono

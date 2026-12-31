@@ -906,7 +906,7 @@ structure StepOk (Ws : Oracle → Prop) (Os O Ot : Oracle) (P : Program) (l : Le
     (a a' : Value), I tys Γ ws1 ws2 → I tys ((y, U) :: Γ) (.Binding y a :: ws1) (.Binding y a' :: ws2)
 
 /-- What `tr_step_s` proves of an expression: its evaluation with the fuel `n` keeps the typed relation. -/
-def StepAt (Ws : Oracle → Prop) (Os O Ot : Oracle) (P : Program) (l : Leaf) (n : Int)
+def StepAt (Ws : Oracle → Prop) (Os _O Ot : Oracle) (P : Program) (l : Leaf) (n : Int)
     (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts)
     (I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop) (e : Expr) : Prop :=
   ∀ Γ T tys vs1 vs2,

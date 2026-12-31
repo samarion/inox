@@ -25,6 +25,8 @@ step hold, the run of the term after the step follows the run before it, at any 
 check, so they may diverge and, with `S`, get stuck.
 -/
 
+set_option linter.unusedSectionVars false
+
 namespace Inox.Joined.Follow
 
 open Inox.Semantics Inox.Bridge

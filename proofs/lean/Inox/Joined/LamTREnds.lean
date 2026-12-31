@@ -152,7 +152,7 @@ theorem vars_look {y : Id} {v : Value} : ∀ {ids : List Id} {vs : List Value} {
   | _, _, _, _, .nil => .nil
   | _, _, _, h, .cons h1 t => by
     simp only [List.mem_cons, not_or] at h
-    exact .cons (by rw [lookup_var, dif_neg fun e => h.1 e.symm]; exact h1) (vars_look h.2 t)
+    exact .cons (by rw [lookup_var, dite_eq_right fun e => h.1 e.symm]; exact h1) (vars_look h.2 t)
 
 theorem bind_look {l : List Binding} : ∀ {ids : List Id} {vs : List Value} {bs : List Binding}, ids.Nodup →
     bind_all ids vs = .Ok bs → List.Forall₂ (fun x w => lookup_var (append_env bs l) x = .Ok w) ids vs
@@ -186,7 +186,7 @@ theorem vars_ctx {y : Id} {U : Ty} : ∀ {ids : List Id} {Ts : List Ty} {Γ : Li
   | _, _, _, _, .nil => .nil
   | _, _, _, h, .cons h1 t => by
     simp only [List.mem_cons, not_or] at h
-    exact .cons (by rw [ibVarTy, if_neg fun e => h.1 e.symm]; exact h1) (vars_ctx h.2 t)
+    exact .cons (by rw [ibVarTy, ite_eq_right fun e => h.1 e.symm]; exact h1) (vars_ctx h.2 t)
 
 theorem zip_look {Γ : List (Id × Ty)} : ∀ {ids : List Id} {Ts : List Ty}, ids.Nodup → ids.length = Ts.length →
     List.Forall₂ (fun x T => ibVarTy (ids.zip Ts ++ Γ) x = some T) ids Ts
