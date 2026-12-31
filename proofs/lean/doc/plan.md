@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 12:20 (Zurich).
+Last update: December 31, 2026, 13:55 (Zurich).
 
 ## The goal
 
@@ -32,7 +32,7 @@ The proof has one statement and one pipeline.
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
-| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first nine compile (`proof-gaps-built`) |
+| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first ten compile (`proof-gaps-built`) |
 
 ## Status
 
@@ -70,7 +70,12 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `29f8537ac` (sixth batch) | Passes, 9,721 modules, no `sorry` | 493 of 509: all twelve of `extensional-lambdas-on-functions-and-abstract-values` are new, as their check now takes 55 seconds; none lost | 40 of 42, the same ones |
 | `f869c5e9f` (seventh batch) | Passes, 9,729 modules, no `sorry` | 493 of 509, the same ones | 40 of 42, the same ones |
 | `94e8b8af1` (eighth batch) | Passes, 1,310 modules of Inox compiled one by one, without `Closed` | 494 of 509: `extensional-total-functions-in-a-stream` 1 is new, none lost; the twelve of `extensional-lambdas-on-functions-and-abstract-values` took 66 seconds in this measurement, over the limit | 40 of 42, the same ones |
-| `a1405f95d` (ninth batch, `proof-gaps-built`) | Passes, 9,783 modules, no `sorry`, without `Closed` | 494 of 509: the twelve above take 57 seconds again; none lost against the seventh batch | 40 of 42, the same ones |
+| `a1405f95d` (ninth batch) | Passes, 9,783 modules, no `sorry`, without `Closed` | 494 of 509: the twelve above take 57 seconds again; none lost against the seventh batch | 40 of 42, the same ones |
+| `029828c7a` (tenth batch, `proof-gaps-built`) | Passes, 9,808 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above were accepted in a second run, in 54 seconds, after they passed the limit in the first | 40 of 42 |
+
+The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
+accepts: `refined-boolean-results` 5, `split-preserves-content` and both of `MergeSort2`. A blocker joined the step of its target although it depends on it
+through a symbol that an instance defines. The repair is on `eleventh-batch`; the four pass with it.
 
 The regression certificates have 60 seconds for each file.
 
@@ -84,10 +89,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Complete the tenth batch on `tenth-batch`, build it once and measure both sets. It holds quantifiers next to quotients, refined results
-   next to quotients, quantifiers over disjunctions of propositions, the loops through blockers cut for the converse, representatives of
-   lambdas that several steps share, laws of bags derived from the bodies of functions, and bag inputs whose lets are encoded. Lambdas that
-   capture sets of bags (`captured-lambdas`) and the finite-key maps (`finite-key-normal-forms-bridge`) are still to be put on it.
+1. Complete the eleventh batch on `eleventh-batch`, build it once and measure both sets. It holds the repair of the order of the symbols, function values of
+   datatypes and of several type parameters, assumptions in the bodies of quantifiers that fail, refined results of uninterpreted functions next to
+   quotients, and the guard of uninterpreted functions without parameters. Lambdas that capture sets of bags (`captured-lambdas`) and the finite-key maps
+   (`finite-key-normal-forms-bridge`) are still to be put on it.
 2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
@@ -165,6 +170,9 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 13:55.** The tenth batch passes the full build, and no regression or quotient certificate of the two sets is lost. It covers quantifiers over
+  disjunctions of propositions, quantifiers and refined results next to quotients, laws of bags derived from the bodies of functions, bag inputs whose lets
+  are encoded, and uninterpreted functions over sets of bags. For the converse, the loops through blockers are cut.
 - **December 31, 12:20.** The ninth batch passes the full build, with main and #832 in it; no certificate is lost. It covers the arguments at which function
   values differ for any body of the lambdas, invariants next to quotients, representations of calls that may fail, refined functions of contracts
   under total functions, and part of the generic uninterpreted functions next to bags. `tenth-batch` holds eight more branches, not compiled yet.
