@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 20:49 (Zurich).
+Last update: December 31, 2026, 21:05 (Zurich).
 
 ## The goal
 
@@ -31,7 +31,7 @@ The proof has one statement and one pipeline.
 | Pull request | Content | Status |
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
-| 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
+| 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
 | Next | What `main` still lacks, see below | All thirteen batches of `proof-gaps` compile (`proof-gaps-built`). The pull request holds these, as `lean-checker-coverage`; its CI and the check of `certify_sound_closed` are running |
 
 ## Status
@@ -178,6 +178,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 21:05.** The thirteenth batch is merged upstream (#833), and `fourteenth-batch` is on main again. All checks of the pull request passed; the build of the
+  closed theorem on the proofs of Logos, of the same Lean files, is still running.
 - **December 31, 20:49.** On `fourteenth-batch`: quantifiers of the input at every type of their variables, measured with one generated input for each place of a
   quantifier and each type (`feature_matrix.py`). The variables of the query that witness a quantifier have values also where the quantifier holds, and the query
   reads such a quantifier as its instance there (`instHeld`), so quantifiers that are premises or parts of disjunctions are lowered like those that are asserted. Quantifiers
