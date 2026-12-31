@@ -125,7 +125,8 @@ quantifiers, which may call these, hold on it as the types say (`hq`). -/
 theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G O Ps P S C Cd CT)
     (hl : ∀ f, S.lemmas f = none)
     (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
-    (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
+    (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
+    (hip : ∀ c, S.invPred c = none) :
     Source Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT where
   inl := h.inl
   inv := h.inv
@@ -148,5 +149,6 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
   uconst f θ c g k hu hg :=
     let ⟨gc, h1, h2⟩ := h.uconst f θ c g k hu hg
     ⟨gc, ansGraph_some hA h1, h2⟩
+  invP := invPOk_none hip
 
 end Inox.Lowered
