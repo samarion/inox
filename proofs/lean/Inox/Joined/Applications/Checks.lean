@@ -1623,13 +1623,20 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       have hargE := (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs
         (argTys_per (O := O) hgT) hHas).2
       have hargs := argTs_of_erase (H := L.argTyped R) (fun _ => argTyped_erase) hargE
-      have hfin : O.has_type R.program (.Env [] []) v U = true →
-          ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
-            gt [v'] = .Ok (.BoolV true) := fun hvT => by
-        have hvT' : O.has_type R.program (.Env [] []) v U' = true := by
+      -- the result, of its type `U` where the parameters are bound, is of the type `U'` of the
+      -- typing symbol: `U` or the type that it refines is closed
+      have hlift : ∀ E, O.has_type R.program (.Env [] E) v U = true →
+          O.has_type R.program (.Env [] []) v U' = true := fun E hvE => by
+        rcases hcl with hcl | ⟨hcb, hal⟩
+        · have hvT := has_type_closedC hTW hcl hvE
           rcases hU' with h | h
           · rw [tyAlpha_has_type hTW h]; exact hvT
           · rw [tyAlpha_has_type hTW h]; exact has_type_base hO hTW U hvT
+        · rw [tyAlpha_has_type hTW hal]
+          exact has_type_closedC hTW hcb (has_type_base hO hTW U hvE)
+      have hfin : O.has_type R.program (.Env [] []) v U' = true →
+          ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
+            gt [v'] = .Ok (.BoolV true) := fun hvT' => by
         have hG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd)
           htys _ _ _ _ hft
         refine ⟨_, hG, ?_⟩
@@ -1637,19 +1644,19 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
         exact holds_self (holdsC_of ⟨a, hl, v, hvT', ha⟩)
       by_cases hTs : Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) = true
-      · have hvT : O.has_type R.program (.Env [] []) v U = true := by
+      · have hvT : O.has_type R.program (.Env [] []) v U' = true := by
           obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW T hv
           have hft := (interps_at hit hfd hmi).1
           unfold FunTyped at hft
           cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq,
             Prod.mk.injEq] at hst
           · obtain ⟨rfl, rfl⟩ := hst
-            exact ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
-              (have_types_argAsIs hO hTW hTs hargs)
+            exact hlift [] (((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
+              (have_types_argAsIs hO hTW hTs hargs))
           · obtain ⟨rfl, rfl⟩ := hst
             obtain ⟨bs, -, h⟩ := ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
               (params_have_types_argAsIs hO hTW hTs hargs)
-            exact has_type_closedC hTW hcl h
+            exact hlift _ h
         have hr0 := hfin hvT
         exact ⟨fun _ => hr0, fun _ _ _ _ => ⟨fun _ _ _ _ => hr0, fun _ => hr0⟩⟩
       · have hTsF : Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) = false :=
@@ -1667,7 +1674,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         obtain ⟨rfl, rfl⟩ := hst
         have hargO : List.Forall₂ (ArgOf O R) vs (param_types ps) := args_of_argT hargs
         have htyped : (R.refinedAt (L.fn f) = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
-            O.has_type R.program (.Env [] []) v (.RefinementType y B pred) = true := by
+            O.has_type R.program (.Env [] []) v U' = true := by
           intro hpt
           obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW _ hv
           have hit0 := interps_at hit hfd hmi
@@ -1675,11 +1682,11 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
           · have hrr := hit0.2.2 htot
             obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids ps) vs (by
               rw [hargO.length_eq, param_types_len, Inox.Simplified.param_ids_length])
-            exact has_type_closedC hTW hcl (hrr vs hargO fuel v happ bs hbs)
+            exact hlift _ (hrr vs hargO fuel v happ bs hbs)
           · have hft := hit0.1
             unfold FunTyped at hft
             obtain ⟨bs, -, h⟩ := ((hft.2.2 vs hargO).answer hTW fuel v happ).2 hpt
-            exact has_type_closedC hTW hcl h
+            exact hlift _ h
         have hargP : List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
             L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))
               vs (param_types ps) := by
