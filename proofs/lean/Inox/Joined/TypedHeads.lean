@@ -397,7 +397,9 @@ def headCap (R : InputRead) (T : Ty) : Bool :=
 def headTys (R : InputRead) (Γ : List (Id × Ty)) : List (Id × Ty) :=
   Γ.filterMap fun p => ((ibVarTy Γ p.1).filter fun T => appTy R (erase T)).map fun T => (p.1, erase T)
 
-theorem headTys_ok {O : Oracle} {R : InputRead} {Γ : List (Id × Ty)} {vs : List Binding} (h : HeadEnv O R Γ vs) :
+omit [KeepsAdmitted O R.program] hO hGT in
+/-- The variables of an environment of `HeadEnv` have values of the types of `headTys`. -/
+theorem headTys_ok {Γ : List (Id × Ty)} {vs : List Binding} (h : HeadEnv O R Γ vs) :
     VarsT O R.program (headTys R Γ) vs := by
   intro x T w hx hw
   obtain ⟨p, -, he⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup hx)
@@ -461,7 +463,7 @@ theorem lamHead_sound [InterpsOk O R] (hRsp : O.Respects) {W : List (Callee × L
     refine typedAs_sound hO hRsp hTW hW hGT (rich_head hO hTW hGT hV (lamHead_sound hRsp hW hV n))
       (fun _ _ _ => HeadV.typed) InterpsOk.admits hV (fun _ _ h => by cases h) 200 true hag {} Γ (headTys R Γ) _ T vs h hU hΓ hB knownV_nil
       (fun _ => hE) (headTys_ok hE) m v hv ht ?_
-    by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
+    by_cases hN : O.AdmitsAny R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)
     refine .inr (.inr ?_)
     rw [eval] at hv

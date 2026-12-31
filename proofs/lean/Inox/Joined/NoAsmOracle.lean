@@ -59,8 +59,7 @@ theorem noAsmOracle_typingDet : noAsmOracle.Answered := admitting_typingDet noAs
 program. -/
 theorem noAsmOracle_typingWF (P : Program) : noAsmOracle.TypingFull P := by
   have hN : noAsmOracle.NoOpaque P := fun _ _ f ⟨h1, h2⟩ => by
-    change noAsmA P _ f = true at h1
-    change noAsmA P _ f = false at h2
+    rw [noAsmOracle_admits] at h1 h2
     simp only [noAsmA] at h1 h2
     rw [h1] at h2; cases h2
   refine .of_admits noAsmOracle_typingDet fun t v => ?_

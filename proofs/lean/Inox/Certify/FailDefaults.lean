@@ -266,7 +266,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
     swap
     · cases hd
     split at hd
-    · next hc => simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.1.1
+    · next hc => simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc; exact hc.1.1.1.2
     · cases hd
   have hev : (u :: us').map (__smtx_model_eval M) = (w0 :: ws).map (trV (dataOf r)) := by
     simp only [List.map_cons, hus.1, hus.2]
@@ -286,7 +286,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
 
 /-- In the models with the default values, the applications of codes have the values of results of their
 types. -/
-theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G) {M : SmtModel}
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
@@ -327,7 +327,7 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.
         rw [hr] at hap
         cases hap
         cases hd
-        exact ⟨hc.1.1.1, rfl⟩
+        exact ⟨hc.1.1.1.2, rfl⟩
       · cases hd
     obtain ⟨hfl, rfl⟩ := hfl
     exact ⟨w, hwA, hdf s hs hp hfl (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,

@@ -382,9 +382,9 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
     (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) (exactFnsCheck_of_checkVars hv) (hTW _) hAgE hLs hGwE hclE hIPe)
-    (fun hx' => admitsTyped_of_check hO.toSoundRest hTA (hTW _).listed.checked' (hTW _).noOpaque (hLL _) hGw0 hAg
+    (fun hx' => admitsTyped_of_check hO.toSoundRest hTA ((hTW _).listed.checked hO.toSoundRest (hLL _) fun _ _ h => h) (hTW _).noOpaque (hLL _) hGw0 hAg
       (hx.resolve_left hx').2)
     fun O1 h1 _ h3 h9 h4 h5 h6 h7 _ h8 => hno O1 h1 h4 h5 (fun Q => h3 Q fun hx' => by
-      simpa [InputRead.program, progPartial] using (hx.resolve_left hx').1) h6 h8 hfitE h9 h7
+      rw [progPartial_program, show Re.total = true from (hx.resolve_left hx').1]; rfl) h6 h8 hfitE h9 h7
 
 end Inox.BagInput

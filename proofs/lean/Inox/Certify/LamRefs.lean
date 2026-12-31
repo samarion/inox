@@ -521,7 +521,7 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
     {ps : List Param} {b : Expr} (hfv : ∀ x, occurs_free x (.Lambda ps b) = true → ∃ p ∈ as, p.1 = x)
     (hc : lamNeed R L c kd as ps b = true) :
     O.AdmitNeed R.program (.ClosureV ps b (.Env [] vs)) := by
-  by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
+  by_cases hN : O.AdmitsAny R.program ∨ progPartial R.program = true
   · exact hN.elim .inl fun h => .inr (.inl h)
   simp only [lamNeed, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hc
   rcases hc with hc | ⟨hcap, hb⟩

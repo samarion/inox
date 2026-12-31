@@ -35,6 +35,11 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
 
+/-- The functions of the program of an input are partial where the input says so. -/
+theorem progPartial_program (R : InputRead) : progPartial R.program = !R.total := by
+  unfold InputRead.program progPartial
+  cases R.total <;> rfl
+
 /-! ## The checks don't read the interpretations of the input -/
 
 section
@@ -559,7 +564,11 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit
     (guardsOk_interps_r _ hGd) hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
-    fun O1 h1 h2 h3 h9 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h9 h5 h6 h7 h4 h8
+    fun O1 h1 h2 h3 h9 h4 h8 h5 h6 h7 => hno O1 h1 h2
+      (fun Q hp => h3 Q fun hx => by
+        have := hp hx
+        rw [progPartial_program] at this ⊢
+        exact this) h9 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e

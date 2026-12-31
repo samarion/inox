@@ -82,7 +82,7 @@ theorem guardFacts_of_checks {O : Oracle} (hLL : ∀ P, LamsListed O P (genSig P
   rw [← checkVars_interps _ _ _ _ _ _ _ is] at hv
   rw [← admCheck_interps _ _ _ _ is] at hK
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
-    List.isEmpty_iff, beq_iff_eq] at hK
+    beq_iff_eq] at hK
   obtain ⟨-, -, hg0, -, hb0, -⟩ := hK
   obtain ⟨hGB, hcl⟩ := genericB_ok hg0 hfit hIP.wf
   have hGw0 := genSig_spec hGB
@@ -272,7 +272,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
         (erase_all (paramTys T)) vs :=
     fun f T hT hg _ hx => tcvl_guarded_admitted_input hO.toSoundRest hT hg hx
   have hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program :=
-    (hAA _).typingFull hTA
+    ((hAA _).typingFull hTA).toTypingWF
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
     evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := [] }) hfna) (interpsNA_standIn _)
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is }))

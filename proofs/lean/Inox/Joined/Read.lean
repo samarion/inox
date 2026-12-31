@@ -4376,18 +4376,19 @@ def InputRead.stepGt (R : InputRead) (e : Expr) : List (Callee × List Ty × Lis
 
 /-- The proposition `e` after the step `s`: a step in the operands of an extensional equality (`extStep`), one at any
 position of a Boolean term, with the same results of functions (`boolStep`), or one to the literal that `e` is
-wherever it is decided (`sameOperands`, `Inox.ClosedEval.extDec`), whatever the variables are. -/
+wherever it is decided (`sameOperands`, or `Inox.ClosedEval.extDec` where the oracle has no opaque closures), whatever
+the variables are. -/
 def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
   ((extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or (boolStep R.ctors R.sorts R.stepGt R.funs Γ s e)).or
     (match s.pos, s.result with
       | [], .BooleanLiteral b =>
         if b && sameOperands R.ctors R.sorts R.stepGt R.funs R.extEq Γ e ||
-            Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b then
+            !R.exact && Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b then
           some (.BooleanLiteral b) else none
       | _, _ => none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
-    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
+    (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
@@ -4407,8 +4408,9 @@ theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O
   · obtain ⟨rfl, h⟩ := (Bool.and_eq_true _ _).mp h
     exact sameOperands_true (P := R.program) hO hTW.toAnswered hEC hG
       (fun h => by simp [InputRead.program, h, IsExt]) h Fs
+  obtain ⟨hx, h⟩ := (Bool.and_eq_true _ _).mp h
   rintro n _ r - ⟨vs, rfl, -⟩ hr
-  cases Inox.ClosedEval.extDec_sound hO hR hTW.toAnswered hEC hTW.admitsConsts (P := R.program) (tot := R.total) (fe := R.extEq)
+  cases Inox.ClosedEval.extDec_sound hO hR hTW.toAnswered hEC (hTW.admitsConsts (hNF (by simpa using hx))) (P := R.program) (tot := R.total) (fe := R.extEq)
     (by cases h : R.total <;> simp [InputRead.program, h, partialFns])
     (fun h => by simp [InputRead.program, h, IsExt]) hG 100 .nil e b (beq_iff_eq.mp h) n vs r
     (by simp [Inox.ClosedEval.RepE]) hr
@@ -4463,7 +4465,7 @@ theorem openLets_refines {O : Oracle} (hO : O.Sound) (R : InputRead)
     (fun h => by simp [InputRead.program, h, partialFns]) R.ctx [] q fuel env r (by simp) hH h
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
-    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
+    (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   refine refinesH_trans hO (refinesH_trans hO ?_ (openLets_refines hO R hTW hG _)) fun fuel env r _ _ h =>
@@ -4477,7 +4479,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
       exact stepsBodyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hNF hG)
         R.ctx R.facts ss q e h
   · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
 
@@ -4746,7 +4748,7 @@ that hold, one that never evaluates to `true`: the steps keep the values of the 
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
 `emptySetTy` isn't the empty set. -/
 theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects)
-    {R : InputRead} (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {R : InputRead} (hTW : O.TypingFull R.program) (hG : ∀ e, GTSub R.program (R.stepGt e))
     (hC : O.AdmitsConsts R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvs, bs, hbs, hsol⟩
@@ -4767,7 +4769,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)
+        (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW (fun _ => hTW.noOpaque) hG)
         R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
@@ -5321,7 +5323,8 @@ parameters and of their results: those that no definition calls (`calledIn`), as
 call are called in the program, where they have interpretations, since a body doesn't bind variables.
 One with type parameters is read so, also where it takes or gives function values, where the input only
 mentions it at these type parameters themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
-function of these sorts. -/
+function of these sorts. An instance of it that the input declares under another name is a use of it too, where the
+instance is a function of the program. -/
 def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sexp) :=
   -- a function that a refinement calls is called in the program too
   let called := fun f => calledIn (definitions ++ input.flatMap (restrictions 1000)) f
@@ -5338,9 +5341,12 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
     | .expr [.atom "declare-fun", .atom f, _, ret]
     | .expr (.atom "define-fun" :: .atom f :: .expr _ :: ret :: _) => some (f, ret)
     | _ => none
+  let t := Table.of (input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => [])
+  let calledInst (f : String) : Bool :=
+    (unintsOf definitions).any fun (g, _, _) => g != f && t.id g == t.id f && called g
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
-      if !calledIn (definitions ++ input.flatMap (restrictions 1000)) f false &&
+      if !calledIn (definitions ++ input.flatMap (restrictions 1000)) f false && !calledInst f &&
           constraints.all (parUsesOk f tps ps ret (vars ++ rets) 1000) then
         some (f, ps, ret) else none
     | _ => none

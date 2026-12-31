@@ -1836,7 +1836,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      obtain ⟨n2, hn2⟩ := finalOf_refines hO hEC hRsp R hTW (stepGt_sub hO hTW) e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
+      obtain ⟨n2, hn2⟩ := finalOf_refines hO hEC hRsp R hTW InterpsOk.noOpaque (stepGt_sub hO hTW) e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
       rw [← hfe]
       exact inlineCalls_truth hO hRsp hTW _ hn2
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
@@ -2072,9 +2072,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (merge_graphH hm hTh fun q hq => (hυm q hq).1)
         (merge_graphC hm hTc (fun q hq => (hυm q hq).2) hmc) rfl
         (fun t ht n tys hn => by
-          replace ht : L.mergeTyped R m.c t = true := by simpa [hnq] using ht
+          replace ht : R.exact = false ∧ L.mergeTyped R m.c t = true := by simpa [hnq] using ht
           obtain ⟨k, T, hf, htrue⟩ := typing_mergeCode (cd := cd) (D := dataOf r)
-            (K := (L.sig R).cmap) (m := L.mngC O cd R t) hO hTW ht
+            (K := (L.sig R).cmap) (m := L.mngC O cd R t) hO hTW (InterpsOk.noOpaque ht.1) ht.2
           rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), tysGraph_appGraph htys _ _ _ _ hf]
           exact htrue)
         (fun env w hw => by
@@ -3691,7 +3691,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE rfl f (Int.self_le_toNat f) _ hv
           exact ⟨h1, v', h2, max f B', h3⟩) hE hΔ hk hv
     have hDecl : DeclV O R.program R.declTys bs := declV_input hO hTW hSolIn hbs
-    have hNsQ : NoStuckAt (nsQ R) noGraph O R.program (Env.Env [] bs) := nsQ_ok hO hTW hSolIn hbs
+    have hNsQ : NoStuckAt (nsQ R) noGraph O R.program (Env.Env [] bs) := nsQ_ok hO hTW InterpsOk.noOpaque hSolIn hbs
     have hFins := finals_hold hO hFin
     have hHoldF : ∀ q', (R.finals.any fun q => holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
         (keptPairs R L (linkProgram R r L0) L.sortPairs) (L.ctx R)

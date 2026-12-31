@@ -523,23 +523,22 @@ end
 
 /-- The bodies `b` of quantifiers over `ps` that `nx` gives have no instance in `env` that gets stuck,
 at values that Inox gives the types of the parameters (such as those of `noStuck`, which may call
-recursive functions). -/
-def NoStuckAt (nx : List Param → Expr → Bool) (G : Graph) (O : Oracle) (P : Program) (env : Env) :
-    Prop :=
-  ∀ ps b vs, nx ps b = true →
+recursive functions), and the oracle has no opaque closures where `nx` says so. -/
+def NoStuckAt (nx : QInsts) (G : Graph) (O : Oracle) (P : Program) (env : Env) : Prop :=
+  (∀ ps b vs, nx.ok ps b = true →
     O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-    ¬ ∃ m, finstance G O P m env ps vs b = .Stuck
+    ¬ ∃ m, finstance G O P m env ps vs b = .Stuck) ∧ (nx.fns = true → O.NoOpaque P)
 
 /-- No body. -/
-def noNx : List Param → Expr → Bool := fun _ _ => false
+def noNx : QInsts := ⟨fun _ _ => false, false⟩
 
 theorem noStuckAt_none {G : Graph} {O : Oracle} {P : Program} {env : Env} :
-    NoStuckAt noNx G O P env := fun _ _ _ h => by cases h
+    NoStuckAt noNx G O P env := ⟨fun _ _ _ h => (nomatch h), fun h => (nomatch h)⟩
 
 /-- `instSafe_ns`, or the body is one of `nx`, or the input is total. -/
 theorem instOk_ns {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hC : Ctors Ps P S)
-    {env : Env} {ps : List Param} {vs : List Value} {body : Expr} {nx : List Param → Expr → Bool}
-    (h : (S.total || instSafe body || nx ps body) = true) (hNx : NoStuckAt nx G O Ps env)
+    {env : Env} {ps : List Param} {vs : List Value} {body : Expr} {nx : QInsts}
+    (h : (S.total || instSafe body || nx.ok ps body) = true) (hNx : NoStuckAt nx G O Ps env)
     (hcap : O.params_have_types Ps (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) :
     partialFns Ps = true → (∃ bs, bind_all (param_ids ps) vs = .Ok bs) →
       ¬ ∃ m, finstance G O Ps m env ps vs body = .Stuck := by
@@ -548,15 +547,15 @@ theorem instOk_ns {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hC : Cto
   · simp only [ht, Bool.false_or, Bool.or_eq_true] at h
     rcases h with h | h
     · exact instSafe_ns h
-    · exact fun _ => hNx ps body vs h hcap
+    · exact fun _ => hNx.1 ps body vs h hcap
   · rw [hC.totalP ht] at hp; cases hp
 
 /-- The instances of a quantifier that `trueCheck` reads don't get stuck: the body can't, or the
 instance at hand doesn't. -/
 theorem instSk_ns {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hC : Ctors Ps P S)
     {env : Env} {ps : List Param} {vs : List Value} {body : Expr} {sk : Bool}
-    {nx : List Param → Expr → Bool}
-    (h : (sk && S.quants || S.total || instSafe body || nx ps body) = true) (hNx : NoStuckAt nx G O Ps env)
+    {nx : QInsts}
+    (h : (sk && S.quants || S.total || instSafe body || nx.ok ps body) = true) (hNx : NoStuckAt nx G O Ps env)
     (hcap : O.params_have_types Ps (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true)
     (hs : sk = true → S.isPartial = true → partialFns Ps = true → ∀ tys vars bs, env = .Env tys vars →
       bind_all (param_ids ps) vs = .Ok bs →
@@ -617,7 +616,7 @@ skolem, and a call of a function without type arguments to what its body is lowe
 lowered to does (`true_stuck`). A proposition may also be lowered as `Px` says. -/
 def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr → Expr → Bool)
     (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
-    (tps : List (Id × Ty)) (nx : List Param → Expr → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+    (tps : List (Id × Ty)) (nx : QInsts) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, Γ, e, b' => (lowersCheck S 1000 Γ e b' .prim ||
     Inox.FMono.propForm e && Px Γ e b') ||
@@ -632,7 +631,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
       | _, _ => false) ||
     (match e, b' with
     | .Forall ps body, b' =>
-      (sk && S.quants || S.total || instSafe body || nx ps body) && ps.all (pickOk M S.wraps S.instOf ω tps) &&
+      (sk && S.quants || S.total || instSafe body || nx.ok ps body) && ps.all (pickOk M S.wraps S.instOf ω tps) &&
         trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω ps) body b'
     | .Implies p q, .Or (na :: bs) =>
       lowersCheck S 1000 Γ (.Not p) na .any && trueCheck S sk Px M ω tps nx n Γ (.Or [q]) (.Or bs)
@@ -648,7 +647,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
     (match e, b' with
     | .Forall [.Param x T] body, .Implies g b'' =>
       match ω.lookup x, refChainB T with
-      | some k, some (b, rs) => (sk && S.quants || S.total || instSafe body || nx [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x b) &&
+      | some k, some (b, rs) => (sk && S.quants || S.total || instSafe body || nx.ok [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x b) &&
           !rs.isEmpty && rs.all (fun a => truthOk S a.2) &&
           (chainGuards rs g).length == rs.length &&
           chainCheck S Γ S.wraps ω b k [] [] (rs.zip (chainGuards rs g)) &&
@@ -660,7 +659,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
     (match e, b' with
     | .Forall [.Param x T] body, .Implies (.FunctionInvocation t [] [.Variable k']) b'' =>
       match ω.lookup x, S.tysI t with
-      | some k, some T' => (sk && S.quants || S.total || instSafe body || nx [.Param x T] body) && match refChainB T' with
+      | some k, some T' => (sk && S.quants || S.total || instSafe body || nx.ok [.Param x T] body) && match refChainB T' with
         | some (b, _) => k' == k &&
           pairNil T' T && pickOk M S.wraps S.instOf ω tps (.Param x b) &&
           trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω [.Param x b]) body b''
@@ -672,7 +671,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
     -- calls of their typing functions
     (match guardedParts e b' with
     | some (ps, body, g, b'') =>
-      (sk && S.quants || S.total || instSafe body || nx ps body) && typGuarded S M ω tps ps g &&
+      (sk && S.quants || S.total || instSafe body || nx.ok ps body) && typGuarded S M ω tps ps g &&
         trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω ps) body b''
     | none => false) ||
     -- a quantifier over a sort with an invariant, lowered to one over the datatype of the sort whose
@@ -699,7 +698,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
     (match e with
     | .Forall [.Param x T] body =>
       match ω.lookup x, refChainB T with
-      | some _, some (b, rs) => (sk && S.quants || S.total || instSafe body || nx [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x b) &&
+      | some _, some (b, rs) => (sk && S.quants || S.total || instSafe body || nx.ok [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x b) &&
           rs.all (fun a => isTrueLit a.2) &&
           trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω [.Param x b]) body b'
       | _, _ => false
@@ -711,7 +710,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
     | .Forall [.Param x T] body, .Implies g b'' =>
       match ω.lookup x, tupDom T with
       | some k, some (bs, parts) =>
-        (sk && S.quants || S.total || instSafe body || nx [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
+        (sk && S.quants || S.total || instSafe body || nx.ok [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
           parts.all (fun a => truthOk S a.2) &&
           (chainGuards parts g).length == parts.length &&
           (parts.zip (chainGuards parts g)).all (fun a => bindsOk bs a.1.1 &&
@@ -724,7 +723,7 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
     | .Forall [.Param x T] body =>
       match ω.lookup x, tupDom T with
       | some _, some (bs, parts) =>
-        (sk && S.quants || S.total || instSafe body || nx [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x (.TupleType bs)) &&
+        (sk && S.quants || S.total || instSafe body || nx.ok [.Param x T] body) && pickOk M S.wraps S.instOf ω tps (.Param x (.TupleType bs)) &&
           parts.all (fun a => isTrueLit a.2) &&
           trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω [.Param x (.TupleType bs)]) body b'
       | _, _ => false
@@ -2125,7 +2124,7 @@ theorem true_stuck {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
     (hS0 : TyOk0 O S) (hpf : partialFns Ps = true) (hSP : S.isPartial = true) (hSL : S.loose = false)
     {M : List (Id × List Ty × Id)}
     {Px : (Id → Option (Expr × LK)) → Expr → Expr → Bool} {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env} :
-    ∀ {nx : List Param → Expr → Bool} (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
+    ∀ {nx : QInsts} (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
       env_types env = [] → EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       trueCheck S true Px M ω tps nx n Γ e b' = true →
       feval Gs O Ps fuel env e = .Stuck →
@@ -2295,7 +2294,7 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind S.instOf T).isSome = true →
       ∃ v, lookup_var (env_vars env') y = .Ok v ∧ UWitV O P v T) :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int)
-      (nx : List Param → Expr → Bool), NoStuckAt nx Gs O Ps env →
+      (nx : QInsts), NoStuckAt nx Gs O Ps env →
       env_types env = [] → EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       trueCheck S sk Px M ω tps nx n Γ e b' = true →
       ftruth Gs O Ps fuel env e = .Ok true →
@@ -3063,16 +3062,16 @@ def pullQ (bx : Expr → Bool) : Expr → Option Expr
   | _ => none
 
 /-- The parameters `ps` have values of their types (`inhabited`), at some depth up to 20. -/
-def paramsInhabited (Pi : Program) (ps : List Param) : Bool :=
-  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabited false (pCs Pi) (pSs Pi) n T
+def paramsInhabited (nf : Bool) (Pi : Program) (ps : List Param) : Bool :=
+  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabitedR nf false (pCs Pi) (pSs Pi) n [] false T
 
 /-- The parts of the body of the quantifier `q` (`conjs`) that mention none of its parameters,
 which hold where `q` does: its parameters have values (`paramsInhabited`), and, where functions
 are total, no instance of the quantifier is skipped (`closedQ_holds`). The quantifier is then
 miniscoped, as Inox does it, which moves the conjuncts that don't read the parameters out of it. -/
-def closedQ (total : Bool) (nx : List Param → Expr → Bool) (Pi : Program) : Expr → List Expr
+def closedQ (total : Bool) (nx : QInsts) (Pi : Program) : Expr → List Expr
   | .Forall ps b =>
-    if paramsInhabited Pi ps && (total || nx ps b) then
+    if paramsInhabited nx.fns Pi ps && (total || nx.ok ps b) then
       (conjs 1000 b).filter fun a => (param_ids ps).all fun x => !occurs_free x a
     else []
   | _ => []
@@ -3088,7 +3087,7 @@ lowered to a quantifier (`trueCheck`). A let is lowered as its body where its va
 value (`substL`), where that body is read as an expression. The query may also assume what an expression that holds is
 lowered to: one of `T`, or a part of `q` (`conjs`), a quantifier among them, or the conjunction of
 what several of these are. -/
-def holdsCheck (S : LSig) (bx : Expr → Bool) (nx : List Param → Expr → Bool) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
+def holdsCheck (S : LSig) (bx : Expr → Bool) (nx : QInsts) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
     (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (T : List Expr) (cg : Wits) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
@@ -4321,7 +4320,7 @@ def typingSyms (r : TermSteps) (L : Link) : List Id :=
 
 /-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is of
 `Inox.MergeFn.mergeBodyOk` over key type `m.keyTy`, assuming only typings that hold of `m.c` (next to
-quotients, the typing symbols hold of every value), `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
+quotients, the typing symbols hold of every value, and where the oracle may have opaque closures, as `R.exact` says, none), `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
 free function of a code, a set and two maps of keys `m.keyTy` and values `m.valTy` to a map of
 their types, `m.c` is a free function of no parameters of an integer, and nothing else gives them
 graphs or bodies. -/
@@ -4332,7 +4331,7 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Boo
    | .Ok (.FunDef g0 tps ps _ _ b) => g0 == m.g && tps.isEmpty &&
      match ps with
      | [p1, p2, p3] =>
-       Inox.MergeFn.mergeBodyOk (fun t => L.mergeTyped R m.c t || L.quots.isSome && (typingSyms r L).contains t)
+       Inox.MergeFn.mergeBodyOk (fun t => !R.exact && L.mergeTyped R m.c t || L.quots.isSome && (typingSyms r L).contains t)
          m.h m.c m.keyTy
          [(p1, .ks), (p2, .m1), (p3, .m2)] b &&
        mergeKeyCheck D (D.flatMap (ctorsOfDataR (L.refinements R))) m.keyTy &&

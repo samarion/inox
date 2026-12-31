@@ -626,7 +626,9 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) {nf pt : Bool} (hC : 
       · exact (hS.tuple hn).2 (hs hr qa hq n)
       · exact hS.zero (by omega)
     · next Ts U =>
-      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      obtain ⟨hnf, h⟩ := (Bool.and_eq_true _ _).mp h
+      replace hC := hC hnf
+      rcases (Bool.or_eq_true _ _).mp h with h | h
       swap
       · -- a function that returns on no argument
         simp only [Bool.and_eq_true] at h

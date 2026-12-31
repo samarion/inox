@@ -7,6 +7,7 @@ public import Inox.BagInput.VarSolution
 public import Inox.BagInput.ArgSorts
 public import Inox.Joined.ProgramLams
 public import Inox.BagInput.DropOnlyOf
+public import Inox.BagInput.VarKeepsOf
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -281,7 +282,7 @@ theorem exactFnsCheck_of_checkVars {es : List LamEntry} {G0 : List Inst} {LC : L
     (h : checkVars L C es G0 LC R0 Re = true) (hx : exactFns C ≠ []) : exactFnsCheck C = true := by
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
   have hxl := h
-  repeat (first | (obtain ⟨-, h⟩ := h; have hxl := h) | exact ?_)
+  repeat (obtain ⟨-, h⟩ := h; have hxl := h)
   simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
   exact hxl.1.1
 

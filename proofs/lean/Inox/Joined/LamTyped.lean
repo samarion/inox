@@ -329,11 +329,11 @@ one of those that `AL` says that the oracle admits (`AdmLamsOk`), and Inox types
 def lamAdm (AL : Option (List (List Param × Expr × List Param))) (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) (σ Γ : List (Id × Ty)) (H : List (Id × Option Ty)) (ps : List Param)
     (b : Expr) (U : Ty) : Bool :=
-  AL.all fun Ls => σ.isEmpty && Ls.any fun (ps', b', ctx) => decide (ps' = ps) && decide (b' = b) &&
-    decide (tcE cs ss GT [] (lamCtx ps (ctxL ctx)) b = some (erase U)) &&
+  AL.all fun Ls => σ.isEmpty && Ls.any fun (ps', b', ctx) => exprBeq (.Lambda ps' b') (.Lambda ps b) &&
+    (tcE cs ss GT [] (lamCtx ps (ctxL ctx)) b).any (ebeq · (erase U)) &&
     (fvE (.Lambda ps b)).all fun x => (ctx_type ctx x).any fun T =>
-      totalTy cs ss (erase T) && (ibVarTy Γ x).any (fun V => decide (erase V = erase T)) ||
-        ((H.lookup x).join).any fun V => decide (V = erase T)
+      totalTy cs ss (erase T) && (ibVarTy Γ x).any (fun V => ebeq (erase V) (erase T)) ||
+        ((H.lookup x).join).any fun V => ebeq V (erase T)
 
 /-- The oracle admits the closures of a lambda of `lamAdm` where Inox types their applications. -/
 theorem lamAdm_admitted {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
@@ -351,8 +351,10 @@ theorem lamAdm_admitted {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted
   refine hAL.imp id fun ⟨Ls, hLs, hA⟩ => ?_
   subst hLs
   simp only [lamAdm, Option.all_some, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff, List.any_eq_true,
-    List.all_eq_true, decide_eq_true_eq, Option.any_eq_true] at h
-  obtain ⟨hσ, ⟨ps', b', ctx⟩, hm, ⟨⟨rfl, rfl⟩, hb⟩, hx⟩ := h
+    List.all_eq_true, Option.any_eq_true] at h
+  obtain ⟨hσ, ⟨ps', b', ctx⟩, hm, ⟨he, U', hb, hU⟩, hx⟩ := h
+  cases exprBeq_eq _ _ he
+  cases ebeq_sound hU
   obtain rfl := hTys hσ
   have hps := tcv_params hO.toSoundRest hv
   obtain ⟨GT', hG, hM⟩ := hGT
@@ -361,25 +363,27 @@ theorem lamAdm_admitted {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted
     (by rw [hE1, hE2]; exact h2) (by rw [hE1]; exact h3) h4
   · obtain ⟨T, hT, h⟩ := hx x (fvE_sound _ hf)
     rcases h with ⟨ht, V, hV, he⟩ | ⟨V, hV, he⟩
-    · obtain ⟨w, hw, hwt⟩ := hE x V hf hV
+    · have he := ebeq_sound he
+      obtain ⟨w, hw, hwt⟩ := hE x V hf hV
       exact ⟨T, w, hT, hw, fun E =>
         hTW.detC _ _ (typed_of_tcv hO hTW _ (.inr ht) (erase_erase T) E (he ▸ hwt))⟩
-    · obtain ⟨w, hw, hwt⟩ := hH x V hf (Option.join_eq_some_iff.mp hV)
+    · have he := ebeq_sound he
+      obtain ⟨w, hw, hwt⟩ := hH x V hf (Option.join_eq_some_iff.mp hV)
       exact ⟨T, w, hT, hw, fun E => he ▸ hwt E⟩
   · rw [hE1, ← hps]
     simp [env_types, Inox.Bridge.resolve_all_empty hO]
 
 /-- The types of `D` of the variables of `Γ`. -/
-def boundTys (Γ D : List (Id × Ty)) : List (Id × Option Ty) :=
+def boundTysOf (Γ D : List (Id × Ty)) : List (Id × Option Ty) :=
   D.map fun p => (p.1, if (ibVarTy Γ p.1).isSome then some p.2 else none)
 
-theorem boundTys_lookup {Γ D : List (Id × Ty)} {x : Id} {V : Ty} (h : (boundTys Γ D).lookup x = some (some V)) :
+theorem boundTysOf_lookup {Γ D : List (Id × Ty)} {x : Id} {V : Ty} (h : (boundTysOf Γ D).lookup x = some (some V)) :
     (ibVarTy Γ x).isSome = true ∧ D.lookup x = some V := by
   induction D with
-  | nil => simp [boundTys] at h
+  | nil => simp [boundTysOf] at h
   | cons p D ih =>
     obtain ⟨y, T⟩ := p
-    simp only [boundTys, List.map_cons, List.lookup_cons] at h ⊢
+    simp only [boundTysOf, List.map_cons, List.lookup_cons] at h ⊢
     by_cases hxy : x = y
     · subst hxy
       simp only [beq_self_eq_true] at h ⊢
@@ -396,12 +400,12 @@ theorem lamAdm_env {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P]
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ D : List (Id × Ty)}
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} (hΓ : CtxV O P Γ vs)
     (hB : CtxBound Γ vs (.Lambda ps b)) (hD : VarsT O P D vs)
-    (h : lamAdm AL (pCs P) (pSs P) GT σ Γ (boundTys Γ D) ps b U = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
+    (h : lamAdm AL (pCs P) (pSs P) GT σ Γ (boundTysOf Γ D) ps b U = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (hv : TCV O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs))) :
     O.NoOpaque P ∨ AdmitsTypedAt O P Ts U (.ClosureV ps b (.Env [] vs)) :=
   lamAdm_admitted hO hTW hAL hGT (fun _ => rfl)
     (fun x V hx hV => (((hB x hx).1 (by rw [hV]; rfl))).imp fun _ hw => ⟨hw, hΓ x V _ hV hw⟩)
-    (fun x _ hx hV => have ⟨hs, hV⟩ := boundTys_lookup hV
+    (fun x _ hx hV => have ⟨hs, hV⟩ := boundTysOf_lookup hV
       ((hB x hx).1 hs).imp fun _ hw => ⟨hw, fun E => hTW.detC _ _ (hD x _ _ hV hw E)⟩) h hE1 hE2 hv
 
 /-- The expression `e`, which is no lambda, may be a function value of the type `U`. -/
@@ -454,7 +458,7 @@ def typedAs (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List 
         typedAs W V TF fs cs ss GT A AL n (q && Ts.all (foArg cs ss)) σ
           ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
           ((param_ids ps).zip Ts ++ Γ) (D.filter fun p => !mem_id p.1 (param_ids ps)) b R &&
-        lamAdm AL cs ss GT σ Γ (boundTys Γ D) ps b R
+        lamAdm AL cs ss GT σ Γ (boundTysOf Γ D) ps b R
       | _ => false
     | _ => false
 

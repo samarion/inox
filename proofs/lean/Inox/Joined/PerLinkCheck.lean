@@ -40,7 +40,7 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [
     · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT) hk, And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
-  loose _ _ hT hp hE hv := perS_selfFn hO hTW hT hp hE hv
+  loose _ _ hT hp hE hv := perS_selfFn hO hTW.toTypingWF hT hp hE hv
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
@@ -96,9 +96,10 @@ theorem perLinkOk_interps [ByResults] (R : InputRead) (is : List Interpretation)
     perLinkOk { R with interps := is } L = perLinkOk R L := rfl
 
 theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
-    (hTW : O.TypingWF R.program) {L : Link}
+    (hTW : O.TypingWF R.program) (hNX : R.exact = false → O.NoOpaque R.program) {L : Link}
     (hR : ByResults.on → ResultsOk O R.program) (hL : perLinkOk R L = true) :
     PerLink O R L := by
+  have hNF : (!R.exact) = true → O.NoOpaque R.program := fun h => hNX (by simpa using h)
   have h : ByResults.on → perLinkCheck R L = true := fun on => by
     simp only [perLinkOk, on, ite_true, Bool.and_eq_true] at hL
     exact hL.1

@@ -166,7 +166,7 @@ theorem named_head (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmi
   simp only [namedHead, Bool.and_eq_true, List.all_eq_true, Option.any_eq_true] at hd
   obtain ⟨hc, hl⟩ := hd
   obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
-  have hGT := stepGt_sub hO hTW (.Lambda d.ps d.b)
+  have hGT := stepGt_sub hO hTW.toTypingWF (.Lambda d.ps d.b)
   have hU : erase T = T := by
     simp only [lamHead, hT, Bool.and_eq_true] at hl
     exact ebeq_sound hl.1.1.1
@@ -226,7 +226,7 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
       (fun qa hqa ys hyt => ?_) E
     exact named_total_with hO hRsp hTW htot h hbs (sideTy_vars hs) h6 hT hT' hs'.2 (hv 0) hyt hqa
   · next hpart =>
-    exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
+    exact typed_of_typedPart hO hTW.toTypingWF (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
 /-- The constraints of `R` hold after the steps of `steppedOf` too, in a solution. -/
 theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
@@ -245,7 +245,7 @@ theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
-        (stepEv_refines hO hEC hRsp R hTW (stepGt_sub hO hTW)) R.ctx R.varFacts _ q
+        (stepEv_refines hO hEC hRsp R hTW InterpsOk.noOpaque (stepGt_sub hO hTW)) R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) hn
@@ -354,7 +354,7 @@ theorem no_solution_nameLams (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
       (d := d) (by rw [namedCheck_interps]; exact hd.1) hbs
     have hvars : (R.nameLam d).vars = R.vars ++ [(d.x, .FunctionType d.Ts d.U)] := rfl
     refine no_solution_nameLams hO hEC hRsp hTW ds (R := R.nameLam d) hd.2
-      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit⟩ hKA hq _ ?_ hv
+      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams⟩ hKA hq _ ?_ hv
     rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     rw [show InputRead.bindsOf { R.nameLam d with interps := is } (vs ++ [v]) = bs ++ cs from bindsOf_eq hbs']
     refine callsTyped_vars (R := { R with interps := is }) rfl rfl rfl rfl rfl ?_ hbs hcalls

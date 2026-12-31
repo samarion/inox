@@ -169,13 +169,13 @@ mutual
 theorem ctCheck_sound : ∀ {T : Ty} {nf er opn both same : Bool} {Γ : List (Id × Ty)},
     ctCheck (pCs P) (pSs P) GT (totalFns P) nf er opn both same Γ T = true →
       CtOk P GT (nf = true) er opn both same Γ T
-  | .RefinementType _ B _, _, _, _, _, _, h => by
+  | .RefinementType _ B _, _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     exact ⟨ctCheck_sound h.1.1, predCheck_sound h.1.2, h.2⟩
-  | .TupleType Ts, _, _, _, _, _, h => by
+  | .TupleType Ts, _, _, _, _, _, _, h => by
     simp only [ctCheck] at h; simp only [CtOk]; exact ctChecks_sound h
-  | .FunctionType As U, er, _, _, _, _, h => by
+  | .FunctionType As U, _, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
@@ -183,7 +183,7 @@ theorem ctCheck_sound : ∀ {T : Ty} {nf er opn both same : Bool} {Γ : List (Id
         h.1.1.2.imp_right (And.imp_right rawResCheck_sound), _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
     · rw [Bool.and_eq_true] at he; exact ⟨he.1, domChecks_sound he.2⟩
     · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
-  | .PiType ps U, er, _, _, _, _, h => by
+  | .PiType ps U, _, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
@@ -191,32 +191,32 @@ theorem ctCheck_sound : ∀ {T : Ty} {nf er opn both same : Bool} {Γ : List (Id
         h.1.1.2.imp_right (And.imp_right rawResCheck_sound), _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
     · rw [Bool.and_eq_true] at he; exact ⟨he.1, domCheckP_sound he.2⟩
     · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
-  | .SigmaType ps U, _, _, _, _, _, h => by
+  | .SigmaType ps U, _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true] at h
     simp only [CtOk]
     exact ⟨ctCheckP_sound h.1, ctCheck_sound h.2⟩
-  | .IntegerType, _, _, _, _, _, h | .BooleanType, _, _, _, _, _, h
-  | .UnitType, _, _, _, _, _, h | .CharType, _, _, _, _, _, h | .RealType, _, _, _, _, _, h
-  | .StringType, _, _, _, _, _, h | .BVType _ _, _, _, _, _, _, h
-  | .FPType _ _, _, _, _, _, _, h | .RoundingModeType, _, _, _, _, _, h
-  | .TypeParameter _, _, _, _, _, _, h | .SetType _, _, _, _, _, _, h
-  | .BagType _, _, _, _, _, _, h | .MapType _ _, _, _, _, _, _, h
-  | .ADTType _ _, _, _, _, _, _, h | .PropType, _, _, _, _, _, h => by
+  | .IntegerType, _, _, _, _, _, _, h | .BooleanType, _, _, _, _, _, _, h
+  | .UnitType, _, _, _, _, _, _, h | .CharType, _, _, _, _, _, _, h | .RealType, _, _, _, _, _, _, h
+  | .StringType, _, _, _, _, _, _, h | .BVType _ _, _, _, _, _, _, _, h
+  | .FPType _ _, _, _, _, _, _, _, h | .RoundingModeType, _, _, _, _, _, _, h
+  | .TypeParameter _, _, _, _, _, _, _, h | .SetType _, _, _, _, _, _, _, h
+  | .BagType _, _, _, _, _, _, _, h | .MapType _ _, _, _, _, _, _, _, h
+  | .ADTType _ _, _, _, _, _, _, _, h | .PropType, _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]; exact ⟨isErased_eq h.1, h.2⟩
 theorem ctChecks_sound : ∀ {Ts : List Ty} {nf er opn both same : Bool} {Γ : List (Id × Ty)},
     ctChecks (pCs P) (pSs P) GT (totalFns P) nf er opn both same Γ Ts = true →
       CtOks P GT (nf = true) er opn both same Γ Ts
-  | [], _, _, _, _, _, _ => by simp only [CtOks]
-  | T :: Ts, _, _, _, _, _, h => by
+  | [], _, _, _, _, _, _, _ => by simp only [CtOks]
+  | T :: Ts, _, _, _, _, _, _, h => by
     simp only [ctChecks, Bool.and_eq_true] at h
     simp only [CtOks]
     exact ⟨ctCheck_sound h.1, ctChecks_sound h.2⟩
 theorem ctCheckP_sound : ∀ {ps : List Param} {nf er opn both same : Bool} {Γ : List (Id × Ty)},
     ctCheckP (pCs P) (pSs P) GT (totalFns P) nf er opn both same Γ ps = true →
       CtOkP P GT (nf = true) er opn both same Γ ps
-  | [], _, _, _, _, _, _ => by simp only [CtOkP]
-  | .Param _ T :: ps, _, _, _, _, _, h => by
+  | [], _, _, _, _, _, _, _ => by simp only [CtOkP]
+  | .Param _ T :: ps, _, _, _, _, _, _, h => by
     simp only [ctCheckP, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOkP]
     exact ⟨ctCheck_sound h.1.1, h.1.2, ctCheckP_sound h.2⟩

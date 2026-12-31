@@ -491,7 +491,7 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
   intro is hit hS hIP hAL hsl
   refine no_solution_nameLams (Qv := fun is => SelfsLaws O (R.nameLams ds) is) hO hEC hRsp hTW ds hd le_rfl
     (fun is hit hKA hsl vs hc => hL is hit hKA hsl vs hc fun _ _ _ _ hp => by cases hp)
-    is ⟨hit, hS⟩ ?_ (SelfsLaws.of (by rw [← nameLams_interps, (nameLams_program ds _).1])
+    is (.of_full (hTW _) hit hS) ?_ (SelfsLaws.of (by rw [← nameLams_interps, (nameLams_program ds _).1])
       (nameLams_props ds R).2 (nameLams_props ds R).1 hsl)
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.nameLams ds with interps := is })
     ((genericB_interps _ _).trans (linkedWhy_generic h)) (by
@@ -520,7 +520,8 @@ theorem nameLets_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
     rw [(nameLets_program ds R).2] at ht
     exact hRes on ht is) h (nameLets_len ds R)
   intro is hit hS hIP hAL hsl
-  refine fun vs hcalls => no_solution_nameLets (Qv := fun is => SelfsLaws O (R.nameLets ds) is) hO hEC hRsp hTW ds (ls := []) hd le_rfl hL is ⟨hit, hS⟩ ?_
+  refine fun vs hcalls => no_solution_nameLets (Qv := fun is => SelfsLaws O (R.nameLets ds) is) hO hEC hRsp hTW ds (ls := []) hd le_rfl hL is
+    (.of_full (hTW _) hit hS) ?_
     (SelfsLaws.of (by rw [← nameLets_interps, (nameLets_program ds _).1]) (nameLets_props ds R).2 (nameLets_props ds R).1 hsl) vs hcalls
     fun _ _ _ p hp => by cases hp
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.nameLets ds with interps := is })
@@ -640,7 +641,9 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         exact fun vs => linkedWhy_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr
           ⟨rfl, rfl⟩ htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _
-          ⟨hit1, hfit1, fun h => hNO (by simpa [Inox.BagInput.refinedIn] using h) _,
+          ⟨hit1, hfit1, fun h => hNO (by
+            simp only [Inox.BagInput.refinedIn, Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at h
+            exact h.1) _,
             fun h => hLs fun hx => h (hNO hx _)⟩ hKA (selfsB_sound hnone _) vs
           (callsTyped_foResults h1 (h4 Re.program).toAnswered hun hit1 _)
           fun _ _ _ _ hp => by cases hp
@@ -991,7 +994,7 @@ theorem quotNegWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have hit' : InputRead.InterpsTyped O { R.negated with interps := is } := by rw [hshape]; exact hit
   have := hKA
   have : InterpsOk O { R with interps := is } := .of_full (hTW _) hit hfit
-  obtain ⟨-, vs', hS', hC'⟩ := inputSolution_negated hO hEC hRsp (hTW _) (fun on => by cases on) hn' (fun hq => (hA hq).1) hC hS
+  obtain ⟨-, vs', hS', hC'⟩ := inputSolution_negated hO hEC hRsp (hTW _).toTypingWF (fun on => by cases on) hn' (fun hq => (hA hq).1) hC hS
   rw [negated_interps] at hS' hC'
   refine quotLinkedWhy_sound_of sound hty hO hEC hRsp hTW hAccept hassums htr hK h is (hP ▸ hKA) hfit'
     (by rw [hshape]; exact hDecl)
@@ -1136,17 +1139,17 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         obtain ⟨⟨⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hD⟩, hq⟩, hck⟩ := by simpa only [Bool.and_eq_true] using hK
         have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
             (some (encodedLams L)) Re).isSome = true := by simpa using h
-        obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok hO hRsp hTW hq (Inox.BagInput.encodedInterps certificate R0 Re)
+        obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok hO hRsp (fun P => (hTW P).toTypingWF) hq (Inox.BagInput.encodedInterps certificate R0 Re)
         exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
           (fun hit' vs hS => quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr (encodedLams_interps L) hs _ (hAA _).listed
             (sigsFitB_ok hsig) (Inox.Joined.interpsNoClo_of_declared (Inox.BagInput.interpsDeclared_of_all hD)) (Inox.BagInput.interpsPure_of_merges hty').wf
             (hA _ hit') hit' vs
             (Inox.BagInput.congruentValues_of_solution
-              (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re }) hO hRsp (hTW _)
+              (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re }) hO hRsp (hTW _).toTypingWF
               ((Inox.BagInput.congruentTysB_congr
                 (P := ({ Re with interps := Inox.BagInput.encodedInterps certificate R0 Re } : InputRead).program)
                 (P' := Re.program) rfl rfl rfl _).trans hck)
-              (repsOk_of_encoded hO hTW hqb _ hU) hS) hS)
+              (repsOk_of_encoded hO (fun P => (hTW P).toTypingWF) hqb _ hU) hS) hS)
       · simp at h
     · simp at h
   · simp at h
@@ -1201,15 +1204,21 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
             (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
         have hDecl := Inox.BagInput.interpsNoClo_withInterps hv hD js
-        obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok h1 h2 h4 hq
+        obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok h1 h2 (fun Q => (h4 Q).toTypingWF) hq
           (Inox.BagInput.withInterps C { R0 with interps := js } Re).interps
         have hA : InputRead.QuotientsAssumed O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re)
             (some (encodedLams L)) :=
           hA _ hit1
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
+        have hA := quotientsAssumed_refined (l := (Inox.BagInput.refinedIn C R0 Re).refined)
+          (a := (Inox.BagInput.refinedIn C R0 Re).admLams) (encodedLams_refined L) hA
+        have hCv := congruentValues_refined (l := (Inox.BagInput.refinedIn C R0 Re).refined)
+          (a := (Inox.BagInput.refinedIn C R0 Re).admLams)
+          (hC (repsOk_of_encoded h1 (fun Q => (h4 Q).toTypingWF) hqb _ hU))
+        have hRf := Inox.BagInput.refinedIn_of_nil hx R0 Re
         exact quotNegWhy_sound_of (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hassums htr (encodedLams_interps L) hs _
-          hKA hfit1 (fun _ => hDecl) (quotientsAssumed_refined (encodedLams_refined L) hA) hit1 vs
-          (congruentValues_refined (hC (repsOk_of_encoded h1 h4 hqb _ hU))) hS
+          hKA hfit1 (fun _ => hDecl) (by rw [hRf]; exact hA) hit1 vs
+          (by rw [hRf]; exact hCv) (by rw [hRf]; exact hS)
       · simp at h
     · simp at h
   · simp at h

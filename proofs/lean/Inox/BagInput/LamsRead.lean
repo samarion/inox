@@ -57,8 +57,14 @@ def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .Lambd
 of their results (`guardCheck`) that their results are refined at all arguments (`InputRead.refined`), and which
 closures the oracle of the encoding admits, where it doesn't admit all of them (`exactFns`). -/
 def refinedIn (C : Coverage) (R0 Re : InputRead) : InputRead :=
-  { Re with refined := (Re.unintTys.map (·.1)).filter (guardCheck C R0 Re),
-    exact := !(exactFns C).isEmpty, admLams := lamEntries Re }
+  { Re with
+    refined := (Re.unintTys.map (·.1)).filter (guardCheck C R0 Re),
+    exact := !(exactFns C).isEmpty || Re.exact, admLams := lamEntries Re }
+
+/-- `refinedIn`, where the oracle of the encoding admits all closures. -/
+theorem refinedIn_of_nil {C : Coverage} (h : exactFns C = []) (R0 Re : InputRead) :
+    refinedIn C R0 Re = { Re with refined := (refinedIn C R0 Re).refined, admLams := (refinedIn C R0 Re).admLams } := by
+  simp [refinedIn, h]
 
 /-- The calls in the bodies of the lambdas `Ls`. -/
 def lamCalls (R : InputRead) (Ls : List LambdaEntry) : List (Id × List Ty) :=
