@@ -816,7 +816,8 @@ theorem valuedWith_ok {A : Asm} {qa : Question → Bool} (hm : AnsAsm O P A qa) 
   rw [valuedWith, show progFuns P = pFs P by cases P; rfl] at h
   have hK : KnownV (.none O) (O.withAnswers qa) P tys
       { vals := if keep then [] else strictSubs 1000 t } vs := by
-    refine ⟨fun _ _ _ hf => by simp at hf, fun a ha => ?_, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h⟩
+    refine ⟨fun _ _ _ hf => by simp at hf, fun a ha => ?_, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h, valuedCalls_nil,
+      fun _ h => by simp at h⟩
     rcases ht with rfl | ⟨m, v, hv⟩
     · simp at ha
     · cases keep

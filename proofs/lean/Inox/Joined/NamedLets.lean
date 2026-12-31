@@ -439,7 +439,7 @@ end
 value (`namedTyOk`). -/
 def letLeaf (R : InputRead) (e : Expr) (T : Ty) : Bool :=
   let : ByResults := ⟨false, [], []⟩
-  (hasTyE R.funs R.ctors R.sorts (instL (lamGtU R e)) 1000 [] (sideTys R e) (sideKnown R noCond e)
+  (hasTyE R.funs R.ctors R.sorts (instL (lamGtU R e)) 1000 [] (sideTys R e) (sideKnownL R noCond e)
       (sideCtx R e) e).any (ebeq T) && sameClosed [] T T && sideVars R e &&
     (tcE R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e).isSome || shB R.program T && sideTy R noCond e T ||
   match e, T with
@@ -593,7 +593,7 @@ theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hvs
     obtain ⟨w, m', hm', hw⟩ := hasTyE_sound (A := .none O) (evalOk_of_sound hO) ⟨_, gtOk_of_instances_ok hgt, hA⟩ _ tyAgree_nil
       (.inl fun _ _ _ => trivial) _ _ _ e bs hT ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self
-      (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnown_ok hO hTW h hbs noCond_holds e)
+      (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnownL_ok hO hTW (fun h => by cases h) h hbs noCond_holds e)
       (sideTys_ok hO hTW htot h hbs e)
     have hw' := Inox.Complete.feval_of_eval hO hRsp hTW hm'
     have e1 := Inox.Bridge.val_le hO (le_max_left m m') hv
