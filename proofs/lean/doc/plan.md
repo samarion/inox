@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 07:01 (Zurich).
+Last update: December 31, 2026, 07:32 (Zurich).
 
 ## The goal
 
@@ -85,11 +85,12 @@ request, and when the version of Logos or the statement of the theorem changes, 
 1. Collect the eighth batch on `eighth-batch` and build it once: extensional equality of datatypes that come back to themselves through
    functions, with one more certificate (`extensional-total-functions-in-a-stream` 1), and uninterpreted functions next to quotients. Measure both sets.
 2. State the premises of the recursive `Enables` and of `Holds`, which have no chain of earlier steps. Those of `Unreachable` and
-   `Congruence` are stated and proved sufficient (see below). Check the order of the symbols for all kinds of steps.
-3. Take up the two paused pieces, or drop them, once it is settled who works on them.
-4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
-5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
-6. Take up the certificates that are still refused, and the clean-up.
+   `Congruence` are stated and proved sufficient (see below).
+3. Remove the hypothesis that interpretations of uninterpreted functions have no quantifiers (`InterpsPure`).
+4. Take up the two paused pieces, or drop them, once it is settled who works on them.
+5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
+6. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
+7. Take up the certificates that are still refused, and the clean-up.
 
 ### What the converse still needs
 
@@ -156,6 +157,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 07:32.** On `eighth-batch`, not compiled as a whole yet: extensional equality of datatypes that come back to themselves through functions,
+  and the order of the symbols, which is now checked for all kinds of steps and proved to be enough once the loops through blockers are cut.
 - **December 31, 07:01.** The seventh batch passes the full build; both sets of certificates give the same answers. It covers functions that take, return or
   compare sets of quotients, calls that Inox evaluates to lambdas, lets anywhere in the bodies of quantifiers, and results of uninterpreted
   functions refined by a predicate on the arguments. The premise of `Congruence` is stated for the converse.
