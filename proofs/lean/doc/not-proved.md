@@ -362,6 +362,25 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
     `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
 
+- **Equality at a sort that holds bags and has an invariant.** With `Bx = mkBx (v T) (c (Bag T))` and an invariant that
+  reads `c` (`(= 1 (bag.multiplicity (v b) (c b)))`), `V = W` at `Bx Int` is refused on both paths. On the bag path the
+  link doesn't lower the equality (`LSig.eqOk (.data Bx)`: `Link.eqList` keeps no sort with a field of bags). On the
+  path of bags as quotients (`encodedQuotWhy`), the invariant selects the representation of the bag, so it isn't held
+  (`invsHeldB` in `encodedQuotsB`), and `F : Bx Int → Int` is not of `congruentTysB`, whose flat types have sorts
+  without invariants (`plainSortS`). The invariant passes `bodyVeqAt` at `[Int]`, so `builtVeq_of_check_at` and
+  `body_readNamed` would give that it has the same value with any member of the class of the bag. But `InvsRead`
+  asks this at every tag of the value, and the check holds at one instance. Accepting it needs `InvsRead` restricted
+  to the instances that the values of the program can have, in its consumers (`invsOn_of_read`, `ownInv_low`).
+  The same input without the invariant is accepted.
+- **Generic functions that apply closures, at refined type arguments.** A call of a generic function at type
+  arguments whose erasures are of elements is accepted where its body applies no closure and its result is
+  scalar (`erasedCall`, with `erasedOfAt_calls` of `Inox/ErasedEval.lean`). A body that applies a closure, such as
+  `apg (h : T) (F : T => Int) = F(idg(h))` at `T = Bx Int`, or that returns a lambda that does, is refused. Its erased
+  evaluation (`erasedOfAt_calls_resp`) needs `AsmRespects A A` of the assignment that evaluation reads, and the
+  applied closure is the value of a variable of the input, whose body may assume propositions or quantify. The
+  assignments `asmC` and `asmD` respect equivalent values (from `O.Answered`), but `encodes_both` is also used with
+  `holdsOf`, `fwdAsm` and `asmW qa` (`Ends`, `Refined`, `AsmConverse`), which are built from any answers.
+
 ## Maps with finite key sorts
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their
