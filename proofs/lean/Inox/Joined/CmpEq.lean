@@ -140,19 +140,6 @@ theorem cfV_map {k t : Ty} {es : List MapEntry} {d : Value} (hk : ∀ e ∈ es, 
 section Ty
 variable {cs : List Constructor} {ss : List ADTSort}
 
-theorem cmpStep_mono {S S' : Ty → Prop} (h : ∀ T, S T → S' T) : ∀ {T : Ty},
-    CmpStep cs ss S T → CmpStep cs ss S' T := by
-  intro T hT
-  cases T <;> simp only [CmpStep] at hT ⊢
-  case TupleType Ts => exact fun U hU => h _ (hT U hU)
-  case SetType U => exact h _ hT
-  case MapType K W => exact ⟨hT.1, hT.2.1, h _ hT.2.2⟩
-  case ADTType s tps => exact ⟨hT.1, fun c Fs hF F hm => h _ (hT.2 c Fs hF F hm)⟩
-  case RefinementType x U p => exact h _ hT
-
-theorem CmpTy.step {T : Ty} : CmpTy cs ss T → CmpStep cs ss (CmpTy cs ss) T :=
-  fun ⟨S, hT, hS⟩ => cmpStep_mono (fun _ hU => ⟨S, hU, hS⟩) (hS T hT)
-
 theorem mem_foTys {E : List Id} : ∀ {Ts : List Ty}, foTys ss E Ts = true → ∀ T ∈ Ts, foTy ss E T = true
   | [], _, _, h => by cases h
   | U :: Us, h, T, hm => by
@@ -199,21 +186,6 @@ theorem cmpTy_of_foK {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : KeyTy
 /-- First-order types that pass the check `foKeys` have comparable values. -/
 theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : foKeys cs ss T = true) :
     CmpTy cs ss T := cmpTy_of_foK h (keyTy_of_foKeys hK)
-
-/-- The maps of the types of `CmpTy` have keys of types that the program counts as infinite: the
-fields of datatypes at their type arguments, whatever the type arguments that no field holds and
-whatever `foKeys` says of the sort for other type arguments. -/
-theorem keyTy_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : KeyTy cs ss T := by
-  refine KeyTy.coind (fun U => CmpTy cs ss U ∨ KeyTy cs ss U) (fun U hU => ?_) (.inl h)
-  rcases hU with hU | hU
-  · have hs := hU.step
-    cases U <;> simp only [CmpStep] at hs <;> simp only [KeyStep]
-    case TupleType Ts => exact fun T hm => .inl (hs T hm)
-    case SetType T => exact .inl hs
-    case MapType K W => exact ⟨hs.2.1.countless, .inr hs.2.1.mapK, .inl hs.2.2⟩
-    case ADTType s tps => exact fun c Fs hF F hm => .inl (hs.2 c Fs hF F hm)
-    case RefinementType x T p => exact .inl hs
-  · exact keyStep_mono (fun _ => .inr) hU.step
 
 end Ty
 

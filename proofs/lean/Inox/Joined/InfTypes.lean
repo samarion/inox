@@ -277,9 +277,9 @@ theorem InfT.test [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.Typ
   exact hab hac
 
 /-- First-order values of infinitely many normal forms are of infinitely many classes. -/
-theorem InfT.fo {T : Ty} (hT : FoTy P T) {g : Nat → Value} (hg : ∀ n, SelfT O P T (g n))
+theorem InfT.fo {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) {g : Nat → Value} (hg : ∀ n, SelfT O P T (g n))
     (hi : ∀ m n, canonD (g m) = canonD (g n) → m = n) : InfT O P T :=
-  ⟨g, hg, fun m n h => hi m n (csame_fo hT h)⟩
+  ⟨g, hg, fun m n h => hi m n (csame_fo hT hTk h)⟩
 
 theorem relTs_of_selfT {Ts : List Ty} {xs : List Value} (h : List.Forall₂ (fun x T => SelfT O P T x) xs Ts) :
     RelTs (CSame O P) Ts xs xs := by
@@ -619,17 +619,17 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
       cases T <;> simp only [infTy, Bool.false_eq_true, Bool.and_eq_true, Bool.or_eq_true] at h
       case IntegerType =>
         exact .fo (g := fun n => .IntV n) (by simp [FoTy, foTy])
-          (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by simp [baseV]))) fun m n h => by
+          (FoKeysB.keys (by simp [FoKeysB, foKeys, keyCTy])) (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by simp [baseV]))) fun m n h => by
             simpa [canonD] using h
       case RealType =>
         exact .fo (g := fun n => .RealV n 1) (by simp [FoTy, foTy])
-          (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by
+          (FoKeysB.keys (by simp [FoKeysB, foKeys, keyCTy])) (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by
             have : gcd (Semantics.abs n) 1 = 1 := by rw [gcd]; simp [gcd]
             simp [baseV, value_in_range, this]))) fun m n h => by
             simpa [canonD] using h
       case StringType =>
         exact .fo (g := fun n => .StringV (List.replicate n 97)) (by simp [FoTy, foTy])
-          (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by
+          (FoKeysB.keys (by simp [FoKeysB, foKeys, keyCTy])) (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by
             have : valid_chars (List.replicate n 97) = true := by
               induction n with
               | zero => simp [valid_chars]
@@ -639,7 +639,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
             simpa using this
       case TypeParameter x =>
         exact .fo (g := fun n => .GenericV x n) (by simp [FoTy, foTy])
-          (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by simp [baseV]))) fun m n h => by
+          (FoKeysB.keys (by simp [FoKeysB, foKeys, keyCTy])) (fun n => hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by simp [baseV]))) fun m n h => by
             simpa [canonD] using h
       case TupleType Ts =>
         obtain ⟨A, hA, hi⟩ := List.any_eq_true.mp h.2
@@ -659,7 +659,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
         rcases h with h | ⟨h, h2⟩
         · obtain ⟨g, hg, hi⟩ := (ih B (hV.map hk hA hKu).2).1 h
           refine ⟨fun n => .MapV A B [] (g n), fun n => selfT_dflt (hV.per hk) (hg n), fun m n he => hi m n ?_⟩
-          obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_dflt he
+          obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_dflt (FoKeysB.keys hKu).countless he
           cases e1; cases e2
           exact h
         · obtain ⟨g, hg, hi⟩ := (ih A (hV.map hk hA hKu).1).1 h
@@ -672,7 +672,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
             refine perS_map (hV.per hk on) (ht n) (hb.per on) fun _ _ hm => ?_
             cases List.mem_singleton.mp hm
             exact ha.per on
-          obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_lookup (perFo_key hA hKu) he
+          obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_lookup (perFo_key hA hKu) (FoKeysB.keys hKu).countless he
           cases e1; cases e2
           have h := h (eqKey (g m))
           by_cases e : eqKey (g n) = eqKey (g m)
@@ -729,7 +729,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
     case BooleanType =>
       have hs : ∀ b, SelfT O P .BooleanType (.BoolV b) := fun b =>
         hV.fo hk (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by simp [baseV]))
-      exact ⟨_, _, hs true, hs false, fun h => by simpa [canonD] using csame_fo (by simp [FoTy, foTy]) h⟩
+      exact ⟨_, _, hs true, hs false, fun h => by simpa [canonD] using csame_fo (by simp [FoTy, foTy]) (FoKeysB.keys (by simp [FoKeysB, foKeys, keyCTy])) h⟩
     case TupleType Ts =>
       obtain ⟨A, hA, hi⟩ := List.any_eq_true.mp h.2
       obtain ⟨Us, Vs, xs, ys, rfl, hx, hy⟩ := hV.around (hV.tuple hk) h.1 hA
@@ -751,8 +751,9 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
       cases hy
     case MapType A B =>
       obtain ⟨a, b, ha, hb, hab⟩ := (ih B (hV.map hk h.1.1 h.1.2).2).2 h.2
+      have hcK := (FoKeysB.keys h.1.2).countless
       refine ⟨_, _, selfT_dflt (hV.per hk) ha, selfT_dflt (hV.per hk) hb, fun h => hab ?_⟩
-      obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_dflt h
+      obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_dflt hcK h
       cases e1; cases e2
       exact h
     case ADTType s tps =>
