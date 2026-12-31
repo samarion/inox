@@ -23,5 +23,6 @@ open Inox.Bridge Inox.Joined
 set_option Elab.async false in
 read_once freeBodies linkQuants sourceCheck predsCheck Link.choose chooseParts witDiffs linkCheck typedCheck
   fnTCheck chooseNamed cxsOk rulesCheck Link.guardSyms safeFree Inox.Rules.strictInsts Inox.Rules.arranged
+  Link.totalDisp
 
 end Inox.Certify
