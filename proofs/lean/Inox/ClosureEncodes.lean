@@ -102,7 +102,10 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
   cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b with
   | none => simp [hb] at hT
   | some u =>
-    simp only [hb, Option.some.injEq] at hT; subst hT
+    simp only [hb] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
     simp only [kindOf] at he ⊢
     cases he with
     | primOp hp => cases hp
