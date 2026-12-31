@@ -690,9 +690,31 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         · rw [he]; exact hit
         · rw [he]; exact hS
         · rw [he]; exact callsTyped_congr (R := { R2 with interps := is }) rfl rfl rfl rfl rfl rfl hc
+      -- and so is one with other types of functions whose function values needn't terminate
+      replace keyL : ∀ R ∈ (withTermLets (opReadings certificate (inputReadings R1 sigsAt plain))).map atLooses,
+          ((∀ is : List Interpretation, O.AdmitsListed { R with interps := is }.program) →
+            (ByResults.on → R.total = true →
+              ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program) →
+            ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+              InputRead.SigsFit { R with interps := is } →
+              InterpsPure ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
+              ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
+                ¬ InputSolution O { R with interps := is } vs) →
+          ∀ vs, InputRead.CallsChecked O { R1 with interps := is } vs →
+            ¬ InputSolution O { R1 with interps := is } vs := by
+        intro R hmem hR
+        obtain ⟨R2, hm, rfl⟩ := List.mem_map.mp hmem
+        refine keyL R2 hm ?_
+        unfold atLooses at hR
+        split at hR
+        · intro h1 h2 is h3 h4 h5 h6 vs h7 h8
+          exact hR h1 h2 is h3 h4 h5 h6 vs
+            (callsTyped_congr (R := { R2 with interps := is }) rfl rfl rfl rfl rfl rfl h7) h8
+        · exact hR
       -- the arms, for any steps with the assumptions of these
       have arms : ∀ r', r'.assums = r.assums ∧ r'.trusted = r.trusted →
-          (armsWhy certificate checked r' (withTermLets (opReadings certificate (inputReadings R1 sigsAt plain)))).isSome = true →
+          (armsWhy certificate checked r'
+            ((withTermLets (opReadings certificate (inputReadings R1 sigsAt plain))).map atLooses)).isSome = true →
           ∀ vs, InputRead.CallsChecked O { R1 with interps := is } vs →
             ¬ InputSolution O { R1 with interps := is } vs := by
         intro r' hsame h
@@ -993,13 +1015,20 @@ theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}
   simp only [solutionWhyWith] at h
   generalize hT : fullsOf on certificate = Ts at h
   generalize hL : loosesOf on certificate = Ls at h
-  cases h1 : inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate with
-  | some s => exact ⟨Ts, Ls, by rw [h1]; rfl⟩
-  | none =>
-    rw [h1] at h
-    cases hE : Ts.isEmpty with
-    | true => simp [hE] at h
-    | false => exact ⟨[], Ls, by simpa [hE] using h⟩
+  have key : ∀ Ls, (inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate <|>
+      if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, [], Ls⟩) certificate).isSome = true →
+      ∃ Ts Ls, (inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate).isSome = true := by
+    intro Ls h
+    rcases isSome_orElse h with h | h
+    · exact ⟨Ts, Ls, h⟩
+    · split at h
+      · cases h
+      · exact ⟨[], Ls, h⟩
+  rcases isSome_orElse h with h | h
+  · exact key Ls h
+  · split at h
+    · cases h
+    · exact key _ h
 
 /-- The input that a certificate reads has no solution where `certify` holds of it: no values of
 its variables, of their types, make its constraints hold in its program, whatever the

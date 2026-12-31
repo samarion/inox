@@ -1485,6 +1485,12 @@ differ.
   and `certifyTotal_sound` speaks of each certificate that is read (`certificatesOf`). Functions with type parameters get
   one for each instance that is called (`SourceDef.at`). Functions whose bodies have lambdas or quantifiers get no template. The
   script gets the declarations of the variables of the input that only its templates have (`withVarDecls`).
+- A lambda may read a field that only some constructors of a datatype have, as `z => k + head(l)` does, whose name in the link reads the
+  field at the same place. The name has the value of the expression where the constraint has the test `is-Cons(l)` (`selTm`, `isTest` of
+  [`LamApps.lean`](../Inox/Certify/LamApps.lean)), as names that apply functions ask for the call.
+- With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
+  Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
+  such lambdas not assumed to give results (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
 - A call of a function with type parameters is followed at its type arguments where the checker tells that its body
   always has a value (`totS`), which types its results have (`hasIn`, [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)), and
   which value a let names (`bodyInst`, [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).

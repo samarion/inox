@@ -109,8 +109,11 @@ def solutionWhyWithW (on : Bool) (certificate : Logos.Sexp) (acc : Thunk (Except
     Option String :=
   let Ts := fullsOf on certificate
   let Ls := loosesOf on certificate
-  inputSolutionWhyW (_inst := ⟨on, Ts, Ls⟩) certificate acc <|>
+  let why (Ls : List Ty) := inputSolutionWhyW (_inst := ⟨on, Ts, Ls⟩) certificate acc <|>
     if Ts.isEmpty then none else inputSolutionWhyW (_inst := ⟨on, [], Ls⟩) certificate acc
+  why Ls <|>
+    let Fs := failTysOf on certificate
+    if Fs.isEmpty then none else why (Ls ++ Fs)
 
 /-- What Logos accepts of the certificate, with the readings of its script with each of its
 hints. -/
