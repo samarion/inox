@@ -1337,8 +1337,12 @@ is at the type without them. So whether functions are total is said for each typ
 - At the types of `selfFn`, every function value of these is related to itself (`perS_selfFn`): evaluation
   takes function values with the same results to such values (`sameResLeaf_ok`), and there these are the
   related ones (`perS_sameRes`). Parameters and results may be functions, tuples of these, and datatypes
-  with such fields, as lists of functions (`selfResData`); what a parameter
-  takes in its turn must be first-order, or a function that needn't terminate.
+  with such fields, as lists of functions; what a parameter
+  takes in its turn must be first-order, or a function that needn't terminate. A datatype may come back to itself
+  through the result of a function, as a stream or a free monad does: the types are of a set that is closed under
+  their parts (`selfClosed`), and the values are related by the greatest relation that a step keeps
+  (`perS_parts`). The semantics doesn't tell the values of such a type of functions (`toldTy`), so the
+  checker takes it as one of function values that needn't terminate, in a second pass (`failTys`).
 
 A lambda of the input has related results in related environments by levels on the functions that its body calls
 (`sameB`). A function that calls itself in a lambda of its body, as `col(t) = z => col(left(t))(z) + ...`, is of no
@@ -1564,8 +1568,10 @@ differ.
   one for each instance that is called (`SourceDef.at`), and a type whose function values only the templates apply gets a
   function that applies them (`Lowering.applyName`), with its row in the table of the symbols of the solver. The lambdas of a body are symbols of
   the template with their definitions, as in the templates of the certificate; functions whose bodies have quantifiers get no
-  template. The script gets the declarations of the functions, and of the variables of the input, that only its templates have
-  (`withVarDecls`).
+  template. Sets, maps and strings are written in these templates as `Lowering.Tables.lower` writes those of the certificate.
+  The script gets the declarations of the functions, and of the variables of the input, that only its templates have
+  (`withVarDecls`), and those of the datatypes that only such functions mention, with the rows of their constructors and fields
+  in the table of the symbols of the solver (`withSorts`).
 - A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
