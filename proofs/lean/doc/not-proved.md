@@ -171,6 +171,10 @@ asked is not proved.
 - **Dropped lets of uninterpreted functions without parameters.** The semantics lets the interpretation of an uninterpreted
   function diverge, also without parameters, so a let of a call of one can't be dropped where the let isn't used: the
   expression with the let may have no value. A certificate where Inox drops such a let is refused.
+- **Uninterpreted functions without parameters, of types without values.** Where functions are partial, the input is
+  read with a variable for the value of such a function and one that says that it has none (`guardConstants`). A type that has no
+  values has no value for the first, so the theorem says nothing of the interpretations of a function of such a type,
+  which have none.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
   tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function

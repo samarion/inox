@@ -1657,6 +1657,14 @@ def Names.rename (N : Names) (ρ : List (String × Id)) : Names :=
   ⟨r N.vars, r N.funs, r N.ctors, r N.fields, r N.apps, r N.unints, r N.rapps, N.lams, N.lfs,
     [], [], [], N.rich⟩
 
+/-- The variables `v` that `s` reads under an assumption `(assume (not x) v)`, below that of its typing if it has one, each
+with `x`: the solver names an uninterpreted function without parameters by `v`, and says by `x` that it has no value. -/
+partial def failLits : Sexp → List (String × String)
+  | .expr [.atom "assume", .expr [.atom "not", .atom x], .atom v]
+  | .expr [.atom "assume", .expr [.atom "not", .atom x], .expr [.atom "assume", _, .atom v]] => [(v, x)]
+  | .expr es => es.flatMap failLits
+  | .atom _ => []
+
 /-- The names of the lowering witness of a certificate (the section `lowering`, which Inox
 prints), as the names of the input are read (`readInput`): the identifiers of its functions and
 constructors, the fields of its selectors, and its variables, among which the uninterpreted
@@ -1679,8 +1687,13 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let ofKind (k : String) := names.filter fun (a, _) => t.kind a == k
   -- an uninterpreted function that no definition calls is read as a variable
   let asVar (a : String) : Bool := us.contains a || t.kind a == "variable"
+  -- the variables that say that an uninterpreted function without parameters has no value (`guardConstants`)
+  let consts := failingConsts certificate
+  let fails : List (String × String) := if consts.isEmpty then [] else
+    let lits := (sectionOf certificate "templates").flatMap failLits
+    consts.filterMap fun c => (((pairsOf "interpretations").lookup c).bind (List.lookup · lits)).map (failsName c, ·)
   let W : Names := {
-    vars := ofKind "variable" ++ (pairsOf "interpretations").filter (asVar ·.1)
+    vars := ofKind "variable" ++ (pairsOf "interpretations").filter (asVar ·.1) ++ fails
     -- the invariant of the sort `s` is read as the function `s$inv`
     funs := (ofKind "function").map (fun (a, b) => (t.id a, b)) ++
       (pairsOf "invariants").map fun (a, b) => (t.id a ++ "$inv", b)

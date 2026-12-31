@@ -5744,17 +5744,67 @@ def undeclaredFields (t : Table) (definitions : List Sexp) : List String :=
     | _ => []
   (atoms.filter fun a => a.contains '!' && t.kind a == "").eraseDups
 
+/-- The name of the variable that says that the uninterpreted function `c` without parameters has no value. -/
+def failsName (c : String) : String := c ++ "$fails"
+
+/-- The atoms of `s` that are of `cs` read under the assumption that their functions have values. -/
+partial def assumeValues (cs : List String) : Sexp → Sexp
+  | .atom a => if cs.contains a then .expr [.atom "assume", .expr [.atom "not", .atom (failsName a)], .atom a] else .atom a
+  | .expr es => .expr (es.map (assumeValues cs))
+
+/-- The uninterpreted functions without parameters of the input whose calls may have no value, those that its
+constraints call: where functions are partial, their interpretations may get stuck or diverge. -/
+def failingConsts (certificate : Sexp) : List String :=
+  if (sectionOf certificate "simplifications").contains (.expr [.atom "function-types", .atom "total"]) then [] else
+  let input := sectionOf certificate "input"
+  let consts := input.flatMap fun
+    | .expr (.atom "definitions" :: ds) => ds.filterMap fun
+      | .expr [.atom "declare-fun", .atom c, .expr [], _] => some c
+      | _ => none
+    | _ => []
+  if consts.isEmpty then [] else
+  let atoms : Std.HashSet String := Std.HashSet.ofList <| input.flatMap fun
+    | .expr (.atom "constraint" :: es) => es.flatMap atomsS
+    | _ => []
+  consts.filter atoms.contains
+
+/-- The certificate that the input is read from, where the constraints call each function `c` of `failingConsts` as
+`(assume (not c$fails) c)`, of a variable `c$fails` of its own. An uninterpreted function without parameters is read as a variable of its
+type (`varUnints`), which has a value: with this one, which is true where the interpretation of `c` has none, the solutions of the
+input are those of its constraints at all interpretations. Where a definition calls `c`, its interpretation is that
+of the program, and `c$fails` is false in the solutions that this gives. The steps of the simplifications of
+the constraints rewrite these calls as they rewrite the constraints. -/
+def guardConstants (certificate : Sexp) : Sexp :=
+  let cs := failingConsts certificate
+  if cs.isEmpty then certificate else
+  let rows : List Sexp := cs.map fun c =>
+    let d := .atom ("\"" ++ failsName c ++ "\"")
+    .expr [.atom (failsName c), .atom "variable", d, .atom "\"Boolean\"", .atom "Bool"]
+  match certificate with
+  | .expr sections => .expr (sections.map fun
+    | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.map fun
+      | .expr (.atom "constraint" :: es) => .expr (.atom "constraint" :: es.map (assumeValues cs))
+      | .expr (.atom "symbols" :: ss) => .expr (.atom "symbols" :: rows ++ ss)
+      | item => item)
+    | .expr (.atom "source-symbols" :: ss) => .expr (.atom "source-symbols" :: rows ++ ss)
+    | .expr (.atom "simplifications" :: items) => .expr (.atom "simplifications" :: items.map fun
+      | .expr (.atom "expression" :: es) => .expr (.atom "expression" :: es.map (assumeValues cs))
+      | item => item)
+    | section_ => section_)
+  | s => s
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
 kinds of its default reading, and comes with the kinds of the other readings (`SigsAt`), which
 change nothing else of it, and with the steps of its simplifications as they are written. The
 uninterpreted functions that are declared at type arguments are functions of their own
-(`Inox.Input.instInput`). The input reads the steps with extensional equalities as the constraints are, so that they rewrite
+(`Inox.Input.instInput`), and those without parameters may have no value where functions are partial (`guardConstants`).
+The input reads the steps with extensional equalities as the constraints are, so that they rewrite
 the constraints that compare functions; as they are written, they rewrite only the others. -/
 def readInputKindsRaw (certificate0 : Sexp) :
     Except String (InputRead × SigsAt × List (Expr × List Step)) := do
-  let certificate := Inox.Input.instInput certificate0
+  let certificate := guardConstants (Inox.Input.instInput certificate0)
   let written := sectionOf certificate "input"
   -- the calls of generic functions in refinements, at their type parameters (`atTypeParams`)
   let gens : List (String × List Sexp × List Sexp) := (written.flatMap fun
