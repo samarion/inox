@@ -1848,11 +1848,11 @@ theorem lookup_append_other : ∀ {ids : List Id} {vs : List Value} {bs vars : L
 /-- The parameters of `inhabited` types have values of their types (`Inhab`), which the oracle
 gives them. -/
 theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {pt : Bool} (hP : pt = true → partialFns P = true) {n : Nat} :
-    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited pt (pCs P) (pSs P) n T) = true →
+    {nf : Bool} (hNF : nf = true → O.NoOpaque P) {pt : Bool} (hP : pt = true → partialFns P = true) {n : Nat} :
+    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) n [] false T) = true →
       ∃ vs, List.Forall₂ (fun v p => match p with | .Param _ T => Inhab O P T v) vs ps ∧
         ∀ E, O.params_have_types P (.Env [] E) vs ps = true := by
-  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited pt (pCs P) (pSs P) n T) = true →
+  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) n [] false T) = true →
       ∃ vs, List.Forall₂ (fun v p => match p with | .Param _ T => Inhab O P T v) vs ps ∧
         ∀ E, O.DetC QEquiv.SQ (.params_have_types P (.Env [] E) vs ps) true := by
     intro ps
@@ -1862,7 +1862,7 @@ theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       obtain ⟨x, T⟩ := p
       intro h
       simp only [List.all_cons, Bool.and_eq_true] at h
-      obtain ⟨v, hv⟩ := inhabited_typed hO hTW hTW.admitsConsts hP n T h.1
+      obtain ⟨v, hv⟩ := (inhabitedR_typed hO hTW (fun h => hTW.admitsConsts (hNF h)) hP n [] false T h.1).imp fun _ h => h.1
       obtain ⟨vs, hf, h2⟩ := ihp h.2
       exact ⟨v :: vs, .cons hv hf, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ (hv.2 E), hqa.2 _ _ (h2 _), Bool.and_self]⟩
@@ -1876,7 +1876,7 @@ which mention none of its parameters and so hold in the environment of the quant
 theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} (hTW : O.TypingWF P)
     (hcs : pCs Pi = pCs P) (hss : pSs Pi = pSs P) {total : Bool}
     (hpf : total = true → partialFns P = false) {f : Int} {env : Env} (hty : env_types env = [])
-    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O P env)
+    {nx : QInsts} (hNx : NoStuckAt nx Gs O P env)
     {q a : Expr} (ha : a ∈ closedQ total nx Pi q) (hq : ftruth Gs O P f env q = .Ok true) :
     ∃ m : Int, 0 ≤ m ∧ ftruth Gs O P m env a = .Ok true := by
   unfold closedQ at ha
@@ -1888,7 +1888,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
       obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
       obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.1
       rw [hcs, hss] at hn
-      obtain ⟨vs, hinh, hvs⟩ := inhabited_params_inhab hO hTW (pt := false) (by simp) ps hn
+      obtain ⟨vs, hinh, hvs⟩ := inhabited_params_inhab hO hTW hNx.2 (pt := false) (by simp) ps hn
       rw [Inox.FMono.ftruth_forall] at hq
       have ht := (Inox.FLocal.asmC_true_iff hO).1 hq
       cases env with
@@ -1899,7 +1899,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
           fun hp _ ⟨k, hk⟩ => by
             rcases hc.2 with ht | hv
             · rw [hpf ht] at hp; cases hp
-            · exact hNx ps b vs hv (by simp only [capture]; exact hvs _) ⟨k, hk⟩
+            · exact hNx.1 ps b vs hv (by simp only [capture]; exact hvs _) ⟨k, hk⟩
         simp only [ftinstanceA] at hm
         split at hm
         · next bs hbs =>
@@ -2144,7 +2144,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {cg : Wits} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
-    {nx : List Param → Expr → Bool} (hNx : NoStuckAt nx Gs O Ps env)
+    {nx : QInsts} (hNx : NoStuckAt nx Gs O Ps env)
     (hCg : WitsOk O Ps cg S.kinds Cd)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hW : ∀ e ∈ X, ∀ p ∈ witsC Gs O Ps cg ω env e,

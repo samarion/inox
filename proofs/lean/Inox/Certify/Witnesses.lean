@@ -120,7 +120,7 @@ def letsTyped (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda [] e)).all (fun x => (ibVarTy Γ x).isSome) &&
     typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda [] e)) (typedHeads R W V (R.stepGt (.Lambda [] e)))
-      200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) e (.FunctionType Ts U) &&
+      R.admits 200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) e (.FunctionType Ts U) &&
     lamNeed R L c kd as [] e
 
 theorem letsTyped_inBs (R : InputRead) (L : Link) (bs : List Binding) :
@@ -171,7 +171,7 @@ theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp :
       cases he; exact ⟨p, hp, rfl⟩) hnd
   exact hTW.detC _ _ (typedAs_sound hO hRsp hTW hW (stepGt_sub hO hTW (.Lambda [] (letsE ds (.Lambda ps b))))
     (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda [] (letsE ds (.Lambda ps b)))) hRsp hW hV)
-    (fun _ _ _ => HeadV.typed) hV (parTF_ok hO hTW hDt) 200 _ tyAgree_nil _ _ _ _ _ _ hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
+    (fun _ _ _ => HeadV.typed) InterpsOk.admits hV (parTF_ok hO hTW hDt) 200 _ tyAgree_nil _ _ _ _ _ _ hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ (by simpa [occurs_free, occurs_free_params, param_ids, mem_id] using hx))
       exact ⟨hbd x, fun _ => hs⟩)

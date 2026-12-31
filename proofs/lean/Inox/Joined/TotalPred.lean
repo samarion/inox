@@ -453,16 +453,13 @@ def heldTys (R : InputRead) (g : Expr → Option Ty) : List Ty → List Expr →
 /-- Names of variables. -/
 def tvars (n : Nat) : List Id := (List.range n).map fun i => toString i
 
-/-- The closures of the lambda of the parameters `ps`, of the types `Ts`, and of the body `b` are ones that the typings
-need, where the variables have values of the types `Γ`, which Inox types at those of `H`: the body assumes
-nothing, and what it captures is first-order or typed by Inox. -/
-def lamBodySide (R : InputRead) (Γ : List (Id × Ty)) (H : List (Id × Option Ty)) (ps : List Param) (b : Expr)
-    (Ts : List Ty) : Bool :=
+/-- The lambda of the parameters `ps`, of the types `Ts`, and of the body `b`, of the type `U`, is one whose closures
+Inox types where their applications have values of `U`: evaluation tells the values of the parameters and of the
+results apart, and the oracle admits the closures (`lamAdm`). -/
+def lamBodySide (R : InputRead) (σ Γ : List (Id × Ty)) (H : List (Id × Option Ty)) (ps : List Param) (b : Expr)
+    (Ts : List Ty) (U : Ty) : Bool :=
   (param_ids ps).length == Ts.length && tcvTys R.sorts (tcvSorts R.ctors R.sorts) Ts &&
-    congTys R.ctors R.sorts Ts && noAsm R.safe b &&
-    (fvE (.Lambda ps b)).all fun x =>
-      (ibVarTy Γ x).any (fun T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T)) ||
-        ((H.lookup x).join).any fun T => tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)
+    congTys R.ctors R.sorts Ts && congTy R.ctors R.sorts U && lamAdm R.admits R.ctors R.sorts (R.stepGt (.Lambda ps b)) σ Γ H ps b U
 
 /-- The types of the variables of the body of the lambda of the parameters `ps`, of the types `Ts`, and the body `b`. -/
 def lamInnerCtx (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) (Ts : List Ty) : List (Id × Ty) :=
@@ -534,7 +531,7 @@ def typeH (R : InputRead) : Nat → List (Id × Ty) → List (Id × Ty) → List
       | none => none
     | .Lambda ps b => match typeV R σ Γ e with
       | some (.FunctionType Ts U) =>
-        if lamBodySide R Γ H ps b Ts && congTy R.ctors R.sorts U &&
+        if lamBodySide R σ Γ H ps b Ts U &&
             (totalTy R.ctors R.sorts U && (typeU R n σ (lamInnerCtx Γ ps b Ts) (lamBodyHeld H ps b) b).any (tyBeq · U) ||
               (typeH R n σ (lamInnerCtx Γ ps b Ts) (lamBodyHeld H ps b) b).any (tyBeq · U)) then
           some (.FunctionType Ts U)
@@ -987,8 +984,7 @@ theorem lam_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmit
     (hTW : O.TypingWF R.program) {Γ : List (Id × Ty)} {H : List (Id × Option Ty)} {ps : List Param} {b : Expr}
     {Ts : List Ty} {U : Ty} {σ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys)
     (hTys : TysOk R.program σ tys) {vs : List Binding} (hT : typeV R σ Γ (.Lambda ps b) = some (.FunctionType Ts U))
-    (hE : EnvT O R.program Γ vs) (hH : TypedEnv O R.program H vs) (hs : lamBodySide R Γ H ps b Ts = true)
-    (hU : congTy R.ctors R.sorts U = true)
+    (hE : EnvT O R.program Γ vs) (hH : TypedEnv O R.program H vs) (hs : lamBodySide R σ Γ H ps b Ts U = true)
     (hb : ∀ vars, EnvT O R.program (lamInnerCtx Γ ps b Ts) vars → TypedEnv O R.program (lamBodyHeld H ps b) vars →
       ∃ v, (∃ m, eval O R.program true m (.Env tys vars) b = .Ok v) ∧ TypedV O R.program U v) :
     ∃ v, (∃ m, eval O R.program true m (.Env tys vs) (.Lambda ps b) = .Ok v) ∧
@@ -996,23 +992,15 @@ theorem lam_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmit
   obtain ⟨v, ⟨m, hm⟩, hv, he⟩ := typeV_ok hO hTW hag hTys hT hE
   refine ⟨v, ⟨m, hm⟩, fun E => ?_⟩
   simp only [erase, Ty.FunctionType.injEq] at he
-  simp only [lamBodySide, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.or_eq_true, Option.any_eq_true] at hs
-  obtain ⟨⟨⟨⟨hl, h1⟩, h2⟩, h3⟩, h4⟩ := hs
+  simp only [lamBodySide, Bool.and_eq_true, beq_iff_eq] at hs
+  obtain ⟨⟨⟨⟨hl, h1⟩, h2⟩, hU⟩, ha⟩ := hs
   rw [eval] at hm
   cases hm
-  refine hTW.detC _ _ (typed_lam_res hO hTW hv ?_ h1 he.1 he.2 h2 hU (fun qa hqa _ xs hxs _ _ => ?_) E)
-  · by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
-    · exact hN.elim .inl fun h => .inr (.inl h)
-    refine .inr (.inr (lambda_noAsmV (noAsm_mono (safe_le hO hTW hN) h3) _ fun x w hx hw => ?_))
-    rcases h4 x (fvE_sound _ hx) with ⟨T, hT, hF⟩ | ⟨T, hT, hF⟩
-    · obtain ⟨w', hw', ht⟩ := hE x T hT
-      rw [show lookup_var vs x = .Ok w from hw] at hw'; cases hw'
-      exact noAsmV_of_fo hF (tcv_valTy ht)
-    · obtain ⟨w', hw', ht⟩ := hH x T (Option.join_eq_some_iff.mp hT)
-      rw [show lookup_var vs x = .Ok w from hw] at hw'; cases hw'
-      exact admitNeed_or (admitNeed_of_typed hO hTW _ [] T []
-        (by rw [Inox.QEquiv.resolveT_nil]; exact hF)
-        (open_type hTW (openAns_true hTW (by simp [Question.IsExt]) (ht [])))) hN
+  refine hTW.detC _ _ (typed_lam_res hO hTW hv (lamAdm_admitted hO hTW InterpsOk.admits
+    (stepGt_sub hO hTW (.Lambda ps b)) hTys.1
+    (fun x V hf hV => (hE x V hV).imp fun _ h => ⟨(Inox.Canon.lookup_sort_trim hf vs).trans h.1, h.2⟩)
+    (fun x V hf hV => (hH x V hV).imp fun _ h => ⟨(Inox.Canon.lookup_sort_trim hf vs).trans h.1, h.2⟩)
+    ha he.1 he.2 hv) h1 he.1 he.2 h2 hU (fun qa hqa _ xs hxs _ _ => ?_) E)
   · obtain ⟨bs, hbs⟩ := bind_all_ok' (hl.trans (tcvl_length hxs))
     obtain ⟨r, ⟨k, hk⟩, hr⟩ := hb (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs)))
       (envT_params (envT_trim hE _) hl (he.1.symm ▸ hxs) hbs) (typedEnv_params (typedEnv_trim hH _) hbs)
@@ -1204,8 +1192,8 @@ theorem typeH_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitt
         · next hc =>
           cases h
           simp only [Bool.and_eq_true, Bool.or_eq_true, Option.any_eq_true] at hc
-          obtain ⟨⟨hs, hU⟩, hc⟩ := hc
-          refine lam_typed hO hRsp hTW hag hTys hT hE hH hs hU fun vars hE' hH' => ?_
+          obtain ⟨hs, hc⟩ := hc
+          refine lam_typed hO hRsp hTW hag hTys hT hE hH hs fun vars hE' hH' => ?_
           rcases hc with ⟨ht, U', hb, he⟩ | ⟨U', hb, he⟩
           · obtain rfl := tyBeq_eq _ _ he
             obtain ⟨v, hv, hw, he⟩ := ih hag hTys hb hE' hH'

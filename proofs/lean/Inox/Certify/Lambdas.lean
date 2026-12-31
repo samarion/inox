@@ -378,8 +378,8 @@ refinements, and so do the functions. -/
 def dfltTy (R : InputRead) (L : Link) (h : Sig) : Option (List Ty × Ty × LK) :=
   match L.appTy R h.name, (L.sig R).apps h.name, h.params.map Prod.snd with
   | some (.FunctionType Ts U), some (ks, k), .IntegerType :: _ =>
-    if !h.fail && ks.length == Ts.length && declared_type R.sorts (erase U) &&
-        inhabitedR (!R.total) R.ctors R.sorts 64 [] true (erase U) then some (Ts, U, k) else none
+    if !R.exact && !h.fail && ks.length == Ts.length && declared_type R.sorts (erase U) &&
+        inhabitedR true (!R.total) R.ctors R.sorts 64 [] true (erase U) then some (Ts, U, k) else none
   | _, _, _ => none
 
 /-- The kinds of the parameters after the function value and of the results of the function `s` of the query,

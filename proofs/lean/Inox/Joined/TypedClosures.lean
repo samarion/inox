@@ -80,17 +80,6 @@ theorem ctxDecl_of_mem {ss : List ADTSort} {e : Expr} : ∀ {Γ : List (Id × Ty
 at their types, beyond that they are of these types. -/
 abbrev Ask := Ty → Value → Prop
 
-/-- The type at which an ask says which closures of the types of parameters `Ts` and of result `U` are
-opaque: values of their type for their type-checked bodies and captured values, without what the ask
-asks of closures at their type (`CloAsk`). No value has this type. -/
-def opaqueTy (Ts : List Ty) (U : Ty) : Ty := .PiType [.Param "$opaque" (.TupleType Ts)] U
-
-/-- The closures that an oracle has as opaque at the types of their parameters and results: those
-that it admits at `opaqueTy`, and not at a second such type, so that an oracle that admits every
-closure has none. The semantics doesn't ask the oracle about either type, which no value has. -/
-def _root_.Inox.Semantics.Oracle.Opaque (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f : Value) : Prop :=
-  O.admits P (opaqueTy Ts U) f = true ∧ O.admits P (.PiType [.Param "$plain" (.TupleType Ts)] U) f = false
-
 /-- Nothing beyond the types, whatever the oracle. -/
 @[reducible] def Ask.none (_O : Oracle) : Ask := fun _ _ => True
 
@@ -162,19 +151,6 @@ instance {A : Ask} {Ts : List Ty} {U : Ty} {f : Value} [h : Asked (A (.FunctionT
 
 instance {O : Oracle} {Ts : List Ty} {U : Ty} {f : Value} : Asked (CloAsk (Ask.none O) Ts U f) :=
   ⟨.inl trivial⟩
-
-/-- An oracle has no opaque closures. -/
-def _root_.Inox.Semantics.Oracle.NoOpaque (O : Oracle) (P : Program) : Prop :=
-  ∀ Ts U f, ¬ O.Opaque P Ts U f
-
-/-- An oracle that admits every closure has none opaque. -/
-theorem noOpaque_of_admits {O : Oracle} {P : Program} (h : ∀ t v, O.admits P t v = true) :
-    O.NoOpaque P := fun _ _ _ ⟨_, h2⟩ => by rw [h] at h2; cases h2
-
-/-- An oracle that admits every closure or those that come to no `PropAssume` has none opaque: it admits
-closures whatever their type. -/
-theorem noOpaque_of_typingWF {O : Oracle} {P : Program} (h : O.TypingWF P) : O.NoOpaque P :=
-  fun _ _ _ ⟨h1, h2⟩ => by rw [(h.admits_iff _ _).2 ((h.admits_iff _ _).1 h1)] at h2; cases h2
 
 /-- What `Ask.admitted` asks of a closure of a type-checked body, of an oracle without opaque
 closures. -/
