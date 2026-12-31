@@ -31,6 +31,7 @@ public import Inox.Lowered.TypingOf
 public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
+public import Inox.Joined.BodyLets
 public import Inox.Joined.ExtEval
 public import Inox.Joined.ExtStep
 public import Inox.Joined.InlineCalls
@@ -4330,11 +4331,11 @@ theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O
   exact ⟨n, Inox.FMono.ftruth_of_bool (by rw [fevalA])⟩
 
 /-- The constraint `q` with the values of the lets that a quantifier mentions (`quantLets`) in the places
-of their variables, and without these lets. The others stay: the query states the value of a let that
-nothing reads. -/
+of their variables, and without these lets, also where they are in the body of a quantifier
+(`openBodies`). The others stay: the query states the value of a let that nothing reads. -/
 def InputRead.openLets (R : InputRead) (q : Expr) : Expr :=
   let xs := quantLets q
-  if xs.isEmpty then q
+  openBodies R.ctors R.sorts R.stepGt R.funs R.total R.ctx [] <| if xs.isEmpty then q
   else Inox.PropLets.inlineProps (fun _ => false) (xs.contains ·) 1000
     (inlineProp (Inox.Closures.bodyFacts R.ctors R.sorts) (parCtx (ctxTy R.funs R.ctors R.sorts))
       (stepLetCtx R.ctors R.sorts R.stepGt) R.ctx [] q)
@@ -4381,6 +4382,8 @@ theorem openLets_refines {O : Oracle} (hO : O.Sound) (R : InputRead)
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.openLets q) := by
   unfold InputRead.openLets
   dsimp only
+  refine refinesH_trans hO ?_ fun fuel env r _ hH h => openBodies_refines (P := R.program) hO hTW hG
+    (fun h => by simp [InputRead.program, h, partialFns]) R.ctx [] _ fuel env r (by simp) hH h
   split
   · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   · have := inlineProp_refines (H := CtxH O R.program) hO (Inox.Closures.bodyFacts_hold (P := R.program) hO hTW.toAnswered)

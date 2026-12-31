@@ -9,6 +9,7 @@ public import Inox.Joined.GtOf
 public import Inox.Joined.InlineLets
 public import Inox.Joined.LeftOut
 public import Inox.Joined.LetSteps
+public import Inox.Joined.NeverStuck
 public import Inox.Joined.OperandLam
 public import Inox.Joined.ArithOperands
 public import Inox.Joined.OwnNames
@@ -419,7 +420,7 @@ def oneWay (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
 /-- Whether the term `t` never gets stuck, where the variables of `Γ` have values: it is of a form
 that never does (`noStuck`), or it always has a value (`valued`). -/
 def freeOfStuck (fns : List FunDef) (Γ : List (Id × Ty)) (t : Expr) : Bool :=
-  noStuck fns cs (noInvCtor cs ss) (Γ.map Prod.fst) 1000 t || valued fns cs ss GT 200 [] {} Γ t
+  Inox.Closures.noStuck fns cs (noInvCtor cs ss) (Γ.map Prod.fst) 1000 t || valued fns cs ss GT 200 [] {} Γ t
 
 /-- The expressions that `e` always evaluates, `n` deep: they have values where `e` has one. -/
 def strictSubs : Nat → Expr → List Expr
@@ -580,11 +581,12 @@ def stepArg (gt : Expr → List (Callee × List Ty × List Ty × Ty))
     | _ => none
 
 /-- Whether the body `e` of a quantifier over the variables `B` has no instances that get stuck: it
-is of a form that never does (`noStuck`), or it always has a value (`valued`). -/
+is of a form that never does (`noStuck`), it always has a value (`valued`), or its calls are of functions,
+recursive ones included, whose bodies never get stuck (`callsRun`). -/
 def unstuck (gt : Expr → List (Callee × List Ty × List Ty × Ty))
     (fns : List FunDef) (Γ : List (Id × Ty)) (B : List Id) (e : Expr) : Bool :=
-  noStuck fns cs (noInvCtor cs ss) B 1000 e ||
-    inCtx Γ e && valued fns cs ss (gt e) 200 [] {} Γ e
+  Inox.Closures.noStuck fns cs (noInvCtor cs ss) B 1000 e ||
+    inCtx Γ e && (valued fns cs ss (gt e) 200 [] {} Γ e || callsRun fns cs ss Γ e)
 
 /-- The extensional equality, membership or inclusion `e` after the step `s` at the position `p`, inside
 of one of its operands, where the facts `Fs` hold: a step that keeps the value of the operand, or one
@@ -1474,7 +1476,10 @@ theorem unstuck_never {gt : Expr → List (Callee × List Ty × List Ty × Ty)} 
     obtain ⟨hb, hv⟩ := ctxH_bound hH h.1
     have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
     have h2 := h.2
-    rw [show progFuns P = pFs P by cases P; rfl] at h2
+    rw [show progFuns P = pFs P by cases P; rfl, Bool.or_eq_true] at h2
+    rcases h2 with h2 | h2
+    swap
+    · exact callsRun_sound hO h2 hv hb n
     obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE (hG e) 200 tyAgree_nil (.inl fun _ _ _ => trivial) {} Γ e vars h2 lamsOk_none
       (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb knownV_nil
     intro hst
