@@ -246,7 +246,7 @@ theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) : EtasEq R r L0 (lamNamesOf R r L0 C) M := by
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) : EtasEq R r L0 (lamNamesOf R r L0 C) M := by
   intro n hn hg h2 t ht
   have he : refEtas R L0 = refEtas R L := by
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>

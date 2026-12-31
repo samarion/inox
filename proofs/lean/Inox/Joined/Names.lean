@@ -570,7 +570,9 @@ captures, with the code of the closure in the environment of these values, as fo
   witnesses. -/
   ωg : List (Id × Id) := []
   /-- the parameters of the functions of the input that are function values, by position, with
-  the kinds they are lowered at: the closures that apply their codes through a graph of `gt` -/
+  the kinds they are lowered at: the closures that apply their codes through a graph of `gt`, and
+  the tuples that Logos passes as values of a datatype of one constructor; at the position after
+  the parameters, the kind of the result (`Link.fpResult`) -/
   fpk : List (Id × List (Nat × LK)) := []
   /-- the typing symbols of the query, functions of one parameter to the Booleans without
   definitions, with the kind and the type of the input whose typing they state: the graph answers
@@ -792,6 +794,13 @@ def Link.fpKinds (L : Link) (f : Id) (ks : List LK) : List LK :=
   match L.fpk.lookup f with
   | some ps => ks.zipIdx.map fun (k, i) => (ps.lookup i).getD k
   | none => ks
+
+/-- The kind of the result of the function `f` of the input with the parameters of kinds `ks`, `k`,
+where `fpk` gives it at the position after the parameters. -/
+def Link.fpResult (L : Link) (f : Id) (ks : List LK) (k : LK) : LK :=
+  match L.fpk.lookup f with
+  | some ps => (ps.lookup ks.length).getD k
+  | none => k
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -1496,10 +1505,11 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         | none => none
     | _, _ => none
   -- and, for a function of the input that is matched with several of Logos, such as the invariant of a
-  -- datatype that has values of datatypes of the same sort inside, the type arguments of the datatypes
-  -- that its parameters and its result are matched with
+  -- datatype that has values of datatypes of the same sort inside, or with one at no instance that the
+  -- calls give, such as a function that only the equality or the invariant of a sort calls, the type
+  -- arguments of the datatypes that its parameters and its result are matched with
   let θs' := N.funs.eraseDups.filterMap fun (f, g) =>
-    if !(N.funs.any fun p => p.1 == f && p.2 != g) then none else
+    if !(N.funs.any fun p => p.1 == f && p.2 != g) && θf.any (·.1 == (f, g)) then none else
     match lookup_fun R.funs f, sigs.find? (·.name == g) with
     | .Ok (.FunDef _ tps@(_ :: _) _ pts ret _), some s =>
       let bound := ((pts ++ [ret]).zip (s.params.map Prod.snd ++ [s.ret])).flatMap fun
@@ -1729,6 +1739,22 @@ def readApps (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id
     | _ => none
   let names := appNames certificate checked
   apps.filterMap fun (f, T) => (names.lookup f).map (·, T)
+
+/-- The instances of the functions with type parameters that the certificate's table of the symbols of
+the solver states, each with its type arguments (`InputRead.sortTy`) and with the name that Logos
+reads its function with (`logosNames`). The sorts of the functions of Logos don't give those at
+types of function values, whose codes are integers. -/
+def readInsts (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id × List Ty × Id) :=
+  let rows := (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom g, .atom "function", .atom f, _, .expr Ts@(_ :: _)] => match Ts.mapM R.sortTy with
+      | some θ => some (g, f.replace "\"" "", θ)
+      | none => none
+    | _ => none
+  if rows.isEmpty then [] else
+  let names := logosNames checked (rows.map (·.1)).eraseDups
+  rows.filterMap fun (g, f, θ) => (names.lookup g).bind fun g' => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ tps _ _ _ _) => if tps.length == θ.length then some (f, θ, g') else none
+    | _ => none
 
 /-- The witnesses that the certificate gives of the parameters of the quantifiers of the input,
 with the variables of the query that witness them. A source abstracts a quantifier to the
@@ -4503,7 +4529,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   funs f o := match L.nameAt f o with
     | some h => match L.φ.lookup h, R.sigs.lookup f with
       | some g, some (ks, k) =>
-      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
+      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, L.fpResult h ks (L.kindsAt R h ks k).2))
       | _, _ => none
     | none => none
   merges g kk := L.mg.any fun m => m.g == g && Inox.Lowered.mergeKeyMatch m.keyTy kk
@@ -4555,7 +4581,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   invFuns f o := match L.nameAt f o with
     | some h => match L.ri.contains h, L.φ.lookup h, R.sigs.lookup f with
       | true, some g, some (ks, k) =>
-      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
+      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, L.fpResult h ks (L.kindsAt R h ks k).2))
       | _, _, _ => none
     | none => none
   invFn c := match lookup_ctor R.ctors c with
@@ -4598,11 +4624,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rfuns f o := match L.nameAt f o with
     | some h => match L.rf.contains h, L.φ.lookup h, R.sigs.lookup f with
       | true, some g, some (ks, k) =>
-      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
+      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, L.fpResult h ks (L.kindsAt R h ks k).2))
       | _, _, _ => none
     | none => none
   held := heldSet R.funs R.ctors R.sorts
-  heldSel := nonRep R.ctors R.sorts
+  heldSel := heldIds R.funs R.ctors R.sorts
   typFns := L.typFns
   invSorts := L.invSorts
   shapes i := some (R.ctors.filterMap fun

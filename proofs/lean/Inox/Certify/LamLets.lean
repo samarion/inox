@@ -127,7 +127,7 @@ theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputR
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) {n : LamRef} {u : SmtTerm}
+      (.Env [] bs) M) [AppsValued O R r L0 M] {n : LamRef} {u : SmtTerm}
     (h : srcOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n = true) {s : LamSrc}
     (hs : letSrc? R L (dataOf r)

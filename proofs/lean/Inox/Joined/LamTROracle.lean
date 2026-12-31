@@ -756,11 +756,11 @@ values the same results: it compares their key-aware normal forms. -/
 theorem cmp_hvK {T : Ty} (hT : fkI P T) (s : Nat) : HVr O P (SR Ws P l T) n s := by
   have hc := cmpTyK_of_fk hT.1 hT.2
   intro a b a' b' _ _ ha hb r hr
-  rw [value_eq_cmpK hO hc (tr_valTy ha.1) (tr_valTy hb.1) (.inl ha.2)] at hr
+  rw [value_eq_cmpK hO hc (tr_valTy ha.1) (tr_valTy hb.1) (.inl (cfV_of_noClo ha.2))] at hr
   cases hr
   refine ⟨0, _, rfl, fun m _ => ?_⟩
   dsimp only
-  rw [value_eq_cmpK hO hc (tr_valTy_r ha.1) (tr_valTy_r hb.1) (.inl (sr_right ha)), ← tr_foK ha.1 hT.1,
+  rw [value_eq_cmpK hO hc (tr_valTy_r ha.1) (tr_valTy_r hb.1) (.inl (cfV_of_noClo (sr_right ha))), ← tr_foK ha.1 hT.1,
     ← tr_foK hb.1 hT.1]
 
 /-- At maps of first-order keys and other values, related class by class, and at sets matched in any

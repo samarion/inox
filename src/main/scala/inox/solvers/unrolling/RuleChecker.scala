@@ -23,10 +23,11 @@ class RuleCheckFailure(msg: String) extends Exception(msg)
   *  - each fresh symbol that a rule introduces, the literal of a [[Rule.Define]] or of a
   *    [[Rule.Hypothesis]], or the root blocker of a [[Rule.Root]], is introduced by one rule
   *    application only, as their arguments require;
-  *  - these symbols, with the targets of [[Rule.Enables]] rules and the elements of [[Rule.Outside]]
-  *    rules, have an order in which each comes after the symbols that the other arguments of its
-  *    rule mention (see [[checkInOrder]]), where the solver gives the symbols of its terms (see
-  *    [[constantsOf]]);
+  *  - these symbols, with the targets of [[Rule.Enables]] rules, the elements of [[Rule.Outside]]
+  *    rules, the symbols that instances make and the counterexamples of quantifiers, have an order in
+  *    which each comes after the symbols that the other arguments of its rule mention, but for those
+  *    of the blockers of calls (see [[checkInOrder]]), where the solver gives the symbols of its terms
+  *    (see [[constantsOf]]);
   *  - the facts of the rules that introduce no symbol follow, by unit propagation, from the steps
   *    of the rules before them (see [[checkChained]]), for the kinds that [[ChainCheck]] makes fail;
   *  - every check whose unsatisfiable answer the solver returns only assumes the assumptions of
@@ -57,6 +58,19 @@ trait RuleChecker { self: Templates =>
       * with the symbols that their other arguments mention (see [[checkInOrder]]). */
     private[RuleChecker] val steps = new IncrementalSeq[Step]
 
+    /** The definitions of the symbols that the instances make, and the steps of the counterexamples of
+      * quantifiers (see [[recordLocals]]). */
+    private[RuleChecker] val locals = new IncrementalSeq[Step]
+
+    /** The blockers at which a template is unfolded, such as the body of a function at a call, which the
+      * checker may read as meaning that evaluation reaches their call rather than one of their blockers
+      * (see [[checkChainedAtRefutation]]). */
+    private[RuleChecker] val starts = new IncrementalSet[Encoded]
+
+    /** What the typings that the unrolling instantiates are of, by their results: the symbols of the
+      * value and of the closures of its type. */
+    private[RuleChecker] val typeResults = new IncrementalMap[Encoded, Set[Encoded]]
+
     /** Unit propagation over the clauses of the rules that introduce symbols (see [[checkChained]]),
       * and over all the clauses that the rules built, which says more of what is missing. */
     private[RuleChecker] lazy val stepChains = new UnitChains[Encoded](e => shapeOf(e).getOrElse(Shape.Atom))
@@ -78,7 +92,7 @@ trait RuleChecker { self: Templates =>
     private[RuleChecker] val pending = new IncrementalSeq[(String, Encoded)]
 
     val incrementals: Seq[IncrementalState] =
-      Seq(built, introduced, refutable, steps, targets, plainDefs, stepChains, allChains,
+      Seq(built, introduced, refutable, steps, locals, starts, typeResults, targets, plainDefs, stepChains, allChains,
         blocks, rests, nextRest, pending)
   }
 
@@ -154,6 +168,13 @@ trait RuleChecker { self: Templates =>
     if (tracking) instantiations match {
       case (rule, gen) :: _ =>
         gen ++= clauses
+        if (checkingRules) {
+          rule match {
+            case Rule.Unfold(_, start, _, _) => starts += start
+            case _ =>
+          }
+          recordLocals(rule, contents, subst, made, clauses)
+        }
         if (loggingRules && clauses.nonEmpty) {
           if (checkingRules && contents.source.isEmpty)
             fail("A template has no source: " + clauses.map(asString).mkString(", "))
@@ -163,6 +184,14 @@ trait RuleChecker { self: Templates =>
         if (checkingRules) fail("A template is instantiated outside of a rule: " + clauses.map(asString).mkString(", "))
     }
     clauses
+  }
+
+  /** Records what `typing`, which the unrolling instantiates, is of. */
+  private[unrolling] def typed(typing: Typing): Unit = if (checkingRules) typing.instantiator match {
+    case Constraint(result, closures, _, _, _, _) if !typeResults.contains(result) =>
+      val es = typing.arg +: closures.map(_.encoded)
+      typeResults += result -> es.flatMap(constantsOf(_).getOrElse(Set.empty)).toSet
+    case _ =>
   }
 
   /** Records the open conjunction or disjunction `junction`, whose `rest` may be fresh. */
@@ -371,8 +400,8 @@ trait RuleChecker { self: Templates =>
   }
 
   /** Checks again, over all the steps of the new reading that the solver has when it refutes
-    * ([[extendedSteps]]), the facts that the steps before them don't chain, and `InOrder` of these
-    * steps. [[ChainCheck]] counts both. */
+    * ([[extendedSteps]]), the facts that the steps before them don't chain, and the order of these
+    * steps (see [[checkInOrder]]). [[ChainCheck]] counts both. */
   private def checkChainedAtRefutation(): Unit = if (shapeOf(trueT).isDefined && ChainCheck.active) {
     val (sts, joined) = extendedSteps
     val facts = pending.toSeq.filter { case (_, c) => ChainCheck.unseen(c.asInstanceOf[AnyRef]) }
@@ -380,23 +409,110 @@ trait RuleChecker { self: Templates =>
       stepChains.push()
       try {
         for ((target, blocker) <- joined) stepChains.add(mkImplies(blocker, target))
+        // what the steps of the targets mean (`OnlyChained`, see
+        // `proofs/lean/Inox/Rules/Coverage/EnablesChained.lean`): a target holds only where one of
+        // the blockers of its step does, but for a start of an instance, which may mean its call
+        for ((target, bs) <- joined.toSeq.groupMap(_._1)(_._2) if !starts(target)) {
+          stepChains.add(mkImplies(target, mkOr(bs.toSeq*)))
+        }
         for ((label, clause) <- facts) {
           val start = shapeOf(clause) match {
             case Some(Shape.Implies(premise, conclusion)) => Seq(premise -> true, conclusion -> false)
             case _ => Seq(clause -> false)
           }
           val chained = stepChains.clashes(start)
-          ChainCheck.recordAtRefutation(label, chained, clause.asInstanceOf[AnyRef], asString(clause))
+          // the later blockers of the starts of instances apart, which may mean their calls
+          val shown = shapeOf(clause) match {
+            case Some(Shape.Implies(_, target)) if label.startsWith("Enables") =>
+              label + (if (starts(target)) ", a start" else ", another target")
+            case _ => label
+          }
+          ChainCheck.recordAtRefutation(shown, chained, clause.asInstanceOf[AnyRef], asString(clause))
           if (!chained && ChainCheck.failing(label.takeWhile(_ != ' '))) {
             fail(s"The fact of a $label rule follows from no chain of the steps (Chained): " + asString(clause))
           }
         }
       } finally stepChains.pop()
     }
-    val cycles = cyclesOf(sts)
-    def show(s: Encoded): String =
-      asString(s) + sts.filter(_.symbol == s).map(st => st.kind + "<-" + st.parts.map(asString).mkString(",")).mkString("[", "; ", "]")
-    ChainCheck.recordOrder(cycles.size, cycles.headOption.map(_.map(show).mkString(" | ")))
+    val (all, cycles, left) = orderOf(sts)
+    ChainCheck.recordOrder(all.size, cycles.size, left.size, (left ++ cycles).headOption.map(showCycle(all, _)))
+    if (cycles.nonEmpty) for ((kind, part, st) <- cutConjuncts(all, cycles)) {
+      ChainCheck.recordCut(kind, asString(part) + " of " + asString(st.symbol) + " <- " + asString(st.parts.head))
+    }
+    for (cycle <- cycles) {
+      val breaks = monoBreaks(all, cycle)
+      // a block with a start of a template is one that the checker cuts (`cutLoops`)
+      val where = if (cycle.exists(starts(_))) ", with a start" else ", without a start"
+      ChainCheck.recordMono(where +: breaks.map(_._1 + where), showCycle(all, cycle))
+      // the checker cuts a block with a start instead (`cutLoops`)
+      if (breaks.nonEmpty && !cycle.exists(starts(_)) && ChainCheck.failing("Mono")) {
+        fail(s"A block of steps is not monotone in its symbols (blockMonoB), at ${breaks.head._1}: " + showCycle(all, cycle))
+      }
+    }
+  }
+
+  /** The steps of the block of symbols `cycle` that aren't monotone in them, as `blockMonoB` of
+    * `proofs/lean/Inox/Rules/Blocks.lean` checks it, each with its kind: a [[Rule.Define]] is
+    * monotone in them where its value is and its guard is antitone, an [[Rule.Enables]] step where
+    * its blocker is, but for a start of a template, which may mean its call, and steps of other
+    * kinds never are. A symbol of the block is monotone in them, and other terms where they mention
+    * none of them. */
+  private def monoBreaks(all: Seq[Step], cycle: Seq[Encoded]): Seq[(String, Step)] = {
+    val in = cycle.toSet
+    def none(e: Encoded): Boolean = !constantsOf(e).exists(_.exists(in))
+    def pos(e: Encoded): Boolean = if (in(e)) true else shapeOf(e) match {
+      case Some(Shape.Not(x)) => neg(x)
+      case Some(Shape.And(xs)) => xs.forall(pos)
+      case Some(Shape.Or(xs)) => xs.forall(pos)
+      case Some(Shape.Implies(p, q)) => neg(p) && pos(q)
+      case Some(Shape.Ite(c, t, f)) => none(c) && pos(t) && pos(f)
+      case _ => none(e)
+    }
+    def neg(e: Encoded): Boolean = if (in(e)) false else shapeOf(e) match {
+      case Some(Shape.Not(x)) => pos(x)
+      case Some(Shape.And(xs)) => xs.forall(neg)
+      case Some(Shape.Or(xs)) => xs.forall(neg)
+      case Some(Shape.Implies(p, q)) => pos(p) && neg(q)
+      case Some(Shape.Ite(c, t, f)) => none(c) && neg(t) && neg(f)
+      case _ => none(e)
+    }
+    for {
+      st <- all if in(st.symbol)
+      kind <- (st.kind, st.parts) match {
+        case ("Enables", _) if starts(st.symbol) => None
+        case ("Enables", bs) => if (bs.forall(pos)) None else Some("Enables, a blocker")
+        case ("Define" | "Local", Seq(v)) => if (pos(v)) None else Some(st.kind + ", its value")
+        case ("Define" | "Local", Seq(g, v)) =>
+          if (!neg(g)) Some(st.kind + ", its guard") else if (!pos(v)) Some(st.kind + ", its value") else None
+        case (k, _) => Some(k)
+      }
+    } yield (kind, st)
+  }
+
+  /** The conjuncts that the checker leaves out of the blockers of the targets that start a template
+    * and are in a loop (`cutLoops` in `proofs/lean/Inox/Rules/Arrange.lean`): the operands of the
+    * blocker, or of the plain definition of an operand, that mention a symbol of a loop, each with
+    * its kind ([[cutKind]]) and its step. */
+  private def cutConjuncts(all: Seq[Step], cycles: Seq[Seq[Encoded]]): Seq[(String, Encoded, Step)] = {
+    val loops = cycles.flatten.toSet
+    def operands(e: Encoded): Seq[Encoded] = shapeOf(e) match {
+      case Some(Shape.And(xs)) => xs.flatMap(operands)
+      case _ => Seq(e)
+    }
+    for {
+      st <- all if st.kind == "Enables" && starts(st.symbol) && loops(st.symbol)
+      part <- operands(st.parts.head).flatMap(x => plainDefs.get(x).map(operands).getOrElse(Seq(x)))
+      if constantsOf(part).exists(_.exists(loops))
+    } yield (cutKind(part), part, st)
+  }
+
+  /** What a conjunct left out of a blocker is: the literal `b_free` that a function differs from the
+    * lambdas, the literal `differ` of a comparison of two functions, or something else. */
+  private def cutKind(part: Encoded): String = {
+    val name = asString(part).takeWhile(c => c != '$' && c != '!')
+    if (constantsOf(part).contains(Set(part)) && (name == "b_free" || name == "differ")) name
+    else if (constantsOf(part).contains(Set(part))) s"other symbol ($name)"
+    else "other term"
   }
 
   /** The conjuncts of `e`, or `e` itself if it is no conjunction. */
@@ -404,9 +520,57 @@ trait RuleChecker { self: Templates =>
 
   /** A rule of kind `kind` that may introduce `symbol`, whose other arguments `parts` mention
     * `mentions`. For a [[Rule.Define]], `value` is its value when it has no guard; for an
-    * [[Rule.Enables]] rule, `parts` is its blocker. */
+    * [[Rule.Enables]] rule, `parts` is its blocker. The counterexample of a quantifier is chosen for
+    * all the values of `bound`, itself and the ones of the same quantifier after it. */
   private[RuleChecker] case class Step(kind: String, symbol: Encoded, parts: Seq[Encoded],
-                                       mentions: Set[Encoded], value: Option[Encoded])
+                                       mentions: Set[Encoded], value: Option[Encoded],
+                                       bound: Set[Encoded] = Set.empty)
+
+  /** Records the definitions of the symbols `made` that the instance of `contents` by `rule` makes:
+    * those that its clauses `clauses` define, each with the symbols of its values and of their guards,
+    * and its lambdas, with those of what they capture. The counterexample of a quantifier comes after
+    * the symbols that the instance at it mentions, and after the ones before it. */
+  private def recordLocals(rule: Rule, contents: TemplateContents, subst: Map[Encoded, Encoded],
+                           made: Seq[Encoded], clauses: Clauses): Unit = if (shapeOf(trueT).isDefined) {
+    // the parts of a collection are picked, and an equation of one says what it is made of
+    val picked = contents.exprVars.collect { case (v, e) if decompositionParts(v) => subst.getOrElse(e, e) }.toSet
+    val fresh = made.toSet -- picked
+    def mentions(es: Seq[Encoded]): Set[Encoded] = es.flatMap(constantsOf(_).getOrElse(Set.empty)).toSet
+
+    val defined = clauses.flatMap { clause =>
+      val (guard, body) = shapeOf(clause) match {
+        case Some(Shape.Implies(g, b)) => (Seq(g), b)
+        case _ => (Seq.empty, clause)
+      }
+      shapeOf(body) match {
+        case Some(Shape.Equals(l, r)) if fresh(l) => Some((l, guard, r))
+        case Some(Shape.Equals(l, r)) if fresh(r) => Some((r, guard, l))
+        case _ => None
+      }
+    }
+    for ((symbol, guard, value) <- defined) {
+      locals += Step("Local", symbol, guard :+ value, mentions(guard :+ value), None)
+    }
+
+    val lambdas = contents.lambdas.filter(l => subst.get(l.ids._2).exists(fresh))
+    if (lambdas.nonEmpty) {
+      val substituter = mkSubstituter(subst)
+      for (l <- lambdas) {
+        val captured = l.closures.map(c => substituter(c._2))
+        locals += Step("Lambda", subst(l.ids._2), captured, mentions(captured), None)
+      }
+    }
+
+    rule match {
+      case Rule.Instance(_, InstanceOf.Counterexample(skolems, _)) =>
+        // the first symbol that the instance makes is its literal
+        val values = defined.collect { case (symbol, _, value) if made.headOption.contains(symbol) => value }
+        for ((skolem, i) <- skolems.zipWithIndex) {
+          locals += Step("Counterexample", skolem, values, mentions(values), None, skolems.drop(i).toSet)
+        }
+      case _ =>
+    }
+  }
 
   private def recordStep(rule: Rule): Unit = {
     def step(kind: String, symbol: Encoded, parts: Seq[Encoded], value: Option[Encoded] = None): Unit = {
@@ -434,7 +598,7 @@ trait RuleChecker { self: Templates =>
     * target is a conjunct. The later ones are facts. */
   private def currentSteps: Seq[Step] = {
     val all = steps.toSeq.filter(_.kind != "Typed")
-    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v)) => s -> v }.toMap
+    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v), _) => s -> v }.toMap
     val introducing = all.filter(st => st.kind != "Enables" && st.kind != "Outside").map(_.symbol).toSet
     val seen = scala.collection.mutable.Set.empty[Encoded]
     all.filter { st =>
@@ -448,21 +612,64 @@ trait RuleChecker { self: Templates =>
     }
   }
 
-  /** Checks `InOrder` (see `proofs/lean/Inox/Rules/Coverage/Introduced.lean`): that the symbols of
-    * the steps have an order in which each comes after the symbols of the steps that the other
-    * arguments of its step mention, that is, that the steps have no cycle. */
+  /** Checks that the symbols of the steps have an order in which each comes after the symbols of the
+    * steps that the other arguments of its step mention: `InOrder` of
+    * `proofs/lean/Inox/Rules/Coverage/Introduced.lean`, or, where the steps depend on each other,
+    * `LoopsCut` of `proofs/lean/Inox/Rules/Coverage/Loops.lean`, which leaves out what the blockers
+    * mention of the targets at which a template is unfolded. Such a target means that its call
+    * evaluates, whatever its blockers are. A lambda whose body is unfolded may so be equal to a
+    * function because the function has to differ from the other lambdas.
+    *
+    * The steps are those of the rules, of the symbols that the instances make, and of the
+    * counterexamples of quantifiers. */
   def checkInOrder(): Unit = if (checkingRules) {
-    val sts = currentSteps
-    val bySymbol: Map[Encoded, Step] = sts.map(st => st.symbol -> st).toMap
-    val cycles = cyclesOf(sts)
-    if (cycles.nonEmpty) {
-      def show(s: Encoded): String = {
-        val st = bySymbol(s)
-        s"${st.kind} ${asString(s)} <- " + st.parts.map(asString).mkString(", ")
-      }
-      fail(s"The fresh symbols have no order (InOrder): ${cycles.size} cycle(s), the first of " +
-        s"${cycles.head.size} step(s): " + cycles.head.map(show).mkString("; "))
+    val (all, _, left) = orderOf(currentSteps)
+    if (left.nonEmpty) {
+      fail(s"The fresh symbols have no order (LoopsCut): ${left.size} cycle(s), the first of " +
+        s"${left.head.size} step(s): " + showCycle(all, left.head))
     }
+  }
+
+  /** The steps `sts` of the rules with those of the instances (see [[recordLocals]]), their cycles,
+    * and those that remain without what the blockers of the targets that start a template mention. */
+  private def orderOf(sts: Seq[Step]): (Seq[Step], Seq[Seq[Encoded]], Seq[Seq[Encoded]]) = {
+    val byRules = sts.map(_.symbol).toSet
+    // the shapes of the terms say which symbols the instances define
+    val all = if (shapeOf(trueT).isEmpty) sts
+      else inlined(sts ++ locals.toSeq.filterNot(st => byRules(st.symbol)))
+    val cycles = cyclesOf(all)
+    val left = if (cycles.isEmpty) cycles else cyclesOf(all.map { st =>
+      if (st.kind == "Enables" && starts(st.symbol)) st.copy(mentions = Set.empty) else st
+    })
+    (all, cycles, left)
+  }
+
+  private def showCycle(sts: Seq[Step], cycle: Seq[Encoded]): String =
+    cycle.flatMap(s => sts.filter(_.symbol == s)).map { st =>
+      s"${st.kind} ${asString(st.symbol)} <- " + st.parts.map(asString).mkString(", ")
+    }.mkString("; ")
+
+  /** The steps `sts`, where the instance at each counterexample is read with the definitions of the
+    * symbols that it mentions in place, as the checker reads it (`closeAll` and `closeDefs` in
+    * `proofs/lean/Inox/Terms.lean`): those of its own body mention the counterexample. A typing
+    * means that its value has its type, whatever the unrolling defines it as. */
+  private def inlined(sts: Seq[Step]): Seq[Step] = {
+    val definitions = sts.filter(st => st.kind == "Define" || st.kind == "Local" || st.kind == "Lambda")
+      .groupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).toSet).toMap
+    sts.map { st => if (st.kind != "Counterexample") st else {
+      val seen = scala.collection.mutable.HashSet.empty[Encoded]
+      val work = scala.collection.mutable.Stack.from(st.mentions)
+      var mentions: Set[Encoded] = Set.empty
+      while (work.nonEmpty) {
+        val s = work.pop()
+        if (seen.add(s)) typeResults.get(s).orElse(definitions.get(s)) match {
+          case Some(ms) => work.pushAll(ms)
+          case None => mentions += s
+        }
+      }
+      // the counterexamples of the same quantifier that come after this one are bound in its instance
+      st.copy(mentions = mentions -- st.bound)
+    }}
   }
 
   /** The cycles of the steps `sts`, where each depends on the symbols of the steps that the other

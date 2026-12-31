@@ -2,8 +2,10 @@
 module
 
 public import Inox.Closures
+public import Inox.Joined.LeftOut
 public import Inox.Joined.StepIn
 public import Inox.Lowered.Kinds
+public import Inox.Steps.Apply
 
 @[expose] public section
 
@@ -18,7 +20,7 @@ expand the variable, drop the let, and then rewrite what the result has instead.
 
 namespace Inox.Joined
 
-open Inox.Semantics Inox.Lowered Inox.Simplified
+open Inox.Semantics Inox.Lowered Inox.Simplified Inox.Steps.Apply
 
 /-- The operands of an expression with their positions, and the expression with others in their places. -/
 def kidsAt (e : Expr) : List (List Nat × Expr) × (List Expr → Expr) :=
@@ -79,13 +81,37 @@ def runSteps (step : Expr → Step → Option Expr) : List Step → Expr → Opt
 /-- `e` after the step `s` of a let, as the steps that expand its variable, drop it, and rewrite what is
 left to the result, if each of them holds by `step`. -/
 def letStep (step : Expr → Step → Option Expr) (e : Expr) (s : Step) : Option Expr :=
-  match Inox.Closures.subAt s.pos e with
+  match termAt 1000 s.pos e with
   | some (.Let x v b) =>
     (runSteps step ((usesAt x 1000 (s.pos ++ [2]) b).map fun p => ⟨"expand", p, v⟩) e).bind fun e1 =>
-      match Inox.Closures.subAt s.pos e1 with
+      match termAt 1000 s.pos e1 with
       | some (.Let _ _ b1) =>
         runSteps step (⟨s.rule, s.pos, b1⟩ :: (diffsAt 1000 s.pos b1 s.result).map fun (p, t) => ⟨s.rule, p, t⟩) e1
       | _ => none
+  | _ => none
+
+/-- `e` with the values of the lets at the position `p`, at most `n`, in the places of their variables, if
+the steps that expand these and drop the lets hold by `step`. -/
+def dropLets (step : Expr → Step → Option Expr) (p : List Nat) : Nat → Expr → Option Expr
+  | 0, e => some e
+  | n + 1, e => match termAt 1000 p e with
+    | some (.Let x v b) =>
+      (runSteps step ((usesAt x 1000 (p ++ [2]) b).map fun q => ⟨"expand", q, v⟩) e).bind fun e1 =>
+        match termAt 1000 p e1 with
+        | some (.Let _ _ b1) => (step e1 ⟨"logic", p, b1⟩).bind (dropLets step p n)
+        | _ => none
+    | _ => none
+
+/-- `e` after the step `s` that evaluates a call, as the steps that unfold it, put the arguments in the
+places of the parameters, and rewrite what this gives to the result, if each of them holds by `step`. -/
+def callStep (fns : List FunDef) (step : Expr → Step → Option Expr) (e : Expr) (s : Step) : Option Expr :=
+  match termAt 1000 s.pos e with
+  | some (.FunctionInvocation f _ args) =>
+    match lookup_fun fns f with
+    | .Ok (.FunDef _ _ ids _ _ body) =>
+      ((step e ⟨"unfold", s.pos, letArgs ids args body⟩).bind (dropLets step s.pos ids.length)).bind
+        fun e1 => step e1 s
+    | _ => none
   | _ => none
 
 /-- What relates an expression to each step of it relates it to several, where it is reflexive and transitive. -/
@@ -107,6 +133,32 @@ theorem letStep_rel {Q : Expr → Expr → Prop} (hr : ∀ e, Q e e) (ht : ∀ {
     split at h2
     · exact ht (runSteps_rel hr ht hs _ _ _ h1) (runSteps_rel hr ht hs _ _ _ h2)
     · cases h2
+  · cases h
+
+theorem dropLets_rel {Q : Expr → Expr → Prop} (hr : ∀ e, Q e e) (ht : ∀ {a b c}, Q a b → Q b c → Q a c)
+    {step : Expr → Step → Option Expr} (hs : ∀ e s e', step e s = some e' → Q e e') {p : List Nat} :
+    ∀ {n : Nat} {e e' : Expr}, dropLets step p n e = some e' → Q e e'
+  | 0, e, e', h => by simp only [dropLets, Option.some.injEq] at h; exact h ▸ hr e
+  | n + 1, e, e', h => by
+    unfold dropLets at h
+    split at h
+    · obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+      split at h2
+      · obtain ⟨e2, h2, h3⟩ := Option.bind_eq_some_iff.mp h2
+        exact ht (runSteps_rel hr ht hs _ _ _ h1) (ht (hs _ _ _ h2) (dropLets_rel hr ht hs h3))
+      · cases h2
+    · cases h
+
+theorem callStep_rel {Q : Expr → Expr → Prop} (hr : ∀ e, Q e e) (ht : ∀ {a b c}, Q a b → Q b c → Q a c)
+    {fns : List FunDef} {step : Expr → Step → Option Expr} (hs : ∀ e s e', step e s = some e' → Q e e')
+    {e e' : Expr} {s : Step} (h : callStep fns step e s = some e') : Q e e' := by
+  unfold callStep at h
+  split at h
+  · split at h
+    · obtain ⟨e2, h2, h3⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h2
+      exact ht (hs _ _ _ h1) (ht (dropLets_rel hr ht hs h2) (hs _ _ _ h3))
+    · cases h
   · cases h
 
 end Inox.Joined

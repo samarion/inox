@@ -1234,7 +1234,7 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) {l : LiftLam}
+      (.Env [] bs) M) [AppsValued O R r L0 M] {l : LiftLam}
     (h : liftOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) l = true)
     (hf : liftFailOkB all R r L l = true) :
@@ -1391,7 +1391,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     ∀ q ∈ lamCodeFailsOf all R r L0,
       q.FailsIn (CodeArgs O R L0 all) G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   intro q hq
@@ -1429,12 +1429,14 @@ def scriptTerms (r : TermSteps) : List SmtTerm :=
   distinctSubterms ((extend r.base r.fresh ++ r.facts).map __eo_to_smt)
 
 /-- The failures of the applications by `ps` in the script `r` to a constant that nothing defines, neither a
-step nor the base clauses: the model may choose it as an argument where the function value isn't of a type
+step nor the base clauses but one that says that it is itself, as for one that a step types: the model may choose it as an argument where the function value isn't of a type
 (`Inox.Certify.witsOf`), so that the clauses say where the application fails also if the script doesn't, as
 for functions that are total. -/
 def choiceFails (r : TermSteps) (ps : List (Sig × Sig)) : List SmtTerm :=
   let steps := addClauseNames {} (r.fresh.map (·.const))
-  let base := addClauseNames {} r.base
+  let base := addClauseNames {} (r.base.filter fun t => match __eo_to_smt t with
+    | .eq a b => !smtBEq.beq a b
+    | _ => true)
   let free : SmtTerm → Bool
     | .UConst _ .Bool => false
     | .UConst n _ => !steps.contains n && !base.contains n
@@ -1457,11 +1459,23 @@ def freeFailBodies (R : InputRead) (r : TermSteps) (L : Link) : List (Sig × Exp
 failures for the applications of codes (`failPairsOf`), none for the functions that always have one
 (`totalFns`), and the failure of the body at the arguments for the functions that have a body, by an
 equation of the query or by the link (`freeFailBodies`). -/
-@[macro_inline] def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
+def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
     Id → List SmtTerm → Option SmtTerm :=
   failKWP (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
       (totalCall (totalFns (sigsR r) R L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
+
+/-- `codeFailCall`, with the bodies of the functions read once: a partial application of `codeFailCall`
+reads them at each of its calls. -/
+def codeFailCallT (R : InputRead) (r : TermSteps) (L : Link) : Thunk (Id → List SmtTerm → Option SmtTerm) :=
+  let D := dataOf r
+  let S := sigsR r
+  let B := failBodies r ++ freeFailBodies R r L
+  .pure (failKWP D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S R L) fun _ _ => none)) B
+    (B.length + 1))
+
+theorem codeFailCallT_get (R : InputRead) (r : TermSteps) (L : Link) :
+    (codeFailCallT R r L).get = codeFailCall R r L := rfl
 
 /-- The applications of codes that the script `r` says the failures of, or that are of `choiceFails`, and those of the codes `zs`
 to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
@@ -1587,7 +1601,7 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
+        (codeFailCallT R r L).get (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
         (scriptTerms r ++ choiceFails r ps) ++
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
@@ -1599,7 +1613,7 @@ theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : Ter
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
     codeFailClauses { R with interps := is } r L V J run = codeFailClauses R r L V J run := by
-  simp only [codeFailClauses, lamCodeFailsOf_interps, codeFailCall_interps]
+  simp only [codeFailClauses, codeFailCallT_get, lamCodeFailsOf_interps, codeFailCall_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}

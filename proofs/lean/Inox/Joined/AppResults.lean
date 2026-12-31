@@ -11,6 +11,7 @@ public import Inox.Joined.DeepRefs
 public import Inox.Joined.DiffInput
 public import Inox.Joined.PostTyped
 public import Inox.Joined.TotalPred
+public import Inox.Rules.NormSound
 public import Inox.TypedTerms.CollWitness
 public import Inox.TypedTerms.OpenArgs
 public import Inox.TypedTerms.Refuted
@@ -1487,8 +1488,8 @@ theorem appFails_hold [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.
 
 /-- Where the call of a function of the input has a value, at values bound to the names `ids`, the call
 of the function `g` of the query that it is lowered to has the lowering of this value at the lowerings
-of the arguments. -/
-theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+of the arguments, and the value is of the kind of the call. -/
+theorem def_call_has [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {f g : Id} {ks : List LK} {k : LK}
     {o : Option (List Ty)} (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
@@ -1499,7 +1500,7 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
       (linkCT O (linkCd O R.program) R L)) {n : Int} {a : Value}
     (ha : eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ (ids.map .Variable)) =
       .Ok a) :
-    ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
+    Has (L.sig R).kinds (CodeTy O R L) k a ∧ ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a q
         (linkCT O (linkCd O R.program) R L) := by
   obtain ⟨bs', hbs'⟩ := bind_all_ok' (ids := ids) (vs := ws) hlen
@@ -1525,7 +1526,7 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
     obtain ⟨v1, w1, h1, h2, h3, h4⟩ := lookup_kinds hbs hbs' hvs hvks x k' hk1
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
-  obtain ⟨-, q, hq, m, hm⟩ := hL.truth.value [] Γ _ _ k hlow 0 _ _ hEnv (tyOk_nil _ _) n a
+  obtain ⟨hh, q, hq, m, hm⟩ := hL.truth.value [] Γ _ _ k hlow 0 _ _ hEnv (tyOk_nil _ _) n a
     (Inox.Complete.feval_of_eval hO hRsp hTW ha)
   have hq' := hm m le_rfl
   rw [fevalA] at hq'
@@ -1534,7 +1535,27 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
       simpa [env_vars] using h)
   simp only [hl] at hq'
   rw [hc.1] at hq
-  exact ⟨m, q, hq', hq⟩
+  rw [hc.2] at hh
+  exact ⟨hh, m, q, hq', hq⟩
+
+/-- Where the call of a function of the input has a value, at values bound to the names `ids`, the call
+of the function `g` of the query that it is lowered to has the lowering of this value at the lowerings
+of the arguments (`def_call_has`). -/
+theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hL : LinkTruth O R r L G) {f g : Id} {ks : List LK} {k : LK}
+    {o : Option (List Ty)} (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
+    (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
+    (hidl : ids.length = ks.length) {vs ws : List Value} {bs : List Binding}
+    (hbs : bind_all ids vs = .Ok bs) (hlen : ids.length = ws.length)
+    (hvs : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs))
+    (hvks : VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
+      (linkCT O (linkCd O R.program) R L)) {n : Int} {a : Value}
+    (ha : eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ (ids.map .Variable)) =
+      .Ok a) :
+    ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a q
+        (linkCT O (linkCd O R.program) R L) :=
+  (def_call_has hO hRsp hTW hL hf hθ hnd hidl hbs hlen hvs hvks ha).2
 
 /-- Where the contract of a function holds and the arguments are of the types of the parameters, its
 call has a value in the input, of the type of the result, under total functions. -/
@@ -1874,10 +1895,48 @@ def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
     if ((ctxOver vs (fvT c.T)).isNone || !tyEq 100 (erase c.T) c.T) && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
+/-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, whose arguments have
+other such constants, with the definitions of these in their places. -/
+def nestedConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let ds := defs.filter fun d => (match d.1 with
+    | .UConst _ .Int => true
+    | _ => false) && (match smtHead d.2 with
+    | .UConst _ _ => true
+    | _ => false)
+  let σ := Inox.Rules.bindsOf ds
+  ds.filterMap fun d => let t := Inox.Rules.normT σ 8 d.2; if t = d.2 then none else some (d.1, t)
+
+theorem nestedConsts_ok {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (h : DefsOk M defs) :
+    DefsOk M (nestedConsts defs) := by
+  intro p hp
+  unfold nestedConsts at hp
+  extract_lets ds σ at hp
+  obtain ⟨d, hd, hp⟩ := List.mem_filterMap.mp hp
+  dsimp only at hp
+  split at hp
+  · cases hp
+  cases hp
+  have hds : ∀ d ∈ ds, __smtx_model_eval M d.1 = __smtx_model_eval M d.2 := fun d hd => h d (List.mem_filter.mp hd).1
+  refine (hds d hd).trans (Inox.Rules.eval_normT (fun e he => ?_) 8 d.2).symm
+  obtain ⟨d', hd', he⟩ := List.mem_filterMap.mp he
+  split at he
+  · next s T hs =>
+    split at he
+    · next hc =>
+      cases he
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      refine ⟨⟨hc.1.1.1, hc.1.2⟩, ?_⟩
+      have := hds d' hd'
+      rw [hs, __smtx_model_eval] at this
+      exact this
+    · cases he
+  · cases he
+
 /-- The terms `rs`, and those that the definitions `defs` of the script say equal to them, such as the
-constant that an instance names a lambda with. -/
+constant that an instance names a lambda with, also with the definitions of the constants in these in place (`nestedConsts`). -/
 def aliasRefs (defs : List (SmtTerm × SmtTerm)) (rs : List TRef) : List TRef :=
   let front := rs.map fun t => (([] : List SmtTerm), t)
+  let defs := defs ++ nestedConsts defs
   (close (aliasSteps defs) defs.length front front).filterMap fun (G, t) =>
     if G.isEmpty then some t else none
 
@@ -1885,6 +1944,7 @@ def aliasRefs (defs : List (SmtTerm × SmtTerm)) (rs : List TRef) : List TRef :=
 theorem aliasRefs_hold [FunTyping] {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
     {CT : DCodes} {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (hd : DefsOk M defs) {rs : List TRef}
     (h : RefsHold D O P K C CT M rs) : RefsHold D O P K C CT M (aliasRefs defs rs) := by
+  have hd : DefsOk M (defs ++ nestedConsts defs) := List.forall_mem_append.mpr ⟨hd, nestedConsts_ok hd⟩
   intro t ht
   obtain ⟨⟨G, t'⟩, hm, ht⟩ := List.mem_filterMap.mp ht
   simp only [Option.ite_none_right_eq_some, Option.some.injEq, List.isEmpty_iff] at ht

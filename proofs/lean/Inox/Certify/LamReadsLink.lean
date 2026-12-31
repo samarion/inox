@@ -91,7 +91,7 @@ def lamReadsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
           repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           fnFreeT u && adtsCmpT P u && eqTyCheck (dataOf r) (sigOf q.eq).ret &&
           (readNamed P rs named).any (SameBody.sameBody ids b) && rs.all (fun r => rs.all fun r' => !occurs_free r.1.1 (readTerm P r'.1.2.2 r'.2 r'.1.2.1)) &&
-          heldE (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) named &&
+          heldE (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) named &&
           lamLowersB (L.sig R) Γ' named e k then
         some { code := q
                zs := rds.map fun rd => (rd.z, kindLowTy (quotData (dataOf r) L) rd.k)
@@ -491,8 +491,7 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
   -- and on the graph that the constraints are read with
   have hu4 : feval (linkSrc (cmpSorts R.program) O R F) O R.program m2 (.Env [] (bl ++ append_env bs1
       (sort_bindings (trim_vars (.Lambda ps b) [] vs)))) named = .Ok u2 := by
-    simp only [heldOk, Bool.and_eq_true] at hh
-    exact held_graph hh.1 hh.2 (fun _ _ => rfl) (fun f hf => H.held.1 f hf)
+    exact held_graph hh heldIds_ctors (fun _ _ => rfl) (fun f hf => H.held.1 f hf)
       (fun s hs => ⟨rfl, H.held.2 s hs⟩) hheld hu3
   -- whose lowering has the lowering of it
   obtain ⟨hk1, -⟩ := List.nodup_append.mp hnq

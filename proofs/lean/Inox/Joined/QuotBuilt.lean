@@ -265,8 +265,8 @@ theorem LinkLowers.expr [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C
   have hS := H.first
   obtain ⟨h0, v', h1, B', -, h2⟩ := lowers_eval hO hTW H.funs H.ctors H.none hsrc
     hAp.ok
-    (fun f _ _ h => by rw [hS.unints] at h; cases h)
-    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (H.unint.uns hS)
+    H.unint.unsT
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨H.lam,
       fun t k h => (by rw [hS.valKinds] at h; cases h),
@@ -276,10 +276,7 @@ theorem LinkLowers.expr [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C
     ⟨H.merges, H.constOk,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun _ _ => ⟨hAp.stuck,
-      fun f _ _ h => (by rw [hS.unints] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    (H.unint.partialOk hS hAp)
     n.toNat h B env env' hE hT n (Int.self_le_toNat n) v hv
   exact ⟨h0, v', max n B', h1, fun m hm => h2 m hm⟩
 

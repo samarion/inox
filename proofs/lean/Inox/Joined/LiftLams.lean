@@ -321,4 +321,53 @@ def atInstances (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) : 
     (c, ds.map fun (x, a) => (x, Inox.TypeSubst.esubst σ a), Inox.TypeSubst.psubst σ ps,
       Inox.TypeSubst.esubst σ b, xs.map fun (x, T) => (x, erase (Inox.TypeSubst.dsubst σ T)))
 
+/-- `instTypes`, where `T` has the names of the functions of the equations with the functions that their
+bodies call. -/
+def instTypesT (T : List (Id × List Id)) (R : InputRead) (L : Link) (ls : List Lifted) :
+    Nat → Id → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, c =>
+    let outer (c : Id) : List (Id × Ty) := match ls.lookup c with
+      | some (_, ps, b, _) =>
+        match ls.find? fun (c', ds', _, b', _) => c' != c && (lamsIn 1000 (letsE ds' b')).any
+            fun (ps0, b0) => Inox.Lowered.paramsEq 1000 ps0 ps && Inox.Lowered.exprEq 1000 b0 b with
+        | some (c', _) => instTypesT T R L ls n c'
+        | none => []
+      | none => []
+    match T.find? fun q => q.2.contains c with
+    | some q => match L.φ.find? (·.2 == q.1) with
+      | some (f, _) => match lookup_fun R.funs (L.fn f) with
+        | .Ok (.FunDef _ tps _ _ _ _) => tps.zip ((L.θs.lookup f).getD [])
+        | _ => outer c
+      | none => outer c
+    | none => outer c
+
+theorem instTypesT_eq (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) :
+    instTypesT (r.equations.map fun e => ((sigOf e).name, calleesIn 1000 (Inox.Bridge.bodyOf e))) R L ls =
+      instTypes R r L ls := by
+  funext n
+  induction n with
+  | zero => funext c; simp only [instTypesT, instTypes]
+  | succ n ih =>
+    funext c
+    simp only [instTypesT, instTypes, ih, List.find?_map, Function.comp_def]
+    cases r.equations.find? fun e => (calleesIn 1000 (Inox.Bridge.bodyOf e)).contains c <;> rfl
+
+/-- `atInstances`, which reads the equations of the query once for all lambdas. -/
+def atInstancesOnce (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) : List Lifted :=
+  if ls.isEmpty then [] else
+  let T := r.equations.map fun e => ((sigOf e).name, calleesIn 1000 (Inox.Bridge.bodyOf e))
+  ls.map fun (c, ds, ps, b, xs) =>
+    let Θ := instTypesT T R L ls 100 c
+    if Θ.isEmpty then (c, ds, ps, b, xs) else
+    let σ := Inox.TypeSubst.instS Θ
+    (c, ds.map fun (x, a) => (x, Inox.TypeSubst.esubst σ a), Inox.TypeSubst.psubst σ ps,
+      Inox.TypeSubst.esubst σ b, xs.map fun (x, T) => (x, erase (Inox.TypeSubst.dsubst σ T)))
+
+@[csimp] theorem atInstances_eq_once : @atInstances = @atInstancesOnce := by
+  funext R r L ls
+  cases ls with
+  | nil => rfl
+  | cons l ls => simp only [atInstances, atInstancesOnce, instTypesT_eq, List.isEmpty_cons, Bool.false_eq_true, ite_false]
+
 end Inox.Joined

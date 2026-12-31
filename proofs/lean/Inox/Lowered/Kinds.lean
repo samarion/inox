@@ -1411,7 +1411,7 @@ structure LSig where
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
   /-- the fields that held expressions may select: none of the representations of quotients
-  (`Inox.Joined.nonRep`) -/
+  (`Inox.Joined.heldIds`) -/
   heldSel : Id → Bool := fun _ => true
   /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
   the same value on the graph as in the semantics only where it is held -/

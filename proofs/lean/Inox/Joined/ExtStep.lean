@@ -98,7 +98,7 @@ theorem ext_refl (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE : I
     simp only [erase, Ty.FunctionType.injEq] at hT
     simp only [Ty.FunctionType.sizeOf_spec] at hn
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure hv
-    rw [ext_equal_closure hO hE (hEC P _ _), tcv_params hO.toSoundRest hv]
+    rw [ext_equal_closure hO hE (hEC.out P _ _), tcv_params hO.toSoundRest hv]
     intro xs hx
     have hx' : TCWL O P Ts xs := by
       have := open_tcwl hO hTW hA.1 (openAns_of (qa := O.answer) ⟨hTW.respecting, hTW.detC⟩ hx)

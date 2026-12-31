@@ -132,11 +132,15 @@ def Link.withFunInsts (R : InputRead) (L : Link) : Link :=
   let eqvs := (quotTab R L).filterMap fun (c, θ, _) => match sort_equality R.program c with
     | some f => if θ.isEmpty || (L.θs.lookup f).isSome then none else some (f, θ)
     | none => none
+  -- the typings of the variables call the invariants of the sorts, which no constraint may call either
+  let invs := (quotTab R L).filterMap fun (c, θ, _) => match (ctorSort R.program c).map (lookup_sort R.sorts) with
+    | some (.Ok (.Sort _ _ (some i) _)) => if θ.isEmpty || (L.θs.lookup i).isSome then none else some (i, θ)
+    | _ => none
   let fs := L.φ.filterMap fun (f, _) => if (L.θs.lookup f).isSome then none else
     match lookup_fun R.funs (L.fn f) with
     | .Ok (.FunDef _ [] _ _ _ _) => some (L.fn f)
     | _ => none
-  { L with θs := calledInsts R fs (R.funs.length + 1) (L.θs ++ eqvs) }
+  { L with θs := calledInsts R fs (R.funs.length + 1) (L.θs ++ eqvs ++ invs) }
 
 /-- `Link.withFunInsts`, without the instances of the functions that the query doesn't have, which
 `Link.withCalls` may add under names of their own. -/
@@ -176,11 +180,13 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let tab := quotTab R L
   let quot := tab.filter fun (c, _) => (sort_equality P c).isSome
   let L := L.withFunInsts R
+  -- a query that neither compares nor builds the values of an instance has no class function of it
   let abs := quot.map fun (c, θ, _) =>
     match (L.ctorAt R c θ).bind (findCtor D) with
     | some (d, _, _) => match ((freeSigs r).filter fun s =>
         !(L.φ.any (·.2 == s.name)) && tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
-      | [s] => some (c, θ, s.name)
+      | [s] => some (some (c, θ, s.name))
+      | [] => some none
       | _ => none
     | none => none
   if abs.any (·.isNone) then none else
@@ -201,7 +207,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     | _, _ => none
   let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
   let fields := sels.map (·.2)
-  let abs := abs.filterMap id
+  let abs := abs.filterMap Option.join
   -- the functions that read representations of their arguments
   let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && 
     (r.equations.all fun e => (sigOf e).name != g || !(sigOf e).prop && e.refs.isEmpty) &&

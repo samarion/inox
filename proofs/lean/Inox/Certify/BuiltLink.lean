@@ -228,13 +228,15 @@ def builtAt (g : Id) : Option BuiltSig :=
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && pts.all (Inox.Lowered.boundTy Θ) && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             Inox.Lowered.boundTy Θ ret && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
-            (readNamed P rs named).any (SameBody.sameBody xs body) && readsApart rs &&
+            (readNamed P rs named).any (fun b => SameBody.sameBody xs body b &&
+              (exprBeq b body || exprBeq b (SameBody.norm 1000 xs body))) && readsApart rs &&
             exprsApart (rds.map (·.arg)) &&
             rds.all (fun rd => (callIds rd.arg).all fun g' => (readB P g').isNone && !isRepB P g') &&
             (callIds named).all (fun g' => (readB P g').isNone && !isRepB P g') &&
             lowersCheck ((L.sig R).at Θ) 1000 Γ named e' k &&
             dataCheck D && qArgF D (foDatas D) s.ret &&
-            (infer D (sigsR r) (zts ++ s.params) e').any (fun K => tysEqB [K.ty] [s.ret]) then
+            (infer D (sigsR r) (zts ++ s.params) e').any (fun K => tysEqB [K.ty] [s.ret]) &&
+            R.instsReached.any (fun q => q.1 == f && tysBeq q.2 θ) then
           some { f := g, zs := zts, reads := rds.map fun rd => (⟨rd.i, rd.path, rd.low⟩, rd.q), body := e' }
         else none
       | none => none
@@ -703,8 +705,8 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   next hc =>
   cases h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10, c10'⟩, c11⟩, c12⟩, c13⟩,
-    c14⟩, c15⟩, c17⟩, c18⟩, c19⟩, c20⟩, c21⟩, c21'⟩, c22⟩, c23⟩, c24⟩, c25⟩, c26⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10, c10'⟩, c11⟩, c12⟩, c13⟩,
+    c14⟩, c15⟩, c17⟩, c18⟩, c19⟩, c20⟩, c21⟩, c21'⟩, c22⟩, c23⟩, c24⟩, c25⟩, c26⟩, c27⟩ := hc
   subst c1
   intro s hs hsn vs' n v hvs hcall
   have hsm := List.mem_of_find?_eq_some hs0
@@ -832,7 +834,12 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       (stored_of_hass (E := (typedInsts R L es).contains) (fun _ h => h) c10 c10' hv)
   -- the body with variables for the reads
   let B : Built := { fn := L.fn h0, targs := tps1, tenv, reads := rds.map fun rd => (rd.z, rd.arg, rd.g), body := named }
-  obtain ⟨body1, hnamed, hsame⟩ := (by simpa only [Option.any_eq_true] using c19)
+  obtain ⟨body1, hnamed, hsame, hbody1⟩ :
+      ∃ b, readNamed R.program (rds.map fun rd => ((rd.z, rd.arg, rd.g), rd.tps)) named = some b ∧
+        SameBody.sameBody xs body b = true ∧ (b = body ∨ b = SameBody.norm 1000 xs body) := by
+    obtain ⟨b, h1, h2⟩ := (by simpa only [Option.any_eq_true] using c19)
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at h2
+    exact ⟨b, h1, h2.1, h2.2.imp (exprBeq_eq _ _) (exprBeq_eq _ _)⟩
   have hap : ∀ r1 ∈ rds.map (fun rd => ((rd.z, rd.arg, rd.g), rd.tps)),
       ∀ r2 ∈ rds.map (fun rd => ((rd.z, rd.arg, rd.g), rd.tps)), occurs_free r1.1.1 r2.1.2.1 = false := by
     simp only [readsApart, List.all_eq_true, Bool.not_eq_true'] at c20
@@ -852,7 +859,14 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     by simp [B], hnamed, hsame, c20, by simpa [Function.comp_def] using exprsApart_nodup c21, hpl, fun g' hg' => by
       have := List.all_eq_true.mp c22 g' hg'
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Inox.Quotient.readB_eq, Bool.not_eq_true'] at this
-      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩⟩
+      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩, hbody1, by
+      obtain ⟨q, hq, e⟩ := List.any_eq_true.mp c27
+      simp only [Bool.and_eq_true, beq_iff_eq] at e
+      obtain ⟨e1, e2⟩ := e
+      have e2 := tysBeq_eq _ _ e2
+      show (L.fn h0, O.resolve_all tenv tps1) ∈ R.instsReached
+      rw [hr1, ← e1, ← e2]
+      exact hq⟩
   have hmsl := m1.length_eq
   obtain ⟨bl, hbl⟩ := Inox.Bridge.bind_all_ok (ids := B.reads.map (·.1) ++ xs) (vs := ms.map (·.1) ++ vs)
     (by simp [B, hmsl, c6, hlv.2])
@@ -978,8 +992,8 @@ theorem quotBuilts_reads : ∀ b ∈ quotBuilts R r L Q es, ∀ rd ∈ b.reads, 
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
   obtain ⟨rd', h1, rfl⟩ := List.mem_map.mp hrd
   obtain ⟨hq, -⟩ := builtReads_spec (by
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, c6⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
-      -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hc
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, c6⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
+      -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hc
     exact c6) h1
   obtain ⟨sel, e, -, he, h2, -⟩ := readClass_spec hq
   exact List.mem_filterMap.mpr ⟨e, he, h2⟩

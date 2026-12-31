@@ -141,34 +141,98 @@ def outsideOf (sts : List Step) (names : List native_String) (b : Term) : Term :
   | [] => .Boolean true
   | t :: ts => ts.foldl (fun b a => Extend.mkAnd a b) t
 
+/-- The blocks of `sts` with several steps, which depend on each other. -/
+def loopsOf (sts : List Step) : List (List Step) := (blocksOf sts).filter (·.length > 1)
+
+/-- The targets of the loops of `sts` that are of `calls`. -/
+def loopTargets (calls : Term → Bool) (sts : List Step) : List Term :=
+  (loopsOf sts).flatMap fun b => b.filterMap fun st => match st with
+    | .enables c _ => if calls c then some c else none
+    | _ => none
+
+/-- The conjuncts of `b`, each through its plain definition in `sts`, as `outsideOf` reads them. -/
+def partsOf (sts : List Step) (b : Term) : List Term :=
+  (andParts 100 b).flatMap fun t => match sts.findSome? fun st => match st with
+      | .define c rhs => if c == t then some rhs else none
+      | _ => none with
+    | some rhs => andParts 100 rhs
+    | none => [t]
+
+/-- Whether `t` mentions a constant of `names`. -/
+def mentionsAny (names : List native_String) (t : Term) : Bool :=
+  names.any (addClauseNames {} [t]).contains
+
+/-- The conjuncts that `outsideOf sts names` leaves out of `b`. -/
+def droppedOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
+  (partsOf sts b).filter (mentionsAny names)
+
+/-- The conjuncts that `outsideOf sts names` keeps of `b`. -/
+def keptOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
+  (partsOf sts b).filter fun t => !mentionsAny names t
+
+/-- Whether each conjunct that `outsideOf sts names` leaves out of `b` is a `b_free` of Inox: the
+constant of a guarded definition of `sts` whose guard is one of the conjuncts it keeps. -/
+def freeDropsB (sts : List Step) (names : List native_String) (b : Term) : Bool :=
+  (droppedOf sts names b).all fun x => sts.any fun st => match st with
+    | .defineGuarded x' g _ => x' == x && (keptOf sts names b).contains g
+    | _ => false
+
+/-- Whether the cut of the loops of `sts` (`cutLoops calls`) leaves only `b_free`s out of the
+blockers of the targets that it cuts. -/
+def cutFreeB (calls : Term → Bool) (sts : List Step) : Bool :=
+  let cut := loopTargets calls sts
+  let names := (loopsOf sts).flatMap fun b => b.filterMap stepName
+  sts.all fun st => match st with
+    | .enables c bs => !cut.contains c || bs.all (freeDropsB sts names)
+    | _ => true
+
+/-- The steps `sts` where the targets of `calls` in loops only have what their blockers say of
+constants that no loop introduces (`outsideOf`), and the clauses of these steps in `sts`. -/
+def cutLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
+  let cut := loopTargets calls sts
+  let names := (loopsOf sts).flatMap fun b => b.filterMap stepName
+  changed (fun st => match st with
+    | .enables c bs => if cut.contains c then some (.enables c (bs.map (outsideOf sts names)).eraseDups) else none
+    | _ => none) sts
+
+/-- The steps of the `arrangement` of `r`, where the constants of `cyclicReps` have their values
+without the guards, and the clauses of these steps in `r`. -/
+def firstArranged (r : TermSteps) : List Step × List Term :=
+  let fresh := arrangement r
+  let reps := cyclicReps fresh
+  if reps.isEmpty then (fresh, []) else
+    let q := changed (fun st => match st with
+      | .defineGuardedR c _ rhs => if reps.contains c then some (.define c rhs) else none
+      | _ => none) r.fresh
+    (arrangement { r with fresh := q.1 }, q.2)
+
+/-- `r` with the steps `q.1`, and the facts `q.2` too. -/
+def withSteps (r : TermSteps) (q : List Step × List Term) : TermSteps :=
+  { r with fresh := q.1, facts := r.facts ++ q.2 }
+
+/-- Whether the target `c` starts a call. -/
+def startsCall (r : TermSteps) (c : Term) : Bool := (startCands r).any (·.1 == __eo_to_smt c)
+
+/-- The steps `sts` where those that still depend on each other are cut (`cutLoops`), in an order, and
+the clauses that are facts then. -/
+def cutArranged (r : TermSteps) (q : List Step × List Term) : List Step × List Term :=
+  let q' := cutLoops (startsCall r) q.1
+  (orderCycles q'.1, q.2 ++ q'.2)
+
 /-- `r` with the steps of its `arrangement`, where its intended model exists (`intendedCheck`), and
 `r` as it is where not. The constants of `cyclicReps` have their values without the guards then, whose
 clauses are facts. Where steps still depend on each other in a way that no model gives, the targets
 among them that start calls (`startCands`) only have what their blockers say of other
-constants (`outsideOf`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
-solver the lambda that it is. -/
+constants (`outsideOf`), where what that leaves out is only `b_free`s (`cutFreeB`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
+solver the lambda that it is. `Coverage/Loops.lean` proves that the steps have an order then, wherever
+what the blockers of these targets mention is all that keeps them from one. -/
 def arranged (r : TermSteps) : TermSteps :=
-  let fresh := arrangement r
-  let reps := cyclicReps fresh
-  let (fresh1, more1) := if reps.isEmpty then (fresh, []) else
-    let (sts, more) := changed (fun st => match st with
-      | .defineGuardedR c _ rhs => if reps.contains c then some (.define c rhs) else none
-      | _ => none) r.fresh
-    (arrangement { r with fresh := sts }, more)
-  let with' (fresh : List Step) (more : List Term) : TermSteps := { r with fresh, facts := r.facts ++ more }
-  if intendedCheck (with' fresh1 more1) then with' fresh1 more1 else
-    let calls := startCands r
-    let loops := (blocksOf fresh1).filter (·.length > 1)
-    let cut := (loops.flatMap fun b => b.filterMap fun st => match st with
-      | .enables c _ => if calls.any (·.1 == __eo_to_smt c) then some c else none
-      | _ => none)
-    if cut.isEmpty then r else
-    let names := loops.flatMap fun b => b.filterMap stepName
-    let (sts, more2) := changed (fun st => match st with
-      | .enables c bs => if cut.contains c then some (.enables c (bs.map (outsideOf fresh1 names)).eraseDups) else none
-      | _ => none) fresh1
-    let fresh2 := orderCycles sts
-    if intendedCheck (with' fresh2 (more1 ++ more2)) then with' fresh2 (more1 ++ more2) else r
+  let q := firstArranged r
+  let r1 := withSteps r q
+  if intendedCheck r1 then r1 else
+    if (loopTargets (startsCall r) q.1).isEmpty || !cutFreeB (startsCall r) q.1 then r else
+    let r2 := withSteps r (cutArranged r q)
+    if intendedCheck r2 then r2 else r
 
 /-- `r` where the values of the instances that the blockers of others are read from, the symbols `c` of
 the definitions `(= b c)`, are false where the guard `g` of their definition `(=> g (= c rhs))` is: the

@@ -1013,7 +1013,7 @@ semantics. -/
 theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {n : Int} {u : Id} {vs : List Value} {v : Value} (h : unintEval noGraph O Ps n u vs = .Ok v) :
     unintSem O Ps n u vs = .Ok v := by
-  unfold unintEval at h
+  rw [unintEval_unfolds] at h
   unfold unintSem
   by_cases hn : n ≤ 0
   · simp [hn] at h
@@ -1208,7 +1208,7 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
         ((nfGraph cd O R L C g).or (ukGraph cd O R L C g))
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
-    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩
+    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl⟩
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Reads := ⟨fun _ => rfl⟩

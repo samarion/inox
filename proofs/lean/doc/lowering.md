@@ -428,6 +428,11 @@ the call where it has a value, with the selection of its field as its representa
 `Certify/CallClauses.lean`). The graph of the link gives such values where it answers only the class
 functions and functions whose results hold no quotient (`graphOwn_link`, `Certify/CallLink.lean`).
 
+The solver checks the body of a function without an equation against the refined type of its result, where
+the check may assume that the call has the value that it is of (`freeChecks`, `Certify/Rules.lean`). These
+checks are read next to quotients too, for the functions that neither the link nor the clauses of the
+quotients give an answer (`Link.quotAnswers`, `queryTe`, `Certify/QuotientRules.lean`).
+
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
 equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. A
@@ -459,8 +464,8 @@ quotient has a class then, but those of representations whose quotient parts are
 fields of these classes, which are their own classes too (`nestClasses_parts`). A kind of maps of quotients in
 a representation is left out (`nestKind`).
 
-The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
-`Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
+The sort of a quotient or of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
+`Joined/InvFlat.lean`), which may call functions on the quotients in a value (`InvsRead`, `Joined/InvsRead.lean`), as the values of the input then have their types whatever the solver assumes. The query
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
 to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
 one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
@@ -486,6 +491,18 @@ class functions, the functions whose bodies only call such functions (`safeFree`
 the input are total, the dispatchers of function values (`Link.neverStuck`), as the applications of
 these have results. The calls in the instances of a quantifier have values then (`inv_allVals`,
 `Certify/AllCalls.lean`), and give the equations that the solver unfolds at them.
+Where a quantifier of any number of parameters is asserted under conditions, an instance gives its calls values in
+the branches where the conditions hold (`condVals`, `Certify/QuotientRules.lean`, from `condAlls`). A condition
+may be a guard that several enabling blockers imply.
+
+The query assumes, in the body of a quantifier as elsewhere, the typing symbols of the calls of uninterpreted functions
+and of the function values that it applies. These symbols hold of every value, so the link reads the body without them
+(`dropLead`, `Joined/QuantTypings.lean`), which gets stuck, and diverges, exactly where the body with them does
+(`dropLead_eval`): a quantifier that holds says nothing of the instances that get stuck. The instances of the solver are
+read without them too (`CondAll.dropSyms`, `Joined/InstTypings.lean`, `queryAlls`, `Certify/Rules.lean`).
+
+A quantifier over the values of a quotient, or of a sort that holds one, is refused: the certificate
+states it over the whole datatype, without a guard that says that its parameter is its own class.
 
 The equivalence of a quotient may be a proposition, with quantifiers over calls of functions. Where the input
 has it as a predicate (`InputRead.props`), the assumption is that the semantics decides it on the
@@ -537,11 +554,11 @@ from a construction of a quotient. The certificates of these are refused too:
 - those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
-- those with an invariant on the sort of a quotient itself, or that have sets of values of one whose
-  representations have an invariant,
+- those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,
-- those that apply function values under partial functions in the bodies of quantifiers that they assume,
+- those that apply function values under partial functions in the bodies of quantifiers that they assume, where
+  the clauses of an instance don't give these applications values,
 - those that apply function values to datatypes that hold values of a type parameter of the input,
 - those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
   maps of them,

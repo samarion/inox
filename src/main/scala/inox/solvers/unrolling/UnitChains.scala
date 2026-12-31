@@ -24,7 +24,8 @@ enum Shape[+T] {
   * `proofs/lean/Inox/Rules/Coverage/UnitPaths.lean` states it: a clause is true, the operand of a
   * negation has the other value, the operands of a true conjunction (of a false disjunction) are
   * true (false), the last unknown operand of a false conjunction (of a true disjunction) is false
-  * (true), the conclusion of a true implication whose premise is true is true, a side of a true
+  * (true), the conclusion of a true implication whose premise is true is true and the premise of
+  * one whose conclusion is false is false, a side of a true
   * equality has the value of the other side, and a side of a false equality the other value of the
   * other side, where the other side is known or a constant, and a conditional whose condition is known has the
   * value of the branch it takes. [[clashes]] asks whether some literals, with the clauses, make a
@@ -105,7 +106,10 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
           case Seq(x) => assign(x, true)
           case _ =>
         }
-      case Implies(a, b) => if (v && get(a).contains(true)) assign(b, true)
+      case Implies(a, b) =>
+        // and the premise of a true implication whose conclusion is false is false (`impT_F`)
+        if (v && get(a).contains(true)) assign(b, true)
+        if (v && get(b).contains(false)) assign(a, false)
       case Equals(a, b) =>
         // a side that is a constant only counts here (`eqT_const`, `eqF_const` in `Chain`)
         def value(x: T): Option[Boolean] = shapeOf(x) match {
@@ -221,16 +225,47 @@ object ChainCheck {
     }
 
   private var orderChecks = 0
+  private var orderSteps = 0L
+  private var orderCycles = 0
   private var orderFailures = 0
   private val orderSamples = mutable.ArrayBuffer.empty[String]
 
-  def recordOrder(cycles: Int, sample: => Option[String]): Unit = if (report.isDefined) synchronized {
-    orderChecks += 1
-    if (cycles > 0) {
-      orderFailures += 1
-      if (orderSamples.size < 20) orderSamples ++= sample.map(_.take(600))
+  /** Records a check of the order of `steps` steps, with `cycles` cycles, of which `left` remain
+    * without what the blockers of calls mention. */
+  def recordOrder(steps: Int, cycles: Int, left: Int, sample: => Option[String]): Unit =
+    if (report.isDefined) synchronized {
+      orderChecks += 1
+      orderSteps += steps
+      if (cycles > 0) orderCycles += 1
+      if (left > 0) orderFailures += 1
+      if (left > 0 || cycles > 0 && orderSamples.size < 20) orderSamples ++= sample.map(s => (if (left > 0) "LEFT " else "") + s.take(1500))
     }
-  }
+
+  private val cuts = mutable.LinkedHashMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+
+  /** Records a conjunct of kind `kind` that is left out of the blocker of a target that starts a
+    * template, in a loop (see `cutLoops` in `proofs/lean/Inox/Rules/Arrange.lean`). */
+  def recordCut(kind: String, sample: => String): Unit =
+    if (report.isDefined) synchronized {
+      val (n, samples) = cuts.getOrElse(kind, (0, mutable.ArrayBuffer.empty[String]))
+      if (samples.size < 10) samples += sample.take(600)
+      cuts(kind) = (n + 1, samples)
+    }
+
+  private var monoBlocks = 0
+  private val monoKinds = mutable.LinkedHashMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+
+  /** Records a block of steps that depend on each other, with the kinds of its steps that aren't
+    * monotone in its symbols (`blockMonoB` in `proofs/lean/Inox/Rules/Blocks.lean`). */
+  def recordMono(breaks: Seq[String], sample: => String): Unit =
+    if (report.isDefined) synchronized {
+      monoBlocks += 1
+      for (kind <- breaks.distinct) {
+        val (n, samples) = monoKinds.getOrElse(kind, (0, mutable.ArrayBuffer.empty[String]))
+        if (samples.size < 10) samples += sample.take(1500)
+        monoKinds(kind) = (n + 1, samples)
+      }
+    }
 
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
@@ -246,8 +281,17 @@ object ChainCheck {
         out.println(s"REFUTATION $label chained=${yes.size} none=${no.size}")
         for ((_, _, s) <- no.take(30)) out.println(s"  NONE $label $s")
       }
-      out.println(s"ORDER checks=$orderChecks withCycles=$orderFailures")
+      out.println(s"ORDER checks=$orderChecks steps=$orderSteps withCycles=$orderCycles withoutOrder=$orderFailures")
       for (s <- orderSamples) out.println(s"  CYCLE $s")
+      for ((kind, (n, samples)) <- cuts) {
+        out.println(s"CUT $kind $n")
+        for (s <- samples) out.println(s"  CUT $kind $s")
+      }
+      out.println(s"MONO blocks=$monoBlocks")
+      for ((kind, (n, samples)) <- monoKinds) {
+        out.println(s"MONO $kind $n")
+        for (s <- samples) out.println(s"  MONO $kind $s")
+      }
     } finally out.close()
   }
 }
