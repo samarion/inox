@@ -852,6 +852,17 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
       exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP
   exact quotNegWhy_sound_of sound hty hO hEC hRsp hTW hAccept hassums htr h is hKA hfit hDecl hA hit
 
+/-- The input with the variables of the quantifiers that its constraints negate has the program of the input. -/
+theorem hasQuotients_negated [ByResults] (R : InputRead) (is : List Interpretation)
+    (hQ : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program) :
+    Inox.Quotient.HasQuotients ({ R.negated with interps := is } : InputRead).program := by
+  obtain ⟨qs, vars, hshape⟩ := openAll_shape 100 { ({ R with interps := is } : InputRead) with
+    query := ({ R with interps := is } : InputRead).final, simps := [] }
+  replace hshape := (negated_interps R is).symm.trans hshape
+  have hP : ({ R.negated with interps := is } : InputRead).program = ({ R with interps := is } : InputRead).program := by
+    rw [hshape]; rfl
+  rw [hP]; exact hQ
+
 set_option maxHeartbeats 2000000 in
 /-- What the solver assumes of the quotients of an encoded input that `encodedQuotsOk` accepts holds of them, at
 any interpretations. -/
@@ -865,13 +876,13 @@ theorem quotientsAssumed_of_ok {O : Oracle} (hO : O.Sound) (hT : ∀ Q, O.Typing
   refine ⟨?_, hU, hq⟩
   unfold InputRead.QuotientsAssumed
   dsimp only
-  intro _
-  refine ⟨quotients_of_encoded hO hT hq _ (Inox.Joined.builts_of_trivB hb _ hO hT), fun hn => ?_⟩
+  intro hQ
+  refine ⟨quotients_of_encoded hO hT hq _ (builts_of_encB hO hT hq _ hb hQ), fun hn => ?_⟩
   have hn' : negCheck Re = true := (negCheck_interps Re _).symm.trans hn
   rw [hn'] at hqn
   obtain ⟨hqn, hbn⟩ := by simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true] using hqn
   rw [negated_interps]
-  exact quotients_of_encoded hO hT hqn _ (Inox.Joined.builts_of_trivB hbn _ hO hT)
+  exact quotients_of_encoded hO hT hqn _ (builts_of_encB hO hT hqn _ hbn (hasQuotients_negated Re is hQ))
 
 set_option maxHeartbeats 1000000 in
 /-- **The arm of the input with bags that its constraints compare, without variables of functions**: the encoded
@@ -978,13 +989,13 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         have hA : InputRead.QuotientsAssumed O1 (Inox.BagInput.withInterps C { R0 with interps := js } Re) := by
           unfold InputRead.QuotientsAssumed Inox.BagInput.withInterps
           dsimp only
-          intro _
-          refine ⟨quotients_of_encoded h1 h4 hq _ (Inox.Joined.builts_of_trivB hb _ h1 h4), fun hn => ?_⟩
+          intro hQ
+          refine ⟨quotients_of_encoded h1 h4 hq _ (builts_of_encB h1 h4 hq _ hb hQ), fun hn => ?_⟩
           have hn' : negCheck Re = true := (negCheck_interps Re _).symm.trans hn
           rw [hn'] at hqn
           obtain ⟨hqn, hbn⟩ := by simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true] using hqn
           rw [negated_interps]
-          exact quotients_of_encoded h1 h4 hqn _ (Inox.Joined.builts_of_trivB hbn _ h1 h4)
+          exact quotients_of_encoded h1 h4 hqn _ (builts_of_encB h1 h4 hqn _ hbn (hasQuotients_negated Re _ hQ))
         exact quotNegWhy_sound_of sound hty h1 h3 h2 h4 hAccept hassums htr hs _ hKA hfit1 (fun _ => hDecl) hA hit1 vs
           (hC (repsClosed_of_encoded h1 h4 hq _ hU)) hS
       · simp at h
