@@ -1573,4 +1573,75 @@ theorem congruentValues_of_solution (hO : O.Sound) (hR : O.Respects) {R : Inox.J
     rcases hvT with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h
   exact congruent_of_typed hO hR hTW hC hRC.closed hRC.laws (hck.2 T hT) hty g hg
 
+/-! ## The interpretations of uninterpreted functions -/
+
+section
+open Inox.Joined (InputRead interpTy interpClo interpClosure interpParams param_ids_interpParams)
+
+/-- The uninterpreted functions of `InputRead.uintSig` that the input calls are of types whose values are known
+to be congruent. -/
+def uintsCongruentB (R : InputRead) : Bool :=
+  let Ts := (R.unintCalls.filter fun p => (R.uintSig p.1 p.2).isSome).map fun p => interpTy R p.1 p.2
+  congruentTysB R.program Ts && Ts.all Inox.Joined.isArrow
+
+theorem uintsCongruentB_interps (R : InputRead) (is : List Interpretation) :
+    uintsCongruentB { R with interps := is } = uintsCongruentB R := by
+  unfold uintsCongruentB
+  rw [InputRead.uintSig_interps]
+  dsimp only
+  exact congrArg (· && _) (congruentTysB_congr (P := InputRead.program { R with interps := is }) (P' := R.program) rfl rfl rfl _)
+
+/-- A closure over no variable applies the same whatever the types of its parameters are. -/
+theorem fapply_params {O : Oracle} {P : Program} {ps qs : List Param} {b : Expr} {e : Env}
+    (h : param_ids ps = param_ids qs) (n : Int) (vs : List Value) :
+    fapply noGraph O P n (.ClosureV ps b e) vs =
+      fapply noGraph O P n (.ClosureV qs b e) vs := by
+  obtain ⟨tys, vars⟩ := e
+  rw [fapplyA_closure, fapplyA_closure, h]
+
+/-- **The interpretations of the uninterpreted functions are congruent**, where these are of types of
+`congruentTysB` and the representations of the quotients are as in `congruentValues_of_solution`. -/
+theorem uints_congruent (hO : O.Sound) (hR : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hck : uintsCongruentB R = true) (hRC : RepsOk O R.program) {ok : Id → Prop} (hit : R.InterpsTypedAt O ok)
+    {f : Id} {θ ts : List Ty} {u : Ty} {i : Interpretation} (hs : R.uintSig f θ = some (ts, u))
+    (hi : lookup_interpretation R.interps f θ = .Ok i) :
+    CongruentFn O R.program (Inox.Joined.LinkRep (cmpSorts R.program) O R.program) (shapeA ts) (shapeT u)
+      (interpClo i) := by
+  simp only [uintsCongruentB, congruentTysB, Bool.and_eq_true, List.all_eq_true] at hck
+  obtain ⟨-, hm, -, hln, he, -⟩ := InputRead.uintSig_spec hs
+  obtain ⟨hck, har⟩ := hck
+  have hTm : interpTy R f θ ∈ (R.unintCalls.filter fun p => (R.uintSig p.1 p.2).isSome).map fun p =>
+      interpTy R p.1 p.2 := List.mem_map.mpr ⟨(f, θ), List.mem_filter.mpr ⟨hm, by simp [hs]⟩, rfl⟩
+  have hT := hck.2 (interpTy R f θ) hTm
+  replace har : Inox.Joined.isArrow (interpTy R f θ) = true := har _ hTm
+  obtain ⟨tps, T, hf⟩ : ∃ tps T, R.unintTys.find? (·.1 == f) = some (f, tps, T) := by
+    cases h : R.unintTys.find? (·.1 == f) with
+    | none => simp [interpTy, InputRead.unintTy, InputRead.unintTparams, h, Inox.Joined.tyAt_nil, erase] at he
+    | some p =>
+      obtain ⟨g, tps, T⟩ := p
+      have : g = f := by simpa using List.find?_some h
+      subst this; exact ⟨tps, T, rfl⟩
+  have e1 : R.unintTparams f = tps := by simp [InputRead.unintTparams, hf]
+  have e2 : R.unintTy f = T := by simp [InputRead.unintTy, hf]
+  obtain ⟨hmi, ps, pts, r, b, rfl⟩ := Inox.Joined.lookup_interpretation_mem hi
+  have hty := (hit.2.2 f tps T (List.mem_of_find?_eq_some hf) θ ps pts r b hmi (e1 ▸ hln)).2.1
+  rw [show Inox.Joined.tyAt (tps.zip θ) T = interpTy R f θ by rw [interpTy, e1, e2]] at hty
+  have hcg := congruent_of_typed hO hR hTW (Inox.Joined.sortsCmp_cmpSorts hck.1) hRC.closed hRC.laws hT hty
+    _ (.fn _ _ _)
+  have had : admitted O R.program (interpTy R f θ) (interpClosure (interpTy R f θ) ps b) = true := by
+    refine Inox.Encoded.typed_admitted_fn hO hTW.toAnswered ?_ hty
+    revert har
+    cases interpTy R f θ <;> simp [Inox.Joined.isArrow, Inox.Encoded.IsFn]
+  have h := (hcg _ _ _ he had).2.2
+  intro vs vs' h1 h2 h3 n v hv
+  have hp : ∀ m ws, fapply noGraph O R.program m
+      (interpClo (.Interpretation f θ ps pts r b)) ws =
+        fapply noGraph O R.program m (interpClosure (interpTy R f θ) ps b) ws := fun m ws =>
+    fapply_params (by rw [param_ids_interpParams, param_ids_interpParams]) m ws
+  rw [hp] at hv
+  obtain ⟨m, w, hw, ha⟩ := h vs vs' h1 h2 h3 n v hv
+  exact ⟨m, w, (hp m vs').trans hw, ha⟩
+
+end
+
 end Inox.BagInput

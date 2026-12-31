@@ -267,7 +267,7 @@ theorem uconstsOk_link {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputR
         fapply noGraph O R.program fuel (interpAt R (L.fn h) θ) [] := by
       intro fuel
       rw [hw]
-      unfold unintEvalAt
+      rw [unintEvalAt_unfolds]
       by_cases hpos : fuel ≤ 0
       · obtain ⟨p', hp'⟩ : ∃ p', interpClosure (tyAt (tps.zip θ) T) ps b = .ClosureV p' b (.Env [] []) :=
           ⟨_, rfl⟩
@@ -300,14 +300,14 @@ theorem uconstsOk_link {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputR
   | Stuck =>
     have hs := hnone (by simp [hl]) (by simp only [interpAt, hl, interpTy])
     refine ⟨fun fuel v hv => ?_, fun _ _ => hs, fun v' hv' => (by rw [hs] at hv'; cases hv'), href⟩
-    unfold unintEvalAt at hv
+    rw [unintEvalAt_unfolds] at hv
     split at hv
     · cases hv
     · simp [InputRead.program, hl] at hv
   | OutOfFuel =>
     have hs := hnone (by simp [hl]) (by simp only [interpAt, hl, interpTy])
     refine ⟨fun fuel v hv => ?_, fun _ _ => hs, fun v' hv' => (by rw [hs] at hv'; cases hv'), href⟩
-    unfold unintEvalAt at hv
+    rw [unintEvalAt_unfolds] at hv
     split at hv
     · cases hv
     · simp [InputRead.program, hl] at hv

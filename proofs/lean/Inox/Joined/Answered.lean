@@ -160,8 +160,8 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
     exact ⟨h0, v', m, h1, (e2 m).symm.trans (h2 m (Int.le_refl _))⟩
   · obtain ⟨m, hm⟩ := lowers_stuckC hO hTW H.funs H.ctors H.none hsrc
       hAp.ok
-      (fun f _ _ h => by rw [hS.unints] at h; cases h)
-      (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+      (H.unint.uns hS)
+      H.unint.unsT
       (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
       ⟨H.lam,
         fun t k h => (by rw [hS.valKinds] at h; cases h),
@@ -171,10 +171,7 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
       ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (fun h => absurd hS.urefs h)
-      (fun _ _ => ⟨hAp.stuck,
-        fun f _ _ h => (by rw [hS.unints] at h; cases h),
-        fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-        fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
+      (H.unint.partialOk hS hAp) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the
@@ -215,6 +212,9 @@ theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P
     lam := fun Θ c e k hl env hTy ws hws n v hv =>
       let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam Θ c e k hl env hTy ws hws n v hv
       ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
+    unint := fun f θ c g hu hc =>
+      let ⟨w, j, B, gc, h1, h2, h3, h4, h5⟩ := H.unint f θ c g hu hc
+      ⟨w, j, B, gc, h1, h2, h3, ansGraph_some hA h4, h5⟩
     consts := fun g h =>
       let ⟨K, V, hK, h'⟩ := H.consts g h
       ⟨K, V, hK, ansGraph_some hA h'⟩

@@ -1540,7 +1540,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
       cases hb : bind_all ps vs with
       | Ok bs =>
         rw [fapply_interp hpos hb] at hv
-        unfold unintEvalAt
+        rw [unintEvalAt_unfolds]
         simp only [hpos, ite_false, InputRead.program, hl, hb]
         exact hv
       | Stuck => rw [fapply_interp_stuck hpos hb] at hv; cases hv

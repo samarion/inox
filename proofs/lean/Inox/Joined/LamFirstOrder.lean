@@ -33,8 +33,8 @@ the closures of the lambdas that it names by constants (`LSig.lams`), and no mer
 operations on floating-point numbers. It may lower constant maps (`LSig.consts`). -/
 structure ApplyLams (S : LSig) : Prop where
   tenv : S.tenv = absTys S.abs
-  unints : ∀ f, S.unints f = none
-  unintsT : ∀ f θ, S.unintsT f θ = none
+  utyp : ∀ f θ, S.utyp f θ = none
+  restyp : ∀ f θ t, S.restyp f θ t = false
   gfuns : ∀ f, S.gfuns f = none
   valKinds : ∀ t, S.valKinds t = []
   apptyp : ∀ g t, S.apptyp g t = false
@@ -98,7 +98,65 @@ theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : boundTys S.ten
 /-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
 theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
   ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
-    fun f _ _ _ h => by rw [hS.unintsT] at h; cases h⟩
+    fun f θ _ _ _ _ _ _ _ => ⟨fun _ h => (by rw [hS.utyp] at h; cases h),
+      fun _ h => by rw [hS.restyp] at h; cases h⟩⟩
+
+/-- Each uninterpreted function that calls are lowered to applications for (`LSig.UnintAt`), where its
+calls have values or the input has partial functions, has a function value that is applied as it is, and
+the graph of the query answers its constant with the code of this value. -/
+def UnintLow (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : Oracle) (Ps : Program) : Prop :=
+  ∀ f θ c g, S.UnintAt f θ c g →
+    (partialFns Ps = true ∨ (∃ fuel vs r, unintEvalAt Gs O Ps fuel f θ vs = .Ok r) ∨
+      θ = [] ∧ ∃ fuel vs r, unintSem O Ps fuel f vs = .Ok r) →
+    ∃ w j B gc, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+      (∀ fuel vs r, unintEvalAt Gs O Ps fuel f θ vs = .Ok r → fapply Gs O Ps fuel w vs = .Ok r) ∧
+      (∀ fuel vs, unintEvalAt Gs O Ps fuel f θ vs = .Stuck → fapply Gs O Ps fuel w vs = .Stuck) ∧
+      (θ = [] → ∀ fuel vs r, unintSem O Ps fuel f vs = .Ok r → ∃ m, apply O Ps true m w vs = .Ok r)
+
+/-- Where the signature lowers no calls of uninterpreted functions, the graph needn't answer any. -/
+theorem unintLow_none (h : ∀ f, S.unints f = none) (hT : ∀ f θ, S.unintsT f θ = none) :
+    UnintLow CT S C Cd Gs G O Ps := fun f θ c g hu => by
+  rcases hu with ⟨-, hu⟩ | hu
+  · rw [h] at hu; cases hu
+  · rw [hT] at hu; cases hu
+
+theorem UnintLow.uns (hU : UnintLow CT S C Cd Gs G O Ps) (hS : ApplyLams S) : UnintsOk Gs G O Ps C Cd S CT :=
+  fun f c g h fuel vs r hr => by
+    obtain ⟨w, j, B, gc, h1, h2, h3, h4, h5, h6, -⟩ := hU f [] c g (.inl ⟨rfl, h⟩) (.inr (.inl ⟨fuel, vs, r, hr⟩))
+    exact ⟨w, j, B, h1, h2, h3, h6 _ _ _ hr, gc, h4, h5, fun _ h => (by rw [hS.utyp] at h; cases h),
+      fun _ h => by rw [hS.restyp] at h; cases h⟩
+
+theorem UnintLow.unsT (hU : UnintLow CT S C Cd Gs G O Ps) : ∀ f θ c g, S.unintsT f θ = some (c, g) →
+    ∀ fuel vs r, unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := fun f θ c g h fuel vs r hr => by
+  obtain ⟨w, j, B, gc, h1, h2, h3, h4, h5, h6, -⟩ := hU f θ c g (.inr h) (.inr (.inl ⟨fuel, vs, r, hr⟩))
+  exact ⟨w, j, B, h1, h2, h3, h6 _ _ _ hr, gc, h4, h5⟩
+
+/-- The calls of the uninterpreted functions in the semantics have what the graph of the query answers. -/
+theorem UnintLow.sem (hU : UnintLow CT S C Cd Gs G O Ps) (hAp : AppsOk Gs G O Ps S C Cd CT) :
+    ∀ u c g ks k, S.unints u = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs vs' r,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+        unintSem O Ps fuel u vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ j gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+            ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := fun u c g ks k h hk fuel vs vs' r hH hv hr => by
+  obtain ⟨w, j, B, gc, h1, h2, h3, h4, h5, -, -, h6⟩ := hU u [] c g (.inl ⟨rfl, h⟩) (.inr (.inr ⟨rfl, fuel, vs, r, hr⟩))
+  obtain ⟨m, hm⟩ := h6 rfl _ _ _ hr
+  obtain ⟨h0, r', hr', hg⟩ := hAp.sem g ks k hk w h1 j B h2 h3 vs vs' hH hv m r hm
+  exact ⟨h0, r', hr', j, gc, h4, h5, hg⟩
+
+/-- Under partial functions, the calls of the lowered program get stuck where those of the input do. -/
+theorem UnintLow.partialOk (hU : UnintLow CT S C Cd Gs G O Ps) (hS : ApplyLams S)
+    (hAp : AppsOk Gs G O Ps S C Cd CT) : PartialOk Gs G O Ps P S C Cd CT := fun hp _ =>
+  ⟨hAp.stuck, fun f c g h => by
+      obtain ⟨w, j, B, gc, h1, h2, h3, h4, h5, -, h6, -⟩ := hU f [] c g (.inl ⟨rfl, h⟩) (.inl hp)
+      exact ⟨gc, _, h4, h5, fun _ h => (by rw [hS.utyp] at h; cases h), fun fuel vs hs ks k vs' hk hH hv =>
+        hAp.stuck g ks k hk w h1 j B h2 h3 vs vs' hH hv fuel (h6 _ _ hs)⟩,
+    fun f θ c g h => by
+      obtain ⟨w, j, B, gc, h1, h2, h3, h4, h5, -, h6, -⟩ := hU f θ c g (.inr h) (.inl hp)
+      exact ⟨gc, _, h4, h5, fun _ h => (by rw [hS.utyp] at h; cases h), fun fuel vs hs ks k vs' hk hH hv =>
+        hAp.stuck g ks k hk w h1 j B h2 h3 vs vs' hH hv fuel (h6 _ _ hs)⟩,
+    fun f _ _ _ h => by rw [hS.gfuns] at h; cases h⟩
 
 /-- The values of the input that `up` gives of values of the query, for quantifiers over the sorts of `M`
 (`UpOk`): a value of the query of a datatype that `M` matches with a sort of the input is lowered from
@@ -207,7 +265,7 @@ where the signature names lambdas by constants, which the graph of the query
 answers with the lowerings of their closures (`hLam`), and lowers constant maps to calls of functions
 that the graph answers with these maps (`hK`). -/
 theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -232,8 +290,8 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_sound hO hTW hTP hF hC hG hIn.src
     hAp.ok
-    (fun f _ _ h => by rw [hS.unints] at h; cases h)
-    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (hUn.uns hS)
+    hUn.unsT
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun g t h => (by rw [hS.apptyp] at h; cases h),
@@ -243,13 +301,10 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun _ _ => ⟨hAp.stuck,
-      fun f _ _ h => (by rw [hS.unints] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    (hUn.partialOk hS hAp)
     (hS.tyOk0 hO) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
-      fun f _ h => (by rw [hS.nf] at h; cases h), fun u _ _ _ _ h => (by rw [hS.unints] at h; cases h)⟩
+      fun f _ h => (by rw [hS.nf] at h; cases h), hUn.sem hAp⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)
     (up := up)
     { prim := hU.prim

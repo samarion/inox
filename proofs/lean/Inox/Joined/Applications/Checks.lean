@@ -1349,7 +1349,7 @@ theorem interp_plain {O : Oracle} {R : InputRead} (hit : R.InterpsTyped O) {r : 
 theorem unintEvalAt_interp {O : Oracle} {R : InputRead} {f : Id} {θ : List Ty} {fuel : Int}
     {vs : List Value} {v : Value} (hv : unintEvalAt noGraph O R.program fuel f θ vs = .Ok v) :
     ∃ i, lookup_interpretation R.interps f θ = .Ok i := by
-  unfold unintEvalAt at hv
+  rw [unintEvalAt_unfolds] at hv
   by_cases hpos : fuel ≤ 0
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
@@ -1365,7 +1365,7 @@ theorem unintEvalAt_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
     (hv : unintEvalAt noGraph O R.program fuel f θ vs = .Ok v) :
     ∃ ps pts r b, Interpretation.Interpretation f θ ps pts r b ∈ R.interps ∧
       apply O R.program true fuel (interpClosure T ps b) vs = .Ok v := by
-  unfold unintEvalAt at hv
+  rw [unintEvalAt_unfolds] at hv
   by_cases hpos : fuel ≤ 0
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv

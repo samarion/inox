@@ -1247,7 +1247,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           ∃ gc, appGraph cd O R L (codesT O R.program cd) (dataOf r) c = some gc ∧ gc [] = .Ok (.IntV j) ∧
             j = cd (interpTy R (L.fn f) θ) (interpAt R (L.fn f) θ) := by
       intro f c g θ hc hg hθ fuel vs r hr
-      unfold unintEvalAt at hr
+      rw [unintEvalAt_unfolds] at hr
       by_cases hpos : fuel ≤ 0
       · simp [hpos] at hr
       simp only [hpos, ite_false, InputRead.program] at hr
@@ -1327,7 +1327,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         subst hθ
         exact PerLink.mono (O := O) (R := R) on _ _ hθs
       refine ⟨_, hGc, rfl, fun fuel vs hst ks k vs' hk hHas hvks => ?_⟩
-      unfold unintEvalAt at hst
+      rw [unintEvalAt_unfolds] at hst
       by_cases hpos : fuel ≤ 0
       · simp [hpos] at hst
       simp only [hpos, ite_false, InputRead.program] at hst
@@ -2621,12 +2621,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             rw [fapplyA_closure, dite_eq_left hn] at hu; cases hu
           refine ⟨n, u, ?_⟩
           rw [hw] at hu
-          simp only [unintEvalAt, hpos, ite_false, InputRead.program, hl]
+          simp only [unintEvalAt_unfolds, hpos, ite_false, InputRead.program, hl]
           rcases hbs : bind_all ps vs with bs | _ | _
           · rw [fapply_interp hpos hbs] at hu; exact hu
           · rw [fapply_interp_stuck hpos hbs] at hu; cases hu
           · exact absurd hbs (bind_all_ne_oof ps vs)
-        · exact stuck (by simp [unintEvalAt, InputRead.program, hl])
+        · exact stuck (by simp [unintEvalAt_unfolds, InputRead.program, hl])
         · exact absurd hl (lookup_interpretation_ne_oof _ _ _)
       rintro f θ c g (⟨rfl, h⟩ | h)
       · simp only [Link.sig] at h
