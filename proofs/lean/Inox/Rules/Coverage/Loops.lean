@@ -31,7 +31,7 @@ kind and terms of any type:
   targets say of the constants of loops (`cutLoops`);
 - `cutLoops_fresh`: each step is fresh in turn, in the order that the checker puts them in, and
   `Read.loops_fresh` says so of the steps that the checker reads the rules as;
-- `intendedCheck_cut`, `intendedCheck_arranged`: the check of the intended model asks no more of the
+- `intendedCheck_cut` (and `LoopCut.intendedCheck_arranged`): the check of the intended model asks no more of the
   order: it accepts the steps where it accepts what each `Enables` step means.
 
 Steps that have an order at all meet `LoopsCut` (`LoopsCut.of_acyclic`), whatever the targets are.
@@ -804,21 +804,5 @@ theorem intendedCheck_cut {r : TermSteps} {q : List Step × List Term}
   refine intendedCheck_of_ordered ?_ ?_ (cutLoops_fresh hi hb hd hl) hm
   · rw [hfr]; exact hp.symm.pairwise hd' fun h => h.symm
   · rw [hfr]; exact ho ha (fun st h => (hi' st h).name) hd'
-
-/-- The steps as the checker arranges them have an intended model, where it cuts them. -/
-theorem intendedCheck_arranged {r : TermSteps} (hi : ∀ st ∈ (firstArranged r).1, Introduces st)
-    (hb : ∀ st ∈ (firstArranged r).1, ∀ s, symName st = some s →
-      (addClauseNames {} r.base).contains s = false)
-    (hd : (firstArranged r).1.Pairwise fun a b => symName a ≠ symName b)
-    (hl : LoopsCut (startsCall r) (firstArranged r).1)
-    (hc : loopTargets (startsCall r) (firstArranged r).1 ≠ [])
-    (hm : EnablesMeant (withSteps r (cutArranged r (firstArranged r)))) :
-    intendedCheck (arranged r) = true := by
-  unfold arranged
-  dsimp only
-  split
-  · next h => exact h
-  · rw [ite_eq_right (by simpa using hc), ite_eq_left (intendedCheck_cut hi hb hd hl hm)]
-    exact intendedCheck_cut hi hb hd hl hm
 
 end Inox.Rules.Coverage.Loops
