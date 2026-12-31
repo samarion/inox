@@ -2126,11 +2126,13 @@ def witHolders (r : TermSteps) (ws : List Inox.TypedTerms.ArgWit) : List SmtTerm
   if ks.isEmpty then [] else holdersOf (scriptTerms r) 8 ks
 
 /-- The arguments of the applications in the instances of the bodies of quantifiers that are of the
-datatypes of the typing symbols of the link: a quantifier over such a type is guarded by the symbol. -/
+datatypes of the typing symbols or of the typing functions of the link: a quantifier over such a type
+is guarded by the symbol or the function. -/
 def guardedArgs (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
   let Ts := (sigsR r).flatMap fun s =>
-    if L.tys.any (·.1 == s.name) then s.params.map fun p => trT D p.2 else []
+    if L.tys.any (·.1 == s.name) || L.typFns.any (·.2.1 == s.name) then s.params.map fun p => trT D p.2
+    else []
   if Ts.isEmpty then [] else
   let ts := (r.facts.zip r.tags).flatMap fun (t, tag) =>
     if tag == some ("forall", "body") then Inox.Rules.groundsSmt [__eo_to_smt t] else []

@@ -4571,7 +4571,15 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         by
           have h := appArgs_link (R := R) hO hψ hψr hgtc hwac hnq
           rcases hLL with rfl | rfl <;> exact h,
-        by rcases hLL with rfl | rfl <;> exact hFreeE, hq0, hAnsT⟩, fun bs hb => by
+        by rcases hLL with rfl | rfl <;> exact hFreeE, hq0, hAnsT,
+        fun hS tenv v => by
+          have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
+            rcases hLL with rfl | rfl <;> rfl
+          have hTF : L0.typFns = L.typFns := by rcases hLL with rfl | rfl <;> rfl
+          have hNm : L0.nm = L.nm := by rcases hLL with rfl | rfl <;> rfl
+          rw [hCT, hTF, hNm, hLcm]
+          rw [hTF] at hS
+          exact hTFt hS tenv v⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl

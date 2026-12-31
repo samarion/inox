@@ -381,6 +381,11 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   /-- the applications of function values that the query has as calls have values only at codes of
   function values and at arguments of the kinds of their parameters -/
   answers : AnswersTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+  /-- the calls of the typing functions of the link are true at the lowerings of the values of their
+  types, where the fields of these are of `simpleTy` -/
+  typFns : typFnsSimple R L.typFns = true → ∀ tenv v, TrueAtV (asmC G O (linkProgram R r L)) G O R.program
+    (linkProgram R r L) L.typFns L.nm (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+    (linkCT O (linkCd O R.program) R L) tenv v
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
