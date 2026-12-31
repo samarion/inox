@@ -168,7 +168,7 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
               | (cases hf; done)
               | exact .ok hA
               | exact .stuck
-              | (cases hi; exact Sim.bool_or hA _)
+              | (cases hi; rename_i bb; cases bb <;> first | exact .stuck | exact .ok hA)
           · cases hni
         · cases hni
       · cases hs

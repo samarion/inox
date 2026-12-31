@@ -823,9 +823,11 @@ theorem fieldsFlat_interps : Joined.fieldsFlat ({ R with interps := is } : Input
     funext dc I s
     cases s
     simp only [Inox.Quotient.sortB, Inox.Quotient.invOf, h2]
+  have h5 : Inox.Quotient.invIn ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.invIn R.program := rfl
   funext ts
   simp only [Joined.fieldsFlat, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
-    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, List.all_nil]
+    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, h5, List.all_nil]
 
 theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead).program =
     Joined.flatInst R.program := by
@@ -850,9 +852,11 @@ theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).progr
     funext dc I s
     cases s
     simp only [Inox.Quotient.sortB, Inox.Quotient.invOf, h2]
+  have h5 : Inox.Quotient.invIn ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.invIn R.program := rfl
   funext W
   simp only [invsFlat, noInvB, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
-    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, List.all_nil]
+    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, h5, List.all_nil]
 
 theorem varInst_interps : Joined.varInst ({ R with interps := is } : InputRead).program =
     Joined.varInst R.program := by

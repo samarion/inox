@@ -359,11 +359,9 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
   · exact (C.call_stuck hFS hFP hEnc hTb hR1 hfn h1).mono fun f h' => back f (.inl h')
   · rcases C.call_ok hFS hFP hEnc hTb hR1 h1 with ⟨r', hRr, e⟩ | e
     · have hne : r' ≠ .BoolV true ∧ ∀ t e, r' ≠ .PropV t e := by
-        rcases hkb with rfl | rfl
-        · cases hRr
-          exact ⟨h2, fun _ _ h => by cases h⟩
-        · cases hRr
-          exact absurd rfl (h3 _ _)
+        subst hkb
+        cases hRr
+        exact ⟨h2, fun _ _ h => by cases h⟩
       exact e.mono fun f h' => back f (.inr ⟨r', h', hne⟩)
     · exact e.mono fun f h' => back f (.inl h')
 

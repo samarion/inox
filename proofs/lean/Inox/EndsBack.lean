@@ -530,11 +530,9 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ 
     · rw [e2]; rfl
     · rw [e1] at hv
       rw [e2]
-      rcases hkb with rfl | rfl
-      · cases hRr with
-        | bool b => cases b <;> simp_all [invRes]
-      · cases hRr
-        simp [invRes] at hv
+      subst hkb
+      cases hRr with
+      | bool b => cases b <;> simp_all [invRes]
 
 variable (O Ps P N R E T0 S) in
 /-- The claim for one encoding `e'` of `e`, of the kinds of variables `Γ`. -/

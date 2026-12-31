@@ -3601,7 +3601,12 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hl0 rfl (fun _ _ _ => rfl) n0 B I hI,
         hR1]
-      cases r1 <;> noOOF
+      cases r1 with
+      | Ok w1 =>
+        have hk1 := ((both _ hi).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) _ hR1).1
+        have hw1 : IsPrim w1 = true := by cases hk1; assumption
+        cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
+      | _ => noOOF
   case isCtor e e' c c' hc he ihe =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -4818,7 +4823,12 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl (fun _ _ _ => rfl) n0 B I
         hI, hR1]
-      cases r1 <;> noOOF
+      cases r1 with
+      | Ok w1 =>
+        have hk1 := ((both _ hi).1 Bf _ _ hE hTx _ (Int.self_le_toNat _) _ hR1).1
+        have hw1 : IsPrim w1 = true := by cases hk1; assumption
+        cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
+      | _ => noOOF
   case adtInvCallB Θ Γ c c' f q J ks k0 tps tps' es es' xs n1 hc hf0 hsep hx hl hlk hfr hi ha hk0
       iha =>
     exact absurd (H.noSep.symm.trans hsep) (by simp)
@@ -4873,7 +4883,12 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       rw [fconstructA]
       simp only [hcs, hss]
       rw [← eval_call_var (q := q), hR1]
-      cases r1 <;> noOOF
+      cases r1 with
+      | Ok w1 =>
+        have hk1 := ((both _ hi).1 Bf _ _ hE hTx _ (Int.self_le_toNat _) _ hR1).1
+        have hw1 : IsPrim w1 = true := by cases hk1; assumption
+        cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
+      | _ => noOOF
   case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m p0
       hu htt hte hg hr hpq ha hy hl hfr hp hug hto iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv

@@ -532,7 +532,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) (hAC :
         obtain ⟨m, hm⟩ := hI s k tparams f eqf hs us tenv m _ hm
         rw [hu] at hm
         have hf : F f = true := by
-          cases P with | Program => exact hF.2 _ _ _ _ _ hs
+          cases P with | Program => exact (hF.2 _ _ _ _ _ hs).1
         refine hT.step fun qa _ => ?_
         simp only [Oracle.rhsWith, decide_eq_true_eq]
         exact ⟨m, .BoolV true, by simp [call_with_of_false hO hF hf hm, value_holds_with]⟩
