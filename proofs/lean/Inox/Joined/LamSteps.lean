@@ -147,6 +147,41 @@ def simpBodies (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (p
     (param_ids ps).all fun x => (binders 1000 e).any (·.1 == x)).map fun (e, ss) =>
       lamBodySteps R step ks (param_ids ps) ss e b
 
+/-- What the steps `ss` make of the proposition `e` of the input, one after the other: each step, with the
+names of the binders of the proposition that it is of, and this proposition. -/
+def stepTrail (R : InputRead) : List Step → Expr → List (Expr × Step)
+  | [], _ => []
+  | s0 :: ss, e =>
+    (e, renameStep e s0) :: stepTrail R ss
+      ((stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx [] e s0).getD e)
+
+/-- The propositions that the input simplifies, with their steps (`stepTrail`). -/
+def simpTrails (R : InputRead) : List (Expr × Thunk (List (Expr × Step))) :=
+  R.simps.map fun (e, ss) => (e, Thunk.mk fun _ => stepTrail R ss e)
+
+theorem lamBodySteps_eq_trail (R : InputRead) (step : Expr → Step → Expr) (ks ps : List Id) :
+    ∀ (ss : List Step) (e b : Expr), lamBodySteps R step ks ps ss e b =
+      (stepTrail R ss e).foldl (fun b q => match relPos ks ps q.2.pos q.1 none with
+        | some p => step b { q.2 with pos := p }
+        | none => b) b
+  | [], _, _ => rfl
+  | _ :: ss, _, _ => lamBodySteps_eq_trail R step ks ps ss _ _
+
+/-- `simpBodies`, which takes the propositions between the steps from `simpTrails`: these are the same
+for all lambdas. -/
+def simpBodiesOnce (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (ps : List Param)
+    (b : Expr) : List Expr :=
+  let xs := param_ids ps
+  ((simpTrails R).filter fun q => xs.all fun x => (binders 1000 q.1).any (·.1 == x)).map fun q =>
+    q.2.get.foldl (fun b q => match relPos ks xs q.2.pos q.1 none with
+      | some p => step b { q.2 with pos := p }
+      | none => b) b
+
+@[csimp] theorem simpBodies_eq_once : @simpBodies = @simpBodiesOnce := by
+  funext R step ks ps b
+  simp only [simpBodies, simpBodiesOnce, simpTrails, List.filter_map, List.map_map]
+  exact List.map_congr_left fun q _ => lamBodySteps_eq_trail R step ks (param_ids ps) q.2 q.1 b
+
 /-- What `step` makes of `b` where the condition `c` holds: of the branch `b` of a conditional expression
 on `c`, whose facts have the condition. -/
 def condStep1 (c : Expr) (step : Expr → Step → Expr) (b : Expr) (s : Step) : Expr :=

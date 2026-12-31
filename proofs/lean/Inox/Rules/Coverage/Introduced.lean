@@ -43,7 +43,8 @@ that the other arguments of its step mention. The solver may apply the rule that
 after rules that mention it, as for the `rest` of an open conjunction. The later blockers of an
 `Enables` target join its step only if they don't depend on the target (`RuleAcc.joined`), so that
 those found later may depend on it; that the first one doesn't is up to Inox, as
-`QuantificationTemplates` sees to for the blockers of matchers.
+`QuantificationTemplates` sees to for the blockers of matchers. Where the blockers of calls depend on
+their targets, `Loops.lean` proves that the checker finds an order too.
 -/
 
 namespace Inox.Rules.Coverage.Introduced
