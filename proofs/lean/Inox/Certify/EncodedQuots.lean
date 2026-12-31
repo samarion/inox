@@ -64,7 +64,7 @@ elements of its bags (`bagElems`), and those of the trees of one element where t
 (`Inox.BagInput.flatArgB`: its values of its shape are of it) and each equality belongs to one constructor, and
 those of the constructors of the scalar records of the quotients of the input (`scalarClaws`). Quantifiers range
 over the sorts that are compared (`detq`), as the bags, whose invariants the checks of the invariants determine. -/
-def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
+def encodedDecls0 (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
   let ts := bagElems N R
   { cmpDecls R.program with
     sigs := ts.flatMap fun t => Bag.sigs N eq inv t (shapeT t)
@@ -73,6 +73,14 @@ def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
       scalarClaws (cmpSorts R.program) R.program
     qfn := false
     detq := true }
+
+/-- `encodedDecls0`, with the types of the bodies of the functions of the input that check, at the types of
+the elements of its bags (`Decls.bodySigs`): the functions that the input defines on bags are typed by their
+bodies, as the fundamental theorem relates their results on related arguments. -/
+def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
+  let d := encodedDecls0 N inv eq R
+  let cs := bodyCands d.E (bagElems N R) (funs R.program)
+  { d with sigs := d.sigs ++ d.bodySigs R.program (cs.length + 1) cs }
 
 /-- The functions `fs` and those that their bodies call, within `n` rounds: the invariants of sorts are checked
 with the functions that they call. -/
@@ -231,7 +239,7 @@ theorem forall₂_right {α β : Type} {r : α → β → Prop} {p : β → Prop
 
 theorem encodedDecls_A (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) :
     (encodedDecls N inv eq R).A = fun _ => none := by
-  funext f; simp [Decls.A, encodedDecls, cmpDecls]
+  funext f; simp [Decls.A, encodedDecls, encodedDecls0, cmpDecls]
 
 section
 variable [ByResults] {O : Oracle} (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) {L : Inox.BagInput.BagLink}
@@ -360,13 +368,16 @@ theorem assumption_of_encoded :
     simp only [Bool.and_eq_true] at this
     exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2⟩
   have hDl : ∀ F, (dc.congruent O R'.program Rep F).Laws R'.program O Rep := fun F => by
-    refine laws_of_entries hO (fun s hs _ => ?_) (fun p hp => ?_)
-      (fun hm _ => by simp [dc, encodedDecls, cmpDecls] at hm) (fun {f θ v} hv => ?_)
-      (fun p hp => by simp [dc, encodedDecls, cmpDecls] at hp)
+    refine laws_of_entries hO (fun s hs hl => ?_) (fun p hp => ?_)
+      (fun hm _ => by simp [dc, encodedDecls, encodedDecls0, cmpDecls] at hm) (fun {f θ v} hv => ?_)
+      (fun p hp => by simp [dc, encodedDecls, encodedDecls0, cmpDecls] at hp)
       (hq := fun _ => by
         have hW := (checkData_ok hI hO.toSoundRest hD).sorts hS
         exact ⟨hW, fun {_ _ _ _ _ _ _ _ _ _ _ _} => checkInvs_det hI hO.toSoundRest (hT R'.program) hW (checkData_bools hD)⟩)
-    · obtain ⟨t, ht, hs⟩ := List.mem_flatMap.1 hs
+    · rcases List.mem_append.1 hs with hs | hs
+      swap
+      · rw [(Decls.mem_bodySigs _ _ hs).2] at hl; cases hl
+      obtain ⟨t, ht, hs⟩ := List.mem_flatMap.1 hs
       exact Bag.sigs_law_of T hO hL (bagElems_erase ht) hR s hs
     · rcases List.mem_append.1 hp with hp | hp
       swap
@@ -406,7 +417,7 @@ theorem assumption_of_encoded :
       exact .inl h6
     have QA := assumption_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
       (I := fun f => R'.hasFns = true → CongruentAt (cmpSorts R'.program) O R'.program Rep f)
-      hc (by simp [dc, encodedDecls, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
+      hc (by simp [dc, encodedDecls, encodedDecls0, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
       (fun c f tps x y hc hx hy e => hEq2 c f tps x y hc (hT2 _ _ _ ((hRe _ _ _).2 hx))
         (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) ?_ ?_ ?_
     · rw [encodedDecls_A] at QA
@@ -434,7 +445,7 @@ theorem assumption_of_encoded :
       · rw [codes_of_encoded h0 is ps b] at hc; cases hc
     have QA := assumption_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
       (I := fun _ => False)
-      hc (by simp [dc, encodedDecls, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
+      hc (by simp [dc, encodedDecls, encodedDecls0, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
       (fun c f tps x y hc hx hy e => hEq2 c f tps x y hc (hT2 _ _ _ ((hRe _ _ _).2 hx))
         (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) (fun _ v _ _ hv => (hno v hv).elim)
       (fun hQ => by funext v; exact propext ⟨fun h => hno v h, False.elim⟩)
