@@ -3672,7 +3672,7 @@ def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Boo
     (k : LK) : Bool :=
   match b, b' with
   | .Let x a c, .Let x' a' c' =>
-    fresh x' && (k :: [LK.bool, .prim, .int, .any]).any fun ka =>
+    fresh x' && (k :: (kindOf S Γ a).toList ++ [LK.bool, .prim, .int, .any]).any fun ka =>
       lowersCheck S 1000 Γ a a' ka &&
         lowersCheck S 1000 (bindCtx Γ x (some (.Variable x', ka))) c c' k
   | _, _ => false
