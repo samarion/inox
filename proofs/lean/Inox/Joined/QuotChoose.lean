@@ -232,4 +232,19 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let L0 : Link := { L with ri := L.φ.map Prod.fst }
   some ({ L0 with ri := Link.rinvOf R r (L.φ.length + 1) L0 }, es)
 
+/-- The refinements of the results of uninterpreted functions that the lowering may assume of their calls next to
+quotients (`urefsQuotCheck`). -/
+def Link.quotRefsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
+  (L.υ.filterMap fun (f, _) => match L.unintTyOf R f with
+    | some (.PiType ps (.RefinementType y _ pred)) => some (f, param_ids ps, y, pred)
+    | _ => none).filter fun x => let L := { L with ur := [x] }; urefsQuotCheck R L && urefsDispCheck R L
+
+/-- The link `L` next to quotients, where the lowering assumes the refinements of the results of uninterpreted
+functions (`Link.quotRefsOf`), if there are any, and where it assumes none. -/
+def Link.quotRefs (L : Link) (R : InputRead) (r : TermSteps) : List Link :=
+  let ur := L.quotRefsOf R
+  if ur.isEmpty then [L] else
+  let L0 := { L with ur, rf := L.φ.map Prod.fst }
+  [{ L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }, L]
+
 end Inox.Joined

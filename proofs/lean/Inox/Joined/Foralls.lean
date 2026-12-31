@@ -4075,11 +4075,11 @@ def deepParOk (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) : Bool :=
     | _ => true
 
 /-- The parameters of the uninterpreted functions whose refinements the lowering guards have sorts in
-the query (`parSort`), whose values their typing symbols decide, or are function values that the link
+the query (`parSort`), whose values their typing symbols decide, if the link has any, or are function values that the link
 applies, or sets or maps of `collTy`, or hold function values (`deepParOk`). -/
 def guardSortsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   R.total || (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
-    L.ur.all (fun (f, _) => match L.unintTyOf R f with
+    (L.tys.isEmpty || L.ur.all fun (f, _) => match L.unintTyOf R f with
       | some (.PiType ps _) => (param_types ps).all fun T => deepParOk R r L T &&
           (L.freePar R T || L.fnPar R T || collTy R.stepGt R.ctors R.sorts T || L.decDeep R T ||
             (parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T).isSome)

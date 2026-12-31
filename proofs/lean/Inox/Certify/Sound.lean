@@ -893,7 +893,8 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   rw [← (withFactEqvs_same hr0).2] at htr
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
   split at h
-  · next L es _ =>
+  · next L0 es _ =>
+    obtain ⟨L, -, h⟩ := List.findSome?_isSome_iff.mp h
     split at h
     · next Q hQ =>
       split at h

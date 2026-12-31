@@ -869,11 +869,19 @@ theorem adtsCmpT_interps : Inox.Quotient.adtsCmpT ({ R with interps := is } : In
     Inox.Quotient.adtsCmpT R.program :=
   funext (adtsCmpT_congr (by unfold Inox.Quotient.cmpSorts; rw [cmpDecls_interps]))
 
+theorem urefsQuotCheck_interps : urefsQuotCheck { R with interps := is } L = urefsQuotCheck R L := rfl
+
+theorem urefsDispCheck_interps : urefsDispCheck { R with interps := is } L = urefsDispCheck R L := by
+  unfold urefsDispCheck
+  rw [clsDisp_interps]
+  rfl
+
 theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
   unfold quotTypesCheck cmpSortsB cmpSorts dispatchTys flatAll
   simp only [flatInst_interps, invsFlat_interps, cmpDecls_interps, varInst_interps, plainInst_interps, plainInsts_interps,
-    quotInsts_interps, typedInsts_interps, clsCodes_interps, clsDisp_interps, adtsCmpT_interps, InputRead.uintSig_interps]
+    quotInsts_interps, typedInsts_interps, clsCodes_interps, clsDisp_interps, adtsCmpT_interps, InputRead.uintSig_interps,
+    urefsQuotCheck_interps, urefsDispCheck_interps]
   rfl
 
 theorem invInstOk_interps : invInstOk { R with interps := is } r L es = invInstOk R r L es := by

@@ -778,7 +778,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
       fun r L => match L.withQuots R r with
-  | some (L, es) => match L.quots with
+  | some (L, es) => (L.quotRefs R r).findSome? fun L => match L.quots with
     | some Q => let r := r.answering Q.ans
       -- the link of the steps with their functions that never get stuck marked, first, to give up early
       if !quotLinked R (markSafe R r L) L Q es then none else

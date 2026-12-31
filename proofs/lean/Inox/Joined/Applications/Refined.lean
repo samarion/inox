@@ -703,7 +703,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       split at this
       · cases this
       · next hn => exact ⟨by revert hn; cases R.total <;> simp, this⟩
-    obtain ⟨hQ, hsorts⟩ := guardSortsOk_spec hυ htot (hur ▸ hr) hfd0
+    obtain ⟨hQ, hsorts⟩ := guardSortsOk_spec hυ htot (fun h => by rw [uguardOf_nil h] at hts; cases hts) (hur ▸ hr) hfd0
     have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
         collTy R.stepGt R.ctors R.sorts T = true ∨
           ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A := fun T hT h1 h2 => by
