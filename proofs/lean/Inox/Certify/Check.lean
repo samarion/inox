@@ -774,6 +774,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
+  let r := oneEach r
   (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
