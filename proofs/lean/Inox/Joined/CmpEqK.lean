@@ -97,12 +97,12 @@ theorem distinct_keys_cls {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) 
 
 end Keys
 
-/-- Booleans and bit-vectors, which hold no maps, are of `KeyTy`. -/
+/-- Booleans, bit-vectors and characters, which hold no maps, are of `KeyTy`. -/
 theorem keyTy_of_finTag {cs : List Constructor} {ss : List ADTSort} : ∀ {K : Ty},
     finTag (erase K) = true → KeyTy cs ss K
-  | .BooleanType, _ | .BVType _ _, _ => .of_step trivial
+  | .BooleanType, _ | .BVType _ _, _ | .CharType, _ => .of_step trivial
   | .RefinementType _ T _, h => KeyTy.refine_iff.mpr (keyTy_of_finTag (K := T) (by simpa only [erase] using h))
-  | .IntegerType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .IntegerType, h | .UnitType, h | .RealType, h | .StringType, h
   | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .FunctionType _ _, h
   | .TupleType _, h | .SetType _, h | .MapType _ _, h | .ADTType _ _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erase, finTag] at h
@@ -211,7 +211,14 @@ theorem mem_tagKeys_valTy {cs : List Constructor} {ss : List ADTSort} : ∀ {K :
     refine ⟨x.toNat, ?_, by simp; omega⟩
     have h4 : ((x.toNat : Nat) : Int) < ((2 ^ w.toNat : Nat) : Int) := by push_cast; omega
     exact_mod_cast h4
-  | .IntegerType, _, h, _ | .UnitType, _, h, _ | .CharType, _, h, _ | .RealType, _, h, _
+  | .CharType, v, _, hv => by
+    cases v <;> simp [valTy, baseV] at hv
+    rename_i c
+    simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq] at hv
+    simp only [erase, tagKeys, List.mem_map, List.mem_range, Value.CharV.injEq]
+    refine ⟨c.toNat, ?_, by simp; omega⟩
+    omega
+  | .IntegerType, _, h, _ | .UnitType, _, h, _ | .RealType, _, h, _
   | .StringType, _, h, _ | .FPType _ _, _, h, _ | .RoundingModeType, _, h, _
   | .TypeParameter _, _, h, _ | .FunctionType _ _, _, h, _ | .TupleType _, _, h, _
   | .SetType _, _, h, _ | .MapType _ _, _, h, _ | .ADTType _ _, _, h, _ | .BagType _, _, h, _
@@ -229,9 +236,13 @@ theorem tagKeys_card {A : Ty} (h : finTag A = true) :
     · simp [tagKeys]
     · simp only [tagKeys]
       refine List.Nodup.map (fun i j hij => ?_) List.nodup_range
+      injection hij with h3; exact Int.ofNat.inj h3
+    · simp only [tagKeys]
+      refine List.Nodup.map (fun i j hij => ?_) List.nodup_range
       injection hij with _ _ h3; exact Int.ofNat.inj h3
   rw [List.toFinset_card_of_nodup hnd, List.length_map]
   cases A <;> simp [finTag] at h
+  · simp [tagKeys, keyCard, KeyCount.finKey]
   · simp [tagKeys, keyCard, KeyCount.finKey]
   · rename_i s w
     simp only [tagKeys, List.length_map, List.length_range, keyCard, KeyCount.finKey, and_true]

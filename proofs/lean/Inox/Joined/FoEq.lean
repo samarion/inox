@@ -972,10 +972,10 @@ theorem keyTy_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : KeyTy cs ss T := by
 end Ty
 
 theorem countless_of_finTag : ∀ {K : Ty}, finTag (erase K) = true → countless K = false
-  | .BooleanType, _ | .BVType _ _, _ => rfl
+  | .BooleanType, _ | .BVType _ _, _ | .CharType, _ => rfl
   | .RefinementType _ T _, h => by
     simp only [erase] at h; simp only [countless]; exact countless_of_finTag h
-  | .IntegerType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .IntegerType, h | .UnitType, h | .RealType, h | .StringType, h
   | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .FunctionType _ _, h
   | .TupleType _, h | .SetType _, h | .MapType _ _, h | .ADTType _ _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
@@ -1104,6 +1104,7 @@ theorem tagKeys_canon {A : Ty} {τ : Value} (h : τ ∈ tagKeys A) : canonK τ =
     List.mem_range] at h
   case BooleanType => rcases h with rfl | rfl <;> simp [canonK, canonD, noFin]
   case BVType s w => obtain ⟨i, -, rfl⟩ := h; simp [canonK, canonD, noFin]
+  case CharType => obtain ⟨i, -, rfl⟩ := h; simp [canonK, canonD, noFin]
 
 /-- A lookup in key-aware normal forms finds the first entry of the key's class, where the keys
 have no maps over Booleans or bit-vectors. -/
