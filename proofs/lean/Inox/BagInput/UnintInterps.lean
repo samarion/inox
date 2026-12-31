@@ -444,6 +444,11 @@ def genInstAt (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRe
     genInstOk C F R0 Re (tyAt (xs.zip tps) T) (tyAt (xs.zip (encTys C.names tps)) (encTy C.names (erase T)))
   | none => false
 
+/-- Whether the element `i` of the coverage is one that bodies only pass around: below `top C`, and no quantifier
+ranges over it. The instances of uninterpreted functions with type parameters at such elements, such as their
+declarations at the elements of their type parameters, are the parametric ones (`PastInst`), with those past `top C`. -/
+def passedElem (C : Coverage) (i : Nat) : Bool := decide (i < top C) && !C.sig.sig.quant i
+
 /-- The lists of `n` elements of `l`. -/
 def tuplesOf {α : Type} (l : List α) : Nat → List (List α)
   | 0 => [[]]
@@ -464,7 +469,8 @@ those of a solution, which the checker doesn't see, so the check is of the insta
 def genBelowCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) : Bool :=
   C.sig.unint.all fun u => match unintTParams C u.1 with
     | some xs => (unintTyOf R0 u.1).isNone && (tuplesOf (List.range (top C)) xs.length).all fun is =>
-      !noBags C.names (is.map (elemTy C.elems)) || genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
+      !noBags C.names (is.map (elemTy C.elems)) ||
+        is.any (passedElem C) || genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
     | none => true
 
 /-- The half of `CovEnc` that typing encoded closures uses: the encoding of `T` is `T'` without refinements, and what
@@ -485,8 +491,10 @@ theorem CovEnc.covPair {O1 : Oracle} {C : Coverage} {R0 Re : InputRead} {Γ : Li
 /-- The premises of an instance of the uninterpreted function `f` with the type parameters `xs`, of the type `T` in
 the input, at the elements `is` of which one is past the coverage, where `sigOf C` has an entry from `polyUnint`. -/
 def PastInst (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) (T : Ty) (is : List Nat) : Prop :=
-  unintTParams C f = some xs ∧ unintTyAt R0 f = some (xs, T) ∧ is.length = xs.length ∧ (∃ i ∈ is, top C ≤ i) ∧
-    ((sigOf C).unint f is).isSome = true ∧ noBags C.names (is.map (elemsAt C)) = true
+  unintTParams C f = some xs ∧ unintTyAt R0 f = some (xs, T) ∧ is.length = xs.length ∧
+    (∃ i ∈ is, top C ≤ i ∨ passedElem C i = true) ∧
+    ((sigOf C).unint f is).isSome = true ∧ noBags C.names (is.map (elemsAt C)) = true ∧
+    ∃ ps pts r b, Interpretation.Interpretation f (is.map (elemsAt C)) ps pts r b ∈ R0.interps
 
 /-- **The instances of the uninterpreted functions with type parameters past `top C` are at declared types**, of
 types without bags that the encoding needs to be tidy. No table lists their types, so `genBelowCheck` can't
@@ -527,7 +535,8 @@ theorem not_pastInst {C : Coverage} {R0 : InputRead} (hud : unintDeclCheck C R0 
 `genBelowCheck`, or past it, at declared types (`GenPastDecl`). -/
 theorem genInst_of_keep {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead}
     (hat : unintsAtCheck C R0 = true) (hgb : genBelowCheck C F R0 Re = true) (hgd : GenPastDecl C R0) {f : Id}
-    {tps : List Ty} (hk : genKeep C R0 f tps = true) :
+    {tps : List Ty} (hk : genKeep C R0 f tps = true) {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
+    (hm : Interpretation.Interpretation f tps ps pts r b ∈ R0.interps) :
     ∃ xs T, unintTyAt R0 f = some (xs, T) ∧ xs.length = tps.length ∧ declared_types R0.sorts tps = true ∧
       (genInstOk C F R0 Re (tyAt (xs.zip tps) T) (tyAt (xs.zip (encTys C.names tps)) (encTy C.names (erase T))) = true ∨
         ∃ is, tps = is.map (elemsAt C) ∧ PastInst C R0 f xs T is ∧
@@ -537,12 +546,14 @@ theorem genInst_of_keep {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re
   rw [hT] at hT'
   cases hT'
   have hil : is.length = xs.length := by rw [hl, List.length_map]
-  by_cases hb : ∃ i ∈ is, top C ≤ i
-  · have hp : PastInst C R0 f xs T is := ⟨hys, hT, hil, hb, hsome, hnb⟩
+  by_cases hb : ∃ i ∈ is, top C ≤ i ∨ passedElem C i = true
+  · have hp : PastInst C R0 f xs T is := ⟨hys, hT, hil, hb, hsome, hnb, ps, pts, r, b, hm⟩
     obtain ⟨hd, htf⟩ := hgd f xs T is hp
     exact ⟨xs, T, hT, by rw [hl], hd, .inr ⟨is, rfl, hp, htf⟩⟩
   · have hlt : ∀ i ∈ is, i < top C := fun i hi => by
-      by_contra hc; exact hb ⟨i, hi, by omega⟩
+      by_contra hc; exact hb ⟨i, hi, .inl (by omega)⟩
+    have hnp : (is.any (passedElem C)) = false := by
+      simp only [List.any_eq_false]; exact fun i hi hp => hb ⟨i, hi, .inr hp⟩
     have he : is.map (elemsAt C) = is.map (elemTy C.elems) :=
       List.map_congr_left fun i hi => elemsAt_lt (hlt i hi)
     obtain ⟨e, hme, rfl⟩ := unintTParams_mem hys
@@ -550,7 +561,7 @@ theorem genInst_of_keep {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re
     simp only [hys, Bool.and_eq_true, List.all_eq_true] at h
     have h2 := h.2 is (mem_tuplesOf hil fun i hi => List.mem_range.2 (hlt i hi))
     rw [he] at hnb ⊢
-    have hg : genInstAt C F R0 Re e.1 (is.map (elemTy C.elems)) = true := by simpa [hnb] using h2
+    have hg : genInstAt C F R0 Re e.1 (is.map (elemTy C.elems)) = true := by simpa [hnb, hnp] using h2
     simp only [genInstAt, hT, Bool.and_eq_true] at hg
     exact ⟨xs, T, hT, by simp [hl], hg.1, .inl hg.2⟩
 
@@ -865,7 +876,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := mergeInterps _ _)] at hck
   have hat := hck.1.1.1.1.2.1
   have hEG : InterpsEncodableG C R0 := interpsEncodableG_of hO h hfit hpl har hdc hUD hat
-    (fun _ _ _ _ _ _ _ hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hck.1.1.1.1.2.2 hgd hk; exact hd)
+    (fun _ _ _ _ _ _ hm hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hck.1.1.1.1.2.2 hgd hk hm; exact hd)
     hit hL hco
   refine unints_sigOf' hfit.1 hat hE hEG (fun g ps pts r b' hm hg => ?_) (fun g tps hk => ?_)
   on_goal 2 =>
@@ -1418,7 +1429,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rw [hT0, Option.some.injEq, Prod.mk.injEq] at hT0'
         obtain ⟨rfl, rfl⟩ := hT0'
         obtain ⟨rfl, rfl⟩ := hall _ _ hm
-        obtain ⟨xs2, T2, hT2, -, hds, hgi⟩ := genInst_of_keep hat hgb hgd hkp
+        obtain ⟨xs2, T2, hT2, -, hds, hgi⟩ := genInst_of_keep hat hgb hgd hkp hm0
         rw [hT0, Option.some.injEq, Prod.mk.injEq] at hT2
         obtain ⟨rfl, rfl⟩ := hT2
         obtain ⟨-, ys, -, hys, -⟩ := genKeep_spec hkp
@@ -1428,7 +1439,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         obtain ⟨e, he, -⟩ := unintTParams_mem hys
         have hne0 : C.sig.unint ≠ [] := List.ne_nil_of_mem he
         have hEG : InterpsEncodableG C R0 := interpsEncodableG_of hO h hfit hpl har hdc hUD hat
-          (fun _ _ _ _ _ _ _ hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hgb hgd hk; exact hd)
+          (fun _ _ _ _ _ _ hm hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hgb hgd hk hm; exact hd)
           hit hL hco
         obtain ⟨-, -, gt, hEn⟩ := hEG _ _ _ _ _ _ _ _ hys hT0 hkp hm0
         have ht := hit.2.2 _ _ _ (unintTyAt_mem hT0) _ _ _ _ _ hm0 hlen
