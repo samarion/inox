@@ -266,7 +266,8 @@ asked is not proved.
   ([`Inox/Quotient/Built.lean`](../Inox/Quotient/Built.lean)) now checks reads of arbitrary typed
   expressions over the parameters via `readType`, `readTypes`, and `readTs_ok`.
 - **Comparisons of functions under intensional equality.** The semantics
-  compares functions extensionally, or not at all. An input that compares values
+  compares functions extensionally, or not at all: intensional equality compares normal forms of
+  Inox, which the semantics deliberately doesn't depend on. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
   elements or keys with functions in bags, maps, intersections or differences,
   that compares values of quotients whose equivalences are propositions in
