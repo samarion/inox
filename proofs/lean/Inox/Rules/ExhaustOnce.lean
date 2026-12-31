@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.Reached.Fields
 public import Inox.TypeOf
 public import Inox.Certify.TermSet
@@ -125,8 +126,11 @@ theorem distinctTested_eq (h : native_String × SmtDatatypeDecl × SmtTerm → U
     simp only [distinctTested, List.map_cons, Certify.distinctBy, distinctTested_eq h as]
 
 /-- `exhaustClauses`, by hashes of the whole terms that testers are applied to, so that only terms that are
-mostly equal are compared. -/
+mostly equal are compared. The equal parts of the terms are made the same in memory first, where comparing
+them takes no time. -/
 def exhaustClausesOnce (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
+  let p := oneObject (D, ts)
+  let D := p.1; let ts := p.2
   (distinctTested (testedAll ts) ∅ []).filterMap fun (s, dd, x) =>
     match D.find? fun d => decide (nm d.name = s ∧ d.decl = dd) with
     | some d =>
@@ -142,7 +146,8 @@ def exhaustClausesOnce (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
   have h := @Certify.distinctBy_eq _ testedBEq testedBEq_lawful (fun a => wholeHash a.2.2) (ts.flatMap testedIn) ∅ []
     fun a => by simp
   rw [e] at h
-  rw [exhaustClausesOnce, testedAll_eq, distinctTested_eq, h]
+  simp only [exhaustClausesOnce, oneObject_eq]
+  rw [testedAll_eq, distinctTested_eq, h]
   rfl
 
 end Inox.Bridge
