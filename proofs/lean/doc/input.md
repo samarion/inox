@@ -2052,15 +2052,19 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   parameters, tuples, sets, maps, and datatypes without invariants, equalities
   of their own or refined fields, and, where functions are partial, functions
   between such types. The results are of first-order types, or tuples and
-  datatypes without equalities of their own that hold functions (`extTy`). A
-  datatype may hold itself. Where it comes back to itself through the result of
-  a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does
-  (`extTo`), the semantics doesn't determine whether two such values without an
-  end are equal, but equal ones have the same results however far they are
+  datatypes without equalities of their own that hold functions (`extTo`). A
+  datatype may hold itself, and come back to itself through the result of
+  a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does. Equal
+  values of such a type have the same results however far they are
   unrolled (`SameRes`, the greatest relation that a step keeps), so that their
-  codes are equal (`csame_of_ext`). So the link lowers extensional equalities
-  that hold at these types, but not those that don't: function values of one code
-  may differ. The link checks the direction that it needs of each equality, at
+  codes are equal (`csame_of_ext`). The definition of `ext-equal` alone doesn't
+  determine whether two such values without an end that nothing tells apart are equal. The proofs take
+  an oracle whose answers to extensional equalities are the greatest ones that
+  the definition gives (`Oracle.ExtCoherent`,
+  [`ExtCoherent.lean`](../Inox/ExtCoherent.lean)), which every sound oracle has a
+  variant of, with the same determined answers. There, values of one code are equal
+  (`ext_of_csame`, by `ext_coind`), so a solution whose constraints hold can use differences of
+  such values too. The link checks the direction that it needs of each equality, at
   functions (`extDir`) and at the tuples, sets and datatypes that hold them
   (`xk_low`): an equality that doesn't hold needs only parameters of types whose
   values, as Inox types them, the classes speak of (`extIn`).
