@@ -1270,8 +1270,19 @@ is at the type without them. So whether functions are total is said for each typ
 - The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
 - At the types of `selfFn`, every function value of these is related to itself (`perS_selfFn`): evaluation
   takes function values with the same results to such values (`sameResLeaf_ok`), and there these are the
-  related ones (`perS_sameRes`). Parameters and results may be functions and tuples of these; what a parameter
+  related ones (`perS_sameRes`). Parameters and results may be functions, tuples of these, and datatypes
+  with such fields, as lists of functions (`selfResData`); what a parameter
   takes in its turn must be first-order, or a function that needn't terminate.
+
+A lambda of the input has related results in related environments by levels on the functions that its body calls
+(`sameB`). A function that calls itself in a lambda of its body, as `col(t) = z => col(left(t))(z) + ...`, is of no
+level. For these, [`Joined/PerRec.lean`](../Inox/Joined/PerRec.lean) relates the function values that are related
+already and the closures of one lambda in related environments, and shows by coinduction that all are related
+(`per_rec`). The check (`recB`) asks that
+
+- the types of the lambdas are among `ByResults.looses`, as their function values needn't terminate where the function
+  isn't called. The checker adds these types in a second pass (`selfLams`);
+- the function values that other expressions give, as the fields and the variables, take first-order arguments.
 
 ### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
 
@@ -1364,7 +1375,8 @@ The simplifier puts the value of a let into the lambdas of its body in one step,
 `let m = n * n in k(x => x + m)` to `k(x => x + n * n)`. The closures of the two lambdas capture different
 values, so `letStep` ([`LetSteps.lean`](../Inox/Joined/LetSteps.lean)) takes the step as several ones that
 are each checked at its position: they expand the variable where the results have its value, drop the let, and
-rewrite the operands that still differ.
+rewrite the operands that still differ. A step that puts the values of several nested lets in place, as after a function of
+several parameters is applied, drops all of these first (`dropLets`).
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -1483,14 +1495,20 @@ differ.
   first reads the certificate with templates for them, from the definitions of the sources and from the lambdas
   of the input (`withDefs` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)). The input is the same (`readInput_withDefs`),
   and `certifyTotal_sound` speaks of each certificate that is read (`certificatesOf`). Functions with type parameters get
-  one for each instance that is called (`SourceDef.at`). Functions whose bodies have lambdas or quantifiers get no template. The
-  script gets the declarations of the variables of the input that only its templates have (`withVarDecls`).
+  one for each instance that is called (`SourceDef.at`), and a type whose function values only the templates apply gets a
+  function that applies them (`Lowering.applyName`), with its row in the table of the symbols of the solver. The lambdas of a body are symbols of
+  the template with their definitions, as in the templates of the certificate; functions whose bodies have quantifiers get no
+  template. The script gets the declarations of the functions, and of the variables of the input, that only its templates have
+  (`withVarDecls`).
+- A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
+  compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
+  those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
 - A lambda may read a field that only some constructors of a datatype have, as `z => k + head(l)` does, whose name in the link reads the
   field at the same place. The name has the value of the expression where the constraint has the test `is-Cons(l)` (`selTm`, `isTest` of
   [`LamApps.lean`](../Inox/Certify/LamApps.lean)), as names that apply functions ask for the call.
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
-  such lambdas not assumed to give results (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
+  such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
 - A call of a function with type parameters is followed at its type arguments where the checker tells that its body
   always has a value (`totS`), which types its results have (`hasIn`, [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)), and
   which value a let names (`bodyInst`, [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).

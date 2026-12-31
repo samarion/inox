@@ -781,18 +781,38 @@ def mayFail (R : InputRead) : Nat → Expr → Bool
       | _ => false
     | e => ((Inox.Halts.subs e).getD []).any (mayFail R n)
 
+/-- Whether the evaluation of `e` may call the function `f` of `R`, at a depth of at most `n`, also in the bodies of the functions
+that it calls. -/
+def mayCall (R : InputRead) (f : Id) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => match e with
+    | .FunctionInvocation g _ es => g == f || es.any (mayCall R f n) || match lookup_fun R.funs g with
+      | .Ok (.FunDef _ _ _ _ _ b) => mayCall R f (n / 2) b
+      | _ => false
+    | .Lambda _ b => mayCall R f n b
+    | .Let _ a b => mayCall R f n a || mayCall R f n b
+    | .Application g es => mayCall R f n g || es.any (mayCall R f n)
+    | e => ((Inox.Halts.subs e).getD []).any (mayCall R f n)
+
+/-- The types of the parameters of the lambdas in the body of a function of `R` that call the function. -/
+def selfLams (R : InputRead) : FunDef → List (List Ty)
+  | .FunDef f _ _ _ _ b => (Inox.Joined.lamsAt 1000 b).filterMap fun (ps, b) =>
+    if mayCall R f 100 b then some (erase_all (param_types ps)) else none
+
 /-- Where functions are total, the types of functions of the input `R` other than those of `loosePats` that its lambdas
-with an operation that needn't have a value (`mayFail`) may be of, by the types of their parameters: the function values
-of a lambda in the body of a function needn't terminate where the function isn't called. -/
+with an operation that needn't have a value (`mayFail`), or in the body of a function that they call (`selfLams`), may be of,
+by the types of their parameters, those of the instances of the functions that it calls included: the function values of a lambda in the body of a function needn't terminate where the function isn't called. -/
 def failTys (R : InputRead) : List Ty :=
   if !R.total then [] else
   let bodies := R.query ++ R.funs.map fun | .FunDef _ _ _ _ _ b => b
   let As := (bodies.flatMap (Inox.Joined.lamsAt 1000)).filterMap fun (ps, b) =>
     if mayFail R 100 b then some (erase_all (param_types ps)) else none
+  let As := As ++ R.funs.flatMap (selfLams R)
   if As.isEmpty then [] else
   let tys := R.vars.map (fun (x, T) => R.tyOf x T) ++ R.unintTys.map (·.2.2) ++
     (R.ctors.flatMap fun | .Constructor _ _ ps => param_types ps) ++
-    (R.funs.flatMap fun | .FunDef _ _ _ Ts U _ => U :: Ts) ++ bodies.flatMap (tysNamed 1000)
+    (R.funs.flatMap fun | .FunDef _ _ _ Ts U _ => U :: Ts) ++ bodies.flatMap (tysNamed 1000) ++
+    bodies.flatMap fun b => (R.stepGt b).flatMap fun (_, _, Ts, U) => U :: Ts
   ((fnTysInL tys).1.map erase).foldl (fun Ts T => match T with
     | .FunctionType Bs _ => if As.any (Inox.Lowered.tysEqB Bs) && !(R.loosePats ++ Ts).any (Inox.Lowered.tyEq 100 T) then Ts ++ [T] else Ts
     | _ => Ts) []

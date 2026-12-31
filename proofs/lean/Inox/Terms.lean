@@ -1561,7 +1561,7 @@ intended model gives (`GoodOn`). When a body has assumptions, each equation also
 read with the assumptions marked, which says where the body assumes what. -/
 def equations (checked : Checked) : List Equation :=
   let readFrom (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
-    let (lifted, decls) := liftSources (declarations checked) srcs
+    let (lifted, decls) := liftSources (equationDecls checked) srcs
     match parseProof (equationText { checked with sources := lifted.map f } decls) with
     | .ok (terms, _) => some (terms.filterMap equationOf)
     | .error _ => none
@@ -1592,7 +1592,7 @@ def equations (checked : Checked) : List Equation :=
   -- the checks of the refined results (`Checked.resultChecks`), read with the declarations of the
   -- variables of the results; a function whose checks don't read checks nothing
   let checks : List (SmtEval.native_String × List (SmtEval.native_String × Term)) :=
-    let (_, decls) := liftSources (declarations checked) readable
+    let (_, decls) := liftSources (equationDecls checked) readable
     checked.resultChecks.filterMap fun (f, sort, cs) =>
       -- the variables of the result are declared last, so that the other symbols have the names
       -- that they have in the equations
@@ -1690,8 +1690,9 @@ structure TermSteps where
   /-- the functions that no equation defines whose calls never get stuck: those that have bodies in
   the input that can't (`Inox.Bridge.safeB`), which the check of the link shows -/
   safe : List String := []
-  /-- the datatypes that the certificate declares, where the script has function values: their types
-  may mention datatypes that no term of the certificate has (`dataOf`) -/
+  /-- the datatypes that the certificate declares, where the script has function values, whose types
+  may mention datatypes that no term of the certificate has (`dataOf`), or compares lambdas, which may capture
+  values of other datatypes -/
   sorts : List SmtType := []
   /-- what the query assumes of `true` of the sets that their typings take elements out of
   (`assumeSplit`) -/
@@ -2304,7 +2305,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     | .expr [.atom "declare-fun", .atom x, .expr [], s] | .expr [.atom "declare-const", .atom x, s] =>
       if s matches .expr (.atom "->" :: _) then none else some (x, s)
     | _ => none
-  let (out, decls, lams, exprs) := liftSourcesL (declarations checked) (checked.sources.map inBodies)
+  let (out, decls, lams, exprs) := liftSourcesL (equationDecls checked) (checked.sources.map inBodies)
     (qls.map fun l => (inBodies l, consts.filter (mentionsAtomS ·.1 l)))
     (checked.expressions.map fun e =>
       (inBodies e, if quantified then consts.filter (mentionsAtomS ·.1 e) else []))
@@ -3787,6 +3788,11 @@ def trustedTerms (checked : Checked) : List Term :=
   | .ok (terms, _) => terms
   | .error _ => []
 
+/-- Whether the query may be of datatypes that no other term of the certificate has (`TermSteps.sorts`): where the script
+has function values, or compares lambdas. -/
+def needsSorts (fns : FnHints) (r : TermSteps) : Bool :=
+  !(fns.vars.isEmpty && fns.apps.isEmpty) || r.kinds.any (·.1 == "LambdaEquality")
+
 /-- Parses the proof and the clauses, and makes the steps of the rules. The datatypes of the names
 `tups` are read back as tuples (`TermSteps.tuples`), and the constants and the functions of `fns`
 as function values and as their applications (`TermSteps.fns`): both are hints, which the reading
@@ -3837,7 +3843,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
                starts := startTerms checked, guards := gs, safe := [],
-               sorts := if fns.vars.isEmpty && fns.apps.isEmpty then [] else sortTerms checked,
+               sorts := if needsSorts fns r then sortTerms checked else [],
                lifts := (liftedEquations checked).map ({ · with tuples := tups, fns := fns }) }
 
 /-- What `termSteps` reads of a certificate whatever the hints: the parses of its proof and of its
@@ -3923,7 +3929,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
                starts := p.starts.get, guards := gs, safe := [],
-               sorts := if fns.vars.isEmpty && fns.apps.isEmpty then [] else p.sorts.get,
+               sorts := if needsSorts fns r then p.sorts.get else [],
                lifts := p.lifts.get.map ({ · with tuples := tups, fns := fns }) }
 
 /-- `termStepsP` with the parses of `checked` is `termSteps`. -/
