@@ -830,15 +830,6 @@ depth where it has a constructor with several fields of the datatype. -/
 def selfVal (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   (List.range 12).any fun n => selfValN cs ss n T
 
-omit [ByResults] in
-/-- The fields of a datatype whose values are related by results are of such types. -/
-theorem perTy_field {s c : Id} {tps Fs : List Ty} (hp : perTy P (.ADTType s tps) = true)
-    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) : ∀ F ∈ erase_all Fs, perTy P F = true := by
-  intro F hm
-  cases hf : perFo P (.ADTType s tps)
-  · exact (perTy_rk_adt hp hf hF F hm).1
-  · exact perTy_of_fo F (foTys_mem (ctorTys_foTys hF (perFo_fo hf)) F hm) ((perFo_keysB hf).ctorTys hF F hm)
-
 theorem perL_values {Ts : List Ty} (h : ∀ T ∈ Ts, ∃ v, PerS O P T v v) :
     ∃ xs, PerL (fnSpec O P) Ts xs xs := by
   induction Ts with
