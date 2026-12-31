@@ -545,4 +545,29 @@ theorem coveredITX_genEquation {r : TermSteps} {Rf : List Inox.Bridge.Refinement
     Inox.Rules.coveredITX r Rf typed X c = true :=
   coveredITX_imp_eqInstS hi hc hb hcl hgt het h.lits
 
+/-- **The equations of the bodies under a guard of their own**: `lambda body` and the bodies of the
+calls that may fail, `(=> g (=> f (= (f args) body)))`, where `f` is the negation of the failure
+of the call, under which the call gives a value. -/
+theorem coveredITX_genEquationUnder {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
+    {typed : Bool} {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances)
+    {c : Term} (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {g f lhs rhs : SmtTerm} (hcl : __eo_to_smt c = .imp g (.imp f (.eq lhs rhs)))
+    (hgt : __smtx_typeof (subst2 (instSubst r defs) g) = .Bool)
+    (hqt : __smtx_typeof (.imp (subst2 (instSubst r defs) f)
+      (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs))) = .Bool)
+    (hft : __smtx_typeof (subst2 (instSubst r defs) f) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (h : Guarded r.baseLits (subst2 (instSubst r defs) g) fun K' =>
+      Guarded K' (subst2 (instSubst r defs) f) fun K'' =>
+      Inox.Sources.eqInstS (Inox.Bridge.funEqs r)
+        ((Inox.Sources.semStarts (Inox.Rules.startsI r) (instSubst r defs)).map
+          fun q => (subst2 (instSubst r defs) q.1, subst2 (instSubst r defs) q.2))
+        K'' (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = true) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_of_srcClause hi hc (by
+    simp only [Inox.Sources.srcClauseB, hb, Bool.true_and]
+    rw [hcl, subst2_imp, subst2_imp, subst2_eq]
+    exact verifyS_imp hgt hqt fun l hl hf => verifyS_imp hft het fun l' hl' hf' =>
+      verifyS_eqInstS (((h l hl).resolve_left hf) l' hl' |>.resolve_left hf'))
+
 end Inox.Rules.Coverage
