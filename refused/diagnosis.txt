@@ -1,0 +1,69 @@
+dep4.txt: varsOf none
+dep5.txt: total false exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no quots
+eq_inv.txt: total true exact 0 adm [] guards true TOLD no QUOT OK quots cong
+gf_fbi.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gf_ff.txt: total true exact 12 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gf_fib.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gf_fp.txt: TIMEOUT
+gf_frb.txt: TIMEOUT
+gf_inv.txt: varsOf none
+gf_ip.txt: TIMEOUT
+gf_lstf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gf_optf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gf_rec.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no quots cong
+gi_fbi.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gi_ff.txt: total true exact 12 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gi_fib.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gi_fp.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT OK quots cong
+gi_frb.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT OK quots cong
+gi_inv.txt: varsOf none
+gi_ip.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT OK quots cong
+gi_lstf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gi_optf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+gi_rec.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no quots cong
+lc_fbi.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+lc_ff.txt: total true exact 12 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+lc_fib.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+lc_fp.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+lc_frb.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+lc_ip.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+lc_lstf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lc_optf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lc_rec.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no quots cong
+lg_fbi.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lg_ff.txt: total true exact 12 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lg_fib.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lg_fp.txt: varsOf none
+lg_frb.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lg_inv.txt: varsOf none
+lg_ip.txt: varsOf none
+lg_lstf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lg_optf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+lg_rec.txt: varsOf none
+ua_fbi.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ua_ff.txt: total true exact 9 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+ua_fib.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ua_fp.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ua_frb.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ua_ip.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ua_lstf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+ua_optf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+ua_rec.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no quots cong
+ug_fbi.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ug_ff.txt: total true exact 9 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+ug_fib.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ug_fp.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ug_frb.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ug_ip.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots
+ug_lstf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+ug_optf.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no quots cong
+ug_rec.txt: total true exact 5 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no quots cong
+ur_fbi.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_ff.txt: total true exact 11 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_fib.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_fp.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_frb.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_ip.txt: total true exact 8 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_lstf.txt: total true exact 7 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK QUOT no cong
+ur_optf.txt: total true exact 6 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD OK fo QUOT no quots noclo cong
+ur_rec.txt: total true exact 7 adm [no quantifiers range over functions, and no functions take functions] guards true TOLD no QUOT no cong
