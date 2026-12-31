@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 04:56 (Zurich).
+Last update: December 31, 2026, 05:08 (Zurich).
 
 ## The goal
 
@@ -81,9 +81,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Collect the seventh batch on `seventh-batch` and build it once: a faster check of the largest certificates (`one-object`), and
-   calls that Inox evaluates to lambdas.
-2. State the premises of `Congruence`, `Holds` and the recursive `Enables`, which have no chain of earlier steps. The one of
+1. Build the seventh batch once, from `seventh-batch`: a faster check of the largest certificates, functions that take or return sets of
+   quotients, results of uninterpreted functions whose type is refined by a predicate on the arguments, and the premise of
+   `Congruence`. It waits for a change to the reader, for calls that Inox evaluates to lambdas. Measure both sets.
+2. State the premises of `Holds` and the recursive `Enables`, which have no chain of earlier steps. The one of
    `Unreachable` is stated (`FailChained`, see below).
 3. Take up the two paused pieces, or drop them, once it is settled who works on them.
 4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
@@ -126,9 +127,9 @@ The set is of an Inox with #814: 509 certificates, of which the sixth batch prov
 | `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
 | `BinarySearchTreeQuant2` (2) | One isn't linked; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
 | `Instantiation`, `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | `Instantiation` needs quantifiers over disjunctions; `Tutorial-0` needs two changes of the semantics, which are to be decided |
-| `MergeSort2` (2), `split-preserves-content` | The input isn't linked, once the check is fast enough to say so | Open |
-| `Formulas-1` | Accepted, but the check takes about six minutes | The search is being made faster |
-| `sort-preserves-content-2` | The check takes over 60 seconds | The search is being made faster |
+| `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | The cause is being looked for |
+| `Formulas-1` | Accepted, but the check takes over six minutes | The search is being made faster |
+| `sort-preserves-content-2` | Accepted, but the check takes 94 seconds | The search is being made faster |
 | `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values | The encoder |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
