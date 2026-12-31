@@ -238,6 +238,19 @@ asked is not proved.
   `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
   functions does with the keys of its arguments, nothing tells that this function has results of its
   types at all arguments.
+- **Bags under total functions, where a refinement of a result applies a function parameter.** Under total
+  functions, the encoded interpretations need results in the refinements of their results at all type-checked
+  arguments (`ResultsRefined`). This includes closures of the encoded program that encode nothing, such as `u : (n :
+  {z | 0 < z}) (f : Int → Int) → {y | f n < y}` at any `f'`. `resultsRefCheck` takes these results from the input,
+  so it needs `argTyOk` parameters, which `f` isn't. The guard (`guardCheck`) makes the encoded body check its
+  refinement, but `guardNoFn` refuses function parameters. The guard proof (`GuardHolds`, `interpsAgreeAt_guard`)
+  goes by induction on the fuel of a call in the program of the interpretations. A guard that applies `f` may
+  call the guarded interpretation again (`h k = u(k, λj. h j)`). Its truth in that program comes from
+  `ResultsRefined` at a fuel that nothing bounds by the fuel of the call, so the induction doesn't reach it. Proving
+  this case needs a termination argument for guards that apply closures, to replace that bound: a logical relation on
+  closures, or a rank of the closures that reach a guarded interpretation where no defined function reaches one. It
+  also needs closures to move between the program of the stand-ins and the input, in place of `noCloV`
+  (`tcvl_guarded_admitted`, `tcvl_collsNA_move`). See [notes/function-parameter-guards.md](notes/function-parameter-guards.md).
 - **Calls of generic functions at refined types of elements, where bodies use closures.** The encoding
   of bags may read a call of a function with type parameters at the erasures of its type arguments
   (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
