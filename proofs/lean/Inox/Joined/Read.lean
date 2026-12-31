@@ -1046,6 +1046,72 @@ def smTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Insts) (M : List (Ty
   (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T &&
     (if (ekOf τ ds T').isSome then ekTyOk D τ τs M T' else tabTyOk D τ τs M T')
 
+/-- A field of a datatype whose values are lowered along the types of their fields (`lowA`) is
+lowered to a field of its lowered type: its type is of `ekTyOk`, or, under refinements, one of maps
+of `tabTyOk`, which are lowered to maps of the bridge over finite keys. Only the fields themselves
+may be such maps: their elements, keys and values are of `ekTyOk`. -/
+def fieldEkOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
+  | .RefinementType _ T _ => fieldEkOk D τ τs M T
+  | T => ekTyOk D τ τs M T || tabTyOk D τ τs M T
+
+/-- `fieldEkOk` of each type. -/
+def fieldsEkOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : List Ty → Bool
+  | [] => true
+  | T :: Ts => fieldEkOk D τ τs M T && fieldsEkOk D τ τs M Ts
+
+section FieldEk
+variable {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)}
+
+/-- The types of `ekTyOk` are of `fieldEkOk`. -/
+theorem fieldEkOk_of_ek : ∀ {T : Ty}, ekTyOk D τ τs M T = true → fieldEkOk D τ τs M T = true
+  | .RefinementType _ T _, h => by
+    rw [fieldEkOk]; rw [ekTyOk] at h; exact fieldEkOk_of_ek h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [fieldEkOk, h]
+
+/-- `fieldEkOk_of_ek` of each type. -/
+theorem fieldsEkOk_of_ek : ∀ {Ts : List Ty}, ekTysOk D τ τs M Ts = true →
+    fieldsEkOk D τ τs M Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [ekTysOk, Bool.and_eq_true] at h
+    simp only [fieldsEkOk, fieldEkOk_of_ek h.1, fieldsEkOk_of_ek h.2, Bool.and_self]
+
+/-- A type of `fieldEkOk` that is neither one of maps nor a refinement is of `ekTyOk`. -/
+theorem ek_of_fieldEkOk {T : Ty} (hm : ∀ A B, T ≠ .MapType A B)
+    (hr : ∀ x U p, T ≠ .RefinementType x U p) (h : fieldEkOk D τ τs M T = true) :
+    ekTyOk D τ τs M T = true := by
+  cases T with
+  | MapType A B => exact absurd rfl (hm A B)
+  | RefinementType x U p => exact absurd rfl (hr x U p)
+  | _ => simpa [fieldEkOk, tabTyOk] using h
+
+/-- A refinement is of `fieldEkOk` where the type that it refines is. -/
+theorem fieldEkOk_refine {x : Id} {T : Ty} {p : Expr} :
+    fieldEkOk D τ τs M (.RefinementType x T p) = fieldEkOk D τ τs M T := by
+  rw [fieldEkOk]
+
+/-- A dependent tuple is of `fieldEkOk` where the tuple of its components is. -/
+theorem fieldEkOk_sigma (ps : List Param) (U : Ty) :
+    fieldEkOk D τ τs M (.SigmaType ps U) = fieldEkOk D τ τs M (.TupleType (param_types ps ++ [U])) := by
+  simp only [fieldEkOk, tabTyOk, Bool.or_false, ekTyOk_sigma]
+
+/-- The keys and the values of a map of `fieldEkOk` are of `ekTyOk`, and its keys are infinite or
+finite and listed, with values of a sort with a default. -/
+theorem fieldEkOk_map {A B : Ty} (h : fieldEkOk D τ τs M (.MapType A B) = true) :
+    ekTyOk D τ τs M A = true ∧ ekTyOk D τ τs M B = true ∧ finFreeD D (lowTy τs M A) = true ∧
+      (infSort (trT D (lowTy τs M A)) = true ∨
+        finKey (trT D (lowTy τs M A)) = true ∧ simpleSort (trT D (lowTy τs M B)) = true) := by
+  simp only [fieldEkOk, ekTyOk, tabTyOk, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with ⟨⟨hA, hB⟩, hi, hff⟩ | ⟨⟨⟨⟨hA, hB⟩, hk⟩, hs⟩, hff⟩
+  · exact ⟨hA, hB, hff, .inl hi⟩
+  · exact ⟨hA, hB, hff, .inr ⟨hk, hs⟩⟩
+
+end FieldEk
+
 theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts := by
   induction Ts with
   | nil => rfl
@@ -1205,7 +1271,7 @@ def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty �
 
 /-- The constructors of the datatypes `es` of the input, at their type arguments, are matched with
 constructors of the first-order datatypes of `D` that `M` matches them with, of fields of the types that the types of
-their fields are lowered to. -/
+their fields are lowered to: these may be maps over finite keys, lowered to tables (`fieldEkOk`). -/
 def richMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (es : List (Id × List Ty)) : Bool :=
   es.all fun (s, tps) => ekTyOk D τ τs M (.ADTType s tps) && cs.all fun
@@ -1213,7 +1279,7 @@ def richMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty �
       match findCtor D ((K c (erase_all tps)).getD c) with
       | some (d, _, fs') => d.name == lowData M s tps &&
         Inox.Lowered.tysEqB (fs'.map Prod.snd) (lowTys τs M (fieldsAt cs ss s tps c)) &&
-        ekTysOk D τ τs M (fieldsAt cs ss s tps c)
+        fieldsEkOk D τ τs M (fieldsAt cs ss s tps c)
       | none => false
 
 /-- The constructors of the sort `s` of the input with those of the datatype `s'` of `D`,
