@@ -433,6 +433,7 @@ whose bodies show it. -/
 def callResp (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
   respFns (dataOf r) (sigsR r) (symNames (sigsR r) L ++ graphNames R r L) (callDefs r (freeFns R r L))
 
+unseal Inox.Joined.Link.rtypSym in
 theorem callResp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     callResp { R with interps := is } r L = callResp R r L := rfl
 
@@ -596,6 +597,7 @@ theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation)
     simp only [totalIter, totalApps_interps, linkVals_interps,
       totalIter_interps R is r L fs T Rs Ca Cd Cf ls J n]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     totalK { R with interps := is } r L ls J = totalK R r L ls J := by

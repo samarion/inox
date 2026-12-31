@@ -560,6 +560,7 @@ theorem refinements_interps (L : Link) :
     L.refinements { R with interps := is } = L.refinements R := by
   simp only [Link.refinements, Link.instIds, Link.fieldRef]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem linkProgram_interps (r : TermSteps) (L : Link) :
     linkProgram { R with interps := is } r L = linkProgram R r L := by
   unfold linkProgram
@@ -661,6 +662,7 @@ theorem ownInvFn_interps [ByResults] : ownInvFn { R with interps := is } r L = o
   unfold ownInvFn
   rw [sig_interps, invLowFn_interps, ownSort_interps]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
     (M : List (Id × List Ty × Id)) :
     firstOrderCheck { R with interps := is } r L xq M = firstOrderCheck R r L xq M := by
@@ -748,6 +750,7 @@ theorem clsDataB_interps : clsDataB { R with interps := is } r L = clsDataB R r 
   rw [h1, h2, h3, h4, h5, h6, h7, h8]
   rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
   unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
@@ -914,6 +917,7 @@ theorem predTot_interps (ans : List Id) : predTot { R with interps := is } r L a
   unfold predTot totNames
   rw [refinements_interps]
 
+unseal Link.rtypSym in
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
   funext f o g ks
   have h : L.sig { R with interps := is } = L.sig R := rfl

@@ -62,6 +62,7 @@ def lamTabOnce (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
 omit [ByResults] in
 @[csimp] theorem lamTab_eq_once : @lamTab = @lamTabOnce := rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamTab { R with interps := is } r L = lamTab R r L := by
   have h2 : ∀ L', lamFailOkB true { R with interps := is } r L' = lamFailOkB true R r L' := fun L' => by

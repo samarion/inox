@@ -2060,6 +2060,7 @@ theorem liftsOf_interps (R : InputRead) (is : List Interpretation) (r : TermStep
     simp only [liftOk2, liftOkB_interps, withRefs_interps]
   simp only [liftsOf, liftCond, lamCond_interps, sig_interps, h]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamFailOkB_inBs (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
     lamFailOkB all R r (L.withInBs bs) = lamFailOkB all R r L := by
   funext u e

@@ -107,6 +107,9 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
+-- the signature of a link doesn't depend on the interpretations, which `Link.rtypSym` doesn't read
+unseal Link.rtypSym
+
 section Interps
 variable (R : InputRead) (is : List Interpretation)
 theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R := rfl

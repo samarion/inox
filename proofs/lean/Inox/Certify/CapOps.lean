@@ -74,7 +74,7 @@ theorem op_smt {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {D : List Data} (
         __smtx_model_eval N (.UConst (nm x) (trT D U)) = trV D v) ∧
       __smtx_model_eval N (tr D [] (l.map fun p => (p.1, p.2.1)) e) = trV D u := by
   have hS0 : SigOk D [] := by constructor <;> first | exact hD | simp
-  obtain ⟨h1, h2⟩ := ev (G := noGraph) hO hty hS0 hPD (n := n) (by simp [CallTy]) he (.Env [] _) u (fun x U hx v hv => by
+  obtain ⟨h1, h2⟩ := ev (G := noGraph) hO hty hS0 hPD (n := n) (by simp [Inox.Bridge.CallTy]) he (.Env [] _) u (fun x U hx v hv => by
     simp only [env_vars] at hv
     exact hl _ (binding_vals (D := D) hx hv).1) hu
   have hV : ∀ x U v, (l.map fun p => (p.1, p.2.1)).lookup x = some U →

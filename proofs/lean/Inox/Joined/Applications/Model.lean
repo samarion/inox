@@ -244,14 +244,18 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have hl := lemsCheck_accepted hlink
     rcases accepted_cases L0 R r with hA | hA <;> rw [hA] at h hl
     · exact ⟨Link.withInBs { L0 with ur := [] } (bs ++ L0.witBs O R bs), (linkCheckAt_inBs R r _ _).trans h, rfl, rfl,
-        rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl rfl,
+        rfl, rfl, .inl rfl, ((linkProgram_inBs R r _ _).trans (linkProgram_withUr (L := L0) (u := []) (f := L0.rf))).symm,
+        ((freeBodies_inBs R r _ _).trans (freeBodies_withUr (L := L0) (u := []) (f := L0.rf))).symm,
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl rfl,
         (congrArg (fun l => Link.sig l R) hA).trans (sig_inBs R _ _).symm, rfl,
         ((ds_inBs R _ _).trans (ds_refs ..)).symm, rfl, rfl, (lemsCheck_inBs R r _ _).trans hl⟩
     · exact ⟨(L0.withRefs R r).withInBs (bs ++ L0.witBs O R bs), (linkCheckAt_inBs R r _ _).trans h,
         (withRefs_refinements (R := R) (r := r) L0).symm,
         (withRefs_ctors (R := R) (r := r) L0).symm, rfl, rfl,
         .inr ((withRefs_ur (R := R) (r := r) L0).trans (refsOf_inBs R _ _).symm),
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+        ((linkProgram_inBs R r _ _).trans (linkProgram_withUr (L := L0) (u := L0.refsOf R) (f := _))).symm,
+        ((freeBodies_inBs R r _ _).trans (freeBodies_withUr (L := L0) (u := L0.refsOf R) (f := _))).symm,
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, .inr rfl, (congrArg (fun l => Link.sig l R) hA).trans (sig_inBs R _ _).symm, rfl,
         ((ds_inBs R _ _).trans (ds_withRefs ..)).symm, rfl, rfl, (lemsCheck_inBs R r _ _).trans hl⟩
   -- the solution that the graph reads the types of the typing symbols at (`Link.tysD`)

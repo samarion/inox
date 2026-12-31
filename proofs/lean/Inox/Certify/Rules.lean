@@ -2726,17 +2726,20 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let C := codeNoFailClauses r L.nf
   X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ callNoFailClauses r)))
 
+unseal Inox.Joined.Link.rtypSym in
 theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     callEqs { R with interps := is } r L = callEqs R r L := by
   simp only [callEqs, callEqsAt, valuesOf_interps, linkVals_interps]
   rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) : lamsOf { R with interps := is } r L J = lamsOf R r L J := by
   funext C
   have hn : lamNamesIn { R with interps := is } r L C = lamNamesIn R r L C := rfl
   simp only [lamsOf, lamEqOf_interps, etaClauses_interps, capClauses_interps, hn, show lamNames { R with interps := is } r L = lamNames R r L from rfl]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
@@ -4035,6 +4038,11 @@ theorem funTysOk_interps (R : InputRead) (is : List Interpretation) :
   simp only [InputRead.funTysOk, compOk_interps]
   rfl
 
+unseal Inox.Joined.Link.rtypSym in
+theorem qtyOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (p : Ty × Ty × Inox.Lowered.LK × Option Id) :
+    Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := rfl
+
 /-- Where the input linked with the query (`linkCheck`) satisfies the rules theorem
 in the intended model (`rulesCheck`), the input has no solution whose values are as the link says of
 the arguments where function values differ (`WitFIn`), whatever the interpretations of its
@@ -4068,7 +4076,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW
     have e (p : Ty × Ty × Inox.Lowered.LK × Option Id) :
-        Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := rfl
+        Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := qtyOk_interps R is r L p
     have e6 : selfsOk { R with interps := is } = selfsOk R := rfl
     simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, e6, funext e]
   have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by

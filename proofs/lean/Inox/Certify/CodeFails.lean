@@ -1307,18 +1307,21 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
   obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))
   exact ⟨v, hv, by simpa only [LamCode.term, lamCodeOf, List.lookup_nil] using hV z T hz v hv⟩
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamCodeFailOkB_inBs (all : Bool) (R : InputRead) (r : TermSteps) (L : Link)
     (bs : List Binding) : lamCodeFailOkB all R r (L.withInBs bs) = lamCodeFailOkB all R r L := by
   funext u e
   simp only [lamCodeFailOkB, bodyReflB, lamCond_inBs, sig_inBs]
   rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem liftFailOkB_inBs (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
     liftFailOkB all R r (L.withInBs bs) = liftFailOkB all R r L := by
   funext l
   simp only [liftFailOkB, bodyReflB, liftCond, lamCond_inBs, sig_inBs]
   rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamCodeFailOkB_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : lamCodeFailOkB all { R with interps := is } r L = lamCodeFailOkB all R r L := by
   funext u e
@@ -1336,6 +1339,7 @@ theorem bodyTys_interps (R : InputRead) (is : List Interpretation) (L : Link) :
   funext Γ ps ys ks e
   simp only [bodyTys, opCtx, kindVTy_interps]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem qryFun_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     qryFun { R with interps := is } r L = qryFun R r L := rfl
 
@@ -1349,6 +1353,7 @@ theorem lamFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpretatio
     (L : Link) : lamFailsOf all { R with interps := is } r L = lamFailsOf all R r L := by
   simp only [lamFailsOf, lamCodesOf_interps, lamFailOkB_interps, withRefs_interps]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : lamCodeFailsOf all { R with interps := is } r L = lamCodeFailsOf all R r L := by
   have h3 : ∀ L', liftFailOkB all { R with interps := is } r L' = liftFailOkB all R r L' := fun L' => by
@@ -1357,12 +1362,15 @@ theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpret
     rfl
   simp only [lamCodeFailsOf, lamCodesOf_interps, lamCodeFailOkB_interps, h3, liftsOf_interps, withRefs_interps]
 
+unseal Inox.Joined.Link.rtypSym in
 theorem qryFun_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
     qryFun R r (L.withInBs bs) = qryFun R r L := rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem qryFun_ur (R : InputRead) (r : TermSteps) (L : Link) (ur : List (Id × List Id × Id × Expr)) :
     qryFun R r { L with ur := ur } = qryFun R r L := rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem qryFun_withRefs (R : InputRead) (r : TermSteps) (L : Link) :
     qryFun R r (L.withRefs R r) = qryFun R r L := rfl
 
@@ -1582,6 +1590,7 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
 
+unseal Inox.Joined.Link.rtypSym in
 theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     codeFailCall { R with interps := is } r L = codeFailCall R r L := rfl
 
