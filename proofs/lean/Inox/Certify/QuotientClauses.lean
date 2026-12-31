@@ -216,8 +216,10 @@ def quotCalls (r : TermSteps) (qs : List ClassSig) : List (SmtTerm × SmtTerm) :
   let ok := quotCallOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ks
   let D := dataOf r
   let es := funEqs r
-  let keep := fun c => (Inox.Joined.defEqIn es D c).isSome || ok c
-  quotCallsOf r qs (Inox.Joined.bodyCands (Inox.Joined.srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
+  -- the signatures of the equations, computed once (`defEqT_eq`, `srcCallsT_eq`)
+  let T := Inox.Joined.defTab es D
+  let keep := fun c => (Inox.Joined.defEqT T c).isSome || ok c
+  quotCallsOf r qs (Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
 
 /-! ## The clauses hold -/
 

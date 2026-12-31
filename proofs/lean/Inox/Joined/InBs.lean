@@ -267,8 +267,25 @@ theorem freeTrue_inBs (Γs : List (Id × Ty)) :
   simp only [wkeys_inBs, truth_inBs]
   rfl
 
+theorem tabSort_inBs : (L.withInBs bs).tabSort R r = L.tabSort R r := rfl
+
+theorem tabRight_inBs : (L.withInBs bs).tabRight R r = L.tabRight R r := rfl
+
+theorem witDs_inBs : (L.withInBs bs).witDs R = L.witDs R := rfl
+
+theorem guardTab_inBs : (L.withInBs bs).guardTab R r = L.guardTab R r := by
+  funext T
+  unfold Link.guardTab
+  rw [tabSort_inBs, tabRight_inBs, witDs_inBs, sig_inBs]
+  rfl
+
+theorem guardFn_inBs : (L.withInBs bs).guardFn R r = L.guardFn R r := rfl
+
 theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := by
-  unfold Link.guardElem; simp only [sig_inBs]; rfl
+  funext T
+  unfold Link.guardElem
+  rw [guardTab_inBs, guardFn_inBs]
+  rfl
 
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 
@@ -374,13 +391,18 @@ theorem callLow_inBs : callLow R r (L.withInBs bs) = callLow R r L := by
   rw [pqLow0_inBs, sig_inBs]
   rfl
 
+theorem instHeld_inBs : instHeld R r (L.withInBs bs) = instHeld R r L := by
+  funext e e'
+  unfold instHeld Link.instPs Link.instKey Link.dfltOk
+  simp only [typGuards_inBs, sig_inBs, ctx_inBs, lamSub_inBs, ω_inBs, wits_inBs]
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [keptPairs_inBs, falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantP_inBs, quantProp_inBs,
     sig_inBs, ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs,
-    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs, callLow_inBs]
+    sortPairs_inBs, ω_inBs, ωg_inBs, wits_inBs, gkeys_inBs, callLow_inBs, instHeld_inBs]
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
   funext q q'
@@ -505,7 +527,7 @@ theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
 theorem laTy_inBs : (L.withInBs bs).laTy R = L.laTy R := by
   have h : (L.withInBs bs).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_inBs]; rfl
-  funext c x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h, argN_inBs]; rfl
 
 theorem laCheck_inBs : laCheck R r (L.withInBs bs) = laCheck R r L := by
   funext c p

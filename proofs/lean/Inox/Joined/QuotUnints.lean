@@ -38,7 +38,7 @@ noncomputable def unintsBy (cd : Ty → Value → Int) (R : InputRead) (L : Link
 
 variable {cd : Ty → Value → Int} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {G : Graph}
 
-instance [h : G.Unfolds] : (unintsBy cd R L G).Unfolds := ⟨h.app, fun _ _ => rfl⟩
+instance [h : G.Unfolds] : (unintsBy cd R L G).Unfolds := ⟨h.app, fun _ _ => rfl, fun _ => rfl⟩
 
 instance [h : G.Reads] : (unintsBy cd R L G).Reads := ⟨h.sel⟩
 

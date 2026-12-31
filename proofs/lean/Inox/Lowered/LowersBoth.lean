@@ -30,10 +30,13 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
 /-- The stored types of a map don't matter to what it is lowered to. -/
 theorem vk_mmap_none {K : CMap} {A B : Option Ty} {k w : LK} {v v' : Value}
-    (h : VK K C (.mmap A B k w) v v' CT) : VK K C (.mmap none none k w) v v' CT := by
+    (ht : tabAtB A k = false) (h : VK K C (.mmap A B k w) v v' CT) :
+    VK K C (.mmap none none k w) v v' CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
   refine vk_rep.mpr ⟨u, r, ?_⟩
-  cases u <;> cases v' <;> first | exact h | exact ⟨K.keyTag_none _, h.2⟩
+  have hn : tabAt A k = none := by simp [tabAt, ht]
+  cases u <;> cases v' <;> first | exact h |
+    exact ⟨K.keyTag_none _, (mapLooks_none rfl).mpr ((mapLooks_none hn).mp h.2)⟩
 
 /-- A proposition is only of the kind of any value, or of the results of lemmas, where it has a
 lowering. -/
@@ -57,7 +60,7 @@ theorem sameV_back {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k
     cases vk_any.mp hR with
     | prim h => simp [IsPrim] at h
     | prop => exact vk_any.mpr (.prop _ _ _ _)
-    | @kind k _ _ hk h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
+    | @kind k _ _ hk _ h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
         | cases vk_data.mp h
         | exact (h : False).elim
 
@@ -3229,7 +3232,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
-  | @mapMerge Θ _ t t' a a' b b' A0 B0 A9 B9 A8 kk w g tps hg hkk hwk _ _ _ iht iha ihb =>
+  | @mapMerge Θ _ t t' a a' b b' A0 B0 A9 B9 A8 kk w g tps hg hkk hwk htab htab1 _ _ _ iht iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iht := iht.1
     replace iha := iha.1
@@ -3267,7 +3270,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
                       cases m2' <;> try (simp only [VK] at r2; done)
                       next kt' vt' ys' d2' =>
                       simp only [set_elems] at hrest hzs
-                      obtain ⟨hh, rest', zs', hrest', hzs', rz⟩ := hSrc.keeps.merge (elK_of_key hkk) (set_vh hu0 ru)
+                      obtain ⟨hh, rest', zs', hrest', hzs', rz⟩ := hSrc.keeps.merge (elK_of_key hkk)
+                        (by simp [tabAt, htab1]) (set_vh hu0 ru)
                         h10 r1 h20 r2 hrest hzs
                       have hm : mergeRes O P fuel (.SetV A' xs0') (.MapV A1' B1' xs' d1')
                           (.MapV kt' vt' ys' d2') = .Ok (.MapV kt' vt' zs' d2') := by
@@ -3278,8 +3282,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
                       simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
                         e3 f (by omega)]
                       exact hMerge.1 g kk hg w _ _ _ _ hkk hwk ⟨_, _, .SetV A xs0, vk_all (by simpa only [VK] using ru)⟩
-                        ⟨_, _, .MapV A1 B1 xs d1, vk_all (vk_mmap_none r1)⟩
-                        ⟨_, _, .MapV kt vt ys d2, vk_all (vk_mmap_none r2)⟩ fuel hm f
+                        ⟨_, _, .MapV A1 B1 xs d1, vk_all (vk_mmap_none htab1 r1)⟩
+                        ⟨_, _, .MapV kt vt ys d2, vk_all (vk_mmap_none htab r2)⟩ fuel hm f
                         (by omega) _ _
                     · cases hks
                   · cases hks
@@ -5511,7 +5515,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hv
+      simp only [capture, (LSig.Applies.beta (S := S) ps b _ hβ).2,
+        fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ).1] at hv
       split at hv
       · cases hv
       · next hpos =>
@@ -5577,7 +5582,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
           subst hbs0
           simp only [fevalA, Result.Ok.injEq] at hbody
           subst hbody
-          simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hv
+          simp only [capture, (LSig.Applies.beta (S := S) ps b _ hβ).2,
+        fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ).1] at hv
           split at hv
           · cases hv
           · next hpos =>

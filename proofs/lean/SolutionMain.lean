@@ -4,6 +4,7 @@ module
 public import Inox.Census
 public import Inox.Certify.Sound
 public import Inox.Certify.Once
+public import Inox.Rules.BlockerConsts
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -140,7 +141,7 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
       ("the assumptions of the proof are not those of its steps", fun _ => Inox.Rules.closedCheck r),
       ("a fresh symbol is a function of the program or a variable of the query: " ++
         ", ".intercalate (clash.filterMap fun st => (asConst (__eo_to_smt st.const)).map fun c => String.ofList (c.1.map Char.ofNat)), fun _ => clash.isEmpty),
-      ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheck r)] with
+      ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheckAny r)] with
   | some why => { stage := 4, why }
   | none =>
     let left := withCovered R r L (factsLeft r)
@@ -214,6 +215,7 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
       some { stage := 3, left := varsLeft R r L, why
              census := s!"result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {
                (r.equations.filter (!·.refs.isEmpty)).length} equations" ::
+               ((linkParts R r L).filter (!·.2)).map (s!"fails: {·.1}") ++
                census certificate checked R r (own0 ++ ownNames own) lets }
     | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
 
@@ -308,9 +310,10 @@ def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
+  let blockers := args.contains "--blockers"
+  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total" && a != "--blockers"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
+    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] [--blockers] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -326,6 +329,16 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificates := (certificatesOf certificate).map fun certificate =>
           (certificate, Thunk.mk fun _ => acceptTable certificate)
+        -- the constants of the blockers of the steps that come before none of them
+        -- (`Inox.Rules.blockerConstsB`), of each reading of the steps
+        if blockers then
+          for (_, acc) in certificates do
+            if let .ok (_, ss) := acc.get then
+              for s in ss do
+                if let .ok r := s.base.steps.get then
+                  let ms := Inox.Rules.blockerMisses r
+                  let ens := r.fresh.countP fun st => st matches .enables ..
+                  IO.println s!"blockers {file} {n}: {ens} targets, {if ms.isEmpty then "all before" else s!"before none: {", ".intercalate ms}"}"
         match certificates.findSome? fun (certificate, acc) =>
           if byResults then solutionWhyWithW true certificate acc else certifyOneW certificate acc with
         | some why =>

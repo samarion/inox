@@ -159,7 +159,7 @@ theorem argC_interps (L : Link) : L.argC { R with interps := is } = L.argC R := 
 theorem laTy_interps (L : Link) : L.laTy { R with interps := is } = L.laTy R := by
   have h : L.capTy { R with interps := is } = L.capTy R := by
     funext T; simp only [Link.capTy, argN_interps]; rfl
-  funext c x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h, argN_interps]; rfl
 
 theorem laCheck_interps (r : TermSteps) (L : Link) : laCheck { R with interps := is } r L = laCheck R r L := by
   funext c p; unfold laCheck; simp only [laTy_interps]; rfl
@@ -344,8 +344,24 @@ theorem lowerOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (M : List (Id × List Ty × Id)) :
     lowerOk { R with interps := is } L M = lowerOk R L M := rfl
 
+theorem guardTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    L.guardTab { R with interps := is } r = L.guardTab R r := by
+  funext T
+  unfold Link.guardTab
+  rw [show L.tabSort { R with interps := is } r = L.tabSort R r from rfl,
+    show L.tabRight { R with interps := is } r = L.tabRight R r from rfl,
+    show L.witDs { R with interps := is } = L.witDs R from rfl,
+    show L.sig { R with interps := is } = L.sig R from rfl]
+
+theorem guardFn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    L.guardFn { R with interps := is } r = L.guardFn R r := rfl
+
 theorem guardElem_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    L.guardElem { R with interps := is } r = L.guardElem R r := rfl
+    L.guardElem { R with interps := is } r = L.guardElem R r := by
+  funext T
+  unfold Link.guardElem
+  rw [guardTab_interps, guardFn_interps]
+  rfl
 
 theorem lowerConsWBy_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
@@ -397,7 +413,11 @@ theorem guardOkN_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 
 theorem lowerQuant_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (M : List (Id × List Ty × Id)) :
-    lowerQuant { R with interps := is } r L M = lowerQuant R r L M := rfl
+    lowerQuant { R with interps := is } r L M = lowerQuant R r L M := by
+  funext e q'
+  unfold lowerQuant lowerConsW
+  simp only [lowerConsWBy_interps, guardElem_interps]
+  rfl
 
 theorem truth_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (y : Id) : L.truth { R with interps := is } r y = L.truth R r y := rfl
@@ -540,13 +560,21 @@ theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
   simp only [h, sig_interps, ctx_interps, lp_interps, lowM_interps, guardElem_interps]
   rfl
 
+theorem instHeld_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    instHeld { R with interps := is } r L = instHeld R r L := by
+  funext e e'
+  unfold instHeld Link.instPs Link.instKey Link.dfltOk
+  simp only [sig_interps, ctx_interps, exs_interps, wits_interps, typGuards_interps]
+  rfl
+
 theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowR { R with interps := is } r L = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [sig_interps, ctx_interps, keptPairs_interps, lp_interps,
     heldFacts_interps, exs_interps, wits_interps, falseQ_interps, typGuards_interps, guardOkN_interps,
-    truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps]
+    truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps,
+    instHeld_interps]
   rfl
 
 theorem plowTo_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

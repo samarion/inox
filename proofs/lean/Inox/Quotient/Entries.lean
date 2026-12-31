@@ -90,6 +90,7 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
     (hr : ∀ {g θ T x y}, (g, θ, T) ∈ dc.reps →
       R (dc.rules P O) O P Rep (SameTys O) T x y → RepR O P Rep g θ x y)
     (ho : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f)
+    (hm : ∀ f θ v, Rep f θ v → mayRep P v = true)
     (he : ∀ p ∈ dc.exps, ExpLaw (dc.rules P O) O P Rep (SameTys O) p.1 p.2.1 p.2.2 := by exact nofun)
     (hq : dc.detq = true → DetFields O P (fun s ts => dc.E true s && cmpA dc.E true ts) ∧
       InvDet O P (fun s ts => dc.E true s && cmpA dc.E true ts) := by exact nofun) :
@@ -119,6 +120,7 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
     exps := he _
     reps := hr
     sort := ho
+    mayRep := hm
     detq := hq }
 
 end

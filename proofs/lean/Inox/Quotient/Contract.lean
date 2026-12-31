@@ -132,11 +132,13 @@ theorem resultUnints_none (O : Oracle) (P : Program) :
     resultUnints O P (fun _ => False) = fun _ _ => none := by
   funext f θ; simp only [resultUnints, resultApps_none]; split <;> rfl
 
+open Classical in
 /-- The graph that reads the members that `ch` chooses, and answers the functions `A`, the
 function values of which `F` holds, and the uninterpreted functions with such interpretations, with their
-results. -/
+results. The closures of `F` capture the members of the classes of values that `ch` chooses (`capMem`). -/
 noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value)
     (A : Id → Option (List Ty)) (F : Value → Prop := fun _ => False) : Graph where
+  clo v := if F v then mapCaps (capMem P ch) v else v
   call f := (readGraph P ch f).or (resultGraph O P A f)
   app := resultApps O P F
   unint := resultUnints O P F
@@ -145,11 +147,11 @@ noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value)
 theorem unints_classGraph (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty))
     (F : Value → Prop) : Unints P (classGraph O P ch A F) := fun _ _ => rfl
 
-instance (P : Program) (ch : Value → Value) : (readGraph P ch).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl⟩
+instance (P : Program) (ch : Value → Value) : (readGraph P ch).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl, fun _ => rfl⟩
 
 instance (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty)) :
     (classGraph O P ch A).Unfolds := ⟨fun _ => by simp only [classGraph, resultApps_none],
-    fun _ _ => by simp only [classGraph, resultUnints_none]⟩
+    fun _ _ => by simp only [classGraph, resultUnints_none], fun _ => by simp only [classGraph, ite_false]⟩
 
 /-- The function value `f` is a part of a value that code can take out of it. -/
 inductive Holds : Value → Value → Prop where
@@ -290,7 +292,7 @@ theorem readGraph_of_noEq {P : Program} (h : ¬ HasQuotients P) (ch : Value → 
 theorem classGraph_none (O : Oracle) (P : Program) (ch : Value → Value) :
     classGraph O P ch (fun _ => none) = readGraph P ch := by
   simp only [classGraph, readGraph, resultGraph, Option.map_none, Option.or_none, resultApps_none,
-    resultUnints_none]
+    resultUnints_none, ite_false]
 
 /-- The graph of a program without quotients answers nothing but the results of `A`. -/
 theorem classGraph_of_noEq {O : Oracle} {P : Program} (h : ¬ HasQuotients P)

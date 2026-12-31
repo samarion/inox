@@ -444,6 +444,7 @@ theorem trp_left {S : FnSpec O P} : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : T
     .setS hT hx hx (trep_left h e) (mem2_left hm) ⟨hok.1, hok.1⟩
   | _, _, _, _, _, .refine h, e => .refine (trp_left h e)
   | _, _, _, _, _, .perm hT hKc ha _ _, _ => .perm hT hKc ha ha rfl
+  | _, _, _, _, _, .permK hT hKc ha _ _, _ => .permK hT hKc ha ha rfl
 
 theorem trlp_left {S : FnSpec O P} : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value},
     TRLq Ws P l Ts xs ys → l = some (perLeaf S) → TRLq Ws P l Ts xs xs

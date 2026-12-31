@@ -74,7 +74,7 @@ noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
   sel := G.sel
 
 instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {N : LK → Value → Prop} {Q : Quots}
-    {G : Graph} [h : G.Unfolds] : (quotGraph S C Cd CT N Q G).Unfolds := ⟨h.app, fun _ _ => rfl⟩
+    {G : Graph} [h : G.Unfolds] : (quotGraph S C Cd CT N Q G).Unfolds := ⟨h.app, fun _ _ => rfl, fun _ => rfl⟩
 
 instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {N : LK → Value → Prop} {Q : Quots}
     {G : Graph} [h : G.Reads] : (quotGraph S C Cd CT N Q G).Reads := ⟨h.sel⟩

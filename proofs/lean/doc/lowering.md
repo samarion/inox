@@ -347,6 +347,13 @@ parameters of a generic function's body are instantiated first (`instParams`, `i
 those whose names the certificate doesn't give are matched to its skolems by base name, in
 order (`negWits`), since the simplifier renames them (`x!11` of the function for `x!8`).
 
+Where functions may fail, `b'` is `(or b'' f)`, with `f` where the body fails. The body has a value,
+false, so that the assumptions that it evaluates hold, and so does what its parts say
+(`falseFacts`): `f` is false (`noFail`), and `b''` is what the body without its assumptions is lowered
+to (`plainForms`). The encoder names an assumption of an expression of the parameters by a lambda,
+`(λx. assume p x)(e)` for `assume p e`, and `nameAssumes` does so too. The query may also leave out
+disjuncts of the body (`partsB`).
+
 The reader makes a call of a function whose body is a quantifier a proposition wherever it
 occurs (`propify` for every input, with `isProp` knowing the functions that are propositions), so
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
@@ -475,6 +482,12 @@ constructor whose values all do, whatever their fields are (`headInvB`, `Joined/
 `Certify/BuiltNest.lean`). A refinement of the fields of the query may follow from the invariant of a sort whose values
 hold no quotient, as such values are their own representatives (`ownSort`, `Joined/OwnSorts.lean`).
 
+The result of an uninterpreted function may be refined next to quotients, in a query without typing symbols. Its interpretation is of its type, so
+that the predicate holds of the result of each call in the semantics (`uref_holds`, `Joined/QuotUrefs.lean`). A predicate that reads no
+representation then holds of what the call is lowered to as well (`refHolds_graph`), and one that does is assumed not to tell the members
+of a class apart, as the invariants are (`RefsRead`, `InputRead.QuotientsOk.refs`). `Link.quotRefs` (`Joined/QuotChoose.lean`)
+tries the reading of the refinements with these checks.
+
 The certificate may leave out functions of the input that the constraints call, and the equivalence of a quotient
 that only the facts of the steps call: the link adds them to the query without a definition (`Link.withCalls` and
 `withFactEqvs`, `Joined/ExtraCalls.lean`).
@@ -501,8 +514,16 @@ and of the function values that it applies. These symbols hold of every value, s
 (`dropLead_eval`): a quantifier that holds says nothing of the instances that get stuck. The instances of the solver are
 read without them too (`CondAll.dropSyms`, `Joined/InstTypings.lean`, `queryAlls`, `Certify/Rules.lean`).
 
-A quantifier over the values of a quotient, or of a sort that holds one, is refused: the certificate
-states it over the whole datatype, without a guard that says that its parameter is its own class.
+A quantifier that the input asserts over the values of a quotient, or of a datatype or tuples that hold some, ranges over
+the representatives of the classes alone, while the datatype of the query has other constructions too. Inox guards its
+instances with `(= x (abs x))` for each quotient in the parameter, and the reader of the certificates writes the guard in the
+quantifier, as a call of a function for the datatype of the parameter: that function says that a quotient is its own class,
+and of another datatype that its fields are (`ownBody`, `Certify/OwnFns.lean`). The calls of these functions have values at every
+value of the datatype (`ownCall_ok`), and where they are true, the value is one that values of the input are lowered to
+(`ownFn_ok`), so that the instance holds in the input. The solver's instances have the bodies of these functions in place of the
+calls, whose equations the check adds (`unnamedCalls`, `Certify/QuotientRules.lean`). A quantifier over sets, bags or maps
+that hold values of quotients is still refused, as is one over a quotient whose representations hold values of
+quotients: the guard of a collection would quantify over its elements.
 
 The equivalence of a quotient may be a proposition, with quantifiers over calls of functions. Where the input
 has it as a predicate (`InputRead.props`), the assumption is that the semantics decides it on the
@@ -532,11 +553,14 @@ and maps of integers, Booleans, reals, strings and unsigned bit-vectors, the map
 any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
 the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
 of the variable of the query (`quotCapCtx`). Those
-lifted to functions capture sets and maps of integers, Booleans, reals, strings and
-unsigned bit-vectors (`collIdB`) and values of datatypes without quotients, of instances that have no types to
-check (`plainPairsB`) or of `flatInsts` (`flatCapB`, by `flat_up`), as the query's values of these are
-lowerings of values of the input (`quotCapB`, `Certify/QuotLams.lean`). Lifted lambdas that capture values of
-datatypes with an invariant are refused, as the query's value of one need not satisfy it. Such a lambda may give a function value,
+lifted to functions capture any variable of the query, and any term of a type that reaches no real nor
+function (`capValB`, `Certify/Lambdas.lean`): a scalar, set, map, tuple or datatype, also with quotients inside.
+The query's value of such a term need not be what a value of the input is lowered to, as with a tree that
+isn't the representative of its class, or a value of a datatype whose invariant doesn't hold. The function that
+the lambda is lifted to then answers `-1`, the code of no function value (`deadFill`,
+`Lowered/QuotientLams.lean`). The graph never answers the applications of that code, so the clauses that
+state their results hold. Terms with reals inside are captured where they are made of variables of the input
+(`quotCapB`, `Certify/QuotLams.lean`). Such a lambda may give a function value,
 or take and give values of datatypes with fields of function types that the program doesn't compare
 (`Link.clsSortL`, `Joined/QuotModel.lean`). They take the comparison of function
 values by the extensional equality at the types that the query compares by their results (`fnXq`,

@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 12:20 (Zurich).
+Last update: December 31, 2026, 21:38 (Zurich).
 
 ## The goal
 
@@ -31,8 +31,8 @@ The proof has one statement and one pipeline.
 | Pull request | Content | Status |
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
-| 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
-| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first nine compile (`proof-gaps-built`) |
+| 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
+| Next | What `main` still lacks, see below | `fourteenth-batch`, on top of `main`; not built as a whole yet |
 
 ## Status
 
@@ -70,7 +70,16 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `29f8537ac` (sixth batch) | Passes, 9,721 modules, no `sorry` | 493 of 509: all twelve of `extensional-lambdas-on-functions-and-abstract-values` are new, as their check now takes 55 seconds; none lost | 40 of 42, the same ones |
 | `f869c5e9f` (seventh batch) | Passes, 9,729 modules, no `sorry` | 493 of 509, the same ones | 40 of 42, the same ones |
 | `94e8b8af1` (eighth batch) | Passes, 1,310 modules of Inox compiled one by one, without `Closed` | 494 of 509: `extensional-total-functions-in-a-stream` 1 is new, none lost; the twelve of `extensional-lambdas-on-functions-and-abstract-values` took 66 seconds in this measurement, over the limit | 40 of 42, the same ones |
-| `a1405f95d` (ninth batch, `proof-gaps-built`) | Passes, 9,783 modules, no `sorry`, without `Closed` | 494 of 509: the twelve above take 57 seconds again; none lost against the seventh batch | 40 of 42, the same ones |
+| `a1405f95d` (ninth batch) | Passes, 9,783 modules, no `sorry`, without `Closed` | 494 of 509: the twelve above take 57 seconds again; none lost against the seventh batch | 40 of 42, the same ones |
+| `029828c7a` (tenth batch) | Passes, 9,808 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above were accepted in a second run, in 54 seconds, after they passed the limit in the first | 40 of 42 |
+| `0c65bd93a` (eleventh batch) | Passes, 9,848 modules, no `sorry`, without `Closed` | 494 of 509, the same ones, with the repair `9650a13de` of one definition of `Terms`; without it, `quantifiers-over-bodies-with-lambdas` 5 and `Predicate-0` are lost | 40 of 42, the same ones |
+| `8203a001a` (twelfth batch) | Passes, 9,869 modules, no `sorry`, without `Closed` | 494 of 509, the same ones, in one run: the twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds | 40 of 42 |
+| `d11ca66cc` (thirteenth batch, `proof-gaps-built`) | Passes, 9,871 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above passed the limit in the measurement, beside a compilation, and are accepted in 51 seconds on their own | 40 of 42, the same ones |
+
+The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
+accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
+same check on the set of 509 accepts 505; the other files are `intensional-nullary-lambda`, `domain-set-with-refined-elements` (a step that
+the checker only trusts) and `Instantiation`, as before.
 
 The regression certificates have 60 seconds for each file.
 
@@ -84,20 +93,18 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Complete the tenth batch on `tenth-batch`, build it once and measure both sets. It holds quantifiers next to quotients, refined results
-   next to quotients, quantifiers over disjunctions of propositions, the loops through blockers cut for the converse, representatives of
-   lambdas that several steps share, laws of bags derived from the bodies of functions, and bag inputs whose lets are encoded. Lambdas that
-   capture sets of bags (`captured-lambdas`) and the finite-key maps (`finite-key-normal-forms-bridge`) are still to be put on it.
+1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
+   with the new statement.
 2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
-4. Put the quantifiers over disjunctions and the normal forms of finite-key maps on what #832 merged, with one definition for each.
-   Use in the checker what #832 proved on its own so far: definitions of values in blocks of the rules (`intendedCheckExt`), keys of any
-   type next to quotients (`RepKindsA`), erased evaluation of closures (`feval_erasedAt`), and inhabited datatypes and functions in
-   the steps of quantifiers (`inhabTyP`, `prenexAndP`).
+4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
+   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
-6. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
+6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
+   also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
+   is a proposition; and functions may assume well-founded propositions about function values.
 7. Take up the certificates that are still refused, and the clean-up.
 
 ### What the converse still needs
@@ -126,13 +133,20 @@ the parts depend on each other:
    steps that define them; no check of the checker decides it yet, and the test suites don't need one. `Holds` rests on the query.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
-4. **The counterexamples and the axioms**, which rest on both.
+   `GenClause` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean)) states it for the connectives, the failures,
+   the typings and the local definitions, `coveredITX_genEquation` for the equations of the bodies, and
+   `coveredITX_genClause` covers every clause that meets it: 12,700 of the 17,512 clauses of the instances of the
+   regression certificates do, and all but 36 of the others are refused by the check of the sources too. Those are
+   covered by other kinds: the template of the query, instances of quantifiers, typings, bodies at calls that no start
+   gives a value.
+4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxOkB`). Of the 35 in
+   the regression certificates, 13 are at datatypes; the argument for free counterexamples covers integers alone (`cxVars`), and is to cover any type.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
 ### Regression certificates that are still refused
 
-The set is of an Inox with #814: 509 certificates, of which the sixth batch proves 493. The others:
+The set is of an Inox with #814: 509 certificates, of which the twelfth batch proves 494. The others:
 
 | Certificates | Why | Where |
 |---|---|---|
@@ -142,7 +156,7 @@ The set is of an Inox with #814: 509 certificates, of which the sixth batch prov
 | `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | `MergeSort2` needs uninterpreted constants of generic types in the encoding of bags; `split` needs results that are tuples bound by a `let`, and functions at abstract sorts. In progress |
 | `Formulas-1` | Accepted, but the check takes over six minutes | The search is being made faster |
 | `sort-preserves-content-2` | Accepted, but the check takes 94 seconds | The search is being made faster |
-| `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values | The encoder |
+| `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values: it is read since the twelfth batch, but the input isn't linked | The link |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
 ### Inputs with quotients that are still refused
@@ -151,13 +165,12 @@ Still to do:
 
 | Input | Where |
 |---|---|
-| Datatypes that hold functions, and lambdas that capture datatypes and collections, next to quotients | Partly in `main`; that the captures are of their declared types widens what the theorem assumes of quotients, which is to be decided |
+| Datatypes that hold functions, and lambdas that capture datatypes and collections, next to quotients | Partly in `main`; that the captures are of their declared types should follow once lambdas that capture propositions have no type |
 
 Can follow:
 
-- refined results of uninterpreted functions next to quotients (those of the functions of the input are read);
-- asserted quantifiers over the values of quotients: the certificate states them over the whole datatype, so it needs a
-  guard that says that the parameter is its own class, as the solver only instantiates them at such values;
+- asserted quantifiers over sets, bags and maps that hold values of quotients, or over quotients whose representations hold some:
+  the guard that says that these are their own classes would quantify over the elements of the collection;
 - maps with keys of finite types next to quotients (`quotient-key-counts`).
 
 Refused by design: a function that returns the representative itself, since it gives different results for
@@ -165,6 +178,40 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 21:38.** The full build of `fourteenth-batch` is running, with everything that is ready: the variables that stand for the parameters of a
+  quantifier have values of their types whether it holds or not (`instParams`), at the kinds of their datatypes (`wctxD`), so its instances are covered at
+  datatypes and maps too; the faster rule check of quotients (`quotient-rule-speed`); and the instance clauses that chain through others (`coveredITX_of_chained`).
+  Four threads take the rest of the quantifiers: sets, function values, those named by a Boolean, and generic datatypes.
+- **December 31, 21:05.** The thirteenth batch is merged upstream (#833), and `fourteenth-batch` is on main again. All checks of the pull request passed; the build of the
+  closed theorem on the proofs of Logos, of the same Lean files, is still running.
+- **December 31, 20:49.** On `fourteenth-batch`: quantifiers of the input at every type of their variables, measured with one generated input for each place of a
+  quantifier and each type (`feature_matrix.py`). The variables of the query that witness a quantifier have values also where the quantifier holds, and the query
+  reads such a quantifier as its instance there (`instHeld`), so quantifiers that are premises or parts of disjunctions are lowered like those that are asserted. Quantifiers
+  in an equality with a Boolean are assumed too (`trueParts`, `evOf`). With total functions,
+  61 of the 87 inputs are accepted. Also merged: the premises of the clauses of typings and of bodies (`template-clauses`), functions that recurse on a smaller integer
+  (`function-value-witnesses-tenth`), and the repair of the quotient checks for floating-point keys (`fp-key-count`). Not compiled as a whole yet.
+  Not covered yet: parameters of refined types in `instHeld`, sets that are witnesses, the instance that shows that a quantifier named by a false Boolean holds
+  (`HoldsCx` is proved sufficient, no check decides it), and quantifiers over sets and functions that fail under partial functions.
+- **December 31, 19:22.** On `fourteenth-batch`: each counterexample of a quantifier is accepted for its own reason, where all had to have the same one. The files that the
+  batch changes compile one by one; targets in a block of one step mean their blockers, so `EnablesMeant` of steps in order needs less (`semTargetsP_ordered`).
+- **December 31, 18:55.** The pull request is open on the fork, with the thirteenth batch. `fourteenth-batch` holds, not compiled yet as a whole: clauses of templates
+  (`template-clauses`), function values of total functions and with recursion through datatypes (`function-value-witnesses-tenth`), floating-point numbers as finite
+  keys, constants of the steps of the rule reader, and exact admission of encoded functions. Lambdas next to quotients under total functions (`captured-tenth`)
+  join it once they are merged with `loose-quotient-fnvars`. It is built once more is ready, best together with the change of the semantics (step 6).
+- **December 31, 18:53.** The thirteenth batch passes the full build; no certificate of the two sets is lost. It covers calls of functions that assume
+  quantifiers from inside other functions and lambdas, characters as keys of maps, and, for the converse, that the `Enables` steps mean what the check asks
+  where the steps are in order. It is what the next pull request holds. Equality by syntax (`intensional`) stays outside the semantics.
+- **December 31, 17:10.** The twelfth batch passes the full build; no certificate of the two sets is lost. It covers maps whose keys are Booleans or bit-vectors,
+  asserted quantifiers over quotients, bags over calls whose type arguments the encoding erases, function variables with refined results next to quotients, lambdas that capture
+  fields and results of calls, lets in the constraints that hold, and definitions of values in blocks of the rules. Merges of maps over
+  Booleans and bit-vectors are still refused.
+- **December 31, 15:43.** The eleventh batch passes the full build; no certificate of the two sets is lost, with a repair of the condition under which the body of a
+  quantifier fails. It covers function values of datatypes, streams and several type parameters, lambdas that capture sets of bags, tuples and values of
+  quotients, assumptions in the bodies of quantifiers that fail, refined results of uninterpreted functions next to quotients, uninterpreted functions without
+  parameters that may have no value, and steps on quantified variables of datatypes. The twelfth batch is being built.
+- **December 31, 13:47.** The tenth batch passes the full build, and no regression or quotient certificate of the two sets is lost. It covers quantifiers over
+  disjunctions of propositions, quantifiers and refined results next to quotients, laws of bags derived from the bodies of functions, bag inputs whose lets
+  are encoded, and uninterpreted functions over sets of bags. For the converse, the loops through blockers are cut.
 - **December 31, 12:20.** The ninth batch passes the full build, with main and #832 in it; no certificate is lost. It covers the arguments at which function
   values differ for any body of the lambdas, invariants next to quotients, representations of calls that may fail, refined functions of contracts
   under total functions, and part of the generic uninterpreted functions next to bags. `tenth-batch` holds eight more branches, not compiled yet.

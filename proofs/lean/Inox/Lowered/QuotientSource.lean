@@ -307,7 +307,12 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       have h' : ∃ p, P a' b' p := let ⟨a, b, m, r1, r2⟩ := he a' b' m; ⟨(a, b), m, r1, r2⟩
       simp only [g, dite_eq_left h']
       exact h'.choose_spec
-    exact ⟨.MapV A' B' xs' d', .map ⟨K.keyTag_stored hA, h⟩ (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
+    have hn : tabAt A k = none := by
+      obtain ⟨T, rfl, hT⟩ := (Option.any_eq_true _ _).mp hr.2.1
+      have : finTag (erase T) = false := by
+        simp only [infKey] at hT; split at hT <;> simp_all [finTag]
+      simp [tabAt, tabAtB, this]
+    exact ⟨.MapV A' B' xs' d', .map ⟨K.keyTag_stored hA, (mapLooks_none hn).mpr h⟩ (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
       (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1) (fun a' b' m => (hg a' b' m).2.2)
       hd'⟩
   | @data s c tps ks vs hc h hd ih =>
@@ -594,7 +599,7 @@ theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   obtain ⟨rfl, ⟨f, qs, hq, hin, hns⟩, -⟩ := hf _ _ _ hc
   obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (has_tuple_length hvs0)
   obtain ⟨rfl, -, hsel⟩ := hf _ _ _ hk0
-  have hcx := hch _ _ _ (hasX_of_hasS_quot (hS.shape (hQ.quot hq hc) hH) hq)
+  have hcx := hch.1 _ _ _ (hasX_of_hasS_quot (hS.shape (hQ.quot hq hc) hH) hq)
   obtain ⟨r, e1, e2, e3, -⟩ := chosen_spec hO hQ hS hL (hQ.quot hq hc) hq hH
   have hread : ∀ z, readRep Ps sel (.ADTV c tps [z]) = .Ok z := by
     intro z

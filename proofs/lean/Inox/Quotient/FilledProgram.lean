@@ -147,11 +147,18 @@ theorem rep_set (θ : List Ty) (x : Value) :
     RepP hO hT names.equals θ x ↔ Sets.Trees O prog names (RepP hO hT) θ x :=
   repOf_iff (apart hO hT) (p := Sets.part sets hO sortsCmp hT) (.head _)
 
+/-- The representations are of the types that the program declares. -/
+theorem may (f : Id) (θ : List Ty) (x : Value) (hx : RepP hO hT f θ x) : mayRep prog x = true := by
+  refine repOf_all (Q := fun x => mayRep prog x = true) (fun p hp R θ x h => ?_) f θ x hx
+  simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl
+  · exact (by cases (show Sets.Tree _ _ x from h) <;> rfl)
+
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
   refine laws_of_entries hO (fun s hs hl => ?_)
     (Sets.claws_law sets hO (laws hO hT) (rep_set hO hT) rfl) (fun hm _ => by cases hm)
-    (sorted hO hT)
+    (sorted hO hT) (may hO hT)
   simp only [decls, List.mem_append] at hs
   rcases hs with hs | hs
   · exact Sets.sigs_law sets hO (laws hO hT) (rep_set hO hT) rfl s hs

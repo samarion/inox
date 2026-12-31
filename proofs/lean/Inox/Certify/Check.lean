@@ -422,7 +422,7 @@ each choice of the meanings of their targets (`startChoices`): with the function
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
-constants. The failures that nothing defines have the definitions of `failDefs`, and those of
+constants (`okSkolems`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
 first, and then lose them, so that they may be marked as never getting stuck. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
@@ -430,7 +430,7 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
-  let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
+  let rk : TermSteps := { rg with skolems := okSkolems R rg L }
   let rs := (startChoices r).map fun starts => { rk with starts }
   (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
 
@@ -767,8 +767,8 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients
 (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
 rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
-holds (`no_input_solution_quotients`). -/
-def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+holds (`no_input_solution_quotients`), which covers the lambdas that `K` accepts. -/
+def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (K : Option LamCheck) :
     Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
@@ -778,22 +778,22 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
       fun r L => match L.withQuots R r with
-  | some (L, es) => match L.quots with
+  | some (L, es) => (L.quotRefs R r).findSome? fun L => match L.quots with
     | some Q => let r := r.answering Q.ans
       -- the link of the steps with their functions that never get stuck marked, first, to give up early
       if !quotLinked R (markSafe R r L) L Q es then none else
       -- (every construction of the other quotients has a class, which `builtX` reads without these)
-      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es)
+      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' => quotArm R r' L Q es K)
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
 
 /-- The arms of the reading `R` of an input with quotients, and of the steps `r`: that of the input, or, where
 its constraints negate quantifiers, that of the input that has their variables (`InputRead.negated`). -/
-def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (K : Option LamCheck) (R : InputRead) :
     Option String :=
   let _ : ByResults := ⟨false, [], []⟩
-  if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
+  if negCheck R then quotLinkedWhy certificate checked r R.negated K else quotLinkedWhy certificate checked r R K
 
 read_once quotNegWhy
 
@@ -809,7 +809,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r none)
     | .error _ => none
   | .error _ => none
 
@@ -849,7 +849,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
               Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-          (quotNegWhy encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+          (quotNegWhy encoded checked r (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
@@ -879,7 +879,7 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
             (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
             encodedQuotsOk L Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
-          (quotNegWhy encoded checked r Re).map fun _ =>
+          (quotNegWhy encoded checked r (some (encodedLams L)) Re).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
@@ -997,6 +997,9 @@ def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
   why Ls <|>
     let Fs := failTysOf on certificate
     if Fs.isEmpty then none else why (Ls ++ Fs)
+
+/-- The equation of `solutionWhyWith`, made here once, so that the modules that unfold it share it. -/
+theorem solutionWhyWith_eq_1 : type_of% @solutionWhyWith.eq_1 := @solutionWhyWith.eq_1
 
 /-- The types of `ByResults.looses` where no function value need terminate: a type parameter stands for every
 type of functions (`Inox.Joined.anyLooseIn`). -/

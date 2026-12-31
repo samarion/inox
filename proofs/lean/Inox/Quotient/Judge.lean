@@ -69,7 +69,8 @@ equality can be asked (`Ext`), those of the variables that closures and proposit
 (`Cap`), and the templates that satisfy a law, with the types of their holes and of their instances
 (`Exp`). Function values of which `Fn` holds, at the types of their arguments and of their results,
 are related to themselves, whatever code they hold. Where `Opaque` holds, so are all, and nothing is
-accepted that applies one. -/
+accepted that applies one. The check relies on equivalent code having equivalent results only where `Cls`
+holds (`Rules.Coded`). -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
@@ -85,6 +86,7 @@ structure Rules where
   Exp : Tm → List ST → ST → Prop
   Opaque : Prop := False
   Fn : List ST → ST → Value → Prop := fun _ _ _ => False
+  Cls : Prop := True
 
 /-- The type of `x` in a context. -/
 def look : List (Id × ST) → Id → Option ST

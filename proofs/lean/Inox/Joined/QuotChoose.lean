@@ -172,6 +172,29 @@ def Link.withSourceFns (certificate : Logos.Sexp) (checked : Checked) (r : TermS
     if absent.contains a && free.contains g && !L.φ.any (·.2 == g) then some (table.id a, g) else none
   { L with φ := L.φ ++ names }
 
+/-- The body of a function of `x` that may say that the value of `x` is the class that one of the functions `abs` gives,
+or that this holds of its fields. -/
+def ownShape (abs : List Id) (x : Id) : Expr → Bool
+  | .Equals (.Variable y) (.FunctionInvocation a [] [.Variable z]) => x == y && x == z && abs.contains a
+  | .IfExpr (.IsConstructor (.Variable y) _) _ e => x == y && match e with
+    | .IfExpr .. => ownShape abs x e
+    | e => isTrueE e
+  | _ => false
+
+/-- The functions of the query that say of the values of quotients, and of the datatypes that hold them, whether the
+quotients are their own classes, with the types of the input that are lowered to these datatypes. -/
+def Link.ownFnsOf (L : Link) (R : InputRead) (r : TermSteps) (abs : List Id) : List (Ty × Id × Id) :=
+  let is := ((quotTab R L).map (·.2.2.1)).eraseDups
+  (r.equations.map sigOf).flatMap fun s => match s.params with
+    | [(_, .ADTType d [])] =>
+      if (match lookup_fun (progFuns (linkProgram R r L)) s.name with
+          | .Ok (.FunDef _ [] [x] _ _ b) => ownShape abs x b
+          | _ => false) && !L.φ.any (·.2 == s.name) && !L.typFns.any (·.2.1 == s.name) then
+        (is.filter fun i => quotData (dataOf r) L i == d).map fun i =>
+          (.ADTType (L.srt i) (L.instTargs R i), s.name, d)
+      else []
+    | _ => []
+
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/
 def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × List Id) :=
@@ -221,7 +244,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   -- the invariants of the sorts don't guard quantifiers here (`Link.firstOrder`), and those that the query
   -- assumes of the parts of its variables are those of `invsOf`
   let L : Link := { L with
-    quots := some Q, tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
+    quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
   -- (`richVarTy`): only the link with the quotients keeps the equality of these
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
@@ -231,5 +254,20 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   -- the functions that the calls of the invariants are checked with (`invFunsCheck`)
   let L0 : Link := { L with ri := L.φ.map Prod.fst }
   some ({ L0 with ri := Link.rinvOf R r (L.φ.length + 1) L0 }, es)
+
+/-- The refinements of the results of uninterpreted functions that the lowering may assume of their calls next to
+quotients (`urefsQuotCheck`). -/
+def Link.quotRefsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
+  (L.υ.filterMap fun (f, _) => match L.unintTyOf R f with
+    | some (.PiType ps (.RefinementType y _ pred)) => some (f, param_ids ps, y, pred)
+    | _ => none).filter fun x => let L := { L with ur := [x] }; urefsQuotCheck R L && urefsDispCheck R L
+
+/-- The link `L` next to quotients, where the lowering assumes the refinements of the results of uninterpreted
+functions (`Link.quotRefsOf`), if there are any, and where it assumes none. -/
+def Link.quotRefs (L : Link) (R : InputRead) (r : TermSteps) : List Link :=
+  let ur := L.quotRefsOf R
+  if ur.isEmpty then [L] else
+  let L0 := { L with ur, rf := L.φ.map Prod.fst }
+  [{ L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }, L]
 
 end Inox.Joined

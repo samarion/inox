@@ -1662,6 +1662,11 @@ differ.
   clause holds in every model. The lambdas of the sources may be inside other lambdas or in the
   bodies of functions: the solver has the constant in the place of the uninterpreted function
   there too (`Lowering.interpretedConsts`).
+- Where functions are partial, the interpretation of an uninterpreted function `c` without parameters may get stuck
+  or diverge. The constraints are then read with `(assume (not c$fails) c)` for its calls, of a Boolean variable
+  `c$fails` that says that `c` has no value (`guardConstants` of [`Read.lean`](../Inox/Joined/Read.lean)), as the solver
+  has a literal that says so. Where a definition calls `c` too, its calls there are those of the interpretation, and
+  `c$fails` is false in the solutions that the interpretation gives.
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -2854,7 +2859,7 @@ conclusion is.
 - **Free skolems.** The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`). The
   instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
+  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
   follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known

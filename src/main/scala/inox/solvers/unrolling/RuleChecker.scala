@@ -5,6 +5,7 @@ package solvers
 package unrolling
 
 import utils._
+import inox.collections.*
 
 /** Checks the clauses and the assumptions of the unrolling against the rule kernel as it runs (see
   * [[RuleChecker]]). This is meant for tests: it records every clause that the rules build. */
@@ -190,7 +191,7 @@ trait RuleChecker { self: Templates =>
   private[unrolling] def typed(typing: Typing): Unit = if (checkingRules) typing.instantiator match {
     case Constraint(result, closures, _, _, _, _) if !typeResults.contains(result) =>
       val es = typing.arg +: closures.map(_.encoded)
-      typeResults += result -> es.flatMap(constantsOf(_).getOrElse(Set.empty)).toSet
+      typeResults += result -> es.flatMap(constantsOf(_).getOrElse(OrderedSet.empty)).toOrderedSet
     case _ =>
   }
 
@@ -350,7 +351,7 @@ trait RuleChecker { self: Templates =>
     * that link the dispatch define each `rest` as the new operands and the next `rest`. */
   private def lastRest(rest: Encoded): Encoded = {
     var r = rest
-    val seen = scala.collection.mutable.HashSet.empty[Encoded]
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
     while (seen.add(r) && nextRest.contains(r)) r = nextRest(r)
     r
   }
@@ -363,32 +364,32 @@ trait RuleChecker { self: Templates =>
     * the blockers of the other targets. With all of them, a step that joins makes no cycle. */
   private def extendedSteps: (Seq[Step], Set[(Encoded, Encoded)]) = {
     val base = currentSteps.filter(_.kind != "Enables") ++ steps.toSeq.filter(_.kind == "Typed")
-    val taken = base.map(_.symbol).toSet
-    val byTarget = scala.collection.mutable.LinkedHashMap.empty[Encoded, Vector[Encoded]]
+    val taken = base.map(_.symbol).toOrderedSet
+    val byTarget = MutableOrderedMap.empty[Encoded, Vector[Encoded]]
     for ((symbol, blocker, dispatch) <- blocks.toSeq) {
       val target = if (dispatch) lastRest(symbol) else symbol
       if (!taken(target) && !(dispatch && introduced.contains(target))) {
         byTarget(target) = byTarget.getOrElse(target, Vector.empty) :+ blocker
       }
     }
-    val succ = scala.collection.mutable.HashMap.empty[Encoded, Set[Encoded]]
-    def mention(s: Encoded, ms: Set[Encoded]): Unit = succ(s) = succ.getOrElse(s, Set.empty) ++ ms
+    val succ = MutableOrderedMap.empty[Encoded, Set[Encoded]]
+    def mention(s: Encoded, ms: Set[Encoded]): Unit = succ(s) = succ.getOrElse(s, OrderedSet.empty) ++ ms
     for (st <- base) mention(st.symbol, st.mentions)
-    for ((target, bs) <- byTarget; b <- bs) mention(target, constantsOf(b).getOrElse(Set.empty))
+    for ((target, bs) <- byTarget; b <- bs) mention(target, constantsOf(b).getOrElse(OrderedSet.empty))
     def dependsOn(blocker: Encoded, target: Encoded): Boolean = constantsOf(blocker) match {
       case None => true
       case Some(start) =>
-        val seen = scala.collection.mutable.HashSet.empty[Encoded]
+        val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
         val work = scala.collection.mutable.Stack.from(start)
         var found = false
         while (work.nonEmpty && !found) {
           val s = work.pop()
           if (s == target) found = true
-          else if (seen.add(s)) work.pushAll(succ.getOrElse(s, Set.empty))
+          else if (seen.add(s)) work.pushAll(succ.getOrElse(s, OrderedSet.empty))
         }
         found
     }
-    val joined = scala.collection.mutable.Set.empty[(Encoded, Encoded)]
+    val joined = scala.collection.mutable.LinkedHashSet.empty[(Encoded, Encoded)]
     val enabling = byTarget.toSeq.flatMap { case (target, bs) =>
       bs.zipWithIndex.flatMap { case (b, k) =>
         val joins = k == 0 || !dependsOn(b, target)
@@ -396,7 +397,7 @@ trait RuleChecker { self: Templates =>
         if (joins) constantsOf(b).map(ms => Step("Enables", target, Seq(b), ms, None)) else None
       }
     }
-    (base ++ enabling, joined.toSet)
+    (base ++ enabling, joined.toOrderedSet)
   }
 
   /** Checks again, over all the steps of the new reading that the solver has when it refutes
@@ -412,7 +413,7 @@ trait RuleChecker { self: Templates =>
         // what the steps of the targets mean (`OnlyChained`, see
         // `proofs/lean/Inox/Rules/Coverage/EnablesChained.lean`): a target holds only where one of
         // the blockers of its step does, but for a start of an instance, which may mean its call
-        for ((target, bs) <- joined.toSeq.groupMap(_._1)(_._2) if !starts(target)) {
+        for ((target, bs) <- joined.toSeq.orderedGroupMap(_._1)(_._2) if !starts(target)) {
           stepChains.add(mkImplies(target, mkOr(bs.toSeq*)))
         }
         for ((label, clause) <- facts) {
@@ -458,7 +459,7 @@ trait RuleChecker { self: Templates =>
     * kinds never are. A symbol of the block is monotone in them, and other terms where they mention
     * none of them. */
   private def monoBreaks(all: Seq[Step], cycle: Seq[Encoded]): Seq[(String, Step)] = {
-    val in = cycle.toSet
+    val in = cycle.toOrderedSet
     def none(e: Encoded): Boolean = !constantsOf(e).exists(_.exists(in))
     def pos(e: Encoded): Boolean = if (in(e)) true else shapeOf(e) match {
       case Some(Shape.Not(x)) => neg(x)
@@ -494,7 +495,7 @@ trait RuleChecker { self: Templates =>
     * blocker, or of the plain definition of an operand, that mention a symbol of a loop, each with
     * its kind ([[cutKind]]) and its step. */
   private def cutConjuncts(all: Seq[Step], cycles: Seq[Seq[Encoded]]): Seq[(String, Encoded, Step)] = {
-    val loops = cycles.flatten.toSet
+    val loops = cycles.flatten.toOrderedSet
     def operands(e: Encoded): Seq[Encoded] = shapeOf(e) match {
       case Some(Shape.And(xs)) => xs.flatMap(operands)
       case _ => Seq(e)
@@ -510,8 +511,8 @@ trait RuleChecker { self: Templates =>
     * lambdas, the literal `differ` of a comparison of two functions, or something else. */
   private def cutKind(part: Encoded): String = {
     val name = asString(part).takeWhile(c => c != '$' && c != '!')
-    if (constantsOf(part).contains(Set(part)) && (name == "b_free" || name == "differ")) name
-    else if (constantsOf(part).contains(Set(part))) s"other symbol ($name)"
+    if (constantsOf(part).contains(OrderedSet(part)) && (name == "b_free" || name == "differ")) name
+    else if (constantsOf(part).contains(OrderedSet(part))) s"other symbol ($name)"
     else "other term"
   }
 
@@ -524,7 +525,7 @@ trait RuleChecker { self: Templates =>
     * all the values of `bound`, itself and the ones of the same quantifier after it. */
   private[RuleChecker] case class Step(kind: String, symbol: Encoded, parts: Seq[Encoded],
                                        mentions: Set[Encoded], value: Option[Encoded],
-                                       bound: Set[Encoded] = Set.empty)
+                                       bound: Set[Encoded] = OrderedSet.empty)
 
   /** Records the definitions of the symbols `made` that the instance of `contents` by `rule` makes:
     * those that its clauses `clauses` define, each with the symbols of its values and of their guards,
@@ -533,9 +534,9 @@ trait RuleChecker { self: Templates =>
   private def recordLocals(rule: Rule, contents: TemplateContents, subst: Map[Encoded, Encoded],
                            made: Seq[Encoded], clauses: Clauses): Unit = if (shapeOf(trueT).isDefined) {
     // the parts of a collection are picked, and an equation of one says what it is made of
-    val picked = contents.exprVars.collect { case (v, e) if decompositionParts(v) => subst.getOrElse(e, e) }.toSet
-    val fresh = made.toSet -- picked
-    def mentions(es: Seq[Encoded]): Set[Encoded] = es.flatMap(constantsOf(_).getOrElse(Set.empty)).toSet
+    val picked = contents.exprVars.collect { case (v, e) if decompositionParts(v) => subst.getOrElse(e, e) }.toOrderedSet
+    val fresh = made.toOrderedSet -- picked
+    def mentions(es: Seq[Encoded]): Set[Encoded] = es.flatMap(constantsOf(_).getOrElse(OrderedSet.empty)).toOrderedSet
 
     val defined = clauses.flatMap { clause =>
       val (guard, body) = shapeOf(clause) match {
@@ -566,7 +567,7 @@ trait RuleChecker { self: Templates =>
         // the first symbol that the instance makes is its literal
         val values = defined.collect { case (symbol, _, value) if made.headOption.contains(symbol) => value }
         for ((skolem, i) <- skolems.zipWithIndex) {
-          locals += Step("Counterexample", skolem, values, mentions(values), None, skolems.drop(i).toSet)
+          locals += Step("Counterexample", skolem, values, mentions(values), None, skolems.drop(i).toOrderedSet)
         }
       case _ =>
     }
@@ -575,7 +576,7 @@ trait RuleChecker { self: Templates =>
   private def recordStep(rule: Rule): Unit = {
     def step(kind: String, symbol: Encoded, parts: Seq[Encoded], value: Option[Encoded] = None): Unit = {
       val ms = parts.map(constantsOf)
-      if (ms.forall(_.isDefined)) steps += Step(kind, symbol, parts, ms.flatMap(_.get).toSet, value)
+      if (ms.forall(_.isDefined)) steps += Step(kind, symbol, parts, ms.flatMap(_.get).toOrderedSet, value)
     }
     rule match {
       case Rule.Define(guard, literal, value) =>
@@ -585,7 +586,7 @@ trait RuleChecker { self: Templates =>
       case Rule.Enables(blocker, target) => step("Enables", target, Seq(blocker))
       case Rule.Outside(start, element, _, sets, _) if sets.nonEmpty =>
         // a step only where the element is a symbol (see `ruleSteps` in `proofs/lean/Inox/Terms.lean`)
-        if (constantsOf(element).contains(Set(element))) step("Outside", element, start +: sets)
+        if (constantsOf(element).contains(OrderedSet(element))) step("Outside", element, start +: sets)
       case _ =>
     }
   }
@@ -598,9 +599,9 @@ trait RuleChecker { self: Templates =>
     * target is a conjunct. The later ones are facts. */
   private def currentSteps: Seq[Step] = {
     val all = steps.toSeq.filter(_.kind != "Typed")
-    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v), _) => s -> v }.toMap
-    val introducing = all.filter(st => st.kind != "Enables" && st.kind != "Outside").map(_.symbol).toSet
-    val seen = scala.collection.mutable.Set.empty[Encoded]
+    val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v), _) => s -> v }.toOrderedMap
+    val introducing = all.filter(st => st.kind != "Enables" && st.kind != "Outside").map(_.symbol).toOrderedSet
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
     all.filter { st =>
       if (st.kind == "Enables") {
         !introducing(st.symbol) &&
@@ -633,13 +634,13 @@ trait RuleChecker { self: Templates =>
   /** The steps `sts` of the rules with those of the instances (see [[recordLocals]]), their cycles,
     * and those that remain without what the blockers of the targets that start a template mention. */
   private def orderOf(sts: Seq[Step]): (Seq[Step], Seq[Seq[Encoded]], Seq[Seq[Encoded]]) = {
-    val byRules = sts.map(_.symbol).toSet
+    val byRules = sts.map(_.symbol).toOrderedSet
     // the shapes of the terms say which symbols the instances define
     val all = if (shapeOf(trueT).isEmpty) sts
       else inlined(sts ++ locals.toSeq.filterNot(st => byRules(st.symbol)))
     val cycles = cyclesOf(all)
     val left = if (cycles.isEmpty) cycles else cyclesOf(all.map { st =>
-      if (st.kind == "Enables" && starts(st.symbol)) st.copy(mentions = Set.empty) else st
+      if (st.kind == "Enables" && starts(st.symbol)) st.copy(mentions = OrderedSet.empty) else st
     })
     (all, cycles, left)
   }
@@ -655,11 +656,11 @@ trait RuleChecker { self: Templates =>
     * means that its value has its type, whatever the unrolling defines it as. */
   private def inlined(sts: Seq[Step]): Seq[Step] = {
     val definitions = sts.filter(st => st.kind == "Define" || st.kind == "Local" || st.kind == "Lambda")
-      .groupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).toSet).toMap
+      .orderedGroupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).toOrderedSet).toOrderedMap
     sts.map { st => if (st.kind != "Counterexample") st else {
-      val seen = scala.collection.mutable.HashSet.empty[Encoded]
+      val seen = scala.collection.mutable.LinkedHashSet.empty[Encoded]
       val work = scala.collection.mutable.Stack.from(st.mentions)
-      var mentions: Set[Encoded] = Set.empty
+      var mentions: Set[Encoded] = OrderedSet.empty
       while (work.nonEmpty) {
         val s = work.pop()
         if (seen.add(s)) typeResults.get(s).orElse(definitions.get(s)) match {
@@ -676,14 +677,14 @@ trait RuleChecker { self: Templates =>
     * arguments of its step mention, and the steps of a symbol are taken together. */
   private def cyclesOf(sts: Seq[Step]): List[Seq[Encoded]] = {
     val symbols = sts.map(_.symbol).distinct
-    val known = symbols.toSet
+    val known = symbols.toOrderedSet
     val succ: Map[Encoded, Seq[Encoded]] =
-      sts.groupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).distinct.filter(known)).toMap
+      sts.orderedGroupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).distinct.filter(known)).toOrderedMap
 
     // Tarjan's strongly connected components, without recursion
-    val index = scala.collection.mutable.Map.empty[Encoded, Int]
-    val low = scala.collection.mutable.Map.empty[Encoded, Int]
-    val onStack = scala.collection.mutable.Set.empty[Encoded]
+    val index = MutableOrderedMap.empty[Encoded, Int]
+    val low = MutableOrderedMap.empty[Encoded, Int]
+    val onStack = scala.collection.mutable.LinkedHashSet.empty[Encoded]
     val stack = scala.collection.mutable.Stack.empty[Encoded]
     var next = 0
     val cycles = scala.collection.mutable.ListBuffer.empty[Seq[Encoded]]

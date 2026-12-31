@@ -614,17 +614,52 @@ theorem semTargetsOf_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.
     semTargetsOf (condReached s p.eqs) p cands late base blocks = semTargetsP s p0 cands late [] [] base blocks :=
   semTargetsW_eq s hp (startTab_eq cands) late blocks (Before.of_spec base) (cyc := []) fun t => by simp
 
+/-- The symbol that the call `t` applies. -/
+def headTerm : Term → Term
+  | .Apply f _ => headTerm f
+  | t => t
+
+/-- The equation of each function symbol with itself, for those of the calls that the targets of `r`
+start. -/
+def symEqs (r : TermSteps) : List Term :=
+  ((r.starts.map fun q => headTerm q.2).eraseDups.filter fun h => match __eo_to_smt h with
+    | .UConst _ _ => true
+    | _ => false).map fun h => Extend.mkEq h h
+
+/-- The constants of `t`. -/
+def termConsts : Term → List Term
+  | .Apply f x => termConsts f ++ termConsts x
+  | t@(.UConst _ _) => [t]
+  | _ => []
+
+/-- The equation of each constant that the steps of `r` mention with itself, for those that no step
+introduces, once each: such as the local symbols of the instances of templates, which their
+definitions fix rather than steps. -/
+def constEqs (r : TermSteps) : List Term :=
+  let own := introducedNames r.fresh
+  ((r.fresh.flatMap fun st => st.parts.flatMap termConsts).foldl
+    (fun (acc : List Term × Std.HashSet SmtEval.native_String) h => match __eo_to_smt h with
+      | .UConst s _ => if own.contains s || acc.2.contains s then acc else (acc.1 ++ [h], acc.2.insert s)
+      | _ => acc) ([], {})).1.map fun h => Extend.mkEq h h
+
+/-- The clauses that the check of the intended model starts from: the base clauses, and trivial ones
+that mention the function symbols of the calls that the targets start (`symEqs`), which no step
+defines, and the other constants that the steps mention (`constEqs`). A call can thus start before
+any clause is about its function, as that of a function which only the body of another one calls,
+and a blocker can mention a constant that only an instance of a template defines. -/
+def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r ++ constEqs r
+
 /-- The targets of the `Enables` steps of `r` that hold, in the intended model, exactly where the
 calls of the instances that they start give values. The others mean that one of their blockers
 holds. -/
 def semTargets (r : TermSteps) : List SmtTerm :=
-  semTargetsP (condSrcOf r) (pathsOf r) (startCands r) (lateTargets r) [] [] r.base (blocksOf r.fresh)
+  semTargetsP (condSrcOf r) (pathsOf r) (startCands r) (lateTargets r) [] [] (modelBase r) (blocksOf r.fresh)
 
 /-- `semTargets`, reading each step once (`semTargetsOf`). -/
 def semTargetsOnce (r : TermSteps) : List SmtTerm :=
   let p := pathsEv r
   let t := CondTab.of (condSrcOf r) p.eqs
-  semTargetsOf (condReachedT t) p (startCands r) (lateTargets r) r.base (blocksOf r.fresh)
+  semTargetsOf (condReachedT t) p (startCands r) (lateTargets r) (modelBase r) (blocksOf r.fresh)
 
 @[csimp] theorem semTargets_eq_once : @semTargets = @semTargetsOnce :=
   funext fun r => by
@@ -661,7 +696,7 @@ def pathsI (r : TermSteps) : Paths :=
 /-- `pathsI`, reading the paths of the certificate once. -/
 def pathsIOnce (r : TermSteps) : Paths :=
   let p0 := pathsEv r
-  let p := pathsSemP p0 (semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 (startCands r) (lateTargets r) r.base (blocksOf r.fresh)) r.fresh
+  let p := pathsSemP p0 (semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 (startCands r) (lateTargets r) (modelBase r) (blocksOf r.fresh)) r.fresh
   { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits }
 
 @[csimp] theorem pathsI_eq_once : @pathsI = @pathsIOnce := by
@@ -684,7 +719,7 @@ def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
 def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   let p0 := pathsEv r
   let cs := startCands r
-  let ts := semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 cs (lateTargets r) r.base (blocksOf r.fresh)
+  let ts := semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 cs (lateTargets r) (modelBase r) (blocksOf r.fresh)
   let p := pathsSemP p0 ts r.fresh
   guardedCallsOn r { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits } (candsOf cs ts r.fresh)
 
@@ -799,7 +834,7 @@ theorem blocksOkW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.bas
 can follow the base clauses, in blocks, with the meanings of their targets (`semTargets`). -/
 def intendedCheck (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup &&
-    blocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (addClauseNames {} r.base) [] r.base
+    blocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (addClauseNames {} (modelBase r)) [] (modelBase r)
       (blocksOf r.fresh)
 
 /-- `intendedCheck`, reading each step once. -/
@@ -809,16 +844,17 @@ def intendedCheckOnce (r : TermSteps) : Bool :=
     let p := pathsEv r
     let t := CondTab.of s p.eqs
     let cands := startCands r
+    let base := modelBase r
     let blocks := blocksOf r.fresh
-    blocksOkW (condReachedT t) p (PairTab.addAll ∅ cands) (TermTab.addAll ∅ (semTargetsOf (condReachedT t) p cands (lateTargets r) r.base blocks)) (Before.of r.base)
-      (addClauseNames {} r.base) blocks
+    blocksOkW (condReachedT t) p (PairTab.addAll ∅ cands) (TermTab.addAll ∅ (semTargetsOf (condReachedT t) p cands (lateTargets r) base blocks)) (Before.of base)
+      (addClauseNames {} base) blocks
 
 @[csimp] theorem intendedCheck_eq_once : @intendedCheck = @intendedCheckOnce := by
   funext r
   have hp : (pathsEv r).eqs = (pathsOf r).eqs ∧ (pathsEv r).base = (pathsOf r).base ∧
       (pathsEv r).alls = (pathsOf r).alls := ⟨rfl, rfl, rfl⟩
   simp only [intendedCheckOnce, condReachedT_eq, semTargetsOf_eq _ hp]
-  rw [blocksOkW_eq _ hp (startTab_eq _) (TermTab.contains_ofList _) _ _ (Before.of_spec r.base)]
+  rw [blocksOkW_eq _ hp (startTab_eq _) (TermTab.contains_ofList _) _ _ (Before.of_spec (modelBase r))]
   rfl
 
 /-- Whether each derived clause of `r` follows from a definition among its clauses, and every
@@ -877,6 +913,73 @@ def stratifyBlock (sem : Term → Bool) (block : List Step) (names : Std.HashSet
     Option (List BlockStratum) :=
   stratifyFrom sem names block.length block []
 
+/-- The strata of `stratifyFrom` have the steps of the strata before and of the steps left. -/
+theorem mem_stratifyFrom {sem : Term → Bool} :
+    ∀ (n : Nat) (names : Std.HashSet native_String) (rem : List Step) (acc out : List BlockStratum),
+      stratifyFrom sem names n rem acc = some out → ∀ st,
+        st ∈ out.flatMap BlockStratum.steps ↔ st ∈ acc.reverse.flatMap BlockStratum.steps ∨ st ∈ rem
+  | 0, names, [], acc, out, h, st => by
+    simp only [stratifyFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | 0, _, _ :: _, _, _, h, _ => by simp [stratifyFrom] at h
+  | n + 1, _, [], acc, out, h, st => by
+    simp only [stratifyFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | n + 1, names, x :: xs, acc, out, h, st => by
+    unfold stratifyFrom at h
+    dsimp only at h
+    split at h
+    · next i hi =>
+      split at h
+      · next y hy =>
+        rw [mem_stratifyFrom n _ _ _ out h st]
+        have hm : ∀ z, z ∈ x :: xs ↔ z ∈ (x :: xs).eraseIdx i ∨ z = y := by
+          intro z
+          rw [List.mem_iff_getElem?, List.mem_eraseIdx_iff_getElem?]
+          constructor
+          · rintro ⟨j, hj⟩
+            by_cases hji : j = i
+            · subst hji; rw [hy] at hj; exact .inr (Option.some.inj hj).symm
+            · exact .inl ⟨j, hji, hj⟩
+          · rintro (⟨j, -, hj⟩ | rfl)
+            · exact ⟨j, hj⟩
+            · exact ⟨i, hy⟩
+        simp only [List.reverse_cons, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+          BlockStratum.steps, List.mem_append, List.mem_singleton, List.append_nil, hm st]
+        tauto
+      · cases h
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        simp [BlockStratum.steps]
+      · split at h
+        · rw [mem_stratifyFrom n _ _ _ out h st]
+          simp only [List.reverse_cons, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+            BlockStratum.steps, List.mem_append, List.append_nil, List.mem_filter]
+          cases hc : cycleStepConst st <;>
+            simp only [Option.isSome_none, Option.isSome_some, Option.isNone_none, Option.isNone_some,
+              and_true, and_false, or_false, Bool.false_eq_true]
+        · cases h
+
+theorem mem_stratifyBlock {sem : Term → Bool} {block : List Step} {names : Std.HashSet native_String}
+    {strata : List BlockStratum} (h : stratifyBlock sem block names = some strata) (st : Step) :
+    st ∈ strata.flatMap BlockStratum.steps ↔ st ∈ block := by
+  rw [mem_stratifyFrom _ _ _ _ _ h st]
+  simp
+
+/-- Whether the `Enables` steps of each `.bool` stratum mean what the check asks, with the steps
+`done` and the clauses `assums` before the stratum, and the steps of the stratum done: the reach of a
+stratum's calls can't count on the values of the strata after it, which aren't given yet. -/
+def strataEnablesOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
+    List Step → List Term → List BlockStratum → Bool
+  | _, _, [] => true
+  | done, assums, .val st :: rest => strataEnablesOkB s p0 cands cyc (done ++ [st]) (assums ++ st.clauses) rest
+  | done, assums, .bool sts :: rest =>
+    sts.all (enablesOkB s p0 cands cyc (done ++ sts) assums) &&
+      strataEnablesOkB s p0 cands cyc (done ++ sts) (assums ++ sts.flatMap Step.clauses) rest
+
 /-- Generalized `blocksOkB` that additionally accepts blocks decomposed by `stratifyBlock` into
 alternating strata of arbitrary-sort value definitions (`T ≠ .None ∧ T ≠ .RegLan`) and monotone
 Boolean cycles (including non-call `Enables` targets). -/
@@ -891,7 +994,7 @@ def valBlocksOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) 
       (blockFreshB (isCyc cyc) b names && b.all (enablesOkB s p0 cands cyc (done ++ b) assums))) ||
       match stratifyBlock (isCyc cyc) b names with
       | some strata => strataFreshB (isCyc cyc) strata names &&
-          b.all (enablesOkB s p0 cands cyc (done ++ b) assums)
+          strataEnablesOkB s p0 cands cyc done assums strata
       | none => false) &&
     valBlocksOkB s p0 cands cyc (addClauseNames names (b.flatMap Step.clauses)) (done ++ b)
       (assums ++ b.flatMap Step.clauses) bs
@@ -913,12 +1016,23 @@ definitions interleaved with monotone Boolean cycles. -/
 def intendedCheckExt (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup &&
     valBlocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r)
-      (addClauseNames {} r.base) [] r.base (blocksOf r.fresh)
+      (addClauseNames {} (modelBase r)) [] (modelBase r) (blocksOf r.fresh)
 
 /-- Every certificate accepted by `intendedCheck` is also accepted by `intendedCheckExt`. -/
 theorem intendedCheck_imp_intendedCheckExt {r : TermSteps} (h : intendedCheck r = true) :
     intendedCheckExt r = true := by
   simp only [intendedCheck, intendedCheckExt, Bool.and_eq_true] at h ⊢
   exact ⟨h.1, blocksOkB_imp_valBlocksOkB _ _ _ _ _ _ _ _ h.2⟩
+
+/-- `intendedCheck`, and `intendedCheckExt` where it fails: the first reads each step once, and
+the second also accepts blocks of definitions of values and Booleans in strata. -/
+def intendedCheckAny (r : TermSteps) : Bool := intendedCheck r || intendedCheckExt r
+
+theorem intendedCheckExt_of_any {r : TermSteps} (h : intendedCheckAny r = true) :
+    intendedCheckExt r = true := by
+  unfold intendedCheckAny at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact intendedCheck_imp_intendedCheckExt h
+  · exact h
 
 end Inox.Rules

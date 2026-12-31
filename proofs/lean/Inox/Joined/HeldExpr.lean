@@ -24,7 +24,7 @@ namespace Inox.Joined
 open Inox.Semantics
 
 mutual
-/-- The evaluation of the expression goes through no assumption of a proposition, no
+/-- The evaluation of the expression goes through no assumption of a proposition, no closure, no
 application of a closure and no call of an uninterpreted function, and calls functions of `B`
 only. -/
 def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
@@ -32,7 +32,7 @@ def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
   | .Variable _ => true
   | .Let _ x1 x2 => heldE Q B x1 && heldE Q B x2
   | .Application _ _ => false
-  | .Lambda _ _ => true
+  | .Lambda _ _ => false
   | .Forall _ _ => true
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true

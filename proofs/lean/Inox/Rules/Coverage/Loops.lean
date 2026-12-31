@@ -744,8 +744,8 @@ what comes before. -/
 def EnablesMeant (r : TermSteps) : Prop :=
   ∀ pre st post, r.fresh = pre ++ st :: post →
     enablesOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre
-        (r.base ++ pre.flatMap Step.clauses) st = true ∧
-      blockersBefore (semTargets r) (r.base ++ pre.flatMap Step.clauses) st = true
+        (modelBase r ++ pre.flatMap Step.clauses) st = true ∧
+      blockersBefore (semTargets r) (modelBase r ++ pre.flatMap Step.clauses) st = true
 
 theorem blocksOkB_single {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)}
     {cyc : List SmtTerm} : ∀ (sts : List Step) (names : Std.HashSet native_String) (done : List Step)
@@ -779,18 +779,19 @@ theorem targets_nodup {sts : List Step}
 check asks. -/
 theorem intendedCheck_of_ordered {r : TermSteps}
     (hd : r.fresh.Pairwise fun a b => symName a ≠ symName b) (ho : r.fresh.Pairwise Apart)
-    (hf : stepsFreshB (addClauseNames {} r.base) r.fresh = true) (hm : EnablesMeant r) :
+    (hf : stepsFreshB (addClauseNames {} (modelBase r)) r.fresh = true) (hm : EnablesMeant r) :
     intendedCheck r = true := by
   unfold intendedCheck
   rw [Bool.and_eq_true, decide_eq_true_eq, blocksOf_ordered ho]
-  exact ⟨targets_nodup hd, blocksOkB_single r.fresh _ [] r.base hf fun pre st post he => hm pre st post he⟩
+  exact ⟨targets_nodup hd, blocksOkB_single r.fresh _ [] (modelBase r) hf fun pre st post he => hm pre st post he⟩
 
 /-- **The check of the intended model accepts the steps with their loops cut**, where what the
 blockers of the calls mention is all that keeps them from an order, and the `Enables` steps mean what
 the check asks. -/
 theorem intendedCheck_cut {r : TermSteps} {q : List Step × List Term}
     (hi : ∀ st ∈ q.1, Introduces st)
-    (hb : ∀ st ∈ q.1, ∀ s, symName st = some s → (addClauseNames {} r.base).contains s = false)
+    (hb : ∀ st ∈ q.1, ∀ s, symName st = some s →
+      (addClauseNames {} (modelBase (withSteps r (cutArranged r q)))).contains s = false)
     (hd : q.1.Pairwise fun a b => symName a ≠ symName b) (hl : LoopsCut (startsCall r) q.1)
     (hm : EnablesMeant (withSteps r (cutArranged r q))) :
     intendedCheck (withSteps r (cutArranged r q)) = true := by

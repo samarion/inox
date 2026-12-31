@@ -35,8 +35,8 @@ from the input alone that it has no solution (`inputWhy`). The others accept the
 - `intendedCheck`: the targets of the `Enables` steps are distinct, and the steps can be
   introduced block by block, so that the intended model exists.
 - `apart`: the symbols that the steps introduce are not functions or variables of the input.
-- `cxsOk` or `cxAllsCheck`: the counterexamples of the quantifiers of the query are ones, or are
-  vacuous.
+- `cxsOk`: each counterexample of a quantifier of the query is one, or is vacuous, or the query assumes its
+  quantifier (`cxOkB`).
 - `coverAll`: each fact is covered by a rule (`coveredITExt`), or follows from the clauses of the
   steps, the facts before it and the clauses that are known to hold in the intended models.
 

@@ -61,7 +61,8 @@ On the interpretations and the values:
   quotients' values, and that no function or constraint tells the members of a class apart, nor the
   body of a quantifier that a constraint negates (`InputRead.negated`), nor the invariant of a sort that
   reads representations, by functions on the quotients that a value holds (`InvsRead`,
-  [`InvsRead.lean`](../Inox/Joined/InvsRead.lean)). Stainless
+  [`InvsRead.lean`](../Inox/Joined/InvsRead.lean)), nor the refinement of the result of an uninterpreted
+  function that does (`RefsRead`, [`QuotUrefs.lean`](../Inox/Joined/QuotUrefs.lean)). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
@@ -170,6 +171,10 @@ asked is not proved.
 - **Dropped lets of uninterpreted functions without parameters.** The semantics lets the interpretation of an uninterpreted
   function diverge, also without parameters, so a let of a call of one can't be dropped where the let isn't used: the
   expression with the let may have no value. A certificate where Inox drops such a let is refused.
+- **Uninterpreted functions without parameters, of types without values.** Where functions are partial, the input is
+  read with a variable for the value of such a function and one that says that it has none (`guardConstants`). A type that has no
+  values has no value for the first, so the theorem says nothing of the interpretations of a function of such a type,
+  which have none.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
   tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function
@@ -261,7 +266,8 @@ asked is not proved.
   ([`Inox/Quotient/Built.lean`](../Inox/Quotient/Built.lean)) now checks reads of arbitrary typed
   expressions over the parameters via `readType`, `readTypes`, and `readTs_ok`.
 - **Comparisons of functions under intensional equality.** The semantics
-  compares functions extensionally, or not at all. An input that compares values
+  compares functions extensionally, or not at all: intensional equality compares normal forms of
+  Inox, which the semantics deliberately doesn't depend on. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
   elements or keys with functions in bags, maps, intersections or differences,
   that compares values of quotients whose equivalences are propositions in
@@ -351,6 +357,30 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
     doesn't remove the hypothesis. Where `exactFns C` isn't empty, `varOracle` admits no closure at an instance
     whose results hold one of the types of functions of `C.fnKinds` without the instance being one of them
     (`ExactAt`, `varOracle_admits_out`).
+    The typing of such a body alone doesn't give `has_type` of its closure: termination under total functions
+    holds only for bodies that a check accepts (an arbitrary typed body may not terminate or get stuck), and no
+    theorem gives `congruent` for an arbitrary body where sorts have equalities. The route taken instead is the
+    encoded program's oracle: `varOracle` admits, at the types of `exactSet C R0`, only the encodings of closures
+    that the input admits (`EncodesFn`), so that an argument of the encoded program at such a type relates to one
+    of the input, and the induction over types of functions of any order that exists for `exactFns`
+    (`fnTy_back`, `fnTy_fn_back`, over `FnsTy`) types it in the input. Where the input declares uninterpreted
+    functions with type parameters (`hasGenUnints`), `exactSet` holds every type of functions without refinements
+    or the datatype of the encoder, at its kind `kindOf` (`pastFns`); elsewhere it is `exactFns C`, and the proofs
+    that take `hasGenUnints R0 = false` are those of the inputs accepted today. What is open on this route:
+    - **One kind per type of functions.** `EncodesFn` relates at the kind that `exactSet` gives the type, and the
+      theorems of `encOracle` ask for one kind per type (`hG` in `FnAdmit.lean`). The coverage gives types of
+      functions kinds of its own (`C.varFns`, `C.fnKinds`, the kinds of its elements), so these have to be `kindOf`
+      where the input has uninterpreted functions with type parameters, and such an input is refused otherwise
+      (only those inputs, which `unintDeclCheck` refuses today). The kinds of one type can't be converted into each
+      other: `Rel` at `.fn ks k` holds of a closure through an `Encodes` derivation of its body at the kinds `ks`
+      and `k` (`Rel.closure`), and a derivation at other kinds is another encoding of the body, at elements of
+      other relations (`relAt` differs between an element and the one that `kindOf` gives the same type, as
+      between `passOf` and `bagOf`), so `Rel` at one kind of a type doesn't give `Rel` at another.
+    - **The proofs on `exactFns` at the past types.** `ExactLams`, `VarFns`, `QuantFns` and `ArgSorts` take the
+      properties of the types of `exactFns` from `exactFnsCheck` and `argFnTyCheck`, which check the list; at the
+      types of `pastFns` these have to be proved for every type, and `FnsTy` only covers types built from `ArgTy`
+      types, sorts, tuples and types of functions, with first-order leaves (`argFo`): sets and maps whose elements
+      hold functions, and sorts whose type arguments hold functions, stay open.
   - **Calls of lambdas at type parameters.** `relInstsOk` over `inSigs` needs the instances that the lambdas of the
     input call; a call of a generic uninterpreted function at a type parameter has no interpretation of the input
     at that instance, so `Interped` can't list it.
@@ -372,15 +402,40 @@ through the types of its fields counts as infinite, as Inox's `keyCount` counts 
 a type argument isn't used and the type has finitely many values.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
-A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
-SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `infSort` holds of the
-sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
-entry for every other key, which the bridge does not build yet.
+In the SMT bridge, a map whose keys are Booleans or bit-vectors (and so characters, rounding modes
+and floating-point numbers, which reach the bridge as bit-vectors) is the table of Logos that lists
+every key of its sort (`mapV`, `tableOf`, `Inox/FinMaps.lean`), with the default of the sort of its
+values: Logos compares such maps by their tables, as the semantics compares them key by key
+(`trV_map_eq_fin`, `keys_cover_keyFin`, `Inox/Data.lean`). `Source.kind` (`Inox/Source.lean`) gives
+such a map a kind only where its values are of a sort without datatypes, functions or maps
+(`simpleSort`), whose default is a canonical value. The parts of a table that the typed terms read
+(`partSteps`, `Inox/TypedTerms/Steps.lean`) are its values at selects whose key is of the sort of its
+keys (`keyTyped`), and its default is not read: the default of a table is that of the sort of its
+values, not the default of the Inox map.
+
+Maps whose keys are the unit type or a datatype are still refused by the bridge, until the
+semantics counts the values of a datatype exactly at every depth of its sorts.
 
 The normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
 and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by their defaults and
 entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
 not by an assumption.
+
+The relation of lowered values (`VK`, `Inox/Lowered/Kinds.lean`) relates a map whose stored key
+type is Booleans or bit-vectors, at a kind of keys of these, as a table over all the keys of the
+type (`tabAt`, `TabRel`, `MapLooks`): each key of the type finds related values, as `mgetK` looks
+them up by `canonK` (`Inox/NormalFormK.lean`), and the keys of the lowered map are keys of the
+table. Every other map is related by its lookups and default as before (`LookRel`). Some steps still
+refuse tables by a check, which no certificate accepted before loses, since `ekOf`
+(`Inox/Joined/Read.lean`) still gives map kinds only to `countless` key types:
+- merges of maps (`MapMerge` in `Inox/Lowered/Lower.lean`, `lowersCheck` and the `mapMerge` rule ask
+  `tabAtB` false);
+- the classes of map values (`ck`, `Inox/Joined/ClassTypes.lean`, asks a `countless` stored key
+  type);
+- the typings of maps by symbols and witnesses of keys (`mapSymKind`, `mapAlts` and `KeyWit.ok`,
+  `Inox/TypedTerms`, ask `tabAtB` false), whose `MapIs` still states lookups by `LookRel`.
+The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
+over finite keys.
 
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,

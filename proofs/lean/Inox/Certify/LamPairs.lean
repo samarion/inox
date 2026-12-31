@@ -423,13 +423,17 @@ theorem lamPairsOf_eq {e f : Expr} {xs : List IdPair} (h : lamPairsOf e f = some
     pair_expr [] [] [] e f = some xs :=
   Inox.TypedTerms.pairEx_eq (Option.join_eq_some_iff.mp h)
 
+/-- A type that the semantics compares (`EqTy`) and that holds no map over Booleans or bit-vectors
+(`finFreeD`): its values of one SMT value have one normal form `canonD`. -/
+def EqTyF (D : List Data) (T : Ty) : Prop := EqTy D T ∧ finFreeD D T = true
+
 /-- The terms of the captured variables `x` of `s1` and `y` of `s2`, if they are of one kind and one
 type, of values that the equality of Logos tells apart, or are one variable of the query. -/
 def capPair (D : List Data) (s1 s2 : LamSrc) : IdPair → Option (SmtTerm × SmtTerm)
   | .IdPair x y => match s1.caps.find? (·.src == x), s2.caps.find? (·.src == y) with
     | some p1, some p2 =>
       if (s1.kd x).eqB (s2.kd y) && tyBeq p1.ty p2.ty &&
-          (eqTyCheck D p1.ty || s1.qry p1.src && s2.qry p2.src && p1.id == p2.id) then some (p1.tm, p2.tm)
+          (eqTyCheck D p1.ty && finFreeD D p1.ty || s1.qry p1.src && s2.qry p2.src && p1.id == p2.id) then some (p1.tm, p2.tm)
       else none
     | _, _ => none
 
@@ -487,7 +491,7 @@ def LamSrc.At (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List Dat
     ∀ w' v' : LiftCap → Value,
       (∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
           (linkCT O (linkCd O R.program) R L) s.kd p.src (w' p) (v' p) ∧
-        (v' p = v p ∨ EqTy D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p))) →
+        (v' p = v p ∨ EqTyF D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p))) →
       ∃ B, codesAt (linkCT O (linkCd O R.program) R L) s.h
           (codesT O R.program (linkCd O R.program)) j = some B ∧
         B (s.closure w') ∧ CodeTy O R L s.h (s.closure w')
@@ -506,7 +510,7 @@ def LamSrc.Coded (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List 
     ∀ w' v' : LiftCap → Value,
       (∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
           (linkCT O (linkCd O R.program) R L) s.kd p.src (w' p) (v' p) ∧
-        (v' p = v p ∨ EqTy D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p))) →
+        (v' p = v p ∨ EqTyF D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p))) →
       SelfT O R.program (erase (L.dTy R s.h)) (s.closure w') ∧
         chainCodeT O R.program (erase (L.dTy R s.h)) (s.closure w') = j
 
@@ -695,7 +699,7 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
   simp only [LamSrc.okB, Bool.and_eq_true, decide_eq_true_eq] at hn2
   have pair : ∀ x y, IdPair.IdPair x y ∈ xs → ∃ p1 ∈ s1.caps, ∃ p2 ∈ s2.caps, p1.src = x ∧ p2.src = y ∧
       s1.kd x = s2.kd y ∧ p1.ty = p2.ty ∧ trV D (v1 p1) = trV D (v2 p2) ∧
-      (EqTy D p1.ty ∨ v1 p1 = v2 p2) := by
+      (EqTyF D p1.ty ∨ v1 p1 = v2 p2) := by
     intro x y hm
     have h := List.all_eq_true.mp hp _ hm
     obtain ⟨t, h⟩ := Option.isSome_iff_exists.mp h
@@ -721,14 +725,14 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
     · rw [← e1, ← e2]
       exact htt fun r => by rw [e2]; exact trV_ne_regLanV D _ r
     · rcases hc with hc | ⟨⟨q1, q2⟩, hid⟩
-      · exact .inl (eqTy_of_check hD hc)
+      · exact .inl ⟨eqTy_of_check hD hc.1, hc.2⟩
       · have := l1 q1
         rw [hid, l2 q2] at this
         exact .inr (Result.Ok.inj this).symm
   -- the values of the captured variables of `s2`: those of `s1` for the variables that are paired
   have hw : ∀ p2 ∈ s2.caps, ∃ w v, (CapVal (L.sig R) (codesT O R.program (linkCd O R.program))
         (CodeTy O R L) (linkCT O (linkCd O R.program) R L) s2.kd p2.src w v ∧
-      (v = v2 p2 ∨ EqTy D p2.ty ∧ HasV D v p2.ty ∧ trV D v = trV D (v2 p2))) ∧
+      (v = v2 p2 ∨ EqTyF D p2.ty ∧ HasV D v p2.ty ∧ trV D v = trV D (v2 p2))) ∧
       ∀ x, IdPair.IdPair x p2.src ∈ xs → ∃ p1 ∈ s1.caps, p1.src = x ∧ w = w1 p1 := by
     intro p2 m2
     by_cases hx : ∃ x, IdPair.IdPair x p2.src ∈ xs
@@ -849,7 +853,8 @@ theorem queryLam_at {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
     refine List.map_congr_left fun p hm => ?_
     rcases (hw _ (List.mem_map_of_mem hm)).2 with h | ⟨hE, h1, h2⟩
     · exact congrArg canonD h
-    · exact (trV_canonD_eq hDo hE h1 (hnat p hm)).mp h2
+    · exact (trV_canonD_eq hDo hE.1 h1 (hnat p hm) (noFin_hasV hE.2 h1)
+        (noFin_hasV hE.2 (hnat p hm))).mp h2
 
 /-- The value of the call that names a lambda of the body of a function is the code of the function value
 of the lambda (`letsFn`) in any values of the input that are lowered to those that the call passes, where the
@@ -879,7 +884,7 @@ theorem liftedLam_val {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
       ∀ w' v' : LiftCap → Value,
         (∀ p ∈ caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
             (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind sg.name) p.src (w' p) (v' p) ∧
-          (v' p = v p ∨ EqTy (dataOf r) p.ty ∧ HasV (dataOf r) (v' p) p.ty ∧
+          (v' p = v p ∨ EqTyF (dataOf r) p.ty ∧ HasV (dataOf r) (v' p) p.ty ∧
             trV (dataOf r) (v' p) = trV (dataOf r) (v p))) →
         ∃ B, codesAt (linkCT O (linkCd O R.program) R L) hd
             (codesT O R.program (linkCd O R.program)) j = some B ∧

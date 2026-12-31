@@ -101,7 +101,7 @@ theorem builtVeq_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : Lis
         rw [append_env_nil, List.append_nil] at he
         obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ e4'
         exact (r_sh.1 hrw).1
-      · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+      · have code := classGraph_code (A := A) hch hc.2 (h.fnClass hc)
         obtain ⟨bu, hbu, eu⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _ hs).1
           bs hbs
         obtain ⟨vu, hvu, hsv⟩ := (eu n0 _).1 _ e4'
@@ -110,7 +110,7 @@ theorem builtVeq_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : Lis
         rw [hbu] at h4; cases h4
         rw [append_env_nil, List.append_nil] at he
         obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ hvu
-        exact (good_class hc.code.oracle hc.rep hsv).2 (r_sh.1 hrw).1
+        exact (good_class hc.2.code.oracle hc.2.rep hsv).2 (r_sh.1 hrw).1
     have ha := alike_chosen hch e3 hgood_a
     obtain ⟨c', d', x', y, e11, e12, e13, e14, r⟩ := r_rep_of hO e3
       (.sh ha : R D O P Rep Te _ _ _)
@@ -207,7 +207,7 @@ theorem builtVeq_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : Lis
     intro X Y b b' hE h2 h3 n v hn
     rcases hu with rfl | hc
     · exact go (hE h2 h3) n v hn
-    · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+    · have code := classGraph_code (A := A) hch hc.2 (h.fnClass hc)
       obtain ⟨b1, h4, e1⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _
         (sames_append X hs)).1 b h2
       obtain ⟨v1, hv1, s1⟩ := (e1 _ _).1 v hn
@@ -235,8 +235,8 @@ theorem builtVeq_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
     (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F)
-    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hA : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
     (hQ : HasQuotients P) (hch : Choice O P (fieldShapes P) Rep ch)
     (hb : ∀ B ∈ Bs, ∃ g params ptypes r body Os S,
       lookup_fun (funs P) B.fn = .Ok (.FunDef g [] params ptypes r body) ∧ B.targs = [] ∧
@@ -291,8 +291,8 @@ theorem builtVeq_of_check_at {O : Oracle} {P0 : Program} {F I : Value → Prop}
     (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F)
-    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hA : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
     (hQ : HasQuotients P) (hch : Choice O P (fieldShapes P) Rep ch)
     (hb : ∀ B ∈ Bs, ∃ g tparams params ptypes r body θ Os S,
       lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
@@ -343,15 +343,16 @@ theorem builtVeq_of_check_congruent {O : Oracle} {P0 : Program} {F I : Value →
     (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : (dc.congruent O P Rep F).Laws P O Rep)
-    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hF : (dc.rules P O).Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hop : dc.opq = false) (hC : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e)
     (hU : HasQuotients P → ∀ f θ Ts U i, dc.uint f θ = some (Ts, U) →
       lookup_interpretation (interps P) f θ = .Ok i →
         dc.opq = false ∧ CongruentIn O P Rep F Ts U (Inox.Joined.interpClo i))
     (hI : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
       I v → (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
-          ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
+          ∃ w, Classes.Same v w ∧ (w = v ∨ (dc.rules P O).Coded O P Rep) ∧ F w ∧
             CongruentFn O P Rep (shapeA ts) (shapeT u) w) ∨
-        NearV (Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
+        NearV ((dc.rules P O).Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
           (.fn (stA dc.E ts) (stT dc.E u)) v)
     (hQ : HasQuotients P) (hch : Choice O P (fieldShapes P) Rep ch)
     (hb : ∀ B ∈ Bs, ∃ g tparams params ptypes r body θ Os S,
@@ -365,7 +366,7 @@ theorem builtVeq_of_check_congruent {O : Oracle} {P0 : Program} {F I : Value →
           (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B.body (.sh S)) :
     BuiltWith (fun v w => Veq O P v w true) O P Rep ch dc.A Bs F I := by
   refine builtVeq_of_check_at (dc := dc.congruent O P Rep F) (by rw [Decls.check_fn]; exact hc) hO hT hL hS
-    hD (.congruent hF hU) (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hQ hch hb
+    hD (.congruent hF hop hC hU) (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hQ hch hb
   rcases hI hQ T v ts u hT' ha hv with ⟨h1, h2, w, h3, h4, h5, h6⟩ | h
   · exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, _, stA_map h1, stT_cmp h2, h6⟩)⟩
   · exact h

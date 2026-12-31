@@ -467,7 +467,7 @@ theorem quotientAssumption_of_classes_at {P0 : Program} {A : Id → Option (List
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
       Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
         .Ok (.BoolV true))
-    {F I : Value → Prop} (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te I)
+    {F I : Value → Prop} (hR : ClassDiscipline E (D.Coded O P Rep) D O P Rep Te I)
     (hA : ¬ HasQuotients P → (A = fun _ => none) ∧ F = fun _ => False)
     (h : HasQuotients P → Checked D O P Rep Te A F)
     (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
@@ -512,7 +512,7 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
       Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
         .Ok (.BoolV true))
-    {F I : Value → Prop} (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te I)
+    {F I : Value → Prop} (hR : ClassDiscipline E (D.Coded O P Rep) D O P Rep Te I)
     (hA : ¬ HasQuotients P → (A = fun _ => none) ∧ F = fun _ => False)
     (h : HasQuotients P → Checked D O P Rep Te A F)
     (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)

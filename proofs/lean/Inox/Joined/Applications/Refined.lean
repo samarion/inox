@@ -363,7 +363,8 @@ theorem nfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
     (∃ Ts U, L.appTy R g = some (.FunctionType Ts U)) ∧ (∀ s ∈ freeSigs r, s.name = f →
       s.app = false ∧ s.fail = false ∧ s.ret = .BooleanType ∧
         ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∧
+          ∀ Tg U, L.appTy R g = some (.FunctionType Tg U) →
+            qArgsT (dataOf r) (foDatas (dataOf r)) Tg Ts' = true) ∧
     L.appTy R f = none ∧ (∀ p ∈ L.υ, p.2 ≠ f) ∧ (∀ m ∈ L.mg, m.h ≠ f ∧ m.c ≠ f) ∧
     (∀ p ∈ L.cs, p.1 ≠ f) ∧ (∀ q ∈ L.fps, q.1 ≠ f) ∧ L.lm.lookup f = none ∧
     L.lc.lookup f = none ∧ L.lf.lookup f = none ∧ (∀ t ∈ L.tysAll, t.1 ≠ f) ∧
@@ -384,7 +385,7 @@ theorem nfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
       · revert hr
         cases s.ret <;> simp
       · split at hp
-        · next Ts h => exact ⟨Ts, h, List.all_eq_true.mp hp⟩
+        · next Ts h => exact ⟨Ts, h, fun Tg U hTg => by rw [hTg] at hp; exact hp⟩
         · cases hp
 
 /-- The graph answers a function of `nf` that no other table answers by whether the graph of the
@@ -449,6 +450,13 @@ theorem nf_graph_check {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {
     nf_graph (cd := cd) (O := O) (C := C) (D := D) hnd hm hTg h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
   exact ⟨gg, ff, Ts, U, ha, hb, hw, hd⟩
 
+/-- Integers with the same SMT value are the same. -/
+theorem canonD_of_trV_int {D : List Data} (hD : DataOk D) {x y : Value} (hx : HasV D x .IntegerType)
+    (hy : HasV D y .IntegerType) (h : trV D x = trV D y) : canonD x = canonD y :=
+  (trV_canonD hD hx hy (by cases x <;> simp_all [HasV]; exact .prim rfl)
+    (by cases y <;> simp_all [HasV]; exact .prim rfl) (by cases x <;> simp_all [HasV, noFin])
+    (by cases y <;> simp_all [HasV, noFin])).mp h
+
 /-- A function of `nf` is one of Booleans that is the same SMT value at arguments with the same SMT
 values. -/
 theorem nf_ty {O : Oracle} {R : InputRead} {r : TermSteps} (hsrc : DataOk (dataOf r)) {L : Link}
@@ -456,10 +464,10 @@ theorem nf_ty {O : Oracle} {R : InputRead} {r : TermSteps} (hsrc : DataOk (dataO
     (hnd : (L.nf.map Prod.fst).Nodup) (hm : (s.name, g) ∈ L.nf)
     (hc : nfCheck R r L (s.name, g) = true) :
     GraphTy (appGraph cd O R L C (dataOf r)) (dataOf r) s := by
-  obtain ⟨hSD, -, hsig, -⟩ := nfCheck_spec hc
+  obtain ⟨hSD, ⟨Tg, U, hTg⟩, hsig, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, -, -⟩ := nfCheck_spec hc
   obtain ⟨-, -, hret, Ts', hps, hTs'⟩ := hsig s hs rfl
-  obtain ⟨gg, ff, Ts, U, -, hf, hw, hd⟩ :=
-    nf_graph_check (cd := cd) (O := O) (C := C) (D := dataOf r) hnd hm hc
+  obtain ⟨gg, ff, -, hf, hw, hd⟩ :=
+    nf_graph (cd := cd) (O := O) (C := C) (D := dataOf r) hnd hm hTg h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
   refine ⟨ff, hf, fun vs v hvs hv => ?_⟩
   obtain ⟨b, hb, hbi⟩ := hd vs
   rw [hb] at hv
@@ -469,13 +477,16 @@ theorem nf_ty {O : Oracle} {R : InputRead} {r : TermSteps} (hsrc : DataOk (dataO
   rw [hb'] at hv'
   cases hv'
   rw [hps] at hvs hvs'
-  have := trVs_canonDs hsrc hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
-    rcases List.mem_cons.mp hT' with rfl | h
-    · rfl
-    · exact hTs' T h) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
-  have hgg : gg vs = gg vs' := by
+  have hl := hasVs_iff.mpr hvs
+  have hl' := hasVs_iff.mpr hvs'
+  obtain ⟨x, us, rfl⟩ : ∃ x us, vs = x :: us := by cases vs <;> simp_all [HasVs]
+  obtain ⟨y, us', rfl⟩ : ∃ y us', vs' = y :: us' := by cases vs' <;> simp_all [HasVs]
+  simp only [HasVs, List.map_cons, List.cons.injEq] at hl hl' he
+  have hxy : canonD x = canonD y := canonD_of_trV_int hsrc hl.1 hl'.1 he.1
+  have hgg : gg (x :: us) = gg (y :: us') := by
     rw [hw]
-    exact wrapF_congr (appFun_congr_canonD argsRel_argsW this)
+    exact wrapF_congr (appFun_congr_canonA argsRel_argsW hxy
+      (trVs_canonAs hsrc hSD Tg us us' Ts' (hTs' Tg U hTg) hl.2 hl'.2 he.2))
   have : b = b' := Bool.eq_iff_iff.mpr (by rw [hbi, hbi', hgg])
   rw [this]
 
@@ -703,7 +714,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       split at this
       · cases this
       · next hn => exact ⟨by revert hn; cases R.total <;> simp, this⟩
-    obtain ⟨hQ, hsorts⟩ := guardSortsOk_spec hυ htot (hur ▸ hr) hfd0
+    obtain ⟨hQ, hsorts⟩ := guardSortsOk_spec hυ htot (fun h => by rw [uguardOf_nil h] at hts; cases hts) (hur ▸ hr) hfd0
     have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
         collTy R.stepGt R.ctors R.sorts T = true ∨
           ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A := fun T hT h1 h2 => by
@@ -728,8 +739,9 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
         have h := (hsorts T hT).2
         simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some, deepSort,
           Bool.and_eq_true] at h
-        exact ⟨h.1.1.1.1, h.1.1.1.2, fragTy_of_kind hFo h.1.1.2, h.1.2,
-          fun g k U hf => by simpa only [Link.symTags, hf] using h.2⟩) hargP (hks ▸ hvs')
+        obtain ⟨⟨⟨⟨⟨⟨⟨hN, hq⟩, hkd⟩, hrk⟩, hfA⟩, hat⟩, hLt⟩, htg⟩ := h
+        exact ⟨hN, hq, fragTy_of_kind hFo hkd, hrk, hfA, hat, hLt,
+          fun g k U hf => by simpa only [Link.symTags, hf, Bool.and_eq_true] using htg⟩) hargP (hks ▸ hvs')
       fun t ht g k T hf => ⟨opn_uguard (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hc))
         hts ht hf, hG f ts hts t ht g k T hf⟩
     exact ⟨gs, hgs, fun h => hheld (.inr (hgt h []))⟩

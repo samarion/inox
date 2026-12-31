@@ -445,7 +445,7 @@ normal forms. -/
 def graphNames (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
   let SD := foDatas (dataOf r)
   if SD.all (foData (dataOf r) SD) then
-    ((sigsR r).filter fun s => !s.prop && !s.app && (s.params.map Prod.snd).all (qArg SD) &&
+    ((sigsR r).filter fun s => !s.prop && !s.app && (s.params.map Prod.snd).all (qArgF (dataOf r) SD) &&
       L.graphed R s.name).map (·.name)
   else []
 
@@ -819,7 +819,8 @@ theorem graphNames_ok (hD : DataOk (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hc
   obtain ⟨⟨⟨hpr, ha⟩, hq⟩, hg⟩ := hc
   obtain ⟨f, hf, hsame⟩ := hG _ hg
-  have hcan := trVs_canonDs hD hSD vs vs' _ hq (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
+  have hcan := trVs_canonDs hD hSD vs vs' _ (fun T h => (qArgF_spec (hq T h)).1)
+    (fun T h => (qArgF_spec (hq T h)).2) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
   rcases hv with ⟨-, hv⟩ | ⟨ha', -⟩
   · have hn : ¬ n ≤ 0 := fun h => by
       rw [fcall_zero h] at hv; cases hv
