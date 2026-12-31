@@ -837,6 +837,73 @@ def stratifyBlock (sem : Term → Bool) (block : List Step) (names : Std.HashSet
     Option (List BlockStratum) :=
   stratifyFrom sem names block.length block []
 
+/-- The strata of `stratifyFrom` have the steps of the strata before and of the steps left. -/
+theorem mem_stratifyFrom {sem : Term → Bool} :
+    ∀ (n : Nat) (names : Std.HashSet native_String) (rem : List Step) (acc out : List BlockStratum),
+      stratifyFrom sem names n rem acc = some out → ∀ st,
+        st ∈ out.flatMap BlockStratum.steps ↔ st ∈ acc.reverse.flatMap BlockStratum.steps ∨ st ∈ rem
+  | 0, names, [], acc, out, h, st => by
+    simp only [stratifyFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | 0, _, _ :: _, _, _, h, _ => by simp [stratifyFrom] at h
+  | n + 1, _, [], acc, out, h, st => by
+    simp only [stratifyFrom, Option.some.injEq] at h
+    subst h
+    simp
+  | n + 1, names, x :: xs, acc, out, h, st => by
+    unfold stratifyFrom at h
+    dsimp only at h
+    split at h
+    · next i hi =>
+      split at h
+      · next y hy =>
+        rw [mem_stratifyFrom n _ _ _ out h st]
+        have hm : ∀ z, z ∈ x :: xs ↔ z ∈ (x :: xs).eraseIdx i ∨ z = y := by
+          intro z
+          rw [List.mem_iff_getElem?, List.mem_eraseIdx_iff_getElem?]
+          constructor
+          · rintro ⟨j, hj⟩
+            by_cases hji : j = i
+            · subst hji; rw [hy] at hj; exact .inr (Option.some.inj hj).symm
+            · exact .inl ⟨j, hji, hj⟩
+          · rintro (⟨j, -, hj⟩ | rfl)
+            · exact ⟨j, hj⟩
+            · exact ⟨i, hy⟩
+        simp only [List.reverse_cons, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+          BlockStratum.steps, List.mem_append, List.mem_singleton, List.append_nil, hm st]
+        tauto
+      · cases h
+    · split at h
+      · simp only [Option.some.injEq] at h
+        subst h
+        simp [BlockStratum.steps]
+      · split at h
+        · rw [mem_stratifyFrom n _ _ _ out h st]
+          simp only [List.reverse_cons, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+            BlockStratum.steps, List.mem_append, List.append_nil, List.mem_filter]
+          cases hc : cycleStepConst st <;>
+            simp only [Option.isSome_none, Option.isSome_some, Option.isNone_none, Option.isNone_some,
+              and_true, and_false, or_false, Bool.false_eq_true]
+        · cases h
+
+theorem mem_stratifyBlock {sem : Term → Bool} {block : List Step} {names : Std.HashSet native_String}
+    {strata : List BlockStratum} (h : stratifyBlock sem block names = some strata) (st : Step) :
+    st ∈ strata.flatMap BlockStratum.steps ↔ st ∈ block := by
+  rw [mem_stratifyFrom _ _ _ _ _ h st]
+  simp
+
+/-- Whether the `Enables` steps of each `.bool` stratum mean what the check asks, with the steps
+`done` and the clauses `assums` before the stratum, and the steps of the stratum done: the reach of a
+stratum's calls can't count on the values of the strata after it, which aren't given yet. -/
+def strataEnablesOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
+    List Step → List Term → List BlockStratum → Bool
+  | _, _, [] => true
+  | done, assums, .val st :: rest => strataEnablesOkB s p0 cands cyc (done ++ [st]) (assums ++ st.clauses) rest
+  | done, assums, .bool sts :: rest =>
+    sts.all (enablesOkB s p0 cands cyc (done ++ sts) assums) &&
+      strataEnablesOkB s p0 cands cyc (done ++ sts) (assums ++ sts.flatMap Step.clauses) rest
+
 /-- Generalized `blocksOkB` that additionally accepts blocks decomposed by `stratifyBlock` into
 alternating strata of arbitrary-sort value definitions (`T ≠ .None ∧ T ≠ .RegLan`) and monotone
 Boolean cycles (including non-call `Enables` targets). -/
@@ -851,7 +918,7 @@ def valBlocksOkB (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) 
       (blockFreshB (isCyc cyc) b names && b.all (enablesOkB s p0 cands cyc (done ++ b) assums))) ||
       match stratifyBlock (isCyc cyc) b names with
       | some strata => strataFreshB (isCyc cyc) strata names &&
-          b.all (enablesOkB s p0 cands cyc (done ++ b) assums)
+          strataEnablesOkB s p0 cands cyc done assums strata
       | none => false) &&
     valBlocksOkB s p0 cands cyc (addClauseNames names (b.flatMap Step.clauses)) (done ++ b)
       (assums ++ b.flatMap Step.clauses) bs
@@ -880,5 +947,16 @@ theorem intendedCheck_imp_intendedCheckExt {r : TermSteps} (h : intendedCheck r 
     intendedCheckExt r = true := by
   simp only [intendedCheck, intendedCheckExt, Bool.and_eq_true] at h ⊢
   exact ⟨h.1, blocksOkB_imp_valBlocksOkB _ _ _ _ _ _ _ _ h.2⟩
+
+/-- `intendedCheck`, and `intendedCheckExt` where it fails: the first reads each step once, and
+the second also accepts blocks of definitions of values and Booleans in strata. -/
+def intendedCheckAny (r : TermSteps) : Bool := intendedCheck r || intendedCheckExt r
+
+theorem intendedCheckExt_of_any {r : TermSteps} (h : intendedCheckAny r = true) :
+    intendedCheckExt r = true := by
+  unfold intendedCheckAny at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact intendedCheck_imp_intendedCheckExt h
+  · exact h
 
 end Inox.Rules
