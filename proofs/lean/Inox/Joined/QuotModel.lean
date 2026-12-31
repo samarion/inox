@@ -727,8 +727,7 @@ omit [FunTyping] in
 after their simplifications (`InputRead.final`). -/
 theorem final_of_solution [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hG : ∀ e, GTSub R.program (R.stepGt e)) (hft : R.funTysOk = true)
-    (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
-      (isFunArrow p.2 = true ∧ R.loose p.2 = false)) {vs : List Value}
+    (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨ isFunArrow p.2 = true) {vs : List Value}
     (hself : ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
       O.has_type R.program (.Env [] (R.bindsOf vs)) v (R.tyOf x T) = true →
         ∀ n s, O.value_eq R.program n v v = .Ok s → s = true)
@@ -1409,9 +1408,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         ∃ n v, apply O R.program true n w us = .Ok v)
     {vs : List Value} (hSol : InputSolution O R vs) (hI : ∀ v ∈ vs, Within I v)
     (hfv : ∀ x T g v, R.vars.lookup x = some T → isFunArrow T = true → L.ψ.lookup x = some g →
-      lookup_var (R.bindsOf vs) x = .Ok v →
-      (∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
-        CodeTy O R L g v → FnVal E O R L F g v)
+      lookup_var (R.bindsOf vs) x = .Ok v → FunPlain O R (L.dTy R g) v →
+      (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
+      (R.loose T = true → looseFnTy R (L.dTy R g) = true) → CodeTy O R L g v → FnVal E O R L F g v)
     (hloU : ∀ p ∈ L.υ, R.loose (interpTy R (L.fn p.1) (L.unintTargs p.1)) = false ∧
       (R.total = true ∨ L.θs.lookup p.1 = none))
     (hfu : ∀ f c g i, (f, c) ∈ L.υ → L.ψ.lookup f = some g →
@@ -1508,10 +1507,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       obtain ⟨ps, b, k⟩ := t
       obtain ⟨g', hg', -⟩ := lams_closed hlc h'
       exact absurd rfl (hg _ (mem_lcf hg'))
-  have hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
-      (isFunArrow p.2 = true ∧ R.loose p.2 = false) := fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
+  have hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨ isFunArrow p.2 = true :=
+    fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
     (fun h => (dataVarTy_spec h).1) fun h => by
-      simp only [fnVarQ, Bool.and_eq_true, Bool.not_eq_true'] at h; exact ⟨h.1.1.1, h.2⟩
+      simp only [fnVarQ, Bool.and_eq_true] at h; exact h.1.1.1
   -- the dispatchers are those of the variables and those that the certificate states, which are
   -- neither functions of the input nor of the equations
   have hdisp : ∀ g p, (L.sig R).apps g = some p → g ∈ L.disps ∧
