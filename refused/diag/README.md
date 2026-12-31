@@ -32,3 +32,20 @@ merged into one (`cp -rs` both into a new folder). It takes about 15 seconds a f
 - eq_inv: varsOf accepts it; `encodedQuotsB` fails at `invsHeldB` (the encoded invariant of `Bx`
   reads the representation of the bag: `treeGet`, `inv!0 (tree!0 (c!0 b))`), and `congruentTysB` fails
   for `F : Bx Int → Int` (`Bx` holds the quotient of bags, so it isn't flat).
+
+## eq_inv, in more depth
+
+- `encodedQuotsB` asks `invsHeldB`: every invariant of a sort reads no representation. Bx's invariant
+  `(= 1 (bag.multiplicity (v b) (c b)))` reads the bag. The encoded path proves `QuotientsOk.invs`
+  (`InvsRead` on the graph `linkSrc`) only through `invsRead_of_held`; nothing proves `InvsRead` for an
+  invariant that reads representations. A proof would follow `builts` (`builtVeq_of_check_congruent` on a
+  `bodyVeqAt` check of the invariant's body), then turn the Veq of the Boolean results into the two
+  directions of `InvsRead`. The datatype-prop-invariants branch is changing `InvsRead` right now.
+- `congruentTysB` refuses `F : Bx Int -> Int` because `flatTyS` takes only sorts without an invariant
+  (`plainSortS`). This is needed for soundness as the definitions stand: `CongruentAt`/`CongruentFn`
+  quantify over all `Alike` arguments of the shape `adt Bx [Int]`, and `HasS` of an ADT shape does not ask the
+  invariant. A closure that Inox types at `Bx Int -> Int` is only congruent on arguments that meet the
+  invariant, so it can tell apart the members of a bag class in an `mkBx` that breaks the invariant
+  (e.g. `lambda b. if mult(v b, c b) == 1 then 0 else <read of the representation of c b>`).
+  Accepting eq_inv needs congruence over typed arguments only (a change to `CongruentFn` or to the shapes),
+  which is a change to the core definitions, not a new check.
