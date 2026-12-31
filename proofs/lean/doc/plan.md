@@ -32,7 +32,7 @@ The proof has one statement and one pipeline.
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | All thirteen batches of `proof-gaps` compile (`proof-gaps-built`). The pull request holds these, as `lean-checker-coverage`; its CI and the check of `certify_sound_closed` are running |
+| Next | What `main` still lacks, see below | `fourteenth-batch`, on top of `main`; not built as a whole yet |
 
 ## Status
 

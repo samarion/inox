@@ -2539,16 +2539,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       rcases hwv0 with hw | ⟨s0, tps0, E, hs0, -, ht, hE⟩ | ⟨hs, -⟩ | ⟨_, hk⟩ | ⟨hk, -⟩
       · simp [WitV, WitV.WitV0, keptTy] at hw
       · cases hs0
-        rcases Option.or_eq_some_iff.mp hd with hd | ⟨-, hd⟩
-        · -- a value of a sort of `dsorts` is of its type whatever the type parameters are
-          by_cases hds : dataWit (L.sig R) s tps = true
-          swap
-          · simp [dataWitI, hds] at hd
-          rw [dataWitI_eq hds] at hd
-          cases hd
-          simp only [dataWit, Bool.and_eq_true] at hds
-          exact vk_of_vr_df codesT_plain (Cd := CodeTy O R L) (sig_plain L R) (fun _ _ h => codeTy_clo h)
-            (dsorts_notRich hds.1) hvr (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hds.1 hcl ht) (.noClo (dsorts_noCloT hO hTW hds.1 hcl ht))
+        refine witInst_vk hO hTW hψ hd hcl (fun hd => ?_) ht hvr
         unfold exDK at hd
         split at hd
         · cases hd
@@ -2558,9 +2549,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           cases tps with
           | nil => rfl
           | cons T Ts => exact absurd he (hne f T Ts es)
-        obtain ⟨hh, hdf⟩ := witDK_of_has_type hO hTW hψ hd hcl ht
-        exact vk_of_vr_df codesT_plain (sig_plain L R)
-          (fun g w h => codeTy_clo (CodeTyE.codeTy g w h)) (witDK_notRich hd) hvr hh (hdf cd)
+        exact ⟨hd, vars, rfl⟩
       · rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
       · cases p.2 <;> simp [CollV] at hk
       · rw [hek] at hk; cases hk
@@ -4107,12 +4096,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             .Ok true →
           ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
             (linkProgram R r L0) m (Env.Env [] bs') e' = .Ok (.BoolV true) := fun f0 e e' hq hh =>
-        instHeld_sound hO hTW hCgW (hTk _ hEnv fun _ _ h => h) hEnv
+        instHeld_sound hO hTW hCgW
+          (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩)
+          (hTk _ hEnv fun _ _ h => h) hEnv
           (fun y T hyT hky => by
             obtain ⟨y1, hy1, hye⟩ := List.any_eq_true.mp (hwk _ hyT).2
             have hyV : y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
               List.mem_map.mpr ⟨y1, hy1, by simpa using hye⟩
-            exact inst_vals (A := AW0) hO hTW hky hnd' hyT (hwpre _ _ (lookup_nodup hnd' hyT)) hAW0has
+            exact inst_vals (A := AW0) hO hTW hψ hky hnd' hyT (hwpre _ _ (lookup_nodup hnd' hyT)) hAW0has
               (fun T v hA hT => hAWv y T v hA hT hyV) (hl' _ hyV))
           (keysIn_link hwkN) hNsQ (fun Γ vars a a' f hf hE' => hLow _ 0 Γ vars a a' f true hf hE') hLS hq hh
       -- the negated quantifiers are lowered to expressions that don't hold
