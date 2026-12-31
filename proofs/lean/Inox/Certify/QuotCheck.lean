@@ -18,6 +18,7 @@ public import Inox.Certify.RefinedApps
 public import Inox.Certify.QuotTypFns
 public import Inox.Certify.VarClauses
 public import Inox.Certify.AppParts
+public import Inox.Certify.ElemParts
 public import Inox.Joined.QuotClasses
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.QuotChoose
@@ -67,8 +68,10 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && typFnsQuotCheck R r L es &&
     (let Y := lamReadsX R r L Q es
      let Z := appPartsX R r L Q es
+     let W := elemPartsX R r L Q es
      queryRulesCheck R r L
-      (fun J => (X J ++ varX R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k)) ++ (Y J ++ Z J)) V
+      (fun J => (X J ++ varX R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k)) ++
+        (Y J ++ (Z J ++ W J))) V
       (quotLamTab R r L es) (predTot R r L Q.ans))
 
 theorem lamReadsX_holds [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} (hO : O.Sound) (hty : LogosTyping)
@@ -550,10 +553,13 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
           exact hT
       rcases List.mem_append.mp hc with hc | hc
       swap
-      · exact appPartsX_holds hO (hTW _) hty hqt hh H.toQuotBase hS hP (env := .Env [] bs) hsat
+      · refine (List.mem_append.mp hc).elim (appPartsX_holds hO (hTW _) hty hqt hh H.toQuotBase hS hP (env := .Env [] bs) hsat
           (eval_normSel hctx hty) hlook
           (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
-          hM.1.1 hM.1.2.2 hM.1.2.1 hJ c hc
+          hM.1.1 hM.1.2.2 hM.1.2.1 hJ c)
+          (elemPartsX_holds hO (hTW _) hty hqt hh H hbs hS hP hsat (eval_normSel hctx hty) hlook
+            (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
+            hM.1.1 hM.1.2.2 hM.1.2.1 hJ c)
       refine lamReadsX_holds hO hty hS hP (env := .Env [] bs)
         (fun b hb => quotLamReads_runs H hO (hTW _) hqt hh hty hsrc hS hP hbs
           hty' hsat.1 hM.1.1 hM.1.2.1 hb)
@@ -1157,10 +1163,22 @@ theorem appPartsX_interps : appPartsX { R with interps := is } r L Q es = appPar
   simp only [h1, h2, quotClasses_interps]
   rfl
 
+theorem elemPartsX_interps : elemPartsX { R with interps := is } r L Q es = elemPartsX R r L Q es := by
+  have h1 : appDisps { R with interps := is } r L = appDisps R r L := by
+    unfold appDisps
+    simp only [sig_interps, clsDisp_interps]
+  have h2 : elemInvs { R with interps := is } r L es = elemInvs R r L es := by
+    unfold elemInvs instInvs funTargs
+    simp only [invInstOk_interps, sig_interps, ctx_interps]
+    rfl
+  unfold elemPartsX
+  simp only [h1, h2, quotClasses_interps, partVars_interps]
+  rfl
+
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck lamReadsX
-  rw [appPartsX_interps]
+  rw [appPartsX_interps, elemPartsX_interps]
   have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
       fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
   rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps, typFnsQuotCheck_interps,
