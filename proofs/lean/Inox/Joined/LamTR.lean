@@ -112,6 +112,14 @@ def eqSortsIter (cs : List Constructor) (ss : List ADTSort) (B : Bool) : Nat →
   | 0, E => E
   | k + 1, E => eqSortsIter cs ss B k (E.filter (sortFieldsEq cs ss E B))
 
+/-- `eqSortsIter`, which stops where a round removes nothing. -/
+def eqSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (B : Bool) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (fun E s => sortFieldsEq cs ss E B s) k E
+
+@[csimp] theorem eqSortsIter_eq_once : @eqSortsIter = @eqSortsIterOnce := by
+  funext cs ss B k E
+  exact Inox.Joined.filterIter_eq (g := eqSortsIter cs ss B) (fun _ => rfl) (fun _ _ => rfl) k E
+
 /-- Sorts whose fields are of `eqTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/
 def eqSorts (cs : List Constructor) (ss : List ADTSort) (B : Bool) : List Id :=
@@ -147,6 +155,14 @@ def sortFieldsFo (cs : List Constructor) (ss : List ADTSort) (E : List Id) (s : 
 def foSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
   | 0, E => E
   | k + 1, E => foSortsIter cs ss k (E.filter (sortFieldsFo cs ss E))
+
+/-- `foSortsIter`, which stops where a round removes nothing. -/
+def foSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsFo cs ss) k E
+
+@[csimp] theorem foSortsIter_eq_once : @foSortsIter = @foSortsIterOnce := by
+  funext cs ss k E
+  exact Inox.Joined.filterIter_eq (g := foSortsIter cs ss) (fun _ => rfl) (fun _ _ => rfl) k E
 
 /-- Sorts whose fields are of `foTy` types given these sorts: the greatest such set, computed from
 all sorts, and checked. -/
@@ -193,6 +209,14 @@ def sortFieldsComp (cs : List Constructor) (E : List Id) (s : Id) : Bool :=
 def compSortsIter (cs : List Constructor) : Nat → List Id → List Id
   | 0, E => E
   | k + 1, E => compSortsIter cs k (E.filter (sortFieldsComp cs E))
+
+/-- `compSortsIter`, which stops where a round removes nothing. -/
+def compSortsIterOnce (cs : List Constructor) (k : Nat) (E : List Id) : List Id :=
+  Inox.Joined.filterIter (sortFieldsComp cs) k E
+
+@[csimp] theorem compSortsIter_eq_once : @compSortsIter = @compSortsIterOnce := by
+  funext cs k E
+  exact Inox.Joined.filterIter_eq (g := compSortsIter cs) (fun _ => rfl) (fun _ _ => rfl) k E
 
 /-- Sorts whose fields are of `compTy` types given these sorts: the greatest such set, computed
 from all sorts, and checked. -/

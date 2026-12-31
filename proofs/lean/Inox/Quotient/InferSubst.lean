@@ -235,7 +235,7 @@ theorem substW_untyped (hr : isErr r = false) (hr0 : ∀ w, infer K Γ w r = non
           | (refine ih _ _ ?_ w ?_; assumption; intro hn; simp [hn, isT, isTruthy, baseOf, shOf, setOf, bagOf, mapOf, tupOf, op1T, op2T, op3T, bothT, callT, adtT, absT, lawT, propT, repOf, adtOf, inferL] at *)
           | (refine inferL_untyped ih _ _ ?_ false ?_; assumption; intro hn; simp [hn, isT, isTruthy, baseOf, shOf, setOf, bagOf, mapOf, tupOf, op1T, op2T, op3T, bothT, callT, adtT, absT, lawT, propT, repOf, adtOf, inferL] at *; done)
           | (refine inferL_untyped ih _ _ ?_ true ?_; assumption; intro hn; simp [hn, isT, isTruthy, baseOf, shOf, setOf, bagOf, mapOf, tupOf, op1T, op2T, op3T, bothT, callT, adtT, absT, lawT, propT, repOf, adtOf, inferL] at *; done)
-          | (apply allT_untyped ih (p := isT _) rfl <;> assumption)
+          | (apply allT_untyped ih (p := isT _) rfl <;> first | assumption | exact ((Bool.and_eq_true _ _).mp ‹(allT _ _ _ _ && _) = true›).1)
           | (refine allP_untyped ih _ _ ?_ _ _ ‹allP _ _ _ _ _ = true›; assumption)
           | (refine allP_untyped ih _ _ ?_ _ _ ((Bool.and_eq_true _ _).mp ‹(allP _ _ _ _ _ && _) = true›).1; assumption))
 

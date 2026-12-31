@@ -4,7 +4,7 @@ module
 public import Inox.Joined.QuotModel
 public import Inox.Certify.ReadForm
 public import Inox.Joined.PartsInput
-public import Inox.Joined.NamedLams
+public import Inox.Joined.NamedLets
 public import Inox.Joined.MadeLams
 public import Inox.Quotient.BagScalars
 import all Inox.Semantics
@@ -171,5 +171,10 @@ theorem nameLams_props : ∀ (ds : List NamedLam) (R : InputRead),
     (R.nameLams ds).props = R.props ∧ (R.nameLams ds).sorts = R.sorts
   | [], _ => ⟨rfl, rfl⟩
   | d :: ds, R => nameLams_props ds (R.nameLam d)
+
+theorem nameLets_props : ∀ (ds : List NamedLet) (R : InputRead),
+    (R.nameLets ds).props = R.props ∧ (R.nameLets ds).sorts = R.sorts
+  | [], _ => ⟨rfl, rfl⟩
+  | d :: ds, R => nameLets_props ds (R.nameLet d)
 
 end Inox.Certify

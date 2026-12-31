@@ -51,10 +51,8 @@ theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' �
     VK (L.sig R).cmap (codesT O R.program cd) k y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T z) CT := by
   have hEl := link_elKinds L R
-  have hCl := link_clKinds L R
-  have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
   exact vk_rightD hK hEl.1 (fun k hf => vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf)
-    (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE)) codesT_plain (fnK_spec h).2.2 _ _ _ _
+    (fun c s tps ks hks hE => kfP_keys (fnK_spec h).1 hks hE) codesT_plain (fnK_spec h).2.2 _ _ _ _
     (fnK_vk hK h hC hy) (fnK_vk hK h hC hz) he.symm
 
 /-- The results that are lowered along their types are lowered to values of the types that Logos has
@@ -77,14 +75,14 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
         (.IntV (cd F (.ClosureV ps b e))) CT) :
     LowParts O R.program cd (L.sig R).ctors L.τ τs L.μ fun T => ∃ k, L.fnK R T = some k := by
   have mk : ∀ {T k}, L.kfOk R = true → kA L.τ L.kfdom L.nmE (L.cgFn R) T = some k →
-      keysFo (L.sig R).eqSorts (L.sig R).clSorts k = true → ∃ k, L.fnK R T = some k :=
+      keysFo (L.sig R).eqSorts (L.kfP R) k = true → ∃ k, L.fnK R T = some k :=
     fun {T k} h h1 h2 => ⟨k, by
       show (if L.kfOk R then _ else none) = _
       rw [ite_eq_left h, h1]
       exact Option.filter_eq_some_iff.mpr ⟨rfl, h2⟩⟩
   have mks : L.kfOk R = true → ∀ {Ts : List Ty} {ks : List LK},
       kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks →
-      keysFos (L.sig R).eqSorts (L.sig R).clSorts ks = true → ∀ T ∈ Ts, ∃ k, L.fnK R T = some k := by
+      keysFos (L.sig R).eqSorts (L.kfP R) ks = true → ∀ T ∈ Ts, ∃ k, L.fnK R T = some k := by
     intro hk Ts
     induction Ts with
     | nil => simp
@@ -96,8 +94,6 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
       simp only [keysFos, Bool.and_eq_true] at h2
       exact List.forall_mem_cons.mpr ⟨mk hk h1 h2.1, ih hks h2.2⟩
   have hEl := link_elKinds L R
-  have hCl := link_clKinds L R
-  have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
   constructor
   case refine =>
     rintro x T p ⟨k, h⟩
@@ -131,7 +127,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     have fo : ∀ {y}, Rep R.ctors R.sorts A y → FoV y := fun {y} hy =>
       lowA_foV (E := (L.sig R).eqSorts) (fun s tps hd he c fs hc => by
         obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
-        obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
+        obtain ⟨-, ks, h1, h2, -⟩ := hf c fs hc
         exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩) _ y A (Nat.lt_succ_self _) hy h1 hf
     exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
       (fnK_vk (τs := τs) hK hk' hC ha) (fnK_vk (τs := τs) hK hk' hC hb)).symm
@@ -141,7 +137,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     simp only [kA] at h1
     split at h1 <;> cases h1
     next hd =>
-    obtain ⟨tparams, inv, eq, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
+    obtain ⟨tparams, inv, eq, hs, hl, _, _, -, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨fs, hc, hFs⟩ : ∃ fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
         Fs = (param_types fs).map (esubst fun x => (tparams.zip (erase_all tps)).lookup x) := by
       have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv eq) := hs
@@ -158,8 +154,8 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
         cases he
         exact ⟨fs, hc, rfl⟩
       · cases hF
-    obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
-    refine ⟨mks hk h2 (keysFos_of_cl hle (hCl.2.2 _ _ _ _ h1 hE)), ?_⟩
+    obtain ⟨-, ks, -, h2, h3⟩ := hf c fs hc
+    refine ⟨mks hk h2 h3, ?_⟩
     rw [hFs]
     exact erase_fieldsAt (kindsF_link hk) hd hc hs
   case prop => rintro ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1

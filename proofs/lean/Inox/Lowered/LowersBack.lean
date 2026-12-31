@@ -621,8 +621,10 @@ theorem halts_stable (hO : O.Sound) {env : Env} {e : Expr} (h : Halts O Ps env e
 /-- Under partial functions, a construction whose value the invariant of the sort holds of
 (`LSig.invTrue`) halts where its arguments do. -/
 theorem adt_halts (hO : O.Sound) (hC : Ctors Ps P S) (hSP : S.isPartial = true) {c c' : Id} {θ : List Ty}
-    {es : List Expr} (hc : S.ctors c θ = some c') (hT : S.invTrue c es = true) {env : Env}
-    (h : Halts O Ps env (.Tuple es)) (tps : List Ty) : Halts O Ps env (.ADT c tps es) := by
+    {es : List Expr} (hc : S.ctors c θ = some c') (hT : S.invTrue c es = true)
+    (hG : ∀ x, S.invs c = some x → ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq, Ps = .Program fns cs ss is eqm ft →
+      lookup_ctor cs c = .Ok (.Constructor c0 s fs) → lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → noGraph i = none)
+    {env : Env} (h : Halts O Ps env (.Tuple es)) (tps : List Ty) : Halts O Ps env (.ADT c tps es) := by
   obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO h
   refine ⟨max N0 0 + 1, ?_⟩
   have hT1 := hN0 (max N0 0 + 1) (by omega)
@@ -640,13 +642,17 @@ theorem adt_halts (hO : O.Sound) (hC : Ctors Ps P S) (hSP : S.isPartial = true) 
       · cases hT0
       · cases hT0
     simp only
+    by_cases hH : S.invHead c = true
+    · simp [(hC.construct_ok (Am := asmC noGraph O Ps) (G := noGraph) (O := O) hSP hc (.inr hH) hG
+        (max N0 0 + 1) env tps vs).2 (by omega)]
     cases hv0 : S.invs c with
     | none =>
       obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' hc hv0
       simp [construct_of hcf]
     | some q =>
       obtain ⟨p, fields, B⟩ := q
-      simp only [LSig.invTrue, hv0, Option.all_some, Bool.and_eq_true, beq_iff_eq] at hT
+      simp only [LSig.invTrue, hv0, Option.all_some, Bool.or_eq_true, hH, false_or, Bool.and_eq_true, beq_iff_eq,
+        Bool.false_eq_true] at hT
       obtain ⟨-, hI⟩ := hT
       obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
         hC.inv c p fields B hv0
@@ -833,7 +839,7 @@ theorem apply_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {w : Value} {vs : Li
 theorem unintAt_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {f : Id} {θ : List Ty}
     {vs : List Value} (h : unintEvalAt noGraph O Ps n f θ vs ≠ .OutOfFuel) :
     unintEvalAt noGraph O Ps M f θ vs ≠ .OutOfFuel := by
-  unfold unintEvalAt at *
+  rw [unintEvalAt_unfolds] at h ⊢
   by_cases h1 : n ≤ 0
   · simp [h1] at h
   simp only [h1, ↓reduceIte] at h
@@ -3532,13 +3538,13 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
     obtain ⟨vs', hvs'⟩ := adt_args_ok hv
-    exact adt_halts hO H.hC hSP (ctorAt_val hO H.hC hTy hc) (hni hSP)
+    exact adt_halts hO H.hC hSP (ctorAt_val hO H.hC hTy hc) (hni hSP) (H.hSrc.inv c)
       (iha Bf env env' hΓ hTy fuel hfn (.TupleV vs') (by simp only [peelK, peel, fevalA, hvs'])) _
   case adtData c c' s ks tps tps' es es' hc hk htp ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
     obtain ⟨vs', hvs'⟩ := adt_args_ok hv
-    exact adt_halts hO H.hC hSP (ctorAt_val hO H.hC hTy hc) (hni hSP)
+    exact adt_halts hO H.hC hSP (ctorAt_val hO H.hC hTy hc) (hni hSP) (H.hSrc.inv c)
       (iha Bf env env' hΓ hTy fuel hfn (.TupleV vs') (by simp only [peelK, peel, fevalA, hvs'])) _
   case quot c c' g s k0 tps tps' tps0 a a' hq htp hc' ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
@@ -3548,7 +3554,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       | _ => simp [peelK, peel, fevalA, feval_listA, h0] at hv
     obtain ⟨N, r, hr, hN⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
-    refine adt_halts hO H.hC hSP hc' (hni hSP) ⟨N, ?_⟩ _
+    refine adt_halts hO H.hC hSP hc' (hni hSP) (H.hSrc.inv c) ⟨N, ?_⟩ _
     simp only [fevalA, feval_listA, hN N (Int.le_refl _)]
     cases r with
     | OutOfFuel => exact absurd rfl hr
@@ -3910,6 +3916,38 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       · cases hwl
     · cases hv
     · cases hv
+  case uconst f c g k0 tps θ tpc hu ht hte hg =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA, feval_listA] at hv
+    obtain ⟨gc, hgc, -, -, hq, -⟩ := H.hSrc.uconst f θ c g k0 hu hg
+    rw [fcallA] at hv
+    split at hv
+    · cases hv
+    rw [hgc] at hv
+    obtain ⟨n, hn⟩ := hq v' hv
+    refine ⟨n, ?_⟩
+    rw [feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte])
+        (by simp only [feval_listA])]
+    exact hn
+  case uconstRef f c g r xs k0 tps θ tpc pred p' m m2 hu ht hte hg hr hpq hp hstr =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    obtain ⟨v', hv⟩ : ∃ w, fevalA Al G O P fuel env' (.FunctionInvocation c tpc []) = .Ok w := by lowok
+    simp only [fevalA, feval_listA] at hv
+    obtain ⟨gc, hgc, -, -, hq, -⟩ := H.hSrc.uconst f θ c g k0 hu hg
+    rw [fcallA] at hv
+    split at hv
+    · cases hv
+    rw [hgc] at hv
+    obtain ⟨n, hn⟩ := hq v' hv
+    refine ⟨n, ?_⟩
+    rw [feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte])
+        (by simp only [feval_listA])]
+    exact hn
+  case uconstRefProp f c g r xs k0 tps θ tpc pred p' m hu ht hte hg hr hpq hp hnp =>
+    exact absurd hnp (by simp [LSig.at, hSP])
   case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hte hg ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv

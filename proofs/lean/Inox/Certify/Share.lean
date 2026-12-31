@@ -114,7 +114,7 @@ theorem readInputKinds_mapSections (f : List Sexp → List Sexp) (certificate : 
   have h4 := sectionOf_mapSections f certificate (name := "source-definitions") rfl
   have hi : Inox.Input.instInput (mapSections f certificate) = Inox.Input.instInput certificate := by
     simp only [Inox.Input.instInput, h1, h2, h3, h4, encoderSymbols_mapSections]
-  unfold readInputKinds
+  unfold readInputKinds readInputKindsRaw
   rw [hi]
 
 /-- The names of datatypes, of their constructors and of their fields, with those that stand for

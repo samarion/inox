@@ -810,6 +810,60 @@ theorem guardArm_sound {S : LSig} {chk : Expr → Expr → LK → Bool} {Γ : Id
         exact hb
       · cases hat
 
+/-- What `uconstArm` checks of a constant under an assumption. -/
+theorem uconstRef_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {f c : Id} {tps θ tpc : List Ty} {k : LK} {p' : Expr} {prop : Bool}
+    (h : (match S.uconstAt f tps with
+      | some (c0, g) => c0 == c && match S.apps g with
+        | some ([], k0) => Sub k0 k && uconstRef S chk prop f θ k0 (.FunctionInvocation c tpc []) p'
+        | _ => false
+      | none => false) = true) :
+    ∃ g k0, S.uconstAt f tps = some (c, g) ∧ S.apps g = some ([], k0) ∧ Sub k0 k = true ∧
+      ∃ xs r pred, S.uref f θ = some (xs, r, pred) ∧ Inox.FMono.propForm pred = prop ∧
+        (S.isPartial = false ∨ prop = false ∧
+          strictB (fun _ _ => false) 1000 (fun _ => none) (.FunctionInvocation c tpc []) p' = true) ∧
+        chk (refCtx [] [] [] r k0 (.FunctionInvocation c tpc [])) pred p' .any = true := by
+  split at h
+  · next c0 g hu =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    split at h
+    · next k0 hg =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hs, h⟩ := h
+      unfold uconstRef at h
+      split at h
+      · next xs r pred hr =>
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at h
+        exact ⟨g, k0, hu, hg, hs, xs, r, pred, hr, h.1.1, h.1.2, h.2⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem uconstArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    {n : Nat} (h : uconstArm S (lowersCheck S.base n) e e' k = true) : Lowers S Γ e e' k := by
+  unfold uconstArm at h
+  split at h
+  · split at h
+    · next c0 g hu =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      split at h
+      · next k0 hg =>
+        obtain ⟨θ, hu, ht, hte⟩ := uconstAt_spec hu
+        exact .weaken (.uconst hu ht hte hg) h
+      · cases h
+    · cases h
+  · obtain ⟨g, k0, hu, hg, hs, xs, r, pred, hr, hq, hst, hp⟩ := uconstRef_spec h
+    obtain ⟨hu, ht, hte⟩ := uconstAt_at hu
+    exact .weaken (.uconstRef hu ht hte hg hr (by simpa using hq) hp fun h =>
+      (hst.resolve_left (by simp [LSig.at] at h; simp [h])).2) hs
+  · obtain ⟨g, k0, hu, hg, hs, xs, r, pred, hr, hq, hst, hp⟩ := uconstRef_spec h
+    obtain ⟨hu, ht, hte⟩ := uconstAt_at hu
+    exact .weaken (.uconstRefProp hu ht hte hg hr (by simpa using hq) hp
+      (hst.resolve_right fun h => by simp at h)) hs
+  · cases h
+
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
     (∀ Γ es es', lowersAll S n Γ es es' = true →
@@ -840,8 +894,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .sbvOf (ih _ _ _ _ h.2)
         · cases h
       rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true,
-        Bool.or_eq_true, Bool.or_eq_true] at h
-      rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
+        Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+      rcases h with (((((((h | h) | h) | h) | h) | h) | h) | h) | h
       rotate_left
       · exact quotArm_sound ih h
       · exact bvIntArm_sound ih h
@@ -852,6 +906,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .weaken (.notNot hh (ih _ _ _ _ ha)) hs
         · cases h
       · exact ctorArm_sound ih h
+      · exact uconstArm_sound h
       rotate_right
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h

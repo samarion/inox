@@ -203,7 +203,7 @@ theorem lemsCheck_accepted {R : InputRead} {r : TermSteps} {L : Link}
 
 theorem lemsCheck_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
     lemsCheck R r (L.withInBs bs) = lemsCheck R r L := by
-  unfold lemsCheck Link.lemPairs Link.lemLow Link.predPairs
+  unfold lemsCheck Link.lemPairs Link.lemLow Link.predSb Link.predPairs
   simp only [sig_inBs, freeBodies_inBs]
   rfl
 

@@ -1228,6 +1228,11 @@ structure LSig where
   interpretation at them, and the function that applications of function values of that code
   call -/
   unintsT : Id → List Ty → Option (Id × Id) := fun _ _ => none
+  /-- the uninterpreted functions of the input without parameters, at type arguments, with the
+  function of no parameters of Logos that their calls are lowered to calls of, and the function
+  whose applications of the code of their interpretation have its results, which gives the kind of
+  these (`Source.uconst`) -/
+  uconst : Id → List Ty → Option (Id × Id) := fun _ _ => none
   /-- the uninterpreted functions of the input, at type arguments, whose calls the lowering
   guards by the typing of the code of their interpretation: the typing symbol of the query of that
   code, which holds of it (`hUn`) -/
@@ -1394,6 +1399,8 @@ where the input does (`lowers_stuck`) -/
   /-- the constructors that the lowered input may construct: those whose constructions the values of
   the kinds needn't hold (`Source.good`), as those of constructors with refined fields, aren't -/
   builds : Id → Bool := fun _ => true
+  /-- the constructors whose values all satisfy the invariant of their sort -/
+  invHead : Id → Bool := fun _ => false
 
 /-- Whether the operands that the lowering drops or inlines must have values: under partial functions,
 unless the signature lets them fail (`LSig.loose`). -/
@@ -1566,7 +1573,7 @@ def LSig.invB (S : LSig) : LSig :=
     eqSorts := fun _ => false, clSorts := fun _ => false,
     absf := fun _ _ => none, reads := fun _ _ => none, selReads := fun _ _ => none,
     apps := fun _ => none, unints := fun _ => none, unintsT := fun _ _ => none,
-    gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
+    uconst := fun _ _ => none, gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
     lams := fun _ => none, valKinds := fun _ => [],
     apptyp := fun _ _ => false, typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
@@ -3564,10 +3571,10 @@ def invVal (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
       | none => none
     | _ => none
 
-/-- The sort of the constructor `c` has no invariant, or one that holds of the construction of `es`
-whatever the values of its variables (`invVal`). -/
+/-- The sort of the constructor `c` has no invariant, or one that all the values of `c` satisfy (`LSig.invHead`),
+or one that holds of the construction of `es` whatever the values of its variables (`invVal`). -/
 def LSig.invTrue (S : LSig) (c : Id) (es : List Expr) : Bool :=
-  (S.invs c).all fun (p, fields, B) => S.plainFields fields && invVal c p fields es 1000 B == some true
+  S.invHead c || (S.invs c).all fun (p, fields, B) => S.plainFields fields && invVal c p fields es 1000 B == some true
 
 /-- `Γ` where the variable `x` is `true`. -/
 def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=
@@ -4127,6 +4134,36 @@ theorem unintAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
     exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
   · cases h
 
+/-- What the calls of the uninterpreted function `f` without parameters are lowered to at the type
+arguments `tps`, which have no refinements at the instance (`LSig.uconst`). -/
+def LSig.uconstAt (S : LSig) (f : Id) (tps : List Ty) : Option (Id × Id) :=
+  if tysAtB S.tenv tps (tps.map (tyAt S.tenv)) &&
+      tysEqB (erase_all (tps.map (tyAt S.tenv))) (tps.map (tyAt S.tenv)) then
+    S.uconst f (tps.map (tyAt S.tenv))
+  else none
+
+theorem uconstAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
+    (h : S.uconstAt f tps = some r) : ∃ θ, S.uconst f θ = some r ∧ TysAt S.tenv tps θ ∧
+      erase_all θ = θ := by
+  unfold LSig.uconstAt at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true] at hc
+    exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
+  · cases h
+
+/-- `uconstAt` with the types of the type arguments at the instance. -/
+theorem uconstAt_at {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
+    (h : S.uconstAt f tps = some r) : S.uconst f (tps.map (tyAt S.tenv)) = some r ∧
+      TysAt S.tenv tps (tps.map (tyAt S.tenv)) ∧
+      erase_all (tps.map (tyAt S.tenv)) = tps.map (tyAt S.tenv) := by
+  unfold LSig.uconstAt at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true] at hc
+    exact ⟨h, tysAt_of hc.1, tysEqB_eq hc.2⟩
+  · cases h
+
 /-- The calls of the uninterpreted function `f` at the type arguments `θ` are lowered to applications
 of the function value `c`, by calls of `g`. -/
 def LSig.UnintAt (S : LSig) (f : Id) (θ : List Ty) (c g : Id) : Prop :=
@@ -4425,7 +4462,9 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .Application f _ => match kindOf S Γ f with
     | some (.code g) | some (.fn g _) => (S.apps g).map (·.2)
     | _ => none
-  | .UninterpretedCall f tps _ => (S.unintOf f tps).bind fun r => (S.apps r.2.2).map (·.2)
+  | .UninterpretedCall f tps _ => match S.uconstAt f tps with
+    | some (_, g) => (S.apps g).map (·.2)
+    | none => (S.unintOf f tps).bind fun r => (S.apps r.2.2).map (·.2)
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
     | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f

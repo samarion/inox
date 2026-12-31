@@ -409,8 +409,14 @@ theorem argN_of_has
           (hB _ rfl).trans (erase_erase B).symm⟩⟩
   | .ADTType s Us, ha, x, h => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
-    rcases ha with ha | ⟨ha, -⟩
+    rcases ha with (ha | ⟨ha, -⟩) | ha
     · exact argP_of_has hS ha h
+    rotate_left
+    · -- a datatype whose values are the same where they are lowered to one value
+      obtain ⟨hd, hkd, -, hq⟩ := toldArg_spec ha
+      have ho := kA_ofTy (kindsA_link hkd) (fun _ _ _ h => by cases h) _ x _ (Nat.lt_succ_self _) (kA_kdom hd) h
+      exact ⟨ho, kA_tcv (P := R.program) (kindsA_link hkd) hq (fun _ _ _ h => by cases h) (fun _ h => h) _ x _
+        (Nat.lt_succ_self _) (kA_kdom hd) h ho⟩
     rcases ha with ha | ⟨hkf, hd⟩
     swap
     · -- a datatype whose values are lowered along the types of its fields
@@ -593,7 +599,11 @@ theorem argN_val
     refine ⟨ho.2, fun on => ?_⟩
     have ha0 := ha
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
-    rcases ha with ha | ⟨ha | ⟨hkf, hd⟩, -⟩
+    rcases ha with (ha | ⟨ha | ⟨hkf, hd⟩, -⟩) | ha
+    rotate_right
+    · obtain ⟨hd, hkd, -, hq⟩ := toldArg_spec ha
+      exact kA_per (P := R.program) (kindsA_link hkd) hq (fun _ _ _ h => by cases h) (fun _ h => h) _ x _
+        (Nat.lt_succ_self _) (kA_kdom hd) h ho.1 (hp on)
     · exact argP_per hS ha h (hp on)
     · obtain ⟨i, he, hs, hU, hn⟩ := cloArg_spec hcl ha
       cases he
@@ -960,7 +970,7 @@ semantics. -/
 theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {n : Int} {u : Id} {vs : List Value} {v : Value} (h : unintEval noGraph O Ps n u vs = .Ok v) :
     unintSem O Ps n u vs = .Ok v := by
-  unfold unintEval at h
+  rw [unintEval_unfolds] at h
   unfold unintSem
   by_cases hn : n ≤ 0
   · simp [hn] at h
@@ -1126,6 +1136,20 @@ noncomputable def nfGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRea
           (L.argTyped R) (L.argsW cd O R C Ts) Ts U) vs = .Ok a))
     | _ => none
 
+/-- The graph of the functions of no parameters of the query that calls of uninterpreted functions without
+parameters are lowered to calls of (`Link.uk`): what the graph of the applications of their type
+answers the code of the interpretation, which has a value where the interpretation has one. So one
+that has none, which partial functions allow, is answered by none. -/
+noncomputable def ukGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
+    (c : Id) : Option (List Value → Result Value) :=
+  (L.uk.find? (·.2.2 == c)).bind fun p => match L.appTy R p.2.1 with
+    | some (.FunctionType Ts U) => some fun _ => wrapF (fnRes L.fg U)
+        (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R)
+          (L.argTyped R) (L.argsW cd O R C Ts) Ts U)
+        [.IntV (cd (interpTy R (L.fn p.1) ((L.θs.lookup p.1).getD []))
+          (interpAt R (L.fn p.1) ((L.θs.lookup p.1).getD [])))]
+    | _ => none
+
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
@@ -1138,10 +1162,10 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
       .Ok (.IntV (cd (interpTy R (L.fn f) ((L.θs.lookup f).getD []))
         (interpAt R (L.fn f) ((L.θs.lookup f).getD []))))
     | none => (((mergeGraph O cd R L g).or (typingGraph cd O R L C D g)).or (gfGraph O R L g)).or
-        (nfGraph cd O R L C g)
+        ((nfGraph cd O R L C g).or (ukGraph cd O R L C g))
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
-    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩
+    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl⟩
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Reads := ⟨fun _ => rfl⟩
@@ -1475,7 +1499,7 @@ def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
     lrNamed R L (c, ps, b) && (L.ld.lookup c).isNone &&
     match q0.bind fun q => L.appTy R q.2.2 with
     | some (.FunctionType Ts U) =>
-      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R Ts U) &&
+      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R U) &&
         lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 

@@ -664,6 +664,8 @@ structure QuotSig (Gs G : Graph) (Ps P : Program) (S : LSig) (C : Codes) (Cd : V
     ∀ c tps ks, S.kinds c tps = some (s, ks) → ks = [k] ∧
       (∃ g ps, sort_equality Ps c = some g ∧ CtorIn c ps Ps ∧ fieldNames ps = [f]) ∧
       ∀ c', S.ctors c tps = some c' → ∃ ps, CtorIn c' ps P ∧ fieldNames ps = [f']
+  /-- the signature lowers no uninterpreted functions without parameters -/
+  uconst : ∀ f θ, S.uconst f θ = none
 
 /-- The selection of the chosen member is its read, where the read has a value. -/
 theorem selChosen_of_readChosen {P : Program} {ch : Value → Value} {sel : Id} {v r : Value}
@@ -699,7 +701,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
-    (hcoll : ∀ xs, Cd.coll xs)
+    (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true)
     (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
@@ -710,7 +712,8 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, fun f _ _ h => (by rw [hlem f] at h; cases h), hhold, hkeep,
     fun hb _ => hCd hb, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
-    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty⟩
+    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty,
+    uconstsOk_none hS.uconst⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
       abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hkeep hcongr hf hc (hE hf hc) hx hd hv⟩
@@ -743,7 +746,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hS : QuotSig (Inox.Quotient.classGraph O Ps ch A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
-    (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs)
+    (hG : ∀ s, E s = true → H (.data s)) (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (Inox.Quotient.classGraph O Ps ch A Ans) O Ps m env p = .Ok true)
     (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :

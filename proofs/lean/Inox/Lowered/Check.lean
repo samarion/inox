@@ -220,7 +220,7 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
     BaseSound Gs G O Ps P C Cd S CT := by
   have hCb : Ctors Ps P S.base :=
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invHead := hC.invHead, invFn := hC.invFn,
       noEq := hC.noEq, wrapInf := hC.wrapInf,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
@@ -255,6 +255,13 @@ def LSig.lemSig (S : LSig) : LSig :=
 /-- What `S` keeps of `Ctors` at `S.lemSig`. -/
 theorem Ctors.lemSig {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) : Ctors Ps P S.lemSig :=
   { hC with }
+
+/-- What `S` keeps of `UconstsOk` at `S.lemSig`, which reads no refinements of results. -/
+theorem UconstsOk.lemSig {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : UconstsOk Gs G O Ps S C Cd CT) : UconstsOk Gs G O Ps S.lemSig C Cd CT :=
+  fun f θ c g k hu hg =>
+    let ⟨gc, h1, h2, h3, h4, _⟩ := h f θ c g k hu hg
+    ⟨gc, h1, h2, h3, h4, fun _ _ _ hr => by simp [LSig.uref, LSig.lemSig] at hr⟩
 
 /-- `lowers_eval0` at `S.lemSig`, from what `lowers_eval0` needs at `S` but `Source`, which it
 needs at `S.lemSig`, and what the functions, lemmas and refinements of results that `S.lemSig`

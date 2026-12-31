@@ -239,7 +239,7 @@ by codes, which type checks in the context of the captured variables, and its cl
 `vs1` of these, where no type is bound or it names no type parameter, are function values of the type of
 the dispatcher of the constant, of the code of the closure of the lambda of the constant in an
 environment `vs2` of values of one class with those of `vs1`. -/
-theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF R.program)
+theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
     (hld : L.ld.lookup c = none)
@@ -284,7 +284,7 @@ theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (
         rcases hty with rfl | hty
         · exact Inox.Equivalent.eqv_refl _
         · exact ev_lam_tys hty tys [] _)⟩)
-      (lamAlike_csame hO hEC hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (fun on => (hR on).told) ha (envSame_vals hb hrel)
+      (lamAlike_csame hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) ha (envSame_vals hb hrel)
         (CVal.selfT ⟨hf1.1.2, hf1.2⟩) (CVal.selfT ⟨hf0.1.2, hf0.2⟩)))) hcd, hcodes, hwf⟩
 
 omit [FunTyping] [ByResults] in
@@ -328,7 +328,7 @@ theorem lamLets_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) 
 /-- **The lambdas that a link of `lamsClosed` names by one constant have one code** over values of one
 class of the variables that they capture, with the lets of the link around them: those of `lamLets_code`
 and `lamRen_code`, whose lambdas of `Link.lr` are of constants of `Link.lc`, without lets. -/
-theorem lamQ_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF R.program)
+theorem lamQ_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
     (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
@@ -355,7 +355,7 @@ theorem lamQ_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hE
     rw [hld] at hv hty ⊢
     simp only [Option.getD_none, letsE, List.foldr_nil, eval, Result.Ok.injEq] at hv hty ⊢
     subst hv
-    obtain ⟨Ts, U, hT, hf, hcd, hco, hwf⟩ := lamRen_code hO hEC hTW hR h hld hg (.inr hmr) hty hb hrel
+    obtain ⟨Ts, U, hT, hf, hcd, hco, hwf⟩ := lamRen_code hO hTW hR h hld hg (.inr hmr) hty hb hrel
     exact ⟨Ts, U, hT, hf, by rw [letsFn_nil hO]; exact hcd, hco, hwf⟩
 
 end

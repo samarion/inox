@@ -26,6 +26,12 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
+theorem length_interpParams : ∀ (ps : List Id) (Ts : List Ty),
+    (Inox.Joined.interpParams ps Ts).length = ps.length
+  | [], _ => by simp [Inox.Joined.interpParams]
+  | _ :: ps, [] => by simp [Inox.Joined.interpParams, length_interpParams ps []]
+  | _ :: ps, _ :: Ts => by simp [Inox.Joined.interpParams, length_interpParams ps Ts]
+
 section
 variable (P : Program) (dc : Decls)
 
@@ -84,9 +90,9 @@ def bodyCands (E : Bool → Id → Bool) (ts : List Ty) : List FunDef → List S
       ⟨f, θ, (subst_types (zip_params xs θ) pts).map (fun t => stT E (erase t)),
         stT E (erase (subst_type (zip_params xs θ) r)), false⟩) ++ bodyCands E ts fs
 
-/-- The interpretation of an uninterpreted function has the declared type. -/
+/-- The interpretation of an uninterpreted function has the declared type, where function values are applied. -/
 def Decls.intOk (p : Id × List Ty × List ST × ST) : Bool :=
-  tysBeq p.2.1 p.2.1 && (interps P).all fun
+  !dc.opq && tysBeq p.2.1 p.2.1 && (interps P).all fun
     | .Interpretation f θ params _ _ body => !(p.1 == f && tysBeq p.2.1 θ) ||
         (p.2.2.1.length == params.length && dc.has P [] (params.zip p.2.2.1) body p.2.2.2)
 
@@ -192,12 +198,16 @@ structure Decls.Fns (O : Oracle) (Rep : Id → List Ty → Value → Prop) (F : 
     fapply noGraph O P n f vs = .Ok v → ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧
       R (dc.rules P O) O P Rep (SameTys O) U v w
   cls : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
+  /-- The interpretations of the uninterpreted functions of `uint` are of `fn`. -/
+  unint : HasQuotients P → ∀ {f θ Ts U i}, dc.uint f θ = some (Ts, U) → lookup_interpretation (interps P) f θ = .Ok i →
+    dc.opq = false ∧ dc.fn Ts U (Inox.Joined.interpClo i)
 
 theorem Decls.Fns.none {O : Oracle} {Rep : Id → List Ty → Value → Prop}
-    (h : dc.fn = fun _ _ _ => False) : dc.Fns P O Rep fun _ => False where
+    (h : dc.fn = fun _ _ _ => False) (hu : dc.uint = fun _ _ => none) : dc.Fns P O Rep fun _ => False where
   ans := by simp [h]
   res := by simp [h]
   cls _ _ _ _ := id
+  unint := by simp [hu]
 
 end
 
@@ -250,16 +260,16 @@ theorem lookup_interpretation_mem {f g : Id} {θ ts : List Ty} {params : List Id
 
 theorem int_ok (h : ∀ p ∈ dc.ints, dc.intOk P p = true) {f : Id} {θ : List Ty}
     {Ts : List ST} {U : ST} {g : Id} {ts : List Ty} {params : List Id} {pts : List Ty} {r : Ty}
-    {body : Expr} (hB : (dc.rules P O).Int f θ Ts U)
+    {body : Expr} (hB : (f, θ, Ts, U) ∈ dc.ints)
     (hf : lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params pts r body)) :
-    Ts.length = params.length ∧ J (dc.rules P O) O P [] (params.zip Ts) body U := by
+    dc.opq = false ∧ Ts.length = params.length ∧ J (dc.rules P O) O P [] (params.zip Ts) body U := by
   have := h _ hB
-  simp only [Decls.intOk, Bool.and_eq_true] at this
-  obtain ⟨h1, h2⟩ := this
+  simp only [Decls.intOk, Bool.and_eq_true, Bool.not_eq_true'] at this
+  obtain ⟨⟨h0, h1⟩, h2⟩ := this
   have := List.all_eq_true.1 h2 _ (lookup_interpretation_mem hf)
   simp only [h1, beq_self_eq_true, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     beq_iff_eq] at this
-  exact ⟨this.1, has_ok (xs := []) (θ := []) hO (.refl _) this.2⟩
+  exact ⟨h0, this.1, has_ok (xs := []) (θ := []) hO (.refl _) this.2⟩
 
 theorem inv_ok {c : Id} {θ : List Ty} (h : dc.invOk P c θ = true) {k s : Id} {fs : List Param}
     {n : Id} {tparams : List Id} {i : Id} {eq : Option Id}
@@ -293,7 +303,7 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
       (O.WFC (.params_have_types P (.Env tys bs) xs ps) →
         O.params_have_types P (.Env tys bs) xs ps = true) →
       Near (dc.rules P O) O P Rep (SameTys O) (stA dc.E (resolveA tys (param_types ps))) xs)
-    (hL : dc.Laws P O Rep) {F : Value → Prop} (hF : dc.Fns P O Rep F)
+    (hL : dc.Laws P O Rep) {F : Value → Prop} (hF : dc.Fns P O Rep F) (hQ : HasQuotients P)
     (h1 : ∀ s ∈ dc.sigs, dc.sigOk P s = true) (h2 : ∀ p ∈ dc.ints, dc.intOk P p = true)
     (h3 : ∀ p ∈ dc.claws, dc.invOk P p.1 p.2.1 = true)
     (h4 : ∀ p ∈ dc.cons, dc.invOk P p.1 p.2 = true) (h5 : ∀ p ∈ dc.ans, dc.ansOk P p = true) :
@@ -303,7 +313,16 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
     tag := fun h => h.tag hO _
     bind := fun h => h.bind hO _ _
     body := fun h hf => body_ok hO h1 h hf
-    interp := fun h hf => ⟨(int_ok hO h2 h hf).1, (int_ok hO h2 h hf).2, .refl _⟩
+    interp := fun {f θ Ts U i} h hf => by
+      rcases h with h | h
+      · obtain ⟨g, ts, params, pts, r, body⟩ := i
+        obtain ⟨h0, h1, h2⟩ := int_ok hO h2 h hf
+        refine ⟨by simp [Decls.rules, h0], .clo [] (fun _ => .prop) ?_ ?_ (.refl _) rfl ?_ ?_ ?_⟩
+        · rw [length_interpParams]; exact h1
+        · rw [Inox.Joined.param_ids_interpParams, List.append_nil]; exact h2
+        all_goals simp [look]
+      · obtain ⟨h0, h1⟩ := hF.unint hQ h hf
+        exact ⟨by simp [Decls.rules, h0], .opq (.inr h1)⟩
     total := fun h => h.1
     bnd := fun {tys Γ ps Ts tys' vs vs' xs} h ht _ => by
       have e := ht.all hO (param_types ps)
@@ -445,7 +464,7 @@ theorem checked_prog_classes {P0 : Program} {F : Value → Prop} {Rep : Id → L
     (sortsOk_ok c3) hV.1 hV.2 rfl
     (fun c s θ ts hs hm h => by
       simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
-    hQ hR h2 h1 h3) hD hF c4 c5 c6 c7 c8
+    hQ hR h2 h1 h3) hD hF hQ c4 c5 c6 c7 c8
 
 /-- A program that the check accepts meets what is asked of its functions and constructors, if the
 laws that are declared hold. -/
@@ -512,7 +531,7 @@ theorem inv_checked {P0 : Program} {Rep : Id → List Ty → Value → Prop}
     (hv : fconstructA X (classGraph O P ch dc.A F) O P n (.Env tys bs) c tps xs = .Ok v)
     (hi : dc.invSig P c (tag O tys tps) = true) (ht : O.resolve_all tys tps = tag O tys tps)
     (hf : fieldTys P c (tag O tys tps) = some ts) (hl : xs.length = ts.length)
-    (hx : ∀ p ∈ xs.zip ts, HasE O P p.2 p.1) :
+    (hx : ∀ p ∈ xs.zip ts, HasE O P p.2 p.1) (hst : ∀ p ∈ xs.zip ts, Stored O P p.2 p.1) :
     v = .ADTV c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) xs := by
   have hc' := hc
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
@@ -528,7 +547,7 @@ theorem inv_checked {P0 : Program} {Rep : Id → List Ty → Value → Prop}
     have m : (a, t) ∈ xs.zip ts := mem_zip_iff.2 ⟨i, e2, ht⟩
     exact r_refl hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl (fun c s θ ts hs hm h => by
       simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
-      hQ hR (hx (a, t) m) (okB_ok (h4 t (List.of_mem_zip (a := a) m).2))
+      hQ hR hT (hx (a, t) m) (hst (a, t) m) (okB_ok (h4 t (List.of_mem_zip (a := a) m).2))
   · have hA : dc.A = fun _ => none := by
       rcases Bool.or_eq_true _ _ ▸ c0 with h | h
       · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
@@ -626,9 +645,10 @@ theorem assumption_of_check_classes {P0 : Program} {Rep : Id → List Ty → Val
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep
-      (SameTys O)) (hn : dc.fn = fun _ _ _ => False := by rfl) :
+      (SameTys O)) (hn : dc.fn = fun _ _ _ => False := by rfl)
+    (hu : dc.uint = fun _ _ => none := by rfl) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs :=
-  assumption_of_check_fns hc hO hT hL hS hE hD (.none _ _ hn) (fun _ => rfl) (fun _ => hR) hR
+  assumption_of_check_fns hc hO hT hL hS hE hD (.none _ _ hn hu) (fun _ => rfl) (fun _ => hR) hR
 
 /-- The assumption of the solver on a program with quotients that the check accepts, from the laws
 that are declared and the discipline of its function values. -/
@@ -639,9 +659,10 @@ theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → P
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O))
-    (hn : dc.fn = fun _ _ _ => False := by rfl) :
+    (hn : dc.fn = fun _ _ _ => False := by rfl)
+    (hu : dc.uint = fun _ _ => none := by rfl) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs :=
-  assumption_of_check_classes hc hO hT hL hS hE hD hR.classes hn
+  assumption_of_check_classes hc hO hT hL hS hE hD hR.classes hn hu
 
 /-- The assumption of the solver on a program with quotients that the check accepts, from the laws
 that are declared, where the check rejects the applications of function values. -/
@@ -651,9 +672,10 @@ theorem assumption_of_check_opaque {P0 : Program} {Rep : Id → List Ty → Valu
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
-    (hD : dc.Laws P O Rep) (hn : dc.fn = fun _ _ _ => False := by rfl) :
+    (hD : dc.Laws P O Rep) (hn : dc.fn = fun _ _ _ => False := by rfl)
+    (hu : dc.uint = fun _ _ => none := by rfl) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs :=
-  assumption_of_check hc hO hT hL hS hE hD (discipline_of_opaque hq) hn
+  assumption_of_check hc hO hT hL hS hE hD (discipline_of_opaque hq) hn hu
 
 end
 

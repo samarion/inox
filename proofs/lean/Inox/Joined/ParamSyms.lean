@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.OpenNoFun
 public import Inox.Joined.AlphaTypes
 public import Inox.Joined.CollParams
 public import Inox.Joined.EraseKinds
@@ -47,6 +48,23 @@ open Inox.Simplified (OfTy OfTys)
 
 theorem totalFns_program (R : InputRead) : totalFns R.program = R.total := by
   cases h : R.total <;> simp [totalFns, InputRead.program, h]
+
+/-- A function value of the type `T` is one of a type of `widerFnTy`, whose contracts are on its parameters. -/
+theorem typed_of_widerFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T' T : Ty}
+    (h : widerFnTy R T' T = true) {E : List Binding} {v : Value}
+    (hv : O.has_type R.program (.Env [] E) v T = true) : O.has_type R.program (.Env [] E) v T' = true := by
+  unfold widerFnTy at h
+  split at h
+  · next As U =>
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+    obtain ⟨⟨he, hU⟩, hA⟩ := h
+    rw [← Inox.Lowered.tyEq_eq _ _ _ he] at hv
+    refine fn_typed_of_wider hO hTW (Inox.Encoded.erasedSorts_bare hO) (fun A hm => ?_)
+      (freeFnTy_sound (totalFns_program R ▸ hU)) hv
+    exact (hA A hm).imp (fun h => domCheck_sound (totalFns_program R ▸ h)) (Inox.Encoded.noFunCheck_sound A)
+  · simp only [Bool.and_eq_true] at h
+    rw [← Inox.Lowered.tyEq_eq _ _ _ h.2] at hv
+    exact typed_of_freeFnTy hO hTW (totalFns_program R ▸ h.1) hv
 
 theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true) :
     isFnTy T = true := by

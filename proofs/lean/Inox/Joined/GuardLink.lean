@@ -66,11 +66,11 @@ theorem ctorFieldsAll_spec {s : Id} {Us : List Ty} {ok : List Ty → Bool}
   simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_ctor_mem hc).1
 
 /-- What the checks of `Link.ontoIn` say of a datatype. -/
-theorem ontoIn_spec {l : List (Id × List Ty)} {cg : Ty → Option Id} {fn : Ty → Bool} {s : Id}
-    {Us : List Ty} (h : L.ontoIn R r l cg fn s Us = true) :
+theorem ontoIn_spec {l : List (Id × List Ty)} {ok : Id → Bool} {cg : Ty → Option Id} {fn : Ty → Bool} {s : Id}
+    {Us : List Ty} (h : L.ontoIn R r l ok cg fn s Us = true) :
     inInsts l s Us = true ∧
       (∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
-        ontoTys L.τs (L.ontoIn R r l cg fn) fn
+        ontoTys L.τs (L.ontoIn R r l ok cg fn) fn
           (foA (L.sig R).eqSorts L.τ (inInsts l) L.nmE cg) (fieldsAt R.ctors R.sorts s Us c) = true) ∧
       ∀ c' d i fs', findCtor (dataOf r) c' = some (d, i, fs') → d.name = lowData L.μ s Us →
         ∃ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
@@ -78,7 +78,7 @@ theorem ontoIn_spec {l : List (Id × List Ty)} {cg : Ty → Option Id} {fn : Ty 
   unfold Link.ontoIn at h
   obtain ⟨hd, h1⟩ := instFix_spec h
   simp only [Bool.and_eq_true] at h1
-  refine ⟨hd, fun c fs hc => ctorFieldsAll_spec h1.1 hc, fun c' d i fs' hf hn => ?_⟩
+  refine ⟨hd, fun c fs hc => ctorFieldsAll_spec h1.1.2 hc, fun c' d i fs' hf hn => ?_⟩
   obtain ⟨hdm, hcm⟩ := findCtor_spec hf
   have h2 := List.all_eq_true.mp h1.2 d hdm
   simp only [hn, bne_self_eq_false, Bool.false_or] at h2
@@ -104,7 +104,7 @@ theorem ontoKd_spec {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) :
           (L.sig R).ctors c (erase_all Us) = some c' := by
   obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨hk, hq⟩ := Bool.and_eq_true_iff.mp hk
-  have he : L.ontoKd R r = L.ontoIn R r L.kd (fun _ => none) (fun _ => false) := by
+  have he : L.ontoKd R r = L.ontoIn R r L.kd (fun _ => true) (fun _ => none) (fun _ => false) := by
     funext s tps; unfold Link.ontoKd; rw [hk, hq]; rfl
   rw [he]
   exact ⟨hk, ontoIn_spec h⟩
@@ -113,6 +113,14 @@ theorem ontoKd_spec {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) :
 theorem ontoKd_kdEq {s : Id} {Us : List Ty} (h : L.ontoKd R r s Us = true) : L.kdEq R = true := by
   simp only [Link.ontoKd, Bool.and_eq_true] at h
   exact h.1.2
+
+/-- The values of the datatypes of `Link.ontoKf` are of one class where they are lowered to equal values. -/
+theorem ontoKf_cl {s : Id} {Us : List Ty} (h : L.ontoKf R r s Us = true) : (L.sig R).clSorts (L.nmE s Us) = true := by
+  have h := (Bool.and_eq_true_iff.mp h).2
+  unfold Link.ontoIn at h
+  have h1 := (instFix_spec h).2
+  simp only [Bool.and_eq_true] at h1
+  exact h1.1.1
 
 /-- What the checks of `Link.ontoKf` say of a datatype. -/
 theorem ontoKf_spec {s : Id} {Us : List Ty} (h : L.ontoKf R r s Us = true) :
@@ -124,7 +132,7 @@ theorem ontoKf_spec {s : Id} {Us : List Ty} (h : L.ontoKf R r s Us = true) :
         ∃ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
           (L.sig R).ctors c (erase_all Us) = some c' := by
   obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
-  have he : L.ontoKf R r = L.ontoIn R r L.kf (L.cgFn R) (L.ontoFn R) := by
+  have he : L.ontoKf R r = L.ontoIn R r L.kf (L.clS R) (L.cgFn R) (L.ontoFn R) := by
     funext s tps; unfold Link.ontoKf; rw [hk]; rfl
   rw [he]
   exact ⟨hk, ontoIn_spec h⟩

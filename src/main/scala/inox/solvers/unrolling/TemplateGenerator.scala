@@ -1937,6 +1937,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(defaultExpr)
           storeExpr(restExpr)
           decompositionKeys += keyExpr
+          decompositionParts ++= Seq(keyExpr, valueExpr, defaultExpr, restExpr)
 
           val isEmpty = Equals(expr, FiniteMap(Seq(), defaultExpr, from, to))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
@@ -1974,6 +1975,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(elemExpr)
           storeExpr(restExpr)
           decompositionKeys += elemExpr
+          decompositionParts ++= Seq(elemExpr, restExpr)
 
           val isEmpty = Equals(expr, FiniteSet(Seq(), base))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
@@ -2014,6 +2016,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(multExpr)
           storeExpr(restExpr)
           decompositionKeys += elemExpr
+          decompositionParts ++= Seq(elemExpr, multExpr, restExpr)
 
           val isEmpty = Equals(expr, FiniteBag(Seq(), base))
           storeGuarded(pathVar, Equals(condVar, isEmpty))

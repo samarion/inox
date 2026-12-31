@@ -10,6 +10,7 @@ public import Inox.FLocal
 public import Inox.Lowered.FuelFree
 public import Inox.Levels
 public import Inox.ArgVals
+public import Inox.HeadEval
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -1021,6 +1022,41 @@ def subExprs : Nat → Expr → List Expr
 def selTargets (n : Nat) (e : Expr) : List Expr :=
   (subExprs n e).filterMap fun | .ADTSelector a _ => some a | _ => none
 
+/-- What the lowering inlines for the variable `x` of a let around `b`, which is lowered to `e'` (`findVar`): where `b` is a
+lambda, under more lets or none, the argument of the function of its code that is for `x`. -/
+def letArg (S : LSig) (x : Id) (b e' : Expr) : Option Expr :=
+  if isLetsLam b then match e' with
+    | .FunctionInvocation c _ args => (((S.lamArgs c).zip args).find? (·.1.1 == x)).map (·.2)
+    | _ => none
+  else findVar x 1000 b e'
+
+/-- The constructor that the lowered expression `e'` builds its value with, past conditions, lets
+and assumptions: in the first branch of a condition. -/
+def loweredCtor : Expr → Option Id
+  | .ADT c _ _ => some c
+  | .IfExpr _ a _ => loweredCtor a
+  | .Let _ _ b => loweredCtor b
+  | .Assume _ b => loweredCtor b
+  | _ => none
+
+/-- The kind `k` of a tuple that is lowered to `e'`, a value of a datatype of one constructor that
+Logos encodes tuples with (`LSig.tctors`): the kind of the construction of its components by it. -/
+def tupdKind (S : LSig) (k : Option LK) (e' : Expr) : Option LK :=
+  match k, loweredCtor e' with
+  | some (.tuple ks), some c => if (S.tctors c).isSome then some (.tupd c ks) else some (.tuple ks)
+  | k, _ => k
+
+/-- The kind of the value `a` of the let of `letArg`: that of the capture, where the body is a lambda,
+and of a tuple that is lowered to a value of a datatype of one constructor that Logos encodes tuples
+with (`LSig.tctors`), the kind of the construction of its components by it. -/
+def letKind (S : LSig) (Γ : Id → Option (Expr × LK)) (x : Id) (a b e' : Expr) : Option LK :=
+  if isLetsLam b then match e' with
+    | .FunctionInvocation c _ _ => some (S.lamKind c x)
+    | _ => none
+  else match letArg S x b e' with
+    | some a' => tupdKind S (kindOf S Γ a) a'
+    | none => kindOf S Γ a
+
 mutual
 /-- The arguments of the application `e`, or of the call of a function. -/
 def argsOf : Expr → List Expr
@@ -1059,6 +1095,40 @@ def guardArm (S : LSig) (chk : Expr → Expr → LK → Bool) (Γ : Id → Optio
         | _ => false)
   | none => false
 
+/-- Whether the refinement of the values of the constant `call` of the kind `k`, an uninterpreted
+function `f` without parameters at the type arguments `θ`, is lowered to `p'`, as `chk` checks with
+`S.base`. Under partial functions `p'` always evaluates the constant (`strictB`), as it needn't end
+where this gets stuck. -/
+def uconstRef (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (prop : Bool)
+    (f : Id) (θ : List Ty) (k : LK) (call p' : Expr) : Bool :=
+  match S.uref f θ with
+  | some (_, r, pred) => Inox.FMono.propForm pred == prop &&
+    (!S.isPartial || !prop && strictB (fun _ _ => false) 1000 (fun _ => none) call p') &&
+    chk (refCtx [] [] [] r k call) pred p' .any
+  | none => false
+
+/-- Whether `e` is a call of an uninterpreted function without parameters that is lowered to the
+constant `e'`, or to this constant under the assumption of the refinement of its type, as `chk`
+checks. -/
+def uconstArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (e e' : Expr)
+    (k : LK) : Bool :=
+  match e, e' with
+  | .UninterpretedCall f tps [], .FunctionInvocation c _ [] =>
+    match S.uconstAt f tps with
+    | some (c0, g) => c0 == c && match S.apps g with
+      | some ([], k0) => Sub k0 k
+      | _ => false
+    | none => false
+  | .UninterpretedCall f tps [], .Assume p' (.FunctionInvocation c tpc [])
+  | .UninterpretedCall f tps [], .PropAssume p' (.FunctionInvocation c tpc []) =>
+    match S.uconstAt f tps with
+    | some (c0, g) => c0 == c && match S.apps g with
+      | some ([], k0) => Sub k0 k && uconstRef S chk (e' matches .PropAssume _ _) f
+        (tps.map (tyAt S.tenv)) k0 (.FunctionInvocation c tpc []) p'
+      | _ => false
+    | none => false
+  | _, _ => false
+
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
 def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
@@ -1089,7 +1159,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (match e with
         | .Not (.Not a) => Sub .prim k && boolHead a && lowersCheck S n Γ a e' .any
         | _ => false) ||
-      ctorArm S (lowersCheck S n) Γ e e' k ||
+      ctorArm S (lowersCheck S n) Γ e e' k || uconstArm S (lowersCheck S.base n) e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1117,7 +1187,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       else a matches .Lambda _ _ && match Inox.Simplified.substL x a 1000 b with
         | some b' => lowersCheck S n Γ b' e' k
         | none => false) ||
-      (!S.strict || totalB 1000 Γ a .any) && ((match findVar x 1000 b e' with
+      (!S.strict || totalB 1000 Γ a .any) && ((match letArg S x b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
         (lowersCheck S n Γ a a' .real && lowersCheck S n (bindCtx Γ x (some (a', .real))) b e' k) ||
@@ -1126,7 +1196,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (lowersCheck S n Γ a a' .prim &&
           lowersCheck S n (bindCtx Γ x (some (a', .prim))) b e' k) ||
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k) ||
-        match kindOf S Γ a with
+        match letKind S Γ x a b e' with
           | some ka => lowersCheck S n Γ a a' ka &&
             lowersCheck S n (bindCtx Γ x (some (a', ka))) b e' k
           | none => false
@@ -1502,7 +1572,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false
         | _ => false)
     | .TupleSelect a i, .ADTSelector a' f' =>
-      match kindOf S Γ a with
+      match tupdKind S (kindOf S Γ a) a' with
       | some (.tupd c ks) => match S.tctors c, nthK ks i with
         | some fs, some k0 => nthI fs i == some f' && Sub k0 k && lowersCheck S n Γ a a' (.tupd c ks)
         | _, _ => false
@@ -2282,6 +2352,32 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
+  /-- A call of an uninterpreted function without parameters, at type arguments of their types at
+  an instance: the call of the function of no parameters that has its value (`LSig.uconst`). -/
+  | uconst {Γ : Id → Option (Expr × LK)} {f c g : Id} {k : LK} {tps θ tpc : List Ty}
+      (hu : S.uconst f θ = some (c, g)) (ht : TysAt Θ tps θ) (hte : erase_all θ = θ)
+      (hg : S.apps g = some ([], k)) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.FunctionInvocation c tpc []) k
+  /-- A call of an uninterpreted function without parameters, of a refined type: that of `uconst`
+  under the assumption of the refinement, lowered with `S.base` where the result is the lowered call.
+  Under partial functions the lowered refinement always evaluates this call (`strictB`). -/
+  | uconstRef {Γ : Id → Option (Expr × LK)} {f c g r : Id} {xs : List Id} {k : LK}
+      {tps θ tpc : List Ty} {pred p' : Expr} {n m : Nat} (hu : S.uconst f θ = some (c, g))
+      (ht : TysAt Θ tps θ) (hte : erase_all θ = θ) (hg : S.apps g = some ([], k))
+      (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = false)
+      (hp : lowersCheck S.base n (refCtx [] [] [] r k (.FunctionInvocation c tpc [])) pred p' .any
+        = true)
+      (hst : S.isPartial = true →
+        strictB (fun _ _ => false) m (fun _ => none) (.FunctionInvocation c tpc []) p' = true) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.Assume p' (.FunctionInvocation c tpc [])) k
+  /-- As `uconstRef`, where the refinement is a proposition. -/
+  | uconstRefProp {Γ : Id → Option (Expr × LK)} {f c g r : Id} {xs : List Id} {k : LK}
+      {tps θ tpc : List Ty} {pred p' : Expr} {n : Nat} (hu : S.uconst f θ = some (c, g))
+      (ht : TysAt Θ tps θ) (hte : erase_all θ = θ) (hg : S.apps g = some ([], k))
+      (hr : S.uref f θ = some (xs, r, pred)) (hq : Inox.FMono.propForm pred = true)
+      (hp : lowersCheck S.base n (refCtx [] [] [] r k (.FunctionInvocation c tpc [])) pred p' .any
+        = true) (hnp : S.isPartial = false) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.PropAssume p' (.FunctionInvocation c tpc [])) k
   /-- A call of an uninterpreted function whose result is refined: the call of `unint` or of
   `unintT`, under the assumption of the refinement, lowered with `S.base` where its
   parameters are the lowered arguments and its result is the lowered call. -/
@@ -2539,7 +2635,8 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true) :
       LowersAt S Θ Γ (.Tuple es) (.Tuple es') .any
   /-- A construction, whose value the invariant of the sort holds of under partial functions: the sort has none,
-  or the arguments decide it (`LSig.invTrue`), so that the lowered expression doesn't check it. -/
+  or one that all the values of the constructor satisfy, or that the arguments decide (`LSig.invTrue`), so that
+  the lowered expression doesn't check it. -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : (S.at Θ).CtorAt c tps c')
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : SubAny ks = true)
@@ -2997,6 +3094,78 @@ def CtorOf (c : Id) (fs : List Param) : Program → Prop
   | .Program _ cs ss _ _ _ => ∃ s tps eq, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
       lookup_sort ss s = .Ok (.Sort s tps none eq)
 
+/-- The program has the constructor `c`, of a sort with an invariant that all the values of `c` satisfy, as the
+constructor of its argument decides it (`Inox.Joined.headE`). -/
+def InvHead (c : Id) : Program → Prop
+  | .Program fns cs ss _ _ _ => ∃ s fs s0 tps i eq tparams p Ts T b, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
+      lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) ∧ lookup_fun fns i = .Ok (.FunDef i tparams [p] Ts T b) ∧
+        Inox.Joined.headE [(p, .ctor c)] b = some (.bool true)
+
+/-- Whether `InvHead` holds of a program with the functions `fns`, the constructors `cs` and the sorts `ss`. -/
+def invHeadB (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor c0 s _) => match lookup_sort ss s with
+    | .Ok (.Sort _ _ (some i) _) => match lookup_fun fns i with
+      | .Ok (.FunDef f _ [p] _ _ b) => c0 == c && f == i && match Inox.Joined.headE [(p, .ctor c)] b with
+        | some (.bool true) => true
+        | _ => false
+      | _ => false
+    | _ => false
+  | _ => false
+
+theorem invHeadB_sound {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqm : FunctionEquality} {ft : FunctionTypes} {c : Id} (h : invHeadB fns cs ss c = true) :
+    InvHead c (.Program fns cs ss is eqm ft) := by
+  unfold invHeadB at h
+  split at h
+  swap
+  · cases h
+  next c0 s fs hc =>
+  split at h
+  swap
+  · cases h
+  next s0 tps i eq hs =>
+  split at h
+  swap
+  · cases h
+  next f tparams p Ts T b hf =>
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+  split at h
+  · next hb => exact ⟨s, fs, s0, tps, f, eq, tparams, p, Ts, T, b, hc, hs, hf, hb⟩
+  · cases h
+
+/-- A construction of a constructor whose values all satisfy the invariant of their sort has a value, with
+fuel for the call of the invariant. -/
+theorem InvHead.construct {A : Asm} {G : Graph} {O : Oracle} {P : Program} {c : Id} (h : InvHead c P)
+    (hG : ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq, P = .Program fns cs ss is eqm ft →
+      lookup_ctor cs c = .Ok (.Constructor c0 s fs) → lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → G i = none)
+    (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstructA A G O P fuel env c tps vs = if fuel ≤ 0 then .OutOfFuel else
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+  cases P with
+  | Program fns cs ss is eqm ft =>
+  obtain ⟨s, fs, s0, tps0, i, eq, tparams, p, Ts, T, b, hc, hs, hf, hb⟩ := h
+  have hGi := hG _ _ _ _ _ _ _ _ _ _ _ _ _ rfl hc hs
+  rw [fconstructA]
+  simp only [hc, hs]
+  rw [fcallA]
+  by_cases h0 : fuel ≤ 0
+  · simp [h0]
+  · obtain ⟨_, hv, rfl⟩ := Inox.Joined.headE_ok (A := A) (G := G) (O := O) (P := .Program fns cs ss is eqm ft)
+      (n := fuel - 1) b (Γ := [(p, .ctor c)]) (env := .Env (bind_types tparams tps (env_types env))
+        [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
+      (fun y k hk => by
+        rw [List.lookup_cons] at hk
+        split at hk
+        · next hy =>
+          cases hk
+          obtain rfl : y = p := by simpa using hy
+          exact ⟨.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs,
+            by simp [env_vars, lookup_var], _, _, rfl⟩
+        · simp at hk) hb
+    simp [h0, hGi, hf, bind_all, hv]
+
 /-- The names of the fields. -/
 def fieldNames : List Param → List Id
   | [] => []
@@ -3039,6 +3208,8 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm ft c0 s s0 tps eq inv tparams,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
       lookup_sort ss s = .Ok (.Sort s0 tps (some inv) eq) ∧ FunIn inv tparams [p] B Ps
+  /-- the constructors of `S.invHead` are ones whose values all satisfy the invariant of their sort -/
+  invHead : ∀ c, S.invHead c = true → InvHead c Ps := by intros; simp_all
   /-- the function of the invariant of a constructor of `S.invFn` is that of its sort -/
   invFn : ∀ c f, S.invFn c = some f → ∃ fns cs ss is eqm ft c0 s fs s0 tps eq,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧

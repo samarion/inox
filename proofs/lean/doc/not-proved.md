@@ -25,7 +25,9 @@ function values:
 - `O.TypingWF`, for every program: it answers `true` only to well-founded questions of typing.
 - `LamsListed`, for every program: the closures that it admits in a program include those of the
   lambdas of the bodies of its functions, with the types that these have where the bodies are typed
-  with their type parameters for themselves.
+  with their type parameters for themselves, and, where the body of an interpretation of an
+  uninterpreted function has quantifiers, the interpretation itself and the lambdas of this body
+  (`listedLams`). The closures of the lambdas of pure bodies are admitted without being listed.
 
 On the interpretations and the values:
 
@@ -33,15 +35,22 @@ On the interpretations and the values:
   (`InputRead.ContractsHold`): the body of a function, at arguments of the types of its parameters,
   has values of the type of its result, which the front-end checks for each function. Each
   uninterpreted function without type parameters has an interpretation, and every interpretation
-  is a function value of its type.
+  is a function value of its type. This includes the constants that definitions call, whose
+  interpretations take no arguments. A value is not asked of them: under partial functions the
+  interpretation of a constant may get stuck, and the query's constant is then taken to have no value.
 - `InterpsFit`. Every uninterpreted function has one declaration, that of the input where it is read,
   whose types its interpretations have at their type arguments (`SigsFit`), and these are the types
-  that the input declares (`InterpsDeclared`). Their bodies are pure, without quantifiers
-  (`InterpsPure`): the closures that these bodies make are admitted as closures of pure lambdas
-  (`interp_lamsOk_pure`), and `Oracle.listing` doesn't list the lambdas of the interpretations. A
-  solution whose interpretations have quantifiers is not covered yet. The plan is to read a call of an
-  uninterpreted function by the typing of its interpretation (`InputRead.InterpsTyped`) instead of
-  evaluating its body, so that the rule can go.
+  that the input declares (`InterpsDeclared`). Their lambdas capture variables of declared types, and
+  the calls and selections in them have declared types (`InterpsWf`). Their bodies may have quantifiers,
+  and assume propositions, for total and for partial functions.
+- `BagInterpsPure`. It asks something only of an input whose bags the encoders made datatypes, under
+  partial functions: that the bodies of the interpretations have no quantifiers. The arms for bags next
+  to function values (`varsWhy`, `encodedQuotWhy`) take the interpretations to the encoded input, and
+  guard them where they leave the types of the input. An unknown lambda with a quantifier has no
+  encoding there, since `ValueEncodes` relates the body of such a closure only for the lambdas of the
+  input, and the guards of a quantifier are only shown to keep its truth for the quantifiers of the input.
+- For `certifyTotal`, `O.AdmitsListed` of the program of the input with the interpretations. The oracle
+  `noAsmOracle` meets it where the functions, the interpretations and the listed lambdas assume nothing.
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).
@@ -144,8 +153,29 @@ asked is not proved.
 - **Functions that fail at different arguments, where the program doesn't compare functions.** Without function
   equality, the solver assumes of two function values that aren't of one code that they differ at an argument where
   neither fails. Under partial functions this doesn't hold in the semantics of `x => x` and
-  `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where the two functions have one
-  code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)).
+  `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where both functions
+  have a value at every argument, as `x => x + m` and `x => m + x` do ([input.md](input.md)), where the two have
+  one code, as those that are the same once simplified, or of which one only applies the other
+  ([rules.md](rules.md)). For two functions that fail at the same arguments because of a variable of the input
+  that may fail, as `x => h(x) + x` and `x => x + h(x)`, it isn't covered under partial functions, and can't be
+  for all `h` in the theorem of `certify`: the classes of its function values compare what these return under all
+  consistent answers of the oracle, so for an `h` that has a value at an argument only under other answers the two
+  may differ in class and nowhere else. Where functions are total, the theorem compares the
+  results under the answers at hand, and a function value may still fail outside of a refinement. The check then
+  covers two such functions if they fail at the same arguments ([input.md](input.md)). It reads what the bodies
+  evaluate, and the conditionals at their top. It doesn't do arithmetic on conditions, and two bodies that fail
+  alike because of what the functions that they call do aren't covered.
+- **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
+  such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
+  tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function
+  value is linked where the types of the variables say that the value is a total function, as those of the
+  application of a variable do, or where it is a lambda whose body always has a value; a conditional between two
+  lambdas is neither. Where functions are partial, a lambda inside of another that captures such a let isn't
+  linked if the solver lifts it with the expression of the let in the place of its variable.
+- **Lambdas that ask whether a function is in a set.** Where the program compares functions by their values, the
+  membership of a function in a set is a proposition here (`ExtElementOfSet`), which evaluation doesn't decide, so a
+  lambda whose body has a conditional on one, as `x => if (h ∈ s) x else 0`, is stuck. The solver takes it as a function,
+  so an input that compares two such lambdas isn't linked.
 - **Lambdas inside of lambdas, at uninterpreted sorts.** Where the body of a lambda of the program has lambdas
   of its own, it may not call a function, apply an uninterpreted function or select a field whose type mentions
   an uninterpreted sort (`InputRead.opsClosed`). The proof types such a body again under the type bindings
@@ -218,13 +248,6 @@ asked is not proved.
   that compares values of quotients whose equivalences are propositions in
   operations on sets, or that compares values whose types the reader can't infer,
   is refused (`Inox.PropRead.gaps`).
-- **Differences of values without an end.** A datatype may come back to itself through the result of a function
-  that it holds, as `Stream(head: Int, tail: Unit => Stream)`. `O.ExtCoherent` says when two streams are equal from
-  whether the results of their tails are, which doesn't determine it where both go on without an end: an oracle may
-  take two streams with the same heads all along as different. The solver gives these one code. So the link lowers
-  an extensional equality that holds at such a type (`extTo`), and refuses one that doesn't hold, even where it
-  follows from an equality that the input assumes, as `cons(1, f) != cons(1, g)` where `f == g`
-  (`extensional-total-functions-in-a-stream.smt3`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
@@ -256,8 +279,8 @@ asked is not proved.
   proved of each part. The theorem trusts none of the encoders: it is about
   the input as it is, with its propositions and merges of maps, and about the
   encoded input only for bags, where a solution of the input gives one of it
-  (`BagInput.solution_encoded`). What is left: bags in inputs with functions or
-  datatypes of their own; nothing relates
+  (`BagInput.solution_encoded`). What is left: the inputs with bags whose encoding
+  `BagInput.varsOf` and `BagInput.admCheck` refuse; nothing relates
   the encoded constraints to the sources of the templates; and the constructs
   that the lowering doesn't relate.
 - **The link between the proof and the script.** Nothing is left to prove
@@ -428,7 +451,7 @@ tuples, sets, maps and the fields of datatypes too, has a key type that is `coun
 a part of such a type, which `count_upto` doesn't count. The fields of datatypes are checked once
 per sort (`keySorts`), so only the types that reach a map over a key type that isn't `countless`
 are refused. A type that fails `FoKeys` is refused where its normal form would be used: in the
-first-order types of the extensional equalities (`extTyOf`, `extTo`, `extIn`), at the first-order leaves
+first-order types of the extensional equalities (`extTo`, `extIn`), at the first-order leaves
 of the types that Inox gives by their parts (`knTy`, `knF`, `congTy`, `sameTy`), at the maps whose
 values hold functions (`knD`, `knR`, `sameTy`), at the keys of merged maps (`mergeKeyTy`,
 `mergeWide`), and at the parameters of the functions whose results may be sets of functions

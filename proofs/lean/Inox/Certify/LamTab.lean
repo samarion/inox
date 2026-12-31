@@ -62,6 +62,7 @@ def lamTabOnce (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
 omit [ByResults] in
 @[csimp] theorem lamTab_eq_once : @lamTab = @lamTabOnce := rfl
 
+unseal Inox.Joined.Link.rtypSym in
 theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamTab { R with interps := is } r L = lamTab R r L := by
   have h2 : ∀ L', lamFailOkB true { R with interps := is } r L' = lamFailOkB true R r L' := fun L' => by
@@ -259,10 +260,15 @@ theorem lamNames_at [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   · exact queryLam_at hL hS.data hbs hEnv hV hc (hok2 _ h) hs hok'
   · exact liftedLam_at hO hL hty hS hP hbs hEnv hw hcalls hV (hok2 _ h) hs (guard_defs hg).1
 
+/-- `CloOk` of the link whose values the graph has. -/
+theorem cloOk_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph} [G.Reads] {vs : List Value}
+    (hL : LamsLinked O R r L0 L G vs) (h : CloOk R L0) : CloOk R L := by
+  obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact ⟨h.clo⟩
+
 /-- `lamNames_at`, of the classes of the closures, for the lambdas with the lets around them too (`letSrc?`). -/
-theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {r : TermSteps} {L0 L : Link}
+theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -296,14 +302,14 @@ theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
     · cases he
       exact ⟨rfl, (guard_defs hg).1⟩
   intro n hn hg h s hs ok q
-  exact letSrc_coded hO hEC hRsp hTW (fun on => (hR on).told) hL hty hS hP hbs hEnv hw hcalls hV
+  exact letSrc_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV
       (hok2 _ h) hs q (fun hs => lamNames_at hO hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h s hs ok) (hcall n hn hg)
 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
 that agree with the graph of the link. -/
-theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
+theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    {r : TermSteps} {L0 L : Link}
+    {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -324,7 +330,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     intro Γ
     funext n
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> cases n <;> rfl
-  have hcoded := lamNames_coded hO hEC hRsp hTW hR hL hty hS hP hbs hEnv hw hcalls hV C
+  have hcoded := lamNames_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV C
   have href : ∀ ts ∈ refPairs R r L0 n1.ref n2.ref, (∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
       __smtx_model_eval M t.1 = __smtx_model_eval M t.2) →
       __smtx_model_eval M n1.code = __smtx_model_eval M n2.code := by
@@ -350,8 +356,8 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     have c1 := hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1
     have c2 := hcoded n2 hn2 hg2 h2 s2 hs2 ok2 q2
     rcases List.mem_append.mp hts with hts | hts
-    · exact srcPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data c1 c2 (fun _ _ _ h => h) hts ht
-    · exact liftPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data hty hw c1 c2 hts ht
+    · exact srcPairs_eq hO hTW hS.data c1 c2 (fun _ _ _ h => h) hts ht
+    · exact liftPairs_eq hO hTW hS.data hty hw c1 c2 hts ht
   unfold namePairs namePairsWith at hts
   dsimp only at hts
   split at hts
@@ -377,7 +383,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     next hq =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
     obtain ⟨⟨ok1, q1⟩, ok2, q2⟩ := hq
-    exact nestPairs_eq hO hEC hTW hR hS.data hty hw (hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1)
+    exact nestPairs_eq hO hTW hR hS.data hty hw (hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1)
       (hcoded n2 hn2 hg2 h2 s2 hs2 ok2 q2) hts ht
   rw [hsrcs] at hts
   split at hts
@@ -388,7 +394,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>
       refine (innerPairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ _).symm <;> rfl
   rw [hh] at hts
-  refine innerPairs_eq hO hEC hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
+  refine innerPairs_eq hO hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
     (fun n hn => ?_) hts ht
   obtain ⟨n, hm, hn⟩ := List.mem_filterMap.mp hn
   rw [Option.ite_none_right_eq_some] at hn

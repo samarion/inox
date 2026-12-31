@@ -492,6 +492,26 @@ theorem construct_of {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {c : Id} 
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
   simp [fconstructA, hc, hs]
 
+/-- Under partial functions, a construction that is lowered without the invariant of its constructor has a value in
+the input, with fuel for the call of the invariant, where the graph answers no invariant. -/
+theorem Ctors.construct_ok {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) (hSP : S.isPartial = true)
+    {Am : Asm} {G : Graph} {O : Oracle} {c c' : Id} {tps0 : List Ty} (hc : S.ctors c tps0 = some c')
+    (hni : S.invs c = none ∨ S.invHead c = true)
+    (hG : ∀ x, S.invs c = some x → ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq, Ps = .Program fns cs ss is eqm ft →
+      lookup_ctor cs c = .Ok (.Constructor c0 s fs) → lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → G i = none)
+    (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstructA Am G O Ps fuel env c tps vs ≠ .Stuck ∧ (0 < fuel → fconstructA Am G O Ps fuel env c tps vs =
+      .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)) := by
+  cases hi : S.invs c with
+  | none =>
+    obtain ⟨fs, hcf⟩ := hC.noInv hSP c tps0 c' hc hi
+    simp [construct_of hcf]
+  | some x =>
+    rw [(hC.invHead c (hni.resolve_left (by simp [hi]))).construct (hG x hi)]
+    split
+    · next h => exact ⟨by simp, fun h' => absurd h (by omega)⟩
+    · simp
+
 /-- Under partial functions, the constructions of the constructors that `nofB` reads
 (`LSig.noInvB`) have values in the input. -/
 theorem Ctors.noInv_ok {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) (hSP : S.isPartial = true)

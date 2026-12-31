@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Up
 public import Inox.Joined.InvGen
+public import Inox.Joined.TypingsRich
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -219,7 +220,7 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
           | .Ok (.Constructor c0 s0 fs) => c0 == c && s0 == s && fs.length == fs'.length &&
             (match lookup_sort R.sorts s with
               | .Ok (.Sort _ tps _ _) =>
-                L.plainKinds i (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs)
+                L.typKinds R i (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs)
               | _ => false) &&
             (fs.zip fs').all fun
               | (.Param _ T, .Param _ _) => !isFnTy (Inox.Simplified.substTy (L.instSub R i) T)
@@ -233,10 +234,11 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
         | none => false
   | _ => false
 
-/-- The types of fields whose values are lowered at kinds that say their forms: integers, Booleans,
-reals and datatypes, maybe refined. -/
+/-- The types of fields whose values are lowered to values of their forms: integers, Booleans, reals,
+strings, bit vectors, sets, maps and datatypes, maybe refined. -/
 def simpleTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .ADTType _ _ => true
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ | .SetType _ | .MapType _ _
+  | .ADTType _ _ => true
   | .RefinementType _ T _ => simpleTy T
   | _ => false
 
@@ -927,6 +929,151 @@ theorem params_len {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q
     simp only [Bool.and_eq_true] at h
     simpa using params_len hO hTQ h.2
 
+/-- A field of an instance of `Link.rich` of no function type whose kind (`Link.fieldKind`) is of
+`selfK`, whose value `v` of the query is of `FieldG` at the type `U` of the field at the type arguments
+of the instance, has a kind of its type at these type arguments without their refinements `Ue`, that
+of `fieldKindOfTy`, or one that `upV` of `v` is of and is lowered to `v` at. -/
+theorem rich_up_field {O : Oracle} (hO : O.Sound) {Ps Q : Program} (hTQ : O.TypingWF Q) {L : Link}
+    {R : InputRead} {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {As : Asm} {G : Graph}
+    (hA : typFnOk R L Q M A = true) {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hcoll : ∀ xs, Dist O Ps xs → Cd.coll xs) {K : CMap} {C : Codes} {CT : DCodes} {B : Id → List Ty}
+    {i f : Id} {U Ue T' : Ty} {v : Value} {E' : Env} (hi : L.rich i = true) (hn : isFnTy Ue = false)
+    (he : erase U = erase Ue) (hs : selfK (L.fieldKind R i (.Param f Ue)) = true)
+    (hg : FieldG O Ps Q M A As G U T' v) (hv : O.has_type Q E' v T' = true) :
+    L.fieldKind R i (.Param f Ue) = fieldKindOfTy L.nm Ue ∨
+      (VK K C (L.fieldKind R i (.Param f Ue)) (upV L B v) v CT ∧
+        Has T Cd (L.fieldKind R i (.Param f Ue)) (upV L B v)) := by
+  rw [fieldKind_rich hi hn] at hs ⊢
+  cases hk : kA L.τ (fun _ _ => true) (fun s tps => L.nm s (erase_all tps)) (fnTyGraph (L.cg R)) Ue with
+  | none => exact .inl rfl
+  | some k =>
+    simp only [hk, Option.getD_some] at hs ⊢
+    have hd : ∀ (s : Id) (tps : List Ty), (fun _ _ => true : Id → List Ty → Bool) s (erase_all tps) =
+        (fun _ _ => true : Id → List Ty → Bool) s tps := fun _ _ => rfl
+    have hnm : ∀ (s : Id) (tps : List Ty), (fun s tps => L.nm s (erase_all tps)) s (erase_all tps) =
+        (fun s tps => L.nm s (erase_all tps)) s tps := fun s tps => by
+      simp only [erase_all_erase_all]
+    have hfk : fieldKindOfTy L.nm Ue = fieldKindOfTy L.nm U := by
+      rw [← fieldKindOfTy_erase L.nm Ue, ← he, fieldKindOfTy_erase]
+    -- the kinds of the type at the type arguments, with and without their refinements, are the same
+    have hkU : ∀ (hsU : eraseSimple (erase U) = true),
+        kA L.τ (fun _ _ => true) (fun s tps => L.nm s (erase_all tps)) (fnTyGraph (L.cg R)) U = some k := by
+      intro hsU
+      rw [← kA_erase hd hnm U hsU, he, kA_erase hd hnm Ue (he ▸ hsU), hk]
+    -- a datatype of the input has the kind of `fieldKindOfTy`
+    have hadt : ∀ (D : Ty) (s : Id) (tps : List Ty), baseTy D = .ADTType s tps →
+        fieldKindOfTy L.nm D = fieldKindOfTy L.nm U →
+        kA L.τ (fun _ _ => true) (fun s tps => L.nm s (erase_all tps)) (fnTyGraph (L.cg R)) D = some k →
+        k = fieldKindOfTy L.nm Ue := by
+      intro D s tps hb hD hkD
+      rw [← kA_baseTy, hb] at hkD
+      simp only [kA, ite_true, Option.some.injEq] at hkD
+      rw [hfk, ← hD, ← fieldKindOfTy_baseTy, hb, ← hkD]
+      rfl
+    -- the fields of the types that `fieldPair` matches
+    have hpair : ∀ D, fieldPair (progFuns Ps) M D T' = true →
+        fieldKindOfTy L.nm D = fieldKindOfTy L.nm U →
+        kA L.τ (fun _ _ => true) (fun s tps => L.nm s (erase_all tps)) (fnTyGraph (L.cg R)) D = some k →
+        k = fieldKindOfTy L.nm Ue ∨ (VK K C k (upV L B v) v CT ∧ Has T Cd k (upV L B v)) := by
+      intro D hp hD hkD
+      cases hb : baseTy D with
+      | ADTType s tps => exact .inl (hadt D s tps hb hD hkD)
+      | RefinementType y V q => exact absurd hb (baseTy_not_ref D y V q)
+      | _ =>
+        have hp' := fieldPair_base _ _ hp
+        rw [hb] at hp'
+        rw [← kA_baseTy, hb] at hkD
+        obtain ⟨h1, h2, h3⟩ := self_pair hO (Ps := Ps) hTQ (T := T) (Cd := Cd) hcoll (K := K) (C := C)
+          (CT := CT) _ _ E' v hp' (by simp) (by simp) (has_type_baseTy hO hTQ T' hv) k hkD hs
+        have hup : upV L B v = v := by
+          cases v with
+          | ADTV c tps vs => exact absurd rfl (h3 c tps vs)
+          | _ => simp [upV]
+        rw [hup]
+        exact .inr ⟨h1, h2⟩
+    rcases hg with hp | ⟨y, D, q, rfl, -, hp, -⟩ | ⟨g, s', hgf, rfl, -⟩
+    · exact hpair U hp rfl (hkU (fieldPair_eraseSimple hp))
+    · have hsU : eraseSimple (erase (.RefinementType y D q)) = true := by
+        simp only [erase]; exact fieldPair_eraseSimple hp
+      exact hpair D hp (by simp only [fieldKindOfTy]) (by
+        have := hkU hsU
+        simpa only [kA] using this)
+    · have hT := List.all_eq_true.mp hA _ (typFnOf_mem hgf)
+      simp only [typFnEntryOk] at hT
+      cases U with
+      | ADTType s tps =>
+        exact .inl (hadt _ s tps rfl rfl (hkU rfl))
+      | _ => simp at hT
+
+/-- The fields of an instance of `Link.rich` whose kinds (`Link.fieldKind`) are of `selfK`, whose values
+of the query are of `FieldsG`, at the type arguments of the instance, are lowered from their `upV` at
+these kinds, and these are of them, where they are at the kinds of `fieldKindOf`. -/
+theorem rich_up_fields {O : Oracle} (hO : O.Sound) {Ps Q : Program} (hTQ : O.TypingWF Q) {L : Link}
+    {R : InputRead} {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {As : Asm} {G : Graph}
+    (hA : typFnOk R L Q M A = true) {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hcoll : ∀ xs, Dist O Ps xs → Cd.coll xs) {K : CMap} {C : Codes} {CT : DCodes} {B : Id → List Ty}
+    {i : Id} (hi : L.rich i = true) {tps : List Id} {Ts : List Ty} :
+    ∀ (fs fs' : List Param) (vs : List Value) (E' : Env),
+      (∀ p ∈ Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs, selfK (L.fieldKind R i p) = true) →
+      noFnParams (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs) →
+      FieldsG O Ps Q M A As G (Inox.Simplified.substParams (tps.zip Ts) fs) fs' vs →
+      O.params_have_types Q E' vs fs' = true →
+      VKs K C ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (fieldKindOf L.nm))
+        (upVs L B vs) vs CT →
+      Has T Cd (.tuple ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (fieldKindOf L.nm)))
+        (.TupleV (upVs L B vs)) →
+      VKs K C ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (L.fieldKind R i))
+        (upVs L B vs) vs CT ∧
+      Has T Cd (.tuple ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (L.fieldKind R i)))
+        (.TupleV (upVs L B vs))
+  | [], _, _, _, _, _, _, _, hv, hh => by
+    simp only [Inox.Simplified.substParams, List.map_nil] at hv hh ⊢
+    exact ⟨hv, hh⟩
+  | .Param f U :: fs, .Param f' T' :: fs', v :: vs, E', hs, hn, hg, ht, hv, hh => by
+    simp only [Inox.Simplified.substParams, List.map_cons, FieldsG] at hs hn hg hv hh ⊢
+    (rw [(hTQ.so hO).params_have_types] at ht <;> try twf)
+    simp only [Bool.and_eq_true] at ht
+    simp only [upVs] at hv hh ⊢
+    cases hh with
+    | tupleCons h1 h2 =>
+    have hr := rich_up_fields hO hTQ hA hcoll hi fs fs' vs _ (fun p hp => hs p (.tail _ hp))
+      (fun g W hm => hn g W (.tail _ hm)) hg.2 ht.2 hv.2 h2
+    rcases rich_up_field hO (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) (B := B) hTQ hA hcoll hi
+      (hn _ _ (.head _)) (erase_subst tps Ts U) (hs _ (.head _)) hg.1 ht.1 with he | ⟨h3, h4⟩
+    · simp only [fieldKindOf] at hv h1
+      rw [he]
+      exact ⟨⟨hv.1, hr.1⟩, .tupleCons h1 hr.2⟩
+    · exact ⟨⟨h3, hr.1⟩, .tupleCons h4 hr.2⟩
+  | .Param _ _ :: _, [], _, _, _, _, hg, _, _, _
+  | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, hg, _, _, _ => by
+    simp [Inox.Simplified.substParams, FieldsG] at hg
+
+/-- The fields at the type arguments of an instance whose kinds are of `Link.typKinds`, whose values
+of the query are of `FieldsG`, are lowered from their `upV` at the kinds of `Link.fieldKind`, and these
+are of them, where they are at the kinds of `fieldKindOf`. -/
+theorem typKinds_up {O : Oracle} (hO : O.Sound) {Ps Q : Program} (hTQ : O.TypingWF Q) {L : Link}
+    {R : InputRead} {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {As : Asm} {G : Graph}
+    (hA : typFnOk R L Q M A = true) {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hcoll : ∀ xs, Dist O Ps xs → Cd.coll xs) {K : CMap} {C : Codes} {CT : DCodes} {B : Id → List Ty}
+    {i : Id} {tps : List Id} {Ts : List Ty} {fs fs' : List Param} {vs : List Value} {E' : Env}
+    (hk : L.typKinds R i (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs) = true)
+    (hn : noFnParams (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs))
+    (hg : FieldsG O Ps Q M A As G (Inox.Simplified.substParams (tps.zip Ts) fs) fs' vs)
+    (ht : O.params_have_types Q E' vs fs' = true)
+    (hv : VKs K C ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (fieldKindOf L.nm))
+        (upVs L B vs) vs CT)
+    (hh : Has T Cd (.tuple ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map
+        (fieldKindOf L.nm))) (.TupleV (upVs L B vs))) :
+    VKs K C ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (L.fieldKind R i))
+        (upVs L B vs) vs CT ∧
+      Has T Cd (.tuple ((Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs).map (L.fieldKind R i)))
+        (.TupleV (upVs L B vs)) := by
+  simp only [Link.typKinds, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at hk
+  rcases hk with hk | ⟨⟨hi, hs⟩, -⟩
+  · rw [fieldKinds_nfn L R (plainKinds_spec hk).1 hn (plainKinds_spec hk).2]
+    exact ⟨hv, hh⟩
+  · exact rich_up_fields hO hTQ hA hcoll hi fs fs' vs E' hs hn hg ht hv hh
+
 section UpG
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
   {C : Codes} {Cd : Vals} {A : List (Ty × Id × Id)} {As : Asm} {G : Graph}
@@ -1071,7 +1218,8 @@ theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.pr
     (hCd : Cd.Typed O R.program)
     (hrep : ∀ m ∈ M, ∀ c fs tps vs, lookup_ctor R.ctors c = .Ok (.Constructor c m.1 fs) → C.rep c tps vs = vs)
     (hrepG : ∀ m ∈ A, ∀ s Ts, m.1 = .ADTType s Ts → ∀ c fs tps vs,
-      lookup_ctor R.ctors c = .Ok (.Constructor c s fs) → C.rep c tps vs = vs) :
+      lookup_ctor R.ctors c = .Ok (.Constructor c s fs) → C.rep c tps vs = vs)
+    (hcoll : ∀ xs, Dist O R.program xs → Cd.coll xs) :
     ∀ n, UpIHG O R L A As G C Cd Q n CT
   | 0, _, h, _, _, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, g, s', E, E', args, hm, hres, h, ⟨fuel, tenv, hf⟩ => by
@@ -1149,7 +1297,7 @@ theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.pr
                 have hi := nfn_of_zip hl1 hfs
                 obtain ⟨a, vr, d, e⟩ := upG_fields hO hTW hTQ hA (Q := .Program fns cs ss is eqs ft)
                   (up_typed hO hTW hTQ hM hCd hrep n)
-                  (up_guarded hO hTW hTQ hM hA hG hCd hrep hrepG n) fs fields' vs
+                  (up_guarded hO hTW hTQ hM hA hG hCd hrep hrepG hcoll n) fs fields' vs
                   (.Env (bind_types tps4 args (env_types E)) []) (.Env [] []) hvs hl1
                   (fun f T hm => by
                     show O.resolve (bind_types tps4 args (env_types E)) T = _
@@ -1183,28 +1331,28 @@ theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.pr
                   have hT : erase_all (L.sortTargs j) = erase_all Ts := by
                     rw [← herase]
                     simp [Link.targs, hpre]
+                  have hIT : L.instTargs R j = erase_all Ts := by
+                    simp only [Link.instTargs, hsrt, hls4, hT]
+                    cases tps4 with
+                    | nil =>
+                      cases Ts with
+                      | nil => rfl
+                      | cons => simp at hlen
+                    | cons => rfl
+                  have hn : noFnParams
+                      (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs) := by
+                    simpa only [Link.instSub, hsrt, hls4, hIT] using hi
                   have hK : (L.sig R).kinds c (erase_all Ts) = some (j,
                       (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs).map
-                        (fieldKindOf L.nm)) := by
-                    have hIT : L.instTargs R j = erase_all Ts := by
-                      simp only [Link.instTargs, hsrt, hls4, hT]
-                      cases tps4 with
-                      | nil =>
-                        cases Ts with
-                        | nil => rfl
-                        | cons => simp at hlen
-                      | cons => rfl
-                    have hn : noFnParams
-                        (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs) := by
-                      simpa only [Link.instSub, hsrt, hls4, hIT] using hi
+                        (L.fieldKind R j)) := by
                     simp only [Link.sig, Link.ctorKinds, hlc0, hnm, hκ, hsrt, hIT, tysEqB_refl, Option.isSome_some,
                       beq_self_eq_true, Bool.and_self, ite_true, Link.instFields, hls4, hT]
-                    simp only [hls4] at hpk
-                    rw [← fieldKinds_nfn L R (plainKinds_spec hpk).1 hn (plainKinds_spec hpk).2]
                   rw [show env_types (Env.Env (bind_types tps4 args (env_types E)) []) =
                       bind_types tps4 args (env_types E) from rfl,
                     fieldKinds_inst hO L.nm tps4 args (env_types E) fs,
                     hres] at vr d
+                  simp only [hls4] at hpk
+                  obtain ⟨vr, d⟩ := typKinds_up hO hTQ hA hcoll hpk hn hFG.1 hpv' vr d
                   rw [herase]
                 · exact vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, (by
                     show L.ctorAt R c (erase_all Ts) = _

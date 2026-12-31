@@ -410,9 +410,13 @@ theorem argN_csame [KeepsAdmitted O R.program] (hO : O.Sound)
     exact .inl ⟨⟨by rw [argL_argK ha]; exact hfa, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, y, a, b, hx, hy, h1, h2, hc => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
-    rcases hT with hT | ⟨-, hk⟩
+    rcases hT with (hT | ⟨-, hk⟩) | hT
     · exact argP_csame hK codesT_plain hS hT ⟨hx.1, hx.2.1⟩ ⟨hy.1, hy.2.1⟩ h1 h2 hc hx.2.2 hy.2.2
-    exact classOk_csame hO hK hC hS hk hx.2 hy.2 h1 h2 hc
+    · exact classOk_csame hO hK hC hS hk hx.2 hy.2 h1 h2 hc
+    · obtain rfl := low_eq hK (toldArg_spec hT).2.2.1 hx.2.1 hy.2.1 ((vk_own codesT_plain).mp h1)
+        ((vk_own codesT_plain).mp h2) hc
+      exact .step ⟨hx.2.selfT, hx.2.selfT, .inl
+        (.tr none leafOks_none (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
   | .IntegerType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .BooleanType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .UnitType, hT, x, y, a, b, hx, hy, h1, h2, hc | .CharType, hT, x, y, a, b, hx, hy, h1, h2, hc
@@ -610,8 +614,7 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
           (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ fnRes L.fg U = none ∧ L.appTy R g0 = some U) ∧
         ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
           ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∨
-        (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
-          resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U = true) := by
+        (∀ s ∈ freeSigs r, s.name ≠ g) ∧ ∃ T', L.resTo R r g U T' = true) := by
   unfold appCheck at h
   split at h
   · next T T' hx hg =>
@@ -629,7 +632,7 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hm
       refine ⟨Ts, U, hx, hg, fun h0 => (hAB h0).1, fun h0 => argsL_of (hAB h0).2,
         fun e he' => hs _ (List.mem_map_of_mem he'), hφ, hSD, ?_⟩
-      rcases hm with ⟨s, hs', ⟨hn, hr⟩, hp⟩ | ⟨⟨hno, hrc⟩, hUU⟩
+      rcases hm with ⟨s, hs', ⟨hn, hr⟩, hp⟩ | ⟨hno, hUU⟩
       · split at hp
         · next Ts' hps =>
           refine .inl ⟨s, hs', hn, fun h0 => ?_, fun g0 h0 => ?_,
@@ -643,7 +646,10 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
               exact ⟨hI, ⟨Ts1, U1, hU⟩, hf, ha⟩
         · cases hp
       · simp only [List.all_eq_true, bne_iff_ne, ne_eq] at hno
-        exact .inr ⟨hno, Option.isNone_iff_eq_none.mp hrc, hUU⟩
+        refine .inr ⟨hno, ?_⟩
+        rcases hUU with ⟨hrc, hUU⟩ | ⟨p, -, -, s, -, -, hr⟩
+        · exact ⟨U, by unfold Link.resTo; rw [Option.isNone_iff_eq_none.mp hrc]; exact hUU⟩
+        · exact ⟨_, hr⟩
     | _ => simp [isFunArrow] at hf
   · cases h
 
@@ -728,9 +734,11 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     exact ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ hq => ⟨h3 hq, h4 hq, h7, fun _ => hr⟩⟩
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, hs⟩ := appCheck_spec h
     refine ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ hq => ⟨h3 hq, h4 hq, h7, fun h0 => ?_⟩⟩
-    rcases hs with ⟨s, -, -, hr, -⟩ | ⟨-, -, hUU⟩
+    rcases hs with ⟨s, -, -, hr, -⟩ | ⟨-, _, hUU⟩
     · exact .inr ⟨_, hr h0⟩
-    · exact .inr ⟨_, hUU⟩
+    · rcases resTo_spec hUU with ⟨-, h⟩ | ⟨g0, _, _, hc, -⟩
+      · exact .inr ⟨_, h⟩
+      · rw [h0] at hc; cases hc
 
 /-- `appCheckL` where the results are codes is `appCheck`. -/
 theorem appCheckL_res {R : InputRead} {r : TermSteps} {L : Link} {x g g0 : Id}
@@ -1306,7 +1314,7 @@ theorem interps_at {O : Oracle} {R : InputRead} (hit : R.InterpsTyped O) {L : Li
     (hmi : Interpretation.Interpretation (L.fn f) (L.unintTargs f) ps pts r b ∈ R.interps) :
     FunTyped O R T (interpClosure T ps b) ∧
       O.has_type R.program (.Env [] []) (interpClosure T ps b) T = true ∧
-      (R.total = true → ResultsRefined O R T (interpClosure T ps b)) := by
+      (R.refinedAt (L.fn f) = true → ResultsRefined O R T (interpClosure T ps b)) := by
   obtain ⟨tps, T0, hfm, -, hl, rfl⟩ := unintTyOf_spec hT
   exact hit.2.2 _ tps T0 hfm _ ps _ _ b hmi hl
 
@@ -1341,7 +1349,7 @@ theorem interp_plain {O : Oracle} {R : InputRead} (hit : R.InterpsTyped O) {r : 
 theorem unintEvalAt_interp {O : Oracle} {R : InputRead} {f : Id} {θ : List Ty} {fuel : Int}
     {vs : List Value} {v : Value} (hv : unintEvalAt noGraph O R.program fuel f θ vs = .Ok v) :
     ∃ i, lookup_interpretation R.interps f θ = .Ok i := by
-  unfold unintEvalAt at hv
+  rw [unintEvalAt_unfolds] at hv
   by_cases hpos : fuel ≤ 0
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
@@ -1357,7 +1365,7 @@ theorem unintEvalAt_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
     (hv : unintEvalAt noGraph O R.program fuel f θ vs = .Ok v) :
     ∃ ps pts r b, Interpretation.Interpretation f θ ps pts r b ∈ R.interps ∧
       apply O R.program true fuel (interpClosure T ps b) vs = .Ok v := by
-  unfold unintEvalAt at hv
+  rw [unintEvalAt_unfolds] at hv
   by_cases hpos : fuel ≤ 0
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
@@ -1415,7 +1423,7 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     · next hfn =>
       obtain ⟨⟨t1, k1, T1⟩, -, he⟩ := List.exists_of_findSome?_eq_some ht
       simp only at he
-      generalize hV : (if (!R.total || totalFnTy T) = true then erase T else T) = V at he
+      generalize hV : (if (!R.total || totalFnTy R.detTy T) = true then erase T else T) = V at he
       split at he
       · next t0 U hf =>
         obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp he
@@ -1615,13 +1623,20 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       have hargE := (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs
         (argTys_per (O := O) hgT) hHas).2
       have hargs := argTs_of_erase (H := L.argTyped R) (fun _ => argTyped_erase) hargE
-      have hfin : O.has_type R.program (.Env [] []) v U = true →
-          ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
-            gt [v'] = .Ok (.BoolV true) := fun hvT => by
-        have hvT' : O.has_type R.program (.Env [] []) v U' = true := by
+      -- the result, of its type `U` where the parameters are bound, is of the type `U'` of the
+      -- typing symbol: `U` or the type that it refines is closed
+      have hlift : ∀ E, O.has_type R.program (.Env [] E) v U = true →
+          O.has_type R.program (.Env [] []) v U' = true := fun E hvE => by
+        rcases hcl with hcl | ⟨hcb, hal⟩
+        · have hvT := has_type_closedC hTW hcl hvE
           rcases hU' with h | h
-          · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact hvT
-          · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact has_type_base hO hTW U hvT
+          · rw [tyAlpha_has_type hTW h]; exact hvT
+          · rw [tyAlpha_has_type hTW h]; exact has_type_base hO hTW U hvT
+        · rw [tyAlpha_has_type hTW hal]
+          exact has_type_closedC hTW hcb (has_type_base hO hTW U hvE)
+      have hfin : O.has_type R.program (.Env [] []) v U' = true →
+          ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
+            gt [v'] = .Ok (.BoolV true) := fun hvT' => by
         have hG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd)
           htys _ _ _ _ hft
         refine ⟨_, hG, ?_⟩
@@ -1629,19 +1644,19 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
         exact holds_self (holdsC_of ⟨a, hl, v, hvT', ha⟩)
       by_cases hTs : Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) = true
-      · have hvT : O.has_type R.program (.Env [] []) v U = true := by
+      · have hvT : O.has_type R.program (.Env [] []) v U' = true := by
           obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW T hv
           have hft := (interps_at hit hfd hmi).1
           unfold FunTyped at hft
           cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq,
             Prod.mk.injEq] at hst
           · obtain ⟨rfl, rfl⟩ := hst
-            exact ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
-              (have_types_argAsIs hO hTW hTs hargs)
+            exact hlift [] (((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
+              (have_types_argAsIs hO hTW hTs hargs))
           · obtain ⟨rfl, rfl⟩ := hst
             obtain ⟨bs, -, h⟩ := ((hft.2.2 vs (args_of_argT hargs)).answer hTW fuel v happ).2
               (params_have_types_argAsIs hO hTW hTs hargs)
-            exact has_type_closedC hTW hcl h
+            exact hlift _ h
         have hr0 := hfin hvT
         exact ⟨fun _ => hr0, fun _ _ _ _ => ⟨fun _ _ _ _ => hr0, fun _ => hr0⟩⟩
       · have hTsF : Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) = false :=
@@ -1658,8 +1673,8 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         simp only [unintSigTys, Option.some.injEq, Prod.mk.injEq] at hst
         obtain ⟨rfl, rfl⟩ := hst
         have hargO : List.Forall₂ (ArgOf O R) vs (param_types ps) := args_of_argT hargs
-        have htyped : (R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
-            O.has_type R.program (.Env [] []) v (.RefinementType y B pred) = true := by
+        have htyped : (R.refinedAt (L.fn f) = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
+            O.has_type R.program (.Env [] []) v U' = true := by
           intro hpt
           obtain ⟨ps', _, _, b, hmi, happ⟩ := unintEvalAt_apply hO hTW _ hv
           have hit0 := interps_at hit hfd hmi
@@ -1667,11 +1682,11 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
           · have hrr := hit0.2.2 htot
             obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids ps) vs (by
               rw [hargO.length_eq, param_types_len, Inox.Simplified.param_ids_length])
-            exact has_type_closedC hTW hcl (hrr vs hargO fuel v happ bs hbs)
+            exact hlift _ (hrr vs hargO fuel v happ bs hbs)
           · have hft := hit0.1
             unfold FunTyped at hft
             obtain ⟨bs, -, h⟩ := ((hft.2.2 vs hargO).answer hTW fuel v happ).2 hpt
-            exact has_type_closedC hTW hcl h
+            exact hlift _ h
         have hargP : List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
             L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))
               vs (param_types ps) := by
@@ -1857,6 +1872,15 @@ theorem apptyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     exact holds_self (holdsC_of ⟨a, hl, v, hvT, ha⟩)
   · cases ht
 
+/-- What `Link.restypOf` reads of the typing symbol. -/
+theorem restypOf_sym {R : InputRead} {L : Link} {f t : Id} (ht : L.restypOf R f t = true) :
+    ∃ t' k' U', L.tys.find? (·.1 == t) = some (t', k', U') := by
+  rw [restypOf_eq] at ht
+  unfold Link.restypOfAux at ht
+  split at ht
+  · next h => exact ⟨_, _, _, h⟩
+  · cases ht
+
 /-- The typing symbol of the type that the result of an uninterpreted function refines
 (`Link.rtypOf`) holds of what its results, values of that type, are lowered to. -/
 theorem rtyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -1969,12 +1993,13 @@ theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.t
   · cases hx
 
 /-- What `fnTypedAsm` says: `q` is the lowering of a function variable of the input, of a closed
-function type, whose typing symbol is `g`. -/
+function type, whose typing symbol, or that of the type with contracts on its parameters, is `g`. -/
 theorem fnTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : fnTypedAsm R L g q = true) :
     ∃ x T T' k k' g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = true ∧
       closedIn 100 [] (R.tyOf x T) = true ∧ L.ctx R x = some (.Variable q, k) ∧
       symKind k' k = true ∧ L.tys.find? (·.1 == g) = some (g0, k', T') ∧
-      tyAlpha T' (R.tyOf x T) = true ∧ L.fnKindOk R T' k = true := by
+      (tyAlpha T' (R.tyOf x T) = true ∨ widerFnTy R T' (R.tyOf x T) = true) ∧
+      L.fnKindOk R T' k = true := by
   unfold fnTypedAsm at h
   obtain ⟨⟨x, T0⟩, -, hx⟩ := List.any_eq_true.mp h
   simp only at hx
@@ -1984,7 +2009,7 @@ theorem fnTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : fnTypedAsm R 
     obtain ⟨⟨hf, hc⟩, hm⟩ := hx
     split at hm
     · next q' k g0 k' T' hq hfd =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hm
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hm
       obtain ⟨⟨⟨rfl, hk⟩, hty⟩, hkT⟩ := hm
       exact ⟨x, T, T', k, k', g0, hT, hf, hc, hq, hk, hfd, hty, hkT⟩
     · cases hm
