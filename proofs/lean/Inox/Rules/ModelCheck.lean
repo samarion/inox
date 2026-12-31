@@ -647,7 +647,7 @@ def semTargetsOnce (r : TermSteps) : List SmtTerm :=
 @[csimp] theorem semTargets_eq_once : @semTargets = @semTargetsOnce :=
   funext fun r => by
     simp only [semTargetsOnce, condReachedT_eq]
-    exact (semTargetsOf_eq _ (p := pathsEv r) (p0 := pathsOf r) ⟨rfl, rfl, rfl⟩ _ _ _ _).symm
+    exact (semTargetsOf_eq _ (p := pathsEv r) (p0 := pathsOf r) ⟨rfl, rfl, rfl⟩ _ _ _).symm
 
 /-- What holds where the literal `b` does, going up from activation literals that have one blocker
 among `E` to it, and from conjunctions to their sides, at most `n` times. -/

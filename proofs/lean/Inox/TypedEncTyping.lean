@@ -1728,7 +1728,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             simpa [encTys, erase_all, subst_types] using this
           simp [htps, hfi, type_of_list, eb, hts, hu]
       refine ⟨by simp [erase, erase_all_erase_all, g1], ?_⟩
-      rw [enc_lambda] at hv ⊢; rw [type_of, dif_pos hv]
+      rw [enc_lambda] at hv ⊢; rw [type_of, dite_eq_left hv]
       simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb', encTy]
   | BagUnion a b =>
     simp only [type_of] at hT
