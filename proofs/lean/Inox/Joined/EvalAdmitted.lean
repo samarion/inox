@@ -153,7 +153,7 @@ theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : clos
   obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of hsig hsig
     (opsFit_free (fun _ hx => by simp at hx) hcl hS.1)) h (opsE_true _)
     (ctxSubst_zip qs (by rw [hTs, esubsts_nil])) hT0
-  exact ⟨Δ0, listedLams_interp hsig hm hp hT0 h0', hr⟩
+  exact ⟨Δ0, listedLams_interp hsig hcl hm hp hT0 h0', hr⟩
 
 /-- The types of a context, with the type parameters replaced and refinements removed. -/
 theorem ctx_type_subst_ctx (sub : List Param) (x : Id) : ∀ ctx : List Param,

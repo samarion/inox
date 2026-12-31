@@ -248,10 +248,16 @@ def ctorClosedTC (P : Program) : Constructor → Bool
     | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun T => tpFree P tparams (erase T)
     | _ => true
 
+/-- The body of an interpretation reads no variables but its parameters, in its types too: the
+interpretation as a lambda captures nothing (`interpLamsWith`). -/
+def interpClosedTC : Interpretation → Bool
+  | .Interpretation _ _ ps pts _ body => ctxVars [] (.Lambda (zip_params ps (erase_all pts)) body)
+
 /-- **The check of the program**: result types of functions and fields of constructors mention only
-their own type parameters and uninterpreted sorts, which are type parameters that no function binds. -/
+their own type parameters and uninterpreted sorts, which are type parameters that no function binds,
+and the bodies of interpretations read only their parameters. -/
 def closedTC (P : Program) : Bool :=
-  (progFuns P).all (fnRClosed P) && (pCs P).all (ctorClosedTC P)
+  (progFuns P).all (fnRClosed P) && (pCs P).all (ctorClosedTC P) && (pIs P).all interpClosedTC
 
 /-- What a program declares of an uninterpreted function: its type parameters, and the types of its
 parameters and of its result. -/
@@ -414,10 +420,10 @@ theorem opsFit_free {P : Program} {S : USig} {σ : List (Id × Ty)}
     (hS : SigsOk P S) : OpsFit P S σ (fun _ => true) (fun _ => true) (fun _ => true) := by
   simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl
   exact {
-    fn := fun _ hl => tpFits_of_free hσ (hcl.1 _ (lookup_fun_mem' hl))
+    fn := fun _ hl => tpFits_of_free hσ (hcl.1.1 _ (lookup_fun_mem' hl))
     unint := fun f _ => tpFits_of_free hσ (hS.1 f)
     sel := fun _ hm hl hp => by
-      have := hcl.2 _ hm
+      have := hcl.1.2 _ hm
       simp only [ctorClosedTC, hl, List.all_eq_true] at this
       exact tpFits_of_free hσ (this _ (pTyOf_mem hp)) }
 
@@ -837,8 +843,8 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → B
     rfin
   | .Lambda ps b, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
-    obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 h0
-    obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 (ite_none_some h0)
+    obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 (ite_none_some h)
     rw [ann_map] at hb
     obtain rfl := tcE_rel hGT0 hGT hO b _ _ B0 B (by ops) (hC.zip_append _ _) hb0 hb
     rw [img_fun, ann_map]

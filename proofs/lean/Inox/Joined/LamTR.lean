@@ -667,7 +667,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List T
     | some (.ADTType _ _) => some .BooleanType
     | _ => none
   | .Lambda ps b =>
-    if declared_params ss (freeTc (.Lambda ps b) Γ Γ) then
+    if ctxVars Γ e && declared_params ss (freeTc e Γ Γ) then
       let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
       (tcE cs ss GT σ ((param_ids ps).zip (erase_all Ts) ++ Γ) b).map (.FunctionType (erase_all Ts))
     else none
@@ -866,8 +866,66 @@ theorem declared_params_mem {ss : List ADTSort} :
     · cases he; exact h.1
     · exact declared_params_mem h.2 hm
 
-/-- A lambda that type checks captures variables of declared types only (up to erasure): those of
-its context that occur free in it. -/
+/-- What a check that gives no type unless `c` gives where it gives one. -/
+theorem ite_none_some {c : Prop} [Decidable c] {α : Type} {x : Option α} {T : α}
+    (h : (if c then x else none) = some T) : x = some T := by
+  split at h
+  · exact h
+  · cases h
+
+/-- The type check of a lambda that gives a type is that of its body. -/
+theorem tcE_lam_body {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
+    {b : Expr} {T : Ty} (h : tcE cs ss GT σ Γ (.Lambda ps b) = some T) :
+    (tcE cs ss GT σ ((param_ids ps).zip (erase_all ((param_types ps).map
+      (esubst fun x => σ.lookup x))) ++ Γ) b).map
+        (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))) = some T := by
+  rw [tcE] at h
+  exact ite_none_some h
+
+/-- `freeTc` holds declared types where the variables of `rest` that occur free in `e` have
+declared types in `Γ`. -/
+theorem declared_freeTc {ss : List ADTSort} {e : Expr} {Γ : List (Id × Ty)} :
+    ∀ {rest : List (Id × Ty)}, declared_params ss (freeTc e Γ rest) = true ↔
+      ∀ x T, (∃ p ∈ rest, p.1 = x) → ibVarTy Γ x = some T → occurs_free x e = true →
+        declared_type ss (erase T) = true
+  | [] => by simp [freeTc, declared_params]
+  | (y, U) :: rest => by
+    have ih := declared_freeTc (ss := ss) (e := e) (Γ := Γ) (rest := rest)
+    simp only [freeTc]
+    constructor
+    · intro h x T ⟨p, hp, hpx⟩ hx hf
+      have h' : declared_params ss (freeTc e Γ rest) = true := by
+        split at h
+        · split at h
+          · simp only [declared_params, Bool.and_eq_true] at h; exact h.2
+          · exact h
+        · exact h
+      rcases List.mem_cons.1 hp with rfl | hp
+      · simp only at hpx; subst hpx
+        simp only [hf, ↓reduceIte, hx, declared_params, Bool.and_eq_true] at h
+        exact h.1
+      · exact ih.1 h' x T ⟨p, hp, hpx⟩ hx hf
+    · intro h
+      have h' := ih.2 fun x T ⟨p, hp, hpx⟩ hx hf => h x T ⟨p, List.mem_cons_of_mem _ hp, hpx⟩ hx hf
+      split
+      · next hf =>
+        split
+        · next t ht =>
+          simp only [declared_params, Bool.and_eq_true]
+          exact ⟨h y t ⟨(y, U), .head _, rfl⟩ ht hf, h'⟩
+        · exact h'
+      · exact h'
+
+/-- `declared_freeTc` of the whole context. -/
+theorem declared_freeTc_self {ss : List ADTSort} {e : Expr} {Γ : List (Id × Ty)} :
+    declared_params ss (freeTc e Γ Γ) = true ↔
+      ∀ x T, ibVarTy Γ x = some T → occurs_free x e = true → declared_type ss (erase T) = true :=
+  ⟨fun h x T hx hf => declared_freeTc.1 h x T (ibVarTy_mem hx) hx hf,
+    fun h => declared_freeTc.2 fun x T _ hx hf => h x T hx hf⟩
+
+/-- A lambda that type checks captures variables of its context of declared types only (up to
+erasure). -/
 theorem tcE_lam_captures {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {U : Ty} (h : tcE cs ss GT σ Γ (.Lambda ps b) = some U) :
@@ -876,7 +934,9 @@ theorem tcE_lam_captures {cs : List Constructor} {ss : List ADTSort}
   intro x T hx hf
   rw [tcE] at h
   split at h
-  · next hd => exact declared_params_mem hd (mem_freeTc hx hf (ibVarTy_mem hx))
+  · next hd =>
+    simp only [Bool.and_eq_true] at hd
+    exact declared_params_mem hd.2 (mem_freeTc hx hf (ibVarTy_mem hx))
   · cases h
 
 /-- The type parameters of the typing substitution `σ` stand, without refinements, for what the

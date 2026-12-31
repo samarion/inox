@@ -386,7 +386,8 @@ theorem lamCtx_zip (Γ : List (Id × Ty)) : ∀ (qs : List Id) (Ts : List Ty),
 
 /-- The lambdas that evaluating the body of an interpretation comes to are listed where it is not pure. -/
 theorem listedLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
-    (hGT : GTSig P S GT) {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty}
+    (hGT : GTSig P S GT) (hcl : closedTC P = true) {f : Id} {us : List Ty} {qs : List Id}
+    {pts : List Ty} {r : Ty}
     {body : Expr} (hf : Interpretation.Interpretation f us qs pts r body ∈ pIs P)
     (hp : pure_expr (pSs P) body = false) {T : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] (qs.zip (erase_all pts)) body = some T)
@@ -399,7 +400,11 @@ theorem listedLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty
   rw [ite_eq_right (by simp [hp])]
   have hL : tcE (pCs P) (pSs P) GT [] [] (.Lambda (zip_params qs (erase_all pts)) body) = some (.FunctionType
       (erase_all ((param_types (zip_params qs (erase_all pts))).map (esubst fun x => List.lookup x []))) T) := by
+    have hv : ctxVars [] (.Lambda (zip_params qs (erase_all pts)) body) = true := by
+      simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl
+      exact hcl.2 _ hf
     simp only [tcE]
+    rw [ite_eq_left (by simp [hv, freeTc, declared_params])]
     rw [show (fun x => List.lookup x []) = fun _ : Id => (none : Option Ty) from rfl, erase_all_none, show (param_ids (zip_params qs (erase_all pts))).zip _ ++ [] = _ from hc, hT]
     rfl
   refine mem_genLams.2 ⟨⟨GT, _, hGT, hL⟩, .tail _ (?_ : _ ∈ lamsOf P S _ (lamCtx _ []) body)⟩
