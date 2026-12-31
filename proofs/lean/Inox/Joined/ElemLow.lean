@@ -1074,7 +1074,7 @@ theorem tab_vk [LowKeys K τs M] (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss
   cases hL : Lowered.tabAt (some (erase A)) k
   · exact (mapLooks_none hL).mpr (lookRel_map hKeep hlk hld)
   · exact (mapLooks_some hL).mpr (tabRel_map hKeep (fun _ => tabAt_prim hL)
-      (fun a' ha => ⟨a', .prim (tabAt_prim hL ha), Own.vk_tab_refl hL ha⟩)
+      (fun a' ha => let ⟨a, hp, r⟩ := Own.vk_tab_pre hL ha; ⟨a, .prim hp, r⟩)
       (fun _ _ r => Own.vk_tab_mem hL r) hlk hld)
 
 /-- `tab_vk` of the normal form of a map. -/

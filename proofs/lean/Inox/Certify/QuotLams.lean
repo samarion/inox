@@ -304,7 +304,8 @@ theorem collId_val {O : Oracle} {P : Program} (hO : O.Sound) (hc : Cd.DistColl O
     · exact (mapLooks_none hL).mpr ⟨((iw hd).2.2.2 d).mpr rfl, fun x hx _ => ⟨x, (rk x hx).1, ((iw (hg x)).2.2.2 _).mpr rfl⟩,
         fun x hx => ⟨x, .prim (rk x hx).2, (rk x hx).1, ((iw (hg x)).2.2.2 _).mpr rfl⟩,
         fun x b hm => ⟨b, ((iw (hb x b hm)).2.2.2 b).mpr rfl⟩⟩
-    · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (Lowered.tabAt_prim hL hx), Own.vk_tab_refl hL hx,
+    · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (Lowered.tabAt_prim hL hx),
+          Own.vk_tab_refl hL (by cases a <;> first | rfl | simp [idElB] at ha) hx,
           by rw [mgetK_prim (Lowered.tabAt_prim hL hx)]; exact ((iw (hg x)).2.2.2 _).mpr rfl⟩,
         fun x hx _ => ⟨x, Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (rk x hx).1, (rk x hx).1,
           by rw [mgetK_prim (rk x hx).2]; exact ((iw (hg x)).2.2.2 _).mpr rfl⟩,

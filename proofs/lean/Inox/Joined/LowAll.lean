@@ -517,7 +517,7 @@ theorem lowA_vk [LowKeys K τs M] (hrp : C.Plain) {E P : Id → Bool} (hE : ∀ 
       · exact (mapLooks_none hL).mpr (lookRel_dedup (lookRel_map (hKeep _ hf.1.1) hlk hld))
       · exact (mapLooks_some hL).mpr (tabRel_dedup (fun _ => tabAt_prim hL)
           (tabRel_map (hKeep _ hf.1.1) (fun _ => tabAt_prim hL)
-            (fun a' ha => ⟨a', .prim (tabAt_prim hL ha), (vk_own hrp).mpr (Own.vk_tab_refl hL ha)⟩)
+            (fun a' ha => let ⟨a, hp, r⟩ := Own.vk_tab_pre hL ha; ⟨a, .prim hp, (vk_own hrp).mpr r⟩)
             (fun _ _ r => Own.vk_tab_mem hL ((vk_own hrp).mp r)) hlk hld))
     | ADTType s tps =>
       simp only [kA] at hk

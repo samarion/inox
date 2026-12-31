@@ -850,7 +850,8 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
       · exact (mapLooks_none hL).mpr ⟨hbb d hdv.2 hdv.1, fun x hx _ => ⟨x, hka' x hx, hv x⟩,
           fun x hx => ⟨x, .prim (hkp x hx), hka' x hx, hv x⟩,
           fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
-      · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (tabAt_prim hL hx), Own.vk_tab_refl hL hx,
+      · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (tabAt_prim hL hx),
+            Own.vk_tab_refl hL (by cases a <;> first | rfl | simp [symKey] at ha) hx,
             by rw [mgetK_prim (tabAt_prim hL hx)]; exact hv x⟩,
           fun x hx _ => ⟨x, Own.vk_tab_mem hL (hka' x hx), hka' x hx,
             by rw [mgetK_prim (hkp x hx)]; exact hv x⟩,
