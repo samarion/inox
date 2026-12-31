@@ -1,0 +1,52 @@
+--- a/proofs/lean/Inox/Certify/Cover.lean
++++ b/proofs/lean/Inox/Certify/Cover.lean
+@@ -231,6 +231,31 @@
+ def coverAll (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov : Term → Bool) : Bool :=
+   coverFrom r cx (nearOf r X) cov (Thunk.mk fun _ => clauseCache r X) r.facts
+ 
++def shS (s : native_String) : String := String.ofList (s.map Char.ofNat)
++def sh : SmtTerm → String
++  | .UConst s _ => shS s
++  | .Var s _ => shS s
++  | .Boolean b => toString b
++  | .Numeral n => toString (n : Int)
++  | .DtCons s _ i => s!"{shS s}.c{i}"
++  | .DtSel s _ i j => s!"{shS s}.s{i}.{j}"
++  | .DtTester s _ i => s!"{shS s}.is{i}"
++  | .Apply f a => s!"({sh f} {sh a})"
++  | .not a => s!"(not {sh a})"
++  | .and a b => s!"(and {sh a} {sh b})"
++  | .or a b => s!"(or {sh a} {sh b})"
++  | .imp a b => s!"(=> {sh a} {sh b})"
++  | .eq a b => s!"(= {sh a} {sh b})"
++  | .ite c a b => s!"(ite {sh c} {sh a} {sh b})"
++  | .plus a b => s!"(+ {sh a} {sh b})"
++  | .neg a b => s!"(- {sh a} {sh b})"
++  | .leq a b => s!"(<= {sh a} {sh b})"
++  | .lt a b => s!"(< {sh a} {sh b})"
++  | _ => "?"
++unsafe def lastTU (n : Nat) (t : Term) (b : Unit → Bool) : Bool :=
++  if b () then true else dbgTrace s!"FAIL left {n}: {sh (__eo_to_smt t)}" fun _ => false
++@[implemented_by lastTU] def lastT (_ : Nat) (_ : Term) (b : Unit → Bool) : Bool := b ()
++
+ /-- `coverFrom` where `mid` is only asked of the facts that `cov` doesn't cover and that don't follow
+ from the clauses and the facts before them without congruence, and `last` of those that `mid` doesn't
+ cover and that don't follow with congruence either. -/
+@@ -238,7 +263,7 @@
+     Thunk Refute.RCache → List Term → Bool
+   | _, [] => true
+   | c, t :: ts =>
+-    (N.follows (__eo_to_smt t) || (cov t || entailedQuick c t || mid t || follows r cx c t || last t)) &&
++    (N.follows (__eo_to_smt t) || (cov t || entailedQuick c t || mid t || follows r cx c t || lastT ts.length t (fun _ => last t))) &&
+       coverFromLast r cx N cov mid last (Thunk.mk fun _ => addFact c.get t) ts
+ 
+ /-- `coverAll` where `mid` and `last` are asked last (`coverFromLast`). -/
+@@ -255,7 +280,7 @@
+   | t :: ts, c => by
+     have h : entailedQuick c t = true → follows r cx c t = true := fun h => by
+       simp only [follows, entailedFrom_of_quick h, Bool.true_or]
+-    simp only [coverFromLast, coverFrom, coverFromLast_eq r cx N cov mid last ts]
++    simp only [coverFromLast, lastT, coverFrom, coverFromLast_eq r cx N cov mid last ts]
+     revert h
+     generalize coverFrom r cx N _ _ ts = z
+     generalize N.follows (__eo_to_smt t) = n

@@ -1,0 +1,4 @@
+  235.0 FAIL left 1169: (=> @u.516 (=> (not ((@u.451 (((BagTree!0.c0 0) (Bag!0.s0.0 @u.759)) @u.584)) (((BagTree!0.c0 0) (Bag!0.s0.0 @u.759)) @u.424))) (not @u.438)))
+  470.1 FAIL left 1169: (=> @u.516 (=> (not ((@u.451 (((BagTree!0.c0 0) (Bag!0.s0.0 @u.759)) @u.584)) (((BagTree!0.c0 0) (Bag!0.s0.0 @u.759)) @u.424))) (not @u.438)))
+  660.9 FAIL left 1169: (=> @u.516 (=> (not ((@u.451 (((BagTree!0.c0 0) (Bag!0.s0.0 @u.759)) @u.584)) (((BagTree!0.c0 0) (Bag!0.s0.0 @u.759)) @u.424))) (not @u.438)))
+  757.1 END

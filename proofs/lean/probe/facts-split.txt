@@ -1,0 +1,5 @@
+   13.3 ARM
+  727.6 FAIL left 3997: (=> @u.2287 (=> (not ((@u.991 (Bag!0.s0.0 @u.927)) (((BagTree!0.c0 0) (Bag!0.s0.0 @u.1068)) (Bag!0.s0.0 @u.1372)))) (not @u.1292)))
+  728.1 ARMDONE false
+  728.7 ARM
+  757.1 END
