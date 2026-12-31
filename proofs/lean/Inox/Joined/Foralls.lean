@@ -3084,7 +3084,8 @@ of the negation of its conclusion, or as a conjunction of what expressions that 
 does (`conjs`) are lowered to. A disjunction is lowered to a disjunction whose disjuncts before
 the last are what those of `q` are lowered to, and whose last is lowered from the last of `q` where
 it holds; anything that holds, a call of a function whose body is a quantifier among them, may be
-lowered to a quantifier (`trueCheck`). The query may also assume what an expression that holds is
+lowered to a quantifier (`trueCheck`). A let is lowered as its body where its variable is its
+value (`substL`), where that body is read as an expression. The query may also assume what an expression that holds is
 lowered to: one of `T`, or a part of `q` (`conjs`), a quantifier among them, or the conjunction of
 what several of these are. -/
 def holdsCheck (S : LSig) (bx : Expr → Bool) (nx : List Param → Expr → Bool) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
@@ -3105,6 +3106,12 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (nx : List Param → Expr → Boo
     (closedQ S.total nx Pi q).any (fun a => holdsCheck S bx nx Pi qd τok M Γ T cg ω X n a q') ||
     -- `true`, which holds whatever `q`
     (q' matches .BooleanLiteral true) ||
+    -- a let, where it holds, as its body where the variable is the value: the value then has one,
+    -- which the substituted body takes wherever it reads the variable, whatever the order
+    (match q with
+      | .Let x a b => (Inox.Simplified.substL x a 1000 b).any fun b1 =>
+        !Inox.FMono.propForm b1 && holdsCheck S bx nx Pi qd τok M Γ T cg ω X n b1 q'
+      | _ => false) ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S bx nx Pi qd τok M Γ T cg ω X n q p
     | q, .Assume p b' =>
