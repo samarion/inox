@@ -347,7 +347,7 @@ doesn't constrain are false (`silentX`), and the clauses `X` and those of the pr
 their meaning. -/
 def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
-  Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
+  Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
     (coverAll r true (callsX r (quantVals R r L V T.run) X ++ (silentX r ++ predX r tot))
@@ -372,7 +372,7 @@ follows with congruence last (`coverAllLast`). The facts that `coveredITX` cover
 `coveredITExt` does, so that one pass over the facts is enough. -/
 def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
-  Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
+  Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
     let Rf := L.refinements R
@@ -719,9 +719,10 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
   intro hS
   simp only [queryRulesCheck, Bool.and_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨⟨⟨hcheck, hin⟩, hapart⟩, hcxA⟩, hgs⟩, hall⟩ := hrules
+  replace hin := Inox.Rules.intendedCheckExt_of_any hin
   have hnd : (Inox.Rules.targetsOf r.fresh).Nodup := by
     have h := hin
-    simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [Inox.Rules.intendedCheckExt, Bool.and_eq_true, decide_eq_true_eq] at h
     exact h.1
   refine with_solutionQ_model hO hty hsrc L hplain (fun hS => quantsAgree_link hO hTQ hS) hG hU
     (fun env s _ h => by simp [hgs] at h) hS
