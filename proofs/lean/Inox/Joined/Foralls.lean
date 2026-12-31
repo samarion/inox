@@ -5853,12 +5853,19 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     (((F.vars ++ L.ρ).filterMap fun (x, y') => if y' == y then some x else none) ++ [y]).findSome? fun x =>
       ((bound.lookup x).or (if L.ρ.lookup x == some y then R.vars.lookup x else none)).map (x, ·)
   -- and, with those of their bodies, the variables of these that they capture (`nestedLams`)
-  let lifted : List Lifted := F.lfs.foldl (fun acc (c, ds, ps, b, ys) =>
-    if acc.any (·.1 == c) then acc
-    else match ys.mapM fun y => (paramOf y).or (ofQuery y) with
-      | some xs => acc ++ [(c, ds, ps, b, xs)]
-      | none => acc) (queryLifted R r L F.lams)
-  let lifted := (nestedLams R r O.sigs L 100 lifted).filter fun (c, _) => O.free.any fun s =>
+  let lifts (fs : List (Id × List (Id × Expr) × List Param × Expr × List Id)) (ls : List Lifted) : List Lifted :=
+    nestedLams R r O.sigs L 100 (fs.foldl (fun acc (c, ds, ps, b, ys) =>
+      if acc.any (·.1 == c) then acc
+      else match ys.mapM fun y => (paramOf y).or (ofQuery y) with
+        | some xs => acc ++ [(c, ds, ps, b, xs)]
+        | none => acc) ls)
+  -- those that a constraint of a lambda of the solver names, at values of its variables, come after those of the bodies
+  -- of the lambdas and of the functions of the input (`atCaptures`)
+  let lifted := lifts F.lfs (queryLifted R r L F.lams)
+  let lifted := match madeLifts R r with
+    | [] => lifted
+    | ms => lifts ms lifted
+  let lifted := lifted.filter fun (c, _) => O.free.any fun s =>
     s.name == c && !s.app && !s.fail && (s.ret matches .IntegerType)
   -- a lambda of the body of a function that captures variables that its lifted function doesn't
   -- take is under the lets that pin these variables (`bodySimpG`)
@@ -8237,16 +8244,22 @@ theorem memoAt_eq (es : List Expr) (f : Expr → Bool) : memoAt (memoOf es f) f 
     exact congrArg f h2
   · rfl
 
+/-- The quantifier `e` of the input holds (`b`), or fails, where its constraints hold (`signs`). -/
+def InputRead.decides (R : InputRead) (b : Bool) (e : Expr) : Bool :=
+  R.queryProps.any fun q => (signs 1000 true q).any fun x => x.1 == b && exprEq 1000 x.2 e
+
 /-- The quantifier of the input whose truth the Boolean variable `y` of the query stands for
 (`Link.tv`), where nothing else gives the variable its value: it is matched with no variable of the
-input, witnesses nothing, and no literal of the query is about it. -/
+input, witnesses nothing, and a literal of the query about it says what the constraints say of the
+quantifier (`InputRead.decides`). -/
 def Link.truth (L : Link) (R : InputRead) (r : TermSteps) (y : Id) : Option Expr :=
-  (L.tv.lookup y).filter fun _ =>
+  (L.tv.lookup y).filter fun e =>
     L.pre y == none && ((L.wkeys R).lookup y).isNone &&
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y matches
         some .BooleanType) &&
       (queryOf r.tuples (appIds r) r.query).all fun
-        | .Variable z | .Not (.Variable z) => z != y
+        | .Variable z => z != y || R.decides true e
+        | .Not (.Variable z) => z != y || R.decides false e
         | _ => true
 
 /-- The expression `e'` of the query is the variable that stands for the truth of the quantifier

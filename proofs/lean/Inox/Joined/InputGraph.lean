@@ -126,7 +126,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env) (hS : SortsCmp E Ps)
     (hcmp : ∀ s, B s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I Pr ch')
-    (hcon : ConstructsTyped (Inox.Quotient.classGraph O Ps ch A F) O Ps S.kinds Bt)
+    (hcon : ConstructsTyped (Inox.Quotient.classGraph O Ps ch A F) O Ps S.kinds Bt (Inox.Lowered.LSig.Builds S))
     (hsig : QuotSig (Inox.Quotient.classGraph O Ps ch A F) G Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT B ch N)
     (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ (linkCodes E O Ps cd) CT B N H)

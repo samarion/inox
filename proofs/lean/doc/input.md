@@ -1128,6 +1128,33 @@ stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neithe
 instances that hold nor ones that fail, before the step, so the constraint has no
 value to keep.
 
+A step of an operation of arithmetic may have operands of any kind, such as calls. `stepRoot` takes it
+with variables of their types in their places (`operandStep`,
+[`Joined/ArithOperands.lean`](../Inox/Joined/ArithOperands.lean)): arithmetic evaluates all of its
+operands before anything else, so where one of them has no value, neither term has one.
+
+Inox evaluates a ground call in one step, also where it returns a lambda or data that holds some, as
+`f(3)` to `\y. y + 3`. The closures before and after have other parameters and capture other variables,
+so no check relates them where the call is an argument of another one. `callSteps`
+([`Joined/CallSteps.lean`](../Inox/Joined/CallSteps.lean)) gives the steps in between: the unfolding, the
+values of the lets in the places of their variables, the branch of a conditional, and the values of
+ground terms. It does so too for a simplification of a let that puts its value into its body. `stepXC`
+checks each of these steps, so nothing needs to be proved of `callSteps`.
+
+A let around a quantifier is read with the value of its variable in the places of the variable
+(`quantLets`, [`Joined/InlineLets.lean`](../Inox/Joined/InlineLets.lean)), since the query names the
+quantifier. A literal of the query about such a name says what the constraints say of the quantifier:
+`signs` ([`Joined/TruthVars.lean`](../Inox/Joined/TruthVars.lean)) collects the quantifiers that hold,
+or fail, wherever a proposition does. Applications of function values whose results are propositions
+are propositions, too (`appliesProp`, [`PropRead.lean`](../Inox/PropRead.lean)).
+
+A let may also be the whole body of a quantifier, around another one, as in `∀w. let x = f(w) in ∀z. p`.
+`openBodies` ([`Joined/BodyLets.lean`](../Inox/Joined/BodyLets.lean)) reads such a body without the let. Under
+partial functions, an instance whose value of `x` gets stuck doesn't count, and without the let nothing
+gets stuck, so the value may not get stuck. `callsRun`
+([`Joined/NeverStuck.lean`](../Inox/Joined/NeverStuck.lean)) finds this of calls too, also where the functions
+are recursive.
+
 Two checks at the position of a step in a term go by no rule of values alone:
 
 - `byCases` in [`Joined/SplitCheck.lean`](../Inox/Joined/SplitCheck.lean)
@@ -1526,6 +1553,12 @@ differ.
   such as the argument where the two differ if they do (`pointsBefore` of
   [`Terms.lean`](../Inox/Terms.lean)). They differ there, which is what the facts
   about the solver's lambda need.
+- Inox makes a part of the body of a lambda a lambda of its own, such as `h => h(x)` in
+  `x => k(h => h(x) + c)`. The script has it at the arguments where the outer lambdas are compared, as a call of
+  the function that lifts it. The query names it in a clause `true ∨ l = l` for this call (`madeClauses`), and the
+  input gets its constraint after the variables of the solver that it captures (`splitMade`). The function stands for one
+  lambda, that of the body of the outer one, so the constraint has this lambda in lets that give what it captures the
+  values at the call: `let x = w in h => h(x)` (`atCaptures`).
 - A lambda of the solver that mentions such arguments extends the input after
   them, and may itself be one of the function values that later arguments are
   about: `linkedWhy` adds the lambdas without variables of the solver, then the
@@ -1555,6 +1588,12 @@ differ.
   application of a lambda of the outer parameters to the arguments of witnesses, `(x => (y => x + y))(w)`, and the lets
   around the inner lambda stay (`innerLams` of [`LetVars.lean`](../Inox/Certify/LetVars.lean)), so the inner lambda
   keeps the form that the link has a code for. This is done for lambdas up to three deep in others.
+  Where the outer lambda takes a function, the solver may also apply it to an inner lambda, and compare what that gives:
+  `y => 1 + h(y)` where `h` is `y => 1 + w(y)`. The expression of the input is then a let of the parameter, `h`, whose
+  value is that of the inner lambda at the witness (`innerLamsIn`), and the captures of the query say what it is
+  lowered to (`letArg` of [`Relation.lean`](../Inox/Lowered/Relation.lean)).
+- The lambdas of the constraints are read both as the input has them and as Inox simplifies them
+  (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
   that holds has evaluated it (`settled` of
   [`QueryKnown.lean`](../Inox/Joined/QueryKnown.lean)). A field that not every

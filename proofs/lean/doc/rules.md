@@ -103,6 +103,12 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   its body, where the certificate unfolds it to another term (`lamBodyClauses`,
   [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
   function values where that of the input compares their applications.
+- `failInstClauses`: an instance of a quantifier whose body may get stuck holds, or its body gets stuck
+  there, since the quantifier skips such instances. `failBodyP` gives the term that is false exactly where
+  the body has a value. A recursive function may diverge and has no such term, so for its calls `stuckT`
+  ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
+  gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
+  stuck under the facts of the path to it, and `safeE` checks that no others can.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
@@ -214,6 +220,15 @@ applications in the places of the operations (`opBodies`). `applyOps_vals` (`Ino
 states that the two bodies have the same values, wherever the operation is and whether the
 evaluation reaches it or not, so that both the unfoldings and the failures transfer. The operations are
 divisions, applications of function values and calls of uninterpreted functions.
+An operation on constants alone stays in the body, even if it is of the form of such a lambda, so the bodies
+are compared with it as an operation and as an application (`appliedOps`).
+
+A fact then unfolds a lambda to a body that applies another one, `x => x(c) + 1` at `f` to `v(f) + 1` where `v` is
+`x => x(c)`, and Inox compares the lambdas that capture such applications under the guard that these are equal. The
+clauses that say what the bodies are at the applications in the results and in the guards of the facts
+(`lamBodyClauses`, [`Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)) relate the two, and the calls of
+these bodies are among those whose values the check looks for (`lamBodyCalls`,
+[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)).
 
 **The bodies that Inox simplified.** Inox simplifies the functions and the constraints of the input
 before it unfolds them, so a lambda of the script may have another body than that of the input:
@@ -323,6 +338,8 @@ programs whose functions may not terminate.
   the clauses `(=> b c)` that a later `Enables` rule adds included, and puts the steps that then
   depend on each other next to each other. `Inox/Rules/Model.lean` holds of any steps that have the
   assumptions of the proof as clauses (`closedCheck`), so that nothing relies on the arrangement.
+  The constants of lambdas that a cycle of steps defines have their definitions without the guards, and a
+  target in a cycle that starts calls means the parts of its blockers that are outside of the cycle.
 - **Equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`):** `enablesEqB` closes call arguments
   under chains of equalities and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
   `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).

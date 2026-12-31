@@ -239,6 +239,47 @@ structure Checked where
   /-- the start of each `Unfold` instance of a template whose source is a call, its blocker, with
   that call at the instance's values (`Inox/Rules/Model.lean`) -/
   starts : List (Sexp × Sexp) := []
+  /-- the function that applies the values of each variable of the session of a type of functions
+  (`Inox.appliersOf`) -/
+  appliers : List (String × String) := []
+  /-- the lambdas of the constraints that Inox simplifies, as it simplifies them, as `queryLambdas`, where the
+  simplification removes symbols from them (`Inox.sameSymbols`) -/
+  steppedLambdas : List Sexp := []
+
+/-- The names that the lets of `e` bind. -/
+def letNames : Sexp → List String
+  | .expr es => (match es with
+      | .atom "let" :: .expr bs :: _ => bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
+      | _ => []) ++ es.attach.flatMap fun ⟨e, _⟩ => letNames e
+  | _ => []
+
+/-- The lambdas `l` and `l'` have the same parameters and mention the same symbols of the script, as a lambda and
+what a simplification of the operations or of the lets of its body gives. -/
+def sameSymbols (l l' : Sexp) : Bool :=
+  let symbols (l : Sexp) : List String :=
+    let bound := letNames l
+    (atomsS l).filter fun x => x.contains '!' && !bound.contains x
+  (match l, l' with
+    | .expr (_ :: ps :: _), .expr (_ :: ps' :: _) => ps == ps'
+    | _, _ => false) &&
+  let xs := symbols l; let ys := symbols l'
+  xs.all ys.contains && ys.all xs.contains
+
+/-- The function that applies the values of each variable of a type of functions among the rows `symbols` of the
+certificate's tables: that of the session of the variable's type, or that of the sources (`Lowering.applyName`)
+where the session has none and a row of the type has its sort. -/
+def appliersOf (symbols : List Sexp) : List (String × String) :=
+  let sorts : List (String × Sexp) := symbols.filterMap fun
+    | .expr [_, _, .atom T, k@(.expr (.atom "->" :: _))] | .expr [_, .atom "variable", _, .atom T, k@(.expr (.atom "->" :: _))] =>
+      some (T, Lowering.erase k)
+    | _ => none
+  let fns : List (String × String) := symbols.filterMap fun
+    | .expr [.atom d, .atom "application", .atom T, _] => some (T, d)
+    | _ => none
+  symbols.filterMap fun
+    | .expr (.atom x :: .atom "variable" :: _ :: .atom T :: _) =>
+      ((fns.lookup T).or ((sorts.lookup T).map Lowering.applyName)).map (x, ·)
+    | _ => none
 
 /-- The name, the premises and the conclusion of a trusted step of a CPC proof
 `(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
@@ -1173,15 +1214,21 @@ def check (certificate : Sexp) : Check Checked := do
         | .expr [.atom x, y] => some (x, y)
         | _ => none
       | _ => [])
+    let loweredLambdas (e : Sexp) : List Sexp := (lambdasOf 1000 e).filterMap fun l =>
+      match tables.lower {} l with
+      | .ok l =>
+        let l := tables.strip l
+        if tables.hasMarker l then none else some (testers l)
+      | .error _ => none
     let queryLambdas := input.flatMap fun
-      | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] =>
-        (lambdasOf 1000 e).filterMap fun l =>
-          match tables.lower {} (substitute inputNames [] l) with
-          | .ok l =>
-            let l := tables.strip l
-            if tables.hasMarker l then none else some (testers l)
-          | .error _ => none
+      | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] => loweredLambdas (substitute inputNames [] e)
       | _ => []
+    -- and those of the constraints that Inox simplifies, as it simplifies them
+    let steppedLambdas := (simplifications.flatMap fun
+      | .expr (.atom "expression" :: _ :: _ :: .expr (.atom "names" :: ps) :: _) => ps.flatMap fun
+        | .expr [_, l] => loweredLambdas l
+        | _ => []
+      | _ => []).filter fun l => !queryLambdas.any (sameSymbols l)
     -- the quantifiers of the source expressions, whose instances have templates of their own
     let quantified := templateLines.flatMap fun
       | .expr (_ :: _ :: s :: _) => match (Lowering.Source.ofSexp s).map inlineSource with
@@ -1509,7 +1556,7 @@ def check (certificate : Sexp) : Check Checked := do
       | .error why => fail s!"the sort of the typing function {name} can't be lowered: {why}"
     -- the functions that apply the function values of sorts that the session never applies
     -- (`Lowering.applyName`), of the sorts of these values, of their arguments and of their results
-    let applies : List String := ((terms ++ lambdaSources.toList).flatMap atomsS).filter
+    let applies : List String := ((terms ++ lambdaSources.toList ++ queryLambdas ++ steppedLambdas).flatMap atomsS).filter
       (·.startsWith "inox.apply.") |>.eraseDups
     let applyDecls : List Sexp := applies.filterMap fun name =>
       match Lowering.applySort name with
@@ -1559,7 +1606,7 @@ def check (certificate : Sexp) : Check Checked := do
     let capturable : Std.HashSet String :=
       let ofInput := Std.HashSet.ofList (inputNames.toList.flatMap fun (_, y) => atomsS y)
       Std.HashSet.ofList (queryExpressions.flatMap (lambdaAtoms 1000) ++
-        ((lambdaSources.toList ++ queryLambdas ++ defined.toList.flatMap (·.map Prod.snd)).flatMap atomsS).filter ofInput.contains)
+        ((lambdaSources.toList ++ queryLambdas ++ steppedLambdas ++ defined.toList.flatMap (·.map Prod.snd)).flatMap atomsS).filter ofInput.contains)
     let capturedDecls := templateScript.filter fun d => match d with
       | .expr [.atom "declare-fun", .atom x, .expr [], _] | .expr [.atom "declare-const", .atom x, _] =>
         declOk d && capturable.contains x && !declared.contains x &&
@@ -1576,7 +1623,8 @@ def check (certificate : Sexp) : Check Checked := do
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
-      lambdaSources := lambdaSources.toList, queryLambdas, resultChecks := resultChecks.toList,
+      lambdaSources := lambdaSources.toList, queryLambdas,
+      appliers := appliersOf (solverSymbols ++ sourceSymbols), steppedLambdas, resultChecks := resultChecks.toList,
       defined := defined.toList,
       expressions := queryExpressions, truths := state.truths.toList,
       counterexamples := state.counterexamples.toList,

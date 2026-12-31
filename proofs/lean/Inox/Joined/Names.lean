@@ -846,13 +846,29 @@ def litShape : Expr → Bool
   | .Variable _ | .Not (.Variable _) | .BooleanLiteral true => true
   | _ => false
 
+/-- Whether an expression of the query says what a variable that names a quantifier of a constraint means:
+the quantifier where it is true, or the falsity of an instance where it is false. -/
+def truthShape : Expr → Bool
+  | .Implies (.Variable _) (.PropAssume (.Forall _ _) (.BooleanLiteral true)) => true
+  | .Implies (.Not (.Variable _)) (.Not _) => true
+  | _ => false
+
+/-- The expressions among those of the query `Qt` that the `n` constraints are lowered to, position by
+position: all of them, those that don't say what names of quantifiers mean, one of which may only be
+the name of the constraint, or those that aren't literals. -/
+def ofConstraints (n : Nat) (Qt : List Expr) : List Expr :=
+  if Qt.length == n then Qt
+  else
+    let Qs := Qt.filter (!truthShape ·)
+    if Qs.length == n then Qs else Qt.filter (!litShape ·)
+
 /-- The disjunction `e` has `true` first. -/
 def trueFirst : Expr → Bool
   | .Or (.BooleanLiteral true :: _) | .PropOr (.BooleanLiteral true :: _) => true
   | _ => false
 
 /-- The names of the input that `pairs` matches with those of the query, position by position,
-those of the constraints of `trueFirst` with one another, and those that the bodies of the functions
+those of the constraints of `trueFirst` with one another but for `madeLifts`, and those that the bodies of the functions
 that they match call, as `simp` gives these. -/
 def Link.found (R : InputRead) (r : TermSteps)
     (simp : List Id → Expr → Expr := fun _ b => b) : Names :=
@@ -860,7 +876,7 @@ def Link.found (R : InputRead) (r : TermSteps)
   let (Qm, Qt) := (queryOf r.tuples (appIds r) r.query).partition trueFirst
   let (Rm, Rf) := R.final.partition trueFirst
   -- the expressions of the query that are those of the constraints, position by position
-  let Qc := if Qt.length == Rf.length then Qt else Qt.filter (!litShape ·)
+  let Qc := ofConstraints Rf.length Qt
   -- under assumptions that are not `true`, the names of `typings`, which they may assume
   let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}
@@ -872,9 +888,16 @@ def Link.found (R : InputRead) (r : TermSteps)
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
-  let N0 := ((Rf.zip Qc ++ Rm.zip Qm).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
+  let N0 := (((Rf.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')) ++
+    (Rm.zip Qm).map fun (q, q') => { (pairsI I 1000 q q').app (under q q') with lfs := [] }).foldl
     Names.app {}
   funPairs R P simp (R.funs.length + 1) N0
+
+/-- The functions that lift the lambdas of the constraints of `trueFirst`, with these lambdas, as `Names.lfs` has those of
+the other constraints: such a function may lift a lambda in the body of another one too. -/
+def madeLifts (R : InputRead) (r : TermSteps) : List (Id × List (Id × Expr) × List Param × Expr × List Id) :=
+  ((R.final.filter trueFirst).zip ((queryOf r.tuples (appIds r) r.query).filter trueFirst)).flatMap fun (q, q') =>
+    (pairs 1000 q q').lfs
 
 /-- The types of datatypes of the components of a type of tuples of the input, with the
 datatypes of Logos of the components of the type of tuples `T'`, position by position. -/
@@ -4048,7 +4071,7 @@ def Link.restypOfAux (L : Link) (R : InputRead) (f t : Id) : Bool :=
   | some T, some g, some (_, k', U') =>
     match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
     | some (Ts, U), some (_, k) =>
-      closedIn 100 [] U &&
+      (closedIn 100 [] U || closedIn 100 [] (baseTy U) && tyAlpha U' (baseTy U)) &&
         (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
           (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
             (R.refinedAt (L.fn f) || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
@@ -4420,6 +4443,13 @@ omit [Inox.Bridge.FunTyping] in
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
+/-- The constructor declares fields without refinements: the lowered input of a link with quotients only
+constructs these (`LSig.builds`), as a construction doesn't check the refinements. -/
+def ctorPlainB (cs : List Constructor) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ _ fs) => Inox.Quotient.simpleA (param_types fs)
+  | _ => true
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   abs := L.τ.map (·.1)
@@ -4486,6 +4516,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _ => none
   invHead := invHeadB R.funs R.ctors R.sorts
   invSep := L.quots.isSome
+  builds c := L.quots.isNone || ctorPlainB R.ctors c
   invFuns f o := match L.nameAt f o with
     | some h => match L.ri.contains h, L.φ.lookup h, R.sigs.lookup f with
       | true, some g, some (ks, k) =>

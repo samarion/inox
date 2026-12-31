@@ -142,7 +142,7 @@ theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
   have hck' : ∀ js, congruentTysB (withInterps C { R0 with interps := js } Re).program
       ((withInterps C { R0 with interps := js } Re).vars.map fun p =>
         (withInterps C { R0 with interps := js } Re).tyOf p.1 p.2) = true := fun js => by
-    refine (congruentTysB_congr ?_ ?_ _).trans hck <;> rfl
+    refine (congruentTysB_congr ?_ ?_ ?_ _).trans hck <;> rfl
   exact no_solution_of_admCheck_any hO h hK is hit hX
     fun js O1 h1 h2 h3 h4 h5 h6 h7 vs hs => hno js O1 h1 h2 h3 h4 h5 h6 h7 vs
       (fun hRC => congruentValues_of_solution h1 h2 (h4 _) (hck' js) hRC hs) hs

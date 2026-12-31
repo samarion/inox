@@ -619,12 +619,16 @@ theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   simp only [selectOf, hl]
   exact select_one hn
 
-/-- What the input constructs on the graph `Gs`, of values of the kinds `T` of the fields, is of the
-values that `Cd` doesn't tell from others by their kinds (`Source.good`). -/
+/-- The constructors that the lowered input constructs: those of `LSig.builds`, and the quotients, whose
+constructions are lowered to calls of `LSig.absf`. -/
+def LSig.Builds (S : LSig) (c : Id) : Prop := S.builds c = true ∨ ∃ tps x, S.absf c tps = some x
+
+/-- What the input constructs on the graph `Gs` with the constructors of `B`, of values of the kinds `T` of
+the fields, is of the values that `Cd` doesn't tell from others by their kinds (`Source.good`). -/
 def ConstructsOk (Gs : Graph) (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK))
-    (Cd : Vals) : Prop :=
+    (Cd : Vals) (B : Id → Prop) : Prop :=
   ∀ {A : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {w : Value} {s : Id}
-    {ks : List LK}, A.Le (asmC Gs O Ps) → fconstructA A Gs O Ps fuel env c tps vs = .Ok w →
+    {ks : List LK}, B c → A.Le (asmC Gs O Ps) → fconstructA A Gs O Ps fuel env c tps vs = .Ok w →
       T c (erase_all (O.resolve_all (env_types env) tps)) = some (s, ks) →
         Has T Cd (.tuple ks) (.TupleV vs) → Cd.data w
 
@@ -687,7 +691,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
         BoolOn O Ps f tps y z)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
-    (hCd : ConstructsOk Gs O Ps S.kinds Cd)
+    (hCd : ConstructsOk Gs O Ps S.kinds Cd (LSig.Builds S))
     (hpre : ∀ {c f : Id} {tps : List Ty} {vs : List Value} {s : Id} {ks : List LK}, S.invSep = false →
       S.invFn c = some f → S.kinds c tps = some (s, ks) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         Cd.data (.ADTV c tps vs))
@@ -707,7 +711,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (LSig.keysInfIn_cmap hC.wrapInf) hR
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, fun f _ _ h => (by rw [hlem f] at h; cases h), hhold, hkeep,
-    fun _ => hCd, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
+    fun hb _ => hCd hb, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
     fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty,
     uconstsOk_none hS.uconst⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
@@ -733,7 +737,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
       S.kinds c tps = some (s, ks) → S.clSorts s = true → ¬ Pr f)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
-    (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps ch A Ans) O Ps S.kinds Cd)
+    (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps ch A Ans) O Ps S.kinds Cd (LSig.Builds S))
     (hpre : ∀ {c f : Id} {tps : List Ty} {vs : List Value} {s : Id} {ks : List LK}, S.invSep = false →
       S.invFn c = some f → S.kinds c tps = some (s, ks) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         Cd.data (.ADTV c tps vs))

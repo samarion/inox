@@ -685,7 +685,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         simp only [Bool.and_eq_true] at hc
         obtain ⟨a1, a2, a3, a4⟩ := up_guarded (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hTQ hdl htf hGtyp
           (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl)
-          (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
+          (fun _ h => h) (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
           (by rw [hE]; exact resolve_argTys hO hc.1.1.1.1.1.1) h hf
         exact ⟨a1, a3, a2⟩
       | _ => simp at hc
@@ -778,7 +778,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
       (∀ q ∈ queryOf r.tuples (appIds r) r.query, (∃ n, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) n (Env.Env [] bs') q = .Ok (.BoolV true) ∨
-        Inox.Bridge.hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
+        Inox.Bridge.qhOnly (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
         Inox.Bridge.QH (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r) n
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') q) ∨
         (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q).isNone ∧
@@ -4212,7 +4212,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') m q') →
         ∃ n, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) n
             (Env.Env [] bs') q' = .Ok (.BoolV true) ∨
-          Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
+          Inox.Bridge.qhOnly (dataOf r) (sigsR r)
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q' = true ∧
           QH (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r) n
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') q' := by
@@ -4220,7 +4220,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       cases hfe : Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q'
       · exact ⟨N, .inl ((hN N (le_refl _)).2 hfe)⟩
-      · exact ⟨N, .inr ⟨rfl, (hN N (le_refl _)).1⟩⟩
+      · exact ⟨N, .inr ⟨Inox.Bridge.qhOnly_of_fnEq hfe, (hN N (le_refl _)).1⟩⟩
     -- the assumptions of the typings hold, whatever is under them
     have hOk : ∀ b, (trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q => holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
           (keptPairs R L (linkProgram R r L0) L.sortPairs) (L.ctx R)
@@ -4451,8 +4451,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       fun y y' h => hnr ⟨y, y', h⟩
     by_cases hrq : Inox.Bridge.reflQ q' = true
     · -- an expression equal to itself, which holds in the reading of the bridge
-      exact hPHq q' ⟨0, fun _ _ => ⟨Inox.Bridge.reflQ_qh hrq, fun h => by
-        rw [Inox.Bridge.reflQ_fnEq hrq] at h; cases h⟩⟩
+      exact ⟨0, .inr ⟨Inox.Bridge.reflQ_fnEq hrq, Inox.Bridge.reflQ_qh hrq⟩⟩
     all_goals refine Exists.imp (fun _ h => Or.inl h) ?_
     · -- an expression that the solver assumed of its own
       have hlv : ∀ y, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).any (·.1 == y) = true →
@@ -4463,8 +4462,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           lookup_var (env_vars (Env.Env [] bs')) y =
             .Ok (.BoolV (!negated (queryOf r.tuples (appIds r) r.query) y)) := by
         intro y hy hpre hnw hyb hyq
-        have hWy : WD y = none := by
-          simp only [WD, truthVal, truth_lit hyq, Option.map_none]
+        cases htr : L.truth R r y with
+        | some e =>
+          have := hTv y e _ htr (truthVal_lit hO htr (queryProps_holds hO hsol hFin) hyq) 0
+          rwa [fevalA] at this
+        | none =>
+        have hWy : WD y = none := by simp only [WD, truthVal, htr, Option.map_none]
         have hyb : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some .BooleanType := by
           revert hyb
           cases (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
@@ -4572,7 +4575,15 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         by
           have h := appArgs_link (R := R) hO hψ hψr hgtc hwac hnq
           rcases hLL with rfl | rfl <;> exact h,
-        by rcases hLL with rfl | rfl <;> exact hFreeE, hq0, hAnsT⟩, fun bs hb => by
+        by rcases hLL with rfl | rfl <;> exact hFreeE, hq0, hAnsT,
+        fun hS tenv v => by
+          have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
+            rcases hLL with rfl | rfl <;> rfl
+          have hTF : L0.typFns = L.typFns := by rcases hLL with rfl | rfl <;> rfl
+          have hNm : L0.nm = L.nm := by rcases hLL with rfl | rfl <;> rfl
+          rw [hCT, hTF, hNm, hLcm]
+          rw [hTF] at hS
+          exact hTFt hS tenv v⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl
@@ -4740,7 +4751,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       cases hqi)
     (fun q hq hpq => (hsol1 q hq).elim
       (fun ⟨n, hn⟩ => ⟨n, hn.elim Inox.FMono.ftruth_of_bool fun h => by
-        rw [fnEq_of_propQuery hpq] at h; cases h.1⟩) fun h => h.2.2)
+        rw [qhOnly_of_propQuery hpq] at h; cases h.1⟩) fun h => h.2.2)
     (Inox.Fresh.wf_setConst hwf (v := .Numeral i) rfl rfl)
     ⟨fun m => (hA.1 m).of_same hsame, fun x T hx w hw => ?_⟩ (fun m => (hA.2.2 m).of_same hsame) t ht
   · have hxm : x ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=

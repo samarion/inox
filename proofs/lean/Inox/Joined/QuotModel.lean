@@ -897,6 +897,28 @@ def InvsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSt
       HasV (dataOf r) v' T0 → PartOf (dataOf r) v' T0 w T → ∃ M : Int, ∀ m, M ≤ m →
         fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true)
 
+/-- The refinements of integers and Booleans of the types of the input at the parts of its variables that the
+link matches with variables of the query hold of the parts of what the values `vs` of the variables are lowered
+to, selected from values of the constructors of the selectors, and so do the predicates that the constraints of
+the input state of such parts (`consPreds`). -/
+def RefsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (es : List Id)
+    (F : Value → Prop) (vs : List Value) : Prop :=
+  (∀ x Tx y k v v' a z B p w, R.vars.lookup x = some Tx → L.ctx R x = some (.Variable y, k) →
+    lookup_var (R.bindsOf vs) x = .Ok v → Has (L.sig R).kinds (quotVals E O R L es F) k v →
+    VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v' (linkCT O (linkCd O R.program) R L) →
+    inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a =
+      some (.RefinementType z B p) → refBase B = true → pureB z p = true →
+    partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
+    ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)) ∧
+  -- and so do the predicates that the constraints of the input state of the parts of integers or Booleans
+  ∀ x Tx y k v v' a U z p w, R.vars.lookup x = some Tx → L.ctx R x = some (.Variable y, k) →
+    lookup_var (R.bindsOf vs) x = .Ok v → Has (L.sig R).kinds (quotVals E O R L es F) k v →
+    VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v' (linkCT O (linkCd O R.program) R L) →
+    inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a = some U →
+    refBase (unRef U) = true → (z, p) ∈ consPreds R.query x a → pureB z p = true →
+    partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
+    ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)
+
 omit [FunTyping] [ByResults] in
 /-- Reading the representative of a value never runs out of fuel. -/
 theorem readRep_ne_oof (P : Program) (sel : Id) (v : Value) :
@@ -1320,7 +1342,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         fapply noGraph O R.program m w vs = .Ok r ∧ ValPart r x) →
       FnVal E O R L F g' x)
     (hcon : ConstructsTyped (linkSrc E O R F) O R.program (L.ctorKinds R)
-      (typedInsts R L es).contains)
+      (typedInsts R L es).contains
+      (fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f))
     (hTc : ∀ g, L.totalDisp R g = true → L.clsDisp R g = false)
     (hTot : ∀ g ts u, L.totalDisp R g = true → erase (L.dTy R g) = .FunctionType ts u → ∀ w, FnVal E O R L F g w →
       ∀ us, us.length = ts.length → (∀ p ∈ us.zip ts, ArgTyped O R.program p.2 p.1) →
@@ -1352,6 +1375,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A)
     (hInvS : QuotBase E O R r L Q es F → InvsHold E O R r L es F)
+    (hRefS : QuotBase E O R r L Q es F → RefsHold E O R r L es F vs)
     (hUp : QuotBase E O R r L Q es F → ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R)
       (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F)
       (linkCT O (linkCd O R.program) R L) up M ∧
@@ -1658,7 +1682,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩)
-      hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
+      hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA
+      (hcon.mono fun c hc => by
+        rcases hc with hc | ⟨tps, ⟨g, s, k⟩, h⟩
+        · exact .inl hc
+        · exact .inr (hsig.abs c tps g s k h).1) hsig hLow
       (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
       (hIS fun _ _ => rfl) hLem (fun _ h _ => by
         rw [show (L.sig R).holdsP _ = (L.quots.isNone && _) from rfl, hQL] at h; cases h)
@@ -2512,7 +2540,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hNS hAp hGa hGm hGc hUp1 => firstOrder_model off hful hO hRsp hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ h => h)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
-    hvG hL hIn hGt hGf hGlf hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs hHas
+    hvG hL hIn hGt hGf hGlf hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs
+    (fun x Tx y k v v' a z B p w hx hctx hv => (hRefS hBase).1 x Tx y k v v' a z B p w hx hctx (hbe ▸ hv))
+    (fun x Tx y k v v' a U z p w hx hctx hv => (hRefS hBase).2 x Tx y k v v' a U z p w hx hctx (hbe ▸ hv)) hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol hUp1 hIL
     (fun k v w v' w' m hk => (hxq k hk).elim (hBase.hyps.quotExt hTW.toAnswered k v w v' w' m)
       (fnXq_ext (Cd := Cd) off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))

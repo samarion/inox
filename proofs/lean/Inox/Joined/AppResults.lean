@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.CallTables
 public import Inox.Uniq
 public import Inox.Joined.CallArgs
@@ -78,7 +79,8 @@ def appTermsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : 
 
 /-- `appTermsOf`, which reads the functions and the sorts of the guards once for all calls. -/
 def appTermsOfOnce (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : List AppTerm :=
-  let T := S.map fun s => (SmtTerm.UConst (nm s.name) (s.toDef D).ty, s)
+  let p := oneObject (S.map fun s => (SmtTerm.UConst (nm s.name) (s.toDef D).ty, s), J)
+  let T := p.1; let J := p.2
   let m := boolTab (J.map Prod.fst)
   J.filterMap fun (g, c) =>
     let h := smtHead c
@@ -89,7 +91,7 @@ def appTermsOfOnce (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)
 
 @[csimp] theorem appTermsOf_eq_once : @appTermsOf = @appTermsOfOnce := by
   funext D S J
-  simp only [appTermsOf, appTermsOfOnce, boolTab_isBool, decide_eq_true_eq, List.find?_map,
+  simp only [appTermsOf, appTermsOfOnce, oneObject_eq, boolTab_isBool, decide_eq_true_eq, List.find?_map,
     Option.map_map, Function.comp_def, Option.map_id']
 
 /-- The function of the link that the application by `s` of a function value of the kind `k` to `n`

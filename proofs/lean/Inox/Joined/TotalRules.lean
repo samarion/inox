@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.CallTables
 public import Inox.Uniq
 public import Inox.Joined.FreeCalls
@@ -263,8 +264,25 @@ def bodyInstCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) :
       (instTuples ks (fun _ => []) D ps).flatMap fun us =>
         (ts.map fun t => substSmt a.σ (substSmt (bindParams (ptys D ps) us) t)).filter keep
 
+/-- The calls that `keep` accepts in the guards of the clauses of the steps and of the facts, such as those
+whose values two lambdas capture, in the clause that they are equal where these are. -/
+def callsInGuards (r : TermSteps) (keep : SmtTerm → Bool) : List SmtTerm :=
+  ((Inox.Extend.extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap fun
+    | .imp g _ => (appTerms g).filter keep
+    | _ => []
+
+/-- The calls that `keep` accepts of the bodies of the lambdas that the calls `C` apply. -/
+def lamBodyCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
+  let es := r.lambdas.filterMap fun e => match __eo_to_smt e.term with
+    | .eq lhs rhs => (smtArgs lhs).head?.map fun l => (e.params, smtHead lhs, l, appTerms rhs)
+    | _ => none
+  C.flatMap fun c =>
+    let us := smtArgs c
+    (es.filter fun (ps, h, l, _) => h == smtHead c && us.head? == some l && paramsB ps us).flatMap
+      fun (ps, _, _, ts) => (ts.map (substSmt (bindParams ps us))).filter keep
+
 /-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,
-those of the instances of the quantifiers of the query and of the bodies of its functions at their arguments,
+those of the bodies of the lambdas that their guards apply, those of the instances of the quantifiers of the query and of the bodies of its functions at their arguments,
 and of the bodies of the functions that they call. -/
 def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
@@ -273,7 +291,8 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let fs := freeFns R r L
   let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
-  let C := ((clauseCalls r keep).map Prod.snd).uniqT
+  let G := (callsInGuards r keep).uniqT
+  let C := ((clauseCalls r keep).map Prod.snd ++ G ++ lamBodyCalls r keep G).uniqT
   bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ (instCalls r keep C ++ bodyInstCalls r keep C)).uniqT
 
 /-- The calls of `A`, each with the conjuncts of its guard, that `K` doesn't have under a guard of some
@@ -317,7 +336,8 @@ def weakestInOnce (K A : List (List SmtTerm × SmtTerm × SmtTerm)) : List (SmtT
         ((Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 []).any fun g => g.all p.1.contains := by
       rw [hg, List.any_map, List.any_filter]; rfl
     have hi : weakestIn (p :: K) A = weakestTab ((Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).insert p.2.2
-        (p.1 :: (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [])) A := ih (p :: K)
+        (p.1 :: (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [])) A := by
+      rw [ih, weakestInOnce, List.map_cons, Inox.Rules.groupTab_cons]
     unfold weakestInOnce weakestTab weakestIn
     dsimp only
     rw [ha, hi, ih K, weakestInOnce, hs]
@@ -377,7 +397,8 @@ def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let fs := freeFns R r L
   let keep := fun c => appCallIn R L D S c || (defEqT T c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
-  let C := ((clauseCalls r keep).map Prod.snd).uniqT
+  let G := (callsInGuards r keep).uniqT
+  let C := ((clauseCalls r keep).map Prod.snd ++ G ++ lamBodyCalls r keep G).uniqT
   bodyCands (fun c => srcCallsT T' c ++ freeSrc fs D S c) keep 2 (C ++ (instCalls r keep C ++ bodyInstCalls r keep C)).uniqT
 
 @[csimp] theorem totalCands_eq_once : @totalCands = @totalCandsOnce := by
@@ -516,6 +537,7 @@ def eqBody (T : List (SmtTerm × Nat × Equation)) (qs : List (SmtTerm × Equati
 /-- `defClauses`, which reads the datatypes and the equations of the query once for all calls, and the
 equations of a call once for all its guards. -/
 def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  let J := oneObject J
   let qs := (Inox.Rules.pathsI r).eqs.map fun e => (smtHead (lhsOf e), e)
   let T := defTab (funEqs r) (dataOf r)
   let m := boolTab (J.map Prod.fst)
@@ -525,7 +547,7 @@ def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTer
 
 @[csimp] theorem defClauses_eq_once : @defClauses = @defClausesOnce := by
   funext r J
-  simp only [defClauses, defClausesOnce, Inox.Rules.memoGet_eq, eqBody, defEqT_eq, defBodyIn]
+  simp only [defClauses, defClausesOnce, oneObject_eq, Inox.Rules.memoGet_eq, eqBody, defEqT_eq, defBodyIn]
   refine List.filterMap_congr fun q hq => ?_
   have hq : (q.1, q.2) ∈ J := List.mem_eraseDups.mp hq
   simp only [← eqOfCall_eq _ hq (J.map Prod.fst), eqOfCall, Option.bind_assoc]
@@ -598,11 +620,26 @@ theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation)
       totalIter_interps R is r L fs T Rs Ca Cd Cf ls J n]
 
 unseal Inox.Joined.Link.rtypSym in
+theorem freeFns_interpsK (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    freeFns { R with interps := is } r L = freeFns R r L := rfl
+
+unseal Inox.Joined.Link.rtypSym in
+theorem appCallIn_interpsK (R : InputRead) (is : List Interpretation) (L : Link) :
+    appCallIn { R with interps := is } L = appCallIn R L := rfl
+
+theorem totalCands_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    totalCands { R with interps := is } r L = totalCands R r L := by
+  simp only [totalCands, freeFns_interpsK, appCallIn_interpsK]
+
+unseal Inox.Joined.Link.rtypSym in
+theorem modelCalls_interpsK [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    modelCalls { R with interps := is } r L = modelCalls R r L := rfl
+
 theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     totalK { R with interps := is } r L ls J = totalK R r L ls J := by
-  simp only [totalK, totalIter_interps, totalCands]
-  rfl
+  simp only [totalK, totalIter_interps, totalCands_interps, freeFns_interpsK, appCallIn_interpsK, callResp_interps,
+    linkVals_interps, modelCalls_interpsK]
 
 section Sound
 variable [FunTyping]

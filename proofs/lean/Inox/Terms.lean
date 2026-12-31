@@ -1872,6 +1872,51 @@ def sameLambda (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
     if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuardedR c g l)
   | _ => a.fact t
 
+/-- The clause `t` of a `Typed` rule, `(=> g (= c true))`: the result `c` of a deferred typing, which
+Inox leaves open, is a constant that the rule defines under its blocker, unless a rule or an earlier
+step has it. -/
+def typed (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) (.Boolean true)) =>
+    if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuarded c g (.Boolean true))
+  | _ => a.fact t
+
+/-- The last disjunct of a disjunction, as Eunoia lists them, `(or x1 (or ... (or xn false)))`. -/
+def lastDisjunct : Term → Term
+  | .Apply (.Apply (.UOp .or) x) (.Boolean false) => x
+  | .Apply (.Apply (.UOp .or) _) y => lastDisjunct y
+  | t => t
+
+/-- The last `rest` of an open disjunction whose `rest` is `r`: the plain definitions of the `Define`
+rules that extend it define each `rest` as the new operands and the next `rest`. -/
+def lastRest (E : RuleEnv) : Nat → Term → Term
+  | 0, r => r
+  | n + 1, r => match (constNumber r).bind E.defs.get? with
+    | some v => lastRest E n (lastDisjunct v)
+    | none => r
+
+/-- One more blocker `b` of the target `c`, of number `i`, that no clause of the rules states. -/
+def dispatchTo (a : RuleAcc) (i : Nat) (b c : Term) : RuleAcc :=
+  match a.targets.get? i with
+  | some (c', bs) => if c' == c then { a with targets := a.targets.insert i (c', bs.push b) } else a
+  | none => { a with targets := a.targets.insert i (c, #[b]), targetOrder := a.targetOrder.push i }
+
+/-- The clause `t` of a `Dispatched` rule, `(=> (not rest) (not b))`, is a fact; and the blocker `b`
+of the application enables the last `rest` of its dispatch, which Inox leaves open: it is one more
+blocker of that target (`enables`), where it is a Boolean constant that no rule introduces. -/
+def dispatched (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
+  let a' := a.fact t
+  match t with
+  | .Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) r)) (.Apply (.UOp .not) b) =>
+    let c := lastRest E (E.defs.size + 1) r
+    match constNumber c with
+    | some i =>
+      if E.defined.contains i ||
+          !decide (__smtx_typeof (__eo_to_smt (Extend.mkImp b c)) = SmtType.Bool) then a'
+      else a'.dispatchTo i b c
+    | none => a'
+  | _ => a'
+
 /-- The constant, the guard and the set of a clause of an `Outside` rule. -/
 def outsideParts : Term → Option (Term × Term × Term)
   | .Apply (.Apply (.UOp .imp) g)
@@ -1899,6 +1944,8 @@ def clause (E : RuleEnv) (r : Nat) (kind : String) (a : RuleAcc) (t : Term) :
   | "Counterexample" => .ok (a.counterexample E r t)
   | "Instance" => .ok (a.inst E t)
   | "SameLambda" => .ok (a.sameLambda E t)
+  | "Typed" => .ok (a.typed E t)
+  | "Dispatched" => .ok (a.dispatched E t)
   | _ => .ok (a.fact t)
 
 /-- The clauses `ts` of the `r`-th rule, of kind `kind`. -/
@@ -1915,18 +1962,63 @@ def blockers (a : RuleAcc) : List (Term × List Term × Bool) :=
   a.targetOrder.toList.filterMap fun i =>
     (a.targets.get? i).map fun (c, bs) => (c, bs.toList, steps.contains i)
 
-/-- The steps: the rules are in the order in which the solver applied them, and the first `Enables`
-rule of a target introduces it, unless a step of another rule does. -/
+/-- The constants that the parts of the steps of each constant mention, and those that all the
+blockers of each target that no step introduces mention: with all of them, a blocker that doesn't
+depend on its target can join its step without making a cycle with the others that do (`joined`). -/
+def deps (a : RuleAcc) : Std.HashMap Nat (Std.HashSet Nat) :=
+  let D := a.fresh.foldl (fun m st => match constNumber st.const with
+    | some j => m.insert j (st.parts.foldl uconsts (m.getD j {}))
+    | none => m) {}
+  a.blockers.foldl (fun m (c, bs, taken) => if taken then m else match constNumber c with
+    | some j => m.insert j (bs.foldl uconsts (m.getD j {}))
+    | none => m) D
+
+/-- Whether one of the constants `js` is `i`, or has a step whose parts mention one that is, and so
+on, within `fuel` constants; `true` when the fuel runs out. -/
+def reaches (D : Std.HashMap Nat (Std.HashSet Nat)) (i : Nat) :
+    Nat → List Nat → Std.HashSet Nat → Bool
+  | 0, _, _ => true
+  | _ + 1, [], _ => false
+  | n + 1, j :: js, seen =>
+    if j == i then true
+    else if seen.contains j then reaches D i n js seen
+    else reaches D i n ((D.getD j {}).toList ++ js) (seen.insert j)
+
+/-- Whether the blocker `b` depends on the target `c` through the steps: whether it mentions `c`,
+or a constant whose step mentions `c`, and so on. -/
+def dependsOn (D : Std.HashMap Nat (Std.HashSet Nat)) (c b : Term) : Bool :=
+  match constNumber c with
+  | some i =>
+    let start := (uconsts {} b).toList
+    reaches D i (D.fold (fun n _ s => n + s.size + 1) (start.length + 1)) start {}
+  | none => true
+
+/-- The blockers of the step of the target `c`: the first one, and the later ones that don't depend
+on `c`, which are new paths that reach it. Since `D` has the blockers of all the targets, a cycle
+of the steps through a later blocker would be a path from that blocker to its target in `D`: the
+steps that join keep the order of the others. -/
+def joined (D : Std.HashMap Nat (Std.HashSet Nat)) (c : Term) (bs : List Term) : List Term :=
+  bs.take 1 ++ (bs.drop 1).filter (!dependsOn D c ·)
+
+/-- The later blockers of the target `c` that depend on it, as the paths of a recursion do. -/
+def dependent (D : Std.HashMap Nat (Std.HashSet Nat)) (c : Term) (bs : List Term) : List Term :=
+  (bs.drop 1).filter (dependsOn D c ·)
+
+/-- The steps: the rules are in the order in which the solver applied them, and the `Enables` rules
+of a target introduce it, unless a step of another rule does: the first one, and the later ones
+whose blockers don't depend on the target (`joined`). -/
 def steps (a : RuleAcc) : List Step :=
+  let D := a.deps
   a.fresh.toList ++ a.blockers.filterMap fun (c, bs, taken) =>
-    if taken then none else some (.enables c (bs.take 1))
+    if taken then none else some (.enables c (joined D c bs))
 
 /-- The clauses of the other `Enables` rules, which add the blockers of the paths that reach a
-target afterwards: they are facts, which hold where each target holds only if one of its blockers
-does. -/
+target afterwards and depend on it, or of a target that another step introduces: they are facts,
+which hold where each target holds only if one of its blockers does. -/
 def cyclic (a : RuleAcc) : List Term :=
+  let D := a.deps
   a.blockers.flatMap fun (c, bs, taken) =>
-    (if taken then bs else bs.drop 1).map (Extend.mkImp · c)
+    (if taken then bs else dependent D c bs).map (Extend.mkImp · c)
 
 end RuleAcc
 
@@ -2491,7 +2583,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let params := (lams.flatMap (·.2)).foldl (init := []) fun acc (x, s) =>
     if names.contains x || acc.any (·.1 == x) then acc else acc ++ [(x, s)]
   -- the lambdas that nothing applies, applied to symbols of their own by the function that applies
-  -- those of the same parameters
+  -- those of the same type (`Checked.appliers`), or of the same parameters
   let unapplied : List (Sexp × List (String × Sexp)) := known'.filterMap fun (v, c) => do
     if applied.any fun (c, _) => match c with | .expr (_ :: v' :: _) => v' == v | _ => false then failure
     let call : List Sexp := match c with | .expr es => es | c => [c]
@@ -2503,7 +2595,10 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
       | .expr (d :: _ :: args) => if args.map (match · with | .atom x => sorts x | _ => none) ==
           own.map (some ·.2) then some d else none
       | _ => none).eraseDups
-    let [d] := ds | none
+    -- the function of the type of the lambda, where the certificate has it, as sorts are of several types
+    let d ← match (match v with | .atom x => checked.appliers.lookup x | _ => none) with
+      | some d => if names.contains d then some (.atom d) else none
+      | none => match ds with | [d] => some d | _ => none
     let args : List (String × Sexp) := own.zipIdx.map fun (p, i) => (s!"inox.arg.{text v}.{i}", p.2)
     let (b, _) ← (liftLambdas (caps.filter (fun p => !own.any (·.1 == p.1)) ++ own) [] b).run lams
     let σ : List (String × Sexp) := (caps.map (·.1)).zip us ++ (own.map (·.1)).zip (args.map (Sexp.atom ·.1))
@@ -2565,8 +2660,11 @@ def liftDefined (checked : Checked) : Checked :=
   let qls := qls ++ (qls.map (letsConsts checked.script 1000)).filter fun l => !qls.contains l
   if qls.isEmpty && !checked.defined.any (·.any special) && !checked.expressions.any hasLambda then
     checked else
-  match (if qls.isEmpty then none else liftDefinedWith checked qls).orElse fun _ =>
-      liftDefinedWith checked [] with
+  let lift (qls : List Sexp) := if qls.isEmpty then none else liftDefinedWith checked qls
+  let qls := qls ++ if qls.isEmpty then [] else checked.steppedLambdas
+  -- a lambda of a constraint that Inox simplifies may mention symbols that the script doesn't have
+  let known (_ : Unit) := qls.filter fun l => (liftDefinedWith checked [l]).isSome
+  match ((lift qls).orElse fun _ => lift (known ())).orElse fun _ => liftDefinedWith checked [] with
   | some c => c
   | none => { checked with defined := checked.defined.map (·.filter (!special ·)) }
 
@@ -2826,7 +2924,8 @@ their bodies where the input has them (`Inox.Joined.InputRead.addMade`), and tho
 lambdas (`FnHints.inner`), or the constants that the steps define these as (`constDefs`). A lambda without
 captures that the steps define as a function without parameters, which lifts it (`TermSteps.lifts`), has the
 clause of this function: the solver may apply a part of the body of a lambda of the input as a lambda of its
-own, which the input doesn't have. They hold in every model. -/
+own, which the input doesn't have. So does one that captures constants alone, for the call of the function at these.
+They hold in every model. -/
 def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
   let baseNames := addClauseNames {} r.base
   let defs := constDefs r.fresh
@@ -2846,7 +2945,15 @@ def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term 
       | .Apply (.Apply (.UOp .eq) c) _ => some c
       | _ => none
     closed.filter fs.contains
-  (vars ++ closed).eraseDups.map fun l =>
+  -- the calls of such functions at constants that no step defines
+  let applied := r.lambdas.filterMap (·.args.head?)
+  let calls := if applied.isEmpty then [] else r.fresh.filterMap fun
+    | .define c t | .defineGuarded c _ t | .defineGuardedR c _ t => match t with
+      | .Apply _ _ => if applied.contains c && ((callArgs t).any fun as => as.all fun a =>
+          (asConst (__eo_to_smt a)).isSome && mentionsNone r.fresh a) then some t else none
+      | _ => none
+    | _ => none
+  (vars ++ closed ++ calls).eraseDups.map fun l =>
     .Apply (.Apply (.UOp .or) (.Boolean true))
       (.Apply (.Apply (.UOp .or) (Extend.mkEq l l)) (.Boolean false))
 
@@ -3492,6 +3599,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let cxRead := if !checked.expressions.any hasAssume then [] else
       (expressionTerms checked terms).map fun e =>
         (readings.find? fun s => mentionsNone fresh (replaceAll s e)).getD (readings.getLastD [])
+    -- the definitions of the symbols that no constraint mentions, such as that of the value of a let
+    -- around a quantifier, whose instance at the counterexample has the symbol of another instance:
+    -- the source expressions have the value in its place
+    let unnamed := defTable (defs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v@(.UConst i _)) m => v != m && !statedSkolems.any (·.contains i) &&
+          (asConst (__eo_to_smt v)).any fun (n, _) => !queryNames.contains n
+      | _ => false)
     -- where the literal of a quantifier is false, so is the instance at its counterexample: a
     -- source expression, with the instance read as those in the place of the other literals
     let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
@@ -3501,7 +3615,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defsT 8 v)] else []) ++
         [noFail u, foldSetTypingsR (closeDefs defsT 8 (noFail u))] ++ ((meant.lookup c).map meantAs).getD []
       Extend.mkImp (.Apply (.UOp .not) c)
-        (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
+        (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => closeDefs unnamed 8 (read u))).getD u))
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
     -- a source expression that is the negation of an instance at a counterexample whose guard
     -- stays a local symbol, such as the typing of the function value that the counterexample

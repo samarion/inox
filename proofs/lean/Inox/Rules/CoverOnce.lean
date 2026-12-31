@@ -208,12 +208,14 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let cs := condSrcOf r
   let sc := startCands r
   let tg := semTargets r
-  let enables := fun t => cyclicFactP r cs ep sc tg t
+  let es := pathsSemP ep tg r.fresh
+  let ec := candsOf sc tg r.fresh
+  let enables := fun t => cyclicFactQ r cs es ec sc tg t
   let qs := queryEv r
   let Qs := Inox.Instantiate.quantifiers r.query
-  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
-      ((extend r.base r.fresh).map __eo_to_smt) t
+  let fs := ((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e)
+  let cl := (extend r.base r.fresh).map __eo_to_smt
+  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t || typed && p.orFailQuery D S Γ qs Qs fs cl t
   let subQ := (substitutedE r ++ foldedE r).filter fun q =>
     decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2
   let query := fun t => iq t ||
@@ -240,7 +242,7 @@ theorem coverITX_clausesB (r : TermSteps) (Rf : List Refinement)
     (coverITX r Rf typed X).clausesB r = clausesBaseIT r Rf typed X := by
   funext t
   simp only [CoverIT.clausesB, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
-    entailCache_entailedBy, reachedIT, reachedIT0, enablesI, queryIT, clausesBaseIT,
+    entailCache_entailedBy, reachedIT, reachedIT0, enablesI, cyclicFactP, queryIT, clausesBaseIT,
     clausesOfIT, baseCovIT_fun, Bool.or_assoc]
 
 theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
@@ -248,7 +250,7 @@ theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
     (coverITX r Rf typed X).covers r t = coveredITX r Rf typed X t := by
   simp only [CoverIT.covers]
   rw [coverITX_clausesB]
-  simp only [coverITX, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
+  simp only [coverITX, coveredITX, reachedIT, reachedIT0, enablesI, cyclicFactP, queryIT, clausesIT,
     Bool.or_assoc]
 
 end Inox.Rules

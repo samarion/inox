@@ -263,16 +263,59 @@ def condReached (s : CondSrc) (eqs : List Equation) (J : List (SmtTerm × SmtTer
   s.qs.any (assumesCall s.D s.S s.Γ (fun t => t) K c) ||
     J.any fun j => decide (known K j.1 = some true) && bodyCondCalls s eqs K c j.2
 
-/-- The first disjunction that `K` makes true, neither side of which it makes true. -/
+/-- The first disjunction that `K` makes true, neither side of which it makes true, also by the values that it
+gives their parts (`red`): the paths have the same disjunction in more than one form. -/
 def openOr (K : List (SmtTerm × Bool)) : Option (SmtTerm × SmtTerm) :=
   K.findSome? fun
     | (.or x y, true) =>
-      if known K x = some true ∨ known K y = some true then none else some (x, y)
+      if red K x = .Boolean true ∨ red K y = .Boolean true then none else some (x, y)
     | _ => none
 
-/-- No model has the literals `K`: one of them is `false`, or the negation of another one. -/
+/-- The first term `x` that is a side of a disjunction which `K` makes true, and that reduces to true under `K`
+without being one of its literals: what `x` tells about the paths isn't in `K`. -/
+def openTrue (K : List (SmtTerm × Bool)) : Option SmtTerm :=
+  K.findSome? fun
+    | (.or x y, true) =>
+      if known K x = some true ∨ known K y = some true then none
+      else [x, y].find? fun z => decide (red K z = .Boolean true)
+    | _ => none
+
+/-- The first term that the condition `t` combines. Its value reduces `t`, where the negation of a conjunction
+does not. -/
+def firstAtom : SmtTerm → SmtTerm
+  | .and x _ | .or x _ | .not x => firstAtom x
+  | t => t
+
+/-- The first condition in the arguments of the call `t` that decides which terms they are. -/
+def openIte : SmtTerm → Option SmtTerm
+  | .ite c _ _ => if __smtx_typeof (firstAtom c) = .Bool then some (firstAtom c) else none
+  | .Apply f x => (openIte f).or (openIte x)
+  | _ => none
+
+/-- Two terms one of which is true where the literals `K` hold: a condition that the arguments of the call `c`
+depend on and its negation, or else a term that `K` makes true (`openTrue`, there is no second case then), or
+else the sides of a disjunction (`openOr`). The disjunctions that the literals make true can be about anything
+in the query, the conditions are about the call. -/
+def openCase (K : List (SmtTerm × Bool)) (c : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+  match openIte c with
+  | some g => some (g, .not g)
+  | none => match openTrue K with
+    | some x => some (x, .Boolean false)
+    | none => openOr K
+
+/-- The literals `K` and `K'`, and those that the disjunctions among them make known where the others make one
+of the sides false (`unitLits`), so that no case is spent on these. -/
+def caseLits (K K' : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  let K := K ++ K'
+  K ++ (unitLits K).filter fun k => !K.contains k
+
+/-- No model has the literals `K`: one of them is `false`, or the negation of another one, or a disjunction
+of terms that the others make false. -/
 def clashK (K : List (SmtTerm × Bool)) : Bool :=
-  K.any fun k => decide (k.1 = .Boolean !k.2) || decide (known K k.1 = some !k.2)
+  (K.any fun k => decide (k.1 = .Boolean !k.2) || decide (known K k.1 = some !k.2)) ||
+    K.any fun
+      | (.or x y, true) => decide (red K x = .Boolean false) && decide (red K y = .Boolean false)
+      | _ => false
 
 /-- The call `c` with its arguments reduced under the literals `K` once `nm` puts definitions in place. -/
 def redCall (nm : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) : SmtTerm :=
@@ -295,17 +338,18 @@ def reachedRed (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : List (S
   (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
     (reachedBy p.eqs p.base p.alls J K c || condReached s p.eqs J K c)
 
-/-- In each case of the disjunctions that `K` makes true, `n` of them deep, evaluation goes through the
-call `c`, with the arguments that it has there: such as a call that several branches of the program
-share, whose arguments the query defines by which of the branches is taken. -/
+/-- In each case of the conditions that the arguments of the call `c` depend on, and of the disjunctions that
+`K` makes true, `n` of them deep (`openCase`), evaluation goes through `c`, with the arguments that it has
+there: such as a call that several branches of the program share, whose arguments the query defines by which
+of the branches is taken. -/
 def reachedInCases (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
     (c : SmtTerm) : Nat → List (SmtTerm × Bool) → Bool
   | 0, K => clashK K || reachedRed s p nm J K c
-  | n + 1, K => (clashK K || reachedRed s p nm J K c) || match openOr K with
+  | n + 1, K => (clashK K || reachedRed s p nm J K c) || match openCase K (redCall nm K c) with
     | none => false
     | some (x, y) => [x, y].all fun t =>
       let K' := p.under t
-      reachedInCases s p nm J c n (K ++ (K' ++ K'.map fun k => (nm k.1, k.2)))
+      reachedInCases s p nm J c n (caseLits K (K' ++ K'.map fun k => (nm k.1, k.2)))
 
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
@@ -320,7 +364,7 @@ def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
         ((reachedBy p.eqs p.base p.alls J' K c ||
             reachedBy p.eqs p.base p.alls J' K (p.normCall c)) ||
           (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c))) ||
-        reachedInCases s p p.norm J c 8 K
+        reachedInCases s p p.norm J c 12 K
 
 /-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
 with them in place. -/
@@ -336,7 +380,7 @@ def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
         ((reachedBy p.eqs p.base p.alls J' K c.1 ||
             reachedBy p.eqs p.base p.alls J' K c.2) ||
           (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2)) ||
-        reachedInCases s p nm J c.1 8 K
+        reachedInCases s p nm J c.1 12 K
 
 theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
     (bs : List Term) :
@@ -528,11 +572,11 @@ def reachedInHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) →
     (p : Paths) (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
     (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (c : SmtTerm) : Nat → List (SmtTerm × Bool) → Bool
   | 0, K => clashK K || reachedRedHeld cr p nm held K c
-  | n + 1, K => (clashK K || reachedRedHeld cr p nm held K c) || match openOr K with
+  | n + 1, K => (clashK K || reachedRedHeld cr p nm held K c) || match openCase K (redCall nm K c) with
     | none => false
     | some (x, y) => [x, y].all fun t =>
       let K' := under t
-      reachedInHeld cr p under nm held c n (K ++ (K' ++ K'.map fun k => (nm k.1, k.2)))
+      reachedInHeld cr p under nm held c n (caseLits K (K' ++ K'.map fun k => (nm k.1, k.2)))
 
 theorem reachedInHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
@@ -558,7 +602,7 @@ def enablesSemHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) �
       on.any (fun j => decide (j.2 = c.1)) ||
         ((reachedBy p.eqs p.base p.alls on' K c.1 || reachedBy p.eqs p.base p.alls on' K c.2) ||
           (cr on' K c.1 || cr on' K c.2)) ||
-        reachedInHeld cr p under nm held c.1 8 K
+        reachedInHeld cr p under nm held c.1 12 K
 
 theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}

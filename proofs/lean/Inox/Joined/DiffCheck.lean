@@ -146,11 +146,11 @@ def diffLikeCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
 
 /-- The definition `d` is of `diffTyCheck`, of function values that the input says differ, or
 of those of a type of `extTy`, where the program compares functions, or of one expression, or of `diffHasCheck`, or
-any where the classes go by results, whose parameters are of types that have values. -/
+any where the classes go by results (the semantics tells the values of the types of `inTy` then), whose parameters are of types that have values. -/
 def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   diffGuardCheck R d && diffTyCheck R d && (R.extEq && diffNeq R d ||
     (R.extEq && extTy R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g ||
-      if ByResults.on then diffTysCheck R d.Ts else diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
+      if ByResults.on then true else diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
       d.Ts.all (hasValue R.ctors R.sorts)) && (!d.has || diffLikeCheck R d)
 
 /-- `diffHasCheck`. -/
@@ -648,7 +648,12 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
       · rw [← exprBeq_eq _ _ h, h1] at h2
         cases h2; rfl
       · split at h
-        · next on => exact ⟨fun ys hys => diffTys_of_check hO hTW hTs h hys.1, .inl on⟩
+        · next on =>
+          refine ⟨fun ys hys => (Inox.Lowered.have_types_iff hO hTW).2 ?_, .inl on⟩
+          refine forall₂_imp_mem (vals_iff_forall₂.1 (show CVals O R.program d.Ts ys from ⟨hys.1, fun on => hys.2 on O world_self⟩)) fun v T hT h' => ?_
+          rcases Bool.or_eq_true_iff.mp (hTs T hT) with h | h
+          · exact (has_type_toldR hO hTW (fun on => (hR on).told) h [] v).2 h'
+          · simp [on] at h
         · next off =>
           simp only [Bool.and_eq_true] at h
           have hh := diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs h.1 h1 h2 fun ht ys hys =>
