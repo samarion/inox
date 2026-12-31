@@ -43,6 +43,8 @@ theorem InputRead.QuotientsOk.mono {O : Oracle} {R : InputRead}
   lamCaps Γ ps b ts u hc hk := h.lamCaps Γ ps b ts u hc (hC _ _ _ _ _ hk)
   lamReads Γ ps b ts u hc hk := h.lamReads Γ ps b ts u hc (hC _ _ _ _ _ hk)
   builts := h.builts
+  invs := h.invs
+  refs := h.refs
 
 theorem LamCheck.holds_none {R : InputRead} {Γ ps b ts u} : LamCheck.Holds none R Γ ps b ts u := fun _ h => by cases h
 
