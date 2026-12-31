@@ -24,7 +24,8 @@ enum Shape[+T] {
   * `proofs/lean/Inox/Rules/Coverage/UnitPaths.lean` states it: a clause is true, the operand of a
   * negation has the other value, the operands of a true conjunction (of a false disjunction) are
   * true (false), the last unknown operand of a false conjunction (of a true disjunction) is false
-  * (true), the conclusion of a true implication whose premise is true is true, a side of a true
+  * (true), the conclusion of a true implication whose premise is true is true and the premise of
+  * one whose conclusion is false is false, a side of a true
   * equality has the value of the other side, and a side of a false equality the other value of the
   * other side, where the other side is known or a constant, and a conditional whose condition is known has the
   * value of the branch it takes. [[clashes]] asks whether some literals, with the clauses, make a
@@ -105,7 +106,10 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
           case Seq(x) => assign(x, true)
           case _ =>
         }
-      case Implies(a, b) => if (v && get(a).contains(true)) assign(b, true)
+      case Implies(a, b) =>
+        // and the premise of a true implication whose conclusion is false is false (`impT_F`)
+        if (v && get(a).contains(true)) assign(b, true)
+        if (v && get(b).contains(false)) assign(a, false)
       case Equals(a, b) =>
         // a side that is a constant only counts here (`eqT_const`, `eqF_const` in `Chain`)
         def value(x: T): Option[Boolean] = shapeOf(x) match {

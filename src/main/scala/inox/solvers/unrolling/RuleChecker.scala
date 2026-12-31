@@ -77,9 +77,14 @@ trait RuleChecker { self: Templates =>
     private[RuleChecker] val nextRest = new IncrementalMap[Encoded, Encoded]
     private[RuleChecker] val pending = new IncrementalSeq[(String, Encoded)]
 
+    /** The blockers of the [[Rule.Unfold]] rules, the starts of instances, which the checker may
+      * read as meaning that evaluation reaches their call rather than one of their blockers (see
+      * [[checkChainedAtRefutation]]). */
+    private[RuleChecker] val starts = new IncrementalSet[Encoded]
+
     val incrementals: Seq[IncrementalState] =
       Seq(built, introduced, refutable, steps, targets, plainDefs, stepChains, allChains,
-        blocks, rests, nextRest, pending)
+        blocks, rests, nextRest, pending, starts)
   }
 
   import ruleCheckerState._
@@ -236,6 +241,10 @@ trait RuleChecker { self: Templates =>
     * [[ChainCheck.failing]] fail on a fact that isn't chained; [[ChainCheck]] counts the others. */
   private def checkChained(rule: Rule, clauses: Clauses, all: Seq[Encoded]): Unit = if (shapeOf(trueT).isDefined) {
     val kind = rule.productPrefix
+    rule match {
+      case Rule.Unfold(_, blocker, _, _) => starts += blocker
+      case _ =>
+    }
     val (isFact, isStep) = rule match {
       case Rule.Enables(blocker, target) =>
         val derived = plainDefs.get(blocker).exists(v => conjunctsOf(v).contains(target))
@@ -380,13 +389,25 @@ trait RuleChecker { self: Templates =>
       stepChains.push()
       try {
         for ((target, blocker) <- joined) stepChains.add(mkImplies(blocker, target))
+        // what the steps of the targets mean (`OnlyChained`, see
+        // `proofs/lean/Inox/Rules/Coverage/EnablesChained.lean`): a target holds only where one of
+        // the blockers of its step does, but for a start of an instance, which may mean its call
+        for ((target, bs) <- joined.toSeq.groupMap(_._1)(_._2) if !starts(target)) {
+          stepChains.add(mkImplies(target, mkOr(bs.toSeq*)))
+        }
         for ((label, clause) <- facts) {
           val start = shapeOf(clause) match {
             case Some(Shape.Implies(premise, conclusion)) => Seq(premise -> true, conclusion -> false)
             case _ => Seq(clause -> false)
           }
           val chained = stepChains.clashes(start)
-          ChainCheck.recordAtRefutation(label, chained, clause.asInstanceOf[AnyRef], asString(clause))
+          // the later blockers of the starts of instances apart, which may mean their calls
+          val shown = shapeOf(clause) match {
+            case Some(Shape.Implies(_, target)) if label.startsWith("Enables") =>
+              label + (if (starts(target)) ", a start" else ", another target")
+            case _ => label
+          }
+          ChainCheck.recordAtRefutation(shown, chained, clause.asInstanceOf[AnyRef], asString(clause))
           if (!chained && ChainCheck.failing(label.takeWhile(_ != ' '))) {
             fail(s"The fact of a $label rule follows from no chain of the steps (Chained): " + asString(clause))
           }
