@@ -115,7 +115,7 @@ structure PartTys (P : Program) (G : Ty → Prop) : Prop where
 /-- Values related at a type at which the typed relation compares normal forms are so whatever the leaf relation. -/
 theorem trq_foI {Ws Ws' : Oracle → Prop} {l l' : Leaf} {T : Ty} {a b : Value} (hT : foI P T) (h : TRq Ws P l T a b) :
     TRq Ws' P l' T a b :=
-  .perm hT.1 hT.2 (tr_valTy h) (tr_valTy_r h) (tr_fo h hT.1)
+  .perm hT.1 hT.2 (tr_valTy h) (tr_valTy_r h) (tr_fo h hT.1 hT.2)
 
 section
 variable {l : Leaf} {L L' : LeafRel} {G : Ty → Prop} (hG : PartTys P G) (hs : ¬ L.syn) (hs' : ¬ L'.syn)
@@ -155,6 +155,7 @@ theorem trq_leaf : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value},
   | _, _, _, _, _, .refine h, e, hT => (Classical.em (foI P _)).elim (trq_foI · (.refine h)) fun hf =>
     .refine (trq_leaf h e (.inr (hG.refine (hT.resolve_left hf) hf)))
   | _, _, _, _, _, .perm hT hk ha hb h, _, _ => .perm hT hk ha hb h
+  | _, _, _, _, _, .permK hT hk ha hb h, _, _ => .permK hT hk ha hb h
 
 theorem trlq_leaf : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     l = some L → (∀ T ∈ Ts, foI P T ∨ G T) → TRLq Ws P (some L') Ts xs ys
@@ -216,6 +217,7 @@ theorem trq_flip : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value},
   | _, _, _, _, _, .setS hT hx hy h hm hok, e => .setS hT hy hx (treq_flip h e) (mem2_symm hm) hok.symm
   | _, _, _, _, _, .refine h, e => .refine (trq_flip h e)
   | _, _, _, _, _, .perm hT hk ha hb h, _ => .perm hT hk hb ha h.symm
+  | _, _, _, _, _, .permK hT hk ha hb h, _ => .permK hT hk hb ha h.symm
 
 theorem trlq_flip : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     l = some L → TRLq Ws P (some L') Ts ys xs
@@ -274,7 +276,7 @@ theorem trmx_relM {R : Ty → Value → Value → Prop} {K V : Ty} (hK : perFo P
     (h : ∀ a b, TRx O P X V a b → TcvB O P V a b → R V a b) : ∀ {xs ys : List MapEntry},
     TRMq (· = O) P (some (semLeaf O P X)) K V xs ys → ValsV O P V xs → ValsV O P V ys → RelM P R K V xs ys
   | _, _, .nil, _, _ => trivial
-  | _, _, .cons h1 hv t, vx, vy => ⟨⟨hK, tr_valTy h1, tr_valTy_r h1, tr_fo h1 (perFo_fo hK)⟩,
+  | _, _, .cons h1 hv t, vx, vy => ⟨⟨hK, tr_valTy h1, tr_valTy_r h1, tr_fo h1 (perFo_fo hK) (perFo_keys hK)⟩,
       h _ _ hv ⟨vx _ (.head _), vy _ (.head _)⟩,
       trmx_relM hK h t (fun e he => vx e (.tail _ he)) fun e he => vy e (.tail _ he)⟩
 
@@ -294,7 +296,7 @@ theorem trx_perF {A R : Ty → Value → Value → Prop} {G : Ty → Prop} (hG :
     (hce : ∀ T a b, G T → perTy P T = true → CE a b → TcvB O P T a b → R T a b) {T : Ty} {a b : Value}
     (hn : ∀ Ts U, T ≠ .FunctionType Ts U) (hT : perTy P T = true) (hGT : G T) (h : TRx O P X T a b) (hC : TcvB O P T a b) :
     PerF S A R T a b := by
-  have fo : foI P T → FoRelI P T a b := fun hf => ⟨hf, tcv_valTy hC.1, tcv_valTy hC.2, tr_fo h hf.1⟩
+  have fo : foI P T → FoRelI P T a b := fun hf => ⟨hf, tcv_valTy hC.1, tcv_valTy hC.2, tr_fo h hf.1 hf.2⟩
   cases T
   case FunctionType Ts U => exact absurd rfl (hn Ts U)
   case TupleType Ts =>
@@ -336,6 +338,7 @@ theorem trx_perF {A R : Ty → Value → Value → Prop} {G : Ty → Prop} (hG :
     cases h with
     | base h => simp [baseV] at h
     | perm hF hk => exact absurd ⟨hF, hk⟩ hf
+    | permK hF hk => exact absurd ⟨hF, perTy_keyTy hT hF hk⟩ hf
     | map h hd hok =>
       exact ⟨key _ _ hd ⟨tda, tdb⟩, ⟨⟨hok.1, hok.2.1⟩, hok.2.2, hok.2.2⟩, fun κ => .inl (relM_cls κ (trmx_relM hK key h vx vy))⟩
     | mapS _ _ _ h hd hok =>
@@ -357,7 +360,7 @@ theorem trx_perF {A R : Ty → Value → Value → Prop} {G : Ty → Prop} (hG :
   all_goals
     simp only [perTy] at hT
     simp only [PerF]
-    exact ⟨hT, tcv_valTy hC.1, tcv_valTy hC.2, tr_fo h (perFo_fo hT)⟩
+    exact ⟨hT, tcv_valTy hC.1, tcv_valTy hC.2, tr_fo h (perFo_fo hT) (perFo_keys hT)⟩
 
 /-! ## Closures of one lambda in related environments -/
 
@@ -490,6 +493,7 @@ theorem rec_app {n : Int} (ih : 0 < n → RecEval S GT G Q (n - 1)) {Ts : List T
   | base h => simp [baseV] at h
   | comp _ _ _ _ => exact (show False from ‹(semLeaf O P _).syn›).elim
   | perm hF => simp [foTy] at hF
+  | permK hF => simp [foTy] at hF
   | clo => exact ((‹SideC (some (semLeaf O P _)) _›.out _ rfl).1).elim
   | sem h _ _ =>
   rcases recRel_elim h with ⟨hg, h⟩ | ⟨σ, Γ, ps, b, tys, vs1, vs2, U', rfl, rfl, rfl, rfl, ⟨k, hl⟩, hU, hE, hV, h0, hag, ⟨b1, b2⟩, a1, a2⟩
@@ -632,6 +636,7 @@ theorem per_of_rec {T : Ty} {a b : Value} (hT : perTy P T = true) (hg : G false 
   | base h => simp [baseV] at h
   | comp _ _ _ _ => exact (show False from ‹(semLeaf O P _).syn›).elim
   | perm hF => simp [foTy] at hF
+  | permK hF => simp [foTy] at hF
   | clo => exact ((‹SideC (some (semLeaf O P _)) _›.out _ rfl).1).elim
   | sem h ha hb =>
   rcases recRel_elim h with ⟨-, h1⟩ | ⟨σ, Γ, ps, b, tys, vs1, vs2, U', rfl, rfl, rfl, rfl, ⟨k, hl⟩, hU', -⟩
