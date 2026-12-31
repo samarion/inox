@@ -361,7 +361,7 @@ def DiffHas (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f g : Value) : P
 /-- What `inputSolution_addVarsL` asks of a definition, in every solution of `R`: the types of the parameters
 have values, or the function values exist (`DiffDef.guard`), and where they do `f`
 and `g` are function values of its types, which differ where the program compares functions, or which may be
-equal if those of their parameters have values, and their type is of `extTy` or they have values everywhere
+equal if those of their parameters have values, and their type is of `extTo` or they have values everywhere
 (`DiffHas`): elsewhere, two function values that differ nowhere may have distinct codes. -/
 def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
   (∀ T ∈ d.Ts, inTy R.program T = true) ∧ extIn R.program d.U = true ∧ d.ws.length = d.Ts.length ∧
@@ -373,7 +373,7 @@ def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
     feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
     CVal O R.program (.FunctionType d.Ts d.U) fv ∧ CVal O R.program (.FunctionType d.Ts d.U) gv ∧
     (IsExt R.program ∧ O.ext_equal R.program fv gv = false ∨
-      (IsExt R.program ∧ extTy R.program (.FunctionType d.Ts d.U) = true ∨ fv = gv ∨
+      (IsExt R.program ∧ extTo R.program (.FunctionType d.Ts d.U) = true ∨ fv = gv ∨
           DiffHas O R.program d.Ts d.U fv gv) ∧
         ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true) ∧
     ((R.total || d.has) = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
@@ -442,7 +442,7 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
       · exact hd hE he
       · cases he : O.ext_equal R.program fv gv
         · exact hd hE he
-        · exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (extT_of_extTy hO hTW hR hTo) hfE hgE).1 he)⟩
+        · exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (extTo_of hO hTW hR hTo) hfE hgE).1 he)⟩
       · exact ⟨ys, hys, .inr (csame_refl hO hTW hfE)⟩
       · by_cases hs : CSame O R.program (.FunctionType d.Ts d.U) fv gv
         · exact ⟨ys, hys, .inr hs⟩

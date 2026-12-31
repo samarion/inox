@@ -145,11 +145,11 @@ def diffLikeCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   R.total || diffHasCheck R d || diffAlikeCheck R d
 
 /-- The definition `d` is of `diffTyCheck`, of function values that the input says differ, or
-of those of a type of `extTy`, where the program compares functions, or of one expression, or of `diffHasCheck`, or
+of those of a type of `extTo`, where the program compares functions, or of one expression, or of `diffHasCheck`, or
 any where the classes go by results (the semantics tells the values of the types of `inTy` then), whose parameters are of types that have values. -/
 def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   diffGuardCheck R d && diffTyCheck R d && (R.extEq && diffNeq R d ||
-    (R.extEq && extTy R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g ||
+    (R.extEq && extTo R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g ||
       if ByResults.on then true else diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
       d.Ts.all (hasValue R.ctors R.sorts)) && (!d.has || diffLikeCheck R d)
 
@@ -230,7 +230,7 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       obtain rfl := huniq hf hy
       cases he : O.ext_equal R.program fv gv
       · rfl
-      · rw [ext_symm hO hTW hEC hE (.fn (argsIn_of hO hTW (fun on => (hR on).told) hTs)
+      · rw [ext_symm hO hTW hEC hE (.into <| .fn (argsIn_of hO hTW (fun on => (hR on).told) hTs)
           (extIn_of hO hTW (fun on => (hR on).told) hU)) hfT hgT he] at hxy; cases hxy
   · have hyt := vals_of_inTy hO hTW (fun on => (hR on).told) hTs hys
     by_cases hon : ByResults.on = true ∧ ByResults.looseT (.FunctionType d.Ts d.U) = false
