@@ -240,6 +240,16 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   order itself, for steps that are apart in turn (as `intendedCheck_cut` has them): each constant of a blocker that is
   mentioned by no base clause is the constant of some step (`constsBefore_of_apart`), which can be neither the step
   itself (`Introduces`) nor one after it (`Apart`).
+  [`Coverage/SemMeant.lean`](../Inox/Rules/Coverage/SemMeant.lean) gets the rest for steps in order:
+  `semTargetsP` takes a target where its calls come after what they mention and its blockers reach them with the
+  targets before it as they are then, and what the targets after it add doesn't change what `enablesSemBP` reads of
+  the steps before it (`enablesSemBP_congr`), where no two steps have the same target (`sem_selected`). So
+  `enablesMeant_of_ordered` derives `EnablesMeant` from the order, the blockers being there and `ConstsBefore`'s
+  premise, and `enablesMeant_of_read` gets the first two from what the rule reader proves of its steps:
+  `Introduced.Read.blockers` (each `Enables` step has blockers, as `RuleAcc.enables` only adds a target with one) and
+  `Read.nodup` (the constants are numbered apart, so the targets are too, `targets_nodup`). What it still takes as
+  premises is that the steps are apart in turn, that each introduces its constant, and that each constant of a blocker
+  is mentioned by the base clauses of the model (`modelBase`) or is the constant of a step whose clauses mention it.
 
 The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
 the cut targets depends on what the cut leaves out, which Inox's rules decide.
