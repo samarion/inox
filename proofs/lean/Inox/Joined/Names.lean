@@ -3494,36 +3494,81 @@ def Link.clS (L : Link) (R : InputRead) (s : Id) : Bool :=
 
 mutual
 /-- The function values inside of the values that Inox gives the type `T` are of types of `f`, and the
-type arguments of the datatypes inside have no refinements. -/
-def innerOkB (f : Ty → Bool) : Ty → Bool
-  | .RefinementType _ T _ | .SetType T => innerOkB f T
-  | .TupleType Ts => innersOkB f Ts
-  | .SigmaType ps U => paramsOkB f ps && innerOkB f U
-  | .MapType K V => innerOkB f K && innerOkB f V
-  | .ADTType _ Us => Inox.Lowered.tysEqB (erase_all Us) Us
+type arguments of the datatypes inside have no refinements, or are ones of `d`. -/
+def innerOkB (f : Ty → Bool) (d : Id → List Ty → Bool) : Ty → Bool
+  | .RefinementType _ T _ | .SetType T => innerOkB f d T
+  | .TupleType Ts => innersOkB f d Ts
+  | .SigmaType ps U => paramsOkB f d ps && innerOkB f d U
+  | .MapType K V => innerOkB f d K && innerOkB f d V
+  | .ADTType s Us => Inox.Lowered.tysEqB (erase_all Us) Us || d s Us
   | .FunctionType As U => f (.FunctionType As U)
   | .PiType ps U => f (.PiType ps U)
   | _ => true
 /-- `innerOkB` of each type. -/
-def innersOkB (f : Ty → Bool) : List Ty → Bool
+def innersOkB (f : Ty → Bool) (d : Id → List Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => innerOkB f T && innersOkB f Ts
+  | T :: Ts => innerOkB f d T && innersOkB f d Ts
 /-- `innerOkB` of the types of parameters. -/
-def paramsOkB (f : Ty → Bool) : List Param → Bool
+def paramsOkB (f : Ty → Bool) (d : Id → List Ty → Bool) : List Param → Bool
   | [] => true
-  | .Param _ T :: ps => innerOkB f T && paramsOkB f ps
+  | .Param _ T :: ps => innerOkB f d T && paramsOkB f d ps
 end
 
+/-- The instances `S` of datatypes, at type arguments with refinements, have the datatype `s` at `Us`. -/
+def instIn (S : List (Id × List Ty)) (s : Id) (Us : List Ty) : Bool :=
+  S.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 Us
+
+/-- The types of the fields of the datatype `s` at the type arguments `Us`, as Inox instantiates them. -/
+def instFields (cs : List Constructor) (ss : List ADTSort) (s : Id) (Us : List Ty) : List Ty :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ tparams _ _) => cs.flatMap fun
+    | .Constructor _ s0 fs => if s0 == s then fs.map fun
+      | .Param _ T => Inox.TypeSubst.dsubst (fun x => (tparams.zip Us).lookup x) T else []
+  | _ => []
+
+/-- The instances `S` of datatypes at closed type arguments are closed under their fields, whose
+function values are of types of `f`. Where the function values of these terminate at their erasures, Inox types the function values inside
+of the values of these instances at their erasures, whatever refinements the type arguments have. -/
+def instsOk (f : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (S : List (Id × List Ty)) : Bool :=
+  S.all fun p => p.2.all (closedIn 100 []) && (instFields cs ss p.1 p.2).all (innerOkB f (instIn S))
+
+mutual
+/-- The datatypes at type arguments with refinements that are inside of the values of the type `T`,
+other than in function values and in the fields of datatypes. -/
+def refInsts : Ty → List (Id × List Ty)
+  | .RefinementType _ T _ | .SetType T => refInsts T
+  | .TupleType Ts => refInstsL Ts
+  | .SigmaType ps U => refInstsP ps ++ refInsts U
+  | .MapType K V => refInsts K ++ refInsts V
+  | .ADTType s Us => if Inox.Lowered.tysEqB (erase_all Us) Us then [] else [(s, Us)]
+  | _ => []
+/-- `refInsts` of each type. -/
+def refInstsL : List Ty → List (Id × List Ty)
+  | [] => []
+  | T :: Ts => refInsts T ++ refInstsL Ts
+/-- `refInsts` of the types of parameters. -/
+def refInstsP : List Param → List (Id × List Ty)
+  | [] => []
+  | .Param _ T :: ps => refInsts T ++ refInstsP ps
+end
+
+/-- The instances `S` of datatypes and those of `todo` with those of `refInsts` in their fields, up to
+`n` of them. -/
+def instsFrom (cs : List Constructor) (ss : List ADTSort) :
+    Nat → List (Id × List Ty) → List (Id × List Ty) → List (Id × List Ty)
+  | 0, S, _ | _, S, [] => S
+  | n + 1, S, (s, Us) :: todo =>
+    if instIn S s Us then instsFrom cs ss n S todo
+    else instsFrom cs ss n ((s, Us) :: S) (refInstsL (instFields cs ss s Us) ++ todo)
+
 /-- The function values inside of the values that Inox gives the type `T` are of types whose function
-values terminate at their erasures under total functions (`InputRead.fnOk`), and the type arguments of
-the datatypes inside have no refinements. -/
-abbrev InputRead.innerOk (R : InputRead) (T : Ty) : Bool := innerOkB R.fnOk T
-
-/-- `InputRead.innerOk` of each type. -/
-abbrev InputRead.innersOk (R : InputRead) (Ts : List Ty) : Bool := innersOkB R.fnOk Ts
-
-/-- `InputRead.innerOk` of the types of parameters. -/
-abbrev InputRead.paramsOk (R : InputRead) (ps : List Param) : Bool := paramsOkB R.fnOk ps
+values terminate at their erasures under total functions (`InputRead.fnOk`), those inside of the
+datatypes inside at type arguments with refinements included (`instsOk`). -/
+def InputRead.innerOk (R : InputRead) (T : Ty) : Bool :=
+  innerOkB R.fnOk (fun _ _ => false) T || match refInsts T with
+    | [] => false
+    | is => let S := instsFrom R.ctors R.sorts 100 [] is
+      instsOk R.fnOk R.ctors R.sorts S && innerOkB R.fnOk (instIn S) T
 
 /-- The types of the fields of the datatypes of `kf`, as Inox instantiates them, are of `innerOk`: Inox
 types the function values inside of the values of these datatypes at their erasures. -/

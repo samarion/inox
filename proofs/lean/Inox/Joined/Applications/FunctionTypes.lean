@@ -812,7 +812,7 @@ theorem innerTy_per {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
     rwa [he, erase_erase] at hv
   refine kA_hasH (partsH_innerAt (N := fun _ => False) hO hTW hk hkf) (kindsF_link hkf) (fun F g ps b e hg hv => ?_)
     (fun _ _ _ _ _ _ => trivial) (fun _ _ _ h => (hasColls_of_tcv h.1).collOf) _ x _
-    (Nat.lt_succ_self _) hx ⟨hc, .inl ⟨E, T', he, hi, ht⟩⟩ h1
+    (Nat.lt_succ_self _) hx ⟨hc, .inl ⟨E, T', he, innerOk_spec hi, ht⟩⟩ h1
   obtain ⟨hv1, hv2⟩ := hv
   obtain ⟨hg, -⟩ := Option.filter_eq_some_iff.mp hg
   obtain ⟨Ts, U, hT, he, -⟩ := fnTyGraph_cg hg
@@ -861,7 +861,7 @@ theorem innerTy_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   rcases hi with (hk | hi) | hi
   · exact fnK_has_val hf (fun _ _ _ _ _ h ht => codeTy_cgFn hO hTW hk h (by rwa [erase_erase]))
       (fun _ _ _ _ _ _ => trivial) (fun _ _ _ ht => (hasColls_of_tcv ht).collOf) (ofTy_of_tcv hc.1) hc
-  · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc (.inl ⟨E, T', he, hi, ht⟩)
+  · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc (.inl ⟨E, T', he, innerOk_spec hi, ht⟩)
   · exact fnK_code hO hTW hf (ofTy_of_tcv hc.1) hc
       (.inr fun g hg hcl => (hi g hg).resolve_left (by simp [hcl]))
 
