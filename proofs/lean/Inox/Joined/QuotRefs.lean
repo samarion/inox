@@ -92,7 +92,7 @@ theorem vk_adt_fields {k : LK} {c c' : Id} {tps tps' : List Ty} {vs vs' : List V
     cases vk_any.mp h with
     | adt hc hs => exact ⟨_, hc, anyRs_getElem hs⟩
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | @kind k _ _ hk r =>
+    | @kind k _ _ hk _ r =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       case data => exact vk_data_fields r
       all_goals simp [VK] at r
@@ -110,7 +110,7 @@ theorem vk_tuple_fields {k : LK} {vs vs' : List Value}
     cases vk_any.mp h with
     | tuple hs => exact anyRs_getElem hs
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | @kind k _ _ hk r =>
+    | @kind k _ _ hk _ r =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       case data => cases vk_data.mp r
       all_goals simp [VK] at r

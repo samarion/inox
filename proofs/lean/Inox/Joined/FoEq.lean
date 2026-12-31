@@ -877,7 +877,7 @@ theorem canonK_head (l : List MapEntry) (d : Value) :
   | cons e l => cases e; rfl
 
 /-- The keys of the type of a map over Booleans or bit-vectors. -/
-theorem tagKeys_prim {A : Ty} {τ : Value} (h : τ ∈ tagKeys A) : canonK τ = τ ∧ canonD τ = τ ∧
+theorem tagKeys_canon {A : Ty} {τ : Value} (h : τ ∈ tagKeys A) : canonK τ = τ ∧ canonD τ = τ ∧
     noFin τ = true := by
   cases A <;> simp only [tagKeys, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
     List.mem_range] at h
@@ -943,7 +943,7 @@ theorem canonK_map_iff_fin {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value
       ∀ τ ∈ tagKeys (erase k), canonK (lookupK (eqKey τ) xs d) = canonK (lookupK (eqKey τ) ys e) := by
   rw [canonK_map_fin hk he]
   refine forall_congr' fun τ => imp_congr_right fun hτ => ?_
-  have h := tagKeys_prim hτ
+  have h := tagKeys_canon hτ
   have e1 := lookupC_canonKE h.2.2 d hx
   have e2 := lookupC_canonKE h.2.2 e hy
   rw [h.1] at e1 e2

@@ -526,14 +526,14 @@ theorem nestTy_ctor (hV : FnVals O P ok val) {A : Ty} {n : Nat} {s c : Id} {tps 
     Nat.lt_of_le_of_lt hl (canonD_adt_lt (by simp))⟩
 
 /-- A first-order type where each value has a larger one has infinitely many classes. -/
-theorem InfT.grow {T : Ty} (hT : FoTy P T) (hs : ∀ {v}, TCV O P T v → SelfT O P T v) {v : Value}
+theorem InfT.grow {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) (hs : ∀ {v}, TCV O P T v → SelfT O P T v) {v : Value}
     (hv : TCV O P T v) (h : ∀ v, TCV O P T v → ∃ w, TCV O P T w ∧ sizeOf (canonD v) < sizeOf (canonD w)) :
     InfT O P T := by
   choose f hf hl using h
   let g : Nat → { v // TCV O P T v } := fun n => n.rec ⟨v, hv⟩ fun _ v => ⟨f v.1 v.2, hf v.1 v.2⟩
   have hm : StrictMono fun n => sizeOf (canonD (g n).1) :=
     strictMono_nat_of_lt_succ fun n => hl (g n).1 (g n).2
-  exact .fo hT (g := fun n => (g n).1) (fun n => hs (g n).2) fun m n h => hm.injective (by simp only [h])
+  exact .fo hT hTk (g := fun n => (g n).1) (fun n => hs (g n).2) fun m n h => hm.injective (by simp only [h])
 
 /-- What `nestTy` finds: a value of the type `T` for each value of the type `A`, whose normal form is not
 smaller. -/
@@ -704,7 +704,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
               cases e1; cases e2
               exact hc rfl
           obtain ⟨v, hs⟩ := hV.value hk hs
-          exact .grow hF (hV.fo hk hF hFk) hs.tcv
+          exact .grow hF (FoKeysB.keys hFk) (hV.fo hk hF hFk) hs.tcv
             (nestTy_ctor hV hk hF hFk hq hFs ⟨hv, h⟩ (nestTy_sound hO hV n))
         · cases h
       case FunctionType Ts U =>

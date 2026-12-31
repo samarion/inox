@@ -202,7 +202,7 @@ theorem mem_tagKeys_valTy {cs : List Constructor} {ss : List ADTSort} : ∀ {K :
 theorem tagKeys_card {A : Ty} (h : finTag A = true) :
     ((tagKeys A).map eqKey).toFinset.card = keyCard A ∧ KeyCount.finKey A = true := by
   have hinj : ∀ a ∈ tagKeys A, ∀ b ∈ tagKeys A, eqKey a = eqKey b → a = b := fun a ha b hb he => by
-    have := eqKey_eq_iff.mp he; rwa [(tagKeys_prim ha).2.1, (tagKeys_prim hb).2.1] at this
+    have := eqKey_eq_iff.mp he; rwa [(tagKeys_canon ha).2.1, (tagKeys_canon hb).2.1] at this
   have hnd : ((tagKeys A).map eqKey).Nodup := by
     refine List.Nodup.map_on hinj ?_
     cases A <;> simp [finTag] at h

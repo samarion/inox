@@ -51,6 +51,26 @@ import all Logos.Sexp
 
 @[expose] public section
 
+namespace Inox.Lowered
+open Inox.Semantics
+
+mutual
+/-- No map of the kind has keys of Booleans or bit-vectors (`finTag`), at any depth of its sets,
+maps and tuples. -/
+def LK.noFinKeys : LK → Bool
+  | .mmap A _ k w => !(A.any fun T => finTag (erase T)) && k.noFinKeys && w.noFinKeys
+  | .mset _ e => e.noFinKeys
+  | .tuple ks | .tupd _ ks => LK.noFinKeyss ks
+  | _ => true
+/-- `LK.noFinKeys` of each kind. -/
+def LK.noFinKeyss : List LK → Bool
+  | [] => true
+  | k :: ks => k.noFinKeys && LK.noFinKeyss ks
+end
+
+
+end Inox.Lowered
+
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
@@ -768,20 +788,6 @@ def keysFo (E P : Id → Bool) : LK → Bool
 def keysFos (E P : Id → Bool) : List LK → Bool
   | [] => true
   | k :: ks => keysFo E P k && keysFos E P ks
-end
-
-mutual
-/-- No map of the kind has keys of Booleans or bit-vectors (`finTag`), at any depth of its sets,
-maps and tuples. -/
-def LK.noFinKeys : LK → Bool
-  | .mmap A _ k w => !(A.any fun T => finTag (erase T)) && k.noFinKeys && w.noFinKeys
-  | .mset _ e => e.noFinKeys
-  | .tuple ks | .tupd _ ks => LK.noFinKeyss ks
-  | _ => true
-/-- `LK.noFinKeys` of each kind. -/
-def LK.noFinKeyss : List LK → Bool
-  | [] => true
-  | k :: ks => k.noFinKeys && LK.noFinKeyss ks
 end
 
 mutual

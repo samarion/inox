@@ -244,9 +244,9 @@ theorem keyTy_of_lowParts {G : Ty → Prop} (hG : LowParts O P cd Kc τ τs M G)
   | MapType A B =>
     simp only [erase, KeyStepK, KeyStep] at hs ⊢
     have hf := hG.fin hW
-    rw [erase_erase, hf, Bool.or_false] at hs
-    obtain ⟨hA, hB⟩ := hG.map hW
-    exact ⟨hs.1, .inl hs.2.1, .inr ⟨hs.2.2, B, hB.1, rfl⟩⟩
+    rw [erase_erase, hf] at hs
+    obtain ⟨-, hB⟩ := hG.map hW
+    exact ⟨hs.1.resolve_right Bool.false_ne_true, .inl hs.2.1, .inr ⟨hs.2.2, B, hB.1, rfl⟩⟩
   | ADTType s tps =>
     simp only [erase, KeyStepK, KeyStep] at hs ⊢
     intro c Fs hF F hFm

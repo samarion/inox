@@ -267,10 +267,6 @@ theorem freeTrue_inBs (Γs : List (Id × Ty)) :
   simp only [wkeys_inBs, truth_inBs]
   rfl
 
-theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
-    droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
-  funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_inBs, freeTrue_inBs]
-
 theorem tabSort_inBs : (L.withInBs bs).tabSort R r = L.tabSort R r := rfl
 
 theorem tabRight_inBs : (L.withInBs bs).tabRight R r = L.tabRight R r := rfl

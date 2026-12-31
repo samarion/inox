@@ -241,7 +241,7 @@ theorem vk_any_shape {K : CMap} {C : Codes} {CT : DCodes} {u w : Value} {B : Ty}
   | tuple _ => cases B <;> simp_all [shapeOf]
   | code _ _ => cases B <;> simp_all [shapeOf]
   | prop _ _ _ _ => cases B <;> simp_all [shapeOf]
-  | kind hk r => exact key _ hk r
+  | kind hk _ r => exact key _ hk r
 
 section True
 variable {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Ps Q : Program} {M : List (Id × List Ty × Id)}

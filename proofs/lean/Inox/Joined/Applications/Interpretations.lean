@@ -413,7 +413,11 @@ theorem guardOkN_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 
 theorem lowerQuant_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (M : List (Id × List Ty × Id)) :
-    lowerQuant { R with interps := is } r L M = lowerQuant R r L M := rfl
+    lowerQuant { R with interps := is } r L M = lowerQuant R r L M := by
+  funext e q'
+  unfold lowerQuant lowerConsW
+  simp only [lowerConsWBy_interps, guardElem_interps]
+  rfl
 
 theorem truth_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (y : Id) : L.truth { R with interps := is } r y = L.truth R r y := rfl
