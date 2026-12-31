@@ -3758,6 +3758,13 @@ def Link.toldArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Bool :=
   L.kdom s Us && L.kdOk R && toldB R.program (erase (.ADTType s Us)) &&
     L.kd.all fun q => eqCovB R.program (erase (.ADTType q.1 q.2))
 
+/-- A map over Booleans or bit-vectors (`finTag`) that an argument of a function value may be: its
+keys and values are of `Link.argP`, its values are first-order types without maps over finite keys
+(`InputRead.fo`), and the map is first-order. Such a map is lowered to a table (`tabAt`). -/
+def Link.argT (L : Link) (R : InputRead) (A B : Ty) : Bool :=
+  finTag (erase A) && L.argP R A && L.argP R B && R.fo B &&
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase (.MapType A B))
+
 mutual
 /-- A type of values that an argument of a function value may be, with function values inside, whose
 kind (`argK`) carries the typing of its values: a type of `argL`, a type of function values that
@@ -3773,7 +3780,7 @@ def Link.argN (L : Link) (R : InputRead) : Ty → Bool
       L.argN R E && L.classOk R (argK L.τ (L.ds R) (L.cg R) E) (erase E)
   | .MapType A B => L.argP R (.MapType A B) || (ekOf L.τ (L.ds R) (.MapType A B)).isNone &&
       L.argP R A && (keyTy (erase A) && countless (erase A)) && L.argN R B &&
-        L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B)
+        L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B) || L.argT R A B
   | .ADTType s Us => L.argP R (.ADTType s Us) ||
       (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
         L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) || L.toldArg R s Us
@@ -3788,20 +3795,20 @@ mutual
 /-- What `argN` asks, over what it reads of the link and of the input: `P` for `argP`, `F` for the types of
 `cg`, `K` for the types that `ekOf` gives no kind, `C` for `classOk` at the kind of the type, and `D` for the
 datatypes. Two links that give the same functions have the same `argN` by definition. -/
-def argG (P F K C : Ty → Bool) (D : Id → List Ty → Bool) : Ty → Bool
+def argG (P F K C : Ty → Bool) (D : Id → List Ty → Bool) (M : Ty → Ty → Bool) : Ty → Bool
   | .FunctionType As B => F (.FunctionType As B)
   | .PiType ps B => F (.PiType ps B)
-  | .RefinementType _ T _ => argG P F K C D T
-  | .TupleType Ts => argGs P F K C D Ts
-  | .SetType E => P (.SetType E) || K (.SetType E) && argG P F K C D E && C E
+  | .RefinementType _ T _ => argG P F K C D M T
+  | .TupleType Ts => argGs P F K C D M Ts
+  | .SetType E => P (.SetType E) || K (.SetType E) && argG P F K C D M E && C E
   | .MapType A B => P (.MapType A B) || K (.MapType A B) &&
-      P A && (keyTy (erase A) && countless (erase A)) && argG P F K C D B && C B
+      P A && (keyTy (erase A) && countless (erase A)) && argG P F K C D M B && C B || M A B
   | .ADTType s Us => P (.ADTType s Us) || D s Us
   | T => P T
 /-- `argG` of each type. -/
-def argGs (P F K C : Ty → Bool) (D : Id → List Ty → Bool) : List Ty → Bool
+def argGs (P F K C : Ty → Bool) (D : Id → List Ty → Bool) (M : Ty → Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => argG P F K C D T && argGs P F K C D Ts
+  | T :: Ts => argG P F K C D M T && argGs P F K C D M Ts
 end
 
 /-- `argN` as an instance of `argG`. -/
@@ -3810,7 +3817,7 @@ def Link.argR (L : Link) (R : InputRead) (T : Ty) : Bool :=
     (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
     (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
       L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
-        L.toldArg R s Us) T
+        L.toldArg R s Us) (L.argT R) T
 
 mutual
 theorem argR_eq (L : Link) (R : InputRead) : ∀ T : Ty, L.argR R T = L.argN R T
@@ -3832,7 +3839,7 @@ theorem argRs_eq (L : Link) (R : InputRead) : ∀ Ts : List Ty,
       (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
       (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
         L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
-          L.toldArg R s Us) Ts = L.argNs R Ts
+          L.toldArg R s Us) (L.argT R) Ts = L.argNs R Ts
   | [] => by simp only [argGs, Link.argNs]
   | T :: Ts => by
     have h := argR_eq L R T; unfold Link.argR at h
@@ -5303,7 +5310,7 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       (((freeSigs r).any fun s => s.name == g &&
         L.resTo R r g U s.ret &&
         (match s.params.map Prod.snd with
-          | .IntegerType :: Ts' => Ts'.all (qArgF (dataOf r) SD)
+          | .IntegerType :: Ts' => qArgsT (dataOf r) SD Ts Ts'
           | _ => false)) ||
         (freeSigs r).all (·.name != g) && ((L.resCode g).isNone &&
           resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U ||
@@ -5327,7 +5334,7 @@ def appCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : 
       ((O.free.any fun s => s.name == g &&
         L.resToO O R g U s.ret &&
         (match s.params.map Prod.snd with
-          | .IntegerType :: Ts' => Ts'.all (qArgF O.data SD)
+          | .IntegerType :: Ts' => qArgsT O.data SD Ts Ts'
           | _ => false)) ||
         O.free.all (·.name != g) && ((L.resCode g).isNone &&
           resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U U ||

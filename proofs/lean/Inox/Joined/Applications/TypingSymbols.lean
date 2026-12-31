@@ -325,7 +325,7 @@ theorem mapConsts_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D :
 of arguments of the types of the parameters (`ArgT`), up to the order of sets and maps. -/
 def ArgsTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) : Prop :=
   ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) → ∃ gg, G g = some gg ∧
-    ∀ j ys q, gg (.IntV j :: ys) = .Ok q → ∃ xs xs'', canonDs xs'' = canonDs ys ∧
+    ∀ j ys q, gg (.IntV j :: ys) = .Ok q → ∃ xs xs'', canonAs Ts xs'' = canonAs Ts ys ∧
       VKs (L.sig R).cmap C (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs xs'' CT ∧
       List.Forall₂ (ArgT O R (L.argTyped R)) xs Ts
 

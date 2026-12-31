@@ -1286,7 +1286,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
       obtain ⟨-, -, hres, hSD, ⟨Ts', hps, hTs'⟩, -⟩ :=
         waFree_spec (hfw _ (List.of_mem_zip hp).1 rfl).2 rfl
       exact appGraph_ty hD (foData_of_source hsrc) hT hSD hps
-        hTs' hdm hrm hrmF (resTo_ty hres)
+        (qArgsT_of_qArgF hTs') hdm hrm hrmF (resTo_ty hres)
     rotate_right
     · exact absurd rfl ((gtCheck_names (hgtc _ (Inox.Lowered.mem_of_lookup hgl))).2.2 _
         (List.of_mem_zip hp).1)
@@ -1313,7 +1313,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
       have hps : p.1 = s :=
         eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hs hsn.symm
       rw [hps] at hgT ⊢
-      exact appGraph_ty hD (foData_of_source hsrc) hgT hSD hsp hTs' hdm hrm hrmF (resTo_ty hsr)
+      exact appGraph_ty hD (foData_of_source hsrc) hgT hSD hsp (qArgsT_of_qArgF hTs') hdm hrm hrmF (resTo_ty hsr)
   by_cases hu : L.υ.any (·.2 == p.1.name) = true
   · -- a function of no parameters that gives the code of an interpretation
     right

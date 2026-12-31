@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamGuards
+public import Inox.Joined.TabArgs
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -530,8 +531,13 @@ theorem coded_of_argN
     exact coded_of_classOk hLt (by simp only [Link.classOk, ck, Bool.or_eq_true]; exact .inl hk) ht tx h1
   | .MapType A B, hT, x, a, tx, h1, ht => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at hT
-    rcases hT with hT | ⟨⟨⟨⟨he, ha⟩, hkt⟩, -⟩, hk⟩
+    rcases hT with (hT | ⟨⟨⟨⟨he, ha⟩, hkt⟩, -⟩, hk⟩) | hT
     · exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1 ht
+    swap
+    · -- a table is no kind of `LK.tabFree`
+      obtain ⟨hf, hA, -⟩ := argT_spec hT
+      have hb := tabAtB_valK (I := L.ins R) (fo := R.fo) (τ := L.τ) (ds := L.ds R) hf hA
+      simp [argK, ekOf_map_fin hf, argL_argK hA, LK.tabFree, hb] at ht
     simp only [argK, he, Option.getD_none] at h1 ht
     simp only [erase] at tx ⊢
     refine coded_of_classOk hLt ?_ ht tx h1

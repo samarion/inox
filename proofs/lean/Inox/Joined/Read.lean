@@ -1645,6 +1645,35 @@ theorem qArgF_spec {D : List Data} {S : List Id} {T : Ty} (h : qArgF D S T = tru
     qArg S T = true ∧ finFreeD D T = true := by
   simpa only [qArgF, Bool.and_eq_true] using h
 
+/-- The type of the keys of the tables that the values of the type `T` are lowered to: the erased
+type of the keys of a map over Booleans or bit-vectors (`finTag`), under refinements. -/
+def tabKeyOf : Ty → Option Ty
+  | .MapType A _ => if finTag (erase A) then some (erase A) else none
+  | .RefinementType _ T _ => tabKeyOf T
+  | _ => none
+
+/-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
+ones. -/
+def lowKeyTy : Ty → Ty
+  | .BVType _ w => .BVType false w
+  | T => T
+
+/-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
+there is one: of `qArg`, and either without maps over Booleans or bit-vectors (`qArgF`) or, where
+`T` is a type of maps that are lowered to tables (`tabKeyOf`), a map over the type of the lowered
+keys of these tables whose values hold no such maps. -/
+def qArgT (D : List Data) (S : List Id) (T : Option Ty) (T' : Ty) : Bool :=
+  qArg S T' && (finFreeD D T' || match T', T.bind tabKeyOf with
+    | .MapType K V, some A => Inox.Lowered.tyEq 100 K (lowKeyTy A) && finTag K && finFreeD D V
+    | _, _ => false)
+
+/-- `qArgT` of each type `Ts'` of parameters of a dispatcher, for the types `Ts` of arguments of the
+input at their positions. -/
+def qArgsT (D : List Data) (S : List Id) : List Ty → List Ty → Bool
+  | _, [] => true
+  | [], T' :: Ts' => qArgT D S none T' && qArgsT D S [] Ts'
+  | T :: Ts, T' :: Ts' => qArgT D S (some T) T' && qArgsT D S Ts Ts'
+
 theorem plainQFields_iff {S : List Id} :
     ∀ {Ts : List Ty}, plainQFields S Ts = true ↔ ∀ T ∈ Ts, plainQField S T = true
   | [] => by simp [plainQFields]
