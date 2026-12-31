@@ -459,9 +459,11 @@ def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
 the variables of the input that only lambdas mention (`ownConsts`), if it has some: of the input extended by
 the lambdas that the solver makes. `own0` names constants of the query for variables of the input that the
 certificate names none for, and the variables of `lets` have the values of their expressions. The input is
-extended by the lambdas of `made` too, each with its constant, before those that the solver makes. -/
+extended by the lambdas of `made` too, each with its constant, before those that the solver makes. `first` is
+the link of the input itself, where another arm needs it too: that of the extended one where nothing extends it. -/
 def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
-    (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := []) : Option String :=
+    (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := [])
+    (first : Option (Thunk Link) := none) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   -- the input extended by the lambdas that the solver makes, which the query names: first those that
@@ -475,7 +477,9 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
       (own0 ++ own ++ us.map fun (w, _) => (w, w))
-  let L0 := choose r []
+  let L0 := match first with
+    | some L => if us.isEmpty && lams.isEmpty then L.get else choose r []
+    | none => choose r []
   linkedAt n r R L0 tys late lets <|> match ownConsts R r L0 named with
     | [] => none
     | own =>
@@ -483,11 +487,11 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
       linkedAt n r R (choose r (ownNames own)) tys late lets
 
 /-- The arm of the input `R` where variables name the lambdas of its constraints that capture
-variables which the query leaves out (`chooseNamed`), if it has some: the certificate says nothing
+variables which the query leaves out (`chooseNamed`, by the link `L`), if it has some: the certificate says nothing
 of these lambdas (`no_solution_nameLams`). -/
-def namedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def namedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (L : Link) :
     Option String :=
-  match chooseNamed R (Link.choose certificate checked R r) with
+  match chooseNamed R L with
   | [] => none
   | ds => if namedsCheck R ds then linkedWhy R.vars.length certificate checked r (R.nameLams ds) else none
 
@@ -513,11 +517,13 @@ def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     else none
 
 /-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
-lets, and then each with its lambdas named by variables. -/
+lets, and then each with its lambdas named by variables. The first and the last read the link of the input, which
+is computed once. -/
 def armsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (Rs : List InputRead) :
     Option String :=
-  (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|>
-    Rs.findSome? (letsWhy certificate checked r) <|> Rs.findSome? (namedWhy certificate checked r)
+  let Ls := Rs.map fun R => (R, Thunk.mk fun _ => Link.choose certificate checked R r)
+  (Ls.findSome? fun (R, L) => linkedWhy R.vars.length certificate checked r R (first := some L)) <|>
+    Rs.findSome? (letsWhy certificate checked r) <|> Ls.findSome? fun (R, L) => namedWhy certificate checked r R L.get
 
 /-- Whether `t` says of terms that they are themselves, up to nested conjunctions and disjunctions (`flatOps`): an equality
 of a term, or a conjunction of such, as of the fields of a value. -/
