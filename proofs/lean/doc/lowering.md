@@ -552,7 +552,8 @@ from a construction of a quotient. The certificates of these are refused too:
 - those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,
-- those that apply function values under partial functions in the bodies of quantifiers that they assume,
+- those that apply function values under partial functions in the bodies of quantifiers that they assume, where
+  the clauses of an instance don't give these applications values,
 - those that apply function values to datatypes that hold values of a type parameter of the input,
 - those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
   maps of them,
