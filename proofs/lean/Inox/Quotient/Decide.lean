@@ -161,7 +161,7 @@ structure Decls.Fns (O : Oracle) (Rep : Id → List Ty → Value → Prop) (F : 
   res : ∀ {Ts U f vs vs' n v}, dc.fn Ts U f → RL (dc.rules P O) O P Rep (SameTys O) Ts vs vs' →
     fapply noGraph O P n f vs = .Ok v → ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧
       R (dc.rules P O) O P Rep (SameTys O) U v w
-  cls : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
+  cls : (dc.rules P O).Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
   /-- The function values that are answered are closures, and where there are any the check takes applications. -/
   clo : (∃ v, F v) → dc.opq = false ∧ ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e
   /-- The interpretations of the uninterpreted functions of `uint` are of `fn`. -/
@@ -423,7 +423,7 @@ theorem checked_prog_classes {P0 : Program} {F : Value → Prop} {Rep : Id → L
     (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F)
-    (hR : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
     (hQ : HasQuotients P) : Checked (dc.rules P O) O P Rep (SameTys O) dc.A F := by
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, c3⟩, c3'⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, -⟩, -⟩ := hc
@@ -533,8 +533,8 @@ theorem assumption_of_check_fns_at {P0 : Program} {F I : Value → Prop} {Rep : 
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
-    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hA : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
     (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I (ch := ch) := by
   have hck := checked_prog_classes hc hO hT hL hS hD hF hA
@@ -598,8 +598,8 @@ theorem assumption_of_check_fns {P0 : Program} {F I : Value → Prop} {Rep : Id 
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F) (hN : ¬ HasQuotients P → F = fun _ => False)
-    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I) :
+    (hA : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I :=
   assumption_of_check_fns_at hc hO hT hL hS hE hD hF hN hA hR fun hq => by
     rw [leastX_eq_least hO hL]; exact choice_least hO hL
@@ -612,7 +612,7 @@ theorem assumption_of_check_classes {P0 : Program} {Rep : Id → List Ty → Val
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
-    (hD : dc.Laws P O Rep) (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep
+    (hD : dc.Laws P O Rep) (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep
       (SameTys O)) (hn : dc.fn = fun _ _ _ => False := by rfl)
     (hu : dc.uint = fun _ _ => none := by rfl) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs :=

@@ -298,7 +298,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
           rw [append_env_nil, List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ e4'
           exact (r_sh.1 hrw).1
-        · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+        · have code := classGraph_code (A := A) hch hc.2 (h.fnClass hc)
           obtain ⟨bu, hbu, eu⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _ hs).1
             bs hbs
           obtain ⟨vu, hvu, hsv⟩ := (eu n0 _).1 _ e4'
@@ -307,7 +307,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
           rw [hbu] at h4; cases h4
           rw [append_env_nil, List.append_nil] at he
           obtain ⟨w, -, hrw⟩ := (fundamental hO hL h.ok cc n0 hj_a (h.refl _) he).1 _ hvu
-          exact (good_class hc.code.oracle hc.rep hsv).2 (r_sh.1 hrw).1
+          exact (good_class hc.2.code.oracle hc.2.rep hsv).2 (r_sh.1 hrw).1
       have ha := alike_chosen hch e3 hgood_a
       obtain ⟨c', d', x', y, e11, e12, e13, e14, r⟩ := r_rep_of hO e3
         (.sh ha : R D O P Rep Te _ _ _)
@@ -344,7 +344,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
     intro xs ys b b' h1 h2 h3 n v hn
     rcases hu with rfl | hc
     · exact go h1 h2 h3 n v hn
-    · have code := classGraph_code (A := A) hch hc (h.fnClass hc)
+    · have code := classGraph_code (A := A) hch hc.2 (h.fnClass hc)
       obtain ⟨b1, h4, e1⟩ := (bindSame_class code (bind_types tparams B.targs B.tenv) _
         (sames_append xs hs)).1 b h2
       obtain ⟨v1, hv1, s1⟩ := (e1 _ _).1 v hn
@@ -438,8 +438,8 @@ theorem built_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
     (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F)
-    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
-    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hA : dc.qfn = true → ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E ((dc.rules P O).Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
     (hQ : HasQuotients P) :
     BuiltChosen O P Rep (least O P (fieldShapes P) Rep) dc.A Bs F I := by
   have hck := checked_prog_classes hc hO hT hL hS hD hF hA hQ

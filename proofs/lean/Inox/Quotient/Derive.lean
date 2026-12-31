@@ -303,7 +303,7 @@ structure Checked (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty �
       ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧ R D O P Rep Te U v w
   /-- The function values are answered as their class, where equivalent code has equivalent
   results. -/
-  fnClass : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
+  fnClass : D.Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
   /-- Where a function value is answered, only closures are related to themselves whatever their code. -/
   fnClo : (∃ v, F v) → ¬ D.Opaque ∧ ∀ {Ts U f}, D.Fn Ts U f → ∃ ps b e, f = .ClosureV ps b e
 
@@ -685,7 +685,7 @@ theorem select_classGraph_plain {sel c : Id} (hq : sort_equality P c = none) (tp
 include hL in
 /-- The program relates with itself. -/
 theorem calls_self : Calls D O P Rep Te noGraph noGraph where
-  code h := ⟨h.code, h.code⟩
+  code h := ⟨h.2.code, h.2.code⟩
   law := h.law hO
   body _ := .inr ⟨rfl, rfl⟩
   ctor hc hr hv := h.ctor hc hr (inv_self hv)
@@ -801,7 +801,7 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
     obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf hE ht hr hv
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
-  refine ⟨fun hc => ⟨hc.code, classGraph_code hch hc (h.fnClass hc)⟩, fun f => ?_, fun f => ?_,
+  refine ⟨fun hc => ⟨hc.2.code, classGraph_code hch hc.2 (h.fnClass hc)⟩, fun f => ?_, fun f => ?_,
     (calls_self hO hL h).ctor, fun _ hv => inv_self hv,
     fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_,
     ⟨.of_unfolds P, unints_classGraph O P ch A F⟩,
@@ -890,7 +890,7 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
       hE.elim (fun h' => ((h.inst hA hf).1 h').imp id .inl)
         fun h' => ((h.inst hA hf).2 h').imp id .inr
     exact calls_ok hO hL h.ok (calls_self hO hL h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
-  refine ⟨fun hc => ⟨classGraph_code hch hc (h.fnClass hc), hc.code⟩, fun f => ?_, fun f => ?_, ?_, ?_,
+  refine ⟨fun hc => ⟨classGraph_code hch hc.2 (h.fnClass hc), hc.2.code⟩, fun f => ?_, fun f => ?_, ?_, ?_,
     fun _ hv => build_self hO hv, ?_, ?_, ⟨unints_classGraph O P ch A F, .of_unfolds P⟩,
     clo_class hO hL h hch (.inr rfl) (.inl rfl), ?_, ?_,
     fun h => ⟨sel_classGraph_none h, rfl⟩,
@@ -1002,9 +1002,9 @@ theorem readsChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {vars 
     exact ((fundamental hO hL h.ok (calls_chosen hO hL h hch) n hj (h.refl []) he).2 hT b hb).at
   rcases hu with rfl | hc
   · exact key hbs hb
-  · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.code [] _ hs).1 bs hbs
+  · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.2.code [] _ hs).1 bs hbs
     obtain ⟨m, hm⟩ := key hbu ((e1 n q).2 b hb)
-    obtain ⟨bs2, h2, e2⟩ := (bindSame_class (classGraph_code hch hc (h.fnClass hc)) [] _ hs).2 bu hbu
+    obtain ⟨bs2, h2, e2⟩ := (bindSame_class (classGraph_code hch hc.2 (h.fnClass hc)) [] _ hs).2 bu hbu
     rw [hbs] at h2; cases h2
     exact ⟨m, (e2 m q).2 b hm⟩
 
@@ -1062,11 +1062,11 @@ theorem bodiesChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} (hT :
     · simp only [hf, hbs] at hn
       rcases hu with rfl | hc
       · exact go hbs _ v hn
-      · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.code (bind_types tparams θ []) _ hs).1 bs hbs
+      · obtain ⟨bu, hbu, e1⟩ := (bindSame_class hc.2.code (bind_types tparams θ []) _ hs).1 bs hbs
         obtain ⟨v1, hv1, s1⟩ := (e1 _ _).1 v hn
         obtain ⟨m, w1, hw1, hw⟩ := go hbu _ v1 hv1
         obtain ⟨bs2, h2, e2⟩ :=
-          (bindSame_class (classGraph_code hch hc (h.fnClass hc)) (bind_types tparams θ []) _ hs).2 bu hbu
+          (bindSame_class (classGraph_code hch hc.2 (h.fnClass hc)) (bind_types tparams θ []) _ hs).2 bu hbu
         rw [hbs] at h2; cases h2
         obtain ⟨w, hw2, s2⟩ := (e2 _ _).1 w1 hw1
         exact ⟨m, w, hw2, .code s1 hw s2⟩
@@ -1076,10 +1076,10 @@ theorem bodiesChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} (hT :
       rcases hu with rfl | hc
       · exact back hbs m w hm
       · obtain ⟨bu, hbu, e1⟩ :=
-          (bindSame_class (classGraph_code hch hc (h.fnClass hc)) (bind_types tparams θ []) _ hs).1 bs hbs
+          (bindSame_class (classGraph_code hch hc.2 (h.fnClass hc)) (bind_types tparams θ []) _ hs).1 bs hbs
         obtain ⟨w1, hw1, -⟩ := (e1 _ _).1 w hm
         obtain ⟨N, v1, hv1⟩ := back hbu m w1 hw1
-        obtain ⟨bs2, h2, e2⟩ := (bindSame_class hc.code (bind_types tparams θ []) _ hs).2 bu hbu
+        obtain ⟨bs2, h2, e2⟩ := (bindSame_class hc.2.code (bind_types tparams θ []) _ hs).2 bu hbu
         rw [hbs] at h2; cases h2
         obtain ⟨v, hv, -⟩ := (e2 _ _).1 v1 hv1
         exact ⟨N, v, hv⟩

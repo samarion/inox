@@ -45,10 +45,13 @@ def ExpLaw (t : Tm) (Ts : List ST) (U : ST) : Prop :=
       t.den P (semHolds O P) h [] = some v →
         ∃ w, t.den P (semAll O P) h' [] = some w ∧ R D O P Rep Te U v w
 
+/-- Equivalent code has equivalent results (`Coded`), in a check that relies on it (`Rules.Cls`). -/
+abbrev Rules.Coded : Prop := D.Cls ∧ Inox.Quotient.Coded O P Rep
+
 /-- The values `xs` are related to themselves or, where equivalent code has equivalent results, of the
 classes of values that are. -/
 abbrev Near (Ts : List ST) (xs : List Value) : Prop :=
-  ∃ us, Classes.Sames xs us ∧ (us = xs ∨ Coded O P Rep) ∧ RL D O P Rep Te Ts us us
+  ∃ us, Classes.Sames xs us ∧ (us = xs ∨ D.Coded O P Rep) ∧ RL D O P Rep Te Ts us us
 
 /-- What the rules of the check must satisfy. -/
 structure Rules.Ok : Prop where
@@ -100,7 +103,7 @@ def Dir (E : Id → List TypeBinding → List ST → ST → Prop) (G G' : Graph)
 related arguments, and the read functions read representations of the same class. -/
 structure Calls (G G' : Graph) : Prop where
   /-- Equivalent code has equivalent results with the graphs, where it has in the program. -/
-  code : Coded O P Rep → CodeOk G O P ∧ CodeOk G' O P
+  code : D.Coded O P Rep → CodeOk G O P ∧ CodeOk G' O P
   law : ∀ f, Dir D O P Rep Te D.Law G G' f
   body : ∀ f, Dir D O P Rep Te D.Body G G' f ∨ (G f = none ∧ G' f = none)
   ctor : ∀ {c tps tys vars g Ts xs ys n v}, D.CLaw c (tag O tys tps) g Ts →
@@ -859,7 +862,7 @@ include hO hL hD hC
 it says they have, by quantifiers that have the same truth in related environments. -/
 theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs))
     (hA : ∀ xs, (A xs).Le (asmC G O P)) (hT : ∀ xs, Truths D O P Rep Te (A xs) G')
-    (hr : Coded O P Rep → ∀ xs, FEquivalent.AsmRespects (A xs) (A xs))
+    (hr : D.Coded O P Rep → ∀ xs, FEquivalent.AsmRespects (A xs) (A xs))
     {tys tys' : List TypeBinding} {Γ : List (Id × ST)} {ps : List Param} {b : Expr}
     {vs vs' : List Binding} {r : Bool} (hj : J D O P tys Γ (.Forall ps b) .prop) (ht : Te tys tys')
     (he : EnvR D O P Rep Te Γ vs vs') (h : Insts G O P A (.Env tys vs) ps b r) :
@@ -900,7 +903,7 @@ theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs
 
 /-- The classes of the quantifiers at each depth have the same truth in related environments, where
 equivalent code has equivalent results. -/
-theorem truths_class (hc : Coded O P Rep) :
+theorem truths_class (hc : D.Coded O P Rep) :
     ∀ d : Depth, Truths D O P Rep Te (classA (asmD G O P d)) G'
   | .zero => ⟨fun _ _ _ h => (by rw [classA_zero] at h; cases h),
       fun _ _ _ _ h => (by rw [classA_zero_as] at h; cases h)⟩
@@ -921,7 +924,7 @@ theorem truths_class (hc : Coded O P Rep) :
 theorem truths_depth : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
   | .zero => ⟨fun _ _ _ h => by simp [asmD] at h, fun _ _ _ _ h => by simp [asmD] at h⟩
   | .node g => by
-    by_cases hc : Coded O P Rep
+    by_cases hc : D.Coded O P Rep
     · have hT := truths_class hO hL hD hC hc (.node g)
       have hl := le_classA (hC.code hc).1 (.node g)
       exact ⟨fun hj ht he hr => hT.fa hj ht he (hl.1 _ _ _ _ hr),

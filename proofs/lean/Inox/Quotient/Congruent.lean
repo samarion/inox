@@ -78,7 +78,7 @@ variable {dc : Decls} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value
   {F I : Value → Prop}
 
 theorem Decls.Fns.congruent
-    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hF : (dc.rules P O).Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
     (hop : dc.opq = false) (hC : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e)
     (hU : HasQuotients P → ∀ f θ Ts U i, dc.uint f θ = some (Ts, U) →
       lookup_interpretation (interps P) f θ = .Ok i →
@@ -105,7 +105,7 @@ theorem assumption_of_check_congruent_at {P0 : Program} {vars : List (Id × Ty)}
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : (dc.congruent O P Rep F).Laws P O Rep)
-    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hF : (dc.rules P O).Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
     (hop : dc.opq = false) (hC : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e)
     (hU : HasQuotients P → ∀ f θ Ts U i, dc.uint f θ = some (Ts, U) →
       lookup_interpretation (interps P) f θ = .Ok i →
@@ -113,9 +113,9 @@ theorem assumption_of_check_congruent_at {P0 : Program} {vars : List (Id × Ty)}
     (hN : ¬ HasQuotients P → F = fun _ => False)
     (hI : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
       I v → (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
-          ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
+          ∃ w, Classes.Same v w ∧ (w = v ∨ (dc.rules P O).Coded O P Rep) ∧ F w ∧
             CongruentFn O P Rep (shapeA ts) (shapeT u) w) ∨
-        NearV (Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
+        NearV ((dc.rules P O).Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
           (.fn (stA dc.E ts) (stT dc.E u)) v)
     (hch : HasQuotients P → Choice O P (fieldShapes P) Rep ch) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I (ch := ch) := by
@@ -136,7 +136,7 @@ theorem assumption_of_check_congruent {P0 : Program} {vars : List (Id × Ty)} {q
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y →
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : (dc.congruent O P Rep F).Laws P O Rep)
-    (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hF : (dc.rules P O).Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
     (hop : dc.opq = false) (hC : ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e)
     (hU : HasQuotients P → ∀ f θ Ts U i, dc.uint f θ = some (Ts, U) →
       lookup_interpretation (interps P) f θ = .Ok i →
@@ -144,9 +144,9 @@ theorem assumption_of_check_congruent {P0 : Program} {vars : List (Id × Ty)} {q
     (hN : ¬ HasQuotients P → F = fun _ => False)
     (hI : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
       I v → (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
-          ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
+          ∃ w, Classes.Same v w ∧ (w = v ∨ (dc.rules P O).Coded O P Rep) ∧ F w ∧
             CongruentFn O P Rep (shapeA ts) (shapeT u) w) ∨
-        NearV (Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
+        NearV ((dc.rules P O).Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
           (.fn (stA dc.E ts) (stT dc.E u)) v) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs F I :=
   assumption_of_check_congruent_at hc hq hO hT hL hS hE hD hF hop hC hU hN hI fun _ => by

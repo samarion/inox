@@ -255,7 +255,7 @@ theorem declared : decls.Laws prog O (RepP hO hT) := by
 oracle whose closures are of the classes of some that obey the discipline. -/
 theorem assumption_of_classes {vars : List (Id × Ty)} {qs : List Expr}
     (hc : decls.check prog vars qs = true)
-    (hR : ClassDiscipline decls.E (Coded O prog (RepP hO hT)) (decls.rules prog O) O prog (RepP hO hT)
+    (hR : ClassDiscipline decls.E ((decls.rules prog O).Coded O prog (RepP hO hT)) (decls.rules prog O) O prog (RepP hO hT)
       (SameTys O)) :
     QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars qs :=
   assumption_of_check_classes hc hO hT (laws hO hT)

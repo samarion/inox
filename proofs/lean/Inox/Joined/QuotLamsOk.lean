@@ -190,11 +190,11 @@ theorem j_of_codedLam (hO : O.Sound) {Γ : List (Id × Ty)} {ps : List Param} {b
   rw [show Decls.has R.program (R.fnDecls O dc) = dc.has R.program from Decls.has_fn _ _ _]
   exact hc.2
 
-variable (hRsp : O.Respects) (hop : dc.opq = false) (hfl : dc.flat = true)
+variable (hRsp : O.Respects) (hop : dc.opq = false)
   (h : Quotient.Checked ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O) (fun _ => none) (R.Answers O))
 include hop h
 
-include hRsp hfl in
+include hRsp in
 /-- **The lambdas that the query names by codes are congruent** where the check accepts them. -/
 theorem lams_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts : List Ty} {u : Ty}
     (hc : codedLamB dc R.program Γ ps b ts u = true) (tys : List TypeBinding) {vs : List Binding}
@@ -206,15 +206,12 @@ theorem lams_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts 
   obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, -⟩, -⟩ := hc
   have hs := respRep_typed (P := R.program) (C := CmpArgs (cmpSorts R.program)) hTW.toAnswered
   have hcd : Inox.Quotient.Coded O R.program (R.reps O) := coded_of hO hRsp hTW (Inox.Rules.extRespects_of_answered hTW.toAnswered) hs
-  have hst : ((R.fnDecls O dc).rules R.program O).Stable R.program :=
-    Decls.stable hO.toSoundRest hfl fun {Ts U v w} ⟨h1, Ss, S, e1, e2, h2⟩ e =>
-      ⟨h.fnClass hcd e h1, Ss, S, e1, e2, congruentFn_ev hcd h2 e⟩
   have hlen : (stA (cmpSorts R.program) ts).length = ps.length := by
     rw [stA_cmp c2, List.length_map, shapeA_length, c4]
   have r0 := r_clo (Rep := (R.reps O)) (Te := SameTys O) hlen hj (h.refl []) .refl (he.capture (.Lambda ps b))
-  have r1 := r_ev hRsp hO hL hs h.refl hst r0 (ev_lam_tys (Inox.Input.exprEq_eq c1) [] tys _)
-  rw [stA_cmp c2, stT_cmp c3] at r1
-  exact (congruentFn_of_T c2 c3).2 (congruentFn_of_rel hO hL h (by simp [Decls.rules, hop]) rfl r1)
+  rw [stA_cmp c2, stT_cmp c3] at r0
+  exact (congruentFn_of_T c2 c3).2 (congruentFn_ev hcd (congruentFn_of_rel hO hL h (by simp [Decls.rules, hop]) rfl r0)
+    (ev_lam_tys (Inox.Input.exprEq_eq c1) [] tys _))
 
 /-- **The bodies of the lambdas that the query names by codes can't tell the members of a class apart** where the
 check accepts them. -/
