@@ -2732,7 +2732,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     obtain ⟨h1, h2, h3, -⟩ := lcCheck_spec hcq
     have h4 := forall₂_mapP_mem gq hHV p hp
     obtain ⟨j, hj⟩ : ∃ j, gq p.1 = .IntV j := by
-      simp only [gq, queryVal, show L.pre p.1 = none from h2, show (L.wkeys R).lookup p.1 = none from h3,
+      simp only [gq, queryVal, show L.pre p.1 = none from h2,
         show (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.1 = some .IntegerType from h1, hlk,
         List.lookup_nil, hwk, swVal_nil]
       exact ⟨_, rfl⟩
