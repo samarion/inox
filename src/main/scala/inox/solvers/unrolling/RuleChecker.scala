@@ -284,6 +284,20 @@ trait RuleChecker { self: Templates =>
           case Some(other) => s"Enables (of a target that a $other rule introduces)"
           case None => "Enables (a later blocker of a target)"
         }
+        case Rule.Unreachable(_, under) =>
+          // where Inox states it: the template of the query, of an axiom, of a counterexample, of a
+          // typing or quotient formula, or a call whose ground arguments fail
+          val in = instantiations.headOption.map(_._1) match {
+            case Some(Rule.Instance(_, of)) => of match {
+              case _: InstanceOf.Expression => "the query"
+              case _: InstanceOf.OfAxiom => "an axiom"
+              case _: InstanceOf.Counterexample => "a counterexample"
+            }
+            case Some(Rule.Unfold(template, _, _, _)) => "a " + template.getClass.getSimpleName
+            case Some(other) => other.productPrefix
+            case None => if (under.isEmpty) "a stuck ground call" else "no rule"
+          }
+          s"Unreachable (in $in)"
         case _ => kind
       }
       ChainCheck.record(label, bySteps, byAll, asString(clause))
