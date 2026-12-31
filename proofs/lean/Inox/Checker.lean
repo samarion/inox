@@ -499,19 +499,30 @@ partial def normalized (f : Facts) : Sexp → Sexp
   | a => a
 
 /-- What holds where the literals `bs` do, with `seen`: the literals of the conjunctions that they
-are, the blockers that they enable, and the only blockers that enable them. -/
-partial def implied (f : Facts) (seen : Std.HashSet String) : List Sexp → Std.HashSet String
+are, the blockers that they enable, the only blockers that enable them, and, with `several`, what
+holds where each of the blockers that enable them does. -/
+partial def implied (f : Facts) (seen : Std.HashSet String) (bs : List Sexp) (several : Bool := true) :
+    Std.HashSet String :=
+  match bs with
   | [] => seen
   | b :: bs =>
     let t := text b
-    if seen.contains t then f.implied seen bs else
+    if seen.contains t then f.implied seen bs several else
       let literals := match f.blockers.get? t with
         | some (.expr (.atom "and" :: ls)) => ls
         | _ => []
-      let enablers := match f.enablers.get? t with
-        | some [e] => [e]
-        | _ => []
-      f.implied (seen.insert t) (literals ++ (f.enabled.get? t).getD [] ++ enablers ++ bs)
+      let next := literals ++ (f.enabled.get? t).getD []
+      let seen := seen.insert t
+      match (f.enablers.get? t).getD [] with
+      | [] => f.implied seen (next ++ bs) several
+      | [e] => f.implied seen (next ++ e :: bs) several
+      | e :: es =>
+        if several then
+          let others := es.map fun e => f.implied {} [e] false
+          -- the texts of the literals, which is how they are looked up
+          let common := (f.implied {} [e] false).toList.filter fun x => others.all (·.contains x)
+          f.implied seen (next ++ common.map (.atom ·) ++ bs) several
+        else f.implied seen (next ++ bs) several
 
 /-- `x` holds where all of `holding` do: it is one of them, or the conjunction of literals that hold
 there. -/

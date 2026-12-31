@@ -541,8 +541,9 @@ object Checker {
         seen(target)
       }
       // what holds where `b` does: the literals of the conjunctions that hold, the blockers that they
-      // enable, and the only blockers that enable them
-      def implied(b: SExpr): Set[SExpr] = implications.getOrElseUpdate(b, {
+      // enable, the only blockers that enable them, and, with `several`, what holds where each of the
+      // blockers that enable them does
+      def closure(b: SExpr, several: Boolean): Set[SExpr] = {
         val holding = scala.collection.mutable.LinkedHashSet[SExpr](b)
         var frontier = List(b)
         while (frontier.nonEmpty) frontier = for {
@@ -550,11 +551,16 @@ object Checker {
           y <- (blockers.get(x) match {
             case Some(SList(Atom("and") :: xs)) => xs
             case _ => Nil
-          }) ++ enabled.getOrElse(x, Nil) ++ enablers.get(x).filter(_.size == 1).toList.flatten
+          }) ++ enabled.getOrElse(x, Nil) ++ (enablers.get(x) match {
+            case Some(bs) if bs.size == 1 => bs.toList
+            case Some(bs) if several => bs.map(closure(_, false)).reduce(_ intersect _).toList
+            case _ => Nil
+          })
           if holding.add(y)
         } yield y
         holding.toSet
-      })
+      }
+      def implied(b: SExpr): Set[SExpr] = implications.getOrElseUpdate(b, closure(b, true))
       // `b` entails `x`: `x` holds where `b` does, or is the conjunction of literals that do
       def entails(b: SExpr, x: SExpr, depth: Int = 0): Boolean = depth < 64 && (implied(b)(x) || (blockers.get(x) match {
         case Some(SList(Atom("and") :: xs)) => xs.forall(entails(b, _, depth + 1))
