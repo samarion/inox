@@ -348,8 +348,9 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.
       cases hfc
     rw [Inox.Bridge.fcall_graph hgg (by omega)] at hfc
     have hce : canonDs (.IntV j :: ws) = canonDs ws' :=
-      trVs_canonDs (dataOk_of_check hsrc'.1.1.1.1) hfo _ _ _ (fun T hT => List.all_eq_true.mp hq T hT)
-        (hasVs_iff.mpr hws) (hasVs_iff.mpr hws') he
+      trVs_canonDs (dataOk_of_check hsrc'.1.1.1.1) hfo _ _ _
+        (fun T hT => (qArgF_spec (List.all_eq_true.mp hq T hT)).1)
+        (fun T hT => (qArgF_spec (List.all_eq_true.mp hq T hT)).2) (hasVs_iff.mpr hws) (hasVs_iff.mpr hws') he
     rw [← hcan _ _ hce] at hfc
     obtain ⟨m, v, hv, hvk⟩ := hex w hfc
     exact ⟨v, hvk, c, j, B, vs, ws, m, hcd, hj, hB, hHas, hvks, hv⟩

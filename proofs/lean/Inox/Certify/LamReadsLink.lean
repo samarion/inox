@@ -225,7 +225,7 @@ theorem raw_up (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} 
   cases he
   have hM : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s1) (.ADTV c θ [m]) :=
     .data h1' (.tupleCons a2 .tupleNil) hd
-  have hV := (H.hyps.veq_iff hkeys hcs hx hM hxa a4 h8 haT ha1).2 hea.symm
+  have hV := (H.hyps.veq_iff hkeys hcs hx hM hxa a4 h8 (by simp only [finFreeD, finFree]; exact H.hyps.finFree) haT ha1).2 hea.symm
   exact ⟨m, h3, a2, a3, hM, (H.hyps.veq_low hkeys hcs hx hM hxa).1 hV, hV⟩
 
 /-- Function values and other arguments of the kinds of a dispatcher are related with equal ones. -/

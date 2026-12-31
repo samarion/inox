@@ -1441,10 +1441,11 @@ def choiceFails (r : TermSteps) (ps : List (Sig × Sig)) : List SmtTerm :=
     | .UConst _ .Bool => false
     | .UConst n _ => !steps.contains n && !base.contains n
     | _ => false
+  let D := dataOf r
   (scriptTerms r).flatMap fun t =>
     let us := smtArgs t
     if us.tail.any free then
-      ps.filterMap fun p => if t = callT (dataOf r) p.2 us then some (callT (dataOf r) p.1 us) else none
+      ps.filterMap fun p => if t = callT D p.2 us then some (callT D p.1 us) else none
     else []
 
 /-- The functions of the query that no equation defines and that the link lowers from the input, with

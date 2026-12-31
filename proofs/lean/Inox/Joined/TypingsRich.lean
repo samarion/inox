@@ -298,6 +298,25 @@ theorem pk_own_vk {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {v v' : Value} :
     Own.VK K C p.lk v v' CT ↔ p.ofV v ∧ v' = v := by
   cases p <;> simp only [PK.lk, Own.VK, PK.ofV]
 
+/-- The keys of the tables of a kind of `PK` are values of the kind. -/
+theorem pk_tab {p : PK} {A : Option Ty} {L : List Value} (h : tabAt A p.lk = some L) :
+    ∀ a ∈ L, p.ofV a := by
+  simp only [tabAt] at h
+  split at h
+  · next hb =>
+    cases h
+    intro a ha
+    cases p <;> simp only [PK.lk, tabAtB, LK.isTab, Bool.and_false, Bool.false_eq_true] at hb
+    · simp only [PK.lk, LK.tabKeys, tagKeys, List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl <;> exact ⟨_, rfl⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at hb
+      simp only [PK.lk, LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
+      obtain ⟨i, hi, rfl⟩ := ha
+      exact ⟨_, rfl, hb.2, Int.natCast_nonneg i, by
+        have : ((i : Nat) : Int) < ((2 ^ _ : Nat) : Int) := Int.ofNat_lt.mpr hi
+        simpa using this⟩
+  · cases h
+
 /-- A map of primitive keys and values of one kind each is lowered to itself, where the lowering gives
 its stored type of keys (`CMap.KeyTag`). -/
 theorem pk_mmap_vk {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option Ty}
@@ -315,11 +334,24 @@ theorem pk_mmap_vk {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option
   refine ⟨_, .map (pk_repVE fun a b hm => ⟨pk_isPrim (h a b hm).1, pk_isPrim (h a b hm).2⟩)
     (.leaf (isLeaf_prim (pk_isPrim hd))), ?_⟩
   simp only [Own.VK]
-  exact ⟨hT, pk_own_vk.mpr ⟨hd, rfl⟩,
-    fun a ha _ => ⟨a, pk_own_vk.mpr ⟨hk a ha, rfl⟩, pk_own_vk.mpr ⟨hm a, rfl⟩⟩,
-    fun a ha => ⟨a, .prim (pk_isPrim (hk a ha)), pk_own_vk.mpr ⟨hk a ha, rfl⟩,
-      pk_own_vk.mpr ⟨hm a, rfl⟩⟩,
-    fun a b hab => ⟨b, pk_own_vk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+  refine ⟨hT, ?_⟩
+  cases hL : tabAt A p.lk with
+  | none =>
+    exact (mapLooks_none hL).mpr ⟨pk_own_vk.mpr ⟨hd, rfl⟩,
+      fun a ha _ => ⟨a, pk_own_vk.mpr ⟨hk a ha, rfl⟩, pk_own_vk.mpr ⟨hm a, rfl⟩⟩,
+      fun a ha => ⟨a, .prim (pk_isPrim (hk a ha)), pk_own_vk.mpr ⟨hk a ha, rfl⟩,
+        pk_own_vk.mpr ⟨hm a, rfl⟩⟩,
+      fun a b hab => ⟨b, pk_own_vk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+  | some L =>
+    have hLp := pk_tab hL
+    refine (mapLooks_some hL).mpr ((tabRel_iff (fun a ha => pk_isPrim (hLp a ha))).mpr
+      ⟨fun a ha => ⟨a, .prim (pk_isPrim (hLp a ha)), pk_own_vk.mpr ⟨hLp a ha, rfl⟩,
+        pk_own_vk.mpr ⟨hm a, rfl⟩⟩,
+      fun a ha _ => ⟨a, ?_, pk_own_vk.mpr ⟨hk a ha, rfl⟩, pk_own_vk.mpr ⟨hm a, rfl⟩⟩,
+      fun a ha => ?_, ⟨d, pk_own_vk.mpr ⟨hd, rfl⟩⟩,
+      fun a b hab => ⟨b, pk_own_vk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩)
+    · exact Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩)
+    · exact Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩)
 
 /-- A value of a kind of `PK` is of that kind. -/
 theorem has_pk {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :

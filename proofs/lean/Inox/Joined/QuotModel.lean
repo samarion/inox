@@ -512,7 +512,7 @@ def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
     | none => true) &&
   (freeSigs r).all fun s => match (L.sig R).apps s.name with
     | some (_, k) => tysEqB [s.ret] [kindLowTy (quotData (dataOf r) L) k] &&
-        s.params.all fun p => qArg (foDatas (dataOf r)) p.2
+        s.params.all fun p => qArgF (dataOf r) (foDatas (dataOf r)) p.2
     | none => true
 
 /-- The keys of the maps in the representations of the quotients `es` are of kinds of elements. -/
@@ -641,7 +641,8 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   (kindDataB (dataOf r) (L.ctorAt R) es.contains (quotData (dataOf r) L) (quotTab R L) &&
     wrapsLinkB R r L es) &&
   ((foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
-    (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))) &&
+    (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
+    dataFinFree (dataOf r)) &&
   (dispatchOk R r L Q es && ((lamsApart L Q && unintsApart r L Q) && (constsApart R r L Q && (mergesApart R r L Q &&
     (quotKeysB R L es && (invFunsCheck R r L && (clsDataB R r L && L.lem.isEmpty)))))))
 
@@ -727,8 +728,7 @@ omit [FunTyping] in
 after their simplifications (`InputRead.final`). -/
 theorem final_of_solution [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hG : ∀ e, GTSub R.program (R.stepGt e)) (hft : R.funTysOk = true)
-    (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
-      (isFunArrow p.2 = true ∧ R.loose p.2 = false)) {vs : List Value}
+    (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨ isFunArrow p.2 = true) {vs : List Value}
     (hself : ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
       O.has_type R.program (.Env [] (R.bindsOf vs)) v (R.tyOf x T) = true →
         ∀ n s, O.value_eq R.program n v v = .Ok s → s = true)
@@ -1409,9 +1409,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         ∃ n v, apply O R.program true n w us = .Ok v)
     {vs : List Value} (hSol : InputSolution O R vs) (hI : ∀ v ∈ vs, Within I v)
     (hfv : ∀ x T g v, R.vars.lookup x = some T → isFunArrow T = true → L.ψ.lookup x = some g →
-      lookup_var (R.bindsOf vs) x = .Ok v →
-      (∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
-        CodeTy O R L g v → FnVal E O R L F g v)
+      lookup_var (R.bindsOf vs) x = .Ok v → FunPlain O R (L.dTy R g) v →
+      (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
+      (R.loose T = true → resFnTy R (L.dTy R g) = true) → CodeTy O R L g v → FnVal E O R L F g v)
     (hloU : ∀ p ∈ L.υ, R.loose (interpTy R (L.fn p.1) (L.unintTargs p.1)) = false ∧
       (R.total = true ∨ L.θs.lookup p.1 = none))
     (hfu : ∀ f c g i, (f, c) ∈ L.υ → L.ψ.lookup f = some g →
@@ -1508,10 +1508,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       obtain ⟨ps, b, k⟩ := t
       obtain ⟨g', hg', -⟩ := lams_closed hlc h'
       exact absurd rfl (hg _ (mem_lcf hg'))
-  have hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
-      (isFunArrow p.2 = true ∧ R.loose p.2 = false) := fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
+  have hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨ isFunArrow p.2 = true :=
+    fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
     (fun h => (dataVarTy_spec h).1) fun h => by
-      simp only [fnVarQ, Bool.and_eq_true, Bool.not_eq_true'] at h; exact ⟨h.1.1.1, h.2⟩
+      simp only [fnVarQ, Bool.and_eq_true] at h; exact h.1.1.1
   -- the dispatchers are those of the variables and those that the certificate states, which are
   -- neither functions of the input nor of the equations
   have hdisp : ∀ g p, (L.sig R).apps g = some p → g ∈ L.disps ∧
@@ -1566,7 +1566,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     exact hFn ps b e h.1 h.2 hF
   have : G.Unfolds := inferInstanceAs (baseGraph E O R r L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, ⟨q11, q11w⟩⟩, q12, q15⟩, q13⟩ := hq
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, ⟨q11, q11w⟩⟩, ⟨q12, q15⟩, qFF⟩, q13⟩ := hq
   obtain ⟨q13, ⟨q16, qυ⟩, q17, q18, q19, q20, q21, q22⟩ := q13
   have hLem : ∀ f, (L.sig R).lemmas f = none := fun f => by
     show (if R.propAsm then (L.lem.lookup f).bind _ else none) = none
@@ -2042,7 +2042,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       rw [← Inox.Lowered.shapeT_kindTy hk]
       exact hasS_of_has hQt hKt hBb hKb (fun v h => h) hS hcmpb (fun hf hc hs hx => hbr hf hc hs hx) h hk
     keeps := hIn.src.keeps, congr := hA.equal, data := kindData_of hTab q11
-    dataOk := dataOk_of_check hsrc.1.1.1.1, fo := q12 }
+    dataOk := dataOk_of_check hsrc.1.1.1.1, fo := q12, finFree := qFF }
   have hqc := hqc hHyps
   -- the graph answers the constants of the lambdas with the codes of their closures
   have hCc : C.code = (codesT O R.program cd).code := by rw [← hflat]; rfl

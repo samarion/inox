@@ -18,7 +18,7 @@ are equal. `bodyVeqB` checks the body of a function without type parameters, and
 the steps of `SameBody.norm`, at a shape, with a table that gives no type to the selections of the
 representations by their fields (`noRepFields`): the reads of representations are then typed as
 representations, and so are the variables that stand for them. `bodyData_of_form` gives
-`builtVeq_of_check_at` what it asks of such a body: the types that the check infers after the
+`builtVeq_of_check` what it asks of such a body: the types that the check infers after the
 substitutions of the reads (`readNamed`) are those of the body before them, where the variables
 of the reads have the types of the reads (`Quotient.infer_substChain`).
 -/
@@ -200,7 +200,7 @@ theorem chainCtx_reads {Γ : List (Id × ST)} : ∀ (rs : NamedReads),
 
 end
 
-/-! ## The data of `builtVeq_of_check_at` -/
+/-! ## The data of `builtVeq_of_check` -/
 
 section
 variable {O : Oracle}

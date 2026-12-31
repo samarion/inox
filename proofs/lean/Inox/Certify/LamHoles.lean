@@ -516,7 +516,7 @@ theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAd
   let us (p : LiftCap) : Value := if K p then v' p else v p
   have hws : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (ws p) (us p) ∧
-      (us p = v p ∨ EqTy D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
+      (us p = v p ∨ EqTyF D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
     intro p hp
     by_cases hK : K p
     · have := hw' p (hkeep p hp hK.1 hK.2)
@@ -974,8 +974,7 @@ def refPairs (R : InputRead) (r : TermSteps) (L : Link) (n1 n2 : LamRef) :
 theorem refPairs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     refPairs { R with interps := is } r L = refPairs R r L := by
   funext n1 n2
-  simp only [refPairs, srcOk2, srcOkB_interps, withRefs_interps, lamPairs_interps]
-  rfl
+  simp only [refPairs, srcOk2_interps, lamPairs_interps]
 
 end
 

@@ -171,6 +171,10 @@ asked is not proved.
 - **Dropped lets of uninterpreted functions without parameters.** The semantics lets the interpretation of an uninterpreted
   function diverge, also without parameters, so a let of a call of one can't be dropped where the let isn't used: the
   expression with the let may have no value. A certificate where Inox drops such a let is refused.
+- **Uninterpreted functions without parameters, of types without values.** Where functions are partial, the input is
+  read with a variable for the value of such a function and one that says that it has none (`guardConstants`). A type that has no
+  values has no value for the first, so the theorem says nothing of the interpretations of a function of such a type,
+  which have none.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
   tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function
@@ -182,6 +186,18 @@ asked is not proved.
   membership of a function in a set is a proposition here (`ExtElementOfSet`), which evaluation doesn't decide, so a
   lambda whose body has a conditional on one, as `x => if (h ∈ s) x else 0`, is stuck. The solver takes it as a function,
   so an input that compares two such lambdas isn't linked.
+- **Lambdas that compare datatypes holding functions.** The semantics' type check of expressions compares only values
+  of types without functions, as whether two such datatypes are equal may depend on more than what their functions
+  return. So `x => if (l == Nil()) x else 0` is refused where `l` is a list of functions, though this comparison
+  only asks for the constructor: the same lambda with `l.isInstanceOf[Nil]` is accepted. To close this, the checker
+  could show that the two lambdas are equivalent, which is what the semantics asks of the values it admits.
+- **Lambdas whose values depend on a quantifier.** A lambda such as `x => if (injective(f)) c else x`, where
+  `injective` is a quantified formula, has a condition that evaluation doesn't decide, so it isn't linked.
+- **Datatypes that take themselves as an argument, where functions are total.** Function values of one class have the
+  same results on arguments of one class, so the classes of a type of functions need those of its parameters first
+  (`perRk`). A datatype such as `D = Num(Int) | Lam(D => D)` has none to start from, so its function values aren't
+  linked. Stainless refuses such datatypes. Where functions are partial, the classes don't go by results, and these are
+  linked.
 - **Lambdas inside of lambdas, at uninterpreted sorts.** Where the body of a lambda of the program has lambdas
   of its own, it may not call a function, apply an uninterpreted function or select a field whose type mentions
   an uninterpreted sort (`InputRead.opsClosed`). The proof types such a body again under the type bindings
@@ -361,15 +377,40 @@ through the types of its fields counts as infinite, as Inox's `keyCount` counts 
 a type argument isn't used and the type has finitely many values.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
-A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
-SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `infSort` holds of the
-sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
-entry for every other key, which the bridge does not build yet.
+In the SMT bridge, a map whose keys are Booleans or bit-vectors (and so characters, rounding modes
+and floating-point numbers, which reach the bridge as bit-vectors) is the table of Logos that lists
+every key of its sort (`mapV`, `tableOf`, `Inox/FinMaps.lean`), with the default of the sort of its
+values: Logos compares such maps by their tables, as the semantics compares them key by key
+(`trV_map_eq_fin`, `keys_cover_keyFin`, `Inox/Data.lean`). `Source.kind` (`Inox/Source.lean`) gives
+such a map a kind only where its values are of a sort without datatypes, functions or maps
+(`simpleSort`), whose default is a canonical value. The parts of a table that the typed terms read
+(`partSteps`, `Inox/TypedTerms/Steps.lean`) are its values at selects whose key is of the sort of its
+keys (`keyTyped`), and its default is not read: the default of a table is that of the sort of its
+values, not the default of the Inox map.
+
+Maps whose keys are the unit type or a datatype are still refused by the bridge, until the
+semantics counts the values of a datatype exactly at every depth of its sorts.
 
 The normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
 and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by their defaults and
 entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
 not by an assumption.
+
+The relation of lowered values (`VK`, `Inox/Lowered/Kinds.lean`) relates a map whose stored key
+type is Booleans or bit-vectors, at a kind of keys of these, as a table over all the keys of the
+type (`tabAt`, `TabRel`, `MapLooks`): each key of the type finds related values, as `mgetK` looks
+them up by `canonK` (`Inox/NormalFormK.lean`), and the keys of the lowered map are keys of the
+table. Every other map is related by its lookups and default as before (`LookRel`). Some steps still
+refuse tables by a check, which no certificate accepted before loses, since `ekOf`
+(`Inox/Joined/Read.lean`) still gives map kinds only to `countless` key types:
+- merges of maps (`MapMerge` in `Inox/Lowered/Lower.lean`, `lowersCheck` and the `mapMerge` rule ask
+  `tabAtB` false);
+- the classes of map values (`ck`, `Inox/Joined/ClassTypes.lean`, asks a `countless` stored key
+  type);
+- the typings of maps by symbols and witnesses of keys (`mapSymKind`, `mapAlts` and `KeyWit.ok`,
+  `Inox/TypedTerms`, ask `tabAtB` false), whose `MapIs` still states lookups by `LookRel`.
+The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
+over finite keys.
 
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,

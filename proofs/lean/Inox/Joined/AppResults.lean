@@ -101,7 +101,7 @@ def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
   | .code g => if !s.app && decide (s.name = g) &&
       (foDatas D).all (foData D (foDatas D)) &&
       (match s.params.map Prod.snd with
-        | .IntegerType :: As => As.all (qArg (foDatas D))
+        | .IntegerType :: As => As.all (qArgF D (foDatas D))
         | _ => false) then some g else none
   | .fn g m => if s.app && decide (m = n) then some g else none
   | _ => none
@@ -337,7 +337,7 @@ theorem appHead_spec {D : List Data} {s : Sig} {n : Nat} {k : LK} {g : Id}
     (h : appHead D s n k = some g) :
     (k = .code g ∧ s.app = false ∧ s.name = g ∧
       (foDatas D).all (foData D (foDatas D)) = true ∧
-      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArg (foDatas D) A = true) ∨
+      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArgF D (foDatas D) A = true) ∨
     k = .fn g n ∧ s.app = true := by
   unfold appHead at h
   split at h
@@ -419,7 +419,8 @@ theorem app_value [G.Reads] [G.Unfolds] [ByResults] (hO : O.Sound) (hty : LogosT
     have hf' := hf
     rw [fcall_graph hgg hn] at hf'
     have hsd : DataOk (dataOf r) := hS.data
-    have hse := trVs_canonDs hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
+    have hse := trVs_canonDs hsd hpd vs1 ws As (fun T h => (qArgF_spec (hqa T h)).1)
+      (fun T h => (qArgF_spec (hqa T h)).2) (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
     rw [hcong _ (.IntV i :: ws) (by simp only [canonDs, hse])] at hf'
     obtain ⟨m, v', hv', hvk'⟩ := hex _ hf'
     exact ⟨m, v', q, hv', hev _ ((hc n).1 s hs hp [] _ _ hvs' hf), hct.1 s hs hp [] _ _ hvs' hf, hvk'⟩
@@ -2596,7 +2597,7 @@ theorem knownRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.S
 lowerings of arguments of the types of the parameters, hold values of these types. -/
 theorem argRefsOf_ok [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {M : SmtModel} {Gs : List SmtTerm} {t : TRef} {C : Codes} {CT : DCodes}
     {G0 : List SmtTerm} : ∀ {Ts As : List Ty} {us : List SmtTerm} {ys xs xs'' : List Value},
-      canonDs xs'' = canonDs ys →
+      canonAs Ts xs'' = canonAs Ts ys →
       VKs (L.sig R).cmap C (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs xs'' CT →
       List.Forall₂ (ArgT O R (L.argTyped R)) xs Ts → List.Forall₂ (HasV (dataOf r)) ys As →
       us.map (__smtx_model_eval M) = ys.map (trV (dataOf r)) → (Gs, t) ∈ argRefsOf R L G0 Ts As us →
@@ -2608,7 +2609,7 @@ theorem argRefsOf_ok [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW
     match xs'', hvk with
     | x'' :: xs'', hvk =>
     simp only [List.map_cons, VKs] at hvk
-    simp only [canonDs, List.cons.injEq] at hc
+    simp only [canonAs, List.cons.injEq] at hc
     simp only [List.map_cons, List.cons.injEq] at hu
     simp only [argRefsOf] at h
     rcases List.mem_append.mp h with h | h
@@ -2629,7 +2630,9 @@ theorem argRefsOf_ok [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW
       cases paramKind L.τ (L.ds R) L.fg (L.cg R) T <;> simp [fnValK]
     obtain ⟨g, hk'⟩ := hk'
     obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_erase hf) (hT [])
-    obtain rfl := vk_fn_canonD hk' hvk.1 hc.1
+    have hc1 := hc.1
+    rw [canonA_none (tabKeyOf_fn hf), canonA_none (tabKeyOf_fn hf)] at hc1
+    obtain rfl := vk_fn_canonD hk' hvk.1 hc1
     exact ⟨[], trivial, _, _, hu.1, hy, ⟨hT [], vk_all hvk.1⟩, hvk.1⟩
 
 /-- The arguments that `argRefs` lists are function values of the types of the parameters, unless one

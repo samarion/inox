@@ -153,13 +153,13 @@ theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
   unfold certifyWhy certifyWhyP
   congr 1
   funext c
-  simp only [solutionWhyWith, solutionWhyWithW, inputSolutionWhyW_eq]
+  simp only [solutionWhyWith_eq_1, solutionWhyWithW, inputSolutionWhyW_eq]
 
 @[csimp] theorem certifyWhyTotal_eq_P : @certifyWhyTotal = @certifyWhyTotalP := by
   funext certificate
   unfold certifyWhyTotal certifyWhyTotalP
   congr 1
   funext c
-  simp only [solutionWhyWith, solutionWhyWithW, inputSolutionWhyW_eq]
+  simp only [solutionWhyWith_eq_1, solutionWhyWithW, inputSolutionWhyW_eq]
 
 end Inox.Certify

@@ -124,7 +124,10 @@ theorem valK_map (τ : List (Id × Id)) (ds : Insts) (A B : Ty) :
   rw [valK, ekOf]
   split
   · exact .inr ⟨_, _, _, _, rfl⟩
-  · exact .inl rfl
+  · unfold tabK
+    split
+    · exact .inr ⟨_, _, _, _, rfl⟩
+    · exact .inl rfl
 
 theorem eqKind_set {E : Id → Bool} {τ : List (Id × Id)} {ds : Insts} {A : Ty} :
     eqKind E (valK τ ds (.SetType A)) = false := by
@@ -602,8 +605,7 @@ theorem ekOf_data {τ : List (Id × Id)} {ds ds' : Insts} (hn : ds.name = ds'.na
     simp only [valK, ekOf] at h
     cases hA : ekOf τ ds A <;> simp [hA] at h
   | .MapType A B, _, _, h, _ => by
-    simp only [valK, ekOf] at h
-    split at h <;> simp at h
+    rcases valK_map τ ds A B with h' | ⟨_, _, _, _, h'⟩ <;> rw [h'] at h <;> cases h
   | .TypeParameter a, _, _, h, _ => by simp only [valK] at h; split at h <;> cases h
   | .IntegerType, _, _, h, _ | .BooleanType, _, _, h, _ | .RealType, _, _, h, _
   | .StringType, _, _, h, _
@@ -700,8 +702,7 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
       · simp [valK, eqKind] at hek
       · rcases collV_cases hcv with ⟨_, _, E, _, -, rfl, -⟩ | ⟨_, _, _, _, E, F, _, _, -, rfl, -⟩
         · cases h : ekOf L.τ (L.ds R) E <;> simp [valK, ekOf, h, eqKind] at hek
-        · cases h : ekOf L.τ (L.ds R) E <;> cases h' : ekOf L.τ (L.ds R) F <;>
-            cases hc : countless (erase E) <;> simp [valK, ekOf, h, h', hc, eqKind] at hek
+        · rw [eqKind_map] at hek; cases hek
     | none =>
       have hlw := laVal.eq_def cd R r L bs AW' q
       simp only [hψq, hpq, hAWw _ _ hwq, hA, hwq, Option.isSome_none, Bool.false_eq_true,
@@ -786,7 +787,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
           cases hr with
           | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any.mpr h1) (witV0_prim hv)]
       | prim _ => rfl
-      | @kind k _ _ hk h =>
+      | @kind k _ _ hk _ h =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
         · cases vk_data.mp h
         · simp [VK] at h
