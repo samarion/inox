@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 23:15 (Zurich).
+Last update: January 1, 2027, 00:27 (Zurich).
 
 ## The goal
 
@@ -29,8 +29,8 @@ The proof has one statement and one pipeline.
 What the theorems assume is listed in [What is not proved yet](not-proved.md#what-the-theorems-assume). One of these premises is on
 the input's own functions, `AssumptionsAlike`: what they assume about function values holds alike of values that give the
 same results. Nothing is needed where they assume nothing about function values (`asmsAlike_of_fixed`). For the others it
-is enough that the assumptions are well-founded (`FoundedInputs`), which no check decides: a function value of a type can call any
-function of the program, so this needs a proof that the evaluation of typed terms ends where no such function is recursive.
+is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise is to be
+weakened: by an argument on paper, it asks too much of assumptions under type bindings that evaluation never reaches, so it fails for programs that are fine.
 
 ## The pull requests
 
@@ -112,7 +112,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
    is a proposition; and functions may assume well-founded propositions about function values (done, `assumptions-about-function-values`).
-   Next: a check that no recursion reaches them, which gives the premise on them (`founded-assumptions.md`).
+   The check that no recursion reaches them is proved on that branch, for the sixteenth batch. Next: that the assumptions of a typed program are typed at each instance, and a premise that asks only
+   about assumptions that evaluation can reach, which starts the sixteenth batch.
 7. Under total functions, an uninterpreted function whose refined result applies a function parameter is refused next to bags. The guard of its results then
    calls a closure that may call the function again, so the proof needs an argument why that ends (`notes/function-parameter-guards.md` on `unint-result-calls`).
 8. Take up the certificates that are still refused, and the clean-up.
@@ -188,6 +189,11 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 00:27.** `fifteenth-batch` also has the proof that assumptions which no recursion reaches hold alike (`asmsAlike_of_plan`), and the repair of two quotient
+  certificates that the fourteenth batch refused (`quotient-certificates-kept`). For the converse, `blocksMeant_of_fresh` and `intendedCheck_of_fresh` reduce the check of the
+  intended model to the freshness of its blocks, for steps in any order: what the targets that mean their calls need holds by their choice. The rule that a lambda captures only variables of
+  declared types needed repairs in the encoding of closures, the default functions and the evaluation of typed terms; the full build is at about 9,000 of 9,921 modules. The sixteenth batch starts with
+  a weaker premise on assumptions (`AsmAt`) and with one meaning of the targets of `Enables` steps instead of two that are tried.
 - **December 31, 23:15.** The fourteenth batch passes the full build. It accepts 68 of the 87 generated inputs with quantifiers under total functions (61 before) and
   64 of 88 under partial functions (62 before). It loses one regression certificate, `flatmap-is-associative`: the literals that start calls on their own no
   longer meant that these calls give values, which that proof needs and others do better without. The checker now tries both meanings (`openStarts`), so

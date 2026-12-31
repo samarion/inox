@@ -254,6 +254,8 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   `blockerConstsB` checks that last premise of `r`, and `enablesMeant_of_check` takes it in its place;
   `inox-solution --blockers` prints, for each reading of the steps of a certificate, the constants of the blockers
   that it finds before none of them (`blockerMisses`).
+  Where the steps have no order, `intendedCheck_of_fresh` asks of each block only that it is fresh after those before it, and of a target
+  on its own that doesn't mean its calls that its blockers are about what comes before.
 
 The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
 the cut targets depends on what the cut leaves out, which Inox's rules decide.
