@@ -210,7 +210,7 @@ def partStep (R : List (Id × Ty) → Expr → Option Expr) (i : Nat) (Γ : List
 
 /-- The term `e` whose operand at the position `i` is what `R` gives of it (`operandTo`), where the variables have
 values of the types `Γ`. -/
-def operandStep (R : List (Id × Ty) → Expr → Option Expr) (i : Nat) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
+def extOperandStep (R : List (Id × Ty) → Expr → Option Expr) (i : Nat) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
   match i with
   | 0 => none
   | i + 1 => (view e).bind fun p => (p.2[i]?).bind fun a => (R Γ a).bind fun a' =>
@@ -232,7 +232,7 @@ def lamStep (s : Step) : List Nat → List (Id × Ty) → Expr → Option Expr
   | [], Γ, e => (if lamTo cs ss gt fns 30 Γ [] e s.result then some s.result else none).or
     (typedStep cs ss gt fns Γ e { s with pos := [] })
   | i :: p, Γ, e => ((partStep cs ss gt (lamStep s p) i Γ e).or
-      ((operandStep cs ss gt (lamStep s p) i Γ e).or
+      ((extOperandStep cs ss gt (lamStep s p) i Γ e).or
         (match i, p with
           | 1, 0 :: 1 :: q => valueStep cs ss gt (lamStep s q) Γ e
           | _, _ => none))).or
@@ -393,9 +393,9 @@ theorem lamStep_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × Li
       exact ⟨n + 1, fun qa E hH => sameR_ctor hO hc hq (sameR_set ha (hs qa E hH))⟩
     · cases h
   have operand : ∀ {R : List (Id × Ty) → Expr → Option Expr}, (∀ Γ e e', R Γ e = some e' → SameE O P Γ e e') →
-      ∀ (i : Nat) (Γ : List (Id × Ty)) (e e' : Expr), operandStep (pCs P) (pSs P) gt R i Γ e = some e' → SameE O P Γ e e' := by
+      ∀ (i : Nat) (Γ : List (Id × Ty)) (e e' : Expr), extOperandStep (pCs P) (pSs P) gt R i Γ e = some e' → SameE O P Γ e e' := by
     intro R ih i Γ e e' h
-    unfold operandStep at h
+    unfold extOperandStep at h
     split at h
     · cases h
     next i =>

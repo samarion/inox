@@ -612,8 +612,8 @@ def pathsEvOnce (r : TermSteps) : Paths :=
   let qx := queryOf r.tuples al r.query
   let pq := plainQueryW D S Γ qx
   { eqs := funEqs r, base := baseEvW r al D S Γ qx pq, defs := [], enab := [], K0 := []
-    alls := allBodies D S Γ (pq.filter (fun q => !hasFnEq D S Γ q) ++
-      ((pq.filter (hasFnEq D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
+    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
+      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
       r.guards }
 
 omit [FunTyping] [FunCodes] in
