@@ -155,7 +155,6 @@ theorem has_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADTSor
     | succ n ih => simp only [Decls.tableN, ih, t1]; rfl
   funext σ Γ e U
   simp only [Decls.has, Decls.table, t2]
-  rfl
 
 /-- The check of the declarations doesn't read the interpretations of the program, where it declares none. -/
 theorem check_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -266,12 +265,17 @@ theorem encodedDecls_interps (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead)
     encodedDecls N inv eq { R with interps := is } = encodedDecls N inv eq R := by
   have h1 : cmpSorts ({ R with interps := is } : InputRead).program = cmpSorts R.program := cmpSorts_congr rfl rfl
   have h2 : cmpDecls ({ R with interps := is } : InputRead).program = cmpDecls R.program := cmpDecls_interps _ _
-  simp only [encodedDecls, h1, h2, InputRead.uintSig_interps]
+  have h3 : ∀ t, Inox.BagInput.flatArgB ({ R with interps := is } : InputRead).program t =
+      Inox.BagInput.flatArgB R.program t := fun t => by
+    cases t <;> simp only [Inox.BagInput.flatArgB, h1]
+    rfl
+  simp only [encodedDecls, h1, h2, h3, InputRead.uintSig_interps]
   rfl
 
 /-- The check of the lambdas doesn't read the interpretations of the input. -/
 theorem encodedLams_interps (L : Inox.BagInput.BagLink) : LamCheck.Interps (some (encodedLams L)) := by
-  rintro _ rfl R is
+  intro k hk R is
+  obtain rfl := Option.some.inj hk
   have h1 : cmpSorts ({ R with interps := is } : InputRead).program = cmpSorts R.program := cmpSorts_congr rfl rfl
   have h2 : ∀ dc : Decls, dc.has ({ R with interps := is } : InputRead).program = dc.has R.program := fun _ => has_interps
   funext Γ ps b ts u
@@ -280,7 +284,8 @@ theorem encodedLams_interps (L : Inox.BagInput.BagLink) : LamCheck.Interps (some
 /-- The check of the lambdas doesn't read which functions the input says have refined results. -/
 theorem encodedLams_refined (L : Inox.BagInput.BagLink) :
     ∀ k, some (encodedLams L) = some k → ∀ (R : InputRead) l, k { R with refined := l } = k R := by
-  rintro _ rfl R l
+  intro k hk R l
+  obtain rfl := Option.some.inj hk
   rfl
 
 theorem encodedDecls_A (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) :
@@ -589,7 +594,7 @@ theorem checked_of_encoded (hQ : HasQuotients R.program)
           (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
           (shapeA ts) (shapeT u) (interpClo i)) :
     let R' : InputRead := { R with interps := is }
-    Checked ((R'.fnDecls O (encodedDecls L.N L.inv L.eq R)).rules R'.program O) O R'.program (R'.reps O) (SameTys O)
+    Inox.Quotient.Checked ((R'.fnDecls O (encodedDecls L.N L.inv L.eq R)).rules R'.program O) O R'.program (R'.reps O) (SameTys O)
       (fun _ => none) (R'.Answers O) := by
   intro R'
   let dc := encodedDecls L.N L.inv L.eq R
@@ -600,7 +605,7 @@ theorem checked_of_encoded (hQ : HasQuotients R.program)
     (by rw [Decls.check_fn]; exact H.check) hO (hT _) H.laws
     (by change ∀ f tps x, TypedRep (CmpArgs dc.E) O R'.program f tps x → _; rw [hE]; exact fun _ _ _ => id)
     (H.decls _) (.congruent K.cls rfl K.clo K.unint) (fun h => by cases h) hQ
-  rw [show (R'.fnDecls O dc).A = fun _ => none from encodedDecls_A _ _ _ _] at C
+  rw [show (R'.fnDecls O dc).A = fun _ => none from encodedDecls_A L.N L.inv L.eq R] at C
   exact C
 
 omit [ByResults] in
@@ -638,7 +643,7 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
   have hch : Choice O R'.program (fieldShapes R'.program) (R'.reps O)
       (linkCh (cmpSorts R'.program) O R' (R'.Answers O)) := by
     have e : linkCh (cmpSorts R'.program) O R' (R'.Answers O) =
-        leastX O R'.program (fieldShapes R'.program) (R'.reps O) := if_pos hA.reads
+        leastX O R'.program (fieldShapes R'.program) (R'.reps O) := ite_eq_left hA.reads
     rw [e, leastX_eq_least hO H.laws]
     exact choice_least hO H.laws
   exact {
@@ -649,6 +654,9 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
       simp at hp
     lams := fun Γ ps b ts u tys ps1 b1 _ hi hk vs hv _ _ _ =>
       lams_of_checked hO (hT _) H.sorts H.laws hRsp rfl C hi (hC hk) hv
+    lamCaps := fun Γ ps b ts u _ hk vs hv _ _ c hc _ us us' hus n v hf => by
+      subst hc
+      exact lamCaps_of_checked hO (hT _) H.sorts H.laws rfl C hch (fun _ h => h.2.2.1) (hC hk) hv hus hf
     lamReads := fun Γ ps b ts u _ hk vs hv _ _ c hc _ us hl hus n v hf => by
       subst hc
       exact lamReads_of_checked hO (hT _) H.sorts H.laws rfl C hch (fun _ h => h.2.2.1) (hC hk) hv hl hus hf

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.ClosedTyping
 public import Inox.Joined.LamBeta
 public import Inox.Joined.CodedLams
 public import Inox.Joined.CapEnv
@@ -29,11 +30,11 @@ in a graph that answers the applications of these lambdas by their results.
 namespace Inox.Joined
 open Inox.Semantics Inox.FMono Inox.FLocal Inox.Quotient
 
-/-- The number of the operation (`divOf?`) of a lambda that divides its only parameter by a variable
-that it captures, and this variable. -/
+/-- The number of the operation (`divOf?`) of a lambda that divides its only parameter, whose type names no
+variables, by a variable that it captures, and this variable. -/
 def divLam? : List Param → Expr → Option (Nat × Id)
-  | [.Param x _], b => match divOf? b with
-    | some (i, .Variable x', .Variable y) => if x' = x ∧ y ≠ x then some (i, y) else none
+  | [.Param x T], b => match divOf? b with
+    | some (i, .Variable x', .Variable y) => if (x' = x ∧ y ≠ x) ∧ Inox.Local.tyClosed T = true then some (i, y) else none
     | _ => none
   | _, _ => none
 
@@ -105,14 +106,14 @@ theorem resultApps_ok (hO : O.Sound) (hG : G.app = resultApps O P F) {f : Value}
   exact h1
 
 theorem divLam?_spec {ps : List Param} {b : Expr} {i : Nat} {y : Id} (h : divLam? ps b = some (i, y)) :
-    ∃ x T, ps = [.Param x T] ∧ y ≠ x ∧ divOf? b = some (i, .Variable x, .Variable y) := by
+    ∃ x T, ps = [.Param x T] ∧ (y ≠ x ∧ Inox.Local.tyClosed T = true) ∧ divOf? b = some (i, .Variable x, .Variable y) := by
   unfold divLam? at h
   split at h
   · split at h
     · split at h
       · next hx =>
         cases h
-        exact ⟨_, _, rfl, hx.2, by rwa [← hx.1]⟩
+        exact ⟨_, _, rfl, ⟨hx.1.2, hx.2⟩, by rwa [← hx.1.1]⟩
       · cases h
     · cases h
   · cases h
@@ -127,6 +128,7 @@ theorem divOf?_spec {t a d : Expr} {i : Nat} (h : divOf? t = some (i, a, d)) : t
   unfold divOf? at h
   split at h <;> cases h <;> exact ⟨rfl, by omega⟩
 
+open Classical in
 /-- **The application of a lambda that divides has the value of the division.** -/
 theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → Value}
     (hq : ∀ w, Inox.Encoded.IsPrim w = true → q w = w) (hclo : ∀ v, G.clo v = if F v then mapCaps q v else v)
@@ -144,7 +146,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
   have hmem := List.mem_of_find?_eq_some hd
   have hdl := List.find?_some hd
   simp only [beq_iff_eq] at hdl
-  obtain ⟨x, T, hps, hyx, hb⟩ := divLam?_spec hdl
+  obtain ⟨x, T, hps, ⟨hyx, hT⟩, hb⟩ := divLam?_spec hdl
   have hFc := hF d hmem env hE
   obtain ⟨ps, b⟩ := d
   simp only at hps hb hFc
@@ -183,7 +185,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
     match i, hi with
     | 0, _ | 1, _ | 2, _ =>
       simp only [divOp, fevalA, env_vars, hx, hy] at hop
-      cases va <;> cases w <;> first | rfl | (simp only [reduceCtorEq] at hop; done)
+      cases va <;> cases w <;> first | rfl | cases hop
   have hmap : mapCaps q (.ClosureV [.Param x T] b (capture (.Env tys vars) (.Lambda [.Param x T] b))) =
       .ClosureV [.Param x T] b (capture (.Env tys vars) (.Lambda [.Param x T] b)) := by
     rw [capture_map]
@@ -194,7 +196,7 @@ theorem divApp_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → 
       match i, hi with
       | 0, _ | 1, _ | 2, _ =>
         simp only [divOp, occurs_free, occurs_free_params, param_ids, mem_id, Bool.or_eq_true, Bool.and_eq_true,
-          Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not] at hz
+          Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not, Inox.Local.fv_closed z hT] at hz
         grind
     rw [lookup_mapBind, hw]
     simp only [hq w hwp]
@@ -226,6 +228,7 @@ local macro "div_step " G:ident O:ident P:ident N:ident env:ident a:ident b:iden
         | (split at $hv:ident <;> simp_all)))
   | _ => simp only [h1] at $hv:ident; cases $hv:ident))
 
+open Classical in
 /-- **A body has its value with the applications of the lambdas `ds` in the places of divisions**, in a graph
 that answers the closures of these, in the environments of `FixedAt`. -/
 theorem divApps_up (hO : O.Sound) (hG : G.app = resultApps O P F) {q : Value → Value}

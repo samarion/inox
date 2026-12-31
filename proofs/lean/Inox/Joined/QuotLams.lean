@@ -193,6 +193,7 @@ def LamInst (O : Oracle) (tys : List TypeBinding) (ps : List Param) (b : Expr) (
     Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS Θ)) (.Lambda ps b) = .Lambda ps b ∧
     Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) (.Lambda ps b) = .Lambda ps1 b1
 
+omit [Inox.Bridge.FunTyping] [ByResults] in
 /-- An expression under lets that name no type parameters names none. -/
 theorem noTy_letsE {e : Expr} : ∀ {ds : List (Id × Expr)}, NoTyParams (letsE ds e) → NoTyParams e
   | [], h => h

@@ -384,10 +384,7 @@ theorem capVTy_typed [FunTyping] {O : Oracle} {R : InputRead} {L : Link}
   unfold capVTy at hU
   split at hU
   · next hk => cases hU; exact (tcv_of_has hS hh).1 _ hk
-  split at hU
-  swap
-  · cases hU
-  next hc =>
+  obtain ⟨hc, hU⟩ := (Option.ite_none_right_eq_some (p := _ = true)).mp hU
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
   rw [LK.eqB_eq _ _ hc.1.2] at hh
   obtain ⟨rfl, -⟩ := laTy_argN hc.1.1 hU

@@ -64,13 +64,23 @@ theorem codedLamsB_ok {K : Option LamCheck} {R : InputRead} {L : Link} (h : code
   · cases hn; exact h.1
   · simpa using List.all_eq_true.1 h.2 _ hn
 
+theorem inCtx_interps (R : InputRead) (is : List Interpretation) (L : Link) (c : Id) :
+    L.inCtx { R with interps := is } c = L.inCtx R c := by
+  have : ByResults := ⟨false, [], []⟩
+  have h := argN_interps (R := R) (is := is) L
+  have hc : ∀ x, L.laTy { R with interps := is } c x = L.laTy R c x := fun x => by
+    simp only [Link.laTy, Link.capTy, h]
+    rfl
+  simp only [Link.inCtx, Link.capCtx, Link.laCtx, hc]
+  rfl
+
 /-- The check doesn't read the interpretations, if `K` doesn't. -/
 theorem codedLamsB_interps {K : Option LamCheck} (hK : LamCheck.Interps K) (R : InputRead) (is : List Interpretation)
     (L : Link) : codedLamsB K { R with interps := is } L = codedLamsB K R L := by
   cases K with
   | none => rfl
   | some k =>
-    simp only [codedLamsB, Option.all_some, hK k rfl R is]
+    simp only [codedLamsB, Option.all_some, hK k rfl R is, inCtx_interps R is]
     rfl
 
 /-! ## The sorts that the program compares don't read the interpretations -/

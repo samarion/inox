@@ -51,8 +51,8 @@ variable {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
 
 /-- Equivalent values are equal to the same ones. -/
 theorem alike_ev (hc : Coded O P Rep) {F : Id → List Ty → Option (List Shape)} {S : Shape} {a b a' b' : Value}
-    (h : Alike O P F Rep S a b) (ha : equiv_value a a' = true) (hb : equiv_value b b' = true) :
-    Alike O P F Rep S a' b' :=
+    (h : Inox.Quotient.Alike O P F Rep S a b) (ha : equiv_value a a' = true) (hb : equiv_value b b' = true) :
+    Inox.Quotient.Alike O P F Rep S a' b' :=
   have hR := hc.code.oracle
   ⟨⟨hasS_ev hR hc.rep h.1.1 ha, pos_ev hR h.1.2 ha⟩, ⟨hasS_ev hR hc.rep h.2.1.1 hb, pos_ev hR h.2.1.2 hb⟩,
     (veq_class hR (.step ha) (.step hb)).1 h.2.2⟩
@@ -245,6 +245,81 @@ theorem lams_of_checked {Γ : List (Id × Ty)} {ps ps1 : List Param} {b b1 : Exp
   exact (congruentFn_of_T c2 c3).2 (congruentFn_ev hcd (congruentFn_of_rel hO hL h (by simp [Decls.rules, hop]) rfl r0)
     (hi.ev hO vs))
 
+/-- The body of a lambda that the check accepts has related results, on the graphs `noGraph` and `G'`, in the
+environment of the chosen members of the classes of the captured values and in that of these values. -/
+theorem capBody_of_checked {G' : Graph} {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts : List Ty} {u : Ty}
+    (hC : Calls ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O) noGraph G')
+    (hch : Choice O R.program (fieldShapes R.program) (R.reps O) (linkCh (cmpSorts R.program) O R (R.Answers O)))
+    (hF : ∀ v, R.Answers O v → ∃ ps b e, v = .ClosureV ps b e)
+    (hc : codedLamB dc R.program Γ ps b ts u = true) {vs : List Binding} (hv : R.LamEnv O Γ ps b vs)
+    {us us' : List Value} (hus : Inox.Quotient.ArgsRel O R.program (R.reps O) ts us us') {n : Int} {v : Value}
+    (hf : fapply noGraph O R.program n (.ClosureV ps b (capture (.Env []
+      (vs.map (Inox.Quotient.mapBind (linkCap (cmpSorts R.program) O R (R.Answers O))))) (.Lambda ps b))) us = .Ok v) :
+    ∃ bs m w, bind_all (param_ids ps) us' = .Ok bs ∧
+      feval G' O R.program m (.Env [] (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs)))) b = .Ok w ∧
+        Inox.Quotient.Alike O R.program (fieldShapes R.program) (R.reps O) (shapeT u) v w := by
+  have he := envR_of_lamEnv hO hTW hS hL hc hv
+  have hj := j_of_codedLam hO hc
+  simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨⟨⟨⟨c2, c3⟩, c4⟩, -⟩, -⟩ := hc
+  have hn : ¬ ((R.fnDecls O dc).rules R.program O).Opaque := by simp [Decls.rules, hop]
+  have he : EnvR ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O)
+      (capST (cmpSorts R.program) Γ (.Lambda ps b))
+      (vs.map (mapBind (linkCap (cmpSorts R.program) O R (R.Answers O)))) (vs.map (mapBind id)) := he.map fun T a b hr =>
+    r_capRep hO hL h.sort (fun _ _ _ hv => typed_mayRep hTW hO hv) hn (fun hf => hF _ hf.1) hr (fun w => by
+      simp only [linkCap, capMem, funext (capOf_with hch.cap)]
+      split
+      · exact .inr rfl
+      · exact .inl rfl) (fun _ => .inl rfl)
+  have he := he.capture (.Lambda ps b)
+  rw [show vs.map (mapBind id) = vs from by
+    conv => rhs; rw [← List.map_id vs]
+    exact List.map_congr_left fun b _ => by cases b; rfl] at he
+  have hr : Inox.Quotient.RL ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O) (stA (cmpSorts R.program) ts) us us' := by
+    obtain ⟨l1, l2, hus⟩ := argsRel_iff.1 hus
+    rw [stA_cmp c2]
+    refine RL.of (by rw [List.length_map, shapeA_length, l1]) (by rw [List.length_map, shapeA_length, l2])
+      fun i T a a' e1 e2 e3 => ?_
+    rw [shapeA_eq_map, List.map_map, List.getElem?_map, Option.map_eq_some_iff] at e1
+    obtain ⟨t, e1, rfl⟩ := e1
+    have ht := cmpA_mem c2 t (List.mem_of_getElem? e1)
+    exact .sh ((argRel_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a a' e1 e2 e3))
+  simp only [capture] at hf he
+  rw [fapplyA, show noGraph.app _ = none from rfl] at hf
+  dsimp only at hf
+  split at hf
+  · cases hf
+  cases hb : bind_all (param_ids ps) us with
+  | Ok bs =>
+    rw [hb] at hf
+    dsimp only at hf
+    obtain ⟨bs', hb', he⟩ := he.bind hr hb
+    obtain ⟨w, hw, r⟩ := (fundamental hO hL h.ok hC _ hj (h.refl []) he).1 v hf
+    obtain ⟨m, hm⟩ := hw.at
+    rw [stT_cmp c3] at r
+    exact ⟨bs', m, w, hb', hm, r_sh.1 r⟩
+  | _ => rw [hb] at hf; cases hf
+
+/-- **The closures of these lambdas that capture the chosen members of classes stand for those that capture the
+values**, where the check accepts them. -/
+theorem lamCaps_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts : List Ty} {u : Ty}
+    (hch : Choice O R.program (fieldShapes R.program) (R.reps O) (linkCh (cmpSorts R.program) O R (R.Answers O)))
+    (hF : ∀ v, R.Answers O v → ∃ ps b e, v = .ClosureV ps b e)
+    (hc : codedLamB dc R.program Γ ps b ts u = true) {vs : List Binding} (hv : R.LamEnv O Γ ps b vs)
+    {us us' : List Value} (hus : Inox.Quotient.ArgsRel O R.program (R.reps O) ts us us') {n : Int} {v : Value}
+    (hf : fapply noGraph O R.program n (.ClosureV ps b (capture (.Env []
+      (vs.map (Inox.Quotient.mapBind (linkCap (cmpSorts R.program) O R (R.Answers O))))) (.Lambda ps b))) us = .Ok v) :
+    ∃ m w, fapply noGraph O R.program m (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) us' = .Ok w ∧
+      ResRel O R.program (R.reps O) u v w := by
+  obtain ⟨bs, m, w, hb, hw, r⟩ := capBody_of_checked hO hTW hS hL hop h (calls_self hO hL h) hch hF hc hv hus hf
+  simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨⟨⟨⟨-, c3⟩, -⟩, -⟩, -⟩ := hc
+  refine ⟨max m 1 + 1, w, ?_, (resRel_data (fnFree_of_cmpT c3) (adtCmp_of_cmpT c3)).2 r⟩
+  simp only [capture]
+  rw [fapplyA_closure, dite_eq_right (by omega), hb]
+  simp only [Int.add_sub_cancel]
+  exact (Inox.FMono.feval_mono_all hO (Int.le_max_left m 1) _ _).ok hw
+
 /-- **The bodies of the lambdas that the query names by codes can't tell the members of a class apart** where the
 check accepts them. -/
 theorem lamReads_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts : List Ty} {u : Ty}
@@ -257,47 +332,21 @@ theorem lamReads_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} 
       (vs.map (Inox.Quotient.mapBind (linkCap (cmpSorts R.program) O R (R.Answers O))))) (.Lambda ps b))) us = .Ok v) :
     BodyReads (linkSrc (cmpSorts R.program) O R (R.Answers O)) O R.program u ps b
       (capture (.Env [] vs) (.Lambda ps b)) us v := by
-  have he := envR_of_lamEnv hO hTW hS hL hc hv
-  have hj := j_of_codedLam hO hc
-  simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc
-  obtain ⟨⟨⟨⟨c2, c3⟩, c4⟩, -⟩, -⟩ := hc
-  have hn : ¬ ((R.fnDecls O dc).rules R.program O).Opaque := by simp [Decls.rules, hop]
-  have he : EnvR ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O)
-      (capST (cmpSorts R.program) Γ (.Lambda ps b))
-      (vs.map (mapBind (linkCap (cmpSorts R.program) O R (R.Answers O)))) (vs.map (mapBind id)) := he.map fun T a b hr =>
-    r_capRep hO hL h.sort (fun _ _ _ hv => typed_mayRep hTW hO hv) hn (fun hf => hF _ hf.1) hr (fun w => by
-      simp only [linkCap, capMem, funext (capOf_with hch.cap)]
-      cases isCap R.program w <;> simp) (fun _ => .inl rfl)
-  have he := he.capture (.Lambda ps b)
-  rw [show vs.map (mapBind id) = vs from by
-    conv => rhs; rw [← List.map_id vs]
-    exact List.map_congr_left fun b _ => by cases b; rfl] at he
-  have hr : Inox.Quotient.RL ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O) (stA (cmpSorts R.program) ts) us us := by
-    rw [stA_cmp c2]
-    refine RL.of (by rw [List.length_map, shapeA_length, hl]) (by rw [List.length_map, shapeA_length, hl])
-      fun i T a a' e1 e2 e3 => ?_
+  have hc' := hc
+  simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc'
+  obtain ⟨⟨⟨⟨c2, c3⟩, -⟩, -⟩, -⟩ := hc'
+  have hrel : Inox.Quotient.ArgsRel O R.program (R.reps O) ts us us := argsRel_iff.2 ⟨hl, hl, fun i t a a' e1 e2 e3 => by
     cases e2.symm.trans e3
-    rw [shapeA_eq_map, List.map_map, List.getElem?_map, Option.map_eq_some_iff] at e1
-    obtain ⟨t, e1, rfl⟩ := e1
     have ht := cmpA_mem c2 t (List.mem_of_getElem? e1)
-    exact .sh (Inox.Quotient.alike_refl hO hL ((goodArg_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a e1 e2)))
+    exact (argRel_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).2
+      (Inox.Quotient.alike_refl hO hL ((goodArg_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a e1 e2)))⟩
   intro bs tys vs' hb henv
   simp only [capture, Env.Env.injEq] at henv
   obtain ⟨rfl, rfl⟩ := henv
-  simp only [capture] at hf he
-  rw [fapplyA, show noGraph.app _ = none from rfl] at hf
-  dsimp only at hf
-  split at hf
-  · cases hf
-  rw [hb] at hf
-  dsimp only at hf
-  obtain ⟨bs', hb', he⟩ := he.bind hr hb
+  obtain ⟨bs', m, w, hb', hm, r⟩ := capBody_of_checked hO hTW hS hL hop h (calls_chosen hO hL h hch) hch hF hc hv hrel hf
   cases hb.symm.trans hb'
-  obtain ⟨w, hw, r⟩ := (fundamental hO hL h.ok (calls_chosen hO hL h hch) _ hj (h.refl []) he).1 v hf
-  obtain ⟨m, hm⟩ := hw.at
-  rw [stT_cmp c3] at r
   exact ⟨m, w, hm, .inl ⟨by simp [resFnFree, fnFree_of_cmpT c3, show adtsCmpT R.program u = true from adtCmp_of_cmpT c3],
-    (r_sh.1 r).2.2⟩⟩
+    r.2.2⟩⟩
 
 end
 

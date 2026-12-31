@@ -1143,6 +1143,15 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
         BodyReads (linkSrc E O R F) O R.program (arrowRes (erase (L.dTy R g))) ps
           (letsE ((L.ld.lookup c).getD []) b)
           (capture (.Env [] vs) (.Lambda ps (letsE ((L.ld.lookup c).getD []) b))) us u
+  /-- The closure of a lambda of `Link.lc` or `Link.lf` that captures the chosen members of the classes of values has
+  the results of the one that captures these values, on related arguments. -/
+  lamCaps : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ vs,
+    CapturesOk E O R L F (L.inCtx R c) ps b vs → ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
+    FnVal E O R L F g (lamClo ps b [] (vs.map (mapBind (linkCap E O R F)))) →
+    ∀ us us', Inox.Quotient.ArgsRel O R.program (LinkRep E O R.program) ts us us' →
+    ∀ n v, fapply noGraph O R.program n (lamClo ps b [] (vs.map (mapBind (linkCap E O R F)))) us = .Ok v →
+      ∃ m w, fapply noGraph O R.program m (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) us' = .Ok w ∧
+        Inox.Quotient.ResRel O R.program (LinkRep E O R.program) u v w
   /-- where the graph answers a dispatcher at the code of a function value, the answer is what a result of
   the function value is lowered to, on arguments that are lowered to those of the call -/
   codeRuns : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.runsB R g ks k = true → ∀ j w,
@@ -1386,6 +1395,13 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         GoodArg O R.program (LinkRep E O R.program) t a) →
       ∀ n v, fapply noGraph O R.program n (lamClo ps b [] (vs.map (mapBind (linkCap E O R F)))) us = .Ok v →
         BodyReads (linkSrc E O R F) O R.program u ps b (capture (.Env [] vs) (.Lambda ps b)) us v)
+    (hcp : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ vs, CapturesOk E O R L F (L.inCtx R c) ps b vs → ∀ ts u,
+      erase (L.dTy R g) = .FunctionType ts u →
+      FnVal E O R L F g (lamClo ps b [] (vs.map (mapBind (linkCap E O R F)))) →
+      ∀ us us', Inox.Quotient.ArgsRel O R.program (LinkRep E O R.program) ts us us' →
+      ∀ n v, fapply noGraph O R.program n (lamClo ps b [] (vs.map (mapBind (linkCap E O R F)))) us = .Ok v →
+        ∃ m w, fapply noGraph O R.program m (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) us' = .Ok w ∧
+          Inox.Quotient.ResRel O R.program (LinkRep E O R.program) u v w)
     {Own : Value → Ty → Prop}
     (hOwnS : QuotBase E O R r L Q es F → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
       L.ctx R x = some (.Variable y, k) → SetPart r y v' T0 p w A → Has (L.sig R).kinds (quotVals E O R L es F) k v →
@@ -2520,6 +2536,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         · cases hu
       · rw [h5]
         exact hlb c ps b g hlk vs hcap _ _ h5 hj.1 us hl gd m u hu
+    lamCaps := hcp
     codeRuns := fun g ks k hg hr j w hj gg hgg us' a ha => by
       have hcg : L.clsDisp R g = false ∨ codeIn (L.clsSorts R) k = true ∨
           ks.all (clsArgB (L.fnTys R) (L.clsSorts R)) = true := by

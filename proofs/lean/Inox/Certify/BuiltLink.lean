@@ -372,7 +372,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
   obtain ⟨-, _, _, m, _, he, -, a2, hd, a3, -⟩ := absBy_some habs
   cases he
   obtain ⟨y, e1, -⟩ := chosen_spec hO H.hyps.kinds H.hyps.reps H.hyps.laws (H.hyps.kinds.quot h3 h1') h3 hx
-  rw [← linkCh_agrees (F := F) _ _ _ (Inox.Quotient.hasX_of_hasS_quot
+  rw [← linkCh_agrees.1 _ _ _ (Inox.Quotient.hasX_of_hasS_quot
     (H.hyps.reps.shape (H.hyps.kinds.quot h3 h1') hx) h3)] at e1
   exact ⟨f, y, m, h3, e1, rep_alike H.hyps h3 h1' h2 hx hxa a2 hd a3 habs
     (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm

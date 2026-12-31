@@ -355,8 +355,8 @@ theorem zip_of_map_zipIdx {α β γ : Type} {f : (α × β) × Nat → γ} : ∀
 
 /-- **The body of a lambda has the value of its application with any representations of the arguments that it
 reads**, in the graph of the query of an input with quotients: the code of `q` is one that the dispatcher `h`
-takes for the closure of the lambda in the environment `vs`, whose values the values of the variables `Γ` are
-lowered to. -/
+takes for a function value `cv` with the results, up to `ResRel`, of the closure of the lambda in the environment
+`vs`, whose values the values of the variables `Γ` are lowered to. -/
 theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hqt : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
@@ -367,9 +367,14 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
     (hE : EnvOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (L.sig R).cmap
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (L.sig R).kinds
       (quotVals (cmpSorts R.program) O R L es F) B0 Γ
-      (.Env [] vs) (.Env [] vars) (linkCT O (linkCd O R.program) R L)) {j : Int}
+      (.Env [] vs) (.Env [] vars) (linkCT O (linkCd O R.program) R L)) {j : Int} {cv : Value}
     (hj : TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-      (quotVals (cmpSorts R.program) O R L es F) h j (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))))
+      (quotVals (cmpSorts R.program) O R L es F) h j cv)
+    (hcv : ∀ ts u, erase (L.dTy R h) = .FunctionType ts u →
+      ∀ us us', Inox.Quotient.ArgsRel O R.program (LinkRep (cmpSorts R.program) O R.program) ts us us' →
+      ∀ n v, fapply noGraph O R.program n cv us = .Ok v →
+        ∃ m w, fapply noGraph O R.program m (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) us' = .Ok w ∧
+          Inox.Quotient.ResRel O R.program (LinkRep (cmpSorts R.program) O R.program) u v w)
     (hcode : __smtx_model_eval M q.code = .Numeral j) :
     B.code = q ∧ ∀ c C xs s, (sigOf B.code.eq).params = (c, C) :: xs → s ∈ sigsR r →
       s.name = (sigOf B.code.eq).name → s.params.map Prod.snd = C :: xs.map Prod.snd →
@@ -440,8 +445,8 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
       rw [fapplyA_other (by intros; simp)] at hres
       cases hres
   obtain ⟨us, u1, m0, hus, hvks, hu, hua, hfap⟩ := H.codeRuns h ks k hap hruns i _ hj gg hgg ws a hans
-  -- the function value is congruent, so it has an equal result with the other representations
-  have hcong := (hj.1.2.2 ts u hT).1
+  -- the closure of the lambda has an equal result with the other representations
+  have hcong := hcv ts u hT
   have hol : opts.length = ks.length := by rw [← hopts]; simp [hl1]
   obtain ⟨us2, ms, hrel, hus2, hvks2, hms, hmsk, hro⟩ := raw_args hO hTW hSC H (o := opts) hus hvks hl3
     (List.all_eq_true.mp hkinds) hol (fun p hp rd hrd => by
@@ -659,8 +664,10 @@ theorem quotLamReads_runs {Own : Value → Ty → Prop} {vs' : List Value}
     obtain ⟨bs, bs1, hb1, hE, -, hlam⟩ := H.vars
     cases hb1.symm.trans hbs
     obtain ⟨-, hld, hkd, hcap, j, hcj, hj⟩ := hlam.1 c ps b h0 hlc
+    have hcap' : CapturesOk (cmpSorts R.program) O R L F (L.inCtx R c) ps b bs := fun y w hy hw =>
+      capOk_in hO (by rw [hld]; simpa using hcap y w hy hw)
     obtain ⟨hBq, hr⟩ := quotCode_reads (M := M) H.toQuotBase hO hTW hqt hh hty hsrc hS hP h hE
-      (by exact hj) (hV c _ hc _ hcj)
+      hj (H.lamCaps c ps b h0 (by rw [hlc]; rfl) bs hcap' · · · hj.1) (hV c _ hc _ hcj)
     intro _
     rw [hBq]
     refine ⟨[], bs', ⟨hEnv, fun z T hz => ?_⟩, hBq ▸ hr⟩
@@ -677,11 +684,15 @@ theorem quotLamReads_runs {Own : Value → Ty → Prop} {vs' : List Value}
     intro hg
     have hBq := lamReadsOf_code h
     rw [hBq] at hg
-    obtain ⟨ps', b', h', vs, vars, hlf', -, -, hE, hEv, -, -, j, hj, hcode⟩ :=
+    obtain ⟨ps', b', h', vs, vars, hlf', hlc', -, hE, hEv, -, hcap, j, hj, hcode⟩ :=
       quotLift_env H hO hTW hqt hty hsrc hbs hEnv hw hcalls hV hok hg
     cases hlf.symm.trans hlf'
     rw [hld, Option.getD_none, letsFn_nil hO] at hj
-    obtain ⟨-, hr⟩ := quotCode_reads H.toQuotBase hO hTW hqt hh hty hsrc hS hP h hEv hj hcode
+    rw [hld, Option.getD_none] at hcap
+    have hcap' : CapturesOk (cmpSorts R.program) O R L F (L.inCtx R l.sig.name) ps b vs := fun y w hy hw =>
+      capOk_in hO (by rw [hld]; simpa using hcap y w hy hw)
+    obtain ⟨-, hr⟩ := quotCode_reads H.toQuotBase hO hTW hqt hh hty hsrc hS hP h hEv hj
+      (H.lamCaps _ ps b h0 hlc' vs hcap' · · · hj.1) hcode
     exact ⟨[], vars, hBq ▸ hE, hr⟩
 
 end

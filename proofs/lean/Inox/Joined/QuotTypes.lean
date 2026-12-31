@@ -660,6 +660,17 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
     admitted O R.program T (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) = true →
     CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u
       (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b)))
+  /-- The chosen members of the classes of the values that such a closure captures (`linkCap`) stand for these
+  values: the closure that captures them has results that the one that captures the values has too, up to
+  `ResRel`, on related arguments. -/
+  lamCaps : ∀ Γ ps b ts u, R.codes (.Lambda ps b) = true → C Γ ps b ts u → ∀ vs, R.LamEnv O Γ ps b vs → ∀ T,
+    erase T = .FunctionType ts u → ∀ c, c = .ClosureV ps b (capture (.Env []
+      (vs.map (Inox.Quotient.mapBind (linkCap (cmpSorts R.program) O R (R.Answers O))))) (.Lambda ps b)) →
+    admitted O R.program T c = true →
+    ∀ us us', Inox.Quotient.ArgsRel O R.program (LinkRep (cmpSorts R.program) O R.program) ts us us' →
+    ∀ n v, fapply noGraph O R.program n c us = .Ok v →
+      ∃ m w, fapply noGraph O R.program m (.ClosureV ps b (capture (.Env [] vs) (.Lambda ps b))) us' = .Ok w ∧
+        Inox.Quotient.ResRel O R.program (LinkRep (cmpSorts R.program) O R.program) u v w
   /-- The bodies of these lambdas can't tell the members of a class apart, as the constraints can't: where
   such a closure, with the chosen members of the classes of the values that it captures (`linkCap`), has a
   result on arguments of a type that it is admitted at, where those that are functions are congruent, its body
@@ -795,6 +806,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   obtain ⟨t10, t8⟩ := t8
   have hLams := (hA hHQ).lams
   have hReads := (hA hHQ).lamReads
+  have hCaps := (hA hHQ).lamCaps
   have hUn := (hA hHQ).unints
   have hdec := (hA hHQ).decided
   obtain ⟨ch, hch, hA⟩ := (hA hHQ).quots
@@ -1004,7 +1016,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     hFc0 hFn0
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
     (constructsTyped_flat (B := fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f)
-      t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ hqc ?_ hOwnS hdflt hInvS
+      t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
     (fun H => refsHold_of_reps hO hTW (by rw [linkCodes_of_eq hHQ]; exact hRT) hSol H) hUp
   · intro g ks k hg hdd hcg i hi hdt
     have hx := Link.apps_disp hFO hg
@@ -1252,6 +1264,12 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     obtain ⟨T, h1, h2, -⟩ := adm c ps b g hl ps b hcodes [] _ hfn.1 ts u he
     exact hReads _ ps b ts u hcodes (hC c ps b g hl ps b (.inl rfl) _ _ he) vs (envOk hcap) T h1 _
       rfl h2 us hus hgd n v hv
+  · -- the closures that capture the chosen members stand for those that capture the values
+    intro c ps b g hl vs hcap ts u he hfn us us' hus n v hv
+    obtain ⟨-, -, -, -, hcodes, -⟩ := lamsClosed_lam hlc hl
+    obtain ⟨T, h1, h2, -⟩ := adm c ps b g hl ps b hcodes [] _ hfn.1 ts u he
+    exact hCaps _ ps b ts u hcodes (hC c ps b g hl ps b (.inl rfl) _ _ he) vs (envOk hcap) T h1 _
+      rfl h2 us us' hus n v hv
 
 end
 

@@ -40,6 +40,7 @@ theorem InputRead.QuotientsOk.mono {O : Oracle} {R : InputRead}
   decided := h.decided
   unints := h.unints
   lams Γ ps b ts u tys ps1 b1 hc hi hk := h.lams Γ ps b ts u tys ps1 b1 hc hi (hC _ _ _ _ _ hk)
+  lamCaps Γ ps b ts u hc hk := h.lamCaps Γ ps b ts u hc (hC _ _ _ _ _ hk)
   lamReads Γ ps b ts u hc hk := h.lamReads Γ ps b ts u hc (hC _ _ _ _ _ hk)
   builts := h.builts
 
@@ -87,11 +88,14 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   dsimp only at h ⊢
   intro hq
   have ⟨h, h'⟩ := h hq
-  have h := h.mono fun _ _ _ _ _ _ => LamCheck.holds_none
-  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamReads, h.builts⟩, fun hn => ?_⟩
-  have h := h' ((@negCheck_kinds ⟨false, [], []⟩ R sigs reading).symm.trans hn) |>.mono fun _ _ _ _ _ _ => LamCheck.holds_none
+  have h := h.mono (C' := LamCheck.Holds none { R with sigs := sigs, reading := reading })
+    fun _ _ _ _ _ _ => LamCheck.holds_none
+  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts⟩, fun hn => ?_⟩
+  have h := h' ((@negCheck_kinds ⟨false, [], []⟩ R sigs reading).symm.trans hn) |>.mono
+    (C' := LamCheck.Holds none ({ @InputRead.negated ⟨false, [], []⟩ R with sigs := sigs, reading := reading } : InputRead))
+    fun _ _ _ _ _ _ => LamCheck.holds_none
   rw [@negated_kinds ⟨false, [], []⟩]
-  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamReads, h.builts⟩
+  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts⟩
 
 /-- The congruence of the values doesn't depend on the functions that the input says have refined results. -/
 theorem congruentValues_refined {O : Oracle} {R : InputRead} {l : List Id} {vs : List Value}
@@ -109,10 +113,11 @@ theorem quotientsAssumed_refined {O : Oracle} {R : InputRead} {l : List Id} {K :
   intro hq
   have ⟨h, h'⟩ := h hq
   have h := h.mono fun _ _ _ _ _ (hc : LamCheck.Holds K { R with refined := l } _ _ _ _ _) k hk => hK k hk R l ▸ hc k hk
-  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamReads, h.builts⟩, fun hn => ?_⟩
+  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts⟩, fun hn => ?_⟩
   have h := h' ((@negCheck_refined ⟨false, [], []⟩ R l).symm.trans hn) |>.mono fun _ _ _ _ _
-    (hc : LamCheck.Holds K { R.negated with refined := l } _ _ _ _ _) k hk => hK k hk R.negated l ▸ hc k hk
+    (hc : LamCheck.Holds K { @InputRead.negated ⟨false, [], []⟩ R with refined := l } _ _ _ _ _) k hk =>
+      hK k hk (@InputRead.negated ⟨false, [], []⟩ R) l ▸ hc k hk
   rw [@negated_refined ⟨false, [], []⟩]
-  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamReads, h.builts⟩
+  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts⟩
 
 end Inox.Joined

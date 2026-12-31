@@ -100,7 +100,7 @@ omit [FunTyping] [ByResults] in
 /-- The types whose values hold no value of a quotient hold no such type. -/
 theorem not_holdsQ {P : Program} {W : List (Id × List Ty)} (hW : W.all (ownInst P W) = true) {T : Ty}
     (h : Inox.Quotient.HoldsQ P T) : ownTyB W T = false := by
-  have inst : ∀ {c s : Id} {θ : List Ty}, Inox.Quotient.ctorSort P c = some s → inList W s θ = true →
+  have inst : ∀ {c s : Id} {θ : List Ty}, Inox.Quotient.ctorSort P c = some s → Inox.Quotient.inList W s θ = true →
       sort_equality P c = none ∧ ∀ ts, Inox.Quotient.fieldTys P c θ = some ts → ownTysB W ts = true := fun hs hi => by
     have h := Inox.Quotient.allCtors_ok (List.all_eq_true.mp hW _ (Inox.Quotient.inList_mem hi)) hs
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
@@ -193,7 +193,7 @@ theorem isCap_coll_at {P : Program} {S : List Id} {A : Insts} {W : List (Id × L
           simp only [Inox.Quotient.isCaps, Bool.or_eq_false_iff]
           exact ⟨ih (by omega) hq.1 ho.1 (hw (x, erase T) (.head _)),
             ihx Ts hq.2 ho.2 (by simpa using hl) (fun p hp => hw p (.tail _ hp)) (by omega)⟩
-      · simp [capColl, capScalar] at hq
+      all_goals simp [capColl, capScalar] at hq
 
 omit [FunTyping] [ByResults] in
 /-- The values of the types of `capColl` without values of quotients are captured as they are. -/
@@ -210,13 +210,12 @@ theorem isCap_primTup {P : Program} : ∀ (n : Nat) {w : Value}, sizeOf w < n �
   | zero => intro w h; exact absurd h (Nat.not_lt_zero _)
   | succ n ih =>
   intro w hn h
-  cases w <;> first | rfl | (simp [primTup, Inox.Encoded.IsPrim] at h; done) | skip
+  cases w <;> try first | rfl | (simp [primTup, Inox.Encoded.IsPrim] at h; done)
   case TupleV xs =>
     simp only [primTup] at h
     simp only [isCap]
     simp only [Value.TupleV.sizeOf_spec] at hn
     replace hn : sizeOf xs < n := by omega
-    clear * - ih h hn
     induction xs with
     | nil => rfl
     | cons x xs ihx =>
