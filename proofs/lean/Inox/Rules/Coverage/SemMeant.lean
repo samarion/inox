@@ -294,4 +294,29 @@ theorem enablesMeant_of_read {apps : List App} {r : TermSteps} (hr : Read apps r
     have hm : Step.enables c bs ∈ r.fresh := he ▸ List.mem_append_right _ List.mem_cons_self
     ⟨hr.blockers c bs hm, hi _ hm, hcl c bs hm⟩
 
+/-- The steps that the rule reader gives have clauses that mention their constants, but for the
+`outside` steps, whose sets may be none. -/
+theorem _root_.Inox.Rules.Coverage.Introduced.Read.selfClause {apps : List App} {sts : List Step} (hr : Read apps sts) {st : Step}
+    (hst : st ∈ sts) (ho : ∀ c g sets, st ≠ .outside c g sets) : SelfClause st := by
+  have h1 := hr.notFact st hst
+  have h2 := (hr.notSkolem st hst).1
+  cases st with
+  | fact => cases h1
+  | skolem c q ψ => exact absurd rfl (h2 c q ψ)
+  | outside c g sets => exact absurd rfl (ho c g sets)
+  | enables c bs => exact hr.blockers c bs hst
+  | _ => trivial
+
+/-- **`EnablesMeant` of the steps that the rules give, in order**, where each constant of a blocker
+is mentioned by the base clauses of the model or is the constant of a step that isn't an `outside`
+step. -/
+theorem enablesMeant_of_read' {apps : List App} {r : TermSteps} (hr : Read apps r.fresh)
+    (ho : r.fresh.Pairwise Apart) (hi : ∀ st ∈ r.fresh, Introduces st)
+    (hcl : ∀ c bs, Step.enables c bs ∈ r.fresh → ∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b),
+      (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+        ∃ st' ∈ r.fresh, (∀ c g sets, st' ≠ .outside c g sets) ∧ __eo_to_smt st'.const = .UConst p.1 p.2) :
+    EnablesMeant r :=
+  enablesMeant_of_read hr ho hi fun c bs hm b hb p hp =>
+    (hcl c bs hm b hb p hp).imp_right fun ⟨st', hst', hno, he⟩ => ⟨st', hst', hr.selfClause hst' hno, he⟩
+
 end Inox.Rules.Coverage.SemMeant
