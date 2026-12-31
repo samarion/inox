@@ -772,8 +772,8 @@ theorem namePairs_interps (R : InputRead) (is : List Interpretation) (r : TermSt
     namePairs { R with interps := is } r L = namePairs R r L := by
   have h2 : srcOk2 { R with interps := is } r L = srcOk2 R r L := by
     funext n
-    simp only [srcOk2, srcOkB_interps, withRefs_interps]
-  have hn : lamNames { R with interps := is } r L = lamNames R r L := rfl
+    simp only [srcOk2_interps]
+  have hn : lamNames { R with interps := is } r L = lamNames R r L := lamNames_interps R is r L
   funext n1 n2
   simp only [namePairs, namePairsWith, namedSrcs, refPairs_interps, h2, hn, innerPairs_interps,
     lamSrc_interps, nestRefs_interps]

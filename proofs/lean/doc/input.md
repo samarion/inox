@@ -1510,8 +1510,16 @@ differ.
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
 - A lambda may read a field that only some constructors of a datatype have, as `z => k + head(l)` does, whose name in the link reads the
-  field at the same place. The name has the value of the expression where the constraint has the test `is-Cons(l)` (`selTm`, `isTest` of
-  [`LamApps.lean`](../Inox/Certify/LamApps.lean)), as names that apply functions ask for the call.
+  field at the same place. The name has the value of the expression where the constraint has the test `is-Cons(l)` (`fieldTm` of
+  [`FieldTerms.lean`](../Inox/Certify/FieldTerms.lean), `isTest` of [`CapCalls.lean`](../Inox/Certify/CapCalls.lean)), as names that apply
+  functions ask for the call.
+- The body of a function may create a lambda that captures an argument of it, as `h => (x => h(x) + c)` does, and the certificate has
+  the expression of the argument for what it captures: `head(l)`, or a call, which may have no value. The value of the lambda is then
+  that of the lambda of the input where it captures the value of the expression (`callName` of
+  [`LamPairs.lean`](../Inox/Certify/LamPairs.lean)): where the tests hold of the constructors that have the fields, and where
+  evaluation goes through the call and the call of the input has a value where that of the query has (`callParts` of
+  [`Lambdas.lean`](../Inox/Certify/Lambdas.lean)). For another call, as one of a recursive function with total functions, the clauses that
+  compare the lambda with one that captures the value of another term say so where the call is equal to this term (`equalNames`).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
   such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).

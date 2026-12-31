@@ -205,7 +205,7 @@ def liftRefB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)
         decide ((smtArgs u).length = s.params.length) &&
         decide (((L.sig R).lamArgs s.name).map Prod.fst).Nodup &&
         ((smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params)).all fun a =>
-          capTermB R L D S Γ [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
+          capTermB R L D S Γ [] [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
     then match (L.sig R).lams s.name with
       | some (ps, b, .code h) => if codeTyped R L h || liftValuedB R L W V s.name ps b h then
           some (s.name, h) else none
@@ -222,7 +222,7 @@ def liftCallB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Li
     decide ((smtArgs u).length = s.params.length) &&
     decide (((L.sig R).lamArgs s.name).map Prod.fst).Nodup &&
     ((smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params)).all fun a =>
-      capTermB R L D S Γ [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
+      capTermB R L D S Γ [] [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
 
 /-- The calls of the script that lift lambdas, which have values under no guard (`liftCallB`). -/
 def liftCalls (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × SmtTerm) :=
@@ -560,7 +560,7 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨ps, b, k⟩, hlk⟩, hsp⟩, hu⟩, hla⟩, hlu⟩, hnd⟩, hargs⟩ := hc
   obtain ⟨_, _, -, -, -, -, -, h⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
     hlu hnd fun a ha => capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV
-      (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
+      (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
   exact h
 
 /-- The calls that lift lambdas hold function values of the types of `liftLamRefs`, whose applications
@@ -628,7 +628,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
   cases hB
   obtain ⟨ws, v', hcap, hvT, hve, hh, hvk, -⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
     hlu hnd fun a ha => capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV
-      (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
+      (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
   rw [tyBeq_eq _ _ hr] at hvT
   cases hh with
   | code hcd =>

@@ -2431,8 +2431,11 @@ def liftDefined (checked : Checked) : Checked :=
   let special : Sexp × Sexp → Bool := fun (_, m) => match m with
     | .expr (.atom h :: _) => h == lambdaIn || h == nestedIn
     | _ => false
-  -- a lambda whose body has no lambda is only of interest where its application has one
-  let qls := if checked.lambdaSources.length ≤ 1 then [] else checked.queryLambdas
+  -- the lambdas of the constraints are only of interest where an application has one, or is one
+  let inner := checked.lambdaSources.any fun
+    | .expr [.atom "=", _, e] => (atomsS e).any ("lambda!".isPrefixOf ·)
+    | _ => false
+  let qls := if checked.lambdaSources.length ≤ 1 && !inner then [] else checked.queryLambdas
   let qls := qls ++ (qls.map (letsConsts checked.script 1000)).filter fun l => !qls.contains l
   if qls.isEmpty && !checked.defined.any (·.any special) && !checked.expressions.any hasLambda then
     checked else
