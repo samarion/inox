@@ -574,17 +574,35 @@ theorem semTargetsOf_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.
     semTargetsOf (condReached s p.eqs) p cands base blocks = semTargetsP s p0 cands [] [] base blocks :=
   semTargetsW_eq s hp (startTab_eq cands) blocks (Before.of_spec base) (cyc := []) fun t => by simp
 
+/-- The symbol that the call `t` applies. -/
+def headTerm : Term → Term
+  | .Apply f _ => headTerm f
+  | t => t
+
+/-- The equation of each function symbol with itself, for those of the calls that the targets of `r`
+start. -/
+def symEqs (r : TermSteps) : List Term :=
+  ((r.starts.map fun q => headTerm q.2).eraseDups.filter fun h => match __eo_to_smt h with
+    | .UConst _ _ => true
+    | _ => false).map fun h => Extend.mkEq h h
+
+/-- The clauses that the check of the intended model starts from: the base clauses, and trivial ones
+that mention the function symbols of the calls that the targets start (`symEqs`), which no step
+defines. A call can thus start before any clause is about its function, as that of a function which
+only the body of another one calls. -/
+def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r
+
 /-- The targets of the `Enables` steps of `r` that hold, in the intended model, exactly where the
 calls of the instances that they start give values. The others mean that one of their blockers
 holds. -/
 def semTargets (r : TermSteps) : List SmtTerm :=
-  semTargetsP (condSrcOf r) (pathsOf r) (startCands r) [] [] r.base (blocksOf r.fresh)
+  semTargetsP (condSrcOf r) (pathsOf r) (startCands r) [] [] (modelBase r) (blocksOf r.fresh)
 
 /-- `semTargets`, reading each step once (`semTargetsOf`). -/
 def semTargetsOnce (r : TermSteps) : List SmtTerm :=
   let p := pathsEv r
   let t := CondTab.of (condSrcOf r) p.eqs
-  semTargetsOf (condReachedT t) p (startCands r) r.base (blocksOf r.fresh)
+  semTargetsOf (condReachedT t) p (startCands r) (modelBase r) (blocksOf r.fresh)
 
 @[csimp] theorem semTargets_eq_once : @semTargets = @semTargetsOnce :=
   funext fun r => by
@@ -621,7 +639,7 @@ def pathsI (r : TermSteps) : Paths :=
 /-- `pathsI`, reading the paths of the certificate once. -/
 def pathsIOnce (r : TermSteps) : Paths :=
   let p0 := pathsEv r
-  let p := pathsSemP p0 (semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 (startCands r) r.base (blocksOf r.fresh)) r.fresh
+  let p := pathsSemP p0 (semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 (startCands r) (modelBase r) (blocksOf r.fresh)) r.fresh
   { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits }
 
 @[csimp] theorem pathsI_eq_once : @pathsI = @pathsIOnce := by
@@ -644,7 +662,7 @@ def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
 def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   let p0 := pathsEv r
   let cs := startCands r
-  let ts := semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 cs r.base (blocksOf r.fresh)
+  let ts := semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 cs (modelBase r) (blocksOf r.fresh)
   let p := pathsSemP p0 ts r.fresh
   guardedCallsOn r { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits } (candsOf cs ts r.fresh)
 
@@ -759,7 +777,7 @@ theorem blocksOkW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.bas
 can follow the base clauses, in blocks, with the meanings of their targets (`semTargets`). -/
 def intendedCheck (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup &&
-    blocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (addClauseNames {} r.base) [] r.base
+    blocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (addClauseNames {} (modelBase r)) [] (modelBase r)
       (blocksOf r.fresh)
 
 /-- `intendedCheck`, reading each step once. -/
@@ -769,16 +787,17 @@ def intendedCheckOnce (r : TermSteps) : Bool :=
     let p := pathsEv r
     let t := CondTab.of s p.eqs
     let cands := startCands r
+    let base := modelBase r
     let blocks := blocksOf r.fresh
-    blocksOkW (condReachedT t) p (PairTab.addAll ∅ cands) (TermTab.addAll ∅ (semTargetsOf (condReachedT t) p cands r.base blocks)) (Before.of r.base)
-      (addClauseNames {} r.base) blocks
+    blocksOkW (condReachedT t) p (PairTab.addAll ∅ cands) (TermTab.addAll ∅ (semTargetsOf (condReachedT t) p cands base blocks)) (Before.of base)
+      (addClauseNames {} base) blocks
 
 @[csimp] theorem intendedCheck_eq_once : @intendedCheck = @intendedCheckOnce := by
   funext r
   have hp : (pathsEv r).eqs = (pathsOf r).eqs ∧ (pathsEv r).base = (pathsOf r).base ∧
       (pathsEv r).alls = (pathsOf r).alls := ⟨rfl, rfl, rfl⟩
   simp only [intendedCheckOnce, condReachedT_eq, semTargetsOf_eq _ hp]
-  rw [blocksOkW_eq _ hp (startTab_eq _) (TermTab.contains_ofList _) _ _ (Before.of_spec r.base)]
+  rw [blocksOkW_eq _ hp (startTab_eq _) (TermTab.contains_ofList _) _ _ (Before.of_spec (modelBase r))]
   rfl
 
 /-- Whether each derived clause of `r` follows from a definition among its clauses, and every
@@ -940,7 +959,7 @@ definitions interleaved with monotone Boolean cycles. -/
 def intendedCheckExt (r : TermSteps) : Bool :=
   decide (targetsOf r.fresh).Nodup &&
     valBlocksOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r)
-      (addClauseNames {} r.base) [] r.base (blocksOf r.fresh)
+      (addClauseNames {} (modelBase r)) [] (modelBase r) (blocksOf r.fresh)
 
 /-- Every certificate accepted by `intendedCheck` is also accepted by `intendedCheckExt`. -/
 theorem intendedCheck_imp_intendedCheckExt {r : TermSteps} (h : intendedCheck r = true) :

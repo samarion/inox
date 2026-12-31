@@ -933,7 +933,7 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
         else []
 
 /-- The instances at the terms `ks` of the universal quantifiers that the bodies of the functions of the
-calls `callsI` assume (`qasmsC`), with the terms of the arguments of the call for the parameters: each
+calls `callsI` and `te.vals`, those of the bodies of lambdas included, assume (`qasmsC`), with the terms of the arguments of the call for the parameters: each
 under the guard of the call and the conditions of the quantifier, under those of `te.alts`, one of which
 holds where the program doesn't give the type to the term, and where the body of the quantifier can get
 stuck, unless it fails there (`failsOf`). -/
@@ -944,7 +944,8 @@ def bodyInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
   if es.isEmpty || !dataCheck D then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let cs := ratConsts r
-  ((Inox.Rules.callsI r).filter fun q => decide (__smtx_typeof q.1 = .Bool)).flatMap fun q =>
+  ((Inox.Rules.callsI r ++ te.vals).filter fun q => es.any (fun e => smtHead (lhsOf e) == smtHead q.2) &&
+      decide (__smtx_typeof q.1 = .Bool)).eraseDups.flatMap fun q =>
     (es.filter fun e => smtHead (lhsOf e) == smtHead q.2 && paramsB e.params (smtArgs q.2) &&
       (smtArgs q.2).all noVarB).flatMap fun e =>
     ((qasmsC D S (sigOf e).params (bindParams e.params (smtArgs q.2)) (bodyOf e)).filter fun a =>
@@ -1268,7 +1269,10 @@ theorem bodyInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
     · simp [h] at hD
     · rfl)
   obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
-  obtain ⟨hq, hqt⟩ := List.mem_filter.mp hq
+  obtain ⟨hq, hqt⟩ := List.mem_filter.mp (List.mem_eraseDups.mp hq)
+  have hqt := (Bool.and_eq_true_iff.mp hqt).2
+  replace hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (Inox.Rules.callsI r ++ te.vals) :=
+    inv_append hJ hte.vals
   obtain ⟨e, he, hu⟩ := List.mem_flatMap.mp hu
   obtain ⟨he, hem⟩ := List.mem_filter.mp he
   simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hem

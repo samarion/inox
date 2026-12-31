@@ -406,6 +406,16 @@ theorem extend_eq_append :
     change extend (assums ++ st.clauses) sts = _
     rw [extend_eq_append (assums ++ st.clauses) sts, List.flatMap_cons, List.append_assoc]
 
+omit [FunTyping] [FunCodes] in
+/-- The clauses that the check of the intended model starts from hold where the base clauses do. -/
+theorem satisfies_modelBase {M : SmtModel} {r : TermSteps} (h : Satisfies M r.base) :
+    Satisfies M (modelBase r) := by
+  refine ⟨h.1, fun t ht => (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_⟩
+  obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+  rw [Extend.eo_to_smt_mkEq]
+  simp only [__smtx_model_eval]
+  exact eval_eq_self _
+
 /-- An accepted certificate whose steps `intendedCheckExt` accepts (as it accepts those that
 `intendedCheck` does, `intendedCheck_imp_intendedCheckExt`) has no model of its base clauses
 where the calls and the variables agree with a solution, given that its facts hold in its intended
@@ -435,13 +445,18 @@ theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sou
   obtain ⟨hnd, hen⟩ := hin
   obtain ⟨M1, ⟨hA1, hK1⟩, hs1, ho1⟩ := extend_sat_blocks hO hTW hty hS hP hEnv (all := r.fresh) hnd
     hbase hE halls hcs (Good := fun M => Agrees G O P D S Γ env M ∧ K M) (fun _ h => h.1)
-    (blocksOf r.fresh) _ [] r.base (namesCover_base r.base) (by simp) (by simp) (by simp)
+    (blocksOf r.fresh) _ [] (modelBase r) (namesCover_base _) (by simp) (by simp) (by simp)
     (fun st h => by rwa [flatten_blocksOf] at h)
     (fun st h => by
       rw [flatten_blocksOf] at h
       exact KeepsConst.and (keeps_of_apart hapart st h) (hK st h))
-    hen M ⟨hA, hKM⟩ hsat (by simp)
-  rw [flatten_blocksOf, ← extend_eq_append] at hs1
+    hen M ⟨hA, hKM⟩ (satisfies_modelBase hsat) (by simp)
+  rw [flatten_blocksOf] at hs1
+  replace hs1 : Satisfies M1 (extend r.base r.fresh) := by
+    rw [extend_eq_append]
+    refine ⟨hs1.1, fun t ht => hs1.2 t ?_⟩
+    simp only [modelBase, List.mem_append] at ht ⊢
+    exact ht.elim (fun h => .inl (.inl h)) .inr
   rw [flatten_blocksOf, List.nil_append] at ho1
   obtain ⟨cmds, hParse⟩ := hassums
   simp only [closedCheck, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,

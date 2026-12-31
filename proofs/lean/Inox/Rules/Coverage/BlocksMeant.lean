@@ -58,8 +58,8 @@ theorem blocksOkB_of {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTer
 def BlocksMeant (r : TermSteps) : Prop :=
   ∀ pre b post, blocksOf r.fresh = pre ++ b :: post →
     BlockMeant (condSrcOf r) (pathsOf r) (startCands r) (semTargets r)
-      (addClauseNames (addClauseNames {} r.base) (pre.flatten.flatMap Step.clauses)) pre.flatten
-      (r.base ++ pre.flatten.flatMap Step.clauses) b
+      (addClauseNames (addClauseNames {} (modelBase r)) (pre.flatten.flatMap Step.clauses)) pre.flatten
+      (modelBase r ++ pre.flatten.flatMap Step.clauses) b
 
 /-- **The check of the intended model accepts steps block by block**, where each block is fresh
 after those before it, monotone in its constants if it has several steps, and its `Enables` steps
@@ -68,7 +68,7 @@ theorem intendedCheck_of_blocks {r : TermSteps} (hd : r.fresh.Pairwise fun a b =
     (hm : BlocksMeant r) : intendedCheck r = true := by
   unfold intendedCheck
   rw [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨targets_nodup hd, blocksOkB_of _ _ [] r.base fun pre b post he => by
+  exact ⟨targets_nodup hd, blocksOkB_of _ _ [] (modelBase r) fun pre b post he => by
     simpa only [List.nil_append] using hm pre b post he⟩
 
 /-! ## The `Enables` steps after what they mention
@@ -124,9 +124,9 @@ each target has blockers and that the blockers of those that mean their calls re
 theorem enablesMeant_of_before {r : TermSteps}
     (h : ∀ pre c bs post, r.fresh = pre ++ Step.enables c bs :: post → bs ≠ [] ∧
       (isCyc (semTargets r) c = true →
-        (∀ q ∈ startCands r, q.1 = __eo_to_smt c → ConstsBefore r.base pre q.2) ∧
+        (∀ q ∈ startCands r, q.1 = __eo_to_smt c → ConstsBefore (modelBase r) pre q.2) ∧
         enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true) ∧
-      (isCyc (semTargets r) c = false → ∀ b ∈ bs, ConstsBefore r.base pre (__eo_to_smt b))) :
+      (isCyc (semTargets r) c = false → ∀ b ∈ bs, ConstsBefore (modelBase r) pre (__eo_to_smt b))) :
     EnablesMeant r := by
   rw [LoopCut.enablesMeant_iff]
   intro pre c bs post he
@@ -182,10 +182,10 @@ and of a target that means its calls, that they come after what they mention and
 reach them. -/
 theorem enablesMeant_of_apart {r : TermSteps} (ho : r.fresh.Pairwise Apart)
     (h : ∀ pre c bs post, r.fresh = pre ++ Step.enables c bs :: post → bs ≠ [] ∧ Introduces (Step.enables c bs) ∧
-      (∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b), (∃ a ∈ r.base, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+      (∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b), (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
         ∃ st' ∈ r.fresh, SelfClause st' ∧ __eo_to_smt st'.const = .UConst p.1 p.2) ∧
       (isCyc (semTargets r) c = true →
-        (∀ q ∈ startCands r, q.1 = __eo_to_smt c → ConstsBefore r.base pre q.2) ∧
+        (∀ q ∈ startCands r, q.1 = __eo_to_smt c → ConstsBefore (modelBase r) pre q.2) ∧
         enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true)) :
     EnablesMeant r :=
   enablesMeant_of_before fun pre c bs post he =>
