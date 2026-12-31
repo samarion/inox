@@ -1,0 +1,7 @@
+(set-option :assume-checked true)
+(declare-const a Int)(declare-const b Int)
+(define-fun div0 ((x Int) (y Int)) Bool (exists ((k Int)) (= y (* k x))))
+(define-fun dm ((x Int) (y Int)) Bool (let ((h (div0 x y))) (assume h h)))
+(assert (dm a b))(assert (= a 0))(assert (= b 1))
+(check-sat)
+(get-proof)

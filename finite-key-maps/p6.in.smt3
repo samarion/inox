@@ -1,0 +1,8 @@
+(set-option :assume-checked true)
+(declare-datatypes (A) ((Arr (mkArr (arr (Array (_ BitVec 8) A)) (size (_ BitVec 8))))))
+(declare-datatype Bm ((mkBm (bm (Array Bool Int)) (n Int))))
+(declare-const a (_ BitVec 8))(declare-const b Int)
+(define-fun f ((m (Array Bool Int))) Bm (mkBm (store m true 3) 4))(declare-const m (Array Bool Int))
+(assert (not (= (select (bm (f m)) true) 3)))
+(check-sat)
+(get-proof)

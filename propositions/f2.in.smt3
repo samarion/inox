@@ -1,0 +1,7 @@
+(set-option :assume-checked true)
+(declare-const a Int)(declare-const b Int)
+(define-fun div0 ((x Int) (y Int)) Bool (exists ((k Int)) (= y (* k x))))
+(define-fun dm ((x Int) (y Int)) Bool (assume (< x y) (div0 x y)))
+(assert (dm a b))(assert (< b a))
+(check-sat)
+(get-proof)

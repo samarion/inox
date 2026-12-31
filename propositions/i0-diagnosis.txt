@@ -1,0 +1,22 @@
+not shown /tmp/tip/i0.txt 1: the input is not linked with the query
+ITEMS lems true quots true [4]
+UINFO total false []
+UCALLS [?, ?] rich [true] apps [(witness!0!1, (@u.32, ((some (fun1!5$0[T!0!2,Bool])=>T!0!2), (some ([data fun1!5$0], wrap (T!0!2, T!0!0#0)))))), (fun1!6$0.0, (@u.27, ((some (T!0!2)=>Bool), (some ([wrap (T!0!2, T!0!0#0)], bool))))), (fun1!6$0.1, (@u.27, ((some (T!0!2)=>Bool), (some ([wrap (T!0!2, T!0!0#0)], bool)))))] vark [(x!2!0, int), (y!2!0, int), (witness!0!1, code @u.32)]
+vars [(x!2!0, Int), (y!2!0, Int), (witness!0!1, (fun1!5$0[T!0!2,Bool])=>T!0!2)]
+tys [(@u.126, (code @u.27, (T!0!2)=>Bool)), (@u.125, (wrap (T!0!2, T!0!0#0), T!0!2)), (@u.124, (code @u.32, (fun1!5$0[T!0!2,Bool])=>T!0!2))] tot []
+free [(@u.27, ([Int, T!0!0[]], Bool)), (@u.124, ([Int], Bool)), (@u.125, ([T!0!0[]], Bool)), (@u.32, ([Int, fun1!5!1[]], T!0!0[])), (@u.126, ([Int], Bool)), (@u.13, ([Int, T!0!0[]], Bool)), (@u.3, ([Int, fun1!5!1[]], Bool))]
+phi [(divide_multiply!0$0, (divide_multiply!0$0, ([], @u.56)))]
+unints []
+mu [({fun1!5$0[T!0!2,Bool] | true}, fun1!5!1)] kd [] kf [(fun1!5$0, [T!0!2, Bool])] kappa [((fun1!6$0, fun1!5$0), fun1!5!1#0)] tau [(T!0!2, T!0!0#0)]
+sorts [(fun1!5$0, ([A1!0!0, R!21!0], (none, none)))] quots false props [divide!0$0, introduction_exists!0$0, divide_multiply!0$0] instIds [fun1!5$0] propSort [false] fields [false] eqList []
+inst [(fun1!5$0, (false, (true, (false, (false, false)))))] kdOk true kfOk true kdom []
+bad free []
+bad fun divide_multiply!0$0 ~> @u.56: [(x!1!1, Int), (y!1!1, Int), (z!0!1, Int)] (passume (divide!0$0 x!1!1 y!1!1) (let holds!1!0 (let tmp!0!1 (introduction_exists!0$0 (Times (elimination_exists!0$0 (fun1!6$0 (lambda (k!1!1:Int) …) (lambda (k!4!1:Int) …))) z!0!1) (fun1!6$0 (lambda (k!2!0:Int) (Equals (Times … …) (Times … …))) (lambda (k!5!0:Int) true))) (divide!0$0 x!1!1 (Times y!1!1 z!0!1))) (passume holds!1!0 holds!1!0))) ~> [(@u.151, Int), (@u.152, Int), (@u.153, Int)] (passume (pand (pnot (forall (k!0!4:Int) (Not (Equals @u.152 (Times k!0!4 (Times … …)))))) (pnot (forall (k!0!5:Int) (Not (Equals (Times @u.152 (Times … …)) (Times k!0!5 (Times … …))))))) true)
+q true lowerOkW=false : (And (passume (forall (p!1:(fun1!5!1)) (por (forall (t!5:(T!0!0)) …) (@u.27 … …))) true) (Not (Implies true (Not (Equals … …)))) (GreaterThan @u.115 0) (Not (assume (And (Not …) (@u.56 … … …)) (Not (passume … …)))))
+q true lowerOkW=false : @u.62
+q true lowerOkW=false : @u.28
+q true lowerOkW=false : @u.1
+q true lowerOkW=false : (Not @u.83)
+q true lowerOkW=false : (Not @u.100)
+q true lowerOkW=false : (Not @u.49)
+certify holds of 0 of 1 certificates (Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)
