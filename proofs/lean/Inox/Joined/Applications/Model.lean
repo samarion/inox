@@ -931,6 +931,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     at htyp'
   rw [← hLp0] at htyp'
   obtain ⟨htf, ⟨htfe, hinvs⟩, -⟩ := htyp'
+  rw [hnq, Option.isSome_none, Bool.false_or] at htf
   have hGtyp : ∀ T g s', (T, g, s') ∈ L.typFns → appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
     intro T g s' hm
     obtain ⟨e, he, hn⟩ := htfe _ hm

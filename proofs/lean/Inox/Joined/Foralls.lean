@@ -575,6 +575,38 @@ theorem instSk_ns {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hC : Cto
       simp only [finstanceA, hbs] at hm
       exact hs rfl (hC.part_of_quants hq hp) hp tys vars bs rfl hbs ⟨m, hm⟩
 
+/-- The call of the typing function that a quantifier of the query is guarded with for the parameter `p` of the
+quantifier of the input, of an instance of a datatype whose typing function `S.typFns` has, at the variable
+of `tps` that `ω` matches with `p`. -/
+def typGuard (S : LSig) (ω : List (Id × Id)) (tps : List (Id × Ty)) (p : Param) : Option Expr :=
+  match ω.lookup (pparam p).1, typFnOf S.typFns (pparam p).2 with
+  | some k, some (g, s') =>
+    if (match tps.lookup k with
+        | some T' => tyEq 100 T' (.ADTType s' [])
+        | none => false) && ((pparam p).2 matches .ADTType _ _) then
+      some (.FunctionInvocation g [] [.Variable k]) else none
+  | _, _ => none
+
+/-- The parts of a quantifier and of the implication that the body of its counterpart in the query is. -/
+def guardedParts : Expr → Expr → Option (List Param × Expr × Expr × Expr)
+  | .Forall ps body, .Implies g b' => some (ps, body, g, b')
+  | _, _ => none
+
+theorem guardedParts_eq {e b' : Expr} {ps : List Param} {body g b'' : Expr}
+    (h : guardedParts e b' = some (ps, body, g, b'')) : e = .Forall ps body ∧ b' = .Implies g b'' := by
+  unfold guardedParts at h
+  split at h
+  · cases h; exact ⟨rfl, rfl⟩
+  · cases h
+
+/-- The guard `g` of a quantifier of the query guards each parameter of `ps` that no variable of the query may
+stand for otherwise (`pickOk`) by the call of its typing function (`typGuard`), and nothing else. -/
+def typGuarded (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id)) (tps : List (Id × Ty))
+    (ps : List Param) (g : Expr) : Bool :=
+  ps.all (fun p => pickOk M S.wraps S.instOf ω tps p ||
+    (typGuard S ω tps p).any fun c => (guardConjs g).any (Inox.Lowered.exprEq 100 · c)) &&
+  (guardConjs g).all fun c => ps.any fun p => (typGuard S ω tps p).any (Inox.Lowered.exprEq 100 c ·)
+
 /-- Whether `e`, where it holds, is lowered to `b'`, which then holds, where the variables `tps`
 of the query, which its quantifiers bind, are the parameters of the quantifiers of `e` that `ω`
 matches with them. A quantifier of one parameter may also be lowered to `(=> true b')`, where
@@ -635,19 +667,14 @@ def trueCheck (S : LSig) (sk : Bool) (Px : (Id → Option (Expr × LK)) → Expr
         | none => false
       | _, _ => false
     | _, _ => false) ||
-    -- a quantifier over an instance of a datatype with refined type arguments or invariants, lowered to one
-    -- over its datatype of Logos whose body is guarded by the call of its typing function
-    (match e, b' with
-    | .Forall [.Param x T] body, .Implies (.FunctionInvocation g [] [.Variable k']) b'' =>
-      match ω.lookup x, typFnOf S.typFns T with
-      | some k, some (g0, s') => (sk && S.quants || S.total || instSafe body || nx [.Param x T] body) && k' == k && g == g0 &&
-          (match tps.lookup k with
-            | some T' => tyEq 100 T' (.ADTType s' [])
-            | none => false) &&
-          (T matches .ADTType _ _) &&
-          trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
-      | _, _ => false
-    | _, _ => false) ||
+    -- a quantifier with parameters of instances of datatypes with refined type arguments or invariants, or
+    -- that hold values of quotients, lowered to one over their datatypes of Logos whose body is guarded by the
+    -- calls of their typing functions
+    (match guardedParts e b' with
+    | some (ps, body, g, b'') =>
+      (sk && S.quants || S.total || instSafe body || nx ps body) && typGuarded S M ω tps ps g &&
+        trueCheck S sk Px M ω tps noNx n (uwctx Γ S.wraps S.instOf ω ps) body b''
+    | none => false) ||
     -- a quantifier over a sort with an invariant, lowered to one over the datatype of the sort whose
     -- body is guarded by what the invariant is lowered to, where it always has a value
     (match e, b' with
@@ -1004,25 +1031,49 @@ def UOk (K : CMap) (C : Codes) (T : Id → List Ty → Option (Id × List LK))
       ∃ v', VK K C k v v' CT ∧ lookup_var vars y = .Ok v') ∧ UOk K C T Cd W nm ω vars CT ps vs
   | _, _ => True
 
-theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
+/-- The value `up` gives of the variable of the query that `ω` matches with the parameter is of the type of the
+parameter, which its kind is lowered to the value of the variable at. -/
+def PickG (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (up : Value → Value)
+    (ω : List (Id × Id)) (vars : List Binding) (p : Param) : Prop :=
+  ∃ k v, uwitVar S.wraps S.instOf ω (pparam p).1 (pparam p).2 =
+      some (k, fieldKindOfTy S.instOf (pparam p).2) ∧ ((pparam p).2 matches .ADTType _ _) = true ∧
+    lookup_var vars k = .Ok v ∧ (∀ E, env_types E = [] → O.has_type Ps E (up v) (pparam p).2 = true) ∧
+      Has S.kinds Cd (fieldKindOfTy S.instOf (pparam p).2) (up v) ∧
+      VK S.cmap C (fieldKindOfTy S.instOf (pparam p).2) (up v) v CT
+
+/-- `pick` gives values of the types of the parameters, which the variables of the query stand for, where
+these are guarded by the typings of the values (`PickG`) or may stand for any. -/
+theorem pick_specG {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
     {Cd : Vals} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hU : UpOk G O Ps Q S C Cd up M CT) {ω : List (Id × Id)}
     {tps : List (Id × Ty)} {vars : List Binding}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind S.instOf T).isSome = true →
       ∃ v, lookup_var vars y = .Ok v ∧ UWitV O Q v T) :
-    ∀ {ps : List Param} {E : Env}, env_types E = [] → ps.all (pickOk M S.wraps S.instOf ω tps) = true →
+    ∀ {ps : List Param} {E : Env}, env_types E = [] →
+      (∀ p ∈ ps, pickOk M S.wraps S.instOf ω tps p = true ∨ PickG O Ps S C Cd CT up ω vars p) →
       O.params_have_types Ps E (pick up S.wraps S.instOf ω vars ps) ps = true ∧
         UOk S.cmap C S.kinds Cd S.wraps S.instOf ω vars CT ps (pick up S.wraps S.instOf ω vars ps)
   | [], E, _, _ => ⟨hO.params_of_det Oracle.Det.params_nil, by simp [UOk]⟩
   | .Param x T :: ps, E, hty, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨hp, hr⟩ := h
-    simp only [pickOk, pparam, Bool.and_eq_true] at hp
-    obtain ⟨-, hw⟩ := hp
+    have hp := h _ (.head _)
+    have hr := fun p hp => h p (.tail _ hp)
     -- the value of the parameter, of its type, and what it stands for
     have hhead : ∃ v, pick up S.wraps S.instOf ω vars (.Param x T :: ps) = v :: pick up S.wraps S.instOf ω vars ps ∧
         O.has_type Ps E v T = true ∧ ∀ y k, uwitVar S.wraps S.instOf ω x T = some (y, k) →
           Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ lookup_var vars y = .Ok v' := by
+      rcases hp with hp | ⟨k, v, hv, hm, hl, h1, h2, h3⟩
+      swap
+      · refine ⟨up v, ?_, h1 E hty, fun y' k' h => ?_⟩
+        · cases T <;> simp [pparam] at hm
+          simp only [pparam] at hv
+          simp [pick, hv, hl, fieldKindOfTy]
+        · simp only [pparam] at hv h2 h3
+          rw [hv] at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨h2, v, h3, hl⟩
+      simp only [pickOk, pparam, Bool.and_eq_true] at hp
+      obtain ⟨-, hw⟩ := hp
       cases hv : uwitVar S.wraps S.instOf ω x T with
       | none =>
         rw [hv] at hw
@@ -1125,11 +1176,22 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
             exact ⟨hH, _, by simpa only [VK] using hV, hl⟩
         · cases hvx
     obtain ⟨v, hpick, hv, hl⟩ := hhead
-    obtain ⟨ih1, ih2⟩ := pick_spec (E := env_bind E x v) hO hTW hU htps
+    obtain ⟨ih1, ih2⟩ := pick_specG (E := env_bind E x v) hO hTW hU htps
       (by cases E; simpa [env_bind, env_types] using hty) hr
     rw [hpick]
     refine ⟨?_, hl, ih2⟩
     exact hTW.params_cons_up hO hv ih1
+
+theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
+    {Cd : Vals} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hU : UpOk G O Ps Q S C Cd up M CT) {ω : List (Id × Id)}
+    {tps : List (Id × Ty)} {vars : List Binding}
+    (htps : ∀ y T, tps.lookup y = some T → (uwitKind S.instOf T).isSome = true →
+      ∃ v, lookup_var vars y = .Ok v ∧ UWitV O Q v T) :
+    ∀ {ps : List Param} {E : Env}, env_types E = [] → ps.all (pickOk M S.wraps S.instOf ω tps) = true →
+      O.params_have_types Ps E (pick up S.wraps S.instOf ω vars ps) ps = true ∧
+        UOk S.cmap C S.kinds Cd S.wraps S.instOf ω vars CT ps (pick up S.wraps S.instOf ω vars ps) := fun hE h =>
+  pick_specG hO hTW hU htps hE fun p hp => .inl (List.all_eq_true.mp h p hp)
 
 theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -1971,6 +2033,68 @@ theorem or_single_stuck {G : Graph} {O : Oracle} {P : Program} {env : Env} {a : 
   · next hc => simp
   · cases h
 
+/-- A guard whose conjuncts have Boolean values has one, and its conjuncts say what they do where it holds. -/
+theorem guardConjs_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} {Q : Expr → Prop} (g : Expr)
+    (h : ∀ c ∈ guardConjs g, ∃ b N, (∀ f, N ≤ f → feval_boolA A G O P f env c = .Ok b) ∧ (b = true → Q c)) :
+    ∃ b N, (∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok b) ∧ (b = true → ∀ c ∈ guardConjs g, Q c) := by
+  unfold guardConjs at h ⊢
+  split at h
+  · next gs =>
+    obtain ⟨b, N, h1, h2⟩ := andA_eval (A := A) (G := G) (O := O) (P := P) (env := env) (Q := Q) (gs.map fun c => (c, c))
+      fun a ha => by
+        obtain ⟨c, hc, rfl⟩ := List.mem_map.mp ha
+        exact h c hc
+    refine ⟨b, N, fun f hf => ?_, fun hb c hc => h2 hb (c, c) (List.mem_map.mpr ⟨c, hc, rfl⟩)⟩
+    have := h1 f hf
+    simp only [List.map_map, Function.comp_def, List.map_id'] at this
+    simp only [feval_boolA, fevalA, this]
+  · next hg =>
+    obtain ⟨b, N, h1, h2⟩ := h g (.head _)
+    exact ⟨b, N, h1, fun hb c hc => by cases List.mem_singleton.mp hc; exact h2 hb⟩
+
+/-- The call of the typing function that guards a parameter has a Boolean value, and where it is true, the value
+of the variable is lowered from one of the type of the parameter. -/
+theorem typGuard_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {up : Value → Value}
+    {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT) {ω : List (Id × Id)} {tps : List (Id × Ty)}
+    {ps : List Param} {env' : Env} (htps : ∀ y T, tps.lookup y = some T → (uwitKind S.instOf T).isSome = true →
+      ∃ v, lookup_var (env_vars env') y = .Ok v ∧ UWitV O P v T) {p : Param} {c : Expr}
+    (h : typGuard S ω tps p = some c) :
+    ∃ b N, (∀ f, N ≤ f → feval_bool G O P f env' c = .Ok b) ∧
+      (b = true → ∀ q ∈ ps, typGuard S ω tps q = some c → PickG O Ps S C Cd CT up ω (env_vars env') q) := by
+  have key : ∀ {q : Param}, typGuard S ω tps q = some c → ∃ k g s' v' E', c = .FunctionInvocation g [] [.Variable k] ∧
+      ω.lookup (pparam q).1 = some k ∧ ((pparam q).2, g, s') ∈ S.typFns ∧ ((pparam q).2 matches .ADTType _ _) = true ∧
+      lookup_var (env_vars env') k = .Ok v' ∧ O.has_type P E' v' (.ADTType s' []) = true := by
+    intro q h
+    unfold typGuard at h
+    split at h
+    · next k g s' hk htf =>
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
+      obtain ⟨⟨h1, h2⟩, rfl⟩ := h
+      obtain ⟨T', hlk, rfl⟩ : ∃ T', tps.lookup k = some T' ∧ T' = .ADTType s' [] := by
+        cases hlk : tps.lookup k with
+        | none => simp [hlk] at h1
+        | some T' => simp only [hlk] at h1; exact ⟨T', rfl, Inox.Lowered.tyEq_eq _ _ _ h1⟩
+      obtain ⟨v', hl, hwv⟩ := htps k _ hlk (by simp [uwitKind])
+      rcases hwv with hwv | ⟨s'', he', E', ht⟩
+      · exact absurd hwv (by simp [WitV, WitV.WitV0, keptTy])
+      cases he'
+      exact ⟨k, g, s', v', E', rfl, hk, typFnOf_mem htf, h2, hl, ht⟩
+    · cases h
+  obtain ⟨k, g, s', v', E', rfl, hk, hmem, hpw, hl, ht⟩ := key h
+  obtain ⟨b, f0, hb0⟩ := hU.total v' _ g s' E' (env_types env') hmem ht
+  refine ⟨b, f0, fun f hf => by simp [fevalA, feval_boolA, feval_listA, hl, hb0 f hf], ?_⟩
+  rintro rfl q - hq
+  obtain ⟨k1, g1, s1, v1, E1, he, hk1, hmem1, hpw1, hl1, ht1⟩ := key hq
+  cases he
+  obtain rfl : v' = v1 := by rw [hl] at hl1; cases hl1; rfl
+  have hty := fun E (hE : env_types E = []) =>
+    hU.guarded v' _ g s1 E E1 hmem1 hE ht1 ⟨f0, _, hb0 f0 (le_refl _)⟩
+  refine ⟨k, v', ?_, hpw1, hl, fun E hE => (hty E hE).1, (hty (.Env [] []) rfl).2⟩
+  revert hpw1
+  cases (pparam q).2 with
+  | ADTType s0 Ts => intro _; cases Ts <;> simp [uwitVar, hk1, pwitKind, uwitKind, fieldKindOfTy, erase_all]
+  | _ => intro h; simp at h
+
 /-- Where `e` gets stuck, so does what `trueCheck` lowers it to with `sk`. -/
 theorem true_stuck {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -2123,7 +2247,11 @@ theorem true_stuck {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
       · cases h
     all_goals
       split at h
-      · simp only [fevalA] at he; cases he
+      · first
+          | simp only [fevalA] at he; cases he
+          | next hq =>
+            obtain ⟨rfl, -⟩ := guardedParts_eq hq
+            simp only [fevalA] at he; cases he
       · cases h
 
 /-- Where `e` holds, what `trueCheck` lowers it to holds, where the variables of the query that
@@ -2509,66 +2637,47 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
         · cases h
       · cases h
     · split at h
-      · next x T body g k' b'' =>
-        split at h
-        · next k g0 s' hk htf =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨⟨⟨⟨hsafe, hkk⟩, hgg⟩, htk⟩, hpw⟩, hb⟩ := h
-          subst k' g0
-          have hmem := typFnOf_mem htf
-          -- the value of the variable of the query, of the datatype of the typing function
-          obtain ⟨T', hlk, hT'⟩ : ∃ T', tps.lookup k = some T' ∧ T' = .ADTType s' [] := by
-            cases hlk : tps.lookup k with
-            | none => simp [hlk] at htk
-            | some T' => simp only [hlk] at htk; exact ⟨T', rfl, Inox.Lowered.tyEq_eq _ _ _ htk⟩
-          subst hT'
-          obtain ⟨v', hl, hwv⟩ := htps k _ hlk (by simp [uwitKind])
-          rcases hwv with hwv | ⟨s'', he', E', ht⟩
-          · exact absurd hwv (by simp [WitV, WitV.WitV0, keptTy])
-          cases he'
-          obtain ⟨b, f0, hb0⟩ := hU.total v' T g s' E' (env_types env') hmem ht
-          cases b with
-          | false =>
-            exact ⟨f0, fun f hf => by simp [fevalA, feval_boolA, feval_listA, hl, hb0 f hf]⟩
-          | true =>
-            -- the typing function holds, so the value of the input is of the type, and the
-            -- instance of the quantifier at it holds
-            obtain ⟨hty1, hhas, hvk⟩ :=
-              hU.guarded v' T g s' env E' hmem hty ht ⟨f0, _, hb0 f0 (le_refl _)⟩
-            have hux : uwitVar S.wraps S.instOf ω x T = some (k, fieldKindOfTy S.instOf T) := by
-              cases T with
-              | ADTType s0 Ts =>
-                cases Ts <;> simp [uwitVar, hk, pwitKind, uwitKind, fieldKindOfTy, erase_all]
-              | _ => simp at hpw
-            have hn1 : UOk S.cmap C S.kinds Cd S.wraps S.instOf ω (env_vars env') CT [.Param x T] [up v'] := by
-              simp only [UOk, and_true]
-              intro y k1 h1
-              rw [hux] at h1
-              simp only [Option.some.injEq, Prod.mk.injEq] at h1
-              obtain ⟨rfl, rfl⟩ := h1
-              exact ⟨hhas, v', hvk, hl⟩
-            have hpr : O.params_have_types Ps env [up v'] [.Param x T] = true :=
-              hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
-            obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (instSk_ns hC hsafe hNx ((Inox.Local.pht_capture_iff hO hTW).2 hpr) (by
-                rintro rfl hSP hpf tys vars bs heq hbs ⟨m, hm⟩
-                cases heq
-                exact (hNS rfl hpf).2 ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf hSP (hNS rfl hpf).1 n _ _ body _ m (by envty)
-                  (envOk_uwctx (ω := ω) (ps := [Param.Param x T]) hE
-                    (by simpa [param_ids] using hbs) hn1) hb hm)
-                  implies_stuck hO (N := f0) (fun f hf => by simp [feval_boolA, fevalA, feval_listA, hl, hb0 f hf]) h))))
-            obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
-            cases heq
-            have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x T]) hE
-              (by simpa [param_ids] using hbs) hn1
-            rw [hx] at hb2
-            obtain ⟨N2, e2⟩ := true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge
-              hBase hPS hS0 hTr hTI hU hPx htps n _ _ body b'' m noNx noStuckAt_none (by simpa [env_types] using hty) hE' hb hb2
-              fun hsk hpf => ⟨(hNS hsk hpf).1, fun ⟨_, hm⟩ => (hNS hsk hpf).2 (implies_stuck hO (N := f0)
-                (fun f hf => by simp [feval_boolA, fevalA, feval_listA, hl, hb0 f hf]) hm)⟩
-            exact ⟨max f0 N2, fun f hf => by
-              simp [fevalA, feval_boolA, feval_listA, hl, hb0 f (by omega), e2 f (by omega)]⟩
-        · cases h
+      · next ps body g b'' hq =>
+        obtain ⟨rfl, rfl⟩ := guardedParts_eq hq
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hsafe, hg⟩, hb⟩ := h
+        simp only [typGuarded, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.any_eq_true,
+          Option.any_eq_true] at hg
+        obtain ⟨hps, hgs⟩ := hg
+        -- the guard has a value, and where it holds, the values of the guarded variables are lowered from ones of
+        -- the types of the parameters
+        obtain ⟨b, f0, hb0, htr⟩ := guardConjs_eval (G := G) (O := O) (P := P) (env := env') g
+          (Q := fun c => ∀ p ∈ ps, typGuard S ω tps p = some c → PickG O Ps S C Cd CT up ω (env_vars env') p) (by
+            intro c hc
+            obtain ⟨p, hp, c', hc', he'⟩ := hgs c hc
+            obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he'
+            exact typGuard_eval hU htps hc')
+        cases b with
+        | false =>
+          exact ⟨f0, fun f hf => by simp [fevalA, hb0 f hf]⟩
+        | true =>
+          have hpk : ∀ p ∈ ps, pickOk M S.wraps S.instOf ω tps p = true ∨
+              PickG O Ps S C Cd CT up ω (env_vars env') p := fun p hp => (hps p hp).imp_right fun ⟨c, hc, c', hm, he'⟩ => by
+            obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he'
+            exact htr rfl _ hm p hp hc
+          obtain ⟨hp, hn⟩ := pick_specG (E := env) hO hTW hU htps hty hpk
+          obtain ⟨m, hm⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hp)
+            (instSk_ns hC hsafe hNx ((Inox.Local.pht_capture_iff hO hTW).2 hp) (by
+              rintro rfl hSP hpf tys vars bs heq hbs ⟨m, hm⟩
+              cases heq
+              exact (hNS rfl hpf).2 ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf hSP (hNS rfl hpf).1 n _ _ body _ m (by envty)
+                (envOk_uwctx (ω := ω) hE hbs hn) hb hm)
+                implies_stuck hO (N := f0) hb0 h))))
+          obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm
+          cases heq
+          have hE' := envOk_uwctx (ω := ω) hE hbs hn
+          rw [hx] at hb2
+          obtain ⟨N2, e2⟩ := true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge
+            hBase hPS hS0 hTr hTI hU hPx htps n _ _ body b'' m noNx noStuckAt_none (by simpa [env_types] using hty) hE' hb hb2
+            fun hsk hpf => ⟨(hNS hsk hpf).1, fun ⟨_, hm⟩ => (hNS hsk hpf).2 (implies_stuck hO (N := f0) hb0 hm)⟩
+          exact ⟨max f0 N2, fun f hf => by
+            simp only [fevalA, hb0 f (by omega)]
+            simp [feval_boolA, e2 f (by omega)]⟩
       · cases h
     · split at h
       · next x T body g b'' =>
@@ -6784,12 +6893,12 @@ theorem wa_not_unint {R : InputRead} {r : TermSteps} {L : Link}
   intro p hp he
   obtain ⟨-, -, -, -, -, -, -, hυ, -⟩ := waCheck_spec (hwa p hp)
   exact hυ _ hm he.symm
-/-- The typing functions of the link are those of their instances (`typFnOk`), defined by
-equations of the certificate, and the typing symbols and the free functions answered by
+/-- The typing functions of the link are those of their instances (`typFnOk`), or next to quotients those that
+`Inox.Certify.typFnsQuotCheck` accepts, defined by equations of the certificate, and the typing symbols and the free functions answered by
 uninterpreted functions of the link are those that `tysCheck`, `gfCheck` and `ukCheck` accept. -/
 def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
-  typFnOk R L (linkProgram R r L) M L.typFns &&
+  (L.quots.isSome || typFnOk R L (linkProgram R r L) M L.typFns) &&
     ((L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
         L.invSorts.all (invSortOk R L (linkProgram R r L) M)) &&
       (L.tysAll.all (tysCheck R r L) &&

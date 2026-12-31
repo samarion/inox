@@ -87,3 +87,5 @@ src/it/resources/regression/smtlib3/quotients/sets-of-the-parts-of-pairs.smt3
 src/it/resources/regression/smtlib3/quotients/maps-of-the-parts-of-pairs.smt3
 src/it/resources/regression/smtlib3/quotients/sets-of-the-elements-of-lists.smt3
 src/it/resources/regression/smtlib3/quotients/quantifiers-over-parts-of-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/quantifiers-over-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/quantifiers-over-datatypes-of-pairs.smt3
