@@ -8,6 +8,7 @@ public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
 public import Inox.Joined.RefParts
 public import Inox.Joined.TypedCalls
+public import Inox.Joined.QuantTypings
 public import Inox.Joined.ElemRep
 public import Inox.Joined.OwnSorts
 import all Cpc.Logos
@@ -351,11 +352,12 @@ def quotRef (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
     holdsAtom R r L M c
 
 /-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
-applications in it, without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
+applications in it, also in the bodies of its quantifiers (`dropLead`), without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
 def dropTyp (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (M : List (Id × List Ty × Id)) (q' : Expr) :
     Expr :=
   dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwn R r L xq) (trueVars r L) 100
-    (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (quotRef R r L M) (setPartsR r) q')
+    (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (quotRef R r L M) (setPartsR r)
+      (dropLead (typingSyms r L) 100 ((queryVars r).map Prod.fst) q'))
 
 /-- Whether the proposition `q` of the input is lowered to `q'` (`plowP`): its Boolean expressions as
 `holdsQ` says where they hold and as `lowersCheck` says where they don't, and its extensional
@@ -3064,11 +3066,15 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           exact (Inox.Subst.feval_substC_eq hO (lt_of_lt_of_le Int.zero_lt_one (le_trans (le_max_right _ _) h1))
             hsc hcs).trans h
         · exact h
+      have hLead := fun {m : Int} (hm : 1 ≤ m) => dropLead_eval
+        (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ q' m hm
+        (Inox.Closures.bind_all_bound _ _ hbs')
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hrf hSP (B := max B 1) fun m hm =>
           dropCalls_ok hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
             (le_trans (le_max_right _ _) hm) (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _ (hB2 m hm)
-      exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
+      exact ⟨max M 1, .inl (Inox.FMono.ftruth_of_bool
+        ((hLead (le_max_right _ _)).symm.trans (hM (max M 1) (le_max_left _ _))))⟩
     · -- a proposition of the input, lowered as `quotPlow` says
       obtain ⟨n, hn⟩ := hsol q hqm
       have hHold : ∀ (fuel : Int) e e', holdsQ R r L M (L.ctx R) e e' = true →
@@ -3143,13 +3149,17 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         (fun _ _ _ _ _ _ _ h _ => by cases h)
         (fun _ h => boolQ_tyE h)
         1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp R r L xq M q') hp hn
+      have hLead := fun {m : Int} (hm : 1 ≤ m) => dropLead_eval
+        (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ q' m hm
+        (Inox.Closures.bind_all_bound _ _ hbs')
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hrf hSP
         (B := max N 1) fun m hm => dropCalls_ok hDo hPD hHV hbs'
           (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) (le_trans (le_max_right _ _) hm)
           (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _
           ((hN m (le_trans (le_max_left _ _) hm)).2 hfe hes)
-      exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
+      exact ⟨max M 1, .inl (Inox.FMono.ftruth_of_bool
+        ((hLead (le_max_right _ _)).symm.trans (hM (max M 1) (le_max_left _ _))))⟩
 end
 
 end Inox.Joined
