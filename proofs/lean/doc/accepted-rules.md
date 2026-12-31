@@ -106,23 +106,47 @@ The later `Enables` that remain depend on their target (recursion): they need th
 `Unreachable`, `Holds` and `Congruence` rest on more than the steps, so no reading of the rules makes
 them chained. A premise for each would have to say:
 
-- `Unreachable`, `(=> p (not fails))`: the failure `fails` of an expression of the query, or of a
-  ground call that doesn't evaluate, is false where its path `p` holds. The premise is the semantics
-  of the query: the theorems take it from `X`, the clauses that a solution satisfies (`(not ψ) ∈ X`).
-  So it would be `Chained` over the steps and the no-failure clauses of the query, with the step that
-  defines each `fails` from its expression; for a ground call, also that the call evaluates, so that
-  its failure is that of its body.
+- `Unreachable`, `(=> p (not fails))`: the failure `fails` of a template that is no body of a function
+  or lambda is false where `p` holds. On the integration suite Inox states 7356 of them for the
+  query (and the typings of free variables), 936 for the typing constraints of `TypeTemplates`
+  (`ConstraintTemplate`), 112 for counterexamples whose body has no failure literal, and 6 for calls
+  whose ground arguments fail to evaluate. The premise is `FailChained sts N b fails`
+  ([`UnreachableChained.lean`](../Inox/Rules/Coverage/UnreachableChained.lean)): `Chained` over the
+  clauses of the steps and no-failure clauses `N` of `X`, such as `noFailClauses` of the query and
+  `callNoFailClauses` and `codeNoFailClauses`, which `intendedX` has.
+  `clausesIT_unreachable_of_failChained` accepts the fact under it, and the premises of
+  `clausesIT_unreachable_path`, `_of_uderives`, `_of_clause_not_X` and `_of_blocker_not_X` are cases
+  of it (`failChained_*`). `RuleChecker` can't check it independently: the no-failure clause that it
+  could build for a template is the disjunction of the pairs that the template states as its
+  `Unreachable` facts. What links them to the query is that the failure of the template, with the
+  definitions of the steps, is `failO` of the expression that it encodes (`GapFailLink`), which only
+  the Lean checker sees.
+
+  Open cases: `FailChained` doesn't have the facts that only putting definitions in place in `fails`
+  shows (`clausesIT_unreachable`, through `GapFailLink`), nor those refuted by cases (the `_split`
+  theorems). On the certificates of the corpus (those that `CheckerSuite` writes, 73 of
+  79 measured by an `inox-solution` that names the first check of `clausesBaseIT` that accepts
+  each fact, the 6 others ran out of time), the Lean checker accepts 51 of the 53 `Unreachable` facts
+  by unit propagation (`unitFact`) and 2 by `entailedBy`: none needs either.
 - `Holds`, `(=> p q)`: `q` is the literal of a counterexample instance whose quantification an
   earlier one subsumes, and the quantification holds where `p` does. The premise needs the
   quantifications that hold on the paths of the query, as clauses `(=> p' q')` of the quantifiers
   that the query asserts, with the subsumption of `q` by `q'` (`clausesIT_holds_subsumed_*`): a
   `Chained` over the steps and these clauses.
-- `Congruence`, `(=> (and g (= x1 y1) ...) (= q1 q2))`: `q1` and `q2` are the literals of two
-  instances of a quantifier with the same body, under equalities of their closures. The premise
-  needs the definitions of both instances and congruence over them: that the bodies, with the
-  closures substituted, are equal where the equalities hold, which unit propagation doesn't do
-  (`CongruenceDefs.lean`). Where one side is a quantifier that holds, `(= true q)`, it is the premise
-  of `Holds` for `q`.
+- `Congruence`, `(=> p (= i1 i2))`: the facts without a chain equate the literals of two instances
+  of counterexamples of quantifiers with the same body, `(=> g (= i (=> tp ψ)))` where `ψ` is the
+  instance of `q` at its counterexample, or such a literal with `true`. Their counterexamples are
+  different constants, so congruence over the definitions of the instances doesn't equate them;
+  over the quantifiers, it does, since the counterexample `Step.skolem c q ψ` makes `ψ` true only
+  where `q` is. The premise is `CongCx C sts p i1 i2`
+  ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)), over any two such clauses whose
+  counterexamples are among the steps: unit propagation over `C` shows their guards and the
+  equalities of the closures `σ` where `p` holds, and the quantifier and the typing of the second
+  are those of the first with `σ` in place. `congCx_holds` proves the fact in the models of `C` and
+  of the clauses of the steps (through binders, by `eval_substQ`). `cx_lit_true` is the case of
+  `true`, from the premise of `Holds` for `q`. The checker has no check of `CongCx` yet; on the
+  same certificates, it accepts 19 of the 21 `Congruence` facts by unit propagation, and the 2
+  others by the checks after `clausesIT` (`entailedQuick`, `follows`).
 
 Every kind but `Typed` has facts without a chain, so the check fails no test by default:
 `-Dinox.chains.fail=<kinds>` (or `all`) makes it fail on the facts of those kinds that have none,
