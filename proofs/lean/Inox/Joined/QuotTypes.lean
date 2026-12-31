@@ -1006,7 +1006,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [h5, hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true] at h8
     exact h8.2.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h =>
       ⟨fun v hv => contains_function_of_noFn
-        (Inox.Quotient.noFn_hasE (fun _ _ _ _ _ h h' => (detFields_flat t1 O _ _ _ _ _ h h').2) hv h.1), h⟩
+        (Inox.Quotient.noFn_hasE (fun _ _ _ _ _ h h' => (hD _ _ _ _ _ h h').2) hv h.1), h⟩
   · -- the function values in the results of dispatchers of classes are function values of their dispatchers
     intro g ks k hg hcg g' hg' x htx hcx ⟨j, w, vs, m, r, hj, hvs, hr, hx⟩
     have hx8 := t8 _ (Link.apps_disp hFO hg)
