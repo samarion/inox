@@ -1989,13 +1989,18 @@ def blockers (a : RuleAcc) : List (Term × List Term × Bool) :=
   a.targetOrder.toList.filterMap fun i =>
     (a.targets.get? i).map fun (c, bs) => (c, bs.toList, steps.contains i)
 
-/-- The constants that the parts of the steps of each constant mention, and those that all the
+/-- The constants that the parts of the steps of each constant mention, those of the facts that define a
+constant, as the instances do their local symbols, which can become steps (`addDefinitions`), and those that all the
 blockers of each target that no step introduces mention: with all of them, a blocker that doesn't
 depend on its target can join its step without making a cycle with the others that do (`joined`). -/
 def deps (a : RuleAcc) : Std.HashMap Nat (Std.HashSet Nat) :=
-  let D := a.fresh.foldl (fun m st => match constNumber st.const with
+  let add (m : Std.HashMap Nat (Std.HashSet Nat)) (st : Step) := match constNumber st.const with
     | some j => m.insert j (st.parts.foldl uconsts (m.getD j {}))
-    | none => m) {}
+    | none => m
+  let D := a.fresh.foldl add {}
+  let D := a.facts.foldl (fun m t => match freshStep "Define" t with
+    | .ok st => add m st
+    | .error _ => m) D
   a.blockers.foldl (fun m (c, bs, taken) => if taken then m else match constNumber c with
     | some j => m.insert j (bs.foldl uconsts (m.getD j {}))
     | none => m) D
