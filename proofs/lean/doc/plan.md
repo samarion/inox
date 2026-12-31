@@ -43,11 +43,11 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | Piece | Branch | Status |
 |---|---|---|
 | Uninterpreted functions without parameters in definitions; steps of the simplification in bodies of predicates | `uninterpreted-constants-in-bodies` | In the first three batches, with bodies that have assumptions and bindings, and constants inside nested lambdas |
-| Quantifiers over disjunctions of propositions | `quantified-disjunctions-main` | Paused: other branches work on the same topic |
+| Quantifiers over disjunctions of propositions | `quantified-disjunctions-main` | Main (#832) accepts the axiom of a witness function at plain types. The branch covers any disjunction and type parameters: to be merged with main's cases into one |
 | Arguments at which two function values differ | `function-value-witnesses` | In the first two batches |
 | Inputs with bags and quotients: more encoded inputs accepted, invariants that are always true, comparisons of such bags | `encoded-input-results`, and an arm on the encoded input | The comparison of bags (`quotient-arm-encoded`) is in the first batch, bags of quotients in the third; more encoded inputs, quantifiers over bags and guarded interpretations under partial functions in the fourth |
 | The rules that introduce symbols are accepted, a faster search, the marks of lambdas that the solver makes | `introducing-steps-accepted`, `compute-types-once`, `quotient-made-lambda-marks-main` | In the first two batches |
-| Normal forms of maps with finitely many keys | | Paused: other branches work on the same topic |
+| Normal forms of maps with finitely many keys | `finite-key-normal-forms-bridge` | Main (#832) has equality by normal forms where keys are infinitely many or all covered. The branch has the tables for finite keys and their lowering: to be put on main's lemmas |
 
 ### Checks
 
@@ -91,7 +91,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
-4. Take up the two paused pieces, or drop them, once it is settled who works on them.
+4. Put the quantifiers over disjunctions and the normal forms of finite-key maps on what #832 merged, with one definition for each.
+   Use in the checker what #832 proved on its own so far: definitions of values in blocks of the rules (`intendedCheckExt`), keys of any
+   type next to quotients (`RepKindsA`), erased evaluation of closures (`feval_erasedAt`), and inhabited datatypes and functions in
+   the steps of quantifiers (`inhabTyP`, `prenexAndP`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
 7. Take up the certificates that are still refused, and the clean-up.
@@ -160,6 +163,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 10:25.** `ninth-batch` holds main with #832, which was merged this morning; only one table of the documentation had a conflict. Not compiled
+  yet.
 - **December 31, 10:05.** `ninth-batch` also holds invariants of sorts next to quotients, under one more assumption for invariants that read
   representations: they don't tell the members of a class apart (`InvsRead`). Both checkers read which calls can't fail where a
   representation is defined twice.
