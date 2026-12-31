@@ -128,15 +128,15 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I Pr ch')
     (hcon : ConstructsTyped (Inox.Quotient.classGraph O Ps ch A F) O Ps S.kinds Bt)
     (hsig : QuotSig (Inox.Quotient.classGraph O Ps ch A F) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT B ch N)
-    (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ (linkCodes E O Ps cd) CT B N H)
+      ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT B ch N)
+    (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ (linkCodes E O Ps cd) CT B N H)
     (hG : ∀ s, B s = true → H (.data s))
     (hcall : InvSound (Inox.Quotient.classGraph O Ps ch A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT)
+      ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (Inox.Quotient.classGraph O Ps ch A F) O Ps m env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
     InputOn (Inox.Quotient.classGraph O Ps ch A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT cd where
+      ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT cd where
   invs := invsOn_of_heldOk hh (heldOn_classGraph' hr)
   refs := {
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_classGraph' hr)

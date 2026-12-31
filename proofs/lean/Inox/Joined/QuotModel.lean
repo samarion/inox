@@ -793,7 +793,8 @@ def FnVal (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (F 
 types of their sorts, and the function values are those of `F` (`FnVal`). -/
 abbrev quotVals (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (es : List Id)
     (F : Value → Prop) : Vals :=
-  ⟨FnVal E O R L F, TypedData O R.program (L.ctorKinds R) (typedInsts R L es).contains, fun _ => True⟩
+  ⟨FnVal E O R L F, TypedData O R.program (L.ctorKinds R) (typedInsts R L es).contains,
+    Inox.Lowered.Dist O R.program⟩
 
 /-- What is known of the function values that the variables of the input hold, where it has variables
 of functions: they are congruent. -/
@@ -1531,7 +1532,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       L.ctorKinds R c tps = some (s, ks) → Eb s = true → LinkRep E O R.program f tps x →
         Inox.Quotient.BoolRep O R.program (LinkRep E O R.program) f tps x :=
     fun hf hk hs hx => hA.boolRep hf (hPr hf hk (.inr hs)) hx
-  have hrepK := repKinds_typed (Cd := quotVals E O R L es F) hTW hO hQt hKt hQ hK (fun _ => .rfl) (fun _ => trivial) hS hcmp
+  have hrepK := repKinds_typed (Cd := quotVals E O R L es F) hTW hO hQt hKt hQ hK (fun _ => .rfl) (fun _ h => h) hS hcmp
     hBb hKb hcmpb hrbk hbr
   have hheld : heldOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -1651,7 +1652,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun h => by
         simp only [partialFns, InputRead.program]
         cases ht : R.total <;> simp [Link.sig, ht] at h ⊢)
-      fun _ => trivial
+      (.inr fun _ => .rfl)
   have hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT cd :=
     inputOn_quotients linkCh_agrees hO hTW hheld rfl rfl hRQ.hasQuots (fun f hf => ⟨by
         have := q5 f (List.contains_iff_mem.mp hf)
@@ -1866,8 +1867,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (hdc hg hc).2.2.1, hj1.2.1⟩
   have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT N0 :=
     appsAgree_congruent (E := Bt) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
-      (T := L.dTy R) (cd := cd) off hO hRsp hTW hQt hKt (fun _ => .rfl) (fun _ => trivial) hS hEcs (fun s hs => hcmp s (hBt s hs)) hA.laws
-      (repKinds_typed (Cd := Cd) hTW hO hQt hKt hQt hKt (fun _ => .rfl) (fun _ => trivial) hS (fun s hs => hcmp s (hBt s hs))
+      (T := L.dTy R) (cd := cd) off hO hRsp hTW hQt hKt (fun _ => .rfl) (fun _ => .rfl) hS hEcs (fun s hs => hcmp s (hBt s hs)) hA.laws
+      (repKinds_typed (Cd := Cd) hTW hO hQt hKt hQt hKt (fun _ => .rfl) (fun _ h => h) hS (fun s hs => hcmp s (hBt s hs))
         hBb hKb hcmpb (fun hf hc hs => hrbk hf hc (hBt _ hs)) hbr) hBK
       (link_kindsFn L R) (fun c tps s ks h hs => hsig.ctors c tps s ks h (hBt s hs)) hC.ctorInj
       (fun _ _ h1 h2 h3 => (hLow h1 (repKind_mono hBt h2) h3))
@@ -2074,7 +2075,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         | false => rfl
         | true => exact (hdead _ j _ h hw).elim
       obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
-      obtain ⟨hl, hz, -⟩ := goodArgs hQt hKt (fun _ => .rfl) (fun _ => trivial) hS hEcs
+      obtain ⟨hl, hz, -⟩ := goodArgs hQt hKt (fun _ => .rfl) (fun _ => .rfl) hS hEcs
         (fun s hs => hcmp s (hBt s hs)) hBK (hAK hg hdd hcg) hus
       rw [hts hdd] at h5
       obtain ⟨n, v, hv⟩ := hTot _ _ _ htd h5 w hw.1 us hl hz
@@ -2097,14 +2098,17 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v → Has (L.sig R).kinds Cd k v := by
     intro k v T E' ht hc h
-    have h := has_typed (Cd0 := { CodeTy O R L with coll := fun _ => True })
-      (Cd := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, fun _ => True⟩) (fun _ _ h => h)
-      (fun _ h => h) (fun _ _ => trivial) h (.inl ⟨_, Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ E' _
+    -- the collections of a typed value hold each element once
+    replace h := has_of_colls (Cd := { CodeTy O R L with coll := fun _ => True })
+      (Cd' := { CodeTy O R L with coll := Inox.Lowered.Dist O R.program }) (fun _ _ h => h) (fun _ h => h) h (hasColls_of_has_type hO hTW ht)
+    have h := has_typed (Cd0 := { CodeTy O R L with coll := Inox.Lowered.Dist O R.program })
+      (Cd := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, Inox.Lowered.Dist O R.program⟩)
+      (fun _ _ h => h) (fun _ h => h) (fun _ h => h) h (.inl ⟨_, Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ E' _
         (Nat.lt_succ_self _) ht⟩)
-    exact has_noClo_code (Cd0 := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt, fun _ => True⟩)
-      (Cd := Cd) (fun g v h => by
+    exact has_noClo_code (Cd0 := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) Bt,
+      Inox.Lowered.Dist O R.program⟩) (Cd := Cd) (fun g v h => by
       obtain ⟨_, _, _, rfl⟩ := codeTy_clo h
-      simp [contains_function]) (fun _ h => h) (fun _ _ => trivial) h hc
+      simp [contains_function]) (fun _ h => h) (fun _ h => h) h hc
   have hGsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true := by
     intro q hq
     obtain ⟨n, hn⟩ := hsol q hq
@@ -2284,7 +2288,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       | false =>
         have hcg : L.clsDisp R g = false := hcd
         obtain ⟨gd, hl, m, u, hu⟩ := app_same_code off hO hTW
-          (fun h => ⟨_, fapply_of_apply hO (hD ⟨w, hw.1.2.1⟩) h⟩) hQt hKt (fun _ => .rfl) (fun _ => trivial) hS hEcs
+          (fun h => ⟨_, fapply_of_apply hO (hD ⟨w, hw.1.2.1⟩) h⟩) hQt hKt (fun _ => .rfl) (fun _ => .rfl) hS hEcs
           (fun s hs => hcmp s (hBt s hs)) hBK hN (hAK hg hdd hcg) (classCd_link hO.toSoundRest).1
           (hAt g ks k hg hcg j w hw) (hAt g ks k hg hcg j _ hj) hus hap
         obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
@@ -2506,7 +2510,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     exact ⟨w', a2, a3, fun m hm tys => by rw [fcall_graph (hGq _ _ _ _ _ h6 h1) (by omega)]; exact a1⟩
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hNS hAp hGa hGm hGc hUp1 => firstOrder_model off hful hO hRsp hTW hTQ hsrc0 hchk
-    hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ _ => trivial)
+    hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ h => h)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG hL hIn hGt hGf hGlf hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol hUp1 hIL

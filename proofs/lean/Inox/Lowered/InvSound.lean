@@ -84,7 +84,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
     (hq : ∀ {c d : Id} {tps tps' : List Ty} {s : Id} {ks ks' : List LK},
       S.kinds c tps = some (s, ks) → sort_equality Ps c ≠ none → S.kinds d tps' = some (s, ks') →
         S.quots d = true)
-    (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none) (hcoll : ∀ xs, Cd.coll xs) :
+    (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none) (hcoll : Cd.CollOk O Ps) :
     Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT where
   inl _ _ _ h := by simp [LSig.invB] at h
   inv := hSV
@@ -127,7 +127,7 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
         S.quots d = true)
     (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none)
     (hG : ∀ f o g ks k, S.invFuns f o = some (g, ks, k) → G g = none)
-    (hP2 : S.isPartial = true → partialFns Ps = true) (hcoll : ∀ xs, Cd.coll xs) :
+    (hP2 : S.isPartial = true → partialFns Ps = true) (hcoll : Cd.CollOk O Ps) :
     InvSound Gs G O Ps P S C Cd CT := by
   have hC' := ctors_invB hC
   have hSrc' : Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := source_invB hO hC hSV hSO hR hq hIF hcoll
