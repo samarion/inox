@@ -167,6 +167,18 @@ asked is not proved.
   membership of a function in a set is a proposition here (`ExtElementOfSet`), which evaluation doesn't decide, so a
   lambda whose body has a conditional on one, as `x => if (h ∈ s) x else 0`, is stuck. The solver takes it as a function,
   so an input that compares two such lambdas isn't linked.
+- **Lambdas that compare datatypes holding functions.** The semantics' type check of expressions compares only values
+  of types without functions, as whether two such datatypes are equal may depend on more than what their functions
+  return. So `x => if (l == Nil()) x else 0` is refused where `l` is a list of functions, though this comparison
+  only asks for the constructor: the same lambda with `l.isInstanceOf[Nil]` is accepted. To close this, the checker
+  could show that the two lambdas are equivalent, which is what the semantics asks of the values it admits.
+- **Lambdas whose values depend on a quantifier.** A lambda such as `x => if (injective(f)) c else x`, where
+  `injective` is a quantified formula, has a condition that evaluation doesn't decide, so it isn't linked.
+- **Datatypes that take themselves as an argument, where functions are total.** Function values of one class have the
+  same results on arguments of one class, so the classes of a type of functions need those of its parameters first
+  (`perRk`). A datatype such as `D = Num(Int) | Lam(D => D)` has none to start from, so its function values aren't
+  linked. Stainless refuses such datatypes. Where functions are partial, the classes don't go by results, and these are
+  linked.
 - **Lambdas inside of lambdas, at uninterpreted sorts.** Where the body of a lambda of the program has lambdas
   of its own, it may not call a function, apply an uninterpreted function or select a field whose type mentions
   an uninterpreted sort (`InputRead.opsClosed`). The proof types such a body again under the type bindings
