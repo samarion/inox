@@ -192,6 +192,7 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
   let ws := Inox.Joined.witDiffs R r L0 tys (comparedLams R r tys late)
   let R := (R.addVarsL ws).addMade late
   let L := L0.addWits ws
+  let r := oneEach r
   let r0 := r
   let r := markSafe R r L
   if !sourceCheck r then some { stage := 1, left := (whyLoose R r L).length, why := s!"outside the fragment: {whySource r}{

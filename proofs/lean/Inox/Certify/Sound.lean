@@ -899,6 +899,11 @@ theorem quotLinkedWhy_sound_of {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   have : InterpsOk O { R with interps := is } := .of_full (hTW _) hit hfit
   have := hKA
   dsimp only at h
+  -- the steps with one equation of each function have the same assumptions
+  have hs1 : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted := ⟨rfl, rfl⟩
+  rw [← hs1.1] at hassums
+  rw [← hs1.2] at htr
+  generalize oneEach r = r at h hassums htr
   obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs input checked' r, (withCalls _ r0 _ _ _).isSome = true := by
     simpa only [List.findSome?_isSome_iff] using h
   rw [← (withFactEqvs_same hr0).1] at hassums
