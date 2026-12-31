@@ -570,7 +570,7 @@ variable {O : Oracle}
 
 /-- The values of an expression of `letLeaf` are of its type. -/
 theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (htot : R.total = true) {vs : List Value}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program) (htot : R.total = true) {vs : List Value}
     (h : InputSolution O R vs) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {m : Int}
     {E : List Binding} (e : Expr) (T : Ty) (v : Value) (hd : letLeaf R e T = true)
     (hv : feval noGraph O R.program m (.Env [] bs) e = .Ok v) : O.has_type R.program (.Env [] E) v T = true := by
@@ -825,7 +825,7 @@ theorem bodyInst_val (hO : O.Sound) {R : InputRead} {tparams xs : List Id} {tps 
 
 /-- The values of an expression of `letTyped` are of its type. -/
 theorem letTyped_sound (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {P : Program} [hK : KeepsAdmitted O P]
-    (hTW : O.TypingWF P) : ∀ (n : Nat) (fs : List Id), TypesOf O P (letTyped n fs)
+    (hTW : O.TypingFull P) : ∀ (n : Nat) (fs : List Id), TypesOf O P (letTyped n fs)
   | 0, fs => fun R hP htot hI vs h bs hbs m E e T v hd hv => by
     subst hP
     exact letLeaf_sound hO hRsp hTW htot h hbs e T v hd hv
@@ -1006,7 +1006,7 @@ theorem typedAt_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [I
 
 /-- An expression of `valuedAt` has a value of the type in the solutions of the input. -/
 theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program) {vs : List Value}
     (h : InputSolution O R vs) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {t : Expr} {T : Ty}
     (ht : valuedAt R t T = true) :
     (∀ z, occurs_free z t = true → z ∈ R.vars.map Prod.fst) ∧
@@ -1084,7 +1084,7 @@ theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R 
 /-- Every solution of `R` extends to one of the input where a variable names a let of `nameLetCheck`: the
 variable has the value that the let binds to it. -/
 theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
+    [KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingFull R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
     (hd : nameLetCheck R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     ∃ v cs, InputSolution O (R.nameLet d) (vs ++ [v]) ∧
       bind_all ((R.nameLet d).vars.map Prod.fst) (vs ++ [v]) = .Ok (bs ++ cs) ∧
@@ -1167,7 +1167,7 @@ theorem nameLets_len : ∀ (ds : List NamedLet) (R : InputRead),
 with variables in the place of the lets of `nameLetsCheck` has none whose variables of `fnLets` have the values of
 their expressions, as those of `ls` do. The function values of the first `n`
 variables of `R` are of `CallsTyped`. -/
-theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat}
+theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingFull P) {n : Nat}
     {Qv : List Interpretation → Prop} :
     ∀ (ds : List NamedLet) {R : InputRead} {ls : List (Id × Expr)}, nameLetsCheck R ds = true → n ≤ R.vars.length →
       (∀ (is : List Interpretation), InterpsOk O { R.nameLets ds with interps := is } →

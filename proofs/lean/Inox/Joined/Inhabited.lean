@@ -81,8 +81,9 @@ def tcvB (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
 constructor whose fields have values of their types, of a sort without invariant. If `r`, the value
 is the same as itself: its data values are of sorts without an equality of their own. The value has no
 part of a type of data of `seen`, those around it: the smallest one doesn't. If `pt`, functions are
-partial, and a function type has the values that return on no argument. -/
-def inhabitedR (pt : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → Bool → Ty → Bool
+partial, and a function type has the values that return on no argument. It is a function value only if
+`nf`, where the oracle admits these. -/
+def inhabitedR (nf pt : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → Bool → Ty → Bool
   | 0, _, _, _ => false
   | n + 1, seen, r, T => match T with
     | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
@@ -91,16 +92,16 @@ def inhabitedR (pt : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat →
     | .BagType T => eqTy ss (eqSorts cs ss true) true (erase T)
     | .BVType _ w => decide (0 < w)
     | .FPType e s => fp_format e s
-    | .MapType _ V => inhabitedR pt cs ss n seen r V
-    | .TupleType Ts => Ts.all (inhabitedR pt cs ss n seen r)
-    | .FunctionType _ U => Inox.Lowered.tyEq 0 (erase U) U && declared_type ss U && inhabitedR pt cs ss n seen true U ||
-      pt && (declared_type ss (erase U) && tcvB cs ss n U)
+    | .MapType _ V => inhabitedR nf pt cs ss n seen r V
+    | .TupleType Ts => Ts.all (inhabitedR nf pt cs ss n seen r)
+    | .FunctionType _ U => nf && (Inox.Lowered.tyEq 0 (erase U) U && declared_type ss U &&
+      inhabitedR nf pt cs ss n seen true U || pt && (declared_type ss (erase U) && tcvB cs ss n U))
     | .ADTType s args => !seen.any (Inox.Lowered.tyEq 100 (.ADTType s args)) && args.all (closedIn 1000 []) &&
       match lookup_sort ss s with
       | .Ok (.Sort _ tparams none eq) => eq.isNone && tparams.length == args.length &&
         cs.any fun | .Constructor c _ _ => match lookup_ctor cs c with
           | .Ok (.Constructor _ s' fs) => s' == s && fs.all fun
-            | .Param _ F => inhabitedR pt cs ss n (.ADTType s args :: seen) r
+            | .Param _ F => inhabitedR nf pt cs ss n (.ADTType s args :: seen) r
                 (dsubst (bindS noS (bind_types tparams args [])) F)
           | _ => false
       | _ => false
@@ -108,7 +109,7 @@ def inhabitedR (pt : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat →
 
 /-- Whether a value of the type is found at a depth of at most `n`. -/
 def inhabited (pt : Bool) (cs : List Constructor) (ss : List ADTSort) (n : Nat) (T : Ty) : Bool :=
-  inhabitedR pt cs ss n [] false T
+  inhabitedR true pt cs ss n [] false T
 
 /-- The variable that the lambda of a constant function captures. -/
 def constVar : Id := "$c"
@@ -512,12 +513,12 @@ theorem inhab_fields (hTW : O.Answered) {r : Bool} {f : Ty → Bool}
       exact hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ ht, hqa.2 _ _ (h4 _), Bool.and_self]
 
-theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsConsts {P' : Program} (hT : O.TypingWF P') :
+theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsConsts {P' : Program} (hT : O.TypingWF P') (hN : O.NoOpaque P') :
     O.AdmitsConsts P' where
   const _ _ _ hv h := by
-    simp only [constV] at h ⊢; rw [hT.admitted _ _ _ _ (.inr (.inr (noAsmV_constV hv)))]; exact h
+    simp only [constV] at h ⊢; rw [hT.admitted hN _ _ _ _ (.inr (.inr (noAsmV_constV hv)))]; exact h
   never _ _ _ hv h := by
-    simp only [neverV] at h ⊢; rw [hT.admitted _ _ _ _ (.inr (.inr (noAsmV_neverV hv)))]; exact h
+    simp only [neverV] at h ⊢; rw [hT.admitted hN _ _ _ _ (.inr (.inr (noAsmV_neverV hv)))]; exact h
 
 open Classical in
 /-- A constant function is of the types of functions whose results are of a type without refinements of
@@ -552,9 +553,9 @@ theorem inhabR_constV (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
 
 open Classical in
 /-- A type of `inhabitedR` has a value, which is the same as itself if `r`. -/
-theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) {pt : Bool}
+theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) {nf pt : Bool} (hC : nf = true → O.AdmitsConsts P)
     (hP : pt = true → partialFns P = true) :
-    ∀ (n : Nat) (seen : List Ty) (r : Bool) (T : Ty), inhabitedR pt (pCs P) (pSs P) n seen r T = true →
+    ∀ (n : Nat) (seen : List Ty) (r : Bool) (T : Ty), inhabitedR nf pt (pCs P) (pSs P) n seen r T = true →
       ∃ v, InhabR O P r T v
   | 0, _, _, _, h => by simp [inhabitedR] at h
   | n + 1, seen, r, T, h => by
@@ -702,7 +703,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
 theorem inhabited_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) {pt : Bool}
     (hP : pt = true → partialFns P = true) (n : Nat) (T : Ty)
     (h : inhabited pt (pCs P) (pSs P) n T = true) : ∃ v, Inhab O P T v :=
-  (inhabitedR_typed hO hTW hC hP n [] false T h).imp fun _ h => h.1
+  (inhabitedR_typed hO hTW (fun _ => hC) hP n [] false T h).imp fun _ h => h.1
 
 /-- The parameters of `inhabited` types have values of their types. -/
 theorem inhabited_params (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) {pt : Bool}

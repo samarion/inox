@@ -60,7 +60,7 @@ def deepOk : Ty → Bool
   | .TupleType Ts => deepOks Ts
   | .SetType A => deepOk A
   | .MapType A B => isErased A && (foTy ss (foSorts cs ss) A && foKeys cs ss A) && deepOk B
-  | T => ctOk cs ss GT total opn T
+  | T => ctOk cs ss GT total nf opn T
 /-- `deepOk` of each type. -/
 def deepOks : List Ty → Bool
   | [] => true

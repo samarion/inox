@@ -1358,8 +1358,8 @@ lowers in the semantics (`hRT`).
 The function values of the variables are closures of `F`, which the assumption takes as answered by
 their results, congruent and with results of their types (`hfv`), and those that the values of the
 variables hold are of `I` (`hI`). Their dispatchers take arguments of the types `N`, which are flat. -/
-theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
+theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingFull R.program)
+    (hTQ : O.TypingFull (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
     (hEC : O.ExtCoherent)
@@ -1887,7 +1887,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · next g' =>
         obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
           cases he : erase (L.dTy R g') <;> rw [he] at h <;> first | exact ⟨_, _, rfl⟩ | simp [dataT] at h
-        exact argKind_fn (noOpaque_of_typingWF hTW) (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
+        exact argKind_fn hTW.noOpaque (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
           ⟨he ▸ codeTy_val hv.1, (hv.2.2 _ _ he).1⟩
       · cases h
   have hjf : L.jf = [] := by

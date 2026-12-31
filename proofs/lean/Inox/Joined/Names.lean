@@ -4056,7 +4056,7 @@ decides at their lowerings: those that Inox types at the erased type, that a dis
 codes of, and whose contracts, at any depth, say the same of all values of one class (`ctOk`). -/
 def Link.decFn (L : Link) (R : InputRead) (T : Ty) : Bool :=
   L.fnPar R T && L.argTyped R (erase T) && (fnTyGraph (L.cg R) T).isSome && L.fnKindOk R T (L.parKind R T) &&
-    ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T
+    ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T
 
 mutual
 /-- The type `T` is one of maps of keys that are or hold sets or maps, or of sets, tuples and maps of
@@ -4094,7 +4094,7 @@ kind of those of this type, and none of whose function values are of a type that
 over (`noDflt`). -/
 def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !L.decTy R T && !isFnTy T && !R.total && (fnTyGraph (L.cg R) T).isNone &&
-    deepOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T &&
+    deepOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T &&
     HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
     noDflt R.ctors R.sorts L.jfTy (erase T) &&
     LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T) &&

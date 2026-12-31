@@ -37,8 +37,7 @@ theorem Oracle.intended_admits (P : Program) : Oracle.intended.AdmitsAll P := fu
 
 /-- The oracle of the semantics answers equivalent questions alike, as determination by answers
 that do so determines, and `true` only where that determines `true`. -/
-theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P where
-  admits_iff := Oracle.admits_iff_of_all (Oracle.intended_admits P)
+theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingFull P := (Oracle.intended_admits P).typingFull {
   rhs_sq := by rw [Oracle.intended, Oracle.rhsWith_withAnswers]; exact Oracle.base_rhs_sq
   respecting := by
     rw [Oracle.intended_answer]

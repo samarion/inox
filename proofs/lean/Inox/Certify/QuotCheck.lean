@@ -497,7 +497,7 @@ are congruent**, under what the solver assumes of the quotients, where the inter
 uninterpreted functions are of their types. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
 theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hEC : O.ExtCoherent) (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
+    (hEC : O.ExtCoherent) (hty : LogosTyping) (hTW : ∀ P, O.TypingFull P) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}

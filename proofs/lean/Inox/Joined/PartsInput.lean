@@ -52,7 +52,7 @@ def partTyOk (R : InputRead) (d : PartDef) : Bool :=
 
 /-- The type `T` has a value, that of a variable of the input or one of `hasValue`. -/
 def hasValueIn (R : InputRead) (T : Ty) : Bool :=
-  hasValue R.ctors R.sorts T ||
+  hasValue (!R.exact) R.ctors R.sorts T ||
     R.vars.any fun p => (R.vars.lookup p.1).any fun T0 => tyEq 100 (R.tyOf p.1 T0) T
 
 /-- The definition `d` extends `R` by the parts of the value of its path. -/
@@ -191,12 +191,12 @@ theorem solution_vars {R : InputRead} {vs : List Value} (hsol : InputSolution O 
 /-- A type of `hasValueIn` has a value. -/
 theorem hasValueIn_fits (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
+    (hNF : R.exact = false → O.NoOpaque R.program) {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {T : Ty} (h : hasValueIn R T = true)
     (hc : closedIn 100 [] T = true) (hs : noSig T = true) : ∃ v, Fits O R T v := by
   simp only [hasValueIn, Bool.or_eq_true] at h
   rcases h with h | h
-  · obtain ⟨v, hv, hd⟩ := hasValue_typed hO hTW T h
+  · obtain ⟨v, hv, hd⟩ := hasValue_typed hO hTW (fun h => hNF (by simpa using h)) T h
     exact ⟨v, hTW.detC _ _ (hd []), ofTy_of_tcv hv⟩
   · obtain ⟨p, -, he⟩ := List.any_eq_true.mp h
     simp only [Option.any_eq_true] at he
@@ -328,7 +328,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead}
     Option.isNone_iff_eq_none, decide_eq_true_eq] at h
   obtain ⟨⟨hty, hnd⟩, hv⟩ := h
   obtain ⟨xs, hxs, hparts⟩ := part_values hO hTW hsol hbs hty fun p hp =>
-    hasValueIn_fits hO hTW hsol hbs (hv p hp).2 (hv p hp).1.1.2 (hv p hp).1.2
+    hasValueIn_fits hO hTW hNF hsol hbs (hv p hp).2 (hv p hp).1.1.2 (hv p hp).1.2
   have hlen : (d.vars.map Prod.fst).length = xs.length := by simpa using hxs.length_eq
   have hfr : FreshFor R (d.vars.map Prod.fst) := fun w hw => by
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw

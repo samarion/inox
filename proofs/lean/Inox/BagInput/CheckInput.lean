@@ -453,9 +453,6 @@ theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
   { Re with interps := addedInterps C.names C.plain.sig Re }
 
-/-- The lambdas of the input `R`, with the variables that they may capture. -/
-def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)
-
 /-- The coverage of the input `R0` of the certificate, where `checkVars` accepts it with the encoded input `Re`:
 one whose quantifiers don't range over functions, if there is one, so that the refutation of the encoded
 input may take that every function is admitted. -/
@@ -546,7 +543,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
       (lamsCertOf C R0 (withMerges C Re)).entries) (withInterps C { R0 with interps := is } Re).program)
     (hin : exactFns C ≠ [] → O.AdmitsTyped ({ R0 with interps := is } : InputRead).program
       ((certLams C R0).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)))
-    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
+    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
+      (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
@@ -561,7 +559,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit
     (guardsOk_interps_r _ hGd) hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
-    fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
+    fun O1 h1 h2 h3 h9 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h9 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e

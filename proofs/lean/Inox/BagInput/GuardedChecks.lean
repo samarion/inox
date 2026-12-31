@@ -272,7 +272,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
         (erase_all (paramTys T)) vs :=
     fun f T hT hg _ hx => tcvl_guarded_admitted_input hO.toSoundRest hT hg hx
   have hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program :=
-    { hTA with admits_iff := Oracle.admits_iff_of_all (hAA _) }
+    (hAA _).typingFull hTA
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
     evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := [] }) hfna) (interpsNA_standIn _)
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is }))

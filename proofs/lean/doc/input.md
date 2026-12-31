@@ -566,9 +566,23 @@ trusted of the rewritten certificate: the checks compare what is read of it with
 the input, and the encoded input is linked with the query. `admCheck` computes that evaluation keeps closures
 admissible in the input and in the encoded input: their bodies type check generically, the certificate lists the
 lambdas of the encoded one, the types of the coverage are closed under the semantics in both, and the equality of
-the bags of the encoder type checks at its type parameter. It refuses inputs whose quantifiers range over functions
-or whose functions take functions (`exactFns`), where the oracle of the encoded input admits only encodings.
-`no_solution_of_admCheck` then asks of the oracle only what that of the semantics gives.
+the bags of the encoder type checks at its type parameter. `no_solution_of_admCheck` then asks of the oracle only
+what that of the semantics gives.
+
+Where quantifiers range over functions or functions take functions (`exactFns`), the oracle of the encoded input
+admits only encodings at the types of these functions, so an admissible closure needn't be admitted there. The link
+with the query then uses only what holds of this oracle:
+
+- the oracle has the closures of these types that it doesn't admit as opaque (`Oracle.Opaque`), so that evaluation
+  still keeps every closure admitted or opaque (`keepsAdmitted_varOracle`), and what it says of a type of functions is
+  known only where it has no opaque closures (`Oracle.TypingWF`, `Oracle.NoOpaque`, `varOracle_typing`);
+- it admits the closures of the lambdas of the encoded input (`InputRead.exact`, `InputRead.admLams`,
+  `InterpsOk.lams`). So a lambda is of its type where Inox types the values that it captures (`lamAdm`,
+  `lamAdm_admitted` in [`LamTyped.lean`](../Inox/Joined/LamTyped.lean));
+- the checks that would need any other closure to be admitted, such as a default value of a type of functions, are off.
+
+Functions have to be total there, as partial functions leave open whether an admissible closure is typed, and the
+oracle of the input has to admit the closures of its own lambdas (`admitsTypedB`).
 
 Under total functions, `ResultsRefined` asks the results of an interpretation to have the refinement of the type of
 its result at every argument of the types of its parameters without their refinements. Where that refinement reads

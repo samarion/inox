@@ -4,6 +4,7 @@ module
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.ContractsKeeps
 public import Inox.BagInput.UnintTypes
+public import Inox.BagInput.LamsRead
 public import Inox.BagInput.UnintsPoly
 public import Inox.BagInput.VarSolution
 public import Inox.Joined.EraseKinds
@@ -1016,7 +1017,7 @@ theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respect
     rw [hlS, ← hae] at h1
     have hd : DistinctEv O R0.program := distinctEv_of_respecting hO.toSoundRest hTW.respecting
     have hAd := admitted_of_checked (hTWF R0.program).checked
-    have := tcad_of_admissible hO.toSoundRest (askChecked_of_admits hd hAd) (askEv_of_admits hd hAd (noOpaque_of_admits (hTWF R0.program)).ev) h1
+    have := tcad_of_admissible hO.toSoundRest (askChecked_of_admits hd hAd) (askEv_of_admits hd hAd (hTWF R0.program).noOpaque.ev) h1
     rwa [heT] at this
   obtain ⟨_, e2, hx1⟩ := tcv_tuple hx0
   cases e2

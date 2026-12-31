@@ -1809,11 +1809,21 @@ structure InputRead where
   (`InputRead.refinedAt`): those of an encoded input whose interpretations check the refinements of
   their results -/
   refined : List Id := []
+  /-- whether the oracle admits only some closures of the program, so that some of them can be opaque
+  (`Oracle.Opaque`), as that of an encoded input whose functions take functions: of the closures of
+  function types only those of `admLams` are known to be admitted -/
+  exact : Bool := false
+  /-- the lambdas of the program whose closures the oracle admits (`Oracle.AdmitsLams`) -/
+  admLams : List (List Param × Expr × List Param) := []
 
 /-- Whether the interpretations of the uninterpreted function `f` have results of the types of their
 results at all arguments of the types of their parameters without refinements (`ResultsRefined`): where
 functions are total, or where the input says so of `f` (`InputRead.refined`). -/
 def InputRead.refinedAt (R : InputRead) (f : Id) : Bool := R.total || R.refined.contains f
+
+/-- The lambdas whose closures the oracle admits, where it may have opaque closures. -/
+def InputRead.admits (R : InputRead) : Option (List (List Param × Expr × List Param)) :=
+  if R.exact then some R.admLams else none
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
 of the erasures of the types of their parameters: functions are total, and one of the types of the

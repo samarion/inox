@@ -841,7 +841,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
       match Inox.BagInput.varsOf certificate R0 Re with
       | some (L, C) =>
-        if Inox.BagInput.admCheck L C R0 Re && encodedQuotsOk L Re &&
+        if Inox.BagInput.admCheck L C R0 Re && (Inox.BagInput.exactFns C).isEmpty && encodedQuotsOk L Re &&
             Inox.BagInput.encNoCloCheck C R0 Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) &&
             (Inox.BagInput.guardsUnused C R0 Re ||

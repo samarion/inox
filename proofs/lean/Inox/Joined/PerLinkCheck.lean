@@ -31,7 +31,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge
 
 /-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. -/
-theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
+theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingFull P)
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   det := hD
   told T hT E v := by
@@ -70,8 +70,8 @@ classes, and gives it a default value: all the integers can be codes of its func
 def fullTy [ByResults] (R : InputRead) (T : Ty) : Bool :=
   tyBeq (erase T) T &&
     (if ByResults.on then perTy (defsProg R.funs R.ctors R.sorts) T &&
-        infTy R.ctors R.sorts (selfVal R.ctors R.sorts) 100 T
-      else infTy R.ctors R.sorts (hasValue R.ctors R.sorts) 100 T) &&
+        infTy R.ctors R.sorts (selfVal (!R.exact) R.ctors R.sorts) 100 T
+      else infTy R.ctors R.sorts (hasValue (!R.exact) R.ctors R.sorts) 100 T) &&
     (dfltV R.ctors R.sorts T).isSome
 
 /-- The types of function values over which the input quantifies, all of whose integers are codes:
@@ -143,8 +143,8 @@ theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
     have h1 := h1.1.2
     split at h1
     · simp only [Bool.and_eq_true] at h1
-      exact ((infTy_sound hO hTW (fnVals_on hO hTW) 100 U) ⟨hT, (perTy_defs _).trans h1.1⟩).1 h1.2
-    · next off => exact ((infTy_sound hO hTW (fnVals_off hO hTW off) 100 U) hT).1 h1
+      exact ((infTy_sound hO hTW (fnVals_on hO hTW hNF) 100 U) ⟨hT, (perTy_defs _).trans h1.1⟩).1 h1.2
+    · next off => exact ((infTy_sound hO hTW (fnVals_off hO hTW hNF off) 100 U) hT).1 h1
   · obtain ⟨U, hU, he⟩ := List.any_eq_true.mp hT
     obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
     exact (hf.1.2 _ hU).resolve_left (by simp [hj])

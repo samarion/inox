@@ -765,7 +765,7 @@ omit [FunTyping] [ByResults] in
 /-- The closure of a type-checked lambda of parameters of `tcvTy` types, or of types whose data types have
 the typing of their equalities, and a result of a `typedTy` type, where functions are partial, or of `totalTy`, has results of the type of the result on values of the erased
 types of its parameters, whether or not Inox gives the closure its type. -/
-theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
+theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingFull P)
     {ts : List Ty} {u : Ty}
     (hts : ∀ t ∈ ts, dataT t = true → Inox.Quotient.adtsCmpT P t = true → ∀ v, ArgTyped O P t v →
       O.has_type P (.Env [] []) v t = true)
@@ -801,8 +801,8 @@ theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.So
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
-theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
+theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingFull R.program)
+    (hTQ : O.TypingFull (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
     (hEC : O.ExtCoherent)
@@ -914,7 +914,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
     rw [hdT] at he
     rw [he] at htcv
-    refine ⟨erase T, by rw [erase_erase, he], admitted_of_tcv (noOpaque_of_typingWF hTW) (T := erase T) (by rw [erase_erase, he]) htcv, ?_⟩
+    refine ⟨erase T, by rw [erase_erase, he], admitted_of_tcv hTW.noOpaque (T := erase T) (by rw [erase_erase, he]) htcv, ?_⟩
     cases hlcT : L.lcTyped R g with
     | true =>
       -- a lambda of parameters of `tcvTy` and of a result of `typedTy`, where functions are partial
@@ -1112,7 +1112,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, x = .ClosureV ps b e := by
       have h := htx
       rw [he'] at h
-      exact Inox.Quotient.closure_of_admitted (admitted_of_tcv (noOpaque_of_typingWF hTW) he' h)
+      exact Inox.Quotient.closure_of_admitted (admitted_of_tcv hTW.noOpaque he' h)
     have hPt : R.total = false := by simpa using hPt
     have hF : R.Answers O (.ClosureV ps b e) := by
       refine ⟨?_, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts', u', hcx ts' u' he'⟩⟩
@@ -1199,7 +1199,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       have htcv : TCV O R.program (.FunctionType ts u) (.ClosureV ps b e) := he ▸ hfp.2
       obtain ⟨c1, c2⟩ : (∀ t ∈ ts, dataT t = true) ∧
           CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) := by
-        obtain ⟨c1, c3, c2⟩ := hc _ _ _ he (admitted_of_tcv (noOpaque_of_typingWF hTW) he htcv)
+        obtain ⟨c1, c3, c2⟩ := hc _ _ _ he (admitted_of_tcv hTW.noOpaque he htcv)
         have c0 := (Inox.Quotient.cmpArgs_of_cmpA c1).2
         exact ⟨fun t ht => (c0 t ht).1, (Inox.Quotient.congruentT_iff
           (fun t ht => ⟨(c0 t ht).1, Inox.Quotient.adtCmp_of_cmpT (c0 t ht).2⟩)
