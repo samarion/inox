@@ -33,13 +33,14 @@ postcondition at a recursive call doesn't, although its recursion may decrease: 
 does a quantifier over a type parameter, and so does every program with a sort of functions that give values of the
 sort, such as a stream `S(next: Int => S)`.
 
-The check misses four conditions that the proof needs, and has to be corrected:
+The check also asks what the proof needs of the rest of the program:
 
 - A constructor whose sort has an invariant counts as a call of the invariant.
-- A proposition is a value only in an assumption: `x => forall y. ...` is rejected.
+- A proposition is a value only in an assumption: `x => forall y. ...` is rejected, and so is a lambda in an operand of
+  an assumed proposition.
 - The fields of the sorts are of declared types, which hold no propositions but in function values.
-- `progPartial P = false`: with a partial function, a quantifier holds also only where its body ends, so that the truth
-  of a proposition asks for more than the truths of its operands.
+- `progPartial P = false`, a premise of its own: with a partial function, a quantifier holds also only where its body
+  ends, so that the truth of a proposition asks for more than the truths of its operands.
 
 ## What is proved
 
@@ -55,6 +56,15 @@ The check misses four conditions that the proof needs, and has to be corrected:
   types without functions (`QuantOk`).
 - The bodies of the closures that the semantics admits are of some rank, and their variables of types of `G`, whose values hold
   propositions only in function values.
+
+The check gives such ranks:
+
+    theorem asmsAlike_of_ranked (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
+        (h : rankedBy S r sr P = true) (hA : AsmsTyped O P (silentName ..) r) : AsmsAlike O P
+
+(`Inox/Joined/AsmPlanOf.lean`). A function that comes to no assumption needs no rank (`silentCall_of`), as its evaluation
+reads no answers. `AsmsTyped` is what is left of the typing: the assumptions that the bodies come to type check at every
+instance, and the closures that the semantics admits have ranks and capture no propositions.
 
 It gives `AsmsAlike` and not `FoundedAsms`, which is false of many programs that pass: `PropOk` and
 `Oracle.EndsFor` ask that the operands of an assumption have evaluations that end. In a program with
@@ -79,15 +89,11 @@ The proof:
 
 ## What is left
 
-1. The corrections of the check above.
-2. `AsmPlan` from the check: a rank `r` of a function gives the level `D * r + D - 1`, where `D` is more than the
-   depth of lambdas and propositions in any body, so that each lambda and each assumption is a level below what it is in.
-3. Every assumption of a program type checks at the instances that its functions are typed at. `tcE` asks this only of
-   those that have function values among their variables (`assumedAt`), so it is to be checked of the others.
-4. The lambdas that the oracle lists are those of the program (`Oracle.listing`), so the check reads their bodies with the program.
-5. Recursion that reaches no assumption (`silentFn`) needs no rank, as such an evaluation reads no answers
-   (`NoAsmEval.lean`).
-6. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
+1. `AsmsTyped` for the programs that the checker reads. Every assumption of a program type checks at the instances that
+   its functions are typed at: `tcE` asks this only of those that have function values among their variables
+   (`assumedAt`), so it is to be checked of the others. The lambdas that the oracle lists are those of the program
+   (`Oracle.listing`), so the check reads their bodies with the program.
+2. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
 
 **The interpretations.** `AssumptionsAlike` ranges over all programs that `InputProgram` gives, with any
 interpretations of the uninterpreted functions, and one of them may be `u(x) = h(y => u(y))`. So the check has
