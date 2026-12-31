@@ -963,24 +963,71 @@ def fwdIter (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
   | n + 1, J => fwdIter r p cands n
     (J ++ cands.filter (p.fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
 
-/-- `fwdIter`, of the datatypes `D`, the signatures `S` and the equations `eqs`. -/
-def fwdIterW (D : List Data) (S : List Sig) (eqs : List Equation) (p : Paths)
-    (cands : List (SmtTerm × SmtTerm)) :
+/-- The functions of `eqs` whose bodies call a function at their parameter (`fwdOf`), each with that
+function, as `Paths.fwdCalled` looks them up. -/
+def fwdHeads (D : List Data) (S : List Sig) (eqs : List Equation) : List (SmtTerm × SmtTerm) :=
+  eqs.filterMap fun e => match fwdOf e with
+    | some g => match findSig S g with
+      | some s => if s.app then none else
+        some (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty, .UConst (nm s.name) (s.toDef D).ty)
+      | none => none
+    | none => none
+
+/-- `Paths.fwdCalled`, of the functions `T` (`fwdHeads`). -/
+def Paths.fwdCalledT (p : Paths) (T J : List (SmtTerm × SmtTerm)) (d : SmtTerm) : Nat → SmtTerm → Bool
+  | 0, _ => false
+  | n + 1, .Apply h u => T.any fun t => decide (h = t.1) &&
+      ((J.any fun q' => decide (q'.2 = .Apply t.2 u) &&
+          (decide (q'.1 = d) || decide ((q'.1, true) ∈ p.under d))) ||
+        reachedBy p.eqs p.base p.alls J (p.under d) (.Apply t.2 u) ||
+        p.fwdCalledT T J d n (.Apply t.2 u))
+  | _ + 1, _ => false
+
+omit [FunTyping] [FunCodes] in
+theorem Paths.fwdCalledT_eq (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (J : List (SmtTerm × SmtTerm)) (d : SmtTerm) : ∀ (n : Nat) (c : SmtTerm),
+    p.fwdCalledT (fwdHeads D S eqs) J d n c = p.fwdCalled D S eqs J d n c
+  | 0, _ => by simp only [Paths.fwdCalledT, Paths.fwdCalled]
+  | n + 1, c => by
+    by_cases hc : ∃ h u, c = .Apply h u
+    · obtain ⟨h, u, rfl⟩ := hc
+      simp only [Paths.fwdCalledT, Paths.fwdCalled, fwdHeads, List.any_filterMap]
+      congr 1
+      funext e
+      cases fwdOf e with
+      | none => simp
+      | some g =>
+        cases hs : findSig S g with
+        | none => simp [hs]
+        | some s =>
+          cases ha : s.app with
+          | true => simp [hs, ha]
+          | false =>
+            have ih := Paths.fwdCalledT_eq p D S eqs J d n
+            simp only [fwdHeads] at ih
+            simp [hs, ha, ih]
+    · rw [Paths.fwdCalledT, Paths.fwdCalled] <;> exact fun h u e => hc ⟨h, u, e⟩
+
+/-- `fwdIter`, of the functions `T` (`fwdHeads`). -/
+def fwdIterW (T : List (SmtTerm × SmtTerm)) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
-  | n + 1, J => fwdIterW D S eqs p cands n (J ++ cands.filter (p.fwdGuards D S eqs J))
+  | n + 1, J => fwdIterW T p cands n (J ++ cands.filter fun q => p.fwdCalledT T J q.1 4 q.2)
 
 /-- `fwdIter`, reading the datatypes, the signatures and the equations once. -/
 def fwdIterOnce (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) (n : Nat)
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  fwdIterW (dataOf r) (sigsR r) (funEqs r) p cands n J
+  fwdIterW (fwdHeads (dataOf r) (sigsR r) (funEqs r)) p cands n J
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem fwdIter_eq_once : @fwdIter = @fwdIterOnce := by
   funext r p cands n
   induction n with
   | zero => rfl
-  | succ n ih => funext J; exact congrFun ih _
+  | succ n ih =>
+    funext J
+    simp only [fwdIterOnce, fwdIterW, Paths.fwdCalledT_eq]
+    exact congrFun ih _
 
 /-- The calls `J`, and those that the activation literals guard on the paths `p`, among those of
 the facts of `r` and of the clauses of its instances, those of functions whose calls give values,

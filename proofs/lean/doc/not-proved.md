@@ -25,7 +25,9 @@ function values:
 - `O.TypingWF`, for every program: it answers `true` only to well-founded questions of typing.
 - `LamsListed`, for every program: the closures that it admits in a program include those of the
   lambdas of the bodies of its functions, with the types that these have where the bodies are typed
-  with their type parameters for themselves.
+  with their type parameters for themselves, and, where the body of an interpretation of an
+  uninterpreted function has quantifiers, the interpretation itself and the lambdas of this body
+  (`listedLams`). The closures of the lambdas of pure bodies are admitted without being listed.
 
 On the interpretations and the values:
 
@@ -38,12 +40,17 @@ On the interpretations and the values:
   interpretation of a constant may get stuck, and the query's constant is then taken to have no value.
 - `InterpsFit`. Every uninterpreted function has one declaration, that of the input where it is read,
   whose types its interpretations have at their type arguments (`SigsFit`), and these are the types
-  that the input declares (`InterpsDeclared`). Their bodies are pure, without quantifiers
-  (`InterpsPure`): the closures that these bodies make are admitted as closures of pure lambdas
-  (`interp_lamsOk_pure`), and `Oracle.listing` doesn't list the lambdas of the interpretations. A
-  solution whose interpretations have quantifiers is not covered yet. The plan is to read a call of an
-  uninterpreted function by the typing of its interpretation (`InputRead.InterpsTyped`) instead of
-  evaluating its body, so that the rule can go.
+  that the input declares (`InterpsDeclared`). Their lambdas capture variables of declared types, and
+  the calls and selections in them have declared types (`InterpsWf`). Their bodies may have quantifiers,
+  and assume propositions, for total and for partial functions.
+- `BagInterpsPure`. It asks something only of an input whose bags the encoders made datatypes, under
+  partial functions: that the bodies of the interpretations have no quantifiers. The arms for bags next
+  to function values (`varsWhy`, `encodedQuotWhy`) take the interpretations to the encoded input, and
+  guard them where they leave the types of the input. An unknown lambda with a quantifier has no
+  encoding there, since `ValueEncodes` relates the body of such a closure only for the lambdas of the
+  input, and the guards of a quantifier are only shown to keep its truth for the quantifiers of the input.
+- For `certifyTotal`, `O.AdmitsListed` of the program of the input with the interpretations. The oracle
+  `noAsmOracle` meets it where the functions, the interpretations and the listed lambdas assume nothing.
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).

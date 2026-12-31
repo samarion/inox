@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 07:01 (Zurich).
+Last update: December 31, 2026, 07:32 (Zurich).
 
 ## The goal
 
@@ -85,11 +85,13 @@ request, and when the version of Logos or the statement of the theorem changes, 
 1. Collect the eighth batch on `eighth-batch` and build it once: extensional equality of datatypes that come back to themselves through
    functions, with one more certificate (`extensional-total-functions-in-a-stream` 1), and uninterpreted functions next to quotients. Measure both sets.
 2. State the premises of the recursive `Enables` and of `Holds`, which have no chain of earlier steps. Those of `Unreachable` and
-   `Congruence` are stated and proved sufficient (see below). Check the order of the symbols for all kinds of steps.
-3. Take up the two paused pieces, or drop them, once it is settled who works on them.
-4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
-5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
-6. Take up the certificates that are still refused, and the clean-up.
+   `Congruence` are stated and proved sufficient (see below).
+3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
+   values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
+4. Take up the two paused pieces, or drop them, once it is settled who works on them.
+5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
+6. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
+7. Take up the certificates that are still refused, and the clean-up.
 
 ### What the converse still needs
 
@@ -98,10 +100,11 @@ For each kind of rule there are theorems that the checker accepts its clauses un
 facts each meet these. That Inox meets the premises is not proved for any kind. What is missing, in the order in which
 the parts depend on each other:
 
-1. **The order of the symbols** (`InOrder`): each symbol comes after those that the other arguments of its step mention. It
-   may break where the blocker of an `Enables` rule depends on its own target, and where the new operands of an open conjunction
-   depend on it. `RuleChecker` now checks it in the tests, for the rules that introduce symbols by themselves, and it holds on all
-   the suites. It is not proved, and the steps of counterexamples and of local definitions are not checked.
+1. **The order of the symbols** (`InOrder`): each symbol comes after those that the other arguments of its step mention. Inox breaks
+   it where a function has to differ from a lambda that calling it makes, and the theorems need less: `LoopsCut` ([`Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
+   leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
+   `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
+   It is not proved of Inox, nor that the blockers that are left once the loops are cut still reach the calls (`EnablesMeant`).
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
@@ -155,6 +158,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 07:32.** On `eighth-batch`, not compiled as a whole yet: extensional equality of datatypes that come back to themselves through functions,
+  and the order of the symbols, which is now checked for all kinds of steps and proved to be enough once the loops through blockers are cut.
 - **December 31, 07:01.** The seventh batch passes the full build; both sets of certificates give the same answers. It covers functions that take, return or
   compare sets of quotients, calls that Inox evaluates to lambdas, lets anywhere in the bodies of quantifiers, and results of uninterpreted
   functions refined by a predicate on the arguments. The premise of `Congruence` is stated for the converse.

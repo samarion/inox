@@ -2909,7 +2909,7 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
-    alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := codeFailCall R r L,
+    alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailCallT R r L).get,
     eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J }
 
 /-- `plainX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/

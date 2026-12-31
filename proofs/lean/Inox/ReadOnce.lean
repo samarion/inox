@@ -4,6 +4,7 @@ module
 public import Lean.Elab.Command
 public import Lean.Meta.AppBuilder
 public import Inox.Source
+public import Inox.Joined.LamSteps
 public import Inox.Joined.Names
 
 @[expose] public section
@@ -19,7 +20,7 @@ parse its declarations, and the functions ask them
 again for each type, name and expression that they look at, which on large certificates takes most
 of the time of the verdict.
 
-`Reads`, `NameReads` and `DeclReads` are what they read, each computed where it is first needed. The command `read_once f g …`
+`Reads`, `NameReads`, `DeclReads` and `InputReads` (of the input) are what they read, each computed where it is first needed. The command `read_once f g …`
 declares, for each function that `f`, `g`, … run and that reads the certificate, the same function
 given what it reads (`f.read`) and that which reads it once (`f.once`), but for those that recurse, shows that the latter is the
 function, and has the compiler run it in its place in the modules that import this
@@ -146,6 +147,34 @@ def allDeclarationsR (checked : Checked) : List Logos.Sexp := (declReadsOf check
 theorem declarations_eq_R : @declarations = @declarationsR := rfl
 theorem allDeclarations_eq_R : @allDeclarations = @allDeclarationsR := rfl
 
+/-- What the functions of the link compute of the constraints of the input, each where it is first
+needed: these after the steps of their simplifications, which are all checked for it, their
+quantifiers, and what each of the steps is of. -/
+structure InputReads where
+  final : Thunk (List Inox.Semantics.Expr)
+  exs : Thunk (List Inox.Semantics.Expr)
+  trails : Thunk (List (Inox.Semantics.Expr × Thunk (List (Inox.Semantics.Expr × Inox.Simplified.Step))))
+
+/-- What the functions of the link compute of the constraints of `R`. -/
+def inputReadsOf (R : InputRead) : InputReads :=
+  let final := Thunk.mk fun _ => R.final
+  { final
+    exs := Thunk.mk fun _ => Link.exsOf R.funs final.get
+    trails := Thunk.mk fun _ => simpTrails R }
+
+/-- `InputRead.final`, of what is read once. -/
+def finalR (R : InputRead) : List Inox.Semantics.Expr := (inputReadsOf R).final.get
+/-- `Link.exs`, of what is read once. -/
+def exsR (R : InputRead) : List Inox.Semantics.Expr := (inputReadsOf R).exs.get
+
+/-- `simpTrails`, of what is read once. -/
+def simpTrailsR (R : InputRead) : List (Inox.Semantics.Expr × Thunk (List (Inox.Semantics.Expr × Inox.Simplified.Step))) :=
+  (inputReadsOf R).trails.get
+
+theorem final_eq_R : @InputRead.final = @finalR := rfl
+theorem exs_eq_R : @Link.exs = @exsR := rfl
+theorem simpTrails_eq_R : @simpTrails = @simpTrailsR := rfl
+
 namespace ReadOnce
 
 open Lean Meta Elab Command
@@ -172,6 +201,10 @@ meta def sources : List Source :=
    { reads := ``declReadsOf, type := ``DeclReads, args := [``Checked]
      readers := [(``declarations, ``DeclReads.decls, ``declarationsR, ``declarations_eq_R),
        (``allDeclarations, ``DeclReads.all, ``allDeclarationsR, ``allDeclarations_eq_R)] },
+   { reads := ``inputReadsOf, type := ``InputReads, args := [``InputRead]
+     readers := [(``InputRead.final, ``InputReads.final, ``finalR, ``final_eq_R),
+       (``Link.exs, ``InputReads.exs, ``exsR, ``exs_eq_R),
+       (``simpTrails, ``InputReads.trails, ``simpTrailsR, ``simpTrails_eq_R)] },
    { reads := ``nameReadsOf, type := ``NameReads, args := [``Logos.Sexp, ``Checked]
      readers := [(``readLowering, ``NameReads.lowering, ``readLoweringR, ``readLowering_eq_R),
        (``appNames, ``NameReads.apps, ``appNamesR, ``appNames_eq_R),
@@ -252,10 +285,7 @@ meta partial def rewrite (st : State) (rds : List Known) (e : Expr) : MetaM Expr
   match e with
   | .mdata d b => return .mdata d (← rewrite st rds b)
   | .proj n i b => return .proj n i (← rewrite st rds b)
-  | .lam n t b bi =>
-    let t' ← rewrite st rds t
-    withLocalDecl n bi t' fun x => do
-      mkLambdaFVars #[x] (← under x t (b.instantiate1 x))
+  | .lam .. => lams [] #[] e
   | .forallE n t b bi =>
     let t' ← rewrite st rds t
     withLocalDecl n bi t' fun x => do mkForallFVars #[x] (← rewrite st rds (b.instantiate1 x))
@@ -279,6 +309,22 @@ meta partial def rewrite (st : State) (rds : List Known) (e : Expr) : MetaM Expr
     return mkAppN f args
   | _ => return e
 where
+  /-- `e` under the binders `xs`. What is read of these comes after the last of the binders that follow
+  each other: the compiler takes the case of a match for a function where it comes between them. -/
+  lams (known : List (Expr × Expr)) (xs : Array Expr) (e : Expr) : MetaM Expr := do
+    match e with
+    | .lam n t b bi =>
+      withLocalDecl n bi (← rewrite st rds t) fun x => lams (known ++ [(x, t)]) (xs.push x) (b.instantiate1 x)
+    | _ => mkLambdaFVars xs (← unders rds known e)
+  /-- The body `b` under binders with their types, with what is read of each of them. -/
+  unders (rds : List Known) (known : List (Expr × Expr)) (b : Expr) : MetaM Expr := do
+    match known with
+    | [] => rewrite st rds b
+    | (x, t) :: known =>
+      match sources.find? fun S => S.args.length == 1 && S.args.all t.isConstOf with
+      | some S => withLetDecl `reads (mkConst S.type) (mkApp (mkConst S.reads) x) fun rd => do
+          mkLetFVars #[rd] (← unders (⟨S, [x], rd⟩ :: rds) known b)
+      | none => unders rds known b
   /-- The body `b` under the binder `x` of the type `t`: with what is read of it, where a record reads
   this type alone. -/
   under (x t b : Expr) : MetaM Expr := do
@@ -320,6 +366,14 @@ meta def recurses (env : Environment) (e : Expr) : Bool :=
         c == ``WellFounded.Nat.fix
     | _ => false).isSome
 
+/-- Whether `T` is a structure with proofs among its fields: these are about the function itself. -/
+meta def holdsProofs (T : Expr) : MetaM Bool := do
+  let env ← getEnv
+  let some S := T.getAppFn.constName? | return false
+  let some info := getStructureInfo? env S | return false
+  info.fieldInfo.anyM fun f => do
+    forallTelescope (← getConstInfo f.projFn).type fun _ t => isProp t
+
 /-- Declares the versions of `f` that read once, and those of the functions that it runs. -/
 meta partial def visit (f : Name) : StateRefT State MetaM Unit := do
   if (← get).contains f || (reader? f).isSome then return
@@ -359,7 +413,7 @@ meta partial def visit (f : Name) : StateRefT State MetaM Unit := do
   try
     let us := info.levelParams.map mkLevelParam
     let done ← forallTelescope info.type fun xs body => do
-      if (← whnf body).isSort then return none
+      if (← whnf body).isSort || (← holdsProofs body) then return none
       let sources ← sourcesOf xs
       if sources.isEmpty then return none
       let (read, once, thm) := (base ++ `read, base ++ `once, base ++ `eq_once)
