@@ -4514,7 +4514,9 @@ def nfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   (L.appTy R g matches some (.FunctionType _ _)) &&
   (freeSigs r).all (fun s => s.name != f ||
     !s.app && !s.fail && (s.ret matches .BooleanType) && match s.params.map Prod.snd with
-      | .IntegerType :: Ts => Ts.all (qArgF (dataOf r) SD)
+      | .IntegerType :: Ts => qArgsT (dataOf r) SD (match L.appTy R g with
+          | some (.FunctionType Tg _) => Tg
+          | _ => []) Ts
       | _ => false) &&
   (L.appTy R f).isNone && L.υ.all (·.2 != f) &&
   L.mg.all (fun m => m.h != f && m.c != f) && L.cs.all (·.1 != f) && L.fps.all (·.1 != f) &&
@@ -4551,7 +4553,9 @@ def nfCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) : Id × 
   (L.appTy R g matches some (.FunctionType _ _)) &&
   O.free.all (fun s => s.name != f ||
     !s.app && !s.fail && (s.ret matches .BooleanType) && match s.params.map Prod.snd with
-      | .IntegerType :: Ts => Ts.all (qArgF O.data SD)
+      | .IntegerType :: Ts => qArgsT O.data SD (match L.appTy R g with
+          | some (.FunctionType Tg _) => Tg
+          | _ => []) Ts
       | _ => false) &&
   (L.appTy R f).isNone && L.υ.all (·.2 != f) &&
   L.mg.all (fun m => m.h != f && m.c != f) && L.cs.all (·.1 != f) && L.fps.all (·.1 != f) &&
