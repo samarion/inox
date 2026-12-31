@@ -356,6 +356,30 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
     doesn't remove the hypothesis. Where `exactFns C` isn't empty, `varOracle` admits no closure at an instance
     whose results hold one of the types of functions of `C.fnKinds` without the instance being one of them
     (`ExactAt`, `varOracle_admits_out`).
+    The typing of such a body alone doesn't give `has_type` of its closure: termination under total functions
+    holds only for bodies that a check accepts (an arbitrary typed body may not terminate or get stuck), and no
+    theorem gives `congruent` for an arbitrary body where sorts have equalities. The route taken instead is the
+    encoded program's oracle: `varOracle` admits, at the types of `exactSet C R0`, only the encodings of closures
+    that the input admits (`EncodesFn`), so that an argument of the encoded program at such a type relates to one
+    of the input, and the induction over types of functions of any order that exists for `exactFns`
+    (`fnTy_back`, `fnTy_fn_back`, over `FnsTy`) types it in the input. Where the input declares uninterpreted
+    functions with type parameters (`hasGenUnints`), `exactSet` holds every type of functions without refinements
+    or the datatype of the encoder, at its kind `kindOf` (`pastFns`); elsewhere it is `exactFns C`, and the proofs
+    that take `hasGenUnints R0 = false` are those of the inputs accepted today. What is open on this route:
+    - **One kind per type of functions.** `EncodesFn` relates at the kind that `exactSet` gives the type, and the
+      theorems of `encOracle` ask for one kind per type (`hG` in `FnAdmit.lean`). The coverage gives types of
+      functions kinds of its own (`C.varFns`, `C.fnKinds`, the kinds of its elements), so these have to be `kindOf`
+      where the input has uninterpreted functions with type parameters, and such an input is refused otherwise
+      (only those inputs, which `unintDeclCheck` refuses today). The kinds of one type can't be converted into each
+      other: `Rel` at `.fn ks k` holds of a closure through an `Encodes` derivation of its body at the kinds `ks`
+      and `k` (`Rel.closure`), and a derivation at other kinds is another encoding of the body, at elements of
+      other relations (`relAt` differs between an element and the one that `kindOf` gives the same type, as
+      between `passOf` and `bagOf`), so `Rel` at one kind of a type doesn't give `Rel` at another.
+    - **The proofs on `exactFns` at the past types.** `ExactLams`, `VarFns`, `QuantFns` and `ArgSorts` take the
+      properties of the types of `exactFns` from `exactFnsCheck` and `argFnTyCheck`, which check the list; at the
+      types of `pastFns` these have to be proved for every type, and `FnsTy` only covers types built from `ArgTy`
+      types, sorts, tuples and types of functions, with first-order leaves (`argFo`): sets and maps whose elements
+      hold functions, and sorts whose type arguments hold functions, stay open.
   - **Calls of lambdas at type parameters.** `relInstsOk` over `inSigs` needs the instances that the lambdas of the
     input call; a call of a generic uninterpreted function at a type parameter has no interpretation of the input
     at that instance, so `Interped` can't list it.
