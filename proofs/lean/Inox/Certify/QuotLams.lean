@@ -443,7 +443,9 @@ theorem quotDivs_up {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : V
     UpIn (linkSrc E O R F) O R.program
       (FixedAt ((quotDivLams R L Γ xs).map Prod.snd) fun y => lookup_var (append_env bs vs) y) b
       (divApps ((quotDivLams R L Γ xs).map Prod.fst) ((quotDivLams R L Γ xs).map Prod.snd) b) := by
-  refine divApps_up hO (F := F) rfl (fun q hq env hfix => ?_) b
+  have hprim : ∀ w, Inox.Encoded.IsPrim w = true → linkCap E O R F w = w := fun w hw => by
+    cases w <;> simp only [Inox.Encoded.IsPrim, Bool.false_eq_true] at hw <;> rfl
+  refine divApps_up hO (F := F) rfl (q := linkCap E O R F) hprim (fun _ => rfl) (fun q hq env hfix => ?_) b
   obtain ⟨q, hm, rfl⟩ := List.mem_map.mp hq
   obtain ⟨c, g, i, p, e, k, hlf, -, hla, hp, hΓ, hxs, hk, hld⟩ := quotDivLams_spec hm
   obtain ⟨tys, vars'⟩ := env
@@ -459,6 +461,7 @@ theorem quotDivs_up {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : V
     exact .cons ⟨w, by rw [hp]; exact hy, by rw [hp]; exact ⟨hk ▸ hH, hk ▸ hv⟩⟩ .nil)
   have hF := hT.1.2.1
   rw [hld, Option.getD_none, letsFn_nil hO] at hF
+  rw [capture_map]
   exact hF
 
 /-- **The applications of the code of a lambda whose equation `quotBodyOk` accepts run its body**, in
@@ -480,7 +483,8 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
       (.Env [] vs) (.Env [] vars) (linkCT O (linkCd O R.program) R L))
     (hkd0 : CapKinds R L c1 vs) (hcap : CapturesOk E O R L F ps b vs) {j : Int}
     (hj : TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
-      (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup c1).getD []) ps b0 vs))
+      (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup c1).getD []) ps b0
+        (vs.map (mapBind (linkCap E O R F)))))
     (hcode : __smtx_model_eval M q.code = .Numeral j) :
     q.RunsIn (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) M [] vars := by
   have := H.applies
@@ -631,7 +635,7 @@ theorem quotCall_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
       (Inox.Classes.zipBind (as.map src) (as.map wf)) ∧
     ∃ j, TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
         (quotVals E O R L es F) g j (letsFn O R.program ((L.ld.lookup s.name).getD []) ps b
-          (Inox.Classes.zipBind (as.map src) (as.map wf))) ∧
+          ((Inox.Classes.zipBind (as.map src) (as.map wf)).map (mapBind (linkCap E O R F)))) ∧
       __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (as.map tm)) =
         .Numeral j := by
   have hb : ∀ a ∈ as,
@@ -871,7 +875,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
       obtain ⟨-, -, -, j, hj, hve⟩ := quotCall_spec H.toQuotBase hcalls hs hsp hlf hsrc hst (hsrc ▸ hnd) hq hqe
         fun a ha => ⟨hwh a ha, hwk a ha⟩
       obtain ⟨_, _, _, he⟩ := letsFn_clo (O := O) (P := R.program) (ds := (L.ld.lookup s.name).getD [])
-        (ps := ps) (b := b) (vs := Inox.Classes.zipBind (l.map (·.2.1.1)) (l.map w))
+        (ps := ps) (b := b) (vs := (Inox.Classes.zipBind (l.map (·.2.1.1)) (l.map w)).map (mapBind (linkCap E O R F)))
       rw [he] at hj
       obtain ⟨a1, a2⟩ := takesCode_low hj
       exact ⟨.IntV j, _, trivial, by rw [hu, ← hl1, hve]; rfl, a1, a2⟩
@@ -900,7 +904,8 @@ theorem quotLift_env {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
       CapKinds R L l.sig.name vs ∧
       CapturesOk E O R L F ps (letsE ((L.ld.lookup l.sig.name).getD []) b) vs ∧
       ∃ j, TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
-          (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup l.sig.name).getD []) ps b vs) ∧
+          (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup l.sig.name).getD []) ps b
+            (vs.map (mapBind (linkCap E O R F)))) ∧
         __smtx_model_eval M (l.code (dataOf r) []).code = .Numeral j := by
   unfold quotLiftOk at he
   split at he

@@ -151,15 +151,17 @@ theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) {q : Value → Value}
 
 omit [FunTyping] [ByResults] in
 /-- **The lets of `letsPk` around a lambda, moved into it, run its body**: they bind values `ls` in front of
-the environment `vs`, the closure of the lambda with the lets around it is that of the lambda in the
+the environment `vs`, the closure of the lambda with the lets around it, where `q` replaces the captured values, is that in the
 environment of these, and where no let binds or reads a parameter of the lambda (`letsIn`), the body of
 the lambda in the environment of these and of bindings `bs` of the parameters has the values of the
 lets around it in that of `bs` and `vs`, with any graph. -/
-theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {ps : List Param} {b : Expr} :
+theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {q : Value → Value}
+    (hq : ∀ w, Inox.Encoded.IsPrim w = true → q w = w) {ps : List Param} {b : Expr} :
     ∀ {kd : Id → Option ValK} {ds : List (Id × Expr)}, letsPk kd ds = true → letsIn ps ds = true →
-    ∀ {vs : List Binding}, (∀ z k, kd z = some k → ∃ w, lookup_var vs z = .Ok w ∧ k.has w) →
+    ∀ {vs : List Binding}, (∀ z k, kd z = some k → ∃ w, lookup_var vs z = .Ok w ∧ k.has w ∧ q w = w) →
     ∃ ls : List Binding,
-      (∀ n, eval O P true n (.Env [] vs) (letsE ds (.Lambda ps b)) = .Ok (lamClo ps b [] (ls ++ vs))) ∧
+      (∀ n, eval O P true n (.Env [] (vs.map (mapBind q))) (letsE ds (.Lambda ps b)) =
+        .Ok (lamClo ps b [] ((ls ++ vs).map (mapBind q)))) ∧
       (∀ y, y ∉ ds.map Prod.fst → lookup_var (ls ++ vs) y = lookup_var vs y) ∧
       (∀ y ∈ ds.map Prod.fst, ∃ w, lookup_var (ls ++ vs) y = .Ok w ∧ Inox.Encoded.IsPrim w = true) ∧
       (∀ z w, Binding.Binding z w ∈ ls → z ∈ ds.map Prod.fst) ∧
@@ -177,19 +179,20 @@ theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {ps : List Param} {
       obtain ⟨hne, hds⟩ := hk
       simp only [letsIn, List.all_cons, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hin
       obtain ⟨⟨hx, ha⟩, hin⟩ := hin
-      obtain ⟨w, hw, hev, hfe⟩ := pkind_value (env := .Env [] vs) hy hκ hO.toSoundRest
+      obtain ⟨w, hw, hev, hfe⟩ := pkind_value (env := .Env [] vs)
+        (fun z k hz => let ⟨w, h1, h2, _⟩ := hy z k hz; ⟨w, h1, h2⟩) hκ hO.toSoundRest
       have hy' : ∀ z k, (fun y => if y = x then some κ else kd y) z = some k →
-          ∃ w', lookup_var (.Binding x w :: vs) z = .Ok w' ∧ k.has w' := by
+          ∃ w', lookup_var (.Binding x w :: vs) z = .Ok w' ∧ k.has w' ∧ q w' = w' := by
         intro z k hz
         by_cases hzx : z = x
         · subst hzx
           simp only [ite_true, Option.some.injEq] at hz
           subst hz
-          exact ⟨w, by simp [lookup_var], hw⟩
+          exact ⟨w, by simp [lookup_var], hw, hq w (ValK.prim hne hw)⟩
         · simp only [hzx, ite_false] at hz
           obtain ⟨w', h1, h2⟩ := hy z k hz
           exact ⟨w', by simpa [lookup_var, hzx] using h1, h2⟩
-      obtain ⟨ls, h1, h3, h4, h6, h5⟩ := letsPk_run (P := P) (ps := ps) (b := b) hO hds
+      obtain ⟨ls, h1, h3, h4, h6, h5⟩ := letsPk_run (P := P) (ps := ps) (b := b) hO hq hds
         (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hin) hy'
       have hxp : x ∉ param_ids ps := fun h => by rw [mem_id_iff.mpr h] at hx; cases hx
       -- the bindings of the parameters don't bind `x`
@@ -204,8 +207,16 @@ theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {ps : List Param} {
           exact lookup_append_congr bs (by simp [lookup_var, hzx])
       refine ⟨ls ++ [.Binding x w], fun n => ?_, fun y hyn => ?_, fun y hym => ?_, fun z v hz => ?_,
         fun Gs bs hbs m u hb => ?_⟩
-      · simp only [letsE, List.foldr_cons, eval, hev O hO.toSoundRest P true n, env_bind]
-        simpa only [letsE, List.append_assoc, List.singleton_append] using h1 n
+      · have hv : eval O P true n (.Env [] (vs.map (mapBind q))) a = .Ok w := by
+          rw [Inox.Local.eval_local (v2 := vs) fun z hz => ?_]
+          · exact hev O hO.toSoundRest P true n
+          · obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (pkind_free a kd (by simp [hκ]) z hz)
+            obtain ⟨u, hu, -, hqu⟩ := hy z k hk
+            rw [lookup_mapBind, hu]; simp only [hqu]
+        simp only [letsE, List.foldr_cons, eval, hv, env_bind]
+        have := h1 n
+        simpa only [letsE, List.append_assoc, List.singleton_append, List.map_cons, mapBind,
+          hq w (ValK.prim hne hw)] using this
       · simp only [List.map_cons, List.mem_cons, not_or] at hyn
         rw [List.append_assoc, List.singleton_append, h3 y hyn.2]
         simp [lookup_var, hyn.1]

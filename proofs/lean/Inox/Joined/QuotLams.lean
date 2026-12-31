@@ -156,10 +156,33 @@ theorem capKd_spec {c z : Id} {k : ValK} (h : L.capKd R c z = some k) :
 abbrev CapArg (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (Cd : Vals) (c x : Id) (w w' : Value) : Prop :=
   LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c x w w'
 
-/-- A value that a lambda of the link may capture next to quotients: one of `CapV`, or a function value that a
-dispatcher takes codes for. -/
-abbrev CapOk (O : Oracle) (R : InputRead) (L : Link) (Cd : Vals) (w : Value) : Prop :=
-  CapV O R.program w ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w
+/-- A value of the type `T` that a lambda of the link may capture next to quotients: a value without function
+values, of a type that is compared, or a function value that a dispatcher of the type takes codes for, one
+of `cd`. -/
+def CapAt (O : Oracle) (R : InputRead) (L : Link) (cd : Id → Value → Prop) (T : Ty) (w : Value) : Prop :=
+  (O.has_type R.program (.Env [] []) w (erase T) = true ∧
+    Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase T) = true ∧ FoV w) ∨
+  ∃ g' Ts U, T = .FunctionType Ts U ∧ L.appTy R g' = some T ∧ cd g' w
+
+/-- A value of the variable `y` that a lambda of the link may capture next to quotients: one of the type that
+the context `Γ` gives the variable, and a primitive one where it gives none. -/
+def CapOk (O : Oracle) (R : InputRead) (L : Link) (cd : Id → Value → Prop) (Γ : List (Id × Ty)) (y : Id) (w : Value) : Prop :=
+  (ibVarTy Γ y = none ∧ Inox.Encoded.IsPrim w = true) ∨ ∃ T, ibVarTy Γ y = some T ∧ CapAt O R L cd T w
+
+/-- The types of the variables that the lambda of the constant `c` captures. -/
+abbrev _root_.Inox.Joined.Link.capCtx (L : Link) (R : InputRead) (c : Id) : List (Id × Ty) :=
+  L.laCtx R c ((L.la.lookup c).getD [])
+
+/-- The types of the variables that the lambda of the constant `c` captures under the lets of the link around it,
+but for those that these bind, which have primitive values. -/
+def _root_.Inox.Joined.Link.inCtx (L : Link) (R : InputRead) (c : Id) : List (Id × Ty) :=
+  (L.capCtx R c).filter fun p => !((L.ld.lookup c).getD []).any (·.1 == p.1)
+
+/-- The lambda `ps ↦ b` is one that the constant `c` of the lambda `ps0 ↦ b0` names: this one, one of `Link.lr`,
+or one that is one of these at types for the type parameters in scope. -/
+def _root_.Inox.Joined.Link.LamFor (L : Link) (c : Id) (ps0 : List Param) (b0 : Expr) (ps : List Param) (b : Expr) : Prop :=
+  ((ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr) ∨ ∃ Θ ps1 b1, ((ps1, b1) = (ps0, b0) ∨ (c, ps1, b1) ∈ L.lr) ∧
+    Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) (.Lambda ps b) = .Lambda ps1 b1
 
 /-- The map `q` replaces the values that the lambdas of the link capture by values of the same types
 that they may capture, those that the query passes the same values for by values of one class, and keeps the
@@ -169,7 +192,7 @@ structure CapSame (q : Value → Value) (O : Oracle) (R : InputRead) (L : Link) 
   same : ∀ {c : Id}, (L.lc.lookup c <|> L.lf.lookup c).isSome = true → ∀ {p : Id × Id}, p ∈ (L.la.lookup c).getD [] →
     ∀ {w1 w1' w2 w2' : Value}, CapArg O R L C Cd c p.1 w1 w1' → CapArg O R L C Cd c p.1 w2 w2' → canonD w1' = canonD w2' →
       ∃ T, L.laTy R c p.1 = some T ∧ CSame O R.program (erase T) w1 w1 ∧ CSame O R.program (erase T) (q w1) (q w2) ∧
-        CapOk O R L Cd w1 ∧ CapOk O R L Cd (q w1) ∧ ∀ k, L.capKd R c p.1 = some k → k.has w1
+        CapAt O R L Cd.code T w1 ∧ CapAt O R L Cd.code T (q w1) ∧ ∀ k, L.capKd R c p.1 = some k → k.has w1
 
 /-- The environment `vs` has values of the variables that the lambda `c` captures that the query passes `ws` for. -/
 def CapEnvOf (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (Cd : Vals) (c : Id) (vs : List Binding) (ws : List Value) :
@@ -210,10 +233,39 @@ theorem capEnvOf_pair {C : Codes} {Cd : Vals} {c : Id} {vs1 vs2 : List Binding} 
     · exact ⟨w1, _, w2, _, h1, h2, h1', h2', he.1⟩
     · exact capEnvOf_pair hs1 hs2 he.2 p hp
 
+omit [FunTyping] [ByResults] in
+theorem ibVarTy_laCtx {c : Id} {T : Ty} : ∀ {as : List (Id × Id)} {p : Id × Id}, p ∈ as → L.laTy R c p.1 = some T →
+    ibVarTy (L.laCtx R c as) p.1 = some T
+  | q :: as, p, hp, hT => by
+    by_cases he : p.1 = q.1
+    · rw [he] at hT ⊢
+      simp only [Link.laCtx, List.map_cons, ibVarTy, ite_true, hT, Option.getD_some]
+    · have hp' : p ∈ as := (List.mem_cons.mp hp).resolve_left fun h => he (by rw [h])
+      have := ibVarTy_laCtx hp' hT
+      simpa only [Link.laCtx, List.map_cons, ibVarTy, he, ite_false] using this
+
+omit [FunTyping] [ByResults] in
+theorem ibVarTy_filter_name {f : Id → Bool} {x : Id} : ∀ Γ : List (Id × Ty),
+    ibVarTy (Γ.filter fun p => f p.1) x = if f x then ibVarTy Γ x else none
+  | [] => by simp [ibVarTy]
+  | (y, T) :: Γ => by
+    have ih := ibVarTy_filter_name (f := f) (x := x) Γ
+    by_cases hy : f y = true
+    · rw [List.filter_cons_of_pos (by simpa using hy)]
+      simp only [ibVarTy, ih]
+      by_cases hx : x = y
+      · subst hx; simp [hy]
+      · simp [hx]
+    · rw [List.filter_cons_of_neg (by simpa using hy), ih]
+      simp only [ibVarTy]
+      by_cases hx : x = y
+      · subst hx; simp [hy]
+      · simp [hx]
+
 omit [FunTyping] in
 /-- **The captured values of the closures of a lambda that such a link names by a code are those that
 the query passes for them**: an environment `vs` of values of the variables that the lambda of the
-constant `c` captures that are lowered to `ws` binds them, to values of `CapOk`, and has, where `q` replaces the
+constant `c` captures that are lowered to `ws` binds them, to values of `CapAt`, and has, where `q` replaces the
 values, values of one class with the environment `capEnvQ` of `ws`. -/
 theorem lc_caps {c : Id} {ps0 : List Param} {b0 : Expr}
     {g : Id} (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g)) {C : Codes} {Cd : Vals} {q : Value → Value}
@@ -222,7 +274,8 @@ theorem lc_caps {c : Id} {ps0 : List Param} {b0 : Expr}
     (∀ p ∈ L.laCtx R c ((L.la.lookup c).getD []), ∃ a, lookup_var vs p.1 = .Ok a) ∧
       EnvSame O R.program (L.laCtx R c ((L.la.lookup c).getD [])) vs vs ∧
       EnvSame O R.program (L.laCtx R c ((L.la.lookup c).getD [])) (vs.map (mapBind q)) (capEnvQ q O R L C Cd c ws) ∧
-      (∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs p.1 = .Ok w ∧ CapOk O R L Cd w ∧ CapOk O R L Cd (q w)) ∧
+      (∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs p.1 = .Ok w ∧ ∃ T, ibVarTy (L.capCtx R c) p.1 = some T ∧
+        CapAt O R L Cd.code T w ∧ CapAt O R L Cd.code T (q w)) ∧
       ∀ z k, L.capKd R c z = some k → ∃ w, lookup_var vs z = .Ok w ∧ k.has w ∧ q w = w := by
   have hs : (L.lc.lookup c <|> L.lf.lookup c).isSome = true := by rw [hg]; rfl
   obtain ⟨ws2, hc2, hws2⟩ := Classical.epsilon_spec
@@ -230,7 +283,7 @@ theorem lc_caps {c : Id} {ps0 : List Param} {b0 : Expr}
   have key : ∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs p.1 = .Ok w ∧ ∃ d,
       lookup_var (capEnvQ q O R L C Cd c ws) p.1 = .Ok d ∧
       ∃ T, L.laTy R c p.1 = some T ∧ CSame O R.program (erase T) w w ∧ CSame O R.program (erase T) (q w) d ∧
-      CapOk O R L Cd w ∧ CapOk O R L Cd (q w) ∧ ∀ k, L.capKd R c p.1 = some k → k.has w := by
+      CapAt O R L Cd.code T w ∧ CapAt O R L Cd.code T (q w) ∧ ∀ k, L.capKd R c p.1 = some k → k.has w := by
     intro p hp
     obtain ⟨w1, w1', w2, w2', h1, h2, h1', h2', he⟩ := capEnvOf_pair hws hws2 hc2.symm p hp
     obtain ⟨T, hT, hr⟩ := hq.same hs hp h1' h2' he
@@ -249,47 +302,67 @@ theorem lc_caps {c : Id} {ps0 : List Param} {b0 : Expr}
     rw [hT, Option.getD_some] at hTq
     subst hTq
     exact .inl ⟨q w, d, by rw [lookup_mapBind, h1], h2, hs⟩
-  · obtain ⟨w, hw, -, -, -, -, -, -, h1, h2, -⟩ := key p hp
-    exact ⟨w, hw, h1, h2⟩
+  · obtain ⟨w, hw, -, -, T, hT, -, -, h1, h2, -⟩ := key p hp
+    exact ⟨w, hw, T, ibVarTy_laCtx hp hT, h1, h2⟩
   · obtain ⟨⟨q', hq', rfl⟩, -, hsc, rfl⟩ := capKd_spec hk
     obtain ⟨w, hw, d, -, T, -, -, -, -, -, hkw⟩ := key q' hq'
     have h1 := hkw _ hk
     refine ⟨w, hw, h1, hq.prim w (ValK.prim ?_ h1)⟩
     rcases capScalar_cases hsc with e | e | e | e | ⟨sg, wd, e⟩ <;> rw [e] <;> simp [valKOf]
 
+omit [FunTyping] [ByResults] in
+/-- The values that a lambda captures under the lets of the link around it: those that it captures with the lets,
+and the primitive values of these. -/
+theorem capOk_in {c : Id} {cd : Id → Value → Prop} {y : Id} {w : Value}
+    (h : if y ∈ ((L.ld.lookup c).getD []).map Prod.fst then Inox.Encoded.IsPrim w = true else
+      CapOk O R L cd (L.capCtx R c) y w) : CapOk O R L cd (L.inCtx R c) y w := by
+  have hin := ibVarTy_filter_name (f := fun z => !((L.ld.lookup c).getD []).any (·.1 == z)) (x := y) (L.capCtx R c)
+  split at h
+  · next hm => exact .inl ⟨hin.trans (ite_eq_right (by simpa [List.any_eq_true] using hm)), h⟩
+  · next hm =>
+    have hin := hin.trans (ite_eq_left (by
+      simp only [Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
+      exact fun d hd he => hm (List.mem_map.mpr ⟨d, hd, he⟩)))
+    exact h.imp (fun h => ⟨hin.trans h.1, h.2⟩) fun ⟨T, hT, h⟩ => ⟨T, hin.trans hT, h⟩
+
 /-- The closures of the kinds of the dispatchers of the lambdas that the link names by codes, whose captured
-values are of `CapOk`, have the property `K` of their dispatchers. -/
+values are of the types of the captured variables, have the property `K` of their dispatchers. -/
 abbrev ForLams (O : Oracle) (R : InputRead) (L : Link) (Cd : Vals) (K : Id → Value → Prop) : Prop :=
   ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
-    ∀ ps b, R.codes (.Lambda ps b) = true →
-    ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w → CapOk O R L Cd w) →
+    ∀ ps b, R.codes (.Lambda ps b) = true → L.LamFor c ps0 b0 ps b →
+    ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w → CapOk O R L Cd.code (L.inCtx R c) y w) →
     CodeTy O R L g (lamClo ps b tys vs) → K g (lamClo ps b tys vs)
 
 omit [FunTyping] in
 /-- The values that a lambda captures under the lets of the link around it, where these are primitive. -/
 theorem caps_free {c : Id} {Cd : Vals} {ps : List Param} {b : Expr} {T : Ty} {vs vs' : List Binding}
-    (hcap : ∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs p.1 = .Ok w ∧ CapOk O R L Cd w)
+    (hcap : ∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs p.1 = .Ok w ∧ ∃ T, ibVarTy (L.capCtx R c) p.1 = some T ∧
+      CapAt O R L Cd.code T w)
     (hwf : LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps (letsE ((L.ld.lookup c).getD []) b)) T)
     (h3 : ∀ y, y ∉ ((L.ld.lookup c).getD []).map Prod.fst → lookup_var vs' y = lookup_var vs y)
     (h4 : ∀ y ∈ ((L.ld.lookup c).getD []).map Prod.fst, ∃ w, lookup_var vs' y = .Ok w ∧
       Inox.Encoded.IsPrim w = true) :
-    ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs' y = .Ok w → CapOk O R L Cd w := by
+    ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs' y = .Ok w → CapOk O R L Cd.code (L.inCtx R c) y w := by
   intro y w hy hw
+  have hin := ibVarTy_filter_name (f := fun z => !((L.ld.lookup c).getD []).any (·.1 == z)) (x := y) (L.capCtx R c)
   by_cases hm : y ∈ ((L.ld.lookup c).getD []).map Prod.fst
   · obtain ⟨w', hw', hp⟩ := h4 y hm
     rw [hw] at hw'
     cases hw'
-    exact .inl (.inl (primTup_of_prim hp))
+    refine .inl ⟨hin.trans (ite_eq_right ?_), hp⟩
+    simpa [List.any_eq_true] using hm
   · have hy' : occurs_free y (.Lambda ps (letsE ((L.ld.lookup c).getD []) b)) = true := by
       simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true] at hy ⊢
       rcases hy with h1 | ⟨h1, h2⟩
       · exact .inl h1
       · exact .inr ⟨h1, free_letsE h2 hm⟩
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (lc_free hwf hy')
-    obtain ⟨w', hw', hpw⟩ := hcap p hp
+    obtain ⟨w', hw', T, hT, hpw⟩ := hcap p hp
     rw [h3 _ hm, hw'] at hw
     cases hw
-    exact hpw
+    refine .inr ⟨T, (hin.trans (ite_eq_left ?_)).trans hT, hpw⟩
+    simp only [Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
+    exact fun d hd he => hm (List.mem_map.mpr ⟨d, hd, he⟩)
 
 omit [FunTyping] in
 /-- **The closures of the lambdas that a link names by the constant `c` have one code** at the values of
@@ -302,8 +375,8 @@ theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
     (hv : LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c ws v) :
     ∃ ps0 b0 g ps b tys vs Ts U, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) ∧
       v = lamClo ps b tys vs ∧
-      R.codes (.Lambda ps b) = true ∧
-      (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w → CapOk O R L Cd w) ∧
+      (R.codes (.Lambda ps b) = true ∧ L.LamFor c ps0 b0 ps b) ∧
+      (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w → CapOk O R L Cd.code (L.inCtx R c) y w) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
       (FunPlain O R (.FunctionType Ts U) (lamClo ps b tys vs) ∧
         (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) (lamClo ps b tys vs)
@@ -320,8 +393,8 @@ theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
       ((ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr) →
       (tys = [] ∨ NoTyParams (letsE ((L.ld.lookup c).getD []) (.Lambda ps b))) →
       feval Gs O R.program n (.Env tys vs) (letsE ((L.ld.lookup c).getD []) (.Lambda ps b)) = .Ok v →
-      ∃ vs' Ts U, v = lamClo ps b tys vs' ∧ R.codes (.Lambda ps b) = true ∧
-        (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs' y = .Ok w → CapOk O R L Cd w) ∧
+      ∃ vs' Ts U, v = lamClo ps b tys vs' ∧ (R.codes (.Lambda ps b) = true ∧ L.LamFor c ps0 b0 ps b) ∧
+        (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs' y = .Ok w → CapOk O R L Cd.code (L.inCtx R c) y w) ∧
         L.appTy R g = some (.FunctionType Ts U) ∧
         (FunPlain O R (.FunctionType Ts U) (lamClo ps b tys vs') ∧
           (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) (lamClo ps b tys vs') (lamClo ps b tys vs'))) ∧
@@ -341,13 +414,13 @@ theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
       lamQ_code hO hTW (absurd · off) h hg hr hty (fun p hp => (hb p hp).imp' q fun a ha => by rw [lookup_mapBind]; erw [ha]) hrel
         (h2' O hO.toSoundRest R.program 0)
     obtain ⟨rfl, rfl⟩ : Ts' = Ts ∧ U' = U := by have := hT'.symm.trans hT; simpa using this
-    have hc := hclo c ps0 b0 g hg ps b hco tys vs'
-      (caps_free (fun p hp => (hcap p hp).imp fun w hw => ⟨hw.1, hw.2.1⟩) hwf h3 h4)
+    have hc := hclo c ps0 b0 g hg ps b hco (.inl hr) tys vs'
+      (caps_free (fun p hp => (hcap p hp).imp fun w ⟨h1, T, h2, h3, _⟩ => ⟨h1, T, h2, h3⟩) hwf h3 h4)
       (codeTy_lam hO hTW hT hf (List.mem_append_right _ (mem_lcf hg)))
-    refine ⟨vs'.map (mapBind q), Ts', U', hc.trans (capture_map q tys vs' _ _ _), hco,
+    refine ⟨vs'.map (mapBind q), Ts', U', hc.trans (capture_map q tys vs' _ _ _), ⟨hco, .inl hr⟩,
       caps_free (vs := vs.map (mapBind q)) (fun p hp => ?_) hwf (fun y hy => ?_) (fun y hy => ?_), hT, hf', hcd⟩
-    · obtain ⟨w, hw, -, h5⟩ := hcap p hp
-      exact ⟨q w, by rw [lookup_mapBind]; erw [hw], h5⟩
+    · obtain ⟨w, hw, T, hT, -, h5⟩ := hcap p hp
+      exact ⟨q w, by rw [lookup_mapBind]; erw [hw], T, hT, h5⟩
     · rw [lookup_mapBind, lookup_mapBind, h3 y hy]
     · obtain ⟨w, hw, hp⟩ := h4 y hy
       exact ⟨w, by rw [lookup_mapBind, hw]; simp only [hq.prim w hp], hp⟩
@@ -390,9 +463,11 @@ theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
     -- the closure in an environment of values of the captured variables
     have key : ∀ {vs1 vs2 : List Binding}, (∀ p ∈ L.laCtx R c ((L.la.lookup c).getD []), ∃ a, lookup_var vs1 p.1 = .Ok a) →
         EnvSame O R.program (L.laCtx R c ((L.la.lookup c).getD [])) vs1 vs2 →
-        (∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs1 p.1 = .Ok w ∧ CapOk O R L Cd w) →
+        (∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs1 p.1 = .Ok w ∧ ∃ T, ibVarTy (L.capCtx R c) p.1 = some T ∧
+          CapAt O R L Cd.code T w) →
         ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
-          (∀ y w, occurs_free y (.Lambda ps' b') = true → lookup_var vs1 y = .Ok w → CapOk O R L Cd w) ∧
+          (∀ y w, occurs_free y (.Lambda ps' b') = true → lookup_var vs1 y = .Ok w →
+            CapOk O R L Cd.code (L.inCtx R c) y w) ∧
           (FunPlain O R (.FunctionType Ts U) (lamClo ps' b' tys vs1) ∧ (ByResults.on →
             PerS O R.program (erase (.FunctionType Ts U)) (lamClo ps' b' tys vs1) (lamClo ps' b' tys vs1))) ∧
           linkCd O R.program (.FunctionType Ts U) (lamClo ps' b' tys vs1) =
@@ -414,16 +489,18 @@ theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
       refine ⟨Ts, U, hT, fun y w hy hw => ?_, hf, hc.trans hcd⟩
       rw [← Inox.TypeSubst.occ_inst (σ := Inox.TypeSubst.instS Θ) hee, hqe] at hy
       exact hfree y w hy hw
-    obtain ⟨Ts, U, hT, hfr, hf, -⟩ := key hb hself (fun p hp => (hcap p hp).imp fun w hw => ⟨hw.1, hw.2.1⟩)
+    obtain ⟨Ts, U, hT, hfr, hf, -⟩ := key hb hself
+      (fun p hp => (hcap p hp).imp fun w ⟨h1, T, h2, h3, _⟩ => ⟨h1, T, h2, h3⟩)
     obtain ⟨Ts', U', hT', hfr', hf', hcd⟩ := key
       (fun p hp => (hb p hp).imp' q fun a ha => by rw [lookup_mapBind]; erw [ha]) hrel (fun p hp => by
-        obtain ⟨w, hw, -, h5⟩ := hcap p hp
-        exact ⟨q w, by rw [lookup_mapBind]; erw [hw], h5⟩)
+        obtain ⟨w, hw, T, hT, -, h5⟩ := hcap p hp
+        exact ⟨q w, by rw [lookup_mapBind]; erw [hw], T, hT, h5⟩)
     obtain rfl : Gs.clo (lamClo ps' b' tys vs) = v := by simpa only [fevalA, Result.Ok.injEq] using he
-    have hc := hclo c ps0 b0 g hg ps' b' hi' tys vs hfr
+    have hlf : L.LamFor c ps0 b0 ps' b' := .inr ⟨Θ, ps, b, hr, hqe⟩
+    have hc := hclo c ps0 b0 g hg ps' b' hi' hlf tys vs hfr
       (codeTy_lam hO hTW hT hf (List.mem_append_right _ (mem_lcf hg)))
     exact ⟨ps0, b0, g, ps', b', tys, vs.map (mapBind q), Ts', U', hg, hc.trans (capture_map q tys vs _ _ _),
-      hi', hfr', hT', hf', hcd⟩
+      ⟨hi', hlf⟩, hfr', hT', hf', hcd⟩
 
 /-- **The closures of a lambda that the link names by a code have one lowering** at the values `ws` that
 the query passes for the variables that it captures, the code of its closure in the environment `capEnvQ` of these. -/
@@ -544,13 +621,13 @@ theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [Inter
     LamsAgree (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program where
   has c ps b k hl ws v hv := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
-    obtain ⟨ps0, b0, g', ps', b', tys, vs, Ts, U, hg', rfl, hco, hcl, hT, hf, -⟩ :=
+    obtain ⟨ps0, b0, g', ps', b', tys, vs, Ts, U, hg', rfl, ⟨hco, hlf⟩, hcl, hT, hf, -⟩ :=
       lamAt_code off hO hTW h hQ hq hclo hv
     obtain ⟨rfl, rfl, rfl⟩ : ps0 = ps ∧ b0 = b ∧ g' = g := by
       have := hg'.symm.trans hg
       simpa using this
     have hmem : (c, ps0, b0, g') ∈ L.lm ++ (L.lc ++ L.lf) := List.mem_append_right _ (mem_lcf hg)
-    exact .code (hfl c ps0 b0 g' hg ps' b' hco tys vs hcl (codeTy_lam hO hTW hT hf hmem))
+    exact .code (hfl c ps0 b0 g' hg ps' b' hco hlf tys vs hcl (codeTy_lam hO hTW hT hf hmem))
   one c ps b k hl ws v _ := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
     exact ⟨_, lamOne_link off hO hTW h hQ hC hq hclo hg ws⟩
@@ -572,9 +649,9 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws)
     {v : Value} (hv : lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c (.code g) ws =
       .Ok v) :
-    R.codes (.Lambda ps b) = true ∧ CapKinds R L c (vs.map (mapBind q)) ∧
+    R.codes (.Lambda ps b) = true ∧ CapKinds R L c vs ∧
     (∀ y w, occurs_free y (.Lambda ps (letsE ((L.ld.lookup c).getD []) b)) = true →
-      lookup_var (vs.map (mapBind q)) y = .Ok w → CapOk O R L Cd w) ∧
+      lookup_var vs y = .Ok w → CapOk O R L Cd.code (L.capCtx R c) y w) ∧
     ∃ j, v = .IntV j ∧
       TakesCode (linkCT O (linkCd O R.program) R L) C Cd g j
         (letsFn O R.program ((L.ld.lookup c).getD []) ps b (vs.map (mapBind q))) := by
@@ -586,8 +663,8 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
   have hlf : letsFn O R.program ((L.ld.lookup c).getD []) ps b (vs.map (mapBind q)) =
       lamClo ps b [] (vs'.map (mapBind q)) := letsFn_eq hO (h2' O hO.toSoundRest R.program 0)
   have hcl : Gs.clo (lamClo ps b [] vs') = lamClo ps b [] (vs'.map (mapBind q)) :=
-    (hclo c ps b g hg ps b hco [] vs'
-      (caps_free (fun p hp => (hpr p hp).imp fun w hw => ⟨hw.1, hw.2.1⟩) hwf h3 h4)
+    (hclo c ps b g hg ps b hco (.inl (.inl rfl)) [] vs'
+      (caps_free (fun p hp => (hpr p hp).imp fun w ⟨h1, T, h2, h3, _⟩ => ⟨h1, T, h2, h3⟩) hwf h3 h4)
       (codeTy_lam hO hTW hT hf (List.mem_append_right _ (mem_lcf hg)))).trans (capture_map q [] vs' _ _ _)
   have hat : LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c ws
       (lamClo ps b [] (vs'.map (mapBind q))) := by
@@ -597,13 +674,13 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
     exact h1 O hO.toSoundRest _ _ _ _
   rw [hlf]
   refine ⟨hco, fun z k hk => ?_, fun y w hy hw => ?_, ?_⟩
-  · obtain ⟨w, hw, h5, h6⟩ := hyv z k hk
-    exact ⟨w, by rw [lookup_mapBind, hw]; simp only [h6], h5⟩
+  · obtain ⟨w, hw, h5, -⟩ := hyv z k hk
+    exact ⟨w, hw, h5⟩
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (lc_free hwf hy)
-    obtain ⟨w', hw', -, hpw⟩ := hpr p hp
-    rw [lookup_mapBind, hw'] at hw
+    obtain ⟨w', hw', T, hT, hpw, -⟩ := hpr p hp
+    rw [hw'] at hw
     cases hw
-    exact hpw
+    exact .inr ⟨T, hT, hpw⟩
   · have hH := (lamsAgree_link (Gs := Gs) off hO hTW h hQ hC hq hclo hfl).has c ps b _ (lams_lc h hg) ws _ hat
     obtain ⟨_, _, _, j, B, he, hj, hB, hb⟩ := vk_code_clo ((lamBy_some hv).1 _ hat)
     cases hH with

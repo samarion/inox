@@ -10,6 +10,7 @@ public import Inox.Joined.RefParts
 public import Inox.Joined.TypedCalls
 public import Inox.Joined.ElemRep
 public import Inox.Joined.OwnSorts
+public import Inox.Quotient.CapRep
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -917,27 +918,28 @@ def Link.capCollQ (L : Link) (R : InputRead) (T : Ty) : Bool :=
     Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase T) &&
     totalTy (pCs R.program) (pSs R.program) (erase T)
 
-/-- A value that a lambda of the link may capture next to quotients, other than a function value: a
-primitive value or a tuple of these (`primTup`), or a value without function values of a type that is
-compared. -/
-def CapV (O : Oracle) (P : Program) (w : Value) : Prop :=
-  primTup w = true ∨ (∃ T, Inox.Quotient.HasE O P T w ∧
-    Inox.Quotient.cmpT (Inox.Quotient.cmpSorts P) false T = true) ∧ FoV w
+/-- The values of the type are members of classes, of which closures capture one (`Inox.Quotient.isCap`): sets of
+values that are no scalars, and values of quotients. -/
+def capClsTy (P : Program) : Ty → Bool
+  | .SetType E => !Inox.Quotient.scalarT E
+  | .ADTType s _ => Inox.Quotient.allCtors P s fun c => (sort_equality P c).isSome
+  | _ => false
 
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type or
 of `Link.capCollQ`, not of function values (`Link.capG`), or one of function values whose dispatcher
 takes their codes. -/
 def Link.capQ (L : Link) (R : InputRead) (c x : Id) : Bool :=
   match L.capG R c x with
-  | none => capPlain (L.ltTy c x) || L.capCollQ R (L.ltTy c x)
+  | none => capPlain (L.ltTy c x) || L.capCollQ R (L.ltTy c x) || capClsTy R.program (erase (L.ltTy c x))
   | some g => (L.fnT.lookup g).isNone
 
 theorem capQ_spec {L : Link} {R : InputRead} {c x : Id} (h : L.capQ R c x = true) :
-    L.capG R c x = none ∧ (capPlain (L.ltTy c x) = true ∨ L.capCollQ R (L.ltTy c x) = true) ∨
+    L.capG R c x = none ∧ (capPlain (L.ltTy c x) = true ∨ L.capCollQ R (L.ltTy c x) = true ∨
+        capClsTy R.program (erase (L.ltTy c x)) = true) ∨
       ∃ g, L.capG R c x = some g ∧ L.fnT.lookup g = none := by
   unfold Link.capQ at h
   split at h
-  · next hg => exact .inl ⟨hg, by simpa only [Bool.or_eq_true] using h⟩
+  · next hg => exact .inl ⟨hg, by simpa only [Bool.or_eq_true, or_assoc] using h⟩
   · next g hg => exact .inr ⟨g, hg, Option.isNone_iff_eq_none.mp h⟩
 
 /-- The variables that the lambda `c` of the link captures are of `Link.capQ`. -/
@@ -1901,6 +1903,20 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
     List.map_nil, bind_all]
   rw [fevalA]
 
+/-- The integer that the function `g` answers `ws` with, or `0`. -/
+def answerInt : Option (List Value → Result Value) → List Value → Value
+  | some g, ws => match g ws with
+    | .Ok (.IntV j) => .IntV j
+    | _ => .IntV 0
+  | none, _ => .IntV 0
+
+omit [FunTyping] in
+theorem answerInt_int (g : Option (List Value → Result Value)) (ws : List Value) : ∃ j, answerInt g ws = .IntV j := by
+  unfold answerInt
+  split
+  · split <;> exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
+
 /-- What `firstOrder_model` gives of the value `v` of a variable of the query of the type `T`: the program
 types it, and `Own` holds of it, or of its elements where it is a set of values of a type of `ok`. -/
 def GoodV (O : Oracle) (P : Program) (D : List Data) (ok : Ty → Bool) (Own : Value → Ty → Prop)
@@ -2147,9 +2163,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     (hGc : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧ ∀ ws vs,
       List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
         LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws →
-      gc ws = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b
-        (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst)
-          (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))))
+      ∃ j, gc ws = .Ok (.IntV j))
     (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true)
     (hUp : ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) up M ∧
@@ -2230,7 +2244,20 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       OfTy R.ctors R.sorts T (repOf C.rep v) := fun hG hv =>
     ofTy_repV hGT hRO (repOf_spec hRs _) hG hv
   let g0 : Id → Value := queryVal O cd R r L bs [] [] (fun _ => none) fun _ => 0
-  let g : Id → Value := queryVal O cd R r L bsR [] [] (fun _ => none) fun _ => 0
+  let gq : Id → Value := queryVal O cd R r L bsR [] [] (fun _ => none) fun _ => 0
+  -- the variables that stand for the codes of lambdas have the answers of the graph, not the codes of decoded closures
+  let g : Id → Value := fun y => if (L.lc.lookup y).isSome then
+    answerInt (G.call y) (((L.la.lookup y).getD []).map fun p => laVal cd R r L bsR [] p) else gq y
+  have hgP : ∀ {y x}, L.pre y = some x → g y = gq y := fun {y x} hy => by
+    refine ite_eq_right fun h => ?_
+    obtain ⟨⟨ps, b, h⟩, hlk⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨hcq, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+    have h1 := (lcCheck_spec hcq).2.1
+    rw [show L.pre y = none from h1] at hy
+    cases hy
+  have hgI : ∀ {y}, (L.lc.lookup y).isSome = true → ∃ j, g y = .IntV j := fun {y} h => by
+    simp only [g, h, ite_true]
+    exact answerInt_int _ _
   let Γt := coreVars r
   obtain ⟨bs0, -, hl0⟩ := bind_map g0 (Γt.map Prod.fst)
   obtain ⟨bsC, hbsC, hlC⟩ := bind_map g (Γt.map Prod.fst)
@@ -2291,7 +2318,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     intro x T y hx hy
     obtain ⟨v, hv1, h⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
     exact ⟨v, hv1, hlR x v hv1, h.imp (fun ⟨hT, hG, ho, hn, hf⟩ => ⟨not_funArrow_of_data hT, ho, hof hG ho, hn, hf⟩)
-      fun ⟨hT, hp, ht⟩ => ⟨hT, hclo hp, hp, ht⟩, by simp only [g, queryVal, hy, hx, hlR x v hv1]⟩
+      fun ⟨hT, hp, ht⟩ => ⟨hT, hclo hp, hp, ht⟩, by rw [hgP hy]; simp only [gq, queryVal, hy, hx, hlR x v hv1]⟩
   have hgN : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bsR x = .Ok v ∧ ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨
         (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
@@ -2449,7 +2476,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     · cases hy
   have hHV := noInput_hasV (L0 := L) (AW := []) (AWg := []) (sk := fun _ => 0) (bs := bsR) hO hTW hsrc
     hlinkL hinst rfl rfl rfl rfl rfl rfl rfl
-    (fun y ps b h hl => by rw [hlme] at hl; cases hl) hgN hpd hRCw hnd'
+    (fun y ps b h hl => by rw [hlme] at hl; cases hl) (fun x T y hx hy => hgP hy ▸ hgN x T y hx hy) hpd hRCw hnd'
     (fun _ h => by cases h) hAWadt
   -- the values of the variables of sets and maps, with the representatives of their elements
   have hSm : ∀ {T T0 : Ty} {u v : Value}, isSetMapTy T = true → richFree (L.ds R) T = true →
@@ -2518,7 +2545,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hTy := noInput_typed (Hv := OfTy R.ctors R.sorts) (L0 := L) (AW := []) (AWg := []) (sk := fun _ => 0) (bs := bsR) (fun _ _ => trivial) hO hTW hTQ
     htyped hlinkL rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hRs hRTμ
     (fun x T y hx hy =>
-      let ⟨v, _, hvR, h, he⟩ := hgR x T y hx hy
+      let ⟨v, _, hvR, h, he⟩ := hgP hy ▸ hgR x T y hx hy
       h.elim (fun ⟨ha, hv, ho, hn, hf⟩ =>
         ⟨v, _, repOf_spec hRs v, .inr ((dataVarTy_spec (hvD x T hx ha)).2.elim
           (fun h =>
@@ -2547,9 +2574,35 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     have h := (List.mem_filter.mp hp').2
     rw [he] at h
     exact List.mem_filter.mpr ⟨hp, h⟩
-  have hTg : ∀ p ∈ Γt, O.has_type (linkProgram R r L) (.Env [] []) (g p.1) p.2 = true :=
-    forall₂_mapP_mem g (hTy.imp fun _ _ h => h (.inl hfnTe))
-  have hVg : ∀ p ∈ Γt, HasV (dataOf r) (g p.1) p.2 := forall₂_mapP_mem g hHV
+  have hgT : ∀ p ∈ Γt, (L.lc.lookup p.1).isSome = true → p.2 = .IntegerType := fun p hp h => by
+    obtain ⟨⟨ps, b, h'⟩, hlk⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨hcq, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+    obtain ⟨h1, h2, h3, -⟩ := lcCheck_spec hcq
+    have h4 := forall₂_mapP_mem gq hHV p hp
+    obtain ⟨j, hj⟩ : ∃ j, gq p.1 = .IntV j := by
+      simp only [gq, queryVal, show L.pre p.1 = none from h2, show (L.wkeys R).lookup p.1 = none from h3,
+        show (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.1 = some .IntegerType from h1, hlk,
+        List.lookup_nil]
+      exact ⟨_, rfl⟩
+    rw [hj] at h4
+    cases hT : p.2 <;> rw [hT] at h4 <;> simp only [HasV] at h4
+  have hgq : ∀ {y}, (L.lc.lookup y).isSome = false → g y = gq y := fun h => ite_eq_right (by rw [h]; simp)
+  have hTg : ∀ p ∈ Γt, O.has_type (linkProgram R r L) (.Env [] []) (g p.1) p.2 = true := fun p hp => by
+    cases h : (L.lc.lookup p.1).isSome with
+    | false =>
+      rw [hgq h]
+      exact forall₂_mapP_mem gq (hTy.imp fun _ _ h => h (.inl hfnTe)) p hp
+    | true =>
+      obtain ⟨j, hj⟩ := hgI h
+      rw [hj, hgT p hp h]
+      exact hO.has_type_of_det Oracle.Det.int
+  have hVg : ∀ p ∈ Γt, HasV (dataOf r) (g p.1) p.2 := fun p hp => by
+    cases h : (L.lc.lookup p.1).isSome with
+    | false => rw [hgq h]; exact forall₂_mapP_mem gq hHV p hp
+    | true =>
+      obtain ⟨j, hj⟩ := hgI h
+      rw [hj, hgT p hp h]
+      simp only [HasV]
   have hpS : ∀ {A}, setElTy R r L A = true → Fo A := fun h => by
     simp only [setElTy, Bool.and_eq_true] at h
     exact (foInB_spec h.1.1.1.2).1
@@ -2749,7 +2802,14 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       | some T => cases T <;> simp
     obtain ⟨p, hp, hpy⟩ := List.any_eq_true.mp hy
     rw [hl' y (List.mem_map.mpr ⟨p, hp, beq_iff_eq.mp hpy⟩)]
-    simp only [g, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
+    have hlcN : (L.lc.lookup y).isSome = false := by
+      rw [Bool.eq_false_iff]
+      intro h
+      obtain ⟨⟨ps, b, h'⟩, hlk⟩ := Option.isSome_iff_exists.mp h
+      obtain ⟨hcq, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+      cases (lcCheck_spec hcq).1.symm.trans hyb
+    rw [hgq hlcN]
+    simp only [gq, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
   have hTv : ∀ y ∈ trueVars r L, lookup_var bs' y = .Ok (.BoolV true) := fun y hy => by
     obtain ⟨hy, h⟩ := List.mem_filter.mp hy
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
@@ -2817,7 +2877,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             rw [hfa.1] at h1; cases h1
           rw [hv0, repV_det hr (repV_primTup (ofTy_plain (T' := (L.sig R).kinds) (Cd := Cd) (τ := L.τ)
             (ds := L.ds R) (cg := L.cg R) (M := L.μ) hpl h0).1)]
-        have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
+        have hlv : laVal cd R r L bsR [] p = g p.2 :=
+          (queryVal_laVal_pre hψ hpp).symm.trans (hgP hpp).symm
         refine ⟨by rw [hlv]; exact hl' _ hpc, v, hv0, ?_⟩
         rw [hlv, hgv]
         have hof : OfTy R.ctors R.sorts (L.ltTy c p.1) v := hv2.elim (·.1) fun h => by
@@ -2859,7 +2920,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           rw [hv0, repV_det hr (capSetMap_val (cs := R.ctors) (ss := R.sorts) (cd := cd) (K' := (L.sig R).ctors) (τ := L.τ) (τs := L.τs) (M := L.μ)
             (ds := L.ds R) (T' := (L.sig R).kinds) (Cd := Cd) (K := (L.sig R).cmap) (C := C)
             (CT := linkCT O (linkCd O R.program) R L) (cg := L.cg R) (rep := C.rep) hO hCl hsm h0).2.2.2]
-        have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
+        have hlv : laVal cd R r L bsR [] p = g p.2 :=
+          (queryVal_laVal_pre hψ hpp).symm.trans (hgP hpp).symm
         refine ⟨by rw [hlv]; exact hl' _ hpc, v, hv0, ?_⟩
         rw [hlv, hgv]
         have hof : OfTy R.ctors R.sorts (L.ltTy c p.1) v := hv2.elim (·.1) fun h => by
@@ -2885,7 +2947,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         obtain ⟨w, hw, hH, v', hvk, hev⟩ := hEnv p.1 _ _ hctx
         have hv' := hev 0 (Int.le_refl 0)
         rw [fevalA] at hv'
-        have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
+        have hlv : laVal cd R r L bsR [] p = g p.2 :=
+          (queryVal_laVal_pre hψ hpp).symm.trans (hgP hpp).symm
         have hg2 : lookup_var bs' p.2 = .Ok (g p.2) := hl' _ hpc
         refine ⟨by rw [hlv]; exact hg2, w, hw, ?_⟩
         rw [hlv, ← Result.Ok.inj (hv'.symm.trans hg2)]
@@ -2899,7 +2962,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         obtain ⟨v, hv0, hv1, hv2, hgv⟩ := hgR p.1 T p.2 hT hpp
         have hfa : repOf C.rep v = v := hv2.elim (fun h => by rw [h.1] at hf; cases hf) (·.2.1)
         have hlv : laVal cd R r L bsR [] p = g p.2 := by
-          simp only [g, laVal, queryVal, hψ, hpp, hT, hv1, hf, Option.isSome_some, ite_true]
+          rw [hgP hpp]
+          simp only [gq, laVal, queryVal, hψ, hpp, hT, hv1, hf, Option.isSome_some, ite_true]
         obtain ⟨y, hy⟩ : ∃ y, L.ρ.lookup p.1 = some y := by
           simp only [Link.pre, Option.map_eq_some_iff] at hpp
           obtain ⟨e, he, hee⟩ := hpp
@@ -2921,16 +2985,16 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         unfold LamArgV
         rw [hlv, hgp, hkk, ← hj]
         exact ⟨hH, hvk⟩
-    refine ⟨gc, ((L.la.lookup c).getD []).map fun p => laVal cd R r L bsR [] p, _, hG, ?_, ?_, hgc _ bs ?_, ?_⟩
+    obtain ⟨j, hj⟩ := hgc (((L.la.lookup c).getD []).map fun p => laVal cd R r L bsR [] p) bs (by
+      simp only [List.forall₂_map_right_iff]
+      exact List.forall₂_same.mpr fun p hp => (hcap p hp).2)
+    refine ⟨gc, ((L.la.lookup c).getD []).map fun p => laVal cd R r L bsR [] p, _, hG, ?_, ?_, hj, ?_⟩
     · simp only [List.forall₂_map_right_iff]
       exact List.forall₂_same.mpr fun p hp => (hcap p hp).1
     · simp only [List.forall₂_map_right_iff]
       exact List.forall₂_same.mpr fun p hp => (hcap p hp).2
-    · simp only [List.forall₂_map_right_iff]
-      exact List.forall₂_same.mpr fun p hp => (hcap p hp).2
     · rw [hl' _ hcore]
-      simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, List.append_nil]
-      rfl
+      simp only [g, hlk, hG, hj, Option.isSome_some, answerInt, ite_true]
   -- the functions that are marked so are answered, or are lowered from the input, with bodies that never get stuck
   have hSafe : ∀ p ∈ (freeSigs r).zip (freeBodies R r L), p.1.safe = true →
       (p.1.app = false ∧ p.1.fail = false ∧ G p.1.name = none ∧ (splitRefs p.2).1 = [] ∧
