@@ -5711,7 +5711,7 @@ bodies of the functions have names of their own (`bodyLams`), and with `rich` th
 `richQTys` have the kinds of their fields. `own` names variables of the query of variables of the input that
 the certificate names none for. -/
 def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
-    (bodyL : Bool) (rich : Bool := false) (own : List (Id × Id) := []) : Link :=
+    (bodyL : Bool) (rich : Bool := false) (own : List (Id × Id) := []) (bare : Bool := false) : Link :=
   -- the witnesses of the parameters of quantifiers that the certificate gives, before those that
   -- `pairs` finds
   -- the lists that the checks read of the certificate, read once
@@ -5742,8 +5742,8 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let withInsts (fs : List (Id × Id)) : List (Id × Id) :=
     fs ++ (I.map fun (f, _, g) => (f, g)).filter fun p => fs.all (·.2 != p.2)
   let L : Link := match readLowering certificate checked with
-    | some W => Link.pruneO O R r (Link.ofWitness R' r { W with funs := withInsts W.funs } F')
-    | none => Link.ofNames R' r F'
+    | some W => Link.pruneO O R r (Link.ofWitness R' r { W with funs := withInsts W.funs } F' bare)
+    | none => Link.ofNames R' r F' bare
   let L : Link := { L with ψ := L.ψ.filter fun (x, _) => apps.all (·.1 != x) }
   -- a function value isn't applied by the function that the certificate states applies those of another
   -- type, where it states which one applies those of its type: the matching pairs `(f 0)` with an
@@ -10028,8 +10028,8 @@ it, and so are the results that are codes as the other function values of their 
 (`Link.withAlphaTys`). The functions that are lemmas (`Link.withLemmas`) are lemmas where the link
 with them links. -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
-    (rich : Bool) (own : List (Id × Id) := []) : Link :=
-  let L := ((((((Link.chooseWith certificate checked R r true rich own).withQuantTys R r).withPathTys checked R
+    (rich : Bool) (own : List (Id × Id) := []) (bare : Bool := false) : Link :=
+  let L := ((((((Link.chooseWith certificate checked R r true rich own bare).withQuantTys R r).withPathTys checked R
     r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
@@ -10038,7 +10038,7 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
   let X := if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
     if C.ψr.length != L.ψr.length && !linkCheck R r L && linkCheck R r C then C else
     if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-      ((((((Link.chooseWith certificate checked R r false rich own).withQuantTys R r).withPathTys checked R
+      ((((((Link.chooseWith certificate checked R r false rich own bare).withQuantTys R r).withPathTys checked R
         r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
     else L
   let W := X.withLemmas R r
@@ -10050,10 +10050,17 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
 datatypes at refined type arguments, or variables and functions are of such types (`hasRich`), the
 one that reads these with the kinds of their fields, if that links. Under partial functions, where
 neither links, the one that lowers local definitions whose values may have none (`Link.looseLets`), if
-that links. -/
+that links. Where the first has instances of generic functions that no call gives and doesn't link, it is the
+one without them (`bare`), if that links. -/
 def Link.choose [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (own : List (Id × Id) := []) : Link :=
   let L := Link.chooseAs certificate checked R r false own
+  let L :=
+    if L.θs.isEmpty then L else
+    let is := (Link.found R r).finsts
+    if L.θs.all (fun (f, _) => is.any fun (f', θ, _) => f' == f && !θ.isEmpty) || linkCheck R r L then L else
+    let B := Link.chooseAs certificate checked R r false own (bare := true)
+    if linkCheck R r B then B else L
   if R.total && !hasRich R || linkCheck R r L then L else
   let L' := if hasRich R then Link.chooseAs certificate checked R r true own else L
   if hasRich R && linkCheck R r L' then L' else

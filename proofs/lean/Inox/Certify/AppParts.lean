@@ -157,15 +157,16 @@ theorem guardTests_true {M : SmtModel} {g : SmtTerm} (h : ∀ t ∈ guardTests g
   · subst hg; simp only [__smtx_model_eval]
   · exact h g (by simp [guardTests, hg])
 
-/-- The terms of the calls of `appRoots` have values of good parts, where their guards hold. -/
+/-- The terms of the calls of `appRoots` have values that `Good` holds of, as of the answers of the graph, where their
+guards hold. -/
 theorem appRoots_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {M : SmtModel}
-    (hC : ∀ m, CallsOk G O P D S m M) {gs : List Id} {qs : List ClassSig} {is : List (Id × Id)}
-    (hA : AnswersGood G O P D gs qs is) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hC : ∀ m, CallsOk G O P D S m M) {gs : List Id} {Good : Value → Ty → Prop}
+    (hA : ∀ g ∈ gs, ∃ gg, G g = some gg ∧ ∀ vs v, gg vs = .Ok v → ∀ T, HasV D v T → Good v T) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {norm : SmtTerm → SmtTerm} (hnorm : ∀ t, __smtx_model_eval M (norm t) = __smtx_model_eval M t)
     {defs : List (SmtTerm × SmtTerm)} (hdefs : ∀ p ∈ defs, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true)
     {ts : List SmtTerm} {g c : SmtTerm} {T : Ty} (h : (g, c, T) ∈ appRoots D S gs J) :
     __smtx_typeof g = .Bool ∧ (__smtx_model_eval M g = .Boolean true →
-      ∃ v, HasV D v T ∧ GoodParts G O P D qs is v T ∧ ∀ t ∈ rootSyms norm ts defs c, __smtx_model_eval M t = trV D v) := by
+      ∃ v, HasV D v T ∧ Good v T ∧ ∀ t ∈ rootSyms norm ts defs c, __smtx_model_eval M t = trV D v) := by
   unfold appRoots at h
   dsimp only at h
   split at h
@@ -226,7 +227,7 @@ theorem appClausesWith_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : S
     {defs : List (SmtTerm × SmtTerm)} (hdefs : ∀ p ∈ defs, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true)
     {ts : List SmtTerm} : ∀ c ∈ appClausesWith D S Γ gs qs is norm defs ts J, __smtx_model_eval M c = .Boolean true := by
   intro c hc
-  have hroot := fun {g c T} h => appRoots_ok (ts := ts) hO hty hS hP hC hA hJ hnorm hdefs (g := g) (c := c) (T := T) h
+  have hroot := fun {g c T} h => appRoots_ok (ts := ts) (Good := GoodParts G O P D qs is) hO hty hS hP hC hA hJ hnorm hdefs (g := g) (c := c) (T := T) h
   have hB : ∀ {rs : List SmtTerm} {T : Ty} {v : Value}, HasV D v T → GoodParts G O P D qs is v T →
       (∀ t ∈ rs, __smtx_model_eval M t = trV D v) → ∀ t T', symTy rs T t = some T' →
         ∃ v, HasV D v T' ∧ GoodParts G O P D qs is v T' ∧ __smtx_model_eval M t = trV D v := by
