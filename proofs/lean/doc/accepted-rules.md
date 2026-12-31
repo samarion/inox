@@ -123,7 +123,19 @@ integration suite 243 are, of 6376 (the counts of a run depend on how far the so
   as one more blocker, in the least fixed point of the block of `m!3` (`extend_sat_block`), which is
   how the arrangement of the steps reads it (`arrangement` adds the blockers of the facts to the
   steps of the targets that don't mean their calls). The premise there is that the block is
-  monotone (`blockMonoB`).
+  monotone (`blockMonoB`). [`Coverage/BlocksMeant.lean`](../Inox/Rules/Coverage/BlocksMeant.lean)
+  states what the check asks of each block (`BlocksMeant`: a step alone is fresh and means what
+  the check asks, and a block of several steps is fresh together, `blockMonoB` included, and its
+  `Enables` steps mean what the check asks with the block done), and proves that the check then
+  accepts the steps (`intendedCheck_of_blocks`, which `intendedCheck_of_ordered` is the case of
+  blocks of one step of). `RuleChecker` checks `blockMonoB` on the blocks of the steps at each
+  refutation, with the later blockers (`MONO` lines of the report, and `-Dinox.chains.fail=Mono`
+  fails on a block without a start that isn't monotone). On the unit suite all 11 blocks have a start of a call,
+  and all are monotone. On the integration suite, 7 of 41 blocks have no start; they are blocks of
+  matchers and of the blockers of instances (`m`, `s`, `bs`, `b`), and all are monotone. Of the 34
+  with a start, 3 aren't: twice for `b_free := ¬ b_next`, the loop above, and once for a block of
+  two counterexamples of a quantifier, with a local definition whose value mentions them. Those are
+  the loops that `LoopsCut` asks to go through a start.
 - 60 of starts of calls. With the meanings of the starts of calls too, as where the checker reads
   a start as meaning its blockers, 189 of the 243 are left (an experiment, which `RuleChecker` can't
   do in general: which starts mean their calls is up to `semTargets`).
@@ -233,10 +245,14 @@ holds (`cutFreeB_iff`), so that the certificates tell whether Inox meets it, and
 takes `CutFree` as a premise. That the conjuncts that are kept reach the calls is still not derived: under `b_free`,
 `enablesSemHeld` has the literals of `b_free` and its definition, and they are not there under the cut blocker.
 
-Where the checker cuts, the certificates drop no other kind of conjunct. Of the 270 regression certificates and the
-input above, the first arrangement fails `intendedCheck` only on the input above, and there the cut drops `b_free` from
-the blockers of its 8 call targets (`defineGuarded`, under the active blocker, which the cut keeps). On 10 other loops
-of 4 inputs the first arrangement passes, and there is no cut. `RuleChecker` counts what the cut would drop
+Where the cut gives an intended model, the certificates drop no other kind of conjunct. Of the 270 regression
+certificates and the input above, the first arrangement fails `intendedCheck` on two. On the input above the cut drops
+`b_free` from the blockers of its 8 call targets (`defineGuarded`, under the active blocker, which the cut keeps), and
+passes. On `tip/UNSAT/Instantiation.scala-0` the cut fails `intendedCheck` as well (the certificate also fails
+`linkCheck`): there the target is a conjunct of its own blocker through a plain definition, and the cut drops it and a
+term with two other constants of the loop. On 23 other loops of 13 inputs the first arrangement passes, and there is
+no cut; in one of them (`tip/UNSAT/Closures2.scala-3`, 30 targets) the cut would drop more than `b_free`s. (The few
+certificates that took over two minutes each are left out of this count.) `RuleChecker` counts what the cut would drop
 in its own loops, which are wider (every block of steps that depend on each other, with the later blockers too, and
 not only where the first arrangement fails): on the integration suite, `b_free` 4 times, and blockers `b` 18 and
 `s` 33 times, where the dropped conjunct is the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`); on the

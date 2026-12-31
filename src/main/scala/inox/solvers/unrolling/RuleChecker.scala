@@ -439,6 +439,54 @@ trait RuleChecker { self: Templates =>
     if (cycles.nonEmpty) for ((kind, part, st) <- cutConjuncts(all, cycles)) {
       ChainCheck.recordCut(kind, asString(part) + " of " + asString(st.symbol) + " <- " + asString(st.parts.head))
     }
+    for (cycle <- cycles) {
+      val breaks = monoBreaks(all, cycle)
+      // a block with a start of a template is one that the checker cuts (`cutLoops`)
+      val where = if (cycle.exists(starts(_))) ", with a start" else ", without a start"
+      ChainCheck.recordMono(where +: breaks.map(_._1 + where), showCycle(all, cycle))
+      // the checker cuts a block with a start instead (`cutLoops`)
+      if (breaks.nonEmpty && !cycle.exists(starts(_)) && ChainCheck.failing("Mono")) {
+        fail(s"A block of steps is not monotone in its symbols (blockMonoB), at ${breaks.head._1}: " + showCycle(all, cycle))
+      }
+    }
+  }
+
+  /** The steps of the block of symbols `cycle` that aren't monotone in them, as `blockMonoB` of
+    * `proofs/lean/Inox/Rules/Blocks.lean` checks it, each with its kind: a [[Rule.Define]] is
+    * monotone in them where its value is and its guard is antitone, an [[Rule.Enables]] step where
+    * its blocker is, but for a start of a template, which may mean its call, and steps of other
+    * kinds never are. A symbol of the block is monotone in them, and other terms where they mention
+    * none of them. */
+  private def monoBreaks(all: Seq[Step], cycle: Seq[Encoded]): Seq[(String, Step)] = {
+    val in = cycle.toSet
+    def none(e: Encoded): Boolean = !constantsOf(e).exists(_.exists(in))
+    def pos(e: Encoded): Boolean = if (in(e)) true else shapeOf(e) match {
+      case Some(Shape.Not(x)) => neg(x)
+      case Some(Shape.And(xs)) => xs.forall(pos)
+      case Some(Shape.Or(xs)) => xs.forall(pos)
+      case Some(Shape.Implies(p, q)) => neg(p) && pos(q)
+      case Some(Shape.Ite(c, t, f)) => none(c) && pos(t) && pos(f)
+      case _ => none(e)
+    }
+    def neg(e: Encoded): Boolean = if (in(e)) false else shapeOf(e) match {
+      case Some(Shape.Not(x)) => pos(x)
+      case Some(Shape.And(xs)) => xs.forall(neg)
+      case Some(Shape.Or(xs)) => xs.forall(neg)
+      case Some(Shape.Implies(p, q)) => pos(p) && neg(q)
+      case Some(Shape.Ite(c, t, f)) => none(c) && neg(t) && neg(f)
+      case _ => none(e)
+    }
+    for {
+      st <- all if in(st.symbol)
+      kind <- (st.kind, st.parts) match {
+        case ("Enables", _) if starts(st.symbol) => None
+        case ("Enables", bs) => if (bs.forall(pos)) None else Some("Enables, a blocker")
+        case ("Define" | "Local", Seq(v)) => if (pos(v)) None else Some(st.kind + ", its value")
+        case ("Define" | "Local", Seq(g, v)) =>
+          if (!neg(g)) Some(st.kind + ", its guard") else if (!pos(v)) Some(st.kind + ", its value") else None
+        case (k, _) => Some(k)
+      }
+    } yield (kind, st)
   }
 
   /** The conjuncts that the checker leaves out of the blockers of the targets that start a template

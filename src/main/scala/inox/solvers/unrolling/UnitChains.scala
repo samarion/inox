@@ -252,6 +252,21 @@ object ChainCheck {
       cuts(kind) = (n + 1, samples)
     }
 
+  private var monoBlocks = 0
+  private val monoKinds = mutable.LinkedHashMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+
+  /** Records a block of steps that depend on each other, with the kinds of its steps that aren't
+    * monotone in its symbols (`blockMonoB` in `proofs/lean/Inox/Rules/Blocks.lean`). */
+  def recordMono(breaks: Seq[String], sample: => String): Unit =
+    if (report.isDefined) synchronized {
+      monoBlocks += 1
+      for (kind <- breaks.distinct) {
+        val (n, samples) = monoKinds.getOrElse(kind, (0, mutable.ArrayBuffer.empty[String]))
+        if (samples.size < 10) samples += sample.take(1500)
+        monoKinds(kind) = (n + 1, samples)
+      }
+    }
+
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
     try {
@@ -271,6 +286,11 @@ object ChainCheck {
       for ((kind, (n, samples)) <- cuts) {
         out.println(s"CUT $kind $n")
         for (s <- samples) out.println(s"  CUT $kind $s")
+      }
+      out.println(s"MONO blocks=$monoBlocks")
+      for ((kind, (n, samples)) <- monoKinds) {
+        out.println(s"MONO $kind $n")
+        for (s <- samples) out.println(s"  MONO $kind $s")
       }
     } finally out.close()
   }
