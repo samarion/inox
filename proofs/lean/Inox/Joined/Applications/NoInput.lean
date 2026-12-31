@@ -1470,8 +1470,12 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     have hpl : ∀ T ∈ p.1.params.map Prod.snd, qArg (foDatas (dataOf r)) T = true := by
       intro T hT
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
-      exact hpar q hq
-    rw [decArgs_congr (trVs_canonDs hD hS vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
+      exact (qArgF_spec (hpar q hq)).1
+    have hpf : ∀ T ∈ p.1.params.map Prod.snd, finFreeD (dataOf r) T = true := by
+      intro T hT
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
+      exact (qArgF_spec (hpar q hq)).2
+    rw [decArgs_congr (trVs_canonDs hD hS vs vs' _ hpl hpf (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
       heq)]
   left
   refine ⟨?_, ?_⟩

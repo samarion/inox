@@ -2426,6 +2426,12 @@ def Link.fieldKind (L : Link) (R : InputRead) (i : Id) : Param → LK
       | .data j => if L.rich j then .any else .data j
       | k => k
 
+/-- No kind of the fields of the constructors that the link matches has tables (`LK.tabFree`). -/
+def Link.kindsTabFree (L : Link) (R : InputRead) : Bool :=
+  L.κ.all fun p => match lookup_ctor R.ctors p.1.1 with
+    | .Ok (.Constructor _ _ fs) => LK.tabFrees ((L.instFields R p.1.2 fs).map (L.fieldKind R p.1.2))
+    | _ => true
+
 theorem fieldKind_arrow (L : Link) (R : InputRead) {i f : Id} {T : Ty} (h : isFnTy T = true) :
     L.fieldKind R i (.Param f T) = L.fieldKind0 R i (.Param f T) := by
   have h2 : ∀ {T : Ty}, isFnTy T = true → fieldKindOfTy L.nm T = .any := by
@@ -4750,7 +4756,7 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       (((freeSigs r).any fun s => s.name == g &&
         L.resTo R r g U s.ret &&
         (match s.params.map Prod.snd with
-          | .IntegerType :: Ts' => Ts'.all (qArg SD)
+          | .IntegerType :: Ts' => Ts'.all (qArgF (dataOf r) SD)
           | _ => false)) ||
         (freeSigs r).all (·.name != g) && (L.resCode g).isNone &&
           resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U)
@@ -4772,7 +4778,7 @@ def appCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : 
       ((O.free.any fun s => s.name == g &&
         L.resToO O R g U s.ret &&
         (match s.params.map Prod.snd with
-          | .IntegerType :: Ts' => Ts'.all (qArg SD)
+          | .IntegerType :: Ts' => Ts'.all (qArgF O.data SD)
           | _ => false)) ||
         O.free.all (·.name != g) && (L.resCode g).isNone &&
           resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U U)
@@ -5041,7 +5047,7 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     SD.all (foData (dataOf r) SD) &&
     (freeSigs r).any fun s => s.name == g && L.resTo R r g U s.ret &&
       match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (qArg SD)
+      | .IntegerType :: Ts' => Ts'.all (qArgF (dataOf r) SD)
       | _ => false
   | _, _ => false
 
@@ -5059,7 +5065,7 @@ def rappCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g :
     SD.all (foData O.data SD) &&
     O.free.any fun s => s.name == g && L.resToO O R g U s.ret &&
       match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (qArg SD)
+      | .IntegerType :: Ts' => Ts'.all (qArgF O.data SD)
       | _ => false
   | _, _ => false
 

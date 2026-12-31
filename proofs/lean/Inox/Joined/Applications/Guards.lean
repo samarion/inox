@@ -341,7 +341,8 @@ theorem trV_low_prim {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} {k : L
       simp only [VK] at h
       cases v <;> simp at h; cases T <;> simp [HasV] at hv
     case sbv => simp only [VK] at h; obtain ⟨_, rfl, rfl, -⟩ := h; simp [trV]
-    case tuple => cases v <;> first | (simp [Inox.Encoded.IsPrim] at hp; done) | simp [VK] at h
+    case tuple | mset | mmap =>
+      cases v <;> first | (simp [Inox.Encoded.IsPrim] at hp; done) | simp [VK] at h
     case fn | tupd | truth => simp [LK.lowOk] at hk
     all_goals exact absurd rfl hs
 

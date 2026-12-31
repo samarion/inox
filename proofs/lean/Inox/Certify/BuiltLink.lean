@@ -233,7 +233,7 @@ def builtAt (g : Id) : Option BuiltSig :=
             rds.all (fun rd => (callIds rd.arg).all fun g' => (readB P g').isNone && !isRepB P g') &&
             (callIds named).all (fun g' => (readB P g').isNone && !isRepB P g') &&
             lowersCheck ((L.sig R).at Θ) 1000 Γ named e' k &&
-            dataCheck D && qArg (foDatas D) s.ret &&
+            dataCheck D && qArgF D (foDatas D) s.ret &&
             (infer D (sigsR r) (zts ++ s.params) e').any (fun K => tysEqB [K.ty] [s.ret]) then
           some { f := g, zs := zts, reads := rds.map fun rd => (⟨rd.i, rd.path, rd.low⟩, rd.q), body := e' }
         else none
@@ -917,7 +917,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     rw [lookup_var_det hu hu1]; exact huT
   rcases Bool.or_eq_true_iff.mp c11 with hk | hk
   · simp only [Bool.and_eq_true] at hk
-    exact ((H.hyps.veq_iff hk.2 hk.1 hv0 h2 hvv h3 c25 hv1 hw1).1 h1).symm
+    exact ((H.hyps.veq_iff hk.2 hk.1 hv0 h2 hvv h3 (qArgF_spec c25).1 (qArgF_spec c25).2 hv1 hw1).1 h1).symm
   · cases LK.eqB_eq _ _ hk
     obtain ⟨hp, rfl⟩ := hvv
     obtain ⟨hq, rfl⟩ := h3

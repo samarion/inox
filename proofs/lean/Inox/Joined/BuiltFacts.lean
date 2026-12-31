@@ -160,7 +160,8 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
     rcases hn with h | ⟨t, env, ht⟩
     · exact h
     · obtain ⟨b, e⟩ := hb x m r1 r2 n _ ht; cases e
-  have hE := (H.quot_iff hf hc hx hm1 hv a2 hp hT hT2).2 he
+  have hE := (H.quot_iff hf hc hx hm1 hv a2 hp
+    (by simp only [kindLowTy, finFreeD, finFree, H.finFree]) hT hT2).2 he
   refine ⟨r1, r2, n, ?_⟩
   rw [hb', (eqvH_of_call H.sound hb').1 hE]
 
@@ -173,7 +174,7 @@ theorem lowered_same {k : LK} (hm : keysIn E' k = true)
     (h2 : HasV D w' U) : trV D v' = trV D w' := by
   obtain ⟨M, hM⟩ := h
   have e := (H.keeps.el (repKind_clK H.boolKinds.cmp hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
-  exact (trV_canonD_eq H.dataOk hU h1 h2).2 (by simpa using e)
+  exact trV_eq_of_canonD_eq H.dataOk hU h1 h2 (by simpa using e)
 
 /-- A value of a kind whose equality is kept is lowered to one SMT value of a type that SMT compares. -/
 theorem lowered_unique {k : LK} (hm : keysIn E' k = true)

@@ -215,7 +215,9 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
       (∀ T ∈ param_types ps, L.decDeep R T = true → ∀ t A, L.paramSym R T = some (some t) →
         (L.mng R t).ty = some A → L.argN R T = true ∧ qArg Q A = true ∧ FragTy D A ∧
           rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true ∧
-          ∀ g k U, L.tys.find? (·.1 == t) = some (g, k, U) → tagsB (L.sig R) Sk k A = true) →
+          finFreeD D A = true ∧ (argK L.τ (L.ds R) (L.cg R) T).tabFree = true ∧ L.kindsTabFree R = true ∧
+          ∀ g k U, L.tys.find? (·.1 == t) = some (g, k, U) →
+            tagsB (L.sig R) Sk k A = true ∧ k.tabFree = true) →
       List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
         L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) vs (param_types ps) →
       VKs (L.sig R).cmap (codesT O R.program cd) ((param_types ps).map (L.parKind R)) vs vs'
@@ -312,7 +314,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
               codesT_plain hdt.1 hd2.2 hd2.1 hB hvT hk hbv
         · -- an argument that holds function values
           have hty : (L.mngC O cd R t).ty = some A := by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]
-          obtain ⟨hN, hqA, hFA, hrA, htgs⟩ := hE T List.mem_cons_self hdd t A h1 hty
+          obtain ⟨hN, hqA, hFA, hrA, hfA, hat, hLt, htgs⟩ := hE T List.mem_cons_self hdd t A h1 hty
           simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
           obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩, hQe⟩ := hdd
           have hP : Inox.Typing.PartialFns R.program := by
@@ -324,7 +326,8 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
-            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hrA hty hSk (htgs g k U hf) tv
+            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hfA hLt hat hrA hty hSk
+            (htgs g k U hf).1 (htgs g k U hf).2 tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs
 

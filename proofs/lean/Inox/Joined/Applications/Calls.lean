@@ -1346,7 +1346,7 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     let as := (L.la.lookup c).getD []
     let ds := (L.ld.lookup c).getD []
     (freeSigs r).all (fun s => s.name != c || !s.app && !s.fail && (s.ret matches .IntegerType) &&
-      s.params.all (fun p => qArg (foDatas (dataOf r)) p.2) &&
+      s.params.all (fun p => qArgF (dataOf r) (foDatas (dataOf r)) p.2) &&
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r)))) &&
     (L.appTy R c).isNone &&
     L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
@@ -1426,7 +1426,7 @@ theorem lamTOk_of_lc {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
 theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
     {b : Expr} {h : Id} (hc : lfCheck R r L (c, ps, b, h) = true) :
     (∀ s ∈ freeSigs r, s.name = c → s.app = false ∧ s.fail = false ∧ s.ret = .IntegerType ∧
-      (∀ p ∈ s.params, qArg (foDatas (dataOf r)) p.2 = true) ∧
+      (∀ p ∈ s.params, qArgF (dataOf r) (foDatas (dataOf r)) p.2 = true) ∧
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true) ∧
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧

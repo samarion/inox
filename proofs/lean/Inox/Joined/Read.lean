@@ -1591,6 +1591,15 @@ def qArgs (S : List Id) : List Ty → Bool
   | T :: Ts => qArg S T && qArgs S Ts
 end
 
+/-- A type of `qArg` that holds no map over Booleans or bit-vectors (`finFreeD`): its values of one
+SMT value have one normal form `canonD`, as the graphs of the functions that decode their arguments
+ask. -/
+def qArgF (D : List Data) (S : List Id) (T : Ty) : Bool := qArg S T && finFreeD D T
+
+theorem qArgF_spec {D : List Data} {S : List Id} {T : Ty} (h : qArgF D S T = true) :
+    qArg S T = true ∧ finFreeD D T = true := by
+  simpa only [qArgF, Bool.and_eq_true] using h
+
 theorem plainQFields_iff {S : List Id} :
     ∀ {Ts : List Ty}, plainQFields S Ts = true ↔ ∀ T ∈ Ts, plainQField S T = true
   | [] => by simp [plainQFields]

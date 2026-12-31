@@ -98,7 +98,7 @@ def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
   | .code g => if !s.app && decide (s.name = g) &&
       (foDatas D).all (foData D (foDatas D)) &&
       (match s.params.map Prod.snd with
-        | .IntegerType :: As => As.all (qArg (foDatas D))
+        | .IntegerType :: As => As.all (qArgF D (foDatas D))
         | _ => false) then some g else none
   | .fn g m => if s.app && decide (m = n) then some g else none
   | _ => none
@@ -334,7 +334,7 @@ theorem appHead_spec {D : List Data} {s : Sig} {n : Nat} {k : LK} {g : Id}
     (h : appHead D s n k = some g) :
     (k = .code g ∧ s.app = false ∧ s.name = g ∧
       (foDatas D).all (foData D (foDatas D)) = true ∧
-      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArg (foDatas D) A = true) ∨
+      ∃ As, s.params.map Prod.snd = .IntegerType :: As ∧ ∀ A ∈ As, qArgF D (foDatas D) A = true) ∨
     k = .fn g n ∧ s.app = true := by
   unfold appHead at h
   split at h
@@ -416,7 +416,8 @@ theorem app_value [G.Reads] [G.Unfolds] [ByResults] (hO : O.Sound) (hty : LogosT
     have hf' := hf
     rw [fcall_graph hgg hn] at hf'
     have hsd : DataOk (dataOf r) := hS.data
-    have hse := trVs_canonDs hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
+    have hse := trVs_canonDs hsd hpd vs1 ws As (fun T h => (qArgF_spec (hqa T h)).1)
+      (fun T h => (qArgF_spec (hqa T h)).2) (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
     rw [hcong _ (.IntV i :: ws) (by simp only [canonDs, hse])] at hf'
     obtain ⟨m, v', hv', hvk'⟩ := hex _ hf'
     exact ⟨m, v', q, hv', hev _ ((hc n).1 s hs hp [] _ _ hvs' hf), hct.1 s hs hp [] _ _ hvs' hf, hvk'⟩

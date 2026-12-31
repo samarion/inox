@@ -304,6 +304,33 @@ theorem up_ex (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : 
 
 end
 
+mutual
+/-- The SMT types of the kinds of the representations of quotients hold no map over Booleans or
+bit-vectors: their maps are of infinite keys (`repKind`). -/
+theorem finFree_kindLowTy {E : Id → Bool} {nm : Id → Id} : ∀ {k : LK}, repKind E k = true →
+    finFree true (kindLowTy nm k) = true
+  | .tuple ks, h => by
+    simp only [repKind] at h; simp only [kindLowTy, finFree]; exact finFrees_kindLowTys h
+  | .mset _ e, h => by
+    simp only [repKind] at h; simp only [kindLowTy, finFree]; exact finFree_kindLowTy h
+  | .mmap _ _ k w, h => by
+    simp only [repKind, Bool.and_eq_true] at h
+    simp only [kindLowTy, finFree, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true]
+    refine ⟨⟨?_, finFree_kindLowTy h.1.1⟩, finFree_kindLowTy h.1.2⟩
+    have hk := h.2.2
+    cases k <;> simp [keyKindInf] at hk <;> rfl
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ | .wrap _, _ | .bv _ _, _ | .sbv _, _
+  | .data _, _ | .code _, _ | .prim, _ | .any, _ | .fn _ _, _ | .tupd _ _, _ | .unit, _
+  | .fp _ _, _ | .rm, _ | .truth, _ => by simp [kindLowTy, finFree]
+theorem finFrees_kindLowTys {E : Id → Bool} {nm : Id → Id} : ∀ {ks : List LK}, repKinds E ks = true →
+    finFrees true (kindLowTys nm ks) = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [repKinds, Bool.and_eq_true] at h
+    simp only [kindLowTys, finFrees, Bool.and_eq_true]
+    exact ⟨finFree_kindLowTy h.1, finFrees_kindLowTys h.2⟩
+end
+
 /-! ## The classes of the constructions -/
 
 section
@@ -312,16 +339,18 @@ variable [FunTyping]
 /-- Values of a type of the query without function values have the same normal form where they are the
 same SMT value. -/
 theorem canonD_iff_trV {D : List Data} (hDO : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
-    {T : Ty} (hT : qArg S T = true) {v w : Value} (hv : HasV D v T) (hw : HasV D w T) :
-    canonD v = canonD w ↔ trV D v = trV D w :=
-  (trV_canonD hDO hv hw (foV_qArg hDO hS _ _ hT hv) (foV_qArg hDO hS _ _ hT hw)).symm
+    {T : Ty} (hT : qArg S T = true) (hfT : finFreeD D T = true) {v w : Value} (hv : HasV D v T)
+    (hw : HasV D w T) : canonD v = canonD w ↔ trV D v = trV D w :=
+  (trV_canonD hDO hv hw (foV_qArg hDO hS _ _ hT hv) (foV_qArg hDO hS _ _ hT hw) (noFin_hasV hfT hv)
+    (noFin_hasV hfT hw)).symm
 
 /-- Values of a plain type of the query with the same normal form are the same. -/
 theorem eq_of_canonD_plain {D : List Data} (hDO : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {T : Ty} (hT : plainQField S T = true) {v w : Value}
     (hv : HasV D v T) (hw : HasV D w T) (h : canonD v = canonD w) : v = w :=
   trV_inj_plain hDO hS _ _ _ hT hv hw
-    ((canonD_iff_trV hDO (foData_of_plain hS) (qArg_plain hT) hv hw).mp h)
+    (trV_eq_of_canonD hDO hv hw (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hv)
+      (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hw) h)
 
 end
 
@@ -375,6 +404,9 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
   data : KindData D K E nm
   dataOk : DataOk D
   fo : S.all (foData D S) = true
+  /-- No datatype of the query holds a map over Booleans or bit-vectors: until the lowering of the
+  quotients speaks of `canonK`, their classes are known from the SMT values only without them. -/
+  finFree : dataFinFree D = true
 
 variable (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
 include H
@@ -395,9 +427,9 @@ a type without function values, and only there. -/
 theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind (comparedSorts E E'') k = true)
     {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
-    {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
+    {U : Ty} (hU : qArg S U = true) (hfU : finFreeD D U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
     Veq O Ps v w true ↔ trV D v' = trV D w' := by
-  rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
+  rw [← canonD_iff_trV H.dataOk H.fo hU hfU h1 h2]
   have hel := fun {n r} (h : O.value_eq Ps n v w = .Ok r) =>
     (H.keeps.el (repKind_clK H.boolKinds.cmp hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ h
   constructor
@@ -446,9 +478,9 @@ theorem ClassHyps.quot_iff {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equa
     (hc : K.kinds c tps = some (s, [k])) {x y v' w' : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hy : Has K.kinds Cd (.data s) (.ADTV c tps [y]))
     (hv : VK K C (.data s) (.ADTV c tps [x]) v' CT) (hw : VK K C (.data s) (.ADTV c tps [y]) w' CT)
-    {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
+    {U : Ty} (hU : qArg S U = true) (hfU : finFreeD D U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
     EqvH O Ps f tps x y ↔ trV D v' = trV D w' := by
-  rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
+  rw [← canonD_iff_trV H.dataOk H.fo hU hfU h1 h2]
   exact quot_low H.sound H.kinds H.reps H.laws H.rep H.keeps H.congr hf hc (H.clk hf hc) hx hy hv hw
 
 omit [FunTyping] in
@@ -510,7 +542,8 @@ theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   obtain ⟨w'', a1, a2⟩ := H.abs hf hc h2 h3 hvs.1
   have a1 := a1 _ tps2 hc'
   have hT' : HasV D w'' (.ADTType (nm s) []) := (absBy_some a1).1
-  refine ⟨w'', a1, hT', ((H.quot_iff hf hc hx e3 h a2 hp hT hT').1 ?_).symm⟩
+  refine ⟨w'', a1, hT', ((H.quot_iff hf hc hx e3 h a2 hp
+    (by simp only [finFreeD, finFree, H.finFree]) hT hT').1 ?_).symm⟩
   have mx := ((Inox.Quotient.choiceX_least H.sound H.laws).mem _ _ _
     (Inox.Quotient.hasX_of_hasS_quot (H.reps.shape hs hx) hf)).2
   rw [e1] at mx
@@ -599,7 +632,9 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     rw [a1] at hv; cases hv
     rw [b1] at hw; cases hw
     have hiff : EqvH O Ps f tps x y ↔ trV D v = trV D w := by
-      rw [← hv', ← hw']; exact H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a3 b3 hp a2 b2
+      rw [← hv', ← hw']
+      exact H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a3 b3 hp
+        (by simp only [finFreeD, finFree, H.finFree]) a2 b2
     have rx := H.reps.rep H.kinds hf hc (hdat hx hdx)
     have ry := H.reps.rep H.kinds hf hc (hdat hy hdy)
     cases hq : q.prop
@@ -639,7 +674,8 @@ theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort
         obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a1⟩ := a1
         obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a2⟩ := a2
         rw [h3] at a1 a2
-        refine (H.veq_iff (H.keysOf hf hc) hk hy hz hvy hvz (U := kindLowTy nm k) ?_ a1.1 a2.1).2 ?_
+        refine (H.veq_iff (H.keysOf hf hc) hk hy hz hvy hvz (U := kindLowTy nm k) ?_
+          (by rw [finFreeD, H.finFree]; exact finFree_kindLowTy hk) a1.1 a2.1).2 ?_
         · obtain ⟨hdm, hcm⟩ := findCtor_spec h1'
           simp only [kindLowTy, qArg, List.contains_iff_mem] at hp
           have hfo := List.all_eq_true.mp H.fo _ hp

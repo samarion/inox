@@ -195,7 +195,8 @@ theorem ClassHyps.up_class {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} 
   obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a1⟩ := hv
   obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a2⟩ := hwT
   rw [h3] at a1 a2
-  refine (H.veq_iff (H.keysOf hf hc) hk hx hy hvx hvs.1 (U := kindLowTy nm k) ?_ a1.1 a2.1).2 ?_
+  refine (H.veq_iff (H.keysOf hf hc) hk hx hy hvx hvs.1 (U := kindLowTy nm k) ?_
+    (by rw [finFreeD, H.finFree]; exact finFree_kindLowTy hk) a1.1 a2.1).2 ?_
   · obtain ⟨hdm, hcm⟩ := findCtor_spec h1'
     simp only [qArg, List.contains_iff_mem] at hp
     have hfo := List.all_eq_true.mp H.fo _ hp

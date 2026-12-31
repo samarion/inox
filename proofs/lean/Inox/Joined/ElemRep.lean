@@ -252,7 +252,8 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
     refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
     · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
       obtain ⟨u, hm, r⟩ := repVs_right hr z hz
-      exact ek_has_typeR (A := A) hok he' hf r (hu u hm) (hx z hz) (htm u hm)
+      exact ek_has_typeR (A := A) (by simp only [Bool.and_eq_true] at hok; exact hok.1) he' hf r (hu u hm)
+        (hx z hz) (htm u hm)
     · have h2 := ht.2.2
       simp only [decide_eq_true_eq] at h2 ⊢
       obtain ⟨f, hf⟩ := h2

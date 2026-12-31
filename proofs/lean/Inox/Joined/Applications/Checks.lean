@@ -507,7 +507,7 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
     (hF : FoData D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
     (hT : L.appTy R s.name = some (.FunctionType Ts U)) (hSD : SD.all (foData D SD) = true)
-    (hp : s.params.map Prod.snd = .IntegerType :: Ts') (hTs' : ∀ T ∈ Ts', qArg SD T = true)
+    (hp : s.params.map Prod.snd = .IntegerType :: Ts') (hTs' : ∀ T ∈ Ts', qArgF D SD T = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kd = true)
     (hrf : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kf = true)
@@ -525,7 +525,10 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
     have := trVs_canonDs hD hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
       rcases List.mem_cons.mp hT' with rfl | h
       · rfl
-      · exact hTs' T h) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
+      · exact (qArgF_spec (hTs' T h)).1) (fun T hT' => by
+      rcases List.mem_cons.mp hT' with rfl | h
+      · rfl
+      · exact (qArgF_spec (hTs' T h)).2) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
     rw [← appFun_congr_canonD argsRel_argsW this, hv] at hv'
     cases hv'
     rfl
@@ -609,7 +612,7 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
         (∀ g0, L.resCode g = some g0 → s.ret = .IntegerType ∧
           (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ fnRes L.fg U = none ∧ L.appTy R g0 = some U) ∧
         ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∨
+          ∀ T ∈ Ts', qArgF (dataOf r) (foDatas (dataOf r)) T = true) ∨
         (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
           resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U = true) := by
   unfold appCheck at h
@@ -779,7 +782,7 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       ∃ s ∈ freeSigs r, s.name = g ∧ L.resTo R r g U s.ret = true ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true := by
+          ∀ T ∈ Ts', qArgF (dataOf r) (foDatas (dataOf r)) T = true := by
   unfold rappCheck at h
   split at h
   · next Ts0 Ts U T' hx hg =>
@@ -1723,8 +1726,9 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
               have h := (hsorts T hT).2
               simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some,
                 deepSort, Bool.and_eq_true] at h
-              exact ⟨h.1.1.1.1, h.1.1.1.2, fragTy_of_kind hFo h.1.1.2, h.1.2,
-                fun g k U hf => by simpa only [Link.symTags, hf] using h.2⟩)
+              obtain ⟨⟨⟨⟨⟨⟨⟨hN, hq⟩, hkd⟩, hrk⟩, hfA⟩, hat⟩, hLt⟩, htg⟩ := h
+              exact ⟨hN, hq, fragTy_of_kind hFo hkd, hrk, hfA, hat, hLt,
+                fun g k U hf => by simpa only [Link.symTags, hf, Bool.and_eq_true] using htg⟩)
             hargP (hks' ▸ hvs')
             fun t ht g k T hf => ⟨fun hT => opn_uguard (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hu))
               hts ht hf hT, tysGraph_appGraph htys t g k T hf⟩
