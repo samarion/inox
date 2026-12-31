@@ -22,6 +22,7 @@ public import Inox.Joined.UnfoldStep
 public import Inox.Joined.TupleEta
 public import Inox.Joined.AdtEta
 public import Inox.Joined.AlphaStep
+public import Inox.Joined.CallSteps
 public import Inox.LamBodies
 public import Inox.Steps.TesterTy
 public import Inox.Steps.Values
@@ -1725,13 +1726,25 @@ def stepXC1 (cs : List Constructor) (ss : List ADTSort)
   (Inox.LamBodies.stepXL cs ss fns fe Fs e s0).or
     (stepC cs ss gt ev fns tot Γ Fs e s0)
 
+/-- `e` after the steps of `callSteps`, if each of them holds (`stepXC1`), and the names of the
+parameters of the lambdas that `s0` gives (`stepAlpha`). -/
+def stepsXC1 (cs : List Constructor) (ss : List ADTSort)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
+    (Γ : List (Id × Ty)) (Fs : List Fact) (s0 : Step) : List Step → Expr → Option Expr
+  | [], e => stepAlpha e s0
+  | s :: steps, e => (stepXC1 cs ss gt ev fns fe tot Γ Fs e s).bind (stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps)
+
 /-- `stepXC1`, where the step holds as it is or with the names of `e` for the parameters of its
-lambdas (`ownStep`), or where it only renames bound variables (`stepAlpha`). -/
+lambdas (`ownStep`), where it only renames bound variables (`stepAlpha`), or where the steps in between
+hold (`CallSteps.callSteps`). -/
 def stepXC2 (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  ((stepXC1 cs ss gt ev fns fe tot Γ Fs e s0).or
-    ((ownStep e s0).bind (stepXC1 cs ss gt ev fns fe tot Γ Fs e))).or (stepAlpha e s0)
+  (((stepXC1 cs ss gt ev fns fe tot Γ Fs e s0).or
+    ((ownStep e s0).bind (stepXC1 cs ss gt ev fns fe tot Γ Fs e))).or (stepAlpha e s0)).or
+    (match CallSteps.callSteps fns e s0 with
+      | [] => none
+      | steps => stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps e)
 
 /-- `stepXC2`, or the steps that put the value of a let in the places of its variable (`letStep`). -/
 def stepXC (cs : List Constructor) (ss : List ADTSort)
@@ -1783,14 +1796,26 @@ theorem stepXC1_refines (e : Expr) (s0 : Step) (e1 : Expr)
   · subst hP
     exact stepC_refines hO hTW hR hEv hG ht Γ Fs e s0 e1 h
 
+theorem stepsXC1_refines (s0 : Step) : ∀ (steps : List Step) (e e' : Expr),
+    stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps e = some e' → RefinesH O P (CtxH O P Γ) Fs e e'
+  | [], _, _, h => stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) h
+  | s :: steps, e, e', h => by
+    obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    exact refinesH_trans hO (stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e1 h1)
+      (stepsXC1_refines s0 steps e1 e' h2)
+
 theorem stepXC2_refines (e : Expr) (s0 : Step) (e1 : Expr)
     (h : stepXC2 cs ss gt ev fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-    · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
-    · obtain ⟨s, _, h⟩ := Option.bind_eq_some_iff.mp h
-      exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e1 h
-  · exact stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) h
+    · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+      · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
+      · obtain ⟨s, _, h⟩ := Option.bind_eq_some_iff.mp h
+        exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e1 h
+    · exact stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) h
+  · split at h
+    · cases h
+    · exact stepsXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs s0 _ e e1 h
 
 theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
     (h : stepXC cs ss gt ev fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
