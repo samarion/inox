@@ -7518,13 +7518,13 @@ def Link.tabSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
     wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D &&
     (L.symTy R T).any (Inox.Lowered.tyEq 100 · A)
 
-/-- The keys of a map of `tabElemK` are first-order and all what values of the input are lowered to,
-and so are its values, which have no maps over Booleans or bit-vectors (`finFreeD`) and whose parts are
-given as `rightTy` says. -/
+/-- The keys of a map of `tabElemK` are first-order, and its values are all what values of the input
+are lowered to, have no maps over Booleans or bit-vectors (`finFreeD`) and have parts as `rightTy`
+says. The keys of a table need not all be what keys are lowered to: those that no key is lowered to
+(`LK.tabExtra`) are read by no lookup of the map. -/
 def Link.tabRight (L : Link) (R : InputRead) (r : TermSteps) (ky : Ty → Bool) : Ty → Bool
   | .MapType A B =>
-    ky A && ontoTy L.τs (L.ontoData R r) (fun _ => false) ky A &&
-      ontoTy L.τs (L.ontoData R r) (fun _ => false) ky B &&
+    ky A && ontoTy L.τs (L.ontoData R r) (fun _ => false) ky B &&
       rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) B &&
       finFreeD (dataOf r) (lowTy L.τs L.μ B)
   | _ => false
