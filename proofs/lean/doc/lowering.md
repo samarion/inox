@@ -347,6 +347,13 @@ parameters of a generic function's body are instantiated first (`instParams`, `i
 those whose names the certificate doesn't give are matched to its skolems by base name, in
 order (`negWits`), since the simplifier renames them (`x!11` of the function for `x!8`).
 
+Where functions may fail, `b'` is `(or b'' f)`, with `f` where the body fails. The body has a value,
+false, so that the assumptions that it evaluates hold, and so does what its parts say
+(`falseFacts`): `f` is false (`noFail`), and `b''` is what the body without its assumptions is lowered
+to (`plainForms`). The encoder names an assumption of an expression of the parameters by a lambda,
+`(λx. assume p x)(e)` for `assume p e`, and `nameAssumes` does so too. The query may also leave out
+disjuncts of the body (`partsB`).
+
 The reader makes a call of a function whose body is a quantifier a proposition wherever it
 occurs (`propify` for every input, with `isProp` knowing the functions that are propositions), so
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.

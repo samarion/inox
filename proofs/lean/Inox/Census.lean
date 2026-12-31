@@ -533,7 +533,7 @@ partial def falseBlame [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (r : 
       Inox.Lowered.lowersCheck S 1000 Γ' p (Inox.Joined.lamSubW L true q) .prim
     s!"the failures {(Inox.Bridge.hasFnEq D Sq Γt b'', Inox.Joined.evalShape false b'')} {
       (ms.flatMap fun | .Or ms => ms | m => [m]).filterMap fun m =>
-        if Inox.Joined.noFailQ Sq low S.nf b'' 1000 [] m then none else some (ppE 8 m)}"
+        if Inox.Joined.noFailQ Sq low S.nf b'' 1000 (Inox.Joined.falseKnown b'') m then none else some (ppE 8 m)}"
   | .Forall ps body, _ => s!"Q[{ps.length}] " ++
     falseBlame S R r L D Sq Γt ω (Inox.Joined.wctx Γ (L.wits R) ω ps)
       (Inox.Joined.declTy R.program (Inox.Joined.declParams ps) Δ) body b'
