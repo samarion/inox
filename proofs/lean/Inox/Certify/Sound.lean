@@ -1307,7 +1307,7 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
 theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}
     (h : (solutionWhyWith on certificate).isSome = true) :
     ∃ Ts Ls, (inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate).isSome = true := by
-  simp only [solutionWhyWith] at h
+  simp only [solutionWhyWith_eq_1] at h
   generalize hT : fullsOf on certificate = Ts at h
   generalize hL : loosesOf on certificate = Ls at h
   have key : ∀ Ls, (inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate <|>

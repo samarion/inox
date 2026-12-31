@@ -298,13 +298,21 @@ theorem collId_val {O : Oracle} {P : Program} (hO : O.Sound) (hc : Cd.DistColl O
     refine ⟨_, .map (hrep _ fun e he => dedupTr_sub _ he) (.leaf (isLeaf_prim (iw hd).2.2.1)), ?_⟩
     simp only [Own.VK]
     refine ⟨K.keyTag_stored fun _ h => by cases h; exact hA, ?_⟩
-    refine lookRel_dedup_left (Rk := fun x x' => Own.VK K C a x x' CT) (Rw := fun x x' => Own.VK K C w x x' CT)
-      ⟨((iw hd).2.2.2 d).mpr rfl, fun a _ _ => ⟨a, ?_, ((iw (hg a)).2.2.2 _).mpr rfl⟩,
-      fun a ha => ?_, fun a b hm => ⟨b, ((iw (hb a b hm)).2.2.2 b).mpr rfl⟩⟩
-    · obtain ⟨b, hm⟩ := entryKeys_mem ‹a ∈ entryKeys es›
-      exact ((ik (hk a b hm)).2.2.2 a).mpr rfl
-    · obtain ⟨b, hm⟩ := entryKeys_mem ha
-      exact ⟨a, .prim (ik (hk a b hm)).2.2.1, ((ik (hk a b hm)).2.2.2 a).mpr rfl, ((iw (hg a)).2.2.2 _).mpr rfl⟩
+    have rk : ∀ x ∈ entryKeys es, Own.VK K C a x x CT ∧ Inox.Encoded.IsPrim x = true := fun x hx => by
+      obtain ⟨b, hm⟩ := entryKeys_mem hx
+      exact ⟨((ik (hk x b hm)).2.2.2 x).mpr rfl, (ik (hk x b hm)).2.2.1⟩
+    refine mapLooks_dedup_left (Rk := fun x x' => Own.VK K C a x x' CT) (Rw := fun x x' => Own.VK K C w x x' CT) ?_
+    cases hL : Lowered.tabAt (some A) a
+    · exact (mapLooks_none hL).mpr ⟨((iw hd).2.2.2 d).mpr rfl, fun x hx _ => ⟨x, (rk x hx).1, ((iw (hg x)).2.2.2 _).mpr rfl⟩,
+        fun x hx => ⟨x, .prim (rk x hx).2, (rk x hx).1, ((iw (hg x)).2.2.2 _).mpr rfl⟩,
+        fun x b hm => ⟨b, ((iw (hb x b hm)).2.2.2 b).mpr rfl⟩⟩
+    · exact (mapLooks_some hL).mpr ⟨fun x hx => ⟨x, .prim (Lowered.tabAt_prim hL hx),
+          Own.vk_tab_refl hL (by cases a <;> first | rfl | simp [idElB] at ha) hx,
+          by rw [mgetK_prim (Lowered.tabAt_prim hL hx)]; exact ((iw (hg x)).2.2.2 _).mpr rfl⟩,
+        fun x hx _ => ⟨x, Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (rk x hx).1, (rk x hx).1,
+          by rw [mgetK_prim (rk x hx).2]; exact ((iw (hg x)).2.2.2 _).mpr rfl⟩,
+        fun x hx => Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (rk x hx).1,
+        ⟨d, ((iw hd).2.2.2 d).mpr rfl⟩, fun x b hm => ⟨b, ((iw (hb x b hm)).2.2.2 b).mpr rfl⟩⟩
 end
 
 /-- The datatypes of the link `A` (`kindsPairs`) whose values the query may rebuild as values of the input:
@@ -1067,11 +1075,12 @@ theorem quotCall_dead {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     rw [hst] at hty2
     have hty' := List.forall₂_same.mp (List.forall₂_map_right_iff.mp (List.forall₂_map_left_iff.mp hty2))
     refine hno ⟨f', wf, fun a ha => ⟨hty' a ha, ?_, (hwf a ha).2⟩⟩
-    have hq : qArg (foDatas (dataOf r)) (ty a) = true := by
+    have hqf : qArgF (dataOf r) (foDatas (dataOf r)) (ty a) = true := by
       obtain ⟨p, hp, he⟩ := List.mem_map.mp (hst.symm ▸ List.mem_map_of_mem (f := ty) ha)
       exact he ▸ hqa p hp
+    obtain ⟨hq, hfin⟩ := qArgF_spec hqf
     refine (trV_canonD hS.data (hty' a ha) (hf a ha) (foV_qArg hS.data hfo _ _ hq (hty' a ha))
-      (foV_qArg hS.data hfo _ _ hq (hf a ha))).mpr ?_
+      (foV_qArg hS.data hfo _ _ hq (hf a ha)) (noFin_hasV hfin (hty' a ha)) (noFin_hasV hfin (hf a ha))).mpr ?_
     have : ∀ (l : List α), canonDs (l.map f') = canonDs (l.map f) → ∀ a ∈ l, canonD (f' a) = canonD (f a) := by
       intro l
       induction l with

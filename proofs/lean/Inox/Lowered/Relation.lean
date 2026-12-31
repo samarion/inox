@@ -1674,7 +1674,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (.mmap A B kk w) =>
         S.merges g kk && Sub (.mmap A B kk w) k && lowersCheck S n Γ t t' (.mset none kk) &&
           lowersCheck S n Γ a a' (.mmap none none kk w) && lowersCheck S n Γ b b' (.mmap A B kk w) &&
-          kk.key && w.key
+          kk.key && w.key && !tabAtB A kk
       | _ => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match collKind S Γ k (.FiniteMap [] d K V) with
@@ -2816,10 +2816,11 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hx : LowersAt S Θ Γ x x' kk) (hy : LowersAt S Θ Γ y y' w) :
       LowersAt S Θ Γ (.MapUpdated m x y) (.MapUpdated m' x' y') (.mmap A B kk w)
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
-  arguments (`MergeOk`). -/
+  arguments (`MergeOk`), where the maps aren't tables (`tabAtB`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {A B A1 B1 A2 : Option Ty}
       {kk w : LK} {g : Id} {tps : List Ty} (hg : S.merges g kk = true) (hkk : kk.key = true)
-      (hw : w.key = true) (ht : LowersAt S Θ Γ t t' (.mset A2 kk))
+      (hw : w.key = true) (htab : tabAtB A kk = false) (htab1 : tabAtB A1 kk = false)
+      (ht : LowersAt S Θ Γ t t' (.mset A2 kk))
       (ha : LowersAt S Θ Γ a a' (.mmap A1 B1 kk w)) (hb : LowersAt S Θ Γ b b' (.mmap A B kk w)) :
       LowersAt S Θ Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.mmap A B kk w)
   /-- A constant map, lowered to a call of a function that evaluates to the constant map of its

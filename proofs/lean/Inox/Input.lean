@@ -420,6 +420,10 @@ structure Coverage where
   makes bags of (`bag_elem_type`), so that every typed instance of the function has arguments with an
   equality there (`BagInput.baggedCheck`). -/
   bagged : List (Id × List Id) := []
+  /-- The functions whose calls give equivalent values at type arguments and at their erasures in both
+  programs (`Inox.TypeFree.erasedOfAt`), which the encoder may then call at the erasures of refined type
+  arguments (`Sig.erased`). -/
+  erased : List Id := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType

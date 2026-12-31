@@ -271,7 +271,7 @@ theorem up_stored (hO : O.Sound) (hcl : Cd.DistColl O Ps) (hK : KindTys Ps K.kin
         .mmap (fun x v m => ?_) (fun x v m => ?_) hdb.2.1
           (fun U hU => by rw [optTyEq_eq gA] at hU; cases hU; exact ek)
           (fun U hU => by rw [optTyEq_eq gB] at hU; cases hU; exact ew) (prims_distinct_dedupE _) (hcl _ hdist),
-        ⟨K.keyTag_countless _ (hkt ▸ countless_kindLowTy hct), hrel⟩, .map (hrv _ fun x v m => ?_) hdb.2.2.2.1,
+        ⟨K.keyTag_countless _ (hkt ▸ countless_kindLowTy hct), (mapLooks_none (tabAt_keyKindInf hct _)).mpr hrel⟩, .map (hrv _ fun x v m => ?_) hdb.2.2.2.1,
         .map ek ew hdist (fun x v m => ?_) (fun x v m => ?_) hdb.2.2.2.2⟩
       all_goals obtain ⟨a', b', m', rfl, rfl⟩ := hmem _ _ m
       · exact (hent a' b' m').1.1

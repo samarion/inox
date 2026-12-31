@@ -194,10 +194,11 @@ theorem injTy_resInj {O : Oracle} (hO : O.Sound) {R : InputRead}
       (linkCT O cd R L) (dataOf r) k U (HasV (dataOf r) · T') := by
   simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
   have hT' := eqTy_of_check hD h.1
-  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨hS, hk⟩
+  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨⟨hS, hk⟩, hf⟩
   · exact resInj_eqK hO hD hPD (eqK_link hO hKp _ hk) hU hUk hT'
   · intro a c x y _ _ ta tc vx vy tx ty he
-    exact classOk_csame hO hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
+    exact classOk_csame hO hK hC hS hk ta tc vx vy
+      ((trV_canonD_eq hD hT' tx ty (noFin_hasV hf tx) (noFin_hasV hf ty)).1 he)
 
 /-- A function that the graph answers is called with its answer. -/
 theorem fcall_of_graph {G : Graph} {O : Oracle} {P : Program} {f : Id}

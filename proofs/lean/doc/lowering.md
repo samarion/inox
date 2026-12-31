@@ -347,6 +347,13 @@ parameters of a generic function's body are instantiated first (`instParams`, `i
 those whose names the certificate doesn't give are matched to its skolems by base name, in
 order (`negWits`), since the simplifier renames them (`x!11` of the function for `x!8`).
 
+Where functions may fail, `b'` is `(or b'' f)`, with `f` where the body fails. The body has a value,
+false, so that the assumptions that it evaluates hold, and so does what its parts say
+(`falseFacts`): `f` is false (`noFail`), and `b''` is what the body without its assumptions is lowered
+to (`plainForms`). The encoder names an assumption of an expression of the parameters by a lambda,
+`(λx. assume p x)(e)` for `assume p e`, and `nameAssumes` does so too. The query may also leave out
+disjuncts of the body (`partsB`).
+
 The reader makes a call of a function whose body is a quantifier a proposition wherever it
 occurs (`propify` for every input, with `isProp` knowing the functions that are propositions), so
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
@@ -507,8 +514,16 @@ and of the function values that it applies. These symbols hold of every value, s
 (`dropLead_eval`): a quantifier that holds says nothing of the instances that get stuck. The instances of the solver are
 read without them too (`CondAll.dropSyms`, `Joined/InstTypings.lean`, `queryAlls`, `Certify/Rules.lean`).
 
-A quantifier over the values of a quotient, or of a sort that holds one, is refused: the certificate
-states it over the whole datatype, without a guard that says that its parameter is its own class.
+A quantifier that the input asserts over the values of a quotient, or of a datatype or tuples that hold some, ranges over
+the representatives of the classes alone, while the datatype of the query has other constructions too. Inox guards its
+instances with `(= x (abs x))` for each quotient in the parameter, and the reader of the certificates writes the guard in the
+quantifier, as a call of a function for the datatype of the parameter: that function says that a quotient is its own class,
+and of another datatype that its fields are (`ownBody`, `Certify/OwnFns.lean`). The calls of these functions have values at every
+value of the datatype (`ownCall_ok`), and where they are true, the value is one that values of the input are lowered to
+(`ownFn_ok`), so that the instance holds in the input. The solver's instances have the bodies of these functions in place of the
+calls, whose equations the check adds (`unnamedCalls`, `Certify/QuotientRules.lean`). A quantifier over sets, bags or maps
+that hold values of quotients is still refused, as is one over a quotient whose representations hold values of
+quotients: the guard of a collection would quantify over its elements.
 
 The equivalence of a quotient may be a proposition, with quantifiers over calls of functions. Where the input
 has it as a predicate (`InputRead.props`), the assumption is that the semantics decides it on the

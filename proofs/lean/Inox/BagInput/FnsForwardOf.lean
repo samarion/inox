@@ -39,7 +39,7 @@ def LamsEnc (O : Oracle) (C : Coverage) (R0 : InputRead) (gt : List Inst)
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
+theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hFA : FitAll C R0) (hfb : fitBase C R0 = true)
@@ -61,8 +61,8 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     exact h.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
   have hgen := fitBase_eqSorts hfb
-  refine fnsForward_of hO hTW hok h hi hc hfc hfd
-    (admHooks_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF hD hKd hKt)
+  refine fnsForward_of hO hTW hR hok h hi hc hfc hfd
+    (admHooks_of hO hTW hR hok h hi hc hb hpf hef hdc hUD hIF hD hKd hKt)
     (fun gt hgt => (hFA gt hgt).ctor)
     (fun t ht => (hFA [] (by simp [instances_ok])).bagKind t ht)
     fun gt w T k hm he hgt hck => ?_
@@ -85,7 +85,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   · exact h.1.1.2
 
 /-- **`FnsForward` with functions with type parameters**. -/
-theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
+theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true) (hbag : BaggedOk C R0)
@@ -102,7 +102,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (hL : ∀ gt, instances_ok R0.program gt gt = true →
       LamsEnc O C R0 gt (QLDS O R0.program Re.program Ls R0.sorts C.names (sigOf C))) :
     FnsForward O C R0 Re Ls :=
-  fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_polyQ (by
+  fnsForward_of_fit hO hTW hR hok h hi hc hfc hfd (fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2) hfit hUD hbag har) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
 end

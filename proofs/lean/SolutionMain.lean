@@ -140,7 +140,7 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
       ("the assumptions of the proof are not those of its steps", fun _ => Inox.Rules.closedCheck r),
       ("a fresh symbol is a function of the program or a variable of the query: " ++
         ", ".intercalate (clash.filterMap fun st => (asConst (__eo_to_smt st.const)).map fun c => String.ofList (c.1.map Char.ofNat)), fun _ => clash.isEmpty),
-      ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheck r)] with
+      ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheckAny r)] with
   | some why => { stage := 4, why }
   | none =>
     let left := withCovered R r L (factsLeft r)

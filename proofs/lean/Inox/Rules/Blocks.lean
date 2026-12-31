@@ -1880,6 +1880,24 @@ def StrataMeansKeeps (sem : Term → Bool) (means : Term → SmtModel → Prop) 
     (∀ c bs, Step.enables c bs ∈ sts → sem c = true → MeansKeeps means c assums) ∧
       StrataMeansKeeps sem means rest (assums ++ sts.flatMap Step.clauses)
 
+/-- What a semantic `Enables` target of each `.bool` stratum asks of the models of its stratum: that
+its meaning holds where one of its blockers does, in a model that `Good` selects, of the clauses
+`assums` before the stratum, where the steps `done` before it have their meanings, and the steps of
+the stratum theirs. -/
+def StrataBl (sem : Term → Bool) (means : Term → SmtModel → Prop) (Good : SmtModel → Prop) :
+    List BlockStratum → List Step → List Term → Prop
+  | [], _, _ => True
+  | .val st :: rest, done, assums => StrataBl sem means Good rest (done ++ [st]) (assums ++ st.clauses)
+  | .bool sts :: rest, done, assums =>
+    (∀ M', Good M' → (∀ st ∈ done, SemOnly means st M') → Satisfies M' assums →
+      (∀ st ∈ sts, match st with
+        | .enables _ _ => SemOnly means st M'
+        | _ => (∀ cl ∈ st.clauses, __smtx_model_eval M' (__eo_to_smt cl) = SmtValue.Boolean true) ∧
+          st.Only M') →
+      ∀ c bs, Step.enables c bs ∈ sts → sem c = true → ∀ b ∈ bs,
+        __smtx_model_eval M' (__eo_to_smt b) = SmtValue.Boolean true → means c M') ∧
+    StrataBl sem means Good rest (done ++ sts) (assums ++ sts.flatMap Step.clauses)
+
 /-- Extends a model across an arbitrary sequence of alternating arbitrary-sort value definitions
 (`T ≠ .None ∧ T ≠ .RegLan`) and monotone Boolean blocks (including non-call `Enables` targets and
 semantic call targets). -/
@@ -1894,13 +1912,7 @@ theorem extend_sat_strata (hty : LogosTyping) {Good : SmtModel → Prop}
       StrataMeansKeeps sem means strata assums →
       (∀ sts, BlockStratum.bool sts ∈ strata → ∀ c bs, Step.enables c bs ∈ sts → sem c = false →
         ∀ M', means c M' ↔ ∃ b ∈ bs, __smtx_model_eval M' (__eo_to_smt b) = SmtValue.Boolean true) →
-      (∀ sts, BlockStratum.bool sts ∈ strata →
-        ∀ M', Good M' → (∀ st ∈ sts, match st with
-          | .enables _ _ => SemOnly means st M'
-          | _ => (∀ cl ∈ st.clauses, __smtx_model_eval M' (__eo_to_smt cl) = SmtValue.Boolean true) ∧
-            st.Only M') →
-        ∀ c bs, Step.enables c bs ∈ sts → sem c = true → ∀ b ∈ bs,
-          __smtx_model_eval M' (__eo_to_smt b) = SmtValue.Boolean true → means c M') →
+      StrataBl sem means Good strata done assums →
       ∀ {M : SmtModel}, Good M → Satisfies M assums → (∀ st ∈ done, SemOnly means st M) →
         ∃ M', Good M' ∧
           Satisfies M' (assums ++ (strata.flatMap BlockStratum.steps).flatMap Step.clauses) ∧
@@ -1942,11 +1954,11 @@ theorem extend_sat_strata (hty : LogosTyping) {Good : SmtModel → Prop}
       (fun sts hsts => hne sts (List.mem_cons_of_mem _ hsts))
       hmk
       (fun sts hsts => hbs sts (List.mem_cons_of_mem _ hsts))
-      (fun sts hsts => hbl sts (List.mem_cons_of_mem _ hsts))
+      hbl
       hg1 hs1 hdone1
     exact ⟨M', hg', by simpa [BlockStratum.steps, List.flatMap_append, List.append_assoc] using hs',
       fun st0 h0 => ho' st0 (by simpa [BlockStratum.steps, List.append_assoc] using h0)⟩
-  | .bool sts :: rest, done, assums, ⟨hbf, hrest⟩, hsub, hkept, hk, hne, ⟨hmk0, hmkR⟩, hbs, hbl,
+  | .bool sts :: rest, done, assums, ⟨hbf, hrest⟩, hsub, hkept, hk, hne, ⟨hmk0, hmkR⟩, hbs, ⟨hbl0, hblR⟩,
       M, hgood, hsat, hdone => by
     have hkB : ∀ st ∈ sts, KeepsConst Good st.const :=
       fun st h => hk st (by simp [BlockStratum.steps, h])
@@ -1962,7 +1974,7 @@ theorem extend_sat_strata (hty : LogosTyping) {Good : SmtModel → Prop}
           semOnly_setConst (hsub st0 h0) (hkept st0 h0) hu ha v (hd0 st0 h0)⟩)
       hmk0
       (hbs sts List.mem_cons_self)
-      (fun M' ⟨hM', _⟩ _ hpre => hbl sts List.mem_cons_self M' hM' hpre)
+      (fun M' ⟨hM', hd'⟩ hs' hpre => hbl0 M' hM' hd' hs' hpre)
       ⟨hgood, hdone⟩ hsat
     have hsub1 : ∀ st0 ∈ done ++ sts, ∀ cl ∈ st0.clauses, cl ∈ assums ++ sts.flatMap Step.clauses := by
       intro st0 h0 cl hcl
@@ -1995,7 +2007,7 @@ theorem extend_sat_strata (hty : LogosTyping) {Good : SmtModel → Prop}
       (fun s hs => hne s (List.mem_cons_of_mem _ hs))
       hmkR
       (fun s hs => hbs s (List.mem_cons_of_mem _ hs))
-      (fun s hs => hbl s (List.mem_cons_of_mem _ hs))
+      hblR
       hg1 hs1 hdone1
     exact ⟨M', hg', by simpa [BlockStratum.steps, List.flatMap_append, List.append_assoc] using hs',
       fun st0 h0 => ho' st0 (by simpa [BlockStratum.steps, List.append_assoc] using h0)⟩

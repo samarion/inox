@@ -533,7 +533,7 @@ partial def falseBlame [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (r : 
       Inox.Lowered.lowersCheck S 1000 Γ' p (Inox.Joined.lamSubW L true q) .prim
     s!"the failures {(Inox.Bridge.hasFnEq D Sq Γt b'', Inox.Joined.evalShape false b'')} {
       (ms.flatMap fun | .Or ms => ms | m => [m]).filterMap fun m =>
-        if Inox.Joined.noFailQ Sq low S.nf b'' 1000 [] m then none else some (ppE 8 m)}"
+        if Inox.Joined.noFailQ Sq low S.nf b'' 1000 (Inox.Joined.falseKnown b'') m then none else some (ppE 8 m)}"
   | .Forall ps body, _ => s!"Q[{ps.length}] " ++
     falseBlame S R r L D Sq Γt ω (Inox.Joined.wctx Γ (L.wits R) ω ps)
       (Inox.Joined.declTy R.program (Inox.Joined.declParams ps) Δ) body b'
@@ -797,6 +797,14 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
         s!"true={Inox.Joined.trueCheck S (!S.total) (fun _ _ _ => false) M ω' tps (Inox.Joined.nsQ R) 1000 Γ' e b'} " ++
         s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps S.instOf ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
+  -- the typing symbols of maps over keys of a kind of tables, which guard quantifiers
+  let tabDiag := ((R.final.flatMap (quantTys 20)).filter fun T => (tabElemK L.τ (L.witDs R) T).isSome).map fun T =>
+    let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
+    s!"table guard {ppT 4 T}: tabTyOk={tabTyOk (dataOf r) L.τ L.τs L.μ T} tabSort={L.tabSort R r T} " ++
+      s!"sym={(L.symTy R T).isSome} right={L.tabRight R r ky T} " ++
+      s!"tags={((tabElemK L.τ (L.witDs R) T).map fun k => tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))} " ++
+      s!"guardElem={(L.guardElem R r T).isSome} syms={(L.tys.filter fun t => tyEq 100 t.2.2 T).map fun t =>
+        (t.1, t.2.1.noFn, symSortOk R r L t, (L.guardSyms R r).contains t.1)}"
   -- the parts of `lcCheck` and `lamCheck` that fail, for each lambda of the link
   let lamDiag := (L.lc ++ L.lm).filterMap fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
@@ -842,6 +850,6 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     s!"the quantifiers in bodies over {ppT 6 T} are guarded by {g}, of the typing symbols {
       (L.tys.filter fun t => Inox.Joined.tyAlpha t.2.2 T).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unread ++ stepStops ++ bodyStops ++ guards ++ quantNotes ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
+    unread ++ stepStops ++ bodyStops ++ guards ++ quantNotes ++ unmatched ++ fdiag ++ tabDiag ++ lamDiag ++ liftDiag
 
 end Census

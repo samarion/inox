@@ -2082,6 +2082,27 @@ theorem lets_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
             1000 Γx envx a q' m' noNx noStuckAt_none h1 h2 h hm' (fun h => by cases h)
       · cases h
 
+/-- A let that holds or fails does so as its body where its variable is its value (`substL`),
+where that body isn't read as a proposition: the value has one, which the body takes wherever it
+reads the variable, so that the order in which it is evaluated doesn't matter. -/
+theorem ftruthA_let_substL {A : Asm} (hA : Inox.FLocal.ALocal A) {G : Graph} {O : Oracle}
+    {P : Program} {fuel : Int} {env : Env} {x : Id} {a b b1 : Expr} {n : Nat} {t : Bool}
+    (hs : Inox.Simplified.substL x a n b = some b1) (hp : Inox.FMono.propForm b1 = false)
+    (h : ftruthA A G O P fuel env (.Let x a b) = .Ok t) : ftruthA A G O P fuel env b1 = .Ok t := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (rfl : Inox.FMono.propForm (.Let x a b) = false)] at h
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hp]
+  cases hv : fevalA A G O P fuel env a with
+  | Ok v =>
+    have he : fevalA A G O P fuel env (.Let x a b) = fevalA A G O P fuel (env_bind env x v) b := by
+      simp only [fevalA, hv]
+    rwa [he, Inox.Simplified.substL_evalA hA hv n b b1 hs] at h
+  | Stuck =>
+    have he : fevalA A G O P fuel env (.Let x a b) = .Stuck := by simp only [fevalA, hv]
+    rw [he] at h; cases h
+  | OutOfFuel =>
+    have he : fevalA A G O P fuel env (.Let x a b) = .OutOfFuel := by simp only [fevalA, hv]
+    rw [he] at h; cases h
+
 set_option maxHeartbeats 1600000 in
 theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P)
@@ -2137,7 +2158,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
       holdsCheck S bx nx Pc qd τok M Γ T cg ω X n q q' = true →
       ftruth Gs O Ps fuel env q = .Ok true →
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
-  | 0, _, _, _, _, _, h, _ => by simp [holdsCheck] at h
+  | 0, _, _, _, _, _, h, _ => by unfold holdsCheck at h; cases h
   | n + 1, q, q', fuel, h0, hT, h, hq => by
     -- a call of a function that is false is lowered as the body of the function
     have hcall : ∀ (f : Id) (es : List Expr) (b' : Expr),
@@ -2200,7 +2221,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
       · cases hf
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
+    rcases h with (((((((h | h) | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
       obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fuel.toNat ((lowers_sound _
@@ -2249,6 +2270,15 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
         n a q' m hm0 hT hh hm
     · split at h
       · exact ⟨0, fun f _ => by rw [fevalA]⟩
+      · cases h
+    · split at h
+      · next x a b =>
+        obtain ⟨b1, hs, hh⟩ : ∃ b1, Inox.Simplified.substL x a 1000 b = some b1 ∧ _ := by
+          simpa only [Option.any_eq_true] using h
+        obtain ⟨hp, hh⟩ := Bool.and_eq_true_iff.mp hh
+        exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
+          n b1 q' fuel h0 hT hh
+          (ftruthA_let_substL Inox.FLocal.asmC_local hs (by simpa using hp) hq)
       · cases h
     · split at h
       · next p =>

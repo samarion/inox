@@ -206,8 +206,7 @@ theorem etaClauses_interps (R : InputRead) (is : List Interpretation) (r : TermS
     simp only [LamSrc.etas, bodies_interps]
     rfl
   funext ns
-  simp only [etaClauses, srcOk2, srcOkB_interps, withRefs_interps, h]
-  rfl
+  simp only [etaClauses, srcOk2_interps, h]
 
 /-- The lambdas `ns` have the codes of the function values that they only apply. -/
 def EtasEq (R : InputRead) (r : TermSteps) (L : Link) (ns : List (LamName LamRef)) (M : SmtModel) : Prop :=
@@ -270,7 +269,7 @@ theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
       exact hc.1
     exact LamSrc.etas_eq hO hTW
-      (lamNames_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h2 s hs hc.1 hc.2) ht
+      (lamNames_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV C n hn hg (srcOk2_ok h2).1 (srcOk2_ok h2).2 s hs hc.1 hc.2) ht
 
 theorem etaClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {M : SmtModel}
     (hw : model_wf M) {ns : List (LamName LamRef)} (h : EtasEq R r L ns M) :

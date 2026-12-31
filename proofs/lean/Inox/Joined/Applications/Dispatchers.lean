@@ -169,8 +169,8 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_vals hxa.2) hvr hvr0)
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
-        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => InputRead.fo_fo h)
-          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩⟩
+        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => ⟨InputRead.fo_fo h, FoKeysB.keys (InputRead.fo_keys h)⟩)
+          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) (lowK_noFin hk).1 (lowK_noFin hk).2 hc) hU hr hc⟩⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) =
@@ -1360,7 +1360,7 @@ the function applies where functions are partial and the type is of `typedPart`.
 def AnswersTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) : Prop :=
   ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ gg, G g = some gg → ∀ ys q, gg ys = .Ok q →
     ∃ j xs', ys = .IntV j :: xs' ∧
-      (∃ xs xs'', canonDs xs'' = canonDs xs' ∧
+      (∃ Ts xs xs'', canonAs Ts xs'' = canonAs Ts xs' ∧
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV xs) ∧ VKs (L.sig R).cmap C ks xs xs'' CT) ∧
       (R.total = false → ∀ T, L.appTy R g = some T → typedPart R.ctors R.sorts (erase T) = true →
         ∃ w B, CodeTy O R L g w ∧ (∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) ∧
@@ -1395,7 +1395,7 @@ theorem answersTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     · exact ⟨_, _, rfl⟩
     · cases hu
   obtain ⟨w, -, xs, hw, -, -, -, -, -, -, hH, xs'', h0, h1⟩ := appFun_okA hu
-  refine ⟨j, xs', rfl, ⟨xs, xs'', h0, hH, h1⟩, fun hP T hT' ht => ?_⟩
+  refine ⟨j, xs', rfl, ⟨Ts, xs, xs'', h0, hH, h1⟩, fun hP T hT' ht => ?_⟩
   obtain rfl := Option.some.inj (hT.symm.trans hT')
   have hp : FunPlain O R (.FunctionType Ts U) w := ⟨rfl, hw.2.1⟩
   have hty := has_type_of_funPlain hO hTW hP ht hp
