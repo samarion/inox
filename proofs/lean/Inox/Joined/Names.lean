@@ -868,7 +868,7 @@ def trueFirst : Expr → Bool
   | _ => false
 
 /-- The names of the input that `pairs` matches with those of the query, position by position,
-those of the constraints of `trueFirst` with one another, and those that the bodies of the functions
+those of the constraints of `trueFirst` with one another but for `madeLifts`, and those that the bodies of the functions
 that they match call, as `simp` gives these. -/
 def Link.found (R : InputRead) (r : TermSteps)
     (simp : List Id → Expr → Expr := fun _ b => b) : Names :=
@@ -888,9 +888,16 @@ def Link.found (R : InputRead) (r : TermSteps)
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
-  let N0 := ((Rf.zip Qc ++ Rm.zip Qm).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
+  let N0 := (((Rf.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')) ++
+    (Rm.zip Qm).map fun (q, q') => { (pairsI I 1000 q q').app (under q q') with lfs := [] }).foldl
     Names.app {}
   funPairs R P simp (R.funs.length + 1) N0
+
+/-- The functions that lift the lambdas of the constraints of `trueFirst`, with these lambdas, as `Names.lfs` has those of
+the other constraints: such a function may lift a lambda in the body of another one too. -/
+def madeLifts (R : InputRead) (r : TermSteps) : List (Id × List (Id × Expr) × List Param × Expr × List Id) :=
+  ((R.final.filter trueFirst).zip ((queryOf r.tuples (appIds r) r.query).filter trueFirst)).flatMap fun (q, q') =>
+    (pairs 1000 q q').lfs
 
 /-- The types of datatypes of the components of a type of tuples of the input, with the
 datatypes of Logos of the components of the type of tuples `T'`, position by position. -/

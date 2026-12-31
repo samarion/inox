@@ -174,9 +174,10 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
   let tys := Inox.Joined.solverVarTys certificate checked R
   let named := ((Inox.Joined.readLowering certificate checked).map (·.vars)).getD []
   let lams := Inox.Joined.madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
-  let late := lams.filter fun e => !(Inox.Joined.solverVars tys [e]).isEmpty
-  let R := R.addMade (letLamConstraints made ++ lams.filter fun e => (Inox.Joined.solverVars tys [e]).isEmpty)
+  let late := (Inox.Joined.splitMade tys lams).2
+  let R := R.addMade (letLamConstraints made ++ Inox.Joined.lateMade certificate checked r R own0 [] (Inox.Joined.splitMade tys lams).1)
   let us := Inox.Joined.solverVars tys late
+  let late := Inox.Joined.lateMade certificate checked r R own0 us late
   let choose (r : TermSteps) (own : List (Inox.Semantics.Id × Inox.Semantics.Id)) : Inox.Joined.Link :=
     Inox.Joined.Link.choose certificate checked
       ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (own0 ++ own ++ us.map fun (w, _) => (w, w))

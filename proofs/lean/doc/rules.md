@@ -220,6 +220,15 @@ applications in the places of the operations (`opBodies`). `applyOps_vals` (`Ino
 states that the two bodies have the same values, wherever the operation is and whether the
 evaluation reaches it or not, so that both the unfoldings and the failures transfer. The operations are
 divisions, applications of function values and calls of uninterpreted functions.
+An operation on constants alone stays in the body, even if it is of the form of such a lambda, so the bodies
+are compared with it as an operation and as an application (`appliedOps`).
+
+A fact then unfolds a lambda to a body that applies another one, `x => x(c) + 1` at `f` to `v(f) + 1` where `v` is
+`x => x(c)`, and Inox compares the lambdas that capture such applications under the guard that these are equal. The
+clauses that say what the bodies are at the applications in the results and in the guards of the facts
+(`lamBodyClauses`, [`Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)) relate the two, and the calls of
+these bodies are among those whose values the check looks for (`lamBodyCalls`,
+[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)).
 
 **The bodies that Inox simplified.** Inox simplifies the functions and the constraints of the input
 before it unfolds them, so a lambda of the script may have another body than that of the input:

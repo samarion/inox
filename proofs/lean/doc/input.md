@@ -1538,6 +1538,12 @@ differ.
   such as the argument where the two differ if they do (`pointsBefore` of
   [`Terms.lean`](../Inox/Terms.lean)). They differ there, which is what the facts
   about the solver's lambda need.
+- Inox makes a part of the body of a lambda a lambda of its own, such as `h => h(x)` in
+  `x => k(h => h(x) + c)`. The script has it at the arguments where the outer lambdas are compared, as a call of
+  the function that lifts it. The query names it in a clause `true ∨ l = l` for this call (`madeClauses`), and the
+  input gets its constraint after the variables of the solver that it captures (`splitMade`). The function stands for one
+  lambda, that of the body of the outer one, so the constraint has this lambda in lets that give what it captures the
+  values at the call: `let x = w in h => h(x)` (`atCaptures`).
 - A lambda of the solver that mentions such arguments extends the input after
   them, and may itself be one of the function values that later arguments are
   about: `linkedWhy` adds the lambdas without variables of the solver, then the

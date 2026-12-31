@@ -188,7 +188,7 @@ def letsCtx (ty : List (Id × Ty) → Expr → Option Ty) : Nat → List (Id × 
       | none => Γ
 
 /-- The bodies `bs`, and those with the operations that the body `q` of the query applies as lambdas
-as such applications (`asAppliedIn`): those whose equation in the certificate is that of a function
+as such applications (`asAppliedIn`, `appliedOps`): those whose equation in the certificate is that of a function
 that `q` calls (`TermSteps.lifts`). `tys` are the types of the variables of the input. The operands are
 of the types that they type check at, and not those of the query, which has function values as
 integers. -/
@@ -199,11 +199,11 @@ def withLifts (R : InputRead) (r : TermSteps) (tys : List (Id × Ty)) (q : Expr)
       | .Apply (.Apply (.UOp .eq) u) v => if headOf (__eo_to_smt u) == some (nm c) then some v else none
       | _ => none
     r.lifts.find? fun e => e.args.head? == some v
-  if es.isEmpty then bs else bs ++ bs.map fun b =>
+  if es.isEmpty then bs else bs ++ bs.flatMap fun b =>
     let ty := tcE R.ctors R.sorts (instL (lamGt R b)) []
     let Γ := letsCtx ty 1000 (tys.map fun (x, T) => (x, erase T)) b
-    applyOps (es.map fun e => asAppliedIn (fun T a => (ty Γ a).getD T) (sigOf e).params.tail
-      (Inox.Bridge.bodyOf e)) 100 b
+    appliedOps (fun x => R.vars.any (·.1 == x)) (es.map fun e => asAppliedIn (fun T a => (ty Γ a).getD T)
+      (sigOf e).params.tail (Inox.Bridge.bodyOf e)) b
 
 /-- The equations of the applications of the lambdas of the certificate, whose bodies read the
 variables of the query as variables, and not as calls of functions of no parameters

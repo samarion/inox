@@ -5853,12 +5853,19 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     (((F.vars ++ L.ρ).filterMap fun (x, y') => if y' == y then some x else none) ++ [y]).findSome? fun x =>
       ((bound.lookup x).or (if L.ρ.lookup x == some y then R.vars.lookup x else none)).map (x, ·)
   -- and, with those of their bodies, the variables of these that they capture (`nestedLams`)
-  let lifted : List Lifted := F.lfs.foldl (fun acc (c, ds, ps, b, ys) =>
-    if acc.any (·.1 == c) then acc
-    else match ys.mapM fun y => (paramOf y).or (ofQuery y) with
-      | some xs => acc ++ [(c, ds, ps, b, xs)]
-      | none => acc) (queryLifted R r L F.lams)
-  let lifted := (nestedLams R r O.sigs L 100 lifted).filter fun (c, _) => O.free.any fun s =>
+  let lifts (fs : List (Id × List (Id × Expr) × List Param × Expr × List Id)) (ls : List Lifted) : List Lifted :=
+    nestedLams R r O.sigs L 100 (fs.foldl (fun acc (c, ds, ps, b, ys) =>
+      if acc.any (·.1 == c) then acc
+      else match ys.mapM fun y => (paramOf y).or (ofQuery y) with
+        | some xs => acc ++ [(c, ds, ps, b, xs)]
+        | none => acc) ls)
+  -- those that a constraint of a lambda of the solver names, at values of its variables, come after those of the bodies
+  -- of the lambdas and of the functions of the input (`atCaptures`)
+  let lifted := lifts F.lfs (queryLifted R r L F.lams)
+  let lifted := match madeLifts R r with
+    | [] => lifted
+    | ms => lifts ms lifted
+  let lifted := lifted.filter fun (c, _) => O.free.any fun s =>
     s.name == c && !s.app && !s.fail && (s.ret matches .IntegerType)
   -- a lambda of the body of a function that captures variables that its lifted function doesn't
   -- take is under the lets that pin these variables (`bodySimpG`)
