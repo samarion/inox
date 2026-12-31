@@ -1587,9 +1587,12 @@ differ.
   [`Lambdas.lean`](../Inox/Certify/Lambdas.lean)). For another call, as one of a recursive function with total functions, the clauses that
   compare the lambda with one that captures the value of another term say so where the call is equal to this term (`equalNames`).
   With total functions, a call has a value by the contract of its function, unless it takes functions (`callContract` of
-  [`CapCalls.lean`](../Inox/Certify/CapCalls.lean)), and a function that recurses on parts of a datatype value has
-  one everywhere, where the value may be taken to be of one of its constructors (`structAt` of
-  [`Structural.lean`](../Inox/Joined/Structural.lean)).
+  [`CapCalls.lean`](../Inox/Certify/CapCalls.lean)), and a function that recurses on parts of a datatype value,
+  or on a smaller integer where its parameter is positive, has one everywhere, where the value may be taken to be of one of its
+  constructors or on either side of the numerals that the body compares it with (`structAt` of
+  [`Structural.lean`](../Inox/Joined/Structural.lean), [`Bounds.lean`](../Inox/Joined/Bounds.lean)). So has one that gives a
+  function, as `map(f)` whose result a lambda captures, whose body fails nowhere given that (`recTotals` of
+  [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
   such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
@@ -2552,7 +2555,7 @@ body fails there (`eval_allsInst_or_fails`,
 [`Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)). The term of the failure of the body
 (`failT`) has the functions above for the applications of codes, the failures of the bodies of the
 functions that the body calls, and none for the functions that have a value everywhere (`totalFns`),
-such as the typings that guard a bounded quantifier (`codeFailCall`). The instances may apply function values that the
+such as the typings that guard a bounded quantifier (`codeFailTab`). The instances may apply function values that the
 query itself doesn't (`codeHeads`).
 
 Under `--assume-checked` (`R.total`), a function value has a result at any arguments of the types

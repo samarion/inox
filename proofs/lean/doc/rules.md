@@ -333,7 +333,8 @@ programs whose functions may not terminate.
 
 - **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
   values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
-  where its step and others depend on each other and its blockers reach its calls, and the second elsewhere, such as
+  where its blockers reach its calls, and its step and others depend on each other or facts of the certificate give the
+  target further blockers, as the solver finds more of them after the step (`lateTargets`), and the second elsewhere, such as
   for the target of an instance of a quantifier, which starts no call. The second says more, as evaluation goes through
   the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the list, say,
   which the call `(f (hd (tl l)))` having a value doesn't give.
