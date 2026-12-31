@@ -811,10 +811,14 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∨
-          ((isDataTy T || isSetMapTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
-            ∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
+          (smKind L.τ (L.ds R) T = none ∧
+            (∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
-                L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true)) ∧ lookup_var bs x = .Ok v ∧
+                L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∧
+            -- the components of a tuple, which a construction of a datatype of Logos may name
+            ∀ Ts vs, T = .TupleType Ts → v = .TupleV vs → ekTysOk (dataOf r) L.τ L.τs L.μ Ts = true →
+              ∀ E, List.Forall₂ (fun v T => O.has_type (linkProgram R r L0) E v T = true)
+                (lowAs R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ Ts vs) (lowTys L.τs L.μ Ts))) ∧ lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ HasNA O R.program T u ∧ isFnTy T = false) ∨
         (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
         queryVal O cd R r L bs AW AWg WD sk y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
@@ -900,7 +904,26 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isSetMapTy])
+          rcases hsp with ⟨rfl, -⟩ | h | h | h
+          rotate_left
+          · rw [h.2] at hk; cases hk
+          · rw [hsk] at h; cases h.1
+          · -- the components are those of a tuple of the type
+            rcases hv with ⟨ho, -, -⟩ | hf
+            swap
+            · simp [FunPlain, isArrow] at hf
+            obtain ⟨vs0, rfl, -⟩ := ofTy_tuple ho
+            have hv' := h.2.2 Ts vs0 rfl rfl hok
+            simp only [lowA, tdWrap]
+            show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
+              (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
+            rw [hLrefs, hpT]
+            refine td_has_type hO hTQm hfc (List.all_eq_true.mpr hm.2) (fun E' => ?_) _
+            rw [hfT]
+            have h' := hv' E'
+            unfold linkProgram at h'
+            rw [hLrefs] at h'
+            exact (Inox.Lowered.have_types_iff hO hTQm).mpr h'
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf
@@ -1004,7 +1027,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
         rotate_left
         · rw [h.1] at hsk; cases hsk
         · exact h _ hT
-        · rw [h.2.1] at hsk; cases hsk
+        · rw [h.1] at hsk; cases hsk
         rcases hv with ⟨ho, ht, -⟩ | hf
         · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
@@ -1056,7 +1079,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
         rotate_left
         · rw [h.2] at hk; cases hk
         · rw [hsk] at h; cases h.1
-        · exact h.2.2 _ hT
+        · exact h.2.1 _ hT
         simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
           ite_false, ite_true]
         rw [hT2]

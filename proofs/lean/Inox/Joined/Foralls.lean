@@ -9970,6 +9970,61 @@ def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
   { L with tys := L.tys.map fun (g, k, T) =>
       (g, k, if k matches .any | .code _ then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
 
+/-- The instances `S` of functions, and those of the functions that their bodies call at them, `n` calls deep. -/
+def usedInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × List Ty)
+  | 0, S => S
+  | n + 1, S =>
+    let new := S.flatMap fun p => match lookup_fun R.funs p.1 with
+      | .Ok (.FunDef _ xs _ _ _ body) => callInsts (xs.zip p.2) 10000 body
+      | _ => []
+    let S' := new.foldl (fun acc p =>
+      if acc.any fun q => q.1 == p.1 && Inox.Lowered.tysEqB q.2 p.2 then acc else acc ++ [p]) S
+    if S'.length == S.length then S else usedInsts R n S'
+
+/-- The datatypes `Ts`, and those in the types of their fields, `n` fields deep: each with the refinements of its
+type arguments (`typeDatasClosure` has one for all those that are the same without them). -/
+def fieldDatas (R : InputRead) : Nat → List Ty → List Ty
+  | 0, Ts => Ts
+  | n + 1, Ts =>
+    let more := Ts.flatMap fun
+      | .ADTType s tps => match lookup_sort R.sorts s with
+        | .Ok (.Sort _ tparams _ _) => R.ctors.flatMap fun
+          | .Constructor _ s1 fs => if s1 != s then [] else
+            (param_types (Inox.Simplified.substParams (tparams.zip tps) fs)).flatMap (typeDatas 100)
+        | _ => []
+      | _ => []
+    let all := more.foldl (fun acc T => if acc.any (tyEq 100 T) then acc else acc ++ [T]) Ts
+    if all.length == Ts.length then Ts else fieldDatas R n all
+
+/-- The instances of the invariants and of the equalities of the datatypes in `Ts` and in their fields. -/
+def invInsts (R : InputRead) (Ts : List Ty) : List (Id × List Ty) :=
+  (fieldDatas R 10 (Ts.flatMap (typeDatas 100))).flatMap fun
+    | .ADTType s Us => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ _ inv eq) => (inv.toList ++ eq.toList).map (·, Us)
+      | _ => []
+    | _ => []
+
+/-- The link where the functions that the input has at type arguments that differ only in their refinements, as the
+invariants of datatypes at `Int` and at a refinement of it, are of none of these instances, if the function of the
+query is their lowering whatever the type arguments are (`funCheck`): the solver has the same sorts for such
+type arguments, and one function for these instances. -/
+def Link.untwin (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+  let own := L.θs.filter fun (h, _) => (L.fi.lookup h).isNone && !(R.unintTys.any (·.1 == h))
+  if own.isEmpty || !hasRich R then L else
+  let cs := R.query.flatMap (callInsts [] 10000)
+  let is := usedInsts R 20 (cs ++ invInsts R (R.vars.map (·.2) ++ cs.flatMap (·.2)))
+  let twin := own.filter fun (h, θ) => is.any fun (f, θ') => f == h &&
+    !Inox.Lowered.tysEqB θ' θ && Inox.Lowered.tysEqB (erase_all θ') (erase_all θ)
+  if twin.isEmpty then L else
+  let without (hs : List (Id × List Ty)) : Link :=
+    { L with θs := L.θs.filter fun (h, _) => !hs.any (·.1 == h) }
+  let L' := without twin
+  let S := L'.sig R
+  let E := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L')
+  without <| twin.filter fun (h, _) => match S.funs h none with
+    | some (g, ks, k) => funCheck S R E h none g ks k
+    | none => false
+
 /-- The link of `Link.chooseWith`, with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
@@ -9986,8 +10041,8 @@ it, and so are the results that are codes as the other function values of their 
 with them links. -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (rich : Bool) (own : List (Id × Id) := []) (bare : Bool := false) : Link :=
-  let L := ((((((Link.chooseWith certificate checked R r true rich own bare).withQuantTys R r).withPathTys checked R
-    r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
+  let L := (((((((Link.chooseWith certificate checked R r true rich own bare).untwin R r).withQuantTys R r).withPathTys
+    checked R r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
@@ -9995,8 +10050,8 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
   let X := if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
     if C.ψr.length != L.ψr.length && !linkCheck R r L && linkCheck R r C then C else
     if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-      ((((((Link.chooseWith certificate checked R r false rich own bare).withQuantTys R r).withPathTys checked R
-        r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
+      (((((((Link.chooseWith certificate checked R r false rich own bare).untwin R r).withQuantTys R r).withPathTys
+        checked R r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
     else L
   let W := X.withLemmas R r
   let W := if !W.lem.isEmpty && linkCheck R r W then W else X
