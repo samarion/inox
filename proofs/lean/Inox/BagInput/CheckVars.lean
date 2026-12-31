@@ -7,6 +7,7 @@ public import Inox.BagInput.VarSolution
 public import Inox.BagInput.ArgSorts
 public import Inox.Joined.ProgramLams
 public import Inox.BagInput.DropOnlyOf
+public import Inox.BagInput.VarKeepsOf
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -276,6 +277,15 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
     fun _ => instsHold_of_rel (interped_in hud hid hEn),
     fun _ => instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF)⟩
 
+/-- The types of functions of `exactFns` are as `exactFnsCheck` says where `checkVars` accepts the coverage. -/
+theorem exactFnsCheck_of_checkVars {es : List LamEntry} {G0 : List Inst} {LC : LamsCert}
+    (h : checkVars L C es G0 LC R0 Re = true) (hx : exactFns C ≠ []) : exactFnsCheck C = true := by
+  simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
+  have hxl := h
+  repeat (obtain ⟨-, h⟩ := h; have hxl := h)
+  simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
+  exact hxl.1.1
+
 /-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
 encoded input has none** under the oracles that admit every function or, where quantifiers range over functions or
 functions take functions (`exactFns`), under those that admit the lambdas `es` of the encoded input, and in
@@ -296,7 +306,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (hkS : InKeeps (varOracle O C R0 Re LC.entries) C R0 Re plainS)
     [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
     (hin : exactFns C ≠ [] → O.AdmitsTyped R0.program (LC.certs.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
-    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
+    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
+      (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams Re.program es) → ResAdm O1 Re.program → O1.Respects → O1.ExtCoherent →
       KeepsAdmitted O1 Re.program →
       InputRead.InterpsTyped O1 (refinedIn C R0 Re) → ∀ vs, ¬ InputSolution O1 Re vs) :
@@ -343,8 +354,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (fun _ _ _ => rfl) hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hR hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL har
       (fitBase_cmp hfa.2) hgt
-  have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
-    varOracle_typingWF hO hTA hR hne hng hx (hTW Q)
+  have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).NoOpaque Q := fun hx Q =>
+    (varOracle_typingWF hO hTA hR hne hng hx (hTW Q)).noOpaque
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
   have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco fun _ _ _ _ hp => (not_pastInst hud hp).elim
   have hG : exactFns C ≠ [] → exactFnsCheck C = true := fun hx => by
@@ -362,7 +373,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR hTW hok hng h hi' hc hU hne htot
     hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx (plainCheck_sort hpl) hk hkS hY hW hs'
-  exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
+  exact hno _ h1 (encOracle_answered hO hTA hR hne)
+    (fun Q hT => varOracle_typing hO hTA hR hne hng hG hT hTW Q) hW1
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
       (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx))
     (varOracle_resAdm hO hTA hR hTW hok hng h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel

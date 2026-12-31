@@ -9,7 +9,7 @@ public import Inox.Joined.LamBeta
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
 public import Inox.Joined.EqCov
-public import Inox.Joined.ClassTypes
+public import Inox.Joined.ClassTold
 public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
 public import Inox.Joined.DfltFns
@@ -3873,6 +3873,27 @@ theorem instAt_ok {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
   rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
   exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
 
+/-- The instances of sorts whose values are of one class where they are lowered to equal values, with fields whose
+values are the same where they are lowered to one value (`ckT`). -/
+def Link.classSortsT (L : Link) (R : InputRead) : List Id :=
+  filterFix (fun S i => ckTSort R.program (L.foE R) (L.fnAt R) (L.instAt R (L.classSorts R)) (L.instAt R S)
+    (toldB R.program) (L.ctorKinds R) i (L.srt i) (erase_all (L.instTargs R i))) ((L.instIds R).length + 1)
+      (L.instIds R)
+
+/-- `Link.classOk`, also of datatypes and tuples that hold values of types whose values are the same where they are
+lowered to one value (`toldB`), such as the bags of an encoded input. -/
+def Link.classOkT (L : Link) (R : InputRead) (k : LK) (U : Ty) : Bool :=
+  ckT R.ctors R.sorts (L.foE R) (L.fnAt R) (L.instAt R (L.classSorts R)) (L.instAt R (L.classSortsT R))
+    (toldB R.program) k U
+
+theorem instAtT_ok {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
+    (h : L.instAt R (L.classSortsT R) i s tps = true) :
+    ckTSort R.program (L.foE R) (L.fnAt R) (L.instAt R (L.classSorts R)) (L.instAt R (L.classSortsT R))
+      (toldB R.program) (L.ctorKinds R) i s tps = true := by
+  simp only [Link.instAt, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+  rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
+  exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
+
 /-- `argL` of the plain sorts. -/
 def Link.argP (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo T
@@ -3896,7 +3917,7 @@ mutual
 kind (`argK`) carries the typing of its values: a type of `argL`, a type of function values that
 `Link.cg` gives a graph, a sort of `cloSorts` at the type arguments of its instance, a datatype of `kf`
 at its type arguments, one of `Link.toldArg`, and tuples of such types, sets of them, and maps of primitive keys to them, where the kinds of their elements give
-their classes (`classOk`). -/
+their classes (`classOk`, and `classOkT` at the datatypes). -/
 def Link.argN (L : Link) (R : InputRead) : Ty → Bool
   | .FunctionType As B => (fnTyGraph (L.cg R) (.FunctionType As B)).isSome
   | .PiType ps B => (fnTyGraph (L.cg R) (.PiType ps B)).isSome
@@ -3909,7 +3930,7 @@ def Link.argN (L : Link) (R : InputRead) : Ty → Bool
         L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B) || L.argT R A B
   | .ADTType s Us => L.argP R (.ADTType s Us) ||
       (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) || L.toldArg R s Us
+        L.classOkT R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) || L.toldArg R s Us
   | T => L.argP R T
 /-- `argN` of each type. -/
 def Link.argNs (L : Link) (R : InputRead) : List Ty → Bool
@@ -3942,7 +3963,7 @@ def Link.argR (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argG (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
     (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
     (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-      L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
+      L.classOkT R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
         L.toldArg R s Us) (L.argT R) T
 
 mutual
@@ -3964,7 +3985,7 @@ theorem argRs_eq (L : Link) (R : InputRead) : ∀ Ts : List Ty,
     argGs (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
       (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
       (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
+        L.classOkT R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
           L.toldArg R s Us) (L.argT R) Ts = L.argNs R Ts
   | [] => by simp only [argGs, Link.argNs]
   | T :: Ts => by
@@ -4056,7 +4077,7 @@ decides at their lowerings: those that Inox types at the erased type, that a dis
 codes of, and whose contracts, at any depth, say the same of all values of one class (`ctOk`). -/
 def Link.decFn (L : Link) (R : InputRead) (T : Ty) : Bool :=
   L.fnPar R T && L.argTyped R (erase T) && (fnTyGraph (L.cg R) T).isSome && L.fnKindOk R T (L.parKind R T) &&
-    ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T
+    ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T
 
 mutual
 /-- The type `T` is one of maps of keys that are or hold sets or maps, or of sets, tuples and maps of
@@ -4094,7 +4115,7 @@ kind of those of this type, and none of whose function values are of a type that
 over (`noDflt`). -/
 def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !L.decTy R T && !isFnTy T && !R.total && (fnTyGraph (L.cg R) T).isNone &&
-    deepOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T &&
+    deepOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.exact) (!R.extEq) T &&
     HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
     noDflt R.ctors R.sorts L.jfTy (erase T) &&
     LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T) &&

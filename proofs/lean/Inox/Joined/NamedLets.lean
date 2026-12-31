@@ -570,7 +570,7 @@ variable {O : Oracle}
 
 /-- The values of an expression of `letLeaf` are of its type. -/
 theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (htot : R.total = true) {vs : List Value}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program) (htot : R.total = true) {vs : List Value}
     (h : InputSolution O R vs) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {m : Int}
     {E : List Binding} (e : Expr) (T : Ty) (v : Value) (hd : letLeaf R e T = true)
     (hv : feval noGraph O R.program m (.Env [] bs) e = .Ok v) : O.has_type R.program (.Env [] E) v T = true := by
@@ -589,7 +589,7 @@ theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     simp only [Bool.and_eq_true, Option.any_eq_true] at hd
     obtain ⟨⟨⟨⟨T, hT, hTT⟩, hc⟩, hvs⟩, -⟩ := hd
     obtain rfl := ebeq_sound hTT
-    obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) e
+    obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW.toTypingWF) e
     obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hvs
     obtain ⟨w, m', hm', hw⟩ := hasTyE_sound (A := .none O) (evalOk_of_sound hO) ⟨_, gtOk_of_instances_ok hgt, hA⟩ _ tyAgree_nil
       (.inl fun _ _ _ => trivial) _ _ _ e bs hT ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self
@@ -783,7 +783,7 @@ theorem inputSolution_nameLetsBy (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.
       fnTypedBy_ok hO hRsp hTW hf hE (fun htot E e T v => hL R rfl htot hI vs h bs hbs m E e T v) hv ht E)
       (sideVal_ok hO hRsp hTW h hbs)
     have : KeepsAdmitted O (R.nameLet d).program := hK
-    have : InterpsOk O (R.nameLet d) := ⟨hI.typed, hI.fit⟩
+    have : InterpsOk O (R.nameLet d) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
     obtain ⟨vs', cs', h4, h5, h6, h7⟩ := inputSolution_nameLetsBy hO hEC hRsp ds (R := R.nameLet d) hTW hL h1 hd.2 h2
     refine ⟨vs', cs ++ cs', h4, h5, by rw [← List.append_assoc]; exact h6, fun d' hd' cs2 => ?_⟩
     rcases List.mem_cons.mp hd' with rfl | hd'
@@ -825,7 +825,7 @@ theorem bodyInst_val (hO : O.Sound) {R : InputRead} {tparams xs : List Id} {tps 
 
 /-- The values of an expression of `letTyped` are of its type. -/
 theorem letTyped_sound (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {P : Program} [hK : KeepsAdmitted O P]
-    (hTW : O.TypingWF P) : ∀ (n : Nat) (fs : List Id), TypesOf O P (letTyped n fs)
+    (hTW : O.TypingFull P) : ∀ (n : Nat) (fs : List Id), TypesOf O P (letTyped n fs)
   | 0, fs => fun R hP htot hI vs h bs hbs m E e T v hd hv => by
     subst hP
     exact letLeaf_sound hO hRsp hTW htot h hbs e T v hd hv
@@ -1006,7 +1006,7 @@ theorem typedAt_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [I
 
 /-- An expression of `valuedAt` has a value of the type in the solutions of the input. -/
 theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program) {vs : List Value}
     (h : InputSolution O R vs) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {t : Expr} {T : Ty}
     (ht : valuedAt R t T = true) :
     (∀ z, occurs_free z t = true → z ∈ R.vars.map Prod.fst) ∧
@@ -1064,7 +1064,7 @@ theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R 
       (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
       (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
       (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
-      (stepEv_refines hO hEC hRsp R hTW (stepGt_sub hO hTW)) R.ctx R.varFacts _ e
+      (stepEv_refines hO hEC hRsp R hTW InterpsOk.noOpaque (stepGt_sub hO hTW)) R.ctx R.varFacts _ e
   obtain ⟨k, hk⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) h1
   rw [exprBeq_eq _ _ hst] at hk
@@ -1084,7 +1084,7 @@ theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R 
 /-- Every solution of `R` extends to one of the input where a variable names a let of `nameLetCheck`: the
 variable has the value that the let binds to it. -/
 theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
+    [KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingFull R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
     (hd : nameLetCheck R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     ∃ v cs, InputSolution O (R.nameLet d) (vs ++ [v]) ∧
       bind_all ((R.nameLet d).vars.map Prod.fst) (vs ++ [v]) = .Ok (bs ++ cs) ∧
@@ -1167,7 +1167,7 @@ theorem nameLets_len : ∀ (ds : List NamedLet) (R : InputRead),
 with variables in the place of the lets of `nameLetsCheck` has none whose variables of `fnLets` have the values of
 their expressions, as those of `ls` do. The function values of the first `n`
 variables of `R` are of `CallsTyped`. -/
-theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat}
+theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingFull P) {n : Nat}
     {Qv : List Interpretation → Prop} :
     ∀ (ds : List NamedLet) {R : InputRead} {ls : List (Id × Expr)}, nameLetsCheck R ds = true → n ≤ R.vars.length →
       (∀ (is : List Interpretation), InterpsOk O { R.nameLets ds with interps := is } →
@@ -1196,7 +1196,7 @@ theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
     refine no_solution_nameLets hO hEC hRsp hTW ds (R := R.nameLet d) (ls := ls ++ fnLets [d]) hd.2
       (by rw [hvars, List.length_append]; omega) (fun is hit hKA hq vs hc hl => h is hit hKA hq vs hc fun bs hb cs p hp =>
         hl bs hb cs p (by rwa [List.append_assoc, ← fnLets_cons]))
-      is ⟨hit.typed, hit.fit⟩ hKA hq _ ?_ (fun bs2 hbs2 cs2 p hp => ?_) hv
+      is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams⟩ hKA hq _ ?_ (fun bs2 hbs2 cs2 p hp => ?_) hv
     swap
     · rw [show bs2 = bs ++ cs from (Result.Ok.inj (hbs'.symm.trans hbs2)).symm]
       rcases List.mem_append.mp hp with hp | hp

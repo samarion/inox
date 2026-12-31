@@ -684,7 +684,9 @@ the encodings of the interpretations of the uninterpreted functions of `R0` (`In
 whose results hold no functions under total functions (`foResultsCheck`), and without variables of
 `InputRead.selfs` or with quotients whose laws hold (`selfsB`), where no interpretation is guarded
 (`Inox.BagInput.guardsUnused`) or the checks of the guarded interpretations hold (`Inox.BagInput.queryGuardOk` and
-the classes of the types that the guards read). -/
+the classes of the types that the guards read). Where functions take functions or quantifiers range over them
+(`Inox.BagInput.exactFns`), the oracle of `Re` may have closures that it doesn't admit, and the reading says so
+(`Inox.BagInput.refinedIn`, `InputRead.exact`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -841,7 +843,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
       match Inox.BagInput.varsOf certificate R0 Re with
       | some (L, C) =>
-        if Inox.BagInput.admCheck L C R0 Re && encodedQuotsOk L Re &&
+        if Inox.BagInput.admCheck L C R0 Re && (Inox.BagInput.exactFns C).isEmpty && encodedQuotsOk L Re &&
             Inox.BagInput.encNoCloCheck C R0 Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) &&
             (Inox.BagInput.guardsUnused C R0 Re ||

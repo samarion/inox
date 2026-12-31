@@ -144,41 +144,42 @@ def rawResCheck (As : List Ty) (U : Ty) : Bool :=
     (As.all isErased && rawFn cs ss (erase U) || rawTy cs ss (erase U))
 
 mutual
-/-- The check of `CtOk`, with functions that are `total` or partial. -/
-def ctCheck (total er opn both same : Bool) (Γ : List (Id × Ty)) : Ty → Bool
-  | .RefinementType x B p => ctCheck total er opn both same Γ B &&
+/-- The check of `CtOk`, with functions that are `total` or partial, where the oracle
+has no opaque closures if `nf`. -/
+def ctCheck (total nf er opn both same : Bool) (Γ : List (Id × Ty)) : Ty → Bool
+  | .RefinementType x B p => ctCheck total nf er opn both same Γ B &&
     predCheck cs ss GT ((x, B) :: Γ) p && (both || foTy ss (foSorts cs ss) (erase B) && foKeys cs ss (erase B))
-  | .TupleType Ts => ctChecks total er opn both same Γ Ts
+  | .TupleType Ts => ctChecks total nf er opn both same Γ Ts
   | .FunctionType As U => er && freeFnTy total (.FunctionType As U) ||
     (tcvTys ss (tcvSorts cs ss) (erase_all As) &&
       (same || opn && envChecks cs ss GT Γ As) && (total || opn) &&
-      (er || rawResCheck cs ss As U) && (er && domChecks total As || total) &&
-      ctCheck total (er && domChecks total As) opn total same Γ U)
+      (er || nf && rawResCheck cs ss As U) && (er && domChecks total As || total) &&
+      ctCheck total nf (er && domChecks total As) opn total same Γ U)
   | .PiType ps U => er && freeFnTy total (.PiType ps U) ||
     (tcvTys ss (tcvSorts cs ss) (erase_params ps) &&
       (same || opn && envCheckP cs ss GT Γ ps) && (total || opn) &&
-      (er || rawResCheck cs ss (param_types ps) U) && (er && domCheckP total ps || total) &&
-      ctCheck total (er && domCheckP total ps) opn total same
+      (er || nf && rawResCheck cs ss (param_types ps) U) && (er && domCheckP total ps || total) &&
+      ctCheck total nf (er && domCheckP total ps) opn total same
         ((param_ids ps).zip (param_types ps) ++ Γ) U)
-  | .SigmaType ps U => ctCheckP total er opn both same Γ ps &&
-    ctCheck total er opn both (same && ps.isEmpty) (sctx Γ ps) U
+  | .SigmaType ps U => ctCheckP total nf er opn both same Γ ps &&
+    ctCheck total nf er opn both (same && ps.isEmpty) (sctx Γ ps) U
   | T => isErased T && (er || argTyOk0 cs ss T)
 /-- `ctCheck` of each type. -/
-def ctChecks (total er opn both same : Bool) (Γ : List (Id × Ty)) : List Ty → Bool
+def ctChecks (total nf er opn both same : Bool) (Γ : List (Id × Ty)) : List Ty → Bool
   | [] => true
-  | T :: Ts => ctCheck total er opn both same Γ T && ctChecks total er opn both same Γ Ts
+  | T :: Ts => ctCheck total nf er opn both same Γ T && ctChecks total nf er opn both same Γ Ts
 /-- `ctCheck` of the components of a dependent tuple but the last. -/
-def ctCheckP (total er opn both same : Bool) (Γ : List (Id × Ty)) : List Param → Bool
+def ctCheckP (total nf er opn both same : Bool) (Γ : List (Id × Ty)) : List Param → Bool
   | [] => true
-  | .Param x T :: ps => ctCheck total er opn both same Γ T &&
-    (both || foTy ss (foSorts cs ss) (erase T) && foKeys cs ss (erase T)) && ctCheckP total er opn both false ((x, T) :: Γ) ps
+  | .Param x T :: ps => ctCheck total nf er opn both same Γ T &&
+    (both || foTy ss (foSorts cs ss) (erase T) && foKeys cs ss (erase T)) && ctCheckP total nf er opn both false ((x, T) :: Γ) ps
 end
 
 /-- **The check of the contracts inside a type**: its predicates type check, and the parameters of
 its function types are of types whose values their typings tell. With `opn`, the program doesn't
 compare functions, so that values of one class are of one class with the answers of `openAns`
 too. -/
-def ctOk (total opn : Bool) (T : Ty) : Bool := ctCheck cs ss GT total true opn true true [] T
+def ctOk (total nf opn : Bool) (T : Ty) : Bool := ctCheck cs ss GT total nf true opn true true [] T
 end
 
 mutual

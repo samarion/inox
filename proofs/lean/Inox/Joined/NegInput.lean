@@ -276,7 +276,7 @@ theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) : ∀ {n :
       have : KeepsAdmitted O R'.program := hP ▸ hK
       have : InterpsOk O R' := by
         obtain ⟨qs, vars, rfl⟩ := openFirst_shape hR'
-        exact ⟨hI.typed, hI.fit⟩
+        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
       obtain ⟨hP', ys, hy, hm⟩ := inputSolution_openAll hO (n := n) (hP ▸ hTW) (hP ▸ hR) hx
       refine ⟨hP'.trans hP, xs ++ ys, by rwa [← List.append_assoc], fun x h => ?_⟩
       exact (List.mem_append.mp h).elim (hn x) (hm x)
@@ -317,7 +317,8 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
       exact h) (hA hHQ).quots.choose_spec.2) hsol
   have : KeepsAdmitted O ({ R with query := R.final, simps := [] } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.final, simps := [] } :=
-    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
+    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
+      InterpsOk.lams (R := R)⟩
   obtain ⟨hP, xs, hx, hn⟩ := inputSolution_openAll hO (n := 100)
     (R := { R with query := R.final, simps := [] }) hTW hR ⟨hsol.1, bs, hbs, hfin⟩
   refine ⟨hP, _, hx, fun v hv f hf hF => ?_⟩
@@ -403,34 +404,34 @@ theorem negCheck_kinds (R : InputRead) (sigs : List (Id × List LK × LK)) (rd :
   simp only [negated_kinds, compOk_kinds]
   rfl
 
-theorem negated_refined (R : InputRead) (l : List Id) :
-    ({ R with refined := l } : InputRead).negated = { R.negated with refined := l } :=
-  openAll_comm (f := fun R => { R with refined := l }) (fun _ => rfl) (fun _ _ => rfl)
+theorem negated_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ({ R with refined := l, admLams := a } : InputRead).negated = { R.negated with refined := l, admLams := a } :=
+  openAll_comm (f := fun R => { R with refined := l, admLams := a }) (fun _ => rfl) (fun _ _ => rfl)
     (fun _ _ _ _ => rfl) 100 { R with query := R.final, simps := [] }
 
 omit [ByResults] in
 mutual
-theorem compOk_refined (R : InputRead) (l : List Id) :
-    ∀ T : Ty, InputRead.compOk { R with refined := l } T = R.compOk T
-  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_refined R l T]
-  | .SigmaType ps U => by simp only [InputRead.compOk, compsOk_refined R l ps, compOk_refined R l U]
-  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_refined R l Ts]
+theorem compOk_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ∀ T : Ty, InputRead.compOk { R with refined := l, admLams := a } T = R.compOk T
+  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_refined R l a T]
+  | .SigmaType ps U => by simp only [InputRead.compOk, compsOk_refined R l a ps, compOk_refined R l a U]
+  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_refined R l a Ts]
   | .FunctionType _ _ | .PiType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
   | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _
   | .BagType _ | .MapType _ _ | .ADTType _ _ | .PropType => by simp only [InputRead.compOk]; rfl
-theorem compsOk_refined (R : InputRead) (l : List Id) :
-    ∀ ps : List Param, InputRead.compsOk { R with refined := l } ps = R.compsOk ps
+theorem compsOk_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ∀ ps : List Param, InputRead.compsOk { R with refined := l, admLams := a } ps = R.compsOk ps
   | [] => rfl
   | .Param _ T :: ps => by
-    simp only [InputRead.compsOk, compOk_refined R l T, compsOk_refined R l ps]
-theorem compOkAll_refined (R : InputRead) (l : List Id) :
-    ∀ Ts : List Ty, InputRead.compOkAll { R with refined := l } Ts = R.compOkAll Ts
+    simp only [InputRead.compsOk, compOk_refined R l a T, compsOk_refined R l a ps]
+theorem compOkAll_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ∀ Ts : List Ty, InputRead.compOkAll { R with refined := l, admLams := a } Ts = R.compOkAll Ts
   | [] => rfl
-  | T :: Ts => by simp only [InputRead.compOkAll, compOk_refined R l T, compOkAll_refined R l Ts]
+  | T :: Ts => by simp only [InputRead.compOkAll, compOk_refined R l a T, compOkAll_refined R l a Ts]
 end
 
-theorem negCheck_refined (R : InputRead) (l : List Id) :
-    negCheck { R with refined := l } = negCheck R := by
+theorem negCheck_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    negCheck { R with refined := l, admLams := a } = negCheck R := by
   unfold negCheck InputRead.funTysOk
   simp only [negated_refined, compOk_refined]
   rfl
