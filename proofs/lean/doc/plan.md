@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 18:53 (Zurich).
+Last update: December 31, 2026, 18:55 (Zurich).
 
 ## The goal
 
@@ -174,6 +174,10 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 18:55.** The pull request is open on the fork, with the thirteenth batch. `fourteenth-batch` holds, not compiled yet as a whole: clauses of templates
+  (`template-clauses`), function values of total functions and with recursion through datatypes (`function-value-witnesses-tenth`), floating-point numbers as finite
+  keys, constants of the steps of the rule reader, and exact admission of encoded functions. Lambdas next to quotients under total functions (`captured-tenth`)
+  join it once they are merged with `loose-quotient-fnvars`. It is built once more is ready, best together with the change of the semantics (step 6).
 - **December 31, 18:53.** The thirteenth batch passes the full build; no certificate of the two sets is lost. It covers calls of functions that assume
   quantifiers from inside other functions and lambdas, characters as keys of maps, and, for the converse, that the `Enables` steps mean what the check asks
   where the steps are in order. It is what the next pull request holds. Equality by syntax (`intensional`) stays outside the semantics.
