@@ -264,10 +264,11 @@ def bareNames (R : InputRead) (L : Link) : List Id :=
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
 that the link lowers from the input, and its class functions and dispatchers of total functions where it has quotients. Those of
 the equations that are `answered` aren't marked where it has none. The bodies of the functions read the calls of its predicates as
-propositions. -/
-def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
+propositions. Where `bare` holds, the equations of `bareNames` have bodies without the checks of their
+results (`Equation.bare`). -/
+def markSafe (R : InputRead) (r : TermSteps) (L : Link) (bare : Bool := true) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
-  let bs := bareNames R L
+  let bs := if bare then bareNames R L else []
   let equations := r.equations.map fun e =>
     { e with safe := L.quots.isSome || !e.answered, props, bare := !e.refs.isEmpty && bs.contains (sigOf e).name }
   let fs := (freeSigs r).map (·.name)
@@ -422,10 +423,12 @@ stuck marked (`markSafe`), the typing symbols of the link as guards of the insta
 and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. The failures that nothing defines have the definitions of `failDefs`, and those of
-the copies of lambdas those of `copyDefs`. -/
+the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
+first, and then lose them, so that they may be marked as never getting stuck. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let r := copyDefs { r with fresh := r.fresh ++ failDefs r }
-  let rm := markSafe R r L
+  ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
+  let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   let rs := (startChoices r).map fun starts => { rk with starts }
@@ -437,13 +440,14 @@ theorem copyDefs_same (r : TermSteps) :
 /-- The choices only change the steps, the facts and what the rules read. -/
 theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
     r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := by
-  have key : ∀ r0 : TermSteps, (markSafe R r0 L).assums = r0.assums ∧
-      (markSafe R r0 L).trusted = r0.trusted := fun r0 => by
+  have key : ∀ (b : Bool) (r0 : TermSteps), (markSafe R r0 L b).assums = r0.assums ∧
+      (markSafe R r0 L b).trusted = r0.trusted := fun b r0 => by
     simp only [markSafe, markRound_fields, and_self]
-  have hr := key (copyDefs { r with fresh := r.fresh ++ failDefs r })
+  obtain ⟨b, -, h⟩ := List.mem_flatMap.mp h
+  have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
-  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key r).1, (key r).2]
+  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
@@ -774,7 +778,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
       fun r L => match L.withQuots R r with
-  | some (L, es) => match L.quots with
+  | some (L, es) => (L.quotRefs R r).findSome? fun L => match L.quots with
     | some Q => let r := r.answering Q.ans
       -- the link of the steps with their functions that never get stuck marked, first, to give up early
       if !quotLinked R (markSafe R r L) L Q es then none else

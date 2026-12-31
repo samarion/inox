@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.FirstOrder
+public import Inox.Joined.LamSim
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -38,7 +39,6 @@ structure ApplyLams (S : LSig) : Prop where
   gfuns : ∀ f, S.gfuns f = none
   valKinds : ∀ t, S.valKinds t = []
   apptyp : ∀ g t, S.apptyp g t = false
-  urefs : S.urefs = []
   fps : ∀ g, S.fps g = none
   nf : ∀ f, S.nf f = none
   tysI : ∀ t, S.tysI t = none
@@ -95,11 +95,36 @@ theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : boundTys S.ten
     exact List.map_id'' (fun t => tyAt_free (freeTs_ids S.abs) t) _
   exact ⟨hm, hcl⟩
 
-/-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
-theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
-  ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
-    fun f θ _ _ _ _ _ _ _ => ⟨fun _ h => (by rw [hS.utyp] at h; cases h),
-      fun _ h => by rw [hS.restyp] at h; cases h⟩⟩
+/-- The refinements of the results of uninterpreted functions that the signature assumes (`LSig.urefs`) hold on
+the graph `Gs` that the input is read with, whatever the typing symbols of the query, which guard none of
+them. -/
+def UrefsOk (S : LSig) (Cd : Vals) (Gs : Graph) (O : Oracle) (Ps : Program) : Prop :=
+  ∀ f θ xs r pred, S.uref f θ = some (xs, r, pred) → ∀ c g ks k, S.UnintAt f θ c g → S.apps g = some (ks, k) →
+    S.uguard f θ = none ∧ S.rtyp f θ = none ∧ ∀ fuel vs v, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEvalAt Gs O Ps fuel f θ vs = .Ok v → ∃ bs, bind_all xs vs = .Ok bs ∧
+        Inox.Lowered.RefHolds Gs O Ps (.Env [] (.Binding r v :: bs)) pred
+
+/-- Where the signature refines no results of uninterpreted functions, there is nothing to say of them. -/
+theorem urefsOk_nil (h : S.urefs = []) : UrefsOk S Cd Gs O Ps :=
+  fun f _ _ _ _ h' => by simp [LSig.uref, h] at h'
+
+/-- The refinements of the results of uninterpreted functions that the signature assumes hold (`UrefsOk`), and
+their predicates are lowered soundly, without assuming any. -/
+def RefsLow (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : Oracle) (Ps P : Program) : Prop :=
+  UrefsOk S Cd Gs O Ps ∧ (S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
+
+/-- A signature of `ApplyLams` guards nothing by typing symbols. -/
+theorem ApplyLams.typsOk (hS : ApplyLams S) : TypsOkT Gs G O Ps C Cd S CT :=
+  fun f θ _ _ _ _ _ _ _ => ⟨fun _ h => (by rw [hS.utyp] at h; cases h),
+    fun _ h => by rw [hS.restyp] at h; cases h⟩
+
+theorem RefsLow.refsOk (h : RefsLow CT S C Cd Gs G O Ps P) (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
+  ⟨fun f θ xs r pred hr c g ks k hu hg => by
+    obtain ⟨h1, h2, h3⟩ := h.1 f θ xs r pred hr c g ks k hu hg
+    refine ⟨fun ts h => (by rw [h1] at h; cases h), fun fuel vs v hH hv => ?_⟩
+    obtain ⟨bs, hb, hp⟩ := h3 fuel vs v hH hv
+    exact ⟨bs, hb, fun _ => hp, fun t h => (by rw [h2] at h; cases h), fun ts h => (by rw [h1] at h; cases h)⟩,
+    hS.typsOk⟩
 
 /-- Each uninterpreted function that calls are lowered to applications for (`LSig.UnintAt`), where its
 calls have values or the input has partial functions, has a function value that is applied as it is, and
@@ -157,6 +182,54 @@ theorem UnintLow.partialOk (hU : UnintLow CT S C Cd Gs G O Ps) (hS : ApplyLams S
       exact ⟨gc, _, h4, h5, fun _ h => (by rw [hS.utyp] at h; cases h), fun fuel vs hs ks k vs' hk hH hv =>
         hAp.stuck g ks k hk w h1 j B h2 h3 vs vs' hH hv fuel (h6 _ _ hs)⟩,
     fun f _ _ _ h => by rw [hS.gfuns] at h; cases h⟩
+
+/-- **The predicates of the refinements of the results of uninterpreted functions are lowered soundly**, where the
+functions that they call are lowered without assuming any refinement (`LSig.base`), whether the graph of the query
+answers their calls or not. -/
+theorem baseSound_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] (hO : O.Sound)
+    (hTW : O.TypingWF Ps) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hUn : UnintLow CT S C Cd Gs G O Ps) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S.base)
+    (hC : Ctors Ps P S) (hr : ∀ f o x, S.rfuns f o = some x → S.funs f o = some x)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+    (hSrc : Source Gs G O Ps P S C Cd CT)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams) :
+    BaseSound Gs G O Ps P C Cd S CT := by
+  have hCb : Ctors Ps P S.base :=
+    { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invHead := hC.invHead, invFn := hC.invFn,
+      noEq := hC.noEq, wrapInf := hC.wrapInf,
+      elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
+      quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
+      tctor := hC.tctor, shapes := hC.shapes }
+  have hRb : RefsOk Gs G O Ps C Cd S.base CT :=
+    ⟨fun f θ xs r pred h => by simp [LSig.uref, LSig.base] at h, hS.typsOk (G := G) (C := C) (Cd := Cd) (CT := CT)⟩
+  have hMb : Inox.Lowered.MapsOk G O P S.base :=
+    ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
+      fun g o h => by simp [LSig.base] at h⟩
+  have hGb : ∀ f o g ks k, S.base.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k :=
+    fun f o g ks k h hn => hG f o g ks k (hr f o _ h) hn
+  have hGF : ∀ f x, S.base.gfuns f = some x → False := fun f _ h => by
+    rw [show S.base.gfuns f = S.gfuns f from rfl, hS.gfuns] at h; cases h
+  have hV : ValuesOk CT S.base C Cd Gs G O Ps :=
+    ⟨hLam, fun t k h => (by rw [show S.base.valKinds t = S.valKinds t from rfl, hS.valKinds] at h; cases h),
+      fun g t h => (by rw [show S.base.apptyp g t = S.apptyp g t from rfl, hS.apptyp] at h; cases h),
+      fun t h => (by rw [show S.base.typs t = S.typs t from rfl, hS.typs] at h; cases h), hS.pred⟩
+  have hSb := hSrc.base hr
+  refine ⟨fun n Γ e e' k h B env env' hE fuel v hv => ?_,
+    fun n Γ e e' hp h B env env' hE fuel r hr => ?_⟩
+  swap
+  · have hl := (lowers_sound S.base n).1 _ _ _ _ h
+    rw [show LK.any = propK e by simp [propK, hp]] at hl
+    exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb hGb hSb hAp.ok (hUn.uns hS) hUn.unsT
+      (fun f _ _ _ h => (hGF f _ h).elim) hV hInl hRb hMb (fun h => absurd rfl h) (hUn.partialOk (P := P) hS hAp)
+      (by rw [LSig.at_self S.base rfl]; exact hl) hE (tyOk_nil _ _) hr
+  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb hGb hSb
+    hAp.ok (hUn.uns hS) hUn.unsT (fun f _ _ _ h => (hGF f _ h).elim) hV hInl hRb hMb (fun h => absurd rfl h) (hUn.partialOk (P := P) hS hAp) fuel.toNat
+    ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) v hv
+  exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
 /-- The values of the input that `up` gives of values of the query, for quantifiers over the sorts of `M`
 (`UpOk`): a value of the query of a datatype that `M` matches with a sort of the input is lowered from
@@ -266,6 +339,7 @@ answers with the lowerings of their closures (`hLam`), and lowers constant maps 
 that the graph answers with these maps (`hK`). -/
 theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
+    (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -297,11 +371,11 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       fun g t h => (by rw [hS.apptyp] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     hInl
-    hS.refsOk
+    (hRf.refsOk hS)
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
-    (fun h => absurd hS.urefs h)
-    (hUn.partialOk hS hAp)
+    hRf.2
+    (hUn.partialOk (P := P) hS hAp)
     (hS.tyOk0 hO) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
       fun f _ h => (by rw [hS.nf] at h; cases h), hUn.sem hAp⟩

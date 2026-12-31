@@ -13,6 +13,7 @@ public import Inox.Joined.QuotPred
 public import Inox.Joined.InvsRead
 public import Inox.Joined.QuotLams
 public import Inox.Joined.QuotUnints
+public import Inox.Joined.QuotUrefs
 public import Inox.Joined.Answered
 public import Inox.Joined.UnintInstances
 public import Inox.Joined.QuotConsts
@@ -241,6 +242,18 @@ def Link.clsDisp (R : InputRead) (L : Link) (g : Id) : Bool :=
     | .data s => L.clsSorts R s
     | _ => false
   | none => false
+
+/-- The dispatchers of the uninterpreted functions whose results have refinements that the lowering assumes
+(`Link.ur`) are none of classes. -/
+def urefsDispCheck (R : InputRead) (L : Link) : Bool :=
+  L.ur.all fun (n, _) => L.υ.all fun (f, _) => L.fn f != L.fn n ||
+    (L.ψ.lookup f).all fun g => !L.clsDisp R g && !L.deadDisp R g
+
+theorem urefsDispCheck_spec {R : InputRead} {L : Link} (h : urefsDispCheck R L = true) {n : Id} {q : List Id × Id × Expr}
+    (hm : (n, q) ∈ L.ur) {f c g : Id} (hf : (f, c) ∈ L.υ) (he : L.fn f = L.fn n) (hg : L.ψ.lookup f = some g) :
+    L.clsDisp R g = false ∧ L.deadDisp R g = false := by
+  have := List.all_eq_true.mp (List.all_eq_true.mp h _ hm) _ hf
+  simpa [he, hg] using this
 
 /-- The erased types of the function values of the dispatchers of the link. -/
 abbrev Link.fnTys (R : InputRead) (L : Link) : Id → Ty := fun g => erase (L.dTy R g)
@@ -1407,6 +1420,16 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       erase (interpTy R (L.fn f) (L.unintTargs f)) = erase (L.dTy R g) →
       (∀ E, O.has_type R.program (.Env [] E) w (erase (L.dTy R g)) = true) → CodeTy O R L g w →
       FnVal E O R L F g w ∧ F w ∧ F (interpClo i))
+    (hurc : urefsDispCheck R L = true)
+    (hur : ∀ m xs y pred, (m, xs, y, pred) ∈ L.ur → ∀ n c g ts u, (n, c) ∈ L.υ → L.ψ.lookup n = some g →
+      L.fn m = L.fn n → L.unintTargs m = L.unintTargs n →
+      erase (interpTy R (L.fn n) (L.unintTargs n)) = erase (L.dTy R g) →
+      (∀ i, lookup_interpretation R.interps (L.fn n) (L.unintTargs n) = .Ok i → F (interpClo i)) →
+      erase (L.dTy R g) = .FunctionType ts u →
+      L.clsDisp R g = false → L.deadDisp R g = false → ∀ us, TCVL O R.program ts us → us.length = ts.length →
+      (∀ p ∈ us.zip ts, ArgTyped O R.program p.2 p.1) → ∀ k v,
+        unintEvalAt (linkSrc E O R F) O R.program k (L.fn n) (L.unintTargs n) us = .Ok v →
+          ∃ bs, bind_all xs us = .Ok bs ∧ Inox.Lowered.RefHolds (linkSrc E O R F) O R.program (.Env [] (.Binding y v :: bs)) pred)
     (hfl : ForLams O R L (quotVals E O R L es F) (FnVal E O R L F))
     (hqc : ClassHyps O R.program (linkProgram R r L) (quotVals E O R L es F) (L.sig R).cmap
         (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) es.contains
@@ -2347,11 +2370,33 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · exact absurd he (hs.1.1.2 q hq)
       · exact absurd he (hs.1.2 q hq)
   have : PerLink O R L := Link.perLink_firstOrder off hful hFO
+  -- the refinements of the results of uninterpreted functions hold on the graph of the input
+  have hUr : UrefsOk (L.sig R) Cd Gs O R.program := by
+    intro f θ xs y pred hr c g ks k hu hg
+    obtain ⟨m, hm, hfm, hθm⟩ := uref_ur hr
+    obtain ⟨n, hn, rfl, rfl, hc, hgψ⟩ := unintAt_key hu
+    have hmυ := Inox.Lowered.mem_of_lookup hc
+    obtain ⟨hcg, hdd⟩ := urefsDispCheck_spec hurc hm hmυ hfm.symm hgψ
+    refine ⟨by simp only [Link.sig, hn, Option.bind_some, uguardOf_nil (firstOrder_tys hchk)],
+      by simp only [Link.sig, hn, Option.bind_some, rtypSym_nil (firstOrder_tys hchk)], fun fuel us v hus hv => ?_⟩
+    obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
+    obtain ⟨hl, hz, -⟩ := goodArgs hO hTW hQt hKt (fun _ => .rfl) (fun _ => .rfl) hS hEcs
+      (fun s hs => hcmp s (hBt s hs)) hBK (hAK hg hdd hcg) hus
+    have hself := selfTs_args off hO hTW hN (hAK hg hdd hcg) hl hz
+    rw [hts hdd] at h5
+    have hI : ∀ i, lookup_interpretation R.interps (L.fn n) (L.unintTargs n) = .Ok i →
+        erase (interpTy R (L.fn n) (L.unintTargs n)) = erase (L.dTy R g) ∧ F (interpClo i) := fun i hi => by
+      obtain ⟨T, ps, _, _, b, rfl, -, hdT, hE, hcd⟩ :=
+        interp_codeTy hO hTW InterpsOk.typed hUck hψck hmυ hgψ hi (hloU _ hmυ).1
+      exact ⟨hdT, (hfu _ _ _ _ hmυ hgψ hi _ (fun m vs => fapply_interpClo m T _ _ _ _ _ _ vs) hdT hE hcd).2.2⟩
+    obtain ⟨i, hi⟩ := unintEvalAt_class_ok hv
+    exact hur m xs y pred hm n c g _ _ hmυ hgψ hfm hθm (hI i hi).1 (fun i hi => (hI i hi).2) h5 hcg hdd us hself.1 hl hz
+      fuel v hv
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hRsp hTW.toAnswered hchk (quotF_of hRQ q2) (by simp [Link.sig, hQL])
       (srcGraph_call_none E O R F)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc (by rw [hQL]; rfl) hCc hqc hclo hfl hGl)
-      (unintLow_of hO hTW InterpsOk.typed hUck hψck hCc hloU hfu hGu)
+      (unintLow_of hO hTW InterpsOk.typed hUck hψck hCc hloU hfu hGu) hUr
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
         (fun g hg _ _ v hn => typingSyms_true hsrc0 hg (hGt g hg) hn v) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧

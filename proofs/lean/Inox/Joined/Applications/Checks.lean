@@ -849,9 +849,39 @@ theorem unint_xTy {R : InputRead} {r : TermSteps} {L : Link} (hυ : unintsCheck 
   · obtain ⟨-, hnv, hnf⟩ := htpθ θ' hθs
     simp [Link.xTy, hnv, hnf, Link.unintAtTy, hθs, hfd, Link.unintTargs]
 
+/-- A link without typing symbols guards no refinement of a result by typing symbols. -/
+theorem uguardOf_nil {R : InputRead} {L : Link} (h : L.tys = []) (f : Id) : L.uguardOf R f = none := by
+  have hs : ∀ {Ts : List Ty}, Ts.all (L.freePar R) = false → L.paramSyms R Ts = none := by
+    intro Ts
+    induction Ts with
+    | nil => intro h; cases h
+    | cons T Ts ih =>
+      intro hT
+      simp only [Link.paramSyms, symsBy]
+      cases hf : L.freePar R T with
+      | true =>
+        rw [List.all_cons, hf, Bool.true_and] at hT
+        have := ih hT
+        simp only [Link.paramSyms] at this
+        rw [this]
+        split
+        · next h => cases h
+        · rfl
+      | false =>
+        have : L.paramSym R T = none := by
+          simp only [Link.paramSym, hf, h, List.findSome?_nil, Option.map_none, Bool.false_eq_true, ite_false, ite_self]
+        rw [this]
+  unfold Link.uguardOf
+  split
+  · split
+    · rfl
+    · next hn =>
+      exact hs (by simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hn; exact hn.2)
+  · rfl
+
 /-- What `guardSortsOk` checks of the parameters of an uninterpreted function of refined results. -/
 theorem guardSortsOk_spec {R : InputRead} {r : TermSteps} {L : Link} (h : unintsCheck R r L = true)
-    (ht : R.total = false) {f : Id} {ps : List Param} {U : Ty}
+    (ht : R.total = false) (hty : L.tys ≠ []) {f : Id} {ps : List Param} {U : Ty}
     {x : List Id × Id × Expr} (hf : (f, x) ∈ L.ur)
     (hfd : L.unintTyOf R f = some (.PiType ps U)) :
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
@@ -864,7 +894,8 @@ theorem guardSortsOk_spec {R : InputRead} {r : TermSteps} {L : Link} (h : unints
   have hg := h.1.2
   unfold guardSortsOk at hg
   simp only [ht, Bool.false_or, Bool.and_eq_true] at hg
-  have h2 := List.all_eq_true.mp hg.1.2 _ hf
+  have h2 := List.all_eq_true.mp ((Bool.or_eq_true_iff.mp hg.1.2).resolve_left
+    fun h => hty (List.isEmpty_iff.mp h)) _ hf
   simp only [hfd, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
   exact ⟨hg.1.1, fun T hT => (h2 T hT).symm⟩
 

@@ -400,7 +400,7 @@ variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.
   {C : Inox.Lowered.Codes} {Cd : Vals} {CT : DCodes}
 
 /-- `LinkLowers.expr`, in environments that bind no type parameters. -/
-theorem _root_.Inox.Joined.LinkLowers.expr0 [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C Cd CT)
+theorem _root_.Inox.Joined.LinkLowers.expr0 [ByResults] [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C Cd CT)
     (hO : O.Sound) (hTW : O.TypingWF Ps) (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT)
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers S Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hT : env_types env = []) {n : Int} {v : Value}
@@ -417,10 +417,10 @@ theorem _root_.Inox.Joined.LinkLowers.expr0 [G.Reads] [S.Selects Gs] (H : LinkLo
       fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun g t h => (by rw [hS.apptyp] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     H.inl
-    hS.refsOk
+    ((H.refs hO hTW hsrc hAp).refsOk hS)
     ⟨H.merges, H.constOk,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
-    (fun h => absurd hS.urefs h)
+    (H.refs hO hTW hsrc hAp).2
     (H.unint.partialOk hS hAp)
     (hS.tyOk0 hO) n.toNat h B env env' hE hT n (Int.self_le_toNat n) v hv
   exact ⟨h0, v', max n B', h1, fun m hm => h2 m hm⟩

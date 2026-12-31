@@ -90,12 +90,12 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   have ⟨h, h'⟩ := h hq
   have h := h.mono (C' := LamCheck.Holds none { R with sigs := sigs, reading := reading })
     fun _ _ _ _ _ _ => LamCheck.holds_none
-  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs⟩, fun hn => ?_⟩
+  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩, fun hn => ?_⟩
   have h := h' ((@negCheck_kinds ⟨false, [], []⟩ R sigs reading).symm.trans hn) |>.mono
     (C' := LamCheck.Holds none ({ @InputRead.negated ⟨false, [], []⟩ R with sigs := sigs, reading := reading } : InputRead))
     fun _ _ _ _ _ _ => LamCheck.holds_none
   rw [@negated_kinds ⟨false, [], []⟩]
-  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs⟩
+  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩
 
 /-- The congruence of the values doesn't depend on the functions that the input says have refined results. -/
 theorem congruentValues_refined {O : Oracle} {R : InputRead} {l : List Id} {vs : List Value}
@@ -113,11 +113,11 @@ theorem quotientsAssumed_refined {O : Oracle} {R : InputRead} {l : List Id} {K :
   intro hq
   have ⟨h, h'⟩ := h hq
   have h := h.mono fun _ _ _ _ _ (hc : LamCheck.Holds K { R with refined := l } _ _ _ _ _) k hk => hK k hk R l ▸ hc k hk
-  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs⟩, fun hn => ?_⟩
+  refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩, fun hn => ?_⟩
   have h := h' ((@negCheck_refined ⟨false, [], []⟩ R l).symm.trans hn) |>.mono fun _ _ _ _ _
     (hc : LamCheck.Holds K { @InputRead.negated ⟨false, [], []⟩ R with refined := l } _ _ _ _ _) k hk =>
       hK k hk (@InputRead.negated ⟨false, [], []⟩ R) l ▸ hc k hk
   rw [@negated_refined ⟨false, [], []⟩]
-  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs⟩
+  exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩
 
 end Inox.Joined

@@ -63,6 +63,7 @@ src/it/resources/regression/smtlib3/simplifications/folded-identities-of-bit-vec
 src/it/resources/regression/smtlib3/sets-bags-maps/set-of-datatypes-in-a-datatype-of-an-unfolding.smt3
 src/it/resources/regression/smtlib3/quotients/classes-of-sets.smt3
 src/it/resources/regression/smtlib3/quotients/result-types-of-predicates.smt3
+src/it/resources/regression/smtlib3/quotients/result-types-of-uninterpreted-functions.smt3
 src/it/resources/regression/smtlib3/quotients/sets-as-lists-insertion.smt3
 src/it/resources/regression/smtlib3/quotients/sets-as-lists-membership.smt3
 src/it/resources/regression/smtlib3/quotients/unordered-pairs-in-datatypes.smt3

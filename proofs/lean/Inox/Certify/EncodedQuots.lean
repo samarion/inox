@@ -129,9 +129,10 @@ def encodedLawsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
     R.props.isEmpty
 
 /-- The check of an encoded input whose quotients meet what the solver assumes (`quotients_of_encoded`): its laws hold
-(`encodedLawsB`), and the invariants of its sorts read no representation. -/
+(`encodedLawsB`), and the invariants of its sorts and the refinements of the results of its uninterpreted functions
+read no representation. -/
 def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
-  encodedLawsB L R && Inox.Joined.invsHeldB R.funs R.ctors R.sorts
+  encodedLawsB L R && (Inox.Joined.invsHeldB R.funs R.ctors R.sorts && Inox.Joined.refsHeldB R)
 
 /-! ## What the checks give -/
 
@@ -909,7 +910,9 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
       exact lamReads_of_checked hO (hT _) H.sorts H.laws rfl C hch (fun _ h => h.2.2.1) (hC hk) hv hl hus hf
     builts := hB
     unints := fun f θ ts u i => hU f θ ts u i
-    invs := Inox.Joined.invsRead_of_held (Bool.and_eq_true_iff.mp h).2 }
+    invs := Inox.Joined.invsRead_of_held (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).1
+    refs := Inox.Joined.refsRead_of_held (R := { R with interps := is })
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2).2 }
 
 end
 

@@ -61,7 +61,8 @@ On the interpretations and the values:
   quotients' values, and that no function or constraint tells the members of a class apart, nor the
   body of a quantifier that a constraint negates (`InputRead.negated`), nor the invariant of a sort that
   reads representations, by functions on the quotients that a value holds (`InvsRead`,
-  [`InvsRead.lean`](../Inox/Joined/InvsRead.lean)). Stainless
+  [`InvsRead.lean`](../Inox/Joined/InvsRead.lean)), nor the refinement of the result of an uninterpreted
+  function that does (`RefsRead`, [`QuotUrefs.lean`](../Inox/Joined/QuotUrefs.lean)). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 

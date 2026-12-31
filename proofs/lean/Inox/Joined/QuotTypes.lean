@@ -524,7 +524,8 @@ theorem InputRead.uintSig_interps (R : InputRead) (is : List Interpretation) :
 instances `es`: these are of sorts whose values are compared, and the types of the variables have
 datatypes that the link lowers, and the sets of values of quotients that the lambdas capture as `capsClsB`
 says. The quotients among these, and the instances of `typedInsts`, are of `quotInsts`, which are flat. The
-variables of functions have dispatchers with arguments of flat types. -/
+variables of functions have dispatchers with arguments of flat types. The refinements of
+the results of uninterpreted functions are ones that the solver may assume (`urefsQuotCheck`). -/
 def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   let P := R.program
   let W := quotInsts R L
@@ -543,7 +544,7 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   dispatchTys R L W && ((!L.ψ.isEmpty || !R.takesFns) &&
     (L.υ.all (fun (f, _) => (R.uintSig (L.fn f) (L.unintTargs f)).isSome &&
       !R.loose (interpTy R (L.fn f) (L.unintTargs f)) && (R.total || (L.θs.lookup f).isNone)) &&
-      capsClsB R L es))
+      (capsClsB R L es && (urefsQuotCheck R L && urefsDispCheck R L))))
 
 /-- The solver answers the applications of the function value `v` by their results, where the input `R`
 has variables of functions or `v` is a closure of a lambda that the query may name by a code, as are the
@@ -723,6 +724,10 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
   apart, as the constraints can't: they hold of the same values where the chosen members of the classes are read.
   This says nothing of the invariants that read no representation (`heldSet`). -/
   invs : InvsRead (linkSrc (cmpSorts R.program) O R (R.Answers O)) O R.program
+  /-- Neither can the predicates of the refinements of the results of uninterpreted functions that call functions on
+  quotients: they hold of the results of the calls where the chosen members of the classes are read, as in the
+  program. This says nothing of those that read no representation (`refHeldB`). -/
+  refs : RefsRead (linkSrc (cmpSorts R.program) O R (R.Answers O)) O R
 
 theorem hasQuotients_of_check {R : InputRead} {L : Link} {es : List Id}
     (h : quotTypesCheck R L es = true) : HasQuotients R.program := by
@@ -830,7 +835,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         (queryOf r.tuples (appIds r) r.query) vs' := by
   have hHQ := hasQuotients_of_check hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, t9, tU, tC⟩ := hty
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, t9, tU, tC, tR, tRd⟩ := hty
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
   obtain ⟨t10, t8⟩ := t8
   have hLams := (hA hHQ).lams
@@ -839,6 +844,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   have hUn := (hA hHQ).unints
   have hdec := (hA hHQ).decided
   have hRI := (hA hHQ).invs
+  have hRR := (hA hHQ).refs
   obtain ⟨ch, hch, hA⟩ := (hA hHQ).quots
   have hRd := linkCh_reads (F := R.Answers O) hch hA.reads
   have hlc : lamsClosed R r L = true := by
@@ -1046,7 +1052,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     hFc0 hFn0 hRI
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
     (constructsTyped_flat (B := fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f)
-      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
+      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ tRd ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
     (fun H => refsHold_of_reps hO hTW (by rw [linkCodes_of_eq hHQ]; exact hRT) hSol H) hUp
   · intro g ks k hg hdd hcg i hi hdt
     have hx := Link.apps_disp hFO hg
@@ -1255,6 +1261,22 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [Ty.FunctionType.injEq] at he'
     obtain ⟨rfl, rfl⟩ := he'
     exact ⟨hcT w hw, hft⟩
+  · -- the refinements of the results of the uninterpreted functions
+    intro m xs y pred hm n c g ts u hυ hg hfm hθ hdT hF he hcg hdd us hus hl hz k v hv
+    refine uref_holds hO hRsp hTW InterpsOk.typed hheld hHG hRR tR hm hfm hθ (fun {ps U} hT => ?_) hF hv
+    rw [interpTy_at hT, he, erase] at hdT
+    simp only [Ty.FunctionType.injEq, erase_params_eq_all] at hdT
+    obtain ⟨rfl, -⟩ := hdT
+    refine ⟨argOfs_of_tcvl hus, fun hpar => ?_⟩
+    have hpe : erase_all (param_types ps) = param_types ps := erase_all_of_each fun T hT => (hpar T hT).1
+    rw [hpe] at hl hz he
+    refine forall₂_of_zip hl fun p hp => ?_
+    have h8 := t8 _ (Link.mem_disps (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg))))
+    simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
+    have hp2 := (List.of_mem_zip (a := p.1) hp).2
+    have h := h8.1 _ hp2
+    simp only [(hpar _ hp2).2, hcg, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
+    exact argTyped_det hO hTW hD hDi h.1 (hz p hp)
   · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
     -- or function values of the input
     intro c ps0 b0 g hl ps b hcodes tys ⟨ps1, b1, hn, hi⟩ vs hprim hcd
