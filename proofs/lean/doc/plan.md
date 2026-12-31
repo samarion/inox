@@ -98,10 +98,11 @@ For each kind of rule there are theorems that the checker accepts its clauses un
 facts each meet these. That Inox meets the premises is not proved for any kind. What is missing, in the order in which
 the parts depend on each other:
 
-1. **The order of the symbols** (`InOrder`): each symbol comes after those that the other arguments of its step mention. It
-   may break where the blocker of an `Enables` rule depends on its own target, and where the new operands of an open conjunction
-   depend on it. `RuleChecker` now checks it in the tests, for the rules that introduce symbols by themselves, and it holds on all
-   the suites. It is not proved, and the steps of counterexamples and of local definitions are not checked.
+1. **The order of the symbols** (`InOrder`): each symbol comes after those that the other arguments of its step mention. Inox breaks
+   it where a function has to differ from a lambda that calling it makes, and the theorems need less: `LoopsCut` ([`Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
+   leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
+   `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
+   It is not proved of Inox, nor that the blockers that are left once the loops are cut still reach the calls (`EnablesMeant`).
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these

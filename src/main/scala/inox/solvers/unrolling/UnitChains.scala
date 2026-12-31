@@ -221,16 +221,21 @@ object ChainCheck {
     }
 
   private var orderChecks = 0
+  private var orderSteps = 0L
+  private var orderCycles = 0
   private var orderFailures = 0
   private val orderSamples = mutable.ArrayBuffer.empty[String]
 
-  def recordOrder(cycles: Int, sample: => Option[String]): Unit = if (report.isDefined) synchronized {
-    orderChecks += 1
-    if (cycles > 0) {
-      orderFailures += 1
-      if (orderSamples.size < 20) orderSamples ++= sample.map(_.take(600))
+  /** Records a check of the order of `steps` steps, with `cycles` cycles, of which `left` remain
+    * without what the blockers of calls mention. */
+  def recordOrder(steps: Int, cycles: Int, left: Int, sample: => Option[String]): Unit =
+    if (report.isDefined) synchronized {
+      orderChecks += 1
+      orderSteps += steps
+      if (cycles > 0) orderCycles += 1
+      if (left > 0) orderFailures += 1
+      if (left > 0 || cycles > 0 && orderSamples.size < 20) orderSamples ++= sample.map(s => (if (left > 0) "LEFT " else "") + s.take(1500))
     }
-  }
 
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
@@ -246,7 +251,7 @@ object ChainCheck {
         out.println(s"REFUTATION $label chained=${yes.size} none=${no.size}")
         for ((_, _, s) <- no.take(30)) out.println(s"  NONE $label $s")
       }
-      out.println(s"ORDER checks=$orderChecks withCycles=$orderFailures")
+      out.println(s"ORDER checks=$orderChecks steps=$orderSteps withCycles=$orderCycles withoutOrder=$orderFailures")
       for (s <- orderSamples) out.println(s"  CYCLE $s")
     } finally out.close()
   }
