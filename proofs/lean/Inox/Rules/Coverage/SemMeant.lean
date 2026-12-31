@@ -70,11 +70,11 @@ theorem semOfBlock_spec {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × Smt
     rw [semOfBlock] at h ⊢
     split at h
     · rename_i he
-      rw [if_pos he]
+      rw [ite_eq_left he]
       have hl := List.filter_eq_self.mp (List.filter_sublist.eq_of_length (eq_of_beq he))
       exact ⟨h, hl q h⟩
     · rename_i he
-      rw [if_neg he]
+      rw [ite_eq_right he]
       have ⟨h1, h2⟩ := semOfBlock_spec n _ q h
       exact ⟨(List.mem_filter.mp h1).1, h2⟩
 
@@ -86,12 +86,9 @@ theorem mem_startsOfBlock {cands : List (SmtTerm × SmtTerm)} {late : Std.HashSe
   cases st with
   | enables c bs =>
     dsimp only at h
-    split at h
-    · rename_i hc
-      cases h
-      simp only [Bool.and_eq_true] at hc
-      exact ⟨hst, hc.2.2⟩
-    · cases h
+    rw [Option.ite_none_right_eq_some, Bool.and_eq_true, Bool.and_eq_true, Option.some.injEq] at h
+    obtain ⟨hc, rfl⟩ := h
+    exact ⟨hst, hc.2.2⟩
   | _ => cases h
 
 /-- The targets of `semTargetsP` are those of `cyc` and targets of the blocks. -/
