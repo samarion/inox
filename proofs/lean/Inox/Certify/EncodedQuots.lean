@@ -250,28 +250,41 @@ theorem builtWith_ofNoFn {E : Value → Value → Prop} {O : Oracle} {P : Progra
   exact ⟨g, tparams, params, ptypes, r, body, hf, hl, fun vs bs ht _ =>
     hw vs bs ht fun v hm _ hf => (noFn_holds hf (hn B hB vs ht v hm)).elim⟩
 
-/-- The arguments of a function without type parameters, of types that hold no function, hold none. -/
+open Inox.Semantics.Intended (resolveA) in
+/-- The arguments of a function, of types that hold no function at the instance of its type parameters,
+hold none. -/
 theorem noFn_args {O : Oracle} {P : Program} (hO : O.Sound) (hT : O.TypingWF P) {W : Id → List Ty → Bool}
-    (hW : DetFields O P W) {f g : Id} {params : List Id} {ptypes : List Ty} {r : Ty} {body : Expr}
-    (hl : lookup_fun (funs P) f = .Ok (.FunDef g [] params ptypes r body))
-    (hd : (erase_all ptypes).all (detB W) = true) {tps : List Ty} {tenv : List TypeBinding} {vs : List Value}
-    (hTA : TypedArgs O P f tps tenv vs) : ∀ v ∈ vs, NoFn v := by
+    (hW : DetFields O P W) {f g : Id} {tparams params : List Id} {ptypes : List Ty} {r : Ty} {body : Expr}
+    (hl : lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body))
+    {tps : List Ty} {tenv : List TypeBinding}
+    (hd : (erase_all (subst_types (zip_params tparams (O.resolve_all tenv tps)) ptypes)).all (detB W) = true)
+    {vs : List Value} (hTA : TypedArgs O P f tps tenv vs) : ∀ v ∈ vs, NoFn v := by
   cases P with
   | Program fs cs ss is eqm ft =>
   obtain ⟨g', tp', ps', pts', r', body', bs', e1, -, e3⟩ := hTA
   simp only [funs] at hl
   rw [hl] at e1
   cases e1
-  have hb : bind_types ([] : List Id) tps tenv = [] := by cases tps <;> rfl
-  rw [hb] at e3
   obtain ⟨h1, h4⟩ := erased_types (H := HasE O _) hT hO rfl
     (fun w _ env T he h => he ▸ hasE_of_type hT hO _ w (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) e3
   simp only [env_types] at h1 h4
-  rw [QEquiv.resolveA_nil] at h1 h4
+  have hs : SameTys O (bind_types tparams (O.resolve_all tenv tps) []) (bind_types tparams tps tenv) :=
+    sameTys_bind hO (by rw [resolveAll_nil hO.toSoundRest])
+  generalize O.resolve_all tenv tps = θ at hs hd ⊢
+  have e : erase_all (resolveA (bind_types tparams tps tenv) ptypes) =
+      erase_all (subst_types (zip_params tparams θ) ptypes) := by
+    have e1 : resolveA (bind_types tparams tps tenv) ptypes =
+        resolveA (bind_types tparams θ []) ptypes := by
+      have := hs.all hO ptypes
+      rw [Inox.Semantics.Intended.soundRest_resolve_all_eq hO.toSoundRest] at this
+      exact this.symm
+    rw [e1, ← QEquiv.erase_subst_resolveA _ hO.toSoundRest, env_subst_closed hO.toSoundRest]
+  rw [e] at h1 h4
   intro v hv
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hv
-  have hi' : i < (erase_all ptypes).length := h1 ▸ hi
-  have hp : (vs[i], (erase_all ptypes)[i]) ∈ vs.zip (erase_all ptypes) :=
+  have hi' : i < (erase_all (subst_types (zip_params tparams θ) ptypes)).length := h1 ▸ hi
+  have hp : (vs[i], (erase_all (subst_types (zip_params tparams θ) ptypes))[i]) ∈
+      vs.zip (erase_all (subst_types (zip_params tparams θ) ptypes)) :=
     List.mem_iff_getElem.2 ⟨i, by simp [hi, hi'], by simp⟩
   exact noFn_hasE (fun s θ c k fs h h' => (hW s θ c k fs h h').2) (h4 _ hp)
     (List.all_eq_true.1 hd _ (List.getElem_mem hi'))
@@ -397,8 +410,10 @@ theorem assumption_builts_of_encoded :
       (fun f => R'.props.contains f = true) ∧
     (HasQuotients R'.program →
       ∀ B, R'.BuiltForm O B →
-      Inox.Joined.bodyVeqB R'.program (encodedDecls L.N L.inv L.eq R) B.fn = true →
-      (R.hasFnVars || Inox.Joined.paramsNoFnB R'.program (encodedDecls L.N L.inv L.eq R) [B.fn]) = true →
+      Inox.Joined.bodyVeqAt R'.program (encodedDecls L.N L.inv L.eq R) B.fn (O.resolve_all B.tenv B.targs) = true →
+      (R.hasFnVars ||
+        Inox.Joined.paramsNoFnAt R'.program (encodedDecls L.N L.inv L.eq R) B.fn (O.resolve_all B.tenv B.targs)) =
+          true →
         BuiltWith (fun v w => Veq O R'.program v w true) O R'.program
           (LinkRep (cmpSorts R'.program) O R'.program) (linkCh (cmpSorts R'.program) O R' (R'.Answers O))
           (fun _ => none) [B] (R'.Answers O)
@@ -498,15 +513,19 @@ theorem assumption_builts_of_encoded :
       (hT2 _ _ _ ((hRe _ _ _).2 hy)) e
   have hch : Choice O R'.program (fieldShapes R'.program) Rep (leastX O R'.program (fieldShapes R'.program) Rep) := by
     rw [leastX_eq_least hO hL]; exact choice_least hO hL
-  have hdata : ∀ B, R'.BuiltForm O B → Inox.Joined.bodyVeqB R'.program dc B.fn = true → ∀ B' ∈ [B],
-      ∃ g params ptypes r body Os S,
-        lookup_fun (funs R'.program) B'.fn = .Ok (.FunDef g [] params ptypes r body) ∧ B'.targs = [] ∧
-          (erase_all (subst_types (zip_params [] []) ptypes)).all (okB dc.E dc.data) = true ∧
+  have hdata : ∀ B, R'.BuiltForm O B →
+      Inox.Joined.bodyVeqAt R'.program dc B.fn (O.resolve_all B.tenv B.targs) = true → ∀ B' ∈ [B],
+      ∃ g tparams params ptypes r body θ Os S,
+        lookup_fun (funs R'.program) B'.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
+          tparams.length = B'.targs.length ∧ O.resolve_all B'.tenv B'.targs = θ ∧
+          (erase_all (subst_types (zip_params tparams θ) ptypes)).all (okB dc.E dc.data) = true ∧
           List.Forall₂ (fun rd o => ∀ T, o = some T →
-            ReadTyped ((dc.congruent O R'.program Rep (R'.Answers O)).rules R'.program O) O R'.program []
-              (params.zip (stA dc.E (erase_all (subst_types (zip_params [] []) ptypes)))) rd T) B'.reads Os ∧
-          J ((dc.congruent O R'.program Rep (R'.Answers O)).rules R'.program O) O R'.program [] (readCtx B'.reads Os
-            (params.zip (stA dc.E (erase_all (subst_types (zip_params [] []) ptypes))))) B'.body (.sh S) :=
+            ReadTyped ((dc.congruent O R'.program Rep (R'.Answers O)).rules R'.program O) O R'.program
+              (bind_types tparams θ [])
+              (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes)))) rd T) B'.reads Os ∧
+          J ((dc.congruent O R'.program Rep (R'.Answers O)).rules R'.program O) O R'.program
+            (bind_types tparams θ []) (readCtx B'.reads Os
+            (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B'.body (.sh S) :=
     fun B hB hbb B' hm => by
       rw [List.mem_singleton.1 hm]
       exact Inox.Joined.bodyData_of_form (dc := dc.congruent O R'.program Rep (R'.Answers O)) hO
@@ -579,11 +598,11 @@ theorem assumption_builts_of_encoded :
       rw [linkCh_least QA'.reads]
       refine builtWith_ofNoFn BV fun B' hm vs hTA => ?_
       rw [List.mem_singleton.1 hm] at hTA
-      obtain ⟨g, params, ptypes, r, body, -, -, hl, -⟩ := hdata B hB hbb B (List.mem_singleton_self _)
+      obtain ⟨g, tparams, params, ptypes, r, body, -, -, -, hl, -⟩ := hdata B hB hbb B (List.mem_singleton_self _)
       rw [Bool.false_or] at hnf
-      have hd := List.all_eq_true.1 hnf B.fn (List.mem_singleton_self _)
-      simp only [hl] at hd
-      exact noFn_args hO (hT R'.program) hW hl hd hTA
+      unfold Inox.Joined.paramsNoFnAt at hnf
+      simp only [hl] at hnf
+      exact noFn_args hO (hT R'.program) hW hl hnf hTA
     refine forall₂_right (p := fun T => Inox.Quotient.detB (dataSort dc.E) (erase T) = true)
       (fun v T hv hd => Inox.Quotient.noFn_typed (hT R'.program) hO.toSoundRest hW hv ?_) ht ?_
     · simpa only [env_types, Inox.QEquiv.resolveT_nil] using hd
@@ -612,8 +631,9 @@ representations are typed as such, at parameters that hold no function where the
 def builtsEncB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
   Inox.Joined.builtsOkB R.program (Inox.Joined.trivSet R.program R.reached) &&
     R.reached.all fun f => (Inox.Joined.trivSet R.program R.reached).contains f ||
-      Inox.Joined.bodyVeqB R.program (encodedDecls L.N L.inv L.eq R) f &&
-        (R.hasFnVars || Inox.Joined.paramsNoFnB R.program (encodedDecls L.N L.inv L.eq R) [f])
+      R.instsReached.all fun q => q.1 != f ||
+        Inox.Joined.bodyVeqAt R.program (encodedDecls L.N L.inv L.eq R) f q.2 &&
+          (R.hasFnVars || Inox.Joined.paramsNoFnAt R.program (encodedDecls L.N L.inv L.eq R) f q.2)
 
 omit hO hT h [ByResults] in
 theorem table_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -633,12 +653,12 @@ theorem table_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 
 omit hO hT h [ByResults] in
 theorem bodyVeqB_interps (R : InputRead) (is : List Interpretation) (dc : Decls) :
-    Inox.Joined.bodyVeqB ({ R with interps := is } : InputRead).program dc =
-      Inox.Joined.bodyVeqB R.program dc := by
-  funext f
+    Inox.Joined.bodyVeqAt ({ R with interps := is } : InputRead).program dc =
+      Inox.Joined.bodyVeqAt R.program dc := by
+  funext f θ
   simp only [InputRead.program]
-  unfold Inox.Joined.bodyVeqB Inox.Joined.noRepFields
-  rw [table_interps (is' := R.interps), Inox.Joined.isRepB_interps (is := is) (is' := R.interps)]
+  unfold Inox.Joined.bodyVeqAt Inox.Joined.noRepFields
+  simp only [table_interps (is' := R.interps), Inox.Joined.isRepB_interps (is := is) (is' := R.interps)]
   rfl
 
 omit [ByResults] in
@@ -659,8 +679,14 @@ theorem builts_of_encB (hb : builtsEncB L R = true) (hQ : HasQuotients ({ R with
   intro B hB
   rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 hall B.fn hB.1 with hm | hm
   · exact Inox.Joined.builts_of_okB hT0 is hO hT B hB (List.contains_iff_mem.1 hm)
-  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hm
-    exact (assumption_builts_of_encoded hO hT h is).2 hQ B hB (by rw [bodyVeqB_interps]; exact h1) h2
+  · have hi : (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached := by
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hi⟩ := hB
+      exact hi
+    have hq := List.all_eq_true.1 hm _ hi
+    simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hq
+    obtain ⟨h1, h2⟩ := hq
+    refine (assumption_builts_of_encoded hO hT h is).2 hQ B hB (by rw [bodyVeqB_interps]; exact h1) ?_
+    exact h2
 
 omit [ByResults] in
 /-- **The quotients of an encoded input meet what the solver assumes of them**, at any interpretations of its

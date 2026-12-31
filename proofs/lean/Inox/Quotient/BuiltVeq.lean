@@ -4,6 +4,7 @@ module
 public import Inox.Quotient.Built
 public import Inox.Quotient.RespRep
 public import Inox.Quotient.Congruent
+public import Inox.Quotient.Same
 import all Inox.Semantics
 
 @[expose] public section
@@ -273,6 +274,67 @@ theorem builtVeq_of_check {O : Oracle} {P0 : Program} {F I : Value → Prop}
   exact rl_near_types hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl hW hQ hR hT
     (env := .Env (bind_types [] [] []) bs) (fun t ht => okB_ok (List.all_eq_true.1 h2 t ht)) ht' hI
 
+/-- `ReadTyped` in type environments that give types the same meaning. -/
+theorem readTyped_sameTys {O : Oracle} (hO : O.Sound) {tys tys' : List TypeBinding} (h : SameTys O tys tys')
+    {Γ : List (Id × ST)} {r : Id × Expr × Id} {T : ST} (hr : ReadTyped (dc.rules P O) O P tys Γ r T) :
+    ReadTyped (dc.rules P O) O P tys' Γ r T := by
+  rcases hr with ⟨s, θ, sel, g, e1, e2, e3, e4⟩ | hn
+  · exact .inl ⟨s, θ, sel, g, e1, j_sameTys hO h e2, e3, e4⟩
+  · exact .inr hn
+
+/-- **`builtVeq_of` for the functions whose bodies pass the check at a shape at an instance `θ` of their
+type parameters**, with the reads typed as `ReadTyped` says, at the type arguments that resolve to `θ`, in a
+program that the check accepts. -/
+theorem builtVeq_of_check_at {O : Oracle} {P0 : Program} {F I : Value → Prop}
+    {Rep : Id → List Ty → Value → Prop} {vars : List (Id × Ty)} {qs : List Expr} {ch : Value → Value}
+    {Bs : List Built} (hc : dc.check P vars qs = true)
+    (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hD : dc.Laws P O Rep) (hF : dc.Fns P O Rep F)
+    (hA : dc.qfn = true → ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O))
+    (hR : ClassDiscipline dc.E (Coded O P Rep) (dc.rules P O) O P Rep (SameTys O) I)
+    (hQ : HasQuotients P) (hch : Choice O P (fieldShapes P) Rep ch)
+    (hb : ∀ B ∈ Bs, ∃ g tparams params ptypes r body θ Os S,
+      lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
+        tparams.length = B.targs.length ∧ O.resolve_all B.tenv B.targs = θ ∧
+        (erase_all (subst_types (zip_params tparams θ) ptypes)).all (okB dc.E dc.data) = true ∧
+        List.Forall₂ (fun rd o => ∀ T, o = some T → ReadTyped (dc.rules P O) O P (bind_types tparams θ [])
+          (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes)))) rd T) B.reads Os ∧
+        J (dc.rules P O) O P (bind_types tparams θ []) (readCtx B.reads Os
+          (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B.body (.sh S)) :
+    BuiltWith (fun v w => Veq O P v w true) O P Rep ch dc.A Bs F I := by
+  have hck := checked_prog_classes hc hO hT hL hS hD hF hA hQ
+  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, c3⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hc
+  refine builtVeq_of hO hL hck hch fun B hm => ?_
+  obtain ⟨g, tparams, params, ptypes, r, body, θ, Os, S, hf, hl, hθ, h2, hRd, hj⟩ := hb B hm
+  have hs : SameTys O (bind_types tparams θ []) (bind_types tparams B.targs B.tenv) :=
+    sameTys_bind hO (by rw [hθ, resolveAll_nil hO.toSoundRest])
+  have e : erase_all (resolveA (bind_types tparams B.targs B.tenv) ptypes) =
+      erase_all (subst_types (zip_params tparams θ) ptypes) := by
+    have e1 : resolveA (bind_types tparams B.targs B.tenv) ptypes = resolveA (bind_types tparams θ []) ptypes := by
+      have := hs.all hO ptypes
+      rw [Inox.Semantics.Intended.soundRest_resolve_all_eq hO.toSoundRest] at this
+      exact this.symm
+    rw [e1, ← QEquiv.erase_subst_resolveA _ hO.toSoundRest, env_subst_closed hO.toSoundRest]
+  refine ⟨g, tparams, params, ptypes, r, body, Os,
+    stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes)), S, hf, hl,
+    hRd.imp fun _ _ h T hT => readTyped_sameTys hO hs (h T hT), j_sameTys hO hs hj, fun vs ht hI => ?_⟩
+  have ht' : ∃ bs, O.have_types P (.Env (bind_types tparams B.targs B.tenv) bs) vs ptypes = true := by
+    cases P with
+    | Program fs cs ss is eqm ft =>
+    obtain ⟨g', tparams', params', ptypes', r', body', bs, e1, -, e2⟩ := ht
+    simp only [funs] at hf
+    rw [hf] at e1; cases e1
+    exact ⟨bs, e2⟩
+  obtain ⟨bs, ht'⟩ := ht'
+  have hW : ∀ c s θ ts, ctorSort P c = some s → (s, θ) ∈ dc.data → fieldTys P c θ = some ts →
+      (dc.rules P O).FT c θ = some (stA dc.E ts) := fun c s θ ts hs hm h => by
+    simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]
+  rw [← e] at h2 ⊢
+  exact rl_near_types hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl hW hQ hR hT
+    (env := .Env (bind_types tparams B.targs B.tenv) bs) (fun t ht => okB_ok (List.all_eq_true.1 h2 t ht)) ht' hI
+
 /-- `builtVeq_of_check` where the congruent function values of `F` are related to themselves, under
 what `assumption_of_check_congruent_at` asks. -/
 theorem builtVeq_of_check_congruent {O : Oracle} {P0 : Program} {F I : Value → Prop}
@@ -289,15 +351,17 @@ theorem builtVeq_of_check_congruent {O : Oracle} {P0 : Program} {F I : Value →
         NearV (Coded O P Rep) ((dc.congruent O P Rep F).rules P O) O P Rep (SameTys O)
           (.fn (stA dc.E ts) (stT dc.E u)) v)
     (hQ : HasQuotients P) (hch : Choice O P (fieldShapes P) Rep ch)
-    (hb : ∀ B ∈ Bs, ∃ g params ptypes r body Os S,
-      lookup_fun (funs P) B.fn = .Ok (.FunDef g [] params ptypes r body) ∧ B.targs = [] ∧
-        (erase_all (subst_types (zip_params [] []) ptypes)).all (okB dc.E dc.data) = true ∧
-        List.Forall₂ (fun rd o => ∀ T, o = some T → ReadTyped ((dc.congruent O P Rep F).rules P O) O P []
-          (params.zip (stA dc.E (erase_all (subst_types (zip_params [] []) ptypes)))) rd T) B.reads Os ∧
-        J ((dc.congruent O P Rep F).rules P O) O P [] (readCtx B.reads Os
-          (params.zip (stA dc.E (erase_all (subst_types (zip_params [] []) ptypes))))) B.body (.sh S)) :
+    (hb : ∀ B ∈ Bs, ∃ g tparams params ptypes r body θ Os S,
+      lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
+        tparams.length = B.targs.length ∧ O.resolve_all B.tenv B.targs = θ ∧
+        (erase_all (subst_types (zip_params tparams θ) ptypes)).all (okB dc.E dc.data) = true ∧
+        List.Forall₂ (fun rd o => ∀ T, o = some T → ReadTyped ((dc.congruent O P Rep F).rules P O) O P
+          (bind_types tparams θ [])
+          (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes)))) rd T) B.reads Os ∧
+        J ((dc.congruent O P Rep F).rules P O) O P (bind_types tparams θ []) (readCtx B.reads Os
+          (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B.body (.sh S)) :
     BuiltWith (fun v w => Veq O P v w true) O P Rep ch dc.A Bs F I := by
-  refine builtVeq_of_check (dc := dc.congruent O P Rep F) (by rw [Decls.check_fn]; exact hc) hO hT hL hS
+  refine builtVeq_of_check_at (dc := dc.congruent O P Rep F) (by rw [Decls.check_fn]; exact hc) hO hT hL hS
     hD (.congruent hF) (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hQ hch hb
   rcases hI hQ T v ts u hT' ha hv with ⟨h1, h2, w, h3, h4, h5, h6⟩ | h
   · exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, _, stA_map h1, stT_cmp h2, h6⟩)⟩
