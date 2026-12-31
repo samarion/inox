@@ -246,8 +246,8 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       exact .inr ⟨on, side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.1 hf hg hyt.1,
         side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.2 hg hf hyt.1⟩
     have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
-    exact .inl ⟨side_total hO hTW ht hR hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
-      side_total hO hTW ht hR hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
+    exact .inl ⟨side_total hO hRsp hTW ht hR hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
+      side_total hO hRsp hTW ht hR hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
 
 /-! ## The definitions of the witnesses, and the theorem through them
 

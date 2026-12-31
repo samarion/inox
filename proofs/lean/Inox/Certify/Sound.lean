@@ -737,12 +737,12 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
             namedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hRes hAL hR
       rcases isSome_orElse h with h | h
       · rcases isSome_orElse h with h | h
-        · exact arms r ⟨rfl, rfl⟩ h
+        · exact arms (usedSteps checked r) (usedSteps_same checked r) h
         · extract_lets r' at h
           split at h
           · simp at h
-          · exact arms _ ⟨(withVars_same _ _).1.trans (withoutRefl_same r).1,
-              (withVars_same _ _).2.trans (withoutRefl_same r).2⟩ h
+          · exact arms _ ⟨(withVars_same _ _).1.trans ((withoutRefl_same (usedSteps checked r)).1.trans (usedSteps_same checked r).1),
+              (withVars_same _ _).2.trans ((withoutRefl_same (usedSteps checked r)).2.trans (usedSteps_same checked r).2)⟩ h
       split at h
       · simp at h
       · next hon =>
@@ -972,7 +972,8 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
           { ({ R with sigs := sigs, reading := rd } : InputRead) with interps := is } :=
         quotientsAssumed_kinds (R := { R with interps := is }) (sigs := sigs) (reading := rd) hA
       have htr : r.trusted = [] := by simpa using htr
-      have := quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is hAL hfit.sigs hfit.declared hfit.pure hA' hit
+      have := quotNegWhy_sound (r := usedSteps _ r) sound hty hO hEC hRsp hTW hLL hAccept
+        (by rw [(usedSteps_same _ r).1]; exact hassums) ((usedSteps_same _ r).2.trans htr) h is hAL hfit.sigs hfit.declared hfit.pure hA' hit
       exact fun vs hC => this vs (congruentValues_kinds hC)
     · simp at h
   · simp at h
