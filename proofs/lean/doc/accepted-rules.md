@@ -12,6 +12,17 @@ arguments, but for `Outside` with bags, which the checker refuses. The theorems 
 fact, under the premises in the last column. That Inox meets these premises where it applies the rule
 is not proved for any kind.
 
+For the kinds without a template whose clause is a fact, `Enables` but for the first rule of each target,
+`Holds`, `Typed`, `Congruence`, `Unreachable` and `Dispatched`, the premises of the last column are cases of
+one premise, `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)): unit propagation over clauses of
+`clausesOfIT`, such as those of the steps of the rules before the fact, makes a term both true and false where
+the premise of the fact is true and its conclusion false. `clausesIT_of_chained` and
+`clausesIT_of_chained_steps` accept every chained fact, of any kind and on terms of any type, and
+`chained_of_stepChain`, `chained_typed_of_stepChain`, `chained_holds_true`, `chained_holds_subsumed_*`,
+`chained_cong_true`, `chained_cong_bool_both`, `chained_unreachable_*` and `chained_dispatched_*` show that
+the premises of the theorems of each kind are chains. `RuleChecker` checks `Chained` over the steps before each
+fact while Inox runs; most facts of these kinds have no such chain (below).
+
 | Kind | Theorem | What it assumes, or what is missing |
 |---|---|---|
 | `Define`, `Hypothesis`, `Root` | `freshB_define`, `freshB_defineGuarded`, `freshB_hypothesis`, `freshB_root`, `freshB_mono`, `stepsFreshB_{singleton,append_left,append_right,snoc,freshB_mem,isFact_false,clauses_bool,wf}`, `stepsFreshB_cons_{define,defineGuarded,hypothesis,root}`, `clausesIT_defineGuarded`, `clausesIT_hypothesis`, `clausesIT_define_imp`, `_imp_symm`, `_under`, `clausesIT_root_imp` ([`Steps.lean`](../Inox/Rules/Coverage/Steps.lean)) | Nothing of the checker: `ruleSteps_read` and `Read.fresh` ([`Introduced.lean`](../Inox/Rules/Coverage/Introduced.lean)) give each rule its step, and these are fresh in the order of `orderSteps`. Of Inox: that no two of these rules introduce the same symbol, which `RuleChecker` checks, that their clauses are Booleans, and that the symbols have an order (`InOrder`, below) |
@@ -30,6 +41,41 @@ is not proved for any kind.
 | `Unfold` of the templates of captures, quotients and values of ground calls | `capture_holds_*`, `capture_decreases_*` (incl. `_setSplit`, `_entailedBy_clausesIT`), `capture_order_eq_cong_coveredITX`, `quotientRead_{eq,free_typing,invariant}_*`, `quotientPair_eq_{self,red,cong,cong_apps_same,setSplit,clash}_coveredITX`, `quotientPair_eq_{clausesIT_*,stepChain_clausesIT}`, `quotientPair_holds_coveredITX`, `quotientPoint_{then,else}_coveredITX`, `quotientHalf_*`, `quotientTie_*`, `quotient_quant_{queryIT,axiomB}_coveredITX`, `BoolEqChain`, `RedEqChain`, `reachesBody_of_eq`, `valueTemplate_{eqInst,eqInst_reaches_eq,eq_*,body_role,failure,failurePath,bool_eval_chain}_*` ([`Templates.lean`](../Inox/Rules/Coverage/Templates.lean)) | Under `Role` / `verifyS` (`eqInstS`) / `clausesIT` premises (`GapUnknown`, `GapSubstStable`, Boolean typing, `Lits`), including congruence/set-split/clash, `StepChain`, free typing conjunctions, mixed per-leaf `valueTemplate_eq_cases`, `reachesBody`, `quotientPoint`/`Half`/`Tie`/`quant`, and `BoolEqChain`/`RedEqChain` multi-step evaluation. Remaining gaps: `CaptureTemplate`'s `Decreases` without `unless` under extensional equality; arbitrary multi-step non-Boolean `evaluator.eval` beyond `eqInstB`/`reachesBody`/`red`/`congB`/`setSplit`/`clash`/`entailedBy` |
 | `Instance` of an axiom | `substIter_{boolean,imp,eq,not,and,or,ite}`, `qNoReal_*`, `exsNoReal_of_non_exists`, `axiomB_of_skolem`, `_red`, `_setSplit`, `_clash`, `_or`, `_query`, `_query_{true,congEq,red,setSplit,clash}`, `_body_defineGuarded`, `_body_defineGuarded_true`, `_body_define`, `_body_define_true`, `_true`, `_congEq`, `coveredITX_axiom`, `groundInstW_of_{groundInst,imp}`, `varInstW_of_{varInst,imp}`, `orFailInstW_of_{orFailInst,imp}`, `orFailInst_of_varInst`, `queryIT_of_instQuery`, `_orFailQuery`, `_orFailInst`, `_orFailInst_imp`, `_assumedQuery`, `_substitutedE`, `_foldedE`, `_substitutedE_orFail`, `_foldedE_orFail`, `_substitutedE_ground`, `_foldedE_ground`, `_plain`, `_plain_imp`, `_ground`, `_ground_imp`, `_var`, `_var_imp`, `instQuery_typed_mono`, `queryIT_typed_mono`, `coveredITX_query_*` ([`Axiom.lean`](../Inox/Rules/Coverage/Axiom.lean)) | That the axiom satisfies the `axiomB` premises (membership in `skolemsJ`, `instanceOf`, binder-free 3-step substitution, and `verify`) or the `queryIT` premises (`qNoReal`/`instanceOfW`, `groundInstW`, `varInstW`, `orFailInstW`, `assumesW`, `qSafeB`). `groundInstW`, `varInstW`, and `orFailQuery` do not require `qNoReal`, so quantifiers over reals and failing call-result instantiations are accepted via those branches when their premises hold; proving Inox satisfies those premises for arbitrary terms remains unproved |
 | `Instance` of a counterexample | `skolemB_forall1`, `_iff`, `freshB_skolem`, `_spec`, `stepsFreshB_cons_skolem`, `mem_clausesOfIT_skolem`, `clausesIT_skolem`, `_of_derives`, `_of_stepChain`, `cxsOk_iff`, `_of_empty`, `_cxCheck`, `_cxVacCheck`, `cxCheck_of_all`, `cxsOk_of_free_all`, `vacSkolemB_of_not_inst`, `_of_ant`, `cxVacCheck_iff`, `_of_all`, `_of_not_inst_all`, `_of_ant_all`, `cxsOk_of_vac_all` ([`Counterexample.lean`](../Inox/Rules/Coverage/Counterexample.lean)) | `withSkolems` places every `Step.skolem` in a fresh order wherever the steps with those of the counterexamples have one (`withSkolems_fresh`, `withSkolems_mem` in [`Introduced.lean`](../Inox/Rules/Coverage/Introduced.lean)). Of Inox: that they have one, that the base clauses mention no constant of a counterexample, and that no two steps introduce the same. What is missing is that every counterexample satisfies `cxCheck` (free variable in `cxVars` + base entailment) or `cxVacCheck` (base entailment of `¬ψ` or `¬A ∨ ¬ψ`) |
+
+## Where Inox has no chain
+
+`RuleChecker` checks `Chained` for each fact of these kinds when Inox applies its rule
+(`checkChained`), over the clauses of the steps of the rules before it: those of `Define`,
+`Hypothesis`, `Root`, `Outside`, `SameLambda` and the first `Enables` rule of each target (unit
+propagation as `Chain` has it, `UnitChains.scala`). It also tries all the clauses that the rules built
+before, templates included, to tell a chain that the steps miss from none. On the unit and integration
+suites (`-Dinox.chains.report=<file>`):
+
+| Kind | Chained by the steps | Only by all clauses | No chain | What the fact rests on |
+|---|---|---|---|---|
+| `Enables`, a later blocker of a target | 6841 | 3215 | 23417 | A new place that reaches the target (another call of the same function, matcher of the same quantifier, read of the same collection). The target stands for the disjunction of its blockers, but the checker makes a step of the first one only (`RuleAcc.steps`), so the others need a chain, which they have only where they come from inside the target |
+| `Typed` | 0 | 0 | 1746 | `tp` is the result of a deferred typing, which Inox leaves open: no rule before mentions it |
+| `Holds` | 2 | 0 | 2 | The literal of an earlier counterexample instance whose quantification subsumes this one: that it holds where the path does is the semantics of the query |
+| `Congruence` | 2124 | 16 | 4706 | The chained ones are of quantifiers that hold, `(= true true)`. The others equate the literals of two counterexample instances with the same body under the equalities of their closures, which takes their definitions and congruence, not unit propagation |
+| `Unreachable` | 4 | 180 | 9546 | The failure of an expression of the query, or of a ground call that doesn't evaluate: that a solution doesn't fail is the semantics of the query, which the theorems take from `X` (`(not ψ) ∈ X`) |
+| `Dispatched` | 0 | 1 | 22204 | `rest` is the fresh rest of the open disjunction of the application, which no rule before mentions |
+
+So the chain exists for few of these facts, and the gaps are in the rules or the checker rather than in
+the proofs:
+
+- `Dispatched` and `Typed` introduce what they speak of (`rest`, `tp`) as `Enables` does its target:
+  the checker would have to read them as steps (`clausesIT_dispatched_step` already assumes a
+  `Step.enables rest [b]`), with `rest` and `tp` fresh and later defined consistently with them.
+- A later blocker of an `Enables` target that doesn't depend on the target should be a blocker of its
+  step, not a fact; only those that come from inside the target (recursion) are chained, and `InOrder`
+  would then have to cover all the blockers.
+- `Unreachable` and `Holds` rest on the query: the premise needs its no-failure clauses and the
+  quantifications that hold on its paths, which no step gives.
+- `Congruence` of two counterexample instances needs congruence over the definitions of the
+  instances, which `Chain` doesn't have (`CongruenceDefs.lean`).
+
+Every kind has facts without a chain, so the check fails no test by default: `-Dinox.chains.fail=<kinds>`
+(or `all`) makes it fail on the facts of those kinds that have none.
 
 `InOrder` is that the symbols of the steps have an order in which each comes after those that the other
 arguments of its step mention, in whatever order Inox applies the rules: `orderSteps_fresh` proves that
