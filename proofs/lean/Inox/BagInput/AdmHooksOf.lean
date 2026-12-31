@@ -103,7 +103,7 @@ theorem admHooksD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCh
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program) {Ls : List LambdaEntry} :
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooksD O C R0 Re Ls (QLD O R0.program Re.program Ls R0.sorts C.names) gt := by
@@ -114,7 +114,7 @@ theorem admHooksD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCh
     hIF (fun x t => fv_erase x t)
     (fun t ht => declared_erase _ _ ht)
     (declCheck_ctors hdc)
-    (instances_declared hUD (declCheck_funs hdc) hgt)
+    (instances_declared_gen hUD (declCheck_funs hdc) hgt)
 
 /-- `coverCheck` checks `dropKeysCheck`. -/
 theorem dropKeysCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
@@ -149,7 +149,7 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d (sigOf C).dropTys Re.program)
     (hKd : (K_of C).drop = (sigOf C).drop)
