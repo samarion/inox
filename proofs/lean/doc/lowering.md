@@ -482,6 +482,12 @@ constructor whose values all do, whatever their fields are (`headInvB`, `Joined/
 `Certify/BuiltNest.lean`). A refinement of the fields of the query may follow from the invariant of a sort whose values
 hold no quotient, as such values are their own representatives (`ownSort`, `Joined/OwnSorts.lean`).
 
+The result of an uninterpreted function may be refined next to quotients, in a query without typing symbols. Its interpretation is of its type, so
+that the predicate holds of the result of each call in the semantics (`uref_holds`, `Joined/QuotUrefs.lean`). A predicate that reads no
+representation then holds of what the call is lowered to as well (`refHolds_graph`), and one that does is assumed not to tell the members
+of a class apart, as the invariants are (`RefsRead`, `InputRead.QuotientsOk.refs`). `Link.quotRefs` (`Joined/QuotChoose.lean`)
+tries the reading of the refinements with these checks.
+
 The certificate may leave out functions of the input that the constraints call, and the equivalence of a quotient
 that only the facts of the steps call: the link adds them to the query without a definition (`Link.withCalls` and
 `withFactEqvs`, `Joined/ExtraCalls.lean`).
