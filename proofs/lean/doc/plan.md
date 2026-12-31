@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 21:38 (Zurich).
+Last update: December 31, 2026, 21:58 (Zurich).
 
 ## The goal
 
@@ -111,7 +111,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
    is a proposition; and functions may assume well-founded propositions about function values (done, `assumptions-about-function-values`).
-7. Take up the certificates that are still refused, and the clean-up.
+   Next: a check that these are well-founded, for programs in which no recursion reaches them (`founded-assumptions.md`).
+7. Under total functions, an uninterpreted function whose refined result applies a function parameter is refused next to bags. The guard of its results then
+   calls a closure that may call the function again, so the proof needs an argument why that ends (`notes/function-parameter-guards.md` on `unint-result-calls`).
+8. Take up the certificates that are still refused, and the clean-up.
 
 ### What the converse still needs
 
@@ -184,6 +187,11 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 21:58.** The targets that mean their calls do so in steps of any order (`semTargetsP_meant`), which replaces a statement that no longer held
+  once facts could add blockers. The input on which two counterexamples seemed to introduce each other has an order after all: `RuleChecker` unfolded the literal of a nested
+  quantifier, and is repaired. `fifteenth-batch` collects what comes next: function values with recursion (`function-value-witnesses-tenth`), the tables of maps with
+  finitely many keys (`finite-key-normal-forms-bridge`), and notes on guards that apply functions. Still to join it: assumptions about function values, lambdas that
+  capture propositions, and invariants that are propositions.
 - **December 31, 21:38.** The full build of `fourteenth-batch` is running, with everything that is ready: the variables that stand for the parameters of a
   quantifier have values of their types whether it holds or not (`instParams`), at the kinds of their datatypes (`wctxD`), so its instances are covered at
   datatypes and maps too; the faster rule check of quotients (`quotient-rule-speed`); and the instance clauses that chain through others (`coveredITX_of_chained`).
