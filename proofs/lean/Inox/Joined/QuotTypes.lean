@@ -618,7 +618,7 @@ def InputRead.reached (R : InputRead) : List Id :=
 /-- `B` is a function that the constraints of `R` reach, with results that are compared, whose body reads
 the representations of some expressions over its parameters, such as parameters, fields of these or
 applications of function parameters, each once, and has no other reads, in these expressions too: `B.body`
-is its body, up to the steps of `SameBody.norm`, with variables for these reads. -/
+is its body, or its body after the steps of `SameBody.norm`, with variables for these reads. -/
 def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) : Prop :=
   B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body1 rs,
     lookup_fun (Inox.Quotient.funs R.program) B.fn = .Ok (.FunDef B.fn tparams params pts ret body) ∧
@@ -628,7 +628,8 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
       Inox.SameBody.sameBody params body body1 = true ∧ readsApart rs = true ∧
       (rs.map (·.1.2.1)).Nodup ∧ (∀ r ∈ rs, ∀ g ∈ callIds r.1.2.1,
         Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
-      ∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g
+      (∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
+      (body1 = body ∨ body1 = Inox.SameBody.norm 1000 params body)
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` primitive
 values, tuples of these, values without function values of compared types (`CapV`), or congruent
