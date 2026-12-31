@@ -451,77 +451,100 @@ end Roles
 /-- The clauses that the generator makes of the connectives, the failures and the local
 definitions of an expression, with the meanings of their symbols in place, under the literals `K`,
 with what their roles read of the literals of their guards. -/
-inductive GenClause (K : List (SmtTerm × Bool)) : SmtTerm → Prop
+inductive GenClause : List (SmtTerm × Bool) → SmtTerm → Prop
   /-- `then-path`, `else-path`, `and path`, `or path`: the definition of a blocker -/
-  | path {g : SmtTerm} : GenClause K (.eq g g)
+  | path {K : List (SmtTerm × Bool)} {g : SmtTerm} : GenClause K (.eq g g)
   /-- `let definition`, and the other guarded definitions -/
-  | define {p e : SmtTerm} : __smtx_typeof p = .Bool → __smtx_typeof (.eq e e) = .Bool →
+  | define {K : List (SmtTerm × Bool)} {p e : SmtTerm} : __smtx_typeof p = .Bool → __smtx_typeof (.eq e e) = .Bool →
       GenClause K (.imp p (.eq e e))
   /-- `if-expr then` -/
-  | ifThen {g c a b e : SmtTerm} : orLeaves g = [g] →
+  | ifThen {K : List (SmtTerm × Bool)} {g c a b e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.eq (.ite c a b) e) = .Bool →
       Guarded K g (fun K' => Inox.known K' c = some true ∧
         GapUnknown K' [.eq (.ite c a b) e, .ite c a b] ∧ red K' a = red K' e) →
       GenClause K (.imp g (.eq (.ite c a b) e))
   /-- `if-expr else` -/
-  | ifElse {g c a b e : SmtTerm} : orLeaves g = [g] →
+  | ifElse {K : List (SmtTerm × Bool)} {g c a b e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.eq (.ite c a b) e) = .Bool →
       Guarded K g (fun K' => Inox.known K' c = some false ∧
         GapUnknown K' [.eq (.ite c a b) e, .ite c a b] ∧ red K' b = red K' e) →
       GenClause K (.imp g (.eq (.ite c a b) e))
   /-- `and last`, `or last` -/
-  | last {g e y : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+  | last {K : List (SmtTerm × Bool)} {g e y : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
       __smtx_typeof (.eq e y) = .Bool →
       Guarded K g (fun K' => GapUnknown K' [.eq e y] ∧ (AndTo K' e y ∨ OrTo K' e y)) →
       GenClause K (.imp g (.eq e y))
   /-- `failure` of a selector, an assumption, a division, an error -/
-  | failure {g c : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+  | failure {K : List (SmtTerm × Bool)} {g c : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
       __smtx_typeof (.eq (.and g (.and (.not c) (.Boolean true))) (.not c)) = .Bool →
       Guarded K g (fun K' => FailOk K' g c) →
       GenClause K (.imp g (.eq (.and g (.and (.not c) (.Boolean true))) (.not c)))
   /-- `holds` of `true`, as `typing holds` of a type without refinement -/
-  | holdsTrue {g : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+  | holdsTrue {K : List (SmtTerm × Bool)} {g : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
       Guarded K g (fun K' => Inox.known K' (.Boolean true) ≠ some false) →
       GenClause K (.imp g (.Boolean true))
   /-- a definition up to the reduction, of which `ifThen`, `ifElse` and `last` are cases with the
   reasons spelled out -/
-  | reduces {g x y : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+  | reduces {K : List (SmtTerm × Bool)} {g x y : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
       __smtx_typeof (.eq x y) = .Bool →
       Guarded K g (fun K' => GapUnknown K' [.eq x y] ∧ red K' x = red K' y) →
       GenClause K (.imp g (.eq x y))
   /-- a short circuit up to the reduction, of which `andShort` and `orShort` are cases -/
-  | short {g n m : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+  | short {K : List (SmtTerm × Bool)} {g n m : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
       __smtx_typeof (.imp (.not n) m) = .Bool → __smtx_typeof (.not n) = .Bool →
       __smtx_typeof m = .Bool → (∀ a q, m ≠ .imp a q) →
       Guarded K g (fun K' => red K' (.not n) = .Boolean false ∨
         red (under K' (.not n)) m = .Boolean true) →
       GenClause K (.imp g (.imp (.not n) m))
   /-- `and short-circuit` -/
-  | andShort {g n e : SmtTerm} : orLeaves g = [g] →
+  | andShort {K : List (SmtTerm × Bool)} {g n e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.imp (.not n) (.not e)) = .Bool →
       __smtx_typeof (.not n) = .Bool → __smtx_typeof (.not e) = .Bool →
       Guarded K g (fun K' => red K' (.not n) = .Boolean false ∨ AndShort (under K' (.not n)) e) →
       GenClause K (.imp g (.imp (.not n) (.not e)))
   /-- `or short-circuit` -/
-  | orShort {g n e : SmtTerm} : orLeaves g = [g] →
+  | orShort {K : List (SmtTerm × Bool)} {g n e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.imp (.not n) e) = .Bool →
       __smtx_typeof (.not n) = .Bool → __smtx_typeof e = .Bool → (∀ a q, e ≠ .imp a q) →
       Guarded K g (fun K' => red K' (.not n) = .Boolean false ∨ OrShort (under K' (.not n)) e) →
       GenClause K (.imp g (.imp (.not n) e))
+  /-- `holds` of a conclusion that reduces to true under the guard: `failure-path`, the `guarded`
+  typings of sets, `typing holds` of a typing that the guard makes true -/
+  | holds {K : List (SmtTerm × Bool)} {g m : SmtTerm} : orLeaves g = [g] →
+      __smtx_typeof g = .Bool → __smtx_typeof m = .Bool → (∀ a q, m ≠ .imp a q) →
+      Guarded K g (fun K' => red K' m = .Boolean true) → GenClause K (.imp g m)
+  /-- a clause under a guard whose conclusion is a clause in turn, under the literals of the
+  guard: the `guarded` typings of constructors, the bodies of quantifiers -/
+  | nested {K : List (SmtTerm × Bool)} {g φ : SmtTerm} : orLeaves g = [g] →
+      __smtx_typeof g = .Bool → __smtx_typeof φ = .Bool →
+      GenClause (under K g) φ → GenClause K (.imp g φ)
+  /-- any clause under a guard that the base literals refute -/
+  | dead {K : List (SmtTerm × Bool)} {g φ : SmtTerm} : orLeaves g = [g] →
+      __smtx_typeof g = .Bool → __smtx_typeof φ = .Bool →
+      red K g = .Boolean false → GenClause K (.imp g φ)
 
 /-- **Every clause of the connectives has its role.** -/
-theorem GenClause.role {K : List (SmtTerm × Bool)} {φ : SmtTerm} : GenClause K φ → Role K φ
-  | .path => role_path _
-  | .define hp he => role_let hp he
-  | .ifThen hl hg he h => role_then hl hg he h
-  | .ifElse hl hg he h => role_else hl hg he h
-  | .last hl hg he h => role_last hl hg he h
-  | .failure hl hg he h => role_failure hl hg he h
-  | .holdsTrue hl hg h => role_holds_true hl hg h
-  | .reduces hl hg he h => role_reduces hl hg he h
-  | .short hl hg hi hn hm hmi h => role_short hl hg hi hn hm hmi h
-  | .andShort hl hg hi hn he h => role_and_short hl hg hi hn he h
-  | .orShort hl hg hi hn he hei h => role_or_short hl hg hi hn he hei h
+theorem GenClause.role : ∀ {K : List (SmtTerm × Bool)} {φ : SmtTerm}, GenClause K φ → Role K φ
+  | _, _, .path => role_path _
+  | _, _, .define hp he => role_let hp he
+  | _, _, .ifThen hl hg he h => role_then hl hg he h
+  | _, _, .ifElse hl hg he h => role_else hl hg he h
+  | _, _, .last hl hg he h => role_last hl hg he h
+  | _, _, .failure hl hg he h => role_failure hl hg he h
+  | _, _, .holdsTrue hl hg h => role_holds_true hl hg h
+  | _, _, .reduces hl hg he h => role_reduces hl hg he h
+  | _, _, .short hl hg hi hn hm hmi h => role_short hl hg hi hn hm hmi h
+  | _, _, .andShort hl hg hi hn he h => role_and_short hl hg hi hn he h
+  | _, _, .orShort hl hg hi hn he hei h => role_or_short hl hg hi hn he hei h
+  | _, _, .holds hl hg hm hmi h => .holds hg hm hmi (Guarded.lits hl h)
+  | K, _, .nested (g := g) hl hg hφ h => .nested hg hφ fun l hl' _ => by
+      rw [hl, List.mem_singleton] at hl'
+      rw [hl']
+      exact h.role
+  | K, _, .dead (g := g) hl hg hφ h => .nested hg hφ fun l hl' hf => by
+      rw [hl, List.mem_singleton] at hl'
+      rw [hl'] at hf
+      exact absurd h hf
 
 /-- **Every clause of the connectives of an instance is covered**: the clause `c` of the instance
 with the definitions `defs`, with no binder before and after the meanings are in place, that is a
