@@ -1292,7 +1292,8 @@ is congruent at every type that it is admitted at: the semantics asks of it that
 of the erased types of its parameters that are the same to the same results (`congruent`), and its
 results on these are of the erased result type (`apply_tcv`). -/
 theorem congruentAt_of_refined (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW : O.TypingWF P)
-    (hRC : RepsClosed O P) {ts : List Ty} {u : Ty}
+    (hC : SortsCmp (cmpSorts P) P) (hRC : RepsClosed O P) (hL : Laws O P (Inox.Joined.LinkRep (cmpSorts P) O P))
+    {ts : List Ty} {u : Ty}
     (hts : ∀ t ∈ erase_all ts, flatTyS (ctors P) (sorts P) (cmpSorts P) true t = true)
     (hF : Inox.Joined.hasTyFieldsB P = true)
     (htv : ∀ t ∈ erase_all ts, Inox.Joined.HasTyOk (Inox.Joined.pSs P) t = true ∧
@@ -1322,21 +1323,21 @@ theorem congruentAt_of_refined (hO : O.Sound) (hR : O.Respects) {P : Program} (h
     next ps b e => cases e; exact ⟨_, _, _, _, rfl⟩
   obtain ⟨pg, -, cg, -⟩ := Inox.Encoded.typed_closure hO hA hf0
   intro vs vs' hl hl' hal n v hap
-  obtain ⟨g1, g2, sm⟩ := alike_args hO O.answer hts (hl.trans (shapeA_length _))
+  obtain ⟨g1, g2, sm⟩ := alike_args hO hL O.answer hts (hl.trans (shapeA_length _))
     (hl'.trans (shapeA_length _)) hal
   have hE' : Inox.Joined.erasedBs (erase_all ts) = true := Inox.Joined.erasedBs_erase_all ts
   have ty1 : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
-      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
+      Inox.Quotient.Good O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
       ∀ p ∈ ws.zip (erase_all ts), O.has_type P (.Env [] []) p.1 p.2 = true := fun h p m => by
     have hm := (List.of_mem_zip m).2
     obtain ⟨E, hD, hfl, -⟩ := flatTy_parts (hts _ hm)
-    exact flatIn_typed hO hTW hRC hD (forall₂_zip h p m) rfl hfl (Inox.Joined.erasedBs_iff.1 hE' _ hm)
+    exact flatIn_typed hO hTW hC hRC hD (forall₂_zip h p m).1 (forall₂_zip h p m).2 rfl hfl (Inox.Joined.erasedBs_iff.1 hE' _ hm)
   have ty : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
-      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
+      Inox.Quotient.Good O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
       O.have_types P (.Env [] []) ws (erase_all ts) = true := fun h =>
     hA.detC _ _ (det_types hTW h.length_eq fun p m => hA.det hO (ty1 h p m))
   have tw : ∀ {ws : List Value}, List.Forall₂ (fun a t =>
-      HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
+      Inox.Quotient.Good O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) ws (erase_all ts) →
       Inox.Joined.TCWL O P (erase_all ts) ws := fun {ws} h =>
     tcwl_of_get _ _ h.length_eq fun i t a e1 e2 => by
       have m : (a, t) ∈ ws.zip (erase_all ts) :=
@@ -1369,7 +1370,7 @@ theorem congruentAt_of_refined (hO : O.Sound) (hR : O.Respects) {P : Program} (h
       (Nat.lt_succ_self _) hflu r1
     obtain ⟨p2, q2⟩ := exact_good (Rep := Inox.Joined.LinkRep (cmpSorts P) O P) hDu _
       (Nat.lt_succ_self _) hflu r2
-    exact ⟨⟨p1, q1⟩, ⟨p2, q2⟩, (flatIn_same hO rfl hDu p1 rfl hflu p2 O.answer).1 h3⟩
+    exact ⟨⟨p1, q1⟩, ⟨p2, q2⟩, (flatIn_same hO hL hDu p1 rfl hflu p2 O.answer).1 h3⟩
 
 end Closures
 
@@ -1505,7 +1506,7 @@ theorem congruent_of_typed (hO : O.Sound) (hR : O.Respects) {P : Program} (hTW :
   · cases self hv
     exact congruentAt_exact hO hTW (T := .FunctionType ts u) rfl trivial hts hu hv
   · cases self hv
-    exact congruentAt_of_refined hO hR hTW hRC hts hF htv hu hcl hv
+    exact congruentAt_of_refined hO hR hTW hC hRC hL hts hF htv hu hcl hv
   · have hE := hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) hv
     rw [show env_types (.Env [] vars) = [] from rfl, Inox.QEquiv.resolveT_nil] at hE
     exact (noFn_not_holds hg (noFn_hasE (W := dataSort (cmpSorts P))
