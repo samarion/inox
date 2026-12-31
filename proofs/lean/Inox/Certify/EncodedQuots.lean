@@ -599,8 +599,9 @@ representations are typed as such, at parameters that hold no function where the
 def builtsEncB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
   Inox.Joined.builtsOkB R.program (Inox.Joined.trivSet R.program R.reached) &&
     R.reached.all fun f => (Inox.Joined.trivSet R.program R.reached).contains f ||
-      Inox.Joined.bodyVeqB R.program (encodedDecls L.N L.inv L.eq R) f &&
-        (R.hasFnVars || Inox.Joined.paramsNoFnB R.program (encodedDecls L.N L.inv L.eq R) [f])
+      R.instsReached.all fun q => q.1 != f ||
+        Inox.Joined.bodyVeqAt R.program (encodedDecls L.N L.inv L.eq R) f q.2 &&
+          (R.hasFnVars || Inox.Joined.paramsNoFnAt R.program (encodedDecls L.N L.inv L.eq R) f q.2)
 
 omit hO hT h [ByResults] in
 theorem table_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -646,14 +647,13 @@ theorem builts_of_encB (hb : builtsEncB L R = true) (hQ : HasQuotients ({ R with
   intro B hB
   rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 hall B.fn hB.1 with hm | hm
   · exact Inox.Joined.builts_of_okB hT0 is hO hT B hB (List.contains_iff_mem.1 hm)
-  · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hm
-    have h1' : Inox.Joined.bodyVeqB ({ R with interps := is } : InputRead).program (encodedDecls L.N L.inv L.eq R)
-        B.fn = true := by
-      unfold Inox.Joined.bodyVeqB; rw [bodyVeqB_interps]; exact h1
-    have e0 := Inox.Joined.targs_of_bodyVeqB hO h1' hB
-    refine (assumption_builts_of_encoded hO hT h is).2 hQ B hB (by rw [e0]; exact h1') ?_
-    rw [e0]
-    simp only [Inox.Joined.paramsNoFnB, List.all_cons, List.all_nil, Bool.and_true] at h2
+  · have hi : (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached := by
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hi⟩ := hB
+      exact hi
+    have hq := List.all_eq_true.1 hm _ hi
+    simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hq
+    obtain ⟨h1, h2⟩ := hq
+    refine (assumption_builts_of_encoded hO hT h is).2 hQ B hB (by rw [bodyVeqB_interps]; exact h1) ?_
     exact h2
 
 omit [ByResults] in

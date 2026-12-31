@@ -278,7 +278,7 @@ theorem bodyData_of_form {R : InputRead} {dc : Decls} {B : Built} (hO : O.Sound)
           (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes)))) rd T) B.reads Os ∧
         J (dc.rules R.program O) O R.program (bind_types tparams θ []) (readCtx B.reads Os
           (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B.body (.sh S) := by
-  obtain ⟨-, -, tparams, params, pts, ret, body, body1, rs, hl, htl, -, hrs, hr, -, hap, -, -, -, hbody1⟩ := hB
+  obtain ⟨-, -, tparams, params, pts, ret, body, body1, rs, hl, htl, -, hrs, hr, -, hap, -, -, -, hbody1, -⟩ := hB
   generalize hθ : O.resolve_all B.tenv B.targs = θ at hb
   unfold bodyVeqAt at hb
   rw [hl] at hb

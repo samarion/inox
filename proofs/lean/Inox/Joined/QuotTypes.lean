@@ -615,10 +615,23 @@ theorem InputRead.congruent_of_none {O : Oracle} {R : InputRead} (h : R.hasFns =
 def InputRead.reached (R : InputRead) : List Id :=
   calledFrom R.funs R.funs.length ((R.final.flatMap (callInsts [] 10000)).map (·.1)).eraseDups
 
+/-- The instances `S`, and those of the functions that their bodies call at them. -/
+def InputRead.instsStep (R : InputRead) (S : List (Id × List Ty)) : List (Id × List Ty) :=
+  (S ++ S.flatMap fun p => match lookup_fun R.funs p.1 with
+    | .Ok (.FunDef _ xs _ _ _ body) => callInsts (xs.zip p.2) 10000 body
+    | _ => []).foldl (fun acc p =>
+      if acc.any fun q => q.1 == p.1 && tysBeq q.2 p.2 then acc else acc ++ [p]) []
+
+/-- The instances of functions, at type arguments, that the constraints of `R` call, and those that the
+bodies of these call. -/
+def InputRead.instsReached (R : InputRead) : List (Id × List Ty) :=
+  (R.funs.length + 1).repeat R.instsStep (R.final.flatMap (callInsts [] 10000))
+
 /-- `B` is a function that the constraints of `R` reach, with results that are compared, whose body reads
 the representations of some expressions over its parameters, such as parameters, fields of these or
 applications of function parameters, each once, and has no other reads, in these expressions too: `B.body`
-is its body, or its body after the steps of `SameBody.norm`, with variables for these reads. -/
+is its body, or its body after the steps of `SameBody.norm`, with variables for these reads; its type arguments
+resolve to an instance that the constraints reach (`InputRead.instsReached`). -/
 def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) : Prop :=
   B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body1 rs,
     lookup_fun (Inox.Quotient.funs R.program) B.fn = .Ok (.FunDef B.fn tparams params pts ret body) ∧
@@ -629,7 +642,8 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
       (rs.map (·.1.2.1)).Nodup ∧ (∀ r ∈ rs, ∀ g ∈ callIds r.1.2.1,
         Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
       (∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
-      (body1 = body ∨ body1 = Inox.SameBody.norm 1000 params body)
+      (body1 = body ∨ body1 = Inox.SameBody.norm 1000 params body) ∧
+      (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` primitive
 values, tuples of these, values without function values of compared types (`CapV`), or congruent
