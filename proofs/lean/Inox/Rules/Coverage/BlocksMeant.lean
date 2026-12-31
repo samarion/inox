@@ -1,4 +1,5 @@
 import Inox.Rules.Coverage.LoopCut
+import Inox.Rules.Enables
 
 /-!
 # The check of the intended model, block by block
@@ -20,7 +21,7 @@ the blocks of the rules that aren't monotone (`MONO` lines of the chains report)
 
 namespace Inox.Rules.Coverage.MeantBlocks
 
-open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Rules.Coverage.Loops
+open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Rules.Coverage.Introduced Inox.Rules.Coverage.Loops
 
 /-- What the check asks of the block `b` after the steps `done` and the clauses `assums`, of which
 `names` are the names. -/
@@ -141,5 +142,54 @@ theorem enablesMeant_of_before {r : TermSteps}
   · unfold termsBefore
     rw [List.all_eq_true]
     exact fun b hb => (h3 hc b hb).mentioned
+
+/-- **The blockers of steps in order are about what comes before**: where the steps are apart in
+turn (`Apart`, as the order of `orderSteps` gives them) and each constant of the blockers of an
+`Enables` step is mentioned by the base clauses or is the constant of one of the steps whose clauses
+mention it, it is one of a step before (`ConstsBefore`): not the step itself, whose blockers don't
+mention its constant (`Introduces`), nor one after it, which it would mention. -/
+theorem constsBefore_of_apart {base : List Term} {pre post : List Step} {c : Term} {bs : List Term}
+    (ho : (pre ++ Step.enables c bs :: post).Pairwise Apart) (hi : Introduces (Step.enables c bs))
+    (hcl : ∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b), (∃ a ∈ base, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+      ∃ st' ∈ pre ++ Step.enables c bs :: post, SelfClause st' ∧ __eo_to_smt st'.const = .UConst p.1 p.2) :
+    ∀ b ∈ bs, ConstsBefore base pre (__eo_to_smt b) := by
+  intro b hb p hp
+  have hm : mentions p.1 p.2 (__eo_to_smt b) = true := by
+    -- `mem_addConsts` is stated with the codes of function values, which it doesn't use
+    let _ : FunCodes := ⟨fun _ => 0, fun _ => rfl⟩
+    rcases (Inox.Rules.mem_addConsts [] p.1 p.2 _).mp hp with h | h
+    · cases h
+    · exact h
+  rcases hcl b hb p hp with h | ⟨st', hst', hs, hc⟩
+  · exact .inl h
+  · rcases List.mem_append.mp hst' with hpre | hrest
+    · exact .inr ⟨st', hpre, hs, hc⟩
+    · exfalso
+      rcases List.mem_cons.mp hrest with rfl | hpost
+      · obtain ⟨s, T, hc', -, hparts⟩ := hi.const
+        rw [hc] at hc'
+        cases hc'
+        rw [hparts b hb] at hm
+        cases hm
+      · have hap := (List.pairwise_cons.mp (List.pairwise_append.mp ho).2.1).1 st' hpost
+        refine hap p.1 (by simp [symName, hc, asConst]) ⟨Extend.mkImp b c, List.mem_map_of_mem hb, ?_⟩
+        simp only [eo_to_smt_mkImp, mentionsName, mentionsName_of_mentions hm, Bool.true_or]
+
+/-- **`EnablesMeant` of steps in order**: where the steps are apart in turn, each `Enables` step
+introduces its target, and each constant of its blockers is mentioned by the base clauses or is the
+constant of a step whose clauses mention it, `EnablesMeant` asks only that each target has blockers,
+and of a target that means its calls, that they come after what they mention and that its blockers
+reach them. -/
+theorem enablesMeant_of_apart {r : TermSteps} (ho : r.fresh.Pairwise Apart)
+    (h : ∀ pre c bs post, r.fresh = pre ++ Step.enables c bs :: post → bs ≠ [] ∧ Introduces (Step.enables c bs) ∧
+      (∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b), (∃ a ∈ r.base, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+        ∃ st' ∈ r.fresh, SelfClause st' ∧ __eo_to_smt st'.const = .UConst p.1 p.2) ∧
+      (isCyc (semTargets r) c = true →
+        (∀ q ∈ startCands r, q.1 = __eo_to_smt c → ConstsBefore r.base pre q.2) ∧
+        enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true)) :
+    EnablesMeant r :=
+  enablesMeant_of_before fun pre c bs post he =>
+    let ⟨h1, hi, hcl, hs⟩ := h pre c bs post he
+    ⟨h1, hs, fun _ => constsBefore_of_apart (he ▸ ho) hi (he ▸ hcl)⟩
 
 end Inox.Rules.Coverage.MeantBlocks
