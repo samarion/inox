@@ -617,11 +617,26 @@ theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation)
       totalIter_interps R is r L fs T Rs Ca Cd Cf ls J n]
 
 unseal Inox.Joined.Link.rtypSym in
+theorem freeFns_interpsK (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    freeFns { R with interps := is } r L = freeFns R r L := rfl
+
+unseal Inox.Joined.Link.rtypSym in
+theorem appCallIn_interpsK (R : InputRead) (is : List Interpretation) (L : Link) :
+    appCallIn { R with interps := is } L = appCallIn R L := rfl
+
+theorem totalCands_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    totalCands { R with interps := is } r L = totalCands R r L := by
+  simp only [totalCands, freeFns_interpsK, appCallIn_interpsK]
+
+unseal Inox.Joined.Link.rtypSym in
+theorem modelCalls_interpsK [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    modelCalls { R with interps := is } r L = modelCalls R r L := rfl
+
 theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     totalK { R with interps := is } r L ls J = totalK R r L ls J := by
-  simp only [totalK, totalIter_interps, totalCands]
-  rfl
+  simp only [totalK, totalIter_interps, totalCands_interps, freeFns_interpsK, appCallIn_interpsK, callResp_interps,
+    linkVals_interps, modelCalls_interpsK]
 
 section Sound
 variable [FunTyping]
