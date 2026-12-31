@@ -1893,7 +1893,8 @@ def sameLambda (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
   match t with
   | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst i _)) =>
     if E.defined.contains i || a.has c then a.fact t
-    else if E.shared.contains c then (a.step (.define c l)).fact t
+    else if E.shared.contains c && decide (__smtx_typeof (__eo_to_smt (Extend.mkEq c l)) = SmtType.Bool) then
+      (a.step (.define c l)).fact t
     else a.step (.defineGuardedR c g l)
   | _ => a.fact t
 

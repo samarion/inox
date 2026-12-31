@@ -728,7 +728,7 @@ theorem Read.loops_fresh {calls : Term → Bool} {apps : List App} {base : List 
   · obtain ⟨i, T, hc⟩ := h.const st hst
     exact ⟨h.notFact st hst, ⟨native_uconst_id i, __eo_to_smt_type T, by rw [hc]; rfl,
       uconst_unreserved i, fun t ht => mentions_of_mentionsName _ (hself st hst _ (hname st hst i T hc) t ht)⟩,
-      fun t ht => (h.clauses st hst t ht).elim (hty t) fun ⟨_, _, he, hd⟩ => he ▸ hd.2,
+      fun t ht => (h.clauses st hst t ht).elim (hty t) fun h => h.elim (fun ⟨_, _, _, _, _, h⟩ => h) fun ⟨_, _, he, hd⟩ => he ▸ hd.2,
       (h.notSkolem st hst).2⟩
   · obtain ⟨i, T, hc⟩ := h.const st h1
     obtain ⟨j, T', hc'⟩ := h.const st' h2
