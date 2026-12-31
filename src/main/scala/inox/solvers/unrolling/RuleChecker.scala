@@ -67,8 +67,19 @@ trait RuleChecker { self: Templates =>
     private[RuleChecker] val targets = new IncrementalSet[Encoded]
     private[RuleChecker] val plainDefs = new IncrementalMap[Encoded, Encoded]
 
+    /** The blockers of the targets, in the order of their rules: those of the [[Rule.Enables]]
+      * rules that don't follow from a definition, and those of the [[Rule.Dispatched]] rules, with
+      * the `rest` of their dispatch, whose last `rest` is their target (see [[extendedSteps]]); the
+      * next `rest` of each `rest` that a plain [[Rule.Define]] links; and the facts that are checked
+      * again over all the steps when the solver refutes (see [[checkChainedAtRefutation]]). */
+    private[RuleChecker] val blocks = new IncrementalSeq[(Encoded, Encoded, Boolean)]
+    private[RuleChecker] val rests = new IncrementalSet[Encoded]
+    private[RuleChecker] val nextRest = new IncrementalMap[Encoded, Encoded]
+    private[RuleChecker] val pending = new IncrementalSeq[(String, Encoded)]
+
     val incrementals: Seq[IncrementalState] =
-      Seq(built, introduced, refutable, steps, targets, plainDefs, stepChains, allChains)
+      Seq(built, introduced, refutable, steps, targets, plainDefs, stepChains, allChains,
+        blocks, rests, nextRest, pending)
   }
 
   import ruleCheckerState._
@@ -193,6 +204,7 @@ trait RuleChecker { self: Templates =>
   def checkRefutation(assumptions: Option[Iterable[Encoded]], allowed: Set[Encoded]): Unit =
     if (checkingRules) {
       checkInOrder()
+      checkChainedAtRefutation()
       assumptions match {
         case None =>
           fail("An unsatisfiable answer comes from a check with clauses that only restrict its models")
@@ -214,12 +226,14 @@ trait RuleChecker { self: Templates =>
   /** Checks `Chained` (see `proofs/lean/Inox/Rules/Coverage/Chains.lean`) for the facts of the rules
     * of [[ChainCheck.kinds]] that don't introduce a symbol: that unit propagation over the clauses
     * of the rules before it that introduce a symbol (those of [[Rule.Define]], [[Rule.Hypothesis]],
-    * [[Rule.Root]], [[Rule.Outside]], [[Rule.SameLambda]] and the first [[Rule.Enables]] rule of
-    * each target) makes a term both true and false where the premise of the fact is true and its
-    * conclusion false. A later [[Rule.Enables]] rule of a target is such a fact, but one whose
-    * blocker has a plain definition of which the target is a conjunct follows from it
-    * (`clausesIT_derived`), and is not checked. The kinds of [[ChainCheck.failing]] fail on a fact
-    * that isn't chained; [[ChainCheck]] counts the others. */
+    * [[Rule.Root]], [[Rule.Outside]], [[Rule.SameLambda]], the [[Rule.Typed]] rules of open
+    * typings and the first [[Rule.Enables]] rule of each target) makes a term both true and false
+    * where the premise of the fact is true and its conclusion false. A later [[Rule.Enables]] rule
+    * of a target is such a fact, but one whose blocker has a plain definition of which the target is
+    * a conjunct follows from it (`clausesIT_derived`), and is not checked. The later blockers and
+    * those of the [[Rule.Dispatched]] rules may be steps of the new reading ([[extendedSteps]]), so
+    * that their facts are checked again at refutation ([[checkChainedAtRefutation]]). The kinds of
+    * [[ChainCheck.failing]] fail on a fact that isn't chained; [[ChainCheck]] counts the others. */
   private def checkChained(rule: Rule, clauses: Clauses, all: Seq[Encoded]): Unit = if (shapeOf(trueT).isDefined) {
     val kind = rule.productPrefix
     val (isFact, isStep) = rule match {
@@ -227,13 +241,34 @@ trait RuleChecker { self: Templates =>
         val derived = plainDefs.get(blocker).exists(v => conjunctsOf(v).contains(target))
         val later = targets(target) || introduced.contains(target)
         targets += target
+        // a later blocker that doesn't depend on the target joins its step (see `extendedSteps`)
+        if (!derived) blocks += ((target, blocker, false))
         (later && !derived, !later && !derived)
+      case Rule.Typed(blocker, typing) =>
+        // the open result of a deferred typing is a symbol that the rule defines under its blocker
+        val step = !introduced.contains(typing) && !targets(typing)
+        if (step) recordTyped(typing, blocker)
+        (!step, step)
+      case Rule.Dispatched(blocker, dispatch) =>
+        // the blocker enables the last `rest` of the dispatch (see `checkChainedAtRefutation`)
+        blocks += ((dispatch.rest, blocker, true))
+        rests += dispatch.rest
+        (true, false)
       case _: Rule.Define | _: Rule.Hypothesis | _: Rule.Root | _: Rule.Outside | _: Rule.SameLambda =>
         (false, true)
       case _ => (ChainCheck.kinds(kind), false)
     }
     rule match {
-      case Rule.Define(None, literal, value) => plainDefs += literal -> value
+      case Rule.Define(None, literal, value) =>
+        plainDefs += literal -> value
+        if (rests(literal)) {
+          val next = shapeOf(value) match {
+            case Some(Shape.Or(ops)) if ops.nonEmpty => ops.last
+            case _ => value
+          }
+          nextRest += literal -> next
+          rests += next
+        }
       case _ =>
     }
 
@@ -252,13 +287,102 @@ trait RuleChecker { self: Templates =>
         case _ => kind
       }
       ChainCheck.record(label, bySteps, byAll, asString(clause))
-      if (!bySteps && ChainCheck.failing(kind)) {
+      if (!bySteps) pending += label -> clause
+      // a later blocker may join the step of its target, and that of a dispatch enables its target
+      val atRefutation = rule.productPrefix == "Dispatched" ||
+        (rule.productPrefix == "Enables" && !introduced.contains(rule.asInstanceOf[Rule.Enables].target))
+      if (!bySteps && ChainCheck.failing(kind) && !atRefutation) {
         fail(s"The fact of a $kind rule follows from no chain of the steps before it (Chained): " + asString(clause))
       }
     }
 
     if (isStep) clauses.foreach(stepChains.add)
     all.foreach(allChains.add)
+  }
+
+  private def recordTyped(typing: Encoded, blocker: Encoded): Unit =
+    for (ms <- constantsOf(blocker)) steps += Step("Typed", typing, Seq(blocker), ms, None)
+
+  /** The last `rest` of the dispatch whose first `rest` is `rest`: the plain [[Rule.Define]] rules
+    * that link the dispatch define each `rest` as the new operands and the next `rest`. */
+  private def lastRest(rest: Encoded): Encoded = {
+    var r = rest
+    val seen = scala.collection.mutable.HashSet.empty[Encoded]
+    while (seen.add(r) && nextRest.contains(r)) r = nextRest(r)
+    r
+  }
+
+  /** The steps of the new reading (see `RuleAcc.steps` in `proofs/lean/Inox/Terms.lean`), with the
+    * blockers that join the step of their target, as `(target, blocker)`. They are the steps of
+    * [[currentSteps]] but for the [[Rule.Enables]] rules, the [[Rule.Typed]] rules of open typings,
+    * and the steps of the targets that no other step introduces, of their blockers ([[blocks]]):
+    * the first one, and the later ones that don't depend on the target, over the steps and all
+    * the blockers of the other targets. With all of them, a step that joins makes no cycle. */
+  private def extendedSteps: (Seq[Step], Set[(Encoded, Encoded)]) = {
+    val base = currentSteps.filter(_.kind != "Enables") ++ steps.toSeq.filter(_.kind == "Typed")
+    val taken = base.map(_.symbol).toSet
+    val byTarget = scala.collection.mutable.LinkedHashMap.empty[Encoded, Vector[Encoded]]
+    for ((symbol, blocker, dispatch) <- blocks.toSeq) {
+      val target = if (dispatch) lastRest(symbol) else symbol
+      if (!taken(target) && !(dispatch && introduced.contains(target))) {
+        byTarget(target) = byTarget.getOrElse(target, Vector.empty) :+ blocker
+      }
+    }
+    val succ = scala.collection.mutable.HashMap.empty[Encoded, Set[Encoded]]
+    def mention(s: Encoded, ms: Set[Encoded]): Unit = succ(s) = succ.getOrElse(s, Set.empty) ++ ms
+    for (st <- base) mention(st.symbol, st.mentions)
+    for ((target, bs) <- byTarget; b <- bs) mention(target, constantsOf(b).getOrElse(Set.empty))
+    def dependsOn(blocker: Encoded, target: Encoded): Boolean = constantsOf(blocker) match {
+      case None => true
+      case Some(start) =>
+        val seen = scala.collection.mutable.HashSet.empty[Encoded]
+        val work = scala.collection.mutable.Stack.from(start)
+        var found = false
+        while (work.nonEmpty && !found) {
+          val s = work.pop()
+          if (s == target) found = true
+          else if (seen.add(s)) work.pushAll(succ.getOrElse(s, Set.empty))
+        }
+        found
+    }
+    val joined = scala.collection.mutable.Set.empty[(Encoded, Encoded)]
+    val enabling = byTarget.toSeq.flatMap { case (target, bs) =>
+      bs.zipWithIndex.flatMap { case (b, k) =>
+        val joins = k == 0 || !dependsOn(b, target)
+        if (joins) joined += target -> b
+        if (joins) constantsOf(b).map(ms => Step("Enables", target, Seq(b), ms, None)) else None
+      }
+    }
+    (base ++ enabling, joined.toSet)
+  }
+
+  /** Checks again, over all the steps of the new reading that the solver has when it refutes
+    * ([[extendedSteps]]), the facts that the steps before them don't chain, and `InOrder` of these
+    * steps. [[ChainCheck]] counts both. */
+  private def checkChainedAtRefutation(): Unit = if (shapeOf(trueT).isDefined && ChainCheck.active) {
+    val (sts, joined) = extendedSteps
+    val facts = pending.toSeq.filter { case (_, c) => ChainCheck.unseen(c.asInstanceOf[AnyRef]) }
+    if (facts.nonEmpty) {
+      stepChains.push()
+      try {
+        for ((target, blocker) <- joined) stepChains.add(mkImplies(blocker, target))
+        for ((label, clause) <- facts) {
+          val start = shapeOf(clause) match {
+            case Some(Shape.Implies(premise, conclusion)) => Seq(premise -> true, conclusion -> false)
+            case _ => Seq(clause -> false)
+          }
+          val chained = stepChains.clashes(start)
+          ChainCheck.recordAtRefutation(label, chained, clause.asInstanceOf[AnyRef], asString(clause))
+          if (!chained && ChainCheck.failing(label.takeWhile(_ != ' '))) {
+            fail(s"The fact of a $label rule follows from no chain of the steps (Chained): " + asString(clause))
+          }
+        }
+      } finally stepChains.pop()
+    }
+    val cycles = cyclesOf(sts)
+    def show(s: Encoded): String =
+      asString(s) + sts.filter(_.symbol == s).map(st => st.kind + "<-" + st.parts.map(asString).mkString(",")).mkString("[", "; ", "]")
+    ChainCheck.recordOrder(cycles.size, cycles.headOption.map(_.map(show).mkString(" | ")))
   }
 
   /** The conjuncts of `e`, or `e` itself if it is no conjunction. */
@@ -295,7 +419,7 @@ trait RuleChecker { self: Templates =>
     * follow from a definition: one whose blocker has a [[Rule.Define]] without a guard of which the
     * target is a conjunct. The later ones are facts. */
   private def currentSteps: Seq[Step] = {
-    val all = steps.toSeq
+    val all = steps.toSeq.filter(_.kind != "Typed")
     val values: Map[Encoded, Encoded] = all.collect { case Step("Define", s, _, _, Some(v)) => s -> v }.toMap
     val introducing = all.filter(st => st.kind != "Enables" && st.kind != "Outside").map(_.symbol).toSet
     val seen = scala.collection.mutable.Set.empty[Encoded]
@@ -316,8 +440,24 @@ trait RuleChecker { self: Templates =>
   def checkInOrder(): Unit = if (checkingRules) {
     val sts = currentSteps
     val bySymbol: Map[Encoded, Step] = sts.map(st => st.symbol -> st).toMap
+    val cycles = cyclesOf(sts)
+    if (cycles.nonEmpty) {
+      def show(s: Encoded): String = {
+        val st = bySymbol(s)
+        s"${st.kind} ${asString(s)} <- " + st.parts.map(asString).mkString(", ")
+      }
+      fail(s"The fresh symbols have no order (InOrder): ${cycles.size} cycle(s), the first of " +
+        s"${cycles.head.size} step(s): " + cycles.head.map(show).mkString("; "))
+    }
+  }
+
+  /** The cycles of the steps `sts`, where each depends on the symbols of the steps that the other
+    * arguments of its step mention, and the steps of a symbol are taken together. */
+  private def cyclesOf(sts: Seq[Step]): List[Seq[Encoded]] = {
+    val symbols = sts.map(_.symbol).distinct
+    val known = symbols.toSet
     val succ: Map[Encoded, Seq[Encoded]] =
-      sts.map(st => st.symbol -> st.mentions.toSeq.filter(bySymbol.contains)).toMap
+      sts.groupBy(_.symbol).view.mapValues(_.flatMap(_.mentions).distinct.filter(known)).toMap
 
     // Tarjan's strongly connected components, without recursion
     val index = scala.collection.mutable.Map.empty[Encoded, Int]
@@ -327,7 +467,7 @@ trait RuleChecker { self: Templates =>
     var next = 0
     val cycles = scala.collection.mutable.ListBuffer.empty[Seq[Encoded]]
 
-    for (root <- sts.map(_.symbol) if !index.contains(root)) {
+    for (root <- symbols if !index.contains(root)) {
       val work = scala.collection.mutable.Stack.empty[(Encoded, Iterator[Encoded])]
       def visit(v: Encoded): Unit = {
         index(v) = next; low(v) = next; next += 1
@@ -354,13 +494,6 @@ trait RuleChecker { self: Templates =>
       }
     }
 
-    if (cycles.nonEmpty) {
-      def show(s: Encoded): String = {
-        val st = bySymbol(s)
-        s"${st.kind} ${asString(s)} <- " + st.parts.map(asString).mkString(", ")
-      }
-      fail(s"The fresh symbols have no order (InOrder): ${cycles.size} cycle(s), the first of " +
-        s"${cycles.head.size} step(s): " + cycles.head.map(show).mkString("; "))
-    }
+    cycles.toList
   }
 }
