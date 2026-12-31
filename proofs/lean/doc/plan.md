@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 00:31 (Zurich).
+Last update: December 31, 2026, 02:12 (Zurich).
 
 ## The goal
 
@@ -32,7 +32,7 @@ The proof has one statement and one pipeline.
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
-| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first three compile (`proof-gaps-built`) |
+| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first four compile (`proof-gaps-built`) |
 
 ## Status
 
@@ -45,7 +45,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | Uninterpreted functions without parameters in definitions; steps of the simplification in bodies of predicates | `uninterpreted-constants-in-bodies` | In the first three batches, with bodies that have assumptions and bindings, and constants inside nested lambdas |
 | Quantifiers over disjunctions of propositions | `quantified-disjunctions-main` | Paused: other branches work on the same topic |
 | Arguments at which two function values differ | `function-value-witnesses` | In the first two batches |
-| Inputs with bags and quotients: more encoded inputs accepted, invariants that are always true, comparisons of such bags | `encoded-input-results`, and an arm on the encoded input | The comparison of bags (`quotient-arm-encoded`) is in the first batch, bags of quotients in the third; more encoded inputs and quantifiers over bags are merged on `encoded-arm-on-gaps`, which isn't compiled yet |
+| Inputs with bags and quotients: more encoded inputs accepted, invariants that are always true, comparisons of such bags | `encoded-input-results`, and an arm on the encoded input | The comparison of bags (`quotient-arm-encoded`) is in the first batch, bags of quotients in the third; more encoded inputs, quantifiers over bags and guarded interpretations under partial functions in the fourth |
 | The rules that introduce symbols are accepted, a faster search, the marks of lambdas that the solver makes | `introducing-steps-accepted`, `compute-types-once`, `quotient-made-lambda-marks-main` | In the first two batches |
 | Normal forms of maps with finitely many keys | | Paused: other branches work on the same topic |
 
@@ -64,7 +64,8 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `13d8f3979` (`main` of epfl-lara) | Passes, no `sorry` | 471 of 509: two more, one lost | 39 of 42, the same ones; one needs 73 seconds |
 | `42fb91af6` (first batch) | Passes, no `sorry` | 471 of 509, the same ones | 39 of 42, the same ones |
 | `c0b0e81f1` (second batch) | Passes, no `sorry` | 472 of 509: `Weird` is new, none lost | 39 of 42, the same ones |
-| `19c48877d` (third batch, `proof-gaps-built`) | Passes, no `sorry` | 474 of 509: both of `domain-bag-with-refined-elements` are new, none lost | 39 of 42, the same ones |
+| `19c48877d` (third batch) | Passes, no `sorry` | 474 of 509: both of `domain-bag-with-refined-elements` are new, none lost | 39 of 42, the same ones |
+| `e8f320f55` (fourth batch, `proof-gaps-built`) | Passes, 9,676 modules, no `sorry` | 480 of 509: all five of `expressions/bags` and `reads-of-nested-collections` are new, none lost | 40 of 42: `lamq` is new |
 
 The regression certificates have 60 seconds for each file.
 
@@ -78,10 +79,11 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Compile the fourth batch, `encoded-arm-on-gaps`: the encoding work and lambdas inside lambdas on top of the third batch, with
-   what the other branches finish before the build starts. Measure both sets.
+1. Build the fifth batch once, from the branches that are ready: `self-equalities-evaluate`, `conditional-calls` (lambdas that are
+   the same, for `Formulas-1`), `function-value-witnesses` (lambdas that take functions or capture lambdas) and
+   `nontemplate-rule-premises`. Measure both sets.
 2. Accept `refined-calls/dependent-not-lucky` again: the equality of a term with itself counts as an equality of functions, so
-   its evaluation is left out. The repair separates reflexivity with a value from reflexivity without one.
+   its evaluation is left out. The repair is on `self-equalities-evaluate`.
 3. Take up the two paused pieces, or drop them, once it is settled who works on them.
 4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
@@ -100,7 +102,10 @@ the parts depend on each other:
    the suites. It is not proved, and the steps of counterexamples and of local definitions are not checked.
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says. The solver has this chain when it applies the rule, so the premise can be
-   stated of the sequence of rules before it, for all these kinds at once, in place of one lemma for each shape of chain.
+   stated of the sequence of rules before it, for all these kinds at once, in place of one lemma for each shape of chain. It is
+   stated and proved sufficient on `nontemplate-rule-premises`, but the check while Inox runs shows that most of these steps have no
+   such chain. `Dispatched` and `Typed` introduce symbols, so they should be read as definitions; `Unreachable` and `Holds` follow
+   from the meaning of the query. So these kinds need more than this one premise.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
 4. **The counterexamples and the axioms**, which rest on both.
@@ -109,12 +114,11 @@ A premise that `RuleChecker` checks while Inox runs is tested on every input of 
 
 ### Regression certificates that are still refused
 
-The set is of an Inox with #814: 509 certificates, of which the third batch proves 474. The others:
+The set is of an Inox with #814: 509 certificates, of which the fourth batch proves 480. The others:
 
 | Certificates | Why | Where |
 |---|---|---|
-| `dependent-not-lucky` | Lost since `14f1cc54e`: an equality of a term with itself is taken for one of functions | Being repaired |
-| `expressions/bags` (5), `reads-of-nested-collections` | The current encoding of bags isn't linked in these inputs | The threads on bags |
+| `dependent-not-lucky` | Lost since `14f1cc54e`: an equality of a term with itself is taken for one of functions | Repaired in the fifth batch |
 | `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
 | `BinarySearchTreeQuant2` (2) | One isn't linked; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
 | `Instantiation`, `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | `Instantiation` needs quantifiers over disjunctions; `Tutorial-0` needs two changes of the semantics, which are to be decided |
@@ -144,6 +148,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 02:12.** The fourth batch passes the full build. It proves six more certificates, all of bags that are encoded as
+  quotients or through their terms, and accepts one more certificate with quotients; none is lost. Four branches are ready for the fifth.
 - **December 31, 00:31.** The third batch passes the full build and proves two more certificates, those of bags whose elements are
   of a refined type; none is lost. The check of `mapSum` on a stream with quotients, which took over seven minutes, takes 18 seconds. The
   encoding work is merged with it on `encoded-arm-on-gaps`, not compiled yet.
