@@ -862,7 +862,7 @@ theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
   unfold quotTypesCheck cmpSortsB cmpSorts dispatchTys flatAll
   simp only [flatInst_interps, invsFlat_interps, cmpDecls_interps, varInst_interps, plainInst_interps, plainInsts_interps,
-    quotInsts_interps, typedInsts_interps, clsCodes_interps, clsDisp_interps, adtsCmpT_interps]
+    quotInsts_interps, typedInsts_interps, clsCodes_interps, clsDisp_interps, adtsCmpT_interps, InputRead.uintSig_interps]
   rfl
 
 theorem invInstOk_interps : invInstOk { R with interps := is } r L es = invInstOk R r L es := by

@@ -184,7 +184,8 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
   refine ⟨fun hc => ⟨(c1.code hc).1, (c1.code hc).1⟩, fun f => ?_, fun f => ?_, c1.ctor, c1.con,
-    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_, ?_, ?_,
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_,
+    ⟨unints_classGraph O P ch A F, unints_classGraph O P ch A F⟩, ?_, ?_,
     fun h => ⟨sel_classGraph_none h, sel_classGraph_none h⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, select_classGraph_plain hq _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv

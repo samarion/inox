@@ -379,16 +379,11 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
   have hO := h.code.sound
   have hC : FEquivalent.AsmRespects (asmC noGraph O P) (asmC noGraph O P) :=
     asmD_code h.code (dstar noGraph O P)
-  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, fun f f' hf => ?_,
-    fun s g hg v w hv => ?_⟩ }
-  case refine_3 =>
-    simp only [classGraph, readGraph] at hg
-    split at hg <;> cases hg
-    have h1 := readRep_ev (P := P) s hv
-    simp only [selChosen, hch.code h.code.oracle h.rep hv]
-    cases ha : readRep P s v <;> cases hb : readRep P s w <;> rw [ha, hb] at h1 <;>
-      first | exact absurd h1 id | exact FEquivalent.RL.refl_ev _ | exact .inr (selectField_ev s hv)
-  case refine_2 =>
+  have happ : ∀ f f', equiv_value f f' = true → ((classGraph O P ch A F).app f = none ∧
+      (classGraph O P ch A F).app f' = none) ∨ ∃ g g', (classGraph O P ch A F).app f = some g ∧
+        (classGraph O P ch A F).app f' = some g' ∧ ∀ vs ws, Equivalent.EVs vs ws →
+          FEquivalent.RL Equivalent.EV (g vs) (g' ws) := by
+    intro f f' hf
     by_cases ha : F f
     case neg =>
       have hb : ¬ F f' := fun hb => ha (hF (Equivalent.eqv_symm hf) hb)
@@ -410,6 +405,25 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
       cases e1
       exact .inr e
     · exact .inl rfl
+  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, happ, fun s g hg v w hv => ?_,
+    fun f θ g hg vs ws hv => ?_⟩ }
+  case refine_3 =>
+    simp only [classGraph, resultUnints] at hg
+    split at hg
+    · next i _ =>
+      rcases happ _ _ (Equivalent.eqv_refl (Inox.Joined.interpClo i)) with ⟨h1, -⟩ | ⟨g1, g2, h1, h2, h3⟩
+      · cases h1.symm.trans hg
+      · cases h1.symm.trans hg
+        cases h2.symm.trans hg
+        exact h3 _ _ hv
+    · cases hg
+  case refine_2 =>
+    simp only [classGraph, readGraph] at hg
+    split at hg <;> cases hg
+    have h1 := readRep_ev (P := P) s hv
+    simp only [selChosen, hch.code h.code.oracle h.rep hv]
+    cases ha : readRep P s v <;> cases hb : readRep P s w <;> rw [ha, hb] at h1 <;>
+      first | exact absurd h1 id | exact FEquivalent.RL.refl_ev _ | exact .inr (selectField_ev s hv)
   simp only [classGraph, Option.or_eq_some_iff] at hg
   rcases hg with hg | ⟨-, hg⟩
   · simp only [readGraph, Option.map_eq_some_iff] at hg
@@ -580,6 +594,7 @@ theorem calls_self : Calls D O P Rep Te noGraph noGraph where
     obtain ⟨hD, rfl⟩ := ha.resolve_right fun h => h.elim (fun h => h rfl) fun h => h rfl
     obtain ⟨m, w, hw, r⟩ := h.fnRes hn hD hr hv
     exact ⟨w, ⟨m, fun m' hm => (fapply_mono_all hO hm _ _).ok hw⟩, r⟩
+  unint := ⟨.of_unfolds P, .of_unfolds P⟩
   read := by
     intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs hr
@@ -685,7 +700,8 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
       ⟨by omega, hw.at⟩⟩, r⟩
   refine ⟨fun hc => ⟨hc.code, classGraph_code hch hc (h.fnClass hc)⟩, fun f => ?_, fun f => ?_,
     (calls_self hO hL h).ctor, fun _ hv => inv_self hv,
-    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_, ?_, ?_,
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_,
+    ⟨.of_unfolds P, unints_classGraph O P ch A F⟩, ?_, ?_,
     fun h => ⟨rfl, sel_classGraph_none h⟩,
     fun hq => ⟨Graph.select_reads _ _ _ _, select_classGraph_plain hq _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
@@ -771,7 +787,7 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
         fun h' => ((h.inst hA hf).2 h').imp id .inr
     exact calls_ok hO hL h.ok (calls_self hO hL h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
   refine ⟨fun hc => ⟨classGraph_code hch hc (h.fnClass hc), hc.code⟩, fun f => ?_, fun f => ?_, ?_, ?_,
-    fun _ hv => build_self hO hv, ?_, ?_, ?_, ?_,
+    fun _ hv => build_self hO hv, ?_, ?_, ⟨unints_classGraph O P ch A F, .of_unfolds P⟩, ?_, ?_,
     fun h => ⟨sel_classGraph_none h, rfl⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, Graph.select_reads _ _ _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv

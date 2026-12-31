@@ -148,7 +148,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
     rw [hQ] at h1
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
     rw [← h2]
-    exact (ansGraph_none h1.1.1.1.1.1).symm
+    exact (ansGraph_none h1.1.1.1.1.1.1).symm
   obtain ⟨up, hU, hup⟩ := quotPairs_up hO hTW hTQ hsrc hty hM H (fun s' => typSortB L s' = true) (upV L L.targs)
     (fun m hm hd v' E' ht => by
       have h1 := hP m hm
@@ -183,7 +183,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
         simp only [Bool.and_eq_true] at hc
         obtain ⟨a1, a2, a3, -⟩ := up_guarded (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
           (Cd := quotVals (cmpSorts R.program) O R L es F) hO hTW hTQ hdl htf hG hCd hrep hrepG
-          (fun _ _ => trivial) (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
+          (fun _ h => h) (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
           (by rw [hE]; exact resolve_argTys hO hc.1.1.1.1.1.1) h hf
         exact ⟨a1, a3, a2⟩
       | _ => simp at hc

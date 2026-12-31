@@ -63,7 +63,8 @@ the invariant `inv` of the trees, and those of the constructors of nodes and of 
 elements of its bags (`bagElems`), and those of the trees of one element where the type of the elements is flat
 (`Inox.BagInput.flatArgB`: its values of its shape are of it) and each equality belongs to one constructor, and
 those of the constructors of the scalar records of the quotients of the input (`scalarClaws`). Quantifiers range
-over the sorts that are compared (`detq`), as the bags, whose invariants the checks of the invariants determine. -/
+over the sorts that are compared (`detq`), as the bags, whose invariants the checks of the invariants determine.
+The uninterpreted functions of `InputRead.uintSig` are of their types. -/
 def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
   let ts := bagElems N R
   { cmpDecls R.program with
@@ -71,6 +72,8 @@ def encodedDecls (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) : Decls :=
     claws := (ts.flatMap fun t => (Bag.claws N eq t (shapeT t)).filter fun p =>
       p.1 != N.elem || Inox.BagInput.flatArgB R.program t && Inox.BagInput.eqCtorsB R.program) ++
       scalarClaws (cmpSorts R.program) R.program
+    uint := fun f θ => (R.uintSig f θ).map fun p =>
+      (Inox.Quotient.stA (cmpSorts R.program) p.1, Inox.Quotient.stT (cmpSorts R.program) p.2)
     qfn := false
     detq := true }
 
@@ -102,7 +105,7 @@ def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
     Inox.Quotient.quotLawsB L.N L.inv L.bi L.eq L.b1 L.b2 R.program &&
     (bagElems L.N R).all (fun t => simpleA [t] && cmpA dc.E true [t] && dataSort dc.E L.N.bag [t] &&
       dataSort dc.E L.N.wbag [t]) &&
-    (R.hasFnVars || R.vars.all fun p => Inox.Quotient.detB (dataSort dc.E) (erase (R.tyOf p.1 p.2))) &&
+    (R.takesFns || R.vars.all fun p => Inox.Quotient.detB (dataSort dc.E) (erase (R.tyOf p.1 p.2))) &&
     R.codedLams.isEmpty && R.codedDivs.isEmpty && R.props.isEmpty
 
 /-! ## What the checks give -/
@@ -339,7 +342,12 @@ theorem props_of_encoded : ({ R with interps := is } : InputRead).props = [] := 
 omit [ByResults] in
 /-- **What the solver assumes of the quotients of an encoded input holds of them**, at any interpretations of
 its uninterpreted functions, where function values are congruent (`InputRead.Congruent`). -/
-theorem assumption_of_encoded :
+theorem assumption_of_encoded
+    (hU : ∀ f θ ts u i, ({ R with interps := is } : InputRead).uintSig f θ = some (ts, u) →
+      lookup_interpretation is f θ = .Ok i →
+        CongruentFn O ({ R with interps := is } : InputRead).program
+          (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
+          (shapeA ts) (shapeT u) (interpClo i)) :
     let R' : InputRead := { R with interps := is }
     QuotientAssumption (LinkRep (cmpSorts R'.program) O R'.program) O R'.program (fieldShapes R'.program)
       (fun _ => none) (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final (R'.Answers O)
@@ -430,9 +438,9 @@ theorem assumption_of_encoded :
         exact Bag.leaf_claw (dc := dc.congruent O R'.program Rep F) T hO hL hR fun hi => (hRe _ _ _).1 (Bag.leaf_typed T (hT R'.program) hO hc hI hD
           het hθ hcm hd' hb hd hi)
     · obtain ⟨-, c, -, -, -, h1, -⟩ := hv; exact ⟨c, h1⟩
-  cases hfv : R.hasFnVars with
+  cases hfv : R.takesFns with
   | true =>
-    replace h6 : R'.hasFnVars = true := hfv
+    replace h6 : R'.takesFns = true := hfv
     have hfns : R'.hasFns = true := by
       simp only [InputRead.hasFns, Bool.or_eq_true]
       exact .inl h6
@@ -440,7 +448,7 @@ theorem assumption_of_encoded :
       (I := fun f => R'.hasFns = true → CongruentAt (cmpSorts R'.program) O R'.program Rep f)
       hc (by simp [dc, encodedDecls, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
       (fun c f tps x y hc hx hy e => hEq2 c f tps x y hc (hT2 _ _ _ ((hRe _ _ _).2 hx))
-        (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) ?_ ?_ ?_
+        (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) ?_ ?_ ?_ ?_
     · rw [encodedDecls_A] at QA
       exact QA.anyPr _
     · rintro - v w hvw ⟨-, hQ, ⟨ps, b, e, rfl⟩, u, hu, hc⟩
@@ -449,6 +457,16 @@ theorem assumption_of_encoded :
       unfold equiv_value at hvw
       cases w <;> simp only [Bool.false_eq_true] at hvw
       exact ⟨_, _, _, rfl⟩
+    · intro hQ f θ Ts U i hs hi
+      refine ⟨rfl, ?_⟩
+      obtain ⟨⟨ts, u⟩, hsu, he⟩ := Option.map_eq_some_iff.1 hs
+      cases he
+      obtain ⟨-, -, -, -, -, c1, c2⟩ := InputRead.uintSig_spec hsu
+      have hcg := hU f θ ts u i (by rw [InputRead.uintSig_interps]; exact hsu) hi
+      refine ⟨⟨.inl h6, hQ, ?_, _, .refl _, .inl ⟨_, _, hcg⟩⟩, _, _, ?_, ?_, hcg⟩
+      · obtain ⟨_, _, _, _, _, _⟩ := i; exact ⟨_, _, _, rfl⟩
+      · exact stA_map (dc := cmpDecls R.program) c1
+      · exact stT_cmp (E := cmpSorts R.program) c2
     · intro hQ; funext v; exact propext ⟨fun h => hQ h.2.1, False.elim⟩
     · intro hQ T' v ts u hT' ha hv
       obtain ⟨c1, c2, c3⟩ := hv hfns T' ts u hT' ha
@@ -462,13 +480,17 @@ theorem assumption_of_encoded :
       (checkData_ok hI hO.toSoundRest hD).sorts hS
     have hno : ∀ v, ¬ R'.Answers O v := by
       rintro v ⟨h | ⟨ps, b, e, -, hc, -⟩, -⟩
-      · exact absurd h (by rw [show R'.hasFnVars = R.hasFnVars from rfl, hfv]; decide)
+      · exact absurd h (by rw [show R'.takesFns = R.takesFns from rfl, hfv]; decide)
       · rw [codes_of_encoded h0 is ps b] at hc; cases hc
     have QA := assumption_of_check_congruent (dc := dc) (Rep := Rep) (F := R'.Answers O)
       (I := fun _ => False)
       hc (by simp [dc, encodedDecls, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
       (fun c f tps x y hc hx hy e => hEq2 c f tps x y hc (hT2 _ _ _ ((hRe _ _ _).2 hx))
         (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) (fun _ v _ _ hv => (hno v hv).elim)
+      (fun _ f θ Ts U i hs _ => by
+        obtain ⟨⟨ts, u⟩, hs, -⟩ := Option.map_eq_some_iff.1 hs
+        have := (InputRead.uintSig_spec hs).1
+        rw [hfv] at this; cases this)
       (fun hQ => by funext v; exact propext ⟨fun h => hno v h, False.elim⟩)
       (fun _ _ _ _ _ _ _ hv => hv.elim)
     rw [encodedDecls_A] at QA
@@ -486,6 +508,11 @@ omit [ByResults] in
 uninterpreted functions, where the functions that the constraints reach read the members of the classes alike
 (`hB`). -/
 theorem quotients_of_encoded
+    (hU : ∀ f θ ts u i, ({ R with interps := is } : InputRead).uintSig f θ = some (ts, u) →
+      lookup_interpretation is f θ = .Ok i →
+        CongruentFn O ({ R with interps := is } : InputRead).program
+          (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
+          (shapeA ts) (shapeT u) (interpClo i))
     (hB : ∀ B, ({ R with interps := is } : InputRead).BuiltForm O B →
       BuiltWith (fun v w => Veq O ({ R with interps := is } : InputRead).program v w true) O
         ({ R with interps := is } : InputRead).program
@@ -497,7 +524,7 @@ theorem quotients_of_encoded
           CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program
             (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program) f)) :
     ({ R with interps := is } : InputRead).QuotientsOk O where
-  quots := ⟨_, agreesX_leastX, assumption_of_encoded hO hT h is⟩
+  quots := ⟨_, agreesX_leastX, assumption_of_encoded hO hT h is hU⟩
   decided c f tps x y _ hp := by
     change R.props.contains f = true at hp
     rw [show R.props = [] from props_of_encoded h is] at hp
@@ -505,6 +532,7 @@ theorem quotients_of_encoded
   lams ps b hc := by simp [codes_of_encoded h is ps b] at hc
   lamReads ps b hc := by simp [codes_of_encoded h is ps b] at hc
   builts := hB
+  unints f θ ts u i := hU f θ ts u i
 
 end
 

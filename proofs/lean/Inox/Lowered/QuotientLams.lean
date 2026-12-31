@@ -55,7 +55,7 @@ noncomputable def lamsBy (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs : 
 
 variable {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
 
-instance [h : G.Unfolds] : (lamsBy CT S C Cd Gs O Ps G).Unfolds := ⟨h.app⟩
+instance [h : G.Unfolds] : (lamsBy CT S C Cd Gs O Ps G).Unfolds := ⟨h.app, fun _ _ => rfl⟩
 
 instance [h : G.Reads] : (lamsBy CT S C Cd Gs O Ps G).Reads := ⟨h.sel⟩
 

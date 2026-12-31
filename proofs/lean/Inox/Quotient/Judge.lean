@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.InterpParams
 public import Inox.Canon
 public import Inox.Quotient.Equal
 public import Inox.Quotient.Scalar
@@ -84,10 +85,6 @@ structure Rules where
   Exp : Tm → List ST → ST → Prop
   Opaque : Prop := False
   Fn : List ST → ST → Value → Prop := fun _ _ _ => False
-
-/-- The interpretations of the uninterpreted functions of a program. -/
-def interps : Program → List Interpretation
-  | .Program _ _ _ is _ _ => is
 
 /-- The type of `x` in a context. -/
 def look : List (Id × ST) → Id → Option ST

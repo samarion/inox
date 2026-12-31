@@ -216,7 +216,7 @@ theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O
   intro hv
   have hn : ¬ n ≤ 0 := by intro h0; simp [unintEval, h0] at h
   have hm : ¬ m ≤ 0 := by intro h0; simp [unintSem, h0] at hv
-  unfold unintEval at h
+  rw [unintEval_unfolds] at h
   unfold unintSem at hv
   simp only [hn, hm, ite_false] at h hv
   cases Ps with
