@@ -54,9 +54,9 @@ structure Known where
   tvals : List (Expr × Ty) := []
   /-- Conditions, with their value. -/
   trues : List (Bool × Expr) := []
-  /-- The types of the values of lambdas for the semantics, where the values of the variables are of the given types for the
-  semantics. -/
-  lams : List (Id × Ty) → Expr → Option Ty := fun _ _ => none
+  /-- The types of the values of lambdas for the semantics, where the given conditions have their values and the values of
+  the variables are of the given types for the semantics. -/
+  lams : List (Bool × Expr) → List (Id × Ty) → Expr → Option Ty := fun _ _ _ => none
   /-- Functions that have values at arguments of some types for the semantics. -/
   calls : List ValuedCall := []
   /-- Functions in whose bodies the expression is: these aren't looked into again. -/
@@ -164,7 +164,8 @@ structure KnownV (A : Ask) (O : Oracle) (P : Program) (tys : List TypeBinding) (
   funs : FunsV A O P K.funs vs
   vals : ∀ e ∈ K.vals, ∃ v m, eval O P true m (.Env tys vs) e = .Ok v
   trues : ∀ p ∈ K.trues, ∃ m, eval O P true m (.Env tys vs) p.2 = .Ok (.BoolV p.1)
-  lams : ∀ S l T us τ, K.lams S l = some T → S ≠ [] → TysV O P S us → τ = tys ∨ τ = [] →
+  lams : ∀ C S l T us τ, K.lams C S l = some T → S ≠ [] → TysV O P S us → τ = tys ∨ τ = [] →
+    (∀ p ∈ C, ∃ m, eval O P true m (.Env τ us) p.2 = .Ok (.BoolV p.1)) →
     ∃ v m, eval O P true m (.Env τ us) l = .Ok v ∧ O.has_type P (.Env [] []) v T = true
   calls : ValuedCalls O P K.calls
   tvals : ∀ p ∈ K.tvals, ∃ v m, eval O P true m (.Env tys vs) p.1 = .Ok v ∧ O.has_type P (.Env [] []) v p.2 = true
@@ -174,20 +175,20 @@ theorem valuedCalls_nil : ValuedCalls O P [] := fun _ h => by cases h
 /-- What is known of function values alone. -/
 theorem knownV_funs {tys : List TypeBinding} {vs : List Binding} {F : List (Id × List Ty)}
     (h : FunsV A O P F vs) : KnownV A O P tys { funs := F } vs :=
-  ⟨h, fun _ h => by simp at h, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h, valuedCalls_nil, fun _ h => by simp at h⟩
+  ⟨h, fun _ h => by simp at h, fun _ h => by simp at h, fun _ _ _ _ _ _ h => by simp at h, valuedCalls_nil, fun _ h => by simp at h⟩
 
 theorem knownV_nil {tys : List TypeBinding} {vs : List Binding} : KnownV A O P tys {} vs :=
-  ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h, valuedCalls_nil, fun _ h => by simp at h⟩
+  ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h, fun _ _ _ _ _ _ h => by simp at h, valuedCalls_nil, fun _ h => by simp at h⟩
 
 /-- What is known of lambdas alone, which is so in every environment without bindings of types. -/
 theorem knownV_lams {tys : List TypeBinding} {K : Known} {vs vs' : List Binding} (h : KnownV A O P tys K vs) {A' : Ask} :
     KnownV A' O P [] { lams := K.lams } vs' :=
   ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h,
-    fun S l T us _ hl hS hu hτ => h.lams S l T us _ hl hS hu (.inr (hτ.elim id id)), valuedCalls_nil, fun _ h => by simp at h⟩
+    fun C S l T us _ hl hS hu hτ => h.lams C S l T us _ hl hS hu (.inr (hτ.elim id id)), valuedCalls_nil, fun _ h => by simp at h⟩
 
 /-- What is known in the body of a function: of lambdas, where it has no type parameters, and of calls. -/
 def Known.inBody (K : Known) (f : Id) (tparams : List Id) : Known where
-  lams := if tparams.isEmpty then K.lams else fun _ _ => none
+  lams := if tparams.isEmpty then K.lams else fun _ _ _ => none
   calls := K.calls
   seen := f :: K.seen
 
@@ -195,9 +196,9 @@ theorem knownV_inBody {tys tys0 : List TypeBinding} {K : Known} {vs vs' : List B
     {f : Id} {tparams : List Id} {tps : List Ty} :
     KnownV A' O P (bind_types tparams tps tys) (K.inBody f tparams) vs' := by
   refine ⟨fun _ _ _ hf => by simp [Known.inBody] at hf, fun _ h => by simp [Known.inBody] at h,
-    fun _ h => by simp [Known.inBody] at h, fun S l T us τ hl hS hu hτ => ?_, h.calls, fun _ h => by simp [Known.inBody] at h⟩
+    fun _ h => by simp [Known.inBody] at h, fun C S l T us τ hl hS hu hτ hC => ?_, h.calls, fun _ h => by simp [Known.inBody] at h⟩
   cases tparams with
-  | nil => exact h.lams S l T us τ hl hS hu (.inr (hτ.elim (fun h => by simpa [bind_types] using h) id))
+  | nil => exact h.lams C S l T us τ hl hS hu (.inr (hτ.elim (fun h => by simpa [bind_types] using h) id)) hC
   | cons => simp [Known.inBody] at hl
 
 theorem lookup_filter_some {β : Type} {q : Id → Bool} : ∀ {F : List (Id × β)} {f : Id} {b : β},

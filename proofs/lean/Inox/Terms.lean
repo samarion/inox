@@ -3358,24 +3358,36 @@ def falseSyms (facts : List Term) : List Term :=
     | _ => none).eraseDups.filter fun c =>
       decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
 
+/-- The pairs of Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
+def samePairs (facts : List Term) : List (Term × Term) :=
+  (facts.flatMap fun t =>
+    let e := match t with
+      | .Apply (.Apply (.UOp .imp) _) e => e
+      | e => e
+    match e with
+    | .Apply (.Apply (.UOp .eq) c@(.UConst _ _)) d@(.UConst _ _) => [(c, d)]
+    | _ => []).eraseDups.filter fun (c, d) =>
+      decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool) && decide (__smtx_typeof (__eo_to_smt d) = SmtType.Bool)
+
 /-- The Boolean symbols that the facts `facts` of the rules of kind `Unreachable` say are false,
-and those that they are defined from under a guard, through the guarded definitions of `fresh`:
-the failures of the calls that cannot fail, and of the calls of their bodies. -/
-def unreachedSyms (fresh : List Step) (facts : List Term) : List Term :=
-  go (fresh.length + 1) (falseSyms facts) (falseSyms facts)
+and those that they are defined from under a guard, through the guarded definitions of `fresh`, or
+that the facts `same` say are the same (`samePairs`): the failures of the calls that cannot fail, and
+of the calls of their bodies. -/
+def unreachedSyms (fresh : List Step) (facts same : List Term) : List Term :=
+  go (samePairs same) (fresh.length + 1) (falseSyms facts) (falseSyms facts)
 where
-  /-- `seen` with the symbols that those of `todo` are defined from, `n` deep. -/
-  go : Nat → List Term → List Term → List Term
+  /-- `seen` with the symbols that those of `todo` are defined from, or the same as by `same`, `n` deep. -/
+  go (same : List (Term × Term)) : Nat → List Term → List Term → List Term
     | 0, seen, _ => seen
     | n + 1, seen, todo =>
       if todo.isEmpty then seen else
-      let next := ((todo.flatMap fun c => fresh.flatMap fun st => match st with
+      let next := ((todo.flatMap fun c => (same.filter (·.1 == c)).map Prod.snd ++ fresh.flatMap fun st => match st with
         | .defineGuarded c' _ rhs => if c' == c then constsOf rhs else []
         | _ => []).filter fun c => decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)).eraseDups.filter
           fun c => !seen.contains c && fresh.all fun st => match st with
             | .defineGuarded _ _ _ => true
             | st => st.const != c
-      go n (seen ++ next) next
+      go same n (seen ++ next) next
 
 /-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
 `(=> b (=> (not g) (not c)))` of `facts` says are false where the guard is: the value of a
@@ -3394,13 +3406,7 @@ def falseElses (fresh : List Step) (facts : List Term) : List Term :=
 
 /-- The Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
 def sameSyms (facts : List Term) : List Term :=
-  (facts.flatMap fun t =>
-    let e := match t with
-      | .Apply (.Apply (.UOp .imp) _) e => e
-      | e => e
-    match e with
-    | .Apply (.Apply (.UOp .eq) c@(.UConst _ _)) d@(.UConst _ _) => [c, d]
-    | _ => []).eraseDups.filter fun c => decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+  (samePairs facts).flatMap fun (c, d) => [c, d]
 
 /-- The step of `strictDefs` in the place of `st`. -/
 def strictStep (syms : List Term) (st : Step) : Step := match st with
@@ -3555,10 +3561,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let kinds := factKinds checked counts ruleTerms fresh0
     let ofKind := fun (k : String) => ((facts.zip kinds).filter (·.2.1 == k)).map (·.1)
     let unreachable := ofKind "Unreachable"
+    let dispatched := ofKind "DispatchFailure"
     -- and so are those that are the failures of applications, as these fail only where a function runs
     let (fresh, strict) := strictDefs fresh0
-      (unreachedSyms fresh0 unreachable ++ falseElses fresh0 facts ++ sameSyms (ofKind "DispatchFailure"))
-    let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
+      (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched)
+    let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable dispatched).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have
     -- the instances at them in the place of the local symbols, so that a counterexample is only
@@ -4289,6 +4296,50 @@ def termHash : Term → UInt64
   | t => hash t.ctorIdx
 
 instance : Hashable Term := ⟨termHash⟩
+
+/-- The elements of `l` where the first list has `true`, or has nothing. -/
+def keptBy {α : Type} : List Bool → List α → List α
+  | false :: ks, _ :: l => keptBy ks l
+  | true :: ks, x :: l => x :: keptBy ks l
+  | _, l => l
+
+/-- The steps of `fresh`, with the names `acc`, whose constants the terms of `acc` or the clauses of steps after them that are
+kept mention: a step only mentions constants of those before it. -/
+def neededSteps (fresh : List Step) (acc : Std.HashSet SmtEval.native_String) : List Step × Std.HashSet SmtEval.native_String :=
+  fresh.foldr (fun st (kept, acc) => match asConst (__eo_to_smt st.const) with
+    | some (s, _) => if acc.contains s then (st :: kept, addClauseNames acc st.clauses) else (kept, acc)
+    | none => (st :: kept, addClauseNames acc st.clauses)) ([], acc)
+
+/-- The steps `r` without the facts that the proof doesn't assume, and without the definitions that nothing else mentions
+then: the proof refutes the others, so these needn't hold. -/
+def TermSteps.onlyUsed (r : TermSteps) : TermSteps :=
+  let used := Std.HashSet.ofList r.assums
+  let ks := r.facts.map used.contains
+  let facts := keptBy ks r.facts
+  let (fresh, names) := neededSteps r.fresh (addClauseNames {} (r.assums ++ r.base ++ r.query ++ facts ++ r.cxInst ++
+    r.cx.flatMap (·.flatMap fun (a, b) => [a, b]) ++ r.skolems.flatMap (fun (a, b, c, d) => [a, b, c, d]) ++
+    r.derived.map (·.clause) ++ r.splits))
+  { r with
+    facts, fresh, kinds := keptBy ks r.kinds, tags := keptBy ks r.tags
+    starts := r.starts.filter fun (c, _) => match asConst (__eo_to_smt c) with
+      | some (s, _) => names.contains s
+      | none => true }
+
+/-- The definition in a proof that tells that the facts that it doesn't assume are to be left out (`usedSteps`). -/
+def usedMark : Sexp := .expr [.atom "define", .atom "@inox.used", .expr [], .atom "true"]
+
+/-- The steps `r` of a certificate, only with what its proof uses (`TermSteps.onlyUsed`) where the proof has `usedMark`. -/
+def usedSteps (checked : Checked) (r : TermSteps) : TermSteps :=
+  if checked.cpc.any fun
+      | .expr (.atom "define" :: .atom "@inox.used" :: _) => true
+      | _ => false then r.onlyUsed else r
+
+theorem usedSteps_same (checked : Checked) (r : TermSteps) :
+    (usedSteps checked r).assums = r.assums ∧ (usedSteps checked r).trusted = r.trusted := by
+  unfold usedSteps
+  split
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
 
 /-- Decides that a derived clause follows from a clause of `defs`. -/
 def derivedB (defs : Std.HashSet Term) (d : Derived) : Bool :=

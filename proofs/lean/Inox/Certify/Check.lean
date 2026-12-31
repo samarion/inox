@@ -714,7 +714,7 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   if !trustOk r then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    readingsWhy certificate checked r
+    readingsWhy certificate checked (usedSteps checked r)
         ((withTermLets (opReadings certificate (inputReadings R0 sigsAt plain))).map atLooses) <|>
       if ByResults.on then none else
         bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
@@ -809,7 +809,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r none)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked (usedSteps checked r) none)
     | .error _ => none
   | .error _ => none
 
