@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 05:08 (Zurich).
+Last update: December 31, 2026, 07:01 (Zurich).
 
 ## The goal
 
@@ -32,7 +32,7 @@ The proof has one statement and one pipeline.
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
-| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first six compile (`proof-gaps-built`) |
+| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first seven compile (`proof-gaps-built`) |
 
 ## Status
 
@@ -67,7 +67,8 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `19c48877d` (third batch) | Passes, no `sorry` | 474 of 509: both of `domain-bag-with-refined-elements` are new, none lost | 39 of 42, the same ones |
 | `e8f320f55` (fourth batch) | Passes, 9,676 modules, no `sorry` | 480 of 509: all five of `expressions/bags` and `reads-of-nested-collections` are new, none lost | 40 of 42: `lamq` is new |
 | `af013f136` (fifth batch) | Passes, 9,684 modules, no `sorry` | 481 of 509: `dependent-not-lucky`, lost since `14f1cc54e`, is proved again, none lost | 40 of 42, the same ones |
-| `29f8537ac` (sixth batch, `proof-gaps-built`) | Passes, 9,721 modules, no `sorry` | 493 of 509: all twelve of `extensional-lambdas-on-functions-and-abstract-values` are new, as their check now takes 55 seconds; none lost | 40 of 42, the same ones |
+| `29f8537ac` (sixth batch) | Passes, 9,721 modules, no `sorry` | 493 of 509: all twelve of `extensional-lambdas-on-functions-and-abstract-values` are new, as their check now takes 55 seconds; none lost | 40 of 42, the same ones |
+| `f869c5e9f` (seventh batch, `proof-gaps-built`) | Passes, 9,729 modules, no `sorry` | 493 of 509, the same ones | 40 of 42, the same ones |
 
 The regression certificates have 60 seconds for each file.
 
@@ -81,11 +82,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Build the seventh batch once, from `seventh-batch`: a faster check of the largest certificates, functions that take or return sets of
-   quotients, results of uninterpreted functions whose type is refined by a predicate on the arguments, and the premise of
-   `Congruence`. It waits for a change to the reader, for calls that Inox evaluates to lambdas. Measure both sets.
-2. State the premises of `Holds` and the recursive `Enables`, which have no chain of earlier steps. The one of
-   `Unreachable` is stated (`FailChained`, see below).
+1. Collect the eighth batch on `eighth-batch` and build it once: extensional equality of datatypes that come back to themselves through
+   functions, with one more certificate (`extensional-total-functions-in-a-stream` 1), and uninterpreted functions next to quotients. Measure both sets.
+2. State the premises of the recursive `Enables` and of `Holds`, which have no chain of earlier steps. Those of `Unreachable` and
+   `Congruence` are stated and proved sufficient (see below). Check the order of the symbols for all kinds of steps.
 3. Take up the two paused pieces, or drop them, once it is settled who works on them.
 4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
@@ -111,7 +111,9 @@ the parts depend on each other:
    every `Dispatched` fact and all but the recursive later `Enables` are chained at refutation. For
    `Unreachable`, `FailChained` ([`UnreachableChained.lean`](../Inox/Rules/Coverage/UnreachableChained.lean)) states a chain that also uses
    the clauses that rule out failures; it leaves out refutations by cases, and failures that rest on the definitions of steps.
-   `Holds` rests on the query, and `Congruence` of counterexample instances needs congruence: their premises need more than the steps.
+   For `Congruence`
+   of two instances of counterexamples, `CongCx` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)) states the premise over the
+   steps that define them; no check of the checker decides it yet, and the test suites don't need one. `Holds` rests on the query.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
 4. **The counterexamples and the axioms**, which rest on both.
@@ -125,9 +127,9 @@ The set is of an Inox with #814: 509 certificates, of which the sixth batch prov
 | Certificates | Why | Where |
 |---|---|---|
 | `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
-| `BinarySearchTreeQuant2` (2) | One isn't linked; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
+| `BinarySearchTreeQuant2` (2) | One needs an invariant with quantifiers; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
 | `Instantiation`, `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | `Instantiation` needs quantifiers over disjunctions; `Tutorial-0` needs two changes of the semantics, which are to be decided |
-| `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | The cause is being looked for |
+| `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | `MergeSort2` needs uninterpreted constants of generic types in the encoding of bags; `split` needs results that are tuples bound by a `let`, and functions at abstract sorts. In progress |
 | `Formulas-1` | Accepted, but the check takes over six minutes | The search is being made faster |
 | `sort-preserves-content-2` | Accepted, but the check takes 94 seconds | The search is being made faster |
 | `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values | The encoder |
@@ -153,6 +155,9 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 07:01.** The seventh batch passes the full build; both sets of certificates give the same answers. It covers functions that take, return or
+  compare sets of quotients, calls that Inox evaluates to lambdas, lets anywhere in the bodies of quantifiers, and results of uninterpreted
+  functions refined by a predicate on the arguments. The premise of `Congruence` is stated for the converse.
 - **December 31, 04:56.** The sixth batch passes the full build and proves twelve more certificates, those of
   `extensional-lambdas-on-functions-and-abstract-values`, whose check is now fast enough; none is lost. It also covers lets in the bodies of quantifiers,
   lambdas that Inox makes of the bodies of other lambdas, and function values with flat results next to quotients. For the converse, `Typed` and

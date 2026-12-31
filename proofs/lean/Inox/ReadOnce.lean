@@ -375,7 +375,12 @@ meta partial def visit (f : Name) : StateRefT State MetaM Unit := do
     let mkDef (n : Name) (t v : Expr) : MetaM Declaration := do
       return .defnDecl { name := n, levelParams := info.levelParams, type := t, value := v
                          hints := .regular (getMaxHeight (← getEnv) v + 1), safety := .safe }
-    addAndCompile (← mkDef entry.read readT readV)
+    addDecl (← mkDef entry.read readT readV)
+    -- what a function that the compiler puts in the place of its name gives a partial application of it to
+    -- is computed once, and not at each of the calls of that
+    if Compiler.hasMacroInlineAttribute env g then
+      setEnv (← ofExcept (Compiler.inlineAttrs.setValue (← getEnv) entry.read .macroInline))
+    compileDecl (← mkDef entry.read readT readV)
     let onceD ← mkDef entry.once info.type onceV
     addDecl onceD (forceExpose := true)
     compileDecl onceD
