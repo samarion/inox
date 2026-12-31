@@ -989,6 +989,21 @@ def subExprs : Nat → Expr → List Expr
 def selTargets (n : Nat) (e : Expr) : List Expr :=
   (subExprs n e).filterMap fun | .ADTSelector a _ => some a | _ => none
 
+/-- What the lowering inlines for the variable `x` of a let around `b`, which is lowered to `e'` (`findVar`): where `b` is a
+lambda, under more lets or none, the argument of the function of its code that is for `x`. -/
+def letArg (S : LSig) (x : Id) (b e' : Expr) : Option Expr :=
+  if isLetsLam b then match e' with
+    | .FunctionInvocation c _ args => (((S.lamArgs c).zip args).find? (·.1.1 == x)).map (·.2)
+    | _ => none
+  else findVar x 1000 b e'
+
+/-- The kind of the value `a` of the let of `letArg`: that of the capture, where the body is a lambda. -/
+def letKind (S : LSig) (Γ : Id → Option (Expr × LK)) (x : Id) (a b e' : Expr) : Option LK :=
+  if isLetsLam b then match e' with
+    | .FunctionInvocation c _ _ => some (S.lamKind c x)
+    | _ => none
+  else kindOf S Γ a
+
 mutual
 /-- The arguments of the application `e`, or of the call of a function. -/
 def argsOf : Expr → List Expr
@@ -1079,7 +1094,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       else a matches .Lambda _ _ && match Inox.Simplified.substL x a 1000 b with
         | some b' => lowersCheck S n Γ b' e' k
         | none => false) ||
-      (!S.strict || totalB 1000 Γ a .any) && ((match findVar x 1000 b e' with
+      (!S.strict || totalB 1000 Γ a .any) && ((match letArg S x b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
         (lowersCheck S n Γ a a' .real && lowersCheck S n (bindCtx Γ x (some (a', .real))) b e' k) ||
@@ -1088,7 +1103,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (lowersCheck S n Γ a a' .prim &&
           lowersCheck S n (bindCtx Γ x (some (a', .prim))) b e' k) ||
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k) ||
-        match kindOf S Γ a with
+        match letKind S Γ x a b e' with
           | some ka => lowersCheck S n Γ a a' ka &&
             lowersCheck S n (bindCtx Γ x (some (a', ka))) b e' k
           | none => false

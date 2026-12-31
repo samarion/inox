@@ -1511,6 +1511,12 @@ differ.
   application of a lambda of the outer parameters to the arguments of witnesses, `(x => (y => x + y))(w)`, and the lets
   around the inner lambda stay (`innerLams` of [`LetVars.lean`](../Inox/Certify/LetVars.lean)), so the inner lambda
   keeps the form that the link has a code for. This is done for lambdas up to three deep in others.
+  Where the outer lambda takes a function, the solver may also apply it to an inner lambda, and compare what that gives:
+  `y => 1 + h(y)` where `h` is `y => 1 + w(y)`. The expression of the input is then a let of the parameter, `h`, whose
+  value is that of the inner lambda at the witness (`innerLamsIn`), and the captures of the query say what it is
+  lowered to (`letArg` of [`Relation.lean`](../Inox/Lowered/Relation.lean)).
+- The lambdas of the constraints are read both as the input has them and as Inox simplifies them
+  (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
   that holds has evaluated it (`settled` of
   [`QueryKnown.lean`](../Inox/Joined/QueryKnown.lean)). A field that not every

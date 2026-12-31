@@ -167,11 +167,17 @@ def underLets : Expr → Expr × (Expr → Expr)
   | .Let x a b => let (l, f) := underLets b; (l, fun e => .Let x a (f e))
   | e => (e, id)
 
+/-- The expression `e` of the parameters `ps` at the arguments `ws`: an application where these are variables, and lets of
+them otherwise, in which the link finds what the lambda `e` captures. -/
+def withArgs (ps : List Param) (ws : List Expr) (e : Expr) : Expr :=
+  if ws.all fun | .Variable _ => true | _ => false then .Application (.Lambda ps e) ws
+  else ((param_ids ps).zip ws).foldr (fun (x, w) e => .Let x w e) e
+
 /-- The lambdas in the bodies of the lambdas `ls`, `n` deep: those that mention none of their parameters, and the others with
-each list of variables that `args` gives for the types of the parameters as their arguments. The solver compares such lambdas where
+each list of expressions that `args` gives for the types of the parameters as their arguments. The solver compares such lambdas where
 it applies the ones around them. Each lambda of `ls` has a function that puts an expression of its variables under the parameters
 of the lambdas around it, applied to such arguments: the lambda is then one of the input itself, whose code the link has. -/
-def innerLams (args : List Ty → List (List Id)) : Nat → List (Expr × (Expr → Expr)) → List Expr
+def innerLams (args : List Ty → List (List Expr)) : Nat → List (Expr × (Expr → Expr)) → List Expr
   | 0, _ => []
   | n + 1, ls =>
     let new := ls.flatMap fun (l, wrap) =>
@@ -181,7 +187,7 @@ def innerLams (args : List Ty → List (List Id)) : Nat → List (Expr × (Expr 
         let wrap := wrap ∘ lets
         let (closed, under) := (openLams 1000 b).partition fun l => !(param_ids ps).any (occurs_free · l)
         closed.map (·, wrap) ++ if under.isEmpty then [] else (args ((param_types ps).map erase)).flatMap fun ws =>
-          under.map (·, fun e => wrap (.Application (.Lambda ps e) (ws.map .Variable)))
+          under.map (·, fun e => wrap (withArgs ps ws e))
       | _ => []
     new.map (fun (l, wrap) => wrap l) ++ innerLams args n new
 
@@ -199,12 +205,59 @@ def comparedArgs (r : TermSteps) (tys : List (Id × Ty)) : List Ty → List (Lis
     let ws := ws.filter fun w => w.length == Ts.length && (w.zip Ts).all fun (w, T) => tyBeq (erase w.2) T
     (ws.map (·.map Prod.fst) ++ (argLists vs Ts).take 100).eraseDups
 
+/-- How often the constant `c` is one that a step defines as a function of a constant of this kind, `n` times at most, where
+`ds` has the arguments of the functions in the definitions. -/
+def nestedDefs (ds : List (Id × List Id)) : Nat → Id → Nat
+  | 0, _ => 0
+  | n + 1, c => match ds.lookup c with
+    | some cs => (cs.map (nestedDefs ds n)).foldl max 0 + 1
+    | none => 0
+
+/-- How deep the lambdas that the witnesses of `r` compare capture others that the solver has made too. -/
+def comparedDepth (r : TermSteps) : Nat :=
+  let ds : List (Id × List Id) := (definedConsts r).filterMap fun p =>
+    match queryOf r.tuples (appIds r) [p.2] with
+    | [.UninterpretedCall _ _ es] | [.FunctionInvocation _ _ es] =>
+      some (constId p.1, es.filterMap fun | .Variable x => some x | _ => none)
+    | _ => none
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let qs := (witFsC r (dataOf r) (sigsR r) Γ).flatMap fun w => [w.2.2.1.1, w.2.2.2.1.1]
+  -- the sides of the other witnesses have the definitions of such constants in their place
+  let rec calls : Expr → Nat
+    | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es => (es.attach.map fun ⟨e, _⟩ => calls e).foldl max 0 + 1
+    | _ => 0
+  let ts := (witTsOf r (dataOf r) (sigsR r) Γ).flatMap fun w => [calls w.a, calls w.b]
+  (qs.map (nestedDefs ds 4) ++ ts).foldl max 0
+
+/-- The lambdas in the bodies of the lambdas `ls` (`innerLams`), where the arguments of a parameter of a type of functions may
+also be such lambdas, `n` deep: a lambda can capture the value of another. -/
+def innerLamsIn (args : List Ty → List (List Expr)) (ls : List Expr) : Nat → List Expr
+  | 0 => innerLams args 3 (ls.map (·, id))
+  | n + 1 =>
+    let es := innerLamsIn args ls n
+    -- the parameters of the lambda that `e` is, under applications
+    let rec params : Expr → Option (List Ty)
+      | .Application (.Lambda _ b) _ => params b
+      | .Let _ _ b => params b
+      | .Lambda ps _ => some ((param_types ps).map erase)
+      | _ => none
+    let of (T : Ty) : List Expr := match T with
+      | .FunctionType Ts _ => es.filter fun e => (params e).any fun Us => tysBeq Us Ts
+      | _ => []
+    let more (Ts : List Ty) : List (List Expr) :=
+      if Ts.any (· matches .FunctionType _ _) then
+        -- each parameter of a type of functions, with the arguments of the others
+        (args Ts).flatMap fun as => (List.range Ts.length).flatMap fun i =>
+          (((Ts[i]?).map of).getD []).map fun e => as.set i e
+      else []
+    es ++ (innerLams (fun Ts => (more Ts).take 100) 3 (ls.map (·, id))).filter fun e => !es.any (exprBeq e)
+
 /-- The lambdas that the witnesses of `r` may compare beside the expressions of the input `R`: those of `late`, and those in the
-bodies of other lambdas (`innerLams`). -/
+bodies of other lambdas (`innerLams`), also as Inox simplifies them (`InputRead.steppedOf`). -/
 def comparedLams (R : InputRead) (r : TermSteps) (tys : List (Id × Ty)) (late : List Expr) : List Expr :=
-  let ls := (R.query ++ late).flatMap (openLams 1000)
+  let ls := (R.query ++ late ++ R.query.map R.steppedOf).flatMap (openLams 1000)
   let ls := ls.foldl (fun acc e => if acc.any (Inox.Lowered.exprEq 1000 e) then acc else acc ++ [e]) []
-  late ++ innerLams (comparedArgs r tys) 3 (ls.map (·, id))
+  late ++ innerLamsIn (fun Ts => (comparedArgs r tys Ts).map (·.map .Variable)) ls (comparedDepth r - 1)
 
 /-- The steps `r` whose query has the definitions of the constants of the lets of `ds`, without their guards, and
 the constants of its lambdas (`letLamClauses`). That a copy of a constant is equal to it is a fact. -/

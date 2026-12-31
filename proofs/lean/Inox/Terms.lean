@@ -2330,7 +2330,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let params := (lams.flatMap (·.2)).foldl (init := []) fun acc (x, s) =>
     if names.contains x || acc.any (·.1 == x) then acc else acc ++ [(x, s)]
   -- the lambdas that nothing applies, applied to symbols of their own by the function that applies
-  -- those of the same parameters
+  -- those of the same type (`Checked.appliers`), or of the same parameters
   let unapplied : List (Sexp × List (String × Sexp)) := known'.filterMap fun (v, c) => do
     if applied.any fun (c, _) => match c with | .expr (_ :: v' :: _) => v' == v | _ => false then failure
     let call : List Sexp := match c with | .expr es => es | c => [c]
@@ -2342,7 +2342,10 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
       | .expr (d :: _ :: args) => if args.map (match · with | .atom x => sorts x | _ => none) ==
           own.map (some ·.2) then some d else none
       | _ => none).eraseDups
-    let [d] := ds | none
+    -- the function of the type of the lambda, where the certificate has it, as sorts are of several types
+    let d ← match (match v with | .atom x => checked.appliers.lookup x | _ => none) with
+      | some d => if names.contains d then some (.atom d) else none
+      | none => match ds with | [d] => some d | _ => none
     let args : List (String × Sexp) := own.zipIdx.map fun (p, i) => (s!"inox.arg.{text v}.{i}", p.2)
     let (b, _) ← (liftLambdas (caps.filter (fun p => !own.any (·.1 == p.1)) ++ own) [] b).run lams
     let σ : List (String × Sexp) := (caps.map (·.1)).zip us ++ (own.map (·.1)).zip (args.map (Sexp.atom ·.1))
@@ -2404,8 +2407,11 @@ def liftDefined (checked : Checked) : Checked :=
   let qls := qls ++ (qls.map (letsConsts checked.script 1000)).filter fun l => !qls.contains l
   if qls.isEmpty && !checked.defined.any (·.any special) && !checked.expressions.any hasLambda then
     checked else
-  match (if qls.isEmpty then none else liftDefinedWith checked qls).orElse fun _ =>
-      liftDefinedWith checked [] with
+  let lift (qls : List Sexp) := if qls.isEmpty then none else liftDefinedWith checked qls
+  let qls := qls ++ if qls.isEmpty then [] else checked.steppedLambdas
+  -- a lambda of a constraint that Inox simplifies may mention symbols that the script doesn't have
+  let known (_ : Unit) := qls.filter fun l => (liftDefinedWith checked [l]).isSome
+  match ((lift qls).orElse fun _ => lift (known ())).orElse fun _ => liftDefinedWith checked [] with
   | some c => c
   | none => { checked with defined := checked.defined.map (·.filter (!special ·)) }
 
