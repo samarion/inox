@@ -884,7 +884,7 @@ theorem genSigs_of_decl (hat : unintsAtCheck C R0 = true) (h : unintDeclCheckP C
 
 /-- **The encodings of the interpretations of uninterpreted functions with type parameters are typed**: those of
 `genSigs` are the encodings of the bodies of the input, which type check (`InterpsEncodableG`). -/
-theorem encInterp_gen {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterps C R0 Re)
+theorem encInterp_gen (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
@@ -1034,7 +1034,7 @@ theorem instsFit_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterp
     fun x e hx => hx ▸ freshOf_not_free e, rfl, encSigs C R0 Re ++ genSigs C R0, copiesFit_append (copiesFit_of hF hG
       fun g nm tparams ids pts r body hl => ?_), fun f us ts u hd hdu => ?_, fun t d hd hdt he => ?_,
     fun f us ts u hm => (List.mem_append.1 hm).elim (encInterp_of hO hi hb hpf hef hdc hUD hE h hmc)
-      (encInterp_gen hO hi hb hpf hef hdc hUD hat hEG)⟩
+      (encInterp_gen hi hb hpf hef hdc hUD hat hEG)⟩
   · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl
     simp only [FunDef.FunDef.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
