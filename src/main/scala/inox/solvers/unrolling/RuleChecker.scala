@@ -27,6 +27,8 @@ class RuleCheckFailure(msg: String) extends Exception(msg)
   *    rules, have an order in which each comes after the symbols that the other arguments of its
   *    rule mention (see [[checkInOrder]]), where the solver gives the symbols of its terms (see
   *    [[constantsOf]]);
+  *  - the facts of the rules that introduce no symbol follow, by unit propagation, from the steps
+  *    of the rules before them (see [[checkChained]]), for the kinds that [[ChainCheck]] makes fail;
   *  - every check whose unsatisfiable answer the solver returns only assumes the assumptions of
   *    the query and the completeness of the open conjunctions and disjunctions that refutations may
   *    assume (see [[OpenJunctions.AssumedComplete]]), and has no clauses that only restrict its
@@ -55,7 +57,18 @@ trait RuleChecker { self: Templates =>
       * with the symbols that their other arguments mention (see [[checkInOrder]]). */
     private[RuleChecker] val steps = new IncrementalSeq[Step]
 
-    val incrementals: Seq[IncrementalState] = Seq(built, introduced, refutable, steps)
+    /** Unit propagation over the clauses of the rules that introduce symbols (see [[checkChained]]),
+      * and over all the clauses that the rules built, which says more of what is missing. */
+    private[RuleChecker] lazy val stepChains = new UnitChains[Encoded](e => shapeOf(e).getOrElse(Shape.Atom))
+    private[RuleChecker] lazy val allChains = new UnitChains[Encoded](e => shapeOf(e).getOrElse(Shape.Atom))
+
+    /** The targets of the [[Rule.Enables]] rules, and the plain definitions of the [[Rule.Define]]
+      * rules, to tell the first [[Rule.Enables]] rule of a target from the later ones. */
+    private[RuleChecker] val targets = new IncrementalSet[Encoded]
+    private[RuleChecker] val plainDefs = new IncrementalMap[Encoded, Encoded]
+
+    val incrementals: Seq[IncrementalState] =
+      Seq(built, introduced, refutable, steps, targets, plainDefs, stepChains, allChains)
   }
 
   import ruleCheckerState._
@@ -105,6 +118,10 @@ trait RuleChecker { self: Templates =>
       }
 
       recordStep(rule)
+      checkChained(rule, clauses, rule match {
+        case _: Rule.Unfold | _: Rule.Instance => generated.toSeq
+        case _ => clauses
+      })
 
       for (s <- symbol) introduced.get(s) match {
         case Some(other) =>
@@ -189,6 +206,60 @@ trait RuleChecker { self: Templates =>
   /** The symbols that `e` mentions, if the solver can tell. Where it can't, [[checkInOrder]] checks
     * nothing. */
   protected def constantsOf(e: Encoded): Option[Set[Encoded]] = None
+
+  /** The structure of `e` for unit propagation, if the solver can tell. Where it can't,
+    * [[checkChained]] checks nothing. */
+  protected def shapeOf(e: Encoded): Option[Shape[Encoded]] = None
+
+  /** Checks `Chained` (see `proofs/lean/Inox/Rules/Coverage/Chains.lean`) for the facts of the rules
+    * of [[ChainCheck.kinds]] that don't introduce a symbol: that unit propagation over the clauses
+    * of the rules before it that introduce a symbol (those of [[Rule.Define]], [[Rule.Hypothesis]],
+    * [[Rule.Root]], [[Rule.Outside]], [[Rule.SameLambda]] and the first [[Rule.Enables]] rule of
+    * each target) makes a term both true and false where the premise of the fact is true and its
+    * conclusion false. A later [[Rule.Enables]] rule of a target is such a fact, but one whose
+    * blocker has a plain definition of which the target is a conjunct follows from it
+    * (`clausesIT_derived`), and is not checked. The kinds of [[ChainCheck.failing]] fail on a fact
+    * that isn't chained; [[ChainCheck]] counts the others. */
+  private def checkChained(rule: Rule, clauses: Clauses, all: Seq[Encoded]): Unit = if (shapeOf(trueT).isDefined) {
+    val kind = rule.productPrefix
+    val (isFact, isStep) = rule match {
+      case Rule.Enables(blocker, target) =>
+        val derived = plainDefs.get(blocker).exists(v => conjunctsOf(v).contains(target))
+        val later = targets(target) || introduced.contains(target)
+        targets += target
+        (later && !derived, !later && !derived)
+      case _: Rule.Define | _: Rule.Hypothesis | _: Rule.Root | _: Rule.Outside | _: Rule.SameLambda =>
+        (false, true)
+      case _ => (ChainCheck.kinds(kind), false)
+    }
+    rule match {
+      case Rule.Define(None, literal, value) => plainDefs += literal -> value
+      case _ =>
+    }
+
+    if (isFact) for (clause <- clauses) {
+      val start = shapeOf(clause) match {
+        case Some(Shape.Implies(premise, conclusion)) => Seq(premise -> true, conclusion -> false)
+        case _ => Seq(clause -> false)
+      }
+      val bySteps = stepChains.clashes(start)
+      val byAll = bySteps || allChains.clashes(start)
+      val label = rule match {
+        case Rule.Enables(_, target) => introduced.get(target) match {
+          case Some(other) => s"Enables (of a target that a $other rule introduces)"
+          case None => "Enables (a later blocker of a target)"
+        }
+        case _ => kind
+      }
+      ChainCheck.record(label, bySteps, byAll, asString(clause))
+      if (!bySteps && ChainCheck.failing(kind)) {
+        fail(s"The fact of a $kind rule follows from no chain of the steps before it (Chained): " + asString(clause))
+      }
+    }
+
+    if (isStep) clauses.foreach(stepChains.add)
+    all.foreach(allChains.add)
+  }
 
   /** The conjuncts of `e`, or `e` itself if it is no conjunction. */
   protected def conjunctsOf(e: Encoded): Seq[Encoded] = Seq(e)

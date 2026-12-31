@@ -101,11 +101,11 @@ the parts depend on each other:
    depend on it. `RuleChecker` now checks it in the tests, for the rules that introduce symbols by themselves, and it holds on all
    the suites. It is not proved, and the steps of counterexamples and of local definitions are not checked.
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
-   steps from the blocker to what the rule says. The solver has this chain when it applies the rule, so the premise can be
-   stated of the sequence of rules before it, for all these kinds at once, in place of one lemma for each shape of chain. It is
-   stated and proved sufficient on `nontemplate-rule-premises`, but the check while Inox runs shows that most of these steps have no
-   such chain. `Dispatched` and `Typed` introduce symbols, so they should be read as definitions; `Unreachable` and `Holds` follow
-   from the meaning of the query. So these kinds need more than this one premise.
+   steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
+   these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
+   facts ([Where Inox has no chain](accepted-rules.md#where-inox-has-no-chain)): `Dispatched` and `Typed` introduce what they speak of,
+   later blockers of `Enables` targets are new reasons for the target, `Unreachable` and `Holds` rest on the query, and `Congruence`
+   of counterexample instances needs congruence. The checker or the rules have to change for these.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
 4. **The counterexamples and the axioms**, which rest on both.
