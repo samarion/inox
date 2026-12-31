@@ -205,7 +205,7 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 local notation "PP" => Program.Program fs cs ss is eqs ft
 
 /-- A held Boolean expression holds or fails on any two graphs alike. -/
-theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {e : Expr} (he : Inox.FMono.propForm e = false ∧ leafB e = true ∧ heldE Q B e = true)
@@ -223,7 +223,7 @@ theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : (invNames ss).all
 
 /-- A held proposition evaluates alike on any two graphs: to itself where it is a proposition, and as
 a held expression otherwise (`held_graph_eq`). -/
-theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
     {A A' : Asm} {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {e : Expr} (he : heldTP Q B e = true) {fuel : Int} {env : Env} :
@@ -239,7 +239,7 @@ functions of `B`, where `B` holds the functions that its functions call. The qua
 same truth on both, as their instances do, and these get stuck on both alike, which matters where the
 functions are partial. -/
 theorem ftruth_graphs (hO : O.Sound) (hB : heldFuns Q fs B = true)
-    (hI : (invNames ss).all B.contains = true) :
+    (hI : CtorsHeld Q B cs ss) :
     ∀ e, heldTP Q B e = true → ∀ {G G' : Graph}, (∀ f, B.contains f = true → G f = none) →
       (∀ f, B.contains f = true → G' f = none) → (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
       ∀ fuel env r, ftruthA (asmC G O PP) G O PP fuel env e = .Ok r →
@@ -346,14 +346,13 @@ theorem predDecidedOn_of {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List
     (hO : O.Sound) (hTW : O.TypingWF (.Program fs cs ss is eqs ft))
     (hh : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} {tps : List Ty} {x y : Value}
     (hT : ∀ n t env, call O (.Program fs cs ss is eqs ft) false n f tps [] [x, y] = .Ok (.PropV t env) →
-      Inox.FMono.propForm t = true ∧ heldTP (nonRep cs ss) (heldSet fs cs ss) t = true)
+      Inox.FMono.propForm t = true ∧ heldTP (heldIds fs cs ss) (heldSet fs cs ss) t = true)
     (hd : PredDecided O (.Program fs cs ss is eqs ft) f tps x y) :
     PredDecidedOn Gs O (.Program fs cs ss is eqs ft) f tps x y := by
   intro n t env hc
   obtain ⟨hp, ht⟩ := hT n t env hc
   obtain ⟨m, b, hb⟩ := hd n t env hc
-  simp only [heldOk, Bool.and_eq_true] at hh
-  refine ⟨m, b, ftruth_graphs hO hh.1 hh.2 t ht (fun _ _ => rfl) hG.1
+  refine ⟨m, b, ftruth_graphs hO hh heldIds_ctors t ht (fun _ _ => rfl) hG.1
     (fun s hs => ⟨rfl, hG.2 s hs⟩) _ _ _ hb, ?_⟩
   exact (Inox.Truth.ftruth_prop hO hTW hp hb).2.1
 
@@ -375,7 +374,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
     (hL : PredLowers Gs G Ps P S f g o [k, k])
     (hb : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → ∀ tparams params body,
-      FunIn f tparams params body Ps → heldTP (nonRep cs ss) (heldSet fs cs ss) body = true)
+      FunIn f tparams params body Ps → heldTP (heldIds fs cs ss) (heldSet fs cs ss) body = true)
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
     (hcl : boundTys S.tenv tps = true)

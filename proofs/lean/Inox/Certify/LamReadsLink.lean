@@ -91,7 +91,7 @@ def lamReadsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
           repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           fnFreeT u && adtsCmpT P u && eqTyCheck (dataOf r) (sigOf q.eq).ret &&
           (readNamed P rs named).any (SameBody.sameBody ids b) && rs.all (fun r => rs.all fun r' => !occurs_free r.1.1 (readTerm P r'.1.2.2 r'.2 r'.1.2.1)) &&
-          heldE (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) named &&
+          heldE (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) named &&
           lamLowersB (L.sig R) Γ' named e k then
         some { code := q
                zs := rds.map fun rd => (rd.z, kindLowTy (quotData (dataOf r) L) rd.k)
@@ -466,7 +466,7 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
   next bs1 hbs1 =>
   have hbd : SameBody.Bound (param_ids ps) (.Env [] (append_env bs1
       (sort_bindings (trim_vars (.Lambda ps b) [] vs)))) := fun x hx => by
-    obtain ⟨v, hv⟩ := bind_all_mem hbs1 hx
+    obtain ⟨v, hv⟩ := Inox.Joined.bind_all_mem hbs1 hx
     exact ⟨v, by simp only [env_vars, Inox.FLocal.append_env_eq]; exact lookup_append_ok hv _⟩
   obtain ⟨body1, hrn, hsb⟩ := (Option.any_eq_true ..).mp hsame
   obtain ⟨m2, hm2, hu3⟩ : ∃ m2, 1 < m2 ∧ feval noGraph O R.program m2 (.Env [] (append_env bs1
@@ -496,8 +496,7 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
   -- and on the graph that the constraints are read with
   have hu4 : feval (linkSrc (cmpSorts R.program) O R F) O R.program m2 (.Env [] (bl ++ append_env bs1
       (sort_bindings (trim_vars (.Lambda ps b) [] vs)))) named = .Ok u2 := by
-    simp only [heldOk, Bool.and_eq_true] at hh
-    exact held_graph hh.1 hh.2 (fun _ _ => rfl) (fun f hf => H.held.1 f hf)
+    exact held_graph hh heldIds_ctors (fun _ _ => rfl) (fun f hf => H.held.1 f hf)
       (fun s hs => ⟨rfl, H.held.2 s hs⟩) hheld hu3
   -- whose lowering has the lowering of it
   obtain ⟨hk1, -⟩ := List.nodup_append.mp hnq
@@ -545,6 +544,48 @@ theorem lamReadsOf_code {q : LamCode} {h : Id} {ps : List Param} {b : Expr} {Γ 
   · cases he
   cases he
   rfl
+
+/-- The rules about the reads of a lambda with the code `-1` hold, as it has no applications. -/
+theorem quotCode_reads_dead (H : QuotBase (cmpSorts R.program) O R r L Q es F)
+    {M : SmtModel} {q : LamCode} {h : Id} {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {B : LamReads}
+    (he : lamReadsOf R r L Q es q h ps b Γ = some B) (hcode : __smtx_model_eval M q.code = .Numeral (-1))
+    {vars : List Binding} : ∀ c C xs s, (sigOf B.code.eq).params = (c, C) :: xs → s ∈ sigsR r →
+      s.name = (sigOf B.code.eq).name → s.params.map Prod.snd = C :: xs.map Prod.snd →
+      s.ret = (sigOf B.code.eq).ret → ∀ f ws n a, HasV (dataOf r) f C →
+      trV (dataOf r) f = __smtx_model_eval M B.code.code → List.Forall₂ (fun u p => HasV (dataOf r) u p.2) ws xs →
+      SRes (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) n s (f :: ws) a →
+      ∀ ms, RawArgs (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) B.reads ws ms →
+      List.Forall₂ (HasV (dataOf r)) ms (B.zs.map Prod.snd) → ∀ bz bs, bind_all (B.zs.map Prod.fst) ms = .Ok bz →
+      bind_all (xs.map Prod.fst) ws = .Ok bs →
+      ∃ m a', feval (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) m
+          (.Env [] (append_env bz (append_env bs vars))) B.body = .Ok a' ∧
+        (HasV (dataOf r) a' (sigOf B.code.eq).ret → trV (dataOf r) a' = trV (dataOf r) a) := by
+  have hBq := lamReadsOf_code he
+  unfold lamReadsOf at he
+  split at he
+  swap
+  · cases he
+  next c xs ks k ts u hpar hap hT =>
+  have hname : (sigOf q.eq).name = h := by
+    dsimp only at he
+    split at he
+    · cases he
+    split at he
+    swap
+    · cases he
+    split at he
+    swap
+    · cases he
+    next hchk =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hname, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
+    exact hname
+  rw [hBq]
+  intro c0 C0 xs0 s hp hs hsn hst hret f ws n a hf hfc hws hres
+  have hpe := hp.symm.trans hpar
+  simp only [List.cons.injEq, Prod.mk.injEq] at hpe
+  obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hpe
+  exact (dead_sres H hap (hsn.trans hname) hf (hfc.trans hcode) hres).elim
 
 omit [FunTyping] [ByResults] in
 /-- The classes that the lambda of `lamReadsOf` reads are ones of the quotients. -/
@@ -671,7 +712,7 @@ theorem quotLamReads_runs {Own : Value → Ty → Prop} {vs' : List Value}
     intro _
     rw [hBq]
     refine ⟨[], bs', ⟨hEnv, fun z T hz => ?_⟩, hBq ▸ hr⟩
-    obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))
+    obtain ⟨v, hv⟩ := Inox.Joined.bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))
     exact ⟨v, hv, by simpa only [LamCode.term, lamCodeOf, List.lookup_nil] using hV z T hz v hv⟩
   · obtain ⟨l, -, h⟩ := List.mem_filterMap.mp hB
     split at h
@@ -684,9 +725,11 @@ theorem quotLamReads_runs {Own : Value → Ty → Prop} {vs' : List Value}
     intro hg
     have hBq := lamReadsOf_code h
     rw [hBq] at hg
-    obtain ⟨ps', b', h', vs, vars, hlf', hlc', -, hE, hEv, -, hcap, j, hj, hcode⟩ :=
-      quotLift_env H hO hTW hqt hty hsrc hbs hEnv hw hcalls hV hok hg
+    obtain ⟨ps', b', h', vars, hlf', hlc', -, hE, hlow⟩ :=
+      quotLift_env H hO hTW hqt hty hsrc hS hbs hEnv hw hcalls hV hok hg
     cases hlf.symm.trans hlf'
+    rcases hlow with hcode | ⟨vs, hEv, -, hcap, j, hj, hcode⟩
+    · exact ⟨[], vars, hBq ▸ hE, quotCode_reads_dead H.toQuotBase h hcode⟩
     rw [hld, Option.getD_none, letsFn_nil hO] at hj
     rw [hld, Option.getD_none] at hcap
     have hcap' : CapturesOk (cmpSorts R.program) O R L F (L.inCtx R l.sig.name) ps b vs := fun y w hy hw =>

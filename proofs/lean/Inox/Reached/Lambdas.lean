@@ -322,13 +322,17 @@ def underLits (r : TermSteps) : Nat → SmtTerm → List SmtTerm
       | .and _ _ => (conjs g).flatMap (underLits r n)
       | _ => []
 
-/-- The application `t` with the applications that the steps define its arguments as in their place, `n` times at most,
+/-- The application `t` with the applications and the constants that the steps define its arguments as in their place, also
+in arguments that are applications themselves, `n` deep at most,
 but for those that `known` says that the query has variables for. -/
 def inlineArgs (r : TermSteps) (known : SmtTerm → Bool) : Nat → SmtTerm → SmtTerm
   | n + 1, .Apply f a =>
     .Apply (inlineArgs r known (n + 1) f) (if known a then a else match defOf r a with
       | some (.Apply g b) => inlineArgs r known n (.Apply g b)
-      | _ => a)
+      | some (.UConst s T) => .UConst s T
+      | _ => match a with
+        | .Apply g b => inlineArgs r known n (.Apply g b)
+        | _ => a)
   | _, t => t
 
 /-- The terms that the facts say equal to the constant `t` where the literals `G` hold, `t`, and what a step

@@ -1250,6 +1250,10 @@ structure Equation where
   /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
   the checker checks) -/
   safe : Bool := false
+  /-- whether the function of the program of the query has the body without the checks of its
+  result (`Inox.Bridge.refsOf`), where functions are total: its contract then gives what the checks
+  would, at the calls of the query that are lowered from calls of the input -/
+  bare : Bool := false
   /-- whether the calls of the function may be answered with the results of the input rather than
   unfolded, where they have a value: then the rules use its equation only from a call that has a
   value to its body, never from a body that has a value to its call. The certificates of inputs
@@ -1355,7 +1359,9 @@ def keepsB (eqs : List Equation) (s : SmtEval.native_String) (T : SmtType) : Boo
 they don't, and one `assume` per defining equation. -/
 def equationDecls (checked : Checked) (extra : List Sexp := []) : List Sexp :=
   -- the functions that lift the lambdas of bodies, which those of the bodies of lambdas mention
-  let extra := if extra.isEmpty then checked.lambdaDecls else extra
+  -- (where `extra` are the first of those of all lambdas, the names of the symbols after them are those of the other
+  -- texts, in which these declarations are all there)
+  let extra := if checked.lambdaDecls.take extra.length == extra then checked.lambdaDecls else extra
   let decls := declarations checked ++ extra
   let names : Std.HashSet String :=
     Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
@@ -1784,6 +1790,20 @@ def introNumber (kind : String) (t : Term) : Option Nat :=
       (.Apply (.UOp .not) (.Apply (.Apply (.UOp .set_member) c) _)) => constNumber c
   | _, _ => none
 
+/-- The representatives of lambdas that rules state under different conditions: a lambda of one branch may be that of
+another, and none of the conditions need hold in both. -/
+def sharedReps (applied : List (String × Nat)) (terms : List Term) : List Term := Id.run do
+  let mut seen : List (Term × Term) := []
+  let mut rest := terms
+  for (kind, n) in applied do
+    if kind == "SameLambda" then
+      for t in rest.take n do
+        match t with
+        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) _) c@(.UConst _ _)) => seen := (c, g) :: seen
+        | _ => pure ()
+    rest := rest.drop n
+  return (seen.filter fun (c, g) => seen.any fun (c', g') => c' == c && g' != g).map (·.1)
+
 /-- What the clauses of the rules are read with, besides the steps before them. -/
 structure RuleEnv where
   /-- the plain definitions of the `Define` rules, by the number of their constant -/
@@ -1799,6 +1819,8 @@ structure RuleEnv where
   free : List Nat
   /-- the constants that the instance of each rule makes -/
   made : List (Std.HashSet Nat)
+  /-- the representatives of lambdas that rules state under different conditions (`sharedReps`) -/
+  shared : List Term := []
 
 /-- The steps and the facts of the clauses that are read, the clauses that follow from a definition,
 and the targets of the `Enables` rules by the number of their constant, with their blockers, and in
@@ -1865,11 +1887,15 @@ def inst (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
   | _ => a.fact t
 
 /-- The clause `t` of a `SameLambda` rule: the representative of a lambda is a fresh constant that
-the lambda defines, unless a rule or an earlier step has it. -/
+the lambda defines, unless a rule or an earlier step has it, whatever the condition where others have it
+under another one (`RuleEnv.shared`). -/
 def sameLambda (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
   match t with
   | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst i _)) =>
-    if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuardedR c g l)
+    if E.defined.contains i || a.has c then a.fact t
+    else if E.shared.contains c && decide (__smtx_typeof (__eo_to_smt (Extend.mkEq c l)) = SmtType.Bool) then
+      (a.step (.define c l)).fact t
+    else a.step (.defineGuardedR c g l)
   | _ => a.fact t
 
 /-- The clause `t` of a `Typed` rule, `(=> g (= c true))`: the result `c` of a deferred typing, which
@@ -2046,7 +2072,7 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
       | some i => acc.insert i
       | none => acc) acc) {}
     own := fun i => differs.contains i || own.contains i || probes.contains i
-    free, made }
+    free, made, shared := sharedReps applied terms }
   (groups.zipIdx.foldlM (RuleAcc.rule E) {}).map fun a =>
     (a.steps, a.facts.toList ++ terms.drop n, a.derived.toList, a.cyclic)
 
@@ -2239,13 +2265,15 @@ def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Op
 
 /-- The symbols of `e` in the places of the lambdas of `b`, with the calls that the lambdas are
 (`liftedCall`), to the depth `n`: none where they are applications of other functions. The lets
-around `b` that `e` doesn't have are left out. -/
+around `b` that `e` doesn't have are left out. A symbol of no lambda, such as a variable of the input that `b` applies the
+lambda to a call of, is none of these. -/
 def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) :
     Nat → Sexp → Sexp → List (String × Sexp)
   | 0, _, _ => []
   -- a lambda that only applies a function is this function for the solver, whose symbol is not one of the lambda
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v =>
-    (((liftedCall lams σ l).filter (!mentionsAtomS v ·)).map (v, ·)).toList
+    if !"lambda!".isPrefixOf v && !"lc!".isPrefixOf v then [] else
+      (((liftedCall lams σ l).filter (!mentionsAtomS v ·)).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
     -- the names of the operations, those with the indices or the sorts of an identifier too
     let same : Bool := match as, bs with
@@ -2325,16 +2353,21 @@ the applications `apps` of the lambdas of the body if one has these, and otherwi
 lambdas in the places of symbols of `e`. `insts` are the other applications of the lambda, at the
 arguments of instances, with their bodies: the lambdas of these are the ones that `apps` may apply, as
 two lambdas may differ only in the bodies of the lambdas that they return. The lambda of the number `first` goes
-before the others, as several may have such a body. Only the lambdas of its body use this (`nestedDefs`). -/
+before the others, as several may have such a body, after the one that Inox simplifies it to, which has its
+parameters: `stepped` says which lambdas are simplified, whose own lambdas capture what they read after that. Only the lambdas of its body use this (`nestedDefs`). -/
 def queryCall (lams : List (Sexp × List (String × Sexp))) (apps : List (Sexp × Sexp))
-    (insts : List (List Sexp × Sexp) := []) (first : Option Nat := none) : Sexp → Sexp → Option Sexp
+    (insts : List (List Sexp × Sexp) := []) (first : Option Nat := none) (stepped : Sexp → Bool := fun _ => false) : Sexp → Sexp → Option Sexp
   | .expr (_ :: _ :: args), e =>
     let σ (bs : List Sexp) (x : String) : Option Sexp := ((binderNames bs).zip args).lookup x
     let cands := lams.zipIdx.filter fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] =>
         bs.length == args.length && !(nestedCalls lams (fun x => some ((σ bs x).getD (.atom x))) 1000 b e).isEmpty
       | _ => false
-    let cands := cands.filter (first == some ·.2) ++ cands
+    let binders : Sexp → Option Sexp := fun | .expr [_, bs, _] => some bs | _ => none
+    let own := (first.bind (lams[·]?)).bind (binders ·.1)
+    let simplified := cands.filter (stepped ·.1.1)
+    let cands := simplified.filter (fun c => own.isSome && binders c.1.1 == own) ++
+      cands.filter (first == some ·.2) ++ simplified ++ cands
     let fits (apps : List (Sexp × Sexp)) := cands.find? fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] => fitsLambdas apps 1000 (σ bs) b e && insts.all fun (as, e) =>
           fitsLambdas apps 1000 (((binderNames bs).zip as).lookup ·) b e
@@ -2556,6 +2589,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let symbols := ((checked.expressions.flatMap atomsS).filter ("lambda!".isPrefixOf ·)).eraseDups
   let ordered : List (Sexp × Nat) := (symbols.zip qls).filterMap fun (v, l) =>
     (lams.findIdx? (sameLambda ·.1 (inBodies l))).map (.atom v, ·)
+  let stepped := if qls.isEmpty then [] else checked.steppedLambdas.map inBodies
   let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
     match c with
     | .expr (_ :: v :: _) =>
@@ -2563,7 +2597,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
         | .expr (_ :: v' :: as) => if v' == v then some (as, e) else none
         | _ => none
       if calls.any (·.1 == v) || nested.any (·.1 == v) then none else
-        (queryCall lams applied insts (ordered.lookup v) c e).map (v, ·)
+        (queryCall lams applied insts (ordered.lookup v) (fun l => stepped.any (sameLambda · l)) c e).map (v, ·)
     | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)
@@ -2664,10 +2698,12 @@ def liftDefined (checked : Checked) : Checked :=
       !checked.expressions.any hasLambda then
     checked else
   let lift (qls : List Sexp) := if qls.isEmpty then none else liftDefinedWith checked qls
-  let qls := qls ++ stepped
+  let read := qls ++ stepped
+  let qls := read ++ if read.isEmpty then [] else checked.reducedLambdas
   -- a lambda of a constraint that Inox simplifies may mention symbols that the script doesn't have
   let known (_ : Unit) := qls.filter fun l => (liftDefinedWith checked [l]).isSome
-  match ((lift qls).orElse fun _ => lift (known ())).orElse fun _ => liftDefinedWith checked [] with
+  match (((lift qls).orElse fun _ => if checked.reducedLambdas.isEmpty then none else lift read).orElse fun _ =>
+      lift (known ())).orElse fun _ => liftDefinedWith checked [] with
   | some c => c
   | none => { checked with defined := checked.defined.map (·.filter (!special ·)) }
 
@@ -3865,9 +3901,17 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let copies := lambdaCopies base lams ++ if checked.lambdaDecls.isEmpty then
       -- the kinds of the facts take long to tell, and are only needed where there is a copy at all
       if (instanceCopies base eqs lams fresh facts).isEmpty then [] else
-      -- (the constants of the instances of typings are defined where these are unfolded)
+      -- (the constants of the instances of typings are defined where these are unfolded, and the lambdas that the
+      -- input has in the bodies of others have the clauses of `madeClauses`)
+      let inner := if fns.inner.isEmpty then [] else (namedTerms checked fns.inner).filterMap fun
+        | (_, .Apply (.Apply (.UOp .eq) l) _) => some l
+        | _ => none
+      let ofInner (t : Term) : Bool := match t with
+        | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) a) b) => inner.contains a || inner.contains b
+        | _ => false
       (instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
-        (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t)).filter
+        (fresh ++ fresh0))).filterMap fun (t, k, _) =>
+          if k.startsWith "Unfold" || ofInner t then none else some t)).filter
         -- (nor are those that a definition of the certificate defines: `addDefinitions` takes none that
         -- has two)
         (fun t => match freshStep "Define" t with
@@ -4783,6 +4827,129 @@ def eqReachAux (K : List (SmtTerm × Bool)) : Nat → List SmtTerm → SmtTerm �
 /-- Transitive reachability between `x` and `y` along true equality literals in `K`. -/
 def eqReach (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool :=
   eqReachAux K K.length [] x y
+
+/-! `eqReach` follows each path without a repeated term, of which there may be exponentially many. The
+compiled code instead adds the neighbors of the terms that are reached, round by round (`eqReachRounds`). -/
+
+/-- `y` is `x`, or at most `n` equalities of `K` away from it. -/
+def EqWalk (K : List (SmtTerm × Bool)) : Nat → SmtTerm → SmtTerm → Prop
+  | 0, x, y => x = y
+  | n + 1, x, y => x = y ∨ ∃ z ∈ eqNeighbors K x, EqWalk K n z y
+
+theorem EqWalk.refl {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {x : SmtTerm}, EqWalk K n x x
+  | 0, _ => rfl
+  | _ + 1, _ => .inl rfl
+
+theorem EqWalk.succ {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {x y : SmtTerm},
+    EqWalk K n x y → EqWalk K (n + 1) x y
+  | 0, _, _, h => .inl h
+  | _ + 1, _, _, h => h.imp id fun ⟨z, hz, h⟩ => ⟨z, hz, h.succ⟩
+
+theorem EqWalk.mono {K : List (SmtTerm × Bool)} {n m : Nat} {x y : SmtTerm} (h : EqWalk K n x y)
+    (hle : n ≤ m) : EqWalk K m x y := by
+  induction hle with
+  | refl => exact h
+  | step _ ih => exact ih.succ
+
+theorem eqWalk_of_reach {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {seen : List SmtTerm} {x y : SmtTerm},
+    eqReachAux K n seen x y = true → EqWalk K n x y
+  | 0, _, _, _, h => by simpa [eqReachAux, EqWalk] using h
+  | n + 1, seen, x, y, h => by
+    simp only [eqReachAux, Bool.or_eq_true, decide_eq_true_eq] at h
+    refine h.imp id fun h => ?_
+    split at h
+    · cases h
+    · obtain ⟨z, hz, h⟩ := List.any_eq_true.mp h
+      exact ⟨z, hz, eqWalk_of_reach h⟩
+
+theorem eqReachAux_succ {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {seen : List SmtTerm} {x y : SmtTerm},
+    eqReachAux K n seen x y = true → eqReachAux K (n + 1) seen x y = true
+  | 0, _, _, _, h => by
+    simp only [eqReachAux, decide_eq_true_eq] at h
+    simp [eqReachAux, h]
+  | n + 1, seen, x, y, h => by
+    rw [eqReachAux, Bool.or_eq_true] at h ⊢
+    refine h.imp id fun h => ?_
+    split at h
+    · cases h
+    · next hs =>
+      rw [ite_eq_right hs]
+      obtain ⟨z, hz, h⟩ := List.any_eq_true.mp h
+      exact List.any_eq_true.mpr ⟨z, hz, eqReachAux_succ h⟩
+
+theorem eqReachAux_le {K : List (SmtTerm × Bool)} {n m : Nat} {seen : List SmtTerm} {x y : SmtTerm}
+    (h : eqReachAux K n seen x y = true) (hle : n ≤ m) : eqReachAux K m seen x y = true := by
+  induction hle with
+  | refl => exact h
+  | step _ ih => exact eqReachAux_succ ih
+
+/-- A shortest walk repeats no term, so that `eqReachAux` finds it where the terms `seen` are farther away. -/
+theorem reach_of_eqWalk {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {seen : List SmtTerm} {x y : SmtTerm},
+    EqWalk K n x y → (∀ s ∈ seen, ¬ EqWalk K n s y) → eqReachAux K n seen x y = true
+  | 0, _, _, _, h, _ => by simpa [eqReachAux, EqWalk] using h
+  | n + 1, seen, x, y, h, hs => by
+    by_cases h0 : EqWalk K n x y
+    · exact eqReachAux_succ (reach_of_eqWalk h0 fun s hm h => hs s hm h.succ)
+    · rcases h with rfl | ⟨z, hz, hw⟩
+      · exact absurd .refl h0
+      · have hx : x ∉ seen := fun hm => hs x hm (.inr ⟨z, hz, hw⟩)
+        simp only [eqReachAux, ite_eq_right hx, Bool.or_eq_true]
+        refine .inr (List.any_eq_true.mpr ⟨z, hz, reach_of_eqWalk hw fun s hm => ?_⟩)
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact h0
+        · exact fun h => hs s hm h.succ
+
+/-- The term `y` is one of `xs`, or at most `n` equalities of `K` away from one: each round adds the new
+neighbors of the terms, until there are none. -/
+def eqReachRounds (K : List (SmtTerm × Bool)) (y : SmtTerm) : Nat → List SmtTerm → Bool
+  | 0, xs => decide (y ∈ xs)
+  | n + 1, xs => decide (y ∈ xs) ||
+    let ys := (xs.flatMap (eqNeighbors K)).filter fun z => decide (z ∉ xs)
+    !ys.isEmpty && eqReachRounds K y n (ys.eraseDups ++ xs)
+
+/-- Walks from terms with no other neighbors stay among them. -/
+theorem EqWalk.closed {K : List (SmtTerm × Bool)} {xs : List SmtTerm} (hc : ∀ x ∈ xs, ∀ z ∈ eqNeighbors K x, z ∈ xs) :
+    ∀ {n : Nat} {x y : SmtTerm}, x ∈ xs → EqWalk K n x y → y ∈ xs
+  | 0, _, _, hx, h => h ▸ hx
+  | _ + 1, x, _, hx, h => h.elim (fun h => h ▸ hx) fun ⟨z, hz, h⟩ => h.closed hc (hc x hx z hz)
+
+theorem eqReachRounds_iff {K : List (SmtTerm × Bool)} {y : SmtTerm} : ∀ {n : Nat} {xs : List SmtTerm},
+    eqReachRounds K y n xs = true ↔ ∃ x ∈ xs, EqWalk K n x y
+  | 0, xs => by simp [eqReachRounds, EqWalk]
+  | n + 1, xs => by
+    have hm : ∀ z, z ∈ (xs.flatMap (eqNeighbors K)).filter (fun z => decide (z ∉ xs)) ↔
+        (∃ x ∈ xs, z ∈ eqNeighbors K x) ∧ z ∉ xs := by simp
+    simp only [eqReachRounds, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
+    generalize (xs.flatMap (eqNeighbors K)).filter (fun z => decide (z ∉ xs)) = ys at hm
+    rw [eqReachRounds_iff]
+    constructor
+    · rintro (h | ⟨-, x, hx, hw⟩)
+      · exact ⟨y, h, .refl⟩
+      · rcases List.mem_append.mp hx with hx | hx
+        · obtain ⟨⟨u, hu, hz⟩, -⟩ := (hm x).mp (List.mem_eraseDups.mp hx)
+          exact ⟨u, hu, .inr ⟨x, hz, hw⟩⟩
+        · exact ⟨x, hx, hw.succ⟩
+    · rintro ⟨x, hx, hw⟩
+      cases ys with
+      | nil =>
+        refine .inl (hw.closed (xs := xs) (fun u hu z hz => Classical.byContradiction fun hn => ?_) hx)
+        exact absurd ((hm z).mpr ⟨⟨u, hu, hz⟩, hn⟩) (by simp)
+      | cons w ys =>
+        rcases hw with rfl | ⟨z, hz, hw⟩
+        · exact .inl hx
+        · refine .inr ⟨rfl, z, List.mem_append.mpr ?_, hw⟩
+          by_cases hzx : z ∈ xs
+          · exact .inr hzx
+          · exact .inl (List.mem_eraseDups.mpr ((hm z).mpr ⟨⟨x, hx, hz⟩, hzx⟩))
+
+/-- `eqReach`, by `eqReachRounds`. -/
+def eqReachFast (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool := eqReachRounds K y K.length [x]
+
+@[csimp] theorem eqReach_eq_fast : @eqReach = @eqReachFast := by
+  funext K x y
+  rw [Bool.eq_iff_iff, eqReachFast, eqReachRounds_iff]
+  exact ⟨fun h => ⟨x, by simp, eqWalk_of_reach h⟩, fun ⟨_, hx, h⟩ =>
+    reach_of_eqWalk (List.mem_singleton.mp hx ▸ h) (by simp)⟩
 
 theorem eqNeighbors_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm}
     (h : y ∈ eqNeighbors K x) :

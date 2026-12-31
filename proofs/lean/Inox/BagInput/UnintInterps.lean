@@ -82,7 +82,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 /-- The closure of an interpretation of the input that type checks is one that the encoder covers. -/
 theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
     {ts : List Ty} {u : Ty} (hd : declared_type R0.sorts (.FunctionType ts u) = true)
     (hts : erase_all ts = ts) (hu : erase u = u) {qs : List Param} {b : Expr}
@@ -101,7 +101,7 @@ theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     simp only [bodyCtx, subst_nils, hq, hts, QEquiv.append_params_nil']
   exact pureEnc_of_fit hel hfit.1 hO hgt har (fitBase_eqSorts hfit.2) hW
     (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
-    ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
+    ((instances_declared_gen hUD (declCheck_funs hdc) hgt).mono fun u h =>
       declared_noBag hW u h) hco hd hck
 
 /-- The context without variables of an interpretation. -/
@@ -118,7 +118,7 @@ theorem interp_ctx {gt : List Inst} {ts : List Ty} {u : Ty} {qs : List Param} {b
 /-- The body of an interpretation of the input that type checks is one that the encoder covers. -/
 theorem interp_enc_body (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
     {ts : List Ty} {u : Ty} (hd : declared_type R0.sorts (.FunctionType ts u) = true)
     (hts : erase_all ts = ts) (hu : erase u = u) {qs : List Param} {b : Expr}
@@ -138,7 +138,7 @@ relates to the closure of its encoding, and that one checks in the encoded progr
 theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -210,7 +210,7 @@ refinement of the encoded input in place of the encoded check**, and the latter 
 theorem interp_rel_guard (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -278,7 +278,7 @@ theorem interp_rel_guard (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
     rw [he]
     have hpb : pure_expr (program_sorts Re.program) eb = true := by
       have hF := progFit_of hb hpf hef
-      have hgtd := instances_declared hUD (declCheck_funs hdc) hgt
+      have hgtd := instances_declared_gen hUD (declCheck_funs hdc) hgt
       have hds : declared_types R0.sorts ts = true := by
         simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
       have hpe0 : pure_expr (program_sorts Re.program)
@@ -444,6 +444,18 @@ def genInstAt (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRe
     genInstOk C F R0 Re (tyAt (xs.zip tps) T) (tyAt (xs.zip (encTys C.names tps)) (encTy C.names (erase T)))
   | none => false
 
+/-- Whether the element `i` of the coverage is one that bodies only pass around: below `top C`, and no quantifier
+ranges over it. The instances of uninterpreted functions with type parameters at such elements, such as their
+declarations at the elements of their type parameters, are the parametric ones (`PastInst`), with those past `top C`. -/
+def passedElem (C : Coverage) (i : Nat) : Bool := decide (i < top C) && !C.sig.sig.quant i
+
+/-- What `genBelowCheck` asks of an instance at elements one of which `passedElem` holds of: its type arguments are
+declared, and its type needs no tidy encodings. -/
+def passedInstAt (C : Coverage) (R0 : InputRead) (f : Id) (tps : List Ty) : Bool :=
+  match unintTyAt R0 f with
+  | some (xs, T) => declared_types R0.sorts tps && tidyFree (keptAt C.names C.sig.sig) (tyAt (xs.zip tps) T)
+  | none => false
+
 /-- The lists of `n` elements of `l`. -/
 def tuplesOf {α : Type} (l : List α) : Nat → List (List α)
   | 0 => [[]]
@@ -464,7 +476,9 @@ those of a solution, which the checker doesn't see, so the check is of the insta
 def genBelowCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) : Bool :=
   C.sig.unint.all fun u => match unintTParams C u.1 with
     | some xs => (unintTyOf R0 u.1).isNone && (tuplesOf (List.range (top C)) xs.length).all fun is =>
-      !noBags C.names (is.map (elemTy C.elems)) || genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
+      !noBags C.names (is.map (elemTy C.elems)) ||
+        if is.any (passedElem C) then passedInstAt C R0 u.1 (is.map (elemTy C.elems))
+        else genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
     | none => true
 
 /-- The half of `CovEnc` that typing encoded closures uses: the encoding of `T` is `T'` without refinements, and what
@@ -485,8 +499,10 @@ theorem CovEnc.covPair {O1 : Oracle} {C : Coverage} {R0 Re : InputRead} {Γ : Li
 /-- The premises of an instance of the uninterpreted function `f` with the type parameters `xs`, of the type `T` in
 the input, at the elements `is` of which one is past the coverage, where `sigOf C` has an entry from `polyUnint`. -/
 def PastInst (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) (T : Ty) (is : List Nat) : Prop :=
-  unintTParams C f = some xs ∧ unintTyAt R0 f = some (xs, T) ∧ is.length = xs.length ∧ (∃ i ∈ is, top C ≤ i) ∧
-    ((sigOf C).unint f is).isSome = true ∧ noBags C.names (is.map (elemsAt C)) = true
+  unintTParams C f = some xs ∧ unintTyAt R0 f = some (xs, T) ∧ is.length = xs.length ∧
+    (∃ i ∈ is, top C ≤ i ∨ passedElem C i = true) ∧
+    ((sigOf C).unint f is).isSome = true ∧ noBags C.names (is.map (elemsAt C)) = true ∧
+    ∃ ps pts r b, Interpretation.Interpretation f (is.map (elemsAt C)) ps pts r b ∈ R0.interps
 
 /-- **The instances of the uninterpreted functions with type parameters past `top C` are at declared types**, of
 types without bags that the encoding needs to be tidy. No table lists their types, so `genBelowCheck` can't
@@ -517,6 +533,41 @@ def GenPastRes (O O1 : Oracle) (C : Coverage) (R0 Re : InputRead) : Prop :=
     ResultsRefined O R0 (tyAt (xs.zip (is.map (elemsAt C))) T) (.ClosureV ps b (.Env [] [])) →
       ResultsRefined O1 Re (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T))) f'
 
+/-- **The instances at an element that bodies only pass around are at declared types** that need no tidy
+encodings (`genBelowCheck`): the part of `GenPastDecl` below `top C`. -/
+theorem genPastDecl_passed {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead}
+    (hgb : genBelowCheck C F R0 Re = true) {f : Id} {xs : List Id} {T : Ty} {is : List Nat}
+    (hp : PastInst C R0 f xs T is) (hlt : ∀ i ∈ is, i < top C) :
+    declared_types R0.sorts (is.map (elemsAt C)) = true ∧
+      tidyFree (keptAt C.names C.sig.sig) (tyAt (xs.zip (is.map (elemsAt C))) T) = true := by
+  obtain ⟨hys, hT, hil, hb, -, hnb, -⟩ := hp
+  have he : is.map (elemsAt C) = is.map (elemTy C.elems) :=
+    List.map_congr_left fun i hi => elemsAt_lt (hlt i hi)
+  have hpa : is.any (passedElem C) = true := by
+    obtain ⟨i, hi, h | h⟩ := hb
+    · exact absurd (hlt i hi) (by omega)
+    · exact List.any_eq_true.2 ⟨i, hi, h⟩
+  obtain ⟨e, hme, rfl⟩ := unintTParams_mem hys
+  have h := List.all_eq_true.1 hgb _ hme
+  simp only [hys, Bool.and_eq_true, List.all_eq_true] at h
+  have h2 := h.2 is (mem_tuplesOf hil fun i hi => List.mem_range.2 (hlt i hi))
+  rw [he] at hnb ⊢
+  simp only [hnb, hpa, Bool.not_true, Bool.false_or, ↓reduceIte, passedInstAt, hT, Bool.and_eq_true] at h2
+  exact h2
+
+/-- **`GenPastDecl` from `genBelowCheck`** below `top C`, and past it from what restricting `polyUnint` is to give. -/
+theorem genPastDecl_of {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead}
+    (hgb : genBelowCheck C F R0 Re = true)
+    (htop : ∀ f xs T is, PastInst C R0 f xs T is → (∃ i ∈ is, top C ≤ i) →
+      declared_types R0.sorts (is.map (elemsAt C)) = true ∧
+        tidyFree (keptAt C.names C.sig.sig) (tyAt (xs.zip (is.map (elemsAt C))) T) = true) :
+    GenPastDecl C R0 := by
+  intro f xs T is hp
+  by_cases hb : ∃ i ∈ is, top C ≤ i
+  · exact htop f xs T is hp hb
+  · exact genPastDecl_passed hgb hp fun i hi => by
+      by_contra hc; exact hb ⟨i, hi, by omega⟩
+
 /-- Where the input has no uninterpreted functions with type parameters (`unintDeclCheck`), there are no instances
 past `top C`. -/
 theorem not_pastInst {C : Coverage} {R0 : InputRead} (hud : unintDeclCheck C R0 = true) {f : Id} {xs : List Id}
@@ -527,7 +578,8 @@ theorem not_pastInst {C : Coverage} {R0 : InputRead} (hud : unintDeclCheck C R0 
 `genBelowCheck`, or past it, at declared types (`GenPastDecl`). -/
 theorem genInst_of_keep {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead}
     (hat : unintsAtCheck C R0 = true) (hgb : genBelowCheck C F R0 Re = true) (hgd : GenPastDecl C R0) {f : Id}
-    {tps : List Ty} (hk : genKeep C R0 f tps = true) :
+    {tps : List Ty} (hk : genKeep C R0 f tps = true) {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
+    (hm : Interpretation.Interpretation f tps ps pts r b ∈ R0.interps) :
     ∃ xs T, unintTyAt R0 f = some (xs, T) ∧ xs.length = tps.length ∧ declared_types R0.sorts tps = true ∧
       (genInstOk C F R0 Re (tyAt (xs.zip tps) T) (tyAt (xs.zip (encTys C.names tps)) (encTy C.names (erase T))) = true ∨
         ∃ is, tps = is.map (elemsAt C) ∧ PastInst C R0 f xs T is ∧
@@ -537,12 +589,14 @@ theorem genInst_of_keep {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re
   rw [hT] at hT'
   cases hT'
   have hil : is.length = xs.length := by rw [hl, List.length_map]
-  by_cases hb : ∃ i ∈ is, top C ≤ i
-  · have hp : PastInst C R0 f xs T is := ⟨hys, hT, hil, hb, hsome, hnb⟩
+  by_cases hb : ∃ i ∈ is, top C ≤ i ∨ passedElem C i = true
+  · have hp : PastInst C R0 f xs T is := ⟨hys, hT, hil, hb, hsome, hnb, ps, pts, r, b, hm⟩
     obtain ⟨hd, htf⟩ := hgd f xs T is hp
     exact ⟨xs, T, hT, by rw [hl], hd, .inr ⟨is, rfl, hp, htf⟩⟩
   · have hlt : ∀ i ∈ is, i < top C := fun i hi => by
-      by_contra hc; exact hb ⟨i, hi, by omega⟩
+      by_contra hc; exact hb ⟨i, hi, .inl (by omega)⟩
+    have hnp : (is.any (passedElem C)) = false := by
+      simp only [List.any_eq_false]; exact fun i hi hp => hb ⟨i, hi, .inr hp⟩
     have he : is.map (elemsAt C) = is.map (elemTy C.elems) :=
       List.map_congr_left fun i hi => elemsAt_lt (hlt i hi)
     obtain ⟨e, hme, rfl⟩ := unintTParams_mem hys
@@ -550,7 +604,7 @@ theorem genInst_of_keep {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re
     simp only [hys, Bool.and_eq_true, List.all_eq_true] at h
     have h2 := h.2 is (mem_tuplesOf hil fun i hi => List.mem_range.2 (hlt i hi))
     rw [he] at hnb ⊢
-    have hg : genInstAt C F R0 Re e.1 (is.map (elemTy C.elems)) = true := by simpa [hnb] using h2
+    have hg : genInstAt C F R0 Re e.1 (is.map (elemTy C.elems)) = true := by simpa [hnb, hnp] using h2
     simp only [genInstAt, hT, Bool.and_eq_true] at hg
     exact ⟨xs, T, hT, by simp [hl], hg.1, .inl hg.2⟩
 
@@ -607,7 +661,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead} {F : List
 parameters of the types of the function, and whose body the encoder covers. -/
 theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hit : InputRead.InterpsTyped O R0) (hL : O.LamsPure R0) {f : Id} {T : Ty}
     (hT : unintTyOf R0 f = some T) (hA : isArrow T = true)
     (hd : declared_type R0.sorts (erase T) = true) :
@@ -657,7 +711,7 @@ theorem isArrow_encTy_erase {N : Bags.Names} {T : Ty} (h : isArrow T = true) : i
 one that the encoder covers**, at the type of the function at these, where the type is declared. -/
 theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hit : InputRead.InterpsTyped O R0) (hL : O.LamsPure R0) {f : Id} {tparams : List Id} {T : Ty}
     {tps : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr} (hm : (f, tparams, T) ∈ R0.unintTys)
     (hA : isArrow T = true) (hd : declared_type R0.sorts (erase T) = true)
@@ -686,7 +740,7 @@ theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
 arguments (`hds`). -/
 theorem interpsEncodableG_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hat : unintsAtCheck C R0 = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hat : unintsAtCheck C R0 = true)
     (hds : ∀ f tps ps pts r b, Interpretation.Interpretation f tps ps pts r b ∈ R0.interps → genKeep C R0 f tps = true →
       declared_types R0.sorts tps = true)
     (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
@@ -764,7 +818,7 @@ theorem genDecl_of (hck : unintInterpsCheck C F R0 Re = true) {f : Id} {tps : Li
 /-- The interpretations of the input that are typed are those that the encoder covers. -/
 theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
     (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) :
     InterpsEncodable C R0 := by
@@ -779,64 +833,6 @@ theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   obtain ⟨ps, pts, r, b, hl, hq, he, -⟩ := interp_of hO h hfit hpl har hdc hUD (hco (List.ne_nil_of_mem hm)) hit
     (hL (List.ne_nil_of_mem hm)) hT hA hd
   exact ⟨ps, pts, r, b, _, hl, ids_fit_of_erase (ids_fit_interpParams hq), he⟩
-
-theorem dropInterpsOf_names {N : Inox.Bags.Names} {S : CSig} {g : Id} {us : List Ty} {ps : List Id} {pts : List Ty}
-    {rt : Ty} {body : Expr} (h : Interpretation.Interpretation g us ps pts rt body ∈ dropInterpsOf N S) :
-    ∃ w d, S.drop = some (w, d) ∧ (g = w ∨ g = d) := by
-  unfold dropInterpsOf at h
-  split at h
-  · next w d hS =>
-    simp only [Inox.Bags.dropInterps, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
-    obtain ⟨T, -, e | e⟩ := h <;>
-      simp only [Inox.Bags.walkInterp, Inox.Bags.dropInterp, Interpretation.Interpretation.injEq] at e
-    · exact ⟨w, d, hS, .inl e.1⟩
-    · exact ⟨w, d, hS, .inr e.1⟩
-  · cases h
-
-theorem lookup_interpretation_skip {f : Id} {tps : List Ty} {js : List Interpretation} :
-    ∀ {is : List Interpretation}, (∀ g us ps pts r b, Interpretation.Interpretation g us ps pts r b ∈ is →
-      ¬ (f = g ∧ tps = us)) → lookup_interpretation (is ++ js) f tps = lookup_interpretation js f tps
-  | [], _ => rfl
-  | .Interpretation g us ps pts r b :: is, h => by
-    rw [List.cons_append, lookup_interpretation, dite_eq_right fun e => h g us ps pts r b List.mem_cons_self e]
-    exact lookup_interpretation_skip fun g us ps pts r b hm => h g us ps pts r b (List.mem_cons_of_mem _ hm)
-
-/-- The encoded input interprets the uninterpreted functions with type parameters as `genInterps`
-does, at the type arguments of `genKeep`: the interpretations that the checker adds are of other
-functions, and those of the functions without type parameters are at none. -/
-theorem lookup_allInterps_gen {C : Coverage} {R0 Re : InputRead} (hc : unintsAtCheck C R0 = true) {f : Id}
-    {tps : List Ty} (hk : genKeep C R0 f tps = true) :
-    lookup_interpretation (allInterps C R0 Re) f (encTys C.names tps) =
-      lookup_interpretation (genInterps C R0) f (encTys C.names tps) := by
-  obtain ⟨xs0, xs, -, hx, -, hxs, hl, -⟩ := genKeep_spec hk
-  obtain ⟨e, he, rfl⟩ := unintTParams_mem hx
-  have hck := List.all_eq_true.1 hc _ he
-  simp only [Bool.and_eq_true, hx, unintGenCheck] at hck
-  obtain ⟨-, ⟨⟨⟨-, hmg⟩, hdr⟩, -⟩, -⟩ := hck
-  have hne : encTys C.names tps ≠ [] := by
-    intro h0
-    rw [encTys_map, List.map_eq_nil_iff] at h0
-    subst h0
-    exact hxs (List.length_eq_zero_iff.1 hl)
-  rw [allInterps, guardedInterps, ← List.append_assoc, lookup_interpretation_skip]
-  rintro g us ps pts r b hm ⟨rfl, rfl⟩
-  rcases List.mem_append.1 hm with hm | hm
-  · rcases List.mem_append.1 hm with hm | hm
-    · obtain ⟨m, hm'⟩ := mergeInterps_names hm
-      rw [hm'] at hmg
-      simp at hmg
-    · obtain ⟨w, d, hS, hwd⟩ := dropInterpsOf_names hm
-      rw [hS] at hdr
-      simp only [Option.all_some, Bool.and_eq_true, bne_iff_ne, ne_eq] at hdr
-      rcases hwd with h | h
-      · exact hdr.1 h.symm
-      · exact hdr.2 h.symm
-  · obtain ⟨u, -, hu⟩ := List.mem_filterMap.1 hm
-    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := guardedInterp_spec hu
-    simp only [Interpretation.Interpretation.injEq] at hei
-    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
-    obtain ⟨-, e0, -⟩ := encInterp_spec hen
-    exact hne e0
 
 /-- The types of elements of the coverage are those that `elemsAt` gives. -/
 theorem teOf_of_TeOf (hel : elemsOk C.plain = true) {i : Nat} {T : Ty} (h : TeOf C.elems i T) : teOf C i T := by
@@ -853,7 +849,7 @@ interpretations. -/
 theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0)
     (hL : C.sig.unint ≠ [] → O.LamsPure R0) (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true)
     (hgd : GenPastDecl C R0) : UnintsAt C R0.program Re.program (elemsAt C) := by
@@ -865,7 +861,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := mergeInterps _ _)] at hck
   have hat := hck.1.1.1.1.2.1
   have hEG : InterpsEncodableG C R0 := interpsEncodableG_of hO h hfit hpl har hdc hUD hat
-    (fun _ _ _ _ _ _ _ hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hck.1.1.1.1.2.2 hgd hk; exact hd)
+    (fun _ _ _ _ _ _ hm hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hck.1.1.1.1.2.2 hgd hk hm; exact hd)
     hit hL hco
   refine unints_sigOf' hfit.1 hat hE hEG (fun g ps pts r b' hm hg => ?_) (fun g tps hk => ?_)
   on_goal 2 =>
@@ -1154,7 +1150,7 @@ theorem encInterp_typed_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi' : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -1220,7 +1216,7 @@ theorem encInterp_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi' : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -1324,7 +1320,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -1418,7 +1414,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rw [hT0, Option.some.injEq, Prod.mk.injEq] at hT0'
         obtain ⟨rfl, rfl⟩ := hT0'
         obtain ⟨rfl, rfl⟩ := hall _ _ hm
-        obtain ⟨xs2, T2, hT2, -, hds, hgi⟩ := genInst_of_keep hat hgb hgd hkp
+        obtain ⟨xs2, T2, hT2, -, hds, hgi⟩ := genInst_of_keep hat hgb hgd hkp hm0
         rw [hT0, Option.some.injEq, Prod.mk.injEq] at hT2
         obtain ⟨rfl, rfl⟩ := hT2
         obtain ⟨-, ys, -, hys, -⟩ := genKeep_spec hkp
@@ -1428,7 +1424,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         obtain ⟨e, he, -⟩ := unintTParams_mem hys
         have hne0 : C.sig.unint ≠ [] := List.ne_nil_of_mem he
         have hEG : InterpsEncodableG C R0 := interpsEncodableG_of hO h hfit hpl har hdc hUD hat
-          (fun _ _ _ _ _ _ _ hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hgb hgd hk; exact hd)
+          (fun _ _ _ _ _ _ hm hk => by obtain ⟨_, _, -, -, hd, -⟩ := genInst_of_keep hat hgb hgd hk hm; exact hd)
           hit hL hco
         obtain ⟨-, -, gt, hEn⟩ := hEG _ _ _ _ _ _ _ _ hys hT0 hkp hm0
         have ht := hit.2.2 _ _ _ (unintTyAt_mem hT0) _ _ _ _ _ hm0 hlen
@@ -1574,7 +1570,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)

@@ -544,13 +544,20 @@ def Dispatch (done : List App) (b c : Term) : Prop :=
 def Blocks (done : List App) (b c : Term) : Prop :=
   Has done (Extend.mkImp b c) ∨ Dispatch done b c
 
+/-- The definition `(= c l)` of a representative `c` of lambdas that rules state under different conditions
+(`RuleEnv.shared`): it is no clause of the certificate, but that of a rule `(=> g (= l c))` without its condition, and
+Logos types it. -/
+def Shared (done : List App) (t : Term) : Prop :=
+  ∃ g l c, t = Extend.mkEq c l ∧ Has done (Extend.mkImp g (Extend.mkEq l c)) ∧
+    __smtx_typeof (__eo_to_smt t) = SmtType.Bool
+
 /-- What holds of the steps once the rules `done` are read. -/
 structure Inv (E : RuleEnv) (done : List App) (a : RuleAcc) : Prop where
   /-- each step is of a constant, by one of the shapes that a rule gives -/
   const : ∀ st ∈ a.fresh.toList, ∃ i T, st.const = .UConst i T ∧
     (E.defined.contains i = false ∨ i ∈ done.filterMap App.literal)
   shape : ∀ st ∈ a.fresh.toList, st.isFact = false ∧ Plain st ∧
-    ∀ t ∈ st.clauses, Has done t
+    ∀ t ∈ st.clauses, Has done t ∨ Shared done t
   /-- no two steps introduce the same constant -/
   nodup : a.fresh.toList.Pairwise fun st st' => constNumber st.const ≠ constNumber st'.const
   target : ∀ i c bs, a.targets.get? i = some (c, bs) → i ∈ a.targetOrder.toList ∧
@@ -572,6 +579,9 @@ def Other (E : RuleEnv) (a a' : RuleAcc) (t : Term) : Prop :=
   a' = a.fact t ∨ (∃ st i T, a' = a.step st ∧ st.const = .UConst i T ∧
     E.defined.contains i = false ∧ a.has st.const = false ∧ st.clauses = [t] ∧
     st.isFact = false ∧ Plain st) ∨
+  (∃ i T g l, a' = (a.step (.define (.UConst i T) l)).fact t ∧ E.defined.contains i = false ∧
+    a.has (.UConst i T) = false ∧ t = Extend.mkImp g (Extend.mkEq l (.UConst i T)) ∧
+    __smtx_typeof (__eo_to_smt (Extend.mkEq (.UConst i T) l)) = SmtType.Bool) ∨
   ∃ i T b r, a' = (a.fact t).dispatchTo i b (.UConst i T) ∧
     t = Extend.mkImp (.Apply (.UOp .not) r) (.Apply (.UOp .not) b) ∧
     __smtx_typeof (__eo_to_smt (Extend.mkImp b (.UConst i T))) = SmtType.Bool
@@ -632,7 +642,10 @@ theorem clause_other {E : RuleEnv} {r : Nat} {kind : String} (hk : kind ∉ App.
       · exact .inl rfl
       · next h =>
         simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h
-        exact .inr (.inl ⟨_, i, T, rfl, rfl, h.1, h.2, rfl, rfl, nofun, rfl⟩)
+        split
+        · next hs =>
+          exact .inr (.inr (.inl ⟨i, T, g, l, rfl, h.1, h.2, rfl, of_decide_eq_true (Bool.and_eq_true_iff.mp hs).2⟩))
+        · exact .inr (.inl ⟨_, i, T, rfl, rfl, h.1, h.2, rfl, rfl, nofun, rfl⟩)
     · exact .inl rfl
   · refine ⟨_, rfl, ?_⟩
     unfold RuleAcc.typed
@@ -660,7 +673,7 @@ theorem clause_other {E : RuleEnv} {r : Nat} {kind : String} (hk : kind ∉ App.
           simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', decide_eq_false_iff_not,
             not_not] at h
           rw [hc] at h ⊢
-          exact .inr (.inr ⟨i, T, b, r, rfl, rfl, h.2⟩)
+          exact .inr (.inr (.inr ⟨i, T, b, r, rfl, rfl, h.2⟩))
     · exact .inl rfl
   · exact ⟨_, rfl, .inl rfl⟩
 
@@ -672,6 +685,11 @@ structure Sub (done done' : List App) : Prop where
 theorem Blocks.mono {done done' : List App} {b c : Term} (h : Blocks done b c)
     (hs : Sub done done') : Blocks done' b c :=
   h.imp (hs.has _) fun ⟨⟨r, hr⟩, ht⟩ => ⟨⟨r, hs.has _ hr⟩, ht⟩
+
+theorem Shared.mono {done done' : List App} {t : Term} (h : Shared done t) (hs : Sub done done') :
+    Shared done' t :=
+  let ⟨g, l, c, h1, h2, h3⟩ := h
+  ⟨g, l, c, h1, hs.has _ h2, h3⟩
 
 theorem Placed.mono {a a' : RuleAcc} {t : Term} (h : Placed a t)
     (hf : ∀ st ∈ a.fresh.toList, st ∈ a'.fresh.toList)
@@ -691,7 +709,7 @@ theorem Inv.addStep {E : RuleEnv} {done done' : List App} {a : RuleAcc} (h : Inv
     (hs : Sub done done') {st : Step} {i : Nat} {T : Term} (hc : st.const = .UConst i T)
     (hd : E.defined.contains i = false ∨ i ∈ done'.filterMap App.literal)
     (hn : a.has st.const = false) (hf : st.isFact = false) (hk : Plain st)
-    (hcl : ∀ t ∈ st.clauses, Has done' t)
+    (hcl : ∀ t ∈ st.clauses, Has done' t ∨ Shared done' t)
     (hnew : ∀ t, Has done' t → Has done t ∨ t ∈ st.clauses)
     (hsteps : ∀ ρ : Intro, .inl ρ ∈ done' → ρ.isEnables = false → .inl ρ ∈ done ∨ ρ.step = st) :
     Inv E done' (a.step st) where
@@ -705,7 +723,7 @@ theorem Inv.addStep {E : RuleEnv} {done done' : List App} {a : RuleAcc} (h : Inv
     simp only [RuleAcc.step, Array.toList_push, List.mem_append, List.mem_singleton] at h'
     rcases h' with h' | rfl
     · obtain ⟨h1, h2, h3⟩ := h.shape st' h'
-      exact ⟨h1, h2, fun t ht => hs.has t (h3 t ht)⟩
+      exact ⟨h1, h2, fun t ht => (h3 t ht).imp (hs.has t) (·.mono hs)⟩
     · exact ⟨hf, hk, hcl⟩
   nodup := by
     simp only [RuleAcc.step, Array.toList_push]
@@ -737,7 +755,7 @@ theorem Inv.addFacts {E : RuleEnv} {done done' : List App} {a : RuleAcc} (h : In
     exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
   shape st h' := by
     obtain ⟨h1, h2, h3⟩ := h.shape st h'
-    exact ⟨h1, h2, fun t ht => hs.has t (h3 t ht)⟩
+    exact ⟨h1, h2, fun t ht => (h3 t ht).imp (hs.has t) (·.mono hs)⟩
   nodup := h.nodup
   target i c bs hi := by
     obtain ⟨h1, h2, h3⟩ := h.target i c bs hi
@@ -865,13 +883,29 @@ theorem Inv.other {E : RuleEnv} {done : List App} {a : RuleAcc} {kind : String} 
         ρ.isEnables = false → (.inl ρ : App) ∈ done ++ [.inr (kind, ts0)] := fun ρ h _ => by
       simpa using h
     have hinv : Inv E (done ++ [.inr (kind, ts0 ++ [t])]) a1 := by
-      rcases h2 with rfl | ⟨st, i, T, rfl, hc, hd, hn, hcl, hf, hk⟩ | ⟨i, T, b, r, rfl, rfl, hty⟩
+      rcases h2 with rfl | ⟨st, i, T, rfl, hc, hd, hn, hcl, hf, hk⟩ | ⟨i, T, g, l, rfl, hd, hn, rfl, hty⟩ |
+        ⟨i, T, b, r, rfl, rfl, hty⟩
       · rw [push_eq_append]
         exact h.addFacts hs _ (fun t' h => by simpa using hnew t' h) hst
       · refine h.addStep hs hc (.inl hd) hn hf hk (fun t' ht => ?_)
           (fun t' h => by simpa [hcl] using hnew t' h) fun ρ h he => .inl (hst ρ h he)
         rw [hcl, List.mem_singleton] at ht
-        rw [has_append, has_singleton, ht]; exact .inr (by simp [App.group])
+        rw [has_append, has_singleton, ht]; exact .inl (.inr (by simp [App.group]))
+      · -- the step of a shared representative, and its rule, which is a fact
+        have hself : Has (done ++ [.inr (kind, ts0 ++ [Extend.mkImp g (Extend.mkEq l (.UConst i T))])])
+            (Extend.mkImp g (Extend.mkEq l (.UConst i T))) := by
+          rw [has_append, has_singleton]; exact .inr (by simp [App.group])
+        have ha := h.addFacts hs #[Extend.mkImp g (Extend.mkEq l (.UConst i T))]
+          (fun t' h => by simpa using hnew t' h) hst
+        have hs' : Sub (done ++ [.inr (kind, ts0 ++ [Extend.mkImp g (Extend.mkEq l (.UConst i T))])])
+            (done ++ [.inr (kind, ts0 ++ [Extend.mkImp g (Extend.mkEq l (.UConst i T))])]) :=
+          ⟨fun _ h => h, fun _ h => h⟩
+        rw [push_eq_append]
+        exact ha.addStep (st := .define (.UConst i T) l) hs' rfl (.inl hd) hn rfl ⟨nofun, rfl⟩
+          (fun t' ht => by
+            obtain rfl := List.mem_singleton.mp ht
+            exact .inr ⟨g, l, _, rfl, hself, hty⟩)
+          (fun _ h => .inl h) fun _ h _ => .inl h
       · rw [push_eq_append]
         refine (h.addFacts hs _ (fun t' h => by simpa using hnew t' h) hst).dispatchTo
           ⟨⟨r, ?_⟩, hty⟩
@@ -914,7 +948,7 @@ theorem Inv.enables {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E don
         · obtain ⟨i, T, h1, h2⟩ := h.const st h'
           exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
         · obtain ⟨h1, h2, h3⟩ := h.shape st h'
-          exact ⟨h1, h2, fun t ht => hs.has t (h3 t ht)⟩
+          exact ⟨h1, h2, fun t ht => (h3 t ht).imp (hs.has t) (·.mono hs)⟩
         · simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert] at hj
           split at hj
           · next hij =>
@@ -956,7 +990,7 @@ theorem Inv.enables {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E don
       · obtain ⟨i, T, h1, h2⟩ := h.const st h'
         exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
       · obtain ⟨h1, h2, h3⟩ := h.shape st h'
-        exact ⟨h1, h2, fun t ht => hs.has t (h3 t ht)⟩
+        exact ⟨h1, h2, fun t ht => (h3 t ht).imp (hs.has t) (·.mono hs)⟩
       · simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert] at hj
         split at hj
         · next hij =>
@@ -1005,7 +1039,7 @@ theorem Inv.enables {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E don
       · obtain ⟨i, T, h1, h2⟩ := h.const st h'
         exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
       · obtain ⟨h1, h2, h3⟩ := h.shape st h'
-        exact ⟨h1, h2, fun t ht => hs.has t (h3 t ht)⟩
+        exact ⟨h1, h2, fun t ht => (h3 t ht).imp (hs.has t) (·.mono hs)⟩
       · obtain ⟨h1, h2, h3⟩ := h.target j c bs' hj
         exact ⟨h1, h2, fun b hb => (h3 b hb).mono hs⟩
       · rcases hnew t ht with ht | rfl
@@ -1108,7 +1142,7 @@ theorem rules_read {E : RuleEnv} : ∀ {todo done : List App} {a : RuleAcc} (k :
             | enables => cases he
             | _ => exact ⟨nofun, rfl⟩
           · rw [ρ.step_clauses] at ht
-            exact has_append.mpr (.inr (has_singleton.mpr ht))
+            exact .inl (has_append.mpr (.inr (has_singleton.mpr ht)))
           · rw [has_append, has_singleton] at ht
             rw [ρ.step_clauses]; exact ht
           · simp only [List.mem_append, List.mem_singleton, Sum.inl.injEq] at h'
@@ -1169,7 +1203,8 @@ structure Read (apps : List App) (sts : List Step) : Prop where
   const : ∀ st ∈ sts, ∃ i T, st.const = .UConst i T
   notFact : ∀ st ∈ sts, st.isFact = false
   notSkolem : ∀ st ∈ sts, Plain st
-  clauses : ∀ st ∈ sts, ∀ t ∈ st.clauses, Has apps t ∨ ∃ b c, t = Extend.mkImp b c ∧ Dispatch apps b c
+  clauses : ∀ st ∈ sts, ∀ t ∈ st.clauses, Has apps t ∨ Shared apps t ∨
+    ∃ b c, t = Extend.mkImp b c ∧ Dispatch apps b c
   nodup : sts.Pairwise fun st st' => constNumber st.const ≠ constNumber st'.const
 
 theorem mem_of_mem_joined {D : Std.HashMap Nat (Std.HashSet Nat)} {c b : Term} {bs : List Term}
@@ -1223,12 +1258,12 @@ theorem Inv.read {E : RuleEnv} {apps : List App} {a : RuleAcc} (h : Inv E apps a
     · obtain ⟨i, T, bs', -, rfl, -⟩ := hen st hst; exact ⟨nofun, rfl⟩
   · intro st hst
     rcases List.mem_append.mp hst with hst | hst
-    · exact fun t ht => .inl ((h.shape st hst).2.2 t ht)
+    · exact fun t ht => ((h.shape st hst).2.2 t ht).imp_right .inl
     · obtain ⟨i, T, bs', h1, rfl, -⟩ := hen st hst
       intro t ht
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ht
       exact ((h.target i _ bs' h1).2.2 b (mem_of_mem_joined hb)).imp id
-        fun hd => ⟨b, _, rfl, hd⟩
+        fun hd => .inr ⟨b, _, rfl, hd⟩
   · refine List.pairwise_append.mpr ⟨h.nodup, ?_, fun st hst st' hst' => ?_⟩
     · unfold RuleAcc.blockers
       rw [List.filterMap_filterMap]
@@ -1334,7 +1369,7 @@ theorem ruleSteps_read {apps : List App} (rest : List Term) (made : List (Std.Ha
   dsimp only
   rw [ruleGroups_apps, ite_eq_right (by
     simp [List.length_flatMap, List.map_map, Function.comp_def])]
-  generalize hE : RuleEnv.mk _ _ _ _ _ = E
+  generalize hE : RuleEnv.mk _ _ _ _ _ _ = E
   obtain ⟨a, h1, h2⟩ := rules_read (E := E) (todo := apps) 0 (inv_nil E) hok (by simpa using hd)
     fun p hp i hi => by
       obtain ⟨t, h1, h2⟩ := introduced_literal hi
@@ -1435,7 +1470,7 @@ theorem Read.fresh {apps : List App} {base : List Term} {sts : List Step} (h : R
   · obtain ⟨i, T, hc⟩ := h.const st hst
     refine ⟨h.notFact st hst, ⟨native_uconst_id i, __eo_to_smt_type T, by rw [hc]; rfl,
       uconst_unreserved i, fun t ht => ?_⟩, fun t ht => (h.clauses st hst t ht).elim (hty t)
-        fun ⟨_, _, he, hd⟩ => he ▸ hd.2,
+        fun h => h.elim (fun ⟨_, _, _, _, _, h⟩ => h) fun ⟨_, _, he, hd⟩ => he ▸ hd.2,
       (h.notSkolem st hst).2⟩
     refine mentions_of_mentionsName _ ?_
     cases hm : mentionsName (native_uconst_id i) (__eo_to_smt t) with

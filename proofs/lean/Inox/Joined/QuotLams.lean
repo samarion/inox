@@ -643,16 +643,17 @@ theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
   rw [vk_code_link hjf hv, ← vk_code_link hjf (hone _ hat)]
 
 /-- **The graph answers a function of the query that a lambda is lifted to with values of its type**,
-the code of the closure of the lambda in the environment of its arguments decoded, so alike on
-arguments that are the same values of Logos. -/
+the code of the closure of the lambda in the environment of its arguments decoded, or `-1` where there is none,
+so alike on arguments that are the same values of Logos. -/
 theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals}
     {Gs G : Graph} (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {q : Value → Value} (hq : CapSame q O R L C Cd) (hclo : ForLams O R L Cd fun _ v => Gs.clo v = mapCaps q v)
     (hD : DataOk (dataOf r)) {c : Id} {ps : List Param}
     {b : Expr} {g : Id} (hl : L.lf.lookup c = some (ps, b, g)) {s : Sig} (hs : s ∈ freeSigs r)
-    (hsn : s.name = c)
-    (hG : G c = some (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c (.code g))) :
+    (hsn : s.name = c) {T : Id → List Value → Prop}
+    (hT : ∀ vs, List.Forall₂ (HasV (dataOf r)) vs (s.params.map Prod.snd) → T c vs)
+    (hG : G c = some (deadFill (T c) (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c (.code g)))) :
     GraphTy G (dataOf r) s := by
   obtain ⟨-, hlf, -, -⟩ := lamsClosed_spec h
   obtain ⟨hfc, -⟩ := hlf _ (Inox.Lowered.mem_of_lookup hl)
@@ -667,13 +668,26 @@ theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
     have hvu := hall u hu
     obtain ⟨-, -, -, j, -, -, rfl, -⟩ := vk_code_clo hvu
     rw [vk_code_link hjf hvu, vk_code_link hjf (lamOne_link (Gs := Gs) off hO hTW h hQ hC hq hclo hl' ws u hu)]
-  rw [← hsn] at hG key
+  rw [← hsn] at hG key hT
+  have hcan : ∀ {vs vs' : List Value}, List.Forall₂ (HasV (dataOf r)) vs (s.params.map Prod.snd) →
+      List.Forall₂ (HasV (dataOf r)) vs' (s.params.map Prod.snd) →
+      vs.map (trV (dataOf r)) = vs'.map (trV (dataOf r)) → canonDs vs = canonDs vs' := fun {vs vs'} hvs hvs' htr =>
+    trVs_canonDs hD hfo vs vs' _ (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact hqa p hp)
+      (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') htr
   refine ⟨_, hG, fun vs v hvs hv => ?_⟩
-  rw [key vs v hv, hret]
-  refine ⟨trivial, fun vs' v' hvs' htr hv' => ?_⟩
-  rw [key vs' v' hv', capEnvQ_congr (trVs_canonDs hD hfo vs vs' _
-    (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact hqa p hp)
-    (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') htr)]
+  rw [hret]
+  rcases deadFill_cases hv with ⟨us, htu, hcu, hf⟩ | ⟨rfl, -, h2⟩
+  · rw [key us v hf]
+    refine ⟨trivial, fun vs' v' hvs' htr hv' => ?_⟩
+    have hc := hcan hvs hvs' htr
+    rcases deadFill_cases hv' with ⟨us', -, hcu', hf'⟩ | ⟨-, -, h2⟩
+    · rw [key us' v' hf', capEnvQ_congr (hcu.trans (hc.trans hcu'.symm))]
+    · exact (h2 ⟨us, htu.elim (fun e => e ▸ hT _ hvs) id, hcu.trans hc, v, hf⟩).elim
+  · refine ⟨trivial, fun vs' v' hvs' htr hv' => ?_⟩
+    have hc := hcan hvs hvs' htr
+    rcases deadFill_cases hv' with ⟨us', htu', hcu', hf'⟩ | ⟨rfl, -, -⟩
+    · exact (h2 ⟨us', htu'.elim (fun e => e ▸ hT _ hvs') id, hcu'.trans hc.symm, v', hf'⟩).elim
+    · rfl
 
 /-- **The closures of the lambdas that the link names by codes agree**: each is of the kind of its
 dispatcher where `Cd` has the function values of the type of the dispatcher whose captured values are
@@ -752,15 +766,61 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
     cases hH with
     | code hH => exact ⟨j, hj, hH, B, hB, he ▸ hb⟩
 
+omit [FunTyping] in
+/-- Where a lambda of the link has a code at `ws`, the variables that it captures have values of the input that
+are lowered to `ws`. -/
+theorem lamBy_args {C : Codes} {Cd : Vals} {Gs : Graph} {c : Id} {g : Id} {ws : List Value}
+    {v : Value} (hv : lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c (.code g) ws = .Ok v) :
+    ∃ vs, List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
+      LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws := by
+  obtain ⟨-, _, _, _, env, _, -, hws, -⟩ := lamBy_some hv
+  exact ⟨_, hws⟩
+
+omit [FunTyping] in
+/-- No function value has the code `-1`, where no type has all integers as codes and the query quantifies over
+no function values. -/
+theorem linkCd_nonneg (hf : ByResults.fulls = []) (T : Ty) (v : Value) : 0 ≤ linkCd O R.program T v := by
+  have hn : ∀ v, 0 ≤ Inox.Countable.valueCode v := fun v => by
+    simp only [Inox.Countable.valueCode]; exact Int.natCast_nonneg _
+  have hc : ∀ {E : Ty → Value → Value → Prop} {F : Ty → Prop} (T v), (∀ T, ¬ F T) →
+      0 ≤ Full.classCode E F Inox.Countable.valueCode T v := fun {E F} T v hF => by
+    unfold Full.classCode
+    rw [dite_eq_right fun h => hF _ h.1]
+    have := hn (Full.rep E T v)
+    omega
+  have hF : ∀ T, ¬ (ByResults.full T = true) := fun T => by simp [ByResults.full, hf]
+  unfold linkCd chainCodeT
+  split
+  · unfold Full.fullCode
+    split
+    · exact hc _ _ hF
+    · split
+      · exact hc _ _ hF
+      · have := hn v; omega
+  · exact hc _ _ fun _ h => h
+
+omit [FunTyping] in
+theorem not_takes_dead (hf : ByResults.fulls = []) (hjf : L.jf = []) {C : Codes} {Cd : Vals} {g : Id}
+    {w : Value} : ¬ TakesCode (linkCT O (linkCd O R.program) R L) C Cd g (-1) w := by
+  rintro ⟨-, B, hB, hw⟩
+  simp only [codesAt, Option.map_eq_some_iff] at hB
+  obtain ⟨B0, -, rfl⟩ := hB
+  have := hw.2
+  simp only [linkCT, decide_eq_true_eq] at this
+  simp only [Link.jfTy, hjf, List.any_nil, Bool.false_eq_true, false_and, or_false] at this
+  obtain ⟨T, -, h⟩ := this
+  have := linkCd_nonneg (O := O) (R := R) hf T w
+  omega
+
 /-- **The graph that answers the constants of the lambdas by their closures' lowerings gives what the
 lowering asks** of the graph of the query, for a link that names lambdas by codes only. -/
 theorem lamOk_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs G : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {q : Value → Value} (hq : CapSame q O R L C Cd) (hclo : ForLams O R L Cd fun _ v => Gs.clo v = mapCaps q v)
-    (hfl : ForLams O R L Cd Cd.code)
+    (hfl : ForLams O R L Cd Cd.code) {T : Id → List Value → Prop}
     (hG : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
-      G c = some (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c k)) :
+      G c = some (deadFill (T c) (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c k))) :
     LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program :=
   lamOk_lamsBy (lamsAgree_link off hO hTW h hQ hC hq hclo hfl) hG
 

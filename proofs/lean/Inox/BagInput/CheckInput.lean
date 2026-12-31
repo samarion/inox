@@ -412,13 +412,19 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {ce
 
 /-! ## The check of a certificate -/
 
-/-- The types of functions in those of the uninterpreted functions of the coverage. -/
+/-- The types of functions in those of the uninterpreted functions of the coverage: of those with type
+parameters, at the elements of the coverage that hold no bags, where `genBelowCheck` checks them. -/
 def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
-  C.sig.unint.flatMap fun u => match unintTyOf R0 u.1 with
-    | some t => match pkind C [] (erase t) with
-      | some k => fnKindsIn (elemTy C.elems) C.elems (erase t) k
-      | none => []
+  let kindsAt (t : Ty) : List (Ty × Kind) := match pkind C [] (erase t) with
+    | some k => fnKindsIn (elemTy C.elems) C.elems (erase t) k
     | none => []
+  C.sig.unint.flatMap fun u => match unintTyOf R0 u.1 with
+    | some t => kindsAt t
+    | none => match unintTParams C u.1, unintTyAt R0 u.1 with
+      | some xs, some (ys, t) => (tuplesOf (List.range (top C)) xs.length).flatMap fun is =>
+        let tps := is.map (elemTy C.elems)
+        if noBags C.names tps then kindsAt (tyAt (ys.zip tps) t) else []
+      | _, _ => []
 
 /-- The types of functions in those of the variables of the coverage. -/
 def varKinds (C : Coverage) : List (Ty × Kind) :=

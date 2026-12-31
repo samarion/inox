@@ -59,7 +59,9 @@ On the interpretations and the values:
   quotients, sorts whose values are compared by an equivalence that the program gives. The first is
   what the solver assumes of these: that the equivalences are ones on the representations of the
   quotients' values, and that no function or constraint tells the members of a class apart, nor the
-  body of a quantifier that a constraint negates (`InputRead.negated`). Stainless
+  body of a quantifier that a constraint negates (`InputRead.negated`), nor the invariant of a sort that
+  reads representations, by functions on the quotients that a value holds (`InvsRead`,
+  [`InvsRead.lean`](../Inox/Joined/InvsRead.lean)). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
@@ -165,6 +167,9 @@ asked is not proved.
   covers two such functions if they fail at the same arguments ([input.md](input.md)). It reads what the bodies
   evaluate, and the conditionals at their top. It doesn't do arithmetic on conditions, and two bodies that fail
   alike because of what the functions that they call do aren't covered.
+- **Dropped lets of uninterpreted functions without parameters.** The semantics lets the interpretation of an uninterpreted
+  function diverge, also without parameters, so a let of a call of one can't be dropped where the let isn't used: the
+  expression with the let may have no value. A certificate where Inox drops such a let is refused.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
   tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function
@@ -190,18 +195,19 @@ asked is not proved.
   its expressions has a case, where the query is not what its constraints are
   lowered to, or the typing of a variable or the dispatcher of a function
   variable is not the one that the link expects, and `inox-solution` says which.
-- **Witnesses of quantifiers that the input doesn't state at its top.** The link gives a value to a
-  variable of the query that witnesses a negated quantifier only for the quantifiers of the
-  constraints of the input (`Link.exs`). The solver also names witnesses of the existentials in the
-  bodies of the predicates that a constraint calls, such as the `k` of `divide(x, y)`, which says
-  `exists k. y = k * x`, and those variables get no witness, so the conjunct that the query
-  instantiates the existential with, `y' = k' * x'`, is not covered. Covering it needs the
-  quantifiers of the bodies of calls at their arguments among `Link.exs`, and the witnesses of these
-  in the model of the query. The axiom of a witness function, `forall p. (exists t. p(t)) ==>
-  p(witness(p))`, which the query assumes as a proposition whose body is a disjunction with a
-  quantifier, isn't lowered either: the quantifiers of the link lower bodies that are Booleans, or
-  propositions that `plowIn` lowers, which has no case for an implication lowered to a disjunction
-  of propositions. Instantiation-0 needs both.
+- **Witnesses of quantifiers that the input doesn't state at its top.** `Link.exs`
+  (`Link.exsOf`, [`Inox/Joined/Names.lean`](../Inox/Joined/Names.lean)) now includes both the
+  quantifiers of the constraints of the input and the existentials in the bodies of predicates
+  that a constraint calls, instantiated at their call arguments (`callExs`, `addCallQuants`,
+  `substExE`). The witnesses of called-predicate existentials still need the corresponding model
+  coverage where `callExs` hits its depth or capture-avoidance bounds, which Instantiation-0 needs.
+  (The axiom of its witness function, `forall p. (exists t. p(t)) ==> p(witness(p))`, which the
+  query assumes as a quantifier whose body is a disjunction of propositions, is lowered:
+  `lowerForallP` lowers such bodies at their truth, `plowT`, and the quantifiers in them where
+  they fail, `lowerForallN`, over the parameters whose values are all lowered to values of the
+  query, `downParams`: integers, Booleans and the other kept types, and the type parameters; or,
+  at parameters of plain types, with the witness of the premise in the conclusion,
+  `witnessSubst`.)
 - **The inputs that are not read.** A certificate whose input has a sort, a
   parameter or an expression that [`Input.lean`](../Inox/Input.lean) doesn't
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
@@ -239,8 +245,9 @@ asked is not proved.
   (`strictAt`): in an argument of a call, of a construction or of an application, or in a binding.
   The read of such an expression under a branch, a function value or a quantifier, of an expression
   that reads a representation itself, or of one that the link doesn't lower to a value of a datatype
-  of the query, is refused (`builtReads`), and the function then gets no equations. `built_of_check`, which proves `BuiltChosen` of the functions that
-  `Decls.builtOk` accepts, still takes only reads of parameters.
+  of the query, is refused (`builtReads`), and the function then gets no equations. `built_of_check`
+  ([`Inox/Quotient/Built.lean`](../Inox/Quotient/Built.lean)) now checks reads of arbitrary typed
+  expressions over the parameters via `readType`, `readTypes`, and `readTs_ok`.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
@@ -258,9 +265,9 @@ asked is not proved.
   ([`Lowering.lean`](../Inox/Lowering.lean), a port of
   [`Lowering.scala`](../../src/main/scala/inox/certificates/Lowering.scala)), and
   refuses a certificate with a source that doesn't lower. An error of a source,
-  `(error S "message")`, is lowered to an assumption that never holds,
-  `(assume false v)` with `v` the `0` or the `false` of its sort, since Logos
-  reads the terms of a source, and an error of another sort is refused. Only
+  `(error S "message")`, of any sort `S`, is lowered to an assumption that never holds,
+  `(assume false <errorName S>)` (with `errorName S := "inox.error." ++ hexOf (text S)` a constant
+  of sort `S` declared by the checker), since Logos reads the terms of a source. Only
   the Scala checker checks that every clause of a template is one of its
   source
   ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)), and
@@ -302,32 +309,41 @@ arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
 
-- **Uninterpreted functions with type parameters, at instances past the coverage.** `GenPastEnc`
-  is proved only for the input without such functions (`not_pastInst`), so these stay refused. Its
-  case at a declared type of functions without refinements is `covPair_arrowInst`
-  (`Inox/BagInput/PastEnc.lean`), where the encoder has no exact types of functions
-  (`exactFns C = []`) and the bodies assume no propositions or the functions are total: it takes
-  `EncAlike` and `SameTy` at the parameters and the result of the instance. The elements past
-  `top C` that `polyUnint` gives entries at are every type without bags (`elemsAt`, `elemCode`),
-  so no check of the declaration bounds these parts: the lemma on first-order values
-  (`Inox/BagInput/PastValues.lean`) gives them at first-order types only, and instances at
-  elements that are functions, or of refined or higher-order declared types, need `polyUnint`
-  restricted to instances that a check covers. `genPastEnc_fo` proves `GenPastEnc` from the checks
-  `pastArrowCheck (foEncIn C Re)` and `quantPaired`, with the named hypothesis `GenPastFo` that the
-  elements of each instance past `top C` are first order (`foEncIn C Re []`), which is the
-  restriction of `polyUnint` still to make. The full proof of `GenPastEnc` would carry the
-  derivation of `refTyCheck` at the declaration to each instance:
-  `RefTy.subst` and `refTy_pair_inst` (`Inox/RefPair.lean`) do this for the shape of the type, and
-  what remains are its parts at the elements past `top C`: the predicates of refinements
-  (`Encodes.subst` and the truth of predicates at the bindings of the type parameters), the
-  positive types, the arguments (`ArgTy`, `ParamKind` and the elements that quantifiers range
-  over, which `quantOf` gives only below `top C`), the bags of refined elements and the sorts at
-  type arguments (`refInsts`, whose tables are below `top C`). Only the pair half of the encoding
-  can hold there (`CovPair`): that values of the instance have encodings (`FnsForward`) comes from
-  the tables of types of functions of the coverage. Even the pair half fails where `exactFns C` isn't
-  empty: `varOracle` then admits no closure at an instance whose results hold one of the types of
-  functions of `C.fnKinds` without the instance being one of them (`ExactAt`,
-  `varOracle_admits_out`), so a check has to keep such instances out.
+- **Uninterpreted functions with type parameters, next to bags.** The input with such functions is still
+  refused (`unintDeclCheck` in `checkVars`, and `not_pastInst` for `GenPastDecl`, `GenPastEnc` and `GenPastRes`).
+  What is proved towards accepting it (`Inox/BagInput/PassedAlike.lean`, `UnintTypes.lean`, `UnintInterps.lean`):
+  - At elements that bodies only pass around (`passedElem`: below `top C`, no quantifier ranges over them), such as
+    the declaration at the elements of its own type parameters, the values of a type parameter have encodings both
+    ways and are the same (`tparam_alike`), and so are those of first-order types where type parameters stand for
+    themselves (`foTyIn_alike`, `foInstTP_of`): one theorem for any body. `genBelowCheck` takes these instances
+    from the coverage alone (`passedInstAt`, `passedFoCheck`), and `genPastEnc_checked` gives `GenPastEnc` from
+    `GenPastFo` at `passedFo` and `pastArrowCheck`.
+  - `InstsFit` holds at every instance of the input at declared type arguments (`genSigs`, `encInterp_gen`,
+    `genSigs_of_decl`); the theorems up to `CheckVars` take `UnintDeclGen` and `unintDeclCheckP`.
+  What is open:
+  - **Instances past `top C`.** The checks may not read the interpretations of the input (`checkVars_interps`),
+    and these may call a generic uninterpreted function at any declared type (`pureEnc_of_fit`), so `polyUnint`
+    can't be restricted and `GenPast*` past `top C` has to hold at every element type without the datatype of
+    the encoder. A partial set of element types doesn't help: the hypothesis on the instances past `top C` can't be
+    checked, so it goes away only once it holds at every type. `GenPastEnc` is `CovPair`, a transfer of typing: at
+    an arrow it needs `EncAlike` at the types of the parameters, that every value of the encoded program of such a
+    type has one of the input that relates to it. At an element of a type of functions (`fnElem`) these are any
+    closures, and `Rel` relates a closure only to its encoding (`Rel.closure`), or at `.other ""` only generic
+    values to themselves, so neither `kindOf` nor the kinds of `instSub` give one. Parametricity doesn't apply
+    there: the interpretation of the input at a concrete instance, say at `Int => Int`, is a body of its own that
+    may apply the closure. What would be needed is a theorem of its own, not believed false: the encoding of a body
+    that is typed in the input is typed in the encoded program at every argument of the encoded types of its
+    parameters, including those that encode nothing (results, termination and admissibility of closures, which
+    `has_type` asks of closures). Elements with bags in them are in the same case. First-order types and type
+    parameters are done; sets, maps and sorts with type arguments would follow from `argTy_alikeC`, but that alone
+    doesn't remove the hypothesis. Where `exactFns C` isn't empty, `varOracle` admits no closure at an instance
+    whose results hold one of the types of functions of `C.fnKinds` without the instance being one of them
+    (`ExactAt`, `varOracle_admits_out`).
+  - **Calls of lambdas at type parameters.** `relInstsOk` over `inSigs` needs the instances that the lambdas of the
+    input call; a call of a generic uninterpreted function at a type parameter has no interpretation of the input
+    at that instance, so `Interped` can't list it.
+  - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
+    `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
 
 ## Maps with finite key sorts
 
@@ -422,10 +438,13 @@ sorts and that the program counts it as the shape of the keys says (`KeyCnt`, of
 comparison of maps (`lows_veq`, `Inox/Quotient/Lowering.lean`) with the key type kept up to its
 erasure (`Lows.map`).
 
-Keys of datatypes, even of finite ones such as enumerations, stay refused next to quotients: the
-lowered program declares the datatypes of the query, one per instance and with constructors named
-by position, so the count of a key type with sorts carries over only at its image under the types of
-the link, which `Lows.map` doesn't relate yet.
+For types with sorts (including renamed, monomorphized, and recursive datatypes, finite or
+infinite), [`CountsSame.lean`](../Inox/CountsSame.lean) proves `CountBisim` / `countBisim_bounded`
+and `SameOnBy` / `sameOnBy_countBisim`; [`Inox/Quotient/ValueEq.lean`](../Inox/Quotient/ValueEq.lean)
+defines `progKeyN` with `countIs_progKeyN` and `progKeyN_of_{bisim,sameOnBy}`; and
+[`Inox/Quotient/Lowering.lean`](../Inox/Quotient/Lowering.lean) proves `lows_map_agree_bisim`
+(and its `SameOnBy` specialization) transferring map counts across sort renamings and bisimulations.
+Keys of datatypes stay refused next to quotients until `Lows.map` itself threads that relation.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it

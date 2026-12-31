@@ -30,14 +30,15 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Quotient (ctors sorts ctorSort simpleA inList)
 
-/-- A value with a type of an instance of `W` satisfies the invariant of its sort, at the type arguments of the
-value. -/
+/-- A value with a type of an instance of `W` holds no function and satisfies the invariant of its sort, at the type
+arguments of the value. -/
 theorem inv_of_typed {O : Oracle} {P P0 : Program} {W : List (Id × List Ty)} (hW : flatAll P W = true)
     (hT : O.TypingWF P0) (hO : O.Sound) {env : Env} {c s n i : Id} {θ args : List Ty} {xs : List Value}
     {ys : List Id} {eq : Option Id} (h : O.has_type P env (.ADTV c θ xs) (.ADTType s args) = true)
     (hc : ctorSort P c = some s) (hs : lookup_sort (sorts P) s = .Ok (.Sort n ys (some i) eq))
     (hi : inList W s θ = true) (hθ : simpleA θ = true) :
-    ∃ m, Semantics.call O P true m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true) := by
+    Inox.Quotient.NoFn (.ADTV c θ xs) ∧
+      ∃ m, Semantics.call O P true m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true) := by
   obtain ⟨k, fs, hk⟩ := Inox.Quotient.ctorSort_ok hc
   obtain ⟨m, r, h1, h2⟩ := Inox.Quotient.Bag.call_inv_of_type hT hO h hk hs
   have hE := Inox.Quotient.hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) h
@@ -56,16 +57,16 @@ theorem inv_of_typed {O : Oracle} {P P0 : Program} {W : List (Id × List Ty)} (h
     (by rw [Inox.Quotient.resolveAll_nil hO.toSoundRest, Inox.Quotient.erase_simpleA _ hθ]) h1
   simp only [Value.BoolV.injEq, reduceCtorEq, exists_false, or_false] at h2
   subst h2
-  exact ⟨m', by rw [← call_with_answer_eq]; exact h3⟩
+  exact ⟨hv, m', by rw [← call_with_answer_eq]; exact h3⟩
 
 /-- The function `g` of the query is one that the link lowers the invariant of the sort to of each kept instance
-whose datatype is `d`, which is of no quotient. -/
+whose datatype is `d`. -/
 def invInstOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (g d : Id) : Bool :=
   ((quotTab R L).all fun (c, θ, s, _) => !es.contains s || quotData (dataOf r) L s != d ||
-    (typedInsts R L es).contains s && (sort_equality R.program c).isNone &&
+    (typedInsts R L es).contains s &&
     match ctorSort R.program c with
     | some s0 => match lookup_sort R.sorts s0 with
-      | .Ok (.Sort _ _ (some i) _) => (heldSet R.funs R.ctors R.sorts).contains i && closedTys θ &&
+      | .Ok (.Sort _ _ (some i) _) => closedTys θ &&
         tysEqB (erase_all θ) θ && match (L.sig R).funs i (funTargs R L i θ) with
           | some (g', [.data s'], kr) => g' == g && s' == s && (kr.eqB .bool || kr.eqB .prim)
           | _ => false
@@ -96,6 +97,21 @@ def instInvs (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) : List (I
 section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
+
+/-- The invariant of a typed value without functions holds on the graph that the constraints are read with. -/
+theorem inv_onSrc (hO : O.Sound) (hh : heldOk R.funs R.ctors R.sorts = true)
+    (H : QuotBase (cmpSorts R.program) O R r L Q es F) {c s0 n i : Id} {ys : List Id} {eq : Option Id}
+    (hsort : lookup_sort R.sorts s0 = .Ok (.Sort n ys (some i) eq)) (hs0 : ctorSort R.program c = some s0)
+    {θ args : List Ty} {xs : List Value} {env : Env}
+    (htyp : O.has_type R.program env (.ADTV c θ xs) (.ADTType s0 args) = true)
+    (hnf : Inox.Quotient.NoFn (.ADTV c θ xs)) (hθ : erase_all θ = θ) {m : Int}
+    (hcall : Semantics.call O R.program true m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true)) :
+    ∃ m, fcall (linkSrc (cmpSorts R.program) O R F) O R.program m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true) := by
+  rcases heldInv_or H.readInvs hsort with h3 | ⟨h3, hb, -⟩
+  · exact ⟨m, call_heldOn hh H.held h3 hcall⟩
+  · obtain ⟨k, fs, hk⟩ := Inox.Quotient.ctorSort_ok hs0
+    exact H.invs.holds c i ⟨k, s0, fs, n, ys, eq, hk, hsort, hb, h3⟩ θ xs hnf ⟨s0, env, args, hs0, htyp⟩ θ [] m
+      (by rw [Inox.Quotient.tag, Inox.Quotient.resolveAll_nil hO.toSoundRest, hθ]) hcall
 
 /-- **The invariant of a sort holds in the query** of what the values of a kept instance of the sort are lowered to. -/
 theorem inv_of_lowInst (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
@@ -141,13 +157,13 @@ theorem inv_of_lowInst (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   have hin := quotTab_in R L _ _ _ _ hk
   have h2 := hc2 _ hin
   simp only [hs, Bool.not_true, Bool.false_or, hdn, bne_self_eq_false, Bool.and_eq_true] at h2
-  obtain ⟨⟨ht, -⟩, h2⟩ := h2
+  obtain ⟨ht, h2⟩ := h2
   split at h2
   · next s0 hs0 =>
     split at h2
     · next n ys i eq hsort =>
       simp only [Bool.and_eq_true] at h2
-      obtain ⟨⟨⟨h3, h4⟩, h5⟩, h2⟩ := h2
+      obtain ⟨⟨h4, h5⟩, h2⟩ := h2
       split at h2
       · next g1 s1 kr hf =>
         simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at h2
@@ -158,8 +174,8 @@ theorem inv_of_lowInst (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         simp only [ht, Bool.not_true, Bool.false_or, hs0, Bool.and_eq_true] at h6
         obtain ⟨s2, env, args, hs2, htyp⟩ := hd _ _ _ _ _ rfl hk ht
         cases hs0.symm.trans hs2
-        obtain ⟨m, hcall⟩ := inv_of_typed t1 hTW hO htyp hs0 hsort h6.1 h6.2.1
-        have hcall := call_heldOn hh H.held h3 hcall
+        obtain ⟨hnf, m, hcall⟩ := inv_of_typed t1 hTW hO htyp hs0 hsort h6.1 h6.2.1
+        obtain ⟨m, hcall⟩ := inv_onSrc hO hh H hsort hs0 htyp hnf (tysEqB_eq h5) hcall
         have := H.applies
         have := H.selects
         obtain ⟨v1, M, hv1, h7⟩ := call_lowered1 hO hTW hL.first hL.lam hL.unint hL.constOk hL.merges hAp hL.funs hL.ctors hL.none hsrc hL.inl

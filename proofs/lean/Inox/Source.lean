@@ -2744,7 +2744,7 @@ end
 /-- The checks of the refinements of the result of the function of `e`, as expressions of its
 parameters and of the variable of the result (`wrapRefs`). -/
 def refsOf (e : Equation) : List (Id × Expr) :=
-  e.refs.map fun (y, t) => (idOf y,
+  if e.bare then [] else e.refs.map fun (y, t) => (idOf y,
     backG e.tuples
       { apps := e.fns.apps.map fun p => idOf p.1
         vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2)
@@ -3597,7 +3597,7 @@ def peqCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
 checks no result, and its body can't get stuck (`safeB`). -/
 def safeCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
   !(sigOf e).safe ||
-    (!(sigOf e).prop && e.refs.isEmpty && safeB D S (sigOf e).params (bodyOf e))
+    (!(sigOf e).prop && (e.refs.isEmpty || e.bare) && safeB D S (sigOf e).params (bodyOf e))
 
 /-- The equation `e` is the translation of the function or of the predicate read from it, whose
 calls never get stuck where it is marked so (`safeCheck`). -/
@@ -3909,15 +3909,21 @@ theorem refsOf_nil_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqChe
   simp only [eqCheckP, hp, ite_true, Bool.and_eq_true, List.isEmpty_iff] at h
   simp [refsOf, h.1.2]
 
+theorem refsOf_eq_nil {e : Equation} (h : e.refs = []) : refsOf e = [] := by
+  simp [refsOf, h]
+
+theorem refsOf_of_bare {e : Equation} (h : e.bare = true) : refsOf e = [] := by
+  simp [refsOf, h]
+
 /-- A function that is marked so checks no result, and its body can't get stuck. -/
 theorem safe_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
-    (hs : (sigOf e).safe = true) : (sigOf e).prop = false ∧ e.refs = [] ∧
+    (hs : (sigOf e).safe = true) : (sigOf e).prop = false ∧ refsOf e = [] ∧
       safeB D S (sigOf e).params (bodyOf e) = true := by
   simp only [eqCheckP, Bool.and_eq_true] at h
   have h := h.2
   simp only [safeCheck, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true',
-    List.isEmpty_iff] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+    Bool.or_eq_true, List.isEmpty_iff] at h
+  exact ⟨h.1.1, h.1.2.elim refsOf_eq_nil refsOf_of_bare, h.2⟩
 
 theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
     {U : List Sig} {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
@@ -3928,8 +3934,6 @@ theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs
   exact ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩
 
 /-- An equation whose function checks no result has the body read from it as its body. -/
-theorem refsOf_eq_nil {e : Equation} (h : e.refs = []) : refsOf e = [] := by
-  simp [refsOf, h]
 
 theorem hasBody_of_refs {G : Graph} {P : Program} {e : Equation} {ws : List (Id × Expr)}
     {b : Expr} (hb : HasBodyW G P (sigOf e) ws b) (h : ws = []) : HasBody G P (sigOf e) b := by
@@ -3978,7 +3982,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
       swap
       · exact .inr hns
       have hb := hasBody_of_eq R hD hF hS he hGn (extra := extra) (fe := fe)
-      rw [refsOf_eq_nil hr] at hb
+      rw [hr] at hb
       have hq := eqCheck_of_P hc hp
       simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hq.1.2

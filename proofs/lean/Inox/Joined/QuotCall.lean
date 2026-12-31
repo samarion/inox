@@ -34,20 +34,6 @@ set_option linter.unusedSectionVars false
 variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
-/-- A held function has, on a graph that answers none of the held functions, the values that it has in
-the semantics, whether guarded or not. -/
-theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gd : Bool}
-    (h : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} (hf : (heldSet fs cs ss).contains f = true)
-    {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value} {n : Int}
-    (hv : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
-    fcall Gs O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact call_graph_of h.1 (fun _ _ => rfl) hG.1
-    (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG.1 (fun s hs => ⟨rfl, hG.2 s hs⟩) he h')
-    f hf tps tenv vs v
-    (call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
-
 /-- A call of a function that a link without lambdas lowers, at arguments `es` that have the values `vs`, has in
 the query the lowering of its value at those of the lowerings `es'` of the arguments. -/
 theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)

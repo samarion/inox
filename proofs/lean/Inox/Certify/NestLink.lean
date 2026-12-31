@@ -61,7 +61,7 @@ def nestInsts (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : Lis
     if U'.length == U.length then U else nestInsts R r L Q es W qs n U'
 
 /-- The quotients of the query of the link `L` whose representations are of kinds that may hold
-quotients of the query. -/
+quotients of the query, and whose sorts have no invariant. -/
 def nestClasses (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List ClassSig :=
   let W := flatInsts R r L (es.length + 1) (typedInsts R L es)
   let qs := quotClasses R r L Q es
@@ -70,7 +70,7 @@ def nestClasses (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : Lis
   if U.all (nestOkB R r L Q es W qs U) then
     qs.filter fun q => Q.abs.any fun e => decide (classAt R r L Q es W e = some q) &&
       match L.ctorKinds R e.1 e.2.1 with
-      | some (_, [k]) => nestKind W.contains U.contains k
+      | some (_, [k]) => nestKind W.contains U.contains k && (ctorSort R.program e.1).all (noInvB R.program)
       | _ => false
   else []
 
@@ -148,7 +148,8 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨he, hk⟩ := h
   obtain ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
-  simp only [h1] at hk
+  simp only [h1, Bool.and_eq_true] at hk
+  obtain ⟨hk, hni⟩ := hk
   have hty0 := hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
@@ -312,6 +313,6 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   rintro c1 tps1 vs1 s1 ks1 e hc1 -
   cases e
   exact ⟨_, _, _, H.hyps.kinds.sort h1', flat_adt t1 hTW hO (H.hyps.kinds.sort h1') h6'.1 h6'.2.1
-    (H.tys.fields h1 h7) b0 b1 (by simpa using a3) (.inl h6'.2.2.1) h6'.2.2.2⟩
+    (H.tys.fields h1 h7) b0 b1 (by simpa using a3) (.inl (by simpa [H.hyps.kinds.sort h1'] using hni)) h6'.2.2⟩
 
 end Inox.Certify

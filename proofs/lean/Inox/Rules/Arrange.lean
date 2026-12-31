@@ -150,6 +150,42 @@ def loopTargets (calls : Term → Bool) (sts : List Step) : List Term :=
     | .enables c _ => if calls c then some c else none
     | _ => none
 
+/-- The conjuncts of `b`, each through its plain definition in `sts`, as `outsideOf` reads them. -/
+def partsOf (sts : List Step) (b : Term) : List Term :=
+  (andParts 100 b).flatMap fun t => match sts.findSome? fun st => match st with
+      | .define c rhs => if c == t then some rhs else none
+      | _ => none with
+    | some rhs => andParts 100 rhs
+    | none => [t]
+
+/-- Whether `t` mentions a constant of `names`. -/
+def mentionsAny (names : List native_String) (t : Term) : Bool :=
+  names.any (addClauseNames {} [t]).contains
+
+/-- The conjuncts that `outsideOf sts names` leaves out of `b`. -/
+def droppedOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
+  (partsOf sts b).filter (mentionsAny names)
+
+/-- The conjuncts that `outsideOf sts names` keeps of `b`. -/
+def keptOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
+  (partsOf sts b).filter fun t => !mentionsAny names t
+
+/-- Whether each conjunct that `outsideOf sts names` leaves out of `b` is a `b_free` of Inox: the
+constant of a guarded definition of `sts` whose guard is one of the conjuncts it keeps. -/
+def freeDropsB (sts : List Step) (names : List native_String) (b : Term) : Bool :=
+  (droppedOf sts names b).all fun x => sts.any fun st => match st with
+    | .defineGuarded x' g _ => x' == x && (keptOf sts names b).contains g
+    | _ => false
+
+/-- Whether the cut of the loops of `sts` (`cutLoops calls`) leaves only `b_free`s out of the
+blockers of the targets that it cuts. -/
+def cutFreeB (calls : Term → Bool) (sts : List Step) : Bool :=
+  let cut := loopTargets calls sts
+  let names := (loopsOf sts).flatMap fun b => b.filterMap stepName
+  sts.all fun st => match st with
+    | .enables c bs => !cut.contains c || bs.all (freeDropsB sts names)
+    | _ => true
+
 /-- The steps `sts` where the targets of `calls` in loops only have what their blockers say of
 constants that no loop introduces (`outsideOf`), and the clauses of these steps in `sts`. -/
 def cutLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
@@ -187,14 +223,14 @@ def cutArranged (r : TermSteps) (q : List Step × List Term) : List Step × List
 `r` as it is where not. The constants of `cyclicReps` have their values without the guards then, whose
 clauses are facts. Where steps still depend on each other in a way that no model gives, the targets
 among them that start calls (`startCands`) only have what their blockers say of other
-constants (`outsideOf`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
+constants (`outsideOf`), where what that leaves out is only `b_free`s (`cutFreeB`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
 solver the lambda that it is. `Coverage/Loops.lean` proves that the steps have an order then, wherever
 what the blockers of these targets mention is all that keeps them from one. -/
 def arranged (r : TermSteps) : TermSteps :=
   let q := firstArranged r
   let r1 := withSteps r q
   if intendedCheck r1 then r1 else
-    if (loopTargets (startsCall r) q.1).isEmpty then r else
+    if (loopTargets (startsCall r) q.1).isEmpty || !cutFreeB (startsCall r) q.1 then r else
     let r2 := withSteps r (cutArranged r q)
     if intendedCheck r2 then r2 else r
 

@@ -513,12 +513,13 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
   simp only [quotCheck, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, htfq⟩, hlams⟩, hrules⟩ := h
   have hI := hI (hasQuotients_of_check hqt)
-  have hh : heldOk R.funs R.ctors R.sorts = true := by
+  have hh : heldOk R.funs R.ctors R.sorts = true ∧ readInvsOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
+  have hh := hh.1
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
     rfl hA (codedLamsB_ok hlams) hD (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
@@ -573,7 +574,11 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
         H.toQuotBase
       obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] hm hv
-      exact ⟨f0, _, h f0 (le_refl _)⟩) h4
+      exact ⟨f0, _, h f0 (le_refl _)⟩)
+    (fun _ hg v _ hm => typingSyms_true hsrc hg (H.typing _ hg) hm v)
+    (fun g ha hq => by
+      simp only [Link.quotAnswers, hQ, Option.any_some, Bool.or_eq_false_iff] at hq
+      exact H.noAnswer g (by simpa only [Link.absFn, hQ] using hq.1) ha hq.2) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -1001,8 +1006,10 @@ theorem quotPairs_interps : quotPairs { R with interps := is } r L es = quotPair
 theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
     (T : Inox.Rules.LamTab) (tot : Id → Bool) :
     queryRulesCheck { R with interps := is } r L X V T tot = queryRulesCheck R r L X V T tot := by
-  unfold queryRulesCheck queryTe typCalls typCall
-  rw [refinements_interps]
+  have h : freeChecks { R with interps := is } r L = freeChecks R r L := by
+    simp only [freeChecks, fb_interps]
+  unfold queryRulesCheck quantVals queryTe typCalls typCall
+  rw [refinements_interps, h]
 
 theorem capSyn_interps : capSyn { R with interps := is } r L es = capSyn R r L es := by
   have h : fieldKind { R with interps := is } L = fieldKind R L := rfl
