@@ -3598,8 +3598,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let failDefs : List (Term × Term) := fresh.filterMap fun st => match st with
       | .defineGuarded f g m =>
         if failLits.contains (f, g) then
-          -- the paths that the failure is on are under the guard too
-          some (f, replaceAll [(g, .Boolean true)] (closeDefs symDefsT 8 m))
+          -- the guard is replaced before the paths have their definitions: where these mention it, the
+          -- failure keeps a local symbol, and the source expression is the one without it (`noFail`)
+          some (f, closeDefs symDefsT 8 (replaceAll [(g, .Boolean true)] m))
         else none
       | _ => none
     let cxOpen := closed.filter fun e => !truthLits.contains e.1
