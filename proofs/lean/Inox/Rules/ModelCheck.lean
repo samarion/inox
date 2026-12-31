@@ -28,8 +28,9 @@ What `Inox/Rules/Model.lean` needs of a certificate for its intended model to ex
   those that the templates give (`TermSteps.starts`).
 
 The meaning is chosen target by target: a target that starts no call, such as that of an instance
-of a quantifier, or whose blockers aren't shown to reach its calls, means that one of its blockers
-holds, and the others keep theirs.
+of a quantifier, or whose blockers aren't shown to reach its calls, or whose step doesn't depend on itself through
+others, means that one of its blockers holds, and the others keep theirs. That one of its blockers holds says more
+than that its calls give values: evaluation goes through the calls where it does, with the tests on the way to them.
 -/
 
 namespace Inox.Rules
@@ -97,22 +98,26 @@ def semOfBlock (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (d
       enablesSemBP s p0 cands (cyc ++ new.map fun q => __eo_to_smt q.1) done q.1 q.2
     if new'.length == new.length then new else semOfBlock s p0 cands done cyc n new'
 
+/-- The `Enables` steps of the block `b` whose targets start a call of `cands`, given the clauses `assums` before the
+block: none where the block has one step, whose blockers are then the ones before it. -/
+def startsOfBlock (cands : List (SmtTerm × SmtTerm)) (assums : List Term) (b : List Step) : List (Term × List Term) :=
+  match b with
+  | [_] => []
+  | _ => b.filterMap fun st => match st with
+    | .enables c bs =>
+      if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
+    | _ => none
+
 /-- The targets of `cyc` and those of `blocks` whose meaning is semantic, given the steps `done` and
-the clauses `assums` before them: of the targets that start a call, those whose blockers reach their
-calls. -/
+the clauses `assums` before them: of the targets that start a call in blocks of steps that depend on each other, those
+whose blockers reach their calls. -/
 def semTargetsP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
     List SmtTerm → List Step → List Term → List (List Step) → List SmtTerm
   | cyc, _, _, [] => cyc
   | cyc, done, assums, b :: bs =>
-    let new := b.filterMap fun st => match st with
-      | .enables c bs =>
-        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
-      | _ => none
-    let before := match b with
-      | [_] => done
-      | _ => done ++ b
+    let new := startsOfBlock cands assums b
     semTargetsP s p0 cands
-      (cyc ++ (semOfBlock s p0 cands before cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
+      (cyc ++ (semOfBlock s p0 cands (done ++ b) cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
       (done ++ b) (assums ++ b.flatMap Step.clauses) bs
 
 /-- `semOfBlock`, where `σ` are the definitions of `done` that `Paths.norm` puts in place. -/
@@ -158,15 +163,10 @@ def semTargetsW (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
       List (List Step) → List SmtTerm
   | _, cyc, _, _, [] => cyc
   | σ, cyc, done, assums, b :: bs =>
-    let new := b.filterMap fun st => match st with
-      | .enables c bs =>
-        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
-      | _ => none
+    let new := startsOfBlock cands assums b
     let σ' := σ ++ bindsOf (doneDefs b)
     let done' := done ++ b
-    let cyc' := match b with
-      | [_] => semOfBlockW s p0 cands done σ cyc (new.length + 1) new
-      | _ => semOfBlockW s p0 cands done' σ' cyc (new.length + 1) new
+    let cyc' := semOfBlockW s p0 cands done' σ' cyc (new.length + 1) new
     semTargetsW s p0 cands σ' (cyc ++ cyc'.map fun q => __eo_to_smt q.1) done'
       (assums ++ b.flatMap Step.clauses) bs
 
@@ -177,8 +177,7 @@ theorem semTargetsW_eq (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtT
   | [], _, _, _ => rfl
   | b :: bs, cyc, done, assums => by
     unfold semTargetsW semTargetsP
-    simp only [← bindsOf_append, ← doneDefs_append, semTargetsW_eq s p0 cands bs]
-    split <;> simp only [semOfBlockW_eq]
+    simp only [← bindsOf_append, ← doneDefs_append, semTargetsW_eq s p0 cands bs, semOfBlockW_eq]
 
 /-- `semTargetsP`, reading each definition once. -/
 def semTargetsPOnce (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))

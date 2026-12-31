@@ -275,8 +275,8 @@ def Link.sideOf (L : Link) (y : Id) : Option Expr :=
 
 /-- The expression of the input that the link `L` lowers to an expression of the query, `n` deep: with
 the functions, constructors and fields of the input for those of the query, applications of function
-values for the calls of the functions that apply them or their codes, and the lambdas that functions without
-parameters lift (`Link.lf`) for the calls of these. The variables `ws` are arguments
+values for the calls of the functions that apply them or their codes, and the lambdas that functions
+lift (`Link.lf`) for the calls of these, under lets for the variables that they capture. The variables `ws` are arguments
 of witnesses, which name themselves. What has no name in the input stays. -/
 def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
   | 0, e => e
@@ -285,7 +285,16 @@ def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
     let θ := fun f => (L.θs.lookup f).getD []
     let call := fun g es => match L.φ.find? (·.2 == g), es with
       | some (f, _), _ => .FunctionInvocation (L.fn f) (θ f) (es.map r)
-      | none, f :: es => .Application (r f) (es.map r)
+      | none, f :: es => match L.lf.lookup g, L.la.lookup g with
+        | some (ps, b, _), some xs =>
+          let as := (f :: es).map r
+          let l := ((L.ld.lookup g).getD []).foldr (fun (x, a) l => Expr.Let x a l) (Expr.Lambda ps b)
+          let cs := (xs.map (·.1)).zip as
+          if xs.length != as.length then e else
+          -- a variable that the lambda captures and that is the argument is left as it is
+          let cs := cs.filter fun (x, a) => !(match a with | .Variable y => y == x | _ => false)
+          cs.foldr (fun (x, a) l => .Let x a l) l
+        | _, _ => .Application (r f) (es.map r)
       | none, [] => ((L.lf.lookup g).map fun (ps, b, _) => .Lambda ps b).getD e
     match e with
     | .Variable y => if ws.contains y then e else (L.sideOf y).getD e
