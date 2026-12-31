@@ -313,6 +313,7 @@ theorem foTy_alikeC (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t (kindOf (K_of C) t) := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hel0 : elemsOk C.plain = true := by
     have h0 := h
     simp only [coverCheck, Bool.and_eq_true] at h0

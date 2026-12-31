@@ -187,7 +187,7 @@ theorem fixedAt_entry {xs : List Id} {l : List (Id × List Nat × List Kind × K
 
 /-- `sigOf C` keeps the encodings of `polySig`. -/
 theorem polySig_grows (hfa : AtsOk C) (xs : List Id) : (polySig C xs).sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl,
+  ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl,
     { bag := (sigOf_extends hfa).bag, quant := (sigOf_extends hfa).quant, quantQ := (sigOf_extends hfa).quantQ
       funsAt := fun f tps x h => by
         have hm := (List.mem_filter.1 (entryOf_mem (show entryOf (polySig C xs).funsAt f tps = some x from h))).1
@@ -205,7 +205,7 @@ theorem polySig_grows (hfa : AtsOk C) (xs : List Id) : (polySig C xs).sig.Grows 
       unint := fun f is x h => (sigOf_extends hfa).unint f is x (fixedAt_entry (C := C) (xs := xs) h).1
       lam := fun _ _ _ _ => trivial, tys := fun _ _ => trivial
       keys := fun _ _ _ h => keyTy_sigOf_of h
-      keyBack := fun _ N T0 hO _ => (polySig C xs).keysK.at hO N T0 }⟩
+      keyBack := fun _ N T0 hO _ => (polySig C xs).keysK.at hO N T0, erased := fun _ h => by cases h }⟩
 
 /-- Whether `polySig` keeps its kinds where kinds stand for the type parameters `xs`, and the elements without
 type parameters: the kinds of its constructors and type parameters of sorts don't mention `xs`, and neither do
@@ -335,7 +335,7 @@ theorem polySigE_ext (hfa : AtsOk C) (xs : List Id) :
 
 /-- `sigOf C` keeps the encodings of `polySigE`. -/
 theorem polySigE_grows (hfa : AtsOk C) (xs : List Id) : (polySigE C xs).Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl,
+  ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, rfl,
     { bag := fun _ _ h => h, quant := fun _ _ => rfl, quantQ := fun _ h => h
       funsAt := fun f tps x h => by
         have hm := (List.mem_filter.1 (entryOf_mem (show entryOf (polySig C xs).funsAt f tps = some x from h))).1
@@ -351,7 +351,7 @@ theorem polySigE_grows (hfa : AtsOk C) (xs : List Id) : (polySigE C xs).Grows (s
       funs := fun f is x h => (sigOf_extends hfa).funs f is x (fixedAt_entry (C := C) (xs := xs) h).1
       flat := (sigOf_extends hfa).flat, total := (sigOf_extends hfa).total, fo := fun _ h => h
       unint := fun f is x h => (sigOf_extends hfa).unint f is x (fixedAt_entry (C := C) (xs := xs) h).1
-      lam := fun _ _ _ _ => trivial, tys := fun _ h => h }⟩
+      lam := fun _ _ _ _ => trivial, tys := fun _ h => h, erased := fun _ h => by cases h }⟩
 
 /-- **The substitution of a lambda fits `polySigE`** at the elements without type parameters, where the
 signature keeps the kinds, into any types of elements with those. -/

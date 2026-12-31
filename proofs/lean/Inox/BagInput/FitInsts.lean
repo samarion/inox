@@ -168,7 +168,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
   have hfq := List.all_eq_true.1 hfun _ hmf
   simp only [funFitsQ, Bool.or_eq_true] at hfq
   rcases hfq with hfp | hfq
-  · exact .inr (callFit_at hgt (fnFit_poly fun _ _ _ _ _ hl' => by rw [hl] at hl'; cases hl'; exact hfp) hfi)
+  · exact .inr (.inl (callFit_at hgt (fnFit_poly fun _ _ _ _ _ hl' => by rw [hl] at hl'; cases hl'; exact hfp) hfi))
   simp only [polyNonPlain, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
     Bool.not_eq_true'] at hfq
   obtain ⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpp⟩, hpt⟩, -⟩, hbp⟩, hbr⟩, hfi'⟩ := hfq
@@ -275,12 +275,12 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     · -- a function of `erasedCall`, at the elements of the erasures of the type arguments
       simp only [erasedCall, Bool.and_eq_true] at hE
       obtain ⟨⟨hce, hbg⟩, hsr⟩ := hE
-      obtain ⟨is, h1', h2', h3', hmE⟩ := key (erase_all tps) erase_all_erase_all
+      obtain ⟨is, h1', h2', h3', hmE⟩ := key (erase_all tps) (erase_all_erase_all _)
         (by rw [erase_all_erase_all]; exact tysBeq_refl _) (hbo hbg) hpas
       have hsk : scalarKind k = true := by
         simpa only [scalarResult, hpf, hP.elems, hP.funs] using hsr
       refine .inr (.inr ⟨is, h1', hce, h2', ?_, h3'⟩)
-      rw [h2 is (hmE.trans erase_all_erase_all), kind_scalar _ hsk]
+      rw [h2 is (hmE.trans (erase_all_erase_all _)), kind_scalar _ hsk]
       exact noFn_scalar _ hsk
   refine .inl ?_
   · -- a function of `polyPassed`, at any type arguments
