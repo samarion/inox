@@ -168,12 +168,12 @@ theorem clo_cstep (off : ¬ByResults.on) {vs1 vs2 : List Binding} (hbd1 : CtxBou
       have t2 := fun x T a hx ha => (s2 x T a hx ha).1
       have c1 := (clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) b1 s1).1
       have c2 := (clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) b2 s2).1
-      .clo (hsd := ⟨fun L h => ⟨hl.1.syn L h, ⟨b1, b2⟩,
-        ⟨fun x T a hx ha => hl.1.asks (t1 x T a hx ha), fun x T a hx ha => hl.1.asks (t2 x T a hx ha)⟩,
-        ⟨hl.1.asks c1, hl.1.asks c2⟩,
-        hl.1.body hGT hb b1 b2 t1 t2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 t1)
+      .clo (hsd := ⟨fun L h => ⟨hl.takes.syn L h, ⟨b1, b2⟩,
+        ⟨fun x T a hx ha => hl.takes.asks (t1 x T a hx ha), fun x T a hx ha => hl.takes.asks (t2 x T a hx ha)⟩,
+        ⟨hl.takes.asks c1, hl.takes.asks c2⟩,
+        hl.takes.body hGT hb b1 b2 t1 t2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 t1)
           (hL _ _ _ .lam _ hb _ _ htag hTys b2 t2),
-        hl.1.tysOk hTys⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
+        hl.takes.tysOk hTys⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) hbd1 h1,
     clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) hbd2 h2, .inl ?_⟩
   · obtain ⟨l, hl, h⟩ := h
@@ -192,7 +192,7 @@ theorem clo_csame (off : ¬ByResults.on) : LamSame O P σ Γ tys ps b U := by
       CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
     fun b1 b2 h => clo_cstep GT hGT σ Γ tys hb htag hTys hL off b1 b2
-      (h.mono fun _ _ _ h => ⟨h.2, h.1 ▸ h.2⟩) ⟨none, leafOks_none,
+      (h.mono fun _ _ _ h => ⟨h.2, h.1 ▸ h.2⟩) ⟨_, leafOks_self,
         h.mono fun _ _ _ h => h.1 ▸ ⟨tcv_tr h.2.1, tcv_tr h.2.1⟩⟩
   -- the environment changed at the variables of `zs`
   suffices key : ∀ (zs : List Id) (l : List Binding), CtxBound Γ l (.Lambda ps b) →
@@ -250,7 +250,7 @@ theorem clo_csame (off : ¬ByResults.on) : LamSame O P σ Γ tys ps b U := by
         · exact .step (clo_cstep GT hGT σ Γ tys hb htag hTys hL off b1 b2 hs (
             match h12 with
             | .tr l hl h h' =>
-              have := hl.1
+              have := hl.takes
               ⟨l, hl, env (S := fun T a b => TRq (World O P) P l T a b ∧ TRq (World O P) P l T b a) ⟨h, h'⟩
                 fun _ _ h => ⟨tcv_tr h.1, tcv_tr h.1⟩⟩
             | .per on _ => (off on).elim))

@@ -74,9 +74,10 @@ def groundTable (G : List Inst) : Bool :=
   G.all fun
     | .Interp _ us ts u => noTPs us && noTPs ts && noTP u
     | .Instance .. => true
+    | .Assumption .. => false
 
 theorem ground_table {G : List Inst} (h : groundTable G = true) : TypeOfSubst.Ground G := by
-  intro f us ts u hm
+  refine ⟨fun f us ts u hm => ?_, fun p s c hm => nomatch List.all_eq_true.1 h _ hm⟩
   have := List.all_eq_true.1 h _ hm
   simp only [Bool.and_eq_true] at this
   exact ⟨noTPs_mem this.1.1, noTPs_mem this.1.2, this.2⟩
@@ -87,7 +88,7 @@ theorem within_of_rel {P : Program} {U : InterpSigs} {G : List Inst} (hU : Inter
     (h : relInstsOk P U G = true) : ∃ ga, TypeOfSubst.Within P (G ++ sigInsts U) ga := by
   obtain ⟨ga, hga, hm, -⟩ := instsOk_complete hU h
   refine ⟨ga, ⟨hga, hm, fun g us ts u hi => ?_⟩⟩
-  simp only [relInstsOk, Bool.and_eq_true] at h
+  simp only [relInstsOk_def, Bool.and_eq_true] at h
   rcases List.mem_append.1 hi with hi | hi
   · exact instances_ok_mem h.2 _ hi
   · obtain ⟨⟨f', us', ts', u'⟩, -, he⟩ := List.mem_map.1 hi
@@ -213,6 +214,41 @@ theorem type_of_interps (ctx : List Param) (e : Expr) :
     type_of (.Program fs cs ss is eqv ft) gt sub ctx e = type_of (.Program fs cs ss js eqv ft) gt sub ctx e :=
   (type_of_interps_lt (sizeOf e + 1)).1 e ctx (Nat.lt_succ_self _)
 
+/-- The type check of propositions doesn't read the interpretations of the program. -/
+theorem prop_checks_interps_lt : ∀ n : Nat,
+    (∀ p ctx, sizeOf p < n → prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
+      prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p) ∧
+    (∀ e ctx, sizeOf e < n → operand_checks (.Program fs cs ss is eqv ft) gt sub ctx e =
+      operand_checks (.Program fs cs ss js eqv ft) gt sub ctx e) ∧
+    (∀ es ctx, sizeOf es < n → operands_check (.Program fs cs ss is eqv ft) gt sub ctx es =
+      operands_check (.Program fs cs ss js eqv ft) gt sub ctx es) ∧
+    (∀ t ctx, sizeOf t < n → preds_check (.Program fs cs ss is eqv ft) gt sub ctx t =
+      preds_check (.Program fs cs ss js eqv ft) gt sub ctx t) ∧
+    (∀ ts ctx, sizeOf ts < n → all_preds_check (.Program fs cs ss is eqv ft) gt sub ctx ts =
+      all_preds_check (.Program fs cs ss js eqv ft) gt sub ctx ts) ∧
+    ∀ ps ctx, sizeOf ps < n → params_check (.Program fs cs ss is eqv ft) gt sub ctx ps =
+      params_check (.Program fs cs ss js eqv ft) gt sub ctx ps
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1 => by
+    obtain ⟨hp, ho, hos, ht, hts, hps⟩ := prop_checks_interps_lt n
+    have hP : ∀ p ctx, sizeOf p < n + 1 → prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
+        prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p := fun p ctx h => by
+      cases p <;> (try simp at h) <;> simp (disch := omega) only [prop_checks, ho, hos, hps]
+    refine ⟨hP, fun e ctx h => ?_, fun es ctx h => ?_, fun t ctx h => ?_, fun ts ctx h => ?_,
+      fun ps ctx h => ?_⟩
+    · rw [operand_checks, operand_checks, hP e ctx h, type_of_interps (is := is) (js := js)]
+    · cases es <;> (try simp at h) <;> simp (disch := omega) only [operands_check, ho, hos]
+    · cases t <;> (try simp at h) <;> simp (disch := omega) only [preds_check, ho, ht, hts, hps]
+    · cases ts <;> (try simp at h) <;> simp (disch := omega) only [all_preds_check, ht, hts]
+    · rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;> (try simp at h) <;>
+        simp (disch := omega) only [params_check, ht, hps]
+
+theorem prop_checks_interps (ctx : List Param) (p : Expr) :
+    prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p = prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p :=
+  (prop_checks_interps_lt (sizeOf p + 1)).1 p ctx (Nat.lt_succ_self _)
+
 theorem cmpF_interps_lt {M : TypeOfSubst.CMaps} : ∀ n : Nat,
     (∀ e ctx, sizeOf e < n → TypeOfSubst.cmpF (.Program fs cs ss is eqv ft) gt sub M ctx e =
       TypeOfSubst.cmpF (.Program fs cs ss js eqv ft) gt sub M ctx e) ∧
@@ -318,7 +354,7 @@ def genCopyCheck (Pi : Program) (Gi : List Inst) (Pe : Program) (Ge : List Inst)
       !anyE TypeOfSubst.isPA (fun _ => false) body &&
       Ge.any (fun
         | .Instance h us _ _ => decide (h = g) && Input.tysEq us (xs.map .TypeParameter)
-        | .Interp .. => false) &&
+        | .Interp .. | .Assumption .. => false) &&
       TypeOfSubst.bodiesF Pe Ge (chkMaps (checkedTps Pi Gi (zip_params ids pts) body xs) fun y => !xs.contains y)
   | _ => false
 
@@ -359,7 +395,7 @@ theorem copyFit_gen (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
       (G0 ++ sigInsts U) g = true) :
     CopyFit N (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) U g := by
   intro gi us ts u hgi hm
-  simp only [relInstsOk, Bool.and_eq_true] at h0
+  simp only [relInstsOk_def, Bool.and_eq_true] at h0
   obtain ⟨h0a, h0b⟩ := h0
   unfold genCopyCheck at hc
   split at hc

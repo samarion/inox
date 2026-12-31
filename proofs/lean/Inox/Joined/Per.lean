@@ -2101,11 +2101,14 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
             (.clo GT' hGT.ok σ _ (tcE_mono hGT.agree _ _ _ hU) b2 h2 hag)
         prop := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
         keeps := fun _ h => by cases h; exact keeps
-        asks := fun hok hq' hI hor hG hB' hag htys hv => perLeaf_asks.2 <| keeps.eval rfl hGT.ok
+        near := ⟨⟨O.answer, rfl⟩, ⟨O.answer, rfl⟩⟩
+        mono := fun h => h
+        asm := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
+        asks := fun hok hq' hI hor hG hB' hag htys hv => perLeaf_asks.2 <| keeps.eval (hor.elim (·.2) (·.2)) hGT.ok
           (tcE_mono hGT.agree _ _ _ hok) (up hok
           (partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ _ (Nat.lt_succ_self _) _
             fun _ _ _ hm => (Bool.and_eq_true_iff.1 (partsOk_lam hm hq')).2)) hI.1
-          (hor.imp (fun h => h ▸ hI.2.1) fun h => h ▸ hI.2.2) hG (hB'.out _ rfl) hag (htys _ rfl) hv
+          (hor.imp (fun h => h.1 ▸ hI.2.1) fun h => h.1 ▸ hI.2.2) hG (hB'.out _ rfl) hag (htys _ rfl) hv
         icons := fun y U a a' h => ⟨h.1, h.2.1.cons y U a, h.2.2.cons y U a'⟩ }
       (eqResp_all hO hM n) ⟨GT', hGT.ok, hGT.agree⟩ _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE (perLeaf_env.2 hV.1)
       (perLeaf_env.2 hV.2) hag (fun _ h => by cases h; trivial) ⟨fun _ _ => hB⟩

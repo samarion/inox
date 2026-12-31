@@ -101,7 +101,7 @@ theorem admissible_of_listed (hO : O.SoundRest) (hR : DistinctEv O P)
     admissible O P (O.lambdas P) (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs)) = true := by
-  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
   obtain ⟨gt1, hg1, hk⟩ := goodInsts_all (P := P) (Q := fun gt (x : Id) => ∀ T a, ibVarTy Γ x = some T →
       lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a)
     (fun hA h T a hT ha => (h T a hT ha).mono hA) (Γ.map Prod.fst) fun x _ => by
@@ -251,7 +251,7 @@ theorem declared_tcE (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ pCs P
   dsimp only [pCs, pSs] at hU hcs hgt hσ hΓ hp ⊢
   have e2 := type_of_eq fs cs ss is eqs fx (GT.map tupInst) _ a (Nat.lt_succ_self _) (pCtx σ)
     (pCtx (Γ.filter fun q => occurs_free q.1 a))
-  rw [instL_surj, ctxL_pCtx, ctxL_pCtx] at e2
+  rw [tcE_norm, ctxL_pCtx, ctxL_pCtx] at e2
   rw [← e2] at hU
   refine declared_erase _ _ (type_of_declared' hcs hgt (fun x u h => ?_) (fun x u h => ?_) hp hU)
   · rw [ctx_type_eq, ctxL_pCtx] at h; exact hσ x u h

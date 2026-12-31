@@ -213,8 +213,8 @@ theorem sameRes_apply [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O
       exact ⟨h.1.symm, ih h.2⟩
   have ax := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hx
   have ay := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hy
-  obtain ⟨m, s, hs, hrs⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl (trq_sameRes h (tcv_tr hf)) (rel hx hxy) ax ay hr
-  obtain ⟨n', r', hr', hsr⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl (trq_sameRes h.symm (tcv_tr hg))
+  obtain ⟨m, s, hs, hrs⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (.inr rfl) (trq_sameRes h (tcv_tr hf)) (rel hx hxy) ax ay hr
+  obtain ⟨n', r', hr', hsr⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (.inr rfl) (trq_sameRes h.symm (tcv_tr hg))
     (rel hy (symm hxy)) ay ax hs
   cases hR.uniq hr hr'
   exact ⟨m, s, hs, sameRes_of_trq hO hTW hU

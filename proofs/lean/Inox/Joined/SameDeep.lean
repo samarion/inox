@@ -198,6 +198,8 @@ def deepLeaf (Ws : Oracle → Prop) (O : Oracle) (P : Program) : LeafRel :=
 instance [KeepsAdmitted O P] : Takes (.admitted O P) P (some (deepLeaf Ws O P)) :=
   inferInstanceAs (Takes _ P (some (askLeaf (.admitted O P) P _)))
 
+instance : LeafSym P (deepLeaf Ws O P) := ⟨fun ⟨hb, hc, hT, h⟩ => ⟨hc, hb, hT, fun n => sameD_symm (h n)⟩, fun h => h.1.weak⟩
+
 theorem trq_deep_asks {Vs : Oracle → Prop} {Ts : List Ty} {U : Ty} {a b : Value}
     (h : TRq Vs P (some (deepLeaf Ws O P)) (.FunctionType Ts U) a b) :
     TCV O P (.FunctionType Ts U) a ∧ TCV O P (.FunctionType Ts U) b :=
@@ -261,7 +263,7 @@ theorem trq_sameD {Vs : Oracle → Prop} : ∀ (k : Nat) {T : Ty} {a b c : Value
     | _ => exact hd.elim
 
 section
-variable [KeepsAdmitted O P] (hO : O.Sound) (hW : ∀ W, Ws W → Runs W P) (hA : ∀ W, Ws W → ApplyMono W P)
+variable [KeepsAdmitted O P] (hO : O.Sound) (hW : ∀ W, Ws W → RunsAt O W P) (hA : ∀ W, Ws W → ApplyMono W P)
 include hO hW
 
 /-- The results of type-checked closures, with an oracle of `Ws`, are such values. -/
@@ -381,9 +383,9 @@ theorem sameD_of_trq : ∀ (n : Nat) {T : Ty} {a b : Value}, DeepTy P T → TRq 
         have hok := deepLeaf_ok hO hW hA fun _ h => h
         have app : ∀ {f g : Value}, TRq Ws P (some (deepLeaf Ws O P)) (.FunctionType Ts U) f g → ∀ {r : Value},
             Has W P f xs r → ∃ r', Has W P g xs r' ∧ TRq Ws P (some (deepLeaf Ws O P)) U r r' := fun h r ⟨m, hr⟩ => by
-          obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf w (fun _ => tr_congr_leaf w hrun.rest hrun.mono hok _) hok h
-            (tcvl_tr hx) (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) r hr
-          exact ⟨r', ⟨N, hN N (Int.le_refl _)⟩, hrr⟩
+          obtain ⟨N, r', hr', hrr⟩ := tr_apply_allR (A := .admitted O P) w hrun.toRuns hok hrun.adm h
+            (tcvl_tr hx) (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) hr
+          exact ⟨r', ⟨N, hr'⟩, hrr⟩
         obtain ⟨r', hr', hrr⟩ := app h hr
         obtain ⟨r2, ⟨j, hr2⟩, hrr'⟩ := app h' hr'
         obtain ⟨m, hr⟩ := hr
@@ -404,7 +406,7 @@ theorem deepLeaf_symm {V : Oracle → Prop} : LeafSymm V P (some (deepLeaf Ws O 
     (sameD_of_trq hO hW hA n hT (trq_worlds hba (by simp)) (trq_worlds hab (by simp)))⟩ (tcv_closure hc) (tcv_closure ha)
 
 theorem deepLeaf_oks : LeafOks Ws (.admitted O P) P (some (deepLeaf Ws O P)) :=
-  ⟨inferInstance, fun _ _ hV => ⟨deepLeaf_ok hO hW hA hV, deepLeaf_symm hO hW hA⟩⟩
+  ⟨⟨_, rfl⟩, fun _ => inferInstance, fun _ h => by cases h; infer_instance, fun _ _ hV _ => ⟨deepLeaf_ok hO hW hA hV, deepLeaf_symm hO hW hA⟩⟩
 
 end
 
@@ -428,7 +430,7 @@ variable [ByResults] [KeepsAdmitted O P]
 theorem csame_of_sameD (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} (hU : DeepTy P U)
     {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f) (hg : SelfT O P (.FunctionType Ts U) g)
     (h : ∀ n, SameD (World O P) O P n (.FunctionType Ts U) f g) : CSame O P (.FunctionType Ts U) f g := by
-  have hW : ∀ W, World O P W → Runs W P := fun _ => runs_world hO hTW
+  have hW : ∀ W, World O P W → RunsAt O W P := fun _ => runs_world hO hTW
   have hA : ∀ W, World O P W → ApplyMono W P := by
     rintro W (rfl | ⟨-, qa, -, rfl⟩)
     · exact fun n m h f vs x hx => (apply_mono_all hO h f vs).ok hx
@@ -443,7 +445,7 @@ theorem csame_apply_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (off 
     (h : CSame O P (.FunctionType Ts U) f g) :
     (∀ r, Has W P f xs r → ∃ r', Has W P g xs r' ∧ CSame O P U r r') ∧
       ∀ r', Has W P g xs r' → ∃ r, Has W P f xs r ∧ CSame O P U r r' := by
-  have hW : ∀ W, World O P W → Runs W P := fun _ => runs_world hO hTW
+  have hW : ∀ W, World O P W → RunsAt O W P := fun _ => runs_world hO hTW
   refine gen_results (H := fun f r => Has W P f xs r) stepW_symm (fun {f g} hs r hr => ?_) h
   have self : ∀ {f r}, SelfT O P (.FunctionType Ts U) f → Has W P f xs r → SelfT O P U r := fun hf hr =>
     ⟨has_tcv_at hO hW w hf.1 hx hr, fun on => (off on).elim⟩
@@ -452,11 +454,15 @@ theorem csame_apply_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (off 
   · cases h with
     | per on _ => exact (off on).elim
     | tr l hl h1 h2 =>
-      have := hl.1
-      have hxl := (tcvla_iff.1 hx).imp fun _ _ => this.asks
+      have ht := hl.takes
+      have hok := hl.ok world_self (worlds_world hO hTW).fits
+      have hsy := hl.2.2.1
+      obtain ⟨L, rfl⟩ := hl.1
+      have := hsy _ rfl
+      have hxl := (tcvla_iff.1 hx).imp fun _ _ => ht.asks
       obtain ⟨n, hn⟩ := hr
-      obtain ⟨m, r', hr', h⟩ := tr_apply_allR w hrun (hl.ok world_self) h1 (tcvl_tr hx) hxl hxl hn
-      obtain ⟨_, r2, hr2, h'⟩ := tr_apply_allR w hrun (hl.ok world_self) h2 (tcvl_tr hx) hxl hxl hr'
+      obtain ⟨m, r', hr', h⟩ := tr_apply_allR (A := .admitted O P) w hrun.toRuns hok hrun.adm h1 (tcvl_tr hx) hxl hxl hn
+      obtain ⟨_, r2, hr2, h'⟩ := tr_apply_allR (A := .admitted O P) w hrun.toRuns hok hrun.adm h2 (tcvl_tr hx) hxl hxl hr'
       cases hrun.uniq hn hr2
       exact ⟨r', ⟨m, hr'⟩, .step ⟨self hs.1 ⟨n, hn⟩, self hs.2.1 ⟨m, hr'⟩, .inl (.tr l hl h h')⟩⟩
   · obtain ⟨n, hn⟩ := hr
@@ -497,7 +503,7 @@ theorem csame_of_ev_results (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {
       apply W P true n g xs = .Ok r → ∃ m r', apply W P true m f xs = .Ok r' ∧ Inox.Equivalent.EV r r') :
     CSame O P (.FunctionType Ts U) f g := by
   have hg := selfT_of_ev_results hO hTW hf hg (h1 world_self) (h2 world_self)
-  have hW : ∀ W, World O P W → Runs W P := fun _ => runs_world hO hTW
+  have hW : ∀ W, World O P W → RunsAt O W P := fun _ => runs_world hO hTW
   by_cases on : ByResults.on
   · refine (csame_iff_per on hO hTW).2 ?_
     have pf := perT_fn (hf.per on)

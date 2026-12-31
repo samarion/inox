@@ -689,14 +689,14 @@ def mergeSigsAll (C : Coverage) (Re : InputRead) : Bool :=
 
 /-- `mergeSigsAll`, where the instances of the functions that the added interpretations call type check. -/
 def mergeSigsCheck (C : Coverage) (Re : InputRead) : Bool :=
-  mergeSigsAll C Re && instances_ok Re.program (addedGt C Re) (dropFunInsts C Re)
+  mergeSigsAll C Re && TypeCheck.instancesOkC Re.program (addedGt C Re) (dropFunInsts C Re)
 
 theorem mergeSigs_all {C : Coverage} {Re : InputRead} (h : mergeSigsCheck C Re = true) : mergeSigsAll C Re = true := by
   simp only [mergeSigsCheck, Bool.and_eq_true] at h; exact h.1
 
 theorem mergeSigs_funs {C : Coverage} {Re : InputRead} (h : mergeSigsCheck C Re = true) :
     instances_ok Re.program (addedGt C Re) (dropFunInsts C Re) = true := by
-  simp only [mergeSigsCheck, Bool.and_eq_true] at h; exact h.2
+  simp only [mergeSigsCheck, Bool.and_eq_true] at h; exact TypeCheck.instancesOk_of _ _ h.2
 
 /-- Whether the instances `G0` of functions of the encoded input type check next to those of its
 uninterpreted functions (`relInstsOk`), and have one of each function of the input without type

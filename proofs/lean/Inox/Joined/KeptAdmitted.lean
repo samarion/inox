@@ -97,24 +97,25 @@ theorem keepsAdmitted_of {O : Oracle} (hO : O.Sound) {P : Program} (hD : Distinc
     (hAC : AdmitsCaptured (.admitted O P) O P) (hAe : AdmittedEv O P) (hOe : OpaqueEv O P)
     (hP : AdmitsPure O P)
     (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
-    (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
+    (hE : EvalAdmits (.admitted O P) P) (hAs : AsmsAlike O P) : KeepsAdmitted O P :=
   { hAC with
     distinct := hD
     pure := hP
     admits := hE
     ev := askEv_admitted hD hAe hOe
     colls := hC hO.toSoundRest
-    collsWith := fun _ => hC (Oracle.soundRest_withAnswers hO.toSoundRest _) }
+    collsWith := fun _ => hC (Oracle.soundRest_withAnswers hO.toSoundRest _)
+    asms := hAs }
 
 /-- `keepsAdmitted_of`, for an oracle that answers as determined, admits each admissible closure or
 marks it opaque, and admits and marks equivalent closures alike. -/
 theorem keepsAdmitted_of_checked {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
     (hA : AdmitsOrOpaque O P) (hAe : AdmittedEv O P) (hOe : OpaqueEv O P)
     (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
-    (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
+    (hE : EvalAdmits (.admitted O P) P) (hAs : AsmsAlike O P) : KeepsAdmitted O P :=
   have hD : DistinctEv O P := distinctEv_of_respecting hO.toSoundRest hTW.respecting
   keepsAdmitted_of hO hD
     (admitsCaptured hO.toSoundRest (askChecked_admitted hD hAe hA) (askEv_admitted hD hAe hOe)) hAe hOe hA.pure
-    hC hE
+    hC hE hAs
 
 end Inox.Joined

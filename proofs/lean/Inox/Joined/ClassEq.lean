@@ -39,13 +39,13 @@ theorem value_eq_csame (off : ¬ByResults.on) (hO : O.Sound) (hR : O.Respects) {
     (h : CSame O P T a b) (hc : TCV O P T c) (hfa : contains_function a = false)
     (hfc : contains_function c = false) {r : Bool} :
     (∃ n, O.value_eq P n c a = .Ok r) ↔ ∃ n, O.value_eq P n c b = .Ok r := by
-  have hM := (runs_of_sound (P := P) hO hT).mono
+  have hM := callMono_withAnswers (P := P) hO O.answer
   induction h with
   | step h =>
     obtain ⟨-, -, h | h⟩ := h
     · obtain ⟨l, hl, h1, h2⟩ : ∃ l, Takes (.admitted O P) P l ∧ TRq (· = O) P l T _ _ ∧ TRq (· = O) P l T _ _ := by
         cases h with
-        | tr l hl h1 h2 => exact ⟨l, hl.1, trq_mono (fun _ e => e ▸ world_self) h1, trq_mono (fun _ e => e ▸ world_self) h2⟩
+        | tr l hl h1 h2 => exact ⟨l, hl.takes, trq_mono (fun _ e => e ▸ world_self) h1, trq_mono (fun _ e => e ▸ world_self) h2⟩
         | per on _ => exact absurd on off
       have key : ∀ {x y : Value}, contains_function x = false → TRq (· = O) P l T x y →
           (∃ n, O.value_eq P n c x = .Ok r) → ∃ n, O.value_eq P n c y = .Ok r := by

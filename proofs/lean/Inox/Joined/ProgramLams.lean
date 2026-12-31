@@ -76,6 +76,12 @@ theorem instAgree_shadow_sig {P : Program} {S : USig} {GT1 GT2 : List (Callee ×
       obtain ⟨-, e3, e4⟩ := h2.unint hq2 hk2
       rw [hr1] at e1 e2; rw [hr2] at e3 e4
       exact ⟨e1.trans ((hz _ _ .UnitType).1.trans e3.symm), e2.trans ((hz _ [] _).2.trans e4.symm)⟩
+    | Assumption =>
+      have e1 := h1.asm hq1 hk1
+      have e2 := h2.asm hq2 hk2
+      rw [hr1] at e1; rw [hr2] at e2
+      cases e1; cases e2
+      exact ⟨rfl, rfl⟩
 
 /-- The type check gives an expression one type, whatever consistent instances it reads. -/
 theorem tcE_unique {P : Program} {S : USig} {GT GT' : List (Callee × List Ty × List Ty × Ty)}

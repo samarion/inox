@@ -154,6 +154,9 @@ theorem GTOk.erased (h : GTOk P GT) : GTOk P (GT.map eraseInst) := by
     have := tcE_mono_of hA (substAgree_refl _) _ (ctxAgree_erase _) _ h5
     rw [zip_map_erase] at this
     simpa only [eraseInst, erase_erase] using this
+  | Assumption p σ Γ =>
+    obtain ⟨⟨rfl, rfl, rfl⟩, h1⟩ := h _ hm
+    exact ⟨⟨rfl, rfl, rfl⟩, h1.imp fun _ _ _ => propTc_mono hA⟩
 
 /-- The list of `GTSub` may have no refinements. -/
 theorem GTSub.erased (h : GTSub P GT) : ∃ GT', GTOk P GT' ∧ InstAgree GT GT' ∧

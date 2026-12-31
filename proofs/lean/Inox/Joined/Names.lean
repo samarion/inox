@@ -3997,7 +3997,7 @@ value of a map says nothing of a key of the default, and refinements of such typ
 def collTy (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .RefinementType x B p => collTy gt cs ss B &&
     match tcE cs ss (gt p) [] [(x, B)] p with
-    | some .BooleanType => true
+    | some .BooleanType => (fvE p).all fun z => (ibVarTy [(x, B)] z).isSome
     | _ => false
   | .SetType E => primElTy E
   | .MapType K V => primKeyTy K && countless (erase K) && primElTy V

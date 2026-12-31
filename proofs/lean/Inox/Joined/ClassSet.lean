@@ -150,7 +150,7 @@ theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy 
     have h1 := tcv_valTy (perT_tcvB h).1
     have h2 := tcv_valTy (perT_tcvB h).2
     have h3 := perT_foI_fo _ _ _ (hT on).1 (hT on).2 h
-    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2 h1 h2 h3, .perm (hT on).1 (hT on).2 h2 h1 h3.symm⟩
+    ⟨_, leafOks_self, .perm (hT on).1 (hT on).2 h1 h2 h3, .perm (hT on).1 (hT on).2 h2 h1 h3.symm⟩
 
 /-- Sets of values of a class, at a type of `perTy` where the classes go by results. -/
 theorem selfT_set (hS : ByResults.on → perTy P (.SetType T) = true) {t : Ty} {xs : List Value}
@@ -169,7 +169,7 @@ theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perT
     (d1 : Dist O P xs) (d2 : Dist O P ys) :
     CStep O P (.SetType T) (.SetV t xs) (.SetV t' ys) :=
   ⟨selfT_set hS hx h1 d1, selfT_set hS hy h2 d2,
-    .inl (.tr none leafOks_none
+    .inl (.tr _ leafOks_self
       (tr_set_mem hT (fun x hm => (hx x hm).tr) (fun y hm => tcv_valTy (hy y hm).1) h h' h1 h2)
       (tr_set_mem hT (fun y hm => (hy y hm).tr) (fun x hm => tcv_valTy (hx x hm).1) h' h h2 h1))⟩
 
@@ -271,7 +271,7 @@ theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (p
         · exact ce (hx x hm) (.tail _ hm)
       exact perT_set_intro hf ⟨(hs ha).1, (hs hb).1⟩ (hS on) ⟨key ha hb h, fun y hy =>
         let ⟨x, hx, h⟩ := key hb ha (perT_symm _ _ _ h) y hy; ⟨x, hx, perT_symm _ _ _ h⟩⟩
-    have := hl.1
+    have := hl.takes
     have hx := fun x hm => tcv_tr (l := l) (Ws := World O P) (hx x hm).1
     have ha := tcv_tr (l := l) (Ws := World O P) ha.1
     have hb := tcv_tr (l := l) (Ws := World O P) hb.1
@@ -484,7 +484,7 @@ theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs
       obtain rfl := world_on on hW
       exact perT_map_intro hf ⟨ty, ty⟩ (hp on) (hd.2 on _ hW) ⟨⟨hok.1.2, hok.1.2⟩, hok.2.2, hok.2.2⟩
         (relC_self_of_lookup hK hKk uy vy fun κ => by rw [he]; exact (h κ).2 on _ hW),
-    .inl (.tr none leafOks_none
+    .inl (.tr _ leafOks_self
       (tr_map_lookup hK hKc.keys hV ux uy vx vy (fun κ => by rw [he]; exact hl κ) hd' hok)
       (tr_map_lookup hK hKc.keys hV uy ux vy vx (fun κ => by rw [he]; exact hl κ) hd'
         ⟨⟨hok.1.2, hok.1.1⟩, hok.2.2, hok.2.1⟩))⟩

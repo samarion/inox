@@ -493,9 +493,9 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
   rw [tcv_params hS hf] at hv hw
   by_cases hfo : ∀ T ∈ Ts, FoTy P T ∧ FoKeys P T
   · exact same_results_fo hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-      (sameUpto_sameR hS) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
+      (sameUpto_sameR hS) (AsmsAlike.asms hqa) (askOf_withAnswers.2 (.inr rfl)) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
   · exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-      (sameUpto_sameR hS) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
+      (sameUpto_sameR hS) (AsmsAlike.asms hqa) (askOf_withAnswers.2 (.inr rfl)) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
 
 /-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
 functions are total. -/

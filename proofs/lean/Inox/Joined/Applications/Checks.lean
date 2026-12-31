@@ -385,7 +385,7 @@ theorem argT_csame
     simp only [canonA, tabKeyOf, hf, ite_true, tabNF, Value.TupleV.injEq, List.map_inj_left] at hc
     intro κ' hκ'
     exact hc κ' (by rwa [← tabKeys_valK hf])
-  exact .step ⟨hx.2.selfT, hy.2.selfT, .inl (.tr none leafOks_none (.permK hfT hkc vx vy hk)
+  exact .step ⟨hx.2.selfT, hy.2.selfT, .inl (.tr _ leafOks_self (.permK hfT hkc vx vy hk)
     (.permK hfT hkc vy vx hk.symm))⟩
 
 mutual
@@ -483,7 +483,7 @@ theorem argN_csame [KeepsAdmitted O R.program] (hO : O.Sound)
     · obtain rfl := low_eq hK (toldArg_spec hT).2.2.1 hx.2.1 hy.2.1 ((vk_own codesT_plain).mp h1)
         ((vk_own codesT_plain).mp h2) hc
       exact .step ⟨hx.2.selfT, hx.2.selfT, .inl
-        (.tr none leafOks_none (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
+        (.tr _ leafOks_self (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
   | .IntegerType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .BooleanType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .UnitType, hT, x, y, a, b, hx, hy, h1, h2, hc | .CharType, hT, x, y, a, b, hx, hy, h1, h2, hc

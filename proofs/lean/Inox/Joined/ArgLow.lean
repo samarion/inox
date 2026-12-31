@@ -893,13 +893,13 @@ theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
 
 mutual
 /-- Values of a type of `argL` of the same normal form are related at the erased type. -/
-theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
+theorem argL_tr {Ws : Oracle → Prop} {l : Leaf} {O : Oracle} [Takes (.none O) P l] {P : Program} {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
     [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) (hfk : ∀ T, fo T = true → FoKeysB P (erase T)) :
     ∀ (T : Ty), argL S A τ ds fo T = true →
     ∀ {x y : Value}, OfTy (pCs P) (pSs P) T x → OfTy (pCs P) (pSs P) T y → canonD x = canonD y →
-      TR Ws P (erase T) x y
+      TRq Ws P l (erase T) x y
   | .RefinementType _ T _, h, x, y, hx, hy, hc => by
     simp only [argL] at h
     cases hx with
@@ -948,14 +948,14 @@ theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals sigma_dec
 /-- `argL_tr` position by position. -/
-theorem argLs_trl {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
+theorem argLs_trl {Ws : Oracle → Prop} {l : Leaf} {O : Oracle} [Takes (.none O) P l] {P : Program} {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
     [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) (hfk : ∀ T, fo T = true → FoKeysB P (erase T)) :
     ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true →
     ∀ {xs ys : List Value}, List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Ts →
       List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) ys Ts → canonDs xs = canonDs ys →
-      TRL Ws P (erase_all Ts) xs ys
+      TRLq Ws P l (erase_all Ts) xs ys
   | [], _, _, _, .nil, .nil, _ => by simp only [erase_all]; exact .nil
   | T :: Ts, h, _, _, .cons h1 hr, .cons h1' hr', hc => by
     simp only [argLs, Bool.and_eq_true] at h
@@ -1048,7 +1048,7 @@ theorem argL_csame [ByResults] {O : Oracle} {P : Program} {A : Insts} (hds : DsI
   have fy := argL_tcva (A' := .admitted O P) hR hS hfo T h hy hCy
   have hxy := (vk_canonD hrp hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
   exact .step ⟨selfT_of_tcv fx.1 sx, selfT_of_tcv fy.1 sy, .inl
-    (.tr none leafOks_none (argL_tr (O := O) hR hS hfo hfk T h hx hy hxy) (argL_tr (O := O) hR hS hfo hfk T h hy hx hxy.symm))⟩
+    (.tr _ leafOks_self (argL_tr (O := O) hR hS hfo hfk T h hx hy hxy) (argL_tr (O := O) hR hS hfo hfk T h hy hx hxy.symm))⟩
 
 /-- The kind of a type of a field of a plain sort is first-order. -/
 theorem plainField_foK {A : Insts} : ∀ T : Ty, PlainFieldE S A T →

@@ -538,16 +538,6 @@ theorem tcvl_same {T : Ty} : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts 
       · exact hA A (.head _) ▸ h
       · exact tcvl_same hs (fun B hB => hA B (.tail _ hB)) x hm
 
-theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ Γ : List (Id × Ty)} {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true →
-      ∀ {k c : Expr}, ExprPair.ExprPair k c ∈ es →
-        tcE cs ss GT σ Γ k = some K ∧ tcE cs ss GT σ Γ c = some V
-  | .ExprPair a b :: es, h, k, c, hm => by
-    obtain ⟨h1, h2, h3⟩ := tcP_cons h
-    rcases List.mem_cons.mp hm with he | hm
-    · cases he; exact ⟨h1, h2⟩
-    · exact tcP_mem h3 hm
-
 /-- The keys and the values of the entries have values with the same fuel. -/
 theorem pairs_up (hO : EvalOk O P) {env : Env} {K V : Ty} : ∀ {es : List ExprPair},
     (∀ k c, ExprPair.ExprPair k c ∈ es → (∃ v m, eval O P true m env k = .Ok v ∧ TCVA A P K v) ∧
@@ -2359,6 +2349,7 @@ noncomputable def calleeCall (O : Oracle) (P : Program) (n : Int) (g : Callee) (
   match g with
   | .DefinedFun f => call O P true n f tps [] xs
   | .UninterpretedFun f => callInterp O P true n f tps [] xs
+  | .Assumption .. => .Stuck
 
 /-- The function values among the values `xs`, of the types `Ts`, are of `R`. -/
 def ArrowArgs (R : Ty → Value → Prop) (Ts : List Ty) (xs : List Value) : Prop :=

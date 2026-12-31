@@ -396,7 +396,7 @@ theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c
       cases hF'
       exact hl
     · obtain ⟨⟨ha, hb⟩, h⟩ := perT_foI hf (fun _ h => by cases h) (h O hm)
-      exact fromTr ⟨none, leafOks_none, .perm hf.1 hf.2 (tcv_valTy ha) (tcv_valTy hb) h,
+      exact fromTr ⟨_, leafOks_self, .perm hf.1 hf.2 (tcv_valTy ha) (tcv_valTy hb) h,
         .perm hf.1 hf.2 (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
 
 theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}

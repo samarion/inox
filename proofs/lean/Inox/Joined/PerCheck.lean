@@ -70,7 +70,7 @@ def keepsIn (Q : List (Id × Ty) → Parts) (σ Γ : List (Id × Ty)) (e : Expr)
 /-- The defined functions that `GT` has instances of. -/
 def definedFns : List Id := GT.filterMap fun q => match q.1 with
   | .DefinedFun g => some g
-  | .UninterpretedFun _ => none
+  | .UninterpretedFun _ | .Assumption .. => none
 
 /-- The instances of `GT` of the uninterpreted function `g` are of the types that `N` gives. -/
 def unintIn (g : Id) : Bool := GT.all fun q => q.1 != .UninterpretedFun g ||

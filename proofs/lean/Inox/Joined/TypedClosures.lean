@@ -438,12 +438,41 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
       (.ClosureV ps b (.Env tys vs)) →
     ∃ σ', SubstAgree σ σ' ∧ TyAgree σ' tys ∧ leafTys l σ' tys
   tysOk : ∀ {σ : List (Id × Ty)} {tys : List TypeBinding}, TysOk P σ tys → leafTys l σ tys
+  /-- what the leaf relation asks for are values of type-checked closures -/
+  tcv : ∀ L, l = some L → ∀ {T v}, L.asks T v → TCVA A P T v
+
+/-- A leaf relation that relates closures of type-checked bodies both ways. -/
+class LeafSym (P : Program) (L : LeafRel) : Prop where
+  symm : ∀ {Ts : List Ty} {U : Ty} {a b : Value}, L Ts U a b → L Ts U b a
+  tcv : ∀ {O : Oracle} {Ts : List Ty} {U : Ty} {a b : Value}, L Ts U a b → TCW O P (.FunctionType Ts U) a
+
+/-- `A` asks nothing, or what the semantics asks. -/
+def AskOf (A : Ask) (O : Oracle) (P : Program) : Prop := (∀ T v, A T v) ∨ A = Ask.admitted O P
+
+theorem AskOf.tcv {A : Ask} {O : Oracle} {P : Program} (h : AskOf A O P) {T : Ty} {v : Value} (hv : TCV O P T v) :
+    TCVA A P T v := by
+  rcases h with h | rfl
+  · exact tcva_mono (fun T v _ => h T v) hv
+  · exact hv
+
+theorem askOf_none {O' O : Oracle} {P : Program} : AskOf (.none O') O P := .inl fun _ _ => trivial
+
+/-- What type-checked bodies assume holds alike in environments that a symmetric leaf relation relates, of
+values that `TCVA` types, with no ask, or that of the semantics. -/
+def AsmAlike (O : Oracle) (P : Program) : Prop :=
+  ∀ {A : Ask} {Ws : Oracle → Prop} {L : LeafRel}, Takes A P (some L) → LeafSym P L → Ws O → LeafOk Ws P (some L) →
+    AskOf A O P → AsmAt Ws O O P (some L)
+
+/-- What type-checked bodies assume holds alike with all consistent answers. -/
+class AsmsAlike (O : Oracle) (P : Program) : Prop where
+  asms : ∀ {qa : Question → Bool}, O.ConsistentC qa → AsmAlike (O.withAnswers qa) P
 
 instance {A : Ask} {P : Program} : Takes A P none :=
   ⟨fun _ h => (by cases h), fun _ => leafAsks_none,
     fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
     rw [leafParts_none]; exact partsOk_all _ _,
-    fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none⟩
+    fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none,
+    fun _ h => by cases h⟩
 
 section
 mutual
@@ -510,6 +539,18 @@ set_option smartUnfolding false in
 theorem admitted_withAnswers (O : Oracle) (qa : Question → Bool) :
     admitted (O.withAnswers qa) = admitted O := by
   with_unfolding_all rfl
+
+set_option smartUnfolding false in
+/-- What the semantics asks of values doesn't depend on the answers. -/
+theorem ask_withAnswers (O : Oracle) (qa : Question → Bool) (P : Program) :
+    Ask.admitted (O.withAnswers qa) P = Ask.admitted O P := by
+  with_unfolding_all rfl
+
+theorem askOf_withAnswers {A : Ask} {O : Oracle} {P : Program} {qa : Question → Bool} :
+    AskOf A (O.withAnswers qa) P ↔ AskOf A O P := by rw [AskOf, ask_withAnswers, AskOf]
+
+theorem tcv_withAnswers {qa : Question → Bool} {T : Ty} {v : Value} (h : TCV (O.withAnswers qa) P T v) : TCV O P T v := by
+  rwa [TCV, ask_withAnswers] at h
 
 /-- Variables of `Γ` with values of `TCW` at their erased types relate their environment to
 itself. -/

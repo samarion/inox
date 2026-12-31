@@ -4376,13 +4376,14 @@ def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr
       | _, _ => none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
+    [AsmsAlike O R.program]
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
   · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-    · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
-    · exact boolStep_refines (P := R.program) hO hG h Fs
+    · exact extStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs
+    · exact boolStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs
   split at h
   swap
   · cases h

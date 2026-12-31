@@ -35,6 +35,9 @@ variable {cs : List Constructor} {ss : List ADTSort}
 theorem predCheck_mono (hA : InstAgree GT GT') {Γ : List (Id × Ty)} {p : Expr}
     (h : predCheck cs ss GT Γ p = true) : predCheck cs ss GT' Γ p = true := by
   unfold predCheck at h ⊢
+  rw [Bool.and_eq_true] at h ⊢
+  refine ⟨?_, h.2⟩
+  replace h := h.1
   split at h
   · next hT =>
     simp only [Bool.true_and] at h

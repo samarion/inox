@@ -268,21 +268,39 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
 section Typing
 variable {O : Oracle}
 
-/-- A predicate that type checks (`tcE`) and holds of a value holds of the values that the typed
-relation relates it to. -/
-theorem holds_tr (hO : O.Sound) (hTW : O.Answered) {P : Program}
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
-    {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
-    (hE : TEnv (· = O) P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
-    (hp : tcE (pCs P) (pSs P) GT σ ((x, B) :: Γ) p = some .BooleanType) {a b : Value}
-    (hab : TR (· = O) P (erase B) a b)
-    (h : O.holds P (env_bind (.Env tys vars) x a) p = true) :
-    O.holds P (env_bind (.Env tys vars) x b) p = true := by
+/-- A predicate that type checks (`tcE`), of its variable alone, and holds of a value holds of the values that
+the typed relation relates it to, both of values of type-checked closures. -/
+theorem holds_tr (hO : O.Sound) (hTW : O.Answered) {P : Program} [AsmsAlike O P]
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {vars : List Binding} {x : Id} {B : Ty}
+    {p : Expr} (hp : tcE (pCs P) (pSs P) GT [] [(x, B)] p = some .BooleanType)
+    (hfv : ∀ z, occurs_free z p = true → (ibVarTy [(x, B)] z).isSome = true) {a b : Value}
+    (ha : TCW O P (erase B) a) (hb : TCW O P (erase B) b)
+    (hab : TRq (· = O) P (some (selfLeaf (.none O) P)) (erase B) a b)
+    (h : O.holds P (env_bind (.Env [] vars) x a) p = true) :
+    O.holds P (env_bind (.Env [] vars) x b) p = true := by
   rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
   simp only [decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨n, v, hv, hvh⟩ := h
-  obtain ⟨N, w, hw, hN⟩ := tr_congr (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) n GT hGT σ _ p _ tys
-    _ _ hp (tenv_cons hE x hab) hσ v hv
+  have hx : ∀ z, (ibVarTy [(x, B)] z).isSome = true → z = x := fun z hz => by
+    by_cases e : z = x
+    · exact e
+    · simp [ibVarTy, e] at hz
+  have hB : ∀ c, CtxBound [(x, B)] (.Binding x c :: vars) p := fun c z hz =>
+    ⟨fun h => ⟨c, by rw [hx z h]; simp [lookup_var]⟩, fun _ => hfv z hz⟩
+  have hE : ∀ c, TCW O P (erase B) c → leafEnv (some (selfLeaf (.none O) P)) [(x, B)] (.Binding x c :: vars) :=
+    fun c hc => leafEnv_ask.2 fun z T d hz hd => by
+      obtain rfl := hx z (by rw [hz]; rfl)
+      simp only [ibVarTy, ite_true, Option.some.injEq] at hz
+      simp only [lookup_var, dite_true, Result.Ok.injEq] at hd
+      subst hz hd
+      exact hc
+  have hl := selfLeaf_ok (A := .none O) (P := P) hO.toSoundRest (callMono_of_sound hO)
+  have hA := AsmsAlike.asms (O := O) (P := P) hTW.consistentC (A := .none O) inferInstance inferInstance rfl hl askOf_none
+  obtain ⟨N, w, hw, hN⟩ := tr_congr_leaf (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) hl hA n GT hGT
+    [] _ p _ [] _ _ hp (tenv_cons (tenv_nil _ _) x hab) tyAgree_nil
+    (Takes.tysOk (A := .none O) (tysOk_nil (P := P)))
+    ⟨fun _ _ => ⟨⟨hB a, hB b⟩, ⟨hE a ha, hE b hb⟩, ⟨[], [], .Binding x a :: vars, .Binding x b :: vars⟩,
+      ⟨rfl, rooted_self, rooted_self⟩, Takes.parts (A := .none O) lamsOk_none _ (.inl fun _ _ _ => trivial)⟩⟩ v hv
   obtain ⟨hvw, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   subst hvw
   have hw := hN N (Int.le_refl _)
@@ -291,7 +309,7 @@ theorem holds_tr (hO : O.Sound) (hTW : O.Answered) {P : Program}
   subst hvh
   exact hTW.holds_of_eval_true hO hw
 
-variable (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding}
+variable (hO : O.Sound) {R : InputRead} [AsmsAlike O R.program] (hTW : O.TypingWF R.program) {vars : List Binding}
 
 theorem primEl_key {E : Ty} : primElTy E = true → keyTy (erase E) = true := by
   intro h
@@ -382,7 +400,9 @@ theorem coll_typed (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A :
       split at hp
       · next hp' =>
         obtain ⟨GT', hGT, hag⟩ := hG p
-        exact holds_tr hO hTW hGT tyAgree_nil (tenv_nil _ _) (tcE_mono hag _ _ _ hp')
+        simp only [List.all_eq_true] at hp
+        exact holds_tr hO hTW hGT (tcE_mono hag _ _ _ hp') (fun z hz => hp z (fvE_complete p hz))
+          (argL_tcv (P := R.program) hR hS hfo B hA hu).1 (argL_tcv (P := R.program) hR hS hfo B hA hv).1
           (argL_tr (O := O) (P := R.program) hR hS hfo hfk B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
@@ -538,7 +558,7 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {gt : Expr → List (Callee 
 
 /-- The typing symbol of a type of `collTy`, at the lowering of a value of the type without its
 refinements, says that the value is of the type. -/
-theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} [AsmsAlike O R.program] (hTW : O.TypingWF R.program)
     (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} (hds : DsIn ds A) {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
     (hR : RichIn ds R.ctors R.sorts Tk E fo) (hSE : ∀ i, S.contains i = true → E i = true)
