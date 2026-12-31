@@ -2108,6 +2108,9 @@ theorem feval_erasedAt : ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
         simp only [hT.resolve_all hO tps]
         split
         · exact Or.inl rfl
+        split
+        · rename_i hgu
+          exact hG.unint _ _ _ hgu _ _ hws
         · cases P with
           | Program fs cs ss is eq _ =>
             dsimp only
