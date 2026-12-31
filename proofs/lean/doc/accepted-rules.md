@@ -88,7 +88,7 @@ that a refutation needs and that had no chain when applied. Samples of each are 
 |---|---|---|---|---|
 | `Typed` | 0 (all are steps) | – | 0 (all are steps) | – |
 | `Dispatched` | 1207 | 534 / 0 | 20997 | 12090 / 0 |
-| `Enables`, a later blocker of a target | 9035 | 8940 / 18 | 13543 | 6716 / 358 |
+| `Enables`, a later blocker of a target | 9035 | 8940 / 18 (with `OnlyChained`: 8946 / 0) | 13543 | 6716 / 358 (with `OnlyChained`: 6133 / 243) |
 | `Congruence` | 483 | 0 / 453 | 4201 | 0 / 790 |
 | `Unreachable` | 1136 | 0 / 479 | 8410 | 129 / 4245 |
 | `Holds` | 0 | – | 2 | 0 / 2 |
@@ -98,8 +98,35 @@ Before (with the first reading, all suites together): `Typed` 1746 without a cha
 (13551 checks on the integration suite, 1722 on the unit suite, no cycle), without those of the instances (below); with blockers that joined
 by the steps alone, before their own blockers were known, 56 of them had a cycle. Both suites pass.
 
-The later `Enables` that remain depend on their target (recursion): they need the chain that
-`clausesIT_enables_cyclic` takes, through the definitions inside the target.
+The later `Enables` that remain depend on their target (recursion). Their premise is
+`OnlyChained r sts b c` ([`EnablesChained.lean`](../Inox/Rules/Coverage/EnablesChained.lean)), for
+any target and blocker: `Chained` over the clauses of the steps and what the steps mean
+(`onlyClauses`: a target that means its blockers holds only where one of the blockers of its step
+does). `clausesIT_enables_of_onlyChained` accepts the fact under it, and `onlyChained_of_chained`
+makes the premise of the other later blockers a case of it. A chain goes back through a recursion
+by the meaning of a target with one blocker (`chain_blocker_of_only`): the matcher that an instance
+of an axiom meets again has as blocker the matcher that guards the instance. It also needs the
+premise of a true implication whose conclusion is false (`Chain.impT_F`, as `ugive` has it), and
+the first operand of a true disjunction with `false` (`Chain.orT_false`), which the meanings have
+last. `RuleChecker` adds the meanings of the targets of the new reading at refutation, but for the
+starts of instances, which the checker may read as meaning that their calls give values.
+
+With it, on the unit suite, no later `Enables` is left without a chain (8946 chained). On the
+integration suite 243 are, of 6376 (the counts of a run depend on how far the solver unrolls):
+
+- 183 of targets that start no call, mostly matchers (`m`) and the blockers of the instances of
+  axioms (`s`). The smallest input is the test "quantifiers over calls that read a quotient" of
+  `QuotientSuite`, with `-Dinox.chains.fail=Enables`: `(=> bs!2 m!3)`, where `bs!2` is the start of
+  a call in the instance of the axiom whose blocker `s!4` has the three blockers `m!3`, `m!17` and
+  `m!7`. The blocker `bs!2` is a new path to `m!3`, through `m!17` or `m!7` as well, so the fact
+  doesn't follow from what the steps mean with the blockers they have: it holds where `m!3` has it
+  as one more blocker, in the least fixed point of the block of `m!3` (`extend_sat_block`), which is
+  how the arrangement of the steps reads it (`arrangement` adds the blockers of the facts to the
+  steps of the targets that don't mean their calls). The premise there is that the block is
+  monotone (`blockMonoB`).
+- 60 of starts of calls. With the meanings of the starts of calls too, as where the checker reads
+  a start as meaning its blockers, 189 of the 243 are left (an experiment, which `RuleChecker` can't
+  do in general: which starts mean their calls is up to `semTargets`).
 
 ### What premises the others need
 
@@ -129,10 +156,13 @@ them chained. A premise for each would have to say:
   each fact, the 6 others ran out of time), the Lean checker accepts 51 of the 53 `Unreachable` facts
   by unit propagation (`unitFact`) and 2 by `entailedBy`: none needs either.
 - `Holds`, `(=> p q)`: `q` is the literal of a counterexample instance whose quantification an
-  earlier one subsumes, and the quantification holds where `p` does. The premise needs the
-  quantifications that hold on the paths of the query, as clauses `(=> p' q')` of the quantifiers
-  that the query asserts, with the subsumption of `q` by `q'` (`clausesIT_holds_subsumed_*`): a
-  `Chained` over the steps and these clauses.
+  earlier one subsumes, and the quantification holds where `p` does. The premise is
+  `HoldsCx C sts p i` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)): `i` is the
+  literal of an instance of a counterexample among the steps (`CxSide`), unit propagation over `C`
+  shows a quantifier `q'` where `p` holds, such as one that the query asserts there, and the
+  equalities of the closures `σ`, and the quantifier of `i` is `q'` with `σ` in place.
+  `holdsCx_holds` proves the fact in the models of `C` and of the steps. Inox states 2 `Holds` facts
+  on the integration suite and none on the regression files whose certificates the corpus has.
 - `Congruence`, `(=> p (= i1 i2))`: the facts without a chain equate the literals of two instances
   of counterexamples of quantifiers with the same body, `(=> g (= i (=> tp ψ)))` where `ψ` is the
   instance of `q` at its counterexample, or such a literal with `true`. Their counterexamples are

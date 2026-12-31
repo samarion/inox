@@ -6145,20 +6145,30 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
     let ps := (L.fpk.lookup f).getD [] ++ (capKs.lookup f).getD [] ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
-  -- the parameters of tuples that Logos passes as values of a datatype of one constructor, as it
-  -- encodes tuples, are of the kinds of the constructions of their components by it
+  -- the parameters and the results of tuples that Logos passes as values of a datatype of one
+  -- constructor, as it encodes tuples, are of the kinds of the constructions of their components by it
+  -- (the result at the position after the parameters, `Link.fpResult`)
   let tupdKs (h g : Id) : List (Nat × LK) := match ((sigsR r).find? (·.name == g)), R.sigs.lookup (L.fn h) with
     | some sg, some (ks, k) =>
-      ((L.fpKinds h (L.kindsAt R h ks k).1).zip sg.params).zipIdx.filterMap fun ((k, (_, T)), i) =>
-        match k, T with
-        | .tuple ks, .ADTType s [] => ((findData (dataOf r) s).bind fun d => match d.ctors with
-          | [(c, _)] => some (i, LK.tupd c ks)
-          | _ => none)
+      let tupd : LK → Ty → Option LK := fun
+        | .tuple ks, .ADTType s [] => (findData (dataOf r) s).bind fun d => match d.ctors with
+          | [(c, _)] => some (LK.tupd c ks)
+          | _ => none
         | _, _ => none
+      ((L.fpKinds h (L.kindsAt R h ks k).1).zip sg.params).zipIdx.filterMap (fun ((k, (_, T)), i) =>
+        (tupd k T).map (i, ·)) ++
+        ((tupd (L.kindsAt R h ks k).2 sg.ret).map (ks.length, ·)).toList
     | _, _ => []
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
     let ps := ((L.φ.lookup f).map (tupdKs f ·)).getD [] ++ (L.fpk.lookup f).getD []
     if ps.isEmpty then none else some (f, ps) }
+  -- and their constructors are those of tuples lowered to datatypes (`Link.td`), under names that no
+  -- variable of the query has
+  let tdc := (L.fpk.flatMap fun (_, ps) => ps.filterMap fun
+    | (_, .tupd c _) => if L.td.any (·.2.1 == c) then none else some c
+    | _ => none).eraseDups
+  let L : Link := { L with td := L.td ++ tdc.map fun c =>
+    ("tupd@" ++ c, c, fieldsOf ((dataOf r).flatMap ctorsOfData) c) }
   -- the lifted lambdas take these parameters as the functions do
   let tdOfParam (x : Id) : Option Id := L.φ.findSome? fun (f, _) => match lookup_fun R.funs (L.fn f) with
     | .Ok (.FunDef _ _ ps _ _ _) => (ps.idxOf? x).bind fun i =>
