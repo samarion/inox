@@ -241,6 +241,17 @@ object ChainCheck {
       if (left > 0 || cycles > 0 && orderSamples.size < 20) orderSamples ++= sample.map(s => (if (left > 0) "LEFT " else "") + s.take(1500))
     }
 
+  private val cuts = mutable.LinkedHashMap.empty[String, (Int, mutable.ArrayBuffer[String])]
+
+  /** Records a conjunct of kind `kind` that is left out of the blocker of a target that starts a
+    * template, in a loop (see `cutLoops` in `proofs/lean/Inox/Rules/Arrange.lean`). */
+  def recordCut(kind: String, sample: => String): Unit =
+    if (report.isDefined) synchronized {
+      val (n, samples) = cuts.getOrElse(kind, (0, mutable.ArrayBuffer.empty[String]))
+      if (samples.size < 10) samples += sample.take(600)
+      cuts(kind) = (n + 1, samples)
+    }
+
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
     try {
@@ -257,6 +268,10 @@ object ChainCheck {
       }
       out.println(s"ORDER checks=$orderChecks steps=$orderSteps withCycles=$orderCycles withoutOrder=$orderFailures")
       for (s <- orderSamples) out.println(s"  CYCLE $s")
+      for ((kind, (n, samples)) <- cuts) {
+        out.println(s"CUT $kind $n")
+        for (s <- samples) out.println(s"  CUT $kind $s")
+      }
     } finally out.close()
   }
 }

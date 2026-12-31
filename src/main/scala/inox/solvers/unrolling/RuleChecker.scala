@@ -436,6 +436,35 @@ trait RuleChecker { self: Templates =>
     }
     val (all, cycles, left) = orderOf(sts)
     ChainCheck.recordOrder(all.size, cycles.size, left.size, (left ++ cycles).headOption.map(showCycle(all, _)))
+    if (cycles.nonEmpty) for ((kind, part, st) <- cutConjuncts(all, cycles)) {
+      ChainCheck.recordCut(kind, asString(part) + " of " + asString(st.symbol) + " <- " + asString(st.parts.head))
+    }
+  }
+
+  /** The conjuncts that the checker leaves out of the blockers of the targets that start a template
+    * and are in a loop (`cutLoops` in `proofs/lean/Inox/Rules/Arrange.lean`): the operands of the
+    * blocker, or of the plain definition of an operand, that mention a symbol of a loop, each with
+    * its kind ([[cutKind]]) and its step. */
+  private def cutConjuncts(all: Seq[Step], cycles: Seq[Seq[Encoded]]): Seq[(String, Encoded, Step)] = {
+    val loops = cycles.flatten.toSet
+    def operands(e: Encoded): Seq[Encoded] = shapeOf(e) match {
+      case Some(Shape.And(xs)) => xs.flatMap(operands)
+      case _ => Seq(e)
+    }
+    for {
+      st <- all if st.kind == "Enables" && starts(st.symbol) && loops(st.symbol)
+      part <- operands(st.parts.head).flatMap(x => plainDefs.get(x).map(operands).getOrElse(Seq(x)))
+      if constantsOf(part).exists(_.exists(loops))
+    } yield (cutKind(part), part, st)
+  }
+
+  /** What a conjunct left out of a blocker is: the literal `b_free` that a function differs from the
+    * lambdas, the literal `differ` of a comparison of two functions, or something else. */
+  private def cutKind(part: Encoded): String = {
+    val name = asString(part).takeWhile(c => c != '$' && c != '!')
+    if (constantsOf(part).contains(Set(part)) && (name == "b_free" || name == "differ")) name
+    else if (constantsOf(part).contains(Set(part))) s"other symbol ($name)"
+    else "other term"
   }
 
   /** The conjuncts of `e`, or `e` itself if it is no conjunction. */
