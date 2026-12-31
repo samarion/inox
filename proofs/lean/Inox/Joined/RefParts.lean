@@ -253,6 +253,41 @@ theorem varPart_partVc [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
     rfl
   | _ => exact fun h => nomatch h
 
+/-- A conjunction has a Boolean value, and where it holds, so do its conjuncts. -/
+theorem feval_andA_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ {ps : List Expr} {v : Value}, feval_andA A G O P f env ps = .Ok v →
+      ∃ c, v = .BoolV c ∧ (c = true → ∀ p ∈ ps, fevalA A G O P f env p = .Ok (.BoolV true))
+  | [], v, h => by rw [feval_andA] at h; cases h; exact ⟨true, rfl, by simp⟩
+  | p :: ps, v, h => by
+    rw [feval_andA] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next hbt =>
+        subst hbt
+        obtain ⟨c, rfl, hc⟩ := feval_andA_ok h
+        refine ⟨c, rfl, fun hc' p' hp' => ?_⟩
+        rcases List.mem_cons.mp hp' with rfl | hp'
+        · exact feval_boolA_true hb
+        · exact hc hc' p' hp'
+      · cases h; exact ⟨false, rfl, by simp⟩
+    · cases h
+    · cases h
+
+/-- The conjuncts of a conjunction that holds hold. -/
+theorem ftruth_and_conjs {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {ps : List Expr} (h : ftruthA A G O P f env (.And ps) = .Ok true) :
+    ∀ p ∈ ps, fevalA A G O P f env p = .Ok (.BoolV true) := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl, fevalA] at h
+  cases ha : feval_andA A G O P f env ps with
+  | Ok v =>
+    obtain ⟨c, rfl, hc⟩ := feval_andA_ok ha
+    rw [ha] at h
+    simp only [Inox.FMono.leafT, Result.Ok.injEq] at h
+    exact hc h
+  | Stuck => rw [ha] at h; simp [Inox.FMono.leafT] at h
+  | OutOfFuel => rw [ha] at h; simp [Inox.FMono.leafT] at h
+
 /-- **The refinements that `refAtom` accepts hold** where their predicates hold of the values of the parts
 of the variables. -/
 theorem refAtoms_of [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
