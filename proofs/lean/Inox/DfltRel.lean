@@ -102,7 +102,6 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
     · rw [hl, hc]; exact (he _ hL).symm
     · rw [hbt] at h; cases h; exact absurd rfl (hUb t)
   rw [← encParams_dflt, ← hbn]
-  simp only [param_types_dflt, erase_substs_nil, hTs, env_subst, encTBs] at hr
-  exact hr
+  simpa only [env_subst, List.map_nil, encTBs, param_types_dflt, erase_substs_nil, hTs] using hr
 
 end Inox.Encoded

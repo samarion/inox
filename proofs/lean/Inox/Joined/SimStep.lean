@@ -25,6 +25,8 @@ step hold, the run of the term after the step follows the run before it, at any 
 check, so they may diverge and, with `S`, get stuck.
 -/
 
+set_option linter.unusedSectionVars false
+
 namespace Inox.Joined.Follow
 
 open Inox.Semantics Inox.Bridge
@@ -449,7 +451,9 @@ theorem sim_lambda (W : Two O P S GT σ Γ tys vs vs') {ps : List Param} {b b' :
     Run O P S n tys vs vs' (.Lambda ps b) (.Lambda ps b') := by
   unfold Run
   simp only [tcE] at ht
-  obtain ⟨U, hb, _⟩ := Option.map_eq_some_iff.1 (ite_none_some ht)
+  split at ht
+  case isFalse => cases ht
+  obtain ⟨U, hb, _⟩ := Option.map_eq_some_iff.1 ht
   open_eval
   exact .ok (.clo GT W.gt σ Γ Fs hb W.val W.tys W.env.dom W.env.rel hB hX rfl rfl)
 

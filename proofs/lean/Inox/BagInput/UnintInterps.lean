@@ -1045,7 +1045,7 @@ theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respect
 `f'` of a function `f` of the input are of the type of the result of `T'`, where those of `f` are of that of `T`
 (`resultsRefined_ref_enc`). -/
 theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -1097,9 +1097,9 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (elemsBack_of_check hO1 hT1 hR1 hok h hi hc hbl hel
           (fun d hd => hpl _ (hB.sortsS _ d.1 d.2 hd).1) i hm)) hft
     exact hkS.plain _ _ (h1.move (sigOf_extends hfa)) heT
-  have enc := refTy_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hcov
+  have enc := refTy_at hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hcov
     (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program C.elems) rfl rfl
-    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
+    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
       hTe hcov (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hck none (fun h => by cases h)
     fun _ => rfl
   exact resultsRefined_ref_enc hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hkS hA hA'
@@ -1209,7 +1209,7 @@ interpretation of the input, of the parameters `qs` and the body `c`, at the typ
 of `T1` and whose results are refined, is of the type `T` that the encoded input declares, where the encoding of `T1`
 is of `T` (`interpTyCheck`) and its results are refined in the encoded input (`encInterp_typed_enc`). -/
 theorem encInterp_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi' : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
@@ -1248,9 +1248,9 @@ theorem encInterp_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hcov := tysAt_cover hO1 hT1 hok h hi' hc (Q := (sigOf C).quant)
   have hplS := plainCheck_sort hpl
-  have enc := refTy_at hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hcov
+  have enc := refTy_at hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hcov
     (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program C.elems) rfl rfl
-    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS
+    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS
       hY hD hW htb hcov (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hrt none
     (fun h => by cases h) fun _ => rfl
   have hee := enc.erased
@@ -1259,7 +1259,7 @@ theorem encInterp_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   rcases har' ht with h3 | h3 | h3
   · exact resultsRefined_of hO1 hT1 hA' hft (.inl h3)
   · exact resultsRefined_of hO1 hT1 hA' hft (.inr h3)
-  · exact resultsRefined_ref hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hA
+  · exact resultsRefined_ref hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hA
       hA' hee h3 hr htd hs
 
 /-- **What `GenPastRes` is to come from**: at each instance past `top C`, where the encoded input is total, what
@@ -1283,7 +1283,7 @@ def GenPastResEnc (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (plainS : Ty 
 /-- **`GenPastRes` from the encodings of the instances past `top C`** (`GenPastEnc`, `GenPastResEnc`), where they
 are tidy (`GenPastDecl`). -/
 theorem genPastRes_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (_ : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -1313,7 +1313,7 @@ instances `tyAt (xs.zip tps) T` against the declaration of the encoded input at 
 below `top C` for each list of elements of the coverage, by `genBelowCheck` in `unintInterpsCheck`; past
 `top C`, where `sigOf` has entries that no table of concrete types lists, it is the hypothesis `GenPast`. -/
 theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
@@ -1362,7 +1362,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rcases hr with hr | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
         · exact bagBaseCheck_sound (sigOf_extends hfa) hown (elems_of_check hO1 hT1 hR1 hok h hi' hc hbl hel) T T' k hr
         · have he := tyEq_eq h1
-          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk
+          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hk
             htb hcov hY hD r0 h3 he
           rw [r0] at hp
           exact .inr (.inr ⟨he, tyEq_eq h2, hp, h4⟩))
@@ -1386,7 +1386,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     on_goal 2 => exact (dropUndeclared_spec hne'.2 hm hmi).elim
     · refine (fun h => ⟨h.1, h.2.1, fun _ => h.2.2⟩) (mergesTyped_of_check hO1 (fun K V hK hV => ?_) hmt hm hmi hl)
       by_cases hx : exactFns C = []
-      · exact fun _ _ _ _ _ _ => (varOracle_typingWF hO hTW hR hne hx (hTWF _)).admits _ _
+      · exact fun _ _ _ _ _ _ => (varOracle_typingWF hO hTW hR hne hng hx (hTWF _)).admits _ _
           (.inr (.inr (by simp [noAsmV, noAsmFree, mergeBody, noAsm])))
       · have hw : mergeWideOf C R0 = mergeWide C R0 := by
           funext t; simp [mergeWideOf, List.isEmpty_iff, hx]
@@ -1426,17 +1426,17 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         obtain ⟨-, -, gt, hEn⟩ := hEG _ _ _ _ _ _ _ _ hys hT0 hkp hm0
         have ht := hit.2.2 _ _ _ (unintTyAt_mem hT0) _ _ _ _ _ hm0 hlen
         -- a function with type parameters is not guarded
-        have hng : guardCheck C R0 Re f ≠ true := fun hg => by
+        have hngc : guardCheck C R0 Re f ≠ true := fun hg => by
           obtain ⟨-, -, -, -, Tg', -, -, -, -, -, -, -, -, hTg', -⟩ := guardCheck_spec hg
           exact hxne (hall _ _ (unintTyOf_mem hTg')).1.symm
         refine (fun (hh : _ ∧ _ ∧ (Re.total = true → _)) =>
-          ⟨hh.1, hh.2.1, fun hr => hh.2.2 (hr.resolve_right hng)⟩) ?_
+          ⟨hh.1, hh.2.1, fun hr => hh.2.2 (hr.resolve_right hngc)⟩) ?_
         rcases hgi with hgi | ⟨is, rfl, hpi, htf⟩
         · obtain ⟨hA, hA', hd, htf, hrt, har'⟩ := genInstOk_spec hgi
           have hcl0 := admissible_of_admitted ht.1.1
           rw [interpClosure_arrow hA] at hcl0
           obtain ⟨-, -, hq, -, -⟩ := QEquiv.closed_checks (P := R0.program) hO.toSoundRest (hL hne0) (arrow_erase hA) hcl0
-          exact encInterp_typed hO hTW hR hTWF hok h hi' hc hfit hpl har hdc hUD hIF hb hpf hD0 hef hne htot hsc hbl how hel hf
+          exact encInterp_typed hO hTW hR hTWF hok hng h hi' hc hfit hpl har hdc hUD hIF hb hpf hD0 hef hne htot hsc hbl how hel hf
             hEx hk hkS hY hD hW hU htb (hco hne0) hA hA' hd (by rw [tidyInterp, htf, Bool.true_or]) hrt har' hq
             (interpInsts_spec hEn) ht.2.1
             (fun h0 => ht.2.2 (by simp only [InputRead.refinedAt, h0, Bool.true_or]))
@@ -1472,9 +1472,9 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       obtain ⟨rfl, -, -, rfl⟩ := hen
       simp only [interpCtx] at hty ⊢
       have hplS := plainCheck_sort hpl
-      have enc := refTy_at hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hcov
+      have enc := refTy_at hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hcov
         (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program C.elems) rfl rfl
-        (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS
+        (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS
           hY hD hW htb hcov (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hrt none
         (fun h => by cases h) fun _ => rfl
       have hee := enc.erased
@@ -1504,7 +1504,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rcases har' ht with h3 | h3 | h3 | h3
         · exact resultsRefined_of hO1 hT1 hA' hft (.inl h3)
         · exact resultsRefined_of hO1 hT1 hA' hft (.inr h3)
-        · exact resultsRefined_ref hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hA
+        · exact resultsRefined_ref hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hA
             hA' hee h3 ⟨hr.toE, ha⟩ htd (hrs (htot.trans ht))
         · exact absurd h3 hg
       · obtain ⟨-, hfa, h1u, Tg, Tg', y, B, B', p, p', ks, k, hTg, hTg', hr0, hr', hpk, -, -, hxs, -, -, hB', hnb, -, hfv',
@@ -1564,7 +1564,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 that check the refinements of their results are refined (`refinedIn`): those are refined in any mode, and the others
 where functions are total (`allInterps_typedAt`). -/
 theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0)
@@ -1585,7 +1585,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hgd : GenPastDecl C R0) (hge : GenPastEnc (varOracle O C R0 Re Ls) C R0 Re)
     (hgr : GenPastRes O (varOracle O C R0 Re Ls) C R0 Re) :
     InputRead.InterpsTyped (varOracle O C R0 Re Ls) (refinedIn C R0 Re) := by
-  obtain ⟨h1, h2, h3⟩ := allInterps_typedAt hO hTW hR hTWF hok h hi hc hfit hpl har hdc hUD hIF hb hpf hef hne htot hsc
+  obtain ⟨h1, h2, h3⟩ := allInterps_typedAt hO hTW hR hTWF hok hng h hi hc hfit hpl har hdc hUD hIF hb hpf hef hne htot hsc
     hfc hbl how hel hf hEx hk hkS hY hD hW hck hit hL hco hG hgd hge hgr
   refine ⟨h1, h2, fun f tparams T hm tps ps pts r b hmi hl => ?_⟩
   obtain ⟨a1, a2, a3⟩ := h3 f tparams T hm tps ps pts r b hmi hl

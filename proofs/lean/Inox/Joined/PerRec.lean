@@ -433,6 +433,7 @@ types at which function values needn't terminate. -/
 structure RecParts {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × List Ty × List Ty × Ty))
     (G : Ty → Prop) (Q : Nat → List (Id × Ty) → Parts) : Prop where
   prop : ∀ k σ, (Q k σ).prop = false
+  asm : ∀ k σ Γ p, (Q k σ).asm Γ p = false
   ctor : ∀ k σ c g, (Q k σ).ctor c = true → ctorInv P c = some g → (Q k σ).call g = true
   call : ∀ k σ g, (Q k σ).call g = true → ∀ q ∈ GT, q.1 = .DefinedFun g → ∀ {nm : Id} {tparams ids : List Id}
     {pts : List Ty} {r : Ty} {body : Expr},
@@ -587,11 +588,10 @@ theorem rec_eval : ∀ n : Int, RecEval S GT G Q n := by
         prop := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
         keeps := fun _ h => by cases h; exact keeps
         near := ⟨⟨O.answer, rfl⟩, ⟨O.answer, rfl⟩⟩
-        mono := fun h => h
-        asm := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
+        asm := fun h => by simp only [Parts.and, hQ.asm, Bool.false_and, Bool.false_eq_true] at h
         asks := fun hok hq' hI hor hG hB' hag htys hv => semLeaf_asks.2 <| keeps.eval (hor.elim (·.2) (·.2)) hGT.ok
           (tcE_mono hGT.agree _ _ _ hok) (up hok
-          (partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ _ (Nat.lt_succ_self _) _
+          (partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ _ (Nat.lt_succ_self _) _
             fun _ _ _ hm => (Bool.and_eq_true_iff.1 (partsOk_lam hm hq')).2)) hI.1
           (hor.imp (fun h => h.1 ▸ hI.2.1) fun h => h.1 ▸ hI.2.2) hG (hB'.out _ rfl) hag (htys _ rfl) hv
         icons := fun y U a a' h => ⟨h.1, h.2.1.cons y U a, h.2.2.cons y U a'⟩ }

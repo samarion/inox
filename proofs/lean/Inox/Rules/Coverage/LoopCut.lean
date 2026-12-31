@@ -84,7 +84,7 @@ theorem cutFreeB_iff {calls : Term → Bool} {sts : List Step} :
 that Inox only leaves `b_free`s out there (`CutFree`). -/
 theorem intendedCheck_arranged {r : TermSteps} (hi : ∀ st ∈ (firstArranged r).1, Introduces st)
     (hb : ∀ st ∈ (firstArranged r).1, ∀ s, symName st = some s →
-      (addClauseNames {} (modelBase r)).contains s = false)
+      (addClauseNames {} (modelBase (withSteps r (cutArranged r (firstArranged r))))).contains s = false)
     (hd : (firstArranged r).1.Pairwise fun a b => symName a ≠ symName b)
     (hl : LoopsCut (startsCall r) (firstArranged r).1)
     (hc : loopTargets (startsCall r) (firstArranged r).1 ≠ [])

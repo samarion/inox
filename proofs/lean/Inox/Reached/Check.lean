@@ -183,6 +183,14 @@ def assumedAlls : Expr → List Expr
   | .Not a => assumedAlls a
   | _ => []
 
+/-- The expressions that hold where `e` does: `e`, and those of its conjuncts and of the bodies of its
+assumptions. -/
+def trueParts : Expr → List Expr
+  | .And es => .And es :: es.attach.flatMap fun ⟨e, _⟩ => trueParts e
+  | .Assume p b => .Assume p b :: trueParts b
+  | .PropAssume p b => .PropAssume p b :: trueParts b
+  | e => [e]
+
 /-- The body `b` of a quantifier over `x : T` is guarded by the call at `x` of a symbol of `gs`, a
 typing symbol whose parameter is of the type `T`: `(=> (g x) b')`. -/
 def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
@@ -194,18 +202,18 @@ def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
   | _ => false
 
 /-- The bodies of the universal quantifiers of one parameter that the expressions `qs` of the
-query assume, with the constant of the parameter, where the typing of the parameter's type reads
+query, which hold, and their parts that hold too (`trueParts`) assume, with the constant of the parameter, where the typing of the parameter's type reads
 no constructor (`dataFree`): the refinements of the program's fields then don't restrict the
 values the quantifier ranges over. Or where the body is guarded by the call of a typing symbol of
 `gs` at the parameter (`guardedBy`), which holds only of the values of the type. -/
 def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
     (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
-  qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
+  ((qs.flatMap trueParts).flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
       if (dataFree T || guardedBy S gs x T b) && safeB D S ((x, T) :: Γ) b then
         some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
       else none
-    | _ => none
+    | _ => none).eraseDups
 
 /-- Evaluation goes through the call `c` at the argument `u` of a universal quantifier that the
 query assumes, with body `a.2.2` and parameter `(a.1, a.2.1)`: the body, with `u` for the
@@ -590,14 +598,12 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
-      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
-      r.guards }
+    alls := allBodies D S Γ (evOf D S Γ qx pq) r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
   funext r
-  simp only [pathsOf, pathsOfOnce, TermTab.contains_ofList, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
+  simp only [pathsOf, pathsOfOnce, TermTab.contains_ofList, baseEv_eq_W, queryEv, plainQuery, plainQueryW]
   rfl
 
 /-- `pathsOf`, without the definitions, the targets and the literals of the steps. -/
@@ -612,9 +618,7 @@ def pathsEvOnce (r : TermSteps) : Paths :=
   let qx := queryOf r.tuples al r.query
   let pq := plainQueryW D S Γ qx
   { eqs := funEqs r, base := baseEvW r al D S Γ qx pq, defs := [], enab := [], K0 := []
-    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
-      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
-      r.guards }
+    alls := allBodies D S Γ (evOf D S Γ qx pq) r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsEv_eq_once : @pathsEv = @pathsEvOnce := by

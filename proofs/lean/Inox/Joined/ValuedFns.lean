@@ -141,7 +141,9 @@ theorem hasIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P]
       have hLb : LamsAt (.admitted O P) P GT σ Γ tys (sort_bindings (trim_vars (.Lambda ps b) [] vs))
           ((param_ids ps).zip Us ++ Γ) b := by
         simp only [tcE] at hTe
-        obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp (ite_none_some hTe)
+        split at hTe
+        case isFalse => cases hTe
+        obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hTe
         cases he
         exact lamsAt_apply (tys := tys) hGT hb hB.trim (ctxV_trim hV _) hag
           (hL.at .lam hb hag hB.trim (ctxV_trim hV _)

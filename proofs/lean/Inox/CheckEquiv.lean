@@ -812,7 +812,7 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
     all_goals first
       | (rename_i hp _
          rw [HA _ _ _ _ c1 c2 (hE _ (by simp [assumes])) (hF _ (by simp [assumes])) (by sub_same) hp
-          (CRel.mono hc fun q hq => List.mem_append_left _ hq)]; done)
+          (CRel.mono hc fun q hq => List.mem_append_left _ hq)])
       | (have hp := ‹pair_entries _ _ _ _ _ = some _›
          rw [IHP _ (by omega) _ _ (by sub_asm) (by sub_asm) (by sub_same) hp c1 c2
           (CRel.mono hc fun q hq => List.mem_append_left _ hq)])

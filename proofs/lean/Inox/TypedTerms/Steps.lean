@@ -599,6 +599,11 @@ theorem tabTyB_spec {k : LK} {A : Ty} (h : tabTyB k A = true) : k.tabKeys = tagK
   · exact ⟨rfl, rfl⟩
   · obtain ⟨rfl, rfl⟩ := h; exact ⟨rfl, rfl⟩
 
+/-- The types of `tabTyB` are of sorts whose values the bridge lists. -/
+theorem finKey_of_tabTyB {D : List Data} {k : LK} {A : Ty} (h : tabTyB k A = true) :
+    finKey (trT D A) = true := by
+  cases k <;> cases A <;> simp [tabTyB] at h <;> rfl
+
 /-- The terms that hold values of the parts of the type of `r`, each with the conditions under
 which it may not. -/
 def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
@@ -958,7 +963,8 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     (hc : VK K C (.mmap A B k w) v (.MapV A' B' es d) CT) :
     (tabAt A k = none → ∃ u, (LTyped O P K C E w W u d ∧ VK K C w u d CT) ∧
         ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u) ∧
-      ∀ a ∈ entryKeys es, (∃ u, (LTyped O P K C E w W u (mget es d a) ∧ VK K C w u (mget es d a) CT) ∧
+      ∀ a ∈ entryKeys es, (tabAt A k = none →
+          ∃ u, (LTyped O P K C E w W u (mget es d a) ∧ VK K C w u (mget es d a) CT) ∧
           ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E W u) ∧
         (tabAt A k = none → FnD (fun x x' => VK K C w x x' CT) → canonD (mget es d a) ≠ canonD d →
           ∃ u, (LTyped O P K C E k U u a ∧ VK K C k u a CT) ∧
@@ -971,16 +977,24 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
   obtain ⟨-, hc⟩ := hc
   have hd' := fun ht => vk_rep.mpr ⟨_, hd0, mapLooks_default ht hc⟩
   refine ⟨fun ht => ⟨d0, ⟨⟨hd, vk_all (hd' ht)⟩, hd' ht⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
-  obtain ⟨u, -, hk, hv⟩ := mapLooks_look hc a ha
+  suffices H : tabAt A k = none → (∃ u, (LTyped O P K C E w W u (mget es d a) ∧
+      VK K C w u (mget es d a) CT) ∧
+        ∀ rep cs ss, Part rep cs ss E (.MapType U W) (.MapV kt vt xs d0) E W u) ∧
+      (FnD (fun x x' => VK K C w x x' CT) → canonD (mget es d a) ≠ canonD d →
+        ∃ u, (LTyped O P K C E k U u a ∧ VK K C k u a CT) ∧
+          ∀ rep cs ss, Part rep cs ss E (.MapType U W) (.MapV kt vt xs d0) E U u) from
+    ⟨fun ht => (H ht).1, fun ht => (H ht).2⟩
+  intro ht0
+  obtain ⟨u, -, hk, hv⟩ := mapLooks_look hc a ha (.inl ht0)
   rcases mget_mem _ _ u with he | ⟨b', hb', he⟩
   · rw [he] at hv
     have hv := vk_rep.mpr ⟨_, hd0, hv⟩
-    exact ⟨⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ _ => .default⟩, fun ht hf hn => absurd (hf _ _ _ hv (hd' ht)) hn⟩
+    exact ⟨⟨d0, ⟨⟨hd, vk_all hv⟩, hv⟩, fun _ _ _ => .default⟩, fun hf hn => absurd (hf _ _ _ hv (hd' ht0)) hn⟩
   · obtain ⟨b, w0, hb, hbr, hwr⟩ := repVE_mem hes hb'
     have hk' := vk_rep.mpr ⟨_, hbr, Own.vk_leftD k _ _ _ hk he.symm⟩
     have hv := vk_rep.mpr ⟨_, hwr, hv⟩
     exact ⟨⟨_, ⟨⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩, fun _ _ _ => .value hb⟩,
-      fun _ _ _ => ⟨b, ⟨⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩, fun _ _ _ => .key hb⟩⟩
+      fun _ _ => ⟨b, ⟨⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩, fun _ _ _ => .key hb⟩⟩
 
 /-- At a table, what each key of the table finds in the lowered map is a lowering of a value of the
 type of the values. -/
@@ -1295,16 +1309,16 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
             obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA (keyTyped_eval hty hwf hkt)
             rcases hor with rfl | ⟨e, hee, rfl, -, -⟩
             · exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
-            · obtain ⟨u, hu, hp⟩ := (hes e hee).1
+            · obtain ⟨u, hu, hp⟩ := (hes e hee).1 hL
               exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
           | some L =>
             have hB : tabAtB A0 kk = true := by
               simp only [tabAt] at hL; split at hL <;> simp_all
-            obtain ⟨hLk, hfT⟩ := tabTyB_spec (htab.resolve_left (by simp [hB]))
+            have h0 := htab.resolve_left (by simp [hB])
+            obtain ⟨hLk, hfT⟩ := tabTyB_spec h0
             have hLL : L = tagKeys A' := by
               simp only [tabAt, hB, ite_true, Option.some.injEq] at hL; rw [← hL, hLk]
-            have hfk : finKey (trT D A') = true := by
-              cases A' <;> simp_all [finTag, trT, finKey]
+            have hfk : finKey (trT D A') = true := finKey_of_tabTyB h0
             obtain ⟨a', ha', -, hw', hwB⟩ :=
               eval_select_tab (t := t) hD he hA hfT (keyTyped_eval hty hwf hkt hfk)
             obtain ⟨u, hu, hp⟩ := map_typed_tab hO hTW hL hT hV a' (hLL ▸ ha')

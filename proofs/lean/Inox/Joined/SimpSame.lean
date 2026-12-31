@@ -252,7 +252,7 @@ theorem sameBodies_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.prog
     split at h
     on_goal 2 => cases h
     next hfix =>
-      haveI := Follow.asmsSim_of_fixed hfix
+      have := Follow.asmsSim_of_fixed hfix
       obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
       exact lamBodySteps_ind (Q := fun a b => ValsTo O R.program Γ Fs a b ∧ ValsTo O R.program Γ Fs b a)
         rf (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩) (bothStep_vals hO hG) ss e b

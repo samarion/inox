@@ -1334,7 +1334,7 @@ is at the type without them. So whether functions are total is said for each typ
 - A type of functions that is made of one of these is one too (`looseUp`): a function value that terminates at
   the total functions of a type needn't at the others.
 - The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
-- At the types of `selfFn`, every function value of these is related to itself (`perS_selfFn`): evaluation
+- At the types of `selfResTy`, every function value of these, and every value that holds some, is related to itself (`perS_self`): evaluation
   takes function values with the same results to such values (`sameResLeaf_ok`), and there these are the
   related ones (`perS_sameRes`). Parameters and results may be functions, tuples of these, and datatypes
   with such fields, as lists of functions; what a parameter
@@ -1343,6 +1343,13 @@ is at the type without them. So whether functions are total is said for each typ
   their parts (`selfClosed`), and the values are related by the greatest relation that a step keeps
   (`perS_parts`). The semantics doesn't tell the values of such a type of functions (`toldTy`), so the
   checker takes it as one of function values that needn't terminate, in a second pass (`failTys`).
+
+Where functions are partial, no function value need terminate. The checker goes by results there too, where the
+classes by the function values themselves don't show the input unsatisfiable (`partialWhy`): `ByResults.looses` is then a type
+parameter, which stands for every type of functions (`anyLooseIn`). The types that the semantics tells the values of are the
+first-order ones (`toldTy_anyLoose`), so no question about the types of closures need be determined, and
+`certify_sound` holds of any oracle that admits every closure. The types of function values are those of `selfResTy`. The check refuses inputs where a typing symbol guards the results of an
+uninterpreted function (`Link.uguardOf`), as the typings of its arguments aren't told by their classes.
 
 A lambda of the input has related results in related environments by levels on the functions that its body calls
 (`sameB`). A function that calls itself in a lambda of its body, as `col(t) = z => col(left(t))(z) + ...`, is of no
@@ -1586,6 +1593,13 @@ differ.
   evaluation goes through the call and the call of the input has a value where that of the query has (`callParts` of
   [`Lambdas.lean`](../Inox/Certify/Lambdas.lean)). For another call, as one of a recursive function with total functions, the clauses that
   compare the lambda with one that captures the value of another term say so where the call is equal to this term (`equalNames`).
+  With total functions, a call has a value by the contract of its function, unless it takes functions (`callContract` of
+  [`CapCalls.lean`](../Inox/Certify/CapCalls.lean)), and a function that recurses on parts of a datatype value,
+  or on a smaller integer where its parameter is positive, has one everywhere, where the value may be taken to be of one of its
+  constructors or on either side of the numerals that the body compares it with (`structAt` of
+  [`Structural.lean`](../Inox/Joined/Structural.lean), [`Bounds.lean`](../Inox/Joined/Bounds.lean)). So has one that gives a
+  function, as `map(f)` whose result a lambda captures, whose body fails nowhere given that (`recTotals` of
+  [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
   such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
@@ -1674,6 +1688,8 @@ differ.
   functions to datatypes or tuples of functions has a value too, as the semantics types these (`hasTyE` of
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)). So does one that applies a variable to a lambda, which has
   the type that its body is given (`lamSem` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)).
+  Where the query lifts the inner lambda of `h => x => h(x) + c` and the witness compares it at a function value that a field
+  of the input holds, the expression is the lambda under a let of `h` (`Link.sideE`).
 - The lambdas of the constraints are read both as the input has them and as Inox simplifies them
   (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
@@ -1686,10 +1702,25 @@ differ.
   where its expression is of a type of functions for the semantics, or is a
   lambda whose body always has one (`totS` of
   [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
-  [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)): one that assumes
-  nothing, divides only integers by literals, selects only fields that exist on
-  the path that it is on, and calls only functions whose bodies do so and
-  aren't recursive.
+  [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)), or is made of the variables of the input, whose
+  function values, in fields too, do: one that assumes
+  nothing, divides only by numerals other than zero or by what a test or a constraint says isn't zero (`nzK`), selects only fields that exist on
+  the path that it is on, and calls only functions that have a value at the arguments: whose bodies do so
+  where the semantics types the parameters as the arguments, or recursive ones that have a value at all arguments of
+  their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies
+  the functions of a list in turn, whose recursive calls are at smaller arguments (below). The
+  semantics types the results of these calls too, such as a list of functions that a function
+  drops from or appends to, and those of the uninterpreted functions (`unintSems`).
+- Where functions are partial and the program doesn't compare them, the two
+  function values need a value at every argument, or the classes go by results
+  (`partialWhy`, [Classes by results](#classes-by-results-joinedperclasslean)): two functions that have
+  a value at the same arguments, and the same ones there, as `f` and `x => f(x)` for a
+  partial `f`, have one code then. The witness isn't accepted where one of them may have a value at an argument where
+  the other has none, as a partial `f` and `x => x + 1`: their codes may differ where all the values that both have are the same. A function that calls itself
+  has a value at every argument where each recursive call is at a smaller argument: a part of the
+  datatype value or tuple that a parameter holds, at any depth, or a smaller
+  integer where the parameter is positive (`recCallees` of
+  [`RecValued.lean`](../Inox/Joined/RecValued.lean)).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
@@ -2537,7 +2568,7 @@ body fails there (`eval_allsInst_or_fails`,
 [`Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)). The term of the failure of the body
 (`failT`) has the functions above for the applications of codes, the failures of the bodies of the
 functions that the body calls, and none for the functions that have a value everywhere (`totalFns`),
-such as the typings that guard a bounded quantifier (`codeFailCall`). The instances may apply function values that the
+such as the typings that guard a bounded quantifier (`codeFailTab`). The instances may apply function values that the
 query itself doesn't (`codeHeads`).
 
 Under `--assume-checked` (`R.total`), a function value has a result at any arguments of the types
@@ -2832,7 +2863,7 @@ conclusion is.
 - **Free skolems.** The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`). The
   instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
+  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
   follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known

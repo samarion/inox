@@ -60,7 +60,7 @@ theorem lamsPure_mono {P : Program} {GT GT' : List (Callee × List Ty × List Ty
     (hA : InstAgree GT GT') {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) :
     lamsPure (pCs P) (pSs P) GT' σ Γ e = true :=
-  partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+  partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ e (Nat.lt_succ_self _) Γ
     fun _ _ _ hm => partsOk_lam (hm.back hA hT).1 h
 
 theorem mem_of_ibVarTy {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy Γ x = some T → (x, T) ∈ Γ

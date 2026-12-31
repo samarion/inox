@@ -298,7 +298,7 @@ theorem lamStepAt_runTo (hO : O.Sound) {R : InputRead}
     Prod.exists] at h
   obtain ⟨_, T, h, hT, rfl⟩ := h
   obtain ⟨hT, hfix⟩ := (Bool.and_eq_true ..).mp hT
-  haveI := Follow.asmsSim_of_fixed hfix
+  have := Follow.asmsSim_of_fixed hfix
   intro n env v hH hv
   obtain ⟨k, w, hw, hr, ht⟩ := (stepAt_runs hO (P := R.program) hG h hH (fuel := 0) (by simp)).1 n v hv
   refine ⟨k, w, hw, .inl (sameValTy_same (P := R.program) hT hr ht).symm⟩

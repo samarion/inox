@@ -21,6 +21,8 @@ values holds alike of values that give the same results, if these assumptions ar
 (`AsmsFounded`).
 -/
 
+set_option linter.unusedSectionVars false
+
 namespace Inox.Joined
 open Inox.Semantics Inox.QEquiv Inox.AsmConverse
 
@@ -31,7 +33,7 @@ theorem LamsFit.parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : 
     [ht : Takes A P l] {e : Expr} {r : Root} (h : LamsFit A P GT σ r.tys Γ e) :
     partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
   rcases h with h | ⟨h, hT⟩
-  · exact partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+  · exact partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ e (Nat.lt_succ_self _) Γ
       fun Δ ps b hm => absurd hm (h Δ ps b)
   · exact ht.parts h r hT
 
@@ -401,8 +403,8 @@ theorem function_terminates_rhs {Ts : List Ty} (h : ∀ T ∈ Ts, TyOk A O P GT 
   have h1 := have_types_at hqa hv hs he h
   have h2 := fun n vs => hv.apply P true n f vs
   rcases P with ⟨_, _, _, _, _, _ | _⟩ <;> simp only [Oracle.rhsWith]
-  all_goals refine decide_eq_decide.2 (forall_congr' fun xs => ?_)
-  all_goals simp only [h1, h2, Bool.or_eq_true, decide_eq_true_eq]
+  refine decide_eq_decide.2 (forall_congr' fun xs => ?_)
+  simp only [h1, h2, Bool.or_eq_true, decide_eq_true_eq]
 
 include he in
 theorem pi_terminates_rhs {ps : List Param} (h : OperandsOk A O P GT σ tys Γ vs2 ps) (f : Value) :
@@ -410,8 +412,8 @@ theorem pi_terminates_rhs {ps : List Param} (h : OperandsOk A O P GT σ tys Γ v
   have h1 := params_at hqa hv hs he h
   have h2 := fun n vs => hv.apply P true n f vs
   rcases P with ⟨_, _, _, _, _, _ | _⟩ <;> simp only [Oracle.rhsWith]
-  all_goals refine decide_eq_decide.2 (forall_congr' fun xs => ?_)
-  all_goals simp only [h1, h2, Bool.or_eq_true, decide_eq_true_eq]
+  refine decide_eq_decide.2 (forall_congr' fun xs => ?_)
+  simp only [h1, h2, Bool.or_eq_true, decide_eq_true_eq]
 
 /-- The environments with values of the parameters that aren't ruled out. -/
 theorem env_binds (he : EnvP Ws P l Γ vs1 vs2) {ps : List Param} {xs : List Value} {bs : List Binding}
@@ -456,29 +458,29 @@ theorem has_type_rhs {T : Ty} (h : TyOk A O P GT σ tys Γ vs2 T) (v : Value) (h
   | tuple h => cases v <;> simp only [Oracle.rhsWith, have_types_at hqa hv hs he h]
   | set h =>
     have := fun vs => RelBy.at hv (.all_have_type hs he h (xs := vs)) id (swQ_eq [] rfl)
-    cases v <;> simp only [Oracle.rhsWith, env_types, this] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, env_types, this]; rfl
   | bag h =>
     have := fun vs => RelBy.at hv (.bag_has_type hs he h (xs := vs)) id (swQ_eq [] rfl)
-    cases v <;> simp only [Oracle.rhsWith, env_types, this] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, env_types, this]; rfl
   | map h hu =>
     have := fun vs => RelBy.at hv (.map_has_type hs he h hu (xs := vs)) id (swQ_eq [] rfl)
-    cases v <;> simp only [Oracle.rhsWith, env_types, has_type_at hqa hv hs he hu, this] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, env_types, has_type_at hqa hv hs he hu, this]; rfl
   | fn hTs hU =>
     have h1 := fun f => RelBy.at hv (.function_has_type hs he (.fn hTs hU) (f := f)) id (swQ_eq [] rfl)
     have h2 := fun f => RelBy.at hv (.function_terminates hs he hTs (f := f)) id (swQ_eq [] rfl)
     have h3 : ∀ f, qa0 (.congruent P f) = qa (.congruent P f) := fun f => hv.same fun r' h => nomatch h.1
-    cases v <;> simp only [Oracle.rhsWith, env_types, h1, h2, h3] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, env_types, h1, h2, h3]; rfl
   | pi hps hv' hU =>
     have h1 := fun f => RelBy.at hv (.pi_has_type hs he (.pi hps hv' hU) (f := f)) id (swQ_eq [] rfl)
     have h2 := fun f => RelBy.at hv (.pi_terminates hs he hps (f := f)) id (swQ_eq [] rfl)
     have h3 : ∀ f, qa0 (.congruent P f) = qa (.congruent P f) := fun f => hv.same fun r' h => nomatch h.1
-    cases v <;> simp only [Oracle.rhsWith, env_types, h1, h2, h3] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, env_types, h1, h2, h3]; rfl
   | sigma0 h =>
     have := fun vs => RelBy.at hv (.sigma_has_type hs he (.sigma0 h) (xs := vs)) id (swQ_eq [] rfl)
-    cases v <;> simp only [Oracle.rhsWith, this] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, this]
   | sigma h1 h2 h3 =>
     have := fun vs => RelBy.at hv (.sigma_has_type hs he (.sigma h1 h2 h3) (xs := vs)) id (swQ_eq [] rfl)
-    cases v <;> simp only [Oracle.rhsWith, this] <;> rfl
+    cases v <;> simp only [Oracle.rhsWith, this]
   | refine h1 h2 h3 =>
     rename_i x u p
     simp only [Oracle.rhsWith, env_bind]
@@ -577,8 +579,8 @@ theorem lookup_bind_tail {z : Id} {v1 v2 : List Binding} : ∀ {ids : List Id} {
       cases h; cases h'
       simp only [append_env, lookup_var] at e ⊢
       split at e
-      · next hz => rw [dif_pos hz, dif_pos hz]; exact e
-      · next hz => rw [dif_neg hz, dif_neg hz]; exact lookup_bind_tail hc hc' e
+      · next hz => rw [dite_eq_left hz, dite_eq_left hz]; exact e
+      · next hz => rw [dite_eq_right hz, dite_eq_right hz]; exact lookup_bind_tail hc hc' e
 
 theorem capture_bind_tail {tys : List TypeBinding} {v1 v2 : List Binding} {b : Expr} {ids : List Id}
     {xs xs' : List Value} {bs bs' : List Binding} (h : bind_all ids xs = .Ok bs) (h' : bind_all ids xs' = .Ok bs')
@@ -617,7 +619,7 @@ theorem forallQ_prop {tys : List TypeBinding} {v1 v2 : List Binding} {ps : List 
   have e : forallQ P tys v1 v2 ps b (propQ P pos (capture (.Env tys (append_env bs (cvars tys v1 (.Forall ps b)))) b) b) =
       propQ P h.choose (capture (.Env tys (append_env h.choose_spec.choose_spec.choose
         (cvars tys v2 (.Forall ps b)))) b) b := by
-    cases pos <;> exact dif_pos h
+    cases pos <;> exact dite_eq_left h
   rw [e]
   have hc := h.choose_spec.choose_spec.choose_spec
   obtain ⟨h1, h2⟩ := propQ_inj hc.2
