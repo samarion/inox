@@ -76,7 +76,7 @@ theorem kfOk_spec (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s
   have hE : L.kfP R (L.nmE s tps) = true :=
     Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨_, kfdom_mem hd, beq_self_eq_true _⟩))
   have h := List.all_eq_true.mp h _ (kfdom_mem hd)
-  dsimp only [Link.kfOkAt] at h
+  dsimp only [Link.kfOkAt, Link.kfOkAtBy] at h
   split at h
   · next s' tparams inv eq hs =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -488,7 +488,7 @@ theorem fk_rich {s : Id} {Us : List Ty} {k : LK} (h : L.fk R (.ADTType s Us) = s
     · assumption
     · cases hk
   have h := List.all_eq_true.mp hok _ (kfdom_mem hd)
-  dsimp only [Link.kfOkAt] at h
+  dsimp only [Link.kfOkAt, Link.kfOkAtBy] at h
   split at h
   · simp only [Bool.and_eq_true] at h
     have hr := h.1.2
