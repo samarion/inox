@@ -239,7 +239,7 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     rcases List.mem_append.mp hc with hc | hc
     · exact quotX_holds hty hok hvars' M hM hsat c hc
     · refine partX_holds (env := .Env [] bs) hty hok hXs (fun q hq x hx v hv => ?_)
-        (fun q hq y hy T v w hl hv hw => ?_) M hM hsat c hc
+        (fun q hq y hy T v w hl hv hw => ?_) M hM hsat (eval_normSel hctx hty) c hc
       · obtain ⟨v', hv', -, h⟩ := hvars' q hq x hx
         cases hv.symm.trans hv'
         exact h

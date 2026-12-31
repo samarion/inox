@@ -7,6 +7,7 @@ public import Inox.Certify.TestedCases
 public import Inox.Certify.ClosedGuards
 public import Inox.Certify.Rules
 public import Inox.Joined.SameFns
+public import Inox.Joined.Structural
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -52,14 +53,20 @@ def queryResp (r : TermSteps) : List Id :=
   Inox.Rules.respFns (dataOf r) (sigsR r) [] ((funEqs r).map Inox.Rules.eqDef)
 
 /-- The calls among `C` of the functions of the equations whose bodies have values, given that the
-calls of `J` have some, and that the functions `Rs` have values at all values of the same SMT values, after
-`J`, `n` times over. -/
-def callsIter (r : TermSteps) (Rs : List Id) (C : List SmtTerm) :
+calls of `J` have some, and that the functions `Rs` have values at all values of the same SMT values, and the
+calls of the functions `T`, which have values at all arguments (`structFns`), after `J`, `n` times over. -/
+def callsIter (r : TermSteps) (Rs T : List Id) (C : List SmtTerm) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
   | n + 1, J =>
-    let B := (defCalls r (typedVals r J) J Rs C).filter fun q => !J.contains q
-    if B.isEmpty then J else callsIter r Rs C n (J ++ B)
+    let V := typedVals r J
+    let B := (defCalls r V J Rs C ++ structCalls (dataOf r) (sigsR r) T V C).filter fun q => !J.contains q
+    if B.isEmpty then J else callsIter r Rs T C n (J ++ B)
+
+/-- The functions of the equations of the query that have values at all arguments, as they recurse on parts of
+one (`structFns`), given that those of `queryResp` have values at all values of the same SMT values. -/
+def queryStruct (r : TermSteps) : List Id :=
+  structFns (dataOf r) (sigsR r) ((funEqs r).map Inox.Rules.eqDef) (queryResp r) ((funEqs r).length + 1) []
 
 section Tables
 
@@ -70,13 +77,15 @@ local instance (priority := 2000) : LawfulBEq SmtTerm := smtBEq_lawful
 def callTab (J : List (SmtTerm × SmtTerm)) : Std.HashMap SmtTerm (List (SmtTerm × SmtTerm)) := groupBy (some ·.2) J
 
 /-- `callsIter`, looking the calls up in a table. -/
-def callsIterT (r : TermSteps) (Rs : List Id) (C : List SmtTerm) :
+def callsIterT (r : TermSteps) (Rs Ts : List Id) (C : List SmtTerm) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
   | n + 1, J =>
     let T := callTab J
-    let B := (defCalls r (typedVals r J) J Rs C).filter fun q => !(T.getD q.2 []).any (·.1 == q.1)
-    if B.isEmpty then J else callsIterT r Rs C n (J ++ B)
+    let V := typedVals r J
+    let B := (defCalls r V J Rs C ++ structCalls (dataOf r) (sigsR r) Ts V C).filter fun q =>
+      !(T.getD q.2 []).any (·.1 == q.1)
+    if B.isEmpty then J else callsIterT r Rs Ts C n (J ++ B)
 
 theorem callTab_any (J : List (SmtTerm × SmtTerm)) (q : SmtTerm × SmtTerm) :
     ((callTab J).getD q.2 []).any (·.1 == q.1) = decide (q ∈ J) := by
@@ -101,7 +110,7 @@ theorem callIn_eq (J : List (SmtTerm × SmtTerm)) (q : SmtTerm × SmtTerm) : cal
 end Tables
 
 @[csimp] theorem callsIter_eq_tab : @callsIter = @callsIterT := by
-  funext r Rs C n J
+  funext r Rs Ts C n J
   induction n generalizing J with
   | zero => rfl
   | succ n ih =>
@@ -284,7 +293,7 @@ def closeVals (r : TermSteps) (qs : List Inox.Rules.LamCode) (J : List (SmtTerm 
   let T := underTable p (S.map Prod.fst ++ p.enab.flatMap (·.2)).eraseDups
   let step := fun J => stepIter p (underIn p T) S 8 true J J
   let close := fun J => leastGuards (closeGuards p.norm J)
-  close (callsIter r (queryResp r) (bodyCands (srcCalls es D) keep 2
+  close (callsIter r (queryResp r) (queryStruct r) (bodyCands (srcCalls es D) keep 2
       (((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups ++ unnamedCalls r)) 3
     (close (withLams r qs step (step J))))
 
@@ -301,7 +310,7 @@ def closeValsOnce (r : TermSteps) (qs : List Inox.Rules.LamCode) (J : List (SmtT
   let step := fun J => stepIter p (underIn p T) S 8 true J J
   let G := closeGuardsT (GuardTab.empty (.mk fun _ => Inox.Rules.bindTab p.defs) (.mk fun _ => p.binds))
     (withLams r qs step (step J)) []
-  leastGuards (closeGuardsT G.2 (callsIter r (queryResp r) (bodyCands (srcCallsT (srcTab es D)) keep 2
+  leastGuards (closeGuardsT G.2 (callsIter r (queryResp r) (queryStruct r) (bodyCands (srcCallsT (srcTab es D)) keep 2
       (((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups ++ unnamedCalls r)) 3 (leastGuards G.1)) []).1
 
 @[csimp] theorem closeVals_eq_once : @closeVals = @closeValsOnce := by
@@ -608,16 +617,32 @@ theorem inv_callsIter {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : Term
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M)
     (hV : ∀ J, Inv G O P (dataOf r) (sigsR r) M J →
       Inox.TypedTerms.ValsOk (dataOf r) M (typedVals r J).vals)
-    {Rs : List Id} (hR : Inox.Rules.RespOk G O P (dataOf r) (sigsR r) Rs) (C : List SmtTerm) :
+    {Rs : List Id} (hR : Inox.Rules.RespOk G O P (dataOf r) (sigsR r) Rs) {T : List Id}
+    (hT : ∀ s ∈ sigsR r, s.name ∈ T → TotalSig G O P (dataOf r) s) (C : List SmtTerm) :
     ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
-      Inv G O P (dataOf r) (sigsR r) M (callsIter r Rs C n J)
+      Inv G O P (dataOf r) (sigsR r) M (callsIter r Rs T C n J)
   | 0, _, h => h
   | n + 1, J, h => by
     simp only [callsIter]
     split
     · exact h
-    · exact inv_callsIter hO hty hF hS hP hE hw hC hV hR C n (inv_append h fun q hq =>
-        inv_defCalls hO hty hF hS hP hE hw hC (hV _ h) h hR C q (List.mem_filter.mp hq).1)
+    · exact inv_callsIter hO hty hF hS hP hE hw hC hV hR hT C n (inv_append h fun q hq =>
+        inv_append (inv_defCalls hO hty hF hS hP hE hw hC (hV _ h) h hR C)
+          (inv_structCalls hT (hV _ h) C) q (List.mem_filter.mp hq).1)
+
+/-- The functions of `queryStruct` have values at all arguments. -/
+theorem queryStruct_ok {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
+    [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping)
+    (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M)
+    (hR : Inox.Rules.RespOk G O P (dataOf r) (sigsR r) (queryResp r)) :
+    ∀ s ∈ sigsR r, s.name ∈ queryStruct r → TotalSig G O P (dataOf r) s :=
+  structFns_ok hO hty hF hS hP hw hC
+    (fun e he => by
+      obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
+      exact Inox.Rules.defOk_eqDef (hE e' he'))
+    hR _ fun _ _ h => absurd h List.not_mem_nil
 
 theorem inv_atGuards {G : Graph} {O : Oracle} {P : Program} [Inox.Bridge.FunTyping] {D : List Data}
     {S : List Sig} {M : SmtModel} (gs : List SmtTerm) {J : List (SmtTerm × SmtTerm)}
@@ -970,7 +995,8 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       inv_closeGuards hty hsat.1 (Inox.Rules.eval_norm hctx hty) h q (List.mem_of_mem_filter hq)
     refine hclose (inv_callsIter hO hty (foData_of_source hsrc) hS_sig hP hEB hsat.1 hM.1.1
       (fun J hJ => Inox.TypedTerms.queryVals_ok hO hty hS_sig (foData_of_source hsrc) hP hsat.1 hM.1.1
-        hEnv hM.1.2.1 (fun x T h => (htot x T h)) hJ fun _ _ _ h => by cases h) (hRs M hM hsat) _ _
+        hEnv hM.1.2.1 (fun x T h => (htot x T h)) hJ fun _ _ _ h => by cases h) (hRs M hM hsat)
+      (queryStruct_ok hO hty (foData_of_source hsrc) hS_sig hP hEB hsat.1 hM.1.1 (hRs M hM hsat)) _ _
       (hclose fun q h => ?_))
     have hstep : ∀ {J : List (SmtTerm × SmtTerm)}, Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (stepIter (Inox.Rules.pathsI r)
