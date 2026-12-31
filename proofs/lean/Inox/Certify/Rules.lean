@@ -1402,9 +1402,16 @@ theorem lamClausesOf_hold (hty : LogosTyping) [Inox.Bridge.FunTyping] {G : Graph
   · cases hc
   · exact (List.mem_append.mp hc).elim (hte.lams I c) (congClauses_hold hty hw _ _ c)
 
+/-- The terms of the instances `I` that the terms `ks` leave out: the terms that they instantiate quantifiers at,
+where the fact has none of their sorts (`instConsts`), and the calls of their bodies and of their conditions. Their typings
+(`TagEnv.typs`) are those that make false the conditions under which an instance may have no value, such as
+that the function of a call of the body is of its type, or that the call is a Boolean where the query evaluates it. -/
+def instGrounds (ks I : List SmtTerm) : List SmtTerm :=
+  (Inox.Rules.groundsSmt I).filter fun u => !ks.contains u
+
 /-- An instance of a quantifier that the query assumes, or that the body of the function of a call does
 (`bodyInstClauses`), at any terms of the sorts of its parameters
-(`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms conclude that they are of the type that
+(`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms and of those of the instances (`instGrounds`) conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
 (`congClauses`) and those of the calls of the instances, of its terms and of
 the query (`eqsOf`), or with the equalities of the lambdas that the instances create with those of the
@@ -1416,7 +1423,7 @@ def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   let ks0 := instTerms r (__eo_to_smt t)
   let ks := ks0 ++ otherTerms r ks0
   let I := altInstClauses r te ks ++ failInstClauses r te ks ++ bodyInstClauses r te ks
-  let C := allInstClauses r ks ++ te.typs ks ++ I ++ noFailClauses r te ++
+  let C := allInstClauses r ks ++ te.typs (ks ++ instGrounds ks I) ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·) ++ ks)
   -- also with the fields in place of their selections from constructions, as in the invariant of one
   let C := ctxI r ++ withSel (C ++ (congClauses ks C ++ exhaustClauses (dataOf r) C))
