@@ -2081,6 +2081,7 @@ section
 variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (V : ValSig)
   (Y : List (List SmtTerm × TRef))
 
+unseal Link.rtypSym in
 theorem linkPred_interps : linkPred { R with interps := is } r L = linkPred R r L := by
   let _ : ByResults := ⟨false, [], []⟩
   unfold linkPred

@@ -26,6 +26,9 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 
+-- the two links of the lemmas differ only in a field that `Link.rtypSym` doesn't read
+unseal Link.rtypSym
+
 /-- The link with the solution `bs` of the input that it carries. -/
 def Link.withInBs (L : Link) (bs : List Binding) : Link := { L with inBs := bs }
 

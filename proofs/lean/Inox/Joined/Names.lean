@@ -2853,8 +2853,8 @@ def Link.fnSub (L : Link) (R : InputRead) (i f : Id) (T : Ty) : Option Id :=
 
 /-- The constructors of the instance `i` of a sort of the input are those that `κ` matches, and their
 fields, at the type arguments of the instance that is matched, are of the types of `plainField` of the
-sorts `S`, of function values of the code kinds of functions of Logos, or of the instances `F`
-(`Link.fnSub`). -/
+sorts `S`, of function values of the code kinds of functions of Logos, of the instances `F`
+(`Link.fnSub`), or of types whose values are read at no kind of their own, such as tuples and strings. -/
 def Link.fnSortOk (L : Link) (R : InputRead) (S F : List Id) (i : Id) : Bool :=
   (match lookup_sort R.sorts (L.srt i) with
     | .Ok (.Sort s' tps _ _) => !L.rich i && s' == L.srt i && L.nm (L.srt i) (L.instTargs R i) == i &&
@@ -2869,7 +2869,8 @@ def Link.fnSortOk (L : Link) (R : InputRead) (S F : List Id) (i : Id) : Bool :=
             (match L.fieldFnTy R (L.fieldKey i f) with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R i T))
             | none => false) ||
-          (L.fnSub R i f T).any F.contains
+          (L.fnSub R i f T).any F.contains ||
+          (L.fieldKind R i (.Param f (Inox.Simplified.substTy (L.instSub R i) T)) matches .any)
 
 /-- The sorts of `dataSorts` are such as `fnSortOk` reads them. -/
 def Link.dataSortsOk (L : Link) (R : InputRead) (S : List Id) : Bool :=
@@ -3941,8 +3942,9 @@ theorem restypOf_eq (L : Link) (R : InputRead) (f t : Id) :
 
 /-- The typing symbol of the query of the type that the result of the uninterpreted function that `f`
 names refines (`Link.rtypOf`): one that says that every value is of its type, or else one that holds of
-every result of `f` (`Link.restypOf`), whatever its arguments. -/
-def Link.rtypSym (L : Link) (R : InputRead) (f : Id) : Option Id :=
+every result of `f` (`Link.restypOf`), whatever its arguments. It is irreducible, since the comparison of two
+signatures (`Link.sig`) would unfold it. -/
+@[irreducible] def Link.rtypSym (L : Link) (R : InputRead) (f : Id) : Option Id :=
   (L.rtypOf R f).or (match L.unintTyOf R f, L.uguardOf R f with
     | some (.PiType _ (.RefinementType _ B _)), none =>
       L.tys.findSome? fun (t, _, U') => if tyAlpha U' (baseTy B) && L.restypOf R f t then some t else none
