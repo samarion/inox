@@ -388,11 +388,6 @@ def appliedBody (ps : List Param) (as : List Expr) (e : Expr) : Expr :=
     | none => .Application (.Lambda ps e) as
   else ((param_ids ps).zip as).foldr (fun p e => .Let p.1 p.2 e) e
 
-/-- `e` without the lets around it. -/
-def letsBody : Expr → Expr
-  | .Let _ _ b => letsBody b
-  | e => e
-
 /-- An expression with the value of `e` where the parameters `ps` are the arguments `as`: `e` if it has none of them, the
 lets around an expression without them with their values so, and `appliedBody` otherwise. -/
 def underArgs (ps : List Param) (as : List Expr) : Nat → Expr → Expr
