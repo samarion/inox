@@ -134,7 +134,7 @@ theorem stepAt_data {e : Expr}
     cases hok
   case Lambda ps b =>
     have hS := hS rfl
-    obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+    obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some hok)
     rw [eval] at hv; cases hv
     simp only [capture]
     have hE' := tenv_trim hE (.Lambda ps b)

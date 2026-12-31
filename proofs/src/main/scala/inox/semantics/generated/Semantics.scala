@@ -4759,7 +4759,7 @@ object Semantics {
                 case Some(ADTType(_, _)) => Some(BooleanType())
                 case _ => None()
               })
-            case Lambda(ps, b) => (if (declared_params(ss, free_ctx(Lambda(ps, b), ctx, ctx))) {
+            case Lambda(ps, b) => (if ((ctx_vars(ctx, e) && declared_params(ss, free_ctx(e, ctx, ctx)))) {
                 {
                   val ts = subst_types(sub, param_types(ps))
                   ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {

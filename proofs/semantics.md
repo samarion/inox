@@ -3047,8 +3047,8 @@ check is of types without refinements: the types it gives have none (it erases
 those of variables, fields, parameters and results), and it never evaluates a
 predicate. It covers the forms whose
 values the proofs relate by their types; on any other form it gives no type.
-A lambda type checks only where the variables that it captures are of
-declared types (`free-ctx`, `declared-type`): a function may return a
+A lambda type checks only where the variables that it captures are variables
+of the context (`ctx-vars`) of declared types (`free-ctx`, `declared-type`): a function may return a
 proposition, which a `Let` may bind, and a closure that captured it would
 have a context that no type of the program gives.
 The check takes the functions of a program as
@@ -3938,8 +3938,8 @@ through one variable is admissible where the other is.
             ((Some (ADTType _ _)) (Some (BooleanType)))
             (_ (None))))
         ((Lambda ps b)
-          ;; a lambda captures variables of declared types only, not propositions
-          (if (declared-params ss (free-ctx (Lambda ps b) ctx ctx))
+          ;; a lambda captures variables of the context, of declared types only, not propositions
+          (if (and (ctx-vars ctx e) (declared-params ss (free-ctx e ctx ctx)))
             (let ((ts (subst-types sub (param-types ps))))
               (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
                 ((Some u) (Some (FunctionType (erase-all ts) u)))

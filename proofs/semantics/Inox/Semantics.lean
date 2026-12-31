@@ -5170,7 +5170,7 @@ def type_of (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param)
       | _ =>
         Option.none)
     | (Expr.Lambda ps b) =>
-      (if _h : (declared_params ss (free_ctx (Expr.Lambda ps b) ctx ctx)) = true then
+      (if _h : ((ctx_vars ctx e) = true) ∧ ((declared_params ss (free_ctx e ctx ctx)) = true) then
         (let ts := (subst_types sub (param_types ps))
         (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
         | (Option.some u) =>

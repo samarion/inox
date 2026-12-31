@@ -403,7 +403,10 @@ theorem declared_lt
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       simp only [pure_expr, Bool.and_eq_true] at hp
       have hts : declared_types ss (erase_all (subst_types sub (param_types ps))) = true :=
         declared_erase_all ss _ (declared_subst_types hsub _ (declared_param_types ss hp.1))
