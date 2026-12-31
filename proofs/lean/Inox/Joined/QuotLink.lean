@@ -2294,10 +2294,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     split at hx'
     · next k0 hk0 =>
       cases hx'
-      refine hN (foV_noClo (has_foV hC.eqKinds.fo hh (elK_foK (ekOf_elK hdE (A := T) ?_))))
-      rcases hs with ⟨-, h⟩ | ⟨h, -⟩
-      · rw [hk0] at h; cases h
-      · revert h hk0; cases T <;> simp [isSetMapTy, smKind]
+      exact hN (foV_noClo (has_foV_fov hC.eqKinds.fo hh
+        (smKind_fovK (fun s Us e h => elK_foK (hdE s Us e h)) hk0)))
     · next hk0 =>
       have hpT := (hs.resolve_right fun h => by rw [hk0] at h; cases h.2.1).1
       simp only [hfk] at hx'

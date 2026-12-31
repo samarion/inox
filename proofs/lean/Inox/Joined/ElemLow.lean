@@ -1094,6 +1094,14 @@ theorem valK_sm {T : Ty} {k : LK} (hs : smKind τ ds T = some k)
   | ADTType s Us => exact absurd rfl (hT s Us)
   | _ => cases hs
 
+/-- The kinds of `smKind` are those of first-order values, maps over keys of a finite tag included. -/
+theorem smKind_fovK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → foK E e = true)
+    {T : Ty} {k : LK} (h : smKind τ ds T = some k) : fovK E k = true := by
+  rcases smKind_cases h with he | ⟨A, B, rfl, -, ht⟩
+  · exact fovK_of_foK (ekOf_foK hdE he)
+  · obtain ⟨k0, w, hk, hw, -, rfl⟩ := tabK_spec ht
+    simp only [fovK, fovK_of_foK (ekOf_foK hdE hk), fovK_of_foK (ekOf_foK hdE hw), Bool.and_self]
+
 /-- A variable of the input of a set or a map of `smKind` has the kind of its type. -/
 theorem sm_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {T : Ty} {k : LK}
     (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) (hc : HasColls Cd.coll v) :
