@@ -418,11 +418,34 @@ def localPassed (C : Coverage) (f : Id) : Bool :=
     | none => true
   | none => true
 
-/-- Whether a function with type parameters only passes around the values of the types that mention them,
-as every function with type parameters does (`localPassed`): its instances then take any type arguments
-without the datatype of the encoder, and so do those of the functions that it calls. -/
+/-- Whether the body of the function `f` with type parameters, without repeated ones, has a first-order element of
+each of its type parameters itself, as the invariant of a sort whose bags hold values of its type parameter does: it
+then has no entry at the elements of the coverage that are only passed around (`polyQOk_false_of_compared`). -/
+def comparesTPs (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => decide xs.Nodup && match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => xs.all fun a => c.types.any fun p => tyEq p.2 (.TypeParameter a) && C.sig.sig.foElem p.1
+      | none => false
+    | none => false
+  | none => false
+
+/-- Whether the entries of the function `f` in the coverage are all at first-order elements. -/
+def entriesFo (C : Coverage) (f : Id) : Bool :=
+  C.sig.funs.all fun e => e.1 != f || e.2.1.all (C.sig.sig.foElem ·)
+
+/-- Whether every function with type parameters only passes around the values of the types that mention them
+(`localPassed`). -/
+def allLocal (C : Coverage) : Bool := C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
+
+/-- Whether a function with type parameters only passes around the values of the types that mention them
+(`localPassed`), as every function with type parameters does, or compares those of each of its type parameters
+and has entries only at first-order elements (`comparesTPs`, `entriesFo`), as the invariant of a sort whose bags
+hold values of its type parameter does: its instances then take any type arguments without the datatype of the
+encoder, and so do those of the functions that it calls, which can't be the comparing ones at elements that are
+only passed around. -/
 def polyPassed (C : Coverage) (f : Id) : Bool :=
-  localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
+  localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1 || comparesTPs C d.1 && entriesFo C d.1
 
 /-- Whether the coverage lists the type parameter `a` of `f` as one that the body of `f` compares
 (`Coverage.bagged`, checked by `baggedCheck`): every typed instance of `f` has an argument of `okTy` there. -/
@@ -942,22 +965,6 @@ def gens (C : Coverage) : List (List Id) :=
 /-- Whether the instances of every function with type parameters keep a kind. -/
 def fixedAll (C : Coverage) (k : Kind) : Bool := (gens C).all fun xs => fixedK C xs k
 
-/-- Whether the body of the function `f` with type parameters, without repeated ones, has a first-order element of
-each of its type parameters itself, as the invariant of a sort whose bags hold values of its type parameter does: it
-then has no entry at the elements of the coverage that are only passed around (`polyQOk_false_of_compared`). -/
-def comparesTPs (C : Coverage) (f : Id) : Bool :=
-  match polyOf C f with
-  | some xs => decide xs.Nodup && match tparamElems C xs with
-    | some js => match entryAt C.scopes f js with
-      | some c => xs.all fun a => c.types.any fun p => tyEq p.2 (.TypeParameter a) && C.sig.sig.foElem p.1
-      | none => false
-    | none => false
-  | none => false
-
-/-- Whether the entries of the function `f` in the coverage are all at first-order elements. -/
-def entriesFo (C : Coverage) (f : Id) : Bool :=
-  C.sig.funs.all fun e => e.1 != f || e.2.1.all (C.sig.sig.foElem ·)
-
 /-- Whether the element `l` of the coverage is of a type parameter that no first-order element has. -/
 def tparamElem (C : Coverage) (l : Nat) : Bool :=
   match elemTy C.elems l with
@@ -1143,7 +1150,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
         ((match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
           | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
           | none => false) ||
-          polyPassed C d.1 && e.2.1.all C.sig.sig.foElem && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
+          polyPassed C d.1 && allLocal C && e.2.1.all C.sig.sig.foElem && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
         C.sig.total.contains (d.1, e.2.1) == C.sig.total.contains (d.1, js))
     | _, _ => false
   | _, _ => false
