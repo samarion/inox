@@ -8107,16 +8107,22 @@ def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool
     | .And gs => gs.all (guardOkN R r L n)
     | _ => false
 
+/-- The quantifier `e` of the input holds (`b`), or fails, where its constraints hold (`signs`). -/
+def InputRead.decides (R : InputRead) (b : Bool) (e : Expr) : Bool :=
+  R.queryProps.any fun q => (signs 1000 true q).any fun x => x.1 == b && exprEq 1000 x.2 e
+
 /-- The quantifier of the input whose truth the Boolean variable `y` of the query stands for
 (`Link.tv`), where nothing else gives the variable its value: it is matched with no variable of the
-input, witnesses nothing, and no literal of the query is about it. -/
+input, witnesses nothing, and a literal of the query about it says what the constraints say of the
+quantifier (`InputRead.decides`). -/
 def Link.truth (L : Link) (R : InputRead) (r : TermSteps) (y : Id) : Option Expr :=
-  (L.tv.lookup y).filter fun _ =>
+  (L.tv.lookup y).filter fun e =>
     L.pre y == none && ((L.wkeys R).lookup y).isNone &&
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y matches
         some .BooleanType) &&
       (queryOf r.tuples (appIds r) r.query).all fun
-        | .Variable z | .Not (.Variable z) => z != y
+        | .Variable z => z != y || R.decides true e
+        | .Not (.Variable z) => z != y || R.decides false e
         | _ => true
 
 /-- The expression `e'` of the query is the variable that stands for the truth of the quantifier

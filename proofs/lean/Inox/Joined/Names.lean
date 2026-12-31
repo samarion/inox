@@ -808,6 +808,22 @@ def litShape : Expr → Bool
   | .Variable _ | .Not (.Variable _) | .BooleanLiteral true => true
   | _ => false
 
+/-- Whether an expression of the query says what a variable that names a quantifier of a constraint means:
+the quantifier where it is true, or the falsity of an instance where it is false. -/
+def truthShape : Expr → Bool
+  | .Implies (.Variable _) (.PropAssume (.Forall _ _) (.BooleanLiteral true)) => true
+  | .Implies (.Not (.Variable _)) (.Not _) => true
+  | _ => false
+
+/-- The expressions among those of the query `Qt` that the `n` constraints are lowered to, position by
+position: all of them, those that don't say what names of quantifiers mean, one of which may only be
+the name of the constraint, or those that aren't literals. -/
+def ofConstraints (n : Nat) (Qt : List Expr) : List Expr :=
+  if Qt.length == n then Qt
+  else
+    let Qs := Qt.filter (!truthShape ·)
+    if Qs.length == n then Qs else Qt.filter (!litShape ·)
+
 /-- The disjunction `e` has `true` first. -/
 def trueFirst : Expr → Bool
   | .Or (.BooleanLiteral true :: _) | .PropOr (.BooleanLiteral true :: _) => true
@@ -822,7 +838,7 @@ def Link.found (R : InputRead) (r : TermSteps)
   let (Qm, Qt) := (queryOf r.tuples (appIds r) r.query).partition trueFirst
   let (Rm, Rf) := R.final.partition trueFirst
   -- the expressions of the query that are those of the constraints, position by position
-  let Qc := if Qt.length == Rf.length then Qt else Qt.filter (!litShape ·)
+  let Qc := ofConstraints Rf.length Qt
   -- under assumptions that are not `true`, the names of `typings`, which they may assume
   let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}

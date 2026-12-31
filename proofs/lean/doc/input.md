@@ -1117,6 +1117,18 @@ stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neithe
 instances that hold nor ones that fail, before the step, so the constraint has no
 value to keep.
 
+A step of an operation of arithmetic may have operands of any kind, such as calls. `stepRoot` takes it
+with variables of their types in their places (`operandStep`,
+[`Joined/ArithOperands.lean`](../Inox/Joined/ArithOperands.lean)): arithmetic evaluates all of its
+operands before anything else, so where one of them has no value, neither term has one.
+
+A let around a quantifier is read with the value of its variable in the places of the variable
+(`quantLets`, [`Joined/InlineLets.lean`](../Inox/Joined/InlineLets.lean)), since the query names the
+quantifier. A literal of the query about such a name says what the constraints say of the quantifier:
+`signs` ([`Joined/TruthVars.lean`](../Inox/Joined/TruthVars.lean)) collects the quantifiers that hold,
+or fail, wherever a proposition does. Applications of function values whose results are propositions
+are propositions, too (`appliesProp`, [`PropRead.lean`](../Inox/PropRead.lean)).
+
 Two checks at the position of a step in a term go by no rule of values alone:
 
 - `byCases` in [`Joined/SplitCheck.lean`](../Inox/Joined/SplitCheck.lean)

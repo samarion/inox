@@ -9,6 +9,7 @@ public import Inox.Joined.GtOf
 public import Inox.Joined.InlineLets
 public import Inox.Joined.LeftOut
 public import Inox.Joined.OperandLam
+public import Inox.Joined.ArithOperands
 public import Inox.Joined.OwnNames
 public import Inox.Joined.SimStep
 public import Inox.Joined.SplitCheck
@@ -505,7 +506,7 @@ and an unfolding may go back, as may a rule with the same results or one from a 
 results of the conditions in the two terms make them the same (`casesCheck`), and one may use the
 functions of the program and the values that the facts give (`Steps.Values`), as `eta` of a call whose
 results are constructions. -/
-def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
+def stepRootV (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
     (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ ++ Gs.filter isPath
   let free := fun a => freeOfStuck cs ss GT fns Γ a || Inox.Steps.Valued.valuedBy Fs (Γ.map Prod.fst) 1000 a
@@ -521,6 +522,36 @@ def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty))
       s.rule == "tuple" && tupleEtaT cs ss GT Γ t s.result ||
       s.rule == "eta" && adtEtaT cs ss GT keep Γ t s.result) then some s.result
   else none
+
+/-- Whether `t'` is the result of the step `s` of `t` once variables of their types take the places of
+the operands `as` of both (`ArithOperands`): `t` evaluates these, and with `keep`, both terms get stuck
+where one of these does. -/
+def operandStep (fns : List FunDef) (s : Step) (keep : Bool) :
+    List Expr → List (Id × Ty) → List Fact → Expr → Expr → Bool
+  | [], Γ, Gs, t, t' => (stepRootV cs ss GT fns { s with result := t' } keep Γ Gs t).isSome
+  | a :: as, Γ, Gs, t, t' => match tcE cs ss GT [] Γ a with
+    | some T =>
+      let z := ArithOperands.newVar Γ
+      let u := ArithOperands.absOp z a 1000 t
+      let u' := ArithOperands.absOp z a 1000 t'
+      (strictSubs 1000 t).any (Inox.Lowered.exprEq 1000 a) &&
+        (Inox.Simplified.substL z a 1000 u).any (Inox.Lowered.exprEq 1000 · t) &&
+        (Inox.Simplified.substL z a 1000 u').any (Inox.Lowered.exprEq 1000 · t') &&
+        (!keep || ArithOperands.leads (fun x => (ibVarTy Γ x).isSome) a 1000 t &&
+          ArithOperands.leads (fun x => (ibVarTy Γ x).isSome) a 1000 t') &&
+        (tcE cs ss GT [] ((z, T) :: Γ) u).isSome && operandStep fns s keep as ((z, T) :: Γ) (letPath Gs z a) u u'
+    | none => false
+
+/-- The result of the step `s` of the term `t` (`stepRootV`), whose operands may be any terms
+(`operandStep`). -/
+def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
+    (t : Expr) : Option Expr :=
+  if (stepRootV cs ss GT fns s keep Γ Gs t).isSome then some s.result
+  else
+    let as := ArithOperands.distinct t
+    if !as.isEmpty && (tcE cs ss GT [] Γ t).isSome &&
+      operandStep cs ss GT fns s (keep && !freeOfStuck cs ss GT fns Γ t) as Γ Gs t s.result then some s.result
+    else none
 
 end
 
@@ -1030,11 +1061,11 @@ theorem adt_valTy {cs : List Constructor} {ss : List ADTSort} {s : Id} {A : List
   | _ => simp [valTy, baseV] at h
 
 include hO in
-theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) (s : Step)
+theorem stepRootV_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) (s : Step)
     (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact) (e e' : Expr)
-    (h : stepRoot (pCs P) (pSs P) GT (progFuns P) s keep Γ Gs e = some e') :
+    (h : stepRootV (pCs P) (pSs P) GT (progFuns P) s keep Γ Gs e = some e') :
     PartStep (O.withAnswers (mixAns O P)) P (keep = true) GT [] Γ Gs e e' := by
-  simp only [stepRoot, Option.ite_none_right_eq_some, Option.some.injEq] at h
+  simp only [stepRootV, Option.ite_none_right_eq_some, Option.some.injEq] at h
   obtain ⟨h, rfl⟩ := h
   rw [Bool.and_eq_true] at h
   obtain ⟨h3, h⟩ := h
@@ -1200,6 +1231,103 @@ theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
     · exact absurd hm (never _ h2)
     · obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
       exact keepsStuck_sound hO rfl (fun c hc tps => construct_noinv' hO rfl hc) never h2 hm
+
+include hO in
+theorem operandStep_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) (s : Step)
+    (keep : Bool) : ∀ (as : List Expr) (Γ : List (Id × Ty)) (Gs : List Fact) (e e' : Expr),
+    operandStep (pCs P) (pSs P) GT (progFuns P) s keep as Γ Gs e e' = true →
+    (tcE (pCs P) (pSs P) GT [] Γ e).isSome = true →
+    PartStep (O.withAnswers (mixAns O P)) P (keep = true) GT [] Γ Gs e e'
+  | [], Γ, Gs, e, e', h, _ => by
+    obtain ⟨r, h⟩ := Option.isSome_iff_exists.1 h
+    have hr : r = e' := by
+      simp only [stepRootV, Option.ite_none_right_eq_some, Option.some.injEq] at h
+      exact h.2.symm
+    subst hr
+    exact stepRootV_part hO hGT { s with result := r } keep Γ Gs e r h
+  | a :: as, Γ, Gs, e, e', h, ht => by
+    refine ⟨Option.isSome_iff_exists.1 ht, fun tys vs hσ h0 hB hV hF => ?_⟩
+    obtain rfl := h0 rfl
+    have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
+    rw [operandStep] at h
+    split at h
+    rotate_left
+    · cases h
+    next T hT =>
+    simp only [Bool.and_eq_true, Option.any_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨hs, u, hu, he⟩, u', hu', he'⟩, hk⟩, htt⟩, h⟩ := h
+    obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he
+    obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he'
+    revert htt h hu hu'
+    generalize ArithOperands.newVar Γ = z
+    generalize ArithOperands.absOp z a 1000 u = t
+    generalize ArithOperands.absOp z a 1000 u' = t'
+    intro htt hu hu' h
+    -- the terms have the values of those with the variable, where the operand has one
+    have sub : ∀ {m w b c}, eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) a = .Ok w →
+        Inox.Simplified.substL z a 1000 b = some c →
+        eval (O.withAnswers (mixAns O P)) P true m (.Env [] (.Binding z w :: vs)) b =
+          eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) c := fun {m w b c} hw hc => by
+      rw [← feval_mix] at hw
+      have := Inox.Simplified.substL_evalA (A := asmC noGraph O P)
+        Inox.FLocal.asmC_local hw 1000 b c hc
+      simp only [feval_mix] at this
+      exact this
+    -- the step of the terms with the variable
+    have step : ∀ {m w}, eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) a = .Ok w → _ :=
+      fun {m w} hw =>
+        have hTw := tcv_eval_sub hE.rest hE.call m hGT hT hV (fun x _ => hB x) hσ hw
+        fun ht => (operandStep_part hGT s keep as _ _ t t' h ht).2 [] (.Binding z w :: vs) hσ (fun _ => rfl)
+          (bnd_cons hB z T w) (ctxV_cons hV _ hTw) (letPath_hold hF hw)
+    refine ⟨fun m v hv => ?_, fun hkp m hm => ?_⟩
+    · obtain ⟨w, hw⟩ : ∃ w, eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) a = .Ok w := by
+        obtain ⟨b, hb, hab⟩ := List.any_eq_true.1 hs
+        obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hab
+        rw [← feval_mix] at hv
+        obtain ⟨w, hw⟩ := strictSubs_eval 1000 _ hv _ hb
+        exact ⟨w, by rw [← feval_mix]; exact hw⟩
+      obtain ⟨k, hk⟩ := (step hw htt).1 m v ((sub hw hu).trans hv)
+      have hw' := (hE.eval (Int.le_max_left m k) _ _).ok hw
+      exact ⟨max m k, by rw [← sub hw' hu']; exact (hE.eval (Int.le_max_right m k) _ _).ok hk⟩
+    · rw [hkp] at hk
+      simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at hk
+      have hb : ∀ x, (ibVarTy Γ x).isSome = true →
+          ∃ v, lookup_var (env_vars (.Env ([] : List TypeBinding) vs)) x = .Ok v := fun x hx => (hB x).1 hx
+      cases hw : eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) a with
+      | Ok w =>
+        obtain ⟨k, hk⟩ := (step hw htt).2 hkp m ((sub hw hu).trans hm)
+        have hw' := (hE.eval (Int.le_max_left m k) _ _).ok hw
+        exact ⟨max m k, by rw [← sub hw' hu']; exact (hE.eval (Int.le_max_right m k) _ _).stuck hk⟩
+      | Stuck => exact ⟨m, (ArithOperands.leads_eval hb _ _ hk.2).1 hw⟩
+      | OutOfFuel =>
+        rw [(ArithOperands.leads_eval hb _ _ hk.1).2 hw] at hm
+        cases hm
+
+include hO in
+theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) (s : Step)
+    (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact) (e e' : Expr)
+    (h : stepRoot (pCs P) (pSs P) GT (progFuns P) s keep Γ Gs e = some e') :
+    PartStep (O.withAnswers (mixAns O P)) P (keep = true) GT [] Γ Gs e e' := by
+  unfold stepRoot at h
+  split at h
+  · next hr =>
+    cases h
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 hr
+    have : r = s.result := by
+      simp only [stepRootV, Option.ite_none_right_eq_some, Option.some.injEq] at hr
+      exact hr.2.symm
+    exact stepRootV_part hO hGT s keep Γ Gs e _ (this ▸ hr)
+  · simp only [Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨-, ht⟩, h⟩, rfl⟩ := h
+    have hp := operandStep_part hO hGT s _ _ Γ Gs e _ h ht
+    refine ⟨hp.1, fun tys vs hσ h0 hB hV hF => ?_⟩
+    have := hp.2 tys vs hσ h0 hB hV hF
+    refine ⟨this.1, fun hk m hm => ?_⟩
+    cases hf : freeOfStuck (pCs P) (pSs P) GT (progFuns P) Γ e with
+    | false => exact this.2 (by simp [hk, hf]) m hm
+    | true =>
+      obtain rfl := h0 rfl
+      exact absurd (by rw [feval_mix]; exact hm) (freeOfStuck_ok hO hGT hf hσ hB hV m)
 
 /-- The values of `e` are Booleans that `e'` has too, and, given `S`, `e'` gets stuck where `e`
 does. -/

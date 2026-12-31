@@ -203,11 +203,11 @@ theorem underFacts_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (h
   · obtain ⟨hf, hk⟩ := List.mem_filter.mp hf
     exact keepIn_hold hO hBA hk (fun y hy => Inox.Bridge.lookup_bind_not vars hb hy) (h f hf m) m
   · have hp : f.Holds O P m (.Env tys (append_env bs vars)) := by
-      refine bodyFacts_hold hO hTW (Fs.filter isNoTys) ps 0 tys vars
-        (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) vs bs m ?_ hvs hb f ?_
+      refine bodyFacts_hold hO hTW (Fs.filter isNoTys) ps m tys vars
+        (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) vs bs m ?_ (Int.le_refl m) hvs hb f ?_
       · intro g hg
         obtain ⟨hg, hn⟩ := List.mem_filter.mp hg
-        have := h g hg 0
+        have := h g hg m
         cases g <;> simp only [isNoTys, Bool.false_eq_true] at hn
         exact this
       · refine List.mem_append_right _ ?_

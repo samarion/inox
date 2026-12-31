@@ -4242,7 +4242,7 @@ def InputRead.propValue (R : InputRead) (v : Expr) : Bool :=
 /-- The constraint `q` with the propositions that its lets name in the places of the names, and the
 lambdas of the lets whose names are only compared. -/
 def InputRead.inlineLets (R : InputRead) (q : Expr) : Expr :=
-  Inox.PropLets.inlineProps (fun v => R.propValue v || v matches .Lambda _ _) 1000 q
+  Inox.PropLets.inlineProps (fun v => R.propValue v || v matches .Lambda _ _) (fun _ => false) 1000 q
 
 /-- The variables of the input whose values are of type-checked closures, with their types: the
 steps inside of the arguments of calls know these. -/
@@ -4293,10 +4293,21 @@ theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O
     (by simp [Inox.ClosedEval.RepE]) hr
   exact ⟨n, Inox.FMono.ftruth_of_bool (by rw [fevalA])⟩
 
+/-- The constraint `q` with the values of the lets that a quantifier mentions (`quantLets`) in the places
+of their variables, and without these lets. The others stay: the query states the value of a let that
+nothing reads. -/
+def InputRead.openLets (R : InputRead) (q : Expr) : Expr :=
+  let xs := quantLets q
+  if xs.isEmpty then q
+  else Inox.PropLets.inlineProps (fun _ => false) (xs.contains ·) 1000
+    (inlineProp (Inox.Closures.bodyFacts R.ctors R.sorts) (parCtx (ctxTy R.funs R.ctors R.sorts))
+      (stepLetCtx R.ctors R.sorts R.stepGt) R.ctx [] q)
+
 /-- What the constraint `q` is after the steps of its simplification, if they hold, with the
-propositions that its lets name in the places of the names. -/
+propositions that its lets name in the places of the names, and the values of the lets that quantifiers
+mention in theirs. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
-  R.inlineLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
+  R.inlineLets <| R.openLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
       (stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
@@ -4329,11 +4340,23 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     · exact h0
     · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
+theorem openLets_refines {O : Oracle} (hO : O.Sound) (R : InputRead)
+    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
+    Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.openLets q) := by
+  unfold InputRead.openLets
+  dsimp only
+  split
+  · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+  · have := inlineProp_refines (H := CtxH O R.program) hO (Inox.Closures.bodyFacts_hold (P := R.program) hO hTW.toAnswered)
+      (parCtx_hold hO hTW.toAnswered) (stepLetCtx_hold hO hG) R.ctx [] q
+    refine refinesH_trans hO (fun fuel env r _ hH h => this fuel env r (by simp) hH h) fun fuel env r _ _ h =>
+      ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
+
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
-  refine refinesH_trans hO ?_ fun fuel env r _ _ h =>
+  refine refinesH_trans hO (refinesH_trans hO ?_ (openLets_refines hO R hTW hG _)) fun fuel env r _ _ h =>
     ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>

@@ -23,6 +23,7 @@ public import Inox.ExtCoherent
 public import Inox.Rules.FRespectsGraph
 public import Inox.Reached.BodyInstN
 public import Inox.Reached.CondAlls
+public import Inox.Bridge.StuckTerm
 public import Inox.AdtTypings.Sound
 public import Inox.Joined
 public import Inox.Joined.AppResults
@@ -853,11 +854,13 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
 
 /-- The term of the failure of the body `b`, where it can get stuck, by the terms `call` of the
 failures of its calls (`failBodyP`, also under assumptions of propositions): none for a body that
-can't, or whose failure has no term, or one with binders other than quantifiers. -/
+can't, or whose failure has no term, or one with binders other than quantifiers. Where a call has
+no such term, as that of a recursive function, it is the term of where the body gets stuck
+(`stuckT`). -/
 def failsOf (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
     (Γ : List (Id × Ty)) (b : Expr) : Option SmtTerm :=
   if safeB D S Γ b then none else
-    (failBodyP D S call Γ b).filter fun ft => noBinder ft || quantOnly ft
+    (failBodyP D S call Γ b <|> stuckT D S call Γ b).filter fun ft => noBinder ft || quantOnly ft
 
 /-- The constants that a quantifier is instantiated at where the terms of the fact have none of the
 sort of a parameter: those that the steps define, and those of the facts. -/
@@ -1218,7 +1221,7 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
   rcases altsOf_hold hO hS_sig.data hP.data hte hrc hvo hB (List.all_eq_true.mp hRT)
     (params_of_paramsB hty hC.wf hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), hgt⟩
-  exact (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hEnv hC.wf hC.calls hC.vars hB hn hb
+  exact (eval_allsInst_or hO hTQ hty hS_sig hF hP hEnv hC.wf hC.calls hC.vars hB hn hb
     halls.1 hasm hp hvs hv hcl hft hsub (List.all_eq_true.mp hav)).symm.imp_left fun h =>
       ⟨_, List.mem_append_right _ (List.mem_singleton_self _), h⟩
 
@@ -1321,7 +1324,7 @@ theorem bodyInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
   unfold failsOf at hft
   split at hft
   · cases hft
-  refine (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hC.ty hC.wf hC.calls hC.vars hB hn hb
+  refine (eval_allsInst_or hO hTQ hty hS_sig hF hP hC.ty hC.wf hC.calls hC.vars hB hn hb
     hC.bound hasm hp hvs hv hcl (Option.filter_eq_some_iff.mp hft).1 (by rw [hnt]; rfl)
     (List.all_eq_true.mp hav)).symm.imp_left fun h => ?_
   refine ⟨_, List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton_self _)), ?_⟩
