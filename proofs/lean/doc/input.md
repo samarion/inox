@@ -1626,8 +1626,12 @@ differ.
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)), or is made of the variables of the input, whose
   function values, in fields too, do: one that assumes
   nothing, divides only by numerals other than zero or by what a test or a constraint says isn't zero (`nzK`), selects only fields that exist on
-  the path that it is on, and calls only functions whose bodies do so and
-  aren't recursive.
+  the path that it is on, and calls only functions that have a value at the arguments: whose bodies do so
+  where the semantics types the parameters as the arguments, or recursive ones that have a value at all arguments of
+  their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies
+  the functions of a list in turn, whose recursive calls are at smaller arguments (below). The
+  semantics types the results of these calls too, such as a list of functions that a function
+  drops from or appends to, and those of the uninterpreted functions (`unintSems`).
 - Where functions are partial and the program doesn't compare them, the two
   function values need a value at every argument, or the classes go by results
   (`partialWhy`, [Classes by results](#classes-by-results-joinedperclasslean)): two functions that have
