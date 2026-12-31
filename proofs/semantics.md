@@ -522,8 +522,14 @@ A function call evaluates its arguments, then the call (see Calls above).
 ```
 
 Building a value of a sort that has an invariant calls the invariant on it,
-and gets stuck unless it is `true`, or a proposition: evaluation doesn't decide
-those, and the value only has the sort's type if it holds (see Types below). The value holds its type arguments without
+and gets stuck unless it is `true`, or a proposition that holds. Where the
+invariant is a proposition, evaluation decides it as it decides an assumption
+of it (see Propositions below): guarded, the value is built where the
+proposition holds, evaluation is stuck where it fails, and has no value where
+it does neither; unguarded, the value is built without deciding the
+proposition. So a value that guarded evaluation builds satisfies its sort's
+invariant, whether it is a Boolean or a proposition, as Inox's queries assume
+of each value that they construct. The value holds its type arguments without
 their refinements (`erase-all`), as Inox's evaluator builds it (`tps.map(_.getType)`):
 the values of `List[{y: Int | y > 0}]` are values of `List[Int]` whose
 elements are positive, and `Nil[{y: Int | y > 0}]` is `Nil[Int]`. Testing a constructor never gets stuck, and
@@ -549,8 +555,13 @@ does.
                                   (Cons (ADTV c (erase-all (resolve-all (env-types env) tps)) vs) (Nil)))))
                     (match holds
                       ((BoolV true) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
-                      ;; an invariant that is a proposition is a matter of types
-                      ((PropV _ _) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
+                      ;; an invariant that is a proposition is decided as an assumption of it
+                      ((PropV t penv)
+                        (if guarded
+                          (if (assumption-holds P penv t)
+                            (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs))
+                            (if (assumption-fails P penv t) (Stuck) (OutOfFuel)))
+                          (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs))))
                       (_ (Stuck)))))))))))))
 
 (case eval (IsConstructor adt c)
