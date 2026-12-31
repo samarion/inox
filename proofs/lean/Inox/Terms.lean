@@ -4784,6 +4784,129 @@ def eqReachAux (K : List (SmtTerm × Bool)) : Nat → List SmtTerm → SmtTerm �
 def eqReach (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool :=
   eqReachAux K K.length [] x y
 
+/-! `eqReach` follows each path without a repeated term, of which there may be exponentially many. The
+compiled code instead adds the neighbors of the terms that are reached, round by round (`eqReachRounds`). -/
+
+/-- `y` is `x`, or at most `n` equalities of `K` away from it. -/
+def EqWalk (K : List (SmtTerm × Bool)) : Nat → SmtTerm → SmtTerm → Prop
+  | 0, x, y => x = y
+  | n + 1, x, y => x = y ∨ ∃ z ∈ eqNeighbors K x, EqWalk K n z y
+
+theorem EqWalk.refl {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {x : SmtTerm}, EqWalk K n x x
+  | 0, _ => rfl
+  | _ + 1, _ => .inl rfl
+
+theorem EqWalk.succ {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {x y : SmtTerm},
+    EqWalk K n x y → EqWalk K (n + 1) x y
+  | 0, _, _, h => .inl h
+  | _ + 1, _, _, h => h.imp id fun ⟨z, hz, h⟩ => ⟨z, hz, h.succ⟩
+
+theorem EqWalk.mono {K : List (SmtTerm × Bool)} {n m : Nat} {x y : SmtTerm} (h : EqWalk K n x y)
+    (hle : n ≤ m) : EqWalk K m x y := by
+  induction hle with
+  | refl => exact h
+  | step _ ih => exact ih.succ
+
+theorem eqWalk_of_reach {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {seen : List SmtTerm} {x y : SmtTerm},
+    eqReachAux K n seen x y = true → EqWalk K n x y
+  | 0, _, _, _, h => by simpa [eqReachAux, EqWalk] using h
+  | n + 1, seen, x, y, h => by
+    simp only [eqReachAux, Bool.or_eq_true, decide_eq_true_eq] at h
+    refine h.imp id fun h => ?_
+    split at h
+    · cases h
+    · obtain ⟨z, hz, h⟩ := List.any_eq_true.mp h
+      exact ⟨z, hz, eqWalk_of_reach h⟩
+
+theorem eqReachAux_succ {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {seen : List SmtTerm} {x y : SmtTerm},
+    eqReachAux K n seen x y = true → eqReachAux K (n + 1) seen x y = true
+  | 0, _, _, _, h => by
+    simp only [eqReachAux, decide_eq_true_eq] at h
+    simp [eqReachAux, h]
+  | n + 1, seen, x, y, h => by
+    rw [eqReachAux, Bool.or_eq_true] at h ⊢
+    refine h.imp id fun h => ?_
+    split at h
+    · cases h
+    · next hs =>
+      rw [ite_eq_right hs]
+      obtain ⟨z, hz, h⟩ := List.any_eq_true.mp h
+      exact List.any_eq_true.mpr ⟨z, hz, eqReachAux_succ h⟩
+
+theorem eqReachAux_le {K : List (SmtTerm × Bool)} {n m : Nat} {seen : List SmtTerm} {x y : SmtTerm}
+    (h : eqReachAux K n seen x y = true) (hle : n ≤ m) : eqReachAux K m seen x y = true := by
+  induction hle with
+  | refl => exact h
+  | step _ ih => exact eqReachAux_succ ih
+
+/-- A shortest walk repeats no term, so that `eqReachAux` finds it where the terms `seen` are farther away. -/
+theorem reach_of_eqWalk {K : List (SmtTerm × Bool)} : ∀ {n : Nat} {seen : List SmtTerm} {x y : SmtTerm},
+    EqWalk K n x y → (∀ s ∈ seen, ¬ EqWalk K n s y) → eqReachAux K n seen x y = true
+  | 0, _, _, _, h, _ => by simpa [eqReachAux, EqWalk] using h
+  | n + 1, seen, x, y, h, hs => by
+    by_cases h0 : EqWalk K n x y
+    · exact eqReachAux_succ (reach_of_eqWalk h0 fun s hm h => hs s hm h.succ)
+    · rcases h with rfl | ⟨z, hz, hw⟩
+      · exact absurd .refl h0
+      · have hx : x ∉ seen := fun hm => hs x hm (.inr ⟨z, hz, hw⟩)
+        simp only [eqReachAux, ite_eq_right hx, Bool.or_eq_true]
+        refine .inr (List.any_eq_true.mpr ⟨z, hz, reach_of_eqWalk hw fun s hm => ?_⟩)
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact h0
+        · exact fun h => hs s hm h.succ
+
+/-- The term `y` is one of `xs`, or at most `n` equalities of `K` away from one: each round adds the new
+neighbors of the terms, until there are none. -/
+def eqReachRounds (K : List (SmtTerm × Bool)) (y : SmtTerm) : Nat → List SmtTerm → Bool
+  | 0, xs => decide (y ∈ xs)
+  | n + 1, xs => decide (y ∈ xs) ||
+    let ys := (xs.flatMap (eqNeighbors K)).filter fun z => decide (z ∉ xs)
+    !ys.isEmpty && eqReachRounds K y n (ys.eraseDups ++ xs)
+
+/-- Walks from terms with no other neighbors stay among them. -/
+theorem EqWalk.closed {K : List (SmtTerm × Bool)} {xs : List SmtTerm} (hc : ∀ x ∈ xs, ∀ z ∈ eqNeighbors K x, z ∈ xs) :
+    ∀ {n : Nat} {x y : SmtTerm}, x ∈ xs → EqWalk K n x y → y ∈ xs
+  | 0, _, _, hx, h => h ▸ hx
+  | _ + 1, x, _, hx, h => h.elim (fun h => h ▸ hx) fun ⟨z, hz, h⟩ => h.closed hc (hc x hx z hz)
+
+theorem eqReachRounds_iff {K : List (SmtTerm × Bool)} {y : SmtTerm} : ∀ {n : Nat} {xs : List SmtTerm},
+    eqReachRounds K y n xs = true ↔ ∃ x ∈ xs, EqWalk K n x y
+  | 0, xs => by simp [eqReachRounds, EqWalk]
+  | n + 1, xs => by
+    have hm : ∀ z, z ∈ (xs.flatMap (eqNeighbors K)).filter (fun z => decide (z ∉ xs)) ↔
+        (∃ x ∈ xs, z ∈ eqNeighbors K x) ∧ z ∉ xs := by simp
+    simp only [eqReachRounds, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
+    generalize (xs.flatMap (eqNeighbors K)).filter (fun z => decide (z ∉ xs)) = ys at hm
+    rw [eqReachRounds_iff]
+    constructor
+    · rintro (h | ⟨-, x, hx, hw⟩)
+      · exact ⟨y, h, .refl⟩
+      · rcases List.mem_append.mp hx with hx | hx
+        · obtain ⟨⟨u, hu, hz⟩, -⟩ := (hm x).mp (List.mem_eraseDups.mp hx)
+          exact ⟨u, hu, .inr ⟨x, hz, hw⟩⟩
+        · exact ⟨x, hx, hw.succ⟩
+    · rintro ⟨x, hx, hw⟩
+      cases ys with
+      | nil =>
+        refine .inl (hw.closed (xs := xs) (fun u hu z hz => Classical.byContradiction fun hn => ?_) hx)
+        exact absurd ((hm z).mpr ⟨⟨u, hu, hz⟩, hn⟩) (by simp)
+      | cons w ys =>
+        rcases hw with rfl | ⟨z, hz, hw⟩
+        · exact .inl hx
+        · refine .inr ⟨rfl, z, List.mem_append.mpr ?_, hw⟩
+          by_cases hzx : z ∈ xs
+          · exact .inr hzx
+          · exact .inl (List.mem_eraseDups.mpr ((hm z).mpr ⟨⟨x, hx, hz⟩, hzx⟩))
+
+/-- `eqReach`, by `eqReachRounds`. -/
+def eqReachFast (K : List (SmtTerm × Bool)) (x y : SmtTerm) : Bool := eqReachRounds K y K.length [x]
+
+@[csimp] theorem eqReach_eq_fast : @eqReach = @eqReachFast := by
+  funext K x y
+  rw [Bool.eq_iff_iff, eqReachFast, eqReachRounds_iff]
+  exact ⟨fun h => ⟨x, by simp, eqWalk_of_reach h⟩, fun ⟨_, hx, h⟩ =>
+    reach_of_eqWalk (List.mem_singleton.mp hx ▸ h) (by simp)⟩
+
 theorem eqNeighbors_mem {K : List (SmtTerm × Bool)} {x y : SmtTerm}
     (h : y ∈ eqNeighbors K x) :
     __smtx_typeof x ≠ .None ∧ __smtx_typeof x ≠ .RegLan ∧
