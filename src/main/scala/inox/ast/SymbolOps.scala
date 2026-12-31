@@ -51,10 +51,18 @@ object SymbolOps {
   private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
 
   private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
+  private val identifierSet = scala.collection.mutable.HashSet[Identifier]()
   def getId(index: Int): Identifier = synchronized {
-    for (i <- identifiers.size to index) identifiers += FreshIdentifier("x", true)
+    for (i <- identifiers.size to index) {
+      val id = FreshIdentifier("x", true)
+      identifiers += id
+      identifierSet += id
+    }
     identifiers(index)
   }
+
+  /** Whether `id` is one of the identifiers of [[getId]]. */
+  def isNormalized(id: Identifier): Boolean = synchronized { identifierSet(id) }
 }
 
 /** Provides functions to manipulate [[Expressions.Expr]] in cases where
