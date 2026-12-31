@@ -1391,6 +1391,9 @@ where the input does (`lowers_stuck`) -/
   then has the value of the expression where this has one, but may have one where it has none, so that
   no quantifiers are lowered, whose instances that fail don't count -/
   loose : Bool := false
+  /-- the constructors that the lowered input may construct: those whose constructions the values of
+  the kinds needn't hold (`Source.good`), as those of constructors with refined fields, aren't -/
+  builds : Id → Bool := fun _ => true
 
 /-- Whether the operands that the lowering drops or inlines must have values: under partial functions,
 unless the signature lets them fail (`LSig.loose`). -/
@@ -4013,14 +4016,15 @@ theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ
 
 /-- The constructions of `c` with the type arguments `tps` are lowered to those of `c'`: at all type
 arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. The
-constructions of quotients are lowered to calls of functions (`LSig.absf`) instead. -/
+constructions of quotients are lowered to calls of functions (`LSig.absf`) instead, and the lowered input
+only constructs the constructors of `LSig.builds`. -/
 def LSig.CtorAt (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Prop :=
   S.quots c = false ∧ (S.ctors1 c = some c' ∨ (boundTys S.tenv tps = true ∧
-    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c'))
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c')) ∧ S.builds c = true
 
 /-- The constructor of `LSig.CtorAt`. -/
 def LSig.ctorAt (S : LSig) (c : Id) (tps : List Ty) : Option Id :=
-  if S.quots c then none else match S.ctors1 c with
+  if S.quots c || !S.builds c then none else match S.ctors1 c with
   | some c' => some c'
   | none => if boundTys S.tenv tps then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
     else none
@@ -4031,7 +4035,8 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
   split at h
   · cases h
   next hq =>
-  refine ⟨by simpa using hq, ?_⟩
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hq
+  refine ⟨by simpa using hq.1, ?_, hq.2⟩
   split at h
   · next hc => cases h; exact .inl hc
   · split at h
@@ -4041,11 +4046,12 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
 /-- `LSig.CtorAt`, as a check. -/
 def LSig.ctorAtB (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Bool :=
   !S.quots c && (S.ctors1 c == some c' || (boundTys S.tenv tps &&
-    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c'))
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c')) && S.builds c
 
 theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps c' = true) :
     S.CtorAt c tps c' := by
-  simpa [LSig.ctorAtB, LSig.CtorAt] using h
+  simp only [LSig.ctorAtB, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 /-- The function of `LSig.absf` that the constructions of a quotient with the type arguments `tps` are
 lowered to calls of, where `S.tenv` gives their type parameters types (`boundTys`). -/

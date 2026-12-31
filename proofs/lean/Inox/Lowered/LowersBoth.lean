@@ -862,7 +862,8 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   holds : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true
   keeps : KeepsEq O Ps P S.kinds Cd S.cmap C CT S.eqSorts S.clSorts
   good : ∀ {A : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {w : Value}
-    {s : Id} {ks : List LK}, (S.quots c = true → ∃ tps' x, S.absf c tps' = some x) →
+    {s : Id} {ks : List LK}, (S.builds c = true ∨ ∃ tps' x, S.absf c tps' = some x) →
+      (S.quots c = true → ∃ tps' x, S.absf c tps' = some x) →
       A.Le (asmC Gs O Ps) → fconstructA A Gs O Ps fuel env c tps vs = .Ok w →
       S.kinds c (erase_all (O.resolve_all (env_types env) tps)) = some (s, ks) →
         Has S.kinds Cd (.tuple ks) (.TupleV vs) → Cd.data w
@@ -907,7 +908,7 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   holds := hh
   keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq
     (LSig.keysInfIn_cmap hC.wrapInf) hr hcl hcoll
-  good _ _ _ _ _ := hcd _
+  good _ _ _ _ _ _ := hcd _
   pre _ _ _ _ := hcd _
   call h := absurd h (by rw [hsep]; simp)
   own _ _ _ _ := by rw [hr]
@@ -1023,7 +1024,7 @@ theorem ctorAt_val {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig} (hC :
     {Θ : List (Id × Ty)} {env : Env} (hTy : TyOk O Θ env) {c c' : Id} {tps : List Ty}
     (h : (S.at Θ).CtorAt c tps c') :
     S.ctors c (erase_all (O.resolve_all (env_types env) tps)) = some c' := by
-  rcases h.2 with h | ⟨hcl, h⟩
+  rcases h.2.1 with h | ⟨hcl, h⟩
   · exact hC.ctor1 c c' h _
   · rw [resolve_all_tyAt hO hTy hcl]; exact h
 
@@ -5623,6 +5624,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hown := hSrc.own c hc.1
+    have hbd : S.builds c = true := hc.2.2
     replace hc := ctorAt_val hO hC hTy hc
     obtain ⟨_, fs, fs', hS, hP, _⟩ := hC.ctor c _ c' hc
     simp only [fevalA] at hv
@@ -5647,6 +5649,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hq0 : S.quots c = false := hc.1
     have hown := hSrc.own c hc.1
+    have hbd : S.builds c = true := hc.2.2
     replace hc := ctorAt_val hO hC hTy hc
     obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
@@ -5695,7 +5698,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
             rcases hk0 with ⟨rfl, -⟩ | ⟨s1, rfl, hs1, hcl⟩
             · exact .any _
             · have hs1' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy hcl)).trans hs1
-              exact .data hs1' hks (hSrc.good (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
+              exact .data hs1' hks (hSrc.good (.inl hbd) (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
           refine ⟨hk, .ADTV c' (erase_all (O.resolve_all tys' tps')) vs',
             (by
               rcases hk0 with ⟨rfl, hp⟩ | ⟨s1, rfl, hs1, hcl⟩
@@ -5728,6 +5731,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hc0 := hc
+    have hbd : S.builds c = true := hc.2.2
     replace hc := ctorAt_val hO hC hTy hc
     obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
     obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ := hC.invFn c f hf0
@@ -5783,6 +5787,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hc0 := hc
     have hq0 : S.quots c = false := hc.1
+    have hbd : S.builds c = true := hc.2.2
     replace hc := ctorAt_val hO hC hTy hc
     obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
     obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ := hC.invFn c f hf0
@@ -5800,7 +5805,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         rcases hk0 with ⟨rfl, -⟩ | ⟨s1, rfl, hs1, hcl⟩
         · exact .any _
         · have hs1' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy hcl)).trans hs1
-          exact .data hs1' hks (hSrc.good (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
+          exact .data hs1' hks (hSrc.good (.inl hbd) (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
       cases env' with
       | Env tys' l' =>
       obtain ⟨hk, hvk⟩ := invCallB_val (tys' := tys') (tps' := tps') hO hC hSrc hTy hc0 hk0 hks hvks
@@ -5905,6 +5910,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hq0 : S.quots c = false := hc.1
     have hown := hSrc.own c hc.1
+    have hbd : S.builds c = true := hc.2.2
     replace hc := ctorAt_val hO hC hTy hc
     obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
@@ -5943,7 +5949,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
             rcases hk0 with ⟨rfl, -⟩ | ⟨s1, rfl, hs1, hcl⟩
             · exact .any _
             · have hs1' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy hcl)).trans hs1
-              exact .data hs1' hks (hSrc.good (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
+              exact .data hs1' hks (hSrc.good (.inl hbd) (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hw hs1' hks)
           refine ⟨hk, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
             (by
               rcases hk0 with ⟨rfl, hp⟩ | ⟨s1, rfl, hs1, hcl⟩
@@ -6064,6 +6070,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hq0 : S.quots c = false := hc.1
     have hown := hSrc.own c hc.1
+    have hbd : S.builds c = true := hc.2.2
     replace hc := ctorAt_val hO hC hTy hc
     obtain ⟨_, fs, fs', hS, hP, _⟩ := hC.ctor c _ c' hc
     simp only [fevalA] at hv
@@ -6074,7 +6081,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hk' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy hcl)).trans hk
-      refine ⟨.data hk' hks (hSrc.good (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hv hk' hks),
+      refine ⟨.data hk' hks (hSrc.good (.inl hbd) (fun h => absurd (hq0.symm.trans h) (by simp)) hAle hv hk' hks),
         .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
         vk_data.mpr (.mk hc (by rw [resolve_all_tyAt hO hTy hcl]; exact hk) (vks_rels.mp (by rw [hown]; exact hvks))), (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, eval_tuple_inv (e1 f (by omega))]
@@ -6133,7 +6140,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         obtain ⟨_, _, _, -, hP, -⟩ := hC.ctor c _ c' hc
         have hT' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy htp)).trans hT
         have hks := Has.tupleCons hkx .tupleNil
-        have hgd := hSrc.good (fun _ => ⟨_, _, hq⟩) hAle hv hT' hks
+        have hgd := hSrc.good (.inr ⟨_, _, hq⟩) (fun _ => ⟨_, _, hq⟩) hAle hv hT' hks
         rw [resolve_all_tyAt hO hTy htp] at hgd ⊢
         obtain ⟨w', hw, rw'⟩ := hab x x' hkx hgd rx
         refine ⟨.data hT hks hgd, w', rw', max Bf (max Ne1 1),

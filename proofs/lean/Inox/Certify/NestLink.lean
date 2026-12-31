@@ -37,11 +37,11 @@ open Inox.Quotient (HasE ctorSort)
 def classInst (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List Id) (q : ClassSig) (s : Id) : Bool :=
   Q.abs.any fun e => decide (classAt R r L Q es W e = some q) && (L.ctorKinds R e.1 e.2.1).any (·.1 == s)
 
-/-- The constructors of the instance `s` are of no quotient, with fields of kinds of `W` and `U`, and those of its datatype in the query are ones that they are lowered to. -/
+/-- The constructors of the instance `s` are of no quotient, declare fields without refinements, with fields of kinds of `W` and `U`, and those of its datatype in the query are ones that they are lowered to. -/
 def nestInstB (R : InputRead) (r : TermSteps) (L : Link) (W U : List Id) (s : Id) : Bool :=
   let tab := quotTab R L
   tab.all (fun (c, _, s', ks) => s' != s || (sort_equality R.program c).isNone &&
-      ks.all (nestKind W.contains U.contains)) &&
+      ks.all (nestKind W.contains U.contains) && Joined.ctorSimple R.program c) &&
     (dataOf r).all fun d => d.name != quotData (dataOf r) L s || d.ctors.all fun k =>
       tab.any fun (c, θ, s', _) => s' == s && tysEqB θ (L.instTargs R s) && L.ctorAt R c θ == some k.1
 
@@ -223,7 +223,7 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
       have hks := quotTab_kinds hm
       have n1 := List.all_eq_true.mp n1 _ hm
       simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Option.isNone_iff_eq_none] at n1
-      obtain ⟨hnq, hnk⟩ := n1
+      obtain ⟨⟨hnq, hnk⟩, hsc⟩ := n1
       have hks' : (L.sig R).cmap.kinds c0 (L.instTargs R s0) = some (s0, ks) := hks
       have hso := H.hyps.kinds.sort hks'
       have hg := H.typedTys.tags hks hes
@@ -255,7 +255,7 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         cases e
         exact ⟨_, _, _, hso, flat_adt t1 hTW hO hso h6.1 h6.2.1 (H.typedTys.fields hks hes) b0 b1
           (.inr (headInv_holds hO (headInv_of_bad hm h4 (classAt_bad he ▸ hcV))
-            (Inox.Quotient.erase_simpleA _ h6.2.1) _))⟩
+            (Inox.Quotient.erase_simpleA _ h6.2.1) _)) hsc⟩
   intro x' hx hown hfn
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have hs := H.typedKinds.quot h3 h1'
@@ -289,10 +289,11 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   obtain ⟨b0, b1⟩ := hE (ks := [k]) (vs := [x]) (H.typedKinds.eqOk _ _ _ _ h1' hs).1 (by simpa using hg)
     (.tupleCons a1 .tupleNil)
   have h6' := t6 _ (hTab _ _ _ _ h1)
-  simp only [hs, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6'
+  simp only [hs, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', h3, Option.isNone_some,
+    Bool.and_eq_true] at h6'
   rintro c1 tps1 vs1 s1 ks1 e hc1 -
   cases e
   exact ⟨_, _, _, H.hyps.kinds.sort h1', flat_adt t1 hTW hO (H.hyps.kinds.sort h1') h6'.1 h6'.2.1
-    (H.tys.fields h1 h7) b0 b1 (.inl (by simpa [h3] using h6'.2.2))⟩
+    (H.tys.fields h1 h7) b0 b1 (.inl h6'.2.2.1) h6'.2.2.2⟩
 
 end Inox.Certify
