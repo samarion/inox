@@ -4432,11 +4432,6 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
     | some A => (freeSigs r).all fun s => s.name != g || tysEqB (s.params.map Prod.snd) [A]
     | none => true)
 
-/-- The kinds of maps whose keys are of a kind of tables (`LK.isTab`): those of `tabK`. -/
-def tabElemK (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
-  | .MapType A B => if (ekOf τ ds A).any LK.isTab then tabK τ ds A B else none
-  | _ => none
-
 /-- `A` is the sort of a map over keys of a kind of tables (`tabElemK`), whose datatypes reach no refined
 field (`plainFields`) and whose keys and values are first-order (`mapsPlain`): the program of the query
 types all its values. -/

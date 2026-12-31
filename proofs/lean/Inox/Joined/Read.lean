@@ -192,6 +192,11 @@ def tabK (τ : List (Id × Id)) (ds : Insts) (A B : Ty) : Option LK :=
   | some k, some w, true => some (.mmap (some (erase A)) (some (erase B)) k w)
   | _, _, _ => none
 
+/-- The kinds of maps whose keys are of a kind of tables (`LK.isTab`): those of `tabK`. -/
+def tabElemK (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
+  | .MapType A B => if (ekOf τ ds A).any LK.isTab then tabK τ ds A B else none
+  | _ => none
+
 /-- The kind of a variable of a type of sets or maps of elements of `ekOf`, of a map of `tabK`, or
 of a datatype whose fields are of such types. -/
 def smKind (τ : List (Id × Id)) (ds : Insts) (T : Ty) : Option LK :=

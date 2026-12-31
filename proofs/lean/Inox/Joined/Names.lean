@@ -3565,12 +3565,14 @@ end
 
 /-- The type of the parameter of the typing symbol of the type `T`, where the symbol says that the
 lowerings that it holds of are of this type (`Mng.ty`): for the types that `sy` gives one, those of
-`collKeys`, and those of elements, so that the symbol can guard quantifiers (`guardUp_ek`). -/
+`collKeys`, those of elements, and maps over keys of a kind of tables (`tabElemK`), so that the
+symbol can guard quantifiers (`guardUp_ek`, `guardUp_tab`). -/
 def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
   match (L.sy.find? fun (U, _) => tyBeq U T) with
   | some (_, A) => some A
   | none =>
-    if collKeys R.sorts (tcvSortsC false R.ctors R.sorts) T || (ekOf L.τ (L.ds R) T).isSome then
+    if collKeys R.sorts (tcvSortsC false R.ctors R.sorts) T || (ekOf L.τ (L.ds R) T).isSome ||
+        (tabElemK L.τ (L.ds R) T).isSome then
       some (lowTy L.τs L.μ T)
     else none
 
