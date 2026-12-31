@@ -132,6 +132,24 @@ def semFieldTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (As : List T
     | none => none
   | _ => none
 
+/-- The sort of the constructor `c`, without an invariant, and the types of its fields at the type arguments `As`, where
+these and the types of the fields read no variable. -/
+def semCtorTys (cs : List Constructor) (ss : List ADTSort) (c : Id) (As : List Ty) : Option (Id × List Ty) :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ s fs) => match lookup_sort ss s with
+    | .Ok (.Sort _ tps none _) =>
+      if Inox.Local.tysGround As && As.all (closedIn 1000 []) && (param_types fs).all (closedIn 1000 []) then
+        some (s, (param_types fs).map (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tps As []))))
+      else none
+    | _ => none
+  | _ => none
+
+/-- The types `S` for the semantics where `y` is bound to a value, of the type `o` for the semantics if there is one. -/
+def letS (y : Id) (o : Option Ty) (S : List (Id × Ty)) : List (Id × Ty) :=
+  match o with
+  | some U => (y, U) :: S.filter (·.1 != y)
+  | none => S.filter (·.1 != y)
+
 mutual
 /-- The expression has a value, as found within `n` of its nested expressions and calls, where the
 variables of `S` have values of their types for the semantics. -/
@@ -150,7 +168,7 @@ def valuedS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | .FractionLiteral _ d => d != 0
     | .Variable x => (ibVarTy Γ x).isSome
     | .Let y v b => V v && match ty v with
-      | some T => valuedS fs cs ss GT n σ (S.filter (·.1 != y)) (F.keep (· != y)) ((y, T) :: Γ) b
+      | some T => valuedS fs cs ss GT n σ (letS y (hasTyE fs cs ss GT n σ S F Γ v) S) (F.keep (· != y)) ((y, T) :: Γ) b
       | none => false
     | .IfExpr c t f => isTy .BooleanType (ty c) && V c &&
       valuedS fs cs ss GT n σ S (F.assume true c) Γ t && valuedS fs cs ss GT n σ S (F.assume false c) Γ f
@@ -227,8 +245,8 @@ def valuedS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
 /-- A type that the semantics gives the value of the expression, as found within `n` of its nested
 expressions, where the variables of `S` have values of their types: the variables of `S`, the
 applications of expressions of types of functions to arguments of the types of their parameters,
-curried ones too, lets and conditionals of such, the fields of datatypes, the components of tuples
-and the values of maps that have such types, and the expressions of `valuedS` of types of `shTy`. None
+curried ones too, lets and conditionals of such, datatypes and tuples of such, the fields of datatypes, the components of tuples
+and the values of maps that have such types, the lambdas that `F` types, and the expressions of `valuedS` of types of `shTy`. None
 where `S` is empty. -/
 def hasTyE (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) :
@@ -267,10 +285,18 @@ def hasTyE (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
         | some T => some T
         | none => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
       | _ => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
+    | .Tuple es => match es.mapM (hasTyE fs cs ss GT n σ S F Γ) with
+      | some As => some (.TupleType As)
+      | none => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
+    | .ADT c tps es => match semCtorTys cs ss c tps, es.mapM (hasTyE fs cs ss GT n σ S F Γ) with
+      | some (s, Ts), some As =>
+        if ebeqs As Ts then some (.ADTType s tps) else shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
+      | _, _ => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
     | .MapApply a _ => match hasTyE fs cs ss GT n σ S F Γ a with
       | some (.MapType _ T) =>
         if valuedS fs cs ss GT n σ S F Γ e then some T else shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
       | _ => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
+    | .Lambda _ _ => F.lams S e
     | _ => shOf cs ss GT σ Γ e (valuedS fs cs ss GT n σ S F Γ e)
 end
 
@@ -579,13 +605,6 @@ macro "kid_mem" : tactic => `(tactic| first
   | (simp only [valKids]; exact fun _ h => .tail _ h)
   | (simp only [valKids, List.mem_flatMap]; exact fun a h => ⟨_, h, by simp⟩))
 
-/-- The variables of `S` have values in the environment of the types that `S` gives them for the
-semantics, of a sound oracle that admits every closure, in a program of total functions where `S`
-is not empty. -/
-def TysV (O : Oracle) (P : Program) (S : List (Id × Ty)) (vs : List Binding) : Prop :=
-  (S ≠ [] → O.Sound ∧ O.TypingWF P ∧ TotalFns P) ∧
-    ∀ x T, S.lookup x = some T → ∃ v, lookup_var vs x = .Ok v ∧ O.has_type P (.Env [] []) v T = true
-
 theorem tysV_nil {vs : List Binding} : TysV O P [] vs :=
   ⟨fun h => absurd rfl h, fun _ _ h => by simp at h⟩
 
@@ -747,6 +766,56 @@ theorem semFieldTy_sound (hO : O.Sound) (hTW : O.TypingWF P) {s f : Id} {As : Li
     · cases h
   · cases h
 
+/-- Values of the types of the fields `fs` at the type arguments are of these types where the type parameters are bound
+to the arguments. -/
+theorem paramsTyped_dsubst (hTW : O.Answered) {σ : Id → Option Ty} {tenv : List TypeBinding}
+    (hE : Inox.TypeSubst.ERc σ tenv) : ∀ (fs : List Param) (w : List Binding) {xs : List Value},
+      (param_types fs).all (closedIn 1000 []) = true →
+      List.Forall₂ (fun x B => O.has_type P (.Env [] []) x B = true) xs
+        ((param_types fs).map (Inox.TypeSubst.dsubst σ)) →
+      Inox.Lowered.ParamsTyped O P (.Env tenv w) xs fs
+  | [], _, _, _, h => by
+    simp only [param_types, List.map_nil] at h
+    cases h
+    simp [Inox.Lowered.ParamsTyped]
+  | .Param x T :: fs, w, _, hc, h => by
+    simp only [param_types, List.map_cons] at h
+    simp only [param_types, List.all_cons, Bool.and_eq_true] at hc
+    cases h with
+    | cons h1 h2 =>
+      refine ⟨?_, paramsTyped_dsubst hTW hE fs (.Binding x _ :: w) hc.2 h2⟩
+      rw [← h1]
+      exact Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] _ T (pair_closedIn hc.1)
+
+/-- The value of a constructor at values of the types of `semCtorTys` is of its sort. -/
+theorem semCtorTys_sound (hO : O.Sound) (hTW : O.TypingWF P) {c s : Id} {As Ts : List Ty}
+    (h : semCtorTys (pCs P) (pSs P) c As = some (s, Ts)) {xs : List Value}
+    (hx : List.Forall₂ (fun x B => O.has_type P (.Env [] []) x B = true) xs Ts) (fuel : Int) (tys : List TypeBinding)
+    (vs : List Binding) : ∃ v, construct O P true fuel (.Env tys vs) c As xs = .Ok v ∧
+      O.has_type P (.Env [] []) v (.ADTType s As) = true := by
+  obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
+  simp only [pCs, pSs, semCtorTys] at h
+  split at h
+  · next k s' fs hk =>
+    split at h
+    · next s0 tps e hs =>
+      split at h
+      · next hb =>
+        cases h
+        simp only [Bool.and_eq_true] at hb
+        obtain ⟨⟨h1, h2⟩, h3⟩ := hb
+        refine ⟨.ADTV c (erase_all As) xs, ?_, ?_⟩
+        · simp only [construct, hk, hs, Inox.Local.resolve_all_ground hO _ h1]
+        · refine (Inox.Lowered.has_type_adt hO hTW.toAnswered).mpr
+            ⟨c, erase_all As, xs, k, fs, s0, tps, none, e, rfl, hk, hs, ?_, ?_, by simp⟩
+          · rw [Inox.Local.resolve_all_ground hO _ h1]
+          · exact paramsTyped_dsubst hTW.toAnswered
+              (Inox.TypeSubst.erc_bind_types Inox.TypeSubst.erc_nil tps As fun U hU => pair_closedIn (List.all_eq_true.mp h2 U hU))
+              fs [] h3 hx
+      · cases h
+    · cases h
+  · cases h
+
 /-- `tcva_eval_at`, with instances of `GTSub`. -/
 theorem tcva_eval_sub [EvalAdmits A P] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P) (n : Int)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ Γ0 : List (Id × Ty)} {e : Expr}
@@ -893,9 +962,21 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         (knownV_keep hF fun x hx => by
               have hxy : x ≠ y := by simpa using hx
               simp [lookup_var, hxy])
-        (tysV_filter (q := fun x => x != y) hS fun x hx => by
-          have hxy : x ≠ y := by simpa using hx
-          simp [lookup_var, hxy])
+        (by
+          unfold letS
+          split
+          · next U hU =>
+            obtain ⟨w', m', hm', hw'⟩ := hasTyE_sound hO hGT n hag hTI S F Γ v vs hU
+              (fun Δ ps b hm => hL Δ ps b (.letA hm)) hRt hV (fun x hx => hB x (by simp [occurs_free, hx])) hF hS
+            have h1 := eval_up hO (le_max_left m m') hm
+            rw [eval_up hO (le_max_right m m') hm'] at h1
+            cases h1
+            refine tysV_cons hS (fun h0 => ?_) hw'
+            subst h0
+            cases n <;> simp [hasTyE] at hU
+          · exact tysV_filter (q := fun x => x != y) hS fun x hx => by
+              have hxy : x ≠ y := by simpa using hx
+              simp [lookup_var, hxy])
       refine ⟨r, max m k, ?_⟩
       rw [eval, eval_up hO (le_max_left m k) hm]
       exact eval_up hO (le_max_right m k) hk
@@ -1831,6 +1912,37 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
           exact ⟨v, m, hm, (has_type_sh hSo hTW hTW _ Tc v [] (Nat.lt_succ_self _) hc.1).mpr
             (tcv_valTy (hv Tc hTc))⟩
         · simp [hc] at h
+    have hargs : ∀ (l : List Expr) (Bs : List Ty), (∀ a ∈ l, a ∈ valKids e) →
+        (∀ a ∈ l, ∀ x, occurs_free x a = true → occurs_free x e = true) →
+        l.mapM (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) = some Bs →
+        ∃ xs m, eval_list O P true m (.Env tys vs) l = .Ok xs ∧
+          List.Forall₂ (fun x B => O.has_type P (.Env [] []) x B = true) xs Bs := by
+      intro l
+      induction l with
+      | nil =>
+        intro Bs _ _ h
+        simp only [List.mapM_nil] at h
+        cases h
+        exact ⟨[], 0, by simp [eval_list], .nil⟩
+      | cons a l ih =>
+        intro Bs hm hf h
+        rw [List.mapM_cons] at h
+        cases ha : hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ a with
+        | none => simp [ha] at h
+        | some B =>
+        cases hl : l.mapM (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) with
+        | none => simp [ha, hl] at h
+        | some Bs' =>
+        simp [ha, hl] at h
+        subst h
+        have hae := hm a (.head _)
+        obtain ⟨v, m, hv, htv⟩ := hasTyE_sound hO hGT n hag hTI S F Γ a vs ha
+          (fun Δ ps b hm' => hL Δ ps b (.kid hae hm')) hRt hV
+          (fun x hx => hB x (hf a (.head _) x hx)) hF hS
+        obtain ⟨xs, k, hk, hxs⟩ := ih Bs' (fun b hb => hm b (.tail _ hb)) (fun b hb => hf b (.tail _ hb)) hl
+        refine ⟨v :: xs, max m k, ?_, .cons htv hxs⟩
+        rw [eval_list, eval_up hO (le_max_left m k) hv]
+        simp only [(up_list hO (le_max_right m k) l) hk]
     cases e <;> simp only [hasTyE, hne, Bool.false_eq_true, ↓reduceIte] at h
     case Variable x =>
       cases hU : S.lookup x with
@@ -1853,37 +1965,8 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
           obtain ⟨w, k, hw, htw⟩ := hasTyE_sound hO hGT n hag hTI S F Γ f vs hf
             (fun Δ ps b hm => hL Δ ps b (.kid (by simp [valKids]) hm)) hRt hV
             (fun x hx => hB x (by simp [occurs_free, hx])) hF hS
-          have hargs : ∀ (l : List Expr) (Bs : List Ty), (∀ a ∈ l, a ∈ es) →
-              l.mapM (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) = some Bs →
-              ∃ xs m, eval_list O P true m (.Env tys vs) l = .Ok xs ∧
-                List.Forall₂ (fun x B => O.has_type P (.Env [] []) x B = true) xs Bs := by
-            intro l
-            induction l with
-            | nil =>
-              intro Bs _ h
-              simp only [List.mapM_nil] at h
-              cases h
-              exact ⟨[], 0, by simp [eval_list], .nil⟩
-            | cons a l ih =>
-              intro Bs hm h
-              rw [List.mapM_cons] at h
-              cases ha : hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ a with
-              | none => simp [ha] at h
-              | some B =>
-              cases hl : l.mapM (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) with
-              | none => simp [ha, hl] at h
-              | some Bs' =>
-              simp [ha, hl] at h
-              subst h
-              have hae := hm a (.head _)
-              obtain ⟨v, m, hv, htv⟩ := hasTyE_sound hO hGT n hag hTI S F Γ a vs ha
-                (fun Δ ps b hm' => hL Δ ps b (.kid (by simp [valKids, hae]) hm')) hRt hV
-                (fun x hx => hB x (by simp [occurs_free, occurs_free_exprs_of_mem hx hae])) hF hS
-              obtain ⟨xs, k, hk, hxs⟩ := ih Bs' (fun b hb => hm b (.tail _ hb)) hl
-              refine ⟨v :: xs, max m k, ?_, .cons htv hxs⟩
-              rw [eval_list, eval_up hO (le_max_left m k) hv]
-              simp only [(up_list hO (le_max_right m k) l) hk]
-          obtain ⟨xs, m, hm, hxs⟩ := hargs es As (fun _ h => h) hes
+          obtain ⟨xs, m, hm, hxs⟩ := hargs es As (fun a ha => by simp [valKids, ha]) (fun a ha x hx => by
+              simp [occurs_free, occurs_free_exprs_of_mem hx ha]) hes
           have hav : O.have_types P (.Env [] []) xs As = true :=
             (Inox.Lowered.have_types_iff hSo hTW.toAnswered).mpr hxs
           obtain ⟨ps, body, cenv, rfl, -, hfh, hfr, -⟩ :=
@@ -1987,6 +2070,28 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
             exact ⟨r, m, by rw [eval]; simp only [hm, hr], ht⟩
           · exact hsh h
       · exact hsh h
+    case Tuple es =>
+      split at h
+      · next As hes =>
+        cases h
+        obtain ⟨xs, m, hm, hxs⟩ := hargs es As (fun a ha => by simp [valKids, ha]) (fun a ha x hx => by
+          simp [occurs_free, occurs_free_exprs_of_mem hx ha]) hes
+        exact ⟨.TupleV xs, m, by rw [eval]; simp only [hm],
+          (Inox.Lowered.has_type_tuple hSo hTW.toAnswered).mpr ⟨xs, rfl, hxs⟩⟩
+      · exact hsh h
+    case ADT c tps es =>
+      split at h
+      · next s Ts As hc hes =>
+        split at h
+        · next he =>
+          cases h
+          obtain rfl := ebeqs_sound he
+          obtain ⟨xs, m, hm, hxs⟩ := hargs es As (fun a ha => by simp [valKids, ha]) (fun a ha x hx => by
+            simp [occurs_free, occurs_free_exprs_of_mem hx ha]) hes
+          obtain ⟨v, hv, ht⟩ := semCtorTys_sound hSo hTW hc hxs m tys vs
+          exact ⟨v, m, by rw [eval]; simp only [hm, hv], ht⟩
+        · exact hsh h
+      · exact hsh h
     case MapApply a b =>
       split at h
       · next K T' ha =>
@@ -2019,6 +2124,7 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
           · exact (hxs _ _ hx).2
         · exact hsh h
       · exact hsh h
+    case Lambda ps b => exact hF.lams S _ _ vs _ h hne' hS (.inl rfl)
     all_goals exact hsh h
   termination_by n => n
 end

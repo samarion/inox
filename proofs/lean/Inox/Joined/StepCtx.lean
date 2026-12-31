@@ -782,7 +782,7 @@ theorem valuedWith_ok {A : Asm} {qa : Question → Bool} (hm : AnsAsm O P A qa) 
   rw [valuedWith, show progFuns P = pFs P by cases P; rfl] at h
   have hK : KnownV (.none O) (O.withAnswers qa) P tys
       { vals := if keep then [] else strictSubs 1000 t } vs := by
-    refine ⟨fun _ _ _ hf => by simp at hf, fun a ha => ?_, fun _ h => by simp at h⟩
+    refine ⟨fun _ _ _ hf => by simp at hf, fun a ha => ?_, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h⟩
     rcases ht with rfl | ⟨m, v, hv⟩
     · simp at ha
     · cases keep
@@ -1605,12 +1605,14 @@ def stepXC2 (cs : List Constructor) (ss : List ADTSort)
   ((stepXC1 cs ss gt ev fns fe tot Γ Fs e s0).or
     ((ownStep e s0).bind (stepXC1 cs ss gt ev fns fe tot Γ Fs e))).or (stepAlpha e s0)
 
-/-- `stepXC2`, or the steps that put the value of a let in the places of its variable (`letStep`). -/
+/-- `stepXC2`, or the steps that put the value of a let in the places of its variable (`letStep`), or
+the arguments of a call in the places of the parameters (`callStep`). -/
 def stepXC (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   (stepXC2 cs ss gt ev fns fe tot Γ Fs e s0).or
-    (letStep (stepXC2 cs ss gt ev fns fe tot Γ Fs) e s0)
+    ((letStep (stepXC2 cs ss gt ev fns fe tot Γ Fs) e s0).or
+      (callStep fns (stepXC2 cs ss gt ev fns fe tot Γ Fs) e s0))
 
 /-- `e` after the steps, if each of them holds (`stepXC`). -/
 def stepsApplyXC (cs : List Constructor) (ss : List ADTSort)
@@ -1669,7 +1671,9 @@ theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
   have h2 := stepXC2_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact h2 e s0 e1 h
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact letStep_rel (fun _ => refinesH_of refinesT_refl) (fun h h' => refinesH_trans hO h h') h2 h
+  · exact callStep_rel (fun _ => refinesH_of refinesT_refl) (fun h h' => refinesH_trans hO h h') h2 h
 
 theorem stepsApplyXC_refines : ∀ (steps : List Step) (e e' : Expr),
     stepsApplyXC cs ss gt ev fns fe tot Γ Fs steps e = some e' → RefinesH O P (CtxH O P Γ) Fs e e'

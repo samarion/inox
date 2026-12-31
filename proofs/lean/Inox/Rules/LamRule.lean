@@ -871,7 +871,7 @@ theorem lamSat {t : Term} {assums : List Term}
 their bodies, the facts of `Unfold` about them and the assumptions of the bodies hold, at the calls
 that `J` or the bodies of the lambdas give values to. -/
 def lamUnfoldRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (Good : SmtModel → Prop)
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (vals : ∀ M, Intended G O P D S Γ env r M → Good M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (runs : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
@@ -885,7 +885,7 @@ def lamUnfoldRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) 
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
     have hR := runs C M hI hG hctx.wf
-    have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) hR
+    have hJ := inv_lamCalls C hctx (vals M hI hG (lamSat hsub hsat)) hR
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     simp only [Bool.or_eq_true, List.any_eq_true] at hat
     rcases hat with hat | ⟨q, hq, hat⟩
@@ -902,7 +902,7 @@ def lamUnfoldRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) 
 /-- **What the lambdas `qs` make unreachable**: in the models where the applications of the codes run
 the bodies, a guard under which evaluation goes through an assumption that is false doesn't hold. -/
 def lamUnreachRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (Good : SmtModel → Prop)
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (vals : ∀ M, Intended G O P D S Γ env r M → Good M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (runs : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
@@ -917,7 +917,7 @@ def lamUnreachRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm))
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
     have hR := runs C M hI hG hctx.wf
-    have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) hR
+    have hJ := inv_lamCalls C hctx (vals M hI hG (lamSat hsub hsat)) hR
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     have hK := kSound_under_prem C.hty hctx hp
     exfalso
@@ -942,7 +942,7 @@ def lamUnreachRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm))
 /-- **The failures of the applications of the lambdas `qf`**, in the models where these fail
 exactly where the bodies do, and where the applications of the lambdas `qs` run their bodies. -/
 def lamFailRule [G.Reads] (qs qf : List LamCode) (J : List (SmtTerm × SmtTerm)) (Good : SmtModel → Prop)
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (vals : ∀ M, Intended G O P D S Γ env r M → Good M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (fails : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
@@ -961,7 +961,7 @@ def lamFailRule [G.Reads] (qs qf : List LamCode) (J : List (SmtTerm × SmtTerm))
     · next lhs rhs he =>
       obtain ⟨q, hq, hat⟩ := List.any_eq_true.mp hat
       rw [asEq_eq he]
-      exact lamFailAt_sound C h.1 hctx (inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) hR) (hF q hq) hp hat
+      exact lamFailAt_sound C h.1 hctx (inv_lamCalls C hctx (vals M hI hG (lamSat hsub hsat)) hR) (hF q hq) hp hat
     · cases hat
 
 /-- The equation that `φ` guards with the definitions of the constants of the steps in its sides, such
@@ -998,7 +998,7 @@ def callFactsB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : 
 /-- **The unfolding of the functions that the bodies of the lambdas `qs` call**: in the models where
 the applications of the codes run the bodies, evaluation goes through these calls. -/
 def lamCallRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (Good : SmtModel → Prop)
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (vals : ∀ M, Intended G O P D S Γ env r M → Good M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (runs : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
@@ -1010,7 +1010,7 @@ def lamCallRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (G
   sound := by
     intro C t h assums hsub M ⟨hI, hG⟩ hsat
     have hctx := lamCtx C hsub hI hsat
-    have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) (runs C M hI hG hctx.wf)
+    have hJ := inv_lamCalls C hctx (vals M hI hG (lamSat hsub hsat)) (runs C M hI hG hctx.wf)
     have hTW := C.hTW
     simp only [callFactsB, Bool.or_eq_true] at h
     rcases h with ((h | h) | h) | h
@@ -1127,7 +1127,7 @@ functions that the bodies call unfold too, and nothing holds where evaluation wo
 assumption that is false. -/
 def lamRule [G.Reads] (qs qf : List LamCode) (E : LamCode → LamCode → Bool) (J : List (SmtTerm × SmtTerm))
     (Good : SmtModel → Prop)
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    (vals : ∀ M, Intended G O P D S Γ env r M → Good M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (meaning : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
@@ -1176,17 +1176,17 @@ theorem holds_lamFailClauses [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {T :
 /-- **The facts about lambdas hold in the intended models** where their codes have their meaning, and
 where the guards of `J` imply that its calls have values. -/
 theorem holds_lamFactsB [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
-    {J : List (SmtTerm × SmtTerm)}
-    (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    {J : List (SmtTerm × SmtTerm)} {K : SmtModel → Prop} (hKp : ∀ st ∈ r.fresh, KeepsConst K st.const)
+    (vals : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
-    (hT : ∀ M, Intended G O P D S Γ env r M → model_wf M → T.Means G O P D S M) {t : Term}
+    (hT : ∀ M, Intended G O P D S Γ env r M → K M → model_wf M → T.Means G O P D S M) {t : Term}
     (h : lamFactsB r (pathsI r) (lamCalls r (pathsI r) D S T.run J) D S T t = true) {assums : List Term}
     (hsub : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
-      a ∈ assums) : Holds (Intended G O P D S Γ env r) assums t := by
+      a ∈ assums) : Holds (fun M => Intended G O P D S Γ env r M ∧ K M) assums t := by
   simp only [lamFactsB, Bool.and_eq_true] at h
-  exact fun M hM hsat => (lamRule T.run T.fail T.same J (fun _ => True) vals
-    (fun _ _ _ _ _ _ _ _ => trivial) fun _ M hM _ hw => hT M hM hw).sound C t h.2 assums hsub M
-      ⟨hM, trivial, trivial, trivial, trivial, trivial⟩ hsat
+  exact fun M hM hsat => (lamRule T.run T.fail T.same J K vals
+    hKp fun _ M hM hK hw => hT M hM hK hw).sound C t h.2 assums hsub M
+      ⟨hM.1, hM.2, hM.2, hM.2, hM.2, hM.2⟩ hsat
 
 end Sound
 

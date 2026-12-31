@@ -4958,13 +4958,17 @@ def InputRead.withLoose (R : InputRead) : InputRead :=
 
 /-- The position `p` in `s`, `n` deep, where `s` is read with the calls of the uninterpreted
 functions `us` as applications (`unintApps`): an operand of such a call is one further, after the
-function value that it applies. -/
+function value that it applies. A sum or a product of more than two operands is read nested to the right. -/
 def shiftPos (us : List String) : Nat → Sexp → List Nat → List Nat
   | n + 1, .expr xs, i :: p =>
-    let i' := match xs with
-      | .atom f :: _ | .expr [.atom "as", .atom f, _] :: _ => if us.contains f && 1 ≤ i then i + 1 else i
-      | _ => i
-    i' :: shiftPos us n (xs.getD i (.atom "")) p
+    let is' := match xs with
+      | .atom f :: _ | .expr [.atom "as", .atom f, _] :: _ =>
+        if us.contains f && 1 ≤ i then [i + 1]
+        else if ["+", "*", "bvadd", "bvmul"].contains f && 3 < xs.length && 1 ≤ i then
+          List.replicate (i - 1) 2 ++ if i + 1 == xs.length then [] else [1]
+        else [i]
+      | _ => [i]
+    is' ++ shiftPos us n (xs.getD i (.atom "")) p
   | _, _, p => p
 
 /-- The step `s` of the simplification of `original`, with its position in `original` read with
@@ -5000,24 +5004,48 @@ def getAt : List Nat → Sexp → Sexp
   | i :: p, .expr xs => getAt p (xs.getD i (.atom ""))
   | _, s => s
 
-/-- The position `p` in `s`, up to the first quantifier whose parameters it is in. -/
+/-- The position `p` in `s`, up to the first quantifier or lambda whose parameters it is in, or the first let whose
+variable it is. -/
 def exprPos : List Nat → Sexp → List Nat
   | i :: p, .expr xs =>
     match xs with
-    | .atom "forall" :: _ => if i == 1 then [] else i :: exprPos p (xs.getD i (.atom ""))
+    | .atom "forall" :: _ | .atom "lambda" :: _ => if i == 1 then [] else i :: exprPos p (xs.getD i (.atom ""))
+    | .atom "let" :: _ => match i, p with
+      | 1, [_, 0] => []
+      | _, _ => i :: exprPos p (xs.getD i (.atom ""))
     | _ => i :: exprPos p (xs.getD i (.atom ""))
   | p, _ => p
 
-/-- The steps of the simplification of `s`. A step has the smallest subterm that it changes, which is
-no expression where it only changes the parameters of a quantifier: it is then a step of the
-quantifier. -/
+/-- The first conditional on `true` or `false` in `s`, `n` deep, with its position and the branch that it is. -/
+def litIteIn : Nat → Sexp → Option (List Nat × Sexp)
+  | 0, _ => none
+  | _ + 1, .expr [.atom "ite", .atom "true", a, _] | _ + 1, .expr [.atom "ite", .atom "false", _, a] => some ([], a)
+  | n + 1, .expr xs => (xs.zipIdx.findSome? fun (x, i) => (litIteIn n x).map fun q => (i :: q.1, q.2))
+  | _, _ => none
+
+/-- The steps, at most `n`, that make each conditional on `true` or `false` in the subterm `t` at the position `p`, but `t`
+itself, the branch that it is. -/
+def litIteSteps (p : List Nat) : Nat → Sexp → List (List Nat × Sexp)
+  | 0, _ => []
+  | n + 1, t => match litIteIn 1000 t with
+    | some (i :: q, a) => (p ++ i :: q, a) :: litIteSteps p n (putAt a (i :: q) t)
+    | _ => []
+
+/-- The steps of the simplification of `s`. A step of the operands of a sum or a product may make conditionals on `true` or
+`false` among them their branches as it groups them: these are steps of their own (`litIteSteps`). A step has the smallest subterm that it changes, which is
+no expression where it only changes the parameters of a quantifier or the name of a let: it is then a step of
+these. -/
 def widenSteps : Sexp → List Sexp → List Sexp
   | s, .expr [rule, pos, sub] :: steps =>
     match readPos pos with
     | some p =>
       let s' := putAt sub p s
       let q := exprPos p s
-      (if q.length < p.length then .expr [rule, .expr (q.map fun i => .atom (toString i)), getAt q s']
+      let pre := match getAt p s, sub with
+        | .expr (.atom f :: xs), .expr (.atom g :: _) =>
+          if f == g && ["+", "*", "bvadd", "bvmul"].contains f && (litIteIn 1000 sub).isNone then litIteSteps p 100 (.expr (.atom f :: xs)) else []
+        | _, _ => []
+      pre.map (fun q => .expr [rule, .expr (q.1.map fun i => .atom (toString i)), q.2]) ++ (if q.length < p.length then .expr [rule, .expr (q.map fun i => .atom (toString i)), getAt q s']
         else .expr [rule, pos, sub]) :: widenSteps s' steps
     | none => .expr [rule, pos, sub] :: widenSteps s steps
   | s, st :: steps => st :: widenSteps s steps

@@ -448,22 +448,110 @@ def letLeaf (R : InputRead) (e : Expr) (T : Ty) : Bool :=
 /-- The type of `e`, by those of the variables of `R`. -/
 def letTy (R : InputRead) (e : Expr) : Option Ty := (tcE R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e).map erase
 
-/-- The semantics gives the values of the expression of `d`, which are or hold function values, the type of `d`: where functions are partial, one
-whose function values are type-checked closures (`typedPart`), and where they are total, what the parts of the
-expression have (`builtTy`) of the types that the variables of `R` give them, or as lambdas whose bodies always have
-values (`letLeaf`). -/
-def fnLetTyped (R : InputRead) (d : NamedLet) : Bool :=
-  if R.total then builtTy (letLeaf R) (letTy R) R.ctors R.sorts 1000 d.e d.T else typedPart R.ctors R.sorts d.T
-
-/-- The expression of `d` has a value of its type, with function values if `d.fn`, wherever the constraints of `R` hold,
-and its variable is fresh for `R`. -/
-def nameLetCheck (R : InputRead) (d : NamedLet) : Bool :=
-  @sideTy ⟨false, [], []⟩ R noCond d.e d.T && Inox.Lowered.tyEq 1000 (erase d.T) d.T &&
-    (if d.fn then fnLetTyped R d else shB R.program d.T && (foTy R.sorts (foSorts R.ctors R.sorts) d.T &&
+/-- The expression of `d` has a value of its type wherever the constraints of `R` hold, as `val` says, also for the semantics as `ty`
+says if it is or holds function values (`d.fn`), and its variable is fresh for `R`. -/
+def nameLetBy (ty val : Bool) (R : InputRead) (d : NamedLet) : Bool :=
+  val && Inox.Lowered.tyEq 1000 (erase d.T) d.T &&
+    (if d.fn then ty else shB R.program d.T && (foTy R.sorts (foSorts R.ctors R.sorts) d.T &&
       foKeys R.ctors R.sorts d.T)) &&
     !(R.vars.map Prod.fst).contains d.x && (R.funTys.lookup d.x).isNone &&
     R.query.all (fun q => !occurs_free d.x q && !occurs_free d.x (R.steppedOf q)) &&
     R.vars.all (fun q => !occurs_free_type d.x (R.tyOf q.1 q.2))
+
+/-- The semantics gives the values of the expression of `d`, which are or hold function values, the type of `d`: where functions are partial, one
+whose function values are type-checked closures (`typedPart`), and where they are total, what the parts of the
+expression have (`builtTy`) of the types that `L` gives them. -/
+def fnTypedBy (L : Expr → Ty → Bool) (R : InputRead) (d : NamedLet) : Bool :=
+  if R.total then builtTy L (letTy R) R.ctors R.sorts 1000 d.e d.T else typedPart R.ctors R.sorts d.T
+
+/-- `nameLetBy` of each definition, in the input with the variables of those before it, whose types the semantics
+gives as `L` finds in it. -/
+def nameLetsBy (L : InputRead → Expr → Ty → Bool) (R : InputRead) : List NamedLet → Bool
+  | [] => true
+  | d :: ds => nameLetBy (fnTypedBy (L R) R d) (@sideTy ⟨false, [], []⟩ R noCond d.e d.T) R d && nameLetsBy L (R.nameLet d) ds
+
+/-- The variable `x` for the value of `e`, of its type. -/
+def letOf (R : InputRead) (x : Id) (e : Expr) : Option NamedLet := (letTy R e).map fun T =>
+  ⟨x, e, T, !(shB R.program T && foTy R.sorts (foSorts R.ctors R.sorts) T && foKeys R.ctors R.sorts T)⟩
+
+/-- The variables that the value of `e` is that of an expression of, with this expression: the parameters of the
+function that `e` calls, with the arguments, or the variable of the let `e`. The function is none of `fs`, and is added to them. -/
+def bodyOver (R : InputRead) (fs : List Id) (e : Expr) : Option (List Id × List NamedLet × Expr) :=
+  match e with
+  | .FunctionInvocation f [] args => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ [] xs _ _ b) =>
+      if !fs.contains f && xs.length == args.length && decide xs.Nodup && args.all (sideVars R) &&
+          (fvE b).all fun x => decide (x ∈ xs) then
+        ((xs.zip args).mapM fun p => letOf R p.1 p.2).map (f :: fs, ·, b)
+      else none
+    | _ => none
+  | .Let x a b =>
+    if sideVars R a && (fvE b).all fun z => z == x || (R.vars.map Prod.fst).contains z then
+      (letOf R x a).map fun d => (fs, [d], b)
+    else none
+  | _ => none
+
+/-- `letLeaf`, also of calls and of lets, `n` deep: their values are those of the bodies, over variables that have the
+values of the arguments. The bodies of the functions `fs` are not read. -/
+def letTyped : Nat → List Id → InputRead → Expr → Ty → Bool
+  | 0, _, R, e, T => letLeaf R e T
+  | n + 1, fs, R, e, T => letLeaf R e T || match bodyOver R fs e with
+    | some (fs', ds, b) => nameLetsBy (letTyped n fs) R ds &&
+      builtTy (letTyped n fs' (R.nameLets ds)) (letTy (R.nameLets ds)) R.ctors R.sorts 1000 b T
+    | none => false
+
+/-- The expression `e` in the lets `ts`. -/
+def inLets (ts : List (Id × Expr)) (e : Expr) : Expr := ts.foldr (fun p e => .Let p.1 p.2 e) e
+
+/-- The lambdas of `e` that no other lambda of `e` is around, `n` deep. -/
+def outerLams : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => if e matches .Lambda _ _ then [e] else (kidsAt e).1.flatMap fun a => outerLams n a.2
+
+/-- `e` with the expressions of `ts` in it, `n` deep, replaced by their variables. -/
+def putVars (ts : List (Id × Expr)) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match ts.find? fun t => Inox.Lowered.exprEq 1000 t.2 e with
+    | some t => .Variable t.1
+    | none => let (as, f) := kidsAt e; f (as.map fun a => putVars ts n a.2)
+
+/-- Lets of the lambdas in `t` that no others are around, of their types, as variables of `R`. -/
+def lamArgLets (R : InputRead) (t : Expr) : List NamedLet :=
+  let ls := (outerLams 1000 t).foldl (fun l t => if l.any (Inox.Lowered.exprEq 1000 t) then l else l ++ [t]) []
+  ls.zipIdx.filterMap fun (l, j) => letOf R ("fun$" ++ toString j) l
+
+/-- The expression `e` over the variables of `R` type checks at the type `T`. -/
+def typedAt (R : InputRead) (e : Expr) (T : Ty) : Bool :=
+  sideVars R e && match tcE R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e with
+    | some U => Inox.Lowered.tyEq 100 (erase U) T &&
+      lamsPure R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e
+    | none => false
+
+/-- The expression `t` has a value of the type `T` in the solutions of `R`: by the types of the variables (`sideTy`), also as
+`letTyped` says that the lambdas in it are of their types, so that the function values that `R` types have values at them. -/
+def valuedAt (R : InputRead) (t : Expr) (T : Ty) : Bool :=
+  @sideTy ⟨false, [], []⟩ R noCond t T || (typedAt R t T && (fvE t).all (fun x => (R.vars.map Prod.fst).contains x)) &&
+    let ds := lamArgLets R t
+    let ts := ds.map fun d => (d.x, d.e)
+    let t' := putVars ts 1000 t
+    let e := inLets ts (.Let "value$" t' (.BooleanLiteral true))
+    let e' := inLets ts (.Let "value$" t (.BooleanLiteral true))
+    nameLetsBy (letTyped 100 []) R ds && @sideTy ⟨false, [], []⟩ (R.nameLets ds) noCond t' T &&
+      ds.all (fun d => (fvE d.e).all fun x => (R.vars.map Prod.fst).contains x) &&
+      ds.all (fun d => !(R.vars.map Prod.fst).contains d.x && !occurs_free d.x t) &&
+      (fvE t').all (fun x => (R.vars.map Prod.fst ++ ds.map (·.x)).contains x) &&
+      let base := ds.map (fun _ => 2) ++ [1, 0, 1]
+      let ss : List Inox.Simplified.Step := ds.flatMap fun d => (usesAt d.x 1000 base t').map fun q => ⟨"expand", q, d.e⟩
+      exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
+
+/-- `fnTypedBy`, by the types that the variables of `R` give the expressions, or as lambdas whose bodies always have
+values (`letTyped`). -/
+def fnLetTyped (R : InputRead) (d : NamedLet) : Bool := fnTypedBy (letTyped 100 [] R) R d
+
+/-- The expression of `d` has a value of its type, with function values if `d.fn`, wherever the constraints of `R` hold,
+and its variable is fresh for `R`. -/
+def nameLetCheck (R : InputRead) (d : NamedLet) : Bool :=
+  nameLetBy (fnLetTyped R d) (valuedAt R d.e d.T) R d
 
 /-- `nameLetCheck` of each definition, in the input with the variables of those before it. -/
 def nameLetsCheck (R : InputRead) : List NamedLet → Bool
@@ -515,35 +603,69 @@ theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     cases hv
     exact hwt E
 
-/-- The values of an expression of `fnLetTyped` are of its type. -/
-theorem fnLet_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
-    (hd : fnLetTyped R d = true) (hE : erase d.T = d.T) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
-    {v : Value} {m : Int} (hv : feval noGraph O R.program m (.Env [] bs) d.e = .Ok v) (ht : TCV O R.program d.T v)
+/-- `L` tells the types of the values of expressions wherever the constraints of an input of the program `P` hold. -/
+def TypesOf (O : Oracle) (P : Program) (L : InputRead → Expr → Ty → Bool) : Prop :=
+  ∀ (R : InputRead), R.program = P → R.total = true → InterpsOk O R → ∀ (vs : List Value), InputSolution O R vs →
+    ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ (m : Int) (E : List Binding) (e : Expr) (T : Ty) (v : Value),
+      L R e T = true → feval noGraph O P m (.Env [] bs) e = .Ok v → O.has_type P (.Env [] E) v T = true
+
+/-- The values of an expression of `fnTypedBy` are of its type. -/
+theorem fnTypedBy_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {L : Expr → Ty → Bool} {d : NamedLet} (hd : fnTypedBy L R d = true) (hE : erase d.T = d.T) {bs : List Binding}
+    {v : Value} {m : Int} (hL : R.total = true → ∀ (E : List Binding) e T v, L e T = true →
+      feval noGraph O R.program m (.Env [] bs) e = .Ok v → O.has_type R.program (.Env [] E) v T = true)
+    (hv : feval noGraph O R.program m (.Env [] bs) d.e = .Ok v) (ht : TCV O R.program d.T v)
     (E : List Binding) : O.has_type R.program (.Env [] E) v d.T = true := by
-  unfold fnLetTyped at hd
+  unfold fnTypedBy at hd
   split at hd
   · next htot =>
-    exact builtTy_sound (P := R.program) hO hRsp hTW (by simp [TotalFns, InputRead.program, htot])
-      (fun _ => letLeaf_sound hO hRsp hTW htot h hbs) _ _ _ _ _ hd hv
+    exact builtTy_sound (P := R.program) hO hRsp hTW (by simp [TotalFns, InputRead.program, htot]) (hL htot) _ _ _ _ _ hd hv
   · next hpart =>
     exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
-/-- Every solution of `R` extends to one of the input where a variable names a let of `nameLetCheck`: the
+theorem varsAgree {R : InputRead} {vs : List Value} {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
+    {e : Expr} (h : ∀ z, occurs_free z e = true → z ∈ R.vars.map Prod.fst) (cs : List Binding) :
+    Inox.Local.Agree e bs (bs ++ cs) := fun z hz => by
+  obtain ⟨v, hv⟩ := lookup_bind_all_mem hbs z (h z hz)
+  rw [hv, lookup_append_of_ok hv]
+
+/-- `inputSolution_nameLetBy`, of the values that `sideTy` tells of. -/
+theorem sideVal_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} {T : Ty}
+    (he : @sideTy ⟨false, [], []⟩ R noCond e T = true) :
+    (∀ z, occurs_free z e = true → z ∈ R.vars.map Prod.fst) ∧
+      ∃ v m, feval noGraph O R.program m (.Env [] bs) e = .Ok v ∧ TCV O R.program T v := by
+  refine ⟨fun z hz => ?_, ?_⟩
+  · have h1 := List.all_eq_true.mp (@sideTy_vars ⟨false, [], []⟩ _ _ _ _ he) z (fvE_sound _ hz)
+    split at h1
+    · next hz' =>
+      obtain ⟨p, hp, he⟩ := List.mem_map.mp (Inox.Lowered.mem_of_lookup hz')
+      cases he
+      exact List.mem_map.mpr ⟨p, hp, rfl⟩
+    · cases h1
+  · let : ByResults := ⟨false, [], []⟩
+    obtain ⟨v, m, hv, ht⟩ := side_value hO hRsp hTW h hbs noCond_holds (fun on => by cases on) he
+    exact ⟨v, m, hv, ht.1⟩
+
+/-- Every solution of `R` extends to one of the input where a variable names a let of `nameLetBy`: the
 variable has the value that the let binds to it. -/
-theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
-    (hd : nameLetCheck R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+theorem inputSolution_nameLetBy (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet} {ty val : Bool}
+    (hd : nameLetBy ty val R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
+    (hty : ty = true → erase d.T = d.T → ∀ v m, feval noGraph O R.program m (.Env [] bs) d.e = .Ok v → TCV O R.program d.T v →
+      ∀ E, O.has_type R.program (.Env [] E) v d.T = true)
+    (hval : val = true → (∀ z, occurs_free z d.e = true → z ∈ R.vars.map Prod.fst) ∧
+      ∃ v m, feval noGraph O R.program m (.Env [] bs) d.e = .Ok v ∧ TCV O R.program d.T v) :
     ∃ v cs, InputSolution O (R.nameLet d) (vs ++ [v]) ∧
       bind_all ((R.nameLet d).vars.map Prod.fst) (vs ++ [v]) = .Ok (bs ++ cs) ∧
       ∀ cs', LetAt O R.program (bs ++ cs ++ cs') (d.x, d.e) := by
-  simp only [nameLetCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+  have hsd := hty
+  simp only [nameLetBy, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none] at hd
   obtain ⟨⟨⟨⟨⟨⟨hty, hE⟩, hk⟩, h1⟩, h2⟩, h3⟩, h4⟩ := hd
   have hE := Inox.Lowered.tyEq_eq _ _ _ hE
-  let : ByResults := ⟨false, [], []⟩
-  obtain ⟨v, m, hv, ht⟩ := side_value hO hRsp hTW h hbs noCond_holds (fun on => by cases on) hty
-  have ht := ht.1
+  obtain ⟨hvars, v, m, hv, ht⟩ := hval hty
   have h1 : d.x ∉ R.vars.map Prod.fst := by simpa using h1
   have hfr : FreshFor R [d.x] := fun w hw => by
     rw [List.mem_singleton.mp hw]; exact ⟨h1, h2, fun q hq => (h3 q hq).1, h4⟩
@@ -554,7 +676,7 @@ theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
       exact ofTy_of_valTy_erase d.T _ (by rw [hE]; exact tcv_valTy ht),
       fun E => by
         split at hk
-        · exact fnLet_typed hO hRsp hTW h hk hE hbs hv ht E
+        · exact hsd hk hE v m hv ht E
         · exact (has_type_sh_tcv hO hTW (Bool.and_eq_true_iff.mp hk).1 E v).2 ht⟩ .nil) hfr hbs
   -- the variable and the expression have the value in the extended environment
   have hx : lookup_var (bs ++ zipBinds [d.x] [v]) d.x = .Ok v := by
@@ -562,7 +684,7 @@ theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
     simp [zipBinds, lookup_var]
   have he : ∀ {n : Int} {cs : List Binding}, m ≤ n → feval noGraph O R.program n (.Env [] (bs ++ cs)) d.e = .Ok v :=
     fun hn => by
-      rw [← Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false, [], []⟩ _ _ _ _ hty) _) _]
+      rw [← Inox.FLocal.feval_local (varsAgree hbs hvars _) _]
       exact Inox.Bridge.val_le hO hn hv
   refine ⟨v, _, ⟨hvs, _, hbs', fun q hq => ?_⟩, hbs', fun cs' => ⟨m, v, ?_, ?_⟩⟩
   rotate_left
@@ -598,19 +720,397 @@ theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Res
       decide_true]
     rfl
 
+theorem nameLets_program : ∀ (ds : List NamedLet) (R : InputRead),
+    (R.nameLets ds).program = R.program ∧ (R.nameLets ds).total = R.total
+  | [], _ => ⟨rfl, rfl⟩
+  | d :: ds, R => nameLets_program ds (R.nameLet d)
+
+/-- The values of the variables `xs` are those of `args` where a call of a function of these parameters evaluates its body. -/
+theorem lookup_args {P : Program} {m : Int} {bs E : List Binding} : ∀ {xs : List Id} {args : List Expr} {ws : List Value}
+    {l : List Binding}, xs.length = args.length → feval_list noGraph O P m (.Env [] bs) args = .Ok ws →
+    bind_all xs ws = .Ok l → (∀ p ∈ xs.zip args, ∀ v, feval noGraph O P m (.Env [] bs) p.2 = .Ok v →
+      lookup_var E p.1 = .Ok v) → ∀ x ∈ xs, lookup_var E x = lookup_var l x
+  | [], _, _, _, _, _, _, _, x, hx => by cases hx
+  | _ :: _, [], _, _, hl, _, _, _, _, _ => by simp at hl
+  | y :: xs, a :: args, ws, l, hl, hws, hb, h, x, hx => by
+    rw [feval_listA] at hws
+    split at hws
+    rotate_left
+    · cases hws
+    · cases hws
+    next v hv =>
+    split at hws
+    rotate_left
+    · cases hws
+    · cases hws
+    next ws' hws' =>
+    cases hws
+    simp only [bind_all] at hb
+    split at hb
+    rotate_left
+    · cases hb
+    · cases hb
+    next l' hl' =>
+    cases hb
+    by_cases hxy : x = y
+    · subst hxy
+      rw [h _ (.head _) v hv]
+      simp [lookup_var]
+    · rw [lookup_args (Nat.succ.inj hl) hws' hl' (fun p hp => h p (.tail _ hp)) x
+        ((List.mem_cons.mp hx).resolve_left hxy)]
+      simp [lookup_var, hxy]
+
+/-- Every solution of `R` extends to one of the input where variables name the lets of `nameLetsBy`, each of which has the
+value of its expression. -/
+theorem inputSolution_nameLetsBy (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
+    {L : InputRead → Expr → Ty → Bool} : ∀ (ds : List NamedLet) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R],
+    O.TypingWF R.program → TypesOf O R.program L → ∀ {vs : List Value}, InputSolution O R vs → nameLetsBy L R ds = true →
+    ∀ {bs : List Binding}, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
+    ∃ vs' cs, InputSolution O (R.nameLets ds) vs' ∧ InterpsOk O (R.nameLets ds) ∧
+      bind_all ((R.nameLets ds).vars.map Prod.fst) vs' = .Ok (bs ++ cs) ∧
+      ∀ d ∈ ds, ∀ cs', LetAt O R.program (bs ++ cs ++ cs') (d.x, d.e)
+  | [], R, _, hI, _, _, vs, h, _, bs, hbs => ⟨vs, [], h, hI, by rw [List.append_nil]; exact hbs, fun _ hd => by cases hd⟩
+  | d :: ds, R, hK, hI, hTW, hL, vs, h, hd, bs, hbs => by
+    simp only [nameLetsBy, Bool.and_eq_true] at hd
+    obtain ⟨v, cs, h1, h2, h3⟩ := inputSolution_nameLetBy hO hEC hRsp hTW h hd.1 hbs (fun hf hE v m hv ht E =>
+      fnTypedBy_ok hO hRsp hTW hf hE (fun htot E e T v => hL R rfl htot hI vs h bs hbs m E e T v) hv ht E)
+      (sideVal_ok hO hRsp hTW h hbs)
+    have : KeepsAdmitted O (R.nameLet d).program := hK
+    have : InterpsOk O (R.nameLet d) := ⟨hI.typed, hI.fit⟩
+    obtain ⟨vs', cs', h4, h5, h6, h7⟩ := inputSolution_nameLetsBy hO hEC hRsp ds (R := R.nameLet d) hTW hL h1 hd.2 h2
+    refine ⟨vs', cs ++ cs', h4, h5, by rw [← List.append_assoc]; exact h6, fun d' hd' cs2 => ?_⟩
+    rcases List.mem_cons.mp hd' with rfl | hd'
+    · have := h3 (cs' ++ cs2)
+      simpa only [List.append_assoc] using this
+    · have : LetAt O R.program (bs ++ cs ++ cs' ++ cs2) (d'.x, d'.e) := h7 d' hd' cs2
+      simpa only [List.append_assoc] using this
+
+theorem letOf_eq {R : InputRead} {x : Id} {e : Expr} {d : NamedLet} (h : letOf R x e = some d) : d.x = x ∧ d.e = e := by
+  obtain ⟨T, -, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨rfl, rfl⟩
+
+/-- The values of an expression of `letTyped` are of its type. -/
+theorem letTyped_sound (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {P : Program} [hK : KeepsAdmitted O P]
+    (hTW : O.TypingWF P) : ∀ (n : Nat) (fs : List Id), TypesOf O P (letTyped n fs)
+  | 0, fs => fun R hP htot hI vs h bs hbs m E e T v hd hv => by
+    subst hP
+    exact letLeaf_sound hO hRsp hTW htot h hbs e T v hd hv
+  | n + 1, fs => fun R hP htot hI vs h bs hbs m E e T v hd hv => by
+    subst hP
+    unfold letTyped at hd
+    rcases Bool.or_eq_true _ _ ▸ hd with hd | hd
+    · exact letLeaf_sound hO hRsp hTW htot h hbs e T v hd hv
+    split at hd
+    swap
+    · cases hd
+    next fs' ds b hb =>
+    obtain ⟨hds, hd⟩ := Bool.and_eq_true_iff.mp hd
+    obtain ⟨vs', cs, h1, h2, h3, h4⟩ := inputSolution_nameLetsBy hO hEC hRsp ds hTW (letTyped_sound hO hEC hRsp hTW n fs) h hds hbs
+    have hp := nameLets_program ds R
+    -- the body has the value of the expression over the variables
+    have key : ∃ k, feval noGraph O R.program k (.Env [] (bs ++ cs)) b = .Ok v := by
+      unfold bodyOver at hb
+      split at hb
+      · next f args =>
+        split at hb
+        swap
+        · cases hb
+        next g xs _ _ b' hf =>
+        split at hb
+        swap
+        · cases hb
+        next hc =>
+        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at hc
+        obtain ⟨⟨⟨⟨-, hlen⟩, hnd⟩, hav⟩, hfv⟩ := hc
+        obtain ⟨ds', hm, he⟩ := Option.map_eq_some_iff.mp hb
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨-, rfl, rfl⟩ := he
+        rw [fevalA] at hv
+        split at hv
+        rotate_left
+        · cases hv
+        · cases hv
+        next ws hws =>
+        rw [fcallA] at hv
+        split at hv
+        · cases hv
+        simp only [noGraph, InputRead.program, hf] at hv
+        split at hv
+        rotate_left
+        · cases hv
+        · cases hv
+        next l hl =>
+        refine ⟨m - 1, ?_⟩
+        rw [← hv]
+        refine Inox.FLocal.feval_local (fun z hz => ?_) _
+        refine lookup_args hlen hws hl (fun p hp v hv => ?_) z (hfv z (fvE_sound _ hz))
+        obtain ⟨d, hd, hpd⟩ := Inox.TypedTerms.mapM_mem hm p hp
+        obtain ⟨hx, he⟩ := letOf_eq hpd
+        obtain ⟨k, w, h5, h6⟩ := h4 d hd []
+        rw [List.append_nil] at h5 h6
+        rw [hx] at h5
+        simp only [he] at h6
+        rw [← Inox.FLocal.feval_local (side_agree hbs (hav _ (List.of_mem_zip hp).2) _) _] at h6
+        have e1 := Inox.Bridge.val_le hO (le_max_left m k) hv
+        have e2 := Inox.Bridge.val_le hO (le_max_right m k) h6
+        rw [e1] at e2
+        cases e2
+        exact h5
+      · next x a b' =>
+        split at hb
+        swap
+        · cases hb
+        next hc =>
+        simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at hc
+        obtain ⟨d, hpd, he⟩ := Option.map_eq_some_iff.mp hb
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨-, rfl, rfl⟩ := he
+        obtain ⟨hx, he⟩ := letOf_eq hpd
+        obtain ⟨k, w, h5, h6⟩ := h4 d (.head _) []
+        rw [List.append_nil] at h5 h6
+        rw [hx] at h5
+        simp only [he] at h6
+        rw [← Inox.FLocal.feval_local (side_agree hbs hc.1 _) _] at h6
+        rw [fevalA] at hv
+        split at hv
+        rotate_left
+        · cases hv
+        · cases hv
+        next w' hw' =>
+        have e1 := Inox.Bridge.val_le hO (le_max_left m k) hw'
+        have e2 := Inox.Bridge.val_le hO (le_max_right m k) h6
+        rw [e1] at e2
+        cases e2
+        refine ⟨m, ?_⟩
+        rw [← hv]
+        refine Inox.FLocal.feval_local (fun z hz => ?_) _
+        by_cases hzx : z = x
+        · subst hzx
+          rw [h5]
+          simp [lookup_var]
+        · obtain ⟨u, hu⟩ := lookup_bind_all_mem hbs z ((hc.2 z (fvE_sound _ hz)).resolve_left hzx)
+          rw [lookup_append_of_ok hu]
+          simp [lookup_var, hzx, hu]
+      · cases hb
+    obtain ⟨k, hk⟩ := key
+    have hP' : (R.nameLets ds).program = R.program := hp.1
+    refine builtTy_sound (P := R.program) (m := k) (bs := bs ++ cs) hO hRsp hTW (by simp [TotalFns, InputRead.program, htot])
+      (fun E e T v => letTyped_sound hO hEC hRsp hTW n fs' (R.nameLets ds) hP' (hp.2.trans htot) h2 vs' h1 _ h3 k E e T v)
+      _ _ _ _ _ hd hk
+
+/-- Lets of expressions of the variables `X`, which are none of those that they bind, hold where their body does with the
+values of the expressions. -/
+theorem inLets_hold (hO : O.Sound) {P : Program} {X : List Id} {bs B : List Binding} {b : Expr}
+    {n : Int} (hb : ftruth noGraph O P n (.Env [] B) b = .Ok true) : ∀ (ts : List (Id × Expr)),
+    (∀ p ∈ ts, (∃ m v, lookup_var B p.1 = .Ok v ∧ feval noGraph O P m (.Env [] bs) p.2 = .Ok v) ∧
+      (∀ z, occurs_free z p.2 = true → z ∈ X) ∧ p.1 ∉ X) →
+    ∀ vars : List Binding, (∀ z ∈ X, lookup_var vars z = lookup_var bs z) →
+      (∀ z, occurs_free z b = true → z ∈ ts.map Prod.fst ∨ lookup_var vars z = lookup_var B z) →
+      ∃ n, ftruth noGraph O P n (.Env [] vars) (inLets ts b) = .Ok true
+  | [], _, vars, _, hv => ⟨n, by
+      rw [← hb]
+      exact (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 _ (Nat.lt_succ_self _) _ [] _ _ fun z hz =>
+        (hv z hz).resolve_left (by simp)⟩
+  | p :: ts, hts, vars, hX, hv => by
+    obtain ⟨⟨m, v, hl, hm⟩, hfv, hx⟩ := hts p (.head _)
+    have hval : ∀ k, m ≤ k → feval noGraph O P k (.Env [] vars) p.2 = .Ok v := fun k hk => by
+      rw [Inox.FLocal.feval_local (v2 := bs) (fun z hz => hX z (hfv z hz)) k]
+      exact Inox.Bridge.val_le hO hk hm
+    refine (Alike.let_body hO hval).truthOf _ (inLets_hold hO hb ts (fun q hq => hts q (.tail _ hq)) _
+      (fun z hz => ?_) fun z hz => ?_)
+    · have : z ≠ p.1 := fun e => hx (e ▸ hz)
+      simp only [lookup_var, this, dite_false]
+      exact hX z hz
+    · by_cases he : z = p.1
+      · subst he
+        exact .inr (by simp only [lookup_var, dite_true]; exact hl.symm)
+      · refine (hv z hz).imp (fun h => ?_) fun h => ?_
+        · simpa [he] using h
+        · simp only [lookup_var, he, dite_false]
+          exact h
+
+/-- What lets that hold say of their body: it holds in an environment that only gives their variables other values. -/
+theorem inLets_body (hO : O.Sound) {P : Program} {b : Expr} : ∀ (ts : List (Id × Expr)) {n : Int}
+    {vars : List Binding}, ftruth noGraph O P n (.Env [] vars) (inLets ts b) = .Ok true →
+    ∃ vars', ftruth noGraph O P n (.Env [] vars') b = .Ok true ∧
+      ∀ z, z ∉ ts.map Prod.fst → lookup_var vars' z = lookup_var vars z
+  | [], _, vars, h => ⟨vars, h, fun _ _ => rfl⟩
+  | p :: ts, n, vars, h => by
+    obtain ⟨w, -, h⟩ := ftruth_let hO Inox.FLocal.asmC_local h
+    obtain ⟨vars', h1, h2⟩ := inLets_body hO ts h
+    refine ⟨vars', h1, fun z hz => ?_⟩
+    simp only [List.map_cons, List.mem_cons, not_or] at hz
+    rw [h2 z hz.2]
+    simp only [lookup_var, hz.1, dite_false]
+
+/-- The values of an expression of `typedAt` in the solutions of the input are of the type. -/
+theorem typedAt_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} {T : Ty} (he : typedAt R e T = true) {m : Int} {v : Value}
+    (hm : feval noGraph O R.program m (.Env [] bs) e = .Ok v) : TCV O R.program T v := by
+  simp only [typedAt, Bool.and_eq_true] at he
+  obtain ⟨hv, ht⟩ := he
+  split at ht
+  rotate_left
+  · cases ht
+  next U hU₀ =>
+  simp only [Bool.and_eq_true] at ht
+  obtain ⟨ht, hp⟩ := ht
+  obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) e
+  have hU := tcE_mono hA _ _ _ hU₀
+  replace hp := lamsPure_mono (P := R.program) hA hU₀ hp
+  rw [← Inox.Lowered.tyEq_eq _ _ _ ht]
+  obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hv
+  have hGT := gtOk_of_instances_ok hgt
+  have : CollsOk (.admitted O R.program) (O.withAnswers O.answer) R.program :=
+    KeepsAdmitted.collsWith hTW.consistentC
+  exact eval_with_tcva hO O.answer hGT hU (KeepsAdmitted.lamsOk hO hGT hp) hV hB
+    tyAgree_nil (.inr tysOk_nil) (n := m) (tys := []) (by
+      rw [eval_with_answer]; exact Inox.Truth.feval_sound_guarded hO hTW hm)
+
+/-- An expression of `valuedAt` has a value of the type in the solutions of the input. -/
+theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value}
+    (h : InputSolution O R vs) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {t : Expr} {T : Ty}
+    (ht : valuedAt R t T = true) :
+    (∀ z, occurs_free z t = true → z ∈ R.vars.map Prod.fst) ∧
+      ∃ v m, feval noGraph O R.program m (.Env [] bs) t = .Ok v ∧ TCV O R.program T v := by
+  rcases Bool.or_eq_true _ _ ▸ ht with ht | ht
+  · exact sideVal_ok hO hRsp hTW h hbs ht
+  rw [Bool.and_eq_true, Bool.and_eq_true] at ht
+  obtain ⟨⟨htc, hfv⟩, ht⟩ := ht
+  have hfv : ∀ z, occurs_free z t = true → z ∈ R.vars.map Prod.fst := fun z hz => by
+    simpa using List.all_eq_true.mp hfv z (fvE_sound _ hz)
+  refine ⟨hfv, ?_⟩
+  extract_lets ds ts t' e e' base ss at ht
+  simp only [Bool.and_eq_true] at ht
+  obtain ⟨⟨⟨⟨⟨hds, hs⟩, hf1⟩, hf2⟩, hf3⟩, hst⟩ := ht
+  obtain ⟨vs', cs, hsol, hI, hbs', hL⟩ := inputSolution_nameLetsBy hO hEC hRsp ds hTW
+    (letTyped_sound hO hEC hRsp hTW 100 []) h hds hbs
+  have hP : (R.nameLets ds).program = R.program := (nameLets_program ds R).1
+  have : KeepsAdmitted O (R.nameLets ds).program := hP ▸ inferInstance
+  obtain ⟨-, w, m, hw, hwT⟩ := sideVal_ok hO hRsp (hP ▸ hTW) hsol hbs' hs
+  rw [hP] at hw hwT
+  -- the lets hold
+  have hb : ∃ n, ftruth noGraph O R.program n (.Env [] (bs ++ cs)) (.Let "value$" t' (.BooleanLiteral true)) = .Ok true :=
+    (Alike.let_body hO fun k hk => Inox.Bridge.val_le hO hk hw).truthOf _ ⟨0, by simp [ftruthA, fevalA]⟩
+  obtain ⟨n, hb⟩ := hb
+  have hagree : ∀ z ∈ R.vars.map Prod.fst, lookup_var (bs ++ cs) z = lookup_var bs z := fun z hz => by
+    obtain ⟨v, hv⟩ := lookup_bind_all_mem hbs z hz
+    rw [hv, lookup_append_of_ok hv]
+  obtain ⟨n1, h1⟩ := inLets_hold (X := R.vars.map Prod.fst) (bs := bs) hO hb ts (fun p hp => by
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hp
+      have hfd : ∀ z, occurs_free z d.e = true → z ∈ R.vars.map Prod.fst := fun z hz => by
+        simpa using List.all_eq_true.mp (List.all_eq_true.mp hf1 d hd) z (fvE_sound _ hz)
+      refine ⟨?_, hfd, ?_⟩
+      · obtain ⟨m, v, h1, h2⟩ := hL d hd []
+        rw [List.append_nil] at h1 h2
+        exact ⟨m, v, h1, by rw [← h2]; exact Inox.FLocal.feval_local (fun z hz => (hagree z (hfd z hz)).symm) m⟩
+      · have := List.all_eq_true.mp hf2 d hd
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+        simpa using this.1) bs (fun _ _ => rfl) fun z hz => by
+      have hz : occurs_free z t' = true := by
+        simp only [occurs_free, Bool.or_false, Bool.and_false] at hz; simpa using hz
+      have := List.all_eq_true.mp hf3 z (fvE_sound _ hz)
+      rcases List.mem_append.mp (List.contains_iff_mem.mp this) with hz | hz
+      · exact .inr (hagree z hz).symm
+      · refine .inl ?_
+        obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hz
+        exact List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨d, hd, rfl⟩, rfl⟩
+  -- and also with the lambdas in place
+  have hs := h
+  obtain ⟨hvs, bs', hbs2, -⟩ := hs
+  rw [hbs] at hbs2; cases hbs2
+  rw [bindsOf_eq hbs] at hvs
+  have hr : Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.varFacts e
+      (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) :=
+    stepsPartialXC_refines (P := R.program) hO hTW hRsp rfl
+      (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
+      (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
+      (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
+      (stepEv_refines hO hEC hRsp R hTW (stepGt_sub hO hTW)) R.ctx R.varFacts _ e
+  obtain ⟨k, hk⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
+    (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) h1
+  rw [exprBeq_eq _ _ hst] at hk
+  obtain ⟨vars, h3, h4⟩ := inLets_body hO ts hk
+  obtain ⟨v, hv, -⟩ := ftruth_let hO Inox.FLocal.asmC_local h3
+  have hv : feval noGraph O R.program k (.Env [] bs) t = .Ok v := by
+    rw [← hv]
+    refine Inox.FLocal.feval_local (fun z hz => (h4 z fun hm => ?_).symm) k
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hm
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hp
+    have := List.all_eq_true.mp hf2 d hd
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+    rw [this.2] at hz
+    cases hz
+  exact ⟨v, k, hv, typedAt_ok hO hTW h hbs htc hv⟩
+
+/-- Every solution of `R` extends to one of the input where a variable names a let of `nameLetCheck`: the
+variable has the value that the let binds to it. -/
+theorem inputSolution_nameLet (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [hI : InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLet}
+    (hd : nameLetCheck R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    ∃ v cs, InputSolution O (R.nameLet d) (vs ++ [v]) ∧
+      bind_all ((R.nameLet d).vars.map Prod.fst) (vs ++ [v]) = .Ok (bs ++ cs) ∧
+      ∀ cs', LetAt O R.program (bs ++ cs ++ cs') (d.x, d.e) :=
+  inputSolution_nameLetBy hO hEC hRsp hTW h hd hbs (fun hf hE _ m hv ht E =>
+    fnTypedBy_ok hO hRsp hTW hf hE
+      (fun htot E e T _ => letTyped_sound hO hEC hRsp hTW 100 [] R rfl htot hI vs h bs hbs m E e T _) hv ht E)
+    (valuedAt_ok hO hEC hRsp hTW h hbs)
+
+theorem nameLets_interps (is : List Interpretation) : ∀ (ds : List NamedLet) (R : InputRead),
+    InputRead.nameLets { R with interps := is } ds = { R.nameLets ds with interps := is }
+  | [], _ => rfl
+  | d :: ds, R => nameLets_interps is ds (R.nameLet d)
+
+theorem letLeaf_interps (R : InputRead) (is : List Interpretation) : letLeaf { R with interps := is } = letLeaf R := by
+  funext e T
+  unfold letLeaf
+  simp only [namedTyOk_interps]
+  rfl
+
+theorem nameLetsBy_interps (is : List Interpretation) {L : InputRead → Expr → Ty → Bool}
+    (hL : ∀ R, L { R with interps := is } = L R) : ∀ (ds : List NamedLet) (R : InputRead),
+    nameLetsBy L { R with interps := is } ds = nameLetsBy L R ds
+  | [], _ => rfl
+  | d :: ds, R => by
+    simp only [nameLetsBy]
+    rw [← nameLetsBy_interps is hL ds (R.nameLet d), hL]
+    rfl
+
+theorem letTyped_interps (is : List Interpretation) : ∀ (n : Nat) (fs : List Id) (R : InputRead),
+    letTyped n fs { R with interps := is } = letTyped n fs R
+  | 0, _, R => letLeaf_interps R is
+  | n + 1, fs, R => by
+    funext e T
+    have h1 : bodyOver { R with interps := is } fs e = bodyOver R fs e := rfl
+    simp only [letTyped, letLeaf_interps, h1]
+    refine congrArg (letLeaf R e T || ·) ?_
+    split
+    · next fs' ds b _ =>
+      rw [nameLetsBy_interps is (letTyped_interps is n fs), nameLets_interps, letTyped_interps is n]
+      rfl
+    · rfl
+
+theorem valuedAt_interps (R : InputRead) (is : List Interpretation) :
+    valuedAt { R with interps := is } = valuedAt R := by
+  funext t T
+  have h1 : lamArgLets { R with interps := is } t = lamArgLets R t := rfl
+  have h2 : ∀ ds, nameLetsBy (letTyped 100 []) { R with interps := is } ds = nameLetsBy (letTyped 100 []) R ds :=
+    fun ds => nameLetsBy_interps is (letTyped_interps is 100 []) ds R
+  have h3 : ∀ ds, InputRead.nameLets { R with interps := is } ds = { R.nameLets ds with interps := is } :=
+    fun ds => nameLets_interps is ds R
+  unfold valuedAt
+  simp only [h1, h2, h3]
+  generalize letTyped 100 [] = L
+  rfl
+
 theorem nameLetCheck_interps (R : InputRead) (is : List Interpretation) (d : NamedLet) :
     nameLetCheck { R with interps := is } d = nameLetCheck R d := by
-  have h : fnLetTyped { R with interps := is } d = fnLetTyped R d := by
-    have h : letLeaf { R with interps := is } = letLeaf R := by
-      funext e T
-      unfold letLeaf
-      simp only [namedTyOk_interps]
-      rfl
-    unfold fnLetTyped
-    rw [h]
-    rfl
-  unfold nameLetCheck
-  rw [h]
+  unfold nameLetCheck fnLetTyped
+  rw [letTyped_interps, valuedAt_interps]
+  generalize letTyped 100 [] R = L
+  generalize valuedAt R = V
   rfl
 
 theorem nameLetsCheck_interps (is : List Interpretation) : ∀ (ds : List NamedLet) (R : InputRead),
@@ -621,21 +1121,11 @@ theorem nameLetsCheck_interps (is : List Interpretation) : ∀ (ds : List NamedL
     rw [← nameLetsCheck_interps is ds (R.nameLet d)]
     rfl
 
-theorem nameLets_program : ∀ (ds : List NamedLet) (R : InputRead),
-    (R.nameLets ds).program = R.program ∧ (R.nameLets ds).total = R.total
-  | [], _ => ⟨rfl, rfl⟩
-  | d :: ds, R => nameLets_program ds (R.nameLet d)
-
 theorem nameLets_len : ∀ (ds : List NamedLet) (R : InputRead),
     R.vars.length ≤ (R.nameLets ds).vars.length
   | [], _ => le_rfl
   | d :: ds, R => (show R.vars.length ≤ (R.nameLet d).vars.length by
       simp [InputRead.nameLet, InputRead.addVars]).trans (nameLets_len ds (R.nameLet d))
-
-theorem nameLets_interps (is : List Interpretation) : ∀ (ds : List NamedLet) (R : InputRead),
-    InputRead.nameLets { R with interps := is } ds = { R.nameLets ds with interps := is }
-  | [], _ => rfl
-  | d :: ds, R => nameLets_interps is ds (R.nameLet d)
 
 /-- `R` has no solution, whatever the interpretations of its uninterpreted functions, where the input
 with variables in the place of the lets of `nameLetsCheck` has none whose variables of `fnLets` have the values of

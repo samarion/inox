@@ -246,8 +246,8 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       exact .inr ⟨on, side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.1 hf hg hyt.1,
         side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.2 hg hf hyt.1⟩
     have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
-    exact .inl ⟨side_total hO hTW ht hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
-      side_total hO hTW ht hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
+    exact .inl ⟨side_total hO hTW ht hR hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
+      side_total hO hTW ht hR hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
 
 /-! ## The definitions of the witnesses, and the theorem through them
 
@@ -356,6 +356,68 @@ def DiffDef.apps (d : DiffDef) : List Expr :=
   let as := d.ws.map Expr.Variable
   [.Application d.f as, .Application d.g as]
 
+/-- The application of what `f` evaluates to to `as`, where `f` is a lambda, or the application of one or the call of
+a function that gives one. -/
+def pushApp (fs : List FunDef) (as : List Expr) : Nat → Expr → Option Expr
+  | 0, _ => none
+  | n + 1, f => match f with
+    | .Lambda _ _ => some (.Application f as)
+    | .Application (.Lambda ps b) as' => (pushApp fs as n b).map fun b => .Application (.Lambda ps b) as'
+    | .Application f as' => (pushApp fs as' n f).bind (pushApp fs as n)
+    | .FunctionInvocation g [] es => match lookup_fun fs g with
+      | .Ok (.FunDef _ [] xs Ts _ b) => (pushApp fs as n b).map fun b =>
+        .Application (.Lambda ((xs.zip Ts).map fun (x, T) => .Param x T) b) es
+      | _ => none
+    | _ => none
+
+/-- The body `e` where the parameters `ps` are the arguments `as`: `e` with these in place if they are variables and `e` has no
+lambda, the application of the lambda if they are variables and it has one, and lets for them otherwise. -/
+def appliedBody (ps : List Param) (as : List Expr) (e : Expr) : Expr :=
+  if as.all (· matches .Variable _) then
+    match if Inox.Lowered.hasLam 1000 e then none else
+      ((param_ids ps).zip as).foldlM (fun e p => Inox.Simplified.subst p.1 p.2 1000 e) e with
+    | some e => e
+    | none => .Application (.Lambda ps e) as
+  else ((param_ids ps).zip as).foldr (fun p e => .Let p.1 p.2 e) e
+
+/-- `e` without the lets around it. -/
+def letsBody : Expr → Expr
+  | .Let _ _ b => letsBody b
+  | e => e
+
+/-- An expression with the value of `e` where the parameters `ps` are the arguments `as`: `e` if it has none of them, the
+lets around an expression without them with their values so, and `appliedBody` otherwise. -/
+def underArgs (ps : List Param) (as : List Expr) : Nat → Expr → Expr
+  | 0, e => appliedBody ps as e
+  | n + 1, e =>
+    let none (e : Expr) : Bool := (param_ids ps).all fun x => !occurs_free x e
+    if none e then e else match e with
+    | .Let x a b =>
+      -- a lambda is applied where it is the value of the let, and otherwise one in this captures the parameters from lets
+      let a' := if none a || fnLit a then underArgs ps as n a else
+        ((param_ids ps).zip as).foldr (fun p e => if occurs_free p.1 a then .Let p.1 p.2 e else e) a
+      if none (letsBody b) then .Let x a' (underArgs ps as n b) else appliedBody ps as e
+    | e => appliedBody ps as e
+
+/-- The expressions that the application of a lambda or the call of a function evaluates, `n` calls deep, with the
+arguments of these (`underArgs`), such as the lambdas that it creates. -/
+def createdIn (fs : List FunDef) : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Application (.Lambda ps b) as =>
+      ((openSubs 100 b).flatMap fun s => s :: createdIn fs n s).map (underArgs ps as 100)
+    | .Application f as => ((pushApp fs as 100 f).map (createdIn fs n)).getD []
+    | .FunctionInvocation g [] es => match lookup_fun fs g with
+      | .Ok (.FunDef _ [] xs Ts _ b) =>
+        let ps := (xs.zip Ts).map fun (x, T) => Param.Param x T
+        appliedBody ps es b :: createdIn fs n (.Application (.Lambda ps b) es)
+      | _ => []
+    | _ => []
+
+/-- The function values that the applications of `DiffDef.apps` create, in the input `R` with the arguments of `d`. -/
+def DiffDef.created (R : InputRead) (d : DiffDef) : List Expr :=
+  (d.apps.flatMap (createdIn R.funs 4)).filter fun e => (sideFnTy R e).isSome
+
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
 names, and are where the function values of the definitions differ if they do. Those that are
 function values are applied through the graph of their type. -/
@@ -375,7 +437,8 @@ def diffPass [ByResults] (r : Inox.TermSteps) :
   | _, _, _, _, [] => ([], [])
   | L, R, ws, cs, w :: ps => match witDiff R r L ws cs w with
     | some d => if diffStepCheckP R d then
-        let q := diffPass r (L.addWits [d]) (R.addVars d.ws d.Ts) (d.ws ++ ws) (d.apps ++ cs) ps
+        let q := diffPass r (L.addWits [d]) (R.addVars d.ws d.Ts) (d.ws ++ ws)
+          (d.apps ++ cs ++ d.created (R.addVars d.ws d.Ts)) ps
         (d :: q.1, q.2)
       else
         let q := diffPass r L R ws cs ps
@@ -392,7 +455,7 @@ def diffPasses [ByResults] (r : Inox.TermSteps) :
     let q := diffPass r L R ws cs ps
     if q.1.isEmpty then [] else
       q.1 ++ diffPasses r n (L.addWits q.1) (R.addVarsL q.1) (q.1.flatMap (·.ws) ++ ws)
-        (q.1.flatMap DiffDef.apps ++ cs) q.2
+        (q.1.flatMap DiffDef.apps ++ cs ++ q.1.flatMap (DiffDef.created (R.addVarsL q.1))) q.2
 
 /-- The types of the arguments of the function values of the type `T`, and of those that these take
 or return, to the depth `n`. -/
@@ -525,7 +588,7 @@ def allPasses [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γs :
   | n + 1, ds =>
     let left := ps.filter fun p => !ds.any (·.ws == p.2.2.2)
     let ds := ds ++ diffPasses r left.length (L.addWits ds) (R.addVarsL ds) (ds.flatMap (·.ws))
-      (ds.flatMap DiffDef.apps ++ cs) left
+      (ds.flatMap DiffDef.apps ++ cs ++ ds.flatMap (DiffDef.created (R.addVarsL ds))) left
     match freeSide R r L Γs cs ds (ps.filter fun p => !ds.any (·.ws == p.2.2.2)) with
     | some d => allPasses R r L Γs cs ps n (ds ++ [d])
     | none => ds
@@ -598,7 +661,7 @@ theorem allPasses_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link)
     dsimp only
     have h' := diffsCheckP_append _ _ _ h (diffPasses_ok r (ps.filter fun p =>
       !ds.any (·.ws == p.2.2.2)).length (L.addWits ds) (R.addVarsL ds) (ds.flatMap (·.ws))
-      (ds.flatMap DiffDef.apps ++ cs) (ps.filter fun p => !ds.any (·.ws == p.2.2.2)))
+      (ds.flatMap DiffDef.apps ++ cs ++ ds.flatMap (DiffDef.created (R.addVarsL ds))) (ps.filter fun p => !ds.any (·.ws == p.2.2.2)))
     split
     · next d hd =>
       exact allPasses_ok R r L Γs cs ps n _ (diffsCheckP_append _ _ _ h' (by

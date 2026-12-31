@@ -261,8 +261,8 @@ def liftDetB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)
   | _, _ => false
 
 /-- The calls of the functions that lift lambdas of the bodies of functions of the input (`liftRefB`),
-at the types of the closures, with the types of parameters at which the applications of these have
-values (`liftDetB`). -/
+also with the definitions of the constants among their arguments in place (`nestedConsts`), at the types of the closures,
+with the types of parameters at which the applications of these have values (`liftDetB`). -/
 def liftLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
   if L0.lf.isEmpty then [] else
   let W := contractVals R (callTys L0)
@@ -270,7 +270,7 @@ def liftLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty 
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  (scriptTerms r).filterMap fun u =>
+  (scriptTerms r ++ (nestedConsts (typedScan R r L0).defs).map Prod.snd).filterMap fun u =>
     match liftRefB R { L0 with ur := [] } W V D S Γ u, liftRefB R (L0.withRefs R r) W V D S Γ u with
     | some (f, h), some q => if q = (f, h) then
         some (⟨[], [], u, .code h, erase (L0.dTy R h), .IntegerType⟩, liftDetB R L0 W V f) else none
@@ -285,7 +285,7 @@ def liftLamRefsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × 
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let L2 := L0.withRefs R r
-  (scriptTerms r).filterMap fun u =>
+  (scriptTerms r ++ (nestedConsts (typedScan R r L0).defs).map Prod.snd).filterMap fun u =>
     match liftRefB R { L0 with ur := [] } W V D S Γ u, liftRefB R L2 W V D S Γ u with
     | some (f, h), some q => if q = (f, h) then
         some (⟨[], [], u, .code h, erase (L0.dTy R h), .IntegerType⟩, liftDetB R L0 W V f) else none
@@ -540,7 +540,7 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     Inox.Bridge.Inv G O (linkProgram R r L0) (dataOf r) (sigsR r) M (liftCalls R r L0) := by
   intro q hq _
   unfold liftCalls at hq
@@ -579,7 +579,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     FnRefsOk (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L0) M (liftLamRefs R r L0) := by
   intro p hp
@@ -703,7 +703,7 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     FnRefsOk (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L0) M (lamRefsD R r L0) := by
   intro p hp
@@ -1153,15 +1153,15 @@ of their types: from a model that agrees with the graph of the link and satisfie
 reads the symbols of `silents` as `Silent` says, one that does too and takes them. -/
 theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} (hTW : O.TypingWF R.program) {L : Link} (hD : DataOk (dataOf r))
-    (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit}
+    (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit} {Kp : SmtModel → Prop}
     (hts : ∀ w ∈ ws, ∀ M, Agrees G O P (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M →
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M → Kp M →
       w.ok (dataOf r) (L.lowTy R (dataOf r)) = true →
       WitRef (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M w)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hsat : Satisfies M r.base) {Kp : SmtModel → Prop}
+    (hsat : Satisfies M r.base)
     (hKp : ∀ s T, (∀ s' ∈ sigsR r, ¬(nm s'.name = s ∧ (s'.toDef (dataOf r)).ty = T)) → Keeps Kp s T) (hKM : Kp M)
     (hQ : Silent (silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M) :
@@ -1200,7 +1200,7 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
           have := namesCover_base r.base a haB _ _ hm
           exact absurd this hno.1)]
       exact hb a haB)
-    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ, hKM⟩
+    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf hg.2.2.2 (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ, hKM⟩
   exact ⟨M', h3, h8, h6, ⟨h5, h4⟩, h7⟩
 
 theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

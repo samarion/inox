@@ -87,7 +87,7 @@ theorem alikeIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O 
     generalize hK0 : ({ K with vals := Inox.Halts.readAll 1000 a ++ K.vals } : Known) = K' at h
     have hK' : KnownV (.admitted O P) O P [] K' vs := by
       subst hK0
-      refine ⟨hK.funs, fun e he => ?_, hK.trues⟩
+      refine ⟨hK.funs, fun e he => ?_, hK.trues, hK.lams⟩
       rcases List.mem_append.mp he with he | he
       · obtain ⟨w, hw⟩ := Inox.Halts.readAll_ok (Inox.Complete.feval_of_eval hS hRsp hTW hv) he
         exact ⟨w, m, Inox.Truth.feval_sound_guarded hS hTW.toAnswered hw⟩
@@ -358,7 +358,7 @@ theorem side_hasLike (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAd
   rw [bodyWith_has hO hRsp hTW hE hfa hcs (hfree f (by simp)) hlk hf'] at hv
   rw [bodyWith_has hO hRsp hTW hE hgb hcs (hfree g (by simp)) hlk hg']
   have hK' := knownV_keep (A := .admitted O R.program) (vs' := append_env cs bs)
-    ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues⟩
+    ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams⟩
     (q := fun x => !ws.contains x) fun x hx => by
       simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at hx
       exact Inox.Bridge.lookup_bind_not _ hcs hx

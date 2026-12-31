@@ -1463,6 +1463,27 @@ differ.
   [`NameLets.lean`](../Inox/NameLets.lean)). The solver's steps rewrite such a constraint without its let, so the
   constraint is also read with the value in the place of the variable (`letReadings`,
   [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)).
+  The type of a let whose value is a conditional or a call with functions as results is that of the bodies of the calls,
+  over variables for the values of their arguments (`letTyped` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
+- A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
+  conditional, for which the query has a constant. So the constraint is also read with a let for the
+  conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of
+  [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)); where only the types of the variables of the input say so, as for
+  `if q(x => x + c) = 0 then g else h` for a variable `q`, the let is added to the constraint, whose solutions stay the
+  same (`termLets_solution` of [`TermLets.lean`](../Inox/Certify/TermLets.lean)).
+  The value may be an application of a function to lambdas: its arguments are then named by lets too (`lamArgLets`), and
+  the condition of the conditional has to have a value and a type (`valuedAt`,
+  [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
+- Lambdas that only differ by the names of their parameters are one lambda for the solver. The constraint is also read with
+  the parameters named by how deep they are (`queryNames`), so that such lambdas have one name in the link as well.
+  A lambda in the body of another that the query names, which the reader makes with parameters of its own, has the name of
+  the one that it is equal to in this way (`Link.lr`).
+- The solver may have no reason to unfold a function that the lambdas that it compares call, or to apply a lambda that it
+  makes of an operation, as `v => h(v, c)` in `x => h(x(c), c) + 1`. The certificate has no template for these, so the checker
+  first reads the certificate with templates for them, from the definitions of the sources and from the lambdas
+  of the input (`withDefs` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)). The input is the same (`readInput_withDefs`),
+  and `certifyTotal_sound` speaks of each certificate that is read (`certificatesOf`). Functions whose bodies have
+  lambdas or quantifiers, or that have type parameters, get no template.
 - A program that doesn't compare functions has no constraint `h = g(1)` for the variable of
   `let h = g(1) in k(x => h(x) + 1)`. The link carries the let instead (`Link.lets`): the solutions that the theorems speak of
   give the variable the value of the expression (`LetAt`), so the two have one code, which is what the
@@ -1521,6 +1542,12 @@ differ.
   `y => 1 + h(y)` where `h` is `y => 1 + w(y)`. The expression of the input is then a let of the parameter, `h`, whose
   value is that of the inner lambda at the witness (`innerLamsIn`), and the captures of the query say what it is
   lowered to (`letArg` of [`Relation.lean`](../Inox/Lowered/Relation.lean)).
+  Where the body of an applied lambda calls a function that returns a lambda, as `wrap(y => x, h(x))` does in the branch of
+  a conditional, the expression is the lambda in the body of the function, under lets that give the parameters of the
+  function their values (`createdIn` of [`DiffCheck.lean`](../Inox/Joined/DiffCheck.lean)). An expression that applies
+  functions to datatypes or tuples of functions has a value too, as the semantics types these (`hasTyE` of
+  [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)). So does one that applies a variable to a lambda, which has
+  the type that its body is given (`lamSem` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)).
 - The lambdas of the constraints are read both as the input has them and as Inox simplifies them
   (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
@@ -2356,6 +2383,9 @@ values (`lamValues`, [`Rules/LamValues.lean`](../Inox/Rules/LamValues.lean)). Fo
 applies codes, it needs only that direction (`LamCode.ValuesOn`), which holds of the lambdas in the
 bodies of functions too (`valuesOn_of_failsIn`,
 [`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
+
+The certificate may say nothing of the failures at an argument that the model chooses, such as one at which two functions
+differ. The clauses then speak of the applications to it that the certificate has (`choiceFails`).
 
 Where Inox compares two functions that differ, it also asks whether they agree at the witness, with a
 Boolean constant that no other clause mentions: `d` in `d = (h x w = h y w)`. The reader makes it a

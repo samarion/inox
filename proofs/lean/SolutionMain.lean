@@ -255,7 +255,7 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
           | none => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
-      let Rs := opReadings certificate (inputReadings R0 sigsAt plain)
+      let Rs := withTermLets (opReadings certificate (inputReadings R0 sigsAt plain))
       match Report.best ((Rs.filterMap fun R => diagnoseLinked R.vars.length certificate checked r remaining R) ++
           Rs.filterMap (diagnoseLets certificate checked r remaining) ++
           Rs.filterMap (diagnoseNamed certificate checked r remaining) ++ bags) with
@@ -307,18 +307,20 @@ def main (args : List String) : IO UInt32 := do
       | .ok certificate =>
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
-        let certificate := shareTuples certificate
-        let acc := Thunk.mk fun _ => acceptTable certificate
-        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
-        match solutionWhyWithW byResults certificate acc with
+        let certificates := (certificatesOf certificate).map fun certificate =>
+          (certificate, Thunk.mk fun _ => acceptTable certificate)
+        match certificates.findSome? fun (certificate, acc) => solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
         | none =>
-          let d := diagnose certificate acc.get remaining
-          IO.println s!"not shown {file} {n}: {d.why}"
-          if links then
-            for line in d.census do IO.println s!"  census: {line}"
+          -- the last one has the script as it is, which may be the only one that the checker accepts
+          for (certificate, acc) in ((certificates.filter fun (_, acc) => acc.get matches .ok _) ++ certificates).take 1 do
+            let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
+            let d := diagnose certificate acc.get remaining
+            IO.println s!"not shown {file} {n}: {d.why}"
+            if links then
+              for line in d.census do IO.println s!"  census: {line}"
       (← IO.getStdout).flush
   IO.println (s!"certify holds of {proved} of {total} certificates " ++
     (if byResults then "(Inox.Certify.certifyTotal_sound)" else

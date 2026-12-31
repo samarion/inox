@@ -177,8 +177,13 @@ the applications of a lambda that captures it are then not those of its body. Th
 - calls of functions of the input that always give a value (`classOf`, `Inox/Joined/Valued.lean`),
   such as a composition of functions, at arguments that it takes. A call that may give no value is
   excluded, since the script says nothing of such a call;
+- applications of function values by the dispatchers of the query, and constructions, fields and operations of such
+  terms (`capApp_spec`, `capCuts`): the default values that a model takes are results of the types of the function
+  values (`appsValued_of`), so that the applications have values of the input;
 - constants that a step of the certificate defines as such a term, such as another lambda that the
   same body creates. The rules ask for these definitions as a guard of the lambda.
+  Where another lambda captures such a constant, the check reads its code with the definition in place
+  (`nestedConsts`, [`AppResults.lean`](../Inox/Joined/AppResults.lean)).
 
 The lambda may capture variables that lets of the body bind, of any types. The query passes the
 function symbol the arguments of the instance only, so the link reads the lambda with these lets
@@ -206,6 +211,7 @@ applications in the places of the operations (`opBodies`). `applyOps_vals` (`Ino
 states that the two bodies have the same values, wherever the operation is and whether the
 evaluation reaches it or not, so that both the unfoldings and the failures transfer. The operations are
 divisions, applications of function values and calls of uninterpreted functions.
+They may be operands of operations on tuples, strings, bitvectors, sets, bags and maps too (`exchangeIn`).
 An operation on constants alone stays in the body, even if it is of the form of such a lambda, so the bodies
 are compared with it as an operation and as an application (`appliedOps`).
 
