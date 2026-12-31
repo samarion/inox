@@ -4048,7 +4048,7 @@ def Link.restypOfAux (L : Link) (R : InputRead) (f t : Id) : Bool :=
   | some T, some g, some (_, k', U') =>
     match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
     | some (Ts, U), some (_, k) =>
-      closedIn 100 [] U &&
+      (closedIn 100 [] U || closedIn 100 [] (baseTy U) && tyAlpha U' (baseTy U)) &&
         (Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) ||
           (T matches .PiType _ (.RefinementType _ _ _)) && Ts.all (L.refPar R) &&
             (R.refinedAt (L.fn f) || Ts.all (L.freePar R) || (L.uguardOf R f).isSome)) &&
