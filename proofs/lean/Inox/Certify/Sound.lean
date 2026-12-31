@@ -203,41 +203,79 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
 
 /-! ## The arms -/
 
+/-- Type arguments keep the results of a type of function values of `plainResTy`. -/
+theorem plainResTy_tyAt {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : plainResTy T = true)
+    (σ : List (Id × Ty)) :
+    Inox.Joined.fnResTy (tyAt σ T) = Inox.Joined.fnResTy T ∧ foResTy cs ss (tyAt σ T) = foResTy cs ss T := by
+  cases T <;> simp only [plainResTy, Bool.false_eq_true] at h <;>
+    simp only [tyAt, Inox.TypeSubst.dsubst, Inox.Joined.fnResTy, foResTy,
+      Inox.TypeSubst.dsubst_plain _ h, and_self]
+
 /-- The interpretations of the encoded input of `varsWhy`, where they are typed, meet `CallsTyped`: under
-total functions, `foResultsCheck` gives them results without functions. -/
-theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inox.Input.Coverage}
-    {R0 R1 Re : InputRead} (h : foResultsCheck C Re = true)
+total functions, `fnResultsCheck` gives them results without functions, or of types whose function values have
+results of their types (`Inox.Joined.callsTyped_of_closed`). -/
+theorem callsTyped_fnResults {O : Oracle} (hO : O.Sound) {C : Inox.Input.Coverage} {R0 R1 Re : InputRead}
+    [hKA : KeepsAdmitted O
+      ({ Inox.BagInput.refinedIn C R1 Re with interps := Inox.BagInput.allInterps C R0 Re } : InputRead).program]
+    (hTW : O.TypingWF
+      ({ Inox.BagInput.refinedIn C R1 Re with interps := Inox.BagInput.allInterps C R0 Re } : InputRead).program)
+    (h : fnResultsCheck C Re = true)
     (hit : InputRead.InterpsTyped O
       { Inox.BagInput.refinedIn C R1 Re with interps := Inox.BagInput.allInterps C R0 Re })
     (bs : List Binding) :
     InputRead.CallsTyped O { Inox.BagInput.refinedIn C R1 Re with interps := Inox.BagInput.allInterps C R0 Re } 0 bs := by
-  refine callsTyped_of_foResults hO hTA hit (fun htot T v hv => ?_) bs
-  obtain ⟨f, tparams, T0, tps, ps, pts, r, b, hm, hb, hl, rfl, -⟩ := hv
-  have htot : Re.total = true := htot
-  simp only [foResultsCheck, htot, Bool.not_true, Bool.false_or, List.all_eq_true] at h
-  have h := h _ hm
-  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-    List.all_eq_true] at h
-  obtain ⟨⟨h1, h3⟩, h2⟩ := h
-  rcases List.mem_append.1 hb with hb | hb
-  · have := h2 _ hb
-    show foResTy Re.ctors Re.sorts _ = true
-    simpa [hl] using this
-  rcases List.mem_append.1 hb with hb | hb
-  swap
-  · obtain ⟨g, us, qs, pts', r', c, he, hk, -⟩ := Inox.BagInput.mem_genInterps hb
-    cases he
-    simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
-    exact foResTy_tyAt (h3.resolve_left (by simp [hk.1])) _
-  · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
-    obtain ⟨_, _, _, _, _, _, he', hi⟩ := Inox.BagInput.guardedInterp_spec he
-    cases hi
-    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he'
-    have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
-    subst ht
-    simp only [List.zip_nil_left, tyAt_nil]
-    show foResTy Re.ctors Re.sorts _ = true
-    simpa using h1
+  unfold fnResultsCheck at h
+  generalize fnResultTys C Re = L at h
+  cases htot0 : Re.total with
+  | false => intro htot; exact absurd ((show Re.total = true from htot).symm.trans htot0) (by simp)
+  | true =>
+  simp only [fnResultsCheckWith, htot0, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hcl, h⟩ := h
+  refine Inox.Joined.callsTyped_of_closed hO hTW (Inox.Joined.closedTysB_sound hcl) (fun htot T v hv => ?_) bs
+  have hres : resInB Re.ctors Re.sorts L T = true := by
+    obtain ⟨f, tparams, T0, tps, ps, pts, r, b, hm, hb, hl, rfl, -⟩ := hv
+    have h := h _ hm
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+      List.all_eq_true] at h
+    obtain ⟨⟨h1, h3⟩, h2⟩ := h
+    rcases List.mem_append.1 hb with hb | hb
+    · have := h2 _ hb
+      simpa [hl] using this
+    rcases List.mem_append.1 hb with hb | hb
+    swap
+    · obtain ⟨g, us, qs, pts', r', c, he, hk, -⟩ := Inox.BagInput.mem_genInterps hb
+      cases he
+      simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
+      rcases h3.resolve_left (by simp [hk.1]) with h3 | ⟨hp, h3⟩
+      · simp only [resInB, foResTy_tyAt h3, Bool.true_or]
+      · obtain ⟨e1, e2⟩ := plainResTy_tyAt (cs := Re.ctors) (ss := Re.sorts) hp (tparams.zip us)
+        simpa only [resInB, e1, e2] using h3
+    · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
+      obtain ⟨_, _, _, _, _, _, he', hi⟩ := Inox.BagInput.guardedInterp_spec he
+      cases hi
+      obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he'
+      have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
+      subst ht
+      simp only [List.zip_nil_left, tyAt_nil]
+      simpa using h1
+  obtain ⟨f, tparams, T0, tps, ps, pts, r, b, hm, hb, hl, rfl, rfl⟩ := hv
+  obtain ⟨hFT, -, hRR⟩ := hit.2.2 f tparams T0 hm tps ps pts r b hb hl
+  refine ⟨?_, fun xs n r hx ha => ?_⟩
+  · revert hres
+    cases tyAt (tparams.zip tps) T0 <;> simp [resInB, foResTy, Inox.Joined.fnResTy]
+  have hargs := argsOf_of_clo hO hFT hx
+  refine ⟨hRR (by simp only [InputRead.refinedAt, htot, Bool.true_or]) xs hargs n r ha, ?_⟩
+  simp only [resInB, Bool.or_eq_true] at hres
+  rcases hres with hf | hU
+  · left
+    have hFT := hFT.2
+    generalize tyAt (tparams.zip tps) T0 = T at *
+    cases T <;> simp only [foResTy, Bool.false_eq_true] at hf
+    · exact ofTy_nf (ofTy_of_base _ ((hFT.2 xs hargs).answer hTW.toAnswered n r ha).1) hf
+    · exact ofTy_nf (ofTy_of_base _ ((hFT.2 xs hargs).answer hTW.toAnswered n r ha).1) hf
+  · right
+    obtain ⟨U, hU, hm⟩ := Option.any_eq_true.1 hU
+    exact ⟨U, hU, Inox.Joined.memTy_mem hm⟩
 
 /-- The variables in the place of the lambdas change none of the types that the input declares. -/
 theorem nameLams_sigsFit {is : List Interpretation} : ∀ (ds : List NamedLam) {R : InputRead},
@@ -633,7 +671,7 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         exact fun vs => linkedWhy_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr
           ⟨rfl, rfl⟩ htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs
-          (callsTyped_foResults h1 (h4 Re.program).toAnswered hun hit1 _)
+          (callsTyped_fnResults h1 (hKA := hKA) (h4 _) hun hit1 _)
           fun _ _ _ _ hp => by cases hp
       · simp at h
     · simp at h
