@@ -497,7 +497,8 @@ theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
   rw [key vs v hv, hret]
   refine ⟨trivial, fun vs' v' hvs' htr hv' => ?_⟩
   rw [key vs' v' hv', decArgs_congr (trVs_canonDs hD hfo vs vs' _
-    (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact hqa p hp)
+    (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact (qArgF_spec (hqa p hp)).1)
+    (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact (qArgF_spec (hqa p hp)).2)
     (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') htr)]
 
 /-- **The closures of the lambdas that the link names by codes agree**: each is of the kind of its

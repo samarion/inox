@@ -116,11 +116,11 @@ variable {Hs : List Ty → Ty → Id → Prop} {D : List Data}
 /-- Arguments of the types `As` with the same SMT values, where the types are those on which the
 SMT values are injective up to the equality of the semantics (`hpl`) or types of function values,
 are the same up to that equality and up to closures of the same function and code. -/
-theorem sameArgs_of_trV {S : List Id}
-    (hpl : ∀ v v' A, qArg S A = true → @HasV (mkTyping Hs) D v A →
+theorem sameArgs_of_trV {Q : Ty → Prop}
+    (hpl : ∀ v v' A, Q A → @HasV (mkTyping Hs) D v A →
       @HasV (mkTyping Hs) D v' A → trV D v = trV D v' → canonD v = canonD v') :
     ∀ {vs vs' : List Value} {As : List Ty},
-      (∀ A ∈ As, qArg S A = true ∨ ∃ As' B', A = .FunctionType As' B') →
+      (∀ A ∈ As, Q A ∨ ∃ As' B', A = .FunctionType As' B') →
       List.Forall₂ (@HasV (mkTyping Hs) D) vs As → List.Forall₂ (@HasV (mkTyping Hs) D) vs' As →
       vs.map (trV D) = vs'.map (trV D) →
       ∃ vs1, List.Forall₂ SameArg vs vs1 ∧ canonDs vs1 = canonDs vs'

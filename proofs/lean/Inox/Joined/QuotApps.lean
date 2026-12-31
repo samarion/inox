@@ -1450,7 +1450,7 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
         Has K.kinds Cd (.tuple ks) (.TupleV xs) →
         Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         Has K.kinds Cd (.tuple ks) (.TupleV zs) → VKs K C ks xs xs' CT → VKs K C ks ys ys' CT →
-          List.Forall₂ (HasV D) xs' Us → List.Forall₂ (HasV D) ys' Us → (∀ U ∈ Us, qArg S U = true) →
+          List.Forall₂ (HasV D) xs' Us → List.Forall₂ (HasV D) ys' Us → (∀ U ∈ Us, qArgF D S U = true) →
             xs'.map (trV D) = ys'.map (trV D) → VKs K C ks zs ys' CT → VKs K C ks zs xs' CT
   | [], _, _, _, xs', ys', _, _, .tupleNil, .tupleNil, .tupleNil, hx, hy, _, _, _, _, _ => by
     cases xs' with
@@ -1464,7 +1464,8 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
       refine ⟨?_, H.vks_move hCD (fun i h => hk i (.tail _ h)) as bs cs hx.2 hy.2 ts1 ts2
         (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
       rcases hk k (.head _) with ⟨m1, k1⟩ | hc
-      · have h1 := (H.veq_iff m1 k1 a b hx.1 hy.1 (hU _ (.head _)) t1 t2).2 he.1
+      · have h1 := (H.veq_iff m1 k1 a b hx.1 hy.1 (qArgF_spec (hU _ (.head _))).1
+          (qArgF_spec (hU _ (.head _))).2 t1 t2).2 he.1
         have h2 := (H.veq_low m1 k1 b c hy.1).2 hz.1
         have hs := fun {v} (h : Has K.kinds Cd k v) => H.bools k1 h
         exact (H.veq_low m1 k1 a c hx.1).1
@@ -1487,7 +1488,7 @@ theorem graphTy_apps {G : Graph}
     {Dc : Id → Bool} {dc : List Id} (hCD : ClsData L.cmap C Dc dc)
     (hks : ∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsLK Dc i = true)
     (hG : G g.name = some (appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k))
-    (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArg S p.2 = true) : GraphTy G D g := by
+    (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArgF D S p.2 = true) : GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩
   obtain ⟨hn, j, vs', r, rfl, ⟨w, us, n, hw, hus, hu, hr⟩, hv⟩ := appBy_some h
   refine ⟨hret ▸ hn, fun ws v' hws ht h' => ?_⟩
@@ -1505,7 +1506,7 @@ theorem graphTy_apps {G : Graph}
     have := ht.1
     simp only [trV] at this
     injection this
-  have hq : ∀ U ∈ ps.map Prod.snd, qArg S U = true := fun U h => by
+  have hq : ∀ U ∈ ps.map Prod.snd, qArgF D S U = true := fun U h => by
     obtain ⟨p, hm, rfl⟩ := List.mem_map.mp h
     exact hp p (.tail _ hm)
   have e : AppAt Gs O Ps L C Cd CT g.name ks j vs' = AppAt Gs O Ps L C Cd CT g.name ks j ws' :=

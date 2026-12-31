@@ -192,7 +192,7 @@ end
 /-- `nrm` keeps the value of Logos of a value of a type that the semantics compares. -/
 theorem trV_nrm {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
     {v : Value} {T : Ty} (hT : qArg S T = true) (h : HasV D v T) : trV D (nrm v) = trV D v :=
-  (trV_canonD hD (hasV_nrm h) h (foV_qArg hD hS _ _ hT (hasV_nrm h)) (foV_qArg hD hS _ _ hT h)).mpr
+  trV_eq_of_canonD hD (hasV_nrm h) h (foV_qArg hD hS _ _ hT (hasV_nrm h)) (foV_qArg hD hS _ _ hT h)
     (canonD_nrm v)
 
 mutual

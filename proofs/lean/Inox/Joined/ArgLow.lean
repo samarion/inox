@@ -1224,6 +1224,26 @@ theorem trVs_canonKs {D : List Data} (hD : DataOk D) {S : List Id}
   | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => by simp at h
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 
+/-- `trVs_canonKs`, where the types of the arguments hold no map over Booleans or bit-vectors: the
+arguments have one normal form `canonD`. -/
+theorem trVs_canonDs {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (foData D S) = true) :
+    ∀ (vs vs' : List Value) (Ts : List Ty), (∀ T ∈ Ts, qArg S T = true) →
+      (∀ T ∈ Ts, finFreeD D T = true) →
+      HasVs D vs Ts → HasVs D vs' Ts → vs.map (trV D) = vs'.map (trV D) → canonDs vs = canonDs vs'
+  | [], [], _, _, _, _, _, _ => rfl
+  | v :: vs, v' :: vs', T :: Ts, hT, hf, h1, h2, h => by
+    simp only [HasVs] at h1 h2
+    simp only [List.map_cons, List.cons.injEq] at h
+    have hq := hT T (.head _)
+    have hfT := hf T (.head _)
+    simp only [canonDs, (trV_canonD hD h1.1 h2.1 (foV_qArg hD hS v T hq h1.1)
+      (foV_qArg hD hS v' T hq h2.1) (noFin_hasV hfT h1.1) (noFin_hasV hfT h2.1)).mp h.1,
+      trVs_canonDs hD hS vs vs' Ts (fun U hU => hT U (.tail _ hU)) (fun U hU => hf U (.tail _ hU))
+        h1.2 h2.2 h.2]
+  | [], _ :: _, _, _, _, _, _, h | _ :: _, [], _, _, _, _, _, h => by simp at h
+  | _ :: _, _ :: _, [], _, _, h1, _, _ => by simp [HasVs] at h1
+
 theorem eq_int_of_canonD {v : Value} {i : Int} (h : canonD (.IntV i) = canonD v) : v = .IntV i := by
   cases v <;> simp_all [canonD]
 

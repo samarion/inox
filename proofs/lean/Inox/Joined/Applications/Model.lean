@@ -2045,8 +2045,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           simp only [appGraph, hT, Option.some.injEq] at hg
           subst hg
           obtain ⟨vs1, hs1, hc1⟩ := sameArgs_of_trV (fun v v' A hA h1 h2 he =>
-            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A hA h1)
-              (foV_qArg hD hSD v' A hA h2)).mp he)
+            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A (qArgF_spec hA).1 h1)
+              (foV_qArg hD hSD v' A (qArgF_spec hA).1 h2) (noFin_hasV (qArgF_spec hA).2 h1)
+              (noFin_hasV (qArgF_spec hA).2 h2)).mp he)
             (fun A hA' => by
               have := hAs A hA'
               revert this
@@ -2111,8 +2112,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           simp only [appGraph, hT, Option.some.injEq] at hg
           subst hg
           obtain ⟨vs1, hs1, hc1⟩ := sameArgs_of_trV (fun v v' A hA h1 h2 he =>
-            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A hA h1)
-              (foV_qArg hD hSD v' A hA h2)).mp he)
+            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A (qArgF_spec hA).1 h1)
+              (foV_qArg hD hSD v' A (qArgF_spec hA).1 h2) (noFin_hasV (qArgF_spec hA).2 h1)
+              (noFin_hasV (qArgF_spec hA).2 h2)).mp he)
             (fun A hA' => by
               have := hAs A hA'
               revert this
