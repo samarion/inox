@@ -99,9 +99,11 @@ the parts depend on each other:
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
-   facts ([Where Inox has no chain](accepted-rules.md#where-inox-has-no-chain)): `Dispatched` and `Typed` introduce what they speak of,
-   later blockers of `Enables` targets are new reasons for the target, `Unreachable` and `Holds` rest on the query, and `Congruence`
-   of counterexample instances needs congruence. The checker or the rules have to change for these.
+   facts when Inox applies them ([Where Inox has no chain](accepted-rules.md#where-inox-has-no-chain)). The checker now reads
+   `Typed` rules of open typings as definitions, the blocker of a `Dispatched` rule as one of the last `rest` of its dispatch,
+   and later blockers of an `Enables` target that don't depend on it as blockers of its step: no `Typed` fact remains, and
+   every `Dispatched` fact and all but the recursive later `Enables` are chained at refutation. `Unreachable` and `Holds` rest
+   on the query, and `Congruence` of counterexample instances needs congruence: their premises need more than the steps.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
 4. **The counterexamples and the axioms**, which rest on both.
