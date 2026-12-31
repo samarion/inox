@@ -7243,8 +7243,55 @@ def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (T
   if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome &&
     (!isFnTy T || L.ontoFn R T) then L.freeElem R r T else none
 
+/-- The kinds of maps whose keys are of a kind of tables (`LK.isTab`): those of `tabK`. -/
+def tabElemK (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
+  | .MapType A B => if (ekOf τ ds A).any LK.isTab then tabK τ ds A B else none
+  | _ => none
+
+/-- `Link.sortTyped` and `Link.guardSort` at a map of `tabElemK`, whose type is of `tabTyOk`. -/
+def Link.tabSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
+  let D := dataOf r
+  let A := lowTy L.τs L.μ T
+  tabTyOk D L.τ L.τs L.μ T && Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
+    wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D &&
+    (L.symTy R T).any (Inox.Lowered.tyEq 100 · A)
+
+/-- The keys of a map of `tabElemK` are first-order and all what values of the input are lowered to,
+and so are its values, which have no maps over Booleans or bit-vectors (`finFreeD`) and whose parts are
+given as `rightTy` says. -/
+def Link.tabRight (L : Link) (R : InputRead) (r : TermSteps) (ky : Ty → Bool) : Ty → Bool
+  | .MapType A B =>
+    ky A && ontoTy L.τs (L.ontoData R r) (fun _ => false) ky A &&
+      ontoTy L.τs (L.ontoData R r) (fun _ => false) ky B &&
+      rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) B &&
+      finFreeD (dataOf r) (lowTy L.τs L.μ B)
+  | _ => false
+
+/-- `Link.guardElem` at a map over keys of a kind of tables (`tabElemK`), whose type is of `tabTyOk`
+and whose keys and values are given by values of the input (`Link.tabRight`). -/
+def Link.guardTab (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  match tabElemK L.τ (L.witDs R) T with
+  | some k =>
+    let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
+    if L.tabSort R r T && (L.tabRight R r ky T &&
+        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
+    then some (lowTy L.τs L.μ T, k) else none
+  | none => none
+
+/-- `Link.guardElem` at a type whose values are lowered along the type (`Link.gk`). -/
+def Link.guardFn (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  match L.gk R T with
+  | some k =>
+    let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
+    if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
+        (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
+          finFreeD (dataOf r) (lowTy L.τs L.μ T)))
+    then some (lowTy L.τs L.μ T, k) else none
+  | none => none
+
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
-values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
+values: the type that `T` is lowered to, for a type of elements (`ekOf`), for a map over keys of a kind
+of tables (`Link.guardTab`), and for one whose values are
 lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
 of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`).
 The key types of the sort are of the kinds of keys of the kind (`tagsB`), which the symbol needs to
@@ -7257,14 +7304,7 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
         (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
           finFreeD (dataOf r) (lowTy L.τs L.μ T)))
     then some (lowTy L.τs L.μ T, k) else none
-  | none => match L.gk R T with
-    | some k =>
-      let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
-      if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
-          (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
-            finFreeD (dataOf r) (lowTy L.τs L.μ T)))
-      then some (lowTy L.τs L.μ T, k) else none
-    | none => none
+  | none => (L.guardTab R r T).or (L.guardFn R r T)
 
 /-- `Link.qtyElem` for a type `T` without refinements whose values the typing symbol `g` guards in the
 query (`guardedParam`): the symbol is one of `T` up to the names of the variables that it binds, at the

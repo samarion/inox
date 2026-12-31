@@ -355,8 +355,24 @@ theorem lowerOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (M : List (Id × List Ty × Id)) :
     lowerOk { R with interps := is } L M = lowerOk R L M := rfl
 
+theorem guardTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    L.guardTab { R with interps := is } r = L.guardTab R r := by
+  funext T
+  unfold Link.guardTab
+  rw [show L.tabSort { R with interps := is } r = L.tabSort R r from rfl,
+    show L.tabRight { R with interps := is } r = L.tabRight R r from rfl,
+    show L.witDs { R with interps := is } = L.witDs R from rfl,
+    show L.sig { R with interps := is } = L.sig R from rfl]
+
+theorem guardFn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    L.guardFn { R with interps := is } r = L.guardFn R r := rfl
+
 theorem guardElem_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    L.guardElem { R with interps := is } r = L.guardElem R r := rfl
+    L.guardElem { R with interps := is } r = L.guardElem R r := by
+  funext T
+  unfold Link.guardElem
+  rw [guardTab_interps, guardFn_interps]
+  rfl
 
 theorem lowerConsWBy_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :

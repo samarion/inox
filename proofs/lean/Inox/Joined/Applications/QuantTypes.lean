@@ -71,12 +71,20 @@ theorem lowM_withUr : lowM R r ({ L with ur := u, rf := f } : Link) = lowM R r L
   rw [show linkProgram R r ({ L with ur := u, rf := f } : Link) = linkProgram R r L from rfl]
   rfl
 
-theorem guardElem_withUr : ({ L with ur := u, rf := f } : Link).guardElem R r = L.guardElem R r := by
+theorem guardTab_withUr : ({ L with ur := u, rf := f } : Link).guardTab R r = L.guardTab R r := by
   funext T
   have h1 : ({ L with ur := u, rf := f } : Link).witDs R = L.witDs R := rfl
+  have h2 : ({ L with ur := u, rf := f } : Link).tabSort R r T = L.tabSort R r T := rfl
+  have h3 : ({ L with ur := u, rf := f } : Link).tabRight R r = L.tabRight R r := rfl
+  have h11 : (({ L with ur := u, rf := f } : Link).sig R).eqSorts = (L.sig R).eqSorts := rfl
+  have h12 : tagsB (({ L with ur := u, rf := f } : Link).sig R) = tagsB (L.sig R) := by
+    funext ds k T; exact tagsB_congr (by funext A B; unfold LSig.keyTyB; rfl) k T
+  unfold Link.guardTab
+  rw [h1, h2, h3, h11, h12]
+
+theorem guardFn_withUr : ({ L with ur := u, rf := f } : Link).guardFn R r = L.guardFn R r := by
+  funext T
   have h2 : ({ L with ur := u, rf := f } : Link).guardSort R r T = L.guardSort R r T := rfl
-  have h3 : ({ L with ur := u, rf := f } : Link).ontoData R r = L.ontoData R r := rfl
-  have h4 : ({ L with ur := u, rf := f } : Link).rightKd R r = L.rightKd R r := rfl
   have h5 : ({ L with ur := u, rf := f } : Link).gk R T = L.gk R T := rfl
   have h6 : ({ L with ur := u, rf := f } : Link).cgFn R = L.cgFn R := rfl
   have h7 : ({ L with ur := u, rf := f } : Link).ontoKf R r = L.ontoKf R r := rfl
@@ -86,9 +94,21 @@ theorem guardElem_withUr : ({ L with ur := u, rf := f } : Link).guardElem R r = 
   have h11 : (({ L with ur := u, rf := f } : Link).sig R).eqSorts = (L.sig R).eqSorts := rfl
   have h12 : tagsB (({ L with ur := u, rf := f } : Link).sig R) = tagsB (L.sig R) := by
     funext ds k T; exact tagsB_congr (by funext A B; unfold LSig.keyTyB; rfl) k T
-  unfold Link.guardElem
-  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12]
+  unfold Link.guardFn
+  rw [h2, h5, h6, h7, h8, h9, h10, h11, h12]
   rfl
+
+theorem guardElem_withUr : ({ L with ur := u, rf := f } : Link).guardElem R r = L.guardElem R r := by
+  funext T
+  have h1 : ({ L with ur := u, rf := f } : Link).witDs R = L.witDs R := rfl
+  have h2 : ({ L with ur := u, rf := f } : Link).guardSort R r T = L.guardSort R r T := rfl
+  have h3 : ({ L with ur := u, rf := f } : Link).ontoData R r = L.ontoData R r := rfl
+  have h4 : ({ L with ur := u, rf := f } : Link).rightKd R r = L.rightKd R r := rfl
+  have h11 : (({ L with ur := u, rf := f } : Link).sig R).eqSorts = (L.sig R).eqSorts := rfl
+  have h12 : tagsB (({ L with ur := u, rf := f } : Link).sig R) = tagsB (L.sig R) := by
+    funext ds k T; exact tagsB_congr (by funext A B; unfold LSig.keyTyB; rfl) k T
+  unfold Link.guardElem
+  rw [h1, h2, h3, h4, h11, h12, guardTab_withUr, guardFn_withUr]
 
 theorem qtyGuard_withUr (T : Ty) (g : Id) :
     ({ L with ur := u, rf := f } : Link).qtyGuard R r T g = L.qtyGuard R r T g := by
@@ -110,7 +130,7 @@ theorem qtyElem_withUr (T : Ty) :
 theorem qtyGuard_inBs (T : Ty) (g : Id) :
     (L.withInBs bs).qtyGuard R r T g = L.qtyGuard R r T g := by
   unfold Link.qtyGuard
-  rw [lowM_inBs]
+  rw [lowM_inBs, guardElem_inBs]
   rfl
 
 theorem qtyTypFn_withUr (T : Ty) (g : Id) :

@@ -154,7 +154,25 @@ theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
   funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_inBs, freeTrue_inBs]
 
-theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
+theorem tabSort_inBs : (L.withInBs bs).tabSort R r = L.tabSort R r := rfl
+
+theorem tabRight_inBs : (L.withInBs bs).tabRight R r = L.tabRight R r := rfl
+
+theorem witDs_inBs : (L.withInBs bs).witDs R = L.witDs R := rfl
+
+theorem guardTab_inBs : (L.withInBs bs).guardTab R r = L.guardTab R r := by
+  funext T
+  unfold Link.guardTab
+  rw [tabSort_inBs, tabRight_inBs, witDs_inBs, sig_inBs]
+  rfl
+
+theorem guardFn_inBs : (L.withInBs bs).guardFn R r = L.guardFn R r := rfl
+
+theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := by
+  funext T
+  unfold Link.guardElem
+  rw [guardTab_inBs, guardFn_inBs]
+  rfl
 
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 

@@ -3918,8 +3918,17 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW
+    have eG (T : Ty) (g : Id) : L.qtyGuard { R with interps := is } r T g = L.qtyGuard R r T g := by
+      unfold Link.qtyGuard
+      rw [guardElem_interps]
+      rfl
     have e (p : Ty × Ty × Inox.Lowered.LK × Option Id) :
-        Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := rfl
+        Link.qtyOk { R with interps := is } r L p = Link.qtyOk R r L p := by
+      obtain ⟨T, T', k, _ | g⟩ := p
+      · rfl
+      · unfold Link.qtyOk
+        simp only [eG]
+        rfl
     have e6 : selfsOk { R with interps := is } = selfsOk R := rfl
     simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, e6, funext e]
   have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by

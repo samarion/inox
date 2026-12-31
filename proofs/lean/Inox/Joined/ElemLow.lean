@@ -992,6 +992,45 @@ theorem tabK_spec {A B : Ty} {e : LK} (h : tabK τ ds A B = some e) :
   split at h <;> cases h
   next hk hw hc => exact ⟨_, _, hk, hw, hc, rfl⟩
 
+/-- A kind of keys of `ekOf` that has tables is that of the Booleans or of bit-vectors, lowered to
+themselves, whose tables are over all the values of the lowered type. -/
+theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab = true →
+    finTag (lowTy τs M A) = true ∧ k.tabKeys = tagKeys (lowTy τs M A)
+  | .BooleanType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
+  | .BVType s w, _, h, ht => by
+    simp only [ekOf] at h
+    split at h <;> cases h
+    cases s <;> simp_all [LK.isTab, LK.tabKeys, lowTy, finTag]
+  | .RefinementType _ T _, _, h, ht => by
+    simpa only [lowTy] using ekOf_tabKeys (A := T) h ht
+  | .IntegerType, _, h, ht | .RealType, _, h, ht | .StringType, _, h, ht | .CharType, _, h, ht
+  | .UnitType, _, h, ht | .RoundingModeType, _, h, ht => by cases h; simp [LK.isTab] at ht
+  | .FPType _ _, _, h, ht => by
+    simp only [ekOf] at h
+    split at h <;> cases h
+    simp [LK.isTab] at ht
+  | .TypeParameter _, _, h, ht => by
+    obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .ADTType s Us, _, h, ht => by
+    simp only [ekOf] at h
+    split at h
+    · cases h; simp [LK.isTab] at ht
+    · split at h <;> cases h; simp [LK.isTab] at ht
+  | .TupleType _, _, h, ht => by
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .SigmaType ps U, _, h, ht => by
+    rw [ekOf_sigma] at h
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .SetType _, _, h, ht => by
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
+  | .MapType A B, _, h, ht => by
+    simp only [ekOf] at h
+    split at h <;> cases h
+    simp [LK.isTab] at ht
+  | .BagType _, _, h, _ | .FunctionType _ _, _, h, _ | .PropType, _, h, _ | .PiType _ _, _, h, _ => by
+    simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+
 /-- The maps of a type of `tabK` are of its kind, whatever `Cd.coll` asks. -/
 theorem tab_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) {A B : Ty} {e : LK}
     (h : tabK τ ds A B = some e) {x : Value} (hx : OfTy cs ss (.MapType A B) x) :
@@ -1061,6 +1100,22 @@ theorem tab_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) {A B :
     hasEs_iff.mpr fun en hen => ?_⟩
   obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
   exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
+
+/-- The lowered type of a map of `tabK` and `tabTyOk` is compared by the semantics. -/
+theorem tab_eq (hF : FoData D) {A B : Ty} (hok : tabTyOk D τ τs M (.MapType A B) = true) :
+    EqTy D (lowTy τs M (.MapType A B)) := by
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, -⟩, -⟩, -⟩ := hok
+  have h1 := ek_eqTy hF hA
+  have h2 := ek_eqTy hF hB
+  exact ⟨⟨h1.1, h2.1⟩, .inr ⟨hF, ⟨h1.2, h2.2⟩⟩⟩
+
+/-- The lowered type of a map of `tabK` and `tabTyOk` is one of the bridge, over finite keys. -/
+theorem tab_frag (hF : FoData D) {A B : Ty} (hok : tabTyOk D τ τs M (.MapType A B) = true) :
+    FragTy D (lowTy τs M (.MapType A B)) := by
+  simp only [tabTyOk, Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨⟨hA, hB⟩, hfk⟩, hss⟩, hff⟩ := hok
+  exact ⟨ek_frag hF hA, ek_frag hF hB, Or.inr ⟨hfk, hss⟩, ek_eq hF hA, ek_eq hF hB, hff⟩
 
 /-! ## Variables of sets and maps -/
 
