@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 19:22 (Zurich).
+Last update: December 31, 2026, 20:49 (Zurich).
 
 ## The goal
 
@@ -178,6 +178,14 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 20:49.** On `fourteenth-batch`: quantifiers of the input at every type of their variables, measured with one generated input for each place of a
+  quantifier and each type (`feature_matrix.py`). The variables of the query that witness a quantifier have values also where the quantifier holds, and the query
+  reads such a quantifier as its instance there (`instHeld`), so quantifiers that are premises or parts of disjunctions are lowered like those that are asserted. Quantifiers
+  in an equality with a Boolean are assumed too (`trueParts`, `evOf`). With total functions,
+  61 of the 87 inputs are accepted. Also merged: the premises of the clauses of typings and of bodies (`template-clauses`), functions that recurse on a smaller integer
+  (`function-value-witnesses-tenth`), and the repair of the quotient checks for floating-point keys (`fp-key-count`). Not compiled as a whole yet.
+  Not covered yet: parameters of refined types in `instHeld`, sets that are witnesses, the instance that shows that a quantifier named by a false Boolean holds
+  (`HoldsCx` is proved sufficient, no check decides it), and quantifiers over sets and functions that fail under partial functions.
 - **December 31, 19:22.** On `fourteenth-batch`: each counterexample of a quantifier is accepted for its own reason, where all had to have the same one. The files that the
   batch changes compile one by one; targets in a block of one step mean their blockers, so `EnablesMeant` of steps in order needs less (`semTargetsP_ordered`).
 - **December 31, 18:55.** The pull request is open on the fork, with the thirteenth batch. `fourteenth-batch` holds, not compiled yet as a whole: clauses of templates
