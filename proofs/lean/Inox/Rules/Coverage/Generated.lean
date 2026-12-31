@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.Coverage.Instance
+public import Inox.Rules.Coverage.Templates
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -89,19 +89,6 @@ theorem mem_under_of_mem {K : List (SmtTerm × Bool)} {l : SmtTerm} {p : SmtTerm
     (h : p ∈ K) : p ∈ under K l := by
   simp only [under, withUnits, List.mem_append]
   exact Or.inr (Or.inr h)
-
-theorem mem_lits_self (t : SmtTerm) (b : Bool) : (t, b) ∈ lits t b := by
-  unfold lits; exact List.mem_cons_self
-
-theorem mem_lits_and_left {x y : SmtTerm} {p : SmtTerm × Bool} (h : p ∈ lits x true) :
-    p ∈ lits (.and x y) true := by
-  unfold lits
-  exact List.mem_cons_of_mem _ (List.mem_append_left _ h)
-
-theorem mem_lits_and_right {x y : SmtTerm} {p : SmtTerm × Bool} (h : p ∈ lits y true) :
-    p ∈ lits (.and x y) true := by
-  unfold lits
-  exact List.mem_cons_of_mem _ (List.mem_append_right _ h)
 
 theorem mem_lits_not {x : SmtTerm} {b : Bool} {p : SmtTerm × Bool} (h : p ∈ lits x (!b)) :
     p ∈ lits (.not x) b := by
@@ -555,5 +542,23 @@ theorem coveredITX_genClause {r : TermSteps} {Rf : List Inox.Bridge.Refinement} 
     (hg : GenClause r.baseLits (subst2 (instSubst r defs) (__eo_to_smt c))) :
     Inox.Rules.coveredITX r Rf typed X c = true :=
   coveredITX_role hi hc hb hg.role
+
+/-- **The equations of the bodies**: `function body`, `merge-calls equation`, the `equation` of the
+typings, `(=> g (= (f args) body))`, where the call of the instance gives a value under the guard,
+so that it is an instance of the defining equation of `f` (`Sources.eqInstS`). -/
+theorem coveredITX_genEquation {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {X : List SmtTerm} {defs cs : List Term} (hi : (defs, cs) ∈ r.instances) {c : Term}
+    (hc : c ∈ cs) (hb : substB (instSubst r defs) (__eo_to_smt c) = true)
+    {g lhs rhs : SmtTerm} (hcl : __eo_to_smt c = .imp g (.eq lhs rhs))
+    (hleaf : orLeaves (subst2 (instSubst r defs) g) = [subst2 (instSubst r defs) g])
+    (hgt : __smtx_typeof (subst2 (instSubst r defs) g) = .Bool)
+    (het : __smtx_typeof (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = .Bool)
+    (h : Guarded r.baseLits (subst2 (instSubst r defs) g) fun K' =>
+      Inox.Sources.eqInstS (Inox.Bridge.funEqs r)
+        ((Inox.Sources.semStarts (Inox.Rules.startsI r) (instSubst r defs)).map
+          fun q => (subst2 (instSubst r defs) q.1, subst2 (instSubst r defs) q.2))
+        K' (.eq (subst2 (instSubst r defs) lhs) (subst2 (instSubst r defs) rhs)) = true) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_imp_eqInstS hi hc hb hcl hgt het (Guarded.lits hleaf h)
 
 end Inox.Rules.Coverage
