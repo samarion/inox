@@ -277,6 +277,16 @@ def OpaqueEv (O : Oracle) (P : Program) : Prop := ∀ Ts U v w, EV v w →
 theorem _root_.Inox.Semantics.Oracle.NoOpaque.ev {O : Oracle} {P : Program} (h : O.NoOpaque P) :
     OpaqueEv O P := fun _ _ _ _ _ hw => absurd hw (h _ _ _)
 
+/-- An oracle that answers alike on equivalent values marks them opaque alike. -/
+theorem opaqueEv_of_respects {O : Oracle} {P : Program} (h : O.Respects) : OpaqueEv O P := by
+  intro Ts U v w hev hw
+  have e : ∀ t, O.admits P t v = O.admits P t w := fun t => by
+    have := h.admits P t v w
+    simp only [respects_admits, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at this
+    exact this.resolve_left fun h' => by
+      rw [show equiv_value v w = true from hev] at h'; cases h'
+  exact ⟨(e _).trans hw.1, (e _).trans hw.2⟩
+
 /-- An oracle that admits each admissible closure admits equivalent closures alike. -/
 theorem AdmitsChecked.ev {O : Oracle} {P : Program} (hAd : AdmitsChecked O P) : AdmittedEv O P := by
   intro Ts U v w hev hw

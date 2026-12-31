@@ -59,6 +59,32 @@ theorem admitted_of_tcv (hN : O.NoOpaque P) {T : Ty} {Ts : List Ty} {U : Ty} {f 
   | base h => simp [baseV] at h
   | clo => rename_i h; exact CloAsk.admitted hN h.out
 
+/-- What `Ask.admitted` asks of a closure, of a closure that an oracle of the typings needs to admit: it is
+admitted, whether or not it is also opaque. -/
+theorem CloAsk.admitted_of_need (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
+    {e : Env} (h : CloAsk (.admitted O P) Ts U (.ClosureV ps b e)) (hN : O.AdmitNeed P (.ClosureV ps b e)) :
+    Inox.Semantics.admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true := by
+  have ha := CloAsk.admissible (O := O) (P := P) h
+  have hb := (hTW.admits_iff (.FunctionType Ts U) _).2 hN
+  simp only [Inox.Semantics.admitted, ha, hb, Bool.or_true, Bool.true_and]
+
+/-- `admitted_of_tcv`, of a closure that an oracle of the typings needs to admit. -/
+theorem admitted_of_tcv_need (hTW : O.TypingWF P) {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
+    (hT : erase T = .FunctionType Ts U) (h : TCV O P (.FunctionType Ts U) f) (hN : O.AdmitNeed P f) :
+    admitted O P T f = true := by
+  rw [Inox.Semantics.admitted_erase (u := .FunctionType Ts U) (by rw [← hT, erase_erase])]
+  cases h with
+  | base h => simp [baseV] at h
+  | clo => rename_i h; exact CloAsk.admitted_of_need hTW h.out hN
+
+/-- `admitted_of_tcv_need` at the type of the value. -/
+theorem admitted_of_tcv_need' (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} {f : Value}
+    (h : TCV O P (.FunctionType Ts U) f) (hN : O.AdmitNeed P f) :
+    admitted O P (.FunctionType Ts U) f = true := by
+  cases h with
+  | base h => simp [baseV] at h
+  | clo => rename_i h; exact CloAsk.admitted_of_need hTW h.out hN
+
 /-- `admitted_of_tcv` at the type of the value. -/
 theorem admitted_of_tcv' (hN : O.NoOpaque P) {Ts : List Ty} {U : Ty} {f : Value}
     (h : TCV O P (.FunctionType Ts U) f) : admitted O P (.FunctionType Ts U) f = true := by

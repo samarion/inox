@@ -21,7 +21,7 @@ import all Inox.Semantics
 # Lambdas have their types, refinements and invariants included
 
 A lambda that type checks is a type-checked closure of its type without refinements, which the
-semantics admits and which takes equal arguments to equal results. So it has its type, refinements
+semantics admits where the typings need it to (`AdmitNeed`) and which takes equal arguments to equal results. So it has its type, refinements
 and invariants included, if its body has the type of the result at the arguments of the types of the
 parameters (`typed_lambda`, and `typed_lambda_pi` for dependent types). Where the parameters are of
 types without function values (`settledTy`), the body may be typed at arguments that have these types
@@ -141,7 +141,8 @@ theorem typed_lambda {E : Env} {As : List Ty} {U : Ty} {ps : List Param} {b : Ex
       openAns O (.have_types P (.Env [] (env_vars E)) vs
         (erase_all (Intended.resolveA (env_types E) As))) = true →
           HasTy O P (.Env [] (env_vars E)) r (erase (Intended.resolveT (env_types E) U)))
-    (hterm : O.DetC QEquiv.SQ (.function_terminates P E (.ClosureV ps b e) As) true) :
+    (hterm : O.DetC QEquiv.SQ (.function_terminates P E (.ClosureV ps b e) As) true)
+    (hN : O.AdmitNeed P (.ClosureV ps b e)) :
     HasTy O P E (.ClosureV ps b e) (.FunctionType As U) := by
   have hR := Intended.soundRest_resolve_eq hO.toSoundRest
   have hRA := Intended.soundRest_resolve_all_eq hO.toSoundRest
@@ -153,7 +154,7 @@ theorem typed_lambda {E : Env} {As : List Ty} {U : Ty} {ps : List Param} {b : Ex
   · exact hT.true_detC _ (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hqa T hm => (hA T hm).2 qa hqa) hU
       fun xs hx => tcvl_of_openTcv hT (fun T hm => (hA T hm).1) (fun _ h => h) hx)
-  · refine admitted_of_tcv (noOpaque_of_typingWF hT) ?_ h
+  · refine admitted_of_tcv_need hT ?_ h hN
     rw [hR, Intended.resolveT]; simp only [erase]
 
 /-- `typed_lambda` for a dependent function type, whose result is typed where the parameters are
@@ -174,7 +175,8 @@ theorem typed_lambda_pi {E : Env} {qs : List Param} {U : Ty} {ps : List Param} {
       openAns O (.have_types P (.Env [] (env_vars E)) vs
         (erase_params (Intended.resolveP (env_types E) qs))) = true →
           HasTy O P (.Env [] (env_vars E)) r (erase (Intended.resolveT (env_types E) U)))
-    (hterm : O.DetC QEquiv.SQ (.pi_terminates P E (.ClosureV ps b e) qs) true) :
+    (hterm : O.DetC QEquiv.SQ (.pi_terminates P E (.ClosureV ps b e) qs) true)
+    (hN : O.AdmitNeed P (.ClosureV ps b e)) :
     HasTy O P E (.ClosureV ps b e) (.PiType qs U) := by
   have hR := Intended.soundRest_resolve_eq hO.toSoundRest
   have hRP := Intended.soundRest_resolve_params_eq hO.toSoundRest
@@ -186,7 +188,7 @@ theorem typed_lambda_pi {E : Env} {qs : List Param} {U : Ty} {ps : List Param} {
   · exact hT.true_detC _ (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hqa T hm => (hA T hm).2 qa hqa) hU
       fun xs hx => tcvl_of_openTcv hT (fun T hm => (hA T hm).1) (fun _ h => h) hx)
-  · refine admitted_of_tcv (noOpaque_of_typingWF hT) ?_ h
+  · refine admitted_of_tcv_need hT ?_ h hN
     rw [hR, Intended.resolveT]; simp only [erase]
 
 /-- **Lambdas over types without function values.** A type-checked closure whose parameters are of
@@ -209,10 +211,11 @@ theorem typed_lambda_settled {ok : Expr → Bool} {S : List Id} (hP : SettledPro
         (erase_all (Intended.resolveA (env_types E) As))) true →
       EvalTyIn O P (.Env (env_types e) (append_env bs (env_vars e))) b (.Env [] (env_vars E))
         (erase (Intended.resolveT (env_types E) U)))
-    (hterm : O.DetC QEquiv.SQ (.function_terminates P E (.ClosureV ps b e) As) true) :
+    (hterm : O.DetC QEquiv.SQ (.function_terminates P E (.ClosureV ps b e) As) true)
+    (hN : O.AdmitNeed P (.ClosureV ps b e)) :
     HasTy O P E (.ClosureV ps b e) (.FunctionType As U) := by
   refine typed_lambda hO hT h hA hU (fun qa hqa n vs r ha hv => ?_) (fun qa hqa n vs r ha hv => ?_)
-    hterm
+    hterm hN
   · obtain ⟨bs, hb, he⟩ := apply_closure ha
     exact hr vs bs hb (settled_types hT (fun _ _ T hm =>
       settled_type hT hP hE (settledTys_mem hs T hm)) hv) qa hqa _ r he

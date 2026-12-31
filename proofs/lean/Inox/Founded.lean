@@ -1147,9 +1147,11 @@ abbrev Oracle.AdmitNeed (O : Oracle) (P : Program) (v : Value) : Prop :=
   O.AdmitsAll P ∨ progPartial P = true ∨ noAsmV (safeAll P) v = true
 
 /-- `Oracle.Answered`, where the oracle admits at `P` exactly the closures of `AdmitNeed` (see
-Admissible programs in `semantics.md`). -/
+Admissible programs in `semantics.md`), at the types without refinements that are no dependent types of
+functions, those that `admitted` reads it at. At the others it may admit closures as it likes: so it can
+mark closures, as at the types that `Joined.opaqueTy` builds. -/
 structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop extends O.Answered where
-  admits_iff : ∀ t v, O.admits P t v = true ↔ O.AdmitNeed P v
+  admits_iff : ∀ t v, O.admits P (erase t) v = true ↔ O.AdmitNeed P v
 
 /-- An oracle that admits every closure answers as determined: the theorems that only need the
 latter take it. -/
@@ -1181,13 +1183,13 @@ theorem Oracle.Answered.det_of_rhs (hT : O.Answered) (_hO : O.Sound)
     fun qa _ hqa => h qa fun r hr hx => hqa r true ⟨hx, hr, rfl⟩⟩
 
 theorem Oracle.TypingWF.admits {P : Program} (hT : O.TypingWF P) (t : Ty) (v : Value)
-    (h : O.AdmitNeed P v) : O.admits P t v = true :=
+    (h : O.AdmitNeed P v) : O.admits P (erase t) v = true :=
   (hT.admits_iff t v).2 h
 
 /-- An oracle that admits every closure at `P` admits exactly the closures of `AdmitNeed`. -/
 theorem Oracle.admits_iff_of_all {P : Program} (h : O.AdmitsAll P) (t : Ty) (v : Value) :
-    O.admits P t v = true ↔ O.AdmitNeed P v :=
-  ⟨fun _ => .inl h, fun _ => h t v⟩
+    O.admits P (erase t) v = true ↔ O.AdmitNeed P v :=
+  ⟨fun _ => .inl h, fun _ => h _ v⟩
 
 /-- Determination determines what such an oracle does. -/
 theorem Oracle.Answered.detC_of_det (hT : O.Answered) {q : Question} {β : Bool}

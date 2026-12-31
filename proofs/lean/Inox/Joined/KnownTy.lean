@@ -558,7 +558,7 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
         simp [hqa.2 _ _ hd]
     · simp [ha]
   · rw [env_types, resolve_empty hO]
-    exact admitted_of_tcv (noOpaque_of_typingWF hTW) hEr hf
+    exact admitted_of_tcv_need hTW hEr hf (Inox.Typing.admitNeed_of_partial hP _)
 
 /-- Where functions are partial, Inox gives the types of `knTy` exactly to the values of type-checked
 closures of them. -/

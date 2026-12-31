@@ -149,11 +149,11 @@ theorem _root_.Inox.Semantics.Oracle.AdmitsAll.typingWF {O : Oracle} {P : Progra
 
 /-- Evaluation keeps closures admissible in the programs whose bodies type check generically, for an oracle that lists
 their lambdas. -/
-theorem keepsAdmitted_of_lists {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
+theorem keepsAdmitted_of_lists {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {P : Program} (hAL : O.AdmitsListed P) (hG : GenericBodies P) (hcl : closedTC P = true)
     (hIP : InterpsPure P) : KeepsAdmitted O P :=
   keepsAdmitted_lamsListed hO (hTW P) (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.orOpaque
-    (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.ev (noOpaque_of_typingWF (hTW P)).ev (hLL P)
+    (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.ev (opaqueEv_of_respects hRsp) (hLL P)
     (genSig_spec hG) hcl hIP
 
 /-- A program that the input of the certificate gives, with any interpretations of its uninterpreted
@@ -390,7 +390,7 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r :
     ((genericB_interps _ _).trans (linkedWhy_generic h)) (by
       exact nameLams_sigsFit ds hS)
   rw [← nameLams_interps, (nameLams_program ds _).1] at hG hcl
-  exact keepsAdmitted_of_lists hO hTW hLL (hAL is) hG hcl hIP
+  exact keepsAdmitted_of_lists hO hRsp hTW hLL (hAL is) hG hcl hIP
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -427,7 +427,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             ((genericB_interps _ _).trans (linkedWhy_generic h))
             (sigsFitB_ok hsig)
           linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes' h (Nat.zero_le _) _ ⟨hit', sigsFitB_ok hsig⟩
-            (keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_of_merges hty'))
+            (keepsAdmitted_of_lists hO hRsp hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_of_merges hty'))
             (encodedSelfsB_sound hnone _) _ (Inox.BagInput.MergeTyped.callsTyped_merges hO (hTW Re.program).toAnswered
               (by simp only [Inox.BagInput.MergeTyped.mergesOnlyCheck, Bool.and_eq_true] at hty'; exact hty'.2) _))
         vs hs
@@ -532,7 +532,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
             obtain ⟨hG, hcl⟩ := genericB_ok (R := { R with interps := is })
               ((genericB_interps _ _).trans (linkedWhy_generic hR)) hS
             exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes hR le_rfl is ⟨hit, hS⟩
-              (keepsAdmitted_of_lists hO hTW hLL (hAL is) hG hcl hIP) hsl
+              (keepsAdmitted_of_lists hO hRsp hTW hLL (hAL is) hG hcl hIP) hsl
         · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
           exact key R hmem fun hAL hRes =>
             namedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hRes hAL hR
@@ -656,7 +656,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R with interps := is })
     ((genericB_interps _ _).trans (by simpa using hgen)) hfit
   have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
-  have := keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP
+  have := keepsAdmitted_of_lists hO hRsp hTW hLL hAL hG hcl hIP
   dsimp only at h
   obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs certificate checked' r, (withCalls _ r0 _ _).isSome = true := by
     simpa only [List.findSome?_isSome_iff] using h
@@ -679,7 +679,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
         ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← linkVs_interps R is] at h
       exact no_input_solution_quotients (fun h => by cases h) rfl sound hO hEC hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
-        hDecl hRsp vs hC hS
+        hDecl hRsp (hAL.checked hO.toSoundRest (hLL _) fun _ _ h => h).joined vs hC hS
     · simp at h
   · simp at h
 
@@ -724,7 +724,7 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
   have hit' : InputRead.InterpsTyped O { R.negated with interps := is } := by rw [hshape]; exact hit
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.negated with interps := is })
     ((genericB_interps _ _).trans hgen) hfit'
-  have := keepsAdmitted_of_lists hO hTW hLL hAL (hP ▸ hG) (hP ▸ hcl) hIP
+  have := keepsAdmitted_of_lists hO hRsp hTW hLL hAL (hP ▸ hG) (hP ▸ hcl) hIP
   have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
   obtain ⟨-, vs', hS', hC'⟩ := inputSolution_negated hO hRsp (hTW _) (fun on => by cases on) hn' (fun hq => (hA hq).1) hC hS
   rw [negated_interps] at hS' hC'

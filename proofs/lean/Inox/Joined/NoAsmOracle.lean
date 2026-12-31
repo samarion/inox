@@ -60,13 +60,13 @@ program. -/
 theorem noAsmOracle_typingWF (P : Program) : noAsmOracle.TypingWF P :=
   { noAsmOracle_typingDet with
     admits_iff := fun t v => by
-      show noAsmA P t v = true ↔ _
+      show noAsmA P (erase t) v = true ↔ _
       constructor
       · intro h
         simp only [noAsmA, Bool.or_eq_true] at h
         exact .inr h
       · rintro (h | h | h)
-        · exact h t v
+        · exact h _ v
         · simp [noAsmA, h]
         · simp [noAsmA, h] }
 

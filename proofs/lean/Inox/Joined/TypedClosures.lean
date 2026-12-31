@@ -171,11 +171,6 @@ def _root_.Inox.Semantics.Oracle.NoOpaque (O : Oracle) (P : Program) : Prop :=
 theorem noOpaque_of_admits {O : Oracle} {P : Program} (h : ∀ t v, O.admits P t v = true) :
     O.NoOpaque P := fun _ _ _ ⟨_, h2⟩ => by rw [h] at h2; cases h2
 
-/-- An oracle that admits every closure or those that come to no `PropAssume` has none opaque: it admits
-closures whatever their type. -/
-theorem noOpaque_of_typingWF {O : Oracle} {P : Program} (h : O.TypingWF P) : O.NoOpaque P :=
-  fun _ _ _ ⟨h1, h2⟩ => by rw [(h.admits_iff _ _).2 ((h.admits_iff _ _).1 h1)] at h2; cases h2
-
 /-- What `Ask.admitted` asks of a closure of a type-checked body, of an oracle without opaque
 closures. -/
 theorem CloAsk.admitted {O : Oracle} {P : Program} (hN : O.NoOpaque P) {Ts : List Ty} {U : Ty}

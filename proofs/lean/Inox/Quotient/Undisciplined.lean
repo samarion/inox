@@ -304,7 +304,7 @@ theorem det_congruent (z : Int) : O.DetC QEquiv.SQ (.congruent prog (closure z))
       simpa [hc] using h⟩
   · exact .inl fun n x => by simp [hn h1 n x, hn (hl ▸ h1) n x]
 
-theorem det_closure {z : Int} (hA : ∀ t, O.admits prog t (closure z) = true) {env : Env} :
+theorem det_closure {z : Int} (hA : ∀ t, O.admits prog (erase t) (closure z) = true) {env : Env} :
     O.DetC QEquiv.SQ (.has_type prog env (closure z) (.FunctionType [Q] .IntegerType)) true := by
   have h1 : ∀ env, O.DetC QEquiv.SQ
       (.function_has_type prog env (closure z) [Q] .IntegerType) true := fun env =>
@@ -324,7 +324,7 @@ theorem det_closure {z : Int} (hA : ∀ t, O.admits prog t (closure z) = true) {
   refine det_true fun qa hq => ?_
   have a : admitted O prog (.FunctionType [Q] .IntegerType) (closure z) = true := by
     have := closure_admissible (O := O) (O.lambdas prog) z
-    have hA' := hA (erase (.FunctionType [Q] .IntegerType))
+    have hA' := hA (.FunctionType [Q] .IntegerType)
     rw [closure] at this hA'
     simp only [closure, admitted, this, hA', Bool.or_true, Bool.and_self]
   have e1 := hq _ (h1 env)

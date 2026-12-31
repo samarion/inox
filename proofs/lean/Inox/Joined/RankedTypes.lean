@@ -201,6 +201,8 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
     (hS : bareTypes (pCs P) (pSs P) L = true)
     (hterm : ∀ n Ts U f, (n, .typed, .FunctionType Ts U) ∈ L → TCV O P (.FunctionType Ts U) f →
       O.DetC QEquiv.SQ (.function_terminates P (.Env [] []) f Ts) true)
+    (hadm : ∀ n Ts U f, (n, .typed, .FunctionType Ts U) ∈ L → TCV O P (.FunctionType Ts U) f →
+      admitted O P (.FunctionType Ts U) f = true)
     {v : Value} (h : TCV O P T v) (hE : erase T = T) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true := by
   obtain ⟨hm, hL⟩ := rankTypes_ok hr
@@ -225,7 +227,7 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
       fun hk => by
         obtain ⟨m, hlt, hm⟩ := hR.fn hk.2
         exact ⟨m, hlt, by have := hk.1; omega, hm⟩⟩
-    descends_true (fun Ts U f h _ => admitted_of_tcv' (noOpaque_of_typingWF hT) h)
+    descends_true (fun j Ts U f hk h _ => hadm j Ts U f hk.2 h)
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun j T v hk _ _ ha hN =>
       ask_typed_of_admitted (fun s tps e => ?_) hN ha)
     (fun j Ts U hk qa hq vs hv => hargs hk.2 vs (openAns_of hq hv))
@@ -247,7 +249,8 @@ theorem typed_of_tcad (hO : O.Sound) (hT : O.TypingWF P) (hP : Inox.Typing.Parti
     (hF : HasTyFields P) {eqs : Id → Bool} (hEq : ReflEqs O P eqs) {k n : Nat} {T : Ty} {L : Ranks}
     (hr : rankTypes (pCs P) (pSs P) eqs k n T = some L) (hS : bareTypes (pCs P) (pSs P) L = true) {v : Value} (h : TCV O P T v)
     (hE : erase T = T) : O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true := by
-  refine typed_of_tcad_terminates hO hT hF hEq hr hS (fun _ _ _ _ _ _ => ?_) h hE
+  refine typed_of_tcad_terminates hO hT hF hEq hr hS (fun _ _ _ _ _ _ => ?_)
+    (fun _ _ _ _ _ h => admitted_of_tcv_need' hT h (Inox.Typing.admitNeed_of_partial hP _)) h hE
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   simp only [Inox.Typing.PartialFns] at hP
   subst hP
@@ -279,9 +282,11 @@ theorem typed_of_rankTy (hO : O.Sound) (hT : O.TypingWF P) {eqs : Id → Bool} (
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
       obtain ⟨hS, h | h⟩ := h
       · exact typed_of_tcad hO hT (hP h) hF hEq hr hS hv hE
-      · refine typed_of_tcad_terminates hO hT hF hEq hr hS (fun n Ts U f hm => ?_) hv hE
-        have := List.all_eq_true.mp h _ hm
-        simp at this
+      · refine typed_of_tcad_terminates hO hT hF hEq hr hS (fun n Ts U f hm => ?_)
+          (fun n Ts U f hm => ?_) hv hE
+        all_goals
+          have := List.all_eq_true.mp h _ hm
+          simp at this
     · cases h
   have hs : Quotient.simpleT (Intended.resolveT [] T) = true := by
     rw [QEquiv.resolveT_nil, ← hE]; exact simple_erased T
