@@ -2847,7 +2847,7 @@ conclusion is.
 - **Free skolems.** The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`). The
   instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
+  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
   follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known

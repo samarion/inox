@@ -489,7 +489,6 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   · rw [← hvo] at hr hadf h1 h2 cg ⊢
     change RelE (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
         (sigOf C) (.fn ks k) f f' at hr
-    change (varOracle O C R0 Re Ls).has_type R0.program (.Env [] []) f (.FunctionType ts u) = true
     rw [hE, hrel] at hr
     have hg := hG _ hm
     simp only [Bool.and_eq_true] at hg

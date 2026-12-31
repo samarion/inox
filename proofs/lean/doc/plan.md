@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 18:55 (Zurich).
+Last update: December 31, 2026, 19:22 (Zurich).
 
 ## The goal
 
@@ -136,7 +136,8 @@ the parts depend on each other:
    connectives, the failures and the local definitions, `GenClause` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean))
    states it and `coveredITX_genClause` covers every clause that meets it; 8,877 of the 9,125 such clauses of the regression
    certificates do. The typings, the bodies of lambdas and functions, and the instances of quantifiers are next.
-4. **The counterexamples and the axioms**, which rest on both.
+4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxOkB`). Of the 35 in
+   the regression certificates, 13 are at datatypes; the argument for free counterexamples covers integers alone (`cxVars`), and is to cover any type.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
@@ -174,6 +175,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 19:22.** On `fourteenth-batch`: each counterexample of a quantifier is accepted for its own reason, where all had to have the same one. The files that the
+  batch changes compile one by one; targets in a block of one step mean their blockers, so `EnablesMeant` of steps in order needs less (`semTargetsP_ordered`).
 - **December 31, 18:55.** The pull request is open on the fork, with the thirteenth batch. `fourteenth-batch` holds, not compiled yet as a whole: clauses of templates
   (`template-clauses`), function values of total functions and with recursion through datatypes (`function-value-witnesses-tenth`), floating-point numbers as finite
   keys, constants of the steps of the rule reader, and exact admission of encoded functions. Lambdas next to quotients under total functions (`captured-tenth`)

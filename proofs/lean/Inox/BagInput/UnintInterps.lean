@@ -1289,7 +1289,7 @@ def GenPastResEnc (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (plainS : Ty 
 /-- **`GenPastRes` from the encodings of the instances past `top C`** (`GenPastEnc`, `GenPastResEnc`), where they
 are tidy (`GenPastDecl`). -/
 theorem genPastRes_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (_ : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
