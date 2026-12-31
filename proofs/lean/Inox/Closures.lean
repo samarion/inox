@@ -14,6 +14,7 @@ public import Inox.Steps.Exact
 public import Inox.Steps.LetNames
 public import Inox.Steps.Valued
 public import Inox.Steps.Table
+public import Inox.Steps.InhabProg
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -7334,7 +7335,7 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
   (stepV cs ss fns fe s Fs s.pos e).or
     (rewriteT (bodyFacts cs ss) (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
         (s.rule == "logic" && propLogicCheck cs Fs t s.result) ||
-        Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
+        Inox.Steps.InhabProg.truthCheckP cs ss 20 false s.rule Fs t s.result then some s.result
       else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) Fs s.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
@@ -7910,7 +7911,8 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       rcases hc with (hc | hc) | hc
       · exact unusedCheck_refinesT hO hc.2
       · exact propLogicCheck_refinesT hO hP hc.2
-      · exact Inox.Steps.truthCheck_refines hO (fun h => by cases h) hTW hc
+      · exact Inox.Steps.InhabProg.truthCheckP_refines hO (by subst hP; rfl) (by subst hP; rfl)
+          (fun h => by cases h) hTW hc
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/

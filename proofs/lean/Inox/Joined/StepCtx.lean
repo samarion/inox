@@ -627,7 +627,7 @@ def stepK (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (
     (fns : List FunDef) (tot : Bool) (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact)
     (p : List Nat) (e : Expr) : Option Expr :=
   rewriteH (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt)
-    (fun Fs t => if Inox.Steps.truthCheck tot s.rule Fs t s.result then some s.result else none)
+    (fun Fs t => if Inox.Steps.InhabProg.truthCheckP cs ss 20 tot s.rule Fs t s.result then some s.result else none)
     (fun Γ Fs p e =>
       let inl := fun (_ : Unit) => inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt) Γ Fs e
       (((stepArg cs ss gt fns s false Γ Fs p e).or (stepOperand cs ss fns s Fs p e)).or
@@ -1656,7 +1656,9 @@ theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
   refine rewriteH_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW.toAnswered) (parCtx_hold hO hTW.toAnswered)
     (stepLetCtx_hold hO hG) (fun Fs t t' h => by
       split at h
-      · next hc => cases h; exact Inox.Steps.truthCheck_refines hO ht hTW hc
+      · next hc =>
+        cases h
+        exact Inox.Steps.InhabProg.truthCheckP_refines hO (by cases P; rfl) (by cases P; rfl) ht hTW.toAnswered hc
       · cases h)
     (fun Γ Fs p t t' h => by
       rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
