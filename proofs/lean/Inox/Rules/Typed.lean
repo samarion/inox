@@ -474,7 +474,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         htys hbound hAdt ht hsub' M hMK.1 hsat
     · refine holds_clausesIT hty ht hsub'
         (fun M hMK _ st hst _ => by
-          have h := hMK.1.2 st hst
+          have h := hMK.1.2.1 st hst
           cases st <;> first | exact h | simp_all [isEnablesStep])
         (fun M hMK hsat d hd =>
           (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls).defs d hd)

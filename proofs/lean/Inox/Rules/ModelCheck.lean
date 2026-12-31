@@ -709,23 +709,53 @@ these calls give values. -/
 def startsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   candsOf (startCands r) (semTargets r) r.fresh
 
-/-- The calls that give values in the intended models where their guards hold: those that the
-starts give values to, and those that evaluation goes through, given these, or that give values
-whatever their arguments (`guardedCallsOn`). -/
+/-- The calls `J`, and those that the targets of the steps `sts` start which mean that one of their blockers holds, where
+`chk` accepts the step given the calls before: where each blocker of the target comes to the calls. -/
+def laterStarts (chk : List (SmtTerm × SmtTerm) → Term → List Term → Bool) (cands : List (SmtTerm × SmtTerm))
+    (cyc : List SmtTerm) : List Step → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | [], J => J
+  | .enables c bs :: sts, J =>
+    let new := (cands.filter fun q => decide (q.1 = __eo_to_smt c)).filter fun q => !J.contains q
+    laterStarts chk cands cyc sts
+      (if !new.isEmpty && !bs.isEmpty && !isCyc cyc c && chk J c bs then new ++ J else J)
+  | _ :: sts, J => laterStarts chk cands cyc sts J
+
+/-- The calls that give values in the intended models where their guards hold, given the calls `J`: those that evaluation
+goes through, or that give values whatever their arguments (`guardedCallsOn`), and those that the other targets start, where
+each blocker of the target comes to them by any case of what it says (`laterStarts`), such as a call that several
+branches of the program share. -/
+def callsFrom (chk : List (SmtTerm × SmtTerm) → Term → List Term → Bool) (r : TermSteps) (p : Paths)
+    (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let J1 := guardedCallsOn r p J
+  let J2 := laterStarts chk cands cyc r.fresh J1
+  if J2.length = J1.length then J1 else guardedCallsOn r p J2
+
+/-- The calls that give values in the intended models where their guards hold (`callsFrom`), given those that the
+starts give values to. -/
 def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  guardedCallsOn r (pathsI r) (startsI r)
+  callsFrom (fun J c bs => enablesSemBQ (condSrcOf r) (pathsI r) J (startCands r) c bs) r (pathsI r) (startCands r)
+    (semTargets r) (startsI r)
 
 /-- `callsI`, reading the paths of the certificate once. -/
 def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   let p0 := pathsEv r
   let cs := startCands r
-  let ts := semTargetsOf (condReachedT (.of (condSrcOf r) p0.eqs)) p0 cs (lateTargets r) (modelBase r) (blocksOf r.fresh)
+  let cr := condReachedT (.of (condSrcOf r) p0.eqs)
+  let ts := semTargetsOf cr p0 cs (lateTargets r) (modelBase r) (blocksOf r.fresh)
   let p := pathsSemP p0 ts r.fresh
-  guardedCallsOn r { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits } (candsOf cs ts r.fresh)
+  let p := { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits }
+  let σ := p.binds
+  callsFrom (fun J c bs =>
+      let c' := __eo_to_smt c
+      enablesSemHeld cr p p.under (fun t => flatT (normT σ 8 t)) (heldCalls · J)
+        ((cs.filter fun q => decide (q.1 = c')).map (·.2)) bs)
+    r p cs ts (candsOf cs ts r.fresh)
 
 @[csimp] theorem callsI_eq_once : @callsI = @callsIOnce := by
   funext r
   simp only [callsIOnce, condReachedT_eq, semTargetsOf_eq (condSrcOf r) (p := pathsEv r) (p0 := pathsOf r) ⟨rfl, rfl, rfl⟩]
+  unfold callsI
+  simp only [enablesSemBQ_eq_once]
   rfl
 
 /-! ## The check -/
