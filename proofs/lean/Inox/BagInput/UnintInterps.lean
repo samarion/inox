@@ -169,7 +169,7 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.
   simp only [env_subst] at hbo hF hA
   have hr := closure_rel (O := O) (P := Re.program) (R := relAt O C R0 Re) (E := fun _ => veq O R0.program)
     hF (by rw [hbody]; exact hT) hg hbo (vars := []) (vars' := []) hTe hA (fun x t _ hx => by simp [ctx_type] at hx)
-  simp only [encTBs] at hr
+  simp only [encTBs, subst_nils, hq, hts] at hr
   rw [hbody] at hr
   have hqd0 := (admHooksD_of hO hTW hR hok h hi hc hb hpf hef hdc hUD hIF (Ls := Ls) gt hgt).closure ts u qs b [] [] []
     _ _ [] [] hck (by simp [ctx_bound]) (by simp [captured_typed]) (by
@@ -183,10 +183,10 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.
   have ha := admissible_of_encChk (O := O) (R0 := R0) (Re := Re) (N := C.names) (L := Ls)
     (T := .FunctionType ts u) (by rw [he]; exact hd) hqd0
   rw [he] at ha
-  have hlam := enc_encodes_ctx (hfit.1 gt hgt) hTl hg hbo
-  rw [enc_lambda] at hlam
+  have hlam := lambda_encodes (hfit.1 gt hgt) (by rw [hbody]; exact hT) hg hbo
+  rw [hbody] at hlam
   refine ⟨hr, ha, hqd0, ?_⟩
-  simp only [subst_nils, hq, hts, QEquiv.append_params_nil'] at hlam
+  simp only [subst_nils, hq, hts] at hlam
   exact hlam
 
 theorem param_types_interpParams_eq : ∀ (qs : List Id) (ts : List Ty),
