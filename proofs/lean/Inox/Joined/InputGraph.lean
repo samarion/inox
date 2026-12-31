@@ -134,7 +134,8 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hcall : InvSound (Inox.Quotient.classGraph O Ps ch A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
-      ftruth (Inox.Quotient.classGraph O Ps ch A F) O Ps m env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
+      ftruth (Inox.Quotient.classGraph O Ps ch A F) O Ps m env p = .Ok true) (hqty : ∀ T, S.qtys T = none)
+    (hip : ∀ c, S.invPred c = none) :
     InputOn (Inox.Quotient.classGraph O Ps ch A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt, Dist O Ps⟩ CT cd where
   invs := hinv
@@ -147,7 +148,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
   src := by
     rw [linkCodes_of_eq hE] at hsig hN hcall ⊢
     exact source_of_typed hch hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hsep hcl hS hcmp hA hcon hsig hN hG
-      hcall hlem hhold hqty
+      hcall hlem hhold hqty hip
   plain h := by rw [hq] at h; cases h
 
 end

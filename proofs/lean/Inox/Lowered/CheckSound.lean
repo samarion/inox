@@ -549,6 +549,26 @@ theorem adtInvLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
             (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
         · exact .weaken (.adtInvCallB hc hg hsep hn hlen (by simpa using hlk) hf (by rw [eB]; exact hJ)
             (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
+  · next J c' tps' vs hb =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨⟨⟨⟨hpa, hsep⟩, hJ⟩, hc⟩, hv⟩, hlo⟩, h⟩ := h
+    replace hc := ctorAtB_spec hc
+    obtain ⟨hn, hlen, hf⟩ := letsOk_spec hlo
+    obtain ⟨f, g, hif, hig, rfl⟩ := invPropChk_spec hJ
+    rw [varsEq_eq hv] at hb
+    rw [he, hb]
+    rcases h with h | h
+    · split at h
+      · next s0 ks hk =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨hs, ha⟩, hlk⟩ := h
+        obtain ⟨hcl, hk⟩ := kindsAt_spec hk
+        exact .weaken (.adtInvProp hc hif hig hsep hpa hn hlen hlk hf (hargs _ _ _ ha)
+          (.inr ⟨s0, rfl, hk, hcl⟩)) hs
+      · cases h
+    · obtain ⟨⟨hs, ha⟩, hlk⟩ := h
+      exact .weaken (.adtInvProp hc hif hig hsep hpa hn hlen (by simpa using hlk) hf
+        (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
   · cases h
 
 theorem unintRefLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {n : Nat}

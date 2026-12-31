@@ -4829,6 +4829,71 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         have hw1 : IsPrim w1 = true := by cases hk1; assumption
         cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
       | _ => noOOF
+  case adtInvProp Θ Γ c c' f g ks k0 tps tps' es es' xs hc hf0 hg0 hsep hpa hx hl hlk hfr ha hk0
+      iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ :=
+      H.hC.invFn c f hf0
+    obtain ⟨_, fs, fs', _, hP, _⟩ := H.hC.ctor c _ c' (ctorAt_val hO H.hC hTy hc)
+    obtain ⟨vs', hvs'⟩ := lets_list_okA hLoc hfr hl hv
+    cases env' with
+    | Env tys' l' =>
+    have hv2 : fevalA Al G O P fuel (.Env tys' (letEnv xs vs' l'))
+        (.PropAssume (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)])
+          (.ADT c' tps' (xs.map .Variable))) = .Ok v' := by
+      rw [← lets_okA hLoc hfr hl hvs']
+      have hp0 := peel_lets (b := .PropAssume (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)])
+        (.ADT c' tps' (xs.map .Variable))) (by simp only [peel]) xs es'
+      simpa only [peelK, hp0] using hv
+    have hJA : Al.as (.Env tys' (letEnv xs vs' l'))
+        (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)]) = some true := by
+      rw [fevalA] at hv2
+      split at hv2
+      · next h => exact h
+      · cases hv2
+      · cases hv2
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env _ hΓ hTy fuel hfn (.TupleV vs') (by simp only [peelK, peel, fevalA, hvs']))
+    cases r0 with
+    | OutOfFuel => exact absurd rfl hr0
+    | Stuck =>
+      refine ⟨N0, ?_⟩
+      simp only [fevalA, tuple_stuck.mp (hN0 N0 (Int.le_refl _))]; simp
+    | Ok tv =>
+      have hT0 := hN0 N0 (Int.le_refl _)
+      obtain ⟨hks, t', rt, Ne2, -, e2⟩ := (both _ ha).1 Bf env _ hΓ hTy N0 (Int.self_le_toNat _) _ hT0
+      obtain ⟨vs, rfl⟩ : ∃ vs, tv = .TupleV vs := by cases hks <;> exact ⟨_, rfl⟩
+      obtain ⟨vs'', rfl, hvks⟩ := vk_tuple_inv rt
+      have hu := ok_unique_monoA hO hAl (show fevalA Al G O P fuel (.Env tys' l') (.Tuple es') = .Ok (.TupleV vs')
+        by simp only [fevalA, hvs']) e2
+      injection hu with hu
+      subst hu
+      have hln := vks_length hvks
+      obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO H.hC H.hSrc hTy hc hf0 hsep hk0
+        hks hvks
+      obtain ⟨-, hdec, hex⟩ := H.hSrc.invP (tenv' := tys') hf0 hg0 hk hvk
+      have hJ : (asmC G O P).as (.Env tys' [.Binding g (.ADTV c' (erase_all (O.resolve_all tys' tps')) vs')])
+          (.FunctionInvocation g [] [.Variable g]) = some true := by
+        rw [← as_invProp hO hP hx (by omega)]; exact hAl.2 _ _ _ hJA
+      obtain ⟨N1, w, hw⟩ := hex hJ
+      have hdw := ((hdec N1 w hw).2 true).2 hJ
+      have hbp := (hdec N1 w hw).1
+      refine ⟨max (max N0 N1) 0 + 1, ?_⟩
+      have hl1 : feval_listA (asmC noGraph O Ps) noGraph O Ps (max (max N0 N1) 0 + 1) env es = .Ok vs :=
+        eval_tuple_inv (hN0 _ (by omega))
+      have hw1 := (Inox.FMono.fcall_mono_allA hO (Asm.Le.refl _) (show N1 ≤ max (max N0 N1) 0 + 1 by omega)
+        _ _ _ _).ok hw
+      subst hPs
+      simp only [fevalA, hl1]
+      rw [fconstructA]
+      simp only [hcs, hss]
+      rw [hw1]
+      rcases hbp with ⟨b, rfl⟩ | ⟨t, penv, rfl⟩
+      · cases b
+        · simp [invDec] at hdw
+        · simp
+      · simp only [invDec] at hdw
+        simp [hdw]
   case adtInvCallB Θ Γ c c' f q J ks k0 tps tps' es es' xs n1 hc hf0 hsep hx hl hlk hfr hi ha hk0
       iha =>
     exact absurd (H.noSep.symm.trans hsep) (by simp)

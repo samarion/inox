@@ -1253,6 +1253,10 @@ structure LSig where
   /-- whether the lowering checks the calls of the invariants of `invFn` at `LSig.invB`, where
   every value counts, rather than at the signature itself (`adtInvCallB`) -/
   invSep : Bool := false
+  /-- the predicate of the query that the invariant of each constructor of a sort, which gives a
+  proposition, is lowered to: a construction is lowered to the assumption of the call of this
+  predicate on the lowered construction (`adtInvProp`) -/
+  invPred : Id → Option Id := fun _ => none
   /-- the functions that `LSig.invB` lowers calls of -/
   invFuns : Id → Option (List Ty) → Option (Id × List LK × LK) := fun _ _ => none
   /-- the sorts, at type arguments without refinements, whose values the link relates to values of
@@ -1657,7 +1661,7 @@ def LSig.invB (S : LSig) : LSig :=
     eqSorts := fun _ => false, clSorts := fun _ => false,
     absf := fun _ _ => none, reads := fun _ _ => none, selReads := fun _ _ => none,
     apps := fun _ => none, unints := fun _ => none, unintsT := fun _ _ => none,
-    uconst := fun _ _ => none, gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
+    uconst := fun _ _ => none, gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, invPred := fun _ => none, loose := false,
     lams := fun _ => none, valKinds := fun _ => [],
     apptyp := fun _ _ => false, typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
