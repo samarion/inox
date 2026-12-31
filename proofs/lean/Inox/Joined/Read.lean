@@ -5582,6 +5582,19 @@ def encodedInput (certificate : Sexp) : Sexp :=
         | some f => .expr [.atom "datatype-invariant", .atom sort, .atom f]
         | none => d
       | d => d
+    -- the uninterpreted functions with type parameters at type arguments, which the printer of the
+    -- sources declares for the steps of the script (`Inox.Input.instInput`), where neither the encoded
+    -- constraints nor the other definitions mention them: the encoded input doesn't have them
+    let encs : List Sexp := (sectionOf certificate "input").filterMap fun
+      | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] => some e
+      | _ => none
+    let atInst (f : String) : Bool := (sectionOf certificate "source-symbols").any fun
+      | .expr [.atom g, .atom "uninterpreted", _, .expr (_ :: _)] => g == f
+      | _ => false
+    let sdefs := sdefs.filter fun d => match d with
+      | .expr [.atom "declare-fun", .atom f, _, _] =>
+        !atInst f || encs.any (atomIn f 1000) || sdefs.any fun d' => d' != d && atomIn f 1000 d'
+      | _ => true
     let (missing, symbols) := missingBagDefinitions sdefs
     let sdefs := sdefs ++ (match tp0 with
       | some t0 => missing.map (rename t0)
