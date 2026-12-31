@@ -81,7 +81,7 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Collect the seventh batch on `sixth-batch` and build it once: a faster check of the largest certificates (`one-object`), and
+1. Collect the seventh batch on `seventh-batch` and build it once: a faster check of the largest certificates (`one-object`), and
    calls that Inox evaluates to lambdas.
 2. State the premises of `Congruence`, `Holds` and the recursive `Enables`, which have no chain of earlier steps. The one of
    `Unreachable` is stated (`FailChained`, see below).

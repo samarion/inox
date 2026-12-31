@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.Rules.FailLevels
 public import Inox.Uniq
 import all Inox.Semantics
@@ -89,7 +90,7 @@ def NearTab.add (T : NearTab) (t : SmtTerm) : NearTab :=
       named := T.named.add (as.filter fun a => !isApp a) i }
 
 /-- The table of the clauses `C`. -/
-def nearTab (C : List SmtTerm) : NearTab := C.foldl NearTab.add {}
+def nearTab (C : List SmtTerm) : NearTab := (oneObject C).foldl NearTab.add {}
 
 /-- The clauses at the places `is`. -/
 def NearTab.at (T : NearTab) (is : List Nat) : List SmtTerm := is.filterMap (T.clauses[·]?)
@@ -160,7 +161,7 @@ theorem mem_nearTab {C : List SmtTerm} {c : SmtTerm} (h : c ∈ (nearTab C).clau
       rcases ih _ h with h | h
       · exact (NearTab.mem_add h).imp_right fun h => by rw [h]; exact List.mem_cons_self
       · exact .inr (List.mem_cons_of_mem _ h)
-  exact (key C {} h).elim (fun h => by simp at h) id
+  exact (key C {} (by rwa [nearTab, oneObject_eq] at h)).elim (fun h => by simp at h) id
 
 /-- The clauses at some places are ones of the table. -/
 theorem NearTab.mem_at {T : NearTab} {is : List Nat} {c : SmtTerm} (h : c ∈ T.at is) : c ∈ T.clauses := by

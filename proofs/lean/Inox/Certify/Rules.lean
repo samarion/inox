@@ -1708,7 +1708,7 @@ def valuesIterOf (R : InputRead) (r : TermSteps) (L : Link) (D : List Data) (S :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, J => J
   | n + 1, J =>
-    let J' := J ++ totalK R r L ls J
+    let J' := Inox.oneObject (J ++ totalK R r L ls J)
     let V := linkVals R r L J'
     let gs := typedAll R r L J' (codeFailTerms r L V cs) ls [] [] (defClauses r J')
     let qg := qs.clo ++ qs.cloAt
@@ -1743,6 +1743,7 @@ omit [ByResults] in
   | zero => rfl
   | succ n ih =>
     simp only [valuesIter, ih]
+    simp only [valuesIterOnce, valuesIterOf, Inox.oneObject_eq]
     rfl
 
 /-- The applications of the two function values of the witness `w` to its arguments, which have values where
@@ -2961,7 +2962,7 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
     (k : List SmtTerm → (Term → Bool) → (Term → Bool) → (Term → Bool) → α) : α :=
   let Rf := L.refinements R
   let typed := L.fnT.isEmpty
-  let J := valuesOf R r L
+  let J := Inox.oneObject (valuesOf R r L)
   let T := lamTab R r L
   let V := linkVals R r L J
   let E0 := defClauses r J
@@ -2988,7 +2989,7 @@ def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 omit [ByResults] in
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
   funext _ R r L
-  simp only [rulesCheck, rulesCheckOnce, withCovered, coverAllLast_eq, coveredITExtLast_quick,
+  simp only [rulesCheck, rulesCheckOnce, withCovered, Inox.oneObject_eq, coverAllLast_eq, coveredITExtLast_quick,
     coveredITExtFirst_or, teOfWith_eq,
     intendedXWith_eq, coveredITExtWith_eq, lamFailX]
 

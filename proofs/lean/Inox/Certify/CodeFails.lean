@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.Uniq
 public import Inox.Certify.Lambdas
 public import Inox.Rules.FailOk
@@ -263,6 +264,7 @@ def calledClauses (D : List Data) (ps : List (Sig × Sig)) (J : List (SmtTerm ×
 /-- The clauses that `f` gives of the calls of `J`, under their guards, where these are Booleans. The clauses of a
 call are made once for all its guards. -/
 def underGuards (J : List (SmtTerm × SmtTerm)) (f : SmtTerm → List SmtTerm) : List SmtTerm :=
+  let J := Inox.oneObject J
   let m := boolTab (J.map Prod.fst)
   let bs := memoOf f (J.map Prod.snd)
   J.flatMap fun j => match memoGet f bs j.2 with
@@ -272,7 +274,7 @@ def underGuards (J : List (SmtTerm × SmtTerm)) (f : SmtTerm → List SmtTerm) :
 omit [ByResults] in
 theorem underGuards_eq (J : List (SmtTerm × SmtTerm)) (f : SmtTerm → List SmtTerm) : underGuards J f =
     J.flatMap fun j => if __smtx_typeof j.1 = .Bool then (f j.2).map (.or (.not j.1)) else [] := by
-  simp only [underGuards, memoGet_eq, boolTab_isBool, decide_eq_true_eq]
+  simp only [underGuards, oneObject_eq, memoGet_eq, boolTab_isBool, decide_eq_true_eq]
   refine congrArg (List.flatMap · J) (funext fun j => ?_)
   split
   · next h => simp [h]

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.OneObject
 public import Inox.CallTables
 public import Inox.Uniq
 public import Inox.Joined.FreeCalls
@@ -335,7 +336,8 @@ def weakestInOnce (K A : List (List SmtTerm × SmtTerm × SmtTerm)) : List (SmtT
         ((Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 []).any fun g => g.all p.1.contains := by
       rw [hg, List.any_map, List.any_filter]; rfl
     have hi : weakestIn (p :: K) A = weakestTab ((Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).insert p.2.2
-        (p.1 :: (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [])) A := ih (p :: K)
+        (p.1 :: (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [])) A := by
+      rw [ih, weakestInOnce, List.map_cons, Inox.Rules.groupTab_cons]
     unfold weakestInOnce weakestTab weakestIn
     dsimp only
     rw [ha, hi, ih K, weakestInOnce, hs]
@@ -535,6 +537,7 @@ def eqBody (T : List (SmtTerm × Nat × Equation)) (qs : List (SmtTerm × Equati
 /-- `defClauses`, which reads the datatypes and the equations of the query once for all calls, and the
 equations of a call once for all its guards. -/
 def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  let J := oneObject J
   let qs := (Inox.Rules.pathsI r).eqs.map fun e => (smtHead (lhsOf e), e)
   let T := defTab (funEqs r) (dataOf r)
   let m := boolTab (J.map Prod.fst)
@@ -544,7 +547,7 @@ def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTer
 
 @[csimp] theorem defClauses_eq_once : @defClauses = @defClausesOnce := by
   funext r J
-  simp only [defClauses, defClausesOnce, Inox.Rules.memoGet_eq, eqBody, defEqT_eq, defBodyIn]
+  simp only [defClauses, defClausesOnce, oneObject_eq, Inox.Rules.memoGet_eq, eqBody, defEqT_eq, defBodyIn]
   refine List.filterMap_congr fun q hq => ?_
   have hq : (q.1, q.2) ∈ J := List.mem_eraseDups.mp hq
   simp only [← eqOfCall_eq _ hq (J.map Prod.fst), eqOfCall, Option.bind_assoc]
