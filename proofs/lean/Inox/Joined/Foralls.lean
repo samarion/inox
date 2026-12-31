@@ -3313,6 +3313,20 @@ def adtWitOk (R : InputRead) (L : Link) (y : Id) : Bool :=
     | .Forall ps _ => (keysOf (L.wits R) L.ω ps ++ moreKeys (L.wits R) L.ω ps).any (·.1 == y)
     | _ => false
 
+/-- Whether a variable of the query that witnesses a parameter of the type `T` has a value where the
+quantifier holds, and so has no witness: any value of the type, which the program has one of
+(`inhabTyP`). The types of `keptTy` have values without it (`dfltW`). -/
+def Link.dfltOk (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  !keptTy T && (((L.wits R).ek T).isSome || (witKindT T).isSome && Inox.Lowered.tyEq 100 (witTy T) T ||
+    (T matches .FunctionType _ _ | .PiType _ _)) &&
+    Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts 100 T
+
+/-- Whether the variable `y` of the query, which witnesses a parameter of a quantifier, has a value of
+the type of the parameter whether the quantifier holds or not: the quantifier doesn't (`adtWitOk`), or
+the type has a value (`Link.dfltOk`). -/
+def witOk (R : InputRead) (L : Link) (y : Id) : Bool :=
+  adtWitOk R L y || (L.wkeys R).any fun (z, T) => z == y && L.dfltOk R T
+
 /-- Whether the variable `y` of the query is negated in `Qt`. -/
 def negated (Qt : List Expr) (y : Id) : Bool :=
   Qt.any fun | .Not (.Variable z) => z == y | _ => false
@@ -6553,7 +6567,7 @@ def laCheck (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) :
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome &&
       (match L.capG R c p.1, witFnKind (L.wits R) (L.ltTy c p.1) with
         | some g, some (.code g') => g == g' && (L.fnT.lookup g).isNone &&
-          (adtWitOk R L p.2 || L.qfn R (L.ltTy c p.1) == some g)
+          (witOk R L p.2 || L.qfn R (L.ltTy c p.1) == some g)
         | _, _ => false)
   | some _ => (L.laTy R c p.1).isSome && L.pre p.2 == some p.1 && (R.vars.lookup p.1).any isFunArrow &&
     ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
@@ -6570,7 +6584,7 @@ def LaOk (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) : Pr
     L.appTy R g = some (.FunctionType Ts U) ∧ L.laTy R c p.1 = some (.FunctionType Ts U) ∧
     L.pre p.2 = none ∧ (L.wkeys R).lookup p.2 = some (L.ltTy c p.1) ∧
     witFnKind (L.wits R) (L.ltTy c p.1) = some (.code g) ∧
-    (adtWitOk R L p.2 = true ∨ L.qfn R (L.ltTy c p.1) = some g) ∧
+    (witOk R L p.2 = true ∨ L.qfn R (L.ltTy c p.1) = some g) ∧
     ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
   ∃ g Ts U, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some (.FunctionType Ts U) ∧
     L.laTy R c p.1 = some (.FunctionType Ts U) ∧ L.pre p.2 = some p.1 ∧
@@ -6658,21 +6672,21 @@ def witFnTyOk (cg : Wits) (T' T : Ty) : Bool :=
   (T matches .IntegerType) && (witFnKind cg T').isSome
 
 /-- The variable `y` of the query, of the type `T`, may witness a parameter of the type `T'`: one of a
-type of elements that `Link.wits` gives a kind has a witness (`adtWitOk`), which is lowered to a value
+type of elements that `Link.wits` gives a kind has a witness (`witOk`), which is lowered to a value
 of `T`; the others are of the type of the parameter, of the datatype that it is lowered to, or codes of
 function values. -/
 def witTyOk (D : List Data) (R : InputRead) (L : Link) (y : Id) (T' T : Ty) : Bool :=
-  if ((L.wits R).ek T').isSome then witElOk D L T' T && adtWitOk R L y
-  else witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T ||
-    witFnTyOk (L.wits R) T' T || (witCollOk T' T && adtWitOk R L y)
+  if ((L.wits R).ek T').isSome then witElOk D L T' T && witOk R L y
+  else witTyEq T' T || (fieldTyOk L.μ T' T && witOk R L y) || witTupOk D T' T ||
+    witFnTyOk (L.wits R) T' T || (witCollOk T' T && witOk R L y)
 
 theorem witTyOk_cases {D : List Data} {R : InputRead} {L : Link} {y : Id} {T' T : Ty}
     (h : witTyOk D R L y T' T = true) :
-    ((L.wits R).ek T' = none ∧ (witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) ||
-      witTupOk D T' T || witFnTyOk (L.wits R) T' T || (witCollOk T' T && adtWitOk R L y)) = true) ∨
+    ((L.wits R).ek T' = none ∧ (witTyEq T' T || (fieldTyOk L.μ T' T && witOk R L y) ||
+      witTupOk D T' T || witFnTyOk (L.wits R) T' T || (witCollOk T' T && witOk R L y)) = true) ∨
     ∃ k, (L.wits R).ek T' = some k ∧ lowTy L.τs L.μ T' = T ∧
       ekTyOk D L.τ L.τs L.μ T' = true ∧
-      adtWitOk R L y = true := by
+      witOk R L y = true := by
   unfold witTyOk at h
   split at h
   · next hk =>

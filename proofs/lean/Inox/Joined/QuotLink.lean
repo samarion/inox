@@ -2521,10 +2521,10 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
       (ownInvFn R r L) L.μ := refCtors_of (K := (L.sig R).cmap) ht.1.1
   have hnd' : ((L.wkeys R).map Prod.fst).Nodup := by rw [hwk]; exact .nil
-  have hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ ([] : List (Id × Value)) := by
+  have hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ ([] : List (Id × Value)) := by
     intro y hy
     exfalso
-    simp only [adtWitOk, List.any_eq_true] at hy
+    simp only [witOk, List.any_eq_true] at hy
     obtain ⟨q, hq, e, he, hy⟩ := hy
     have := hnaw q hq e he
     split at hy

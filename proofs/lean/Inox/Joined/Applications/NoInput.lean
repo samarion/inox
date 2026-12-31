@@ -489,7 +489,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) I L.μ)
     (hnd' : (List.map Prod.fst (L.wkeys R)).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW) :
     List.Forall₂ (HasV (dataOf r))
       ((Γq.map Prod.fst).map
         (queryVal O cd R r L bs AW AWg WD sk))
@@ -844,7 +844,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
     (hHw : AW ≠ [] → ∀ T v, CVal O R.program (erase T) v → Hv T v)
     (hnd' : (List.map Prod.fst (L.wkeys R)).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW)
     (hKw : AW ≠ [] →
       KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds { CodeTy O R L with coll := Cl } (L.sig R).cmap
         (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts) :

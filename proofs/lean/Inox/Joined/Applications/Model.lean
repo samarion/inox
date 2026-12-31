@@ -1052,8 +1052,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     simpa using ht.symm
   -- the values of the variables of the query: those of the variables of the input, as Logos
   -- reads them, and the codes of the function values
-  -- and the values of the witnesses of the quantifiers that are false
-  let AW := (Link.exs R).flatMap (witsC noGraph O R.program (L.wits R) L.ω (Env.Env [] bs))
+  -- and the values of the witnesses of the quantifiers that are false, with any values for the others
+  let AW0 := (Link.exs R).flatMap (witsC noGraph O R.program (L.wits R) L.ω (Env.Env [] bs))
+  let AW := L.allWits O R AW0
   let AWg := (Link.exs R).flatMap (witsC noGraph O R.program (L.wits R) L.ωg (Env.Env [] bs))
   -- and the values of the variables for the truth of quantifiers
   let WD := truthVal O R r L (Env.Env [] bs)
@@ -1847,7 +1848,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       rw [hLc, hLrefs, hLμ] at hrc
       exact refCtors_of (K := (L.sig R).cmap) hrc
     -- the variables of the query that witness parameters of sorts have witnesses
-    have hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW := by
+    have hAW0adt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW0 := by
       intro y hy
       simp only [adtWitOk, List.any_eq_true] at hy
       obtain ⟨q, hq, e, he, hqy⟩ := hy
@@ -1861,16 +1862,20 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · exact mem_exs hq (conjNegs_topEx he)
       · simp only [witsC, wits, ← List.append_assoc]
         exact List.mem_append_left _ hv
-    have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
+    have hAW0sub : List.Sublist (AW0.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
       flatMap_sub fun e _ => witsC_sub O (L.wits R) L.ω _ e
+    have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) := Link.allWits_sub
     have hnd' := of_decide_eq_true hnd
+    have hAW0 : ∀ p ∈ AW0, p ∈ AW := fun _ => Link.mem_allWits hAW0sub hnd'
+    have hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW := fun _ =>
+      Link.allWits_ok hO hAW0sub hnd' hAW0adt
     have hwkN : ((L.wkeys R).map Prod.fst).Nodup := hnd'
     have hgkF : ∀ k ∈ L.gkeys R, k.2 = .IntegerType := by
       rintro ⟨y, T⟩ hk
       have := (hgk _ hk).1
       revert this; cases T <;> simp
     have hAWnd : (AW.map Prod.fst).Nodup := hAWsub.nodup hnd'
-    have hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T := by
+    have hAWty := Link.allWits_ty (A := AW0) hO hTW <| by
       intro p hp
       obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
       obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl
@@ -2469,7 +2474,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         WitL (L.sig R).cmap (codesT O R.program cd) (Env.Env [] bs') p (L.wits R) L.ω (linkCT O cd R L)
           (witInst (L.sig R) (exDK (L.witDK R) e)) := by
       intro e he p hp
-      have hpA : p ∈ AW := List.mem_flatMap.mpr ⟨e, he, hp⟩
+      have hpA : p ∈ AW := hAW0 _ (List.mem_flatMap.mpr ⟨e, he, hp⟩)
       obtain ⟨T, hT, hwv0⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl
         (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) he h1 h2) p hp
       have hT : (p.1, T) ∈ L.wkeys R := List.mem_flatMap.mpr ⟨e, he, hT⟩
@@ -3304,7 +3309,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (∀ e ∈ Link.exs R, ∀ p ∈ witsC noGraph O R.program (L.wits R) L.ω (Env.Env [] bs) e,
           WitL (L.sig R).cmap (codesT O R.program cd) (Env.Env [] bsX) p (L.wits R) L.ω (linkCT O cd R L)
             (witInst (L.sig R) (exDK (L.witDK R) e))) → ∀ y T, (y, T) ∈ L.wkeys R → adtWitOk R L y = true → closedIn 100 [] T = true →
-        ∃ v, (y, v) ∈ AW ∧ O.has_type R.program (.Env [] []) v T = true ∧
+        ∃ v, (y, v) ∈ AW0 ∧ O.has_type R.program (.Env [] []) v T = true ∧
           EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap
             (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) 0 (L.witCtx R y T)
             (.Env [] (append_env [.Binding y v] bs)) (.Env [] bsX) (linkCT O cd R L) := by
@@ -3402,7 +3407,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · obtain ⟨h0, g0, k, T, δ, p, k', hf, hpT, hl, hkk, hkT⟩ := depTypedIn_spec hpa
         have hyE : lookup_var (bs ++ L.witBs O R bs) y = .Ok v := by
           rw [lookup_bound_append hbs fun h => ?_]
-          · exact lookup_witBs hAWnd hvA
+          · exact lookup_witBs (hAW0sub.nodup hnd') hvA
           · obtain ⟨⟨_, _⟩, hm, rfl⟩ := List.mem_map.mp h
             obtain ⟨_, hb, -⟩ := lookup_of_mem hm
             rw [hb] at hyv; cases hyv
@@ -5189,7 +5194,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     | none => rfl
     | some v =>
       have hm : y ∈ (L.wkeys R).map Prod.fst :=
-        (flatMap_sub fun e _ => witsC_sub O (L.wits R) L.ω _ e).subset
+        Link.allWits_sub.subset
           (List.mem_map.mpr ⟨(y, v), Inox.Lowered.mem_of_lookup hA, rfl⟩)
       obtain ⟨⟨y', T⟩, hm', hy'⟩ := List.mem_map.mp hm
       simp only at hy'
