@@ -248,13 +248,25 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact ⟨rfl, rfl⟩
     · exact markRound_fields R L n _
 
+/-- The functions of the query whose equations may have their bodies without the checks of their
+results (`Equation.bare`): where functions are total and the link has no quotients, those that the
+link lowers a function of the input with a contract to, whose results the contract then gives. -/
+def bareNames (R : InputRead) (L : Link) : List Id :=
+  if R.total && L.quots.isNone then R.contracts.flatMap fun d => (L.callInsts d.f).filterMap fun o =>
+    match (L.sig R).funs d.f o with
+    | some (g, _, _) => if Inox.Joined.contractFun R d (o.getD []) then some g else none
+    | none => none
+  else []
+
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
 that the link lowers from the input, and its class functions and dispatchers of total functions where it has quotients. Those of
 the equations that are `answered` aren't marked where it has none. The bodies of the functions read the calls of its predicates as
 propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
-  let equations := r.equations.map fun e => { e with safe := L.quots.isSome || !e.answered, props }
+  let bs := bareNames R L
+  let equations := r.equations.map fun e =>
+    { e with safe := L.quots.isSome || !e.answered, props, bare := !e.refs.isEmpty && bs.contains (sigOf e).name }
   let fs := (freeSigs r).map (·.name)
   let safe := if L.quots.isSome then fs.filter fun g => L.neverStuck R g || !L.answers g else fs
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
