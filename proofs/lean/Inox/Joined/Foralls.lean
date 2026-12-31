@@ -9196,7 +9196,7 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
     L.wa.all (waCheck R r L) &&
-    ((L.quots.isNone || heldOk R.funs R.ctors R.sorts) && typFnsCheck R r L) &&
+    ((L.quots.isNone || heldOk R.funs R.ctors R.sorts && readInvsOk R.funs R.ctors R.sorts) && typFnsCheck R r L) &&
     (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all (fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)) &&
       L.td.all fun (_, c, fs) => tdCtorCheck ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
@@ -9295,7 +9295,7 @@ def linkCheckOnO (O : StepsOnce) (Γq : List (Id × Ty)) (qOk : Expr → Bool) (
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheckO O R r L) &&
     L.wa.all (waCheckO O R r L) &&
-    ((L.quots.isNone || heldOk R.funs R.ctors R.sorts) && typFnsCheck R r L) &&
+    ((L.quots.isNone || heldOk R.funs R.ctors R.sorts && readInvsOk R.funs R.ctors R.sorts) && typFnsCheck R r L) &&
     (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all (fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)) &&
       L.td.all fun (_, c, fs) => tdCtorCheck (O.data.flatMap (ctorsOfDataR (L.refinements R)))

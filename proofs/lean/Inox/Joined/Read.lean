@@ -1901,11 +1901,11 @@ def invVarTyping (x f : Id) (tps : List Ty := []) : Expr :=
 /-- The invariants of the variables of the input of datatypes, at the type arguments of their
 sorts, and those of the fields of the variables of datatypes without type parameters and with one
 constructor, which hold of the values of their types: the invariants that are Boolean
-(`boolSorts`). -/
+(`boolSorts`) and, next to quotients, known to have the same value where these are read (`invArgsOk`). -/
 def typings (R : InputRead) : List Expr :=
   R.vars.flatMap fun p => (match R.vars.lookup p.1 with
     | some (.ADTType s tps) => match lookup_sort (boolSorts R.funs R.sorts) s with
-      | .Ok (.Sort _ _ (some f) _) => [invVarTyping p.1 f tps]
+      | .Ok (.Sort _ _ (some f) _) => if invArgsOk R.program f tps then [invVarTyping p.1 f tps] else []
       | _ => []
     | _ => []) ++ match R.vars.lookup p.1 with
     | some (.ADTType s []) => match lookup_sort R.sorts s, onlyCtor R.ctors s with
@@ -1998,9 +1998,9 @@ theorem typing_holds {Gs : Graph} [Gs.Reads] {O : Oracle} (hO : O.Sound) {R : In
             decide_eq_true_eq] at hwt
           obtain ⟨_, _, N, r, hN, hr⟩ := hwt
           obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
+          obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs' _ _ _ _ (by rw [hO.resolve_all]; exact invArgsOk_nil _ _) hwt0 hN
           rw [hwe] at hN
           simp only [env_types, bind_types] at hN
-          obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs' _ _ _ _ _ hN
           refine ⟨N, fun m hm => ?_⟩
           have hcall := (Inox.FMono.fcall_mono_all hO (G := Gs) (O := O)
             (P := .Program R.funs R.ctors R.sorts R.interps
@@ -2020,7 +2020,8 @@ theorem var_typing_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead
     {x s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (hx : lookup_var bs x = .Ok v)
     (hv : O.has_type R.program (.Env [] []) v (.ADTType s tps) = true)
-    (hs : lookup_sort (boolSorts R.funs R.sorts) s = .Ok (.Sort s0 tparams (some f) eq)) :
+    (hs : lookup_sort (boolSorts R.funs R.sorts) s = .Ok (.Sort s0 tparams (some f) eq))
+    (ha : invArgsOk R.program f tps = true) :
     ∃ N : Int, ∀ m, N ≤ m →
       feval Gs O R.program m (.Env [] bs) (invVarTyping x f tps) = .Ok (.BoolV true) := by
   have hsb := hs
@@ -2039,8 +2040,9 @@ theorem var_typing_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead
         decide_eq_true_eq] at hv
       obtain ⟨_, _, N, r, hN, hr⟩ := hv
       obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
+      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _
+        (by rw [env_types, Inox.Quotient.resolveAll_nil hO.toSoundRest]; exact ha) hv0 hN
       simp only [env_types] at hN
-      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := Gs) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps

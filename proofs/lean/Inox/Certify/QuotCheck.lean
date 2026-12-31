@@ -508,12 +508,13 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
   simp only [quotCheck, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, htfq⟩, hrules⟩ := h
   have hI := hI (hasQuotients_of_check hqt)
-  have hh : heldOk R.funs R.ctors R.sorts = true := by
+  have hh : heldOk R.funs R.ctors R.sorts = true ∧ readInvsOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
+  have hh := hh.1
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
     rfl hA hD (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)

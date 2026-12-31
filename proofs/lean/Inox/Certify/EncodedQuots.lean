@@ -93,8 +93,8 @@ def encodedInvs (inv : Id) (R : InputRead) : InvDecls :=
     | .Sort s _ i _ => if cmpSorts R.program true s then i else none)
   { fo := invs, ho := invs, un := (funs R.program).map (fun | .FunDef f _ _ _ _ _ => f), bools := invs }
 
-/-- The check of an encoded input whose quotients meet what the solver assumes (`quotients_of_encoded`). -/
-def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
+/-- The check of the laws of the quotients of an encoded input. -/
+def encodedLawsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
   let dc := encodedDecls L.N L.inv L.eq R
   let I := encodedInvs L.inv R
   dc.check R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final &&
@@ -104,6 +104,11 @@ def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
       dataSort dc.E L.N.wbag [t]) &&
     (R.hasFnVars || R.vars.all fun p => Inox.Quotient.detB (dataSort dc.E) (erase (R.tyOf p.1 p.2))) &&
     R.codedLams.isEmpty && R.codedDivs.isEmpty && R.props.isEmpty
+
+/-- The check of an encoded input whose quotients meet what the solver assumes (`quotients_of_encoded`): its laws hold
+(`encodedLawsB`), and the invariants of its sorts read no representation. -/
+def encodedQuotsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
+  encodedLawsB L R && Inox.Joined.invsHeldB R.funs R.ctors R.sorts
 
 /-! ## What the checks give -/
 
@@ -255,7 +260,8 @@ theorem repsClosed_of_encoded (hU : Inox.BagInput.eqCtorsB R.program = true) :
   have hP : R'.program = .Program R.funs R.ctors R.sorts is
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R.total then .TotalFunctions else .PartialFunctions) := rfl
-  unfold encodedQuotsB at h
+  replace h := (Bool.and_eq_true_iff.mp h).1
+  unfold encodedLawsB at h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
@@ -295,7 +301,8 @@ theorem repsOk_of_encoded (hU : Inox.BagInput.eqCtorsB R.program = true) :
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R.total then .TotalFunctions else .PartialFunctions) := rfl
   let dc := encodedDecls L.N L.inv L.eq R
-  unfold encodedQuotsB at h
+  replace h := (Bool.and_eq_true_iff.mp h).1
+  unfold encodedLawsB at h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
@@ -321,7 +328,8 @@ omit hO hT [ByResults] in
 /-- The encoded input names no lambda by a code. -/
 theorem codes_of_encoded : ∀ ps b, ({ R with interps := is } : InputRead).codes (.Lambda ps b) = false := by
   intro ps b
-  unfold encodedQuotsB at h
+  replace h := (Bool.and_eq_true_iff.mp h).1
+  unfold encodedLawsB at h
   obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, h8⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨-, h7⟩ := Bool.and_eq_true_iff.mp h
@@ -333,7 +341,8 @@ theorem codes_of_encoded : ∀ ps b, ({ R with interps := is } : InputRead).code
 omit hO hT [ByResults] in
 /-- The encoded input reads no equivalence as a proposition. -/
 theorem props_of_encoded : ({ R with interps := is } : InputRead).props = [] := by
-  unfold encodedQuotsB at h
+  replace h := (Bool.and_eq_true_iff.mp h).1
+  unfold encodedLawsB at h
   exact List.isEmpty_iff.1 (Bool.and_eq_true_iff.mp h).2
 
 omit [ByResults] in
@@ -353,7 +362,8 @@ theorem assumption_of_encoded :
   have hP : R'.program = .Program R.funs R.ctors R.sorts is
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R.total then .TotalFunctions else .PartialFunctions) := rfl
-  unfold encodedQuotsB at h
+  replace h := (Bool.and_eq_true_iff.mp h).1
+  unfold encodedLawsB at h
   obtain ⟨h, h9⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, h8⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, h7⟩ := Bool.and_eq_true_iff.mp h
@@ -505,6 +515,7 @@ theorem quotients_of_encoded
   lams ps b hc := by simp [codes_of_encoded h is ps b] at hc
   lamReads ps b hc := by simp [codes_of_encoded h is ps b] at hc
   builts := hB
+  invs := Inox.Joined.invsRead_of_held (Bool.and_eq_true_iff.mp h).2
 
 end
 

@@ -87,14 +87,14 @@ theorem not_isRep_nonRep {s : Id} (h : nonRep cs ss s = true) : ¬ IsRep PP s :=
   · cases h1
 
 /-- A function with a held body reads no representation. -/
-theorem readFn_held {f : Id} (hB : heldFuns (nonRep cs ss) fs (heldSet fs cs ss) = true)
+theorem readFn_held {f : Id} (hB : heldOk fs cs ss = true)
     (hf : (heldSet fs cs ss).contains f = true) : readFn PP f = none := by
   simp only [readFn]
   split
   · next x tps pts r y sel hl =>
     have hb := held_body hB hf hl
     simp only [heldE, Bool.and_eq_true] at hb
-    have hn := not_isRep_nonRep (fs := fs) (is := is) (eqm := eqm) (ft := ft) hb.1
+    have hn := not_isRep_nonRep (fs := fs) (is := is) (eqm := eqm) (ft := ft) (heldIds_nonRep hb.1)
     simp [hn]
   · rfl
 
@@ -104,10 +104,9 @@ theorem heldOn_classGraph {O : Oracle} {ch : Value → Value} {A : Id → Option
     {F : Value → Prop} (hh : heldOk fs cs ss = true)
     (hA : ∀ g, (heldSet fs cs ss).contains g = true → A g = none) :
     HeldOn (classGraph O PP ch A F) fs cs ss := by
-  simp only [heldOk, Bool.and_eq_true] at hh
   refine ⟨fun f hf => ?_, fun s hs => ?_⟩
-  · simp [classGraph, readGraph, resultGraph, readFn_held hh.1 hf, hA f hf]
-  · simp [classGraph, readGraph, not_isRep_nonRep hs]
+  · simp [classGraph, readGraph, resultGraph, readFn_held hh hf, hA f hf]
+  · simp [classGraph, readGraph, not_isRep_nonRep (heldIds_nonRep hs)]
 
 /-- **The calls of a held function have on a graph that answers none of them the results that they have
 without a graph.** -/
@@ -115,9 +114,8 @@ theorem fcall_held {X X' : Asm} {G : Graph} {O : Oracle} (hh : heldOk fs cs ss =
     (hG : HeldOn G fs cs ss) {f : Id} (hf : (heldSet fs cs ss).contains f = true) (n : Int)
     (tps : List Ty) (tys : List TypeBinding) (vs : List Value) :
     fcallA X G O PP n f tps tys vs = fcallA X' noGraph O PP n f tps tys vs := by
-  simp only [heldOk, Bool.and_eq_true] at hh
-  exact call_graph_of_eq hh.1 hG.1 (fun _ _ => rfl)
-    (fun _ e env he => held_graph_eq hh.1 hh.2 hG.1 (fun _ _ => rfl)
+  exact call_graph_of_eq hh hG.1 (fun _ _ => rfl)
+    (fun _ e env he => held_graph_eq hh heldIds_ctors hG.1 (fun _ _ => rfl)
       (fun s hs => ⟨hG.2 s hs, rfl⟩) he) f hf tps tys vs
 
 end
@@ -137,8 +135,6 @@ theorem readFn_heldBy {P : Program} {A : Id → Option (List Ty)} {f : Id} (h : 
     readFn P f = none := by
   cases P with
   | Program fs cs ss is eqm ft =>
-  have h1 := h.1
-  simp only [heldOk, Bool.and_eq_true] at h1
-  exact readFn_held h1.1 h.2.1
+  exact readFn_held h.1 h.2.1
 
 end Inox.Quotient

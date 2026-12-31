@@ -79,7 +79,7 @@ def partSetsOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (T : Ty
 /-- The body of the function `f` of the input is held (`heldTP`). -/
 def bodyHeldB (R : InputRead) (f : Id) : Bool :=
   match lookup_fun R.funs f with
-  | .Ok (.FunDef _ _ _ _ _ b) => heldTP (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) b
+  | .Ok (.FunDef _ _ _ _ _ b) => heldTP (heldIds R.funs R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) b
   | _ => false
 
 /-- An equivalence that the reader reads as a predicate is lowered to a predicate of the query that
@@ -128,7 +128,7 @@ theorem eqvAt_spec {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {f g :
   · cases h
 
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, which is `full`
-where its representations are of a kind of `W`, and has no variables but those of the input otherwise. No other constructor is of its datatype, the query has a function
+where its representations are of a kind of `W` and its sort has no invariant, and has no variables but those of the input otherwise. No other constructor is of its datatype, the query has a function
 for its equivalence where this is lowered to one (`eqvAt`), and each variable of the query of its datatype is one of the
 input, or of an element of a set whose typing the query unfolds: the sets of values of the datatype
 that are of the input are lowered at the kind of the quotient. -/
@@ -141,7 +141,7 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
       let d := quotData D L s
       if Q.absAt c θ == some g && es.contains s &&
           qArg (foDatas D) (.ADTType d []) && boundTys (L.sig R).tenv θ && tysEqB (erase_all θ) θ &&
-          (heldSet R.funs R.ctors R.sorts).contains f && (repKind W.contains k || (queryVars r).all fun (y, T) =>
+          (heldSet R.funs R.ctors R.sorts).contains f && (repKind W.contains k && (ctorSort R.program c).all (noInvB R.program) || (queryVars r).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || (coreVars r).any fun p => p.1 == y && tysEqB [p.2] [T]) &&
           D.all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) &&
           ((coreVars r).all fun (y, T) =>
@@ -152,7 +152,7 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
             | some (.Variable y, k) => isSetOf s k || (queryVars r).all fun (y', T) =>
               y' != y || !tysEqB [T] [.SetType (.ADTType d [])]
             | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) then
-        some { d, c := c', g, f := (eqvAt R r L Q f θ k).getD "", full := repKind W.contains k,
+        some { d, c := c', g, f := (eqvAt R r L Q f θ k).getD "", full := repKind W.contains k && (ctorSort R.program c).all (noInvB R.program),
                prop := R.props.contains f, bad := badCtors R L, hasF := (eqvAt R r L Q f θ k).isSome }
       else none
   | _, _, _ => none
@@ -326,7 +326,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       (q.hasF = true → (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr)) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
       qArg (foDatas (dataOf r)) (.ADTType q.d []) = true ∧ boundTys (L.sig R).tenv θ = true ∧
-      erase_all θ = θ ∧ (heldSet R.funs R.ctors R.sorts).contains f = true ∧ ((q.full = true → repKind W.contains k = true) ∧
+      erase_all θ = θ ∧ (heldSet R.funs R.ctors R.sorts).contains f = true ∧ ((q.full = true → repKind W.contains k = true ∧ (ctorSort R.program c).all (noInvB R.program) = true) ∧
         (q.full = false → ∀ y, (y, Ty.ADTType q.d []) ∈ queryVars r → (y, Ty.ADTType q.d []) ∈ coreVars r)) ∧
       (∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) ∧
       (∀ y, (y, Ty.ADTType q.d []) ∈ coreVars r → ∃ x, L.ctx R x = some (.Variable y, .data s)) ∧
@@ -351,7 +351,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
           | some g =>
             obtain ⟨kr, b1, b2, -⟩ := eqvAt_spec he
             exact ⟨kr, fun _ => b1, fun _ => b2⟩
-        refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, hkr, h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, ⟨id, fun hn y hy => ?_⟩,
+        refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, hkr, h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, ⟨Bool.and_eq_true_iff.mp, fun hn y hy => ?_⟩,
           fun d' hd hn p hp => ?_, fun y hy => ?_, fun x y k' hx hc hy => ?_, a14⟩
         · simp only [Bool.or_eq_true, List.all_eq_true] at a10
           have := a10.resolve_left (by simpa using hn) _ hy
@@ -484,7 +484,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     (fun hqf hp x y x' y' hx hy rx ry hvx hvy => ?_)
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
-  · obtain ⟨x, a1, a2, a3, a4⟩ := flat_up hO hTW hty H hW (h12.1 hfull)
+  · obtain ⟨x, a1, a2, a3, a4⟩ := flat_up hO hTW hty H hW (h12.1 hfull).1
       (by simpa using H.tys.tags h1 h7) (H.wraps.tab _ _ _ _ h1 h7 k (.head _)) hx
     refine ⟨x, a2, ?_, a3⟩
     rintro c1 tps1 vs1 s1 ks1 e hc1 -
@@ -493,7 +493,8 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     simp only [H.typedKinds.quot h3 h1', Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', h3, Option.isNone_some,
       Bool.and_eq_true] at h6
     exact ⟨_, _, _, H.hyps.kinds.sort h1', flat_adt t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2.1 (H.tys.fields h1 h7) rfl
-      (by simpa using a1) (by simpa using a4) (.inl h6.2.2.1) h6.2.2.2⟩
+      (by simpa using a1) (by simpa using a4)
+      (.inl (by simpa [H.hyps.kinds.sort h1'] using (h12.1 hfull).2)) h6.2.2⟩
   · have := H.applies
     have := H.selects
     exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source

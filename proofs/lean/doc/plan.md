@@ -151,7 +151,6 @@ Still to do:
 Can follow:
 
 - refined results of functions next to quotients;
-- invariants of sorts that hold quotients or have type parameters;
 - asserted quantifiers of several parameters whose body calls functions on quotients;
 - maps with keys of finite types next to quotients (`quotient-key-counts`).
 

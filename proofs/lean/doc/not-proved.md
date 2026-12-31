@@ -59,7 +59,9 @@ On the interpretations and the values:
   quotients, sorts whose values are compared by an equivalence that the program gives. The first is
   what the solver assumes of these: that the equivalences are ones on the representations of the
   quotients' values, and that no function or constraint tells the members of a class apart, nor the
-  body of a quantifier that a constraint negates (`InputRead.negated`). Stainless
+  body of a quantifier that a constraint negates (`InputRead.negated`), nor the invariant of a sort that
+  reads representations, by functions on the quotients that a value holds (`InvsRead`,
+  [`InvsRead.lean`](../Inox/Joined/InvsRead.lean)). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 

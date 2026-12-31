@@ -937,11 +937,15 @@ theorem typings_hold [Gs.Reads] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW
     · next s hT =>
       split at he
       · next s0 f eq hs =>
+        split at he
+        swap
+        · cases he
+        next ha =>
         simp only [List.mem_singleton] at he
         subst he
         obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
         rcases hv with hv | hv
-        · exact var_typing_holds hO hTW hBI hIH hx (hasNA_has (by simp) (by simp [isArrow]) hv.2.1) hs
+        · exact var_typing_holds hO hTW hBI hIH hx (hasNA_has (by simp) (by simp [isArrow]) hv.2.1) hs ha
         · simp [FunPlain, isArrow] at hv
       · simp at he
     · simp at he
