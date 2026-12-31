@@ -94,3 +94,20 @@ is no step, are chains of the clauses of the steps and of `X`: one premise of an
 `Chained C A φ` with `C ⊆ clausesOfIT`, covers 108 of 109 function bodies and 202 of 234 lambda
 bodies, and most typings. What is left for other premises is the other entailments of `clausesIT`
 (264, mostly `typing holds` and set assumptions) and the quantifier bodies that the tags take (102).
+
+### The quantifier bodies
+
+The 102 `forall body` and 5 `forall instance` clauses that the tags take are taken by
+`allInstCheck`, which is `entailedBy` over the instances of the quantifiers of the query and of the
+bodies at the terms of the clause, the typings of these terms, and so on. Of 87 measured (in the files
+that finished within 500 s), `allInstCheck` takes 84 and `refFactCheck` takes 3. Neither
+`forallBodyCheck` nor unit propagation over `clausesOfIT` takes them. Their premise is therefore a
+chain over those clauses, which `entailedBy` and not `unitFact` decides. That needs a lemma that
+`entailedBy` accepts what unit propagation over its clauses chains, within its fuel. The same lemma
+would serve `NearTab.follows` (67) and `forallBodyCheck`.
+
+### The query's root
+
+Of the `root holds` clauses, `sourceFacts` takes all but 60 here. Of those 60, unit propagation
+over `clausesOfIT` takes 45 (`coveredITX_of_chained`), the other entailments of `clausesIT` take 10,
+the nearby clauses take 4, and none of these takes 1.
