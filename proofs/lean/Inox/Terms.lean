@@ -1250,6 +1250,10 @@ structure Equation where
   /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
   the checker checks) -/
   safe : Bool := false
+  /-- whether the function of the program of the query has the body without the checks of its
+  result (`Inox.Bridge.refsOf`), where functions are total: its contract then gives what the checks
+  would, at the calls of the query that are lowered from calls of the input -/
+  bare : Bool := false
   /-- whether the calls of the function may be answered with the results of the input rather than
   unfolded, where they have a value: then the rules use its equation only from a call that has a
   value to its body, never from a body that has a value to its call. The certificates of inputs
