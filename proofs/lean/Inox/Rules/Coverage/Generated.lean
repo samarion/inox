@@ -178,26 +178,46 @@ theorem red_not_of_false {K : List (SmtTerm × Bool)} {x : SmtTerm}
     red K (.not x) = .Boolean true := by
   simp only [red, lookupOr, hu, hx]; rfl
 
+theorem orR_false_right {x : SmtTerm} (hx : __smtx_typeof x = .Bool) :
+    orR x (.Boolean false) = x := by
+  unfold orR
+  by_cases h1 : x = .Boolean true
+  · subst h1; simp [__smtx_typeof]
+  by_cases h2 : x = .Boolean false
+  · subst h2; simp [__smtx_typeof]
+  · simp [h1, h2, hx]
+
+theorem red_or_false_right {K : List (SmtTerm × Bool)} {x y : SmtTerm}
+    (hu : Inox.known K (.or x y) = none) (hy : red K y = .Boolean false)
+    (hx : __smtx_typeof (red K x) = .Bool) : red K (.or x y) = red K x := by
+  simp only [red, lookupOr, hu, hy, orR_false_right hx]
+
 /-- A chain of conjunctions `(and x1 (and x2 … y))` reduces as `y` where the operands before it
-reduce to true. -/
+reduce to true, also where the lowering ends the chain with `true`, `(and y true)`. -/
 inductive AndTo (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Prop
   | refl {y : SmtTerm} : AndTo K y y
+  | last {y e : SmtTerm} : Inox.known K (.and y e) = none → red K e = .Boolean true →
+      __smtx_typeof (red K y) = .Bool → AndTo K (.and y e) y
   | step {x e y : SmtTerm} : Inox.known K (.and x e) = none → red K x = .Boolean true →
       __smtx_typeof (red K e) = .Bool → AndTo K e y → AndTo K (.and x e) y
 
 theorem AndTo.red {K : List (SmtTerm × Bool)} : ∀ {e y : SmtTerm}, AndTo K e y → red K e = red K y
   | _, _, .refl => rfl
+  | _, _, .last hu he hy => red_and_true_right hu he hy
   | _, _, .step hu hx he h => by rw [red_and_true_left hu hx he, h.red]
 
 /-- A chain of disjunctions `(or x1 (or x2 … y))` reduces as `y` where the operands before it
-reduce to false. -/
+reduce to false, also where the lowering ends the chain with `false`, `(or y false)`. -/
 inductive OrTo (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm → Prop
   | refl {y : SmtTerm} : OrTo K y y
+  | last {y e : SmtTerm} : Inox.known K (.or y e) = none → red K e = .Boolean false →
+      __smtx_typeof (red K y) = .Bool → OrTo K (.or y e) y
   | step {x e y : SmtTerm} : Inox.known K (.or x e) = none → red K x = .Boolean false →
       __smtx_typeof (red K e) = .Bool → OrTo K e y → OrTo K (.or x e) y
 
 theorem OrTo.red {K : List (SmtTerm × Bool)} : ∀ {e y : SmtTerm}, OrTo K e y → red K e = red K y
   | _, _, .refl => rfl
+  | _, _, .last hu he hy => red_or_false_right hu he hy
   | _, _, .step hu hx he h => by rw [red_or_false_left hu hx he, h.red]
 
 /-- A conjunction reduces to false where an operand reduces to false and those before it to
@@ -260,47 +280,73 @@ theorem known_short_of_consistent {K : List (SmtTerm × Bool)} {g x : SmtTerm}
     Inox.known (under (under K g) (.not (.and g x))) x = some false :=
   known_of_consistent hK' (lits_false_under_short hK hu hx hxb hxt (mem_lits_self _ _))
 
-/-! ## The roles of the clauses of the connectives -/
+/-! ## The roles of the clauses of the connectives
+
+Each clause is guarded by a path `g` with one operand (`orLeaves g = [g]`). Where the base
+literals make the path false, as for an instance whose blocker they refute, the clause holds of
+its guard alone; elsewhere the role reads the literals that the path makes known. -/
 
 section Roles
 
 variable {K : List (SmtTerm × Bool)}
 
-/-- **`if-expr then`**: `(=> g (= (ite c a b) a))`, where the guard makes the condition true. -/
-theorem role_then {g c a b : SmtTerm} (hleaf : orLeaves g = [g])
-    (hg : __smtx_typeof g = .Bool) (he : __smtx_typeof (.eq (.ite c a b) a) = .Bool)
-    (hc : Inox.known (under K g) c = some true)
-    (hu : GapUnknown (under K g) [.eq (.ite c a b) a, .ite c a b]) :
-    Role K (.imp g (.eq (.ite c a b) a)) := by
-  refine .definitionRed hg he fun l hl _ => ?_
-  rw [hleaf, List.mem_singleton] at hl
-  rw [hl]
-  exact ⟨fun t ht => hu t (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp ht))),
-    red_ite_true (hu _ (by simp)) (red_of_known hc)⟩
+/-- What a clause under the guard `g` needs: the literals refute `g`, or `P` holds of those that
+it makes known. -/
+def Guarded (K : List (SmtTerm × Bool)) (g : SmtTerm) (P : List (SmtTerm × Bool) → Prop) : Prop :=
+  red K g = .Boolean false ∨ P (under K g)
 
-/-- **`if-expr else`**: `(=> g (= (ite c a b) b))`, where the guard makes the condition false. -/
-theorem role_else {g c a b : SmtTerm} (hleaf : orLeaves g = [g])
-    (hg : __smtx_typeof g = .Bool) (he : __smtx_typeof (.eq (.ite c a b) b) = .Bool)
-    (hc : Inox.known (under K g) c = some false)
-    (hu : GapUnknown (under K g) [.eq (.ite c a b) b, .ite c a b]) :
-    Role K (.imp g (.eq (.ite c a b) b)) := by
-  refine .definitionRed hg he fun l hl _ => ?_
+theorem Guarded.lits {g : SmtTerm} {P : List (SmtTerm × Bool) → Prop} (hleaf : orLeaves g = [g])
+    (h : Guarded K g P) : Lits K g P := by
+  intro l hl hf
   rw [hleaf, List.mem_singleton] at hl
-  rw [hl]
-  exact ⟨fun t ht => hu t (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp ht))),
-    red_ite_false (hu _ (by simp)) (red_of_known hc)⟩
+  rw [hl] at hf ⊢
+  exact h.resolve_left hf
+
+/-- **`if-expr then`**: `(=> g (= (ite c a b) e))`, where the guard makes the condition true and
+`e` is the then branch up to the reduction. -/
+theorem role_then {g c a b e : SmtTerm} (hleaf : orLeaves g = [g])
+    (hg : __smtx_typeof g = .Bool) (he : __smtx_typeof (.eq (.ite c a b) e) = .Bool)
+    (h : Guarded K g fun K' => Inox.known K' c = some true ∧
+      GapUnknown K' [.eq (.ite c a b) e, .ite c a b] ∧ red K' a = red K' e) :
+    Role K (.imp g (.eq (.ite c a b) e)) :=
+  .definitionRed hg he (Guarded.lits hleaf (h.imp_right fun ⟨hc, hu, ha⟩ =>
+    ⟨fun t ht => hu t (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp ht))),
+      by rw [red_ite_true (hu _ (by simp)) (red_of_known hc), ha]⟩))
+
+/-- **`if-expr else`**: `(=> g (= (ite c a b) e))`, where the guard makes the condition false and
+`e` is the else branch up to the reduction. -/
+theorem role_else {g c a b e : SmtTerm} (hleaf : orLeaves g = [g])
+    (hg : __smtx_typeof g = .Bool) (he : __smtx_typeof (.eq (.ite c a b) e) = .Bool)
+    (h : Guarded K g fun K' => Inox.known K' c = some false ∧
+      GapUnknown K' [.eq (.ite c a b) e, .ite c a b] ∧ red K' b = red K' e) :
+    Role K (.imp g (.eq (.ite c a b) e)) :=
+  .definitionRed hg he (Guarded.lits hleaf (h.imp_right fun ⟨hc, hu, hb⟩ =>
+    ⟨fun t ht => hu t (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp ht))),
+      by rw [red_ite_false (hu _ (by simp)) (red_of_known hc), hb]⟩))
 
 /-- **`and last`**, **`or last`**: `(=> g (= e y))`, where `e` reduces as its last operand `y`
 under the literals of the guard. -/
 theorem role_last {g e y : SmtTerm} (hleaf : orLeaves g = [g])
     (hg : __smtx_typeof g = .Bool) (he : __smtx_typeof (.eq e y) = .Bool)
-    (hu : GapUnknown (under K g) [.eq e y])
-    (hto : AndTo (under K g) e y ∨ OrTo (under K g) e y) :
-    Role K (.imp g (.eq e y)) := by
-  refine .definitionRed hg he fun l hl _ => ?_
-  rw [hleaf, List.mem_singleton] at hl
-  rw [hl]
-  exact ⟨hu, hto.elim AndTo.red OrTo.red⟩
+    (h : Guarded K g fun K' => GapUnknown K' [.eq e y] ∧ (AndTo K' e y ∨ OrTo K' e y)) :
+    Role K (.imp g (.eq e y)) :=
+  .definitionRed hg he (Guarded.lits hleaf (h.imp_right fun ⟨hu, hto⟩ =>
+    ⟨hu, hto.elim AndTo.red OrTo.red⟩))
+
+/-- **`failure`** of a selector, an assumption, a division, an error: the failure literal
+`(and g (and (not c) true))` is `(not c)` under its path `g`. -/
+theorem role_failure {g c : SmtTerm} (hleaf : orLeaves g = [g]) (hg : __smtx_typeof g = .Bool)
+    (he : __smtx_typeof (.eq (.and g (.and (.not c) (.Boolean true))) (.not c)) = .Bool)
+    (h : Guarded K g fun K' => FailOk K' g c) :
+    Role K (.imp g (.eq (.and g (.and (.not c) (.Boolean true))) (.not c))) :=
+  .failure hg he (Guarded.lits hleaf h)
+
+/-- **`holds`** of a conclusion `true`, as the typing of a value of a type without refinement. -/
+theorem role_holds_true {g : SmtTerm} (hleaf : orLeaves g = [g]) (hg : __smtx_typeof g = .Bool)
+    (h : Guarded K g fun K' => Inox.known K' (.Boolean true) ≠ some false) :
+    Role K (.imp g (.Boolean true)) :=
+  .holds hg (by simp [__smtx_typeof]) (fun _ _ e => by cases e)
+    (Guarded.lits hleaf (h.imp_right red_true))
 
 /-- **The definitions**: `then-path`, `else-path`, `and path`, `or path`, `(= g g)`. -/
 theorem role_path (g : SmtTerm) : Role K (.eq g g) := .definition
@@ -337,16 +383,14 @@ def OrShort (K : List (SmtTerm × Bool)) (e : SmtTerm) : Prop :=
 theorem role_and_short {g n e : SmtTerm} (hleaf : orLeaves g = [g])
     (hg : __smtx_typeof g = .Bool) (hi : __smtx_typeof (.imp (.not n) (.not e)) = .Bool)
     (hnt : __smtx_typeof (.not n) = .Bool) (het : __smtx_typeof (.not e) = .Bool)
-    (h : red (under K g) (.not n) = .Boolean false ∨ AndShort (under (under K g) (.not n)) e) :
+    (h : Guarded K g fun K' => red K' (.not n) = .Boolean false ∨ AndShort (under K' (.not n)) e) :
     Role K (.imp g (.imp (.not n) (.not e))) := by
-  refine .shortCircuit hg hi hnt het fun l hl _ => ?_
-  rw [hleaf, List.mem_singleton] at hl
-  rw [hl]
+  refine .shortCircuit hg hi hnt het (Guarded.lits hleaf (h.imp_right fun h' => ?_))
   intro l' hl' hf
   have hl'e : l' = .not n := by simpa [orLeaves] using hl'
   rw [hl'e] at hf ⊢
-  rcases h with h | ⟨x, z, hx, hu, hto, hz⟩
-  · exact absurd h hf
+  rcases h' with h' | ⟨x, z, hx, hu, hto, hz⟩
+  · exact absurd h' hf
   · exact red_not_of_false (hu _ (by simp))
       (red_andTo_false hto (hu _ (by simp)) (red_of_known hx) hz)
 
@@ -355,16 +399,17 @@ theorem role_or_short {g n e : SmtTerm} (hleaf : orLeaves g = [g])
     (hg : __smtx_typeof g = .Bool) (hi : __smtx_typeof (.imp (.not n) e) = .Bool)
     (hnt : __smtx_typeof (.not n) = .Bool) (het : __smtx_typeof e = .Bool)
     (hei : ∀ a q, e ≠ .imp a q)
-    (h : red (under K g) (.not n) = .Boolean false ∨ OrShort (under (under K g) (.not n)) e) :
+    (h : Guarded K g fun K' => red K' (.not n) = .Boolean false ∨ OrShort (under K' (.not n)) e) :
     Role K (.imp g (.imp (.not n) e)) := by
-  refine .nested hg hi fun l hl _ => ?_
+  refine .nested hg hi fun l hl hf0 => ?_
   rw [hleaf, List.mem_singleton] at hl
-  rw [hl]
+  rw [hl] at hf0 ⊢
+  have h' := h.resolve_left hf0
   refine .holds hnt het hei fun l' hl' hf => ?_
   have hl'e : l' = .not n := by simpa [orLeaves] using hl'
   rw [hl'e] at hf ⊢
-  rcases h with h | ⟨x, z, hx, hu, hto, hz⟩
-  · exact absurd h hf
+  rcases h' with h' | ⟨x, z, hx, hu, hto, hz⟩
+  · exact absurd h' hf
   · have hxt : red (under (under K g) (.not n)) x = .Boolean true := by
       rcases hx with hx | ⟨x', rfl, hn, hx'⟩
       · exact red_of_known hx
@@ -375,9 +420,9 @@ end Roles
 
 /-! ## The clauses of the connectives, and their coverage -/
 
-/-- The clauses that the generator makes of the connectives and the local definitions of an
-expression, with the meanings of their symbols in place, under the literals `K`, with what their
-roles read of the literals of their guards. -/
+/-- The clauses that the generator makes of the connectives, the failures and the local
+definitions of an expression, with the meanings of their symbols in place, under the literals `K`,
+with what their roles read of the literals of their guards. -/
 inductive GenClause (K : List (SmtTerm × Bool)) : SmtTerm → Prop
   /-- `then-path`, `else-path`, `and path`, `or path`: the definition of a blocker -/
   | path {g : SmtTerm} : GenClause K (.eq g g)
@@ -385,41 +430,53 @@ inductive GenClause (K : List (SmtTerm × Bool)) : SmtTerm → Prop
   | define {p e : SmtTerm} : __smtx_typeof p = .Bool → __smtx_typeof (.eq e e) = .Bool →
       GenClause K (.imp p (.eq e e))
   /-- `if-expr then` -/
-  | ifThen {g c a b : SmtTerm} : orLeaves g = [g] →
-      __smtx_typeof g = .Bool → __smtx_typeof (.eq (.ite c a b) a) = .Bool →
-      Inox.known (under K g) c = some true →
-      GapUnknown (under K g) [.eq (.ite c a b) a, .ite c a b] →
-      GenClause K (.imp g (.eq (.ite c a b) a))
+  | ifThen {g c a b e : SmtTerm} : orLeaves g = [g] →
+      __smtx_typeof g = .Bool → __smtx_typeof (.eq (.ite c a b) e) = .Bool →
+      Guarded K g (fun K' => Inox.known K' c = some true ∧
+        GapUnknown K' [.eq (.ite c a b) e, .ite c a b] ∧ red K' a = red K' e) →
+      GenClause K (.imp g (.eq (.ite c a b) e))
   /-- `if-expr else` -/
-  | ifElse {g c a b : SmtTerm} : orLeaves g = [g] →
-      __smtx_typeof g = .Bool → __smtx_typeof (.eq (.ite c a b) b) = .Bool →
-      Inox.known (under K g) c = some false →
-      GapUnknown (under K g) [.eq (.ite c a b) b, .ite c a b] →
-      GenClause K (.imp g (.eq (.ite c a b) b))
+  | ifElse {g c a b e : SmtTerm} : orLeaves g = [g] →
+      __smtx_typeof g = .Bool → __smtx_typeof (.eq (.ite c a b) e) = .Bool →
+      Guarded K g (fun K' => Inox.known K' c = some false ∧
+        GapUnknown K' [.eq (.ite c a b) e, .ite c a b] ∧ red K' b = red K' e) →
+      GenClause K (.imp g (.eq (.ite c a b) e))
   /-- `and last`, `or last` -/
   | last {g e y : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
-      __smtx_typeof (.eq e y) = .Bool → GapUnknown (under K g) [.eq e y] →
-      (AndTo (under K g) e y ∨ OrTo (under K g) e y) → GenClause K (.imp g (.eq e y))
+      __smtx_typeof (.eq e y) = .Bool →
+      Guarded K g (fun K' => GapUnknown K' [.eq e y] ∧ (AndTo K' e y ∨ OrTo K' e y)) →
+      GenClause K (.imp g (.eq e y))
+  /-- `failure` of a selector, an assumption, a division, an error -/
+  | failure {g c : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+      __smtx_typeof (.eq (.and g (.and (.not c) (.Boolean true))) (.not c)) = .Bool →
+      Guarded K g (fun K' => FailOk K' g c) →
+      GenClause K (.imp g (.eq (.and g (.and (.not c) (.Boolean true))) (.not c)))
+  /-- `holds` of `true`, as `typing holds` of a type without refinement -/
+  | holdsTrue {g : SmtTerm} : orLeaves g = [g] → __smtx_typeof g = .Bool →
+      Guarded K g (fun K' => Inox.known K' (.Boolean true) ≠ some false) →
+      GenClause K (.imp g (.Boolean true))
   /-- `and short-circuit` -/
   | andShort {g n e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.imp (.not n) (.not e)) = .Bool →
       __smtx_typeof (.not n) = .Bool → __smtx_typeof (.not e) = .Bool →
-      (red (under K g) (.not n) = .Boolean false ∨ AndShort (under (under K g) (.not n)) e) →
+      Guarded K g (fun K' => red K' (.not n) = .Boolean false ∨ AndShort (under K' (.not n)) e) →
       GenClause K (.imp g (.imp (.not n) (.not e)))
   /-- `or short-circuit` -/
   | orShort {g n e : SmtTerm} : orLeaves g = [g] →
       __smtx_typeof g = .Bool → __smtx_typeof (.imp (.not n) e) = .Bool →
       __smtx_typeof (.not n) = .Bool → __smtx_typeof e = .Bool → (∀ a q, e ≠ .imp a q) →
-      (red (under K g) (.not n) = .Boolean false ∨ OrShort (under (under K g) (.not n)) e) →
+      Guarded K g (fun K' => red K' (.not n) = .Boolean false ∨ OrShort (under K' (.not n)) e) →
       GenClause K (.imp g (.imp (.not n) e))
 
 /-- **Every clause of the connectives has its role.** -/
 theorem GenClause.role {K : List (SmtTerm × Bool)} {φ : SmtTerm} : GenClause K φ → Role K φ
   | .path => role_path _
   | .define hp he => role_let hp he
-  | .ifThen hl hg he hc hu => role_then hl hg he hc hu
-  | .ifElse hl hg he hc hu => role_else hl hg he hc hu
-  | .last hl hg he hu hto => role_last hl hg he hu hto
+  | .ifThen hl hg he h => role_then hl hg he h
+  | .ifElse hl hg he h => role_else hl hg he h
+  | .last hl hg he h => role_last hl hg he h
+  | .failure hl hg he h => role_failure hl hg he h
+  | .holdsTrue hl hg h => role_holds_true hl hg h
   | .andShort hl hg hi hn he h => role_and_short hl hg hi hn he h
   | .orShort hl hg hi hn he hei h => role_or_short hl hg hi hn he hei h
 
