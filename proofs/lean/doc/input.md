@@ -600,6 +600,9 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
 - bags of functions;
+- where quantifiers range over functions or functions take functions, a refinement of the result of an uninterpreted
+  function that applies a parameter that is a function (`guardNoFn`), and functions that merge maps whose equations
+  assume the typing of the constant that they apply (`Link.mergeTyped`);
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
 - where the input compares functions, lambdas in functions with type parameters whose parameters have kinds that
   mention these type parameters, or have types that mention them and kinds that are compared (`lamTyOk`), and
@@ -2125,7 +2128,13 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   function values are lowered along their types there too (`Link.ctxF`,
   `Link.tdFnOk`).
 - **Arguments.** The datatypes of `Link.kf` are arguments of function values, at
-  the kind of their type (`Link.argN`).
+  the kind of their type (`Link.argN`). Those of `Link.classOk` have values of one
+  class where they are lowered to one value. The datatype of the encoder for bags
+  has an equality of its own, so its values, and those of the datatypes with such
+  fields, aren't of `classOk`: `Link.classOkT` takes them where equal lowerings mean
+  equal values (`toldB`), next to fields that hold functions
+  ([`ClassTold.lean`](../Inox/Joined/ClassTold.lean),
+  [`ToldClasses.lean`](../Inox/Joined/ToldClasses.lean)).
 - **Typing symbols.** A typing symbol of such a type is read with the kind of the
   type, where the sort that its values are lowered to has no refined fields
   (`plainSym`).
@@ -2268,7 +2277,9 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   parameters that no definition calls is read as a variable of function values,
   whose calls are its applications (`unintApps`), so that the solutions are of
   all its function values, its interpretations among them. The others are
-  called in the program, of any interpretations, one per type instance.
+  called in the program, of any interpretations, one per type instance. So is a
+  generic one that the input declares at a second instance, under another name, that
+  a definition calls (`calledInst`).
 - **Over the sorts of the input.** Inox declares an uninterpreted function
   that mentions an uninterpreted sort with that sort as a type parameter,
   `(declare-fun (par (U!2) (p!1 (U!2) Bool)))`, and calls it as
