@@ -6061,7 +6061,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let wa := wa ++ wc
   -- the types of functions over which the constraints quantify
   let L := { L with
-    qf := quantFnTys R, jf := (quantFnTys R).filter (!ByResults.full ·), qt := R.total && ByResults.on }
+    qf := quantFnTys R, jf := (quantFnTys R).filter (!ByResults.full ·), qt := ByResults.on }
   -- the parameters of function values of the functions of the link, at their instances, of a
   -- type that no graph applies, are codes that graphs of their own apply
   let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }

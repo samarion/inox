@@ -1725,7 +1725,10 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
               · simp only [Link.decDeep, h1, Bool.not_true, Bool.false_and,
                   Bool.false_eq_true] at h
               · exact .inr h
-          have : NotByResults := ⟨fun on => by rw [PerLink.tot (O := O) (L := L) on] at htot; cases htot⟩
+          have : NotByResults := ⟨fun on => by
+            rcases PerLink.tot (O := O) (R := R) (L := L) on with h | h
+            · rw [h] at htot; cases htot
+            · rw [h _ (Inox.Lowered.mem_of_lookup hu)] at hts; cases hts⟩
           have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
             rkFix_ok (P := R.program) (fun h => by
               obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h

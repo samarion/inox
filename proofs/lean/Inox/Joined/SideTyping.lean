@@ -54,10 +54,11 @@ def sideFuns (R : InputRead) (e : Expr) : List (Id × List Ty) :=
     | some (.FunctionType Ts _) => if Ts.all (shB R.program) then some (x, Ts) else none
     | _ => none
 
-/-- The variables of `e` that the input types as such, of types of `inTy`. -/
-def sideTys [ByResults] (R : InputRead) (e : Expr) : List (Id × Ty) :=
+/-- The variables of `e` that the input types as such, of types without refinements: the semantics gives such a type in one
+environment as in every other. -/
+def sideTys (R : InputRead) (e : Expr) : List (Id × Ty) :=
   (fvE e).filterMap fun x => match (inTys R).lookup x with
-    | some T => if inTy R.program T then some (x, T) else none
+    | some T => if tyBeq (erase T) T then some (x, T) else none
     | none => none
 
 /-- What the input says of the values of the variables of `e`: that its constraints hold, and which
@@ -100,7 +101,7 @@ of values of one class (`sameB`), as where the classes go by results. -/
 def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
     | some T => foArg R.ctors R.sorts (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T ||
-      selfFn ByResults.looses R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)
+      selfResTy ByResults.looses R.ctors R.sorts true (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)
     | none => false) &&
   lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (keptFns R) (sideCtx R e) e
 
@@ -287,7 +288,7 @@ theorem sideKnown_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] 
 
 /-- The variables of `sideTys` have values of their types for the semantics, where functions are
 total. -/
-theorem sideTys_ok [ByResults] (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem sideTys_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) (e : Expr) :
     TysV O R.program (sideTys R e) bs := by
@@ -303,9 +304,10 @@ theorem sideTys_ok [ByResults] (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   next hin =>
   cases he
   obtain ⟨w, hw, ht⟩ := inTys_typed h hbs hT
-  have ht := (have_types_inTy hO hTW (Ts := [T]) (xs := [w]) (by simpa using hin) bs []
-    (by simp [(Inox.Lowered.have_types_iff hO hTW), ht]))
-  cases ht with | cons ht _ => exact ⟨w, hw, ht⟩
+  refine ⟨w, hw, ?_⟩
+  have := hTW.respecting _ _ (sq_erased (P := R.program) (tyBeq_eq _ _ hin) [] bs w)
+  simp only [Oracle.answer] at this
+  rw [this]; exact ht
 
 /-- `lamSem` gives the type of the values of a lambda. -/
 theorem lamSem_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
