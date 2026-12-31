@@ -129,10 +129,13 @@ the parts depend on each other:
    of two instances of counterexamples, `CongCx` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)) states the premise over the
    steps that define them; no check of the checker decides it yet, and the test suites don't need one. `Holds` rests on the query.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
-   premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols. For the
-   connectives, the failures and the local definitions, `GenClause` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean))
-   states it and `coveredITX_genClause` covers every clause that meets it; 8,877 of the 9,125 such clauses of the regression
-   certificates do. The typings, the bodies of lambdas and functions, and the instances of quantifiers are next.
+   premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
+   `GenClause` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean)) states it for the connectives, the failures,
+   the typings and the local definitions, `coveredITX_genEquation` for the equations of the bodies, and
+   `coveredITX_genClause` covers every clause that meets it: 12,700 of the 17,512 clauses of the instances of the
+   regression certificates do, and all but 36 of the others are refused by the check of the sources too. Those are
+   covered by other kinds: the template of the query, instances of quantifiers, typings, bodies at calls that no start
+   gives a value.
 4. **The counterexamples and the axioms**, which rest on both.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
