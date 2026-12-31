@@ -3361,7 +3361,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         Inox.FLocal.asmC_local
         (fun _ h => by cases h)
         (fun _ _ _ _ _ _ _ h _ => by cases h)
-        (fun _ h => boolQ_tyE h)
+        (fun _ h => boolQ_tyE h) (fun _ h => by cases h)
         1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp R r L xq M q') hp hn
       have hLead := fun {m : Int} (hm : 1 ≤ m) => dropLead_eval
         (P := linkProgram R r L) hO (fun g hg v m hm => typingSyms_true (R := R) hsrc hg (hGt g hg) hm v) 100 _ _ q' m hm
