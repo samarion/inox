@@ -894,7 +894,7 @@ theorem quotPairs_interps : quotPairs { R with interps := is } r L es = quotPair
 theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
     (T : Inox.Rules.LamTab) (tot : Id → Bool) :
     queryRulesCheck { R with interps := is } r L X V T tot = queryRulesCheck R r L X V T tot := by
-  unfold queryRulesCheck queryTe typCalls typCall
+  unfold queryRulesCheck quantVals queryTe typCalls typCall
   rw [refinements_interps]
 
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
