@@ -1122,6 +1122,14 @@ with variables of their types in their places (`operandStep`,
 [`Joined/ArithOperands.lean`](../Inox/Joined/ArithOperands.lean)): arithmetic evaluates all of its
 operands before anything else, so where one of them has no value, neither term has one.
 
+Inox evaluates a ground call in one step, also where it returns a lambda or data that holds some, as
+`f(3)` to `\y. y + 3`. The closures before and after have other parameters and capture other variables,
+so no check relates them where the call is an argument of another one. `callSteps`
+([`Joined/CallSteps.lean`](../Inox/Joined/CallSteps.lean)) gives the steps in between: the unfolding, the
+values of the lets in the places of their variables, the branch of a conditional, and the values of
+ground terms. It does so too for a simplification of a let that puts its value into its body. `stepXC`
+checks each of these steps, so nothing needs to be proved of `callSteps`.
+
 A let around a quantifier is read with the value of its variable in the places of the variable
 (`quantLets`, [`Joined/InlineLets.lean`](../Inox/Joined/InlineLets.lean)), since the query names the
 quantifier. A literal of the query about such a name says what the constraints say of the quantifier:
