@@ -1411,7 +1411,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (hfv : ∀ x T g v, R.vars.lookup x = some T → isFunArrow T = true → L.ψ.lookup x = some g →
       lookup_var (R.bindsOf vs) x = .Ok v → FunPlain O R (L.dTy R g) v →
       (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
-      (R.loose T = true → looseFnTy R (L.dTy R g) = true) → CodeTy O R L g v → FnVal E O R L F g v)
+      (R.loose T = true → resFnTy R (L.dTy R g) = true) → CodeTy O R L g v → FnVal E O R L F g v)
     (hloU : ∀ p ∈ L.υ, R.loose (interpTy R (L.fn p.1) (L.unintTargs p.1)) = false ∧
       (R.total = true ∨ L.θs.lookup p.1 = none))
     (hfu : ∀ f c g i, (f, c) ∈ L.υ → L.ψ.lookup f = some g →

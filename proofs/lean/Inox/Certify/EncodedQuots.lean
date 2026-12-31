@@ -391,6 +391,59 @@ theorem encodedDecls_A (N : Inox.Bags.Names) (inv eq : Id) (R : InputRead) :
     (encodedDecls N inv eq R).A = fun _ => none := by
   funext f; simp [Decls.A, encodedDecls, encodedDecls0, cmpDecls]
 
+mutual
+/-- The type is one of functions, or one of tuples, sets, bags, maps or datatypes with a component of such a type: its
+values aren't compared, whatever its type parameters stand for. -/
+def holdsFn : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ | .PropType => true
+  | .TupleType Ts | .ADTType _ Ts => holdsFns Ts
+  | .SetType u | .BagType u | .RefinementType _ u _ | .SigmaType _ u => holdsFn u
+  | .MapType u w => holdsFn u || holdsFn w
+  | _ => false
+/-- `holdsFn` of one of the types. -/
+def holdsFns : List Ty → Bool
+  | [] => false
+  | T :: Ts => holdsFn T || holdsFns Ts
+end
+
+section
+open Inox.Semantics.Intended (resolveT resolveA)
+mutual
+/-- Values of a type of `holdsFn` aren't compared, at any types for its type parameters. -/
+theorem cmpT_holdsFn {E : Bool → Semantics.Id → Bool} {tys : List TypeBinding} : ∀ {T : Ty} (b : Bool), holdsFn T = true →
+    cmpT E b (resolveT tys T) = false
+  | .FunctionType _ _, _, _ | .PiType _ _, _, _ | .PropType, _, _ => by simp only [resolveT, cmpT]
+  | .TupleType _, b, h => by
+    simp only [resolveT, cmpT]; exact cmpA_holdsFn b (by simpa only [holdsFn] using h)
+  | .ADTType _ _, _, h => by
+    simp only [resolveT, cmpT, cmpA_holdsFn true (by simpa only [holdsFn] using h), Bool.and_false]
+  | .SetType _, b, h => by simp only [resolveT, cmpT]; exact cmpT_holdsFn b (by simpa only [holdsFn] using h)
+  | .BagType _, _, h => by simp only [resolveT, cmpT]; exact cmpT_holdsFn true (by simpa only [holdsFn] using h)
+  | .RefinementType _ _ _, b, h => by
+    simp only [resolveT, cmpT]; exact cmpT_holdsFn b (by simpa only [holdsFn] using h)
+  | .SigmaType _ _, b, h => by
+    simp only [resolveT, cmpT, cmpT_holdsFn b (by simpa only [holdsFn] using h), Bool.and_false]
+  | .MapType _ _, b, h => by
+    simp only [holdsFn, Bool.or_eq_true] at h
+    simp only [resolveT, cmpT]
+    rcases h with h | h
+    · simp only [cmpT_holdsFn b h, Bool.false_and]
+    · simp only [cmpT_holdsFn b h, Bool.and_false, Bool.false_and]
+  | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h | .StringType, _, h
+  | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h | .TypeParameter _, _, h => by
+    simp only [holdsFn, Bool.false_eq_true] at h
+theorem cmpA_holdsFn {E : Bool → Semantics.Id → Bool} {tys : List TypeBinding} : ∀ {Ts : List Ty} (b : Bool),
+    holdsFns Ts = true → cmpA E b (resolveA tys Ts) = false
+  | [], _, h => by simp only [holdsFns, Bool.false_eq_true] at h
+  | _ :: _, b, h => by
+    simp only [holdsFns, Bool.or_eq_true] at h
+    simp only [resolveA, cmpA]
+    rcases h with h | h
+    · simp only [cmpT_holdsFn b h, Bool.false_and]
+    · simp only [cmpA_holdsFn b h, Bool.and_false]
+end
+end
+
 section
 variable [ByResults] {O : Oracle} (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) {L : Inox.BagInput.BagLink}
   {R : InputRead} (h : encodedQuotsB L R = true) (is : List Interpretation)
@@ -797,14 +850,20 @@ theorem assumption_of_encoded
       (fun f => R'.props.contains f = true) :=
   (assumption_builts_of_encoded hO hT h is hU).1
 
+/-- The results of the function `f` of `R` aren't compared (`holdsFn`), as where it returns a lambda. -/
+def retsFn (R : InputRead) (f : Semantics.Id) : Bool :=
+  match lookup_fun (funs R.program) f with
+  | .Ok (.FunDef _ _ _ _ ret _) => holdsFn ret
+  | _ => false
+
 /-- **The check of `QuotientsOk.builts`** of an encoded input: each function that its constraints reach reads no
 representation and has results of primitive kinds at the functions that remain so (`Inox.Joined.trivSet`,
 `Inox.Joined.builtsOkB`), or it has no type parameters and a body with results of shapes, whose reads of
 representations are typed as such, at parameters that hold no function where the input has no variables of functions
-(`Inox.Joined.bodyVeqB`, `Inox.Joined.paramsNoFnB`). -/
+(`Inox.Joined.bodyVeqB`, `Inox.Joined.paramsNoFnB`), or its results aren't compared (`retsFn`). -/
 def builtsEncB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
   Inox.Joined.builtsOkB R.program (Inox.Joined.trivSet R.program R.reached) &&
-    R.reached.all fun f => (Inox.Joined.trivSet R.program R.reached).contains f ||
+    R.reached.all fun f => (Inox.Joined.trivSet R.program R.reached).contains f || retsFn R f ||
       R.instsReached.all fun q => q.1 != f ||
         Inox.Joined.bodyVeqAt R.program (encodedDecls L.N L.inv L.eq R) f q.2 &&
           (R.takesFns || Inox.Joined.paramsNoFnAt R.program (encodedDecls L.N L.inv L.eq R) f q.2)
@@ -858,7 +917,14 @@ theorem builts_of_encB
   obtain ⟨hT0, hall⟩ := Bool.and_eq_true_iff.mp hb
   intro B hB
   rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 hall B.fn hB.1 with hm | hm
-  · exact Inox.Joined.builts_of_okB hT0 is hO hT B hB (List.contains_iff_mem.1 hm)
+  · rcases Bool.or_eq_true _ _ ▸ hm with hm | hm
+    · exact Inox.Joined.builts_of_okB hT0 is hO hT B hB (List.contains_iff_mem.1 hm)
+    exfalso
+    obtain ⟨-, -, xs, ps, pts, ret, body, -, -, hl, -, hc, -⟩ := hB
+    have hl' : lookup_fun (funs R.program) B.fn = .Ok (.FunDef B.fn xs ps pts ret body) := hl
+    simp only [retsFn, hl'] at hm
+    rw [Intended.soundRest_resolve_eq hO.toSoundRest, cmpT_holdsFn _ hm] at hc
+    cases hc
   · have hi : (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached := by
       obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hi⟩ := hB
       exact hi
