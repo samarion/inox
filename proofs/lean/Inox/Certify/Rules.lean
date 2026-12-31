@@ -2725,13 +2725,14 @@ def silentX (r : TermSteps) : List SmtTerm :=
 those that these go through, where they follow one level at a time (`Inox.Rules.failLevels`) from these clauses, the
 steps, the calls that give values not failing (`callNoFailClauses`, and `codeNoFailClauses`, which are
 there too), and the symbols that the query doesn't constrain being false (`silentX`), as those of the failures of
-the calls that the solver didn't unfold are. -/
+the calls that the solver didn't unfold are. The constants that name lambdas have their definitions
+(`Inox.Rules.repClauses`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let X := plainX R r L
   let Fs := r.facts.map __eo_to_smt
   let E := (extend r.base r.fresh).map __eo_to_smt
   let C := codeNoFailClauses r L.nf
-  X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ (callNoFailClauses r ++ silentX r))))
+  X ++ (Inox.Rules.repClauses r ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ (callNoFailClauses r ++ silentX r)))))
 
 unseal Inox.Joined.Link.rtypSym in
 theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -2935,7 +2936,7 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.
   let Fs := r.facts.map __eo_to_smt
   let E := (extend r.base r.fresh).map __eo_to_smt
   let C := codeNoFailClauses r L.nf
-  X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ (callNoFailClauses r ++ silentX r))))
+  X ++ (Inox.Rules.repClauses r ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ (callNoFailClauses r ++ silentX r)))))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
     teOfWith (valuesOf R r L) (lamTab R r L) (linkVals R r L (valuesOf R r L)) (defClauses r (valuesOf R r L))
@@ -3836,7 +3837,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         have hcx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
         have hN := codeNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hcx hsat.1
           (nf := L.nf) fun p hp => (hTr.fails p hp).2
-        exact fun c hc => (List.mem_append.mp hc).elim (hX c) fun hc => (List.mem_append.mp hc).elim (hN c)
+        exact fun c hc => (List.mem_append.mp hc).elim (hX c) fun hc => (List.mem_append.mp hc).elim
+          (Inox.Rules.repClauses_sound hM c) fun hc => (List.mem_append.mp hc).elim (hN c)
           (Inox.Rules.failLevels_hold hty hsat.1 hE' (fun c hc => (List.mem_append.mp hc).elim (hX c)
             fun hc => (List.mem_append.mp hc).elim (hN c) fun hc => (List.mem_append.mp hc).elim
               (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hcx hsat.1 c)
