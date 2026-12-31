@@ -1996,7 +1996,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         cases this
     exact ((hno0 c (q16 _ hm).1).trans (appsBy_none hap)).trans (lamsBy_lam hl)
   have hclo : ForLams O R L Cd fun _ v => Gs.clo v = mapCaps (linkCap E O R F) v :=
-    fun c ps0 b0 g hg ps b hco hlf tys vs hc hT => ite_eq_left (hfl c ps0 b0 g hg ps b hco hlf tys vs hc hT).2.1
+    fun c ps0 b0 g hg ps b hco tys hlf vs hc hT => ite_eq_left (hfl c ps0 b0 g hg ps b hco tys hlf vs hc hT).2.1
   have hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s := by
     intro s hs
     have h10 := q10 s hs

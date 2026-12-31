@@ -127,6 +127,35 @@ theorem look_capST {E : Bool → Id → Bool} {Γ : List (Id × Ty)} {e : Expr} 
   obtain ⟨h1, h2⟩ := key h
   exact ⟨(List.mem_filter.1 h1).2, h2⟩
 
+/-- The variables of an expression that reads the same ones as another are trimmed to the same ones. -/
+theorem trim_occ {e e' : Expr} (h : ∀ y, occurs_free y e = occurs_free y e') : ∀ (xs : List Id) (vs : List Binding),
+    trim_vars e xs vs = trim_vars e' xs vs
+  | _, [] => by simp only [trim_vars]
+  | xs, .Binding x v :: vs => by simp only [trim_vars, h x, trim_occ h _ vs]
+
+/-- An instance of a lambda has its free variables. -/
+theorem LamInst.occ {O : Oracle} {tys : List TypeBinding} {ps ps1 : List Param} {b b1 : Expr}
+    (h : LamInst O tys ps b ps1 b1) (y : Id) :
+    occurs_free y (.Lambda ps1 b1) = occurs_free y (.Lambda ps b) := by
+  rcases h with h | ⟨Θ, he, -, -, h⟩
+  · cases h; rfl
+  · rw [← h]; exact Inox.TypeSubst.occ_inst (σ := Inox.TypeSubst.instS Θ) he y _
+
+/-- The closure of an instance of a lambda, in no types, is equivalent to that of the lambda in the types that it
+is an instance at. -/
+theorem LamInst.ev {O : Oracle} (hO : O.Sound) {tys : List TypeBinding} {ps ps1 : List Param} {b b1 : Expr}
+    (h : LamInst O tys ps b ps1 b1) (hn : NoTyParams (.Lambda ps1 b1)) (vs : List Binding) :
+    equiv_value (.ClosureV ps1 b1 (capture (.Env [] vs) (.Lambda ps1 b1)))
+      (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) = true := by
+  have ht := trim_occ h.occ [] vs
+  rcases h with h | ⟨Θ, he, hr, hX, h⟩
+  · cases h; exact ev_lam_tys hn [] tys _
+  · simp only [Inox.TypeSubst.esubst, Expr.Lambda.injEq] at hX h
+    obtain ⟨rfl, rfl⟩ := h
+    simp only [capture, ht]
+    exact Equivalent.eqv_symm (Inox.TypeSubst.ev_inst_clo (fun a u hu => by
+      rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact hr a u hu) he hX.1 hX.2 _)
+
 section
 variable {O : Oracle} {R : InputRead} {dc : Decls}
 
@@ -195,23 +224,25 @@ variable (hRsp : O.Respects) (hop : dc.opq = false)
 include hop h
 
 include hRsp in
-/-- **The lambdas that the query names by codes are congruent** where the check accepts them. -/
-theorem lams_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {ts : List Ty} {u : Ty}
-    (hc : codedLamB dc R.program Γ ps b ts u = true) (tys : List TypeBinding) {vs : List Binding}
-    (hv : R.LamEnv O Γ ps b vs) :
+/-- **The lambdas that the query names by codes are congruent** where the check accepts them, or, if they have
+type parameters, accepts them with the types of these in their place: their closures are then equivalent. -/
+theorem lams_of_checked {Γ : List (Id × Ty)} {ps ps1 : List Param} {b b1 : Expr} {ts : List Ty} {u : Ty}
+    {tys : List TypeBinding} (hi : LamInst O tys ps b ps1 b1)
+    (hc : codedLamB dc R.program Γ ps1 b1 ts u = true) {vs : List Binding} (hv : R.LamEnv O Γ ps b vs) :
     CongruentT O R.program (R.reps O) ts u (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) := by
-  have he := envR_of_lamEnv hO hTW hS hL hc hv
+  have hocc := hi.occ
+  have he := envR_of_lamEnv hO hTW hS hL hc fun y w hy hw => hv y w (hocc y ▸ hy) hw
   have hj := j_of_codedLam hO hc
   simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc
   obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, -⟩, -⟩ := hc
   have hs := respRep_typed (P := R.program) (C := CmpArgs (cmpSorts R.program)) hTW.toAnswered
   have hcd : Inox.Quotient.Coded O R.program (R.reps O) := coded_of hO hRsp hTW (Inox.Rules.extRespects_of_answered hTW.toAnswered) hs
-  have hlen : (stA (cmpSorts R.program) ts).length = ps.length := by
+  have hlen : (stA (cmpSorts R.program) ts).length = ps1.length := by
     rw [stA_cmp c2, List.length_map, shapeA_length, c4]
-  have r0 := r_clo (Rep := (R.reps O)) (Te := SameTys O) hlen hj (h.refl []) .refl (he.capture (.Lambda ps b))
+  have r0 := r_clo (Rep := (R.reps O)) (Te := SameTys O) hlen hj (h.refl []) .refl (he.capture (.Lambda ps1 b1))
   rw [stA_cmp c2, stT_cmp c3] at r0
   exact (congruentFn_of_T c2 c3).2 (congruentFn_ev hcd (congruentFn_of_rel hO hL h (by simp [Decls.rules, hop]) rfl r0)
-    (ev_lam_tys (Inox.Input.exprEq_eq c1) [] tys _))
+    (hi.ev hO (Inox.Input.exprEq_eq c1) vs))
 
 /-- **The bodies of the lambdas that the query names by codes can't tell the members of a class apart** where the
 check accepts them. -/

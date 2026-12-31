@@ -39,7 +39,7 @@ theorem InputRead.QuotientsOk.mono {O : Oracle} {R : InputRead}
   quots := h.quots
   decided := h.decided
   unints := h.unints
-  lams Γ ps b ts u hc hk := h.lams Γ ps b ts u hc (hC _ _ _ _ _ hk)
+  lams Γ ps b ts u tys ps1 b1 hc hi hk := h.lams Γ ps b ts u tys ps1 b1 hc hi (hC _ _ _ _ _ hk)
   lamReads Γ ps b ts u hc hk := h.lamReads Γ ps b ts u hc (hC _ _ _ _ _ hk)
   builts := h.builts
 

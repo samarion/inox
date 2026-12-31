@@ -647,8 +647,8 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
       change R.props.contains f = true at hp
       rw [show R.props = [] from props_of_encoded h is] at hp
       simp at hp
-    lams := fun Γ ps b ts u _ hk tys vs hv _ _ _ =>
-      lams_of_checked hO (hT _) H.sorts H.laws hRsp rfl C (hC hk) tys hv
+    lams := fun Γ ps b ts u tys ps1 b1 _ hi hk vs hv _ _ _ =>
+      lams_of_checked hO (hT _) H.sorts H.laws hRsp rfl C hi (hC hk) hv
     lamReads := fun Γ ps b ts u _ hk vs hv _ _ c hc _ us hl hus n v hf => by
       subst hc
       exact lamReads_of_checked hO (hT _) H.sorts H.laws rfl C hch (fun _ h => h.2.2.1) (hC hk) hv hl hus hf
