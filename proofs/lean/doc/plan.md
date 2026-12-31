@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 02:12 (Zurich).
+Last update: December 31, 2026, 03:42 (Zurich).
 
 ## The goal
 
@@ -32,7 +32,7 @@ The proof has one statement and one pipeline.
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
-| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first four compile (`proof-gaps-built`) |
+| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first five compile (`proof-gaps-built`) |
 
 ## Status
 
@@ -65,7 +65,8 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `42fb91af6` (first batch) | Passes, no `sorry` | 471 of 509, the same ones | 39 of 42, the same ones |
 | `c0b0e81f1` (second batch) | Passes, no `sorry` | 472 of 509: `Weird` is new, none lost | 39 of 42, the same ones |
 | `19c48877d` (third batch) | Passes, no `sorry` | 474 of 509: both of `domain-bag-with-refined-elements` are new, none lost | 39 of 42, the same ones |
-| `e8f320f55` (fourth batch, `proof-gaps-built`) | Passes, 9,676 modules, no `sorry` | 480 of 509: all five of `expressions/bags` and `reads-of-nested-collections` are new, none lost | 40 of 42: `lamq` is new |
+| `e8f320f55` (fourth batch) | Passes, 9,676 modules, no `sorry` | 480 of 509: all five of `expressions/bags` and `reads-of-nested-collections` are new, none lost | 40 of 42: `lamq` is new |
+| `af013f136` (fifth batch, `proof-gaps-built`) | Passes, 9,684 modules, no `sorry` | 481 of 509: `dependent-not-lucky`, lost since `14f1cc54e`, is proved again, none lost | 40 of 42, the same ones |
 
 The regression certificates have 60 seconds for each file.
 
@@ -79,11 +80,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Build the fifth batch once, from the branches that are ready: `self-equalities-evaluate`, `conditional-calls` (lambdas that are
-   the same, for `Formulas-1`), `function-value-witnesses` (lambdas that take functions or capture lambdas) and
-   `nontemplate-rule-premises`. Measure both sets.
-2. Accept `refined-calls/dependent-not-lucky` again: the equality of a term with itself counts as an equality of functions, so
-   its evaluation is left out. The repair is on `self-equalities-evaluate`.
+1. Build the sixth batch once, from `sixth-batch`: the reading of the steps `Typed` and `Dispatched` that the converse needs, a faster
+   check of facts, lambdas that Inox makes of the bodies of other lambdas, calls that return function values as arguments of calls,
+   and function values with flat results next to quotients. Measure both sets.
+2. State the premises of `Unreachable`, `Congruence`, `Holds` and the recursive `Enables`, which have no chain of earlier steps.
 3. Take up the two paused pieces, or drop them, once it is settled who works on them.
 4. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 5. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
@@ -116,16 +116,15 @@ A premise that `RuleChecker` checks while Inox runs is tested on every input of 
 
 ### Regression certificates that are still refused
 
-The set is of an Inox with #814: 509 certificates, of which the fourth batch proves 480. The others:
+The set is of an Inox with #814: 509 certificates, of which the fifth batch proves 481. The others:
 
 | Certificates | Why | Where |
 |---|---|---|
-| `dependent-not-lucky` | Lost since `14f1cc54e`: an equality of a term with itself is taken for one of functions | Repaired in the fifth batch |
 | `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
 | `BinarySearchTreeQuant2` (2) | One isn't linked; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
 | `Instantiation`, `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | `Instantiation` needs quantifiers over disjunctions; `Tutorial-0` needs two changes of the semantics, which are to be decided |
 | `MergeSort2` (2), `split-preserves-content` | The input isn't linked, once the check is fast enough to say so | Open |
-| `Formulas-1` | A fact needs a rule for lambdas that are the same | Being added |
+| `Formulas-1` | Accepted, but the check takes about six minutes | The search is being made faster |
 | `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2` | The check takes over 60 seconds | The search is being made faster |
 | `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values | The encoder |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
@@ -150,6 +149,9 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 03:42.** The fifth batch passes the full build. `dependent-not-lucky` is proved again, and none is lost. It also covers lambdas
+  that take functions, lets around quantifiers, quantifiers over instances whose body may get stuck, and bags of tuples in function
+  values. For the converse, `Typed` and `Dispatched` are now read as steps on `sixth-batch`, which leaves none of them without a reason.
 - **December 31, 02:12.** The fourth batch passes the full build. It proves six more certificates, all of bags that are encoded as
   quotients or through their terms, and accepts one more certificate with quotients; none is lost. Four branches are ready for the fifth.
 - **December 31, 00:31.** The third batch passes the full build and proves two more certificates, those of bags whose elements are
