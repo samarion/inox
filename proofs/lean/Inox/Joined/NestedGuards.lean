@@ -157,7 +157,7 @@ theorem evals_of_open {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
   obtain ⟨n, v, hv, hh⟩ := h
   rw [Inox.QEquiv.eval_with_eq] at hv
   have hR := runs_withAnswers (P := P) hO (openAns_consistent hTW)
-  obtain ⟨w, hw⟩ := tr_typed trivial hR.rest hR.mono n hGT hp hE tyAgree_nil hv
+  obtain ⟨w, hw⟩ := tr_typed trivial hR.rest hR.mono hGT hp hE tyAgree_nil hv
   obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   cases v <;> simp [baseV] at hb
   simp only [value_holds_with] at hh
@@ -182,7 +182,7 @@ theorem holds_iff_evals {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
     rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
     simp only [decide_eq_true_eq, Bool.and_eq_true] at h
     obtain ⟨n, v, hv, hh⟩ := h
-    obtain ⟨w, hw⟩ := tr_typed trivial hO.toSoundRest (callMono_of_sound hO) n hGT hp hE tyAgree_nil hv
+    obtain ⟨w, hw⟩ := tr_typed trivial hO.toSoundRest (callMono_of_sound hO) hGT hp hE tyAgree_nil hv
     obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
     cases v <;> simp [baseV] at hb
     simp only [value_holds] at hh

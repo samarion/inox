@@ -124,7 +124,7 @@ theorem CtxBound.rebind {l : List Binding} {e : Expr} (h : CtxBound Γ l e) {z :
 
 /-- The closure of an environment whose variables of `Γ` have values of type-checked closures is one
 at its type. -/
-theorem clo_self (hl : ByResults.on → LamSame O P σ Γ tys ps b U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
+theorem clo_self [EvalAdmits (.admitted O P) P] (hl : ByResults.on → LamSame O P σ Γ tys ps b U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (h : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → SelfT O P (erase T) a) :
     SelfT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs)) :=
@@ -141,7 +141,7 @@ theorem clo_self (hl : ByResults.on → LamSame O P σ Γ tys ps b U) {vs : List
 /-- Closures of environments whose variables of `Γ` have values of type-checked closures, related
 both ways with one leaf relation, are of one step of a class at their type, where the classes don't go
 by results. -/
-theorem clo_cstep (off : ¬ByResults.on) {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b))
+theorem clo_cstep [EvalAdmits (.admitted O P) P] (off : ¬ByResults.on) {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b))
     (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
     (hs : EnvRel (fun T a b => SelfT O P T a ∧ SelfT O P T b) Γ vs1 vs2)
     (h : ∃ l, LeafOks (World O P) (.admitted O P) P l ∧
@@ -184,7 +184,7 @@ theorem clo_cstep (off : ¬ByResults.on) {vs1 vs2 : List Binding} (hbd1 : CtxBou
 /-- Closures of one lambda whose variables of `Γ` have values of one class in their
 environments, variable by variable, are of one class at their type, where the classes don't go by
 results. -/
-theorem clo_csame (off : ¬ByResults.on) : LamSame O P σ Γ tys ps b U := by
+theorem clo_csame [EvalAdmits (.admitted O P) P] (off : ¬ByResults.on) : LamSame O P σ Γ tys ps b U := by
   intro vs1 vs2 hbd1 hbd2 h
   -- values of one environment, both of them the same
   have self : ∀ {l1 l2 : List Binding}, CtxBound Γ l1 (.Lambda ps b) → CtxBound Γ l2 (.Lambda ps b) →
@@ -321,7 +321,7 @@ theorem LamSame.capture_code {σ Γ : List (Id × Ty)} {tys : List TypeBinding} 
 /-- The closure of a lambda in an environment that binds types, equivalent to that in the same
 environment without types, is of the class of the closure over values of the classes of its captured
 values: the lambda reads its types only through its instance (`EV`), whose body type checks. -/
-theorem lam_csame {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem lam_csame [EvalAdmits (.admitted O P) P] {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)

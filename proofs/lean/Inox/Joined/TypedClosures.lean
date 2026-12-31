@@ -446,19 +446,16 @@ class LeafSym (P : Program) (L : LeafRel) : Prop where
   symm : ∀ {Ts : List Ty} {U : Ty} {a b : Value}, L Ts U a b → L Ts U b a
   tcv : ∀ {O : Oracle} {Ts : List Ty} {U : Ty} {a b : Value}, L Ts U a b → TCW O P (.FunctionType Ts U) a
 
-/-- `A` asks nothing, or what the semantics asks. -/
-def AskOf (A : Ask) (O : Oracle) (P : Program) : Prop := (∀ T v, A T v) ∨ A = Ask.admitted O P
+/-- `A` asks what the semantics asks. -/
+def AskOf (A : Ask) (O : Oracle) (P : Program) : Prop := A = Ask.admitted O P
 
 theorem AskOf.tcv {A : Ask} {O : Oracle} {P : Program} (h : AskOf A O P) {T : Ty} {v : Value} (hv : TCV O P T v) :
     TCVA A P T v := by
-  rcases h with h | rfl
-  · exact tcva_mono (fun T v _ => h T v) hv
-  · exact hv
-
-theorem askOf_none {O' O : Oracle} {P : Program} : AskOf (.none O') O P := .inl fun _ _ => trivial
+  subst h; exact hv
 
 /-- What type-checked bodies assume holds alike in environments that a symmetric leaf relation relates, of
-values that `TCVA` types, with no ask, or that of the semantics. -/
+values that the semantics admits. Of all type-checked closures this wouldn't hold, as some of them assume
+propositions that aren't determined. -/
 def AsmAlike (O : Oracle) (P : Program) : Prop :=
   ∀ {A : Ask} {Ws : Oracle → Prop} {L : LeafRel}, Takes A P (some L) → LeafSym P L → Ws O → LeafOk Ws P (some L) →
     AskOf A O P → AsmAt Ws O O P (some L)

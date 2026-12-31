@@ -173,12 +173,12 @@ theorem bind_look {l : List Binding} : ∀ {ids : List Id} {vs : List Value} {bs
           simpa only [append_env] using vars_look hn.1 (bind_look hn.2 hc))
       all_goals cases h
 
-theorem vars_eval {O : Oracle} {P : Program} {g : Bool} {n : Int} {tys : List TypeBinding} {l : List Binding} :
+theorem lookups_eval {O : Oracle} {P : Program} {g : Bool} {n : Int} {tys : List TypeBinding} {l : List Binding} :
     ∀ {ids : List Id} {vs : List Value}, List.Forall₂ (fun x w => lookup_var l x = .Ok w) ids vs →
     eval_list O P g n (.Env tys l) (ids.map .Variable) = .Ok vs
   | _, _, .nil => by rw [List.map_nil, eval_list]
   | _, _, .cons h t => by
-    rw [List.map_cons, eval_list, eval]; simp only [env_vars, h, vars_eval t]
+    rw [List.map_cons, eval_list, eval]; simp only [env_vars, h, lookups_eval t]
 
 theorem vars_ctx {y : Id} {U : Ty} : ∀ {ids : List Id} {Ts : List Ty} {Γ : List (Id × Ty)}, y ∉ ids →
     List.Forall₂ (fun x T => ibVarTy Γ x = some T) ids Ts →
@@ -266,7 +266,7 @@ theorem op_vals {qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : Li
     CtxBound.bind (by rw [hl, hlen hTs]) h fun x hx hf => by
       simp [ibVarTy, lookup_var]
   refine ⟨reKid e (ids.map .Variable), .Env tys (append_env b1 []), .Env tys (append_env b2 []),
-    eval_reKid ho hxs (vars_eval (bind_look hnd hb1)), eval_reKid ho hys (vars_eval (bind_look hnd hb2)), ?_⟩
+    eval_reKid ho hxs (lookups_eval (bind_look hnd hb1)), eval_reKid ho hys (lookups_eval (bind_look hnd hb2)), ?_⟩
   have ht : tcL (pCs P) (pSs P) GT σ (ids.zip Ts ++ []) (ids.map .Variable) = some Ts := by
     rw [vars_typed hz, tcL_erased' hTs]
   refine stepAt_op (Q := .all) (I := fun _ _ _ _ => True) hO hM hC hGT ⟨⟨qt, rfl⟩, ⟨qt, rfl⟩⟩ hop (fun a ha => ?_)

@@ -19,7 +19,7 @@ that its truth asks for of a form that the proof follows (`PropOk`): its operand
 values that aren't of the types of its quantified variables have typings that are determined false, and
 in programs with partial functions the evaluation of the bodies of its quantifiers ends.
 
-This file defines the parts (`OperOk`, `PropOk`, `TyOk`, `ParamsOk`) and the questions that ask the same
+This file defines the parts (`OperOk`, `PropOk`, `TyOk`, `OperandsOk`) and the questions that ask the same
 in related environments (`QRel`); `AsmDetermined.lean` proves that these are determined alike.
 -/
 
@@ -45,13 +45,14 @@ mutual
 inductive OperOk : List (Id × Ty) → List Binding → Expr → Prop
   | bool {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} {U : Ty}
       (ht : tcE (pCs P) (pSs P) GT σ Γ e = some U) (hU : erase U = .BooleanType)
-      (hl : LamsFit A P GT σ tys Γ e) (hb : CtxBound Γ vs e) : OperOk Γ vs e
+      (hl : LamsFit A P GT σ tys Γ e) (hb : CtxBound Γ vs e)
+      (hend : O.EndsLow (O.DetC SQ) P (.Env tys vs) e) : OperOk Γ vs e
   | prop {Γ : List (Id × Ty)} {vs : List Binding} {p : Expr} (h : PropOk Γ (cvars tys vs p) p) : OperOk Γ vs p
 
 /-- The parts of the proposition `p`, in the environment that it captures. -/
 inductive PropOk : List (Id × Ty) → List Binding → Expr → Prop
   | all {Γ : List (Id × Ty)} {vs : List Binding} {ps : List Param} {b : Expr}
-      (hp : ParamsOk Γ (cvars tys vs (.Forall ps (.BooleanLiteral true))) ps)
+      (hp : OperandsOk Γ (cvars tys vs (.Forall ps (.BooleanLiteral true))) ps)
       (hv : ∀ xs, ¬O.DetC SQ (.params_have_types P
           (.Env tys (cvars tys vs (.Forall ps (.BooleanLiteral true)))) xs ps) false →
         TCVLA A P (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) xs)
@@ -107,7 +108,7 @@ inductive TyOk : List (Id × Ty) → List Binding → Ty → Prop
       (hv : ∀ v, ¬O.DetC SQ (.has_type P (.Env tys vs) v u) false → TCVA A P (etype σ u) v)
       (hp : ∀ v, ¬O.DetC SQ (.has_type P (.Env tys vs) v u) false →
         OperOk ((x, etype σ u) :: Γ) (.Binding x v :: vs) p) : TyOk Γ vs (.RefinementType x u p)
-  | pi {Γ : List (Id × Ty)} {vs : List Binding} {ps : List Param} {u : Ty} (hp : ParamsOk Γ vs ps)
+  | pi {Γ : List (Id × Ty)} {vs : List Binding} {ps : List Param} {u : Ty} (hp : OperandsOk Γ vs ps)
       (hv : ∀ xs, ¬O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) false →
         TCVLA A P (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) xs)
       (hu : ∀ xs bs, bind_all (param_ids ps) xs = .Ok bs →
@@ -122,12 +123,12 @@ inductive TyOk : List (Id × Ty) → List Binding → Ty → Prop
       TyOk Γ vs (.SigmaType (.Param x t :: ps) u)
 
 /-- `TyOk` of the types of parameters, each in the context of those before it. -/
-inductive ParamsOk : List (Id × Ty) → List Binding → List Param → Prop
-  | nil {Γ : List (Id × Ty)} {vs : List Binding} : ParamsOk Γ vs []
+inductive OperandsOk : List (Id × Ty) → List Binding → List Param → Prop
+  | nil {Γ : List (Id × Ty)} {vs : List Binding} : OperandsOk Γ vs []
   | cons {Γ : List (Id × Ty)} {vs : List Binding} {x : Id} {t : Ty} {ps : List Param} (ht : TyOk Γ vs t)
       (hv : ∀ v, ¬O.DetC SQ (.has_type P (.Env tys vs) v t) false → TCVA A P (etype σ t) v)
       (h : ∀ v, ¬O.DetC SQ (.has_type P (.Env tys vs) v t) false →
-        ParamsOk ((x, etype σ t) :: Γ) (.Binding x v :: vs) ps) : ParamsOk Γ vs (.Param x t :: ps)
+        OperandsOk ((x, etype σ t) :: Γ) (.Binding x v :: vs) ps) : OperandsOk Γ vs (.Param x t :: ps)
 end
 end
 
@@ -267,7 +268,7 @@ inductive QRel (Ws : Oracle → Prop) (A : Ask) (O : Oracle) (P : Program) (l : 
       QRel Ws A O P l (.have_types P (.Env tys vs1) xs Ts) (.have_types P (.Env tys vs2) xs Ts)
   | params_have_types {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding}
       {vs1 vs2 : List Binding} {xs : List Value} {ps : List Param} (hs : ScopeOk P l GT σ tys)
-      (he : EnvP Ws P l Γ vs1 vs2) (h : ParamsOk A O P GT σ tys Γ vs2 ps) :
+      (he : EnvP Ws P l Γ vs1 vs2) (h : OperandsOk A O P GT σ tys Γ vs2 ps) :
       QRel Ws A O P l (.params_have_types P (.Env tys vs1) xs ps) (.params_have_types P (.Env tys vs2) xs ps)
   | all_have_type {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding}
       {vs1 vs2 : List Binding} {xs : List Value} {T : Ty} (hs : ScopeOk P l GT σ tys) (he : EnvP Ws P l Γ vs1 vs2)
@@ -295,7 +296,7 @@ inductive QRel (Ws : Oracle → Prop) (A : Ask) (O : Oracle) (P : Program) (l : 
       QRel Ws A O P l (.pi_has_type P (.Env tys vs1) f ps U) (.pi_has_type P (.Env tys vs2) f ps U)
   | pi_terminates {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding}
       {vs1 vs2 : List Binding} {f : Value} {ps : List Param} (hs : ScopeOk P l GT σ tys)
-      (he : EnvP Ws P l Γ vs1 vs2) (h : ParamsOk A O P GT σ tys Γ vs2 ps) :
+      (he : EnvP Ws P l Γ vs1 vs2) (h : OperandsOk A O P GT σ tys Γ vs2 ps) :
       QRel Ws A O P l (.pi_terminates P (.Env tys vs1) f ps) (.pi_terminates P (.Env tys vs2) f ps)
   | sigma_has_type {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding}
       {vs1 vs2 : List Binding} {xs : List Value} {ps : List Param} {U : Ty} (hs : ScopeOk P l GT σ tys)

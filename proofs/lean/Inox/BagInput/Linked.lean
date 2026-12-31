@@ -80,12 +80,14 @@ theorem bagEq_of_check {L : BagLink} {Re : InputRead} (h : bagEqB L Re = true) :
   simp only [bagEqB, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
   simp only [relInstsOk_def, sigInsts, List.map_nil, List.append_nil, Bool.and_eq_true] at h1
-  obtain ⟨⟨g, us, ts0, u0⟩ | _, hm, hg⟩ := List.any_eq_true.1 h4
-  on_goal 2 => cases hg
+  obtain ⟨⟨g, us, ts0, u0⟩ | _ | _, hm, hg⟩ := List.any_eq_true.1 h4
+  iterate 2 on_goal 2 => cases hg
   simp only [Bool.and_eq_true, beq_iff_eq] at hg
   obtain ⟨rfl, hus⟩ := hg
   cases tysEq_eq hus
-  refine bagEq_of_generic h1.2 h2 (fun f us ts u hf => ?_) h3 hm ?_ ?_ ?_ h8 h9
+  refine bagEq_of_generic h1.2 h2 ⟨fun f us ts u hf => ?_, fun p s c hf => ?_⟩ h3 hm ?_ ?_ ?_ h8 h9
+  · have := List.all_eq_true.1 h1.1 _ hf
+    cases this
   · have := List.all_eq_true.1 h1.1 _ hf
     cases this
   · split at h5

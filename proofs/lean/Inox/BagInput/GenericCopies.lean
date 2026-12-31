@@ -59,7 +59,12 @@ theorem noTPs_mem : ∀ {ts : List Ty}, noTPs ts = true → ∀ t ∈ ts, noTP t
 mention no type parameters in their instances of uninterpreted functions. -/
 theorem ground_of {G : List Inst} {U : InterpSigs} (hG : G.all isInstance = true) (hU : groundSigs U = true) :
     TypeOfSubst.Ground (G ++ sigInsts U) := by
-  intro f us ts u hm
+  refine ⟨fun f us ts u hm => ?_, fun p s c hm => ?_⟩
+  on_goal 2 =>
+    rcases List.mem_append.1 hm with hm | hm
+    · have := List.all_eq_true.1 hG _ hm; simp [isInstance] at this
+    · obtain ⟨⟨f', us', ts', u'⟩, -, he⟩ := List.mem_map.1 hm
+      cases he
   rcases List.mem_append.1 hm with hm | hm
   · have := List.all_eq_true.1 hG _ hm; simp [isInstance] at this
   · obtain ⟨⟨f', us', ts', u'⟩, hm', he⟩ := List.mem_map.1 hm
@@ -216,8 +221,8 @@ theorem type_of_interps (ctx : List Param) (e : Expr) :
 
 /-- The type check of propositions doesn't read the interpretations of the program. -/
 theorem prop_checks_interps_lt : ∀ n : Nat,
-    (∀ p ctx, sizeOf p < n → prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
-      prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p) ∧
+    (∀ p ctx, sizeOf p < n → Semantics.prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
+      Semantics.prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p) ∧
     (∀ e ctx, sizeOf e < n → operand_checks (.Program fs cs ss is eqv ft) gt sub ctx e =
       operand_checks (.Program fs cs ss js eqv ft) gt sub ctx e) ∧
     (∀ es ctx, sizeOf es < n → operands_check (.Program fs cs ss is eqv ft) gt sub ctx es =
@@ -233,20 +238,24 @@ theorem prop_checks_interps_lt : ∀ n : Nat,
       fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | n + 1 => by
     obtain ⟨hp, ho, hos, ht, hts, hps⟩ := prop_checks_interps_lt n
-    have hP : ∀ p ctx, sizeOf p < n + 1 → prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
-        prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p := fun p ctx h => by
-      cases p <;> (try simp at h) <;> simp (disch := omega) only [prop_checks, ho, hos, hps]
+    have hP : ∀ p ctx, sizeOf p < n + 1 → Semantics.prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p =
+        Semantics.prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p := fun p ctx h => by
+      cases p <;> (try simp at h) <;> first
+        | simp (disch := omega) only [Semantics.prop_checks, ho, hos, hps]
+        | (unfold Semantics.prop_checks; rfl)
     refine ⟨hP, fun e ctx h => ?_, fun es ctx h => ?_, fun t ctx h => ?_, fun ts ctx h => ?_,
       fun ps ctx h => ?_⟩
     · rw [operand_checks, operand_checks, hP e ctx h, type_of_interps (is := is) (js := js)]
     · cases es <;> (try simp at h) <;> simp (disch := omega) only [operands_check, ho, hos]
-    · cases t <;> (try simp at h) <;> simp (disch := omega) only [preds_check, ho, ht, hts, hps]
+    · cases t <;> (try simp at h) <;> first
+        | simp (disch := omega) only [preds_check, ho, ht, hts, hps]
+        | (unfold preds_check; rfl)
     · cases ts <;> (try simp at h) <;> simp (disch := omega) only [all_preds_check, ht, hts]
     · rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;> (try simp at h) <;>
         simp (disch := omega) only [params_check, ht, hps]
 
 theorem prop_checks_interps (ctx : List Param) (p : Expr) :
-    prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p = prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p :=
+    Semantics.prop_checks (.Program fs cs ss is eqv ft) gt sub ctx p = Semantics.prop_checks (.Program fs cs ss js eqv ft) gt sub ctx p :=
   (prop_checks_interps_lt (sizeOf p + 1)).1 p ctx (Nat.lt_succ_self _)
 
 theorem cmpF_interps_lt {M : TypeOfSubst.CMaps} : ∀ n : Nat,
@@ -455,10 +464,13 @@ theorem copyFit_gen (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
         rw [map_sty_zip hnd (by rw [hlen, encTys_len]), erase_all_enc] at hmem
         exact ⟨_, _, hmem⟩
       · obtain ⟨_, -, he⟩ := List.mem_map.1 him; cases he
-    · simp at hio
+    all_goals simp at hio
   · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hi
-    obtain ⟨g1, us1, ts1, u1⟩ | ⟨f1, _, _, _⟩ := j
+    obtain ⟨g1, us1, ts1, u1⟩ | ⟨f1, _, _, _⟩ | ⟨_, _, _⟩ := j
     on_goal 2 => exact absurd hj (hnI _ _ _ _)
+    on_goal 2 =>
+      have := List.all_eq_true.1 h0a _ hj
+      simp [isInstance] at this
     have hsT := sigOk_of_decl hTb
     have hiT := interpOk_of_decl hTb
     refine TypeOfSubst.inst_ok_sinst hsA haA hcle ?_ (ground_of h0a hgr) hsT hiT ?_ ?_

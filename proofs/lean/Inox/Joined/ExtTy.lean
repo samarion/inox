@@ -647,18 +647,18 @@ theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) {a b : Value} (h : TCV O P T
   | @fn Ts U _ hU =>
     refine .fn (fun xs a hx ⟨n, ha⟩ => ?_) (fun xs b hx ⟨n, hb⟩ => ?_) fun xs a' b' hx ha' hb' => ?_
     · have hxl := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hx
-      obtain ⟨m, r, hr, -⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (.inr rfl) h (tcvl_tr hx) hxl hxl ha
+      obtain ⟨m, r, hr, -⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (rfl) h (tcvl_tr hx) hxl hxl ha
       exact ⟨r, m, hr⟩
     · have hxl := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hx
-      obtain ⟨m, r, hr, -⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (.inr rfl) h' (tcvl_tr hx) hxl hxl hb
+      obtain ⟨m, r, hr, -⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (rfl) h' (tcvl_tr hx) hxl hxl hb
       exact ⟨r, m, hr⟩
     · have hxl := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hx
       have hta := has_tcv hO hTW ha hx ha'
       have htb := has_tcv hO hTW hb hx hb'
       obtain ⟨n, ha⟩ := ha'
       obtain ⟨m, hb⟩ := hb'
-      obtain ⟨_, r, hr, hab⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (.inr rfl) h (tcvl_tr hx) hxl hxl ha
-      obtain ⟨_, a', ha', hba⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl (.inr rfl) h' (tcvl_tr hx) hxl hxl hb
+      obtain ⟨_, r, hr, hab⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl rfl h (tcvl_tr hx) hxl hxl ha
+      obtain ⟨_, a', ha', hba⟩ := tr_apply_allR (A := .admitted O P) (Ws := (· = O)) rfl hR hl rfl h' (tcvl_tr hx) hxl hxl hb
       cases hR.uniq ha ha'
       cases hR.uniq hb hr
       exact ⟨hU, hta, htb, hab, hba⟩

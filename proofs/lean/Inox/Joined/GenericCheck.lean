@@ -132,13 +132,6 @@ def sigTable (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × 
   ((tcCallsE R.ctors R.sorts [] e).filterMap fun c => sigFn R c.1 c.2) ++
     (unintCallsE e).filterMap fun c => sigUnint R c.1 c.2
 
-/-- Whether the evaluation of `e` may come to a lambda, or `e` is too deep for the number. -/
-def hasLam : Nat → Expr → Bool
-  | 0, _ => true
-  | _ + 1, .Lambda _ _ => true
-  | n + 1, .Let _ a c => hasLam n a || hasLam n c
-  | n + 1, e => (valKids e).any (hasLam n)
-
 /-- Whether the lambdas that evaluating `e` in the context `Γ` comes to, directly or in the bodies of
 others, only capture variables of declared types, and `e` isn't too deep for the number. The types
 of the variables that lets bind are read with the instances `GT`. -/
@@ -187,26 +180,6 @@ def genericB (R : InputRead) : Bool :=
     | .FunDef _ _ ids pts _ body => (!hasLam 1000 body ||
       (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed 1000 body))) &&
     declsB R
-
-theorem hasLam_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr}
-    (h : LamIn P GT σ Γ e Δ ps b) : ∀ n, hasLam n e = true := by
-  induction h with
-  | lam => rintro (_ | n) <;> rfl
-  | @kid _ _ e a _ _ ha _ ih =>
-    rintro (_ | n)
-    · rfl
-    · cases e <;> first
-        | exact List.any_eq_true.2 ⟨a, ha, ih n⟩
-        | simp [valKids] at ha
-  | letV _ _ ih =>
-    rintro (_ | n)
-    · rfl
-    · simp only [hasLam, ih n, Bool.or_true]
-  | letA _ ih =>
-    rintro (_ | n)
-    · rfl
-    · simp only [hasLam, ih n, Bool.true_or]
 
 theorem sigTable_ok {R : InputRead} {S : USig}
     (hS : R.SigAgree S) (e : Expr) :

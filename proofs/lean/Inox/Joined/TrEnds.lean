@@ -39,57 +39,57 @@ include ht hs
 
 mutual
 /-- Values related by a leaf relation of closures of type-checked bodies are related the other way around by `anyLeaf`. -/
-theorem trq_flip : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → l = some L →
+theorem trq_swap : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → l = some L →
     TRq Ws P (some (anyLeaf O P)) T b a
   | _, _, _, _, .base h, _ => .base h
-  | _, _, _, _, .tuple h, hl => .tuple (trlq_flip h hl)
-  | _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_flip h hl) heq hta
+  | _, _, _, _, .tuple h, hl => .tuple (trlq_swap h hl)
+  | _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_swap h hl) heq hta
   | _, _, _, _, .fo .., hl => by cases hl
   | _, _, _, _, .comp h hL ha hc, hl => by cases hl; exact tcv_any (hs.tcv (hs.symm hL)) ha hc
   | _, _, _, _, .sem h ha hc, hl => by cases hl; exact tcv_any (hs.tcv (hs.symm h)) ha hc
-  | _, _, _, _, .prop (hsd := hc) Γ hfv hdom hval hstk, hl => by
-    have hv := fun x T a a' h1 h2 h3 => trq_flip (hval x T a a' h1 h2 h3) hl
+  | _, _, _, _, @TRi.prop _ _ _ _ _ _ _ Γ hfv hdom hval hstk hc, hl => by
+    have hv := fun x T a a' h1 h2 h3 => trq_swap (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P (some (anyLeaf O P)) (erase T) b a) hdom hv hstk
     exact .prop (hsd := ⟨fun L' h' => by cases h'; exact ⟨trivial, (hc.out _ hl).2.symm⟩⟩) Γ hfv h.1 h.2.1 h.2.2
-  | _, _, _, _, .set h hok, hl => .set (treq_flip h hl) hok.symm
-  | _, _, _, _, .bag (hsd := hc) h, hl => .bag (hsd := ⟨fun _ _ => hc.out _ hl⟩) (trbq_flip h hl)
-  | _, _, _, _, .map h hd hok, hl => .map (trmq_flip h hl) (trq_flip hd hl) hok.symm
-  | _, _, _, _, .refine h, hl => .refine (trq_flip h hl)
+  | _, _, _, _, .set h hok, hl => .set (treq_swap h hl) hok.symm
+  | _, _, _, _, .bag (hsd := hc) h, hl => .bag (hsd := ⟨fun _ _ => hc.out _ hl⟩) (trbq_swap h hl)
+  | _, _, _, _, .map h hd hok, hl => .map (trmq_swap h hl) (trq_swap hd hl) hok.symm
+  | _, _, _, _, .refine h, hl => .refine (trq_swap h hl)
   | _, _, _, _, .perm hT hKc ha hb h, _ => .perm hT hKc hb ha h.symm
   | _, _, _, _, .permK hT hKc ha hb h, _ => .permK hT hKc hb ha h.symm
   | _, _, _, _, .mapS hK hKc hcov h hd hok, hl =>
-    .mapS hK hKc (hcov.imp id fun hm κ => (hm κ).symm) (fun κ => trcq_flip (h κ) hl)
-      (trq_flip hd hl) hok.symm
-  | _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hy hx (treq_flip h hl) hm.symm hok.symm
+    .mapS hK hKc (hcov.imp id fun hm κ => (hm κ).symm) (fun κ => trcq_swap (h κ) hl)
+      (trq_swap hd hl) hok.symm
+  | _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hy hx (treq_swap h hl) hm.symm hok.symm
   | _, _, _, _, .clo (hsd := hc) .., hl => by
     subst hl
     exact tcv_any (ht.tcv _ rfl ((hc.out _ rfl).2.2.2.1.2 _ rfl)).weak ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩
 
-theorem trlq_flip : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys → l = some L →
+theorem trlq_swap : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys → l = some L →
     TRLq Ws P (some (anyLeaf O P)) Ts ys xs
   | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h t, hl => .cons (trq_flip h hl) (trlq_flip t hl)
+  | _, _, _, _, .cons h t, hl => .cons (trq_swap h hl) (trlq_swap t hl)
 
-theorem treq_flip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys → l = some L →
+theorem treq_swap : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys → l = some L →
     TREq Ws P (some (anyLeaf O P)) T ys xs
   | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h t, hl => .cons (trq_flip h hl) (treq_flip t hl)
+  | _, _, _, _, .cons h t, hl => .cons (trq_swap h hl) (treq_swap t hl)
 
-theorem trbq_flip : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys → l = some L →
+theorem trbq_swap : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys → l = some L →
     TRBq Ws P (some (anyLeaf O P)) T ys xs
   | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h t, hl => .cons (trq_flip h hl) (trbq_flip t hl)
+  | _, _, _, _, .cons h t, hl => .cons (trq_swap h hl) (trbq_swap t hl)
 
-theorem trmq_flip : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys → l = some L →
+theorem trmq_swap : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys → l = some L →
     TRMq Ws P (some (anyLeaf O P)) K V ys xs
   | _, _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, _, .cons h hv t, hl => .cons (trq_flip h hl) (trq_flip hv hl) (trmq_flip t hl)
+  | _, _, _, _, _, .cons h hv t, hl => .cons (trq_swap h hl) (trq_swap hv hl) (trmq_swap t hl)
 
-theorem trcq_flip : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+theorem trcq_swap : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
     TRCq Ws P l K V d d' xs ys → l = some L → TRCq Ws P (some (anyLeaf O P)) K V d' d ys xs
-  | _, _, _, _, _, _, _, .same h, hl => .same (trmq_flip h hl)
-  | _, _, _, _, _, _, _, .left hV hk h, hl => .right hV hk (trq_flip h hl)
-  | _, _, _, _, _, _, _, .right hV hk h, hl => .left hV hk (trq_flip h hl)
+  | _, _, _, _, _, _, _, .same h, hl => .same (trmq_swap h hl)
+  | _, _, _, _, _, _, _, .left hV hk h, hl => .right hV hk (trq_swap h hl)
+  | _, _, _, _, _, _, _, .right hV hk h, hl => .left hV hk (trq_swap h hl)
 end
 end
 end
@@ -127,16 +127,17 @@ theorem ends_apply_aux (hO : O.Sound) (hq : AnsTo P qs qt) (hW : Ws (O.withAnswe
       ∀ {m : Int} {w : Value}, apply (O.withAnswers qt) P true m g ys = .Ok w →
       apply (O.withAnswers qs) P true n f xs ≠ .Stuck
   | _, _, _, _, .comp h hL _ _, hl', _, _, hT, _, _, hxy, hgx, hgy, m, w, hw => by
+    have IH := fun {m : Int} {w : Value} => ends_apply_aux hO hq hW hl hs hpred h hl' hT hxy hgx hgy (m := m) (w := w)
     subst hl'
     cases hT
     obtain ⟨N, r', hN, -⟩ := (hl _ rfl).2.2 _ _ _ _ ((hs _ rfl).symm hL) _ _ hxy hgy _ hW m w hw
-    exact ends_apply_aux hO hq hW hl hs hpred h rfl rfl hxy hgx hgy (hN N (Int.le_refl _))
-  | _, _, _, _, .sem (hs := hs) _ _ _, hl', _, _, _, _, _, _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hs
+    exact IH (hN N (Int.le_refl _))
+  | _, _, _, _, @TRi.sem _ _ _ _ _ _ _ hsy _ _ _, hl', _, _, _, _, _, _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hsy
   | _, _, _, _, .fo _ _ _ _ _ res' bnd' _ hev' _ _, hl', _, _, hT, xs, ys, hxy, _, _, m, w, hw => fun hst => by
     subst hl'
     cases hT
     exact hq.not_stuck_apply hO hst (hev' Ws _ m xs ys w (fun _ h => h) hW (trl_relL hxy) hw _ (Int.le_refl _))
-  | _, _, _, _, .clo (hsd := hsd) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy, hgx, hgy, m, w, hw =>
+  | _, _, _, _, @TRi.clo _ _ _ _ _ _ _ _ GT hGT σ Γ _ hb hdom hval hstk hag hsd, hl', _, _, hT, xs, ys, hxy, hgx, hgy, m, w, hw =>
     fun hst => by
     subst hl'
     cases hT
@@ -149,7 +150,7 @@ theorem ends_apply_aux (hO : O.Sound) (hq : AnsTo P qs qt) (hW : Ws (O.withAnswe
     split at hw
     · rename_i bs' hbs'
       obtain ⟨bs, hbs⟩ := Inox.Closures.bind_all_of_len' (ids := param_ids _) (vs := xs)
-        (by rw [bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
+        (by rw [Inox.Closures.bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
       rw [hbs] at hst
       obtain ⟨bs2, hbs2, hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
         (by rwa [erase_all_erase_all]) hbs
@@ -219,7 +220,7 @@ theorem ends_call (hl : LeafOk Ws P l) (hpred : 0 < n → TvEnds Ws O qs qt P l 
           obtain ⟨_, _, _, _, _, _, hl', hlen, -, hok⟩ := hGT.fns.fn hmem hq1
           cases hfd.symm.trans hl'
           obtain ⟨bs, hbs⟩ := Inox.Closures.bind_all_of_len' (ids := params) (vs := xs)
-            (by rw [bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
+            (by rw [Inox.Closures.bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
           rw [hbs] at hst
           dsimp only at hst
           have hlen' := hlen
@@ -289,7 +290,7 @@ theorem ends_interp (hl : LeafOk Ws P l) (hpred : 0 < n → TvEnds Ws O qs qt P 
         rw [hfd] at hfd'
         cases hfd'
         obtain ⟨bs, hbs⟩ := Inox.Closures.bind_all_of_len' (ids := params) (vs := xs)
-          (by rw [bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
+          (by rw [Inox.Closures.bind_all_len' hbs', (TRLq.length hxy).1, (TRLq.length hxy).2])
         rw [hbs] at hst
         dsimp only at hst
         have hlen' := hlen
@@ -334,12 +335,12 @@ theorem tr_ends {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Ask} {L :
       exact end_step_s hO hM
         (stepOk_leaf hWt hq.holds hl hA (fun _ => tr_congr_k hWt hq.holds hR hM hl hA _ (n - 1) (Nat.le_refl _)) hGT σ r)
         (l' := some (anyLeaf O P))
-        { app := fun h hxy hx hy {_ _} hw => ends_apply_aux hO hq hWt hl (fun _ h => by cases h; exact hs) hpred h rfl rfl hxy hx hy hw
-          call := fun _ hg tps0 tenv {_ _} hxy hx hy hag htd {_ _} hw => ends_call hl hpred hGT hg tps0 tenv hxy hx hy hag htd hw
-          interp := fun _ hg tps0 tenv {_ _} hxy hx hy htps {_ _} hw => ends_interp hl hpred hGT hg tps0 tenv hxy hx hy htps hw
+        { app := fun {_ _ _ _ _ _} h hxy hx hy {_ _} hw => ends_apply_aux hO hq hWt hl (fun _ h => by cases h; exact hs) hpred h rfl rfl hxy hx hy hw
+          call := fun {_ _ _ _} _ hg tps0 tenv {_ _} hxy hx hy hag htd {_ _} hw => ends_call hl hpred hGT hg tps0 tenv hxy hx hy hag htd hw
+          interp := fun {_ _ _ _} _ hg tps0 tenv {_ _} hxy hx hy htps {_ _} hw => ends_interp hl hpred hGT hg tps0 tenv hxy hx hy htps hw
           fails := fun _ hp hE hG1 hG2 hag htys hB' _ => hF GT hGT hp hE hG1 hG2 hag htys hB'
           ans := hq
-          flip := fun ⟨h, h1, h2⟩ => ⟨trq_flip ht hs h rfl, fun _ e => by cases e; exact (ht.tcv _ rfl (h2 _ rfl)).weak,
+          flip := fun ⟨h, h1, h2⟩ => ⟨trq_swap ht hs h rfl, fun _ e => by cases e; exact (ht.tcv _ rfl (h2 _ rfl)).weak,
             fun _ e => by cases e; exact (ht.tcv _ rfl (h1 _ rfl)).weak⟩
           tys' := fun _ e => by cases e; trivial }
         hC ⟨GT, hGT, instAgree_refl GT⟩ _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hG.1 hG.2 hag htys

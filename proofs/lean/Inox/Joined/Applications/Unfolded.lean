@@ -1356,7 +1356,8 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
         Inox.TypeSubst.ev_tyfree_clo rfl hty tys [] vs1⟩
   obtain ⟨GT, σ, hGT, hA, hag, hT1, hev⟩ := H
   obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW hGT hag
-    hT1 (tcE_mono hA _ _ _ hT) (KeepsAdmitted.lamsOk hO hGT (lamsPure_mono hA hT hp)) (evalSame_of_lamWf hO hTW hR hs) hev
+    hT1 (tcE_mono hA _ _ _ hT) (KeepsAdmitted.lamsOk hO hGT (lamsPure_mono hA (T := .FunctionType [] (erase (.FunctionType Ts U))) (by
+      simp only [tcE, param_types, Option.map_eq_some_iff]; exact ⟨_, hT, rfl⟩) hp)) (evalSame_of_lamWf hO hTW hR hs) hev
     (fun _ h => h) hbd
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv)).1 h
   rw [erase_erase] at ht he

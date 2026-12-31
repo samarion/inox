@@ -2853,7 +2853,7 @@ theorem eval_uninterpreted (O : Oracle) (P : Program) (guarded : Bool) (fuel : I
 
 section
 variable {Ws : Oracle → Prop} {Os Ot : Oracle} {P : Program} {l : Leaf} {n : Int} (hW : Ws Ot)
-  (hmono : ∀ {n : Int} {f r : Value} {xs : List Value}, apply Os P true n f xs = .Ok r →
+  (hmono : l = none → ∀ {n : Int} {f r : Value} {xs : List Value}, apply Os P true n f xs = .Ok r →
     apply Ot P true n f xs = .Ok r)
   (hpred : 0 < n → TvHt Ws Os Ot P l (n - 1))
 include hW hmono hpred
@@ -2873,7 +2873,7 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
   | _, _, _, _, .fo _ res bnd hrel hev _ _ _ _ _ _, hl', _, _, hT, xs, ys, hxy, _, _ => fun r hr => by
     subst hl'
     cases hT
-    have hr := hmono hr
+    have hr := hmono rfl hr
     exact ⟨_, _, hrel Ws Ot n xs ys r (fun _ h => h) hW (trl_relL hxy) hr, hev Ws Ot n xs ys r (fun _ h => h) hW (trl_relL hxy) hr⟩
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy, hgx, hgy =>
     fun r hr => by
@@ -3124,7 +3124,7 @@ theorem tr_apply {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hW
     {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g)
     {xs ys : List Value} (hxy : TRL Ws P Ts xs ys) :
     ER (TR Ws P U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
-  tr_apply_leaf hW id (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
+  tr_apply_leaf hW (fun _ => id) (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
     (asksL_none hxy).1 (asksL_none hxy).2
 
 end Inox.Joined

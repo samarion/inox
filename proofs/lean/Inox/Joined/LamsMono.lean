@@ -105,6 +105,16 @@ theorem LamsAt.down (hA : InstAgree GT GT') {σ Γ0 Γ : List (Id × Ty)} {tys :
     LamsAt A P GT σ Γ0 tys vs0 Γ e :=
   fun Δ ps b hm U hU => h Δ ps b (hm.mono hA) U (tcE_mono hA _ _ _ hU)
 
+/-- What `LamsOk` says of an expression that type checks holds with instances that extend the others. -/
+theorem LamsOk.up (hA : InstAgree GT GT') {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (h : LamsOk A P GT σ Γ e) : LamsOk A P GT' σ Γ e := by
+  intro Δ ps b hm U hU
+  obtain ⟨hm, V, hV⟩ := hm.back hA hT
+  simp only [tcE] at hV
+  obtain ⟨U', hU', -⟩ := Option.map_eq_some_iff.mp hV
+  cases (tcE_mono hA _ _ _ hU').symm.trans hU
+  exact h Δ ps b hm _ hU'
+
 /-- What `LamsOk` says in a context without refinements holds in the context, with fewer instances. -/
 theorem LamsOk.of_erased (hA : InstAgree GT GT') {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk A P GT' σ (Γ.map fun p => (p.1, erase p.2)) e) : LamsOk A P GT σ Γ e := by

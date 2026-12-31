@@ -651,6 +651,8 @@ def instsOf (R : InputRead) (calls : List (Id × List Ty)) : List Inst :=
   (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] calls).map fun
     | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
     | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+    | (.Assumption p σ Γ, _, _, _) =>
+      .Assumption p (σ.map fun q => .Param q.1 q.2) (Γ.map fun q => .Param q.1 q.2)
 
 /-- The instances of the function `g` of the encoded input at its own type parameters `xs`, and those that its
 body calls. -/
@@ -1048,7 +1050,7 @@ theorem instsFit_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterp
       · simp only [isInstOf, decide_eq_true_eq] at hio
         subst hio
         exact ⟨us, ts, u, him⟩
-      · simp [isInstOf] at hio
+      all_goals simp [isInstOf] at hio
     · exact .inr (copyFit_gen hF hcl hcle hG1 hgr hwi hgen)
   · rcases hUD f us ts u hd with ⟨rfl, T0, ts', u', hT, he, hts, hu, -, hk, -⟩ |
         ⟨xs, Ts, U, js, hx, hlen, hpo, -, -, -, -, -, -, -, -⟩

@@ -333,7 +333,7 @@ theorem deepLeaf_ok {V : Oracle → Prop} (hV : ∀ W, V W → Ws W) : LeafOk V 
     ⟨(hW W (hV W w)).rest, (hW W (hV W w)).mono, collsOk_admitted hO (hW W (hV W w)).rest⟩, ?_⟩
   rintro Ts U b c ⟨-, hc, hT, hbc⟩ xs ys - hy W w n r hr
   have hy := leafAsksL_ask.1 hy
-  obtain ⟨r', ⟨N, hr'⟩, he⟩ := sameD_results hW hbc (hV W w) hy ⟨n, hr⟩
+  obtain ⟨r', ⟨N, hr'⟩, he⟩ := sameD_results (fun W w => (hW W w).toRuns) hbc (hV W w) hy ⟨n, hr⟩
   exact ⟨N, r', fun m hm => hA W (hV W w) _ _ hm _ _ _ hr', fun a ha => trq_sameD _ (Nat.lt_succ_self _)
     (hT.step.resolve_left (by simp [foI, foTy])) he (has_tcv_at hO hW (hV W w) hc hy ⟨N, hr'⟩) ha⟩
 
@@ -464,7 +464,7 @@ theorem csame_apply_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (off 
       obtain ⟨m, r', hr', h⟩ := tr_apply_allR (A := .admitted O P) w hrun.toRuns hok hrun.adm h1 (tcvl_tr hx) hxl hxl hn
       obtain ⟨_, r2, hr2, h'⟩ := tr_apply_allR (A := .admitted O P) w hrun.toRuns hok hrun.adm h2 (tcvl_tr hx) hxl hxl hr'
       cases hrun.uniq hn hr2
-      exact ⟨r', ⟨m, hr'⟩, .step ⟨self hs.1 ⟨n, hn⟩, self hs.2.1 ⟨m, hr'⟩, .inl (.tr l hl h h')⟩⟩
+      exact ⟨r', ⟨m, hr'⟩, .step ⟨self hs.1 ⟨n, hn⟩, self hs.2.1 ⟨m, hr'⟩, .inl (.tr _ hl h h')⟩⟩
   · obtain ⟨n, hn⟩ := hr
     obtain ⟨r', hr', he⟩ := (hrun.ev h (Inox.Equivalent.values_refl' xs)).ok hn
     exact ⟨r', ⟨n, hr'⟩, .step ⟨self hs.1 ⟨n, hn⟩, self hs.2.1 ⟨n, hr'⟩, .inr he⟩⟩
@@ -518,7 +518,7 @@ theorem csame_of_ev_results (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {
         cases (hW O world_self).uniq hs h
         obtain ⟨_, _, h, e'⟩ := (pg.2.2 ys ys hyy).2.1 m s' hs'
         cases (hW O world_self).uniq hs' h
-        exact per_of_ev (hW O world_self) e e' he
+        exact per_of_ev (hW O world_self).toRuns e e' he
     obtain ⟨h0, p1, p2⟩ := pf.2.2 xs ys hxy
     refine ⟨h0, fun n r hr => ?_, fun m r hr => ?_⟩
     · obtain ⟨m, s, hs, hrs⟩ := p1 n r hr

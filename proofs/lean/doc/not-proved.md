@@ -128,12 +128,18 @@ asked is not proved.
   [`Trust.lean`](../Inox/Certify/Trust.lean), `setLaws` of
   [`SetLaws.lean`](../Inox/Certify/SetLaws.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
-- **Lambdas that assume propositions about function values.** `type-of` of
-  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition, or that
-  calls a function whose body does, only where the variables that the proposition reads are of types
-  whose related values are the same (`eq-type`), which types with functions are not. So a lambda whose
-  body calls a function that assumes `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes
-  the contracts of functions that take functions, has no type, and an input that needs one is refused.
+- **Assumptions about function values that aren't well-founded.** A function may assume a proposition about
+  function values, such as `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes the contracts of
+  functions that take functions. Where a function of the input does, the theorems take the premise that what is
+  assumed holds alike of function values that give the same results (`AssumptionsAlike`), which holds where these
+  assumptions are well-founded (`FoundedInputs`, `assumptionsAlike_of_founded` of
+  [`Founded.lean`](../Inox/Certify/Founded.lean)): the truth of each is determined by a derivation in which no question
+  depends on itself, and the evaluation of its operands ends. A function may call itself in what it assumes.
+  `FoundedAsms` of [`AsmDetermined.lean`](../Inox/Joined/AsmDetermined.lean) also asks that the lambdas in the operands
+  are admitted, and that only values of the types of the quantified variables aren't ruled out by their typings.
+  Nothing checks these conditions: `inox-solution` names the functions that they are about.
+- **Simplifications next to assumptions about function values.** The steps of Inox's simplifier are followed only in
+  inputs whose functions assume nothing about function values (`asmsFixed`).
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those

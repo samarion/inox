@@ -209,19 +209,19 @@ def callTys (g : Id) (tps : List Ty) : Option (List Ty × Ty) :=
   | _ => none
 
 /-- The type `T` is one whose related values are the same. -/
-def sameTy (T : Ty) : Bool := eqTy ss (eqSorts cs ss false) false T
+def eqValTy (T : Ty) : Bool := eqTy ss (eqSorts cs ss false) false T
 
 /-- `e` as a variable. -/
 def var1 : Expr → List Id
   | .Variable x => [x]
   | _ => []
 
-/-- The variables among the arguments `es` at parameters of the types `Ts` that `sameTy` takes. -/
+/-- The variables among the arguments `es` at parameters of the types `Ts` that `eqValTy` takes. -/
 def argVars : List Ty → List Expr → List Id
-  | T :: Ts, e :: es => (if sameTy cs ss T then var1 e else []) ++ argVars Ts es
+  | T :: Ts, e :: es => (if eqValTy cs ss T then var1 e else []) ++ argVars Ts es
   | _, _ => []
 
-/-- `e` is of a type that `sameTy` takes, whatever its context. -/
+/-- `e` is of a type that `eqValTy` takes, whatever its context. -/
 def sameE : Expr → Bool
   | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _
   | .Plus _ _ | .Minus _ _ | .Times _ _ | .Division _ _ | .Remainder _ _ | .Modulo _ _ | .BVAnd _ _
@@ -230,12 +230,12 @@ def sameE : Expr → Bool
   | .LessThan _ _ | .LessEquals _ _ | .GreaterThan _ _ | .GreaterEquals _ _ | .FPEquals _ _
   | .FPLessThan _ _ | .FPGreaterThan _ _ | .FPLessEquals _ _ | .FPGreaterEquals _ _ => true
   | .FunctionInvocation g tps _ => match callTys fs g tps with
-    | some (_, U) => sameTy cs ss U
+    | some (_, U) => eqValTy cs ss U
     | none => false
   | _ => false
 
 mutual
-/-- Variables of `e` that are of types that `sameTy` takes in each context where `e` type checks. -/
+/-- Variables of `e` that are of types that `eqValTy` takes in each context where `e` type checks. -/
 def fixedE : Expr → List Id
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .BVAnd a b
   | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b
@@ -300,12 +300,12 @@ def asmsFixed : Program → Bool
 section
 variable {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
 
-/-- The variable `z` is of a type that `sameTy` takes in the context `Γ`. -/
+/-- The variable `z` is of a type that `eqValTy` takes in the context `Γ`. -/
 def SameVar (P : Program) (Γ : List (Id × Ty)) (z : Id) : Prop :=
-  ∃ T, ibVarTy Γ z = some T ∧ sameTy (pCs P) (pSs P) (erase T) = true
+  ∃ T, ibVarTy Γ z = some T ∧ eqValTy (pCs P) (pSs P) (erase T) = true
 
 theorem sameVar_var1 {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hT : sameTy (pCs P) (pSs P) T = true) :
+    (h : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hT : eqValTy (pCs P) (pSs P) T = true) :
     ∀ z ∈ var1 e, SameVar P Γ z := by
   intro z hz
   cases e <;> simp only [var1, List.mem_singleton, List.not_mem_nil] at hz
@@ -314,7 +314,7 @@ theorem sameVar_var1 {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   obtain ⟨T', h1, rfl⟩ := h
   exact ⟨T', h1, hT⟩
 
-theorem sameTy_scalar {T : Ty} (h : scalarTy T = true) : sameTy (pCs P) (pSs P) T = true :=
+theorem eqValTy_scalar {T : Ty} (h : scalarTy T = true) : eqValTy (pCs P) (pSs P) T = true :=
   scalarTy_eqTy h
 
 theorem sc1_var {o : Option Ty} {T : Ty} (h : sc1 o = some T) : o = some T ∧ scalarTy T = true := by
@@ -396,9 +396,9 @@ theorem sameVar_args {Γ : List (Id × Ty)} : ∀ {Ts : List Ty} {es : List Expr
       · exact sameVar_args h2 rfl z hz
     · cases h
 
-theorem sameTy_sameE (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+theorem eqValTy_sameE (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (hs : sameE (pCs P) (pSs P) (progFuns P) e = true) (h : tcE (pCs P) (pSs P) GT σ Γ e = some T) :
-    sameTy (pCs P) (pSs P) T = true := by
+    eqValTy (pCs P) (pSs P) T = true := by
   cases e <;> simp only [sameE, Bool.false_eq_true] at hs
   case FunctionInvocation g tps es =>
     split at hs
@@ -417,7 +417,7 @@ theorem sameTy_sameE (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {T : Ty
     simp only [tcE] at h
     first
       | (cases h; rfl)
-      | exact sameTy_scalar (sc2_var h).2.2
+      | exact eqValTy_scalar (sc2_var h).2.2
       | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; rfl)
 
 theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
@@ -430,7 +430,7 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
     obtain ⟨he, hl⟩ := fixed_lt hGT (Γ := Γ) n
     have two : ∀ {a b : Expr} {T U : Ty}, sizeOf a < n → sizeOf b < n →
         tcE (pCs P) (pSs P) GT σ Γ a = some T → tcE (pCs P) (pSs P) GT σ Γ b = some U →
-        sameTy (pCs P) (pSs P) T = true → sameTy (pCs P) (pSs P) U = true →
+        eqValTy (pCs P) (pSs P) T = true → eqValTy (pCs P) (pSs P) U = true →
         ∀ z ∈ (var1 a ++ var1 b) ++ (fixedE (pCs P) (pSs P) (progFuns P) a ++
           fixedE (pCs P) (pSs P) (progFuns P) b), SameVar P Γ z := by
       intro a b T U ha hb h1 h2 hT hU z hz
@@ -441,7 +441,7 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
       · exact he a ha h1 z hz
       · exact he b hb h2 z hz
     have one : ∀ {a : Expr} {T : Ty}, sizeOf a < n → tcE (pCs P) (pSs P) GT σ Γ a = some T →
-        sameTy (pCs P) (pSs P) T = true →
+        eqValTy (pCs P) (pSs P) T = true →
         ∀ z ∈ var1 a ++ fixedE (pCs P) (pSs P) (progFuns P) a, SameVar P Γ z := by
       intro a T ha h1 hT z hz
       rcases List.mem_append.1 hz with hz | hz
@@ -510,10 +510,10 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
         simp only [List.mem_append] at hz
         rcases hz with (hz | hz) | hz | hz
         · split at hz
-          · next hs => exact sameVar_var1 h1 (sameTy_sameE hGT hs h2) z hz
+          · next hs => exact sameVar_var1 h1 (eqValTy_sameE hGT hs h2) z hz
           · cases hz
         · split at hz
-          · next hs => exact sameVar_var1 h2 (sameTy_sameE hGT hs h1) z hz
+          · next hs => exact sameVar_var1 h2 (eqValTy_sameE hGT hs h1) z hz
           · cases hz
         · exact he a (by omega) h1 z hz
         · exact he b (by omega) h2 z hz
@@ -560,15 +560,15 @@ theorem fixed_lt (hGT : GTOk P GT) {Γ : List (Id × Ty)} : ∀ n : Nat,
         simp only [tcE] at h
         first
           | (obtain ⟨h1, h2, h3⟩ := sc2_var h
-             exact two (by omega) (by omega) h1 h2 (sameTy_scalar h3) (sameTy_scalar h3) z hz)
+             exact two (by omega) (by omega) h1 h2 (eqValTy_scalar h3) (eqValTy_scalar h3) z hz)
           | (obtain ⟨_, h, -⟩ := Option.map_eq_some_iff.1 h
              obtain ⟨h1, h2, h3⟩ := sc2_var h
-             exact two (by omega) (by omega) h1 h2 (sameTy_scalar h3) (sameTy_scalar h3) z hz)
+             exact two (by omega) (by omega) h1 h2 (eqValTy_scalar h3) (eqValTy_scalar h3) z hz)
           | (obtain ⟨h1, h3⟩ := sc1_var h
-             exact one (by omega) h1 (sameTy_scalar h3) z hz)
+             exact one (by omega) h1 (eqValTy_scalar h3) z hz)
           | (obtain ⟨_, h, -⟩ := Option.map_eq_some_iff.1 h
              obtain ⟨h1, h3⟩ := sc1_var h
-             exact one (by omega) h1 (sameTy_scalar h3) z hz)
+             exact one (by omega) h1 (eqValTy_scalar h3) z hz)
     · rcases es with _ | ⟨e, es⟩
       · simp [fixedL] at hz
       · simp only [tcL] at h
@@ -679,7 +679,7 @@ theorem asmOk_sameVars (hF : asmsFixed P = true) (hGT : GTOk P GT) {σ Γ : List
     obtain ⟨T', h3, h4⟩ := Option.map_eq_some_iff.1 this.symm
     exact ⟨T', h3, h4 ▸ h2⟩
 
-/-- The assumptions that `GT` gives a type check have variables of types that `sameTy` takes, where the
+/-- The assumptions that `GT` gives a type check have variables of types that `eqValTy` takes, where the
 functions of the program assume such propositions only. -/
 theorem sameVars_of_fixed (hF : asmsFixed P = true) (hGT : GTOk P GT) {Γ : List (Id × Ty)} {p : Expr}
     (h : assumedAt GT σ Γ p = true) : ∀ z ∈ fvE p, SameVar P Γ z := by
@@ -704,7 +704,7 @@ theorem sameVars_of_fixed (hF : asmsFixed P = true) (hGT : GTOk P GT) {Γ : List
     exact ⟨T', h3, ebeq_sound this ▸ h2⟩
 end
 
-/-- Related environments give variables of types that `sameTy` takes the same values, so a term with such
+/-- Related environments give variables of types that `eqValTy` takes the same values, so a term with such
 variables captures the same environment from them. -/
 theorem capture_sameVars {Ws : Oracle → Prop} {P : Program} {l : Leaf} {Γ : List (Id × Ty)}
     {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2) {e : Expr} (he : ∀ z ∈ fvE e, SameVar P Γ z)
@@ -720,12 +720,16 @@ theorem capture_sameVars {Ws : Oracle → Prop} {P : Program} {l : Leaf} {Γ : L
     · exact absurd h2 hne
   · rw [h1, h.2.2 z T hT h1]
 
+/-- `asmsAlike_of_fixed`, for any leaf relation. -/
+theorem asmAt_of_fixed {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (h : asmsFixed P = true) :
+    AsmAt Ws O O P l := by
+  intro GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ hA
+  rw [← capture_sameVars hE (sameVars_of_fixed h hGT ha) tys]
+  exact hA
+
 /-- **Where the functions of a program assume nothing about function values** (`asmsFixed`), what they
 assume holds alike in related environments, with any oracle. -/
 theorem asmsAlike_of_fixed {O : Oracle} {P : Program} (h : asmsFixed P = true) : AsmsAlike O P where
-  asms := by
-    intro qa _ A Ws L _ _ _ _ _ GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ hA
-    rw [← capture_sameVars hE (sameVars_of_fixed h hGT ha) tys]
-    exact hA
+  asms := fun _ _ _ _ _ _ _ _ _ => asmAt_of_fixed h
 
 end Inox.Joined

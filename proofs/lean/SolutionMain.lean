@@ -30,6 +30,9 @@ the readings of the script and of the input that `certify` makes, and reports th
 furthest, or that leaves the fewest facts. With `--remaining` it prints the clauses of these facts,
 and with `--links` where the lowering of the input to the query stops (`census`).
 
+Where functions of the input assume something about function values, it names them: the theorems take
+the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`).
+
 With `--total` it goes by `Inox.Certify.certifyTotal` (`Inox.Certify.certifyTotal_sound`), whose
 classes of function values are of those with the same results, in inputs where functions are total.
 
@@ -304,6 +307,18 @@ def diagnose [Inox.Joined.ByResults] (certificate : Logos.Sexp) (acc : Except St
     | some d => { d with why := if refused.isEmpty then d.why else s!"{refused}; {d.why}" }
     | none => { stage := 0, why := refused }
 
+/-- The functions of the input of `certificate` that assume something about function values, for which the theorems of
+the certificates take the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`). -/
+def assuming (certificate : Logos.Sexp) : List String :=
+  match Inox.Joined.readInput certificate with
+  | .error _ => []
+  | .ok R => R.funs.filterMap fun
+    | .FunDef f _ _ _ _ b =>
+      if Inox.Joined.allAsmE (fun p =>
+          let F := Inox.Joined.fixedP R.ctors R.sorts R.funs p
+          (Inox.Joined.fvE p).all fun z => F.contains z) b then none
+      else some s!"{f}"
+
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
@@ -330,6 +345,9 @@ def main (args : List String) : IO UInt32 := do
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
+          match assuming certificate with
+          | [] => pure ()
+          | fs => IO.println s!"  where what these functions assume about function values is well-founded: {", ".intercalate fs}"
         | none =>
           -- the last one has the script as it is, which may be the only one that the checker accepts
           for (certificate, acc) in ((certificates.filter fun (_, acc) => acc.get matches .ok _) ++ certificates).take 1 do

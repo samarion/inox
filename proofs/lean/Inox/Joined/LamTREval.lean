@@ -101,7 +101,7 @@ theorem stepOk_leaf {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
     (hpred : 0 < n → TvHt Ws (O.withAnswers qs) (O.withAnswers qt) P l (n - 1))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (σ : List (Id × Ty)) (r : Root) :
     StepOk Ws (O.withAnswers qs) O (O.withAnswers qt) P l n GT σ (leafParts l GT σ r) (leafInv l r) where
-  app := fun h h' => tr_apply_leaf hWt (applyAns_mono hq) hpred hl h h'
+  app := fun h h' => tr_apply_leaf hWt (fun _ => applyAns_mono hq) hpred hl h h'
   call := fun _ hg tps0 tenv => fun hxy hx hy hag htd =>
     have := htd
     tr_call hpred hl hGT hg tps0 tenv hxy hx hy hag

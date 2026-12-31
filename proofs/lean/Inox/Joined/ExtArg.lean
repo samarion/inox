@@ -146,7 +146,7 @@ def upToTy (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
     | _ => false
 
 /-- **Values that are related both ways have the same results.** -/
-theorem upTo_of_trq [AsmsAlike O P] (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b : Value}, upToTy (pCs P) (pSs P) n T = true →
+theorem upTo_of_trq [AsmsSim P] (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b : Value}, upToTy (pCs P) (pSs P) n T = true →
     TRq (AnyAns O) P (some (upToLeaf O P)) T a b → TRq (AnyAns O) P (some (upToLeaf O P)) T b a → SameUpTo O P n a b
   | 0, _, _, _, hT, h, _ => (tr_eq h hT).symm
   | n + 1, T, a, b, hT, h, h' => by
@@ -189,7 +189,7 @@ theorem upTo_of_trq [AsmsAlike O P] (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b
               TRq (AnyAns O) P (some (upToLeaf O P)) U r r' := by
           intro f g h m r hr
           have w : AnyAns O (O.withAnswers qa) := ⟨qa, hqa, rfl⟩
-          obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf (n := m) w id (fun _ => tr_congr_leaf w hE.rest hE.call hl (AsmsAlike.asms hqa (A := .none O) inferInstance inferInstance w hl askOf_none) (m - 1)) hl h
+          obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf (n := m) w (fun _ => id) (fun _ => tr_congr_leaf w hE.rest hE.call hl AsmsSim.alike (m - 1)) hl h
             (tcvl_tr hx) (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) r hr
           exact ⟨N, r', hN N (Int.le_refl _), hrr⟩
         obtain ⟨k, r', hr', hrr⟩ := app h hr
@@ -529,7 +529,7 @@ def operandTo (cs : List Constructor) (ss : List ADTSort) (gt : Expr → List (C
   else none
 
 /-- A term whose operand has the same results has values that are related to those that it has. -/
-theorem operand_rel [AsmsAlike O P] (hO : O.Sound) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {Γ : List (Id × Ty)}
+theorem operand_rel [AsmsSim P] (hO : O.Sound) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {Γ : List (Id × Ty)}
     {a a' t e e' : Expr} {T T' U : Ty} (ia : inCtx Γ a = true) (ia' : inCtx Γ a' = true)
     (ta : tcE (pCs P) (pSs P) GT [] Γ a = some T) (ta' : tcE (pCs P) (pSs P) GT [] Γ a' = some T')
     (he : erase T' = erase T) (tt : tcE (pCs P) (pSs P) GT [] ((holeId, erase T) :: Γ) t = some U)
@@ -607,7 +607,7 @@ theorem operand_rel [AsmsAlike O P] (hO : O.Sound) {GT : List (Callee × List Ty
     · obtain ⟨w, hw⟩ := (B1 x).1 (by rw [hx]; rfl)
       rw [hw] at hu; cases hu
   obtain ⟨j, r', hrr, hj⟩ := tr_congr_leaf (Ws := AnyAns O) ⟨qa, hqa, rfl⟩ hE.rest hE.call (upToLeaf_ok hO)
-    (AsmsAlike.asms hqa (A := .none O) inferInstance inferInstance ⟨qa, hqa, rfl⟩ (upToLeaf_ok hO) askOf_none) m GT' hG [] _ t U [] _ _
+    AsmsSim.alike m GT' hG [] _ t U [] _ _
     (tcE_mono hAg _ _ _ tt) env tyAgree_nil (fun _ h => by cases h; trivial)
     ⟨fun _ _ => ⟨⟨fun x _ => B1 x, fun x _ => B2 x⟩, ⟨leafEnv_ask.2 V1, leafEnv_ask.2 V2⟩,
       ⟨_, [], _, _⟩, ⟨rfl, rooted_self, rooted_self⟩, lamsOk_parts lamsOk_none _ (.inl fun _ _ _ => trivial)⟩⟩ r hr
@@ -620,7 +620,7 @@ def SameE (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (e e' : Expr) : Prop
   ∃ n, ∀ qa, O.ConsistentC qa → ∀ E, CtxH O P Γ (.Env [] E) → SameR O P qa n E E e e'
 
 /-- **A term whose operand has the same results has the same results.** -/
-theorem operandTo_same [AsmsAlike O P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem operandTo_same [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {e a a' t e' : Expr}
     (h : operandTo (pCs P) (pSs P) gt Γ e a a' t = some e') (hs : SameE O P Γ a a')
     (hv : ∀ qa m env v, eval (O.withAnswers qa) P true m env e = .Ok v →

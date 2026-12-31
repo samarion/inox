@@ -4,6 +4,7 @@ module
 public import Inox.Joined.LamsPair
 public import Inox.Joined.PairDrop
 public import Inox.Joined.ApplyAdmitted
+public import Inox.Joined.AsmVariants
 import all Inox.Semantics
 
 @[expose] public section
@@ -47,16 +48,6 @@ theorem pair_var_mem : ∀ {rho : List IdPair} {x y : Id}, pair_var rho x y = so
     · split at h
       · cases h
       · exact List.mem_cons_of_mem _ (pair_var_mem h)
-
-theorem pair_var_free : ∀ {rho : List IdPair} {x y : Id}, NL rho x → NR rho y →
-    pair_var rho x y = some [.IdPair x y]
-  | [], _, _, _, _ => by simp [pair_var]
-  | .IdPair a b :: rho, x, y, h1, h2 => by
-    have ha := h1 a b List.mem_cons_self
-    have hb := h2 a b List.mem_cons_self
-    simp only [pair_var, ha, hb, dite_false]
-    exact pair_var_free (fun a' b' h => h1 a' b' (List.mem_cons_of_mem _ h))
-      (fun a' b' h => h2 a' b' (List.mem_cons_of_mem _ h))
 
 theorem lookup_rhoEnv {ws : List Binding} {a : Value} (l : List Binding) :
     ∀ {rho : List IdPair} {x y : Id}, pair_var rho x y = some [] → lookup_var ws x = .Ok a →

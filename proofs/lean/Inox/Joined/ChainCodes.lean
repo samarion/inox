@@ -167,7 +167,7 @@ closures bind type parameters. -/
 def StepW (Ws : Oracle → Prop) (A : Ask) (P : Program) (T : Ty) (a b : Value) : Prop :=
   SelfW Ws A P T a ∧ SelfW Ws A P T b ∧ (Both Ws A P T a b ∨ Inox.Equivalent.EV a b)
 
-theorem stepW_self {T : Ty} {a : Value} (h : SelfW Ws A P T a) : StepW Ws A P T a a :=
+theorem stepW_self [EvalAdmits A P] {T : Ty} {a : Value} (h : SelfW Ws A P T a) : StepW Ws A P T a a :=
   ⟨h, h, .inl (both_self h.1)⟩
 
 theorem stepW_symm {T : Ty} {a b : Value} (h : StepW Ws A P T a b) : StepW Ws A P T b a :=
@@ -337,7 +337,7 @@ theorem results_tr (hW : Worlds Ws A O P) {Ts : List Ty} {U : Ty} {f g : Value}
   obtain ⟨m, b, hb, hab⟩ := tr_apply_allR (A := A) hW.mem hO hok (hW.ask hW.mem) hfg.1 hxy.1 hxl hyl ha
   obtain ⟨_, a', ha', hba⟩ := tr_apply_allR (A := A) hW.mem hO hok (hW.ask hW.mem) hfg.2 hxy.2 hyl hxl hb
   cases hO.uniq ha ha'
-  exact ⟨m, b, hb, results_self hW hf hx ha, results_self hW hg hy hb, .inl (.tr l hl hab hba)⟩
+  exact ⟨m, b, hb, results_self hW hf hx ha, results_self hW hg hy hb, .inl (.tr _ hl hab hba)⟩
 
 /-- Equivalent function values, applied to equivalent arguments, have equivalent results. -/
 theorem results_ev (hW : Worlds Ws A O P) {Ts : List Ty} {U : Ty} {f g : Value}
@@ -495,6 +495,7 @@ theorem sameW_apply (hW : Worlds Ws A O P) {Ts : List Ty} {U : Ty} {f g : Value}
     ∃ m b, apply O P true m g ys = .Ok b ∧ SameW Ws A P U a b := by
   by_cases on : ByResults.on
   · exact apply_per on hW (fun W w => sameW_per on hW hf w) (fun W w => relTs_per on hW w hx) ha
+  have := hW.admits
   have hg := gen_of_relTs hx
   obtain ⟨m, b, hb, hab⟩ := (sameW_apply_fun hW (genL_self hg).1 hf).1 n a ha
   obtain ⟨m', c, hc, hbc⟩ := (sameW_apply_args on hW (sameW_self hf).2 hg).1 m b hb
@@ -557,7 +558,7 @@ abbrev SelfTs (O : Oracle) (P : Program) : List Ty → List Value → Prop :=
 abbrev CStep (O : Oracle) (P : Program) : Ty → Value → Value → Prop :=
   StepW (World O P) (.admitted O P) P
 
-theorem cstep_self {T : Ty} {a : Value} (h : SelfT O P T a) : CStep O P T a a := stepW_self h
+theorem cstep_self [EvalAdmits (.admitted O P) P] {T : Ty} {a : Value} (h : SelfT O P T a) : CStep O P T a a := stepW_self h
 
 /-- Values of one class at the type `T`. -/
 abbrev CSame (O : Oracle) (P : Program) (T : Ty) : Value → Value → Prop := Gen (CStep O P T)
@@ -565,10 +566,10 @@ abbrev CSame (O : Oracle) (P : Program) (T : Ty) : Value → Value → Prop := G
 theorem csame_self {T : Ty} {a b : Value} (h : CSame O P T a b) :
     SelfT O P T a ∧ SelfT O P T b := sameW_self h
 
-theorem runs_world (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {W : Oracle}
+theorem runs_world [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {W : Oracle}
     (h : World O P W) : RunsAt O W P := by
   rcases h with rfl | ⟨-, qa, hqa, rfl⟩
-  · exact ⟨runs_of_sound hO hT, .inr rfl⟩
+  · exact ⟨runs_of_sound hO hT, rfl⟩
   · exact runsAt_withAnswers hO hqa
 
 /-- A result with the oracle's answers is one with every oracle of `World`. -/
@@ -622,7 +623,7 @@ class. -/
 noncomputable def crep (O : Oracle) (P : Program) (T : Ty) (v : Value) : Value :=
   @Classical.epsilon Value ⟨v⟩ (CSame O P T v)
 
-theorem crep_same {T : Ty} {v : Value} (hv : SelfT O P T v) : CSame O P T v (crep O P T v) :=
+theorem crep_same [EvalAdmits (.admitted O P) P] {T : Ty} {v : Value} (hv : SelfT O P T v) : CSame O P T v (crep O P T v) :=
   @Classical.epsilon_spec Value (CSame O P T v) ⟨v, .step (cstep_self hv)⟩
 
 theorem crep_eq {T : Ty} {v w : Value} (h : CSame O P T v w) : crep O P T v = crep O P T w := by

@@ -268,7 +268,7 @@ inductive ArgKind [ByResults] (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
 
 /-- The kinds of the arguments of a dispatcher of a link that are of the function values of a dispatcher: these
 are of its type, and congruent, and those of one code are of one class. -/
-theorem argKind_fn [ByResults] {R : InputRead} {L : Link} {Rep : Id → List Ty → Value → Prop} {K : LSig}
+theorem argKind_fn [ByResults] {R : InputRead} {L : Link} {Rep : Id → List Ty → Value → Prop} {K : LSig} [EvalAdmits (.admitted O R.program) R.program]
     {E E' : Id → Bool} {D : Id → List Ty} {σ : Id → Id} {N : Ty → Prop} {g : Id} {ts : List Ty} {u : Ty}
     (hN : O.NoOpaque R.program) (hC : C.code = (codesT O R.program cd).code) (hCC : ClassCodes O R.program cd)
     (hT : erase (L.dTy R g) = .FunctionType ts u)
@@ -533,7 +533,7 @@ theorem vk_cls_data (hCD : ClsData K C Dc dc) {s c : Id} {tps : List Ty} {ks : L
 
 /-- **Values of a kind of `clsLK` that are lowered to one value are of one class**, where function values
 of a dispatcher are, and position by position. -/
-theorem csame_of_cls_all (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
+theorem csame_of_cls_all [EvalAdmits (.admitted O Ps) Ps] (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
     (hc : ∀ g a b v', Has K.kinds Cd (.code g) a → Has K.kinds Cd (.code g) b → VK K C (.code g) a v' CT →
       VK K C (.code g) b v' CT → CSame O Ps (τc g) a b) {k : LK} {a : Value} (ha : Has K.kinds Cd k a) :
     (clsLK Dc k = true → ∀ {b v' : Value}, Has K.kinds Cd k b → VK K C k a v' CT → VK K C k b v' CT →
@@ -604,14 +604,14 @@ theorem csame_of_cls_all (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy :
   | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
-theorem csame_of_cls (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
+theorem csame_of_cls [EvalAdmits (.admitted O Ps) Ps] (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
     (hc : ∀ g a b v', Has K.kinds Cd (.code g) a → Has K.kinds Cd (.code g) b → VK K C (.code g) a v' CT →
       VK K C (.code g) b v' CT → CSame O Ps (τc g) a b) {k : LK} (hk : clsLK Dc k = true) {a b v' : Value}
     (ha : Has K.kinds Cd k a) (hb : Has K.kinds Cd k b) (h1 : VK K C k a v' CT) (h2 : VK K C k b v' CT) :
     CSame O Ps (clsTy τc δ k) a b :=
   (csame_of_cls_all off hCD hTy hc ha).1 hk hb h1 h2
 
-theorem csames_of_cls (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
+theorem csames_of_cls [EvalAdmits (.admitted O Ps) Ps] (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
     (hc : ∀ g a b v', Has K.kinds Cd (.code g) a → Has K.kinds Cd (.code g) b → VK K C (.code g) a v' CT →
       VK K C (.code g) b v' CT → CSame O Ps (τc g) a b) {ks : List LK} (hk : clsLKs Dc ks = true)
     {as bs vs' : List Value} (ha : Has K.kinds Cd (.tuple ks) (.TupleV as))

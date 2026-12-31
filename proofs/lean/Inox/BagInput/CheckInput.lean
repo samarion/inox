@@ -51,7 +51,8 @@ theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (
   | false => simp
   | true =>
     simp only [InputRead.program]
-    rw [instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
+    rw [TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h), TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h),
+      instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
 
 /-- `guardCheck` doesn't read the interpretations of the inputs. -/
 theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :

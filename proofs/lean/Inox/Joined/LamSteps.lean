@@ -69,10 +69,10 @@ def relPos (ks ps : List Id) : List Nat → Expr → Option (List Nat) → Optio
 termination_by p => p.length
 
 /-- `e` after the step `s` at any position of it (`stepAt`), where its variables have values of the
-types `Γ` and those of `e` are of a type of `sameValTy`. -/
+types `Γ` and those of `e` are of a type of `sameValTy`, if the functions assume nothing about function values. -/
 def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
   (stepAt R.ctors R.sorts R.stepGt R.funs s false Γ [] s.pos e).bind fun (e', T) =>
-    if sameValTy R.funs R.ctors R.sorts T then some e' else none
+    if sameValTy R.funs R.ctors R.sorts T && asmsFixed R.program then some e' else none
 
 /-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
 that is the same up to the bodies of the function values in it. -/
@@ -297,6 +297,8 @@ theorem lamStepAt_runTo (hO : O.Sound) {R : InputRead}
   simp only [lamStepAt, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq,
     Prod.exists] at h
   obtain ⟨_, T, h, hT, rfl⟩ := h
+  obtain ⟨hT, hfix⟩ := (Bool.and_eq_true ..).mp hT
+  haveI := Follow.asmsSim_of_fixed hfix
   intro n env v hH hv
   obtain ⟨k, w, hw, hr, ht⟩ := (stepAt_runs hO (P := R.program) hG h hH (fuel := 0) (by simp)).1 n v hv
   refine ⟨k, w, hw, .inl (sameValTy_same (P := R.program) hT hr ht).symm⟩

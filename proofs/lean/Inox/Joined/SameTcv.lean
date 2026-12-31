@@ -532,7 +532,7 @@ theorem trq_apply {l : Leaf} [Takes A P l] (hl : LeafOk (· = O) P l) (hAs : Asm
     (hxy : TRLq (· = O) P l Ts xs ys) (hx : List.Forall₂ (leafAsks l) Ts xs)
     (hy : List.Forall₂ (leafAsks l) Ts ys) (n : Int) :
     ER (TRq (· = O) P l U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
-  tr_apply_leaf (Ws := (· = O)) rfl id (fun _ => tr_congr_leaf (Ws := (· = O)) rfl hO hM hl hAs _)
+  tr_apply_leaf (Ws := (· = O)) rfl (fun _ => id) (fun _ => tr_congr_leaf (Ws := (· = O)) rfl hO hM hl hAs _)
     hl hfg hxy hx hy
 
 omit hA hS in

@@ -300,7 +300,7 @@ theorem stepLetCtx_any (hO : O.Sound) {gt : Expr → List (Callee × List Ty × 
     · exact hd y U hy
   · exact hd
 
-theorem lamStep_same [AsmsAlike O P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem lamStep_same [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {s : Step} : ∀ (p : List Nat) (Γ : List (Id × Ty)) (e e' : Expr),
       lamStep (pCs P) (pSs P) gt (progFuns P) s p Γ e = some e' → SameE O P Γ e e' := by
   have leaf : ∀ {Γ : List (Id × Ty)} {e e' : Expr} {s : Step},
@@ -461,7 +461,7 @@ theorem sameE_feval (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) {n : Nat}
   ⟨k, v', Inox.Complete.feval_of_eval hO hR hT hk, h⟩
 
 /-- A step at any position of a Boolean term keeps its values. -/
-theorem boolStep_refines [AsmsAlike O P] (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem boolStep_refines [AsmsSim P] (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {e e' : Expr}
     (h : boolStep (pCs P) (pSs P) gt (progFuns P) Γ s e = some e') (Fs : List Fact) :
     RefinesH O P (CtxH O P Γ) Fs e e' := by
@@ -490,7 +490,7 @@ theorem boolStep_refines [AsmsAlike O P] (hO : O.Sound) (hR : O.Respects) (hT : 
   exact ⟨k, Inox.FMono.ftruth_of_bool hk⟩
 
 /-- The operand after the step has a value of `SameUpTo`, that is compared alike. -/
-theorem stepSide_same [AsmsAlike O P] (hO : O.Sound) (hR : O.Respects) (hTA : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem stepSide_same [AsmsSim P] (hO : O.Sound) (hR : O.Respects) (hTA : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {p : List Nat} {a b a' : Expr}
     (h : stepSide (pCs P) (pSs P) gt (progFuns P) Γ s p a b = some a') :
     ∃ n S T, partTysOk (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
@@ -517,7 +517,7 @@ theorem stepSide_same [AsmsAlike O P] (hO : O.Sound) (hR : O.Respects) (hTA : O.
   exact ⟨k, v', hk', hs, ty ia ta hv, he ▸ ty ib tb hw⟩
 
 /-- **A step in the bodies of the lambdas that an extensional equality compares** keeps whether it holds. -/
-theorem extStep_refines [AsmsAlike O P] (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem extStep_refines [AsmsSim P] (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {e e' : Expr}
     (h : extStep (pCs P) (pSs P) gt (progFuns P) Γ s e = some e') (Fs : List Fact) :
     RefinesH O P (CtxH O P Γ) Fs e e' := by

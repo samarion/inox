@@ -51,7 +51,7 @@ def bodyInsts (R0 : InputRead) (g : Id) (xs : List Id) : List Inst :=
   (Inox.Joined.tcInstIter R0.funs R0.ctors R0.sorts (R0.funs.length * 4 + 8) [] [(g, xs.map .TypeParameter)]).filterMap
     fun
       | (.DefinedFun h, tps, ts, u) => some (.Instance h tps ts u)
-      | (.UninterpretedFun _, _, _, _) => none
+      | (.UninterpretedFun _, _, _, _) | (.Assumption _ _ _, _, _, _) => none
 
 /-- **The type parameters `ys` of the function `g` are compared by its body**: the instances `bodyInsts`
 are all of functions, the type parameters of `g` are distinct, `instances_ok` accepts the instances `bodyInsts` that its body calls, under which the body is

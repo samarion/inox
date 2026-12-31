@@ -48,10 +48,10 @@ theorem SelfW.cval {T : Ty} {a : Value} (h : SelfO (.admitted O P) O P T a) : CV
 theorem SelfW.off [NotByResults] {Ws : Oracle → Prop} {T : Ty} {a : Value} (h : TCVA A P T a) :
     SelfW Ws A P T a := ⟨h, fun on => (NotByResults.off on).elim⟩
 
-theorem sameO_refl {T : Ty} {a : Value} (h : SelfO A O P T a) : SameO A O P T a a :=
+theorem sameO_refl [EvalAdmits A P] {T : Ty} {a : Value} (h : SelfO A O P T a) : SameO A O P T a a :=
   .step (stepW_self h)
 
-theorem sameO_self {T : Ty} {a b : Value} (h : SameO A O P T a b) : SelfO A O P T a ∧ SelfO A O P T b :=
+theorem sameO_self [EvalAdmits A P] {T : Ty} {a b : Value} (h : SameO A O P T a b) : SelfO A O P T a ∧ SelfO A O P T b :=
   sameW_self h
 
 theorem sameO_tr {l : Leaf} (hl : LeafOks (· = O) A P l) {T : Ty} {a b : Value}
@@ -65,7 +65,7 @@ theorem sameO_apply [EvalAdmits A P] [DataFree A] [CollsOk A O P] (hO : Runs O P
     (hf : SameO A O P (.FunctionType Ts U) f g) {xs ys : List Value}
     (hx : RelTs (SameO A O P) Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a)
     (hA : AskOf A O P := by
-      first | exact .inr rfl | exact askOf_withAnswers.2 (.inr rfl)) :
+      first | exact rfl | exact askOf_withAnswers.2 rfl) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ SameO A O P U a b :=
   sameW_apply (worlds_one hO hA) hf hx ha
 
@@ -232,7 +232,7 @@ theorem evals_cenv [EvalAdmits A P] [DataFree A] [CollsOk A O P] (off : ¬ByResu
     (hL : LamsOk A P GT [] Γ p) (hfv : ∀ z, occurs_free z p = true → (ibVarTy Γ z).isSome = true)
     {E1 E2 : List Binding} (h : CEnv A O P Γ E1 E2)
     (hA : AskOf A O P := by
-      first | exact .inr rfl | exact askOf_withAnswers.2 (.inr rfl)) : Evals O P E1 p ↔ Evals O P E2 p := by
+      first | exact rfl | exact askOf_withAnswers.2 rfl) : Evals O P E1 p ↔ Evals O P E2 p := by
   have asks : ∀ {l : Leaf}, Takes A P l → ∀ {E : List Binding}, EnvV A O P Γ E →
       leafEnv l Γ (envOf Γ E) := fun hl E hE x T a hx ha => by
     rw [lookup_envOf, ite_eq_left (by simp [hx])] at ha
@@ -257,6 +257,7 @@ theorem evals_cenv [EvalAdmits A P] [DataFree A] [CollsOk A O P] (off : ¬ByResu
     cases w <;> simp_all [Inox.Equivalent.EV, equiv_value]
   induction h with
   | step h =>
+    rename_i F1 F2
     rcases h.2.2 with (⟨l, hl, h1, h2⟩ | ⟨on, -⟩) | h
     · have cut : ∀ E : List Binding, Evals O P E p ↔ Evals O P (envOf Γ E) p := fun E => by
         have ha : Inox.Local.Agree p E (envOf Γ E) := fun z hz => by
@@ -264,7 +265,7 @@ theorem evals_cenv [EvalAdmits A P] [DataFree A] [CollsOk A O P] (off : ¬ByResu
         unfold Evals
         simp only [Inox.Local.eval_local ha]
       have ht := hl.takes
-      rw [cut E1, cut E2]
+      rw [cut F1, cut F2]
       exact ⟨tr hl (tenvq_envOf h1) ⟨asks ht h.1, asks ht h.2.1⟩ (h.1.ctxBound p) (h.2.1.ctxBound p),
         tr hl (tenvq_envOf h2) ⟨asks ht h.2.1, asks ht h.1⟩ (h.2.1.ctxBound p) (h.1.ctxBound p)⟩
     · exact (off on).elim

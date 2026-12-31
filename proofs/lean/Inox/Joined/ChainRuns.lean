@@ -170,7 +170,7 @@ structure RunsAt (O W : Oracle) (P : Program) : Prop extends Runs W P where
   adm : AskOf (.admitted O P) W P
 
 theorem runsAt_withAnswers [KeepsAdmitted O P] (hO : O.Sound) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
-    RunsAt O (O.withAnswers qa) P := ⟨runs_withAnswers hO hqa, askOf_withAnswers.2 (.inr rfl)⟩
+    RunsAt O (O.withAnswers qa) P := ⟨runs_withAnswers hO hqa, askOf_withAnswers.2 rfl⟩
 
 theorem runs_of_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs O P := by
   have := runs_withAnswers (P := P) hO hTW.consistentC
@@ -185,7 +185,7 @@ theorem tr_apply_allR {Ws : Oracle → Prop} (hW : Ws O) (hO : Runs O P) {L : Le
     {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ TRq Ws P (some L) U a b := by
   obtain ⟨N, b, hab, hN⟩ :=
-    tr_apply_leaf (n := n) hW id (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (hO.asm ht hs hW hl hq) (n - 1)) hl hfg hxy hx hy a ha
+    tr_apply_leaf (n := n) hW (fun _ => id) (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (hO.asm ht hs hW hl hq) (n - 1)) hl hfg hxy hx hy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 end Inox.Joined
