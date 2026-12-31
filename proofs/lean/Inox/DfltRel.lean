@@ -69,13 +69,7 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
     rw [hc]; exact t1
   obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure _ b _ hck (dfltParams L)
     ⟨p1, rfl, hdp _, hbd, hcap, by rw [hU]; exact hbt⟩
-  have hT : type_of (Pin fs cs ss is eqs ft) gt [] (dfltParams L) (.Lambda (Ts.map (.Param "$x")) b) =
-      some (.FunctionType Ts U) := by
-    rw [type_of, show type_of (.Program fs cs ss is eqs ft) gt [] (append_params (zip_params
-      (param_ids (Ts.map (.Param "$x"))) (erase_all (subst_types [] (param_types (Ts.map (.Param "$x"))))))
-      (dfltParams L)) b = some U from hbt]
-    simp only [param_types_dflt, erase_substs_nil, hTs]
-  have hr := closure_rel (R := R) (E := E) (P := P) (vars' := vs') hF hT hg hbo hTy hArg fun x t hx hct => by
+  have hr := closure_rel (R := R) (E := E) (P := P) (vars' := vs') hF hbt hg hbo hTy hArg fun x t hx hct => by
     have key : ∀ L', ctx_type (dfltParams L') x = some t → ∃ a ∈ L', x = dfltN a ∧ t = .TypeParameter a := by
       intro L'
       induction L' with
