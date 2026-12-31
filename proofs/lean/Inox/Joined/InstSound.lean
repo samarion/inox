@@ -266,6 +266,44 @@ theorem implies_holds {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int}
   simp only [fevalA, h1, h2']
   rfl
 
+omit [Inox.Bridge.FunTyping] [ByResults] in
+theorem instPs_keys {R : InputRead} {L : Link} {ps : List Param} {b : Expr} (_ : .Forall ps b ∈ Link.exs R) :
+    ∀ k ∈ keysOf (L.wits R) L.ω ps, k ∈ witKeysP R.program (L.wits R) L.ω (.Forall ps b) := by
+  intro k hk
+  rw [witKeysP_forall]
+  simp only [witKeys]
+  exact List.mem_append_left _ hk
+
+omit [Inox.Bridge.FunTyping] [ByResults] in
+/-- **The values of the parameters of `Link.instPs`**: whether the quantifier holds or not, each has one of its
+type, that of the variable of the query that witnesses it, if there is one. -/
+theorem instPs_vals {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {W : Id × Value → Prop}
+    {ps : List Param} {b : Expr} (he : .Forall ps b ∈ Link.exs R) (hps : L.instPs R ps = true)
+    (hInst : ∀ y T, (y, T) ∈ L.wkeys R → L.instKey R y T = true →
+      ∃ v, O.has_type R.program (.Env [] []) v T = true ∧ W (y, v)) :
+    ∀ x U, .Param x U ∈ ps → closedIn 100 [] U = true ∧ ∃ v, O.has_type R.program (.Env [] []) v U = true ∧
+      ∀ y k, witVar (L.wits R) L.ω x U = some (y, k) → W (y, v) := by
+  intro x U hx
+  have hp := List.all_eq_true.mp hps _ hx
+  simp only at hp
+  split at hp
+  · next y k hy =>
+    simp only [Bool.and_eq_true] at hp
+    obtain ⟨hU, hk⟩ := hp
+    have hU := Inox.Lowered.tyEq_eq _ _ _ hU
+    have hkm : (y, U) ∈ L.wkeys R := List.mem_flatMap.mpr ⟨_, he, instPs_keys he _ (by
+      rw [← hU]
+      exact mem_keysOf hx hy)⟩
+    obtain ⟨v, hv, hW⟩ := hInst y U hkm hk
+    refine ⟨by simp only [Link.instKey, Bool.and_eq_true] at hk; exact hk.1.1, v, hv, fun y' k' hy' => ?_⟩
+    rw [hy] at hy'
+    cases hy'
+    exact hW
+  · next hy =>
+    simp only [Bool.and_eq_true] at hp
+    obtain ⟨v, hv⟩ := Inox.Steps.InhabProg.inhabTyP_det (P := R.program) hO rfl rfl 100 U hp.2 (.Env [] [])
+    exact ⟨hp.1, v, hO.det hv, fun y' k' hy' => by rw [hy] at hy'; cases hy'⟩
+
 omit [ByResults] in
 /-- **`instHeld` is sound**: where the quantifier `e` holds, so does the expression `e'` of the query, the
 instance of its body at the variables of the query that witness its parameters. -/
@@ -298,32 +336,10 @@ theorem instHeld_sound {O : Oracle} (hO : O.Sound) {Gs G : Graph} {P : Program} 
     simp only [Bool.and_eq_true, List.any_eq_true] at h
     obtain ⟨⟨⟨⟨e0, he0, hee⟩, hns⟩, hps⟩, hlow⟩ := h
     obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
-    have hks : ∀ k ∈ keysOf (L.wits R) L.ω ps, k ∈ witKeysP R.program (L.wits R) L.ω (.Forall ps b) :=
-      fun k hk => by
-        rw [witKeysP_forall]
-        simp only [witKeys]
-        exact List.mem_append_left _ hk
+    have hks := instPs_keys (L := L) he0
     obtain ⟨vars, ⟨m, hm0, hm⟩, hΓs⟩ := instQ_sound hO hTW hCg hDK hTk hE (ps := ps) (b := b)
-      (fun x U hx => by
-        have hp := List.all_eq_true.mp hps _ hx
-        simp only at hp
-        split at hp
-        · next y k hy =>
-          simp only [Bool.and_eq_true] at hp
-          obtain ⟨hU, hk⟩ := hp
-          have hU := Inox.Lowered.tyEq_eq _ _ _ hU
-          have hkm : (y, U) ∈ L.wkeys R := List.mem_flatMap.mpr ⟨_, he0, hks _ (by
-            rw [← hU]
-            exact mem_keysOf hx hy)⟩
-          obtain ⟨v, hv, hW⟩ := hInst y U hkm hk
-          refine ⟨by simp only [Link.instKey, Bool.and_eq_true] at hk; exact hk.1.1, v, hv, fun y' k' hy' => ?_⟩
-          rw [hy] at hy'
-          cases hy'
-          exact hW
-        · next hy =>
-          simp only [Bool.and_eq_true] at hp
-          obtain ⟨v, hv⟩ := Inox.Steps.InhabProg.inhabTyP_det (P := R.program) hO rfl rfl 100 U hp.2 (.Env [] [])
-          exact ⟨hp.1, v, hO.det hv, fun y' k' hy' => by rw [hy] at hy'; cases hy'⟩)
+      (instPs_vals (W := fun p => WitL (L.sig R).cmap C env' p (L.wits R) L.ω CT
+        (witInst (L.sig R) (L.wits R).dk)) hO he0 hps hInst)
       ((hK _ he0).mono hks) hNx
       ((Bool.or_eq_true_iff.mp hns).imp (fun h => by simp only [InputRead.program, h, ite_true]; rfl) id)
       hq
