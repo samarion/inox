@@ -959,12 +959,6 @@ theorem noAnswerB_interps : noAnswerB { R with interps := is } L = noAnswerB R L
   unfold noAnswerB
   simp only [sig_interps]
 
-theorem typFnsQuotCheck_interps [ByResults] :
-    typFnsQuotCheck { R with interps := is } r L es = typFnsQuotCheck R r L es := by
-  unfold typFnsQuotCheck typPairs
-  simp only [linkProgram_interps, quotPairs_interps, noAnswerB_interps]
-  rfl
-
 theorem predTot_interps (ans : List Id) : predTot { R with interps := is } r L ans = predTot R r L ans := by
   funext g
   unfold predTot totNames
@@ -1023,6 +1017,45 @@ theorem nestClasses_interps :
     | succ n ih => intro U; simp only [nestInsts, h3, ih]
   have h5 : instsApart { R with interps := is } L es = instsApart R L es := rfl
   simp only [nestClasses, h5, quotClasses_interps, typedInsts_interps, flatInsts_interps, classAt_interps, h3, h4]
+  rfl
+
+theorem isOwnFn_interps : isOwnFn { R with interps := is } r L Q es = isOwnFn R r L Q es := by
+  have hb : badCtors { R with interps := is } L = badCtors R L := rfl
+  funext t
+  simp only [isOwnFn, quotClasses_interps, linkProgram_interps, hb]
+
+theorem ownFns_interps : ownFns { R with interps := is } r L Q es = ownFns R r L Q es := by
+  simp only [ownFns, isOwnFn_interps]
+
+theorem plainFns_interps : plainFns { R with interps := is } r L Q es = plainFns R r L Q es := by
+  simp only [plainFns, isOwnFn_interps]
+
+theorem ownFnsCheck_interps : ownFnsCheck { R with interps := is } r L Q es = ownFnsCheck R r L Q es := by
+  have h1 : ∀ W qs U, nestOkB { R with interps := is } r L Q es W qs U = nestOkB R r L Q es W qs U := by
+    intro W qs U; funext s
+    have h2 : nestInstB { R with interps := is } r L = nestInstB R r L := rfl
+    simp only [nestOkB, classInst, typedInsts_interps, classAt_interps, h2]
+    rfl
+  have h2 : ∀ W qs n U, nestInsts { R with interps := is } r L Q es W qs n U = nestInsts R r L Q es W qs n U := by
+    intro W qs n
+    induction n with
+    | zero => intro U; rfl
+    | succ n ih => intro U; simp only [nestInsts, h1, ih]
+  have h3 : ∀ W s, flatInstB { R with interps := is } r L W s = flatInstB R r L W s := fun _ _ => rfl
+  have h4 : ownFnOk { R with interps := is } r L Q es = ownFnOk R r L Q es := by
+    funext t
+    unfold ownFnOk
+    simp only [noAnswerB_interps, quotClasses_interps, typedInsts_interps, flatInsts_interps, quotInsts_interps,
+      sig_interps, h1, h2, h3]
+    rfl
+  unfold ownFnsCheck
+  have hb : badCtors { R with interps := is } L = badCtors R L := rfl
+  simp only [ownFns_interps, plainFns_interps, hb, linkProgram_interps, quotClasses_interps, quotPairs_interps, h4]
+
+theorem typFnsQuotCheck_interps [ByResults] :
+    typFnsQuotCheck { R with interps := is } r L es = typFnsQuotCheck R r L es := by
+  unfold typFnsQuotCheck typPairs
+  simp only [linkProgram_interps, quotPairs_interps, noAnswerB_interps, plainFns_interps, ownFnsCheck_interps]
   rfl
 
 theorem bagSigs_interps :

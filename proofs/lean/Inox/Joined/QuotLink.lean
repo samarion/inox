@@ -317,7 +317,7 @@ def matched (M : List (Id × List Ty × Id)) (s : Id) : Bool := M.any (·.2.2 ==
 /-- The datatypes that quantifiers of the query may be over: those of `M`, and those that the values of the
 type parameters of the input are wrapped in, whose typing is well-founded. -/
 def quantData (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (s : Id) : Bool :=
-  matched M s || L.τs.any (·.2 == s) && qdOf R r L s
+  matched M s || (L.τs.any (·.2 == s) || L.typFns.any (·.2.2 == s)) && qdOf R r L s
 
 /-- Whether `M` matches each datatype of the query with one sort of the input, and the typing of its
 values is well-founded. -/

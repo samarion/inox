@@ -161,8 +161,8 @@ Still to do:
 Can follow:
 
 - refined results of uninterpreted functions next to quotients (those of the functions of the input are read);
-- asserted quantifiers over the values of quotients: the certificate states them over the whole datatype, so it needs a
-  guard that says that the parameter is its own class, as the solver only instantiates them at such values;
+- asserted quantifiers over sets, bags and maps that hold values of quotients, or over quotients whose representations hold some:
+  the guard that says that these are their own classes would quantify over the elements of the collection;
 - maps with keys of finite types next to quotients (`quotient-key-counts`).
 
 Refused by design: a function that returns the representative itself, since it gives different results for
