@@ -529,10 +529,10 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     (hup : q.full = true → ∀ x', HasV D x' (kindLowTy nm k) →
       ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
     (hB : q.prop = false → ∀ x y, Rep f tps x → Rep f tps y → BoolOn O Ps f tps x y)
-    (hcall : q.prop = false → ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y →
+    (hcall : q.hasF = true → q.prop = false → ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y →
       VK K C k x x' CT → VK K C k y y' CT → call O Ps false n f tps [] [x, y] = .Ok (.BoolV b) →
       ∃ n, fcall G O P n q.f [] [] [x', y'] = .Ok (.BoolV b))
-    (hcallP : q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
+    (hcallP : q.hasF = true → q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
       Rep f tps y → VK K C k x x' CT → VK K C k y y' CT →
       ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y)) :
     Inox.Certify.ClassOk G O P D q := by
@@ -573,7 +573,7 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     intro x x' hx hdx hv
     obtain ⟨w', a1, a2⟩ := H.abs hf hc hx hdx hv
     exact ⟨w', a1 _ [] hc', (absBy_some (a1 _ [] hc')).1, a2⟩
-  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun x' y' v w hx hy hv hw => ?_⟩
+  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun hqf x' y' v w hx hy hv hw => ?_⟩
   · obtain ⟨x', rfl, hx'⟩ := hsh v hv
     obtain ⟨x, hx, hdx, hvx⟩ := hup hfull x' hx'
     obtain ⟨w', a1, a2, a3⟩ := habs hx hdx hvx
@@ -609,9 +609,9 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
         · exact hb
         · obtain ⟨b, hb⟩ := hB hq x y rx ry n _ ht; cases hb
       obtain ⟨b, hb⟩ := hb
-      obtain ⟨m, hm⟩ := hcall hq x y x' y' b n hx hy hvx hvy hb
+      obtain ⟨m, hm⟩ := hcall hqf hq x y x' y' b n hx hy hvx hvy hb
       exact ⟨m, b, .inl hm, ((eqvH_of_call H.sound hb).symm.trans hiff)⟩
-    · obtain ⟨n, β, hn, hβ⟩ := hcallP hq x y x' y' hx hy rx ry hvx hvy
+    · obtain ⟨n, β, hn, hβ⟩ := hcallP hqf hq x y x' y' hx hy rx ry hvx hvy
       exact ⟨n, β, .inr ⟨rfl, hn⟩, hβ.trans hiff⟩
 
 /-- The class function of a quotient answers with values of the datatype of the quotient, and with the

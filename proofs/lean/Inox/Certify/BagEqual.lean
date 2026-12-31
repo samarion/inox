@@ -102,7 +102,7 @@ def extClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (no
     (cl : List SmtTerm) (e : ExtSig) : List SmtTerm :=
   match classShape D S e.q, S.find? (·.name == e.g) with
   | some k, some s =>
-    if !k.sf.prop && !s.prop && tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [e.U, k.T]) &&
+    if k.hasF && !k.sf.prop && !s.prop && tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [e.U, k.T]) &&
         qs.contains e.q then
       cl.filterMap fun c => (extClause D S qs s e.U c).bind fun (p, a, b) =>
         if !decide (__smtx_typeof (k.eqv D a b) = .Bool) then none else
@@ -302,7 +302,7 @@ theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {
   · cases hc
   next hcond =>
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at hcond
-  obtain ⟨⟨⟨hfp, hsp⟩, hps⟩, hqe⟩ := hcond
+  obtain ⟨⟨⟨⟨hkf, hfp⟩, hsp⟩, hps⟩, hqe⟩ := hcond
   have hps := Ty.TupleType.inj (tyBeq_eq _ _ hps)
   have hsm := List.mem_of_find?_eq_some hs
   have hsn : s.name = e.g := by simpa using List.find?_some hs
@@ -375,8 +375,8 @@ theorem extX_holds (hty : LogosTyping) {r : TermSteps} {qs ns : List ClassSig} {
   obtain ⟨n, hn⟩ := hE e he a b wa wb hwa hwb
     fun x hx ho n m u v hu hv => extClause_holds hty hDo hsm hsp hps hok hw hC hcl hct hp haT hbT hea heb hx ho
       (by rw [hsn]; exact hu) (by rw [hsn]; exact hv)
-  have h := (hC n).1 k.sf hsf hfp [] [a, b] (.BoolV true) (by rw [hfs]; exact .cons haT (.cons hbT .nil))
-    (by rw [hfn]; exact hn)
+  have h := (hC n).1 k.sf (hsf hkf) hfp [] [a, b] (.BoolV true) (by rw [hfs hkf]; exact .cons haT (.cons hbT .nil))
+    (by rw [hfn hkf]; exact hn)
   simp only [List.map_cons, List.map_nil] at h
   simp only [ClassShape.eqv, ClassShape.head]
   rw [eval_spine M _ _ rfl]

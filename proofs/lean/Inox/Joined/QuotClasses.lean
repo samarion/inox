@@ -90,9 +90,42 @@ invariant of their sort (`headInvB`). -/
 def badCtors (R : InputRead) (L : Link) : List Id :=
   (quotTab R L).filterMap fun (c, θ, _, _) => if headInvB R.program c then none else L.ctorAt R c θ
 
+/-- The function of the query that the equivalence `f` of a quotient is lowered to at `θ`, for representations of the
+kind `k`: one that gives Booleans, or, where the reader reads `f` as a predicate, a predicate (`predOkB`). -/
+def eqvAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (f : Id) (θ : List Ty) (k : LK) : Option Id :=
+  match (L.sig R).funs f (funTargs R L f θ) with
+  | some (gf, [k1, k2], kr) =>
+    if k1.eqB k && k2.eqB k && (R.props.contains f && kr.eqB .any && predOkB R r Q L f (funTargs R L f θ) gf [k, k] ||
+        !R.props.contains f && (kr.eqB .bool || kr.eqB .prim)) then some gf
+    else none
+  | _ => none
+
+/-- What `eqvAt` gives is what the equivalence is lowered to. -/
+theorem eqvAt_spec {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {f g : Id} {θ : List Ty} {k : LK}
+    (h : eqvAt R r L Q f θ k = some g) : ∃ kr, (L.sig R).funs f (funTargs R L f θ) = some (g, [k, k], kr) ∧
+      (R.props.contains f = false → kr = .bool ∨ kr = .prim) ∧
+      (R.props.contains f = true → kr = .any ∧ predOkB R r Q L f (funTargs R L f θ) g [k, k] = true) := by
+  unfold eqvAt at h
+  split at h
+  · next h1 =>
+    split at h
+    · next h2 =>
+      cases h
+      simp only [Bool.and_eq_true] at h2
+      obtain ⟨⟨a3, a4⟩, a5⟩ := h2
+      cases LK.eqB_eq _ _ a3
+      cases LK.eqB_eq _ _ a4
+      refine ⟨_, h1, fun hp => ?_, fun hp => ?_⟩
+      · simp only [hp, Bool.false_and, Bool.not_false, Bool.true_and, Bool.false_or, Bool.or_eq_true] at a5
+        exact a5.imp (LK.eqB_eq _ _) (LK.eqB_eq _ _)
+      · simp only [hp, Bool.true_and, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at a5
+        exact ⟨LK.eqB_eq _ _ a5.1, a5.2⟩
+    · cases h
+  · cases h
+
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, which is `full`
-where its representations are of a kind of `W`, and has no variables but those of the input otherwise. No other constructor is of its datatype, its equivalence is
-lowered to a function of the query, and each variable of the query of its datatype is one of the
+where its representations are of a kind of `W`, and has no variables but those of the input otherwise. No other constructor is of its datatype, the query has a function
+for its equivalence where this is lowered to one (`eqvAt`), and each variable of the query of its datatype is one of the
 input, or of an element of a set whose typing the query unfolds: the sets of values of the datatype
 that are of the input are lowered at the kind of the quotient. -/
 def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List Id)
@@ -100,12 +133,9 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
   let (c, θ, g) := e
   let D := dataOf r
   match L.ctorKinds R c θ, L.ctorAt R c θ, sort_equality R.program c with
-  | some (s, [k]), some c', some f => match (L.sig R).funs f (funTargs R L f θ) with
-    | some (gf, [k1, k2], kr) =>
+  | some (s, [k]), some c', some f =>
       let d := quotData D L s
-      if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k &&
-          (R.props.contains f && kr.eqB .any && predOkB R r Q L f (funTargs R L f θ) gf [k, k] ||
-            !R.props.contains f && (kr.eqB .bool || kr.eqB .prim)) &&
+      if Q.absAt c θ == some g && es.contains s &&
           qArg (foDatas D) (.ADTType d []) && boundTys (L.sig R).tenv θ && tysEqB (erase_all θ) θ &&
           (heldSet R.funs R.ctors R.sorts).contains f && (repKind W.contains k || (queryVars r).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || (coreVars r).any fun p => p.1 == y && tysEqB [p.2] [T]) &&
@@ -118,10 +148,9 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
             | some (.Variable y, k) => isSetOf s k || (queryVars r).all fun (y', T) =>
               y' != y || !tysEqB [T] [.SetType (.ADTType d [])]
             | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) then
-        some { d, c := c', g, f := gf, full := repKind W.contains k, prop := R.props.contains f,
-               bad := badCtors R L }
+        some { d, c := c', g, f := (eqvAt R r L Q f θ k).getD "", full := repKind W.contains k,
+               prop := R.props.contains f, bad := badCtors R L, hasF := (eqvAt R r L Q f θ k).isSome }
       else none
-    | _ => none
   | _, _, _ => none
 
 /-- The quotients of the query of the link `L`: those of the same datatype have the same class function. -/
@@ -280,8 +309,8 @@ omit [FunTyping] [ByResults] in
 theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
     (h : classAt R r L Q es W e = some q) : ∃ c θ s k f kr, e = (c, θ, q.g) ∧
       L.ctorKinds R c θ = some (s, [k]) ∧ L.ctorAt R c θ = some q.c ∧
-      sort_equality R.program c = some f ∧ (q.prop = false → kr = .bool ∨ kr = .prim) ∧
-      (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr) ∧
+      sort_equality R.program c = some f ∧ (q.hasF = true → q.prop = false → kr = .bool ∨ kr = .prim) ∧
+      (q.hasF = true → (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr)) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
       qArg (foDatas (dataOf r)) (.ADTType q.d []) = true ∧ boundTys (L.sig R).tenv θ = true ∧
       erase_all θ = θ ∧ (heldSet R.funs R.ctors R.sorts).contains f = true ∧ ((q.full = true → repKind W.contains k = true) ∧
@@ -297,20 +326,19 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
   split at h
   · next s k c' f h1 h2 h3 =>
     split at h
-    · next gf k1 k2 kr h4 =>
-      split at h
-      · next h5 =>
+    · next h5 =>
         cases h
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h5
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩, a13⟩, a14⟩ := h5
-        cases LK.eqB_eq _ _ a3
-        cases LK.eqB_eq _ _ a4
-        refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3,
-          fun hp => by
-            have hp' : R.props.contains f = false := hp
-            simp only [hp', Bool.false_and, Bool.not_false, Bool.true_and, Bool.false_or,
-              Bool.or_eq_true] at a5
-            exact a5.imp (LK.eqB_eq _ _) (LK.eqB_eq _ _), h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, ⟨id, fun hn y hy => ?_⟩,
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩, a13⟩, a14⟩ := h5
+        obtain ⟨kr, h4, hkr⟩ : ∃ kr, ((eqvAt R r L Q f θ k).isSome = true →
+            (L.sig R).funs f (funTargs R L f θ) = some ((eqvAt R r L Q f θ k).getD "", [k, k], kr)) ∧
+            ((eqvAt R r L Q f θ k).isSome = true → R.props.contains f = false → kr = .bool ∨ kr = .prim) := by
+          cases he : eqvAt R r L Q f θ k with
+          | none => exact ⟨.bool, fun h => by simp at h, fun h => by simp at h⟩
+          | some g =>
+            obtain ⟨kr, b1, b2, -⟩ := eqvAt_spec he
+            exact ⟨kr, fun _ => b1, fun _ => b2⟩
+        refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, hkr, h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, ⟨id, fun hn y hy => ?_⟩,
           fun d' hd hn p hp => ?_, fun y hy => ?_, fun x y k' hx hc hy => ?_, a14⟩
         · simp only [Bool.or_eq_true, List.all_eq_true] at a10
           have := a10.resolve_left (by simpa using hn) _ hy
@@ -343,7 +371,6 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
               exact ⟨_, rfl⟩
             · cases h
           · simpa [tysEqB_refl] using h _ hy
-      · cases h
     · cases h
   · cases h
 
@@ -359,9 +386,7 @@ theorem classAt_propEq {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify
   · next s k c' f' h1 h2 h3 =>
     rw [h3] at hf; cases hf
     split at h
-    · split at h
-      · cases h; rfl
-      · cases h
+    · cases h; rfl
     · cases h
   · cases h
 
@@ -374,9 +399,7 @@ theorem classAt_bad {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.Cl
   dsimp only at h
   split at h
   · split at h
-    · split at h
-      · cases h; rfl
-      · cases h
+    · cases h; rfl
     · cases h
   · cases h
 
@@ -398,7 +421,7 @@ theorem classAt_noProp {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify
 omit [FunTyping] [ByResults] in
 /-- The equivalence of a class of a predicate is lowered to a predicate of the query (`predOkB`). -/
 theorem classAt_pred {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
-    (h : classAt R r L Q es W e = some q) (hp : q.prop = true) {f : Id}
+    (h : classAt R r L Q es W e = some q) (hq : q.hasF = true) (hp : q.prop = true) {f : Id}
     (hf : sort_equality R.program e.1 = some f) {g : Id} {ks : List LK} {kr : LK}
     (hk : (L.sig R).funs f (funTargs R L f e.2.1) = some (g, ks, kr)) :
     kr = .any ∧ predOkB R r Q L f (funTargs R L f e.2.1) g ks = true := by
@@ -410,18 +433,11 @@ theorem classAt_pred {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
   · next s k c' f' h1 h2 h3 =>
     rw [h3] at hf; cases hf
     split at h
-    · next gf k1 k2 kr' h4 =>
-      rw [h4] at hk; cases hk
-      split at h
-      · next h5 =>
-        cases h
-        have hp' : R.props.contains f = true := hpe ▸ hp
-        simp only [Bool.and_eq_true, hp', Bool.true_and, Bool.not_true, Bool.false_and, Bool.or_false] at h5
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, a3⟩, a4⟩, a5⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h5
-        cases LK.eqB_eq _ _ a3
-        cases LK.eqB_eq _ _ a4
-        exact ⟨LK.eqB_eq _ _ a5.1, a5.2⟩
-      · cases h
+    · cases h
+      obtain ⟨g', he⟩ := Option.isSome_iff_exists.mp hq
+      obtain ⟨kr', b1, -, b3⟩ := eqvAt_spec he
+      rw [hk] at b1; cases b1
+      exact b3 (hpe ▸ hp)
     · cases h
   · cases h
 
@@ -451,8 +467,8 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
   refine classOk_of H.hyps h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) (fun c' d i fs hf hd => ?_)
     (fun hfull x' hx => ?_) (fun hp x y hx hy => H.bools _ _ _ x y h3 (classAt_noProp he hp h3) hx hy)
-    (fun hp x y x' y' b n hx hy hvx hvy hc => ?_)
-    (fun hp x y x' y' hx hy rx ry hvx hvy => ?_)
+    (fun hqf hp x y x' y' b n hx hy hvx hvy hc => ?_)
+    (fun hqf hp x y x' y' hx hy rx ry hvx hvy => ?_)
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
   · obtain ⟨x, a1, a2, a3⟩ := flat_up hO hTW hty H hW (h12.1 hfull)
@@ -467,18 +483,18 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   · have := H.applies
     have := H.selects
     exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
-      H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 (hkr hp)
+      H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (h4 hqf) (hkr hqf hp)
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy hc
   · -- an equivalence that is a predicate
-    obtain ⟨rfl, hok⟩ := classAt_pred he hp h3 h4
+    obtain ⟨rfl, hok⟩ := classAt_pred he hqf hp h3 (h4 hqf)
     simp only [predOkB, Bool.and_eq_true, Bool.not_eq_true'] at hok
     obtain ⟨⟨hpf, hbh⟩, hna⟩ := hok
     have := H.applies
     have := H.selects
     refine eqvP_lowered_of hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps
       H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl
-      (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (H.predLow _ _ _ _ h4 hna hpf) ?_
+      (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (H.predLow _ _ _ _ (h4 hqf) hna hpf) ?_
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy
       (H.hyps.laws.total c f θ x y h3 rx ry)

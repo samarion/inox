@@ -74,7 +74,7 @@ def bagSig (l : BagLink) (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) 
     let T := L.instTargs R sT
     match L.ctorKinds R l.N.node T, L.ctorKinds R l.N.elem T, (L.sig R).funs l.N.get (funTargs R L l.N.get T) with
     | some (s1, [_, .data l1, .data l2]), some (s2, [k, _]), some (g, [k1, k2], kr) =>
-      if !q.prop && f == l.eq && s1 == sT && l1 == sT && l2 == sT &&
+      if q.hasF && !q.prop && f == l.eq && s1 == sT && l1 == sT && l2 == sT &&
           s2 == sT && L.srt sT == l.N.bag && k1.eqB k && k2.eqB (.data sT) && (kr.eqB .int || kr.eqB .prim) &&
           boundTys (L.sig R).tenv T && (heldSet R.funs R.ctors R.sorts).contains l.N.get &&
           es.contains sT then
@@ -197,7 +197,7 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   next hc =>
   cases h
   simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hqp, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hbag⟩, a1⟩, a2⟩, hkr⟩, hbd⟩, hhg⟩, hes⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hqf, hqp⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hbag⟩, a1⟩, a2⟩, hkr⟩, hbd⟩, hhg⟩, hes⟩ := hc
   cases LK.eqB_eq _ _ a1
   cases LK.eqB_eq _ _ a2
   have hqc := classAt_spec hcl
@@ -274,7 +274,7 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   have := H.applies
   have := H.selects
   exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
-    H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 (h3b hqp)
+    H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (h4 hqf) (h3b hqf hqp)
     (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
     (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 ha hb hva hvb hn1
 
