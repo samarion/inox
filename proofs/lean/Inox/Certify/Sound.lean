@@ -731,12 +731,12 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         · rw [he]; exact callsTyped_congr (R := { R2 with interps := is }) rfl rfl rfl rfl rfl rfl hc
       -- and so is one with other types of functions whose function values needn't terminate
       replace keyL : ∀ R ∈ (withTermLets (opReadings certificate (inputReadings R1 sigsAt plain))).map atLooses,
-          ((∀ is : List Interpretation, O.AdmitsListed { R with interps := is }.program) →
-            (ByResults.on → R.total = true →
+          ((ByResults.on → R.total = true →
               ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program) →
             ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
               InputRead.SigsFit { R with interps := is } →
-              InterpsPure ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
+              InterpsWf ({ R with interps := is } : InputRead).program →
+              O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
               ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
                 ¬ InputSolution O { R with interps := is } vs) →
           ∀ vs, InputRead.CallsChecked O { R1 with interps := is } vs →
@@ -746,8 +746,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         refine keyL R2 hm ?_
         unfold atLooses at hR
         split at hR
-        · intro h1 h2 is h3 h4 h5 h6 vs h7 h8
-          exact hR h1 h2 is h3 h4 h5 h6 vs
+        · intro h1 is h3 h4 h5 h2 h6 vs h7 h8
+          exact hR h1 is h3 h4 h5 h2 h6 vs
             (callsTyped_congr (R := { R2 with interps := is }) rfl rfl rfl rfl rfl rfl h7) h8
         · exact hR
       -- the arms, for any steps with the assumptions of these
