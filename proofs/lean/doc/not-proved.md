@@ -317,11 +317,21 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   - **Instances past `top C`.** The checks may not read the interpretations of the input (`checkVars_interps`),
     and these may call a generic uninterpreted function at any declared type (`pureEnc_of_fit`), so `polyUnint`
     can't be restricted and `GenPast*` past `top C` has to hold at every element type without the datatype of
-    the encoder: first-order types and type parameters are done, but sets, maps, sorts with type arguments and
-    types of functions (`fnElem`, of kind `.other ""`) need `EncAlike` and `SameTy` at their kinds, which is the
-    lemma on values of every `okTy` type, not parametricity. Where `exactFns C` isn't empty, `varOracle` admits no
-    closure at an instance whose results hold one of the types of functions of `C.fnKinds` without the instance
-    being one of them (`ExactAt`, `varOracle_admits_out`).
+    the encoder. A partial set of element types doesn't help: the hypothesis on the instances past `top C` can't be
+    checked, so it goes away only once it holds at every type. `GenPastEnc` is `CovPair`, a transfer of typing: at
+    an arrow it needs `EncAlike` at the types of the parameters, that every value of the encoded program of such a
+    type has one of the input that relates to it. At an element of a type of functions (`fnElem`) these are any
+    closures, and `Rel` relates a closure only to its encoding (`Rel.closure`), or at `.other ""` only generic
+    values to themselves, so neither `kindOf` nor the kinds of `instSub` give one. Parametricity doesn't apply
+    there: the interpretation of the input at a concrete instance, say at `Int => Int`, is a body of its own that
+    may apply the closure. What would be needed is a theorem of its own, not believed false: the encoding of a body
+    that is typed in the input is typed in the encoded program at every argument of the encoded types of its
+    parameters, including those that encode nothing (results, termination and admissibility of closures, which
+    `has_type` asks of closures). Elements with bags in them are in the same case. First-order types and type
+    parameters are done; sets, maps and sorts with type arguments would follow from `argTy_alikeC`, but that alone
+    doesn't remove the hypothesis. Where `exactFns C` isn't empty, `varOracle` admits no closure at an instance
+    whose results hold one of the types of functions of `C.fnKinds` without the instance being one of them
+    (`ExactAt`, `varOracle_admits_out`).
   - **Calls of lambdas at type parameters.** `relInstsOk` over `inSigs` needs the instances that the lambdas of the
     input call; a call of a generic uninterpreted function at a type parameter has no interpretation of the input
     at that instance, so `Interped` can't list it.
