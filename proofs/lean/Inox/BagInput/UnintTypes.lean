@@ -884,7 +884,7 @@ theorem genSigs_of_decl (hat : unintsAtCheck C R0 = true) (h : unintDeclCheckP C
 
 /-- **The encodings of the interpretations of uninterpreted functions with type parameters are typed**: those of
 `genSigs` are the encodings of the bodies of the input, which type check (`InterpsEncodableG`). -/
-theorem encInterp_gen {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterps C R0 Re)
+theorem encInterp_gen {O : Oracle} (_hO : O.SoundRest) (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
