@@ -1056,13 +1056,15 @@ def LK.primLike : LK → Bool
   | .int | .prim | .bool | .real | .bv _ _ | .str => true
   | _ => false
 
-/-- The kinds of keys of tables: the Booleans and the bit-vectors of a positive width, signed or not.
-The values of the first two are lowered to themselves, and signed bit-vectors to the unsigned ones of
-the same bits. -/
+/-- The kinds of keys of tables: the Booleans, the bit-vectors of a positive width, signed or not,
+and the characters. The values of the first two are lowered to themselves, signed bit-vectors to the
+unsigned ones of the same bits, and characters to the unsigned bit-vectors of 16 bits of their
+codes. -/
 def LK.isTab : LK → Bool
   | .bool => true
   | .bv _ w => decide (0 < w)
   | .sbv w => decide (0 < w)
+  | .char => true
   | _ => false
 
 /-- The values that the keys of a kind of keys of tables are lowered to. -/
@@ -1070,11 +1072,12 @@ def LK.tabKeys : LK → List Value
   | .bool => tagKeys .BooleanType
   | .bv s w => tagKeys (.BVType s w)
   | .sbv w => tagKeys (.BVType false w)
+  | .char => tagKeys (.BVType false 16)
   | _ => []
 
 /-- The kinds of keys of tables whose values are lowered to themselves: all but signed bit-vectors. -/
 def LK.selfTab : LK → Bool
-  | .sbv _ => false
+  | .sbv _ | .char => false
   | _ => true
 
 /-- Maps whose stored keys are of the type `A` and of the kind `k` are tables: the type is one of
@@ -2298,9 +2301,8 @@ def TabRel (Rk Rw : Value → Value → Prop) (L : List Value) (xs : List MapEnt
   (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ (∃ u, Rw u d') ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
 
 theorem tagKeys_prim {T : Ty} {a : Value} (h : a ∈ tagKeys T) : IsPrim a = true := by
-  cases T <;> simp [tagKeys] at h
-  · rcases h with rfl | rfl <;> rfl
-  · obtain ⟨_, -, rfl⟩ := h; rfl
+  cases T <;> simp [tagKeys] at h <;>
+    first | (rcases h with rfl | rfl <;> rfl) | (obtain ⟨_, -, rfl⟩ := h; rfl)
 
 /-- At keys that are primitive values, such as those of the types of tables, the lookups of
 `TabRel` are those of `mget`. -/
@@ -2333,8 +2335,8 @@ theorem tabAt_prim {A : Option Ty} {k : LK} {L : List Value} (h : tabAt A k = so
 theorem finTag_erase_of_countless : ∀ {T : Ty}, countless T = true → finTag (erase T) = false
   | .RefinementType _ b _, h => by
     simp only [countless] at h; simp only [erase]; exact finTag_erase_of_countless h
-  | .BooleanType, h | .BVType _ _, h => by simp [countless] at h
-  | .IntegerType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BooleanType, h | .BVType _ _, h | .CharType, h => by simp [countless] at h
+  | .IntegerType, _ | .UnitType, _ | .RealType, _ | .StringType, _
   | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _ | .BagType _, _
   | .MapType _ _, _ | .FunctionType _ _, _ | .TupleType _, _ | .ADTType _ _, _ | .SigmaType _ _, _
   | .PiType _ _, _ => by simp [erase, finTag]
@@ -3057,6 +3059,8 @@ theorem vk_tab_mem {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = s
       cases b <;> simp [LK.tabKeys, tagKeys]
     · obtain ⟨⟨x, rfl, hx⟩, rfl⟩ : (∃ x, a = .BVV _ _ x ∧ BvOk _ x) ∧ a' = a := h
       exact bvv_tagKeys hx
+    · obtain ⟨x, rfl, rfl, hx⟩ : ∃ x, a = .CharV x ∧ a' = .BVV false 16 x ∧ BvOk 16 x := h
+      exact bvv_tagKeys hx
     · obtain ⟨x, rfl, rfl, hx⟩ : ∃ x, a = .BVV true _ x ∧ a' = .BVV false _ x ∧ BvOk _ x := h
       exact bvv_tagKeys hx
   · cases hL
@@ -3080,6 +3084,12 @@ theorem vk_tab_pre {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = s
       refine ⟨_, ?_, show (∃ x, Value.BVV _ _ (Int.ofNat i) = Value.BVV _ _ x ∧ BvOk _ x) ∧ _ = _ from
         ⟨⟨_, rfl, ht, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩, rfl⟩⟩
       rfl
+    · simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
+      obtain ⟨i, hi, rfl⟩ := ha
+      refine ⟨.CharV (Int.ofNat i), rfl, ?_⟩
+      show ∃ x, Value.CharV (Int.ofNat i) = Value.CharV x ∧ Value.BVV false 16 (Int.ofNat i) =
+        Value.BVV false 16 x ∧ BvOk 16 x
+      exact ⟨_, rfl, rfl, by decide, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩
     · rename_i w
       simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
       obtain ⟨i, hi, rfl⟩ := ha

@@ -23,16 +23,19 @@ namespace Inox
 open Inox.Semantics
 open Classical
 
-/-- The types of keys that a map is compared on key by key: the Booleans and the bit-vectors. -/
+/-- The types of keys that a map is compared on key by key: the Booleans, the bit-vectors and the
+characters. -/
 def finTag : Ty → Bool
   | .BooleanType => true
   | .BVType _ _ => true
+  | .CharType => true
   | _ => false
 
 /-- The values of a type of `finTag`. -/
 def tagKeys : Ty → List Value
   | .BooleanType => [.BoolV false, .BoolV true]
   | .BVType s w => (List.range (2 ^ w.toNat)).map fun i : Nat => Value.BVV s w (Int.ofNat i)
+  | .CharType => (List.range 65536).map fun i : Nat => Value.CharV (Int.ofNat i)
   | _ => []
 
 mutual
