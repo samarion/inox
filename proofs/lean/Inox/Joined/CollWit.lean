@@ -392,7 +392,7 @@ theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Opti
       fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), own_vk_pk.mpr ⟨hk a ha, rfl⟩,
         own_vk_pk.mpr ⟨hm a, rfl⟩⟩,
       fun a b hab => ⟨b, own_vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
-  · exact (mapLooks_some hL).mpr ⟨fun a' ha => ⟨a', .prim (tabAt_prim hL ha), Own.vk_tab_refl hL ha,
+  · exact (mapLooks_some hL).mpr ⟨fun a' ha => ⟨a', .prim (tabAt_prim hL ha), Own.vk_tab_refl hL (by cases p <;> rfl) ha,
         by rw [mgetK_prim (tabAt_prim hL ha)]; exact own_vk_pk.mpr ⟨hm a', rfl⟩⟩,
       fun a ha _ => ⟨a, Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (own_vk_pk.mpr ⟨hk a ha, rfl⟩),
         own_vk_pk.mpr ⟨hk a ha, rfl⟩, by rw [mgetK_prim (isPrim_ofV (hk a ha))]; exact own_vk_pk.mpr ⟨hm a, rfl⟩⟩,

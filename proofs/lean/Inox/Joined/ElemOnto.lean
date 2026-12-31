@@ -690,7 +690,7 @@ theorem kA_onto [LowKeys K τs M] (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.
         simpa only [vk_own hrp] using tabRel_dedup_left (fun _ => tabAt_prim hL)
           (tabRel_unmap (Rw := fun a b => VK K C v a b CT) (ua := ua) (ub := ub)
             (vk_keepsD hrp hK hE hkf) (fun _ => tabAt_prim hL)
-            (fun a' ha => ⟨a', .prim (tabAt_prim hL ha), (vk_own hrp).mpr (Own.vk_tab_refl hL ha)⟩)
+            (fun a' ha => let ⟨a, hp, r⟩ := Own.vk_tab_pre hL ha; ⟨a, .prim hp, (vk_own hrp).mpr r⟩)
             (fun _ _ r => Own.vk_tab_mem hL ((vk_own hrp).mp r)) hh (hb d hd').2.2)
   | .BagType _, _, h, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _ => by simp [kA] at h
 termination_by A => 2 * sizeOf A

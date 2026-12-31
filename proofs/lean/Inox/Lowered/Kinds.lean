@@ -1056,18 +1056,26 @@ def LK.primLike : LK → Bool
   | .int | .prim | .bool | .real | .bv _ _ | .str => true
   | _ => false
 
-/-- The kinds of keys of tables: the Booleans and the bit-vectors of a positive width, whose values
-are lowered to themselves. -/
+/-- The kinds of keys of tables: the Booleans and the bit-vectors of a positive width, signed or not.
+The values of the first two are lowered to themselves, and signed bit-vectors to the unsigned ones of
+the same bits. -/
 def LK.isTab : LK → Bool
   | .bool => true
   | .bv _ w => decide (0 < w)
+  | .sbv w => decide (0 < w)
   | _ => false
 
-/-- The values of a kind of keys of tables. -/
+/-- The values that the keys of a kind of keys of tables are lowered to. -/
 def LK.tabKeys : LK → List Value
   | .bool => tagKeys .BooleanType
   | .bv s w => tagKeys (.BVType s w)
+  | .sbv w => tagKeys (.BVType false w)
   | _ => []
+
+/-- The kinds of keys of tables whose values are lowered to themselves: all but signed bit-vectors. -/
+def LK.selfTab : LK → Bool
+  | .sbv _ => false
+  | _ => true
 
 /-- Maps whose stored keys are of the type `A` and of the kind `k` are tables: the type is one of
 Booleans or bit-vectors (`finTag`) and so is the kind. -/
@@ -3035,11 +3043,13 @@ theorem vk_tab_mem {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = s
       cases b <;> simp [LK.tabKeys, tagKeys]
     · obtain ⟨⟨x, rfl, hx⟩, rfl⟩ : (∃ x, a = .BVV _ _ x ∧ BvOk _ x) ∧ a' = a := h
       exact bvv_tagKeys hx
+    · obtain ⟨x, rfl, rfl, hx⟩ : ∃ x, a = .BVV true _ x ∧ a' = .BVV false _ x ∧ BvOk _ x := h
+      exact bvv_tagKeys hx
   · cases hL
 
-/-- Each key of the table of a kind of tables is lowered to itself. -/
-theorem vk_tab_refl {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = some L) {a : Value}
-    (ha : a ∈ L) : VK K C k a a CT := by
+/-- Each key of the table of a kind of tables is what a primitive value is lowered to. -/
+theorem vk_tab_pre {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = some L) {a' : Value}
+    (ha : a' ∈ L) : ∃ a, IsPrim a = true ∧ VK K C k a a' CT := by
   simp only [tabAt] at hL
   split at hL
   · rename_i ht
@@ -3047,6 +3057,34 @@ theorem vk_tab_refl {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = 
     simp only [tabAtB, Bool.and_eq_true] at ht
     obtain ⟨-, ht⟩ := ht
     cases k <;> simp [LK.isTab] at ht
+    · simp only [LK.tabKeys, tagKeys, List.mem_cons, List.not_mem_nil, or_false] at ha
+      refine ⟨a', by rcases ha with rfl | rfl <;> rfl, ?_⟩
+      show (∃ b, a' = .BoolV b) ∧ a' = a'
+      rcases ha with rfl | rfl <;> exact ⟨⟨_, rfl⟩, rfl⟩
+    · simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
+      obtain ⟨i, hi, rfl⟩ := ha
+      refine ⟨_, ?_, show (∃ x, Value.BVV _ _ (Int.ofNat i) = Value.BVV _ _ x ∧ BvOk _ x) ∧ _ = _ from
+        ⟨⟨_, rfl, ht, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩, rfl⟩⟩
+      rfl
+    · rename_i w
+      simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
+      obtain ⟨i, hi, rfl⟩ := ha
+      refine ⟨.BVV true w (Int.ofNat i), rfl, ?_⟩
+      show ∃ x, Value.BVV true w (Int.ofNat i) = Value.BVV true w x ∧ Value.BVV false w (Int.ofNat i) =
+        Value.BVV false w x ∧ BvOk w x
+      exact ⟨_, rfl, rfl, ht, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩
+  · cases hL
+
+/-- Each key of the table of a kind of tables other than signed bit-vectors is lowered to itself. -/
+theorem vk_tab_refl {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = some L)
+    (hk : k.selfTab = true) {a : Value} (ha : a ∈ L) : VK K C k a a CT := by
+  simp only [tabAt] at hL
+  split at hL
+  · rename_i ht
+    cases hL
+    simp only [tabAtB, Bool.and_eq_true] at ht
+    obtain ⟨-, ht⟩ := ht
+    cases k <;> simp [LK.isTab, LK.selfTab] at ht hk
     · simp only [LK.tabKeys, tagKeys, List.mem_cons, List.not_mem_nil, or_false] at ha
       show (∃ b, a = .BoolV b) ∧ a = a
       rcases ha with rfl | rfl <;> exact ⟨⟨_, rfl⟩, rfl⟩
@@ -3061,7 +3099,7 @@ theorem mapLooks_nil {A : Option Ty} {k w : LK} {d d' : Value} (h : VK K C w d d
     MapLooks (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) A k [] d [] d' := by
   cases hL : tabAt A k
   · exact (mapLooks_none hL).mpr ⟨h, by simp [map_keys], by simp [map_keys], by simp⟩
-  · exact (mapLooks_some hL).mpr ⟨fun a' ha => ⟨a', .prim (tabAt_prim hL ha), vk_tab_refl hL ha,
+  · exact (mapLooks_some hL).mpr ⟨fun a' ha => let ⟨a, hp, r⟩ := vk_tab_pre hL ha; ⟨a, .prim hp, r,
       by simpa only [mget, mgetK, keyCls, List.filter_nil, clsVal, List.head?_nil, Option.elim] using h⟩,
       by simp [map_keys], by simp [map_keys], ⟨d, h⟩, by simp⟩
 
