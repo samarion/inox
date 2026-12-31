@@ -30,6 +30,7 @@ public import Inox.Joined.AppResults
 public import Inox.Joined.TotalRules
 public import Inox.Joined.PerLinkCheck
 public import Inox.Joined.InstVal
+public import Inox.Joined.InstTypings
 public import Inox.Joined.UnintPred
 public import Inox.Joined.ConstSelect
 public import Inox.TypedTerms.PredCalls
@@ -156,9 +157,11 @@ structure TagEnv where
   /-- the equalities of the lambdas that the terms of clauses create with those of the query, and what
   they need -/
   lams : List SmtTerm → List SmtTerm := fun _ => []
+  /-- functions that hold of every value, whose calls the bodies of the quantifiers may assume -/
+  syms : List Id := []
 
 /-- What `te` says of the terms holds in the model `M`: the clauses `te.typs` and `te.lams` and the
-equations `te.eqs` are true, the calls `te.vals` have values, and one of
+equations `te.eqs` are true, the calls `te.vals` have values, the functions `te.syms` hold of every value, and one of
 the conditions `te.alts` of a term is, or the program `P` gives the type to a value of the value of
 the term. -/
 structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Oracle)
@@ -171,6 +174,7 @@ structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Or
   resp : Inox.Rules.RespOk G O P D S te.resp
   eqs : ∀ c ∈ te.eqs, __smtx_model_eval M c = SmtValue.Boolean true
   lams : ∀ C, ∀ c ∈ te.lams C, __smtx_model_eval M c = SmtValue.Boolean true
+  syms : ∀ g ∈ te.syms, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true)
 
 /-- The soundness of a check of facts: every fact that it accepts holds in the intended model of
 the steps, under the hypotheses that `no_input_solution_rules_at` has of that model. -/
@@ -869,6 +873,11 @@ def instConsts (r : TermSteps) (_ : Unit) : List SmtTerm :=
   (r.fresh.map fun st => __eo_to_smt st.const) ++
     r.facts.flatMap fun t => (Inox.Bridge.consts (__eo_to_smt t)).map fun (s, T) => .UConst s T
 
+/-- The universal quantifiers that the query assumes (`condAlls`), without the calls of `te.syms` that their
+bodies assume. -/
+def queryAlls (r : TermSteps) (te : TagEnv) : List CondAll :=
+  ((queryEv r).flatMap condAlls).map (·.dropSyms te.syms)
+
 /-- The instances at the terms `ks` of the universal quantifiers that the query assumes under
 conditions (`condAlls`), or that the paths don't read (`Paths.alls`), as those under an assumption, or
 over several parameters, or over types that the program doesn't give to every value of their sorts,
@@ -882,8 +891,8 @@ def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtT
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let F := dataCheck D
   let cs := ratConsts r
-  (((queryEv r).flatMap condAlls).filter fun a => F && a.typed D S Γ &&
-      !(a.conds.isEmpty && match a.ps with
+  ((queryAlls r te).filter fun a => F && a.typed D S Γ &&
+      !(te.syms.isEmpty && a.conds.isEmpty && match a.ps with
       | [p] => dataFree p.2 && smtNoReal (trT D p.2) && (ks.any fun u => paramsB (ptys D [p]) [u]) &&
           (Inox.Rules.pathsI r).alls.any fun q => decide (q.2.2 = tr D S (a.ps ++ Γ) a.body)
       | _ => false)).flatMap fun a =>
@@ -908,7 +917,7 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let F := dataCheck D
   let cs := ratConsts r
-  (((queryEv r).flatMap condAlls).filter fun a => F && a.typed D S Γ).flatMap fun a =>
+  ((queryAlls r te).filter fun a => F && a.typed D S Γ).flatMap fun a =>
     ((failsOf D S te.call (a.ps ++ Γ) a.body).toList).flatMap fun f =>
       let G := a.guards D S Γ
       let b := tr D S (a.ps ++ Γ) a.body
@@ -1114,6 +1123,18 @@ theorem sameFns_hold {r : TermSteps} {J : List (SmtTerm × SmtTerm)} {M : SmtMod
   rw [he]
   cases e <;> rfl
 
+/-- The query assumes the quantifiers of `queryAlls`. -/
+theorem queryAlls_ok [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+    {r : TermSteps} {bs : List Binding} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n (Env.Env [] bs) q = .Ok v)
+    {te : TagEnv} (hsy : ∀ g ∈ te.syms, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true)) :
+    ∀ a ∈ queryAlls r te, a.Ok G O P D S Γ (Env.Env [] bs) := by
+  intro a ha
+  obtain ⟨a', ha', rfl⟩ := List.mem_map.mp ha
+  obtain ⟨q, hq, ha'⟩ := List.mem_flatMap.mp ha'
+  obtain ⟨hqt, n, v, hv⟩ := hqs q hq
+  exact (condAlls_sound hO q hqt hv a' ha').dropSyms hO hsy
+
 /-- The instances of `altInstClauses` hold where the query does. -/
 theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
@@ -1138,9 +1159,7 @@ theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : O
   obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp hu
   obtain ⟨ha, ht⟩ := List.mem_filter.mp ha
   obtain ⟨hB, hn, hb⟩ := CondAll.typed_of_check hS_sig.data (Bool.and_eq_true_iff.mp ht).1
-  obtain ⟨q, hq, ha⟩ := List.mem_flatMap.mp ha
-  obtain ⟨hqt, n, v, hv⟩ := hqs q hq
-  have hg := (condAlls_sound hO q hqt hv a ha).guards hO hty hS_sig hP.data
+  have hg := (queryAlls_ok hO hqs hte.syms a ha).guards hO hty hS_sig hP.data
     (call_ty' hO hty hS_sig hP) hEnv hC.wf hC.calls hC.vars
   obtain ⟨us, -, hu⟩ := List.mem_flatMap.mp hu
   dsimp only at hu
@@ -1197,9 +1216,7 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
   obtain ⟨ha, ht⟩ := List.mem_filter.mp ha
   have hF := foData_of_check ((Bool.and_eq_true _ _).mp ht).1
   obtain ⟨hB, hn, hb⟩ := CondAll.typed_of_check hS_sig.data ht
-  obtain ⟨q, hq, ha⟩ := List.mem_flatMap.mp ha
-  obtain ⟨hqt, n, v, hv⟩ := hqs q hq
-  have hg := (condAlls_sound hO q hqt hv a ha).guards hO hty hS_sig hP.data
+  have hg := (queryAlls_ok hO hqs hte.syms a ha).guards hO hty hS_sig hP.data
     (call_ty' hO hty hS_sig hP) hEnv hC.wf hC.calls hC.vars
   obtain ⟨us, -, hu⟩ := List.mem_flatMap.mp hu
   split at hu
@@ -3821,7 +3838,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           rcases List.mem_append.mp hc with hc | hc
           · exact etaClauses_hold hty hsat.1 (fun n hn => h.2.1 n (List.mem_append_right _ hn)) c hc
           · exact capClauses_hold hty hsat.1 h.2.2 (hVal M hM hsat) (fun n hn => List.mem_append_right _ hn)
-              (fun n hn => (List.mem_append.mp hn).elim (List.mem_append_right _) (List.mem_append_left _)) c hc⟩
+              (fun n hn => (List.mem_append.mp hn).elim (List.mem_append_right _) (List.mem_append_left _)) c hc,
+      fun _ h => (by cases h)⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
   have hCl := codeFailCall_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf

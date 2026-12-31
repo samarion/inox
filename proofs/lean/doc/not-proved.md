@@ -167,6 +167,9 @@ asked is not proved.
   covers two such functions if they fail at the same arguments ([input.md](input.md)). It reads what the bodies
   evaluate, and the conditionals at their top. It doesn't do arithmetic on conditions, and two bodies that fail
   alike because of what the functions that they call do aren't covered.
+- **Dropped lets of uninterpreted functions without parameters.** The semantics lets the interpretation of an uninterpreted
+  function diverge, also without parameters, so a let of a call of one can't be dropped where the let isn't used: the
+  expression with the let may have no value. A certificate where Inox drops such a let is refused.
 - **Lambdas that capture lets, where the program doesn't compare functions.** The constants that the solver has for
   such lets are linked where the let is of a type that the program compares, of a type of functions, or of a
   tuple, a map or a datatype that holds functions. (Inox refuses sets of functions there.) Where functions are total, a let of a function

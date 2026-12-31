@@ -566,7 +566,8 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
         H.toQuotBase
       obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] hm hv
-      exact ⟨f0, _, h f0 (le_refl _)⟩) h4
+      exact ⟨f0, _, h f0 (le_refl _)⟩)
+    (fun _ hg v _ hm => typingSyms_true hsrc hg (H.typing _ hg) hm v) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
