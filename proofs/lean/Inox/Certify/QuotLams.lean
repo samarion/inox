@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.CapTerms
 public import Inox.Certify.Lambdas
 public import Inox.Joined.BuiltFacts
 public import Inox.Joined.DivApps
@@ -321,24 +322,34 @@ def flatCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (k : LK) 
     setTags L.srt (L.instTargs R) k && (wrapsIn k).all (tauWrap L) &&
     tyBeq T (kindLowTy (quotData (dataOf r) L) k)
 
-/-- Whether the term `u` is a variable of the query, of the type `T`, that the link matches with a variable of the input
-of the kind `k`. -/
-def quotCapVarB (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
-  R.vars.any fun (x, _) => match L.ctx R x with
-    | some (.Variable y, k') => k'.eqB k && match (queryVars r).lookup y with
-      | some T' => tyBeq T' T && decide (u = .UConst (nm y) (trT (dataOf r) T'))
-      | none => false
-    | _ => false
+/-- Whether `capSyn` gives the term `u` the kind `k` and the type `T`. -/
+def capSynB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
+  match capSyn R r L es u with
+  | some (k', T') => k'.eqB k && tyBeq T' T
+  | none => false
+
+/-- Whether the term `u` is a conditional of terms that `f` accepts at the kind `k` and the type `T`, or a construction of a
+tuple of terms that it accepts at those of the components. -/
+def capStructB (D : List Data) (f : LK → Ty → SmtTerm → Bool) (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
+  (match u with
+    | .ite c a b => decide (__smtx_typeof c = .Bool) && f k T a && f k T b
+    | _ => false) ||
+  match k, T with
+  | .tuple ks, .TupleType Ts => match findTuple D (trTs D Ts) with
+    | some d => decide (smtHead u = .DtCons (nm d.name) d.decl 0) && decide ((smtArgs u).length = Ts.length) &&
+      decide (ks.length = Ts.length) && ((smtArgs u).zip (ks.zip Ts)).all fun a => f a.2.1 a.2.2 a.1
+    | none => false
+  | _, _ => false
 
 /-- Whether the term `u`, of the type `T`, has the value of what a value of the input of the kind `k` is
-lowered to, to the depth `n`: a variable of the input (`quotCapVarB`), a code (`quotCapCodeB`), a term of a type without datatypes whose values are
+lowered to, to the depth `n`: a term that `capSyn` accepts, a conditional or a tuple of such terms (`capStructB`), a code (`quotCapCodeB`), a term of a type without datatypes whose values are
 all lowerings of values of the kind, or of a set or a map of scalars that are lowered to themselves (`collIdB`),
 or of datatypes of `plainPairsB` (`lamArgsB`) or of `flatCapB`, a constant that `Δ` defines as such a term, or the call of a function
 that a lambda of the body of a function is lifted to, at such terms. -/
 def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (Δ : List (SmtTerm × SmtTerm)) :
     Nat → LK → Ty → SmtTerm → Bool
   | 0, _, _, _ => false
-  | n + 1, k, T, u => quotCapVarB R r L k T u || ((match k with
+  | n + 1, k, T, u => (capSynB R r L es k T u || capStructB (dataOf r) (quotCapB R r L es Δ n) k T u) || ((match k with
     | .code g => (T matches .IntegerType) && quotCapCodeB R r L g u
     | k => capValB (dataOf r) (queryVars r) T u &&
         ((kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T] || collIdB k T ||
@@ -782,29 +793,35 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
   | n + 1, k, T, u, h0 => by
     unfold quotCapB at h0
     rcases Bool.or_eq_true_iff.mp h0 with h | h0
-    · simp only [quotCapVarB, List.any_eq_true] at h
-      obtain ⟨⟨x, Tx⟩, -, h⟩ := h
-      dsimp only at h
-      split at h
-      swap
-      · cases h
-      next y k' hctx =>
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨hk, h⟩ := h
-      cases LK.eqB_eq _ _ hk
-      split at h
-      swap
-      · cases h
-      next T' hl =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨hT, rfl⟩ := h
-      cases tyBeq_eq _ _ hT
-      obtain ⟨bs, bs1, hb1, hE, -⟩ := H.vars
-      cases hb1.symm.trans hbs
-      obtain ⟨w, -, hH, v, hv, hev⟩ := hE _ _ _ hctx
-      have h1 := hev 1 (by decide)
-      rw [fevalA] at h1
-      exact ⟨v, w, hEnv _ _ hl v h1, hV _ _ hl v h1, hH, hv⟩
+    · rcases Bool.or_eq_true_iff.mp h with h | h
+      · unfold capSynB at h
+        split at h
+        swap
+        · cases h
+        next k' T' hs =>
+        simp only [Bool.and_eq_true] at h
+        cases LK.eqB_eq _ _ h.1
+        cases tyBeq_eq _ _ h.2
+        exact capSyn_spec H hD hbs hEnv hV hs
+      · unfold capStructB at h
+        rcases Bool.or_eq_true_iff.mp h with h | h
+        · split at h
+          swap
+          · cases h
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          exact capIte_spec (eval_bool hty hw h.1.1)
+            (quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV hΔ h.1.2)
+            (quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV hΔ h.2)
+        · split at h
+          swap
+          · cases h
+          split at h
+          swap
+          · cases h
+          next d hd =>
+          simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+          exact capTuple_spec hD hd h.1.1.1 h.1.1.2 h.1.2 fun a ha =>
+            quotCap_spec H hO hTW hqt hty hD hbs hEnv hw hcalls hV hΔ (h.2 a ha)
     simp only [Bool.or_eq_true (_ || _), Bool.or_eq_true] at h0
     rcases h0 with (h | h) | h
     · split at h

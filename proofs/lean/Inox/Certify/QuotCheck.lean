@@ -1004,6 +1004,11 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
   unfold queryRulesCheck queryTe typCalls typCall
   rw [refinements_interps]
 
+theorem capSyn_interps : capSyn { R with interps := is } r L es = capSyn R r L es := by
+  have h : fieldKind { R with interps := is } L = fieldKind R L := rfl
+  funext u
+  induction u using capSyn.induct R r L es <;> simp only [capSyn, ctx_interps, h, *]
+
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
     quotCapB { R with interps := is } r L es Δ n k T u = quotCapB R r L es Δ n k T u
   | 0, _, _, _ => rfl
@@ -1016,7 +1021,8 @@ theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : I
       have h4 : L.instTargs { R with interps := is } = L.instTargs R := rfl
       funext k T
       simp only [flatCapB, h1, h4, typedInsts_interps, flatInsts_interps]
-    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2, h3, quotCapVarB]
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2, h3, capSynB, capSyn_interps,
+      funext fun k => funext fun T => funext fun u => quotCapB_interps Δ n k T u]
 
 theorem quotBodyOk_interps :
     quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by
