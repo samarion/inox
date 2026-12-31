@@ -2062,6 +2062,19 @@ def lamsOf (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtT
     (J ++ putDefCalls (tupCtors (dataOf r)) (freshDefs r) J) ns (ns ++ lamNames R r L))
   if E.isEmpty then [] else calledClauses (dataOf r) (failPairsOf (sigsR r) L.nf) J ++ E
 
+/-- The results of the calls `J` that apply the lambdas `qs`, those that lift lambdas: the bodies at the arguments. -/
+def ranBodies (r : TermSteps) (qs : List Inox.Rules.LamCode) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  if qs.isEmpty then [] else
+  let D := dataOf r
+  let S := sigsR r
+  let ds := freshDefs r
+  (J.flatMap fun j => match smtArgs j.2 with
+    | u :: us => qs.filterMap fun q =>
+      if (decide (u = q.code) || ds.contains (u, q.code)) && decide (j.2 = spine (q.head D) (u :: us)) then
+        some (substSmt (q.subst D us) (q.bodyT D S))
+      else none
+    | [] => []).uniqT
+
 /-- What the tag checks know of the program of the link: its clauses about the typings of terms are those
 that conclude them (`typsX`), and those that the typings of the terms of the query give
 (`typedAppsX`). -/
@@ -2726,7 +2739,7 @@ values of the selections from constant maps (`constSelects`), that the targets o
 hold only where a blocker does (`blockClauses`), the instances of the quantifiers of the query at
 the function values that may not be of their types (`witInsts`), that the expressions of the query
 have values (`noFailClauses`), and which of the lambdas that the query names are equal (`lamEqX`,
-`lamEqCalls`). The terms that they apply testers to are of one of the
+`lamEqCalls`), also with those that the applications of its lambdas create (`ranBodies`). The terms that they apply testers to are of one of the
 constructors of their datatypes (`withCtors`). Each is also there with the names of the query in place of the functions
 that lift lambdas (`withAlias`). Each is also there with the fields in
 place of their selections from constructions (`withSel`). -/
@@ -2745,7 +2758,8 @@ def plainX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
         (F ++ (selClauses r ++ (witClausesW R r L ++ witTClauses R r L ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
-      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ lamsX R r L J)))))))
+      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ (lamsX R r L J ++
+        lamsOf R r L J (ranBodies r (lamTab R r L).run J)))))))))
 
 /-- The clauses that hold in the intended models: `plainX`, with the failures that the facts say can't occur, and
 those that these go through, where they follow one level at a time (`Inox.Rules.failLevels`) from these clauses, the
@@ -2780,7 +2794,7 @@ theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
   have hn : lamNames { R with interps := is } r L = lamNames R r L := rfl
-  simp only [intendedX, plainX, lamsX, hn, etaClauses_interps, capClauses_interps, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
+  simp only [intendedX, plainX, lamsX, lamsOf_interps, hn, etaClauses_interps, capClauses_interps, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
     linkVals_interps, typsXD_interps, knownBuild_interps, witClausesW_interps, witTClauses, witTOk_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps, lamEqX_interps, typInstX_interps]
 
@@ -2953,7 +2967,8 @@ def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.Lam
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
       ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++
           ((if cs.isEmpty then [] else bodyInstClauses r te cs) ++ if zs.isEmpty then [] else cmpClauses (A ++ F)))) ++
-        (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ lamsX R r L J)))))))
+        (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ (lamsX R r L J ++
+          lamsOf R r L J (ranBodies r T J)))))))))
 
 /-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
 def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig)
@@ -3873,10 +3888,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
               (fun h => Inox.Rules.lamEqClauses_hold hty hsat.1 (fun q1 h1 q2 h2 =>
                 (hLq []).1 q1 (List.mem_append_left _ h1) q2 (List.mem_append_left _ h2)) c
                 (List.mem_eraseDups.mp h))
-              (fun h => (List.mem_append.mp h).elim
+              (fun h => (List.mem_append.mp h).elim (fun h => (List.mem_append.mp h).elim
                 (etaClauses_hold hty hsat.1 (fun n hn => (hLq []).2.1 n (List.mem_append_left _ hn)) c)
                 (capClauses_hold hty hsat.1 (hLq []).2.2 (putDefCalls_called (G := G) (O := O) hty hsat.1 fun q hq => hJ q hq) (fun n hn => List.mem_append_left _ hn)
-                  (fun n hn => List.mem_append_left _ hn) c)))
+                  (fun n hn => List.mem_append_left _ hn) c))
+                ((hBt M hM hsat).lams _ c)))
             (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hctx hsat.1) c hc
       unfold witInsts at hc
       simp only at hc

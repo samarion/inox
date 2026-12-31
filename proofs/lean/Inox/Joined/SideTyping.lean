@@ -571,7 +571,7 @@ theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
 condition `c` hold: it calls and applies functions only where these say that they have a value. -/
 def sideHas (R : InputRead) (c e : Expr) (Ts : List Ty) : Bool :=
   sideVars R e && lamsPure R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e &&
-    hasIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt e) 1000 (sideKnown R c e) (sideCtx R e) e [Ts]
+    hasIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt e) 1000 [] (sideKnown R c e) (sideCtx R e) e [Ts]
 
 /-- A function value of `sideHas` has a value at arguments of the types of its parameters, also where functions are
 partial. -/
@@ -587,9 +587,9 @@ theorem side_has (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [Int
   have hGT := stepGt_sub hO hTW e
   have hK := sideKnown_ok hO hTW h hbs hc e
   have hv := Inox.Truth.feval_sound_guarded hO hTW hev
-  obtain ⟨a, ha, -⟩ := hasIn_sound hO (evalOk_of_sound hO)
-    (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs) hGT
-    rich_none _ _ _ e _ bs he ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hV hB
+  obtain ⟨a, ha, -⟩ := hasIn_sound hO (evalOk_of_sound hO) hGT rich_none _
+    (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs)
+    ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ e _ bs he ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hV hB
     ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams⟩ hv ys hyt
   exact ⟨a, ha⟩
 

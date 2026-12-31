@@ -5730,7 +5730,7 @@ def readInputKinds (certificate0 : Sexp) :
     | .expr (.atom "declare-fun" :: _) | .expr (.atom "declare-const" :: _) => true
     | _ => false).length
   let definitions0 := definitions
-  let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
+  let definitions := (definitions.map (unintApps us 1000)).flatMap fun d => (Inox.Input.splitDatatypes d).flatMap Inox.Input.splitFuns
   -- the bags of one element, which Inox prints without the sort of the element, with the sort that the
   -- encoding gives (`Inox.Input.annotate`), as the coverage of the bags reads them
   let tinA := (Table.of symbols).oneInstance (inputPart certificate)

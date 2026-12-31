@@ -1770,6 +1770,20 @@ def probes (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Na
     rest := rest.drop n
   return out
 
+/-- The representatives of lambdas that rules state under different conditions: a lambda of one branch may be that of
+another, and none of the conditions need hold in both. -/
+def sharedReps (applied : List (String × Nat)) (terms : List Term) : List Term := Id.run do
+  let mut seen : List (Term × Term) := []
+  let mut rest := terms
+  for (kind, n) in applied do
+    if kind == "SameLambda" then
+      for t in rest.take n do
+        match t with
+        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) _) c@(.UConst _ _)) => seen := (c, g) :: seen
+        | _ => pure ()
+    rest := rest.drop n
+  return (seen.filter fun (c, g) => seen.any fun (c', g') => c' == c && g' != g).map (·.1)
+
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. The clauses that define the
@@ -1778,6 +1792,7 @@ expressions that define the constants `own` (`ownDefs`) are steps. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term)
     (made : List (Std.HashSet Nat)) (free : List Nat := []) (own : Std.HashSet Nat := {}) :
     Except String (List Step × List Term × List Derived × List Term) := do
+  let shared := sharedReps applied terms
   -- the plain definitions, by the number of their constant, and the constants that the `Define`,
   -- `Root` and `Enables` rules define
   let mut defs : Std.HashMap Nat Term := {}
@@ -1885,11 +1900,14 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
         | _ => facts := facts.push t
     | "SameLambda" =>
       -- the representative of a lambda is a fresh constant that the lambda defines, unless an
-      -- earlier step has it
+      -- earlier step has it, whatever the condition where others have it under another one
       for t in ts do
         match t with
         | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst _ _)) =>
           if fresh.any (·.const == c) then facts := facts.push t
+          else if shared.contains c then
+            fresh := fresh.push (.define c l)
+            facts := facts.push t
           else fresh := fresh.push (.defineGuardedR c g l)
         | _ => facts := facts.push t
     | _ => facts := facts ++ ts.toArray

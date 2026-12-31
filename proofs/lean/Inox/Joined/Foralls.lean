@@ -5682,8 +5682,14 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let apps : List (Id × Id × Ty) := apps.map fun (g, T) => ("app@" ++ g, g, T)
   let R' : InputRead := { R with vars := R.vars ++ apps.map fun (x, _, T) => (x, T) }
   let F' : Names := { F with apps := F.apps ++ apps.map fun (x, g, _) => (x, g) }
+  -- the instances of the functions with type parameters that the certificate states, after those that
+  -- the calls are matched at
+  let I := readInsts certificate checked R
+  let F' : Names := { F' with finsts := F'.finsts ++ I }
+  let withInsts (fs : List (Id × Id)) : List (Id × Id) :=
+    fs ++ (I.map fun (f, _, g) => (f, g)).filter fun p => fs.all (·.2 != p.2)
   let L : Link := match readLowering certificate checked with
-    | some W => Link.pruneO O R r (Link.ofWitness R' r W F')
+    | some W => Link.pruneO O R r (Link.ofWitness R' r { W with funs := withInsts W.funs } F')
     | none => Link.ofNames R' r F'
   let L : Link := { L with ψ := L.ψ.filter fun (x, _) => apps.all (·.1 != x) }
   -- a function value isn't applied by the function that the certificate states applies those of another
@@ -5911,6 +5917,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let wa := (readApps certificate checked R).filter fun (g, _) => !mhs.contains g &&
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     O.free.all (fun s => s.name != g || !s.app && !s.fail)
+  -- nor those that the query doesn't have, as where every application is gone, of a type whose
+  -- function values a graph of `ψ` applies: function values of one type are codes of one graph
+  let wa := wa.filter fun (g, T) => O.free.any (·.name == g) || !L.ψ.any fun (x, h) =>
+    (fnT.lookup h).isNone && (L.xTy R x).any fun U => tyEq 100 (erase U) (erase T)
   -- those that apply the function values of fields are functions of the applications of the fields
   let ψa := fieldAppGraphs R r { L with ω, ωg, fnT, gt, wa }
   let wa := wa.filter fun (g, _) => ψa.all (·.2 != g)

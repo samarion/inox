@@ -104,10 +104,10 @@ structure ReadName where
 def namePairsS (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc)
     (a1 a2 : ReadName) : List (List (SmtTerm × SmtTerm)) :=
   let ps := if a1.ok && a2.ok then lamPairsS R L D a1.lets a2.lets else []
-  if ps.isEmpty && a1.ok && a2.ok then
-    (match a1.src, a2.src with
+  if !ps.any (·.all fun t => t.1 == t.2) && a1.ok && a2.ok then
+    ps ++ ((match a1.src, a2.src with
       | some s1, some s2 => innerPairs R L D Ns s1 s2
-      | _, _ => []) ++ nestRefsS R L D a1.lets a2.lets
+      | _, _ => []) ++ nestRefsS R L D a1.lets a2.lets)
   else ps
 
 /-- `lamEqX`, which reads each lambda that the query names once. -/
@@ -362,6 +362,8 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   next h2 =>
   simp only [Bool.and_eq_true] at h2
   obtain ⟨⟨-, h1⟩, h2⟩ := h2
+  rcases List.mem_append.mp hts with hts | hts
+  · exact href ts hts ht
   rcases List.mem_append.mp hts with hts | hts
   swap
   · have hn : nestRefs R L0 (dataOf r) = nestRefs R L (dataOf r) := by

@@ -1226,6 +1226,19 @@ def check (certificate : Sexp) : Check Checked := do
         | .expr [.atom x, y] => some (x, y)
         | _ => none
       | _ => [])
+    -- a symbol that depends on types has a name of the sources instead, which are lowered with the types: the one of
+    -- the same definition
+    let definition : Sexp → Option (List Sexp × String) := fun
+      | .expr (.atom x :: .atom k :: ds) =>
+        if ["function", "constructor", "selector", "sort"].contains k then
+          some (.atom k :: ds.takeWhile (fun d => d matches .atom _), x) else none
+      | _ => none
+    let ofSources := sourceSymbols.filterMap definition
+    let inputNames := (input.flatMap fun
+      | .expr (.atom "symbols" :: rows) => rows.filterMap definition
+      | _ => []).foldl (fun names (d, x) => match ofSources.lookup d with
+        | some y => names.insert x (.atom y)
+        | none => names) inputNames
     let loweredLambdas (e : Sexp) : List Sexp := (lambdasOf 1000 e).filterMap fun l =>
       match tables.lower {} l with
       | .ok l =>

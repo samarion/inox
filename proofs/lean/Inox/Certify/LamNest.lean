@@ -745,15 +745,16 @@ def namedSrcs (R : InputRead) (r : TermSteps) (L : Link) : List NamedSrc :=
     ((lamSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n.ref).filter
       (·.okB)).map (⟨n, ·⟩) else none
 
-/-- `refPairs`, or, where there are none, `innerPairs` by the lambdas `Ns` and `nestRefs`. -/
+/-- `refPairs`, and, where none of them are the same terms, `innerPairs` by the lambdas `Ns` and `nestRefs`: `x + c` and
+`c + x` in a lambda match where `x` is `c`, and where the sums are equal. -/
 def namePairsWith (R : InputRead) (r : TermSteps) (L : Link) (Ns : List NamedSrc) (n1 n2 : LamRef) :
     List (List (SmtTerm × SmtTerm)) :=
   let ps := refPairs R r L n1 n2
-  if ps.isEmpty && srcOk2 R r L n1 && srcOk2 R r L n2 then
+  if !ps.any (·.all fun t => t.1 == t.2) && srcOk2 R r L n1 && srcOk2 R r L n2 then
     let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-    (match lamSrc? R L (dataOf r) Γ n1, lamSrc? R L (dataOf r) Γ n2 with
+    ps ++ ((match lamSrc? R L (dataOf r) Γ n1, lamSrc? R L (dataOf r) Γ n2 with
       | some s1, some s2 => innerPairs R L (dataOf r) Ns s1 s2
-      | _, _ => []) ++ nestRefs R L (dataOf r) Γ n1 n2
+      | _, _ => []) ++ nestRefs R L (dataOf r) Γ n1 n2)
   else ps
 
 /-- The lists of pairs of terms whose equalities make the lambdas that `n1` and `n2` name equal: of what
