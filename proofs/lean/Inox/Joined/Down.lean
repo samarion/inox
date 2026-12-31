@@ -2629,7 +2629,7 @@ theorem Link.dfltWit_has {O : Oracle} {R : InputRead} {L : Link} {T : Ty} {v : V
 
 theorem Link.dfltWit_some {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {T : Ty}
     (h : L.dfltOk R T = true) : ∃ v, L.dfltWit O R T = some v := by
-  have hi : Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts 100 T = true := by
+  have hi : Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts [] 100 T = true := by
     simp only [Link.dfltOk, Bool.and_eq_true] at h; exact h.2
   obtain ⟨v, hv⟩ := Inox.Steps.InhabProg.inhabTyP_det (P := R.program) hO rfl rfl 100 T hi (.Env [] [])
   exact ⟨_, dite_eq_left ⟨h, v, hO.det hv⟩⟩

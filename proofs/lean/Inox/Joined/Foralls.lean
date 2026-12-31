@@ -3319,7 +3319,7 @@ quantifier holds, and so has no witness: any value of the type, which the progra
 def Link.dfltOk (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !keptTy T && (((L.wits R).ek T).isSome || (witKindT T).isSome && Inox.Lowered.tyEq 100 (witTy T) T ||
     (T matches .FunctionType _ _ | .PiType _ _)) &&
-    Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts 100 T
+    Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts [] 100 T
 
 /-- Whether the variable `y` of the query, which witnesses a parameter of a quantifier, has a value of
 the type of the parameter whether the quantifier holds or not: the quantifier doesn't (`adtWitOk`), or
@@ -8992,7 +8992,7 @@ variables of the query that witness them (`Link.instKey`), or any for the others
 def Link.instPs (L : Link) (R : InputRead) (ps : List Param) : Bool :=
   ps.all fun | .Param x U => match witVar (L.wits R) L.ω x U with
     | some (y, _) => Inox.Lowered.tyEq 100 (witKeyTy (baseTy U)) U && L.instKey R y U
-    | none => closedIn 100 [] U && Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts 100 U
+    | none => closedIn 100 [] U && Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts [] 100 U
 
 /-- Whether the quantifier `e` of the input, where it holds, is lowered to `e'` as its instance at the
 variables of the query that witness its parameters, which have values where it holds too (`Link.instPs`).
