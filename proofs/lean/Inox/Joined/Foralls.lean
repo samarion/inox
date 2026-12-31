@@ -8978,10 +8978,41 @@ def condsLow (S : LSig) (Γ : Id → Option (Expr × LK)) (q q' : Expr) : Bool :
   | .And gs => !(callConds q).isEmpty && condsArgs S Γ q (callConds q) gs
   | _ => false
 
+/-- Whether the variable `y` of the query, which witnesses a parameter of the type `T`, has a value of `T`
+in every solution (`instVals`): a type that mentions no variable, of `keptTy` or `Link.dfltOk`. The
+propositions that `y` witnesses a parameter in are quantifiers, and no calls of functions at type
+arguments. -/
+def Link.instKey (L : Link) (R : InputRead) (y : Id) (T : Ty) : Bool :=
+  closedIn 100 [] T && (keptTy T || L.dfltOk R T) && (Link.exs R).all fun
+    | .Forall _ _ => true
+    | e => !(witKeysC R.funs (L.wits R) L.ω e).any (·.1 == y)
+
+/-- Whether the parameters `ps` of a quantifier have values of their types whatever the solution: those of the
+variables of the query that witness them (`Link.instKey`), or any for the others. -/
+def Link.instPs (L : Link) (R : InputRead) (ps : List Param) : Bool :=
+  ps.all fun | .Param x U => match witVar (L.wits R) L.ω x U with
+    | some (y, _) => Inox.Lowered.tyEq 100 (witKeyTy (baseTy U)) U && L.instKey R y U
+    | none => closedIn 100 [] U && Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts 100 U
+
+/-- Whether the quantifier `e` of the input, where it holds, is lowered to `e'` as its instance at the
+variables of the query that witness its parameters, which have values where it holds too (`Link.instPs`).
+No instance is skipped: functions are total, or none gets stuck (`nsQ`). The instance may be guarded by the
+typings of the parameters (`typedGuardsOk`). -/
+def instHeld (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :=
+  match e with
+  | .Forall ps b => (Link.exs R).any (exprEq 1000 (.Forall ps b)) && (R.total || nsQ R ps b) && L.instPs R ps &&
+      (let Γ' := wctx (L.ctx R) (L.wits R) L.ω ps
+       let low := fun b' => lowersCheck (L.sig R) 1000 Γ' b (lamSub L b') .prim
+       low e' || match e' with
+        | .Implies (.BooleanLiteral true) b' => low b'
+        | .Implies τ b' => typedGuardsOk (typGuards R r L) Γ' ps τ && low b'
+        | _ => false)
+  | _ => false
+
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
-(`quantP`), its negated
+(`quantP`), or as their instances at the variables that witness their parameters (`instHeld`), its negated
 quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
 of as that variable (`truthVarOf`), those whose bodies are propositions by `quantProp`, and Boolean
 expressions under bindings, where the constraints of the input say nothing of the variables, by
@@ -8995,7 +9026,7 @@ def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) :
   plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => (trueLit e' || if c.top then
         holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
           L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
-          truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e'
+          truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' || instHeld R r L e e'
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
       callLow R r L c.Γ true e e' || condsLow S c.Γ e e')
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||

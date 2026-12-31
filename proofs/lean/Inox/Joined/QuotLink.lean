@@ -2599,7 +2599,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ ([] : List (Id × Value)) := by
     intro y hy
     exfalso
-    simp only [witOk, List.any_eq_true] at hy
+    simp only [witOk, hwk, List.any_nil, Bool.or_false, adtWitOk, List.any_eq_true] at hy
     obtain ⟨q, hq, e, he, hy⟩ := hy
     have := hnaw q hq e he
     split at hy

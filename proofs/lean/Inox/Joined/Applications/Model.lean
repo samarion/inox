@@ -26,6 +26,7 @@ public import Inox.Joined.LamTREval
 public import Inox.Joined.Read
 public import Inox.Joined.DiffInput
 public import Inox.Joined.Down
+public import Inox.Joined.InstSound
 public import Inox.Joined.Fails
 public import Inox.Joined.ForallData
 public import Inox.Joined.ForallRef
@@ -1881,6 +1882,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl
         (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) he h1 h2) p hp
       exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw.toFalse⟩
+    have hAW0has : ∀ p ∈ AW0, ∃ e ∈ Link.exs R, ∃ U, (p.1, U) ∈ witKeysC R.funs (L.wits R) L.ω e ∧
+        ((∃ ps b, e = .Forall ps b) → ∃ vars, O.has_type R.program (.Env [] vars) p.2 U = true) := by
+      intro p hp
+      obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
+      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl
+        (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) he h1 h2) p hp
+      exact ⟨e, he, T, hT, fun ⟨_, _, h⟩ => awit_has_nil hO hTW (by subst h; intro _ _ _ h; cases h) hw⟩
     have hAWnone : ∀ y, (L.wkeys R).lookup y = none → AW.lookup y = none := by
       intro y hy
       cases hA : AW.lookup y with
@@ -4093,6 +4101,20 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         refine ⟨0, fun f _ => ?_⟩
         simp only [fevalA, Inox.FMono.asmC_as_forall hO,
           (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).1 (hfa f)]
+      -- the quantifiers that hold are lowered to their instances at the variables that witness them
+      have hIQ : ∀ (f0 : Int) e e', instHeld R r L e e' = true →
+          ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
+            .Ok true →
+          ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
+            (linkProgram R r L0) m (Env.Env [] bs') e' = .Ok (.BoolV true) := fun f0 e e' hq hh =>
+        instHeld_sound hO hTW hCgW (hTk _ hEnv fun _ _ h => h) hEnv
+          (fun y T hyT hky => by
+            obtain ⟨y1, hy1, hye⟩ := List.any_eq_true.mp (hwk _ hyT).2
+            have hyV : y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
+              List.mem_map.mpr ⟨y1, hy1, by simpa using hye⟩
+            exact inst_vals (A := AW0) hO hTW hky hnd' hyT (hwpre _ _ (lookup_nodup hnd' hyT)) hAW0has
+              (fun T v hA hT => hAWv y T v hA hT hyV) (hl' _ hyV))
+          (keysIn_link hwkN) hNsQ (fun Γ vars a a' f hf hE' => hLow _ 0 Γ vars a a' f true hf hE') hLS hq hh
       -- the negated quantifiers are lowered to expressions that don't hold
       have hHF : ∀ e e', ((Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
             falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
@@ -4521,7 +4543,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
               (keptPairs R L (linkProgram R r L0) L.sortPairs)
               (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
-                lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e'
+                lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' ||
+                instHeld R r L e e'
             else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
             callLow R r L c.Γ true e e' || condsLow (L.sig R) c.Γ e e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
@@ -4550,12 +4573,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         · next hct =>
           obtain rfl := ht hct
           simp only [Bool.or_eq_true] at hq
-          rcases hq with (((hq | hq) | hq) | hq) | hq
+          rcases hq with ((((hq | hq) | hq) | hq) | hq) | hq
           · exact hHB f0 e e' hq hh
           · exact hLowE e e' hq ⟨_, hh⟩
           · exact ⟨0, fun m _ => hTvOf e e' true hq ⟨_, hh⟩ m⟩
           · exact hQP f0 e e' hq hh
           · exact hQ' hq
+          · exact hIQ f0 e e' hq hh
         · rcases Bool.or_eq_true_iff.mp hq with hq | hq
           · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
           · exact hQ' hq
