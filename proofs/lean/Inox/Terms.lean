@@ -905,9 +905,20 @@ def letsAssumption : Sexp → Bool
   | .expr [.atom "assume", _, _] => true
   | _ => false
 
+/-- Whether the atom `a` occurs in `e`. -/
+def hasAtomS (a : String) : Sexp → Bool
+  | .atom b => a == b
+  | .expr es => es.attach.any fun ⟨e, _⟩ => hasAtomS a e
+
+/-- Whether `e` is an assumption whose predicate reads one of the variables `xs`. -/
+def assumeReads (xs : List String) : Sexp → Bool
+  | .expr [.atom "assume", c, _] => xs.any (hasAtomS · c)
+  | _ => false
+
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. The variables of a `let` that a source expression introduces for an assumption are marked too (`markVar`,
+as. The variables of a `let` that a source expression introduces for an assumption, or that
+the predicate of an assumption right under the `let` reads, are marked too (`markVar`,
 `markBody`), since Logos replaces them by their values. -/
 def markAssumes : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
@@ -920,8 +931,10 @@ def markAssumes : Sexp → Sexp
     -- the lets of the source expressions (`src.let`) around an assumption are kept, which Logos
     -- reads by substitution: the others, of the input, are inlined by the lowering, and those of the
     -- elements of sets and the entries of maps name what the input has in their place
-    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let") &&
-      letsAssumption body
+    -- so are the lets of a function whose body is an assumption about them, as the input
+    -- has them, which then evaluates their values before the predicate of the assumption
+    let keep := !xs.isEmpty && xs.length == bs.length &&
+      (xs.all (·.startsWith "src.let") && letsAssumption body || assumeReads xs body)
     .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
         match _hm : bnd with
         | .expr [.atom x, v] =>
