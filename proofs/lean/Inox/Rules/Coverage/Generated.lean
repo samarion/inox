@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.Coverage.Templates
+public import Inox.Rules.Coverage.Chains
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -569,5 +570,32 @@ theorem coveredITX_genEquationUnder {r : TermSteps} {Rf : List Inox.Bridge.Refin
     rw [hcl, subst2_imp, subst2_imp, subst2_eq]
     exact verifyS_imp hgt hqt fun l hl hf => verifyS_imp hft het fun l' hl' hf' =>
       verifyS_eqInstS (((h l hl).resolve_left hf) l' hl' |>.resolve_left hf'))
+
+/-! ## Clauses that the clauses of the steps chain
+
+An instance clause that the source check doesn't take, such as the body of a function at a call that
+no start gives a value, or a clause under a blocker whose meaning is no step, is accepted where unit
+propagation over clauses of `clausesOfIT` makes it true under its guard (`Chained`), whatever its
+type and its tag: the premise is the same as that of the rules that introduce no symbol.
+-/
+
+/-- **An instance clause `(=> A φ)` that clauses of `clausesOfIT` chain is accepted**, of any tag
+and on terms of any type; `φ` may itself be an implication, such as `(=> (not fails) (= call body))`. -/
+theorem coveredITX_of_chained {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {X : List SmtTerm} {C : List SmtTerm} {c A φ : Term} (hc : c = Inox.Extend.mkImp A φ)
+    (hC : C ⊆ Inox.Rules.clausesOfIT r Rf typed X) (h : Chained C A φ)
+    (hA : __smtx_typeof (__eo_to_smt A) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool) :
+    Inox.Rules.coveredITX r Rf typed X c = true := by
+  subst hc
+  simp only [Inox.Rules.coveredITX, clausesIT_of_chained hC h hA hφ, Bool.or_true]
+
+/-- `coveredITX_of_chained` where the chain is over the clauses of steps of `r.fresh`, such as those
+of the rules before the instance. -/
+theorem coveredITX_of_chained_steps {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+    {X : List SmtTerm} {sts : List Step} {c A φ : Term} (hc : c = Inox.Extend.mkImp A φ)
+    (hsts : ∀ st ∈ sts, st ∈ r.fresh) (h : Chained (stepClauses sts) A φ)
+    (hA : __smtx_typeof (__eo_to_smt A) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool) :
+    Inox.Rules.coveredITX r Rf typed X c = true :=
+  coveredITX_of_chained hc (stepClauses_subset hsts) h hA hφ
 
 end Inox.Rules.Coverage
