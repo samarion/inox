@@ -844,10 +844,42 @@ def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
     let Fs := failTysOf on certificate
     if Fs.isEmpty then none else why (Ls ++ Fs)
 
+/-- The types of `ByResults.looses` where no function value need terminate: a type parameter stands for every
+type of functions (`Inox.Joined.anyLooseIn`). -/
+def allLoose : List Ty := [.TypeParameter "T"]
+
+/-- Where functions are partial and the input of the certificate has function values, the types of these whose
+codes are all the integers (`fullTys`), for the classes that go by results. -/
+def partialFulls (certificate : Logos.Sexp) : Option (List Ty) := match readInput certificate with
+  | .ok R => if R.total || (R.vars.all fun (_, T) => (fnTysInL [erase T]).1.isEmpty) &&
+      (R.ctors.all fun | .Constructor _ _ ps => (fnTysInL (param_types ps)).1.isEmpty) &&
+      R.query.all (fun e => (Inox.Joined.lamsAt 1000 e).isEmpty) then none else some (fullTys true R)
+  | .error _ => none
+
+/-- `inputSolutionWhy` with the classes that go by results where functions are partial: no function value need
+terminate (`allLoose`), and two are the same where neither has a result, or both have the same. -/
+def partialWhy (certificate : Logos.Sexp) : Option String :=
+  match partialFulls certificate with
+  | some Ts => inputSolutionWhy (_inst := ⟨true, Ts, allLoose⟩) certificate <|>
+      if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨true, [], allLoose⟩) certificate
+  | none => none
+
+/-- Whether to try the classes that go by results first (`partialWhy`): where the program doesn't compare functions and
+a lambda of the constraints applies a function value, which needn't have a value. The answer changes only the time. -/
+def partialFirst (certificate : Logos.Sexp) : Bool := match readInput certificate with
+  | .ok R => !R.total && !R.extEq && (R.query.flatMap (Inox.Joined.lamsAt 1000)).any fun (_, b) => appliesFn 100 b
+  | .error _ => false
+where
+  appliesFn : Nat → Expr → Bool
+    | 0, _ => false
+    | n + 1, e => (e matches .Application _ _) || ((Inox.Halts.subs e).getD []).any (appliesFn n)
+
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`), from the certificates of `certificatesOf`. -/
+so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`), from the certificates of `certificatesOf`.
+The classes of function values go by results (`partialWhy`) or not. -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  (certificatesOf certificate).findSome? (solutionWhyWith false)
+  (certificatesOf certificate).findSome? fun c =>
+    if partialFirst c then partialWhy c <|> solutionWhyWith false c else solutionWhyWith false c <|> partialWhy c
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/

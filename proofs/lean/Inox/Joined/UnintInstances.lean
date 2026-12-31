@@ -238,7 +238,7 @@ theorem keptFns_ok [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [Keep
   · rcases hc with hc | hc
     · have he : T = .FunctionType Ts U := (toldTy_erase (P := R.program) hc).symm.trans hE
       exact he ▸ (((hR.told T hc) [] _).1 ht).2 on
-    · refine hR.loose _ _ hc hp ?_ (hE ▸ (funPlain_of_has_type hO hTW hT ht).2)
+    · refine hR.loose _ _ (selfFn_res hc) hp ?_ (hE ▸ (funPlain_of_has_type hO hTW hT ht).2)
       rw [← hE, erase_erase]
   · have hl' : lookup_interpretation R.interps g (erase_all (O.resolve_all [] [])) =
         .Ok (.Interpretation g [] ps pts r b) := by

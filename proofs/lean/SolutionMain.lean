@@ -309,7 +309,8 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificates := (certificatesOf certificate).map fun certificate =>
           (certificate, Thunk.mk fun _ => acceptTable certificate)
-        match certificates.findSome? fun (certificate, acc) => solutionWhyWithW byResults certificate acc with
+        match certificates.findSome? fun (certificate, acc) =>
+          if byResults then solutionWhyWithW true certificate acc else certifyOneW certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
