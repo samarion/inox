@@ -62,7 +62,8 @@ namespace Inox.Rules.Coverage
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 
 /-- The literals that unit propagation derives from the clauses `C` and the literals `S`: those of
-`UDerives`, and the operand of a false equality with a Boolean constant (`ugive`). -/
+`UDerives`, the operand of a false equality with a Boolean constant, and the first operand of a true
+disjunction with `false` (`ugive`). -/
 inductive Chain (C : List SmtTerm) (S : List Lit) : Lit → Prop
   | base {l : Lit} : l ∈ S → Chain C S l
   | clause {c : SmtTerm} : c ∈ C → Chain C S (c, true)
@@ -79,6 +80,7 @@ inductive Chain (C : List SmtTerm) (S : List Lit) : Lit → Prop
       Chain C S (x, true)
   | orT_R {x y : SmtTerm} : Chain C S (.or x y, true) → Chain C S (x, false) →
       Chain C S (y, true)
+  | orT_false {x : SmtTerm} : Chain C S (.or x (.Boolean false), true) → Chain C S (x, true)
   | impT {k ψ : SmtTerm} : Chain C S (.imp k ψ, true) → Chain C S (k, true) →
       Chain C S (ψ, true)
   | eqT_L {p ψ : SmtTerm} {w : Bool} : Chain C S (.eq p ψ, true) → Chain C S (p, w) →
@@ -147,6 +149,7 @@ theorem Chain.mono {C C' : List SmtTerm} {S S' : List Lit} (hC : C ⊆ C') (hS :
   | orF_R _ ih => exact .orF_R ih
   | orT_L _ _ ih ihy => exact .orT_L ih ihy
   | orT_R _ _ ih ihx => exact .orT_R ih ihx
+  | orT_false _ ih => exact .orT_false ih
   | impT _ _ ih ihk => exact .impT ih ihk
   | eqT_L _ _ ih ihp => exact .eqT_L ih ihp
   | eqT_R _ _ ih ihψ => exact .eqT_R ih ihψ
@@ -189,6 +192,9 @@ theorem Chain.mem {C : List SmtTerm} {S R : List Lit} (hcl : UClosed C R) (hsub 
   | orF_R _ ih => exact step _ _ _ ih (by simp [ugive, mem_ugive_self])
   | orT_L _ _ ih ihy => exact step _ _ _ ih (by simp [ugive, known_of_mem ihy, mem_ugive_self])
   | orT_R _ _ ih ihx => exact step _ _ _ ih (by simp [ugive, known_of_mem ihx, mem_ugive_self])
+  | orT_false _ ih =>
+    have hk : known R (.Boolean false) false = true := by unfold known; simp
+    exact step _ _ _ ih (by simp [ugive, hk, mem_ugive_self])
   | impT _ _ ih ihk => exact step _ _ _ ih (by simp [ugive, known_of_mem ihk, mem_ugive_self])
   | @eqT_L p ψ w _ _ ih ihp =>
     cases w <;> exact step _ _ _ ih (by simp [ugive, known_of_mem ihp, mem_ugive_self])
