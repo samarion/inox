@@ -9,7 +9,8 @@ comes before its block and because its blockers reach them, and this still holds
 chose later (`semTargetsP_meant`, for blocks of any steps). The other targets mean their blockers, which are of
 the steps before them where the steps have an order. So `EnablesMeant` of steps that are apart in turn follows
 from their shape (`enablesMeant_of_ordered`): that each target has blockers (`Read.blockers`) and that the
-constants of the blockers come before them.
+constants of the blockers come before them. For steps in any order, the check of the intended model asks only that each
+block is fresh (`blocksMeant_of_fresh`, `intendedCheck_of_fresh`).
 -/
 
 namespace Inox.Rules.Coverage.SemMeant
@@ -182,6 +183,63 @@ theorem semTargetsP_meant {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × S
         split at hds
         · exact List.mem_append_left _ hds
         · exact hds
+
+/-- The check of the `Enables` steps of a block of `r`, whatever the order of its steps: those whose targets mean their
+calls do so (`semTargetsP_meant`), and the others only need blockers. -/
+theorem enablesOkB_of_blocks {r : TermSteps} (hd : r.fresh.Pairwise TargetsApart)
+    (hne : ∀ c bs, Step.enables c bs ∈ r.fresh → bs ≠ []) {pre : List (List Step)} {b : List Step} {post : List (List Step)}
+    (he : blocksOf r.fresh = pre ++ b :: post) {st : Step} (hst : st ∈ b) :
+    enablesOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (stepsAt pre.flatten b)
+      (modelBase r ++ pre.flatten.flatMap Step.clauses) st = true := by
+  cases st with
+  | enables c bs =>
+    have hf : (blocksOf r.fresh).flatten = r.fresh := flatten_blocksOf _
+    have hm : Step.enables c bs ∈ r.fresh := by
+      rw [← hf, he, List.flatten_append, List.flatten_cons]
+      exact List.mem_append_right _ (List.mem_append_left _ hst)
+    simp only [enablesOkB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    refine ⟨hne c bs hm, ?_⟩
+    cases hc : isCyc (semTargets r) c with
+    | false => exact .inl rfl
+    | true =>
+      refine .inr ?_
+      have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r) (cyc := []) (done := [])
+        (assums := modelBase r) (by rw [List.nil_append, hf]; exact hd) (fun _ h => nomatch h) he hst hc
+      rw [List.nil_append] at this
+      unfold semTargets
+      exact this
+  | _ => rfl
+
+/-- **`BlocksMeant` from the freshness of the blocks**, for steps in any order: where targets are distinct and have
+blockers, the check asks of each block only that it is fresh after those before it, and of a target on its own that doesn't mean
+its calls that its blockers are about what comes before. What the targets that mean their calls need holds by the
+choice of these targets. -/
+theorem blocksMeant_of_fresh {r : TermSteps} (hd : r.fresh.Pairwise TargetsApart)
+    (hne : ∀ c bs, Step.enables c bs ∈ r.fresh → bs ≠ [])
+    (h : ∀ pre b post, blocksOf r.fresh = pre ++ b :: post →
+      let names := addClauseNames (addClauseNames {} (modelBase r)) (pre.flatten.flatMap Step.clauses)
+      (∃ st, b = [st] ∧ freshB st names = true ∧
+        blockersBefore (semTargets r) (modelBase r ++ pre.flatten.flatMap Step.clauses) st = true) ∨
+      ((∀ st, b ≠ [st]) ∧ blockFreshB (isCyc (semTargets r)) b names = true)) : BlocksMeant r := by
+  intro pre b post he
+  rcases h pre b post he with ⟨st, rfl, h1, h2⟩ | ⟨hb, h1⟩
+  · exact .inl ⟨st, rfl, h1, enablesOkB_of_blocks hd hne he (List.mem_singleton_self _), h2⟩
+  · refine .inr ⟨h1, fun st hst => ?_⟩
+    have := enablesOkB_of_blocks hd hne he hst
+    unfold stepsAt at this
+    split at this
+    · exact absurd rfl (hb _)
+    · exact this
+
+/-- `intendedCheck_of_blocks`, where only the freshness of the blocks is left. -/
+theorem intendedCheck_of_fresh {r : TermSteps} (hn : r.fresh.Pairwise fun a b => symName a ≠ symName b)
+    (hd : r.fresh.Pairwise TargetsApart) (hne : ∀ c bs, Step.enables c bs ∈ r.fresh → bs ≠ [])
+    (h : ∀ pre b post, blocksOf r.fresh = pre ++ b :: post →
+      let names := addClauseNames (addClauseNames {} (modelBase r)) (pre.flatten.flatMap Step.clauses)
+      (∃ st, b = [st] ∧ freshB st names = true ∧
+        blockersBefore (semTargets r) (modelBase r ++ pre.flatten.flatMap Step.clauses) st = true) ∨
+      ((∀ st, b ≠ [st]) ∧ blockFreshB (isCyc (semTargets r)) b names = true)) : intendedCheck r = true :=
+  intendedCheck_of_blocks hn (blocksMeant_of_fresh hd hne h)
 
 /-- **`EnablesMeant` of steps in order, from their shape**: steps that are apart in turn, of
 which each `Enables` step introduces its target and has blockers, and each constant of its blockers is mentioned by the base clauses or is the constant of one of the
