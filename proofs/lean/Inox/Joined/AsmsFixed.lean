@@ -6,6 +6,7 @@ public import Inox.Joined.TypedClosures
 public import Inox.Joined.LamTREval.Base
 public import Inox.Joined.TcESubst
 public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.BoolRes
 import all Inox.Semantics
 
 @[expose] public section
@@ -294,6 +295,16 @@ def asmsFixed : Program → Bool
     | .FunDef _ _ _ _ _ b => allAsmE (fun p =>
         let F := fixedP cs ss fs p
         (fvE p).all fun z => F.contains z) b
+
+/-- The invariants of the sorts of the program give Booleans (`invsBool`), so that building a data
+value asks for no assumption. -/
+def invsFixed : Program → Bool
+  | .Program fs _ ss _ _ _ => invsBool fs ss
+
+/-- `asmsFixed`, and the invariants of the program give Booleans (`invsFixed`): where this holds,
+the steps of the simplifier keep what evaluation does, as no assumption that evaluation asks for
+reads function values. -/
+def asmsInvsFixed (P : Program) : Bool := asmsFixed P && invsFixed P
 
 /-! ## Their types -/
 

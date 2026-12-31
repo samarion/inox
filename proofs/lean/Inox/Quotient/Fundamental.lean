@@ -346,7 +346,7 @@ theorem fconstruct_ok {env : Env} {c : Id} {tps : List Ty} {xs : List Value} {v 
     dsimp only
     split at h <;> try cases h
     · rfl
-    · split at h <;> try cases h
+    · split at h <;> cases h
       next ha => simp only [hA.2 _ _ _ ha]
 
 include hO hD hC hA ih in
@@ -405,7 +405,8 @@ theorem construct_ok (hT : Truths D O P Rep Te A G') {tys tys' : List TypeBindin
       | false => cases h
       | true => cases h; exact ⟨rfl, fin _ hw (.inl rfl)⟩
     · obtain ⟨e, _, _, _, _, _, rfl, rfl, hj, hte, hev⟩ := r_prop_inv r
-      split at h <;> try cases h
+      dsimp only at h
+      split at h <;> cases h
       next ha => exact ⟨rfl, fin _ hw (.inr ⟨_, _, rfl, hT.as hj (.inr rfl) hte hev ha⟩)⟩
 
 /-- The value that a constructor builds. -/
@@ -421,7 +422,10 @@ theorem fconstruct_eq {G : Graph} {tys : List TypeBinding} {vars : List Binding}
   split at h <;> try cases h
   · rfl
   · split at h <;> try cases h
-    split at h <;> cases h <;> rfl
+    split at h
+    · cases h; rfl
+    · split at h <;> cases h; rfl
+    · cases h
 
 include hO hD hC hA in
 /-- An instance of a template that satisfies a law has related values in two evaluations where the

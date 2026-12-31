@@ -870,10 +870,14 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
                           rw [hB'] at hvv
                           have hb := tr_eq hvv rfl
                           subst hb
+                          obtain ⟨bb, rfl⟩ : ∃ bb, holds = .BoolV bb := by
+                            cases hvv with
+                            | base h => cases holds <;> simp [baseV] at h; exact ⟨_, rfl⟩
+                            | perm _ _ ha _ _ => cases holds <;> simp [valTy, baseV] at ha ⊢
+                            | permK _ _ ha _ _ => cases holds <;> simp [valTy, baseV] at ha ⊢
                           dsimp only at hst
-                          split at hst
-                          · cases hst
-                          · cases hst
+                          cases bb
+                          · simp at hw
                           · split at hw <;> first | (cases hw; done) | simp_all
                         all_goals cases hw
                       · cases hni

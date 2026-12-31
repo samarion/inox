@@ -913,7 +913,7 @@ theorem ev_call_tcv {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findI
   simp only [Bool.and_eq_true, beq_iff_eq] at hqp
   obtain ⟨hq1, hq2⟩ := hqp
   have hq2 := ebeqs_sound hq2
-  obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨-, -, hd, hlt⟩, hok⟩ := hGT.fn hmem hq1
+  obtain ⟨nm, tparams, ids, pts, rt, body, hl, hlen, ⟨-, -, hd, hlt⟩, hok⟩ := hGT.fn hmem hq1
   have hL := EvalLams.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
   have hQb := hQ.fn _ _ _ _ _ _ _ hl
   rw [hqe] at hok hlen hL
@@ -934,11 +934,12 @@ theorem ev_call_tcv {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findI
     have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
       fun x _ _ => by simp [ibVarTy, lookup_var]
     simp only [append_env_nil, List.append_nil] at hE hB
-    have hLr := hL.root (.inr (tysOk_bind hlt (by rw [hq2]; exact htd) hd))
-    have hagr := tyAgree_zip_erase (by rw [hq2]; exact hag tparams)
-    obtain ⟨N, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ [] _ hok hLr rooted_self hE hB
-      hagr hQb hne
-    have := hT (n - 1) GT hGT _ _ _ (erase U) _ _ [] _ hok hLr rooted_self hE hB hagr r he1
+    obtain ⟨N, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ [] _ hok
+      (hL.root (.inr (tysOk_bind hlt (by rw [hq2]; exact htd) hd))) rooted_self hE hB
+      (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) hQb hne
+    have := hT (n - 1) GT hGT _ _ _ (erase U) _ _ [] _ hok
+      (hL.root (.inr (tysOk_bind hlt (by rw [hq2]; exact htd) hd))) rooted_self hE hB
+      (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) r he1
       ⟨N, fun m hm => (hN m hm).trans he1⟩
     rwa [erase_erase] at this
   | Stuck => rw [call] at h; simp [h0, hl, hbs] at h

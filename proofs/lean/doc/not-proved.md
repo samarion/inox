@@ -139,7 +139,8 @@ asked is not proved.
   are admitted, and that only values of the types of the quantified variables aren't ruled out by their typings.
   Nothing checks these conditions: `inox-solution` names the functions that they are about.
 - **Simplifications next to assumptions about function values.** The steps of Inox's simplifier are followed only in
-  inputs whose functions assume nothing about function values (`asmsFixed`).
+  inputs whose functions assume nothing about function values and whose invariants give Booleans
+  (`asmsInvsFixed`).
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those

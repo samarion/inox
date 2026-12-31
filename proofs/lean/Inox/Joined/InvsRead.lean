@@ -158,7 +158,7 @@ theorem construct_read (hO : O.Sound) (h : heldOk fs cs ss = true) (hi : readInv
     have e : v = .ADTV c (tag O tys tps) xs ∧ (r = .BoolV true ∨ ∃ t e, r = .PropV t e) := by
       split at hv
       · cases hv; exact ⟨rfl, .inl rfl⟩
-      · split at hv <;> try cases hv
+      · split at hv <;> cases hv
         exact ⟨rfl, .inr ⟨_, _, rfl⟩⟩
       · cases hv
     refine ⟨e.1, fun _ _ _ _ _ _ _ h1 h2 => ?_⟩
