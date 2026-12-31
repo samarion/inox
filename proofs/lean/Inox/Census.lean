@@ -340,8 +340,10 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
           | _ => false)
       | none => match W.lookup y with
         | some T' => witTyOk D R L y T' T
-        | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
+        | none => if L.swPart y then L.swVarOk D W Γt y T else
+          if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
+          | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)
           | _ => (T matches .BooleanType))
 
 /-- How many variables of the query aren't typed as those that they are linked with. -/
