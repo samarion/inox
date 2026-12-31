@@ -111,7 +111,7 @@ request, and when the version of Logos or the statement of the theorem changes, 
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
    is a proposition; and functions may assume well-founded propositions about function values (done, `assumptions-about-function-values`).
-   Next: a check that these are well-founded, for programs in which no recursion reaches them (`founded-assumptions.md`).
+   Next: a check that no recursion reaches them, which gives the premise on them (`founded-assumptions.md`).
 7. Under total functions, an uninterpreted function whose refined result applies a function parameter is refused next to bags. The guard of its results then
    calls a closure that may call the function again, so the proof needs an argument why that ends (`notes/function-parameter-guards.md` on `unint-result-calls`).
 8. Take up the certificates that are still refused, and the clean-up.

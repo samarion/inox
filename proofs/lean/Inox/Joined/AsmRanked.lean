@@ -12,7 +12,7 @@ import all Inox.Semantics
 /-!
 # Programs in which no recursion reaches an assumption
 
-What the functions of a program assume about function values is well-founded where the functions have ranks
+What the functions of a program assume about function values doesn't depend on itself where the functions have ranks
 (`rankedBy`): a function calls none of a higher rank, and in the propositions that it assumes, and in its
 lambdas, only ones of lower ranks. Recursion elsewhere is of the same rank and is free: it consumes the fuel
 of the evaluation, while the decision of an assumption, and the application of a lambda, starts with any fuel.
@@ -21,9 +21,9 @@ its conditions, and the plan of the proof.
 
 The values that an assumed proposition quantifies over hold no functions (`foTy`), as a function value may
 call any function of the program. The functions whose evaluation comes to no assumption (`Safe`), and whose
-arguments and results hold no functions, may be called anywhere (`silentFn`). A sort whose values hold functions
-comes, by the ranks of the sorts, after those that its functions take (`posField`), so that no function
-value can be applied to itself through data.
+arguments and results hold no functions, may be called anywhere (`silentFn`). The values of
+a sort have a fixed number of levels of functions (`lvlTy`), so that no function value can be applied to itself
+through data. A sort may still hold values of itself, next to functions, as a list of functions does.
 -/
 
 namespace Inox.Joined
@@ -73,53 +73,42 @@ def rankedE (S : Safe) (is : List Interpretation) (r : Id → Nat) (k : Nat) (e 
       | _ => false) (fun _ => false) e
 
 mutual
-/-- The type `T` in a field of a sort of the rank `k`: the functions in it take values of sorts of lower ranks, and
-the type arguments of a sort are of lower ranks. -/
-def posField (sr : Id → Nat) (k : Nat) : Ty → Bool
-  | .TupleType Ts => posFields sr k Ts
-  | .SetType T | .BagType T => posField sr k T
-  | .MapType K V => posField sr k K && posField sr k V
-  | .FunctionType Ts U => belowTys sr k Ts && posField sr k U
-  | .ADTType s Ts => decide (sr s ≤ k) && (belowTys sr k Ts || (Ts.all fun | .TypeParameter _ => true | _ => false))
-  | .RefinementType _ _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => false
-  | _ => true
+/-- How deep functions are nested in the values of the type `T`, where the values of the sort `s` have `C s` levels of
+them besides those in its type arguments. A function is a level above its parameters and its result. -/
+def lvlTy (C : Id → Nat) : Ty → Nat
+  | .TupleType Ts => lvlTys C Ts
+  | .SetType T | .BagType T | .RefinementType _ T _ => lvlTy C T
+  | .MapType K V => max (lvlTy C K) (lvlTy C V)
+  | .FunctionType Ts U => max (lvlTys C Ts) (lvlTy C U) + 1
+  | .ADTType s Ts => C s + lvlTys C Ts
+  | .PiType ps U => max (lvlPs C ps) (lvlTy C U) + 1
+  | .SigmaType ps U => max (lvlPs C ps) (lvlTy C U)
+  | _ => 0
 
-/-- `posField` of each type. -/
-def posFields (sr : Id → Nat) (k : Nat) : List Ty → Bool
-  | [] => true
-  | T :: Ts => posField sr k T && posFields sr k Ts
+/-- The highest `lvlTy` of the types. -/
+def lvlTys (C : Id → Nat) : List Ty → Nat
+  | [] => 0
+  | T :: Ts => max (lvlTy C T) (lvlTys C Ts)
 
-/-- The sorts in `T` are of ranks below `k`, and `T` has no type parameters. -/
-def belowTy (sr : Id → Nat) (k : Nat) : Ty → Bool
-  | .TypeParameter _ => false
-  | .TupleType Ts => belowTys sr k Ts
-  | .SetType T | .BagType T => belowTy sr k T
-  | .MapType K V => belowTy sr k K && belowTy sr k V
-  | .FunctionType Ts U => belowTys sr k Ts && belowTy sr k U
-  | .ADTType s Ts => decide (sr s < k) && belowTys sr k Ts
-  | .RefinementType _ _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => false
-  | _ => true
-
-/-- `belowTy` of each type. -/
-def belowTys (sr : Id → Nat) (k : Nat) : List Ty → Bool
-  | [] => true
-  | T :: Ts => belowTy sr k T && belowTys sr k Ts
+/-- The highest `lvlTy` of the types of the parameters. -/
+def lvlPs (C : Id → Nat) : List Param → Nat
+  | [] => 0
+  | .Param _ T :: ps => max (lvlTy C T) (lvlPs C ps)
 end
 
-/-- The fields of the constructor `c` hold no functions, or are in order of the ranks of the sorts. -/
-def plainFields (sr : Id → Nat) : Constructor → Bool
-  | .Constructor _ s fields => (param_types fields).all plainTy &&
-      ((foSorts cs ss).contains s || (param_types fields).all (posField sr (sr s)))
+/-- The fields of the constructor have no refinements, and no more levels of functions than the values of its sort. -/
+def plainFields (C : Id → Nat) : Constructor → Bool
+  | .Constructor _ s fields => (param_types fields).all fun T => plainTy T && decide (lvlTy C T ≤ C s)
 end
 
-/-- The functions and the interpretations of the program are of the ranks `r`, and its sorts of the ranks `sr`,
+/-- The functions and the interpretations of the program are of the ranks `r`, and its sorts of the levels `sr` (`lvlTy`),
 where evaluation comes to no assumption in the functions of `S`, the invariants of the sorts among them. -/
 def rankedBy (S : Safe) (r sr : Id → Nat) : Program → Bool
   | .Program fs cs ss is eqs ft =>
     safeOk S (.Program fs cs ss is eqs ft) &&
       fs.all (fun | .FunDef g _ _ _ _ b => silentFn cs ss fs S g || rankedE cs ss fs S is r (r g) b) &&
       is.all (fun | .Interpretation g tps _ _ _ b => silentIt cs ss S is g tps.length || rankedE cs ss fs S is r (r g) b) &&
-      cs.all fun c => (match c with | .Constructor c _ _ => S.ct c) && plainFields cs ss sr c
+      cs.all fun c => (match c with | .Constructor c _ _ => S.ct c) && plainFields sr c
 
 /-- The ranks where those of the names that `ok` doesn't take are one higher, `n` times, and until all are taken. -/
 def raiseRanks (names : List Id) (ok : (Id → Nat) → Id → Bool) : Nat → List (Id × Nat) → List (Id × Nat)
@@ -142,10 +131,11 @@ def ranksOf (S : Safe) : Program → List (Id × Nat) × List (Id × Nat)
               g' != g || silentIt cs ss S is g tps.length || rankedE cs ss fs S is r (r g) b))
         (names.length * names.length + 1) (names.map (·, 0)),
       raiseRanks sorts (fun sr s =>
-          cs.all (fun | .Constructor c s' ps => s' != s || plainFields cs ss sr (.Constructor c s' ps)))
+          cs.all (fun | .Constructor c s' ps => s' != s || plainFields sr (.Constructor c s' ps)))
         (sorts.length * sorts.length + 1) (sorts.map (·, 0)))
 
-/-- **No recursion of the program reaches an assumption**: its functions, interpretations and sorts have ranks. -/
+/-- **No recursion of the program reaches an assumption**: its functions and interpretations have ranks, and its sorts
+levels. -/
 def ranked (P : Program) : Bool :=
   let S := safeFns P
   let (r, sr) := ranksOf S P
