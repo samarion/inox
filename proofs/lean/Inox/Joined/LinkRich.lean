@@ -62,10 +62,10 @@ theorem link_elKinds (L : Link) (R : InputRead) : ElCtors (L.sig R).eqSorts (L.s
   rw [elKs_eq_all]
   exact kinds_all hk hs (keptList_spec (chk := elK) hs).2
 
-/-- Without quotients, the sorts of `clSorts` are kept only where no sort of the input has an
+/-- Without quotients, the sorts of `clSorts` are kept only where the sort of the instance has no
 equality of its own. -/
 theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hq : L.quots = none) (hs : (L.sig R).clSorts s = true) :
-    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true := by
+    L.ownEqNone R s = true := by
   have e2 : (L.sig R).clSorts = fun s => (L.eqList R).contains s || (L.clList R).contains s := rfl
   rw [e2] at hs
   rcases Bool.or_eq_true_iff.mp hs with hs | hs
@@ -76,13 +76,13 @@ theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hq : L.quots = none) (hs
 /-- Without quotients, the constructors of the datatypes of `clSorts` are of sorts without equalities
 of their own. -/
 theorem link_noOwnEq (L : Link) (R : InputRead) (hq : L.quots = none) :
-    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks _ hs => by
+    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks hk hs => by
   have h := link_clSrc hq hs
-  simp only [sort_equality, InputRead.program]
+  obtain ⟨fs, hc, -⟩ := link_kinds_inv hk
+  unfold Link.ownEqNone at h
+  simp only [sort_equality, InputRead.program, hc]
   split
-  · split
-    · next h2 => simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem h2)
-    · rfl
+  · next h2 => rw [h2] at h; simpa using h
   · rfl
 
 mutual

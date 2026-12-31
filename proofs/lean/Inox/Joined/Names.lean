@@ -2805,15 +2805,22 @@ def Link.propSort (L : Link) (R : InputRead) (i : Id) : Bool :=
     | some f => R.props.contains f
     | none => false
 
+/-- The sort of the instance `i` has no equality of its own. -/
+def Link.ownEqNone (L : Link) (R : InputRead) (i : Id) : Bool :=
+  match lookup_sort R.sorts (L.srt i) with
+  | .Ok (.Sort _ _ _ eq) => eq.isNone
+  | _ => true
+
 /-- The largest set of datatypes of the input whose fields are of the kinds that `chk` says for
 that set, found by removing the others as many times as there are sorts, and none unless the result
-is such a set and no sort has an equality of its own, or the link lowers quotients. -/
+is such a set. Unless the link lowers quotients, the datatypes are of sorts without an equality of
+their own (`Link.ownEqNone`), and so, where `chk` keeps the datatypes of the fields in the set, are
+those that their values hold, at any depth. -/
 def Link.keptList (L : Link) (R : InputRead) (chk : (Id → Bool) → LK → Bool) : List Id :=
   let step := fun (l : List Id) => l.filter fun s => L.fieldsAll R (chk (l.contains ·)) (· == s)
-  let l := Nat.iterate step (L.instIds R).length ((L.instIds R).filter fun s => !L.propSort R s)
-  if (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) &&
-    L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
-  then l else []
+  let l := Nat.iterate step (L.instIds R).length ((L.instIds R).filter fun s =>
+    !L.propSort R s && (L.quots.isSome || L.ownEqNone R s))
+  if L.fieldsAll R (chk (l.contains ·)) (l.contains ·) then l else []
 
 /-- The datatypes of the input whose values the lowering keeps the equality of: those whose fields
 are integers, primitive values, Booleans or values of these datatypes. -/
@@ -2831,14 +2838,23 @@ def Link.clList (L : Link) (R : InputRead) : List Id :=
 
 theorem keptList_spec {L : Link} {R : InputRead} {chk : (Id → Bool) → LK → Bool} {s : Id}
     (h : (L.keptList R chk).contains s = true) :
-    (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) = true ∧
+    (L.quots.isSome || L.ownEqNone R s) = true ∧
       L.fieldsAll R (chk ((L.keptList R chk).contains ·)) ((L.keptList R chk).contains ·) = true := by
   unfold Link.keptList at h ⊢
   dsimp only at h ⊢
   split at h
   · next hok =>
     rw [ite_eq_left hok]
-    simpa only [Bool.and_eq_true] using hok
+    refine ⟨?_, hok⟩
+    have hm := List.contains_iff_mem.1 h
+    generalize (L.instIds R).length = n at hm
+    induction n with
+    | zero =>
+      simp only [Nat.iterate, List.mem_filter, Bool.and_eq_true] at hm
+      exact hm.2.2
+    | succ n ih =>
+      rw [Function.iterate_succ_apply'] at hm
+      exact ih (List.mem_filter.1 hm).1
   · cases h
 
 /-- The sorts of the input whose values, at the type arguments of the instance that is matched,
@@ -3463,6 +3479,11 @@ def Link.cgFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
 def Link.kfdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
   L.kf.any fun (s', tps') => s' == s && Inox.Lowered.tysEqB tps' tps
 
+/-- The datatypes that the kinds along the types of `kf` may have inside: those of `clSorts`, whose values are of
+one class where they are lowered to equal values, and those of `kf`. -/
+def Link.kfP (L : Link) (R : InputRead) (i : Id) : Bool :=
+  L.clS R i || L.kf.any fun (s, tps) => L.nmE s tps == i
+
 /-- The values of the datatype `s` at the type arguments `tps` have the kinds of the types of their
 fields, with the codes of the function values of the types that `Link.cg` gives a graph, where those
 of the datatypes of `kf` do: it is one of `rich` where `μ` matches it, all its constructors have the kinds of
@@ -3471,7 +3492,7 @@ are type-checked closures (`InputRead.clTy`). -/
 def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
   match lookup_sort R.sorts s with
   | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
-    L.srt (L.nmE s tps) == s && L.clS R (L.nmE s tps) &&
+    L.srt (L.nmE s tps) == s &&
     Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
     R.clTy (.ADTType s tps) &&
     (!richIn L.μ s tps || L.rich (L.nmE s tps)) &&
@@ -3481,7 +3502,7 @@ def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
               (erase (esubst (fun x => (tparams.zip tps).lookup x) T))) &&
         match L.ctorKinds R c (erase_all tps),
             kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) with
-        | some (i, ks), some ks' => i == L.nmE s tps && LK.eqBs ks ks'
+        | some (i, ks), some ks' => i == L.nmE s tps && LK.eqBs ks ks' && keysFos (L.eqS R) (L.kfP R) ks
         | _, _ => false
   | _ => false
 
@@ -3492,10 +3513,29 @@ def Link.kfOk (L : Link) (R : InputRead) : Bool :=
 /-- The kind of the values of the type `T`, with function values inside, along the type. -/
 def Link.fnK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if L.kfOk R then (kA L.τ L.kfdom L.nmE (L.cgFn R) T).filter
-    (keysFo (L.eqS R) (L.clS R)) else none
+    (keysFo (L.eqS R) (L.kfP R)) else none
+
+mutual
+/-- A type whose values are the same where they are lowered to one value, if those of its data types
+are: scalars, data types, and tuples of such types. -/
+def toldParts : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .ADTType _ _ => true
+  | .TupleType Ts => toldPartsL Ts
+  | _ => false
+/-- `toldParts` of each type. -/
+def toldPartsL : List Ty → Bool
+  | [] => true
+  | T :: Ts => toldParts T && toldPartsL Ts
+end
+
+/-- The values of the erased type `T` are the same where they are lowered to one value (`ToldTy`): it is built of
+scalars by tuples and data types, also of sorts with an equality of their own. -/
+def toldB (P : Program) (T : Ty) : Bool :=
+  toldParts T && covB (pCs P) (pSs P) (fun _ _ Fs => toldPartsL (erase_all Fs)) T
 
 /-- The kind of the results of function values of the type `T` that are lowered along the type: sets,
-maps and datatypes with function values inside, at any depth. -/
+maps and datatypes with function values inside, at any depth, and other datatypes of `kf`. -/
 def Link.lowK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if collFn L.μ R.fo T then L.fnK R T else none
 
@@ -3678,11 +3718,18 @@ theorem instAt_ok {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
 def Link.argP (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo T
 
+/-- The datatype `s` at the type arguments `Us` is one of `kd`, whose values are lowered along the types of their
+fields, and its values are the same where they are lowered to one value (`toldB`). Its sort may have an equality
+of its own, which has the types of the fields. -/
+def Link.toldArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Bool :=
+  L.kdom s Us && L.kdOk R && toldB R.program (erase (.ADTType s Us)) &&
+    L.kd.all fun q => eqCovB R.program (erase (.ADTType q.1 q.2))
+
 mutual
 /-- A type of values that an argument of a function value may be, with function values inside, whose
 kind (`argK`) carries the typing of its values: a type of `argL`, a type of function values that
 `Link.cg` gives a graph, a sort of `cloSorts` at the type arguments of its instance, a datatype of `kf`
-at its type arguments, and tuples of such types, sets of them, and maps of primitive keys to them, where the kinds of their elements give
+at its type arguments, one of `Link.toldArg`, and tuples of such types, sets of them, and maps of primitive keys to them, where the kinds of their elements give
 their classes (`classOk`). -/
 def Link.argN (L : Link) (R : InputRead) : Ty → Bool
   | .FunctionType As B => (fnTyGraph (L.cg R) (.FunctionType As B)).isSome
@@ -3696,7 +3743,7 @@ def Link.argN (L : Link) (R : InputRead) : Ty → Bool
         L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B)
   | .ADTType s Us => L.argP R (.ADTType s Us) ||
       (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us))
+        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) || L.toldArg R s Us
   | T => L.argP R T
 /-- `argN` of each type. -/
 def Link.argNs (L : Link) (R : InputRead) : List Ty → Bool
@@ -3729,7 +3776,8 @@ def Link.argR (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argG (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
     (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
     (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-      L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us))) T
+      L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
+        L.toldArg R s Us) T
 
 mutual
 theorem argR_eq (L : Link) (R : InputRead) : ∀ T : Ty, L.argR R T = L.argN R T
@@ -3741,15 +3789,17 @@ theorem argR_eq (L : Link) (R : InputRead) : ∀ T : Ty, L.argR R T = L.argN R T
     have h := argR_eq L R E; unfold Link.argR at h ⊢; simp only [argG, Link.argN, h]
   | .MapType A B => by
     have h := argR_eq L R B; unfold Link.argR at h ⊢; simp only [argG, Link.argN, h]
-  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .FunctionType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
   | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
   | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by
     unfold Link.argR; simp only [argG, Link.argN]
+  | .ADTType _ _ => by unfold Link.argR; simp only [argG, Link.argN, Bool.or_assoc]
 theorem argRs_eq (L : Link) (R : InputRead) : ∀ Ts : List Ty,
     argGs (L.argP R) (fun T => (fnTyGraph (L.cg R) T).isSome) (fun T => (ekOf L.τ (L.ds R) T).isNone)
       (fun T => L.classOk R (argK L.τ (L.ds R) (L.cg R) T) (erase T))
       (fun s Us => (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
-        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us))) Ts = L.argNs R Ts
+        L.classOk R (.data (L.nm s (erase_all Us))) (erase (.ADTType s Us)) ||
+          L.toldArg R s Us) Ts = L.argNs R Ts
   | [] => by simp only [argGs, Link.argNs]
   | T :: Ts => by
     have h := argR_eq L R T; unfold Link.argR at h
