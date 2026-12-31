@@ -974,8 +974,7 @@ def refPairs (R : InputRead) (r : TermSteps) (L : Link) (n1 n2 : LamRef) :
 theorem refPairs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     refPairs { R with interps := is } r L = refPairs R r L := by
   funext n1 n2
-  simp only [refPairs, srcOk2, srcOkB_interps, withRefs_interps, lamPairs_interps]
-  rfl
+  simp only [refPairs, srcOk2_interps, lamPairs_interps]
 
 end
 
