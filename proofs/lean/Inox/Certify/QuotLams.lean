@@ -36,6 +36,7 @@ value, and the body has an equal value where the chosen members of the classes a
 namespace Inox.Certify
 open Eo SmtEval Smtm Logos Inox.Semantics Inox.Bridge Inox.Joined Inox.Extend Inox.Lowered
 open Inox.Rules (LamCode LamTab LamHead)
+open Inox.Quotient (mapBind mapCaps)
 
 /-- The variables of `Γ` that the lambda of the parameters `ps` and the body `b` captures, where the query
 has variables for them, but those of the names of `xs`. -/
@@ -481,7 +482,7 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     (hE : EnvOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (L.sig R).cmap
       (linkCodes E O R.program (linkCd O R.program)) (L.sig R).kinds (quotVals E O R L es F) B0 Γ
       (.Env [] vs) (.Env [] vars) (linkCT O (linkCd O R.program) R L))
-    (hkd0 : CapKinds R L c1 vs) (hcap : CapturesOk E O R L F ps b vs) {j : Int}
+    (hkd0 : CapKinds R L c1 vs) (hcap : CapturesOk E O R L F (L.capCtx R c1) ps b vs) {j : Int}
     (hj : TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
       (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup c1).getD []) ps b0
         (vs.map (mapBind (linkCap E O R F)))))
@@ -631,7 +632,7 @@ theorem quotCall_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
       (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F) s.name (src a) (wf a) (f a)) :
     (∀ a ∈ as, lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) (src a) = .Ok (wf a)) ∧
     CapKinds R L s.name (Inox.Classes.zipBind (as.map src) (as.map wf)) ∧
-    CapturesOk E O R L F ps (letsE ((L.ld.lookup s.name).getD []) b)
+    CapturesOk E O R L F (L.capCtx R s.name) ps (letsE ((L.ld.lookup s.name).getD []) b)
       (Inox.Classes.zipBind (as.map src) (as.map wf)) ∧
     ∃ j, TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
         (quotVals E O R L es F) g j (letsFn O R.program ((L.ld.lookup s.name).getD []) ps b
@@ -902,7 +903,7 @@ theorem quotLift_env {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         (lamCapCtx ((L.sig R).lamKind l.sig.name) l.vars) (.Env [] vs) (.Env [] vars)
         (linkCT O (linkCd O R.program) R L) ∧
       CapKinds R L l.sig.name vs ∧
-      CapturesOk E O R L F ps (letsE ((L.ld.lookup l.sig.name).getD []) b) vs ∧
+      CapturesOk E O R L F (L.capCtx R l.sig.name) ps (letsE ((L.ld.lookup l.sig.name).getD []) b) vs ∧
       ∃ j, TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
           (quotVals E O R L es F) h j (letsFn O R.program ((L.ld.lookup l.sig.name).getD []) ps b
             (vs.map (mapBind (linkCap E O R F)))) ∧

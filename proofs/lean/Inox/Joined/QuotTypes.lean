@@ -531,9 +531,9 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
     | none => false) &&
   ((ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
   dispatchTys R L W && ((!L.ψ.isEmpty || !R.takesFns) &&
-    L.υ.all fun (f, _) => (R.uintSig (L.fn f) (L.unintTargs f)).isSome &&
+    (L.υ.all (fun (f, _) => (R.uintSig (L.fn f) (L.unintTargs f)).isSome &&
       !R.loose (interpTy R (L.fn f) (L.unintTargs f)) && (R.total || (L.θs.lookup f).isNone)) &&
-  capsClsB R L es
+      capsClsB R L es))
 
 /-- The solver answers the applications of the function value `v` by their results, where the input `R`
 has variables of functions or `v` is a closure of a lambda that the query may name by a code, as are the
@@ -685,7 +685,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
 theorem hasQuotients_of_check {R : InputRead} {L : Link} {es : List Id}
     (h : quotTypesCheck R L es = true) : HasQuotients R.program := by
   simp only [quotTypesCheck, Bool.and_eq_true] at h
-  obtain ⟨k, -, h⟩ := List.any_eq_true.mp h.1.1.1.2
+  obtain ⟨k, -, h⟩ := List.any_eq_true.mp h.1.1.2
   obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
   exact ⟨_, f, h⟩
 
@@ -788,7 +788,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         (queryOf r.tuples (appIds r) r.query) vs' := by
   have hHQ := hasQuotients_of_check hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, t9, tU⟩, tC⟩ := hty
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, t9, tU, tC⟩ := hty
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
   obtain ⟨t10, t8⟩ := t8
   have hLams := (hA hHQ).lams
