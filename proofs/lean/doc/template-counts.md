@@ -57,3 +57,40 @@ the chains of steps rather than by the source; (3) instances of quantifiers (`In
 counterexamples, `queryIT`, `axiomB`); (4) typings whose meaning is a step's symbol, not a term of the
 template (`Typed`, `StepChain`); (5) clauses under blockers whose meaning isn't a step, so that the
 meanings aren't in place.
+
+## Which part of the full check accepts them
+
+Measured with the checker's own coverage (`withCovered`: the clauses `X` of the intended model,
+`coveredITExtFirst`, the tags), on the 209 of 234 regression files that reach the coverage stage:
+of 5,120 facts of `Unfold`, `Instance` and `Counterexample` rules, `sourceFacts` takes 3,692. Of the
+other 1,428, the first of these that holds:
+
+| Part | Clauses | Lean premise |
+|---|---:|---|
+| unit propagation over `clausesOfIT` (`unitFact`) | 977 | `Chained`, `coveredITX_of_chained` |
+| the other entailments of `clausesIT` (`CoverIT.clausesB`) | 264 | |
+| the tags (`TagCache.all`) | 111 | |
+| entailment from the clauses near the fact (`NearTab.follows`) | 67 | |
+| none of these (`lamFactsB`, `follows`, ...) | 9 | |
+
+By tag (unit / other entailments / tags / near):
+
+| Tag | All | `unitFact` | `clausesB` | tags | near |
+|---|---:|---:|---:|---:|---:|
+| `typing result` | 273 | 241 | 13 | | 19 |
+| `lambda body` | 234 | 202 | 31 | | 1 |
+| `typing holds` | 221 | 120 | 95 | | 4 |
+| `forall body` | 180 | 62 | 13 | 102 | 2 |
+| `function body` | 109 | 108 | | | 1 |
+| `uninterpreted-call function-typing` | 66 | 46 | 19 | 1 | |
+| `type-set-type assumption` | 66 | 12 | 54 | | |
+| `root holds` | 60 | 45 | 10 | | 4 |
+| `type-adttype guarded` | 40 | 25 | 15 | | |
+| `uninterpreted-call result-typing` | 35 | 33 | 2 | | |
+| others | 144 | 83 | 12 | 8 | 36 |
+
+So bodies of calls and lambdas that no start gives a value, and clauses under blockers whose meaning
+is no step, are chains of the clauses of the steps and of `X`: one premise of any type and tag,
+`Chained C A φ` with `C ⊆ clausesOfIT`, covers 108 of 109 function bodies and 202 of 234 lambda
+bodies, and most typings. What is left for other premises is the other entailments of `clausesIT`
+(264, mostly `typing holds` and set assumptions) and the quantifier bodies that the tags take (102).
