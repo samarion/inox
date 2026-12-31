@@ -2658,10 +2658,13 @@ def liftDefined (checked : Checked) : Checked :=
   -- a lambda whose body has no lambda is only of interest where its application has one
   let qls := if checked.lambdaSources.length ≤ 1 then [] else checked.queryLambdas
   let qls := qls ++ (qls.map (letsConsts checked.script 1000)).filter fun l => !qls.contains l
-  if qls.isEmpty && !checked.defined.any (·.any special) && !checked.expressions.any hasLambda then
+  -- a constraint without lambdas may have some once Inox evaluates its calls
+  let stepped := if checked.lambdaSources.length ≤ 1 then [] else checked.steppedLambdas
+  if qls.isEmpty && stepped.isEmpty && !checked.defined.any (·.any special) &&
+      !checked.expressions.any hasLambda then
     checked else
   let lift (qls : List Sexp) := if qls.isEmpty then none else liftDefinedWith checked qls
-  let qls := qls ++ if qls.isEmpty then [] else checked.steppedLambdas
+  let qls := qls ++ stepped
   -- a lambda of a constraint that Inox simplifies may mention symbols that the script doesn't have
   let known (_ : Unit) := qls.filter fun l => (liftDefinedWith checked [l]).isSome
   match ((lift qls).orElse fun _ => lift (known ())).orElse fun _ => liftDefinedWith checked [] with
