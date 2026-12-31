@@ -3670,12 +3670,13 @@ def Link.ds (L : Link) (R : InputRead) : Insts :=
 /-- `Link.ds` for the lists `E` and `C` of sorts, where `ok` is `Link.kfOk`. -/
 def Link.dsOf (L : Link) (R : InputRead) (ok : Thunk Bool) (E C : Thunk (List Id)) : Insts :=
   let kd := Thunk.mk fun _ => L.kdOk R
+  let nf := Thunk.mk fun _ => L.kfNoFin R
   { L.ins R with
     has := fun s => L.dataKind R s && (L.srt s == s && L.nm s [] == s && (L.instTargs R s).isEmpty) &&
       E.get.contains s && fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s []) [])
     rich := fun s tps => L.kdom s tps && richIn L.μ s tps && kd.get && L.rich (L.nmE s tps) &&
       E.get.contains (L.nmE s tps)
-    low := fun T => if collFn L.μ R.fo T then L.fnKOf R ok E C T else none }
+    low := fun T => if collFn L.μ R.fo T && nf.get then (L.fnKOf R ok E C T).filter LK.noFinKeys else none }
 
 /-- `Link.ds`, which computes the lists of the sorts once. -/
 def Link.dsOnce (L : Link) (R : InputRead) : Insts :=
