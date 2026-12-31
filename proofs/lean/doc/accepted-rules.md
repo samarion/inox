@@ -250,6 +250,8 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   `Read.nodup` (the constants are numbered apart, so the targets are too, `targets_nodup`). What it still takes as
   premises is that the steps are apart in turn, that each introduces its constant, and that each constant of a blocker
   is mentioned by the base clauses of the model (`modelBase`) or is the constant of a step whose clauses mention it.
+  `enablesMeant_of_read'` narrows the last to the constants of the base and of the steps that are no `outside`
+  steps, as the clauses of each other step that the reader gives mention its constant (`Read.selfClause`).
 
 The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
 the cut targets depends on what the cut leaves out, which Inox's rules decide.
