@@ -1309,8 +1309,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       ∀ i ∈ ks, dataT (L.argTy R i) = true → N (L.argTy R i))
     (hPl : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = false →
       (∀ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v → Plain v) ∨
-        FoTy R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
-          FoKeysB R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+        (∀ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v → contains_function v = false) ∧
           N (Inox.Lowered.kindTy L.srt (L.instTargs R) k))
     (hCR : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → ∀ g' ∈ codesIn (L.clsCodes R) k, ∀ x,
       TCV O R.program (erase (L.dTy R g')) x →
@@ -1867,7 +1866,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (hdc hg hc).2.2.1, hj1.2.1⟩
   have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT N0 :=
     appsAgree_congruent (E := Bt) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
-      (T := L.dTy R) (cd := cd) off hO hTW hQt hKt (fun _ => .rfl) (fun _ => trivial) hS hEcs (fun s hs => hcmp s (hBt s hs)) hA.laws
+      (T := L.dTy R) (cd := cd) off hO hRsp hTW hQt hKt (fun _ => .rfl) (fun _ => trivial) hS hEcs (fun s hs => hcmp s (hBt s hs)) hA.laws
       (repKinds_typed (Cd := Cd) hTW hO hQt hKt hQt hKt (fun _ => .rfl) (fun _ => trivial) hS (fun s hs => hcmp s (hBt s hs))
         hBb hKb hcmpb (fun hf hc hs => hrbk hf hc (hBt _ hs)) hbr) hBK
       (link_kindsFn L R) (fun c tps s ks h hs => hsig.ctors c tps s ks h (hBt s hs)) hC.ctorInj

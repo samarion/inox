@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.ClassEq
 public import Inox.Joined.FirstOrder
 public import Inox.Joined.LinkCodes
 public import Inox.Joined.QuotFacts
@@ -39,8 +40,7 @@ applied to it is congruent where such arguments are the same (`CongruentT`), and
 one class.
 
 Limit: the other arguments and the results are of types whose values the program compares, of the kinds of
-`repKind`, and the results hold no sets nor maps, or are of
-a first-order type (`FoTy`), which has no quotient.
+`repKind`.
 -/
 
 namespace Inox.Joined
@@ -1086,7 +1086,7 @@ theorem goodArgs_cls {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Value
 /-- **The applications of one code have results of one lowering**, where the codes are by classes,
 and each function value of a code is a congruent one that the graph of the input answers with its
 results. -/
-theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
+theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO : O.Sound) (hRs : O.Respects) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
     (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v) (hcl : ∀ xs, Cd.coll xs)
     (hSC : SortsCmp EC Ps) (hEC : EC = Inox.Quotient.cmpSorts Ps)
     (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
@@ -1109,7 +1109,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (hks : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ¬ Cls g → ∀ i ∈ ks,
       ArgKind O Ps S C Cd CT (TypedRep (CmpArgs EC) O Ps) Eb E' D σ N τc i)
     (hPl : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → (∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v) ∨
-      FoTy Ps (Inox.Lowered.kindTy σ D k) ∧ FoKeysB Ps (Inox.Lowered.kindTy σ D k) ∧
+      (∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → contains_function v = false) ∧
         N (Inox.Lowered.kindTy σ D k))
     (hCC : ClassCodes O Ps cd) {T : Id → Ty}
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → ∀ j w, TakesCode CT C Cd g j w →
@@ -1218,19 +1218,11 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   rcases hPl g ks k hg hcg with hp | hfo
   · cases csame_plain h4 (.inr (hp u tu0))
     exact h2.2.2
-  · -- results of a first-order type of one class have one normal form, as the equal ones have
-    have vr := tcv_valTy (tcv_of_hasE hO hN tr hfo.2.2)
-    have vu1 := tcv_valTy (csame_val h4).1.1
-    have vu := tcv_valTy (tcv_of_hasE hO hN tu0 hfo.2.2)
+  · -- results of one class that hold no function value are equal to the same values
     obtain ⟨m4, h5⟩ := h2.2.2
-    have h5 : O.value_eq Ps m4 r u0 = .Ok true := h5 m4 (Int.le_refl _)
-    rw [value_eq_canonD hO.toSoundRest hfo.1 (FoKeys.of_foKeys hfo.2.1) vr vu1] at h5
-    have e : canonD r = canonD u := by
-      simpa only [Result.Ok.injEq, decide_eq_true_eq, csame_fo hfo.1 h4] using h5
-    exact ⟨0, fun m _ => by
-      show O.value_eq Ps m r u = _
-      rw [value_eq_canonD hO.toSoundRest hfo.1 (FoKeys.of_foKeys hfo.2.1) vr vu, e]
-      simp⟩
+    obtain ⟨m5, h6⟩ := (value_eq_csame off hO hRs hTW h4 (tcv_of_hasE hO hN tr hfo.2) ((csame_noFn h4).trans (hfo.1 u tu0))
+      (hfo.1 r tr)).1 ⟨m4, h5 m4 (Int.le_refl _)⟩
+    exact ⟨m5, fun m hm => (Inox.Bridge.value_eq_mono_all hO hm _ _).ok h6⟩
 
 /-- A graph that answers the dispatchers with the results of the applications (`appBy`) answers them as
 the input and the semantics apply the function values, where the applications of one code agree and
