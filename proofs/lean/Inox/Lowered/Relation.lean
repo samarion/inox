@@ -1030,12 +1030,32 @@ def letArg (S : LSig) (x : Id) (b e' : Expr) : Option Expr :=
     | _ => none
   else findVar x 1000 b e'
 
-/-- The kind of the value `a` of the let of `letArg`: that of the capture, where the body is a lambda. -/
+/-- The constructor that the lowered expression `e'` builds its value with, past conditions, lets
+and assumptions: in the first branch of a condition. -/
+def loweredCtor : Expr → Option Id
+  | .ADT c _ _ => some c
+  | .IfExpr _ a _ => loweredCtor a
+  | .Let _ _ b => loweredCtor b
+  | .Assume _ b => loweredCtor b
+  | _ => none
+
+/-- The kind `k` of a tuple that is lowered to `e'`, a value of a datatype of one constructor that
+Logos encodes tuples with (`LSig.tctors`): the kind of the construction of its components by it. -/
+def tupdKind (S : LSig) (k : Option LK) (e' : Expr) : Option LK :=
+  match k, loweredCtor e' with
+  | some (.tuple ks), some c => if (S.tctors c).isSome then some (.tupd c ks) else some (.tuple ks)
+  | k, _ => k
+
+/-- The kind of the value `a` of the let of `letArg`: that of the capture, where the body is a lambda,
+and of a tuple that is lowered to a value of a datatype of one constructor that Logos encodes tuples
+with (`LSig.tctors`), the kind of the construction of its components by it. -/
 def letKind (S : LSig) (Γ : Id → Option (Expr × LK)) (x : Id) (a b e' : Expr) : Option LK :=
   if isLetsLam b then match e' with
     | .FunctionInvocation c _ _ => some (S.lamKind c x)
     | _ => none
-  else kindOf S Γ a
+  else match letArg S x b e' with
+    | some a' => tupdKind S (kindOf S Γ a) a'
+    | none => kindOf S Γ a
 
 mutual
 /-- The arguments of the application `e`, or of the call of a function. -/
@@ -1552,7 +1572,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false
         | _ => false)
     | .TupleSelect a i, .ADTSelector a' f' =>
-      match kindOf S Γ a with
+      match tupdKind S (kindOf S Γ a) a' with
       | some (.tupd c ks) => match S.tctors c, nthK ks i with
         | some fs, some k0 => nthI fs i == some f' && Sub k0 k && lowersCheck S n Γ a a' (.tupd c ks)
         | _, _ => false
