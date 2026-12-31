@@ -304,12 +304,12 @@ theorem square_law : LawAt decls prog O (RepP hO hT)
   exact ⟨_, ev b tps' tys', (eqv_iff hO).1 e ▸ r_intV hO _⟩
 
 /-- The representations are of the types that the program declares. -/
-theorem may (f : Id) (θ : List Ty) (x : Value) : RepP hO hT f θ x → mayRep prog x = true :=
-  repOf_all (fun p hp R θ x h => by
-    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · obtain ⟨a, rfl⟩ := h; rfl
-    · exact (by cases (show Bag.Tree _ _ x from h) <;> rfl)) f θ x
+theorem may (f : Id) (θ : List Ty) (x : Value) (hx : RepP hO hT f θ x) : mayRep prog x = true := by
+  refine repOf_all (Q := fun x => mayRep prog x = true) (fun p hp R θ x h => ?_) f θ x hx
+  simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · obtain ⟨a, rfl⟩ := h; rfl
+  · exact (by cases (show Bag.Tree _ _ x from h) <;> rfl)
 
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by

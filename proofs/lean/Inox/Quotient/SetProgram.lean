@@ -236,12 +236,12 @@ theorem rep_bag (θ : List Ty) (x : Value) :
   repOf_iff (apart hO hT) (p := Bag.part bags hO sortsCmp hT) (.tail _ (.head _))
 
 /-- The representations are of the types that the program declares. -/
-theorem may (f : Id) (θ : List Ty) (x : Value) : RepP hO hT f θ x → mayRep prog x = true :=
-  repOf_all (fun p hp R θ x h => by
-    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · exact (by cases (show Sets.Tree _ _ x from h) <;> rfl)
-    · exact (by cases (show Bag.Tree _ _ x from h) <;> rfl)) f θ x
+theorem may (f : Id) (θ : List Ty) (x : Value) (hx : RepP hO hT f θ x) : mayRep prog x = true := by
+  refine repOf_all (Q := fun x => mayRep prog x = true) (fun p hp R θ x h => ?_) f θ x hx
+  simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · exact (by cases (show Sets.Tree _ _ x from h) <;> rfl)
+  · exact (by cases (show Bag.Tree _ _ x from h) <;> rfl)
 
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
