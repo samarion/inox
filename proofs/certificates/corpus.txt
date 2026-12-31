@@ -60,6 +60,7 @@ src/it/resources/regression/smtlib3/simplifications/quantifiers-out-of-connectiv
 src/it/resources/regression/smtlib3/simplifications/quantifiers-over-bodies-with-lambdas.smt3
 src/it/resources/regression/smtlib3/simplifications/nested-assumptions-out-of-quantifiers.smt3
 src/it/resources/regression/smtlib3/simplifications/some-parameters-dropped.smt3
+src/it/resources/regression/smtlib3/simplifications/datatype-parameters-dropped.smt3
 src/it/resources/regression/smtlib3/simplifications/folded-identities-of-bit-vectors-and-reals.smt3
 src/it/resources/regression/smtlib3/sets-bags-maps/set-of-datatypes-in-a-datatype-of-an-unfolding.smt3
 src/it/resources/regression/smtlib3/quotients/classes-of-sets.smt3
