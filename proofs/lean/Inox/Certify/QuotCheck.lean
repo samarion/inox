@@ -1010,7 +1010,7 @@ theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : I
       have h4 : L.instTargs { R with interps := is } = L.instTargs R := rfl
       funext k T
       simp only [flatCapB, h1, h4, typedInsts_interps, flatInsts_interps]
-    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2, h3]
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2, h3, quotCapVarB]
 
 theorem quotBodyOk_interps :
     quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by

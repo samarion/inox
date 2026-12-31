@@ -321,15 +321,24 @@ def flatCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (k : LK) 
     setTags L.srt (L.instTargs R) k && (wrapsIn k).all (tauWrap L) &&
     tyBeq T (kindLowTy (quotData (dataOf r) L) k)
 
+/-- Whether the term `u` is a variable of the query, of the type `T`, that the link matches with a variable of the input
+of the kind `k`. -/
+def quotCapVarB (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (T : Ty) (u : SmtTerm) : Bool :=
+  R.vars.any fun (x, _) => match L.ctx R x with
+    | some (.Variable y, k') => k'.eqB k && match (queryVars r).lookup y with
+      | some T' => tyBeq T' T && decide (u = .UConst (nm y) (trT (dataOf r) T'))
+      | none => false
+    | _ => false
+
 /-- Whether the term `u`, of the type `T`, has the value of what a value of the input of the kind `k` is
-lowered to, to the depth `n`: a code (`quotCapCodeB`), a term of a type without datatypes whose values are
+lowered to, to the depth `n`: a variable of the input (`quotCapVarB`), a code (`quotCapCodeB`), a term of a type without datatypes whose values are
 all lowerings of values of the kind, or of a set or a map of scalars that are lowered to themselves (`collIdB`),
 or of datatypes of `plainPairsB` (`lamArgsB`) or of `flatCapB`, a constant that `Δ` defines as such a term, or the call of a function
 that a lambda of the body of a function is lifted to, at such terms. -/
 def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (Δ : List (SmtTerm × SmtTerm)) :
     Nat → LK → Ty → SmtTerm → Bool
   | 0, _, _, _ => false
-  | n + 1, k, T, u => (match k with
+  | n + 1, k, T, u => quotCapVarB R r L k T u || ((match k with
     | .code g => (T matches .IntegerType) && quotCapCodeB R r L g u
     | k => capValB (dataOf r) (queryVars r) T u &&
         ((kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T] || collIdB k T ||
@@ -346,7 +355,7 @@ def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (Δ : Lis
         decide ((lamCaps L s.name).map Prod.fst).Nodup &&
         ((smtArgs u).zip ((lamCaps L s.name).zip s.params)).all fun a =>
           quotCapB R r L es Δ n ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
-      | none => false
+      | none => false)
 
 /-- Whether `l` is a lambda of the body of a function of the input that the link lifts to a function
 (`Link.lf`), whose captured variables have values of the input in the query (`quotCapB`), with the
@@ -772,6 +781,30 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
   | 0, _, _, _, h => by simp [quotCapB] at h
   | n + 1, k, T, u, h0 => by
     unfold quotCapB at h0
+    rcases Bool.or_eq_true_iff.mp h0 with h | h0
+    · simp only [quotCapVarB, List.any_eq_true] at h
+      obtain ⟨⟨x, Tx⟩, -, h⟩ := h
+      dsimp only at h
+      split at h
+      swap
+      · cases h
+      next y k' hctx =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hk, h⟩ := h
+      cases LK.eqB_eq _ _ hk
+      split at h
+      swap
+      · cases h
+      next T' hl =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨hT, rfl⟩ := h
+      cases tyBeq_eq _ _ hT
+      obtain ⟨bs, bs1, hb1, hE, -⟩ := H.vars
+      cases hb1.symm.trans hbs
+      obtain ⟨w, -, hH, v, hv, hev⟩ := hE _ _ _ hctx
+      have h1 := hev 1 (by decide)
+      rw [fevalA] at h1
+      exact ⟨v, w, hEnv _ _ hl v h1, hV _ _ hl v h1, hH, hv⟩
     simp only [Bool.or_eq_true (_ || _), Bool.or_eq_true] at h0
     rcases h0 with (h | h) | h
     · split at h
