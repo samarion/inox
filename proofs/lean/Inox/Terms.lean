@@ -1872,6 +1872,51 @@ def sameLambda (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
     if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuardedR c g l)
   | _ => a.fact t
 
+/-- The clause `t` of a `Typed` rule, `(=> g (= c true))`: the result `c` of a deferred typing, which
+Inox leaves open, is a constant that the rule defines under its blocker, unless a rule or an earlier
+step has it. -/
+def typed (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) (.Boolean true)) =>
+    if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuarded c g (.Boolean true))
+  | _ => a.fact t
+
+/-- The last disjunct of a disjunction, as Eunoia lists them, `(or x1 (or ... (or xn false)))`. -/
+def lastDisjunct : Term → Term
+  | .Apply (.Apply (.UOp .or) x) (.Boolean false) => x
+  | .Apply (.Apply (.UOp .or) _) y => lastDisjunct y
+  | t => t
+
+/-- The last `rest` of an open disjunction whose `rest` is `r`: the plain definitions of the `Define`
+rules that extend it define each `rest` as the new operands and the next `rest`. -/
+def lastRest (E : RuleEnv) : Nat → Term → Term
+  | 0, r => r
+  | n + 1, r => match (constNumber r).bind E.defs.get? with
+    | some v => lastRest E n (lastDisjunct v)
+    | none => r
+
+/-- One more blocker `b` of the target `c`, of number `i`, that no clause of the rules states. -/
+def dispatchTo (a : RuleAcc) (i : Nat) (b c : Term) : RuleAcc :=
+  match a.targets.get? i with
+  | some (c', bs) => if c' == c then { a with targets := a.targets.insert i (c', bs.push b) } else a
+  | none => { a with targets := a.targets.insert i (c, #[b]), targetOrder := a.targetOrder.push i }
+
+/-- The clause `t` of a `Dispatched` rule, `(=> (not rest) (not b))`, is a fact; and the blocker `b`
+of the application enables the last `rest` of its dispatch, which Inox leaves open: it is one more
+blocker of that target (`enables`), where it is a Boolean constant that no rule introduces. -/
+def dispatched (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
+  let a' := a.fact t
+  match t with
+  | .Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) r)) (.Apply (.UOp .not) b) =>
+    let c := lastRest E (E.defs.size + 1) r
+    match constNumber c with
+    | some i =>
+      if E.defined.contains i ||
+          !decide (__smtx_typeof (__eo_to_smt (Extend.mkImp b c)) = SmtType.Bool) then a'
+      else a'.dispatchTo i b c
+    | none => a'
+  | _ => a'
+
 /-- The constant, the guard and the set of a clause of an `Outside` rule. -/
 def outsideParts : Term → Option (Term × Term × Term)
   | .Apply (.Apply (.UOp .imp) g)
@@ -1899,6 +1944,8 @@ def clause (E : RuleEnv) (r : Nat) (kind : String) (a : RuleAcc) (t : Term) :
   | "Counterexample" => .ok (a.counterexample E r t)
   | "Instance" => .ok (a.inst E t)
   | "SameLambda" => .ok (a.sameLambda E t)
+  | "Typed" => .ok (a.typed E t)
+  | "Dispatched" => .ok (a.dispatched E t)
   | _ => .ok (a.fact t)
 
 /-- The clauses `ts` of the `r`-th rule, of kind `kind`. -/
@@ -1915,18 +1962,63 @@ def blockers (a : RuleAcc) : List (Term × List Term × Bool) :=
   a.targetOrder.toList.filterMap fun i =>
     (a.targets.get? i).map fun (c, bs) => (c, bs.toList, steps.contains i)
 
-/-- The steps: the rules are in the order in which the solver applied them, and the first `Enables`
-rule of a target introduces it, unless a step of another rule does. -/
+/-- The constants that the parts of the steps of each constant mention, and those that all the
+blockers of each target that no step introduces mention: with all of them, a blocker that doesn't
+depend on its target can join its step without making a cycle with the others that do (`joined`). -/
+def deps (a : RuleAcc) : Std.HashMap Nat (Std.HashSet Nat) :=
+  let D := a.fresh.foldl (fun m st => match constNumber st.const with
+    | some j => m.insert j (st.parts.foldl uconsts (m.getD j {}))
+    | none => m) {}
+  a.blockers.foldl (fun m (c, bs, taken) => if taken then m else match constNumber c with
+    | some j => m.insert j (bs.foldl uconsts (m.getD j {}))
+    | none => m) D
+
+/-- Whether one of the constants `js` is `i`, or has a step whose parts mention one that is, and so
+on, within `fuel` constants; `true` when the fuel runs out. -/
+def reaches (D : Std.HashMap Nat (Std.HashSet Nat)) (i : Nat) :
+    Nat → List Nat → Std.HashSet Nat → Bool
+  | 0, _, _ => true
+  | _ + 1, [], _ => false
+  | n + 1, j :: js, seen =>
+    if j == i then true
+    else if seen.contains j then reaches D i n js seen
+    else reaches D i n ((D.getD j {}).toList ++ js) (seen.insert j)
+
+/-- Whether the blocker `b` depends on the target `c` through the steps: whether it mentions `c`,
+or a constant whose step mentions `c`, and so on. -/
+def dependsOn (D : Std.HashMap Nat (Std.HashSet Nat)) (c b : Term) : Bool :=
+  match constNumber c with
+  | some i =>
+    let start := (uconsts {} b).toList
+    reaches D i (D.fold (fun n _ s => n + s.size + 1) (start.length + 1)) start {}
+  | none => true
+
+/-- The blockers of the step of the target `c`: the first one, and the later ones that don't depend
+on `c`, which are new paths that reach it. Since `D` has the blockers of all the targets, a cycle
+of the steps through a later blocker would be a path from that blocker to its target in `D`: the
+steps that join keep the order of the others. -/
+def joined (D : Std.HashMap Nat (Std.HashSet Nat)) (c : Term) (bs : List Term) : List Term :=
+  bs.take 1 ++ (bs.drop 1).filter (!dependsOn D c ·)
+
+/-- The later blockers of the target `c` that depend on it, as the paths of a recursion do. -/
+def dependent (D : Std.HashMap Nat (Std.HashSet Nat)) (c : Term) (bs : List Term) : List Term :=
+  (bs.drop 1).filter (dependsOn D c ·)
+
+/-- The steps: the rules are in the order in which the solver applied them, and the `Enables` rules
+of a target introduce it, unless a step of another rule does: the first one, and the later ones
+whose blockers don't depend on the target (`joined`). -/
 def steps (a : RuleAcc) : List Step :=
+  let D := a.deps
   a.fresh.toList ++ a.blockers.filterMap fun (c, bs, taken) =>
-    if taken then none else some (.enables c (bs.take 1))
+    if taken then none else some (.enables c (joined D c bs))
 
 /-- The clauses of the other `Enables` rules, which add the blockers of the paths that reach a
-target afterwards: they are facts, which hold where each target holds only if one of its blockers
-does. -/
+target afterwards and depend on it, or of a target that another step introduces: they are facts,
+which hold where each target holds only if one of its blockers does. -/
 def cyclic (a : RuleAcc) : List Term :=
+  let D := a.deps
   a.blockers.flatMap fun (c, bs, taken) =>
-    (if taken then bs else bs.drop 1).map (Extend.mkImp · c)
+    (if taken then bs else dependent D c bs).map (Extend.mkImp · c)
 
 end RuleAcc
 

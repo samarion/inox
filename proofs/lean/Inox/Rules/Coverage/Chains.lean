@@ -43,6 +43,16 @@ steps from the blocker to what the rule says".
   and `chained_dispatched_of_uderives` (`clausesIT_dispatched_*`), and `chained_of_uderives` for any
   of them stated with `UDerives`.
 
+The steps are those that `RuleAcc.steps` reads, which makes steps of three of these kinds rather
+than facts: a `Typed` rule `(=> g (= tp true))` of an open typing `tp`, which no rule defines,
+defines it under `g` (`RuleAcc.typed`); a later blocker of an `Enables` target that doesn't depend
+on the target, over the steps and the blockers of all the targets, joins the step of the target
+(`RuleAcc.joined`, so that the steps keep an order); and the blocker `b` of a `Dispatched` rule
+`(=> (not rest) (not b))` is a blocker of the last `rest` of the open disjunction, which no rule
+defines (`RuleAcc.dispatched`): its fact is then chained by `(=> b end)` and the definitions of the
+`rest`s between, as `chained_dispatched_of_stepChain` has it. `Read.clauses` (`Introduced.lean`)
+allows that clause of the step, which is no clause of the certificate (`Dispatch`).
+
 What `Chained` doesn't cover is the `Congruence` of two quantifier instances whose literals are
 symbols (`(= q1 q2)`), which needs the definitions of both and congruence (`CongruenceDefs.lean`).
 -/
