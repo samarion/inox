@@ -829,6 +829,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     typedArgs_of_has hW1.1.1.1.1.1.1.1.1 hO hTW hlk' hres
       (fun U hU => by simpa [InstTy] using List.all_eq_true.mp c15 U hU) c14 hbs
       (by simpa using hlv.2.symm) hvE
+      (stored_of_hass (E := (typedInsts R L es).contains) (fun _ h => h) c10 c10' hv)
   -- the body with variables for the reads
   let B : Built := { fn := L.fn h0, targs := tps1, tenv, reads := rds.map fun rd => (rd.z, rd.arg, rd.g), body := named }
   obtain ⟨body1, hnamed, hsame⟩ := (by simpa only [Option.any_eq_true] using c19)

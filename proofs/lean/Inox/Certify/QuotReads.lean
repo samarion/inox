@@ -22,12 +22,13 @@ def flatInstsD (D : List Data) (R : InputRead) (L : Link) : Nat → List Semanti
   | 0, _ => []
   | n + 1, es =>
     let tab := quotTab R L
+    let S := L.sig R
     let es' := es.filter fun s =>
       tab.all (fun (c, _, s', ks) => s' != s || (Semantics.sort_equality R.program c).isNone &&
         ks.all (Inox.Lowered.repKind es.contains) && (Inox.Quotient.ctorSort R.program c).all (noInvB R.program) &&
         ctorSimple R.program c) &&
-      D.all fun d => d.name != quotData D L s || d.ctors.all fun k =>
-        tab.any fun (c, θ, s', _) => s' == s && Inox.Lowered.tysEqB θ (L.instTargs R s) && L.ctorAt R c θ == some k.1
+      (D.all fun d => d.name != quotData D L s || d.ctors.all fun k =>
+        tab.any fun (c, θ, s', _) => s' == s && Inox.Lowered.tysEqB θ (L.instTargs R s) && L.ctorAt R c θ == some k.1) && S.clSorts s
     if es'.length == es.length then es else flatInstsD D R L n es'
 
 /-- `flatInsts`, which reads the datatypes of the certificate once. -/

@@ -218,9 +218,25 @@ theorem idEl_val {k : LK} {E : Ty} (h : idElB k E = true) {x : Value} (hx : HasV
     exact ⟨.bv hb, fun y => by simp only [VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl, hb⟩, h⟩⟩, rfl,
       fun y => by simp only [Own.VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl, hb⟩, h⟩⟩⟩
 
+/-- The semantics finds values of the types of `idElB` different where they are. -/
+theorem idEl_dist {O : Oracle} {P : Program} (hO : O.Sound) {k : LK} {E : Ty} (h : idElB k E = true) {xs : List Value}
+    (hx : ∀ x ∈ xs, HasV D x E) (hd : prims_distinct xs = true) : Dist O P xs := by
+  have hE : elemTy E = true ∧ ∀ x, HasV D x E → baseV E x = true := by
+    unfold idElB at h
+    split at h <;> try cases h
+    all_goals
+      refine ⟨rfl, fun x hx => ?_⟩
+      cases x <;> simp only [HasV] at hx
+      simp only [baseV]
+    · obtain ⟨q, rfl, rfl⟩ := hx; simpa [value_in_range] using rat_canon q
+    · exact (Inox.Bridge.valid_chars_iff _).mpr hx
+    · obtain ⟨rfl, rfl, h1, h2, h3⟩ := hx
+      simpa [value_in_range, pow2_toNat _ _ rfl h1.le] using ⟨h1, h2, h3⟩
+  exact ⟨0, distinct_of_prims hO hE.1 P 0 (tcve_of_mem (O := O) (P := P) fun x hm => .base (hE.2 x (hx x hm))) hd⟩
+
 /-- A set or a map of the query of a type of `collIdB` is what one of the input of the kind is lowered
 to, without its repeated elements or keys. -/
-theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T = true) {v : Value}
+theorem collId_val {O : Oracle} {P : Program} (hO : O.Sound) (hc : Cd.DistColl O P) {k : LK} {T : Ty} (h : collIdB k T = true) {v : Value}
     (hv : HasV D v T) : ∃ w, Has K.kinds Cd k w ∧ VK K C k w v CT := by
   unfold collIdB at h
   split at h <;> try cases h
@@ -241,7 +257,8 @@ theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T 
         · exact ih hxs.2 hx
     have hn : (dedupTr (fun x => x) xs).Nodup := by simpa using dedupTr_nodup (fun x : Value => x) xs
     refine ⟨.SetV B (dedupTr (fun x => x) xs), (.mset (fun x hm => (idEl_val (K := K) (C := C) (CT := CT) he (hx x (dedupTr_sub _ hm))).1)
-      (fun _ h => by cases h; exact hB) (prims_distinct_of_nodup hn) (hc _)), ?_⟩
+      (fun _ h => by cases h; exact hB) (prims_distinct_of_nodup hn)
+      (hc _ (idEl_dist hO he (fun x hm => hx x (dedupTr_sub _ hm)) (prims_distinct_of_nodup hn)))), ?_⟩
     simp only [VK]
     refine ⟨fun x hm => ⟨x, dedupTr_sub _ hm, ?_⟩, fun x hm => ?_⟩
     · exact ((idEl_val (K := K) (C := C) (CT := CT) (Cd := Cd) he (hx x (dedupTr_sub _ hm))).2.1 x).mpr rfl
@@ -264,7 +281,9 @@ theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T 
     have ik := fun {x} (h : HasV D x A) => idEl_val (K := K) (C := C) (CT := CT) (Cd := Cd) ha h
     refine ⟨.MapV A' B' (dedupE es) d, .mmap (fun a b hm => (ik (hk a b (dedupTr_sub _ hm))).1)
       (fun a b hm => (iw (hb a b (dedupTr_sub _ hm))).1) (iw hd).1 (fun _ h => by cases h; exact hA)
-      (fun _ h => by cases h; exact hB) (prims_distinct_dedupE es) (hc _), ?_⟩
+      (fun _ h => by cases h; exact hB) (prims_distinct_dedupE es) (hc _ (idEl_dist hO ha (fun a hm => by
+        obtain ⟨b, hm⟩ := entryKeys_mem hm
+        exact hk a b (dedupTr_sub _ hm)) (prims_distinct_dedupE es))), ?_⟩
     have hrep : ∀ ys : List MapEntry, (∀ e ∈ ys, e ∈ es) → RepVE C.rep ys ys := by
       intro ys hys
       induction ys with
@@ -801,7 +820,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         rotate_left
         · obtain ⟨w, hw1, hw2⟩ := collId_val (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
             (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
-            (fun _ => trivial) hk hv
+            hO (P := R.program) (fun _ h => h) hk hv
           exact ⟨v, w, hv, he, hw1, hw2⟩
         · obtain ⟨ws, hws, hwv⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
             (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) hk
@@ -813,7 +832,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
         · simp only [flatCapB, Bool.and_eq_true, List.all_eq_true] at hk
           obtain ⟨⟨⟨⟨hW, hk1⟩, hk2⟩, hk3⟩, hT⟩ := hk
           cases tyBeq_eq _ _ hT
-          obtain ⟨w, -, hw1, hw2⟩ := flat_up hO hTW hqt H.toQuotBase (fun s hs => by simpa using hW s hs)
+          obtain ⟨w, -, hw1, hw2, -⟩ := flat_up hO hTW hqt H.toQuotBase (fun s hs => by simpa using hW s hs)
             hk1 hk2 (List.all_eq_true.mpr hk3) hv
           exact ⟨v, w, hv, he, hw1, hw2⟩
         obtain ⟨ws, hws, hwv⟩ := back_vals (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)

@@ -701,7 +701,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
-    (hcoll : ∀ xs, Cd.coll xs)
+    (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true)
     (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
@@ -746,7 +746,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hS : QuotSig (Inox.Quotient.classGraph O Ps ch A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
-    (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs)
+    (hG : ∀ s, E s = true → H (.data s)) (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (Inox.Quotient.classGraph O Ps ch A Ans) O Ps m env p = .Ok true)
     (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
