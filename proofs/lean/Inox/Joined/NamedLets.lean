@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.InlineBody
 public import Inox.Joined.NamedLams
 public import Inox.NameLets
 public import Inox.Joined.ExtEval
@@ -474,15 +475,21 @@ def nameLetsBy (L : InputRead → Expr → Ty → Bool) (R : InputRead) : List N
 def letOf (R : InputRead) (x : Id) (e : Expr) : Option NamedLet := (letTy R e).map fun T =>
   ⟨x, e, T, !(shB R.program T && foTy R.sorts (foSorts R.ctors R.sorts) T && foKeys R.ctors R.sorts T)⟩
 
+/-- The body `b` of a function of the parameters `xs` at the type arguments `tps`. -/
+def bodyInst (R : InputRead) (tparams : List Id) (tps : List Ty) (xs : List Id) (b : Expr) : Option Expr :=
+  if tps.isEmpty then some b else
+    (inlE R.funs R.ctors R.sorts (fun _ => true) 1000 (some (tparams.zip tps)) (xs.map fun x => (x, x)) b).bind fun b' =>
+      if (fvE b').all fun x => decide (x ∈ xs) then some b' else none
+
 /-- The variables that the value of `e` is that of an expression of, with this expression: the parameters of the
 function that `e` calls, with the arguments, or the variable of the let `e`. The function is none of `fs`, and is added to them. -/
 def bodyOver (R : InputRead) (fs : List Id) (e : Expr) : Option (List Id × List NamedLet × Expr) :=
   match e with
-  | .FunctionInvocation f [] args => match lookup_fun R.funs f with
-    | .Ok (.FunDef _ [] xs _ _ b) =>
+  | .FunctionInvocation f tps args => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ tparams xs _ _ b) =>
       if !fs.contains f && xs.length == args.length && decide xs.Nodup && args.all (sideVars R) &&
           (fvE b).all fun x => decide (x ∈ xs) then
-        ((xs.zip args).mapM fun p => letOf R p.1 p.2).map (f :: fs, ·, b)
+        (bodyInst R tparams tps xs b).bind fun b => ((xs.zip args).mapM fun p => letOf R p.1 p.2).map (f :: fs, ·, b)
       else none
     | _ => none
   | .Let x a b =>
@@ -789,6 +796,33 @@ theorem letOf_eq {R : InputRead} {x : Id} {e : Expr} {d : NamedLet} (h : letOf R
   obtain ⟨T, -, rfl⟩ := Option.map_eq_some_iff.mp h
   exact ⟨rfl, rfl⟩
 
+/-- The body at the type arguments has the values that it has where they are bound. -/
+theorem bodyInst_val (hO : O.Sound) {R : InputRead} {tparams xs : List Id} {tps : List Ty} {b b' : Expr}
+    (h : bodyInst R tparams tps xs b = some b') (hfv : ∀ x ∈ fvE b, x ∈ xs) {m : Int} {l : List Binding} {v : Value}
+    (hv : feval noGraph O R.program m (.Env (bind_types tparams tps []) l) b = .Ok v) :
+    (∀ x ∈ fvE b', x ∈ xs) ∧ feval noGraph O R.program m (.Env [] l) b' = .Ok v := by
+  unfold bodyInst at h
+  split at h
+  · next ht =>
+    cases h
+    obtain rfl : tps = [] := List.isEmpty_iff.mp ht
+    refine ⟨hfv, ?_⟩
+    cases tparams <;> simpa [bind_types] using hv
+  · obtain ⟨b1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    split at h2
+    swap
+    · cases h2
+    next hc =>
+    cases h2
+    refine ⟨fun x hx => of_decide_eq_true (List.all_eq_true.mp hc x hx), ?_⟩
+    have hs : SameVars (xs.map fun x => (x, x)) l l := fun x y hxy => by
+      obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hxy
+      obtain ⟨z, -, hz⟩ := List.mem_map.mp (he ▸ List.mem_append_right l1 (.head l2) : (x, y) ∈ xs.map fun x => (x, x))
+      cases hz
+      rfl
+    exact (inlE_le hO ⟨_, _, _, rfl⟩ (fun _ h => by cases h) 1000 _ b (Nat.lt_succ_self _) h1 (Int.le_refl m)
+      (tyRel_bind hO (τ := none) (t1 := []) (t2 := []) rfl rfl) hs).ok hv
+
 /-- The values of an expression of `letTyped` are of its type. -/
 theorem letTyped_sound (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {P : Program} [hK : KeepsAdmitted O P]
     (hTW : O.TypingWF P) : ∀ (n : Nat) (fs : List Id), TypesOf O P (letTyped n fs)
@@ -822,6 +856,7 @@ theorem letTyped_sound (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) 
         next hc =>
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at hc
         obtain ⟨⟨⟨⟨-, hlen⟩, hnd⟩, hav⟩, hfv⟩ := hc
+        obtain ⟨b1, hb1, hb⟩ := Option.bind_eq_some_iff.mp hb
         obtain ⟨ds', hm, he⟩ := Option.map_eq_some_iff.mp hb
         simp only [Prod.mk.injEq] at he
         obtain ⟨-, rfl, rfl⟩ := he
@@ -840,6 +875,7 @@ theorem letTyped_sound (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) 
         · cases hv
         · cases hv
         next l hl =>
+        obtain ⟨hfv, hv⟩ := bodyInst_val hO hb1 (fun x hx => hfv x hx) hv
         refine ⟨m - 1, ?_⟩
         rw [← hv]
         refine Inox.FLocal.feval_local (fun z hz => ?_) _

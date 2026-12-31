@@ -1740,6 +1740,22 @@ def readApps (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id
   let names := appNames certificate checked
   apps.filterMap fun (f, T) => (names.lookup f).map (·, T)
 
+/-- The instances of the functions with type parameters that the certificate's table of the symbols of
+the solver states, each with its type arguments (`InputRead.sortTy`) and with the name that Logos
+reads its function with (`logosNames`). The sorts of the functions of Logos don't give those at
+types of function values, whose codes are integers. -/
+def readInsts (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id × List Ty × Id) :=
+  let rows := (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom g, .atom "function", .atom f, _, .expr Ts@(_ :: _)] => match Ts.mapM R.sortTy with
+      | some θ => some (g, f.replace "\"" "", θ)
+      | none => none
+    | _ => none
+  if rows.isEmpty then [] else
+  let names := logosNames checked (rows.map (·.1)).eraseDups
+  rows.filterMap fun (g, f, θ) => (names.lookup g).bind fun g' => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ tps _ _ _ _) => if tps.length == θ.length then some (f, θ, g') else none
+    | _ => none
+
 /-- The witnesses that the certificate gives of the parameters of the quantifiers of the input,
 with the variables of the query that witness them. A source abstracts a quantifier to the
 literal of its instances, whose meaning its `where` gives: the quantifier, with the parameters

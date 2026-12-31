@@ -356,6 +356,14 @@ def DiffDef.apps (d : DiffDef) : List Expr :=
   let as := d.ws.map Expr.Variable
   [.Application d.f as, .Application d.g as]
 
+/-- The body `b` of a function with the type parameters `tparams` at the type arguments `tps`. -/
+def atTys (tparams : List Id) (tps : List Ty) (b : Expr) : Expr :=
+  if tps.isEmpty then b else Inox.TypeSubst.esubst (fun x => (tparams.zip tps).lookup x) b
+
+/-- The parameters `xs`, of the types `Ts`, of a function with the type parameters `tparams` at the type arguments `tps`. -/
+def parsAt (tparams : List Id) (tps : List Ty) (xs : List Id) (Ts : List Ty) : List Param :=
+  (xs.zip Ts).map fun (x, T) => .Param x (if tps.isEmpty then T else Inox.TypeSubst.dsubst (fun x => (tparams.zip tps).lookup x) T)
+
 /-- The application of what `f` evaluates to to `as`, where `f` is a lambda, or the application of one or the call of
 a function that gives one. -/
 def pushApp (fs : List FunDef) (as : List Expr) : Nat → Expr → Option Expr
@@ -364,9 +372,9 @@ def pushApp (fs : List FunDef) (as : List Expr) : Nat → Expr → Option Expr
     | .Lambda _ _ => some (.Application f as)
     | .Application (.Lambda ps b) as' => (pushApp fs as n b).map fun b => .Application (.Lambda ps b) as'
     | .Application f as' => (pushApp fs as' n f).bind (pushApp fs as n)
-    | .FunctionInvocation g [] es => match lookup_fun fs g with
-      | .Ok (.FunDef _ [] xs Ts _ b) => (pushApp fs as n b).map fun b =>
-        .Application (.Lambda ((xs.zip Ts).map fun (x, T) => .Param x T) b) es
+    | .FunctionInvocation g tps es => match lookup_fun fs g with
+      | .Ok (.FunDef _ tparams xs Ts _ b) => (pushApp fs as n (atTys tparams tps b)).map fun b =>
+        .Application (.Lambda (parsAt tparams tps xs Ts) b) es
       | _ => none
     | _ => none
 
@@ -407,9 +415,10 @@ def createdIn (fs : List FunDef) : Nat → Expr → List Expr
     | .Application (.Lambda ps b) as =>
       ((openSubs 100 b).flatMap fun s => s :: createdIn fs n s).map (underArgs ps as 100)
     | .Application f as => ((pushApp fs as 100 f).map (createdIn fs n)).getD []
-    | .FunctionInvocation g [] es => match lookup_fun fs g with
-      | .Ok (.FunDef _ [] xs Ts _ b) =>
-        let ps := (xs.zip Ts).map fun (x, T) => Param.Param x T
+    | .FunctionInvocation g tps es => match lookup_fun fs g with
+      | .Ok (.FunDef _ tparams xs Ts _ b) =>
+        let ps := parsAt tparams tps xs Ts
+        let b := atTys tparams tps b
         appliedBody ps es b :: createdIn fs n (.Application (.Lambda ps b) es)
       | _ => []
     | _ => []

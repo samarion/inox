@@ -703,10 +703,10 @@ def callValued (R : InputRead) (L : Link) (f : Id) (θ : List Ty) (ks : List LK)
       | _ => false) &&
     lamsPure R.ctors R.sorts (R.stepGt l) [] [] l && lamValuedB R [] {} ps b (erase_all Ts)
 
-/-- Where the call of `f` of the query has a value, that of the input has one: under partial functions, and where it always
+/-- Where the call of `f` of the query has a value, that of the input has one: in some readings under partial functions, and where it always
 has one. -/
 def callBack (R : InputRead) (L : Link) (f : Id) (θ : List Ty) (ks : List LK) : Bool :=
-  !R.total && R.keepStuck && !L.looseLets && !R.propAsm || R.total && callValued R L f θ ks
+  !R.total && R.keepStuck && !L.looseLets && !R.propAsm || callValued R L f θ ks
 
 omit [ByResults] in
 theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ a, o = some a ∧ p a = true := by
@@ -1818,7 +1818,7 @@ theorem link_callsBack [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
   intro f g ks k o hf θ hb hθ ids hids vs ws bs hbs hl2 hvs hvks m q hq
   subst hids
   simp only [callBack, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hb
-  rcases hb with ⟨⟨⟨htot, hks⟩, hll⟩, hpa⟩ | ⟨-, hb⟩
+  rcases hb with ⟨⟨⟨htot, hks⟩, hll⟩, hpa⟩ | hb
   · exact def_call_back hO hRsp hTW hTr htot hks hpa hll (assumesQD_of htot hks hpa)
       (assumesQDL_of htot hks hpa) hf hθ (argIds_nodup _) (argIds_length _) hbs hl2 hvs hvks hq
   · obtain ⟨n, a, ha⟩ := callValued_ok hO hTW hb hvs hbs

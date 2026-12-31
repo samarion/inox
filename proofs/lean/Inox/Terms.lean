@@ -1790,6 +1790,20 @@ def introNumber (kind : String) (t : Term) : Option Nat :=
       (.Apply (.UOp .not) (.Apply (.Apply (.UOp .set_member) c) _)) => constNumber c
   | _, _ => none
 
+/-- The representatives of lambdas that rules state under different conditions: a lambda of one branch may be that of
+another, and none of the conditions need hold in both. -/
+def sharedReps (applied : List (String × Nat)) (terms : List Term) : List Term := Id.run do
+  let mut seen : List (Term × Term) := []
+  let mut rest := terms
+  for (kind, n) in applied do
+    if kind == "SameLambda" then
+      for t in rest.take n do
+        match t with
+        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) _) c@(.UConst _ _)) => seen := (c, g) :: seen
+        | _ => pure ()
+    rest := rest.drop n
+  return (seen.filter fun (c, g) => seen.any fun (c', g') => c' == c && g' != g).map (·.1)
+
 /-- What the clauses of the rules are read with, besides the steps before them. -/
 structure RuleEnv where
   /-- the plain definitions of the `Define` rules, by the number of their constant -/
@@ -1805,6 +1819,8 @@ structure RuleEnv where
   free : List Nat
   /-- the constants that the instance of each rule makes -/
   made : List (Std.HashSet Nat)
+  /-- the representatives of lambdas that rules state under different conditions (`sharedReps`) -/
+  shared : List Term := []
 
 /-- The steps and the facts of the clauses that are read, the clauses that follow from a definition,
 and the targets of the `Enables` rules by the number of their constant, with their blockers, and in
@@ -1871,11 +1887,14 @@ def inst (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
   | _ => a.fact t
 
 /-- The clause `t` of a `SameLambda` rule: the representative of a lambda is a fresh constant that
-the lambda defines, unless a rule or an earlier step has it. -/
+the lambda defines, unless a rule or an earlier step has it, whatever the condition where others have it
+under another one (`RuleEnv.shared`). -/
 def sameLambda (E : RuleEnv) (a : RuleAcc) (t : Term) : RuleAcc :=
   match t with
   | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) l) c@(.UConst i _)) =>
-    if E.defined.contains i || a.has c then a.fact t else a.step (.defineGuardedR c g l)
+    if E.defined.contains i || a.has c then a.fact t
+    else if E.shared.contains c then (a.step (.define c l)).fact t
+    else a.step (.defineGuardedR c g l)
   | _ => a.fact t
 
 /-- The clause `t` of a `Typed` rule, `(=> g (= c true))`: the result `c` of a deferred typing, which
@@ -2052,7 +2071,7 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
       | some i => acc.insert i
       | none => acc) acc) {}
     own := fun i => differs.contains i || own.contains i || probes.contains i
-    free, made }
+    free, made, shared := sharedReps applied terms }
   (groups.zipIdx.foldlM (RuleAcc.rule E) {}).map fun a =>
     (a.steps, a.facts.toList ++ terms.drop n, a.derived.toList, a.cyclic)
 

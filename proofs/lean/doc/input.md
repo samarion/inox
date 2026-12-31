@@ -1548,8 +1548,17 @@ differ.
   makes of an operation, as `v => h(v, c)` in `x => h(x(c), c) + 1`. The certificate has no template for these, so the checker
   first reads the certificate with templates for them, from the definitions of the sources and from the lambdas
   of the input (`withDefs` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)). The input is the same (`readInput_withDefs`),
-  and `certifyTotal_sound` speaks of each certificate that is read (`certificatesOf`). Functions whose bodies have
-  lambdas or quantifiers, or that have type parameters, get no template.
+  and `certifyTotal_sound` speaks of each certificate that is read (`certificatesOf`). Functions with type parameters get
+  one for each instance that is called (`SourceDef.at`). Functions whose bodies have lambdas or quantifiers get no template. The
+  script gets the declarations of the variables of the input that only its templates have (`withVarDecls`).
+- A call of a function with type parameters is followed at its type arguments where the checker tells that its body
+  always has a value (`totS`), which types its results have (`hasIn`, [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)), and
+  which value a let names (`bodyInst`, [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
+- A function may return lambdas that ignore an argument, as `x => y => f(y)` does. Where the query applies one, the result is a
+  lambda too, and the checker takes it as one of the lambdas that the query names (`ranBodies` of
+  [`Rules.lean`](../Inox/Certify/Rules.lean)).
+- The same lambda may be in two branches of a conditional, where the solver has one name for both and states it under the
+  condition of each. The name is then defined whatever the conditions are (`sharedReps` of [`Terms.lean`](../Inox/Terms.lean)).
 - A program that doesn't compare functions has no constraint `h = g(1)` for the variable of
   `let h = g(1) in k(x => h(x) + 1)`. The link carries the let instead (`Link.lets`): the solutions that the theorems speak of
   give the variable the value of the expression (`LetAt`), so the two have one code, which is what the
