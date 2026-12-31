@@ -353,8 +353,9 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
   | .SetType _, T', r, h, hr, hp | .MapType _ _, T', r, h, hr, hp => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, -, -⟩ := smTyOk_spec h.1
-    simp only [resKind, valK, smKind_ek hk, Option.getD_some]
-    exact ek_vk_canon hrp hD hE hK (smKind_ek hk) hr
+    simp only [resKind]
+    rw [valK_sm hk (by intros; simp)]
+    exact sm_vk_canon hrp hD hE hK hk hr
   | .TupleType Ts, T', r, h, hr, hp => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
@@ -381,8 +382,9 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
       · next hc => exact (hP.dat hc hr hp).2 (lower_tyL hM hC (ownReps_plain hrp) hr h (lowerT_low _ _ _ _ _ _)).1
       · exact vk_any_of_vr (lower_tyL hM hC (ownReps_plain hrp) hr h (lowerT_low _ _ _ _ _ _)).1
     · obtain ⟨k, hk, -, -⟩ := smTyOk_spec h
-      rw [smKind_ek hk] at he
-      cases he
+      rcases smKind_cases hk with he' | ⟨_, _, he', -⟩
+      · rw [he'] at he; cases he
+      · cases he'
   | .TypeParameter a, T', r, h, hr, hp => by
     simp only [resTyOk] at h
     split at h
@@ -472,8 +474,9 @@ theorem resTy_has (hP : ResTyped cd Cd K C CT cs ss cg cl P)
   | .SetType _, T', r, h, hr, hp | .MapType _ _, T', r, h, hr, hp => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, -, -⟩ := smTyOk_spec h.1
-    simp only [resKind, valK, smKind_ek hk, Option.getD_some]
-    exact ek_has hD (smKind_ek hk) hr (hP.coll hp)
+    simp only [resKind]
+    rw [valK_sm hk (by intros; simp)]
+    exact sm_has hD hk hr (hP.coll hp)
   | .TupleType Ts, T', r, h, hr, hp => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
@@ -541,7 +544,7 @@ theorem resTy_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
   | .SetType _, T', r, h, hr | .MapType _ _, T', r, h, hr => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec h.1
-    exact ek_hasV hF hDV (smKind_ek hk) hok (rep_canon hr)
+    exact sm_hasV_low hF hDV hk hok (rep_canon hr)
   | .TupleType Ts, T', r, h, hr => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
@@ -563,7 +566,7 @@ theorem resTy_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
         (fun _ _ => ⟨_, rfl, trivial⟩) (ownReps_plain rfl) hr h
         (lowerT_low _ _ _ _ _ _)).2
     · obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec h
-      exact ek_hasV hF hDV (smKind_ek hk) hok (rep_canon hr)
+      exact sm_hasV_low hF hDV hk hok (rep_canon hr)
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h
     split at h

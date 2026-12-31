@@ -185,11 +185,19 @@ theorem ekOf_sigma {τ : List (Id × Id)} {ds : Insts} (ps : List Param) (U : Ty
     | cons p ps ih => cases p; simp only [ekPs, param_types, List.cons_append, ekOfs, ih]
   simp only [ekOf, h]
 
-/-- The kind of a variable of a type of sets or maps of elements of `ekOf`, or of a datatype whose
-fields are of such types. -/
+/-- The kind of a map over keys of a finite tag (`finTag`) whose keys and values have kinds of
+`ekOf`: a table, which `ekOf` never gives, so that such maps are no elements of sets or maps. -/
+def tabK (τ : List (Id × Id)) (ds : Insts) (A B : Ty) : Option LK :=
+  match ekOf τ ds A, ekOf τ ds B, finTag (erase A) with
+  | some k, some w, true => some (.mmap (some (erase A)) (some (erase B)) k w)
+  | _, _, _ => none
+
+/-- The kind of a variable of a type of sets or maps of elements of `ekOf`, of a map of `tabK`, or
+of a datatype whose fields are of such types. -/
 def smKind (τ : List (Id × Id)) (ds : Insts) (T : Ty) : Option LK :=
   match T with
-  | .SetType _ | .MapType _ _ => ekOf τ ds T
+  | .SetType _ => ekOf τ ds T
+  | .MapType A B => (ekOf τ ds T).or (tabK τ ds A B)
   | .ADTType s Us => if ds.rich s Us then ekOf τ ds T else none
   | _ => none
 
@@ -994,11 +1002,21 @@ theorem ekTyOk_sigma {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty ×
       simp only [ekPsOk, param_types, List.cons_append, ekTysOk, ← ih, Bool.and_assoc]
   simp only [ekTyOk, h]
 
+/-- The types of the maps of `tabK` whose lowering the bridge takes to tables: its keys and values are
+of `ekTyOk`, the sort of the keys is finite and listed and holds no map over finite keys, and that of
+the values has a default (`KeyFin`). -/
+def tabTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
+  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && finKey (trT D (lowTy τs M A)) &&
+      simpleSort (trT D (lowTy τs M B)) && finFreeD D (lowTy τs M A)
+  | _ => false
+
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
-the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite. -/
+the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite, or the map is one
+of `tabK` and of `tabTyOk`. -/
 def smTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Insts) (M : List (Ty × Id))
     (T' T : Ty) : Bool :=
-  (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T && ekTyOk D τ τs M T'
+  (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T &&
+    (if (ekOf τ ds T').isSome then ekTyOk D τ τs M T' else tabTyOk D τ τs M T')
 
 theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts := by
   induction Ts with
@@ -1270,7 +1288,7 @@ def valK (τ : List (Id × Id)) (ds : Insts) : Ty → LK
   | .TupleType Ts => .tuple (valKs τ ds Ts)
   | .SigmaType ps U => .tuple (valKps τ ds ps ++ [valK τ ds U])
   | .SetType E => (ekOf τ ds (.SetType E)).getD .any
-  | .MapType A B => (ekOf τ ds (.MapType A B)).getD .any
+  | .MapType A B => (ekOf τ ds (.MapType A B)).getD ((tabK τ ds A B).getD .any)
   | _ => .any
 /-- `valK` of each type. -/
 def valKs (τ : List (Id × Id)) (ds : Insts) : List Ty → List LK
