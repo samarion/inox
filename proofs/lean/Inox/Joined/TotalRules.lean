@@ -270,8 +270,18 @@ def callsInGuards (r : TermSteps) (keep : SmtTerm → Bool) : List SmtTerm :=
     | .imp g _ => (appTerms g).filter keep
     | _ => []
 
+/-- The calls that `keep` accepts of the bodies of the lambdas that the calls `C` apply. -/
+def lamBodyCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
+  let es := r.lambdas.filterMap fun e => match __eo_to_smt e.term with
+    | .eq lhs rhs => (smtArgs lhs).head?.map fun l => (e.params, smtHead lhs, l, appTerms rhs)
+    | _ => none
+  C.flatMap fun c =>
+    let us := smtArgs c
+    (es.filter fun (ps, h, l, _) => h == smtHead c && us.head? == some l && paramsB ps us).flatMap
+      fun (ps, _, _, ts) => (ts.map (substSmt (bindParams ps us))).filter keep
+
 /-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,
-those of the instances of the quantifiers of the query and of the bodies of its functions at their arguments,
+those of the bodies of the lambdas that their guards apply, those of the instances of the quantifiers of the query and of the bodies of its functions at their arguments,
 and of the bodies of the functions that they call. -/
 def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
@@ -280,7 +290,8 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let fs := freeFns R r L
   let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
-  let C := ((clauseCalls r keep).map Prod.snd ++ callsInGuards r keep).uniqT
+  let G := (callsInGuards r keep).uniqT
+  let C := ((clauseCalls r keep).map Prod.snd ++ G ++ lamBodyCalls r keep G).uniqT
   bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ (instCalls r keep C ++ bodyInstCalls r keep C)).uniqT
 
 /-- The calls of `A`, each with the conjuncts of its guard, that `K` doesn't have under a guard of some
@@ -384,7 +395,8 @@ def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let fs := freeFns R r L
   let keep := fun c => appCallIn R L D S c || (defEqT T c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
-  let C := ((clauseCalls r keep).map Prod.snd ++ callsInGuards r keep).uniqT
+  let G := (callsInGuards r keep).uniqT
+  let C := ((clauseCalls r keep).map Prod.snd ++ G ++ lamBodyCalls r keep G).uniqT
   bodyCands (fun c => srcCallsT T' c ++ freeSrc fs D S c) keep 2 (C ++ (instCalls r keep C ++ bodyInstCalls r keep C)).uniqT
 
 @[csimp] theorem totalCands_eq_once : @totalCands = @totalCandsOnce := by

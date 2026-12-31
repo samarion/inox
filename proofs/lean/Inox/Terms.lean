@@ -2671,7 +2671,8 @@ their bodies where the input has them (`Inox.Joined.InputRead.addMade`), and tho
 lambdas (`FnHints.inner`), or the constants that the steps define these as (`constDefs`). A lambda without
 captures that the steps define as a function without parameters, which lifts it (`TermSteps.lifts`), has the
 clause of this function: the solver may apply a part of the body of a lambda of the input as a lambda of its
-own, which the input doesn't have. They hold in every model. -/
+own, which the input doesn't have. So does one that captures constants alone, for the call of the function at these.
+They hold in every model. -/
 def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
   let baseNames := addClauseNames {} r.base
   let defs := constDefs r.fresh
@@ -2691,7 +2692,15 @@ def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term 
       | .Apply (.Apply (.UOp .eq) c) _ => some c
       | _ => none
     closed.filter fs.contains
-  (vars ++ closed).eraseDups.map fun l =>
+  -- the calls of such functions at constants that no step defines
+  let applied := r.lambdas.filterMap (·.args.head?)
+  let calls := if applied.isEmpty then [] else r.fresh.filterMap fun
+    | .define c t | .defineGuarded c _ t | .defineGuardedR c _ t => match t with
+      | .Apply _ _ => if applied.contains c && ((callArgs t).any fun as => as.all fun a =>
+          (asConst (__eo_to_smt a)).isSome && mentionsNone r.fresh a) then some t else none
+      | _ => none
+    | _ => none
+  (vars ++ closed ++ calls).eraseDups.map fun l =>
     .Apply (.Apply (.UOp .or) (.Boolean true))
       (.Apply (.Apply (.UOp .or) (Extend.mkEq l l)) (.Boolean false))
 

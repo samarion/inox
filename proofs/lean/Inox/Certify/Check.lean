@@ -458,13 +458,14 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
-  -- the input extended by the lambdas that the solver makes, which the query names: first those that
-  -- mention no variable of the solver
+  -- the input extended by the lambdas that the solver makes, which the query names: after the variables of the solver,
+  -- if some of them mention these
   let tys := solverVarTys certificate checked
   let lams := madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
-  let late := lams.filter fun e => !(solverVars (tys R) [e]).isEmpty
+  let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
-  let R := R.addMade (letLamConstraints made ++ lams.filter fun e => (solverVars (tys R) [e]).isEmpty)
+  let R := R.addMade (letLamConstraints made ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)
+  let late := lateMade certificate checked r R own0 us late
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
       (own0 ++ own ++ us.map fun (w, _) => (w, w))
