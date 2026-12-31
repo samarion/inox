@@ -323,6 +323,8 @@ programs whose functions may not terminate.
   the clauses `(=> b c)` that a later `Enables` rule adds included, and puts the steps that then
   depend on each other next to each other. `Inox/Rules/Model.lean` holds of any steps that have the
   assumptions of the proof as clauses (`closedCheck`), so that nothing relies on the arrangement.
+  The constants of lambdas that a cycle of steps defines have their definitions without the guards, and a
+  target in a cycle that starts calls means the parts of its blockers that are outside of the cycle.
 - **Equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`):** `enablesEqB` closes call arguments
   under chains of equalities and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
   `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).
