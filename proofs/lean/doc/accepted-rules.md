@@ -242,7 +242,8 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   mentioned by no base clause is the constant of some step (`constsBefore_of_apart`), which can be neither the step
   itself (`Introduces`) nor one after it (`Apart`).
   [`Coverage/SemMeant.lean`](../Inox/Rules/Coverage/SemMeant.lean) gets the rest for steps in order:
-  where each block is one step, no target means its calls (`semTargetsP_ordered`), as its blockers are of the steps before it. So
+  the calls of a target that means them come after what they mention and its blockers reach them, given all these
+  targets (`semTargetsP_meant`, for blocks of any steps), as the check keeps only such targets. So
   `enablesMeant_of_ordered` derives `EnablesMeant` from the order, the blockers being there and `ConstsBefore`'s
   premise, and `enablesMeant_of_read` gets the second from what the rule reader proves of its steps:
   `Introduced.Read.blockers` (each `Enables` step has blockers, as `RuleAcc.enables` only adds a target with one). What it still takes as
