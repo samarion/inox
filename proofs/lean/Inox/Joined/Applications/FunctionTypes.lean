@@ -268,7 +268,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
       · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
         exact ⟨h1, argN_csame hO hK hC hS hN ⟨(argN_of_has hS hcl hN hH).1, h1⟩
-          ⟨(argN_of_has hS hcl hN hd.1).1, argN_val hS hcl hN hp hd.1⟩ hvk hd.2.1 hd.2.2.symm⟩
+          ⟨(argN_of_has hS hcl hN hd.1).1, argN_val hS hcl hN hp hd.1⟩ hvk hd.2.1 (canonA_of_canonD _ hd.2.2.symm)⟩
     | some g =>
       -- the code of a function value, in either reading
       have hcode : CodeTy O R L g w ∧ ∃ j B,

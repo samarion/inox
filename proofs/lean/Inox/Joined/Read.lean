@@ -52,6 +52,26 @@ import all Logos.Sexp
 
 @[expose] public section
 
+namespace Inox.Lowered
+open Inox.Semantics
+
+mutual
+/-- No map of the kind has keys of Booleans or bit-vectors (`finTag`), at any depth of its sets,
+maps and tuples. -/
+def LK.noFinKeys : LK → Bool
+  | .mmap A _ k w => !(A.any fun T => finTag (erase T)) && k.noFinKeys && w.noFinKeys
+  | .mset _ e => e.noFinKeys
+  | .tuple ks | .tupd _ ks => LK.noFinKeyss ks
+  | _ => true
+/-- `LK.noFinKeys` of each kind. -/
+def LK.noFinKeyss : List LK → Bool
+  | [] => true
+  | k :: ks => k.noFinKeys && LK.noFinKeyss ks
+end
+
+
+end Inox.Lowered
+
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
@@ -188,11 +208,24 @@ theorem ekOf_sigma {τ : List (Id × Id)} {ds : Insts} (ps : List Param) (U : Ty
     | cons p ps ih => cases p; simp only [ekPs, param_types, List.cons_append, ekOfs, ih]
   simp only [ekOf, h]
 
-/-- The kind of a variable of a type of sets or maps of elements of `ekOf`, or of a datatype whose
-fields are of such types. -/
+/-- The kind of a map over keys of a finite tag (`finTag`) whose keys and values have kinds of
+`ekOf`: a table, which `ekOf` never gives, so that such maps are no elements of sets or maps. -/
+def tabK (τ : List (Id × Id)) (ds : Insts) (A B : Ty) : Option LK :=
+  match ekOf τ ds A, ekOf τ ds B, finTag (erase A) with
+  | some k, some w, true => some (.mmap (some (erase A)) (some (erase B)) k w)
+  | _, _, _ => none
+
+/-- The kinds of maps whose keys are of a kind of tables (`LK.isTab`): those of `tabK`. -/
+def tabElemK (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
+  | .MapType A B => if (ekOf τ ds A).any LK.isTab then tabK τ ds A B else none
+  | _ => none
+
+/-- The kind of a variable of a type of sets or maps of elements of `ekOf`, of a map of `tabK`, or
+of a datatype whose fields are of such types. -/
 def smKind (τ : List (Id × Id)) (ds : Insts) (T : Ty) : Option LK :=
   match T with
-  | .SetType _ | .MapType _ _ => ekOf τ ds T
+  | .SetType _ => ekOf τ ds T
+  | .MapType A B => (ekOf τ ds T).or (tabK τ ds A B)
   | .ADTType s Us => if ds.rich s Us then ekOf τ ds T else none
   | _ => none
 
@@ -967,8 +1000,9 @@ def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty
     (findData D (lowData M s tps)).isSome && (foNames D).contains (lowData M s tps)
   | .RefinementType _ T _ => ekTyOk D τ τs M T
   | .TupleType Ts => ekTysOk D τ τs M Ts && (findTuple D (trTs D (lowTys τs M Ts))).isSome
-  | .SetType A => ekTyOk D τ τs M A
-  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && infSort (trT D (lowTy τs M A))
+  | .SetType A => ekTyOk D τ τs M A && finFreeD D (lowTy τs M A)
+  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B &&
+    (infSort (trT D (lowTy τs M A)) && finFreeD D (lowTy τs M A))
   | .SigmaType ps U => ekPsOk D τ τs M ps && ekTyOk D τ τs M U &&
     (findTuple D (trTs D (lowTys τs M (param_types ps ++ [U])))).isSome
   | _ => false
@@ -996,11 +1030,21 @@ theorem ekTyOk_sigma {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty ×
       simp only [ekPsOk, param_types, List.cons_append, ekTysOk, ← ih, Bool.and_assoc]
   simp only [ekTyOk, h]
 
+/-- The types of the maps of `tabK` whose lowering the bridge takes to tables: its keys and values are
+of `ekTyOk`, the sort of the keys is finite and listed and holds no map over finite keys, and that of
+the values has a default (`KeyFin`). -/
+def tabTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
+  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && finKey (trT D (lowTy τs M A)) &&
+      simpleSort (trT D (lowTy τs M B)) && finFreeD D (lowTy τs M A)
+  | _ => false
+
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
-the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite. -/
+the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite, or the map is one
+of `tabK` and of `tabTyOk`. -/
 def smTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Insts) (M : List (Ty × Id))
     (T' T : Ty) : Bool :=
-  (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T && ekTyOk D τ τs M T'
+  (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T &&
+    (if (ekOf τ ds T').isSome then ekTyOk D τ τs M T' else tabTyOk D τ τs M T')
 
 theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts := by
   induction Ts with
@@ -1272,7 +1316,7 @@ def valK (τ : List (Id × Id)) (ds : Insts) : Ty → LK
   | .TupleType Ts => .tuple (valKs τ ds Ts)
   | .SigmaType ps U => .tuple (valKps τ ds ps ++ [valK τ ds U])
   | .SetType E => (ekOf τ ds (.SetType E)).getD .any
-  | .MapType A B => (ekOf τ ds (.MapType A B)).getD .any
+  | .MapType A B => (ekOf τ ds (.MapType A B)).getD ((tabK τ ds A B).getD .any)
   | _ => .any
 /-- `valK` of each type. -/
 def valKs (τ : List (Id × Id)) (ds : Insts) : List Ty → List LK
@@ -1592,6 +1636,44 @@ def qArgs (S : List Id) : List Ty → Bool
   | [] => true
   | T :: Ts => qArg S T && qArgs S Ts
 end
+
+/-- A type of `qArg` that holds no map over Booleans or bit-vectors (`finFreeD`): its values of one
+SMT value have one normal form `canonD`, as the graphs of the functions that decode their arguments
+ask. -/
+def qArgF (D : List Data) (S : List Id) (T : Ty) : Bool := qArg S T && finFreeD D T
+
+theorem qArgF_spec {D : List Data} {S : List Id} {T : Ty} (h : qArgF D S T = true) :
+    qArg S T = true ∧ finFreeD D T = true := by
+  simpa only [qArgF, Bool.and_eq_true] using h
+
+/-- The type of the keys of the tables that the values of the type `T` are lowered to: the erased
+type of the keys of a map over Booleans or bit-vectors (`finTag`), under refinements. -/
+def tabKeyOf : Ty → Option Ty
+  | .MapType A _ => if finTag (erase A) then some (erase A) else none
+  | .RefinementType _ T _ => tabKeyOf T
+  | _ => none
+
+/-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
+ones. -/
+def lowKeyTy : Ty → Ty
+  | .BVType _ w => .BVType false w
+  | T => T
+
+/-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
+there is one: of `qArg`, and either without maps over Booleans or bit-vectors (`qArgF`) or, where
+`T` is a type of maps that are lowered to tables (`tabKeyOf`), a map over the type of the lowered
+keys of these tables whose values hold no such maps. -/
+def qArgT (D : List Data) (S : List Id) (T : Option Ty) (T' : Ty) : Bool :=
+  qArg S T' && (finFreeD D T' || match T', T.bind tabKeyOf with
+    | .MapType K V, some A => Inox.Lowered.tyEq 100 K (lowKeyTy A) && finTag K && finFreeD D V
+    | _, _ => false)
+
+/-- `qArgT` of each type `Ts'` of parameters of a dispatcher, for the types `Ts` of arguments of the
+input at their positions. -/
+def qArgsT (D : List Data) (S : List Id) : List Ty → List Ty → Bool
+  | _, [] => true
+  | [], T' :: Ts' => qArgT D S none T' && qArgsT D S [] Ts'
+  | T :: Ts, T' :: Ts' => qArgT D S (some T) T' && qArgsT D S Ts Ts'
 
 theorem plainQFields_iff {S : List Id} :
     ∀ {Ts : List Ty}, plainQFields S Ts = true ↔ ∀ T ∈ Ts, plainQField S T = true

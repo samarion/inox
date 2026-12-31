@@ -4057,13 +4057,14 @@ codes (`Link.argN`), and the lowerings of the arguments, at the kind of the para
 `A` of the query with the stored types of `A` (`rk`). -/
 def deepSort (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   L.argN R T && qArg (plainDatas (dataOf r)) A && (kind (dataOf r) A).isSome &&
-    rk (dataOf r) (rkIn (L.rkInsts R (dataOf r))) (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A
+    rk (dataOf r) (rkIn (L.rkInsts R (dataOf r))) (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A &&
+    finFreeD (dataOf r) A && (argK L.τ (L.ds R) (L.cg R) T).tabFree && L.kindsTabFree R
 
 /-- The key types of the type `A` of the typing symbol `t` are of the kinds of keys of its kind
 (`tagsB`). -/
 def Link.symTags (L : Link) (R : InputRead) (r : TermSteps) (t : Id) (A : Ty) : Bool :=
   match L.tys.find? (·.1 == t) with
-  | some (_, k, _) => tagsB (L.sig R) (keysCDatas (dataOf r)) k A
+  | some (_, k, _) => tagsB (L.sig R) (keysCDatas (dataOf r)) k A && k.tabFree
   | none => true
 
 /-- The typing symbol of a parameter of the type `T` of `Link.decDeep` says that the lowered argument is
@@ -4452,18 +4453,29 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
     | some A => (freeSigs r).all fun s => s.name != g || tysEqB (s.params.map Prod.snd) [A]
     | none => true)
 
+/-- `A` is the sort of a map over keys of a kind of tables (`tabElemK`), whose datatypes reach no refined
+field (`plainFields`) and whose keys and values are first-order (`mapsPlain`): the program of the query
+types all its values. -/
+def tabSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
+  (tabElemK L.τ (L.ds R) T).isSome && Inox.Lowered.tyEq 100 (lowTy L.τs L.μ T) A &&
+  (let Rf := L.refinements R
+  let ns := plainNames (dataOf r) Rf
+  plainFields (dataOf r) Rf ns && mapsPlain L.τs L.μ ns (L.mapFree R r) T)
+
 /-- The values of the sort of the parameter of the typing symbol `g` that it holds of are typed in the
 program of the query: the sort lowers its type at a plain kind (`fieldTyOk`), or is that of the
 integers of the codes for a type of functions, or of a set or a map at its kind (`elemSym`), of tuples
-of primitive values (`tupSym`), of a wrapper of a type parameter, or of values with function values
-inside, at their kind, without refined fields (`plainSym`). -/
+of primitive values (`tupSym`), of a wrapper of a type parameter, of values with function values
+inside, at their kind, without refined fields (`plainSym`), or of a map over keys of a kind of tables
+(`tabSym`). -/
 def symSortOk (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) => (freeSigs r).all fun s => s.name != g || match s.params.map Prod.snd with
     | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
       ekIs L.τ (L.ds R) T k && elemSym R r L T A ||
       k.plain && tupSym (dataOf r) T A ||
       wrapSymOk R r L k A ||
-      ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A)
+      ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A) ||
+      (tabElemK L.τ (L.ds R) T).any (k.eqB ·) && tabSym R r L T A
     | _ => false
 
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values
@@ -4502,7 +4514,7 @@ def nfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   (L.appTy R g matches some (.FunctionType _ _)) &&
   (freeSigs r).all (fun s => s.name != f ||
     !s.app && !s.fail && (s.ret matches .BooleanType) && match s.params.map Prod.snd with
-      | .IntegerType :: Ts => Ts.all (qArg SD)
+      | .IntegerType :: Ts => Ts.all (qArgF (dataOf r) SD)
       | _ => false) &&
   (L.appTy R f).isNone && L.υ.all (·.2 != f) &&
   L.mg.all (fun m => m.h != f && m.c != f) && L.cs.all (·.1 != f) && L.fps.all (·.1 != f) &&
@@ -4539,7 +4551,7 @@ def nfCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) : Id × 
   (L.appTy R g matches some (.FunctionType _ _)) &&
   O.free.all (fun s => s.name != f ||
     !s.app && !s.fail && (s.ret matches .BooleanType) && match s.params.map Prod.snd with
-      | .IntegerType :: Ts => Ts.all (qArg SD)
+      | .IntegerType :: Ts => Ts.all (qArgF O.data SD)
       | _ => false) &&
   (L.appTy R f).isNone && L.υ.all (·.2 != f) &&
   L.mg.all (fun m => m.h != f && m.c != f) && L.cs.all (·.1 != f) && L.fps.all (·.1 != f) &&
@@ -5426,7 +5438,7 @@ def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g
   s.name != g || !s.app && !s.fail && L.resTo R r g U s.ret &&
     (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
     (match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (qArg (foDatas (dataOf r)))
+      | .IntegerType :: Ts' => Ts'.all (qArgF (dataOf r) (foDatas (dataOf r)))
       | _ => false) &&
     (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome
 
@@ -5436,7 +5448,7 @@ def waFreeO (O : StepsOnce) (R : InputRead) (L : Link) (Ts : List Ty) (U : Ty) (
   s.name != g || !s.app && !s.fail && L.resToO O R g U s.ret &&
     (O.fo).all (foData O.data (O.fo)) &&
     (match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (qArg (O.fo))
+      | .IntegerType :: Ts' => Ts'.all (qArgF O.data (O.fo))
       | _ => false) &&
     (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome
 
@@ -6342,7 +6354,7 @@ def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   SD.all (foData (dataOf r) SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
-    As.all (fun A => qArg SD A || A matches .FunctionType _ _)
+    As.all (fun A => qArgF (dataOf r) SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- `appSigOk`, which reads the lists of `StepsOnce` from `O`. -/
@@ -6354,7 +6366,7 @@ def appSigOkO (O : StepsOnce) (L : Link) (s : Sig) : Bool :=
   SD.all (foData O.data SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
-    As.all (fun A => qArg SD A || A matches .FunctionType _ _)
+    As.all (fun A => qArgF O.data SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- `appSigOk`, which reads the lists of `StepsOnce` once. -/
@@ -6379,7 +6391,7 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   SD.all (foData (dataOf r) SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As _ :: As' => tysEqB As As' &&
-    As.all (fun A => qArg SD A || A matches .FunctionType _ _)
+    As.all (fun A => qArgF (dataOf r) SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- `failSigOk`, which reads the lists of `StepsOnce` from `O`. -/
@@ -6392,7 +6404,7 @@ def failSigOkO (O : StepsOnce) (L : Link) (s : Sig) : Bool :=
   SD.all (foData O.data SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As _ :: As' => tysEqB As As' &&
-    As.all (fun A => qArg SD A || A matches .FunctionType _ _)
+    As.all (fun A => qArgF O.data SD A || A matches .FunctionType _ _)
   | _ => false
 
 /-- `failSigOk`, which reads the lists of `StepsOnce` once. -/
@@ -6561,7 +6573,7 @@ theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U
     s.app = false ∧ s.fail = false ∧ L.resTo R r g U s.ret = true ∧
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       (∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-        ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∧
+        ∀ T ∈ Ts', qArgF (dataOf r) (foDatas (dataOf r)) T = true) ∧
       (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome = true := by
   unfold waFree at h
   simp only [hn, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -7364,8 +7376,50 @@ def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (T
   if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome &&
     (!isFnTy T || L.ontoFn R T) then L.freeElem R r T else none
 
+/-- `Link.sortTyped` and `Link.guardSort` at a map of `tabElemK`, whose type is of `tabTyOk`. -/
+def Link.tabSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
+  let D := dataOf r
+  let A := lowTy L.τs L.μ T
+  tabTyOk D L.τ L.τs L.μ T && Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
+    wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D &&
+    (L.symTy R T).any (Inox.Lowered.tyEq 100 · A)
+
+/-- The keys of a map of `tabElemK` are first-order and all what values of the input are lowered to,
+and so are its values, which have no maps over Booleans or bit-vectors (`finFreeD`) and whose parts are
+given as `rightTy` says. -/
+def Link.tabRight (L : Link) (R : InputRead) (r : TermSteps) (ky : Ty → Bool) : Ty → Bool
+  | .MapType A B =>
+    ky A && ontoTy L.τs (L.ontoData R r) (fun _ => false) ky A &&
+      ontoTy L.τs (L.ontoData R r) (fun _ => false) ky B &&
+      rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) B &&
+      finFreeD (dataOf r) (lowTy L.τs L.μ B)
+  | _ => false
+
+/-- `Link.guardElem` at a map over keys of a kind of tables (`tabElemK`), whose type is of `tabTyOk`
+and whose keys and values are given by values of the input (`Link.tabRight`). -/
+def Link.guardTab (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  match tabElemK L.τ (L.witDs R) T with
+  | some k =>
+    let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
+    if L.tabSort R r T && (L.tabRight R r ky T &&
+        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
+    then some (lowTy L.τs L.μ T, k) else none
+  | none => none
+
+/-- `Link.guardElem` at a type whose values are lowered along the type (`Link.gk`). -/
+def Link.guardFn (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  match L.gk R T with
+  | some k =>
+    let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
+    if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
+        (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
+          finFreeD (dataOf r) (lowTy L.τs L.μ T)))
+    then some (lowTy L.τs L.μ T, k) else none
+  | none => none
+
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
-values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
+values: the type that `T` is lowered to, for a type of elements (`ekOf`), for a map over keys of a kind
+of tables (`Link.guardTab`), and for one whose values are
 lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
 of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`).
 The key types of the sort are of the kinds of keys of the kind (`tagsB`), which the symbol needs to
@@ -7375,15 +7429,10 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
   | some k =>
     let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
     if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T &&
-        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
+        (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
+          finFreeD (dataOf r) (lowTy L.τs L.μ T)))
     then some (lowTy L.τs L.μ T, k) else none
-  | none => match L.gk R T with
-    | some k =>
-      let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
-      if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
-          tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
-      then some (lowTy L.τs L.μ T, k) else none
-    | none => none
+  | none => (L.guardTab R r T).or (L.guardFn R r T)
 
 /-- `Link.qtyElem` for a type `T` without refinements whose values the typing symbol `g` guards in the
 query (`guardedParam`): the symbol is one of `T` up to the names of the variables that it binds, at the
@@ -9747,7 +9796,8 @@ def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) :
   eqTyCheck (dataOf r) T' &&
     (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U &&
         foKeys R.ctors R.sorts U ||
-      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
+      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U &&
+        finFreeD (dataOf r) T')
 
 /-- A witness that the function values of the expressions `a` and `b` of the query differ, applied by `t`
 to the variables `ws`: two expressions `f` and `g` of the input are lowered to `a` and `b`

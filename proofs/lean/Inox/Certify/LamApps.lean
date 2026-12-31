@@ -135,7 +135,7 @@ theorem LamSrc.Coded.capture {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsA
   let us (p : LiftCap) : Value := if K p then v' p else v p
   have hws : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (ws p) (us p) ∧
-      (us p = v p ∨ EqTy D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
+      (us p = v p ∨ EqTyF D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
     intro p hp
     by_cases hK : K p
     · have := hw' p ((hkeep p).2 (.inr ⟨hp, hK⟩))
@@ -288,7 +288,7 @@ theorem LamSrc.Coded.capture {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsA
 /-- The values of the kind `k`, lowered to the type `ty` of the query, are of a type of `Link.classOk`, and those of `ty`
 that Logos finds equal have one normal form: sets, maps, tuples and datatypes, whatever function values they hold. -/
 def heldKind (R : InputRead) (L : Link) (D : List Data) (k : LK) (ty : Ty) : Bool :=
-  eqTyCheck D ty && (capDTy R L k).any fun T =>
+  eqTyCheck D ty && finFreeD D ty && (capDTy R L k).any fun T =>
     (!ByResults.on || perTy R.program (erase T)) && L.classOk R k (erase T)
 
 /-- The lowering of the values of the kind `k` to the type `ty` of the query keeps their classes: these are of a scalar type,
@@ -328,9 +328,9 @@ theorem classKind_inj {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted
     obtain ⟨-, hk⟩ := hk
     cases hk
     simp only [heldKind, hT', Option.any_some, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨hE, hp, hc⟩ := h
+    obtain ⟨⟨hE, hfr⟩, hp, hc⟩ := h
     exact classOk_same hO hInj hT' hc (fun on => hp.resolve_left (by simp [on])) h1 h2 v1 v2
-      ((trV_canonD_eq hD (eqTy_of_check hD hE) t1 t2).mp he)
+      ((trV_canonD_eq hD (eqTy_of_check hD hE) t1 t2 (noFin_hasV hfr t1) (noFin_hasV hfr t2)).mp he)
   unfold partKind at h
   split at h
   · next g =>

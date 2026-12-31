@@ -377,15 +377,40 @@ through the types of its fields counts as infinite, as Inox's `keyCount` counts 
 a type argument isn't used and the type has finitely many values.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
-A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
-SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `infSort` holds of the
-sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
-entry for every other key, which the bridge does not build yet.
+In the SMT bridge, a map whose keys are Booleans or bit-vectors (and so characters, rounding modes
+and floating-point numbers, which reach the bridge as bit-vectors) is the table of Logos that lists
+every key of its sort (`mapV`, `tableOf`, `Inox/FinMaps.lean`), with the default of the sort of its
+values: Logos compares such maps by their tables, as the semantics compares them key by key
+(`trV_map_eq_fin`, `keys_cover_keyFin`, `Inox/Data.lean`). `Source.kind` (`Inox/Source.lean`) gives
+such a map a kind only where its values are of a sort without datatypes, functions or maps
+(`simpleSort`), whose default is a canonical value. The parts of a table that the typed terms read
+(`partSteps`, `Inox/TypedTerms/Steps.lean`) are its values at selects whose key is of the sort of its
+keys (`keyTyped`), and its default is not read: the default of a table is that of the sort of its
+values, not the default of the Inox map.
+
+Maps whose keys are the unit type or a datatype are still refused by the bridge, until the
+semantics counts the values of a datatype exactly at every depth of its sorts.
 
 The normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
 and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by their defaults and
 entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
 not by an assumption.
+
+The relation of lowered values (`VK`, `Inox/Lowered/Kinds.lean`) relates a map whose stored key
+type is Booleans or bit-vectors, at a kind of keys of these, as a table over all the keys of the
+type (`tabAt`, `TabRel`, `MapLooks`): each key of the type finds related values, as `mgetK` looks
+them up by `canonK` (`Inox/NormalFormK.lean`), and the keys of the lowered map are keys of the
+table. Every other map is related by its lookups and default as before (`LookRel`). Some steps still
+refuse tables by a check, which no certificate accepted before loses, since `ekOf`
+(`Inox/Joined/Read.lean`) still gives map kinds only to `countless` key types:
+- merges of maps (`MapMerge` in `Inox/Lowered/Lower.lean`, `lowersCheck` and the `mapMerge` rule ask
+  `tabAtB` false);
+- the classes of map values (`ck`, `Inox/Joined/ClassTypes.lean`, asks a `countless` stored key
+  type);
+- the typings of maps by symbols and witnesses of keys (`mapSymKind`, `mapAlts` and `KeyWit.ok`,
+  `Inox/TypedTerms`, ask `tabAtB` false), whose `MapIs` still states lookups by `LookRel`.
+The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
+over finite keys.
 
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,

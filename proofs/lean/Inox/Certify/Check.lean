@@ -998,6 +998,9 @@ def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
     let Fs := failTysOf on certificate
     if Fs.isEmpty then none else why (Ls ++ Fs)
 
+/-- The equation of `solutionWhyWith`, made here once, so that the modules that unfold it share it. -/
+theorem solutionWhyWith_eq_1 : type_of% @solutionWhyWith.eq_1 := @solutionWhyWith.eq_1
+
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`), from the certificates of `certificatesOf`. -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=

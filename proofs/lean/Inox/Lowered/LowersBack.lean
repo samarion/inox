@@ -4637,7 +4637,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     obtain ⟨zs, hz, -⟩ := Compared.so_map_put (fuel := F) (hc hok) (v := yv) ⟨by simp [cmpVals], hkx⟩
       (fun a b hm => ⟨by simp [cmpVals, valParts, mem_entryKeys hm], hmk a b hm⟩)
     simp [hz])
-  case mapMerge t t' a a' b b' A0' B0' A1' B1' A2' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
+  case mapMerge t t' a a' b b' A0' B0' A1' B1' A2' kk w g tps hg hkk hwk htab htab1 ht ha hb iht iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
     obtain ⟨vs, hvs⟩ := invoke_args_ok hv

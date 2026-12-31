@@ -139,7 +139,8 @@ def lamLowB (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : List Dat
     (e : Equation) (kd : Id → LK) (h : Id)
     (vs : List Id) (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
   match L.appTy R h, (L.sig R).apps h with
-  | some (.FunctionType _ U), some (ks, k) =>
+  | some (.FunctionType Ts U), some (ks, k) =>
+    Ts.all (fun T => (tabKeyOf T).isNone) &&
     argKindsB (foDatas D) ks (xs.map Prod.snd) && keysOkBs (keysCDatas D) ks (xs.map Prod.snd) &&
     (foDatas D).all (foData D (foDatas D)) && decide (xs.map Prod.fst).Nodup &&
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
@@ -380,7 +381,7 @@ which applies the codes of function values, where its calls have the value of a 
 where the function value has none (`dfltTy`), and the values of its arguments are those of one normal form. -/
 def appRes (R : InputRead) (L : Link) (D : List Data) (s : Sig) : Option (List LK × LK) :=
   if !s.app && (dfltTy R L s).isSome && (foDatas D).all (foData D (foDatas D)) &&
-      (s.params.map Prod.snd).all (qArg (foDatas D)) then (L.sig R).apps s.name else none
+      (s.params.map Prod.snd).all (qArgF D (foDatas D)) then (L.sig R).apps s.name else none
 
 /-- The type and the kind of the values of the call `u` of a function of the query that applies the codes of
 function values (`appRes`), or that lifts a lambda of the body of a function. -/
@@ -702,11 +703,11 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRe
   · cases hb
   next Ts U ks k hT hA =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-  obtain ⟨⟨⟨⟨⟨⟨h1, hk⟩, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hb
+  obtain ⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, hk⟩, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hb
   obtain ⟨e', he', h4⟩ := List.any_eq_true.mp h4
   obtain ⟨b', hb', h4⟩ := List.any_eq_true.mp h4
   refine ⟨Ts, U, ks, k, b', ?_, by rw [hpar]; rfl, hT, hA, h1, hk, List.all_eq_true.mpr hp, h2, ?_, ?_,
-    h5⟩
+    h5, fun T hT' => Option.isNone_iff_eq_none.mp (h0 T hT')⟩
   · obtain ⟨b1, hb1, h1, -⟩ := runTo_of_opBodies (P := R.program) hO hb'
     refine runTo_trans ?_ (runTo_weaken h1)
     rcases List.mem_cons.mp hb1 with rfl | hb1

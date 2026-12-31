@@ -672,7 +672,9 @@ theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
   have hcan : ∀ {vs vs' : List Value}, List.Forall₂ (HasV (dataOf r)) vs (s.params.map Prod.snd) →
       List.Forall₂ (HasV (dataOf r)) vs' (s.params.map Prod.snd) →
       vs.map (trV (dataOf r)) = vs'.map (trV (dataOf r)) → canonDs vs = canonDs vs' := fun {vs vs'} hvs hvs' htr =>
-    trVs_canonDs hD hfo vs vs' _ (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact hqa p hp)
+    trVs_canonDs hD hfo vs vs' _
+      (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact (qArgF_spec (hqa p hp)).1)
+      (fun T hT => by obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT; exact (qArgF_spec (hqa p hp)).2)
       (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') htr
   refine ⟨_, hG, fun vs v hvs hv => ?_⟩
   rw [hret]

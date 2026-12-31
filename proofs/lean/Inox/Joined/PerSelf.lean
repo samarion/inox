@@ -350,7 +350,7 @@ theorem perS_parts [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.Ty
       have ⟨ha, hb⟩ := hab.tcv
       by_cases hf : foI P T
       · exact perF_mono (fun _ _ _ h => .inr h) (perT_unfold (perT_of_foI _ _ _ hf.1 hf.2 hp ha hb
-          (tr_fo (trq_sameRes hab (tcv_tr ha)) hf.1)))
+          (tr_fo (trq_sameRes hab (tcv_tr ha)) hf.1 hf.2)))
       rcases selfParts_out hG hT with ⟨h, hk⟩ | ⟨Ts, U, rfl, hl, hU, hTs⟩ | ⟨Ts, rfl, h⟩ | ⟨s, tps, rfl, heq, h⟩
       · exact absurd ⟨h, FoKeys.of_foKeys hk⟩ hf
       · obtain ⟨pTs, pU, rU⟩ := perTy_rk_fn hp

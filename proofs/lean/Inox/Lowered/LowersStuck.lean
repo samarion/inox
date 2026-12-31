@@ -91,7 +91,7 @@ theorem bool_same {A : Asm} {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
     refine ⟨B, fun f hf => ?_⟩
     rw [feval_boolA, e f hf, ← h]
     cases vk_any.mp hv with
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases vk_data.mp h; rfl
       all_goals (cases v <;> cases v' <;> first | rfl | exact h.elim)
@@ -331,7 +331,7 @@ theorem any_nonBv {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} (r : VK K 
       | _ => Result.Stuck) = Result.Stuck := by
   cases vk_any.mp r with
   | prim hp => exact h
-  | @kind k _ _ hk r =>
+  | @kind k _ _ hk _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp r; rfl
     all_goals (cases v <;> cases v' <;> first | rfl | exact r.elim)
@@ -353,7 +353,7 @@ theorem isCtor_stuck {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value}
   cases vk_any.mp r with
   | prim hp => cases v <;> simp_all [IsPrim]
   | adt => simp at h
-  | @kind k _ _ hk r =>
+  | @kind k _ _ hk _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp r; simp at h
     all_goals (cases v <;> cases v' <;> first | rfl | exact r.elim)
@@ -2962,7 +2962,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       cases vk_any.mp rt with
       | tuple hs' => exact nth_stuck_len (anyRs_length hs') hs
       | prim hp => exact hs
-      | @kind k _ _ hk r =>
+      | @kind k _ _ hk _ r =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
         · cases vk_data.mp r; rfl
         all_goals (cases t <;> cases t' <;> first | rfl | exact r.elim)
@@ -3318,7 +3318,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       cases vk_any.mp r with
       | prim hp => cases va <;> simp [IsPrim] at hp ⊢
       | adt hc hws => exact hA hc (anyRs_length hws) rfl rfl
-      | @kind k _ _ hk r =>
+      | @kind k _ _ hk _ r =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
         · cases vk_data.mp r with
           | mk hc _ hws => exact hA hc (vks_length (vks_rels.mpr hws)).1 rfl rfl
@@ -4368,7 +4368,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨m0, hm0⟩ := ihm Bf env env' hΓ hTy fuel hfn hst
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
-  case mapMerge t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
+  case mapMerge t t' a a' b b' kk w g tps hg hkk hwk htab htab1 ht ha hb iht iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hok := elK_of_key (E := S.eqSorts) hkk
     simp only [fevalA] at hs

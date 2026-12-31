@@ -516,7 +516,7 @@ theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAd
   let us (p : LiftCap) : Value := if K p then v' p else v p
   have hws : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (ws p) (us p) ∧
-      (us p = v p ∨ EqTy D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
+      (us p = v p ∨ EqTyF D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
     intro p hp
     by_cases hK : K p
     · have := hw' p (hkeep p hp hK.1 hK.2)

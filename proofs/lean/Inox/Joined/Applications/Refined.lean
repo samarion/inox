@@ -363,7 +363,7 @@ theorem nfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
     (∃ Ts U, L.appTy R g = some (.FunctionType Ts U)) ∧ (∀ s ∈ freeSigs r, s.name = f →
       s.app = false ∧ s.fail = false ∧ s.ret = .BooleanType ∧
         ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∧
+          ∀ T ∈ Ts', qArgF (dataOf r) (foDatas (dataOf r)) T = true) ∧
     L.appTy R f = none ∧ (∀ p ∈ L.υ, p.2 ≠ f) ∧ (∀ m ∈ L.mg, m.h ≠ f ∧ m.c ≠ f) ∧
     (∀ p ∈ L.cs, p.1 ≠ f) ∧ (∀ q ∈ L.fps, q.1 ≠ f) ∧ L.lm.lookup f = none ∧
     L.lc.lookup f = none ∧ L.lf.lookup f = none ∧ (∀ t ∈ L.tysAll, t.1 ≠ f) ∧
@@ -472,7 +472,10 @@ theorem nf_ty {O : Oracle} {R : InputRead} {r : TermSteps} (hsrc : DataOk (dataO
   have := trVs_canonDs hsrc hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
     rcases List.mem_cons.mp hT' with rfl | h
     · rfl
-    · exact hTs' T h) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
+    · exact (qArgF_spec (hTs' T h)).1) (fun T hT' => by
+    rcases List.mem_cons.mp hT' with rfl | h
+    · rfl
+    · exact (qArgF_spec (hTs' T h)).2) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
   have hgg : gg vs = gg vs' := by
     rw [hw]
     exact wrapF_congr (appFun_congr_canonD argsRel_argsW this)
@@ -725,8 +728,9 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
         have h := (hsorts T hT).2
         simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some, deepSort,
           Bool.and_eq_true] at h
-        exact ⟨h.1.1.1.1, h.1.1.1.2, fragTy_of_kind hFo h.1.1.2, h.1.2,
-          fun g k U hf => by simpa only [Link.symTags, hf] using h.2⟩) hargP (hks ▸ hvs')
+        obtain ⟨⟨⟨⟨⟨⟨⟨hN, hq⟩, hkd⟩, hrk⟩, hfA⟩, hat⟩, hLt⟩, htg⟩ := h
+        exact ⟨hN, hq, fragTy_of_kind hFo hkd, hrk, hfA, hat, hLt,
+          fun g k U hf => by simpa only [Link.symTags, hf, Bool.and_eq_true] using htg⟩) hargP (hks ▸ hvs')
       fun t ht g k T hf => ⟨opn_uguard (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hc))
         hts ht hf, hG f ts hts t ht g k T hf⟩
     exact ⟨gs, hgs, fun h => hheld (.inr (hgt h []))⟩

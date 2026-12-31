@@ -567,7 +567,10 @@ def kind (D : List Data) : Ty → Option K
     | none => none
   | .MapType A B =>
     match kind D A, kind D B with
-    | some a, some b => if infSort (trT D A) ∧ a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true then some (.map a b) else none
+    | some a, some b =>
+      if (infSort (trT D A) = true ∨ (finKey (trT D A) = true ∧ simpleSort (trT D B) = true)) ∧
+          a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true ∧ finFreeD D A = true then
+        some (.map a b) else none
     | _, _ => none
   | .FunctionType As B =>
     match kinds D As, kind D B with
@@ -708,7 +711,7 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
       split at h
       · rename_i hinf
         exact ⟨fragTy_of_kind' hF A (by rw [ha]; rfl), fragTy_of_kind' hF B (by rw [hb]; rfl),
-          hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2⟩
+          hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2.1, hinf.2.2.2⟩
       · cases h
     · cases h
   | .TupleType Ts, h => by

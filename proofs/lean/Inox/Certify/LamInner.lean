@@ -178,11 +178,11 @@ def LamSrc.Vals (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List D
   ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p) ∧
     HasV D (v p) p.ty ∧ __smtx_model_eval M p.tm = trV D (v p) ∧
-    (s.qry p.src = true → ∃ u, lookup_var bs p.id = .Ok u ∧ (v p = u ∨ EqTy D p.ty))
+    (s.qry p.src = true → ∃ u, lookup_var bs p.id = .Ok u ∧ (v p = u ∨ EqTyF D p.ty))
 
 /-- `v'` are the values `v` of the variables that `s` captures, up to the equality of Logos. -/
 def LamSrc.SameV (s : LamSrc) (D : List Data) (v v' : LiftCap → Value) : Prop :=
-  ∀ p ∈ s.caps, v' p = v p ∨ EqTy D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p)
+  ∀ p ∈ s.caps, v' p = v p ∨ EqTyF D p.ty ∧ HasV D (v' p) p.ty ∧ trV D (v' p) = trV D (v p)
 
 /-- The values of the variables of `s2` that are paired with variables of `s1` whose terms are equal can
 be those of these. -/
@@ -199,7 +199,7 @@ theorem pick_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : 
   simp only [LamSrc.okB, Bool.and_eq_true, decide_eq_true_eq] at hn2
   have pair : ∀ x y, IdPair.IdPair x y ∈ xs → ∃ p1 ∈ s1.caps, ∃ p2 ∈ s2.caps, p1.src = x ∧ p2.src = y ∧
       s1.kd x = s2.kd y ∧ p1.ty = p2.ty ∧ trV D (v1 p1) = trV D (v2 p2) ∧
-      (EqTy D p1.ty ∨ v1 p1 = v2 p2) := by
+      (EqTyF D p1.ty ∨ v1 p1 = v2 p2) := by
     intro x y hm
     obtain ⟨t, h⟩ := Option.isSome_iff_exists.mp (hp _ hm)
     have htt := ht t (List.mem_filterMap.mpr ⟨_, hm, h⟩)
@@ -225,7 +225,7 @@ theorem pick_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : 
     · rw [← e1, ← e2]
       exact htt fun r => by rw [e2]; exact trV_ne_regLanV D _ r
     · rcases hc with hc | ⟨⟨q1, q2⟩, hid⟩
-      · exact .inl (eqTy_of_check hD hc)
+      · exact .inl ⟨eqTy_of_check hD hc.1, hc.2⟩
       · obtain ⟨u1, a1, b1⟩ := l1 q1
         obtain ⟨u2, a2, b2⟩ := l2 q2
         rw [hid, a2] at a1
@@ -237,7 +237,7 @@ theorem pick_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : 
         · exact .inl b1
   have hw : ∀ p2 ∈ s2.caps, ∃ w v, (CapVal (L.sig R) (codesT O R.program (linkCd O R.program))
         (CodeTy O R L) (linkCT O (linkCd O R.program) R L) s2.kd p2.src w v ∧
-        HasV D v p2.ty ∧ (v = v2 p2 ∨ EqTy D p2.ty ∧ HasV D v p2.ty ∧ trV D v = trV D (v2 p2))) ∧
+        HasV D v p2.ty ∧ (v = v2 p2 ∨ EqTyF D p2.ty ∧ HasV D v p2.ty ∧ trV D v = trV D (v2 p2))) ∧
       ∀ x, IdPair.IdPair x p2.src ∈ xs → ∃ p1 ∈ s1.caps, p1.src = x ∧ w = w1 p1 := by
     intro p2 m2
     by_cases hx : ∃ x, IdPair.IdPair x p2.src ∈ xs

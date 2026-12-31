@@ -112,7 +112,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy L.τs L.μ T)) (hct : m.ct = linkCT O cd R L)
     {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
-    (htg : tagsB (L.sig R) Sk k (lowTy L.τs L.μ T) = true)
+    (htg : tagsB (L.sig R) Sk k (lowTy L.τs L.μ T) = true) (hfT : finFreeD D (lowTy L.τs L.μ T) = true)
     (hG : G g = some (typingGB m D O R.program (L.sig R).cmap
       (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) :
     GuardUp G O R.program P (L.sig R) (codesT O R.program cd) Cd (linkCT O cd R L) (some g) T
@@ -130,7 +130,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
   cases like_eq hnk hlk
   rw [fnCodes_none (fnTyGraph_noFn hnf), hct] at hvk
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
-  have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
+  have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw (noFin_hasV hfT hv') (noFin_hasV hfT hw)).mp htr
   have hvw : VK (L.sig R).cmap (codesT O R.program cd) k v w (linkCT O cd R L) :=
     kA_right (E := (L.sig R).eqSorts) (Q := L.kfP R) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hD hPD (hUr _) hfn hK
       hEl.fo foA_spec

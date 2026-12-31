@@ -1423,7 +1423,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
             · next hg =>
               simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨t', ht, a', ha, rfl, rfl⟩ := h
-              exact .mapMerge hg hw.1 hw.2 (ihk ht) (ihk ha) (ih hb)
+              exact .mapMerge hg hw.1.1 hw.1.2 (by simpa using hw.2) rfl (ihk ht) (ihk ha) (ih hb)
             · cases h
           · cases h
         · cases h

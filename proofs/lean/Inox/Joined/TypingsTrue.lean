@@ -74,7 +74,7 @@ theorem any_alike {K : CMap} {C : Codes} {CT : DCodes} {u v : Value} (h : VK K C
   | adt _ _ | tuple _ => exact .inr ⟨trivial, trivial⟩
   | code _ _ => exact absurd rfl (hi _)
   | prop _ _ _ _ => exact absurd rfl (hp _ _)
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data s => cases vk_data.mp r; exact .inr ⟨trivial, trivial⟩
     all_goals
@@ -241,7 +241,7 @@ theorem vk_any_shape {K : CMap} {C : Codes} {CT : DCodes} {u w : Value} {B : Ty}
   | tuple _ => cases B <;> simp_all [shapeOf]
   | code _ _ => cases B <;> simp_all [shapeOf]
   | prop _ _ _ _ => cases B <;> simp_all [shapeOf]
-  | kind hk r => exact key _ hk r
+  | kind hk _ r => exact key _ hk r
 
 section True
 variable {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Ps Q : Program} {M : List (Id × List Ty × Id)}
