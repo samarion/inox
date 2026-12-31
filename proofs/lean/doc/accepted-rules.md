@@ -232,7 +232,14 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
 - `hm : EnablesMeant (withSteps r (cutArranged r q))`: in the order of the cut steps, each `Enables` step has
   blockers, a target of `semTargets` has its calls after what they mention (`callsBefore`) and reached from its
   blockers (`enablesSemBP`), and the blockers of the other targets are about what comes before (`blockersBefore`).
-  `LoopCut.enablesMeant_iff` states it so.
+  `LoopCut.enablesMeant_iff` states it so, and `MeantBlocks.enablesMeant_of_before` derives all of it but the reach
+  from the order: where each constant of the blockers of a target that doesn't mean its calls, and of the calls of one
+  that does, is mentioned by the base clauses or is the constant of an earlier step whose clauses mention it
+  (`ConstsBefore`, `SelfClause`), what is left is that each target has blockers and that the blockers of those that
+  mean their calls reach them (`enablesSemBP`). `enablesMeant_of_apart` gets `ConstsBefore` of the blockers from the
+  order itself, for steps that are apart in turn (as `intendedCheck_cut` has them): each constant of a blocker that is
+  mentioned by no base clause is the constant of some step (`constsBefore_of_apart`), which can be neither the step
+  itself (`Introduces`) nor one after it (`Apart`).
 
 The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
 the cut targets depends on what the cut leaves out, which Inox's rules decide.
