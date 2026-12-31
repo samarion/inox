@@ -1654,9 +1654,10 @@ def tabKeyOf : Ty → Option Ty
   | _ => none
 
 /-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
-ones. -/
+ones, and characters to the unsigned bit-vectors of 16 bits of their codes. -/
 def lowKeyTy : Ty → Ty
   | .BVType _ w => .BVType false w
+  | .CharType => .BVType false 16
   | T => T
 
 /-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
