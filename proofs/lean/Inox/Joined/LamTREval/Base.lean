@@ -407,6 +407,25 @@ theorem lookup_trim_stuck {e : Expr} {l1 l2 : List Binding} {x : Id}
   · exact Inox.Canon.lookup_not_mem fun v hm =>
       hx ((Inox.Canon.mem_trim e [] l2 x v).1 (Inox.Canon.mem_sort.mp hm)).1
 
+/-- Environments are related in a context as in it without refinements. -/
+theorem TEnvq.erased {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2) :
+    TEnvq Ws P l (Γ.map fun p => (p.1, erase p.2)) vs1 vs2 := by
+  have hm : ∀ {Γ : List (Id × Ty)} {z T}, ibVarTy (Γ.map fun p => (p.1, erase p.2)) z = some T →
+      ∃ U, ibVarTy Γ z = some U ∧ erase T = erase U := by
+    intro Γ z T
+    induction Γ with
+    | nil => intro h; cases h
+    | cons p Γ ih =>
+      obtain ⟨y, U⟩ := p
+      simp only [List.map_cons, ibVarTy]
+      split
+      · intro h; cases h; exact ⟨U, rfl, erase_erase U⟩
+      · exact ih
+  refine ⟨fun x T a hx => ?_, fun x T a a' hx => ?_, fun x T hx => ?_⟩ <;> obtain ⟨U, hU, he⟩ := hm hx
+  · exact h.1 x U a hU
+  · rw [he]; exact h.2.1 x U a a' hU
+  · exact h.2.2 x U hU
+
 /-- Related environments give the variables of a term of `eqVars` the same values, so the
 term captures the same environment from them. -/
 theorem capture_eqVars {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2)

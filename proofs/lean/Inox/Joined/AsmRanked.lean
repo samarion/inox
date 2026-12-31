@@ -86,6 +86,9 @@ def makeLow (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (c :
   | some g => callLow silent r k g
   | none => true
 
+/-- The parts of `Q`, without lambdas and assumptions. -/
+def noNested (Q : Parts) : Parts := { Q with lam := fun _ _ _ => false, asm := fun _ _ => false }
+
 /-- The parts of the expressions of the rank `k`, where the functions are of the ranks `r`. The operands of what they assume
 have no lambdas. -/
 def rankParts (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
@@ -95,7 +98,7 @@ def rankParts (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Pa
     { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
       lam := fun _ _ b => partsOk (rankParts silent r P k) (fun _ _ => some .UnitType) [] b
       asm := fun _ p => Inox.FMono.propForm p && operB (quantTy (pCs P) (pSs P))
-        (partsOk { rankParts silent r P k with lam := fun _ _ _ => false } (fun _ _ => some .UnitType) []) p }
+        (partsOk (noNested (rankParts silent r P k)) (fun _ _ => some .UnitType) []) p }
 
 /-- The expression is of the rank `k`. -/
 def rankedE (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (e : Expr) : Bool :=

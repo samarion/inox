@@ -1279,9 +1279,12 @@ theorem leafParts_per {S : FnSpec O P} {GT : List (Callee × List Ty × List Ty 
       leafParts (some (askLeaf (.admitted O P) P (perLeaf S).rel)) GT σ r := by
   simp only [leafParts]
   congr 1
-  funext Γ ps b
-  exact decide_eq_decide.2 ⟨fun h _ hL => by cases hL; exact h (perLeaf S) rfl,
-    fun h _ hL => by cases hL; exact h (askLeaf _ _ _) rfl⟩
+  · funext Γ ps b
+    exact decide_eq_decide.2 ⟨fun h _ hL => by cases hL; exact h (perLeaf S) rfl,
+      fun h _ hL => by cases hL; exact h (askLeaf _ _ _) rfl⟩
+  · funext Γ p
+    exact decide_eq_decide.2 ⟨fun h _ hL => by cases hL; exact h (perLeaf S) rfl,
+      fun h _ hL => by cases hL; exact h (askLeaf _ _ _) rfl⟩
 
 theorem perLeaf_asks {S : FnSpec O P} {T : Ty} {v : Value} :
     leafAsks (some (perLeaf S)) T v ↔ TCV O P T v :=
@@ -2107,8 +2110,13 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
         asm := fun h => by simp only [Parts.and, hQ.asm, Bool.false_and, Bool.false_eq_true] at h
         asks := fun hok hq' hI hor hG hB' hag htys hv => perLeaf_asks.2 <| keeps.eval (hor.elim (·.2) (·.2)) hGT.ok
           (tcE_mono hGT.agree _ _ _ hok) (up hok
-          (partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ _ (Nat.lt_succ_self _) _
-            fun _ _ _ hm => (Bool.and_eq_true_iff.1 (partsOk_lam hm hq')).2)) hI.1
+          (partsOk_of_lams_asms (fun _ => rfl) (fun _ => rfl) rfl rfl _ _ (Nat.lt_succ_self _) _
+            (fun _ _ _ hm => (Bool.and_eq_true_iff.1 (partsOk_lam hm hq')).2) fun _ p hp => by
+              rcases partsOk_asm hp hq' with h | ⟨_, _, _, h, hb⟩
+              · exact (Bool.and_eq_true_iff.1 h).2
+              · refine leafParts_asm.2 fun L hL => ?_
+                cases hL
+                exact (leafParts_lam.1 (Bool.and_eq_true_iff.1 h).2 _ rfl).1.asms _ p (.lam hb))) hI.1
           (hor.imp (fun h => h.1 ▸ hI.2.1) fun h => h.1 ▸ hI.2.2) hG (hB'.out _ rfl) hag (htys _ rfl) hv
         icons := fun y U a a' h => ⟨h.1, h.2.1.cons y U a, h.2.2.cons y U a'⟩ }
       (eqResp_all hO hM n) ⟨GT', hGT.ok, hGT.agree⟩ _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE (perLeaf_env.2 hV.1)

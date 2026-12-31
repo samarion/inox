@@ -37,14 +37,14 @@ open Inox.Semantics Inox.Bridge Inox.QEquiv Inox.AsmConverse
 
 /-- The leaf relation `X`, which alone relates closures, and asks nothing of values. -/
 def soleLeaf (X : List Ty → Ty → Value → Value → Prop) : LeafRel :=
-  ⟨X, False, fun _ _ => True, fun _ _ _ _ _ _ _ _ => True, fun _ _ => True⟩
+  ⟨X, False, fun _ _ => True, fun _ _ _ _ _ _ _ _ => True, fun _ _ => True, fun _ _ _ => True⟩
 
 section
 variable {P : Program} {X Y : List Ty → Ty → Value → Value → Prop}
 
 theorem soleLeaf_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {r : Root} :
     leafParts (some (soleLeaf X)) GT σ r = .all := by
-  simp [leafParts, Parts.all, soleLeaf]
+  simp [leafParts, leafAsms, Parts.all, soleLeaf]
 
 theorem soleLeaf_asks {T : Ty} {v : Value} : leafAsks (some (soleLeaf X)) T v := fun _ h => by cases h; trivial
 

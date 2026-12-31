@@ -156,7 +156,7 @@ variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
 section
 variable {Q R : Parts} {ok : List (Id × Ty) → Expr → Bool}
   (hok : ∀ Δ Γ e, partsOk Q (fun _ _ => some .UnitType) Δ e = true → ok Γ e = true →
-    partsOk R (tcE (pCs P) (pSs P) GT σ) Γ e = true ∧ ∀ Θ ps b, ¬LamIn P GT σ Γ e Θ ps b)
+    partsOk R (tcE (pCs P) (pSs P) GT σ) Γ e = true ∧ (∀ Θ ps b, ¬LamIn P GT σ Γ e Θ ps b) ∧ ∀ Θ p, ¬AsmOf P GT σ Γ e Θ p)
 include hok
 
 theorem operR_bool {e : Expr} {Γ : List (Id × Ty)} (h : partsOk Q (fun _ _ => some .UnitType) [] e = true)
@@ -228,6 +228,14 @@ theorem operR_of : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ : List (Id 
     all_goals exact operR_bool hok (by simpa only [operB] using h) (by simpa only [operT] using h')
 end
 
+/-- An expression without lambdas and assumptions has none where the types of its parts are taken into account. -/
+theorem noNested_typed {Q R : Parts} (hp : Q.prop = false) {Δ Γ : List (Id × Ty)} {e : Expr}
+    (h : partsOk (noNested Q) (fun _ _ => some .UnitType) Δ e = true)
+    (h' : partsOk R (tcE (pCs P) (pSs P) GT σ) Γ e = true) :
+    partsOk { Parts.all with lam := fun _ _ _ => false, asm := fun _ _ => false } (tcE (pCs P) (pSs P) GT σ) Γ e = true :=
+  partsOk_conv (Q1 := noNested Q) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ h => by cases h)
+    (fun _ _ _ h => by cases h) hp rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
+
 /-- An expression of the rank `k` in which what is assumed type checks is of `planParts`. -/
 theorem planParts_of {silent : Id → Bool} {r : Id → Nat} : ∀ (k m : Nat) (e : Expr) (Δ Γ : List (Id × Ty)),
     partsOk (rankParts silent r P k) (fun _ _ => some .UnitType) Δ e = true →
@@ -245,19 +253,17 @@ theorem planParts_of {silent : Id → Bool} {r : Id → Nat} : ∀ (k m : Nat) (
         simp only [rankParts, Bool.and_eq_true] at h
         simp only [typedParts] at h'
         simp only [planParts, decide_eq_true_eq]
-        refine (operR_of (Q := { rankParts silent r P k with lam := fun _ _ _ => false }) (fun Δ Γ e h h' => ⟨?_, ?_⟩) _ p
+        refine (operR_of (Q := noNested (rankParts silent r P k)) (fun Δ Γ e h h' => ⟨?_, ?_, ?_⟩) _ p
           (Nat.lt_succ_self _) _ h.2 h').2 h.1
         · refine planParts_of k m e Δ Γ ?_ h'
-          exact partsOk_conv (Q1 := { rankParts silent r P k with lam := fun _ _ _ => false }) (Q2 := .all)
+          exact partsOk_conv (Q1 := noNested (rankParts silent r P k)) (Q2 := .all)
             (Q3 := rankParts silent r P k) (tc := fun _ _ => some .UnitType) (fun _ h => h) (fun _ h => h)
-            (fun _ _ _ _ h => by cases h) (fun _ _ _ h _ => by cases k <;> exact h) (by cases k <;> rfl) (by cases k <;> rfl) _ e
+            (fun _ _ _ _ h => by cases h) (fun _ _ _ h => by cases h) (by cases k <;> rfl) (by cases k <;> rfl) _ e
             (Nat.lt_succ_self _) Δ Δ h (partsOk_all _ _)
         · intro Θ ps b hm
-          have := partsOk_conv (Q1 := { rankParts silent r P k with lam := fun _ _ _ => false })
-              (Q3 := { Parts.all with lam := fun _ _ _ => false })
-            (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ _ => rfl) (by cases k <;> rfl) rfl
-            _ e (Nat.lt_succ_self _) Δ Γ h h'
-          exact absurd (partsOk_lam hm this) (by simp)) rfl rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
+          exact absurd (partsOk_lam hm (noNested_typed (by cases k <;> rfl) h h')) (by simp)
+        · intro Θ q hq
+          rcases partsOk_asm hq (noNested_typed (by cases k <;> rfl) h h') with h | ⟨_, _, _, h, _⟩ <;> cases h) rfl rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
 end
 
 /-! ## Evaluation that comes to no assumption -/

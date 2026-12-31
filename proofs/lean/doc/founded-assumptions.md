@@ -5,6 +5,23 @@ assume something about function values: what is assumed holds alike of function 
 `assumptionsAlike_of_founded` derives it from `FoundedAsms`, which nothing decides yet. This page states what
 a check can give, what is proved of it, and what is left.
 
+## What the premise asks
+
+`AsmsAlike` (`Inox/Joined/TypedClosures.lean`) asks that an assumption that holds in an environment holds in a related
+one. It asks this of the assumptions that evaluation can come to (`AsmAt`): those that match one of the program
+with the type bindings where they are evaluated (`AsmFrom P tys p`), and that read function values.
+
+- The bodies of the functions and of the interpretations assume what the program does (`ProgAssumes`).
+- So do the closures that the semantics admits, up to names: they match a lambda of the program, or are pure
+  (`asmFrom_admissible`).
+- `lamsPure`, which checks the terms of the input, takes assumptions only about values that evaluation tells apart.
+
+The type bindings are part of the condition because `TyAgree` relates them to the types of `tcE` only up to
+refinements. Take `f(k) = assume(forall x: Int. k(x) > 0) 0`. The instances of `tcE` also hold the assumption under other
+names, `forall x: T. k(x) > 0` with `T = Int`. Where `T` is bound to `{x: Int | b(x)}` and the answers don't determine
+`b(x)`, two consistent oracles may differ on it. Before, `AsmsAlike` asked for that assumption too, so it can't have held
+of this program. This argument is not proved in Lean. Now `T` has to be bound to `Int`, as the program says.
+
 ## The check
 
 `rankedBy S r sr P` (`Inox/Joined/AsmRanked.lean`), with the safe names `S := safeFns P`, ranks `r` of the
@@ -36,8 +53,8 @@ sort, such as a stream `S(next: Int => S)`.
 The check also asks what the proof needs of the rest of the program:
 
 - A constructor whose sort has an invariant counts as a call of the invariant.
-- A proposition is a value only in an assumption: `x => forall y. ...` is rejected, and so is a lambda in an operand of
-  an assumed proposition.
+- A proposition is a value only in an assumption: `x => forall y. ...` is rejected, and so is a lambda or another assumption
+  in an operand of an assumed proposition.
 - The fields of the sorts are of declared types, which hold no propositions but in function values.
 - `progPartial P = false`, a premise of its own: with a partial function, a quantifier holds also only where its body
   ends, so that the truth of a proposition asks for more than the truths of its operands.
@@ -92,7 +109,14 @@ The proof:
 1. `AsmsTyped` for the programs that the checker reads. Every assumption of a program type checks at the instances that
    its functions are typed at: `tcE` asks this only of those that have function values among their variables
    (`assumedAt`), so it is to be checked of the others. The lambdas that the oracle lists are those of the program
-   (`Oracle.listing`), so the check reads their bodies with the program.
+   (`Oracle.listing`), so the check reads their bodies with the program. The steps:
+   - `QuantOk` asks that the quantified type, with the type bindings of the environment, is closed and holds no functions, in
+     place of the type as it is written. A closure that matches a lambda of the program may write it as a type parameter.
+   - `AsmsTyped` is stated for the type bindings and for assumptions of `AsmFrom`, as `AsmAt` is, and is proved by carrying
+     the ranks and the types from the program to what matches it (`pair_expr`).
+   - For each assumption of the program, a finite list of the instances that its calls reach, with type parameters. Each is
+     type checked once, and its instances follow, as type checks survive instantiation.
+   - An example: the program `f` above meets the premise.
 2. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
 
 **The interpretations.** `AssumptionsAlike` ranges over all programs that `InputProgram` gives, with any

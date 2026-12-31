@@ -723,7 +723,7 @@ theorem capture_sameVars {Ws : Oracle → Prop} {P : Program} {l : Leaf} {Γ : L
 /-- `asmsAlike_of_fixed`, for any leaf relation. -/
 theorem asmAt_of_fixed {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (h : asmsFixed P = true) :
     AsmAt Ws O O P l := by
-  intro GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ hA
+  intro GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ _ _ hA
   rw [← capture_sameVars hE (sameVars_of_fixed h hGT ha) tys]
   exact hA
 

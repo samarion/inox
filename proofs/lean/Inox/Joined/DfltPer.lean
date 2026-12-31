@@ -144,6 +144,7 @@ theorem IsDflt.not_let {y : Id} {a c : Expr} (h : IsDflt P (.Let y a c)) : False
 theorem lamsOk_dflt [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)} {e : Expr} (h : IsDflt P e)
     (hp : pure_expr (pSs P) e = true) (hd : CtxDecl (pSs P) Γ e) :
     LamsOk (.admitted O P) P [] [] Γ e := by
+  refine ⟨?_, fun Δ p h' => absurd hp (by simp [not_assumed_of_pure h'.assumed])⟩
   intro Δ ps b hm
   induction hm with
   | lam =>
