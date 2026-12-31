@@ -3463,6 +3463,11 @@ def Link.cgFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
 def Link.kfdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
   L.kf.any fun (s', tps') => s' == s && Inox.Lowered.tysEqB tps' tps
 
+/-- The datatypes that the kinds along the types of `kf` may have inside: those of `clSorts`, whose values are of
+one class where they are lowered to equal values, and those of `kf`. -/
+def Link.kfP (L : Link) (R : InputRead) (i : Id) : Bool :=
+  L.clS R i || L.kf.any fun (s, tps) => L.nmE s tps == i
+
 /-- The values of the datatype `s` at the type arguments `tps` have the kinds of the types of their
 fields, with the codes of the function values of the types that `Link.cg` gives a graph, where those
 of the datatypes of `kf` do: it is one of `rich` where `μ` matches it, all its constructors have the kinds of
@@ -3471,7 +3476,7 @@ are type-checked closures (`InputRead.clTy`). -/
 def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
   match lookup_sort R.sorts s with
   | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
-    L.srt (L.nmE s tps) == s && L.clS R (L.nmE s tps) &&
+    L.srt (L.nmE s tps) == s &&
     Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
     R.clTy (.ADTType s tps) &&
     (!richIn L.μ s tps || L.rich (L.nmE s tps)) &&
@@ -3481,7 +3486,7 @@ def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
               (erase (esubst (fun x => (tparams.zip tps).lookup x) T))) &&
         match L.ctorKinds R c (erase_all tps),
             kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) with
-        | some (i, ks), some ks' => i == L.nmE s tps && LK.eqBs ks ks'
+        | some (i, ks), some ks' => i == L.nmE s tps && LK.eqBs ks ks' && keysFos (L.eqS R) (L.kfP R) ks
         | _, _ => false
   | _ => false
 
@@ -3492,7 +3497,7 @@ def Link.kfOk (L : Link) (R : InputRead) : Bool :=
 /-- The kind of the values of the type `T`, with function values inside, along the type. -/
 def Link.fnK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if L.kfOk R then (kA L.τ L.kfdom L.nmE (L.cgFn R) T).filter
-    (keysFo (L.eqS R) (L.clS R)) else none
+    (keysFo (L.eqS R) (L.kfP R)) else none
 
 mutual
 /-- A type whose values are the same where they are lowered to one value, if those of its data types
@@ -3513,17 +3518,10 @@ scalars by tuples and data types, also of sorts with an equality of their own. -
 def toldB (P : Program) (T : Ty) : Bool :=
   toldParts T && covB (pCs P) (pSs P) (fun _ _ Fs => toldPartsL (erase_all Fs)) T
 
-/-- The kind of the values of the type `T` along the type, whose datatypes are of `kd`, where these values are the
-same where they are lowered to one value (`toldB`). The sorts may have an equality of their own, which has the
-types of the fields. -/
-def Link.toldK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if L.kdOk R && toldB R.program (erase T) then
-    (kA L.τ L.kdom L.nmE (fun _ => none) T).filter (keysFo (L.eqS R) (L.kdP R)) else none
-
 /-- The kind of the results of function values of the type `T` that are lowered along the type: sets,
-maps and datatypes with function values inside, at any depth, and datatypes of `Link.toldK`. -/
+maps and datatypes with function values inside, at any depth, and other datatypes of `kf`. -/
 def Link.lowK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if collFn L.μ R.fo T then (L.fnK R T).or (L.toldK R T) else none
+  if collFn L.μ R.fo T then L.fnK R T else none
 
 /-- The instances of the sorts of the input (`Link.ins`), with those whose values are elements of sets
 and maps, and with the types of results that are lowered along them. -/
@@ -3595,24 +3593,11 @@ theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).low
   · cases h
 
 theorem lowK_spec {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
-    L.fnK R T = some k ∨ L.toldK R T = some k := by
+    L.fnK R T = some k := by
   have h := (Insts.lowOf_low h).1
   simp only [Link.ds, Link.lowK] at h
   split at h
-  · rcases Option.or_eq_some_iff.mp h with h | h
-    · exact .inl h
-    · exact .inr h.2
-  · cases h
-
-theorem toldK_spec {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : L.toldK R T = some k) :
-    L.kdOk R = true ∧ toldB R.program (erase T) = true ∧
-      kA L.τ L.kdom L.nmE (fun _ => none) T = some k ∧ keysFo (L.eqS R) (L.kdP R) k = true := by
-  simp only [Link.toldK] at h
-  split at h
-  · next hc =>
-    obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
-    simp only [Bool.and_eq_true] at hc
-    exact ⟨hc.1, hc.2, h1, h2⟩
+  · exact h
   · cases h
 
 /-- The typing symbol of the query whose type is the one that the result of the uninterpreted

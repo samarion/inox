@@ -521,7 +521,7 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   refine ⟨appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U,
     appGraph_app hT (hr.elim fnRes_resOk (·.2.2)), fun vs v hvs hv => ⟨?_, ?_⟩⟩
   · rcases hr with hr | ⟨⟨Ts1, U1, rfl⟩, hsr, -⟩
-    · exact appFun_ty hM hF (dataHasV_link hM hF hrm) (lowHasV_link hF hrm hrf) hr vs v hv
+    · exact appFun_ty hM hF (dataHasV_link hM hF hrm) (lowHasV_link hF hrf) hr vs v hv
     · obtain ⟨i, rfl⟩ := appFun_fn vs v hv
       rw [hsr]; simp [HasV]
   · intro vs' v' hvs' he hv'

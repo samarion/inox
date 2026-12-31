@@ -7193,10 +7193,11 @@ def ctorFieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Boo
 /-- The datatypes of the list `l`, at type arguments, that are lowered along the types of their fields,
 with the codes of the function values of the types that `cg` gives a function, whose values in the query
 are all what a value of the input is lowered to: the types of their fields are of `ontoTy`, with types of
-functions of `fn`, and the constructors of the datatype of the query are those of their constructors. -/
-def Link.ontoIn (L : Link) (R : InputRead) (r : TermSteps) (l : List (Id × List Ty))
+functions of `fn`, and the constructors of the datatype of the query are those of their constructors. The names of
+these instances are of `ok`. -/
+def Link.ontoIn (L : Link) (R : InputRead) (r : TermSteps) (l : List (Id × List Ty)) (ok : Id → Bool)
     (cg : Ty → Option Id) (fn : Ty → Bool) : Id → List Ty → Bool :=
-  instFix l fun dk s tps => ctorFieldsAll R s tps (ontoTys L.τs dk fn
+  instFix l fun dk s tps => ok (L.nmE s tps) && ctorFieldsAll R s tps (ontoTys L.τs dk fn
         (foA (L.sig R).eqSorts L.τ (fun s tps => l.any fun p => p.1 == s && Inox.Lowered.tysEqB p.2 tps)
           L.nmE cg)) &&
     (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
@@ -7207,14 +7208,15 @@ def Link.ontoIn (L : Link) (R : InputRead) (r : TermSteps) (l : List (Id × List
 /-- `Link.ontoIn` of the datatypes without function values in their fields, where the lowering keeps
 the equality of the datatypes of `kd` (`Link.kdEq`). -/
 def Link.ontoKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.kdEq R && L.ontoIn R r L.kd (fun _ => none) (fun _ => false) s tps
+  L.kdOk R && L.kdEq R && L.ontoIn R r L.kd (fun _ => true) (fun _ => none) (fun _ => false) s tps
 
 /-- Every integer stands for a function value of the type `T` (`Link.qfn`). -/
 def Link.ontoFn (L : Link) (R : InputRead) (T : Ty) : Bool := (L.qfn R (erase T)).isSome
 
-/-- `Link.ontoIn` of the datatypes that may have function values in their fields. -/
+/-- `Link.ontoIn` of the datatypes that may have function values in their fields, whose values are of one class where
+they are lowered to equal values. -/
 def Link.ontoKf (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kfOk R && L.ontoIn R r L.kf (L.cgFn R) (L.ontoFn R) s tps
+  L.kfOk R && L.ontoIn R r L.kf (L.clS R) (L.cgFn R) (L.ontoFn R) s tps
 
 /-- The datatypes of the list `l`, at type arguments, that are lowered along the types of their fields,
 with those of the function values that `cg` gives a function, whose values in the query are what the values

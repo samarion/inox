@@ -2074,7 +2074,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           · rw [fnRes_resOk hres] at hv
             simp only [wrapF] at hv
             exact appFun_ty hdm (foData_of_source hsrc) (dataHasV_link hdm (foData_of_source hsrc) hrm)
-              (lowHasV_link (foData_of_source hsrc) hrm hrmF) hres _ v hv
+              (lowHasV_link (foData_of_source hsrc) hrmF) hres _ v hv
           · obtain ⟨A2, B2, rfl, -, -⟩ := fnRes_spec hU
             rw [hB1] at hfr ⊢
             rw [hU] at hv
