@@ -41,6 +41,10 @@ two typings `tp` that are, give equal literals.
   literals are equal.
 * `cx_lit_true`: where one side is `true`, the literal is true wherever the quantifier is, which
   is the premise of `Holds` for `q`.
+* `HoldsCx C sts p i`: the premise of a `Holds` fact `(=> p i)`, where an earlier quantification
+  subsumes one that holds where `p` does: `i` is a literal of `CxSide`, and unit propagation over
+  `C` shows a quantifier `q'` and the equalities of the closures `σ` where `p` holds, with `q` the
+  quantifier `q'` with `σ` in place. `holdsCx_holds`: where `p` holds, `i` does.
 -/
 
 namespace Inox.Rules.Coverage
@@ -181,6 +185,28 @@ theorem eval_step_clause {M : SmtModel} {sts : List Step}
     __smtx_model_eval M (__eo_to_smt t) = .Boolean true :=
   hS st hst t (by rw [ht]; exact List.mem_singleton_self t)
 
+/-- The equalities of the closures `σ` that unit propagation over `C` shows where `p` holds hold
+in a well-formed model of `C` where `p` does. -/
+theorem eval_closure_eqs (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {C : List SmtTerm} {p : Term} (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true)
+    (hp : __smtx_model_eval M (__eo_to_smt p) = .Boolean true)
+    {σ : List (native_String × SmtType × SmtTerm)}
+    (hcl : ∀ e ∈ σ, unitFact C (.imp (__eo_to_smt p) (.eq (.UConst e.1 e.2.1) e.2.2)) = true)
+    (hT : ∀ e ∈ σ, __smtx_typeof (.UConst e.1 e.2.1) = e.2.1 ∧ e.2.1 ≠ .None ∧ e.2.1 ≠ .RegLan) :
+    ∀ e ∈ σ, __smtx_model_eval M (.UConst e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+  intro e he
+  have h := eval_imp_true_of (unitFact_sound hty hwf hC (hcl e he)) hp
+  obtain ⟨hTe, hN, hR⟩ := hT e he
+  have hval := (hty.1 M (.UConst e.1 e.2.1) hwf (by rw [hTe]; exact hN)).1
+  simp only [__smtx_model_eval] at h hval
+  unfold __smtx_model_eval_eq at h
+  split at h
+  · next r1 _ h1 _ =>
+    rw [h1, hTe] at hval
+    exact absurd hval.symm (by simpa [__smtx_typeof_value] using hR)
+  · simp only [__smtx_model_eval]
+    simpa only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] using h
+
 /-- **`Congruence` of two literals of instances of counterexamples under its premise**: where `p`
 holds, in a well-formed model of the clauses `C` and of those of the steps `sts`, the literals are
 equal. -/
@@ -193,19 +219,7 @@ theorem congCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     __smtx_model_eval M (__eo_to_smt i1) = __smtx_model_eval M (__eo_to_smt i2) := by
   obtain ⟨σ, tp1, q1, tp2, q2, ⟨g1, ψ1, c1, hd1, hs1, hi1, hg1, htp1, hψ1, hq1⟩,
     ⟨g2, ψ2, c2, hd2, hs2, hi2, hg2, htp2, hψ2, hq2⟩, hσ, hcl, hT, heq, hqo, htpeq, htpo⟩ := h
-  have hv : ∀ e ∈ σ, __smtx_model_eval M (.UConst e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
-    intro e he
-    have h := eval_imp_true_of (unitFact_sound hty hwf hC (hcl e he)) hp
-    obtain ⟨hTe, hN, hR⟩ := hT e he
-    have hval := (hty.1 M (.UConst e.1 e.2.1) hwf (by rw [hTe]; exact hN)).1
-    simp only [__smtx_model_eval] at h hval
-    unfold __smtx_model_eval_eq at h
-    split at h
-    · next r1 _ h1 _ =>
-      rw [h1, hTe] at hval
-      exact absurd hval.symm (by simpa [__smtx_typeof_value] using hR)
-    · simp only [__smtx_model_eval]
-      simpa only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] using h
+  have hv := eval_closure_eqs hty hwf hC hp hcl hT
   exact cx_lit_eq hty hwf ⟨hi1⟩ ⟨hi2⟩ (eval_step_clause hS hd1 rfl) (eval_step_clause hS hd2 rfl)
     (eval_step_clause hS hs1 rfl) (eval_step_clause hS hs2 rfl)
     (eval_imp_true_of (unitFact_sound hty hwf hC hg1) hp)
@@ -213,5 +227,34 @@ theorem congCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     htp1 hψ1 hq1 htp2 hψ2 hq2
     (by rw [heq, eval_eq_of_substSmt hσ hv hqo])
     (by rw [htpeq, eval_eq_of_substSmt hσ hv htpo])
+
+/-- **The premise of a `Holds` fact** `(=> p i)`: `i` is the literal of an instance of a
+counterexample of a quantifier `q` among the steps (`CxSide`), unit propagation over `C` makes a
+quantifier `q'` true where `p` holds, such as one that the query asserts there, which the clauses
+of the intended model of `X` say (`asmClauses`), and `q` is `q'` with the closures `σ` in place,
+whose equalities unit propagation shows where `p` holds. -/
+def HoldsCx (C : List SmtTerm) (sts : List Step) (p i : Term) : Prop :=
+  ∃ (σ : List (native_String × SmtType × SmtTerm)) (tp q : Term) (q' : SmtTerm),
+    CxSide C sts p i tp q ∧ unitFact C (.imp (__eo_to_smt p) q') = true ∧
+    (∀ e ∈ σ, Unreserved e.1 ∧ plainHead e.2.2 = true ∧ noVarB e.2.2 = true) ∧
+    (∀ e ∈ σ, unitFact C (.imp (__eo_to_smt p) (.eq (.UConst e.1 e.2.1) e.2.2)) = true) ∧
+    (∀ e ∈ σ, __smtx_typeof (.UConst e.1 e.2.1) = e.2.1 ∧ e.2.1 ≠ .None ∧ e.2.1 ≠ .RegLan) ∧
+    __eo_to_smt q = substSmt σ q' ∧ quantOnly q' = true
+
+/-- **`Holds` under its premise**: where `p` holds, in a well-formed model of the clauses `C` and
+of those of the steps `sts`, the literal of the instance holds. -/
+theorem holdsCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {C : List SmtTerm} {sts : List Step} {p i : Term}
+    (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true)
+    (hS : ∀ st ∈ sts, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)
+    (hp : __smtx_model_eval M (__eo_to_smt p) = .Boolean true)
+    (h : HoldsCx C sts p i) :
+    __smtx_model_eval M (__eo_to_smt i) = .Boolean true := by
+  obtain ⟨σ, tp, q, q', ⟨g, ψ, c, hd, hs, hi, hg, htp, hψ, hq⟩, hu, hσ, hcl, hT, heq, hqo⟩ := h
+  have hv := eval_closure_eqs hty hwf hC hp hcl hT
+  exact cx_lit_true hty hwf ⟨hi⟩ (eval_step_clause hS hd rfl) (eval_step_clause hS hs rfl)
+    (eval_imp_true_of (unitFact_sound hty hwf hC hg) hp) htp hψ hq
+    (by rw [heq, eval_eq_of_substSmt hσ hv hqo]
+        exact eval_imp_true_of (unitFact_sound hty hwf hC hu) hp)
 
 end Inox.Rules.Coverage

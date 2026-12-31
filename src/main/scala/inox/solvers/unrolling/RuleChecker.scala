@@ -62,7 +62,9 @@ trait RuleChecker { self: Templates =>
       * quantifiers (see [[recordLocals]]). */
     private[RuleChecker] val locals = new IncrementalSeq[Step]
 
-    /** The blockers at which a template is unfolded, such as the body of a function at a call. */
+    /** The blockers at which a template is unfolded, such as the body of a function at a call, which the
+      * checker may read as meaning that evaluation reaches their call rather than one of their blockers
+      * (see [[checkChainedAtRefutation]]). */
     private[RuleChecker] val starts = new IncrementalSet[Encoded]
 
     /** What the typings that the unrolling instantiates are of, by their results: the symbols of the
@@ -407,13 +409,25 @@ trait RuleChecker { self: Templates =>
       stepChains.push()
       try {
         for ((target, blocker) <- joined) stepChains.add(mkImplies(blocker, target))
+        // what the steps of the targets mean (`OnlyChained`, see
+        // `proofs/lean/Inox/Rules/Coverage/EnablesChained.lean`): a target holds only where one of
+        // the blockers of its step does, but for a start of an instance, which may mean its call
+        for ((target, bs) <- joined.toSeq.groupMap(_._1)(_._2) if !starts(target)) {
+          stepChains.add(mkImplies(target, mkOr(bs.toSeq*)))
+        }
         for ((label, clause) <- facts) {
           val start = shapeOf(clause) match {
             case Some(Shape.Implies(premise, conclusion)) => Seq(premise -> true, conclusion -> false)
             case _ => Seq(clause -> false)
           }
           val chained = stepChains.clashes(start)
-          ChainCheck.recordAtRefutation(label, chained, clause.asInstanceOf[AnyRef], asString(clause))
+          // the later blockers of the starts of instances apart, which may mean their calls
+          val shown = shapeOf(clause) match {
+            case Some(Shape.Implies(_, target)) if label.startsWith("Enables") =>
+              label + (if (starts(target)) ", a start" else ", another target")
+            case _ => label
+          }
+          ChainCheck.recordAtRefutation(shown, chained, clause.asInstanceOf[AnyRef], asString(clause))
           if (!chained && ChainCheck.failing(label.takeWhile(_ != ' '))) {
             fail(s"The fact of a $label rule follows from no chain of the steps (Chained): " + asString(clause))
           }
