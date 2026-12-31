@@ -248,16 +248,10 @@ def ctorClosedTC (P : Program) : Constructor → Bool
     | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun T => tpFree P tparams (erase T)
     | _ => true
 
-/-- The body of an interpretation reads no variables but its parameters, in its types too: the
-interpretation as a lambda captures nothing (`interpLamsWith`). -/
-def interpClosedTC : Interpretation → Bool
-  | .Interpretation _ _ ps pts _ body => ctxVars [] (.Lambda (zip_params ps (erase_all pts)) body)
-
 /-- **The check of the program**: result types of functions and fields of constructors mention only
-their own type parameters and uninterpreted sorts, which are type parameters that no function binds,
-and the bodies of interpretations read only their parameters. -/
+their own type parameters and uninterpreted sorts, which are type parameters that no function binds. -/
 def closedTC (P : Program) : Bool :=
-  (progFuns P).all (fnRClosed P) && (pCs P).all (ctorClosedTC P) && (pIs P).all interpClosedTC
+  (progFuns P).all (fnRClosed P) && (pCs P).all (ctorClosedTC P)
 
 /-- What a program declares of an uninterpreted function: its type parameters, and the types of its
 parameters and of its result. -/
@@ -420,10 +414,10 @@ theorem opsFit_free {P : Program} {S : USig} {σ : List (Id × Ty)}
     (hS : SigsOk P S) : OpsFit P S σ (fun _ => true) (fun _ => true) (fun _ => true) := by
   simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl
   exact {
-    fn := fun _ hl => tpFits_of_free hσ (hcl.1.1 _ (lookup_fun_mem' hl))
+    fn := fun _ hl => tpFits_of_free hσ (hcl.1 _ (lookup_fun_mem' hl))
     unint := fun f _ => tpFits_of_free hσ (hS.1 f)
     sel := fun _ hm hl hp => by
-      have := hcl.1.2 _ hm
+      have := hcl.2 _ hm
       simp only [ctorClosedTC, hl, List.all_eq_true] at this
       exact tpFits_of_free hσ (this _ (pTyOf_mem hp)) }
 

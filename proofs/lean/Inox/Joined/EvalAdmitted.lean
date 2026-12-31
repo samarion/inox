@@ -132,6 +132,7 @@ theorem zip_map_erase : ∀ (qs : List Id) (Ts : List Ty),
 /-- Evaluating the body of an interpretation that is not pure at an instance comes to listed lambdas, in
 contexts whose types are those of the listed ones without refinements. -/
 theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
+    (hIP : InterpsWf P)
     {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT)
     {f : Id} (hf : q.1 = .UninterpretedFun f)
@@ -153,7 +154,7 @@ theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : clos
   obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of hsig hsig
     (opsFit_free (fun _ hx => by simp at hx) hcl hS.1)) h (opsE_true _)
     (ctxSubst_zip qs (by rw [hTs, esubsts_nil])) hT0
-  exact ⟨Δ0, listedLams_interp hsig hcl hm hp hT0 h0', hr⟩
+  exact ⟨Δ0, listedLams_interp hsig hIP hm hp hT0 h0', hr⟩
 
 /-- The types of a context, with the type parameters replaced and refinements removed. -/
 theorem ctx_type_subst_ctx (sub : List Param) (x : Id) : ∀ ctx : List Param,
@@ -237,7 +238,7 @@ theorem body_lamCtx {O : Oracle} (hO : O.SoundRest) {P : Program}
     (h : tcE (pCs P) (pSs P) GT [] Γ (.Lambda ps b) = some T) :
     ∃ U, tcE (pCs P) (pSs P) GT [] (lamCtx ps (ctxL (lamFrees Γ ps b))) b = some U := by
   simp only [tcE] at h
-  obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp (ite_none_some h)
   refine ⟨U, ?_⟩
   rw [← hU]
   symm

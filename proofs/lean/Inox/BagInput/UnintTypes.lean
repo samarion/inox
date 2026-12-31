@@ -1033,7 +1033,7 @@ theorem instsFit_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterp
   obtain ⟨ga, hwi⟩ := hwi
   have hF := progFit_of hb hpf hef
   refine ⟨fun t ht => by show erase (erase t) = t; rw [erase_erase, ht], refines_erase_self,
-    fun x e hx => hx ▸ freshOf_not_free e, rfl, encSigs C R0 Re ++ genSigs C R0, copiesFit_append (copiesFit_of hF hG
+    fun x e hx => hx ▸ freshOf_not_free e, rfl, fun x t => fv_erase x t, encSigs C R0 Re ++ genSigs C R0, copiesFit_append (copiesFit_of hF hG
       fun g nm tparams ids pts r body hl => ?_), fun f us ts u hd hdu => ?_, fun t d hd hdt he => ?_,
     fun f us ts u hm => (List.mem_append.1 hm).elim (encInterp_of hO hi hb hpf hef hdc hUD hE h hmc)
       (encInterp_gen hi hb hpf hef hdc hUD hat hEG)⟩

@@ -578,6 +578,52 @@ theorem ctx_vars_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f
   simp only [ctx_vars]
   exact decide_eq_decide.2 (vars_pair (fun o => is_some_type o) h hc)
 
+/-- Whether the type of a variable in a context, if any, is declared. -/
+def capDeclared (ss : List ADTSort) : Option Ty → Bool
+  | some t => declared_type ss (erase t)
+  | none => true
+
+theorem free_ctx_declared (ss : List ADTSort) (e : Expr) (ctx : List Param) : ∀ rest : List Param,
+    declared_params ss (free_ctx e ctx rest) = true ↔
+      ∀ x t, Param.Param x t ∈ rest → occurs_free x e = true → capDeclared ss (ctx_type ctx x) = true
+  | [] => by simp [free_ctx, declared_params]
+  | .Param y t :: rest => by
+    have ih := free_ctx_declared ss e ctx rest
+    simp only [free_ctx]
+    cases hy : occurs_free y e <;> cases hc : ctx_type ctx y <;>
+      simp [declared_params, ih, capDeclared, hy, hc, or_imp, forall_and]
+
+theorem ctx_type_mem_param : ∀ {ctx : List Param} {x : Id} {t : Ty}, ctx_type ctx x = some t →
+    Param.Param x t ∈ ctx
+  | [], _, _, h => by simp [ctx_type] at h
+  | .Param y u :: ctx, x, t, h => by
+    simp only [ctx_type] at h
+    split at h
+    · next hx => cases h; subst hx; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ctx_type_mem_param h)
+
+/-- A lambda captures variables of declared types in a context, as `free_ctx` says. -/
+theorem free_ctx_declared_self (ss : List ADTSort) (e : Expr) (ctx : List Param) :
+    declared_params ss (free_ctx e ctx ctx) = true ↔
+      ∀ z, ((!(occurs_free z e)) || capDeclared ss (ctx_type ctx z)) = true := by
+  rw [free_ctx_declared]
+  constructor
+  · intro H z
+    cases hz : occurs_free z e
+    · rfl
+    · cases hc : ctx_type ctx z with
+      | none => rfl
+      | some t => simpa [hc] using H z t (ctx_type_mem_param hc) hz
+  · intro H x _ _ hx
+    simpa [hx] using H x
+
+/-- Matching lambdas capture variables of declared types alike, in related contexts. -/
+theorem free_ctx_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f : Expr} {c1 c2 : List Param}
+    (ss : List ADTSort) (h : pair_expr tys1 tys2 rho e f = some ps) (hc : CRel rho ps c1 c2) :
+    declared_params ss (free_ctx e c1 c1) = declared_params ss (free_ctx f c2 c2) := by
+  rw [Bool.eq_iff_iff, free_ctx_declared_self, free_ctx_declared_self]
+  exact vars_pair (capDeclared ss) h hc
+
 theorem eq_vars_pair {tys1 tys2 : List TypeBinding} (cs : List Constructor) (ss : List ADTSort) {rho ps : List IdPair}
     {e f : Expr} {c1 c2 : List Param} (h : pair_expr tys1 tys2 rho e f = some ps) (hc : CRel rho ps c1 c2) :
     eq_vars cs ss c1 e = eq_vars cs ss c2 f := by
@@ -795,7 +841,8 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
               (CRel.binds _ _ _ (pair_params_length hp)
                 (by simp [erase_all_length', subst_types_length, param_types_length,
                   pair_params_length hp])
-                (CRel.mono hc fun q hq => List.mem_append_right _ hq))])
+                (CRel.mono hc fun q hq => List.mem_append_right _ hq))]
+         rw [free_ctx_pair _ h0 hc])
 
 theorem pair_var_diag : ∀ {rho : List IdPair}, Diag rho → ∀ {x y : Id} {qs : List IdPair},
     pair_var rho x y = some qs → (∀ q ∈ qs, Diag [q]) → x = y

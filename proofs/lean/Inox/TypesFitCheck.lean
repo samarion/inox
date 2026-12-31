@@ -655,6 +655,7 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
+    (hKc : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hKm : ∀ f, K.merge = some f → ∀ k v, erase k = k → erase v = v →
       ∃ nm itps ts u, find_instance gt' f (encTys N (erase_all (subst_types [] [k, v]))) =
         some (.Instance nm itps ts u) ∧
@@ -664,6 +665,8 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
       ∃ nm itps ts u, find_interp gt' d [encTy N (erase (subst_type [] (K.elemTy t)))] =
         some (.Interp nm itps ts u) ∧ erase_all ts = [encTy N (.BagType t)] ∧ erase u = encTy N (.BagType t)) :
     TypesFit N K cs ss cs' ss' gt gt' [] U where
+  declEnc := declared_encTy hF.sort ⟨_, _, _, _, hF.wrap.2⟩
+  elemClosed := hKc
   merge := hKm
   drop := hKd
   ucall := hucall
@@ -1157,6 +1160,7 @@ structure InstsFit (N : Names) (K : EncCfg) (P P' : Program) : Prop where
   refines : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   merge : K.merge = none
+  closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   insts : ∃ (U : InterpSigs), CopiesFit N P P' U ∧
     (∀ f us ts u, InstDecl P (.Interp f us ts u) → declared_types (program_sorts P) us = true →
       (f, encTys N (erase_all us), encTys N (erase_all ts), encTy N (erase u)) ∈ U) ∧
@@ -1213,7 +1217,8 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
     (hgt' : ∀ i ∈ gt', InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
-    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
+    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
+    (hKc : ∀ x t, occurs_free_type x (K.elemTy t) = false) (hKm : K.merge = none)
     (hdr : CoversDrops N K gt')
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
@@ -1230,7 +1235,7 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
   have hTF := typesFit_of (K := K) (U := fun B => declared_type ss' B = true ∧
       B ∈ (tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)).map fun A => erase (subst_type [] A))
     hF hgt hgt' hc.1 hc.2 (fun _ h => h.1) (fun _ h hc => (hb _ h.2 hc).1) (fun _ h hc => (hb _ h.2 hc).2.1)
-    (fun _ h hc => (hb _ h.2 hc).2.2) hKe hKr hKf (fun f h => by simp [hKm] at h)
+    (fun _ h hc => (hb _ h.2 hc).2.2) hKe hKr hKf hKc (fun f h => by simp [hKm] at h)
     (fun t d hd hdt he => by rw [erase_subst_nil]; exact hdr t d hd hdt he)
   exact ⟨enc_typed_erase (sub := []) hTF hF.bags hF.bagSort hF.wrap hT hg
     (fun A hA => ⟨hd A hA, List.mem_map_of_mem hA⟩), enc_typed (sub := []) hTF hF.bags hF.bagSort hF.wrap hT hg
@@ -1304,7 +1309,7 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
         have h1 : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (zip_params ps ts)
             (encLamBody N K (.Program fs cs ss is' eqv ft) gi1 [] ctx b) = some (erase u) := by
           rw [← hctx, ← hT]
-          obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hdr
+          obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.closed hK.merge hdr
             hty hg hp hc1 fun A hA => hbg A (List.mem_append_left _ hA)
           exact encLamBody_typed hdr hty he ht
         rw [hlb] at h1
@@ -1331,7 +1336,7 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
       · cases he
         refine hone gt' ?_
         rw [← hctx, ← hT]
-        obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hdr
+        obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.closed hK.merge hdr
           hty hg hp hc1 fun A hA => hbg A (List.mem_append_left _ hA)
         exact encLamBody_typed hdr hty he ht
       · exact hall gt' hdt hsub hc2 (fun A hA => hbg A (List.mem_append_right _ hA)) hdr f' us' ts' u' hm
@@ -1526,7 +1531,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
   have hL := elems_of_pure (ss' := ss') hpure
   obtain ⟨gt', hok, hcall, hbag, -, hdr⟩ := value_insts hF hK hgt (fun B h => (hL B h).1) (fun B h => (hL B h).2)
   have h := enc_typed_covers hF (instDecl_of_all hgt) (instDecl_of_all hok)
-    hK.elemTy hK.refines hK.fresh hK.merge hdr hT hg hpure hcall hbag
+    hK.elemTy hK.refines hK.fresh hK.closed hK.merge hdr hT hg hpure hcall hbag
   exact ⟨gt', hok, Inox.Joined.funsOk_of_ok hok, h.2, hdr, h.1⟩
 
 
