@@ -382,6 +382,9 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   split at h
   · simp at h
   simp only at h
+  -- the steps with one equation of each function have the same assumptions
+  have hs1 : (oneEach r).assums = r.assums ∧ (oneEach r).trusted = r.trusted := ⟨rfl, rfl⟩
+  generalize oneEach r = r1 at h hs1
   -- the input extended by the lambdas that the solver makes, of the same variables and functions
   generalize (madeLams input checked r1).filter (fun e =>
     (solverVars (solverVarTys input checked R) [e]).isEmpty) = made at h

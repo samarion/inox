@@ -257,7 +257,7 @@ theorem unfTypingOk_interps (R : InputRead) (is : List Interpretation) (L : Link
       funext es T κ a; exact unfTypingOk_interps R is L tv Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
-    unfold aboutPath leafTypingOk testAt refTypingOk plainOk InputRead.sorted
+    unfold aboutPath leafTypingOk typFnLeafOk typFnsSimple testAt refTypingOk plainOk InputRead.sorted
     rfl
 
 theorem depTy_interps (R : InputRead) (is : List Interpretation) :

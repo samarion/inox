@@ -142,6 +142,10 @@ structure Decls.Laws (O : Oracle) (Rep : Id → List Ty → Value → Prop) : Pr
     RepR O P Rep g θ x y
   /-- The representations are those of equivalences of the program. -/
   sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
+  /-- Where quantifiers range over the sorts that are compared, these have fields of such types and
+  invariants that the typing determines. -/
+  detq : dc.detq = true → DetFields O P (fun s ts => dc.E true s && cmpA dc.E true ts) ∧
+    InvDet O P (fun s ts => dc.E true s && cmpA dc.E true ts) := by exact nofun
 
 /-- What the function values `dc.fn`, which are related to themselves whatever their code, must
 satisfy: they are among those that the graph answers, `F`, and have related results on related
@@ -249,7 +253,7 @@ theorem inst_ok (h : ∀ s ∈ dc.sigs, dc.sigOk P s = true) {law : Bool} {f : I
 /-- The program meets what is asked of its functions and constructors. -/
 theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List Ty → Value → Prop}
     (hB : ∀ {tys bs ps xs}, simpleA (resolveA tys (param_types ps)) = true →
-      (∀ t ∈ resolveA tys (param_types ps), bndB dc.E dc.data (inList dc.det) dc.qfn t = true) →
+      (∀ t ∈ resolveA tys (param_types ps), bndB dc.E dc.data dc.detV dc.qfn t = true) →
       (O.WFC (.params_have_types P (.Env tys bs) xs ps) →
         O.params_have_types P (.Env tys bs) xs ps = true) →
       Near (dc.rules P O) O P Rep (SameTys O) (stA dc.E (resolveA tys (param_types ps))) xs)
@@ -365,6 +369,29 @@ theorem detSorts_ok (h : ∀ p ∈ dc.det, dc.detOk P p = true) : DetSorts P (in
   · simpa [hl] using h1
   · simpa [fieldTysB_eq, hf] using h3
 
+/-- The sorts whose typing is determined (`Decls.detV`) have fields of such types and invariants that the
+typing determines. -/
+theorem detV_ok {O : Oracle} (h : ∀ p ∈ dc.det, dc.detOk P p = true)
+    (hq : dc.detq = true → DetFields O P (fun s ts => dc.E true s && cmpA dc.E true ts) ∧
+      InvDet O P (fun s ts => dc.E true s && cmpA dc.E true ts)) :
+    DetFields O P dc.detV ∧ InvDet O P dc.detV := by
+  have hd := detSorts_ok (P := P) h
+  have l : ∀ s ts, inList dc.det s ts = true → dc.detV s ts = true := fun s ts h => by
+    simp [Decls.detV, h]
+  have r : dc.detq = true → ∀ s ts, (dc.E true s && cmpA dc.E true ts) = true → dc.detV s ts = true :=
+    fun hq s ts h => by simp only [Decls.detV, hq, h, Bool.true_and, Bool.or_true]
+  refine ⟨fun s θ c k fs hs hc => ?_, fun {s θ c k fs n ys f eq xs args tys} hs hθ hc hl => ?_⟩
+  · simp only [Decls.detV, Bool.or_eq_true, Bool.and_eq_true] at hs
+    rcases hs with hs | ⟨hq', hs⟩
+    · obtain ⟨-, h1, h2⟩ := hd s θ c k fs hs hc
+      exact ⟨fun t m => FieldOk.simple (simpleA_mem h1 t m), fun ts e => detBs_mono l (h2 ts e)⟩
+    · obtain ⟨h1, h2⟩ := (hq hq').1 s θ c k fs (by simp [hs]) hc
+      exact ⟨h1, fun ts e => detBs_mono (r hq') (h2 ts e)⟩
+  · simp only [Decls.detV, Bool.or_eq_true, Bool.and_eq_true] at hs
+    rcases hs with hs | ⟨hq', hs⟩
+    · exact DetSorts.inv hd hs hθ hc hl
+    · exact (hq hq').2 (by simp [hs]) hθ hc hl
+
 /-- A program that the check accepts meets what is asked of its functions and constructors, if the
 laws that are declared hold, and the function values, where quantifiers range over them, are
 of the classes of some that obey the discipline. -/
@@ -377,8 +404,9 @@ theorem checked_prog_classes {P0 : Program} {F : Value → Prop} {Rep : Id → L
     (hQ : HasQuotients P) : Checked (dc.rules P O) O P Rep (SameTys O) dc.A F := by
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, c3⟩, c3'⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, -⟩, -⟩ := hc
+  have hV := detV_ok c3' hD.detq
   exact checked_of_check hO hT (fun h1 h2 h3 => rl_bound hO hT hL hS (sortsCmp_ok c1 c2)
-    (sortsOk_ok c3) (detSorts_ok c3') rfl
+    (sortsOk_ok c3) hV.1 hV.2 rfl
     (fun c s θ ts hs hm h => by
       simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
     hQ hR h2 h1 h3) hD hF c4 c5 c6 c7 c8
