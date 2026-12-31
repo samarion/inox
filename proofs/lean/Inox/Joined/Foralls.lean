@@ -3675,7 +3675,7 @@ whose bodies, the checks, are lowered. -/
 def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) :
     Expr → Expr → LK → Bool
   | .Let x a c, .Let x' a' c', k =>
-    fresh x' && (k :: [LK.bool, .prim, .int, .any]).any fun ka =>
+    fresh x' && (k :: (kindOf S Γ a).toList ++ [LK.bool, .prim, .int, .any]).any fun ka =>
       (lowersCheck S 1000 Γ a a' ka || letLetCheck S Γ fresh a a' ka) &&
         lowersCheck S 1000 (bindCtx Γ x (some (.Variable x', ka))) c c' k
   | _, _, _ => false

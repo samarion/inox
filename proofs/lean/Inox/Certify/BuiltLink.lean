@@ -228,7 +228,8 @@ def builtAt (g : Id) : Option BuiltSig :=
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && pts.all (Inox.Lowered.boundTy Θ) && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             Inox.Lowered.boundTy Θ ret && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
-            (readNamed P rs named).any (SameBody.sameBody xs body) && readsApart rs &&
+            (readNamed P rs named).any (fun b => SameBody.sameBody xs body b &&
+              (exprBeq b body || exprBeq b (SameBody.norm 1000 xs body))) && readsApart rs &&
             exprsApart (rds.map (·.arg)) &&
             rds.all (fun rd => (callIds rd.arg).all fun g' => (readB P g').isNone && !isRepB P g') &&
             (callIds named).all (fun g' => (readB P g').isNone && !isRepB P g') &&
@@ -832,7 +833,12 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       (stored_of_hass (E := (typedInsts R L es).contains) (fun _ h => h) c10 c10' hv)
   -- the body with variables for the reads
   let B : Built := { fn := L.fn h0, targs := tps1, tenv, reads := rds.map fun rd => (rd.z, rd.arg, rd.g), body := named }
-  obtain ⟨body1, hnamed, hsame⟩ := (by simpa only [Option.any_eq_true] using c19)
+  obtain ⟨body1, hnamed, hsame, hbody1⟩ :
+      ∃ b, readNamed R.program (rds.map fun rd => ((rd.z, rd.arg, rd.g), rd.tps)) named = some b ∧
+        SameBody.sameBody xs body b = true ∧ (b = body ∨ b = SameBody.norm 1000 xs body) := by
+    obtain ⟨b, h1, h2⟩ := (by simpa only [Option.any_eq_true] using c19)
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at h2
+    exact ⟨b, h1, h2.1, h2.2.imp (exprBeq_eq _ _) (exprBeq_eq _ _)⟩
   have hap : ∀ r1 ∈ rds.map (fun rd => ((rd.z, rd.arg, rd.g), rd.tps)),
       ∀ r2 ∈ rds.map (fun rd => ((rd.z, rd.arg, rd.g), rd.tps)), occurs_free r1.1.1 r2.1.2.1 = false := by
     simp only [readsApart, List.all_eq_true, Bool.not_eq_true'] at c20
@@ -852,7 +858,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     by simp [B], hnamed, hsame, c20, by simpa [Function.comp_def] using exprsApart_nodup c21, hpl, fun g' hg' => by
       have := List.all_eq_true.mp c22 g' hg'
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Inox.Quotient.readB_eq, Bool.not_eq_true'] at this
-      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩⟩
+      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩, hbody1⟩
   have hmsl := m1.length_eq
   obtain ⟨bl, hbl⟩ := Inox.Bridge.bind_all_ok (ids := B.reads.map (·.1) ++ xs) (vs := ms.map (·.1) ++ vs)
     (by simp [B, hmsl, c6, hlv.2])

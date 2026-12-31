@@ -1379,4 +1379,40 @@ theorem builts_of_trivB {O : Oracle} {R : InputRead} (h : builtsTrivB R = true) 
   rw [← builtsTrivB_interps R is] at h
   exact builtWith_of_ok hO hT h (fun _ _ => rfl) hf hl ht hrs hr hsb
 
+/-- The functions of `S` that stay when those that don't meet `funTrivB` at the remaining ones are dropped, `n`
+times. -/
+def trivSetN (P : Program) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S => trivSetN P n (S.filter (funTrivB P S 1000))
+
+/-- The functions of `S` whose results `funTrivB` finds of primitive kinds at the functions that remain:
+`builtsOkB P (trivSet P S)` is checked where it is used. -/
+def trivSet (P : Program) (S : List Id) : List Id := trivSetN P (S.length + 1) S
+
+/-- **The functions `T` of the input meet `QuotientsOk.builts`** where they meet `builtsOkB`, at any
+interpretations. -/
+theorem builts_of_okB {O : Oracle} {R : InputRead} {T : List Id} (h : builtsOkB R.program T = true)
+    (is : List Interpretation) (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) :
+    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O B → B.fn ∈ T →
+      Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O ({ R with interps := is } : InputRead).program v w true) O
+        ({ R with interps := is } : InputRead).program
+        (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
+        (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }
+          (({ R with interps := is } : InputRead).Answers O)) (fun _ => none) [B]
+        (({ R with interps := is } : InputRead).Answers O)
+        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
+          Inox.Quotient.CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O
+            ({ R with interps := is } : InputRead).program
+            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O
+              ({ R with interps := is } : InputRead).program) f) := by
+  intro B hB hm
+  obtain ⟨-, -, tparams, params, pts, ret, body, body1, rs, hl, ht, -, hrs, hr, hsb, -⟩ := hB
+  have h' : builtsOkB ({ R with interps := is } : InputRead).program T = true := by
+    simp only [InputRead.program] at h ⊢
+    rw [builtsOkB_congr (isRepB_interps (is := is) (is' := R.interps))
+      (readB_interps (is := is) (is' := R.interps)) rfl rfl _]
+    exact h
+  exact builtWith_of_ok hO hT h' (fun _ _ => rfl) hm hl ht hrs hr hsb
+
+
 end Inox.Joined
