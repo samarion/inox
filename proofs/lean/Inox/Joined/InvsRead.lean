@@ -74,7 +74,7 @@ theorem heldInv_or {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort
   | true => exact .inl rfl
   | false =>
     right
-    simp only [readInvsOk, invsHeldB, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
+    simp only [readInvsOk, invsHeldB, Bool.or_eq_true, List.all_eq_true] at h
     rcases h with h | h
     · rw [h _ (lookup_sort_inv hs)] at hi; cases hi
     · have hm := Inox.Simplified.lookup_sort_mem hs
@@ -109,7 +109,7 @@ theorem invsOn_of_read (hO : O.Sound) {P0 : Program} (hT : O.TypingWF P0) (h : h
     obtain ⟨c, g, hc⟩ := hq
     simp only [sort_equality] at hc
     split at hc <;> try cases hc
-    split at hc <;> try cases hc
+    split at hc <;> cases hc
     next hl =>
     have := h _ (Inox.Simplified.lookup_sort_mem hl)
     simp at this

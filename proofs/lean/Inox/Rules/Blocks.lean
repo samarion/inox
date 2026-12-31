@@ -1448,16 +1448,21 @@ theorem assignValStep_sat_only (hty : LogosTyping) {st : Step} {s : native_Strin
     have hrM : mentions s T (__eo_to_smt rhs) = false := hparts rhs (by simp [Step.parts])
     have hdg := define_guarded_sat (cs := []) hs hwf (by simp) hrM hvR hcan hgM hgB
     simp only [assignValStep, hc]
-    refine ⟨hdg.1, fun cl hcl' => ?_, trivial⟩
-    simp only [Step.clauses, List.mem_singleton] at hcl'
-    subst hcl'
-    rw [eo_to_smt_mkImp, eo_to_smt_mkEq, hc]
-    have key := hdg.2.2
     have h1 := eval_setConst_self M (s := s) (T := T) (__smtx_model_eval M (__eo_to_smt rhs))
     have h2 := eval_setConst hs M (__smtx_model_eval M (__eo_to_smt rhs)) _ hrM
-    simp only [__smtx_model_eval] at key h1 ⊢
-    rw [h1, h2] at key ⊢
-    exact key
+    refine ⟨hdg.1, fun cl hcl' => ?_, ?_⟩
+    · simp only [Step.clauses, List.mem_singleton] at hcl'
+      subst hcl'
+      rw [eo_to_smt_mkImp, eo_to_smt_mkEq, hc]
+      have key := hdg.2.2
+      simp only [__smtx_model_eval] at key h1 ⊢
+      rw [h1, h2] at key ⊢
+      exact key
+    · -- the constant has the value of its right-hand side everywhere (`Step.Only`)
+      show __smtx_model_eval _ (__eo_to_smt rhs) = __smtx_model_eval _ (__eo_to_smt c)
+      rw [hc]
+      simp only [__smtx_model_eval] at h1 ⊢
+      rw [h1, h2]
   | _ => simp [valStepConst] at hv
 
 /-- Extending a model with a single fresh arbitrary-sort value step preserves `Good`, `Satisfies`,

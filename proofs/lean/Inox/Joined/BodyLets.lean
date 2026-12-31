@@ -78,14 +78,14 @@ def outerLets : Expr → List Id
 
 /-- `e` without the lets of the variables that `u` accepts, under its connectives, that the rest doesn't mention,
 the inner ones first, as the value of a let may mention the variables of those around it. -/
-def dropLets (u : Id → Bool) : Nat → Expr → Expr
+def dropOuterLets (u : Id → Bool) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e => match e with
     | .Let x v b =>
-      let b' := dropLets u n b
+      let b' := dropOuterLets u n b
       let r := Inox.PropLets.propSub x v 1000 b'
       if u x && !occurs_free x b' && !occurs_free x r then r else .Let x v b
-    | e => Inox.PropLets.mapOperands (dropLets u n) e
+    | e => Inox.PropLets.mapOperands (dropOuterLets u n) e
 
 /-- `e` with what `f` makes of the body of its lets, in the context and with the facts of that body. -/
 def underLets (cs : List Constructor) (ss : List ADTSort)
@@ -95,13 +95,13 @@ def underLets (cs : List Constructor) (ss : List ADTSort)
   | Γ, Fs, e => f Γ Fs e
 
 /-- The body `e` of a quantifier, with the values of its lets in the places of their variables
-(`inlineProp`, `dropLets`) in what `f` makes of what it says, if it is then a proposition. -/
+(`inlineProp`, `dropOuterLets`) in what `f` makes of what it says, if it is then a proposition. -/
 def openBody (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (tot : Bool)
     (f : List (Id × Ty) → List Fact → Expr → Expr)
     (Γ : List (Id × Ty)) (Fs : List Fact) (B : List Id) (e : Expr) : Option Expr :=
   if propForm (letsBody e) && (tot || letsRun cs ss gt fns Γ B e) then
-    (some (dropLets ((outerLets e).contains ·) 1000
+    (some (dropOuterLets ((outerLets e).contains ·) 1000
       (inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt) Γ Fs
         (underLets cs ss gt f Γ Fs e)))).filter propForm
   else none
@@ -112,7 +112,7 @@ def openTop (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) : Expr :=
   let xs := quantLets e
-  if xs.isEmpty then e else dropLets (xs.contains ·) 1000
+  if xs.isEmpty then e else dropOuterLets (xs.contains ·) 1000
     (inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt) Γ Fs e)
 
 /-- `e` where the bodies of its quantifiers, and of those in these bodies, `n` deep, are without the lets around
@@ -189,10 +189,10 @@ variable {O : Oracle} {P : Program}
 
 /-- A constraint holds or fails as it does without such lets. -/
 theorem dropLets_sound (hO : O.Sound) {u : Id → Bool} {f : Int} : ∀ (n : Nat) (e : Expr) (env : Env) (r : Bool),
-    ftruth noGraph O P f env e = .Ok r → ftruth noGraph O P f env (dropLets u n e) = .Ok r
-  | 0, _, _, _, h => by simpa [dropLets] using h
+    ftruth noGraph O P f env e = .Ok r → ftruth noGraph O P f env (dropOuterLets u n e) = .Ok r
+  | 0, _, _, _, h => by simpa [dropOuterLets] using h
   | n + 1, e, env, r, h => by
-    unfold dropLets
+    unfold dropOuterLets
     split
     · next x v b =>
       simp only
