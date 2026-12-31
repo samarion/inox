@@ -66,6 +66,13 @@ section QtyOkLinks
 variable {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
   {u : List (Id × List Id × Id × Expr)} {f : List Id}
 
+-- the links of these lemmas differ only in fields that `Link.rtypSym` doesn't read
+unseal Link.rtypSym
+
+theorem linkProgram_withUr : linkProgram R r ({ L with ur := u, rf := f } : Link) = linkProgram R r L := rfl
+
+theorem freeBodies_withUr : freeBodies R r ({ L with ur := u, rf := f } : Link) = freeBodies R r L := rfl
+
 theorem lowM_withUr : lowM R r ({ L with ur := u, rf := f } : Link) = lowM R r L := by
   unfold lowM
   rw [show linkProgram R r ({ L with ur := u, rf := f } : Link) = linkProgram R r L from rfl]

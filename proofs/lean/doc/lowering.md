@@ -187,7 +187,8 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   of those that the lambda captures (`lamArgs_dec` in
   [`Applications.lean`](../Inox/Joined/Applications.lean)). It isn't asked that the lowering keeps
   their equality: captured values may be sets, maps, tuples and values of datatypes with function
-  values in them. The parameters of functions that lambdas capture have these kinds, too, so the
+  values in them. A captured tuple that the query passes as a value of the datatype of the tuples
+  is of the kind of this datatype (`Link.capOk`). The parameters of functions that lambdas capture have these kinds, too, so the
   arguments of the calls are of them. For the results of operations, `shapeK`
   ([`Shape.lean`](../Inox/Lowered/Shape.lean)) gives the kind of Booleans, of literal strings and of
   unsigned bit-vectors.
@@ -243,6 +244,13 @@ as an assumption that fails would have no value:
   typing of the function value that an application applies. Both have a value only where the
   expression does, so an expression that fails or doesn't terminate is still lowered to one that
   may.
+
+- The result of an uninterpreted function whose result type is a refinement is lowered to the call
+  under the assumption of the refinement at it. Where the refinement mentions a parameter, Inox binds
+  the arguments and the result first: `(let ((a e)) (let ((r (u a))) (assume (and (typing r) p) r)))`
+  (`Lowers.unintRefLet`, and `Lowers.unintRefGuardLet` where the interpretation of the function
+  guards the refinement by the typings of its arguments). The assumption may have the typing of the
+  result by the symbol of the result type as its first conjunct (`TypedRef`).
 
 ## What the query is, read from the certificates
 
@@ -517,7 +525,11 @@ or take and give values of datatypes with fields of function types that the prog
 values by the extensional equality at the types that the query compares by their results (`fnXq`,
 `Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The applications of a lambda run its body in the query
 where the equation of the certificate has the lowering of the body (`quotBodyOk`, `Certify/QuotLams.lean`), also
-with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). The simplified body of a
+with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). Where a body reads its parameters of quotients
+with functions of quotients, it has the same value with any members of the classes of the arguments, as the function
+values are congruent. The clause of the application is then with the members that the certificate has
+(`lamReadsX`, `Certify/LamReads.lean`, `quotLamReads_runs`, `Certify/LamReadsLink.lean`), so that a construction in
+the body is one of these. The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 

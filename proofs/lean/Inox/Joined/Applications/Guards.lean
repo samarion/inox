@@ -554,30 +554,29 @@ theorem vks_low {K : CMap} {CT : DCodes} {P : Program} {cd : Ty → Value → In
     exact ⟨u :: us, .cons hu hus, by simp only [List.map_cons, he1, hes]⟩
 end
 
-/-- The conditions that `guardOkN` accepts are true, where those that `guardOk` accepts are. -/
-theorem guardOkN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {R : InputRead}
-    {r : TermSteps} {L : Link}
-    (hb : ∀ g', guardOk R r L g' = true →
+/-- The conditions that `heldN ok` accepts are true, where those that `ok` accepts are. -/
+theorem heldN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {ok : Expr → Bool}
+    (hb : ∀ g', ok g' = true →
       ∃ N : Int, ∀ m, N ≤ m → feval G O P m env g' = .Ok (.BoolV true)) :
-    ∀ n g', guardOkN R r L n g' = true →
+    ∀ n g', heldN ok n g' = true →
       ∃ N : Int, ∀ m, N ≤ m → feval G O P m env g' = .Ok (.BoolV true)
   | 0, g', h => hb g' h
   | n + 1, g', h => by
-    simp only [guardOkN, Bool.or_eq_true] at h
+    simp only [heldN, Bool.or_eq_true] at h
     rcases h with h | h
     · exact hb g' h
     · split at h
-      · obtain ⟨N, hN⟩ := guardOkN_sound hb n _ h
+      · obtain ⟨N, hN⟩ := heldN_sound hb n _ h
         exact ⟨N, fun m hm => feval_ite_ok (t := true) (by rw [fevalA]) (hN m hm)⟩
       · next gs =>
-        have hall : ∀ gs : List Expr, (∀ g ∈ gs, guardOkN R r L n g = true) →
+        have hall : ∀ gs : List Expr, (∀ g ∈ gs, heldN ok n g = true) →
             ∃ N : Int, ∀ m, N ≤ m → feval_andA (asmC G O P) G O P m env gs = .Ok (.BoolV true) := by
           intro gs
           induction gs with
           | nil => exact fun _ => ⟨0, fun m _ => by simp [feval_andA]⟩
           | cons g gs ih =>
             intro hg
-            obtain ⟨N1, h1⟩ := guardOkN_sound hb n g (hg g List.mem_cons_self)
+            obtain ⟨N1, h1⟩ := heldN_sound hb n g (hg g List.mem_cons_self)
             obtain ⟨N2, h2⟩ := ih fun x hx => hg x (List.mem_cons_of_mem _ hx)
             refine ⟨max N1 N2, fun m hm => ?_⟩
             simp only [feval_andA, feval_boolA, h1 m (le_trans (le_max_left _ _) hm), ↓reduceDIte]
@@ -585,6 +584,15 @@ theorem guardOkN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {R : I
         obtain ⟨N, hN⟩ := hall gs (by simpa only [List.all_eq_true] using h)
         exact ⟨N, fun m hm => by rw [fevalA]; exact hN m hm⟩
       · cases h
+
+/-- The conditions that `guardOkN` accepts are true, where those that `guardOk` accepts are. -/
+theorem guardOkN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {R : InputRead}
+    {r : TermSteps} {L : Link}
+    (hb : ∀ g', guardOk R r L g' = true →
+      ∃ N : Int, ∀ m, N ≤ m → feval G O P m env g' = .Ok (.BoolV true)) (n : Nat) (g' : Expr)
+    (h : guardOkN R r L n g' = true) :
+    ∃ N : Int, ∀ m, N ≤ m → feval G O P m env g' = .Ok (.BoolV true) :=
+  heldN_sound hb n g' h
 
 open Classical in
 /-- The call of a typing symbol that the graph answers by `typingGS` is a guard of `GuardOk`,

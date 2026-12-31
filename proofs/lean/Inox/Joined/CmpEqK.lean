@@ -200,7 +200,7 @@ theorem mem_tagKeys {cs : List Constructor} {ss : List ADTSort} : ∀ {K : Ty} {
 
 /-- The keys of a type of `finTag` are distinct, of distinct classes, as many as the program counts. -/
 theorem tagKeys_card {A : Ty} (h : finTag A = true) :
-    ((tagKeys A).map eqKey).toFinset.card = keyCard A ∧ finKey A = true := by
+    ((tagKeys A).map eqKey).toFinset.card = keyCard A ∧ KeyCount.finKey A = true := by
   have hinj : ∀ a ∈ tagKeys A, ∀ b ∈ tagKeys A, eqKey a = eqKey b → a = b := fun a ha b hb he => by
     have := eqKey_eq_iff.mp he; rwa [(tagKeys_prim ha).2.1, (tagKeys_prim hb).2.1] at this
   have hnd : ((tagKeys A).map eqKey).Nodup := by
@@ -212,9 +212,9 @@ theorem tagKeys_card {A : Ty} (h : finTag A = true) :
       injection hij with _ _ h3; exact Int.ofNat.inj h3
   rw [List.toFinset_card_of_nodup hnd, List.length_map]
   cases A <;> simp [finTag] at h
-  · simp [tagKeys, keyCard, finKey]
+  · simp [tagKeys, keyCard, KeyCount.finKey]
   · rename_i s w
-    simp only [tagKeys, List.length_map, List.length_range, keyCard, finKey, and_true]
+    simp only [tagKeys, List.length_map, List.length_range, keyCard, KeyCount.finKey, and_true]
     rw [Inox.ValueCount.pow2_toNat]; push_cast; rfl
 
 section Cover
@@ -583,7 +583,7 @@ def KeyClsK (k : Ty) (κ : Int) : Prop :=
 /-- Maps whose keys hold no maps over Booleans or bit-vectors have the same key-aware normal form
 exactly when their lookups agree in each class of keys that it sees, and their defaults agree unless
 their keys are of Booleans or bit-vectors. -/
-theorem canonK_map_cls {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+theorem canonK_map_seen {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
     (he : erase k' = erase k)
     (hx : ∀ x ∈ xs, noFin (entryKey x) = true) (hy : ∀ y ∈ ys, noFin (entryKey y) = true) :
     canonK (.MapV k t xs d) = canonK (.MapV k' t' ys e) ↔
@@ -619,8 +619,8 @@ theorem canonK_map_put {k t k' t' : Ty} {xs ys r r' : List MapEntry} {d e : Valu
     (hr : ∀ κ, clsE κ r = if κ = eqKey (entryKey x) then [] else clsE κ xs)
     (hr' : ∀ κ, clsE κ r' = if κ = eqKey (entryKey y) then [] else clsE κ ys) :
     canonK (.MapV k t (x :: r) d) = canonK (.MapV k' t' (y :: r') e) := by
-  obtain ⟨hd, hl⟩ := (canonK_map_cls he hx hy).mp h
-  refine (canonK_map_cls he hx' hy').mpr ⟨hd, fun κ hκ => ?_⟩
+  obtain ⟨hd, hl⟩ := (canonK_map_seen he hx hy).mp h
+  refine (canonK_map_seen he hx' hy').mpr ⟨hd, fun κ hκ => ?_⟩
   rw [lookupK_cons, lookupK_cons, ← eqKey_eq_iff.mpr hk]
   split
   · exact hv
@@ -643,9 +643,9 @@ theorem canonK_map_take {k1 t1 k1' t1' k t k' t' : Ty} {δ δ' d d' : Value}
     (hr : ∀ κ, clsE κ r = takeK κ xs d (clsE κ (withoutC ks ys)) (cls κ ks))
     (hr' : ∀ κ, clsE κ r' = takeK κ xs' d' (clsE κ (withoutC ks' ys')) (cls κ ks')) :
     canonK (.MapV k t r δ) = canonK (.MapV k' t' r' δ') := by
-  obtain ⟨-, hl1⟩ := (canonK_map_cls (by rw [he1', he1]) hnx hnx').mp hx
-  obtain ⟨hd, hl⟩ := (canonK_map_cls he hny hny').mp hy
-  refine (canonK_map_cls he hnr hnr').mpr ⟨hd, fun κ hκ => ?_⟩
+  obtain ⟨-, hl1⟩ := (canonK_map_seen (by rw [he1', he1]) hnx hnx').mp hx
+  obtain ⟨hd, hl⟩ := (canonK_map_seen he hny hny').mp hy
+  refine (canonK_map_seen he hnr hnr').mpr ⟨hd, fun κ hκ => ?_⟩
   have hyκ := hl κ hκ
   have hxκ := hl1 κ (by unfold KeyClsK at hκ ⊢; rwa [he1])
   unfold lookupK at hyκ ⊢

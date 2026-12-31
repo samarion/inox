@@ -1452,7 +1452,7 @@ theorem er_map_get (hM : CallMono O P) (hC : EqResp O P n) {K V kt vt : Ty} (hc 
     rw [← eqKey_eq_iff.mpr (tr_fo hkk hK hKc)]
     exact .permK hV hfo.2.mapV (valTy_lookup _ (fun e he => (hx e he).2) hd)
       (valTy_lookup _ (fun e he => (hy e he).2) hd')
-      (((canonK_map_cls (by rw [hkt, hkt']) hnx hny).mp hc).2 _ (keyClsK_of hkt (tr_valTy hkk)))
+      (((canonK_map_seen (by rw [hkt, hkt']) hnx hny).mp hc).2 _ (keyClsK_of hkt (tr_valTy hkk)))
   by_cases hKk : clsK P K
   · obtain ⟨hK, hKc⟩ := hKk
     obtain ⟨_, _, ys, d', rfl, hX, hd, -⟩ := tr_map_cls hK hKc hfo huu

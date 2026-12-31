@@ -901,9 +901,9 @@ theorem witV0_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
 
 /-- What `totalFnTy` gives of a type of function values without refinements. -/
-theorem totalFnTy_shape {T : Ty} (hT : FnShape T) (h : totalFnTy T = true) :
+theorem totalFnTy_shape {D : Ty → Bool} {T : Ty} (hT : FnShape T) (h : totalFnTy D T = true) :
     (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true := by
+      ∃ qs W, T = .PiType qs W ∧ ∀ A ∈ param_types qs, detTy A = true ∨ D A = true := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩ <;> exact totalFnTy_spec h
 
 /-- The values of the witnesses: of the integers or the Booleans, of a sort of closed type
