@@ -3,7 +3,7 @@ module
 
 public import Inox.SameAlike
 public import Inox.Lowered.TypingOf
-public import Inox.BagInput.PastValues
+public import Inox.BagInput.PastEnc
 import all Inox.Semantics
 
 @[expose] public section
@@ -112,43 +112,130 @@ theorem foTysIn_erase {C : Coverage} {xs : List Id} : ∀ {ts : List Ty}, foTysI
     simp only [erase_all, foTyIn_erase h.1, foTysIn_erase h.2]
 end
 
+mutual
+/-- The types of `foTyIn C []` are of `foTyIn C ys`. -/
+theorem foTyIn_nil_mono {C : Coverage} {ys : List Id} : ∀ {t : Ty}, foTyIn C [] t = true → foTyIn C ys t = true
+  | .TypeParameter _, h => by simp [foTyIn] at h
+  | .TupleType ts, h => by simp only [foTyIn] at h ⊢; exact foTysIn_nil_mono h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simpa [foTyIn] using h
+theorem foTysIn_nil_mono {C : Coverage} {ys : List Id} : ∀ {ts : List Ty}, foTysIn C [] ts = true → foTysIn C ys ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [foTysIn, Bool.and_eq_true] at h ⊢
+    exact ⟨foTyIn_nil_mono h.1, foTysIn_nil_mono h.2⟩
+end
+
+mutual
+/-- **First-order types at first-order types or type parameters `ys` are first-order types at `ys`.** -/
+theorem foTyIn_dsubst_to {C : Coverage} {xs ys : List Id} {θ : Id → Option Ty}
+    (hθ : ∀ a ∈ xs, ∃ u, θ a = some u ∧ foTyIn C ys u = true) :
+    ∀ t : Ty, foTyIn C xs t = true → foTyIn C ys (Inox.TypeSubst.dsubst θ t) = true
+  | .TypeParameter a, h => by
+    simp only [foTyIn, List.contains_iff_mem] at h
+    obtain ⟨u, hu, hf⟩ := hθ a h
+    simp only [Inox.TypeSubst.dsubst, hu]
+    exact hf
+  | .TupleType ts, h => by
+    simp only [foTyIn] at h
+    simp only [Inox.TypeSubst.dsubst, foTyIn]
+    exact foTysIn_dsubst_to hθ ts h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .ADTType _ _, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h
+  | .PropType, h =>
+    foTyIn_nil_mono (foTyIn_leaf_dsubst θ (foTyIn_leaf (fun _ e => by cases e) (fun _ e => by cases e) h))
+theorem foTysIn_dsubst_to {C : Coverage} {xs ys : List Id} {θ : Id → Option Ty}
+    (hθ : ∀ a ∈ xs, ∃ u, θ a = some u ∧ foTyIn C ys u = true) :
+    ∀ ts : List Ty, foTysIn C xs ts = true → foTysIn C ys (Inox.TypeSubst.dsubsts θ ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [foTysIn, Bool.and_eq_true] at h
+    simp only [Inox.TypeSubst.dsubsts, foTysIn, foTyIn_dsubst_to hθ t h.1, foTysIn_dsubst_to hθ ts h.2, Bool.and_self]
+end
+
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id} {C : Coverage}
   {plain : Ty → Prop}
 
 /-- **The first-order types where type parameters stand for themselves have encodings both ways and are the same**:
-the types of `foTyIn C xs`, whose type parameters are of `xs` and of the kind `.other` (`tparam_alike`), and
-whose other parts are first-order types of `foTyIn C []`, of which `hleaf` gives it. -/
+the types of `foTyIn C xs` of `Q`, whose type parameters are of `xs` and of the kind `.other` (`tparam_alike`), and
+whose other parts are first-order types of `foTyIn C []`, of which `hleaf` gives it where `Q` holds. `Q` holds of
+the components of a tuple of which it holds. -/
 theorem foTyIn_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hK : Keeps O P plain) {xs : List Id}
+    {Q : Ty → Prop} (hQ : ∀ t ts, Q (.TupleType (t :: ts)) → Q t ∧ Q (.TupleType ts))
     (htp : ∀ a, kindOf (K_of C) (.TypeParameter a) = .other a)
-    (hleaf : ∀ t, foTyIn C [] t = true →
+    (hleaf : ∀ t, foTyIn C [] t = true → Q t →
       EncAlike O Ps P N R E T0 S t (kindOf (K_of C) t) ∧ SameTy O Ps P N R E T0 S t (kindOf (K_of C) t))
-    (hpl : ∀ ts, foTysIn C xs ts = true → plain (encTy N (.TupleType ts))) :
-    ∀ t, foTyIn C xs t = true →
+    (hpl : ∀ ts, foTysIn C xs ts = true → Q (.TupleType ts) → plain (encTy N (.TupleType ts))) :
+    ∀ t, foTyIn C xs t = true → Q t →
       EncAlike O Ps P N R E T0 S t (kindOf (K_of C) t) ∧ SameTy O Ps P N R E T0 S t (kindOf (K_of C) t)
-  | .TypeParameter a, _ => by rw [htp]; exact tparam_alike hB.sound hB.typing a
-  | .TupleType ts, h => by
+  | .TypeParameter a, _, _ => by rw [htp]; exact tparam_alike hB.sound hB.typing a
+  | .TupleType ts, h, hq => by
     simp only [foTyIn] at h
-    exact tuples ts h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
-  | .SigmaType _ _, h => hleaf _ (by simpa [foTyIn] using h)
+    exact tuples ts h hq
+  | .IntegerType, h, hq | .BooleanType, h, hq | .UnitType, h, hq | .CharType, h, hq | .RealType, h, hq
+  | .StringType, h, hq | .BVType _ _, h, hq | .FPType _ _, h, hq | .RoundingModeType, h, hq | .PropType, h, hq
+  | .SetType _, h, hq | .BagType _, h, hq | .MapType _ _, h, hq | .FunctionType _ _, h, hq | .ADTType _ _, h, hq
+  | .RefinementType _ _ _, h, hq | .PiType _ _, h, hq | .SigmaType _ _, h, hq => hleaf _ (by simpa [foTyIn] using h) hq
 where
-  tuples : ∀ ts, foTysIn C xs ts = true →
+  tuples : ∀ ts, foTysIn C xs ts = true → Q (.TupleType ts) →
       EncAlike O Ps P N R E T0 S (.TupleType ts) (kindOf (K_of C) (.TupleType ts)) ∧
         SameTy O Ps P N R E T0 S (.TupleType ts) (kindOf (K_of C) (.TupleType ts))
-    | [], _ => hleaf _ (by simp [foTyIn, foTysIn])
-    | t :: ts, h => by
+    | [], _, hq => hleaf _ (by simp [foTyIn, foTysIn]) hq
+    | t :: ts, h, hq => by
       simp only [foTysIn, Bool.and_eq_true] at h
-      have h1 := foTyIn_alike hB hK htp hleaf hpl t h.1
-      have h2 := tuples ts h.2
+      have h1 := foTyIn_alike hB hK hQ htp hleaf hpl t h.1 (hQ t ts hq).1
+      have h2 := tuples ts h.2 (hQ t ts hq).2
       simp only [Encoded.kindOf, Encoded.kindsOf] at h2 ⊢
       have he : erase (.TupleType (t :: ts)) = .TupleType (t :: ts) := by
         simp only [erase, erase_all, foTyIn_erase h.1, foTysIn_erase h.2]
-      exact ⟨tuple_enc_alike hB hK he (hpl _ (by simp [foTysIn, h.1, h.2])) h1.1 h2.1,
+      exact ⟨tuple_enc_alike hB hK he (hpl _ (by simp [foTysIn, h.1, h.2]) hq) h1.1 h2.1,
         tuple_sameTy hB.sound hB.typing h1.2 h2.2⟩
+
+end
+
+section
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : Inox.Joined.InputRead}
+
+/-- **`FoInst` where the elements are first order or type parameters**: as `foInst_of`, where the types `es` in
+place of the type parameters `xs` may also be type parameters themselves, such as those of the declaration of an
+uninterpreted function at the elements of its type parameters, which bodies only pass around (`foTyIn_alike`). -/
+theorem foInstTP_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (hsc : varSigCheck C R0.program = true) (hbl : belowCheck C = true) {n : Nat} (hel : elemsCheck C R0 Re n = true)
+    (hqp : quantPaired C = true) {Ls : List LambdaEntry}
+    (hK : Keeps (varOracle O C R0 Re Ls) Re.program (encPlain C Re)) :
+    FoInst (varOracle O C R0 Re Ls) C R0 Re (fun e => foEncIn C Re [] e = true ∨ ∃ a, e = .TypeParameter a)
+      (foEncIn C Re) := by
+  intro xs es t hl _ hd hes
+  simp only [foEncIn, Bool.and_eq_true] at hd
+  let ys : List Id := es.filterMap fun | .TypeParameter a => some a | _ => none
+  have hθ : ∀ a ∈ xs, ∃ u, (xs.zip es).lookup a = some u ∧ foTyIn C ys u = true ∧
+      encOk C Re (encTy C.names u) = true := fun a ha => by
+    obtain ⟨u, hu, hlk⟩ := lookup_zip_len_mem hl ha
+    refine ⟨u, hlk, ?_⟩
+    rcases hes u hu with hf | ⟨b, rfl⟩
+    · simp only [foEncIn, Bool.and_eq_true] at hf
+      exact ⟨foTyIn_nil_mono hf.1, hf.2⟩
+    · refine ⟨?_, by simp [encOk, encTy, Inox.Joined.tyOkS]⟩
+      simp only [foTyIn, List.contains_iff_mem, ys, List.mem_filterMap]
+      exact ⟨_, hu, rfl⟩
+  have hf := foTyIn_dsubst_to (fun a ha => (hθ a ha).imp fun u hu => ⟨hu.1, hu.2.1⟩) t hd.1
+  have he := encOk_dsubst_fo (fun a ha => (hθ a ha).imp fun u hu => ⟨hu.1, hu.2.2⟩) t hd.1 hd.2
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  obtain ⟨-, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  refine foTyIn_alike (Q := fun t => encOk C Re (encTy C.names t) = true) hB.toBaseCore hK ?_ (fun _ => rfl)
+    (fun t hf hq => foTy_alikeC hO hTW hR hok h hi hc hU hne hsc hbl hel hqp hK hf fun _ => hq)
+    (fun _ _ hq _ => hq) _ hf he
+  intro t ts hq
+  simp only [encOk, encTy, encTys, Inox.Joined.tyOkS, Inox.Joined.tysOkS, Bool.and_eq_true] at hq ⊢
+  exact hq
 
 end
 
