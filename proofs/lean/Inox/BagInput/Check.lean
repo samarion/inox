@@ -225,7 +225,7 @@ input that `checkAt` accepts: that of `coversRead`, or that where the bodies of 
 def coverageOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let r := Inox.Input.readInput certificate (some L.N)
+    let r := Inox.Input.readInput (Inox.Joined.guardConstants certificate) (some L.N)
     let C := coversRead r
     if checkAt L C R0 Re then some (L, C) else
       let C := coversTotal r
