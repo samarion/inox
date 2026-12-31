@@ -178,6 +178,13 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 22:15.** On `quantifier-named-bool`: the instance that shows that a quantifier named by a false Boolean holds is covered at every type
+  of its parameter, under partial and total functions, by the instances of the quantifiers that the query assumes (`allInstCheck`), with no new rule: these are
+  also taken where the query evaluates their bodies (`evalWits`), such as at the counterexample of the quantifier that the query names false, and with the
+  typings of the terms that the instances bring in (`instGrounds`), which make false the conditions under which an instance may have no value. The proof is
+  unchanged, as any terms are sound instances and the typings hold of any terms. `HoldsCx` stays proved sufficient and unused. On the 294 inputs of
+  `feature_matrix.py`, 221 are proved where 205 were, with none lost and the same time: all 16 `quantifier-named-false` inputs that are linked, at
+  integers, Booleans, reals, strings, bit vectors, tuples, datatypes and maps. The other six are not linked (functions, instances, sets), which other threads take.
 - **December 31, 21:38.** The full build of `fourteenth-batch` is running, with everything that is ready: the variables that stand for the parameters of a
   quantifier have values of their types whether it holds or not (`instParams`), at the kinds of their datatypes (`wctxD`), so its instances are covered at
   datatypes and maps too; the faster rule check of quotients (`quotient-rule-speed`); and the instance clauses that chain through others (`coveredITX_of_chained`).
