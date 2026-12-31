@@ -1234,7 +1234,7 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) {l : LiftLam}
+      (.Env [] bs) M) [AppsValued O R r L0 M] {l : LiftLam}
     (h : liftOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) l = true)
     (hf : liftFailOkB all R r L l = true) :
@@ -1391,7 +1391,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     ∀ q ∈ lamCodeFailsOf all R r L0,
       q.FailsIn (CodeArgs O R L0 all) G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   intro q hq
@@ -1429,12 +1429,14 @@ def scriptTerms (r : TermSteps) : List SmtTerm :=
   distinctSubterms ((extend r.base r.fresh ++ r.facts).map __eo_to_smt)
 
 /-- The failures of the applications by `ps` in the script `r` to a constant that nothing defines, neither a
-step nor the base clauses: the model may choose it as an argument where the function value isn't of a type
+step nor the base clauses but one that says that it is itself, as for one that a step types: the model may choose it as an argument where the function value isn't of a type
 (`Inox.Certify.witsOf`), so that the clauses say where the application fails also if the script doesn't, as
 for functions that are total. -/
 def choiceFails (r : TermSteps) (ps : List (Sig × Sig)) : List SmtTerm :=
   let steps := addClauseNames {} (r.fresh.map (·.const))
-  let base := addClauseNames {} r.base
+  let base := addClauseNames {} (r.base.filter fun t => match __eo_to_smt t with
+    | .eq a b => !smtBEq.beq a b
+    | _ => true)
   let free : SmtTerm → Bool
     | .UConst _ .Bool => false
     | .UConst n _ => !steps.contains n && !base.contains n

@@ -176,7 +176,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] :
     (lamTab R r L0).Means G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   unfold lamTab
   have hD : Decides O R.program := decides hO hR hTW _
@@ -240,7 +240,7 @@ theorem lamNames_at [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) :
     ∀ n ∈ lamNamesOf R r L0 C, __smtx_model_eval M n.guard = .Boolean true →
       srcOk2 R r L0 n.ref = true →
       ∀ s, lamSrc? R L (dataOf r)
@@ -278,7 +278,7 @@ theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) :
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) :
     ∀ n ∈ lamNamesOf R r L0 C, __smtx_model_eval M n.guard = .Boolean true →
       srcOk2 R r L0 n.ref = true → ∀ s, letSrc? R L (dataOf r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n.ref = some s → s.okB = true →
@@ -319,7 +319,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) (C : List SmtTerm) : LamsEq (lamNamesOf R r L0 C) (namePairs R r L0) M := by
+      (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) : LamsEq (lamNamesOf R r L0 C) (namePairs R r L0) M := by
   intro n1 hn1 n2 hn2 hg1 hg2 ts hts ht
   have hsrc : ∀ Γ, lamPairs R L0 (dataOf r) Γ = lamPairs R L (dataOf r) Γ := by
     intro Γ

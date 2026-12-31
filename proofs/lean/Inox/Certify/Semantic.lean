@@ -74,7 +74,7 @@ theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
-      BagInterpsPure (shareTuples certificate) { R with interps := is } →
+      (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       HoldsComplete O { R with interps := is }.program →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
@@ -95,7 +95,7 @@ theorem certify_sound_semantic_all {O : Oracle} (sound : LogosSound) (hty : Inox
     ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
-      BagInterpsPure (shareTuples certificate) { R with interps := is } →
+      (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ SemanticSolution O { R with interps := is } vs :=

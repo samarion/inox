@@ -623,9 +623,10 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (fun t ht => by
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls
           (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs htot hin hC
-          (T := T) (fun M hM hw => hLams hbs hS_sig hP hEnv M hw hM.1)
-          (K := K) (fun M hM _ => hX M hM) (te := queryTe R r L (callVals r V T.run)) (fun h => h)
-          (fun _ _ h => by cases h) (Inox.Rules.failCall_spec hC) hBt ht with hcov | hhold
+          (T := T) (K := K) (fun st hst s T hc M v h => Inox.Rules.silent_keeps st hst s T hc M v h)
+          (fun M hM _ hw => hLams hbs hS_sig hP hEnv M hw hM.1) (fun M hM _ => hX M hM) (te := queryTe R r L (callVals r V T.run)) (fun h => h)
+          (fun _ _ h => by cases h) (Inox.Rules.failCall_spec hC)
+          (fun M hM _ => hBt M hM) ht with hcov | hhold
         · exact .inl hcov
         · exact .inr fun assums hsub M hM hsat => hhold assums hsub M hM hsat)
       [] r.facts rfl (by rw [List.append_nil]; exact hfacts')

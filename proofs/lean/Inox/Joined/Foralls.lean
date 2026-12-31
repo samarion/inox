@@ -5782,14 +5782,18 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- through the graph of another function variable of their type that it has as a code, if there is
   -- one, and otherwise through graphs of their own, which no function of the query is, one for each
   -- type, so that codes that the query compares are of one graph and the parameters of their types
-  -- take their codes (`cg`). A variable that the certificate names none for (`own`), as one for a let, is
-  -- applied by the function that the certificate states applies the function values of its type
+  -- take their codes (`cg`). Where the certificate states the function that applies the function values of their
+  -- type, or the query applies a field of the type, this is the graph: lambdas may pass the variable on to
+  -- where the function is of others
   let coded := L.ρ.filter fun (_, y) => Γt.lookup y matches some .IntegerType
   let graphAt (T : Ty) : Option Id :=
     let same := coded.filter fun (x, _) => (R.vars.lookup x).any (tyEq 100 T)
     (same.findSome? fun (x, _) => ψ.lookup x) <|>
-      (if same.any fun (x, _) => own.any (·.1 == x) then
-        (stated.find? fun (g, U) => tyEq 100 (erase U) (erase T) && O.free.any (·.name == g)).map (·.1) else none) <|>
+      (stated.find? fun (g, U) => tyEq 100 (erase U) (erase T) && O.free.any (·.name == g)).map (·.1) <|>
+      -- but one that applies the function values of a variable of another type, which the query has as integers too
+      (ψ.find? fun (f, g) => ((L.fieldFnTy R f).any fun U => tyEq 100 (erase U) (erase T)) &&
+        !ψ.any fun (x, g') => g' == g &&
+          (R.vars.lookup x).any fun U => !tyEq 100 (erase U) (erase T)).map (·.2) <|>
       same.head?.map fun (x, _) => "app$" ++ x
   let ψ := ψ ++ L.ρ.filterMap fun (x, y) =>
     if ψ.any (·.1 == x) then none else
@@ -6203,6 +6207,18 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
     lrNamed R L (y, ps, b)
   let L : Link := { L with lr := L.lr ++ lr }
+  -- the other lambdas of the input that are these up to the names of the variables that they bind, as those in the bodies
+  -- of the lambdas that the query names, which the solver takes the same constant for
+  let named := (L.lm ++ (L.lc ++ L.lf)).filter fun m => (L.ld.lookup m.1).isNone &&
+    (L.lc.any (·.1 == m.1) || R.sorts.all fun | .Sort _ _ _ eq => eq.isNone)
+  let bodies := R.query ++ (L.lm ++ (L.lc ++ L.lf)).map (·.2.2.1)
+  let same := if named.isEmpty then [] else (bodies.flatMap (lamsIn 1000)).foldl (init := []) fun acc (ps, b) =>
+    named.foldl (init := acc) fun acc (y, ps0, b0, _) =>
+      if Inox.Alpha.lamAlpha ps b ps0 b0 &&
+        !((ps0, b0) :: ((L.lr ++ acc).filter (·.1 == y)).map Prod.snd).any (fun q =>
+          Inox.Lowered.paramsEq 1000 q.1 ps && exprEq 1000 q.2 b) && lrNamed R L (y, ps, b)
+      then acc ++ [(y, ps, b)] else acc
+  let L : Link := { L with lr := L.lr ++ same }
   let L : Link := { L with wr := resCodesO O R L }
   -- the uninterpreted functions without parameters whose constants are of their types
   let uk := L.uk.filter fun (h, g, c) => L.ψ.lookup h == some g && match L.appTy R g with

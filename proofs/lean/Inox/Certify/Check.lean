@@ -3,7 +3,8 @@ module
 
 public import Inox.Certify.Hints
 public import Inox.Certify.OpReadings
-public import Inox.Certify.Share
+public import Inox.Certify.TermLets
+public import Inox.Certify.MissingDefs
 public import Inox.Certify.Trust
 public import Inox.Joined
 public import Inox.Joined.MadeLams
@@ -689,7 +690,7 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   if !trustOk r then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>
+    readingsWhy certificate checked r (withTermLets (opReadings certificate (inputReadings R0 sigsAt plain))) <|>
       if ByResults.on then none else
         bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
   | .error _ => none
@@ -902,10 +903,9 @@ def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
     if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, [], Ls⟩) certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of
-tuples whose components the script gives the same sorts share a datatype (`shareTuples`). -/
+so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`), from the certificates of `certificatesOf`. -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  solutionWhyWith false (shareTuples certificate)
+  (certificatesOf certificate).findSome? (solutionWhyWith false)
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/
@@ -914,7 +914,7 @@ def certify (certificate : Logos.Sexp) : Bool := (certifyWhy certificate).isSome
 /-- `certifyWhy` with the classes of the function values that have the same results, which `total`
 functions that take functions ask for. -/
 def certifyWhyTotal (certificate : Logos.Sexp) : Option String :=
-  solutionWhyWith true (shareTuples certificate)
+  (certificatesOf certificate).findSome? (solutionWhyWith true)
 
 /-- `certify` with the classes of the function values that have the same results
 (`certifyTotal_sound`). -/

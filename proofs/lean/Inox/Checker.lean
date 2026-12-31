@@ -245,6 +245,8 @@ structure Checked where
   /-- the lambdas of the constraints that Inox simplifies, as it simplifies them, as `queryLambdas`, where the
   simplification removes symbols from them (`Inox.sameSymbols`) -/
   steppedLambdas : List Sexp := []
+  /-- the other lambdas of these constraints, as Inox simplifies them, where they are none of `queryLambdas` -/
+  reducedLambdas : List Sexp := []
 
 /-- The names that the lets of `e` bind. -/
 def letNames : Sexp → List String
@@ -1132,6 +1134,16 @@ def check (certificate : Sexp) : Check Checked := do
     let clauses := assertsOf script
     let templateClauses := assertsOf templateScript
 
+    -- the parameters of the templates that the reader of the certificate adds to it (`Certify.withDefs`)
+    let added := solverSymbols.flatMap fun
+      | .expr (.atom "template-symbols" :: rows) => rows
+      | _ => []
+    let solverSymbols := (solverSymbols.filter fun
+      | .expr (.atom "template-symbols" :: _) => false
+      | _ => true) ++ added.map fun
+        | .expr row => .expr row.dropLast
+        | row => row
+    let sourceSymbols := sourceSymbols ++ added
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
       lowering
     let tables := { tables with
@@ -1224,11 +1236,12 @@ def check (certificate : Sexp) : Check Checked := do
       | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] => loweredLambdas (substitute inputNames [] e)
       | _ => []
     -- and those of the constraints that Inox simplifies, as it simplifies them
-    let steppedLambdas := (simplifications.flatMap fun
+    let (reducedLambdas, steppedLambdas) := (simplifications.flatMap fun
       | .expr (.atom "expression" :: _ :: _ :: .expr (.atom "names" :: ps) :: _) => ps.flatMap fun
         | .expr [_, l] => loweredLambdas l
         | _ => []
-      | _ => []).filter fun l => !queryLambdas.any (sameSymbols l)
+      | _ => []).partition fun l => queryLambdas.any (sameSymbols l)
+    let reducedLambdas := reducedLambdas.filter fun l => !queryLambdas.contains l
     -- the quantifiers of the source expressions, whose instances have templates of their own
     let quantified := templateLines.flatMap fun
       | .expr (_ :: _ :: s :: _) => match (Lowering.Source.ofSexp s).map inlineSource with
@@ -1556,7 +1569,7 @@ def check (certificate : Sexp) : Check Checked := do
       | .error why => fail s!"the sort of the typing function {name} can't be lowered: {why}"
     -- the functions that apply the function values of sorts that the session never applies
     -- (`Lowering.applyName`), of the sorts of these values, of their arguments and of their results
-    let applies : List String := ((terms ++ lambdaSources.toList ++ queryLambdas ++ steppedLambdas).flatMap atomsS).filter
+    let applies : List String := ((terms ++ lambdaSources.toList ++ queryLambdas ++ steppedLambdas ++ reducedLambdas).flatMap atomsS).filter
       (·.startsWith "inox.apply.") |>.eraseDups
     let applyDecls : List Sexp := applies.filterMap fun name =>
       match Lowering.applySort name with
@@ -1606,7 +1619,7 @@ def check (certificate : Sexp) : Check Checked := do
     let capturable : Std.HashSet String :=
       let ofInput := Std.HashSet.ofList (inputNames.toList.flatMap fun (_, y) => atomsS y)
       Std.HashSet.ofList (queryExpressions.flatMap (lambdaAtoms 1000) ++
-        ((lambdaSources.toList ++ queryLambdas ++ steppedLambdas ++ defined.toList.flatMap (·.map Prod.snd)).flatMap atomsS).filter ofInput.contains)
+        ((lambdaSources.toList ++ queryLambdas ++ steppedLambdas ++ reducedLambdas ++ defined.toList.flatMap (·.map Prod.snd)).flatMap atomsS).filter ofInput.contains)
     let capturedDecls := templateScript.filter fun d => match d with
       | .expr [.atom "declare-fun", .atom x, .expr [], _] | .expr [.atom "declare-const", .atom x, _] =>
         declOk d && capturable.contains x && !declared.contains x &&
@@ -1624,7 +1637,7 @@ def check (certificate : Sexp) : Check Checked := do
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, queryLambdas,
-      appliers := appliersOf (solverSymbols ++ sourceSymbols), steppedLambdas, resultChecks := resultChecks.toList,
+      appliers := appliersOf (solverSymbols ++ sourceSymbols), steppedLambdas, reducedLambdas, resultChecks := resultChecks.toList,
       defined := defined.toList,
       expressions := queryExpressions, truths := state.truths.toList,
       counterexamples := state.counterexamples.toList,

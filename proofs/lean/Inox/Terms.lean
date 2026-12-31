@@ -1355,7 +1355,9 @@ def keepsB (eqs : List Equation) (s : SmtEval.native_String) (T : SmtType) : Boo
 they don't, and one `assume` per defining equation. -/
 def equationDecls (checked : Checked) (extra : List Sexp := []) : List Sexp :=
   -- the functions that lift the lambdas of bodies, which those of the bodies of lambdas mention
-  let extra := if extra.isEmpty then checked.lambdaDecls else extra
+  -- (where `extra` are the first of those of all lambdas, the names of the symbols after them are those of the other
+  -- texts, in which these declarations are all there)
+  let extra := if checked.lambdaDecls.take extra.length == extra then checked.lambdaDecls else extra
   let decls := declarations checked ++ extra
   let names : Std.HashSet String :=
     Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
@@ -2239,13 +2241,15 @@ def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Op
 
 /-- The symbols of `e` in the places of the lambdas of `b`, with the calls that the lambdas are
 (`liftedCall`), to the depth `n`: none where they are applications of other functions. The lets
-around `b` that `e` doesn't have are left out. -/
+around `b` that `e` doesn't have are left out. A symbol of no lambda, such as a variable of the input that `b` applies the
+lambda to a call of, is none of these. -/
 def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) :
     Nat → Sexp → Sexp → List (String × Sexp)
   | 0, _, _ => []
   -- a lambda that only applies a function is this function for the solver, whose symbol is not one of the lambda
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v =>
-    (((liftedCall lams σ l).filter (!mentionsAtomS v ·)).map (v, ·)).toList
+    if !"lambda!".isPrefixOf v && !"lc!".isPrefixOf v then [] else
+      (((liftedCall lams σ l).filter (!mentionsAtomS v ·)).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
     -- the names of the operations, those with the indices or the sorts of an identifier too
     let same : Bool := match as, bs with
@@ -2325,16 +2329,21 @@ the applications `apps` of the lambdas of the body if one has these, and otherwi
 lambdas in the places of symbols of `e`. `insts` are the other applications of the lambda, at the
 arguments of instances, with their bodies: the lambdas of these are the ones that `apps` may apply, as
 two lambdas may differ only in the bodies of the lambdas that they return. The lambda of the number `first` goes
-before the others, as several may have such a body. Only the lambdas of its body use this (`nestedDefs`). -/
+before the others, as several may have such a body, after the one that Inox simplifies it to, which has its
+parameters: `stepped` says which lambdas are simplified, whose own lambdas capture what they read after that. Only the lambdas of its body use this (`nestedDefs`). -/
 def queryCall (lams : List (Sexp × List (String × Sexp))) (apps : List (Sexp × Sexp))
-    (insts : List (List Sexp × Sexp) := []) (first : Option Nat := none) : Sexp → Sexp → Option Sexp
+    (insts : List (List Sexp × Sexp) := []) (first : Option Nat := none) (stepped : Sexp → Bool := fun _ => false) : Sexp → Sexp → Option Sexp
   | .expr (_ :: _ :: args), e =>
     let σ (bs : List Sexp) (x : String) : Option Sexp := ((binderNames bs).zip args).lookup x
     let cands := lams.zipIdx.filter fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] =>
         bs.length == args.length && !(nestedCalls lams (fun x => some ((σ bs x).getD (.atom x))) 1000 b e).isEmpty
       | _ => false
-    let cands := cands.filter (first == some ·.2) ++ cands
+    let binders : Sexp → Option Sexp := fun | .expr [_, bs, _] => some bs | _ => none
+    let own := (first.bind (lams[·]?)).bind (binders ·.1)
+    let simplified := cands.filter (stepped ·.1.1)
+    let cands := simplified.filter (fun c => own.isSome && binders c.1.1 == own) ++
+      cands.filter (first == some ·.2) ++ simplified ++ cands
     let fits (apps : List (Sexp × Sexp)) := cands.find? fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] => fitsLambdas apps 1000 (σ bs) b e && insts.all fun (as, e) =>
           fitsLambdas apps 1000 (((binderNames bs).zip as).lookup ·) b e
@@ -2556,6 +2565,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let symbols := ((checked.expressions.flatMap atomsS).filter ("lambda!".isPrefixOf ·)).eraseDups
   let ordered : List (Sexp × Nat) := (symbols.zip qls).filterMap fun (v, l) =>
     (lams.findIdx? (sameLambda ·.1 (inBodies l))).map (.atom v, ·)
+  let stepped := if qls.isEmpty then [] else checked.steppedLambdas.map inBodies
   let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
     match c with
     | .expr (_ :: v :: _) =>
@@ -2563,7 +2573,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
         | .expr (_ :: v' :: as) => if v' == v then some (as, e) else none
         | _ => none
       if calls.any (·.1 == v) || nested.any (·.1 == v) then none else
-        (queryCall lams applied insts (ordered.lookup v) c e).map (v, ·)
+        (queryCall lams applied insts (ordered.lookup v) (fun l => stepped.any (sameLambda · l)) c e).map (v, ·)
     | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)
@@ -2664,10 +2674,12 @@ def liftDefined (checked : Checked) : Checked :=
       !checked.expressions.any hasLambda then
     checked else
   let lift (qls : List Sexp) := if qls.isEmpty then none else liftDefinedWith checked qls
-  let qls := qls ++ stepped
+  let read := qls ++ stepped
+  let qls := read ++ if read.isEmpty then [] else checked.reducedLambdas
   -- a lambda of a constraint that Inox simplifies may mention symbols that the script doesn't have
   let known (_ : Unit) := qls.filter fun l => (liftDefinedWith checked [l]).isSome
-  match ((lift qls).orElse fun _ => lift (known ())).orElse fun _ => liftDefinedWith checked [] with
+  match (((lift qls).orElse fun _ => if checked.reducedLambdas.isEmpty then none else lift read).orElse fun _ =>
+      lift (known ())).orElse fun _ => liftDefinedWith checked [] with
   | some c => c
   | none => { checked with defined := checked.defined.map (·.filter (!special ·)) }
 
@@ -3865,9 +3877,17 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let copies := lambdaCopies base lams ++ if checked.lambdaDecls.isEmpty then
       -- the kinds of the facts take long to tell, and are only needed where there is a copy at all
       if (instanceCopies base eqs lams fresh facts).isEmpty then [] else
-      -- (the constants of the instances of typings are defined where these are unfolded)
+      -- (the constants of the instances of typings are defined where these are unfolded, and the lambdas that the
+      -- input has in the bodies of others have the clauses of `madeClauses`)
+      let inner := if fns.inner.isEmpty then [] else (namedTerms checked fns.inner).filterMap fun
+        | (_, .Apply (.Apply (.UOp .eq) l) _) => some l
+        | _ => none
+      let ofInner (t : Term) : Bool := match t with
+        | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) a) b) => inner.contains a || inner.contains b
+        | _ => false
       (instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
-        (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t)).filter
+        (fresh ++ fresh0))).filterMap fun (t, k, _) =>
+          if k.startsWith "Unfold" || ofInner t then none else some t)).filter
         -- (nor are those that a definition of the certificate defines: `addDefinitions` takes none that
         -- has two)
         (fun t => match freshStep "Define" t with

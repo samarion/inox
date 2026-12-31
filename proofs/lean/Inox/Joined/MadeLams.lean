@@ -90,6 +90,11 @@ def constInterpretations (certificate : Sexp) : List (String × String) :=
       | _ => none
     | _ => []
 
+/-- The expression `s` with the expressions of `θ` in the place of their atoms, which may have these atoms too. -/
+partial def atArgs (θ : List (String × Sexp)) : Sexp → Sexp
+  | .atom a => (θ.lookup a).getD (.atom a)
+  | .expr es => .expr (es.map (atArgs θ))
+
 /-- The lambdas of the templates of the certificate, each with the symbol that names it: the source of the
 template of a lambda gives its application to its parameters, with the sorts of these, and its body. -/
 def templateLams (certificate : Sexp) : List (String × Sexp) :=
@@ -110,7 +115,9 @@ partial def pairedLams (ρ : List (String × String)) (t s : Sexp) : Option (Lis
     if ts.length != ss.length then none else
       ((ts.zip ss).mapM fun (t, s) => pairedLams ρ t s).map List.flatten
   match t, s with
-  | .atom a, .expr (.atom "lambda" :: _) => some [(a, s)]
+  | .atom a, .expr (.atom "lambda" :: _) =>
+    -- a variable of the input is none of its lambdas
+    if "lambda!".isPrefixOf a && !Inox.Input.sexpMentions a s then some [(a, s)] else none
   | .atom a, .atom b => if (ρ.lookup a).getD a == b then some [] else none
   | .expr [.atom q, .expr bs, b], .expr [.atom q', .expr bs', b'] =>
     if q != q' then none
@@ -131,20 +138,87 @@ partial def sexpLams : Sexp → List Sexp
   | .expr es => es.flatMap sexpLams
   | .atom _ => []
 
+/-- The expression `s` with the values `θ` in the places of its atoms, and those of its lets in the places of their
+variables. -/
+partial def withoutLets (θ : List (String × Sexp)) : Sexp → Sexp
+  | .expr [.atom "let", .expr ds, b] =>
+    withoutLets (ds.filterMap (fun | .expr [.atom x, d] => some (x, withoutLets θ d) | _ => none) ++ θ) b
+  | .expr es => .expr (es.map (withoutLets θ))
+  | .atom a => (θ.lookup a).getD (.atom a)
+
+/-- The lambdas of the source expression `s` where the expression `t` of the solver has symbols of lambdas, each with the
+symbol, if the two are the same otherwise, up to the names of the functions of the solver. -/
+partial def solverLams (t s : Sexp) : Option (List (String × Sexp)) :=
+  let base (a : String) : String := (a.splitOn "!").headD a
+  let all (ts ss : List Sexp) : Option (List (String × Sexp)) :=
+    if ts.length != ss.length then none else ((ts.zip ss).mapM fun (t, s) => solverLams t s).map List.flatten
+  match t, s with
+  | .atom a, .expr (.atom "lambda" :: _) => if "lambda!".isPrefixOf a then some [(a, s)] else none
+  | .atom a, .atom b => if a == b || (a.contains '!' && base a == base b) then some [] else none
+  | .expr (.atom d :: ts), .expr (.expr [.atom "as", .atom "@", _] :: ss) =>
+    if "dynLambda!".isPrefixOf d then all ts ss else none
+  | .expr ts, .expr ss => all ts ss
+  | _, _ => none
+
+/-- The expressions in `s`, those around others first. -/
+partial def sexpParts : Sexp → List Sexp
+  | s@(.expr es) => s :: es.flatMap sexpParts
+  | s => [s]
+
+/-- The lambdas that the terms which other lambdas capture have, each with the symbol that names it: where the certificate
+says that two lambdas are equal as they capture equal values, it has the terms of these, and the bodies of two of the
+lambdas `sources` have the terms too. The symbols of the lambdas are in the order of the input. -/
+def capturedLams (certificate : Sexp) (sources : List Sexp) : List (String × Sexp) :=
+  let bodies := (sources.filterMap fun | .expr [_, _, b] => some (sexpParts b) | _ => none).zipIdx
+  let isLam : Sexp → Bool := fun | .atom a => "lambda!".isPrefixOf a | _ => false
+  let index : Sexp → Nat := fun | .atom a => ((a.splitOn "!")[1]?.bind (·.toNat?)).getD 0 | _ => 0
+  let named (t : Sexp) : Bool := !isLam t && (sexpParts t).any isLam
+  let within (t : Sexp) (ps : List Sexp) : Option (List (String × Sexp)) :=
+    if named t then ps.findSome? (solverLams t) else some []
+  -- where the term as a whole is none of the body, a part of it that has the lambda may be one
+  let within (t : Sexp) (ps : List Sexp) : Option (List (String × Sexp)) := (within t ps).orElse fun _ =>
+    match ((sexpParts t).filter named).filterMap fun t => ps.findSome? (solverLams t) with
+    | [] => none
+    | ls => some ls.flatten
+  (Inox.Input.sectionOf certificate "rules").flatMap fun
+    | .expr (.atom "LambdaEquality" :: .expr (.atom "args" :: args) :: _) => Option.getD (dflt := []) do
+      let (u, v) ← args.findSome? fun | .expr [.atom "lambdas", u, v] => some (u, v) | _ => none
+      let c ← args.findSome? fun | .expr [.atom "closures", c] => some c | _ => none
+      let cs : List Sexp := match c with | .expr (.atom "and" :: cs) => cs | c => [c]
+      let eqs : List (Sexp × Sexp) := cs.filterMap fun
+        | .expr [.atom "=", a, b] => some (a, b)
+        | _ => none
+      if !eqs.any fun (a, b) => named a || named b then failure
+      let pairs := bodies.flatMap fun p => bodies.map fun q => (p, q)
+      let first := pairs.filter fun ((_, i), (_, j)) => if index u < index v then i < j else j < i
+      (first ++ pairs).findSome? fun ((ps, _), (qs, _)) => do
+        let ls ← eqs.mapM fun (a, _) => within a ps
+        let ls' ← eqs.mapM fun (_, b) => within b qs
+        some (ls ++ ls').flatten
+    | _ => []
+
+/-- The lambdas of the constraints as Inox simplifies them, which the solver has names for. -/
+def simplifiedLams (certificate : Sexp) : List Sexp :=
+  (Inox.Input.sectionOf certificate "simplifications").flatMap fun
+    | .expr (.atom "expression" :: es) => es.flatMap fun
+      | .expr (.atom "names" :: ps) => ps.flatMap sexpLams
+      | _ => []
+    | _ => []
+
 /-- The lambdas in the bodies of the lambdas of the constraints that the certificate has no templates of,
 each with the symbol that names it: nothing applies such a lambda, which another passes on, and it is
-where the body of a template has the symbol. A lambda that captures a parameter of a lambda around it is
-none of these: each value of the parameter gives another function value. -/
+where the body of a template, or a term that a lambda captures (`capturedLams`), has the symbol. A lambda that captures a parameter of a lambda around it is
+none of these: each value of the parameter gives another function value. The bodies of the templates are those of the lambdas
+of the input, or of these as Inox simplifies them (`simplifiedLams`). -/
 def innerTemplateLams (certificate : Sexp) : List (String × Sexp) :=
   let lams := templateLams certificate
-  if lams.isEmpty then [] else
-  let sources := ((Inox.Input.sectionOf certificate "input").flatMap fun
+  let sources := (((Inox.Input.sectionOf certificate "input").flatMap fun
     | .expr (.atom "constraint" :: es) => es.flatMap sexpLams
-    | _ => []).eraseDups
+    | _ => []) ++ simplifiedLams certificate).eraseDups
   let vars (ps : List Sexp) : List (String × Sexp) := ps.filterMap fun
     | .expr [.atom x, S] => some (x, S)
     | _ => none
-  let captures (s : Sexp) : Bool := sources.any fun l => match l with
+  let captures (sources : List Sexp) (s : Sexp) : Bool := sources.any fun l => match l with
     | .expr [_, .expr ps, b] => (vars ps).any (fun p => Inox.Input.sexpMentions p.1 s) && (sexpLams b).contains s
     | _ => false
   let inner := lams.flatMap fun
@@ -154,7 +228,12 @@ def innerTemplateLams (certificate : Sexp) : List (String × Sexp) :=
           (pairedLams (((vars ps).map (·.1)).zip ((vars ps').map (·.1))) b b').getD []
       | _ => []
     | _ => []
-  inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) || captures p.2 then acc else acc ++ [p]) []
+  let lets := (((Inox.Input.sectionOf certificate "input").flatMap fun
+    | .expr (.atom "constraint" :: c :: _) => sexpLams (withoutLets [] c)
+    | _ => []) ++ simplifiedLams certificate).eraseDups
+  let ofCaptured := (capturedLams certificate lets).filter fun (_, s) => !captures lets s
+  let inner := inner.filter (fun (_, s) => !captures sources s) ++ ofCaptured
+  inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) then acc else acc ++ [p]) []
 
 /-- The points where the templates of the certificate compare the applications of two functions `f` and `g`,
 in equalities `f xs = g xs`, by the symbols of the functions. -/
@@ -180,7 +259,7 @@ partial def comparePoints (lams : List (String × Sexp)) (pts : String → List 
       | some (.expr [_, .expr ps, b]) =>
         let names := ps.filterMap fun | .expr [.atom y, _] => some y | _ => none
         ((pts l).filter (·.length == names.length)).map fun as =>
-          Sexp.expr [.atom "=", app x as, inlineAtoms (names.zip as) 1000 b]
+          Sexp.expr [.atom "=", app x as, atArgs (names.zip as) b]
       | _ => (pts l).map fun as => .expr [.atom "=", app x as, app l as]
     match es with
     | [] => if (lams.lookup l).isSome then some (.atom "true") else none
@@ -272,6 +351,9 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
       | .expr [_, _, .expr (_ :: es)] => es.all (· matches .atom _)
       | _ => false
     if !closed && !isOp && rows.any (!params.contains ·.1) then [] else
+    let compares := (Inox.Input.sectionOf certificate "simplifications").all fun
+      | .expr [.atom "function-equality", .atom "none"] => false
+      | _ => true
     let certificate := match certificate with
       | .expr ss => Sexp.expr (ss.map fun
         | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.filterMap (fun
@@ -280,7 +362,7 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
             | item => some item) ++ [.expr [.atom "constraint", c, .expr [.atom "encoded", c]]])
         -- the constraint compares the lambda also where the program compares no functions
         | .expr (.atom "simplifications" :: items) => .expr (.atom "simplifications" :: items.filter fun
-            | .expr [.atom "function-equality", .atom "none"] => closed
+            | .expr [.atom "function-equality", .atom "none"] => false
             | _ => true)
         | s => s)
       | s => s
@@ -288,7 +370,7 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
     match readInput certificate with
     | .ok R => R.query.map fun q =>
       let q := renVars 1000 (fun x => (σ.lookup x).getD x) q
-      if closed then q else match q with
+      if closed && compares then q else match q with
         | .Or [_, .ExtEquals l _] | .Or [_, .PropEquals l _] | .PropOr [_, .ExtEquals l _] | .PropOr [_, .PropEquals l _] =>
           .Or [.BooleanLiteral true, .Equals l l]
         | q => q
