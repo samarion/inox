@@ -2789,15 +2789,22 @@ def Link.propSort (L : Link) (R : InputRead) (i : Id) : Bool :=
     | some f => R.props.contains f
     | none => false
 
+/-- The sort of the instance `i` has no equality of its own. -/
+def Link.ownEqNone (L : Link) (R : InputRead) (i : Id) : Bool :=
+  match lookup_sort R.sorts (L.srt i) with
+  | .Ok (.Sort _ _ _ eq) => eq.isNone
+  | _ => true
+
 /-- The largest set of datatypes of the input whose fields are of the kinds that `chk` says for
 that set, found by removing the others as many times as there are sorts, and none unless the result
-is such a set and no sort has an equality of its own, or the link lowers quotients. -/
+is such a set. Unless the link lowers quotients, the datatypes are of sorts without an equality of
+their own (`Link.ownEqNone`), and so, where `chk` keeps the datatypes of the fields in the set, are
+those that their values hold, at any depth. -/
 def Link.keptList (L : Link) (R : InputRead) (chk : (Id → Bool) → LK → Bool) : List Id :=
   let step := fun (l : List Id) => l.filter fun s => L.fieldsAll R (chk (l.contains ·)) (· == s)
-  let l := Nat.iterate step (L.instIds R).length ((L.instIds R).filter fun s => !L.propSort R s)
-  if (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) &&
-    L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
-  then l else []
+  let l := Nat.iterate step (L.instIds R).length ((L.instIds R).filter fun s =>
+    !L.propSort R s && (L.quots.isSome || L.ownEqNone R s))
+  if L.fieldsAll R (chk (l.contains ·)) (l.contains ·) then l else []
 
 /-- The datatypes of the input whose values the lowering keeps the equality of: those whose fields
 are integers, primitive values, Booleans or values of these datatypes. -/
@@ -2815,14 +2822,23 @@ def Link.clList (L : Link) (R : InputRead) : List Id :=
 
 theorem keptList_spec {L : Link} {R : InputRead} {chk : (Id → Bool) → LK → Bool} {s : Id}
     (h : (L.keptList R chk).contains s = true) :
-    (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) = true ∧
+    (L.quots.isSome || L.ownEqNone R s) = true ∧
       L.fieldsAll R (chk ((L.keptList R chk).contains ·)) ((L.keptList R chk).contains ·) = true := by
   unfold Link.keptList at h ⊢
   dsimp only at h ⊢
   split at h
   · next hok =>
     rw [ite_eq_left hok]
-    simpa only [Bool.and_eq_true] using hok
+    refine ⟨?_, hok⟩
+    have hm := List.contains_iff_mem.1 h
+    generalize (L.instIds R).length = n at hm
+    induction n with
+    | zero =>
+      simp only [Nat.iterate, List.mem_filter, Bool.and_eq_true] at hm
+      exact hm.2.2
+    | succ n ih =>
+      rw [Function.iterate_succ_apply'] at hm
+      exact ih (List.mem_filter.1 hm).1
   · cases h
 
 /-- The sorts of the input whose values, at the type arguments of the instance that is matched,
