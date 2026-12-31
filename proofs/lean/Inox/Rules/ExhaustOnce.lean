@@ -3,7 +3,6 @@ module
 
 public import Inox.Reached.Fields
 public import Inox.TypeOf
-public import Inox.TypeTab
 public import Inox.Certify.TermSet
 import all Cpc.SmtEval
 import all Cpc.SmtModelDefs
@@ -125,11 +124,10 @@ theorem distinctTested_eq (h : native_String × SmtDatatypeDecl × SmtTerm → U
   | a :: as, m, out => by
     simp only [distinctTested, List.map_cons, Certify.distinctBy, distinctTested_eq h as]
 
-/-- `exhaustClauses`, by hashes of the terms that testers are applied to. Their equal parts are the same
-objects (`shareAll`), so that those of the same hash are compared by their pointers, not by the declarations
-of their datatypes. -/
+/-- `exhaustClauses`, by hashes of the whole terms that testers are applied to, so that only terms that are
+mostly equal are compared. -/
 def exhaustClausesOnce (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
-  (distinctTested (testedAll (FastTerms.shareAll ts)) ∅ []).filterMap fun (s, dd, x) =>
+  (distinctTested (testedAll ts) ∅ []).filterMap fun (s, dd, x) =>
     match D.find? fun d => decide (nm d.name = s ∧ d.decl = dd) with
     | some d =>
       if __smtx_typeof x = .Datatype s dd then some (exhaustOr s dd x (List.range d.ctors.length))
@@ -144,7 +142,7 @@ def exhaustClausesOnce (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
   have h := @Certify.distinctBy_eq _ testedBEq testedBEq_lawful (fun a => wholeHash a.2.2) (ts.flatMap testedIn) ∅ []
     fun a => by simp
   rw [e] at h
-  rw [exhaustClausesOnce, FastTerms.shareAll_eq, testedAll_eq, distinctTested_eq, h]
+  rw [exhaustClausesOnce, testedAll_eq, distinctTested_eq, h]
   rfl
 
 end Inox.Bridge
