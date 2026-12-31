@@ -5,6 +5,7 @@ package solvers
 package unrolling
 
 import utils._
+import inox.collections.*
 
 import scala.collection.mutable
 
@@ -38,7 +39,7 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
   import Shape._
 
   /** The values that the clauses give. */
-  private val base = mutable.HashMap.empty[T, Boolean]
+  private val base = MutableOrderedMap.empty[T, Boolean]
   /** The terms that `base` gives a value, in order, to undo them on [[pop]]. */
   private val trail = mutable.ArrayBuffer.empty[T]
   private var marks: List[(Int, Boolean)] = Nil
@@ -47,9 +48,9 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
 
   /** The terms of which each term is an operand. It only grows: a parent that has no value is
     * never looked at. */
-  private val parents = mutable.HashMap.empty[T, mutable.ArrayBuffer[T]]
-  private val indexed = mutable.HashSet.empty[T]
-  private val shapes = mutable.HashMap.empty[T, Shape[T]]
+  private val parents = MutableOrderedMap.empty[T, mutable.ArrayBuffer[T]]
+  private val indexed = mutable.LinkedHashSet.empty[T]
+  private val shapes = MutableOrderedMap.empty[T, Shape[T]]
 
   private def shapeOf(t: T): Shape[T] = shapes.getOrElseUpdate(t, shape(t))
 
@@ -143,7 +144,7 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
 
   /** Whether the literals `start`, with the clauses, make some term both true and false. */
   def clashes(start: Seq[(T, Boolean)]): Boolean = inconsistent || {
-    val local = mutable.HashMap.empty[T, Boolean]
+    val local = MutableOrderedMap.empty[T, Boolean]
     propagate(start, t => local.get(t).orElse(base.get(t)), (t, v) => local(t) = v)
   }
 
@@ -167,14 +168,14 @@ final class UnitChains[T](shape: T => Shape[T]) extends IncrementalState {
   * for all of them), and `inox.chains.report` names a file to which the counts are written when the
   * JVM exits, and every ten seconds while it runs. */
 object ChainCheck {
-  val kinds: Set[String] = Set("Enables", "Typed", "Holds", "Congruence", "Unreachable", "Dispatched")
+  val kinds: Set[String] = OrderedSet("Enables", "Typed", "Holds", "Congruence", "Unreachable", "Dispatched")
 
   /** The kinds of which every fact that the suites make is chained. */
-  val chainedKinds: Set[String] = Set.empty
+  val chainedKinds: Set[String] = OrderedSet.empty
 
   lazy val failing: Set[String] = sys.props.get("inox.chains.fail") match {
     case Some("all") => kinds
-    case Some(s) => s.split(",").map(_.trim).filter(_.nonEmpty).toSet
+    case Some(s) => s.split(",").map(_.trim).filter(_.nonEmpty).toOrderedSet
     case None => chainedKinds
   }
 
@@ -186,7 +187,7 @@ object ChainCheck {
     val allSamples = mutable.ArrayBuffer.empty[String]
   }
 
-  private val counts = mutable.LinkedHashMap.empty[String, Counts]
+  private val counts = MutableOrderedMap.empty[String, Counts]
 
   private lazy val report: Option[String] = sys.props.get("inox.chains.report").map { file =>
     Runtime.getRuntime.addShutdownHook(new Thread(() => write(file)))
@@ -214,7 +215,7 @@ object ChainCheck {
 
   /** The facts that were checked again when the solver refuted, and whether one of the checks
     * chained them, by their clause. */
-  private val atRefutation = mutable.HashMap.empty[AnyRef, (String, Boolean, String)]
+  private val atRefutation = MutableOrderedMap.empty[AnyRef, (String, Boolean, String)]
 
   /** Whether the fact `clause` is yet to be chained when the solver refutes. */
   def unseen(clause: AnyRef): Boolean = synchronized { !atRefutation.get(clause).exists(_._2) }
@@ -275,7 +276,7 @@ object ChainCheck {
         for (s <- c.allSamples) out.println(s"  ALL  $kind $s")
         for (s <- c.samples) out.println(s"  NONE $kind $s")
       }
-      val byLabel = atRefutation.values.groupBy(_._1)
+      val byLabel = atRefutation.values.orderedGroupBy(_._1)
       for ((label, vs) <- byLabel.toSeq.sortBy(_._1)) {
         val (yes, no) = vs.partition(_._2)
         out.println(s"REFUTATION $label chained=${yes.size} none=${no.size}")
