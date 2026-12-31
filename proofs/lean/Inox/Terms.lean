@@ -3552,8 +3552,15 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let statedSkolems := checked.skolems.map (·.filterMap fun k => numbers.get? (text k))
     -- the instance is read with the definitions of the local symbols of its body in place
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
-    -- symbols are only defined on their paths
-    let closed := closeAll cxsAll
+    -- symbols are only defined on their paths: the names of the certificate say what these are on
+    -- every path, such as the whole disjunction for the symbol of its last disjunct
+    let cxsAt := cxDefsAt counts ruleTerms
+    let closed := closeAll (cxsAt.map fun (i, c, u, g) =>
+      if (cxsAt.find? (·.1 == i)).any (·.2.1 == c) then (c, u, g) else
+      let m := defs.findSome? fun d => match d with
+        | .Apply (.Apply (.UOp .eq) v) m => if v == c && v != m then some m else none
+        | _ => none
+      (c, m.getD u, g))
     let defsT := defTable defs
     -- the counterexample of a rule is defined by its first clause, of the instance: the others
     -- define the local symbols of the paths of its body, which aren't counterexamples; those of
@@ -3591,7 +3598,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let failDefs : List (Term × Term) := fresh.filterMap fun st => match st with
       | .defineGuarded f g m =>
         if failLits.contains (f, g) then
-          some (f, closeDefs symDefsT 8 (replaceAll [(g, .Boolean true)] m))
+          -- the paths that the failure is on are under the guard too
+          some (f, replaceAll [(g, .Boolean true)] (closeDefs symDefsT 8 m))
         else none
       | _ => none
     let cxOpen := closed.filter fun e => !truthLits.contains e.1
