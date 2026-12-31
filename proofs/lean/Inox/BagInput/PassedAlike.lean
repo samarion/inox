@@ -229,7 +229,8 @@ theorem foInstTP_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C
   have he := encOk_dsubst_fo (fun a ha => (hθ a ha).imp fun u hu => ⟨hu.1, hu.2.2⟩) t hd.1 hd.2
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  obtain ⟨-, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
+  obtain ⟨-, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hR1 hok h hi hc
   refine foTyIn_alike (Q := fun t => encOk C Re (encTy C.names t) = true) hB.toBaseCore hK ?_ (fun _ => rfl)
     (fun t hf hq => foTy_alikeC hO hTW hR hok h hi hc hU hne hsc hbl hel hqp hK hf fun _ => hq)
     (fun _ _ hq _ => hq) _ hf he
