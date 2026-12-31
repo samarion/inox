@@ -225,8 +225,8 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
 `arranged`) and the cut steps `withSteps r (cutArranged r q)`, are:
 
 - `hi : ∀ st ∈ q.1, Introduces st`: each step introduces its constant;
-- `hb : ∀ st ∈ q.1, ∀ s, symName st = some s → (addClauseNames {} r.base).contains s = false`: no step defines a
-  constant of the base clauses;
+- `hb : ∀ st ∈ q.1, ∀ s, symName st = some s → (addClauseNames {} (modelBase r)).contains s = false`: no step defines a
+  constant of the base clauses, nor the function symbol of a call that a target starts (`modelBase`, `symEqs`);
 - `hd : q.1.Pairwise fun a b => symName a ≠ symName b`: no two steps define the same constant;
 - `hl : LoopsCut (startsCall r) q.1`: every loop goes through the blocker of a target that starts a call;
 - `hm : EnablesMeant (withSteps r (cutArranged r q))`: in the order of the cut steps, each `Enables` step has

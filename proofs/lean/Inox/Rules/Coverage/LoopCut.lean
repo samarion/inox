@@ -84,7 +84,7 @@ theorem cutFreeB_iff {calls : Term → Bool} {sts : List Step} :
 that Inox only leaves `b_free`s out there (`CutFree`). -/
 theorem intendedCheck_arranged {r : TermSteps} (hi : ∀ st ∈ (firstArranged r).1, Introduces st)
     (hb : ∀ st ∈ (firstArranged r).1, ∀ s, symName st = some s →
-      (addClauseNames {} r.base).contains s = false)
+      (addClauseNames {} (modelBase r)).contains s = false)
     (hd : (firstArranged r).1.Pairwise fun a b => symName a ≠ symName b)
     (hl : LoopsCut (startsCall r) (firstArranged r).1)
     (hc : loopTargets (startsCall r) (firstArranged r).1 ≠ [])
@@ -122,9 +122,9 @@ reach them; of the other targets, that their blockers are about what comes befor
 theorem enablesMeant_iff {r : TermSteps} :
     EnablesMeant r ↔ ∀ pre c bs post, r.fresh = pre ++ Step.enables c bs :: post → bs ≠ [] ∧
       (isCyc (semTargets r) c = true →
-        callsBefore (startCands r) c (r.base ++ pre.flatMap Step.clauses) = true ∧
+        callsBefore (startCands r) c (modelBase r ++ pre.flatMap Step.clauses) = true ∧
         enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true) ∧
-      (isCyc (semTargets r) c = false → termsBefore bs (r.base ++ pre.flatMap Step.clauses) = true) := by
+      (isCyc (semTargets r) c = false → termsBefore bs (modelBase r ++ pre.flatMap Step.clauses) = true) := by
   constructor
   · intro h pre c bs post he
     obtain ⟨h1, h2⟩ := h pre _ post he

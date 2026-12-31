@@ -95,17 +95,39 @@ def orderCycles (sts : List Step) : List Step :=
   let (sts, n) := orderStepsPlaced sts
   if n == sts.length then sts else sts.take n ++ componentOrder (sts.drop n)
 
+/-- The operands of the conjunction `t`, `n` deep. -/
+def andParts : Nat → Term → List Term
+  | n + 1, .Apply (.Apply (.UOp .and) a) b => andParts n a ++ andParts n b
+  | _, .Boolean true => []
+  | _, t => [t]
+
+/-- Whether the proposition `b` is a conjunction that has `c` or is false, with the definitions `defs` in
+place, `n` deep: so is a failure in the body of a call, which is one only where the call starts, or the
+failure of an assumption that the solver never needed. -/
+def holdsOnlyWith (defs : @Std.HashMap SmtTerm Term smtBEq _) (c : SmtTerm) : Nat → Term → Bool
+  | 0, _ => false
+  | n + 1, b => (andParts 100 b).any fun t =>
+    let t := __eo_to_smt t
+    smtBEq.beq t c || smtBEq.beq t (.Boolean false) || match defs.get? t with
+      | some rhs => holdsOnlyWith defs c n rhs
+      | none => false
+
 /-- The steps of `r` where each target that starts no call, or doesn't mean that its calls give
 values, has all its blockers, those of the facts `(=> b c)` included, and where the steps that
-depend on each other are next to each other. -/
+depend on each other are next to each other. A blocker that only holds where the target does
+(`holdsOnlyWith`) says nothing of it, and stays a fact. -/
 def arrangement (r : TermSteps) : List Step :=
   let sem := TermTab.addAll ∅ (semTargets r)
   let whole := TermTab.addAll ∅ ((cycTargets r).filter (!sem.contains ·))
+  let defs : @Std.HashMap SmtTerm Term smtBEq _ := r.fresh.foldl (fun m st =>
+    match st with
+    | .define c rhs => m.insert (__eo_to_smt c) rhs
+    | _ => m) ∅
   -- the other blockers of each of these
   let more : @Std.HashMap SmtTerm (List Term) smtBEq _ := r.facts.foldr (fun t m => match t with
     | .Apply (.Apply (.UOp .imp) b) c =>
       let c := __eo_to_smt c
-      if whole.contains c then m.insert c (b :: m.getD c []) else m
+      if whole.contains c && !holdsOnlyWith defs c 4 b then m.insert c (b :: m.getD c []) else m
     | _ => m) ∅
   orderCycles (if more.isEmpty then r.fresh else r.fresh.map fun st => match st with
     | .enables c bs => .enables c (bs ++ more.getD (__eo_to_smt c) []).eraseDups
@@ -121,12 +143,6 @@ def cyclicReps (sts : List Step) : List Term :=
 /-- The steps `sts` with those that `f` changes, and the clauses of these. -/
 def changed (f : Step → Option Step) (sts : List Step) : List Step × List Term :=
   (sts.map fun st => (f st).getD st, (sts.filter fun st => (f st).isSome).flatMap Step.clauses)
-
-/-- The operands of the conjunction `t`, `n` deep. -/
-def andParts : Nat → Term → List Term
-  | n + 1, .Apply (.Apply (.UOp .and) a) b => andParts n a ++ andParts n b
-  | _, .Boolean true => []
-  | _, t => [t]
 
 /-- What the proposition `b` says of other constants than those of `names`, which the steps `sts` define: the operands
 of the conjunction that defines it, or of itself, that mention none of these. -/
