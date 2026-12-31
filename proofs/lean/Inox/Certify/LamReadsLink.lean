@@ -229,7 +229,7 @@ theorem raw_up (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} 
   exact ⟨m, h3, a2, a3, hM, (H.hyps.veq_low hkeys hcs hx hM hxa).1 hV, hV⟩
 
 /-- Function values and other arguments of the kinds of a dispatcher are related with equal ones. -/
-theorem argRel_of (hO : O.Sound) (hS : Inox.Quotient.SortsCmp (cmpSorts R.program) R.program)
+theorem argRel_of (hO : O.Sound) (hTW : O.TypingWF R.program) (hS : Inox.Quotient.SortsCmp (cmpSorts R.program) R.program)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {t : Ty} {k : LK} (hk : argKindOk R L es t k = true) {x y : Value}
     (hx : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k x)
     (hy : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k y)
@@ -259,7 +259,8 @@ theorem argRel_of (hO : O.Sound) (hS : Inox.Quotient.SortsCmp (cmpSorts R.progra
         Inox.Quotient.Good O R.program (Inox.Quotient.fieldShapes R.program) (LinkRep (cmpSorts R.program) O R.program)
           (Inox.Quotient.shapeT (Inox.Lowered.kindTy L.srt (L.instTargs R) k)) v := fun v hv =>
       ⟨by rw [Inox.Lowered.shapeT_kindTy h1]; exact Inox.Quotient.hasS_of_boolRep (H.hyps.bools h3 hv),
-        Inox.Quotient.pos_of_hasE hS (hasE_of_has H.typedKinds H.typedTys (fun _ h => h) h1 h2 hv) h6⟩
+        Inox.Quotient.pos_of_hasE hTW hO hS (hasE_of_has H.typedKinds H.typedTys (fun _ h => h) h1 h2 hv) h6
+          (stored_of_has (fun _ h => h) h1 h2 hv)⟩
     refine (Inox.Quotient.argRel_data (Inox.Joined.dataT_kindTy k) (Inox.Quotient.adtCmp_of_cmpT h6)).2
       ⟨good x hx, good y hy, ?_⟩
     rcases h with rfl | ⟨-, h⟩
@@ -268,7 +269,7 @@ theorem argRel_of (hO : O.Sound) (hS : Inox.Quotient.SortsCmp (cmpSorts R.progra
 
 /-- **The arguments of an application with any representations**: those of the semantics whose lowerings are the
 arguments `ws` are related with constructions of the representations that `ms'` are lowerings of. -/
-theorem raw_args (hO : O.Sound) (hS : Inox.Quotient.SortsCmp (cmpSorts R.program) R.program)
+theorem raw_args (hO : O.Sound) (hTW : O.TypingWF R.program) (hS : Inox.Quotient.SortsCmp (cmpSorts R.program) R.program)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} :
     ∀ {ks : List LK} {ts : List Ty} {o : List (Option ParamRead)} {us ws ms' : List Value},
     Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ks) (.TupleV us) →
@@ -306,14 +307,14 @@ theorem raw_args (hO : O.Sound) (hS : Inox.Quotient.SortsCmp (cmpSorts R.program
     | none =>
       cases h with
       | skip h =>
-      obtain ⟨us2, ms, a1, a2, a3, a4, a5, a6⟩ := raw_args hO hS H hus h2.2 (by simpa using h3)
+      obtain ⟨us2, ms, a1, a2, a3, a4, a5, a6⟩ := raw_args hO hTW hS H hus h2.2 (by simpa using h3)
         (fun p hp => ht p (.tail _ hp)) (by simpa using h4) (fun p hp => ho p (.tail _ hp)) h
-      exact ⟨u :: us2, ms, ⟨argRel_of hO hS H hko hu hu (.inl rfl), a1⟩, .tupleCons hu a2,
+      exact ⟨u :: us2, ms, ⟨argRel_of hO hTW hS H hko hu hu (.inl rfl), a1⟩, .tupleCons hu a2,
         by simp only [VKs]; exact ⟨h2.1, a3⟩, a4, a5, .skip a6⟩
     | some rd =>
       cases h with
       | @read _ _ _ m' _ ms' b1 b2 b3 h =>
-      obtain ⟨us2, ms, a1, a2, a3, a4, a5, a6⟩ := raw_args hO hS H hus h2.2 (by simpa using h3)
+      obtain ⟨us2, ms, a1, a2, a3, a4, a5, a6⟩ := raw_args hO hTW hS H hus h2.2 (by simpa using h3)
         (fun p hp => ht p (.tail _ hp)) (by simpa using h4) (fun p hp => ho p (.tail _ hp)) h
       obtain ⟨hkd, hrc⟩ := ho (some rd, k) (.head _) rd rfl
       dsimp only at hkd
@@ -323,7 +324,7 @@ theorem raw_args (hO : O.Sound) (hS : Inox.Quotient.SortsCmp (cmpSorts R.program
       simp only [argKindOk, Bool.and_eq_true] at hko'
       obtain ⟨-, f, m, d1, d2, d3, d4, d5, d6⟩ := raw_up H c2 c3 hko'.1.1.2 hko'.1.1.1.2 hu h2.1 b1 b2 b3
       exact ⟨.ADTV e.1 e.2.1 [m] :: us2, m :: ms,
-        ⟨argRel_of hO hS H hko hu d4 (.inr ⟨⟨_, rfl⟩, d6⟩), a1⟩, .tupleCons d4 a2,
+        ⟨argRel_of hO hTW hS H hko hu d4 (.inr ⟨⟨_, rfl⟩, d6⟩), a1⟩, .tupleCons d4 a2,
         by simp only [VKs]; exact ⟨d5, a3⟩, .tupleCons d2 a4,
         by simp only [List.filterMap_cons, id_eq, List.map_cons, VKs]; exact ⟨d3, a5⟩, .read c1 d1 c4 a6⟩
   | _ :: _, [], _, _, _, _, _, _, h, _, _, _, _ => by simp at h
@@ -442,7 +443,7 @@ theorem quotCode_reads (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hO : 
   -- the function value is congruent, so it has an equal result with the other representations
   have hcong := (hj.1.2.2 ts u hT).1
   have hol : opts.length = ks.length := by rw [← hopts]; simp [hl1]
-  obtain ⟨us2, ms, hrel, hus2, hvks2, hms, hmsk, hro⟩ := raw_args hO hSC H (o := opts) hus hvks hl3
+  obtain ⟨us2, ms, hrel, hus2, hvks2, hms, hmsk, hro⟩ := raw_args hO hTW hSC H (o := opts) hus hvks hl3
     (List.all_eq_true.mp hkinds) hol (fun p hp rd hrd => by
       subst hopts
       obtain ⟨a, i, h1⟩ := (zip_of_map_zipIdx (p := (p.1, "")) (p' := p) hl1).2 hp

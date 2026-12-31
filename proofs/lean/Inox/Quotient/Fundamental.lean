@@ -726,7 +726,9 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
   | uninterp hI hl _ ihe => exact lf rfl (interp_ok hD ih hI ht hl fun p m => (ihe p m he).1)
   | exp hE ht' hi hn _ ihe =>
     exact lf (hi.propForm ht') (exp_ok hO hD hC hA hl hE ht hi hn fun p m => (ihe p m he).1)
-  | setLit _ ihe => exact lf rfl (val_setLit hO hL fun e m => (ihe e m he).1)
+  | setLit _ hk ihe =>
+    exact lf rfl (val_setLit hO hL (fun e m => (ihe e m he).1) hk
+      (by show ∀ u ∈ tag O tys' [_], _; rw [← hD.tag ht]; exact hk))
   | setAdd _ _ iha ihb => exact lf rfl (val_setAdd hO hL (iha he).1 (ihb he).1)
   | setMem _ _ iha ihb => exact lf rfl (val_setMem hO hL (iha he).1 (ihb he).1)
   | setSub _ _ iha ihb => exact lf rfl (val_setSub hO hL (iha he).1 (ihb he).1)

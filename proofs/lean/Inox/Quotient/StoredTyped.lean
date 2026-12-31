@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Quotient.ConstructedTypes
+public import Inox.Quotient.Typed
 import all Inox.Semantics
 
 @[expose] public section
@@ -18,6 +18,27 @@ fields of a value of a sort have such collections too (`stored_fields_of_type`).
 namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge Inox.QEquiv
 open Inox.Semantics.Intended (resolveT resolveA)
+
+/-- The type is not one of tuples nor of collections. -/
+def flatB : Ty → Bool
+  | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _ => false
+  | _ => true
+
+/-- The collections in the value of the erased type, but for those in the values of sorts, carry the
+types of their elements, and sets and maps have each element and key once. -/
+inductive Stored (O : Oracle) (P : Program) : Ty → Value → Prop where
+  | flat {T : Ty} {v : Value} : flatB T = true → Stored O P T v
+  | tuple {ts : List Ty} {vs : List Value} : (∀ p ∈ vs.zip ts, Stored O P p.2 p.1) →
+      Stored O P (.TupleType ts) (.TupleV vs)
+  | set {u b : Ty} {xs : List Value} : erase b = u → (∃ n, distinct_values O P n xs = .Ok true) →
+      (∀ x ∈ xs, Stored O P u x) → Stored O P (.SetType u) (.SetV b xs)
+  | bag {u b : Ty} {xs : List BagEntry} : erase b = u →
+      (∀ x n, BagEntry.BagEntry x n ∈ xs → Stored O P u x) → Stored O P (.BagType u) (.BagV b xs)
+  | map {u w kt vt : Ty} {xs : List MapEntry} {d : Value} : erase kt = u → erase vt = w →
+      (∃ n, distinct_values O P n (map_keys xs) = .Ok true) →
+      (∀ x v, MapEntry.MapEntry x v ∈ xs → Stored O P u x) →
+      (∀ x v, MapEntry.MapEntry x v ∈ xs → Stored O P w v) → Stored O P w d →
+      Stored O P (.MapType u w) (.MapV kt vt xs d)
 
 /-- A stored set has each element once, and these are stored. -/
 theorem stored_set {O : Oracle} {P : Program} {u b : Ty} {xs : List Value} (h : Stored O P (.SetType u) (.SetV b xs)) :
@@ -136,12 +157,6 @@ theorem stored_fields_of_type {env : Env} {c s : Id} {θ args ts : List Ty} {vs 
       exact hf ▸ e2
     · cases h
   · cases h
-
-/-- The collections in a value of a type of the empty environment, which has no refinements. -/
-theorem stored_of_closed {v : Value} {T : Ty} (hs : simpleT T = true)
-    (h : O.has_type P (.Env [] []) v T = true) : Stored O P T v := by
-  have := stored_of_type hT hO _ v (Nat.lt_succ_self _) _ _ T (Nat.lt_succ_self _) h
-  rwa [show env_types (.Env [] []) = [] from rfl, resolveT_nil, erase_simple _ hs] at this
 
 end
 

@@ -476,7 +476,7 @@ theorem inv_checked {P0 : Program} {Rep : Id → List Ty → Value → Prop}
     (hv : fconstructA X (classGraph O P ch dc.A F) O P n (.Env tys bs) c tps xs = .Ok v)
     (hi : dc.invSig P c (tag O tys tps) = true) (ht : O.resolve_all tys tps = tag O tys tps)
     (hf : fieldTys P c (tag O tys tps) = some ts) (hl : xs.length = ts.length)
-    (hx : ∀ p ∈ xs.zip ts, HasE O P p.2 p.1) :
+    (hx : ∀ p ∈ xs.zip ts, HasE O P p.2 p.1) (hst : ∀ p ∈ xs.zip ts, Stored O P p.2 p.1) :
     v = .ADTV c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) xs := by
   have hc' := hc
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
@@ -492,7 +492,7 @@ theorem inv_checked {P0 : Program} {Rep : Id → List Ty → Value → Prop}
     have m : (a, t) ∈ xs.zip ts := mem_zip_iff.2 ⟨i, e2, ht⟩
     exact r_refl hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl (fun c s θ ts hs hm h => by
       simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
-      hQ hR (hx (a, t) m) (okB_ok (h4 t (List.of_mem_zip (a := a) m).2))
+      hQ hR hT (hx (a, t) m) (hst (a, t) m) (okB_ok (h4 t (List.of_mem_zip (a := a) m).2))
   · have hA : dc.A = fun _ => none := by
       rcases Bool.or_eq_true _ _ ▸ c0 with h | h
       · funext f; simp [Decls.A, List.isEmpty_iff.1 h]

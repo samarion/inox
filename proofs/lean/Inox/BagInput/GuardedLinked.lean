@@ -135,7 +135,7 @@ theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
-        ∀ vs, (RepsClosed O1 (withInterps C { R0 with interps := js } Re).program →
+        ∀ vs, (RepsOk O1 (withInterps C { R0 with interps := js } Re).program →
           InputRead.CongruentValues O1 (withInterps C { R0 with interps := js } Re) vs) →
           ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by

@@ -2103,7 +2103,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         | false => rfl
         | true => exact (hdead _ j _ h hw).elim
       obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
-      obtain ⟨hl, hz, -⟩ := goodArgs hQt hKt (fun _ => .rfl) (fun _ => .rfl) hS hEcs
+      obtain ⟨hl, hz, -⟩ := goodArgs hO hTW hQt hKt (fun _ => .rfl) (fun _ => .rfl) hS hEcs
         (fun s hs => hcmp s (hBt s hs)) hBK (hAK hg hdd hcg) hus
       rw [hts hdd] at h5
       obtain ⟨n, v, hv⟩ := hTot _ _ _ htd h5 w hw.1 us hl hz

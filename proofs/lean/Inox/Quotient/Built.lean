@@ -133,10 +133,10 @@ theorem look_bind {x : Id} {T : ST} {v : Value} : ∀ {ids : List Id} {Ts : List
 /-! ## Two evaluations with the reads of the chosen members -/
 
 /-- Values of the same class satisfy the same invariants. -/
-theorem pos_class {O : Oracle} {P : Program} {v w : Value} (h : Classes.Same v w) :
-    Pos O P v ↔ Pos O P w := by
+theorem pos_class {O : Oracle} {P : Program} (hR : O.Respects) {F : Id → List Ty → Option (List Shape)}
+    {S : Shape} {v w : Value} (h : Classes.Same v w) : Pos O P F S v ↔ Pos O P F S w := by
   induction h with
-  | step h => exact ⟨fun hv => pos_ev hv h, fun hw => pos_ev hw (Equivalent.eqv_symm h)⟩
+  | step h => exact ⟨fun hv => pos_ev hR hv h, fun hw => pos_ev hR hw (Equivalent.eqv_symm h)⟩
   | symm _ ih => exact ih.symm
   | trans _ _ i1 i2 => exact i1.trans i2
 
@@ -145,7 +145,7 @@ theorem good_class {O : Oracle} {P : Program} {F : Id → List Ty → Option (Li
     {Rep : Id → List Ty → Value → Prop} (hR : O.Respects) (hs : RespRep P Rep)
     {S : Shape} {v w : Value} (h : Classes.Same v w) :
     Good O P F Rep S v ↔ Good O P F Rep S w :=
-  and_congr (hasS_class hR hs h) (pos_class h)
+  and_congr (hasS_class hR hs h) (pos_class hR h)
 
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}

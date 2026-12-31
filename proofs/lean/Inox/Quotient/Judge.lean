@@ -200,7 +200,8 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | exp {Γ t e es Ts U} : D.Exp t Ts U → t.proper = true → Inst O D.Con tys es [] t e →
       es.length = Ts.length → (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ e U
   -- sets, bags and maps
-  | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → J tys Γ (.FiniteSet es t) (.sh (.set S))
+  | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → (∀ u ∈ tag O tys [t], shapeT u = S) →
+      J tys Γ (.FiniteSet es t) (.sh (.set S))
   | setAdd {Γ a b S} : J tys Γ a (.sh (.set S)) → J tys Γ b (.sh S) →
       J tys Γ (.SetAdd a b) (.sh (.set S))
   | setMem {Γ a b S} : J tys Γ a (.sh S) → J tys Γ b (.sh (.set S)) →

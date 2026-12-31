@@ -285,6 +285,38 @@ theorem repsClosed_of_encoded (hU : Inox.BagInput.eqCtorsB R.program = true) :
   rw [hE] at hDP hS hdet
   exact Inox.BagInput.repsClosed_of hO (hT _) hDP hS hdet hU
 
+omit [ByResults] in
+/-- `repsClosed_of_encoded`, with the laws of the equalities on the representations. -/
+theorem repsOk_of_encoded (hU : Inox.BagInput.eqCtorsB R.program = true) :
+    Inox.BagInput.RepsOk O ({ R with interps := is } : InputRead).program := by
+  refine ⟨repsClosed_of_encoded hO hT h is hU, ?_⟩
+  let R' : InputRead := { R with interps := is }
+  have hP : R'.program = .Program R.funs R.ctors R.sorts is
+      (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (if R.total then .TotalFunctions else .PartialFunctions) := rfl
+  let dc := encodedDecls L.N L.inv L.eq R
+  unfold encodedQuotsB at h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, h4⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, -⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h1, -⟩ := Bool.and_eq_true_iff.mp h
+  have hc : dc.check R'.program (R'.vars.map fun p => (p.1, R'.tyOf p.1 p.2)) R'.final = true := by
+    rw [hP, ← check_interps (is := R.interps) (show dc.ints = [] from rfl)]; exact h1
+  have hQ : Inox.Quotient.quotLawsB L.N L.inv L.bi L.eq L.b1 L.b2 R'.program = true := by
+    rw [hP, quotLawsB_congr (is' := R.interps)]; exact h4
+  have hE : dc.E = cmpSorts R'.program := show cmpSorts R.program = _ from cmpSorts_congr rfl rfl
+  have hS : SortsCmp dc.E R'.program := by
+    have := hc
+    simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at this
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := this
+    exact sortsCmp_ok c1 c2
+  obtain ⟨R2, hL2, hT2, -⟩ := quotLawsB_equal hQ hO (hT R'.program) hS
+  exact laws_restrict (fun f θ x h => hT2 f θ x (by rw [hE]; exact h)) hL2
+
 omit hO hT [ByResults] in
 /-- The encoded input names no lambda by a code. -/
 theorem codes_of_encoded : ∀ ps b, ({ R with interps := is } : InputRead).codes (.Lambda ps b) = false := by
