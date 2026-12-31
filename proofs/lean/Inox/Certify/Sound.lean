@@ -235,8 +235,7 @@ theorem callsTyped_fnResults {O : Oracle} (hO : O.Sound) {C : Inox.Input.Coverag
   have hres : resInB Re.ctors Re.sorts L T = true := by
     obtain ⟨f, tparams, T0, tps, ps, pts, r, b, hm, hb, hl, rfl, -⟩ := hv
     have h := h _ hm
-    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-      List.all_eq_true] at h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
     obtain ⟨⟨h1, h3⟩, h2⟩ := h
     rcases List.mem_append.1 hb with hb | hb
     · have := h2 _ hb
@@ -246,10 +245,11 @@ theorem callsTyped_fnResults {O : Oracle} (hO : O.Sound) {C : Inox.Input.Coverag
     · obtain ⟨g, us, qs, pts', r', c, he, hk, -⟩ := Inox.BagInput.mem_genInterps hb
       cases he
       simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
-      rcases h3.resolve_left (by simp [hk.1]) with h3 | ⟨hp, h3⟩
+      rcases h3 with (h3 | h3) | ⟨hp, h3⟩
+      · simp [hk.1] at h3
       · simp only [resInB, foResTy_tyAt h3, Bool.true_or]
-      · obtain ⟨e1, e2⟩ := plainResTy_tyAt (cs := Re.ctors) (ss := Re.sorts) hp (tparams.zip us)
-        simpa only [resInB, e1, e2] using h3
+      · obtain ⟨e1, e2⟩ := plainResTy_tyAt (cs := Re.ctors) (ss := Re.sorts) hp (tparams.zip (Inox.Encoded.encTys C.names us))
+        unfold resInB; rw [e1, e2]; exact h3
     · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
       obtain ⟨_, _, _, _, _, _, he', hi⟩ := Inox.BagInput.guardedInterp_spec he
       cases hi
@@ -264,7 +264,7 @@ theorem callsTyped_fnResults {O : Oracle} (hO : O.Sound) {C : Inox.Input.Coverag
   · revert hres
     cases tyAt (tparams.zip tps) T0 <;> simp [resInB, foResTy, Inox.Joined.fnResTy]
   have hargs := argsOf_of_clo hO hFT hx
-  refine ⟨hRR (by simp only [InputRead.refinedAt, htot, Bool.true_or]) xs hargs n r ha, ?_⟩
+  refine ⟨hRR (by simp [InputRead.refinedAt, Inox.BagInput.refinedIn, htot0]) xs hargs n r ha, ?_⟩
   simp only [resInB, Bool.or_eq_true] at hres
   rcases hres with hf | hU
   · left
@@ -274,7 +274,7 @@ theorem callsTyped_fnResults {O : Oracle} (hO : O.Sound) {C : Inox.Input.Coverag
     · exact ofTy_nf (ofTy_of_base _ ((hFT.2 xs hargs).answer hTW.toAnswered n r ha).1) hf
     · exact ofTy_nf (ofTy_of_base _ ((hFT.2 xs hargs).answer hTW.toAnswered n r ha).1) hf
   · right
-    obtain ⟨U, hU, hm⟩ := Option.any_eq_true.1 hU
+    obtain ⟨U, hU, hm⟩ := (Option.any_eq_true _ _).1 hU
     exact ⟨U, hU, Inox.Joined.memTy_mem hm⟩
 
 /-- The variables in the place of the lambdas change none of the types that the input declares. -/

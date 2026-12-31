@@ -217,31 +217,31 @@ variable (tys : List TypeBinding) (xs : List Id) (args : List Ty)
 mutual
 /-- A type with its parameters bound to types in an environment resolves as it does with them bound to
 the resolved types. -/
-theorem resolve_bind : ∀ t : Ty, resolveT (bind_types xs args tys) t =
+theorem resolveT_bind_resolved : ∀ t : Ty, resolveT (bind_types xs args tys) t =
     resolveT (bind_types xs (resolveA tys args) []) t
   | .TypeParameter x => by
     rcases lookup_bind_resolve tys x xs args with ⟨h1, h2⟩ | ⟨y, a, h1, h2⟩
     · rw [Intended.resolveT_tp_none h1, Intended.resolveT_tp_none h2]
     · rw [Intended.resolveT_tp_some h1, Intended.resolveT_tp_some h2, Inox.QEquiv.resolveT_nil]
-  | .TupleType ts => by rw [resolveT, resolveT, resolve_bindA ts]
-  | .SetType u => by rw [resolveT, resolveT, resolve_bind u]
-  | .BagType u => by rw [resolveT, resolveT, resolve_bind u]
-  | .MapType u w => by rw [resolveT, resolveT, resolve_bind u, resolve_bind w]
-  | .FunctionType ts u => by rw [resolveT, resolveT, resolve_bindA ts, resolve_bind u]
-  | .ADTType s ts => by rw [resolveT, resolveT, resolve_bindA ts]
-  | .RefinementType _ u _ => by rw [resolveT, resolveT, resolve_bind u]
-  | .PiType ps u => by rw [resolveT, resolveT, resolve_bindP ps, resolve_bind u]
-  | .SigmaType ps u => by rw [resolveT, resolveT, resolve_bindP ps, resolve_bind u]
+  | .TupleType ts => by rw [resolveT, resolveT, resolveA_bind_resolved ts]
+  | .SetType u => by rw [resolveT, resolveT, resolveT_bind_resolved u]
+  | .BagType u => by rw [resolveT, resolveT, resolveT_bind_resolved u]
+  | .MapType u w => by rw [resolveT, resolveT, resolveT_bind_resolved u, resolveT_bind_resolved w]
+  | .FunctionType ts u => by rw [resolveT, resolveT, resolveA_bind_resolved ts, resolveT_bind_resolved u]
+  | .ADTType s ts => by rw [resolveT, resolveT, resolveA_bind_resolved ts]
+  | .RefinementType _ u _ => by rw [resolveT, resolveT, resolveT_bind_resolved u]
+  | .PiType ps u => by rw [resolveT, resolveT, resolveP_bind_resolved ps, resolveT_bind_resolved u]
+  | .SigmaType ps u => by rw [resolveT, resolveT, resolveP_bind_resolved ps, resolveT_bind_resolved u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by unfold resolveT; rfl
-theorem resolve_bindA : ∀ ts : List Ty, resolveA (bind_types xs args tys) ts =
+theorem resolveA_bind_resolved : ∀ ts : List Ty, resolveA (bind_types xs args tys) ts =
     resolveA (bind_types xs (resolveA tys args) []) ts
   | [] => by rw [resolveA, resolveA]
-  | t :: ts => by rw [resolveA, resolveA, resolve_bind t, resolve_bindA ts]
-theorem resolve_bindP : ∀ ps : List Param, resolveP (bind_types xs args tys) ps =
+  | t :: ts => by rw [resolveA, resolveA, resolveT_bind_resolved t, resolveA_bind_resolved ts]
+theorem resolveP_bind_resolved : ∀ ps : List Param, resolveP (bind_types xs args tys) ps =
     resolveP (bind_types xs (resolveA tys args) []) ps
   | [] => by rw [resolveP, resolveP]
-  | .Param _ t :: ps => by rw [resolveP, resolveP, resolve_bind t, resolve_bindP ps]
+  | .Param _ t :: ps => by rw [resolveP, resolveP, resolveT_bind_resolved t, resolveP_bind_resolved ps]
 end
 
 end Bind
@@ -310,7 +310,7 @@ theorem TysClosed.part {cs : List Constructor} {ss : List ADTSort} {G : Ty → P
     obtain ⟨he, hm⟩ := paramPart_ty hpp
     rw [he]
     simp only [env_types]
-    rw [resolve_bind]
+    rw [resolveT_bind_resolved]
     exact hG.adt hT hc hs _ hm
   | param hl =>
     rw [Intended.resolveT_tp_some hl] at hT
@@ -388,7 +388,7 @@ theorem have_types_of_tcv {tys : List TypeBinding} {vars : List Binding} :
 
 /-- Arguments of type-checked closures of the resolved types of parameters that are total and without
 refinements are of the types of the parameters. -/
-theorem paramsTyped_of_tcv {tys : List TypeBinding} :
+theorem paramsTyped_of_tcvl {tys : List TypeBinding} :
     ∀ {ps : List Param} {vars : List Binding} {xs : List Value},
       (resolveA tys (param_types ps)).all (totalPlain (pCs P) (pSs P)) = true →
       TCVL O P (erase_all (resolveA tys (param_types ps))) xs →
@@ -403,7 +403,7 @@ theorem paramsTyped_of_tcv {tys : List TypeBinding} :
       have he : erase (resolveT tys t) = resolveT tys t := by
         have := hT.1; simp only [totalPlain, Bool.and_eq_true] at this; exact tyBeq_eq _ _ this.1
       rw [he] at h1
-      exact ⟨typed_of_tcv_resolved hO hTW hT.1 h1, paramsTyped_of_tcv (vars := .Binding y _ :: vars) hT.2 h2⟩
+      exact ⟨typed_of_tcv_resolved hO hTW hT.1 h1, paramsTyped_of_tcvl (vars := .Binding y _ :: vars) hT.2 h2⟩
 
 /-- **The results of typed function values of types of `resTyped` are typed**: at all arguments that their
 closures take, the results of a function value of its type in an environment are of the type of the results,
@@ -458,7 +458,7 @@ theorem result_typed {E E' : Env} {T U : Ty} {v r : Value} {xs : List Value} {n 
         rw [he] at hr
         exact typed_of_tcv_resolved hO hTW hU hr
       · rw [param_types_resolveP] at hTs
-        exact pi_has_type_apply hO hA hpt hbs ha (paramsTyped_of_tcv hO hTW hTs hxs)
+        exact pi_has_type_apply hO hA hpt hbs ha (paramsTyped_of_tcvl hO hTW hTs hxs)
     · cases hT
 
 end
