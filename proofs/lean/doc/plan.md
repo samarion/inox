@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 21:58 (Zurich).
+Last update: December 31, 2026, 23:15 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ function of the program, so this needs a proof that the evaluation of typed term
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fourteenth-batch`, on top of `main`; not built as a whole yet |
+| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; its full build is running |
 
 ## Status
 
@@ -81,6 +81,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `0c65bd93a` (eleventh batch) | Passes, 9,848 modules, no `sorry`, without `Closed` | 494 of 509, the same ones, with the repair `9650a13de` of one definition of `Terms`; without it, `quantifiers-over-bodies-with-lambdas` 5 and `Predicate-0` are lost | 40 of 42, the same ones |
 | `8203a001a` (twelfth batch) | Passes, 9,869 modules, no `sorry`, without `Closed` | 494 of 509, the same ones, in one run: the twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds | 40 of 42 |
 | `d11ca66cc` (thirteenth batch, `proof-gaps-built`) | Passes, 9,871 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above passed the limit in the measurement, beside a compilation, and are accepted in 51 seconds on their own | 40 of 42, the same ones |
+| `4500e65b3` (fourteenth batch) | Passes, 9,885 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` is lost, which the fifteenth batch repairs; the twelve above take 44 seconds | 40 of 42 |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -187,6 +188,18 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 23:15.** The fourteenth batch passes the full build. It accepts 68 of the 87 generated inputs with quantifiers under total functions (61 before) and
+  64 of 88 under partial functions (62 before). It loses one regression certificate, `flatmap-is-associative`: the literals that start calls on their own no
+  longer meant that these calls give values, which that proof needs and others do better without. The checker now tries both meanings (`openStarts`), so
+  `fifteenth-batch` takes its place. It also holds functions that assume propositions about function values, lambdas that may only capture variables of declared types,
+  functions that return propositions, quantifiers named by a Boolean, and default values of generic datatypes. Its full build is running.
+- **December 31, 22:15.** On `quantifier-named-bool`: the instance that shows that a quantifier named by a false Boolean holds is covered at every type
+  of its parameter, under partial and total functions, by the instances of the quantifiers that the query assumes (`allInstCheck`), with no new rule: these are
+  also taken where the query evaluates their bodies (`evalWits`), such as at the counterexample of the quantifier that the query names false, and with the
+  typings of the terms that the instances bring in (`instGrounds`), which make false the conditions under which an instance may have no value. The proof is
+  unchanged, as any terms are sound instances and the typings hold of any terms. `HoldsCx` stays proved sufficient and unused. On the 294 inputs of
+  `feature_matrix.py`, 221 are proved where 205 were, with none lost and the same time: all 16 `quantifier-named-false` inputs that are linked, at
+  integers, Booleans, reals, strings, bit vectors, tuples, datatypes and maps. The other six are not linked (functions, instances, sets), which other threads take.
 - **December 31, 21:58.** The targets that mean their calls do so in steps of any order (`semTargetsP_meant`), which replaces a statement that no longer held
   once facts could add blockers. The input on which two counterexamples seemed to introduce each other has an order after all: `RuleChecker` unfolded the literal of a nested
   quantifier, and is repaired. `fifteenth-batch` collects what comes next: function values with recursion (`function-value-witnesses-tenth`), the tables of maps with
