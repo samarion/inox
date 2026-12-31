@@ -185,7 +185,7 @@ theorem oneCode_own {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L 
   refine ⟨fun h _ v j j' B B' h1 h2 h3 h4 => (key h1 h2).symm.trans (key h3 h4), fun _ _ _ _ _ _ => ?_⟩
   exact codesIn_all.codesIns_all _
 
-theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} : ClassCd O P (linkCd O P) := classCd_chain hO
+theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} [EvalAdmits (.admitted O P) P] : ClassCd O P (linkCd O P) := classCd_chain hO
 
 /-- The type of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=

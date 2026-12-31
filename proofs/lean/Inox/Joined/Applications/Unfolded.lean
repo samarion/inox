@@ -1345,16 +1345,19 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
   obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
   have hbd := ctxBound_erase (ctxBound_captured hc hb)
-  have H : ∃ σ, TyAgree σ tys ∧ tcE R.ctors R.sorts (instL gt) σ
+  have H : ∃ GT σ, GTOk R.program GT ∧ InstAgree (instL gt) GT ∧ TyAgree σ tys ∧ tcE R.ctors R.sorts GT σ
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase (.FunctionType Ts U)) ∧
       Inox.Equivalent.EV (.ClosureV [] e (.Env tys vs1)) (.ClosureV [] e (.Env [] vs1)) := by
     rcases hty with rfl | hty
-    · exact ⟨[], tyAgree_nil, hT, Inox.Equivalent.eqv_refl _⟩
-    · exact ⟨_, tyAgree_tysOf tys, (tcE_noTyParams _ hty _).trans hT,
+    · exact ⟨_, [], gtOk_of_instances_ok hgt, instAgree_refl _, tyAgree_nil, hT, Inox.Equivalent.eqv_refl _⟩
+    · obtain ⟨GT, hGT, hA, hT1⟩ := tcE_noTyParams hO.toSoundRest (gtOk_of_instances_ok hgt) tyAgree_nil
+        (tyAgree_tysOf tys) hty hT
+      exact ⟨GT, _, hGT, hA, tyAgree_tysOf tys, hT1,
         Inox.TypeSubst.ev_tyfree_clo rfl hty tys [] vs1⟩
-  obtain ⟨σ, hag, hT1, hev⟩ := H
-  obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW (gtOk_of_instances_ok hgt) hag
-    hT1 hT (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp) (evalSame_of_lamWf hO hTW hR hs) hev
+  obtain ⟨GT, σ, hGT, hA, hag, hT1, hev⟩ := H
+  obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW hGT hag
+    hT1 (tcE_mono hA _ _ _ hT) (KeepsAdmitted.lamsOk hO hGT (lamsPure_mono hA (T := .FunctionType [] (erase (.FunctionType Ts U))) (by
+      simp only [tcE, param_types, Option.map_eq_some_iff]; exact ⟨_, hT, rfl⟩) hp)) (evalSame_of_lamWf hO hTW hR hs) hev
     (fun _ h => h) hbd
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv)).1 h
   rw [erase_erase] at ht he

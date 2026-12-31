@@ -206,11 +206,11 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hs := (coded_csame hO hC hK hKt0 (erase_erase B) (.off tu) (.off tv) ha hk hb hc).resolve_right hn
     have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
-    obtain ⟨hp, hpure⟩ := predCheck_sound hT.2
+    obtain ⟨hp, hpure, hfv⟩ := predCheck_sound hT.2
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hp hself.2.tenvq).2
-      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hp (KeepsAdmitted.lamsOk hO hGT hpure) hE').1
+      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hp (KeepsAdmitted.lamsOk hO hGT hpure) hfv hE').1
         ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
   | .TupleType Ts, hT =>
     simp only [deepOk] at hT

@@ -26,6 +26,12 @@ The proof has one statement and one pipeline.
 4. **Cover.** Each fact of the script holds in this model by a rule, or follows from facts before it.
 5. **Conclude.** Logos shows that the query has no model, so the problem has no solution.
 
+What the theorems assume is listed in [What is not proved yet](not-proved.md#what-the-theorems-assume). One of these premises is on
+the input's own functions, `AssumptionsAlike`: what they assume about function values holds alike of values that give the
+same results. Nothing is needed where they assume nothing about function values (`asmsAlike_of_fixed`). For the others it
+is enough that the assumptions are well-founded (`FoundedInputs`), which no check decides: a function value of a type can call any
+function of the program, so this needs a proof that the evaluation of typed terms ends where no such function is recursive.
+
 ## The pull requests
 
 | Pull request | Content | Status |
@@ -104,7 +110,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
-   is a proposition; and functions may assume well-founded propositions about function values.
+   is a proposition; and functions may assume well-founded propositions about function values (done, `assumptions-about-function-values`).
+   Next: a check that these are well-founded, for programs in which no recursion reaches them (`founded-assumptions.md`).
 7. Under total functions, an uninterpreted function whose refined result applies a function parameter is refused next to bags. The guard of its results then
    calls a closure that may call the function again, so the proof needs an argument why that ends (`notes/function-parameter-guards.md` on `unint-result-calls`).
 8. Take up the certificates that are still refused, and the clean-up.

@@ -1371,7 +1371,7 @@ theorem ctxH_keep {A : Asm} {qa : Question → Bool} (hm : AnsAsm O P A qa) {Γ 
 include hO in
 /-- The term after the step has the value of the term, up to the bodies of function values, of its
 type, and with `keep` it gets stuck where the term does. -/
-theorem stepAt_runs {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+theorem stepAt_runs [AsmsSim P] {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
     {s : Step} {keep : Bool} {Γ : List (Id × Ty)} {Fs : List Fact} {p : List Nat}
     {e e1 : Expr} {T : Ty}
     (h : stepAt (pCs P) (pSs P) gt (progFuns P) s keep Γ Fs p e = some (e1, T)) {env : Env}
@@ -1414,7 +1414,7 @@ theorem stepAt_runs {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (h
     exact ⟨N, by rw [ha _ hi']; exact hN N (Int.le_refl _)⟩
 
 include hO in
-theorem stepArg_follows {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+theorem stepArg_follows [AsmsSim P] {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
     {s : Step} {keep : Bool} {Γ : List (Id × Ty)} {Fs : List Fact} {p : List Nat}
     {e e' : Expr} (h : stepArg (pCs P) (pSs P) gt (progFuns P) s keep Γ Fs p e = some e') {env : Env}
     (hH : CtxH O P Γ env) {fuel : Int} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
@@ -1650,7 +1650,7 @@ decreasing_by (subst_vars; exact Nat.lt_succ_self _)
 
 include hO in
 /-- The step holds and fails where the constraint does. -/
-theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem stepK_refines [AsmsSim P] (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
     (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact) (p : List Nat) (e e' : Expr)
@@ -1711,7 +1711,7 @@ theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
 
 include hO in
 /-- The step holds and fails where the constraint does. -/
-theorem stepC_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem stepC_refines [AsmsSim P] (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) (e' : Expr)
@@ -1792,7 +1792,7 @@ def stepsPartialXC (cs : List Constructor) (ss : List ADTSort)
   stepsLeaveXC cs ss gt ev fns fe tot Γ Fs {} steps e
 
 section
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
+variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects) [hAs : AsmsSim P]
   {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
   {ft : FunctionTypes} (hP : P = .Program fns cs ss is eqm ft) {fe tot : Bool}
   (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)

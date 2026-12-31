@@ -94,7 +94,8 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps) := fun σ => by
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
-  rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
+  obtain ⟨GT2, hGT, -, hb⟩ := tcE_noTyParams hO hGT hag tyAgree_nil hn2 hb
+  rw [hps σ, ← hps []] at hb
   rw [hps σ, ← hps []]
   refine (hAd.cloAsk hp ?_).imp (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))
     (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))

@@ -245,6 +245,7 @@ end Ctx
 def sinst (σ : List Param) : Inst → Inst
   | .Instance g us ts u => .Instance g (us.map (sty σ)) (ts.map (sty σ)) (sty σ u)
   | .Interp f us ts u => .Interp f us ts u
+  | .Assumption p s c => .Assumption p s c
 
 /-- The functions of a program. -/
 def progFuns : Program → List FunDef
@@ -280,10 +281,24 @@ def InterpOk (P : Program) (gt : List Inst) : Prop :=
       erase_all ts = erase_all pts ∧ erase u = erase r
 
 /-- The instances of uninterpreted functions mention no type parameters, so that a substitution keeps
-them. -/
+them, and there is none of an assumption, whose proposition may check otherwise under a substitution. -/
 def Ground (gt : List Inst) : Prop :=
-  ∀ f us ts u, Inst.Interp f us ts u ∈ gt → (∀ t ∈ us, noTP t = true) ∧ (∀ t ∈ ts, noTP t = true) ∧
-    noTP u = true
+  (∀ f us ts u, Inst.Interp f us ts u ∈ gt → (∀ t ∈ us, noTP t = true) ∧ (∀ t ∈ ts, noTP t = true) ∧
+    noTP u = true) ∧ ∀ p s c, Inst.Assumption p s c ∉ gt
+
+theorem Ground.not_assumed {gt : List Inst} (h : Ground gt) (s c : List Param) (p : Expr) :
+    assumed_at gt s c p = false := by
+  have key : ∀ l : List Inst, (∀ i ∈ l, i ∈ gt) → assumed_at l s c p = false := by
+    intro l
+    induction l with
+    | nil => intro _; rfl
+    | cons i l ih =>
+      intro hl
+      simp only [assumed_at, ih fun j hj => hl j (List.mem_cons_of_mem _ hj), Bool.or_false]
+      cases i with
+      | Assumption => exact absurd (hl _ List.mem_cons_self) (h.2 _ _ _)
+      | _ => rfl
+  exact key gt fun _ h => h
 
 /-- `gt'` has an instance of each uninterpreted function at each key of `gt`. -/
 def CoversI (gt gt' : List Inst) : Prop :=
@@ -300,19 +315,24 @@ theorem coversI_sinst (σ : List Param) (gt : List Inst) : CoversI gt (gt.map (s
   fun _ us ts u hm => ⟨us, ts, u, List.mem_map.2 ⟨_, hm, rfl⟩, rfl⟩
 
 theorem ground_sinst {gt : List Inst} (h : Ground gt) (σ : List Param) : Ground (gt.map (sinst σ)) := by
-  intro f us ts u hm
-  obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
-  cases i with
-  | Instance => simp [sinst] at he
-  | Interp f' us' ts' u' =>
-    simp only [sinst, Inst.Interp.injEq] at he
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-    exact h _ _ _ _ hi
+  refine ⟨fun f us ts u hm => ?_, fun p s c hm => ?_⟩
+  · obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
+    cases i with
+    | Instance | Assumption => simp [sinst] at he
+    | Interp f' us' ts' u' =>
+      simp only [sinst, Inst.Interp.injEq] at he
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+      exact h.1 _ _ _ _ hi
+  · obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
+    cases i with
+    | Instance | Interp => simp [sinst] at he
+    | Assumption => exact h.2 _ _ _ hi
 
 theorem find_interp_spec {f : Id} {K : List Ty} : ∀ {gt : List Inst} {i : Inst},
     find_interp gt f K = some i → ∃ us ts u, i = .Interp f us ts u ∧ i ∈ gt ∧ erase_all us = K
   | [], _, h => by simp [find_interp] at h
-  | .Instance .. :: gt, i, hf => by
+  | .Instance .. :: gt, i, hf
+  | .Assumption .. :: gt, i, hf => by
     simp only [find_interp] at hf
     obtain ⟨us, ts, u, rfl, hm, hk⟩ := find_interp_spec hf
     exact ⟨us, ts, u, rfl, List.mem_cons_of_mem _ hm, hk⟩
@@ -328,7 +348,8 @@ theorem find_interp_spec {f : Id} {K : List Ty} : ∀ {gt : List Inst} {i : Inst
 theorem find_interp_of_mem' {f : Id} {us ts : List Ty} {u : Ty} : ∀ {gt : List Inst},
     Inst.Interp f us ts u ∈ gt → ∃ i, find_interp gt f (erase_all us) = some i
   | [], h => by cases h
-  | .Instance .. :: gt, hm => by
+  | .Instance .. :: gt, hm
+  | .Assumption .. :: gt, hm => by
     simp only [find_interp]
     exact find_interp_of_mem' ((List.mem_cons.1 hm).resolve_left nofun)
   | .Interp h' us' ts' u' :: gt, hm => by
@@ -374,7 +395,7 @@ theorem interp_sub {σ : List Param} {P : Program} {gt gt0 : List Inst} (hi : In
   obtain ⟨us', ts', u', he, hm, hk⟩ := find_interp_spec hf
   simp only [Inst.Interp.injEq] at he
   obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-  obtain ⟨hus, hts, hu⟩ := hg _ _ _ _ hm
+  obtain ⟨hus, hts, hu⟩ := hg.1 _ _ _ _ hm
   have hK : K.map (sty σ) = K := by rw [← hk, map_sty_erase_all, map_sty_ground hus]
   rw [hK] at hf0
   obtain ⟨e1, e2⟩ := interp_same hi hi0 hf hf0
@@ -386,7 +407,7 @@ each key where `gt` finds one, where these mention no type parameters. -/
 theorem interp_found {σ : List Param} {gt gt' : List Inst} (hg : Ground gt) (hc : CoversI gt gt') {f : Id} {K : List Ty}
     {i : Inst} (hf : find_interp gt f K = some i) : ∃ i', find_interp gt' f (K.map (sty σ)) = some i' := by
   obtain ⟨us, ts, u, rfl, hm, hk⟩ := find_interp_spec hf
-  obtain ⟨hus, -, -⟩ := hg _ _ _ _ hm
+  obtain ⟨hus, -, -⟩ := hg.1 _ _ _ _ hm
   have hK : K.map (sty σ) = K := by rw [← hk, map_sty_erase_all, map_sty_ground hus]
   obtain ⟨us', ts', u', hm', hk'⟩ := hc _ _ _ _ hm
   rw [hK, ← hk, ← hk']
@@ -432,7 +453,8 @@ theorem covers_sinst (σ : List Param) (gt : List Inst) : Covers σ gt (gt.map (
 theorem find_instance_spec {g : Id} {K : List Ty} : ∀ {gt : List Inst} {i : Inst},
     find_instance gt g K = some i → ∃ us ts u, i = .Instance g us ts u ∧ i ∈ gt ∧ erase_all us = K
   | [], _, h => by simp [find_instance] at h
-  | .Interp .. :: gt, i, hf => by
+  | .Interp .. :: gt, i, hf
+  | .Assumption .. :: gt, i, hf => by
     simp only [find_instance] at hf
     obtain ⟨us, ts, u, rfl, hm, hk⟩ := find_instance_spec hf
     exact ⟨us, ts, u, rfl, List.mem_cons_of_mem _ hm, hk⟩
@@ -448,7 +470,8 @@ theorem find_instance_spec {g : Id} {K : List Ty} : ∀ {gt : List Inst} {i : In
 theorem find_instance_of_mem {g : Id} {us ts : List Ty} {u : Ty} : ∀ {gt : List Inst},
     Inst.Instance g us ts u ∈ gt → ∃ i, find_instance gt g (erase_all us) = some i
   | [], h => by cases h
-  | .Interp .. :: gt, hm => by
+  | .Interp .. :: gt, hm
+  | .Assumption .. :: gt, hm => by
     simp only [find_instance]
     exact find_instance_of_mem ((List.mem_cons.1 hm).resolve_left nofun)
   | .Instance h' us' ts' u' :: gt, hm => by
@@ -5909,7 +5932,7 @@ theorem mem_sinst_instance {g : Id} {us ts : List Ty} {u : Ty}
       us = us0.map (sty σ) ∧ ts = ts0.map (sty σ) ∧ u = sty σ u0 := by
   obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
   cases i with
-  | Interp => simp [sinst] at he
+  | Interp | Assumption => simp [sinst] at he
   | Instance g' us0 ts0 u0 =>
     simp only [sinst, Inst.Instance.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl⟩ := he
@@ -5919,7 +5942,7 @@ theorem mem_sinst_interp {f : Id} {us ts : List Ty} {u : Ty}
     (hm : Inst.Interp f us ts u ∈ gt.map (sinst σ)) : Inst.Interp f us ts u ∈ gt := by
   obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
   cases i with
-  | Instance => simp [sinst] at he
+  | Instance | Assumption => simp [sinst] at he
   | Interp f' us0 ts0 u0 =>
     simp only [sinst, Inst.Interp.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl⟩ := he
@@ -5958,6 +5981,7 @@ theorem instDecl_of (hs : SigOk P gt) (hi : InterpOk P gt) : ∀ i ∈ gt, Joine
   cases i with
   | Instance g us ts u => exact hs g us ts u hm
   | Interp f us ts u => exact hi f us ts u hm
+  | Assumption => exact trivial
 
 /-- The comparisons of the bodies of the instances of a table pass at `σ`. -/
 def BodiesCmp (P : Program) (gt : List Inst) (σ : List Param) : Prop :=
@@ -6055,6 +6079,7 @@ theorem instances_ok_sinst (hok : instances_ok P gt gt = true) (hcl : closedChec
   cases i0 with
   | Instance g us ts u => exact inst_ok_sinst hs ha hcl hi hg hs' hi' hcv hcvi hd hb hm0 h0
   | Interp f us ts u => exact Joined.instances_ok_mono hA _ h0
+  | Assumption => exact absurd hm0 (hg.2 _ _ _)
 
 /-- A table `gt` inside a table `ga` that `instances_ok` accepts, whose instances of functions it
 accepts itself: the instances of the certificates, next to the instances of the uninterpreted
@@ -6101,6 +6126,7 @@ theorem instances_ok_within {ga : List Inst} (hw : Within P gt ga) (hcl : closed
   cases i0 with
   | Instance g us ts u => exact inst_ok_sinst hs ha hcl hi hg hs' hi' hcv hcvi hd hb hm0 (hw.own _ _ _ _ hm0)
   | Interp f us ts u => exact Joined.instances_ok_mono hA _ (Joined.instances_ok_mem hw.ok _ (hw.sub _ hm0))
+  | Assumption => exact absurd hm0 (hg.2 _ _ _)
 
 /-- **Typing under a substitution, in a table of instances**: what `gt` types, the substituted table
 next to `ga` types at the image. -/

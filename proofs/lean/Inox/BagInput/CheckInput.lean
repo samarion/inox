@@ -51,7 +51,8 @@ theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (
   | false => simp
   | true =>
     simp only [InputRead.program]
-    rw [instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
+    rw [TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h), TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h),
+      instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
 
 /-- `guardCheck` doesn't read the interpretations of the inputs. -/
 theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :
@@ -88,7 +89,7 @@ theorem allInterps_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Inter
 /-- `relInstsOk` doesn't read the interpretations of the program. -/
 theorem relInstsOk_interps (U : InterpSigs) (G : List Inst) :
     relInstsOk (.Program fs cs ss is eqv ft) U G = relInstsOk (.Program fs cs ss js eqv ft) U G := by
-  unfold relInstsOk
+  rw [relInstsOk_def, relInstsOk_def]
   cases h : G.all isInstance with
   | false => simp
   | true => simp only [Bool.true_and]; exact instances_ok_interps G h
@@ -285,8 +286,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
         unfold dropFunInsts; split
         · rfl
         · simp [List.all_filter]
-      have e1 : ∀ gt, instances_ok ({ Re with interps := js } : InputRead).program gt (dropFunInsts C Re) =
-          instances_ok Re.program gt (dropFunInsts C Re) := fun _ => by
+      have e1 : ∀ gt, TypeCheck.instancesOkC ({ Re with interps := js } : InputRead).program gt (dropFunInsts C Re) =
+          TypeCheck.instancesOkC Re.program gt (dropFunInsts C Re) := fun _ => by
+        rw [TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance (hd Re)),
+          TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance (hd Re))]
         simp only [InputRead.program]; exact instances_ok_interps _ (hd Re)
       unfold mergeSigsAll
       simp only [t]

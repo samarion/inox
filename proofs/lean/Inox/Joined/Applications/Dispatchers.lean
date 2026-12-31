@@ -170,7 +170,7 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
         fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => ⟨InputRead.fo_fo h, FoKeysB.keys (InputRead.fo_keys h)⟩)
-          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) (lowK_noFin hk).1 (lowK_noFin hk).2 hc) hU hr hc⟩⟩
+          (fun hk _ hc => fnK_csame (worlds_world hO hTW).fits hCC hK (cgFn_vk (O := O)) (lowK_spec hk) (lowK_noFin hk).1 (lowK_noFin hk).2 hc) hU hr hc⟩⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) =
@@ -800,7 +800,7 @@ theorem opCtx_kind {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)} 
   exact (Option.some.inj hU).symm
 
 /-- The variables of an operand of `opSame` have values of one class each. -/
-theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
+theorem opCtx_same {O : Oracle} {R : InputRead} [EvalAdmits (.admitted O R.program) R.program] {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)

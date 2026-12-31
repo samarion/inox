@@ -345,7 +345,7 @@ theorem eval_map_entries_with_mono : ∀ (es : List ExprPair),
     split <;> first | exact OkLe.stuck _ | exact OkLe.oof _ | exact eval_map_entries_with_mono es (fun a b hab => H a b (List.mem_cons_of_mem _ hab)) _ _
 
 /-- One step of the induction on the fuel. -/
-theorem eval_with_mono_step (hm : ∀ q, qa q = true → qa' q = true)
+theorem eval_with_mono_step (hm : ∀ env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true)
     (hpred : 0 < n → ∀ env e,
       OkLe (eval_with O qa P g (n - 1) env e) (eval_with O qa' P g (n - 1) env e)) :
     ∀ e env, OkLe (eval_with O qa P g n env e) (eval_with O qa' P g n env e) := by
@@ -405,7 +405,7 @@ theorem eval_with_mono_step (hm : ∀ q, qa q = true → qa' q = true)
     case PropAssume p b =>
       split
       · split
-        · next hh => rw [dite_eq_left (hm _ hh)]; exact he _ (by omega) _
+        · next hh => rw [dite_eq_left (hm _ _ hh)]; exact he _ (by omega) _
         · split
           · exact OkLe.stuck _
           · exact OkLe.oof _
@@ -425,7 +425,7 @@ theorem eval_with_mono_step (hm : ∀ q, qa q = true → qa' q = true)
       | split)
 
 theorem eval_with_mono_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
-    (hm : ∀ q, qa q = true → qa' q = true) : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
+    (hm : ∀ env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true) : ∀ (k : Nat) (n : Int), n.toNat ≤ k →
     ∀ env e, OkLe (eval_with O qa P g n env e) (eval_with O qa' P g n env e)
   | 0, _, hk => fun env e => eval_with_mono_step hm (fun hn => absurd hk (by omega)) e env
   | k + 1, n, hk => fun env e => eval_with_mono_step hm (fun _ =>
@@ -436,11 +436,23 @@ the assumptions hold. -/
 theorem eval_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
     (hm : ∀ q, qa q = true → qa' q = true) {n : Int} {env : Env} {e : Expr} {v : Value}
     (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v :=
-  eval_with_mono_k hm _ n (Nat.le_refl _) env e v h
+  eval_with_mono_k (fun _ _ => hm _) _ n (Nat.le_refl _) env e v h
 
 theorem apply_with_ok_mono {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
     (hm : ∀ q, qa q = true → qa' q = true) {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : apply_with O qa P g n f vs = .Ok v) : apply_with O qa' P g n f vs = .Ok v :=
+  apply_with_mono (fun _ env e => eval_with_mono_k (fun _ _ => hm _) _ _ (Nat.le_refl _) env e) f vs v h
+
+/-- `eval_with_ok_mono`, where only the answers on assumptions that hold matter. -/
+theorem eval_with_ok_of_holds {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+    (hm : ∀ env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true) {n : Int} {env : Env}
+    {e : Expr} {v : Value} (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v :=
+  eval_with_mono_k hm _ n (Nat.le_refl _) env e v h
+
+/-- `apply_with_ok_mono`, where only the answers on assumptions that hold matter. -/
+theorem apply_with_ok_of_holds {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool}
+    (hm : ∀ env p, qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true) {n : Int} {f : Value}
+    {vs : List Value} {v : Value} (h : apply_with O qa P g n f vs = .Ok v) : apply_with O qa' P g n f vs = .Ok v :=
   apply_with_mono (fun _ env e => eval_with_mono_k hm _ _ (Nat.le_refl _) env e) f vs v h
 
 end

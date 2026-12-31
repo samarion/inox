@@ -115,11 +115,13 @@ theorem typed_of_freeFnTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
 theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Callee × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)} {p : Expr}
     (h : predCheck cs ss GT Γ p = true) :
-    tcE cs ss GT [] Γ p = some .BooleanType ∧ lamsPure cs ss GT [] Γ p = true := by
+    tcE cs ss GT [] Γ p = some .BooleanType ∧ lamsPure cs ss GT [] Γ p = true ∧
+      ∀ z, occurs_free z p = true → (ibVarTy Γ z).isSome = true := by
   unfold predCheck at h
+  obtain ⟨h, hfv⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, hp⟩ := Bool.and_eq_true_iff.mp h
   split at h
-  · exact ⟨by assumption, hp⟩
+  · exact ⟨by assumption, hp, fun z hz => List.all_eq_true.mp hfv z (fvE_sound p hz)⟩
   · cases h
 
 section Sound

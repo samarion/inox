@@ -620,7 +620,7 @@ theorem instL_defined {gt : List Inst} (h : gt.all isInstance = true) :
   have := List.all_eq_true.1 h i hi
   cases i with
   | Instance g tps ts u => exact ⟨g, rfl⟩
-  | Interp => simp [isInstance] at this
+  | Interp | Assumption => simp [isInstance] at this
 
 /-- **A guard evaluates alike in two programs of the input that differ only in their interpretations**, with any
 answers: where it has a result in the first, the second eventually has it, at values without closures of the

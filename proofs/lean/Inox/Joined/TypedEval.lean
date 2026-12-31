@@ -985,7 +985,8 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
     intro e hs σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag v hv
     -- the values of scalar types are those that the typed relation gives
     by_cases hsc : scalarTy T = true
-    · obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag v hv
+    · obtain ⟨w, hw⟩ := tr_typed (Ws := fun _ => True) trivial hO hM hGT hok
+        (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag hv
       exact tcv_of_tr_scalar hsc hw
     have IH : ∀ a U, sizeOf a < s → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ∀ v, eval O P true n (.Env tys vs) a = .Ok v →
@@ -1644,6 +1645,7 @@ instance [EvalAdmits A P] : Takes A P (some (askLeaf A P rel)) where
     ⟨EvalLams.apply hGT hb hbd1 hval1 hag hA1, EvalLams.apply hGT hb hbd2 hval2 hag hA2⟩
   tys := fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, fun _ hL => by cases hL; trivial⟩
   tysOk := fun _ _ hL => by cases hL; trivial
+  tcv := fun _ hL {_ _} h => by cases hL; exact h
 
 /-- `A` asks nothing of data. -/
 class DataFree (A : Ask) : Prop where
@@ -1709,8 +1711,10 @@ class KeepsAdmitted (O : Oracle) (P : Program) : Prop extends AdmitsCaptured (.a
   colls : CollsOk (.admitted O P) O P
   collsWith : ∀ {qa : Question → Bool}, O.ConsistentC qa →
     CollsOk (.admitted O P) (O.withAnswers qa) P
+  /-- what type-checked bodies assume holds alike in related environments -/
+  asms : AsmsAlike O P
 
-attribute [instance] KeepsAdmitted.admits KeepsAdmitted.colls
+attribute [instance] KeepsAdmitted.admits KeepsAdmitted.colls KeepsAdmitted.asms
 
 /-- `C` holds of the values of `f` at `xs`, with all answers that agree with determination. -/
 def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value → Prop) : Prop :=
