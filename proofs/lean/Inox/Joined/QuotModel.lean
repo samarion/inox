@@ -2476,7 +2476,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         rcases capScalar_cases hsc with e | e | e | e | ⟨sg, wd, e⟩ <;> rw [e] <;> simp [valKOf]
       rw [letsFn_eq hO (h1 0)] at hj
       have hcap1 : CapturesOk E O R L F (L.inCtx R c) ps b (ls ++ vs) := fun y w hy hw => by
-        refine capOk_in ?_
+        refine capOk_in hO ?_
         by_cases hm : y ∈ ((L.ld.lookup c).getD []).map Prod.fst
         · obtain ⟨w', hw', hp⟩ := h4 y hm
           rw [hw] at hw'

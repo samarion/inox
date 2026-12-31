@@ -80,11 +80,21 @@ theorem capture_nil (ps : List Param) (b : Expr) : capture (.Env [] []) (.Lambda
   simp only [capture, trim_vars, sort_bindings]
 
 omit [FunTyping] [ByResults] in
+/-- The kinds of the variables that the lets don't bind. -/
+theorem letKd_not_mem {y : Id} : ∀ {ds : List (Id × Expr)} (kd : Id → Option ValK), y ∉ ds.map Prod.fst →
+    letKd kd ds y = kd y
+  | [], _, _ => rfl
+  | (x, e) :: ds, kd, h => by
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    rw [letKd, letKd_not_mem _ h.2]
+    simp [h.1]
+
+omit [FunTyping] [ByResults] in
 /-- **The lets of `letsPk` around a lambda have primitive values**, the same with every sound oracle, in
 every program, with any graph and fuel, where the variables of the kinds `kd` have values of these: the
 value of the lets around the lambda is the closure of the lambda in the environment that binds them, and
 that in the environment whose values `q` replaces, which keeps the primitive ones, is the closure whose values
-`q` replaces. -/
+`q` replaces. The variables that the lets bind are of the kinds of `letKd`. -/
 theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) {q : Value → Value}
     (hq : ∀ w, Inox.Encoded.IsPrim w = true → q w = w) : ∀ {kd : Id → Option ValK} {ds : List (Id × Expr)},
     letsPk kd ds = true → ∀ {tys : List TypeBinding} {vs : List Binding},
@@ -97,7 +107,7 @@ theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) {q : Value → Value}
         eval O P true n (.Env tys (vs.map (mapBind q))) (letsE ds (.Lambda ps b)) =
           .Ok (lamClo ps b tys (vs'.map (mapBind q)))) ∧
       (∀ y, y ∉ ds.map Prod.fst → lookup_var vs' y = lookup_var vs y) ∧
-      (∀ y ∈ ds.map Prod.fst, ∃ w, lookup_var vs' y = .Ok w ∧ Inox.Encoded.IsPrim w = true)
+      (∀ y ∈ ds.map Prod.fst, ∃ w, lookup_var vs' y = .Ok w ∧ Inox.Encoded.IsPrim w = true ∧ ∃ κ, letKd kd ds y = some κ ∧ κ.has w)
   | _, [], _, tys, vs, _, ps, b =>
     ⟨vs, fun _ _ _ _ _ _ => by simp only [letsE, List.foldr_nil, fevalA],
       fun _ _ _ _ _ => by simp only [letsE, List.foldr_nil, eval],
@@ -142,10 +152,11 @@ theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) {q : Value → Value}
         simp [lookup_var, hyn.1]
       · simp only [List.map_cons, List.mem_cons] at hym
         by_cases hmem : y ∈ ds.map Prod.fst
-        · exact h4 y hmem
+        · simpa only [letKd, hκ] using h4 y hmem
         · rcases hym with rfl | hym
-          · refine ⟨w, by rw [h3 _ hmem]; simp [lookup_var], ?_⟩
-            exact ValK.prim hne hw
+          · refine ⟨w, by rw [h3 _ hmem]; simp [lookup_var], ValK.prim hne hw, κ, ?_, hw⟩
+            rw [letKd, letKd_not_mem _ hmem]
+            simp [hκ]
           · exact absurd hym hmem
     · cases hk
 
@@ -163,7 +174,7 @@ theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {q : Value → Valu
       (∀ n, eval O P true n (.Env [] (vs.map (mapBind q))) (letsE ds (.Lambda ps b)) =
         .Ok (lamClo ps b [] ((ls ++ vs).map (mapBind q)))) ∧
       (∀ y, y ∉ ds.map Prod.fst → lookup_var (ls ++ vs) y = lookup_var vs y) ∧
-      (∀ y ∈ ds.map Prod.fst, ∃ w, lookup_var (ls ++ vs) y = .Ok w ∧ Inox.Encoded.IsPrim w = true) ∧
+      (∀ y ∈ ds.map Prod.fst, ∃ w, lookup_var (ls ++ vs) y = .Ok w ∧ Inox.Encoded.IsPrim w = true ∧ ∃ κ, letKd kd ds y = some κ ∧ κ.has w) ∧
       (∀ z w, Binding.Binding z w ∈ ls → z ∈ ds.map Prod.fst) ∧
       ∀ (Gs : Graph) (bs : List Binding), (∀ z v, Binding.Binding z v ∈ bs → z ∈ param_ids ps) →
         ∀ m w, feval Gs O P m (.Env [] (ls ++ (bs ++ vs))) b = .Ok w →
@@ -223,10 +234,11 @@ theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {q : Value → Valu
       · rw [List.append_assoc, List.singleton_append]
         simp only [List.map_cons, List.mem_cons] at hym
         by_cases hmem : y ∈ ds.map Prod.fst
-        · exact h4 y hmem
+        · simpa only [letKd, hκ] using h4 y hmem
         · rcases hym with rfl | hym
-          · refine ⟨w, by rw [h3 _ hmem]; simp [lookup_var], ?_⟩
-            exact ValK.prim hne hw
+          · refine ⟨w, by rw [h3 _ hmem]; simp [lookup_var], ValK.prim hne hw, κ, ?_, hw⟩
+            rw [letKd, letKd_not_mem _ hmem]
+            simp [hκ]
           · exact absurd hym hmem
       · simp only [List.mem_append, List.mem_singleton, Binding.Binding.injEq] at hz
         rcases hz with hz | ⟨rfl, -⟩

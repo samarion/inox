@@ -1283,6 +1283,22 @@ def letsPk : (Id → Option ValK) → List (Id × Expr) → Bool
     | some κ => decide (κ ≠ .other) && letsPk (fun y => if y = x then some κ else kd y) ds
     | none => false
 
+/-- The kinds of the values of the variables under the lets `ds`, where those of the variables around them
+are of the kinds `kd`. -/
+def letKd : (Id → Option ValK) → List (Id × Expr) → Id → Option ValK
+  | kd, [] => kd
+  | kd, (x, e) :: ds => letKd (fun y => if y = x then pkind kd e else kd y) ds
+
+/-- The type of all the values of a kind, of integers and of Booleans. -/
+def valKTy : ValK → Option Ty
+  | .int => some .IntegerType
+  | .bool => some .BooleanType
+  | _ => none
+
+/-- The types of the variables that the lets `ds` bind, of integers and Booleans. -/
+def letTys (kd : Id → Option ValK) (ds : List (Id × Expr)) : List (Id × Ty) :=
+  (ds.map Prod.fst).filterMap fun x => ((letKd kd ds x).bind valKTy).map (x, ·)
+
 section CodeEq
 variable {K : CMap} {C C' : Codes} {CT : DCodes} {R R' : LK → Value → Value → Prop}
 
