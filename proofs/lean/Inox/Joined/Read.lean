@@ -771,6 +771,20 @@ def keysFos (E P : Id → Bool) : List LK → Bool
 end
 
 mutual
+/-- No map of the kind has keys of Booleans or bit-vectors (`finTag`), at any depth of its sets,
+maps and tuples. -/
+def LK.noFinKeys : LK → Bool
+  | .mmap A _ k w => !(A.any fun T => finTag (erase T)) && k.noFinKeys && w.noFinKeys
+  | .mset _ e => e.noFinKeys
+  | .tuple ks | .tupd _ ks => LK.noFinKeyss ks
+  | _ => true
+/-- `LK.noFinKeys` of each kind. -/
+def LK.noFinKeyss : List LK → Bool
+  | [] => true
+  | k :: ks => k.noFinKeys && LK.noFinKeyss ks
+end
+
+mutual
 /-- The kind of the values of a type of the input, where it has one: `dom` are the datatypes that
 the link lowers, at their type arguments, whose kinds are those of the names `nm`, and `cg` gives
 the dispatchers of the types of functions. -/

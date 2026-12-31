@@ -211,7 +211,7 @@ theorem trq_sameD {Vs : Oracle → Prop} : ∀ (k : Nat) {T : Ty} {a b c : Value
   | k + 1, T, a, b, c, hk, hT, hs, hc, h => by
     by_cases hf : foI P T
     · rcases hs 1 with ⟨-, he⟩ | ⟨hf', -⟩
-      · exact .perm hf.1 hf.2 (tr_valTy h) (tcv_valTy hc) ((tr_fo h hf.1).trans he)
+      · exact .perm hf.1 hf.2 (tr_valTy h) (tcv_valTy hc) ((tr_fo h hf.1 hf.2).trans he)
       · exact absurd hf hf'
     have hs' : ∀ n, DeepRel Ws O P (SameD Ws O P n) T b c := fun n =>
       (hs (n + 1)).elim (fun h => absurd h.1 hf) And.right
@@ -341,7 +341,7 @@ theorem sameD_of_trq : ∀ (n : Nat) {T : Ty} {a b : Value}, DeepTy P T → TRq 
   | 0, _, _, _, _, _, _ => trivial
   | n + 1, T, a, b, hT, h, h' => by
     by_cases hf : foI P T
-    · exact .inl ⟨hf, tr_fo h hf.1⟩
+    · exact .inl ⟨hf, tr_fo h hf.1 hf.2⟩
     refine .inr ⟨hf, ?_⟩
     have hd := hT.step.resolve_left hf
     have lists : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, DeepTy P T) →
@@ -469,7 +469,7 @@ theorem sameD_of_csame (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (off 
   | 0, _, _, _, _, _ => trivial
   | n + 1, T, a, b, hT, h => by
     by_cases hf : foI P T
-    · exact .inl ⟨hf, csame_fo hf.1 h⟩
+    · exact .inl ⟨hf, csame_fo hf.1 hf.2 h⟩
     refine .inr ⟨hf, ?_⟩
     have hd := hT.step.resolve_left hf
     cases T with

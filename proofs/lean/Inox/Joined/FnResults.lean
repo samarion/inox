@@ -66,62 +66,76 @@ theorem lowHasV_link [FunTyping] {D : List Data} (hF : FoData D)
 section
 variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
 
-/-- The parts of a type with a kind have kinds, and the lowering of the keys of maps keeps their
-equality. -/
+/-- The fields of the datatypes of `kf` have kinds without maps over Booleans or bit-vectors. -/
+theorem kfNoFin_spec (h : L.kfNoFin R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s tps = true)
+    {c : Id} {fs : List Param} (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) {ks : List LK}
+    (hks : kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) = some ks) :
+    LK.noFinKeyss ks = true := by
+  have h := List.all_eq_true.mp (List.all_eq_true.mp h _ (kfdom_mem hd)) _
+    (Inox.Simplified.lookup_ctor_mem hc).1
+  simpa only [bne_self_eq_false, Bool.false_or, hks] using h
+
+/-- The parts of a type with a kind without maps over Booleans or bit-vectors have such kinds, and
+the lowering of the keys of maps keeps their equality. -/
 theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {CT : DCodes}
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
-        (.IntV (cd F (.ClosureV ps b e))) CT) :
-    LowParts O R.program cd (L.sig R).ctors L.τ τs L.μ fun T => ∃ k, L.fnK R T = some k := by
+        (.IntV (cd F (.ClosureV ps b e))) CT) (hkn : L.kfNoFin R = true) :
+    LowParts O R.program cd (L.sig R).ctors L.τ τs L.μ
+      fun T => ∃ k, L.fnK R T = some k ∧ k.noFinKeys = true := by
   have mk : ∀ {T k}, L.kfOk R = true → kA L.τ L.kfdom L.nmE (L.cgFn R) T = some k →
-      keysFo (L.sig R).eqSorts (L.kfP R) k = true → ∃ k, L.fnK R T = some k :=
-    fun {T k} h h1 h2 => ⟨k, by
+      keysFo (L.sig R).eqSorts (L.kfP R) k = true → k.noFinKeys = true →
+      ∃ k, L.fnK R T = some k ∧ k.noFinKeys = true :=
+    fun {T k} h h1 h2 h3 => ⟨k, by
       show (if L.kfOk R then _ else none) = _
       rw [ite_eq_left h, h1]
-      exact Option.filter_eq_some_iff.mpr ⟨rfl, h2⟩⟩
+      exact Option.filter_eq_some_iff.mpr ⟨rfl, h2⟩, h3⟩
   have mks : L.kfOk R = true → ∀ {Ts : List Ty} {ks : List LK},
       kAs L.τ L.kfdom L.nmE (L.cgFn R) Ts = some ks →
-      keysFos (L.sig R).eqSorts (L.kfP R) ks = true → ∀ T ∈ Ts, ∃ k, L.fnK R T = some k := by
+      keysFos (L.sig R).eqSorts (L.kfP R) ks = true → LK.noFinKeyss ks = true →
+      ∀ T ∈ Ts, ∃ k, L.fnK R T = some k ∧ k.noFinKeys = true := by
     intro hk Ts
     induction Ts with
     | nil => simp
     | cons T Ts ih =>
-      intro ks h1 h2
+      intro ks h1 h2 h3
       simp only [kAs] at h1
       split at h1 <;> cases h1
       next h1 hks =>
       simp only [keysFos, Bool.and_eq_true] at h2
-      exact List.forall_mem_cons.mpr ⟨mk hk h1 h2.1, ih hks h2.2⟩
+      simp only [LK.noFinKeyss, Bool.and_eq_true] at h3
+      exact List.forall_mem_cons.mpr ⟨mk hk h1 h2.1 h3.1, ih hks h2.2 h3.2⟩
   have hEl := link_elKinds L R
   constructor
   case refine =>
-    rintro x T p ⟨k, h⟩
+    rintro x T p ⟨k, h, hn⟩
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
-    exact mk hk (by simpa only [kA] using h1) h2
+    exact mk hk (by simpa only [kA] using h1) h2 hn
   case tuple =>
-    rintro Ts ⟨k, h⟩
+    rintro Ts ⟨k, h, hn⟩
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
     simp only [kA] at h1
     obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h1
-    exact mks hk hks h2
+    exact mks hk hks h2 (by simpa only [LK.noFinKeys] using hn)
   case set =>
-    rintro A ⟨k, h⟩
+    rintro A ⟨k, h, hn⟩
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
     simp only [kA] at h1
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h1
-    exact mk hk he h2
+    exact mk hk he h2 (by simpa only [LK.noFinKeys] using hn)
   case map =>
-    rintro A B ⟨k, h⟩
+    rintro A B ⟨k, h, hn⟩
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
     simp only [kA] at h1
     split at h1 <;> cases h1
     next kk w h1 hw =>
     simp only [keysFo, Bool.and_eq_true] at h2
+    simp only [LK.noFinKeys, Bool.and_eq_true] at hn
     obtain ⟨⟨hf, hkk⟩, hww⟩ := h2
-    obtain ⟨k', hk'⟩ := mk hk h1 hkk
+    obtain ⟨k', hk', hn'⟩ := mk hk h1 hkk hn.1.2
     obtain rfl : kk = k' := Option.some.inj (h1.symm.trans (fnK_spec hk').2.1)
-    refine ⟨⟨_, hk'⟩, mk hk hw hww, fun a b ha hb => ?_⟩
+    refine ⟨⟨_, hk', hn'⟩, mk hk hw hww hn.2, fun a b ha hb => ?_⟩
     have ha : Rep R.ctors R.sorts A a := rep_self (ofTy_of_tcv ha)
     have hb : Rep R.ctors R.sorts A b := rep_self (ofTy_of_tcv hb)
     have fo : ∀ {y}, Rep R.ctors R.sorts A y → FoV y := fun {y} hy =>
@@ -132,7 +146,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
       (fnK_vk (τs := τs) hK hk' hC ha) (fnK_vk (τs := τs) hK hk' hC hb)).symm
   case adt =>
-    rintro s tps ⟨k, h⟩ c Fs hF
+    rintro s tps ⟨k, h, -⟩ c Fs hF
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
     simp only [kA] at h1
     split at h1 <;> cases h1
@@ -155,15 +169,23 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
         exact ⟨fs, hc, rfl⟩
       · cases hF
     obtain ⟨-, ks, -, h2, h3⟩ := hf c fs hc
-    refine ⟨mks hk h2 h3, ?_⟩
+    refine ⟨mks hk h2 h3 (kfNoFin_spec hkn hd hc h2), ?_⟩
     rw [hFs]
     exact erase_fieldsAt (kindsF_link hk) hd hc hs
-  case prop => rintro ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
-  case bag => rintro A ⟨k, h⟩; simpa [kA] using (fnK_spec h).2.1
+  case prop => rintro ⟨k, h, -⟩; simpa [kA] using (fnK_spec h).2.1
+  case bag => rintro A ⟨k, h, -⟩; simpa [kA] using (fnK_spec h).2.1
   case sigma =>
-    rintro ps B ⟨k, h⟩
+    rintro ps B ⟨k, h, hn⟩
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
-    exact mk hk (by rwa [kA_sigma] at h1) h2
+    exact mk hk (by rwa [kA_sigma] at h1) h2 hn
+  case fin =>
+    rintro A B ⟨k, h, hn⟩
+    obtain ⟨-, h1, -⟩ := fnK_spec h
+    simp only [kA] at h1
+    split at h1 <;> cases h1
+    simp only [LK.noFinKeys, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at hn
+    rw [erase_erase] at hn
+    exact hn.1.1
 
 /-- **The values of one class at a type with a kind have lowerings of one normal form**, whatever
 sets, maps and datatypes of function values the type has inside. -/
@@ -173,12 +195,12 @@ theorem fnK_csame (hCC : ClassCd O R.program cd)
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
         (.IntV (cd F (.ClosureV ps b e))) CT)
-    {T : Ty} {k : LK} (h : L.fnK R T = some k) {a b : Value} (hab : CSame O R.program (erase T) a b) :
+    {T : Ty} {k : LK} (h : L.fnK R T = some k) (hn : k.noFinKeys = true) (hkn : L.kfNoFin R = true)
+    {a b : Value} (hab : CSame O R.program (erase T) a b) :
     canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T a) =
       canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T b) := by
-  refine lowEq_of_csame (lowParts_link (O := O) hK hC) (fun T a b ha hG hs => ?_) ⟨k, h⟩ hab
+  refine lowEq_of_csame (lowParts_link (O := O) hK hC hkn) (fun T a b ha hG hs => ?_) ⟨k, h, hn⟩ hab
   obtain ⟨-, c, rfl, hF⟩ := hCC
-  obtain ⟨k, h⟩ := hG
   cases T <;> simp only [isArrow, Bool.false_eq_true] at ha
   · refine hF _ _ a b ?_ hs
     rw [← erase, erase_erase]

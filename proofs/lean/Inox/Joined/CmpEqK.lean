@@ -174,10 +174,10 @@ abbrev CmpPK (P : Program) (T : Ty) : Prop := CmpTyK (pCs P) (pSs P) T
 /-! ## Keys of maps over Booleans or bit-vectors -/
 
 /-- The typed values of a type of `finTag` are among its keys. -/
-theorem mem_tagKeys {cs : List Constructor} {ss : List ADTSort} : ∀ {K : Ty} {v : Value},
+theorem mem_tagKeys_valTy {cs : List Constructor} {ss : List ADTSort} : ∀ {K : Ty} {v : Value},
     finTag (erase K) = true → valTy cs ss K v = true → v ∈ tagKeys (erase K)
   | .RefinementType _ T _, v, h, hv => by
-    simp only [erase] at h ⊢; rw [valTy_refine] at hv; exact mem_tagKeys h hv
+    simp only [erase] at h ⊢; rw [valTy_refine] at hv; exact mem_tagKeys_valTy h hv
   | .BooleanType, v, _, hv => by
     cases v <;> simp [valTy, baseV] at hv
     rename_i b; cases b <;> simp [tagKeys, erase]
@@ -238,7 +238,7 @@ theorem keys_cover_fin {K k : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K
   have hsub : keySet (xs ++ ys) ⊆ ((tagKeys (erase K)).map eqKey).toFinset := fun κ hκ => by
     simp only [keySet, List.mem_toFinset, List.mem_map] at hκ ⊢
     obtain ⟨e, he, rfl⟩ := hκ
-    exact ⟨entryKey e, mem_tagKeys hf ((List.mem_append.mp he).elim (hx e) (hy e)), rfl⟩
+    exact ⟨entryKey e, mem_tagKeys_valTy hf ((List.mem_append.mp he).elim (hx e) (hy e)), rfl⟩
   have hle := Finset.card_le_card hsub
   have hiff : (∀ τ ∈ tagKeys (erase K), eqKey τ ∈ keySet (xs ++ ys)) ↔
       keyCard (erase K) ≤ ((keySet (xs ++ ys)).card : Int) := by
@@ -526,7 +526,7 @@ theorem ve_cmpK_step {s : Nat}
         intro κ hκ
         simp only [keySet, List.mem_toFinset, List.mem_map] at hκ
         obtain ⟨x, hx, rfl⟩ := hκ
-        exact ⟨entryKey x, mem_tagKeys hfin ((List.mem_append.mp hx).elim (kx x) (ky x)), rfl⟩
+        exact ⟨entryKey x, mem_tagKeys_valTy hfin ((List.mem_append.mp hx).elim (kx x) (ky x)), rfl⟩
       by_cases hd : canonK d = canonK e
       · rw [dite_eq_left (decide_eq_true hd)]
         refine hent _ (hiff.trans ⟨fun h κ hκ => ?_, fun h τ _ => ?_⟩)
@@ -606,7 +606,7 @@ theorem canonK_map_seen {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
 /-- The class of a key of the type of keys of a map is seen by its key-aware normal form. -/
 theorem keyClsK_of {cs : List Constructor} {ss : List ADTSort} {K k : Ty} {v : Value}
     (hk : erase k = erase K) (hv : valTy cs ss K v = true) : KeyClsK k (eqKey v) := fun hf =>
-  ⟨v, by rw [hk] at hf ⊢; exact mem_tagKeys hf hv, rfl⟩
+  ⟨v, by rw [hk] at hf ⊢; exact mem_tagKeys_valTy hf hv, rfl⟩
 
 /-- Putting entries of keys of the same normal form, with values of the same key-aware normal
 form, into maps of the same key-aware normal form keeps it. -/

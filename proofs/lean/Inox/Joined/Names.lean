@@ -3523,6 +3523,15 @@ def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
 def Link.kfOk (L : Link) (R : InputRead) : Bool :=
   L.kf.all fun (s, tps) => L.kfOkAt R s tps
 
+/-- The fields of the datatypes of `kf` have kinds without maps over Booleans or bit-vectors
+(`LK.noFinKeys`). -/
+def Link.kfNoFin (L : Link) (R : InputRead) : Bool :=
+  L.kf.all fun (s, tps) => R.ctors.all fun
+    | .Constructor c s0 _ => s0 != s ||
+      match kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) with
+      | some ks => LK.noFinKeyss ks
+      | none => true
+
 /-- The kind of the values of the type `T`, with function values inside, along the type. -/
 def Link.fnK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if L.kfOk R then (kA L.τ L.kfdom L.nmE (L.cgFn R) T).filter
@@ -3550,7 +3559,7 @@ def toldB (P : Program) (T : Ty) : Bool :=
 /-- The kind of the results of function values of the type `T` that are lowered along the type: sets,
 maps and datatypes with function values inside, at any depth, and other datatypes of `kf`. -/
 def Link.lowK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if collFn L.μ R.fo T then L.fnK R T else none
+  if collFn L.μ R.fo T && L.kfNoFin R then (L.fnK R T).filter LK.noFinKeys else none
 
 /-- The instances of the sorts of the input (`Link.ins`), with those whose values are elements of sets
 and maps, and with the types of results that are lowered along them. -/
@@ -3618,7 +3627,7 @@ theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).low
   have h := (Insts.lowOf_low h).1
   simp only [Link.ds, Link.lowK] at h
   split at h
-  · assumption
+  · next hc => exact (Bool.and_eq_true_iff.mp hc).1
   · cases h
 
 theorem lowK_spec {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
@@ -3626,7 +3635,18 @@ theorem lowK_spec {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).low
   have h := (Insts.lowOf_low h).1
   simp only [Link.ds, Link.lowK] at h
   split at h
-  · exact h
+  · exact (Option.filter_eq_some_iff.mp h).1
+  · cases h
+
+/-- The kinds of the results that are lowered along their types have no maps over Booleans or
+bit-vectors, nor have the fields of the datatypes of `kf`. -/
+theorem lowK_noFin {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
+    k.noFinKeys = true ∧ L.kfNoFin R = true := by
+  have h := (Insts.lowOf_low h).1
+  simp only [Link.ds, Link.lowK] at h
+  split at h
+  · next hc =>
+    exact ⟨(Option.filter_eq_some_iff.mp h).2, (Bool.and_eq_true_iff.mp hc).2⟩
   · cases h
 
 /-- The typing symbol of the query whose type is the one that the result of the uninterpreted
