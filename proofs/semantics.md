@@ -524,7 +524,7 @@ A function call evaluates its arguments, then the call (see Calls above).
 Building a value of a sort that has an invariant calls the invariant on it,
 and gets stuck unless it is `true`, or a proposition that holds. Where the
 invariant is a proposition, evaluation decides it as it decides an assumption
-of it (see Propositions below): guarded, the value is built where the
+of it in the environment that the proposition holds (see Propositions below): guarded, the value is built where the
 proposition holds, evaluation is stuck where it fails, and has no value where
 it does neither; unguarded, the value is built without deciding the
 proposition. So a value that guarded evaluation builds satisfies its sort's
@@ -558,9 +558,9 @@ does.
                       ;; an invariant that is a proposition is decided as an assumption of it
                       ((PropV t penv)
                         (if guarded
-                          (if (assumption-holds P penv t)
+                          (if (assumption-holds P (capture penv t) t)
                             (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs))
-                            (if (assumption-fails P penv t) (Stuck) (OutOfFuel)))
+                            (if (assumption-fails P (capture penv t) t) (Stuck) (OutOfFuel)))
                           (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs))))
                       (_ (Stuck)))))))))))))
 

@@ -1500,10 +1500,10 @@ object Semantics {
                         case Ok(holds) => ((holds) match {
                           case BoolV(true) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
                           case PropV(t, penv) => (if (guarded) {
-                              (if (assumption_holds(v_P, penv, t)) {
+                              (if (assumption_holds(v_P, capture(penv, t), t)) {
                                 Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
                               } else {
-                                (if (assumption_fails(v_P, penv, t)) {
+                                (if (assumption_fails(v_P, capture(penv, t), t)) {
                                   Stuck()
                                 } else {
                                   OutOfFuel()
