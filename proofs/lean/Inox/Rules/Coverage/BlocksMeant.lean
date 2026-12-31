@@ -70,4 +70,76 @@ theorem intendedCheck_of_blocks {r : TermSteps} (hd : r.fresh.Pairwise fun a b =
   exact ⟨targets_nodup hd, blocksOkB_of _ _ [] r.base fun pre b post he => by
     simpa only [List.nil_append] using hm pre b post he⟩
 
+/-! ## The `Enables` steps after what they mention
+
+Of what `EnablesMeant` asks, that the blockers of a target that doesn't mean its calls are about what
+comes before (`blockersBefore`), and that the calls of one that does are (`callsBefore`), follow from
+the order of the steps: each constant there is mentioned by the base clauses, or is the constant of a
+step before, whose clauses mention it (`SelfClause`). Only the reach of the calls from the
+blockers (`enablesSemBP`) is left as what the check computes. -/
+
+/-- The clauses of `st` mention its constant: it is a definition, a root, a hypothesis, or an
+`Enables` step with blockers. -/
+def SelfClause : Step → Prop
+  | .define .. | .defineGuarded .. | .defineGuardedR .. | .root _ | .hypothesis .. => True
+  | .enables _ bs => bs ≠ []
+  | _ => False
+
+theorem selfClause_mentions {st : Step} (h : SelfClause st) {s : native_String} {T : SmtType}
+    (hc : __eo_to_smt st.const = .UConst s T) : ∃ cl ∈ st.clauses, mentions s T (__eo_to_smt cl) = true := by
+  have hm : mentions s T (__eo_to_smt st.const) = true := by rw [hc]; simp [mentions]
+  cases st with
+  | define c rhs => exact ⟨_, List.mem_singleton_self _, by simp [Step.const] at hm; simp [eo_to_smt_mkEq, mentions, hm]⟩
+  | defineGuarded c g rhs => exact ⟨_, List.mem_singleton_self _, by simp [Step.const] at hm; simp [eo_to_smt_mkImp, eo_to_smt_mkEq, mentions, hm]⟩
+  | defineGuardedR c g rhs => exact ⟨_, List.mem_singleton_self _, by simp [Step.const] at hm; simp [eo_to_smt_mkImp, eo_to_smt_mkEq, mentions, hm]⟩
+  | root c => exact ⟨_, List.mem_singleton_self _, by simpa [Step.const] using hm⟩
+  | hypothesis c a f => exact ⟨_, List.mem_singleton_self _, by simp [Step.const] at hm; simp [eo_to_smt_mkImp, eo_to_smt_mkAnd, mentions, hm]⟩
+  | enables c bs =>
+    obtain ⟨b, hb⟩ := List.exists_mem_of_ne_nil _ h
+    exact ⟨_, List.mem_map_of_mem hb, by simp [Step.const] at hm; simp [eo_to_smt_mkImp, mentions, hm]⟩
+  | _ => cases h
+
+/-- Each constant of `u` is mentioned by the clauses `base`, or is the constant of a step of `pre`
+whose clauses mention it. -/
+def ConstsBefore (base : List Term) (pre : List Step) (u : SmtTerm) : Prop :=
+  ∀ p ∈ addConsts [] u, (∃ a ∈ base, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+    ∃ st ∈ pre, SelfClause st ∧ __eo_to_smt st.const = .UConst p.1 p.2
+
+theorem ConstsBefore.mentioned {base : List Term} {pre : List Step} {u : SmtTerm}
+    (h : ConstsBefore base pre u) :
+    (addConsts [] u).all (fun p => (base ++ pre.flatMap Step.clauses).any fun a =>
+      mentions p.1 p.2 (__eo_to_smt a)) = true := by
+  rw [List.all_eq_true]
+  intro p hp
+  rw [List.any_eq_true]
+  rcases h p hp with ⟨a, ha, hm⟩ | ⟨st, hst, hs, hc⟩
+  · exact ⟨a, List.mem_append_left _ ha, hm⟩
+  · obtain ⟨cl, hcl, hm⟩ := selfClause_mentions hs hc
+    exact ⟨cl, List.mem_append_right _ (List.mem_flatMap.mpr ⟨st, hst, hcl⟩), hm⟩
+
+/-- **What `EnablesMeant` asks, but the reach of the calls**: where the blockers of the targets
+that don't mean their calls, and the calls of those that do, are about what comes before, it is that
+each target has blockers and that the blockers of those that mean their calls reach them. -/
+theorem enablesMeant_of_before {r : TermSteps}
+    (h : ∀ pre c bs post, r.fresh = pre ++ Step.enables c bs :: post → bs ≠ [] ∧
+      (isCyc (semTargets r) c = true →
+        (∀ q ∈ startCands r, q.1 = __eo_to_smt c → ConstsBefore r.base pre q.2) ∧
+        enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true) ∧
+      (isCyc (semTargets r) c = false → ∀ b ∈ bs, ConstsBefore r.base pre (__eo_to_smt b))) :
+    EnablesMeant r := by
+  rw [LoopCut.enablesMeant_iff]
+  intro pre c bs post he
+  obtain ⟨h1, h2, h3⟩ := h pre c bs post he
+  refine ⟨h1, fun hc => ⟨?_, (h2 hc).2⟩, fun hc => ?_⟩
+  · unfold callsBefore
+    rw [List.all_eq_true]
+    intro q hq
+    by_cases hq1 : q.1 = __eo_to_smt c
+    · simp only [hq1, decide_true, Bool.not_true, Bool.false_or]
+      exact ((h2 hc).1 q hq hq1).mentioned
+    · simp [hq1]
+  · unfold termsBefore
+    rw [List.all_eq_true]
+    exact fun b hb => (h3 hc b hb).mentioned
+
 end Inox.Rules.Coverage.MeantBlocks
