@@ -2105,9 +2105,12 @@ theorem feval_erasedAt : ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
       · rl_step' (el_list _ (fun a ha =>
           rl_clo0 (ih a (by have := List.sizeOf_lt_of_mem ha; omega) 0 cl ta tb v1 v2 hT hv
             (erFreesAt_mem hf ha)))) with vs ws hws
-        simp only [hT.resolve_all hO tps, hU.unint]
+        simp only [hT.resolve_all hO tps]
         split
         · exact Or.inl rfl
+        split
+        · rename_i hgu
+          exact hG.unint _ _ _ hgu _ _ hws
         · cases P with
           | Program fs cs ss is eq _ =>
             dsimp only
