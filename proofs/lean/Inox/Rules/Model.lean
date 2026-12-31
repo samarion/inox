@@ -32,8 +32,8 @@ In it:
   The certificate gives the start and the call of each such instance (`TermSteps.starts`, read
   from the instance's blocker and its template's source), so the meaning comes from the
   template and not from the shapes of the clauses around it, as `callCands` reads it;
-- the start of any other instance, or one whose blockers aren't shown to reach its call, means that
-  one of its blockers holds. Which targets have which meaning is chosen target by target
+- the start of any other instance, or one whose blockers aren't shown to reach its call, or whose step doesn't depend
+  on itself through others, means that one of its blockers holds. Which targets have which meaning is chosen target by target
   (`semTargets`);
 - every other symbol that a step introduces is what its step makes it (`Step.Only`): a defined
   symbol, such as a local blocker or value of an instance, is its definition, a `Hypothesis`
