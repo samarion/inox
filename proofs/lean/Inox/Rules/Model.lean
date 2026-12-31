@@ -410,11 +410,17 @@ omit [FunTyping] [FunCodes] in
 /-- The clauses that the check of the intended model starts from hold where the base clauses do. -/
 theorem satisfies_modelBase {M : SmtModel} {r : TermSteps} (h : Satisfies M r.base) :
     Satisfies M (modelBase r) := by
-  refine ⟨h.1, fun t ht => (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_⟩
-  obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
-  rw [Extend.eo_to_smt_mkEq]
-  simp only [__smtx_model_eval]
-  exact eval_eq_self _
+  refine ⟨h.1, fun t ht => ?_⟩
+  rcases List.mem_append.mp ht with ht | ht
+  · refine (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_
+    obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+    rw [Extend.eo_to_smt_mkEq]
+    simp only [__smtx_model_eval]
+    exact eval_eq_self _
+  · obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+    rw [Extend.eo_to_smt_mkEq]
+    simp only [__smtx_model_eval]
+    exact eval_eq_self _
 
 /-- An accepted certificate whose steps `intendedCheckExt` accepts (as it accepts those that
 `intendedCheck` does, `intendedCheck_imp_intendedCheckExt`) has no model of its base clauses
@@ -456,7 +462,7 @@ theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sou
     rw [extend_eq_append]
     refine ⟨hs1.1, fun t ht => hs1.2 t ?_⟩
     simp only [modelBase, List.mem_append] at ht ⊢
-    exact ht.elim (fun h => .inl (.inl h)) .inr
+    exact ht.elim (fun h => .inl (.inl (.inl h))) .inr
   rw [flatten_blocksOf, List.nil_append] at ho1
   obtain ⟨cmds, hParse⟩ := hassums
   simp only [closedCheck, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,

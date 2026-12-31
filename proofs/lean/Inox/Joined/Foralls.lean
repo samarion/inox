@@ -8996,12 +8996,13 @@ def Link.instPs (L : Link) (R : InputRead) (ps : List Param) : Bool :=
 
 /-- Whether the quantifier `e` of the input, where it holds, is lowered to `e'` as its instance at the
 variables of the query that witness its parameters, which have values where it holds too (`Link.instPs`).
+The values of datatypes are at the kinds of their sorts where the query needs these (`wctxD`).
 No instance is skipped: functions are total, or none gets stuck (`nsQ`). The instance may be guarded by the
 typings of the parameters (`typedGuardsOk`). -/
 def instHeld (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :=
   match e with
   | .Forall ps b => (Link.exs R).any (exprEq 1000 (.Forall ps b)) && (R.total || nsQ R ps b) && L.instPs R ps &&
-      (let Γ' := wctx (L.ctx R) (L.wits R) L.ω ps
+      [wctx (L.ctx R) (L.wits R) L.ω ps, wctxD (L.sig R) (L.ctx R) (L.wits R) L.ω ps].any (fun Γ' =>
        let low := fun b' => lowersCheck (L.sig R) 1000 Γ' b (lamSub L b') .prim
        low e' || match e' with
         | .Implies (.BooleanLiteral true) b' => low b'
