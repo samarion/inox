@@ -162,6 +162,8 @@ structure Decls.Fns (O : Oracle) (Rep : Id → List Ty → Value → Prop) (F : 
     fapply noGraph O P n f vs = .Ok v → ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧
       R (dc.rules P O) O P Rep (SameTys O) U v w
   cls : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w
+  /-- The function values that are answered are closures, and where there are any the check takes applications. -/
+  clo : (∃ v, F v) → dc.opq = false ∧ ∀ v, F v → ∃ ps b e, v = .ClosureV ps b e
   /-- The interpretations of the uninterpreted functions of `uint` are of `fn`. -/
   unint : HasQuotients P → ∀ {f θ Ts U i}, dc.uint f θ = some (Ts, U) → lookup_interpretation (interps P) f θ = .Ok i →
     dc.opq = false ∧ dc.fn Ts U (Inox.Joined.interpClo i)
@@ -171,6 +173,7 @@ theorem Decls.Fns.none {O : Oracle} {Rep : Id → List Ty → Value → Prop}
   ans := by simp [h]
   res := by simp [h]
   cls _ _ _ _ := id
+  clo h := h.elim fun _ h => h.elim
   unint := by simp [hu]
 
 end
@@ -310,6 +313,7 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
   fnAns _ := hF.ans
   fnRes _ := hF.res
   fnClass := hF.cls
+  fnClo h := ⟨by simp [Decls.rules, (hF.clo h).1], fun h' => (hF.clo h).2 _ (hF.ans h')⟩
   inv hc hk hs := by
     rcases hc with ⟨_, _, h⟩ | h
     · exact inv_ok hO (h3 _ h) hk hs

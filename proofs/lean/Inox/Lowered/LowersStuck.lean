@@ -3550,7 +3550,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     simp only [fevalA] at hs
     split at hs
     · next vs hvs =>
-      simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hs
+      simp only [capture, (LSig.Applies.beta (S := S) ps b _ hβ).2,
+        fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ).1] at hs
       split at hs
       · cases hs
       · next hpos =>
@@ -3586,7 +3587,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
           subst hbs0
           simp only [fevalA, Result.Ok.injEq] at hbody
           subst hbody
-          simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hs
+          simp only [capture, (LSig.Applies.beta (S := S) ps b _ hβ).2,
+        fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ).1] at hs
           split at hs
           · cases hs
           · next hpos =>

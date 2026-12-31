@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.QuotLink
-import Inox.Joined.PureTerms
+public import Inox.Joined.CapEnv
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -29,6 +29,7 @@ environment of values of one class with these, at the type of its dispatcher (`l
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Quotient (mapBind mapCaps lookup_mapBind)
 
 section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -81,43 +82,61 @@ theorem capture_nil (ps : List Param) (b : Expr) : capture (.Env [] []) (.Lambda
 omit [FunTyping] [ByResults] in
 /-- **The lets of `letsPk` around a lambda have primitive values**, the same with every sound oracle, in
 every program, with any graph and fuel, where the variables of the kinds `kd` have values of these: the
-value of the lets around the lambda is the closure of the lambda in the environment that binds them. -/
-theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) : ∀ {kd : Id → Option ValK} {ds : List (Id × Expr)},
+value of the lets around the lambda is the closure of the lambda in the environment that binds them, and
+that in the environment whose values `q` replaces, which keeps the primitive ones, is the closure whose values
+`q` replaces. -/
+theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) {q : Value → Value}
+    (hq : ∀ w, Inox.Encoded.IsPrim w = true → q w = w) : ∀ {kd : Id → Option ValK} {ds : List (Id × Expr)},
     letsPk kd ds = true → ∀ {tys : List TypeBinding} {vs : List Binding},
-    (∀ z k, kd z = some k → ∃ w, lookup_var vs z = .Ok w ∧ k.has w) → ∀ (ps : List Param) (b : Expr),
+    (∀ z k, kd z = some k → ∃ w, lookup_var vs z = .Ok w ∧ k.has w ∧ q w = w) → ∀ (ps : List Param) (b : Expr),
     ∃ vs', (∀ (O : Oracle), O.SoundRest → ∀ A G P n,
-        fevalA A G O P n (.Env tys vs) (letsE ds (.Lambda ps b)) = .Ok (lamClo ps b tys vs')) ∧
+        fevalA A G O P n (.Env tys vs) (letsE ds (.Lambda ps b)) = .Ok (G.clo (lamClo ps b tys vs'))) ∧
       (∀ (O : Oracle), O.SoundRest → ∀ P g n,
         eval O P g n (.Env tys vs) (letsE ds (.Lambda ps b)) = .Ok (lamClo ps b tys vs')) ∧
+      (∀ (O : Oracle), O.SoundRest → ∀ P n,
+        eval O P true n (.Env tys (vs.map (mapBind q))) (letsE ds (.Lambda ps b)) =
+          .Ok (lamClo ps b tys (vs'.map (mapBind q)))) ∧
       (∀ y, y ∉ ds.map Prod.fst → lookup_var vs' y = lookup_var vs y) ∧
       (∀ y ∈ ds.map Prod.fst, ∃ w, lookup_var vs' y = .Ok w ∧ Inox.Encoded.IsPrim w = true)
   | _, [], _, tys, vs, _, ps, b =>
     ⟨vs, fun _ _ _ _ _ _ => by simp only [letsE, List.foldr_nil, fevalA],
-      fun _ _ _ _ _ => by simp only [letsE, List.foldr_nil, eval], fun _ _ => rfl, by simp⟩
+      fun _ _ _ _ _ => by simp only [letsE, List.foldr_nil, eval],
+      fun _ _ _ _ => by simp only [letsE, List.foldr_nil, eval],
+      fun _ _ => rfl, by simp⟩
   | kd, (x, e) :: ds, hk, tys, vs, hy, ps, b => by
     simp only [letsPk] at hk
     split at hk
     · next κ hκ =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
       obtain ⟨hne, hds⟩ := hk
-      obtain ⟨w, hw, hev, hfe⟩ := pkind_value (env := .Env tys vs) hy hκ h0
+      obtain ⟨w, hw, hev, hfe⟩ := pkind_value (env := .Env tys vs)
+        (fun z k hz => let ⟨w, h1, h2, _⟩ := hy z k hz; ⟨w, h1, h2⟩) hκ h0
       have hy' : ∀ z k, (fun y => if y = x then some κ else kd y) z = some k →
-          ∃ w', lookup_var (.Binding x w :: vs) z = .Ok w' ∧ k.has w' := by
+          ∃ w', lookup_var (.Binding x w :: vs) z = .Ok w' ∧ k.has w' ∧ q w' = w' := by
         intro z k hz
         by_cases hzx : z = x
         · subst hzx
           simp only [ite_true, Option.some.injEq] at hz
           subst hz
-          exact ⟨w, by simp [lookup_var], hw⟩
+          exact ⟨w, by simp [lookup_var], hw, hq w (ValK.prim hne hw)⟩
         · simp only [hzx, ite_false] at hz
           obtain ⟨w', h1, h2⟩ := hy z k hz
           exact ⟨w', by simpa [lookup_var, hzx] using h1, h2⟩
-      obtain ⟨vs', h1, h2, h3, h4⟩ := letsPk_eval h0 hds (tys := tys) hy' ps b
-      refine ⟨vs', fun O hO A G P n => ?_, fun O hO P g n => ?_, fun y hyn => ?_, fun y hym => ?_⟩
+      obtain ⟨vs', h1, h2, h2', h3, h4⟩ := letsPk_eval h0 hq hds (tys := tys) hy' ps b
+      refine ⟨vs', fun O hO A G P n => ?_, fun O hO P g n => ?_, fun O hO P n => ?_, fun y hyn => ?_, fun y hym => ?_⟩
       · simp only [letsE, List.foldr_cons, fevalA, hfe O hO A G P n]
         exact h1 O hO A G P n
       · simp only [letsE, List.foldr_cons, eval, hev O hO P g n]
         exact h2 O hO P g n
+      · have hv : eval O P true n (.Env tys (vs.map (mapBind q))) e = .Ok w := by
+          rw [Inox.Local.eval_local (v2 := vs) fun z hz => ?_]
+          · exact hev O hO P true n
+          · obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (pkind_free e kd (by simp [hκ]) z hz)
+            obtain ⟨u, hu, -, hqu⟩ := hy z k hk
+            rw [lookup_mapBind, hu]; simp only [hqu]
+        simp only [letsE, List.foldr_cons, eval, hv, env_bind]
+        have := h2' O hO P n
+        simpa only [letsE, List.map_cons, mapBind, hq w (ValK.prim hne hw)] using this
       · simp only [List.map_cons, List.mem_cons, not_or] at hyn
         rw [h3 y hyn.2]
         simp [lookup_var, hyn.1]
@@ -126,14 +145,7 @@ theorem letsPk_eval {O0 : Oracle} (h0 : O0.SoundRest) : ∀ {kd : Id → Option 
         · exact h4 y hmem
         · rcases hym with rfl | hym
           · refine ⟨w, by rw [h3 _ hmem]; simp [lookup_var], ?_⟩
-            cases κ with
-            | other => exact absurd rfl hne
-            | int => obtain ⟨_, rfl⟩ := hw; rfl
-            | bool => obtain ⟨_, rfl⟩ := hw; rfl
-            | real => obtain ⟨_, _, rfl, -⟩ := hw; rfl
-            | char => obtain ⟨_, rfl⟩ := hw; rfl
-            | str => obtain ⟨_, rfl⟩ := hw; rfl
-            | bv => obtain ⟨_, rfl⟩ := hw; rfl
+            exact ValK.prim hne hw
           · exact absurd hym hmem
     · cases hk
 
@@ -203,14 +215,7 @@ theorem letsPk_run {O : Oracle} {P : Program} (hO : O.Sound) {ps : List Param} {
         · exact h4 y hmem
         · rcases hym with rfl | hym
           · refine ⟨w, by rw [h3 _ hmem]; simp [lookup_var], ?_⟩
-            cases κ with
-            | other => exact absurd rfl hne
-            | int => obtain ⟨_, rfl⟩ := hw; rfl
-            | bool => obtain ⟨_, rfl⟩ := hw; rfl
-            | real => obtain ⟨_, _, rfl, -⟩ := hw; rfl
-            | char => obtain ⟨_, rfl⟩ := hw; rfl
-            | str => obtain ⟨_, rfl⟩ := hw; rfl
-            | bv => obtain ⟨_, rfl⟩ := hw; rfl
+            exact ValK.prim hne hw
           · exact absurd hym hmem
       · simp only [List.mem_append, List.mem_singleton, Binding.Binding.injEq] at hz
         rcases hz with hz | ⟨rfl, -⟩

@@ -129,6 +129,10 @@ structure Calls (G G' : Graph) : Prop where
       ∃ w, Ev (fun m => fapply G' O P m f' vs') w ∧ R D O P Rep Te U v w
   /-- The graphs answer the uninterpreted functions as the closures of their interpretations. -/
   unint : Unints P G ∧ Unints P G'
+  /-- Closures capture values that are related where the values of the environment are. -/
+  clo : ∀ ps b e e', ∃ r r' : Value → Value, G.clo (.ClosureV ps b e) = mapCaps r (.ClosureV ps b e) ∧
+    G'.clo (.ClosureV ps b e') = mapCaps r' (.ClosureV ps b e') ∧
+      ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w)
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -733,8 +737,11 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
     cases hv
-    exact ⟨_, ev_const fun m => by rw [fevalA]; rfl, r_clo hl hb ht (he.caps hc)
-      (he.capture (.Lambda ps b))⟩
+    obtain ⟨r, r', e1, e2, hr⟩ := hC.clo ps b (capture (.Env tys vs) (.Lambda ps b))
+      (capture (.Env tys' vs') (.Lambda ps b))
+    refine ⟨_, ev_const fun m => by rw [fevalA, e2], ?_⟩
+    rw [e1]
+    exact r_clo hl hb ht (he.capsMap hc hr) ((he.capture (.Lambda ps b)).map hr)
   | app hn _ hl _ ihf ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv

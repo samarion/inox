@@ -10,8 +10,8 @@ import all Inox.Semantics
 /-!
 # Held expressions
 
-An expression is held (`heldE Q B`) where its evaluation assumes no proposition, applies no closure
-and calls no uninterpreted function, and calls only the functions of `B`. Its closures,
+An expression is held (`heldE Q B`) where its evaluation assumes no proposition, makes and applies no closure
+and calls no uninterpreted function, and calls only the functions of `B`. Its
 quantifiers and propositions are values, which no evaluation reads. `heldSet` gives the
 functions of a program whose bodies are held, as far as it finds them. `Inox/Joined/Held.lean`
 proves that held expressions have the same values in the semantics and in the evaluator of the
@@ -23,7 +23,7 @@ namespace Inox.Joined
 open Inox.Semantics
 
 mutual
-/-- The evaluation of the expression goes through no assumption of a proposition, no
+/-- The evaluation of the expression goes through no assumption of a proposition, no closure, no
 application of a closure and no call of an uninterpreted function, and calls functions of `B`
 only. -/
 def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
@@ -31,7 +31,7 @@ def heldE (Q : Id → Bool) (B : List Id) : Expr → Bool
   | .Variable _ => true
   | .Let _ x1 x2 => heldE Q B x1 && heldE Q B x2
   | .Application _ _ => false
-  | .Lambda _ _ => true
+  | .Lambda _ _ => false
   | .Forall _ _ => true
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true

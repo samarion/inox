@@ -448,7 +448,7 @@ theorem assumption_of_encoded
       (I := fun f => R'.hasFns = true → CongruentAt (cmpSorts R'.program) O R'.program Rep f)
       hc (by simp [dc, encodedDecls, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
       (fun c f tps x y hc hx hy e => hEq2 c f tps x y hc (hT2 _ _ _ ((hRe _ _ _).2 hx))
-        (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) ?_ ?_ ?_ ?_
+        (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) ?_ (by simp [dc, encodedDecls, cmpDecls]) (fun _ h => h.2.2.1) ?_ ?_ ?_
     · rw [encodedDecls_A] at QA
       exact QA.anyPr _
     · rintro - v w hvw ⟨-, hQ, ⟨ps, b, e, rfl⟩, u, hu, hc⟩
@@ -487,6 +487,7 @@ theorem assumption_of_encoded
       hc (by simp [dc, encodedDecls, cmpDecls]) hO (hT R'.program) hL (fun f θ x h => (hRe f θ x).1 h)
       (fun c f tps x y hc hx hy e => hEq2 c f tps x y hc (hT2 _ _ _ ((hRe _ _ _).2 hx))
         (hT2 _ _ _ ((hRe _ _ _).2 hy)) e) (hDl _) (fun _ v _ _ hv => (hno v hv).elim)
+      (by simp [dc, encodedDecls, cmpDecls]) (fun _ h => h.2.2.1)
       (fun _ f θ Ts U i hs _ => by
         obtain ⟨⟨ts, u⟩, hs, -⟩ := Option.map_eq_some_iff.1 hs
         have := (InputRead.uintSig_spec hs).1

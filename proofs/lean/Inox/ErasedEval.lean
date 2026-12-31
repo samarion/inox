@@ -562,7 +562,7 @@ theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → e
       rw [fevalA, fevalA]
       obtain ⟨xs, hx, hd⟩ := tpFree_refl_expr (ta := ta) (tb := tb) (e := .Lambda ps b)
         (by simpa [tpFreeE] using hf) Diag.nil
-      exact Or.inr (closure_ev ⟨xs, by unfold pair_expr at hx; exact hx, hv.rel_nil hd⟩)
+      exact Or.inr (hG.clo _ _ (closure_ev ⟨xs, by unfold pair_expr at hx; exact hx, hv.rel_nil hd⟩))
     case Forall ps b =>
       simp only [erFree] at hf
       rw [fevalA, fevalA]
@@ -960,7 +960,7 @@ end
 /-- The empty graph respects equivalent values. -/
 theorem noGraph_respects : GraphRespects noGraph :=
   ⟨fun _ _ h => by simp at h, fun _ _ _ => .inl ⟨rfl, rfl⟩, fun _ _ h => by simp at h,
-    fun _ _ _ h => by simp at h⟩
+    fun _ _ _ h => by simp at h, fun _ _ h => h⟩
 
 /-- The calls of `f` give equivalent results at their type arguments and at their erasure, in both directions, or
 the first is out of fuel: what the encoding of a call at the elements of its erased type arguments asks. -/

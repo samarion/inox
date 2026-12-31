@@ -1165,7 +1165,7 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
         ((nfGraph cd O R L C g).or (ukGraph cd O R L C g))
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
-    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl⟩
+    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl, fun _ => rfl⟩
 
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Reads := ⟨fun _ => rfl⟩
