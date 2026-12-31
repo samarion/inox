@@ -125,26 +125,29 @@ def finShapes : List Shape → Option (List Ty)
 end
 
 mutual
-theorem finShape_finKey : ∀ {k : Shape} {t : Ty}, finShape k = some t → KeyCount.finKey t = true
+theorem finShape_bitKey : ∀ {k : Shape} {t : Ty}, finShape k = some t → KeyCount.bitKey t = true
   | .tuple ss, t, h => by
     simp only [finShape] at h
     cases hs : finShapes ss with
     | none => rw [hs] at h; cases h
     | some ts =>
-      rw [hs] at h; cases h; simp only [KeyCount.finKey]; exact finShapes_finKeys hs
+      rw [hs] at h; cases h; simp only [KeyCount.bitKey]; exact finShapes_bitKeys hs
   | .base k, t, h => by
     cases k <;> simp only [finShape, reduceCtorEq, Option.some.injEq] at h <;> subst h <;> rfl
   | .set _, _, h | .bag _, _, h | .map _ _, _, h | .adt _ _, _, h => by simp [finShape] at h
 
-theorem finShapes_finKeys : ∀ {ss : List Shape} {ts : List Ty}, finShapes ss = some ts →
-    KeyCount.finKeys ts = true
+theorem finShapes_bitKeys : ∀ {ss : List Shape} {ts : List Ty}, finShapes ss = some ts →
+    KeyCount.bitKeys ts = true
   | [], ts, h => by simp only [finShapes, Option.some.injEq] at h; subst h; rfl
   | s :: ss, ts, h => by
     simp only [finShapes] at h
     cases h1 : finShape s <;> cases h2 : finShapes ss <;> simp only [h1, h2, reduceCtorEq] at h
     simp only [Option.some.injEq] at h; subst h
-    simp only [KeyCount.finKeys, finShape_finKey h1, finShapes_finKeys h2, Bool.and_self]
+    simp only [KeyCount.bitKeys, finShape_bitKey h1, finShapes_bitKeys h2, Bool.and_self]
 end
+
+theorem finShape_finKey {k : Shape} {t : Ty} (h : finShape k = some t) : KeyCount.finKey t = true :=
+  KeyCount.finKey_of_bitKey (finShape_bitKey h)
 
 /-- The values of the base shapes of `finShape` are values of its type. -/
 theorem prim_of_finShape {k : Kind} {t : Ty} {x : Value} (h : finShape (.base k) = some t)
@@ -154,8 +157,8 @@ theorem prim_of_finShape {k : Kind} {t : Ty} {x : Value} (h : finShape (.base k)
 
 /-- The key types whose keys the comparison of maps counts exactly with every program, and whose
 values are all of their shape: the Booleans, the unit, the characters, the rounding modes and the
-bit-vectors. -/
-def finTy (t : Ty) : Bool := KeyCount.finKey (erase t)
+bit-vectors (`KeyCount.bitKey`: floating-point numbers, of `KeyCount.finKey`, are left out). -/
+def finTy (t : Ty) : Bool := KeyCount.bitKey (erase t)
 
 /-- The key types that the checks accept: counted as infinite by every program (`infKey`), or
 counted exactly (`finTy`). -/
