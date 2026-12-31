@@ -2,6 +2,7 @@
 module
 
 public import Inox.FEq
+public import Inox.InterpParams
 public import Inox.Quotient.ChosenX
 import all Inox.FEval
 import all Inox.Semantics
@@ -108,18 +109,47 @@ theorem resultApps_some {O : Oracle} {P : Program} {F : Value → Prop} {f : Val
       if h : ∃ v n, fapply noGraph O P n f vs = .Ok v then .Ok h.choose else .OutOfFuel := by
   simp only [resultApps, hF, ite_true]
 
-/-- The graph that reads the members that `ch` chooses, and answers the functions `A` and the
-function values of which `F` holds with their results. -/
+/-- The graph answers the uninterpreted functions as it does the closures of their interpretations. -/
+def Unints (P : Program) (G : Graph) : Prop :=
+  ∀ f θ, G.unint f θ = match lookup_interpretation (interps P) f θ with
+    | .Ok i => G.app (Inox.Joined.interpClo i)
+    | _ => none
+
+theorem Unints.of_unfolds (P : Program) {G : Graph} [h : G.Unfolds] : Unints P G := by
+  intro f θ; rw [h.unint]; split
+  · rw [h.app]
+  · rfl
+
+/-- The results that the uninterpreted functions of `P` have in `P`, where `F` holds of the closures of their
+interpretations. -/
+noncomputable def resultUnints (O : Oracle) (P : Program) (F : Value → Prop) (f : Id) (θ : List Ty) :
+    Option (List Value → Result Value) :=
+  match lookup_interpretation (interps P) f θ with
+  | .Ok i => resultApps O P F (Inox.Joined.interpClo i)
+  | _ => none
+
+theorem resultUnints_none (O : Oracle) (P : Program) :
+    resultUnints O P (fun _ => False) = fun _ _ => none := by
+  funext f θ; simp only [resultUnints, resultApps_none]; split <;> rfl
+
+/-- The graph that reads the members that `ch` chooses, and answers the functions `A`, the
+function values of which `F` holds, and the uninterpreted functions with such interpretations, with their
+results. -/
 noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value)
     (A : Id → Option (List Ty)) (F : Value → Prop := fun _ => False) : Graph where
   call f := (readGraph P ch f).or (resultGraph O P A f)
   app := resultApps O P F
+  unint := resultUnints O P F
   sel := (readGraph P ch).sel
 
-instance (P : Program) (ch : Value → Value) : (readGraph P ch).Unfolds := ⟨fun _ => rfl⟩
+theorem unints_classGraph (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty))
+    (F : Value → Prop) : Unints P (classGraph O P ch A F) := fun _ _ => rfl
+
+instance (P : Program) (ch : Value → Value) : (readGraph P ch).Unfolds := ⟨fun _ => rfl, fun _ _ => rfl⟩
 
 instance (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty)) :
-    (classGraph O P ch A).Unfolds := ⟨fun _ => by simp only [classGraph, resultApps_none]⟩
+    (classGraph O P ch A).Unfolds := ⟨fun _ => by simp only [classGraph, resultApps_none],
+    fun _ _ => by simp only [classGraph, resultUnints_none]⟩
 
 /-- The function value `f` is a part of a value that code can take out of it. -/
 inductive Holds : Value → Value → Prop where
@@ -259,7 +289,8 @@ theorem readGraph_of_noEq {P : Program} (h : ¬ HasQuotients P) (ch : Value → 
 /-- A graph that answers no function with its results only reads the chosen members. -/
 theorem classGraph_none (O : Oracle) (P : Program) (ch : Value → Value) :
     classGraph O P ch (fun _ => none) = readGraph P ch := by
-  simp only [classGraph, readGraph, resultGraph, Option.map_none, Option.or_none, resultApps_none]
+  simp only [classGraph, readGraph, resultGraph, Option.map_none, Option.or_none, resultApps_none,
+    resultUnints_none]
 
 /-- The graph of a program without quotients answers nothing but the results of `A`. -/
 theorem classGraph_of_noEq {O : Oracle} {P : Program} (h : ¬ HasQuotients P)

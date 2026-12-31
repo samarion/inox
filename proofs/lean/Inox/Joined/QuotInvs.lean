@@ -162,7 +162,7 @@ theorem inv_of_lowInst (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         have hcall := call_heldOn hh H.held h3 hcall
         have := H.applies
         have := H.selects
-        obtain ⟨v1, M, hv1, h7⟩ := call_lowered1 hO hTW hL.first hL.lam hL.constOk hL.merges hAp hL.funs hL.ctors hL.none hsrc hL.inl
+        obtain ⟨v1, M, hv1, h7⟩ := call_lowered1 hO hTW hL.first hL.lam hL.unint hL.constOk hL.merges hAp hL.funs hL.ctors hL.none hsrc hL.inl
           hf (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl) (boundTys_of_closedTys _ h4)
           (.data hk hvs hd) huw hcall
         refine ⟨M, fun m hm => ?_⟩

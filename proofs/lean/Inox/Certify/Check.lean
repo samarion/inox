@@ -793,8 +793,9 @@ those of the bags, in `Re` and in the input with the variables of the quantifier
 each equality belongs to one constructor (`Inox.BagInput.eqCtorsB`). -/
 def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
   let _ : ByResults := ⟨false, [], []⟩
-  encodedQuotsB L Re && builtsEncB L Re &&
-    (!negCheck Re || encodedQuotsB L Re.negated && builtsEncB L Re.negated) &&
+  encodedQuotsB L Re && builtsEncB L Re && Inox.BagInput.uintsCongruentB Re &&
+    (!negCheck Re || encodedQuotsB L Re.negated && builtsEncB L Re.negated &&
+      Inox.BagInput.uintsCongruentB Re.negated) &&
     Inox.BagInput.eqCtorsB Re.program
 
 /-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients

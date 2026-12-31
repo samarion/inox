@@ -966,7 +966,7 @@ theorem extDir_resultTy {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted
     (hR : ByResults.on → ResTold O P) {neg : Bool} {T : Ty} (h : extDir P neg T = true) : ResultTy P T := by
   cases neg
   · exact (extTo_of hO hTW hR h).resultTy
-  · exact (extIn_of hO hTW hR h).resultTy
+  · exact (extIn_of hO hTW hR h).mono fun _ _ => trivial
 
 /-- Function values related by `RelK` at a type of `extDir` have equal codes where they are extensionally equal,
 or different ones where they aren't, if `neg`. -/
@@ -1540,7 +1540,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
       cases hb : bind_all ps vs with
       | Ok bs =>
         rw [fapply_interp hpos hb] at hv
-        unfold unintEvalAt
+        rw [unintEvalAt_unfolds]
         simp only [hpos, ite_false, InputRead.program, hl, hb]
         exact hv
       | Stuck => rw [fapply_interp_stuck hpos hb] at hv; cases hv

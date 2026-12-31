@@ -400,8 +400,6 @@ abbrev ExtIn (O : Oracle) (P : Program) : Ty → Prop := ResT (ArgsIn O P) P
 
 theorem ExtTo.resultTy {T : Ty} (h : ExtTo O P T) : ResultTy P T := h.mono fun _ _ => trivial
 
-theorem ExtIn.resultTy {T : Ty} (h : ExtIn O P T) : ResultTy P T := ResT.mono (fun _ _ => trivial) h
-
 theorem ExtTo.extIn {T : Ty} (h : ExtTo O P T) : ExtIn O P T := h.mono fun _ h xs => (h xs).1
 
 /-! ## Relations at tuples and datatypes -/

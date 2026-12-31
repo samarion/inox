@@ -496,7 +496,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
       (by simpa using a1) (by simpa using a4) (.inl h6.2.2.1) h6.2.2.2⟩
   · have := H.applies
     have := H.selects
-    exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
+    exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.unint H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
       H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (h4 hqf) (hkr hqf hp)
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy hc
@@ -506,7 +506,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     obtain ⟨⟨hpf, hbh⟩, hna⟩ := hok
     have := H.applies
     have := H.selects
-    refine eqvP_lowered_of hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps
+    refine eqvP_lowered_of hO hTW H.lowers.first H.lowers.lam H.lowers.unint H.lowers.constOk H.lowers.merges H.apps
       H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl
       (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (H.predLow _ _ _ _ (h4 hqf) hna hpf) ?_
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)

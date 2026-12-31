@@ -3,6 +3,7 @@ module
 
 public import Inox.FLocal
 public import Inox.InputPolarity
+public import Inox.InterpParams
 public import Inox.Joined.Never
 public import Inox.Joined.TypedOfTy
 public import Inox.Joined.LeafTcv
@@ -2343,12 +2344,6 @@ theorem refHolds_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
   | .FunctionType _ _, _ | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _
   | .SigmaType _ _, _ => by simp [RefHolds]
 
-/-- The parameters `ps`, of the types `Ts` position by position, where there are types. -/
-def interpParams : List Id → List Ty → List Param
-  | [], _ => []
-  | x :: ps, [] => .Param x .UnitType :: interpParams ps []
-  | x :: ps, T :: Ts => .Param x T :: interpParams ps Ts
-
 /-- The closure that the interpretation of an uninterpreted function of the type `T`, of the
 parameters `ps` and the body `b`, is: its calls evaluate `b` where `ps` are the arguments. Its parameters
 are annotated without refinements, which the typing of closures doesn't read. -/
@@ -2358,12 +2353,6 @@ def interpClosure (T : Ty) (ps : List Id) (b : Expr) : Value :=
     | .PiType qs _ => param_types qs
     | _ => []
   .ClosureV (interpParams ps (erase_all Ts)) b (.Env [] [])
-
-theorem param_ids_interpParams : ∀ (ps : List Id) (Ts : List Ty),
-    param_ids (interpParams ps Ts) = ps
-  | [], _ => by simp [interpParams, param_ids]
-  | x :: ps, [] => by simp [interpParams, param_ids, param_ids_interpParams ps []]
-  | x :: ps, _ :: Ts => by simp [interpParams, param_ids, param_ids_interpParams ps Ts]
 
 theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
     {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr},

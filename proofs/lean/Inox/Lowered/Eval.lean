@@ -22,10 +22,13 @@ variable {Gs : Graph}
 
 /-- The value of a call of the uninterpreted function `f` without type arguments with the
 arguments `vs`, as the semantics evaluates it: its interpretation in `Ps`, where its parameters
-are the arguments. -/
+are the arguments, unless the graph `Gs` answers it. -/
 noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
     Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
+  match Gs.unint f [] with
+  | some g => g vs
+  | none =>
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
     | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
@@ -34,6 +37,19 @@ noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
     | .OutOfFuel => .OutOfFuel
+
+/-- `unintEval` where the graph answers no uninterpreted functions. -/
+theorem unintEval_unfolds [h : Gs.Unfolds] (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+    unintEval Gs O Ps fuel f vs = if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel := by
+  simp only [unintEval, h.unint]
 
 theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {es : List Expr} {vs : List Value}
@@ -44,6 +60,9 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
   by_cases hf : fuel ≤ 0
   · simp [hf]
   · simp only [hf, dite_false, ite_false]
+    cases Gs.unint f [] with
+    | some g => rfl
+    | none =>
     cases Ps with
     | Program _ _ _ is _ _ =>
     simp only
@@ -54,10 +73,13 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
 
 /-- The value of a call of the uninterpreted function `f` with the arguments `vs`, where its type
 arguments resolve to `θ`, as the semantics evaluates it: its interpretation at `θ` in `Ps`, where
-its parameters are the arguments. -/
+its parameters are the arguments, unless the graph `Gs` answers it. -/
 noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
     (vs : List Value) : Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
+  match Gs.unint f θ with
+  | some g => g vs
+  | none =>
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
     | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
@@ -66,6 +88,19 @@ noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : I
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
     | .OutOfFuel => .OutOfFuel
+
+/-- `unintEvalAt` where the graph answers no uninterpreted functions. -/
+theorem unintEvalAt_unfolds [h : Gs.Unfolds] (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty) (vs : List Value) :
+    unintEvalAt Gs O Ps fuel f θ vs = if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel := by
+  simp only [unintEvalAt, h.unint]
 
 theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
     unintEvalAt Gs O Ps fuel f [] vs = unintEval Gs O Ps fuel f vs := rfl
@@ -80,6 +115,9 @@ theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
   by_cases hf : fuel ≤ 0
   · simp [hf]
   · simp only [hf, dite_false, ite_false]
+    cases Gs.unint f θ with
+    | some g => rfl
+    | none =>
     cases Ps with
     | Program _ _ _ is _ _ =>
     simp only

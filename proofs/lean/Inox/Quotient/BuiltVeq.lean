@@ -344,6 +344,9 @@ theorem builtVeq_of_check_congruent {O : Oracle} {P0 : Program} {F I : Value →
     (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
     (hD : (dc.congruent O P Rep F).Laws P O Rep)
     (hF : Coded O P Rep → ∀ {v w}, equiv_value v w = true → F v → F w)
+    (hU : HasQuotients P → ∀ f θ Ts U i, dc.uint f θ = some (Ts, U) →
+      lookup_interpretation (interps P) f θ = .Ok i →
+        dc.opq = false ∧ CongruentIn O P Rep F Ts U (Inox.Joined.interpClo i))
     (hI : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
       I v → (cmpA dc.E false ts = true ∧ cmpT dc.E false u = true ∧
           ∃ w, Classes.Same v w ∧ (w = v ∨ Coded O P Rep) ∧ F w ∧
@@ -362,7 +365,7 @@ theorem builtVeq_of_check_congruent {O : Oracle} {P0 : Program} {F I : Value →
           (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B.body (.sh S)) :
     BuiltWith (fun v w => Veq O P v w true) O P Rep ch dc.A Bs F I := by
   refine builtVeq_of_check_at (dc := dc.congruent O P Rep F) (by rw [Decls.check_fn]; exact hc) hO hT hL hS
-    hD (.congruent hF) (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hQ hch hb
+    hD (.congruent hF hU) (fun h => absurd h (by simp [hq])) (fun hQ T v ts u hT' ha hv => ?_) hQ hch hb
   rcases hI hQ T v ts u hT' ha hv with ⟨h1, h2, w, h3, h4, h5, h6⟩ | h
   · exact ⟨w, h3, h4, .opq (.inr ⟨h5, _, _, stA_map h1, stT_cmp h2, h6⟩)⟩
   · exact h
