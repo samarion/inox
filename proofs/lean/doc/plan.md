@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 13:47 (Zurich).
+Last update: December 31, 2026, 15:43 (Zurich).
 
 ## The goal
 
@@ -32,7 +32,7 @@ The proof has one statement and one pipeline.
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #831) |
-| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first ten compile (`proof-gaps-built`) |
+| Next | What `main` still lacks, see below | On `proof-gaps`, in batches; the first eleven compile (`proof-gaps-built`) |
 
 ## Status
 
@@ -71,11 +71,13 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `f869c5e9f` (seventh batch) | Passes, 9,729 modules, no `sorry` | 493 of 509, the same ones | 40 of 42, the same ones |
 | `94e8b8af1` (eighth batch) | Passes, 1,310 modules of Inox compiled one by one, without `Closed` | 494 of 509: `extensional-total-functions-in-a-stream` 1 is new, none lost; the twelve of `extensional-lambdas-on-functions-and-abstract-values` took 66 seconds in this measurement, over the limit | 40 of 42, the same ones |
 | `a1405f95d` (ninth batch) | Passes, 9,783 modules, no `sorry`, without `Closed` | 494 of 509: the twelve above take 57 seconds again; none lost against the seventh batch | 40 of 42, the same ones |
-| `029828c7a` (tenth batch, `proof-gaps-built`) | Passes, 9,808 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above were accepted in a second run, in 54 seconds, after they passed the limit in the first | 40 of 42 |
+| `029828c7a` (tenth batch) | Passes, 9,808 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above were accepted in a second run, in 54 seconds, after they passed the limit in the first | 40 of 42 |
+| `0c65bd93a` (eleventh batch, `proof-gaps-built`) | Passes, 9,848 modules, no `sorry`, without `Closed` | 494 of 509, the same ones, with the repair `9650a13de` of one definition of `Terms`; without it, `quantifiers-over-bodies-with-lambdas` 5 and `Predicate-0` are lost | 40 of 42, the same ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
-accepts: `refined-boolean-results` 5, `split-preserves-content` and both of `MergeSort2`. A blocker joined the step of its target although it depends on it
-through a symbol that an instance defines. The repair is on `eleventh-batch`; the four pass with it.
+accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
+same check on the set of 509 accepts 505; the other files are `intensional-nullary-lambda`, `domain-set-with-refined-elements` (a step that
+the checker only trusts) and `Instantiation`, as before.
 
 The regression certificates have 60 seconds for each file.
 
@@ -89,18 +91,15 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Complete the eleventh batch on `eleventh-batch`, build it once and measure both sets. It holds the repair of the order of the symbols, function values of
-   datatypes and of several type parameters, assumptions in the bodies of quantifiers that fail, refined results of uninterpreted functions next to
-   quotients, and the guard of uninterpreted functions without parameters. Lambdas that capture sets of bags (`captured-lambdas`) and the finite-key maps
-   (`finite-key-normal-forms-bridge`) are still to be put on it.
+1. Build the twelfth batch (`twelfth-batch`) and measure both sets. It holds the maps with finitely many keys (`finite-key-normal-forms-bridge`), definitions of
+   values in blocks of the rules (`intendedCheckExt`), asserted quantifiers over quotients, calls whose type arguments the encoding erases, function variables whose
+   results may lie outside of their refinements next to quotients, lambdas that capture fields and results of calls, and lets in the constraints that hold.
 2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
-4. Put the quantifiers over disjunctions and the normal forms of finite-key maps on what #832 merged, with one definition for each.
-   Use in the checker what #832 proved on its own so far: definitions of values in blocks of the rules (`intendedCheckExt`), keys of any
-   type next to quotients (`RepKindsA`), erased evaluation of closures (`feval_erasedAt`), and inhabited datatypes and functions in
-   the steps of quantifiers (`inhabTyP`, `prenexAndP`).
+4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
+   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Settle whether a theorem may assume of the captures of quotients that they are of their declared types.
 7. Take up the certificates that are still refused, and the clean-up.
@@ -137,7 +136,7 @@ A premise that `RuleChecker` checks while Inox runs is tested on every input of 
 
 ### Regression certificates that are still refused
 
-The set is of an Inox with #814: 509 certificates, of which the sixth batch proves 493. The others:
+The set is of an Inox with #814: 509 certificates, of which the eleventh batch proves 494. The others:
 
 | Certificates | Why | Where |
 |---|---|---|
@@ -169,6 +168,10 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 15:43.** The eleventh batch passes the full build; no certificate of the two sets is lost, with a repair of the condition under which the body of a
+  quantifier fails. It covers function values of datatypes, streams and several type parameters, lambdas that capture sets of bags, tuples and values of
+  quotients, assumptions in the bodies of quantifiers that fail, refined results of uninterpreted functions next to quotients, uninterpreted functions without
+  parameters that may have no value, and steps on quantified variables of datatypes. The twelfth batch is being built.
 - **December 31, 13:47.** The tenth batch passes the full build, and no regression or quotient certificate of the two sets is lost. It covers quantifiers over
   disjunctions of propositions, quantifiers and refined results next to quotients, laws of bags derived from the bodies of functions, bag inputs whose lets
   are encoded, and uninterpreted functions over sets of bags. For the converse, the loops through blockers are cut.
