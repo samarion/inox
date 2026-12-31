@@ -445,7 +445,7 @@ structure EndOk (Ws : Oracle → Prop) (O : Oracle) (qs qt : Question → Bool) 
       callInterp (O.withAnswers qt) P true m f tps0 tenv ys = .Ok w →
       callInterp (O.withAnswers qs) P true n f tps0 tenv xs ≠ .Stuck
   fails : ∀ {Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding},
-    Q.prop = true → assumedAt GT σ Γ p = true → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 →
+    Q.asm Γ p = true → assumedAt GT σ Γ p = true → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 →
     TyAgree σ tys → leafTys l σ tys → Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
     I tys Γ vs1 vs2 → (O.withAnswers qs).assumption_fails P (capture (.Env tys vs1) p) p = true →
     (O.withAnswers qt).assumption_holds P (capture (.Env tys vs2) p) p = false

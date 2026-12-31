@@ -57,10 +57,10 @@ def callsOnly (S : Safe) (is : List Interpretation) (r : Id → Nat) (ok : Nat �
     | _ => false) (fun _ => false) e
 
 /-- `T` has no refinement, nor dependent types: a typing at it asks for no predicate of its own. -/
-def plainTy (T : Ty) : Bool := tyBeq T (erase T)
+def unrefinedTy (T : Ty) : Bool := tyBeq T (erase T)
 
 /-- `T` is a type that assumed propositions may quantify over. -/
-def quantTy (T : Ty) : Bool := plainTy T && closedFo cs ss T
+def quantTy (T : Ty) : Bool := unrefinedTy T && closedFo cs ss T
 
 /-- The body `e` of a function or of an interpretation of the rank `k` calls none of a higher rank, and
 those of its rank neither in its lambdas nor in its propositions, which quantify over values without functions. -/
@@ -98,7 +98,7 @@ end
 
 /-- The fields of the constructor have no refinements, and no more levels of functions than the values of its sort. -/
 def plainFields (C : Id → Nat) : Constructor → Bool
-  | .Constructor _ s fields => (param_types fields).all fun T => plainTy T && decide (lvlTy C T ≤ C s)
+  | .Constructor _ s fields => (param_types fields).all fun T => unrefinedTy T && decide (lvlTy C T ≤ C s)
 end
 
 /-- The functions and the interpretations of the program are of the ranks `r`, and its sorts of the levels `sr` (`lvlTy`),

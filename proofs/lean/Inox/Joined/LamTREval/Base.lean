@@ -851,8 +851,8 @@ fuel `n` asks of what evaluation doesn't do by itself: applications and calls ke
 and the closures of a lambda in related environments are related. What the leaf relation asks of
 arguments holds of the values of expressions in environments of such values. The environments
 of evaluation are those of the invariant `I`, which `Let` keeps. The two evaluations may use other
-answers to questions than the relation (`near`): what the first assumes holds for the second, of the
-same values (`mono`), and of related ones where `GT` has the assumption (`asm`). -/
+answers to questions than the relation (`near`): what the first assumes, of the assumptions of `Q`, holds
+for the second, of related values (`asm`). -/
 structure StepOk (Ws : Oracle → Prop) (Os O Ot : Oracle) (P : Program) (l : Leaf) (n : Int)
     (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts)
     (I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop) : Prop where
@@ -895,10 +895,8 @@ structure StepOk (Ws : Oracle → Prop) (Os O Ot : Oracle) (P : Program) (l : Le
     TyAgree σ tys → leafTys l σ tys → eval W P true m (.Env tys vs) e = .Ok v →
     leafAsks l (erase T) v
   near : (∃ qs, Os = O.withAnswers qs) ∧ ∃ qt, Ot = O.withAnswers qt
-  mono : ∀ {env : Env} {p : Expr}, Os.assumption_holds P env p = true →
-    Ot.assumption_holds P env p = true
   asm : ∀ {Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding},
-    Q.prop = true → assumedAt GT σ Γ p = true → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 →
+    Q.asm Γ p = true → (eqVars (pCs P) (pSs P) Γ p = true ∨ assumedAt GT σ Γ p = true) → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 →
     TyAgree σ tys → leafTys l σ tys → Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
     I tys Γ vs1 vs2 → Os.assumption_holds P (capture (.Env tys vs1) p) p = true →
     Ot.assumption_holds P (capture (.Env tys vs2) p) p = true
