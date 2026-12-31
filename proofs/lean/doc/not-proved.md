@@ -302,32 +302,31 @@ arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
 
-- **Uninterpreted functions with type parameters, at instances past the coverage.** `GenPastEnc`
-  is proved only for the input without such functions (`not_pastInst`), so these stay refused. Its
-  case at a declared type of functions without refinements is `covPair_arrowInst`
-  (`Inox/BagInput/PastEnc.lean`), where the encoder has no exact types of functions
-  (`exactFns C = []`) and the bodies assume no propositions or the functions are total: it takes
-  `EncAlike` and `SameTy` at the parameters and the result of the instance. The elements past
-  `top C` that `polyUnint` gives entries at are every type without bags (`elemsAt`, `elemCode`),
-  so no check of the declaration bounds these parts: the lemma on first-order values
-  (`Inox/BagInput/PastValues.lean`) gives them at first-order types only, and instances at
-  elements that are functions, or of refined or higher-order declared types, need `polyUnint`
-  restricted to instances that a check covers. `genPastEnc_fo` proves `GenPastEnc` from the checks
-  `pastArrowCheck (foEncIn C Re)` and `quantPaired`, with the named hypothesis `GenPastFo` that the
-  elements of each instance past `top C` are first order (`foEncIn C Re []`), which is the
-  restriction of `polyUnint` still to make. The full proof of `GenPastEnc` would carry the
-  derivation of `refTyCheck` at the declaration to each instance:
-  `RefTy.subst` and `refTy_pair_inst` (`Inox/RefPair.lean`) do this for the shape of the type, and
-  what remains are its parts at the elements past `top C`: the predicates of refinements
-  (`Encodes.subst` and the truth of predicates at the bindings of the type parameters), the
-  positive types, the arguments (`ArgTy`, `ParamKind` and the elements that quantifiers range
-  over, which `quantOf` gives only below `top C`), the bags of refined elements and the sorts at
-  type arguments (`refInsts`, whose tables are below `top C`). Only the pair half of the encoding
-  can hold there (`CovPair`): that values of the instance have encodings (`FnsForward`) comes from
-  the tables of types of functions of the coverage. Even the pair half fails where `exactFns C` isn't
-  empty: `varOracle` then admits no closure at an instance whose results hold one of the types of
-  functions of `C.fnKinds` without the instance being one of them (`ExactAt`,
-  `varOracle_admits_out`), so a check has to keep such instances out.
+- **Uninterpreted functions with type parameters, next to bags.** The input with such functions is still
+  refused (`unintDeclCheck` in `checkVars`, and `not_pastInst` for `GenPastDecl`, `GenPastEnc` and `GenPastRes`).
+  What is proved towards accepting it (`Inox/BagInput/PassedAlike.lean`, `UnintTypes.lean`, `UnintInterps.lean`):
+  - At elements that bodies only pass around (`passedElem`: below `top C`, no quantifier ranges over them), such as
+    the declaration at the elements of its own type parameters, the values of a type parameter have encodings both
+    ways and are the same (`tparam_alike`), and so are those of first-order types where type parameters stand for
+    themselves (`foTyIn_alike`, `foInstTP_of`): one theorem for any body. `genBelowCheck` takes these instances
+    from the coverage alone (`passedInstAt`, `passedFoCheck`), and `genPastEnc_checked` gives `GenPastEnc` from
+    `GenPastFo` at `passedFo` and `pastArrowCheck`.
+  - `InstsFit` holds at every instance of the input at declared type arguments (`genSigs`, `encInterp_gen`,
+    `genSigs_of_decl`); the theorems up to `CheckVars` take `UnintDeclGen` and `unintDeclCheckP`.
+  What is open:
+  - **Instances past `top C`.** The checks may not read the interpretations of the input (`checkVars_interps`),
+    and these may call a generic uninterpreted function at any declared type (`pureEnc_of_fit`), so `polyUnint`
+    can't be restricted and `GenPast*` past `top C` has to hold at every element type without the datatype of
+    the encoder: first-order types and type parameters are done, but sets, maps, sorts with type arguments and
+    types of functions (`fnElem`, of kind `.other ""`) need `EncAlike` and `SameTy` at their kinds, which is the
+    lemma on values of every `okTy` type, not parametricity. Where `exactFns C` isn't empty, `varOracle` admits no
+    closure at an instance whose results hold one of the types of functions of `C.fnKinds` without the instance
+    being one of them (`ExactAt`, `varOracle_admits_out`).
+  - **Calls of lambdas at type parameters.** `relInstsOk` over `inSigs` needs the instances that the lambdas of the
+    input call; a call of a generic uninterpreted function at a type parameter has no interpretation of the input
+    at that instance, so `Interped` can't list it.
+  - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
+    `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
 
 ## Maps with finite key sorts
 
