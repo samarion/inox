@@ -26,7 +26,8 @@ A function whose recursive calls are each at a field of a datatype value that on
 holds, at any depth, has a value at all arguments: datatype values are finite. `structAt` checks this of
 the body of a function: that the conditions under which it may have no value (`defCondsOf`) are
 contradictory, given that the recursive calls at parts of the argument, and all calls of the functions
-that are known to be total, have values. Such a value is that of the body of the function, and what the
+that are known to be total, have values, and that each datatype value is of one of its constructors
+(`exhaustClauses`). Such a value is that of the body of the function, and what the
 type of the result says of it holds (`callFacts`), so that a refinement of the result may be proved by
 the same induction, as may one that reads the elements of a set that the body builds
 (`memClauses`). `structFns` finds the functions of the query that it accepts,
@@ -135,7 +136,7 @@ def structAt (D : List Data) (S : List Sig) (es : List FnDef) (Rs T : List Id) (
   let J := recIter D S T s k C 3
   let G := defCondsOf D S J Rs e xs
   !e.answered && paramsB (ptys D s.params) xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
-    let F := J.flatMap (callFacts D S es true)
+    let F := J.flatMap (callFacts D S es true) ++ exhaustClauses D G
     G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).uniqT)))
 
 /-- The functions among those of `es` that `structAt` accepts, after `T`, `n` times
@@ -477,6 +478,11 @@ theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData
     exact h
 
 omit [FunTyping] in
+theorem holds_append {M : SmtModel} {A B : List SmtTerm} (hA : ∀ t ∈ A, __smtx_model_eval M t = .Boolean true)
+    (hB : ∀ t ∈ B, __smtx_model_eval M t = .Boolean true) : ∀ t ∈ A ++ B, __smtx_model_eval M t = .Boolean true :=
+  fun t ht => (List.mem_append.mp ht).elim (hA t) (hB t)
+
+omit [FunTyping] in
 /-- The clauses of `memClauses` hold where the facts that they read do. -/
 theorem memClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {F : List SmtTerm}
     (hF : ∀ t ∈ F, __smtx_model_eval M t = .Boolean true) (ts : List SmtTerm) :
@@ -601,9 +607,10 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
     · refine absurd h ?_
       rcases Bool.or_eq_true _ _ ▸ hnev with hnev | hnev
       · exact neverB_ok hty hw' (fun _ h => absurd h List.not_mem_nil) (List.all_eq_true.mp hnev g hg)
-      · have hF := callFacts_hold hO hty hF hS hP hw' (fun n => hc' n (hC n)) hE hJ' true
-        exact neverB_ok hty hw' (fun c hc => (List.mem_append.mp hc).elim (hF c)
-          (memClauses_hold hty hw' hF _ c)) (List.all_eq_true.mp hnev g hg)
+      · have hF := fun us => holds_append (callFacts_hold hO hty hF hS hP hw' (fun n => hc' n (hC n)) hE hJ' true)
+          (eval_exhaustClauses hty hw' hS.data us)
+        exact neverB_ok hty hw' (fun c hc => (List.mem_append.mp hc).elim (hF _ c)
+          (memClauses_hold hty hw' (hF _) _ c)) (List.all_eq_true.mp hnev g hg)
     have hh := congrArg smtHead hc
     have ha := congrArg smtArgs hc
     rw [Inox.Bridge.smtHead_uconst_spine, Inox.Bridge.smtHead_uconst_spine] at hh

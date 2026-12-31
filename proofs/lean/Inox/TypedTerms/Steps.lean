@@ -599,6 +599,11 @@ theorem tabTyB_spec {k : LK} {A : Ty} (h : tabTyB k A = true) : k.tabKeys = tagK
   · exact ⟨rfl, rfl⟩
   · obtain ⟨rfl, rfl⟩ := h; exact ⟨rfl, rfl⟩
 
+/-- The types of `tabTyB` are of sorts whose values the bridge lists. -/
+theorem finKey_of_tabTyB {D : List Data} {k : LK} {A : Ty} (h : tabTyB k A = true) :
+    finKey (trT D A) = true := by
+  cases k <;> cases A <;> simp [tabTyB] at h <;> rfl
+
 /-- The terms that hold values of the parts of the type of `r`, each with the conditions under
 which it may not. -/
 def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
@@ -1300,11 +1305,11 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
           | some L =>
             have hB : tabAtB A0 kk = true := by
               simp only [tabAt] at hL; split at hL <;> simp_all
-            obtain ⟨hLk, hfT⟩ := tabTyB_spec (htab.resolve_left (by simp [hB]))
+            have h0 := htab.resolve_left (by simp [hB])
+            obtain ⟨hLk, hfT⟩ := tabTyB_spec h0
             have hLL : L = tagKeys A' := by
               simp only [tabAt, hB, ite_true, Option.some.injEq] at hL; rw [← hL, hLk]
-            have hfk : finKey (trT D A') = true := by
-              cases A' <;> simp_all [finTag, trT, finKey]
+            have hfk : finKey (trT D A') = true := finKey_of_tabTyB h0
             obtain ⟨a', ha', -, hw', hwB⟩ :=
               eval_select_tab (t := t) hD he hA hfT (keyTyped_eval hty hwf hkt hfk)
             obtain ⟨u, hu, hp⟩ := map_typed_tab hO hTW hL hT hV a' (hLL ▸ ha')

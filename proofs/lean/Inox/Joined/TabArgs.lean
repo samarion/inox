@@ -259,11 +259,17 @@ theorem valK_tab {S : List Id} {I : Insts} {τ : List (Id × Id)} {ds : Insts} {
     cases sg
     · exact ⟨_, fun CT => by simp only [valK]; exact ⟨⟨_, rfl, hok⟩, rfl⟩⟩
     · exact ⟨.BVV false w (Int.ofNat i), fun CT => by simp only [valK]; exact ⟨_, rfl, rfl, hok⟩⟩
+  | .CharType, _, _ => by
+    refine ⟨by simp [Inox.Lowered.tabAt, tabAtB, erase, finTag, valK, LK.isTab], fun κ hκ => ?_⟩
+    simp only [erase, tagKeys, List.mem_map, List.mem_range] at hκ
+    obtain ⟨i, hi, rfl⟩ := hκ
+    have hok : BvOk 16 (Int.ofNat i) := ⟨by decide, by simp, by simp only [Int.ofNat_eq_natCast]; norm_num; omega⟩
+    exact ⟨.BVV false 16 (Int.ofNat i), fun CT => by simp only [valK]; exact ⟨_, rfl, rfl, hok⟩⟩
   | .RefinementType _ T _, hf, hA => by
     simp only [erase_refinement] at hf ⊢
     simp only [argL] at hA
     simpa only [valK] using valK_tab (K := K) (C := C) hf hA
-  | .IntegerType, hf, _ | .UnitType, hf, _ | .CharType, hf, _ | .RealType, hf, _ | .StringType, hf, _
+  | .IntegerType, hf, _ | .UnitType, hf, _ | .RealType, hf, _ | .StringType, hf, _
   | .FPType _ _, hf, _ | .RoundingModeType, hf, _ | .TypeParameter _, hf, _ | .TupleType _, hf, _
   | .SetType _, hf, _ | .MapType _ _, hf, _ | .ADTType _ _, hf, _ | .BagType _, hf, _
   | .FunctionType _ _, hf, _ | .PropType, hf, _ | .PiType _ _, hf, _ | .SigmaType _ _, hf, _ => by
@@ -276,10 +282,11 @@ theorem tabKeys_valK {τ : List (Id × Id)} {ds : Insts} : ∀ {A : Ty}, finTag 
     (valK τ ds A).tabKeys = tagKeys (lowKeyTy (erase A))
   | .BooleanType, _ => rfl
   | .BVType sg w, _ => by cases sg <;> rfl
+  | .CharType, _ => rfl
   | .RefinementType _ T _, hf => by
     simp only [erase_refinement] at hf ⊢
     simpa only [valK] using tabKeys_valK hf
-  | .IntegerType, hf | .UnitType, hf | .CharType, hf | .RealType, hf | .StringType, hf
+  | .IntegerType, hf | .UnitType, hf | .RealType, hf | .StringType, hf
   | .FPType _ _, hf | .RoundingModeType, hf | .TypeParameter _, hf | .TupleType _, hf
   | .SetType _, hf | .MapType _ _, hf | .ADTType _ _, hf | .BagType _, hf
   | .FunctionType _ _, hf | .PropType, hf | .PiType _ _, hf | .SigmaType _ _, hf => by
@@ -294,11 +301,12 @@ theorem tabAtB_valK {S : List Id} {I : Insts} {τ : List (Id × Id)} {ds : Insts
   | .BVType sg w, _, hA => by
     simp only [argL, decide_eq_true_eq] at hA
     cases sg <;> simp [tabAtB, erase, finTag, valK, LK.isTab, hA]
+  | .CharType, _, _ => by simp [tabAtB, erase, finTag, valK, LK.isTab]
   | .RefinementType _ T _, hf, hA => by
     simp only [erase_refinement] at hf ⊢
     simp only [argL] at hA
     simpa only [valK] using tabAtB_valK hf hA
-  | .IntegerType, hf, _ | .UnitType, hf, _ | .CharType, hf, _ | .RealType, hf, _ | .StringType, hf, _
+  | .IntegerType, hf, _ | .UnitType, hf, _ | .RealType, hf, _ | .StringType, hf, _
   | .FPType _ _, hf, _ | .RoundingModeType, hf, _ | .TypeParameter _, hf, _ | .TupleType _, hf, _
   | .SetType _, hf, _ | .MapType _ _, hf, _ | .ADTType _ _, hf, _ | .BagType _, hf, _
   | .FunctionType _ _, hf, _ | .PropType, hf, _ | .PiType _ _, hf, _ | .SigmaType _ _, hf, _ => by
@@ -380,7 +388,8 @@ theorem vk_tab_inj {k : LK} (hk : k.isTab = true) {a b a' : Value} {CT CT' : DCo
   cases k <;> simp only [LK.isTab, Bool.false_eq_true] at hk <;> simp only [VK] at h1 h2
   · exact h1.2.symm.trans h2.2
   · exact h1.2.symm.trans h2.2
-  · obtain ⟨x, rfl, rfl, -⟩ := h1
+  all_goals
+    obtain ⟨x, rfl, rfl, -⟩ := h1
     obtain ⟨y, rfl, h, -⟩ := h2
     cases h
     rfl

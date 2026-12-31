@@ -992,8 +992,8 @@ theorem tabK_spec {A B : Ty} {e : LK} (h : tabK τ ds A B = some e) :
   split at h <;> cases h
   next hk hw hc => exact ⟨_, _, hk, hw, hc, rfl⟩
 
-/-- A kind of keys of `ekOf` that has tables is that of the Booleans or of bit-vectors, lowered to
-themselves, whose tables are over all the values of the lowered type. -/
+/-- A kind of keys of `ekOf` that has tables is that of the Booleans, of bit-vectors or of characters,
+whose tables are over all the values of the lowered type. -/
 theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab = true →
     finTag (lowTy τs M A) = true ∧ k.tabKeys = tagKeys (lowTy τs M A)
   | .BooleanType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
@@ -1003,7 +1003,8 @@ theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab 
     cases s <;> simp_all [LK.isTab, LK.tabKeys, lowTy, finTag]
   | .RefinementType _ T _, _, h, ht => by
     simpa only [lowTy] using ekOf_tabKeys (A := T) h ht
-  | .IntegerType, _, h, ht | .RealType, _, h, ht | .StringType, _, h, ht | .CharType, _, h, ht
+  | .CharType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
+  | .IntegerType, _, h, ht | .RealType, _, h, ht | .StringType, _, h, ht
   | .UnitType, _, h, ht | .RoundingModeType, _, h, ht => by cases h; simp [LK.isTab] at ht
   | .FPType _ _, _, h, ht => by
     simp only [ekOf] at h

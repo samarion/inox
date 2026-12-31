@@ -35,8 +35,8 @@ from the input alone that it has no solution (`inputWhy`). The others accept the
 - `intendedCheck`: the targets of the `Enables` steps are distinct, and the steps can be
   introduced block by block, so that the intended model exists.
 - `apart`: the symbols that the steps introduce are not functions or variables of the input.
-- `cxsOk` or `cxAllsCheck`: the counterexamples of the quantifiers of the query are ones, or are
-  vacuous.
+- `cxsOk`: each counterexample of a quantifier of the query is one, or is vacuous, or the query assumes its
+  quantifier (`cxOkB`).
 - `coverAll`: each fact is covered by a rule (`coveredITExt`), or follows from the clauses of the
   steps, the facts before it and the clauses that are known to hold in the intended models.
 
@@ -333,8 +333,10 @@ programs whose functions may not terminate.
 
 - **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
   values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
-  where its blockers reach its calls, and the second elsewhere, such as for the target of an
-  instance of a quantifier, which starts no call.
+  where its step and others depend on each other and its blockers reach its calls, and the second elsewhere, such as
+  for the target of an instance of a quantifier, which starts no call. The second says more, as evaluation goes through
+  the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the list, say,
+  which the call `(f (hd (tl l)))` having a value doesn't give.
 - **Blocks.** Steps that depend on each other are introduced together: `blocksOf` groups the steps
   whose symbols earlier steps mention, and `extend_sat_block` gives the targets with a semantic
   meaning theirs, and every other symbol of the block, a Boolean, its value in the least fixed point
