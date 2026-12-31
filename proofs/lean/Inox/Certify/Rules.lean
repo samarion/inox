@@ -2086,7 +2086,7 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
-    alts := linkAlts R r L (linkVals R r L J), vals := J, resp := callResp R r L, call := codeFailCall R r L,
+    alts := linkAlts R r L (linkVals R r L J), vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqs R r L,
     lams := lamsOf R r L J }
 
@@ -2943,7 +2943,7 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
-    alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := codeFailCall R r L,
+    alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J }
 
 /-- `plainX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
@@ -3837,7 +3837,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
               (fun n hn => (List.mem_append.mp hn).elim (List.mem_append_right _) (List.mem_append_left _)) c hc⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
-  have hCl := codeFailCall_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf
+  have hCl := codeFailTab_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf hFr
+    (by obtain ⟨⟨E, -, -, -, hD⟩, -⟩ := hTV; exact symsAns_of hTysG hD)
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       WitsOk O R r L (witsOf R r L) M → CollsOk O R r L (collsOf R r L) M →

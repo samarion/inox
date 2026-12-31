@@ -173,9 +173,9 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   let gs' := gs ++ headRefs R r L V ps
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
-      (codeFailCall R r L) (fun p As u us =>
+      (codeFailTab R r L).call (fun p As u us =>
         codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] (lamCodeFailsAt R r L) (scriptTerms r) ++
-    appFailClauses (dataOf r) (sigsR r) V (codeFailCall R r L)
+    appFailClauses (dataOf r) (sigsR r) V (codeFailTab R r L).call
       (fun q => codeArgsAt R r L V gs (lamDisp L q))
       (lamFailsAt R r L)
       (scriptTerms r)
@@ -190,7 +190,7 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h3 : ∀ V ps, headRefs { R with interps := is } r L V ps = headRefs R r L V ps := fun _ _ => rfl
   have h4 : ∀ p As u us, appConds { R with interps := is } r L p As u us = appConds R r L p As u us :=
     fun _ _ _ _ => rfl
-  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
+  simp only [codeArgClauses, codeFailTab_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
     linkVals_interps, lamFailsAt_interps]
 
 section
@@ -423,7 +423,7 @@ theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO 
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     {J : List (SmtTerm × SmtTerm)} (hvals : ValsOk (dataOf r) M (linkVals R r L J).vals)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L))
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailTab R r L).call)
     (hfail : ∀ q ∈ lamCodeFailsOf false R r L,
       q.FailsIn (CodeArgs O R L false) G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hfail' : ∀ q ∈ lamFailsOf false R r L, LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
