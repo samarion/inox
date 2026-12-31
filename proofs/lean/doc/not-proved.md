@@ -199,13 +199,15 @@ asked is not proved.
   (`Link.exsOf`, [`Inox/Joined/Names.lean`](../Inox/Joined/Names.lean)) now includes both the
   quantifiers of the constraints of the input and the existentials in the bodies of predicates
   that a constraint calls, instantiated at their call arguments (`callExs`, `addCallQuants`,
-  `substExE`). The axiom of a witness function, `forall p. (exists t. p(t)) ==>
-  p(witness(p))`, which the query assumes as a proposition whose body is a disjunction with a
-  quantifier, isn't lowered yet: the quantifiers of the link lower bodies that are Booleans, or
-  propositions that `plowIn` lowers, which has no case for an implication lowered to a disjunction
-  of propositions. Instantiation-0 needs it, and the witnesses of called-predicate existentials
-  still need the corresponding model coverage where `callExs` hits its depth or capture-avoidance
-  bounds.
+  `substExE`). The witnesses of called-predicate existentials still need the corresponding model
+  coverage where `callExs` hits its depth or capture-avoidance bounds, which Instantiation-0 needs.
+  (The axiom of its witness function, `forall p. (exists t. p(t)) ==> p(witness(p))`, which the
+  query assumes as a quantifier whose body is a disjunction of propositions, is lowered:
+  `lowerForallP` lowers such bodies at their truth, `plowT`, and the quantifiers in them where
+  they fail, `lowerForallN`, over the parameters whose values are all lowered to values of the
+  query, `downParams`: integers, Booleans and the other kept types, and the type parameters; or,
+  at parameters of plain types, with the witness of the premise in the conclusion,
+  `witnessSubst`.)
 - **The inputs that are not read.** A certificate whose input has a sort, a
   parameter or an expression that [`Input.lean`](../Inox/Input.lean) doesn't
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`

@@ -38,6 +38,7 @@ public import Inox.Joined.ArgKeys
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
 public import Inox.Joined.PropQueryLink
+public import Inox.Joined.PropTruth
 public import Inox.BagInput.Typed
 public import Inox.ErasedCheck
 import all Inox.FEval
@@ -5825,6 +5826,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
+  -- an uninterpreted function of the input that the link doesn't match with the code of its
+  -- interpretation (`υ`) has no dispatcher, as no call of it is lowered: so where that code is the
+  -- value of the variable that the function is read as at the type parameters of the input
+  let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || L.υ.any (·.1 == x) || R.unintTys.all (·.1 != x)
   -- the results of a function value that are applied as the function values of a variable are, as
   -- in `p = v(2)`, are of the function of that variable (`resCodes`)
   let ψr := L.ψr.filter fun (x, g) => (R.vars.any (·.1 == x) || !ω.any (·.1 == x)) &&
@@ -8385,6 +8390,58 @@ def LetCtx.depTys (c : LetCtx) (tysD : List (Id × LK × Ty × List (Id × Expr)
     List (Id × LK × Ty × List (Id × Expr)) :=
   if c.top then tysD else []
 
+/-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
+has it where the quantifier fails, with its kind: of the same type where `T` is kept (`keptTy`), and
+of the datatype `s'` that `W` wraps the integers of a type parameter in, with the constructor `c`.
+Each value of `T` is lowered to a value of the query of this type (`down_params`). -/
+def downParam (W : Id → Option (Id × Id)) (x : Id) : Ty → Option (Param × LK)
+  | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap (a, c))
+  | T => if keptTy T then some (.Param x T, primK T) else none
+
+/-- `downParam` of each parameter. -/
+def downParams (W : Id → Option (Id × Id)) : List Param → List Id → Option (List Param × List LK)
+  | [], [] => some ([], [])
+  | .Param _ T :: ps, x :: xs => match downParam W x T, downParams W ps xs with
+    | some (p, k), some (ps', ks) => some (p :: ps', k :: ks)
+    | _, _ => none
+  | _, _ => none
+
+/-- The constructor `c` of the program `P` is of the datatype `s'`, of one field of integers, and
+`s'` has no type parameters nor invariant: each integer wrapped by `c` is a value of `s'`. -/
+def wrapHas (P : Program) (c s' : Id) : Bool :=
+  match P with
+  | .Program _ cs ss _ _ _ =>
+    (match lookup_ctor cs c with
+      | .Ok (.Constructor _ s2 [.Param _ .IntegerType]) => s2 == s'
+      | _ => false) &&
+    (match lookup_sort ss s' with
+      | .Ok (.Sort _ [] none _) => true
+      | _ => false)
+
+/-- The kinds of the parameters of `downParams` at which each value of the input is lowered to a
+value of the query: the wrappers of type parameters are values of their datatypes in the program `Pq`
+of the query (`wrapHas`). -/
+def downK (W : Id → Option (Id × Id)) (Pq : Program) : LK → Bool
+  | .wrap (a, c) => (W a).any fun (c0, s') => c0 == c && wrapHas Pq c s'
+  | _ => true
+
+/-- The quantifier `e` of the input, in the context `Γ`, where it fails, is lowered to the quantifier
+`e'` of the query, which then fails: over the parameters of `downParams`, of names that none of the
+variables `Γt` of the query has, at the kinds of which each value of the input is lowered to a value of
+the query (`downK`), where its body is lowered by `low` to what fails where it does, in the context of
+the parameters. -/
+def lowerForallN (S : LSig) (Pq : Program) (Γt : List (Id × Ty))
+    (low : (Id → Option (Expr × LK)) → Expr → Expr → Bool) (Γ : Id → Option (Expr × LK)) :
+    Expr → Expr → Bool
+  | .Forall ps b, .Forall ps' b' =>
+    match downParams S.wraps ps (param_ids ps') with
+    | some (qs', ks) => paramsEq 1000 qs' ps' && decide (param_ids ps').Nodup &&
+        (param_ids ps').all (fun x => (Γt.lookup x).isNone) &&
+        ks.all (downK S.wraps Pq) &&
+        low (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+    | none => false
+  | _, _ => false
+
 /-- The body `b` of a quantifier under the guards `gs`: a Boolean implication for a Boolean body
 (`underGuards`), and a propositional implication when `b` is a proposition. -/
 def underGuardsP (gs : List Expr) (b : Expr) : Expr :=
@@ -8554,33 +8611,39 @@ def negBody? : Expr → Option Expr
 /-- The quantifier `e` of the input, whose body is a proposition, is lowered to the assumption `e'`
 of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under the guards that
 `guardedParamsD` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
-it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels), or to a
-disjunction (`PropOr` or `Or`) whose first disjunct is the lowered quantifier premise and whose second
-is the lowered conclusion witnessed by a strict substitution (`witnessSubst`). The
-parameters have names that no other variable of the query has. Outside of all bindings, a parameter of
+it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels). The
+parameters have names that no other variable of the query has. Where the query states the body as a
+proposition, and there are no guards, the body is lowered to it by `plowQ`, at its truth. The body may
+also be lowered to a disjunction (`PropOr` or `Or`) whose first disjunct is the lowered quantifier
+premise and whose second is the lowered conclusion witnessed by a strict substitution
+(`witnessSubst`). Outside of all bindings, a parameter of
 a type of function values that mentions the variables `vs` of the input may be guarded by a typing symbol of
-`tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. -/
+`tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. A body that is not a
+proposition may get stuck, under `PartialFunctions`: `plowS` then says that the body of the query gets
+stuck where it does. -/
 def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
     (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs : List Id)
     (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Rf : List Refinement)
     (Sq : List Sig) (Γt : List (Id × Ty))
-    (plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool) :
+    (plow plowQ : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool)
+    (plowS : LetCtx → Expr → Expr → Bool) :
     Nat → LetCtx → Expr → Expr → Bool
   | n + 1, c, .Forall ps b, .PropAssume (.Forall ps' e') (.BooleanLiteral true) =>
-    S.tenv.isEmpty && Inox.FMono.propForm b &&
       match guardedParamsD S M tys (c.depTys tysD) vs (param_ids ps) ge fe (guardCalls 100 (.Forall ps' e')) ps
           (param_ids ps') with
       | some (qs', ks, gs) =>
         let g := guardsE (param_ids qs') gs
         let b' := if g.isEmpty then e' else concl e'
-        let recCheck := lowerForallP S dt M tys tysD vs ge fe D Rf Sq Γt plow n
+        let recCheck := lowerForallP S dt M tys tysD vs ge fe D Rf Sq Γt plow plowQ plowS n
         let c' := c.under dt ps (param_ids qs') ks
         let ns := witPlainNames D Rf
+        (Inox.FMono.propForm b || plowS c' b b') &&
         decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
           ((Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
-            !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
-            plow recCheck c' b b') ||
+            (!Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' && plow recCheck c' b b' ||
+            -- a body that the query states as a proposition, such as a disjunction of propositions
+            g.isEmpty && Inox.FMono.propForm b' && plowQ recCheck c' b b')) ||
           (Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuardsP g b')) &&
             witPlainFields D Rf ns &&
             (qs'.map pparam).all (fun p => witPlainB D ns p.2) &&
@@ -8614,11 +8677,36 @@ def plowIn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx �
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
     (boolExpr R.funs) (fun _ => false) (Fk false) (Fk true) 1000 c q q'
 
-/-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers. -/
+/-- The leaves of the lowering of the bodies of the quantifiers that the query states as propositions
+(`plowT`), in the context `c`, at the truth `pos`: Boolean expressions, lowered as the others
+(`lowersCheck`), at either truth, the quantifiers that `A` lowers, where they hold, and those that
+`lowerForallN` lowers, where they fail. -/
+def qLeaf (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) (c : LetCtx)
+    (pos : Bool) (e e' : Expr) : Bool :=
+  lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim ||
+    match e' with
+    | .Forall _ _ =>
+      if pos then A c e (.PropAssume e' (.BooleanLiteral true))
+      else lowerForallN (L.sig R) (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        (fun Γ b b' => lowersCheck (L.sig R) 1000 Γ b (lamSub L b') .prim) c.Γ e e'
+    | _ => false
+
+/-- The body `q` of a quantifier of the input, in the context `c` of its parameters, lowered to the
+body `q'` of a quantifier of the query that is a proposition, which holds where `q` does (`plowT`, of
+the leaves `qLeaf`). -/
+def plowQIn (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) (c : LetCtx)
+    (q q' : Expr) : Bool :=
+  plowT (qLeaf R r L A) 1000 c true q q'
+
+/-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers, or `plowQIn` where
+the query states them as propositions, and whose Boolean bodies are lowered to what gets stuck where they
+do by `lowersCheck`, with a signature that lowers partial functions and no loose definitions. -/
 def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
   lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys L.tysD (R.vars.map Prod.fst)
     (L.guardElem R r) (L.freeElem R r) (dataOf r) (L.refinements R) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) 5 c e e'
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) (plowQIn R r L)
+    (fun c q q' => (L.sig R).isPartial && !(L.sig R).loose &&
+      lowersCheck (L.sig R) 1000 c.Γ q (lamSub L q') .prim) 5 c e e'
 
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
 mentions, or for a quantifier that it needs no instance of. -/
