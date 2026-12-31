@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.CapCalls
 public import Inox.Certify.LamInner
 public import Inox.Certify.LamNest
 public import Inox.Certify.CapClass
@@ -43,70 +44,8 @@ set_option linter.concreteInstances false
 
 variable [ByResults]
 
-/-- The kinds of `ks` are those of `ks'`. -/
-def kindsEq : List LK → List LK → Bool
-  | [], [] => true
-  | k :: ks, k' :: ks' => k.eqB k' && kindsEq ks ks'
-  | _, _ => false
-
-omit [ByResults] in
-theorem kindsEq_eq : ∀ {ks ks' : List LK}, kindsEq ks ks' = true → ks = ks'
-  | [], [], _ => rfl
-  | k :: ks, k' :: ks', h => by
-    simp only [kindsEq, Bool.and_eq_true] at h
-    rw [LK.eqB_eq _ _ h.1, kindsEq_eq h.2]
-  | [], _ :: _, h | _ :: _, [], h => by cases h
-
-/-- An expression of captured variables in the query: the kind, the type and the term of its value, and the terms of the
-calls in it. -/
-structure CapTm where
-  k : LK
-  ty : Ty
-  tm : SmtTerm
-  calls : List SmtTerm
-
 section
 variable [inst : Inox.Bridge.FunTyping]
-
-/-- The expression `e` has, wherever the variables `cs` have the values `w`, a value to which that of the term of `t` is lowered. -/
-def CapTm.Holds (t : CapTm) (O : Oracle) (R : InputRead) (L : Link) (D : List Data) (M : SmtModel) (cs : List LiftCap)
-    (w : LiftCap → Value) (e : Expr) : Prop :=
-  ∃ r r' N, Has (L.sig R).kinds (CodeTy O R L) t.k r ∧
-    VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) t.k r r' (linkCT O (linkCd O R.program) R L) ∧
-    HasV D r' t.ty ∧ __smtx_model_eval M t.tm = trV D r' ∧
-    ∀ E, (∀ p ∈ cs, occurs_free p.src e = true → lookup_var E p.src = .Ok (w p)) →
-      ∀ n, N ≤ n → eval O R.program true n (.Env [] E) e = .Ok r
-theorem CapTm.Holds.up {t : CapTm} {O : Oracle} {R : InputRead} {L : Link} {D : List Data} {M : SmtModel} {cs : List LiftCap}
-    {w : LiftCap → Value} {e e' : Expr} (h : t.Holds O R L D M cs w e)
-    (hf : ∀ p ∈ cs, occurs_free p.src e = true → occurs_free p.src e' = true) :
-    ∃ r r' N, Has (L.sig R).kinds (CodeTy O R L) t.k r ∧
-      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) t.k r r' (linkCT O (linkCd O R.program) R L) ∧
-      HasV D r' t.ty ∧ __smtx_model_eval M t.tm = trV D r' ∧
-      ∀ E, (∀ p ∈ cs, occurs_free p.src e' = true → lookup_var E p.src = .Ok (w p)) →
-        ∀ n, N ≤ n → eval O R.program true n (.Env [] E) e = .Ok r := by
-  obtain ⟨r, r', N, h1, h2, h3, h4, h5⟩ := h
-  exact ⟨r, r', N, h1, h2, h3, h4, fun E hE => h5 E fun p hp ho => hE p hp (hf p hp ho)⟩
-
-/-- The values of the expressions `es`, which the terms of `ts` have. -/
-theorem capTms_vals {O : Oracle} {R : InputRead} {L : Link} {D : List Data} {M : SmtModel}
-    {cs : List LiftCap} {w : LiftCap → Value} {ts : List CapTm} {es : List Expr}
-    (h : List.Forall₂ (fun t e => t.Holds O R L D M cs w e) ts es) :
-    ∃ rs rs' N, Has (L.sig R).kinds (CodeTy O R L) (.tuple (ts.map CapTm.k)) (.TupleV rs) ∧
-      VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (ts.map CapTm.k) rs rs'
-        (linkCT O (linkCd O R.program) R L) ∧ rs.length = ts.length ∧ List.Forall₂ (HasV D) rs' (ts.map CapTm.ty) ∧
-      (ts.map CapTm.tm).map (__smtx_model_eval M) = rs'.map (trV D) ∧
-      ∀ E, (∀ p ∈ cs, occurs_free_exprs p.src es = true → lookup_var E p.src = .Ok (w p)) →
-        ∀ n, N ≤ n → eval_list O R.program true n (.Env [] E) es = .Ok rs := by
-  induction h with
-  | nil => exact ⟨[], [], 0, .tupleNil, trivial, rfl, .nil, rfl, fun _ _ _ _ => by rw [eval_list]⟩
-  | cons h _ ih =>
-    obtain ⟨r, r', N, a1, a2, a3, a4, a5⟩ := h
-    obtain ⟨rs, rs', N', b1, b2, b3, b4, b5, b6⟩ := ih
-    refine ⟨r :: rs, r' :: rs', max N N', .tupleCons a1 b1, ?_, by simp [b3], .cons a3 b4, ?_, fun E hE n hn => ?_⟩
-    · simp only [List.map_cons, VKs]; exact ⟨a2, b2⟩
-    · simp only [List.map_cons, a4, b5]
-    · simp only [eval_list, a5 E (fun p hp h => hE p hp (by simp [occurs_free_exprs, h])) n (le_trans (le_max_left _ _) hn),
-        b6 E (fun p hp h => hE p hp (by simp [occurs_free_exprs, h])) n (le_trans (le_max_right _ _) hn)]
 
 /-! ## Conditionals -/
 

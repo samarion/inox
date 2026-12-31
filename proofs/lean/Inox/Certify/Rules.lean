@@ -2822,8 +2822,8 @@ unseal Inox.Joined.Link.rtypSym in
 theorem lamsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) : lamsOf { R with interps := is } r L J = lamsOf R r L J := by
   funext C
-  have hn : lamNamesIn { R with interps := is } r L C = lamNamesIn R r L C := rfl
-  simp only [lamsOf, lamEqOf_interps, etaClauses_interps, capClauses_interps, hn, show lamNames { R with interps := is } r L = lamNames R r L from rfl]
+  have hn : lamNamesIn { R with interps := is } r L C = lamNamesIn R r L C := by rw [lamNamesIn_interps]
+  simp only [lamsOf, lamEqOf_interps, etaClauses_interps, capClauses_interps, hn, lamNames_interps]
 
 unseal Inox.Joined.Link.rtypSym in
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -2836,7 +2836,7 @@ theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) 
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
-  have hn : lamNames { R with interps := is } r L = lamNames R r L := rfl
+  have hn : lamNames { R with interps := is } r L = lamNames R r L := lamNames_interps R is r L
   simp only [intendedX, plainX, lamsX, lamsOf_interps, hn, etaClauses_interps, capClauses_interps, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, dfltClauses_interps, valuesOf_interps,
     linkVals_interps, typsXD_interps, knownBuild_interps, witClausesW_interps, witTClauses, witTOk_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
     codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps, lamEqX_interps, typInstX_interps]

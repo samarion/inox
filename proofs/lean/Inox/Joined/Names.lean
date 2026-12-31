@@ -3718,8 +3718,8 @@ end
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
 a type parameter that is a datatype or a tuple at the instance, of datatypes of type parameters, and of types that
-hold datatypes whose values are lowered along the types of their fields, and next to quotients, all of
-them. -/
+hold datatypes whose values are lowered along the types of their fields, of datatypes that hold function
+values, and next to quotients, all of them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
   let (ks, k) := L.instKinds R f ks k
   match lookup_fun R.funs (L.fn f) with
@@ -3734,8 +3734,13 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
     let holdsRich (T : Ty) : Bool := (typeDatas 100 (esubst σ T)).any fun
       | .ADTType s Us => L.rich (L.nmE s Us)
       | _ => false
+    -- (and datatypes at types of functions, or with fields of functions, whose kinds the values of the fields need)
+    let holdsFns : Ty → Bool := fun
+      | .ADTType s Us => !(fnTysIn (esubst σ (.ADTType s Us))).1.isEmpty || R.ctors.any fun
+        | .Constructor _ s' fs => s' == s && (param_types fs).any isFnTy
+      | _ => false
     let atTy : LK → Ty → LK := fun k T =>
-      if knownK k || !(fnInside T || atData T || holdsRich T || L.quots.isSome) then k else
+      if knownK k || !(fnInside T || atData T || holdsRich T || holdsFns T || L.quots.isSome) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
     -- the propositions that a predicate gives are of the kind of any value
