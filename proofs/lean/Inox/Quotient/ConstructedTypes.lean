@@ -3,6 +3,7 @@ module
 
 public import Inox.Quotient.Decide
 public import Inox.Quotient.Invariants
+public import Inox.Quotient.StoredTyped
 import all Inox.Semantics
 
 @[expose] public section
@@ -107,27 +108,6 @@ theorem inv_graph (hO : O.Sound) {F : Value → Prop} {X : Asm} (hX : X.Le (asmC
 end
 
 /-! ## Fields that are only known to have the erased types -/
-
-/-- The type is not one of tuples nor of collections. -/
-def flatB : Ty → Bool
-  | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _ => false
-  | _ => true
-
-/-- The collections in the value of the erased type, but for those in the values of sorts, carry the
-types of their elements, and sets and maps have each element and key once. -/
-inductive Stored (O : Oracle) (P : Program) : Ty → Value → Prop where
-  | flat {T : Ty} {v : Value} : flatB T = true → Stored O P T v
-  | tuple {ts : List Ty} {vs : List Value} : (∀ p ∈ vs.zip ts, Stored O P p.2 p.1) →
-      Stored O P (.TupleType ts) (.TupleV vs)
-  | set {u b : Ty} {xs : List Value} : erase b = u → (∃ n, distinct_values O P n xs = .Ok true) →
-      (∀ x ∈ xs, Stored O P u x) → Stored O P (.SetType u) (.SetV b xs)
-  | bag {u b : Ty} {xs : List BagEntry} : erase b = u →
-      (∀ x n, BagEntry.BagEntry x n ∈ xs → Stored O P u x) → Stored O P (.BagType u) (.BagV b xs)
-  | map {u w kt vt : Ty} {xs : List MapEntry} {d : Value} : erase kt = u → erase vt = w →
-      (∃ n, distinct_values O P n (map_keys xs) = .Ok true) →
-      (∀ x v, MapEntry.MapEntry x v ∈ xs → Stored O P u x) →
-      (∀ x v, MapEntry.MapEntry x v ∈ xs → Stored O P w v) → Stored O P w d →
-      Stored O P (.MapType u w) (.MapV kt vt xs d)
 
 section
 variable {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound)
@@ -443,10 +423,18 @@ theorem constructed_unfolded {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)
         O.has_type P (.Env [] []) v (.ADTType s (tag O (env_types env) tps)) = true := by
   obtain ⟨tys, bs⟩ := env
   simp only [env_types] at *
-  obtain ⟨rfl, hh⟩ := inv_checked hC hO hT hL hS hD hR hF hN hch hX hv ha ht hf hl fun p m =>
-    (hx p m).elim (·.1) fun ⟨env', T, h1, h2⟩ => h2 ▸
-      hasE_of_type hT hO _ p.1 (Nat.lt_succ_self _) _ env' T (Nat.lt_succ_self _) h1
+  obtain ⟨rfl, hh⟩ := inv_checked hC hO hT hL hS hD hR hF hN hch hX hv ha ht hf hl
+    (fun p m => (hx p m).elim (·.1) fun ⟨env', T, h1, h2⟩ => h2 ▸
+      hasE_of_type hT hO _ p.1 (Nat.lt_succ_self _) _ env' T (Nat.lt_succ_self _) h1)
+    fun p m => (hx p m).elim (·.2) fun ⟨env', T, h1, h2⟩ => h2 ▸
+      stored_of_type hT hO _ p.1 (Nat.lt_succ_self _) _ env' T (Nat.lt_succ_self _) h1
   exact ⟨rfl, hh, typed_checked hT hO hC hI hP hh (simple_eraseA _) hc hd hs hf hl hx hp⟩
+
+/-- The collections in a value of a type of the empty environment, which has no refinements. -/
+theorem stored_of_closed {v : Value} {T : Ty} (hs : simpleT T = true)
+    (h : O.has_type P (.Env [] []) v T = true) : Stored O P T v := by
+  have := stored_of_type hT hO _ v (Nat.lt_succ_self _) _ _ T (Nat.lt_succ_self _) h
+  rwa [show env_types (.Env [] []) = [] from rfl, resolveT_nil, erase_simple _ hs] at this
 
 end
 

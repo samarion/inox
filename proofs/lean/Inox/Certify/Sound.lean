@@ -1024,7 +1024,7 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
               ((Inox.BagInput.congruentTysB_congr
                 (P := ({ Re with interps := Inox.BagInput.encodedInterps certificate R0 Re } : InputRead).program)
                 (P' := Re.program) rfl rfl _).trans hck)
-              (repsClosed_of_encoded hO hTW hqb _ hU) hS) hS)
+              (repsOk_of_encoded hO hTW hqb _ hU) hS) hS)
       · simp at h
     · simp at h
   · simp at h
@@ -1093,7 +1093,7 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
         exact quotNegWhy_sound_of (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hassums htr hs _
           hKA hfit1 (fun _ => hDecl) (quotientsAssumed_refined hA) hit1 vs
-          (congruentValues_refined (hC (repsClosed_of_encoded h1 h4 hq _ hU))) hS
+          (congruentValues_refined (hC (repsOk_of_encoded h1 h4 hq _ hU))) hS
       · simp at h
     · simp at h
   · simp at h

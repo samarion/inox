@@ -273,7 +273,7 @@ theorem forall_zip_cons {α β : Type} {P : α × β → Prop} {a : α} {b : β}
   · exact hs p hp
 
 /-- Arguments of the kinds of a dispatcher are of the types of these kinds, and good at them. -/
-theorem goodArgs [ByResults] (hQ : QuotKinds Ps S.kinds E D σ)
+theorem goodArgs [ByResults] {P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P0) (hQ : QuotKinds Ps S.kinds E D σ)
     (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v) (hcl : ∀ xs, Cd.coll xs ↔ Inox.Lowered.Dist O Ps xs)
     (hSC : SortsCmp EC Ps) (hEC : EC = Inox.Quotient.cmpSorts Ps)
     (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
@@ -289,7 +289,7 @@ theorem goodArgs [ByResults] (hQ : QuotKinds Ps S.kinds E D σ)
   | [], _, _, h => by cases h; simp
   | k :: ks, hk, _, h => by
     cases h with | @tupleCons _ _ x xs hx hxs =>
-    obtain ⟨h1, h2, h3⟩ := goodArgs hQ hKT hd hcl hSC hEC hcmp hB (fun i hi => hk i (.tail _ hi)) hxs
+    obtain ⟨h1, h2, h3⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB (fun i hi => hk i (.tail _ hi)) hxs
     have hh : ArgTyped O Ps (dispArgTy σ D τc k) x ∧ GoodArg O Ps (TypedRep (CmpArgs EC) O Ps) (dispArgTy σ D τc k) x := by
       cases hk k (.head _) with
       | data k1 k2 k3 k4 =>
@@ -301,7 +301,8 @@ theorem goodArgs [ByResults] (hQ : QuotKinds Ps S.kinds E D σ)
           rcases h with h | h
           · rw [dataT_kindTy] at h; cases h
           · exact absurd hac (by simp [Inox.Quotient.AdtCmp, h])⟩, (goodArg_data (dataT_kindTy k) hac).2 ⟨?_,
-          Inox.Quotient.pos_of_hasE hSC z (cmpT_kindTy hcmp _ k1')⟩⟩
+          Inox.Quotient.pos_of_hasE hTW hO hSC z (cmpT_kindTy hcmp _ k1')
+            (stored_of_has (fun xs => (hcl xs).1) k1' k3 hx)⟩⟩
         rw [Inox.Lowered.shapeT_kindTy k1']
         exact Inox.Quotient.hasS_of_boolRep (hB.shape k1 hx)
       | @fn g ts u e hv _ =>
@@ -366,7 +367,7 @@ theorem app_same_code [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (h
         GoodArg O Ps (TypedRep (CmpArgs EC) O Ps) t a) ∧
       us.length = (ks.map (dispArgTy σ D τc)).length ∧
       ∃ m v, fapply noGraph O Ps m w' us = .Ok v := by
-  obtain ⟨l, z, gd⟩ := goodArgs hQ hKT hd hcl hSC hEC hcmp hB hk hus
+  obtain ⟨l, z, gd⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hk hus
   refine ⟨gd, l, ?_⟩
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
   have hc := hf.code.csame hCC hf'.code
@@ -1175,8 +1176,8 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   have hhas : ∀ {u}, HasE O Ps (Inox.Lowered.kindTy σ D k) u ∧ Inox.Quotient.Stored O Ps (Inox.Lowered.kindTy σ D k) u →
       Has S.kinds Cd k u := fun h =>
     has_of_hasE hTW hO hQ hKT (fun v => (hd v).2) (fun xs => (hcl xs).2) h.1 h.2 rfl k2 g2
-  obtain ⟨l1, z1, -⟩ := goodArgs hQ hKT hd hcl hSC hEC hcmp hB hka hvs
-  obtain ⟨l2, z2, -⟩ := goodArgs hQ hKT hd hcl hSC hEC hcmp hB hka hus
+  obtain ⟨l1, z1, -⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hka hvs
+  obtain ⟨l2, z2, -⟩ := goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB hka hus
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
   have tr := hf.typed vs l1 z1 m r hm
   refine ⟨hhas tr, fun m' => ⟨classGraph_not_stuck hf'.ans, fun u hu0 => ?_⟩⟩
@@ -1188,7 +1189,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (τ := dispArgTy σ D τc) (fun i hi a b v' ha hb h1 h2 => by
       cases hka i hi with
       | data k1 k2 k3 k4 =>
-        have g1 := fun {xs : List Value} => goodArgs hQ hKT hd hcl hSC hEC hcmp hB (xs := xs) (ks := [i]) (N := N) (τc := τc) (E' := E') (C := C) (CT := CT)
+        have g1 := fun {xs : List Value} => goodArgs hO hTW hQ hKT hd hcl hSC hEC hcmp hB (xs := xs) (ks := [i]) (N := N) (τc := τc) (E' := E') (C := C) (CT := CT)
           (fun i' hi' => by rw [List.mem_singleton.mp hi']; exact .data k1 k2 k3 k4)
         have hac : Inox.Quotient.AdtCmp Ps (dispArgTy σ D τc i) := Inox.Quotient.adtCmp_of_cmpT
           (by rw [dispArgTy_rep k1, ← hEC]; exact cmpT_kindTy hcmp _ (repKind_le hB.sub k1))
