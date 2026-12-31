@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 13:55 (Zurich).
+Last update: December 31, 2026, 13:47 (Zurich).
 
 ## The goal
 
@@ -169,7 +169,7 @@ equal arguments.
 
 ## Changes
 
-- **December 31, 13:55.** The tenth batch passes the full build, and no regression or quotient certificate of the two sets is lost. It covers quantifiers over
+- **December 31, 13:47.** The tenth batch passes the full build, and no regression or quotient certificate of the two sets is lost. It covers quantifiers over
   disjunctions of propositions, quantifiers and refined results next to quotients, laws of bags derived from the bodies of functions, bag inputs whose lets
   are encoded, and uninterpreted functions over sets of bags. For the converse, the loops through blockers are cut.
 - **December 31, 12:20.** The ninth batch passes the full build, with main and #832 in it; no certificate is lost. It covers the arguments at which function
