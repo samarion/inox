@@ -7253,13 +7253,15 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
   | some k =>
     let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
     if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T &&
-        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
+        (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
+          finFreeD (dataOf r) (lowTy L.τs L.μ T)))
     then some (lowTy L.τs L.μ T, k) else none
   | none => match L.gk R T with
     | some k =>
       let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
       if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
-          tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
+          (tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T) &&
+            finFreeD (dataOf r) (lowTy L.τs L.μ T)))
       then some (lowTy L.τs L.μ T, k) else none
     | none => none
 

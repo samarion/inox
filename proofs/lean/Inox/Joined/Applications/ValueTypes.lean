@@ -545,7 +545,7 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
       simp only [Bool.and_eq_true] at ht ⊢
       refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
       · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-        exact ek_has_type (A := A) hok he' (h z hz) (all_have_type_mem hO hTW ht.2.1 z hz)
+        exact ek_has_type (A := A) (Bool.and_eq_true_iff.mp hok).1 he' (h z hz) (all_have_type_mem hO hTW ht.2.1 z hz)
       · have h2 := ht.2.2
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2

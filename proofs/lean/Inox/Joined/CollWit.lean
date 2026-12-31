@@ -474,8 +474,13 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
 /-- What a set or a map of the query is related to at its kind, it is related to at `.any`. -/
 theorem collV_any {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {U : Ty} {k : LK}
     (h : CollV v U k) (hv : VK K C k v v' CT) : VK K C .any v v' CT := by
-  refine vk_any.mpr (.kind ?_ hv)
-  rcases collV_cases h with ⟨_, _, _, _, -, -, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, -, -, rfl, -⟩ <;> rfl
+  refine vk_any.mpr (.kind ?_ ?_ hv) <;>
+  rcases collV_cases h with ⟨_, _, _, p, -, -, rfl, -⟩ | ⟨_, _, _, _, _, _, p, q, -, -, rfl, hp, -⟩
+  · rfl
+  · rfl
+  · cases p <;> rfl
+  · unfold collKey at hp
+    split at hp <;> cases hp <;> cases q <;> rfl
 
 /-- `collV_low` of the lowering along a type. -/
 theorem collV_lowT {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int} {CT : DCodes}

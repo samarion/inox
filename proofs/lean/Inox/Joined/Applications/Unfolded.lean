@@ -278,7 +278,7 @@ theorem structV_anyR {K : CMap} {C : Codes} {R : LK → Value → Value → Prop
   | _, _, hv, .tuple hs => .tuple (structV_anyRs hR (structV_tuple hv) hs)
   | _, _, _, .code _ _ => .prim rfl
   | _, _, hv, .prop _ _ _ _ => by cases hv with | prim h => simp [IsPrim] at h
-  | _, _, hv, .kind _ h => hR _ _ _ hv h
+  | _, _, hv, .kind _ _ h => hR _ _ _ hv h
 theorem structV_anyRs {K : CMap} {C : Codes} {R : LK → Value → Value → Prop}
     (hR : ∀ k v v', StructV v → R k v v' → StructV v') :
     ∀ {vs vs' : List Value}, (∀ x ∈ vs, StructV x) → Own.AnyRs K C R vs vs' → ∀ x ∈ vs', StructV x
