@@ -250,6 +250,9 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   is mentioned by the base clauses of the model (`modelBase`) or is the constant of a step whose clauses mention it.
   `enablesMeant_of_read'` narrows the last to the constants of the base and of the steps that are no `outside`
   steps, as the clauses of each other step that the reader gives mention its constant (`Read.selfClause`).
+  `blockerConstsB` checks that last premise of `r`, and `enablesMeant_of_check` takes it in its place;
+  `inox-solution --blockers` prints, for each reading of the steps of a certificate, the constants of the blockers
+  that it finds before none of them (`blockerMisses`).
 
 The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
 the cut targets depends on what the cut leaves out, which Inox's rules decide.
