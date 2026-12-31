@@ -1075,11 +1075,12 @@ theorem quotCall_dead {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     rw [hst] at hty2
     have hty' := List.forall₂_same.mp (List.forall₂_map_right_iff.mp (List.forall₂_map_left_iff.mp hty2))
     refine hno ⟨f', wf, fun a ha => ⟨hty' a ha, ?_, (hwf a ha).2⟩⟩
-    have hq : qArg (foDatas (dataOf r)) (ty a) = true := by
+    have hqf : qArgF (dataOf r) (foDatas (dataOf r)) (ty a) = true := by
       obtain ⟨p, hp, he⟩ := List.mem_map.mp (hst.symm ▸ List.mem_map_of_mem (f := ty) ha)
       exact he ▸ hqa p hp
+    obtain ⟨hq, hfin⟩ := qArgF_spec hqf
     refine (trV_canonD hS.data (hty' a ha) (hf a ha) (foV_qArg hS.data hfo _ _ hq (hty' a ha))
-      (foV_qArg hS.data hfo _ _ hq (hf a ha))).mpr ?_
+      (foV_qArg hS.data hfo _ _ hq (hf a ha)) (noFin_hasV hfin (hty' a ha)) (noFin_hasV hfin (hf a ha))).mpr ?_
     have : ∀ (l : List α), canonDs (l.map f') = canonDs (l.map f) → ∀ a ∈ l, canonD (f' a) = canonD (f a) := by
       intro l
       induction l with
