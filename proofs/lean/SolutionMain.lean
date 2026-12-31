@@ -4,6 +4,7 @@ module
 public import Inox.Census
 public import Inox.Certify.Sound
 public import Inox.Certify.Once
+public import Inox.Rules.BlockerConsts
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -309,9 +310,10 @@ def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
+  let blockers := args.contains "--blockers"
+  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total" && a != "--blockers"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
+    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] [--blockers] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -327,6 +329,16 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificates := (certificatesOf certificate).map fun certificate =>
           (certificate, Thunk.mk fun _ => acceptTable certificate)
+        -- the constants of the blockers of the steps that come before none of them
+        -- (`Inox.Rules.blockerConstsB`), of each reading of the steps
+        if blockers then
+          for (_, acc) in certificates do
+            if let .ok (_, ss) := acc.get then
+              for s in ss do
+                if let .ok r := s.base.steps.get then
+                  let ms := Inox.Rules.blockerMisses r
+                  let ens := r.fresh.countP fun st => st matches .enables ..
+                  IO.println s!"blockers {file} {n}: {ens} targets, {if ms.isEmpty then "all before" else s!"before none: {", ".intercalate ms}"}"
         match certificates.findSome? fun (certificate, acc) => solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1

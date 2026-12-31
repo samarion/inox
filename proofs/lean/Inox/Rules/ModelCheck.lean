@@ -626,11 +626,28 @@ def symEqs (r : TermSteps) : List Term :=
     | .UConst _ _ => true
     | _ => false).map fun h => Extend.mkEq h h
 
+/-- The constants of `t`. -/
+def termConsts : Term → List Term
+  | .Apply f x => termConsts f ++ termConsts x
+  | t@(.UConst _ _) => [t]
+  | _ => []
+
+/-- The equation of each constant that the steps of `r` mention with itself, for those that no step
+introduces, once each: such as the local symbols of the instances of templates, which their
+definitions fix rather than steps. -/
+def constEqs (r : TermSteps) : List Term :=
+  let own := introducedNames r.fresh
+  ((r.fresh.flatMap fun st => st.parts.flatMap termConsts).foldl
+    (fun (acc : List Term × Std.HashSet SmtEval.native_String) h => match __eo_to_smt h with
+      | .UConst s _ => if own.contains s || acc.2.contains s then acc else (acc.1 ++ [h], acc.2.insert s)
+      | _ => acc) ([], {})).1.map fun h => Extend.mkEq h h
+
 /-- The clauses that the check of the intended model starts from: the base clauses, and trivial ones
 that mention the function symbols of the calls that the targets start (`symEqs`), which no step
-defines. A call can thus start before any clause is about its function, as that of a function which
-only the body of another one calls. -/
-def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r
+defines, and the other constants that the steps mention (`constEqs`). A call can thus start before
+any clause is about its function, as that of a function which only the body of another one calls,
+and a blocker can mention a constant that only an instance of a template defines. -/
+def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r ++ constEqs r
 
 /-- The targets of the `Enables` steps of `r` that hold, in the intended model, exactly where the
 calls of the instances that they start give values. The others mean that one of their blockers

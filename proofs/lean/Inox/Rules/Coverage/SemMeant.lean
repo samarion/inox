@@ -1,4 +1,5 @@
 import Inox.Rules.Coverage.BlocksMeant
+import Inox.Rules.BlockerConsts
 
 /-!
 # The targets that mean their calls, in steps that have an order
@@ -80,5 +81,25 @@ theorem enablesMeant_of_read' {apps : List App} {r : TermSteps} (hr : Read apps 
     EnablesMeant r :=
   enablesMeant_of_read hr ho hi fun c bs hm b hb p hp =>
     (hcl c bs hm b hb p hp).imp_right fun ⟨st', hst', hno, he⟩ => ⟨st', hst', hr.selfClause hst' hno, he⟩
+
+theorem blockerConstsB_spec {r : TermSteps} (h : blockerConstsB r = true) :
+    ∀ c bs, Step.enables c bs ∈ r.fresh → ∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b),
+      (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+        ∃ st' ∈ r.fresh, (∀ c g sets, st' ≠ .outside c g sets) ∧ __eo_to_smt st'.const = .UConst p.1 p.2 := by
+  intro c bs hm b hb p hp
+  have h1 := List.all_eq_true.mp h _ hm
+  simp only [List.all_eq_true] at h1
+  have h2 := h1 b hb p hp
+  simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h2
+  refine h2.imp id fun ⟨st', hst', hno, he⟩ => ⟨st', hst', fun c g sets hc => ?_, he⟩
+  subst hc
+  cases hno
+
+/-- **`EnablesMeant` of the steps that the rules give, in order, by the check of the constants of
+their blockers** (`blockerConstsB`). -/
+theorem enablesMeant_of_check {apps : List App} {r : TermSteps} (hr : Read apps r.fresh)
+    (ho : r.fresh.Pairwise Apart) (hi : ∀ st ∈ r.fresh, Introduces st) (hb : blockerConstsB r = true) :
+    EnablesMeant r :=
+  enablesMeant_of_read' hr ho hi (blockerConstsB_spec hb)
 
 end Inox.Rules.Coverage.SemMeant
