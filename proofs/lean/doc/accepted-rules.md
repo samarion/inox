@@ -146,7 +146,7 @@ them chained. A premise for each would have to say:
   of the clauses of the steps (through binders, by `eval_substQ`). `cx_lit_true` is the case of
   `true`, from the premise of `Holds` for `q`. The checker has no check of `CongCx` yet; on the
   same certificates, it accepts 19 of the 21 `Congruence` facts by unit propagation, and the 2
-  others by the checks after `clausesIT` (`entailedQuick`, `follows`).
+  others by the checks that `factsLeft` tries after `coveredITX` (`entailedQuick`, `follows` and the others).
 
 Every kind but `Typed` has facts without a chain, so the check fails no test by default:
 `-Dinox.chains.fail=<kinds>` (or `all`) makes it fail on the facts of those kinds that have none,
