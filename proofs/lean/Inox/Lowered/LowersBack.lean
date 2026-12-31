@@ -839,7 +839,7 @@ theorem apply_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {w : Value} {vs : Li
 theorem unintAt_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {f : Id} {θ : List Ty}
     {vs : List Value} (h : unintEvalAt noGraph O Ps n f θ vs ≠ .OutOfFuel) :
     unintEvalAt noGraph O Ps M f θ vs ≠ .OutOfFuel := by
-  unfold unintEvalAt at *
+  rw [unintEvalAt_unfolds] at h ⊢
   by_cases h1 : n ≤ 0
   · simp [h1] at h
   simp only [h1, ↓reduceIte] at h

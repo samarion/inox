@@ -259,7 +259,7 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
       have := H.selects
       have h0 : fcall (linkSrc (cmpSorts R.program) O R F) O R.program m l.N.get (L.instTargs R s2) [] [w, t] = _ :=
         call_heldOn hh H.held hhg hm
-      obtain ⟨v', m', hv1, hv2⟩ := call_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps
+      obtain ⟨v', m', hv1, hv2⟩ := call_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.unint H.lowers.constOk H.lowers.merges H.apps
         H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl hg
         (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl) hbd hwk hth hw2.vk hvt h0
       rcases hkr with h | h <;> cases LK.eqB_eq _ _ h
@@ -273,7 +273,7 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     simpa [trV] using this
   have := H.applies
   have := H.selects
-  exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
+  exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.unint H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
     H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (h4 hqf) (h3b hqf hqp)
     (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
     (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 ha hb hva hvb hn1

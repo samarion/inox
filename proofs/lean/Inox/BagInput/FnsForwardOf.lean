@@ -45,7 +45,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hFA : FitAll C R0) (hfb : fitBase C R0 = true)
     (hvc : valsPlainCheck C = true)
     (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true) (hdc : declCheck R0 = true)
-    (hUD : UnintDecl C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
+    (hUD : UnintDeclGen C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d (sigOf C).dropTys Re.program)
     (hKd : (K_of C).drop = (sigOf C).drop)
     (hKt : ∀ d, (sigOf C).drop = some d → ∀ T, (K_of C).dropTys T = (sigOf C).dropTys T)
@@ -71,7 +71,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (fun k hk => keyTy_sigOf_at (keyOk_declared har k hk))
     (closureHook_of_fit hel hFA hO hgt har hgen hW
       (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
-      ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
+      ((instances_declared_gen hUD (declCheck_funs hdc) hgt).mono fun u h =>
         declared_noBag hW u h)
       (fun g ts => callOk_of_vals hvc (.inl (List.ne_nil_of_mem hm)) g ts)
       fun ts u ps b tys vars _ hcv => ?_))
@@ -91,7 +91,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true) (hbag : BaggedOk C R0)
     (hvc : valsPlainCheck C = true)
     (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true) (hdc : declCheck R0 = true)
-    (hUD : UnintDecl C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
+    (hUD : UnintDeclGen C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d (sigOf C).dropTys Re.program)
     (hKd : (K_of C).drop = (sigOf C).drop)
     (hKt : ∀ d, (sigOf C).drop = some d → ∀ T, (K_of C).dropTys T = (sigOf C).dropTys T)
@@ -104,7 +104,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     FnsForward O C R0 Re Ls :=
   fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen hbag har) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
+    exact h.1.1.1.1.1.1.1.2) hfit hUD hbag har) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
 end
 
 end Inox.BagInput
