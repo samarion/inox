@@ -589,7 +589,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
   let W := L.wkeys R
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let failed := (linkParts R r L).filter (!·.2) |>.map (·.1)
-  let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
+  let Qc := ofConstraints R.final.length Qt
   let stops := (R.final.zip Qc).filterMap fun (q, q') =>
     if litOk L W Γt Qt q' || holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q' then none

@@ -103,6 +103,12 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   its body, where the certificate unfolds it to another term (`lamBodyClauses`,
   [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
   function values where that of the input compares their applications.
+- `failInstClauses`: an instance of a quantifier whose body may get stuck holds, or its body gets stuck
+  there, since the quantifier skips such instances. `failBodyP` gives the term that is false exactly where
+  the body has a value. A recursive function may diverge and has no such term, so for its calls `stuckT`
+  ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
+  gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
+  stuck under the facts of the path to it, and `safeE` checks that no others can.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give

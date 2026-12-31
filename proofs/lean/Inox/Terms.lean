@@ -3498,6 +3498,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let cxRead := if !checked.expressions.any hasAssume then [] else
       (expressionTerms checked terms).map fun e =>
         (readings.find? fun s => mentionsNone fresh (replaceAll s e)).getD (readings.getLastD [])
+    -- the definitions of the symbols that no constraint mentions, such as that of the value of a let
+    -- around a quantifier, whose instance at the counterexample has the symbol of another instance:
+    -- the source expressions have the value in its place
+    let unnamed := defTable (defs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v@(.UConst i _)) m => v != m && !statedSkolems.any (·.contains i) &&
+          (asConst (__eo_to_smt v)).any fun (n, _) => !queryNames.contains n
+      | _ => false)
     -- where the literal of a quantifier is false, so is the instance at its counterexample: a
     -- source expression, with the instance read as those in the place of the other literals
     let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
@@ -3507,7 +3514,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defsT 8 v)] else []) ++
         [noFail u, foldSetTypingsR (closeDefs defsT 8 (noFail u))] ++ ((meant.lookup c).map meantAs).getD []
       Extend.mkImp (.Apply (.UOp .not) c)
-        (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
+        (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => closeDefs unnamed 8 (read u))).getD u))
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
     -- a source expression that is the negation of an instance at a counterexample whose guard
     -- stays a local symbol, such as the typing of the function value that the counterexample
