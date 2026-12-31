@@ -305,7 +305,7 @@ theorem capDTy_data {R : InputRead} {L : Link} [hcl : CloOk R L] {s c : Id} {tps
     have hc : (L.sig R).kinds c (L.instTargs R s) = some (s, ks) := hc
     rw [ht, h1, Option.some.injEq, Prod.mk.injEq] at hc
     obtain ⟨-, rfl⟩ := hc
-    obtain ⟨⟨Ts, hTs, heT⟩, hck⟩ := capDTys_kA hkf h2 hdet
+    obtain ⟨⟨Ts, hTs, heT⟩, hck⟩ := capDTys_kA hkf h2.1 hdet
     have hF : ctorTys R.ctors R.sorts (L.srt s) (L.instTargs R s) c = some ((param_types fs).map
         (esubst fun x => (tparams.zip (erase_all tps)).lookup x)) := by
       simp [ctorTys, hl, hls, hlen, ht, erase_all_len]
