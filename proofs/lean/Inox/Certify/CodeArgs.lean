@@ -171,11 +171,12 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   let ps := failPairsOf (sigsR r) L.nf
   let V := linkVals R r L J
   let gs' := gs ++ headRefs R r L V ps
+  let call := (codeFailCallT R r L).get
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
-      (codeFailCall R r L) (fun p As u us =>
+      call (fun p As u us =>
         codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] (lamCodeFailsAt R r L) (scriptTerms r) ++
-    appFailClauses (dataOf r) (sigsR r) V (codeFailCall R r L)
+    appFailClauses (dataOf r) (sigsR r) V call
       (fun q => codeArgsAt R r L V gs (lamDisp L q))
       (lamFailsAt R r L)
       (scriptTerms r)
@@ -190,7 +191,7 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h3 : ∀ V ps, headRefs { R with interps := is } r L V ps = headRefs R r L V ps := fun _ _ => rfl
   have h4 : ∀ p As u us, appConds { R with interps := is } r L p As u us = appConds R r L p As u us :=
     fun _ _ _ _ => rfl
-  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
+  simp only [codeArgClauses, codeFailCallT_get, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
     linkVals_interps, lamFailsAt_interps]
 
 section

@@ -1457,11 +1457,23 @@ def freeFailBodies (R : InputRead) (r : TermSteps) (L : Link) : List (Sig × Exp
 failures for the applications of codes (`failPairsOf`), none for the functions that always have one
 (`totalFns`), and the failure of the body at the arguments for the functions that have a body, by an
 equation of the query or by the link (`freeFailBodies`). -/
-@[macro_inline] def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
+def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
     Id → List SmtTerm → Option SmtTerm :=
   failKWP (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
       (totalCall (totalFns (sigsR r) R L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
+
+/-- `codeFailCall`, with the bodies of the functions read once: a partial application of `codeFailCall`
+reads them at each of its calls. -/
+def codeFailCallT (R : InputRead) (r : TermSteps) (L : Link) : Thunk (Id → List SmtTerm → Option SmtTerm) :=
+  let D := dataOf r
+  let S := sigsR r
+  let B := failBodies r ++ freeFailBodies R r L
+  .pure (failKWP D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S R L) fun _ _ => none)) B
+    (B.length + 1))
+
+theorem codeFailCallT_get (R : InputRead) (r : TermSteps) (L : Link) :
+    (codeFailCallT R r L).get = codeFailCall R r L := rfl
 
 /-- The applications of codes that the script `r` says the failures of, or that are of `choiceFails`, and those of the codes `zs`
 to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
@@ -1587,7 +1599,7 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
+        (codeFailCallT R r L).get (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
         (scriptTerms r ++ choiceFails r ps) ++
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
@@ -1599,7 +1611,7 @@ theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : Ter
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
     codeFailClauses { R with interps := is } r L V J run = codeFailClauses R r L V J run := by
-  simp only [codeFailClauses, lamCodeFailsOf_interps, codeFailCall_interps]
+  simp only [codeFailClauses, codeFailCallT_get, lamCodeFailsOf_interps, codeFailCall_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
