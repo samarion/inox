@@ -2862,7 +2862,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         refine ⟨1, ?_⟩
         cases hfe : hasFnEq (dataOf r) (sigsR r) (queryVars r) (.Equals (.Variable y) (.Variable y)) with
         | false => exact .inl (Inox.FMono.ftruth_of_bool (hE.2 hfe))
-        | true => exact .inr ⟨rfl, hy, hE.1⟩
+        | true => exact .inr ⟨Inox.Bridge.qhOnly_of_fnEq hfe, hy, hE.1⟩
       · -- `true ∨ …`, as the solver marks the lambdas it makes
         exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by simp [fevalA, feval_orA, feval_boolA]))⟩
       · cases hy

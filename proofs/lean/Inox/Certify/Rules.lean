@@ -3096,7 +3096,7 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     exact ⟨n, SolutionQ.qh (feval_of_truth_q hO hty hS_sig hP hq' hEnv) hn⟩
   have hsolQR : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
       ∃ n, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
-        hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
+        qhOnly (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
         QH G O (linkProgram R r L) (dataOf r) (sigsR r) n
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
     intro q hq
@@ -3319,7 +3319,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   have hsolQR : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
       (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         q).isSome = true → ∃ n, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
-        hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
+        qhOnly (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
         QH G O (linkProgram R r L) (dataOf r) (sigsR r) n
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
     intro q hq hqi
@@ -3329,7 +3329,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   have hsolPq : ∀ q ∈ queryOf r.tuples (appIds r) r.query, propQueryB (linkQuants R r L) r q = true →
       ∃ n, ftruth G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok true := fun q hq hpq =>
     let ⟨n, hn⟩ := hsol' q hq
-    ⟨n, hn.resolve_right fun h => by rw [fnEq_of_propQuery hpq] at h; cases h.1⟩
+    ⟨n, hn.resolve_right fun h => by rw [qhOnly_of_propQuery hpq] at h; cases h.1⟩
   have hsolP : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
       ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v := by
