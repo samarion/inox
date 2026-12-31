@@ -444,7 +444,7 @@ def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
     own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
     pairs := (List.range C.sig.elems.length).filter (pairElem C R0 Re ownFuel) }
   let C := { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
-  gate { C with fullSorts := fullSortsOf C R0.program Re.program, bagged := baggedOf C R0 }
+  gate { C with fullSorts := fullSortsOf C R0.program Re.program, bagged := baggedOf C R0, erased := erasedBoth R0 Re }
 
 theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
     (varsCover C R0 Re quants).Ok := gate_ok _

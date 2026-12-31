@@ -1226,7 +1226,9 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       C.sig.noPreds.sig L.inv L.bi L.eq L.b1 L.b2 → ∀ s args tps, args.length = tps.length →
         PredsAlike O R0.program Re.program C.names R E (elemsAt C) C.sig.noPreds.sig
           (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps) (bind_types tps args [])
-            (bind_types tps (encTys C.names args) [])) :
+            (bind_types tps (encTys C.names args) []))
+    (hE : ∀ f, C.erased.contains f = true → O.Respects ∧ ∀ As,
+      Inox.TypeFree.CallsErased As noGraph O R0.program f ∧ Inox.TypeFree.CallsErased As noGraph O Re.program f) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (bareOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (bareOf C)
@@ -1364,7 +1366,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
-    (hnames ▸ hd) (hnames ▸ hdk') (fun _ h => nomatch h)
+    (hnames ▸ hd) (hnames ▸ hdk') hE
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
@@ -1502,7 +1504,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
 /-- `base_sigOf` where the coverage is checked (`coverCheck`), given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
 encoded input (`hi`). The sorts with an equality are quotients by decided formulas
 (`Inox.Encoded.quotsCheck`), which give what they need of the input (`Inox.Encoded.quotPremises_of_shapes`). -/
-theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
+theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
     (hbl : belowCheck C = true) (hkv : keysCovCheck C = true)
     (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) :
@@ -1514,7 +1516,12 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, -⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [programsCheck, Bool.and_eq_true] at hsig
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hq, hm⟩, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk, hkc⟩ := hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hq, hm⟩, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, ⟨-, hec⟩, hdk, hkc⟩ := hsig
+  -- the functions of `Coverage.erased` give equivalent values at type arguments and at their erasures
+  have hE : ∀ f, C.erased.contains f = true → O.Respects ∧ ∀ As,
+      Inox.TypeFree.CallsErased As noGraph O R0.program f ∧ Inox.TypeFree.CallsErased As noGraph O Re.program f :=
+    fun f hf => ⟨hR, fun _ => ⟨Inox.TypeFree.erasedOfAt_calls hO hR (erasedCheck_sound hec hf).1,
+      Inox.TypeFree.erasedOfAt_calls hO hR (erasedCheck_sound hec hf).2⟩⟩
   have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
     unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
@@ -1547,7 +1554,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     (drop_of_added (S := C.sig.noPreds) hm hi) (dropKey_of hdk)
     (sorts_of (S := C.sig.noPreds) hs0) (sorts_of (S := C.sig.noPreds) hse) hA hf
     (fun hB s args k hr => C.invs hok hB hFs hTe hr)
-    (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl)
+    (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl) hE
   refine ⟨?_, hfx⟩
   have hb := base_refined hok hel hA hbl hkv hqF hFs hB
   have hp := hok.2.2.2.1

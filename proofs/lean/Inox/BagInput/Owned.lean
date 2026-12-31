@@ -383,12 +383,12 @@ theorem pairSorts_of (hbl : belowCheck C = true) (n : Nat) :
 
 /-- The values of the encoded input that relate to typed values of the elements `C.pairs` that quantifiers range
 over, and check, are typed, where the check holds. -/
-theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) {L : BagLink} (hok : C.Ok)
+theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) {L : BagLink} (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hbl : belowCheck C = true) {n : Nat} (he : elemsCheck C R0 Re n = true) :
     ∀ i ∈ C.pairs, PairE O R0.program Re.program C.names (relAt O C R0 Re) (elemsAt C) (sigOf C) i := by
   intro i hm hq gt v v' hr hv hv'
-  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO hTW hok h hi hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO hTW hR hok h hi hc
   by_cases hl : i < top C
   swap
   · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq

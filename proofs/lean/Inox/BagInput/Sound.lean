@@ -826,7 +826,7 @@ theorem coverCheck_defs (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : Inp
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
-    exact hsig.2.1
+    exact hsig.2.1.1
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
@@ -848,7 +848,7 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
-    exact hsig.2.1
+    exact hsig.2.1.1
   have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO
     (fun i => tyEq_eq (by have h := elemOk_all hel i; simp only [elemOk, Bool.and_eq_true] at h; exact h.1.1.1.1.2)) hf
   have hT := elems_res (C := C.plain) hO hel

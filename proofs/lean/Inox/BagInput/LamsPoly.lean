@@ -737,7 +737,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 /-- **The closures of the lambdas of the input have encodings, from two certificates**: `Cc` for the
 lambdas without type parameters (`lamsEncCheck`), and `Cp` for those with type parameters
 (`lamsPolyCheck`), with what `LamSubst` asks of the types of their bodies under substitutions. -/
-theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
@@ -775,7 +775,7 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
   · obtain ⟨⟨e, c⟩, hmc, he⟩ := List.mem_map.1 hm1
     simp only at he; subst he
     exact lamsCheckT_sound (L := [.LambdaEntry ps b ctx]) hO (sigOf_grows hfa)
-      (coverCheck_sigOf hO hTW hok h hi hc).2.erased
+      (coverCheck_sigOf hO hTW hR hok h hi hc).2.erased
       (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe
       (lamTypedCheck_withSub hcl hlt (env_subst O tys))
       (lamDropCheck_withSub (S := sigOf C) hcl hdc (env_subst O tys)) hT
