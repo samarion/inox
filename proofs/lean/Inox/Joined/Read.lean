@@ -4330,15 +4330,10 @@ theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O
     (by simp [Inox.ClosedEval.RepE]) hr
   exact ⟨n, Inox.FMono.ftruth_of_bool (by rw [fevalA])⟩
 
-/-- The constraint `q` with the values of the lets that a quantifier mentions (`quantLets`) in the places
-of their variables, and without these lets, also where they are in the body of a quantifier
-(`openBodies`). The others stay: the query states the value of a let that nothing reads. -/
+/-- The constraint `q` with the values of the lets that a quantifier mentions in the places of their variables, and
+without these lets (`openLetsAt`). The others stay: the query states the value of a let that nothing reads. -/
 def InputRead.openLets (R : InputRead) (q : Expr) : Expr :=
-  let xs := quantLets q
-  openBodies R.ctors R.sorts R.stepGt R.funs R.total R.ctx [] <| if xs.isEmpty then q
-  else Inox.PropLets.inlineProps (fun _ => false) (xs.contains ·) 1000
-    (inlineProp (Inox.Closures.bodyFacts R.ctors R.sorts) (parCtx (ctxTy R.funs R.ctors R.sorts))
-      (stepLetCtx R.ctors R.sorts R.stepGt) R.ctx [] q)
+  openLetsAt R.ctors R.sorts R.stepGt R.funs R.total R.ctx [] q
 
 /-- What the constraint `q` is after the steps of its simplification, if they hold, with the
 propositions that its lets name in the places of the names, and the values of the lets that quantifiers
@@ -4346,7 +4341,7 @@ mention in theirs. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets <| R.openLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
-      (stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
 
 /-- The constraints after their simplifications, with the bodies of the calls of propositions with type
@@ -4380,16 +4375,8 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
 theorem openLets_refines {O : Oracle} (hO : O.Sound) (R : InputRead)
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.openLets q) := by
-  unfold InputRead.openLets
-  dsimp only
-  refine refinesH_trans hO ?_ fun fuel env r _ hH h => openBodies_refines (P := R.program) hO hTW hG
-    (fun h => by simp [InputRead.program, h, partialFns]) R.ctx [] _ fuel env r (by simp) hH h
-  split
-  · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
-  · have := inlineProp_refines (H := CtxH O R.program) hO (Inox.Closures.bodyFacts_hold (P := R.program) hO hTW.toAnswered)
-      (parCtx_hold hO hTW.toAnswered) (stepLetCtx_hold hO hG) R.ctx [] q
-    refine refinesH_trans hO (fun fuel env r _ hH h => this fuel env r (by simp) hH h) fun fuel env r _ _ h =>
-      ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
+  exact fun fuel env r _ hH h => openLetsAt_refines (P := R.program) hO hTW hG
+    (fun h => by simp [InputRead.program, h, partialFns]) R.ctx [] q fuel env r (by simp) hH h
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
@@ -4399,11 +4386,11 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
     ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>
-    cases h : stepsApplyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
+    cases h : stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
-      exact stepsApplyXC_refines (P := R.program) hO hTW hR rfl
+      exact stepsBodyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)

@@ -1148,8 +1148,11 @@ quantifier. A literal of the query about such a name says what the constraints s
 or fail, wherever a proposition does. Applications of function values whose results are propositions
 are propositions, too (`appliesProp`, [`PropRead.lean`](../Inox/PropRead.lean)).
 
-A let may also be the whole body of a quantifier, around another one, as in `∀w. let x = f(w) in ∀z. p`.
-`openBodies` ([`Joined/BodyLets.lean`](../Inox/Joined/BodyLets.lean)) reads such a body without the let. Under
+A let may also be in the body of a quantifier, around another one, as in `∀w. let x = f(w) in ∀z. p`, where the
+body may have several lets, and may be under connectives or in further quantifiers. `openLetsAt`
+([`Joined/BodyLets.lean`](../Inox/Joined/BodyLets.lean)) reads the constraint without all of these lets. A step of
+the simplification may put the value of one let in another. `stepsOpenXC` then checks the steps between the terms
+without the lets, where such a step changes nothing. Under
 partial functions, an instance whose value of `x` gets stuck doesn't count, and without the let nothing
 gets stuck, so the value may not get stuck. `callsRun`
 ([`Joined/NeverStuck.lean`](../Inox/Joined/NeverStuck.lean)) finds this of calls too, also where the functions
