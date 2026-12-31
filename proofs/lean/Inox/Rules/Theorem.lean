@@ -66,7 +66,10 @@ def enablesI (r : TermSteps) (t : Term) : Bool :=
 /-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
 guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
 itself where `rhs` is `true`; a target `c` that means its blockers holds only where one of them
-does, `(=> c (or b ...))`; and the literal `c` of a hypothesis is false, `(not c)`. -/
+does, `(=> c (or b ...))`; the literal `c` of a hypothesis is false, `(not c)`; and a constant `c` that
+stands for a term `rhs` where a guard holds, as the representative of a lambda does, stands for it
+everywhere, `(= rhs c)`, so that the other terms that it stands for, under guards of their own, equal it
+where they equal `rhs`. -/
 def onlyClauses (r : TermSteps) : List SmtTerm :=
   let sem := semTargets r
   r.fresh.filterMap fun st => match st with
@@ -80,6 +83,10 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
     | .hypothesis c _ _ => some (.not (__eo_to_smt c))
+    | .defineGuardedR c _ rhs =>
+      if __smtx_typeof (.eq (__eo_to_smt rhs) (__eo_to_smt c)) = .Bool then
+        some (.eq (__eo_to_smt rhs) (__eo_to_smt c))
+      else none
     | _ => none
 
 section Theorem
@@ -123,6 +130,13 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     have hf : __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean false := ho
     simp only [__smtx_model_eval, hf]
     rfl
+  case defineGuardedR a g rhs =>
+    split at hc
+    · cases hc
+      have he : __smtx_model_eval M (__eo_to_smt rhs) = __smtx_model_eval M (__eo_to_smt a) := ho
+      simp only [__smtx_model_eval, he]
+      exact Inox.Fresh.eval_eq_self _
+    · cases hc
   rename_i a g rhs
   split at hc
   · next hT =>
