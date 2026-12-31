@@ -199,6 +199,46 @@ def nestCalls (r : TermSteps) (qs ns : List ClassSig) : List (SmtTerm × SmtTerm
     nestCallsWith D (sigsR r) Γ F V qs ns cs (Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2
       ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
 
+/-- `nestCallOk`, where `ks` has the shapes of the classes of the quotients `ns` (`classShape`). -/
+def nestCallOkT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (F V : List Id) (qs ns : List ClassSig)
+    (ks : List ClassShape) (defs : List (SmtTerm × SmtTerm)) (c : SmtTerm) : Bool :=
+  ks.any fun k => match smtArgs c with
+    | [a] => decide (c = k.cls D a) && (k.field? a).any (ownTm D S Γ F V qs ns defs 20 k.T)
+    | [a, b] => k.hasF && !k.sf.prop && decide (c = k.eqv D a b) && ownTm D S Γ F V qs ns defs 20 k.T a &&
+        ownTm D S Γ F V qs ns defs 20 k.T b
+    | _ => false
+
+theorem nestCallOkT_eq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (F V : List Id) (qs ns : List ClassSig) :
+    nestCallOkT D S Γ F V qs ns (ns.filterMap (classShape D S)) = nestCallOk D S Γ F V qs ns := by
+  funext defs c
+  simp only [nestCallOkT, nestCallOk, List.any_filterMap]
+  congr 1
+  funext q
+  cases classShape D S q <;> rfl
+
+/-- `nestCalls`, which reads the shapes of the classes once for all calls. -/
+def nestCallsOnce (r : TermSteps) (qs ns : List ClassSig) : List (SmtTerm × SmtTerm) :=
+  if ns.isEmpty then [] else
+    let D := dataOf r
+    let S := sigsR r
+    let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+    let V := (ns.flatMap (·.bad)).eraseDups
+    let F := freeFineData D qs V
+    let es := funEqs r
+    let cs := defCases r
+    let T := Inox.Joined.defTab es D
+    let ks := ns.filterMap (classShape D S)
+    let keep := fun c => (Inox.Joined.defEqT T c).isSome || cs.any fun p => nestCallOkT D S Γ F V qs ns ks p.2 c
+    let C := Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2
+      ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups
+    if decide (qs.map (·.c)).Nodup && freeClosed D qs F && fineData D V F && ns.all (fun q => q.bad.all V.contains) then
+      C.filterMap fun c => (cs.find? fun p => nestCallOkT D S Γ F V qs ns ks p.2 c).map (·.1, c)
+    else []
+
+@[csimp] theorem nestCalls_eq_once : @nestCalls = @nestCallsOnce := by
+  funext r qs ns
+  simp only [nestCalls, nestCallsOnce, nestCallsWith, nestCallOkT_eq]
+
 /-! ## The clauses hold -/
 
 section Sound
