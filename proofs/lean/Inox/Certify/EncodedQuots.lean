@@ -108,13 +108,25 @@ def invReach (P : Program) : Nat → List Id → List Id
       | _ => []
     if gs.isEmpty then fs else invReach P n (fs ++ gs.eraseDups)
 
+/-- The functions of `fs` whose bodies give Booleans (`boolE`) with the functions that remain, as far as `n` rounds
+of removing the others find them. -/
+def boolsIn (P : Program) : Nat → List Id → List Id
+  | 0, fs => fs
+  | n + 1, fs =>
+    let gs := fs.filter fun f => match lookup_fun (funs P) f with
+      | .Ok (.FunDef _ _ _ _ _ b) => boolE fs.contains b
+      | _ => true
+    if gs.length == fs.length then fs else boolsIn P n gs
+
 /-- What the checks of the types of constructed values take of the invariants of an encoded input: the
 invariant of the trees, and those of the sorts of data of the input (`cmpSorts`), such as those of the elements of
-its bags, give Booleans. -/
+its bags, give Booleans, as do the functions that they reach in tail position. The functions that they reach
+elsewhere, such as `treeGet`, which an invariant of a sort holding bags compares, needn't. -/
 def encodedInvs (inv : Id) (R : InputRead) : InvDecls :=
   let invs := inv :: invReach R.program (funs R.program).length (inv :: (sorts R.program).filterMap fun
     | .Sort s _ i _ => if cmpSorts R.program true s then i else none)
-  { fo := invs, ho := invs, un := (funs R.program).map (fun | .FunDef f _ _ _ _ _ => f), bools := invs }
+  { fo := invs, ho := invs, un := (funs R.program).map (fun | .FunDef f _ _ _ _ _ => f),
+    bools := inv :: boolsIn R.program invs.length invs }
 
 /-- The check of the laws of the quotients of an encoded input. -/
 def encodedLawsB (L : Inox.BagInput.BagLink) (R : InputRead) : Bool :=
