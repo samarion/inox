@@ -108,8 +108,8 @@ theorem stepOk_leaf {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
   interp := fun _ hg tps0 tenv => fun hxy hx hy htps =>
     tr_interp hpred hl hGT hg tps0 tenv hxy hx hy htps rfl
   near := ⟨⟨qs, rfl⟩, ⟨qt, rfl⟩⟩
-  mono := fun h => hq _ _ h
-  asm := fun _ hp hE hG1 hG2 hag htys hB' _ => hA GT hGT hp hE hG1 hG2 hag htys hB'
+  asm := fun {_ _ tys _ _} _ hp hE hG1 hG2 hag htys hB' _ h => hp.elim
+    (fun he => by rw [← capture_eqVars hE he tys]; exact hq _ _ h) (hA GT hGT · hE hG1 hG2 hag htys hB' h)
   ctor := fun _ _ => rfl
   lam := fun {Γ' ps b U tys' w1 w2} hQ' hw hU hE hG1 hG2 hag htys hB' => by
     have : SideC l (CloSide P l GT σ Γ' ps b U tys' w1 w2) := ⟨fun L h => by

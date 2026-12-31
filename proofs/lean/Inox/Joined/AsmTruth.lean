@@ -1,0 +1,299 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Joined.AsmLevels
+public import Inox.Joined.NoAsmTypesDet
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
+
+/-!
+# The truth of propositions whose operands are of given parts
+
+`PropR` says of a proposition that its operands are Boolean expressions that type check and are of the parts `Q`
+(`ValueParts.lean`), and that its quantifiers are over closed types whose values hold no functions, so that its
+typings are determined, and the same in all environments (`params_det`). Its definition reads its operands' truths
+only positively: it holds, or fails, with other answers in another environment where they do (`prop_rhs`).
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics Inox.Bridge Inox.QEquiv Inox.AsmConverse Inox.TypeSubst
+
+/-- A type that a quantifier of an assumption may be over: one without refinements, whose values hold no functions, and
+in which no type parameter is replaced. -/
+structure QuantOk (P : Program) (T : Ty) : Prop where
+  fo : FcB P (fun _ => false) T
+  closed : ∀ σ : Id → Option Ty, erase (esubst σ T) = T
+
+section
+variable (O : Oracle) (P : Program) (Q : Parts) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+
+mutual
+/-- `e` is a Boolean expression of the parts `Q` that type checks, or a proposition of `PropR`. The semantics admits the
+closures that its evaluation makes. -/
+inductive OperR : List (Id × Ty) → Expr → Prop
+  | bool {Γ : List (Id × Ty)} {e : Expr} {U : Ty} (ht : tcE (pCs P) (pSs P) GT σ Γ e = some U) (hU : erase U = .BooleanType)
+      (hq : partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true)
+      (hl : ∀ tys, TyAgree σ tys → LamsFit (.admitted O P) P GT σ tys Γ e) : OperR Γ e
+  | prop {Γ : List (Id × Ty)} {p : Expr} (h : PropR Γ p) : OperR Γ p
+
+/-- The operands of the proposition `p` are of `OperR`, and its quantifiers over types of `QuantOk`. -/
+inductive PropR : List (Id × Ty) → Expr → Prop
+  | all {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} (hp : ∀ T ∈ param_types ps, QuantOk P T)
+      (hb : OperR (paramCtx σ ps ++ Γ) b) : PropR Γ (.Forall ps b)
+  | and {Γ : List (Id × Ty)} {es : List Expr} (h : ∀ e ∈ es, OperR Γ e) : PropR Γ (.PropAnd es)
+  | or {Γ : List (Id × Ty)} {es : List Expr} (h : ∀ e ∈ es, OperR Γ e) : PropR Γ (.PropOr es)
+  | not {Γ : List (Id × Ty)} {a : Expr} (h : OperR Γ a) : PropR Γ (.PropNot a)
+  | implies {Γ : List (Id × Ty)} {a b : Expr} (ha : OperR Γ a) (hb : OperR Γ b) : PropR Γ (.PropImplies a b)
+  | equals {Γ : List (Id × Ty)} {a b : Expr} (ha : OperR Γ a) (hb : OperR Γ b) : PropR Γ (.PropEquals a b)
+  | ite {Γ : List (Id × Ty)} {c a b : Expr} (hc : OperR Γ c) (ha : OperR Γ a) (hb : OperR Γ b) : PropR Γ (.PropIf c a b)
+end
+end
+
+/-! ## Values related to themselves -/
+
+/-- Types without propositions, except in those of functions, closed under the types of the parts of their values. -/
+structure SelfTys (P : Program) (G : Ty → Prop) : Prop where
+  prop : ¬G .PropType
+  tuple : ∀ {Ts}, G (.TupleType Ts) → ∀ T ∈ Ts, G T
+  set : ∀ {T}, G (.SetType T) → G T
+  bag : ∀ {T}, G (.BagType T) → G T
+  map : ∀ {K V}, G (.MapType K V) → G K ∧ G V
+  adt : ∀ {s tps c Fs}, G (.ADTType s tps) → ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ T ∈ erase_all Fs, G T
+  refine : ∀ {x T p}, G (.RefinementType x T p) → G T
+
+section
+set_option linter.unusedSectionVars false
+variable {A : Ask} {P : Program} {G : Ty → Prop} (hG : SelfTys P G) {X : List Ty → Ty → Value → Value → Prop}
+  (hF : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
+    {tys : List TypeBinding} {vs : List Binding}, GTOk P GT → tcE (pCs P) (pSs P) GT σ (paramCtx σ ps ++ Γ) b = some U →
+    CtxBound Γ vs (.Lambda ps b) → CtxVA A P Γ vs →
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → G (erase T) → TRs P X (erase T) a a) → TyAgree σ tys →
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U) (.ClosureV ps b (.Env tys vs)) →
+    G (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)) →
+    TRs P X (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys vs)))
+include hG hF
+
+mutual
+/-- Values of type-checked closures are related to themselves, if the closures in them are. -/
+theorem tcv_sole : ∀ {T : Ty} {v : Value}, TCVA A P T v → G T → TRs P X T v v
+  | _, _, .base h, _ => .base h
+  | _, _, .tuple h, hT => .tuple (tcvl_sole h (hG.tuple hT))
+  | _, _, .adt (hA := _) hF' h heq hta, hT => .adt hF' (tcvl_sole h (hG.adt hT hF')) heq hta
+  | _, _, .prop .., hT => absurd hT hG.prop
+  | _, _, .set (hA := _) h hok, hT => .set (tcve_sole h (hG.set hT)) ⟨hok, hok⟩
+  | _, _, .bag (hA := _) h ht, hT => .bag (hsd := ⟨fun _ _ => ht⟩) (tcvb_sole h (hG.bag hT))
+  | _, _, .map (hA := _) h hd hok, hT =>
+    .map (tcvm_sole h (hG.map hT).1 (hG.map hT).2) (tcv_sole hd (hG.map hT).2) ⟨hok.1, hok.1, hok.2⟩
+  | _, _, .refine h, hT => .refine (tcv_sole h (hG.refine hT))
+  | _, _, .clo (hA := _) GT hGT σ Γ hb hbd hval hag, hT => by
+    rename_i hA
+    exact hF hGT hb hbd hval (fun x T a hx ha hg => tcv_sole (hval x T a hx ha) hg) hag hA.out hT
+theorem tcvl_sole : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → (∀ T ∈ Ts, G T) → TRLs P X Ts xs xs
+  | _, _, .nil, _ => .nil
+  | _, _, .cons h t, hT => .cons (tcv_sole h (hT _ (.head _))) (tcvl_sole t fun T h => hT T (.tail _ h))
+theorem tcve_sole : ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → G T →
+    TREq (fun _ => False) P (some (soleLeaf X)) T xs xs
+  | _, _, .nil, _ => .nil
+  | _, _, .cons h t, hT => .cons (tcv_sole h hT) (tcve_sole t hT)
+theorem tcvb_sole : ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs → G T →
+    TRBq (fun _ => False) P (some (soleLeaf X)) T xs xs
+  | _, _, .nil, _ => .nil
+  | _, _, .cons h t, hT => .cons (tcv_sole h hT) (tcvb_sole t hT)
+theorem tcvm_sole : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs → G K → G V →
+    TRMq (fun _ => False) P (some (soleLeaf X)) K V xs xs
+  | _, _, _, .nil, _, _ => .nil
+  | _, _, _, .cons h hv t, hK, hV => .cons (tcv_sole h hK) (tcv_sole hv hV) (tcvm_sole t hK hV)
+end
+end
+
+/-- The types of values without functions of `fcTy`. -/
+theorem selfTys_fc {P : Program} : SelfTys P (FcB P fun _ => false) where
+  prop := by simp [FcB, fcTy, shPrim]
+  tuple h T hT := fcTys_iff.1 (by simpa only [FcB, fcTy] using h) T hT
+  set h := by simpa only [FcB, fcTy] using h
+  bag h := by simp [FcB, fcTy, shPrim] at h
+  map h := by simpa only [FcB, fcTy, Bool.and_eq_true] using h
+  adt {s tps c Fs} h hF T hT := by
+    have hc : ∃ c0 fs, lookup_ctor (pCs P) c = .Ok (.Constructor c0 s fs) := by
+      unfold ctorTys at hF
+      split at hF
+      · split at hF
+        · next h1 _ h2 => simp only [Bool.and_eq_true, beq_iff_eq] at h2; exact ⟨_, _, h2.1 ▸ h1⟩
+        · cases hF
+      · cases hF
+    obtain ⟨c0, fs, hc⟩ := hc
+    obtain ⟨_, _, _, _, Fs', hF', -, hall⟩ := fc_ctor h hc
+    cases hF.symm.trans hF'
+    exact hall T hT
+  refine h := by simp [FcB, fcTy, shPrim] at h
+
+section
+variable {O : Oracle} {P : Program} {Q : Parts} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+
+/-- Values that quantifiers over types of `QuantOk` range over are related to themselves. -/
+theorem quant_sole {A : Ask} {X : List Ty → Ty → Value → Value → Prop} {Ts : List Ty} (hT : ∀ T ∈ Ts, QuantOk P T)
+    {xs : List Value} (h : TCVLA A P Ts xs) : TRLs P X Ts xs xs :=
+  tcvl_sole selfTys_fc (fun _ _ _ _ _ _ _ h => by simp [FcB, fcTy, shPrim] at h) h fun T hm => (hT T hm).fo
+
+theorem quant_closed (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, QuantOk P T) → erase_all (Ts.map (esubst σ)) = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [List.map_cons, erase_all, (h T (.head _)).closed, quant_closed σ fun U hU => h U (.tail _ hU)]
+
+theorem PropR.form {Γ : List (Id × Ty)} {p : Expr} (h : PropR O P Q GT σ Γ p) : Inox.FMono.propForm p = true := by
+  cases h <;> rfl
+
+/-- Types of `QuantOk` have no free variables. -/
+theorem quant_fv : ∀ {ps : List Param}, (∀ T ∈ param_types ps, QuantOk P T) → ∀ z, occurs_free_params z ps = false
+  | [], _, z => by simp [occurs_free_params]
+  | .Param x T :: ps, h, z => by
+    have h1 := (h T (.head _)).closed fun _ => none
+    rw [occurs_free_params, ← h1, Inox.Local.fv_erase, quant_fv (fun U hU => h U (.tail _ hU)) z]
+    simp
+
+/-- The typing of values at types of `QuantOk` is determined, and gives values of type-checked closures. -/
+theorem params_det (hO : O.Sound) (hT : O.Answered) {ps : List Param} (hp : ∀ T ∈ param_types ps, QuantOk P T)
+    (tys : List TypeBinding) (vs : List Binding) (xs : List Value) :
+    (∃ β, O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) β) ∧
+      (O.DetC SQ (.params_have_types P (.Env tys vs) xs ps) true → TCVL O P (param_types ps) xs) := by
+  obtain ⟨⟨β, h⟩, i⟩ := params_ok (O := O) (P := P) (Q := fun T x => TCV O P T x) xs ps (.Env tys vs) (by
+    intro env' he x _ T hT
+    obtain ⟨tys', w⟩ := env'
+    obtain ⟨w1, i1⟩ := foOk hO (Sf P) _ x (Nat.lt_succ_self _) 1 noS tys' w (fun _ => false) T (sen_none _ _) (hp T hT).fo
+    exact ⟨w1, fun h => by have := (i1 h).1; rwa [dsubst_noS] at this⟩)
+  have hc := Oracle.Det.detC (S := SQ) sq_equivalence hT.rhs_sq h
+  refine ⟨⟨β, hc⟩, fun hd => ?_⟩
+  cases Oracle.DetC.classFun sq_equivalence hT.rhs_sq hd (sq_equivalence.refl _) hc
+  exact tcvl_iff_forall₂.2 (i h)
+
+/-- They are the same in environments of the same type bindings. -/
+theorem params_same (hT : O.Answered) {ps : List Param} (hp : ∀ T ∈ param_types ps, QuantOk P T)
+    {tys : List TypeBinding} {vs1 vs2 : List Binding} {xs : List Value} {β : Bool}
+    (h : O.DetC SQ (.params_have_types P (.Env tys vs1) xs ps) β) :
+    O.DetC SQ (.params_have_types P (.Env tys vs2) xs ps) β :=
+  h.inv hT.rhs_sq (Inox.Local.sq_pht_agree fun z hz => by rw [quant_fv hp z] at hz; cases hz)
+
+/-! ## Truths with other answers -/
+
+section
+variable {qa1 qa2 : Question → Bool} {c1 c2 : Env}
+
+theorem lists_mono : ∀ {es : List Expr},
+    (∀ e ∈ es, ∀ pos, qa1 (asksHolds P pos c1 e) = true → qa2 (asksHolds P pos c2 e) = true) →
+    (all_hold_with O qa1 P c1 es = true → all_hold_with O qa2 P c2 es = true) ∧
+      (some_holds_with O qa1 P c1 es = true → some_holds_with O qa2 P c2 es = true) ∧
+      (all_fail_with O qa1 P c1 es = true → all_fail_with O qa2 P c2 es = true) ∧
+      (some_fails_with O qa1 P c1 es = true → some_fails_with O qa2 P c2 es = true)
+  | [], _ => ⟨id, id, id, id⟩
+  | e :: es, h => by
+    obtain ⟨h1, h2, h3, h4⟩ := lists_mono (es := es) fun e he => h e (.tail _ he)
+    have ha : qa1 (.holds P c1 e) = true → qa2 (.holds P c2 e) = true := h e (.head _) true
+    have hb : qa1 (.fails P c1 e) = true → qa2 (.fails P c2 e) = true := h e (.head _) false
+    simp only [all_hold_with, some_holds_with, all_fail_with, some_fails_with, Bool.and_eq_true, Bool.or_eq_true]
+    exact ⟨fun h => ⟨ha h.1, h1 h.2⟩, fun h => h.imp ha fun h => ⟨hb h.1, h2 h.2⟩, fun h => ⟨hb h.1, h3 h.2⟩,
+      fun h => h.imp hb fun h => ⟨ha h.1, h4 h.2⟩⟩
+end
+
+/-- Free variables of the operands of a proposition, but those that it binds, are its own. -/
+def SubFree (a p : Expr) : Prop := ∀ z, occurs_free z a = true → occurs_free z p = true
+
+/-- **The definition of a proposition reads the truths of its operands only positively.** `qa1` answers for the
+environment `vs1` and `qa2` for `vs2`. -/
+theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Question → Bool} {tys : List TypeBinding}
+    {vs1 vs2 : List Binding} {Γ : List (Id × Ty)} {p : Expr} (h : PropR O P Q GT σ Γ p)
+    (hop : ∀ e, sizeOf e < sizeOf p → OperR O P Q GT σ Γ e → SubFree e p → ∀ pos,
+      qa1 (asksHolds P pos (.Env tys (cvars tys vs1 p)) e) = true → qa2 (asksHolds P pos (.Env tys (cvars tys vs2 p)) e) = true)
+    (hall : ∀ ps b, p = .Forall ps b → (∀ T ∈ param_types ps, QuantOk P T) → OperR O P Q GT σ (paramCtx σ ps ++ Γ) b → ∀ xs,
+      qa1 (.params_have_types P (.Env tys (cvars tys vs1 (.Forall ps (.BooleanLiteral true)))) xs ps) =
+        qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) ∧
+      (qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) = true →
+        ∀ bs, bind_all (param_ids ps) xs = .Ok bs → ∀ pos,
+          qa1 (asksHolds P pos (.Env tys (append_env bs (cvars tys vs1 p))) b) = true →
+            qa2 (asksHolds P pos (.Env tys (append_env bs (cvars tys vs2 p))) b) = true ∧
+              O.rhsWith qa2 (asksHolds P pos (.Env tys (append_env bs (cvars tys vs2 p))) b) = true)) (pos : Bool) :
+    O.rhsWith qa1 (propQ P pos (.Env tys vs1) p) = true → O.rhsWith qa2 (propQ P pos (.Env tys vs2) p) = true := by
+  have hf : SubFree p p := fun _ h => h
+  cases h with
+  | all hp hb =>
+    rename_i ps b
+    have hall := hall ps b rfl hp hb
+    cases pos
+    · simp only [propQ, Bool.false_eq_true, ite_false]
+      intro h
+      obtain ⟨xs, bs, h1, h2, h3⟩ := rhs_forall_fails.1 h
+      rw [(hall xs).1] at h1
+      exact rhs_forall_fails.2 ⟨xs, bs, h1, h2, ((hall xs).2 h1 bs h2 false h3).1⟩
+    · simp only [propQ, ite_true]
+      intro h
+      refine rhs_forall_iff.2 fun xs hx => ?_
+      obtain ⟨bs, hbs, hh, -, -⟩ := rhs_forall_iff.1 h xs (by rw [(hall xs).1]; exact hx)
+      obtain ⟨ha, hr⟩ := (hall xs).2 hx bs hbs true (hh hpp)
+      refine ⟨bs, hbs, fun _ => ha, fun (hq : progPartial P = true) => absurd hq (by simp [hpp]), fun n r hr' => ?_⟩
+      obtain ⟨m, v, hm, hv⟩ := (rhs_holds_iff true).1 hr
+      have := Inox.BridgeWith.eval_det hO (by rw [hr']; simp) (by rw [hm]; simp)
+      rw [hr', hm] at this
+      cases this
+      simpa only [valT, ite_true] using hv
+  | and h =>
+    have := lists_mono (O := O) (P := P) (es := _) fun e he => hop e (by have := List.sizeOf_lt_of_mem he; simp; omega) (h e he)
+      fun z hz => by simp only [occurs_free]; exact occurs_free_exprs_of_mem hz he
+    cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env]
+    · exact this.2.2.2
+    · exact this.1
+  | or h =>
+    have := lists_mono (O := O) (P := P) (es := _) fun e he => hop e (by have := List.sizeOf_lt_of_mem he; simp; omega) (h e he)
+      fun z hz => by simp only [occurs_free]; exact occurs_free_exprs_of_mem hz he
+    cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env]
+    · exact this.2.2.1
+    · exact this.2.1
+  | not h =>
+    have h1 := hop _ (by simp) h fun z hz => by simp only [occurs_free, hz]
+    have ht := h1 true; have hf := h1 false
+    simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht hf
+    cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env]
+    · exact ht
+    · exact hf
+  | implies ha hb =>
+    have h1 := hop _ (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h2 := hop _ (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
+    simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht1 hf1 ht2 hf2
+    cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env,
+      Bool.and_eq_true, Bool.or_eq_true]
+    · exact fun h => ⟨ht1 h.1, hf2 h.2⟩
+    · exact fun h => h.imp hf1 fun h => ⟨ht1 h.1, ht2 h.2⟩
+  | equals ha hb =>
+    have h1 := hop _ (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h2 := hop _ (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
+    simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht1 hf1 ht2 hf2
+    cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env,
+      Bool.and_eq_true, Bool.or_eq_true]
+    · exact fun h => h.imp (fun h => ⟨ht1 h.1, hf2 h.2⟩) fun h => ⟨hf1 h.1, ht2 h.2⟩
+    · exact fun h => h.imp (fun h => ⟨ht1 h.1, ht2 h.2⟩) fun h => ⟨hf1 h.1, hf2 h.2⟩
+  | ite hc ha hb =>
+    have h0 := hop _ (by simp <;> omega) hc fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h1 := hop _ (by simp <;> omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or, Bool.or_true]
+    have h2 := hop _ (by simp <;> omega) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have ht0 := h0 true; have hf0 := h0 false
+    have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
+    simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht0 hf0 ht1 hf1 ht2 hf2
+    cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env,
+      Bool.and_eq_true, Bool.or_eq_true]
+    · exact fun h => h.imp (fun h => ⟨ht0 h.1, hf1 h.2⟩) fun h => ⟨hf0 h.1, hf2 h.2⟩
+    · exact fun h => h.imp (fun h => ⟨ht0 h.1, ht1 h.2⟩) fun h => ⟨hf0 h.1, ht2 h.2⟩
+
+end
+
+end Inox.Joined

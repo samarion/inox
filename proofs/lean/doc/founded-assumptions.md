@@ -3,7 +3,7 @@
 The theorems of the certificates take `AssumptionsAlike` as a premise in every program whose functions
 assume something about function values: what is assumed holds alike of function values with equal results.
 `assumptionsAlike_of_founded` derives it from `FoundedAsms`, which nothing decides yet. This page states what
-a check can give, and plans the proof. Nothing on it is proved except where a name of a theorem is given.
+a check can give, what is proved of it, and what is left.
 
 ## The check
 
@@ -33,19 +33,61 @@ postcondition at a recursive call doesn't, although its recursion may decrease: 
 does a quantifier over a type parameter, and so does every program with a sort of functions that give values of the
 sort, such as a stream `S(next: Int => S)`.
 
-## The statement
+The check misses four conditions that the proof needs, and has to be corrected:
 
-    theorem asmsAlike_of_ranked (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hP : closedTC P = true)
-        (h : ranked P = true) : AsmsAlike O P
+- A constructor whose sort has an invariant counts as a call of the invariant.
+- A proposition is a value only in an assumption: `x => forall y. ...` is rejected.
+- The fields of the sorts are of declared types, which hold no propositions but in function values.
+- `progPartial P = false`: with a partial function, a quantifier holds also only where its body ends, so that the truth
+  of a proposition asks for more than the truths of its operands.
 
-for typed terms and values of every type. It gives `AsmsAlike` and not `FoundedAsms`, which is false of many
-programs that pass: `PropOk` and `Oracle.EndsFor` ask that the operands of an assumption have evaluations
-that end (`Oracle.EndsLow`). In a program with `loop(x) = loop(x)`, the closure `x => loop(x)` is a value of
-`Int => Int`, and `f(x) > 0` doesn't end at it, although its evaluation asks no assumption, so that nothing is
-undetermined. It isn't enough to ask instead that these evaluations ask only for determined assumptions:
-`bool_alike` relates runs in all answers that are consistent, and which assumptions a run asks isn't something
-that the relation of two runs says. So `FoundedAsms` stays, for recursion that decreases, and the check has a
-proof of its own.
+## What is proved
+
+    theorem asmsAlike_of_plan (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
+        (hC : FieldLvls C P) (hQ : AsmPlan O P Good Q G) : AsmsAlike O P
+
+(`Inox/Joined/AsmSelf.lean`), for typed terms and values of every type. `AsmPlan` says that the expressions have ranks:
+
+- `Q k` are the parts (`Parts`) of the expressions of the rank `k`. They call functions whose bodies are of `Q j` for a
+  `j ≤ k`, or that ask for no assumption (`SilentCall`). The bodies of their lambdas, and the operands of
+  what they assume, are of `Q j` for a `j < k`.
+- What they assume, and what type-checked closures assume, is a proposition that type checks (`PropR`), and that quantifies over closed
+  types without functions (`QuantOk`).
+- The bodies of the closures that the semantics admits are of some rank, and their variables of types of `G`, whose values hold
+  propositions only in function values.
+
+It gives `AsmsAlike` and not `FoundedAsms`, which is false of many programs that pass: `PropOk` and
+`Oracle.EndsFor` ask that the operands of an assumption have evaluations that end. In a program with
+`loop(x) = loop(x)`, the closure `x => loop(x)` is a value of `Int => Int`, and `f(x) > 0` doesn't end at it,
+although nothing is undetermined. So `FoundedAsms` stays, for recursion that decreases.
+
+The proof:
+
+1. `funRel` relates two function values if the results of the first with any consistent answers
+   (`Oracle.ConsistentC`) are results of the second where only the assumptions that are determined to hold do (`detAns`). It is
+   defined by recursion on the levels of the types (`atLvl_eq`, `funRel_iff`, in `AsmLevels.lean`).
+2. The definition of a proposition reads the truths of its operands only positively (`prop_rhs`, in `AsmTruth.lean`).
+3. Evaluation at the rank `k` keeps the relation (`eval_ranked`, in `AsmEval.lean`), by induction on `k`, then on the
+   fuel. A lambda needs its body at all fuels, and an assumption its operands, which are of lower ranks.
+   An operand that holds with some consistent answers is determined to hold (`oper_ranked`): if its definition held with
+   none, it would be determined not to hold. So an assumption that holds with some is determined to (`asm_ranked`).
+4. The values that the semantics admits are related to themselves (`self_rel`, in `AsmSelf.lean`).
+5. Now `AsmsAlike`, whose environments are related by another leaf relation, with one oracle. An assumption that holds in
+   the first is determined to, by 3 and 4. By induction on determination, what is determined to be true in the first
+   environment is in the second (`ask_alike`): the answers that say only what a step of determination needs make the
+   operands true in the first, so the oracle's answers do in the second, where 3 and 4 make that determined.
+
+## What is left
+
+1. The corrections of the check above.
+2. `AsmPlan` from the check: a rank `r` of a function gives the level `D * r + D - 1`, where `D` is more than the
+   depth of lambdas and propositions in any body, so that each lambda and each assumption is a level below what it is in.
+3. Every assumption of a program type checks at the instances that its functions are typed at. `tcE` asks this only of
+   those that have function values among their variables (`assumedAt`), so it is to be checked of the others.
+4. The lambdas that the oracle lists are those of the program (`Oracle.listing`), so the check reads their bodies with the program.
+5. Recursion that reaches no assumption (`silentFn`) needs no rank, as such an evaluation reads no answers
+   (`NoAsmEval.lean`).
+6. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
 
 **The interpretations.** `AssumptionsAlike` ranges over all programs that `InputProgram` gives, with any
 interpretations of the uninterpreted functions, and one of them may be `u(x) = h(y => u(y))`. So the check has
@@ -53,37 +95,3 @@ to read the interpretations as well (`rankedBy` does), and the theorem of the ce
 interpretations that a user gives: a condition that is decidable, in place of one that isn't. That changes what
 the final theorem says, and is to be decided before it is used there. In an input without uninterpreted
 functions, no premise is left.
-
-## The proof
-
-Consistent answers (`Oracle.ConsistentC`) agree on the determined questions and are free on the others. Take a set
-`V` of pairs of consistent answers, which holds `(q', q)` with `(q, q')`. Two closures of a type are *alike* for `V` if,
-on arguments of the type that are alike, their results with `q` and `q'` are alike for each `(q, q')` of `V`, and
-one gets stuck or has no value where the other does. At the other types, values are alike as the typed relation `TRq`
-says. So this is `TRq` with a leaf relation `L` that alone relates closures (`¬L.syn`, `TRi.sem`), and `L` is defined by
-recursion on the levels of the types (`lvlTy`): at a type of the level `d`, it asks for `TRq` with the `L` of the
-levels below `d`, which is the same at each level above that of the type.
-
-1. The relation, and that the `L` of all levels from that of a type on give the same `TRq` at the type.
-2. `StepOk`, from which `tr_step_s` proves that evaluation keeps `TRq`, takes any answers on both sides and any condition
-   on the parts of the expression (`Parts`). It has to take assumptions where `¬L.syn`: `Parts.prop` allows
-   propositions as values and assumptions at once, so `Parts` needs a field for the assumptions alone; and `StepOk.mono`
-   asks that what holds with the first answers holds with the second, which is only needed of what the expression assumes.
-3. **Main lemma**: a typed expression whose calls outside lambdas and propositions are of ranks up to `k`,
-   and the others of ranks below `k`, gives results that are alike in environments that are. By induction on `k`,
-   then on the fuel of one side: `StepOk` holds, as a call of the rank `k` takes the fuel, and a lambda and
-   the parts of an assumption, which need all fuels, have only calls of lower ranks. An application follows from the relation.
-4. An assumption in such an expression is determined, and alike in both environments: by 3 at the lower ranks with all pairs
-   of consistent answers, its operands give the same Booleans, and end alike, with the quantified values alike as they hold no
-   functions. So its definition gives the same with all consistent answers, which is a step of determination
-   (`Oracle.DetC.closed`). The typings that it asks are determined, as the quantified types have no refinement and the
-   invariants of the sorts come to no assumption (`NoAsmTypesDet.lean`).
-5. A closure that type checks is alike to itself, by 3 at all ranks: it is a typed expression in an environment
-   of smaller values. What it assumes, if the oracle lists it, is what a function of the program assumes (`AsmOk`).
-6. `AsmsAlike` is about environments that `TRq` relates with another leaf relation `L'`, which keeps the evaluations
-   with one oracle, of the consistent answers `q`. These are alike for the pair `(q, q)` alone: closures of one body by 3, and those
-   that `L'` relates by 5 for one of them, as their results on the same arguments are related. With 3 for
-   this pair, the parts of an assumption give the same in both environments with `q`, and by 4 it is determined in each.
-7. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
-
-Recursion that reaches no assumption (`silentFn`) needs no rank, as such an evaluation reads no answers (`NoAsmEval.lean`).

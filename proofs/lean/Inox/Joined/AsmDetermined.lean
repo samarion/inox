@@ -33,7 +33,7 @@ theorem LamsFit.parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : 
     [ht : Takes A P l] {e : Expr} {r : Root} (h : LamsFit A P GT σ r.tys Γ e) :
     partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
   rcases h with h | ⟨h, hT⟩
-  · exact partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+  · exact partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ e (Nat.lt_succ_self _) Γ
       fun Δ ps b hm => absurd hm (h Δ ps b)
   · exact ht.parts h r hT
 
