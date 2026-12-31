@@ -187,7 +187,8 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   of those that the lambda captures (`lamArgs_dec` in
   [`Applications.lean`](../Inox/Joined/Applications.lean)). It isn't asked that the lowering keeps
   their equality: captured values may be sets, maps, tuples and values of datatypes with function
-  values in them. The parameters of functions that lambdas capture have these kinds, too, so the
+  values in them. A captured tuple that the query passes as a value of the datatype of the tuples
+  is of the kind of this datatype (`Link.capOk`). The parameters of functions that lambdas capture have these kinds, too, so the
   arguments of the calls are of them. For the results of operations, `shapeK`
   ([`Shape.lean`](../Inox/Lowered/Shape.lean)) gives the kind of Booleans, of literal strings and of
   unsigned bit-vectors.
@@ -243,6 +244,13 @@ as an assumption that fails would have no value:
   typing of the function value that an application applies. Both have a value only where the
   expression does, so an expression that fails or doesn't terminate is still lowered to one that
   may.
+
+- The result of an uninterpreted function whose result type is a refinement is lowered to the call
+  under the assumption of the refinement at it. Where the refinement mentions a parameter, Inox binds
+  the arguments and the result first: `(let ((a e)) (let ((r (u a))) (assume (and (typing r) p) r)))`
+  (`Lowers.unintRefLet`, and `Lowers.unintRefGuardLet` where the interpretation of the function
+  guards the refinement by the typings of its arguments). The assumption may have the typing of the
+  result by the symbol of the result type as its first conjunct (`TypedRef`).
 
 ## What the query is, read from the certificates
 
@@ -451,8 +459,8 @@ quotient has a class then, but those of representations whose quotient parts are
 fields of these classes, which are their own classes too (`nestClasses_parts`). A kind of maps of quotients in
 a representation is left out (`nestKind`).
 
-The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
-`Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
+The sort of a quotient or of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
+`Joined/InvFlat.lean`), which may call functions on the quotients in a value (`InvsRead`, `Joined/InvsRead.lean`), as the values of the input then have their types whatever the solver assumes. The query
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
 to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
 one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
@@ -517,7 +525,11 @@ or take and give values of datatypes with fields of function types that the prog
 values by the extensional equality at the types that the query compares by their results (`fnXq`,
 `Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The applications of a lambda run its body in the query
 where the equation of the certificate has the lowering of the body (`quotBodyOk`, `Certify/QuotLams.lean`), also
-with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). The simplified body of a
+with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). Where a body reads its parameters of quotients
+with functions of quotients, it has the same value with any members of the classes of the arguments, as the function
+values are congruent. The clause of the application is then with the members that the certificate has
+(`lamReadsX`, `Certify/LamReads.lean`, `quotLamReads_runs`, `Certify/LamReadsLink.lean`), so that a construction in
+the body is one of these. The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 
@@ -525,8 +537,7 @@ from a construction of a quotient. The certificates of these are refused too:
 - those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
-- those with an invariant on the sort of a quotient itself, or that have sets of values of one whose
-  representations have an invariant,
+- those that have sets of values of a quotient whose sort or whose representations have an invariant,
 - those that need the class of a construction whose representation has an invariant, where neither the
   constructors of the representation nor a call with a value of the class function show that it holds,
 - those that apply function values under partial functions in the bodies of quantifiers that they assume,

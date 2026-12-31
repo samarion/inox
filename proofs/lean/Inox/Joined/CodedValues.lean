@@ -369,6 +369,47 @@ end Lower
 section Link
 variable {R : InputRead} {L : Link} {S : List Id}
 
+theorem toldPartsL_mem : ∀ {Ts : List Ty} {T : Ty}, toldPartsL Ts = true → T ∈ Ts → toldParts T = true
+  | _ :: _, _, h, .head _ => by simp only [toldPartsL, Bool.and_eq_true] at h; exact h.1
+  | _ :: _, _, h, .tail _ hm => by
+    simp only [toldPartsL, Bool.and_eq_true] at h; exact toldPartsL_mem h.2 hm
+
+theorem toldTy_of_b {P : Program} {T : Ty} (h : toldB P T = true) : ToldTy P T := by
+  simp only [toldB, Bool.and_eq_true, covB] at h
+  generalize adtReach _ _ _ [] (adtsOf T) = L at h
+  simp only [List.all_eq_true] at h
+  obtain ⟨hT, hL, hm⟩ := h
+  refine ⟨fun U => toldParts U = true ∧ ∀ q ∈ adtsOf U, q ∈ L, ⟨hT, fun q hq => memQ_sound (hm q hq)⟩, ?_⟩
+  rintro U ⟨hU, hq⟩
+  cases U <;> simp only [toldParts, Bool.false_eq_true] at hU <;> simp only [ToldStep, scalarT]
+  case TupleType Ts =>
+    exact fun T hT => ⟨toldPartsL_mem hU hT, fun q h => hq q (by simp only [adtsOf]; exact adtsOfL_mem hT q h)⟩
+  case ADTType s tps =>
+    intro c Fs hF F hFm
+    have hst := hL _ (hq (s, tps) (by simp [adtsOf]))
+    have hF0 := hF
+    unfold ctorTys at hF
+    split at hF
+    · rename_i c0 s' fs s0 tparams inv eq hc hss
+      obtain ⟨hm, s1, fs1, hk⟩ := Inox.Simplified.lookup_ctor_mem hc
+      cases hk
+      have := List.all_eq_true.mp hst _ hm
+      simp only [hF0, Bool.and_eq_true, List.all_eq_true] at this
+      exact ⟨toldPartsL_mem this.1 hFm, fun q hq => memQ_sound (this.2 q (adtsOfL_mem hFm q hq))⟩
+    · cases hF
+
+/-- What `Link.toldArg` checks. -/
+theorem toldArg_spec {s : Id} {Us : List Ty} (h : L.toldArg R s Us = true) :
+    L.kdom s Us = true ∧ L.kdOk R = true ∧ ToldTy R.program (erase (.ADTType s Us)) ∧
+      ∀ s tps, L.kdom s tps = true → sortEq (pSs R.program) s = true → ∀ c Fs,
+        ctorTys (pCs R.program) (pSs R.program) s (erase_all tps) c = some Fs →
+          EqEv R.program s (erase_all tps) Fs := by
+  simp only [Link.toldArg, Bool.and_eq_true] at h
+  refine ⟨h.1.1.1, h.1.1.2, toldTy_of_b h.1.2, fun s tps hd hs c Fs hF => ?_⟩
+  have := eqCovB_ok (List.all_eq_true.mp h.2 _ (kdom_mem hd))
+  simp only [erase] at this
+  exact this.eqEv hF hs
+
 /-- A value of a kind and a type of `Link.classOk` that is lowered at the codes of the link holds the
 codes of its function values at the types of their places. -/
 theorem coded_of_classOk {k : LK} {U : Ty} (hk : L.classOk R k U = true) {x a : Value}
@@ -460,9 +501,10 @@ theorem coded_of_argN
     exact .inl ⟨⟨by rw [argL_argK ha]; exact hfa, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
-    rcases hT with hT | ⟨-, hk⟩
+    rcases hT with (hT | ⟨-, hk⟩) | hT
     · exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1
-    exact coded_of_classOk hk tx h1
+    · exact coded_of_classOk hk tx h1
+    · exact .same (toldArg_spec hT).2.2.1 h1
   | .IntegerType, hT, x, a, tx, h1 | .BooleanType, hT, x, a, tx, h1 | .UnitType, hT, x, a, tx, h1
   | .CharType, hT, x, a, tx, h1 | .RealType, hT, x, a, tx, h1 | .StringType, hT, x, a, tx, h1
   | .FPType _ _, hT, x, a, tx, h1 | .RoundingModeType, hT, x, a, tx, h1

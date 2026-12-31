@@ -430,6 +430,7 @@ trait TypeTemplates { self: Templates =>
   }
 
   private def instantiateTypeConstraint(blocker: Encoded, typing: Typing): Clauses = {
+    typed(typing)
     typing.instantiator match {
       // the typing of a quantified variable guards the quantifier
       case Constraint(_, _, true, true, _, _) => unfoldTypeParameters(typing.tpe)

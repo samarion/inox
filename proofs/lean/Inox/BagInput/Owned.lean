@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.ErasedCheck
 public import Inox.BagOwned
 public import Inox.BagInput.SolutionAt
 public import Inox.PairTy
@@ -135,29 +136,6 @@ theorem pairCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : 
         exact .tupleCons (pairCheck_sound n h.1) (pairCheck_sound n h.2)
       · cases h
     · cases h
-
-/-- The largest part of a list whose elements `p` accepts given this part, in at most `m` steps. -/
-def keepAll {α : Type} (p : List α → α → Bool) : Nat → List α → List α
-  | 0, _ => []
-  | m + 1, G => if G.all (p G) then G else keepAll p m (G.filter (p G))
-
-theorem keepAll_all {α : Type} {p : List α → α → Bool} :
-    ∀ (m : Nat) (G : List α), ∀ e ∈ keepAll p m G, p (keepAll p m G) e = true
-  | 0, _, _, h => by simp [keepAll] at h
-  | m + 1, G, e, h => by
-    unfold keepAll at h ⊢
-    split
-    · next hG => exact List.all_eq_true.1 hG e (by simpa only [hG, ite_true] using h)
-    · next hG => exact keepAll_all m _ e (by rwa [ite_eq_right hG] at h)
-
-theorem keepAll_sub {α : Type} {p : List α → α → Bool} :
-    ∀ (m : Nat) {G : List α} {e : α}, e ∈ keepAll p m G → e ∈ G
-  | 0, _, _, h => by simp [keepAll] at h
-  | m + 1, G, e, h => by
-    unfold keepAll at h
-    split at h
-    · exact h
-    · exact (List.mem_filter.1 (keepAll_sub m h)).1
 
 /-- Whether the sort `e` is encoded as `Inox.Encoded.PairSorts` says, where its fields are of types of
 `pairCheck` for the sorts `G`. -/

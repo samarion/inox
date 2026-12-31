@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.CapTypes
 public import Inox.Certify.Lambdas
 public import Inox.Joined.EvalAdmitted
 public import Inox.Joined.SimpSame
@@ -245,16 +246,43 @@ theorem lamNames_mem {R : InputRead} {r : TermSteps} {L : Link} {C : List SmtTer
 /-- The types of the variables of the body of the lambda `s`, whose parameters are of the types `Ts`:
 those of the parameters, and those that the kinds of the captured variables tell. -/
 def LamSrc.tys (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) : List (Id × Ty) :=
-  (param_ids s.ps).zip Ts ++ s.caps.filterMap fun p => (kindVTy R L (s.kd p.src)).map (p.src, ·)
+  (param_ids s.ps).zip Ts ++ s.caps.filterMap fun p => (capDTy R L (s.kd p.src)).map (p.src, ·)
+
+/-- The kinds whose values need no table of the constructors: those of primitive values and of codes. -/
+def plainKind (k : LK) : Bool := primParam k || (k matches .code _)
+
+theorem has_plain {T T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {k : LK} {v : Value}
+    (hk : plainKind k = true) (h : Has T Cd k v) : Has T' Cd k v := by
+  cases h <;> first
+    | (simp [plainKind, primParam] at hk; done)
+    | (constructor; done)
+    | (constructor; assumption)
+
+/-- The table without constructors and function values. -/
+def plainTab : Inox.Simplified.KindTab := ⟨fun _ _ => none, fun _ => [], fun _ => none, fun _ => none⟩
+
+/-- The kind of the values of the type `T`, of the integers and the Booleans. -/
+def primTyKind (T : Ty) : Option LK :=
+  match erase T with
+  | .IntegerType => some .int
+  | .BooleanType => some .bool
+  | _ => none
+
+/-- The variables of the body of the lambda `s` that surely have values, with their kinds: those of the types `Γ`, and the
+captured ones. -/
+def LamSrc.plains (s : LamSrc) (Γ : List (Id × Ty)) : List (Id × LK) :=
+  (Γ.map Prod.fst).filterMap (fun x => ((ibVarTy Γ x).bind primTyKind).map (x, ·)) ++ s.caps.filterMap fun p =>
+    if p.src ∈ param_ids s.ps then none else if plainKind (s.kd p.src) then some (p.src, s.kd p.src) else none
 
 /-- What holds of the variables of the body of the lambda `s`, whose parameters are of the types `Ts`:
 those whose values are of a datatype with one constructor are of this constructor, by their types or by
-the kinds of the captured variables. -/
+the kinds of the captured variables, and the others have values of their kinds (`LamSrc.plains`). -/
 def LamSrc.facts (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) : List Inox.Simplified.Fact :=
-  ctorFacts R.ctors (s.tys R L Ts) ++ s.caps.filterMap fun p => if p.src ∈ param_ids s.ps then none else
+  .kinded plainTab (s.plains (s.tys R L Ts)) :: (ctorFacts R.ctors (s.tys R L Ts) ++ s.caps.filterMap fun p =>
+    if p.src ∈ param_ids s.ps then none else
     match kindClass R L 1 (s.kd p.src) with
     | .data c _ => some (.holds (.IsConstructor (.Variable p.src) c))
-    | _ => none
+    | _ => none)
 
 /-- The names of the parameters of `s` are distinct, and so are those of the captured variables, which
 are free in the lambda. -/
@@ -298,7 +326,7 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty 
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
         !L.jfTy (erase (L.dTy R s1.h)) && s1.okB && s2.okB then
-      let fo := resOkB R Ts U
+      let fo := resOkB R U
       let c2s := if fo then B s2 Ts else [s2.b]
       (if fo then B s1 Ts else [s1.b]).flatMap fun c1 => c2s.filterMap fun c2 =>
         match lamPairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
@@ -396,7 +424,7 @@ theorem LamSrc.lookup_captured {s : LamSrc} (hs : s.okB = true) (w : LiftCap →
   exact LamSrc.lookup_vars hs w p hp
 
 /-- The variables of the body of `s` have values of their types. -/
-theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
+theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] (hs : s.okB = true) {Ts : List Ty}
     {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
     {xs : List Value} (hxs : TCVL O R.program (erase_all Ts) xs) {bx : List Binding}
     (hb : bind_all (param_ids s.ps) xs = .Ok bx) :
@@ -414,18 +442,54 @@ theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s
     obtain ⟨c', hc', he'⟩ := List.mem_filterMap.mp hT
     obtain ⟨V', hV', he'⟩ := Option.map_eq_some_iff.mp he'
     cases he'
-    refine ⟨w c', ?_, ((tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV').weak⟩
+    refine ⟨w c', ?_, ((tcv_of_cap (hw c' hc')).1 _ hV').weak⟩
     rw [lookup_bind_not _ hb h2]
     exact LamSrc.lookup_captured hs w c' hc'
 
 /-- The facts of the variables of the body of `s` hold. -/
-theorem LamSrc.factsH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
+theorem has_int {A : Ask} {P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {v : Value}
+    (h : TCVA A P .IntegerType v) : Has T Cd .int v := by
+  cases h with
+  | base h => cases v <;> simp [baseV] at h; constructor
+
+theorem has_bool {A : Ask} {P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {v : Value}
+    (h : TCVA A P .BooleanType v) : Has T Cd .bool v := by
+  cases h with
+  | base h => cases v <;> simp [baseV] at h; constructor
+
+theorem LamSrc.factsH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} [CloOk R L] (hs : s.okB = true) {Ts : List Ty}
     {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
     {xs : List Value} (hxs : TCVL O R.program (erase_all Ts) xs) {bx : List Binding}
     (hb : bind_all (param_ids s.ps) xs = .Ok bx) (As : Asm) (m : Int) :
     ∀ f ∈ s.facts R L Ts, f.Holds (A := As) O R.program m (.Env []
       (append_env bx (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))))) := by
   intro f hf
+  rcases List.mem_cons.mp hf with rfl | hf
+  · refine ⟨CodeTy O R L, fun q hq => ?_, ⟨fun _ _ _ _ h => by simp [plainTab] at h, fun _ _ _ _ h => by simp [plainTab] at h⟩,
+      fun _ _ _ _ h => by simp [plainTab] at h⟩
+    rcases List.mem_append.mp hq with hq | hq
+    · obtain ⟨x, -, hq⟩ := List.mem_filterMap.mp hq
+      obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp hq
+      obtain ⟨T, hT, hk⟩ := Option.bind_eq_some_iff.mp hk
+      obtain ⟨vars, he, hv⟩ := LamSrc.ctxH hs hw hxs hb
+      cases he
+      obtain ⟨v, hx, ht⟩ := hv x T hT
+      refine ⟨v, hx, ?_⟩
+      unfold primTyKind at hk
+      split at hk
+      · next h => cases hk; rw [h] at ht; exact has_int ht
+      · next h => cases hk; rw [h] at ht; exact has_bool ht
+      · cases hk
+    · obtain ⟨p, hp, hq⟩ := List.mem_filterMap.mp hq
+      split at hq
+      · cases hq
+      next hnp =>
+      split at hq
+      swap
+      · cases hq
+      next hk =>
+      cases hq
+      exact ⟨w p, by rw [env_vars, lookup_bind_not _ hb hnp]; exact LamSrc.lookup_captured hs w p hp, has_plain hk (hw p hp)⟩
   rcases List.mem_append.mp hf with hf | hf
   · exact ctorFacts_hold m (LamSrc.ctxH hs hw hxs hb) f hf
   · obtain ⟨p, hp, hf⟩ := List.mem_filterMap.mp hf
@@ -468,8 +532,8 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
   exact ⟨hc.1.2, hc.2⟩
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
-theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {L : Link}
+theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} [CloOk R L]
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {B : LamSrc → List Ty → List Expr} (hB : ∀ s Ts, ∀ c ∈ B s Ts, c ∈ s.bodies R L Ts)
@@ -566,10 +630,10 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
       (s2.closure w') := by
     have hev := clo_ev_pairs (vs := env_vars (capture (.Env [] (s1.vars w1)) (.Lambda s1.ps s1.b)))
       (vs' := env_vars (capture (.Env [] (s2.vars w')) (.Lambda s2.ps s2.b))) (lamPairsOf_eq hxs) fun x y hm => ?_
-    · cases hU : resOkB R Ts U with
+    · cases hU : resOkB R U with
       | true =>
         rw [hU, ite_eq_left rfl] at hc1 hc2
-        exact csame_of_bodies hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hO hEC hTW hR hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+        exact csame_of_bodies hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
           (fun ys hys bx hbx => LamSrc.ctxH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
           (fun ys hys bx hbx => LamSrc.ctxH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
           (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
@@ -676,7 +740,7 @@ theorem liftedLam_val {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) {sg : Sig} {caps : List LiftCap} {defs : List (SmtTerm × SmtTerm)}
+      (.Env [] bs) M) [AppsValued O R r L0 M] {sg : Sig} {caps : List LiftCap} {defs : List (SmtTerm × SmtTerm)}
     (h : srcOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (.call sg caps defs) = true)
     {ps : List Param} {b : Expr} {hd : Id} (hlk : (L.sig R).lams sg.name = some (ps, b, .code hd))
@@ -756,7 +820,7 @@ theorem liftedLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (.Env [] bs) M) {sg : Sig} {caps : List LiftCap} {defs : List (SmtTerm × SmtTerm)}
+      (.Env [] bs) M) [AppsValued O R r L0 M] {sg : Sig} {caps : List LiftCap} {defs : List (SmtTerm × SmtTerm)}
     (h : srcOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (.call sg caps defs) = true) {s : LamSrc}
     (hs : lamSrc? R L (dataOf r)

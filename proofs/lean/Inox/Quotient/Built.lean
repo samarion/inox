@@ -133,10 +133,10 @@ theorem look_bind {x : Id} {T : ST} {v : Value} : ∀ {ids : List Id} {Ts : List
 /-! ## Two evaluations with the reads of the chosen members -/
 
 /-- Values of the same class satisfy the same invariants. -/
-theorem pos_class {O : Oracle} {P : Program} {v w : Value} (h : Classes.Same v w) :
-    Pos O P v ↔ Pos O P w := by
+theorem pos_class {O : Oracle} {P : Program} (hR : O.Respects) {F : Id → List Ty → Option (List Shape)}
+    {S : Shape} {v w : Value} (h : Classes.Same v w) : Pos O P F S v ↔ Pos O P F S w := by
   induction h with
-  | step h => exact ⟨fun hv => pos_ev hv h, fun hw => pos_ev hw (Equivalent.eqv_symm h)⟩
+  | step h => exact ⟨fun hv => pos_ev hR hv h, fun hw => pos_ev hR hw (Equivalent.eqv_symm h)⟩
   | symm _ ih => exact ih.symm
   | trans _ _ i1 i2 => exact i1.trans i2
 
@@ -145,7 +145,7 @@ theorem good_class {O : Oracle} {P : Program} {F : Id → List Ty → Option (Li
     {Rep : Id → List Ty → Value → Prop} (hR : O.Respects) (hs : RespRep P Rep)
     {S : Shape} {v w : Value} (h : Classes.Same v w) :
     Good O P F Rep S v ↔ Good O P F Rep S w :=
-  and_congr (hasS_class hR hs h) (pos_class h)
+  and_congr (hasS_class hR hs h) (pos_class hR h)
 
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
@@ -187,9 +187,14 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_, ?_, ?_,
     fun h => ⟨sel_classGraph_none h, sel_classGraph_none h⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, select_classGraph_plain hq _ _⟩⟩
-  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) hr hv
+  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) hr hv
+    · obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr
+        ((fcall_heldBy hH _ _ _ _).symm.trans hv)
+      obtain ⟨N, hN⟩ := hw
+      exact ⟨w, ⟨N, fun m hm => (fcall_heldBy hH _ _ _ _).trans (hN m hm)⟩, r⟩
   · cases hr : readFn P f with
     | some sel => exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1
     | none =>

@@ -76,4 +76,22 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   rw [@negated_kinds ⟨false, [], []⟩]
   exact ⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩
 
+/-- The congruence of the values doesn't depend on the functions that the input says have refined results. -/
+theorem congruentValues_refined {O : Oracle} {R : InputRead} {l : List Id} {vs : List Value}
+    (h : R.CongruentValues O vs) : ({ R with refined := l } : InputRead).CongruentValues O vs := by
+  unfold InputRead.CongruentValues at h ⊢
+  exact h
+
+/-- The assumption doesn't depend on the functions that the input says have refined results. -/
+theorem quotientsAssumed_refined {O : Oracle} {R : InputRead} {l : List Id}
+    (h : R.QuotientsAssumed O) : ({ R with refined := l } : InputRead).QuotientsAssumed O := by
+  unfold InputRead.QuotientsAssumed at h ⊢
+  dsimp only at h ⊢
+  intro hq
+  have ⟨h, h'⟩ := h hq
+  refine ⟨⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩, fun hn => ?_⟩
+  have h := h' ((@negCheck_refined ⟨false, [], []⟩ R l).symm.trans hn)
+  rw [@negated_refined ⟨false, [], []⟩]
+  exact ⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩
+
 end Inox.Joined

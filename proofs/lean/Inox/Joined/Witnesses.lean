@@ -901,9 +901,9 @@ theorem witV0_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
 
 /-- What `totalFnTy` gives of a type of function values without refinements. -/
-theorem totalFnTy_shape {T : Ty} (hT : FnShape T) (h : totalFnTy T = true) :
+theorem totalFnTy_shape {D : Ty → Bool} {T : Ty} (hT : FnShape T) (h : totalFnTy D T = true) :
     (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true := by
+      ∃ qs W, T = .PiType qs W ∧ ∀ A ∈ param_types qs, detTy A = true ∨ D A = true := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩ <;> exact totalFnTy_spec h
 
 /-- The values of the witnesses: of the integers or the Booleans, of a sort of closed type
@@ -2222,7 +2222,7 @@ theorem inv_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Typi
         decide_eq_true_eq] at hu
       obtain ⟨_, _, N, r, hN, hr⟩ := hu
       obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
-      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
+      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ (by rw [hO.resolve_all]; exact invArgsOk_nil _ _) hu0 hN
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := Gs) (O := O)
         (P := .Program fns cs ss is eqs ft) hm f [] (env_types E) [.ADTV c tps vs]).ok hN

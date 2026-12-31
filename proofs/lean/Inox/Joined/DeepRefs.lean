@@ -401,6 +401,7 @@ theorem symFnRefs_interps [ByResults] (R : InputRead) (is : List Interpretation)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     symFnRefs { R with interps := is } r L V ways cs = symFnRefs R r L V ways cs := rfl
 
+unseal Link.rtypSym in
 theorem deepRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
     deepRefs { R with interps := is } r L V ways cs = deepRefs R r L V ways cs := by

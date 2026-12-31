@@ -295,6 +295,15 @@ noncomputable def leastX (O : Oracle) (P : Program) (F : Id → List Ty → Opti
     (Rep : Id → List Ty → Value → Prop) (a : Value) : Value :=
   Classical.epsilon (LeastX O P F Rep a)
 
+/-- `ch` chooses the least members of the classes of the values of the shapes of sorts (`leastX`). It may
+choose any member of the classes of other values. -/
+def AgreesX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (ch : Value → Value) : Prop :=
+  ∀ s tps a, HasX O P F Rep (.adt s tps) a → ch a = leastX O P F Rep a
+
+theorem agreesX_leastX {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+    {Rep : Id → List Ty → Value → Prop} : AgreesX O P F Rep (leastX O P F Rep) := fun _ _ _ _ => rfl
+
 section
 variable {O : Oracle} {Ps : Program} {F : Id → List Ty → Option (List Shape)}
   {Rep : Id → List Ty → Value → Prop}

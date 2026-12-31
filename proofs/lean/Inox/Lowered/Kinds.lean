@@ -1228,6 +1228,11 @@ structure LSig where
   interpretation at them, and the function that applications of function values of that code
   call -/
   unintsT : Id → List Ty → Option (Id × Id) := fun _ _ => none
+  /-- the uninterpreted functions of the input without parameters, at type arguments, with the
+  function of no parameters of Logos that their calls are lowered to calls of, and the function
+  whose applications of the code of their interpretation have its results, which gives the kind of
+  these (`Source.uconst`) -/
+  uconst : Id → List Ty → Option (Id × Id) := fun _ _ => none
   /-- the uninterpreted functions of the input, at type arguments, whose calls the lowering
   guards by the typing of the code of their interpretation: the typing symbol of the query of that
   code, which holds of it (`hUn`) -/
@@ -1242,6 +1247,9 @@ structure LSig where
   /-- the kinds whose values each typing symbol of the query holds of, whatever expression gives
   them: those of its type, where Inox types every value of the kind (`ValTypOk`) -/
   valKinds : Id → List LK := fun _ => []
+  /-- the typing symbols of the query that hold of the results of the applications of the function
+  values that a function of `apps` applies: those of the type of these results (`AppTypOk`) -/
+  apptyp : Id → Id → Bool := fun _ _ => false
   /-- the typing symbols of the query, whose calls are `true` or `false` of every value
   (`TypBoolOk`) -/
   typs : Id → Bool := fun _ => false
@@ -1320,7 +1328,7 @@ structure LSig where
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
   /-- the fields that held expressions may select: none of the representations of quotients
-  (`Inox.Joined.nonRep`) -/
+  (`Inox.Joined.heldIds`) -/
   heldSel : Id → Bool := fun _ => true
   /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
   the same value on the graph as in the semantics only where it is held -/
@@ -1388,6 +1396,11 @@ where the input does (`lowers_stuck`) -/
   then has the value of the expression where this has one, but may have one where it has none, so that
   no quantifiers are lowered, whose instances that fail don't count -/
   loose : Bool := false
+  /-- the constructors that the lowered input may construct: those whose constructions the values of
+  the kinds needn't hold (`Source.good`), as those of constructors with refined fields, aren't -/
+  builds : Id → Bool := fun _ => true
+  /-- the constructors whose values all satisfy the invariant of their sort -/
+  invHead : Id → Bool := fun _ => false
 
 /-- Whether the operands that the lowering drops or inlines must have values: under partial functions,
 unless the signature lets them fail (`LSig.loose`). -/
@@ -1560,8 +1573,9 @@ def LSig.invB (S : LSig) : LSig :=
     eqSorts := fun _ => false, clSorts := fun _ => false,
     absf := fun _ _ => none, reads := fun _ _ => none, selReads := fun _ _ => none,
     apps := fun _ => none, unints := fun _ => none, unintsT := fun _ _ => none,
-    gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
-    lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
+    uconst := fun _ _ => none, gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
+    lams := fun _ => none, valKinds := fun _ => [],
+    apptyp := fun _ _ => false, typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
     inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
     constOf := fun _ _ => none, fpOf := fun _ => none, lemmas := fun _ => none,
@@ -3502,6 +3516,66 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
     | .FunctionInvocation f [] es => (es.mapM r).map (.FunctionInvocation f [])
     | _ => none
 
+/-- The integer that `e` is in the body of the invariant of a construction, as `instInv` reads it: a literal,
+or the selection of a field of `p` whose argument is a literal. -/
+def intVal (p : Id) (fields : List Param) (args : List Expr) : Expr → Option Int
+  | .IntegerLiteral i => some i
+  | .ADTSelector (.Variable q) f => if q = p then match pick fields args f with
+      | some (.IntegerLiteral i) => some i
+      | _ => none
+    else none
+  | _ => none
+
+/-- The conjunction of the values that `r` gives the expressions, up to the first that is false. -/
+def andVal (r : Expr → Option Bool) : List Expr → Option Bool
+  | [] => some true
+  | e :: es => match r e with
+    | some true => andVal r es
+    | some false => some false
+    | none => none
+
+/-- The disjunction of the values that `r` gives the expressions, up to the first that is true. -/
+def orVal (r : Expr → Option Bool) : List Expr → Option Bool
+  | [] => some false
+  | e :: es => match r e with
+    | some true => some true
+    | some false => orVal r es
+    | none => none
+
+/-- The value of the body `e` of the invariant of a construction of the constructor `c`, of the parameter
+`p`, where the arguments `args` of the fields `fields` decide it, `n` deep: whether `p` is of a constructor
+is whether it is `c`, and the parts that a condition leaves out may select fields that `c` doesn't have.
+Inox drops the check of an invariant that it simplifies to `true` so. -/
+def invVal (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Bool
+  | 0, _ => none
+  | n + 1, e =>
+    let r := invVal c p fields args n
+    let i := intVal p fields args
+    match e with
+    | .BooleanLiteral b => some b
+    | .Not a => (r a).map (!·)
+    | .IsConstructor (.Variable q) d => if q = p then some (decide (d = c)) else none
+    | .LessEquals a b => (i a).bind fun x => (i b).map fun y => decide (x ≤ y)
+    | .LessThan a b => (i a).bind fun x => (i b).map fun y => decide (x < y)
+    | .GreaterEquals a b => (i a).bind fun x => (i b).map fun y => decide (y ≤ x)
+    | .GreaterThan a b => (i a).bind fun x => (i b).map fun y => decide (y < x)
+    | .And es => andVal r es
+    | .Or es => orVal r es
+    | .Implies a b => match r a with
+      | some true => r b
+      | some false => some true
+      | none => none
+    | .IfExpr d a b => match r d with
+      | some true => r a
+      | some false => r b
+      | none => none
+    | _ => none
+
+/-- The sort of the constructor `c` has no invariant, or one that all the values of `c` satisfy (`LSig.invHead`),
+or one that holds of the construction of `es` whatever the values of its variables (`invVal`). -/
+def LSig.invTrue (S : LSig) (c : Id) (es : List Expr) : Bool :=
+  S.invHead c || (S.invs c).all fun (p, fields, B) => S.plainFields fields && invVal c p fields es 1000 B == some true
+
 /-- `Γ` where the variable `x` is `true`. -/
 def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=
   fun z => if z = x then some (.BooleanLiteral true, .bool) else Γ z
@@ -3949,14 +4023,15 @@ theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ
 
 /-- The constructions of `c` with the type arguments `tps` are lowered to those of `c'`: at all type
 arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. The
-constructions of quotients are lowered to calls of functions (`LSig.absf`) instead. -/
+constructions of quotients are lowered to calls of functions (`LSig.absf`) instead, and the lowered input
+only constructs the constructors of `LSig.builds`. -/
 def LSig.CtorAt (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Prop :=
   S.quots c = false ∧ (S.ctors1 c = some c' ∨ (boundTys S.tenv tps = true ∧
-    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c'))
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c')) ∧ S.builds c = true
 
 /-- The constructor of `LSig.CtorAt`. -/
 def LSig.ctorAt (S : LSig) (c : Id) (tps : List Ty) : Option Id :=
-  if S.quots c then none else match S.ctors1 c with
+  if S.quots c || !S.builds c then none else match S.ctors1 c with
   | some c' => some c'
   | none => if boundTys S.tenv tps then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
     else none
@@ -3967,7 +4042,8 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
   split at h
   · cases h
   next hq =>
-  refine ⟨by simpa using hq, ?_⟩
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hq
+  refine ⟨by simpa using hq.1, ?_, hq.2⟩
   split at h
   · next hc => cases h; exact .inl hc
   · split at h
@@ -3977,11 +4053,12 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
 /-- `LSig.CtorAt`, as a check. -/
 def LSig.ctorAtB (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Bool :=
   !S.quots c && (S.ctors1 c == some c' || (boundTys S.tenv tps &&
-    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c'))
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c')) && S.builds c
 
 theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps c' = true) :
     S.CtorAt c tps c' := by
-  simpa [LSig.ctorAtB, LSig.CtorAt] using h
+  simp only [LSig.ctorAtB, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 /-- The function of `LSig.absf` that the constructions of a quotient with the type arguments `tps` are
 lowered to calls of, where `S.tenv` gives their type parameters types (`boundTys`). -/
@@ -4055,6 +4132,36 @@ theorem unintAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
   · next hc =>
     simp only [Bool.and_eq_true] at hc
     exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
+  · cases h
+
+/-- What the calls of the uninterpreted function `f` without parameters are lowered to at the type
+arguments `tps`, which have no refinements at the instance (`LSig.uconst`). -/
+def LSig.uconstAt (S : LSig) (f : Id) (tps : List Ty) : Option (Id × Id) :=
+  if tysAtB S.tenv tps (tps.map (tyAt S.tenv)) &&
+      tysEqB (erase_all (tps.map (tyAt S.tenv))) (tps.map (tyAt S.tenv)) then
+    S.uconst f (tps.map (tyAt S.tenv))
+  else none
+
+theorem uconstAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
+    (h : S.uconstAt f tps = some r) : ∃ θ, S.uconst f θ = some r ∧ TysAt S.tenv tps θ ∧
+      erase_all θ = θ := by
+  unfold LSig.uconstAt at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true] at hc
+    exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
+  · cases h
+
+/-- `uconstAt` with the types of the type arguments at the instance. -/
+theorem uconstAt_at {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
+    (h : S.uconstAt f tps = some r) : S.uconst f (tps.map (tyAt S.tenv)) = some r ∧
+      TysAt S.tenv tps (tps.map (tyAt S.tenv)) ∧
+      erase_all (tps.map (tyAt S.tenv)) = tps.map (tyAt S.tenv) := by
+  unfold LSig.uconstAt at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true] at hc
+    exact ⟨h, tysAt_of hc.1, tysEqB_eq hc.2⟩
   · cases h
 
 /-- The calls of the uninterpreted function `f` at the type arguments `θ` are lowered to applications
@@ -4355,7 +4462,9 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .Application f _ => match kindOf S Γ f with
     | some (.code g) | some (.fn g _) => (S.apps g).map (·.2)
     | _ => none
-  | .UninterpretedCall f tps _ => (S.unintOf f tps).bind fun r => (S.apps r.2.2).map (·.2)
+  | .UninterpretedCall f tps _ => match S.uconstAt f tps with
+    | some (_, g) => (S.apps g).map (·.2)
+    | none => (S.unintOf f tps).bind fun r => (S.apps r.2.2).map (·.2)
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
     | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f
