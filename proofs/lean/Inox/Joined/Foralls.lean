@@ -7482,8 +7482,9 @@ def ownEqTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (
 
 /-- The assumption `c` of the query is the call of the typing function of `Link.typFns` of the type
 `T`, a closed type of a datatype, at the lowering of `es`, at the kind of the values of `T`
-(`fieldKindOfTy`), where the fields of the types of the typing functions are of `simpleTy`
-(`typFnsSimple`). -/
+(`fieldKindOfTy`), or at no kind of its own, as the values of rich instances are, where `κ` matches
+each constructor of Logos with one constructor at one instance, where the fields of the types of the
+typing functions are of `simpleTy` (`typFnsSimple`). -/
 def typFnLeafOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es : Expr) (T : Ty)
     (c : Expr) : Bool :=
   match c, T with
@@ -7491,7 +7492,8 @@ def typFnLeafOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es
     closedIn 100 [] T && typFnsSimple R L.typFns &&
       (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es, typFnOf L.typFns T with
         | some (e'', k), some (g0, _) =>
-          g0 == g && Inox.Lowered.exprEq 1000 e'' e' && LK.eqB k (.data (L.nm s (erase_all Ts)))
+          g0 == g && Inox.Lowered.exprEq 1000 e'' e' && (LK.eqB k (.data (L.nm s (erase_all Ts))) ||
+            LK.eqB k .any && decide (L.κ.map Prod.snd).Nodup)
         | _, _ => false)
   | _, _ => false
 

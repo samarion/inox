@@ -357,7 +357,7 @@ theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
-    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtA (L.κ.map Prod.snd).Nodup (asmC G O P) G O R.program P L.typFns L.nm
       (L.sig R).cmap C CT (env_types env') v)
     {tv : Id → Bool}
     (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) {es : Expr} {T : Ty} {c : Expr}
@@ -404,11 +404,18 @@ theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
         simp only [Bool.and_eq_true, beq_iff_eq] at htf
         obtain ⟨⟨rfl, he⟩, hk⟩ := htf
         cases Inox.Lowered.exprEq_eq _ _ _ he
-        cases LK.eqB_eq _ _ hk
         obtain ⟨-, u', hvku, B', hev⟩ :=
           hLE (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 _ (hu _ 0)
+        have hv : VK (L.sig R).cmap C (fieldKindOfTy L.nm (.ADTType s Ts)) u u' CT ∨
+            ((L.κ.map Prod.snd).Nodup ∧ VK (L.sig R).cmap C .any u u' CT) := by
+          simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hk
+          rcases hk with hk | ⟨hk, hnd⟩
+          · cases LK.eqB_eq _ _ hk
+            exact .inl hvku
+          · cases LK.eqB_eq _ _ hk
+            exact .inr ⟨hnd, hvku⟩
         obtain ⟨f0, hb⟩ := hTF hsm u' u _ g0 s' (Env.Env [] bsE) (.ADTType s Ts) (typFnOf_mem hf)
-          (resolve_nil hO _) htu hvku
+          (resolve_nil hO _) htu hv
         exact ⟨max (max 0 B') f0, fun m hm => typFn_call (hev m (by omega)) (hb m (by omega))⟩
       · cases htf
     · cases htf
@@ -879,7 +886,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
-    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtA (L.κ.map Prod.snd).Nodup (asmC G O P) G O R.program P L.typFns L.nm
       (L.sig R).cmap C CT (env_types env') v)
     {tv : Id → Bool}
     (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) {ps : List PartDef}
@@ -1018,7 +1025,7 @@ theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
-    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtA (L.κ.map Prod.snd).Nodup (asmC G O P) G O R.program P L.typFns L.nm
       (L.sig R).cmap C CT (env_types env') v)
     (hinv : ∀ es T a, invLeafP R L Γ es T a = true → ∀ (v : Value) (bsE : List Binding),
       (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok v) →
@@ -1152,7 +1159,7 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain)
     (hne : ∀ c, sort_equality P c = none)
-    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtV (asmC G O P) G O R.program P L.typFns L.nm
+    (hTF : typFnsSimple R L.typFns = true → ∀ v, TrueAtA (L.κ.map Prod.snd).Nodup (asmC G O P) G O R.program P L.typFns L.nm
       (L.sig R).cmap C CT (env_types env') v)
     (hWA : ∀ g e, witTypedAsm R L g e = true → ∃ N : Int, ∀ m, N ≤ m →
       feval_boolA (asmC G O P) G O P m env' (.FunctionInvocation g [] [e]) = .Ok true) {r : TermSteps}
