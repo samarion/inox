@@ -218,13 +218,21 @@ def Source.meanings : Source → List (Sexp × Sexp)
   | .definition _ _ ms => ms
   | .expression _ ms => ms
 
-/-- The atoms of the terms of the source and of its meanings. -/
+/-- The atoms of the term `e`, without those of the types that Inox's markers are of, as `T` in
+`((as typing!k T) mode x)` and in `(as inhabited!k T)`, which Logos doesn't read. -/
+def termAtoms : Sexp → List String
+  | .expr [.atom "as", .atom a, T] =>
+    if a.startsWith "typing!" || a.startsWith "inhabited!" then [a] else ["as", a] ++ atomsS T
+  | .expr es => es.attach.flatMap fun ⟨e, _⟩ => termAtoms e
+  | .atom a => [a]
+
+/-- The atoms of the terms of the source and of its meanings (`termAtoms`). -/
 def Source.atoms (s : Source) : List String :=
   let terms := match s with
     | .function call body _ => [call, body]
     | .definition call names _ => call :: names.map (·.2)
     | .expression e _ => [e]
-  (terms ++ s.meanings.flatMap fun (l, r) => [l, r]).flatMap atomsS
+  (terms ++ s.meanings.flatMap fun (l, r) => [l, r]).flatMap termAtoms
 
 /-- The tables of a certificate. -/
 structure Tables where
