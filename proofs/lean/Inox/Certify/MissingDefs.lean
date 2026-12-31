@@ -17,8 +17,8 @@ them can't be those of the input.
 
 `withDefs` adds the templates of these functions, which are read of their definitions in the sources
 (`source-definitions`): the applications of function values are those of the dispatch functions of their types.
-It has no template for a function whose body has lambdas or quantifiers, as these are symbols that
-the sources of the certificate don't name. It also adds those of the lambdas that Inox makes of operations of the bodies of
+The lambdas of a body are symbols of the template, with their definitions (`names`), as Inox has them. There is no template for
+a function whose body has quantifiers, or lambdas whose types nothing tells. It also adds those of the lambdas that Inox makes of operations of the bodies of
 lambdas, such as `fun v => h v c` in `fun x => h (x c) c + 1`, where the certificate has none as the solver never needs their
 values: it finds the operation in the lambda of the input. As with `shareTuples`, the certificate is only a witness: the input is the same
 (`readInput_withDefs`), and the templates are checked as those of the certificate are.
@@ -74,10 +74,10 @@ def SourceDef.at (d : SourceDef) (Ts : List Sexp) : Option SourceDef :=
   let on := substAtoms θ 1000
   some ⟨d.name, Ts, d.params.map fun (x, S) => (x, on S), on d.ret, on d.body⟩
 
-/-- The dispatch functions that apply the function values, with their types. -/
+/-- The dispatch functions that apply the function values, with their types, without refinements. -/
 def dispatchTypes (certificate : Sexp) : List (Sexp × String) :=
   (sectionOf certificate "solver-symbols").filterMap fun
-    | .expr [.atom d, .atom "application", _, T] => some (T, d)
+    | .expr [.atom d, .atom "application", _, T] => some (Lowering.erase T, d)
     | _ => none
 
 /-- The names that the script has for the symbols of the sources that depend on types, from the tables of symbols, where the
@@ -90,6 +90,8 @@ structure ScriptNames where
   sorts : List (Sexp × String)
   /-- the dispatch functions that apply the function values of a type -/
   dispatch : List (Sexp × String)
+  /-- the functions of the sources -/
+  defs : List SourceDef
 
 def scriptNames (certificate : Sexp) : ScriptNames :=
   let solver := sectionOf certificate "solver-symbols"
@@ -100,7 +102,9 @@ def scriptNames (certificate : Sexp) : ScriptNames :=
     | _ => none
   { insts := solver.filterMap fun
       | .expr [.atom g, .atom "function", d] => (sources.lookup [.atom "function", d]).map fun f => ((f, []), g)
-      | .expr [.atom g, .atom "function", d, _, .expr Ts] =>
+      -- a function with type parameters has a description of each of its type arguments, and then these
+      | .expr (.atom g :: .atom "function" :: d :: Ds) => do
+        let .expr Ts ← Ds.getLast? | none
         (sources.lookup [.atom "function", d]).map fun f => ((f, Ts.map Lowering.erase), g)
       | _ => none
     heads := solver.filterMap fun
@@ -112,7 +116,8 @@ def scriptNames (certificate : Sexp) : ScriptNames :=
     sorts := solver.filterMap fun
       | .expr [.atom g, .atom "sort", _, T] => some (Lowering.erase T, g)
       | _ => none
-    dispatch := dispatchTypes certificate }
+    dispatch := dispatchTypes certificate
+    defs := sourceDefs certificate }
 
 /-- The name in the script of an instance, which is its own where the tables have none. -/
 def ScriptNames.inst (N : ScriptNames) (i : Inst) : String :=
@@ -132,37 +137,105 @@ def scriptSort (N : ScriptNames) (types : List String) : Nat → Sexp → Option
       | .expr (.atom "_" :: is) => some (.expr (.atom "_" :: is))
       | _ => none
 
-/-- The term of the script for a term of the sources, where `θ` has those of the variables of lets, if it has
-no lambdas and no binders. The applications of function values of a type that the script applies none of are those
-of `Lowering.applyName`. -/
-def scriptTerm (N : ScriptNames) : Nat → List (String × Sexp) → Sexp → Option Sexp
+/-- A lambda of the body of a function: its symbol in the script, its type and its term in the sources. -/
+structure BodyLam where
+  name : String
+  type : Sexp
+  term : Sexp
+
+/-- The types of the arguments of the head of a call: of the application of function values of the type `T`, or of a function
+of the sources. -/
+def ScriptNames.argTypes (N : ScriptNames) : Sexp → List (Option Sexp)
+  | .expr [.atom "as", .atom "@", T@(.expr (.atom "->" :: Ts))] => some T :: Ts.map some
+  | .expr [.atom "as", .atom f, .expr Ts] =>
+    (((N.defs.find? (·.name == f)).bind (·.at Ts)).map fun d => d.params.map (some ·.2)).getD []
+  | .atom f => ((N.defs.find? (·.name == f)).map fun d => d.params.map (some ·.2)).getD []
+  | _ => []
+
+/-- What a term of the sources has for a variable: its term in the script, its term in the sources, and its type, where
+something tells it. -/
+structure VarTerm where
+  script : Sexp
+  source : Sexp
+  type : Option Sexp
+
+/-- The type of a term of the sources, where the variables have the types of `Γ` and something tells it, `n` deep. -/
+def ScriptNames.typeOf (N : ScriptNames) : Nat → List (String × Option Sexp) → Sexp → Option Sexp
   | 0, _, _ => none
-  | n + 1, θ, t =>
+  | n + 1, Γ, t => match t with
+    | .atom a => if a == "true" || a == "false" then some (.atom "Bool") else
+      if a.isNat then some (.atom "Int") else
+      match Γ.lookup a with
+      | some T => T
+      | none => ((N.defs.find? (·.name == a)).filter (·.params.isEmpty)).map (·.ret)
+    | .expr [.atom "lambda", .expr ps, b] =>
+      let ps := ps.filterMap fun | .expr [.atom x, S] => some (x, S) | _ => none
+      (N.typeOf n (ps.map (fun p => (p.1, some p.2)) ++ Γ) b).map fun U => .expr (.atom "->" :: (ps.map (·.2) ++ [U]))
+    | .expr [.atom "let", .expr bs, b] =>
+      N.typeOf n ((bs.filterMap fun | .expr [.atom x, e] => some (x, N.typeOf n Γ e) | _ => none) ++ Γ) b
+    | .expr [.atom "ite", _, a, b] => (N.typeOf n Γ a).or (N.typeOf n Γ b)
+    | .expr (.expr [.atom "as", .atom "@", .expr (.atom "->" :: Ts)] :: _) => Ts.getLast?
+    | .expr (.expr [.atom "as", .expr _, _] :: _) | .expr (.expr [.atom "_", .atom "is", _] :: _) => some (.atom "Bool")
+    | .expr (.expr [.atom "as", .atom f, T] :: _) => match T with
+      | .expr Ts => (((N.defs.find? (·.name == f)).bind (·.at Ts)).map (·.ret)).or
+          (if N.sorts.any (·.1 == Lowering.erase T) then some T else none)
+      | _ => none
+    | .expr (.atom f :: args) =>
+      if ["+", "-", "*", "div", "mod", "rem", "/"].contains f then args.head?.bind (N.typeOf n Γ) else
+      if ["=", "<", "<=", ">", ">=", "not", "and", "or", "=>", "distinct"].contains f then some (.atom "Bool") else
+      ((N.defs.find? (·.name == f)).filter (·.types.isEmpty)).map (·.ret)
+    | _ => none
+
+/-- The term of the script for a term of the sources, of the type `ty` where something tells it, where `θ` has for the
+variables what stands for them, if it has no quantifiers. Its lambdas are symbols named
+after `pre`, which it adds to those before (`BodyLam`). The applications of function values of a type that the script
+applies none of are those of `Lowering.applyName`. -/
+def scriptTerm (N : ScriptNames) (pre : String) :
+    Nat → List (String × VarTerm) → Option Sexp → Sexp → StateT (List BodyLam) Option Sexp
+  | 0, _, _, _ => failure
+  | n + 1, θ, ty, t =>
     let head (f : String) (T : Sexp) : Option String :=
-      if f == "@" then some (((N.dispatch.find? (·.1 == T)).map (·.2)).getD (Inox.Lowering.applyName T)) else
+      if f == "@" then
+        let T := Lowering.erase T
+        some (((N.dispatch.find? (·.1 == T)).map (·.2)).getD (Inox.Lowering.applyName T)) else
       match N.heads.lookup (f, Lowering.erase T) with
       | some g => some g
       | none => match T with
         | .expr Ts => if N.sorts.any (·.1 == Lowering.erase T) then none else some (N.inst (f, Ts))
         | _ => none
+    let on (Ts : List (Option Sexp)) (es : List Sexp) : StateT (List BodyLam) Option (List Sexp) :=
+      es.zipIdx.mapM fun (e, i) => scriptTerm N pre n θ ((Ts[i]?).getD none) e
     match t with
-    | .atom a => some ((θ.lookup a).getD t)
+    | .atom a => pure (((θ.lookup a).map (·.script)).getD t)
     | .expr [.atom "as", .atom f, T] => (head f T).map .atom
-    | .expr (.expr [.atom "as", .atom f, T] :: args) => do
-      some (.expr (.atom (← head f T) :: (← args.mapM (scriptTerm N n θ))))
+    | .expr (h@(.expr [.atom "as", .atom f, T]) :: args) => do
+      return .expr (.atom (← head f T) :: (← on (N.argTypes h) args))
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom c], T], e] => do
-      some (.expr [.expr [.atom "_", .atom "is", .atom (← N.heads.lookup (c, Lowering.erase T))], ← scriptTerm N n θ e])
+      return .expr [.expr [.atom "_", .atom "is", .atom (← N.heads.lookup (c, Lowering.erase T))], ← scriptTerm N pre n θ none e]
     | .expr [.expr [.atom "_", .atom "is", .atom c], e] => do
-      some (.expr [.expr [.atom "_", .atom "is", .atom c], ← scriptTerm N n θ e])
+      return .expr [.expr [.atom "_", .atom "is", .atom c], ← scriptTerm N pre n θ none e]
     | .expr [.atom "let", .expr bs, b] => do
       let bs ← bs.mapM fun
-        | .expr [.atom x, e] => (scriptTerm N n θ e).map (x, ·)
-        | _ => none
-      scriptTerm N n (bs ++ θ) b
+        | .expr [.atom x, e] => do
+          let e' ← scriptTerm N pre n θ none e
+          return (x, ⟨e', match e with
+            | .expr (.atom "lambda" :: _) => e'
+            | _ => substAtoms (θ.map fun p => (p.1, p.2.source)) 1000 e, N.typeOf 1000 (θ.map fun p => (p.1, p.2.type)) e⟩)
+        | _ => failure
+      scriptTerm N pre n (bs ++ θ) ty b
+    | .expr [.atom "ite", c, a, b] => do
+      return .expr [.atom "ite", ← scriptTerm N pre n θ none c, ← scriptTerm N pre n θ ty a, ← scriptTerm N pre n θ ty b]
+    | .expr [.atom "lambda", ps@(.expr xs), b] => do
+      let ty ← ty.or (N.typeOf 1000 (θ.map fun p => (p.1, p.2.type)) t)
+      let own := xs.filterMap fun | .expr [.atom x, _] => some x | _ => none
+      let θs := (θ.map fun p => (p.1, p.2.source)).filter fun p => !own.contains p.1
+      let l := pre ++ toString (← get).length
+      modify (· ++ [⟨l, ty, .expr [.atom "lambda", ps, substAtoms θs 1000 b]⟩])
+      return .atom l
     | .expr (.atom f :: args) =>
-      if ["lambda", "forall", "exists", "choice", "assume", "as", "match", "!"].contains f then none else do
-        some (.expr (.atom f :: (← args.mapM (scriptTerm N n θ))))
-    | _ => none
+      if ["forall", "exists", "choice", "assume", "as", "match", "!"].contains f then failure else do
+        return .expr (.atom f :: (← on (N.argTypes (.atom f)) args))
+    | _ => failure
 
 /-- The atoms of a term, `n` deep. -/
 def atomsOf : Nat → Sexp → List String
@@ -236,18 +309,22 @@ def defTemplate (N : ScriptNames) (types : List String) (known : List (String ×
     else (List.range d.params.length).map fun k => "v!def" ++ toString i ++ "!" ++ toString k
   let vars := xs.map Sexp.atom
   let call (f : Sexp) : Sexp := if vars.isEmpty then f else .expr (f :: vars)
-  let body ← scriptTerm N 1000 ((d.params.map (·.1)).zip vars) d.body
+  let (body, lams) ← (scriptTerm N ("lambda!def" ++ toString i ++ "!") 1000
+    ((d.params.zip vars).map fun (p, v) => (p.1, ⟨v, v, some p.2⟩)) (some d.ret) d.body).run []
   some {
     decls := decl.2 ++ .expr [.atom "declare-fun", .atom start, .expr [], .atom "Bool"] ::
-      ((xs.zip decl.1).filter fun p => !known.any (·.1 == p.1)).map fun p =>
-        .expr [.atom "declare-fun", .atom p.1, .expr [], p.2]
+      (((xs.zip decl.1).filter fun p => !known.any (·.1 == p.1)).map fun p =>
+        .expr [.atom "declare-fun", .atom p.1, .expr [], p.2]) ++
+      lams.map fun l => .expr [.atom "declare-fun", .atom l.name, .expr [], .atom "Int"]
     clause := .expr [.atom "=>", .atom start, .expr [.atom "=", call (.atom g), body]]
     params := .atom start :: vars
-    content := .expr [.atom "definition",
-      call (if d.types.isEmpty then .atom d.name else .expr [.atom "as", .atom d.name, .expr d.types])]
+    content := .expr (.atom "definition" ::
+      call (if d.types.isEmpty then .atom d.name else .expr [.atom "as", .atom d.name, .expr d.types]) ::
+      if lams.isEmpty then [] else [.expr (.atom "names" :: lams.map fun l => .expr [.atom l.name, l.term])])
     tag := "function"
-    symbols := if d.types.isEmpty then [] else
-      (xs.zip d.params).map fun (x, p) => .expr [.atom x, .atom "variable", .atom "\"v\"", .atom "\"\"", p.2]
+    symbols := (if d.types.isEmpty then [] else
+      (xs.zip d.params).map fun (x, p) => .expr [.atom x, .atom "variable", .atom "\"v\"", .atom "\"\"", p.2]) ++
+      lams.map fun l => .expr [.atom l.name, .atom "variable", .atom "\"lambda\"", .atom "\"\"", l.type]
     functions := if N.insts.any (·.2 == g) then [] else row }
 
 /-- The lambdas of a term of the input, `n` deep, with the names of their parameters. -/
@@ -286,7 +363,7 @@ def defTemplates (certificate : Sexp) (cmds : List Sexp) : List NewTemplate :=
     let made := new.zipIdx.mapM fun (d, k) => defTemplate N types known d (out.length + k)
       (((rows.lookup d.name).map fun desc => Sexp.expr <|
         [Sexp.atom (N.inst (d.name, d.types)), Sexp.atom "function", desc] ++
-          (if d.types.isEmpty then [] else [Sexp.atom "\"\"", Sexp.expr d.types])).toList)
+          (if d.types.isEmpty then [] else d.types.map (fun _ => Sexp.atom "\"\"") ++ [Sexp.expr d.types])).toList)
     match made with
     | some ts => (seen ++ new.map fun d => (d.name, d.types), out ++ ts)
     | none => (seen, out)
@@ -346,7 +423,7 @@ def lamTemplates (certificate : Sexp) (cmds : List Sexp) : List NewTemplate :=
   let N := scriptNames certificate
   (missingLams certificate).zipIdx.filterMap fun ((l, T, start, ys, t), i) => do
     let (es, op) ← opKids t
-    let d ← (N.dispatch.find? (·.1 == T)).map (·.2)
+    let d ← (N.dispatch.find? (·.1 == Lowering.erase T)).map (·.2)
     let Ts ← match T with
       | .expr (.atom "->" :: Ts) => Ts.dropLast.mapM (scriptSort N types 100)
       | _ => none
@@ -359,7 +436,7 @@ def lamTemplates (certificate : Sexp) (cmds : List Sexp) : List NewTemplate :=
     some {
       decls := (xs.zip Ts).map fun (x, S) => .expr [.atom "declare-fun", x, .expr [], S]
       clause := .expr [.atom "=>", .atom start,
-        .expr [.atom "=", .expr (.atom d :: .atom l :: xs), ← scriptTerm N 1000 [] body]]
+        .expr [.atom "=", .expr (.atom d :: .atom l :: xs), ← (scriptTerm N "" 1000 [] none body).run' []]]
       params := .atom start :: xs
       content := .expr [.atom "function", .expr (.expr [.atom "as", .atom "@", T] :: .atom l :: xs), body]
       tag := "lambda"
@@ -373,7 +450,8 @@ def addTemplates (new : List NewTemplate) (cmds ts : List Sexp) : List Sexp :=
     new.zipIdx.map fun (t, i) => .expr [.atom (toString (ts.length + i)), .expr (.atom "params" :: t.params), t.content,
       .atom (toString (asserts + i)), .expr [.atom "tags", .expr [.atom t.tag, .atom "body"]]]
 
-/-- `certificate` with templates, whose parameters the table of the solver's symbols has (`template-symbols`), for the functions of its script that have none (`defTemplates`), where their definitions can
+/-- `certificate` with templates, whose parameters the table of the solver's symbols has (`template-symbols`), with the
+functions that only they apply function values with, for the functions of its script that have none (`defTemplates`), where their definitions can
 be read, and for its lambdas of operations that have none (`missingLams`), if there are some. -/
 def withDefs (certificate : Sexp) : Option Sexp :=
   match sectionOf certificate "templates" with
@@ -381,10 +459,14 @@ def withDefs (certificate : Sexp) : Option Sexp :=
     let all := sectionOf certificate "script" ++ cmds
     let new := defTemplates certificate all ++ lamTemplates certificate all
     if new.isEmpty then none else
+    -- the functions that apply function values of types that nothing else of the certificate applies
+    let applies := ((new.flatMap fun t => atomsOf 1000 t.clause).eraseDups).filterMap fun g =>
+      (Inox.Lowering.applySort g).map fun T => Sexp.expr [.atom g, .atom "application", .atom "\"\"", T]
     some (mapSections (fun
-      | .expr (.atom "script" :: _) :: _ => addTemplates new cmds ts
-      | items => if items.any fun | .expr [_, .atom "application", _, _] => true | _ => false then
-          items ++ ((new.flatMap (·.functions)).filter fun r => !items.any (headIs r)) ++ [.expr (.atom "template-symbols" :: new.flatMap (·.symbols))] else items) certificate)
+      | "templates", _ => addTemplates new cmds ts
+      | "solver-symbols", items => items ++ ((new.flatMap (·.functions) ++ applies).filter fun r => !items.any (headIs r)) ++
+          [.expr (.atom "template-symbols" :: new.flatMap (·.symbols))]
+      | _, items => items) certificate)
   | _ => none
 
 /-- The input that a certificate reads is that of `withDefs` of it. -/
@@ -404,8 +486,8 @@ theorem readInput_withDefs {certificate c : Sexp} (h : withDefs certificate = so
   unfold readInput
   rw [readInputKinds_withDefs h]
 
-/-- `certificate` with the declarations in its script of the variables of the input that only its templates declare, as those that
-nothing but a lambda captures: Logos names a constant by the place of its declaration, which the functions that lift the lambdas
+/-- `certificate` with the declarations in its script of the functions and of the variables of the input that only its templates
+declare, as those that nothing but a lambda captures and those that only the bodies of functions call: Logos names a constant by the place of its declaration, which the functions that lift the lambdas
 come before for a template's. -/
 def withVarDecls (certificate : Sexp) : Sexp :=
   let script := sectionOf certificate "script"
@@ -417,6 +499,7 @@ def withVarDecls (certificate : Sexp) : Sexp :=
         | _ => none
       | _ => []
     let new := cmds.filter fun
+      | c@(.expr [.atom "declare-fun", _, .expr (_ :: _), _]) => !script.contains c
       | c@(.expr [.atom "declare-fun", .atom x, .expr [], _]) | c@(.expr [.atom "declare-const", .atom x, _]) =>
         vars.contains x && !script.contains c
       | _ => false
@@ -425,8 +508,8 @@ def withVarDecls (certificate : Sexp) : Sexp :=
       | c@(.expr (.atom "declare-datatypes" :: _)) => !script.contains c
       | _ => false
     mapSections (fun
-      | items@(.expr (.atom "script" :: _) :: _) => items
-      | items => if items.any fun | .expr [.atom "assert", _] => true | _ => false then items ++ data ++ new else items) certificate
+      | "script", items => items ++ data ++ new
+      | _, items => items) certificate
   | _ => certificate
 
 theorem readInput_withVarDecls (certificate : Sexp) (sk gd ps : Bool) :
@@ -443,18 +526,20 @@ theorem readInput_withVarDecls (certificate : Sexp) (sk gd ps : Bool) :
   rw [this]
 
 /-- The certificates to read for `certificate`, which have its input: with templates for the functions that have none
-(`withDefs`), if there are such functions, and without. The script declares the variables of the input (`withVarDecls`), and the types of tuples whose components the script gives the same sorts
+(`withDefs`), if there are such functions, and without. The script declares the functions and the variables of the input
+(`withVarDecls`), and the types of tuples whose components the script gives the same sorts
 share a datatype in them (`shareTuples`). -/
 def certificatesOf (certificate : Sexp) : List Sexp :=
   let c := withVarDecls (shareTuples certificate)
-  (withDefs c).toList ++ [c]
+  ((withDefs c).map withVarDecls).toList ++ [c]
 
 theorem readInput_certificatesOf {certificate c : Sexp} (h : c ∈ certificatesOf certificate) (sk gd ps : Bool) :
     readInput c sk gd ps = readInput certificate sk gd ps := by
   have hc : readInput (withVarDecls (shareTuples certificate)) sk gd ps = readInput certificate sk gd ps :=
     (readInput_withVarDecls _ _ _ _).trans (readInput_shareTuples _ _ _ _)
   rcases List.mem_append.mp h with h | h
-  · exact (readInput_withDefs (Option.mem_toList.mp h) _ _ _).trans hc
+  · obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp h)
+    exact ((readInput_withVarDecls _ _ _ _).trans (readInput_withDefs hd _ _ _)).trans hc
   · cases List.mem_singleton.mp h
     exact hc
 

@@ -3390,7 +3390,7 @@ def freeSorts (r : TermSteps) : List SmtType :=
 /-- The datatypes of the certificate: those that its equations and its lambdas, with the
 sorts of their parameters, its base clauses and its query mention, and those of the sorts of the functions that
 no equation defines (`freeSorts`). Where the script has function values, whose types may mention
-others, those that the certificate declares are too (`TermSteps.sorts`), if the bridge reads them. -/
+others, or compares lambdas, those that the certificate declares are too (`TermSteps.sorts`), if the bridge reads them. -/
 def dataOf (r : TermSteps) : List Data :=
   let datas (Ts : List SmtType) := datasOf r.tuples r.fns.fields
     (((r.equations ++ r.lambdas).flatMap fun e =>
