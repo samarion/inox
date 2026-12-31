@@ -5,6 +5,7 @@ public import Inox.Joined.QuotModel
 public import Inox.Joined.PathTy
 public import Inox.Joined.FnSorts
 public import Inox.Joined.BoolInv
+public import Inox.Joined.Truth
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -360,9 +361,164 @@ theorem cmap_κ {L : Link} {R : InputRead} {c c' : Id} {tps0 : List Ty}
   · exact ⟨_, lookup_mem_pair h⟩
   · cases h
 
+
+/-- The value at a position that `nth` selects is the element there. -/
+theorem nth_some_getElem : ∀ {vs : List Value} {i : Int} {u : Value}, nth vs i = .Ok u →
+    vs[(i - 1).toNat]? = some u
+  | [], _, _, h => by rw [nth] at h; cases h
+  | w :: vs, i, u, h => by
+    rw [nth] at h
+    split at h
+    · next hi => cases h; subst hi; rfl
+    · next hi =>
+      have ih := nth_some_getElem h
+      by_cases h1 : i ≤ 1
+      · -- below the first position, `nth` never finds an element
+        exfalso
+        have : ∀ (vs : List Value) (j : Int), j < 1 → nth vs j ≠ .Ok u := by
+          intro vs
+          induction vs with
+          | nil => intro j _ h; rw [nth] at h; cases h
+          | cons x xs ihx =>
+            intro j hj h
+            rw [nth] at h
+            split at h
+            · omega
+            · exact ihx (j - 1) (by omega) h
+        exact this vs (i - 1) (by omega) h
+      · have e : (i - 1).toNat = (i - 1 - 1).toNat + 1 := by omega
+        rw [e, List.getElem?_cons_succ]
+        exact ih
+
+/-- **The parts of a value that the input selects from a variable, by the components of tuples that a part
+of a variable of the query selects** (`selPart`), are lowered to the parts that the query selects, and are of
+the types of the input at the parts. -/
+theorem selPart_lowered {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {cs : List Constructor} {ss : List ADTSort} {κ : List ((Id × Id) × Id)} {ok : Ty → Bool} {pk : Id → Bool}
+    {D : List Data} {x : Id} {bs : List Binding} {f : Int} {v v' : Value} {T : Ty} {k : LK} {E0 : Env}
+    {K : CMap} {C : Codes} {CT : DCodes} (hE0 : env_types E0 = []) (hx : lookup_var bs x = .Ok v) (hv : O.has_type P E0 v T = true)
+    (hvk : VK K C k v v' CT) :
+    ∀ (a0 a : Expr) {u w : Value} {U : Ty}, selPart x a0 a = true →
+      fevalA A G O P f (.Env [] bs) a0 = .Ok u → partVc D (fun _ => .Ok v') a = .Ok w →
+      inTyAt cs ss κ ok pk D T a = some U →
+      ∃ k' E, env_types E = [] ∧ O.has_type P E u U = true ∧ VK K C k' u w CT := by
+  intro a0 a
+  fun_induction selPart x a0 a with
+  | case1 x' y =>
+    intro u w U hs hu hw hU
+    simp only [beq_iff_eq] at hs
+    subst hs
+    simp only [fevalA, env_vars, hx, Result.Ok.injEq] at hu
+    simp only [partVc, Result.Ok.injEq] at hw
+    simp only [inTyAt, Option.some.injEq] at hU
+    subst hu hw hU
+    exact ⟨k, E0, hE0, hv, hvk⟩
+  | case2 b i a j ih =>
+    intro u w U hs hu hw hU
+    simp only [Bool.and_eq_true, beq_iff_eq] at hs
+    obtain ⟨rfl, hs⟩ := hs
+    rw [fevalA] at hu
+    rw [inTyAt] at hU
+    rw [partVc] at hw
+    cases hb : fevalA A G O P f (.Env [] bs) b with
+    | Ok ub =>
+      rw [hb] at hu
+      split at hU
+      · next U1 hU1 =>
+        split at hU
+        · next Ts hun =>
+          split at hU
+          · next hi =>
+            split at hw
+            · next ws hpa =>
+              obtain ⟨k1, E, hE, hub, hvk1⟩ := ih hs hb hpa hU1
+              have hub' := has_type_unRef hO hTW.toAnswered hub
+              rw [hun] at hub'
+              obtain ⟨us, rfl, hus⟩ := (Inox.Lowered.has_type_tuple hO hTW.toAnswered).mp hub'
+              simp only at hu
+              have hui := nth_some_getElem hu
+              obtain ⟨wj, hwj⟩ : ∃ wj, ws[(i - 1).toNat]? = some wj := by
+                cases h : ws[(i - 1).toNat]? with
+                | none => rw [h] at hw; cases hw
+                | some wj => exact ⟨wj, rfl⟩
+              rw [hwj] at hw
+              cases hw
+              exact ⟨_, E, hE, Inox.Bridge.forall₂_getElem?
+                (R := fun v t => O.has_type P E v t = true) hus hui hU,
+                (vk_tuple_fields hvk1 hui hwj).choose_spec⟩
+            · cases hw
+          · cases hU
+        · cases hU
+      · cases hU
+    | Stuck => rw [hb] at hu; cases hu
+    | OutOfFuel => rw [hb] at hu; cases hu
+  | case3 => intro _ _ _ h; cases h
+
 section
 variable [FunTyping] [ByResults] {E : Bool → Id → Bool} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
   {Q : Quots} {es : List Id} {F : Value → Prop}
+
+/-- **The predicates that the constraints of the input state of parts of its variables hold** of the parts of what
+the values of a solution are lowered to, where these are integers or Booleans. -/
+theorem consHold_of_sol (hO : O.Sound) (hTW : O.TypingWF R.program) {vs : List Value}
+    (hSol : InputSolution O R vs) :
+    ∀ x Tx y k v v' a U z p w, R.vars.lookup x = some Tx → L.ctx R x = some (.Variable y, k) →
+    lookup_var (R.bindsOf vs) x = .Ok v → Has (L.sig R).kinds (quotVals E O R L es F) k v →
+    VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k v v' (linkCT O (linkCd O R.program) R L) →
+    inTyAt R.ctors R.sorts L.κ (refOk L) (plainOk R) (dataOf r) (R.tyOf x Tx) a = some U →
+    refBase (unRef U) = true → (z, p) ∈ consPreds R.query x a → pureB z p = true →
+    partRoot a = some y → partVc (dataOf r) (fun _ => .Ok v') a = .Ok w →
+    ∃ M : Int, ∀ m, M ≤ m → eval O R.program true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true) := by
+  intro x Tx y k v v' a U z p w hx _ hv _ hvk hT hB hq hpu _ hw
+  obtain ⟨hvsT, bs, hbs, hQ⟩ := hSol
+  rw [bindsOf_eq hbs] at hv
+  obtain ⟨v0, hv0, hQv⟩ := bind_lookup_typedF (fun x T => R.tyOf x T) R.vars vs bs hbs hvsT x Tx hx
+  rw [hv] at hv0
+  cases hv0
+  have hty : O.has_type R.program (.Env [] (R.bindsOf vs)) v (R.tyOf x Tx) = true := by
+    rcases hQv with h | h
+    · exact h.2.1
+    · exact h.1
+  -- the constraint that states the predicate
+  obtain ⟨q, hqm, hq⟩ := List.mem_flatMap.mp hq
+  obtain ⟨z0, a0, ps, rfl, hsel, hp⟩ : ∃ z0 a0 ps, q = .Let z0 a0 (.And ps) ∧ selPart x a0 a = true ∧
+      (z, p) ∈ ps.map (z0, ·) := by
+    split at hq
+    · next z0 a0 ps =>
+      split at hq
+      · next hs => exact ⟨z0, a0, ps, rfl, hs, hq⟩
+      · cases hq
+    · cases hq
+  obtain ⟨p', hp', he⟩ := List.mem_map.mp hp
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨h1, h2⟩ := he
+  subst z0 p'
+  obtain ⟨n, hn⟩ := hQ _ hqm
+  obtain ⟨u, hu, hbody⟩ := ftruth_let hO Inox.FLocal.asmC_local hn
+  have hpt := ftruth_and_conjs hbody p hp'
+  -- the part of the value is lowered to the part of what it is lowered to, and is an integer or a Boolean
+  obtain ⟨k', E1, hE1, hu1, hvk'⟩ := selPart_lowered (cs := R.ctors) (ss := R.sorts) (κ := L.κ)
+    (ok := refOk L) (pk := plainOk R) (D := dataOf r) hO hTW (E0 := .Env [] (R.bindsOf vs)) rfl hv hty hvk a0 a hsel hu
+    hw hT
+  have h1 := has_type_unRef hO hTW.toAnswered hu1
+  have hsc : (∃ i, u = .IntV i) ∨ ∃ b, u = .BoolV b := by
+    revert h1 hB
+    generalize unRef U = B
+    intro hB h1
+    cases B <;> simp only [refBase, Bool.false_eq_true] at hB
+    all_goals
+      (rw [(hTW.so hO).has_type] at h1 <;> try twf)
+      cases u <;> simp_all
+  have hwu := vk_scalar_self hvk' hsc
+  -- the predicate holds of it
+  have hpe := pureB_spec hpu
+  have hz : fevalA (asmC noGraph O R.program) noGraph O R.program n (env_bind (.Env [] bs) z u) (.Variable z) =
+      .Ok u := by
+    simp [fevalA, env_bind, env_vars, lookup_var]
+  have h3 := feval_substVar hO (Q' := R.program) hz hpe [] []
+  rw [substVar_self hpe, hpt] at h3
+  have h4 := eval_pure_alike_true hO (Q' := R.program) (t' := []) (vs' := []) hpe (.inl hwu.symm) h3.symm
+  exact ⟨n, fun m _ => by rw [eval_pure_fuel hO hpe m n]; exact h4⟩
 
 /-- **The refinements that the query states of the parts of its variables hold** of the lowerings of the values
 of a solution of the input, where the representatives of the values of the types of the link have their types. -/
@@ -371,6 +527,7 @@ theorem refsHold_of_reps (hO : O.Sound) (hTW : O.TypingWF R.program)
       (linkCodes E O R.program (linkCd O R.program)).rep)
     {vs : List Value} (hSol : InputSolution O R vs) (_H : QuotBase E O R r L Q es F) :
     RefsHold E O R r L es F vs := by
+  refine ⟨?_, consHold_of_sol hO hTW hSol⟩
   intro x Tx y k v v' a z B p w hx _ hv _ hvk hT hB hpu _ hw
   obtain ⟨hvsT, bs, hbs, -⟩ := hSol
   rw [bindsOf_eq hbs] at hv

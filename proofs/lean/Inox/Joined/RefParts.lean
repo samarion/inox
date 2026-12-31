@@ -170,18 +170,41 @@ theorem partVc_congr {D : List Data} {lk lk' : Id → Result Value} : ∀ {e : E
     intro _
     cases e <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _ _) | exact absurd rfl (h3 _ _)
 
+/-- `a0`, an expression of the input, selects from the variable `x` the components of tuples that `a`, a part
+of a variable of the query, selects from that variable. -/
+def selPart (x : Id) : Expr → Expr → Bool
+  | .Variable x', .Variable _ => x' == x
+  | .TupleSelect b i, .TupleSelect a j => i == j && selPart x b a
+  | _, _ => false
+
+/-- The predicates on `z` that the constraints `qs` of the input state, as conjunctions under a `let` of `z`, of
+the part of the variable `x` that `a`, a part of a variable of the query, selects (`selPart`): the input reads the
+refinements of the components of tuples and of variables so. -/
+def consPreds (qs : List Expr) (x : Id) (a : Expr) : List (Id × Expr) :=
+  qs.flatMap fun
+    | .Let z a0 (.And ps) => if selPart x a0 a then ps.map (z, ·) else []
+    | _ => []
+
+/-- The atom `c` is the predicate of the refinement `U` at the part `a`, of integers or Booleans. -/
+def refPredB (U : Ty) (a c : Expr) : Bool :=
+  match U with
+  | .RefinementType z B p => refBase B && pureB z p && Inox.Lowered.exprEq 0 (substVar z a p) c
+  | _ => false
+
 /-- The atom `c` of a typing, where `K` holds, is the predicate of the refinement of the type of the input
 at a part of a variable of `Γ`, at the part, where `ity` gives the type of the input of the variable, of
-integers or Booleans (`refBase`). -/
+integers or Booleans (`refBase`), or, where the type there is one of integers or Booleans, one of the
+predicates that `cp` gives at the part (the constraints of the input that state refinements of it). -/
 def refAtom (cs : List Constructor) (ss : List ADTSort) (κ : List ((Id × Id) × Id)) (ok : Ty → Bool)
-    (pk : Id → Bool) (D : List Data)
+    (pk : Id → Bool) (D : List Data) (cp : Id → Expr → List (Id × Expr))
     (Γ : List (Id × Ty)) (ity : Id → Option Ty) (K : List (Expr × Id)) (c : Expr) : Bool :=
   match firstPart c with
   | some a => (varPart D Γ K a).isSome && match partRoot a with
     | some y => match ity y with
       | some T => match inTyAt cs ss κ ok pk D T a with
-        | some (.RefinementType z B p) => refBase B && pureB z p && Inox.Lowered.exprEq 0 (substVar z a p) c
-        | _ => false
+        | some U => refPredB U a c || refBase (unRef U) && (cp y a).any fun q =>
+            pureB q.1 q.2 && Inox.Lowered.exprEq 0 (substVar q.1 a q.2) c
+        | none => false
       | none => false
     | none => false
   | none => false
@@ -230,6 +253,41 @@ theorem varPart_partVc [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
     rfl
   | _ => exact fun h => nomatch h
 
+/-- A conjunction has a Boolean value, and where it holds, so do its conjuncts. -/
+theorem feval_andA_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ {ps : List Expr} {v : Value}, feval_andA A G O P f env ps = .Ok v →
+      ∃ c, v = .BoolV c ∧ (c = true → ∀ p ∈ ps, fevalA A G O P f env p = .Ok (.BoolV true))
+  | [], v, h => by rw [feval_andA] at h; cases h; exact ⟨true, rfl, by simp⟩
+  | p :: ps, v, h => by
+    rw [feval_andA] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next hbt =>
+        subst hbt
+        obtain ⟨c, rfl, hc⟩ := feval_andA_ok h
+        refine ⟨c, rfl, fun hc' p' hp' => ?_⟩
+        rcases List.mem_cons.mp hp' with rfl | hp'
+        · exact feval_boolA_true hb
+        · exact hc hc' p' hp'
+      · cases h; exact ⟨false, rfl, by simp⟩
+    · cases h
+    · cases h
+
+/-- The conjuncts of a conjunction that holds hold. -/
+theorem ftruth_and_conjs {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {ps : List Expr} (h : ftruthA A G O P f env (.And ps) = .Ok true) :
+    ∀ p ∈ ps, fevalA A G O P f env p = .Ok (.BoolV true) := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl, fevalA] at h
+  cases ha : feval_andA A G O P f env ps with
+  | Ok v =>
+    obtain ⟨c, rfl, hc⟩ := feval_andA_ok ha
+    rw [ha] at h
+    simp only [Inox.FMono.leafT, Result.Ok.injEq] at h
+    exact hc h
+  | Stuck => rw [ha] at h; simp [Inox.FMono.leafT] at h
+  | OutOfFuel => rw [ha] at h; simp [Inox.FMono.leafT] at h
+
 /-- **The refinements that `refAtom` accepts hold** where their predicates hold of the values of the parts
 of the variables. -/
 theorem refAtoms_of [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
@@ -240,25 +298,38 @@ theorem refAtoms_of [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P
     (H : ∀ a y T z B p w, partRoot a = some y → ity y = some T →
       inTyAt cs ss κ ok pk D T a = some (.RefinementType z B p) → refBase B = true → pureB z p = true →
       partVc D (lookup_var bs) a = .Ok w →
+      ∃ M : Int, ∀ m, M ≤ m → eval O Q true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true))
+    {cp : Id → Expr → List (Id × Expr)}
+    (Hc : ∀ a y T U z p w, partRoot a = some y → ity y = some T →
+      inTyAt cs ss κ ok pk D T a = some U → refBase (unRef U) = true → (z, p) ∈ cp y a → pureB z p = true →
+      partVc D (lookup_var bs) a = .Ok w →
       ∃ M : Int, ∀ m, M ≤ m → eval O Q true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)) :
-    RefAtoms G O P (.Env [] bs) (refAtom cs ss κ ok pk D Γ ity) := by
+    RefAtoms G O P (.Env [] bs) (refAtom cs ss κ ok pk D cp Γ ity) := by
   intro K c h hK
   unfold refAtom at h
   split at h
   · next a ha =>
     simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
-    obtain ⟨⟨U, hU⟩, h⟩ := h
+    obtain ⟨⟨U0, hU⟩, h⟩ := h
     split at h
     · next y hy =>
       split at h
       · next T hT =>
         split at h
-        · next z B p hp =>
-          simp only [Bool.and_eq_true] at h
-          obtain ⟨⟨hB, hpu⟩, he⟩ := h
-          obtain rfl := Inox.Lowered.exprEq_eq _ _ _ he
+        · next U hTU =>
           obtain ⟨w, hx, -, hw, -⟩ := varPart_eval hD hPD hvs hbs hK a hU
-          obtain ⟨M, hM⟩ := H a y T z B p w hy hT hp hB hpu ((varPart_partVc hD hPD hvs hbs hK a hU).trans hw)
+          have hw' := (varPart_partVc hD hPD hvs hbs hK a hU).trans hw
+          obtain ⟨z, p, hpu, rfl, M, hM⟩ : ∃ z p, pureB z p = true ∧ substVar z a p = c ∧
+              ∃ M : Int, ∀ m, M ≤ m → eval O Q true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true) := by
+            rcases Bool.or_eq_true_iff.mp h with h | h
+            · obtain ⟨z, B, p, rfl⟩ : ∃ z B p, U = .RefinementType z B p := by
+                cases U <;> simp_all [refPredB]
+              simp only [refPredB, Bool.and_eq_true] at h
+              obtain ⟨⟨hB, hpu⟩, he⟩ := h
+              exact ⟨z, p, hpu, Inox.Lowered.exprEq_eq _ _ _ he, H a y T z B p w hy hT hTU hB hpu hw'⟩
+            · simp only [Bool.and_eq_true, List.any_eq_true] at h
+              obtain ⟨hB, ⟨z, p⟩, hq, hpu, he⟩ := h
+              exact ⟨z, p, hpu, Inox.Lowered.exprEq_eq _ _ _ he, Hc a y T U z p w hy hT hTU hB hq hpu hw'⟩
           refine ⟨M, fun m hm => ?_⟩
           rw [feval_boolA, feval_substVar hO (Q' := Q) (hx m) (pureB_spec hpu) [] [], hM m hm]
         · cases h
