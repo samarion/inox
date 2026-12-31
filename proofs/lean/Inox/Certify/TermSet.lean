@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.OneObject
 public import Std.Data.HashMap
 public import Std.Data.HashMap.Lemmas
 public import Inox.Terms
@@ -59,9 +58,8 @@ end
 /-- The terms of `ts`, each once. -/
 def distinctTerms (ts : List SmtTerm) : List SmtTerm := ts.eraseDups
 
-/-- `distinctTerms`, by a hash of each term, where equal parts of the terms are one object: the terms that
-the steps translate to each have their own copies of the datatypes of their types. -/
-def distinctTermsFast (ts : List SmtTerm) : List SmtTerm := @distinctBy _ smtBEq smtHash (oneObject ts) ∅ []
+/-- `distinctTerms`, by a hash of each term. -/
+def distinctTermsFast (ts : List SmtTerm) : List SmtTerm := @distinctBy _ smtBEq smtHash ts ∅ []
 
 @[csimp] theorem distinctTerms_eq_fast : @distinctTerms = @distinctTermsFast := by
   funext ts
@@ -70,7 +68,6 @@ def distinctTermsFast (ts : List SmtTerm) : List SmtTerm := @distinctBy _ smtBEq
     rw [Bool.eq_iff_iff, smtBEq_iff, beq_iff_eq]
   have h := @distinctBy_eq _ smtBEq smtBEq_lawful smtHash ts ∅ [] fun a => by simp
   rw [e] at h
-  rw [distinctTermsFast, oneObject_eq]
   exact h.symm
 
 @[simp] theorem mem_distinctTerms {ts : List SmtTerm} {t : SmtTerm} : t ∈ distinctTerms ts ↔ t ∈ ts :=
