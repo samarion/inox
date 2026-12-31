@@ -6178,7 +6178,14 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let lfs := F.lfs.filterMap fun (y, ds, ps, b, _) => if ds.isEmpty then some (y, ps, b) else none
   let lfs := lfs ++ (atInstances R r L (lfs.map fun (y, ps, b) => (y, [], ps, b, []))).map
     fun (y, _, ps, b, _) => (y, ps, b)
-  let lr := (F.lams ++ lfs).foldl (init := []) fun acc (y, ps, b) =>
+  -- a lambda with several of these in its body, as one that a call returns that captures a function
+  -- value, has each with names of its own
+  let all := L.lm ++ (L.lc ++ L.lf)
+  let inner := if L.lf.isEmpty then [] else (all.flatMap fun (_, _, b, _) => lamsIn 1000 b).filter fun (ps, b) =>
+    all.all fun m => !same ps b m.2.1 m.2.2.1
+  let again := inner.filterMap fun (ps, b) =>
+    (L.lf.find? fun m => (L.ld.lookup m.1).isNone && Inox.Alpha.lamAlpha ps b m.2.1 m.2.2.1).map fun m => (m.1, ps, b)
+  let lr := (F.lams ++ lfs ++ again).foldl (init := []) fun acc (y, ps, b) =>
     if acc.any (fun m => m.1 == y && Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2 b) then acc
     else acc ++ [(y, ps, b)]
   let lr := lr.filter fun (y, ps, b) =>

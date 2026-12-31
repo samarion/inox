@@ -102,7 +102,7 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
 /-- What `CoverIT.covers` asks first: all but the chains of clauses and the unit propagation, without
 congruence. -/
 def CoverIT.coversFirst (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
-  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+  (c.src.contains t || Sources.axiomAt r t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
         let e := c.clauses.get.quick
@@ -141,7 +141,7 @@ theorem entails_of_quick {c : Refute.RCache} {lf : Refute.Nodes → Refute.Vals 
 
 /-- `CoverIT.coversFirst` with the entailment from the clauses without its splits (`quickEntails`). -/
 def CoverIT.coversFast (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
-  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+  (c.src.contains t || Sources.axiomAt r t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
         (let e := c.clauses.get
@@ -183,7 +183,7 @@ theorem CoverIT.coversQuick_or (c : CoverIT) (r : TermSteps) (t : Term) :
 theorem CoverIT.covers_eq (c : CoverIT) (r : TermSteps) (t : Term) :
     c.covers r t = (c.coversFirst r t || c.coversChain r t) := by
   rw [Bool.eq_iff_iff]
-  simp only [covers, coversFirst, coversChain, Bool.or_eq_true]
+  simp only [covers, coversFirst, coversChain, Sources.axiomAt, Bool.or_eq_true]
   have h (hb : c.clausesB r t = true) : Coverage.splitB (c.clausesB r) 2 t = true := by
     simp [Coverage.splitB, hb]
   have hq : ∀ (h : c.clausesQ r t = true), Coverage.splitB (c.clausesB r) 2 t = true :=

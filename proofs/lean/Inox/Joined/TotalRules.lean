@@ -122,7 +122,8 @@ theorem readEqT_eq (D : List Data) (S : List Sig) (T : List (SmtTerm × Nat × E
 /-- `defCalls`, which reads the signatures of the equations and the calls of `J` once for all calls. -/
 def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
     (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
-  let D := dataOf r
+  let o := oneObject (dataOf r, J, C)
+  let D := o.1; let J := o.2.1; let C := o.2.2
   let S := sigsR r
   let T := readTab D S (defTab (funEqs r) D)
   let Tb := callTab J
@@ -137,7 +138,7 @@ def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (R
 
 @[csimp] theorem defCalls_eq_once : @defCalls = @defCallsOnce := by
   funext r V J Rs C
-  simp only [defCalls, defCallsOnce, readEqT_eq, defEqT_eq]
+  simp only [defCalls, defCallsOnce, oneObject_eq, readEqT_eq, defEqT_eq]
   refine List.filterMap_congr fun c _ => ?_
   cases defEqIn (funEqs r) (dataOf r) c with
   | none => rfl
