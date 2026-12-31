@@ -410,9 +410,13 @@ theorem argN_csame [KeepsAdmitted O R.program] (hO : O.Sound)
     exact .inl ⟨⟨by rw [argL_argK ha]; exact hfa, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, y, a, b, hx, hy, h1, h2, hc => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
-    rcases hT with hT | ⟨-, hk⟩
+    rcases hT with (hT | ⟨-, hk⟩) | hT
     · exact argP_csame hK codesT_plain hS hT ⟨hx.1, hx.2.1⟩ ⟨hy.1, hy.2.1⟩ h1 h2 hc hx.2.2 hy.2.2
-    exact classOk_csame hO hK hC hS hk hx.2 hy.2 h1 h2 hc
+    · exact classOk_csame hO hK hC hS hk hx.2 hy.2 h1 h2 hc
+    · obtain rfl := low_eq hK (toldArg_spec hT).2.2.1 hx.2.1 hy.2.1 ((vk_own codesT_plain).mp h1)
+        ((vk_own codesT_plain).mp h2) hc
+      exact .step ⟨hx.2.selfT, hx.2.selfT, .inl
+        (.tr none leafOks_none (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
   | .IntegerType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .BooleanType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .UnitType, hT, x, y, a, b, hx, hy, h1, h2, hc | .CharType, hT, x, y, a, b, hx, hy, h1, h2, hc
@@ -517,7 +521,7 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   refine ⟨appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U,
     appGraph_app hT (hr.elim fnRes_resOk (·.2.2)), fun vs v hvs hv => ⟨?_, ?_⟩⟩
   · rcases hr with hr | ⟨⟨Ts1, U1, rfl⟩, hsr, -⟩
-    · exact appFun_ty hM hF (dataHasV_link hM hF hrm) (lowHasV_link hF hrf) hr vs v hv
+    · exact appFun_ty hM hF (dataHasV_link hM hF hrm) (lowHasV_link hF hrm hrf) hr vs v hv
     · obtain ⟨i, rfl⟩ := appFun_fn vs v hv
       rw [hsr]; simp [HasV]
   · intro vs' v' hvs' he hv'

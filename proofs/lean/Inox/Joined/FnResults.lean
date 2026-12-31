@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.ClassLow
+public import Inox.Joined.CodedValues
 public import Inox.Joined.CollLow
 public import Inox.Joined.FnLink
 public import Inox.Joined.TypedOfTy
@@ -57,13 +58,40 @@ theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' �
     (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE)) codesT_plain (fnK_spec h).2.2 _ _ _ _
     (fnK_vk hK h hC hy) (fnK_vk hK h hC hz) he.symm
 
+/-- The kind of a type of `Link.toldK` relates a value of the type to the lowering of each value of the type that
+has the normal form of its own. -/
+theorem toldK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    {T : Ty} {k : LK} (h : L.toldK R T = some k)
+    {y z : Value} (hy : Rep R.ctors R.sorts T y) (hz : Rep R.ctors R.sorts T z)
+    (he : canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T z) =
+      canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y)) :
+    VK (L.sig R).cmap C k y (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T z) CT := by
+  obtain ⟨hk, -, h1, h2⟩ := toldK_spec h
+  have hEl := link_elKinds L R
+  exact vk_rightD hK hEl.1 (fun k hf => vk_keepsD hrp hK (ElCtors.fo hEl) hf)
+    (fun c s tps ks hks hE => kdP_keys hk hks hE) hrp h2 _ _ _ _
+    (kA_vk hK hrp hk h1 h2 hy) (kA_vk hK hrp hk h1 h2 hz) he.symm
+
+/-- The values of a type of `Link.toldK` that Inox types at its erasure are of its kind. -/
+theorem toldK_has {T : Ty} {k : LK} (h : L.toldK R T = some k) {Cd : Vals} (hCd : HasData R.ctors R.sorts Cd)
+    {x : Value} (hx : OfTy R.ctors R.sorts T x) (hc : HasColls Cd.coll x) : Has (L.sig R).kinds Cd k x := by
+  obtain ⟨hk, -, h1, -⟩ := toldK_spec h
+  exact has_of_colls (Cd := { Cd with coll := fun _ => True }) (Cd' := Cd) (fun _ _ h => h) (fun _ h => h)
+    (kA_has (Cd := { Cd with coll := fun _ => True }) (kindsA_link hk) (fun _ _ _ _ _ h => by cases h) hCd
+      (fun _ x _ => by unfold Vals.CollOf; split <;> trivial) _ x _ (Nat.lt_succ_self _) hx h1) hc
+
 /-- The results that are lowered along their types are lowered to values of the types that Logos has
 for them. -/
 theorem lowHasV_link [FunTyping] {D : List Data} (hF : FoData D)
+    (hrd : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kd = true)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors D L.τ L.τs L.μ L.kf = true)
     {cd : Ty → Value → Int} :
     LowHasV cd (L.sig R).ctors R.ctors R.sorts D L.τ L.τs L.μ (L.ds R) :=
-  fun hk hok hv => fnK_hasV hF hrm (lowK_spec hk) hok (rep_self hv)
+  fun {U k v} hk hok hv => (lowK_spec hk).elim (fun hk => fnK_hasV hF hrm hk hok (rep_self hv)) fun h => by
+    obtain ⟨hk, -, h1, -⟩ := toldK_spec h
+    exact lowA_hasV hF (dataTyA_link hrd) (kAs_link hk) _ v _ (Nat.lt_succ_self _) (rep_self hv) h1 hok
 
 section
 variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
@@ -168,6 +196,83 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     rintro ps B ⟨k, h⟩
     obtain ⟨hk, h1, h2⟩ := fnK_spec h
     exact mk hk (by rwa [kA_sigma] at h1) h2
+
+omit [LowKeys (L.sig R).cmap τs L.μ] in
+/-- The parts of a type whose values are the same where they are lowered to one value, with a kind along the
+type of datatypes of `kd`, are such types. -/
+theorem lowParts_told (hk : L.kdOk R = true) :
+    LowParts O R.program cd (L.sig R).ctors L.τ τs L.μ fun T => ToldTy R.program (erase T) ∧
+      ∃ k, kA L.τ L.kdom L.nmE (fun _ => none) T = some k := by
+  have mks : ∀ {Ts : List Ty} {ks : List LK}, kAs L.τ L.kdom L.nmE (fun _ => none) Ts = some ks →
+      ∀ T ∈ Ts, ∃ k, kA L.τ L.kdom L.nmE (fun _ => none) T = some k := by
+    intro Ts
+    induction Ts with
+    | nil => simp
+    | cons T Ts ih =>
+      intro ks h1
+      simp only [kAs] at h1
+      split at h1 <;> cases h1
+      next h1 hks => exact List.forall_mem_cons.mpr ⟨⟨_, h1⟩, ih hks⟩
+  have mem : ∀ {T : Ty} {Ts : List Ty}, T ∈ Ts → erase T ∈ erase_all Ts := by
+    intro T Ts h
+    induction h with
+    | head => exact .head _
+    | tail _ _ ih => exact .tail _ ih
+  constructor
+  case refine => rintro x T p ⟨ht, k, h⟩; exact ⟨by simpa only [erase] using ht, k, by simpa only [kA] using h⟩
+  case tuple =>
+    rintro Ts ⟨ht, k, h⟩ T hT
+    simp only [kA] at h
+    obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨(show ToldTy R.program (.TupleType (erase_all Ts)) by simpa only [erase] using ht).step _ (mem hT),
+      mks hks T hT⟩
+  case set => rintro A ⟨ht, -⟩; simpa [erase, ToldStep, scalarT] using ht.step
+  case map => rintro A B ⟨ht, -⟩; simpa [erase, ToldStep, scalarT] using ht.step
+  case adt =>
+    rintro s tps ⟨ht, k, h1⟩ c Fs hF
+    simp only [kA] at h1
+    split at h1 <;> cases h1
+    next hd =>
+    obtain ⟨tparams, inv, eq, hs, hl⟩ := (kindsA_link hk).srt s tps hd
+    obtain ⟨fs, hc, hFs⟩ : ∃ fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
+        Fs = (param_types fs).map (esubst fun x => (tparams.zip (erase_all tps)).lookup x) := by
+      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv eq) := hs
+      unfold ctorTys at hF
+      rw [hs'] at hF
+      split at hF
+      · next c' s' fs tp _ _ _ hc h' =>
+        cases h'
+        split at hF <;> cases hF
+        next hb =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hb
+        obtain ⟨rfl, -⟩ := hb
+        obtain ⟨_, _, he⟩ := (Inox.Simplified.lookup_ctor_mem hc).2
+        cases he
+        exact ⟨fs, hc, rfl⟩
+      · cases hF
+    obtain ⟨ks, hks⟩ := kAs_link hk s tps hd c fs hc
+    have he : erase_all (fieldsAt R.ctors R.sorts s tps c) = erase_all Fs := by
+      rw [hFs]
+      exact erase_fieldsAt (kindsA_link hk) hd hc hs
+    have ht : ToldTy R.program (.ADTType s (erase_all tps)) := by simpa only [erase] using ht
+    exact ⟨fun T hT => ⟨ht.step c Fs hF _ (he ▸ mem hT), mks hks T hT⟩, he⟩
+  case prop => rintro ⟨-, k, h⟩; simp [kA] at h
+  case bag => rintro A ⟨-, k, h⟩; simp [kA] at h
+  case sigma =>
+    rintro ps B ⟨ht, k, h⟩
+    refine ⟨?_, k, by rwa [kA_sigma] at h⟩
+    simpa only [erase, Inox.Encoded.erase_all_params_append] using ht
+
+omit [LowKeys (L.sig R).cmap τs L.μ] in
+/-- `fnK_csame` of the types of `Link.toldK`. -/
+theorem toldK_csame {T : Ty} {k : LK} (h : L.toldK R T = some k) {a b : Value}
+    (hab : CSame O R.program (erase T) a b) :
+    canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T a) =
+      canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T b) := by
+  obtain ⟨hk, ht, h1, -⟩ := toldK_spec h
+  refine lowEq_of_csame (lowParts_told (O := O) hk) (fun T a b ha hG hs => ?_) ⟨toldTy_of_b ht, k, h1⟩ hab
+  have ht := hG.1.step
+  cases T <;> simp only [isArrow, Bool.false_eq_true] at ha <;> simp [erase, ToldStep, scalarT] at ht
 
 /-- **The values of one class at a type with a kind have lowerings of one normal form**, whatever
 sets, maps and datatypes of function values the type has inside. -/

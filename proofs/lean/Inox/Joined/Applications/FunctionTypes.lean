@@ -876,9 +876,12 @@ theorem lowRes_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
       (L.sig R).ctors d tps' = some c' → c = d) :
     LowRes cd (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) R.ctors
       R.sorts L.τ L.τs L.μ (L.ds R) (ResTy O R L) where
-  has hk hr hp := fnK_code hO hTW (lowK_spec hk) hr hp.1 (hp.2.imp (fun h => tyAt_erase (h [])) fun h g hg =>
-    h g (by simp only [Link.compGs, lowK_coll hk, ite_true, List.mem_append]; exact .inr hg))
-  vk hk hr hw he := fnK_vk_right hK (lowK_spec hk) cgFn_vk (rep_self hr) (rep_self hw) he
+  has {U k r} hk hr hp := (lowK_spec hk).elim (fun h1 => fnK_code hO hTW h1 hr hp.1
+      (hp.2.imp (fun h => tyAt_erase (h [])) fun h g hg =>
+        h g (by simp only [Link.compGs, lowK_coll hk, ite_true, List.mem_append]; exact .inr hg)))
+    fun h => toldK_has h (fun _ _ _ _ _ _ => trivial) hr (hasColls_of_tcv hp.1.1)
+  vk hk hr hw he := (lowK_spec hk).elim (fun hk => fnK_vk_right hK hk cgFn_vk (rep_self hr) (rep_self hw) he)
+    fun hk => toldK_vk_right hK codesT_plain hk (rep_self hr) (rep_self hw) he
 
 set_option maxHeartbeats 400000 in
 /-- Inox types the results `v` of a function value of `CodeTy`, where a function `g` that applies such

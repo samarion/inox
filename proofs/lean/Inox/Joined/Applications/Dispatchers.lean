@@ -170,7 +170,8 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
         fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => InputRead.fo_fo h)
-          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩⟩
+          (fun hk _ hc => (lowK_spec hk).elim (fun hk => fnK_csame hCC hK (cgFn_vk (O := O)) hk hc)
+            fun hk => toldK_csame hk hc) hU hr hc⟩⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) =

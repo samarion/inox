@@ -177,7 +177,7 @@ theorem appGraph_ans {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {r : Te
   rw [appGraph_app hT (hr.elim fnRes_resOk (·.2.2)), Option.some.injEq] at hg
   subst hg
   rcases hr with hr | ⟨⟨Ts1, U1, rfl⟩, rfl, -⟩
-  · exact appFun_ty hdm hF (dataHasV_link hdm hF hrm) (lowHasV_link hF hrf) hr vs v hv
+  · exact appFun_ty hdm hF (dataHasV_link hdm hF hrm) (lowHasV_link hF hrm hrf) hr vs v hv
   · obtain ⟨i, rfl⟩ := appFun_fn vs v hv
     simp [HasV]
 

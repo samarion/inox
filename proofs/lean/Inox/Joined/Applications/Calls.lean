@@ -409,8 +409,14 @@ theorem argN_of_has
           (hB _ rfl).trans (erase_erase B).symm⟩⟩
   | .ADTType s Us, ha, x, h => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
-    rcases ha with ha | ⟨ha, -⟩
+    rcases ha with (ha | ⟨ha, -⟩) | ha
     · exact argP_of_has hS ha h
+    rotate_left
+    · -- a datatype whose values are the same where they are lowered to one value
+      obtain ⟨hd, hkd, -, hq⟩ := toldArg_spec ha
+      have ho := kA_ofTy (kindsA_link hkd) (fun _ _ _ h => by cases h) _ x _ (Nat.lt_succ_self _) (kA_kdom hd) h
+      exact ⟨ho, kA_tcv (P := R.program) (kindsA_link hkd) hq (fun _ _ _ h => by cases h) (fun _ h => h) _ x _
+        (Nat.lt_succ_self _) (kA_kdom hd) h ho⟩
     rcases ha with ha | ⟨hkf, hd⟩
     swap
     · -- a datatype whose values are lowered along the types of its fields
@@ -593,7 +599,11 @@ theorem argN_val
     refine ⟨ho.2, fun on => ?_⟩
     have ha0 := ha
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
-    rcases ha with ha | ⟨ha | ⟨hkf, hd⟩, -⟩
+    rcases ha with (ha | ⟨ha | ⟨hkf, hd⟩, -⟩) | ha
+    rotate_right
+    · obtain ⟨hd, hkd, -, hq⟩ := toldArg_spec ha
+      exact kA_per (P := R.program) (kindsA_link hkd) hq (fun _ _ _ h => by cases h) (fun _ h => h) _ x _
+        (Nat.lt_succ_self _) (kA_kdom hd) h ho.1 (hp on)
     · exact argP_per hS ha h (hp on)
     · obtain ⟨i, he, hs, hU, hn⟩ := cloArg_spec hcl ha
       cases he
