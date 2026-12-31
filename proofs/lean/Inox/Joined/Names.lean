@@ -1141,8 +1141,8 @@ def unintWraps (R : InputRead) (D : List Data) (free : List Sig) (N : Names) : L
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
-type parameters. -/
-def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
+type parameters. With `bare`, a generic function that no call gives an instance of has none. -/
+def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := false) : Link :=
   let D := dataOf r
   let free := freeSigs r
   let sigs := sigsOf r.equations ++ free
@@ -1509,7 +1509,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- calls give, such as a function that only the equality or the invariant of a sort calls, the type
   -- arguments of the datatypes that its parameters and its result are matched with
   let θs' := N.funs.eraseDups.filterMap fun (f, g) =>
-    if !(N.funs.any fun p => p.1 == f && p.2 != g) && θf.any (·.1 == (f, g)) then none else
+    if !(N.funs.any fun p => p.1 == f && p.2 != g) && (bare || θf.any (·.1 == (f, g))) then none else
     match lookup_fun R.funs f, sigs.find? (·.name == g) with
     | .Ok (.FunDef _ tps@(_ :: _) _ pts ret _), some s =>
       let bound := ((pts ++ [ret]).zip (s.params.map Prod.snd ++ [s.ret])).flatMap fun
@@ -1791,7 +1791,7 @@ call, the codes of the results of the applications of curried variables, and the
 functions that the session interprets with a variable of a function type rather than with a
 function, as a polymorphic one is. -/
 def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names)
-    (F : Names := Link.found R r) : Link :=
+    (F : Names := Link.found R r) (bare : Bool := false) : Link :=
   Link.ofNames R r { W with
     vars := W.vars ++ F.vars
     apps := W.apps ++ F.apps.filter fun (x, _) => W.apps.all (·.1 != x)
@@ -1802,7 +1802,7 @@ def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names)
     finsts := F.finsts
     uinsts := F.uinsts
     cinsts := F.cinsts
-    rich := F.rich }
+    rich := F.rich } bare
 
 /-- The type of the function value `x` that the input applies: that of the variable `x`, or that
 of the uninterpreted function `x` without type parameters, without the refinements and the
