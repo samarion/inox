@@ -7194,6 +7194,13 @@ theorem tabAt_eq {α : Type} (keys : List Id) (f : Id → α) : tabAt (tabOf key
 def Link.ctxTab (L : Link) (R : InputRead) : List (Id × Option (Expr × LK)) :=
   tabOf (R.vars.map Prod.fst) (L.ctx R)
 
+/-- `Link.ctxTab`, which computes the lists of the sorts once for all variables. -/
+def Link.ctxTabOnce (L : Link) (R : InputRead) : List (Id × Option (Expr × LK)) :=
+  L.ctxAll R (R.vars.map Prod.fst)
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.ctxTab_eq_once : @Link.ctxTab = @Link.ctxTabOnce := rfl
+
 /-- The conjunct `q'` of the query is what the constraints `cs` of the input are lowered to under
 the typings `gs` (`lowerC`), up to the guards of its quantifiers (`weakOk`), with the quantifiers
 that `rft` lowers at the top level, and `rfm` in the bodies of the functions that are called. -/

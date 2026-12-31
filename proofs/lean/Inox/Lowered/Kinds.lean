@@ -1510,10 +1510,11 @@ theorem fapplyA_unfold {A : Asm} {G : Graph} {O : Oracle}
 whose applications the lowering may replace by their bodies. -/
 class LSig.Applies (S : LSig) (Gs : Graph) : Prop where
   clo : ∀ v, Gs.app v ≠ none → ∃ ps b e, v = .ClosureV ps b e
-  beta : ∀ ps b e, S.betas (.Lambda ps b) = true → Gs.app (.ClosureV ps b e) = none
+  beta : ∀ ps b e, S.betas (.Lambda ps b) = true →
+    Gs.app (.ClosureV ps b e) = none ∧ Gs.clo (.ClosureV ps b e) = .ClosureV ps b e
 
 instance {S : LSig} {Gs : Graph} [h : Gs.Unfolds] : S.Applies Gs :=
-  ⟨fun v hv => absurd (h.app v) hv, fun _ _ _ _ => h.app _⟩
+  ⟨fun v hv => absurd (h.app v) hv, fun _ _ _ _ => ⟨h.app _, h.clo _⟩⟩
 
 /-- An application that has a value has fuel, and is of a closure. -/
 theorem fapply_applies (S : LSig) {Gs : Graph} [hS : S.Applies Gs] {O : Oracle} {Am : Asm}

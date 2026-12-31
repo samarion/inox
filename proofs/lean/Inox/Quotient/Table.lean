@@ -263,7 +263,9 @@ holes and of their instances (`exps`). The check looks for `depth` instances ins
 `opq`, it rejects the applications of function values, and nothing is asked of these. Quantifiers range
 over functions only with `qfn`. The uninterpreted functions of `uint` have these types, whatever their
 interpretations, which are of `fn`. The check
-doesn't read `fn`: the function values that are related to themselves whatever their code. -/
+doesn't read `fn`: the function values that are related to themselves whatever their code. Without `eqv`,
+nothing relies on equivalent code having equivalent results, so that the function values that are answered
+don't have to be all those of their class. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -283,6 +285,7 @@ structure Decls where
   qfn : Bool := true
   uint : Id → List Ty → Option (List ST × ST) := fun _ _ => none
   fn : List ST → ST → Value → Prop := fun _ _ _ => False
+  eqv : Bool := true
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -344,6 +347,7 @@ def Decls.rules (O : Oracle) : Rules where
   Exp t Ts U := (t, Ts, U) ∈ dc.exps ∧ t.sels.all (fun s => !isRepB P s) = true
   Opaque := dc.opq = true
   Fn := dc.fn
+  Cls := dc.eqv = true
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=

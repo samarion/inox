@@ -2,6 +2,7 @@
 module
 
 public import Inox.Quotient.Judge
+public import Inox.Quotient.CapRep
 public import Inox.Quotient.RespRep
 import all Inox.Semantics
 
@@ -252,6 +253,42 @@ theorem EnvR.caps {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ 
       obtain ⟨-, -, hw⟩ := (Canon.mem_trim e [] vs' x w).1 (m2 _ List.mem_cons_self)
       obtain ⟨T, U, hT, hU, hC⟩ := hc x hf
       exact .cons ⟨x, v, w, rfl, rfl, fun _ => ⟨U, hC, r_proj hU (h.2 x T v w hT hv hw)⟩⟩
+        (ih (fun b m => m1 b (List.mem_cons_of_mem _ m)) fun b m => m2 b (List.mem_cons_of_mem _ m))
+  exact key h.1.capture (fun b m => Canon.mem_sort.1 m) fun b m => Canon.mem_sort.1 m
+
+/-- Related environments whose values are replaced by related ones are related. -/
+theorem EnvR.map {Γ : List (Id × ST)} {vs vs' : List Binding} {r r' : Value → Value} (h : Env≈ Γ vs vs')
+    (hr : ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w)) :
+    Env≈ Γ (vs.map (mapBind r)) (vs'.map (mapBind r')) := by
+  refine ⟨?_, fun x T v w hx hv hw => ?_⟩
+  · refine List.forall₂_map_left_iff.2 (List.forall₂_map_right_iff.2 (h.1.imp ?_))
+    rintro _ _ ⟨x, v, w, rfl, rfl⟩
+    exact ⟨x, r v, r' w, rfl, rfl⟩
+  · rw [lookup_mapBind] at hv hw
+    split at hv <;> cases hv
+    next v hv =>
+    split at hw <;> cases hw
+    next w hw => exact hr _ _ _ (h.2 x T v w hx hv hw)
+
+/-- `EnvR.caps` where the captured values are replaced by related ones. -/
+theorem EnvR.capsMap {Γ : List (Id × ST)} {vs vs' : List Binding} {r r' : Value → Value} (h : Env≈ Γ vs vs')
+    {e : Expr} (hc : Captures D Γ e)
+    (hr : ∀ T v w, R D O P Rep Te T v w → R D O P Rep Te T (r v) (r' w)) :
+    Cap≈ ((sort_bindings (trim_vars e [] vs)).map (mapBind r))
+      ((sort_bindings (trim_vars e [] vs')).map (mapBind r')) := by
+  have key : ∀ {us us' : List Binding}, BindR us us' →
+      (∀ b ∈ us, b ∈ trim_vars e [] vs) → (∀ b ∈ us', b ∈ trim_vars e [] vs') →
+        Cap≈ (us.map (mapBind r)) (us'.map (mapBind r')) := by
+    intro us us' hb
+    induction hb with
+    | nil => intro _ _; exact .nil
+    | cons h1 _ ih =>
+      intro m1 m2
+      obtain ⟨x, v, w, rfl, rfl⟩ := h1
+      obtain ⟨hf, -, hv⟩ := (Canon.mem_trim e [] vs x v).1 (m1 _ List.mem_cons_self)
+      obtain ⟨-, -, hw⟩ := (Canon.mem_trim e [] vs' x w).1 (m2 _ List.mem_cons_self)
+      obtain ⟨T, U, hT, hU, hC⟩ := hc x hf
+      exact .cons ⟨x, r v, r' w, rfl, rfl, fun _ => ⟨U, hC, r_proj hU (hr _ _ _ (h.2 x T v w hT hv hw))⟩⟩
         (ih (fun b m => m1 b (List.mem_cons_of_mem _ m)) fun b m => m2 b (List.mem_cons_of_mem _ m))
   exact key h.1.capture (fun b m => Canon.mem_sort.1 m) fun b m => Canon.mem_sort.1 m
 

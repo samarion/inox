@@ -505,7 +505,7 @@ theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
 theorem laTy_inBs : (L.withInBs bs).laTy R = L.laTy R := by
   have h : (L.withInBs bs).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_inBs]; rfl
-  funext c x; unfold Link.laTy; simp only [h]; rfl
+  funext c x; unfold Link.laTy; simp only [h, argN_inBs]; rfl
 
 theorem laCheck_inBs : laCheck R r (L.withInBs bs) = laCheck R r L := by
   funext c p

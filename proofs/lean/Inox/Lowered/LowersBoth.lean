@@ -5511,7 +5511,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hv
+      simp only [capture, (LSig.Applies.beta (S := S) ps b _ hβ).2,
+        fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ).1] at hv
       split at hv
       · cases hv
       · next hpos =>
@@ -5577,7 +5578,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
           subst hbs0
           simp only [fevalA, Result.Ok.injEq] at hbody
           subst hbody
-          simp only [capture, fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ)] at hv
+          simp only [capture, (LSig.Applies.beta (S := S) ps b _ hβ).2,
+        fapplyA_unfold (LSig.Applies.beta (S := S) ps b _ hβ).1] at hv
           split at hv
           · cases hv
           · next hpos =>

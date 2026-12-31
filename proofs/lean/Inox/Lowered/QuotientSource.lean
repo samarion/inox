@@ -594,7 +594,7 @@ theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   obtain ⟨rfl, ⟨f, qs, hq, hin, hns⟩, -⟩ := hf _ _ _ hc
   obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (has_tuple_length hvs0)
   obtain ⟨rfl, -, hsel⟩ := hf _ _ _ hk0
-  have hcx := hch _ _ _ (hasX_of_hasS_quot (hS.shape (hQ.quot hq hc) hH) hq)
+  have hcx := hch.1 _ _ _ (hasX_of_hasS_quot (hS.shape (hQ.quot hq hc) hH) hq)
   obtain ⟨r, e1, e2, e3, -⟩ := chosen_spec hO hQ hS hL (hQ.quot hq hc) hq hH
   have hread : ∀ z, readRep Ps sel (.ADTV c tps [z]) = .Ok z := by
     intro z

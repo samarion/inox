@@ -155,7 +155,7 @@ end Kinds
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
-theorem fkR_relK [ByResults] {Gs : Graph} {O : Oracle} {P : Program}
+theorem fkR_relK [ByResults] {Gs : Graph} [Gs.Unfolds] {O : Oracle} {P : Program}
     [KeepsAdmitted O P] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
@@ -170,11 +170,11 @@ theorem fkR_relK [ByResults] {Gs : Graph} {O : Oracle} {P : Program}
     (hv : fevalA A Gs O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) q X k v v' ∧ Ev v' := by
   rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
-  · have hf := hTy _ v hty (by simpa only [fevalA] using hv)
-    simp only [fevalA] at hv
+  · have hf := hTy _ v hty (by simpa only [fevalA, Graph.clo_unfolds] using hv)
+    simp only [fevalA, Graph.clo_unfolds] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
-      (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
+      (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA, Graph.clo_unfolds])
     exact ⟨v', .inl ⟨hkf, relK_lamRen hO hTW hE hren hf (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
@@ -830,7 +830,7 @@ variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} [S.Ap
 include hInl hGi hNf hP hO hEC hTW hRT hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
-theorem falseQ_sound [KeepsAdmitted O Ps] :
+theorem falseQ_sound [Gs.Unfolds] [KeepsAdmitted O Ps] :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (vars : List Binding)
       (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
