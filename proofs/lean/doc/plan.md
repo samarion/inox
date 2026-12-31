@@ -93,7 +93,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Put the quantifiers over disjunctions and the normal forms of finite-key maps on what #832 merged, with one definition for each.
-   Use in the checker what #832 proved on its own so far: definitions of values in blocks of the rules (`intendedCheckExt`), keys of any
+   Use in the checker what #832 proved on its own so far (definitions of values in blocks of the rules, `intendedCheckExt`, is in: the
+   certificate checks ask `intendedCheckAny`, and the `Enables` steps of a block in strata are checked stratum by stratum, `strataEnablesOkB`): keys of any
    type next to quotients (`RepKindsA`), erased evaluation of closures (`feval_erasedAt`), and inhabited datatypes and functions in
    the steps of quantifiers (`inhabTyP`, `prenexAndP`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
