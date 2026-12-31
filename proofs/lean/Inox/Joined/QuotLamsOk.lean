@@ -98,7 +98,7 @@ def capST (E : Bool → Id → Bool) (Γ : List (Id × Ty)) (e : Expr) : List (I
 def codedLamB (dc : Decls) (P : Program) (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) (ts : List Ty)
     (u : Ty) : Bool :=
   let E := cmpSorts P
-  noTyLam ps b && cmpA E false ts && cmpT E false u && ts.length == ps.length &&
+  cmpA E false ts && cmpT E false u && ts.length == ps.length &&
   (fvE (.Lambda ps b)).all (fun y => !occurs_free y (.Lambda ps b) || (ibVarTy Γ y).any fun T => capLamT E (erase T)) &&
   dc.has P [] ((param_ids ps).zip (stA E ts) ++ capST E Γ (.Lambda ps b)) b (stT E u)
 
@@ -137,18 +137,19 @@ theorem trim_occ {e e' : Expr} (h : ∀ y, occurs_free y e = occurs_free y e') :
 theorem LamInst.occ {O : Oracle} {tys : List TypeBinding} {ps ps1 : List Param} {b b1 : Expr}
     (h : LamInst O tys ps b ps1 b1) (y : Id) :
     occurs_free y (.Lambda ps1 b1) = occurs_free y (.Lambda ps b) := by
-  rcases h with h | ⟨Θ, he, -, -, h⟩
+  rcases h with ⟨h, -⟩ | ⟨Θ, he, -, -, h⟩
   · cases h; rfl
   · rw [← h]; exact Inox.TypeSubst.occ_inst (σ := Inox.TypeSubst.instS Θ) he y _
 
 /-- The closure of an instance of a lambda, in no types, is equivalent to that of the lambda in the types that it
 is an instance at. -/
 theorem LamInst.ev {O : Oracle} (hO : O.Sound) {tys : List TypeBinding} {ps ps1 : List Param} {b b1 : Expr}
-    (h : LamInst O tys ps b ps1 b1) (hn : NoTyParams (.Lambda ps1 b1)) (vs : List Binding) :
+    (h : LamInst O tys ps b ps1 b1) (vs : List Binding) :
     equiv_value (.ClosureV ps1 b1 (capture (.Env [] vs) (.Lambda ps1 b1)))
       (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) = true := by
   have ht := trim_occ h.occ [] vs
-  rcases h with h | ⟨Θ, he, hr, hX, h⟩
+  rcases h with ⟨h, rfl | hn⟩ | ⟨Θ, he, hr, hX, h⟩
+  · cases h; exact Equivalent.eqv_refl _
   · cases h; exact ev_lam_tys hn [] tys _
   · simp only [Inox.TypeSubst.esubst, Expr.Lambda.injEq] at hX h
     obtain ⟨rfl, rfl⟩ := h
@@ -234,7 +235,7 @@ theorem lams_of_checked {Γ : List (Id × Ty)} {ps ps1 : List Param} {b b1 : Exp
   have he := envR_of_lamEnv hO hTW hS hL hc fun y w hy hw => hv y w (hocc y ▸ hy) hw
   have hj := j_of_codedLam hO hc
   simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc
-  obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, -⟩, -⟩ := hc
+  obtain ⟨⟨⟨⟨c2, c3⟩, c4⟩, -⟩, -⟩ := hc
   have hs := respRep_typed (P := R.program) (C := CmpArgs (cmpSorts R.program)) hTW.toAnswered
   have hcd : Inox.Quotient.Coded O R.program (R.reps O) := coded_of hO hRsp hTW (Inox.Rules.extRespects_of_answered hTW.toAnswered) hs
   have hlen : (stA (cmpSorts R.program) ts).length = ps1.length := by
@@ -242,7 +243,7 @@ theorem lams_of_checked {Γ : List (Id × Ty)} {ps ps1 : List Param} {b b1 : Exp
   have r0 := r_clo (Rep := (R.reps O)) (Te := SameTys O) hlen hj (h.refl []) .refl (he.capture (.Lambda ps1 b1))
   rw [stA_cmp c2, stT_cmp c3] at r0
   exact (congruentFn_of_T c2 c3).2 (congruentFn_ev hcd (congruentFn_of_rel hO hL h (by simp [Decls.rules, hop]) rfl r0)
-    (hi.ev hO (Inox.Input.exprEq_eq c1) vs))
+    (hi.ev hO vs))
 
 /-- **The bodies of the lambdas that the query names by codes can't tell the members of a class apart** where the
 check accepts them. -/
@@ -259,7 +260,7 @@ theorem lamReads_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} 
   have he := envR_of_lamEnv hO hTW hS hL hc hv
   have hj := j_of_codedLam hO hc
   simp only [codedLamB, Bool.and_eq_true, beq_iff_eq] at hc
-  obtain ⟨⟨⟨⟨⟨-, c2⟩, c3⟩, c4⟩, -⟩, -⟩ := hc
+  obtain ⟨⟨⟨⟨c2, c3⟩, c4⟩, -⟩, -⟩ := hc
   have hn : ¬ ((R.fnDecls O dc).rules R.program O).Opaque := by simp [Decls.rules, hop]
   have he : EnvR ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O)
       (capST (cmpSorts R.program) Γ (.Lambda ps b))

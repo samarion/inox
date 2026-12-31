@@ -185,13 +185,20 @@ kind of the variable. -/
 def LetVal (R : InputRead) (L : Link) (c y : Id) (w : Value) : Prop :=
   Inox.Encoded.IsPrim w = true ∧ ∃ κ, letKd (L.capKd R c) ((L.ld.lookup c).getD []) y = some κ ∧ κ.has w
 
-/-- The lambda `ps1 ↦ b1` is `ps ↦ b`, or this lambda with the types that the type environment `tys` gives its
-type parameters in their place. -/
+/-- The lambda `ps1 ↦ b1` is `ps ↦ b`, whose type parameters the type environment `tys` doesn't bind, or this
+lambda with the types that `tys` gives its type parameters in their place. -/
 def LamInst (O : Oracle) (tys : List TypeBinding) (ps : List Param) (b : Expr) (ps1 : List Param) (b1 : Expr) : Prop :=
-  (ps1, b1) = (ps, b) ∨ ∃ Θ : List (Id × Ty), (∀ a u, Θ.lookup a = some u → erase u = u) ∧
+  (ps1, b1) = (ps, b) ∧ (tys = [] ∨ NoTyParams (.Lambda ps b)) ∨ ∃ Θ : List (Id × Ty), (∀ a u, Θ.lookup a = some u → erase u = u) ∧
     (∀ a u, Θ.lookup a = some u → O.resolve tys (.TypeParameter a) = u) ∧
     Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS Θ)) (.Lambda ps b) = .Lambda ps b ∧
     Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) (.Lambda ps b) = .Lambda ps1 b1
+
+/-- An expression under lets that name no type parameters names none. -/
+theorem noTy_letsE {e : Expr} : ∀ {ds : List (Id × Expr)}, NoTyParams (letsE ds e) → NoTyParams e
+  | [], h => h
+  | _ :: _, h => by
+    simp only [letsE, List.foldr_cons, NoTyParams, Inox.TypeSubst.esubst, Expr.Let.injEq] at h
+    exact noTy_letsE h.2.2
 
 /-- The lambda `ps ↦ b` in the type environment `tys` is one that the constant `c` of the lambda `ps0 ↦ b0` names:
 this one, one of `Link.lr`, or one that is one of these at the types of its type parameters. -/
@@ -472,10 +479,10 @@ theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
       lamQ_code hO hTW (absurd · off) h hg hr hty (fun p hp => (hb p hp).imp' q fun a ha => by rw [lookup_mapBind]; erw [ha]) hrel
         (h2' O hO.toSoundRest R.program 0)
     obtain ⟨rfl, rfl⟩ : Ts' = Ts ∧ U' = U := by have := hT'.symm.trans hT; simpa using this
-    have hc := hclo c ps0 b0 g hg ps b hco tys ⟨ps, b, hr, .inl rfl⟩ vs'
+    have hc := hclo c ps0 b0 g hg ps b hco tys ⟨ps, b, hr, .inl ⟨rfl, hty.imp id noTy_letsE⟩⟩ vs'
       (caps_free hO (fun p hp => (hcap p hp).imp fun w ⟨h1, T, h2, h3, _⟩ => ⟨h1, T, h2, h3⟩) hwf h3 h4)
       (codeTy_lam hO hTW hT hf (List.mem_append_right _ (mem_lcf hg)))
-    refine ⟨vs'.map (mapBind q), Ts', U', hc.trans (capture_map q tys vs' _ _ _), ⟨hco, ps, b, hr, .inl rfl⟩,
+    refine ⟨vs'.map (mapBind q), Ts', U', hc.trans (capture_map q tys vs' _ _ _), ⟨hco, ps, b, hr, .inl ⟨rfl, hty.imp id noTy_letsE⟩⟩,
       caps_free hO (vs := vs.map (mapBind q)) (fun p hp => ?_) hwf (fun y hy => ?_) (fun y hy => ?_), hT, hf', hcd⟩
     · obtain ⟨w, hw, T, hT, -, h5⟩ := hcap p hp
       exact ⟨q w, by rw [lookup_mapBind]; erw [hw], T, hT, h5⟩
@@ -721,7 +728,7 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
   have hlf : letsFn O R.program ((L.ld.lookup c).getD []) ps b (vs.map (mapBind q)) =
       lamClo ps b [] (vs'.map (mapBind q)) := letsFn_eq hO (h2' O hO.toSoundRest R.program 0)
   have hcl : Gs.clo (lamClo ps b [] vs') = lamClo ps b [] (vs'.map (mapBind q)) :=
-    (hclo c ps b g hg ps b hco [] ⟨ps, b, .inl rfl, .inl rfl⟩ vs'
+    (hclo c ps b g hg ps b hco [] ⟨ps, b, .inl rfl, .inl ⟨rfl, .inl rfl⟩⟩ vs'
       (caps_free hO (fun p hp => (hpr p hp).imp fun w ⟨h1, T, h2, h3, _⟩ => ⟨h1, T, h2, h3⟩) hwf h3 h4)
       (codeTy_lam hO hTW hT hf (List.mem_append_right _ (mem_lcf hg)))).trans (capture_map q [] vs' _ _ _)
   have hat : LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c ws
