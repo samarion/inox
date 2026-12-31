@@ -234,10 +234,11 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
         | none => false
   | _ => false
 
-/-- The types of fields whose values are lowered at kinds that say their forms: integers, Booleans,
-reals and datatypes, maybe refined. -/
+/-- The types of fields whose values are lowered to values of their forms: integers, Booleans, reals,
+strings, bit vectors, sets, maps and datatypes, maybe refined. -/
 def simpleTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .ADTType _ _ => true
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ | .SetType _ | .MapType _ _
+  | .ADTType _ _ => true
   | .RefinementType _ T _ => simpleTy T
   | _ => false
 

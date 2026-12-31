@@ -184,6 +184,65 @@ theorem has_type_args {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
       exact ⟨E, args, h, hr⟩
     | _ => simp at hr
 
+/-- A value of a type has the form of the type that it resolves to. -/
+theorem has_type_shape {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+    ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
+      O.has_type P E v T = true → shapeOf (O.resolve (env_types E) T) v
+  | 0, _, _, _, hm, _ => absurd hm (Nat.not_lt_zero _)
+  | m + 1, T, E, v, hm, h => by
+    rw [hO.resolve]
+    cases T with
+    | TypeParameter a =>
+      simp only
+      split
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        (rw [(hTW.so hO).has_type] at h <;> try twf)
+        simp only [hl] at h
+        exact has_type_shape hO hTW m u (.Env uenv []) v
+          (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h
+      · trivial
+    | RefinementType y U p =>
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      simp only [Bool.and_eq_true] at h
+      exact has_type_shape hO hTW m U E v (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1
+    | IntegerType | BooleanType | RealType | StringType | BVType _ _ | SetType _ | MapType _ _
+    | ADTType _ _ =>
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      cases v <;> simp at h
+      simp_all [shapeOf]
+    | _ => simp [shapeOf]
+
+/-- A value of a string, bit vector, set or map type that is lowered at no kind of its own is lowered
+to one of the same form. -/
+theorem vk_any_shape {K : CMap} {C : Codes} {CT : DCodes} {u w : Value} {B : Ty}
+    (hB : B matches .StringType | .BVType _ _ | .SetType _ | .MapType _ _) (hs : shapeOf B u)
+    (h : VK K C .any u w CT) : shapeOf B w := by
+  have key : ∀ k, k.coll = true → VK K C k u w CT → shapeOf B w := by
+    intro k hk r
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+    case data s =>
+      obtain ⟨c, tps, vs, rfl⟩ : ∃ c tps vs, u = .ADTV c tps vs := by
+        cases vk_data.mp r; exact ⟨_, _, _, rfl⟩
+      cases B <;> simp_all [shapeOf]
+    all_goals
+      cases B <;> simp at hB <;> simp only [shapeOf] at hs ⊢
+    all_goals
+      first
+        | (obtain ⟨_, rfl⟩ := hs; cases w <;> simp_all [VK])
+        | (obtain ⟨_, _, rfl⟩ := hs; cases w <;> simp_all [VK])
+        | (obtain ⟨_, _, _, _, rfl⟩ := hs; cases w <;> simp_all [VK])
+  cases vk_any.mp h with
+  | prim _ => exact hs
+  | adt _ _ => cases B <;> simp_all [shapeOf]
+  | tuple _ => cases B <;> simp_all [shapeOf]
+  | code _ _ => cases B <;> simp_all [shapeOf]
+  | prop _ _ _ _ => cases B <;> simp_all [shapeOf]
+  | kind hk r => exact key _ hk r
+
 section True
 variable {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Ps Q : Program} {M : List (Id × List Ty × Id)}
   {A : List (Ty × Id × Id)} {p : Id} {env : Env} {nm : Id → List Ty → Id} {K : CMap} {C : Codes}
@@ -572,47 +631,53 @@ theorem typing_true {R : InputRead} {L : Link} (hO : O.Sound) (hTW : O.TypingWF 
 that `fieldPair` matches with it, and the kind of values of `T'`. -/
 theorem vk_shape_simple {F : List FunDef} {M : List (Id × List Ty × Id)} {nm : Id → List Ty → Id}
     {K : CMap} {C : Codes} {CT : DCodes} {u w : Value} : ∀ {B T' : Ty}, simpleTy B = true →
-      fieldPair F M B T' = true → VK K C (fieldKindOfTy nm B) u w CT → shapeOf T' w ∧ (valKOf T').has w
-  | .RefinementType y T p, T', hs, hp, h => by
+      shapeOf B u → fieldPair F M B T' = true → VK K C (fieldKindOfTy nm B) u w CT →
+        shapeOf T' w ∧ (valKOf T').has w
+  | .RefinementType y T p, T', hs, hsu, hp, h => by
     cases T' with
     | RefinementType y' T' p' =>
       simp only [fieldPair, Bool.or_eq_true, Bool.and_eq_true] at hp
       simp only [simpleTy] at hs
       rcases hp with ⟨-, hp⟩ | ⟨-, hp⟩
-      · obtain ⟨h1, h2⟩ := vk_shape_simple (T' := T') hs hp h
+      · obtain ⟨h1, h2⟩ := vk_shape_simple (T' := T') hs hsu hp h
         exact ⟨h1, h2⟩
       · split at hp
         · simp only [Bool.and_eq_true] at hp
-          obtain ⟨h1, h2⟩ := vk_shape_simple (T' := .RefinementType _ T' _) hs hp.2 h
+          obtain ⟨h1, h2⟩ := vk_shape_simple (T' := .RefinementType _ T' _) hs hsu hp.2 h
           exact ⟨h1, h2⟩
-        · obtain ⟨h1, h2⟩ := vk_shape_simple (T' := T') hs hp h
+        · obtain ⟨h1, h2⟩ := vk_shape_simple (T' := T') hs hsu hp h
           exact ⟨h1, h2⟩
     | _ => simp [fieldPair] at hp
-  | .IntegerType, T', _, hp, h => by
+  | .IntegerType, T', _, _, hp, h => by
     cases T' <;> simp [fieldPair] at hp
     simp only [fieldKindOfTy, VK] at h
     obtain ⟨⟨i, rfl⟩, rfl⟩ := h
     exact ⟨⟨i, rfl⟩, ⟨i, rfl⟩⟩
-  | .BooleanType, T', _, hp, h => by
+  | .BooleanType, T', _, _, hp, h => by
     cases T' <;> simp [fieldPair] at hp
     simp only [fieldKindOfTy, VK] at h
     obtain ⟨⟨b, rfl⟩, rfl⟩ := h
     exact ⟨⟨b, rfl⟩, ⟨b, rfl⟩⟩
-  | .RealType, T', _, hp, h => by
+  | .RealType, T', _, _, hp, h => by
     cases T' <;> simp [fieldPair] at hp
     simp only [fieldKindOfTy, VK] at h
     obtain ⟨⟨n, d, rfl, hd⟩, rfl⟩ := h
     exact ⟨⟨n, d, rfl⟩, ⟨n, d, rfl, by have := hd.1; omega⟩⟩
-  | .ADTType s Ts, T', _, hp, h => by
+  | .ADTType s Ts, T', _, _, hp, h => by
     obtain ⟨s', rfl, -⟩ := fieldPair_adt hp
     simp only [fieldKindOfTy] at h
     cases vk_data.mp h
     exact ⟨⟨_, _, _, rfl⟩, trivial⟩
-  | .StringType, _, hs, _, _ | .BVType _ _, _, hs, _, _ | .SetType _, _, hs, _, _
-  | .MapType _ _, _, hs, _, _ | .UnitType, _, hs, _, _ | .CharType, _, hs, _, _
-  | .FPType _ _, _, hs, _, _ | .RoundingModeType, _, hs, _, _ | .PropType, _, hs, _, _
-  | .TypeParameter _, _, hs, _, _ | .TupleType _, _, hs, _, _ | .BagType _, _, hs, _, _
-  | .FunctionType _ _, _, hs, _, _ | .PiType _ _, _, hs, _, _ | .SigmaType _ _, _, hs, _, _ => by
+  | .StringType, T', _, hsu, hp, h | .BVType _ _, T', _, hsu, hp, h | .SetType _, T', _, hsu, hp, h
+  | .MapType _ _, T', _, hsu, hp, h => by
+    simp only [fieldKindOfTy] at h
+    have hw := vk_any_shape (by simp) hsu h
+    cases T' <;> simp [fieldPair] at hp
+    simp_all [shapeOf, valKOf, ValK.has]
+  | .UnitType, _, hs, _, _, _ | .CharType, _, hs, _, _, _
+  | .FPType _ _, _, hs, _, _, _ | .RoundingModeType, _, hs, _, _, _ | .PropType, _, hs, _, _, _
+  | .TypeParameter _, _, hs, _, _, _ | .TupleType _, _, hs, _, _, _ | .BagType _, _, hs, _, _, _
+  | .FunctionType _ _, _, hs, _, _, _ | .PiType _ _, _, hs, _, _, _ | .SigmaType _ _, _, hs, _, _, _ => by
     simp [simpleTy] at hs
 
 /-- The call of a typing function of `A` is true at each value `w` that a value of its type is lowered to,
@@ -656,6 +721,8 @@ theorem guards_trueV (hO : O.Sound) (hTW : O.TypingWF Ps) {c' : Id} {tps : List 
       fun f U hm => hsf f U (by simp [Inox.Simplified.substParams, hm])
     obtain ⟨hu1, hu⟩ := hu
     have hrU := hr x U0 (by simp)
+    have hsu := has_type_shape hO hTW _ U0 E1 u (Nat.lt_succ_self _) hu1
+    rw [hrU] at hsu
     simp only [Inox.Simplified.substParams] at h hv hiv
     obtain ⟨hvu, hvs⟩ := hv
     simp only [fieldKindOf] at hvu
@@ -678,13 +745,13 @@ theorem guards_trueV (hO : O.Sound) (hTW : O.TypingWF Ps) {c' : Id} {tps : List 
           · next hfg =>
             obtain ⟨w', h1, h2⟩ := hs g e k he
             exact ⟨w', h1, by simpa only [select_field, hfg, dite_false] using h2⟩)
-    generalize hUe : Inox.Simplified.substTy σ U0 = U at h hvu hrU hs0
+    generalize hUe : Inox.Simplified.substTy σ U0 = U at h hvu hrU hs0 hsu
     simp only [guardsOk] at h
     split at h
     · next y B q =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨⟨hq, hfp⟩, hk⟩, h⟩ := h
-      have hsh := vk_shape_simple (F := progFuns Ps) (M := M) (B := B) (by simpa [simpleTy] using hs0) hfp hvu
+      have hsh := vk_shape_simple (F := progFuns Ps) (M := M) (B := B) (by simpa [simpleTy] using hs0) hsu hfp hvu
       have hal : Alike u w := vk_alike (B := B) hfp hsh.1 hvu
       split at h
       · next c cs' =>
@@ -724,7 +791,7 @@ theorem guards_trueV (hO : O.Sound) (hTW : O.TypingWF Ps) {c' : Id} {tps : List 
           exact ⟨f0, fun f hf => by simp only [fevalA, feval_listA, hsel]; exact hb f hf⟩
         · cases h
       · simp only [Bool.and_eq_true] at h
-        have hsh := vk_shape_simple hs0 h.1 hvu
+        have hsh := vk_shape_simple hs0 hsu h.1 hvu
         exact hrec (fun hk => ⟨alike_has hk (vk_alike h.1 hsh.1 hvu) hsh.2, hsh.2⟩) cs h.2
   | [], _ :: _, _, _, _, _, _, _, _, _, _, _, h, _, _, _, _, _, _ => by
     simp [guardsOk, Inox.Simplified.substParams] at h
