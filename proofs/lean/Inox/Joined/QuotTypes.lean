@@ -918,7 +918,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     cases hlcT : L.lcTyped R g with
     | true =>
       -- a lambda of parameters of `tcvTy` and of a result of `typedTy`, where functions are partial
-      simp only [Link.lcTyped, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
+      simp only [Link.lcTyped, resFnTy, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
       obtain ⟨hu, hts⟩ := hlcT
       refine fnTyped_of_tcv hO hTW hdat
         (fun t ht => ?_) hE1.1 (hu.imp_left fun h => ⟨by simp [InputRead.program, Inox.Typing.PartialFns, h.1], h.2⟩) hE1.2 htcv
@@ -981,7 +981,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       | none => simp [Link.lcTyped, h] at hlcT
     have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
     rw [hdT] at he
-    simp only [Link.lcTyped, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
+    simp only [Link.lcTyped, resFnTy, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
     obtain ⟨hu, hts⟩ := hlcT
     refine fnTyped_of_tcv hO hTW hdat
       (fun t ht => ?_) hE1.1 (hu.imp_left fun h => ⟨by simp [InputRead.program, Inox.Typing.PartialFns, h.1], h.2⟩) hE1.2 htcv
@@ -1105,7 +1105,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hdT : L.dTy R g' = T := by simp only [Link.dTy, hT, Option.getD_some]
     obtain ⟨ts', u', he'⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
       have h := hlc'
-      simp only [Link.lcTyped, hT, Option.any_some, ← hdT] at h
+      simp only [Link.lcTyped, resFnTy, hT, Option.any_some, ← hdT] at h
       split at h
       · next h' => exact ⟨_, _, h'⟩
       · simp at h
@@ -1221,15 +1221,15 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         -- type-checked, and has results of the erased type of the result on all values of the erased types of the
         -- parameters
         have hlt := hlo hl
-        simp only [looseFnTy, he, Bool.and_eq_true, List.all_eq_true] at hlt
+        simp only [resFnTy, he, Bool.and_eq_true, Bool.or_eq_true (_ && _), Bool.not_eq_true', List.all_eq_true] at hlt
         obtain ⟨hu, hts⟩ := hlt
         have hE1 : erase_all ts = ts ∧ erase u = u := by
           have h := congrArg erase he
           rw [erase_erase, he] at h
           simp only [erase, Ty.FunctionType.injEq] at h
           exact ⟨h.1.symm, h.2.symm⟩
-        refine ⟨c2, fnTyped_of_tcv hO hTW (fun t hm _ _ v hv => hdat t hm v hv) (fun t ht => ?_) hE1.1 (.inr hu)
-          hE1.2 htcv⟩
+        refine ⟨c2, fnTyped_of_tcv hO hTW (fun t hm _ _ v hv => hdat t hm v hv) (fun t ht => ?_) hE1.1
+          (hu.imp_left fun h => ⟨by simp [InputRead.program, Inox.Typing.PartialFns, h.1], h.2⟩) hE1.2 htcv⟩
         have h := hts t ht
         simp only [Bool.or_eq_true, Bool.and_eq_true] at h
         exact h.imp id fun h => ⟨hasTyFieldsB_ok h.1, h.2.1, eqCovB_ok h.2.2⟩

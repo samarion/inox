@@ -553,33 +553,25 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
   isFunArrow p.2 && (L.fk R p.2).isNone &&
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
-/-- The types of function values that the semantics needn't give results to outside the refinements of their
-parameters (`InputRead.loose`), and that the query reads as functions of the erased types: their parameters are of
-type-checked closures as Inox types them (`tcvTy`, or types whose data types have the typing of their equalities),
-and their results of `totalTy`, so that their closures have results of the erased type of the result on all values
-of the erased types of the parameters. -/
-def looseFnTy (R : InputRead) (T : Ty) : Bool := match erase T with
-  | .FunctionType ts u => totalTy R.ctors R.sorts u && ts.all fun t =>
+/-- The type is one of functions whose type-checked closures have results of the erased type of the result on all
+values of the erased types of the parameters: the values of its parameters are of type-checked closures as Inox types
+them (`tcvTy`, or types whose data types have the typing of their equalities), and its results are of `typedTy` where
+functions are partial, or of `totalTy`. Where functions are total, the query reads function values of such a type as
+functions of the erased types even if the semantics needn't give them results outside the refinements of their
+parameters (`InputRead.loose`). -/
+def resFnTy (R : InputRead) (T : Ty) : Bool := match erase T with
+  | .FunctionType ts u => (!R.total && typedTy R.ctors R.sorts u || totalTy R.ctors R.sorts u) && ts.all fun t =>
       tcvTy R.sorts (tcvSorts R.ctors R.sorts) t ||
         hasTyFieldsB R.program && (HasTyOk R.sorts t && eqCovB R.program t)
   | _ => false
 
-theorem looseFnTy_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : looseFnTy R T = looseFnTy R U := by
-  simp only [looseFnTy, h]
+theorem resFnTy_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : resFnTy R T = resFnTy R U := by
+  simp only [resFnTy, h]
 
-/-- The function values of the type of the code `g` are of parameters whose values are of type-checked
-closures as Inox types them (`tcvTy`, or types whose data types have the typing of their equalities), and of results of `typedTy` where functions
-are partial, and of `totalTy` where they are total. The
-closures of type-checked lambdas of that type then have results of the type of the result on values
-of the types of the parameters, and Inox admits them, whether or not it gives them their type: next
-to quotients it does only where they are congruent, which the assumption of quotients says of the
-lambdas of the input (`InputRead.QuotientsOk.lams`). -/
-def Link.lcTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
-  (L.appTy R g).any fun T => match erase T with
-    | .FunctionType ts u => (!R.total && typedTy R.ctors R.sorts u || totalTy R.ctors R.sorts u) && ts.all fun t =>
-        tcvTy R.sorts (tcvSorts R.ctors R.sorts) t ||
-          hasTyFieldsB R.program && (HasTyOk R.sorts t && eqCovB R.program t)
-    | _ => false
+/-- The function values of the type of the code `g` are of a type of `resFnTy`: Inox admits the closures of
+type-checked lambdas of that type, whether or not it gives them their type. Next to quotients it does only where they
+are congruent, which the assumption of quotients says of the lambdas of the input (`InputRead.QuotientsOk.lams`). -/
+def Link.lcTyped (L : Link) (R : InputRead) (g : Id) : Bool := (L.appTy R g).any (resFnTy R)
 
 mutual
 /-- What the query passes for a value of a `capPlain` type: the value, but signed bit-vectors as their
@@ -1551,7 +1543,7 @@ def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq :
     (M : List (Id × List Ty × Id) := []) : Bool :=
   linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L (L.neverStuck R) &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
-  R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && (!R.loose p.2 || looseFnTy R p.2)) &&
+  R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && (!R.loose p.2 || resFnTy R p.2)) &&
   ((R.total || R.keepStuck) && R.vars.all (fun p => L.noFnVarTy R p.2)) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
@@ -2293,7 +2285,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     (hHasF : ∀ x T g v, R.vars.lookup x = some T → isFunArrow T = true → L.ψ.lookup x = some g →
       lookup_var bs x = .Ok v → FunPlain O R (L.dTy R g) v →
       (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
-      (R.loose T = true → looseFnTy R (L.dTy R g) = true) → CodeTy O R L g v → Cd g v)
+      (R.loose T = true → resFnTy R (L.dTy R g) = true) → CodeTy O R L g v → Cd g v)
     (hAp : AppsOk Gs G O R.program (L.sig R) C Cd (linkCT O (linkCd O R.program) R L))
     (hGa : ∀ g p, (L.sig R).apps g = some p → G g ≠ none)
     (hGm : ∀ m ∈ L.mg, G m.h ≠ none ∧ G m.c ≠ none)
@@ -2523,7 +2515,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         cases hh with
         | code h =>
           have hO' := hvO.resolve_left fun h => by have := not_funArrow_of_data h.1; rw [hf] at this; cases this
-          have hlo : R.loose T = true → looseFnTy R T = true := fun hl => by
+          have hlo : R.loose T = true → resFnTy R T = true := fun hl => by
             have h0 := (Bool.or_eq_true_iff.mp (hvT _ (Inox.Lowered.mem_of_lookup hxT))).resolve_left
               fun h => by have := not_funArrow_of_data (dataVarTy_spec h).1; rw [hf] at this; cases this
             simpa [hl] using (Bool.and_eq_true_iff.mp h0).2
