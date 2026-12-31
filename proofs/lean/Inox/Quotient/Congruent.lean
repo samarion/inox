@@ -221,6 +221,7 @@ they are unfolded are (`undisciplined`, `closure_congruent`). -/
 theorem answered {O : Oracle} (hO : O.Sound) {P0 : Program} (hT : O.TypingWF P0)
     {Rep : Id → List Ty → Value → Prop}
     (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f)
+    (hm : ∀ f θ v, Rep f θ v → mayRep prog v = true)
     (hS : ∀ f tps x, TypedRep (CmpArgs E) O prog f tps x → Rep f tps x) :
     QuotientAssumption Rep O prog (fieldShapes prog) (fun _ => none) vars [constraint]
       (AnsweredFn O prog Rep) (CongruentAt E O prog Rep) := by
@@ -236,7 +237,8 @@ theorem answered {O : Oracle} (hO : O.Sound) {P0 : Program} (hT : O.TypingWF P0)
       ctorsDef := fun h => by cases h
       exps := fun h => by cases h
       reps := fun h => by cases h
-      sort := hs } rfl
+      sort := hs
+      mayRep := hm } rfl
     (fun _ _ _ _ _ _ h => by cases h)
   rw [hE] at h
   exact h

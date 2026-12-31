@@ -10,7 +10,7 @@ public import Inox.Joined.RefParts
 public import Inox.Joined.TypedCalls
 public import Inox.Joined.ElemRep
 public import Inox.Joined.OwnSorts
-public import Inox.Quotient.CapRep
+public import Inox.Quotient.CapDeep
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -918,12 +918,10 @@ def Link.capCollQ (L : Link) (R : InputRead) (T : Ty) : Bool :=
     Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase T) &&
     totalTy (pCs R.program) (pSs R.program) (erase T)
 
-/-- The values of the type are members of classes, of which closures capture one (`Inox.Quotient.isCap`): sets of
-values that are no scalars, and values of quotients. -/
-def capClsTy (P : Program) : Ty → Bool
-  | .SetType E => !Inox.Quotient.scalarT E
-  | .ADTType s _ => Inox.Quotient.allCtors P s fun c => (sort_equality P c).isSome
-  | _ => false
+/-- Closures capture the values of the type by members of the classes of the values that they hold
+(`Inox.Quotient.isCap`): sets of values that are no scalars, bags, values of quotients, and tuples and constructions
+of these. -/
+def capClsTy (P : Program) (T : Ty) : Bool := Inox.Quotient.capFlagT P T
 
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type or
 of `Link.capCollQ`, not of function values (`Link.capG`), or one of function values whose dispatcher

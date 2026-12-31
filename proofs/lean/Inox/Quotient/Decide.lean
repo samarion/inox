@@ -148,6 +148,8 @@ structure Decls.Laws (O : Oracle) (Rep : Id → List Ty → Value → Prop) : Pr
     RepR O P Rep g θ x y
   /-- The representations are those of equivalences of the program. -/
   sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
+  /-- The representations are of the types that the program declares for them. -/
+  mayRep : ∀ f θ v, Rep f θ v → mayRep P v = true
   /-- Where quantifiers range over the sorts that are compared, these have fields of such types and
   invariants that the typing determines. -/
   detq : dc.detq = true → DetFields O P (fun s ts => dc.E true s && cmpA dc.E true ts) ∧
@@ -313,7 +315,7 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
   fnAns _ := hF.ans
   fnRes _ := hF.res
   fnClass := hF.cls
-  fnClo h := ⟨by simp [Decls.rules, (hF.clo h).1], fun h' => (hF.clo h).2 _ (hF.ans h')⟩
+  fnClo h := ⟨by simp [Decls.rules, (hF.clo h).1], fun h' => (hF.clo h).2 _ (hF.ans h'), hL.mayRep⟩
   inv hc hk hs := by
     rcases hc with ⟨_, _, h⟩ | h
     · exact inv_ok hO (h3 _ h) hk hs

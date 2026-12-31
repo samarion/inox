@@ -221,14 +221,20 @@ theorem good_transfer : ∀ (n : Nat) (T : Ty), sizeOf T < n → cmpT E false T 
 
 end
 
-/-- A value that closures capture as a member of its class has one erased type. -/
-theorem cap_type_unique {O : Oracle} {P : Program} {T T' : Ty} {v : Value} (hi : isCap P v = true)
+/-- The value is a set, a bag or one of a quotient: closures capture it as a member of its class. -/
+def isLeaf (P : Program) : Value → Bool
+  | .SetV _ _ | .BagV _ _ => true
+  | .ADTV c _ _ => (sort_equality P c).isSome
+  | _ => false
+
+/-- A set, a bag and a value of a quotient have one erased type. -/
+theorem cap_type_unique {O : Oracle} {P : Program} {T T' : Ty} {v : Value} (hi : isLeaf P v = true)
     (h : TyV O P T v) (h' : TyV O P T' v) : T = T' := by
   obtain ⟨h1, h2⟩ := h
   obtain ⟨h1', h2'⟩ := h'
   have no : ∀ {T u : Ty} {ts : List Ty}, erase T = .FunctionType ts u → admitted O P T v = true → False :=
-    fun _ h => by cases v <;> simp [admitted, isCap] at h hi
-  cases v <;> simp only [isCap, Bool.false_eq_true] at hi
+    fun _ h => by cases v <;> simp [admitted, isLeaf] at h hi
+  cases v <;> simp only [isLeaf, Bool.false_eq_true] at hi
   case SetV b xs =>
     have key : ∀ {T : Ty}, HasE O P T (.SetV b xs) → T = .SetType (erase b) := fun {T} h => by
       cases h with
@@ -259,13 +265,13 @@ theorem cap_type_unique {O : Oracle} {P : Program} {T T' : Ty} {v : Value} (hi :
     obtain ⟨s', h', rfl⟩ := key h1'
     rw [h] at h'; cases h'; rfl
 
-/-- **Values of one type that closures capture as members of their classes, and that the program finds
-equal, are of one class**, where they are representations of the same quotients, of one class of the
+/-- **Sets, bags and values of quotients of one type that the program finds
+equal are of one class**, where they are representations of the same quotients, of one class of the
 equivalence of each. -/
 theorem sameCap_of_type {O : Oracle} {P P0 : Program} {Rep : Id → List Ty → Value → Prop} {E : Bool → Id → Bool}
     (hO : O.Sound) (hT : O.TypingWF P0) (hL : GLaws O P Rep) (hC : SortsCmp E P)
     (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → BoolRep O P Rep f tps x) {T : Ty} (he : erase T = T)
-    (hc : cmpT E false T = true) (hm : noMapT T = true) {v w : Value} (hi : isCap P v = true) (hj : isCap P w = true)
+    (hc : cmpT E false T = true) (hm : noMapT T = true) {v w : Value} (hi : isLeaf P v = true) (hj : isLeaf P w = true)
     (hv : O.has_type P (.Env [] []) v T = true) (hw : O.has_type P (.Env [] []) w T = true) (h : Veq O P v w true)
     (hr : ∀ c f θ, sort_equality P c = some f → (Rep f θ v ↔ Rep f θ w) ∧ (Rep f θ v → EqvH O P f θ v w)) :
     SameCap O P (fieldShapes P) Rep v w := by
@@ -286,7 +292,7 @@ theorem sameCap_of_type {O : Oracle} {P P0 : Program} {Rep : Id → List Ty → 
 
 /-! ## Representations of quotients -/
 
-/-- No value of the type `t`, of fields of constructors, is of the erased type `T` of values of `isCap`: these
+/-- No value of the type `t`, of fields of constructors, is of the erased type `T` of values of `isLeaf`: these
 are different collections, or of different sorts. -/
 def apartT : Ty → Ty → Bool
   | .TypeParameter _, _ | .RefinementType _ _ _, _ => false
@@ -324,7 +330,7 @@ private theorem lookup_ctor_at : ∀ {cs : List Constructor} {c k s : Id} {fs : 
 
 /-- A value of the type of a representation of a quotient is a representation too. -/
 theorem typedRep_of_type {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) {C : List Ty → Prop} {T : Ty} (he : erase T = T)
-    (hf : freeReps P T = true) {v w : Value} (hi : isCap P v = true) (hv : O.has_type P (.Env [] []) v T = true)
+    (hf : freeReps P T = true) {v w : Value} (hi : isLeaf P v = true) (hv : O.has_type P (.Env [] []) v T = true)
     (hw : O.DetC SQ (.has_type P (.Env [] []) w T) true) {f : Id} {θ : List Ty} (h : TypedRep C O P f θ v) :
     TypedRep C O P f θ w := by
   obtain ⟨hC, c, env, s, args, hc, ht⟩ := h
@@ -369,5 +375,52 @@ theorem typedRep_of_type {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO 
   simp only [param_types, resolveA, erase_all, List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
   subst hp
   simpa only [hte] using hw
+
+/-- A value of a type is of the type by the constructor of its tuple or its construction. -/
+theorem headOf_of_hasE {O : Oracle} {P : Program} {tys : List TypeBinding} {t : Ty} {v : Value}
+    (h : HasE O P (erase (resolveT tys t)) v) : headOf P t v = true := by
+  cases v with
+  | TupleV vs =>
+    cases t <;> try rfl
+    all_goals
+      unfold resolveT at h; simp only [erase] at h
+      cases h <;> simp_all [prim_has_type, admitted]
+  | ADTV c θ vs =>
+    cases t <;> try rfl
+    all_goals
+      unfold resolveT at h; simp only [erase] at h
+      cases h <;> simp_all [prim_has_type, admitted, headOf]
+  | _ => cases t <;> rfl
+
+/-- The representations of quotients that have the declared types are among the values of `mayRep`. -/
+theorem typed_mayRep {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) {C : List Ty → Prop} {f : Id}
+    {θ : List Ty} {v : Value} (h : TypedRep C O P f θ v) : mayRep P v = true := by
+  obtain ⟨-, c, env, s, args, hc, ht⟩ := h
+  have hE := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
+  rw [erase_of_type hT hO ht] at hE
+  cases hE with
+  | prim h => simp [prim_has_type] at h
+  | @adt _ _ _ ts _ hs hts hl hx _ =>
+  obtain ⟨k, fs, hk⟩ := ctorSort_ok hs
+  obtain ⟨hk1, hk2⟩ := lookup_ctor_spec hk
+  obtain rfl : k = c := hk2
+  refine List.any_eq_true.2 ⟨_, hk1, ?_⟩
+  cases P with
+  | Program fns cs ss is eqm ft =>
+  simp only [ctors] at hk
+  simp only [fieldTys, hk] at hts
+  split at hts
+  swap
+  · cases hts
+  next m ys inv eq hsl =>
+  simp only [Option.some.injEq] at hts
+  subst hts
+  simp only [hc, Option.isSome_some, Bool.true_and, List.any_eq_true]
+  generalize param_types fs = us at hx hl ⊢
+  cases us with
+  | nil => simp [resolveA] at hl
+  | cons t us =>
+    simp only [resolveA, erase_all] at hx
+    exact ⟨t, .head _, headOf_of_hasE (hx _ (.head _))⟩
 
 end Inox.Quotient

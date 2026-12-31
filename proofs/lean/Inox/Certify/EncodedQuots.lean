@@ -433,7 +433,7 @@ theorem facts_of_encoded :
     exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2⟩
   have hDl : ∀ F, (dc.congruent O R'.program Rep F).Laws R'.program O Rep := fun F => by
     refine laws_of_entries hO (fun s hs _ => ?_) (fun p hp => ?_)
-      (fun hm _ => by simp [dc, encodedDecls, cmpDecls] at hm) (fun {f θ v} hv => ?_)
+      (fun hm _ => by simp [dc, encodedDecls, cmpDecls] at hm) (fun {f θ v} hv => ?_) (fun _ _ _ hv => typed_mayRep (hT R'.program) hO hv)
       (fun p hp => by simp [dc, encodedDecls, cmpDecls] at hp)
       (hq := fun _ => by
         have hW := (checkData_ok hI hO.toSoundRest hD).sorts hS

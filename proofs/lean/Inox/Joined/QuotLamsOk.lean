@@ -265,9 +265,9 @@ theorem lamReads_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} 
   have he : EnvR ((R.fnDecls O dc).rules R.program O) O R.program (R.reps O) (SameTys O)
       (capST (cmpSorts R.program) Γ (.Lambda ps b))
       (vs.map (mapBind (linkCap (cmpSorts R.program) O R (R.Answers O)))) (vs.map (mapBind id)) := he.map fun T a b hr =>
-    r_capRep hO hL h.sort hn (fun hf => hF _ hf.1) (fun w => by
-      simp only [linkCap, capMem, capOf_with hch.cap]
-      cases isCap R.program w <;> simp) (fun _ => .inl rfl) hr
+    r_capRep hO hL h.sort (fun _ _ _ hv => typed_mayRep hTW hO hv) hn (fun hf => hF _ hf.1) hr (fun w => by
+      simp only [linkCap, capMem, funext (capOf_with hch.cap)]
+      cases isCap R.program w <;> simp) (fun _ => .inl rfl)
   have he := he.capture (.Lambda ps b)
   rw [show vs.map (mapBind id) = vs from by
     conv => rhs; rw [← List.map_id vs]

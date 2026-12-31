@@ -2,6 +2,7 @@
 module
 
 public import Inox.Quotient.RespRep
+public import Inox.Quotient.Typed
 import all Inox.Semantics
 
 @[expose] public section
@@ -14,7 +15,8 @@ Closures of one lambda over two members of a class of a quotient, or over sets a
 different values, though programs that respect the equivalences can't tell them apart. The query has one code
 for them. `capRep` chooses one member of the class of a value, of the types that the value has, and
 `mapCaps` replaces the values that a closure captures: closures over values of one class (`SameCap`) are
-replaced by one closure (`capRep_eq`).
+replaced by one closure (`capRep_eq`). Of tuples and constructions, the values that they hold are replaced
+(`capDeep`).
 
 The classes are those of `Veq`, among the values of the same shapes (`Good`) for the representations that
 `value_eq` compares, of the same erased types, and, as representations of quotients, of one class of each
@@ -220,30 +222,173 @@ def scalarT : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
   | _ => false
 
-/-- The values that closures capture as a member of their class: sets, but for those of scalars, bags, and
-values of quotients. -/
-def isCap (P : Program) : Value → Bool
-  | .SetV b _ => !scalarT (erase b)
-  | .BagV _ _ => true
-  | .ADTV c _ _ => (sort_equality P c).isSome
+/-- Whether the declared type `t` of a field may be the type of `v`, by the constructor of a tuple or a
+construction. -/
+def headOf (P : Program) : Ty → Value → Bool
+  | .TypeParameter _, _ | .RefinementType _ _ _, _ | .SigmaType _ _, _ => true
+  | .TupleType _, .TupleV _ => true
+  | .ADTType s _, .ADTV c _ _ => ctorSort P c == some s
+  | _, .TupleV _ | _, .ADTV _ _ _ => false
+  | _, _ => true
+
+/-- Whether `v` may be a representation of a quotient of the program, by the declared types of these. -/
+def mayRep (P : Program) (v : Value) : Bool :=
+  (ctors P).any fun | .Constructor c _ fs => (sort_equality P c).isSome && (param_types fs).any (headOf P · v)
+
+/-- The sort of the constructor has no invariant. -/
+def noInvCtor (P : Program) (c : Id) : Bool :=
+  match lookup_ctor (ctors P) c with
+  | .Ok (.Constructor _ s _) => match lookup_sort (sorts P) s with
+    | .Ok (.Sort _ _ inv _) => inv.isNone
+    | _ => false
   | _ => false
 
-/-- What closures capture in place of the value `v`: a member of its class (`capOf`), where `v` is of
-`isCap`. -/
-def capMem (P : Program) (ch : Value → Value) (v : Value) : Value :=
-  if isCap P v then capOf ch v else v
+/-- A value of a constructor of a sort without an invariant asks nothing of the values that it holds. -/
+theorem valid_noInv {O : Oracle} {P : Program} {c : Id} {θ : List Ty} {xs : List Value} (h : noInvCtor P c = true) :
+    Valid O P c θ xs := .inv fun k s fs n ys inv eq hc hs => by
+  simp [noInvCtor, hc, hs] at h
 
-theorem isCap_ev {P : Program} {v w : Value} (h : equiv_value v w = true) : isCap P v = isCap P w := by
-  have hs := (Equivalent.eqv_iff _ _).1 h
-  cases v with
-  | SetV => obtain ⟨_, _, rfl, he, _⟩ := hs; simp only [isCap, he]
-  | BagV => obtain ⟨_, _, rfl, _⟩ := hs; rfl
-  | ADTV => obtain ⟨_, rfl, _⟩ := hs; rfl
-  | TupleV => obtain ⟨_, rfl, _⟩ := hs; rfl
-  | MapV => obtain ⟨_, _, _, _, rfl, _⟩ := hs; rfl
-  | ClosureV ps b e => cases e; obtain ⟨_, _, _, _, _, rfl, _⟩ := hs; rfl
-  | PropV t e => cases e; obtain ⟨_, _, _, _, rfl, _⟩ := hs; rfl
-  | _ => cases hs; rfl
+/-- Values of the type may hold values of quotients, or bags. -/
+inductive HoldsQ (P : Program) : Ty → Prop where
+  | quot {c s : Id} {θ : List Ty} : ctorSort P c = some s → (sort_equality P c).isSome = true →
+      HoldsQ P (.ADTType s θ)
+  | field {c s : Id} {θ ts : List Ty} {t : Ty} : ctorSort P c = some s → fieldTys P c θ = some ts → t ∈ ts →
+      HoldsQ P t → HoldsQ P (.ADTType s θ)
+  | tuple {ts : List Ty} {t : Ty} : t ∈ ts → HoldsQ P t → HoldsQ P (.TupleType ts)
+  | set {t : Ty} : HoldsQ P t → HoldsQ P (.SetType t)
+  | bag {t : Ty} : HoldsQ P (.BagType t)
+  | key {t u : Ty} : HoldsQ P t → HoldsQ P (.MapType t u)
+  | val {t u : Ty} : HoldsQ P u → HoldsQ P (.MapType t u)
+
+open Classical in
+mutual
+/-- The values that closures capture as members of their classes: sets, but for those of scalars, bags, values
+of quotients, tuples of such values, and constructions whose type holds such values. -/
+noncomputable def isCap (P : Program) : Value → Bool
+  | .SetV b _ => !scalarT (erase b)
+  | .BagV _ _ => true
+  | .ADTV c θ _ => (sort_equality P c).isSome ||
+      noInvCtor P c && decide (∃ s, ctorSort P c = some s ∧ HoldsQ P (.ADTType s θ))
+  | .TupleV vs => isCaps P vs
+  | _ => false
+/-- `isCap` of some value. -/
+noncomputable def isCaps (P : Program) : List Value → Bool
+  | [] => false
+  | v :: vs => isCap P v || isCaps P vs
+end
+
+mutual
+/-- The value where `r` replaces the sets, the bags and the values of quotients, also those that tuples and
+constructions of `noInvCtor` hold, but for those that may be representations of quotients themselves. -/
+def capDeep (P : Program) (r : Value → Value) : Value → Value
+  | .SetV b xs => r (.SetV b xs)
+  | .BagV b xs => r (.BagV b xs)
+  | .ADTV c θ vs => if (sort_equality P c).isSome then r (.ADTV c θ vs) else
+      if noInvCtor P c && !mayRep P (.ADTV c θ vs) then .ADTV c θ (capDeeps P r vs) else .ADTV c θ vs
+  | .TupleV vs => if mayRep P (.TupleV vs) then .TupleV vs else .TupleV (capDeeps P r vs)
+  | v => v
+/-- `capDeep` of each value. -/
+def capDeeps (P : Program) (r : Value → Value) : List Value → List Value
+  | [] => []
+  | v :: vs => capDeep P r v :: capDeeps P r vs
+end
+
+theorem capDeeps_eq {P : Program} {r : Value → Value} : ∀ vs, capDeeps P r vs = vs.map (capDeep P r)
+  | [] => rfl
+  | v :: vs => by simp only [capDeeps, List.map_cons, capDeeps_eq vs]
+
+theorem isCaps_eq {P : Program} : ∀ vs, isCaps P vs = vs.any (isCap P)
+  | [] => rfl
+  | v :: vs => by simp only [isCaps, List.any_cons, isCaps_eq vs]
+
+/-- What closures capture in place of the value `v`: the members of the classes of the values that it holds
+(`capOf`), where `v` is of `isCap`. -/
+noncomputable def capMem (P : Program) (ch : Value → Value) (v : Value) : Value :=
+  if isCap P v then capDeep P (capOf ch) v else v
+
+theorem mayRep_tuple {P : Program} (vs ws : List Value) : mayRep P (.TupleV vs) = mayRep P (.TupleV ws) := by
+  have h : (fun t => headOf P t (.TupleV vs)) = fun t => headOf P t (.TupleV ws) := funext fun t => by
+    cases t <;> rfl
+  simp only [mayRep, h]
+
+theorem mayRep_adt {P : Program} {c : Id} (θ θ' : List Ty) (vs ws : List Value) :
+    mayRep P (.ADTV c θ vs) = mayRep P (.ADTV c θ' ws) := by
+  have h : (fun t => headOf P t (.ADTV c θ vs)) = fun t => headOf P t (.ADTV c θ' ws) := funext fun t => by
+    cases t <;> rfl
+  simp only [mayRep, h]
+
+mutual
+theorem isCap_ev {P : Program} : ∀ {v w : Value}, equiv_value v w = true → isCap P v = isCap P w
+  | .TupleV vs, w, h => by
+    obtain ⟨ws, rfl, hw⟩ := (Equivalent.eqv_iff _ _).1 h
+    simp only [isCap]; exact isCaps_ev hw
+  | .SetV b xs, w, h => by
+    obtain ⟨_, _, rfl, he, _⟩ := (Equivalent.eqv_iff _ _).1 h; simp only [isCap, he]
+  | .BagV _ _, w, h => by obtain ⟨_, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simp only [isCap]
+  | .ADTV _ _ _, w, h => by obtain ⟨_, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simp only [isCap]
+  | .MapV _ _ _ _, w, h => by obtain ⟨_, _, _, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simp only [isCap]
+  | .ClosureV ps b (.Env _ _), w, h => by
+    obtain ⟨_, _, _, _, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simp only [isCap]
+  | .PropV t (.Env _ _), w, h => by obtain ⟨_, _, _, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simp only [isCap]
+  | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h | .RealV _ _, _, h | .StringV _, _, h
+  | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h | .GenericV _ _, _, h => by
+    cases (Equivalent.eqv_iff _ _).1 h; rfl
+theorem isCaps_ev {P : Program} : ∀ {vs ws : List Value}, equiv_values vs ws = true → isCaps P vs = isCaps P ws
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+  | v :: vs, w :: ws, h => by
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+    simp only [isCaps, isCap_ev h.1, isCaps_ev h.2]
+end
+
+mutual
+/-- Equivalent values stay so where equivalent ones replace those that they hold. -/
+theorem capDeep_ev {P : Program} {r : Value → Value}
+    (hr : ∀ {v w}, equiv_value v w = true → equiv_value (r v) (r w) = true) :
+    ∀ {v w : Value}, equiv_value v w = true → equiv_value (capDeep P r v) (capDeep P r w) = true
+  | .TupleV vs, w, h => by
+    obtain ⟨ws, rfl, hw⟩ := (Equivalent.eqv_iff _ _).1 h
+    simp only [capDeep, mayRep_tuple ws vs]
+    split
+    · exact h
+    · exact (Equivalent.eqv_iff _ _).2 ⟨_, rfl, capDeeps_ev hr hw⟩
+  | .SetV b xs, w, h => by
+    have h' := hr h
+    obtain ⟨_, _, rfl, he, _⟩ := (Equivalent.eqv_iff _ _).1 h; simpa only [capDeep] using h'
+  | .BagV _ _, w, h => by
+    have h' := hr h
+    obtain ⟨_, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simpa only [capDeep] using h'
+  | .ADTV c θ vs, w, h => by
+    have h' := hr h
+    obtain ⟨ws, rfl, hw⟩ := (Equivalent.eqv_iff _ _).1 h
+    simp only [capDeep, mayRep_adt θ θ ws vs]
+    split
+    · exact h'
+    · split
+      · exact (Equivalent.eqv_iff _ _).2 ⟨_, rfl, capDeeps_ev hr hw⟩
+      · exact h
+  | .MapV _ _ _ _, w, h => by
+    have h' := h
+    obtain ⟨_, _, _, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simpa only [capDeep] using h'
+  | .ClosureV ps b (.Env _ _), w, h => by
+    have h' := h
+    obtain ⟨_, _, _, _, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simpa only [capDeep] using h'
+  | .PropV t (.Env _ _), w, h => by
+    have h' := h
+    obtain ⟨_, _, _, _, rfl, _⟩ := (Equivalent.eqv_iff _ _).1 h; simpa only [capDeep] using h'
+  | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h | .RealV _ _, _, h | .StringV _, _, h
+  | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h | .GenericV _ _, _, h => by
+    cases (Equivalent.eqv_iff _ _).1 h; exact h
+theorem capDeeps_ev {P : Program} {r : Value → Value}
+    (hr : ∀ {v w}, equiv_value v w = true → equiv_value (r v) (r w) = true) :
+    ∀ {vs ws : List Value}, equiv_values vs ws = true → equiv_values (capDeeps P r vs) (capDeeps P r ws) = true
+  | [], [], h => h
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+  | v :: vs, w :: ws, h => by
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+    simp only [capDeeps, Equivalent.values_cons, Bool.and_eq_true]
+    exact ⟨capDeep_ev hr h.1, capDeeps_ev hr h.2⟩
+end
 
 /-- Equivalent closures whose values are replaced by equivalent ones are equivalent. -/
 theorem mapCaps_ev {r : Value → Value} (hr : ∀ {v w}, equiv_value v w = true → equiv_value (r v) (r w) = true)
