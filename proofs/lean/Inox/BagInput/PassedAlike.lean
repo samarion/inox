@@ -250,69 +250,48 @@ first-order types whose encodings `encOk` holds of (`foEncIn`), or type paramete
 noncomputable def passedFo (C : Coverage) (Re : Inox.Joined.InputRead) (e : Ty) : Bool :=
   foEncIn C Re [] e || match e with | .TypeParameter _ => true | _ => false
 
-/-- Whether the input interprets the uninterpreted functions with type parameters, at type arguments without bags, at
-declared types without refinements of `passedFo`, where the encoding needs no tidy encodings. These are the instances
-that `PastInst` covers: past `top C`, and at elements that bodies only pass around. -/
-noncomputable def genInterpsCheck (C : Coverage) (R0 Re : Inox.Joined.InputRead) : Bool :=
-  R0.interps.all fun
-    | .Interpretation f tps _ _ _ _ => (unintTParams C f).isNone || !noBags C.names tps ||
-      (match unintTyAt R0 f with
-        | some (xs, T) => declared_types R0.sorts tps && tidyFree (keptAt C.names C.sig.sig) (Inox.Joined.tyAt (xs.zip tps) T)
-        | none => true) &&
-      tps.all fun e => Inox.Input.tyEq (erase e) e && passedFo C Re e
+/-- Whether the instances of the uninterpreted functions with type parameters below `top C` at an element that
+bodies only pass around (`passedElem`) are at elements without refinements of `passedFo`. It reads the coverage
+only, not the interpretations of the input. -/
+noncomputable def passedFoCheck (C : Coverage) (Re : Inox.Joined.InputRead) : Bool :=
+  C.sig.unint.all fun u => match unintTParams C u.1 with
+    | some xs => (tuplesOf (List.range (top C)) xs.length).all fun is =>
+      !noBags C.names (is.map (elemTy C.elems)) || !is.any (passedElem C) ||
+        (is.map (elemTy C.elems)).all fun e => Inox.Input.tyEq (erase e) e && passedFo C Re e
+    | none => true
 
-theorem genInterpsCheck_spec {C : Coverage} {R0 Re : Inox.Joined.InputRead} (h : genInterpsCheck C R0 Re = true)
-    {f : Id} {xs : List Id} {T : Ty} {is : List Nat} (hp : PastInst C R0 f xs T is) :
-    (declared_types R0.sorts (is.map (elemsAt C)) = true ∧
-      tidyFree (keptAt C.names C.sig.sig) (Inox.Joined.tyAt (xs.zip (is.map (elemsAt C))) T) = true) ∧
+/-- **The part of `GenPastFo` below `top C`** (`passedFoCheck`). -/
+theorem genPastFo_passed {C : Coverage} {R0 Re : Inox.Joined.InputRead} (h : passedFoCheck C Re = true)
+    {f : Id} {xs : List Id} {T : Ty} {is : List Nat} (hp : PastInst C R0 f xs T is) (hlt : ∀ i ∈ is, i < top C) :
     ∀ i ∈ is, erase (elemsAt C i) = elemsAt C i ∧ passedFo C Re (elemsAt C i) = true := by
-  obtain ⟨hys, hT, -, -, -, hnb, ps, pts, r, b, hm⟩ := hp
-  have h1 := List.all_eq_true.1 h _ hm
-  simp only [hys, Option.isNone_some, hnb, Bool.not_true, Bool.false_or, hT, Bool.and_eq_true,
-    List.all_eq_true] at h1
-  refine ⟨h1.1, fun i hi => ?_⟩
-  have h3 := h1.2 _ (List.mem_map_of_mem hi)
+  obtain ⟨hys, -, hil, hb, -, hnb, -⟩ := hp
+  have he : is.map (elemsAt C) = is.map (elemTy C.elems) :=
+    List.map_congr_left fun i hi => elemsAt_lt (hlt i hi)
+  have hpa : is.any (passedElem C) = true := by
+    obtain ⟨i, hi, h | h⟩ := hb
+    · exact absurd (hlt i hi) (by omega)
+    · exact List.any_eq_true.2 ⟨i, hi, h⟩
+  obtain ⟨e, hme, rfl⟩ := unintTParams_mem hys
+  have h1 := List.all_eq_true.1 h _ hme
+  simp only [hys, List.all_eq_true] at h1
+  have h2 := h1 is (mem_tuplesOf hil fun i hi => List.mem_range.2 (hlt i hi))
+  rw [he] at hnb
+  simp only [hnb, hpa, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.and_eq_true] at h2
+  intro i hi
+  have h3 := h2 _ (List.mem_map_of_mem hi)
+  rw [elemsAt_lt (hlt i hi)]
   exact ⟨Inox.Input.tyEq_eq h3.1, h3.2⟩
 
-/-- **`GenPastDecl` from `genInterpsCheck`.** -/
-theorem genPastDecl_of {C : Coverage} {R0 Re : Inox.Joined.InputRead} (h : genInterpsCheck C R0 Re = true) :
-    GenPastDecl C R0 :=
-  fun _ _ _ _ hp => (genInterpsCheck_spec h hp).1
-
-/-- **`GenPastFo` at `passedFo` from `genInterpsCheck`.** -/
-theorem genPastFo_of {C : Coverage} {R0 Re : Inox.Joined.InputRead} (h : genInterpsCheck C R0 Re = true) :
-    GenPastFo (fun e => passedFo C Re e = true) C R0 :=
-  fun _ _ _ _ hp => (genInterpsCheck_spec h hp).2
-
-
-section
-variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : Inox.Joined.InputRead}
-
-/-- **`GenPastEnc` from the checks** (`genInterpsCheck`, `pastArrowCheck`): the instances that the input interprets
-past `top C` or at elements that bodies only pass around are at first-order types or type parameters
-(`passedFo`), where values have encodings both ways and are the same (`foInstTP_of`): parametricity at the passed
-elements, with no hypothesis on the instances. -/
-theorem genPastEnc_checked (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
-    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
-    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) (hbl : belowCheck C = true) {n : Nat}
-    (hel : elemsCheck C R0 Re n = true) (hqp : quantPaired C = true)
-    {Ls : List LambdaEntry} (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re))
-    (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
-    (hpa : pastArrowCheck (foEncIn C Re) R0 = true) (hgi : genInterpsCheck C R0 Re = true) :
-    GenPastEnc (varOracle O C R0 Re Ls) C R0 Re := by
-  refine genPastEnc_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hx hasm hpa (genPastFo_of hgi) ?_
-  intro xs es t hl he hd hes
-  refine foInstTP_of hO hTW hR hok h hi hc hU hne hsc hbl hel hqp hk.keeps xs es t hl he hd fun e hm => ?_
-  have := hes e hm
-  simp only [passedFo, Bool.or_eq_true] at this
-  rcases this with h1 | h1
-  · exact .inl h1
-  · split at h1
-    · exact .inr ⟨_, rfl⟩
-    · cases h1
-
-end
+/-- **`GenPastFo` at `passedFo`**: from `passedFoCheck` below `top C`, and past it from what restricting
+`polyUnint` is to give. -/
+theorem genPastFo_of {C : Coverage} {R0 Re : Inox.Joined.InputRead} (h : passedFoCheck C Re = true)
+    (htop : ∀ f xs T is, PastInst C R0 f xs T is → (∃ i ∈ is, top C ≤ i) →
+      ∀ i ∈ is, erase (elemsAt C i) = elemsAt C i ∧ passedFo C Re (elemsAt C i) = true) :
+    GenPastFo (fun e => passedFo C Re e = true) C R0 := by
+  intro f xs T is hp
+  by_cases hb : ∃ i ∈ is, top C ≤ i
+  · exact htop f xs T is hp hb
+  · exact genPastFo_passed h hp fun i hi => by
+      by_contra hc; exact hb ⟨i, hi, by omega⟩
 
 end Inox.BagInput

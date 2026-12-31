@@ -449,6 +449,13 @@ ranges over it. The instances of uninterpreted functions with type parameters at
 declarations at the elements of their type parameters, are the parametric ones (`PastInst`), with those past `top C`. -/
 def passedElem (C : Coverage) (i : Nat) : Bool := decide (i < top C) && !C.sig.sig.quant i
 
+/-- What `genBelowCheck` asks of an instance at elements one of which `passedElem` holds of: its type arguments are
+declared, and its type needs no tidy encodings. -/
+def passedInstAt (C : Coverage) (R0 : InputRead) (f : Id) (tps : List Ty) : Bool :=
+  match unintTyAt R0 f with
+  | some (xs, T) => declared_types R0.sorts tps && tidyFree (keptAt C.names C.sig.sig) (tyAt (xs.zip tps) T)
+  | none => false
+
 /-- The lists of `n` elements of `l`. -/
 def tuplesOf {α : Type} (l : List α) : Nat → List (List α)
   | 0 => [[]]
@@ -470,7 +477,8 @@ def genBelowCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : Inp
   C.sig.unint.all fun u => match unintTParams C u.1 with
     | some xs => (unintTyOf R0 u.1).isNone && (tuplesOf (List.range (top C)) xs.length).all fun is =>
       !noBags C.names (is.map (elemTy C.elems)) ||
-        is.any (passedElem C) || genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
+        if is.any (passedElem C) then passedInstAt C R0 u.1 (is.map (elemTy C.elems))
+        else genInstAt C F R0 Re u.1 (is.map (elemTy C.elems))
     | none => true
 
 /-- The half of `CovEnc` that typing encoded closures uses: the encoding of `T` is `T'` without refinements, and what
@@ -524,6 +532,41 @@ def GenPastRes (O O1 : Oracle) (C : Coverage) (R0 Re : InputRead) : Prop :=
     FunTyped O1 Re (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T))) f' →
     ResultsRefined O R0 (tyAt (xs.zip (is.map (elemsAt C))) T) (.ClosureV ps b (.Env [] [])) →
       ResultsRefined O1 Re (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T))) f'
+
+/-- **The instances at an element that bodies only pass around are at declared types** that need no tidy
+encodings (`genBelowCheck`): the part of `GenPastDecl` below `top C`. -/
+theorem genPastDecl_passed {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead}
+    (hgb : genBelowCheck C F R0 Re = true) {f : Id} {xs : List Id} {T : Ty} {is : List Nat}
+    (hp : PastInst C R0 f xs T is) (hlt : ∀ i ∈ is, i < top C) :
+    declared_types R0.sorts (is.map (elemsAt C)) = true ∧
+      tidyFree (keptAt C.names C.sig.sig) (tyAt (xs.zip (is.map (elemsAt C))) T) = true := by
+  obtain ⟨hys, hT, hil, hb, -, hnb, -⟩ := hp
+  have he : is.map (elemsAt C) = is.map (elemTy C.elems) :=
+    List.map_congr_left fun i hi => elemsAt_lt (hlt i hi)
+  have hpa : is.any (passedElem C) = true := by
+    obtain ⟨i, hi, h | h⟩ := hb
+    · exact absurd (hlt i hi) (by omega)
+    · exact List.any_eq_true.2 ⟨i, hi, h⟩
+  obtain ⟨e, hme, rfl⟩ := unintTParams_mem hys
+  have h := List.all_eq_true.1 hgb _ hme
+  simp only [hys, Bool.and_eq_true, List.all_eq_true] at h
+  have h2 := h.2 is (mem_tuplesOf hil fun i hi => List.mem_range.2 (hlt i hi))
+  rw [he] at hnb ⊢
+  simp only [hnb, hpa, Bool.not_true, Bool.false_or, ↓reduceIte, passedInstAt, hT, Bool.and_eq_true] at h2
+  exact h2
+
+/-- **`GenPastDecl` from `genBelowCheck`** below `top C`, and past it from what restricting `polyUnint` is to give. -/
+theorem genPastDecl_of {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead}
+    (hgb : genBelowCheck C F R0 Re = true)
+    (htop : ∀ f xs T is, PastInst C R0 f xs T is → (∃ i ∈ is, top C ≤ i) →
+      declared_types R0.sorts (is.map (elemsAt C)) = true ∧
+        tidyFree (keptAt C.names C.sig.sig) (tyAt (xs.zip (is.map (elemsAt C))) T) = true) :
+    GenPastDecl C R0 := by
+  intro f xs T is hp
+  by_cases hb : ∃ i ∈ is, top C ≤ i
+  · exact htop f xs T is hp hb
+  · exact genPastDecl_passed hgb hp fun i hi => by
+      by_contra hc; exact hb ⟨i, hi, by omega⟩
 
 /-- Where the input has no uninterpreted functions with type parameters (`unintDeclCheck`), there are no instances
 past `top C`. -/
