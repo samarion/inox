@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 31, 2026, 07:32 (Zurich).
+Last update: December 31, 2026, 08:26 (Zurich).
 
 ## The goal
 
@@ -84,8 +84,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 1. Collect the eighth batch on `eighth-batch` and build it once: extensional equality of datatypes that come back to themselves through
    functions, with one more certificate (`extensional-total-functions-in-a-stream` 1), and uninterpreted functions next to quotients. Measure both sets.
-2. State the premises of the recursive `Enables` and of `Holds`, which have no chain of earlier steps. Those of `Unreachable` and
-   `Congruence` are stated and proved sufficient (see below).
+2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
+   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Take up the two paused pieces, or drop them, once it is settled who works on them.
@@ -158,6 +158,8 @@ equal arguments.
 
 ## Changes
 
+- **December 31, 08:26.** `eighth-batch` also holds the premises of the recursive `Enables` and of `Holds`. In the test suites, 243 `Enables` facts are left
+  whose premise isn't checked; the Lean checker accepts all that occur in the regression certificates.
 - **December 31, 07:32.** On `eighth-batch`, not compiled as a whole yet: extensional equality of datatypes that come back to themselves through functions,
   and the order of the symbols, which is now checked for all kinds of steps and proved to be enough once the loops through blockers are cut.
 - **December 31, 07:01.** The seventh batch passes the full build; both sets of certificates give the same answers. It covers functions that take, return or
