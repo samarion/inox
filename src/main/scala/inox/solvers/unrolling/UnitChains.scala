@@ -205,6 +205,33 @@ object ChainCheck {
       if (now - written > 10000) { written = now; write(report.get) }
     }
 
+  /** Whether the facts are checked again when the solver refutes. */
+  def active: Boolean = report.isDefined || failing.nonEmpty
+
+  /** The facts that were checked again when the solver refuted, and whether one of the checks
+    * chained them, by their clause. */
+  private val atRefutation = mutable.HashMap.empty[AnyRef, (String, Boolean, String)]
+
+  /** Whether the fact `clause` is yet to be chained when the solver refutes. */
+  def unseen(clause: AnyRef): Boolean = synchronized { !atRefutation.get(clause).exists(_._2) }
+
+  def recordAtRefutation(label: String, chained: Boolean, clause: AnyRef, shown: => String): Unit =
+    if (report.isDefined) synchronized {
+      atRefutation(clause) = (label, chained, if (chained) "" else shown.take(400))
+    }
+
+  private var orderChecks = 0
+  private var orderFailures = 0
+  private val orderSamples = mutable.ArrayBuffer.empty[String]
+
+  def recordOrder(cycles: Int, sample: => Option[String]): Unit = if (report.isDefined) synchronized {
+    orderChecks += 1
+    if (cycles > 0) {
+      orderFailures += 1
+      if (orderSamples.size < 20) orderSamples ++= sample.map(_.take(600))
+    }
+  }
+
   private def write(file: String): Unit = synchronized {
     val out = new java.io.PrintWriter(new java.io.FileWriter(file))
     try {
@@ -213,6 +240,14 @@ object ChainCheck {
         for (s <- c.allSamples) out.println(s"  ALL  $kind $s")
         for (s <- c.samples) out.println(s"  NONE $kind $s")
       }
+      val byLabel = atRefutation.values.groupBy(_._1)
+      for ((label, vs) <- byLabel.toSeq.sortBy(_._1)) {
+        val (yes, no) = vs.partition(_._2)
+        out.println(s"REFUTATION $label chained=${yes.size} none=${no.size}")
+        for ((_, _, s) <- no.take(30)) out.println(s"  NONE $label $s")
+      }
+      out.println(s"ORDER checks=$orderChecks withCycles=$orderFailures")
+      for (s <- orderSamples) out.println(s"  CYCLE $s")
     } finally out.close()
   }
 }
