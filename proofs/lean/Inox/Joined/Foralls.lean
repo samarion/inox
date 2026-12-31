@@ -4432,18 +4432,34 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
     | some A => (freeSigs r).all fun s => s.name != g || tysEqB (s.params.map Prod.snd) [A]
     | none => true)
 
+/-- The kinds of maps whose keys are of a kind of tables (`LK.isTab`): those of `tabK`. -/
+def tabElemK (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
+  | .MapType A B => if (ekOf τ ds A).any LK.isTab then tabK τ ds A B else none
+  | _ => none
+
+/-- `A` is the sort of a map over keys of a kind of tables (`tabElemK`), whose datatypes reach no refined
+field (`plainFields`) and whose keys and values are first-order (`mapsPlain`): the program of the query
+types all its values. -/
+def tabSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
+  (tabElemK L.τ (L.ds R) T).isSome && Inox.Lowered.tyEq 100 (lowTy L.τs L.μ T) A &&
+  (let Rf := L.refinements R
+  let ns := plainNames (dataOf r) Rf
+  plainFields (dataOf r) Rf ns && mapsPlain L.τs L.μ ns (L.mapFree R r) T)
+
 /-- The values of the sort of the parameter of the typing symbol `g` that it holds of are typed in the
 program of the query: the sort lowers its type at a plain kind (`fieldTyOk`), or is that of the
 integers of the codes for a type of functions, or of a set or a map at its kind (`elemSym`), of tuples
-of primitive values (`tupSym`), of a wrapper of a type parameter, or of values with function values
-inside, at their kind, without refined fields (`plainSym`). -/
+of primitive values (`tupSym`), of a wrapper of a type parameter, of values with function values
+inside, at their kind, without refined fields (`plainSym`), or of a map over keys of a kind of tables
+(`tabSym`). -/
 def symSortOk (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) => (freeSigs r).all fun s => s.name != g || match s.params.map Prod.snd with
     | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
       ekIs L.τ (L.ds R) T k && elemSym R r L T A ||
       k.plain && tupSym (dataOf r) T A ||
       wrapSymOk R r L k A ||
-      ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A)
+      ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A) ||
+      (tabElemK L.τ (L.ds R) T).any (k.eqB ·) && tabSym R r L T A
     | _ => false
 
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values
@@ -7242,11 +7258,6 @@ code of a value of (`Link.qfn`). -/
 def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome &&
     (!isFnTy T || L.ontoFn R T) then L.freeElem R r T else none
-
-/-- The kinds of maps whose keys are of a kind of tables (`LK.isTab`): those of `tabK`. -/
-def tabElemK (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
-  | .MapType A B => if (ekOf τ ds A).any LK.isTab then tabK τ ds A B else none
-  | _ => none
 
 /-- `Link.sortTyped` and `Link.guardSort` at a map of `tabElemK`, whose type is of `tabTyOk`. -/
 def Link.tabSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=

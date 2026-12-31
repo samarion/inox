@@ -727,7 +727,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0
   refine guardOk_typing hG hkn ?_ env x
   intro v v' hvt hv w hw hwT
-  rcases hf with ⟨hkp, hf⟩ | ⟨hks, hf⟩ | hf | hf | hf
+  rcases hf with ⟨hkp, hf⟩ | ⟨hks, hf⟩ | hf | hf | hf | hf
   rotate_left
   · -- the sort of a type of elements
     simp only [elemSym, Bool.and_eq_true, List.all_eq_true] at hf
@@ -796,6 +796,23 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       rw [← hLrefs]; rfl
     exact hasV_typed hO hTQ hDo (progData_programWithR _ _ _ _ _) (hQ ▸ plainFields_spec hpf) _ w A
       (Nat.lt_succ_self _) hwT hfo.1 hfo.2
+  · -- the sort of a map over keys of a kind of tables: the program types all its values, whose keys
+    -- and values are first-order
+    cases hkk : tabElemK L.τ (L.ds R) T with
+    | none => simp [tabSym, hkk] at hf
+    | some kk =>
+    simp only [tabSym, hkk, Option.isSome_some, Bool.true_and, Bool.and_eq_true] at hf
+    obtain ⟨htl, hpf, hmp⟩ := hf
+    cases Inox.Lowered.tyEq_eq _ _ _ htl
+    obtain ⟨A1, B1, -, rfl, -⟩ := tabElemK_spec hkk
+    have hQ : linkProgram R r L0 = programWithR (dataOf r) (L.refinements R) r.equations
+        (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality := by
+      rw [← hLrefs]; rfl
+    simp only [mapsPlain, Bool.and_eq_true] at hmp
+    have h1 := foInB_spec hmp.1
+    have h2 := foInB_spec hmp.2
+    exact hasV_typed hO hTQ hDo (progData_programWithR _ _ _ _ _) (hQ ▸ plainFields_spec hpf) _ w _
+      (Nat.lt_succ_self _) hwT ⟨h1.1, h2.1⟩ ⟨h1.2, h2.2⟩
   rcases hf with hf | rfl
   · obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _)
       (K := (L.sig R).cmap) (sig_low L R) hDo (instApart_link (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))) hO hTW hTQm hdm hRC hIL
