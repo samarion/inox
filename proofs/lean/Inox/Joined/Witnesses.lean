@@ -989,7 +989,7 @@ theorem any_witV {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {T : Ty} (h
   · cases vk_any.mp h with
     | prim hp => rfl
     | tuple hs => rw [anys_witV0 hw hs]
-    | @kind k _ _ hk h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
+    | @kind k _ _ hk _ h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
         | cases vk_data.mp h
         | exact (h : False).elim
   · exact any_prim h (witV0_prim hw)

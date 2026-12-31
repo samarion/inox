@@ -423,7 +423,7 @@ theorem anyR_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (K
   | _, _, b, .prop p p' e e', h, _ => by
     cases b <;> simp only [canonD, reduceCtorEq] at h
     simp only [nrm]; exact .prop ..
-  | _, _, _, .kind hk h', h, q => .kind hk (hR _ _ _ _ h' h (keysK_allKeysC _ _ q))
+  | _, _, _, .kind hk htf h', h, q => .kind hk htf (hR _ _ _ _ h' h (keysK_allKeysC _ _ q))
 theorem anyRs_rightN {R : LK → Value → Value → Prop} (hR : ∀ k, RightN (KeysK K k) (R k)) :
     ∀ {xs as bs : List Value}, AnyRs K C R xs as → canonDs as = canonDs bs → AllKeysCl bs →
       AnyRs K C R xs (nrms bs)

@@ -80,7 +80,7 @@ theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : I
   | any =>
     cases vk_any.mp hk with
     | prim hp => exact absurd (show false = true from hp) (by decide)
-    | @kind k _ _ hc h =>
+    | @kind k _ _ hc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       · cases vk_data.mp h
       · cases x <;> simp [VK, mkClo] at h

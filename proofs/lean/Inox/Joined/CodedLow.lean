@@ -270,7 +270,7 @@ theorem low_scalar {v a : Value} (hp : IsPrim v = true) (h : Own.VK K C k v a CT
     cases Own.vk_any.mp h with
     | prim => exact .inl rfl
     | adt | tuple | code | prop => simp [IsPrim] at hp
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp h; simp [IsPrim] at hp
       all_goals cases v <;> simp [IsPrim] at hp <;> simp [Own.VK] at h
@@ -297,7 +297,7 @@ theorem low_clo {ps : List Param} {b : Expr} {e : Env} {v' : Value}
     cases Own.vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | code hj hb => exact ⟨_, _, .inl rfl, hj, hb⟩
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp h
       all_goals simp [Own.VK] at h
@@ -326,7 +326,7 @@ theorem low_tuple {xs : List Value} {a : Value} (h : Own.VK K C k (.TupleV xs) a
     cases Own.vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | tuple hs => exact ⟨_, _, .inl rfl, own_anyRs_vks hs⟩
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp h
       all_goals simp [Own.VK] at h
@@ -350,7 +350,7 @@ theorem low_adt {c : Id} {t : List Ty} {xs : List Value} {a : Value}
     cases Own.vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, own_anyRs_vks hs⟩
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · exact data h
       all_goals simp [Own.VK] at h
@@ -369,7 +369,7 @@ theorem low_set {t : Ty} {xs : List Value} {a : Value} (h : Own.VK K C k (.SetV 
   | any =>
     cases Own.vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp h
       · exact set h
@@ -393,7 +393,7 @@ theorem low_map {t u : Ty} {xs : List MapEntry} {d a : Value} (h : Own.VK K C k 
   | any =>
     cases Own.vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp h
       · simp [Own.VK] at h
@@ -411,7 +411,7 @@ theorem low_bag {t : Ty} {xs : List BagEntry} {a : Value} : ¬ Own.VK K C k (.Ba
   | any =>
     cases Own.vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
-    | @kind k _ _ hk h =>
+    | @kind k _ _ hk _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp h
       all_goals simp [Own.VK] at h

@@ -783,7 +783,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
           cases hr with
           | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any.mpr h1) (witV0_prim hv)]
       | prim _ => rfl
-      | @kind k _ _ hk h =>
+      | @kind k _ _ hk _ h =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
         · cases vk_data.mp h
         · simp [VK] at h

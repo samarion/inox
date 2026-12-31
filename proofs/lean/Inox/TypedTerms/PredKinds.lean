@@ -373,7 +373,7 @@ theorem anyRs_of_tuple {vs : List Value} {w : Value} (h : VK K C .any (.TupleV v
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | tuple hs => exact ⟨_, rfl, hs⟩
-  | @kind k _ _ hk h =>
+  | @kind k _ _ hk _ h =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp h
     all_goals exact h.elim

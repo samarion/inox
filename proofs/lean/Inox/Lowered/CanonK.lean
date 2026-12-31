@@ -325,7 +325,7 @@ theorem anyR_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k
   | _, y, _, .prop p p' e e', h => by
     cases y <;> simp only [canonD, reduceCtorEq] at h
     rw [← h]; exact .prop p p' e e'
-  | _, _, _, .kind hk h', h => .kind hk (hR _ _ _ _ h' h)
+  | _, _, _, .kind hk htf h', h => .kind hk htf (hR _ _ _ _ h' h)
 theorem anyRs_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)) :
     ∀ {xs ys xs' : List Value}, AnyRs K C R xs xs' → canonDs xs = canonDs ys → AnyRs K C R ys xs'
   | _, ys, _, .nil, h => by cases ys <;> simp [canonDs] at h; exact .nil
@@ -652,25 +652,29 @@ theorem eqC2_map (hO : O.Sound) {A B A' B' : Ty} {xs ys : List MapEntry} {d e : 
   · exact (hk _ _ ((List.mem_append.mp hx).symm.imp ek ek)
       ((List.mem_append.mp hy).symm.imp ek ek)).1 n
 
-theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) (hk : foK E k = true) : FoV v := by
+theorem has_foV_fov {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) (hk : fovK E k = true) : FoV v := by
   induction h with
   | prim hp => exact .prim hp
   | tupleNil => exact .tuple (by simp)
   | tupleCons _ _ ih ihr =>
-    simp only [foK, foKs, Bool.and_eq_true] at hk
+    simp only [fovK, fovKs, Bool.and_eq_true] at hk
     refine .tuple fun x hx => ?_
     rcases List.mem_cons.mp hx with rfl | hx
     · exact ih hk.1
     · exact foV_tuple (ihr hk.2) x hx
-  | data hc _ _ ih => exact .adt (foV_tuple (ih (hE.2 _ _ _ _ hc hk)))
+  | data hc _ _ ih => exact .adt (foV_tuple (ih (fovKs_of_foKs (hE.2 _ _ _ _ hc hk))))
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
   | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
-    simp only [foK, Bool.and_eq_true] at hk
-    exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1.1) fun a b hm => ihw a b hm hk.2
+    simp only [fovK, Bool.and_eq_true] at hk
+    exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1) fun a b hm => ihw a b hm hk.2
   | tupd _ ih => exact .tuple (foV_tuple (ih hk))
-  | any | code | fn | truth => simp [foK] at hk
+  | any | code | fn | truth => simp [fovK] at hk
   | _ => exact .prim rfl
+
+theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) (hk : foK E k = true) : FoV v :=
+  has_foV_fov hE h (fovK_of_foK hk)
 
 /-- The datatypes of `E` have no equality of their own in the program `P`. -/
 def NoOwnEq (E : Id → Bool) (T : Id → List Ty → Option (Id × List LK)) (P : Program) : Prop :=

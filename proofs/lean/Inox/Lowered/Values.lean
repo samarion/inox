@@ -247,7 +247,7 @@ theorem any_adt_inv {K : CMap} {CT : DCodes} {c : Id} {tps : List Ty} {vs : List
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | adt hc hs => exact ⟨_, _, _, _, rfl, hc, .inl hs⟩
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data s =>
       cases vk_data.mp r with
@@ -363,7 +363,7 @@ theorem any_tuple_inv {K : CMap} {CT : DCodes} {vs : List Value} {t : Value}
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | tuple hs => exact ⟨_, rfl, hs⟩
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data => cases vk_data.mp r
     all_goals exact r.elim
@@ -383,7 +383,7 @@ theorem any_prop {K : CMap} {CT : DCodes} {p : Expr} {env : Env} {t : Value}
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | prop _ p' _ env' => exact ⟨p', env', rfl⟩
-  | @kind k _ _ hk h =>
+  | @kind k _ _ hk _ h =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp h
     all_goals cases t <;> exact h.elim

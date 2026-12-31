@@ -60,7 +60,7 @@ theorem sameV_back {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k
     cases vk_any.mp hR with
     | prim h => simp [IsPrim] at h
     | prop => exact vk_any.mpr (.prop _ _ _ _)
-    | @kind k _ _ hk h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
+    | @kind k _ _ hk _ h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
         | cases vk_data.mp h
         | exact (h : False).elim
 

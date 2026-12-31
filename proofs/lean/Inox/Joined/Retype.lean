@@ -517,7 +517,7 @@ theorem anyR_retypeT (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) 
   | _, _, A, _, _, .code h hb => by rw [retype_prim rfl]; exact .code h hb
   | _, _, A, _, _, .prop p p' env env' => by
     cases A <;> simp only [retype] <;> exact .prop p p' env env'
-  | _, _, A, ht, hv, .kind hk h => .kind hk (hR _ _ _ A (tagsAt_of_keysCT _ _ ht) hv h)
+  | _, _, A, ht, hv, .kind hk htf h => .kind hk htf (hR _ _ _ A (tagsAt_of_keysCT _ _ ht) hv h)
 theorem anyRs_retypeT (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) = true)
     {R : LK → Value → Value → Prop} (hR : RetypesT K D S R) : ∀ {vs ws : List Value}
     (Ts : List Ty), keysCTs S Ts = true → HasVs D (retypes D Ts ws) Ts → Own.AnyRs K C R vs ws →

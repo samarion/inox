@@ -387,7 +387,7 @@ theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List
 /-- A set of primitive values is lowered to itself. -/
 theorem any_set_prims {K : CMap} {C : Codes} {CT : DCodes} {b : Ty} {xs : List Value}
     (h : ∀ x ∈ xs, IsPrim x = true) : VK K C .any (.SetV b xs) (.SetV b xs) CT :=
-  vk_any.mpr (.kind (k := .mset none .prim) rfl
+  vk_any.mpr (.kind (k := .mset none .prim) rfl rfl
     ⟨fun x hx => ⟨x, hx, h x hx, rfl⟩, fun x hx => ⟨x, hx, h x hx, rfl⟩⟩)
 
 /-- A map between primitive values is lowered to itself. -/
@@ -412,7 +412,7 @@ theorem any_map_prims {K : CMap} {C : Codes} {CT : DCodes} {kt vt : Ty} {es : Li
       obtain ⟨a, b⟩ := e
       exact fun h => .cons (.leaf (isLeaf_prim (h a b (.head _)).1))
         (.leaf (isLeaf_prim (h a b (.head _)).2)) (ih fun a b hm => h a b (.tail _ hm))
-  exact vk_any.mpr (.kind (k := .mmap none none .prim .prim) rfl
+  exact vk_any.mpr (.kind (k := .mmap none none .prim .prim) rfl rfl
     ⟨_, .map (hr h) (.leaf (isLeaf_prim hd)), K.keyTag_none _, this⟩)
 
 section Elems

@@ -526,8 +526,8 @@ theorem vk_tuple {K : CMap} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
     cases vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | tuple hs => exact ⟨_, rfl, anyRs_vks hs⟩
-    | kind hk h =>
-      rename_i k
+    | @kind k _ _ hk _ h =>
+      
       cases k with
       | data _ => cases vk_data.mp h
       | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
@@ -567,8 +567,8 @@ theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
     cases vk_any.mp h with
     | prim hp => simp [IsPrim] at hp
     | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc, .inl ⟨rfl, rfl⟩⟩, anyRs_vks hs⟩
-    | kind hk h =>
-      rename_i k
+    | @kind k _ _ hk _ h =>
+      
       cases k with
       | data s =>
         obtain ⟨c', tps', tps0, ks, vs', rfl, hc, hk, hs⟩ := vk_adt_iff.mp h

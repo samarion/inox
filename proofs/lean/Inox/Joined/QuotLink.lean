@@ -1218,7 +1218,7 @@ theorem anyR_codeEq (hC : C.code = C'.code) (h : ∀ k v v', R k v v' → R' k v
   | _, _, .tuple hs => .tuple (anyRs_codeEq hC h hs)
   | _, _, .code h' hb => .code (show C'.code _ = _ by rw [← hC]; exact h') hb
   | _, _, .prop p p' e e' => .prop p p' e e'
-  | _, _, .kind hk h' => .kind hk (h _ _ _ h')
+  | _, _, .kind hk htf h' => .kind hk htf (h _ _ _ h')
 theorem anyRs_codeEq (hC : C.code = C'.code) (h : ∀ k v v', R k v v' → R' k v v') :
     ∀ {vs vs' : List Value}, Own.AnyRs K C R vs vs' → Own.AnyRs K C' R' vs vs'
   | _, _, .nil => .nil

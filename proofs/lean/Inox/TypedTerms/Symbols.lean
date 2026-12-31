@@ -228,7 +228,7 @@ theorem any_of_trV {v w' w : Value} (hw : (∃ i, w = .IntV i) ∨ ∃ b, w = .B
     rintro ps b e rfl
     cases Own.vk_any.mp hr with
     | prim hp => simp [IsPrim] at hp
-    | @kind k _ _ hk hr =>
+    | @kind k _ _ hk _ hr =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
       · cases Own.vk_data.mp hr
       all_goals cases v <;> exact hr.elim
@@ -274,7 +274,7 @@ theorem own_any_tuple_inv {vs : List Value} {t : Value} (h : Own.VK K C .any (.T
   cases Own.vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | tuple hs => exact ⟨_, rfl, hs⟩
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data => cases Own.vk_data.mp r
     all_goals exact r.elim
@@ -287,7 +287,7 @@ theorem any_prim_codes {v w : Value} (hw : IsPrim w = true) (hr : Own.VK K C .an
   | prim hp => exact Own.vk_any.mpr (.prim hp)
   | code h hb => exact Own.vk_any.mpr (.code h hb)
   | adt _ _ | tuple _ | prop _ _ _ _ => simp [IsPrim] at hw
-  | @kind k _ _ hk hr =>
+  | @kind k _ _ hk _ hr =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases Own.vk_data.mp hr; simp [IsPrim] at hw
     all_goals cases v <;> cases w <;> first | exact hr.elim | simp [IsPrim] at hw
@@ -320,7 +320,7 @@ theorem any_adt_fields (hKs : AnyFields K) {v : Value} {c' : Id} {tps' : List Ty
   cases Own.vk_any.mp hr with
   | prim hp => simp [IsPrim] at hp
   | adt hc hs => exact ⟨_, _, _, _, rfl, hc, hs⟩
-  | @kind k _ _ hk hr =>
+  | @kind k _ _ hk _ hr =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases Own.vk_data.mp hr with
       | mk hc hk hs =>

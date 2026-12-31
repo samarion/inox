@@ -731,7 +731,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
     | tuple hs => exact anyRs_vks hs
-    | @kind k _ _ hc h =>
+    | @kind k _ _ hc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s => cases vk_data.mp h
       all_goals exact h.elim
@@ -761,7 +761,7 @@ theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c'
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
     | adt _ hs => exact anyRs_vks hs
-    | @kind k _ _ hc h =>
+    | @kind k _ _ hc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s =>
         obtain ⟨_, _, _, _, _, he, hc1, hk', h⟩ := vk_adt_iff.mp h
@@ -1302,7 +1302,7 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
               simp only [tabAt] at hL; split at hL <;> simp_all
             obtain ⟨hLk, hfT⟩ := tabTyB_spec (htab.resolve_left (by simp [hB]))
             have hLL : L = tagKeys A' := by
-              simp only [tabAt, hB, if_true, Option.some.injEq] at hL; rw [← hL, hLk]
+              simp only [tabAt, hB, ite_true, Option.some.injEq] at hL; rw [← hL, hLk]
             have hfk : finKey (trT D A') = true := by
               cases A' <;> simp_all [finTag, trT, finKey]
             obtain ⟨a', ha', -, hw', hwB⟩ :=

@@ -365,7 +365,7 @@ theorem vk_plain_adt {K : CMap} {C : Codes} {CT : DCodes}
     | adt hc hs =>
       exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, List.all_eq_true.mpr fun k hk => by
         rw [List.eq_of_mem_replicate hk]; rfl, anyRs_vks hs⟩
-    | @kind k _ _ hc h =>
+    | @kind k _ _ hc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       · exact hd h
       · simp [VK] at h
@@ -389,7 +389,7 @@ theorem vk_plain_tuple {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.low
     | tuple hs =>
       exact ⟨_, _, rfl, List.all_eq_true.mpr fun k hk => by
         rw [List.eq_of_mem_replicate hk]; rfl, anyRs_vks hs⟩
-    | @kind k _ _ hc h =>
+    | @kind k _ _ hc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       · cases vk_data.mp h
       · simp [VK] at h
@@ -407,7 +407,7 @@ theorem vk_plain_clo {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.lowOk
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
     | code hj hb => exact ⟨_, _, rfl, hj, hb⟩
-    | @kind k _ _ hc h =>
+    | @kind k _ _ hc _ h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       · cases vk_data.mp h
       · simp [VK] at h
@@ -515,7 +515,7 @@ theorem vk_low {K : CMap} {CT : DCodes} {P : Program} {cd : Ty → Value → Int
         cases vk_any.mp h with
         | prim hp => simp [Inox.Encoded.IsPrim] at hp
         | prop => exact ⟨_, _, rfl⟩
-        | @kind k _ _ hc h =>
+        | @kind k _ _ hc _ h =>
           cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
           · cases vk_data.mp h
           · simp [VK] at h

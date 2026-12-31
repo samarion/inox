@@ -1079,6 +1079,28 @@ def tabAt (A : Option Ty) (k : LK) : Option (List Value) :=
   if tabAtB A k then some k.tabKeys else none
 
 mutual
+/-- No map of the kind is a table (`tabAtB`), at any depth of its sets, maps and tuples. -/
+def LK.tabFree : LK → Bool
+  | .mmap A _ k w => !tabAtB A k && k.tabFree && w.tabFree
+  | .mset _ e => e.tabFree
+  | .tuple ks | .tupd _ ks => LK.tabFrees ks
+  | _ => true
+/-- `LK.tabFree` of each kind. -/
+def LK.tabFrees : List LK → Bool
+  | [] => true
+  | k :: ks => k.tabFree && LK.tabFrees ks
+end
+
+theorem LK.tabFrees_iff : ∀ {ks : List LK}, LK.tabFrees ks = true ↔ ∀ k ∈ ks, k.tabFree = true
+  | [] => by simp [LK.tabFrees]
+  | k :: ks => by simp [LK.tabFrees, LK.tabFrees_iff (ks := ks)]
+
+theorem LK.tabFree_mmap {A B : Option Ty} {k w : LK} (h : (LK.mmap A B k w).tabFree = true) :
+    tabAt A k = none ∧ k.tabFree = true ∧ w.tabFree = true := by
+  simp only [LK.tabFree, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
+  exact ⟨by simp [tabAt, h.1.1], h.1.2, h.2⟩
+
+mutual
 /-- The kind `k` is in the kind `k'`: the kinds whose primitive values are lowered to themselves are
 in that of any value, and tuples, sets and maps of kinds in others are in those of the others. A map
 is a table in both kinds or in neither (`tabAtB`). -/
@@ -1104,7 +1126,8 @@ def Sub : LK → LK → Bool
   | .fp e s, .fp e' s' => e == e' && s == s'
   | .rm, .rm | .truth, .truth => true
   | .tuple ks, .any => SubAny ks
-  | .mset _ _, .any | .mmap _ _ _ _, .any => true
+  | .mset A e, .any => (LK.mset A e).tabFree
+  | .mmap A B k w, .any => (LK.mmap A B k w).tabFree
   | .tuple ks, .tuple ks' => Subs ks ks'
   | .tupd c ks, .tupd c' ks' => c == c' && Subs ks ks'
   | _, _ => false
@@ -2555,7 +2578,8 @@ inductive AnyR (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) : Va
       (h : C j = some B) (hb : B (.ClosureV ps body env)) :
       AnyR K C R (.ClosureV ps body env) (.IntV j)
   | prop (p p' : Expr) (env env' : Env) : AnyR K C R (.PropV p env) (.PropV p' env')
-  | kind {k : LK} {v v' : Value} (hk : k.coll = true) (h : R k v v') : AnyR K C R v v'
+  | kind {k : LK} {v v' : Value} (hk : k.coll = true) (ht : k.tabFree = true) (h : R k v v') :
+      AnyR K C R v v'
 inductive AnyRs (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) :
     List Value → List Value → Prop where
   | nil : AnyRs K C R [] []
@@ -2686,7 +2710,7 @@ theorem anyR_mono (hC : CodesLe C C') (h : ∀ k v v', R k v v' → R' k v v') :
   | _, _, .tuple hs => .tuple (anyRs_mono hC h hs)
   | _, _, .code h' hb => let ⟨_, h', hb⟩ := hC.le _ _ _ h' hb; .code h' hb
   | _, _, .prop p p' e e' => .prop p p' e e'
-  | _, _, .kind hk h' => .kind hk (h _ _ _ h')
+  | _, _, .kind hk ht h' => .kind hk ht (h _ _ _ h')
 theorem anyRs_mono (hC : CodesLe C C')
     (h : ∀ k v v', R k v v' → R' k v v') :
     ∀ {vs vs' : List Value}, AnyRs K C R vs vs' → AnyRs K C' R' vs vs'
@@ -2763,7 +2787,7 @@ theorem anyR_cont : ∀ {v v' : Value}, AnyR K C (VKw K C CT) v v' →
   | _, _, .tuple hs => let ⟨n, hn⟩ := anyRs_cont hs; ⟨n, .tuple hn⟩
   | _, _, .code h hb => ⟨0, .code h hb⟩
   | _, _, .prop p p' e e' => ⟨0, .prop p p' e e'⟩
-  | _, _, .kind hk ⟨n, h⟩ => ⟨n, .kind hk h⟩
+  | _, _, .kind hk ht ⟨n, h⟩ => ⟨n, .kind hk ht h⟩
 theorem anyRs_cont : ∀ {vs vs' : List Value}, AnyRs K C (VKw K C CT) vs vs' →
     ∃ n, AnyRs K C (VKn K C CT n) vs vs'
   | _, _, .nil => ⟨0, .nil⟩
@@ -3136,7 +3160,7 @@ theorem any_prim {v v' : Value} (h : VK K C .any v v' CT) (hp : IsPrim v = true)
   cases vk_any.mp h with
   | prim _ => rfl
   | adt _ _ | tuple _ | code _ _ | prop _ _ _ _ => simp [IsPrim] at hp
-  | @kind k _ _ hk h =>
+  | @kind k _ _ hk _ h =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp h; simp [IsPrim] at hp
     all_goals (cases v <;> first | (simp [IsPrim] at hp; done) | (cases v' <;> exact h.elim))
@@ -3218,20 +3242,20 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
     cases v <;> cases v' <;> first | exact (h : False).elim | exact ⟨h.1, vks_sub hs h.2⟩
   | .mset A e, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
-    · exact .kind (k := .mset A e) rfl (vk_iff_vkw.mp h)
+    · exact .kind (k := .mset A e) rfl (by simpa using hs) (vk_iff_vkw.mp h)
     · cases v <;> cases v' <;> try exact (h : False).elim
       simp only [VK] at h ⊢
       exact pm_mono (fun _ _ => vk_sub hs.2) h
   | .mmap A B k w, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
-    · exact .kind (k := .mmap A B k w) rfl (vk_iff_vkw.mp h)
+    · exact .kind (k := .mmap A B k w) rfl (by simpa using hs) (vk_iff_vkw.mp h)
     · cases v <;> cases v' <;> try exact (h : False).elim
       simp only [VK] at h ⊢
       exact ⟨CMap.keyTag_sub hs.1.1.1.1 h.1,
         mapLooks_sub hs.1.1.2 hs.2 (mapLooks_mono (fun _ _ => vk_sub hs.1.1.2) (fun _ _ => vk_sub hs.1.2) h.2)⟩
   | .data s, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
-    · exact .kind (k := .data s) rfl (vk_iff_vkw.mp h)
+    · exact .kind (k := .data s) rfl rfl (vk_iff_vkw.mp h)
     · subst hs; exact h
   | .code g, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
@@ -3642,7 +3666,8 @@ inductive AnyR (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) : Va
       (h : C j = some B) (hb : B (.ClosureV ps body env)) :
       AnyR K C R (.ClosureV ps body env) (.IntV j)
   | prop (p p' : Expr) (env env' : Env) : AnyR K C R (.PropV p env) (.PropV p' env')
-  | kind {k : LK} {v v' : Value} (hk : k.coll = true) (h : R k v v') : AnyR K C R v v'
+  | kind {k : LK} {v v' : Value} (hk : k.coll = true) (ht : k.tabFree = true) (h : R k v v') :
+      AnyR K C R v v'
 inductive AnyRs (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) :
     List Value → List Value → Prop where
   | nil : AnyRs K C R [] []
@@ -3679,7 +3704,7 @@ theorem anyR_of_own : ∀ {w v' : Value}, Own.AnyR K C (fun k v v' => Own.VK K C
     | tuple r => exact .tuple (anyRs_of_own hs r)
   | _, _, .code h hb, _, r => by cases r; exact .code h hb
   | _, _, .prop p p' env env', _, r => by cases r; exact .prop p p' env env'
-  | _, _, .kind hk h, _, r => .kind hk (vk_rep.mpr ⟨_, r, h⟩)
+  | _, _, .kind hk ht h, _, r => .kind hk ht (vk_rep.mpr ⟨_, r, h⟩)
 theorem anyRs_of_own : ∀ {ws vs' : List Value},
     Own.AnyRs K C (fun k v v' => Own.VK K C k v v' CT) ws vs' →
     ∀ {vs : List Value}, RepVs C.rep vs ws → AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs'
@@ -3697,7 +3722,7 @@ theorem own_of_anyR : ∀ {v v' : Value}, AnyR K C (fun k v v' => VK K C k v v' 
   | _, _, .tuple hs => let ⟨_, r, h'⟩ := own_of_anyRs hs; ⟨_, .tuple r, .tuple h'⟩
   | _, _, .code h hb => ⟨_, .leaf rfl, .code h hb⟩
   | _, _, .prop p p' env env' => ⟨_, .leaf rfl, .prop p p' env env'⟩
-  | _, _, .kind hk h => let ⟨_, r, h'⟩ := vk_rep.mp h; ⟨_, r, .kind hk h'⟩
+  | _, _, .kind hk ht h => let ⟨_, r, h'⟩ := vk_rep.mp h; ⟨_, r, .kind hk ht h'⟩
 theorem own_of_anyRs : ∀ {vs vs' : List Value}, AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' →
     ∃ ws, RepVs C.rep vs ws ∧ Own.AnyRs K C (fun k v v' => Own.VK K C k v v' CT) ws vs'
   | _, _, .nil => ⟨_, .nil, .nil⟩
@@ -4747,27 +4772,65 @@ def foKs (E : Id → Bool) : List LK → Bool
   | k :: ks => foK E k && foKs E ks
 end
 
+
 mutual
-/-- No map of the kind is a table (`tabAtB`), at any depth of its sets, maps and tuples. -/
-def LK.tabFree : LK → Bool
-  | .mmap A _ k w => !tabAtB A k && k.tabFree && w.tabFree
-  | .mset _ e => e.tabFree
-  | .tuple ks | .tupd _ ks => LK.tabFrees ks
-  | _ => true
-/-- `LK.tabFree` of each kind. -/
-def LK.tabFrees : List LK → Bool
+/-- The kinds of first-order values, maps of any known type of keys included: `foK` without its
+condition on the keys of maps, which `cntK` keeps. -/
+def fovK (E : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _
+  | .rm => true
+  | .data s => E s
+  | .mset _ e => fovK E e
+  | .mmap _ _ k w => fovK E k && fovK E w
+  | .tuple ks | .tupd _ ks => fovKs E ks
+  | _ => false
+/-- `fovK` of each kind. -/
+def fovKs (E : Id → Bool) : List LK → Bool
   | [] => true
-  | k :: ks => k.tabFree && LK.tabFrees ks
+  | k :: ks => fovK E k && fovKs E ks
 end
 
-theorem LK.tabFrees_iff : ∀ {ks : List LK}, LK.tabFrees ks = true ↔ ∀ k ∈ ks, k.tabFree = true
-  | [] => by simp [LK.tabFrees]
-  | k :: ks => by simp [LK.tabFrees, LK.tabFrees_iff (ks := ks)]
+mutual
+/-- The kinds whose maps, at any depth, have a known type of keys that the program counts as
+infinite (`countless`): the condition of `foK` on maps. -/
+def cntK : LK → Bool
+  | .mset _ e => cntK e
+  | .mmap A _ k w => A.any countless && cntK k && cntK w
+  | .tuple ks | .tupd _ ks => cntKs ks
+  | _ => true
+/-- `cntK` of each kind. -/
+def cntKs : List LK → Bool
+  | [] => true
+  | k :: ks => cntK k && cntKs ks
+end
 
-theorem LK.tabFree_mmap {A B : Option Ty} {k w : LK} (h : (LK.mmap A B k w).tabFree = true) :
-    tabAt A k = none ∧ k.tabFree = true ∧ w.tabFree = true := by
-  simp only [LK.tabFree, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at h
-  exact ⟨by simp [tabAt, h.1.1], h.1.2, h.2⟩
+mutual
+/-- `foK` is `fovK` with `cntK`. -/
+theorem foK_eq {E : Id → Bool} : ∀ k : LK, foK E k = (fovK E k && cntK k)
+  | .mset _ e => by simp only [foK, fovK, cntK]; exact foK_eq e
+  | .mmap A _ k w => by
+    simp only [foK, fovK, cntK, foK_eq k, foK_eq w]
+    cases fovK E k <;> cases fovK E w <;> cases cntK k <;> cases cntK w <;> cases A.any countless <;> rfl
+  | .tuple ks | .tupd _ ks => by simp only [foK, fovK, cntK]; exact foKs_eq ks
+  | .data s => by simp [foK, fovK, cntK]
+  | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _
+  | .rm | .any | .code _ | .fn _ _ | .truth => by simp [foK, fovK, cntK]
+theorem foKs_eq {E : Id → Bool} : ∀ ks : List LK, foKs E ks = (fovKs E ks && cntKs ks)
+  | [] => rfl
+  | k :: ks => by
+    simp only [foKs, fovKs, cntKs, foK_eq k, foKs_eq ks]
+    cases fovK E k <;> cases fovKs E ks <;> cases cntK k <;> cases cntKs ks <;> rfl
+end
+
+theorem fovK_of_foK {E : Id → Bool} {k : LK} (h : foK E k = true) : fovK E k = true := by
+  rw [foK_eq] at h; simp only [Bool.and_eq_true] at h; exact h.1
+
+theorem fovKs_of_foKs {E : Id → Bool} {ks : List LK} (h : foKs E ks = true) : fovKs E ks = true := by
+  rw [foKs_eq] at h; simp only [Bool.and_eq_true] at h; exact h.1
+
+theorem foK_of_fovK {E : Id → Bool} {k : LK} (h : fovK E k = true) (hc : cntK k = true) :
+    foK E k = true := by
+  rw [foK_eq, h, hc]; rfl
 
 mutual
 /-- The kinds of the elements of sets and of the keys of maps: those whose equality the lowering

@@ -237,11 +237,10 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       have hp := isPrim_base hr.1 hb
       cases h with
       | prim _ => rw [retype_prim hp]; exact hasV_of_base hr.1 hF hb
-      | kind hk h =>
+      | @kind k' _ _ hk _ h =>
         cases n with
         | zero => exact h.elim
         | succ n =>
-          rename_i k'
           cases k' <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> cases v <;>
             simp only [IsPrim, Bool.false_eq_true] at hp <;> simp only [VKn, VKF] at h <;> cases h
       | _ => simp only [IsPrim, Bool.false_eq_true] at hp

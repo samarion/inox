@@ -74,7 +74,7 @@ theorem any_alike {K : CMap} {C : Codes} {CT : DCodes} {u v : Value} (h : VK K C
   | adt _ _ | tuple _ => exact .inr ⟨trivial, trivial⟩
   | code _ _ => exact absurd rfl (hi _)
   | prop _ _ _ _ => exact absurd rfl (hp _ _)
-  | @kind k _ _ hc r =>
+  | @kind k _ _ hc _ r =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
     case data s => cases vk_data.mp r; exact .inr ⟨trivial, trivial⟩
     all_goals
