@@ -261,11 +261,29 @@ def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Smt
     call := Inox.Rules.failCall r (dataOf r) (sigsR r), eqs := defClauses r J',
     alts := fun T _ => if fieldDataN ns (dataOf r) && fieldTyN ns T then [[]] else [] }
 
+/-- An instance of a quantifier of the query. -/
+structure QuantInst where
+  /-- the body of the quantifier -/
+  body : SmtTerm
+  /-- the terms of the instance in the places of the parameters -/
+  subst : SmtTerm → SmtTerm
+  /-- the calls of the instance, each with its normal form -/
+  calls : List (SmtTerm × SmtTerm)
+  /-- the conditions one of which holds where the instance isn't true -/
+  conds : List SmtTerm
+
+/-- Evaluation goes through a call of the normal form `c` in one of the instances `I`, which the literals `K`
+say is true. -/
+def instHit (I : List QuantInst) (c : SmtTerm) (K : List (SmtTerm × Bool)) : Bool :=
+  I.any fun i => i.calls.any fun n => decide (n.2 = c) &&
+    (i.conds.all (fun g => decide (red K g = .Boolean false)) && reachesW i.subst K n.1 true i.body)
+
 /-- The calls of the steps of `r` that evaluation goes through, under their guards, in the instances of the
 universal quantifiers that the query assumes under conditions (`condAlls`), where the bodies of these instances
 don't get stuck, given what `te` says: the literals that a guard makes known refute the conditions of the
 quantifier, those of `te.alts` for the terms of the instance, and those under which its body may get stuck
-(`Inox.Rules.instC`). The instances are at the arguments of the calls. -/
+(`Inox.Rules.instC`), or those that each of the blockers of the guard makes known do. The instances are at the
+arguments of the calls. -/
 def condVals (r : TermSteps) (te : TagEnv) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
@@ -284,7 +302,7 @@ def condVals (r : TermSteps) (te : TagEnv) : List (SmtTerm × SmtTerm) :=
   let ks := (as ++ r.fresh.flatMap fun
     | .define c t => if as.contains (__eo_to_smt c) then smtArgs (__eo_to_smt t) else []
     | _ => []).uniqT
-  let I := As.flatMap fun a =>
+  let I : List QuantInst := As.flatMap fun a =>
     let b := tr D S (a.ps ++ Γ) a.body
     let G := a.guards D S Γ
     let ts := appTerms b
@@ -296,14 +314,14 @@ def condVals (r : TermSteps) (te : TagEnv) : List (SmtTerm × SmtTerm) :=
       let V := Inox.Rules.instC D S te.vals te.resp Γ a.ps a.body us
       if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB cs Γ D q.1.2 q.2) = true ∧
           !V.contains (.Boolean true) then
-        (altsOf te a.ps us).map fun A => (b, w, N, (V ++ (G ++ A)).filter (!Inox.TypedTerms.refuted ·))
+        (altsOf te a.ps us).map fun A => ⟨b, w, N, (V ++ (G ++ A)).filter (!Inox.TypedTerms.refuted ·)⟩
       else []
   if I.isEmpty then [] else
   C.filter fun q =>
     let c := normCall p q.2
-    let K := p.under q.1
-    I.any fun (b, w, N, G) => N.any fun n => decide (n.2 = c) &&
-      (G.all (fun g => decide (red K g = .Boolean false)) && reachesW w K n.1 true b)
+    let I := I.filter fun i => i.calls.any fun n => decide (n.2 = c)
+    !I.isEmpty && (instHit I c (p.under q.1) ||
+      p.enab.any fun e => decide (e.1 = q.1) && !e.2.isEmpty && e.2.all fun b => instHit I c (p.under b))
 
 /-- `callVals`, with the calls of the instances of quantifiers that don't get stuck given these (`condVals`). -/
 def quantVals (R : InputRead) (r : TermSteps) (L : Link) (V : OfCalls (SmtTerm × SmtTerm))
@@ -565,8 +583,20 @@ theorem inv_condVals [ByResults] [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {
   · cases hq
   split at hq
   · cases hq
-  have hq := (List.mem_filter.mp hq).2
+  have hq := ((Bool.and_eq_true _ _).mp (List.mem_filter.mp hq).2).2
+  -- the literals that hold, those of the guard or of a blocker of it
+  obtain ⟨d, hd, hq⟩ : ∃ d, __smtx_model_eval M d = SmtValue.Boolean true ∧
+      instHit _ _ ((Inox.Rules.pathsI r).under d) = true := by
+    rcases Bool.or_eq_true_iff.mp hq with hq | hq
+    · exact ⟨q.1, hd, hq⟩
+    · obtain ⟨e, he, hq⟩ := List.any_eq_true.mp hq
+      obtain ⟨hq, hall⟩ := (Bool.and_eq_true _ _).mp hq
+      obtain ⟨heq, hne⟩ := (Bool.and_eq_true _ _).mp hq
+      obtain ⟨b, hb, hbt⟩ := hC.enab e he (by intro h0; simp [h0] at hne)
+        (by rw [of_decide_eq_true heq]; exact hd)
+      exact ⟨b, hbt, List.all_eq_true.mp hall b hb⟩
   obtain ⟨⟨b, w, N, C⟩, hI, hq⟩ := List.any_eq_true.mp hq
+  replace hI := (List.mem_filter.mp hI).1
   obtain ⟨m, hN, hq⟩ := List.any_eq_true.mp hq
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hq
   obtain ⟨hmc, hG, hr⟩ := hq
@@ -590,7 +620,7 @@ theorem inv_condVals [ByResults] [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {
   obtain ⟨t, -, rfl⟩ := List.mem_map.mp hN
   have hK := kSound_under hty hC.wf
     (kSound_append (kSound_closeK hC.close
-      ((Inox.Rules.pathsI r).defs.length + (Inox.Rules.pathsI r).ones.length) (lits_sound q.1 true hd)) hC.known)
+      ((Inox.Rules.pathsI r).defs.length + (Inox.Rules.pathsI r).ones.length) (lits_sound d true hd)) hC.known)
   -- none of the conditions holds
   have hno : ∀ g ∈ Inox.Rules.instC (dataOf r) (sigsR r) te.vals te.resp
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) a.ps a.body us ++

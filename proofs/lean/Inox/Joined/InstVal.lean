@@ -128,14 +128,17 @@ theorem stuckC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) 
 /-- The conditions under which the instance at `us` of a quantifier over `ps` of the body `b` may have
 no value, given that the calls of `J` have some where their guards hold, also at values of the same SMT values
 for the functions `Rs`: none where the body never
-gets stuck, and those under which it may get stuck where the calls of `J` leave open whether it has a value. -/
+gets stuck, and those under which it may get stuck where the calls of `J` leave open whether it has a value,
+unless these say nothing. -/
 def instC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (Γ ps : List (Id × Ty))
     (b : Expr) (us : List SmtTerm) : List SmtTerm :=
   if safeB D S (ps ++ Γ) b then []
   else
     let w := substSmt (bindParams (ptys D ps) us)
     let V := valC D S J Rs (ps ++ Γ) w b
-    if V.contains (.Boolean true) then stuckC D S J Rs (ps ++ Γ) w b else V
+    if V.isEmpty then V else
+      let K := stuckC D S J Rs (ps ++ Γ) w b
+      if K.contains (.Boolean true) then V else K
 
 /-- The body of a universal quantifier that holds is true, at values that the program gives the types of the
 parameters and that terms `us` of the query have, unless one of the conditions of `instC` holds. -/
@@ -166,9 +169,12 @@ theorem runs_allsInstC [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosT
     · next hsb =>
       exact absurd hm (noStuck hO hty hS hP.data (call_ty' hO hty hS hP m) hb hsb _ hA.ty hA.bd)
     · dsimp only
+      have hV := (valC_ok hO hty hS hP hw hJ hR hb hA).resolve_right (not_val_of_stuck hO hm)
       split
+      · exact hV
+      split
+      · exact hV
       · exact stuckC_ok hO hty hS hP hw hJ hR hb hA hm
-      · exact (valC_ok hO hty hS hP hw hJ hR hb hA).resolve_right (not_val_of_stuck hO hm)
   right
   rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
