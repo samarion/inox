@@ -95,7 +95,7 @@ that a refutation needs and that had no chain when applied. Samples of each are 
 
 Before (with the first reading, all suites together): `Typed` 1746 without a chain, `Dispatched`
 22204, later `Enables` 23417. `InOrder` holds of the steps of the new reading at every refutation
-(13551 checks on the integration suite, 1722 on the unit suite, no cycle); with blockers that joined
+(13551 checks on the integration suite, 1722 on the unit suite, no cycle), without those of the instances (below); with blockers that joined
 by the steps alone, before their own blockers were known, 56 of them had a cycle. Both suites pass.
 
 The later `Enables` that remain depend on their target (recursion): they need the chain that
@@ -155,16 +155,46 @@ when Inox applies them, or at refutation for `Dispatched` and the later `Enables
 `InOrder` is that the symbols of the steps have an order in which each comes after those that the other
 arguments of its step mention, in whatever order Inox applies the rules: `orderSteps_fresh` proves that
 the checker then finds one. The rules may define a symbol after others mention it, as for the `rest` of an
-open conjunction. Where Inox may break it:
+open conjunction.
 
-- An `Enables` rule whose blocker depends on its own target, when it is the first of the target that
-  doesn't follow from a definition. Later ones may: they join the step only if they don't. Inox applies the rules that
-  enable the blocker of a new matcher before the instances of the axioms that it guards, for this
-  reason, but nothing checks the order at the other places that call `enables`.
-- A `Define` of the `rest` of an open conjunction or disjunction whose new operands depend on the
-  conjunction itself.
+Inox may break it, in one way that we know: the new operands of an open disjunction may depend on it, and
+the first blocker of an `Enables` target on that target. A function `f` that has to differ from all lambdas
+is compared with each new one (`b_next`). A call of `f` is dispatched to the lambda that it equals, whose
+body makes further lambdas, which `f` may equal too:
 
-The same holds of the definitions of the local symbols of the instances, which `addDefinitions_fresh`
+```
+b_free := (not b_next)                 f equals none of the lambdas
+b_next := (or (and bs (= l f)) ...)    a lambda l made under bs, and those after it
+bs     := (and d ...)                  l is made in the body of a lambda, applied under d
+(=> (and ... w) d)                     that body is reached by a call of f under w
+w      := (and b_free ...)             which tells f apart from another lambda
+```
+
+The cycle is not monotone, as `b_free` is the negation of `b_next`. But `d` starts a call, so that it means
+that this call gives a value, whatever its blockers are. `LoopsCut` ([`Coverage/Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
+is `InOrder` without what the blockers of such targets mention, and suffices for steps of any kind:
+where the steps depend on each other, `arranged` leaves out of the blockers of these targets what they say of the
+constants of the loops (`cutLoops`), and has their clauses as facts. `acyclic_cutLoops` and `cutLoops_fresh`
+prove that the steps then have an order, and that the checker finds it; `intendedCheck_cut`, that the check of the intended model
+accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules. That the
+blockers that are left still reach the calls is not proved: it is part of `EnablesMeant`.
+
+`RuleChecker` checks `LoopsCut` at every refutation, for the steps of the rules, of the symbols that the instances make,
+and of the counterexamples, with the first blocker of each target. It holds at all of them, on the unit suite (1448) and the
+integration suite (13553). With the later blockers that join a step too, as the checker reads them, 3 and 30 of them have no
+`InOrder`:
+
+- an `Enables` rule whose blocker depends on its own target: through the calls of recursive functions, which
+  `LoopsCut` allows, and through the matchers of quantifiers in 9 refutations, where a later blocker joins the step of its target although it depends
+  on it through a local symbol. These are conjunctions, so that they have a least fixed point (`extend_sat_block`);
+- new operands of an open disjunction that depend on it, as above: in 2, both of the test
+  `extensional-function-that-differs-from-the-lambdas-of-its-body`. No open conjunction does.
+
+The steps of counterexamples are checked with the definitions in place, as the checker reads their instances. A typing in one means
+that its value has its type: with what the unrolling defines it as, the typing of an application of a counterexample that is a
+function would depend on the counterexample. The parts of a collection that a typing picks, such as the rest of a map, have no definition.
+
+The proofs of `InOrder` extend to the definitions of the local symbols of the instances, which `addDefinitions_fresh`
 adds to the steps, and of the steps of counterexamples, which `withSkolems` puts among them
 (`withSkolems_fresh`, `withSkolems_mem`). A strict definition of `strictDefs` mentions what the guarded one
 does, so that it needs no more. `Read.steps_fresh` puts these together for the steps of a certificate.
