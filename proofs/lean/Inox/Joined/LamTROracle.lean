@@ -1,6 +1,7 @@
 module
 
 public import Inox.Joined.SetRel
+public import Inox.Joined.CmpEqK
 public import Inox.Joined.Stored
 import all Inox.Semantics
 import all Cpc.Logos
@@ -406,13 +407,6 @@ theorem lookupK_rel {K V : Ty} {κ : Int} {xs ys : List MapEntry} {d d' : Value}
     | cons _ hv _ => exact hv
   | left _ _ h | right _ _ h => exact h
 
-theorem lookupK_mem (κ : Int) (xs : List MapEntry) (d : Value) :
-    lookupK κ xs d = d ∨ ∃ x ∈ xs, lookupK κ xs d = entryVal x := by
-  unfold lookupK
-  cases h : (clsE κ xs).head? with
-  | none => exact .inl rfl
-  | some x => exact .inr ⟨x, (List.mem_filter.mp (List.mem_of_mem_head? h)).1, rfl⟩
-
 theorem map_shape {cs : List Constructor} {ss : List ADTSort} {K V : Ty} {v : Value}
     (h : valTy cs ss (.MapType K V) v = true) : ∃ kt vt xs d, v = .MapV kt vt xs d ∧
       (∀ x ∈ xs, valTy cs ss K (entryKey x) = true ∧ valTy cs ss V (entryVal x) = true) ∧
@@ -572,58 +566,6 @@ theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
   · intro h k hk
     obtain ⟨k', hk', he⟩ := hcls2 k hk
     rw [← he]; exact h k' hk'
-
-/-- The classes of the keys of entries. -/
-noncomputable def keySet (es : List MapEntry) : Finset Int := (es.map fun e => eqKey (entryKey e)).toFinset
-
-omit hO in
-theorem mem_keySet {κ : Int} {es : List MapEntry} : κ ∈ keySet es ↔ clsE κ es ≠ [] := by
-  simp [keySet, clsE, List.filter_eq_nil_iff]
-
-omit hO in
-/-- Entries with the same classes of keys have the same classes of keys. -/
-theorem keySet_eq {xs xs' : List MapEntry} (h : ∀ κ, clsE κ xs = [] ↔ clsE κ xs' = []) :
-    keySet xs = keySet xs' := by
-  ext κ; rw [mem_keySet, mem_keySet]; exact not_congr (h κ)
-
-omit hO in
-theorem append_entries_eq : ∀ {xs ys : List MapEntry}, append_entries xs ys = xs ++ ys
-  | [], _ => by simp [append_entries]
-  | _ :: xs, _ => by simp [append_entries, append_entries_eq (xs := xs)]
-
-/-- At keys that the equality compares by their normal forms, the count of the distinct keys of
-entries is that of their classes of keys, outside of those of the values seen. -/
-theorem distinct_keys_cls {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-    (hKc : FoKeys P K) : ∀ {es : List MapEntry} {acc : List Value},
-    (∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true) →
-    (∀ x ∈ acc, valTy (pCs P) (pSs P) K x = true) →
-    distinct_keys O P n acc es = .Ok ((keySet es \ (acc.map eqKey).toFinset).card : Int)
-  | [], _, _, _ => by rw [distinct_keys]; simp [keySet]
-  | .MapEntry k v :: es, acc, he, ha => by
-    have hk : valTy (pCs P) (pSs P) K k = true := he _ List.mem_cons_self
-    have he' : ∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true :=
-      fun e h => he e (List.mem_cons_of_mem _ h)
-    have hcls : keySet (.MapEntry k v :: es) = insert (eqKey k) (keySet es) := by
-      simp [keySet, entryKey]
-    rw [distinct_keys, set_contains_fo hO hK hKc ha hk]
-    dsimp only
-    by_cases hin : ∃ x ∈ acc, canonD x = canonD k
-    · simp only [hin, decide_true, dite_true]
-      rw [distinct_keys_cls hK hKc he' ha, hcls,
-        Finset.insert_sdiff_of_mem]
-      obtain ⟨x, hx, hxk⟩ := hin
-      simp only [List.mem_toFinset, List.mem_map]
-      exact ⟨x, hx, eqKey_eq_iff.mpr hxk⟩
-    · simp only [hin, decide_false, Bool.false_eq_true, dite_false]
-      rw [distinct_keys_cls hK hKc he' (fun x hx => (List.mem_cons.mp hx).elim (fun h => h ▸ hk) (ha x))]
-      dsimp only
-      have hnot : eqKey k ∉ (acc.map eqKey).toFinset := by
-        simp only [List.mem_toFinset, List.mem_map, not_exists, not_and]
-        exact fun x hx hxk => hin ⟨x, hx, eqKey_eq_iff.mp hxk⟩
-      rw [hcls, List.map_cons, List.toFinset_cons, Finset.insert_sdiff_of_notMem _ hnot, Finset.sdiff_insert]
-      have hc : ∀ (a : Int) (X : Finset Int), (insert a X).card = (X.erase a).card + 1 := fun a X => by
-        rw [← Finset.card_insert_of_notMem (Finset.notMem_erase a X)]; simp
-      rw [hc]; push_cast; rfl
 
 /-- At keys that the equality compares by their normal forms, whether maps cover their type of keys
 depends only on their classes of keys and on their type of keys, erased. -/
