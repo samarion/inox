@@ -45,14 +45,23 @@ Results (partial / total functions, of 40 each): 13 / 17 before, 33 / 33 now, on
 The 399 regression files (581 rows of `measure.sh`) give 558 accepted rows against the 557 of the
 eighteenth batch's checker, with none lost.
 
-Only the setreal cells fail, on the instance of the quantifier's body at the counterexample `c` of
-type `Set[Real]` ("facts not covered"). `Paths.instQuery` (Reached/Lambdas.lean) has three ways to
-cover it: `instanceOfW` needs `qNoReal`, which refuses every quantifier over a sort with reals in it;
-`groundInstW` needs a ground term; and `varInstW` takes a variable of the query only of the types of
-`simpleEq` (integers, Booleans, datatypes), whose soundness (`Reached/Sound.lean`, `tyOfD_simple`,
-`flatTy`) relies on the oracle typing their values without the environment. Covering it needs
-`varInst` at variables of any type, or `qNoReal` weakened to quantifiers whose instances are at
-values of Inox. Neither is about sets.
+The setreal cells failed on the instance of the quantifier's body at the counterexample `c` of
+type `Set[Real]` ("facts not covered"). `valueB` (Certify/Rules.lean), which `altInstClauses` and
+`failInstClauses` ask of the terms of an instance, took the constant of a variable of the query only
+at a type of tuples of scalars (`varTupB`). On branch `real-instances` (on nineteenth-batch) it takes
+the constant of a variable at its own type, of any type: `ValsOk` gives it the value of a value of
+the type, and `nodupTwin` (Bridge/NodupTwin.lean) gives one of the same SMT value without repeated
+elements, which every type has (sets and maps drop repeats by SMT value, maps keep the first entry
+of a key, closures are kept). No premise is added.
+
+Results there: 40 / 40 set cells, against 33 / 33 for the nineteenth batch's checker. The 399
+regression files give the same 558 accepted rows (tip_UNSAT_Formulas.scala-1 ran out of memory in
+the parallel run and is accepted alone, in 213 s).
+
+`varInstW` (Reached/Lambdas.lean) still takes only the types of `simpleEq`. Its soundness
+(`orFailInst_sound`, `varInst_at` in Reached/Sound.lean) uses the premise `hTy` of `TagSound`'s
+`AdtOk`, that the values of the variables of flat types are determined to be of their types
+(`O.DetC … has_type`). Widening it to every type needs that premise for every type, upstream.
 
 ## What the branch adds
 

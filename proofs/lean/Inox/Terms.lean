@@ -1226,6 +1226,10 @@ structure FnHints where
   /-- the functions of the script that give the constant maps, as Logos reads them (`constFunNames`):
   functions of the query also where only the steps have such maps -/
   consts : List String := []
+  /-- functions of their own names that say where the calls of functions that the equations define have
+  no value, each with the one of these: where the bodies of lambdas call them, whether an application has
+  a value depends on it (`noValSigs`) -/
+  noVals : List (String × String) := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -2815,10 +2819,12 @@ def usableDefinitions (checked : Checked) : Checked :=
   match parseProof (clauseText checked) with
   | .ok _ => checked
   | .error _ =>
-  -- a constant that only lambdas capture, as that of an instance of a quantifier, is declared by the templates' script alone
+  -- a constant that only lambdas capture, as that of an instance of a quantifier, is declared by the templates' script alone,
+  -- but not the variable of a let of a function, which stands for a symbol of its instances
+  let lets := (checked.sources ++ checked.lambdaSources).flatMap letNames
   let own : Std.HashSet String := Std.HashSet.ofList (checked.lambdaDecls.flatMap fun c => (declaredNames c).getD [])
   let captured := checked.templateScript.filter fun c => match declaredNames c with
-    | some [x] => !names.contains x && !own.contains x && checked.defined.any (·.any fun (_, m) => mentionsAtomS x m)
+    | some [x] => !names.contains x && !own.contains x && !lets.contains x && checked.defined.any (·.any fun (_, m) => mentionsAtomS x m)
     | _ => false
   let more := { checked with lambdaDecls := checked.lambdaDecls ++ captured }
   match if captured.isEmpty then none else some (parseProof (clauseText more)) with

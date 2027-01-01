@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Bridge.NodupTwin
 public import Inox.Rules.LamBodyClauses
 public import Inox.Uniq
 public import Inox.Rules.Theorem
@@ -620,7 +621,7 @@ theorem codeNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.F
   obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
   split at heu
   · cases heu
-  exact eval_callNoFail hO hty hS hP (appFail_ok hS (failPairsOf_ok hnf)) (hEB e he) heu hwf hM.1.1 hc
+  exact eval_callNoFail hO hty hS hP (appFail_ok hS (saysFail_of (failPairsOf_ok hnf))) (hEB e he) heu hwf hM.1.1 hc
     (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
 
 theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
@@ -843,17 +844,17 @@ theorem valsOk_of [Inox.Bridge.FunTyping] {D : List Data} {Γ : List (Id × Ty)}
   obtain ⟨w, hw⟩ := htot x T hl
   exact ⟨w, hV x T hl w hw, hEnv x T hl w hw⟩
 
-/-- The term `u` is the constant of a variable of `Γ` of the type `T` of tuples of `scalarTup`: its
-value is the translation of one of `T`, whose reals are rational. -/
+/-- The term `u` is the constant of a variable of `Γ` of the type `T`, of any type: its value is
+the translation of one of `T` (`ValsOk`), whatever reals it holds. -/
 def varTupB (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
-  scalarTup T && Γ.any fun (x, _) => decide (u = .UConst (nm x) (trT D T)) && match Γ.lookup x with
+  Γ.any fun (x, _) => decide (u = .UConst (nm x) (trT D T)) && match Γ.lookup x with
     | some T' => Inox.Lowered.tyEq 100 T' T
     | none => false
 
 /-- Whether each value of the sort of the type `T` that the term `u` may have is that of a value of
 Inox: every one is, but for the reals that aren't rational, and those of terms of `ratB` are, given the
-constants `cs` that have rational values, as are those of the constants of variables of `Γ` of tuples
-with reals inside (`varTupB`). -/
+constants `cs` that have rational values, as are those of the constants of variables of `Γ`, of
+any type (`varTupB`). -/
 def valueB (cs : List SmtTerm) (Γ : List (Id × Ty)) (D : List Data) (T : Ty) (u : SmtTerm) : Bool :=
   smtNoReal (trT D T) || (match T with
     | .RealType => ratB cs u
@@ -870,8 +871,7 @@ theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {Γ : List (
   swap
   · -- the constant of a variable of tuples
     unfold varTupB at h
-    obtain ⟨hst, ha⟩ := Bool.and_eq_true_iff.mp h
-    obtain ⟨⟨y, _⟩, -, hy⟩ := List.any_eq_true.mp ha
+    obtain ⟨⟨y, _⟩, -, hy⟩ := List.any_eq_true.mp h
     obtain ⟨hu, hl⟩ := Bool.and_eq_true_iff.mp hy
     have hu := of_decide_eq_true hu
     cases hlk : Γ.lookup y with
@@ -880,7 +880,8 @@ theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {Γ : List (
       rw [hlk] at hl
       cases Inox.Lowered.tyEq_eq _ _ _ hl
       obtain ⟨v, hv, hvT⟩ := hvo y _ hlk
-      exact ⟨v, by rw [hu, hv], hvT, nodupV_scalarTup hst hvT⟩
+      obtain ⟨w, hw, hwT, hwn⟩ := Inox.Bridge.nodupTwin hD hvT
+      exact ⟨w, by rw [hu, hv, hw], hwT, hwn⟩
   rcases Bool.or_eq_true _ _ ▸ h with hR | h
   · exact value_of_typeof hD hB hR hTy hc
   cases T <;> try cases h
@@ -4460,7 +4461,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (typedWith R r L J) :=
     fun M hM _ hsat J hJ =>
       typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
-        (hVls M hM hsat.1) hJ (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ))
+        (hVls M hM hsat.1) hJ (codeFailTerms_ok hTr hsat.1 hM.1.1 (hVls M hM hsat.1 _ hJ))
         (hLr M hsat.1 hM.1).1.refs (ws := []) (fun _ h => absurd h List.not_mem_nil)
         (es := []) (fun _ h => absurd h List.not_mem_nil)
         (defClauses_hold hO hty hS_sig hP
@@ -4474,8 +4475,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     fun _ hM hsat => callResp_ok hO hty (dataOk_of_check (by
         simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) (foData_of_source hsrc)
       hS_sig hP hEB hFr (by obtain ⟨⟨E, -, -, -, hD⟩, -⟩ := hTV; exact symsAns_of hTysG hD) hTr.same hsat.1 hM.1.1
-  have hCl := codeFailTab_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf hFr
-    (by obtain ⟨⟨E, -, -, -, hD⟩, -⟩ := hTV; exact symsAns_of hTysG hD)
+  have hSA : SymsAns G L := by obtain ⟨⟨E, -, -, -, hD⟩, -⟩ := hTV; exact symsAns_of hTysG hD
+  have hCl := codeFailTab_spec hO hty hsrc hS_sig hP hTr hTQ hTysG hLv hEB hAns hlf hFr hSA
   -- the calls of `valuesOf` have values in the intended models
   have hVal : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M → [AppsValued O R r L M] →
@@ -4569,7 +4570,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           (hVls M hM hsat.1 _ (hVal M hM hsat))
           (hGs M hM hsat _ (hVal M hM hsat)) ks c)
         fun hc => typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat (hVls M hM hsat.1)
-          (hVal M hM hsat) (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ (hVal M hM hsat)))
+          (hVal M hM hsat) (codeFailTerms_ok hTr hsat.1 hM.1.1 (hVls M hM hsat.1 _ (hVal M hM hsat)))
           (ws := []) (fun _ h => absurd h List.not_mem_nil) (hGs M hM hsat _ (hVal M hM hsat)) c
           (List.mem_filter.mp hc).1)
         (symTypings_hold hO hTW hty hTysG hM.1 hsat.1
@@ -4583,7 +4584,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         · cases hc
         rcases List.mem_append.mp hc with hc | hc
         · exact calledClauses_ok hty hS_sig hsat.1 hM.1.1
-            (failPairsOf_ok fun p hp => (hTr.fails p hp).2) (hVal M hM hsat) c hc
+            (saysFail_of (failPairsOf_ok fun p hp => (hTr.fails p hp).2)) (hVal M hM hsat) c hc
         · have h := (hLam M hM hsat.1).2.2.1 C
           rcases List.mem_append.mp hc with hc | hc
           · exact lamEqOf_hold hty hsat.1 h.1 c hc
@@ -4625,7 +4626,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     obtain ⟨hLm, hLf, hLq, hLc⟩ := hLam M hM hsat.1
     have hJ := hVal M hM hsat
-    have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
+    have hBs := codeFailTerms_ok hTr hsat.1 hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
     have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
       (hVls M hM hsat.1) hJ hBs (hLr M hsat.1 hM.1).1.refs hK hK'
@@ -4684,7 +4685,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 hTV
         (hVls M hM hsat.1 _ hJ) hgs _ c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1
+    · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTQ hEB hAns hFr hSA hTr hsat.1 hM.1.1
         (hVls M hM hsat.1 _ hJ) hJ
         hCl hLm.runs (hLf true) c hc
     rcases List.mem_append.mp hc with hc | hc

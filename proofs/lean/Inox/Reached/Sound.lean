@@ -1693,7 +1693,7 @@ theorem failsAt_sound [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTy
   subst hss
   rcases sres_cases hP hs hcall with ⟨hf, -⟩ | ⟨-, f, xs, rfl, hca⟩
   · rw [happ] at hf; cases hf
-  have hcF := (hM.calls 1).2.2 sF hsF hfail f xs (hps ▸ hvs)
+  have hcF := (hM.calls 1).2.2.1 sF hsF hfail f xs (hps ▸ hvs)
   rw [decide_eq_false (fun h : Fails G O P f xs => h n v hca)] at hcF
   have hev : __smtx_model_eval M d.2 = SmtValue.Boolean false := by
     rw [← hsp, hhF, eval_spine _ _ _ rfl, hargs, hus, hcF]

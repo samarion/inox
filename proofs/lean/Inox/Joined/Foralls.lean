@@ -18,6 +18,7 @@ public import Inox.Joined.DetKinds
 public import Inox.Joined.FalseProps
 public import Inox.Joined.DropGuards
 public import Inox.Joined.TruthVars
+public import Inox.Joined.Decided
 public import Inox.Truth
 public import Inox.Lowered.Conjuncts
 public import Inox.Lowered.KindLike
@@ -3596,6 +3597,10 @@ def dfltBody (ds : List (Id × Expr)) (s : Sig) : Expr :=
     | none => (literalOf ds s.ret).getD (.FunctionInvocation s.name [] (s.params.map (.Variable ·.1)))
   | _ => (literalOf ds s.ret).getD (.FunctionInvocation s.name [] (s.params.map (.Variable ·.1)))
 
+/-- A call of the function `s` of its own parameters: the body of the functions that say where the calls of
+others have no value (`Sig.noVal`), which the model interprets, as evaluation gives them no value. -/
+def selfCall (s : Sig) : Expr := .FunctionInvocation s.name [] (s.params.map (.Variable ·.1))
+
 /-- The function `s` that no equation defines says where a function that merges maps (`Link.mg`) fails:
 it is a predicate of the parameters of such a function. -/
 def mergeFails (r : TermSteps) (L : Link) (s : Sig) : Bool :=
@@ -3619,13 +3624,13 @@ omit [Inox.Bridge.FunTyping] in
 /-- The bodies of the functions of the query that no equation defines. -/
 def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
   let ds := dataLiterals (dataOf r)
-  (freeSigs r).map fun s => (freeBody R L s).getD
+  (freeSigs r).map fun s => if s.noVal.isSome then selfCall s else (freeBody R L s).getD
     (if mergeFails r L s then .BooleanLiteral false else dfltBody ds s)
 
 /-- `freeBodies`, which reads the lists of `StepsOnce` from `O`. -/
 def freeBodiesO (O : StepsOnce) (R : InputRead) (L : Link) : List Expr :=
   let ds := dataLiterals O.data
-  O.free.map fun s => (freeBody R L s).getD
+  O.free.map fun s => if s.noVal.isSome then selfCall s else (freeBody R L s).getD
     (if mergeFailsO O L s then .BooleanLiteral false else dfltBody ds s)
 
 /-- `freeBodies`, which reads the lists of `StepsOnce` once. -/
@@ -4324,7 +4329,7 @@ def mergeKeyCheck (D : List Data) (cs : List Constructor) : Ty → Bool
 /-- The functions of the query of one parameter that hold of every value, as nothing defines them and
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
-  ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
+  ((freeSigs r).filter fun s => s.noVal.isNone && !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
     L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.ψr.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
@@ -9416,13 +9421,59 @@ theorem failsOf_true {R : InputRead} {O : Oracle} (hO : O.Sound) {P : Program} {
   exact ⟨max f n, or_second ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f n) e _).ok he)
     ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_right f n) _ _).ok hn)⟩
 
+/-- What fails where the quantifier or its body `b` (`openQs`) does: what the negation of `b` is lowered to the negation of (`h`). -/
+def openedFails (h : Expr → Expr → Bool) (e e' : Expr) : Bool :=
+  match e with
+  | .PropOr [.Forall _ _, b] => h (.PropNot b) (.Not e')
+  | _ => false
+
+theorem feval_of_not {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {a : Expr}
+    (h : feval G O P m env (.Not a) = .Ok (.BoolV true)) : feval G O P m env a = .Ok (.BoolV false) := by
+  rw [fevalA, feval_boolA] at h
+  split at h
+  · next ab hab =>
+    cases ab
+    · split at hab
+      · split at hab
+        · next hv => cases hab; exact hv
+        · cases hab
+      · cases hab
+      · cases hab
+    · simp at h
+  all_goals cases h
+
+theorem openedFails_ok {h : Expr → Expr → Bool} {e e' : Expr} (he : openedFails h e e' = true) {G : Graph} {O : Oracle} {P : Program}
+    {n : Int} {env : Env} (hf : ftruth G O P n env e = .Ok false) :
+    ∃ b, h (.PropNot b) (.Not e') = true ∧ ftruth G O P n env (.PropNot b) = .Ok true := by
+  unfold openedFails at he
+  split at he
+  · next ps b =>
+    refine ⟨b, he, ?_⟩
+    rw [ftruthA, ftruth_anyA] at hf
+    split at hf
+    · next c hc =>
+      cases c
+      · simp only [Bool.false_eq_true, ↓reduceDIte] at hf
+        rw [ftruth_anyA] at hf
+        split at hf
+        · next d hd =>
+          cases d
+          · rw [ftruthA, hd]; rfl
+          · simp at hf
+        · cases hf
+        · cases hf
+      · simp at hf
+    · cases hf
+    · cases hf
+  · cases he
+
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
 (`quantP`), or as their instances at the variables that witness their parameters (`instHeld`), its negated
 quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
 of as that variable (`truthVarOf`), those that fail as what the constraints say fails then
-(`InputRead.failsOf`), those whose bodies are propositions by `quantProp`, and Boolean
+(`InputRead.failsOf`), or what follows them (`openedFails`), those whose bodies are propositions by `quantProp`, and Boolean
 expressions under bindings, where the constraints of the input say nothing of the variables, by
 `lowersCheck`. -/
 def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
@@ -9442,7 +9493,9 @@ def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) :
             | _ => false)
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
       callLow R r L c.Γ true e e' || condsLow S c.Γ e e') 4)
-    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
+    (fun c e e' => c.top && openedFails (fun e e' => holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
+        M (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) e e' ||
+      lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
       c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
       (L.gkeys R).all (fun (y, _) => !occurs_free y e') || callLow R r L c.Γ false e e')
@@ -9860,12 +9913,12 @@ def truthPos (r : TermSteps) (y : Id) : Bool :=
 
 /-- The expression `q'` of the query says what follows from the truth of a quantifier that a
 variable of the query stands for (`truthDef`). Either the quantifier holds or fails where the
-constraints of the input hold, or the variable has the value for which `q'` says something only
+constraints of the input hold, or anyway (`InputRead.decided`), or the variable has the value for which `q'` says something only
 where the quantifier holds, or only where it fails (`truthPos`). -/
 def truthDefOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   match condVar q' with
   | some y => match L.truth R r y with
-    | some e => (R.dets.any (sameBound · e) || truthPos r y == condPos q') && truthDef R r L y e q'
+    | some e => (R.dets.any (sameBound · e) || truthPos r y == condPos q' || R.decided e) && truthDef R r L y e q'
     | none => false
   | none => false
 
@@ -9879,8 +9932,9 @@ def Link.withTruths [ByResults] (L : Link) (R : InputRead) (r : TermSteps) : Lin
   let Q := D ++ R.queryProps.flatMap (propQs 1000)
   { L with tv := ys.filterMap fun y =>
       (Q.find? fun e => let det := D.any (sameBound · e)
+        let dec := Thunk.mk fun _ => R.decided e
         (Qt.filter (condVar · == some y)).all fun q =>
-          (det || truthPos r y == condPos q) && truthDef R r L y e q).map (y, ·) }
+          (det || truthPos r y == condPos q || dec.get) && truthDef R r L y e q).map (y, ·) }
 
 /-- The conjuncts of a condition. -/
 def condsOf : Expr → List Expr

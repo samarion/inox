@@ -242,7 +242,7 @@ theorem inv_appValues (C : RulesCtx G O P D S Γ env r Rf) {p : Paths} {M : SmtM
   obtain _ | ⟨f, ws⟩ := vs
   · exact absurd (by simpa using hus) hne
   have hF := hcond _ (List.mem_append_right _ (List.mem_singleton_self _))
-  rw [eval_spine _ _ _ rfl, hus, (hctx.calls 0).2.2 sF hsF hfail f ws (tysEqB_eq htys ▸ hvs)] at hF
+  rw [eval_spine _ _ _ rfl, hus, (hctx.calls 0).2.2.1 sF hsF hfail f ws (tysEqB_eq htys ▸ hvs)] at hF
   have hnf : ¬ Fails G O P f ws := fun h => hF (by simp [h])
   simp only [Fails, ne_eq, not_forall, Classical.not_not] at hnf
   obtain ⟨m, x, hx⟩ := hnf

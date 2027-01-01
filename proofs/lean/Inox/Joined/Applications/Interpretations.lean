@@ -639,7 +639,7 @@ theorem truthDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermS
     truthDefOk { R with interps := is } r L = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
-  simp only [truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
+  simp only [decided_interps, truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
     exs_interps, typGuards_interps, lowerQuant_interps, lowM_interps, plowTo_interps]
   rfl
 
