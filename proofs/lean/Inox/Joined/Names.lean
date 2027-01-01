@@ -6,6 +6,7 @@ public import Inox.Joined.AlphaTypes
 public import Inox.Joined.ContractMono
 public import Inox.Joined.Read
 public import Inox.Joined.LamBeta
+public import Inox.Joined.LamRen
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
 public import Inox.Joined.EqCov
@@ -985,21 +986,37 @@ def qParams : Nat → Expr → List (Id × Ty)
       | some (_, es) => es.flatMap (qParams n)
       | none => []
 
+/-- Whether the lambdas that what the input says of the failure of a quantifier, `e`, has where `q'` of the query has constants, are
+those that the steps `r` have for these constants: each variable of their bodies is in the place of one variable. -/
+def sameLams (r : TermSteps) (e q' : Expr) : Bool :=
+  let xs := (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst
+  let eqs := r.lambdas.map fun e => { e with locals := xs }
+  (pairs 1000 e q').lams.all fun (y, ps, b) => match eqs.find? fun e => (sigOf e).params.head?.any (·.1 == y) with
+    | some e =>
+      let M := (pairs 1000 b (bodyOf e)).vars.eraseDups
+      (fvsE (.Lambda ps b)).all (fun x => (M.lookup x).isSome) && M.all fun p => M.lookup p.1 == some p.2
+    | none => true
+
 /-- The variables of the query that stand for the truth of quantifiers and that no constraint is matched with (`truths`): those of the
 quantifiers below another one that fails, as in `∃ n. ∀ m. φ`, where the query has an instance in their place. Each is matched with the
 first of the quantifiers `cands` that none before it is, where the names `N` and those that `pr` finds agree, with the parameters of
-the query's quantifier, and of those in its body, as those of this one. -/
-def belowTruths (pr : Expr → Expr → Names) (N : Names) (truths : List (Id × Expr)) (cands Qt : List Expr) :
-    List (Id × Expr × List (Id × Id)) :=
+the query's quantifier, and of those in its body, as those of this one. The quantifiers whose failure, which `fails` gives, has the
+lambdas of the counterexample of the query (`sameLams`) are first, as siblings such as `(∃ p. φ) ∧ (∃ q. ψ)` differ by these alone. -/
+def belowTruths (r : TermSteps) (fails : Expr → Expr) (pr : Expr → Expr → Names) (N : Names) (truths : List (Id × Expr))
+    (cands Qt : List Expr) : List (Id × Expr × List (Id × Id)) :=
   Qt.foldl (init := []) fun acc q => match q with
     | .Implies (.Variable y) (.PropAssume (.Forall ps b) (.BooleanLiteral true)) =>
       if (truths.lookup y).isSome || acc.any (·.1 == y) then acc else
-      match cands.find? fun
+      let fit := cands.filter fun
         | .Forall qs b' => qs.length == ps.length && acc.all (fun t => !exprEq 1000 t.2.1 (.Forall qs b')) &&
           truths.all (fun t => !exprEq 1000 t.2 (.Forall qs b')) &&
           let N' := pr (.Forall qs b') (.Forall ps b)
           (!N'.isEmpty || !N'.lfs.isEmpty) && N'.vars.all fun (x, z) => (N.vars.lookup x).all (· == z)
-        | _ => false with
+        | _ => false
+      let neg := Qt.findSome? fun
+        | .Implies (.Not (.Variable z)) q' => if z == y then some q' else none
+        | _ => none
+      match (if fit.length ≤ 1 then none else neg.bind fun q' => fit.find? fun e => sameLams r (fails e) q') <|> fit.head? with
       | some e@(.Forall qs _) =>
         let (xs, zs) := (qParams 1000 (.Forall ps b), qParams 1000 e)
         acc ++ [(y, e, if xs.length == zs.length then (xs.map (·.1)).zip (zs.map (·.1)) else (param_ids ps).zip (param_ids qs))]
@@ -1038,7 +1055,7 @@ def Link.found (R : InputRead) (r : TermSteps)
     Names.app {}
   -- what the query says of the variables for the truth of quantifiers
   let truths := (Rf.zip Qc).flatMap fun (q, q') => truthNames 1000 q q'
-  let below := belowTruths (pairsI I 1000) N0 truths (fs.map Prod.fst ++ Rf.flatMap (propQs 1000)) Qt
+  let below := belowTruths r fails (pairsI I 1000) N0 truths (fs.map Prod.fst ++ Rf.flatMap (propQs 1000)) Qt
   let truths := truths ++ below.map fun t => (t.1, t.2.1)
   let N0 := if truths.isEmpty then N0 else (Qt.map fun
     | .Implies (.Variable y) q' =>
