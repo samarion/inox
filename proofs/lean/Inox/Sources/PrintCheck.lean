@@ -2,6 +2,7 @@
 module
 
 public import Inox.Sources.ReadTypes
+public import Inox.Sources.ReadBackN
 import all Inox.Semantics
 
 @[expose] public section
@@ -80,6 +81,69 @@ theorem printableQ_of_printableQB {tl : List native_String} {al : BackHints} {D 
       notHinted := fun p hp => (h.1 p hp).2
       body := printable_of_printableB h.2 }
 
+/-- `ParamsOk`, as a check. -/
+def paramsOkB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (ps : List Param) : Bool :=
+  !ps.isEmpty && (paramPairs ps).all (fun p => tyBeq (tyOf tl (trT D p.2)) p.2 &&
+    !al.calls.contains (nm p.1) && (al.vars.lookup p.1).isNone && S.all (fun s => p.1 != s.name))
+
+theorem paramsOk_of_paramsOkB {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {ps : List Param} (h : paramsOkB tl al D S ps = true) : ParamsOk tl al D S ps := by
+  simp only [paramsOkB, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+    Option.isNone_iff_eq_none, List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq] at h
+  exact
+    { ne := h.1
+      tys := fun p hp => tyBeq_eq _ _ (h.2 p hp).1.1.1
+      notCall := fun p hp => (h.2 p hp).1.1.2
+      notHinted := fun p hp => (h.2 p hp).1.2
+      notFun := fun p hp s hs => (h.2 p hp).2 s hs }
+
+/-- `PrintableQN`, as a check, `n` deep. -/
+def printableQNB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) :
+    Nat → List (Id × Ty) → List (native_String × SmtType × SmtTerm) → List Param → Expr → Bool
+  | 0, _, _, _, _ => false
+  | n + 1, Γ, σ, ps, q => paramsOkB tl al D S ps &&
+    match q with
+    | .Forall ps2 q2 =>
+      printableQNB tl al D S n (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps)) ++ σ) ps2 q2
+    | q => printableB tl al D S (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps)) ++ σ) q &&
+      decide (infer D S (paramPairs ps ++ Γ) q = some .bool)
+
+theorem printableQN_of_printableQNB {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} : ∀ (n : Nat) {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
+    {ps : List Param} {q : Expr}, printableQNB tl al D S n Γ σ ps q = true →
+      PrintableQN tl al D S Γ σ ps q
+  | 0, _, _, _, _, h => by simp [printableQNB] at h
+  | n + 1, Γ, σ, ps, q, h => by
+    simp only [printableQNB, Bool.and_eq_true] at h
+    obtain ⟨hp, h⟩ := h
+    split at h
+    · exact .nest (paramsOk_of_paramsOkB hp) (printableQN_of_printableQNB n h)
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      exact .leaf (paramsOk_of_paramsOkB hp) (printable_of_printableB h.1) h.2
+
+/-- The number of existential quantifiers at the top of `t`. -/
+def exCount : SmtTerm → Nat
+  | .exists _ _ r => exCount r + 1
+  | _ => 0
+
+/-- The term under the existential quantifiers at the top of `t`. -/
+def exBody : SmtTerm → SmtTerm
+  | .exists _ _ r => exBody r
+  | t => t
+
+/-- The chain of quantifiers that Inox printed as the term `t` of a quantifier, guessed from its
+reading `∀ ps. q`: the parameters `ps` split as the quantifiers of `t` nest. -/
+def nestQ : Nat → SmtTerm → List Param → Expr → Expr
+  | fuel + 1, .not t, ps, q =>
+    match exBody t with
+    | .not (.not t') =>
+      if exCount t < ps.length then
+        .Forall (ps.take (exCount t)) (nestQ fuel (.not t') (ps.drop (exCount t)) q)
+      else .Forall ps q
+    | _ => .Forall ps q
+  | _, _, ps, q => .Forall ps q
+
 /-- `QPrintable`, as a check, `n` deep. -/
 def qPrintableBN (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) : Nat → Expr → Bool
@@ -135,6 +199,8 @@ def srcQ : SmtTerm → Expr → Expr
   | .ite (.xor (.ite (.xor _ (.Boolean false)) (.Boolean true) (.Boolean true)) (.Boolean false)) a _,
     .PropAssume (.Forall ps q) b =>
     .PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) (srcQ a b)
+  | .ite (.xor c (.Boolean false)) a _, .PropAssume (.Forall ps q) b =>
+    .PropAssume (nestQ printDepth c ps q) (srcQ a b)
   | .ite (.xor _ (.Boolean false)) a _, .PropAssume p b => .PropAssume p (srcQ a b)
   | .ite (.xor _ (.Boolean false)) a _, .Assume p b => .Assume p (srcQ a b)
   | .ite _ a b, .IfExpr c a' b' => .IfExpr c (srcQ a a') (srcQ b b')
