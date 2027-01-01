@@ -627,10 +627,12 @@ theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {s
 blocker. -/
 theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm} {inst : Option SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
-    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
       ((stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)).filter (genQuant o start e dom inst failing X.k0).1.keeps) := by
-  obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hX hs he hi failing).1.orderedBy
+  obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hX hs he hi hdk hik failing).1.orderedBy
   refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
   exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
@@ -640,10 +642,12 @@ the guarded clauses and the definitions `(= c rhs)` of its symbols, the clauses 
 steps of the instance of a counterexample (`RuleAcc.counterexample`), at any matcher and blocker. -/
 theorem genQuant_stepsOrderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm}
     {inst : Option SmtTerm} (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
-    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧
       OrderedBy rank X.made ((genQuant o start e dom inst failing X.k0).1.steps X.made) :=
-  (genQuant_ranked hG hX hs he hi failing).1.orderedBy
+  (genQuant_ranked hG hX hs he hi hdk hik failing).1.orderedBy
 
 /-! ## The definitions of the local symbols -/
 
