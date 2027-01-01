@@ -328,11 +328,6 @@ def matchOk (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
   M.all fun m => qdOf R r L m.2.2 && M.all fun m' =>
     m.2.2 != m'.2.2 || m.1 == m'.1 && tysEqB m.2.1 m'.2.1
 
-/-- No equality of a sort of the input is a proposition, so that the laws of the quotients make
-typed values of comparable types equal to themselves. -/
-def noPropEqs (R : InputRead) : Bool :=
-  R.sorts.all fun | .Sort _ _ _ eq => eq.all fun f => !R.props.contains f
-
 /-- Whether the Boolean expression `e` of the input is lowered to `e'`, which holds where `e` does
 (`holdsCheck`, without typings, witnesses or guards of quantifiers), with quantifiers over the sorts of `M`
 and over type parameters as ones over their datatypes (`quantData`), and values of comparable types

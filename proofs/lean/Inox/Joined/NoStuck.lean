@@ -53,8 +53,23 @@ structure QInsts where
   fns : Bool
   selfEq : Bool
 
+/-- No equality of a sort of the input is a proposition, so that the laws of the quotients make
+typed values of comparable types equal to themselves. -/
+def noPropEqs (R : InputRead) : Bool :=
+  R.sorts.all fun | .Sort _ _ _ eq => eq.all fun f => !R.props.contains f
+
+/-- Where typed values of comparable types are equal to themselves by the laws of the quotients of the
+input: no equality is a proposition (`noPropEqs`), and the sorts that `cmpSorts` says are comparable are
+(`cmpSortsB`). -/
+def selfEqOk (R : InputRead) : Bool :=
+  noPropEqs R &&
+    (let dc := Inox.Quotient.cmpDecls R.sorted
+     dc.cmpS.all (dc.cmp.contains ·) &&
+       (Inox.Quotient.ctors R.sorted).all (fun k => dc.ctorOk R.sorted (Inox.Quotient.ctorId k)))
+
 /-- What the input knows of the instances of its quantifiers: those of `nsOk` don't get stuck, and the oracle admits
-each admissible function value but where the input says otherwise (`InputRead.exact`). -/
-def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact, false⟩
+each admissible function value but where the input says otherwise (`InputRead.exact`), and typed values of comparable types
+are equal to themselves where `selfEqOk` holds. -/
+def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact, selfEqOk R⟩
 
 end Inox.Joined

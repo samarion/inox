@@ -164,12 +164,14 @@ theorem inv_call_truth {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputR
     · simp at hv
   | _ => simp at hv
 
-/-- The values of the variables of `InputRead.selfs` are equal to themselves: what the laws of the quotients of
-the input give of them (`Inox.Joined.selfs_refl`). -/
+/-- The values of the variables of `InputRead.selfs` are equal to themselves, and so are typed values of
+comparable types where `selfEqOk` holds: what the laws of the quotients of the input give of them
+(`Inox.Joined.selfs_refl`, `Inox.Joined.selfEqs_of_laws`). -/
 def _root_.Inox.Joined.InputRead.SelfsRefl (O : Oracle) (R : InputRead) : Prop :=
-  ∀ (bs : List Binding), ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
+  (∀ (bs : List Binding), ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
     O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true →
-      ∀ n s, O.value_eq R.program n v v = .Ok s → s = true
+      ∀ n s, O.value_eq R.program n v v = .Ok s → s = true) ∧
+  (selfEqOk R = true → SelfEqs O R.program)
 
 mutual
 theorem fragTy_of_witPlainB {D : List Data} {ns : List Id} :

@@ -717,7 +717,7 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
       obtain ⟨T, hT, -⟩ := R.selfs_spec hx
       obtain ⟨v, hv, h⟩ := hVO x T hT
-      exact ⟨v, hv, hself _ x hx T v hT h⟩
+      exact ⟨v, hv, hself.1 _ x hx T v hT h⟩
   -- the constraints of the input after their steps hold too, which the query may assume
   have hFin : ∀ e ∈ R.final, ∃ m,
       ftruth noGraph O R.program m (.Env [] bs) e = .Ok true := by
