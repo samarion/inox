@@ -130,10 +130,13 @@ theorem armsWhy_accepts [ByResults] {certificate : Logos.Sexp} {checked : Checke
   unfold armsWhy
   have hL := List.mem_map_of_mem (f := fun R => (R, Thunk.mk fun _ => Link.choose certificate checked R r)) hR
   rcases h with h | h | h | h
-  · exact isSome_orElse_left (isSome_findSome?_of_mem hL h)
-  · exact isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hR h))
-  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hL h)))
-  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_findSome?_of_mem hL h)))
+  · exact isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hL h))
+  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hR h)))
+  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hL h))))
+  · cases ho : opensCaptured R
+    · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_orElse_right
+        (isSome_findSome?_of_mem (List.mem_filter.mpr ⟨hL, by simp only [ho, Bool.not_false]⟩) h))))
+    · exact isSome_orElse_left (isSome_findSome?_of_mem (List.mem_filter.mpr ⟨hL, by simp only [ho]⟩) h)
 
 theorem isSome_inOrder_left {swap : Bool} {a b : Option String} (h : a.isSome = true) : (inOrder swap a b).isSome = true := by
   cases swap
