@@ -10,6 +10,8 @@ public import Inox.BagInput.GuardedProgram
 public import Inox.BagInput.GuardHoldsNA
 public import Inox.BagInput.GuardedClasses
 public import Inox.BagInput.GuardRefined
+public import Inox.BagInput.GuardedQuantPremises
+public import Inox.BagInput.GuardedQuant
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
