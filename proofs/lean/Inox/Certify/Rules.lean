@@ -2960,7 +2960,7 @@ applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    cxsOk R r L &&
+    cxsOk r &&
     coverAll r true (intendedX R r L ++ (silentX r ++ predX r (predTot R r L [])) ++ lamFailX R r L)
       (coveredITExt r (L.refinements R) L.fnT.isEmpty
         (intendedX R r L) (lamTab R r L) · (teOf R r L))
@@ -3148,7 +3148,7 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    cxsOk R r L && withCovered R r L (coverAllLast r true)
+    cxsOk r && withCovered R r L (coverAllLast r true)
 
 omit [ByResults] in
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
@@ -3377,7 +3377,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
     (hplain : predsCheckP (linkQuants R r L) r = true)
-    (hsk : cxsOk R r L = true)
+    (hsk : cxsOk r = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hself : R.SelfsRefl O) (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     [PerLink O R L]
@@ -3451,7 +3451,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       ¬ Satisfies M r.base) :
     False := by
   have ⟨_, bs0, hbs0, _⟩ := hsol
-  obtain ⟨G, vs', ⟨hG, hU, hGd, hT, hWv, ⟨L', -, hGL, hTysG, hTr, hTVs, hLams⟩, hSS, hS⟩, hAns⟩ :=
+  obtain ⟨G, vs', ⟨hG, hU, hGd, hT, hWv, ⟨L', -, hGL, hTysG, hTr, hTVs, hLams⟩, hS⟩, hAns⟩ :=
     input_link_model_base_free hO hEC hRsp hty hsrc hplain hlink htyped hft hself hfnT hinst hit hTW hTQ vs hWI hsol
   have : G.Unfolds := by rw [hGL]; infer_instance
   have : G.Reads := by rw [hGL]; infer_instance
@@ -3566,9 +3566,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       Inox.Justified.CxOk r M := by
     intro M hM hwf hb c k q ψ hm hψ
     have hs := List.all_eq_true.mp hsk _ hm
-    simp only [cxOkB, cxQueryB, Bool.or_eq_true] at hs
-    rcases hs with hs | hs | hs
-    · exact Inox.Justified.cx_of_free hty hs (hSS bs hbs) hwf hM.1
+    simp only [cxQueryB, Bool.or_eq_true] at hs
+    rcases hs with hs | hs
     · exact Inox.Justified.cx_of_vac hty hwf hs hb hψ
     · exact cx_of_all hO hty hTQ hS_sig hP hEnv ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data
         (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolT⟩ hs M hM hwf
@@ -3623,7 +3622,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
     (hplain : predsCheckP (linkQuants R r L) r = true)
     (hin : Inox.Rules.intendedCheckExt r = true)
-    (hsk : cxsOk R r L = true)
+    (hsk : cxsOk r = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hself : R.SelfsRefl O) (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     [PerLink O R L]

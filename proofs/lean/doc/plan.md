@@ -151,8 +151,8 @@ the parts depend on each other:
    regression certificates do, and all but 36 of the others are refused by the check of the sources too. Those are
    covered by other kinds: the template of the query, instances of quantifiers, typings, bodies at calls that no start
    gives a value.
-4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxOkB`). Of the 35 in
-   the regression certificates, 13 are at datatypes; the argument for free counterexamples covers integers alone (`cxVars`), and is to cover any type.
+4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxQueryB`), by the base clauses or by a
+   quantifier that the query assumes, at any type. A third argument, for integers alone, is gone since the seventeenth batch: no certificate needs it.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 

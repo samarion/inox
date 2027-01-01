@@ -2889,11 +2889,9 @@ conclusion is.
   memberships and inclusions, as in `let q = (y => y + 1) in p = q`. The other `let`s
   are lowered where they hold, as conjuncts, or as equal to a conjunct
   (`letsCheck`, `lets_sound`).
-- **Free skolems.** The link holds whatever integers it gives such skolems, so
-  that the base clauses hold at any value of one of them (`SkolemsFree`). The
-  instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
-  follow where it does (`cxCoversI`).
+- **Skolems.** The instance at such a skolem holds only if its quantifier does, where the query
+  assumes the quantifier or the base clauses refute the instance (`cxQueryB`), at a variable of any
+  type, and so do the facts that follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known
 

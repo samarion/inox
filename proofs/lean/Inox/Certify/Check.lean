@@ -431,7 +431,7 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
-  let rk : TermSteps := { rg with skolems := okSkolems R rg L }
+  let rk : TermSteps := { rg with skolems := okSkolems rg }
   let rs := (startChoices r).map fun starts => { rk with starts }
   (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
 

@@ -841,9 +841,9 @@ theorem swPart_false {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : I
 
 /-- The value that the query gives to the variable `y`: that of the variable of the input that
 `y` stands for, as Logos reads it; otherwise the witness `AW` of the quantifier that is false, or
-a default (`sk` for the integers). -/
+a default. -/
 noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
-    (AW AWg : List (Id × Value)) (WD : Id → Option Bool) (sk : Id → Int) (y : Id) : Value :=
+    (AW AWg : List (Id × Value)) (WD : Id → Option Bool) (y : Id) : Value :=
   match L.pre y with
   | some x => match R.vars.lookup x, lookup_var bs x with
     | some T, .Ok v =>
@@ -866,7 +866,7 @@ noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRe
             .IntV (cd (L.dTy R h) (.ClosureV ps b (.Env []
               (capEnv ps b (as.map Prod.fst) (decArgs (L.decs O cd R y as)
                 (as.map fun p => laVal cd R r L bs (AW ++ AWg) p))))))
-          | none => (sdElem L bs y).getD (.IntV (sk y))
+          | none => (sdElem L bs y).getD (.IntV 0)
         | some (.SetType .IntegerType) => (sdRest L bs y).getD (.SetV .IntegerType [])
         | some (.FunctionType _ _) => match L.lm.lookup y with
           | some (ps, b, h) =>
@@ -879,9 +879,9 @@ noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRe
 
 /-- A witness of a quantifier that stands for no variable of the input has the value `witQ`. -/
 theorem queryVal_witQ {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
-    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} {y : Id}
+    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {y : Id}
     (hp : L.pre y = none) (hw : ((L.wkeys R).lookup y).isSome = true) :
-    queryVal O cd R r L bs AW AWg WD sk y = witQ cd R r L AW y := by
+    queryVal O cd R r L bs AW AWg WD y = witQ cd R r L AW y := by
   rw [queryVal.eq_def, witQ.eq_def]
   simp only [hp]
   cases AW.lookup y with
@@ -894,20 +894,20 @@ theorem queryVal_witQ {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps
 /-- A part of a set of `L.sw` that is neither a variable of the input nor a witness has the value
 `swVal`. -/
 theorem queryVal_swVal {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
-    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} {y : Id}
+    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {y : Id}
     {v : Value} (hp : L.pre y = none) (hA : AW.lookup y = none) (hw : (L.wkeys R).lookup y = none)
     (hs : swVal (L.wkeys R) L (witQ cd R r L AW) y = some v) :
-    queryVal O cd R r L bs AW AWg WD sk y = v := by
+    queryVal O cd R r L bs AW AWg WD y = v := by
   rw [queryVal.eq_def]
   simp only [hp, hA, hw, hs]
 
 /-- The variable `p.2` of a witness that stands for the variable `p.1` that a lambda captures has
 the value `laVal` in the query. -/
 theorem queryVal_laVal_wit {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
-    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int}
+    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool}
     {p : Id × Id} {T : Ty} (hψ : L.ψ.lookup p.1 = none) (hp : L.pre p.2 = none)
     (hT : (L.wkeys R).lookup p.2 = some T) (hA : AW'.lookup p.2 = AW.lookup p.2) :
-    queryVal O cd R r L bs AW AWg WD sk p.2 = laVal cd R r L bs AW' p := by
+    queryVal O cd R r L bs AW AWg WD p.2 = laVal cd R r L bs AW' p := by
   rw [queryVal.eq_def, laVal.eq_def]
   simp only [hψ, hp, hT, hA, Option.isSome_none, Bool.false_eq_true, ite_false]
   cases AW.lookup p.2 with
@@ -917,9 +917,9 @@ theorem queryVal_laVal_wit {cd : Ty → Value → Int} {R : InputRead} {r : Term
 /-- The variable `p.2` that the variable `p.1` of the input that a lambda captures is matched with
 has the value `laVal` in the query. -/
 theorem queryVal_laVal_pre {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
-    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int}
+    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool}
     {p : Id × Id} (hψ : L.ψ.lookup p.1 = none) (hp : L.pre p.2 = some p.1) :
-    queryVal O cd R r L bs AW AWg WD sk p.2 = laVal cd R r L bs AW' p := by
+    queryVal O cd R r L bs AW AWg WD p.2 = laVal cd R r L bs AW' p := by
   rw [queryVal.eq_def, laVal.eq_def]
   simp only [hψ, hp, Option.isSome_none, Bool.false_eq_true, ite_false]
 
