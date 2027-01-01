@@ -60,6 +60,12 @@ structure Sig where
   parameter is then the function value, the others the arguments, and it is true where the
   application has no value. -/
   fail : Bool := false
+  /-- Whether it says where the applications of the codes of the function values of a type fail
+  (`FnHints.codeFails`): a function of Booleans that the graph answers, true where the function
+  that applies these codes has none. The reading `QH` reads the expressions that call it
+  (`hasFnEq`), as the disjunction of an instance of a quantifier and of where it fails has no
+  value where the application has none, though it holds. Nothing else depends on it. -/
+  codeFail : Bool := false
   /-- Whether it orders the function values of a type, which lambdas capture: its parameter is
   then a function value, and its result an integer, a rank of the code of the value (`OrdOk`). -/
   ord : Bool := false
