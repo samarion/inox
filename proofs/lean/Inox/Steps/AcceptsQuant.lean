@@ -53,13 +53,16 @@ the checker doesn't take of what the simplifier makes (`SymbolOps.simpForallStep
     are dropped (`truthCheckA_dropSome`, `ihA_function`, `ihC_pi`), under `NoOpaque`, which the
     step evaluation has where the input isn't exact (`stepEv_refines`), and which `certify_sound`
     and `certifyTotal_sound` both give, so their statements are unchanged. Left:
-    - functions whose results are of a sort with an equality of its own. This needs a change of
-      Inox or of the semantics: with `(datatype-equality Q never)`, where `never` is `false`, and
-      total functions, no function of `Int => Q` is congruent, as it gives the same result twice
-      for the same argument, which its equality doesn't take as the same. So
-      `forall f: Int => Q. false` holds, and Inox's `unused` step to `false`, taken as
-      `hasInstance` says the type has values, is unsound (the probe
-      `eq-sort-function-total.smt3` of the project files; Inox answers `unsat`);
+    - functions whose results are of a sort with an equality of its own. Inox requires that
+      equality to be reflexive, symmetric and transitive, a contract on the program that nothing
+      checks (`IsQuotient`), and `certify_sound` and `certifyTotal_sound` take it as
+      `InputRead.QuotientsAssumed`, which gives the laws of the quotients
+      (`Certify.quotLawsOf_assumed`). Under the laws the constant closures of a value of such a
+      sort are congruent, but the step evaluation doesn't have the laws. The probe
+      `eq-sort-function-total.smt3` of the project files breaks the contract, with an equality
+      that is never true: no total function into that sort is congruent there, so Inox's `unused`
+      step isn't sound for it, which the contract allows, and the top theorems say nothing of it.
+      It isn't a bug of Inox;
     - the inputs that are exact (encoded inputs whose functions take functions), whose oracle
       admits only the closures of `admLams`, so that the constant closures may be opaque;
   - functions one of whose parameter types `hasInstance` says has no values (of sorts that aren't
