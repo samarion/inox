@@ -155,7 +155,9 @@ def qPrintableBN (tl : List native_String) (al : BackHints) (D : List Data) (S :
         qPrintableBN tl al D S Γ n b
     | .PropAssume (.Forall ps q) b => (printableQB tl al D S Γ ps q &&
         formulaCheck D S Γ (.Forall ps q) || printableQNB tl al D S printDepth Γ [] ps q &&
-          formulaCheck D S Γ (.Forall (chainParams ps q) (chainBody q))) && qPrintableBN tl al D S Γ n b
+          formulaCheck D S Γ (.Forall (chainParams ps q) (chainBody q))) && qPrintableBN tl al D S Γ n b ||
+        !(paramPairs ps).isEmpty && !trackB D S Γ (back tl al (trM D S Γ (.Forall ps q))) &&
+          printableB tl al D S Γ [] b && decide (infer D S Γ b = some .bool)
     | .PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b =>
         printableQB tl al D S Γ ps q && formulaCheck D S Γ (.Forall ps q) &&
           qPrintableBN tl al D S Γ n b
@@ -177,10 +179,13 @@ theorem qPrintable_of_qPrintableBN {tl : List native_String} {al : BackHints} {D
     · split at h
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         exact .assume (printable_of_printableB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
-      · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-        rcases h.1 with h1 | h1
-        · exact .forall (printableQ_of_printableQB h1.1) h1.2 (qPrintable_of_qPrintableBN n h.2)
-        · exact .forallN (printableQN_of_printableQNB _ h1.1) h1.2 (qPrintable_of_qPrintableBN n h.2)
+      · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+        rcases h with h | h
+        · rcases h.1 with h1 | h1
+          · exact .forall (printableQ_of_printableQB h1.1) h1.2 (qPrintable_of_qPrintableBN n h.2)
+          · exact .forallN (printableQN_of_printableQNB _ h1.1) h1.2 (qPrintable_of_qPrintableBN n h.2)
+        · obtain ⟨⟨⟨hne, htr⟩, hp⟩, hi⟩ := h
+          exact .forallP (by simpa using hne) htr (printable_of_printableB hp) hi
       · simp only [Bool.and_eq_true] at h
         exact .forallT (printableQ_of_printableQB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
