@@ -952,7 +952,13 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
           (keptPairs R L (linkProgram R r L0) L.sortPairs)
           (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
             lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' ||
-            instHeld R r L e e'
+            instHeld R r L e e' ||
+            (match e with
+              | .PropNot e0 => (R.failsOf e0).any fun p =>
+                holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
+                  (keptPairs R L (linkProgram R r L0) L.sortPairs)
+                  (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+              | _ => false)
         else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
         callLow R r L c.Γ true e e' || condsLow (L.sig R) c.Γ e e') n e e' = true →
       ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
