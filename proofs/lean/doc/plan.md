@@ -206,7 +206,7 @@ equal arguments.
 ## Changes
 
 - **January 1, 2027, 11:39.** The full build of the nineteenth batch passes, and `proof-gaps` moves to it. New: instances of nested quantifiers (76 of 88 inputs; those left are at
-  functions and reals), all 88 generated inputs with quantifiers under total functions, quantified interpretations next to bags (`BagInterpsOk` in place of `BagInterpsPure` in
+  functions and reals), all 88 generated inputs with quantifiers under partial functions (83 before; under total functions still 87 of 88, as Inox gives no proof of one), quantified interpretations next to bags (`BagInterpsOk` in place of `BagInterpsPure` in
   `certify_sound`), arguments at which two function values differ under quantifiers, conditionals on propositions, maps with keys of any type next to quotients, more bags of functions, and
   the first theorems that the link accepts typed inputs. One regression certificate is lost: constants that only the templates' script declares are now declared for the
   definitions too, and the variable of a let was taken for one. For the converse, the model of the template generator now reaches every call of a body, with the blocker of its step.
