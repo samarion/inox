@@ -3745,8 +3745,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let (fresh, strict0) := strictDefs fresh0
       (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched ++
         guardElses fresh0 facts)
-    -- and those that the facts say are true where their guards are not
-    let (fresh, strictOr) := orDefs fresh (trueElses fresh facts)
+    -- and those that the facts say are true where their guards are not, of the symbols that the
+    -- instances at counterexamples make: those of the bodies of the quantifiers of the
+    -- counterexamples, whose instances are stated with them in place
+    let cxMade : Std.HashSet Nat := (made.zipIdx.filter fun (_, i) =>
+      checked.counterexamples.contains i).foldl (fun s (m, _) => m.fold (·.insert ·) s) {}
+    let (fresh, strictOr) := orDefs fresh ((trueElses fresh facts).filter fun c =>
+      (constNumber c).any cxMade.contains)
     let strict := strict0 ++ strictOr
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable dispatched).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
@@ -3854,11 +3859,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | none =>
         let uf := replaceAll failDefs ((closedK.lookup c).getD u)
         let up := replaceAll failPaths ((closedK.lookup c).getD u)
-        -- first the instance with the definitions of the steps in place, those under its guard too,
-        -- where the guard holds: as the definition of its literal has it, once these are in place
-        -- in both (`Rules.Coverage.sameAtB`)
         let ud := replaceAll [(g, .Boolean true)] (stepsSubst fresh g 8 u)
-        let us := [ud] ++ (if failDefs.isEmpty then [] else [up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
+        -- where the body may fail, first the instance with the definitions of the steps in place,
+        -- those under its guard too, where the guard holds: as the definition of its literal has it,
+        -- once these are in place in both (`Rules.Coverage.sameAtB`)
+        let us := (if failDefs.isEmpty then [] else [ud, up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
         (us ++ if splitRests.isEmpty then [] else us.map foldSetTypingsR).findSome? fun uf =>
           (tryAt uf).map fun (k, q) => (k, q, Instantiate.unguard uf, false))
     -- the body of a quantifier that has others, whose counterexamples depend on the one of this
