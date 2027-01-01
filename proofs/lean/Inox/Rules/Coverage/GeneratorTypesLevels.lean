@@ -1616,7 +1616,7 @@ theorem typeClauses_ranked {t : TOps} (hT : TGood2 t X) (hX : X.Plain) {g : TGen
   have h2 := (okAt_guarded' (k := 0) hT.good hs1 ("typing", "holds") (free_unclosed_grows g1 hs)
     (guard_of_rok hp.1 hp.2.1) (fun _ => hp.2.2)).1
   rw [guarded_run] at h2
-  exact h2.ranked
+  exact h2.ranked.plain fun d => (hX d).2
 
 /-- **The steps of the template of a typing are ranked** (`constraintClauses`), of a result that is
 no symbol that the instance makes. -/
@@ -1638,6 +1638,6 @@ theorem constraintClauses_ranked {t : TOps} (hT : TGood2 t X) (hX : X.Plain) {g 
       · exact hrk.grows g1
       · exact hp.2.2)).1
   rw [guarded_run] at h2
-  exact h2.ranked
+  exact h2.ranked.plain fun d => (hX d).2
 
 end Inox.Rules.Coverage.Gen

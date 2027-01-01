@@ -855,7 +855,7 @@ theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ran
   obtain ⟨ρ, B, hρ⟩ := hr
   have hac := views_ranked V ρ (sts := sts) fun st hst => by
     rcases hs st hst with ⟨p, hp, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
-    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp d hd hne ho⟩
+    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp rfl d hd hne ho⟩
       rw [ht, List.mem_singleton] at ht'
       rw [ht', htr] at hma
       exact hma
