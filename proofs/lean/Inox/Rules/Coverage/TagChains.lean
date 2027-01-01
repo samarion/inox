@@ -21,7 +21,7 @@ entailment, what unit propagation over its clauses gives (`Coverage.unitFact`). 
 these facts is the same as that of the rules that introduce no symbol: a chain over the clauses of
 the check (`UClash`, `Chained`).
 
-* `allInstCheck_of_uclash`, `allInstCheck_of_chained`: the instances of the quantifiers of the query
+* `instCheckAt_of_uclash`, `instCheckAt_of_chained`: the instances of the quantifiers of the query
   and of the bodies at the terms of the fact (`allInstClausesOf`).
 * `forallBodyCheck_of_uclash`, `forallBodyCheck_of_chained`: the instances of the quantifiers that
   the base clauses and the steps state.
@@ -33,12 +33,12 @@ namespace Inox.Rules.Coverage
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Joined Inox.Certify
 
-/-- The clauses that `allInstCheck` reads for the fact `t`. -/
-def allInstClausesOf (r : TermSteps) (te : TagEnv) (t : Term) : List SmtTerm :=
+/-- The clauses that `instCheckAt ext` reads for the fact `t`. -/
+def allInstClausesOf (ext : Bool) (r : TermSteps) (te : TagEnv) (t : Term) : List SmtTerm :=
   let ks0 := instTerms r (__eo_to_smt t)
-  let ks := ks0 ++ otherTerms r ks0 ++ (evalWits r te).filter fun u => !ks0.contains u
+  let ks := ks0 ++ otherTerms r ks0 ++ if ext then (evalWits r te).filter fun u => !ks0.contains u else []
   let I := altInstClauses r te ks ++ failInstClauses r te ks ++ bodyInstClauses r te ks
-  let C := allInstClauses r ks ++ te.typs (ks ++ instGrounds ks I) ++ I ++ noFailClauses r te ++
+  let C := allInstClauses r ks ++ te.typs (ks ++ if ext then instGrounds ks I else []) ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·) ++ ks)
   ctxI r ++ withSel (C ++ (congClauses ks C ++ exhaustClauses (dataOf r) C))
 
@@ -47,25 +47,23 @@ def hasQuants (r : TermSteps) : Bool :=
   !(Inox.Rules.pathsI r).alls.isEmpty || ((queryEv r).any fun q => !(condAlls q).isEmpty) ||
     !(quantEqs r).isEmpty
 
-/-- **`allInstCheck` accepts a fact `(=> b φ)` that its clauses chain.** -/
-theorem allInstCheck_of_uclash {r : TermSteps} {te : TagEnv} {t : Term} {b φ : SmtTerm}
+/-- **`instCheckAt` accepts a fact `(=> b φ)` that its clauses chain.** -/
+theorem instCheckAt_of_uclash {ext : Bool} {r : TermSteps} {te : TagEnv} {t : Term} {b φ : SmtTerm}
     (ht : __eo_to_smt t = .imp b φ) (hq : hasQuants r = true)
     (hb : __smtx_typeof b = .Bool) (hφ : __smtx_typeof φ = .Bool)
-    (h : UClash (allInstClausesOf r te t) [(b, true), (φ, false)]) :
-    allInstCheck r te t = true := by
-  have hu := unitFact_of_uclash (C := allInstClausesOf r te t) hb hφ h
+    (h : UClash (allInstClausesOf ext r te t) [(b, true), (φ, false)]) :
+    instCheckAt ext r te t = true := by
+  have hu := unitFact_of_uclash (C := allInstClausesOf ext r te t) hb hφ h
   rw [← ht] at hu
-  unfold allInstCheck
-  simp only [hasQuants] at hq
-  simp only [hq, Bool.true_and]
-  exact Bool.or_eq_true_iff.mpr (.inr hu)
+  unfold instCheckAt
+  exact Bool.and_eq_true_iff.mpr ⟨hq, Bool.or_eq_true_iff.mpr (.inr hu)⟩
 
-/-- `allInstCheck_of_uclash` of the chains of terms of `Chains.lean`. -/
-theorem allInstCheck_of_chained {r : TermSteps} {te : TagEnv} {A φ : Term} (hq : hasQuants r = true)
+/-- `instCheckAt_of_uclash` of the chains of terms of `Chains.lean`. -/
+theorem instCheckAt_of_chained {ext : Bool} {r : TermSteps} {te : TagEnv} {A φ : Term} (hq : hasQuants r = true)
     (hA : __smtx_typeof (__eo_to_smt A) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool)
-    (h : Chained (allInstClausesOf r te (mkImp A φ)) A φ) :
-    allInstCheck r te (mkImp A φ) = true :=
-  allInstCheck_of_uclash (eo_to_smt_mkImp A φ) hq hA hφ h
+    (h : Chained (allInstClausesOf ext r te (mkImp A φ)) A φ) :
+    instCheckAt ext r te (mkImp A φ) = true :=
+  instCheckAt_of_uclash (eo_to_smt_mkImp A φ) hq hA hφ h
 
 /-- **`forallBodyCheck` accepts a fact `(=> b φ)` that its clauses chain.** -/
 theorem forallBodyCheck_of_uclash {r : TermSteps} {te : TagEnv} {t : Term} {b φ : SmtTerm}

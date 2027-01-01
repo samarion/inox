@@ -37,7 +37,7 @@ def asmsChecked (R : InputRead) : Bool :=
 theorem sigInterp_like {R : InputRead} {S : USig} (hS : SigsOk R.program S) {f : Id} (h : sigInterp R f = true) : SigLike R S f := by
   simp only [sigInterp, Bool.and_eq_true, List.isEmpty_iff, List.any_eq_true] at h
   obtain ⟨n2, ⟨g, us, qs, pts, r, body⟩, hm, h⟩ := h
-  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+  simp only [beq_iff_eq] at h
   obtain ⟨⟨⟨rfl, rfl⟩, ha⟩, hr⟩ := h
   have a2 := ebeqs_sound ha
   have r2 := ebeq_sound hr
