@@ -129,26 +129,24 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
     have hL := bad_leaf hG
     refine ⟨fun p fs e pol s hs _ he => ?_, fun p fs ms b pol s hs _ _ hb => ?_, fun p fs ps pol s hs _ hps => ?_,
       fun r p fs xs pol s hs hp hxs hr => ?_, fun p fs ps pol s hs _ hps => ?_, fun r p fs xs pol s hs hp hxs hr => ?_⟩
-    · rw [rec]; exact okAt_bind (okAt_outside hs e) fun s1 _ hs1 g1 _ => okAt_pure hs1 (he.grows g1)
-    · rw [recLets]; exact okAt_bind (okAt_outside hs b) fun s1 _ hs1 g1 _ => okAt_pure hs1 (hb.grows g1)
-    · rw [recAnd]
-      exact okAt_bind (okAt_outside hs _) fun s1 _ hs1 g1 _ =>
-        okAt_pure hs1 (free_andOf (hL s1) fun x hx => (hps x hx).grows g1)
+    · rw [rec]; exact okAt_floor hG hs he _
+    · rw [recLets]; exact okAt_floor hG hs hb _
+    · rw [recAnd]; exact okAt_floor hG hs (free_andOf (hL s) hps) _
     · rw [andChain]
       have hrs := hr
       obtain ⟨d, T, rfl, hnb, -⟩ := hr
-      exact okAt_bind (okAt_guarded hG hs _ hp (.inr (.inl ⟨d, T, _, rfl, hnb, hrs.notClosed rfl,
-        Known.unclosed (free_andOf (hL s) hxs)⟩)) (fun _ => .eqC (.of_known (free_andOf (hL s) hxs))) (hrs.heads rfl)) fun s1 _ hs1 g1 hl1 =>
-        okAt_pure hs1 ⟨free_andOf (hL s1) fun x hx => (hxs x hx).grows g1, fun d' T' e hm => hl1 d' T' _ (by rw [e]) hm⟩
-    · rw [recOr]
-      exact okAt_bind (okAt_outside hs _) fun s1 _ hs1 g1 _ =>
-        okAt_pure hs1 (free_orOf (hL s1) fun x hx => (hps x hx).grows g1)
+      refine okAt_bind (okAt_floor hG hs (free_andOf (hL s) hxs) _) fun s0 v hs0 g0 hv => ?_
+      exact okAt_bind (okAt_guarded hG hs0 _ (free_unclosed_grows g0 hp) (.inr (.inl ⟨d, T, _, rfl, hnb, (hrs.grows g0).notClosed rfl,
+        Known.unclosed hv⟩)) (fun _ => .eqC (.of_known hv)) ((hrs.grows g0).heads rfl)) fun s1 _ hs1 g1 hl1 =>
+        okAt_pure hs1 ⟨hv.grows g1, fun d' T' e hm => hl1 d' T' _ (by rw [e]) hm⟩
+    · rw [recOr]; exact okAt_floor hG hs (free_orOf (hL s) hps) _
     · rw [orChain]
       have hrs := hr
       obtain ⟨d, T, rfl, hnb, -⟩ := hr
-      exact okAt_bind (okAt_guarded hG hs _ hp (.inr (.inl ⟨d, T, _, rfl, hnb, hrs.notClosed rfl,
-        Known.unclosed (free_orOf (hL s) hxs)⟩)) (fun _ => .eqC (.of_known (free_orOf (hL s) hxs))) (hrs.heads rfl)) fun s1 _ hs1 g1 hl1 =>
-        okAt_pure hs1 ⟨free_orOf (hL s1) fun x hx => (hxs x hx).grows g1, fun d' T' e hm => hl1 d' T' _ (by rw [e]) hm⟩
+      refine okAt_bind (okAt_floor hG hs (free_orOf (hL s) hxs) _) fun s0 v hs0 g0 hv => ?_
+      exact okAt_bind (okAt_guarded hG hs0 _ (free_unclosed_grows g0 hp) (.inr (.inl ⟨d, T, _, rfl, hnb, (hrs.grows g0).notClosed rfl,
+        Known.unclosed hv⟩)) (fun _ => .eqC (.of_known hv)) ((hrs.grows g0).heads rfl)) fun s1 _ hs1 g1 hl1 =>
+        okAt_pure hs1 ⟨hv.grows g1, fun d' T' e hm => hl1 d' T' _ (by rw [e]) hm⟩
   | n + 1, X, hG => by
     unfold LevelsAt
     have hIH : ∀ X', Good2 o X' → LevelsAt o X' n := fun X' hG' => ok_levels_all n X' hG'
