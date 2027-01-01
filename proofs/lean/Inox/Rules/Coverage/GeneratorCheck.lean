@@ -49,16 +49,35 @@ theorem allSub_sound {p : SmtTerm → Bool} {t : SmtTerm} (h : allSub p t = true
     simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
     exact h.2 _ ha
 
-/-- No subterm of `t` is a call. -/
-def freeB (o : Ops) (t : SmtTerm) : Bool := allSub (fun s => !o.call s) t
+theorem bodiesOf_lt {t b : SmtTerm} (h : b ∈ bodiesOf t) : sizeOf b < sizeOf t := by
+  unfold bodiesOf at h
+  split at h <;> simp at h
+  subst h; simp
 
-theorem free_of_allSub {o : Ops} : ∀ t, (∀ x, SubIn t x → (!o.call x) = true) → Free (fun t => o.call t = true) t
-  | t, h => ⟨fun hc => by simpa [hc] using h t .refl, fun a ha => free_of_allSub a fun x hx => h x (.arg ha hx)⟩
+/-- `p` holds of each subterm of `t`, in the bodies of its quantifiers too: the Bool form of `Free`. -/
+def allFree (p : SmtTerm → Bool) (t : SmtTerm) : Bool :=
+  p t && (argsOf t).attach.all (fun a => allFree p a.1) && (bodiesOf t).attach.all (fun b => allFree p b.1)
+termination_by sizeOf t
+decreasing_by
+  · exact argsOf_lt a.2
+  · exact bodiesOf_lt b.2
+
+theorem free_of_allFree {p : SmtTerm → Bool} : ∀ t, allFree p t = true → Free (fun t => p t = false) t
+  | t, h => by
+    unfold allFree at h
+    simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
+    obtain ⟨⟨h1, h2⟩, h3⟩ := h
+    exact ⟨by simp [h1], fun a ha => free_of_allFree a (h2 a ha), fun b hb => free_of_allFree b (h3 b hb)⟩
 termination_by t => sizeOf t
-decreasing_by exact argsOf_lt ha
+decreasing_by
+  · exact argsOf_lt ha
+  · exact bodiesOf_lt hb
+
+/-- No subterm of `t` is a call. -/
+def freeB (o : Ops) (t : SmtTerm) : Bool := allFree (fun s => !o.call s) t
 
 theorem free_of_freeB {o : Ops} {t : SmtTerm} (h : freeB o t = true) : Free (fun t => o.call t = true) t :=
-  free_of_allSub t (allSub_sound h)
+  free_weakenP (fun u hu => by simp [hu]) (free_of_allFree t h)
 
 /-- The conditions of `Tame` at the root of `e`. -/
 def tameRootB (o : Ops) (e : SmtTerm) : Bool :=
@@ -75,7 +94,8 @@ def tameRootB (o : Ops) (e : SmtTerm) : Bool :=
     | .and _ _ => decide (2 ≤ (andParts e).length) && (andParts e).all fun q => decide (andC [q] = q)
     | .or _ _ => decide (2 ≤ (orParts e).length) && (orParts e).all fun q => decide (orC [q] = q)
     | .imp _ y => decide (orC [y] = y)
-    | _ => true)
+    | _ => true) &&
+  (bodiesOf e).all fun b => allFree (fun s => !o.call s && (letVarOf s).isNone) b
 
 /-- `e` is tame: its root and its operands are. -/
 def tameB (o : Ops) (e : SmtTerm) : Bool := allSub (tameRootB o) e
@@ -86,9 +106,9 @@ theorem tame_of_allSub {o : Ops} : ∀ e, (∀ x, SubIn e x → tameRootB o x = 
       unfold tameRootB at hr
       simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none, Bool.or_eq_true,
         List.all_eq_true] at hr
-      obtain ⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hv⟩, hf⟩, hst⟩, hshape⟩ := hr
+      obtain ⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hv⟩, hf⟩, hst⟩, hshape⟩, hbod⟩ := hr
       refine ⟨hs, fun c b hab => ?_, hl, hv, fun f a he => ?_, fun hs' a ha' hen => ?_, fun x y he => ?_,
-        fun x y he => ?_, fun x y he => ?_, fun a ha' => tame_of_allSub a fun x hx => h x (.arg ha' hx)⟩
+        fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' => tame_of_allSub a fun x hx => h x (.arg ha' hx)⟩
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
         exact ⟨free_of_freeB ha.1, ha.2⟩
@@ -108,6 +128,7 @@ theorem tame_of_allSub {o : Ops} : ∀ e, (∀ x, SubIn e x → tameRootB o x = 
         exact hshape
       · subst he
         simpa using hshape
+      · exact free_weakenP (fun u hu => by cases hc : o.call u <;> simp_all) (free_of_allFree b (hbod b hb))
 termination_by e => sizeOf e
 decreasing_by exact argsOf_lt ha'
 
