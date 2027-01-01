@@ -337,11 +337,6 @@ theorem interpsQuantOk_pure {R : InputRead} (h : InterpsPure R.program) (C : Cov
 
 /-! ## The theorem -/
 
-/-- The entries of the lambdas of the interpretations of `R` whose bodies are not pure, such as those with
-quantifiers (`interpLamsWith`). The certificate doesn't list them, since it doesn't read the interpretations. -/
-noncomputable def interpEntries (R : InputRead) : List LambdaEntry :=
-  (interpLamsWith R.program (genSig R.program)).map lamEntry
-
 /-- The closures of the lambdas of the interpretations of `R` whose bodies are not pure have encodings, whose
 closures are admitted in the encoded program `Pe` (`QLDS`). -/
 def InterpLamsEnc (O : Oracle) (C : Coverage) (R : InputRead) (Pe : Program) (Le : List LambdaEntry) : Prop :=

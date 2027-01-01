@@ -189,6 +189,11 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.
   simp only [subst_nils, hq, hts] at hlam
   exact hlam
 
+/-- The entries of the lambdas of the interpretations of `R` whose bodies are not pure, such as those with
+quantifiers (`interpLamsWith`). The certificate doesn't list them, since it doesn't read the interpretations. -/
+noncomputable def interpEntries (R : InputRead) : List LambdaEntry :=
+  (interpLamsWith R.program (genSig R.program)).map lamEntry
+
 /-- The encoding of the closure of an interpretation of the parameters `qs` and the body `c`, at the type `T` of its
 function, is admissible in the encoded input with the lambdas `Ls`, and of `QD`. -/
 def EncClosureAdm (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Ls : List LambdaEntry) (T : Ty) (qs : List Id)
