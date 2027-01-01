@@ -88,13 +88,13 @@ theorem qArms_of_typed [ByResults] {R : InputRead} {r : TermSteps} {L : Link} {q
 
 /-- The types of the input whose variables the link lowers at the kinds of the types whatever its
 tables say: those of the integers, the Booleans, the reals, the strings, the characters, the unit
-value, the floating-point numbers, the rounding modes and the unsigned bit-vectors, without
-refinements. A variable of signed bit-vectors is lowered to the signed view of the bits of a
-variable of the query (`ctxOf`), of the kind `.bv true w`, which `lower` gives the kind `.sbv w` of
-the type (`bitsOf`), where `CtxAt` asks for the latter; a refined Boolean is lowered at `.prim`. -/
+value, the floating-point numbers, the rounding modes and the bit-vectors, without refinements. A
+variable of signed bit-vectors may be lowered to the signed view of the bits of a variable of the
+query (`ctxOf`), of the kind `.bv true w`, which the lowering reads as the bits, of the kind `.sbv w`
+of the type (`bitsOf`); a refined Boolean is lowered at `.prim`. -/
 def plainVarTy : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
-  | .FPType _ _ | .RoundingModeType | .BVType false _ => true
+  | .FPType _ _ | .RoundingModeType | .BVType _ _ => true
   | _ => false
 
 /-- The types of the variables of the input that the link matches with variables of the query, of
@@ -110,11 +110,9 @@ theorem kA_plain {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id
     (h : kA τ dom nm cg T = some k) : S.kindAt T = some k := by
   cases T
   case BVType s w =>
-    cases s
-    · simp only [kA] at h; split at h
-      · cases h; simp [LSig.kindAt, instTy, Inox.Lowered.kindOfTy]
-      · cases h
-    · simp [plainVarTy] at hT
+    simp only [kA] at h; split at h
+    · cases h; simp [LSig.kindAt, instTy, Inox.Lowered.kindOfTy]
+    · cases h
   case FPType e s =>
     simp only [kA] at h; split at h
     · cases h; simp [LSig.kindAt, instTy, Inox.Lowered.kindOfTy]
@@ -156,18 +154,15 @@ theorem ctxAt_plainVars {L : Link} {R : InputRead} : CtxAt (L.sig R) (L.plainVar
             cases T <;> simp_all [plainVarTy, LSig.kindAt, instTy, Inox.Lowered.kindOfTy]
             next s w => cases s <;> simp_all
           all_goals (unfold Link.ctxF; split <;> simp_all)
-        exact ⟨.Variable y, k, by simp [hc], hK⟩
+        exact ⟨(.Variable y, k), .Variable y, k, by simp [hc], bitsOf_kindAt hK, hK⟩
       | none =>
         simp only [hw]
         have hd : L.ctxD R y T = ctxOf y T := by cases T <;> simp_all [plainVarTy, Link.ctxD]
-        have hsg : isSignedTy T = false := by
-          cases T <;> simp_all [plainVarTy, isSignedTy]
-          next s w => cases s <;> simp_all
-        have ho : ctxOf y T = (.Variable y, varKindOfTy T) := by simp [ctxOf, hsg]
-        refine ⟨.Variable y, varKindOfTy T, by rw [hd, ho], ?_⟩
-        cases T <;> simp_all [plainVarTy, varKindOfTy, LSig.kindAt, instTy, Inox.Lowered.kindOfTy,
-          Inox.Joined.kindOfTy]
-        next s w => cases s <;> simp_all [isSignedTy]
+        rw [hd]
+        refine ⟨ctxOf y T, ?_⟩
+        cases T <;> simp_all [plainVarTy, ctxOf, isSignedTy, varKindOfTy, bitsOf, LSig.kindAt, instTy,
+          Inox.Lowered.kindOfTy, Inox.Joined.kindOfTy]
+        next s w => cases s <;> simp
     · cases hx
   · cases hx
 
