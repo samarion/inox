@@ -154,7 +154,7 @@ theorem AsmOf.back (hA : InstAgree GT GT') {σ Γ Δ : List (Id × Ty)} {e p : E
   | lam h ih =>
     intro T hT
     simp only [tcE] at hT
-    obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp hT
+    obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp (ite_none_some hT)
     exact .lam (ih hU)
 
 theorem AsmOf.erased (hA : InstAgree GT GT') {σ Γ Δ : List (Id × Ty)} {e p : Expr} (h : AsmOf P GT σ Γ e Δ p) :
