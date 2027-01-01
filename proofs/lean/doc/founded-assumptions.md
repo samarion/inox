@@ -68,10 +68,12 @@ The check also asks what the proof needs of the rest of the program:
 - What is assumed type checks. `bodiesB` checks the bodies of the functions once, with their type parameters for themselves.
 
 `asmsChecked R` (`Inox/Joined/AsmInput.lean`) puts these together for an input with interpretations. The
-interpretations assume nothing. The bodies type check with the types that the input declares of its uninterpreted functions. The
+interpretations type check and are ranked like the functions, and may assume something too. The bodies type check with the types that the input declares of its uninterpreted functions. Those that an
+assumed proposition calls, directly or in the functions that it calls, have an interpretation that type checks at these types
+(`instB`), and no type parameters. The
 semantics lists the lambdas of a program with types that its interpretations have, which may differ for a function without any, or
-with type parameters. So each uninterpreted function called in a body with a lambda that assumes something has an interpretation,
-and no type parameters.
+with type parameters. So each uninterpreted function called in a body with a lambda that assumes something has an interpretation
+and no type parameters, and so does each that an interpretation that assumes something calls.
 
 ## Partial functions
 
@@ -163,6 +165,6 @@ These keep the premise `FoundedAsms`:
 1. Recursion through an assumption, where it decreases: a function that assumes its own postcondition at a recursive call.
 2. Quantifiers over a type parameter. At an instance whose values hold functions, such an assumption may depend on itself.
 3. Quantifiers over a datatype with an invariant that assumes something, or that may give a proposition.
-4. Uninterpreted functions that assumed propositions call, directly or in the functions that they call, or with type parameters or without
-   an interpretation in bodies with lambdas that assume something, and interpretations that assume something about function values.
+4. Uninterpreted functions with type parameters or without an interpretation, where assumed propositions call them, directly or in the
+   functions that they call, and in interpretations and bodies with lambdas that assume something.
 5. Assumptions that type check only at some instances of the type parameters of their function.
