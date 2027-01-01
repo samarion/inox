@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 13:29 (Zurich).
+Last update: January 1, 2027, 15:11 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `nineteenth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twentieth is being collected |
+| Next | What `main` still lacks, see below | `twentieth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-first is being collected on `twenty-first-batch` |
 
 ## Status
 
@@ -87,6 +87,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `7b10fc585` (seventeenth batch) | Passes, 10,015 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: 13 of them, in `extensional-lambdas-on-functions-and-abstract-values` and `sort-preserves-content-2`, passed the limit in the measurement and are accepted in a run without it. The machine was slower: the sixteenth checker needs 66 and 77 seconds for them now, and this one 63 and 69 | 42 of 42, and all of the seven inputs outside this set, with `b1`, `b3`, `b4` and `b5` |
 | `da1d65661` (eighteenth batch) | Passes, 10,052 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: `sort-preserves-content-2` passed the limit in the measurement and is accepted in 59 seconds on its own. The twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds, down from 63 | 42 of 42, and the three outside this set, and four more inputs with bags |
 | `4e4ee5557` (nineteenth batch) | Passes, 10,121 jobs, no `sorry`, without `Closed`, which compiles with its new statement against a Logos whose soundness is an axiom | 495 of 509: `Instantiation-0` is new, and `lambda-under-a-let-of-a-function` is lost (see the changes); `sort-preserves-content-2` is accepted in 60 seconds on its own | 42 of 42, and the same seven outside this set |
+| `1242ac205` (twentieth batch) | Passes, 10,186 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 496 of 509 within a minute each: `lambda-under-a-let-of-a-function`, `sort-preserves-content-2` and `Formulas-1` are in, and `Instantiation-0` takes 75 seconds now. CI's check on terms gives the same 505 | 42 of 42, and all 7 others. Generated quantifiers: 88 of 88 under partial functions, 87 of 88 under total ones, as Inox gives no proof of one. Nested quantifiers: all 88 of the first inputs (76 before) |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -178,7 +179,7 @@ The set is of an Inox with #814: 509 certificates, of which the twelfth batch pr
 |---|---|---|
 | `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
 | `BinarySearchTreeQuant2` (2) | One needs an invariant with quantifiers; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
-| `lambda-under-a-let-of-a-function` | Lost in the nineteenth batch: the variable of a let that a lambda captures is read as a free constant | Repaired for the twentieth batch |
+| `Instantiation-0` | Accepted, but the check takes 75 seconds, as the steps that the proof uses are tried before all steps where there are lambdas, which is faster for most | The search is being made faster |
 | `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | It needs two changes of the semantics, which are to be decided |
 | `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | `MergeSort2` needs uninterpreted constants of generic types in the encoding of bags; `split` needs results that are tuples bound by a `let`, and functions at abstract sorts. In progress |
 | `Formulas-1` | Accepted, but the check takes over six minutes | The search is being made faster |
@@ -205,6 +206,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 15:11.** The full build of the twentieth batch passes, and `proof-gaps` moves to it. Besides what the entries below list: functions whose bodies the query can't say are linked by the graph of
+  their calls, calls without a value under partial functions, and quantifiers that fail anywhere in a constraint (`WitDiffs`, `NamedExists`); types of variables read from the input
+  have the ones that the checks want (`readInput_readsVars`); and printed propositions and quantifiers read back (`ReadBackProps`, `ReadBackPreds`). In the twenty-first batch so far:
+  counterexamples of types with reals or functions inside (the thread's checker accepts all 144 inputs), and more ways to reach the calls of templates.
 - **January 1, 2027, 12:49.** Also in the twentieth batch: the checker drops quantified variables of function types that have values, such as `Int => String`, as Inox does (`truthCheckA`); `genericB`
   has no fixed depth any more; `addDefinitions` never gives a symbol two steps, so that its steps have levels wherever `stepsLeveledB` holds (all 293 files of the Scala check, for the twenty-first
   batch); and the terms of the query read back (`readBack`), up to quantifiers and assumption marks. Lambdas that read captured bags joined at 13:29, with the
