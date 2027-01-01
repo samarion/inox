@@ -445,11 +445,11 @@ theorem ok_trecCons (g : TGen) (inDomain ground : Bool) {p x : SmtTerm} (e : Smt
     have hrest : ∀ c ∈ cons, _ := fun c' h => hcs c' (by simp [h])
     split
     · refine ok_bind (ok_fresh_bC hT) fun b hb => ?_
+      refine ok_bind (ok_define _ _ hp hb.1 htest) fun _ _ => ?_
       refine ok_bind (ok_trecFields hT ih g inDomain ground _ st hb.1 hb.2 hx ?_ c.fields hc.2) fun ks hks => ?_
       · intro q hq
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hq
         exact free_apply hT.leafC (hc.2 f hf).1 hx
-      refine ok_bind (ok_define _ _ hp hb.1 htest) fun _ _ => ?_
       refine ok_bind (ok_guarded _ _ _ fun _ => by freeT hT) fun _ _ => ?_
       exact ok_bind (ok_trecCons g inDomain ground e st one hp hx he cons cs hrest) fun _ _ => ok_pure trivial
     · dsimp only
