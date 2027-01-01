@@ -1218,9 +1218,32 @@ theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
     rw [hvars, List.take_append_of_le_length hn]
 
 
-/-- `nameLetsBy` of lets whose types the semantics needn't tell, as `L` tells of no expression: the expressions of lets of
-function values are typed as closures (`typedPart`), where functions are partial. -/
-def nameLetsWF (R : InputRead) (ds : List NamedLet) : Bool := nameLetsBy (fun _ _ _ => false) R ds
+/-- The variables of `R`, at types of the same closed form as their own: the values of a solution are of these. -/
+def varLeaf (R : InputRead) (e : Expr) (T : Ty) : Bool :=
+  match e with
+  | .Variable x => (R.vars.lookup x).any fun T0 => sameClosed [] (R.tyOf x T0) T
+  | _ => false
+
+/-- The values of the variables of `varLeaf` are of its types. -/
+theorem varLeaf_sound (hTA : O.Answered) {R : InputRead} {vs : List Value} (h : InputSolution O R vs)
+    {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {m : Int} (E : List Binding) (e : Expr)
+    (T : Ty) (v : Value) (hd : varLeaf R e T = true) (hv : feval noGraph O R.program m (.Env [] bs) e = .Ok v) :
+    O.has_type R.program (.Env [] E) v T = true := by
+  cases e with
+  | Variable x =>
+    simp only [varLeaf, Option.any_eq_true] at hd
+    obtain ⟨T0, hT0, hc⟩ := hd
+    obtain ⟨w, hw, ht, -⟩ := solution_vars h hbs x T0 hT0
+    have hx : lookup_var bs x = .Ok v := by simpa [fevalA, env_vars] using hv
+    rw [hx] at hw
+    cases hw
+    rw [← has_type_sameClosed hTA hc bs E]
+    exact ht
+  | _ => simp [varLeaf] at hd
+
+/-- `nameLetsBy` of lets whose types the semantics needn't tell but where they are of variables of the input (`varLeaf`): the
+expressions of lets of function values are typed as closures (`typedPart`), where functions are partial. -/
+def nameLetsWF (R : InputRead) (ds : List NamedLet) : Bool := nameLetsBy varLeaf R ds
 
 theorem nameLetsWF_interps (is : List Interpretation) (ds : List NamedLet) (R : InputRead) :
     nameLetsWF { R with interps := is } ds = nameLetsWF R ds :=
@@ -1255,7 +1278,8 @@ theorem no_solution_nameLetsWF (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Re
     simp only [nameLetsWF, nameLetsBy, Bool.and_eq_true] at hd hd'
     obtain ⟨-, bs, hbs, -⟩ := id hs
     obtain ⟨v, cs, hv, hbs', hlet⟩ := inputSolution_nameLetBy hO hEC hRsp (R := { R with interps := is }) (hTW _) hs
-      hd'.1 hbs (fun hf hE v m hv ht E => fnTypedBy_ok hO hRsp (hTW _) hf hE (fun _ _ _ _ _ h => by cases h) hv ht E)
+      hd'.1 hbs (fun hf hE v m hv ht E => fnTypedBy_ok hO hRsp (hTW _) hf hE
+        (fun _ E e T v h hv => varLeaf_sound (hTW R.program).toAnswered hs hbs E e T v h hv) hv ht E)
       (sideVal_ok hO hRsp (hTW _) hs hbs)
     have hvars : (R.nameLet d).vars = R.vars ++ [(d.x, d.T)] := rfl
     refine no_solution_nameLetsWF hO hEC hRsp hTW ds (R := R.nameLet d) (ls := ls ++ allLets [d]) hd.2

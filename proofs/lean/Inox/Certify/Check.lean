@@ -522,16 +522,6 @@ def oneEach (r : TermSteps) : TermSteps :=
       let g := (sigOf e).name
       if names.contains g then (es, names) else (e :: es, names.insert g)) (([] : List Equation), ({} : Std.HashSet Id))).1.reverse }
 
-/-- The link `L` whose lambdas read each variable `x` that they capture from the constant `q` of the query that `ren` pairs
-with it, if it does: the constant of a let of the value of `x` (`laLetCheck`), which the solver reads where the lambda
-of the input reads `x`. -/
-def Link.renCaps (L : Link) (ren : List (Id × Id)) : Link :=
-  if ren.isEmpty then L else
-  { L with la := L.la.map fun (y, xs) => (y, xs.map fun (x, w) =>
-      match ren.find? (·.2 == x) with
-      | some (q, _) => (x, q)
-      | none => (x, w)) }
-
 /-- The lambda `e` of the solver with the variables of `ren` in the places of the constants of the query that `ren` pairs them
 with: the constraint of a lambda that the solver makes says nothing of it (`inputSolution_addMade`), so that its lambda may read
 a variable of the input where the solver reads a constant of the same value. -/
@@ -562,7 +552,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let late := lateMade certificate checked r R own0 us late
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     (Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
-      (own0 ++ own ++ us.map fun (w, _) => (w, w))) |> (Link.renCaps · ren)
+      (own0 ++ own ++ us.map fun (w, _) => (w, w)))
   let L0 := match first with
     | some L => if us.isEmpty && lams.isEmpty then L.get else choose r []
     | none => choose r []
