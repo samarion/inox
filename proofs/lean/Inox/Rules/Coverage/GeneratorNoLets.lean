@@ -1634,6 +1634,53 @@ theorem badLet_of_tame {o : Ops} {st : Bool} {e : SmtTerm} (h : TameS o st e) : 
 theorem badLet_of_noCall {o : Ops} {e : SmtTerm} (h : NoCall o e) (hl : LetsOk o e) : Free (BadLet o) e :=
   badLet_iff.mpr ⟨letsCallFree_of_noCall h, hl⟩
 
+/-- The function at the bottom of a chain of applications is in the chain. -/
+theorem free_spine_head {P : SmtTerm → Prop} : ∀ (t : SmtTerm), Free P t → Free P (spine t).1
+  | .Apply f y, h => by simp only [spine]; exact free_spine_head f (Free.args h f (by simp [argsOf]))
+  | t, h => by
+    cases t
+    case Apply f y => simp only [spine]; exact free_spine_head f (Free.args h f (by simp [argsOf]))
+    all_goals simpa [spine] using h
+
+/-- A `Bare` term has no calls: the function of a call is not headless. -/
+theorem noCall_of_bare {o : Ops} (hO : Hyp o) {e : SmtTerm} (h : Bare o e) : NoCall o e := by
+  intro f hf
+  induction hf with
+  | here hc =>
+    obtain ⟨g, y, rfl, -⟩ := hO.callApp _ hc
+    refine (free_spine_head g (Free.args h g (by simp [argsOf]))).not fun hh => ?_
+    have := hh g y rfl
+    rw [hc] at this; cases this
+  | arg ha _ ih => exact ih (Free.args h _ ha)
+  | body hb _ ih => exact ih (Free.bodies h _ hb)
+
+/-- The values of the lets of a `Bare` term are `Bare`. -/
+theorem letsOk_of_bare {o : Ops} {e : SmtTerm} (h : Bare o e) : LetsOk o e := by
+  induction h with
+  | mk _ ha _ iha ihb =>
+    refine .mk ?_ iha ihb
+    rintro ⟨x, v, hv, hnb⟩
+    exact hnb (letVarOf_closed (P := Bare o) (fun h ha => Free.args h _ ha) hv (.mk ‹_› ha ‹_›))
+
+theorem badLet_of_bare {o : Ops} (hO : Hyp o) {e : SmtTerm} (h : Bare o e) : Free (BadLet o) e :=
+  badLet_of_noCall (noCall_of_bare hO h) (letsOk_of_bare h)
+
+/-- **The generator keeps `Bare` terms `Bare`**, from any state. -/
+theorem rec_bare {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCallsShaped o) (n : Nat) (p : SmtTerm)
+    (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) (st : St) (he : Bare o e) :
+    Bare o (rec o n p fs e pol st).1 :=
+  ((gen_letsCallFree hO hG hF n).1 p fs e pol (badLet_of_bare hO he) st.clauses.guarded st
+    ⟨[], by simp, Printed.nil⟩).1.2 he
+
+/-- `rec_bare` of the lets: `Bare` marks and a `Bare` body give a `Bare` result. -/
+theorem recLets_bare {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCallsShaped o) (n : Nat) (p : SmtTerm)
+    (fs ms : List SmtTerm) (b : SmtTerm) (pol : Option Bool) (st : St) (hms : ∀ m ∈ ms, Bare o m) (hb : Bare o b) :
+    Bare o (recLets o n p fs ms b pol st).1 :=
+  ((gen_letsCallFree hO hG hF n).2.1 p fs ms b pol
+    (fun m hm x v hv => have hv' := letVarOf_closed (P := Bare o) (fun h ha => Free.args h _ ha) hv (hms m hm)
+      ⟨badLet_of_bare hO hv', hv'⟩)
+    (badLet_of_bare hO hb) st.clauses.guarded st ⟨[], by simp, Printed.nil⟩).1.2 hb
+
 
 /-! ## Lets whose values may have calls
 
