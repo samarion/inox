@@ -270,10 +270,9 @@ the checker looks less far than the generator:
 4. a path under a disjunction (the else branch of an `ite` whose condition is a conjunction, and their kin),
    which only the case split of `reachedInCases` finds;
 5. the else branch of an `ite` whose condition is an `ite`;
-6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
-7. the size of the body: `3 * sizeOf e < 1000`, the depth to which the model of the generator (`genBody`,
-   `rec o 1000`) walks a term, a limit of the model and not of Inox. Taking that depth from the size of the
-   term in `genBody` removes it.
+6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole.
+The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
+one), which is enough for each of its cases, so the size of the body is no premise.
 
 Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
 proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`

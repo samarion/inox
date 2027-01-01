@@ -616,14 +616,14 @@ blocker. -/
 theorem genClauses_paths {o : Ops} (hG : Good o isB) {start e : SmtTerm} (hs : isB start)
     (he : Free isB e) (pol : Option Bool) (next : Nat) :
     ∀ q ∈ (genClauses o start e pol next).1.paths, isB q.1 ∧ isB q.2.1 ∧ Free isB q.2.2.1 := by
-  have h := ((ok_gen hG 1000).1 start [] e pol hs he) { next } (fun _ h => by simp at h)
+  have h := ((ok_gen hG (genFuel e)).1 start [] e pol hs he) { next } (fun _ h => by simp at h)
   simp only [genClauses]
   exact h.2
 
 theorem genBody_paths {o : Ops} (hG : Good o isB) {start call e : SmtTerm} (hs : isB start)
     (he : Free isB e) (failing : Bool) (next : Nat) :
     ∀ q ∈ (genBody o start call e failing next).1.paths, isB q.1 ∧ isB q.2.1 ∧ Free isB q.2.2.1 := by
-  have h := ((ok_gen hG 1000).1 start [] e none hs he) { next } (fun _ h => by simp at h)
+  have h := ((ok_gen hG (genFuel e)).1 start [] e none hs he) { next } (fun _ h => by simp at h)
   simp only [genBody]
   exact h.2
 

@@ -553,12 +553,22 @@ def orChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List Sm
     pure (.or x' rest)
 end
 
+/-- The number of the subterms of `t` outside of binders (`Inox.Fresh.argsOf`), counted with their
+repetitions. -/
+def termSize (t : SmtTerm) : Nat := 1 + ((Inox.Fresh.argsOf t).attach.map fun ⟨a, _⟩ => termSize a).sum
+termination_by sizeOf t
+decreasing_by exact Inox.Fresh.argsOf_lt ‹_›
+
+/-- The depth to which the generator walks `e`: enough for each of its cases (`rec` takes one level for
+each subterm, and `andChain` and `orChain` one for each operand before the next). -/
+def genFuel (e : SmtTerm) : Nat := 3 * termSize e + 1
+
 /-- The clauses of the template of the expression `e` under the blocker `start`, as
 `mkClauses0` makes them (`(=> start p)`, the root), with the failures asserted not to hold, as the
 templates of formulas do (`Template.encode`), and the number of fresh symbols that they make. -/
 def genClauses (o : Ops) (start e : SmtTerm) (pol : Option Bool := some true) (next : Nat := 0) :
     Clauses × Nat :=
-  let (p, s) := (rec o 1000 start [] e pol).run { next }
+  let (p, s) := (rec o (genFuel e) start [] e pol).run { next }
   let c := s.clauses
   ({ c with guarded := c.guarded ++ [(start, p, ("root", "holds"))],
             defs := c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next)
@@ -568,7 +578,7 @@ call `call`: `(=> start (= call p))`, or where the function may fail (`failing`)
 fails) (= call p)))` with the literal `fails` of its failure (`FunctionTemplates.scala`). Its failures
 are not asserted not to hold: they define whether the call fails. -/
 def genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat := 0) : Clauses × Nat :=
-  let (p, s) := (rec o 1000 start [] e none).run { next }
+  let (p, s) := (rec o (genFuel e) start [] e none).run { next }
   let c := s.clauses
   let fails := o.fresh s.next "fails" .Bool
   let result := if failing then SmtTerm.imp (.not fails) (.eq call p) else .eq call p
@@ -600,7 +610,7 @@ def rankClauses (o : Ops) (rank : SmtTerm → Option SmtTerm) (self diverges sta
 /-- The clauses of a body with its rank clauses. -/
 def genBodyRanked (o : Ops) (rank : SmtTerm → Option SmtTerm) (self diverges start call e : SmtTerm)
     (failing : Bool) (next : Nat := 0) : Clauses × Nat × List (SmtTerm × Tag) :=
-  let (p, s) := (rec o 1000 start [] e none).run { next }
+  let (p, s) := (rec o (genFuel e) start [] e none).run { next }
   let (c, n) := genBody o start call e failing next
   (c, n, rankClauses o rank self diverges start p s.clauses)
 
