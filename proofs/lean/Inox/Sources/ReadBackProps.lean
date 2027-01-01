@@ -21,7 +21,7 @@ import all Logos.Sexp
 (`back`) and check them with `pinferF`. This file proves the converse for the propositions that
 Inox prints (`PPrintable`): a proposition `e` of the fragment where the facts `Φ` hold reads back
 from the term that Inox prints of it (`trM`) as a proposition of the fragment where the facts `Φ'`
-of the reading hold, of the same translation (`propReads`, and `pinferReads` without facts):
+of the reading hold, of the same translation (`propReadsQ`, and `pinferReadsQ` without facts):
 
     pinferF pc Φ e → FactsRead Φ Φ' → pinferF pc Φ' (back (trM e)) ∧ tr (back (trM e)) = tr e
 
@@ -34,8 +34,11 @@ has the head of the Boolean where `boolFacts` and `propFacts` look at it (`rd_an
 What Inox prints is `PPrintable`: its Booleans are printable (`Printable`), its predicate calls
 are of predicates that the hints name, the conditions of its assumptions are propositions or
 quantifiers of the fragment (`PCond`), and its quantifiers read back (`PrintableQ`, with
-`forallReads`) with bodies that can't get stuck where the facts of the reading hold if they can't
-where the facts of the proposition hold (`QuantSafe`, the premise on `fsafeFB`).
+`forallReads`). The round trip here (`propReadsQ`, `pinferReadsQ`) takes as a premise that the
+bodies of the printed quantifiers can't get stuck where the facts of the reading hold if they can't
+where the facts of the proposition hold (`QuantsSafe`, on `fsafeFB`), which `quantSafe` of
+`Inox/Sources/ReadBackSafe.lean` proves; `propReads` and `pinferReads` of
+`Inox/Sources/ReadBackPreds.lean` are the round trip without it.
 -/
 
 namespace Inox.Bridge
@@ -846,6 +849,13 @@ def QuantSafe (tl : List native_String) (al : BackHints) (D : List Data) (S : Li
   ∀ Φ Φ', FactsRead tl al D S Γ Φ Φ' → fsafeFB D S Φ Γ (.Forall ps q) = true →
     fsafeFB D S Φ' Γ (rd tl al D S Γ (.Forall ps q)) = true
 
+/-- `QuantSafe` of each printed quantifier of the fragment (`quantSafe` of
+`Inox/Sources/ReadBackSafe.lean`). -/
+def QuantsSafe (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) : Prop :=
+  ∀ ps q, PrintableQ tl al D S Γ ps q → formulaCheck D S Γ (.Forall ps q) = true →
+    QuantSafe tl al D S Γ ps q
+
 mutual
 /-- The proposition `e` is one that Inox prints: its Booleans are printable (`Printable`), its
 quantifiers read back (`PrintableQ`, `QuantSafe`), the predicates that it calls are those of the
@@ -854,7 +864,7 @@ inductive PPrintable (tl : List native_String) (al : BackHints) (D : List Data) 
     (Γ : List (Id × Ty)) : Expr → Prop where
   | bool {e : Expr} : Printable tl al D S Γ [] e → infer D S Γ e = some .bool →
       PPrintable tl al D S Γ e
-  | all {ps : List Param} {q : Expr} : PrintableQ tl al D S Γ ps q → QuantSafe tl al D S Γ ps q →
+  | all {ps : List Param} {q : Expr} : PrintableQ tl al D S Γ ps q →
       PPrintable tl al D S Γ (.Forall ps q)
   | and {es : List Expr} : (∀ e ∈ es, PPrintable tl al D S Γ e) → PPrintable tl al D S Γ (.PropAnd es)
   | or {es : List Expr} : (∀ e ∈ es, PPrintable tl al D S Γ e) → PPrintable tl al D S Γ (.PropOr es)
@@ -913,13 +923,13 @@ theorem pr_bool (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D
     · rw [h] at i; simp [infer] at i
 
 theorem pr_all (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
-    (hq : PrintableQ tl al D S Γ ps q) (hs : QuantSafe tl al D S Γ ps q) {pc : Bool}
+    (hq : PrintableQ tl al D S Γ ps q) (hQ : QuantsSafe tl al D S Γ) {pc : Bool}
     {Φ Φ' : List (Expr × Bool)} (hf : pinferF D S pc Φ Γ (.Forall ps q) = true)
     (hΦ : FactsRead tl al D S Γ Φ Φ') : PReads tl al D S Γ pc Φ' (.Forall ps q) := by
   simp only [pinferF, Bool.and_eq_true] at hf
   obtain ⟨⟨hfc, hsafe⟩, hnr⟩ := hf
   obtain ⟨ps', q', hrd, -, hfc', htr⟩ := forallReads hR hq hfc
-  have hsafe' := hs Φ Φ' hΦ hsafe
+  have hsafe' := hQ ps q hq hfc Φ Φ' hΦ hsafe
   simp only [PReads, rd] at hsafe' ⊢
   rw [hrd] at hsafe' ⊢
   refine ⟨?_, htr, ⟨.inl rfl, ?_, ?_⟩, rfl, fun r => ?_⟩
@@ -1363,13 +1373,13 @@ theorem pr_assume (hR : ReadsBack tl al D S Γ) {p b : Expr}
   refine ⟨key.1, by rw [key.2.2, t1]; simp only [tr], key.2.1, rfl, fun r => ?_⟩
   simp only [propFacts]; exact FactsRead.nil _
 
-private theorem pr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl al D S Γ n) :
+private theorem pr_step (hR : ReadsBack tl al D S Γ) (hQ : QuantsSafe tl al D S Γ) {n : Nat} (ih : PBelow tl al D S Γ n) :
     PBelow tl al D S Γ (n + 1) := by
   intro e he hp pc Φ Φ' hf hΦ
   have ih' : PBelow tl al D S Γ (sizeOf e) := fun e' he' => ih e' (by omega)
   cases hp with
   | bool hp hk => exact pr_bool hR hp hk pc Φ'
-  | all hq hs => exact pr_all hR hq hs hf hΦ
+  | all hq => exact pr_all hR hq hQ hf hΦ
   | and hes => exact pr_and ih' hes hf hΦ
   | or hes => exact pr_or ih' hes hf hΦ
   | not ha => exact pr_not hR ih' ha hf hΦ
@@ -1379,25 +1389,28 @@ private theorem pr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl 
   | call hprop happ hargs => exact pr_call hR hprop happ hargs hf
   | assume hc hb => exact pr_assume hR ih' hc hb hf hΦ
 
-private theorem pr_below (hR : ReadsBack tl al D S Γ) : ∀ n, PBelow tl al D S Γ n
+private theorem pr_below (hR : ReadsBack tl al D S Γ) (hQ : QuantsSafe tl al D S Γ) :
+    ∀ n, PBelow tl al D S Γ n
   | 0 => fun _ h => absurd h (Nat.not_lt_zero _)
-  | n + 1 => pr_step hR (pr_below hR n)
+  | n + 1 => pr_step hR hQ (pr_below hR hQ n)
 
 /-- **The round trip of the propositions.** A proposition of the fragment that Inox prints, which
 is of the fragment where the facts `Φ` hold, reads back from the term that Inox prints of it as a
 proposition of the fragment where the readings `Φ'` of the facts hold, which translates to the same
 term; and its facts read as those of its reading. -/
-theorem propReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+theorem propReadsQ (hR : ReadsBack tl al D S Γ) (hQ : QuantsSafe tl al D S Γ) {e : Expr}
+    (hp : PPrintable tl al D S Γ e)
     {pc : Bool} {Φ Φ' : List (Expr × Bool)} (hf : pinferF D S pc Φ Γ e = true)
     (hΦ : FactsRead tl al D S Γ Φ Φ') : PReads tl al D S Γ pc Φ' e :=
-  pr_below hR (sizeOf e + 1) e (Nat.lt_succ_self _) hp pc Φ Φ' hf hΦ
+  pr_below hR hQ (sizeOf e + 1) e (Nat.lt_succ_self _) hp pc Φ Φ' hf hΦ
 
-/-- `propReads`, of a proposition read where no facts hold (`pinfer`). -/
-theorem pinferReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+/-- `propReadsQ`, of a proposition read where no facts hold (`pinfer`). -/
+theorem pinferReadsQ (hR : ReadsBack tl al D S Γ) (hQ : QuantsSafe tl al D S Γ) {e : Expr}
+    (hp : PPrintable tl al D S Γ e)
     {pc : Bool} (hf : pinfer D S pc Γ e = true) :
     pinfer D S pc Γ (back tl al (trM D S Γ e)) = true ∧
       tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e :=
-  have h := propReads hR hp (Φ' := []) hf (FactsRead.nil _)
+  have h := propReadsQ hR hQ hp (Φ' := []) hf (FactsRead.nil _)
   ⟨h.1, h.2.1⟩
 
 end Props
