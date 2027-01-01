@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.Coverage.GeneratorAccept
+public import Inox.Rules.Coverage.GeneratorExpand
 public import Inox.Rules.ModelCheck
 import all Inox.Semantics
 import all Cpc.Logos
@@ -21,8 +21,9 @@ import all Logos.Sexp
 The intended model check (`intendedCheck`, in `rulesCheck`) asks of each `Enables` step of a target that
 means its calls (`isCyc`) that its blockers reach them (`enablesSemBP`, `LoopCut.enablesMeant_iff`).
 `enablesSemBP_of_printed` gives that for a certificate whose instances are printed from the generator's
-templates through one view each (`PrintedInstance`, `PrintedThroughViews`), where the conditions and calls of
-the bodies are kept (`KeptConds`, `KeptCalls`).
+templates through one view each, with the rows as the check reads them: expanded (`PrintedInstance`,
+`PrintedExp`, `PrintedThroughViews`), where the conditions and calls of the bodies are kept (`KeptConds`,
+`KeptCalls`).
 -/
 
 namespace Inox.Rules.Coverage.Gen
@@ -31,17 +32,18 @@ open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
 
 namespace Sites
 
-/-- An instance of the template of the body `e₀` of a function, of the equation `e`, printed through the view
-`w`: the generator's run from `start`, the clauses `ts` and the steps `sts` that print its template. -/
+/-- An instance of the template of the body `e₀` of a function, of the equation `e`, printed through the views
+`w`, which names the blockers, and `v`, which expands them: the generator's run from `start`, and the steps `sts`
+that print its template. -/
 structure PrintedInstance where
   o : Ops
   w : SmtTerm → SmtTerm
+  v : SmtTerm → SmtTerm
   start : SmtTerm
   call : SmtTerm
   e₀ : SmtTerm
   failing : Bool
   next : Nat
-  ts : List Eo.Term
   sts : List Extend.Step
   e : Equation
   lhs : SmtTerm
@@ -58,15 +60,15 @@ abbrev PrintedInstance.sites (I : PrintedInstance) : List (SmtTerm × SmtTerm) :
 abbrev PrintedInstance.σ (I : PrintedInstance) (j : SmtTerm × SmtTerm) : List (native_String × SmtType × SmtTerm) :=
   bindParams I.e.params (smtArgs j.2)
 
-/-- **The instance is printed from its template through its view**: the generator's hypotheses, the template
-printed through `w` (`PrintedAs`), `w` a homomorphism that makes the fresh blockers and `start` constants, and
+/-- **The instance is printed from its template through its views**: the generator's hypotheses, the rows of
+the template printed through `w` and `v` (`PrintedExp`), `v` a homomorphism that keeps the start, a constant, and
 the equation of the body among those of the certificate. -/
 structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   hyp : Hyp I.o
   tame : NoCall I.o I.e₀ ∨ Tame I.o I.e₀
-  printed : PrintedAs I.w (genBody I.o I.start I.call I.e₀ I.failing I.next).1 I.ts I.sts
-  homo : Homo I.w
-  fresh : ∀ n, ∃ s T, I.w (I.o.fresh n "b" .Bool) = .UConst s T
+  printed : PrintedExp I.w I.v (genBody I.o I.start I.call I.e₀ I.failing I.next).1 I.sts
+  homo : Homo I.v
+  vstart : I.v I.start = I.w I.start
   start : ∃ s T, I.w I.start = .UConst s T
   eq : I.e ∈ (pathsOf r).eqs
   term : __eo_to_smt I.e.term = .eq I.lhs (plainOf I.e₀)
@@ -86,7 +88,8 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
         ∃ I ∈ Is, ∃ g fi, (g, fi) ∈ I.sites ∧ (∀ st ∈ I.sts, st ∈ pre) ∧ __eo_to_smt b = I.w g ∧
           ∃ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start ∧
             smtHead I.lhs = smtHead j.2 ∧ paramsB I.e.params (smtArgs j.2) = true ∧
-            (∀ x, substSmt (I.σ j) (plainOf x) = I.w (plainOf x)) ∧ q.2 = substSmt (I.σ j) fi
+            (∀ L t, Reach L true I.e₀ t → ∀ x y, (x, y) ∈ L → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
+            q.2 = substSmt (I.σ j) fi
 
 /-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates**, where
 the conditions and calls of the bodies of its instances are kept. -/
@@ -96,12 +99,12 @@ theorem enablesSemBP_of_printed {r : TermSteps} {Is : List PrintedInstance} (hp 
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true := by
   intro pre c bs post he hc
   unfold enablesSemBP
-  refine enablesSemBQ_of_body _ _ _ _ _ _ c bs fun b hb q hq hqc => ?_
+  refine enablesSemBQ_of_body_exp _ _ _ _ _ _ c bs fun b hb q hq hqc => ?_
   rcases hp.2 pre c bs post he hc b hb q hq hqc with h | ⟨I, hI, g, fi, hs, hsts, hbg, j, hj, hj1, hh, hpb, hσ, hq2⟩
   · exact .inl h
   have ok := hp.1 I hI
-  exact .inr ⟨I.o, I.w, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.ts, I.sts, j, I.e, I.lhs, ok.hyp,
-    ok.tame, ok.printed, hsts, hs, ok.homo, ok.fresh, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
+  exact .inr ⟨I.o, I.w, I.v, I.start, I.call, I.e₀, g, fi, I.failing, I.next, I.sts, j, I.e, I.lhs, ok.hyp,
+    ok.tame, ok.printed, hsts, hs, ok.homo, ok.vstart, ok.start, hbg, hj, hj1, ok.eq, ok.term, hh, hpb, hσ, hq2,
     (hk I hI).1, (hk I hI).2⟩
 
 end Sites
