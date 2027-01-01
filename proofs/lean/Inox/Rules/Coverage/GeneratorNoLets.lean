@@ -1435,14 +1435,6 @@ decreasing_by
   · exact Inox.Fresh.argsOf_lt ‹_›
   · exact sizeOf_body ‹_›
 
-/-- A tame term has no let form. -/
-theorem TameAt.letsCallFree {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : LetsCallFree o e := by
-  induction h with
-  | mk _ _ hl _ _ _ _ _ _ hbd _ ih =>
-    refine Free.mk (fun ⟨hs, _⟩ => ?_) ih (fun b hb =>
-      letsCallFree_of_noCall (noCall_of_free (free_weakenP (fun _ h => .inl h) (hbd b hb))))
-    rw [hl] at hs; cases hs
-
 theorem letsCallFree_bool (b : Bool) : LetsCallFree o (.Boolean b) := freeX_bool iteMarks_letCall b
 theorem letsCallFree_uconst (s : native_String) (T : SmtType) : LetsCallFree o (.UConst s T) :=
   freeX_uconst iteMarks_letCall s T
@@ -1626,10 +1618,6 @@ theorem rec_adds_letsCallFree {o : Ops} (hO : Hyp o) (hG : GuardKeepsLets o) (hF
 theorem Printed.letsCallFree {o : Ops} {gs : List (SmtTerm × SmtTerm × Tag)} (h : Printed (BadLet o) gs) :
     ∀ q ∈ gs, hiddenTag q.2.2 = false → LetsCallFree o q.2.1 ∧ LetsOk o q.2.1 :=
   fun q hq hh => badLet_iff.mp (h q hq hh)
-
-/-- The sources that `spec_rec` accepts: a tame term, or one without calls whose let values are `Bare`. -/
-theorem badLet_of_tame {o : Ops} {st : Bool} {e : SmtTerm} (h : TameS o st e) : Free (BadLet o) e :=
-  badLet_iff.mpr ⟨TameAt.letsCallFree h, TameAt.letsOk h⟩
 
 theorem badLet_of_noCall {o : Ops} {e : SmtTerm} (h : NoCall o e) (hl : LetsOk o e) : Free (BadLet o) e :=
   badLet_iff.mpr ⟨letsCallFree_of_noCall h, hl⟩
