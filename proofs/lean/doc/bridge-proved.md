@@ -611,8 +611,8 @@ that `back` reads.
 
 ## Predicates
 
-A function whose body reads as a proposition (a quantifier, or a connective of propositions,
-`BackHints.propE`) is a predicate (`Sig.prop`), and `peqCheck` checks its equation: its body is a
+A function whose body reads as a proposition (a quantifier, a connective of propositions, or an
+assumption around one, `BackHints.propE`) is a predicate (`Sig.prop`), and `peqCheck` checks its equation: its body is a
 proposition of the fragment that calls no predicate (`pinfer`). The query may call predicates: its
 expressions are of `QTy` or propositions of the fragment. The intended model interprets a predicate as
 true on the arguments where its call holds (`interpP`, `Inox/Props.lean`), and its calls agree with it
