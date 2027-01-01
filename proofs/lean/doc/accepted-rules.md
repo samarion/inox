@@ -271,6 +271,7 @@ the checker looks less far than the generator:
    which only the case split of `reachedInCases` finds;
 5. the else branch of an `ite` whose condition is an `ite`;
 6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole.
+
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.
 
