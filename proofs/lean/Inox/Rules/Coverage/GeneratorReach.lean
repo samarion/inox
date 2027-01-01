@@ -3017,688 +3017,6 @@ theorem letsOk_not {o : Ops} {l : SmtTerm} (h : LetsOk o l) : LetsOk o (.not l) 
 
 /-! ### What the generator makes of a term without calls has none -/
 
-section
-variable {o : Ops} {start e₀ : SmtTerm}
-
-theorem spec_bindT {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : List PathRow → β → Prop}
-    (hm : Spec o start e₀ m (fun _ => True) (fun _ a => Q a))
-    (hf : ∀ a, Q a → Spec o start e₀ (f a) (fun _ => True) R) : Spec o start e₀ (m >>= f) (fun _ => True) R :=
-  spec_bind mono_true hm fun a st hs hp => hf a hp.2 st hs trivial
-
-theorem spec_pureT {α : Type} {Q : α → Prop} {a : α} (h : Q a) :
-    Spec o start e₀ (pure a : G α) (fun _ => True) (fun _ x => Q x) := spec_pure fun _ _ => h
-
-theorem spec_guardedT {b e : SmtTerm} (t : Tag) (h : NoCall o e) :
-    Spec o start e₀ (G.guarded b e t) (fun _ => True) (fun _ _ => True) :=
-  spec_guarded _ _ _ fun _ _ => calls_of_noCall h
-
-theorem spec_defineT {g id c : SmtTerm} (cs role : String) (hid : Blk o id) (h : NoCall o c) :
-    Spec o start e₀ (G.define g id c cs role) (fun _ => True) (fun _ _ => True) :=
-  spec_post (spec_define cs role mono_true hid fun _ _ => calls_of_noCall h) fun _ _ _ => trivial
-
-theorem noCall_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : NoCall o e) :
-    NoCall o c ∧ NoCall o b := by
-  exact assumeOf_closed argClosed_noCall h he
-
-variable (hO : Hyp o)
-include hO
-
-theorem spec_failureT {g c : SmtTerm} (cs : String) (h : NoCall o c) :
-    Spec o start e₀ (G.failure o g c cs) (fun _ => True) (fun _ _ => True) :=
-  spec_failure hO cs mono_true fun _ _ => calls_of_noCall h
-
-omit hO in
-theorem spec_bindQ {α β : Type} {m : G α} {f : α → G β} {pre : List PathRow → Prop} {Q : α → Prop}
-    {R : List PathRow → β → Prop} (hm : Spec o start e₀ m pre (fun _ a => Q a))
-    (hf : ∀ a, Q a → Spec o start e₀ (f a) pre R) (hpre : Mono pre) : Spec o start e₀ (m >>= f) pre R :=
-  spec_bind hpre hm fun a st hs hp => hf a hp.2 st hs hp.1
-
-omit hO in
-theorem spec_noteFailure (f : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.noteFailure f) pre (fun _ _ => True) := by
-  unfold G.noteFailure; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
-
-omit hO in
-theorem spec_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.quant p pol inst q) pre (fun _ _ => True) := by
-  unfold G.quant; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
-
-/-- The failure literal of an assumption whose condition has a quantifier or an equality of quotients,
-which a hidden clause defines: its clauses have no call. -/
-theorem spec_failFresh {pre : List PathRow → Prop} (hpre : Mono pre) (p c : SmtTerm) {β : Type}
-    {k : SmtTerm → G β} {R : List PathRow → β → Prop} (hk : ∀ f, NoCall o f → Spec o start e₀ (k f) pre R) :
-    Spec o start e₀ (do
-        let f ← G.fresh o "fail" .Bool
-        G.guarded p (.eq f (andC [p, .not c])) meantTag
-        G.meaning f (andC [p, .not c])
-        G.noteFailure f
-        G.defn (.imp f p) ("assume", "failure-path")
-        k f) pre R := by
-  refine spec_bindQ (spec_fresh_noCall hO "fail" .Bool) (fun f hf => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_guardedHidden _ _ rfl) (fun _ _ => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_meaning _ _) (fun _ _ => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_noteFailure _) (fun _ _ => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_defn _ _) (fun _ _ => ?_) hpre
-  exact hk f hf
-
-/-- A path under `p` where the condition `cond`, which has no call, holds. -/
-theorem spec_blkPath {pre : List PathRow → Prop} (hpre : Mono pre) (p cond : SmtTerm) (cs role : String)
-    (hc : NoCall o cond) {β : Type} {k : SmtTerm → G β} {R : List PathRow → β → Prop}
-    (hk : ∀ h, NoCall o h → Blk o h → Spec o start e₀ (k h) pre R) :
-    Spec o start e₀ (do
-        let h ← G.fresh o "b" .Bool
-        G.define p h cond cs role
-        k h) pre R := by
-  refine spec_bindQ (Q := fun r => NoCall o r ∧ Blk o r) (spec_fresh_blk hO) (fun h hh => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_post (spec_define cs role hpre hh.2 fun _ _ => calls_of_noCall hc)
-    fun _ _ _ => trivial) (fun _ _ => ?_) hpre
-  exact hk h hh.1 hh.2
-
-omit hO in
-/-- A clause under `g` of what `m`, which makes no call, gives. -/
-theorem spec_guardedOf {pre : List PathRow → Prop} (hpre : Mono pre) (g : SmtTerm) (t : Tag) {m : G SmtTerm}
-    (hm : Spec o start e₀ m (fun _ => True) (fun _ r => NoCall o r)) {β : Type} {k : G β}
-    {R : List PathRow → β → Prop} (hk : Spec o start e₀ k pre R) :
-    Spec o start e₀ (do G.guarded g (← m) t; k) pre R := by
-  refine spec_bindQ (Q := NoCall o) (spec_pre hm fun _ _ => trivial) (fun c hc => ?_) hpre
-  exact spec_bindQ (Q := fun _ => True) (spec_guarded _ _ _ fun _ _ => calls_of_noCall hc) (fun _ _ => hk) hpre
-
-theorem noCall_imp {x y : SmtTerm} (hx : NoCall o x) (hy : NoCall o y) : NoCall o (.imp x y) := fun s hs =>
-  (hO.callIn_imp hs).elim (hx s) (hy s)
-
-theorem noCall_forall {x : native_String} {T : SmtType} {b : SmtTerm} (hb : NoCall o b) :
-    NoCall o (.forall x T b) := by
-  intro s hs
-  cases hs with
-  | here hc => rw [hO.not_call (by intro _ _ h; cases h)] at hc; cases hc
-  | arg ha _ => simp [argsOf] at ha
-  | body hb' hs => simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'; exact hb s hs
-
-theorem noCall_mkForall {b : SmtTerm} (hb : NoCall o b) : ∀ vs, NoCall o (mkForall vs b)
-  | [] => hb
-  | (_, _) :: vs => noCall_forall hO (noCall_mkForall hb vs)
-
-theorem spec_fresh_bare (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => NoCall o r ∧ Bare o r ∧ ∃ s U, r = .UConst s U) :=
-  spec_post (spec_fresh o pfx T) fun _ _ ⟨n, h⟩ => by
-    subst h
-    obtain ⟨s, U, hs⟩ := hO.freshLeaf n pfx T
-    exact ⟨noCall_fresh hO n pfx T, bare_fresh hO n pfx T, s, U, hs⟩
-
-omit hO in
-/-- The conjuncts that `guardedConjs` makes have a property that implications and conjunctions keep, where
-the conjuncts that it is given have it. -/
-theorem guardedConjs_closed {P : SmtTerm → Prop} (himp : ∀ x y, P x → P y → P (.imp x y))
-    (hand : ∀ xs, (∀ x ∈ xs, P x) → P (andC xs)) {mayFail : SmtTerm → Bool} : ∀ {before cs : List SmtTerm},
-    (∀ y ∈ before, P y) → (∀ y ∈ cs, P y) → ∀ x ∈ guardedConjs mayFail before cs, P x
-  | _, [], _, _, x, hx => by simp [guardedConjs] at hx
-  | before, c :: cs, hb, hc, x, hx => by
-    simp only [guardedConjs, List.mem_cons] at hx
-    rcases hx with rfl | hx
-    · have hf : ∀ y ∈ before.filter mayFail, P y := fun y hy => hb y (List.mem_filter.mp hy).1
-      revert hf
-      split <;> intro hf
-      · exact hc c (by simp)
-      · exact himp _ _ (hand _ hf) (hc c (by simp))
-    · exact guardedConjs_closed himp hand (fun y hy => by
-        rcases List.mem_append.mp hy with hy | hy
-        · exact hb y hy
-        · simp only [List.mem_singleton] at hy; subst hy; exact hc _ (by simp))
-        (fun y hy => hc y (by simp [hy])) x hx
-
-omit hO in
-/-- The conjuncts of the body of a quantifier have a property of the body that arguments inherit and that
-implications and conjunctions keep. -/
-theorem forallConjuncts_closed {P : SmtTerm → Prop} (hP : ArgClosed P) (himp : ∀ x y, P x → P y → P (.imp x y))
-    (hand : ∀ xs, (∀ x ∈ xs, P x) → P (andC xs)) {vs : List (native_String × SmtType)} {b : SmtTerm} (hb : P b) :
-    ∀ x ∈ forallConjuncts o vs b, P x.1 := by
-  intro x hx
-  unfold forallConjuncts at hx
-  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
-  exact guardedConjs_closed himp hand (by simp) (andParts_closed hP hb) c hc
-
-omit hO in
-theorem letsOk_imp {x y : SmtTerm} (hx : LetsOk o x) (hy : LetsOk o y) : LetsOk o (.imp x y) :=
-  ⟨fun ⟨_, _, h, _⟩ => by simp [letVarOf] at h, fun a ha => by
-    simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
-    rcases ha with rfl | rfl
-    · exact hx
-    · exact hy, by simp [bodiesOf]⟩
-
-omit hO in
-theorem spec_mapMQ {α : Type} {f : α → G SmtTerm} {Q : SmtTerm → Prop} :
-    ∀ {l : List α}, (∀ a ∈ l, Spec o start e₀ (f a) (fun _ => True) (fun _ r => Q r)) →
-      Spec o start e₀ (l.mapM f) (fun _ => True) (fun _ rs => ∀ r ∈ rs, Q r)
-  | [], _ => spec_pure (by simp)
-  | a :: l, h => by
-    rw [List.mapM_cons]
-    refine spec_bindT (h a (by simp)) fun b hb => ?_
-    refine spec_bindT (spec_mapMQ fun a ha => h a (by simp [ha])) fun bs hbs => spec_pureT ?_
-    intro r hr
-    simp only [List.mem_cons] at hr
-    rcases hr with rfl | hr
-    · exact hb
-    · exact hbs r hr
-
-/-- What `recForall` makes of a quantifier without calls, in its body too, has none, and is bare where the
-quantifier is. -/
-theorem spec_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {p e : SmtTerm} {pol : Option Bool}
-    (hr : ∀ p' a pol', NoCall o a → LetsOk o a → Spec o start e₀ (r p' a pol') (fun _ => True)
-      (fun _ x => NoCall o x ∧ (Bare o a → Bare o x)))
-    (he : NoCall o e) (hle : LetsOk o e) :
-    Spec o start e₀ (recForall o r p e pol) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
-  have hL := leafy_bare hO
-  unfold recForall
-  rw [hO.noLift e]
-  dsimp only
-  refine spec_bindT (spec_mapMQ (Q := fun _ => True) fun a ha => by simp at ha) fun _ _ => ?_
-  generalize hvb : forallVars e = vb
-  obtain ⟨vs, b⟩ := vb
-  have hb : NoCall o b := by
-    have := free_forallVars _ (free_of_noCall he); rw [hvb] at this; exact noCall_of_free this
-  have hlb : LetsOk o b := by have := free_forallVars _ hle; rw [hvb] at this; exact this
-  have hbb : Bare o e → Bare o b := fun hbe => by have := free_forallVars _ hbe; rw [hvb] at this; exact this
-  dsimp only
-  refine spec_bindT (spec_mapMQ (Q := fun x => NoCall o x ∧ (Bare o e → Bare o x)) fun x hx => ?_) fun res hres =>
-    spec_pureT ⟨noCall_andC hO fun x hx => (hres x hx).1, fun hbe => free_andC hL fun x hx => (hres x hx).2 hbe⟩
-  obtain ⟨c, args⟩ := x
-  have hc : NoCall o c := forallConjuncts_closed argClosed_noCall (fun _ _ => noCall_imp hO)
-    (fun _ => noCall_andC hO) hb _ hx
-  have hlc : LetsOk o c := forallConjuncts_closed argClosed_free (fun _ _ => letsOk_imp) (fun _ => letsOk_andC) hlb _ hx
-  have hbc : Bare o e → Bare o c := fun hbe => free_forallConjuncts hL (hbb hbe) _ hx
-  dsimp only
-  split
-  · exact spec_post (hr p c pol hc hlc) fun _ _ h => ⟨h.1, fun hbe => h.2 (hbc hbe)⟩
-  · split
-    · exact spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨noCall_bool hO true, fun _ => free_bool hL true⟩
-    · exact spec_bindT (spec_fresh_bare hO _ _) fun i hi => spec_bindT (spec_guardedHidden _ _ rfl) fun _ _ =>
-        spec_bindT (spec_meaning _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
-    · exact spec_bindT (spec_fresh_bare hO _ _) fun i hi => spec_bindT (spec_guardedHidden _ _ rfl) fun _ _ =>
-        spec_bindT (spec_meaning _ _) fun _ _ => spec_bindT (spec_fresh_noCall hO _ _) fun _ _ =>
-        spec_bindT (spec_defn _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ =>
-        spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
-
-/-- The two paths of an assumption whose condition is polarized: where it holds and where it fails. -/
-theorem spec_twoPaths {pre : List PathRow → Prop} (hpre : Mono pre) (p f : SmtTerm) (hf : NoCall o f) {β : Type}
-    {k : SmtTerm → SmtTerm → G β} {R : List PathRow → β → Prop}
-    (hk : ∀ h fl, NoCall o h → NoCall o fl → Spec o start e₀ (k h fl) pre R) :
-    Spec o start e₀ (do
-        let h ← G.fresh o "b" .Bool
-        let fl ← G.fresh o "b" .Bool
-        G.define p h (.not f) "assume" "assumption-holds"
-        G.define p fl f "assume" "assumption-fails"
-        k h fl) pre R := by
-  refine spec_bindQ (Q := fun r => NoCall o r ∧ Blk o r) (spec_fresh_blk hO) (fun h hh => ?_) hpre
-  refine spec_bindQ (Q := fun r => NoCall o r ∧ Blk o r) (spec_fresh_blk hO) (fun fl hfl => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_post (spec_define _ _ hpre hh.2
-    fun _ _ => calls_of_noCall (noCall_not hO hf)) fun _ _ _ => trivial) (fun _ _ => ?_) hpre
-  refine spec_bindQ (Q := fun _ => True) (spec_post (spec_define _ _ hpre hfl.2
-    fun _ _ => calls_of_noCall hf) fun _ _ _ => trivial) (fun _ _ => ?_) hpre
-  exact hk h fl hh.1 hfl.1
-/-- `letBound`: the value of a let, if it is a constant, or a fresh constant defined as it. -/
-theorem spec_letBound {p re : SmtTerm} (hre : NoCall o re) (hbre : Bare o re) :
-    Spec o start e₀ (letBound o p re) (fun _ => True)
-      (fun _ b => NoCall o b ∧ Bare o b ∧ ∃ s T, b = .UConst s T) := by
-  unfold letBound
-  split
-  · next s T => exact spec_pureT ⟨hre, hbre, s, T, rfl⟩
-  · exact spec_bindT (spec_fresh_bare hO _ _) fun lt hlt =>
-      spec_bindT (spec_guardedT _ (noCall_eq hO hlt.1 hre)) fun _ _ =>
-        spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hlt
-
-set_option linter.unusedTactic false in
-/-- **What the generator makes of a term without calls has none**, and the clauses that it adds mention
-none, where the values of its lets are `Bare`; and what it makes of a `Bare` term is `Bare`. -/
-theorem spec_free : ∀ n : Nat,
-    (∀ p fs e pol, NoCall o e → LetsOk o e → Spec o start e₀ (rec o n p fs e pol) (fun _ => True)
-      (fun _ r => NoCall o r ∧ (Bare o e → Bare o r))) ∧
-    (∀ p fs ms b pol, (∀ m ∈ ms, NoCall o m ∧ LetsOk o m) → NoCall o b → LetsOk o b →
-      Spec o start e₀ (recLets o n p fs ms b pol) (fun _ => True)
-        (fun _ r => NoCall o r ∧ ((∀ m ∈ ms, Bare o m) → Bare o b → Bare o r))) ∧
-    (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (recAnd o n p fs ps pol) (fun _ => True)
-        (fun _ r => NoCall o r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
-    (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (andChain o n r p fs xs pol) (fun _ => True)
-        (fun _ r => NoCall o r ∧ ((∀ x ∈ xs, Bare o x) → Bare o r))) ∧
-    (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (recOr o n p fs ps pol) (fun _ => True)
-        (fun _ r => NoCall o r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
-    (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (orChain o n r p fs xs pol) (fun _ => True)
-        (fun _ r => NoCall o r ∧ ((∀ x ∈ xs, Bare o x) → Bare o r)))
-  | 0 => by
-    have hL := leafy_bare hO
-    refine ⟨fun p fs e pol he _ => ?_, fun p fs ms b pol _ hb _ => ?_, fun p fs ps pol hps => ?_,
-      fun r p fs xs pol hr hxs => ?_, fun p fs ps pol hps => ?_, fun r p fs xs pol hr hxs => ?_⟩
-    · rw [rec]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
-    · rw [recLets]; exact spec_bindT (spec_outside b) fun _ _ => spec_pureT ⟨hb, fun _ h => h⟩
-    · rw [recAnd]
-      exact spec_bindT (spec_outside _) fun _ _ =>
-        spec_pureT ⟨noCall_andOf hO fun x hx => (hps x hx).1, free_andOf hL⟩
-    · rw [andChain]
-      exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_andOf hO fun x hx => (hxs x hx).1))) fun _ _ =>
-        spec_pureT ⟨noCall_andOf hO fun x hx => (hxs x hx).1, free_andOf hL⟩
-    · rw [recOr]
-      exact spec_bindT (spec_outside _) fun _ _ =>
-        spec_pureT ⟨noCall_orOf hO fun x hx => (hps x hx).1, free_orOf hL⟩
-    · rw [orChain]
-      exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_orOf hO fun x hx => (hxs x hx).1))) fun _ _ =>
-        spec_pureT ⟨noCall_orOf hO fun x hx => (hxs x hx).1, free_orOf hL⟩
-  | n + 1 => by
-    have hL := leafy_bare hO
-    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := spec_free n
-    refine ⟨fun p fs e pol he hle => ?_, fun p fs ms b pol hms hb hlb => ?_, fun p fs ps pol hps => ?_,
-      fun r p fs xs pol hr hxs => ?_, fun p fs ps pol hps => ?_, fun r p fs xs pol hr hxs => ?_⟩
-    · unfold rec
-      by_cases hs : o.special e = true
-      · simp only [hs, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
-      have hsf : o.special e = false := by simpa using hs
-      simp only [hs, Bool.false_eq_true, ↓reduceIte]
-      cases hab : assumeOf e with
-      | some cb =>
-        obtain ⟨c, b⟩ := cb
-        obtain ⟨hc, hb⟩ := noCall_assumeOf hab he
-        obtain ⟨hlc, hlb⟩ := free_assumeOf hab hle
-        dsimp only
-        by_cases hm : mentions o.special 1000 c = true
-        · simp only [hm, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
-        · simp only [hm, Bool.false_eq_true, ↓reduceIte]
-          split
-          · refine spec_failFresh hO mono_true p c fun f hf => ?_
-            refine spec_blkPath hO mono_true p _ _ _ (noCall_not hO hf) fun h _ _ => ?_
-            exact spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1)
-              (spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩)
-          split
-          · exact spec_bindT (hrec p fs c _ hc hlc) fun c' hc' =>
-              spec_bindT (spec_failureT hO _ hc'.1) fun _ _ => spec_post (hrec p fs b pol hb hlb) fun _ _ h =>
-                ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
-          · refine spec_failFresh hO mono_true p c fun f hf => ?_
-            refine spec_twoPaths hO mono_true p f hf fun h fl _ _ => ?_
-            refine spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1) ?_
-            exact spec_bindT (hrec fl fs c _ hc hlc) fun e' he' =>
-              spec_bindT (spec_guardedT _ (noCall_not hO he'.1)) fun _ _ =>
-                spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
-      | none =>
-      dsimp only
-      cases hl : letOf e with
-      | some mb =>
-        obtain ⟨marks, b⟩ := mb
-        obtain ⟨hms, hb⟩ := free_letOf hl (free_of_noCall he)
-        obtain ⟨hlms, hlb⟩ := free_letOf hl hle
-        exact spec_post (hlets p fs marks b pol (fun m hm => ⟨noCall_of_free (hms m hm), hlms m hm⟩)
-          (noCall_of_free hb) hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_letOf hl hbe).1 (free_letOf hl hbe).2⟩
-      | none =>
-      dsimp only
-      have hq := hO.noQuotEq e
-      have hqa := hO.noQuotArg e
-      have hcl := hO.noClass e
-      have hk := hO.noInv e
-      cases e
-      case «forall» x T b' =>
-        exact spec_recForall hO (fun p' a pol' ha hla => hrec p' fs a pol' ha hla) he hle
-      all_goals try dsimp only
-      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-      all_goals first
-        | exact spec_recOp_free hO (fun a ha => hrec p fs a none (he.arg ha) (hle.arg ha))
-            (fun a st => ⟨n, p, fs, none, st, rfl⟩) hsf he
-        | skip
-      case not x =>
-        exact spec_bindT (hrec p fs x _ (he.arg (by simp [argsOf])) (hle.arg (by simp [argsOf]))) fun x' hx' =>
-          spec_pureT ⟨noCall_not hO hx'.1, fun hbe => free_not hL (hx'.2 (hbe.arg (by simp [argsOf])))⟩
-      case imp l r =>
-        have hl : NoCall o l := he.arg (by simp [argsOf])
-        have hr : NoCall o r := he.arg (by simp [argsOf])
-        have hll : LetsOk o l := hle.arg (by simp [argsOf])
-        have hlr : LetsOk o r := hle.arg (by simp [argsOf])
-        split
-        · refine spec_post (hor p fs _ pol (by
-            intro x hx
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-            rcases hx with rfl | rfl
-            · exact ⟨noCall_not hO hl, letsOk_not hll⟩
-            · exact ⟨hr, hlr⟩)) fun _ _ h => ⟨h.1, fun hbe => h.2 fun x hx => ?_⟩
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-          rcases hx with rfl | rfl
-          · exact free_not hL (hbe.arg (by simp [argsOf]))
-          · exact hbe.arg (by simp [argsOf])
-        · exact spec_bindT (hrec p fs l none hl hll) fun l' hl' => spec_bindT (hrec p fs r none hr hlr) fun r' hr' =>
-            spec_pureT ⟨noCall_impliesC hO 1000 hl'.1 hr'.1, fun hbe =>
-              free_impliesC hL 1000 (hl'.2 (hbe.arg (by simp [argsOf]))) (hr'.2 (hbe.arg (by simp [argsOf])))⟩
-      case and x y =>
-        exact spec_post (hand p fs _ pol fun q hq =>
-          ⟨noCall_of_free (free_andParts (free_of_noCall he) q hq), free_andParts hle q hq⟩) fun _ _ h =>
-            ⟨h.1, fun hbe => h.2 fun q hq => free_andParts hbe q hq⟩
-      case or x y =>
-        exact spec_post (hor p fs _ pol fun q hq =>
-          ⟨noCall_of_free (free_orParts (free_of_noCall he) q hq), free_orParts hle q hq⟩) fun _ _ h =>
-            ⟨h.1, fun hbe => h.2 fun q hq => free_orParts hbe q hq⟩
-      case ite c t el =>
-        have hc : NoCall o c := he.arg (by simp [argsOf])
-        have ht : NoCall o t := he.arg (by simp [argsOf])
-        have hel : NoCall o el := he.arg (by simp [argsOf])
-        have hlc : LetsOk o c := hle.arg (by simp [argsOf])
-        have hlt : LetsOk o t := hle.arg (by simp [argsOf])
-        have hlel : LetsOk o el := hle.arg (by simp [argsOf])
-        split
-        · exact spec_pureT ⟨he, id⟩
-        · refine spec_bindT (spec_fresh_blk hO) fun b1 hb1 => spec_bindT (spec_fresh_blk hO) fun b2 hb2 =>
-            spec_bindT (spec_fresh_bare hO _ _) fun r hr => ?_
-          refine spec_bindT (hrec p fs c none hc hlc) fun c' hc' => ?_
-          refine spec_bindT (spec_defineT _ _ hb1.2 hc'.1) fun _ _ => ?_
-          refine spec_bindT (spec_defineT _ _ hb2.2 (noCall_notC hO hc'.1)) fun _ _ => ?_
-          refine spec_get_bind fun _ => ?_
-          refine spec_bindT (spec_own (hrec b1 _ t pol ht hlt)) fun t' ht' => ?_
-          refine spec_bindT (spec_guardedT _ (noCall_eq hO hr.1 ht'.1)) fun _ _ => ?_
-          refine spec_get_bind fun _ => ?_
-          refine spec_bindT (spec_own (hrec b2 _ el pol hel hlel)) fun el' hel' => ?_
-          refine spec_bindT (spec_guardedT _ (noCall_eq hO hr.1 hel'.1)) fun _ _ => ?_
-          rw [mergeCalls_none hO.noMerge _ _ _ _, pure_bind]
-          exact spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
-    · cases ms with
-      | nil => rw [recLets]; exact spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun _ hbb => h.2 hbb⟩
-      | cons m ms =>
-        rw [recLets]
-        split
-        · exact spec_post (hlets p fs ms b pol (fun m' h => hms m' (by simp [h])) hb hlb) fun _ _ h =>
-            ⟨h.1, fun hbm hbb => h.2 (fun m' h' => hbm m' (by simp [h'])) hbb⟩
-        · next x v hv =>
-          have hmm := hms m (by simp)
-          have hvf : NoCall o v := noCall_of_free (free_letVarOf hv (free_of_noCall hmm.1))
-          have hlv : LetsOk o v := free_letVarOf hv hmm.2
-          have hbv : Bare o v := Classical.byContradiction fun hn => hmm.2.not ⟨x, v, hv, hn⟩
-          refine spec_bindT (hrec p fs v none hvf hlv) fun re hre => ?_
-          refine spec_bindT (spec_letBound hO hre.1 (hre.2 hbv)) fun bound hbound => ?_
-          obtain ⟨hbn, hbb, s, T, rfl⟩ := hbound
-          exact spec_post (hlets p fs ms _ pol (fun m' h => hms m' (by simp [h]))
-            (noCall_replaceT hO (by simp [argsOf]) (Classical.byContradiction hbb.not) hbn 1000 hb)
-            (letsOk_replaceT hO ⟨s, T, rfl⟩ hbb 1000 hlb)) fun _ _ h =>
-              ⟨h.1, fun hbm hbb' => h.2 (fun m' h' => hbm m' (by simp [h'])) (free_replaceT hL hbb 1000 hbb')⟩
-    · rw [recAnd]
-      have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, NoCall o x ∧ LetsOk o x := by
-        intro x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact ⟨noCall_andC hO fun y hy => (hps y (mem_simpleGroups hg hy)).1,
-          letsOk_andC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
-      have hgb : (∀ x ∈ ps, Bare o x) → ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Bare o x := by
-        intro hb x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact free_andC hL fun y hy => hb y (mem_simpleGroups hg hy)
-      split
-      · next x hx => exact spec_pureT ⟨(hg x (by rw [hx]; simp)).1, fun hb => hgb hb x (by rw [hx]; simp)⟩
-      · exact spec_bindT (spec_fresh_bare hO _ _) fun r hr =>
-          spec_bindT (hachain r p fs _ pol hr.1 hg) fun m _ => spec_bindT (spec_meaning _ _) fun _ _ =>
-            spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
-    · cases xs with
-      | nil =>
-        rw [andChain]
-        exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_bool hO true))) fun _ _ =>
-          spec_pureT ⟨noCall_bool hO true, fun _ => free_bool hL true⟩
-      | cons x xs =>
-        cases xs with
-        | nil =>
-          rw [andChain]
-          exact spec_bindT (hrec p fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' =>
-            spec_bindT (spec_guardedT _ (noCall_eq hO hr hx'.1)) fun _ _ =>
-              spec_pureT ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
-        | cons y ys =>
-          rw [andChain]
-          rotate_left
-          · simp
-          refine spec_bindT (hrec p fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' => ?_
-          refine spec_bindT (spec_fresh_blk hO) fun b hb' => ?_
-          have hb := hb'.1
-          refine spec_bindT (spec_defineT _ _ hb'.2 hx'.1) fun _ _ => ?_
-          refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) (noCall_notC hO hr)))
-            fun _ _ => ?_
-          exact spec_bindT (hachain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
-            spec_pureT ⟨noCall_and hO hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
-    · rw [recOr]
-      have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, NoCall o x ∧ LetsOk o x := by
-        intro x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact ⟨noCall_orC hO fun y hy => (hps y (mem_simpleGroups hg hy)).1,
-          letsOk_orC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
-      have hgb : (∀ x ∈ ps, Bare o x) → ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Bare o x := by
-        intro hb x hx
-        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
-        exact free_orC hL fun y hy => hb y (mem_simpleGroups hg hy)
-      split
-      · next x hx => exact spec_pureT ⟨(hg x (by rw [hx]; simp)).1, fun hb => hgb hb x (by rw [hx]; simp)⟩
-      · exact spec_bindT (spec_fresh_bare hO _ _) fun r hr =>
-          spec_bindT (hochain r p fs _ pol hr.1 hg) fun m _ => spec_bindT (spec_meaning _ _) fun _ _ =>
-            spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
-    · cases xs with
-      | nil =>
-        rw [orChain]
-        exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_bool hO false))) fun _ _ =>
-          spec_pureT ⟨noCall_bool hO false, fun _ => free_bool hL false⟩
-      | cons x xs =>
-        cases xs with
-        | nil =>
-          rw [orChain]
-          exact spec_bindT (hrec p fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' =>
-            spec_bindT (spec_guardedT _ (noCall_eq hO hr hx'.1)) fun _ _ =>
-              spec_pureT ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
-        | cons y ys =>
-          rw [orChain]
-          rotate_left
-          · simp
-          refine spec_bindT (hrec p fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' => ?_
-          refine spec_bindT (spec_fresh_blk hO) fun b hb' => ?_
-          have hb := hb'.1
-          refine spec_bindT (spec_defineT _ _ hb'.2 (noCall_notC hO hx'.1)) fun _ _ => ?_
-          refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) hr)) fun _ _ => ?_
-          exact spec_bindT (hochain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
-            spec_pureT ⟨noCall_or hO hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
-              (hrest.2 fun z hz => hbs z (by simp_all))⟩
-
-end
-
-/-! ### The places of the operands where the generator walks them -/
-
-/-- The places of `e` that evaluation reaches under `L'` are places of `e₀` that it reaches under `L ++ L'`. -/
-def Ctx (o : Ops) (e₀ : SmtTerm) (L : List (SmtTerm × Bool)) (top : Bool) (e : SmtTerm) : Prop :=
-  ∀ {k : Bool} L' s, o.call s = true → WithinA L' k top e s → ∃ k', WithinA (L ++ L') k' true e₀ s
-
-theorem xor_mem_of_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) :
-    SmtTerm.xor c (.Boolean false) ∈ argsOf e := by
-  unfold assumeOf at h
-  split at h
-  · cases h; simp [argsOf]
-  · cases h
-
-theorem mentions_mono {q q' : SmtTerm → Bool} (h : ∀ t, q t = true → q' t = true) :
-    ∀ n t, mentions q n t = true → mentions q' n t = true
-  | 0, _, _ => rfl
-  | n + 1, t, hm => by
-    simp only [mentions, Bool.or_eq_true, List.any_eq_true] at hm ⊢
-    rcases hm with hm | ⟨⟨a, ha⟩, _, hm⟩
-    · exact .inl (h _ hm)
-    · exact .inr ⟨⟨a, ha⟩, List.mem_attach _ _, mentions_mono h n a hm⟩
-
-theorem polarized_of_quantified {o : Ops} {c : SmtTerm} (h : quantified c = true) : polarized o c = true :=
-  mentions_mono (fun t ht => by simp [ht]) 1000 c h
-
-theorem markOf_of_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) : markOf e = some b := by
-  unfold assumeOf at h
-  split at h
-  · cases h; simp [markOf]
-  · cases h
-
-theorem markOf_none {e : SmtTerm} (ha : assumeOf e = none) (hl : letOf e = none) (hv : letVarOf e = none) :
-    markOf e = none := by
-  unfold markOf
-  split
-  · simp [assumeOf] at ha
-  · rw [hl, hv]; simp
-  · rfl
-
-theorem within_andParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (andParts (.and x y)).length)
-    {L' : List (SmtTerm × Bool)} {k top : Bool} {s : SmtTerm}, WithinA L' k true (andParts (.and x y))[j] s →
-    WithinA (((andParts (.and x y)).take j).map (·, true) ++ L') k top (.and x y) s
-  | x, y, 0, _, L', k, top, s, h => by simpa [andParts] using (WithinA.andL (y := y) (top := top) h)
-  | x, y, j + 1, hj, L', k, top, s, h => by
-    simp only [andParts, List.getElem_cons_succ, List.length_cons, List.take_succ_cons, List.map_cons,
-      List.cons_append] at hj h ⊢
-    refine .andR (by simp) ?_
-    rcases andParts_cases y with hy | hy | ⟨a, b, rfl⟩
-    · simp [hy] at hj
-    · have : j = 0 := by simp [hy] at hj; omega
-      subst this
-      simp only [hy, List.getElem_singleton, List.take_zero, List.map_nil, List.nil_append] at h ⊢
-      exact h.mono fun l hl => by simp [hl]
-    · have := within_andParts a b j (by simpa [andParts] using hj) (top := true) (by simpa [andParts] using h)
-      exact this.mono fun l hl => List.mem_cons_of_mem _ hl
-
-theorem within_orParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (orParts (.or x y)).length)
-    {L' : List (SmtTerm × Bool)} {k top : Bool} {s : SmtTerm}, WithinA L' k true (orParts (.or x y))[j] s →
-    WithinA (((orParts (.or x y)).take j).flatMap orLits ++ L') k top (.or x y) s
-  | x, y, 0, _, L', k, top, s, h => by simpa [orParts] using (WithinA.orL (y := y) (top := top) h)
-  | x, y, j + 1, hj, L', k, top, s, h => by
-    simp only [orParts, List.getElem_cons_succ, List.length_cons, List.take_succ_cons, List.flatMap_cons,
-      List.append_assoc] at hj h ⊢
-    refine .orR (by simp [orLits]) ?_
-    rcases orParts_cases y with hy | hy | ⟨a, b, rfl⟩
-    · simp [hy] at hj
-    · have : j = 0 := by simp [hy] at hj; omega
-      subst this
-      simp only [hy, List.getElem_singleton, List.take_zero, List.flatMap_nil, List.nil_append] at h ⊢
-      exact h.mono fun l hl => by simp [hl]
-    · have := within_orParts a b j (by simpa [orParts] using hj) (top := true) (by simpa [orParts] using h)
-      exact this.mono fun l hl => List.mem_append_right _ hl
-
-theorem within_not {o : Ops} (hO : Hyp o) {L' : List (SmtTerm × Bool)} {k : Bool} {x s : SmtTerm}
-    (h : WithinA L' k true (.not x) s) (hs : o.call s = true) : WithinA L' k true x s := by
-  cases h with
-  | here => rw [hO.not_call (by intro _ _ h; cases h)] at hs; cases hs
-  | mark hm _ => simp [markOf] at hm
-  | op ha h => simp [entered, ownRule, argsOf] at ha; subst ha; exact h
-  | cond hc _ => simp [assumeOf] at hc
-
-theorem orC_single_not (l : SmtTerm) : orC [.not l] = .not l := by
-  simp [orC, simpler, List.eraseDups]; rfl
-
-/-- The groups of the operands, and the operands before each. -/
-theorem groups_split {α : Type} : ∀ (gs : List (List α)) (k : Nat) (hk : k < gs.length), (∀ g ∈ gs, g ≠ []) →
-    k ≤ ((gs.take k).flatten).length ∧ gs.flatten = (gs.take k).flatten ++ gs[k] ++ (gs.drop (k + 1)).flatten
-  | [], _, hk, _ => by simp at hk
-  | g :: gs, 0, _, _ => by simp
-  | g :: gs, k + 1, hk, hne => by
-    have ih := groups_split gs k (by simpa using hk) fun g' hg' => hne g' (by simp [hg'])
-    have hg : g ≠ [] := hne g (by simp)
-    have : 0 < g.length := List.length_pos_iff.mpr hg
-    simp only [List.take_succ_cons, List.flatten_cons, List.length_append, List.getElem_cons_succ,
-      List.drop_succ_cons]
-    refine ⟨by omega, ?_⟩
-    rw [ih.2]; simp
-
-theorem single_of_groups {α : Type} {gs : List (List α)} {ps : List α} (hf : gs.flatten = ps) (hne : ∀ g ∈ gs, g ≠ [])
-    {k : Nat} (hk : k < gs.length) {q : α} (hq : gs[k] = [q]) :
-    ∃ j, ∃ hj : j < ps.length, k ≤ j ∧ ps[j] = q ∧ ps.take j = (gs.take k).flatten := by
-  obtain ⟨h1, h2⟩ := groups_split gs k hk hne
-  rw [hf, hq] at h2
-  refine ⟨((gs.take k).flatten).length, by rw [h2]; simp, h1, by simp [h2], by rw [h2]; simp⟩
-
-/-! ### The calls that the generator emits are at the sites of their paths -/
-
-/-- The operands `ps` of a conjunction, each tame, kept by `andC`, with the fuel that its place in the chain
-leaves, at a place of `e₀` that evaluation reaches under `L` and the operands before it. -/
-def PartsAnd (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ps : List SmtTerm) : Prop :=
-  ∀ j (hj : j < ps.length), TameS o false ps[j] ∧ andC [ps[j]] = ps[j] ∧ 3 * termSize ps[j] + j + 2 < n ∧
-    Ctx o e₀ (L ++ (ps.take j).map (·, true)) true ps[j]
-
-/-- The same of a disjunction, whose operands before each don't hold. -/
-def PartsOr (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ps : List SmtTerm) : Prop :=
-  ∀ j (hj : j < ps.length), TameS o false ps[j] ∧ orC [ps[j]] = ps[j] ∧ 3 * termSize ps[j] + j + 2 < n ∧
-    Ctx o e₀ (L ++ (ps.take j).flatMap orLits) true ps[j]
-
-/-- The groups of a conjunction: each without calls, or a single operand as `PartsAnd` says. -/
-def AndHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (gs : List (List SmtTerm)) : Prop :=
-  ∀ k (hk : k < gs.length), (∀ q ∈ gs[k], NoCall o q ∧ LetsOk o q) ∨ ∃ q, gs[k] = [q] ∧ andC [q] = q ∧ TameS o false q ∧
-    3 * termSize q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true q
-
-def OrHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (gs : List (List SmtTerm)) : Prop :=
-  ∀ k (hk : k < gs.length), (∀ q ∈ gs[k], NoCall o q ∧ LetsOk o q) ∨ ∃ q, gs[k] = [q] ∧ orC [q] = q ∧ TameS o false q ∧
-    3 * termSize q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true q
-
-macro "mono" : tactic => `(tactic| repeat' (first
-  | exact mono_pathLits
-  | exact mono_calls
-  | exact mono_mem
-  | exact mono_const _
-  | apply Mono.and))
-
-section
-variable {o : Ops} {start e₀ : SmtTerm}
-
-variable (hO : Hyp o)
-include hO
-
-theorem calls_eq {P : List PathRow} {g r x : SmtTerm} (hr : NoCall o r) (h : CallsA o start e₀ P g x) :
-    CallsA o start e₀ P g (.eq r x) := fun fi hfi =>
-  (hO.callIn_eq hfi).elim (fun h' => (hr _ h').elim) (h fi)
-
-theorem calls_not {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P g x) :
-    CallsA o start e₀ P g (.not x) := fun fi hfi => h fi (hO.callIn_not hfi)
-
-theorem calls_notC {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P g x) :
-    CallsA o start e₀ P g (notC x) := fun fi hfi => h fi (hO.callIn_notC hfi)
-
-theorem tame_not {st : Bool} {x : SmtTerm} (h : TameS o st x) : TameS o st (.not x) := by
-  refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (by simp [letOf]) (by simp [letVarOf])
-    (fun f a h => by cases h)
-    (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
-    (fun b hb => by simp [bodiesOf] at hb) (fun a ha => ?_)
-  simp [argsOf] at ha; subst ha; simpa [visited, argsOf] using h
-
-theorem andHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : AndHyp o e₀ n L gs)
-    {k : Nat} (hk : k < gs.length) : (NoCall o (andC gs[k]) ∧ LetsOk o (andC gs[k])) ∨ (TameS o false (andC gs[k]) ∧ 3 * termSize (andC gs[k]) + k + 1 < n ∧
-      Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true (andC gs[k])) := by
-  rcases h k hk with hall | ⟨q, hq, hC, hT, hF, hX⟩
-  · exact .inl ⟨noCall_andC hO fun q hq => (hall q hq).1, letsOk_andC fun q hq => (hall q hq).2⟩
-  · rw [hq, hC]; exact .inr ⟨hT, hF, hX⟩
-
-theorem orHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : OrHyp o e₀ n L gs)
-    {k : Nat} (hk : k < gs.length) : (NoCall o (orC gs[k]) ∧ LetsOk o (orC gs[k])) ∨ (TameS o false (orC gs[k]) ∧ 3 * termSize (orC gs[k]) + k + 1 < n ∧
-      Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true (orC gs[k])) := by
-  rcases h k hk with hall | ⟨q, hq, hC, hT, hF, hX⟩
-  · exact .inl ⟨noCall_orC hO fun q hq => (hall q hq).1, letsOk_orC fun q hq => (hall q hq).2⟩
-  · rw [hq, hC]; exact .inr ⟨hT, hF, hX⟩
-
-theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
-    {L : List (SmtTerm × Bool)}
-    (hr : ∀ a ∈ argsOf e, Spec o start e₀ (r a) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x))
-    (hout : ∀ a st, Out o a ((r a) st).1) (hs : o.special e = false) (hself : o.call e = true → ∃ k, WithinA L k true e₀ e)
-    (hb : ∀ b ∈ bodiesOf e, NoCall o b) :
-    Spec o start e₀ (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x) := by
-  unfold recOp
-  refine spec_bind (Q := fun P res => CallsA o start e₀ P p res) mono_pathLits ?_ fun res => ?_
-  · unfold mapArgsM
-    refine spec_bind mono_pathLits (spec_mapM2 mono_pathLits (fun _ => mono_calls) hout hr) fun as =>
-      spec_pure fun P hp => ?_
-    have hl : as.length = (argsOf e).length := hp.2.1.length_eq.symm
-    intro fi hfi
-    cases hfi with
-    | here hc =>
-      rw [call_withArgsOf_out hO hs hp.2.1] at hc
-      obtain ⟨k, hk⟩ := hself hc
-      exact ⟨L, e, k, hp.1, hk, hc, as, hp.2.1, rfl⟩
-    | arg ha hs => rw [argsOf_withArgsOf e as hl] at ha; exact hp.2.2 _ ha _ hs
-    | body hb' hs => exact absurd hs (hb _ (bodies_withArgsOf hl hb') _)
-  · split
-    · split
-      · exact spec_pure fun _ h => h.2
-      · split
-        · next g' hg' =>
-          exact spec_bind (by mono) (spec_failure hO _ (by mono) fun P hp fi hfi =>
-            hp.2 fi (hO.guardCalls res g' hg' fi hfi)) fun _ => spec_pure fun _ h => h.1.2
-        · exact spec_pure fun _ h => h.2
-    · exact spec_pure fun _ h => h.2
-
-end
-
 /-! ### Merged calls keep the invariant
 
 `mergeLoop` merges a pair of calls `tc`, `ec` of the branches of the conditional on the then blocker `b1`: a
@@ -4467,6 +3785,689 @@ theorem spec_iteTail (hO : Hyp o) {pre : List PathRow → Prop} (hpre : Mono pre
   obtain ⟨hsF, hsubF, hQ⟩ := hk a a' sE hsE
     ⟨⟨hpre _ _ hsub0E hp, hQt a _ _ (hsubC.trans hcE.paths) hpA'.2⟩, hQe a' _ _ hcE.paths hqC⟩
   exact ⟨hsF, hsub0E.trans hsubF, hQ⟩
+
+end
+
+
+section
+variable {o : Ops} {start e₀ : SmtTerm}
+
+theorem spec_bindT {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : List PathRow → β → Prop}
+    (hm : Spec o start e₀ m (fun _ => True) (fun _ a => Q a))
+    (hf : ∀ a, Q a → Spec o start e₀ (f a) (fun _ => True) R) : Spec o start e₀ (m >>= f) (fun _ => True) R :=
+  spec_bind mono_true hm fun a st hs hp => hf a hp.2 st hs trivial
+
+theorem spec_pureT {α : Type} {Q : α → Prop} {a : α} (h : Q a) :
+    Spec o start e₀ (pure a : G α) (fun _ => True) (fun _ x => Q x) := spec_pure fun _ _ => h
+
+theorem spec_guardedT {b e : SmtTerm} (t : Tag) (h : NoCall o e) :
+    Spec o start e₀ (G.guarded b e t) (fun _ => True) (fun _ _ => True) :=
+  spec_guarded _ _ _ fun _ _ => calls_of_noCall h
+
+theorem spec_defineT {g id c : SmtTerm} (cs role : String) (hid : Blk o id) (h : NoCall o c) :
+    Spec o start e₀ (G.define g id c cs role) (fun _ => True) (fun _ _ => True) :=
+  spec_post (spec_define cs role mono_true hid fun _ _ => calls_of_noCall h) fun _ _ _ => trivial
+
+theorem noCall_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : NoCall o e) :
+    NoCall o c ∧ NoCall o b := by
+  exact assumeOf_closed argClosed_noCall h he
+
+variable (hO : Hyp o)
+include hO
+
+theorem spec_failureT {g c : SmtTerm} (cs : String) (h : NoCall o c) :
+    Spec o start e₀ (G.failure o g c cs) (fun _ => True) (fun _ _ => True) :=
+  spec_failure hO cs mono_true fun _ _ => calls_of_noCall h
+
+omit hO in
+theorem spec_bindQ {α β : Type} {m : G α} {f : α → G β} {pre : List PathRow → Prop} {Q : α → Prop}
+    {R : List PathRow → β → Prop} (hm : Spec o start e₀ m pre (fun _ a => Q a))
+    (hf : ∀ a, Q a → Spec o start e₀ (f a) pre R) (hpre : Mono pre) : Spec o start e₀ (m >>= f) pre R :=
+  spec_bind hpre hm fun a st hs hp => hf a hp.2 st hs hp.1
+
+omit hO in
+theorem spec_noteFailure (f : SmtTerm) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.noteFailure f) pre (fun _ _ => True) := by
+  unfold G.noteFailure; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
+
+omit hO in
+theorem spec_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.quant p pol inst q) pre (fun _ _ => True) := by
+  unfold G.quant; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
+
+/-- The failure literal of an assumption whose condition has a quantifier or an equality of quotients,
+which a hidden clause defines: its clauses have no call. -/
+theorem spec_failFresh {pre : List PathRow → Prop} (hpre : Mono pre) (p c : SmtTerm) {β : Type}
+    {k : SmtTerm → G β} {R : List PathRow → β → Prop} (hk : ∀ f, NoCall o f → Spec o start e₀ (k f) pre R) :
+    Spec o start e₀ (do
+        let f ← G.fresh o "fail" .Bool
+        G.guarded p (.eq f (andC [p, .not c])) meantTag
+        G.meaning f (andC [p, .not c])
+        G.noteFailure f
+        G.defn (.imp f p) ("assume", "failure-path")
+        k f) pre R := by
+  refine spec_bindQ (spec_fresh_noCall hO "fail" .Bool) (fun f hf => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_guardedHidden _ _ rfl) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_meaning _ _) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_noteFailure _) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_defn _ _) (fun _ _ => ?_) hpre
+  exact hk f hf
+
+/-- A path under `p` where the condition `cond`, which has no call, holds. -/
+theorem spec_blkPath {pre : List PathRow → Prop} (hpre : Mono pre) (p cond : SmtTerm) (cs role : String)
+    (hc : NoCall o cond) {β : Type} {k : SmtTerm → G β} {R : List PathRow → β → Prop}
+    (hk : ∀ h, NoCall o h → Blk o h → Spec o start e₀ (k h) pre R) :
+    Spec o start e₀ (do
+        let h ← G.fresh o "b" .Bool
+        G.define p h cond cs role
+        k h) pre R := by
+  refine spec_bindQ (Q := fun r => NoCall o r ∧ Blk o r) (spec_fresh_blk hO) (fun h hh => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_post (spec_define cs role hpre hh.2 fun _ _ => calls_of_noCall hc)
+    fun _ _ _ => trivial) (fun _ _ => ?_) hpre
+  exact hk h hh.1 hh.2
+
+omit hO in
+/-- A clause under `g` of what `m`, which makes no call, gives. -/
+theorem spec_guardedOf {pre : List PathRow → Prop} (hpre : Mono pre) (g : SmtTerm) (t : Tag) {m : G SmtTerm}
+    (hm : Spec o start e₀ m (fun _ => True) (fun _ r => NoCall o r)) {β : Type} {k : G β}
+    {R : List PathRow → β → Prop} (hk : Spec o start e₀ k pre R) :
+    Spec o start e₀ (do G.guarded g (← m) t; k) pre R := by
+  refine spec_bindQ (Q := NoCall o) (spec_pre hm fun _ _ => trivial) (fun c hc => ?_) hpre
+  exact spec_bindQ (Q := fun _ => True) (spec_guarded _ _ _ fun _ _ => calls_of_noCall hc) (fun _ _ => hk) hpre
+
+theorem noCall_imp {x y : SmtTerm} (hx : NoCall o x) (hy : NoCall o y) : NoCall o (.imp x y) := fun s hs =>
+  (hO.callIn_imp hs).elim (hx s) (hy s)
+
+theorem noCall_forall {x : native_String} {T : SmtType} {b : SmtTerm} (hb : NoCall o b) :
+    NoCall o (.forall x T b) := by
+  intro s hs
+  cases hs with
+  | here hc => rw [hO.not_call (by intro _ _ h; cases h)] at hc; cases hc
+  | arg ha _ => simp [argsOf] at ha
+  | body hb' hs => simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'; exact hb s hs
+
+theorem noCall_mkForall {b : SmtTerm} (hb : NoCall o b) : ∀ vs, NoCall o (mkForall vs b)
+  | [] => hb
+  | (_, _) :: vs => noCall_forall hO (noCall_mkForall hb vs)
+
+theorem spec_fresh_bare (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => NoCall o r ∧ Bare o r ∧ ∃ s U, r = .UConst s U) :=
+  spec_post (spec_fresh o pfx T) fun _ _ ⟨n, h⟩ => by
+    subst h
+    obtain ⟨s, U, hs⟩ := hO.freshLeaf n pfx T
+    exact ⟨noCall_fresh hO n pfx T, bare_fresh hO n pfx T, s, U, hs⟩
+
+omit hO in
+/-- The conjuncts that `guardedConjs` makes have a property that implications and conjunctions keep, where
+the conjuncts that it is given have it. -/
+theorem guardedConjs_closed {P : SmtTerm → Prop} (himp : ∀ x y, P x → P y → P (.imp x y))
+    (hand : ∀ xs, (∀ x ∈ xs, P x) → P (andC xs)) {mayFail : SmtTerm → Bool} : ∀ {before cs : List SmtTerm},
+    (∀ y ∈ before, P y) → (∀ y ∈ cs, P y) → ∀ x ∈ guardedConjs mayFail before cs, P x
+  | _, [], _, _, x, hx => by simp [guardedConjs] at hx
+  | before, c :: cs, hb, hc, x, hx => by
+    simp only [guardedConjs, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · have hf : ∀ y ∈ before.filter mayFail, P y := fun y hy => hb y (List.mem_filter.mp hy).1
+      revert hf
+      split <;> intro hf
+      · exact hc c (by simp)
+      · exact himp _ _ (hand _ hf) (hc c (by simp))
+    · exact guardedConjs_closed himp hand (fun y hy => by
+        rcases List.mem_append.mp hy with hy | hy
+        · exact hb y hy
+        · simp only [List.mem_singleton] at hy; subst hy; exact hc _ (by simp))
+        (fun y hy => hc y (by simp [hy])) x hx
+
+omit hO in
+/-- The conjuncts of the body of a quantifier have a property of the body that arguments inherit and that
+implications and conjunctions keep. -/
+theorem forallConjuncts_closed {P : SmtTerm → Prop} (hP : ArgClosed P) (himp : ∀ x y, P x → P y → P (.imp x y))
+    (hand : ∀ xs, (∀ x ∈ xs, P x) → P (andC xs)) {vs : List (native_String × SmtType)} {b : SmtTerm} (hb : P b) :
+    ∀ x ∈ forallConjuncts o vs b, P x.1 := by
+  intro x hx
+  unfold forallConjuncts at hx
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
+  exact guardedConjs_closed himp hand (by simp) (andParts_closed hP hb) c hc
+
+omit hO in
+theorem letsOk_imp {x y : SmtTerm} (hx : LetsOk o x) (hy : LetsOk o y) : LetsOk o (.imp x y) :=
+  ⟨fun ⟨_, _, h, _⟩ => by simp [letVarOf] at h, fun a ha => by
+    simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact hx
+    · exact hy, by simp [bodiesOf]⟩
+
+omit hO in
+theorem spec_mapMQ {α : Type} {f : α → G SmtTerm} {Q : SmtTerm → Prop} :
+    ∀ {l : List α}, (∀ a ∈ l, Spec o start e₀ (f a) (fun _ => True) (fun _ r => Q r)) →
+      Spec o start e₀ (l.mapM f) (fun _ => True) (fun _ rs => ∀ r ∈ rs, Q r)
+  | [], _ => spec_pure (by simp)
+  | a :: l, h => by
+    rw [List.mapM_cons]
+    refine spec_bindT (h a (by simp)) fun b hb => ?_
+    refine spec_bindT (spec_mapMQ fun a ha => h a (by simp [ha])) fun bs hbs => spec_pureT ?_
+    intro r hr
+    simp only [List.mem_cons] at hr
+    rcases hr with rfl | hr
+    · exact hb
+    · exact hbs r hr
+
+/-- What `recForall` makes of a quantifier without calls, in its body too, has none, and is bare where the
+quantifier is. -/
+theorem spec_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {p e : SmtTerm} {pol : Option Bool}
+    (hr : ∀ p' a pol', NoCall o a → LetsOk o a → Spec o start e₀ (r p' a pol') (fun _ => True)
+      (fun _ x => NoCall o x ∧ (Bare o a → Bare o x)))
+    (he : NoCall o e) (hle : LetsOk o e) :
+    Spec o start e₀ (recForall o r p e pol) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
+  have hL := leafy_bare hO
+  unfold recForall
+  rw [hO.noLift e]
+  dsimp only
+  refine spec_bindT (spec_mapMQ (Q := fun _ => True) fun a ha => by simp at ha) fun _ _ => ?_
+  generalize hvb : forallVars e = vb
+  obtain ⟨vs, b⟩ := vb
+  have hb : NoCall o b := by
+    have := free_forallVars _ (free_of_noCall he); rw [hvb] at this; exact noCall_of_free this
+  have hlb : LetsOk o b := by have := free_forallVars _ hle; rw [hvb] at this; exact this
+  have hbb : Bare o e → Bare o b := fun hbe => by have := free_forallVars _ hbe; rw [hvb] at this; exact this
+  dsimp only
+  refine spec_bindT (spec_mapMQ (Q := fun x => NoCall o x ∧ (Bare o e → Bare o x)) fun x hx => ?_) fun res hres =>
+    spec_pureT ⟨noCall_andC hO fun x hx => (hres x hx).1, fun hbe => free_andC hL fun x hx => (hres x hx).2 hbe⟩
+  obtain ⟨c, args⟩ := x
+  have hc : NoCall o c := forallConjuncts_closed argClosed_noCall (fun _ _ => noCall_imp hO)
+    (fun _ => noCall_andC hO) hb _ hx
+  have hlc : LetsOk o c := forallConjuncts_closed argClosed_free (fun _ _ => letsOk_imp) (fun _ => letsOk_andC) hlb _ hx
+  have hbc : Bare o e → Bare o c := fun hbe => free_forallConjuncts hL (hbb hbe) _ hx
+  dsimp only
+  split
+  · exact spec_post (hr p c pol hc hlc) fun _ _ h => ⟨h.1, fun hbe => h.2 (hbc hbe)⟩
+  · split
+    · exact spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨noCall_bool hO true, fun _ => free_bool hL true⟩
+    · exact spec_bindT (spec_fresh_bare hO _ _) fun i hi => spec_bindT (spec_guardedHidden _ _ rfl) fun _ _ =>
+        spec_bindT (spec_meaning _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
+    · exact spec_bindT (spec_fresh_bare hO _ _) fun i hi => spec_bindT (spec_guardedHidden _ _ rfl) fun _ _ =>
+        spec_bindT (spec_meaning _ _) fun _ _ => spec_bindT (spec_fresh_noCall hO _ _) fun _ _ =>
+        spec_bindT (spec_defn _ _) fun _ _ => spec_bindT (spec_quant _ _ _ _) fun _ _ =>
+        spec_bindT (spec_quant _ _ _ _) fun _ _ => spec_pureT ⟨hi.1, fun _ => hi.2.1⟩
+
+/-- The two paths of an assumption whose condition is polarized: where it holds and where it fails. -/
+theorem spec_twoPaths {pre : List PathRow → Prop} (hpre : Mono pre) (p f : SmtTerm) (hf : NoCall o f) {β : Type}
+    {k : SmtTerm → SmtTerm → G β} {R : List PathRow → β → Prop}
+    (hk : ∀ h fl, NoCall o h → NoCall o fl → Spec o start e₀ (k h fl) pre R) :
+    Spec o start e₀ (do
+        let h ← G.fresh o "b" .Bool
+        let fl ← G.fresh o "b" .Bool
+        G.define p h (.not f) "assume" "assumption-holds"
+        G.define p fl f "assume" "assumption-fails"
+        k h fl) pre R := by
+  refine spec_bindQ (Q := fun r => NoCall o r ∧ Blk o r) (spec_fresh_blk hO) (fun h hh => ?_) hpre
+  refine spec_bindQ (Q := fun r => NoCall o r ∧ Blk o r) (spec_fresh_blk hO) (fun fl hfl => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_post (spec_define _ _ hpre hh.2
+    fun _ _ => calls_of_noCall (noCall_not hO hf)) fun _ _ _ => trivial) (fun _ _ => ?_) hpre
+  refine spec_bindQ (Q := fun _ => True) (spec_post (spec_define _ _ hpre hfl.2
+    fun _ _ => calls_of_noCall hf) fun _ _ _ => trivial) (fun _ _ => ?_) hpre
+  exact hk h fl hh.1 hfl.1
+/-- `letBound`: the value of a let, if it is a constant, or a fresh constant defined as it. -/
+theorem spec_letBound {p re : SmtTerm} (hre : NoCall o re) (hbre : Bare o re) :
+    Spec o start e₀ (letBound o p re) (fun _ => True)
+      (fun _ b => NoCall o b ∧ Bare o b ∧ ∃ s T, b = .UConst s T) := by
+  unfold letBound
+  split
+  · next s T => exact spec_pureT ⟨hre, hbre, s, T, rfl⟩
+  · exact spec_bindT (spec_fresh_bare hO _ _) fun lt hlt =>
+      spec_bindT (spec_guardedT _ (noCall_eq hO hlt.1 hre)) fun _ _ =>
+        spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hlt
+
+set_option linter.unusedTactic false in
+/-- **What the generator makes of a term without calls has none**, and the clauses that it adds mention
+none, where the values of its lets are `Bare`; and what it makes of a `Bare` term is `Bare`. -/
+theorem spec_free : ∀ n : Nat,
+    (∀ p fs e pol, NoCall o e → LetsOk o e → Spec o start e₀ (rec o n p fs e pol) (fun _ => True)
+      (fun _ r => NoCall o r ∧ (Bare o e → Bare o r))) ∧
+    (∀ p fs ms b pol, (∀ m ∈ ms, NoCall o m ∧ LetsOk o m) → NoCall o b → LetsOk o b →
+      Spec o start e₀ (recLets o n p fs ms b pol) (fun _ => True)
+        (fun _ r => NoCall o r ∧ ((∀ m ∈ ms, Bare o m) → Bare o b → Bare o r))) ∧
+    (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x ∧ LetsOk o x) →
+      Spec o start e₀ (recAnd o n p fs ps pol) (fun _ => True)
+        (fun _ r => NoCall o r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
+    (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x ∧ LetsOk o x) →
+      Spec o start e₀ (andChain o n r p fs xs pol) (fun _ => True)
+        (fun _ r => NoCall o r ∧ ((∀ x ∈ xs, Bare o x) → Bare o r))) ∧
+    (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x ∧ LetsOk o x) →
+      Spec o start e₀ (recOr o n p fs ps pol) (fun _ => True)
+        (fun _ r => NoCall o r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
+    (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x ∧ LetsOk o x) →
+      Spec o start e₀ (orChain o n r p fs xs pol) (fun _ => True)
+        (fun _ r => NoCall o r ∧ ((∀ x ∈ xs, Bare o x) → Bare o r)))
+  | 0 => by
+    have hL := leafy_bare hO
+    refine ⟨fun p fs e pol he _ => ?_, fun p fs ms b pol _ hb _ => ?_, fun p fs ps pol hps => ?_,
+      fun r p fs xs pol hr hxs => ?_, fun p fs ps pol hps => ?_, fun r p fs xs pol hr hxs => ?_⟩
+    · rw [rec]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
+    · rw [recLets]; exact spec_bindT (spec_outside b) fun _ _ => spec_pureT ⟨hb, fun _ h => h⟩
+    · rw [recAnd]
+      exact spec_bindT (spec_outside _) fun _ _ =>
+        spec_pureT ⟨noCall_andOf hO fun x hx => (hps x hx).1, free_andOf hL⟩
+    · rw [andChain]
+      exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_andOf hO fun x hx => (hxs x hx).1))) fun _ _ =>
+        spec_pureT ⟨noCall_andOf hO fun x hx => (hxs x hx).1, free_andOf hL⟩
+    · rw [recOr]
+      exact spec_bindT (spec_outside _) fun _ _ =>
+        spec_pureT ⟨noCall_orOf hO fun x hx => (hps x hx).1, free_orOf hL⟩
+    · rw [orChain]
+      exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_orOf hO fun x hx => (hxs x hx).1))) fun _ _ =>
+        spec_pureT ⟨noCall_orOf hO fun x hx => (hxs x hx).1, free_orOf hL⟩
+  | n + 1 => by
+    have hL := leafy_bare hO
+    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := spec_free n
+    refine ⟨fun p fs e pol he hle => ?_, fun p fs ms b pol hms hb hlb => ?_, fun p fs ps pol hps => ?_,
+      fun r p fs xs pol hr hxs => ?_, fun p fs ps pol hps => ?_, fun r p fs xs pol hr hxs => ?_⟩
+    · unfold rec
+      by_cases hs : o.special e = true
+      · simp only [hs, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
+      have hsf : o.special e = false := by simpa using hs
+      simp only [hs, Bool.false_eq_true, ↓reduceIte]
+      cases hab : assumeOf e with
+      | some cb =>
+        obtain ⟨c, b⟩ := cb
+        obtain ⟨hc, hb⟩ := noCall_assumeOf hab he
+        obtain ⟨hlc, hlb⟩ := free_assumeOf hab hle
+        dsimp only
+        by_cases hm : mentions o.special 1000 c = true
+        · simp only [hm, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT ⟨he, id⟩
+        · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+          split
+          · refine spec_failFresh hO mono_true p c fun f hf => ?_
+            refine spec_blkPath hO mono_true p _ _ _ (noCall_not hO hf) fun h _ _ => ?_
+            exact spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1)
+              (spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩)
+          split
+          · exact spec_bindT (hrec p fs c _ hc hlc) fun c' hc' =>
+              spec_bindT (spec_failureT hO _ hc'.1) fun _ _ => spec_post (hrec p fs b pol hb hlb) fun _ _ h =>
+                ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
+          · refine spec_failFresh hO mono_true p c fun f hf => ?_
+            refine spec_twoPaths hO mono_true p f hf fun h fl _ _ => ?_
+            refine spec_guardedOf mono_true h _ (spec_post (hrec h fs c _ hc hlc) fun _ _ h => h.1) ?_
+            exact spec_bindT (hrec fl fs c _ hc hlc) fun e' he' =>
+              spec_bindT (spec_guardedT _ (noCall_not hO he'.1)) fun _ _ =>
+                spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_assumeOf hab hbe).2⟩
+      | none =>
+      dsimp only
+      cases hl : letOf e with
+      | some mb =>
+        obtain ⟨marks, b⟩ := mb
+        obtain ⟨hms, hb⟩ := free_letOf hl (free_of_noCall he)
+        obtain ⟨hlms, hlb⟩ := free_letOf hl hle
+        exact spec_post (hlets p fs marks b pol (fun m hm => ⟨noCall_of_free (hms m hm), hlms m hm⟩)
+          (noCall_of_free hb) hlb) fun _ _ h => ⟨h.1, fun hbe => h.2 (free_letOf hl hbe).1 (free_letOf hl hbe).2⟩
+      | none =>
+      dsimp only
+      have hq := hO.noQuotEq e
+      have hqa := hO.noQuotArg e
+      have hcl := hO.noClass e
+      have hk := hO.noInv e
+      cases e
+      case «forall» x T b' =>
+        exact spec_recForall hO (fun p' a pol' ha hla => hrec p' fs a pol' ha hla) he hle
+      all_goals try dsimp only
+      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+      all_goals first
+        | exact spec_recOp_free hO (fun a ha => hrec p fs a none (he.arg ha) (hle.arg ha))
+            (fun a st => ⟨n, p, fs, none, st, rfl⟩) hsf he
+        | skip
+      case not x =>
+        exact spec_bindT (hrec p fs x _ (he.arg (by simp [argsOf])) (hle.arg (by simp [argsOf]))) fun x' hx' =>
+          spec_pureT ⟨noCall_not hO hx'.1, fun hbe => free_not hL (hx'.2 (hbe.arg (by simp [argsOf])))⟩
+      case imp l r =>
+        have hl : NoCall o l := he.arg (by simp [argsOf])
+        have hr : NoCall o r := he.arg (by simp [argsOf])
+        have hll : LetsOk o l := hle.arg (by simp [argsOf])
+        have hlr : LetsOk o r := hle.arg (by simp [argsOf])
+        split
+        · refine spec_post (hor p fs _ pol (by
+            intro x hx
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+            rcases hx with rfl | rfl
+            · exact ⟨noCall_not hO hl, letsOk_not hll⟩
+            · exact ⟨hr, hlr⟩)) fun _ _ h => ⟨h.1, fun hbe => h.2 fun x hx => ?_⟩
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+          rcases hx with rfl | rfl
+          · exact free_not hL (hbe.arg (by simp [argsOf]))
+          · exact hbe.arg (by simp [argsOf])
+        · exact spec_bindT (hrec p fs l none hl hll) fun l' hl' => spec_bindT (hrec p fs r none hr hlr) fun r' hr' =>
+            spec_pureT ⟨noCall_impliesC hO 1000 hl'.1 hr'.1, fun hbe =>
+              free_impliesC hL 1000 (hl'.2 (hbe.arg (by simp [argsOf]))) (hr'.2 (hbe.arg (by simp [argsOf])))⟩
+      case and x y =>
+        exact spec_post (hand p fs _ pol fun q hq =>
+          ⟨noCall_of_free (free_andParts (free_of_noCall he) q hq), free_andParts hle q hq⟩) fun _ _ h =>
+            ⟨h.1, fun hbe => h.2 fun q hq => free_andParts hbe q hq⟩
+      case or x y =>
+        exact spec_post (hor p fs _ pol fun q hq =>
+          ⟨noCall_of_free (free_orParts (free_of_noCall he) q hq), free_orParts hle q hq⟩) fun _ _ h =>
+            ⟨h.1, fun hbe => h.2 fun q hq => free_orParts hbe q hq⟩
+      case ite c t el =>
+        have hc : NoCall o c := he.arg (by simp [argsOf])
+        have ht : NoCall o t := he.arg (by simp [argsOf])
+        have hel : NoCall o el := he.arg (by simp [argsOf])
+        have hlc : LetsOk o c := hle.arg (by simp [argsOf])
+        have hlt : LetsOk o t := hle.arg (by simp [argsOf])
+        have hlel : LetsOk o el := hle.arg (by simp [argsOf])
+        split
+        · exact spec_pureT ⟨he, id⟩
+        · refine spec_bindT (spec_fresh_blk hO) fun b1 hb1 => spec_bindT (spec_fresh_blk hO) fun b2 hb2 =>
+            spec_bindT (spec_fresh_bare hO _ _) fun r hr => ?_
+          refine spec_bindT (hrec p fs c none hc hlc) fun c' hc' => ?_
+          refine spec_bindT (spec_defineT _ _ hb1.2 hc'.1) fun _ _ => ?_
+          refine spec_bindT (spec_defineT _ _ hb2.2 (noCall_notC hO hc'.1)) fun _ _ => ?_
+          refine spec_get_bind fun _ => ?_
+          refine spec_bindT (spec_own (hrec b1 _ t pol ht hlt)) fun t' ht' => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_eq hO hr.1 ht'.1)) fun _ _ => ?_
+          refine spec_get_bind fun _ => ?_
+          refine spec_bindT (spec_own (hrec b2 _ el pol hel hlel)) fun el' hel' => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_eq hO hr.1 hel'.1)) fun _ _ => ?_
+          rw [mergeCalls_none hO.noMerge _ _ _ _, pure_bind]
+          exact spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
+    · cases ms with
+      | nil => rw [recLets]; exact spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun _ hbb => h.2 hbb⟩
+      | cons m ms =>
+        rw [recLets]
+        split
+        · exact spec_post (hlets p fs ms b pol (fun m' h => hms m' (by simp [h])) hb hlb) fun _ _ h =>
+            ⟨h.1, fun hbm hbb => h.2 (fun m' h' => hbm m' (by simp [h'])) hbb⟩
+        · next x v hv =>
+          have hmm := hms m (by simp)
+          have hvf : NoCall o v := noCall_of_free (free_letVarOf hv (free_of_noCall hmm.1))
+          have hlv : LetsOk o v := free_letVarOf hv hmm.2
+          have hbv : Bare o v := Classical.byContradiction fun hn => hmm.2.not ⟨x, v, hv, hn⟩
+          refine spec_bindT (hrec p fs v none hvf hlv) fun re hre => ?_
+          refine spec_bindT (spec_letBound hO hre.1 (hre.2 hbv)) fun bound hbound => ?_
+          obtain ⟨hbn, hbb, s, T, rfl⟩ := hbound
+          exact spec_post (hlets p fs ms _ pol (fun m' h => hms m' (by simp [h]))
+            (noCall_replaceT hO (by simp [argsOf]) (Classical.byContradiction hbb.not) hbn 1000 hb)
+            (letsOk_replaceT hO ⟨s, T, rfl⟩ hbb 1000 hlb)) fun _ _ h =>
+              ⟨h.1, fun hbm hbb' => h.2 (fun m' h' => hbm m' (by simp [h'])) (free_replaceT hL hbb 1000 hbb')⟩
+    · rw [recAnd]
+      have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, NoCall o x ∧ LetsOk o x := by
+        intro x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact ⟨noCall_andC hO fun y hy => (hps y (mem_simpleGroups hg hy)).1,
+          letsOk_andC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
+      have hgb : (∀ x ∈ ps, Bare o x) → ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, Bare o x := by
+        intro hb x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact free_andC hL fun y hy => hb y (mem_simpleGroups hg hy)
+      split
+      · next x hx => exact spec_pureT ⟨(hg x (by rw [hx]; simp)).1, fun hb => hgb hb x (by rw [hx]; simp)⟩
+      · exact spec_bindT (spec_fresh_bare hO _ _) fun r hr =>
+          spec_bindT (hachain r p fs _ pol hr.1 hg) fun m _ => spec_bindT (spec_meaning _ _) fun _ _ =>
+            spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
+    · cases xs with
+      | nil =>
+        rw [andChain]
+        exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_bool hO true))) fun _ _ =>
+          spec_pureT ⟨noCall_bool hO true, fun _ => free_bool hL true⟩
+      | cons x xs =>
+        cases xs with
+        | nil =>
+          rw [andChain]
+          exact spec_bindT (hrec p fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' =>
+            spec_bindT (spec_guardedT _ (noCall_eq hO hr hx'.1)) fun _ _ =>
+              spec_pureT ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
+        | cons y ys =>
+          rw [andChain]
+          rotate_left
+          · simp
+          refine spec_bindT (hrec p fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' => ?_
+          refine spec_bindT (spec_fresh_blk hO) fun b hb' => ?_
+          have hb := hb'.1
+          refine spec_bindT (spec_defineT _ _ hb'.2 hx'.1) fun _ _ => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) (noCall_notC hO hr)))
+            fun _ _ => ?_
+          exact spec_bindT (hachain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
+            spec_pureT ⟨noCall_and hO hx'.1 hrest.1, fun hbs => free_and hL (hx'.2 (hbs x (by simp)))
+              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+    · rw [recOr]
+      have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, NoCall o x ∧ LetsOk o x := by
+        intro x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact ⟨noCall_orC hO fun y hy => (hps y (mem_simpleGroups hg hy)).1,
+          letsOk_orC fun y hy => (hps y (mem_simpleGroups hg hy)).2⟩
+      have hgb : (∀ x ∈ ps, Bare o x) → ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, Bare o x := by
+        intro hb x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact free_orC hL fun y hy => hb y (mem_simpleGroups hg hy)
+      split
+      · next x hx => exact spec_pureT ⟨(hg x (by rw [hx]; simp)).1, fun hb => hgb hb x (by rw [hx]; simp)⟩
+      · exact spec_bindT (spec_fresh_bare hO _ _) fun r hr =>
+          spec_bindT (hochain r p fs _ pol hr.1 hg) fun m _ => spec_bindT (spec_meaning _ _) fun _ _ =>
+            spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
+    · cases xs with
+      | nil =>
+        rw [orChain]
+        exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_bool hO false))) fun _ _ =>
+          spec_pureT ⟨noCall_bool hO false, fun _ => free_bool hL false⟩
+      | cons x xs =>
+        cases xs with
+        | nil =>
+          rw [orChain]
+          exact spec_bindT (hrec p fs x pol (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' =>
+            spec_bindT (spec_guardedT _ (noCall_eq hO hr hx'.1)) fun _ _ =>
+              spec_pureT ⟨hx'.1, fun hb => hx'.2 (hb x (by simp))⟩
+        | cons y ys =>
+          rw [orChain]
+          rotate_left
+          · simp
+          refine spec_bindT (hrec p fs x _ (hxs x (by simp)).1 (hxs x (by simp)).2) fun x' hx' => ?_
+          refine spec_bindT (spec_fresh_blk hO) fun b hb' => ?_
+          have hb := hb'.1
+          refine spec_bindT (spec_defineT _ _ hb'.2 (noCall_notC hO hx'.1)) fun _ _ => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) hr)) fun _ _ => ?_
+          exact spec_bindT (hochain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
+            spec_pureT ⟨noCall_or hO hx'.1 hrest.1, fun hbs => free_or hL (hx'.2 (hbs x (by simp)))
+              (hrest.2 fun z hz => hbs z (by simp_all))⟩
+
+end
+
+/-! ### The places of the operands where the generator walks them -/
+
+/-- The places of `e` that evaluation reaches under `L'` are places of `e₀` that it reaches under `L ++ L'`. -/
+def Ctx (o : Ops) (e₀ : SmtTerm) (L : List (SmtTerm × Bool)) (top : Bool) (e : SmtTerm) : Prop :=
+  ∀ {k : Bool} L' s, o.call s = true → WithinA L' k top e s → ∃ k', WithinA (L ++ L') k' true e₀ s
+
+theorem xor_mem_of_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) :
+    SmtTerm.xor c (.Boolean false) ∈ argsOf e := by
+  unfold assumeOf at h
+  split at h
+  · cases h; simp [argsOf]
+  · cases h
+
+theorem mentions_mono {q q' : SmtTerm → Bool} (h : ∀ t, q t = true → q' t = true) :
+    ∀ n t, mentions q n t = true → mentions q' n t = true
+  | 0, _, _ => rfl
+  | n + 1, t, hm => by
+    simp only [mentions, Bool.or_eq_true, List.any_eq_true] at hm ⊢
+    rcases hm with hm | ⟨⟨a, ha⟩, _, hm⟩
+    · exact .inl (h _ hm)
+    · exact .inr ⟨⟨a, ha⟩, List.mem_attach _ _, mentions_mono h n a hm⟩
+
+theorem polarized_of_quantified {o : Ops} {c : SmtTerm} (h : quantified c = true) : polarized o c = true :=
+  mentions_mono (fun t ht => by simp [ht]) 1000 c h
+
+theorem markOf_of_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) : markOf e = some b := by
+  unfold assumeOf at h
+  split at h
+  · cases h; simp [markOf]
+  · cases h
+
+theorem markOf_none {e : SmtTerm} (ha : assumeOf e = none) (hl : letOf e = none) (hv : letVarOf e = none) :
+    markOf e = none := by
+  unfold markOf
+  split
+  · simp [assumeOf] at ha
+  · rw [hl, hv]; simp
+  · rfl
+
+theorem within_andParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (andParts (.and x y)).length)
+    {L' : List (SmtTerm × Bool)} {k top : Bool} {s : SmtTerm}, WithinA L' k true (andParts (.and x y))[j] s →
+    WithinA (((andParts (.and x y)).take j).map (·, true) ++ L') k top (.and x y) s
+  | x, y, 0, _, L', k, top, s, h => by simpa [andParts] using (WithinA.andL (y := y) (top := top) h)
+  | x, y, j + 1, hj, L', k, top, s, h => by
+    simp only [andParts, List.getElem_cons_succ, List.length_cons, List.take_succ_cons, List.map_cons,
+      List.cons_append] at hj h ⊢
+    refine .andR (by simp) ?_
+    rcases andParts_cases y with hy | hy | ⟨a, b, rfl⟩
+    · simp [hy] at hj
+    · have : j = 0 := by simp [hy] at hj; omega
+      subst this
+      simp only [hy, List.getElem_singleton, List.take_zero, List.map_nil, List.nil_append] at h ⊢
+      exact h.mono fun l hl => by simp [hl]
+    · have := within_andParts a b j (by simpa [andParts] using hj) (top := true) (by simpa [andParts] using h)
+      exact this.mono fun l hl => List.mem_cons_of_mem _ hl
+
+theorem within_orParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (orParts (.or x y)).length)
+    {L' : List (SmtTerm × Bool)} {k top : Bool} {s : SmtTerm}, WithinA L' k true (orParts (.or x y))[j] s →
+    WithinA (((orParts (.or x y)).take j).flatMap orLits ++ L') k top (.or x y) s
+  | x, y, 0, _, L', k, top, s, h => by simpa [orParts] using (WithinA.orL (y := y) (top := top) h)
+  | x, y, j + 1, hj, L', k, top, s, h => by
+    simp only [orParts, List.getElem_cons_succ, List.length_cons, List.take_succ_cons, List.flatMap_cons,
+      List.append_assoc] at hj h ⊢
+    refine .orR (by simp [orLits]) ?_
+    rcases orParts_cases y with hy | hy | ⟨a, b, rfl⟩
+    · simp [hy] at hj
+    · have : j = 0 := by simp [hy] at hj; omega
+      subst this
+      simp only [hy, List.getElem_singleton, List.take_zero, List.flatMap_nil, List.nil_append] at h ⊢
+      exact h.mono fun l hl => by simp [hl]
+    · have := within_orParts a b j (by simpa [orParts] using hj) (top := true) (by simpa [orParts] using h)
+      exact this.mono fun l hl => List.mem_append_right _ hl
+
+theorem within_not {o : Ops} (hO : Hyp o) {L' : List (SmtTerm × Bool)} {k : Bool} {x s : SmtTerm}
+    (h : WithinA L' k true (.not x) s) (hs : o.call s = true) : WithinA L' k true x s := by
+  cases h with
+  | here => rw [hO.not_call (by intro _ _ h; cases h)] at hs; cases hs
+  | mark hm _ => simp [markOf] at hm
+  | op ha h => simp [entered, ownRule, argsOf] at ha; subst ha; exact h
+  | cond hc _ => simp [assumeOf] at hc
+
+theorem orC_single_not (l : SmtTerm) : orC [.not l] = .not l := by
+  simp [orC, simpler, List.eraseDups]; rfl
+
+/-- The groups of the operands, and the operands before each. -/
+theorem groups_split {α : Type} : ∀ (gs : List (List α)) (k : Nat) (hk : k < gs.length), (∀ g ∈ gs, g ≠ []) →
+    k ≤ ((gs.take k).flatten).length ∧ gs.flatten = (gs.take k).flatten ++ gs[k] ++ (gs.drop (k + 1)).flatten
+  | [], _, hk, _ => by simp at hk
+  | g :: gs, 0, _, _ => by simp
+  | g :: gs, k + 1, hk, hne => by
+    have ih := groups_split gs k (by simpa using hk) fun g' hg' => hne g' (by simp [hg'])
+    have hg : g ≠ [] := hne g (by simp)
+    have : 0 < g.length := List.length_pos_iff.mpr hg
+    simp only [List.take_succ_cons, List.flatten_cons, List.length_append, List.getElem_cons_succ,
+      List.drop_succ_cons]
+    refine ⟨by omega, ?_⟩
+    rw [ih.2]; simp
+
+theorem single_of_groups {α : Type} {gs : List (List α)} {ps : List α} (hf : gs.flatten = ps) (hne : ∀ g ∈ gs, g ≠ [])
+    {k : Nat} (hk : k < gs.length) {q : α} (hq : gs[k] = [q]) :
+    ∃ j, ∃ hj : j < ps.length, k ≤ j ∧ ps[j] = q ∧ ps.take j = (gs.take k).flatten := by
+  obtain ⟨h1, h2⟩ := groups_split gs k hk hne
+  rw [hf, hq] at h2
+  refine ⟨((gs.take k).flatten).length, by rw [h2]; simp, h1, by simp [h2], by rw [h2]; simp⟩
+
+/-! ### The calls that the generator emits are at the sites of their paths -/
+
+/-- The operands `ps` of a conjunction, each tame, kept by `andC`, with the fuel that its place in the chain
+leaves, at a place of `e₀` that evaluation reaches under `L` and the operands before it. -/
+def PartsAnd (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ps : List SmtTerm) : Prop :=
+  ∀ j (hj : j < ps.length), TameS o false ps[j] ∧ andC [ps[j]] = ps[j] ∧ 3 * termSize ps[j] + j + 2 < n ∧
+    Ctx o e₀ (L ++ (ps.take j).map (·, true)) true ps[j]
+
+/-- The same of a disjunction, whose operands before each don't hold. -/
+def PartsOr (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ps : List SmtTerm) : Prop :=
+  ∀ j (hj : j < ps.length), TameS o false ps[j] ∧ orC [ps[j]] = ps[j] ∧ 3 * termSize ps[j] + j + 2 < n ∧
+    Ctx o e₀ (L ++ (ps.take j).flatMap orLits) true ps[j]
+
+/-- The groups of a conjunction: each without calls, or a single operand as `PartsAnd` says. -/
+def AndHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (gs : List (List SmtTerm)) : Prop :=
+  ∀ k (hk : k < gs.length), (∀ q ∈ gs[k], NoCall o q ∧ LetsOk o q) ∨ ∃ q, gs[k] = [q] ∧ andC [q] = q ∧ TameS o false q ∧
+    3 * termSize q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true q
+
+def OrHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (gs : List (List SmtTerm)) : Prop :=
+  ∀ k (hk : k < gs.length), (∀ q ∈ gs[k], NoCall o q ∧ LetsOk o q) ∨ ∃ q, gs[k] = [q] ∧ orC [q] = q ∧ TameS o false q ∧
+    3 * termSize q + k + 1 < n ∧ Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true q
+
+macro "mono" : tactic => `(tactic| repeat' (first
+  | exact mono_pathLits
+  | exact mono_calls
+  | exact mono_mem
+  | exact mono_const _
+  | apply Mono.and))
+
+section
+variable {o : Ops} {start e₀ : SmtTerm}
+
+variable (hO : Hyp o)
+include hO
+
+theorem calls_eq {P : List PathRow} {g r x : SmtTerm} (hr : NoCall o r) (h : CallsA o start e₀ P g x) :
+    CallsA o start e₀ P g (.eq r x) := fun fi hfi =>
+  (hO.callIn_eq hfi).elim (fun h' => (hr _ h').elim) (h fi)
+
+theorem calls_not {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P g x) :
+    CallsA o start e₀ P g (.not x) := fun fi hfi => h fi (hO.callIn_not hfi)
+
+theorem calls_notC {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P g x) :
+    CallsA o start e₀ P g (notC x) := fun fi hfi => h fi (hO.callIn_notC hfi)
+
+theorem tame_not {st : Bool} {x : SmtTerm} (h : TameS o st x) : TameS o st (.not x) := by
+  refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (by simp [letOf]) (by simp [letVarOf])
+    (fun f a h => by cases h)
+    (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+    (fun b hb => by simp [bodiesOf] at hb) (fun a ha => ?_)
+  simp [argsOf] at ha; subst ha; simpa [visited, argsOf] using h
+
+theorem andHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : AndHyp o e₀ n L gs)
+    {k : Nat} (hk : k < gs.length) : (NoCall o (andC gs[k]) ∧ LetsOk o (andC gs[k])) ∨ (TameS o false (andC gs[k]) ∧ 3 * termSize (andC gs[k]) + k + 1 < n ∧
+      Ctx o e₀ (L ++ (gs.take k).flatten.map (·, true)) true (andC gs[k])) := by
+  rcases h k hk with hall | ⟨q, hq, hC, hT, hF, hX⟩
+  · exact .inl ⟨noCall_andC hO fun q hq => (hall q hq).1, letsOk_andC fun q hq => (hall q hq).2⟩
+  · rw [hq, hC]; exact .inr ⟨hT, hF, hX⟩
+
+theorem orHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : OrHyp o e₀ n L gs)
+    {k : Nat} (hk : k < gs.length) : (NoCall o (orC gs[k]) ∧ LetsOk o (orC gs[k])) ∨ (TameS o false (orC gs[k]) ∧ 3 * termSize (orC gs[k]) + k + 1 < n ∧
+      Ctx o e₀ (L ++ (gs.take k).flatten.flatMap orLits) true (orC gs[k])) := by
+  rcases h k hk with hall | ⟨q, hq, hC, hT, hF, hX⟩
+  · exact .inl ⟨noCall_orC hO fun q hq => (hall q hq).1, letsOk_orC fun q hq => (hall q hq).2⟩
+  · rw [hq, hC]; exact .inr ⟨hT, hF, hX⟩
+
+theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
+    {L : List (SmtTerm × Bool)}
+    (hr : ∀ a ∈ argsOf e, Spec o start e₀ (r a) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x))
+    (hout : ∀ a st, Out o a ((r a) st).1) (hs : o.special e = false) (hself : o.call e = true → ∃ k, WithinA L k true e₀ e)
+    (hb : ∀ b ∈ bodiesOf e, NoCall o b) :
+    Spec o start e₀ (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x) := by
+  unfold recOp
+  refine spec_bind (Q := fun P res => CallsA o start e₀ P p res) mono_pathLits ?_ fun res => ?_
+  · unfold mapArgsM
+    refine spec_bind mono_pathLits (spec_mapM2 mono_pathLits (fun _ => mono_calls) hout hr) fun as =>
+      spec_pure fun P hp => ?_
+    have hl : as.length = (argsOf e).length := hp.2.1.length_eq.symm
+    intro fi hfi
+    cases hfi with
+    | here hc =>
+      rw [call_withArgsOf_out hO hs hp.2.1] at hc
+      obtain ⟨k, hk⟩ := hself hc
+      exact ⟨L, e, k, hp.1, hk, hc, as, hp.2.1, rfl⟩
+    | arg ha hs => rw [argsOf_withArgsOf e as hl] at ha; exact hp.2.2 _ ha _ hs
+    | body hb' hs => exact absurd hs (hb _ (bodies_withArgsOf hl hb') _)
+  · split
+    · split
+      · exact spec_pure fun _ h => h.2
+      · split
+        · next g' hg' =>
+          exact spec_bind (by mono) (spec_failure hO _ (by mono) fun P hp fi hfi =>
+            hp.2 fi (hO.guardCalls res g' hg' fi hfi)) fun _ => spec_pure fun _ h => h.1.2
+        · exact spec_pure fun _ h => h.2
+    · exact spec_pure fun _ h => h.2
 
 end
 
