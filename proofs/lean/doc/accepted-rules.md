@@ -301,8 +301,10 @@ step of a target that means its calls, as the intended model check asks (`LoopCu
 premise on the certificate, `PrintedThroughViews`: each instance is printed from its template through its view
 (`PrintedInstance.Ok`), and each blocker and candidate of such a step clash or are those of a site of an instance
 printed before the step, activated by a call that the steps before activate; with `KeptConds` and `KeptCalls` of
-the bodies. The other premise is that the view is the substitution of the parameters on the conditions that
-evaluation reaches the site under.
+the bodies. The other premise is that the view is the substitution of the parameters on the subterms of the
+body: reaching a site consults only conditions of the body (`Reach.sub`). An earlier form asked it of every
+literal list under which the site is reached, which no view can meet, since `Reach` holds for any list that
+contains the literals it consults.
 
 The checker doesn't read the rows as printed, though: it reads the definition of a local symbol of an instance as
 its meaning with the local symbols inside replaced by their own meanings (`Meanings.meanings`), so the row
@@ -343,6 +345,21 @@ the checker looks less far than the generator:
    read representatives stored in the state of the generator (`quotRep`), so their sites are not the source's.
    The branches of a conditional, which the generator runs with builds and reads of their own (`G.own`), keep
    what the clauses do (`spec_own`), as `Inv` is about the clauses alone.
+9. a call in the body of a quantifier (`Tame.bodies`): evaluation doesn't reach it, and its clauses are those
+   of the quantifier's own template, at its instances. The calls of a term (`CallIn`) include those in the bodies
+   of its quantifiers, so a body whose only calls are there goes the way of a body without calls (`spec_free`,
+   `spec_recForall`), and the clauses of hidden tags (`hiddenTag`, the meanings of instance and failure literals),
+   which are not printed, have no sites (`bodySites`, `spec_guardedHidden`).
+
+Which applications are calls depends only on the chain of applications of their function (`spine`: the
+function's symbol and how many arguments it is given, `Hyp.callHead`), so calls are told apart by their symbol.
+The generator keeps that chain where it walks an application that isn't special (`Hyp.chain`, `spine_rec`), so
+it keeps which of them are calls (`call_withArgsOf_out`). In a let, the variable is replaced by the value, if
+that is a constant, or by a fresh symbol, and its applications become applications of that constant; they are
+not calls as long as the constant is not the function of a call (`Headless`). Inox's typing gives that: a
+function symbol only appears applied. The model asks it of the values of the lets of a body without calls
+(`LetsOk`, a premise of `spec_free`, which also shows that what the generator makes of a `Bare` term is
+`Bare`); a tame body has no lets (`Tame.letsOk`).
 
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.

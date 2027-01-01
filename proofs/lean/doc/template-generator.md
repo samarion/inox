@@ -69,6 +69,41 @@ The rest are the cases that the model doesn't cover yet: the guards of selectors
 constructors with invariants, the ranks of calls, uninterpreted calls, typings, quantifiers and
 merged calls.
 
+## Quantifiers
+
+The `Forall` case (`recForall`) is Inox's: the assumptions that `liftAssumptions` lifts out of the
+quantifier hold on the path, and each conjunct of its body (`forallConjuncts`: under partial functions,
+a conjunct holds where those before it that may fail do) is a quantifier of the variables it keeps,
+whose template is registered (`Clauses.quants`, with its path, its polarity and its literal). At the
+polarity `true` the conjunct is `true`; at `false` it is the literal `inst` of the instances of its
+template; at none, it is the literal of the negative template, and a literal `neg-inst` equal to it
+(`forall`/`negated-instance`) is the path of the positive one. A conjunct that keeps no variable is
+what `rec` makes of it. Assumptions take Inox's three cases: a quantified condition under partial
+functions leaves its failure literal free on its path (`assumption-holds`), a polarized one has a path
+where it fails too (`assumption-fails`), and the others fail where the condition doesn't hold.
+
+`genQuant` is the template of an instance of a quantifier (`QuantificationTemplate`): the clauses of
+its body under the blocker `start`, and `(=> start (=> dom p))` (`forall`/`body`), or where negative
+`(=> start (= inst (=> dom p)))` (`forall`/`instance`), with `p` or `(or p fails)` where its evaluation
+may fail. An instance of an axiom is the template at the arguments of a matcher under the blocker of
+the matcher, and a counterexample is the negative template at fresh values: both are `genQuant` at
+the view of the instance, as the instances of bodies are `genBody`.
+
+The literals that no clause of a template defines, the literals of the instances and the failure
+literals that Inox leaves free, get a guarded definition as their meaning, which isn't printed
+(`meantTag`, as the representatives read have `repTag`): the checker reads their meanings as their
+definitions. For a failure literal the model stores this meaning first, as the failure of the source
+condition: Inox stores it last, as that of its encoding at the polarity `false` where the condition is
+polarized, which its paths mention, so that the encoding and the literal would depend on each other.
+
+`Free` now looks into the bodies of quantifiers (`bodiesOf`), since the generator reads their conjuncts.
+What is proved (`GeneratorPaths`, `GeneratorLevels`, `GeneratorBridge`): the cases keep the paths of
+blockers and the ranks of the steps and of the meanings, and so does `genQuant`, at any matcher and
+blocker, where the literal of its instances is the template's (`genQuant_paths`, `genQuant_ranked`,
+`genQuant_orderedBy`). The steps that the checker reads off a counterexample (`RuleAcc.counterexample`,
+which takes the first definition of each constant that the instance makes, paths included) are not
+linked to the model yet.
+
 ## Positive blocks
 
 `PositiveBlocks.lean` asks that the steps that depend on each other are positive (`BlocksPositive`).
