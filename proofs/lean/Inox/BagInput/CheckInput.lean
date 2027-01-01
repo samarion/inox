@@ -547,10 +547,6 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
     (hQ : InterpsQuantOk C { R0 with interps := is })
     (hQS : InterpsQSkel { R0 with interps := is })
-    (hAdm : EncQuantAdm (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      ((varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-        ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)).lambdas (withInterps C { R0 with interps := is } Re).program))
     (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
       pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     {plain plainS : Ty → Prop}
@@ -577,7 +573,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   have := hKA
   simp only [withMerges, withInterps] at this
   refine no_solution_of_checkVars (Li := Li) hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ ?_ hit hQ
-    (guardsOk_interps_r _ hGd) hQS hAdm hGP hk hkS
+    (guardsOk_interps_r _ hGd) hQS hGP hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => (hL ps b ctx hm).imp_left (lamsCertOf_lams C R0 (withMerges C Re))

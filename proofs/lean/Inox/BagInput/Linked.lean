@@ -370,13 +370,6 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
         pure_expr (pSs (withInterps C { R0 with interps := is } Re).program) body = false →
         (∃ us0 pts0 r0 b0, Interpretation.Interpretation f us0 qs pts0 r0 b0 ∈ is ∧ pure_expr R0.sorts b0 = false) →
           Generic (withInterps C { R0 with interps := is } Re).program S [] (.Lambda (zip_params qs (erase_all pts)) body))
-    (hAdm : EncQuantAdm (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program))
-      C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      ((varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-        ((lamsCertOf C R0 (withMerges C Re)).entries ++
-          nonPureEntries (withInterps C { R0 with interps := is } Re).program)).lambdas
-        (withInterps C { R0 with interps := is } Re).program))
     (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
       pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     (hLi : InterpLamsEnc O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re).program
@@ -429,7 +422,7 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
   have hLLe := lamsListed_varOracle (O := O) (C := C) (R0 := { R0 with interps := is }) hAgE hNLe
     (fun _ _ _ _ _ _ hm hp => hNG S hAgE hGwE _ _ _ _ _ _ hm hp (hNO _ _ _ _ _ _ hm hp)) hLs
   refine no_solution_of_varsOf (Li := interpEntries { R0 with interps := is }) hO hR hE hTA hTW h is hid hL
-    hLi hit hGd hQ hQS hAdm hGP
+    hLi hit hGd hQ hQS hGP
     (varKeeps_of_check hO hTA hR hne hLLe hGwE hclE hWe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hW hasTyOk_prim (hH0 _ hG0) hp0)
@@ -462,9 +455,6 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (interpsQSkel_of_pure fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1)
     (fun _ _ _ _ _ _ _ _ _ _ _ ⟨_, _, _, _, hm, hp⟩ => by
       rw [(hIP _ _ _ _ _ _ hm).1] at hp; cases hp)
-    (fun _ _ _ _ _ _ _ _ hl _ _ hp => by
-      have e : pure_expr R0.sorts _ = true := (hIP _ _ _ _ _ _ (lookup_interpretation_mem hl).1).1
-      rw [hp] at e; cases e)
     (fun f _ => inBody_pure hIP f) (interpLamsEnc_pure hIP) hfit hit hGd hno vs
 
 end Inox.BagInput

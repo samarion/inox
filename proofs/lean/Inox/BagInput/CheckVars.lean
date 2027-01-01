@@ -8,6 +8,7 @@ public import Inox.BagInput.ArgSorts
 public import Inox.Joined.ProgramLams
 public import Inox.Joined.InterpLams
 public import Inox.Joined.AdmissibleMonoL
+public import Inox.BagInput.EncQuantAdmOf
 public import Inox.BagInput.DropOnlyOf
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -441,7 +442,6 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
         (QLDS O R0.program Re.program LC.entries R0.sorts C.names (sigOf C)) ps b tys)
     (hit : InputRead.InterpsTyped O R0) (hQ : InterpsQuantOk C R0) (hGd : GuardsOk C R0 Re)
     (hQS : InterpsQSkel R0)
-    (hAdm : EncQuantAdm (varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)) C R0 Re ((varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)).lambdas Re.program))
     (hGP : ∀ f, guardCheck C R0 Re f = true → pure_expr R0.sorts (inBody R0 f) = true)
     {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)) C R0 Re plain)
@@ -482,6 +482,11 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     have h := hif
     simp only [instsFitCheck, Bool.and_eq_true] at h
     exact h.1.2
+  have hAdm : EncQuantAdm (varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)) C R0 Re
+      ((varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)).lambdas Re.program) := by
+    rw [show (varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)).lambdas Re.program =
+      LC.entries ++ nonPureEntries Re.program from encOracle_lambdas]
+    exact encQuantAdm_of hO hi hb hpf hef hdc hUD hudP hIF hQS hit hGP _ _
   have hGi := instsHold_of_rel (interped_in hud hid hEn) hli
   have hGe := instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF hQS) hle
   have hLS : LC.Subst C R0 Re := LC.subst_of_check hb hpf hef
