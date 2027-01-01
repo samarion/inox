@@ -49,3 +49,21 @@ merged into one (`cp -rs` both into a new folder). It takes about 15 seconds a f
   (e.g. `lambda b. if mult(v b, c b) == 1 then 0 else <read of the representation of c b>`).
   Accepting eq_inv needs congruence over typed arguments only (a change to `CongruentFn` or to the shapes),
   which is a change to the core definitions, not a new check.
+
+## eq_inv: why congruence over typed arguments isn't a local change (checked on datatype-prop-invariants 630e6f3)
+
+- That branch leaves both blockers as they were: `CongruentFn` still asks for congruence on every `Alike` argument,
+  and `encodedQuotsB` still asks `invsHeldB`.
+- Where the congruence is used: `Decls.Fns.congruent`'s `res` field (Inox/Quotient/Congruent.lean:88). That is
+  where the fundamental theorem applies `CongruentFn` to arguments of a function value. It gets them from the
+  logical relation at `.sh T` (`r_sh`), which gives only `Alike`, so shape and equivalence, and no typing. Limiting
+  `CongruentFn` to arguments that meet the invariant then leaves `res` with nothing to apply it to.
+- Route 1, the relation carries invariants: `HasS`/`Good` on an ADT shape whose sort has an invariant would ask
+  `InvHolds`. That is the clean route, but those definitions have about 1,000 uses in 151 files (ValueEq, AllKeys,
+  Equal, the fundamental theorem and its users). It overlaps with the work on collections in function values.
+- Route 2, the model: build the solver's interpretation of a function value on the classes that break the
+  invariant by choice, instead of by applying the closure. This changes the model construction
+  (Joined/QuotModel.lean, LinkModel) and the congruence hypothesis of the final theorem.
+- Separately, an invariant that reads a bag still needs a proof of `InvsRead` through the encoding, along the lines
+  of `builts` (`builtVeq_of_check_congruent` on a `bodyVeqAt` check of the invariant's body).
+- Decision: eq_inv stays refused for now.
