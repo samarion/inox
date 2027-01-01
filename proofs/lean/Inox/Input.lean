@@ -191,7 +191,7 @@ partial def kindOf (E : Kinds) (S : CSig) (C : Scope) (Γ : List (Id × Kind)) :
   | .FPGreaterThan _ _ | .FPLessEquals _ _ | .FPGreaterEquals _ _ | .FPIsZero _ | .FPIsInfinite _
   | .FPIsNaN _ | .FPIsNegative _ | .FPIsPositive _ | .FPIsNormal _ | .FPIsSubnormal _ => .bool
   | .Forall _ _ | .PropNot _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropEquals _ _
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => .prop
+  | .PropIf _ _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => .prop
   | .FiniteSet _ t => .set ((E.of C t).getD .int)
   | .FractionLiteral _ _ | .FPToReal _ => .prim .real
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim .string

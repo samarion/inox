@@ -92,7 +92,7 @@ object Embedding {
       propEquality(l.getType, seen).isDefined
     case ElementOfSet(a, _) => hasFunctions(a.getType)
     case SubsetOf(a, _) => hasFunctions(a.getType)
-    case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
+    case IfExpr(c, t, f) => isProposition(c, seen, vars) || isProposition(t, seen, vars) || isProposition(f, seen, vars)
     case Assume(_, b) => isProposition(b, seen, vars)
     case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
     case v: Variable if vars(v.id) => true
