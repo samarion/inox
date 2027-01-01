@@ -390,6 +390,40 @@ def knownAlts (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T
     if r.z = z ∧ (tyBeq r.A A && kindLe r.k k && sameIn tenv r.tenv T r.T) = true then
       some G else none).take 2
 
+/-- Whether two terms may be equal, by the names and the indices in them to the depth `n`, without a look
+at their types. -/
+def maySame : Nat → SmtTerm → SmtTerm → Bool
+  | n + 1, .Apply f x, .Apply g y => maySame n x y && maySame n f g
+  | _ + 1, .UConst s _, .UConst s' _ => decide (s = s')
+  | _ + 1, .DtSel _ _ i j, .DtSel _ _ i' j' => decide (i = i') && decide (j = j')
+  | _ + 1, .DtCons _ _ i, .DtCons _ _ i' => decide (i = i')
+  | _ + 1, .Apply _ _, .UConst _ _ => false
+  | _ + 1, .UConst _ _, .Apply _ _ => false
+  | _, _, _ => true
+
+theorem maySame_self (n : Nat) (t : SmtTerm) : maySame n t t = true := by
+  induction n generalizing t with
+  | zero => rfl
+  | succ n ih => cases t <;> simp [maySame, ih]
+
+/-- `knownAlts`, which looks at the types in two terms only when their names agree. -/
+def knownAltsFast (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
+    List (List SmtTerm) :=
+  (c.known.filterMap fun (G, r) =>
+    if maySame 12 r.z z && (tyBeq r.A A && kindLe r.k k && sameIn tenv r.tenv T r.T) then
+      if r.z = z then some G else none
+    else none).take 2
+
+@[csimp] theorem knownAlts_eq_fast : @knownAlts = @knownAltsFast := by
+  funext c tenv z k T A
+  unfold knownAlts knownAltsFast
+  congr 1
+  congr 1
+  funext ⟨G, r⟩
+  by_cases h : r.z = z
+  · subst h; simp only [maySame_self, Bool.true_and, true_and, ite_true]
+  · simp only [h, false_and, ite_false, ite_self]
+
 /-- The condition that a typing symbol of the sets of `U` does not hold of the set `z` of values of the
 type `A`, for elements of the kind `e`. -/
 def setSyms (c : BuildSig) (full : Bool) (tenv : List TypeBinding) (e : LK) (U A : Ty) (z : SmtTerm) :
