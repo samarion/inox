@@ -306,7 +306,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
             obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg0
             rw [hfU]; exact isFnTy_of_graph hg1)
           obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (instsOf_ok hO hTW) hct
-          exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
+          exact param_typed_fn hO hTW (nf := !R.exact) (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hgt hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
             (fun h => by rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
@@ -341,7 +341,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           rw [Link.parKind, paramKind_argK (by rw [isFnTy_erase_eq]; exact hfn),
             LK.eqB_eq _ _ hke] at hk
           obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (instsOf_ok hO hTW) hdo
-          exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
+          exact param_typed_deep hD (foData_of_plain hQ) hO hTW (nf := !R.exact) (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
             (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hfA hLt hat hrA hty hSk

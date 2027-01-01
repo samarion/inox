@@ -207,7 +207,7 @@ theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
     rw [hl] at hw; cases hw
     have he : erase T0 = T0 := toldTy_erase (P := R.program) h1
     rw [he]
-    exact ((hR.told _ h1 _ _).1 ht).selfT
+    exact ((hR.told.1 _ h1 _ _).1 ht).selfT
   · exact (show CVal O R.program (erase T0) v from
       ⟨hv1, fun _ => hR.loose _ _ h1 ((perTy_defs _).trans hp) (erase_erase _) hv1⟩).selfT
 
@@ -319,7 +319,7 @@ theorem lamSem_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
     intro x hx
     obtain ⟨T, hT, ht⟩ := Option.any_eq_true _ _ |>.mp (List.all_eq_true.mp hv x hx)
     obtain ⟨v, hv, hvt⟩ := hS.2 x T hT
-    exact ⟨T, v, hT, toldTy_erase (P := R.program) ht, hv, (hR.told T ht [] v).1 hvt⟩
+    exact ⟨T, v, hT, toldTy_erase (P := R.program) ht, hv, (hR.told.1 T ht [] v).1 hvt⟩
   generalize hΓ : ((fvE l).filterMap fun x => (S.lookup x).map fun T => (x, erase T)) = Γ at hsm hU₀ hp
   have hlk : ∀ {x T}, ibVarTy Γ x = some T → x ∈ fvE l ∧ ∃ T0, S.lookup x = some T0 ∧ T = erase T0 := by
     subst hΓ
@@ -359,7 +359,7 @@ theorem lamSem_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
   replace hsm : sameB R.program _ _ _ _ = true := (sameB_defs _ _).trans hsm
   obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on hR) hU₀ hL₀ hsm).nil hGT hU
     hB' hB' hE hm
-  exact ⟨v, 0, hm, (hR.told _ hTo [] v).2 (toldTy_erase (P := R.program) hTo ▸ (csame_val hc).1)⟩
+  exact ⟨v, 0, hm, (hR.told.1 _ hTo [] v).2 (toldTy_erase (P := R.program) hTo ▸ (csame_val hc).1)⟩
 
 /-- The functions of `unintSems` have such values. -/
 theorem unintSems_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (htot : R.total = true)

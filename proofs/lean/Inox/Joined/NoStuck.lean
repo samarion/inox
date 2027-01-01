@@ -37,12 +37,22 @@ its parameters, wherever the variables of the input have those of a solution: it
 of the input whose values are of type-checked closures, its parameters are of types whose values
 that Inox types are so too, and it is of `noStuck` in their context, calling the functions of
 `lamGt`, whose bodies are of `noStuck` too. -/
-def nsQ (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
+def nsOk (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
   let GT := instL (lamGt R b)
   sideVars R (.Forall ps b) &&
     tcvTys (pSs R.program) (tcvSorts (pCs R.program) (pSs R.program)) (erase_params ps) &&
     noStuck (pFs R.program) (pCs R.program) (pSs R.program) GT (gtFns GT) (fun _ _ => false) 1000
       [] (nsCtx R ps b) b &&
     GT.all fun q => okBody (pFs R.program) (pCs R.program) (pSs R.program) GT q.1
+
+/-- What a checker knows of the instances of quantifiers: `ok ps b` where those of the quantifier over `ps` of the
+body `b` don't get stuck, and `fns` where the oracle admits each admissible function value. -/
+structure QInsts where
+  ok : List Param → Expr → Bool
+  fns : Bool
+
+/-- What the input knows of the instances of its quantifiers: those of `nsOk` don't get stuck, and the oracle admits
+each admissible function value but where the input says otherwise (`InputRead.exact`). -/
+def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact⟩
 
 end Inox.Joined
