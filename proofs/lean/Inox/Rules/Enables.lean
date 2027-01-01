@@ -685,21 +685,21 @@ theorem gBinds_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) :
   · cases hgd
 
 theorem eval_gNorm {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm) :
-    __smtx_model_eval M (gNorm p.gdefs p.norm K t) = __smtx_model_eval M t :=
+    __smtx_model_eval M (gNorm (gBinds p.gdefs K) p.norm t) = __smtx_model_eval M t :=
   (eval_normT (gBinds_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK) 8 _).trans (eval_norm hM hty t)
 
 /-- A call that evaluation goes through with the guarded definitions whose guards hold in place (`reachedG`)
 gives a value. -/
 theorem called_of_reachedG {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
-    (h : reachedG (condSrcOf r) p p.gdefs p.norm J K c = true) : Called G O P D S M c := by
+    (h : reachedG (condSrcOf r) p (gBinds p.gdefs K) p.norm J K c = true) : Called G O P D S M c := by
   have hf := eval_gNorm hO hTW hty hS hP hEnv hcs hp hM hJ hK
-  have hc : Called G O P D S M (spine (smtHead c) ((smtArgs c).map (gNorm p.gdefs p.norm K))) ↔
+  have hc : Called G O P D S M (spine (smtHead c) ((smtArgs c).map (gNorm (gBinds p.gdefs K) p.norm))) ↔
       Called G O P D S M c := called_map hf
-  have hK' : KSound M (K ++ K.map fun l => (gNorm p.gdefs p.norm K l.1, l.2)) := by
+  have hK' : KSound M (K ++ K.map fun l => (gNorm (gBinds p.gdefs K) p.norm l.1, l.2)) := by
     refine kSound_append hK fun k hk => ?_
     obtain ⟨k, hk', rfl⟩ := List.mem_map.mp hk
     exact (hf k.1).trans (hK k hk')
-  have hJ' : Inv G O P D S M (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map (gNorm p.gdefs p.norm K)))) := by
+  have hJ' : Inv G O P D S M (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map (gNorm (gBinds p.gdefs K) p.norm)))) := by
     intro j hj hv
     rcases List.mem_append.mp hj with hj | hj
     · exact hJ j hj hv
@@ -728,7 +728,7 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
     cases hq'
   · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
     simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with (((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | ⟨_, h⟩) | h
+    rcases h with (((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | h) | h
     · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
     · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
     · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
@@ -746,7 +746,8 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
       · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h)
       · exact (called_normCall hM hty).mp
           (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
-    · exact called_of_reachedG hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+    · simp only [reachedGG, Bool.and_eq_true] at h
+      exact called_of_reachedG hO hTW hty hS hP hEnv hcs hp hM hJ hK h.2
     · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs hp hM hJ 12 hK h
 
 end
