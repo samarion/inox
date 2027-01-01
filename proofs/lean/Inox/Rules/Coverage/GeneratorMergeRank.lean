@@ -58,6 +58,33 @@ theorem defSteps_eq {mk : native_String → Bool} {ds : List (SmtTerm × Tag)} {
   obtain ⟨x, -, c, T, rhs, hxe, -, rfl⟩ := mem_defSteps h
   exact ⟨c, T, rhs, hxe, rfl⟩
 
+/-- **A new step is of a symbol of no stored meaning.** -/
+theorem Grows.new_step_head {k : Nat} {s s' : St} (g : Grows X k s s') {st : native_String × SmtTerm}
+    (h : st ∈ s'.clauses.steps X.made) (hn : st ∉ s.clauses.steps X.made) : st.1 ∉ s.clauses.closed := by
+  have hkeep : ∀ st : native_String × SmtTerm, s'.clauses.keeps st = true → s.clauses.keeps st = true :=
+    fun st h => Clauses.keeps_of_sub g.paths h
+  rcases Clauses.mem_steps.mp h with h | ⟨h, hk⟩ | ⟨h, hk⟩
+  · unfold pathSteps at h
+    obtain ⟨q, hq, hqe⟩ := List.mem_filterMap.mp h
+    cases e : nameOf q.1 with
+    | none => rw [e] at hqe; cases hqe
+    | some d =>
+      rw [e] at hqe; cases hqe
+      refine g.news.paths q hq (fun hq' => hn (Clauses.mem_steps.mpr (.inl ?_))) d e
+      unfold pathSteps; exact List.mem_filterMap.mpr ⟨q, hq', by rw [e]; rfl⟩
+  · intro hc
+    have hl : st.1 ∈ s'.clauses.lhs X.made := List.mem_map_of_mem h
+    have hpn : st.1 ∉ s'.clauses.pathNames := by simpa [Clauses.keeps] using hk
+    obtain ⟨-, hne⟩ := mem_lhs_iff.mp (g.lhsClosed _ hl hc hpn)
+    obtain ⟨hm, x, hx, hst2⟩ := (mem_guardedSteps_iff _ st).mp h
+    obtain ⟨t, ht⟩ := g.guarded
+    rw [← ht, clausesOf_append] at hx
+    obtain ⟨y, ys, hy⟩ := List.exists_cons_of_ne_nil hne
+    rw [hy] at hx; simp only [List.cons_append, List.head?_cons, Option.some.injEq] at hx; subst hx
+    exact hn (Clauses.mem_steps.mpr (.inr (.inl ⟨(mem_guardedSteps_iff _ st).mpr ⟨hm, y, by rw [hy]; rfl, hst2⟩,
+      hkeep st hk⟩)))
+  · exact g.news.defs st h fun h' => hn (Clauses.mem_steps.mpr (.inr (.inr ⟨h', hkeep st hk⟩)))
+
 section block
 variable {L : native_String → Prop} {TE : List (SmtTerm × SmtTerm × Tag)} {v : St}
 

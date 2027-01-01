@@ -398,15 +398,12 @@ theorem mem_closed_of_nameOf {c : Clauses} {i : Nat} (h : i < c.meanings.length)
   List.mem_filterMap.mpr ⟨_, List.getElem_mem h, hs⟩
 
 open Classical in
-/-- **The state of the loop keeps the invariant in the context of the block**, where the symbols of `L` are
-frozen, and the constructions, the reads, the calls and the guards of the state of the loop mention no
-other symbol that the instance makes. -/
-theorem Inv2.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen X L (virt k0 TE s))
-    (hb : ∀ x ∈ s.builds, Free (Outside X L) x.2) (hr : ∀ x ∈ s.reads, Free (Outside X L) x.2)
-    (hc : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → ∀ u, SubT u x.2.1 → X.isCall u = true →
-      Free (Outside X L) u)
-    (hg : ∀ x ∈ s.clauses.guarded, Free (Outside X L) x.1) :
-    Inv2 (X.block L TE (virt k0 TE s)) s := by
+/-- **The rank of the state of the loop in the context of the block**: that of the whole state on `L`, the
+others on top. -/
+theorem RankOk.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen X L (virt k0 TE s))
+    {ρ : native_String → Nat} {B : Nat} (h : RankOk X.made X.hid (virt k0 TE s).clauses ρ B) :
+    RankOk (X.block L TE (virt k0 TE s)).made (X.block L TE (virt k0 TE s)).hid s.clauses
+      (fun d => if L d then ρ d else B) B := by
   have hsub : ∀ x ∈ s.clauses.guarded, x ∈ (virt k0 TE s).clauses.guarded := fun x hx => by
     rw [← List.take_append_drop k0 s.clauses.guarded] at hx
     simp only [virt, List.mem_append] at hx ⊢
@@ -448,7 +445,6 @@ theorem Inv2.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen
       rw [clausesOf_virt_of hnh]; exact hx
     · have h' := hdef st h
       exact ⟨Clauses.mem_steps.mpr (.inr (.inr ⟨h', hk⟩)), hL (hv.defsLt st h')⟩
-  obtain ⟨ρ, B, h⟩ := hv.ranked
   have hcl : ∀ d, d ∈ s.clauses.closed → (X.block L TE (virt k0 TE s)).hid d = false → L d := fun d hd hh => by
     rcases (block_hid_false hh).2 with h | ⟨h, -⟩
     · exact h
@@ -459,11 +455,8 @@ theorem Inv2.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen
     · rcases block_hid.mp e with e | ⟨e, -⟩
       · rw [(hF.closed d hL).2] at e; cases e
       · exact absurd hL e
-  refine ⟨hv.start, ⟨fun d => if L d then ρ d else B, B, ⟨fun d hd hh => ?_, fun d hd => ?_, fun st hst hh d hd hne ho => ?_,
-    fun i hi s0 hs0 hn hh d hd hne ho => ?_⟩⟩, hv.below, fun i hi d hd ho hn => hv.mranked i hi d (block_made_le hd) ho hn,
-    fun x hx => Known.to_block (hv.builds x hx) (hb x hx), fun x hx => Known.to_block (hv.reads x hx) (hr x hx),
-    fun d n hn hle hdc => ?_, fun x hx ht u hu hcu => ?_, fun x hx c T rhs he hm => hv.heads x (hsub x hx) c T rhs he (block_made_le hm),
-    hv.pathsLt, fun st h' => hv.defsLt st (hdef st h'), fun x hx => ?_⟩
+  refine ⟨fun d hd hh => ?_, fun d hd => ?_, fun st hst hh d hd hne ho => ?_,
+    fun i hi s0 hs0 hn hh d hd hne ho => ?_⟩
   · have hL := hcl d hd hh
     simp only [hL, ↓reduceIte]; exact h.bound d hd (hF.closed d hL).2
   · have : ¬ L d := fun hL => by
@@ -481,6 +474,30 @@ theorem Inv2.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen
     have hLd := hF.firsts i hi s0 hs0 hn hL d hd' hne ho
     simp only [hL, hLd, ↓reduceIte]
     exact h.firsts i hi s0 hs0 hn (hF.closed _ hL).2 d hd' hne ho
+
+open Classical in
+/-- **The state of the loop keeps the invariant in the context of the block**, where the symbols of `L` are
+frozen, and the constructions, the reads, the calls and the guards of the state of the loop mention no
+other symbol that the instance makes. -/
+theorem Inv2.block {k0 : Nat} {s : St} (hv : Inv2 X (virt k0 TE s)) (hF : Frozen X L (virt k0 TE s))
+    (hb : ∀ x ∈ s.builds, Free (Outside X L) x.2) (hr : ∀ x ∈ s.reads, Free (Outside X L) x.2)
+    (hc : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → ∀ u, SubT u x.2.1 → X.isCall u = true →
+      Free (Outside X L) u)
+    (hg : ∀ x ∈ s.clauses.guarded, Free (Outside X L) x.1) :
+    Inv2 (X.block L TE (virt k0 TE s)) s := by
+  have hsub : ∀ x ∈ s.clauses.guarded, x ∈ (virt k0 TE s).clauses.guarded := fun x hx => by
+    rw [← List.take_append_drop k0 s.clauses.guarded] at hx
+    simp only [virt, List.mem_append] at hx ⊢
+    rcases hx with hx | hx
+    · exact .inl (.inl hx)
+    · exact .inr hx
+  have hdef : ∀ st ∈ defSteps (X.block L TE (virt k0 TE s)).made s.clauses.defs, st ∈ defSteps X.made s.clauses.defs :=
+    fun st h => defSteps_mono (fun _ => block_made_le) h
+  obtain ⟨ρ, B, h⟩ := hv.ranked
+  refine ⟨hv.start, ⟨fun d => if L d then ρ d else B, B, RankOk.block hv hF h⟩, hv.below, fun i hi d hd ho hn => hv.mranked i hi d (block_made_le hd) ho hn,
+    fun x hx => Known.to_block (hv.builds x hx) (hb x hx), fun x hx => Known.to_block (hv.reads x hx) (hr x hx),
+    fun d n hn hle hdc => ?_, fun x hx ht u hu hcu => ?_, fun x hx c T rhs he hm => hv.heads x (hsub x hx) c T rhs he (block_made_le hm),
+    hv.pathsLt, fun st h' => hv.defsLt st (hdef st h'), fun x hx => ?_⟩
   · obtain ⟨h1, h2⟩ := hv.young d n hn hle hdc
     have hnL : ¬ L d := fun hL => hdc (hF.closed d hL).1
     refine ⟨by simp [Ctx.block, h1, hnL], ?_⟩
