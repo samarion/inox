@@ -1906,6 +1906,9 @@ trait TemplateGenerator { self: Templates =>
               if (tcons.fields.exists(vd => unrolls(vd.tpe, fieldState))) {
                 val newBool: Variable = Variable.fresh("b", BooleanType(), true)
                 storeCond(pathVar, newBool)
+                // the path of the constructor is defined before the checks of its fields, which it
+                // guards, so that its meaning is stored before theirs
+                define(pathVar, newBool, isCons(value, tcons.id))
 
                 // generate conditions for every ADT field to satisfy its type constraints,
                 // but substitute field references as dependent on the current instance
@@ -1917,8 +1920,6 @@ trait TemplateGenerator { self: Templates =>
                   val recurseAdt = sort.definition.isQuotient && state.recurseAdt
                   rec(newBool, fieldType, ADTSelector(value, vd.id), fieldState.copy(recurseAdt = recurseAdt))
                 }*)
-
-                define(pathVar, newBool, isCons(value, tcons.id))
                 storeGuarded(newBool, Equals(newExpr, recProps.result))
                 Some(tcons.id -> recProps)
               } else {

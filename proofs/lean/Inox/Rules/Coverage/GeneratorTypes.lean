@@ -566,10 +566,10 @@ def trecCons (t : TOps) (g : TGen) (inDomain ground : Bool) (n : Nat) (p x e : S
   | c :: cs', cs =>
     if c.fields.any (fun f => t.unrollsIn g inDomain st.reps f.2.2) then do
       let b ← G.fresh t.ops "b" .Bool
+      G.define p b (c.test one x) cs
       let σ := c.fields.map fun (v, sel, _) => (v, SmtTerm.Apply sel x)
       let ks ← trecFields t g inDomain ground n b x σ st c.fields
       let k := Check.all ks
-      G.define p b (c.test one x) cs
       G.guarded b (.eq e k.result) (cs, "guarded")
       let rest ← trecCons t g inDomain ground n p x e st one cs' cs
       pure ((c.test one x, k) :: rest)
