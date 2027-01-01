@@ -315,4 +315,50 @@ theorem mergeCalls_shift (o : Ops) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
       rw [((framed_mergeLoop o hr cond _ _ _ _ _ _) s0).2 k hk0 L]
       exact hB _ _ _ _ (Nat.le_trans hk0 ((framed_mergeLoop o hr cond _ _ _ _ _ _) s0).1.length_le) L
 
+/-- What `mergeCalls` gives of the shifted runs (`mergeCalls_shift`), of any run of two lengths. -/
+def Shifted {α : Type} (M : Nat → Nat → G α) : Prop :=
+  ∀ s k0 k1, k0 ≤ k1 → s.clauses.guarded.take k0 <+: (M k0 k1 s).2.clauses.guarded ∧
+    ∀ k ≤ k0, k ≤ s.clauses.guarded.length → ∀ L, M (k0 - k + L.length) (k1 - k + L.length) (withPrefix s L k) =
+      ((M k0 k1 s).1, withPrefix (M k0 k1 s).2 L k)
+
+theorem shifted_mergeCalls (o : Ops) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ∀ q a, Framed (r q a))
+    (cond : SmtTerm) : Shifted (G.mergeCalls o r cond) :=
+  fun s _ _ h01 => mergeCalls_shift o hr cond s h01
+
+/-- The run of the branches of a conditional, from the number of the guarded clauses before the first
+(`k0`): it takes that number and the one before the second branch (`k1`), which are shifted where
+the first clauses are others. -/
+theorem framed_branches {α β γ δ : Type} {A : G α} {gA : α → G Unit} {C : α → G β} {gC : α → β → G Unit}
+    {M : Nat → Nat → G δ} {K : α → β → δ → G γ} (hA : Framed A) (hgA : ∀ a, Framed (gA a))
+    (hC : ∀ a, Framed (C a)) (hgC : ∀ a b, Framed (gC a b)) (hM : Shifted M) (hK : ∀ a b d, Framed (K a b d)) :
+    Framed (get >>= fun s0 => A >>= fun a => gA a >>= fun _ => get >>= fun s2 => C a >>= fun b =>
+      gC a b >>= fun _ => M s0.clauses.guarded.length s2.clauses.guarded.length >>= fun d => K a b d) := by
+  intro s
+  obtain ⟨p1, e1⟩ := hA s
+  obtain ⟨p2, e2⟩ := hgA (A s).1 (A s).2
+  obtain ⟨p3, e3⟩ := hC (A s).1 (gA (A s).1 (A s).2).2
+  obtain ⟨p4, e4⟩ := hgC (A s).1 (C (A s).1 (gA (A s).1 (A s).2).2).1 (C (A s).1 (gA (A s).1 (A s).2).2).2
+  have p12 := p1.trans p2
+  have p14 := (p12.trans p3).trans p4
+  obtain ⟨p5, e5⟩ := hM (gC (A s).1 (C (A s).1 (gA (A s).1 (A s).2).2).1 (C (A s).1 (gA (A s).1 (A s).2).2).2).2
+    s.clauses.guarded.length (gA (A s).1 (A s).2).2.clauses.guarded.length p12.length_le
+  rw [← List.prefix_iff_eq_take.1 p14] at p5
+  obtain ⟨p6, e6⟩ := hK (A s).1 (C (A s).1 (gA (A s).1 (A s).2).2).1
+    (M s.clauses.guarded.length (gA (A s).1 (A s).2).2.clauses.guarded.length
+      (gC (A s).1 (C (A s).1 (gA (A s).1 (A s).2).2).1 (C (A s).1 (gA (A s).1 (A s).2).2).2).2).1
+    (M s.clauses.guarded.length (gA (A s).1 (A s).2).2.clauses.guarded.length
+      (gC (A s).1 (C (A s).1 (gA (A s).1 (A s).2).2).1 (C (A s).1 (gA (A s).1 (A s).2).2).2).2).2
+  refine ⟨by simp only [bind_apply, get_apply]; exact p5.trans p6, fun k hk L => ?_⟩
+  have hk2 := Nat.le_trans hk p12.length_le
+  have hk4 := Nat.le_trans hk p14.length_le
+  simp only [bind_apply, get_apply]
+  rw [e1 k hk L, e2 k (Nat.le_trans hk p1.length_le) L, e3 k hk2 L, e4 k (Nat.le_trans hk2 p3.length_le) L]
+  simp only [withPrefix_guarded, List.length_append, List.length_drop]
+  rw [show L.length + (s.clauses.guarded.length - k) = s.clauses.guarded.length - k + L.length by omega,
+    show L.length + ((gA (A s).1 (A s).2).2.clauses.guarded.length - k) =
+      (gA (A s).1 (A s).2).2.clauses.guarded.length - k + L.length by omega]
+  rw [e5 k hk hk4 L]
+  exact e6 k (Nat.le_trans hk p5.length_le) L
+
+
 end Inox.Rules.Coverage.Gen
