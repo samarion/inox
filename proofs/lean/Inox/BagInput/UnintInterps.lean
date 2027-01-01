@@ -991,7 +991,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     ids_fit_exactly_length (ids_fit_erase hids)
   obtain ⟨b0', p0', hlb⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T ps _) []
     hpl hxl (ctx_types_zip hq hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T)) hty (by
-      rw [hr1]; simp only [erase]; exact hnb)
+      rw [hr1]; simp only [erase]; exact hnb) (sorry /- TODO: guardCheck_spec fact that the result isn't a tuple that the encoder rebuilds -/)
   subst hb'
   simp only [interpCtx] at e he ⊢
   rw [hlb] at e he ⊢
@@ -1651,7 +1651,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           rw [← hqt, ← length_param_ids_types, param_ids_interpParams]
         obtain ⟨eb, ep, heb⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T1 qs _) []
           hpl0 hxl (ctx_types_zip hqn hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T1)) hty (by
-            rw [hr0]; simp only [erase]; exact hnb)
+            rw [hr0]; simp only [erase]; exact hnb) (sorry /- TODO: guardCheck_spec fact that the result isn't a tuple that the encoder rebuilds -/)
         rw [heb, setGuard_guardWrap _ hxl]
         rw [arrow_erase hA] at hpk
         have hk1 := pkind_kind C _ _ hpk

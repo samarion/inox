@@ -1023,7 +1023,7 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
       have hlen : ps.length = (erase_all (paramTysOf T0)).length := ids_fit_exactly_length (ids_fit_erase hids)
       obtain ⟨b0', p0', he'⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
         hl0 hlx (ctx_types_zip hq hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T0)) (by rw [← hsh]; exact hty) (by
-          rw [hr1]; simp only [erase]; exact hnb)
+          rw [hr1]; simp only [erase]; exact hnb) (sorry /- TODO: guardCheck_spec fact that the result isn't a tuple that the encoder rebuilds -/)
       rw [← hsh] at he'
       replace hg' := hg'.trans (by rw [he', setGuard_guardWrap _ hlx])
       refine ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,

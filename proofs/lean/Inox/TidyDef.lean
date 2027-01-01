@@ -202,6 +202,14 @@ def rebuildT (N : Names) (D : Ty → Bool) : Ty → Option Ty
   | .BagType A => if D (encTy N A) && noBag N A then some (encTy N A) else none
   | _ => none
 
+theorem rebuildT_some {N : Names} {D : Ty → Bool} {t B : Ty} (h : rebuildT N D t = some B) :
+    ∃ A, t = .BagType A ∧ B = encTy N A ∧ D (encTy N A) = true ∧ noBag N A = true := by
+  cases t <;> simp only [rebuildT, reduceCtorEq] at h
+  rename_i A
+  split at h
+  · next hc => cases h; exact ⟨A, rfl, rfl, by simp only [Bool.and_eq_true] at hc; exact hc⟩
+  · cases h
+
 /-- The tuples of the types `ts` whose encodings the encoder rebuilds: some components are bags at whose types of
 elements it drops keys (`rebuildT`), and the others are types that the encoder leaves as they are. -/
 def dropTuple (N : Names) (D : Ty → Bool) (ts : List Ty) : Bool :=

@@ -214,14 +214,23 @@ theorem nt_elemTy_of {ctx : List Param} (hc : noTPPs ctx = true) {b : Expr} (hb 
     {t : Ty} (ht : type_of P gt sub ctx b = some (.BagType t)) : noTP (encTy N (K.elemTy t)) = true :=
   noTP_encTy N _ (hK t (by simpa [noTP] using hTy _ _ _ hc hb ht))
 
+omit hTy in
+theorem nt_rebuildTs {us : List Ty} (h : noTPs us = true) :
+    ∀ A, some A ∈ (us.map K.elemTy).map (Inox.Bags.rebuildT N K.dropTys) → tq A = false := by
+  intro A hA
+  obtain ⟨u, hu, t, ht, rfl, -⟩ := rebuildTs_elem hA
+  exact tq_false_iff.2 (noTP_encTy N _ (hK t (noTP_bagElemOf (noTPs_of_mem h hu) ht)))
+
 /-- The body of a closure, as the encoder gives it, keeps no type parameters where its encoding keeps none. -/
 theorem nt_lamBody_of {ctx : List Param} (hc : noTPPs ctx = true) {b : Expr} (hb : anyE isAsmE tq b = false)
     (ih : anyE isAsmE tq (enc N K P gt sub ctx b) = false) :
     anyE isAsmE tq (encLamBody N K P gt sub ctx b) = false := by
-  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, ht, -, -, e⟩ <;> rw [e]
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, ht, -, -, e⟩ | ⟨us, d, ht, -, -, e⟩ <;> rw [e]
   · exact ih
   · have := nt_elemTy_of (N := N) hK hTy hc hb ht
     simp [anyE, anyL, isAsmE, ih, this]
+  · have hus : noTPs us = true := by simpa [noTP] using hTy _ _ _ hc hb ht
+    exact anyE_tupleBody (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (nt_rebuildTs hK hus) ih
 
 macro "nt_tac" : tactic => `(tactic| (
   intro h
