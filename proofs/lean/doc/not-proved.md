@@ -441,19 +441,53 @@ interpretation of a guarded function has a quantifier, it doesn't:
   lambda. The guarded program doesn't admit it, no closure equivalent to it by renaming checks there, and so the same
   values are no solution of the guarded input.
 
-The premise is therefore narrowed rather than removed (`GuardedInterpsOk.guardedPure`). Removing it asks for a
-transfer that maps the values:
+The premise is therefore narrowed rather than removed (`GuardedInterpsOk.guardedPure`). Removing it takes one of the
+routes below. Each one ends at the same lemma, which is not proved.
 
-1. A map `unguard` on values that replaces, in closures and in the values that they capture, the original lambda of a
-   guarded interpretation and those of its body by their guarded versions, and keeps the others.
-2. Admission: the guarded program admits `unguard v` where the program with `is` admits `v`, since the listed lambdas
-   correspond one to one (the guarded lambdas type as the originals do, `tcE_guardWrap`), and conversely.
-3. Evaluation: at values related by `unguard`, evaluation in the two programs agrees up to `unguard` wherever the guards
-   hold, which `GuardsRefined` gives at the arguments that the types admit. This is the step that is not known to hold:
-   a guard that fails makes the guarded closure stuck where the original has a result, and the equalities of function
-   values (`Equals`, `ExtEquals`) compare closures, which `unguard` changes.
-4. The truth of the queries at `vs` in the program with `is` is then that at `vs.map unguard` in the guarded program,
-   and `GuardTransfer` is stated at `vs.map unguard`.
+**Mapping the values (`unguard`).** This route maps `v` to the closure of the guarded lambda. It fails at lambdas that
+the query writes. Take a user function `g(h: (Int) => Int): Int = h(0)` and the query `g((q: Int) => c) == 1`, with `c`
+as above. Evaluating the literal gives the closure of `c` in both programs, because `unguard` can't rewrite what
+evaluation produces. So the values of a run in the guarded program relate to those of a run in the program with `is`
+by a relation, not by a map: a closure of `c` stands either for itself or for its guarded version. The two programs
+then disagree on whether the closure of `c` is admitted.
+
+Admission is observed only where evaluation asks `has-type`. That happens in the domains of quantifiers, in the
+results of function values that `has-type` checks at function types, and in invariants. A call doesn't check its
+arguments. So the relation has to track which closures reach `has-type`. The evaluation agreement between the
+programs (`InterpAgree`, `InterpReads`) compares equal values only, so this would be a new simulation of evaluation
+across the two programs.
+
+**Leaving such functions unguarded.** `guardCheck` is computed from the types and the coverage, not from the
+interpretations. `guardInterps` could still skip the impure bodies. Then `GuardsOk` fails, and the encoded
+interpretation is no longer typed: the guard is what gives it results in the refinement of the encoded result at the
+arguments that break the refinements of the parameters (`ResultsRefined`, under total functions). Guarding on the
+encoded side instead would change how the encoded interpretations are made (`guardedBody`, `allInterps`) and their
+encodings, which the other arms rely on. So this route is not simpler.
+
+**Listing both closures.** The oracle can't list more: `LamsListed` is an equivalence with `listedLams`, and
+`listedLams` models the lambdas of the semantics. But the guarded program can be built to list the original lambda
+too. Take `b = let z = (qs: erased pts) => c in c` as the body that `guardWrap` guards. `GuardShape` leaves `b` free, so
+the encoded side is unchanged. The dead binding evaluates to a closure and then to `c`, so it changes no result. It
+puts the entry `([], qs, c)` among the lambdas of the guarded interpretation: `lamFrees` is empty, since `c` mentions
+only its parameters. The lambdas of `c` keep the same `lamFrees` too. So the guarded program admits every value that
+the program with `is` admits, at the same values, and the counterexample above goes through.
+
+One asymmetry remains. The guarded program also lists its own interpretation, `([], qs', guardWrap qs qs' xs y y0 b g)`,
+which is not pure, and the program with `is` doesn't admit its closures. This matters only where the guarded program
+quantifies over a type that holds such functions: its `Forall` ranges over more values. The lemma that is missing is
+that, in the guarded program, the guarded closure and the closure of `c` can replace each other in any typed
+evaluation:
+
+- They have the same results at every argument of the erased types of the parameters, since the guard holds there
+  (`GuardsRefined` is `ResultsRefined` at all such arguments).
+- `guardNoFn` makes these parameters and results first-order, so the arguments hold no closures, and the lemma needs
+  no induction through them.
+- Closures are observed only by application, by `ext-equal` (which applies them at the same inputs) and by `has-type`
+  (which both satisfy in the guarded program). `Equals` never compares closures.
+
+This is a simulation inside one program for one pair of closures. It is smaller than the simulation across programs
+of the first route, but it is still new. Neither `Classes.Same` nor `Equivalent`, which relate closures by their
+syntax, covers it.
 
 ## Maps with finite key sorts
 
