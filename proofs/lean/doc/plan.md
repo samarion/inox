@@ -112,7 +112,10 @@ request, and when the version of Logos or the statement of the theorem changes, 
 3. Interpretations of uninterpreted functions may have quantifiers, also for inputs with bags (`BagInterpsOk`), where they are
    instances of functions of the coverage; the interpretations of guarded functions still have to be pure.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
-   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
+   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`). The closures are done (seventeenth batch). For the keys, the quotient core
+   is general (nineteenth batch): map shapes carry a key type, and the lowering relates key types by any relation that keeps counts. The checker still accepts only integer,
+   real and string keys next to quotients, and the port stops there, since no certificate needs more; what the rest would take is in `not-proved.md`. `RepKindsA` and the
+   `AShape` shapes of `AllKeys`, which nothing used, are deleted; git keeps them if that port is taken up.
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that

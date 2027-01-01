@@ -721,20 +721,37 @@ The check asks the key condition of the key types of the comparable types (`cmpT
 `Inox/Quotient/Bound.lean`), of the resolved key types of map literals (`J.mapLit`,
 `Inox/Quotient/Check.lean`), and of the kinds of the keys of lowered maps (`repKind`, `keyKindInf`,
 `Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
-of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it: that the key type has no
-sorts and that the program counts it as the shape of the keys says (`KeyCnt`, of `CountIs`), which
-`keysOk` gives (`keyCnt_of_keysOk`). A type without sorts is counted alike by every program
-(`countIs_free`, from `CountsSame.keysInf_same` and `bounded_count_same`), so the lowering keeps the
-comparison of maps (`lows_veq`, `Inox/Quotient/Lowering.lean`) with the key type kept up to its
-erasure (`Lows.map`).
+of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it, and hold for keys of any
+type: the shape carries a key type (`Shape.map kt k w`), the program counts the map's own key type
+as it counts `kt` (`CountIs`), no more values of `kt` are pairwise unequal than that count
+(`KeysCount`), and the keys are of `kt` where the count is finite (`KeyTyped`). The check names
+`keyTy K` as the key type of the keys of shape `K` (`shapeT`, `mkMap`, `mapOf`), which `keysOk`
+counts (`countIs_keyTy`). The lowering (`Lows`, `Inox/Quotient/Lowering.lean`) relates the key
+types of maps by any relation `RK` that keeps their counts (`KeysKept`), so it keeps the comparison
+of maps (`lows_veq`): the types without sorts kept up to their erasure (`FreeKeys`,
+`keysKept_free`, from `countIs_free`), and, for types with sorts (renamed, monomorphized and
+recursive datatypes, finite or infinite), those that a count bisimulation relates (`keysKept_bisim`,
+from `CountBisim` and `SameOnBy` in [`CountsSame.lean`](../Inox/CountsSame.lean)). The lowering of
+the checker still uses `FreeKeys` (`LowsK`, `Inox/Lowered/QuotientReps.lean`), so keys of datatypes
+stay refused next to quotients. Every key type is counted as `KeysCount` asks (`keysCount_all`), so
+accepting them would take three more pieces, none of them needed by a certificate so far:
 
-For types with sorts (including renamed, monomorphized, and recursive datatypes, finite or
-infinite), [`CountsSame.lean`](../Inox/CountsSame.lean) proves `CountBisim` / `countBisim_bounded`
-and `SameOnBy` / `sameOnBy_countBisim`; [`Inox/Quotient/ValueEq.lean`](../Inox/Quotient/ValueEq.lean)
-defines `progKeyN` with `countIs_progKeyN` and `progKeyN_of_{bisim,sameOnBy}`; and
-[`Inox/Quotient/Lowering.lean`](../Inox/Quotient/Lowering.lean) proves `lows_map_agree_bisim`
-(and its `SameOnBy` specialization) transferring map counts across sort renamings and bisimulations.
-Keys of datatypes stay refused next to quotients until `Lows.map` itself threads that relation.
+- the check's map shapes carrying the real key type: `keyTy` of a datatype shape is `IntegerType`
+  (its `finShape` is `none`), so a finite datatype key doesn't meet `HasS.map`; `shapeT`, `mkMap`,
+  `mapOf`, `Shape.same` and `keyT` in `cmpT` would change with it;
+- keys of the representations that are typed (`ValueCount.Typed`), for `RepKinds.hasS` and
+  `hasS_of_has` (`Inox/Lowered/QuotientTypes.lean`), where `Has` gives only kinds;
+- in the Joined lowering, keys that aren't primitive values (`dist_keys`, `Inox/Joined/StoredUp.lean`;
+  `countless_kindLowTy` and `tabAt_keyKindInf`, `Inox/Joined/QuotAbs.lean`; `keysIn`,
+  `Inox/Joined/StoredClasses.lean`; `finFree`, `Inox/Joined/QuotFacts.lean`), deduplicated by normal
+  forms as the elements of sets are, and a `KeysKept` from the input's program to the query's, whose
+  sorts are renamed and monomorphized: a count bisimulation between a sort of the input at its type
+  arguments and its sort in the query.
+
+Tables (maps with Boolean, bit-vector and character keys) next to quotients come after these.
+The earlier statement of the same for keys of any type on a shape of its own (`RepKindsA`,
+`Inox/Lowered/QuotientReps.lean`, and `AShape`, `Inox/Quotient/AllKeys.lean`) was used by nothing
+and is deleted; git keeps it.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it
