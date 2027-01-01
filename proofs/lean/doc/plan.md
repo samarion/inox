@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 15:47 (Zurich).
+Last update: January 1, 2027, 16:00 (Zurich).
 
 ## The goal
 
@@ -204,6 +204,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 16:00.** Joined the twenty-first batch: the calls of the branches of a conditional are merged only where that makes no
+  cycle of definitions (`generator-merge-calls`), in the model (`coneOk`) and in Scala (`TemplateGenerator.withoutCycle`). Before, such
+  a cycle left an instance without levels, and the checker refused the certificate. The two Scala changes to the template generator run on CI alone in the
+  draft PR #837; the regression certificates that they change are to be written anew once it passes.
 - **January 1, 2027, 15:47.** Joined the twenty-first batch: expressions of the query that are calls of predicates, under assumptions or
   not (`query-predicate-calls`). The link accepts them too, where a proposition of the input is lowered to them (`pqOk` with `qchain`).
   Also the simplification of unfolded quotient equations under their hypotheses (`quot-eqv-unfold`).
