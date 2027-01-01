@@ -21,17 +21,18 @@ namespace Inox.Certify
 
 open Inox.Semantics Inox.Joined
 
-/-- What the functions of the input assume about function values is well-founded, whatever the interpretations
-of its uninterpreted functions. -/
-def FoundedInputs (O : Oracle) (certificate : Logos.Sexp) : Prop :=
-  ∀ c ∈ certificatesOf certificate, ∀ P, InputProgram c P → asmsFixed P = false → FoundedAsms O P
+/-- What the functions of the input assume about function values is well-founded, with the interpretations `is` of its
+uninterpreted functions. -/
+def FoundedInputs (O : Oracle) (certificate : Logos.Sexp) (is : List Interpretation) : Prop :=
+  ∀ c ∈ certificatesOf certificate, ∀ R, AssumedInput c is R → asmsFixed R.program = false → FoundedAsms O R.program
 
 /-- **Well-founded assumptions about function values hold alike of equal ones.** -/
 theorem assumptionsAlike_of_founded {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered)
-    {certificate : Logos.Sexp} (h : FoundedInputs O certificate) : AssumptionsAlike O certificate := by
-  intro c hc P hP
-  cases hF : asmsFixed P with
+    {certificate : Logos.Sexp} {is : List Interpretation} (h : FoundedInputs O certificate is) :
+    AssumptionsAlike O certificate is := by
+  intro c hc R hP
+  cases hF : asmsFixed R.program with
   | true => exact asmsAlike_of_fixed hF
-  | false => exact asmsAlike_of_founded hO hR hT (h c hc P hP hF)
+  | false => exact asmsAlike_of_founded hO hR hT (h c hc R hP hF)
 
 end Inox.Certify

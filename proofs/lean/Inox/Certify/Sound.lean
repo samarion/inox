@@ -201,11 +201,21 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
   ∃ (R : InputRead) (is : List Interpretation), (readInput certificate = .ok R ∨
     readInput (encodedInput certificate) false false true = .ok R) ∧ P = { R with interps := is }.program
 
+/-- The inputs whose programs the theorems of the certificate evaluate what its functions assume in: its own, with the
+interpretations `is` of its uninterpreted functions, and those with its bags encoded, with the interpretations that the check
+gives them (`Inox.BagInput.encodedInterps`). -/
+inductive AssumedInput (certificate : Logos.Sexp) (is : List Interpretation) : InputRead → Prop
+  | given {R : InputRead} (h : readInput certificate = .ok R) : AssumedInput certificate is { R with interps := is }
+  | encoded {R0 Re : InputRead} (h0 : readInput certificate = .ok R0) (h : Re ∈ encodedReadings certificate) :
+    AssumedInput certificate is { ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead) with
+      interps := Inox.BagInput.encodedInterps certificate R0
+        { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } }
+
 /-- **The assumptions about function values that the functions of the input make hold alike of equal
-function values**: the condition of the theorems of the certificates. It holds of the inputs whose
-functions assume nothing about function values (`asmsAlike_of_fixed`). -/
-def AssumptionsAlike (O : Oracle) (certificate : Logos.Sexp) : Prop :=
-  ∀ c ∈ certificatesOf certificate, ∀ P, InputProgram c P → AsmsAlike O P
+function values**, with the interpretations `is` of its uninterpreted functions: the condition of the theorems of the
+certificates. It holds of the inputs whose functions assume nothing about function values (`asmsAlike_of_fixed`). -/
+def AssumptionsAlike (O : Oracle) (certificate : Logos.Sexp) (is : List Interpretation) : Prop :=
+  ∀ c ∈ certificatesOf certificate, ∀ R, AssumedInput c is R → AsmsAlike O R.program
 
 /-! ## The arms -/
 
@@ -466,11 +476,11 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
     (htrust : r0.TrustedHold) {R : InputRead}
-    (hAs : ∀ is : List Interpretation, AsmsAlike O { R with interps := is }.program)
+    {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
     {L : Link} (h : (namedWhy input checked r R L).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
       O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
@@ -491,7 +501,7 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
     rw [← nameLams_interps, (nameLams_program ds _).1]
     rw [(nameLams_program ds R).2] at ht
     exact hRes on ht is) h (nameLams_len ds R)
-  intro is hit hS hIP hAL hsl
+  intro hit hS hIP hAL hsl
   refine no_solution_nameLams (Qv := fun is => SelfsLaws O (R.nameLams ds) is) hO hEC hRsp hTW ds hd le_rfl
     (fun is hit hKA hsl vs hc => hL is hit hKA hsl vs hc fun _ _ _ _ hp => by cases hp)
     is ⟨hit, hS⟩ ?_ (SelfsLaws.of (by rw [← nameLams_interps, (nameLams_program ds _).1])
@@ -501,19 +511,19 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       exact nameLams_sigsFit ds hS)
     (by rw [← nameLams_interps, (nameLams_program ds _).1]; exact hIP)
   rw [← nameLams_interps, (nameLams_program ds _).1] at hG hcl
-  exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP (hAs is)
+  exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAs
 
 /-- An input with variables for lets, linked with a query of the assumptions of the certificate. -/
 theorem nameLets_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
     (htrust : r0.TrustedHold) {R : InputRead}
-    (hAs : ∀ is : List Interpretation, AsmsAlike O { R with interps := is }.program)
+    {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
     {ds : List NamedLet} {own : List (Id × Id)} {inner : List (Eo.Term × Expr)} (hd : nameLetsCheck R ds = true)
     (h : (linkedWhy R.vars.length input checked r (R.nameLets ds) own (fnLets ds) inner).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
       O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
@@ -523,7 +533,7 @@ theorem nameLets_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
     rw [← nameLets_interps, (nameLets_program ds _).1]
     rw [(nameLets_program ds R).2] at ht
     exact hRes on ht is) h (nameLets_len ds R)
-  intro is hit hS hIP hAL hsl
+  intro hit hS hIP hAL hsl
   refine fun vs hcalls => no_solution_nameLets (Qv := fun is => SelfsLaws O (R.nameLets ds) is) hO hEC hRsp hTW ds (ls := []) hd le_rfl hL is ⟨hit, hS⟩ ?_
     (SelfsLaws.of (by rw [← nameLets_interps, (nameLets_program ds _).1]) (nameLets_props ds R).2 (nameLets_props ds R).1 hsl) vs hcalls
     fun _ _ _ p hp => by cases hp
@@ -532,18 +542,18 @@ theorem nameLets_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       exact nameLets_sigsFit ds hS)
     (by rw [← nameLets_interps, (nameLets_program ds _).1]; exact hIP)
   rw [← nameLets_interps, (nameLets_program ds _).1] at hG hcl
-  exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP (hAs is)
+  exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAs
 
 /-- The arm of an input with variables for its lets. -/
 theorem letsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
     (htrust : r0.TrustedHold) {R : InputRead}
-    (hAs : ∀ is : List Interpretation, AsmsAlike O { R with interps := is }.program)
+    {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
     (h : (letsWhy input checked r R).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
       O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
@@ -568,14 +578,14 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
     (hAA : ∀ Q, O.AdmitsAll Q)
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
-      (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P) {R0 : InputRead}
+      (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P) {R0 : InputRead} (hR0 : readInput certificate = .ok R0)
     (h : (bagsWhy certificate checked r R0).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hit _ vs hs
+  intro hit _ vs hs
   unfold bagsWhy at h
   obtain ⟨Re, hmem, h⟩ := List.findSome?_isSome_iff.mp h
   obtain ⟨Rd, hRd, hsigs⟩ := encodedReadings_read hmem
@@ -586,9 +596,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
           ResultsIf O { { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } with
             interps := is }.program :=
       fun on ht is => hRes on _ ⟨Rd, is, .inr hRd, by rw [hsigs]; rfl⟩ (by rw [totalFns_program]; exact ht)
-    have hAs' : ∀ is : List Interpretation,
-        AsmsAlike O { { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } with
-          interps := is }.program := fun is => hAs _ ⟨Rd, is, .inr hRd, by rw [hsigs]; rfl⟩
+    have hAs' := hAs _ (.encoded hR0 hmem)
     generalize ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead) = Re at h hRes' hAs'
     split at h
     · next hbags =>
@@ -603,7 +611,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             (sigsFitB_ok hsig) (Inox.BagInput.interpsPure_of_merges hty').wf
           linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr ⟨rfl, rfl⟩ htrust hRes' h (Nat.zero_le _) _ ⟨hit', sigsFitB_ok hsig⟩
             (keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_of_merges hty').wf
-              (hAs' _))
+              hAs')
             (encodedSelfsB_sound hnone _) _ (Inox.BagInput.MergeTyped.callsTyped_merges hO (hTW Re.program).toAnswered
               (by simp only [Inox.BagInput.MergeTyped.mergesOnlyCheck, Bool.and_eq_true] at hty'; exact hty'.2) _)
             (fun _ _ _ _ hp => by cases hp))
@@ -617,12 +625,12 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold)
     (hAA : ∀ Q, O.AdmitsAll Q)
     {R0 : InputRead}
-    (hAs : ∀ js : List Interpretation, AsmsAlike O ({ R0 with interps := js } : InputRead).program)
+    {is : List Interpretation} (hAs : AsmsAlike O ({ R0 with interps := is } : InputRead).program)
     (h : (varsWhy certificate checked r R0).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } → BagInterpsPure certificate { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hit hfit hB
+  intro hit hfit hB
   unfold varsWhy at h
   obtain ⟨Re, -, h⟩ := List.findSome?_isSome_iff.mp h
   · simp only at h
@@ -642,9 +650,9 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         have hpure := hB (encoderSymbols_of_varsOf hv)
         obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hpure hfit.sigs hit
         have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
-          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.wf (hAs is)
+          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.wf hAs
         refine Inox.BagInput.no_solution_of_admCheck_any hO hv hK is hit (Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
-            (hTW R0.program).toAnswered hAA hLL hv hK is hAs hfit.declared hpure hfit.sigs hit hchk)
+            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hpure hfit.sigs hit hchk)
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
@@ -661,18 +669,18 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
     (hAA : ByResults.on = false → ∀ Q, O.AdmitsAll Q)
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
     (h : (termsWhy certificate checked r).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
       (ByResults.on = false → BagInterpsPure certificate { R0 with interps := is }) →
       O.AdmitsListed ({ R0 with interps := is } : InputRead).program → SelfsLaws O R0 is →
       ∀ vs, InputRead.CallsChecked O { R0 with interps := is } vs →
         ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hit hfit hB hAL hsl
+  intro hit hfit hB hAL hsl
   unfold termsWhy at h
   split at h
   · simp at h
@@ -689,10 +697,10 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       subst e0
       -- a reading with no solution is one of the input with other simplifications and kinds
       have key : ∀ R ∈ opReadings certificate (inputReadings R1 sigsAt plain),
-          ((∀ is : List Interpretation, AsmsAlike O { R with interps := is }.program) →
+          (AsmsAlike O ({ R with interps := is } : InputRead).program →
             (ByResults.on → (R.total != ByResults.anyLoose) = true →
               ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program) →
-            ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+            InputRead.InterpsTyped O { R with interps := is } →
               InputRead.SigsFit { R with interps := is } →
               InterpsWf ({ R with interps := is } : InputRead).program →
               O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
@@ -709,9 +717,9 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           rw [hsimps, hsigs]
         have hP : ({ R with interps := is } : InputRead).program = ({ R1 with interps := is } : InputRead).program := by
           rw [e]; rfl
-        refine hR (fun is => hAs _ ⟨R1, is, .inl hR0, by rw [hsimps, hsigs]; rfl⟩)
+        refine hR (hP ▸ hAs _ (.given hR0))
           (fun on ht is => hRes on _ ⟨R1, is, .inl hR0, by rw [hsimps, hsigs]; rfl⟩
-          (by rw [totalFns_program]; exact ht)) is ?_ ?_ (hP ▸ hfit.wf) (hP ▸ hAL)
+          (by rw [totalFns_program]; exact ht)) ?_ ?_ (hP ▸ hfit.wf) (hP ▸ hAL)
           (SelfsLaws.of hP (by have := congrArg (·.sorts) e; simpa using this)
             (by have := congrArg (·.props) e; simpa using this) hsl) vs ?_ ?_
         · rw [e]; exact hit
@@ -721,10 +729,10 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         · rw [e]; exact hs
       -- and one with lets for the terms that lambdas capture is one of it
       have keyL : ∀ R ∈ withTermLets (opReadings certificate (inputReadings R1 sigsAt plain)),
-          ((∀ is : List Interpretation, AsmsAlike O { R with interps := is }.program) →
+          (AsmsAlike O ({ R with interps := is } : InputRead).program →
             (ByResults.on → (R.total != ByResults.anyLoose) = true →
               ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program) →
-            ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+            InputRead.InterpsTyped O { R with interps := is } →
               InputRead.SigsFit { R with interps := is } →
               InterpsWf ({ R with interps := is } : InputRead).program →
               O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
@@ -739,24 +747,24 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         obtain ⟨he, hgen⟩ := termLets_eq hl
         have hPg : ∀ is, ({ R with interps := is } : InputRead).program = ({ R2 with interps := is } : InputRead).program :=
           fun is => by rw [he]; rfl
-        refine key R2 hmem fun hPs hRes is hit hS hIP hAL hsl vs hc hs => ?_
+        refine key R2 hmem fun hPs hRes hit hS hIP hAL hsl vs hc hs => ?_
         obtain ⟨hG, hcl⟩ := genericB_ok (R := { R2 with interps := is }) ((genericB_interps _ _).trans hgen) hS hIP
         have : KeepsAdmitted O ({ R2 with interps := is } : InputRead).program :=
-          keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP (hPs is)
+          keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hPs
         have : InterpsOk O { R2 with interps := is } := ⟨hit, hS⟩
         have hs' := termLets_solution hO hEC hRsp (hTW _) (R := { R2 with interps := is })
           (R' := { R with interps := is }) (by rw [termLets_interps, hl]; rfl) hs
-        refine hR (fun is => hPg is ▸ hPs is) (fun on ht is => hPg is ▸ hRes on (by rw [he] at ht; exact ht) is) is ?_ ?_
+        refine hR (hPg is ▸ hPs) (fun on ht is => hPg is ▸ hRes on (by rw [he] at ht; exact ht) is) ?_ ?_
           (hPg is ▸ hIP) (hPg is ▸ hAL) (SelfsLaws.of (hPg is) (by rw [he]) (by rw [he]) hsl) vs ?_ hs'
         · rw [he]; exact hit
         · rw [he]; exact hS
         · rw [he]; exact callsTyped_congr (R := { R2 with interps := is }) rfl rfl rfl rfl rfl rfl hc
       -- and so is one with other types of functions whose function values needn't terminate
       replace keyL : ∀ R ∈ (withTermLets (opReadings certificate (inputReadings R1 sigsAt plain))).map atLooses,
-          ((∀ is : List Interpretation, AsmsAlike O { R with interps := is }.program) →
+          (AsmsAlike O ({ R with interps := is } : InputRead).program →
             (ByResults.on → (R.total != ByResults.anyLoose) = true →
               ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program) →
-            ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+            InputRead.InterpsTyped O { R with interps := is } →
               InputRead.SigsFit { R with interps := is } →
               InterpsWf ({ R with interps := is } : InputRead).program →
               O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
@@ -769,8 +777,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         refine keyL R2 hm ?_
         unfold atLooses at hR
         split at hR
-        · intro h0 h1 is h3 h4 h5 h2 h6 vs h7 h8
-          exact hR h0 h1 is h3 h4 h5 h2 h6 vs
+        · intro h0 h1 h3 h4 h5 h2 h6 vs h7 h8
+          exact hR h0 h1 h3 h4 h5 h2 h6 vs
             (callsTyped_congr (R := { R2 with interps := is }) rfl rfl rfl rfl rfl rfl h7) h8
         · exact hR
       -- the arms, for any steps with the assumptions of these
@@ -783,11 +791,11 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         rcases isSome_orElse h with h | h
         · obtain ⟨_, hl, hR⟩ := isSome_findSome? h
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
-          exact keyL R hmem fun hAsR hRes is hit hS hIP hAL hsl => by
+          exact keyL R hmem fun hAsR hRes hit hS hIP hAL hsl => by
             obtain ⟨hG, hcl⟩ := genericB_ok (R := { R with interps := is })
               ((genericB_interps _ _).trans (linkedWhy_generic hR)) hS hIP
             exact fun vs hc => linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust hRes hR le_rfl is ⟨hit, hS⟩
-              (keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP (hAsR is)) hsl vs hc fun _ _ _ _ hp => by cases hp
+              (keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAsR) hsl vs hc fun _ _ _ _ hp => by cases hp
         rcases isSome_orElse h with h | h
         · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
           exact keyL R hmem fun hAsR hRes =>
@@ -810,21 +818,21 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         have hAA := hAA (by simpa using hon)
         have hB := hB (by simpa using hon)
         rcases isSome_orElse h with h | h
-        · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA hAs hRes h is hit hfit vs
+        · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA hAs hRes hR0 h hit hfit vs
         · exact fun vs _ => varsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA
-              (fun js => hAs _ ⟨_, js, .inl hR0, rfl⟩) h is hit hfit hB vs
+              (hAs _ (.given hR0)) h hit hfit hB vs
     · simp at h
 
 /-- The arms of a reading of the script, closing the typings of the counterexamples or not. -/
 theorem foldsWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hAA : ByResults.on = false → ∀ Q, O.AdmitsAll Q)
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
     (h : (foldsWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
       (ByResults.on = false → BagInterpsPure certificate { R0 with interps := is }) →
       O.AdmitsListed ({ R0 with interps := is } : InputRead).program → SelfsLaws O R0 is →
@@ -846,12 +854,12 @@ theorem foldsWhy_sound {certificate : Logos.Sexp} {checked : Checked}
 theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hAA : ByResults.on = false → ∀ Q, O.AdmitsAll Q)
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
     (h : (hintedWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
       (ByResults.on = false → BagInterpsPure certificate { R0 with interps := is }) →
       O.AdmitsListed ({ R0 with interps := is } : InputRead).program → SelfsLaws O R0 is →
@@ -1127,12 +1135,13 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    (hR0 : readInput certificate = .ok R0)
+    {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (h : (encodedBagsWhy certificate checked R0).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hit _
+  intro hit _
   let _ : ByResults := ⟨false, [], []⟩
   unfold encodedBagsWhy at h
   dsimp (config := { proj := false }) only at h
@@ -1149,9 +1158,7 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     rw [hp] at hassums
     obtain ⟨Re, hmem, h⟩ := List.findSome?_isSome_iff.mp h
     obtain ⟨Rd, hRd, hsigs⟩ := encodedReadings_read hmem
-    have hAs' : ∀ is : List Interpretation,
-        AsmsAlike O { { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } with
-          interps := is }.program := fun is => hAs _ ⟨Rd, is, .inr hRd, by rw [hsigs]; rfl⟩
+    have hAs' := hAs _ (.encoded hR0 hmem)
     generalize ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead) = Re at h hAs'
     split at h
     · next L C hv =>
@@ -1162,7 +1169,7 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
             (some (encodedLams L)) Re).isSome = true := by simpa using h
         obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok hO hRsp hTW hq (Inox.BagInput.encodedInterps certificate R0 Re)
         exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
-          (fun hit' vs hS => quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr (encodedLams_interps L) hs _ (hAs' _) (hAA _).listed
+          (fun hit' vs hS => quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr (encodedLams_interps L) hs _ hAs' (hAA _).listed
             (sigsFitB_ok hsig) (Inox.Joined.interpsNoClo_of_declared (Inox.BagInput.interpsDeclared_of_all hD)) (Inox.BagInput.interpsPure_of_merges hty').wf
             (hA _ hit') hit' vs
             (Inox.BagInput.congruentValues_of_solution
@@ -1182,12 +1189,12 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked) (hAA : ∀ Q, O.AdmitsAll Q) {R0 : InputRead}
-    (hAs : ∀ js : List Interpretation, AsmsAlike O ({ R0 with interps := js } : InputRead).program)
+    {is : List Interpretation} (hAs : AsmsAlike O ({ R0 with interps := is } : InputRead).program)
     (h : (encodedQuotWhy certificate checked R0).isSome = true) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+    InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } → BagInterpsPure certificate { R0 with interps := is } →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is hit hfit hB
+  intro hit hfit hB
   let _ : ByResults := ⟨false, [], []⟩
   unfold encodedQuotWhy at h
   dsimp (config := { proj := false }) only at h
@@ -1219,9 +1226,9 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         have hpure := hB (encoderSymbols_of_varsOf hv)
         obtain ⟨-, -, -, hGB, hcl⟩ := Inox.BagInput.guardFacts_of_checks hLL hv hK is hfit.declared hpure hfit.sigs hit
         have : KeepsAdmitted O ({ R0 with interps := is } : InputRead).program :=
-          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.wf (hAs is)
+          keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hGB hcl hfit.wf hAs
         refine Inox.BagInput.no_solution_of_admCheck_congruent hO hv hK is hit (Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
-            (hTW R0.program).toAnswered hAA hLL hv hK is hAs hfit.declared hpure hfit.sigs hit hchk) hck
+            (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared hpure hfit.sigs hit hchk) hck
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 vs hC hS => ?_
         have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
             (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
@@ -1244,9 +1251,9 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked)
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    (is : List Interpretation) (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (h : (quotientWhy certificate checked).isSome = true) {R : InputRead}
-    (hR : readInput certificate = .ok R) (is : List Interpretation)
+    (hR : readInput certificate = .ok R)
     (hAL : O.AdmitsListed ({ R with interps := is } : InputRead).program)
     (hfit : InterpsFit { R with interps := is })
     (hA : InputRead.QuotientsAssumed O { R with interps := is })
@@ -1287,7 +1294,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
         quotientsAssumed_kinds (R := { R with interps := is }) (sigs := sigs) (reading := rd) hA
       have htr : r.trusted = [] := by simpa using htr
       have := quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr LamCheck.interps_none h is
-        (hAs _ ⟨R, is, .inl hR, rfl⟩) hAL hfit.sigs (Inox.Joined.interpsNoClo_of_declared hfit.declared) hfit.wf hA' hit
+        (show AsmsAlike O ({ R with interps := is } : InputRead).program from hAs _ (.given hR)) hAL hfit.sigs (Inox.Joined.interpsNoClo_of_declared hfit.declared) hfit.wf hA' hit
       exact fun vs hC => this vs (congruentValues_kinds hC)
     · simp at h
   · simp at h
@@ -1301,19 +1308,19 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     (hLL : ∀ P, LamsListed O P (genSig P)) [ByResults]
     {certificate : Logos.Sexp}
     (hAA : ByResults.on = false → ∀ Q, O.AdmitsAll Q)
-    (hAs : ∀ P, InputProgram certificate P → AsmsAlike O P)
+    {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
     (h : (inputSolutionWhy certificate).isSome = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } → (ByResults.on = false → BagInterpsPure certificate { R with interps := is }) →
       O.AdmitsListed ({ R with interps := is } : InputRead).program →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hi hA hfit hB hAL vs hC hc
+  intro hi hA hfit hB hAL vs hC hc
   have hit := interpsTyped_of hO hi hc (show R.refined = [] from readInput_refined hR)
   unfold inputSolutionWhy at h
   rcases isSome_orElse h with h | h
@@ -1321,10 +1328,10 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
-    · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAs h hR is hAL hfit hA hit vs hC
+    · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept is hAs h hR hAL hfit hA hit vs hC
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
-      exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAA hAs hRes h hR is hit hfit hB hAL
+      exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAA hAs hRes h hR hit hfit hB hAL
         (.inl (quotLawsOf_assumed hA)) vs hc
     split at h
     · simp at h
@@ -1335,9 +1342,9 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
       cases (readInput_eq hk).symm.trans hR
       rcases isSome_orElse h with h | h
       · exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon))
-          (fun js => hAs _ ⟨_, js, .inl hR, rfl⟩) h is hit hfit
+          (hAs _ (.given hR)) h hit hfit
           (hB (by simpa using hon)) vs
-      · exact encodedBagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) hAs h is hit hfit vs
+      · exact encodedBagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) hR hAs h hit hfit vs
     · simp at h
   · cases h
 
@@ -1396,10 +1403,11 @@ the calls of the input (`InputRead.CallsTyped`). -/
 theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
     (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike O certificate)
+    {certificate : Logos.Sexp}
     (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
+      InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
@@ -1414,7 +1422,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
   swap
   · obtain ⟨Ts, h⟩ := partialWhy_some h
     let _ : ByResults := ⟨true, Ts, allLoose⟩
-    exact fun is hi hA hfit _ => inputSolutionWhy_sound sound hty hO hEC hRsp (fun P => (hAA P).typingWF hTA) hLL
+    exact fun is hAs hi hA hfit _ => inputSolutionWhy_sound sound hty hO hEC hRsp (fun P => (hAA P).typingWF hTA) hLL
       (fun off => by cases off) (hAs c hc)
       (fun on P _ ht _ => resultsOk_of_det hO ((hAA P).typingWF hTA) on fun h => by
         have hl : ByResults.anyLoose = true := rfl
@@ -1422,12 +1430,12 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
         rcases h with h | h
         · rw [totalFns_of_part h] at ht; cases ht
         · cases h) h
-      ((readInput_certificatesOf hc _ _ _).trans hR) is hi hA hfit (fun off => by cases off) (hAA _).listed
+      ((readInput_certificatesOf hc _ _ _).trans hR) hi hA hfit (fun off => by cases off) (hAA _).listed
   obtain ⟨Ts, Ls, h⟩ := solutionWhyWith_some (on := false) (certificate := c) h
   let _ : ByResults := ⟨false, Ts, Ls⟩
-  exact fun is hi hA hfit hB => inputSolutionWhy_sound sound hty hO hEC hRsp (fun P => (hAA P).typingWF hTA) hLL
+  exact fun is hAs hi hA hfit hB => inputSolutionWhy_sound sound hty hO hEC hRsp (fun P => (hAA P).typingWF hTA) hLL
     (fun _ => hAA) (hAs c hc) (fun on => by cases on) h
-    ((readInput_certificatesOf hc _ _ _).trans hR) is hi hA hfit (fun _ => hB c hc) (hAA _).listed
+    ((readInput_certificatesOf hc _ _ _).trans hR) hi hA hfit (fun _ => hB c hc) (hAA _).listed
 
 /-- Values of the variables of the input, of their types as in `InputSolution`, that make each
 constraint hold with its comparisons in positive positions read by `σ` (`Inox.Polarity.strengthen`),
@@ -1464,18 +1472,19 @@ read by `σ`, hold, where the constraints as they are read have a truth. -/
 theorem certify_sound_strengthened {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
     (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike O certificate)
+    {certificate : Logos.Sexp}
     (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
+      InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ∀ σ, Inox.Polarity.LeafUp (Inox.Polarity.ByS σ) O { R with interps := is }.program →
           ¬ StrengthenedSolution O { R with interps := is } σ vs :=
-  fun is hi hA hfit hB vs hC hc _ hσ hs =>
-    certify_sound sound hty hO hEC hRsp hTA hAA hLL hAs h hR is hi hA hfit hB vs hC hc
+  fun is hAs hi hA hfit hB vs hC hc _ hσ hs =>
+    certify_sound sound hty hO hEC hRsp hTA hAA hLL h hR is hAs hi hA hfit hB vs hC hc
       (inputSolution_of_strengthened hO hσ hs)
 
 /-- `certify_sound` for `certifyTotal`, where the questions about the types of the closures that the
@@ -1486,12 +1495,13 @@ negation of itself has none). -/
 theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike O certificate)
+    {certificate : Logos.Sexp}
     (hD : ∀ c ∈ certificatesOf certificate, ∀ P, InputProgram c P →
       Inox.Joined.totalFns P = true → KeepsAdmitted O P → TypesDetR O P)
     (h : certifyTotal certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
+      InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
       O.AdmitsListed ({ R with interps := is } : InputRead).program →
@@ -1501,10 +1511,10 @@ theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.
   obtain ⟨c, hc, h⟩ := isSome_findSome? h
   obtain ⟨Ts, Ls, h⟩ := solutionWhyWith_some (on := true) (certificate := c) h
   let _ : ByResults := ⟨true, Ts, Ls⟩
-  exact fun is hi hA hfit hAL => inputSolutionWhy_sound sound hty hO hEC hRsp hTW hLL (fun off => by cases off) (hAs c hc)
+  exact fun is hAs hi hA hfit hAL => inputSolutionWhy_sound sound hty hO hEC hRsp hTW hLL (fun off => by cases off) (hAs c hc)
     (fun on P hP ht _ => resultsOk_of_det hO (hTW P) on fun h => hD c hc P hP (h.elim totalFns_of_part fun h => by
       rw [h] at ht; simpa using ht) ‹_›) h
-    ((readInput_certificatesOf hc _ _ _).trans hR) is hi hA hfit (fun off => by cases off) hAL
+    ((readInput_certificatesOf hc _ _ _).trans hR) hi hA hfit (fun off => by cases off) hAL
 
 /-- What the quantifiers of `certifyTotal_sound` range over: its hypotheses hold of the oracle
 `noAsmOracle`, which admits exactly the closures that assume nothing, those whose evaluation comes
@@ -1517,10 +1527,11 @@ these assume nothing (`admitsListed_noAsm`). So, where `certifyTotal` holds of a
 interpretations of its uninterpreted functions and values of its variables, typed with the closures
 that assume nothing, that make its constraints hold. -/
 theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike noAsmOracle certificate)
+    {certificate : Logos.Sexp}
     (h : certifyTotal certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes noAsmOracle { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike noAsmOracle certificate is →
+      InputRead.InterpsOfTypes noAsmOracle { R with interps := is } →
       InputRead.QuotientsAssumed noAsmOracle { R with interps := is } →
       InterpsFit { R with interps := is } →
       noAsmOracle.AdmitsListed ({ R with interps := is } : InputRead).program →
@@ -1528,7 +1539,7 @@ theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTy
         InputRead.CallsChecked noAsmOracle { R with interps := is } vs →
         ¬ InputSolution noAsmOracle { R with interps := is } vs :=
   certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
-    noAsmOracle_typingWF lamsListed_noAsm hAs (fun _ _ P _ ht _ => noAsmOracle_typesDetR (by
+    noAsmOracle_typingWF lamsListed_noAsm (fun _ _ P _ ht _ => noAsmOracle_typesDetR (by
       obtain ⟨_, _, _, _, _, ft⟩ := P
       cases ft <;> simp_all [Joined.totalFns, progPartial])) h hR
 
@@ -1539,44 +1550,47 @@ functions, of their types. -/
 theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
     (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike O certificate)
+    {certificate : Logos.Sexp}
     (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
+      InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ DecidedSolution O { R with interps := is } vs :=
-  fun is hi hA hfit hB vs hC hc hs => certify_sound sound hty hO hEC hRsp hTA hAA hLL hAs h hR is hi hA hfit hB vs hC hc
+  fun is hAs hi hA hfit hB vs hC hc hs => certify_sound sound hty hO hEC hRsp hTA hAA hLL h hR is hAs hi hA hfit hB vs hC hc
     ((inputSolution_iff hO ((hAA R.program).typingWF hTA)).2 hs)
 
 /-- `certify_sound` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike Oracle.listing certificate)
+    {certificate : Logos.Sexp}
     (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes Oracle.listing { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike Oracle.listing certificate is →
+      InputRead.InterpsOfTypes Oracle.listing { R with interps := is } →
       InputRead.QuotientsAssumed Oracle.listing { R with interps := is } →
       InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       ∀ vs, InputRead.CongruentValues Oracle.listing { R with interps := is } vs →
         InputRead.CallsChecked Oracle.listing { R with interps := is } vs →
         ¬ InputSolution Oracle.listing { R with interps := is } vs :=
   certify_sound sound hty Oracle.listing_sound Oracle.listing_extCoherent Oracle.listing_respects
-    (admitting_typingDet equivClosed_all) (fun _ _ _ => rfl) lamsListed_listing hAs h hR
+    (admitting_typingDet equivClosed_all) (fun _ _ _ => rfl) lamsListed_listing h hR
 
 /-- `certify_sound_sem` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    {certificate : Logos.Sexp} (hAs : AssumptionsAlike Oracle.listing certificate)
+    {certificate : Logos.Sexp}
     (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes Oracle.listing { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike Oracle.listing certificate is →
+      InputRead.InterpsOfTypes Oracle.listing { R with interps := is } →
       InputRead.QuotientsAssumed Oracle.listing { R with interps := is } →
       InterpsFit { R with interps := is } → (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
       ∀ vs, InputRead.CongruentValues Oracle.listing { R with interps := is } vs →
         InputRead.CallsChecked Oracle.listing { R with interps := is } vs →
         ¬ DecidedSolution Oracle.listing { R with interps := is } vs :=
   certify_sound_sem sound hty Oracle.listing_sound Oracle.listing_extCoherent Oracle.listing_respects
-    (admitting_typingDet equivClosed_all) (fun _ _ _ => rfl) lamsListed_listing hAs h hR
+    (admitting_typingDet equivClosed_all) (fun _ _ _ => rfl) lamsListed_listing h hR
 
 end Inox.Certify
