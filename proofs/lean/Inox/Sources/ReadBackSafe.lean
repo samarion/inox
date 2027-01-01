@@ -1088,6 +1088,351 @@ theorem sr_mapUpdated {m x w : Expr} (ih : SBelow tl al D S Γ bk (sizeOf (Expr.
   exact ⟨sa_tern (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
     ihm.1 ihx.1 ihw.1, by nb_tac⟩
 
+theorem rdB_args {es : List Expr} :
+    ((trsM D S Γ es).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
+      es.map (rdB tl al D S Γ bk) := by
+  rw [trsM_eq, List.map_map, List.map_map]; rfl
+
+theorem sr_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {args : List Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.FunctionInvocation f [] args)))
+    (hp : Printable tl al D S Γ bk (.FunctionInvocation f [] args)) {k : K}
+    (h : infer D S Γ (.FunctionInvocation f [] args) = some k) :
+    SafeRd tl al D S Γ bk (.FunctionInvocation f [] args) := by
+  simp only [infer] at h
+  split at h
+  · rename_i s hs
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+      obtain ⟨hnp, hargs⟩ := hc
+      obtain ⟨hsS, hsn⟩ := findSig_spec hs
+      have hfree : ∀ T, substConst (boundSubst bk) (nm f) T = .UConst (nm f) T := fun T =>
+        substConst_free fun k hk => by rw [← hsn]; exact hB.notFun k hk s hsS
+      have ihs : ∀ e ∈ args, SafeRd tl al D S Γ bk e := fun e he => by
+        obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
+        exact ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
+          (hp.sub e (by simpa [readSubs] using he)) _ hk'
+      have happ : al.apps.contains f = false := by
+        have := hp.node; simpa [printableNode] using this
+      have hrd : rdB tl al D S Γ bk (.FunctionInvocation f [] args) =
+          .FunctionInvocation f [] (args.map (rdB tl al D S Γ bk)) := by
+        simp only [rdB, trM, substSmt, substSmt_spine_map, hfree, hs]
+        cases args with
+        | nil =>
+          have hps : s.params = [] := by
+            have := inferArgs_nil hargs; simpa using this
+          have hcall := hR.calls s hsS hps
+          rw [hsn] at hcall
+          simp only [trsM, List.map_nil, spine, back, backG, hcall, ↓reduceIte, idOf_nm]
+        | cons a rest =>
+          have hne : (trsM D S Γ (a :: rest)).map (substSmt (boundSubst bk)) ≠ [] := by simp [trsM]
+          simp only [back]
+          rw [backG_spine_call tl al al.calls _ _ hne (by rw [idOf_nm]; exact happ), idOf_nm, rdB_args]
+      refine ⟨fun Φ Φ' hΦ hsf => ?_, by bf_tac⟩
+      rw [hrd]
+      simp only [safeP, safeE, Bool.or_false, Bool.and_eq_true] at hsf ⊢
+      exact ⟨safeAll_map (fun e he => (ihs e he).1) hΦ hsf.1, hsf.2⟩
+    · cases h
+  · cases h
+
+theorem sr_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Expr}
+    {args : List Expr} (hp : Printable tl al D S Γ bk (.Application f args)) {k : K}
+    (h : infer D S Γ (.Application f args) = some k) :
+    SafeRd tl al D S Γ bk (.Application f args) := by
+  refine ⟨sa_false fun Φ => by simp [safeP, safeE], ?_⟩
+  simp only [infer] at h
+  split at h
+  · rename_i ks b hf
+    split at h
+    · rename_i hc
+      obtain ⟨hsome, hargs⟩ := hc
+      obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hsome
+      obtain ⟨hsS, _, hps, _⟩ := findApp_spec hs
+      have hfree : ∀ T, substConst (boundSubst bk) (nm s.name) T = .UConst (nm s.name) T := fun T =>
+        substConst_free fun k hk => hB.notFun k hk s hsS
+      have ff := (facts hR hf).2.2.2.2
+      have happ := hR.apps _ _ s hs
+      have hrd : rdB tl al D S Γ bk (.Application f args) =
+          .Application (rdB tl al D S Γ bk f) (args.map (rdB tl al D S Γ bk)) := by
+        simp only [rdB, trM, substSmt, substSmt_spine_map, hfree, ff, K.ty, hs]
+        simp only [back, List.map_cons]
+        rw [backG_spine_app tl al al.calls _ _ _ _ (by rw [idOf_nm]; exact happ), rdB_args]
+      bf_tac
+    · cases h
+  · cases h
+
+theorem sr_assume (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {p b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Assume p b)))
+    (hp : Printable tl al D S Γ bk (.Assume p b)) {k : K} (h : infer D S Γ (.Assume p b) = some k) :
+    SafeRd tl al D S Γ bk (.Assume p b) := by
+  simp only [infer] at h
+  split at h
+  · rename_i hpb
+    have ihp := ih p (by size_tac) (hp.sub p (by simp [readSubs])) _ hpb
+    have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ h
+    obtain ⟨-, -, pp, -, -, -, np⟩ := readsAs hR hB (hp.sub p (by simp [readSubs])) hpb
+    obtain ⟨-, -, pb, -⟩ := readsAs hR hB (hp.sub b (by simp [readSubs])) h
+    have hrd : rdB tl al D S Γ bk (.Assume p b) =
+        .Assume (rdB tl al D S Γ bk p) (rdB tl al D S Γ bk b) := by
+      simp only [rdB, back] at pp np pb ⊢
+      have hf := forallOf_of_noForallTop np
+      simp only [trM, substSmt, backG_mark _ np pp, assumeOf, hf, pp, pb, Bool.or_false,
+        Bool.false_eq_true, ↓reduceIte]
+    refine ⟨fun Φ Φ' hΦ hs => ?_, by bf_tac⟩
+    rw [hrd]
+    simp only [safeP, safeE, Bool.or_false, Bool.and_eq_true] at hs ⊢
+    exact ⟨⟨ihp.1 Φ Φ' hΦ hs.1.1, ihb.1 _ _ ((ihp.2 hpb true).append hΦ) hs.1.2⟩,
+      assumed_rdB hΦ hs.2⟩
+  · cases h
+
+theorem sr_adt (hR : ReadsBack tl al D S Γ) {c : Id} {args : List Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.ADT c [] args)))
+    (hp : Printable tl al D S Γ bk (.ADT c [] args)) {k : K} (h : infer D S Γ (.ADT c [] args) = some k) :
+    SafeRd tl al D S Γ bk (.ADT c [] args) := by
+  have h0 := h
+  simp only [infer] at h
+  split at h
+  · rename_i d i fs hc
+    split at h
+    · rename_i hargs
+      have hnt : d.tuple = false := by
+        have := hp.node; simp only [printableNode, hc] at this; simpa using this
+      obtain ⟨hcn, htl⟩ := hR.ctors c d i fs hc hnt
+      have ihs : ∀ e ∈ args, SafeRd tl al D S Γ bk e := fun e he => by
+        obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
+        exact ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
+          (hp.sub e (by simpa [readSubs] using he)) _ hk'
+      have hrd : rdB tl al D S Γ bk (.ADT c [] args) = .ADT c [] (args.map (rdB tl al D S Γ bk)) := by
+        simp only [rdB, trM, substSmt, substSmt_spine_map, hc, back, backG_spine_ctor, htl,
+          Bool.false_eq_true, ↓reduceIte, ← hcn]
+        rw [rdB_args]
+      refine ⟨fun Φ Φ' hΦ hs => ?_, fun hb => by rw [h0] at hb; cases hb; simp at h⟩
+      rw [hrd]
+      simp only [safeP, safeE] at hs ⊢
+      exact safeAll_map (fun e he => (ihs e he).1) hΦ hs
+    · cases h
+  · cases h
+
+theorem sr_isConstructor (hR : ReadsBack tl al D S Γ) {a : Expr} {c : Id}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.IsConstructor a c)))
+    (hp : Printable tl al D S Γ bk (.IsConstructor a c)) {k : K}
+    (h : infer D S Γ (.IsConstructor a c) = some k) : SafeRd tl al D S Γ bk (.IsConstructor a c) := by
+  have hrd := rdB_isConstructor hR hp h
+  obtain ⟨ka, ha⟩ : ∃ ka, infer D S Γ a = some ka := by args1_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  exact ⟨sa_un (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+    iha.1, by bf_tac⟩
+
+theorem sr_adtSelector (hR : ReadsBack tl al D S Γ) {a : Expr} {x : Id}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.ADTSelector a x)))
+    (hp : Printable tl al D S Γ bk (.ADTSelector a x)) {k : K}
+    (h : infer D S Γ (.ADTSelector a x) = some k) : SafeRd tl al D S Γ bk (.ADTSelector a x) := by
+  simp only [infer] at h
+  split at h
+  · rename_i d i j T hx
+    split at h
+    · rename_i ha
+      have hnt : d.tuple = false := by
+        have := hp.node; simp only [printableNode, hx] at this; simpa using this
+      obtain ⟨hxn, htl⟩ := hR.sels x d i j T hx hnt
+      have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+      have hrd : rdB tl al D S Γ bk (.ADTSelector a x) = .ADTSelector (rdB tl al D S Γ bk a) x := by
+        simp only [rdB, back, trM, substSmt, hx, backG, htl, Bool.false_eq_true, ↓reduceIte, ← hxn]
+      refine ⟨fun Φ Φ' hΦ hs => ?_, by bf_tac⟩
+      rw [hrd]
+      simp only [safeP, safeE, Bool.or_false, Bool.and_eq_true] at hs ⊢
+      exact ⟨iha.1 Φ Φ' hΦ hs.1, selSafe_rdB hR hΦ hs.2⟩
+    · cases h
+  · cases h
+
+theorem sr_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.Tuple es)))
+    (hp : Printable tl al D S Γ bk (.Tuple es)) {k : K} (h : infer D S Γ (.Tuple es) = some k) :
+    SafeRd tl al D S Γ bk (.Tuple es) := by
+  have h0 := h
+  simp only [infer] at h
+  split at h
+  · rename_i ks hks
+    split at h
+    · rename_i hsome
+      have ihs : ∀ e ∈ es, SafeRd tl al D S Γ bk e := fun e he => by
+        obtain ⟨k', hk'⟩ := inferList_mem hks e he
+        exact ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
+          (hp.sub e (by simpa [readSubs] using he)) _ hk'
+      have hty := tyEs_of_inferList hR hks
+      obtain ⟨k0, hk0⟩ := Option.isSome_iff_exists.mp hsome
+      have ht0 := infer_sound hR.sig.data hR.fo S Γ _ _ (show infer D S Γ (.Tuple es) = some (.tuple ks) by
+        simp only [infer, hks, hsome, ↓reduceIte])
+      have hfr := HasTy.fragTy hR.sig ht0
+      simp only [K.ty, FragTy] at hfr
+      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hfr.2
+      have htT : trT D (.TupleType (K.tys ks)) = .Datatype (nm d.name) d.decl := by
+        simp only [trT, hd]
+      have htl := hR.tuples _ _ _ htT
+      have hrd : rdB tl al D S Γ bk (.Tuple es) = .Tuple (es.map (rdB tl al D S Γ bk)) := by
+        simp only [rdB, trM, substSmt, substSmt_spine_map, hty, htT, back, backG_spine_ctor, htl,
+          ↓reduceIte]
+        rw [rdB_args]
+      refine ⟨fun Φ Φ' hΦ hs => ?_, fun hb => by rw [h0] at hb; cases hb; simp at h⟩
+      rw [hrd]
+      simp only [safeP, safeE] at hs ⊢
+      exact safeAll_map (fun e he => (ihs e he).1) hΦ hs
+    · cases h
+  · cases h
+
+theorem sr_tupleSelect (hR : ReadsBack tl al D S Γ) {e : Expr} {i : Int}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.TupleSelect e i)))
+    (hp : Printable tl al D S Γ bk (.TupleSelect e i)) {k : K}
+    (h : infer D S Γ (.TupleSelect e i) = some k) : SafeRd tl al D S Γ bk (.TupleSelect e i) := by
+  simp only [infer] at h
+  split at h
+  · rename_i ks he
+    split at h
+    · rename_i hi
+      have ihe := ih e (by size_tac) (hp.sub e (by simp [readSubs])) _ he
+      have fe := (facts hR he).2.2.2.2
+      have hfr := HasTy.fragTy hR.sig (infer_sound hR.sig.data hR.fo S Γ _ _ he)
+      simp only [K.ty, FragTy] at hfr
+      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp hfr.2
+      have htT : trT D (.TupleType (K.tys ks)) = .Datatype (nm d.name) d.decl := by
+        simp only [trT, hd]
+      have htl := hR.tuples _ _ _ htT
+      have hj : (((i - 1).toNat : Nat) : Int) + 1 = i := by omega
+      have hrd : rdB tl al D S Γ bk (.TupleSelect e i) = .TupleSelect (rdB tl al D S Γ bk e) i := by
+        simp only [rdB, back, trM, substSmt, fe, K.ty, htT, backG, htl, ↓reduceIte, hj]
+      exact ⟨sa_un (fun _ => by simp only [safeP, safeE]) hrd (fun _ => by simp only [safeP, safeE])
+        ihe.1, by bf_tac⟩
+    · cases h
+  · cases h
+
+theorem sr_finiteSet {es : List Expr} {A : Ty}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.FiniteSet es A)))
+    (hp : Printable tl al D S Γ bk (.FiniteSet es A)) {k : K} (h : infer D S Γ (.FiniteSet es A) = some k) :
+    SafeRd tl al D S Γ bk (.FiniteSet es A) := by
+  have h0 := h
+  simp only [infer] at h
+  split at h
+  · rename_i ka hka
+    split at h
+    · rename_i hc
+      obtain ⟨⟨hlen, -⟩, hargs⟩ := hc
+      refine ⟨?_, fun hb => by rw [h0] at hb; cases hb; simp at h⟩
+      match es, hlen, hargs with
+      | [], _, _ =>
+        exact sa_true fun Φ => by simp [rdB, back, trM, trsM, substSmt, backG, safeP, safeE, safeAllE]
+      | [a], _, hargs =>
+        have ha : ∃ k', infer D S Γ a = some k' :=
+          Option.isSome_iff_exists.mp (inferArgs_isSome hargs a (List.mem_singleton_self _))
+        obtain ⟨k', ha⟩ := ha
+        have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+        have hrd : ∃ T, rdB tl al D S Γ bk (.FiniteSet [a] A) = .FiniteSet [rdB tl al D S Γ bk a] T := by
+          simp only [rdB, back, trM, trsM, substSmt, backG]; exact ⟨_, rfl⟩
+        obtain ⟨T, hrd⟩ := hrd
+        exact sa_un (fun _ => by simp [safeP, safeE, safeAllE]) hrd
+          (fun _ => by simp [safeP, safeE, safeAllE]) iha.1
+    · cases h
+  · cases h
+
+set_option hygiene false in
+/-- An operation on two sets, read back. -/
+macro "set2_tac" : tactic => `(tactic| (
+  obtain ⟨⟨ka, ha⟩, ⟨kb, hb⟩⟩ : (∃ ka, infer D S Γ a = some ka) ∧ (∃ kb, infer D S Γ b = some kb) := by
+    args2_tac
+  have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+  have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs])) _ hb
+  have hty := tyE_rdB hR hB (hp.sub a (by simp [readSubs])) ha
+  refine ⟨fun Φ Φ' hΦ hs => ?_, by first | bf_tac | nb_tac⟩
+  rw [hrd]
+  simp only [safeP, safeE, Bool.and_eq_true] at hs ⊢
+  refine ⟨⟨iha.1 Φ Φ' hΦ hs.1.1, ihb.1 Φ Φ' hΦ hs.1.2⟩, ?_⟩
+  rw [hty]
+  have h2 := hs.2
+  revert h2
+  generalize tyE D S Γ a = T
+  cases T <;> simp [tyU, eqTyCheck_tyU]))
+
+theorem sr_subsetOf (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.SubsetOf a b)))
+    (hp : Printable tl al D S Γ bk (.SubsetOf a b)) {k : K} (h : infer D S Γ (.SubsetOf a b) = some k) :
+    SafeRd tl al D S Γ bk (.SubsetOf a b) := by
+  have hrd : rdB tl al D S Γ bk (.SubsetOf a b) = .SubsetOf (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  set2_tac
+
+theorem sr_setIntersection (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.SetIntersection a b)))
+    (hp : Printable tl al D S Γ bk (.SetIntersection a b)) {k : K}
+    (h : infer D S Γ (.SetIntersection a b) = some k) : SafeRd tl al D S Γ bk (.SetIntersection a b) := by
+  have hrd : rdB tl al D S Γ bk (.SetIntersection a b) =
+      .SetIntersection (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  set2_tac
+
+theorem sr_setDifference (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a b : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.SetDifference a b)))
+    (hp : Printable tl al D S Γ bk (.SetDifference a b)) {k : K}
+    (h : infer D S Γ (.SetDifference a b) = some k) : SafeRd tl al D S Γ bk (.SetDifference a b) := by
+  have hrd : rdB tl al D S Γ bk (.SetDifference a b) =
+      .SetDifference (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk b) := by
+    simp only [rdB, back, trM, substSmt, backG]
+  set2_tac
+
+theorem sr_setAdd (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {s a : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.SetAdd s a)))
+    (hp : Printable tl al D S Γ bk (.SetAdd s a)) {k : K} (h : infer D S Γ (.SetAdd s a) = some k) :
+    SafeRd tl al D S Γ bk (.SetAdd s a) := by
+  have h0 := h
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs ha
+    split at h
+    · rename_i hk
+      obtain ⟨rfl, -⟩ := hk
+      have ihs := ih s (by size_tac) (hp.sub s (by simp [readSubs])) _ hs
+      have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+      have is := (readsAs hR hB (hp.sub s (by simp [readSubs])) hs).1
+      have ia := (readsAs hR hB (hp.sub a (by simp [readSubs])) ha).1
+      simp only [K.unsign] at is
+      have hre := reSet_id hR ia is
+      have hty := tyE_rdB hR hB (hp.sub a (by simp [readSubs])) ha
+      have hrd : rdB tl al D S Γ bk (.SetAdd s a) = .SetAdd (rdB tl al D S Γ bk s) (rdB tl al D S Γ bk a) := by
+        simp only [back] at hre
+        simp only [rdB, back, trM, substSmt, backG, hre]
+      refine ⟨fun Φ Φ' hΦ hsf => ?_, fun hb => by rw [h0] at hb; cases hb; simp at h⟩
+      rw [hrd]
+      simp only [safeP, safeE, Bool.and_eq_true] at hsf ⊢
+      exact ⟨⟨ihs.1 Φ Φ' hΦ hsf.1.1, iha.1 Φ Φ' hΦ hsf.1.2⟩, by rw [hty, eqTyCheck_tyU]; exact hsf.2⟩
+    · cases h
+  · cases h
+
+theorem sr_elementOfSet (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a s : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.ElementOfSet a s)))
+    (hp : Printable tl al D S Γ bk (.ElementOfSet a s)) {k : K}
+    (h : infer D S Γ (.ElementOfSet a s) = some k) : SafeRd tl al D S Γ bk (.ElementOfSet a s) := by
+  simp only [infer] at h
+  split at h
+  · rename_i k2 k1 ha hs
+    split at h
+    · rename_i hk
+      obtain ⟨rfl, -⟩ := hk
+      have ihs := ih s (by size_tac) (hp.sub s (by simp [readSubs])) _ hs
+      have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
+      have is := (readsAs hR hB (hp.sub s (by simp [readSubs])) hs).1
+      have ia := (readsAs hR hB (hp.sub a (by simp [readSubs])) ha).1
+      simp only [K.unsign] at is
+      have hre := reSet_id hR ia is
+      have hty := tyE_rdB hR hB (hp.sub a (by simp [readSubs])) ha
+      have hrd : rdB tl al D S Γ bk (.ElementOfSet a s) =
+          .ElementOfSet (rdB tl al D S Γ bk a) (rdB tl al D S Γ bk s) := by
+        simp only [back] at hre
+        simp only [rdB, back, trM, substSmt, backG, hre]
+      refine ⟨fun Φ Φ' hΦ hsf => ?_, by bf_tac⟩
+      rw [hrd]
+      simp only [safeP, safeE, Bool.and_eq_true] at hsf ⊢
+      exact ⟨⟨iha.1 Φ Φ' hΦ hsf.1.1, ihs.1 Φ Φ' hΦ hsf.1.2⟩, by rw [hty, eqTyCheck_tyU]; exact hsf.2⟩
+    · cases h
+  · cases h
+
 end Cases
 
 end Inox.Bridge
