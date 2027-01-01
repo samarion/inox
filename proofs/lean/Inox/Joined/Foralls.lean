@@ -8271,6 +8271,12 @@ def swTyping (R : InputRead) (L : Link) (tv qv : Id → Bool) (Γ : Id → Optio
     (conjsOf b).all fun c =>
       leafTypingOk R L tv (bindCtx Γ e (some (.Variable e, ke))) (.Variable e) U c ||
       leafTypingOk R L tv (bindCtx Γ rest (some (.Variable rest, k))) (.Variable rest) T c
+  -- the unfolding that names the rest only, `(ite (= y ∅) true b)`, as that of a counterexample
+  | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true) b, .mset _ _, .SetType _ =>
+    q == y && L.sw.any fun t => t.1 == y && t.2.2.1 != t.2.2.2 && t.2.2.2 != y &&
+      qv y && qv t.2.2.2 && L.pre t.2.2.2 == none && ((L.wkeys R).lookup t.2.2.2).isNone &&
+      (conjsOf b).all fun c =>
+        leafTypingOk R L tv (bindCtx Γ t.2.2.2 (some (.Variable t.2.2.2, k))) (.Variable t.2.2.2) T c
   | _, _, _ => false
 
 /-- A value of the type `T` of the query: the default of a type of `keptTy`, or a tuple of them. -/
@@ -9973,9 +9979,9 @@ def Link.swVarOk (L : Link) (D : List Data) (W Γt : List (Id × Ty)) (y : Id) (
   L.sd.all (fun u => u.2.1 != y && u.2.2 != y) &&
   match L.sw.filter (fun t => t.2.2.1 == y || t.2.2.2 == y) with
   | [(p, Tp, e, rest)] => L.pre p == none && (W.lookup p).isSome && !L.swPart p && match Γt.lookup p with
-    | some (.SetType A) => Inox.Lowered.tyEq 100 Tp (.SetType A) && if y == e then
+    | some (.SetType A) => if y == e then Inox.Lowered.tyEq 100 Tp (.SetType A) &&
         Inox.Lowered.tyEq 100 T A && eqTyCheck D A && (qDflt A).isSome
-      else y == rest && Inox.Lowered.tyEq 100 T (.SetType A)
+      else y == rest && Inox.Lowered.tyEq 100 T (.SetType A) && eqTyCheck D A
     | _ => false
   | _ => false
 
