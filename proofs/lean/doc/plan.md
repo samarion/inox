@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 12:10 (Zurich).
+Last update: January 1, 2027, 12:49 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 12:49.** Also in the twentieth batch: the checker drops quantified variables of function types that have values, such as `Int => String`, as Inox does (`truthCheckA`); `genericB`
+  has no fixed depth any more; `addDefinitions` never gives a symbol two steps, so that its steps have levels wherever `stepsLeveledB` holds (all 293 files of the Scala check, for the twenty-first
+  batch); and the terms of the query read back (`readBack`), up to quantifiers and assumption marks. Two branches are still to come before the build.
 - **January 1, 2027, 11:59.** One premise of `certify_accepts` is gone: the checker keeps only the guards of quantifier instances that are typing symbols of the link (`guards_choicesOf`), instead of
   refusing a certificate with others. Joined the twentieth batch: nested quantifiers over function values and reals (the thread's checker accepts all 88 inputs), calls of functions that build bags next to
   function values, and the binary search tree certificate. Quotients with invariants, and more inputs whose bags the query never mentions, joined after that. So did the first theorems that typed inputs pass `genericB`,
