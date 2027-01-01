@@ -346,6 +346,20 @@ the checker looks less far than the generator:
    `spec_recForall`), and the clauses of hidden tags (`hiddenTag`, the meanings of instance and failure literals),
    which are not printed, have no sites (`bodySites`, `spec_guardedHidden`).
 
+The model keeps, as clauses of hidden tags, guarded definitions of the literals that no printed clause defines:
+the literal of the instances of a quantifier (`recForall`) and the failure literal of an assumption that Inox
+leaves free on its path. They give those literals a step before any printed clause. The printed clauses alone
+don't always: a quantifier that is an operand of an equality, at no polarity, makes its literal `inst` the
+operand, so the root clause `(=> start (= inst y))` is the first clause of the instance that defines `inst`, and
+the checker reads it as the step of `inst`, whose meaning (the quantifier) is stored before `y` is computed.
+That step is unranked, so dropping the hidden clauses needs a generator that binds such an operand to a fresh
+symbol, or a premise that rules the case out.
+
+Where the calls of a function in both branches of a conditional are merged (`mergeCalls`), each argument of
+the merged call is a conditional on the blocker of the then branch, so the conditions of the paths of its
+clauses mention a blocker that the instance makes: the paths theorem (`ok_gen`) is about the blockers that
+`isC` says, none of them fresh, rather than all blockers.
+
 Which applications are calls depends only on the chain of applications of their function (`spine`: the
 function's symbol and how many arguments it is given, `Hyp.callHead`), so calls are told apart by their symbol.
 The generator keeps that chain where it walks an application that isn't special (`Hyp.chain`, `spine_rec`), so

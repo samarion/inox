@@ -485,6 +485,30 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
     Free P (o.eqvCall e r1 r2)
   /-- the assumptions lifted out of a quantifier, and what is left of it, are parts of it -/
   lift : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e, Free P e → (∀ a ∈ (o.liftAsm e).1, Free P a) ∧ Free P (o.liftAsm e).2
+  /-- no call is merged (`mergeCalls`): a gap. A merge makes the clauses of a branch whose symbols were
+  closed in it read the merged call, whose meaning is stored after the branches, so the order of the
+  meanings no longer ranks the steps, although they stay acyclic. -/
+  noMerge : ∀ t, o.fnCall t = false
+
+theorem fnCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) : ∀ n t, fnCalls o n t = []
+  | 0, _ => rfl
+  | n + 1, t => by
+    unfold fnCalls
+    simp only [h, Bool.false_eq_true, ↓reduceIte, List.flatMap_eq_nil_iff]
+    exact fun a _ => fnCalls_none h n a
+
+/-- Where no call is merged, `mergeCalls` keeps the state. -/
+theorem mergeCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) (r : SmtTerm → SmtTerm → G SmtTerm)
+    (cond : SmtTerm) (k0 k1 : Nat) : G.mergeCalls o r cond k0 k1 = pure () := by
+  have hc : ∀ gs, callsOf o gs = [] := fun gs => by
+    unfold callsOf
+    simp only [fnCalls_none h, List.map_nil]
+    rw [List.flatMap_eq_nil_iff.mpr (fun _ _ => rfl)]
+    rfl
+  have ht : ∀ T E, toMerge o T E = [] := fun T E => by unfold toMerge; simp [hc, callsByFn]
+  funext s
+  simp only [G.mergeCalls, ht, List.isEmpty_nil, ↓reduceIte]
+  rfl
 
 theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : Leafy (Bad X s) :=
   fun u hu => hu.elim (Leafy.of_uconst hG.leaf u) fun hu => hu.elim (unclosed_leaf s u)
@@ -904,6 +928,9 @@ theorem okAt_noteRead {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) {rep :
 theorem okAt_get {k : Nat} {s : St} (hs : Inv2 X s) : OkAt X k s (get : G St) (fun s' st => st = s') :=
   ⟨hs, Grows.refl k s, rfl⟩
 
+theorem okAt_get_bind {α : Type} {k : Nat} {s : St} {f : St → G α} {R : St → α → Prop} (h : OkAt X k s (f s) R) :
+    OkAt X k s (get >>= f) R := h
+
 theorem inv2_clear {s : St} (hs : Inv2 X s) : Inv2 X { s with builds := [], reads := [] } :=
   ⟨hs.start, hs.ranked, hs.below, hs.mranked, (fun _ h => by cases h), (fun _ h => by cases h)⟩
 
@@ -1319,6 +1346,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
               · exact hnc f3.idx (by rw [n3]; omega) (by rw [← c1, ← c2]; exact f3.notClosed) f3.made hm
               · exact hd31 (List.mem_singleton.mp hm)
             · exact hd32 (List.mem_singleton.mp hm)
+          refine okAt_get_bind ?_
           refine okAt_bind' (okAt_own hs6 (hrec b1 _ t pol _ (inv2_clear hs6) hb1 (ht.grows g06))) g06.next
             fun s7 t' hs7 g7' ht' => ?_
           have g7 := g7'.weaken g06.next
@@ -1330,12 +1358,14 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
             (.inr (.inl ⟨d3, _, _, by rw [f3.eq], hnb3, fun h => absurd h hnc7, ht'.unclosed⟩)))
             fun s8 _ hs8 g8 hl8 => ?_
           have g68 := g7.trans g8
+          refine okAt_get_bind ?_
           refine okAt_bind (okAt_own hs8 (sub (hrec b2 _ el pol _ (inv2_clear hs8) (free_unclosed_grows g68 hb2)
             (hel.grows (g06.trans g68))) (g06.trans g68).next)) fun s9 el' hs9 g9 hel' => ?_
           refine okAt_bind (okAt_guarded hG hs9 _ (free_unclosed_grows (g68.trans g9) hb2)
             (.inr (.inl ⟨d3, _, _, by rw [f3.eq], hnb3, fun _ => g9.lhs _ (hl8 d3 _ _ (by rw [f3.eq]) f3.made),
               hel'.unclosed⟩))) fun s10 _ hs10 g10 _ => ?_
           have hlhs : d3 ∈ s10.clauses.lhs X.made := g10.lhs _ (g9.lhs _ (hl8 d3 _ _ (by rw [f3.eq]) f3.made))
+          rw [mergeCalls_none hG.noMerge, pure_bind]
           refine okAt_bind (okAt_meaning hs10 r (.ite c' t' el') (fun d' T' e hm => ?_)
             (free_ite (unclosed_leaf s10)
               (free_unclosed_grows (g5.trans g6 |>.trans g7 |>.trans g8 |>.trans g9 |>.trans g10) hc'.unclosed)

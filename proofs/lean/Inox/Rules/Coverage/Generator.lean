@@ -765,13 +765,14 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
 
 /-- `mergeCalls` on the guarded clauses from the `k0`-th, the branch of `cond` up to the `k1`-th and the
 other branch after it: the merged calls are defined first, then the clauses of the branches, with the
-calls replaced. -/
+calls replaced. Where no call is merged, the clauses are kept as they are. -/
 def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) (k0 k1 : Nat) : G Unit := do
   let gs := (← get).clauses.guarded
   let T := (gs.drop k0).take (k1 - k0)
   let E := gs.drop k1
-  modifyC fun c => { c with guarded := gs.take k0 }
   let ms := toMerge o T E
+  if ms.isEmpty then pure () else do
+  modifyC fun c => { c with guarded := gs.take k0 }
   let (T', E') ← mergeLoop o r cond ms.length ms [] T E
   modifyC fun c => { c with guarded := c.guarded ++ T' ++ E' }
 
