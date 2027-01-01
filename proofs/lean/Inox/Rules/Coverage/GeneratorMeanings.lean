@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.Coverage.GeneratorReach
+public import Inox.Rules.Coverage.GeneratorClash
 public import Inox.Rules.Coverage.GeneratorPrinted
 
 @[expose] public section
@@ -422,13 +423,15 @@ theorem site_call_keep {o : Ops} {s : SmtTerm} {as : List SmtTerm} (h : List.For
   rw [forall₂_out_keep h hk, withArgsOf_argsOf]
 
 /-- **A site, under the literals that the check makes of its blocker**: the check reads the conditions of its
-path by their values (`red`), and where the generator keeps the arguments of the call and the call has no
-marks, the call that it emits is the plain source call, which evaluation reaches (`Reach`). So, where `w`
+path by their values (`red`) where they don't clash (`clashK`, else the check accepts the call for that, and
+`NoHiddenClash` for the two forms that it doesn't look for), where the literals are closed (`ClosedB`,
+`closedB_under`), and where the generator keeps the arguments of the call and the call has no marks, the call that it emits is the plain source call, which evaluation reaches (`Reach`). So, where `w`
 is the substitution of the parameters on these source terms, the site meets the premise of
 `enablesSemBQ_of_reach`. -/
 theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
     {start e₀ g fi : SmtTerm} {P : List PathRow}
-    (hK : Coherent (p.withNorm (p.under (w g)))) (hF : NoFalse (p.withNorm (p.under (w g))))
+    (hC : ClosedB (p.withNorm (p.under (w g)))) (hcl : clashK (p.withNorm (p.under (w g))) = false)
+    (hH : NoHiddenClash (p.withNorm (p.under (w g))))
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w g' = .UConst s T)
     (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
@@ -437,9 +440,10 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
+  have hF := noFalse_of_clashK hcl
   obtain ⟨L, s, hL, hr, hc, as, has, hfi⟩ := hs.reach hO
   obtain ⟨m, hm⟩ := hL.depth
-  refine ⟨L, s, fun x v hx => red_of_dec hK (dec_of_under p hF hw hrow hconst hlink hm (hdepth m L hm) (x, v) hx),
+  refine ⟨L, s, fun x v hx => red_of_dec_clash hC hcl hH (dec_of_under p hF hw hrow hconst hlink hm (hdepth m L hm) (x, v) hx),
     hr, hc, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 

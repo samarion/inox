@@ -270,8 +270,16 @@ disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they 
 (`PrintedAs`, `View`, [`Coverage/GeneratorPrinted.lean`](../Inox/Rules/Coverage/GeneratorPrinted.lean), which
 gives the definitions of the blockers, `defs_of_printed`), `red` gives the conditions of the path their values,
 and where the generator keeps the arguments of the call (`Keep`), the call that it emits is the plain source
-call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. Its premises: the literals are coherent and don't make
-`false` true (what `clashK` doesn't see), the path has no more blockers than `closeK` takes rounds (the number of
+call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. It doesn't ask the literals to be coherent: where they
+clash (`clashK`), the blocker can't hold and the check accepts the call for that, so `site_red` takes
+`clashK K = false`, which also keeps `false` from holding (`noFalse_of_clashK`). `red_of_dec_clash`
+([`Coverage/GeneratorClash.lean`](../Inox/Rules/Coverage/GeneratorClash.lean)) gives the values from that,
+where the literals are closed under what `lits` makes of the connectives (`ClosedB`: those of `Paths.under`
+are, `closedB_under`; the copies that `Paths.withNorm` adds may not be, as `flatT` regroups conjunctions,
+`closedB_withNorm`) and where there is none of the two clashes that `clashK` doesn't look for
+(`NoHiddenClash`): a false conjunction whose operands reduce to true, and a true implication whose premise
+reduces to true and whose conclusion reduces to false. A `clashK` that compared each literal of a connective
+with the connective of its reduced operands would make both premises follow from `clashK K = false`. The path has no more blockers than `closeK` takes rounds (the number of
 definitions and of single blockers), and the view is the substitution of the parameters on the source terms.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
