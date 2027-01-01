@@ -1139,7 +1139,13 @@ so no check relates them where the call is an argument of another one. `callStep
 ([`Joined/CallSteps.lean`](../Inox/Joined/CallSteps.lean)) gives the steps in between: the unfolding, the
 values of the lets in the places of their variables, the branch of a conditional, and the values of
 ground terms. It does so too for a simplification of a let that puts its value into its body. `stepXC`
-checks each of these steps, so nothing needs to be proved of `callSteps`.
+checks each of these steps, so nothing needs to be proved of `callSteps`. It gives two other kinds of steps
+too. A quantifier that comes out of an operand of a connective of propositions may make this the connective
+of Booleans, `(or (p x) (forall y. (r x y)))` into `(forall y. (or (p x) (r x y)))`, which needs the types of
+the operands: these are negated twice first and have the shape of Booleans then, and lose the negations after
+(`prenexSteps`). And a step in an operand may use what the operands before it say, as `(r x y)` is false in
+the second operand of `(or (r x y) q)`: the operand is that of a conditional on them while the step is taken
+(`pathSteps`).
 
 A let around a quantifier is read with the value of its variable in the places of the variable
 (`quantLets`, [`Joined/InlineLets.lean`](../Inox/Joined/InlineLets.lean)), since the query names the

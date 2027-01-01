@@ -3170,8 +3170,9 @@ def valueConsts (acc : List Term) : Term → List Term
 variable of the sort of `k` in its place. -/
 def abstractConst (k ψ : Term) : Term :=
   match k with
-  | .UConst _ T =>
-    let x := Term.Var (.String (SmtEval.native_string_lit "skolem!x")) T
+  | .UConst i T =>
+    -- a name for each constant: the quantifiers of the others may be in `ψ`
+    let x := Term.Var (.String (SmtEval.native_string_lit s!"skolem!x{i}")) T
     Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons x) .__eo_List_nil))
       (replaceAll [(k, x)] ψ)
   | _ => ψ
@@ -3198,18 +3199,29 @@ def witnessSteps (ks φs : List Term) : List Step :=
 /-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier of one variable, with the
 quantifier, where the certificate states that `k` is the constant numbered `n`: if `ψ` mentions
 it, every other constant of `ψ` is one that a clause of `names` mentions or a step of `fresh`
-defines, and the quantifier of which `ψ` is the instance at `k` is one (`skolemB`). -/
+defines, or one whose number is `known`, and the quantifier of which `ψ` is the instance at `k` is one (`skolemB`). -/
 def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : List Step) (n : Nat)
-    (u : Term) : Option (Term × Term) :=
+    (u : Term) (known : Nat → Bool := fun _ => false) : Option (Term × Term) :=
   let ψ := Instantiate.unguard u
   let cs := valueConsts [] ψ
   match cs.find? (constNumber · == some n) with
   | some k =>
     let others := cs.all fun k' => k' == k || match asConst (__eo_to_smt k') with
-      | some (s, _) => names.contains s || fresh.any (·.const == k')
+      | some (s, _) => names.contains s || fresh.any (·.const == k') ||
+          (constNumber k').any known
       | none => true
     if others && skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
   | none => none
+
+/-- The numbers that the edges of `m` lead to from those of `todo`, with these, in at most `fuel`
+steps. -/
+def reachable (m : Std.HashMap Nat (List Nat)) :
+    Nat → List Nat → Std.HashSet Nat → Std.HashSet Nat
+  | 0, _, seen => seen
+  | _, [], seen => seen
+  | fuel + 1, i :: todo, seen =>
+    if seen.contains i then reachable m fuel todo seen
+    else reachable m fuel (m.getD i [] ++ todo) (seen.insert i)
 
 /-- A step that makes a constant a counterexample, which waits for its place: the symbol `c` that is
 defined as the instance at the counterexample, the step, and the names of its clauses. -/
@@ -3580,27 +3592,31 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- have the definitions of their clauses: a name may give that of a representative the value itself, where it is its own
     let isBool := fun (c : Term) => decide (__smtx_typeof (__eo_to_smt c) = .Bool)
     let cxsAt := cxDefsAt counts ruleTerms
-    let closed := closeAll (cxsAt.map fun (i, c, u, g) =>
+    let closeCx (cxsAt : List (Nat × Term × Term × Term)) := closeAll (cxsAt.map fun (i, c, u, g) =>
       if !isBool c || (cxsAt.find? fun e => e.1 == i && isBool e.2.1).any (·.2.1 == c) then (c, u, g) else
       let m := defs.findSome? fun d => match d with
         | .Apply (.Apply (.UOp .eq) v) m => if v == c && v != m then some m else none
         | _ => none
       (c, m.getD u, g))
+    let closed := closeCx cxsAt
     let defsT := defTable defs
-    -- the counterexample of a rule is defined by its first clause, of the instance: the others
-    -- define the local symbols of the paths of its body, which aren't counterexamples; those of
+    -- the typings of sets unfolded at their element and their rest, folded (`foldSetTypings`)
+    let splitRests := (splitsOf facts).map fun (s, _, r, _) => (s, r)
+    let setReads := readTypings fresh
+    let foldSetTypingsR (t : Term) : Term :=
+      let u := foldSetTypings splitRests t
+      if setReads.isEmpty then u else dropReads setReads u
+    -- the counterexample of a rule is defined by its first clause of an implication that no other uses, of
+    -- the instance: the others define the local symbols of the paths of its body, which aren't counterexamples; those of
     -- values, such as that of the representative that its body compares the counterexample with,
     -- may come before it
     let cxAt := cxsAt.filter fun e => !truthLits.contains e.2.1 && isBool e.2.1
-    let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
-    let sks := cxFirst.filterMap fun (i, c, u, _) =>
-      let tryAt (u : Term) := match statedSkolems[i]? with
-        | some [n] => statedCounterexample queryNames fresh n u
-        | _ => none
-      let uc := closeDefs defsT 8 ((closed.lookup c).getD u)
-      match tryAt u with
-      | some (k, q) => some (c, k, q, Instantiate.unguard u, true)
-      | none => (tryAt uc).map fun (k, q) => (c, k, q, Instantiate.unguard uc, false)
+    let cxRoots := cxAt.filter fun e => !cxAt.any fun e' =>
+      e'.1 == e.1 && e'.2.1 != e.2.1 && (constTerms [] e'.2.2.1).contains e.2.1
+    let isInst (u : Term) : Bool := u matches .Apply (.Apply (.UOp .imp) _) _
+    let cxFirst := cxAt.filter fun e =>
+      ((((cxRoots.find? fun e' => e'.1 == e.1 && isInst e'.2.2.1).orElse fun _ =>
+        cxRoots.find? (·.1 == e.1)).orElse fun _ => cxAt.find? (·.1 == e.1)).map (·.2.1)) == some e.2.1
     -- the instance at a counterexample where the evaluation of its body may fail holds unless it
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
@@ -3627,17 +3643,81 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           some (f, closeDefs symDefsT 8 (replaceAll [(g, .Boolean true)] m))
         else none
       | _ => none
+    -- for the quantifier of the counterexample, the guard is replaced in the paths too, such as that
+    -- of the branch of a conditional whose evaluation fails
+    let failPaths : List (Term × Term) := failDefs.map fun (f, m) =>
+      (f, (failLits.filter (·.1 == f)).foldl (fun m (_, g) => replaceAll [(g, .Boolean true)] m) m)
+    let stated := statedSkolems.flatten
+    -- the symbols that no instance makes, such as the functions of the input that only the bodies of
+    -- quantifiers mention, are of the query too
+    let known (i : Nat) : Bool := !stated.contains i && !made.any (·.contains i)
+    -- the instances, where the counterexamples stay: a clause may define one that is a set by its element and its rest
+    let cxsAtK := cxsAt.filter fun e => !(constNumber e.2.1).any stated.contains
+    let closedK := closeCx cxsAtK
+    -- a symbol whose definition uses a counterexample comes after it: the instance doesn't keep it
+    let edges : List (Nat × Nat) := if cxFirst.isEmpty then [] else
+      ((cxsAt.map fun e => (e.2.1, e.2.2.1)) ++ fresh.filterMap fun st => match st with
+        | .define c m | .defineGuarded c _ m | .defineGuardedR c _ m => some (c, m)
+        | _ => none).flatMap fun (c, m) => match constNumber c with
+          | some i => (constTerms [] m).filterMap fun k => (constNumber k).map (i, ·)
+          | none => []
+    let addEdge (m : Std.HashMap Nat (List Nat)) (i j : Nat) := m.insert i (j :: m.getD i [])
+    let usedBy := edges.foldl (fun m (i, j) => addEdge m j i) {}
+    let after : List (Std.HashSet Nat) := statedSkolems.map fun ns =>
+      if ns.length == 1 then reachable usedBy (2 * edges.length + 2) ns {} else {}
+    let freshAt : List (List Step) := after.map fun s =>
+      if s.isEmpty then fresh else fresh.filter fun st => !(constNumber st.const).any s.contains
+    let sks0 := cxFirst.map fun (i, c, u, _) =>
+      let tryAt (u : Term) := match statedSkolems[i]? with
+        | some [n] => statedCounterexample queryNames (freshAt.getD i []) n u known
+        | _ => none
+      let uc := closeDefs defsT 8 ((closedK.lookup c).getD u)
+      (i, c, u, match tryAt u with
+      | some (k, q) => some (k, q, Instantiate.unguard u, true)
+      -- the failure of a nested quantifier's instance is a symbol of its own, defined at the
+      -- counterexample: the instance is stated with the definition of that in its place
+      | none =>
+        let uf := replaceAll failDefs ((closedK.lookup c).getD u)
+        let up := replaceAll failPaths ((closedK.lookup c).getD u)
+        let us := (if failDefs.isEmpty then [] else [up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
+        (us ++ if splitRests.isEmpty then [] else us.map foldSetTypingsR).findSome? fun uf =>
+          (tryAt uf).map fun (k, q) => (k, q, Instantiate.unguard uf, false))
+    -- the body of a quantifier that has others, whose counterexamples depend on the one of this
+    -- quantifier, is stated with these in the place of their instances, from the inner ones on
+    let depth := min 8 (sks0.countP fun e => e.2.2.2.isNone)
+    -- the symbols that the definition of `c` uses, on any path
+    let defines := cxsAt.foldl (fun m (_, c, u, _) => match constNumber c with
+      | some i => (constTerms [] u).foldl (fun m k => match constNumber k with
+        | some j => addEdge m i j
+        | none => m) m
+      | none => m) {}
+    let uses (c : Term) : Std.HashSet Nat :=
+      reachable defines (2 * edges.length + 2) (constNumber c).toList {}
+    let sks := ((List.range depth).foldl (fun sks _ =>
+        let σ := cxsAtK.zip closedK |>.filterMap fun ((_, c, _, _), (_, u)) =>
+          if sks.any (·.2.1 == c) then none else some (c, u)
+        -- the names of the certificate have the instances themselves, without their symbols
+        let qs := (sks.filterMap fun (_, c, _, r) => r.map fun r => (c, r.2.1)) ++
+          sks.filterMap fun (_, _, _, r) => r.map fun r => (r.2.2.1, r.2.1)
+        sks.map fun e => match e with
+          | (i, c, u, none) =>
+            let us := uses c
+            -- the instances inside come first
+            if sks.any fun (_, c', _, r) => r.isNone && c' != c && (constNumber c').any us.contains then e else
+            let uσ := replaceAll qs (replaceAll σ (replaceAll qs u))
+            let uqs := [failPaths, failDefs].map fun fs =>
+              replaceAll qs (foldSetTypingsR (closeDefs defsT 8 (replaceAll fs uσ)))
+            (i, c, u, match statedSkolems[i]? with
+              | some [n] => uqs.findSome? fun uq =>
+                  (statedCounterexample queryNames (freshAt.getD i []) n uq fun i => known i || stated.contains i).map fun (k, q) =>
+                    (k, q, Instantiate.unguard uq, false)
+              | _ => none)
+          | e => e) sks0).filterMap fun (_, c, _, r) => r.map (c, ·)
     let cxOpen := closed.filter fun e => !truthLits.contains e.1
     let cx := cxOpen.map fun (c, u) => (c, replaceAll failDefs u)
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
-    -- the typings of sets unfolded at their element and their rest, folded (`foldSetTypings`)
-    let splitRests := (splitsOf facts).map fun (s, _, r, _) => (s, r)
-    let setReads := readTypings fresh
-    let foldSetTypingsR (t : Term) : Term :=
-      let u := foldSetTypings splitRests t
-      if setReads.isEmpty then u else dropReads setReads u
     let cxD := cx.map fun (c, u) => (c, foldSetTypingsR (closeDefs defsT 8 u))
     -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
     -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the

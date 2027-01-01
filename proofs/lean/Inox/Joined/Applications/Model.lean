@@ -4423,27 +4423,54 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' (le_max_right _ _) hE hl hh'
             exact ⟨max B' 1, fun m hm' => hσX false bsY (fun h => by cases h) hgY _ _ _
               (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
-          refine plowT_sound (L := qLeaf R r L A) (γ := c) ?_ 1000 true q q' hpl hf
-          intro pos e e' hq he
-          unfold qLeaf at hq
-          rcases Bool.or_eq_true_iff.mp hq with hq | hq
-          · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
-            obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
-            exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
-          · split at hq
-            · cases pos
-              · -- a quantifier that fails
-                simp only [Bool.false_eq_true, ite_false] at hq
-                rw [← hLp0] at hq
-                obtain ⟨⟨B1, hE⟩, -⟩ := hcx
-                exact lowerForallN_sound hO hTW (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) hGoodX
-                  (fun Γ vs bsY B hgY hEY e e' hl ⟨f1, hh⟩ => hLY bsY hgY B Γ vs hEY e e' f1 false hl hh)
-                  hgX hE hq ⟨_, he⟩
-              · -- a quantifier that holds
-                simp only [ite_true] at hq
-                obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
-                exact passume_truth hO hN
-            · cases hq
+          -- the leaves, at any depth of quantifiers that fail
+          have hLeaf : ∀ (n : Nat) (c : LetCtx) (vars bsX : List Binding), Good bsX →
+              LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
+                (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vars bsX → c.top = false →
+              ∀ f pos e e', qLeaf R r L A n c pos e e' = true →
+                ftruth noGraph O R.program f (.Env [] vars) e = .Ok pos →
+                EvAt (fun m => ftruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
+                  (linkProgram R r L0) m (Env.Env [] bsX) e') pos := by
+            intro n
+            induction n with
+            | zero =>
+              intro c vars bsX hgX hcx htf f pos e e' hq he
+              unfold qLeaf at hq
+              rcases Bool.or_eq_true_iff.mp hq with hq | hq
+              · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+                obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
+                exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
+              · split at hq
+                · cases pos
+                  · simp at hq
+                  · simp only [ite_true] at hq
+                    obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
+                    exact passume_truth hO hN
+                · cases hq
+            | succ n ihn =>
+              intro c vars bsX hgX hcx htf f pos e e' hq he
+              unfold qLeaf at hq
+              rcases Bool.or_eq_true_iff.mp hq with hq | hq
+              · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+                obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
+                exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
+              · split at hq
+                · cases pos
+                  · -- a quantifier that fails
+                    simp only [Bool.false_eq_true, ite_false] at hq
+                    rw [← hLp0] at hq
+                    exact lowerForallN_sound hO hTW (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) hQty hGoodX
+                      (fun Γ vs bsY B hgY hEY e e' hl ⟨f1, hh⟩ => hLY bsY hgY B Γ vs hEY e e' f1 false hl hh)
+                      (fun c vs bsY hgY hcY hcf e e' hl ⟨f1, hh⟩ =>
+                        plowT_sound hO Inox.FLocal.asmC_local (L := qLeaf R r L A n) (γ := c) (ihn c vs bsY hgY hcY hcf f1)
+                          1000 false e e' hl hh)
+                      hgX hcx hq ⟨_, he⟩
+                  · -- a quantifier that holds
+                    simp only [ite_true] at hq
+                    obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
+                    exact passume_truth hO hN
+                · cases hq
+          exact plowT_sound hO Inox.FLocal.asmC_local (L := qLeaf R r L A 5) (γ := c) (hLeaf 5 c vars bsX hgX hcx htf _) 1000 true q q' hpl hf
         case hWit =>
           -- Witness parameters evaluate to well-typed values under `witPlainFields`
           have href0 : L.refinements R = L0.refinements R := by rcases hLL with rfl | rfl <;> rfl

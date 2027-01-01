@@ -325,6 +325,37 @@ theorem eval_nameQuants {M : SmtModel} {Q : List (Term × Term)}
   | case8 c a b ihc iha ihb => simp only [nameQuants, __smtx_model_eval, ihc, iha, ihb]
   | case9 t => simp only [nameQuants]
 
+/-- A quantifier that a step gives a counterexample has the truth of its instance there, in a model where
+the clauses of the steps hold. -/
+theorem skolemQuants_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M)
+    (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true) :
+    ∀ q ∈ skolemQuants r, ∃ b, __smtx_model_eval M (__eo_to_smt q.1) = .Boolean b ∧
+      __smtx_model_eval M (__eo_to_smt q.2) = .Boolean b := by
+  intro p hp
+  obtain ⟨st, hst, hp⟩ := List.mem_filterMap.mp hp
+  split at hp
+  · next k q ψ =>
+    split at hp
+    · next hc =>
+      cases hp
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨⟨hi, hψ⟩, hq⟩ := hc
+      obtain ⟨bq, hbq⟩ := eval_bool hty hw hq
+      obtain ⟨bψ, hbψ⟩ := eval_bool hty hw hψ
+      have hsk := hcl (mkImp ψ q) (clause_mem_extend hst (by simp [Step.clauses]))
+      simp only [eo_to_smt_mkImp] at hsk
+      rw [show __smtx_model_eval M (.imp (__eo_to_smt ψ) (__eo_to_smt q)) =
+        __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt ψ))
+          (__smtx_model_eval M (__eo_to_smt q)) from rfl, hbψ, hbq] at hsk
+      refine ⟨bq, hbq, ?_⟩
+      cases bq
+      · cases bψ
+        · exact hbψ
+        · cases hsk
+      · exact Instantiate.instanceOf_sound hw hi hbq
+    · cases hp
+  · cases hp
+
 /-- **The clauses of `predClauses` hold** in a model where the calls of the functions and of the
 predicates and the variables agree, and where the clauses of the steps hold. -/
 theorem predClauses_hold (hty : LogosTyping) {r : TermSteps} (hD : DataOk (dataOf r))
@@ -338,33 +369,7 @@ theorem predClauses_hold (hty : LogosTyping) {r : TermSteps} (hD : DataOk (dataO
     (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true)
     {ts : List SmtTerm} {c : SmtTerm} (h : c ∈ predClauses r tot ts) :
     __smtx_model_eval M c = .Boolean true := by
-  -- a quantifier has the truth of its instance at its counterexample
-  have hQ : ∀ q ∈ skolemQuants r, ∃ b, __smtx_model_eval M (__eo_to_smt q.1) = .Boolean b ∧
-      __smtx_model_eval M (__eo_to_smt q.2) = .Boolean b := by
-    intro p hp
-    obtain ⟨st, hst, hp⟩ := List.mem_filterMap.mp hp
-    split at hp
-    · next k q ψ =>
-      split at hp
-      · next hc =>
-        cases hp
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        obtain ⟨⟨hi, hψ⟩, hq⟩ := hc
-        obtain ⟨bq, hbq⟩ := eval_bool hty hw hq
-        obtain ⟨bψ, hbψ⟩ := eval_bool hty hw hψ
-        have hsk := hcl (mkImp ψ q) (clause_mem_extend hst (by simp [Step.clauses]))
-        simp only [eo_to_smt_mkImp] at hsk
-        rw [show __smtx_model_eval M (.imp (__eo_to_smt ψ) (__eo_to_smt q)) =
-          __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt ψ))
-            (__smtx_model_eval M (__eo_to_smt q)) from rfl, hbψ, hbq] at hsk
-        refine ⟨bq, hbq, ?_⟩
-        cases bq
-        · cases bψ
-          · exact hbψ
-          · cases hsk
-        · exact Instantiate.instanceOf_sound hw hi hbq
-      · cases hp
-    · cases hp
+  have hQ := skolemQuants_hold hty hw hcl
   obtain ⟨a, -, h⟩ := List.mem_flatMap.mp h
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
   obtain ⟨v, h1, h2⟩ := callBodies_sound hty hD hFo hPE htot hw hA.1 hA.2.2 hA.2.1 hEnv hbnd hb

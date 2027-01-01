@@ -109,6 +109,31 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
   gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
   stuck under the facts of the path to it, and `safeE` checks that no others can.
+- `nestedInstClauses`: an instance of a quantifier whose body has other quantifiers, at any place under
+  connectives, at any depth and in either polarity. The body is read as a term that is true where it holds
+  (`lit`, `lit_ok` in [`Joined/PropLit.lean`](../Inox/Joined/PropLit.lean)): a nested quantifier that has to
+  hold is its instances, each under the conditions of its parameters, and one that has to fail is the
+  existential quantifier of the term of its body that is true where that fails. The literal that the
+  certificate has for it is that of the instance at a counterexample: `readQ`
+  ([`Rules/NestedQuants.lean`](../Inox/Rules/NestedQuants.lean)) puts the literal in the place of the
+  existential quantifier, where the step of the counterexample `ψ ⇒ q` is about a quantifier `q` that the
+  nested one implies (`implQ`), up to propositional reasoning on their bodies and, in these, on the
+  quantifiers that they have (`readQ_ok`). A conditional with quantifiers is read as its two branches, each
+  under its condition. Where the counterexample of a quantifier is that of the instance at
+  another counterexample, the step of the outer one has the inner quantifier in the place of its instance
+  (`sks` in [`Terms.lean`](../Inox/Terms.lean)), and the literal of the outer one is read again at the inner
+  one, as often as it has quantifiers (`readQs`, `readQs_ok`). The instances are tried at the terms of the
+  fact that are values (`valueTerms`) before those at all its terms: each formula of the fact is a term that
+  a quantifier over Booleans has an instance at.
+
+  The converse needs the same for the order of the steps (`InOrder`). With the instance at it, the step of the
+  outer counterexample would mention the inner one, whose step mentions the outer one. With the inner
+  quantifier, it doesn't, and the outer counterexample comes first. The counterexample is a value of the type
+  of the parameter, since every value of its sort is (`freeRefs` in
+  [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This leaves the reals, where the model may take an
+  irrational number, and the functions, where some integers are the codes of none. `readQ_ok` only asks that each literal of
+  a counterexample has the value of its quantifier, for which the step `ψ ⇒ q` and `instanceOf_sound` are the
+  two halves, at every type of the parameter and under total and partial functions.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
