@@ -582,7 +582,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       exact ⟨v, hv, hT, quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv hT⟩)
     (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTX _) hqt hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h)
-    (fun hS => classFns_total hS fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
+    (fun hS => classFns_total hS fun q hq => quotClasses_ok hO (hTX _) hqt H.toQuotBase hh hq)
     (fun T g s' hm v hv => by
       obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTX _) (hTX _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
         H.toQuotBase
