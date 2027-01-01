@@ -500,6 +500,88 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
           (fun x hx => by simp [hx]) (fun g hs => .mean (by simp) ((hpc _ hc45 g).1 hs))
           (fun g hs => .mean (by simp) ((hpc _ hc45 g).2 hs))
 
+/-- A call that `fnCalls` lists is in the term: its calls are calls of the term. -/
+theorem callIn_of_fnCalls : ∀ {n : Nat} {t u : SmtTerm}, u ∈ fnCalls o n t → ∀ fi, CallIn o u fi → CallIn o t fi
+  | 0, _, _, h => by simp [fnCalls] at h
+  | n + 1, t, u, h => by
+    unfold fnCalls at h
+    intro fi hfi
+    by_cases hc : o.fnCall t = true
+    · simp only [hc, ↓reduceIte, List.mem_cons, List.mem_flatMap] at h
+      rcases h with rfl | ⟨a, ha, hu⟩
+      · exact hfi
+      · have := callIn_foldl_of_arg (callIn_of_fnCalls hu fi hfi) _ (spineOf t).1 ha
+        rwa [spineOf_foldl] at this
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte, List.mem_flatMap] at h
+      obtain ⟨a, ha, hu⟩ := h
+      exact .arg ha (callIn_of_fnCalls hu fi hfi)
+
+/-- The blockers of a call of the clauses are the guards of printed clauses that have it. -/
+theorem blockers_of_callsOf {gs : List (SmtTerm × SmtTerm × Tag)} {y : SmtTerm × List SmtTerm}
+    (h : y ∈ callsOf o gs) : ∀ b ∈ y.2, ∃ x ∈ gs, hiddenTag x.2.2 = false ∧ x.1 = b ∧ y.1 ∈ fnCalls o 1000 x.2.1 := by
+  unfold callsOf at h
+  dsimp only at h
+  obtain ⟨fi, _, rfl⟩ := List.mem_map.mp h
+  intro b hb
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hb)
+  obtain ⟨hq, hqe⟩ := List.mem_filter.mp hq
+  obtain ⟨x, hx, hqx⟩ := List.mem_flatMap.mp hq
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hqx
+  obtain ⟨hx, hh⟩ := List.mem_filter.mp hx
+  simp only [beq_iff_eq] at hqe
+  subst hqe
+  exact ⟨x, hx, by simpa using hh, rfl, hc⟩
+
+theorem modifyC_run' (f : Clauses → Clauses) (s : St) :
+    G.modifyC f s = ((), { s with clauses := f s.clauses }) := rfl
+
+/-- **`mergeCalls` keeps the invariant**, where the clauses of the then branch are guarded on the then side of
+the conditional on `b1`, and those of the else branch on the else side. -/
+theorem mergeCalls_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r) {b1 : SmtTerm}
+    (hb1 : Blk o b1) (k0 k1 : Nat) (s : St) (hs : Inv o start e₀ s)
+    (hT : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), hiddenTag x.2.2 = false → Side s.clauses x.1 b1 true)
+    (hE : ∀ x ∈ s.clauses.guarded.drop k1, hiddenTag x.2.2 = false → Side s.clauses x.1 b1 false) :
+    Inv o start e₀ (G.mergeCalls o r b1 k0 k1 s).2 ∧ CSub s.clauses (G.mergeCalls o r b1 k0 k1 s).2.clauses := by
+  unfold G.mergeCalls
+  simp only [bind_run', get_run']
+  by_cases h0 : (toMerge o ((s.clauses.guarded.drop k0).take (k1 - k0)) (s.clauses.guarded.drop k1)).isEmpty = true
+  · simp only [h0, ↓reduceIte, pure_run']; exact ⟨hs, CSub.refl _⟩
+  simp only [h0, Bool.false_eq_true, ↓reduceIte, bind_run', modifyC_run']
+  have hc0 : CSub s.clauses { s.clauses with guarded := s.clauses.guarded.take k0 } := ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
+  have hs0 : Inv o start e₀ { s with clauses := { s.clauses with guarded := s.clauses.guarded.take k0 } } :=
+    ⟨fun q hq ht => (hs.1 q (List.mem_of_mem_take hq) ht).mono hc0, fun q hq => (hs.2.1 q hq).mono hc0, hs.2.2⟩
+  have hTm : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), x ∈ s.clauses.guarded :=
+    fun x hx => List.mem_of_mem_drop (List.mem_of_mem_take hx)
+  have hEm : ∀ x ∈ s.clauses.guarded.drop k1, x ∈ s.clauses.guarded := fun x hx => List.mem_of_mem_drop hx
+  have hTok : TOk o start e₀ s.clauses b1 ((s.clauses.guarded.drop k0).take (k1 - k0)) true :=
+    fun x hx ht => ⟨hs.1 x (hTm x hx) ht, hT x hx ht⟩
+  have hEok : TOk o start e₀ s.clauses b1 (s.clauses.guarded.drop k1) false :=
+    fun x hx ht => ⟨hs.1 x (hEm x hx) ht, hE x hx ht⟩
+  have hP : PairsOk o start e₀ s.clauses b1
+      (toMerge o ((s.clauses.guarded.drop k0).take (k1 - k0)) (s.clauses.guarded.drop k1)) := by
+    intro p hp
+    obtain ⟨h1, h2⟩ := mem_toMerge hp
+    refine ⟨fun b hb => ?_, fun b hb => ?_⟩
+    · obtain ⟨x, hx, hh, rfl, hf⟩ := blockers_of_callsOf h1 b hb
+      exact ⟨fun fi h => hs.1 x (hTm x hx) hh fi (callIn_of_fnCalls hf fi h), hT x hx hh⟩
+    · obtain ⟨x, hx, hh, rfl, hf⟩ := blockers_of_callsOf h2 b hb
+      exact ⟨fun fi h => hs.1 x (hEm x hx) hh fi (callIn_of_fnCalls hf fi h), hE x hx hh⟩
+  obtain ⟨h1, h2, h3, h4, h5⟩ := mergeLoop_run hO hr hb1 s.clauses.meanings _ _ [] _ _ _ hs0
+    (hTok.mono hc0) (hEok.mono hc0) (hP.mono hc0) (fun _ h => by cases h)
+  generalize G.mergeLoop o r b1 s.clauses.meanings _ _ [] _ _ _ = R at *
+  obtain ⟨⟨T', E'⟩, s2⟩ := R
+  dsimp only at *
+  have hc2 : CSub s2.clauses { s2.clauses with
+      guarded := s.clauses.guarded.take k0 ++ T' ++ E' ++ s2.clauses.guarded.drop k0 } :=
+    ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
+  refine ⟨⟨fun q hq ht => ?_, fun q hq => (h1.2.1 q hq).mono hc2, h1.2.2⟩, hc0.trans (h2.trans hc2)⟩
+  simp only [List.mem_append] at hq
+  rcases hq with ((hq | hq) | hq) | hq
+  · exact (h1.1 q (h3 q hq) ht).mono hc2
+  · exact (h4 q hq ht).1.mono hc2
+  · exact (h5 q hq ht).1.mono hc2
+  · exact (h1.1 q (List.mem_of_mem_drop hq) ht).mono hc2
+
 end
 
 end Sites
