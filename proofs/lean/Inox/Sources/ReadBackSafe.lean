@@ -40,7 +40,8 @@ mentions the constants of the free variables and of the functions (`trM_mentions
 `Inox/Sources/InferCongr.lean`).
 
 `safeReadsTop` is the case of no substitution, `safeB_reads` the one of no facts (`safeB`), and
-`quantSafe` discharges the premise `QuantSafe` of `PPrintable.all`.
+`quantSafe` discharges the premise `QuantsSafe` of `propReadsQ` (`quantsSafe` of
+`Inox/Sources/ReadBackPreds.lean`).
 -/
 
 namespace Inox.Bridge
