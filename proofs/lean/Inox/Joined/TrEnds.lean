@@ -53,6 +53,7 @@ theorem trq_swap : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → l
     have hv := fun x T a a' h1 h2 h3 => trq_swap (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P (some (anyLeaf O P)) (erase T) b a) hdom hv hstk
     exact .prop (hsd := ⟨fun L' h' => by cases h'; exact ⟨trivial, (hc.out _ hl).2.symm⟩⟩) Γ hfv h.1 h.2.1 h.2.2
+  | _, _, _, _, .any (hs := hy), hl => by cases hl; exact absurd (ht.syn _ rfl) hy.1
   | _, _, _, _, .set h hok, hl => .set (treq_swap h hl) hok.symm
   | _, _, _, _, .bag (hsd := hc) h, hl => .bag (hsd := ⟨fun _ _ => hc.out _ hl⟩) (trbq_swap h hl)
   | _, _, _, _, .map h hd hok, hl => .map (trmq_swap h hl) (trq_swap hd hl) hok.symm
@@ -177,6 +178,7 @@ theorem ends_apply_aux (hO : O.Sound) (hq : AnsTo P qs qt) (hW : Ws (O.withAnswe
   | _, _, _, _, .tuple _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _, _, _, _
+  | _, _, _, _, .any, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .setS _ _ _ _ _ _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _, _, _, _, _, _

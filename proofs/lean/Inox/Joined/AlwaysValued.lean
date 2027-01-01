@@ -1191,7 +1191,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
           (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) l As) xs := fun hne _ _ _ _ hl h hx =>
       semArgs_ok hO (fun {T v} hT hv => (has_type_sh (hS.1 hne).1 (hS.1 hne).2.1 (hS.1 hne).2.1 _ T v []
           (Nat.lt_succ_self _) hT).mpr (tcv_valTy hv))
-        (fun a ha T hT => hasTyE_sound hO hGT n hag hTI S F Γ a vs hT (fun Δ ps b hm => hL Δ ps b (.kid (hl a ha) hm))
+        (fun a ha T hT => hasTyE_sound hO hGT n hag hTI S F Γ a vs hT (hL.kid (hl a ha))
           hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) h hx
     have IH : ∀ {a : Expr}, valuedS (pFs P) (pCs P) (pSs P) GT n σ S F Γ a = true →
         (∀ x, occurs_free x a = true → occurs_free x e = true) →
@@ -2293,13 +2293,13 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
         l.all (valuedS (pFs P) (pCs P) (pSs P) GT n σ S F Γ) = true → tcL (pCs P) (pSs P) GT σ Γ l = some As →
         ∃ xs, (∃ m, eval_list O P true m (.Env tys vs) l = .Ok xs) ∧ TCVLA A P As xs := fun hl h hAs =>
       valued_list hO (fun a ha => valuedS_sound hO hGT n hag hTI S F Γ a vs (List.all_eq_true.mp h a ha)
-        (fun Δ ps b hm => hL Δ ps b (.kid (hl a ha) hm)) hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) hAs
+        (hL.kid (hl a ha)) hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) hAs
     have hsem : ∀ {l : List Expr} {As : List Ty} {xs : List Value} {m : Int}, (∀ a ∈ l, a ∈ valKids e) →
         eval_list O P true m (.Env tys vs) l = .Ok xs → TCVLA A P As xs →
         OptTys O P (semArgs (shTy (pSs P) (shSorts (pCs P) (pSs P)) true fun _ => true)
           (hasTyE (pFs P) (pCs P) (pSs P) GT n σ S F Γ) l As) xs := fun hl h hx =>
       semArgs_ok hO (fun {T v} hT hv => (has_type_sh hSo hTW hTW _ T v [] (Nat.lt_succ_self _) hT).mpr (tcv_valTy hv))
-        (fun a ha T hT => hasTyE_sound hO hGT n hag hTI S F Γ a vs hT (fun Δ ps b hm => hL Δ ps b (.kid (hl a ha) hm))
+        (fun a ha T hT => hasTyE_sound hO hGT n hag hTI S F Γ a vs hT (hL.kid (hl a ha))
           hRt hV (fun x hx => hB x (occurs_kid (hl a ha) hx)) hF hS) h hx
     rw [hasTyE.eq_def] at h
     simp only [hne, Bool.false_eq_true, ↓reduceIte] at h

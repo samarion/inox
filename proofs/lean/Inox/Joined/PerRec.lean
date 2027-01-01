@@ -125,8 +125,8 @@ theorem trq_foI {Ws Ws' : Oracle → Prop} {l l' : Leaf} {T : Ty} {a b : Value} 
 
 section
 variable {l : Leaf} {L L' : LeafRel} {G : Ty → Prop} (hG : PartTys P G) (hs : ¬ L.syn) (hs' : ¬ L'.syn)
-  (hL : ∀ Ts U a b, G (.FunctionType Ts U) → L Ts U a b → L' Ts U a b)
-include hG hs hs' hL
+  (hp : L.props → L'.props) (hL : ∀ Ts U a b, G (.FunctionType Ts U) → L Ts U a b → L' Ts U a b)
+include hG hs hs' hp hL
 
 mutual
 /-- The typed relation is monotone in the leaf relation, at the types of functions that it comes to. -/
@@ -143,6 +143,7 @@ theorem trq_leaf : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value},
     cases e
     exact .sem (hs := hs') (hL _ _ _ _ (hT.resolve_left fun h => by have h := h.1; simp [foTy] at h) h) ha hb
   | _, _, _, _, _, .prop (hsd := hc) .., e, _ => (hs (hc.out _ e).1).elim
+  | _, _, _, _, _, .any (hs := hy), e, _ => by cases e; exact .any (hs := ⟨hs', hp hy.2⟩)
   | _, _, _, _, _, .clo (hsd := hc) .., e, _ => (hs (hc.out _ e).1).elim
   | _, _, _, _, _, .set h hok, e, hT => (Classical.em (foI P _)).elim (trq_foI · (.set h hok)) fun hf =>
     .set (treq_leaf h e (.inr (hG.set (hT.resolve_left hf) hf))) hok
@@ -197,11 +198,12 @@ theorem partTys_all : PartTys P fun _ => True :=
 
 theorem trx_mono (h : ∀ Ts U a b, X Ts U a b → Y Ts U a b) {T : Ty} {a b : Value} (ht : TRx O P X T a b) :
     TRx O P Y T a b :=
-  trq_leaf partTys_all id id (fun Ts U a b _ => h Ts U a b) ht rfl (.inr trivial)
+  trq_leaf (L := semLeaf O P X) (L' := semLeaf O P Y) partTys_all id id id (fun Ts U a b _ => h Ts U a b) ht rfl (.inr trivial)
 
 section
-variable {L L' : LeafRel} (hs : ¬ L.syn) (hs' : ¬ L'.syn) (hL : ∀ Ts U a b, L Ts U a b → L' Ts U b a)
-include hs hs' hL
+variable {L L' : LeafRel} (hs : ¬ L.syn) (hs' : ¬ L'.syn) (hp : L.props → L'.props)
+  (hL : ∀ Ts U a b, L Ts U a b → L' Ts U b a)
+include hs hs' hp hL
 
 mutual
 /-- The typed relation the other way around, where the leaf relations are. -/
@@ -214,6 +216,7 @@ theorem trq_flip : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value},
   | _, _, _, _, _, .comp (hs := hc) .., e => by cases e; exact (hs hc).elim
   | _, _, _, _, _, .sem h ha hb, e => by cases e; exact .sem (hs := hs') (hL _ _ _ _ h) hb ha
   | _, _, _, _, _, .prop (hsd := hc) .., e => (hs (hc.out _ e).1).elim
+  | _, _, _, _, _, .any (hs := hy), e => by cases e; exact .any (hs := ⟨hs', hp hy.2⟩)
   | _, _, _, _, _, .clo (hsd := hc) .., e => (hs (hc.out _ e).1).elim
   | _, _, _, _, _, .set h hok, e => .set (treq_flip h e) hok.symm
   | _, _, _, _, _, .bag (hsd := hc) h, e => .bag (hsd := ⟨fun _ _ => hc.out _ e⟩) (trbq_flip h e)
@@ -255,7 +258,8 @@ end
 
 theorem tenvx_flip (hL : ∀ Ts U a b, X Ts U a b → Y Ts U b a) {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     (h : TEnvx O P X Γ vs1 vs2) : TEnvx O P Y Γ vs2 vs1 := by
-  refine ⟨fun x T a hx ha hs => ?_, fun x T a a' hx ha ha' => trq_flip id id hL (h.2.1 x T a' a hx ha' ha) rfl,
+  refine ⟨fun x T a hx ha hs => ?_, fun x T a a' hx ha ha' => trq_flip (L := semLeaf O P X) (L' := semLeaf O P Y) id id id hL
+      (h.2.1 x T a' a hx ha' ha) rfl,
     fun x T hx hs => ?_⟩
   · rw [h.2.2 x T hx hs] at ha; cases ha
   · rcases Inox.Canon.lookup_cases vs1 x with ⟨a, h1⟩ | h1
@@ -427,7 +431,8 @@ abbrev TRr {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × Lis
 
 /-- Values that `PerT` relates are related, at the types of `G`. -/
 theorem trr_of_per (hG : PartTys P G) {T : Ty} (hT : foI P T ∨ G T) {a b : Value} (h : PerT S T a b) : TRr S GT G Lam T a b :=
-  trq_leaf (L := perLeaf S) hG id id (fun _ _ _ _ hg h => recRel_intro (.inl ⟨hg, h.2⟩)) (trp_of_per h) rfl hT
+  trq_leaf (L := perLeaf S) (L' := semLeaf O P (recRel S GT G Lam)) hG id id id
+    (fun _ _ _ _ hg h => recRel_intro (.inl ⟨hg, h.2⟩)) (trp_of_per h) rfl hT
 
 end
 
@@ -641,7 +646,8 @@ theorem per_of_rec {T : Ty} {a b : Value} (hT : perTy P T = true) (hg : G false 
     have tx := perL_tcvl hxy
     have ty := perL_tcvl_right hxy
     have hl : TRLx O P (recRel S GT (G true) (RecLam Q)) Ts xs ys :=
-      trlq_leaf (L := perLeaf S) (hG.parts true) id id (fun _ _ _ _ hg h => recRel_intro (.inl ⟨hg, h.2⟩)) (trlp_of_per hxy) rfl
+      trlq_leaf (L := perLeaf S) (L' := semLeaf O P (recRel S GT (G true) (RecLam Q))) (hG.parts true) id id id
+        (fun _ _ _ _ hg h => recRel_intro (.inl ⟨hg, h.2⟩)) (trlp_of_per hxy) rfl
         fun T hm => .inr (hgs.1 T hm)
     obtain ⟨N, s, hrs, hs⟩ := rec_app hO hM hA hGT hG hQ (n := n) (fun _ => rec_eval hO hM hA hGT hG hQ _) h hl tx ty r hr
     have hs := hs N (Int.le_refl _)
@@ -664,7 +670,8 @@ theorem per_of_rec {T : Ty} {a b : Value} (hT : perTy P T = true) (hg : G false 
     · obtain ⟨m, s, hs, hrs, hC'⟩ := go ht hC (perL_iff_relL.2 hxy) n r hr
       exact ⟨m, s, hs, hU, hC', .inr ⟨hgs.2, hrs⟩⟩
     · obtain ⟨n, r, hr, hrs, hC'⟩ := go (.sem (hs := id) (recRel_symm h) hb ha) hC.symm (perL_symm (perL_iff_relL.2 hxy)) m s hs
-      exact ⟨n, r, hr, hU, hC'.symm, .inr ⟨hgs.2, trq_flip id id (fun _ _ _ _ h => recRel_symm h) hrs rfl⟩⟩
+      exact ⟨n, r, hr, hU, hC'.symm, .inr ⟨hgs.2, trq_flip (L := semLeaf O P (recRel S GT (G true) (RecLam Q)))
+        (L' := semLeaf O P (recRel S GT (G true) (RecLam Q))) id id id (fun _ _ _ _ h => recRel_symm h) hrs rfl⟩⟩
 
 /-- The values of an expression of the parts, in environments of values that are the same as functions, are the same as functions. -/
 theorem per_rec {k : Nat} {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs1 vs2 : List Binding}

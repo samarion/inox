@@ -44,25 +44,34 @@ def SilentInterp (O : Oracle) (P : Program) (GT : List (Callee × List Ty × Lis
       ER (TRs P X (erase U)) (callInterp (O.withAnswers qs) P true n f tps0 tenv xs)
         (fun m => callInterp (O.withAnswers qt) P true m f tps0 tenv ys)
 
+/-- The context `Γ` without the refinements of its types. -/
+abbrev eraseCtx (Γ : List (Id × Ty)) : List (Id × Ty) := Γ.map fun p => (p.1, erase p.2)
+
+theorem ctxBound_eraseCtx {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} : CtxBound (eraseCtx Γ) vs e ↔ CtxBound Γ vs e := by
+  simp only [CtxBound, eraseCtx, ibVarTy_map_erase, Option.isSome_map]
+
 /-- The parts of the expressions of each rank, with the type instances that `Good` takes: they have no
 propositions but the assumed ones, whose operands are of a lower rank, as are the bodies of lambdas. The functions that are
 called have bodies of no higher rank, unless their evaluation asks for no assumption. -/
 structure AsmRanks (O : Oracle) (P : Program) (Good : List (Callee × List Ty × List Ty × Ty) → Prop)
-    (Q : Nat → List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → Parts) : Prop where
+    (Q : Nat → List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List TypeBinding → Parts) : Prop where
   gt : ∀ {GT}, Good GT → GTOk P GT
-  prop : ∀ k GT σ, (Q k GT σ).prop = false
-  ctor : ∀ {k GT σ c g}, (Q k GT σ).ctor c = true → ctorInv P c = some g → (Q k GT σ).call g = true
-  call : ∀ {k GT σ g}, Good GT → (Q k GT σ).call g = true → SilentCall O P GT g ∨
+  prop : ∀ k GT σ tys, (Q k GT σ tys).prop = false
+  ctor : ∀ {k GT σ tys c g}, (Q k GT σ tys).ctor c = true → ctorInv P c = some g → (Q k GT σ tys).call g = true
+  call : ∀ {k GT σ tys g}, Good GT → (Q k GT σ tys).call g = true → SilentCall O P GT g ∨
     ∃ j ≤ k, ∀ q ∈ GT, q.1 = .DefinedFun g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
       lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
-      partsOk (Q j GT (tparams.zip q.2.1)) (tcE (pCs P) (pSs P) GT (tparams.zip q.2.1)) (ids.zip q.2.2.1) body = true
-  interp : ∀ {k GT σ f}, Good GT → (Q k GT σ).call f = true → SilentInterp O P GT f ∨
+      ∀ tys, partsOk (Q j GT (tparams.zip q.2.1) tys) (tcE (pCs P) (pSs P) GT (tparams.zip q.2.1)) (ids.zip q.2.2.1) body = true
+  interp : ∀ {k GT σ tys f}, Good GT → (Q k GT σ tys).call f = true → SilentInterp O P GT f ∨
     ∃ j ≤ k, ∀ q ∈ GT, q.1 = .UninterpretedFun f → ∀ {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty}
       {body : Expr}, lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) →
-      partsOk (Q j GT []) (tcE (pCs P) (pSs P) GT []) (ps.zip q.2.2.1) body = true
-  lam : ∀ {k GT σ Γ ps b}, Good GT → (Q k GT σ).lam Γ ps b = true →
-    ∃ j < k, partsOk (Q j GT σ) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b = true
-  asm : ∀ {k GT σ Γ p}, Good GT → (Q k GT σ).asm Γ p = true → ∃ j < k, PropR O P (Q j GT σ) GT σ Γ p
+      ∀ tys, partsOk (Q j GT [] tys) (tcE (pCs P) (pSs P) GT []) (ps.zip q.2.2.1) body = true
+  lam : ∀ {k GT σ tys Γ ps b}, Good GT → (Q k GT σ tys).lam Γ ps b = true →
+    ∃ j < k, partsOk (Q j GT σ tys) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b = true
+  /-- what is assumed type checks with some instances, which may be others than those of the code that assumes it, in
+  the context without refinements -/
+  asm : ∀ {k GT σ tys Γ p}, Good GT → (Q k GT σ tys).asm Γ p = true →
+    ∃ GT' j, Good GT' ∧ j < k ∧ PropR O P (Q j GT' σ tys) GT' σ tys (eraseCtx Γ) p
 
 section
 variable (O : Oracle) (P : Program) (C : Id → Nat)
@@ -70,10 +79,10 @@ variable (O : Oracle) (P : Program) (C : Id → Nat)
 /-- Evaluation with the fuel `n` of the expressions of the parts `Q`: what it gives with consistent answers, it
 gives where only the determined assumptions hold. -/
 def EvalR (Good : List (Callee × List Ty × List Ty × Ty) → Prop)
-    (Q : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → Parts) (n : Int) : Prop :=
+    (Q : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List TypeBinding → Parts) (n : Int) : Prop :=
   ∀ {GT}, Good GT → ∀ {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs1 vs2 : List Binding},
     tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvs P (funRel O P C) Γ vs1 vs2 → TyAgree σ tys →
-    CtxBound Γ vs1 e → CtxBound Γ vs2 e → partsOk (Q GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
+    CtxBound Γ vs1 e → CtxBound Γ vs2 e → partsOk (Q GT σ tys) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
     ∀ {qa : Question → Bool}, O.ConsistentC qa →
       ER (TRs P (funRel O P C) (erase T)) (eval (O.withAnswers qa) P true n (.Env tys vs1) e)
         (fun m => eval (O.withAnswers (detAns O)) P true m (.Env tys vs2) e)
@@ -83,11 +92,11 @@ section
 variable {O : Oracle} {P : Program} {C : Id → Nat} {Good : List (Callee × List Ty × List Ty × Ty) → Prop}
 
 /-- Closures of a lambda in related environments are related, if the evaluation of its body keeps the relation. -/
-theorem closure_rel (hC : FieldLvls C P) {Q : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → Parts}
+theorem closure_rel (hC : FieldLvls C P) {Q : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List TypeBinding → Parts}
     (hB : ∀ n, EvalR O P C Good Q n) {GT} (hGT : Good GT) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     (hU : tcE (pCs P) (pSs P) GT σ (paramCtx σ ps ++ Γ) b = some U)
-    (hQ : partsOk (Q GT σ) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b = true)
-    {tys : List TypeBinding} (hag : TyAgree σ tys) {vs1 vs2 : List Binding} (hE : TEnvs P (funRel O P C) Γ vs1 vs2)
+    {tys : List TypeBinding} (hQ : partsOk (Q GT σ tys) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b = true)
+    (hag : TyAgree σ tys) {vs1 vs2 : List Binding} (hE : TEnvs P (funRel O P C) Γ vs1 vs2)
     (b1 : CtxBound Γ vs1 (.Lambda ps b)) (b2 : CtxBound Γ vs2 (.Lambda ps b)) :
     TRs P (funRel O P C) (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
@@ -153,7 +162,7 @@ theorem ctxBound_body {σ Γ : List (Id × Ty)} {vs : List Binding} {ps : List P
 
 section
 variable (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false) (hC : FieldLvls C P)
-  {Q : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → Parts} (hB : ∀ n, EvalR O P C Good Q n)
+  {Q : List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List TypeBinding → Parts} (hB : ∀ n, EvalR O P C Good Q n)
 include hO hR hT hpp hB
 
 omit hR in
@@ -161,17 +170,17 @@ omit hR in
 related environments. -/
 theorem oper_ranked {GT} (hGT : Good GT) {σ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys) :
     ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ (Γ : List (Id × Ty)) (vs1 vs2 : List Binding),
-      OperR O P (Q GT σ) GT σ Γ e → TEnvs P (funRel O P C) Γ vs1 vs2 → CtxBound Γ vs1 e → CtxBound Γ vs2 e → ∀ pos : Bool,
+      OperR O P (Q GT σ tys) GT σ tys Γ e → TEnvs P (funRel O P C) Γ vs1 vs2 → CtxBound Γ vs1 e → CtxBound Γ vs2 e → ∀ pos : Bool,
       (∀ {qa : Question → Bool}, O.ConsistentC qa → O.rhsWith qa (asksHolds P pos (.Env tys vs1) e) = true →
         O.DetC SQ (asksHolds P pos (.Env tys vs2) e) true) ∧
-      (PropR O P (Q GT σ) GT σ Γ e → ∀ {qa : Question → Bool}, O.ConsistentC qa → qa (propQ P pos (.Env tys vs1) e) = true →
+      (PropR O P (Q GT σ tys) GT σ tys Γ e → ∀ {qa : Question → Bool}, O.ConsistentC qa → qa (propQ P pos (.Env tys vs1) e) = true →
         O.DetC SQ (propQ P pos (.Env tys vs2) e) true)
   | 0, _, h => absurd h (Nat.not_lt_zero _)
   | s + 1, e, hs => by
     intro Γ vs1 vs2 he hE hb1 hb2 pos
     have ih := fun (a : Expr) (ha : sizeOf a < sizeOf e) => oper_ranked hGT hag s a (by omega)
     -- propositions
-    have hprop : PropR O P (Q GT σ) GT σ Γ e → ∀ {ws1 ws2 : List Binding}, TEnvs P (funRel O P C) Γ ws1 ws2 → CtxBound Γ ws1 e →
+    have hprop : PropR O P (Q GT σ tys) GT σ tys Γ e → ∀ {ws1 ws2 : List Binding}, TEnvs P (funRel O P C) Γ ws1 ws2 → CtxBound Γ ws1 e →
         CtxBound Γ ws2 e → ∀ pos, ∀ {qa : Question → Bool}, O.ConsistentC qa → qa (propQ P pos (.Env tys ws1) e) = true →
           O.DetC SQ (propQ P pos (.Env tys ws2) e) true := by
       intro hp ws1 ws2 hE hb1 hb2 pos qa hqa hh
@@ -182,13 +191,13 @@ theorem oper_ranked {GT} (hGT : Good GT) {σ : List (Id × Ty)} {tys : List Type
         exact hqa2.2 _ _ ((ih a ha _ _ _ ho (tenv_capture hE tys e) (ctxBound_capture hb1 hsub tys) (ctxBound_capture hb2 hsub tys)
           pos).1 hqa3 h)
       · rintro ps b rfl hq hb xs
-        obtain ⟨⟨β, hd⟩, hv⟩ := params_det hO hT hq tys (cvars tys ws2 (.Forall ps (.BooleanLiteral true))) xs
+        obtain ⟨⟨β, hd⟩, hv⟩ := params_det hO hT hq (cvars tys ws2 (.Forall ps (.BooleanLiteral true))) xs
         refine ⟨(hqa1.2 _ _ (params_same hT hq hd)).trans (hqa2.2 _ _ hd).symm, fun h bs hbs pos hh => ?_⟩
         rw [hqa2.2 _ _ hd] at h
         subst h
         have hx := hv hd
         have hrel : TRLs P (funRel O P C) (erase_all (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))) xs xs := by
-          rw [erase_all_erase_all, quant_closed _ hq]; exact quant_sole hq hx
+          rw [erase_all_erase_all, quant_closed hag hq]; exact quant_sole (quant_types hq) hx
         obtain ⟨bs', hbs', hE'⟩ := tenv_bind (tenv_capture hE tys (.Forall ps b)) hrel hbs
         cases hbs.symm.trans hbs'
         obtain ⟨qa3, hqa3, hh⟩ := rhs_of_ans hT hqa1 hh
@@ -216,7 +225,7 @@ theorem oper_ranked {GT} (hGT : Good GT) {σ : List (Id × Ty)} {tys : List Type
 
 /-- **What is assumed is determined.** -/
 theorem asm_ranked {GT} (hGT : Good GT) {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys) {p : Expr}
-    {vs1 vs2 : List Binding} (hp : PropR O P (Q GT σ) GT σ Γ p) (hE : TEnvs P (funRel O P C) Γ vs1 vs2)
+    {vs1 vs2 : List Binding} (hp : PropR O P (Q GT σ tys) GT σ tys Γ p) (hE : TEnvs P (funRel O P C) Γ vs1 vs2)
     (hb1 : CtxBound Γ vs1 p) (hb2 : CtxBound Γ vs2 p) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (h : qa (.assumption_holds P (capture (.Env tys vs1) p) p) = true) :
     O.DetC SQ (.assumption_holds P (capture (.Env tys vs2) p) p) true := by
@@ -245,7 +254,7 @@ end
 /-! ## The induction -/
 
 variable (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false) (hC : FieldLvls C P)
-  {Q : Nat → List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → Parts} (hQ : AsmRanks O P Good Q)
+  {Q : Nat → List (Callee × List Ty × List Ty × Ty) → List (Id × Ty) → List TypeBinding → Parts} (hQ : AsmRanks O P Good Q)
 include hO hR hT hpp hC hQ
 
 /-- The step: evaluation with the fuel `n` at the rank `k`, given evaluation at the lower ranks, and with less fuel
@@ -256,34 +265,37 @@ theorem eval_ranked_step {k : Nat} {n : Int} (hlow : ∀ j < k, ∀ n, EvalR O P
   have hG := hQ.gt hGT
   have hM := callMono_of_sound (P := P) hO
   refine tr_step_s (Ws := fun _ => False) (Os := O.withAnswers qa) (O := O) (Ot := O.withAnswers (detAns O)) (P := P)
-    (l := some (soleLeaf (funRel O P C))) (n := n) (GT := GT) (σ := σ) (Q := Q k GT σ) (I := fun _ _ _ _ => True)
+    (l := some (soleLeaf (funRel O P C))) (n := n) (GT := GT) (σ := σ) (Q := Q k GT σ tys) (I := fun tys' _ _ _ => tys' = tys)
     hO.toSoundRest hM ?_ (eqResp_all hO.toSoundRest hM n) ⟨GT, hG, instAgree_refl GT⟩ _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE
-    soleLeaf_env soleLeaf_env hag soleLeaf_tys ⟨fun _ _ => ⟨hb1, hb2⟩⟩ hq trivial
+    soleLeaf_env soleLeaf_env hag soleLeaf_tys ⟨fun _ _ => ⟨hb1, hb2⟩⟩ hq rfl
   exact {
     app := fun hfg hxy _ _ => funRel_app hC hfg hqa hxy n
     call := fun {g _ _ _} hg hf tps0 tenv _ _ hxy hx hy hag' _ => by
       rcases hQ.call hGT hg with h | ⟨j, hj, h⟩
       · exact h hf _ _ n tps0 tenv hxy hag'
       · exact tr_call_body hG.fns tps0 tenv (fun hn q hq hqg _ _ _ _ _ _ _ hl _ _ hok hE hag hB _ =>
-          hpred hn j hj hGT hok hE hag (hB.out _ rfl).1 (hB.out _ rfl).2 (h q hq hqg hl) hqa) hf hxy hx hy hag'
+          hpred hn j hj hGT hok hE hag (hB.out _ rfl).1 (hB.out _ rfl).2 (h q hq hqg hl _) hqa) hf hxy hx hy hag'
     interp := fun {f _ _ _} hg hf tps0 tenv _ _ hxy hx hy htps => by
       rcases hQ.interp hGT hg with h | ⟨j, hj, h⟩
       · exact h hf _ _ n tps0 tenv hxy htps
       · exact tr_interp_body hG (fun hn q hq hqf _ _ _ _ _ _ hl _ _ hok hE hB _ =>
-          hpred hn j hj hGT hok hE tyAgree_nil (hB.out _ rfl).1 (hB.out _ rfl).2 (h q hq hqf hl) hqa) hf tps0 tenv hxy hx hy
+          hpred hn j hj hGT hok hE tyAgree_nil (hB.out _ rfl).1 (hB.out _ rfl).2 (h q hq hqf hl _) hqa) hf tps0 tenv hxy hx hy
           htps rfl
     ctor := hQ.ctor
-    lam := fun hl _ hU hE _ _ hag _ hB => by
+    lam := fun hl hw hU hE _ _ hag _ hB => by
+      obtain ⟨_, _, rfl, -⟩ := hw
       obtain ⟨j, hj, h⟩ := hQ.lam hGT hl
       exact closure_rel hC (hlow j hj) hGT hU h hag hE (hB.out _ rfl).1 (hB.out _ rfl).2
     prop := fun h => by rw [hQ.prop] at h; cases h
     keeps := fun _ h => by cases h; exact soleLeaf_keeps
     asks := fun _ _ _ _ _ _ _ _ _ => soleLeaf_asks
     near := ⟨⟨qa, rfl⟩, ⟨detAns O, rfl⟩⟩
-    asm := fun hp _ hE _ _ hag _ hB _ h => by
-      obtain ⟨j, hj, hp⟩ := hQ.asm hGT hp
-      exact lowOf_holds.2 (asm_ranked hO hR hT hpp (hlow j hj) hGT hag hp hE (hB.out _ rfl).1 (hB.out _ rfl).2 hqa h)
-    icons := fun _ _ _ _ _ => trivial }
+    asm := fun hp _ hE _ _ hag _ hB hI h => by
+      subst hI
+      obtain ⟨GT', j, hg, hj, hp⟩ := hQ.asm hGT hp
+      exact lowOf_holds.2 (asm_ranked hO hR hT hpp (hlow j hj) hg hag hp hE.erased
+        (ctxBound_eraseCtx.2 (hB.out _ rfl).1) (ctxBound_eraseCtx.2 (hB.out _ rfl).2) hqa h)
+    icons := fun _ _ _ _ h => h }
 
 /-- **Evaluation where no recursion reaches an assumption**: what an expression of the parts of some rank evaluates
 to with consistent answers, it evaluates to in related environments, up to `funRel`, where only the

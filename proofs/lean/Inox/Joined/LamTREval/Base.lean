@@ -51,7 +51,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TRq Ws P l T a b)
   | tuple => rcases hT with h | h | h <;> cases h
   | adt => rcases hT with h | h | h <;> cases h
   | fo | comp | sem => rcases hT with h | h | h <;> cases h
-  | set _ | setS | bag _ | map _ _ | mapS _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
+  | set _ | setS | bag _ | map _ _ | mapS _ _ | clo | prop | any | refine _ => rcases hT with h | h | h <;> cases h
   | perm _ _ ha hb hc =>
     refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
       (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>

@@ -127,12 +127,15 @@ theorem LamsOk.up_lambda {A : Ask} {GT GT' : List (Callee × List Ty × List Ty 
     (hT : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some T)
     (h : LamsOk A P GT σ Γ (.Lambda ps b)) : LamsOk A P GT' σ Γ (.Lambda ps b) := by
-  intro Δ ps' b' hm U hU
-  cases hm with
-  | lam =>
-    cases (tcE_mono hA _ _ _ hT).symm.trans hU
-    exact h _ _ _ .lam _ hT
-  | kid ha _ => simp [valKids] at ha
+  refine ⟨fun Δ ps' b' hm U hU => ?_, fun Δ p hp => h.asms Δ p ?_⟩
+  · cases hm with
+    | lam =>
+      cases (tcE_mono hA _ _ _ hT).symm.trans hU
+      exact h.lams _ _ _ .lam _ hT
+    | kid ha _ => simp [valKids] at ha
+  · cases hp with
+    | lam h => exact .lam (h.back hA hT)
+    | kid ha _ => simp [valKids] at ha
 
 /-- `let_val` where the first environment binds the type parameters of `Θ`, which the expression
 may name, to the types of `Θ`, and the expression of the second has these types in their place. -/
