@@ -92,7 +92,11 @@ an order of all their steps (`orderedBy_join`, `inst_leveled`): the steps are `A
 `Leveled` (`Leveled.of_acyclic`). The steps of the instances need no positive case of `Leveled`:
 a call reaches another instance through its `Enables` steps, not through these.
 
-What the checker needs of the printing (`inst_leveled`'s hypotheses): the guarded clauses come in the
-order in which the generator makes them (the Scala change of the thread on that order), a clause
-whose translation defines a symbol of an instance is printed as `(=> g (= c rhs))` of a constant, and
-`RuleEnv.own` holds of exactly the symbols that the instances make.
+The constants that the checker reads as the instances' own (`RuleEnv.own`: the witnesses that
+differ, the probes and `ownDefs`) need only be among those that the instances make: the steps of
+fewer symbols are those of the model that are of them (`stepsOf_sub`, `OrderedBy.of_sub`). Since
+`ownDefs` takes only constants that one clause mentions, each has one definition, and then the
+order of the printed clauses doesn't matter (`OrderedBy.of_members`, `inst_leveled_unique`): the
+clause-order problem found earlier doesn't arise in the checker, and the printing stays as it is.
+What the checker needs of the printing otherwise: a clause whose translation defines an own
+constant is printed as `(=> g (= c rhs))` of a constant, and the printed clauses are the model's.
