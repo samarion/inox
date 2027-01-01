@@ -89,7 +89,7 @@ set_option maxHeartbeats 8000000 in
 /-- The subexpressions that the evaluation of matching expressions comes to match one to one. -/
 theorem pair_valKids {rho ps : List IdPair} {e f : Expr} (h : pair_expr ta tb rho e f = some ps) :
     List.Forall₂ (PairIn ta tb rho ps) (valKids e) (valKids f) := by
-  cases e <;> unfold pair_expr at h <;> (split at h) <;> (try exact (by cases h)) <;>
+  cases e <;> unfold pair_expr at h <;> (split at h) <;> (try (cases h; done)) <;>
     simp only [valKids] <;>
     (try simp only [join_iff, pairs_if_iff, decide_eq_true_eq] at h) <;>
     (try casesm* ∃ _, _, _ ∧ _) <;> subst_vars <;>
