@@ -1268,6 +1268,28 @@ theorem witArgsOk_spec {R : InputRead} {L : Link} {G : Graph} {O : Oracle} {P : 
       simp only [fevalA, env_vars] at hf0
       exact ⟨v' :: xs', .cons hf0 h1, by simp [h2], .tupleCons (has_sub hs hk) h3, by
         simp only [VKs]; exact ⟨vk_sub hs hvk, h4⟩⟩
+    · next y' w hy =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc1
+      obtain ⟨rfl, hs⟩ := hc1
+      obtain ⟨v, hv, hk, v', hvk, hf⟩ := hEnv _ _ _ hy
+      simp only [env_vars] at hv
+      rw [hx] at hv
+      cases hv
+      have hf0 := hf 0 (le_refl _)
+      cases hk with
+      | bv hb =>
+      simp only [VK] at hvk
+      simp only [fevalA, env_vars] at hf0
+      obtain ⟨-, rfl⟩ := hvk
+      split at hf0
+      · next a ha =>
+        split at hf0
+        · cases hf0
+          exact ⟨_ :: xs', .cons ha h1, by simp [h2], .tupleCons (has_sub hs (.sbv hb)) h3, by
+            simp only [VKs]; exact ⟨vk_sub hs ⟨_, rfl, rfl, hb⟩, h4⟩⟩
+        · cases hf0
+      · cases hf0
+      · cases hf0
     · cases hc1
   | [], _ :: _, _, hc, _ | _ :: _, [], _, hc, _ => by simp [witArgsOk] at hc
 

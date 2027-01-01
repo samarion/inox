@@ -1170,7 +1170,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           rcases h2 with h2 | ⟨h2, h3⟩
           · rwa [h2] at ht
           · rw [← he]; exact has_type_erase_isFn hO hTW h2 (fun _ => h3) ht bs
-        exact (((PerLink.res (L := L) on).told _ (hlo ▸ h1) _ v).1 ht').2 on
+        exact (((PerLink.res (L := L) on).told.1 _ (hlo ▸ h1) _ v).1 ht').2 on
       have hc : CVal O R.program (erase T) v := ⟨he ▸ tcv_of_clTy hO hTW
         (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht, hsy⟩
       exact ⟨hc, innerTy_has hO hTW (fk_spec hk).2.2.2 hi he hc ht⟩
@@ -4221,7 +4221,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           hInst
           (keysIn_link hwkN) hNsQ (fun Γ vars a a' f hf hE' => hLow _ 0 Γ vars a a' f true hf hE') hLS hq hh
       -- the negated quantifiers are lowered to expressions that don't hold
-      have hHF : ∀ e e', ((Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
+      have hHF : ∀ e e', (((Link.exs R).any (Inox.Lowered.exprEq 1000 e) || noWits e) &&
             falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
             (L.gkeys R).all fun (y, _) => !occurs_free y e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
@@ -4229,8 +4229,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           ∃ N, ∀ m, N ≤ m → NF O (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (linkProgram R r L0) (dataOf r)
             (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') m e' := by
         intro e e' hq hh
-        simp only [Bool.and_eq_true, List.any_eq_true] at hq
-        obtain ⟨⟨⟨e0, he0, hee⟩, hq⟩, hfr⟩ := hq
+        simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at hq
+        obtain ⟨⟨hex, hq⟩, hfr⟩ := hq
         -- the witnesses that the query leaves out, bound after the variables of the query, which
         -- the expressions of the query don't read
         obtain ⟨gb, hgb, hlg⟩ := bind_map (awVal cd R L (AW ++ AWg)) ((L.gkeys R).map Prod.fst)
@@ -4317,7 +4317,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         have hga : true = true → ∀ y T, (L.gkeys R).lookup y = some T →
             lookup_var (bs' ++ gb) y = .Ok (awVal cd R L (AW ++ AWg) y) := fun _ y T hT =>
           hlgo y (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hT, rfl⟩)
-        obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
+        have hex : e ∈ Link.exs R ∨ noWits e = true := hex.imp_left fun ⟨e0, he0, hee⟩ =>
+          Inox.Lowered.exprEq_eq _ _ _ hee ▸ he0
         obtain ⟨N, hN⟩ := falseQ_sound hO hEC hTW (fun on => (PerLink.res (L := L) on).told)
           (fun h => by simp [IsExt, InputRead.program, h]) hCgW
           (fun _ _ _ _ hd hcl ht => ⟨dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩)
@@ -4328,7 +4329,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           (fun h _ => extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, h]) hC hKp) rfl hInl (fun _ _ _ _ => rfl) hGFs.2.2.1
           1000 _ _ bs _ e' (max f0 0)
           (le_max_right _ _) hEnvG hDecl hq hh (fun p hp => by
+            rcases hex with he0 | hnw
+            swap
+            · rw [wits_noWits hnw] at hp; cases hp
             cases e <;> first | exact hWG _ he0 p (by simpa [witsC] using hp) | simp [wits] at hp) (by
+            rcases hex with he0 | hnw
+            swap
+            · rw [witKeys_noWits hnw]; exact fun k hk => by cases hk
             have := keysIn_linkG (O := O) (cd := cd) hwkN hgkF hgwN _ he0
             cases e <;> first
               | simpa [witKeysP, InputRead.program, witKeysC] using this
@@ -4862,7 +4869,29 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · exact hPlowF b h
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with (hq1 | hpq) | hlet
+    rcases hq1 with ((hq1 | hpq) | hlet) | htaut
+    pick_goal 4
+    · -- what holds whatever the values of the variables
+      have hsrc0 := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc0
+      have hD0 := dataOk_of_check hsrc0.1.1.1.1
+      have hF0 := foData_of_check hsrc0.1.1.1.1
+      have hS0 := sigOk_of_check hD0 hF0 hsrc0.1.1.1.2
+      have hFreeOk : FreeOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
+          (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) :=
+        freeOk_of_bodiesApp _ hD0 hF0 hsrc0.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.2.1) hSafe
+      have hProgTy0 := progTy_of_checkR (O := O) (L0.refinements R) hD0 hF0 hsrc0.1.1.1.2
+        hsrc0.1.1.2 (fun e he => .inl (hGe e he)) hFreeOk (freeSigs_prop r)
+      have hbd := Inox.Bridge.bind_lookup
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) _ bs' hbs' hvs'
+      refine .inl (hPHq q' ⟨0, fun m _ => phe_of_eval (Inox.Bridge.tautOk_eval hO hty hF0 hS0
+        (Inox.Bridge.call_ty' hO hty hS0 hProgTy0 m) (fun x T hx w hw => ?_) (fun x T hx => ?_) htaut)⟩)
+      · obtain ⟨u, hu, huT⟩ := hbd x T hx
+        simp only [env_vars] at hw
+        rw [hu] at hw; cases hw
+        exact huT
+      · obtain ⟨u, hu, -⟩ := hbd x T hx
+        exact ⟨u, hu⟩
     pick_goal 3
     · -- the code of a variable of a let, which is that of what the let binds
       obtain ⟨N, hN⟩ := letDefOk_sound hO hTW hCC hC hSide

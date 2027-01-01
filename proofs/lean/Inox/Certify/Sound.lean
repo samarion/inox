@@ -521,28 +521,31 @@ theorem nameLets_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
     {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
+    {n : Nat} (hn : n ≤ R.vars.length)
     {ds : List NamedLet} {own : List (Id × Id)} {inner : List (Eo.Term × Expr)} (hd : nameLetsCheck R ds = true)
-    (h : (linkedWhy R.vars.length input checked r (R.nameLets ds) own (fnLets ds) inner).isSome = true) :
+    (h : (linkedWhy n input checked r (R.nameLets ds) own (fnLets ds) inner).isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
       O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
-      ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
+      KeepsAdmitted O ({ R with interps := is } : InputRead).program ∧
+      ∀ vs, InputRead.CallsTyped O { R with interps := is } n (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
   have hL := linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust (fun on ht is => by
     rw [← nameLets_interps, (nameLets_program ds _).1]
     rw [(nameLets_program ds R).2] at ht
-    exact hRes on ht is) h (nameLets_len ds R)
+    exact hRes on ht is) h (hn.trans (nameLets_len ds R))
   intro hit hS hIP hAL hsl
-  refine fun vs hcalls => no_solution_nameLets (Qv := fun is => SelfsLaws O (R.nameLets ds) is) hO hEC hRsp hTW ds (ls := []) hd le_rfl hL is ⟨hit, hS⟩ ?_
+  have hKA : KeepsAdmitted O ({ R with interps := is } : InputRead).program := by
+    obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.nameLets ds with interps := is })
+      ((genericB_interps _ _).trans (linkedWhy_generic h)) (by
+        exact nameLets_sigsFit ds hS)
+      (by rw [← nameLets_interps, (nameLets_program ds _).1]; exact hIP)
+    rw [← nameLets_interps, (nameLets_program ds _).1] at hG hcl
+    exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAs
+  refine ⟨hKA, fun vs hcalls => no_solution_nameLets (Qv := fun is => SelfsLaws O (R.nameLets ds) is) hO hEC hRsp hTW ds (ls := []) hd hn hL is ⟨hit, hS⟩ hKA
     (SelfsLaws.of (by rw [← nameLets_interps, (nameLets_program ds _).1]) (nameLets_props ds R).2 (nameLets_props ds R).1 hsl) vs hcalls
-    fun _ _ _ p hp => by cases hp
-  obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.nameLets ds with interps := is })
-    ((genericB_interps _ _).trans (linkedWhy_generic h)) (by
-      exact nameLets_sigsFit ds hS)
-    (by rw [← nameLets_interps, (nameLets_program ds _).1]; exact hIP)
-  rw [← nameLets_interps, (nameLets_program ds _).1] at hG hcl
-  exact keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAs
+    fun _ _ _ p hp => by cases hp⟩
 
 /-- The arm of an input with variables for its lets. -/
 theorem letsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
@@ -552,12 +555,13 @@ theorem letsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0
     {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    (h : (letsWhy input checked r R).isSome = true) :
+    {n : Nat} (hn : n ≤ R.vars.length) (h : (letsWhy n input checked r R).isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
       O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
-      ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
+      KeepsAdmitted O ({ R with interps := is } : InputRead).program ∧
+      ∀ vs, InputRead.CallsTyped O { R with interps := is } n (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
   unfold letsWhy at h
   split at h
@@ -571,7 +575,68 @@ theorem letsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0
   next hd =>
   exact nameLets_sound sound hty hO hEC hRsp hTW hLL hAccept hr
     ⟨((withLets_same _ _).1.trans (withVars_same _ _).1).trans hsame.1,
-      ((withLets_same _ _).2.trans (withVars_same _ _).2).trans hsame.2⟩ htrust hAs hRes hd h
+      ((withLets_same _ _).2.trans (withVars_same _ _).2).trans hsame.2⟩ htrust hAs hRes hn hd h
+
+/-- The arm of an input with the variables of the quantifiers that its constraints negate. -/
+theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
+    (htrust : r0.TrustedHold) {R : InputRead}
+    {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
+    (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
+      ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
+    {L : Link} (h : (existsWhy input checked r R L).isSome = true) :
+    InputRead.InterpsTyped O { R with interps := is } →
+      InputRead.SigsFit { R with interps := is } →
+      InterpsWf ({ R with interps := is } : InputRead).program →
+      O.AdmitsListed ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
+      ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
+        ¬ InputSolution O { R with interps := is } vs := by
+  unfold existsWhy at h
+  extract_lets R' new cs ω own r' at h
+  split at h
+  swap
+  · simp at h
+  next hc =>
+  rw [Bool.and_eq_true, Bool.and_eq_true] at hc
+  have htot := hc.1.1
+  obtain ⟨qs, ws, hsh⟩ := opened_shape R
+  have hP : ∀ is : List Interpretation, ({ R.opened with interps := is } : InputRead).program =
+      ({ R with interps := is } : InputRead).program := fun is => by rw [hsh]; rfl
+  have hlen : R.vars.length ≤ R.opened.vars.length := by
+    rw [show R.opened.vars = R.vars ++ ws by rw [hsh]]; simp
+  have hRes' : ByResults.on → (R.opened.total != ByResults.anyLoose) = true →
+      ∀ is : List Interpretation, ResultsIf O { R.opened with interps := is }.program := fun on ht is => by
+    rw [hP]
+    exact hRes on (by rw [show R.opened.total = R.total by rw [hsh]] at ht; exact ht) is
+  have hr' : r'.assums = r0.assums ∧ r'.trusted = r0.trusted :=
+    ⟨(withVars_same _ _).1.trans hsame.1, (withVars_same _ _).2.trans hsame.2⟩
+  intro hit hS hIP hAL hsl vs hcalls
+  have hS' : InputRead.SigsFit { R.opened with interps := is } := by rw [hsh]; exact hS
+  have hit' : InputRead.InterpsTyped O { R.opened with interps := is } := by rw [hsh]; exact hit
+  have hsl' : SelfsLaws O R.opened is := SelfsLaws.of (hP is) (show R.opened.sorts = R.sorts by rw [hsh])
+    (show R.opened.props = R.props by rw [hsh]) hsl
+  have : InterpsOk O { R with interps := is } := ⟨hit, hS⟩
+  have main : KeepsAdmitted O ({ R with interps := is } : InputRead).program ∧
+      ∀ vs, InputRead.CallsTyped O { R.opened with interps := is } R.vars.length
+          (InputRead.bindsOf { R.opened with interps := is } vs) →
+        ¬ InputSolution O { R.opened with interps := is } vs := by
+    rcases isSome_orElse h with h | h
+    · have hL := linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hr' htrust hRes' h hlen
+      obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.opened with interps := is })
+        ((genericB_interps _ _).trans (linkedWhy_generic h)) hS' (by rw [hP]; exact hIP)
+      rw [hP] at hG hcl
+      have hKA := keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAs
+      exact ⟨hKA, fun vs hc => hL is ⟨hit', hS'⟩ (hP is ▸ hKA) hsl' vs hc fun _ _ _ _ hp => by cases hp⟩
+    · have hL := letsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hr' htrust (R := R.opened)
+        (is := is) (by rw [hP]; exact hAs) hRes' hlen h hit' hS' (by rw [hP]; exact hIP) (by rw [hP]; exact hAL) hsl'
+      exact ⟨hP is ▸ hL.1, hL.2⟩
+  have := main.1
+  refine no_solution_opened (R := { R with interps := is }) hO hEC hRsp (hTW _) (fun on => ?_) le_rfl hcalls ?_
+  · have on' : ByResults.on = true := on
+    exact (hRes on (by simpa [on'] using htot) is main.1).told
+  · rw [opened_interps]
+    exact main.2
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -798,12 +863,17 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
               (keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP hAsR) hsl vs hc fun _ _ _ _ hp => by cases hp
         rcases isSome_orElse h with h | h
         · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
-          exact keyL R hmem fun hAsR hRes =>
-            letsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAsR hRes hR
+          exact keyL R hmem fun hAsR hRes hit hS hIP hAL hsl =>
+            (letsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAsR hRes le_rfl hR hit hS hIP hAL hsl).2
+        rcases isSome_orElse h with h | h
         · obtain ⟨_, hl, hR⟩ := isSome_findSome? h
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
           exact keyL R hmem fun hAsR hRes =>
             namedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAsR hRes hR
+        · obtain ⟨_, hl, hR⟩ := isSome_findSome? h
+          obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
+          exact keyL R hmem fun hAsR hRes =>
+            existsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAsR hRes hR
       rcases isSome_orElse h with h | h
       · rcases isSome_orElse h with h | h
         · exact arms (usedSteps checked r) (usedSteps_same checked r) h

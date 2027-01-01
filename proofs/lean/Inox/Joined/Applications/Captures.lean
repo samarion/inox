@@ -957,7 +957,7 @@ theorem codeTy_of_typed {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] 
     CodeTy O R L g w :=
   ⟨T, hT, h, fun hc => ht (clTyped_loose hc hT), fun on =>
     let ⟨h1, hp⟩ := PerLink.app (O := O) on _ _ hT
-    h1.elim (fun h1 => (((PerLink.res (L := L) on).told _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
+    h1.elim (fun h1 => (((PerLink.res (L := L) on).told.1 _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
         (ht (loose_of_told h1 h.1) [])).2 on)
       fun h1 => (PerLink.res (L := L) on).loose _ _ (selfFn_res ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1)) hp
         (erase_erase T) h.2⟩
