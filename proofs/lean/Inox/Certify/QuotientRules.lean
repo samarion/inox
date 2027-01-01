@@ -483,42 +483,54 @@ def isCallOf (t x : SmtTerm) : Bool := match t with
   | .Apply (.UConst _ _) y => decide (y = x)
   | _ => false
 
-/-- The equations of the calls `(f x)` that the clauses `X` say are `x`, such as those of the classes of the
-representations that are ones. -/
+/-- The equation of `a` and `b` under the guard `g`, with the call on the left, where one of them is a call `(f x)`
+of a symbol and the other is `x`. -/
+def fixedEq (g a b : SmtTerm) : Option SmtTerm :=
+  if isCallOf a b then some (.imp g (.eq a b))
+  else if isCallOf b a then some (.imp g (.eq b a)) else none
+
+/-- The equations of the calls `(f x)` that the clauses `X` say are `x`, maybe under a guard, such as those of the
+classes of the representations that are ones, of variables and of their parts. -/
 def fixedCalls (X : List SmtTerm) : List SmtTerm :=
   X.filterMap fun
-    | .eq a b =>
-      if isCallOf a b then some (.imp (.Boolean true) (.eq a b))
-      else if isCallOf b a then some (.imp (.Boolean true) (.eq b a)) else none
+    | .eq a b => fixedEq (.Boolean true) a b
+    | .imp g (.eq a b) => fixedEq g a b
     | _ => none
 
-theorem fixedCalls_true {M : SmtModel} {X : List SmtTerm}
-    (hX : ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) :
-    ∀ c ∈ fixedCalls X, __smtx_model_eval M c = SmtValue.Boolean true := by
+theorem fixedEq_true {M : SmtModel} {g a b c : SmtTerm}
+    (h : __smtx_model_eval M (.imp g (.eq a b)) = .Boolean true) (hc : fixedEq g a b = some c) :
+    __smtx_model_eval M c = .Boolean true := by
   have heq : ∀ a b, __smtx_model_eval M (.eq a b) =
       __smtx_model_eval_eq (__smtx_model_eval M a) (__smtx_model_eval M b) := fun a b => by
     simp only [__smtx_model_eval]
-  have himp : ∀ a b, __smtx_model_eval M (.eq a b) = .Boolean true →
-      __smtx_model_eval M (.imp (.Boolean true) (.eq a b)) = .Boolean true := fun a b h => by
-    rw [show __smtx_model_eval M (.imp (.Boolean true) (.eq a b)) =
-      __smtx_model_eval_imp (.Boolean true) (__smtx_model_eval M (.eq a b)) by simp only [__smtx_model_eval], h]
-    rfl
-  intro c hc
-  obtain ⟨u, hu, hc⟩ := List.mem_filterMap.mp hc
-  have hu := hX u hu
-  split at hc
-  swap
-  · cases hc
+  have himp : ∀ a b, __smtx_model_eval M (.imp g (.eq a b)) =
+      __smtx_model_eval_imp (__smtx_model_eval M g) (__smtx_model_eval M (.eq a b)) := fun a b => by
+    simp only [__smtx_model_eval]
+  unfold fixedEq at hc
   split at hc
   · cases hc
-    exact himp _ _ hu
+    exact h
   split at hc
   swap
   · cases hc
   cases hc
-  refine himp _ _ ?_
-  rw [heq, Inox.Refute.model_eval_eq_comm, ← heq]
-  exact hu
+  rw [himp, heq, Inox.Refute.model_eval_eq_comm, ← heq, ← himp]
+  exact h
+
+theorem fixedCalls_true {M : SmtModel} {X : List SmtTerm}
+    (hX : ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) :
+    ∀ c ∈ fixedCalls X, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨u, hu, hc⟩ := List.mem_filterMap.mp hc
+  have hu := hX u hu
+  split at hc
+  · next a b _ =>
+    refine fixedEq_true ?_ hc
+    rw [show __smtx_model_eval M (.imp (.Boolean true) (.eq a b)) =
+      __smtx_model_eval_imp (.Boolean true) (__smtx_model_eval M (.eq a b)) by simp only [__smtx_model_eval], hu]
+    rfl
+  · exact fixedEq_true hu hc
+  · cases hc
 
 /-- What the tag checks know of the query without its input, where the calls of `J` have values and the
 equations `E` hold: also those of the typing functions (`typCalls`), the codes of uninterpreted functions
