@@ -334,7 +334,7 @@ theorem goodTy_sound (hty : LogosTyping) (hD : dataCheck D = true) (hw : model_w
         exact ⟨v, a1, a2, (eval_eq_true_eq (hdefs p hp) fun r hr => trV_ne_regLanV D _ _ (a3.symm.trans hr)).trans a3⟩
 
 /-- A set whose value is that of a set of a type has the value that it states to be in it as one of its elements. -/
-theorem eval_mem (hD : DataOk D) {e a : SmtTerm} {B E : Ty} {xs : List Value}
+theorem eval_mem (_hD : DataOk D) {e a : SmtTerm} {B E : Ty} {xs : List Value}
     (h1 : HasV D (.SetV B xs) (.SetType E)) (h3 : __smtx_model_eval M a = trV D (.SetV B xs))
     (h : __smtx_model_eval M (.set_member e a) = .Boolean true) : ∃ y ∈ xs, __smtx_model_eval M e = trV D y := by
   obtain ⟨_, _, e', hB, -, -⟩ := hasV_set h1
