@@ -55,6 +55,31 @@ theorem isSome_orElse {α : Type} {a b : Option α} (h : (a <|> b).isSome = true
     a.isSome = true ∨ b.isSome = true := by
   cases a <;> simp_all
 
+theorem linkedOpen_isSome [ByResults] {n : Nat} {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {R : InputRead} (h : (linkedOpen n certificate checked r R).isSome = true) :
+    ∃ r', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+      (linkedWhy n certificate checked r' R).isSome = true := by
+  unfold linkedOpen at h
+  obtain ⟨r', hm, h'⟩ := List.findSome?_isSome_iff.mp h
+  split at hm
+  · obtain rfl := List.mem_singleton.mp hm
+    exact ⟨r', ⟨rfl, rfl⟩, h'⟩
+  · rcases List.mem_cons.mp hm with rfl | hm
+    · exact ⟨_, withVars_same _ _, h'⟩
+    · obtain rfl := List.mem_singleton.mp hm
+      exact ⟨r', ⟨rfl, rfl⟩, h'⟩
+
+/-- `linkedOpen_isSome`, or else the arm with the lambdas that the solver makes renamed by `ren` (`renLams`). -/
+theorem linkedOpenRen_isSome [ByResults] {n : Nat} {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {R : InputRead} {ren : List (Id × Id)}
+    (h : (linkedOpen n certificate checked r R <|> linkedWhy n certificate checked r R [] [] [] none ren).isSome = true) :
+    ∃ r' ren', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+      (linkedWhy n certificate checked r' R [] [] [] none ren').isSome = true := by
+  rcases isSome_orElse h with h | h
+  · obtain ⟨r', hs, h⟩ := linkedOpen_isSome h
+    exact ⟨r', [], hs, h⟩
+  · exact ⟨r, ren, ⟨rfl, rfl⟩, h⟩
+
 theorem isSome_findSome? {α β : Type} {f : α → Option β} :
     ∀ {l : List α}, (l.findSome? f).isSome = true → ∃ x ∈ l, (f x).isSome = true
   | [], h => by simp at h
@@ -318,16 +343,6 @@ theorem linkedWhy_generic [ByResults] {n : Nat} {input : Logos.Sexp} {checked : 
   · simp at h
   · next hg => simpa using hg
 
-/-- The arm of an input linked with the query, or of the input with the lambdas that the solver makes renamed by `ren`,
-takes that its bodies type check generically. -/
-theorem linkedReps_generic [ByResults] {n : Nat} {input : Logos.Sexp} {checked : Checked} {r : TermSteps} {R : InputRead}
-    {ren : List (Id × Id)}
-    (h : (linkedWhy n input checked r R <|> linkedWhy n input checked r R [] [] [] none ren).isSome = true) :
-    genericB R = true := by
-  rcases isSome_orElse h with h | h
-  · exact linkedWhy_generic h
-  · exact linkedWhy_generic h
-
 /-- The check of the arm of the rules, after any other check `b`, refuses inputs of partial functions
 where the classes go by results. -/
 theorem rulesArm_total [ByResults] {r : TermSteps} {R : InputRead} {L : Link} {b : Bool} {why : String}
@@ -519,27 +534,6 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr
         ⟨((withOwn_same _ _).1.trans hs1.1).trans hsame.1, ((withOwn_same _ _).2.trans hs1.2).trans hsame.2⟩ htrust hRes h hn is hit hKA hsl vs hcalls
         hlets
-
-/-- The arm of an input linked with the query, or else of the input with the lambdas that the solver makes renamed by `ren`
-(`renLams`). -/
-theorem linkedReps_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
-    (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
-    (htrust : r0.TrustedHold) {R : InputRead}
-    (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
-      ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    {ren : List (Id × Id)}
-    (h : (linkedWhy n input checked r R <|> linkedWhy n input checked r R [] [] [] none ren).isSome = true) :
-    n ≤ R.vars.length → ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
-      KeepsAdmitted O ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
-      ∀ vs, InputRead.CallsTyped O { R with interps := is } n
-          (InputRead.bindsOf { R with interps := is } vs) →
-        (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ p ∈ ([] : List (Id × Expr)),
-            LetAt O ({ R with interps := is } : InputRead).program (bs ++ cs) p) →
-        ¬ InputSolution O { R with interps := is } vs := by
-  rcases isSome_orElse h with h | h
-  · exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust hRes h
-  · exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust hRes h
 
 end
 
@@ -747,13 +741,15 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       obtain ⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hnone⟩ := hbags
       exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
         (fun hit' _ =>
-          have h : (linkedWhy 0 _ checked r Re <|> linkedWhy 0 _ checked r Re [] [] [] none (repRen _ checked r Re)).isSome = true := by
-            simpa only [Option.isSome_map] using h
+          have ⟨r', ren', hsame, h⟩ := linkedOpenRen_isSome
+            (show (linkedOpen 0 (encodedInput certificate) checked r Re <|>
+              linkedWhy 0 (encodedInput certificate) checked r Re [] [] [] none
+                (repRen (encodedInput certificate) checked r Re)).isSome = true by simpa only [Option.isSome_map] using h)
           have ⟨hG, hcl⟩ := genericB_ok
             (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re })
-            ((genericB_interps _ _).trans (linkedReps_generic h))
+            ((genericB_interps _ _).trans (linkedWhy_generic h))
             (sigsFitB_ok hsig) (Inox.BagInput.interpsPure_of_merges hty').wf
-          linkedReps_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr ⟨rfl, rfl⟩ htrust hRes' h (Nat.zero_le _) _ (.of_full (hTW _) hit' (sigsFitB_ok hsig))
+          linkedWhy_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr hsame htrust hRes' h (Nat.zero_le _) _ (.of_full (hTW _) hit' (sigsFitB_ok hsig))
             (keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_of_merges hty').wf
               hAs')
             (encodedSelfsB_sound hnone _) _ (Inox.BagInput.MergeTyped.callsTyped_merges hO (hTW Re.program).toAnswered
@@ -800,9 +796,10 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 hNO hLs => ?_
         let _ : ByResults := ⟨false, [], []⟩
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
-        exact fun vs => linkedReps_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr
-          ⟨rfl, rfl⟩ htrust
-          (fun on => by cases on) (by simpa only [Option.isSome_map] using h) (Nat.zero_le _) _
+        obtain ⟨r', ren', hsame, h⟩ := linkedOpenRen_isSome (by simpa only [Option.isSome_map] using h)
+        exact fun vs => linkedWhy_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr
+          hsame htrust
+          (fun on => by cases on) h (Nat.zero_le _) _
           ⟨hit1, hfit1, fun h => hNO (by
             simp only [Inox.BagInput.refinedIn, Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at h
             exact h.1) _,

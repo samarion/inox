@@ -3941,11 +3941,15 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let defs := defs.filter (!splits ·) ++ tagDefs.filter (!splits ·) ++ splitDefs
     -- a value that the unfolding of a fact about it names, `(=> b (= c e))`, as the representative of an argument of
     -- a comparison of bags has where its expression is its equation, is `e`, where nothing else defines it and all
-    -- such facts of it agree
+    -- such facts of it agree; and so is the class of a representation without variables, which the instances share,
+    -- and which is this representation where the function of the classes is the identity (`FnHints.consts`)
     let roots := ((facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
-      if tag != some ("root", "holds") then none else match t with
+      if tag != some ("root", "holds") && tag != some ("adt", "definition") then none else match t with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) rhs) =>
-        if isBool c then none else some (c, rhs)
+        if isBool c then none else match rhs with
+          | .Apply f e => if tag == some ("adt", "definition") && (asConst (__eo_to_smt f)).any fun (g, _) =>
+              fns.consts.contains (String.ofList (g.map Char.ofNat)) then some (c, e) else some (c, rhs)
+          | _ => some (c, rhs)
       | _ => none).eraseDups
     let defs := defs ++ (roots.filter fun (c, _) => (roots.filter (·.1 == c)).length == 1 &&
       !defs.any fun d => match d with

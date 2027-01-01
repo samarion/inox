@@ -65,7 +65,7 @@ end
 
 /-- The variables of the quantifier of `ps` and `b` can be ones of the input `R`, and have values where it isn't negated. -/
 def posOk (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
-  negOk false R ps && (param_types ps).all (hasValue (!R.exact) R.ctors R.sorts) &&
+  negOk false R ps && (param_types ps).all (typeHasValue R) &&
     (param_ids ps).all fun w => !occurs_free w (.Forall ps b)
 
 /-- The input `R` with the variables of the first quantifier of `posNegs` of its constraints, of types that have values. -/
@@ -265,7 +265,7 @@ theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) {R R' : InputRead
       obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
       rw [hc] at hxs
       exact ⟨xs, params_closed hO hTW he hxs, m1, .inl (finst_ok hm1).1⟩
-    · obtain ⟨xs, hxs, -⟩ := hasValues_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (Ts := param_types ps) hval
+    · obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
       refine ⟨xs, hxs, ?_⟩
       have hf' := fun m h => hf ⟨m, h⟩
       by_cases ht : R.total = true ∧ ∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true
