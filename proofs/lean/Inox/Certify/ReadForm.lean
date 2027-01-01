@@ -100,25 +100,25 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩
 
 /-- The congruence of the values doesn't depend on the functions that the input says have refined results. -/
-theorem congruentValues_refined {O : Oracle} {R : InputRead} {l : List Id} {vs : List Value}
-    (h : R.CongruentValues O vs) : ({ R with refined := l } : InputRead).CongruentValues O vs := by
+theorem congruentValues_refined {O : Oracle} {R : InputRead} {l : List Id} {a : List (List Param × Expr × List Param)} {vs : List Value}
+    (h : R.CongruentValues O vs) : ({ R with refined := l, admLams := a } : InputRead).CongruentValues O vs := by
   unfold InputRead.CongruentValues at h ⊢
   exact h
 
 /-- The assumption doesn't depend on the functions that the input says have refined results, if the check of its
 lambdas doesn't. -/
-theorem quotientsAssumed_refined {O : Oracle} {R : InputRead} {l : List Id} {K : Option LamCheck}
-    (hK : ∀ k, K = some k → ∀ (R : InputRead) l, k { R with refined := l } = k R)
-    (h : R.QuotientsAssumed O K) : ({ R with refined := l } : InputRead).QuotientsAssumed O K := by
+theorem quotientsAssumed_refined {O : Oracle} {R : InputRead} {l : List Id} {a : List (List Param × Expr × List Param)} {K : Option LamCheck}
+    (hK : ∀ k, K = some k → ∀ (R : InputRead) l a, k { R with refined := l, admLams := a } = k R)
+    (h : R.QuotientsAssumed O K) : ({ R with refined := l, admLams := a } : InputRead).QuotientsAssumed O K := by
   unfold InputRead.QuotientsAssumed at h ⊢
   dsimp only at h ⊢
   intro hq
   have ⟨h, h'⟩ := h hq
-  have h := h.mono fun _ _ _ _ _ (hc : LamCheck.Holds K { R with refined := l } _ _ _ _ _) k hk => hK k hk R l ▸ hc k hk
+  have h := h.mono fun _ _ _ _ _ (hc : LamCheck.Holds K { R with refined := l, admLams := a } _ _ _ _ _) k hk => hK k hk R l a ▸ hc k hk
   refine ⟨⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩, fun hn => ?_⟩
-  have h := h' ((@negCheck_refined ⟨false, [], []⟩ R l).symm.trans hn) |>.mono fun _ _ _ _ _
-    (hc : LamCheck.Holds K { @InputRead.negated ⟨false, [], []⟩ R with refined := l } _ _ _ _ _) k hk =>
-      hK k hk (@InputRead.negated ⟨false, [], []⟩ R) l ▸ hc k hk
+  have h := h' ((@negCheck_refined ⟨false, [], []⟩ R l a).symm.trans hn) |>.mono fun _ _ _ _ _
+    (hc : LamCheck.Holds K { @InputRead.negated ⟨false, [], []⟩ R with refined := l, admLams := a } _ _ _ _ _) k hk =>
+      hK k hk (@InputRead.negated ⟨false, [], []⟩ R) l a ▸ hc k hk
   rw [@negated_refined ⟨false, [], []⟩]
   exact ⟨h.quots, h.decided, h.unints, h.lams, h.lamCaps, h.lamReads, h.builts, h.invs, h.refs⟩
 

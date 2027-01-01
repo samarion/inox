@@ -508,7 +508,7 @@ are congruent**, under what the solver assumes of the quotients, where the inter
 uninterpreted functions are of their types. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
 theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hEC : O.ExtCoherent) (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
+    (hEC : O.ExtCoherent) (hty : LogosTyping) (hTW : ∀ P, O.TypingFull P) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
@@ -531,30 +531,31 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
   have hh := hh.1
+  have hTX : ∀ P, O.TypingWF P := fun P => (hTW P).toTypingWF
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
     rfl hA (codedLamsB_ok hlams) hD (fun _ => hRsp) hS hI ownClass_part
-    (ownClass_some hO (hTW _) (hTW _) hqt hh)
-    (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
-    (quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq)
-  exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _)
-    (H.toQuotBase.answerOk hO hty (hTW _) hsrc hq h2 h1) h2 h3
+    (ownClass_some hO (hTX _) (hTW _) hqt hh)
+    (invsHold_of_check hO (hTX _) hQ hqt hh hinv)
+    (quotPairs_upT hO (hTX _) (hTX _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq)
+  exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTX _)
+    (H.toQuotBase.answerOk hO hty (hTX _) hsrc hq h2 h1) h2 h3
     (by
       intro bs hbs hS hP M hM hsat hctx hR J hJ
-      have hx := hX hO (hTW _) hsrc H.typing h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
-          (fun q hq => ⟨⟨nestClasses_sub hq, nestClasses_ok hO (hTW _) hqt H.toQuotBase hq⟩, nestClasses_parts H.toQuotBase hq⟩)
-          (quotBuilts_ok hO hty (hTW _) hqt (hA (hasQuotients_of_check hqt)) H.toQuotBase)
+      have hx := hX hO (hTX _) hsrc H.typing h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTX _) hqt H.toQuotBase hh hq)
+          (fun q hq => ⟨⟨nestClasses_sub hq, nestClasses_ok hO (hTX _) hqt H.toQuotBase hq⟩, nestClasses_parts H.toQuotBase hq⟩)
+          (quotBuilts_ok hO hty (hTX _) hqt (hA (hasQuotients_of_check hqt)) H.toQuotBase)
           (fun hS hP => graphOwn_link hO hty H.toQuotBase hQ hS hP (fun q hq => List.mem_of_mem_filter hq)
-            fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh (List.mem_of_mem_filter hq))
+            fun q hq => quotClasses_ok hO (hTX _) hqt H.toQuotBase hh (List.mem_of_mem_filter hq))
           (fun _ h => linkGraph_none hQ h) (fun h _ _ _ hc => linkGraph_const hQ h hc) hbs
           (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
           (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
           (fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
           (appsTyped_of_ctx hO (hTW R.program).toAnswered H hbs)
-          (invParts_of_ctx (invsHold_of_check hO (hTW _) hQ hqt hh hinv H.toQuotBase) H hbs)
-          (fun _ h => bagSigs_ok hO (hTW _) H.toQuotBase hh h)
+          (invParts_of_ctx (invsHold_of_check hO (hTX _) hQ hqt hh hinv H.toQuotBase) H hbs)
+          (fun _ h => bagSigs_ok hO (hTX _) H.toQuotBase hh h)
             hS hP M hM hsat hctx hR J hJ
       refine ⟨fun c hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim (hx.1 c)
-        (varX_hold hty H hQ (invsHold_of_check hO (hTW _) hQ hqt hh hinv H.toQuotBase)
+        (varX_hold hty H hQ (invsHold_of_check hO (hTX _) hQ hqt hh hinv H.toQuotBase)
           (fun s h => (Bool.or_eq_true _ _).mp h |>.elim
             (fun h => by simp only [quotXq, Bool.and_eq_true] at h; exact h.1) fun h => by simp [fnXq] at h)
           h4.1 hbs hsat.1 hM.1.1 hM.1.2.1 c)) fun hc => ?_, hx.2⟩
@@ -566,24 +567,24 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
           exact hT
       rcases List.mem_append.mp hc with hc | hc
       swap
-      · refine (List.mem_append.mp hc).elim (appPartsX_holds hO (hTW _) hty hqt hh H.toQuotBase hS hP (env := .Env [] bs) hsat
+      · refine (List.mem_append.mp hc).elim (appPartsX_holds hO (hTX _) hty hqt hh H.toQuotBase hS hP (env := .Env [] bs) hsat
           (eval_normSel hctx hty) hlook
           (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
           hM.1.1 hM.1.2.2 hM.1.2.1 hJ c)
-          (elemPartsX_holds hO (hTW _) hty hqt hh H hbs hS hP hsat (eval_normSel hctx hty) hlook
+          (elemPartsX_holds hO (hTX _) hty hqt hh H hbs hS hP hsat (eval_normSel hctx hty) hlook
             (fun q hq x hx v hv => quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv (hty' x _ hx v hv))
             hM.1.1 hM.1.2.2 hM.1.2.1 hJ c)
       refine lamReadsX_holds hO hty hS hP (env := .Env [] bs)
-        (fun b hb => quotLamReads_runs H hO (hTW _) hqt hh hty hsrc hS hP hbs
+        (fun b hb => quotLamReads_runs H hO (hTX _) hqt hh hty hsrc hS hP hbs
           hty' hsat.1 hM.1.1 hM.1.2.1 hb)
-        (fun q hq => ⟨quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq, fun x hx => ?_⟩) hsat.1 hM.1.1 hM.1.2.1 hJ c hc
+        (fun q hq => ⟨quotClasses_ok hO (hTX _) hqt H.toQuotBase hh hq, fun x hx => ?_⟩) hsat.1 hM.1.1 hM.1.2.1 hJ c hc
       obtain ⟨v, hv, hT⟩ := hlook x _ hx
       exact ⟨v, hv, hT, quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv hT⟩)
-    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hqt hty hsrc hS hP hbs hEnv hw hA)
+    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTX _) hqt hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h)
-    (fun hS => classFns_total hS fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
+    (fun hS => classFns_total hS fun q hq => quotClasses_ok hO (hTX _) hqt H.toQuotBase hh hq)
     (fun T g s' hm v hv => by
-      obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
+      obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTX _) (hTX _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
         H.toQuotBase
       obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] hm hv
       exact ⟨f0, _, h f0 (le_refl _)⟩)

@@ -323,46 +323,48 @@ are of types whose values their typings tell.
   function is given arguments that needn't be of the erased parameter types: where functions are
   total, and the parameters are functions whose own parameters have contracts (`domOks`). A function
   type whose contracts are all in parameters (`FreeTy`) asks nothing else then.
+- With `nf`, the oracle has no opaque closures, which a function value needs that isn't known to be of the
+  erased type.
 - With `same`, the values are typed in one environment: the components of a dependent tuple are
   typed in two. -/
-def CtOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn both same : Bool)
+def CtOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (nf : Prop) (er opn both same : Bool)
     (Γ : List (Id × Ty)) : Ty → Prop
-  | .RefinementType x B p => CtOk P GT er opn both same Γ B ∧
+  | .RefinementType x B p => CtOk P GT nf er opn both same Γ B ∧
     (tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
       lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true ∧
       ∀ z, occurs_free z p = true → (ibVarTy ((x, B) :: Γ) z).isSome = true) ∧
     (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase B) = true ∧
       foKeys (pCs P) (pSs P) (erase B) = true)
-  | .TupleType Ts => CtOks P GT er opn both same Γ Ts
+  | .TupleType Ts => CtOks P GT nf er opn both same Γ Ts
   | .FunctionType As U => er = true ∧ FreeTy (totalFns P) (.FunctionType As U) ∨
     (tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all As) = true ∧
       (same = true ∨ opn = true ∧ PredEnvOks P GT Γ As) ∧ (totalFns P = true ∨ opn = true) ∧
-      (er = true ∨ RawRes P As U) ∧
+      (er = true ∨ nf ∧ RawRes P As U) ∧
       ∃ er', (er' = true → er = true ∧ domOks (totalFns P) As) ∧
-        (er' = false → totalFns P = true) ∧ CtOk P GT er' opn (totalFns P) same Γ U)
+        (er' = false → totalFns P = true) ∧ CtOk P GT nf er' opn (totalFns P) same Γ U)
   | .PiType ps U => er = true ∧ FreeTy (totalFns P) (.PiType ps U) ∨
     (tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params ps) = true ∧
       (same = true ∨ opn = true ∧ PredEnvOkP P GT Γ ps) ∧ (totalFns P = true ∨ opn = true) ∧
-      (er = true ∨ RawRes P (param_types ps) U) ∧
+      (er = true ∨ nf ∧ RawRes P (param_types ps) U) ∧
       ∃ er', (er' = true → er = true ∧ domOkP (totalFns P) ps) ∧
         (er' = false → totalFns P = true) ∧
-        CtOk P GT er' opn (totalFns P) same ((param_ids ps).zip (param_types ps) ++ Γ) U)
-  | .SigmaType ps U => CtOkP P GT er opn both same Γ ps ∧
-    CtOk P GT er opn both (same && ps.isEmpty) (sctx Γ ps) U
+        CtOk P GT nf er' opn (totalFns P) same ((param_ids ps).zip (param_types ps) ++ Γ) U)
+  | .SigmaType ps U => CtOkP P GT nf er opn both same Γ ps ∧
+    CtOk P GT nf er opn both (same && ps.isEmpty) (sctx Γ ps) U
   | T => erase T = T ∧ (er = true ∨ argTyOk0 (pCs P) (pSs P) T = true)
 /-- `CtOk` of each type. -/
-def CtOks (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn both same : Bool)
+def CtOks (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (nf : Prop) (er opn both same : Bool)
     (Γ : List (Id × Ty)) : List Ty → Prop
   | [] => True
-  | T :: Ts => CtOk P GT er opn both same Γ T ∧ CtOks P GT er opn both same Γ Ts
+  | T :: Ts => CtOk P GT nf er opn both same Γ T ∧ CtOks P GT nf er opn both same Γ Ts
 /-- `CtOk` of the components of a dependent tuple but the last. -/
-def CtOkP (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn both same : Bool)
+def CtOkP (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (nf : Prop) (er opn both same : Bool)
     (Γ : List (Id × Ty)) : List Param → Prop
   | [] => True
-  | .Param x T :: ps => CtOk P GT er opn both same Γ T ∧
+  | .Param x T :: ps => CtOk P GT nf er opn both same Γ T ∧
     (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true ∧
       foKeys (pCs P) (pSs P) (erase T) = true) ∧
-    CtOkP P GT er opn both false ((x, T) :: Γ) ps
+    CtOkP P GT nf er opn both false ((x, T) :: Γ) ps
 end
 
 /-- Arguments of type-checked closures, bound to the parameters of their types, keep the class of
@@ -502,7 +504,7 @@ end
 
 mutual
 /-- Where functions are total, function values of one class are of the same types of `rawFn`. -/
-theorem raw_csame (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P) T = true →
+theorem raw_csame (hNO : O.NoOpaque P) (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P) T = true →
     erase T = T → ∀ {E1 E2 : List Binding} {u v : Value}, SameO (.admitted O P) O P T u v → TCV O P T v →
       O.has_type P (.Env [] E1) u T = true → O.AdmitNeed P v → O.has_type P (.Env [] E2) v T = true
   | .FunctionType As U, hT, hE, E1, E2, u, v, hS, htv, hu, hN => by
@@ -524,18 +526,18 @@ theorem raw_csame (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P)
       fun qa hqa vs n r ho ha => by
         obtain ⟨qa', m, r', hqa', ha', -, hr⟩ := results_csame hO hTW (opn := false)
           (fun h => by cases h) (fun _ => hS) (.inl hP) (hvs ho) (fun _ => ht ho) hqa ha
-        exact raw_csame hP U hT.2 hE.2 (hr hP) (apply_with_tcv' hO hqa htv (hvs ho) ha)
+        exact raw_csame hNO hP U hT.2 hE.2 (hr hP) (apply_with_tcv' hO hqa htv (hvs ho) ha)
           (fn_result hTW hqa' hfu ha' (opens_erased_env hO hTW hE.1 _ _ ho))
           (admitNeed_apply hO.toSoundRest hN (admitNeed_of_types hO hTW (tcvE_of hT.1) ho) ha)
-    exact fn_intro hO hTW (admittedFn_of_tcv hO hTW (by rw [hE.1, hE.2]; exact htv)
-      (congruent_of_congTy hO hTW htv hT.1 hE.1 hcA hcU) hN) (by rw [hE.1, hE.2]; exact h2) h2
+    exact fn_intro hO hTW (admittedFn_of_tcv hO hNO (by rw [hE.1, hE.2]; exact htv)
+      (congruent_of_congTy hO hTW htv hT.1 hE.1 hcA hcU)) (by rw [hE.1, hE.2]; exact h2) h2
       fun _ qa hqa vs ho => terminates_csame hO hTW hS (hvs ho) (ht ho) hqa
   | .TupleType Ts, hT, hE, E1, E2, u, v, hS, htv, hu, hN => by
     simp only [rawFn] at hT
     simp only [erase, Ty.TupleType.injEq] at hE
     obtain ⟨ys, rfl, hv⟩ := tcv_tuple htv
     obtain ⟨xs, rfl, hu'⟩ := (has_type_tuple hO hTW).mp hu
-    exact (has_type_tuple hO hTW).mpr ⟨ys, rfl, raws_csame hP Ts hT hE (relTs_of_tuple hS) hv hu'
+    exact (has_type_tuple hO hTW).mpr ⟨ys, rfl, raws_csame hNO hP Ts hT hE (relTs_of_tuple hS) hv hu'
       (admitNeed_tuple hN)⟩
   | .IntegerType, hT, hE, _, E, _, v, _, h, _, _ | .BooleanType, hT, hE, _, E, _, v, _, h, _, _
   | .UnitType, hT, hE, _, E, _, v, _, h, _, _ | .CharType, hT, hE, _, E, _, v, _, h, _, _
@@ -549,7 +551,7 @@ theorem raw_csame (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P)
   | .RefinementType _ _ _, hT, hE, _, E, _, v, _, h, _, _ =>
     typed_of_leaf hO hTW (by simpa only [rawFn] using hT) hE E h
 /-- `raw_csame` position by position. -/
-theorem raws_csame (hP : totalFns P = true) : ∀ (Ts : List Ty),
+theorem raws_csame (hNO : O.NoOpaque P) (hP : totalFns P = true) : ∀ (Ts : List Ty),
     rawFns (pCs P) (pSs P) Ts = true → erase_all Ts = Ts → ∀ {E1 E2 : List Binding}
     {us vs : List Value}, RelTs (SameO (.admitted O P) O P) Ts us vs → TCVL O P Ts vs →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E1) v T = true) us Ts →
@@ -560,12 +562,12 @@ theorem raws_csame (hP : totalFns P = true) : ∀ (Ts : List Ty),
     simp only [rawFns, Bool.and_eq_true] at hT
     simp only [erase_all, List.cons.injEq] at hE
     cases h with | cons h hs => cases hu with | cons hu hus =>
-    exact .cons (raw_csame hP T hT.1 hE.1 hS.1 h hu (hN _ (.head _)))
-      (raws_csame hP Ts hT.2 hE.2 hS.2 hs hus fun x hx => hN x (.tail _ hx))
+    exact .cons (raw_csame hNO hP T hT.1 hE.1 hS.1 h hu (hN _ (.head _)))
+      (raws_csame hNO hP Ts hT.2 hE.2 hS.2 hs hus fun x hx => hN x (.tail _ hx))
 end
 
-variable {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-include hGT
+variable {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {nf : Prop} (hNF : nf → O.NoOpaque P)
+include hGT hNF
 
 mutual
 /-- **Values of one class at the erased type are of the same types.** A value `v` of type-checked
@@ -573,7 +575,7 @@ closures is of `T` where a value `u` of its class is, for the types of `CtOk`. T
 the two may differ in the values of one class, with which the components of dependent tuples are
 typed. -/
 theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id × Ty)},
-    CtOk P GT er opn both same Γ T → (totalFns P = true → both = true) →
+    CtOk P GT nf er opn both same Γ T → (totalFns P = true → both = true) →
     both = true ∨ opn = true → (er = false → totalFns P = true) → ∀ {E1 E2 : List Binding}
     {u v : Value}, (same = true → E1 = E2) → CEnv (.admitted O P) O P Γ E1 E2 →
     (opn = true → CEnv (.admitted O P) (openO O) P Γ E1 E2) → (opn = true → SameO (.admitted O P) (openO O) P (erase T) u v) →
@@ -639,12 +641,12 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
       cases er with
       | true => exact (hv1 rfl).2.2
       | false =>
-        have hc := (hR.resolve_left (by simp)).1
+        have hc := (hR.resolve_left (by simp)).2.1
         exact congruent_of_congTy hO hTW htv hAt (erase_all_erase_all _) hc.1 hc.2
     have hAF : AdmittedFn O P (erase_all As) (erase U) v := by
       cases er with
       | true => exact admittedFn_of_typed hO hTW (hv rfl)
-      | false => exact admittedFn_of_tcv hO hTW htv hcg (hN rfl)
+      | false => exact admittedFn_of_tcv hO (hNF (hR.resolve_left (by simp)).1) htv hcg
     have hNv := hAF.admitNeed hTW
     refine fn_intro hO hTW hAF (fun qa hqa vs n r ho ha => ?_) (fun qa hqa vs n r ho ha => ?_)
       fun hP qa hqa vs ho => terminates_csame hO hTW (hS (hb hP)) (tcvl_of_open hO hTW hAt ho)
@@ -657,13 +659,13 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
           have := tcvl_of_open hO hTW (by rw [erase_all_erase_all]; exact hAt) ho
           rwa [erase_all_erase_all] at this
         have hrt := apply_with_tcv' hO hqa htv hvt ha
-        rcases hR with h | ⟨-, ⟨he, hR⟩ | hR⟩
+        rcases hR with h | ⟨hnf, -, ⟨he, hR⟩ | hR⟩
         · cases h
         · have ho' := ho
           rw [he] at ho'
           obtain ⟨qa', m, r', hqa', ha', -, hr⟩ := results_csame hO hTW hM (fun h => hS (hb h)) hw
             hvt (htu' ho') hqa ha
-          exact raw_csame hO hTW hP _ hR (erase_erase U) (hr hP) hrt
+          exact raw_csame hO hTW (hNF hnf) hP _ hR (erase_erase U) (hr hP) hrt
             (fn_result_erased hTW hqa' hO hfu ha' (by rw [he]; exact hopen ho'))
             (admitNeed_apply hO.toSoundRest hNv (admitNeed_of_types hO hTW (tcvE_of hAt) ho) ha)
         · exact typed_of_raw hO hTW _ hR (erase_erase U) E2 hrt
@@ -703,7 +705,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
       cases er with
       | true => exact (hv1 rfl).2.2
       | false =>
-        have hc := (hR.resolve_left (by simp)).1
+        have hc := (hR.resolve_left (by simp)).2.1
         rw [← he] at hc
         exact congruent_of_congTy hO hTW htv hAt (erase_all_erase_params _) hc.1 hc.2
     have hAF : AdmittedFn O P (erase_params ps) (erase U) v := by
@@ -711,7 +713,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
       | true =>
         have := admittedFn_of_typed (As := param_types ps) hO hTW (by rw [← he]; exact hv rfl)
         rwa [← he] at this
-      | false => exact admittedFn_of_tcv hO hTW htv hcg (hN rfl)
+      | false => exact admittedFn_of_tcv hO (hNF (hR.resolve_left (by simp)).1) htv hcg
     have hNv := hAF.admitNeed hTW
     refine pi_intro hO hTW hAF (fun qa hqa vs n r bs hbs ho ha => ?_)
       (fun qa hqa vs n r bs hbs ho ha => ?_)
@@ -724,12 +726,12 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
           have := tcvl_of_open hO hTW (by rw [erase_all_erase_params]; exact hAt) ho
           rwa [erase_all_erase_params] at this
         have hrt := apply_with_tcv' hO hqa htv hvt ha
-        rcases hR with h | ⟨-, ⟨he', hR⟩ | hR⟩
+        rcases hR with h | ⟨hnf, -, ⟨he', hR⟩ | hR⟩
         · cases h
         · have ho' := open_params_erased hO hTW he' E2 E2 (by rw [← he', ← he]; exact ho)
           obtain ⟨qa', m, r', hqa', ha', -, hr⟩ := results_csame hO hTW hM (fun h => hS (hb h)) hw
             hvt (htu' ho') hqa ha
-          refine raw_csame hO hTW hP _ hR (erase_erase U) (hr hP) hrt
+          refine raw_csame hO hTW (hNF hnf) hP _ hR (erase_erase U) (hr hP) hrt
             (pi_result_erased hTW hqa' hO hfu hbs ha' (E := E1) ?_)
             (admitNeed_apply hO.toSoundRest hNv (admitNeed_of_types hO hTW (tcvE_of hAt) ho) ha)
           rw [he]
@@ -766,7 +768,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     exact hT.2.elim hv fun h => typed_of_leaf hO hTW h hT.1 _ htv
 /-- `has_type_csame` position by position. -/
 theorem have_types_csame : ∀ (Ts : List Ty) {er opn both same : Bool} {Γ : List (Id × Ty)},
-    CtOks P GT er opn both same Γ Ts → (totalFns P = true → both = true) →
+    CtOks P GT nf er opn both same Γ Ts → (totalFns P = true → both = true) →
     both = true ∨ opn = true → (er = false → totalFns P = true) → ∀ {E1 E2 : List Binding}
     {us vs : List Value}, (same = true → E1 = E2) → CEnv (.admitted O P) O P Γ E1 E2 →
     (opn = true → CEnv (.admitted O P) (openO O) P Γ E1 E2) →
@@ -790,7 +792,7 @@ theorem have_types_csame : ∀ (Ts : List Ty) {er opn both same : Bool} {Γ : Li
         hus (fun h => by cases hv h; assumption) fun h x hx => hN h x (.tail _ hx))
 /-- `has_type_csame` of the components of dependent tuples. -/
 theorem sigma_csame : ∀ (ps : List Param) (U : Ty) {er opn both same : Bool}
-    {Γ : List (Id × Ty)}, CtOkP P GT er opn both same Γ ps → (totalFns P = true → both = true) →
+    {Γ : List (Id × Ty)}, CtOkP P GT nf er opn both same Γ ps → (totalFns P = true → both = true) →
     both = true ∨ opn = true → (er = false → totalFns P = true) →
     (∀ {E1 E2 : List Binding} {u v : Value}, ((same && ps.isEmpty) = true → E1 = E2) →
       CEnv (.admitted O P) O P (sctx Γ ps) E1 E2 → (opn = true → CEnv (.admitted O P) (openO O) P (sctx Γ ps) E1 E2) →

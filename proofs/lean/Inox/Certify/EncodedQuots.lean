@@ -331,8 +331,8 @@ theorem encodedLams_interps (L : Inox.BagInput.BagLink) : LamCheck.Interps (some
 
 /-- The check of the lambdas doesn't read which functions the input says have refined results. -/
 theorem encodedLams_refined (L : Inox.BagInput.BagLink) :
-    ∀ k, some (encodedLams L) = some k → ∀ (R : InputRead) l, k { R with refined := l } = k R := by
-  intro k hk R l
+    ∀ k, some (encodedLams L) = some k → ∀ (R : InputRead) l a, k { R with refined := l, admLams := a } = k R := by
+  intro k hk R l a
   obtain rfl := Option.some.inj hk
   rfl
 

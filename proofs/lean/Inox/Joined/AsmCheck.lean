@@ -13,16 +13,13 @@ import all Inox.Semantics
 
 `BodiesOk` asks for the type check of the bodies of a program and of what they assume. `bodyB` decides it of one body:
 it computes the instances that the body and its assumptions call (`asmTable`, `bodyTable`), and checks that they are
-consistent. The instances of uninterpreted functions are those that are declared (`unintsIn`); that their interpretations
-type check is a condition of the theorem (`Covers`), which the check of the functions of a program can't decide.
+consistent. The instances of uninterpreted functions are of the types that the input declares, and their interpretations type check at
+these.
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics
-
-/-- An instance of a function at its type arguments, with the types of its parameters and its result. -/
-abbrev TInst := Callee × List Ty × List Ty × Ty
 
 section
 variable (P : Program)
@@ -38,18 +35,6 @@ def asmsAll (GT : List TInst) (σ : List (Id × Ty)) (ok : List (Id × Ty) → E
     | .Lambda ps b => asmsAll GT σ ok n ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
     | _ => true
-
-/-- What `e` assumes in its well-typed parts, each with its context. -/
-def asmsIn (GT : List TInst) (σ : List (Id × Ty)) : Nat → List (Id × Ty) → Expr → List (List (Id × Ty) × Expr)
-  | 0, _, _ => []
-  | n + 1, Γ, e => ((valKids e).flatMap (asmsIn GT σ n Γ)) ++ match e with
-    | .PropAssume p _ => [(Γ, p)]
-    | .Let y a c => asmsIn GT σ n Γ a ++ match tcE (pCs P) (pSs P) GT σ Γ a with
-      | some U => asmsIn GT σ n ((y, U) :: Γ) c
-      | none => []
-    | .Lambda ps b => asmsIn GT σ n ((param_ids ps).zip
-        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
-    | _ => []
 
 /-- What an expression assumes depends on the constructors and sorts of the program only. -/
 theorem AsmOf.reP {P P' : Program} (hc : pCs P = pCs P') (hs : pSs P = pSs P') {GT : List TInst} {σ Γ Δ : List (Id × Ty)}
@@ -117,10 +102,17 @@ theorem asmsAll_ok {P : Program} {GT : List TInst} {σ : List (Id × Ty)} {ok : 
 def onlyB (X : List Id) (e : Expr) : Bool :=
   Inox.Input.exprEq (Inox.TypeSubst.esubst (Inox.TypeSubst.outS fun x => X.contains x) e) e
 
-/-- Whether the instance `q` is what `TabOk` asks of an instance of a function or of an assumption, with the instances `GT`. -/
+/-- Whether the instance `q` is what `TabOk` asks of an instance, with the instances `GT`. -/
 def instB (GT : List TInst) (q : TInst) : Bool :=
   match q.1 with
-  | .UninterpretedFun _ => false
+  | .UninterpretedFun f => declared_types (pSs P) q.2.1 && (q.2.1.all fun T => (tyParsIn (erase T)).isEmpty) &&
+      (q.2.2.1.all fun T => (tyParsIn (erase T)).isEmpty) && (tyParsIn (erase q.2.2.2)).isEmpty &&
+      match Inox.TypeCheck.lookupInterpC (pIs P) f (erase_all q.2.1) with
+      | .Ok (.Interpretation _ _ ps pts r body) => ps.length == q.2.2.1.length && ebeqs (erase_all q.2.2.1) (erase_all pts) && ebeq (erase q.2.2.2) (erase r) &&
+          onlyB [] body && mmE false body && match tcE (pCs P) (pSs P) GT [] (ps.zip q.2.2.1) body with
+          | some U => ebeq U (erase q.2.2.2)
+          | none => false
+      | _ => false
   | .Assumption p σ Γ => q.2.1.isEmpty && q.2.2.1.isEmpty && ebeq q.2.2.2 .BooleanType &&
       mmE false p && !eqVarsE (pCs P) (pSs P) Γ p && !eqVars (pCs P) (pSs P) Γ p && fnsAssume (progFuns P) p &&
       propTc (pCs P) (pSs P) GT σ Γ p
@@ -129,74 +121,33 @@ def instB (GT : List TInst) (q : TInst) : Bool :=
         (pts.all fun T => (tyParsIn (erase T)).all tparams.contains) && (tyParsIn (erase r)).all tparams.contains
     | _ => false
 
-/-- The instances `D` give the uninterpreted functions of `U` the types of `U`, and are consistent with the program. -/
-def Covers (U D : List TInst) : Prop :=
-  TabOk P D ∧ InstAgree U D
-
 end
 
 section
 variable {P : Program}
 
-theorem covers_nil : Covers P [] [] :=
-  ⟨⟨gtOk_nil, (by simp), (by simp), by simp⟩, fun _ _ _ _ h => by simp [findK] at h⟩
-
-theorem instAgree_app {G U D : List TInst} (h : InstAgree U D) : InstAgree (G ++ U) (G ++ D) := by
-  intro k tps Ts T hf
-  cases hg : findK G k tps with
-  | some r => rw [findK_append hg] at hf ⊢; exact ⟨_, _, hf, rfl, rfl⟩
-  | none =>
-    have e : ∀ L, findK (G ++ L) k tps = findK L k tps := fun L => by
-      unfold findK at hg ⊢
-      rw [Option.map_eq_none_iff] at hg
-      rw [List.find?_append, hg, Option.none_or]
-    rw [e] at hf ⊢
-    exact h _ _ _ _ hf
-
-/-- An instance that is consistent with some instances is so with others that extend them. -/
-theorem InstOk.up {GT GT' : List TInst} (hA : InstAgree GT GT') {q : TInst} (h : InstOk P GT q) : InstOk P GT' q := by
-  obtain ⟨k, tps, Ts, U⟩ := q
-  cases k with
-  | DefinedFun g =>
-    obtain ⟨nm, tparams, ids, pts, r, body, hl, h1, h2, h3⟩ := h
-    exact ⟨nm, tparams, ids, pts, r, body, hl, h1, h2, tcE_mono hA _ _ _ h3⟩
-  | UninterpretedFun f =>
-    obtain ⟨h0, f', us, ps, pts, r, body, hl, h1, h2, h3⟩ := h
-    exact ⟨h0, f', us, ps, pts, r, body, hl, h1, h2, tcE_mono hA _ _ _ h3⟩
-  | Assumption p σ Γ => exact ⟨h.1, h.2.imp fun _ _ _ h => propTc_mono hA h⟩
-
-/-- **A table whose instances are checked is consistent**, with interpretations that are. -/
-theorem tabOk_of_inst {S : USig} (hS : SigsOk P S) {G U D : List TInst} (h : G.all (instB P (G ++ U)) = true) (hD : Covers P U D) :
-    TabOk P (G ++ D) := by
-  have hA := instAgree_app (G := G) hD.2
-  have hg : ∀ q ∈ G, instB P (G ++ U) q = true := List.all_eq_true.1 h
-  have hsig : GTSig P S G := by
-    intro q hq
-    have := hg q hq
-    obtain ⟨k, tps, Ts, V⟩ := q
-    cases k with
-    | UninterpretedFun => cases this
-    | Assumption p σ Γ =>
-      simp only [instB, Bool.and_eq_true, List.isEmpty_iff] at this
-      simp only [Prod.mk.injEq]
-      exact ⟨this.1.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.1.2⟩
-    | DefinedFun g =>
-      simp only [instB, tcGtOne, Bool.and_eq_true] at this
-      replace this := this.1
-      split at this
-      · next nm tparams ids pts r body hl =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at this
-        exact ⟨nm, tparams, ids, pts, r, body, hl, this.1.2, ebeqs_sound this.1.1.1.1.2, ebeq_sound this.1.1.1.2⟩
-      · cases this
-  have hA' : InstAgree D (G ++ D) := instAgree_shadow_sig hsig (hD.1.ok.sig hS)
-  refine ⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩ <;> rcases List.mem_append.1 hq with hq | hq
+/-- **A table whose instances are checked is consistent.** -/
+theorem tabOk_of_inst {G : List TInst} (h : G.all (instB P G) = true) : TabOk P G := by
+  have hg : ∀ q ∈ G, instB P G q = true := List.all_eq_true.1 h
+  refine ⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩
   · have := hg q hq
     obtain ⟨k, tps, Ts, V⟩ := q
     cases k with
-    | UninterpretedFun => cases this
+    | UninterpretedFun f =>
+      simp only [instB, Bool.and_eq_true] at this
+      obtain ⟨⟨⟨⟨h0, -⟩, -⟩, -⟩, h⟩ := this
+      split at h
+      · next f' us ps pts r body hl =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, -⟩, -⟩, h6⟩ := h
+        refine ⟨h0, f', us, ps, pts, r, body, (Inox.TypeCheck.lookupInterpC_eq _ _ _).symm.trans hl, h1, ⟨ebeqs_sound h2, ebeq_sound h3⟩, ?_⟩
+        split at h6
+        · next U' hU => rw [← ebeq_sound h6]; exact hU
+        · cases h6
+      · cases h
     | Assumption p σ Γ =>
       simp only [instB, Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at this
-      exact ⟨⟨this.1.1.1.1.1.1.1, this.1.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.1.2⟩, .base this.1.1.2 this.1.2 (propTc_mono hA this.2)⟩
+      exact ⟨⟨this.1.1.1.1.1.1.1, this.1.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.1.2⟩, .base this.1.1.2 this.1.2 this.2⟩
     | DefinedFun g =>
       simp only [instB, tcGtOne, Bool.and_eq_true] at this
       replace this := this.1
@@ -206,29 +157,26 @@ theorem tabOk_of_inst {S : USig} (hS : SigsOk P S) {G U D : List TInst} (h : G.a
         obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := this
         refine ⟨nm, tparams, ids, pts, r, body, hl, h1, ⟨ebeqs_sound h2, ebeq_sound h3, h4, h5⟩, ?_⟩
         split at h6
-        · next U' hU => rw [← ebeq_sound h6]; exact tcE_mono hA _ _ _ hU
+        · next U' hU => rw [← ebeq_sound h6]; exact hU
         · cases h6
       · cases this
-  · exact (hD.1.ok q hq).up hA'
   · intro g hk nm tparams ids pts r body hl
     have := hg q hq
     simp only [instB, hk, hl, Bool.and_eq_true] at this
     obtain ⟨-, ⟨⟨h1, h4⟩, h2⟩, h3⟩ := this
     exact ⟨⟨Inox.Input.exprEq_eq h1, h4⟩, fun T hT x hx => List.contains_iff_mem.1 (List.all_eq_true.1 (List.all_eq_true.1 h2 T hT) x hx),
       fun x hx => List.contains_iff_mem.1 (List.all_eq_true.1 h3 x hx)⟩
-  · exact hD.1.fn q hq
   · intro f hk
     have := hg q hq
-    simp only [instB, hk] at this
-    cases this
-  · exact hD.1.it q hq
+    simp only [instB, hk, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at this
+    obtain ⟨⟨⟨⟨-, h1⟩, h2⟩, h3⟩, h⟩ := this
+    refine ⟨h1, h2, h3, fun f' us ps pts r body hl => ?_⟩
+    simp only [Inox.TypeCheck.lookupInterpC_eq, hl, Bool.and_eq_true] at h
+    exact ⟨Inox.Input.exprEq_eq h.1.1.2, h.1.2⟩
   · intro p s1 Γ1 hk
     have := hg q hq
     simp only [instB, hk, Bool.and_eq_true, Bool.not_eq_true'] at this
-    exact ⟨this.1.1.1.1.2, this.1.1.1.2, this.1.2, propTc_mono hA this.2⟩
-  · intro p s1 Γ1 hk
-    obtain ⟨h0, h1, h2, h3⟩ := hD.1.asm q hq p s1 Γ1 hk
-    exact ⟨h0, h1, h2, propTc_mono hA' h3⟩
+    exact ⟨this.1.1.1.1.2, this.1.1.1.2, this.1.2, this.2⟩
 
 /-! ## The instances of an assumption and of a body -/
 
@@ -242,56 +190,63 @@ def propOps : Nat → Expr → List Expr
     | .PropIf c a b => propOps n c ++ propOps n a ++ propOps n b
     | e => [e]
 
+/-- The body of the instance `q` in `P`, with its type parameters and its context. -/
+def instBody (P : Program) (q : TInst) : Option (List (Id × Ty) × List (Id × Ty) × Expr) :=
+  match q.1 with
+  | .DefinedFun g => match lookup_fun (progFuns P) g with
+    | .Ok (.FunDef _ tparams ids _ _ body) => some (tparams.zip q.2.1, ids.zip q.2.2.1, body)
+    | _ => none
+  | .UninterpretedFun f => match Inox.TypeCheck.lookupInterpC (pIs P) f (erase_all q.2.1) with
+    | .Ok (.Interpretation _ _ ps _ _ body) => some ([], ps.zip q.2.2.1, body)
+    | _ => none
+  | .Assumption .. => none
+
 /-- The instances of the assumptions that the bodies of the instances `G` come to, in which those of `GT` are known. -/
 def asmInsts (P : Program) (G GT : List TInst) : List TInst :=
-  G.flatMap fun q => match q.1 with
-    | .DefinedFun g => match lookup_fun (progFuns P) g with
-      | .Ok (.FunDef _ tparams ids _ _ body) =>
-        let σ := tparams.zip q.2.1
-        ((asmsIn P GT σ 1000 (ids.zip q.2.2.1) body).filter fun a => !eqVarsE (pCs P) (pSs P) a.1 a.2).map fun a =>
-          (.Assumption a.2 σ (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
-      | _ => []
-    | _ => []
+  (G.filterMap (instBody P)).flatMap fun (σ, Γ, body) =>
+    ((asmsIn (pCs P) (pSs P) GT σ 1000 Γ body).filter fun a => !eqVarsE (pCs P) (pSs P) a.1 a.2).map fun a =>
+      (.Assumption a.2 σ (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
 
 /-- `asmInsts`, `n` times: the assumptions that the earlier rounds find let the next ones read the types of more variables. -/
-def asmRounds (P : Program) (G U : List TInst) : Nat → List TInst
+def asmRounds (P : Program) (G : List TInst) : Nat → List TInst
   | 0 => []
-  | n + 1 => asmInsts P G (G ++ U ++ asmRounds P G U n)
+  | n + 1 => asmInsts P G (G ++ asmRounds P G n)
 
-/-- The instances of functions and assumptions, and those of uninterpreted functions, that the proposition `p` calls, directly or
-in the bodies of others. -/
-def asmTable (R : InputRead) (p : Expr) : List TInst × List TInst :=
-  let P := R.program
+/-- The instances `G` of functions, and those that their bodies and the interpretations of the uninterpreted functions `own` call,
+directly or in the bodies of others, where the interpretations call others up to the depth `n`. -/
+def unintRounds (R : InputRead) (own : List (Id × List Ty)) : Nat → List TInst → List TInst
+  | 0, G => G
+  | n + 1, G =>
+    let P := R.program
+    let inner := (G.filterMap (instBody P)).flatMap fun (σ, _, body) =>
+      let at_ := fun e : Expr => (unintCallsE e).map fun c => (c.1, c.2.map (esubst fun x => σ.lookup x))
+      at_ body ++ (asmsIn (pCs P) (pSs P) [] [] 1000 [] body).flatMap fun a => (propOps 1000 a.2).flatMap at_
+    let U := (own ++ inner).foldl (fun U c =>
+      if (G ++ U).any fun q => q.1 == .UninterpretedFun c.1 && Inox.Lowered.tysEqB q.2.1 c.2 then U
+      else U ++ (sigUnint R c.1 c.2).toList) []
+    if U.isEmpty then G
+    else
+      unintRounds R [] n (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) (G ++ U)
+        ((U.filterMap (instBody P)).flatMap fun (_, _, body) => tcCallsE R.ctors R.sorts [] body))
+
+/-- The instances of functions and assumptions that the proposition `p` calls, directly or in the bodies of others. -/
+def asmTable (R : InputRead) (p : Expr) : List TInst :=
   let es := propOps 1000 p
-  let G := tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (es.flatMap (tcCallsE R.ctors R.sorts []))
-  let own := es.flatMap unintCallsE
-  let U := (own ++ G.flatMap fun q => match q.1 with
-    | .DefinedFun g => match lookup_fun R.funs g with
-      | .Ok (.FunDef _ tparams _ _ _ body) =>
-        let at_ := fun e : Expr => (unintCallsE e).map fun c => (c.1, c.2.map (esubst fun x => (tparams.zip q.2.1).lookup x))
-        at_ body ++ (asmsIn P [] [] 1000 [] body).flatMap fun a => (propOps 1000 a.2).flatMap at_
-      | _ => []
-    | _ => []).filterMap fun c => sigUnint R c.1 c.2
-  (G ++ asmRounds P G U 4, U)
+  let G := unintRounds R (es.flatMap unintCallsE) (R.unintTys.length + 1)
+    (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (es.flatMap (tcCallsE R.ctors R.sorts [])))
+  G ++ asmRounds R.program G 4
 
-/-- Whether `p`, assumed in the context `Δ`, is about values that evaluation doesn't tell apart only if it type checks once, where
-`okU` holds of the instances of uninterpreted functions that it calls. -/
-def asmB (R : InputRead) (okU : List TInst → Bool) (Δ : List (Id × Ty)) (p : Expr) : Bool :=
+/-- Whether `p`, assumed in the context `Δ`, is about values that evaluation doesn't tell apart only if it type checks once. -/
+def asmB (R : InputRead) (Δ : List (Id × Ty)) (p : Expr) : Bool :=
   !eqVarsE R.ctors R.sorts Δ p ||
-    let (G, U) := asmTable R p
-    okU U && G.all (instB R.program (G ++ U)) && opT R.program (G ++ U) [] (fvCtx Δ p) p && onlyB (varTps Δ p) p &&
+    let G := asmTable R p
+    G.all (instB R.program G) && opT R.program G [] (fvCtx Δ p) p && onlyB (varTps Δ p) p &&
       mmE false p && (varTps Δ p).all (boundTps R.program).contains
 
-/-- The instances of the functions that `e` calls, and of what it assumes, with its type parameters for themselves. -/
-def bodyTable (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Nat → List TInst
-  | 0 => sigTable R e
-  | n + 1 => sigTable R e ++ (asmsIn R.program (bodyTable R Γ e n) [] 1000 Γ e).map fun a =>
-      (.Assumption a.2 [] (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
-
 /-- Whether the body `e` type checks with its type parameters for themselves, and so does what it assumes. -/
-def bodyB (R : InputRead) (okU : List TInst → Bool) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+def bodyB (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   let GT := bodyTable R Γ e 4
-  (tcE R.ctors R.sorts GT [] Γ e).isSome && asmsAll R.program GT [] (asmB R okU) 1000 Γ e
+  (tcE R.ctors R.sorts GT [] Γ e).isSome && asmsAll R.program GT [] (asmB R) 1000 Γ e
 
 /-- Whether `e` assumes nothing, and isn't too deep for the number. -/
 def noAsmIn : Nat → Expr → Bool
@@ -302,11 +257,25 @@ def noAsmIn : Nat → Expr → Bool
     | .Lambda _ b => noAsmIn n b
     | _ => true
 
-/-- **Whether the functions of the input, and what they assume, type check once with their type parameters.** -/
-def bodiesB (R : InputRead) (okU : List TInst → Bool) : Bool :=
-  R.funs.all fun | .FunDef _ _ ids pts _ body => noAsmIn 1000 body ||
-    (opsE (fnFits R.program) (fun f => R.unintTys.any (·.1 == f) && sigFits R.declSig f) (selFits R.program) body &&
-      bodyB R okU (ids.zip (erase_all pts)) body)
+/-- Whether the lambdas of `e` assume nothing, and isn't too deep for the number. -/
+def noLamAsm : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => (valKids e).all (noLamAsm n) && match e with
+    | .Let _ a c => noLamAsm n a && noLamAsm n c
+    | .Lambda _ b => noAsmIn n b
+    | _ => true
+
+/-- **Whether a body that assumes something, and what it assumes, type check once with its type parameters**. The uninterpreted
+functions that it calls are of `okF` where its lambdas assume something, or it is an `interp`retation, which is a lambda itself. -/
+def asmBodyB (R : InputRead) (okF : Id → Bool) (interp : Bool) (Γ : List (Id × Ty)) (body : Expr) : Bool :=
+  noAsmIn 1000 body || bodyB R Γ body &&
+    (!interp && noLamAsm 1000 body || opsE (fnFits R.program) (fun f => okF f && sigFits R.declSig f) (selFits R.program) body &&
+      (unintCallsE body).all fun c => okF c.1)
+
+/-- **`asmBodyB` of the functions of the input and of its interpretations.** -/
+def bodiesB (R : InputRead) (okF : Id → Bool) : Bool :=
+  (R.funs.all fun | .FunDef _ _ ids pts _ body => asmBodyB R okF false (ids.zip (erase_all pts)) body) &&
+    R.interps.all fun | .Interpretation _ _ qs pts _ body => asmBodyB R okF true (qs.zip (erase_all pts)) body
 
 theorem noAsmIn_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsmIn n e = false := by
   induction h with
@@ -326,36 +295,36 @@ theorem noAsmIn_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsmIn n e =
     | zero => rfl
     | succ n => simp [noAsmIn, ih]
 
-/-- `GTSig` depends on the functions of the program only. -/
-theorem GTSig.reP {P P' : Program} (hf : progFuns P = progFuns P') {S : USig} {GT : List TInst} (h : GTSig P S GT) : GTSig P' S GT := by
-  unfold GTSig at h ⊢; rwa [← hf]
+theorem noLamAsm_ok {p e : Expr} (h : LamAssumed p e) : ∀ {n : Nat}, noLamAsm n e = false := by
+  induction h with
+  | kid ha _ ih =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      simp only [noLamAsm, Bool.and_eq_false_iff]
+      exact .inl (List.all_eq_false.2 ⟨_, ha, by simp [ih]⟩)
+  | lam h =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n => simp [noLamAsm, noAsmIn_ok h]
+  | letA _ ih | letB _ ih =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n => simp [noLamAsm, ih]
 
-theorem bodyTable_sig {R : InputRead} {S : USig} {P : Program} (Γ : List (Id × Ty)) {e : Expr} (hT : GTSig P S (sigTable R e)) :
-    ∀ n, GTSig P S (bodyTable R Γ e n)
-  | 0 => hT
-  | n + 1 => fun q hq => by
-    rcases List.mem_append.1 hq with hq | hq
-    · exact hT q hq
-    · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hq
-      rfl
-
-/-- **What `bodyB` accepts type checks once, and so does what it assumes**, whatever the interpretations, where they cover the
-uninterpreted functions that the assumptions call. -/
-theorem bodyB_ok {R : InputRead} {okU : List TInst → Bool} {is : List Interpretation} {S : USig}
-    (hS : SigsOk { R with interps := is }.program S)
-    (hU : ∀ U, okU U = true → ∃ D, Covers { R with interps := is }.program U D) {Γ : List (Id × Ty)} {e : Expr}
-    (hT : GTSig { R with interps := is }.program S (sigTable R e)) (h : bodyB R okU Γ e = true) :
-    BodyOk { R with interps := is }.program S Γ e := by
+/-- **What `bodyB` accepts type checks once, and so does what it assumes.** -/
+theorem bodyB_ok {R : InputRead} {S : USig} {Γ : List (Id × Ty)} {e : Expr}
+    (hT : GTSig R.program S (sigTable R e)) (h : bodyB R Γ e = true) : BodyOk R.program S Γ e := by
   simp only [bodyB, Bool.and_eq_true] at h
   obtain ⟨T, hT'⟩ := Option.isSome_iff_exists.1 h.1
   refine ⟨_, T, bodyTable_sig Γ hT 4, hT', fun Δ p hp => ?_⟩
-  have := asmsAll_ok (P := R.program) (AsmOf.reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl hp) h.2
+  have := asmsAll_ok hp h.2
   simp only [asmB, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at this
-  refine this.imp id fun ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ => ?_
-  obtain ⟨D, hD⟩ := hU _ h1
-  exact ⟨_, tabOk_of_inst hS h2 hD, opT_mono (instAgree_app hD.2)
-    ((opT_reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl _ p (Nat.lt_succ_self _)).trans h3),
-    Inox.Input.exprEq_eq h4, h5, fun x hx => List.all_eq_true.1 h6 x hx⟩
+  exact this.imp id fun ⟨⟨⟨⟨h2, h3⟩, h4⟩, h5⟩, h6⟩ =>
+    ⟨_, tabOk_of_inst h2, h3, Inox.Input.exprEq_eq h4, h5, fun x hx => List.all_eq_true.1 h6 x hx⟩
 
 /-! ## The types of the uninterpreted functions -/
 
@@ -416,26 +385,35 @@ theorem sigTable_like {R : InputRead} {S : USig} {e : Expr} (h : ∀ c ∈ unint
       exact (h c hm hlen.1).2 _ hlen.2
     · cases hc
 
-/-- **The check of the functions of an input gives what is asked of its programs**, whatever the interpretations, where what they
-assume type checks too. -/
-theorem bodiesB_ok {R : InputRead} {okU : List TInst → Bool} (h : bodiesB R okU = true) {is : List Interpretation} {S : USig}
-    (hS : SigsOk { R with interps := is }.program S) (hR : ∀ f, R.unintTys.any (·.1 == f) = true → SigLike R S f)
-    (hU : ∀ U, okU U = true → ∃ D, Covers { R with interps := is }.program U D) (hc : closedTC R.program = true)
-    (hI : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ is → (∃ p, Assumed p body) →
-      opsE (fnFits R.program) (sigFits S) (selFits R.program) body = true ∧
-        BodyOk { R with interps := is }.program S (qs.zip (erase_all pts)) body) :
-    BodiesOk { R with interps := is }.program S where
-  sigs := hS
-  closed := hc
-  it := hI
-  fn f tparams ids pts r body hm ha := by
-    have := List.all_eq_true.1 h _ hm
-    obtain ⟨p, ha⟩ := ha
-    simp only [noAsmIn_ok ha, Bool.false_or, Bool.and_eq_true] at this
-    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1,
-      bodyB_ok hS hU ((sigTable_like fun c _ hc => hR _ hc).reP rfl) this.2⟩
+/-- **The check of the bodies of an input gives what is asked of its program.** -/
+theorem bodiesB_ok {R : InputRead} {okF : Id → Bool} (h : bodiesB R okF = true) {S0 S : USig}
+    (hS0 : SigsOk R.program S0) (hR0 : ∀ f, R.unintTys.any (·.1 == f) = true → SigLike R S0 f)
+    (hS : SigsOk R.program S) (hR : ∀ f, okF f = true → SigLike R S f) (hc : closedTC R.program = true) :
+    BodiesOk R.program S0 S := by
+  simp only [bodiesB, Bool.and_eq_true, List.all_eq_true] at h
+  have h0 : ∀ {b : Bool} {Γ : List (Id × Ty)} {body : Expr}, asmBodyB R okF b Γ body = true → (∃ p, Assumed p body) →
+      BodyOk R.program S0 Γ body := fun h ⟨p, ha⟩ => by
+    simp only [asmBodyB, noAsmIn_ok ha, Bool.false_or, Bool.and_eq_true] at h
+    exact bodyB_ok (sigTable_like fun c _ hc => hR0 _ hc) h.1
+  have h1 : ∀ {b : Bool} {Γ : List (Id × Ty)} {body : Expr}, asmBodyB R okF b Γ body = true → (∃ p, Assumed p body) →
+      (b = false → ∃ p, LamAssumed p body) →
+      opsE (fnFits R.program) (sigFits S) (selFits R.program) body = true ∧ BodyOk R.program S Γ body := fun {b _ body} h ⟨p, ha⟩ hl => by
+    have hl : ∀ n, (!b && noLamAsm n body) = false := fun n => by
+      cases b with
+      | true => rfl
+      | false => obtain ⟨p, hl⟩ := hl rfl; simp only [noLamAsm_ok hl, Bool.and_false]
+    simp only [asmBodyB, noAsmIn_ok ha, hl, Bool.false_or, Bool.and_eq_true] at h
+    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ h.2.1,
+      bodyB_ok (sigTable_like fun c hc _ => hR _ (List.all_eq_true.1 h.2.2 c hc)) h.1⟩
     rw [Bool.and_eq_true] at hf
     exact (hR f hf.1).1 hf.2
+  exact {
+    sigs0 := hS0
+    sigs := hS
+    closed := hc
+    it := fun _ _ _ _ _ _ hm ha => ⟨h0 (h.2 _ hm) ha, h1 (h.2 _ hm) ha (fun h => by cases h)⟩
+    fn := fun _ _ _ _ _ _ hm ha => h0 (h.1 _ hm) ha
+    fnLam := fun _ _ _ _ _ _ hm ⟨p, ha⟩ => h1 (h.1 _ hm) ⟨p, ha.assumed⟩ fun _ => ⟨p, ha⟩ }
 end
 
 end Inox.Joined

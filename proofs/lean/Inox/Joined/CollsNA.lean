@@ -16,7 +16,7 @@ asks that the closures it takes come to no assumption. `Ask.collsNA` asks what `
 and that closures have bodies without assumptions (`CloNA`). Evaluation in a program whose function
 bodies and interpretations come to no assumption makes only such closures (`evalAdmits_collsNA`),
 and values without closures are as `Ask.collsNA` asks where they are as `Ask.colls` asks
-(`tcva_mono_noClo`).
+(`collsNA_of_noClo`).
 -/
 
 namespace Inox.Joined
@@ -63,57 +63,6 @@ theorem cloNA_of_noClo {v : Value} (h : noCloV v = true) : CloNA v := by
   cases v <;> trivial
 
 section
-variable {A A' : Ask} {P : Program}
-
-mutual
-/-- `tcva_mono` for values without closures, where `A` gives `A'` at values without closures. -/
-theorem tcva_mono_noClo (hA : ∀ T v, A T v → noCloV v = true → A' T v) :
-    ∀ {T : Ty} {v : Value}, TCVA A P T v → noCloV v = true → TCVA A' P T v
-  | _, _, .base h, _ => .base h
-  | _, _, .tuple h, hn => .tuple (tcvla_mono_noClo hA h (by simpa [noCloV] using hn))
-  | _, _, .adt (hA := h1) hF h heq hta, hn =>
-    .adt (hA := ⟨hA _ _ h1.out hn⟩) hF (tcvla_mono_noClo hA h (by simpa [noCloV] using hn)) heq hta
-  | _, _, .prop .., hn => by simp [noCloV] at hn
-  | _, _, .set (hA := h1) h hok, hn =>
-    .set (hA := ⟨hA _ _ h1.out hn⟩) (tcvea_mono_noClo hA h (by simpa [noCloV] using hn)) hok
-  | _, _, .bag (hA := h1) h ht, hn =>
-    .bag (hA := ⟨hA _ _ h1.out hn⟩) (tcvba_mono_noClo hA h (by simpa [noCloV] using hn)) ht
-  | _, _, .map (hA := h1) h hd hok, hn => by
-    simp only [noCloV, Bool.and_eq_true] at hn
-    exact .map (hA := ⟨hA _ _ h1.out (by simp [noCloV, hn.1, hn.2])⟩) (tcvma_mono_noClo hA h hn.1)
-      (tcva_mono_noClo hA hd hn.2) hok
-  | _, _, .refine h, hn => .refine (tcva_mono_noClo hA h hn)
-  | _, _, .clo (hA := _) .., hn => by simp [noCloV] at hn
-theorem tcvla_mono_noClo (hA : ∀ T v, A T v → noCloV v = true → A' T v) :
-    ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → noCloVs xs = true → TCVLA A' P Ts xs
-  | _, _, .nil, _ => .nil
-  | _, _, .cons h t, hn => by
-    simp only [noCloVs, Bool.and_eq_true] at hn
-    exact .cons (tcva_mono_noClo hA h hn.1) (tcvla_mono_noClo hA t hn.2)
-theorem tcvea_mono_noClo (hA : ∀ T v, A T v → noCloV v = true → A' T v) :
-    ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → noCloVs xs = true → TCVEA A' P T xs
-  | _, _, .nil, _ => .nil
-  | _, _, .cons h t, hn => by
-    simp only [noCloVs, Bool.and_eq_true] at hn
-    exact .cons (tcva_mono_noClo hA h hn.1) (tcvea_mono_noClo hA t hn.2)
-theorem tcvba_mono_noClo (hA : ∀ T v, A T v → noCloV v = true → A' T v) :
-    ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs → noCloBs xs = true → TCVBA A' P T xs
-  | _, _, .nil, _ => .nil
-  | _, _, .cons h t, hn => by
-    simp only [noCloBs, Bool.and_eq_true] at hn
-    exact .cons (tcva_mono_noClo hA h hn.1) (tcvba_mono_noClo hA t hn.2)
-theorem tcvma_mono_noClo (hA : ∀ T v, A T v → noCloV v = true → A' T v) :
-    ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs → noCloMs xs = true → TCVMA A' P K V xs
-  | _, _, _, .nil, _ => .nil
-  | _, _, _, .cons h hv t, hn => by
-    simp only [noCloMs, Bool.and_eq_true] at hn
-    exact .cons (tcva_mono_noClo hA h hn.1.1) (tcva_mono_noClo hA hv hn.1.2)
-      (tcvma_mono_noClo hA t hn.2)
-end
-
-end
-
-section
 variable {O O' : Oracle} {P Pe : Program}
 
 /-- `Ask.collsNA` asks more than `Ask.colls`. -/
@@ -124,12 +73,6 @@ theorem Ask.colls_of_collsNA {T : Ty} {v : Value} (h : Ask.collsNA O P T v) : As
 theorem collsNA_of_noClo {T : Ty} {v : Value} (h : Ask.colls O P T v) (hn : noCloV v = true) :
     Ask.collsNA O P T v := by
   cases T <;> first | exact h | exact cloNA_of_noClo hn | exact fun _ _ => cloNA_of_noClo hn
-
-/-- Values that the semantics admits, without closures, are as `Ask.collsNA` asks. -/
-theorem tcva_collsNA_of_admitted {P' : Program} {T : Ty} {v : Value}
-    (hA : ∀ T v, Ask.admitted O P T v → Ask.colls O P' T v)
-    (h : TCV O P T v) (hn : noCloV v = true) : TCVA (Ask.collsNA O P') P T v :=
-  tcva_mono_noClo (fun _ _ ha hn => collsNA_of_noClo (hA _ _ ha) hn) h hn
 
 instance {s : Id} {tps : List Ty} {v : Value} : Asked (Ask.collsNA O P (.ADTType s tps) v) := ⟨trivial⟩
 

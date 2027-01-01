@@ -6,7 +6,7 @@ public import Inox.ErasedEval
 public import Inox.Joined.AsmsFixed
 public import Inox.Joined.NoAsm
 public import Inox.Joined.PureTys
-public import Inox.Joined.FcTy
+public import Inox.Joined.FcSorts
 public import Inox.Joined.KeyCheck
 public import Inox.Joined.LamTREval.Base
 import all Inox.Semantics
@@ -74,8 +74,8 @@ def silentName (S : Safe) (is : List Interpretation) (g : Id) : Bool :=
     is.all fun i => match i with | .Interpretation g' _ _ _ _ _ => g' != g || silentIt cs ss S i
 
 /-- `T` is a type that assumed propositions may quantify over: without type parameters nor refinements, and its values hold no
-functions. -/
-def quantTy (T : Ty) : Bool := fcTy ss (fcSorts cs ss) (fun _ => false) T
+functions. Its sorts are of `L`. -/
+def quantTy (L : List Id) (T : Ty) : Bool := fcTy ss L (fun _ => false) T
 end
 
 /-- A name that evaluation at the rank `k` may call: of functions that `silent` takes, or of a rank up to `k`. -/
@@ -102,9 +102,9 @@ def rankParts (quant arg : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) 
       lam := fun _ _ b => partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) [] b
       asm := fun _ p => operB quant (partsOk (noNested arg (rankParts quant arg silent r P k)) (fun _ _ => some .UnitType) []) p }
 
-/-- The expression is of the rank `k`. -/
-def rankedE (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (e : Expr) : Bool :=
-  partsOk (rankParts (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) silent r P k) (fun _ _ => some .UnitType) [] e
+/-- The expression is of the rank `k`, where what is assumed quantifies over types of the sorts `L`. -/
+def rankedE (L : List Id) (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (e : Expr) : Bool :=
+  partsOk (rankParts (quantTy (pSs P) L) (nameTy (pSs P)) silent r P k) (fun _ _ => some .UnitType) [] e
 
 section
 mutual
@@ -141,9 +141,10 @@ where evaluation comes to no assumption in the functions of `S`. The functions t
 and so are the silent ones, whose lambdas may be called anywhere. -/
 def rankedBy (S : Safe) (r sr : Id → Nat) (top : Nat) (P : Program) : Bool :=
   let silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P)
+  let L := safeSorts (progFuns P) (pCs P) (pSs P) S
   safeOk S P &&
-    (progFuns P).all (fun | .FunDef g _ _ _ _ b => silent g && rankedE silent r P top b || rankedE silent r P (r g) b) &&
-    (pIs P).all (fun | .Interpretation g _ _ _ _ b => silent g && rankedE silent r P top b || rankedE silent r P (r g) b) &&
+    (progFuns P).all (fun | .FunDef g _ _ _ _ b => silent g && rankedE L silent r P top b || rankedE L silent r P (r g) b) &&
+    (pIs P).all (fun | .Interpretation g _ _ _ _ b => silent g && rankedE L silent r P top b || rankedE L silent r P (r g) b) &&
     (pCs P).all (fieldsLow sr)
 
 /-- The ranks where those of the names that `ok` doesn't take are one higher, `n` times, and until all are taken. -/
@@ -158,12 +159,13 @@ def raiseRanks (names : List Id) (ok : (Id → Nat) → Id → Bool) : Nat → L
 each rank is up to that of another name and the depth of the lambdas and the assumptions of a body, which `depth` bounds. -/
 def ranksOf (S : Safe) (P : Program) (depth : Nat := 8) : List (Id × Nat) × List (Id × Nat) :=
   let silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P)
+  let L := safeSorts (progFuns P) (pCs P) (pSs P) S
   let names := ((progFuns P).map (fun | FunDef.FunDef g _ _ _ _ _ => g) ++
     (pIs P).map (fun | Interpretation.Interpretation g _ _ _ _ _ => g)).eraseDups.filter (!silent ·)
   let sorts := ((pSs P).map (fun | ADTSort.Sort s _ _ _ => s)).eraseDups
   (raiseRanks names (fun r g =>
-        (progFuns P).all (fun | .FunDef g' _ _ _ _ b => g' != g || rankedE silent r P (r g) b) &&
-        (pIs P).all (fun | .Interpretation g' _ _ _ _ b => g' != g || rankedE silent r P (r g) b))
+        (progFuns P).all (fun | .FunDef g' _ _ _ _ b => g' != g || rankedE L silent r P (r g) b) &&
+        (pIs P).all (fun | .Interpretation g' _ _ _ _ b => g' != g || rankedE L silent r P (r g) b))
       ((names.length + 1) * depth) (names.map (·, 0)),
     raiseRanks sorts (fun sr s =>
         (pCs P).all (fun | .Constructor c s' ps => s' != s || fieldsLow sr (.Constructor c s' ps)))
