@@ -52,8 +52,7 @@ theorem readsAs0 (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al 
       tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e ∧
       al.propE (back tl al (trM D S Γ e)) = false ∧ plainTop (trM D S Γ e) = true ∧
       noForallTop (back tl al (trM D S Γ e)) = true := by
-  have h' := readsAs hR ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
-    hp h
+  have h' := readsAs hR (ReadSubst.nil tl al S) hp h
   simp only [ReadsAs, substSmt_nil] at h'
   exact ⟨h'.1, h'.2.1, h'.2.2.1, h'.2.2.2.1, h'.2.2.2.2.2.2⟩
 
@@ -91,6 +90,24 @@ theorem read_propAssume {ps ps' : List Param} {q q' b : Expr}
   simp only [trM] at hq
   rw [hq]
   simp only [assumeOf, forallOf]
+
+/-- The reading of an assumption whose condition is the assumption of a quantifier around `true`,
+which reads as the assumption of the quantifier. -/
+theorem read_propAssumeT {ps ps' : List Param} {q q' b : Expr}
+    (hq : back tl al (trM D S Γ (.Forall ps q)) = .Forall ps' q') :
+    back tl al (trM D S Γ (.PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b)) =
+      .PropAssume (.Forall ps' q') (back tl al (trM D S Γ b)) := by
+  have hc := read_propAssume (tl := tl) (al := al) (D := D) (S := S) (Γ := Γ)
+    (b := .BooleanLiteral true) hq
+  simp only [back] at hc ⊢
+  have h1 : ∀ es, backG tl al al.calls (trM D S Γ (.PropAssume (.Forall ps q) (.BooleanLiteral true)))
+      ≠ .And es := fun es e => by rw [hc] at e; cases e
+  have h2 : ∀ es, backG tl al al.calls (trM D S Γ (.PropAssume (.Forall ps q) (.BooleanLiteral true)))
+      ≠ .PropAnd es := fun es e => by rw [hc] at e; cases e
+  have := backG_mark_of (tl := tl) (al := al) al.calls h1 h2 (a := trM D S Γ b)
+  simp only [trM] at this hc ⊢
+  rw [this, hc]
+  simp only [assumeOf, forallOf, backG]
 
 theorem read_ite {c a b : Expr} (hc : plainTop (trM D S Γ c) = true)
     (pc : al.propE (back tl al (trM D S Γ c)) = false)
@@ -285,6 +302,9 @@ inductive QPrintable (tl : List native_String) (al : BackHints) (D : List Data) 
   | forall {ps : List Param} {q b : Expr} : PrintableQ tl al D S Γ ps q →
       formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
       QPrintable tl al D S Γ (.PropAssume (.Forall ps q) b)
+  | forallT {ps : List Param} {q b : Expr} : PrintableQ tl al D S Γ ps q →
+      formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
+      QPrintable tl al D S Γ (.PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b)
   | ite {c a b : Expr} : Printable tl al D S Γ [] c → infer D S Γ c = some .bool →
       QPrintable tl al D S Γ a → QPrintable tl al D S Γ b → QPrintable tl al D S Γ (.IfExpr c a b)
   | and {es : List Expr} : (∀ e ∈ es, QPrintable tl al D S Γ e) → QPrintable tl al D S Γ (.And es)
@@ -371,6 +391,16 @@ theorem qReads (hR : ReadsBack tl al D S Γ) {e : Expr} (h : QPrintable tl al D 
       · simp [infer] at hp'
       · obtain ⟨p', hp'', h'⟩ := cb p hp hp'
         exact ⟨p', Or.inr hp'', h'⟩
+  | @forallT ps q b hq hf _ ih =>
+    obtain ⟨ps', q', hread, -, hf', -⟩ := forallReads hR hq hf
+    obtain ⟨ib, tb, pb, -, -⟩ := ih
+    rw [read_propAssumeT hread]
+    refine ⟨?_, by simp only [tr, tb], by simp only [BackHints.propE, pb], rfl,
+      condsReads_nil (by simp [condsE])⟩
+    unfold inferQ
+    split
+    · rfl
+    · simp only [hf', ↓reduceIte, ib]
   | @ite c a b hp hi _ _ iha ihb =>
     have rc := readsAs0 hR hp hi
     obtain ⟨ia, ta, pa, -, -⟩ := iha

@@ -246,12 +246,12 @@ namespace Inox.Joined
 
 open Inox.Semantics Logos Inox.Input
 
-theorem erase_params_all : ∀ {ps : List Param} {Ts : List Ty},
+theorem erase_all_paramTys : ∀ {ps : List Param} {Ts : List Ty},
     List.Forall₂ (fun p T => match p with | .Param _ a => erase a = erase T) ps Ts →
       erase_params ps = erase_all Ts
   | [], [], _ => rfl
   | .Param _ _ :: _, _ :: _, .cons h hs => by
-    simp only [erase_params, erase_all] at h ⊢; rw [h, erase_params_all hs]
+    simp only [erase_params, erase_all] at h ⊢; rw [h, erase_all_paramTys hs]
 
 theorem piParamTy_eq {a b : Ty} (h : piParamTy a = some b) : b = a := by
   unfold piParamTy at h
@@ -330,7 +330,7 @@ theorem readPiSort_erase {c : Ctx} {outs : List Id} {s : Sexp} {T T0 : Ty}
     rw [← he]
     congr 1
     simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hn
-    refine erase_params_all (mapM_rel (fun x x' y y' hxx hy hy' => ?_) (zipIdx_forall₂ _ 0 hn) hparams hTps)
+    refine erase_all_paramTys (mapM_rel (fun x x' y y' hxx hy hy' => ?_) (zipIdx_forall₂ _ 0 hn) hparams hTps)
     obtain ⟨p, i⟩ := x
     obtain ⟨hpp, hnm⟩ := hxx
     simp only at hpp hnm

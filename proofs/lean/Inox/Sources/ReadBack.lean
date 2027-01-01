@@ -404,10 +404,30 @@ theorem isReal_unsign (k : K) : k.unsign.ty.isReal = k.ty.isReal := by
 
 /-! ## The terms that Inox prints -/
 
+/-- The expression `e` is an assumption under `let`s (`letsAssumption` of `Inox/Terms.lean`). -/
+def letsAssumptionE : Expr → Bool
+  | .Let _ _ b => letsAssumptionE b
+  | .Assume _ _ | .PropAssume _ _ => true
+  | _ => false
+
+/-- Inox keeps the `let` of `x` around the body `b` (`markAssumes` of `Inox/Terms.lean`): a `let`
+that a source expression introduces for an assumption. -/
+def keepLet (x : Id) (b : Expr) : Bool := x.startsWith "src.let" && letsAssumptionE b
+
+/-- The value `t` of the variable `s` of a kept `let`, marked with its name (`markVar`). -/
+def markV (s : native_String) (t : SmtTerm) : SmtTerm :=
+  .ite (.xor (.eq (.String s) (.String s)) (.Boolean true)) t t
+
+/-- The body `t` of a kept `let` of the variable `s` of the sort `T`, marked with it (`markBody`). -/
+def markB (s : native_String) (T : SmtType) (t : SmtTerm) : SmtTerm :=
+  .ite (.xor (.eq (.UConst s T) (.UConst s T)) (.Boolean true)) t t
+
 mutual
 /-- The term that Inox prints of the expression `e`: its translation (`tr`), with each of its
 assumptions marked as `markAssumes` of `Inox/Terms.lean` marks it, as `(ite (xor c false) b b)` of
-the term `c` of its condition and `b` of its body. -/
+the term `c` of its condition and `b` of its body, and each `let` that Inox keeps (`keepLet`) with
+its value and its body marked (`markV`, `markB`), as Logos has it once it substitutes the value for
+the variable. -/
 def trM (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Variable x =>
     match Γ.lookup x with
@@ -501,7 +521,11 @@ def trM (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Assume p b | .PropAssume p b =>
     .ite (.xor (trM D S Γ p) (.Boolean false)) (trM D S Γ b) (trM D S Γ b)
   | .Let x v b =>
-    substSmt [(nm x, trT D (tyE D S Γ v), trM D S Γ v)] (trM D S ((x, tyE D S Γ v) :: Γ) b)
+    if keepLet x b then
+      substSmt [(nm x, trT D (tyE D S Γ v), markV (nm x) (trM D S Γ v))]
+        (markB (nm x) (trT D (tyE D S Γ v)) (trM D S ((x, tyE D S Γ v) :: Γ) b))
+    else
+      substSmt [(nm x, trT D (tyE D S Γ v), trM D S Γ v)] (trM D S ((x, tyE D S Γ v) :: Γ) b)
   | .ADT c _ args =>
     match findCtor D c with
     | some (d, i, _) => spine (.DtCons (nm d.name) d.decl i) (trsM D S Γ args)
@@ -584,8 +608,9 @@ theorem substConst_free {ks : List (native_String × SmtType)} {s : native_Strin
     exact absurd hm.1 (h k hk)
   · rfl
 
-theorem substSmt_nil (t : SmtTerm) : substSmt (boundSubst []) t = t := by
-  fun_induction substSmt (boundSubst []) t <;> simp_all [substConst, boundSubst]
+theorem substSmt_nil (t : SmtTerm) : substSmt [] t = t := by
+  fun_induction substSmt [] t <;> simp_all [substConst]
+
 
 theorem substSmt_spine_map (σ : List (native_String × SmtType × SmtTerm)) (h : SmtTerm) :
     ∀ ts : List SmtTerm, substSmt σ (spine h ts) = spine (substSmt σ h) (ts.map (substSmt σ))
@@ -605,11 +630,76 @@ theorem substSmt_orT (σ : List (native_String × SmtType × SmtTerm)) :
   | [] => rfl
   | t :: ts => by simp only [orT, substSmt, List.map_cons, substSmt_orT σ ts]
 
+/-- The terms whose readings `backG` doesn't read as their own constructors: the marks of
+assumptions and of `let`s, and the existential quantifiers. -/
+def plainTop : SmtTerm → Bool
+  | .xor _ _ | .exists _ _ _ => false
+  | _ => true
+
+/-- A numeral, or the opposite of one. -/
+def isNumT : SmtTerm → Bool
+  | .Numeral _ | .uneg (.Numeral _) => true
+  | _ => false
+
 /-- The bound variables `ks` are named after no function of `S`, nor after a function value that
 the hints name. -/
 structure BoundOk (al : BackHints) (S : List Sig) (ks : List (native_String × SmtType)) : Prop where
   notFun : ∀ k ∈ ks, ∀ s ∈ S, k.1 ≠ nm s.name
   notHinted : ∀ k ∈ ks, al.vars.lookup (idOf k.1) = none
+
+/-- The term that `σ` substitutes for a constant is the constant itself, or the term of a binding
+of its name and sort. -/
+theorem substConst_cases (σ : List (native_String × SmtType × SmtTerm)) (s : native_String)
+    (T : SmtType) : substConst σ s T = .UConst s T ∨
+      ∃ p ∈ σ, p.1 = s ∧ p.2.1 = T ∧ substConst σ s T = p.2.2 := by
+  unfold substConst
+  split
+  · rename_i e he
+    have hm := List.find?_some he
+    simp only [Bool.and_eq_true, beq_iff_eq] at hm
+    exact .inr ⟨e, List.mem_of_find?_eq_some he, hm.1, hm.2, rfl⟩
+  · exact .inl rfl
+
+theorem substConst_notin {σ : List (native_String × SmtType × SmtTerm)} {s : native_String}
+    {T : SmtType} (h : ∀ p ∈ σ, p.1 ≠ s) : substConst σ s T = .UConst s T := by
+  rcases substConst_cases σ s T with he | ⟨p, hp, h1, -, -⟩
+  · exact he
+  · exact absurd h1 (h p hp)
+
+/-- The substitution `σ` of the printed terms, of the bound variables of quantifiers and of the
+variables of the kept `let`s by their marked values: its terms read back as the variables that they
+stand for, as their own constructors, are no numerals and are of the sorts of the constants that
+they replace, whose names are those of no function of `S`. -/
+structure ReadSubst (tl : List native_String) (al : BackHints) (S : List Sig)
+    (σ : List (native_String × SmtType × SmtTerm)) : Prop where
+  reads : ∀ p ∈ σ, backG tl al al.calls p.2.2 = .Variable (idOf p.1) ∧ plainTop p.2.2 = true ∧
+    isNumT p.2.2 = false ∧ __smtx_typeof p.2.2 = __smtx_typeof (.UConst p.1 p.2.1)
+  notFun : ∀ p ∈ σ, ∀ s ∈ S, p.1 ≠ nm s.name
+
+theorem ReadSubst.nil (tl : List native_String) (al : BackHints) (S : List Sig) :
+    ReadSubst tl al S [] :=
+  ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
+
+theorem BoundOk.readSubst {tl : List native_String} {al : BackHints} {S : List Sig}
+    {ks : List (native_String × SmtType)} (h : BoundOk al S ks) : ReadSubst tl al S (boundSubst ks) where
+  reads p hp := by
+    obtain ⟨k, -, rfl⟩ := List.mem_map.mp hp
+    exact ⟨by simp only [backG], rfl, rfl, by simp only [__smtx_typeof]⟩
+  notFun p hp := by
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hp
+    exact h.notFun k hk
+
+/-- Substituting in a term with one constant substituted is substituting for both at once. -/
+theorem substSmt_substConst1 (σ : List (native_String × SmtType × SmtTerm)) (s : native_String)
+    (T : SmtType) (M : SmtTerm) (s' : native_String) (T' : SmtType) :
+    substSmt σ (substConst [(s, T, M)] s' T') = substConst ((s, T, substSmt σ M) :: σ) s' T' := by
+  simp only [substConst, List.find?]
+  cases hb : (s == s' && T == T') <;> simp only [hb, substSmt, substConst]
+
+theorem substSmt_cons (σ : List (native_String × SmtType × SmtTerm)) (s : native_String)
+    (T : SmtType) (M : SmtTerm) (t : SmtTerm) :
+    substSmt σ (substSmt [(s, T, M)] t) = substSmt ((s, T, substSmt σ M) :: σ) t := by
+  fun_induction substSmt [(s, T, M)] t <;> simp_all [substSmt, substSmt_substConst1]
 
 /-! ## Reading back applications -/
 
@@ -767,19 +857,23 @@ structure ReadsBack (tl : List native_String) (al : BackHints) (D : List Data) (
 /-- The type that the reader gives the set `FiniteSet es A`, of no or one element, that Inox prints
 as the term of `tr`: that of the sort of the set, or of the function value of its element. -/
 def setTyOf (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) (es : List Expr) (A : Ty) : Ty :=
+    (Γ : List (Id × Ty)) (σ : List (native_String × SmtType × SmtTerm)) (es : List Expr) (A : Ty) : Ty :=
   match es with
-  | [a] => (al.fnOf (substSmt (boundSubst bk) (trM D S Γ a))).getD
-    (tyOf tl (__smtx_typeof (substSmt (boundSubst bk) (trM D S Γ a))))
+  | [a] => (al.fnOf (substSmt σ (trM D S Γ a))).getD
+    (tyOf tl (__smtx_typeof (substSmt σ (trM D S Γ a))))
   | _ => tyOf tl (trT D A)
 
-/-- What the node `e` of a printed expression must be: no `let`, which the lowering inlines, no
-direct call of a dispatcher, no constructor, test or field of a datatype of tuples, which Inox
+/-- What the node `e` of a printed expression must be: no `let` but those that Inox keeps
+(`keepLet`), of a value of an unsigned type and of a variable that is not read as a call nor named
+by the hints, no direct call of a dispatcher, no constructor, test or field of a datatype of tuples, which Inox
 prints as tuples, and a set of no or one element of a type that reads back as that
 type up to signedness (`setTyOf`). -/
 def printableNode (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) : Expr → Bool
-  | .Let _ _ _ | .PropAssume _ _ => false
+    (Γ : List (Id × Ty)) (σ : List (native_String × SmtType × SmtTerm)) : Expr → Bool
+  | .Let x v b => keepLet x b && native_string_valid (nm x) && tyUnsigned (tyE D S Γ v) &&
+    !al.calls.contains (nm x) &&
+    (al.vars.lookup x).isNone
+  | .PropAssume _ _ => false
   | .FunctionInvocation f _ _ => !al.apps.contains f
   | .ADT c _ _ | .IsConstructor _ c => match findCtor D c with
     | some (d, _, _) => !d.tuple
@@ -788,8 +882,8 @@ def printableNode (tl : List native_String) (al : BackHints) (D : List Data) (S 
     | some (d, _, _, _) => !d.tuple
     | none => true
   | .FiniteSet es A =>
-    decide (kind D (setTyOf tl al D S Γ bk es A) = (kind D A).map K.unsign) &&
-      (!es.isEmpty || decide (trT D (setTyOf tl al D S Γ bk es A) = trT D A))
+    decide (kind D (setTyOf tl al D S Γ σ es A) = (kind D A).map K.unsign) &&
+      (!es.isEmpty || decide (trT D (setTyOf tl al D S Γ σ es A) = trT D A))
   | _ => true
 
 /-- The expressions of the fragment that `e` is made of and that the term that Inox prints of it
@@ -799,7 +893,7 @@ def readSubs : Expr → List Expr
   | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .ADT _ _ es | .FiniteSet es _ => es
   | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .StringLength a | .IntToBV _ _ a
-  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ | .PropAssume _ a => [a]
+  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ | .PropAssume _ a | .Let _ a _ => [a]
   | .Assume a b | .Implies a b | .Equals a b | .Plus a b | .Minus a b | .Times a b | .Division a b
   | .Remainder a b | .Modulo a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
   | .BVAShiftRight a b | .BVLShiftRight a b | .StringConcat a b | .LessThan a b
@@ -810,24 +904,32 @@ def readSubs : Expr → List Expr
   | .Application f args => f :: args
   | _ => []
 
+/-- The bodies of the kept `let`s, with the variables and the substitution that they are under:
+the variable of the `let`, and its marked value (`markV`). -/
+def bodySubs (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (σ : List (native_String × SmtType × SmtTerm)) :
+    Expr → List (List (Id × Ty) × List (native_String × SmtType × SmtTerm) × Expr)
+  | .Let x v b => [((x, tyE D S Γ v) :: Γ,
+      (nm x, trT D (tyE D S Γ v), substSmt σ (markV (nm x) (trM D S Γ v))) :: σ, b)]
+  | _ => []
+
 /-- The expression `e` is one that Inox prints (`printableNode`, at each expression that it is
-made of). -/
-inductive Printable (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) : Expr → Prop where
-  | mk {e : Expr} : printableNode tl al D S Γ bk e = true →
-      (∀ e' ∈ readSubs e, Printable tl al D S Γ bk e') → Printable tl al D S Γ bk e
+made of, the bodies of `let`s under their variables). -/
+inductive Printable (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) :
+    List (Id × Ty) → List (native_String × SmtType × SmtTerm) → Expr → Prop where
+  | mk {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)} {e : Expr} :
+      printableNode tl al D S Γ σ e = true →
+      (∀ e' ∈ readSubs e, Printable tl al D S Γ σ e') →
+      (∀ p ∈ bodySubs D S Γ σ e, Printable tl al D S p.1 p.2.1 p.2.2) → Printable tl al D S Γ σ e
 
-theorem Printable.node {tl al D S Γ bk} {e : Expr} (h : Printable tl al D S Γ bk e) :
-    printableNode tl al D S Γ bk e = true := by cases h; assumption
+theorem Printable.node {tl al D S Γ σ} {e : Expr} (h : Printable tl al D S Γ σ e) :
+    printableNode tl al D S Γ σ e = true := by cases h; assumption
 
-theorem Printable.sub {tl al D S Γ bk} {e : Expr} (h : Printable tl al D S Γ bk e) :
-    ∀ e' ∈ readSubs e, Printable tl al D S Γ bk e' := by cases h; assumption
+theorem Printable.sub {tl al D S Γ σ} {e : Expr} (h : Printable tl al D S Γ σ e) :
+    ∀ e' ∈ readSubs e, Printable tl al D S Γ σ e' := by cases h; assumption
 
-/-- The terms whose readings `backG` doesn't read as their own constructors: the marks of
-assumptions and of `let`s, and the existential quantifiers. -/
-def plainTop : SmtTerm → Bool
-  | .xor _ _ | .exists _ _ _ => false
-  | _ => true
+theorem Printable.body {tl al D S Γ σ} {e : Expr} (h : Printable tl al D S Γ σ e) :
+    ∀ p ∈ bodySubs D S Γ σ e, Printable tl al D S p.1 p.2.1 p.2.2 := by cases h; assumption
 
 /-- The expression `e` says that no quantifier holds (`forallOf`), nor is it a conjunction of which
 a conjunct does. -/
@@ -843,22 +945,17 @@ theorem forallOf_of_noForallTop {q : Expr} (h : noForallTop q = true) : forallOf
     | none => rfl
     | some _ => simp [isForall, hq] at h
 
-/-- A numeral, or the opposite of one. -/
-def isNumT : SmtTerm → Bool
-  | .Numeral _ | .uneg (.Numeral _) => true
-  | _ => false
-
 /-- The expression `e'` read back from the translation of `e`, of the kind `k`, is of the
 fragment, of the kind `k` with its signedness forgotten, and translates as `e` does; it is no
 proposition, and the translation of `e` is read as its own constructor and, where it is a real,
 is no numeral. -/
 def ReadsAs (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (bk : List (native_String × SmtType)) (e e' : Expr)
+    (σ : List (native_String × SmtType × SmtTerm)) (e e' : Expr)
     (k : K) : Prop :=
   infer D S Γ e' = some k.unsign ∧ tr D S Γ e' = tr D S Γ e ∧ al.propE e' = false ∧
-    plainTop (substSmt (boundSubst bk) (trM D S Γ e)) = true ∧
-    (k = .real → isNumT (substSmt (boundSubst bk) (trM D S Γ e)) = false) ∧
-    __smtx_typeof (substSmt (boundSubst bk) (trM D S Γ e)) = __smtx_typeof (tr D S Γ e) ∧
+    plainTop (substSmt σ (trM D S Γ e)) = true ∧
+    (k = .real → isNumT (substSmt σ (trM D S Γ e)) = false) ∧
+    __smtx_typeof (substSmt σ (trM D S Γ e)) = __smtx_typeof (tr D S Γ e) ∧
     noForallTop e' = true
 
 /-! ## The round trip, case by case -/
@@ -866,13 +963,68 @@ def ReadsAs (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty
 section Cases
 
 variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
-  {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)}
+  {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
+
+theorem lookup_append_of_none {x : Id} :
+    ∀ {qs : List (Id × Ty)}, (∀ p ∈ qs, p.1 ≠ x) → (qs ++ Γ).lookup x = Γ.lookup x
+  | [], _ => rfl
+  | p :: qs, h => by
+    have hp : (x == p.1) = false := by
+      simpa [beq_iff_eq] using fun e => h p (List.mem_cons_self ..) e.symm
+    simp only [List.cons_append, List.lookup, hp]
+    exact lookup_append_of_none fun q hq => h q (List.mem_cons_of_mem _ hq)
+
+theorem lookup_append_cases {x : Id} {T : Ty} :
+    ∀ {qs : List (Id × Ty)}, (qs ++ Γ).lookup x = some T → (x, T) ∈ qs ∨ Γ.lookup x = some T
+  | [], h => Or.inr h
+  | p :: qs, h => by
+    simp only [List.cons_append, List.lookup] at h
+    split at h
+    · rename_i hx
+      simp only [Option.some.injEq] at h
+      simp only [beq_iff_eq] at hx
+      subst hx h
+      exact Or.inl (List.mem_cons_self ..)
+    · rcases lookup_append_cases h with h' | h'
+      · exact Or.inl (List.mem_cons_of_mem _ h')
+      · exact Or.inr h'
+
+/-- The hints read the bound variables `qs` of unsigned types as variables too. -/
+theorem ReadsBack.bind (hR : ReadsBack tl al D S Γ) {qs : List (Id × Ty)}
+    (hu : ∀ p ∈ qs, tyUnsigned p.2 = true) (hc : ∀ p ∈ qs, al.calls.contains (nm p.1) = false)
+    (hv : ∀ p ∈ qs, al.vars.lookup p.1 = none) : ReadsBack tl al D S (qs ++ Γ) where
+  sig := hR.sig
+  fo := hR.fo
+  varsUnsigned x T h := by
+    rcases lookup_append_cases h with h' | h'
+    · exact hu _ h'
+    · exact hR.varsUnsigned x T h'
+  sigsUnsigned := hR.sigsUnsigned
+  ctorsUnsigned := hR.ctorsUnsigned
+  selsUnsigned := hR.selsUnsigned
+  varNotCall x T h := by
+    rcases lookup_append_cases h with h' | h'
+    · exact hc _ h'
+    · exact hR.varNotCall x T h'
+  calls := hR.calls
+  apps := hR.apps
+  props := hR.props
+  vars x T h := by
+    have hn : ∀ p ∈ qs, p.1 ≠ x := fun p hp e => by
+      have h' := hv p hp
+      rw [e, h] at h'
+      cases h'
+    rw [lookup_append_of_none hn]
+    exact hR.vars x T h
+  tuples := hR.tuples
+  ctors := hR.ctors
+  sels := hR.sels
 
 /-- `ReadsAs` of the expressions below the size `n`. -/
 def RBBelow (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) (n : Nat) : Prop :=
-  ∀ e, sizeOf e < n → Printable tl al D S Γ bk e → ∀ k, infer D S Γ e = some k →
-    ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k
+    (Γ : List (Id × Ty)) (σ : List (native_String × SmtType × SmtTerm)) (n : Nat) : Prop :=
+  ∀ e, sizeOf e < n → Printable tl al D S Γ σ e → ∀ k, infer D S Γ e = some k →
+    ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) k
 
 /-- What the types of an expression of the fragment choose of its translation. -/
 theorem facts (hR : ReadsBack tl al D S Γ) {e : Expr} {k : K} (h : infer D S Γ e = some k) :
@@ -889,9 +1041,9 @@ theorem factsU (hR : ReadsBack tl al D S Γ) {e : Expr} {k : K} (h : infer D S �
   exact ⟨h1.trans (isBv_unsign k), h2.trans (isSigned_unsign k), h3.trans (width_unsign k),
     h4.trans (isReal_unsign k), h5⟩
 
-theorem rb_variable (hR : ReadsBack tl al D S Γ) {x : Id} {k : K}
+theorem rb_variable (hR : ReadsBack tl al D S Γ) (hσ : ReadSubst tl al S σ) {x : Id} {k : K}
     (h : infer D S Γ (.Variable x) = some k) :
-    ReadsAs al D S Γ bk (.Variable x) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Variable x)))) k := by
+    ReadsAs al D S Γ σ (.Variable x) (back tl al (substSmt σ (trM D S Γ (.Variable x)))) k := by
   simp only [infer] at h
   cases hx : Γ.lookup x with
   | none => simp [hx] at h
@@ -901,19 +1053,23 @@ theorem rb_variable (hR : ReadsBack tl al D S Γ) {x : Id} {k : K}
     have hc := hR.varNotCall x T hx
     unfold ReadsAs
     simp only [back, trM, tr, hx, substSmt]
-    rcases substConst_bound bk (nm x) (trT D T) with he | he <;> rw [he] <;>
-      simp only [backG, hc, Bool.false_eq_true, ↓reduceIte, idOf_nm] <;>
+    rcases substConst_cases σ (nm x) (trT D T) with he | ⟨p, hp, h1, h2, he⟩ <;> rw [he]
+    · simp only [backG, hc, Bool.false_eq_true, ↓reduceIte, idOf_nm]
       exact ⟨by simp only [infer, hx, Option.bind_some, h, hu], by simp only [tr, hx],
-        by simp [BackHints.propE], rfl, fun _ => rfl, by simp only [__smtx_typeof], rfl⟩
+        by simp [BackHints.propE], rfl, fun _ => rfl, trivial, rfl⟩
+    · obtain ⟨hb, hpl, hn, hty⟩ := hσ.reads p hp
+      rw [hb, h1, idOf_nm]
+      exact ⟨by simp only [infer, hx, Option.bind_some, h, hu], by simp only [tr, hx],
+        by simp [BackHints.propE], hpl, fun _ => hn, by rw [hty, h1, h2], rfl⟩
 
 theorem rb_integerLiteral {i : Int} {k : K} (h : infer D S Γ (.IntegerLiteral i) = some k) :
-    ReadsAs al D S Γ bk (.IntegerLiteral i) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.IntegerLiteral i)))) k := by
+    ReadsAs al D S Γ σ (.IntegerLiteral i) (back tl al (substSmt σ (trM D S Γ (.IntegerLiteral i)))) k := by
   simp only [infer, Option.some.injEq] at h; subst h
   simp only [back, tr, trM, substSmt, backG]
   exact ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), rfl, rfl⟩
 
 theorem rb_booleanLiteral {b : Bool} {k : K} (h : infer D S Γ (.BooleanLiteral b) = some k) :
-    ReadsAs al D S Γ bk (.BooleanLiteral b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BooleanLiteral b)))) k := by
+    ReadsAs al D S Γ σ (.BooleanLiteral b) (back tl al (substSmt σ (trM D S Γ (.BooleanLiteral b)))) k := by
   simp only [infer, Option.some.injEq] at h; subst h
   simp only [back, tr, trM, substSmt, backG]
   exact ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), rfl, rfl⟩
@@ -927,9 +1083,9 @@ theorem backG_ite_plain (gl : List native_String) {c a b : SmtTerm} (hc : plainT
   all_goals first | rfl | (intros; subst_vars; simp_all [plainTop, isNumT])
 
 theorem rb_ifExpr (_hR : ReadsBack tl al D S Γ) {c a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.IfExpr c a b)))
-    (hp : Printable tl al D S Γ bk (.IfExpr c a b)) (h : infer D S Γ (.IfExpr c a b) = some k) :
-    ReadsAs al D S Γ bk (.IfExpr c a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.IfExpr c a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.IfExpr c a b)))
+    (hp : Printable tl al D S Γ σ (.IfExpr c a b)) (h : infer D S Γ (.IfExpr c a b) = some k) :
+    ReadsAs al D S Γ σ (.IfExpr c a b) (back tl al (substSmt σ (trM D S Γ (.IfExpr c a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ka kb hc ha hb
@@ -976,7 +1132,7 @@ theorem typeof_orT_congr : ∀ {ts ts' : List SmtTerm}, ts.map __smtx_typeof = t
 
 /-- The Booleans `es` read back as Booleans of the same translations. -/
 theorem rb_bools (al : BackHints) {es : List Expr} {f : Expr → Expr}
-    (h : ∀ e ∈ es, ReadsAs al D S Γ bk e (f e) .bool) :
+    (h : ∀ e ∈ es, ReadsAs al D S Γ σ e (f e) .bool) :
     inferAll D S Γ (es.map f) = true ∧ trs D S Γ (es.map f) = trs D S Γ es ∧
       (es.map f).any al.propE = false := by
   refine ⟨(inferAll_iff _).mpr fun e he => ?_, ?_, ?_⟩
@@ -988,35 +1144,35 @@ theorem rb_bools (al : BackHints) {es : List Expr} {f : Expr → Expr}
     exact fun e he => (h e he).2.2.1
 
 theorem rb_and (_hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.And es)))
-    (hp : Printable tl al D S Γ bk (.And es)) (h : infer D S Γ (.And es) = some k) :
-    ReadsAs al D S Γ bk (.And es) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.And es)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.And es)))
+    (hp : Printable tl al D S Γ σ (.And es)) (h : infer D S Γ (.And es) = some k) :
+    ReadsAs al D S Γ σ (.And es) (back tl al (substSmt σ (trM D S Γ (.And es)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hall
     simp only [Option.some.injEq] at h; subst h
-    have hrb : ∀ e ∈ es, ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) .bool := fun e he =>
+    have hrb : ∀ e ∈ es, ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) .bool := fun e he =>
       ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
         (hp.sub e (by simpa [readSubs] using he)) _ ((inferAll_iff es).mp hall e he)
     obtain ⟨hi, ht, hq⟩ := rb_bools al hrb
     cases es with
     | nil => exact ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), rfl, rfl⟩
     | cons e es =>
-      have hty : ((trsM D S Γ (e :: es)).map (substSmt (boundSubst bk))).map __smtx_typeof =
+      have hty : ((trsM D S Γ (e :: es)).map (substSmt σ)).map __smtx_typeof =
           (trs D S Γ (e :: es)).map __smtx_typeof := by
         rw [trsM_eq, trs_eq, List.map_map, List.map_map, List.map_map]
         exact List.map_congr_left fun x hx => (hrb x hx).2.2.2.2.2.1
-      have hnf : ∀ x ∈ e :: es, isForall (back tl al (substSmt (boundSubst bk) (trM D S Γ x))) = false :=
+      have hnf : ∀ x ∈ e :: es, isForall (back tl al (substSmt σ (trM D S Γ x))) = false :=
         fun x hx => by
           have := forallOf_of_noForallTop (hrb x hx).2.2.2.2.2.2
           simp [isForall, this]
-      have hback : back tl al (substSmt (boundSubst bk) (trM D S Γ (.And (e :: es)))) =
-          .And ((e :: es).map fun x => back tl al (substSmt (boundSubst bk) (trM D S Γ x))) := by
-        have hm : ((trsM D S Γ es).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
-            es.map fun x => back tl al (substSmt (boundSubst bk) (trM D S Γ x)) := by
+      have hback : back tl al (substSmt σ (trM D S Γ (.And (e :: es)))) =
+          .And ((e :: es).map fun x => back tl al (substSmt σ (trM D S Γ x))) := by
+        have hm : ((trsM D S Γ es).map (substSmt σ)).map (backG tl al al.calls) =
+            es.map fun x => back tl al (substSmt σ (trM D S Γ x)) := by
           rw [trsM_eq, List.map_map, List.map_map]; rfl
-        have hq2 : (backG tl al al.calls (substSmt (boundSubst bk) (trM D S Γ e)) ::
-            es.map (fun x => backG tl al al.calls (substSmt (boundSubst bk) (trM D S Γ x)))).any
+        have hq2 : (backG tl al al.calls (substSmt σ (trM D S Γ e)) ::
+            es.map (fun x => backG tl al al.calls (substSmt σ (trM D S Γ x)))).any
               al.propE = false := by simpa [back] using hq
         simp only [back, trM, trsM, substSmt, substSmt_andT, List.map_cons, andT, backG, backAndG_andT, hm,
           hq2, Bool.false_eq_true, ↓reduceIte]
@@ -1029,35 +1185,35 @@ theorem rb_and (_hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
   · cases h
 
 theorem rb_or (_hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Or es)))
-    (hp : Printable tl al D S Γ bk (.Or es)) (h : infer D S Γ (.Or es) = some k) :
-    ReadsAs al D S Γ bk (.Or es) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Or es)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Or es)))
+    (hp : Printable tl al D S Γ σ (.Or es)) (h : infer D S Γ (.Or es) = some k) :
+    ReadsAs al D S Γ σ (.Or es) (back tl al (substSmt σ (trM D S Γ (.Or es)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hall
     simp only [Option.some.injEq] at h; subst h
-    have hrb : ∀ e ∈ es, ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) .bool := fun e he =>
+    have hrb : ∀ e ∈ es, ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) .bool := fun e he =>
       ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
         (hp.sub e (by simpa [readSubs] using he)) _ ((inferAll_iff es).mp hall e he)
     obtain ⟨hi, ht, hq⟩ := rb_bools al hrb
     cases es with
     | nil => exact ⟨rfl, rfl, rfl, rfl, (fun h => by cases h), rfl, rfl⟩
     | cons e es =>
-      have hty : ((trsM D S Γ (e :: es)).map (substSmt (boundSubst bk))).map __smtx_typeof =
+      have hty : ((trsM D S Γ (e :: es)).map (substSmt σ)).map __smtx_typeof =
           (trs D S Γ (e :: es)).map __smtx_typeof := by
         rw [trsM_eq, trs_eq, List.map_map, List.map_map, List.map_map]
         exact List.map_congr_left fun x hx => (hrb x hx).2.2.2.2.2.1
-      have hnf : ∀ x ∈ e :: es, isForall (back tl al (substSmt (boundSubst bk) (trM D S Γ x))) = false :=
+      have hnf : ∀ x ∈ e :: es, isForall (back tl al (substSmt σ (trM D S Γ x))) = false :=
         fun x hx => by
           have := forallOf_of_noForallTop (hrb x hx).2.2.2.2.2.2
           simp [isForall, this]
-      have hback : back tl al (substSmt (boundSubst bk) (trM D S Γ (.Or (e :: es)))) =
-          .Or ((e :: es).map fun x => back tl al (substSmt (boundSubst bk) (trM D S Γ x))) := by
-        have hm : ((trsM D S Γ es).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
-            es.map fun x => back tl al (substSmt (boundSubst bk) (trM D S Γ x)) := by
+      have hback : back tl al (substSmt σ (trM D S Γ (.Or (e :: es)))) =
+          .Or ((e :: es).map fun x => back tl al (substSmt σ (trM D S Γ x))) := by
+        have hm : ((trsM D S Γ es).map (substSmt σ)).map (backG tl al al.calls) =
+            es.map fun x => back tl al (substSmt σ (trM D S Γ x)) := by
           rw [trsM_eq, List.map_map, List.map_map]; rfl
-        have hq2 : (backG tl al al.calls (substSmt (boundSubst bk) (trM D S Γ e)) ::
-            es.map (fun x => backG tl al al.calls (substSmt (boundSubst bk) (trM D S Γ x)))).any
+        have hq2 : (backG tl al al.calls (substSmt σ (trM D S Γ e)) ::
+            es.map (fun x => backG tl al al.calls (substSmt σ (trM D S Γ x)))).any
               al.propE = false := by simpa [back] using hq
         simp only [back, trM, trsM, substSmt, substSmt_orT, List.map_cons, orT, backG, backOrG_orT, hm,
           hq2, Bool.false_eq_true, ↓reduceIte]
@@ -1070,9 +1226,9 @@ theorem rb_or (_hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
   · cases h
 
 theorem rb_not (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Not a)))
-    (hp : Printable tl al D S Γ bk (.Not a)) (h : infer D S Γ (.Not a) = some k) :
-    ReadsAs al D S Γ bk (.Not a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Not a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Not a)))
+    (hp : Printable tl al D S Γ σ (.Not a)) (h : infer D S Γ (.Not a) = some k) :
+    ReadsAs al D S Γ σ (.Not a) (back tl al (substSmt σ (trM D S Γ (.Not a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ha
@@ -1086,9 +1242,9 @@ theorem rb_not (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
   · cases h
 
 theorem rb_implies (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Implies a b)))
-    (hp : Printable tl al D S Γ bk (.Implies a b)) (h : infer D S Γ (.Implies a b) = some k) :
-    ReadsAs al D S Γ bk (.Implies a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Implies a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Implies a b)))
+    (hp : Printable tl al D S Γ σ (.Implies a b)) (h : infer D S Γ (.Implies a b) = some k) :
+    ReadsAs al D S Γ σ (.Implies a b) (back tl al (substSmt σ (trM D S Γ (.Implies a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hab
@@ -1136,9 +1292,9 @@ theorem cmpB_unsign (hR : ReadsBack tl al D S Γ) {k : K}
   · exact .inr (setFnEqB_unsign hR h)
 
 theorem rb_equals (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Equals a b)))
-    (hp : Printable tl al D S Γ bk (.Equals a b)) (h : infer D S Γ (.Equals a b) = some k) :
-    ReadsAs al D S Γ bk (.Equals a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Equals a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Equals a b)))
+    (hp : Printable tl al D S Γ σ (.Equals a b)) (h : infer D S Γ (.Equals a b) = some k) :
+    ReadsAs al D S Γ σ (.Equals a b) (back tl al (substSmt σ (trM D S Γ (.Equals a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ka kb ha hb
@@ -1157,9 +1313,9 @@ theorem rb_equals (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_plus (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Plus a b)))
-    (hp : Printable tl al D S Γ bk (.Plus a b)) (h : infer D S Γ (.Plus a b) = some k) :
-    ReadsAs al D S Γ bk (.Plus a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Plus a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Plus a b)))
+    (hp : Printable tl al D S Γ σ (.Plus a b)) (h : infer D S Γ (.Plus a b) = some k) :
+    ReadsAs al D S Γ σ (.Plus a b) (back tl al (substSmt σ (trM D S Γ (.Plus a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1204,9 +1360,9 @@ theorem rb_plus (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_minus (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Minus a b)))
-    (hp : Printable tl al D S Γ bk (.Minus a b)) (h : infer D S Γ (.Minus a b) = some k) :
-    ReadsAs al D S Γ bk (.Minus a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Minus a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Minus a b)))
+    (hp : Printable tl al D S Γ σ (.Minus a b)) (h : infer D S Γ (.Minus a b) = some k) :
+    ReadsAs al D S Γ σ (.Minus a b) (back tl al (substSmt σ (trM D S Γ (.Minus a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1251,9 +1407,9 @@ theorem rb_minus (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_times (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Times a b)))
-    (hp : Printable tl al D S Γ bk (.Times a b)) (h : infer D S Γ (.Times a b) = some k) :
-    ReadsAs al D S Γ bk (.Times a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Times a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Times a b)))
+    (hp : Printable tl al D S Γ σ (.Times a b)) (h : infer D S Γ (.Times a b) = some k) :
+    ReadsAs al D S Γ σ (.Times a b) (back tl al (substSmt σ (trM D S Γ (.Times a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1309,9 +1465,9 @@ theorem infer_u2s {a : Expr} {w : Int} (h : infer D S Γ a = some (.bv false w))
   simp only [infer, h]
 
 theorem rb_division (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Division a b)))
-    (hp : Printable tl al D S Γ bk (.Division a b)) (h : infer D S Γ (.Division a b) = some k) :
-    ReadsAs al D S Γ bk (.Division a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Division a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Division a b)))
+    (hp : Printable tl al D S Γ σ (.Division a b)) (h : infer D S Γ (.Division a b) = some k) :
+    ReadsAs al D S Γ σ (.Division a b) (back tl al (substSmt σ (trM D S Γ (.Division a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1368,9 +1524,9 @@ theorem rb_division (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_remainder (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Remainder a b)))
-    (hp : Printable tl al D S Γ bk (.Remainder a b)) (h : infer D S Γ (.Remainder a b) = some k) :
-    ReadsAs al D S Γ bk (.Remainder a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Remainder a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Remainder a b)))
+    (hp : Printable tl al D S Γ σ (.Remainder a b)) (h : infer D S Γ (.Remainder a b) = some k) :
+    ReadsAs al D S Γ σ (.Remainder a b) (back tl al (substSmt σ (trM D S Γ (.Remainder a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1415,9 +1571,9 @@ theorem rb_remainder (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_modulo (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Modulo a b)))
-    (hp : Printable tl al D S Γ bk (.Modulo a b)) (h : infer D S Γ (.Modulo a b) = some k) :
-    ReadsAs al D S Γ bk (.Modulo a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Modulo a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Modulo a b)))
+    (hp : Printable tl al D S Γ σ (.Modulo a b)) (h : infer D S Γ (.Modulo a b) = some k) :
+    ReadsAs al D S Γ σ (.Modulo a b) (back tl al (substSmt σ (trM D S Γ (.Modulo a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1462,10 +1618,10 @@ theorem rb_modulo (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_u2s (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVUnsignedToSigned a)))
-    (hp : Printable tl al D S Γ bk (.BVUnsignedToSigned a))
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVUnsignedToSigned a)))
+    (hp : Printable tl al D S Γ σ (.BVUnsignedToSigned a))
     (h : infer D S Γ (.BVUnsignedToSigned a) = some k) :
-    ReadsAs al D S Γ bk (.BVUnsignedToSigned a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVUnsignedToSigned a)))) k := by
+    ReadsAs al D S Γ σ (.BVUnsignedToSigned a) (back tl al (substSmt σ (trM D S Γ (.BVUnsignedToSigned a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i w ha
@@ -1476,10 +1632,10 @@ theorem rb_u2s (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
   · cases h
 
 theorem rb_s2u (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVSignedToUnsigned a)))
-    (hp : Printable tl al D S Γ bk (.BVSignedToUnsigned a))
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVSignedToUnsigned a)))
+    (hp : Printable tl al D S Γ σ (.BVSignedToUnsigned a))
     (h : infer D S Γ (.BVSignedToUnsigned a) = some k) :
-    ReadsAs al D S Γ bk (.BVSignedToUnsigned a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVSignedToUnsigned a)))) k := by
+    ReadsAs al D S Γ σ (.BVSignedToUnsigned a) (back tl al (substSmt σ (trM D S Γ (.BVSignedToUnsigned a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i w ha
@@ -1490,9 +1646,9 @@ theorem rb_s2u (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
   · cases h
 
 theorem rb_uMinus (hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.UMinus a)))
-    (hp : Printable tl al D S Γ bk (.UMinus a)) (h : infer D S Γ (.UMinus a) = some k) :
-    ReadsAs al D S Γ bk (.UMinus a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.UMinus a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.UMinus a)))
+    (hp : Printable tl al D S Γ σ (.UMinus a)) (h : infer D S Γ (.UMinus a) = some k) :
+    ReadsAs al D S Γ σ (.UMinus a) (back tl al (substSmt σ (trM D S Γ (.UMinus a)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   simp only [infer] at h
   split at h
@@ -1529,15 +1685,15 @@ theorem rb_uMinus (hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
     · have hq := qa rfl
       simp only [tr, trM, substSmt, fa, K.ty, Ty.isBv, Bool.false_eq_true, ↓reduceIte]
       revert hq
-      generalize substSmt (boundSubst bk) (trM D S Γ a) = t
+      generalize substSmt σ (trM D S Γ a) = t
       intro hq
       cases t <;> first | rfl | (simp [isNumT] at hq)
   · cases h
 
 theorem rb_bvAnd (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVAnd a b)))
-    (hp : Printable tl al D S Γ bk (.BVAnd a b)) (h : infer D S Γ (.BVAnd a b) = some k) :
-    ReadsAs al D S Γ bk (.BVAnd a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVAnd a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVAnd a b)))
+    (hp : Printable tl al D S Γ σ (.BVAnd a b)) (h : infer D S Γ (.BVAnd a b) = some k) :
+    ReadsAs al D S Γ σ (.BVAnd a b) (back tl al (substSmt σ (trM D S Γ (.BVAnd a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w s' w' ha hb
@@ -1556,9 +1712,9 @@ theorem rb_bvAnd (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_bvOr (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVOr a b)))
-    (hp : Printable tl al D S Γ bk (.BVOr a b)) (h : infer D S Γ (.BVOr a b) = some k) :
-    ReadsAs al D S Γ bk (.BVOr a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVOr a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVOr a b)))
+    (hp : Printable tl al D S Γ σ (.BVOr a b)) (h : infer D S Γ (.BVOr a b) = some k) :
+    ReadsAs al D S Γ σ (.BVOr a b) (back tl al (substSmt σ (trM D S Γ (.BVOr a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w s' w' ha hb
@@ -1577,9 +1733,9 @@ theorem rb_bvOr (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_bvXor (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVXor a b)))
-    (hp : Printable tl al D S Γ bk (.BVXor a b)) (h : infer D S Γ (.BVXor a b) = some k) :
-    ReadsAs al D S Γ bk (.BVXor a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVXor a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVXor a b)))
+    (hp : Printable tl al D S Γ σ (.BVXor a b)) (h : infer D S Γ (.BVXor a b) = some k) :
+    ReadsAs al D S Γ σ (.BVXor a b) (back tl al (substSmt σ (trM D S Γ (.BVXor a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w s' w' ha hb
@@ -1598,9 +1754,9 @@ theorem rb_bvXor (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_bvShiftLeft (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVShiftLeft a b)))
-    (hp : Printable tl al D S Γ bk (.BVShiftLeft a b)) (h : infer D S Γ (.BVShiftLeft a b) = some k) :
-    ReadsAs al D S Γ bk (.BVShiftLeft a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVShiftLeft a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVShiftLeft a b)))
+    (hp : Printable tl al D S Γ σ (.BVShiftLeft a b)) (h : infer D S Γ (.BVShiftLeft a b) = some k) :
+    ReadsAs al D S Γ σ (.BVShiftLeft a b) (back tl al (substSmt σ (trM D S Γ (.BVShiftLeft a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w s' w' ha hb
@@ -1619,9 +1775,9 @@ theorem rb_bvShiftLeft (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_bvAShiftRight (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVAShiftRight a b)))
-    (hp : Printable tl al D S Γ bk (.BVAShiftRight a b)) (h : infer D S Γ (.BVAShiftRight a b) = some k) :
-    ReadsAs al D S Γ bk (.BVAShiftRight a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVAShiftRight a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVAShiftRight a b)))
+    (hp : Printable tl al D S Γ σ (.BVAShiftRight a b)) (h : infer D S Γ (.BVAShiftRight a b) = some k) :
+    ReadsAs al D S Γ σ (.BVAShiftRight a b) (back tl al (substSmt σ (trM D S Γ (.BVAShiftRight a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w s' w' ha hb
@@ -1640,9 +1796,9 @@ theorem rb_bvAShiftRight (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_bvLShiftRight (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVLShiftRight a b)))
-    (hp : Printable tl al D S Γ bk (.BVLShiftRight a b)) (h : infer D S Γ (.BVLShiftRight a b) = some k) :
-    ReadsAs al D S Γ bk (.BVLShiftRight a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVLShiftRight a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVLShiftRight a b)))
+    (hp : Printable tl al D S Γ σ (.BVLShiftRight a b)) (h : infer D S Γ (.BVLShiftRight a b) = some k) :
+    ReadsAs al D S Γ σ (.BVLShiftRight a b) (back tl al (substSmt σ (trM D S Γ (.BVLShiftRight a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w s' w' ha hb
@@ -1661,9 +1817,9 @@ theorem rb_bvLShiftRight (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_bvNot (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVNot a)))
-    (hp : Printable tl al D S Γ bk (.BVNot a)) (h : infer D S Γ (.BVNot a) = some k) :
-    ReadsAs al D S Γ bk (.BVNot a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVNot a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVNot a)))
+    (hp : Printable tl al D S Γ σ (.BVNot a)) (h : infer D S Γ (.BVNot a) = some k) :
+    ReadsAs al D S Γ σ (.BVNot a) (back tl al (substSmt σ (trM D S Γ (.BVNot a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w ha
@@ -1677,10 +1833,10 @@ theorem rb_bvNot (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
   · cases h
 
 theorem rb_bvNarrowingCast (_hR : ReadsBack tl al D S Γ) {a : Expr} {v : Int} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVNarrowingCast a v)))
-    (hp : Printable tl al D S Γ bk (.BVNarrowingCast a v))
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVNarrowingCast a v)))
+    (hp : Printable tl al D S Γ σ (.BVNarrowingCast a v))
     (h : infer D S Γ (.BVNarrowingCast a v) = some k) :
-    ReadsAs al D S Γ bk (.BVNarrowingCast a v) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVNarrowingCast a v)))) k := by
+    ReadsAs al D S Γ σ (.BVNarrowingCast a v) (back tl al (substSmt σ (trM D S Γ (.BVNarrowingCast a v)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w ha
@@ -1705,10 +1861,10 @@ theorem widthOf_tr (hR : ReadsBack tl al D S Γ) {a : Expr} {s : Bool} {w : Int}
   omega
 
 theorem rb_bvWideningCast (hR : ReadsBack tl al D S Γ) {a : Expr} {v : Int} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVWideningCast a v)))
-    (hp : Printable tl al D S Γ bk (.BVWideningCast a v))
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVWideningCast a v)))
+    (hp : Printable tl al D S Γ σ (.BVWideningCast a v))
     (h : infer D S Γ (.BVWideningCast a v) = some k) :
-    ReadsAs al D S Γ bk (.BVWideningCast a v) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVWideningCast a v)))) k := by
+    ReadsAs al D S Γ σ (.BVWideningCast a v) (back tl al (substSmt σ (trM D S Γ (.BVWideningCast a v)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w ha
@@ -1718,7 +1874,7 @@ theorem rb_bvWideningCast (hR : ReadsBack tl al D S Γ) {a : Expr} {v : Int} {k 
       obtain ⟨ia, ta, -, -, -, sa, -⟩ := ih a (by size_tac) (hp.sub a (by simp [readSubs])) _ ha
       have fa := facts hR ha
       have hwa := widthOf_tr hR ha
-      have hwa' : widthOf (substSmt (boundSubst bk) (trM D S Γ a)) = w := by rw [← hwa]; unfold widthOf; rw [sa]
+      have hwa' : widthOf (substSmt σ (trM D S Γ a)) = w := by rw [← hwa]; unfold widthOf; rw [sa]
       simp only [back] at ia ta ⊢
       simp only [K.unsign] at ia
       have fa' := facts hR ia
@@ -1739,9 +1895,9 @@ theorem rb_bvWideningCast (hR : ReadsBack tl al D S Γ) {a : Expr} {v : Int} {k 
   · cases h
 
 theorem rb_bvToInt (hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.BVToInt a)))
-    (hp : Printable tl al D S Γ bk (.BVToInt a)) (h : infer D S Γ (.BVToInt a) = some k) :
-    ReadsAs al D S Γ bk (.BVToInt a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVToInt a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.BVToInt a)))
+    (hp : Printable tl al D S Γ σ (.BVToInt a)) (h : infer D S Γ (.BVToInt a) = some k) :
+    ReadsAs al D S Γ σ (.BVToInt a) (back tl al (substSmt σ (trM D S Γ (.BVToInt a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s w ha
@@ -1767,9 +1923,9 @@ theorem rb_bvToInt (hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
   · cases h
 
 theorem rb_intToBV (_hR : ReadsBack tl al D S Γ) {w : Int} {s : Bool} {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.IntToBV w s a)))
-    (hp : Printable tl al D S Γ bk (.IntToBV w s a)) (h : infer D S Γ (.IntToBV w s a) = some k) :
-    ReadsAs al D S Γ bk (.IntToBV w s a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.IntToBV w s a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.IntToBV w s a)))
+    (hp : Printable tl al D S Γ σ (.IntToBV w s a)) (h : infer D S Γ (.IntToBV w s a) = some k) :
+    ReadsAs al D S Γ σ (.IntToBV w s a) (back tl al (substSmt σ (trM D S Γ (.IntToBV w s a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ha
@@ -1786,7 +1942,7 @@ theorem rb_intToBV (_hR : ReadsBack tl al D S Γ) {w : Int} {s : Bool} {a : Expr
   · cases h
 
 theorem rb_bvLiteral {s : Bool} {w x : Int} {k : K} (h : infer D S Γ (.BVLiteral s w x) = some k) :
-    ReadsAs al D S Γ bk (.BVLiteral s w x) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.BVLiteral s w x)))) k := by
+    ReadsAs al D S Γ σ (.BVLiteral s w x) (back tl al (substSmt σ (trM D S Γ (.BVLiteral s w x)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hw
@@ -1796,7 +1952,7 @@ theorem rb_bvLiteral {s : Bool} {w x : Int} {k : K} (h : infer D S Γ (.BVLitera
   · cases h
 
 theorem rb_fractionLiteral {n d : Int} {k : K} (h : infer D S Γ (.FractionLiteral n d) = some k) :
-    ReadsAs al D S Γ bk (.FractionLiteral n d) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.FractionLiteral n d)))) k := by
+    ReadsAs al D S Γ σ (.FractionLiteral n d) (back tl al (substSmt σ (trM D S Γ (.FractionLiteral n d)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hd
@@ -1825,7 +1981,7 @@ theorem rb_fractionLiteral {n d : Int} {k : K} (h : infer D S Γ (.FractionLiter
   · cases h
 
 theorem rb_stringLiteral {cs : List Int} {k : K} (h : infer D S Γ (.StringLiteral cs) = some k) :
-    ReadsAs al D S Γ bk (.StringLiteral cs) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.StringLiteral cs)))) k := by
+    ReadsAs al D S Γ σ (.StringLiteral cs) (back tl al (substSmt σ (trM D S Γ (.StringLiteral cs)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hc
@@ -1843,9 +1999,9 @@ theorem rb_stringLiteral {cs : List Int} {k : K} (h : infer D S Γ (.StringLiter
   · cases h
 
 theorem rb_stringConcat (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.StringConcat a b)))
-    (hp : Printable tl al D S Γ bk (.StringConcat a b)) (h : infer D S Γ (.StringConcat a b) = some k) :
-    ReadsAs al D S Γ bk (.StringConcat a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.StringConcat a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.StringConcat a b)))
+    (hp : Printable tl al D S Γ σ (.StringConcat a b)) (h : infer D S Γ (.StringConcat a b) = some k) :
+    ReadsAs al D S Γ σ (.StringConcat a b) (back tl al (substSmt σ (trM D S Γ (.StringConcat a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hab
@@ -1860,9 +2016,9 @@ theorem rb_stringConcat (_hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_stringLength (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.StringLength a)))
-    (hp : Printable tl al D S Γ bk (.StringLength a)) (h : infer D S Γ (.StringLength a) = some k) :
-    ReadsAs al D S Γ bk (.StringLength a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.StringLength a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.StringLength a)))
+    (hp : Printable tl al D S Γ σ (.StringLength a)) (h : infer D S Γ (.StringLength a) = some k) :
+    ReadsAs al D S Γ σ (.StringLength a) (back tl al (substSmt σ (trM D S Γ (.StringLength a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ha
@@ -1876,9 +2032,9 @@ theorem rb_stringLength (_hR : ReadsBack tl al D S Γ) {a : Expr} {k : K}
   · cases h
 
 theorem rb_subString (_hR : ReadsBack tl al D S Γ) {a b c : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.SubString a b c)))
-    (hp : Printable tl al D S Γ bk (.SubString a b c)) (h : infer D S Γ (.SubString a b c) = some k) :
-    ReadsAs al D S Γ bk (.SubString a b c) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.SubString a b c)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.SubString a b c)))
+    (hp : Printable tl al D S Γ σ (.SubString a b c)) (h : infer D S Γ (.SubString a b c) = some k) :
+    ReadsAs al D S Γ σ (.SubString a b c) (back tl al (substSmt σ (trM D S Γ (.SubString a b c)))) k := by
   simp only [infer] at h
   split at h
   · rename_i habc
@@ -1894,9 +2050,9 @@ theorem rb_subString (_hR : ReadsBack tl al D S Γ) {a b c : Expr} {k : K}
   · cases h
 
 theorem rb_lessThan (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.LessThan a b)))
-    (hp : Printable tl al D S Γ bk (.LessThan a b)) (h : infer D S Γ (.LessThan a b) = some k) :
-    ReadsAs al D S Γ bk (.LessThan a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.LessThan a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.LessThan a b)))
+    (hp : Printable tl al D S Γ σ (.LessThan a b)) (h : infer D S Γ (.LessThan a b) = some k) :
+    ReadsAs al D S Γ σ (.LessThan a b) (back tl al (substSmt σ (trM D S Γ (.LessThan a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -1952,9 +2108,9 @@ theorem rb_lessThan (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_greaterThan (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.GreaterThan a b)))
-    (hp : Printable tl al D S Γ bk (.GreaterThan a b)) (h : infer D S Γ (.GreaterThan a b) = some k) :
-    ReadsAs al D S Γ bk (.GreaterThan a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.GreaterThan a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.GreaterThan a b)))
+    (hp : Printable tl al D S Γ σ (.GreaterThan a b)) (h : infer D S Γ (.GreaterThan a b) = some k) :
+    ReadsAs al D S Γ σ (.GreaterThan a b) (back tl al (substSmt σ (trM D S Γ (.GreaterThan a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -2010,9 +2166,9 @@ theorem rb_greaterThan (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_lessEquals (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.LessEquals a b)))
-    (hp : Printable tl al D S Γ bk (.LessEquals a b)) (h : infer D S Γ (.LessEquals a b) = some k) :
-    ReadsAs al D S Γ bk (.LessEquals a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.LessEquals a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.LessEquals a b)))
+    (hp : Printable tl al D S Γ σ (.LessEquals a b)) (h : infer D S Γ (.LessEquals a b) = some k) :
+    ReadsAs al D S Γ σ (.LessEquals a b) (back tl al (substSmt σ (trM D S Γ (.LessEquals a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -2068,9 +2224,9 @@ theorem rb_lessEquals (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_greaterEquals (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.GreaterEquals a b)))
-    (hp : Printable tl al D S Γ bk (.GreaterEquals a b)) (h : infer D S Γ (.GreaterEquals a b) = some k) :
-    ReadsAs al D S Γ bk (.GreaterEquals a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.GreaterEquals a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.GreaterEquals a b)))
+    (hp : Printable tl al D S Γ σ (.GreaterEquals a b)) (h : infer D S Γ (.GreaterEquals a b) = some k) :
+    ReadsAs al D S Γ σ (.GreaterEquals a b) (back tl al (substSmt σ (trM D S Γ (.GreaterEquals a b)))) k := by
   have iha := ih a (by size_tac) (hp.sub a (by simp [readSubs]))
   have ihb := ih b (by size_tac) (hp.sub b (by simp [readSubs]))
   simp only [infer] at h
@@ -2212,19 +2368,19 @@ theorem typeof_spine_congr : ∀ {h h' : SmtTerm} {ts ts' : List SmtTerm},
     exact typeof_spine_congr rfl rfl
       (by rw [typeof_apply_plain a1, typeof_apply_plain a2, hh, hts.1]) hts.2
         
-theorem typeofs_trsM {bk : List (native_String × SmtType)} {es : List Expr}
-    (h : ∀ e ∈ es, __smtx_typeof (substSmt (boundSubst bk) (trM D S Γ e)) = __smtx_typeof (tr D S Γ e)) :
-    ((trsM D S Γ es).map (substSmt (boundSubst bk))).map __smtx_typeof =
+theorem typeofs_trsM {σ : List (native_String × SmtType × SmtTerm)} {es : List Expr}
+    (h : ∀ e ∈ es, __smtx_typeof (substSmt σ (trM D S Γ e)) = __smtx_typeof (tr D S Γ e)) :
+    ((trsM D S Γ es).map (substSmt σ)).map __smtx_typeof =
       (trs D S Γ es).map __smtx_typeof := by
   rw [trsM_eq, trs_eq, List.map_map, List.map_map, List.map_map]
   exact List.map_congr_left h
 
-theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {args : List Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.FunctionInvocation f [] args)))
-    (hp : Printable tl al D S Γ bk (.FunctionInvocation f [] args))
+theorem rb_call (hR : ReadsBack tl al D S Γ) (hσ : ReadSubst tl al S σ) {f : Id} {args : List Expr} {k : K}
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.FunctionInvocation f [] args)))
+    (hp : Printable tl al D S Γ σ (.FunctionInvocation f [] args))
     (h : infer D S Γ (.FunctionInvocation f [] args) = some k) :
-    ReadsAs al D S Γ bk (.FunctionInvocation f [] args)
-      (back tl al (substSmt (boundSubst bk) (trM D S Γ (.FunctionInvocation f [] args)))) k := by
+    ReadsAs al D S Γ σ (.FunctionInvocation f [] args)
+      (back tl al (substSmt σ (trM D S Γ (.FunctionInvocation f [] args)))) k := by
   simp only [infer] at h
   split at h
   · rename_i s hs
@@ -2233,11 +2389,11 @@ theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {a
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
       obtain ⟨hnp, hargs⟩ := hc
       obtain ⟨hsS, hsn⟩ := findSig_spec hs
-      have hfree : ∀ T, substConst (boundSubst bk) (nm f) T = .UConst (nm f) T := fun T =>
-        substConst_free fun k hk => by rw [← hsn]; exact hB.notFun k hk s hsS
+      have hfree : ∀ T, substConst (σ) (nm f) T = .UConst (nm f) T := fun T =>
+        substConst_notin fun k hk => by rw [← hsn]; exact hσ.notFun k hk s hsS
       have hku := kind_unsign _ k h (hR.sigsUnsigned s hsS).1
       have hrb : ∀ e ∈ args, ∀ k, infer D S Γ e = some k →
-          ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k := fun e he =>
+          ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) k := fun e he =>
         ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
           (hp.sub e (by simpa [readSubs] using he))
       have hprop := hR.props f s hs hnp
@@ -2257,11 +2413,11 @@ theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {a
         · simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs, trs, trsM, spine]
         · simp only [BackHints.propE, hprop]
       | cons a rest =>
-        have hne : (trsM D S Γ (a :: rest)).map (substSmt (boundSubst bk)) ≠ [] := by simp [trsM]
+        have hne : (trsM D S Γ (a :: rest)).map (substSmt σ) ≠ [] := by simp [trsM]
         simp only [back]
         rw [backG_spine_call tl al al.calls _ _ hne (by rw [idOf_nm]; exact happ), idOf_nm]
-        have hmap : ((trsM D S Γ (a :: rest)).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
-            (a :: rest).map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
+        have hmap : ((trsM D S Γ (a :: rest)).map (substSmt σ)).map (backG tl al al.calls) =
+            (a :: rest).map (fun e => back tl al (substSmt σ (trM D S Γ e))) := by
           rw [trsM_eq, List.map_map, List.map_map]; rfl
         rw [hmap]
         refine ⟨?_, ?_, ?_, by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]; exact (plainTop_spine rfl rfl _).1,
@@ -2294,11 +2450,11 @@ theorem inferList_mem : ∀ {es : List Expr} {ks : K}, inferList D S Γ es = som
       · exact inferList_mem hks e he
     · cases h
 
-theorem rb_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Expr} {args : List Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Application f args)))
-    (hp : Printable tl al D S Γ bk (.Application f args))
+theorem rb_application (hR : ReadsBack tl al D S Γ) (hσ : ReadSubst tl al S σ) {f : Expr} {args : List Expr} {k : K}
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Application f args)))
+    (hp : Printable tl al D S Γ σ (.Application f args))
     (h : infer D S Γ (.Application f args) = some k) :
-    ReadsAs al D S Γ bk (.Application f args) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Application f args)))) k := by
+    ReadsAs al D S Γ σ (.Application f args) (back tl al (substSmt σ (trM D S Γ (.Application f args)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ks b hf
@@ -2308,8 +2464,8 @@ theorem rb_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f :
       simp only [Option.some.injEq] at h; subst h
       obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hsome
       obtain ⟨hsS, _, hps, _⟩ := findApp_spec hs
-      have hfree : ∀ T, substConst (boundSubst bk) (nm s.name) T = .UConst (nm s.name) T := fun T =>
-        substConst_free fun k hk => hB.notFun k hk s hsS
+      have hfree : ∀ T, substConst (σ) (nm s.name) T = .UConst (nm s.name) T := fun T =>
+        substConst_notin fun k hk => hσ.notFun k hk s hsS
       have hpu : ∀ T ∈ s.params.map Prod.snd, tyUnsigned T = true := fun T hT => by
         obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hT
         exact (hR.sigsUnsigned s hsS).2 p hp'
@@ -2320,7 +2476,7 @@ theorem rb_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f :
       simp only [K.unsign, K.ty, Ty.FunctionType.injEq] at he
       obtain ⟨if', tf, -, -, -, sf', -⟩ := ih f (by size_tac) (hp.sub f (by simp [readSubs])) _ hf
       have hrb : ∀ e ∈ args, ∀ k, infer D S Γ e = some k →
-          ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k := fun e he =>
+          ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) k := fun e he =>
         ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
           (hp.sub e (by simp [readSubs, he]))
       have ff := (facts hR hf).2.2.2.2
@@ -2329,8 +2485,8 @@ theorem rb_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f :
       simp only [tr, trM, substSmt, substSmt_spine_map, hfree, ff, K.ty, hs]
       simp only [back, List.map_cons]
       rw [backG_spine_app tl al al.calls _ _ _ _ (by rw [idOf_nm]; exact happ)]
-      have hmap : ((trsM D S Γ args).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
-          args.map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
+      have hmap : ((trsM D S Γ args).map (substSmt σ)).map (backG tl al al.calls) =
+          args.map (fun e => back tl al (substSmt σ (trM D S Γ e))) := by
         rw [trsM_eq, List.map_map, List.map_map]; rfl
       rw [hmap]
       simp only [back] at if' tf ff'
@@ -2369,9 +2525,9 @@ theorem backG_mark (gl : List native_String) {c a : SmtTerm}
   · rfl
 
 theorem rb_assume (hR : ReadsBack tl al D S Γ) {p b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Assume p b)))
-    (hp : Printable tl al D S Γ bk (.Assume p b)) (h : infer D S Γ (.Assume p b) = some k) :
-    ReadsAs al D S Γ bk (.Assume p b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Assume p b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Assume p b)))
+    (hp : Printable tl al D S Γ σ (.Assume p b)) (h : infer D S Γ (.Assume p b) = some k) :
+    ReadsAs al D S Γ σ (.Assume p b) (back tl al (substSmt σ (trM D S Γ (.Assume p b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i hpb
@@ -2390,9 +2546,9 @@ theorem rb_assume (hR : ReadsBack tl al D S Γ) {p b : Expr} {k : K}
   · cases h
 
 theorem rb_adt (hR : ReadsBack tl al D S Γ) {c : Id} {args : List Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.ADT c [] args)))
-    (hp : Printable tl al D S Γ bk (.ADT c [] args)) (h : infer D S Γ (.ADT c [] args) = some k) :
-    ReadsAs al D S Γ bk (.ADT c [] args) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.ADT c [] args)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.ADT c [] args)))
+    (hp : Printable tl al D S Γ σ (.ADT c [] args)) (h : infer D S Γ (.ADT c [] args) = some k) :
+    ReadsAs al D S Γ σ (.ADT c [] args) (back tl al (substSmt σ (trM D S Γ (.ADT c [] args)))) k := by
   simp only [infer] at h
   split at h
   · rename_i d i fs hc
@@ -2406,12 +2562,12 @@ theorem rb_adt (hR : ReadsBack tl al D S Γ) {c : Id} {args : List Expr} {k : K}
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
         exact hR.ctorsUnsigned c d i fs hc f hf
       have hrb : ∀ e ∈ args, ∀ k, infer D S Γ e = some k →
-          ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k := fun e he =>
+          ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) k := fun e he =>
         ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
           (hp.sub e (by simpa [readSubs] using he))
       simp only [tr, trM, substSmt, substSmt_spine_map, hc, back, backG_spine_ctor, htl, Bool.false_eq_true, ↓reduceIte, ← hcn]
-      have hmap : ((trsM D S Γ args).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
-          args.map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
+      have hmap : ((trsM D S Γ args).map (substSmt σ)).map (backG tl al al.calls) =
+          args.map (fun e => back tl al (substSmt σ (trM D S Γ e))) := by
         rw [trsM_eq, List.map_map, List.map_map]; rfl
       rw [hmap]
       refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine_map, hc]; exact (plainTop_spine rfl rfl _).1,
@@ -2431,10 +2587,10 @@ theorem rb_adt (hR : ReadsBack tl al D S Γ) {c : Id} {args : List Expr} {k : K}
   · cases h
 
 theorem rb_isConstructor (hR : ReadsBack tl al D S Γ) {a : Expr} {c : Id} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.IsConstructor a c)))
-    (hp : Printable tl al D S Γ bk (.IsConstructor a c))
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.IsConstructor a c)))
+    (hp : Printable tl al D S Γ σ (.IsConstructor a c))
     (h : infer D S Γ (.IsConstructor a c) = some k) :
-    ReadsAs al D S Γ bk (.IsConstructor a c) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.IsConstructor a c)))) k := by
+    ReadsAs al D S Γ σ (.IsConstructor a c) (back tl al (substSmt σ (trM D S Γ (.IsConstructor a c)))) k := by
   simp only [infer] at h
   split at h
   · rename_i d i fs hc
@@ -2454,10 +2610,10 @@ theorem rb_isConstructor (hR : ReadsBack tl al D S Γ) {a : Expr} {c : Id} {k : 
   · cases h
 
 theorem rb_adtSelector (hR : ReadsBack tl al D S Γ) {a : Expr} {x : Id} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.ADTSelector a x)))
-    (hp : Printable tl al D S Γ bk (.ADTSelector a x))
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.ADTSelector a x)))
+    (hp : Printable tl al D S Γ σ (.ADTSelector a x))
     (h : infer D S Γ (.ADTSelector a x) = some k) :
-    ReadsAs al D S Γ bk (.ADTSelector a x) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.ADTSelector a x)))) k := by
+    ReadsAs al D S Γ σ (.ADTSelector a x) (back tl al (substSmt σ (trM D S Γ (.ADTSelector a x)))) k := by
   simp only [infer] at h
   split at h
   · rename_i d i j T hx
@@ -2477,9 +2633,9 @@ theorem rb_adtSelector (hR : ReadsBack tl al D S Γ) {a : Expr} {x : Id} {k : K}
   · cases h
 
 theorem rb_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.Tuple es)))
-    (hp : Printable tl al D S Γ bk (.Tuple es)) (h : infer D S Γ (.Tuple es) = some k) :
-    ReadsAs al D S Γ bk (.Tuple es) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.Tuple es)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.Tuple es)))
+    (hp : Printable tl al D S Γ σ (.Tuple es)) (h : infer D S Γ (.Tuple es) = some k) :
+    ReadsAs al D S Γ σ (.Tuple es) (back tl al (substSmt σ (trM D S Γ (.Tuple es)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ks hks
@@ -2487,11 +2643,11 @@ theorem rb_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
     · rename_i hsome
       simp only [Option.some.injEq] at h; subst h
       have hrb : ∀ e ∈ es, ∀ k, infer D S Γ e = some k →
-          ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k := fun e he =>
+          ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) k := fun e he =>
         ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
           (hp.sub e (by simpa [readSubs] using he))
       have hty := tyEs_of_inferList hR hks
-      have hks' := inferList_map (f := fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e)))
+      have hks' := inferList_map (f := fun e => back tl al (substSmt σ (trM D S Γ e)))
         (fun e he k hk => (hrb e he k hk).1) hks
       have hty' := tyEs_of_inferList hR hks'
       -- the sort of the tuples
@@ -2505,8 +2661,8 @@ theorem rb_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
         simp only [trT, hd]
       have htl := hR.tuples _ _ _ htT
       simp only [tr, trM, substSmt, substSmt_spine_map, hty, htT, back, backG_spine_ctor, htl, ↓reduceIte]
-      have hmap : ((trsM D S Γ es).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
-          es.map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
+      have hmap : ((trsM D S Γ es).map (substSmt σ)).map (backG tl al al.calls) =
+          es.map (fun e => back tl al (substSmt σ (trM D S Γ e))) := by
         rw [trsM_eq, List.map_map, List.map_map]; rfl
       rw [hmap]
       refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine_map, hty, htT]; exact (plainTop_spine rfl rfl _).1,
@@ -2527,9 +2683,9 @@ theorem rb_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
   · cases h
 
 theorem rb_tupleSelect (hR : ReadsBack tl al D S Γ) {e : Expr} {i : Int} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.TupleSelect e i)))
-    (hp : Printable tl al D S Γ bk (.TupleSelect e i)) (h : infer D S Γ (.TupleSelect e i) = some k) :
-    ReadsAs al D S Γ bk (.TupleSelect e i) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.TupleSelect e i)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.TupleSelect e i)))
+    (hp : Printable tl al D S Γ σ (.TupleSelect e i)) (h : infer D S Γ (.TupleSelect e i) = some k) :
+    ReadsAs al D S Γ σ (.TupleSelect e i) (back tl al (substSmt σ (trM D S Γ (.TupleSelect e i)))) k := by
   simp only [infer] at h
   split at h
   · rename_i ks he
@@ -2555,9 +2711,9 @@ theorem rb_tupleSelect (hR : ReadsBack tl al D S Γ) {e : Expr} {i : Int} {k : K
   · cases h
 
 theorem rb_finiteSet (_hR : ReadsBack tl al D S Γ) {es : List Expr} {A : Ty} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.FiniteSet es A)))
-    (hp : Printable tl al D S Γ bk (.FiniteSet es A)) (h : infer D S Γ (.FiniteSet es A) = some k) :
-    ReadsAs al D S Γ bk (.FiniteSet es A) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.FiniteSet es A)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.FiniteSet es A)))
+    (hp : Printable tl al D S Γ σ (.FiniteSet es A)) (h : infer D S Γ (.FiniteSet es A) = some k) :
+    ReadsAs al D S Γ σ (.FiniteSet es A) (back tl al (substSmt σ (trM D S Γ (.FiniteSet es A)))) k := by
   have hn := hp.node
   simp only [printableNode, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hn
   obtain ⟨hkA, hnil⟩ := hn
@@ -2572,7 +2728,7 @@ theorem rb_finiteSet (_hR : ReadsBack tl al D S Γ) {es : List Expr} {A : Ty} {k
       simp only [Option.map_some] at hkA
       match es, hlen, hnil, hargs, hkA with
       | [], _, hnil, _, hkA =>
-        have ht : trT D (setTyOf tl al D S Γ bk [] A) = trT D A := by
+        have ht : trT D (setTyOf tl al D S Γ σ [] A) = trT D A := by
           rcases hnil with h' | h'
           · exact absurd h' (by simp)
           · exact h'
@@ -2688,9 +2844,9 @@ theorem reSet_id (hR : ReadsBack tl al D S Γ) {t : SmtTerm} {k : K}
   · rfl
 
 theorem rb_subsetOf (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.SubsetOf a b)))
-    (hp : Printable tl al D S Γ bk (.SubsetOf a b)) (h : infer D S Γ (.SubsetOf a b) = some k) :
-    ReadsAs al D S Γ bk (.SubsetOf a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.SubsetOf a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.SubsetOf a b)))
+    (hp : Printable tl al D S Γ σ (.SubsetOf a b)) (h : infer D S Γ (.SubsetOf a b) = some k) :
+    ReadsAs al D S Γ σ (.SubsetOf a b) (back tl al (substSmt σ (trM D S Γ (.SubsetOf a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i k1 k2 ha hb
@@ -2714,9 +2870,9 @@ theorem rb_subsetOf (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_setIntersection (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.SetIntersection a b)))
-    (hp : Printable tl al D S Γ bk (.SetIntersection a b)) (h : infer D S Γ (.SetIntersection a b) = some k) :
-    ReadsAs al D S Γ bk (.SetIntersection a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.SetIntersection a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.SetIntersection a b)))
+    (hp : Printable tl al D S Γ σ (.SetIntersection a b)) (h : infer D S Γ (.SetIntersection a b) = some k) :
+    ReadsAs al D S Γ σ (.SetIntersection a b) (back tl al (substSmt σ (trM D S Γ (.SetIntersection a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i k1 k2 ha hb
@@ -2740,9 +2896,9 @@ theorem rb_setIntersection (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_setDifference (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.SetDifference a b)))
-    (hp : Printable tl al D S Γ bk (.SetDifference a b)) (h : infer D S Γ (.SetDifference a b) = some k) :
-    ReadsAs al D S Γ bk (.SetDifference a b) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.SetDifference a b)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.SetDifference a b)))
+    (hp : Printable tl al D S Γ σ (.SetDifference a b)) (h : infer D S Γ (.SetDifference a b) = some k) :
+    ReadsAs al D S Γ σ (.SetDifference a b) (back tl al (substSmt σ (trM D S Γ (.SetDifference a b)))) k := by
   simp only [infer] at h
   split at h
   · rename_i k1 k2 ha hb
@@ -2766,9 +2922,9 @@ theorem rb_setDifference (hR : ReadsBack tl al D S Γ) {a b : Expr} {k : K}
   · cases h
 
 theorem rb_setAdd (hR : ReadsBack tl al D S Γ) {s a : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.SetAdd s a)))
-    (hp : Printable tl al D S Γ bk (.SetAdd s a)) (h : infer D S Γ (.SetAdd s a) = some k) :
-    ReadsAs al D S Γ bk (.SetAdd s a) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.SetAdd s a)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.SetAdd s a)))
+    (hp : Printable tl al D S Γ σ (.SetAdd s a)) (h : infer D S Γ (.SetAdd s a) = some k) :
+    ReadsAs al D S Γ σ (.SetAdd s a) (back tl al (substSmt σ (trM D S Γ (.SetAdd s a)))) k := by
   simp only [infer] at h
   split at h
   · rename_i k1 k2 hs ha
@@ -2794,9 +2950,9 @@ theorem rb_setAdd (hR : ReadsBack tl al D S Γ) {s a : Expr} {k : K}
   · cases h
 
 theorem rb_elementOfSet (hR : ReadsBack tl al D S Γ) {a s : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.ElementOfSet a s)))
-    (hp : Printable tl al D S Γ bk (.ElementOfSet a s)) (h : infer D S Γ (.ElementOfSet a s) = some k) :
-    ReadsAs al D S Γ bk (.ElementOfSet a s) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.ElementOfSet a s)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.ElementOfSet a s)))
+    (hp : Printable tl al D S Γ σ (.ElementOfSet a s)) (h : infer D S Γ (.ElementOfSet a s) = some k) :
+    ReadsAs al D S Γ σ (.ElementOfSet a s) (back tl al (substSmt σ (trM D S Γ (.ElementOfSet a s)))) k := by
   simp only [infer] at h
   split at h
   · rename_i k2 k1 ha hs
@@ -2828,9 +2984,9 @@ theorem backG_set_union_plain (gl : List native_String) {a b : SmtTerm}
   all_goals first | rfl | (intros; subst_vars; simp_all [plainTop, isNumT])
 
 theorem rb_setUnion (hR : ReadsBack tl al D S Γ) {s u : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.SetUnion s u)))
-    (hp : Printable tl al D S Γ bk (.SetUnion s u)) (h : infer D S Γ (.SetUnion s u) = some k) :
-    ReadsAs al D S Γ bk (.SetUnion s u) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.SetUnion s u)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.SetUnion s u)))
+    (hp : Printable tl al D S Γ σ (.SetUnion s u)) (h : infer D S Γ (.SetUnion s u) = some k) :
+    ReadsAs al D S Γ σ (.SetUnion s u) (back tl al (substSmt σ (trM D S Γ (.SetUnion s u)))) k := by
   simp only [infer] at h
   split at h
   · rename_i k1 k2 hs hu
@@ -2848,7 +3004,7 @@ theorem rb_setUnion (hR : ReadsBack tl al D S Γ) {s u : Expr} {k : K}
       simp only [K.unsign] at is iu
       simp only [back] at is ts iu tu ⊢
       simp only [tr, trM, substSmt]
-      by_cases hsg : ∃ x, substSmt (boundSubst bk) (trM D S Γ s) = .set_singleton x
+      by_cases hsg : ∃ x, substSmt σ (trM D S Γ s) = .set_singleton x
       · obtain ⟨x, hx⟩ := hsg
         rw [hx] at is ts ⊢
         simp only [backG] at is ts ⊢
@@ -2874,7 +3030,7 @@ theorem rb_setUnion (hR : ReadsBack tl al D S Γ) {s u : Expr} {k : K}
         refine ⟨?_, ?_, rfl, by top_tac, (fun h => by cases h), by simp only [tr, trM, substSmt]; simp only [__smtx_typeof, ss, su], rfl⟩
         · simp only [infer, iu, ix, K.unsign, true_and, hc', ↓reduceIte]
         · simp only [tr, trM, substSmt, tx, tu]
-      · have hsg' : ∀ x, substSmt (boundSubst bk) (trM D S Γ s) ≠ .set_singleton x := fun x hx => hsg ⟨x, hx⟩
+      · have hsg' : ∀ x, substSmt σ (trM D S Γ s) ≠ .set_singleton x := fun x hx => hsg ⟨x, hx⟩
         rw [backG_set_union_plain _ hsg']
         refine ⟨?_, ?_, rfl, by top_tac, (fun h => by cases h), by simp only [tr, trM, substSmt]; simp only [__smtx_typeof, ss, su], rfl⟩
         · simp only [infer, is, iu, K.unsign, true_and, hc', ↓reduceIte]
@@ -2883,9 +3039,9 @@ theorem rb_setUnion (hR : ReadsBack tl al D S Γ) {s u : Expr} {k : K}
   · cases h
 
 theorem rb_mapApply (_hR : ReadsBack tl al D S Γ) {m x : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.MapApply m x)))
-    (hp : Printable tl al D S Γ bk (.MapApply m x)) (h : infer D S Γ (.MapApply m x) = some k) :
-    ReadsAs al D S Γ bk (.MapApply m x) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.MapApply m x)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.MapApply m x)))
+    (hp : Printable tl al D S Γ σ (.MapApply m x)) (h : infer D S Γ (.MapApply m x) = some k) :
+    ReadsAs al D S Γ σ (.MapApply m x) (back tl al (substSmt σ (trM D S Γ (.MapApply m x)))) k := by
   simp only [infer] at h
   split at h
   · rename_i a b a' hm hx
@@ -2903,9 +3059,9 @@ theorem rb_mapApply (_hR : ReadsBack tl al D S Γ) {m x : Expr} {k : K}
   · cases h
 
 theorem rb_mapUpdated (_hR : ReadsBack tl al D S Γ) {m x w : Expr} {k : K}
-    (ih : RBBelow tl al D S Γ bk (sizeOf (Expr.MapUpdated m x w)))
-    (hp : Printable tl al D S Γ bk (.MapUpdated m x w)) (h : infer D S Γ (.MapUpdated m x w) = some k) :
-    ReadsAs al D S Γ bk (.MapUpdated m x w) (back tl al (substSmt (boundSubst bk) (trM D S Γ (.MapUpdated m x w)))) k := by
+    (ih : RBBelow tl al D S Γ σ (sizeOf (Expr.MapUpdated m x w)))
+    (hp : Printable tl al D S Γ σ (.MapUpdated m x w)) (h : infer D S Γ (.MapUpdated m x w) = some k) :
+    ReadsAs al D S Γ σ (.MapUpdated m x w) (back tl al (substSmt σ (trM D S Γ (.MapUpdated m x w)))) k := by
   simp only [infer] at h
   split at h
   · rename_i a b a' b' hm hx hw
@@ -2929,14 +3085,104 @@ end Cases
 section Main
 
 variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
-  {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)}
+  {Γ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
 
-private theorem rb_step (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {n : Nat} (ih : RBBelow tl al D S Γ bk n) :
-    RBBelow tl al D S Γ bk (n + 1) := by
-  intro e he hp k h
-  have ih' : RBBelow tl al D S Γ bk (sizeOf e) := fun e' he' => ih e' (by omega)
+/-- `RBBelow`, under all the variables and substitutions that read back. -/
+def RBAll (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) (n : Nat) :
+    Prop :=
+  ∀ Γ σ, ReadsBack tl al D S Γ → ReadSubst tl al S σ → RBBelow tl al D S Γ σ n
+
+theorem backG_let (gl : List native_String) (s : native_String) (V B : SmtTerm) :
+    backG tl al gl (.ite (.xor (.eq (markV s V) (markV s V)) (.Boolean true)) B B) =
+      .Let (idOf s) (backG tl al gl V) (backG tl al gl B) := by
+  simp only [markV, backG, backLets]
+
+theorem backG_let' (gl : List native_String) (σ : List (native_String × SmtType × SmtTerm))
+    (s : native_String) (V B : SmtTerm) :
+    backG tl al gl (.ite (.xor (.eq (substSmt σ (markV s V)) (substSmt σ (markV s V)))
+      (.Boolean true)) B B) = .Let (idOf s) (backG tl al gl (substSmt σ V)) (backG tl al gl B) := by
+  simp only [markV, substSmt, backG, backLets]
+
+theorem substSmt_markB {σ : List (native_String × SmtType × SmtTerm)} {s : native_String}
+    {T : SmtType} {M B : SmtTerm} :
+    substSmt ((s, T, M) :: σ) (markB s T B) =
+      .ite (.xor (.eq M M) (.Boolean true)) (substSmt ((s, T, M) :: σ) B)
+        (substSmt ((s, T, M) :: σ) B) := by
+  simp [markB, substSmt, substConst, List.find?]
+
+theorem rb_let (hR : ReadsBack tl al D S Γ) (hσ : ReadSubst tl al S σ) {x : Id} {v b : Expr}
+    {k : K} (ih : RBAll tl al D S (sizeOf (Expr.Let x v b)))
+    (hp : Printable tl al D S Γ σ (.Let x v b)) (h : infer D S Γ (.Let x v b) = some k) :
+    ReadsAs al D S Γ σ (.Let x v b) (back tl al (substSmt σ (trM D S Γ (.Let x v b)))) k := by
+  have hn := hp.node
+  simp only [printableNode, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hn
+  obtain ⟨⟨⟨⟨hkeep, hvalid⟩, hu⟩, hc⟩, hvn⟩ := hn
+  have hlet := infer_sound hR.sig.data hR.fo S Γ _ k h
+  simp only [infer] at h
+  split at h
+  · rename_i kv hkv
+    split at h
+    · rename_i hxc
+      have hxc' := hxc
+      simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hxc'
+      have hsv := infer_sound hR.sig.data hR.fo S Γ v kv hkv
+      have hty := tyE_eq hsv
+      rw [hty] at hu
+      have hku : kv.unsign.ty = kv.ty := K.unsign_ty kv hu
+      obtain ⟨iv, tv, -, -, -, sv, -⟩ :=
+        ih Γ σ hR hσ v (by simp; omega) (hp.sub v (by simp [readSubs])) kv hkv
+      have hvT := tr_typeof hR.sig hsv
+      have hwf : __smtx_type_wf (trT D kv.ty) = true := trT_wf hR.sig.data (HasTy.fragTy hR.sig hsv)
+      -- the variable and the substitution of the body
+      have hR' : ReadsBack tl al D S ((x, tyE D S Γ v) :: Γ) :=
+        hR.bind (qs := [(x, tyE D S Γ v)])
+          (fun p hp => by simp only [List.mem_singleton] at hp; subst hp; rw [hty]; exact hu)
+          (fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact hc)
+          (fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact hvn)
+      have hσ' : ReadSubst tl al S ((nm x, trT D (tyE D S Γ v),
+          substSmt σ (markV (nm x) (trM D S Γ v))) :: σ) := by
+        refine ⟨fun p hp' => ?_, fun p hp' s hs => ?_⟩
+        · rcases List.mem_cons.mp hp' with rfl | hp'
+          · refine ⟨by simp only [markV, substSmt, backG], rfl, rfl, ?_⟩
+            simp only [markV, substSmt, hty, typeof_uconst_wf hwf]
+            simp [__smtx_typeof, __smtx_typeof_ite, __smtx_typeof_eq, __smtx_typeof_guard, hvalid,
+              sv, hvT, native_ite, native_Teq]
+          · exact hσ.reads p hp'
+        · rcases List.mem_cons.mp hp' with rfl | hp'
+          · exact fun e => hxc'.1 s hs (nm_inj e)
+          · exact hσ.notFun p hp' s hs
+      rw [← hty] at h
+      obtain ⟨ib, tb, -, -, -, sb, -⟩ := ih _ _ hR' hσ' b (by simp <;> omega)
+        (hp.body _ (List.mem_singleton_self _)) k h
+      have hsb := infer_sound hR.sig.data hR.fo S _ b k h
+      have hne : trT D kv.ty ≠ .None := fun e => absurd (e ▸ hwf) (by decide +kernel)
+      have e2 : __smtx_typeof (substSmt σ (markV (nm x) (trM D S Γ v))) = trT D kv.ty := by
+        simp [markV, substSmt, __smtx_typeof, __smtx_typeof_ite, __smtx_typeof_eq,
+          __smtx_typeof_guard, hvalid, sv, hvT, native_ite, native_Teq]
+      have e1 := sb.trans (tr_typeof hR.sig hsb)
+      have hv' := (factsU hR iv).2.2.2.2
+      simp only [back] at ib tb iv tv hv'
+      unfold ReadsAs
+      simp only [trM, hkeep, ↓reduceIte]
+      rw [substSmt_cons, substSmt_markB]
+      simp only [back]
+      rw [backG_let', idOf_nm]
+      refine ⟨?_, ?_, rfl, rfl, fun _ => rfl, ?_, by simp [noForallTop, isForall, forallOf]⟩
+      · simp only [infer, iv, hxc, ↓reduceIte, hku, ← hty, ib]
+      · simp only [tr, hv', hku, ← hty, tv, tb]
+      · rw [tr_typeof hR.sig hlet]
+        generalize substSmt σ (markV (nm x) (trM D S Γ v)) = M at e1 e2 ⊢
+        generalize substSmt _ (trM D S ((x, tyE D S Γ v) :: Γ) b) = B at e1 ⊢
+        simp [__smtx_typeof, __smtx_typeof_ite, __smtx_typeof_eq, __smtx_typeof_guard, e1, e2,
+          hne, native_ite, native_Teq]
+    · cases h
+  · cases h
+
+private theorem rb_step {n : Nat} (ih : RBAll tl al D S n) : RBAll tl al D S (n + 1) := by
+  intro Γ σ hR hσ e he hp k h
+  have ih' : RBBelow tl al D S Γ σ (sizeOf e) := fun e' he' => ih Γ σ hR hσ e' (by omega)
   cases e with
-  | Variable x => exact rb_variable hR h
+  | Variable x => exact rb_variable hR hσ h
   | IntegerLiteral i => exact rb_integerLiteral h
   | BooleanLiteral b => exact rb_booleanLiteral h
   | IfExpr c a b => exact rb_ifExpr hR ih' hp h
@@ -2977,12 +3223,12 @@ private theorem rb_step (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {n 
   | GreaterEquals a b => exact rb_greaterEquals hR ih' hp h
   | FunctionInvocation f tps args =>
     cases tps with
-    | nil => exact rb_call hR hB ih' hp h
+    | nil => exact rb_call hR hσ ih' hp h
     | cons _ _ => simp [infer] at h
-  | Application f args => exact rb_application hR hB ih' hp h
+  | Application f args => exact rb_application hR hσ ih' hp h
   | Assume p b => exact rb_assume hR ih' hp h
   | PropAssume p b => have := hp.node; simp [printableNode] at this
-  | Let x a b => have := hp.node; simp [printableNode] at this
+  | Let x a b => exact rb_let hR hσ (fun Γ σ hR hσ e' he' => ih Γ σ hR hσ e' (by omega)) hp h
   | ADT c tps args =>
     cases tps with
     | nil => exact rb_adt hR ih' hp h
@@ -3002,25 +3248,24 @@ private theorem rb_step (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {n 
   | MapUpdated m x w => exact rb_mapUpdated hR ih' hp h
   | _ => simp [infer] at h
 
-private theorem rb_below (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) :
-    ∀ n, RBBelow tl al D S Γ bk n
-  | 0 => fun _ h => absurd h (Nat.not_lt_zero _)
-  | n + 1 => rb_step hR hB (rb_below hR hB n)
+private theorem rb_below : ∀ n, RBAll tl al D S n
+  | 0 => fun _ _ _ _ _ h => absurd h (Nat.not_lt_zero _)
+  | n + 1 => rb_step (rb_below n)
 
 /-- **The round trip.** An expression of the fragment that Inox prints reads back from the term
 that Inox prints of it as an expression of the fragment, of its kind without signedness, which
 translates to the same term. -/
-theorem readsAs (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {e : Expr}
-    (hp : Printable tl al D S Γ bk e) {k : K} (h : infer D S Γ e = some k) :
-    ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k :=
-  rb_below hR hB (sizeOf e + 1) e (Nat.lt_succ_self _) hp k h
+theorem readsAs (hR : ReadsBack tl al D S Γ) (hσ : ReadSubst tl al S σ) {e : Expr}
+    (hp : Printable tl al D S Γ σ e) {k : K} (h : infer D S Γ e = some k) :
+    ReadsAs al D S Γ σ e (back tl al (substSmt σ (trM D S Γ e))) k :=
+  rb_below (sizeOf e + 1) Γ σ hR hσ e (Nat.lt_succ_self _) hp k h
 
 /-- `readsAs`, as the round trip of the printed term, outside of quantifiers. -/
 theorem readBack (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e) {k : K}
     (h : infer D S Γ e = some k) :
     infer D S Γ (back tl al (trM D S Γ e)) = some k.unsign ∧
       tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e := by
-  have h' := readsAs hR ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩ hp h
+  have h' := readsAs hR (ReadSubst.nil tl al S) hp h
   rw [substSmt_nil] at h'
   exact ⟨h'.1, h'.2.1⟩
 
@@ -3053,61 +3298,6 @@ theorem tyUnsigned_tyOfN (tl : List native_String) : ∀ n T, tyUnsigned (tyOfN 
 
 theorem tyUnsigned_tyOf (tl : List native_String) (T : SmtType) : tyUnsigned (tyOf tl T) = true :=
   tyUnsigned_tyOfN tl 1000 T
-
-theorem lookup_append_of_none {x : Id} :
-    ∀ {qs : List (Id × Ty)}, (∀ p ∈ qs, p.1 ≠ x) → (qs ++ Γ).lookup x = Γ.lookup x
-  | [], _ => rfl
-  | p :: qs, h => by
-    have hp : (x == p.1) = false := by
-      simpa [beq_iff_eq] using fun e => h p (List.mem_cons_self ..) e.symm
-    simp only [List.cons_append, List.lookup, hp]
-    exact lookup_append_of_none fun q hq => h q (List.mem_cons_of_mem _ hq)
-
-theorem lookup_append_cases {x : Id} {T : Ty} :
-    ∀ {qs : List (Id × Ty)}, (qs ++ Γ).lookup x = some T → (x, T) ∈ qs ∨ Γ.lookup x = some T
-  | [], h => Or.inr h
-  | p :: qs, h => by
-    simp only [List.cons_append, List.lookup] at h
-    split at h
-    · rename_i hx
-      simp only [Option.some.injEq] at h
-      simp only [beq_iff_eq] at hx
-      subst hx h
-      exact Or.inl (List.mem_cons_self ..)
-    · rcases lookup_append_cases h with h' | h'
-      · exact Or.inl (List.mem_cons_of_mem _ h')
-      · exact Or.inr h'
-
-/-- The hints read the bound variables `qs` of unsigned types as variables too. -/
-theorem ReadsBack.bind (hR : ReadsBack tl al D S Γ) {qs : List (Id × Ty)}
-    (hu : ∀ p ∈ qs, tyUnsigned p.2 = true) (hc : ∀ p ∈ qs, al.calls.contains (nm p.1) = false)
-    (hv : ∀ p ∈ qs, al.vars.lookup p.1 = none) : ReadsBack tl al D S (qs ++ Γ) where
-  sig := hR.sig
-  fo := hR.fo
-  varsUnsigned x T h := by
-    rcases lookup_append_cases h with h' | h'
-    · exact hu _ h'
-    · exact hR.varsUnsigned x T h'
-  sigsUnsigned := hR.sigsUnsigned
-  ctorsUnsigned := hR.ctorsUnsigned
-  selsUnsigned := hR.selsUnsigned
-  varNotCall x T h := by
-    rcases lookup_append_cases h with h' | h'
-    · exact hc _ h'
-    · exact hR.varNotCall x T h'
-  calls := hR.calls
-  apps := hR.apps
-  props := hR.props
-  vars x T h := by
-    have hn : ∀ p ∈ qs, p.1 ≠ x := fun p hp e => by
-      have h' := hv p hp
-      rw [e, h] at h'
-      cases h'
-    rw [lookup_append_of_none hn]
-    exact hR.vars x T h
-  tuples := hR.tuples
-  ctors := hR.ctors
-  sels := hR.sels
 
 /-- The parameters read back from the bound variables of the parameters `ps`, whose types read
 back as themselves. -/
@@ -3184,7 +3374,7 @@ structure PrintableQ (tl : List native_String) (al : BackHints) (D : List Data) 
   tys : ∀ p ∈ paramPairs ps, tyOf tl (trT D p.2) = p.2
   notCall : ∀ p ∈ paramPairs ps, al.calls.contains (nm p.1) = false
   notHinted : ∀ p ∈ paramPairs ps, al.vars.lookup p.1 = none
-  body : Printable tl al D S (paramPairs ps ++ Γ) (ptys D (paramPairs ps)) q
+  body : Printable tl al D S (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps))) q
 
 /-- **The round trip of the quantifiers.** -/
 theorem forallReads (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
@@ -3204,7 +3394,7 @@ theorem forallReads (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
       simp only [ptys, List.mem_map] at hk
       obtain ⟨p, hp, rfl⟩ := hk
       rw [idOf_nm]; exact hq.notHinted p hp
-  have hr := readsAs hR' hB hq.body hinf
+  have hr := readsAs hR' hB.readSubst hq.body hinf
   obtain ⟨hi, ht, hpe, -, -, -, hnt⟩ := hr
   generalize hb : substSmt (boundSubst (ptys D (paramPairs ps))) (trM D S (paramPairs ps ++ Γ) q) = b
     at hi ht hpe hnt
