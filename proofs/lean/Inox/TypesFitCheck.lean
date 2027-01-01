@@ -1256,15 +1256,22 @@ theorem encLamBody_typed {K : EncCfg} {gt' : List Inst} (hdr : CoversDrops N K g
     (hT : type_of P gt [] ctx b = some T) (he : erase T = T)
     (hb : type_of P' gt' [] ctx' (enc N K P gt [] ctx b) = some (encTy N T)) :
     type_of P' gt' [] ctx' (encLamBody N K P gt [] ctx b) = some (encTy N T) := by
-  rcases encLamBody_cases N K P gt [] ctx b with h | ⟨t, d, ht, hd, hdt, h⟩ <;> rw [h]
-  · exact hb
-  · rw [hT] at ht; cases ht
-    have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at he; exact he
+  have hcall : ∀ d, K.drop = some d → DropCallTyped N K P' gt' [] ctx' d := by
+    intro d hd c t g2 hdt hc
     obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hdr t d hd hdt g2
+    cases P'
     rw [type_of]
     have htps : erase_all (subst_types [] [encTy N (K.elemTy t)]) = [encTy N (erase (K.elemTy t))] := by
       simp [subst_types, erase_all, erase_subst_nil, erase_enc]
-    simp [htps, hfi, type_of_list, hb, hts, hu]
+    simp [htps, hfi, type_of_list, hc, hts, hu]
+  rcases encLamBody_cases N K P gt [] ctx b with h | ⟨t, d, ht, hd, hdt, h⟩ | ⟨us, d, ht, hd, hdt, h⟩ <;> rw [h]
+  · exact hb
+  · rw [hT] at ht; cases ht
+    have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at he; exact he
+    exact hcall d hd _ t g2 hdt hb
+  · rw [hT] at ht; cases ht
+    have g2 : erase_all us = us := by simp only [erase, Ty.TupleType.injEq] at he; exact he
+    exact type_tupleBody (hcall d hd) g2 hb
 
 /-- The types of the elements in an encoding whose type arguments are declared are erased and declared. -/
 theorem elems_of_pure {e : Expr} (h : TysDecl ss' e) :

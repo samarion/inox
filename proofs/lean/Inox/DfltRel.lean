@@ -98,9 +98,11 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
       | succ n => simp only [encTy, dfltE, hD.wbag] at h'; split at h' <;> cases h'
     rcases encLamBody_cases N K (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map
         (.Param "$x"))) b with
-      hl | ⟨t, _, h, _⟩
+      hl | ⟨t, _, h, _⟩ | ⟨us, _, h, _, hdt, _⟩
     · rw [hl, hc]; exact (he _ hL).symm
     · rw [hbt] at h; cases h; exact absurd rfl (hUb t)
+    · rw [hbt] at h; cases h
+      rw [dfltE_enc_tuple hD.toCtorsBack.wbag hdt] at h'; cases h'
   rw [← encParams_dflt, ← hbn]
   simpa only [env_subst, List.map_nil, encTBs, param_types_dflt, erase_substs_nil, hTs] using hr
 

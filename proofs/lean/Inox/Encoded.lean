@@ -164,9 +164,6 @@ structure Sig where
   of the types of elements of `dropTys`, where the encoded program interprets it (`Base.drop`). -/
   drop : Option Id := none
   dropTys : Ty → Bool := fun _ => false
-  /-- The encodings of the types of datatypes without refinements whose values the encoder rebuilds, in the results of
-  the functions it encodes, with the keys of multiplicity 0 dropped (`drop`) from the bags of their fields. -/
-  rebuildTys : Ty → Bool := fun _ => false
   /-- The functions with type parameters called at other types than the elements: at each of
   these type arguments, the type of the elements in their bodies and the kinds of their
   parameters and of their bodies. -/

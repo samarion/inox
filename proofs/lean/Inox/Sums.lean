@@ -347,41 +347,12 @@ theorem sums_drop_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D :
   · cases hr
 
 
-theorem rebuildComps_length {drop : Id} {x : Expr} : ∀ (j : Int) (Ts : List (Option Ty)),
-    (rebuildComps drop x j Ts).length = Ts.length
-  | _, [] => rfl
-  | j, _ :: Ts => by simp only [rebuildComps, List.length_cons, rebuildComps_length (j + 1) Ts]
-
 theorem feval_list_length {A : Asm} {G : Graph} {fuel : Int} {env : Env} :
     ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P fuel env es = .Ok vs → vs.length = es.length
   | [], _, h => by rw [ev_nil h]; rfl
   | _ :: _, _, h => by
     obtain ⟨v, vs', rfl, -, h2⟩ := ev_cons h
     simp only [List.length_cons, feval_list_length h2]
-
-theorem rebuildT_some {N : Names} {D : Ty → Bool} {t B : Ty} (h : rebuildT N D t = some B) :
-    ∃ A, t = .BagType A ∧ B = encTy N A ∧ D (encTy N A) = true := by
-  cases t <;> simp only [rebuildT, reduceCtorEq] at h
-  rename_i A
-  split at h
-  · next hc => cases h; exact ⟨A, rfl, rfl, by simp only [Bool.and_eq_true] at hc; exact hc.1⟩
-  · cases h
-
-/-- The components of a tuple that the encoder gives for one whose components are bags from which it drops the keys
-of multiplicity 0 (`Ts`): calls of the function `drop` that drops them, at the type of the elements. -/
-def DropComp (drop : Id) (c : Expr) (T : Option Ty) : Prop := ∀ A, T = some A → ∃ args, c = .UninterpretedCall drop [A] args
-
-theorem rebuildComps_dropComp {drop : Id} {x : Expr} :
-    ∀ (j : Int) (Ts : List (Option Ty)), Pairs (DropComp drop) (rebuildComps drop x j Ts) Ts
-  | _, [] => .nil
-  | j, T :: Ts => by
-    refine .cons ?_ (rebuildComps_dropComp (j + 1) Ts)
-    rintro A rfl
-    exact ⟨_, rfl⟩
-
-theorem pairs_length {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β}, Pairs R l₁ l₂ → l₁.length = l₂.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ t => by simp only [List.length_cons, pairs_length t]
 
 /-- The values of the components of such a tuple are of `Sums`. -/
 theorem dropComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
@@ -405,7 +376,7 @@ theorem dropComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty
       exact .free (bagFree_of_enc t he)
     | some B =>
       obtain ⟨args, rfl⟩ := hc B hT
-      obtain ⟨A0, rfl, rfl, hA⟩ := rebuildT_some hT
+      obtain ⟨A0, rfl, rfl, hA, -⟩ := rebuildT_some hT
       obtain ⟨T, eT, hT', hd⟩ := drop_deep hD hN hres0 h1
       rw [resolve_all_closed hO _ [_] (by simp [closedTys, (hres _ hA).1]), erase_all, erase_all, (hres _ hA).2] at eT
       simp only [List.cons.injEq, and_true] at eT

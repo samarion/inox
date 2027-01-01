@@ -1179,4 +1179,26 @@ theorem nth_append_length : ∀ (pre : List Value) (v : Value) (rest : List Valu
     rw [show ((pre.length + 1 : Nat) : Int) + 1 - 1 = (pre.length : Int) + 1 by omega]
     exact this
 
+/-- The components of a tuple that the encoder gives for one whose components are bags from which it drops the keys
+of multiplicity 0 (`Ts`): calls of the function `drop` that drops them, at the type of the elements. -/
+def DropComp (drop : Id) (c : Expr) (T : Option Ty) : Prop := ∀ A, T = some A → ∃ args, c = .UninterpretedCall drop [A] args
+
+theorem rebuildComps_dropComp {drop : Id} {x : Expr} :
+    ∀ (j : Int) (Ts : List (Option Ty)), Pairs (DropComp drop) (rebuildComps drop x j Ts) Ts
+  | _, [] => .nil
+  | j, T :: Ts => by
+    refine .cons ?_ (rebuildComps_dropComp (j + 1) Ts)
+    rintro A rfl
+    exact ⟨_, rfl⟩
+
+theorem pairs_length {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β}, Pairs R l₁ l₂ → l₁.length = l₂.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ t => by simp only [List.length_cons, pairs_length t]
+
+
+theorem rebuildComps_length {drop : Id} {x : Expr} : ∀ (j : Int) (Ts : List (Option Ty)),
+    (rebuildComps drop x j Ts).length = Ts.length
+  | _, [] => rfl
+  | j, _ :: Ts => by simp only [rebuildComps, List.length_cons, rebuildComps_length (j + 1) Ts]
+
 end Inox.Bags
