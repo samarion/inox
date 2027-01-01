@@ -1112,13 +1112,14 @@ theorem visited_rt {k : Nat} {e a : SmtTerm} (hne : e ≠ m) (ha : a ∈ argsOf 
 end
 
 /-- `TameAt` as it will be once lets are walked: no `letOf e = none` field, the marks of let variables are of
-the shape of `markVar`, and no mark is in the condition of an assumption. -/
+the shape of `markVar` with a `Bare` value, and no mark is in the condition of an assumption. -/
 inductive TameF (o : Ops) (st : Bool) : Bool → SmtTerm → Prop
   | mk {v : Bool} {e : SmtTerm} : o.special e = false →
       (∀ c b, assumeOf e = some (c, b) → ((st || (o.partialFns && polarized o c)) = true →
         Free (fun t => o.call t = true) c) ∧ mentions o.special 1000 c = false ∧
         Free (fun t => (letVarOf t).isSome = true) c) →
-      (∀ x v, letVarOf e = some (x, v) → e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v) →
+      (∀ x v, letVarOf e = some (x, v) → e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v ∧
+        Free (fun s => ¬ Headless o s) v) →
       (∀ ms b, letOf e = some (ms, b) → ∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → NoShadow x b) →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
       (∀ x y, e = .and x y → (v = true → 2 ≤ (andParts e).length) ∧ ∀ q ∈ andParts e, andC [q] = q) →
@@ -1191,13 +1192,14 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameF o st v e → ∀ (k : Na
   · -- the marks of let variables
     intro x v' hv'
     obtain ⟨v, hv, -⟩ := letVarOf_rt hbd hv'
-    have he := h3 x v hv
+    obtain ⟨he, hvb⟩ := h3 x v hv
     subst he
     rw [rt_ne hne] at hv' ⊢
     simp only [withArgsOf, argsOf, List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ,
       rt_free (k - 1) _ (free_letLit hm x x)] at hv' ⊢
     simp only [letVarOf, Option.some.injEq, Prod.mk.injEq, true_and] at hv'
-    rw [hv']
+    rw [← hv']
+    exact ⟨rfl, free_replaceT (leafy_bare hO) hbare (k - 1) hvb⟩
   · -- lets don't bind their variables again
     intro ms' b' hl m' hm' x v' hv'
     obtain ⟨ms, b, hl0, hF, ⟨i, rfl⟩⟩ := letOf_rt hm hbd hl
