@@ -258,6 +258,23 @@ asked is not proved.
   holds a function of another type, as a merge of maps of functions does with the keys of its
   arguments, or one whose result and parameters are both refined, nothing tells that this function
   has results of its types at all arguments.
+- **Bags next to variables whose functions take functions of bags.** For example `f : (Bag[Int] => Int) => Int`
+  (certificate q2 of the function-quantifiers samples). The arm over the bag encoding (`varsWhy`) answers
+  the class function of the bags with the identity (`dfltBody`), where a fact of q2 needs the class of the
+  union of a bag with the empty one to be the bag itself. The quotient arm (`encodedQuotWhy`) answers
+  classes as chosen members, but it refuses the input: `congruentTyS` takes no function type whose
+  parameters are functions, because `Shape` has no function shape, so `CongruentFn` and `CongruentIn`
+  relate first-order arguments only, and the input's closures are congruent only at flat parameters
+  (`congruentAt_of_refined`, where related arguments are equal). Accepting q2 needs the input's function
+  values in `dc.fn` at `ST.fn [ST.fn [bag] int] int`: a proof that every input closure of such a type maps
+  related function arguments to related results, a fundamental theorem for the relation over the input
+  language at higher-order types. The same variable also fails four other checks of the quotient arm:
+  `exactFns` is not empty, so the encoded oracle has opaque closures while the arm's theorems take
+  `O.TypingFull`; `dc.check` of the encoded declarations (`encodedLawsB`); the core part of
+  `firstOrderCheck` (`linkCheckOn (coreVars r)`); and `dispatchTys` of `quotTypesCheck`. With these five
+  link checks skipped, the rules leave no fact of q2 uncovered: the last one needs the bags of a
+  refuted extensionality to have equal classes without an equality function of the query, which
+  `extX` gives (`extConcl`, `ExtOk` as an equality of classes, `bagSigs_ok` through `classOf_eqv`).
 - **Bags next to uninterpreted functions whose refinement of the result applies a function parameter.** For
   example `u : (n : {z | 0 < z}) (f : Int → Int) → {y | f n < y}` (samples dep4, total, and dep5, partial). Under
   total functions, the encoded interpretations need refined results at every argument of `ArgOf`
