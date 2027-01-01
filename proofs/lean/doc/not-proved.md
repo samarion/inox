@@ -485,9 +485,24 @@ evaluation:
 - Closures are observed only by application, by `ext-equal` (which applies them at the same inputs) and by `has-type`
   (which both satisfy in the guarded program). `Equals` never compares closures.
 
-This is a simulation inside one program for one pair of closures. It is smaller than the simulation across programs
-of the first route, but it is still new. Neither `Classes.Same` nor `Equivalent`, which relate closures by their
-syntax, covers it.
+This is a simulation inside one program for one pair of closures, but not a small one:
+
+- The domain of a quantifier is set by the oracle's answers to `params_have_types` (`asmD`, `Inox/FEval.lean`): the
+  values that aren't determined (`Oracle.WFC`) to be of other types. A sound oracle answers only the determined
+  questions as the semantics says (`Oracle.SoundOn O O.WF`), and answers the others freely. So the lemma must show
+  that a question about a value and the same question with the closures swapped are determined alike
+  (`Oracle.Det`, a least fixpoint over `rhsWith`). That is an induction through every question whose definition
+  applies a closure: `has-type` at function types, `function-has-type`, `function-terminates`, `congruent`,
+  `ext-equal`, invariants.
+- Stated for any two closures that agree at typed arguments, it fails: where their bodies ask questions that aren't
+  determined, a sound oracle may answer the swapped questions differently. It holds for the pair at hand because
+  `guardNoFn` keeps the parameters and the result first-order and the bodies come to no assumption
+  (`InterpsNoAsm`). So the general statement has to carry these restrictions.
+- What exists relates equal values only. Evaluation (`Joined/InterpAgree.lean`), the questions of evaluation
+  (`Joined/InterpReads.lean`), truth (`Joined/InterpTruth.lean`), the domains of quantifiers
+  (`Joined/ParamsAgreeOf.lean`, `ParamsAgree`) and the classes of types (`TyC`, `Joined/Class*.lean`) are all stated
+  at the same values in two programs. The lemma asks for all of these up to a relation on values that swaps the two
+  closures: four thousand lines for the first four alone, before the classes.
 
 ## Maps with finite key sorts
 
