@@ -185,4 +185,30 @@ theorem funAt_plainFn {L : Link} {R : InputRead} {f g : Id} {ks : List LK} {k : 
     simp [Link.sig, Link.nameAt, hp, hφ, hs]
   simp [LSig.funAt, this]
 
+/-! ## The constructors that the constructions are lowered to -/
+
+/-- **The signature of a link without quotients names a constructor of the input** of a sort that the
+link matches at one instance only (`Link.oneInst`) with a constructor of the query (`κ`): the premise
+`sig` of the rule `WT.adt`, at any type arguments. -/
+theorem ctorAt_oneInst {L : Link} {R : InputRead} {c c' s : Id} {fs : List Param} {c0 : Id}
+    {tps : List Ty} (hq : L.quots = none)
+    (hc : lookup_ctor R.ctors c = .Ok (.Constructor c0 s fs)) (ho : L.oneInst s = true)
+    (hκ : L.κ.lookup (c, s) = some c') : (L.sig R).ctorAt c tps = some c' := by
+  have h1 : (L.sig R).ctors1 c = some c' := by simp [Link.sig, hc, ho, hκ]
+  have h2 : (L.sig R).quots c = false := by simp [Link.sig, hq]
+  have h3 : (L.sig R).builds c = true := by simp [Link.sig, hq]
+  simp [LSig.ctorAt, h1, h2, h3]
+
+/-- The signature of the link names the fields that the link matches (`σ`), in each instance of a sort:
+the premise `sig` of the rule `WT.sel`. -/
+theorem fields_link (L : Link) (R : InputRead) (i f : Id) : (L.sig R).fields i f = L.σ.lookup (i, f) := rfl
+
+/-- The kind of a datatype of the input is that of the values of the instance that the link names
+for it at its type arguments (`Link.nm`): the premises `sigT` and `sigS` of constructions and
+selections are of that instance. -/
+theorem kindAt_adt_link (L : Link) (R : InputRead) (s : Id) (tps : List Ty) :
+    (L.sig R).kindAt (.ADTType s tps) =
+      some (.data (L.nm s (erase_all (Inox.Lowered.instTys (L.sig R).tenv tps)))) := by
+  simp [LSig.kindAt, instTy, Inox.Lowered.kindOfTy, Link.sig]
+
 end Inox.Joined
