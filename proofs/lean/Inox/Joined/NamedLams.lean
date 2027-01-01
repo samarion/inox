@@ -239,7 +239,7 @@ theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R
   rw [bindsOf_eq hbs] at hvs
   obtain ⟨n, hn⟩ := hsol q hq
   have hr : Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.varFacts q
-      (R.partialOf q) := partialOf_refines hO hEC hRsp hTW InterpsOk.noOpaque (stepGt_sub hO hTW) q
+      (R.partialOf q) := partialOf_refines hO hEC hRsp hTW InterpsOk.noOpaque InterpsOk.consts (stepGt_sub hO hTW) q
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) hn
   exact inlineCalls_truth hO hRsp hTW _
@@ -347,7 +347,7 @@ theorem no_solution_nameLams (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
       (d := d) (by rw [namedCheck_interps]; exact hd.1) hbs
     have hvars : (R.nameLam d).vars = R.vars ++ [(d.x, .FunctionType d.Ts d.U)] := rfl
     refine no_solution_nameLams hO hEC hRsp hTW ds (R := R.nameLam d) hd.2
-      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams⟩ hKA hq _ ?_ hv
+      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams, hit.consts⟩ hKA hq _ ?_ hv
     rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     rw [show InputRead.bindsOf { R.nameLam d with interps := is } (vs ++ [v]) = bs ++ cs from bindsOf_eq hbs']
     refine callsTyped_vars (R := { R with interps := is }) rfl rfl rfl rfl rfl ?_ hbs hcalls

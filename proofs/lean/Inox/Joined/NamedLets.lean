@@ -784,7 +784,7 @@ theorem inputSolution_nameLetsBy (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.
       fnTypedBy_ok hO hRsp hTW hf hE (fun htot E e T v => hL R rfl htot hI vs h bs hbs m E e T v) hv ht E)
       (sideVal_ok hO hRsp hTW h hbs)
     have : KeepsAdmitted O (R.nameLet d).program := hK
-    have : InterpsOk O (R.nameLet d) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+    have : InterpsOk O (R.nameLet d) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
     obtain ⟨vs', cs', h4, h5, h6, h7⟩ := inputSolution_nameLetsBy hO hEC hRsp ds (R := R.nameLet d) hTW hL h1 hd.2 h2
     refine ⟨vs', cs ++ cs', h4, h5, by rw [← List.append_assoc]; exact h6, fun d' hd' cs2 => ?_⟩
     rcases List.mem_cons.mp hd' with rfl | hd'
@@ -1066,7 +1066,7 @@ theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R 
       (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
       (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
       (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
-      (stepEv_refines hO hEC hRsp R hTW InterpsOk.noOpaque (stepGt_sub hO hTW)) R.ctx R.varFacts _ e
+      (stepEv_refines hO hEC hRsp R hTW InterpsOk.noOpaque InterpsOk.consts (stepGt_sub hO hTW)) R.ctx R.varFacts _ e
   obtain ⟨k, hk⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) h1
   rw [exprBeq_eq _ _ hst] at hk
@@ -1198,7 +1198,7 @@ theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
     refine no_solution_nameLets hO hEC hRsp hTW ds (R := R.nameLet d) (ls := ls ++ fnLets [d]) hd.2
       (by rw [hvars, List.length_append]; omega) (fun is hit hKA hq vs hc hl => h is hit hKA hq vs hc fun bs hb cs p hp =>
         hl bs hb cs p (by rwa [List.append_assoc, ← fnLets_cons]))
-      is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams⟩ hKA hq _ ?_ (fun bs2 hbs2 cs2 p hp => ?_) hv
+      is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams, hit.consts⟩ hKA hq _ ?_ (fun bs2 hbs2 cs2 p hp => ?_) hv
     swap
     · rw [show bs2 = bs ++ cs from (Result.Ok.inj (hbs'.symm.trans hbs2)).symm]
       rcases List.mem_append.mp hp with hp | hp

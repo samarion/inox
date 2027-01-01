@@ -215,7 +215,7 @@ theorem encoderSymbols_of_varsOf {certificate : Logos.Sexp} {R0 Re : InputRead}
 /-- An oracle without opaque closures admits what any input says of it. -/
 theorem _root_.Inox.Joined.InterpsOk.of_full {O : Oracle} {R : InputRead} (hTW : O.TypingFull R.program)
     (h : R.InterpsTyped O) (hf : R.SigsFit) : InterpsOk O R :=
-  ⟨h, hf, fun _ => hTW.noOpaque, fun h => absurd hTW.noOpaque h⟩
+  ⟨h, hf, fun _ => hTW.noOpaque, fun h => absurd hTW.noOpaque h, fun h => absurd hTW.noOpaque h⟩
 
 /-- Evaluation keeps closures admissible in the programs whose bodies type check generically, for an oracle that lists
 their lambdas. -/
@@ -476,7 +476,7 @@ theorem linkedAt_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : Te
       (fun t ht => htrust t (by rw [hs2, ht1, hsame.2] at ht; exact ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _)
       (fun g hg => List.contains_iff_mem.mp (List.all_eq_true.mp hguards g hg)) (hRes2 _ _)
-      hPL is ⟨hit.1, hit.2, hit.3, hit.4⟩ (hTW _) hK
+      hPL is ⟨hit.1, hit.2, hit.3, hit.4, hit.5⟩ (hTW _) hK
       ((SelfsLaws.of (R := R)
         (by rw [← addVarsL_interps, addVarsL_program, ← addParts_interps, (addParts_same _ _).1])
         ((addVarsL_ctors _ _).2.trans (addParts_same _ _).2.2.2.1)
@@ -519,7 +519,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   obtain ⟨-, bs, hbs, -⟩ := id hvs
   replace hvs : InputSolution O { R.addMade made with interps := is } vs :=
     inputSolution_addMade made hvs
-  replace hit : InterpsOk O { R.addMade made with interps := is } := ⟨hit.1, hit.2, hit.3, hit.4⟩
+  replace hit : InterpsOk O { R.addMade made with interps := is } := ⟨hit.1, hit.2, hit.3, hit.4, hit.5⟩
   replace hKA : KeepsAdmitted O
     ({ R.addMade made with interps := is } : InputRead).program := hKA
   replace hcalls : InputRead.CallsTyped O { R.addMade made with interps := is } n
@@ -855,7 +855,9 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
           ⟨hit1, hfit1, fun h => hNO (by
             simp only [Inox.BagInput.refinedIn, Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at h
             exact h.1) _,
-            fun h => hLs fun hx => h (hNO hx _)⟩ hKA (selfsB_sound hnone _) vs
+            fun h => (hLs fun hx => h (hNO hx _)).mono fun _ hl => List.mem_append_left _ hl,
+            fun h => (hLs fun hx => h (hNO hx _)).mono fun _ hl => List.mem_append_right _ hl⟩ hKA
+            (selfsB_sound hnone _) vs
           (callsTyped_fnResults h1 (hKA := hKA) (h4 _) hun hit1 _)
           fun _ _ _ _ hp => by cases hp
       · simp at h

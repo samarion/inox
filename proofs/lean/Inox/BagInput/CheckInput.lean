@@ -237,6 +237,21 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
   unfold checkVars varsChecks
   rw [hc, hve, u5, u6, hl, hp, hs, hw, ha, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10, hbg]
 
+/-- `constsCheck` doesn't read the interpretations of the input. -/
+theorem constsCheck_interps (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) (is : List Interpretation) :
+    constsCheck C { R0 with interps := is } Re LC = constsCheck C R0 Re LC := by
+  have t : ∀ gt sub ctx e, type_of ({ R0 with interps := is } : InputRead).program gt sub ctx e =
+      type_of R0.program gt sub ctx e := fun _ _ _ _ => type_of_interps _ _
+  simp only [constsCheck, constCerts, lamCertOf, lamCheckC, t]
+  rfl
+
+/-- `constsCheck` doesn't read the interpretations of the encoded input. -/
+theorem constsCheck_interps_enc (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) (js : List Interpretation) :
+    constsCheck C R0 { Re with interps := js } LC = constsCheck C R0 Re LC := by
+  unfold constsCheck exactLamsCheck otherLamsCheck
+  rw [fnFree_congr (P := ({ Re with interps := js } : InputRead).program) (Q := Re.program) rfl rfl]
+  rfl
+
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
 theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
     (R0 Re : InputRead) (js : List Interpretation) :
@@ -486,7 +501,8 @@ def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × C
       coversFirst (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics fun C0 =>
       let C := varsCover C0 R0 Re quants caps
       let Re := withMerges C Re
-      if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re && (exact || (exactFns C).isEmpty)
+      if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re && (exact || (exactFns C).isEmpty) &&
+          constsCheck C R0 Re (lamsCertOf C R0 Re)
       then some (L, C) else none
   | none => none
 
@@ -502,7 +518,25 @@ theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink
     split at h
     · next h1 =>
       cases h
-      exact ⟨varsCover_ok _ _ _ _ _, (Bool.and_eq_true _ _ ▸ h1).1⟩
+      simp only [Bool.and_eq_true] at h1
+      exact ⟨varsCover_ok _ _ _ _ _, h1.1.1⟩
+    · cases h
+  · cases h
+
+/-- The constant lambdas of the quantifier steps of the encoded input of `varsOf` are encodings of those of the input. -/
+theorem varsOf_consts {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) :
+    constsCheck C R0 (withMerges C Re) (lamsCertOf C R0 (withMerges C Re)) = true := by
+  unfold varsOf at h
+  split at h
+  · obtain ⟨⟨quants, caps, exact⟩, -, h⟩ := List.exists_of_findSome?_eq_some h
+    obtain ⟨C0, -, h⟩ := coversFirst_some h
+    simp only at h
+    split at h
+    · next h1 =>
+      cases h
+      simp only [Bool.and_eq_true] at h1
+      exact h1.2
     · cases h
   · cases h
 
@@ -583,23 +617,29 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hKA : KeepsAdmitted (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
       ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) (withInterps C { R0 with interps := is } Re).program)
     (hin : exactFns C ≠ [] → O.AdmitsTyped ({ R0 with interps := is } : InputRead).program
-      ((certLams C R0).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)))
+      ((certLams C R0 ++ Inox.Joined.constLamsOf (R0.simps.map Prod.fst)).map fun
+        | .LambdaEntry ps b ctx => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
       (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
-      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
+        (lamEntries Re ++ Re.constEntries)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  have hv0 := h
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA
   simp only [withMerges, withInterps] at this
+  have hcc := varsOf_consts hv0
+  rw [← constsCheck_interps _ _ _ _ is, withMerges, constsCheck_interps_enc,
+    ← constsCheck_interps_enc _ _ _ _ (allInterps C { R0 with interps := is } Re)] at hcc
   refine no_solution_of_checkVars (Li := Li) hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ ?_ hit hQ
     (guardsOk_interps_r _ hGd) hQS hGP hk hkS
-    (fun hx ps b ctx hl => hin hx ps b ctx ?_)
+    (fun hx ps b ctx hl => hin hx ps b ctx ?_) ?_ (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h9 h4 h8 h5 h6 h7 => hno O1 h1 h2
       (fun Q hp => h3 Q fun hx => by
         have := hp hx
@@ -611,6 +651,12 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     cases e
     have hm := lams_lamsCertOf C R0 (withMerges C Re)
       (LamsCert.allCerts_fst (lamsCertOf C R0 (withMerges C Re)) ▸ List.mem_map_of_mem (f := Prod.fst) hm)
-    exact List.mem_map.2 ⟨_, hm, rfl⟩
+    exact List.mem_map.2 ⟨_, List.mem_append_left _ hm, rfl⟩
+  · exact hcc
+  · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
+    cases e
+    have hm := List.mem_map_of_mem (f := Prod.fst) hm
+    rw [constCerts_fst] at hm
+    exact List.mem_map.2 ⟨_, List.mem_append_right _ hm, rfl⟩
 
 end Inox.BagInput

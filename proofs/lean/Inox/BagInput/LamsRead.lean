@@ -6,6 +6,7 @@ public import Inox.BagInput.UnintTypes
 public import Inox.Joined.LamInstances
 public import Inox.Joined.ProgLamsCheck
 public import Inox.Lams
+public import Inox.Joined.ExactInhab
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -140,5 +141,19 @@ def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
       | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert ps b ctx)
     inst := Gi
     instE := instsOf Re (lamCalls Re Le) }
+
+/-- The certificates of the constant lambdas of the quantifier steps of the input (`Inox.Joined.constLamsOf`), each
+with the encoding of its lambda among those of the encoded input. -/
+def constCerts (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) : List (LambdaEntry × LamCert) :=
+  let Le := LC.entries ++ Inox.Joined.constLamsOf (Re.simps.map Prod.fst)
+  (Inox.Joined.constLamsOf (R0.simps.map Prod.fst)).map fun
+    | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx,
+        (lamCertOf C R0 (LC.inst ++ sigInsts (inSigs C R0)) Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩)
+
+theorem constCerts_fst (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) :
+    (constCerts C R0 Re LC).map Prod.fst = Inox.Joined.constLamsOf (R0.simps.map Prod.fst) := by
+  simp only [constCerts, List.map_map]
+  conv => rhs; rw [← List.map_id (Inox.Joined.constLamsOf _)]
+  congr 1
 
 end Inox.BagInput

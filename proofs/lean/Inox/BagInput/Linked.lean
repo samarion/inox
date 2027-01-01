@@ -138,7 +138,7 @@ def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String ×
   let G := eqInsts R0 (inAds C R0.program)
   let G' := eqInsts Re (encAds C Re.program)
   [("functions are total and the input admits its lambdas, if quantifiers or functions take functions",
-      (exactFns C).isEmpty || Re.total && admitsTypedB R0 ((certLams C R0).map fun
+      (exactFns C).isEmpty || Re.total && admitsTypedB R0 ((certLams C R0 ++ Inox.Joined.constLamsOf (R0.simps.map Prod.fst)).map fun
         | .LambdaEntry ps b ctx => (ps, b, ctx))),
     ("the names of the encoder are those of the coverage", L.N.wbag == C.names.wbag),
     ("the bodies of the functions of the input type check generically", genericB R0),
@@ -387,7 +387,7 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
-        (lamEntries (withMerges C Re))) →
+        (lamEntries (withMerges C Re) ++ (withMerges C Re).constEntries)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨-, hv⟩ := varsOf_sound h
@@ -460,7 +460,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
-        (lamEntries (withMerges C Re))) →
+        (lamEntries (withMerges C Re) ++ (withMerges C Re).constEntries)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro vs

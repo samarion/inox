@@ -35,12 +35,13 @@ open Inox.Semantics
 
 /-- The interpretations of the input are of the types that it declares for their functions: as values
 (`InputRead.InterpsTyped`), and in the types that they name (`InputRead.SigsFit`). The oracle admits what the
-input says that it admits (`InputRead.exact`, `InputRead.admLams`). -/
+input says that it admits (`InputRead.exact`, `InputRead.admLams`, `InputRead.constEntries`). -/
 class InterpsOk (O : Oracle) (R : InputRead) : Prop where
   typed : R.InterpsTyped O
   fit : R.SigsFit
   noOpaque : R.exact = false → O.NoOpaque R.program
   lams : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.admLams
+  consts : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.constEntries
 
 /-- An instance of an uninterpreted function that a checker reads is of its first declaration, without
 type parameters. -/
