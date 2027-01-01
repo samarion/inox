@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 01:33 (Zurich).
+Last update: January 1, 2027, 01:56 (Zurich).
 
 ## The goal
 
@@ -29,8 +29,8 @@ The proof has one statement and one pipeline.
 What the theorems assume is listed in [What is not proved yet](not-proved.md#what-the-theorems-assume). One of these premises is on
 the input's own functions, `AssumptionsAlike`: what they assume about function values holds alike of values that give the
 same results. Nothing is needed where they assume nothing about function values (`asmsAlike_of_fixed`). For the others it
-is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise is to be
-weakened: by an argument on paper, it asks too much of assumptions under type bindings that evaluation never reaches, so it fails for programs that are fine.
+is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise asks this only of
+assumptions that evaluation can come to (`AsmAt`), from the sixteenth batch on.
 
 ## The pull requests
 
@@ -38,7 +38,7 @@ weakened: by an argument on paper, it asks too much of assumptions under type bi
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; the sixteenth batch is being collected |
+| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, is being built |
 
 ## Status
 
@@ -113,8 +113,7 @@ request, and when the version of Logos or the statement of the theorem changes, 
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
    is a proposition; and functions may assume well-founded propositions about function values (done, `assumptions-about-function-values`).
-   The check that no recursion reaches them is proved on that branch, for the sixteenth batch. Next: that the assumptions of a typed program are typed at each instance, and a premise that asks only
-   about assumptions that evaluation can reach, which starts the sixteenth batch.
+   The check that no recursion reaches them is proved on that branch, for the sixteenth batch. The weaker premise is in the sixteenth batch too. Next: that the assumptions of a typed program are typed at each instance.
 7. Under total functions, an uninterpreted function whose refined result applies a function parameter is refused next to bags. The guard of its results then
    calls a closure that may call the function again, so the proof needs an argument why that ends (`notes/function-parameter-guards.md` on `unint-result-calls`).
 8. Take up the certificates that are still refused, and the clean-up.
@@ -190,6 +189,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 01:56.** `sixteenth-batch` starts, on the fifteenth. Merged so far, not built together yet: one meaning of the starts of calls (`laterStarts` in place of `openStarts`) and the weaker
+  premise on assumptions (`assumptions-about-function-values`); steps whose facts no proof uses are left out (`function-value-witnesses-tenth`); quantifiers over function values read the failures of codes
+  (`quantifier-function-values-15`); a datatype value is built only where its invariant holds, also where that is a proposition (`datatype-prop-invariants`); and witnesses of quantifiers over sets (`set-witnesses`, which accepts no
+  more inputs yet). The checker is built and measured first, then the proofs, once. Still to come: chained clauses in the checks of instances, guarded definitions, functions on bags and maps over finite keys in datatypes.
 - **January 1, 01:33.** The fifteenth batch passes the full build. It accepts 80 of the 87 generated inputs with quantifiers under total functions (68 before) and 77 of
   88 under partial functions (64 before). Of those left, all but two are at sets and function values, which two threads take; the others are a map and a pair in a premise that may
   get stuck. Two regression certificates are lost: an instance of the associativity law isn't covered with either meaning of the starts of calls
