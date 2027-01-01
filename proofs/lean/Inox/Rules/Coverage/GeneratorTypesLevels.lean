@@ -27,12 +27,10 @@ them is that they mention no symbol of no stored meaning, and that where a resul
 symbol that the instance makes, as the assertion of a refinement `(= lt y)` is, that symbol is
 defined (`ROK`).
 
-The values checked are `Known`. That leaves out the check of a quotient's value by the contract or
-membership generator, which reads it as its representation `rep`, a sealed symbol, and checks the
-fields of `rep` at types that mention the selections of `rep`: the predicates of those types are not
-`Known`, though they mention `rep` only under a selector, so `ok_levels` does not apply to them. The
-theorems here ask that there are no quotients or that the generator is the free or capture one
-(`TOps.NoReads`).
+The values checked are `Known`. The check of a quotient's value by the contract or membership
+generator reads it as its representation `rep`, whose meaning is its step, as the checker makes it
+(`addDefinitions`) and as `quotRep` models it: `rep` is then known, as are the selections of its
+fields in the predicates of their types.
 -/
 
 namespace Inox.Rules.Coverage.Gen
@@ -315,11 +313,6 @@ theorem rk_assuming {s : St} {k : Check} {c : SmtTerm} (hk : RK X s k) (hc : Fre
     hk.2.2 hk.2.2⟩
 
 /-! ## What the model needs of its operations -/
-
-/-- The checks that read no representation of a quotient: those of the free and capture generators,
-and all of them where the program has no quotients. -/
-def TOps.NoReads (t : TOps) (g : TGen) : Prop :=
-  g = .free ∨ g = .capture ∨ ∀ s as T d, t.sortDef s as T = some d → d.quotient = false
 
 /-- What the typings need of their operations, beside what `Good2` asks of the expression generator:
 the operations mention only what their operands do, and the constants of the encoding, the selectors
@@ -611,19 +604,19 @@ theorem Check.rk_assumings {s : St} {k : Check} (hk : RK X s k) : ∀ (doms : Li
 /-- The checks at the depth `n` rank their steps: on a path of a blocker closed before, of a known
 value, in a type whose predicates are known, the check gives a result, and keeps the steps ranked. -/
 def TrecRanked (t : TOps) (X : Ctx) (n : Nat) : Prop :=
-  ∀ g inDomain ground p tp x st s, t.NoReads g → Inv2 X s → X.isB p → Free (Unclosed X s) p → Known X s x →
+  ∀ g inDomain ground p tp x st s, Inv2 X s → X.isB p → Free (Unclosed X s) p → Known X s x →
     tp.Preds (Known X s) → OkAt X s.next s (trec t g inDomain ground n p tp x st) (fun s' k => RK X s' k)
 
 section
 variable {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked t X n)
 include hT ih
 
-theorem okAt_typeCheck (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s : St} (hs : Inv2 X s)
+theorem okAt_typeCheck (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s)
     {p : SmtTerm} (tp : Typ) {x : SmtTerm} (hpB : X.isB p) (hp : Free (Unclosed X s) p) (hx : Known X s x)
     (htp : tp.Preds (Known X s)) :
     OkAt X s.next s (typeCheck t g inDomain ground n p tp x) (fun s' r => Free (Unclosed X s') r ∧ ROK X s' r) := by
   unfold typeCheck
-  refine okAt_bind (ih g inDomain ground p tp x {} s hg hs hpB hp hx htp) fun s1 k hs1 g1 hk => ?_
+  refine okAt_bind (ih g inDomain ground p tp x {} s hs hpB hp hx htp) fun s1 k hs1 g1 hk => ?_
   refine okAt_bind (okAt_meaningU hs1 _ _ (fun d T e hm => absurd (hT.markerNotMade _ _ _ d T e) (by simp [hm]))
     hk.2.2) fun s2 _ hs2 g2 _ => okAt_pure hs2 ⟨free_unclosed_grows g2 hk.1, hk.2.1.grows g2⟩
 
@@ -641,7 +634,7 @@ theorem okAt_trecParams {w : SmtTerm} (hwB : X.isB w) : ∀ (ps : List (SmtTerm 
     have hw1 := free_unclosed_grows g1 hw
     have hT' : (T.subst σ).Preds (Known X s1) :=
       known_subst hT.good (fun q hq => hσ q hq s1) (Typ.preds_grows g1 hT1)
-    refine okAt_bind (okAt_weaken (okAt_typeCheck hT ih .free false false (.inl rfl) hs1 _ hwB hw1 (hka s1) hT')
+    refine okAt_bind (okAt_weaken (okAt_typeCheck hT ih .free false false hs1 _ hwB hw1 (hka s1) hT')
       g1.next) fun s2 q hs2 g2 hq => ?_
     refine okAt_bind (okAt_guarded hT.good hs2 _ (free_unclosed_grows g2 hw1) (guard_of_rok hq.1 hq.2))
       fun s3 _ hs3 g3 _ => ?_
@@ -666,7 +659,7 @@ theorem okAt_trecParams {w : SmtTerm} (hwB : X.isB w) : ∀ (ps : List (SmtTerm 
         exact hT.marker _ (instP_unclosed s3) _ _ _
           (Typ.preds_mono (fun _ h => Known.unclosed h) _ (Typ.preds_grows g13 hT')) (hka s3).unclosed
 
-theorem okAt_trecFn (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s : St} (hs : Inv2 X s) {p : SmtTerm}
+theorem okAt_trecFn (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s) {p : SmtTerm}
     (ps : List (SmtTerm × Typ)) (dep : Bool) (cod : Typ) (T : SmtType) {x : SmtTerm} (st : RState) (cs : String)
     (hpB : X.isB p) (hp : Free (Unclosed X s) p) (hx : Known X s x) (hps : Typ.PredsP (Known X s) ps)
     (hcod : cod.Preds (Known X s)) :
@@ -682,13 +675,13 @@ theorem okAt_trecFn (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s : 
   have g12 := g1.trans g2
   have happ : Known X s2 (t.apply T x args) :=
     hT.apply _ (instP_bad hT.good s2) T x args (hx.grows g12) (fun a h => ha a h s2)
-  refine okAt_bind (okAt_weaken (ih g inDomain ground w _ _ st s2 hg hs2 hwB (free_unclosed_grows g2 hw) happ
+  refine okAt_bind (okAt_weaken (ih g inDomain ground w _ _ st s2 hs2 hwB (free_unclosed_grows g2 hw) happ
     (known_subst hT.good (fun q h => hσ q h s2) (Typ.preds_grows g12 hcod))) g12.next) fun s3 k hs3 g3 hk =>
     okAt_pure hs3 ?_
   exact rk_under (Check.rk_assumings hk doms fun d h => free_unclosed_grows g3 (hd d h))
     (free_unclosed_grows (g2.trans g3) hw) (hc s3).unclosed
 
-theorem okAt_trecSigma (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p : SmtTerm} (hpB : X.isB p) :
+theorem okAt_trecSigma (g : TGen) (inDomain ground : Bool) {p : SmtTerm} (hpB : X.isB p) :
     ∀ (ps : List (SmtTerm × Typ)) (i : Nat) (S : SmtType) (x : SmtTerm) (st : RState)
       (σ : List (SmtTerm × SmtTerm)) (ks : List Check) (cs : String) (s : St), Inv2 X s →
     Free (Unclosed X s) p → Known X s x → Typ.PredsP (Known X s) ps → (∀ q ∈ σ, Known X s q.2) →
@@ -710,7 +703,7 @@ theorem okAt_trecSigma (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p
           (fun s' r => (∀ q ∈ r.1, Known X s' q.2) ∧ ∀ k ∈ r.2, RK X s' k) := by
       intro s2 k hs2 g2 hk
       have g12 := g1.trans g2
-      refine okAt_weaken (okAt_trecSigma g inDomain ground hg hpB ps (i + 1) S x st _ _ cs s2 hs2
+      refine okAt_weaken (okAt_trecSigma g inDomain ground hpB ps (i + 1) S x st _ _ cs s2 hs2
         (free_unclosed_grows g12 hp) (hx.grows g12) (Typ.predsP_grows g12 hps) ?_ ?_) g12.next
       · intro q hq
         rcases List.mem_append.mp hq with h | h
@@ -722,12 +715,12 @@ theorem okAt_trecSigma (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p
         · simp only [List.mem_singleton] at h; subst h; exact hk
     dsimp only
     split
-    · exact okAt_bind (okAt_weaken (ih g inDomain ground p T _ st s1 hg hs1 hpB hp1 (hsel.grows g1)
+    · exact okAt_bind (okAt_weaken (ih g inDomain ground p T _ st s1 hs1 hpB hp1 (hsel.grows g1)
         (Typ.preds_grows g1 hT1)) g1.next) hcont
     · refine okAt_bind (okAt_weaken (okAt_guardedBy hT.good hs1 _ cs hpB hp1 (rk_all hks1).1) g1.next)
         fun s2 pv hs2 g2 hpv => ?_
       have g12 := g1.trans g2
-      refine okAt_bind (okAt_weaken (ih g inDomain ground pv _ _ st s2 hg hs2 hpv.1 hpv.2 (hsel.grows g12)
+      refine okAt_bind (okAt_weaken (ih g inDomain ground pv _ _ st s2 hs2 hpv.1 hpv.2 (hsel.grows g12)
         (known_subst hT.good (fun q h => (hσ1 q h).grows g2) (Typ.preds_grows g12 hT1))) g12.next)
         fun s3 k hs3 g3 hk => ?_
       have g13 := g12.trans g3
@@ -737,7 +730,7 @@ theorem okAt_trecSigma (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p
       exact okAt_bind (okAt_pure (Q := fun s' (k : Check) => RK X s' k) hs4 ⟨hr.1, hr.2, free_unclosed_grows g4 hk.2.2⟩)
         fun s5 k' hs5 g5 hk' => hcont s5 k' hs5 ((g2.trans g3).trans (g4.trans g5)) hk'
 
-theorem okAt_trecFields (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {b x : SmtTerm}
+theorem okAt_trecFields (g : TGen) (inDomain ground : Bool) {b x : SmtTerm}
     (σ : List (SmtTerm × SmtTerm)) (st : RState) (hbB : X.isB b) :
     ∀ (fs : List (SmtTerm × SmtTerm × Typ)) (s : St), Inv2 X s → Free (Unclosed X s) b → Known X s x →
     (∀ q ∈ σ, Known X s q.2) → (∀ f ∈ fs, Outer X f.2.1 ∧ f.2.2.Preds (Outer X)) →
@@ -746,9 +739,9 @@ theorem okAt_trecFields (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {
   | (v, sel, T) :: fs, s, hs, hb, hx, hσ, hfs => by
     unfold trecFields
     have h1 := hfs (v, sel, T) (by simp)
-    refine okAt_bind (ih g inDomain ground b _ _ st s hg hs hbB hb (known_apply hT.good (Known.of_outer h1.1) hx)
+    refine okAt_bind (ih g inDomain ground b _ _ st s hs hbB hb (known_apply hT.good (Known.of_outer h1.1) hx)
       (known_subst hT.good hσ (Typ.preds_mono (fun _ h => Known.of_outer h) T h1.2))) fun s1 k hs1 g1 hk => ?_
-    refine okAt_bind (okAt_weaken (okAt_trecFields g inDomain ground hg σ st hbB fs s1 hs1 (free_unclosed_grows g1 hb)
+    refine okAt_bind (okAt_weaken (okAt_trecFields g inDomain ground σ st hbB fs s1 hs1 (free_unclosed_grows g1 hb)
       (hx.grows g1) (fun q h => (hσ q h).grows g1) fun f hf => hfs f (by simp [hf])) g1.next)
       fun s2 ks hs2 g2 hks => okAt_pure hs2 ?_
     intro k' hk'
@@ -764,7 +757,7 @@ theorem known_test {s : St} {c : ConsDef} (one : Bool) {x : SmtTerm} (hc : Outer
   · exact free_bool (bad_leaf hT.good s) _
   · exact known_apply hT.good (Known.of_outer hc) hx
 
-theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p x e : SmtTerm} (st : RState)
+theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) {p x e : SmtTerm} (st : RState)
     (one : Bool) (hpB : X.isB p) {de : native_String} {Te : SmtType} (he : e = .UConst de Te) (hem : X.made de = true)
     (heb : ∀ T', ¬ X.isB (.UConst de T')) {ne : Nat} (hei : X.idx de = some ne) :
     ∀ (cons : List ConsDef) (cs : String) (s : St), Inv2 X s → Free (Unclosed X s) p → Known X s x → ne < s.next →
@@ -782,7 +775,7 @@ theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p 
     have hrec : ∀ s', Inv2 X s' → Grows X s.next s s' →
         OkAt X s.next s' (trecCons t g inDomain ground n p x e st one cons cs)
           (fun s' r => ∀ q ∈ r, Free (Unclosed X s') q.1 ∧ RK X s' q.2) := fun s' hs' g' =>
-      okAt_weaken (okAt_trecCons g inDomain ground hg st one hpB he hem heb hei cons cs s' hs'
+      okAt_weaken (okAt_trecCons g inDomain ground st one hpB he hem heb hei cons cs s' hs'
         (free_unclosed_grows g' hp) (hx.grows g') (Nat.lt_of_lt_of_le hne g'.next) (hnc g') hrest) g'.next
     split
     · refine okAt_bind (okAt_fresh hT.good hs "b" .Bool) fun s1 b hs1 g1 ⟨d, hf, hn, hc1, hfe⟩ => ?_
@@ -794,7 +787,7 @@ theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p 
       have hb : Free (Unclosed X s2) b := by rw [hf.eq]; exact free_closed_uconst (by rw [h2]; simp)
       have g12 := g1.trans g2
       dsimp only
-      refine okAt_bind (okAt_weaken (okAt_trecFields hT ih g inDomain ground hg _ st hbB c.fields s2 hs2 hb
+      refine okAt_bind (okAt_weaken (okAt_trecFields hT ih g inDomain ground _ st hbB c.fields s2 hs2 hb
         (hx.grows g12) ?_ hc.2) g12.next) fun s3 ks hs3 g3 hks => ?_
       · intro q hq
         obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hq
@@ -815,16 +808,16 @@ theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p 
           hrec s1 hs1 g1
       · exact hrec s hs (Grows.refl _ s)
 
-theorem okAt_trecTuple (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {p : SmtTerm} (hpB : X.isB p) :
+theorem okAt_trecTuple (g : TGen) (inDomain ground : Bool) {p : SmtTerm} (hpB : X.isB p) :
     ∀ (ts : List Typ) (S : SmtType) (i : Nat) (x : SmtTerm) (st : RState) (s : St), Inv2 X s →
     Free (Unclosed X s) p → Known X s x → Typ.PredsL (Known X s) ts →
     OkAt X s.next s (trecTuple t g inDomain ground n p ts S i x st) (fun s' ks => ∀ k ∈ ks, RK X s' k)
   | [], _, _, _, _, s, hs, _, _, _ => by unfold trecTuple; exact okAt_pure hs (by simp)
   | T :: ts, S, i, x, st, s, hs, hp, hx, ⟨h1, h2⟩ => by
     unfold trecTuple
-    refine okAt_bind (ih g inDomain ground p T _ st s hg hs hpB hp
+    refine okAt_bind (ih g inDomain ground p T _ st s hs hpB hp
       (known_apply hT.good (Known.of_outer (hT.tupleSel S i)) hx) h1) fun s1 k hs1 g1 hk => ?_
-    refine okAt_bind (okAt_weaken (okAt_trecTuple g inDomain ground hg hpB ts S (i + 1) x st s1 hs1
+    refine okAt_bind (okAt_weaken (okAt_trecTuple g inDomain ground hpB ts S (i + 1) x st s1 hs1
       (free_unclosed_grows g1 hp) (hx.grows g1) (Typ.predsL_grows g1 h2)) g1.next) fun s2 ks hs2 g2 hks =>
       okAt_pure hs2 ?_
     intro k' hk'
@@ -844,7 +837,7 @@ omit hT ih in
 theorem notC_uconst (d : native_String) (T : SmtType) : notC (.UConst d T) = .not (.UConst d T) := rfl
 
 set_option maxHeartbeats 1000000 in
-theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s : St} (hs : Inv2 X s) {p : SmtTerm}
+theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s) {p : SmtTerm}
     (tp d cod : Typ) (T : SmtType) {x : SmtTerm} (st : RState) (cs : String) (hpB : X.isB p)
     (hp : Free (Unclosed X s) p) (hx : Known X s x) (htp : tp.Preds (Known X s)) (hd : d.Preds (Known X s))
     (hcod : cod.Preds (Known X s)) :
@@ -947,15 +940,15 @@ theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s :
   have hnc4_14 : d4 ∉ s14.clauses.closed := g1314.not_closed hnc412 f4.made i4 (by omega)
   have hb2_14 := free_unclosed_grows g1314 hb2
   -- the checks of the parts
-  refine okAt_bind' (ih g inDomain ground b2 tp rest _ s14 hg hs14 hb2B hb2_14 (hrest s14) (Typ.preds_grows g014 htp))
+  refine okAt_bind' (ih g inDomain ground b2 tp rest _ s14 hs14 hb2B hb2_14 (hrest s14) (Typ.preds_grows g014 htp))
     (by omega) fun s15 k1 hs15 g15 hk1 => ?_
   have m15 := g15.next
   have g015 := g014.trans (g15.weaken (by omega))
-  refine okAt_bind' (ih g inDomain ground b2 d key st s15 hg hs15 hb2B (free_unclosed_grows g15 hb2_14) (hkey s15)
+  refine okAt_bind' (ih g inDomain ground b2 d key st s15 hs15 hb2B (free_unclosed_grows g15 hb2_14) (hkey s15)
     (Typ.preds_grows g015 hd)) (by omega) fun s16 k2 hs16 g16 hk2 => ?_
   have m16 := g16.next
   have g016 := g015.trans (g16.weaken (by omega))
-  refine okAt_bind' (ih g inDomain ground b2 cod value st s16 hg hs16 hb2B
+  refine okAt_bind' (ih g inDomain ground b2 cod value st s16 hs16 hb2B
     (free_unclosed_grows (g15.trans (g16.weaken (by omega))) hb2_14) (hval s16) (Typ.preds_grows g016 hcod))
     (by omega) fun s17 k3 hs17 g17 hk3 => ?_
   have m17 := g17.next
@@ -974,7 +967,7 @@ theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s :
     (fun n' hn' => by rw [i4] at hn'; cases hn'; exact ⟨by omega, by omega⟩) hb2_17 hpts.1
     (free_ite (unclosed_leaf s17) hc17 (free_bool (unclosed_leaf s17) true) hpts.1)) fun s18 _ hs18 g18 h18 => ?_
   have g018 := g017.trans g18
-  refine okAt_bind' (ih g inDomain ground p cod dflt st s18 hg hs18 hpB (free_unclosed_grows g018 hp) (hdf s18)
+  refine okAt_bind' (ih g inDomain ground p cod dflt st s18 hs18 hpB (free_unclosed_grows g018 hp) (hdf s18)
     (Typ.preds_grows g018 hcod)) (by have := g18.next; omega) fun s19 kd hs19 g19 hkd => ?_
   have g019 := g018.trans (g19.weaken (by have := g18.next; omega))
   refine okAt_bind' (okAt_storeReads hT hs19 g tp cod inDomain (Typ.preds_grows g019 htp) (hx.grows g019))
@@ -987,7 +980,7 @@ theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s :
     exact free_unclosed_grows g1820 (free_ite (unclosed_leaf s18) (hE.grows g818).unclosed
       (free_bool (unclosed_leaf s18) true) (free_unclosed_grows g18 hpts.2.2))
 set_option maxHeartbeats 1000000 in
-theorem okAt_trecSet (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s : St} (hs : Inv2 X s) {p : SmtTerm}
+theorem okAt_trecSet (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s) {p : SmtTerm}
     (tp b : Typ) (T : SmtType) {x : SmtTerm} (st : RState) (cs : String) (hpB : X.isB p)
     (hp : Free (Unclosed X s) p) (hx : Known X s x) (htp : tp.Preds (Known X s)) (hb : b.Preds (Known X s)) :
     OkAt X s.next s (trecSet t g inDomain ground n p tp b T x st cs) (fun s' k => RK X s' k) := by
@@ -1085,11 +1078,11 @@ theorem okAt_trecSet (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s :
   have hnc4_14 : d4 ∉ s14.clauses.closed := g1314.not_closed hnc412 f4.made i4 (by omega)
   have hb2_14 := free_unclosed_grows g1314 hb2
   -- the checks of the parts
-  refine okAt_bind' (ih g inDomain ground b2 tp rest _ s14 hg hs14 hb2B hb2_14 (hrest s14) (Typ.preds_grows g014 htp))
+  refine okAt_bind' (ih g inDomain ground b2 tp rest _ s14 hs14 hb2B hb2_14 (hrest s14) (Typ.preds_grows g014 htp))
     (by omega) fun s15 k1 hs15 g15 hk1 => ?_
   have m15 := g15.next
   have g015 := g014.trans (g15.weaken (by omega))
-  refine okAt_bind' (ih g inDomain ground b2 b elem st s15 hg hs15 hb2B (free_unclosed_grows g15 hb2_14) (helem s15)
+  refine okAt_bind' (ih g inDomain ground b2 b elem st s15 hs15 hb2B (free_unclosed_grows g15 hb2_14) (helem s15)
     (Typ.preds_grows g015 hb)) (by omega) fun s17 k2 hs17 g17 hk2 => ?_
   have m17 := g17.next
   have g1417 : Grows X s14.next s14 s17 := g15.trans (g17.weaken (by omega))
@@ -1130,7 +1123,7 @@ theorem okAt_trecSet (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s :
       (free_bool (unclosed_leaf s18) true) (free_unclosed_grows g18 hpts.2.2))
 
 set_option maxHeartbeats 1000000 in
-theorem okAt_trecBag (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s : St} (hs : Inv2 X s) {p : SmtTerm}
+theorem okAt_trecBag (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s) {p : SmtTerm}
     (tp b : Typ) (T : SmtType) {x : SmtTerm} (st : RState) (cs : String) (hpB : X.isB p)
     (hp : Free (Unclosed X s) p) (hx : Known X s x) (htp : tp.Preds (Known X s)) (hb : b.Preds (Known X s)) :
     OkAt X s.next s (trecBag t g inDomain ground n p tp b T x st cs) (fun s' k => RK X s' k) := by
@@ -1234,14 +1227,14 @@ theorem okAt_trecBag (g : TGen) (inDomain ground : Bool) (hg : t.NoReads g) {s :
   have hnc4_14 : d4 ∉ s14.clauses.closed := g1314.not_closed hnc412 f4.made i4 (by omega)
   have hb2_14 := free_unclosed_grows g1314 hb2
   -- the checks of the parts
-  refine okAt_bind' (ih g inDomain ground b2 tp rest _ s14 hg hs14 hb2B hb2_14 (hrest s14) (Typ.preds_grows g014 htp))
+  refine okAt_bind' (ih g inDomain ground b2 tp rest _ s14 hs14 hb2B hb2_14 (hrest s14) (Typ.preds_grows g014 htp))
     (by omega) fun s15 k1 hs15 g15 hk1 => ?_
   have m15 := g15.next
   have g015 := g014.trans (g15.weaken (by omega))
-  refine okAt_bind' (ih g inDomain ground b2 b elem st s15 hg hs15 hb2B (free_unclosed_grows g15 hb2_14) (helem s15)
+  refine okAt_bind' (ih g inDomain ground b2 b elem st s15 hs15 hb2B (free_unclosed_grows g15 hb2_14) (helem s15)
     (Typ.preds_grows g015 hb)) (by omega) fun s16 k2 hs16 g16 hk2 => ?_
   have m16 := g16.next
-  refine okAt_bind' (ih g inDomain ground b2 (.other .Int) mult st s16 hg hs16 hb2B
+  refine okAt_bind' (ih g inDomain ground b2 (.other .Int) mult st s16 hs16 hb2B
     (free_unclosed_grows (g15.trans (g16.weaken (by omega))) hb2_14) (hmult s16) trivial)
     (by omega) fun s17 k3 hs17 g17 hk3 => ?_
   have m17 := g17.next
@@ -1296,14 +1289,14 @@ theorem branches_ne {f : Check → SmtTerm} {d : native_String} {T : SmtType} :
   | _ :: _ => fun h => by simp at h
 
 theorem trecRanked_zero {t : TOps} : TrecRanked t X 0 := by
-  intro g inDomain ground p tp x st s _ hs _ _ _ _
+  intro g inDomain ground p tp x st s hs _ _ _ _
   unfold trec
   exact okAt_bind (okAt_outside hs _) fun s1 _ hs1 _ _ => okAt_pure hs1 (rk_trivial s1)
 
 set_option maxHeartbeats 4000000 in
 theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked t X n) :
     TrecRanked t X (n + 1) := by
-  intro g inDomain ground p tp x st s hg hs hpB hp hx htp
+  intro g inDomain ground p tp x st s hs hpB hp hx htp
   have hG := hT.good
   have htriv := rk_trivial (X := X) s
   cases tp with
@@ -1333,7 +1326,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
     split
     · exact okAt_storeType hT hs _ _ _ _ htp hx
     split
-    · exact okAt_trecFn hT ih _ _ _ hg hs _ _ _ _ _ _ hpB hp hx (Typ.predsP_of_predsL _ htp.1) htp.2
+    · exact okAt_trecFn hT ih _ _ _ hs _ _ _ _ _ _ hpB hp hx (Typ.predsP_of_predsL _ htp.1) htp.2
     · exact okAt_storeType hT hs _ _ _ _ htp hx
   | pi ps cod T =>
     rw [trec]
@@ -1342,7 +1335,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
     split
     · exact okAt_storeType hT hs _ _ _ _ htp hx
     split
-    · exact okAt_trecFn hT ih _ _ _ hg hs _ _ _ _ _ _ hpB hp hx htp.1 htp.2
+    · exact okAt_trecFn hT ih _ _ _ hs _ _ _ _ _ _ hpB hp hx htp.1 htp.2
     · exact okAt_storeType hT hs _ _ _ _ htp hx
   | map d cod T =>
     rw [trec]
@@ -1356,12 +1349,12 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
       obtain ⟨hwB, hw, hc⟩ := hr
       refine okAt_bind (okAt_freshFree hG hs1 "key" _ (by decide) (by decide)) fun s2 key hs2 g2 ⟨hkey, _, _, _⟩ => ?_
       have g12 := g1.trans g2
-      refine okAt_bind (okAt_weaken (ih _ _ _ w cod _ st s2 hg hs2 hwB (free_unclosed_grows g2 hw)
+      refine okAt_bind (okAt_weaken (ih _ _ _ w cod _ st s2 hs2 hwB (free_unclosed_grows g2 hw)
         (hT.mapApply _ (instP_bad hG s2) T x key (hx.grows g12) (hkey s2)) (Typ.preds_grows g12 htp.2)) g12.next)
         fun s3 k hs3 g3 hk => okAt_pure hs3 (rk_under hk (free_unclosed_grows (g2.trans g3) hw) (hc s3).unclosed)
     · split
       · exact okAt_storeType hT hs _ _ _ _ htp hx
-      · exact okAt_trecMap hT ih _ _ _ hg hs _ _ _ _ _ _ hpB hp hx htp htp.1 htp.2
+      · exact okAt_trecMap hT ih _ _ _ hs _ _ _ _ _ _ hpB hp hx htp htp.1 htp.2
   | set b T =>
     rw [trec]
     split
@@ -1372,11 +1365,11 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
     · refine okAt_bind (okAt_freshFree hG hs "elem" _ (by decide) (by decide)) fun s1 e hs1 g1 ⟨he, _, _, _⟩ => ?_
       exact okAt_weaken (okAt_elementGuard hG hs1 _ (free_unclosed_grows g1 hp)
         (hT.member _ (instP_unclosed s1) T e x (he s1).unclosed (hx.grows g1).unclosed)
-        fun s2 w hs2 g2 hwB hw => ih _ _ _ w b e st s2 hg hs2 hwB hw (he s2) (Typ.preds_grows g2 (Typ.preds_grows g1 htp)))
+        fun s2 w hs2 g2 hwB hw => ih _ _ _ w b e st s2 hs2 hwB hw (he s2) (Typ.preds_grows g2 (Typ.preds_grows g1 htp)))
         g1.next
     · split
       · exact okAt_storeType hT hs _ _ _ _ htp hx
-      · exact okAt_trecSet hT ih _ _ _ hg hs _ _ _ _ _ hpB hp hx htp htp
+      · exact okAt_trecSet hT ih _ _ _ hs _ _ _ _ _ hpB hp hx htp htp
   | bag b T =>
     rw [trec]
     split
@@ -1392,11 +1385,11 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
           · exact hT.multiplicity _ (instP_unclosed s1) T e x (he s1).unclosed (hx.grows g1).unclosed
           · exact ⟨fun ⟨_, _, _, hn, _⟩ => by simp [mentionsName] at hn, by simp [argsOf], by simp [bodiesOf]⟩)
       exact okAt_weaken (okAt_elementGuard hG hs1 _ (free_unclosed_grows g1 hp) hm
-        fun s2 w hs2 g2 hwB hw => ih _ _ _ w b e st s2 hg hs2 hwB hw (he s2) (Typ.preds_grows g2 (Typ.preds_grows g1 htp)))
+        fun s2 w hs2 g2 hwB hw => ih _ _ _ w b e st s2 hs2 hwB hw (he s2) (Typ.preds_grows g2 (Typ.preds_grows g1 htp)))
         g1.next
     · split
       · exact okAt_storeType hT hs _ _ _ _ htp hx
-      · exact okAt_trecBag hT ih _ _ _ hg hs _ _ _ _ _ hpB hp hx htp htp
+      · exact okAt_trecBag hT ih _ _ _ hs _ _ _ _ _ hpB hp hx htp htp
   | refine v base pred =>
     rw [trec]
     split
@@ -1405,7 +1398,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
     · exact okAt_storeType hT hs _ _ _ _ htp hx
     obtain ⟨hpred, hbase⟩ := htp
     refine okAt_defineFreshU hG hs (Nat.le_refl _) (by decide) hp hx.unclosed hx.unclosed fun s1 lt hs1 g1 hlt => ?_
-    refine okAt_bind (okAt_weaken (ih _ _ _ p base x st s1 hg hs1 hpB (free_unclosed_grows g1 hp) (hx.grows g1)
+    refine okAt_bind (okAt_weaken (ih _ _ _ p base x st s1 hs1 hpB (free_unclosed_grows g1 hp) (hx.grows g1)
       (Typ.preds_grows g1 hbase)) g1.next) fun s2 kb hs2 g2 hkb => ?_
     have g12 := g1.trans g2
     refine okAt_bind (okAt_weaken (okAt_guardedBy hG hs2 _ _ hpB (free_unclosed_grows g12 hp) hkb.1) g12.next)
@@ -1442,14 +1435,14 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
     · exact okAt_pure hs htriv
     split
     · exact okAt_storeType hT hs _ _ _ _ htp hx
-    refine okAt_bind (okAt_trecSigma hT ih g inDomain ground hg hpB ps 1 T x st [] [] _ s hs hp hx htp.1
+    refine okAt_bind (okAt_trecSigma hT ih g inDomain ground hpB ps 1 T x st [] [] _ s hs hp hx htp.1
       (by simp) (by simp)) fun s1 r hs1 g1 hr => ?_
     obtain ⟨σ, ks⟩ := r
     dsimp only
     refine okAt_bind (okAt_weaken (okAt_guardedBy hG hs1 _ _ hpB (free_unclosed_grows g1 hp) (rk_all hr.2).1)
       g1.next) fun s2 tv hs2 g2 htv => ?_
     have g12 := g1.trans g2
-    refine okAt_bind (okAt_weaken (ih _ _ _ tv _ _ st s2 hg hs2 htv.1 htv.2
+    refine okAt_bind (okAt_weaken (ih _ _ _ tv _ _ st s2 hs2 htv.1 htv.2
       (known_apply hG (Known.of_outer (hT.tupleSel _ _)) (hx.grows g12))
       (known_subst hG (fun q h => (hr.1 q h).grows g2) (Typ.preds_grows g12 htp.2))) g12.next)
       fun s3 k hs3 g3 hk => ?_
@@ -1513,38 +1506,67 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
           fun s4 k hs4 g4 hk => okAt_pure hs4 (rk_and2 (hri.grows g4) hk)
       refine okAt_bind (okAt_fresh hG hs3 "e" .Bool) fun s4 e hs4 g4 ⟨de, fe, ne4, ce, ee⟩ => ?_
       have hnbe := notB_fresh hG (by decide) (ee ▸ fe.eq)
-      split
-      · exfalso
-        rename_i hq
-        rcases hg with rfl | rfl | h
-        · simp at hq
-        · simp at hq
-        · simp [h _ _ _ d hd] at hq
-      refine okAt_bind (okAt_pure (Q := fun s' v => s' = s4 ∧ v = x) hs4 ⟨rfl, rfl⟩) fun s5 v hs5 _ ⟨e5, ev⟩ => ?_
-      subst e5 ev
       have g04 := g03.trans g4
-      refine okAt_bind (okAt_weaken (okAt_trecCons hT ih g inDomain ground hg _ _ hpB fe.eq fe.made hnbe fe.idx
-        d.cons _ s5 hs5 (free_unclosed_grows g04 hp) (hx.grows g04) (by omega) (by rw [ce]; exact fe.notClosed)
-        hcd.2) (by omega)) fun s6 stored hs6 g6 hst => ?_
-      have m6 := g6.next
-      refine okAt_bind (okAt_meaningU hs6 e _ (fun d' T' h' _ n' hn' => by
-        rw [fe.eq] at h'; cases h'; rw [fe.idx] at hn'; cases hn'; exact ⟨by omega, by omega⟩)
-        (free_branches (f := (·.result)) fun q hq => ⟨(hst q hq).1, (hst q hq).2.1⟩)) fun s7 _ hs7 g7 h7 => ?_
-      have hne : e ≠ stored.foldr (fun (tst, k) rest => SmtTerm.ite tst (k.result) rest) (.Boolean true) :=
-        fun h => branches_ne stored (by rw [← h]; exact fe.eq)
-      have hc7 : de ∈ s7.clauses.closed := h7.1 hne de _ fe.eq
-      have g37 := (g4.trans g6).trans g7
+      have hde4 : de ∉ s4.clauses.closed := by rw [ce]; exact fe.notClosed
+      have m4 : s4.next = s3.next + 1 := ne4
       split
-      · exact okAt_pure hs7 (rk_and2 (hri.grows g37) (rk_trivial s7))
-      · exact okAt_pure hs7 (rk_and2 (hri.grows g37) ⟨by rw [fe.eq]; exact free_closed_uconst hc7, rok_uconst' fe.eq,
-          free_branches fun q hq => ⟨free_unclosed_grows g7 (hst q hq).1, free_unclosed_grows g7 (hst q hq).2.2.2⟩⟩)
+      all_goals
+        first
+        | refine okAt_bind (okAt_fresh hG hs4 "rep" T) fun s5 rep hs5 g5 ⟨dr, fr, nr, cr, er⟩ => ?_
+          have hnbr := notB_fresh hG (by decide) (er ▸ fr.eq)
+          have g05 := g04.trans g5
+          have hdr : dr ∉ s5.clauses.closed := by rw [cr]; exact fr.notClosed
+          refine okAt_bind' (okAt_guarded (k := s5.next) hG hs5 _ (free_unclosed_grows g05 hp)
+            (.inr (.inl ⟨dr, T, x, by rw [fr.eq], hnbr, fun h => absurd h hdr, (hx.grows g05).unclosed⟩)))
+            (by have := g5.next; omega) fun s6 _ hs6 g6 hl6 => ?_
+          have m6 := g6.next
+          have hde6 : de ∉ s6.clauses.closed := g6.not_closed (by rw [cr]; exact hde4) fe.made fe.idx (by omega)
+          refine okAt_bind (okAt_meaningU hs6 rep x (fun d' T' e' _ n' hn' => by
+            rw [fr.eq] at e'; cases e'; rw [fr.idx] at hn'; cases hn'; exact ⟨by omega, by omega⟩)
+            (hx.grows ((g04.trans g5).trans (g6.weaken (by omega)))).unclosed) fun s7 _ hs7 g7 h7 => ?_
+          have hnx : rep ≠ x := fun h => by
+            have hk : Known X s4 rep := h ▸ hx.grows g04
+            rw [fr.eq] at hk
+            exact hk.not (.inr (.inl ⟨by simp [argsOf], (fun _ h => by cases h), dr, by simp [mentionsName], fr.made,
+              fr.notClosed⟩))
+          have hcl7 : s7.clauses.closed = s6.clauses.closed ++ [dr] := by rw [h7.2 hnx, fr.eq]; rfl
+          have hrep7 : Known X s7 rep := by
+            rw [fr.eq]
+            exact known_uconst hnbr (h7.1 hnx dr T fr.eq) fun _ => g7.lhs _ (hl6 dr T x (by rw [fr.eq]) fr.made)
+          have hde7 : de ∉ s7.clauses.closed := by
+            rw [hcl7]
+            simp only [List.mem_append, List.mem_singleton, not_or]
+            exact ⟨hde6, ne_of_idx fe.idx fr.idx (by omega)⟩
+          refine okAt_bind (okAt_pure (Q := fun s' v => Grows X s.next s4 s' ∧ Known X s' v ∧
+            de ∉ s'.clauses.closed) hs7 ⟨(g5.trans (g6.weaken (by omega))).trans g7, hrep7, hde7⟩)
+            fun s5 v hs5 _ hq => ?_
+        | refine okAt_bind (okAt_pure (Q := fun s' v => Grows X s.next s4 s' ∧ Known X s' v ∧
+            de ∉ s'.clauses.closed) hs4 ⟨Grows.refl _ _, hx.grows g04, hde4⟩) fun s5 v hs5 _ hq => ?_
+      all_goals
+        obtain ⟨g45, hv, hde5⟩ := hq
+        have m5 := g45.next
+        refine okAt_bind (okAt_weaken (okAt_trecCons hT ih g inDomain ground _ _ hpB fe.eq fe.made hnbe fe.idx
+          d.cons _ s5 hs5 (free_unclosed_grows (g04.trans g45) hp) hv (by omega) hde5 hcd.2) (by omega))
+          fun s6 stored hs6 g6 hst => ?_
+        have m6 := g6.next
+        refine okAt_bind (okAt_meaningU hs6 e _ (fun d' T' h' _ n' hn' => by
+          rw [fe.eq] at h'; cases h'; rw [fe.idx] at hn'; cases hn'; exact ⟨by omega, by omega⟩)
+          (free_branches (f := (·.result)) fun q hq => ⟨(hst q hq).1, (hst q hq).2.1⟩)) fun s7 _ hs7 g7 h7 => ?_
+        have hne : e ≠ stored.foldr (fun (tst, k) rest => SmtTerm.ite tst (k.result) rest) (.Boolean true) :=
+          fun h => branches_ne stored (by rw [← h]; exact fe.eq)
+        have hc7 : de ∈ s7.clauses.closed := h7.1 hne de _ fe.eq
+        have g37 := ((g4.trans g45).trans g6).trans g7
+        split
+        · exact okAt_pure hs7 (rk_and2 (hri.grows g37) (rk_trivial s7))
+        · exact okAt_pure hs7 (rk_and2 (hri.grows g37) ⟨by rw [fe.eq]; exact free_closed_uconst hc7, rok_uconst' fe.eq,
+            free_branches fun q hq => ⟨free_unclosed_grows g7 (hst q hq).1, free_unclosed_grows g7 (hst q hq).2.2.2⟩⟩)
   | tuple ts T =>
     rw [trec]
     split
     · exact okAt_pure hs htriv
     split
     · exact okAt_storeType hT hs _ _ _ _ htp hx
-    exact okAt_bind (okAt_trecTuple hT ih _ _ _ hg hpB ts T 1 x st s hs hp hx htp) fun s1 ks hs1 _ hks =>
+    exact okAt_bind (okAt_trecTuple hT ih _ _ _ hpB ts T 1 x st s hs hp hx htp) fun s1 ks hs1 _ hks =>
       okAt_pure hs1 (rk_all hks)
 
 theorem trecRanked {t : TOps} (hT : TGood2 t X) : ∀ n, TrecRanked t X n
@@ -1555,11 +1577,11 @@ theorem trecRanked {t : TOps} (hT : TGood2 t X) : ∀ n, TrecRanked t X n
 instance): from a blocker `start` that mentions no symbol whose meaning isn't stored, of a value that
 mentions no symbol that the instance makes in a type whose predicates mention none, the step of each
 symbol that the clauses define mentions another symbol that the instance makes only if that symbol's
-meaning is stored before. The check reads no representation of a quotient (`TOps.NoReads`). -/
-theorem typeClauses_ranked {t : TOps} (hT : TGood2 t X) {g : TGen} (hg : t.NoReads g) {start x : SmtTerm}
+meaning is stored before. -/
+theorem typeClauses_ranked {t : TOps} (hT : TGood2 t X) {g : TGen} {start x : SmtTerm}
     {tp : Typ} (hsB : X.isB start) (hs : Free (Unclosed X { next := X.k0 }) start) (hx : Outer X x)
     (htp : tp.Preds (Outer X)) : Ranked X.made (typeClauses t g start tp x X.k0).1 := by
-  obtain ⟨hs1, g1, hp⟩ := okAt_typeCheck hT (trecRanked hT typeFuel) g false false hg (inv2_start X) tp hsB hs hx htp
+  obtain ⟨hs1, g1, hp⟩ := okAt_typeCheck hT (trecRanked hT typeFuel) g false false (inv2_start X) tp hsB hs hx htp
   have h2 := (okAt_guarded (k := 0) hT.good hs1 ("typing", "holds") (free_unclosed_grows g1 hs)
     (guard_of_rok hp.1 hp.2)).1
   rw [guarded_run] at h2
@@ -1568,11 +1590,11 @@ theorem typeClauses_ranked {t : TOps} (hT : TGood2 t X) {g : TGen} (hg : t.NoRea
 /-- **The steps of the template of a typing are ranked** (`constraintClauses`), of a result that is
 no symbol that the instance makes. -/
 theorem constraintClauses_ranked {t : TOps} (hT : TGood2 t X) {g : TGen} (inDomain ground : Bool)
-    (hg : t.NoReads g) {start result x : SmtTerm} {tp : Typ} (hsB : X.isB start)
+    {start result x : SmtTerm} {tp : Typ} (hsB : X.isB start)
     (hs : Free (Unclosed X { next := X.k0 }) start) (hr : ∀ c T, result = .UConst c T → X.made c = false)
     (hx : Outer X x) (htp : tp.Preds (Outer X)) :
     Ranked X.made (constraintClauses t g inDomain ground start result tp x X.k0).1 := by
-  obtain ⟨hs1, g1, _⟩ := okAt_typeCheck hT (trecRanked hT typeFuel) g inDomain ground hg (inv2_start X) tp hsB hs
+  obtain ⟨hs1, g1, _⟩ := okAt_typeCheck hT (trecRanked hT typeFuel) g inDomain ground (inv2_start X) tp hsB hs
     hx htp
   have hne : ¬ EqForm X (.eq result (typeCheck t g inDomain ground typeFuel start tp x { next := X.k0 }).1) := by
     rintro ⟨c, T, rhs, e, hm⟩

@@ -733,7 +733,8 @@ theorem trecOk_succ {t : TOps} (hT : TGood t isB isC) {n : Nat} (ih : TrecOk t i
         split
         all_goals
           first
-          | refine ok_bind (ok_fresh_free hT.good _) fun rep hrep => ok_bind (ok_meaning _ _) fun _ _ => ?_
+          | refine ok_bind (ok_fresh_free hT.good _) fun rep hrep =>
+              ok_bind (ok_guarded _ _ _ fun h => by simp [hiddenTag] at h) fun _ _ => ok_bind (ok_meaning _ _) fun _ _ => ?_
           | skip
       all_goals
         refine ok_bind (ok_pure (Q := Free isC) (by assumption)) fun value hvalue => ?_

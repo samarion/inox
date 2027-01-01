@@ -496,6 +496,9 @@ def trec (t : TOps) (g : TGen) (inDomain ground : Bool) : Nat → SmtTerm → Ty
           -- a check of the value of a quotient reads the representation it is built from
           let value ← if d.quotient && !nested && (g == .contract || g == .membership) then do
             let rep ← G.fresh t.ops "rep" T
+            -- the definition of the representative by its meaning, which the checker adds as a
+            -- step (`addDefinitions`), as of those that `quotRep` reads; Inox prints no clause of it
+            G.guarded p (.eq rep x) repTag
             G.meaning rep x
             pure rep
           else pure x
