@@ -769,6 +769,30 @@ theorem eval_pickTop {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm
   | case3 => rfl
   | case4 => rfl
 
+/-- The guarded definitions whose guards the literals decide true have the values of their constants. -/
+theorem pickG_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    ∀ e ∈ pickG p.mergeDefs K, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+  intro e he
+  obtain ⟨d, hd, he⟩ := List.mem_filterMap.mp he
+  obtain ⟨g, hg, hgd⟩ := List.mem_filterMap.mp hd
+  split at hgd
+  · next hr =>
+    cases hgd
+    have h := hM.gdefs g hg (condVal_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK hr)
+    split at he
+    · next s T hs =>
+      split at he
+      · next hc =>
+        cases he
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        simp only at hs
+        rw [hs] at h
+        exact ⟨⟨hc.1.1, hc.1.2⟩, eval_eq_true_eq h (ne_regLan_of_valueSortB hty hM.wf hc.2)⟩
+      · cases he
+    · cases he
+  · cases hgd
+
 theorem pickBinds_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) :
     ∀ e ∈ pickBinds p.mergeDefs K, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
@@ -778,14 +802,42 @@ theorem pickBinds_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) :
   split at he
   · next hph =>
     cases he
-    have h := binds_sound hM hty e' he'
+    have h : (Unreserved e'.1 ∧ plainHead e'.2.2 = true) ∧
+        M.values (model_key e'.1 e'.2.1) = __smtx_model_eval M e'.2.2 := by
+      rcases List.mem_append.mp he' with he' | he'
+      · exact binds_sound hM hty e' he'
+      · exact pickG_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK e' he'
     exact ⟨⟨h.1.1, hph⟩, h.2.trans (eval_pickTop hO hTW hty hS hP hEnv hcs hp hM hJ hK _).symm⟩
   · cases he
+
+/-- `pickConst` keeps the value. -/
+theorem eval_pickConst {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm) :
+    __smtx_model_eval M (pickConst p.mergeDefs K t) = __smtx_model_eval M t := by
+  unfold pickConst
+  split
+  · next s T =>
+    split
+    · next d ds hd =>
+      split
+      · next hv =>
+        have hmem : d ∈ (p.defs.filter fun e => decide (e.1 = SmtTerm.UConst s T)).map (·.2) := by
+          have : p.mergeDefs.dl (SmtTerm.UConst s T) = (p.defs.filter fun e => decide (e.1 = SmtTerm.UConst s T)).map (·.2) := rfl
+          rw [← this, hd]
+          exact List.mem_cons_self
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hmem
+        obtain ⟨he, hb⟩ := List.mem_filter.mp he
+        have heq := eval_eq_true_eq (hM.defs e he) (ne_regLan_of_valueSortB hty hM.wf hv)
+        rw [of_decide_eq_true hb] at heq
+        rw [eval_pickTop hO hTW hty hS hP hEnv hcs hp hM hJ hK, heq]
+      · rfl
+    · rfl
+  · rfl
 
 theorem eval_pickNorm {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm) :
     __smtx_model_eval M (pickNorm p.mergeDefs K t) = __smtx_model_eval M t := by
   unfold pickNorm
-  exact (eval_flatT M _).trans (eval_normT (pickBinds_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK) _ t)
+  exact (eval_flatT M _).trans ((eval_normT (pickBinds_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK) _ _).trans
+    (eval_pickConst hO hTW hty hS hP hEnv hcs hp hM hJ hK t))
 
 /-- A call that evaluation goes through with the conditionals that the literals decide taken to their branch
 (`mergeLeaf`) gives a value. -/
@@ -804,7 +856,8 @@ theorem called_of_mergeLeaf {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : 
     · exact hJ j hj hv
     · obtain ⟨j', hj', rfl⟩ := List.mem_map.mp hj
       exact (called_map hf).mpr (hJ j' hj' hv)
-  simp only [mergeLeaf, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [mergeLeaf, not_clashK hty hM.wf hK, Bool.false_or, Bool.or_eq_true, List.any_eq_true,
+    Bool.and_eq_true, decide_eq_true_eq] at h
   rcases h with ⟨j, hj, hjq, hk⟩ | h | h
   · exact hc.mp (hjq ▸ hJ j hj (hK' _ (known_mem hk)))
   · exact hc.mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK' h)
