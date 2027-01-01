@@ -35,11 +35,18 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Joined
 open Inox.Quotient (HasE Built BuiltWith ReadAs TypedArgs Within Veq cmpT readB readFn readRep inList simpleA
   ctorSort detB isRepB RepR)
 
-/-- The expression `e` of the query with its value in the function `g`, under its bindings and in its branches. -/
-def inCall (g : Id) : Expr → Expr
-  | .Let x v b => .Let x v (inCall g b)
-  | .IfExpr c a b => .IfExpr c (inCall g a) (inCall g b)
-  | e => .FunctionInvocation g [] [e]
+/-- The expression `e` of the query with its value in the function `g`, under its bindings and in its branches, where
+the function `i`, if any, holds of the result, as an invariant. -/
+def inCall (g : Id) (i : Option Id) : Expr → Expr
+  | .Let x v b => .Let x v (inCall g i b)
+  | .IfExpr c a b => .IfExpr c (inCall g i a) (inCall g i b)
+  | e => match i with
+    | none => .FunctionInvocation g [] [e]
+    | some h => .Assume (.FunctionInvocation h [] [.FunctionInvocation g [] [e]]) (.FunctionInvocation g [] [e])
+
+/-- The functions of the query that may be the invariant of the quotient `q`: those of a value of its datatype. -/
+def invCands (S : List Sig) (q : ClassSig) : List Id :=
+  (S.filter fun s => tysEqB (s.params.map Prod.snd) [.ADTType q.d []] && tyBeq s.ret .BooleanType).map (·.name)
 
 /-- The branches of the body `e` of a function, for `pc`, or else `e` as a single one. -/
 def bodyBranches (pc : Bool) (e : Expr) : List (List (Expr × Bool) × Expr) := if pc then branches e else [([], e)]
@@ -181,7 +188,8 @@ def repFnB (pc : Bool) (Rs : List RepFn) (e : RepFn) : Bool :=
         R.instsReached.any (fun q => q.1 == f && tysBeq q.2 θ) &&
         (bodyBranches pc b).all fun l => (bodyBranches pc body').any fun l' => l.1.length == l'.1.length &&
           ((l.1.zip l'.1).all fun p => p.1.2 == p.2.2 && piece p.1.1 p.2.1 .prim) &&
-          (piece l.2 (inCall e.q.g l'.2) (.data s) || piece l.2 l'.2 (.data s))
+          (piece l.2 (inCall e.q.g none l'.2) (.data s) || piece l.2 l'.2 (.data s) ||
+            (invCands (sigsR r) e.q).any fun i => piece l.2 (inCall e.q.g (some i) l'.2) (.data s))
     | _, _ => false
   | _, _, _, _ => false
 
@@ -242,11 +250,20 @@ theorem eval_substChain {G : Graph} {P : Program} {n : Int} {tys : List TypeBind
 
 omit [FunTyping] [ByResults] in
 /-- The value of `inCall` is that of the function at the value of the expression. -/
-theorem eval_inCall {G : Graph} {P : Program} {g : Id} {n : Int} {w : Value} : ∀ {e : Expr} {env : Env},
-    feval G O P n env (inCall g e) = .Ok w →
+theorem eval_inCall {G : Graph} {P : Program} {g : Id} {i : Option Id} {n : Int} {w : Value} : ∀ {e : Expr} {env : Env},
+    feval G O P n env (inCall g i e) = .Ok w →
       ∃ u, feval G O P n env e = .Ok u ∧ fcall G O P n g [] (env_types env) [u] = .Ok w := by
   intro e
-  fun_induction inCall g e with
+  have hcall : ∀ {e : Expr} {env : Env}, feval G O P n env (.FunctionInvocation g [] [e]) = .Ok w →
+      ∃ u, feval G O P n env e = .Ok u ∧ fcall G O P n g [] (env_types env) [u] = .Ok w := by
+    intro e env h
+    rw [fevalA] at h
+    simp only [feval_listA] at h
+    split at h <;> try cases h
+    next vs hvs =>
+    split at hvs <;> cases hvs
+    next u hu => exact ⟨u, hu, h⟩
+  fun_induction inCall g i e with
   | case1 x v b ih =>
     intro env h
     rw [fevalA] at h ⊢
@@ -265,14 +282,13 @@ theorem eval_inCall {G : Graph} {P : Program} {g : Id} {n : Int} {w : Value} : �
       exact ⟨u, by rw [fevalA]; simp only [hc]; exact h1, h2⟩
     · obtain ⟨u, h1, h2⟩ := iha h
       exact ⟨u, by rw [fevalA]; simp only [hc]; exact h1, h2⟩
-  | case3 e =>
+  | case3 e => exact fun {env} h => hcall h
+  | case4 e h' =>
     intro env h
     rw [fevalA] at h
-    simp only [feval_listA] at h
     split at h <;> try cases h
-    next vs hvs =>
-    split at hvs <;> cases hvs
-    next u hu => exact ⟨u, hu, h⟩
+    split at h <;> try cases h
+    exact hcall h
 
 omit [FunTyping] [ByResults] in
 /-- An expression with a value has that of one of `bodyBranches`. -/
@@ -918,7 +934,15 @@ theorem repAt_step (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       (u = w' ∨ ∃ m, fcall (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O (linkProgram R r L) m e.q.g
         [] [] [u] = .Ok w') := by
     have hp : PieceOf pc ret (readBody Q.readFns Q.sels xs body) l.2 := pieceOf_leaf hl hadt
-    rcases hlast with h | h
+    have hlast : (∃ i, repPieceB R r L Q es W Rs ((L.sig R).at Θ) (ys.zip (sf.params.map Prod.snd)) xs ys ks l.2
+          (inCall e.q.g i l'.2) (.data s) = true) ∨
+        repPieceB R r L Q es W Rs ((L.sig R).at Θ) (ys.zip (sf.params.map Prod.snd)) xs ys ks l.2 l'.2 (.data s) = true := by
+      rcases hlast with (h | h) | h
+      · exact .inl ⟨none, h⟩
+      · exact .inr h
+      · obtain ⟨i, -, h⟩ := List.any_eq_true.mp h
+        exact .inl ⟨some i, h⟩
+    rcases hlast with ⟨_, h⟩ | h
     · obtain ⟨w, w', m, h1, h2, h3, h4⟩ := piece hp h hleaf
       obtain ⟨u, h5, h6⟩ := eval_inCall (h4 m (Int.le_refl _))
       exact ⟨u, m, w, w', fun N hN => (Inox.FMono.feval_mono_all hO hN _ _).ok h5, h1, h2, h3, .inr ⟨m, h6⟩⟩

@@ -1034,7 +1034,7 @@ do. -/
 theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : Asm}
     (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -3386,6 +3386,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
           simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
       · cases hsl
     · cases hs
+  case quotInv c c' f g q s k0 tps tps' tps0 a a' b' J xs es' hnp hq htp hc' hf hb hi ha ihi iha =>
+    exact absurd (hnp.symm.trans hSP) (by simp)
   case read f f' s k0 tps a a' hr ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨gs, hGs, hrd⟩ := hSrc.read f s f' k0 hr
@@ -3457,7 +3459,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         refine ⟨max 1 (max fuel Ne1), fun f' hf' => ?_⟩
         simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
-        exact (hans Θ tps (env_types env) vs vs' hTy hi hHas hvrs fuel).2 (hpf f o g ks k0 hf) ((Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl fuel) _ _ _ _).stuck hs)
+        exact (hans Θ tps (env_types env) vs vs' hTy hi hHas hvrs fuel).2 (hpf f o g ks k0 hf) hSP ((Inox.FMono.fcall_mono_allA hO hAle (Int.le_refl fuel) _ _ _ _).stuck hs)
       · next hsl =>
         obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
         exact ⟨m, fun f hf => by

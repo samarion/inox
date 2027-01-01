@@ -247,6 +247,7 @@ theorem LowersAt.withInvPred (hip : ∀ c x, S.invPred c = some x → ip c = som
     apply LowersAt.adtInvProp <;> first | assumption | exact hip _ _ ‹_›
   case selData => apply LowersAt.selData <;> assumption
   case quot => apply LowersAt.quot <;> assumption
+  case quotInv => apply LowersAt.quotInv <;> assumption
   case read => apply LowersAt.read <;> assumption
   case selRead => apply LowersAt.selRead <;> assumption
   case eqKept => apply LowersAt.eqKept <;> assumption

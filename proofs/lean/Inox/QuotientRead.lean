@@ -235,19 +235,24 @@ where
     | [] => true
     | e :: es => Q.closed bound e && closedAll es
 
-/-- The variables that the bindings `bs` of a `let` bind. -/
-def quotLetNames : Sexp → List String
+/-- The variables that the bindings `bs` of a `let` bind to other than closed values, with the variables `bound`. -/
+def QuotientSyms.openNames (Q : QuotientSyms) (bound : List String) : Sexp → List String
   | .expr bs => bs.filterMap fun
-    | .expr [.atom x, _] => some x
+    | .expr [.atom x, v] => if Q.closed bound v then none else some x
     | _ => none
   | _ => []
 
 /-- `wrap` of `e`, but for the representations that its value is built from in the branches that build one, of the
 variables `bound`. The solver reads the value of another branch, such as that of a call, as itself, and so that of a
-construction without variables, which is the same value wherever it is built. -/
+construction without variables, which is the same value wherever it is built. The invariant that the function assumes
+of a value that it builds isn't one of its representation. -/
 def QuotientSyms.built (Q : QuotientSyms) (bound : List String) : Nat → Sexp → Sexp
   | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built bound n a, Q.built bound n b]
-  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built (quotLetNames bs ++ bound) n b]
+  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built (Q.openNames bound bs ++ bound) n b]
+  | n + 1, .expr [.atom "assume", .expr [.atom i, .expr (h :: as)], b] =>
+    let u := Sexp.expr (h :: as)
+    if u == b && (Q.classOf h).isSome then Q.built bound n b
+    else Q.wrap true (.expr [.atom "assume", .expr [.atom i, u], b])
   | _, e => match e with
     | .expr (h :: _ :: _) => if (Q.classOf h).isSome && Q.closed bound e then Q.wrap false e else Q.wrap true e
     | _ => Q.wrap true e

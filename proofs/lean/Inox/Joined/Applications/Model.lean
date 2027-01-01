@@ -508,7 +508,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       exact (fpCheck_spec (hfpc _ hq)).2.2.2.2.2.2.1 _ h1 rfl
   have hGn : ∀ f o g' ks k, (L.sig R).funs f o = some (g', ks, k) → noGraph f = none →
       appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = none ∨
-        AnsCall noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+        AnsCall (L.sig R).isPartial noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
           (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
           f o g' ks k :=
     fun f o g' ks k h _ => .inl (hGf f o g' ks k h)

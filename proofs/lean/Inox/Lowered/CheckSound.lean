@@ -769,6 +769,36 @@ theorem lemmaArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr �
     · simp at h
   · cases h
 
+theorem quotInvChk_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {Γ : Id → Option (Expr × LK)} {c : Id} {tps : List Ty} {a J e1 : Expr} {l : Option (Id × Expr)} {k : LK}
+    (hchk : ∀ Γ e e' k, chk Γ e e' k = true → Lowers S Γ e e' k)
+    (h : quotInvChk S chk Γ c tps a l J e1 k = true) :
+    Lowers S Γ (.ADT c tps [a]) (match l with
+      | none => .Assume J e1
+      | some (x, a') => .Let x a' (.Assume J e1)) k := by
+  unfold quotInvChk at h
+  split at h
+  · next g tps' c' tps0 b' g0 s k0 f hq hf _ =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨⟨⟨hnp, rfl⟩, hc⟩, hs⟩, hl⟩, hi⟩ := h
+    obtain ⟨hcl, hq⟩ := absAt_spec hq
+    have hi := hchk _ _ _ _ hi
+    cases l with
+    | none =>
+      exact .weaken (.quotInv (xs := []) (es' := []) hnp hq hcl hc hf (.inl ⟨rfl, rfl, rfl⟩) hi
+        (hchk _ _ _ _ hl)) hs
+    | some p =>
+      obtain ⟨x, a'⟩ := p
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hl
+      obtain ⟨⟨hb, hfr⟩, ha⟩ := hl
+      split at hb
+      · next y =>
+        cases eq_of_beq hb
+        exact .weaken (.quotInv (xs := [_]) (es' := [a']) hnp hq hcl hc hf
+          (.inr ⟨_, rfl, rfl, rfl, hfr⟩) hi (hchk _ _ _ _ ha)) hs
+      · cases hb
+  · cases h
+
 theorem quotArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (hchk : ∀ Γ e e' k, chk Γ e e' k = true → Lowers S Γ e e' k)
@@ -782,6 +812,8 @@ theorem quotArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr �
       obtain ⟨hcl, hq⟩ := absAt_spec hq
       exact .weaken (.quot hq hcl hc (hchk _ _ _ _ ha) (chk_noInv hni)) hs
     · cases h
+  · exact quotInvChk_sound (l := none) hchk h
+  · exact quotInvChk_sound (l := some _) hchk h
   · obtain ⟨s0, -, h⟩ := List.any_eq_true.mp h
     split at h
     · next hr =>

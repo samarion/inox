@@ -911,7 +911,24 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _ => false
   | _, _, _ => false
 
-/-- The checks of a construction of a value of a quotient (`quot`) and of a call that reads its
+/-- The check of a construction of a value of a quotient with an invariant (`quotInv`), which is lowered to
+the call `e1` of its class function under the assumption `J`, with the let `l` of the representation, if
+any. The variable of the value is named `c`. -/
+def quotInvChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (c : Id) (tps : List Ty) (a : Expr) (l : Option (Id × Expr))
+    (J e1 : Expr) (k : LK) : Bool :=
+  match e1, S.absAt c tps, S.invFn c with
+  | .FunctionInvocation g tps' [.ADT c' tps0 [b']], some (g0, s, k0), some f =>
+    !S.isPartial && g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && Sub (.data s) k &&
+      (match l with
+        | none => chk Γ a b' k0
+        | some (x, a') => (match b' with | .Variable y => y == x | _ => false) &&
+          !occurs_free_exprs x [a'] && chk Γ a a' k0) &&
+      chk (bindCtx (fun _ => none) c (some (.FunctionInvocation g tps' [.ADT c' tps0 [b']], .data s)))
+        (.FunctionInvocation f tps [.Variable c]) J .prim
+  | _, _, _ => false
+
+/-- The checks of a construction of a value of a quotient (`quot`, `quotInv`) and of a call that reads its
 representative (`read`), with the check `chk` of their arguments. -/
 def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
     (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
@@ -921,6 +938,8 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
     | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a]) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
+  | .ADT c tps [a], .Assume J e1 => quotInvChk S chk Γ c tps a none J e1 k
+  | .ADT c tps [a], .Let x a' (.Assume J e1) => quotInvChk S chk Γ c tps a (some (x, a')) J e1 k
   | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
     (S.instsOf Γ a f).any fun s => match S.reads f s with
       | some (f0, k0) => f0 == f' && Sub k0 k && chk Γ a a' (.data s)
@@ -2782,6 +2801,26 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
       (hni : S.isPartial = true → S.invTrue c [a] = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
+  /-- A construction of a value of a quotient whose sort has an invariant: the call of the class function
+  of `quot` under the assumption `J` of the invariant of its value, which is the lowering of a call of
+  the function `f` of the invariant on a variable `q` of the value. The representation `b'` may be that of
+  a let around both. Where the invariant fails, the class function gives no value, and the lowered
+  expression needn't get stuck. -/
+  | quotInv {Γ : Id → Option (Expr × LK)} {c c' f g q s : Id} {k : LK} {tps tps' tps0 : List Ty}
+      {a a' b' J : Expr} {xs : List Id} {es' : List Expr}
+      (hnp : S.isPartial = false)
+      (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
+      (htp : boundTys Θ tps = true)
+      (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c')
+      (hf : S.invFn c = some f)
+      (hb : xs = [] ∧ es' = [] ∧ b' = a' ∨
+        ∃ x, xs = [x] ∧ es' = [a'] ∧ b' = .Variable x ∧ occurs_free_exprs x [a'] = false)
+      (hi : LowersAt S Θ (bindCtx (fun _ => none) q
+        (some (.FunctionInvocation g tps' [.ADT c' tps0 [b']], .data s)))
+        (.FunctionInvocation f tps [.Variable q]) J .prim)
+      (ha : LowersAt S Θ Γ a a' k) :
+      LowersAt S Θ Γ (.ADT c tps [a])
+        (lets xs es' (.Assume J (.FunctionInvocation g tps' [.ADT c' tps0 [b']]))) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
   is a selection of the field that has it (`LSig.reads`). -/
   | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}

@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 22:55 (Zurich).
+Last update: January 1, 2027, 23:44 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 23:44.** Started the twenty-third batch: functions that build a quotient with an invariant, and a negated quantifier over sets of quotients that a
+  function states (`nested-quantifier-instances`).
 - **January 1, 2027, 22:55.** Joined the twenty-second batch: the repair of the strict definitions, which now only take the symbols of instances at counterexamples
   (`bst-certificate`), and what the checker repeats for every fact read once (`functions-on-bags`, which its thread measured as 8 to 20% faster on slow
   certificates). The second build of the batch has started.
