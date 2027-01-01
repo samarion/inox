@@ -40,7 +40,8 @@ theorem mergeLoop_succ (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond :
     mergeLoop o r cond ms (k + 1) (((tc, tb), (ec, eb)) :: rest) mb T E = get >>= fun c =>
       if (!coneOk ((T ++ E).filter (!hiddenTag ·.2.2)) c.clauses.paths ms
           (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c])
-          ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb)) = true then mergeLoop o r cond ms k rest mb T E
+          ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) || eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) tc ||
+          eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) ec) = true then mergeLoop o r cond ms k rest mb T E
       else pairBlock o r cond mb tc ec (tb ++ eb).eraseDups >>= fun p =>
         mergeLoop o r cond ms k (rest.map fun ((a, ab), (c, cb)) => ((replaceT tc p.1 1000 a, ab), (replaceT ec p.1 1000 c, cb)))
           p.2 (replaceCall tc p.1 T) (replaceCall ec p.1 E) := by
