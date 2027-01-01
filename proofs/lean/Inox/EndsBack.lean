@@ -2203,15 +2203,18 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     rw [hF _ (Int.le_max_right _ _) A' env' [T] [e'] eT (by simp only [feval_listA, e1'])] at hmo
     rw [hv'] at hmo
     rcases hmo with h | h <;> cases h
-  | @rebuild cl Γ d ks Ts e e' hS hTs hpf _ he ih =>
+  | @rebuild cl Γ d ks Ts e e' es' hS hTs hne hpf hl he hes ih =>
     intro hcl
+    have hes' : rebuildComps d e' 1 Ts = es' := Expr.Tuple.inj hes
+    subst hes'
     subst hcl
-    refine ⟨?_, by intro _ _ _ _ h; cases h⟩
+    refine ⟨?_, fun es _ _ he => absurd he (hl es)⟩
     intro env env' hE fuel hfn hv'
     have Bm := back_of hB h0 hSo hF hasms hA he hE ((ih rfl).1 _ _ hE fuel hfn)
     rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hR⟩
     · exact e2
-    · simp [rebuildTuple, fevalA, e1] at hv'
+    · obtain ⟨T, Ts', rfl⟩ := List.exists_cons_of_ne_nil hne
+      cases T <;> simp [rebuildComps, fevalA, feval_listA, e1] at hv'
     · exact e2
     exfalso
     have hTs' : Inox.Bags.Pairs (RebuildAt S N O T0 (env_types env')) ks Ts := hTs.imp fun {k T} h => by
@@ -2229,9 +2232,9 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
       · cases h
       · exact h
     have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
-      (Int.le_max_left fuel F) (rebuildTuple N d Ts e') env'
+      (Int.le_max_left fuel F) (rebuildTuple d Ts e') env'
     rw [hF _ (Int.le_max_right _ _) A' env' e' rfl e1'] at hmo
-    rw [hv'] at hmo
+    rw [show fevalA A' noGraph O P fuel env' (rebuildTuple d Ts e') = _ from hv'] at hmo
     rcases hmo with h | h <;> cases h
   | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
     intro hcl

@@ -242,7 +242,6 @@ theorem encodes_let_inv {cl u : Bool} {Γ : Id → Option Kind} {x : Id} {a a' b
   cases h with
   | let_ _ ha hb => exact ⟨_, ha, hb⟩
   | primOp hp => cases hp
-  | rebuild _ _ _ hl _ => exact absurd rfl (hl _ _ _)
 
 /-- An encoding of bindings of variables to others is one of the body. -/
 theorem encodes_letVars_inv {cl u : Bool} {e e' : Expr} {k : Kind} :

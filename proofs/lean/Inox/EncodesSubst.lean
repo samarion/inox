@@ -503,8 +503,6 @@ local macro "sb" : tactic => `(tactic| first
     | exact Inhab.subst ‹_› ‹_› (by apply_assumption <;> assumption)
     | (apply_assumption <;> assumption)))
 
-set_option linter.unusedTactic false in
-set_option maxHeartbeats 1000000 in
 /-- The components of a rebuilt tuple under a substitution of kinds. -/
 theorem rebuildComps_subst (hσ : σ.Fits N S Te Te') : ∀ {ks : List Kind} {Ts : List (Option Ty)},
     Inox.Bags.Pairs (RebuildComp S N Te) ks Ts → Inox.Bags.Pairs (RebuildComp S N Te') (ks.map σ.kind) Ts
@@ -516,6 +514,8 @@ theorem rebuildComps_subst (hσ : σ.Fits N S Te Te') : ∀ {ks : List Kind} {Ts
     · obtain ⟨i, rfl, hA, ht⟩ := h
       exact ⟨σ.bag i, by simp only [KSub.kind_bag], hA, fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)⟩
 
+set_option linter.unusedTactic false in
+set_option maxHeartbeats 1000000 in
 /-- **Encodings at other elements**: an encoding at the types of elements `Te` is one at `Te'` of the
 kinds that the substitution `σ` makes of the kinds of the variables and of the expression, where the
 signature keeps `σ` (`KSub.Fits`). -/
@@ -637,11 +637,11 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     rw [KSub.kind_bag, Bool.false_and] at h1
     rw [KSub.kind_bag, Bool.false_and]
     exact .drop hS hT0 (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
-  case rebuild _ _ d ks Ts e e' hS hTs hpf hl _ ih =>
+  case rebuild _ _ d ks Ts e e' es' hS hTs hne hpf hl _ hes ih =>
     have h1 := ih hQ hΓ
     rw [KSub.kind_tuple, Bool.false_and] at h1
     rw [KSub.kind_tuple, Bool.false_and]
-    exact .rebuild hS (rebuildComps_subst hσ hTs) hpf hl h1
+    exact .rebuild hS (rebuildComps_subst hσ hTs) hne hpf hl h1 hes
   case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty hlt ihb =>
     have hfl' := (hQ.2.resolve_right (by simp [anyE, isLam])) _ _ hlt hty
     rw [KSub.kind_fn]

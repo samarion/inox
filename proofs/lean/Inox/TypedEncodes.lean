@@ -1060,7 +1060,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         | nil => exact .andNil
         | cons a es ih =>
           cases ts with
-          | nil => cases ht with | primOp hp => cases hp
+          | nil => cases ht with | primOp hp => cases hp | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
           | cons t ts =>
             simp only [all_boolean, Bool.and_eq_true, decide_eq_true_eq] at hb
             obtain ⟨rfl, hb⟩ := hb
@@ -1068,6 +1068,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             cases ht with
             | tupleCons he hr => exact .andCons he (ih ts hb hr)
             | primOp hp => cases hp
+            | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
       · cases hT
   | Or es =>
     simp only [type_of] at hT
@@ -1085,7 +1086,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         | nil => exact .orNil
         | cons a es ih =>
           cases ts with
-          | nil => cases ht with | primOp hp => cases hp
+          | nil => cases ht with | primOp hp => cases hp | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
           | cons t ts =>
             simp only [all_boolean, Bool.and_eq_true, decide_eq_true_eq] at hb
             obtain ⟨rfl, hb⟩ := hb
@@ -1093,6 +1094,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             cases ht with
             | tupleCons he hr => exact .orCons he (ih ts hb hr)
             | primOp hp => cases hp
+            | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
       · cases hT
   | Tuple es =>
     simp only [type_of] at hT

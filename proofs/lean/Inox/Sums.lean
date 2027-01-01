@@ -346,6 +346,89 @@ theorem sums_drop_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D :
   · cases hr
   · cases hr
 
+
+theorem rebuildComps_length {drop : Id} {x : Expr} : ∀ (j : Int) (Ts : List (Option Ty)),
+    (rebuildComps drop x j Ts).length = Ts.length
+  | _, [] => rfl
+  | j, _ :: Ts => by simp only [rebuildComps, List.length_cons, rebuildComps_length (j + 1) Ts]
+
+theorem feval_list_length {A : Asm} {G : Graph} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P fuel env es = .Ok vs → vs.length = es.length
+  | [], _, h => by rw [ev_nil h]; rfl
+  | _ :: _, _, h => by
+    obtain ⟨v, vs', rfl, -, h2⟩ := ev_cons h
+    simp only [List.length_cons, feval_list_length h2]
+
+theorem rebuildT_some {N : Names} {D : Ty → Bool} {t B : Ty} (h : rebuildT N D t = some B) :
+    ∃ A, t = .BagType A ∧ B = encTy N A ∧ D (encTy N A) = true := by
+  cases t <;> simp only [rebuildT, reduceCtorEq] at h
+  rename_i A
+  split at h
+  · next hc => cases h; exact ⟨A, rfl, rfl, by simp only [Bool.and_eq_true] at hc; exact hc.1⟩
+  · cases h
+
+/-- The components of a rebuilt tuple that have values are of `Sums`. -/
+theorem rebuildComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {A : Asm} {fuel : Int} {env : Env} {x : Expr} :
+    ∀ (j : Int) (ts : List Ty) (rs : List Value), (∀ t ∈ ts, (rebuildT N D t).isSome = true ∨ encTy N t = t) →
+      feval_listA A noGraph O P fuel env (rebuildComps drop x j (ts.map (rebuildT N D))) = .Ok rs →
+      Sums O P N (.TupleType ts) (.TupleV rs)
+  | _, [], rs, _, h => by
+    simp only [List.map_nil, rebuildComps] at h
+    rw [ev_nil h]; exact .free rfl
+  | j, t :: ts, rs, hts, h => by
+    have hres0 : ∀ T, D T = true → erase_all (O.resolve_all [] [T]) = [T] := fun T hT => by
+      rw [resolve_all_closed hO [] [T] (by simp [closedTys, (hres T hT).1]), erase_all, erase_all, (hres T hT).2]
+    simp only [List.map_cons, rebuildComps] at h
+    obtain ⟨r, rs', rfl, h1, h2⟩ := ev_cons h
+    have ih := rebuildComps_sums hO hN hD hres hcl (j + 1) ts rs' (fun t ht => hts t (List.mem_cons_of_mem _ ht)) h2
+    have hl : rs'.length = ts.length := by
+      rw [feval_list_length h2, rebuildComps_length, List.length_map]
+    refine .tupleCons ?_ ih hl
+    cases hT : rebuildT N D t with
+    | none =>
+      have he := (hts t List.mem_cons_self).resolve_left (by simp [hT])
+      exact .free (bagFree_of_enc t he)
+    | some B =>
+      rw [hT] at h1
+      obtain ⟨A0, rfl, rfl, hA⟩ := rebuildT_some hT
+      obtain ⟨T, eT, hT', hd⟩ := drop_deep hD hN hres0 h1
+      rw [resolve_all_closed hO _ [_] (by simp [closedTys, (hres _ hA).1]), erase_all, erase_all, (hres _ hA).2] at eT
+      simp only [List.cons.injEq, and_true] at eT
+      subst eT
+      obtain ⟨tps', t', rfl, hs, hk⟩ := deepSum_wsum hcl (fun T h => (hres T h).2) _ hA hd
+      exact .bag hs hk
+
+/-- **A closure whose body rebuilds a tuple, dropping the keys of multiplicity 0 from its bags, is of `Sums`** at a
+type of functions that give tuples whose components are bags of elements whose encoding `D` takes, or of types that
+the encoder leaves as they are, as `sums_drop_closure`. -/
+theorem sums_rebuild_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts us : List Ty}
+    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t)
+    {ps : List Param} {e : Expr} {env : Env} :
+    Sums O P N (.FunctionType ts (.TupleType us))
+      (.ClosureV ps (rebuildTuple drop (us.map (rebuildT N D)) e) env) := by
+  refine .fn fun qa _ vs n r hr => ?_
+  rw [← Inox.Encoded.fapply_with] at hr
+  cases env with
+  | Env tys vars =>
+  rw [fapplyA] at hr
+  dsimp only at hr
+  split at hr
+  · cases hr
+  split at hr
+  · simp only [rebuildTuple, fevalA] at hr
+    split at hr
+    · rename_i rs hrs
+      cases hr
+      exact rebuildComps_sums hO hN hD hres hcl 1 us rs hus hrs
+    · cases hr
+    · cases hr
+  · cases hr
+  · cases hr
+
 end
 
 end Inox.Bags

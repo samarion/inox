@@ -1165,9 +1165,9 @@ def rebuildComps (drop : Id) (x : Expr) : Int → List (Option Ty) → List Expr
       | none => .TupleSelect x j) :: rebuildComps drop x (j + 1) Ts
 
 /-- The tuple that `e` gives, rebuilt with the keys of multiplicity 0 dropped from the bags of the components whose
-types of elements `Ts` has. The variable `b` of the encoder holds the tuple. -/
-def rebuildTuple (N : Names) (drop : Id) (Ts : List (Option Ty)) (e : Expr) : Expr :=
-  .Let N.b e (.Tuple (rebuildComps drop (.Variable N.b) 1 Ts))
+types of elements `Ts` has. Each component evaluates `e` again, to the same tuple. -/
+def rebuildTuple (drop : Id) (Ts : List (Option Ty)) (e : Expr) : Expr :=
+  .Tuple (rebuildComps drop e 1 Ts)
 
 theorem nth_append_length : ∀ (pre : List Value) (v : Value) (rest : List Value),
     nth (pre ++ v :: rest) ((pre.length : Int) + 1) = .Ok v
