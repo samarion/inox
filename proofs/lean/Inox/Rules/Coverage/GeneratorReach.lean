@@ -333,7 +333,7 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
     simp [h]
   · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
     · simp only [Paths.normCall] at h
-      simp [reachedNeg, hn, h, Paths.normCall]
+      simp [reachedNeg, h, Paths.normCall]
     · have he : withNeg (p.withNorm (p.under (__eo_to_smt b))) = p.withNorm (p.under (__eo_to_smt b)) := by
         rw [withNeg, List.isEmpty_iff.mp hn, List.append_nil]
       rw [he] at h
