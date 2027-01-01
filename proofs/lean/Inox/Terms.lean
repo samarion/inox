@@ -3606,9 +3606,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- may come before it
     let cxAt := cxsAt.filter fun e => !truthLits.contains e.2.1 && isBool e.2.1
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
-    let sks := cxFirst.filterMap fun (i, c, u, _) =>
+    -- (the other constants of an instance may be ones that later steps define, such as the
+    -- representatives that the unfolding of a fact names: the steps checked are the final ones)
+    let sksWith (steps : List Step) := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
-        | some [n] => statedCounterexample queryNames fresh n u
+        | some [n] => statedCounterexample queryNames steps n u
         | _ => none
       let uc := closeDefs defsT 8 ((closed.lookup c).getD u)
       match tryAt u with
@@ -4018,9 +4020,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let tags := refls.map (fun _ => none) ++ entries.map (·.2.2) ++
       (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
     let facts := refls ++ facts ++ cyclic ++ strict
+    let steps := addDefinitions eqs base fresh (defs ++ copies ++ falses)
+    let sks := sksWith (fresh0 ++ steps)
     .ok { assums := [], base,
-          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
-            (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
+          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ)) steps,
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues,
