@@ -164,6 +164,9 @@ structure Sig where
   of the types of elements of `dropTys`, where the encoded program interprets it (`Base.drop`). -/
   drop : Option Id := none
   dropTys : Ty → Bool := fun _ => false
+  /-- The encodings of the types of datatypes without refinements whose values the encoder rebuilds, in the results of
+  the functions it encodes, with the keys of multiplicity 0 dropped (`drop`) from the bags of their fields. -/
+  rebuildTys : Ty → Bool := fun _ => false
   /-- The functions with type parameters called at other types than the elements: at each of
   these type arguments, the type of the elements in their bodies and the kinds of their
   parameters and of their bodies. -/
@@ -1015,6 +1018,14 @@ theorem NoFn.congr {S S' : Sig} (hc : S'.ctors = S.ctors) (hp : S'.pctors = S.pc
   ⟨K, ⟨hK.fn, fun i h => hf i (hK.elem i h), hK.prop, hK.tuple, fun c s fs h => hK.adt c s fs (hc ▸ h),
     fun c s fs ks h => hK.app c s fs ks (hp ▸ h), hK.map, hK.set⟩, hk⟩
 
+/-- A component of the kind `k` of a tuple that the encoder rebuilds (`Inox.Bags.rebuildTuple`): kept (`none`), or an
+encoded bag of the elements `i` given to the function that drops its keys of multiplicity 0, at a type `A` of `dropTys`
+that resolves to the encoding of the type of the elements. -/
+def RebuildComp (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (k : Kind) : Option Ty → Prop
+  | none => True
+  | some A => ∃ i, k = .bag i ∧ S.dropTys A = true ∧ ∀ (O : Oracle), O.Sound → ∀ T0 tys tys',
+      TysAt O N (fun _ => false) Te T0 tys tys' → erase_all (O.resolve_all tys' [A]) = [encTy N (T0 i)]
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the types
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -1250,6 +1261,12 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
         erase_all (O.resolve_all tys' [T]) = [encTy N (T0 i)])
       (hp : Inox.FMono.propForm e = false) (he : Encodes N S Te cl Γ e e' (.bag i) false) :
       Encodes N S Te cl Γ e (.UninterpretedCall d [T] [e']) (.bag i) false
+  /-- An encoded tuple rebuilt with the keys of multiplicity 0 dropped from the bags of some of its components. -/
+  | rebuild {cl : Bool} {Γ : Id → Option Kind} {d : Id} {ks : List Kind} {Ts : List (Option Ty)} {e e' : Expr}
+      (hS : S.drop = some d) (hTs : Inox.Bags.Pairs (RebuildComp S N Te) ks Ts)
+      (hp : Inox.FMono.propForm e = false) (hl : ∀ x a b, e ≠ .Let x a b)
+      (he : Encodes N S Te cl Γ e e' (.tuple ks) false) :
+      Encodes N S Te cl Γ e (Inox.Bags.rebuildTuple N d Ts e') (.tuple ks) false
   | lambda {cl : Bool} {Γ : Id → Option Kind} {u cb ub : Bool}
       (hub : S.flatFns = true ∨ u = true → ub = true)
       (hcb : S.totalFns = true ∨ cl = true → cb = true) (Γ0 : List (Id × Kind)) {ps ps' : List Param}
@@ -5414,6 +5431,7 @@ theorem encodes_propForm {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Opt
   cases h <;> try rfl
   case primOp hp _ _ => cases hp <;> rfl
   case drop hp _ => rw [hp]; rfl
+  case rebuild hp _ _ => rw [hp]; rfl
 
 /-- `operand_truth` for the operands that may be propositions by their values, whose truth is read with less
 fuel. -/
@@ -5783,6 +5801,71 @@ theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.
       feval_listA A noGraph O P fuel env args = .Ok [v'] →
       fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' :=
   drop_rel_lt hB hS _ (Nat.lt_succ_self _) hT hR
+
+/-- A component of the kind `k` of a tuple that the encoder rebuilds, under the type bindings `tys`: kept, or a bag of
+the elements `i` given to the function that drops its keys of multiplicity 0, at a type that resolves to the encoding of
+the type of the elements. -/
+def RebuildAt (S : Sig) (N : Names) (O : Oracle) (T0 : Nat → Ty) (tys : List TypeBinding) (k : Kind) (T : Option Ty) :
+    Prop :=
+  T = none ∨ ∃ i A, k = .bag i ∧ T = some A ∧ S.dropTys (encTy N (T0 i)) = true ∧
+    erase_all (O.resolve_all tys [A]) = [encTy N (T0 i)]
+
+/-- The rebuilt components of a tuple, from the one after those of `pre`, relate to the components of the tuple. -/
+theorem rebuildComps_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d)
+    {tys : List TypeBinding} : ∀ {ks : List Kind} {Ts : List (Option Ty)}, Inox.Bags.Pairs (RebuildAt S N O T0 tys) ks Ts →
+    ∀ {vs vs' : List Value}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    ∃ vs'', ∃ F : Int, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'') ∧ ∀ fuel, F ≤ fuel →
+      ∀ (A : Asm) (env : Env) (pre : List Value), env_types env = tys →
+        lookup_var (env_vars env) N.b = .Ok (.TupleV (pre ++ vs')) →
+        feval_listA A noGraph O P fuel env (rebuildComps d (.Variable N.b) ((pre.length : Int) + 1) Ts) = .Ok vs'' := by
+  intro ks Ts h
+  induction h with
+  | nil =>
+    intro vs vs' hR
+    cases hR
+    exact ⟨[], 0, .tupleNil, fun _ _ _ _ _ _ _ => by simp only [rebuildComps, feval_listA]⟩
+  | @cons k T ks Ts hkT _ ih =>
+    intro vs vs' hR
+    cases hR with
+    | @tupleCons _ _ v v' vs0 vs0' r1 r2 =>
+    obtain ⟨vs1, F1, h1, e1⟩ := ih r2
+    have hsel : ∀ (A : Asm) (env : Env) (pre : List Value) (fuel : Int),
+        lookup_var (env_vars env) N.b = .Ok (.TupleV (pre ++ v' :: vs0')) →
+        fevalA A noGraph O P fuel env (.TupleSelect (.Variable N.b) ((pre.length : Int) + 1)) = .Ok v' := by
+      intro A env pre fuel hl
+      simp only [fevalA, hl, nth_append_length]
+    have hrest : ∀ fuel, F1 ≤ fuel → ∀ (A : Asm) (env : Env) (pre : List Value), env_types env = tys →
+        lookup_var (env_vars env) N.b = .Ok (.TupleV (pre ++ v' :: vs0')) →
+        feval_listA A noGraph O P fuel env (rebuildComps d (.Variable N.b) ((pre.length : Int) + 1 + 1) Ts) = .Ok vs1 := by
+      intro fuel hf A env pre ht hl
+      have := e1 fuel hf A env (pre ++ [v']) ht (by rw [hl, List.append_assoc]; rfl)
+      rwa [List.length_append, List.length_singleton, Int.natCast_add, Int.natCast_one] at this
+    rcases hkT with rfl | ⟨i, A0, rfl, rfl, hT, eT⟩
+    · refine ⟨v' :: vs1, F1, .tupleCons r1 h1, fun fuel hf A env pre ht hl => ?_⟩
+      simp only [rebuildComps]
+      exact feval_list_cons (hsel A env pre fuel hl) (hrest fuel hf A env pre ht hl)
+    · obtain ⟨v'', F2, r1', e2⟩ := drop_rel hB hS hT r1
+      refine ⟨v'' :: vs1, max F1 F2, .tupleCons r1' h1, fun fuel hf A env pre ht hl => ?_⟩
+      simp only [rebuildComps]
+      refine feval_list_cons ?_ (hrest fuel (by omega) A env pre ht hl)
+      exact e2 fuel (by omega) A env [A0] _ (by rw [ht]; exact eT)
+        (feval_list_cons (hsel A env pre fuel hl) feval_list_nil)
+
+/-- **A rebuilt tuple relates where the tuple does**: with enough fuel, the rebuilding of an expression that gives a
+value that relates to `v` gives one that relates to `v` too. -/
+theorem rebuild_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d)
+    {tys : List TypeBinding} {ks : List Kind} {Ts : List (Option Ty)} (hTs : Inox.Bags.Pairs (RebuildAt S N O T0 tys) ks Ts)
+    {v v' : Value} (hR : Rel O P N R E T0 S (.tuple ks) v v') :
+    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.tuple ks) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env) (e : Expr),
+      env_types env = tys → fevalA A noGraph O P fuel env e = .Ok v' →
+      fevalA A noGraph O P fuel env (rebuildTuple N d Ts e) = .Ok v'' := by
+  obtain ⟨vs, vs', rfl, rfl⟩ := rel_tuple_inv hR rfl
+  obtain ⟨vs'', F, h1, e1⟩ := rebuildComps_rel hB hS hTs hR
+  refine ⟨.TupleV vs'', F, h1, fun fuel hf A env e ht he => ?_⟩
+  have := e1 fuel hf A (env_bind env N.b (.TupleV vs')) [] (by rw [bind_tys, ht])
+    (by cases env; simp [env_bind, env_vars, lookup_var])
+  simp only [List.length_nil, Int.natCast_zero, Int.zero_add] at this
+  simp only [rebuildTuple, fevalA, he, this]
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded
@@ -7176,6 +7259,20 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     obtain ⟨v'', F, hR', e2⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
     refine ⟨v'', max m F, nofun, hR', fun f hf => e2 f (by omega) A' env' [T] [e'] eT ?_⟩
     simp only [feval_listA, e1 f (by omega)]
+  | @rebuild cl Γ d ks Ts e e' hS hTs hpf _ _ ih =>
+    intro hw
+    refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
+    replace ih := (ih hw).1
+    intro env env' hT hΓ fuel hfn v hv
+    obtain ⟨v', m, -, hR, e1⟩ := ih env env' hT hΓ fuel hfn v hv
+    have hTs' : Inox.Bags.Pairs (RebuildAt S N O T0 (env_types env')) ks Ts := hTs.imp fun {k T} h => by
+      rcases T with _ | A
+      · exact .inl rfl
+      · obtain ⟨i, rfl, hA, ht⟩ := h
+        have eT := ht O hO T0 _ _ hT.weak
+        exact .inr ⟨i, A, rfl, rfl, drop_ty hB hS hA eT, eT⟩
+    obtain ⟨v'', F, hR', e2⟩ := rebuild_rel hB hS hTs' hR
+    exact ⟨v'', max m F, nofun, hR', fun f hf => e2 f (by omega) A' env' e' rfl (e1 f (by omega))⟩
   | mapMergeOp _ _ _ ihm iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

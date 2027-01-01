@@ -137,6 +137,7 @@ theorem Encodes.mono_ctx {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
   case mapMerge => apply Encodes.mapMerge <;> mc
   case mapMergeOp => apply Encodes.mapMergeOp <;> mc
   case drop => apply Encodes.drop <;> mc
+  case rebuild => apply Encodes.rebuild <;> mc
   case app => apply Encodes.app <;> mc
   case forall_ => apply Encodes.forall_ <;> mc
   case forallUnused => apply Encodes.forallUnused <;> mc
@@ -241,6 +242,7 @@ theorem encodes_let_inv {cl u : Bool} {Γ : Id → Option Kind} {x : Id} {a a' b
   cases h with
   | let_ _ ha hb => exact ⟨_, ha, hb⟩
   | primOp hp => cases hp
+  | rebuild _ _ _ hl _ => exact absurd rfl (hl _ _ _)
 
 /-- An encoding of bindings of variables to others is one of the body. -/
 theorem encodes_letVars_inv {cl u : Bool} {e e' : Expr} {k : Kind} :

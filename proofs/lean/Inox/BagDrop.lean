@@ -1144,4 +1144,39 @@ theorem drop_sums (hN : N.Distinct) (hD : DropOnly N walk drop D P)
 
 end Sums
 
+/-! ## Rebuilding tuples whose components are bags -/
+
+/-- The lists relate elementwise by `R`. -/
+inductive Pairs {α β : Type} (R : α → β → Prop) : List α → List β → Prop
+  | nil : Pairs R [] []
+  | cons {a : α} {b : β} {l₁ : List α} {l₂ : List β} (h : R a b) (t : Pairs R l₁ l₂) : Pairs R (a :: l₁) (b :: l₂)
+
+theorem Pairs.imp {α β : Type} {R R' : α → β → Prop} (hR : ∀ {a b}, R a b → R' a b) :
+    ∀ {l₁ : List α} {l₂ : List β}, Pairs R l₁ l₂ → Pairs R' l₁ l₂
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (hR h) (Pairs.imp hR t)
+
+/-- The components from the `j`-th (counted from 1) of the tuple `x`, where those of an element type `some A` are given
+to `drop` at the type `A`. -/
+def rebuildComps (drop : Id) (x : Expr) : Int → List (Option Ty) → List Expr
+  | _, [] => []
+  | j, T :: Ts => (match T with
+      | some A => .UninterpretedCall drop [A] [.TupleSelect x j]
+      | none => .TupleSelect x j) :: rebuildComps drop x (j + 1) Ts
+
+/-- The tuple that `e` gives, rebuilt with the keys of multiplicity 0 dropped from the bags of the components whose
+types of elements `Ts` has. The variable `b` of the encoder holds the tuple. -/
+def rebuildTuple (N : Names) (drop : Id) (Ts : List (Option Ty)) (e : Expr) : Expr :=
+  .Let N.b e (.Tuple (rebuildComps drop (.Variable N.b) 1 Ts))
+
+theorem nth_append_length : ∀ (pre : List Value) (v : Value) (rest : List Value),
+    nth (pre ++ v :: rest) ((pre.length : Int) + 1) = .Ok v
+  | [], v, rest => by simp [nth]
+  | w :: pre, v, rest => by
+    have := nth_append_length pre v rest
+    simp only [List.cons_append, nth, List.length_cons]
+    rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [show ((pre.length + 1 : Nat) : Int) + 1 - 1 = (pre.length : Int) + 1 by omega]
+    exact this
+
 end Inox.Bags

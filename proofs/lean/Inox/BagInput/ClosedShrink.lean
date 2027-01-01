@@ -316,6 +316,32 @@ theorem paramTy_mem : ∀ {ps : List Param} {p : Param}, p ∈ ps → Inox.Typin
     · simp [param_types, Inox.Typing.paramTy]
     · simp only [param_types, List.mem_cons]; exact .inr (paramTy_mem h)
 
+theorem anyE_rebuildComps {q : Ty → Bool} {d : Id} {x : Expr} (hx : anyE (fun _ => false) q x = false) :
+    ∀ (j : Int) (Ts : List (Option Ty)), anyL (fun _ => false) q (Inox.Bags.rebuildComps d x j Ts) = false ↔
+      ∀ A, some A ∈ Ts → q A = false
+  | _, [] => by simp [Inox.Bags.rebuildComps, anyL]
+  | j, T :: Ts => by
+    have ih := anyE_rebuildComps hx (j + 1) Ts
+    cases T <;> simp_all [Inox.Bags.rebuildComps, anyL, anyE]
+
+theorem anyE_rebuild {q : Ty → Bool} {N : Inox.Bags.Names} {d : Id} {Ts : List (Option Ty)} {e : Expr}
+    (h : anyE (fun _ => false) q (Inox.Bags.rebuildTuple N d Ts e) = false) :
+    anyE (fun _ => false) q e = false ∧ ∀ A, some A ∈ Ts → q A = false := by
+  simp only [Inox.Bags.rebuildTuple, anyE, Bool.false_or, Bool.or_eq_false_iff] at h
+  exact ⟨h.1, (anyE_rebuildComps (by simp [anyE]) 1 Ts).1 (by simpa [anyE, anyL] using h.2)⟩
+
+theorem rebuildComps_teC (hel : elemsOk C.plain = true) : ∀ {ks : List Kind} {Ts : List (Option Ty)},
+    (∀ A, some A ∈ Ts → (!noTP A) = false) → Inox.Bags.Pairs (RebuildComp (sigOf C) C.names (teOf C)) ks Ts →
+    Inox.Bags.Pairs (RebuildComp (sigOf C) C.names (teC C)) ks Ts
+  | _, _, _, .nil => .nil
+  | _, _, hT, @Inox.Bags.Pairs.cons _ _ _ k T _ _ h hr => by
+    refine .cons ?_ (rebuildComps_teC hel (fun A hA => hT A (List.mem_cons_of_mem _ hA)) hr)
+    rcases T with _ | A
+    · trivial
+    · obtain ⟨i, rfl, hA, ht⟩ := h
+      have hc : noTP A = true := by simpa using hT A List.mem_cons_self
+      exact ⟨i, rfl, hA, dropAt_teC hel hc ht⟩
+
 local macro "sb" : tactic => `(tactic| first
   | assumption
   | (apply_assumption <;> simp_all [anyE, anyL, anyPairs, anyPairs_append]))
@@ -427,6 +453,10 @@ theorem Encodes.teC (hel : elemsOk C.plain = true) {cl : Bool} {Γ : Id → Opti
     intro h1 h2
     have hTc : noTP T = true := by simp_all [anyE, anyL]
     exact .drop hS hT (dropAt_teC hel hTc ht) hp (ihe h1 (by simp_all [anyE, anyL]))
+  case rebuild cl Γ d ks Ts e e' hS hTs hp hl he ihe =>
+    intro h1 h2
+    obtain ⟨h2e, h2T⟩ := anyE_rebuild h2
+    exact .rebuild hS (rebuildComps_teC hel h2T hTs) hp hl (ihe h1 h2e)
   case lambda cl Γ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ hfree hfree' hp hb hps hnb hty hlt ihb =>
     intro h1 h2
     have hpc : noTP (.TupleType (param_types ps)) = true := by

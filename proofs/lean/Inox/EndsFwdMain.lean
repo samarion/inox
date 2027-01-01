@@ -134,6 +134,10 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     intro hcl; subst hcl
     exact ⟨fun env env' hE fuel hfn hst => ((ih rfl).1 env env' hE fuel hfn hst).mono fun f e => by
       simp only [fevalA, feval_listA, e], fun _ _ _ h => by cases h⟩
+  | rebuild _ _ _ _ _ ih =>
+    intro hcl; subst hcl
+    exact ⟨fun env env' hE fuel hfn hst => ((ih rfl).1 env env' hE fuel hfn hst).mono fun f e => by
+      simp only [rebuildTuple, fevalA, e], fun _ _ _ h => by cases h⟩
   | andNil =>
     intro hcl; subst hcl; refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
     simp only [fevalA, feval_andA, feval_orA] at hst; cases hst

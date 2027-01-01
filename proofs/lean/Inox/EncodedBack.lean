@@ -1683,6 +1683,13 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
     cases h1 : fevalA A' noGraph O P fuel env' e' with
     | Ok w' => exact (ih hu).1 env env' hT hΓ fuel hfn w' h1
     | _ => simp [fevalA, feval_listA, h1] at hv'
+  | @rebuild cl Γ d ks Ts e e' hS _ hpf _ _ ih =>
+    intro hu
+    refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    cases h1 : fevalA A' noGraph O P fuel env' e' with
+    | Ok w' => exact (ih hu).1 env env' hT hΓ fuel hfn w' h1
+    | _ => simp [rebuildTuple, fevalA, h1] at hv'
   | tupleNil =>
     intro _
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

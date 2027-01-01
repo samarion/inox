@@ -2203,6 +2203,36 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     rw [hF _ (Int.le_max_right _ _) A' env' [T] [e'] eT (by simp only [feval_listA, e1'])] at hmo
     rw [hv'] at hmo
     rcases hmo with h | h <;> cases h
+  | @rebuild cl Γ d ks Ts e e' hS hTs hpf _ he ih =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB h0 hSo hF hasms hA he hE ((ih rfl).1 _ _ hE fuel hfn)
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hR⟩
+    · exact e2
+    · simp [rebuildTuple, fevalA, e1] at hv'
+    · exact e2
+    exfalso
+    have hTs' : Inox.Bags.Pairs (RebuildAt S N O T0 (env_types env')) ks Ts := hTs.imp fun {k T} h => by
+      rcases T with _ | A
+      · exact .inl rfl
+      · obtain ⟨i, rfl, hA, ht⟩ := h
+        have eT := ht O hB.sound T0 _ _ hE.1.weak
+        exact .inr ⟨i, A, rfl, rfl, drop_ty hB hS hA eT, eT⟩
+    obtain ⟨v'', F, -, hF⟩ := rebuild_rel hB hS hTs' hR
+    have m1 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel F) e' env'
+    rw [e1] at m1
+    have e1' : fevalA A' noGraph O P (max fuel F) env' e' = .Ok v' := by
+      rcases m1 with h | h
+      · cases h
+      · exact h
+    have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel F) (rebuildTuple N d Ts e') env'
+    rw [hF _ (Int.le_max_right _ _) A' env' e' rfl e1'] at hmo
+    rw [hv'] at hmo
+    rcases hmo with h | h <;> cases h
   | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
     intro hcl
     subst hcl
