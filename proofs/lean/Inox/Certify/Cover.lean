@@ -437,18 +437,12 @@ instance hold only where its quantifier does (`cxVacB`), or the query assumes th
 def cxQueryB (r : TermSteps) (s : Term × Term × Term × Term) : Bool :=
   cxVacB r s || cxAllB r s
 
-/-- Whether a counterexample of a quantifier of the query is one: it is at a variable that the link
-gives any value (`cxFreeB`), or one whatever the input (`cxQueryB`). -/
-def cxOkB (R : InputRead) (r : TermSteps) (L : Link) (s : Term × Term × Term × Term) : Bool :=
-  cxFreeB R r L s || cxQueryB r s
+/-- Whether the counterexamples of the quantifiers of the query are ones, each for its own reason (`cxQueryB`). -/
+def cxsOk (r : TermSteps) : Bool :=
+  r.skolems.all (cxQueryB r)
 
-/-- Whether the counterexamples of the quantifiers of the query are ones, each for its own reason (`cxOkB`). -/
-def cxsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  r.skolems.all (cxOkB R r L)
-
-/-- The counterexamples of the query that are shown to be ones. The arm of quotients doesn't choose the values
-of the variables of the query, so there `cxQueryB` has to hold. -/
-def okSkolems (R : InputRead) (r : TermSteps) (L : Link) : List (Term × Term × Term × Term) :=
-  r.skolems.filter fun s => if L.quots.isNone then cxOkB R r L s else cxQueryB r s
+/-- The counterexamples of the query that are shown to be ones. -/
+def okSkolems (r : TermSteps) : List (Term × Term × Term × Term) :=
+  r.skolems.filter (cxQueryB r)
 
 end Inox.Certify

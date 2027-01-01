@@ -45,7 +45,7 @@ def lamTyped (R : InputRead) (K : Known) (C : List (Bool × Expr)) (S : List (Id
   match l with
   | .Lambda ps b =>
     let Γ := (fvE (.Lambda ps b)).filterMap fun x => (S.lookup x).map fun T => (x, erase T)
-    if (fvE (.Lambda ps b)).all (fun x => (S.lookup x).any fun T => tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)) &&
+    if !R.exact && (fvE (.Lambda ps b)).all (fun x => (S.lookup x).any fun T => tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)) &&
         noAsm R.safe b then
       match tcE R.ctors R.sorts (instL (lamGtU R (.Lambda ps b))) [] Γ (.Lambda ps b) with
       | some (.FunctionType Ts U) =>
@@ -113,8 +113,9 @@ theorem lamTyped_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
   rotate_left
   · cases h
   next hc =>
-  simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨hv, hnA⟩ := hc
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨hex, hv⟩, hnA⟩ := hc
+  have hNO : O.NoOpaque R.program := InterpsOk.noOpaque hex
   split at h
   rotate_left
   · cases h
@@ -165,7 +166,7 @@ theorem lamTyped_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
   simp only [erase, hTe.1, hTe.2] at htcv
   -- the closure is one that the typings need
   have hN : O.AdmitNeed R.program (.ClosureV ps b (.Env [] (sort_bindings (trim_vars (.Lambda ps b) [] us)))) := by
-    by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
+    by_cases hN : O.AdmitsAny R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)
     refine .inr (.inr ?_)
     have := lambda_noAsmV (noAsm_mono (safe_le hO hTW hN) hnA) (.Env [] us) fun x w hx hw => by
@@ -173,7 +174,7 @@ theorem lamTyped_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
       rw [show lookup_var us x = .Ok w from hw] at hl; cases hl
       exact admitNeed_or hv hN
     simpa [capture] using this
-  refine ⟨_, 0, hev, hTW.detC _ _ (typed_lam_res hO hTW htcv hN htc hTe.1 hTe.2 hcT hcU (fun qa hqa _ ys hyt ha1 ha2 => ?_) [])⟩
+  refine ⟨_, 0, hev, hTW.detC _ _ (typed_lam_res hO hTW htcv (.inl hNO) htc hTe.1 hTe.2 hcT hcU (fun qa hqa _ ys hyt ha1 ha2 => ?_) [])⟩
   have hyh : List.Forall₂ (fun v T => O.has_type R.program (.Env [] []) v T = true) ys Ts := by
     clear ha1 ha2 h hb0 hbT hU₀ hp htcv hN hcT htc hl hTe
     induction Ts generalizing ys with

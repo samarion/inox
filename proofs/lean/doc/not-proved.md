@@ -34,8 +34,9 @@ On the functions of the input:
 - `AssumptionsAlike` ([`Sound.lean`](../Inox/Certify/Sound.lean)). What they assume about function values holds
   alike of function values that give the same results. Inputs whose functions assume nothing about function values
   meet it (`asmsAlike_of_fixed`): `asmsFixed` decides this, and it is so of every function whose assumptions are Booleans
-  or only mention values without functions. The others meet it where these assumptions are well-founded
-  (`assumptionsAlike_of_founded`, [`Founded.lean`](../Inox/Certify/Founded.lean)), see
+  or only mention values without functions. So do those of total functions where no recursion reaches an assumption
+  (`asmsChecked`). With partial functions, these meet it where what the assumed quantifiers range over ends, and the others
+  where the assumptions are well-founded (`assumptionsAlike_of_founded`, [`Founded.lean`](../Inox/Certify/Founded.lean)), see
   [below](#why-certify-may-not-hold). `inox-solution` names the functions of the input that it asks something of.
 
 On the interpretations and the values:
@@ -140,13 +141,15 @@ asked is not proved.
 - **Assumptions about function values that aren't well-founded.** A function may assume a proposition about
   function values, such as `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes the contracts of
   functions that take functions. Where a function of the input does, the theorems take the premise that what is
-  assumed holds alike of function values that give the same results (`AssumptionsAlike`), which holds where these
-  assumptions are well-founded (`FoundedInputs`, `assumptionsAlike_of_founded` of
-  [`Founded.lean`](../Inox/Certify/Founded.lean)): the truth of each is determined by a derivation in which no question
+  assumed holds alike of function values that give the same results (`AssumptionsAlike`). What is left of it is
+  `FoundedInputs` ([`Founded.lean`](../Inox/Certify/Founded.lean)). Where no recursion reaches an assumption, which
+  `asmsChecked` decides, nothing is left for total functions, and for partial ones, that what the assumed quantifiers range over
+  ends ([Programs in which no recursion reaches an assumption](founded-assumptions.md)). For the others, the assumptions have to be
+  well-founded: the truth of each is determined by a derivation in which no question
   depends on itself, and the evaluation of its operands ends. A function may call itself in what it assumes.
   `FoundedAsms` of [`AsmDetermined.lean`](../Inox/Joined/AsmDetermined.lean) also asks that the lambdas in the operands
   are admitted, and that only values of the types of the quantified variables aren't ruled out by their typings.
-  Nothing checks these conditions: `inox-solution` names the functions that they are about.
+  Nothing checks these conditions, nor that bodies end: `inox-solution` names the functions that they are about.
 - **Simplifications next to assumptions about function values.** The steps of Inox's simplifier are followed only in
   inputs whose functions assume nothing about function values and whose invariants give Booleans
   (`asmsInvsFixed`).
@@ -248,34 +251,38 @@ asked is not proved.
   symbols).
 - **Bags under total functions, where results hold functions.** Under total functions
   (`--assume-checked`), the checker takes the encoding of the bags of an input whose uninterpreted
-  functions, those of the merges of maps included, have results of first-order types
-  (`foResultsCheck`): `InputRead.CallsChecked` then asks only of the interpretations themselves that
-  they have results of their types at all arguments (`callsTyped_of_foResults`,
-  `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
-  functions does with the keys of its arguments, nothing tells that this function has results of its
-  types at all arguments.
-- **Bags under total functions, where a refinement of a result applies a function parameter.** Under total
-  functions, the encoded interpretations need results in the refinements of their results at all type-checked
-  arguments (`ResultsRefined`). This includes closures of the encoded program that encode nothing, such as `u : (n :
-  {z | 0 < z}) (f : Int → Int) → {y | f n < y}` at any `f'`. `resultsRefCheck` takes these results from the input,
-  so it needs `argTyOk` parameters, which `f` isn't. The guard (`guardCheck`) makes the encoded body check its
-  refinement, but `guardNoFn` refuses function parameters. The guard proof (`GuardHolds`, `interpsAgreeAt_guard`)
-  goes by induction on the fuel of a call in the program of the interpretations. A guard that applies `f` may
-  call the guarded interpretation again (`h k = u(k, λj. h j)`). Its truth in that program comes from
-  `ResultsRefined` at a fuel that nothing bounds by the fuel of the call, so the induction doesn't reach it. Proving
-  this case needs a termination argument for guards that apply closures, to replace that bound: a logical relation on
-  closures, or a rank of the closures that reach a guarded interpretation where no defined function reaches one. It
-  also needs closures to move between the program of the stand-ins and the input, in place of `noCloV`
-  (`tcvl_guarded_admitted`, `tcvl_collsNA_move`). See [notes/function-parameter-guards.md](notes/function-parameter-guards.md).
+  functions, those of the merges of maps included, have results of first-order types, or of types
+  whose function values have typed results (`fnResultsCheck`): the types that the results reach,
+  resolved, form a finite list where each type of function values has a total result type without
+  refinements, or total parameter types without refinements (`callsTyped_of_closed`). Where a result
+  holds a function of another type, as a merge of maps of functions does with the keys of its
+  arguments, or one whose result and parameters are both refined, nothing tells that this function
+  has results of its types at all arguments.
+- **Bags next to uninterpreted functions whose refinement of the result applies a function parameter.** For
+  example `u : (n : {z | 0 < z}) (f : Int → Int) → {y | f n < y}` (samples dep4, total, and dep5, partial). Under
+  total functions, the encoded interpretations need refined results at every argument of `ArgOf`
+  (`ResultsRefined`). At the types of `exactFns` that includes every admissible closure, as the encoded oracle
+  admits all of them at `opaqueTy` (`CloAsk`, `tagAdmits`, `varOracle_opaque`), and most of them encode nothing.
+  `resultsRefCheck` takes the results from the input, so it needs `argTyOk` parameters, and a closure that encodes
+  nothing has no counterpart there. The guard (`guardCheck`) makes the encoded body check its refinement, under
+  both total and partial functions, but `guardNoFn` refuses function parameters. The guard proof (`GuardHolds`,
+  `interpsAgreeAt_guard`) is an induction on the fuel of a call in the program of the interpretations. A guard that
+  applies `f` may call the guarded interpretation again (`h k = u(k, λj. h j)`). Its truth in that program comes
+  from the typing of the interpretation, at a fuel that nothing bounds by the fuel of the call, so the induction
+  doesn't reach it. Partial functions don't change this. Proving this case needs a termination argument for guards
+  that apply closures, to replace that bound: a logical relation on closures, or a rank of the closures that reach a
+  guarded interpretation where no defined function reaches one. It also needs closures to move between the program
+  of the stand-ins and the input, in place of `noCloV` (`tcvl_guarded_admitted`, `tcvl_collsNA_move`). See
+  [notes/function-parameter-guards.md](notes/function-parameter-guards.md).
 - **Calls of generic functions at refined types of elements, where bodies use closures.** The encoding
   of bags may read a call of a function with type parameters at the erasures of its type arguments
   (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
   the arguments themselves are not. This holds where the calls give equivalent values at both
   (`Base.erasedFns`, `ErasedFn`), and their results relate alike at kinds without functions (`NoFn`,
-  `rel_ev`). The proof of the first (`erasedOf_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
-  covers only bodies, and the bodies of what they call, that neither apply nor build closures and that
-  call uninterpreted functions only without arguments (`erFree false`). Other bodies need a finer
-  relation of values, which also relates closures over equivalent captured values.
+  `rel_ev`). The proof of the first (`erasedOfAt_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
+  covers bodies, and the bodies of what they call, that apply only the closures that they build themselves, at
+  any depth of currying, and that call uninterpreted functions only without arguments (`erFreeAt false`). Bodies
+  that apply closures they are given need a relation of the values of the truth assignment too.
 - **Function values that needn't terminate next to ones that must.** Where functions are total and the classes go
   by results (`certifyTotal`), the link takes the types made of functions with refined parameters where evaluation
   alone tells their classes (`selfFn`). It refuses the others: those with a parameter that takes functions which
@@ -415,6 +422,26 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
     at that instance, so `Interped` can't list it.
   - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
     `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
+
+- **Assumptions of quantified propositions in the bodies of functions.** A call of a predicate of the query is
+  lowered from one of the input for its truth (`callLow`) where its values are Booleans (`boolQ`): by its head, or as
+  the call of a function that an equation of the query defines, whose body gives a Boolean under its assumptions,
+  lets and conditionals (`boolBody`), such as `(assume q true)`, the body that a lemma `let h = p in assume(h); h` is
+  lowered to. The second is checked only for the calls of truth predicates (`boolLow`, `Link.tp`).
+  The clause of an `Unfold` that says that such a body's assumption holds, `(=> d (not inst))`, where
+  `inst` names the quantifier `q` of `(not (forall ...))` and is its instance `ψ` at the counterexample of a
+  `Step.skolem`, follows from `(=> d (not ψ))` (`bodyCxClauses`, `Inox/Reached/BodyCx.lean`): where the evaluation
+  of a call goes through the assumption of the negation of `q`, alone or in a conjunction, with another name for its
+  variable (`alphaQ`), `q` fails (`bodyCxB_sound`), and so does `ψ`, by the clause `(=> ψ q)` of the step. This
+  holds in programs without refinements only, as `bodyInst` does. A function whose equation in the query gives a
+  quantified proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a
+  predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), to which the link
+  lowers the body of the input, an `Assume` of the Boolean around the call of a predicate (`PolLow.blow`). The clause of
+  its `Unfold` that says that the Boolean it assumes holds where the call is unfolded, `(=> d (< x y))`, follows from
+  the clauses of `predAsmX` (`Inox/Certify/PredX.lean`): the Booleans of the fragment that the body of a predicate
+  assumes around it (`pcondsE`), at the arguments of a call of the predicate that is a conjunct (`pconjs`) of a
+  proposition of the query. A solution makes such a call hold, so its body has a truth there and the Booleans hold
+  (`pcall_conds`, the last part of `PredEqsOk`, `predAsmX_hold`).
 
 ## Maps with finite key sorts
 

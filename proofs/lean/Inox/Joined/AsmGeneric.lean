@@ -198,14 +198,16 @@ def RootOk (P : Program) (S : USig) (Γ0 : List (Id × Ty)) (e : Expr) : Prop :=
   ∃ GT0 T0, GTSig P S GT0 ∧ tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0 ∧ ∀ Δ0 p, AsmOf P GT0 [] Γ0 e Δ0 p → FoSpec P Δ0 p
 
 /-- `RootOk` of the bodies of the functions, of the interpretations and of the listed lambdas that assume something. The
-functions that such a lambda calls have results that mention only their own type parameters (`LamDeclares`). -/
-structure RootsOk (P : Program) (S : USig) : Prop where
+functions that such a lambda calls have results that mention only their own type parameters (`LamDeclares`). The bodies may type
+check with other types `S0` of the uninterpreted functions than those with which the lambdas are listed. -/
+structure RootsOk (P : Program) (S0 S : USig) : Prop where
+  sigs0 : SigsOk P S0
   sigs : SigsOk P S
   closed : closedTC P = true
   fn : ∀ f tparams ids pts r body, FunDef.FunDef f tparams ids pts r body ∈ progFuns P → (∃ p, Assumed p body) →
-    RootOk P S (ids.zip (erase_all pts)) body
+    RootOk P S0 (ids.zip (erase_all pts)) body
   it : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P → (∃ p, Assumed p body) →
-    RootOk P S (qs.zip (erase_all pts)) body
+    RootOk P S0 (qs.zip (erase_all pts)) body
   lams : ∀ Δ ps b, (Δ, ps, b) ∈ listedLams P S → (∃ p, Assumed p b) →
     opsE (fnFits P) (sigFits S) (selFits P) b = true ∧ RootOk P S (lamCtx ps (ctxL (lamFrees Δ ps b))) b
 
@@ -241,19 +243,19 @@ theorem zip_tps_bound {tparams : List Id} {f : Id} {ids : List Id} {pts : List T
 open Classical in
 /-- **What a program assumes of values that evaluation tells apart type checks**, where its bodies and its listed lambdas do
 with their type parameters for themselves. -/
-theorem foAsms_of_roots {O : Oracle} (hO : O.Sound) {S : USig} (hLL : LamsListed O P S)
-    (hR : RootsOk P S) : FoAsms O P where
+theorem foAsms_of_roots {O : Oracle} (hO : O.Sound) {S0 S : USig} (hLL : LamsListed O P S)
+    (hR : RootsOk P S0 S) : FoAsms O P where
   fn {GT} hGT q hq g hg {nm tparams ids pts t body} hl := by
     obtain ⟨_, _, _, _, _, _, hl', -, ⟨hTs, -, hd, -⟩, -⟩ := hGT.fn hq hg
     cases hl.symm.trans hl'
     obtain ⟨rfl, hmem⟩ := lookup_fun_mem_na hl
-    exact foTyped_of_root hR.sigs hGT (opsFit_free (zip_tps_bound hmem) hR.closed hR.sigs) (opsE_true _)
+    exact foTyped_of_root hR.sigs0 hGT (opsFit_free (zip_tps_bound hmem) hR.closed hR.sigs0) (opsE_true _)
       (hR.fn _ _ _ _ _ _ hmem) (subDecl_zip _ hd) (ctxSubst_zip ids hTs)
   it {GT} hGT q hq f hf {f' us ps pts t body} hl := by
     obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, -⟩ := hGT.unint hq hf
     cases hl.symm.trans hl2
     obtain ⟨rfl, -, hmem⟩ := lookup_interpretation_spec hl
-    exact foTyped_of_root hR.sigs hGT (opsFit_free (fun _ hx => by simp at hx) hR.closed hR.sigs) (opsE_true _)
+    exact foTyped_of_root hR.sigs0 hGT (opsFit_free (fun _ hx => by simp at hx) hR.closed hR.sigs0) (opsE_true _)
       (hR.it _ _ _ _ _ _ hmem) (fun _ _ h => by simp at h) (ctxSubst_zip ps (by rw [hTs, esubsts_nil]))
   clo {GT σ Γ ps b U tys vs} hGT hU hbd hval hag h0 := by
     intro Δ p hin he

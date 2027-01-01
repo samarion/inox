@@ -59,8 +59,10 @@ end
 /-- Types that match stand for the same type, if one stands for a type that assumed propositions may quantify over. -/
 theorem quantAt_pair {rho ps : List IdPair} {t u : Ty} (h : pair_type ta tb rho t u = some ps) (hq : quantAt P ta t = true) :
     quantAt P tb u = true := by
-  unfold quantAt at hq ⊢
-  rw [Inox.Quotient.pair_resolve_eq h (fcTy_simple _ hq)]; exact hq
+  rw [quantAt_iff] at hq ⊢
+  obtain ⟨L, hL, hq⟩ := hq
+  unfold QuantOk
+  rw [Inox.Quotient.pair_resolve_eq h (fcTy_simple _ hq)]; exact ⟨L, hL, hq⟩
 
 theorem quantAt_params : ∀ {rho ps : List IdPair} {xs ys : List Param}, pair_params ta tb rho xs ys = some ps →
     (param_types xs).all (quantAt P ta) = true → (param_types ys).all (quantAt P tb) = true
@@ -433,14 +435,14 @@ include h
 
 /-- The bodies of the functions of a program that passes the check are of some rank. -/
 theorem fn_someRank {f : Id} {tparams ids : List Id} {pts : List Ty} {t : Ty} {b : Expr}
-    (hm : FunDef.FunDef f tparams ids pts t b ∈ progFuns P) : SomeRank (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P b := by
+    (hm : FunDef.FunDef f tparams ids pts t b ∈ progFuns P) : SomeRank (quantTy (pSs P) (safeSorts (progFuns P) (pCs P) (pSs P) S)) (nameTy (pSs P)) sil r P b := by
   simp only [rankedBy, Bool.and_eq_true] at h
   have := List.all_eq_true.1 h.1.1.2 _ hm
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
   exact this.elim (fun h => ⟨top, h.2⟩) fun h => ⟨_, h⟩
 
 theorem it_someRank {f : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {t : Ty} {b : Expr}
-    (hm : Interpretation.Interpretation f us ps pts t b ∈ pIs P) : SomeRank (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P b := by
+    (hm : Interpretation.Interpretation f us ps pts t b ∈ pIs P) : SomeRank (quantTy (pSs P) (safeSorts (progFuns P) (pCs P) (pSs P) S)) (nameTy (pSs P)) sil r P b := by
   simp only [rankedBy, Bool.and_eq_true] at h
   have := List.all_eq_true.1 h.1.2 _ hm
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
@@ -448,7 +450,7 @@ theorem it_someRank {f : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {t : 
 
 /-- The bodies of the lambdas of a program that passes the check are of some rank. -/
 theorem listed_rank {T : USig} {Δ : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ, ps, b) ∈ listedLams P T) :
-    SomeRank (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P b := by
+    SomeRank (quantTy (pSs P) (safeSorts (progFuns P) (pCs P) (pSs P) S)) (nameTy (pSs P)) sil r P b := by
   rcases List.mem_append.1 hl with hl | hl <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 hl
   · obtain ⟨_, _, _, _, _, _⟩ := d
     obtain ⟨k, hk⟩ := fn_someRank h hd
@@ -464,14 +466,14 @@ theorem listed_rank {T : USig} {Δ : List (Id × Ty)} {ps : List Param} {b : Exp
 theorem asmFrom_rank {tys : List TypeBinding} {p : Expr} (hp : AsmFrom P tys p) :
     ∃ k, (rankParts (quantAt P tys) (argAt (pSs P) tys) sil r P k).asm [] p = true := by
   obtain ⟨p0, tys0, rho, ps, hp0, hpp⟩ := hp
-  have h0 : ∃ k, (rankParts (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P k).asm [] p0 = true := by
+  have h0 : ∃ k, (rankParts (quantTy (pSs P) (safeSorts (progFuns P) (pCs P) (pSs P) S)) (nameTy (pSs P)) sil r P k).asm [] p0 = true := by
     rcases hp0 with ⟨_, _, _, _, _, _, hm, ha⟩ | ⟨_, _, _, _, _, _, hm, ha⟩
     · exact (fn_someRank h hm).asm ha
     · exact (it_someRank h hm).asm ha
   obtain ⟨k, hk⟩ := h0
-  have hk : partsOk (rankParts (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P k) (fun _ _ => some .UnitType) [] (.PropAssume p0 .UnitLiteral) = true := by
+  have hk : partsOk (rankParts (quantTy (pSs P) (safeSorts (progFuns P) (pCs P) (pSs P) S)) (nameTy (pSs P)) sil r P k) (fun _ _ => some .UnitType) [] (.PropAssume p0 .UnitLiteral) = true := by
     simp only [partsOk, hk, Bool.and_self]
-  have hk := rankParts_mono (quant' := quantAt P tys0) (arg' := argAt (pSs P) tys0) (fun _ h => quantTy_ok h tys0) (fun _ h => nameTy_ok h tys0) k (Δ' := []) hk
+  have hk := rankParts_mono (quant' := quantAt P tys0) (arg' := argAt (pSs P) tys0) (fun _ hq => quantAt_iff.2 (quantTy_ok (rankedBy_sorts h) hq tys0)) (fun _ h => nameTy_ok h tys0) k (Δ' := []) hk
   have := rankParts_pair (rho := rho) (ps := ps ++ []) k (f := .PropAssume p .UnitLiteral) (Δ' := [])
     (by rw [pair_expr]; exact join_iff.2 ⟨_, _, hpp, by simp [pair_expr], rfl⟩) hk
   simp only [partsOk, Bool.and_true] at this
@@ -501,7 +503,7 @@ theorem admissible_rank {T : USig} (hLL : LamsListed O P T) {B : Nat} (hB : ∀ 
   · obtain ⟨cx0, hk⟩ := of_decide_eq_true hk
     obtain ⟨Δ0, -, hl⟩ := (hLL _ _ _).1 hk.1.1.1.1
     obtain ⟨k, hk⟩ := listed_rank h hl
-    exact ⟨k, rankParts_mono (fun _ h => quantTy_ok h tw) (fun _ h => nameTy_ok h tw) k hk⟩
+    exact ⟨k, rankParts_mono (fun _ hq => quantAt_iff.2 (quantTy_ok (rankedBy_sorts h) hq tw)) (fun _ h => nameTy_ok h tw) k hk⟩
 end
 
 end Inox.Joined
