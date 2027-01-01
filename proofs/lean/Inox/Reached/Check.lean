@@ -262,6 +262,8 @@ structure Paths where
   K0 : List (SmtTerm × Bool)
   /-- the bodies of the universal quantifiers that the query assumes (`allBodies`) -/
   alls : List (native_String × SmtType × SmtTerm) := []
+  /-- the guarded definitions `(=> g (= c rhs))` of constants, as `(g, c, rhs)` -/
+  gdefs : List (SmtTerm × SmtTerm × SmtTerm) := []
 
 /-- The activation literals that have one blocker, with it: they hold only where it does. -/
 def Paths.ones (p : Paths) : List (SmtTerm × SmtTerm) :=
