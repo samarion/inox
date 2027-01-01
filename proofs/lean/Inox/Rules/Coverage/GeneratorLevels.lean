@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.Coverage.GeneratorPaths
+public import Inox.RuleSteps
 
 @[expose] public section
 
@@ -21,7 +22,7 @@ instance doesn't make are those of its start and of its expression.
 
 namespace Inox.Rules.Coverage.Gen
 
-open SmtEval Smtm Inox.Fresh
+open SmtEval Smtm Inox.Fresh Inox
 
 /-! ## The steps of the clauses -/
 
@@ -59,11 +60,8 @@ def Clauses.lhs (mk : native_String → Bool) (c : Clauses) : List native_String
 /-- The symbols whose meaning is stored, in order: their ranks. -/
 def Clauses.closed (c : Clauses) : List native_String := c.meanings.filterMap fun m => nameOf m.1
 
-/-- The term is a constant named `d`. -/
-def NameIs (d : native_String) (u : SmtTerm) : Prop := ∃ T, u = .UConst d T
-
-/-- The name `d` occurs in the term. -/
-def Occurs (d : native_String) (t : SmtTerm) : Prop := ¬ Free (NameIs d) t
+/-- The name `d` occurs in the term, also under binders (`mentionsName`, as `Mentions` reads the steps). -/
+def Occurs (d : native_String) (t : SmtTerm) : Prop := mentionsName d t = true
 
 /-- **The steps are ranked**: the step of a symbol mentions another symbol that the instance makes
 only if its meaning is stored, and before that of the symbol. -/
@@ -82,26 +80,19 @@ theorem Free.mono (hPQ : ∀ u, Q u → P u) : ∀ {t : SmtTerm}, Free P t → F
 theorem free_uconst {d : native_String} {T : SmtType} (h : ¬ P (.UConst d T)) : Free P (.UConst d T) :=
   .mk h (by simp [argsOf])
 
-theorem nameIs_leaf (d : native_String) : ∀ u, NameIs d u → ∃ s T, u = SmtTerm.UConst s T :=
-  fun _ ⟨T, h⟩ => ⟨d, T, h⟩
-
 theorem occurs_imp {d : native_String} {a b : SmtTerm} (h : Occurs d (.imp a b)) : Occurs d a ∨ Occurs d b := by
-  refine Classical.byContradiction fun hn => ?_
-  simp only [Occurs, not_or, Classical.not_not] at hn
-  exact h (free_imp (nameIs_leaf d) hn.1 hn.2)
+  simpa [Occurs, mentionsName] using h
 
 theorem occurs_eq {d : native_String} {a b : SmtTerm} (h : Occurs d (.eq a b)) : Occurs d a ∨ Occurs d b := by
-  refine Classical.byContradiction fun hn => ?_
-  simp only [Occurs, not_or, Classical.not_not] at hn
-  exact h (free_eq (nameIs_leaf d) hn.1 hn.2)
+  simpa [Occurs, mentionsName] using h
 
 theorem occurs_uconst {d c : native_String} {T : SmtType} (h : Occurs d (.UConst c T)) : d = c := by
-  refine Classical.byContradiction fun hn => ?_
-  exact h (free_uconst fun ⟨_, h⟩ => hn (by cases h; rfl))
+  simp only [Occurs, mentionsName, beq_iff_eq] at h; exact h.symm
 
-theorem free_of_occurs {d : native_String} {t : SmtTerm} (ht : Free P t) (hd : ∀ T, P (.UConst d T))
-    (ho : Occurs d t) : False :=
-  ho (ht.mono fun _ ⟨T, hu⟩ => hu ▸ hd T)
+/-- A name that a term with arguments mentions is mentioned by one of them. -/
+theorem mentionsName_args {d : native_String} {t : SmtTerm} (h0 : argsOf t ≠ []) (h : mentionsName d t = true) :
+    ∃ a ∈ argsOf t, mentionsName d a = true := by
+  cases t <;> simp_all [argsOf, mentionsName, or_assoc]
 end
 
 theorem idxOf_append_of_mem {l l' : List native_String} {a : native_String} (h : a ∈ l) :
@@ -206,9 +197,10 @@ def Ctx.made (X : Ctx) (d : native_String) : Bool :=
 
 variable (X : Ctx)
 
-/-- A constant that the instance makes, whose meaning isn't stored yet. -/
+/-- A term without arguments (`argsOf`), such as a constant or a binder, that mentions a symbol
+that the instance makes whose meaning isn't stored yet. -/
 def Unclosed (s : St) (u : SmtTerm) : Prop :=
-  ∃ d T, u = .UConst d T ∧ X.made d = true ∧ d ∉ s.clauses.closed
+  argsOf u = [] ∧ (∀ b, u ≠ .Boolean b) ∧ ∃ d, mentionsName d u = true ∧ X.made d = true ∧ d ∉ s.clauses.closed
 
 /-- A blocker, or a constant whose meaning isn't stored yet. -/
 def Bad (s : St) (u : SmtTerm) : Prop := X.isB u ∨ Unclosed X s u
@@ -269,8 +261,19 @@ theorem Grows.not_closed {k : Nat} {s s' : St} (h : Grows X k s s') {d : native_
 
 theorem Unclosed.of_grows {k : Nat} {s s' : St} (h : Grows X k s s') {u : SmtTerm} (hu : Unclosed X s' u) :
     Unclosed X s u := by
-  obtain ⟨d, T, e, hm, hc⟩ := hu
-  exact ⟨d, T, e, hm, fun h' => hc (h.mem_closed h')⟩
+  obtain ⟨h1, h2, d, hn, hm, hc⟩ := hu
+  exact ⟨h1, h2, d, hn, hm, fun h' => hc (h.mem_closed h')⟩
+
+theorem unclosed_uconst {s : St} {d : native_String} {T : SmtType} (hm : X.made d = true) (hc : d ∉ s.clauses.closed) :
+    Unclosed X s (.UConst d T) :=
+  ⟨by simp [argsOf], (fun _ h => nomatch h), d, by simp [mentionsName], hm, hc⟩
+
+theorem not_unclosed_uconst {s : St} {d : native_String} {T : SmtType} (hc : X.made d = true → d ∈ s.clauses.closed) :
+    ¬ Unclosed X s (.UConst d T) := by
+  rintro ⟨_, _, d', hn, hm, hnc⟩
+  simp only [mentionsName, beq_iff_eq] at hn
+  subst hn
+  exact hnc (hc hm)
 
 theorem Known.grows {k : Nat} {s s' : St} (h : Grows X k s s') {t : SmtTerm} (ht : Known X s t) : Known X s' t :=
   Free.mono (fun _ hu => hu.imp id fun hu => hu.of_grows h) ht
@@ -282,13 +285,17 @@ theorem free_unclosed_grows {k : Nat} {s s' : St} (h : Grows X k s s') {t : SmtT
 theorem Known.unclosed {s : St} {t : SmtTerm} (ht : Known X s t) : Free (Unclosed X s) t :=
   Free.mono (fun _ hu => .inr hu) ht
 
-theorem unclosed_leaf (s : St) : ∀ u, Unclosed X s u → ∃ d T, u = SmtTerm.UConst d T :=
-  fun _ ⟨d, T, e, _⟩ => ⟨d, T, e⟩
+theorem unclosed_leaf (s : St) : Leafy (Unclosed X s) := fun _ h => ⟨h.1, h.2.1⟩
 
-theorem mem_closed_of_occurs {s : St} {t : SmtTerm} (ht : Free (Unclosed X s) t) {d : native_String}
-    (hm : X.made d = true) (ho : Occurs d t) : d ∈ s.clauses.closed := by
-  refine Classical.byContradiction fun hc => ?_
-  exact free_of_occurs ht (fun T => ⟨d, T, rfl, hm, hc⟩) ho
+theorem mem_closed_of_occurs {s : St} {d : native_String} (hm : X.made d = true) :
+    ∀ {t : SmtTerm}, Free (Unclosed X s) t → Occurs d t → d ∈ s.clauses.closed
+  | t, .mk hn ha, ho => by
+    by_cases h0 : argsOf t = []
+    · by_cases hb : ∃ b, t = .Boolean b
+      · obtain ⟨b, rfl⟩ := hb; simp [Occurs, mentionsName] at ho
+      · exact Classical.byContradiction fun hc => hn ⟨h0, fun b e => hb ⟨b, e⟩, d, ho, hm, hc⟩
+    · obtain ⟨a, haa, hoa⟩ := mentionsName_args h0 ho
+      exact mem_closed_of_occurs hm (ha a haa) hoa
 
 theorem okAt_pure {α : Type} {k : Nat} {s : St} {Q : St → α → Prop} {a : α} (hs : Inv2 X s) (h : Q s a) :
     OkAt X k s (pure a : G α) Q :=
@@ -338,11 +345,10 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   fresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T ∧ X.idx d = some n
   freshB : ∀ n, X.isB (o.fresh n "b" .Bool)
   freshNotB : ∀ n pfx T, pfx ≠ "b" → ¬ X.isB (o.fresh n pfx T)
-  guard : ∀ (P : SmtTerm → Prop), (∀ u, P u → ∃ s T, u = SmtTerm.UConst s T) →
-    ∀ t g, o.guard t = some g → Free P t → Free P g
+  guard : ∀ (P : SmtTerm → Prop), Leafy P → ∀ t g, o.guard t = some g → Free P t → Free P g
 
-theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : ∀ u, Bad X s u → ∃ d T, u = SmtTerm.UConst d T :=
-  fun u hu => hu.elim (hG.leaf u) (unclosed_leaf s u)
+theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : Leafy (Bad X s) :=
+  fun u hu => hu.elim (Leafy.of_uconst hG.leaf u) (unclosed_leaf s u)
 
 /-- A fresh symbol: made by the instance, of the next number, of no stored meaning. -/
 structure FreshAt (X : Ctx) (s : St) (r : SmtTerm) (d : native_String) (T : SmtType) : Prop where
@@ -408,10 +414,10 @@ theorem okAt_guarded {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X 
         intro hcl hr
         refine rank_new (st := (c, _)) hcl fun d hd hne ho => ?_
         rcases occurs_imp ho with ho | ho
-        · exact mem_closed_of_occurs hg hd ho
+        · exact mem_closed_of_occurs hd hg ho
         · rcases occurs_eq ho with ho | ho
           · exact absurd (occurs_uconst ho) hne
-          · exact mem_closed_of_occurs hr hd ho
+          · exact mem_closed_of_occurs hd hr ho
       have hdef : c ∉ s.clauses.closed ∨ ∃ T', X.isB (.UConst c T') := by
         refine (Classical.em (c ∈ s.clauses.closed)).elim (fun h => ?_) .inl
         rcases hs.defined c h hc with h | h
@@ -420,7 +426,7 @@ theorem okAt_guarded {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X 
       rcases he with he | ⟨c', T', rhs', he', hnb, hr⟩ | he
       · have hu : Free (Bad X s) (.UConst c T) := he.arg (by simp [argsOf])
         rcases hdef with hcl | ⟨T', hb⟩
-        · exact absurd (.inr ⟨c, T, rfl, hc, hcl⟩) hu.not
+        · exact absurd (.inr (unclosed_uconst hc hcl)) hu.not
         · exact absurd (.inl (hG.name c T' T hb)) hu.not
       · cases he'
         rcases hdef with hcl | ⟨T'', hb⟩
@@ -515,7 +521,7 @@ theorem okAt_define {k : Nat} {s : St} (hs : Inv2 X s) {g id cond : SmtTerm} {b 
         refine rank_new (c := s.clauses) hnc (fun d hd hne ho => ?_)
         rcases occurs_eq ho with ho | ho
         · exact absurd (occurs_uconst ho) hne
-        · exact mem_closed_of_occurs hand hd ho
+        · exact mem_closed_of_occurs hd hand ho
     · exact hs.ranked st (List.mem_append_right _ hst)
   refine okAt_bind h1 fun s2 _ hs2 _ e2 => ?_
   subst e2
@@ -526,7 +532,7 @@ theorem okAt_define {k : Nat} {s : St} (hs : Inv2 X s) {g id cond : SmtTerm} {b 
       intro e
       have := hand.not
       rw [← e, he] at this
-      exact this ⟨b, T, rfl, hm, hnc⟩
+      exact this (unclosed_uconst hm hnc)
     rw [h.2 hne, hc1, he]; rfl
 
 theorem notB_fresh {o : Ops} (hG : Good2 o X) {n : Nat} {pfx : String} {T : SmtType} (hp : pfx ≠ "b")
@@ -557,7 +563,7 @@ theorem okAt_failure {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X 
 
 theorem known_uconst {s : St} {d : native_String} {T : SmtType} (hb : ∀ T', ¬ X.isB (.UConst d T'))
     (hc : d ∈ s.clauses.closed) : Known X s (.UConst d T) :=
-  free_uconst fun h => h.elim (hb T) fun ⟨_, _, e, _, hn⟩ => by cases e; exact hn hc
+  free_uconst fun h => h.elim (hb T) (not_unclosed_uconst fun _ => hc)
 
 /-- **A let value keeps the state.** -/
 theorem okAt_letBound {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (hk : k ≤ s.next)
@@ -627,7 +633,7 @@ theorem shortOr_imp (a : native_String) (A : SmtType) (c : native_String) (C : S
 
 theorem free_closed_uconst {s : St} {d : native_String} {T : SmtType} (hc : d ∈ s.clauses.closed) :
     Free (Unclosed X s) (.UConst d T) :=
-  free_uconst fun ⟨_, _, e, _, hn⟩ => by cases e; exact hn hc
+  free_uconst (not_unclosed_uconst fun _ => hc)
 
 /-- The symbol `r` of a conjunction or a disjunction: a constant of no blocker. -/
 def Result (X : Ctx) (r : SmtTerm) : Prop := ∃ d T, r = .UConst d T ∧ ∀ T', ¬ X.isB (.UConst d T')
@@ -638,6 +644,7 @@ def Defined (X : Ctx) (s : St) (r : SmtTerm) : Prop := ∀ d T, r = .UConst d T 
 theorem Defined.grows {k : Nat} {s s' : St} {r : SmtTerm} (h : Defined X s r) (g : Grows X k s s') : Defined X s' r :=
   fun d T e hm => g.lhs d (h d T e hm)
 
+set_option linter.unusedTactic false in
 /-- **The generator ranks its steps**: on a path whose symbols' meanings are stored, of an expression
 that mentions no blocker and no symbol of no stored meaning, what each case gives mentions none
 either, and it keeps the steps ranked. -/
@@ -827,7 +834,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
           by_cases hrm : r = m
           · refine g3.mem_closed (Classical.byContradiction fun hc => ?_)
             have := hm.not; rw [← hrm, f.eq] at this
-            exact this (.inr ⟨d, _, rfl, f.made, hc⟩)
+            exact this (.inr (unclosed_uconst f.made hc))
           · exact h3.1 hrm d _ f.eq
     · cases xs with
       | nil =>
@@ -884,7 +891,7 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
           by_cases hrm : r = m
           · refine g3.mem_closed (Classical.byContradiction fun hc => ?_)
             have := hm.not; rw [← hrm, f.eq] at this
-            exact this (.inr ⟨d, _, rfl, f.made, hc⟩)
+            exact this (.inr (unclosed_uconst f.made hc))
           · exact h3.1 hrm d _ f.eq
     · cases xs with
       | nil =>
@@ -958,5 +965,57 @@ theorem genBody_ranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
     ((hres _ hs1 (Known.grows g1 hc) hp).elim .inl (fun h => .inr (.inr h)))).1
   rw [guarded_run] at h2
   exact h2.ranked
+
+/-! ## The steps of several instances -/
+
+/-- The steps have an order: each mentions another symbol of `mk` only if that one's rank is lower. -/
+def OrderedBy (rank : native_String → Nat) (mk : native_String → Bool) (sts : List (native_String × SmtTerm)) : Prop :=
+  ∀ st ∈ sts, ∀ d, mk d = true → d ≠ st.1 → Occurs d st.2 → rank d < rank st.1
+
+theorem Ranked.orderedBy {mk : native_String → Bool} {c : Clauses} (h : Ranked mk c) :
+    OrderedBy c.closed.idxOf mk (c.steps mk) :=
+  fun st hst d hd hne ho => (h st hst d hd hne ho).2
+
+/-- **The steps of two instances have an order**, where each has one, and the first mentions no symbol
+that the second makes: the ranks of the second come after those of the first. -/
+theorem OrderedBy.append {r1 r2 : native_String → Nat} {m1 m2 : native_String → Bool}
+    {S1 S2 : List (native_String × SmtTerm)} (h1 : OrderedBy r1 m1 S1) (h2 : OrderedBy r2 m2 S2)
+    (hd : ∀ d, m1 d = true → m2 d = false) (hl1 : ∀ st ∈ S1, m1 st.1 = true) (hl2 : ∀ st ∈ S2, m2 st.1 = true)
+    (hx : ∀ st ∈ S1, ∀ d, m2 d = true → ¬ Occurs d st.2) {B : Nat} (hB : ∀ d, m1 d = true → r1 d < B) :
+    OrderedBy (fun d => if m2 d then B + r2 d else r1 d) (fun d => m1 d || m2 d) (S1 ++ S2) := by
+  intro st hst d hm hne ho
+  rcases List.mem_append.mp hst with hst | hst
+  · have hs1 := hl1 st hst
+    have hm2 : m2 d = false := by
+      cases h : m2 d
+      · rfl
+      · exact absurd ho (hx st hst d h)
+    simp only [hm2, Bool.or_false] at hm
+    simp only [hm2, hd _ hs1, Bool.false_eq_true, ↓reduceIte]
+    exact h1 st hst d hm hne ho
+  · have hs2 := hl2 st hst
+    simp only [hs2, ↓reduceIte]
+    cases h : m2 d
+    · simp only [h, Bool.or_false, Bool.false_eq_true, ↓reduceIte] at hm ⊢
+      exact Nat.lt_of_lt_of_le (hB d hm) (Nat.le_add_right _ _)
+    · simp only [↓reduceIte]
+      exact Nat.add_lt_add_left (h2 st hst d h hne ho) _
+
+theorem Ranked.lt_bound {c : Clauses} (d : native_String) : c.closed.idxOf d < c.closed.length + 1 :=
+  Nat.lt_succ_of_le List.idxOf_le_length
+
+theorem lhs_made_guarded {mk : native_String → Bool} (gs : List (SmtTerm × SmtTerm × Tag)) :
+    ∀ st ∈ guardedSteps mk gs, mk st.1 = true := by
+  unfold guardedSteps
+  suffices ∀ acc : List (native_String × SmtTerm), (∀ st ∈ acc, mk st.1 = true) →
+      ∀ st ∈ gs.foldl (addStep mk) acc, mk st.1 = true from this [] (by simp)
+  induction gs with
+  | nil => intro acc h; exact h
+  | cons x gs ih =>
+    intro acc h
+    refine ih _ fun st hst => ?_
+    rcases mem_addStep hst with hst | ⟨c, _, _, _, hc, _, rfl⟩
+    · exact h st hst
+    · exact hc
 
 end Inox.Rules.Coverage.Gen

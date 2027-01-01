@@ -78,3 +78,21 @@ that the instance makes, and the expression no blocker.
 
 For that, the cases where a conjunction or a disjunction runs out of fuel or of operands now define
 its symbol too, as the others do (`andChain`, `orChain`); no instance reaches them.
+
+`GeneratorBridge.lean`: **the checker reads the model's steps, and they have an order**. Whatever
+the order of the clauses of the instances, the steps that `RuleAcc.inst` adds are those that
+`stepsOf` reads off their translations (`inst_steps`): each constant that the instances make, that
+no rule introduces and that no earlier step has, gets the step of its first clause
+`(=> g (= c rhs))`, and every other clause is a fact. For the guarded clauses of the model these are
+`guardedSteps` (`guardedSteps_eq`), and clauses that define no symbol of the instance add none,
+wherever they are (`stepsOf_filter`). So each constant has one step (`inst_once`), and for
+instances one after the other, each making its own symbols and the earlier ones mentioning none of
+the later ones', the ranks of each instance (`genClauses_orderedBy`, `genBody_orderedBy`) join into
+an order of all their steps (`orderedBy_join`, `inst_leveled`): the steps are `Acyclic`, so
+`Leveled` (`Leveled.of_acyclic`). The steps of the instances need no positive case of `Leveled`:
+a call reaches another instance through its `Enables` steps, not through these.
+
+What the checker needs of the printing (`inst_leveled`'s hypotheses): the guarded clauses come in the
+order in which the generator makes them (the Scala change of the thread on that order), a clause
+whose translation defines a symbol of an instance is printed as `(=> g (= c rhs))` of a constant, and
+`RuleEnv.own` holds of exactly the symbols that the instances make.
