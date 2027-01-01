@@ -211,7 +211,8 @@ def EncClosureAdm (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Ls : List Lam
 encoder covers: the closures of pure bodies are admitted by the other case of `value_checks`, those of the others where
 the encoded input lists them in `Ls`. -/
 def EncQuantAdm (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Ls : List LambdaEntry) : Prop :=
-  ∀ f us qs pts r c T, Interpretation.Interpretation f us qs pts r c ∈ R0.interps → pure_expr R0.sorts c = false →
+  ∀ f g us qs pts r c T, lookup_interpretation R0.interps f [] = .Ok (.Interpretation g us qs pts r c) →
+    unintTyOf R0 f = some T → (∃ e ∈ C.sig.unint, e.1 = f) → pure_expr R0.sorts c = false →
     InterpEncodable C R0 T qs c (interpInsts C R0 T qs c) → EncClosureAdm O C R0 Re Ls T qs c
 
 /-- **`interp_rel` for a body that isn't pure**, such as one with quantifiers, that the encoder covers (`gapFree`,
@@ -764,7 +765,7 @@ theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
         (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams] at hbo
       exact ⟨hgt, .inl hp, hty, hg, hbo⟩
-    · obtain ⟨hl0, hg, hbo, -⟩ := hQ _ _ _ _ _ _ (lookup_interpretation_mem hl).1 (by simpa using hp)
+    · obtain ⟨hl0, hg, hbo, -, -, -⟩ := hQ _ _ _ _ _ _ (lookup_interpretation_mem hl).1 (by simpa using hp)
       exact ⟨hgt, .inr hl0, hty, hg, hbo gt T hgt hty⟩
   exact ⟨ps, pts, r, b, hl, hq, interpInsts_spec hE, ht.2.1,
     fun htot => ht.2.2 (by simp only [InputRead.refinedAt, htot, Bool.true_or])⟩
@@ -817,7 +818,7 @@ theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
         (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams] at hbo
       exact ⟨hgt, .inl hp, hty, hg, hbo⟩
-    · obtain ⟨hl0, hg, hbo, -⟩ := hQ _ _ _ _ _ _ hmi (by simpa using hp)
+    · obtain ⟨hl0, hg, hbo, -, -, -⟩ := hQ _ _ _ _ _ _ hmi (by simpa using hp)
       exact ⟨hgt, .inr hl0, hty, hg, hbo gt _ hgt hty⟩
   refine ⟨ids_fit_of_erase (ids_fit_interpParams hq), ?_, interpInsts_spec hE⟩
   rw [arrow_erase hA'] at hd'
@@ -1551,7 +1552,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           obtain ⟨-, -, hq, -⟩ := QEquiv.closed_typed (P := R0.program) hO.toSoundRest (arrow_erase hA) hcl0
           exact encInterp_typed hO hTW hR hTWF hok hng h hi' hc hfit hpl har hdc hUD hIF hb hpf hD0 hef hne htot hsc hbl how hel hf
             hEx hk hkS hY hD hW hU htb (hco hne0) hA hA' hd (by rw [tidyInterp, htf, Bool.true_or]) hrt har' hq
-            (interpInsts_spec hEn) (fun hp => hAdm _ _ _ _ _ _ _ hm0 hp (interpInsts_spec hEn)) ht.2.1
+            (interpInsts_spec hEn) (fun hp => absurd (hQ _ _ _ _ _ _ hm0 hp).2.2.2.2.2 fun e => hxne (List.length_eq_zero_iff.1 (by rw [hlen, e]; rfl))) ht.2.1
             (fun h0 => ht.2.2 (by simp only [InputRead.refinedAt, h0, Bool.true_or]))
         · obtain ⟨_, _, hT5, -, -, -, hA5, -⟩ := genDecl_of hck hkp
           have hA0 : isArrow T0 = true := by rw [hT0] at hT5; cases hT5; exact hA5
@@ -1568,7 +1569,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           exact encInterp_typed_enc hO hTW hR hok h hi' hc hfit hpl har hdc hUD hIF hb hpf hD0 hef hne htot (Ls := Ls)
             (hco hne0) (isArrow_tyAt hA0) (isArrow_tyAt (isArrow_encTy_erase hA0)) (declared_type_tyAt hA0 hd0 hds)
             (by rw [tidyInterp, htf, Bool.true_or]) (hge _ _ _ _ hpi) (fun ht' _ _ _ hr _ => hgr _ _ _ _ hpi ht' hr) hq
-            (interpInsts_spec hEn) (fun hp => hAdm _ _ _ _ _ _ _ hm0 hp (interpInsts_spec hEn)) ht.2.1
+            (interpInsts_spec hEn) (fun hp => absurd (hQ _ _ _ _ _ _ hm0 hp).2.2.2.2.2 fun e => hxne (List.length_eq_zero_iff.1 (by rw [hlen, e]; rfl))) ht.2.1
             (fun h0 => ht.2.2 (by simp only [InputRead.refinedAt, h0, Bool.true_or]))
       obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
       obtain ⟨g, tps, ps', pts', r', b0, hen, hei⟩ := guardedInterp_spec he
@@ -1581,7 +1582,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       obtain ⟨T1, hT, hA, hA', hd, htf, hrt, har'⟩ := unintCallOk_spec h1.2
       obtain ⟨qs, _, _, c, hl0, hq, hE, hht, hrs⟩ :=
         interp_of hO h hfit hpl har hdc hUD (hco (List.ne_nil_of_mem hu)) hit hQ hT hA hd
-      have hadm := fun hp => hAdm _ _ _ _ _ _ _ (lookup_interpretation_mem hl0).1 hp hE
+      have hadm := fun hp => hAdm _ _ _ _ _ _ _ _ hl0 hT ⟨u, hu, rfl⟩ hp hE
       obtain ⟨hgt, -, hty, hgF, hbo⟩ := hE
       simp only [encInterp, hl0, hT, Option.some.injEq, Interpretation.Interpretation.injEq, true_and] at hen
       obtain ⟨rfl, -, -, rfl⟩ := hen

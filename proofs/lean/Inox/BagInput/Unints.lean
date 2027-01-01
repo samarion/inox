@@ -146,7 +146,7 @@ def InterpEncodable (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b :
 covers**: their bodies have no lambdas, and, where they type check at the type of the result of a function
 in the context of their parameters, the encoder takes them (`gapFree`, `bagsOk`): their quantifiers range over
 types of `qParamOkOf`, and the operands of their propositions have truths (`truthOk`), and they mention no type
-parameters, as instances of their uninterpreted functions. Pure bodies need
+parameters and are of uninterpreted functions without type parameters. Pure bodies need
 nothing: the encoder covers them where they type check (`interp_enc_body`). -/
 def InterpsQuantOk (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = false →
@@ -154,7 +154,7 @@ def InterpsQuantOk (C : Coverage) (R0 : InputRead) : Prop :=
       (∀ gt T, instances_ok R0.program gt gt = true →
         type_of R0.program gt [] (interpCtx T ps) b = some (erase (resTyOf T)) →
         bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true) ∧
-      Inox.Encoded.noTPs pts = true ∧ Inox.Encoded.noTPE b = true
+      Inox.Encoded.noTPs pts = true ∧ Inox.Encoded.noTPE b = true ∧ us = []
 
 /-- **The interpretations of the uninterpreted functions of the coverage are pure and typed**: each
 uninterpreted function of the coverage has an interpretation that the encoder covers, with some
