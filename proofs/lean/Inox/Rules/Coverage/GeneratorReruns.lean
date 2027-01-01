@@ -892,25 +892,25 @@ their blockers, calls of the outer branches. -/
 
 /-- The merged blocker `bm` of a pair of calls `tc`, `ec` on the blockers `tb`, `eb` of the two sides of the
 conditional on `b1`: the disjunction of blockers `bl` of theirs, below `D.q`, under which the calls are known. -/
-structure MergeCtxR (o : Ops) (D : MA) (c : Clauses) (bm b1 tc ec : SmtTerm) (tb eb bl : List SmtTerm) : Prop where
+structure MergeCtxR (o : Ops) (D : MA) (p : SmtTerm) (c : Clauses) (bm b1 tc ec : SmtTerm) (tb eb bl : List SmtTerm) : Prop where
   defn : ∃ t, (.eq (orC bl) bm, t) ∈ c.defs
   sub : ∀ b ∈ bl, b ∈ tb ∨ b ∈ eb
-  tcalls : ∀ b ∈ tb, Kn o D c b tc ∧ Side c b b1 true ∧ Desc c D.q b
-  ecalls : ∀ b ∈ eb, Kn o D c b ec ∧ Side c b b1 false ∧ Desc c D.q b
+  tcalls : ∀ b ∈ tb, Kn o D c b tc ∧ Side c b b1 true ∧ Desc c p b
+  ecalls : ∀ b ∈ eb, Kn o D c b ec ∧ Side c b b1 false ∧ Desc c p b
 
 section
-variable {o : Ops} {D : MA}
+variable {o : Ops} {D : MA} {p : SmtTerm}
 
 theorem MergeCtxR.mono {c c' : Clauses} (hc : CSub c c') {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
-    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) : MergeCtxR o D c' bm b1 tc ec tb eb bl where
+    (h : MergeCtxR o D p c bm b1 tc ec tb eb bl) : MergeCtxR o D p c' bm b1 tc ec tb eb bl where
   defn := let ⟨t, ht⟩ := h.defn; ⟨t, hc.defs _ ht⟩
   sub := h.sub
   tcalls b hb := ⟨(h.tcalls b hb).1.mono hc, (h.tcalls b hb).2.1.mono hc, (h.tcalls b hb).2.2.mono hc⟩
   ecalls b hb := ⟨(h.ecalls b hb).1.mono hc, (h.ecalls b hb).2.1.mono hc, (h.ecalls b hb).2.2.mono hc⟩
 
-/-- The merged blocker is below `D.q`. -/
+/-- The merged blocker is below `p`. -/
 theorem MergeCtxR.desc {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
-    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) : Desc c D.q bm := by
+    (h : MergeCtxR o D p c bm b1 tc ec tb eb bl) : Desc c p bm := by
   obtain ⟨t, hd⟩ := h.defn
   exact .merged hd fun b hb => by
     rcases h.sub b hb with hb | hb
@@ -920,8 +920,8 @@ theorem MergeCtxR.desc {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List Sm
 /-- **What reruns a call of the inner branches reruns one of the outer branches**, under a guard through the
 merged blocker, where the inner merged arguments are parts of the calls. -/
 theorem MergeCtxR.rerunAt {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
-    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
-    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
+    (h : MergeCtxR o D p c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
+    (hqp : Desc c D.q p) (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
     {g fi : SmtTerm} (hr : RerunAt o c bm b1 ta ea g fi) (hg : Sites.Through c bm g) :
     RerunAt o c D.q D.b1 D.ta D.ea g fi := by
   induction hr with
@@ -930,8 +930,8 @@ theorem MergeCtxR.rerunAt {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List
     obtain ⟨t', hd⟩ := h.defn
     refine .merge (fun _ => fi₀) hd hg (fun b hb _ => ?_) (fun b _ _ => hp b) (fun b hb hx => ?_)
     · rcases h.sub b hb with hb | hb
-      · exact (h.tcalls b hb).2.2
-      · exact (h.ecalls b hb).2.2
+      · exact hqp.trans (h.tcalls b hb).2.2
+      · exact hqp.trans (h.ecalls b hb).2.2
     · rcases h.sub b hb with hb | hb
       · obtain ⟨hc, hs, _⟩ := h.tcalls b hb
         rcases hk with ⟨hi, _⟩ | ⟨hi, he | hs'⟩
@@ -945,14 +945,116 @@ theorem MergeCtxR.rerunAt {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List
         · exact hc _ (hea _ hi)
   | pick _ hp ih => exact .pick (ih hg) hp
   | merge f hd hg' hq hp _ ih =>
-    exact .merge f hd hg' (fun b hb he => (hq b hb he).trans h.desc) hp
+    exact .merge f hd hg' (fun b hb he => hqp.trans (h.desc.trans (hq b hb he))) hp
       fun b hb he => ih b hb he (through_of_gen (fun _ h => h) (fun _ h => h) (hq b hb he))
 
 theorem MergeCtxR.kn {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
-    (h : MergeCtxR o D c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
-    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
+    (h : MergeCtxR o D p c bm b1 tc ec tb eb bl) {ta ea : SmtTerm}
+    (hqp : Desc c D.q p) (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
     {g t : SmtTerm} (hr : Reruns o c bm g b1 ta ea t) (hg : Sites.Through c bm g) : Kn o D c g t :=
-  fun fi hfi => h.rerunAt hta hea (hr fi hfi) hg
+  fun fi hfi => h.rerunAt hqp hta hea (hr fi hfi) hg
+
+end
+
+/-! ### The merged arguments inside the run -/
+
+/-- **`ArgRun`, strong**: the run of `rec` at the fuel `n` on a merged argument without lets, under its merged
+blocker, is one on that blocker, and knows its result there. -/
+def ArgRunS (o : Ops) (n : Nat) : Prop :=
+  ∀ (D : MA) (s : St), Blk o D.b1 → NoLets D.ta → NoLets D.ea →
+    CS o D D.q s (rec o n D.q [] (ifC D.b1 D.ta D.ea) none s).2 ∧
+    Kn o D (rec o n D.q [] (ifC D.b1 D.ta D.ea) none s).2.clauses D.q (rec o n D.q [] (ifC D.b1 D.ta D.ea) none s).1
+
+/-- A merged argument inside the run: known under the merged blocker, and it picks to the conditional of the
+arguments of the branches, under any guard. -/
+def ArgOkR (o : Ops) (D : MA) (c : Clauses) (bm b1 ta ea arg : SmtTerm) : Prop :=
+  Kn o D c bm arg ∧ ∀ g, Picks o c g arg (ifC b1 ta ea)
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm}
+
+theorem ArgOkR.mono {c c' : Clauses} (hc : CSub c c') {bm b1 ta ea arg : SmtTerm} (h : ArgOkR o D c bm b1 ta ea arg) :
+    ArgOkR o D c' bm b1 ta ea arg := ⟨h.1.mono hc, fun g => (h.2 g).mono hc⟩
+
+theorem ArgOkR.side {c : Clauses} {bm b1 ta ea arg : SmtTerm} (h : ArgOkR o D c bm b1 ta ea arg) {g : SmtTerm}
+    {u : Bool} (hs : Side c g b1 u) : Picks o c g arg (if u then ta else ea) := .trans (h.2 g) (.ite hs .refl)
+
+/-- The run on an inner merged argument is one on `p`, whose clauses are known for `D`. -/
+theorem CS.conv {bm b1 tc ec ta ea : SmtTerm} {tb eb bl : List SmtTerm} {s s' : St}
+    (h : CS o ⟨bm, b1, ta, ea⟩ bm s s') (hctx : MergeCtxR o D p s.clauses bm b1 tc ec tb eb bl) (hqp : Thr s D.q p)
+    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi) : CS o D p s s' := by
+  have hctx1 := hctx.mono h.csub
+  have hp : Thr s p bm := hctx.desc
+  refine ⟨h.grow, h.means, fun x hx hh => ?_, fun y hy => ?_⟩
+  · obtain ⟨h1, h2⟩ := h.cls x hx hh
+    exact ⟨h1.trans (h.thr hp), hctx1.kn (h.thr hqp) hta hea h2 (through_of_gen (fun _ h => h) (fun _ h => h) h1)⟩
+  · obtain ⟨h1, h2, h3⟩ := h.pth y hy
+    exact ⟨h1, h2.trans (h.thr hp), hctx1.kn (h.thr hqp) hta hea h3 (through_of_gen (fun _ h => h) (fun _ h => h) h2)⟩
+
+variable {n : Nat} (hO : CallHyp o) (hA : ArgRunS o n)
+include hO hA
+
+/-- **A merged argument inside the run**: the run on it is one on `p`, and its result is an `ArgOkR`. -/
+theorem mergedArg_cs {s : St} (hqp : Thr s D.q p) {bm b1 tc ec ta ea : SmtTerm} {tb eb bl : List SmtTerm}
+    (hb1 : Blk o b1) (hctx : MergeCtxR o D p s.clauses bm b1 tc ec tb eb bl)
+    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
+    (hnt : NoLets ta) (hne : NoLets ea) :
+    CS o D p s (G.mergedArg o (fun q a => rec o n q [] a none) b1 bm ta ea s).2 ∧
+      ArgOkR o D (G.mergedArg o (fun q a => rec o n q [] a none) b1 bm ta ea s).2.clauses bm b1 ta ea
+        (G.mergedArg o (fun q a => rec o n q [] a none) b1 bm ta ea s).1 := by
+  obtain ⟨hc1, hk1⟩ := hA ⟨bm, b1, ta, ea⟩ s hb1 hnt hne
+  have hcs1 : CS o D p s (rec o n bm [] (ifC b1 ta ea) none s).2 := hc1.conv hctx hqp hta hea
+  have hctx1 := hctx.mono hc1.csub
+  have hok1 : ArgOkR o D (rec o n bm [] (ifC b1 ta ea) none s).2.clauses bm b1 ta ea
+      (rec o n bm [] (ifC b1 ta ea) none s).1 :=
+    ⟨hctx1.kn (hc1.thr hqp) hta hea hk1 .here, fun _ => .rerun ⟨n, bm, [], none, s, rfl⟩⟩
+  have hbmp : Thr (rec o n bm [] (ifC b1 ta ea) none s).2 p bm := hctx1.desc
+  unfold G.mergedArg
+  simp only [bind_run']
+  generalize ha : (rec o n bm [] (ifC b1 ta ea) none s) = R at *
+  obtain ⟨a, s1⟩ := R
+  dsimp only at *
+  split
+  · exact ⟨hcs1, hok1⟩
+  · split
+    · exact ⟨hcs1, hok1⟩
+    · simp only [bind_run', fresh_run', guarded_run', meaning_run']
+      generalize hav : o.fresh s1.next "arg" (o.sortOf (ifC b1 ta ea)) = av
+      have hg2 : Grow s1 { s1 with next := s1.next + 1, clauses := { s1.clauses with guarded :=
+          s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))] } } :=
+        ⟨by simp, ⟨_, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩
+      have hc2 : CSub s1.clauses { s1.clauses with guarded := s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))] } :=
+        ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩
+      have hcs2 : CS o D p s1 { s1 with next := s1.next + 1, clauses := { s1.clauses with guarded :=
+          s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))] } } := by
+        refine ⟨hg2, List.prefix_refl _, fun x hx _ => ?_, fun q hq => (nmem_drop_len hq).elim⟩
+        change x ∈ (s1.clauses.guarded ++ [_]).drop s1.clauses.guarded.length at hx
+        rw [List.drop_left] at hx
+        simp only [List.mem_singleton] at hx
+        subst hx
+        refine ⟨hbmp.mono hg2, fun fi hfi => ?_⟩
+        obtain ⟨x, hx, hfx⟩ := hO.callIn_args (fun _ _ h => by cases h) hfi
+        simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl
+        · rw [← hav] at hfx; exact (hO.callIn_fresh hfx).elim
+        · exact (hok1.1.mono hc2) fi hfx
+      have hkav : Kn o D s1.clauses bm av := by rw [← hav]; exact cl_of_noCall (hO.noCall_fresh _ _ _)
+      split
+      · next heq =>
+        rw [beq_iff_eq] at heq
+        simp only [pure_run']
+        refine ⟨hcs1.trans hcs2, hkav.mono hc2, fun g => ?_⟩
+        subst heq; exact (hok1.2 g).mono hc2
+      · have hc4 : CSub { s1.clauses with guarded := s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))] }
+            { s1.clauses with guarded := s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))], meanings := s1.clauses.meanings ++ [(av, a)] } :=
+          ⟨fun _ h => h, fun _ h => h, fun _ h => by simp [h]⟩
+        have hcs3 : CS o D p { s1 with next := s1.next + 1, clauses := { s1.clauses with guarded :=
+            s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))] } }
+            { s1 with next := s1.next + 1, clauses := { s1.clauses with guarded := s1.clauses.guarded ++ [(bm, .eq av a, ("merge-calls", "definition"))], meanings := s1.clauses.meanings ++ [(av, a)] } } :=
+          cs_of_eq (Nat.le_refl _) rfl rfl (List.prefix_refl _) ⟨_, rfl⟩
+        simp only [pure_run']
+        refine ⟨hcs1.trans (hcs2.trans hcs3), (hkav.mono hc2).mono hc4, fun g => ?_⟩
+        exact .mean (by simp) (((hok1.2 g).mono hc2).mono hc4)
 
 end
 
