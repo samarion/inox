@@ -91,6 +91,9 @@ def qPrintableBN (tl : List native_String) (al : BackHints) (D : List Data) (S :
         qPrintableBN tl al D S Γ n b
     | .PropAssume (.Forall ps q) b => printableQB tl al D S Γ ps q &&
         formulaCheck D S Γ (.Forall ps q) && qPrintableBN tl al D S Γ n b
+    | .PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b =>
+        printableQB tl al D S Γ ps q && formulaCheck D S Γ (.Forall ps q) &&
+          qPrintableBN tl al D S Γ n b
     | .IfExpr c a b => printableB tl al D S Γ [] c && decide (infer D S Γ c = some .bool) &&
         qPrintableBN tl al D S Γ n a && qPrintableBN tl al D S Γ n b
     | .And es | .Or es => es.all (qPrintableBN tl al D S Γ n)
@@ -111,6 +114,8 @@ theorem qPrintable_of_qPrintableBN {tl : List native_String} {al : BackHints} {D
         exact .assume (printable_of_printableB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
       · simp only [Bool.and_eq_true] at h
         exact .forall (printableQ_of_printableQB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
+      · simp only [Bool.and_eq_true] at h
+        exact .forallT (printableQ_of_printableQB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         exact .ite (printable_of_printableB h.1.1.1) h.1.1.2 (qPrintable_of_qPrintableBN n h.1.2)
           (qPrintable_of_qPrintableBN n h.2)
@@ -123,19 +128,45 @@ theorem qPrintable_of_qPrintableBN {tl : List native_String} {al : BackHints} {D
         exact .implies (qPrintable_of_qPrintableBN n h.1) (qPrintable_of_qPrintableBN n h.2)
       · cases h
 
-/-- The term `s` of the query is one that Inox prints of the expression it reads back as, which is
-of `QTy` and printable. -/
+mutual
+/-- The expression that Inox printed as the term `t` of the query, guessed from its reading `e`:
+`e` with the assumptions of quantifiers that `t` marks as conditions of assumptions put back. -/
+def srcQ : SmtTerm → Expr → Expr
+  | .ite (.xor (.ite (.xor _ (.Boolean false)) (.Boolean true) (.Boolean true)) (.Boolean false)) a _,
+    .PropAssume (.Forall ps q) b =>
+    .PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) (srcQ a b)
+  | .ite (.xor _ (.Boolean false)) a _, .PropAssume p b => .PropAssume p (srcQ a b)
+  | .ite (.xor _ (.Boolean false)) a _, .Assume p b => .Assume p (srcQ a b)
+  | .ite _ a b, .IfExpr c a' b' => .IfExpr c (srcQ a a') (srcQ b b')
+  | .not a, .Not a' => .Not (srcQ a a')
+  | .imp a b, .Implies a' b' => .Implies (srcQ a a') (srcQ b b')
+  | t, .And es => .And (srcQs t es)
+  | t, .Or es => .Or (srcQs t es)
+  | _, e => e
+
+/-- `srcQ` of the conjuncts or disjuncts `es` of the terms of the conjunction or disjunction `t`. -/
+def srcQs : SmtTerm → List Expr → List Expr
+  | .and a r, e :: es | .or a r, e :: es => srcQ a e :: srcQs r es
+  | _, es => es
+end
+
+/-- The term `s` of the query is one that Inox prints of the expression it reads back as, or of
+the one that `srcQ` guesses from it, which is of `QTy` and printable. -/
 def printsQB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (s : Term) : Bool :=
   let e := back tl al (__eo_to_smt s)
-  decide (trM D S Γ e = __eo_to_smt s) && qPrintableBN tl al D S Γ printDepth e
+  let e' := srcQ (__eo_to_smt s) e
+  decide (trM D S Γ e = __eo_to_smt s) && qPrintableBN tl al D S Γ printDepth e ||
+    decide (trM D S Γ e' = __eo_to_smt s) && qPrintableBN tl al D S Γ printDepth e'
 
 /-- **The premise `PrintsQ` of `baseCheck_of`, checked.** -/
 theorem printsQ_of_printsQB {tl : List native_String} {al : BackHints} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {s : Term} (h : printsQB tl al D S Γ s = true) :
-    PrintsQ tl al D S Γ s (back tl al (__eo_to_smt s)) := by
-  simp only [printsQB, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.symm, qPrintable_of_qPrintableBN _ h.2⟩
+    ∃ e, PrintsQ tl al D S Γ s e := by
+  simp only [printsQB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with h | h
+  · exact ⟨_, h.1.symm, qPrintable_of_qPrintableBN _ h.2⟩
+  · exact ⟨_, h.1.symm, qPrintable_of_qPrintableBN _ h.2⟩
 
 /-- `TupleNames`, as a check. -/
 def tupleNamesB (tl : List native_String) (D : List Data) : Bool :=
