@@ -828,15 +828,6 @@ theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hL (List.ne_nil_of_mem hm)) hT hA hd
   exact ⟨ps, pts, r, b, _, hl, ids_fit_of_erase (ids_fit_interpParams hq), he⟩
 
-/-- The types of elements of the coverage are those that `elemsAt` gives. -/
-theorem teOf_of_TeOf (hel : elemsOk C.plain = true) {i : Nat} {T : Ty} (h : TeOf C.elems i T) : teOf C i T := by
-  have hlt : i < top C := elems_lt (C := C.plain) hel i T h
-  have hel' := hel
-  simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel'
-  have e : elemsAt C i = T := by
-    rw [elemsAt_lt hlt]
-    exact tyEq_eq (hel'.1.1 _ h).2
-  exact ⟨by rw [← e, elemsAt_erase hel], fun _ => e.symm⟩
 
 /-- What `Funs` assumes of the uninterpreted functions of the coverage, with the encoded
 interpretations. -/
