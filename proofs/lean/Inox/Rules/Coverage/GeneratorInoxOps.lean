@@ -223,6 +223,34 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   noInv t := by simp [inoxOps]
   noLift e := rfl
 
+/-- The symbols that may be the functions of Inox's calls: the constants named as a function. -/
+def inoxHd (heads : List (native_String × Nat)) : SmtTerm → Bool
+  | .UConst s _ => heads.any fun p => p.1 == s
+  | _ => false
+
+/-- A term that `inoxHd` doesn't tell is not the function of a call. -/
+theorem inoxHd_headless (heads : List (native_String × Nat)) :
+    ∀ t, inoxHd heads t = false → Headless (inoxOps heads) t := by
+  intro t h
+  by_cases hU : ∃ s T, t = .UConst s T
+  · obtain ⟨s, T, rfl⟩ := hU
+    intro f y hf
+    show (match spine f with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false) = false
+    rcases hsp : spine f with ⟨b, k⟩
+    rw [hsp] at hf
+    simp only at hf
+    subst hf
+    simp only [Bool.and_eq_false_iff]
+    left
+    cases hc : heads.contains (s, k + 1)
+    · rfl
+    · have hm : (s, k + 1) ∈ heads := by simpa using hc
+      simp only [inoxHd, List.any_eq_false, beq_iff_eq] at h
+      exact (h _ hm rfl).elim
+  · exact headless_of_ne (inoxOps_hyp heads) fun s T h => hU ⟨s, T, h⟩
+
 end InoxOps
 
 end Inox.Rules.Coverage.Gen
