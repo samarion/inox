@@ -318,6 +318,14 @@ theorem inoxHd_headless (heads : List (native_String × Nat)) :
       exact (h _ hm rfl).elim
   · exact headless_of_ne (inoxOps_hyp heads) fun s T h => hU ⟨s, T, h⟩
 
+
+/-- Inox's fresh symbols have generator names. -/
+theorem inoxOps_freshName (heads : List (native_String × Nat)) :
+    ∀ j pfx T s U, (inoxOps heads).fresh j pfx T = .UConst s U → isFreshName s = true := by
+  intro j pfx T s U h
+  cases h
+  exact isFreshName_freshName j pfx
+
 end InoxOps
 
 section
