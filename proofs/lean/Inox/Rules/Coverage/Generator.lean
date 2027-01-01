@@ -509,8 +509,8 @@ def recAnd (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Opt
 /-- `recAnd` of the Scala code: the conjunction `r` of `xs` on the path `p`. -/
 def andChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List SmtTerm → Option Bool →
     G SmtTerm
-  | 0, _, _, _, xs, _ => pure (andOf xs)
-  | _ + 1, _, _, _, [], _ => pure (.Boolean true)
+  | 0, r, p, _, xs, _ => do G.guarded p (.eq r (andOf xs)) ("and", "last"); pure (andOf xs)
+  | _ + 1, r, p, _, [], _ => do G.guarded p (.eq r (.Boolean true)) ("and", "last"); pure (.Boolean true)
   | n + 1, r, p, fs, [x], pol => do
     let x' ← rec o n p fs x pol
     G.guarded p (.eq r x') ("and", "last")
@@ -538,8 +538,8 @@ def recOr (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Opti
 /-- `recOr` of the Scala code. -/
 def orChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List SmtTerm → Option Bool →
     G SmtTerm
-  | 0, _, _, _, xs, _ => pure (orOf xs)
-  | _ + 1, _, _, _, [], _ => pure (.Boolean false)
+  | 0, r, p, _, xs, _ => do G.guarded p (.eq r (orOf xs)) ("or", "last"); pure (orOf xs)
+  | _ + 1, r, p, _, [], _ => do G.guarded p (.eq r (.Boolean false)) ("or", "last"); pure (.Boolean false)
   | n + 1, r, p, fs, [x], pol => do
     let x' ← rec o n p fs x pol
     G.guarded p (.eq r x') ("or", "last")

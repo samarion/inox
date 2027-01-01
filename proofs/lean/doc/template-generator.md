@@ -17,7 +17,9 @@ the defining equation of the function of each `Unfold` at its call, with the ins
 printed clause counts as reproduced where a generated clause is equal to it once the fresh symbols
 of the model are named as the instance names them.
 
-First run (January 1, 2027): 10,767 of the 19,431 clauses of these instances are reproduced.
+First run (January 1, 2027): 10,767 of the 19,431 clauses of these instances are reproduced; 10,769
+once the arguments of applications are read too, and the same after the cases of partial operators
+and of let values were made definitions of their own (`recOp`, `letBound`).
 
 | Tag | Reproduced |
 |---|---|
@@ -51,3 +53,28 @@ linked). There, the literal of a quantifier is defined by its instance under a b
 literal doesn't fail, `(= b (and s (not fail)))` with the failure `fail` meaning `(and s (not (and
 (not q) …)))`: the literal occurs negatively in the definition of the blocker of its own
 instance, and the guard of that instance is in the block.
+
+With guarded definitions of propositions on cycles read as plain ones too (`cyclicReps`), that
+certificate has no block left, and its steps have an intended model: of the 276 certificates with
+steps (the regression ones and the 42 of quotients), it is the only one that changes.
+
+## What is proved of the model
+
+`GeneratorPaths.lean`: for every fuel, each case of the generator gives a term that mentions no
+blocker, and it defines paths only as `(= b (and g c))` with `b` and `g` blockers and `c` free of
+blockers (`ok_gen`, `genClauses_paths`, `genBody_paths`).
+
+`GeneratorLevels.lean`: **the steps of an instance are ranked** (`genClauses_ranked`,
+`genBody_ranked`). The steps are read as the checker reads the clauses of an instance
+(`RuleAcc.inst`): the first guarded clause `(=> g (= c rhs))` of each symbol `c` that the instance
+makes, in the order in which the generator stores them, and the definition of each path. The rank
+of a symbol is when the generator stores its meaning, which it does after its definitions. The step
+of a symbol mentions another symbol that the instance makes only if that symbol's meaning was
+stored before: the symbols of the instance have an order. What the proof needs of the program
+(`Good2`): the blockers are constants, named as blockers whatever their sort, the fresh symbols are
+numbered, those named `b` are blockers and the others aren't, and the definedness condition of an
+operation mentions only what the operation does. The expression and the start mention no symbol
+that the instance makes, and the expression no blocker.
+
+For that, the cases where a conjunction or a disjunction runs out of fuel or of operands now define
+its symbol too, as the others do (`andChain`, `orChain`); no instance reaches them.

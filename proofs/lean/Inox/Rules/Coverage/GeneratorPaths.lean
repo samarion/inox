@@ -456,9 +456,9 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
     · rw [rec]; exact ok_bind (ok_outside e) fun _ _ => ok_pure he
     · rw [recLets]; exact ok_bind (ok_outside b) fun _ _ => ok_pure hb
     · rw [recAnd]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_andOf hG.leaf hps)
-    · rw [andChain]; exact ok_pure (free_andOf hG.leaf hxs)
+    · rw [andChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_andOf hG.leaf hxs)
     · rw [recOr]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_orOf hG.leaf hps)
-    · rw [orChain]; exact ok_pure (free_orOf hG.leaf hxs)
+    · rw [orChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_orOf hG.leaf hxs)
   | n + 1 => by
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := ok_gen hG n
     have hL := hG.leaf
@@ -550,7 +550,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       · exact ok_bind (ok_fresh_free hG (by decide) _) fun r hr =>
           ok_bind (hachain r p fs _ pol hp hg) fun m _ => ok_bind (ok_meaning _ _) fun _ _ => ok_pure hr
     · cases xs with
-      | nil => rw [andChain]; exact ok_pure (free_bool hL true)
+      | nil => rw [andChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_bool hL true)
       | cons x xs =>
         cases xs with
         | nil =>
@@ -577,7 +577,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       · exact ok_bind (ok_fresh_free hG (by decide) _) fun r hr =>
           ok_bind (hochain r p fs _ pol hp hg) fun m _ => ok_bind (ok_meaning _ _) fun _ _ => ok_pure hr
     · cases xs with
-      | nil => rw [orChain]; exact ok_pure (free_bool hL false)
+      | nil => rw [orChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_bool hL false)
       | cons x xs =>
         cases xs with
         | nil =>
