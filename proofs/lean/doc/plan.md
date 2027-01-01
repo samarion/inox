@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 09:30 (Zurich).
+Last update: January 1, 2027, 09:32 (Zurich).
 
 ## The goal
 
@@ -159,6 +159,11 @@ the parts depend on each other:
    quantifier that the query assumes, at any type, and that one is needs no premise: the checker drops those that it can't justify (`cxsOk_choicesOf`). What is
    left for counterexamples is that their steps have levels with the others (part 1), and that the facts of their instances are covered (part 3).
 
+5. **The link and the reading of the input.** Parts 1 to 4 are about the rules. A certificate also passes the checks of the simplification, of the
+   lowering and of the types, and few of these have a converse so far: [What a certificate passes](accepted-checks.md) lists every
+   check with what is proved. The largest open ones are that the link that the checker chooses names everything that a lowered expression uses, and that the query
+   reads back as the expressions that the input lowers to.
+
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
 ### Regression certificates that are still refused
@@ -195,6 +200,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 09:32.** A new page lists every check that a certificate passes, with what is proved to pass it ([What a certificate passes](accepted-checks.md)), and
+  `rulesCheck_accepts` puts the part of the rules together. The list shows that the converse of the link was missing from this plan: it is part 5 now.
+  Function arguments of calls next to bags (`functions-on-bags`) are merged into the nineteenth batch.
 - **January 1, 2027, 09:30.** The check that the counterexamples are ones is proved to hold of every certificate, as the checker drops those that it can't justify. So
   counterexamples need no premise of their own any more in the converse.
 - **January 1, 2027, 09:19.** The full build of the eighteenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: inputs whose functions take or hold functions next to
