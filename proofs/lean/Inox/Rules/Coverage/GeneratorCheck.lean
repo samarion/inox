@@ -104,7 +104,7 @@ decreasing_by exact argsOf_lt a.2
 
 def tameB (o : Ops) (e : SmtTerm) : Bool := tameAtB o true e
 
-theorem tameAt_of_tameAtB {o : Ops} : ∀ v e, tameAtB o v e = true → TameAt o v e
+theorem tameAt_of_tameAtB {o : Ops} : ∀ v e, tameAtB o v e = true → TameAt o true v e
   | v, e, h => by
       unfold tameAtB at h
       simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
@@ -117,7 +117,7 @@ theorem tameAt_of_tameAtB {o : Ops} : ∀ v e, tameAtB o v e = true → TameAt o
         fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' => tameAt_of_tameAtB _ a (hargs a ha')⟩
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
-        exact ⟨free_of_freeB ha.1, ha.2⟩
+        exact ⟨fun _ => free_of_freeB ha.1, ha.2⟩
       · subst he
         simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hf
         exact hf
