@@ -3225,12 +3225,43 @@ def ArgRun (o : Ops) (A : SmtTerm → Prop) (r : SmtTerm → SmtTerm → G SmtTe
       Blk o y.1 ∧ Through s'.clauses q y.2.1 ∧ Reruns o s'.clauses q y.2.1 b1 ta ea y.2.2.1) ∧
     Reruns o s'.clauses q q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Run o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
 
+/-- Neither a conjunction nor an equation: the shape of the calls that the merge replaces. -/
+def NotAndEq (t : SmtTerm) : Prop := (∀ x y, t ≠ .and x y) ∧ ∀ x y, t ≠ .eq x y
+
+theorem notAndEq_replaceT {a b : SmtTerm} (hb : ∃ s T, b = .UConst s T) :
+    ∀ (n : Nat) {t : SmtTerm}, NotAndEq t → NotAndEq (Gen.replaceT a b n t)
+  | 0, _, h => h
+  | n + 1, t, h => by
+    rw [Gen.replaceT, run_mapArgsM_pure]
+    split
+    · obtain ⟨s, T, rfl⟩ := hb; exact ⟨fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
+    · refine ⟨fun x y hx => ?_, fun x y hx => ?_⟩
+      · cases t <;> simp only [withArgsOf, reduceCtorEq] at hx
+        exact h.1 _ _ rfl
+      · cases t <;> simp only [withArgsOf, reduceCtorEq] at hx
+        exact h.2 _ _ rfl
+
+theorem fnCall_of_mem_fnCalls {o : Ops} : ∀ {n : Nat} {t u : SmtTerm}, u ∈ Gen.fnCalls o n t → o.fnCall u = true
+  | 0, _, _, h => by simp [Gen.fnCalls] at h
+  | n + 1, t, u, h => by
+    unfold Gen.fnCalls at h
+    split at h
+    · next hc =>
+      simp only [List.mem_cons, List.mem_flatMap] at h
+      rcases h with rfl | ⟨a, _, hu⟩
+      · exact hc
+      · exact fnCall_of_mem_fnCalls hu
+    · simp only [List.mem_flatMap] at h
+      obtain ⟨a, _, hu⟩ := h
+      exact fnCall_of_mem_fnCalls hu
+
 /-- What the merged arguments have, for their rerun (`ArgRun`): a property `A` of terms that their arguments
 have, that a fresh symbol in place of a subterm keeps, that equations of terms with it have, as fresh symbols
 and the sources do, and that the clauses of each run of `rec` on a term with it have, as its result does. -/
 structure ArgPred (o : Ops) (A : SmtTerm → Prop) : Prop where
   arg : ∀ t a, A t → a ∈ argsOf t → A a
-  repl : ∀ a t n pfx T k, A t → A (Gen.replaceT a (o.fresh n pfx T) k t)
+  repl : ∀ a t n pfx T, NotAndEq a → A t → A (Gen.replaceT a (o.fresh n pfx T) 1000 t)
+  shaped : ∀ t, o.fnCall t = true → NotAndEq t
   eq : ∀ a b, A a → A b → A (.eq a b)
   fresh : ∀ n pfx T, A (o.fresh n pfx T)
   adds : ∀ n p fs e pol (s : St), A e →
@@ -3700,7 +3731,7 @@ theorem mergeLoop_run (hO : Hyp o) {A : SmtTerm → Prop} (hA : ArgPred o A) {r 
     ∀ (k : Nat) (rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)))
       (mb : List (List SmtTerm × SmtTerm)) (T E : List (SmtTerm × SmtTerm × Tag)) (s : St),
       Inv o start e₀ s → TOk o start e₀ s.clauses b1 T true → TOk o start e₀ s.clauses b1 E false →
-      PairsOk o start e₀ s.clauses b1 rest → (∀ p ∈ rest, A p.1.1 ∧ A p.2.1) → MbOk s.clauses mb →
+      PairsOk o start e₀ s.clauses b1 rest → (∀ p ∈ rest, A p.1.1 ∧ A p.2.1 ∧ NotAndEq p.1.1 ∧ NotAndEq p.2.1) → MbOk s.clauses mb →
       Inv o start e₀ (G.mergeLoop o r b1 ms k rest mb T E s).2 ∧
       CSub s.clauses (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses ∧
       (∀ x ∈ s.clauses.guarded, x ∈ (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses.guarded) ∧
@@ -3712,7 +3743,7 @@ theorem mergeLoop_run (hO : Hyp o) {A : SmtTerm → Prop} (hA : ArgPred o A) {r 
     simp only [G.mergeLoop, pure_run']; exact ⟨hs, CSub.refl _, fun _ h => h, hT, hE⟩
   | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E, s, hs, hT, hE, hP, hPA, hM => by
     have hPr : PairsOk o start e₀ s.clauses b1 rest := fun p hp => hP p (List.mem_cons_of_mem _ hp)
-    have hPAr : ∀ p ∈ rest, A p.1.1 ∧ A p.2.1 := fun p hp => hPA p (List.mem_cons_of_mem _ hp)
+    have hPAr : ∀ p ∈ rest, A p.1.1 ∧ A p.2.1 ∧ NotAndEq p.1.1 ∧ NotAndEq p.2.1 := fun p hp => hPA p (List.mem_cons_of_mem _ hp)
     have hPA0 := hPA _ List.mem_cons_self
     have hP0 := hP _ List.mem_cons_self
     simp only [G.mergeLoop, bind_run', get_run']
@@ -3749,7 +3780,7 @@ theorem mergeLoop_run (hO : Hyp o) {A : SmtTerm → Prop} (hA : ArgPred o A) {r 
           rwa [spineOf_foldl] at this
       obtain ⟨hs3, hc3, hg3, hargs⟩ := mergedArgs_run (f := fun x => G.mergedArg o r b1 bm x.1 x.2) hO hr hb1
         (fun _ => rfl) _ s2 hs2 hctx hL fun p hp =>
-          ⟨hA.spine _ hPA0.1 (List.of_mem_zip hp).1, hA.spine _ hPA0.2 (List.of_mem_zip hp).2⟩
+          ⟨hA.spine _ hPA0.1 (List.of_mem_zip hp).1, hA.spine _ hPA0.2.1 (List.of_mem_zip hp).2⟩
       generalize List.mapM (fun x => G.mergedArg o r b1 bm x.1 x.2) ((spineOf tc).2.zip (spineOf ec).2) s2 = AR at *
       obtain ⟨args, s3⟩ := AR
       dsimp only at *
@@ -3796,10 +3827,12 @@ theorem mergeLoop_run (hO : Hyp o) {A : SmtTerm → Prop} (hA : ArgPred o A) {r 
           · have ⟨hcb, hsb⟩ := (hPr p hp).2 b hb
             exact ⟨(hcb.mono hc05).replaceT hO (hpE b (hsb.mono hc05)) _, hsb.mono hc05⟩
         have hPA' : ∀ p ∈ List.map (fun x => ((replaceT tc (o.fresh s.next "call" (o.sortOf tc)) 1000 x.1.1, x.1.2),
-              replaceT ec (o.fresh s.next "call" (o.sortOf tc)) 1000 x.2.1, x.2.2)) rest, A p.1.1 ∧ A p.2.1 := by
+              replaceT ec (o.fresh s.next "call" (o.sortOf tc)) 1000 x.2.1, x.2.2)) rest, A p.1.1 ∧ A p.2.1 ∧ NotAndEq p.1.1 ∧ NotAndEq p.2.1 := by
           intro p' hp'
           obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hp'
-          exact ⟨hA.repl _ _ _ _ _ _ (hPAr p hp).1, hA.repl _ _ _ _ _ _ (hPAr p hp).2⟩
+          have hfl := hO.freshLeaf s.next "call" (o.sortOf tc)
+          exact ⟨hA.repl _ _ _ _ _ hPA0.2.2.1 (hPAr p hp).1, hA.repl _ _ _ _ _ hPA0.2.2.2 (hPAr p hp).2.1,
+            notAndEq_replaceT hfl 1000 (hPAr p hp).2.2.1, notAndEq_replaceT hfl 1000 (hPAr p hp).2.2.2⟩
         obtain ⟨h1, h2, h3, h4, h5⟩ := mergeLoop_run hO hA hr hb1 ms k _ mb' _ _ s5 hs5
           ((hT.mono hc05).replaceCall hO hpT) ((hE.mono hc05).replaceCall hO hpE) hP' hPA' ((hM2.mono hc3).mono hc5)
         exact ⟨h1, hc05.trans h2, fun x hx => h3 x (hg5 x (hg3 x (hg2 ▸ hx))), h4, h5⟩
@@ -3897,14 +3930,13 @@ theorem mergeCalls_run (hO : Hyp o) {A : SmtTerm → Prop} (hA : ArgPred o A) {r
     · obtain ⟨x, hx, hh, rfl, hf⟩ := blockers_of_callsOf h2 b hb
       exact ⟨fun fi h => hs.1 x (hEm x hx) hh fi (callIn_of_fnCalls hf fi h), hE x hx hh⟩
   have hPA : ∀ p ∈ toMerge o ((s.clauses.guarded.drop k0).take (k1 - k0)) (s.clauses.guarded.drop k1),
-      A p.1.1 ∧ A p.2.1 := by
+      A p.1.1 ∧ A p.2.1 ∧ NotAndEq p.1.1 ∧ NotAndEq p.2.1 := by
     intro p hp
     obtain ⟨h1, h2⟩ := mem_toMerge hp
-    refine ⟨?_, ?_⟩
-    · obtain ⟨x, hx, hh, hf⟩ := call_of_callsOf h1
-      exact hA.calls (hTA x hx hh) hf
-    · obtain ⟨x, hx, hh, hf⟩ := call_of_callsOf h2
-      exact hA.calls (hEA x hx hh) hf
+    obtain ⟨x, hx, hh, hf⟩ := call_of_callsOf h1
+    obtain ⟨x', hx', hh', hf'⟩ := call_of_callsOf h2
+    exact ⟨hA.calls (hTA x hx hh) hf, hA.calls (hEA x' hx' hh') hf', hA.shaped _ (fnCall_of_mem_fnCalls hf),
+      hA.shaped _ (fnCall_of_mem_fnCalls hf')⟩
   obtain ⟨h1, h2, h3, h4, h5⟩ := mergeLoop_run hO hA hr hb1 s.clauses.meanings _ _ [] _ _ _ hs0
     (hTok.mono hc0) (hEok.mono hc0) (hP.mono hc0) hPA (fun _ h => by cases h)
   generalize G.mergeLoop o r b1 s.clauses.meanings _ _ [] _ _ _ = R at *
