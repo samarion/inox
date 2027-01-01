@@ -276,9 +276,9 @@ def adtWays (c : BuildSig)
     (F : Option Id → Id → (Nat → SmtTerm) → List Id → List LK → List Param → List Ty →
       List (List SmtTerm))
     (tenv : List TypeBinding) (z : SmtTerm)
-    (k : LK) (sI : Id) (args : List Ty) (n : Id) : List (List SmtTerm) :=
+    (k : LK) (sI : Id) (args : List Ty) (n : Id) (lim : Nat := 2) : List (List SmtTerm) :=
   match findData c.data n, lookup_sort c.sorts sI with
-  | some d, .Ok (.Sort _ tparams inv _) => if 2 < selDepth z then [] else (List.range d.ctors.length).flatMap fun i =>
+  | some d, .Ok (.Sort _ tparams inv _) => if lim < selDepth z then [] else (List.range d.ctors.length).flatMap fun i =>
     match d.ctors[i]?, ctorCond z (nm d.name) d.decl i with
     | some (c', fs'), some cond =>
       match c.ctors.find? fun
@@ -314,7 +314,7 @@ def predAlts (c : BuildSig) (tenv : List TypeBinding) (ctx : List CVar) (p : Exp
 (`invExpr`), at the types of the fields where the function of the latter has type parameters of other
 names (`paramsAt`). -/
 def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (z : SmtTerm)
-    (k : LK) (sI : Id) (args : List Ty) (n : Id) : List (List SmtTerm) :=
+    (k : LK) (sI : Id) (args : List Ty) (n : Id) (lim : Nat := 2) : List (List SmtTerm) :=
   adtWays c (fun inv cn sel tparams ks ps As => match inv with
     | none => fieldAlts rec full sel (bind_types tparams args tenv) [] 0 ks ps As
     | some f => match invExpr c.funs f cn ps with
@@ -325,7 +325,7 @@ def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) 
           ((predAlts c (bind_types tparams' args tenv) (fieldCtx sel [] 0 ks ps' As) p).flatMap fun ts =>
             (fieldAlts rec true sel (bind_types tparams args tenv) [] 0 ks ps As).map (· ++ ts)) |> capAlts
         | none => []
-      | none => []) tenv z k sI args n
+      | none => []) tenv z k sI args n lim
 
 /-- The conditions that a typing symbol of the type `T`, of a kind and of a type that `kOk` accepts, does
 not hold of `z`, of one symbol at most. The symbol of a type of function values other than its own erasure
@@ -481,7 +481,7 @@ def mapAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) 
   | none => []
 
 /-- One step of `build`, without the typing symbols of `T` itself. -/
-def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z k T A =>
+def buildStepAt (c : BuildSig) (rec : Alts) (lim : Nat) : Alts := fun full tenv ctx z k T A =>
   match T, A with
   | .IntegerType, .IntegerType => if Sub .int k then [[]] else []
   | .BooleanType, .BooleanType => if Sub .bool k then [[]] else []
@@ -502,10 +502,13 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z k T A =>
     | .Datatype s dd, some ks =>
       fieldAlts rec full (fieldT s dd 0 z) tenv ctx 0 ks (ps ++ [.Param "" U]) As
     | _, _ => []
-  | .ADTType sI args, .ADTType n [] => adtAlts c rec full tenv z k sI args n
+  | .ADTType sI args, .ADTType n [] => adtAlts c rec full tenv z k sI args n lim
   | .SetType U, .SetType A => setAlts c rec full tenv ctx z k U A
   | .MapType U W, .MapType A B => mapAlts c rec full tenv ctx z k U W A B
   | _, _ => leafAlts c.data z k T A
+
+/-- `buildStepAt` of the terms under at most two selections. -/
+@[reducible] def buildStep (c : BuildSig) (rec : Alts) : Alts := buildStepAt c rec 2
 
 /-- The conditions under which `z`, a value of the type `A` of the query, may not hold a value of
 the type `T` of the input that it is the lowering of at the kind `k`, where the variables of `ctx` have the values of their terms, to the
@@ -1009,7 +1012,8 @@ theorem adtWays_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
           ws'.map (trV c.data) = ws.map (trV c.data) ∧
             (full = true → List.Forall₂ (HasV c.data) ws' As ∧ VKs c.names C ks vs ws' CT))
     {tenv : List TypeBinding} {z : SmtTerm} {k : LK} {sI : Id} {args : List Ty} {n : Id}
-    {G : List SmtTerm} (hz : AtTy c.data M z (.ADTType n [])) (hG0 : G ∈ adtWays c F tenv z k sI args n) :
+    {lim : Nat} {G : List SmtTerm} (hz : AtTy c.data M z (.ADTType n []))
+    (hG0 : G ∈ adtWays c F tenv z k sI args n lim) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       ∃ v w, __smtx_model_eval M z = trV c.data w ∧
         (full = true → HasV c.data w (.ADTType n []) ∧ VK c.names C k v w CT) ∧ VK c.names C k v w ∧
@@ -1164,8 +1168,8 @@ theorem adtAlts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
     {rec : Alts}
     (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec)
     {full : Bool} {tenv : List TypeBinding} {z : SmtTerm} {k : LK} {sI : Id} {args : List Ty} {n : Id}
-    {G : List SmtTerm} {bs : List Binding} (hz : AtTy c.data M z (.ADTType n []))
-    (hG0 : G ∈ adtAlts c rec full tenv z k sI args n) :
+    {lim : Nat} {G : List SmtTerm} {bs : List Binding} (hz : AtTy c.data M z (.ADTType n []))
+    (hG0 : G ∈ adtAlts c rec full tenv z k sI args n lim) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       Got c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M full (.Env tenv bs) z
         k (.ADTType sI args) (.ADTType n []) := by
@@ -1750,8 +1754,8 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hle : ∀ T, CodesLe (CF T) C)
     (hcst : ∀ g K V, c.consts g = some (K, V) → Gr g = some (constG K V))
     (hcalls : CallsOk Gr O Pq c.data c.sigs 1 M)
-    {rec : Alts} (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec) :
-    RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildStep c rec) := by
+    {rec : Alts} (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec) {lim : Nat} :
+    RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildStepAt c rec lim) := by
   have hGr := hG
   clear hG
   intro full tenv ctx bs z k T A G hc hz hG
@@ -1762,7 +1766,7 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     obtain ⟨w, hw, he⟩ := hz
     exact (leafAlts_ok hD hO hTW hx hw he hG).imp_right fun ⟨v, hT, hV⟩ =>
       ⟨v, w, he, fun _ => ⟨hw, hV _⟩, hT, hV _⟩
-  unfold buildStep at hG
+  unfold buildStepAt at hG
   split at hG
   · -- an integer
     split at hG
