@@ -35,6 +35,7 @@ structure CallHyp (o : Ops) : Prop extends Hyp o where
   specialIte : ∀ c x y, o.special (.ite c x y) = false
   specialOr : ∀ x y, o.special (.or x y) = false
   specialAnd : ∀ x y, o.special (.and x y) = false
+  guardKeeps : GuardKeeps o
 
 /-! ## The calls of a term -/
 
@@ -1350,6 +1351,162 @@ theorem mergeCalls_cs {b1 : SmtTerm} (hb1 : Blk o b1) {s0 s : St} (hqp : Thr s D
       · rw [← hsAlen] at hx
         exact ⟨(hl1.cls x hx hh).1, (hl1.cls x hx hh).2.mono hc2⟩
   · exact ⟨(hc02.pth y hy).1, (hc02.pth y hy).2.1, (hc02.pth y hy).2.2.mono hc2⟩
+
+end
+
+/-! ## The branches of a conditional inside the run -/
+
+/-- The branches of a conditional in `rec`, the merge of their calls, then `k` of what they give. -/
+def iteTail (o : Ops) (n : Nat) (b1 b2 r t el : SmtTerm) (fs1 fs2 : List SmtTerm) (pol : Option Bool) {β : Type}
+    (k : SmtTerm → SmtTerm → G β) : G β := do
+  let k0 := (← get).clauses.guarded.length
+  let t' ← G.own (rec o n b1 fs1 t pol)
+  G.guarded b1 (.eq r t') ("if-expr", "then")
+  let k1 := (← get).clauses.guarded.length
+  let el' ← G.own (rec o n b2 fs2 el pol)
+  G.guarded b2 (.eq r el') ("if-expr", "else")
+  G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1
+  k t' el'
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {n : Nat} (hO : CallHyp o) (hA : ArgRunS o n)
+include hO hA
+
+/-- **The branches of a conditional, then the merge of their calls, inside the run**: the branches run on their
+blockers `b1` and `b2`, the blockers of the paths on the condition and on its negation, which are below `p`; the
+clauses of each are on its side of the conditional on `b1`. -/
+theorem ck_iteTail
+    (hL : ∀ (p' : SmtTerm) (A' K' : SmtTerm → Prop) fs e pol, Der o D p' A' K' e → NoLets e →
+      CK o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
+    {A K : SmtTerm → Prop} {b1 b2 c' r t el : SmtTerm} {fs1 fs2 : List SmtTerm} {pol : Option Bool} {t1 t2 : Tag}
+    (hb1 : Blk o b1) (hA1 : A b1) (hA2 : A b2) (hr : ∃ x T, r = .UConst x T)
+    (hdt : Der o D p A K t) (hde : Der o D p A K el) (hnt : NoLets t) (hne : NoLets el)
+    {β : Type} {k : SmtTerm → SmtTerm → G β} {Q : β → Prop} {R : β → SmtTerm → Prop}
+    (hk : ∀ a a', CK o D p A K (k a a') Q R) :
+    ∀ s, (b1, p, c', t1) ∈ s.clauses.paths → (b2, p, notC c', t2) ∈ s.clauses.paths → Thr s D.q p →
+      (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
+      CS o D p s ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2 ∧
+      Q ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).1 ∧
+      ∀ u, R ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).1 u →
+        Kn o D ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2.clauses p u := by
+  intro s hr1 hr2 hq ha hs
+  unfold iteTail
+  simp only [bind_run', get_run']
+  have hb1p : Thr s p b1 := ha b1 hA1
+  have hb2p : Thr s p b2 := ha b2 hA2
+  have hnr : NoLets r := noLets_of_uconst hr
+  have hkr : ∀ c g, Kn o D c g r := fun _ _ => by obtain ⟨x, T, rfl⟩ := hr; exact hO.cl_uconst x T
+  -- the then branch
+  obtain ⟨hnA, -, hpA⟩ := (gen_adds hO.toHyp hO.guardKeeps n).1 b1 fs1 t pol hnt { s with builds := [], reads := [] }
+  obtain ⟨c1, -, hk1⟩ := ck_own (hL b1 (fun _ => False) (· = t) fs1 t pol (Der.of rfl) hnt) s (hb1p.trans hq)
+    (fun _ h => h.elim) fun u hu => hu ▸ (hdt s.clauses ha hs).desc hb1p
+  have ho1 := own_clauses (rec o n b1 fs1 t pol) s
+  rw [← ho1.2] at hnA; rw [← ho1.1] at hpA
+  generalize G.own (rec o n b1 fs1 t pol) s = A1 at *
+  obtain ⟨a, sA⟩ := A1
+  dsimp only at *
+  simp only [guarded_run']
+  generalize hsB : { sA with clauses := { sA.clauses with guarded := sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))] } } = sB
+  have cB : CS o D b1 sA sB := by
+    rw [← hsB]
+    refine ⟨⟨Nat.le_refl _, ⟨_, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩, List.prefix_refl _, fun x hx _ => ?_,
+      fun q hq => (nmem_drop_len hq).elim⟩
+    change x ∈ (sA.clauses.guarded ++ [_]).drop sA.clauses.guarded.length at hx
+    rw [List.drop_left] at hx
+    simp only [List.mem_singleton] at hx
+    subst hx
+    refine ⟨.here, fun fi hfi => ?_⟩
+    rcases hO.callIn_eq hfi with h | h
+    · exact hkr _ _ fi h
+    · exact Kn.mono (c := sA.clauses) (c' := { sA.clauses with guarded := sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))] })
+        ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩ (hk1 a rfl) fi h
+  have cpB : CS o D p s sB := (c1.lift hb1p).trans (cB.lift (c1.thr hb1p))
+  -- the else branch
+  obtain ⟨hnC, -, hpC⟩ := (gen_adds hO.toHyp hO.guardKeeps n).1 b2 fs2 el pol hne { sB with builds := [], reads := [] }
+  obtain ⟨c2, -, hk2⟩ := ck_own (hL b2 (fun _ => False) (· = el) fs2 el pol (Der.of rfl) hne) sB
+    ((cpB.thr hb2p).trans (cpB.thr hq)) (fun _ h => h.elim) fun u hu => hu ▸
+      (hde sB.clauses (fun g hg => cpB.thr (ha g hg)) fun u hu => cpB.kn (hs u hu)).desc (cpB.thr hb2p)
+  have ho2 := own_clauses (rec o n b2 fs2 el pol) sB
+  rw [← ho2.2] at hnC; rw [← ho2.1] at hpC
+  generalize G.own (rec o n b2 fs2 el pol) sB = A2 at *
+  obtain ⟨a', sC⟩ := A2
+  dsimp only at *
+  generalize hsD : { sC with clauses := { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } } = sD
+  have cD : CS o D b2 sC sD := by
+    rw [← hsD]
+    refine ⟨⟨Nat.le_refl _, ⟨_, rfl⟩, List.prefix_refl _, List.prefix_refl _⟩, List.prefix_refl _, fun x hx _ => ?_,
+      fun q hq => (nmem_drop_len hq).elim⟩
+    change x ∈ (sC.clauses.guarded ++ [_]).drop sC.clauses.guarded.length at hx
+    rw [List.drop_left] at hx
+    simp only [List.mem_singleton] at hx
+    subst hx
+    refine ⟨.here, fun fi hfi => ?_⟩
+    rcases hO.callIn_eq hfi with h | h
+    · exact hkr _ _ fi h
+    · exact Kn.mono (c := sC.clauses) (c' := { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] })
+        ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩ (hk2 a' rfl) fi h
+  have cpD : CS o D p sB sD := (c2.lift (cpB.thr hb2p)).trans (cD.lift (c2.thr (cpB.thr hb2p)))
+  have cpSD : CS o D p s sD := cpB.trans cpD
+  -- the clauses of the branches
+  obtain ⟨X, hX⟩ := c1.grow.guarded
+  obtain ⟨Y, hY⟩ := c2.grow.guarded
+  have hgB : sB.clauses.guarded = sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))] := by rw [← hsB]
+  have hgD : sD.clauses.guarded = sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] := by rw [← hsD]
+  have hDg : sD.clauses.guarded = (s.clauses.guarded ++ (X ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))])) ++
+      (Y ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]) := by
+    rw [hgD, ← hY, hgB, ← hX]; simp
+  have hlenB : sB.clauses.guarded.length = (s.clauses.guarded ++ (X ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))])).length := by
+    rw [hgB, ← hX]; simp
+  have hTm : (sD.clauses.guarded.drop s.clauses.guarded.length).take (sB.clauses.guarded.length - s.clauses.guarded.length) =
+      sB.clauses.guarded.drop s.clauses.guarded.length := by
+    rw [hDg, hlenB, List.append_assoc, List.drop_left, List.length_append, Nat.add_sub_cancel_left, List.take_left, hgB,
+      ← hX, List.append_assoc, List.drop_left]
+  have hEm' : ∀ x ∈ sD.clauses.guarded.drop sB.clauses.guarded.length, x ∈ sD.clauses.guarded.drop sC.clauses.guarded.length ∨
+      x ∈ sC.clauses.guarded.drop sB.clauses.guarded.length := by
+    have e1 : sD.clauses.guarded.drop sB.clauses.guarded.length = Y ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] := by
+      rw [hgD, ← hY, List.append_assoc, List.drop_left]
+    have e2 : sD.clauses.guarded.drop sC.clauses.guarded.length = [(b2, SmtTerm.eq r a', ("if-expr", "else"))] := by
+      rw [hgD, List.drop_left]
+    have e3 : sC.clauses.guarded.drop sB.clauses.guarded.length = Y := by rw [← hY, List.drop_left]
+    intro x hx
+    rw [e1] at hx; rw [e2, e3]
+    rcases List.mem_append.mp hx with hx | hx
+    · exact .inr hx
+    · exact .inl hx
+  have hsubSD := cpSD.csub
+  have hT : ∀ x ∈ (sD.clauses.guarded.drop s.clauses.guarded.length).take (sB.clauses.guarded.length - s.clauses.guarded.length),
+      hiddenTag x.2.2 = false → Side sD.clauses x.1 b1 true := by
+    rw [hTm]
+    intro x hx hh
+    have := ((c1.trans cB).cls x hx hh).1
+    exact .pos (through_of_gen (fun _ h => h) (fun _ h => h) (this.mono (cpD.grow)))
+  have hE : ∀ x ∈ sD.clauses.guarded.drop sB.clauses.guarded.length, hiddenTag x.2.2 = false →
+      Side sD.clauses x.1 b1 false := by
+    intro x hx hh
+    have hth : Thr sD b2 x.1 := by
+      rcases hEm' x hx with hx | hx
+      · exact (cD.cls x hx hh).1
+      · exact ((c2.cls x hx hh).1).mono cD.grow
+    exact .neg (cpSD.grow.paths.subset hr1) (cpSD.grow.paths.subset hr2) (through_of_gen (fun _ h => h) (fun _ h => h) hth)
+  have hN : ∀ x ∈ sD.clauses.guarded.drop s.clauses.guarded.length, hiddenTag x.2.2 = false → NoLets x.2.1 := by
+    have hXp : Printed X := by
+      have := hpA; rw [← hX, List.drop_left] at this; exact this
+    have hYp : Printed Y := by
+      have := hpC; rw [← hY, List.drop_left] at this; exact this
+    rw [hDg, List.append_assoc, List.drop_left]
+    refine (hXp.append (fun q hq _ => ?_)).append (hYp.append fun q hq _ => ?_)
+    · simp only [List.mem_singleton] at hq; subst hq; exact noLets_eq hnr hnA
+    · simp only [List.mem_singleton] at hq; subst hq; exact noLets_eq hnr hnC
+  have hk1eq : (sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length = sB.clauses.guarded.length := by
+    rw [hgB]
+  simp only [hk1eq]
+  have cE := mergeCalls_cs hO hA hb1 (cpSD.thr hq) cpSD (Nat.le_refl _)
+    (by rw [hlenB]; simp) (by rw [hDg, hlenB]; simp) hT hE hN
+  generalize G.mergeCalls o (fun q a => rec o n q [] a none) b1 s.clauses.guarded.length sB.clauses.guarded.length sD = ME at *
+  obtain ⟨_, sE⟩ := ME
+  dsimp only at *
+  obtain ⟨cF, hQ, hR⟩ := hk a a' sE (cE.thr hq) (fun g hg => cE.thr (ha g hg)) fun u hu => cE.kn (hs u hu)
+  exact ⟨cE.trans cF, hQ, hR⟩
 
 end
 
