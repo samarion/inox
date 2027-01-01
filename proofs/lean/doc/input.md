@@ -1576,6 +1576,14 @@ differ.
   [`OpReadings.lean`](../Inox/Certify/OpReadings.lean)).
   The type of a let whose value is a conditional or a call with functions as results is that of the bodies of the calls,
   over variables for the values of their arguments (`letTyped` of [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
+- The lambdas may capture the variable of an existential quantifier, as `n` in `∃ n. k(x => x + n) != k(x => n + x)`.
+  The query has a constant for it, so the input gets `n` as one of its variables, and what the quantifier says of it
+  as the constraint (`InputRead.opened` of [`NamedExists.lean`](../Inox/Joined/NamedExists.lean), `existsWhy` of
+  [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or is the conclusion of an
+  implication (`posNegs`), the variable has any value where the quantifier doesn't hold, so its type must have one. The body
+  may get stuck at that value, so under `PartialFunctions` the quantifier must be the last of the disjuncts. The lets of the
+  body get variables as well, as above. An input is refused when the query also instantiates the quantifier at that constant
+  and the lambdas of the instance capture it.
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of
@@ -1601,6 +1609,14 @@ differ.
   The script gets the declarations of the functions, and of the variables of the input, that only its templates have
   (`withVarDecls`), and those of the datatypes that only such functions mention, with the rows of their constructors and fields
   in the table of the symbols of the solver (`withSorts`).
+- The solver states facts that its proof needn't use, such as what it finds of two function values that it compares, of which one
+  has no value at some arguments. A certificate is also read without the assumptions that no step of its proof mentions
+  (`withUsed` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)): Logos checks this proof, and only the facts among its
+  assumptions have to hold (`usedSteps` of [`Terms.lean`](../Inox/Terms.lean)). It is read so first, and then
+  with all of them too, as one fact can follow from another.
+  Next to quotients the equations of the functions that no fact unfolds are left out as well where they mention functions that nothing
+  else does (`quotSteps` of [`Used.lean`](../Inox/Certify/Used.lean)), such as one that reads a representation, which the solver answers
+  for a value that is built with the representation that it is built from.
 - A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
@@ -1624,7 +1640,8 @@ differ.
   [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
-  such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
+  such lambdas not assumed to give results, at the instances of the functions that take them too, and
+  then also those of the lambdas around these (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
 - A call of a function with type parameters is followed at its type arguments where the checker tells that its body
   always has a value (`totS`), which types its results have (`hasIn`, [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)), and
   which value a let names (`bodyInst`, [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
@@ -1665,7 +1682,8 @@ differ.
   the function that lifts it. The query names it in a clause `true ∨ l = l` for this call (`madeClauses`), and the
   input gets its constraint after the variables of the solver that it captures (`splitMade`). The function stands for one
   lambda, that of the body of the outer one, so the constraint has this lambda in lets that give what it captures the
-  values at the call: `let x = w in h => h(x)` (`atCaptures`).
+  values at the call: `let x = w in h => h(x)` (`atCaptures`). Where the solver names a lambda of the input that captures only
+  variables of the input, the constraint has the lambda as the input does.
 - A lambda of the solver that mentions such arguments extends the input after
   them, and may itself be one of the function values that later arguments are
   about: `linkedWhy` adds the lambdas without variables of the solver, then the
@@ -1712,6 +1730,11 @@ differ.
   the type that its body is given (`lamSem` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)).
   Where the query lifts the inner lambda of `h => x => h(x) + c` and the witness compares it at a function value that a field
   of the input holds, the expression is the lambda under a let of `h` (`Link.sideE`).
+- Where functions are partial, the query may call a function, as `twice(h, x)`, in the body of a lambda at the arguments of a witness, where
+  nothing in the input says that the call has a value. It has one where the body of the function doesn't fail at the arguments, so that its
+  equation holds there (`bodyValues` of [`AppValues.lean`](../Inox/Rules/AppValues.lean)).
+- The arguments of a witness may be functions themselves, also where functions are partial: Inox gives the parameters values of the types of
+  `selfResTy`, which are related to themselves (`looseTold` of [`ExtIn.lean`](../Inox/Joined/ExtIn.lean)).
 - The lambdas of the constraints are read both as the input has them and as Inox simplifies them
   (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint
@@ -1726,23 +1749,38 @@ differ.
   [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)), or is made of the variables of the input, whose
   function values, in fields too, do: one that assumes
-  nothing, divides only by numerals other than zero or by what a test or a constraint says isn't zero (`nzK`), selects only fields that exist on
+  nothing, divides only by numerals other than zero or by what the tests and constraints show isn't zero (`nzK`): by a comparison with
+  zero, by the bounds that the inequalities give for sums, products and quotients, by the factors of a product, or in each case
+  of a disjunction (`Known.nzNum` of [`NonZero.lean`](../Inox/Joined/NonZero.lean)), selects only fields that exist on
   the path that it is on, and calls only functions that have a value at the arguments: whose bodies do so
   where the semantics types the parameters as the arguments, or recursive ones that have a value at all arguments of
   their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies
   the functions of a list in turn, whose recursive calls are at smaller arguments (below). The
   semantics types the results of these calls too, such as a list of functions that a function
-  drops from or appends to, and those of the uninterpreted functions (`unintSems`).
+  drops from or appends to, and those of the uninterpreted functions (`unintSems`), and lambdas that such a call takes,
+  or gives, whose bodies have values of the type of their results at all arguments of their types (`lamTyped` of
+  [`LamSem.lean`](../Inox/Joined/LamSem.lean)). Lambdas and functions are found in turn (`semKnown`), as each can need the other.
 - Where functions are partial and the program doesn't compare them, the two
   function values need a value at every argument, or the classes go by results
   (`partialWhy`, [Classes by results](#classes-by-results-joinedperclasslean)): two functions that have
   a value at the same arguments, and the same ones there, as `f` and `x => f(x)` for a
   partial `f`, have one code then. The witness isn't accepted where one of them may have a value at an argument where
   the other has none, as a partial `f` and `x => x + 1`: their codes may differ where all the values that both have are the same. A function that calls itself
-  has a value at every argument where each recursive call is at a smaller argument: a part of the
-  datatype value or tuple that a parameter holds, at any depth, or a smaller
-  integer where the parameter is positive (`recCallees` of
-  [`RecValued.lean`](../Inox/Joined/RecValued.lean)).
+  has a value at every argument where its recursive calls decrease a lexicographic list of measures of the
+  arguments (`recCallees` of [`RecValued.lean`](../Inox/Joined/RecValued.lean)): at each call, the measures before the
+  one that decreases don't increase (`lexOk`), which a well-founded order turns into an induction (`lexR_acc`). A
+  measure is the size of a parameter, which a part of the datatype value or tuple that it holds, at any depth, has
+  below it, or an integer linear in the integer parameters and their absolute values, with a constant that makes it
+  positive where it decreases (`Meas`), as `a`, `n - i`, `n + 1` where `n >= 0` holds, or `|b|`. The order is found
+  as in the search of size-change termination (`lexSearch`): a measure that doesn't increase at any call and
+  decreases at some, then the same for the other calls. An integer measure decreases by linear arithmetic over what
+  is known at the call ([`LinBound.lean`](../Inox/Joined/LinBound.lean), `nonneg`): the comparisons of the conditions
+  and the bindings of integer variables (`letK`), and the facts of remainders (`0 <= a % b < |b|`, so that Euclid's
+  `gcd(b, a % b)` decreases `|b|`), of quotients by numerals (`a / 2` is within one of half of `a`), and of absolute
+  values, which are at least one where `b != 0` is known. An integer that isn't another one is at least one away
+  from it on the side that the other facts give, so that `if (n == 0) 0 else if (n > 0) f(n - 1) else f(n + 1)`
+  decreases `|n|`. Terms of the same atom cancel, so that `dv(a - b, b)` where
+  `b > 0` decreases `a`.
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
@@ -1772,7 +1810,9 @@ classes satisfies ([`CapRank.lean`](../Inox/CapRank.lean), `capRanked_classes`).
   solver unfolded, the symbol is defined as `(and g rhs)`, false where the
   guard is, and the guarded definition is then a fact that follows
   (`strictDefs`); so are the symbols that `rhs` is defined from, the failures
-  of the calls of the body (`unreachedSyms`). This is only of the symbols of
+  of the calls of the body, and those that a rule `DispatchFailure` says are the same as one of
+  these, the failures of the bodies that an application runs (`unreachedSyms`). A symbol among them
+  that nothing defines, as the failure of a call that the solver never unfolds, is false (`unreachedDefs`). This is only of the symbols of
   the rules of kind `Unreachable`: the model makes the other Boolean symbols of
   guarded definitions true where their guards are false (`Step.Only`).
 
@@ -2677,7 +2717,11 @@ function types, and so are bags. Where functions are total, a closure has a type
 terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
-[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
+[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). What the constraints say can be why a body
+always has a value, as that of `y => 1 + y / c` does where `c > 0`: the semantics types the value of such a
+lambda in each solution of the constraints, and the variable of the query that names it is the code of
+this value (`inLamTy` of [`Joined/InputLams.lean`](../Inox/Joined/InputLams.lean), `inLamRefs` of
+[`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)). The bodies of lambdas may return the function
 values of calls and of captured function values, apply them, and pass them and lambdas to functions
 (`typedHead`, `lamHead`,
 [`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). Where the classes go by results, the function
@@ -2890,11 +2934,9 @@ conclusion is.
   memberships and inclusions, as in `let q = (y => y + 1) in p = q`. The other `let`s
   are lowered where they hold, as conjuncts, or as equal to a conjunct
   (`letsCheck`, `lets_sound`).
-- **Free skolems.** The link holds whatever integers it gives such skolems, so
-  that the base clauses hold at any value of one of them (`SkolemsFree`). The
-  instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
-  follow where it does (`cxCoversI`).
+- **Skolems.** The instance at such a skolem holds only if its quantifier does, where the query
+  assumes the quantifier or the base clauses refute the instance (`cxQueryB`), at a variable of any
+  type, and so do the facts that follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known
 

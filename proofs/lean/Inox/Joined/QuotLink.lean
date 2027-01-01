@@ -2373,8 +2373,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hof : ∀ {T v}, GT (erase T) → OfTy R.ctors R.sorts T v →
       OfTy R.ctors R.sorts T (repOf C.rep v) := fun hG hv =>
     ofTy_repV hGT hRO (repOf_spec hRs _) hG hv
-  let g0 : Id → Value := queryVal O cd R r L bs [] [] (fun _ => none) fun _ => 0
-  let gq : Id → Value := queryVal O cd R r L bsR [] [] (fun _ => none) fun _ => 0
+  let g0 : Id → Value := queryVal O cd R r L bs [] [] (fun _ => none)
+  let gq : Id → Value := queryVal O cd R r L bsR [] [] (fun _ => none)
   -- the variables that stand for the codes of lambdas have the answers of the graph, not the codes of decoded closures
   let g : Id → Value := fun y => if (L.lc.lookup y).isSome then
     answerInt (G.call y) (((L.la.lookup y).getD []).map fun p => laVal cd R r L bsR [] p) else gq y
@@ -2607,7 +2607,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       rw [this] at hy
       simp at hy
     · cases hy
-  have hHV := noInput_hasV (L0 := L) (AW := []) (AWg := []) (sk := fun _ => 0) (bs := bsR) hO hTW hsrc
+  have hHV := noInput_hasV (L0 := L) (AW := []) (AWg := []) (bs := bsR) hO hTW hsrc
     hlinkL hinst rfl rfl rfl rfl rfl rfl rfl
     (fun y ps b h hl => by rw [hlme] at hl; cases hl) (fun x T y hx hy => hgP hy ▸ hgN x T y hx hy) hpd hRCw hnd'
     (fun _ h => by cases h) hAWadt
@@ -2694,7 +2694,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases hr with
       | leaf h => cases h
       | tuple hr => exact lowAs_of_low (key E) hus hr hvs hks hok
-  have hTy := noInput_typed (Hv := OfTy R.ctors R.sorts) (L0 := L) (AW := []) (AWg := []) (sk := fun _ => 0) (bs := bsR) (fun _ _ => trivial) hO hTW hTQ
+  have hTy := noInput_typed (Hv := OfTy R.ctors R.sorts) (L0 := L) (AW := []) (AWg := []) (bs := bsR) (fun _ _ => trivial) hO hTW hTQ
     htyped hlinkL rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hRs hRTμ
     (fun x T y hx hy =>
       let ⟨v, _, hvR, h, he⟩ := hgP hy ▸ hgR x T y hx hy
@@ -2732,9 +2732,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     obtain ⟨h1, h2, h3, -⟩ := lcCheck_spec hcq
     have h4 := forall₂_mapP_mem gq hHV p hp
     obtain ⟨j, hj⟩ : ∃ j, gq p.1 = .IntV j := by
-      simp only [gq, queryVal, show L.pre p.1 = none from h2, show (L.wkeys R).lookup p.1 = none from h3,
+      simp only [gq, queryVal, show L.pre p.1 = none from h2,
         show (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.1 = some .IntegerType from h1, hlk,
-        List.lookup_nil]
+        List.lookup_nil, hwk, swVal_nil]
       exact ⟨_, rfl⟩
     rw [hj] at h4
     cases hT : p.2 <;> rw [hT] at h4 <;> simp only [HasV] at h4
@@ -2961,7 +2961,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       obtain ⟨hcq, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
       cases (lcCheck_spec hcq).1.symm.trans hyb
     rw [hgq hlcN]
-    simp only [gq, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
+    simp only [gq, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none, swVal_nil]
   have hTv : ∀ y ∈ trueVars r L, lookup_var bs' y = .Ok (.BoolV true) := fun y hy => by
     obtain ⟨hy, h⟩ := List.mem_filter.mp hy
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
@@ -3219,12 +3219,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       split at hy
       · next y =>
         simp only [litOk, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hlit
-        obtain ⟨⟨⟨⟨hpre, -⟩, -⟩, hn⟩, hyb⟩ := hlit
+        obtain ⟨⟨⟨⟨⟨hpre, -⟩, -⟩, -⟩, hn⟩, hyb⟩ := hlit
         exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by
           simp only [fevalA, env_vars, hlv y hy hpre hyb, hn, Bool.not_false]))⟩
       · next y =>
         simp only [litOk, Bool.and_eq_true, beq_iff_eq] at hlit
-        obtain ⟨⟨⟨hpre, -⟩, -⟩, hyb⟩ := hlit
+        obtain ⟨⟨⟨⟨hpre, -⟩, -⟩, -⟩, hyb⟩ := hlit
         have hn : negated (queryOf r.tuples (appIds r) r.query) y = true :=
           List.any_eq_true.mpr ⟨_, hq', by simp⟩
         exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by

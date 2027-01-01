@@ -388,10 +388,10 @@ of the closures that it admits are determined. -/
 structure ResultsOk (O : Oracle) (P : Program) : Prop where
   told : ResTold O P
   det : partFns P = false → TypesDetR O P
-  /-- a function value that needn't terminate, or data that hold some, is the same as itself as a function, at the types of
-  `selfResTy` (`perS_self`) -/
-  loose : ∀ T v, selfResTy ByResults.looses (pCs P) (pSs P) true T = true → perTy P T = true → erase T = T →
-    TCV O P T v → PerS O P T v v
+
+theorem ResultsOk.loose {O : Oracle} {P : Program} (h : ResultsOk O P) : ∀ T v,
+    selfResTy ByResults.looses (pCs P) (pSs P) true T = true → perTy P T = true → erase T = T →
+      TCV O P T v → PerS O P T v v := h.told.2
 
 /-- The interpretation of each uninterpreted function of `N` is the same as itself as a function, at the types that
 `N` gives, and its functions of the program have values. -/
@@ -433,6 +433,7 @@ theorem trp_left {S : FnSpec O P} : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : T
   | _, _, _, _, _, .sem (hs := hs) h ha _, e => by
     cases e; exact .sem (hs := hs) ⟨h.1, perT_left h.2⟩ ha ha
   | _, _, _, _, _, .prop (hsd := hs) .., e => (hs.out _ e).1.elim
+  | _, _, _, _, _, .any (hs := hs), e => by cases e; exact hs.2.elim
   | _, _, _, _, _, .clo (hsd := hs) .., e => (hs.out _ e).1.elim
   | _, _, _, _, _, .set h hok, e => .set (trep_left h e) ⟨hok.1, hok.1⟩
   | _, _, _, _, _, .bag (hsd := hs) h, e => .bag (hsd := hs) (trbp_left h e)

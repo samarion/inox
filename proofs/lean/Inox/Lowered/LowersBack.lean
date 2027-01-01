@@ -94,6 +94,8 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
   /-- the signature doesn't check the calls of the invariants apart (`LSig.invSep`) -/
   noSep : S.invSep = false
   hSrc : Source noGraph G O Ps P S C Cd CT
+  /-- where the query decides that the predicate of an invariant holds, so does the invariant -/
+  invBack : InvPBack G O Ps P S C Cd CT
   /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input, and those of
   the values without function values inside of the kinds of `LSig.clSorts`: that of the
   values of a quotient calls its equivalence, which can diverge where the lowered program compares
@@ -186,6 +188,9 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   own : EqHalts O Ps S.kinds Cd S.eqSorts S.clSorts
   /-- The signature doesn't check the calls of the invariants apart (`LSig.invSep`). -/
   noSep : S.invSep = false
+  /-- Where the query decides that the predicate of an invariant holds, so does the invariant
+  (`InvPBack`). -/
+  invBack : InvPBack G O Ps P S C Cd CT := by exact invPBack_none fun _ => rfl
   /-- The lowering drops no operand that can fail or not terminate (`LSig.loose`). -/
   noLoose : S.loose = false
   /-- The graph of the applications of function values of the code kind `g` answers only where
@@ -283,6 +288,7 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
   hSL := hX.noLoose
   noSep := hX.noSep
   hSrc := hSrc
+  invBack := hX.invBack
   own := hX.own
   hF := hF
   hPr := hLamC.pred
@@ -3601,7 +3607,12 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hl0 rfl (fun _ _ _ => rfl) n0 B I hI,
         hR1]
-      cases r1 <;> noOOF
+      cases r1 with
+      | Ok w1 =>
+        have hk1 := ((both _ hi).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) _ hR1).1
+        have hw1 : IsPrim w1 = true := by cases hk1; assumption
+        cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
+      | _ => noOOF
   case isCtor e e' c c' hc he ihe =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -4818,7 +4829,76 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl (fun _ _ _ => rfl) n0 B I
         hI, hR1]
-      cases r1 <;> noOOF
+      cases r1 with
+      | Ok w1 =>
+        have hk1 := ((both _ hi).1 Bf _ _ hE hTx _ (Int.self_le_toNat _) _ hR1).1
+        have hw1 : IsPrim w1 = true := by cases hk1; assumption
+        cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
+      | _ => noOOF
+  case adtInvProp Θ Γ c c' f g ks k0 kp tps tps' es es' xs hc hf0 hg0 hkp hsep hpa hx hl hlk hfr ha hk0
+      iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ :=
+      H.hC.invFn c f hf0
+    obtain ⟨_, fs, fs', _, hP, _⟩ := H.hC.ctor c _ c' (ctorAt_val hO H.hC hTy hc)
+    obtain ⟨vs', hvs'⟩ := lets_list_okA hLoc hfr hl hv
+    cases env' with
+    | Env tys' l' =>
+    have hv2 : fevalA Al G O P fuel (.Env tys' (letEnv xs vs' l'))
+        (.PropAssume (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)])
+          (.ADT c' tps' (xs.map .Variable))) = .Ok v' := by
+      rw [← lets_okA hLoc hfr hl hvs']
+      have hp0 := peel_lets (b := .PropAssume (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)])
+        (.ADT c' tps' (xs.map .Variable))) (by simp only [peel]) xs es'
+      simpa only [peelK, hp0] using hv
+    have hJA : Al.as (.Env tys' (letEnv xs vs' l'))
+        (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)]) = some true := by
+      rw [fevalA] at hv2
+      split at hv2
+      · next h => exact h
+      · cases hv2
+      · cases hv2
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env _ hΓ hTy fuel hfn (.TupleV vs') (by simp only [peelK, peel, fevalA, hvs']))
+    cases r0 with
+    | OutOfFuel => exact absurd rfl hr0
+    | Stuck =>
+      refine ⟨N0, ?_⟩
+      simp only [fevalA, tuple_stuck.mp (hN0 N0 (Int.le_refl _))]; simp
+    | Ok tv =>
+      have hT0 := hN0 N0 (Int.le_refl _)
+      obtain ⟨hks, t', rt, Ne2, -, e2⟩ := (both _ ha).1 Bf env _ hΓ hTy N0 (Int.self_le_toNat _) _ hT0
+      obtain ⟨vs, rfl⟩ : ∃ vs, tv = .TupleV vs := by cases hks <;> exact ⟨_, rfl⟩
+      obtain ⟨vs'', rfl, hvks⟩ := vk_tuple_inv rt
+      have hu := ok_unique_monoA hO hAl (show fevalA Al G O P fuel (.Env tys' l') (.Tuple es') = .Ok (.TupleV vs')
+        by simp only [fevalA, hvs']) e2
+      injection hu with hu
+      subst hu
+      have hln := vks_length hvks
+      obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO H.hC H.hSrc hTy hc hf0 hsep hk0
+        hks hvks
+      obtain ⟨-, hdec⟩ := H.hSrc.invP (tenv' := tys') hf0 hg0 hkp hk hvk
+      have hJ : (asmC G O P).as (.Env tys' [.Binding g (.ADTV c' (erase_all (O.resolve_all tys' tps')) vs')])
+          (.FunctionInvocation g [] [.Variable g]) = some true := by
+        rw [← as_invProp hO hP hx (by omega)]; exact hAl.2 _ _ _ hJA
+      obtain ⟨N1, w, hw, hdw⟩ := H.invBack hf0 hg0 hkp hk hvk hJ
+      have hbp := (hdec N1 w hw).1
+      refine ⟨max (max N0 N1) 0 + 1, ?_⟩
+      have hl1 : feval_listA (asmC noGraph O Ps) noGraph O Ps (max (max N0 N1) 0 + 1) env es = .Ok vs :=
+        eval_tuple_inv (hN0 _ (by omega))
+      have hw1 := (Inox.FMono.fcall_mono_allA hO (Asm.Le.refl _) (show N1 ≤ max (max N0 N1) 0 + 1 by omega)
+        _ _ _ _).ok hw
+      subst hPs
+      simp only [fevalA, hl1]
+      rw [fconstructA]
+      simp only [hcs, hss]
+      rw [hw1]
+      rcases hbp with ⟨b, rfl⟩ | ⟨t, penv, rfl⟩
+      · cases b
+        · simp [invDec] at hdw
+        · simp
+      · simp only [invDec] at hdw
+        simp [hdw]
   case adtInvCallB Θ Γ c c' f q J ks k0 tps tps' es es' xs n1 hc hf0 hsep hx hl hlk hfr hi ha hk0
       iha =>
     exact absurd (H.noSep.symm.trans hsep) (by simp)
@@ -4873,7 +4953,12 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       rw [fconstructA]
       simp only [hcs, hss]
       rw [← eval_call_var (q := q), hR1]
-      cases r1 <;> noOOF
+      cases r1 with
+      | Ok w1 =>
+        have hk1 := ((both _ hi).1 Bf _ _ hE hTx _ (Int.self_le_toNat _) _ hR1).1
+        have hw1 : IsPrim w1 = true := by cases hk1; assumption
+        cases w1 <;> simp only [IsPrim, Bool.false_eq_true] at hw1 <;> noOOF
+      | _ => noOOF
   case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m p0
       hu htt hte hg hr hpq ha hy hl hfr hp hug hto iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv

@@ -64,7 +64,7 @@ end
 
 /-- Assumptions of unguarded evaluation hold in all environments. -/
 theorem asmAt_unguarded {Ws : Oracle → Prop} {Os O : Oracle} {P : Program} {l : Leaf} :
-    AsmAt Ws Os O.unguarded P l := fun _ _ {_ _ _ _ _ _} _ _ _ _ _ _ _ _ => rfl
+    AsmAt Ws Os O.unguarded P l := fun _ _ {_ _ _ _ _ _} _ _ _ _ _ _ _ _ _ _ => rfl
 
 /-- An oracle is one with its own answers. -/
 theorem withAnswers_self (O : Oracle) : O.withAnswers O.answer = O := rfl
@@ -108,8 +108,13 @@ theorem stepOk_leaf {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
   interp := fun _ hg tps0 tenv => fun hxy hx hy htps =>
     tr_interp hpred hl hGT hg tps0 tenv hxy hx hy htps rfl
   near := ⟨⟨qs, rfl⟩, ⟨qt, rfl⟩⟩
-  asm := fun {_ _ tys _ _} _ hp hE hG1 hG2 hag htys hB' _ h => hp.elim
-    (fun he => by rw [← capture_eqVars hE he tys]; exact hq _ _ h) (hA GT hGT · hE hG1 hG2 hag htys hB' h)
+  asm := by
+    intro Γ p tys vs1 vs2 hQ' hp hE hG1 hG2 hag htys hB' hI h
+    cases he : eqVarsE (pCs P) (pSs P) Γ p with
+    | true => rw [← capture_eqVars hE.erased he tys]; exact hq _ _ h
+    | false =>
+      exact hA GT hGT (hp.resolve_left fun h => by simp [eqVarsE_of h] at he) hE hG1 hG2 hag htys
+        (fun L hL => (hI.out L hL).1 ▸ leafParts_asm.1 hQ' L hL) he hB' h
   ctor := fun _ _ => rfl
   lam := fun {Γ' ps b U tys' w1 w2} hQ' hw hU hE hG1 hG2 hag htys hB' => by
     have : SideC l (CloSide P l GT σ Γ' ps b U tys' w1 w2) := ⟨fun L h => by

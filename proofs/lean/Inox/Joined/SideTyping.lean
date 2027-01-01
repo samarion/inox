@@ -3,7 +3,7 @@ module
 
 public import Inox.Joined.ValuedFns
 public import Inox.Joined.RecValued
-public import Inox.Joined.SemRec
+public import Inox.Joined.LamSem
 public import Inox.Joined.DiffInput
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.HasTypeTcv
@@ -96,10 +96,10 @@ def unintSems (R : InputRead) : List ValuedCall :=
     | _ => none
 
 /-- `sideKnown` with the types of lambdas (`lamSem`), and, where functions are total, the functions that have values at all
-arguments that the semantics types (`semCallees`). -/
+arguments that the semantics types and the types of other lambdas (`semKnown`). -/
 def sideKnownL [ByResults] (R : InputRead) (c e : Expr) : Known :=
-  let K : Known := { sideKnown R c e with lams := lamSem R }
-  if R.total then semCallees R.funs R.ctors R.sorts (instL (lamGtU R e)) 100 { K with calls := unintSems R } else K
+  let K : Known := { sideKnown R c e with lams := fun _ => lamSem R }
+  if R.total then semKnown R (instL (lamGtU R e)) 3 { K with calls := unintSems R } else K
 
 /-- The expression has a value wherever its variables have values of their types, which the semantics
 takes too where functions are total, and the constraints of the input and the condition `c` hold (`valuedS`). -/
@@ -124,36 +124,6 @@ def sideTy [ByResults] (R : InputRead) (c e : Expr) (T : Ty) : Bool :=
     | some U => Inox.Lowered.tyEq 100 (erase U) T &&
       lamsPure R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e
     | none => false
-
-theorem ibVarTy_filterMap {L : List (Id × Ty)} : ∀ {xs : List Id} {x : Id} {T : Ty},
-    ibVarTy (xs.filterMap fun x => (L.lookup x).map fun T => (x, erase T)) x = some T →
-    x ∈ xs ∧ ∃ T0, L.lookup x = some T0 ∧ T = erase T0
-  | [], _, _, h => by simp [ibVarTy] at h
-  | y :: ys, x, T, h => by
-    cases hy : L.lookup y with
-    | none =>
-      simp only [List.filterMap_cons, hy, Option.map_none] at h
-      obtain ⟨h1, h2⟩ := ibVarTy_filterMap h
-      exact ⟨.tail _ h1, h2⟩
-    | some T0 =>
-      simp only [List.filterMap_cons, hy, Option.map_some, ibVarTy] at h
-      split at h
-      · next he => subst he; cases h; exact ⟨.head _, T0, hy, rfl⟩
-      · obtain ⟨h1, h2⟩ := ibVarTy_filterMap h
-        exact ⟨.tail _ h1, h2⟩
-
-theorem ibVarTy_filterMap_of {L : List (Id × Ty)} : ∀ {xs : List Id} {x : Id} {T0 : Ty}, x ∈ xs →
-    L.lookup x = some T0 →
-    ibVarTy (xs.filterMap fun x => (L.lookup x).map fun T => (x, erase T)) x =
-      some (erase T0)
-  | y :: ys, x, T0, hx, h => by
-    by_cases hxy : x = y
-    · subst hxy
-      simp only [List.filterMap_cons, h, Option.map_some, ibVarTy, ite_true]
-    · have ih := ibVarTy_filterMap_of (L := L) ((List.mem_cons.mp hx).resolve_left hxy) h
-      cases hy : L.lookup y with
-      | none => simpa only [List.filterMap_cons, hy, Option.map_none] using ih
-      | some T1 => simpa only [List.filterMap_cons, hy, Option.map_some, ibVarTy, ite_eq_right hxy] using ih
 
 theorem ibVarTy_sideCtx {R : InputRead} {xs : List Id} {x : Id} {T : Ty}
     (h : ibVarTy (xs.filterMap fun x => ((inTys R).lookup x).map fun T => (x, erase T)) x = some T) :
@@ -237,7 +207,7 @@ theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
     rw [hl] at hw; cases hw
     have he : erase T0 = T0 := toldTy_erase (P := R.program) h1
     rw [he]
-    exact ((hR.told _ h1 _ _).1 ht).selfT
+    exact ((hR.told.1 _ h1 _ _).1 ht).selfT
   · exact (show CVal O R.program (erase T0) v from
       ⟨hv1, fun _ => hR.loose _ _ h1 ((perTy_defs _).trans hp) (erase_erase _) hv1⟩).selfT
 
@@ -349,7 +319,7 @@ theorem lamSem_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
     intro x hx
     obtain ⟨T, hT, ht⟩ := Option.any_eq_true _ _ |>.mp (List.all_eq_true.mp hv x hx)
     obtain ⟨v, hv, hvt⟩ := hS.2 x T hT
-    exact ⟨T, v, hT, toldTy_erase (P := R.program) ht, hv, (hR.told T ht [] v).1 hvt⟩
+    exact ⟨T, v, hT, toldTy_erase (P := R.program) ht, hv, (hR.told.1 T ht [] v).1 hvt⟩
   generalize hΓ : ((fvE l).filterMap fun x => (S.lookup x).map fun T => (x, erase T)) = Γ at hsm hU₀ hp
   have hlk : ∀ {x T}, ibVarTy Γ x = some T → x ∈ fvE l ∧ ∃ T0, S.lookup x = some T0 ∧ T = erase T0 := by
     subst hΓ
@@ -389,7 +359,7 @@ theorem lamSem_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
   replace hsm : sameB R.program _ _ _ _ = true := (sameB_defs _ _).trans hsm
   obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on hR) hU₀ hL₀ hsm).nil hGT hU
     hB' hB' hE hm
-  exact ⟨v, 0, hm, (hR.told _ hTo [] v).2 (toldTy_erase (P := R.program) hTo ▸ (csame_val hc).1)⟩
+  exact ⟨v, 0, hm, (hR.told.1 _ hTo [] v).2 (toldTy_erase (P := R.program) hTo ▸ (csame_val hc).1)⟩
 
 /-- The functions of `unintSems` have such values. -/
 theorem unintSems_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (htot : R.total = true)
@@ -423,16 +393,17 @@ theorem unintSems_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
 
 /-- What `sideKnownL` says holds in every solution of the input where the condition does. -/
 theorem sideKnownL_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
+    (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {c : Expr}
     (hc : ∃ k, feval noGraph O R.program k (.Env [] bs) c = .Ok (.BoolV true)) (e : Expr) :
     KnownV (.none O) O R.program [] (sideKnownL R c e) bs :=
   by
   have hK := sideKnown_ok hO hTW h hbs hc e
-  have hL : ∀ S l T us τ, lamSem R S l = some T → S ≠ [] → TysV O R.program S us → τ = [] ∨ τ = [] →
+  have hL : ∀ (C : List (Bool × Expr)) S l T us τ, lamSem R S l = some T → S ≠ [] → TysV O R.program S us → τ = [] ∨ τ = [] →
+      (∀ p ∈ C, ∃ m, eval O R.program true m (.Env τ us) p.2 = .Ok (.BoolV p.1)) →
       ∃ v m, eval O R.program true m (.Env τ us) l = .Ok v ∧ O.has_type R.program (.Env [] []) v T = true :=
-    fun _ _ _ _ τ hl _ hS hτ => by
+    fun _ _ _ _ _ τ hl _ hS hτ _ => by
       obtain rfl : τ = [] := hτ.elim id id
       exact lamSem_ok hO hTW hR hl hS
   unfold sideKnownL
@@ -440,8 +411,7 @@ theorem sideKnownL_ok [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
   split
   · next htot =>
     obtain ⟨gt, hgt, hA, -⟩ := lamGtU_ext (instsOf_ok hO hTW) e
-    exact semCallees_ok (evalOk_of_sound hO) ⟨hO, hTW, by simp [InputRead.program, TotalFns, htot]⟩
-      ⟨_, gtOk_of_instances_ok hgt, hA⟩ 100
+    exact semKnown_ok hO hRsp hTW htot ⟨_, gtOk_of_instances_ok hgt, hA⟩ 3
       ⟨hK.funs, hK.vals, hK.trues, hL, unintSems_ok hO hTW htot InterpsOk.typed, hK.tvals⟩
   · exact ⟨hK.funs, hK.vals, hK.trues, hL, hK.calls, hK.tvals⟩
 
@@ -471,7 +441,7 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   have hGT := gtOk_of_instances_ok hgt
   obtain ⟨v, ⟨m, hm⟩, -⟩ := valuedS_sound (A := .none O) (evalOk_of_sound hO) ⟨_, hGT, hA⟩ _ tyAgree_nil (.inl fun _ _ _ => trivial) _ _ _ e bs hval
     ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self (fun x T a hx ha => (hV x T a hx ha).weak) hB
-    (sideKnownL_ok hO hTW hR h hbs hc e)
+    (sideKnownL_ok hO hRsp hTW hR h hbs hc e)
     (by split
         · next ht => exact sideTys_ok hO hTW ht h hbs e
         · exact tysV_nil)
@@ -685,7 +655,7 @@ theorem val_total [ByResults] (on : ByResults.on) {P : Program} (htot : TotalFns
 
 /-- A function value of `sideTotal` has a value at arguments of the types of its parameters, where
 functions are total. -/
-theorem side_total [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+theorem side_total [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (htot : R.total = true) (hR : ByResults.on → ResultsOk O R.program)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {c : Expr}
@@ -712,7 +682,7 @@ theorem side_total [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
     · exact totS_sound (evalOk_of_sound hO) hO hTW (by simp [InputRead.program, TotalFns, htot])
         ((lamGtU_ext (instsOf_ok hO hTW) e).elim fun _ h => ⟨_, gtOk_of_instances_ok h.1, h.2.1⟩)
         (fun T hT => inTy_erase (hTs T hT)) _ tyAgree_nil _ _ _ e bs he
-        (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnownL_ok hO hTW hR h hbs hc e)
+        (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnownL_ok hO hRsp hTW hR h hbs hc e)
         (sideTys_ok hO hTW htot h hbs e) (Inox.Truth.feval_sound_guarded hO hTW hev) ys hyt.weak
         ((Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs bs [] hyh))
     · exact side_has hO hTW h hbs hc he hev hyt

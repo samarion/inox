@@ -340,8 +340,10 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
           | _ => false)
       | none => match W.lookup y with
         | some T' => witTyOk D R L y T' T
-        | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
+        | none => if L.swPart y then L.swVarOk D W Γt y T else
+          if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
+          | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)
           | _ => (T matches .BooleanType))
 
 /-- How many variables of the query aren't typed as those that they are linked with. -/
@@ -368,7 +370,7 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.ds R) p.2).isSome || isTupTy p.2 || isConvTy p.2 || (L.fk R p.2).isSome)),
-   ("each expression of the query is what a constraint is lowered to", Qt.all (Inox.Joined.qArms R r L)),
+   ("each expression of the query is what a constraint is lowered to", Qt.all (fun q' => Inox.Joined.qArms R r L q' || Inox.Joined.letDefOk R r L q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs (L.fn f) (L.θs.lookup f) with
       | some (g, ks, k) => funCheck S R
@@ -649,7 +651,8 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     | _ => none
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"] ++
-    ((Qt.filter fun q' => !(Inox.Joined.truthDefOk R r L q' || Inox.Joined.letDefOk R r L q' || litOk L W Γt Qt q' ||
+    ((Qt.filter fun q' => !(Inox.Joined.truthDefOk R r L q' || Inox.Joined.letDefOk R r L q' ||
+      Inox.Bridge.tautOk (dataOf r) (sigsR r) Γt q' || litOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
       R.queryProps.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowTo R r L q q')).map
       fun q' => s!"unmatched expression of the query: {ppE 8 q'}")

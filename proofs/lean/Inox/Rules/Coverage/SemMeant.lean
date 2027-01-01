@@ -79,24 +79,25 @@ theorem semOfBlock_spec {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × Smt
       have ⟨h1, h2⟩ := semOfBlock_spec n _ q h
       exact ⟨(List.mem_filter.mp h1).1, h2⟩
 
-theorem mem_startsOfBlock {cands : List (SmtTerm × SmtTerm)} {assums : List Term}
-    {b : List Step} {q : Term × List Term} (h : q ∈ startsOfBlock cands assums b) :
+theorem mem_startsOfBlock {cands : List (SmtTerm × SmtTerm)} {late : Std.HashSet SmtTerm} {assums : List Term}
+    {b : List Step} {q : Term × List Term} (h : q ∈ startsOfBlock cands late assums b) :
     Step.enables q.1 q.2 ∈ b ∧ callsBefore cands q.1 assums = true := by
   unfold startsOfBlock at h
   obtain ⟨st, hst, h⟩ := List.mem_filterMap.mp h
   cases st with
   | enables c bs =>
     dsimp only at h
-    rw [Option.ite_none_right_eq_some, Bool.and_eq_true, Option.some.injEq] at h
+    rw [Option.ite_none_right_eq_some, Bool.and_eq_true, Bool.and_eq_true, Option.some.injEq] at h
     obtain ⟨hc, rfl⟩ := h
-    exact ⟨hst, hc.2⟩
+    exact ⟨hst, hc.2.2⟩
   | _ => cases h
 
 /-- The targets of `semTargetsP` are those of `cyc` and targets of the blocks. -/
-theorem mem_semTargetsP {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)} :
+theorem mem_semTargetsP {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)}
+    {late : Std.HashSet SmtTerm} :
     ∀ {l : List (List Step)} {cyc : List SmtTerm} {done : List Step} {assums : List Term} {x : SmtTerm},
-      (x ∈ cyc → x ∈ semTargetsP s p0 cands cyc done assums l) ∧
-      (x ∈ semTargetsP s p0 cands cyc done assums l →
+      (x ∈ cyc → x ∈ semTargetsP s p0 cands late cyc done assums l) ∧
+      (x ∈ semTargetsP s p0 cands late cyc done assums l →
         x ∈ cyc ∨ ∃ c bs, Step.enables c bs ∈ l.flatten ∧ x = __eo_to_smt c)
   | [], _, _, _, _ => ⟨id, Or.inl⟩
   | b :: l, cyc, done, assums, x => by
@@ -112,14 +113,15 @@ theorem mem_semTargetsP {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × Smt
 
 /-- **The targets of `semTargetsP` mean their calls**: what these calls mention comes before the block of the target,
 and its blockers reach them, given all these targets. -/
-theorem semTargetsP_meant {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)} :
+theorem semTargetsP_meant {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)}
+    {late : Std.HashSet SmtTerm} :
     ∀ {l : List (List Step)} {cyc : List SmtTerm} {done : List Step} {assums : List Term},
       (done ++ l.flatten).Pairwise TargetsApart →
       (∀ x ∈ cyc, ∃ c bs, Step.enables c bs ∈ done ∧ x = __eo_to_smt c) →
       ∀ {pre b post c bs}, l = pre ++ b :: post → Step.enables c bs ∈ b →
-        isCyc (semTargetsP s p0 cands cyc done assums l) c = true →
+        isCyc (semTargetsP s p0 cands late cyc done assums l) c = true →
         callsBefore cands c (assums ++ pre.flatten.flatMap Step.clauses) = true ∧
-        enablesSemBP s p0 cands (semTargetsP s p0 cands cyc done assums l) (stepsAt (done ++ pre.flatten) b) c bs
+        enablesSemBP s p0 cands (semTargetsP s p0 cands late cyc done assums l) (stepsAt (done ++ pre.flatten) b) c bs
           = true
   | [], _, _, _, _, _, pre, _, _, _, _, he, _, _ => by cases pre <;> cases he
   | b :: l, cyc, done, assums, hd, hy, pre, b', post, c, bs, he, hm, hc => by
@@ -131,7 +133,7 @@ theorem semTargetsP_meant {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × S
     | cons b0 pre =>
       cases he
       have hy' : ∀ x ∈ cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc
-          ((startsOfBlock cands assums b).length + 1) (startsOfBlock cands assums b)).map
+          ((startsOfBlock cands late assums b).length + 1) (startsOfBlock cands late assums b)).map
             (fun q => __eo_to_smt q.1), ∃ c bs, Step.enables c bs ∈ done ++ b ∧ x = __eo_to_smt c := by
         intro x hx
         rcases List.mem_append.mp hx with hx | hx
@@ -149,10 +151,10 @@ theorem semTargetsP_meant {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × S
           __eo_to_smt d ≠ __eo_to_smt d' := fun d ds h1 d' ds' h2 =>
         (List.pairwise_append.mp hd').2.2 _ h1 _ h2 _ _ _ _ rfl rfl
       have hcyc : ∀ d ds, Step.enables d ds ∈ done ++ b →
-          isCyc (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc ((startsOfBlock cands assums b).length + 1)
-            (startsOfBlock cands assums b)).map fun q => __eo_to_smt q.1) d =
-          isCyc (semTargetsP s p0 cands (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc
-            ((startsOfBlock cands assums b).length + 1) (startsOfBlock cands assums b)).map
+          isCyc (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc ((startsOfBlock cands late assums b).length + 1)
+            (startsOfBlock cands late assums b)).map fun q => __eo_to_smt q.1) d =
+          isCyc (semTargetsP s p0 cands late (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc
+            ((startsOfBlock cands late assums b).length + 1) (startsOfBlock cands late assums b)).map
               fun q => __eo_to_smt q.1) (done ++ b) (assums ++ b.flatMap Step.clauses) l) d := by
         intro d ds hds
         rw [Bool.eq_iff_iff]
@@ -203,7 +205,7 @@ theorem enablesOkB_of_blocks {r : TermSteps} (hd : r.fresh.Pairwise TargetsApart
     | false => exact .inl rfl
     | true =>
       refine .inr ?_
-      have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r) (cyc := []) (done := [])
+      have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r) (late := lateTargets r) (cyc := []) (done := [])
         (assums := modelBase r) (by rw [List.nil_append, hf]; exact hd) (fun _ h => nomatch h) he hst hc
       rw [List.nil_append] at this
       unfold semTargets
@@ -267,7 +269,7 @@ theorem enablesMeant_of_ordered {r : TermSteps} (ho : r.fresh.Pairwise Apart)
       refine hab s (by simp [symName, hs, asConst]) ⟨Extend.mkImp b0 c, List.mem_map_of_mem hb0, ?_⟩
       have hs' : __eo_to_smt c = .UConst s T := hcc.trans hs
       simp [eo_to_smt_mkImp, hs', mentionsName]
-    have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r)
+    have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r) (late := lateTargets r)
       (l := r.fresh.map ([·])) (cyc := []) (done := []) (assums := modelBase r) (pre := pre.map ([·]))
       (b := [.enables c bs]) (post := post.map ([·])) (c := c) (bs := bs)
       (by rw [List.nil_append, flatten_map_single]; exact hd) (fun _ h => nomatch h) (by rw [he]; simp)

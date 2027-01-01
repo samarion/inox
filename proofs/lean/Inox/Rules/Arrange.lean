@@ -134,10 +134,16 @@ def arrangement (r : TermSteps) : List Step :=
     | st => st)
 
 /-- The constants that the steps `sts` define under a guard that depends on them, and that aren't propositions: those that the
-solver has for equal lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative. -/
+solver has for equal lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative, and the values that
+it defines under a guard, as `(=> g (= c rhs))`, such as the result of a call that it merges from the branches of a
+conditional, whose guard is the disjunction of the paths that reach the call, some of which read the result. Such a
+constant has the value of `rhs` whether or not `g` holds, as `Step.define_guarded_of_define` says, so that `g` is no
+dependency of it. Propositions keep their guards: the one of a guarded definition is true where its guard is false
+(`Step.Only`), as `b_free` is. -/
 def cyclicReps (sts : List Step) : List Term :=
   (blocksOf sts).flatMap fun b => if b.length ≤ 1 then [] else b.filterMap fun st => match st with
-    | .defineGuardedR c _ _ => if __smtx_typeof (__eo_to_smt c) = SmtType.Bool then none else some c
+    | .defineGuardedR c _ _ | .defineGuarded c _ _ =>
+      if __smtx_typeof (__eo_to_smt c) = SmtType.Bool then none else some c
     | _ => none
 
 /-- The steps `sts` with those that `f` changes, and the clauses of these. -/
@@ -166,42 +172,6 @@ def loopTargets (calls : Term → Bool) (sts : List Step) : List Term :=
     | .enables c _ => if calls c then some c else none
     | _ => none
 
-/-- The conjuncts of `b`, each through its plain definition in `sts`, as `outsideOf` reads them. -/
-def partsOf (sts : List Step) (b : Term) : List Term :=
-  (andParts 100 b).flatMap fun t => match sts.findSome? fun st => match st with
-      | .define c rhs => if c == t then some rhs else none
-      | _ => none with
-    | some rhs => andParts 100 rhs
-    | none => [t]
-
-/-- Whether `t` mentions a constant of `names`. -/
-def mentionsAny (names : List native_String) (t : Term) : Bool :=
-  names.any (addClauseNames {} [t]).contains
-
-/-- The conjuncts that `outsideOf sts names` leaves out of `b`. -/
-def droppedOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
-  (partsOf sts b).filter (mentionsAny names)
-
-/-- The conjuncts that `outsideOf sts names` keeps of `b`. -/
-def keptOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
-  (partsOf sts b).filter fun t => !mentionsAny names t
-
-/-- Whether each conjunct that `outsideOf sts names` leaves out of `b` is a `b_free` of Inox: the
-constant of a guarded definition of `sts` whose guard is one of the conjuncts it keeps. -/
-def freeDropsB (sts : List Step) (names : List native_String) (b : Term) : Bool :=
-  (droppedOf sts names b).all fun x => sts.any fun st => match st with
-    | .defineGuarded x' g _ => x' == x && (keptOf sts names b).contains g
-    | _ => false
-
-/-- Whether the cut of the loops of `sts` (`cutLoops calls`) leaves only `b_free`s out of the
-blockers of the targets that it cuts. -/
-def cutFreeB (calls : Term → Bool) (sts : List Step) : Bool :=
-  let cut := loopTargets calls sts
-  let names := (loopsOf sts).flatMap fun b => b.filterMap stepName
-  sts.all fun st => match st with
-    | .enables c bs => !cut.contains c || bs.all (freeDropsB sts names)
-    | _ => true
-
 /-- The steps `sts` where the targets of `calls` in loops only have what their blockers say of
 constants that no loop introduces (`outsideOf`), and the clauses of these steps in `sts`. -/
 def cutLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
@@ -218,7 +188,7 @@ def firstArranged (r : TermSteps) : List Step × List Term :=
   let reps := cyclicReps fresh
   if reps.isEmpty then (fresh, []) else
     let q := changed (fun st => match st with
-      | .defineGuardedR c _ rhs => if reps.contains c then some (.define c rhs) else none
+      | .defineGuardedR c _ rhs | .defineGuarded c _ rhs => if reps.contains c then some (.define c rhs) else none
       | _ => none) r.fresh
     (arrangement { r with fresh := q.1 }, q.2)
 
@@ -248,7 +218,7 @@ def openLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term
 `r` as it is where not. The constants of `cyclicReps` have their values without the guards then, whose
 clauses are facts. Where steps still depend on each other in a way that no model gives, the targets
 among them that start calls (`startCands`) only have what their blockers say of other
-constants (`outsideOf`), where what that leaves out is only `b_free`s (`cutFreeB`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
+constants (`outsideOf`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
 solver the lambda that it is. `Coverage/Loops.lean` proves that the steps have an order then, wherever
 what the blockers of these targets mention is all that keeps them from one. And where a loop has a target that
 starts no call under a negation, as the instance of a quantifier whose guard it is has, the targets of the loops
@@ -262,7 +232,7 @@ def arranged (r : TermSteps) : TermSteps :=
     let q' := openLoops (startsCall r) q.1
     let r3 := withSteps r (q'.1, q.2 ++ q'.2)
     if intendedCheckAny r3 then r3 else r
-  if (loopTargets (startsCall r) q.1).isEmpty || !cutFreeB (startsCall r) q.1 then opened else
+  if (loopTargets (startsCall r) q.1).isEmpty then opened else
     let r2 := withSteps r (cutArranged r q)
     if intendedCheck r2 then r2 else opened
 
@@ -302,35 +272,5 @@ theorem arranged_same (r : TermSteps) : (arranged r).assums = r.assums ∧ (arra
 theorem arranged_assums (r : TermSteps) : (arranged r).assums = r.assums := (arranged_same r).1
 
 theorem arranged_trusted (r : TermSteps) : (arranged r).trusted = r.trusted := (arranged_same r).2
-
-/-- The targets that facts of the certificate give a blocker, `(=> b c)`: the solver finds more blockers of a target as it
-goes, and only the first is that of its step. -/
-def lateTargets (r : TermSteps) : Std.HashSet SmtTerm :=
-  .ofList (r.facts.filterMap fun t => match t with
-    | .Apply (.Apply (.UOp .imp) _) c => match __eo_to_smt c with
-      | .UConst s T => some (.UConst s T)
-      | _ => none
-    | _ => none)
-
-/-- `r` where fewer targets mean that their calls give values: only those whose step depends on itself through others, or
-which have further blockers after it (`lateTargets`). All the blockers of the other targets come before them, so
-that these can mean that one of their blockers holds. That says more than that their calls give values: evaluation goes
-through the calls where it does, with the tests on the way to them. None where no target changes its meaning. -/
-def openStarts (r : TermSteps) : Option TermSteps :=
-  let late := lateTargets r
-  let alone := (blocksOf r.fresh).foldl (init := (∅ : Std.HashSet SmtTerm)) fun m b => match b with
-    | [.enables c _] => let c := __eo_to_smt c; if late.contains c then m else m.insert c
-    | _ => m
-  if r.starts.any fun q => alone.contains (__eo_to_smt q.1) then
-    some { r with starts := r.starts.filter fun q => !alone.contains (__eo_to_smt q.1) }
-  else none
-
-theorem openStarts_same {r r' : TermSteps} (h : openStarts r = some r') :
-    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
-  unfold openStarts at h
-  dsimp only at h
-  split at h
-  · cases h; exact ⟨rfl, rfl⟩
-  · cases h
 
 end Inox.Rules

@@ -753,7 +753,7 @@ theorem awit_fnTcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O 
   have ha : isArrow T = true := by rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
   have key : ∀ vars, O.has_type R.program (.Env [] vars) v T = true → CVal O R.program (erase T) v :=
     fun vars ht => ⟨(funPlain_of_has_type hO hTW.toAnswered ha ht).2, fun on =>
-      (((hR on).told _ (hT on).2 vars v).1 ((hT on).1 ▸ ht)).2 on⟩
+      (((hR on).told.1 _ (hT on).2 vars v).1 ((hT on).1 ▸ ht)).2 on⟩
   rcases h with h | ⟨s, tps, E, rfl, -, ht⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨-, vars, ht⟩
   · rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [WitV, WitV.WitV0, keptTy] at h
   · cases ha

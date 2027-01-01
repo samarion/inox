@@ -46,6 +46,7 @@ theorem trq_worlds {Vs Ws : Oracle → Prop} : ∀ {l : Leaf} {T : Ty} {a b : Va
   | _, _, _, _, .sem (hs := hy) h ha hc, _ => .sem (hs := hy) h ha hc
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl =>
     .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => trq_worlds (hval x T a a' h1 h2 h3) hl) hstk
+  | _, _, _, _, .any (hs := hy), _ => .any (hs := hy)
   | _, _, _, _, .set h hok, hl => .set (treq_worlds h hl) hok
   | _, _, _, _, .bag (hsd := _) h, hl => .bag (trbq_worlds h hl)
   | _, _, _, _, .map h hd hok, hl => .map (trmq_worlds h hl) (trq_worlds hd hl) hok

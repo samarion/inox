@@ -94,7 +94,11 @@ the ways of `qArms`:
 - it is what a proposition is lowered to (`plowOk`), or follows from the truth of a quantifier
   (`truthDefOk`);
 - it is a literal of the solver, whose meaning the certificate gives (`litOk`);
-- it is one of these under assumptions of typings (`typedAsmsOk`, `strippedOk`, `droppedOk`).
+- it is one of these under assumptions of typings (`typedAsmsOk`, `strippedOk`, `droppedOk`);
+- it holds whatever the values of the variables of the query are (`tautOk` of
+  [`Tautologies.lean`](../Inox/Bridge/Tautologies.lean)), as what is left of the definition of a value that a
+  lambda captures, `if (l is cons) l.hd == l.hd else true`: it has a value wherever its variables have values of
+  their types, and its conclusions are `true` or compare an expression with itself.
 
 `lowerCheck` is the check with the first way only. The bodies of functions are checked by the relation:
 each equation of the query is the lowering of the function that it names, at an instance.
@@ -586,16 +590,20 @@ from a construction of a quotient. The certificates of these are refused too:
 - those that apply function values to datatypes that hold values of a type parameter of the input,
 - those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
   maps of them,
-- those that assume a quantifier over a quotient, or over values that hold one,
+- those that assume a quantifier over sets, bags or maps that hold values of quotients, or over a quotient whose
+  representations hold some,
 - those with functions without a definition that the bodies of other functions call, as the solver would have
   to assume that these give results of one class at arguments of one class,
 - those with functions without a definition whose results are of a refined type,
 - those with operations on floating-point numbers,
-- those with quotients whose equivalence is a quantified proposition, as the values of such a quotient have no
-  type in the semantics (`EqEv`, `Joined/LamTR.lean`),
+- those that apply function values to values of a quotient whose equivalence is a quantified proposition, or to
+  datatypes that hold some, or that state the type of such a value by its kind: the typing of its values needs
+  that the equivalence has the types of the fields (`EqCov`, `Joined/EqCov.lean`), which
+  `Insts.eqTyped` tells of each instance. Variables and results of these quotients need no such typing and are
+  lowered as those of other sorts (`plainSort`, `Joined/Read.lean`),
 - those that compare function values by the extensional equality at other types,
-- those with bags of quotients: the input has to be the one with the bags encoded, which is related to
-  the input only for the elements that Inox compares by their parts,
+- those with bags of quotients that the encoding of bags doesn't cover ([input.md](input.md), **Limits**): the others
+  are checked through the encoded input, as quotients (`encodedQuotWhy`, `encodedBagsWhy`, `Certify/Check.lean`),
 - those that simplify the comparison of a value of a quotient with itself, which is true by the assumption
   of the solver and not by the semantics (`reflCheck`),
 - those whose constraints tell the members of a class apart, as in `(= (rep (upair p)) p)`: the assumption

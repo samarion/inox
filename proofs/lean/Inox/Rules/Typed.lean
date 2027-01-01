@@ -4,6 +4,7 @@ module
 public import Inox.Rules.Theorem
 public import Inox.Reached.Theorem
 public import Inox.Reached.BodyInst2Sound
+public import Inox.Reached.BodyCx
 public import Inox.AdtTypings.Sound
 public import Inox.Rules.Coverage.Subst
 public import Inox.Rules.Coverage.Units
@@ -130,7 +131,8 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
     exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
     substClauses r cov ++
-    asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++ X
+    asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++
+    (if Rf.isEmpty then bodyCxClauses D S (pathsI r) (callsI r) r.fresh else []) ++ X
 
 /-- The facts that follow from `clausesOfIT` directly, including `entailedBy`, `guardedSubst`,
 `typedFn` over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true
@@ -474,7 +476,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         htys hbound hAdt ht hsub' M hMK.1 hsat
     · refine holds_clausesIT hty ht hsub'
         (fun M hMK _ st hst _ => by
-          have h := hMK.1.2 st hst
+          have h := hMK.1.2.1 st hst
           cases st <;> first | exact h | simp_all [isEnablesStep])
         (fun M hMK hsat d hd =>
           (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls).defs d hd)
@@ -500,7 +502,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         · exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
             htys hbound hAdt hu hsub' M hM hsat
       simp only [clausesOfIT, List.mem_append] at hc
-      rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
+      rcases hc with ((((((hc | hc) | hc) | hc) | hc) | hc) | hc) | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hext u hu
@@ -537,6 +539,15 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         · exact hbc _ hq'
       · subst hDr hSr hΓr
         exact asmClauses_sound hO hty hS hP hpw hEnv hC hqs hc
+      · split at hc
+        · next hR =>
+          subst hDr hSr
+          refine bodyCxClauses_sound hO hty hS hP
+            (progPlain_programWithR_nil hpw (List.isEmpty_iff.mp hR)) hC hEB hJ
+            (fun k q ψ hst => ?_) hc
+          have := hext _ (clause_mem_extend (t := Extend.mkImp ψ q) hst (List.mem_singleton.mpr rfl))
+          simpa using this
+        · cases hc
       · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc
 
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,

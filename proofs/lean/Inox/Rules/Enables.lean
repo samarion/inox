@@ -550,6 +550,32 @@ theorem called_of_reachedInCases {c : SmtTerm} : ∀ (n : Nat) {K : List (SmtTer
           exact (eval_norm hM hty k'.1).trans (h1 k' hk')
       exact (openCase_cases hty hM.wf hK ho).elim (key x (by simp)) (key y (by simp))
 
+/-- Where a blocker holds from which evaluation goes through the calls that the target `c` starts (`enablesSemBQ`), each of
+these calls gives a value. -/
+theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term} {bs : List Term}
+    (hchk : enablesSemBQ (condSrcOf r) p J cands c bs = true) {b : Term} (hb : b ∈ bs)
+    (hbv : __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true) : callMeans G O P D S cands c M := by
+  intro q hq hqc
+  have hK := kSound_withNorm hM hty (kSound_under hty hM.wf
+    (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound _ true hbv)) hM.known))
+  have hJ' := inv_normCalls hM hty hJ
+  have hq' : q.2 ∈ (cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2) :=
+    List.mem_map_of_mem (List.mem_filter.mpr ⟨hq, by simpa using hqc⟩)
+  simp only [enablesSemBQ, Bool.or_eq_true, List.isEmpty_iff] at hchk
+  rcases hchk with h | h
+  · rw [h] at hq'
+    cases hq'
+  · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
+    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases h with (⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | h
+    · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
+    · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
+    · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
+    · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h)
+    · exact (called_normCall hM hty).mp
+        (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
+    · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs hp hM hJ 12 hK h
+
 end
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
@@ -571,30 +597,9 @@ theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (h
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M) :
     ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true →
       callMeans G O P D S cands c M := by
-  intro b hb hbv q hq hqc
-  have hM := ctx_sem_of (r := r) hA hwf hdef hnd hdin hdone hbase hE halls
-  have hJ := inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone
-  have hK := kSound_withNorm hM hty (kSound_under hty hM.wf
-    (kSound_append (kSound_closeK hM.close
-      ((pathsSem r cyc done).defs.length + (pathsSem r cyc done).ones.length)
-      (lits_sound _ true hbv)) hM.known))
-  have hJ' := inv_normCalls hM hty hJ
-  have hq' : q.2 ∈ (cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2) :=
-    List.mem_map_of_mem (List.mem_filter.mpr ⟨hq, by simpa using hqc⟩)
-  simp only [enablesSemB, enablesSemBP, enablesSemBQ, Bool.or_eq_true, List.isEmpty_iff] at hchk
-  rcases hchk with h | h
-  · rw [h] at hq'
-    cases hq'
-  · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
-    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with (⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | h
-    · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
-    · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
-    · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
-    · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK h
-    · exact (called_normCall hM hty).mp
-        (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK h)
-    · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs rfl hM hJ 12 hK h
+  exact fun b hb hbv => callMeans_of_enablesSemBQ hO hTW hty hS hP hEnv hcs rfl
+    (ctx_sem_of (r := r) hA hwf hdef hnd hdin hdone hbase hE halls)
+    (inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone) hchk hb hbv
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it

@@ -239,7 +239,7 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     rcases List.mem_append.mp hc with hc | hc
     · exact quotX_holds hty hok hvars' M hM hsat c hc
     · refine partX_holds (env := .Env [] bs) hty hok hXs (fun q hq x hx v hv => ?_)
-        (fun q hq y hy T v w hl hv hw => ?_) M hM hsat c hc
+        (fun q hq y hy T v w hl hv hw => ?_) M hM hsat (eval_normSel hctx hty) c hc
       · obtain ⟨v', hv', -, h⟩ := hvars' q hq x hx
         cases hv.symm.trans hv'
         exact h
@@ -835,9 +835,11 @@ theorem fieldsFlat_interps : Joined.fieldsFlat ({ R with interps := is } : Input
     funext dc I s
     cases s
     simp only [Inox.Quotient.sortB, Inox.Quotient.invOf, h2]
+  have h5 : Inox.Quotient.invIn ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.invIn R.program := rfl
   funext ts
   simp only [Joined.fieldsFlat, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
-    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, List.all_nil]
+    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, h5, List.all_nil]
 
 theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead).program =
     Joined.flatInst R.program := by
@@ -845,10 +847,8 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   have h2 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
   have h3 : ctors ({ R with interps := is } : InputRead).program = ctors R.program := rfl
   have h6 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
-  have h7 : eqCovB ({ R with interps := is } : InputRead).program = eqCovB R.program :=
-    funext fun T => eqCovB_interps T
   funext W p
-  simp only [Joined.flatInst, h1, h2, h3, h6, h7, fieldsFlat_interps]
+  simp only [Joined.flatInst, h1, h2, h3, h6, fieldsFlat_interps]
 
 theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).program = invsFlat R.program := by
   have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl
@@ -862,9 +862,11 @@ theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).progr
     funext dc I s
     cases s
     simp only [Inox.Quotient.sortB, Inox.Quotient.invOf, h2]
+  have h5 : Inox.Quotient.invIn ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.invIn R.program := rfl
   funext W
   simp only [invsFlat, noInvB, Inox.Quotient.checkInvs, Inox.Quotient.bodiesB, Inox.Quotient.propsB,
-    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, List.all_nil]
+    Inox.Quotient.levelsB, Inox.Quotient.invOf, autoInvs, invSorts, h1, h2, h3, h4, h5, List.all_nil]
 
 theorem varInst_interps : Joined.varInst ({ R with interps := is } : InputRead).program =
     Joined.varInst R.program := by
