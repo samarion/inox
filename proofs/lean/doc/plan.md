@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 09:19 (Zurich).
+Last update: January 1, 2027, 09:32 (Zurich).
 
 ## The goal
 
@@ -109,8 +109,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 2. Prove that the symbols of Inox have levels (`Leveled`): each step mentions no symbol of a higher level than its own, and those of its own level only positively. This is all that the
    check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The later `Enables` rules of targets that don't mean their calls
    are accepted too, without a chain (`clausesIT_laterEnables`). The premises of those of the starts of calls (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
-3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
-   values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
+3. Interpretations of uninterpreted functions may have quantifiers, also for inputs with bags (`BagInterpsOk`), where they are
+   instances of functions of the coverage; the interpretations of guarded functions still have to be pure.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
    type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
@@ -156,7 +156,13 @@ the parts depend on each other:
    covered by other kinds: the template of the query, instances of quantifiers, typings, bodies at calls that no start
    gives a value.
 4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxQueryB`), by the base clauses or by a
-   quantifier that the query assumes, at any type. A third argument, for integers alone, is gone since the seventeenth batch: no certificate needs it.
+   quantifier that the query assumes, at any type, and that one is needs no premise: the checker drops those that it can't justify (`cxsOk_choicesOf`). What is
+   left for counterexamples is that their steps have levels with the others (part 1), and that the facts of their instances are covered (part 3).
+
+5. **The link and the reading of the input.** Parts 1 to 4 are about the rules. A certificate also passes the checks of the simplification, of the
+   lowering and of the types, and few of these have a converse so far: [What a certificate passes](accepted-checks.md) lists every
+   check with what is proved. The largest open ones are that the link that the checker chooses names everything that a lowered expression uses, and that the query
+   reads back as the expressions that the input lowers to.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
@@ -194,6 +200,11 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 09:32.** A new page lists every check that a certificate passes, with what is proved to pass it ([What a certificate passes](accepted-checks.md)), and
+  `rulesCheck_accepts` puts the part of the rules together. The list shows that the converse of the link was missing from this plan: it is part 5 now.
+  Function arguments of calls next to bags (`functions-on-bags`) are merged into the nineteenth batch.
+- **January 1, 2027, 09:30.** The check that the counterexamples are ones is proved to hold of every certificate, as the checker drops those that it can't justify. So
+  counterexamples need no premise of their own any more in the converse.
 - **January 1, 2027, 09:19.** The full build of the eighteenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: inputs whose functions take or hold functions next to
   bags, uninterpreted functions that return functions, the conditions that the body of a predicate assumes, typings of datatype values at any depth, the
   simplification of constraints under negations and disjunctions, and a model of the template generator whose instances are proved to

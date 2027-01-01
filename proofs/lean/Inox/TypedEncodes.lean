@@ -435,6 +435,23 @@ theorem snocs_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {i : N
     have := snocs_encodes hF hT hA0 hk qs (pre ++ [.ExprPair e m]) _ Γ s1 hel' hA
     simpa using this
 set_option maxHeartbeats 4000000 in
+/-- An expression of a type other than propositions is no proposition by its form. -/
+theorem propForm_of_typed {P : Program} {gt : List Inst} {sub ctx : List Param} {b : Expr} {t : Ty}
+    (h : type_of P gt sub ctx b = some t) (ht : t ≠ .PropType) : Inox.FMono.propForm b = false := by
+  cases b <;> try rfl
+  all_goals (rw [type_of] at h; split at h <;> simp_all)
+
+/-- The parameters of a quantifier whose types the encoder takes, and their encodings, are parameters of quantifiers
+of the signature, at the kinds of their erased types. -/
+theorem paramsOk_of (hF : Fit N S Te K cs ss gt sub) : ∀ (ps : List Param) (Γ : Id → Option Kind),
+    (∀ t ∈ param_types ps, K.qParamOk t = true) →
+    ParamsOk S N Te true Γ ps (encParams N ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
+  | [], _, _ => by simpa [param_types, subst_types, erase_all, kindsOf, encParams] using ParamsOk.nil
+  | .Param x t :: ps, Γ, h => by
+    simp only [param_types, subst_types, erase_all, kindsOf, encParams]
+    exact .cons (hF.quant t (h t (by simp [param_types])))
+      (paramsOk_of hF ps _ fun t' ht' => h t' (by simp [param_types, ht']))
+
 theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     sizeOf e < n → ∀ (ctx : List Param) (T : Ty) (Γ : Id → Option Kind),
     type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE (gapE K) (nbq N) e = false →
@@ -478,6 +495,27 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
               simp [occurs_free, occurs_free_exprs, encL, hx]))
             (ih (by omega) us hus hg'.2 hbo'.2 (hA'.of fun x hx => by
               simp only [occurs_free, encL, occurs_free_exprs] at hx ⊢; simp [hx]))
+  have IHP : ∀ (es : List Expr), sizeOf es < n → truthsOk (.Program fs cs ss is' eqv ft) gt sub ctx es = true →
+      anyL (gapE K) (nbq N) es = false → bagsOkL K (.Program fs cs ss is' eqv ft) gt sub ctx es = true →
+      Agree K Γ ctx (.Tuple (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) →
+      Encodes N S Te true Γ (.PropAnd es) (.PropAnd (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) .prop false ∧
+      Encodes N S Te true Γ (.PropOr es) (.PropOr (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) .prop false := by
+    intro es
+    induction es with
+    | nil => intro _ _ _ _ _; exact ⟨.propAndNil, .propOrNil⟩
+    | cons a es ih =>
+      intro hs' ht hg' hbo' hA'
+      simp only [truthsOk, Bool.and_eq_true] at ht
+      simp only [anyL, Bool.or_eq_false_iff] at hg'
+      simp only [bagsOkL, Bool.and_eq_true] at hbo'
+      simp only [List.cons.sizeOf_spec] at hs'
+      obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ht.1
+      have ea := IH a (by omega) ctx U Γ hU hg'.1 hbo'.1 (hA'.of fun x hx => by
+        simp [occurs_free, occurs_free_exprs, encL, hx])
+      obtain ⟨e1, e2⟩ := ih (by omega) ht.2 hg'.2 hbo'.2 (hA'.of fun x hx => by
+        simp only [occurs_free, encL, occurs_free_exprs] at hx ⊢; simp [hx])
+      simp only [encL]
+      exact ⟨.propAndCons hk ea e1, .propOrCons hk ea e2⟩
   cases e with
   | Plus a b =>
     simp only [type_of] at hT
@@ -1349,13 +1387,113 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           · exact .callAt hf eh hnb (fun _ => htot)
           · exact .callPoly hf (.inr ⟨he, hts, hk⟩) hnb (fun h => nomatch h) (fun _ => htot) eh
         · cases hT
-  | Forall _ _ => simp [anyE, gapE] at hg
-  | PropAnd _ => simp [anyE, gapE] at hg
-  | PropOr _ => simp [anyE, gapE] at hg
-  | PropImplies _ _ => simp [anyE, gapE] at hg
-  | PropNot _ => simp [anyE, gapE] at hg
-  | PropEquals _ _ => simp [anyE, gapE] at hg
-  | PropIf _ _ _ => simp [anyE, gapE] at hg
+  | Forall ps b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.and_eq_true, List.all_eq_true] at hg
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) hbo.1
+    have hlen := param_tys_length sub ps
+    simp only [enc, kindOf]
+    refine .forall_ (cb := true) (ub := false) (b := true) (fun h => h) (fun _ => rfl) (fun _ => rfl)
+      (paramsOk_of hF ps _ hg.1.2) hk (IH b (by simp at hs; omega) _ U _ hU hg.2.2 hbo.2 ?_)
+    intro x t hx ht
+    rw [ctx_type_zip x _ _ ctx hlen] at ht
+    have hl := lookup_zip K x [] _ _ hlen
+    rw [List.append_nil] at hl
+    by_cases hm : x ∈ param_ids ps
+    · simp only [hm, ↓reduceIte] at ht hl
+      dsimp only; rw [hl, ht]; rfl
+    · simp only [hm, ↓reduceIte, List.lookup_nil] at ht hl
+      dsimp only; rw [hl, Option.none_or]
+      refine hA x t ?_ ht
+      simp only [enc, occurs_free, param_ids_encParams, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+      exact .inr ⟨Bool.eq_false_iff.2 (fun h => hm (mem_id_iff.1 h)), hx⟩
+  | PropAnd es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    simp only [enc, kindOf]
+    exact (IHP es (by simp at hs; omega) hbo.1
+      (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) hbo.2
+      (hA.of fun x hx => by simp [enc, occurs_free] at hx ⊢; simp [hx])).1
+  | PropOr es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    simp only [enc, kindOf]
+    exact (IHP es (by simp at hs; omega) hbo.1
+      (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) hbo.2
+      (hA.of fun x hx => by simp [enc, occurs_free] at hx ⊢; simp [hx])).2
+  | PropImplies a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨⟨⟨ta, tb⟩, ba⟩, bb⟩ := hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ta
+    obtain ⟨V, hV, hk'⟩ := truthOk_spec (K := K) tb
+    simp only [enc, kindOf]
+    exact .propImplies hk (IH a (by simp at hs; omega) _ _ _ hU
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) ba
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk' (IH b (by simp at hs; omega) _ _ _ hV
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bb
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+  | PropNot a =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) hbo.1
+    simp only [enc, kindOf]
+    exact .propNot hk (IH a (by simp at hs; omega) _ _ _ hU
+      (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) hbo.2
+      (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+  | PropEquals a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨⟨⟨ta, tb⟩, ba⟩, bb⟩ := hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ta
+    obtain ⟨V, hV, hk'⟩ := truthOk_spec (K := K) tb
+    simp only [enc, kindOf]
+    exact .propEquals hk (IH a (by simp at hs; omega) _ _ _ hU
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) ba
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk' (IH b (by simp at hs; omega) _ _ _ hV
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bb
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+  | PropIf c a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨⟨⟨⟨⟨tc, ta⟩, tb⟩, bc⟩, ba⟩, bb⟩ := hbo
+    obtain ⟨W, hW, hk0⟩ := truthOk_spec (K := K) tc
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ta
+    obtain ⟨V, hV, hk'⟩ := truthOk_spec (K := K) tb
+    simp only [enc, kindOf]
+    exact .propIf hk0 (IH c (by simp at hs; omega) _ _ _ hW
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bc
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk (IH a (by simp at hs; omega) _ _ _ hU
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) ba
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk' (IH b (by simp at hs; omega) _ _ _ hV
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bb
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
   | PropAssume _ _ => simp [anyE, gapE] at hg
   | ExtEquals _ _ => simp [anyE, gapE] at hg
   | ExtElementOfSet _ _ => simp [anyE, gapE] at hg
@@ -1477,7 +1615,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             have := hb; rw [ht] at this; exact (Option.some.inj this).symm
           subst ht'
           simp only [kindOf] at eb ⊢
-          refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_) (propForm_of_gapE (gapE_of_anyE hgb)) eb
+          refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_) (propForm_of_typed ht (by simp)) eb
           rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
           simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
       refine .lambda (ub := false) (cb := true) (by simp [hF.flatFns]) (fun _ => rfl)
@@ -1689,10 +1827,11 @@ theorem encLamBody_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {
   rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub ctx b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩
   · rw [h]; exact eb
   · rw [h]
+    have hT0 := hT
     rw [hT] at ht; cases ht
     simp only [kindOf] at eb ⊢
     refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_)
-      (propForm_of_gapE (gapE_of_anyE hgb)) eb
+      (propForm_of_typed hT0 (by simp)) eb
     rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
     simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
 

@@ -3,6 +3,7 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.Linked
+public import Inox.BagInput.QuantPremises
 public import Inox.BagInput.GuardedInput
 public import Inox.Joined.FnLink
 public import Inox.Joined.OfTyAll
@@ -89,13 +90,14 @@ theorem guardsOk_unguarded {C : Coverage} {R0 Re : InputRead} (h : unguarded C R
 
 /-- What the theorem of the checker asks of the guarded interpretations of `is`: an oracle with
 the properties that it asks of the oracle, under which the guarded interpretations are typed, of the declared types,
-pure and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
+pure or as `QuantInterpsOk` asks, and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
 the guarded interpretations. -/
 def GuardTransfer (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop :=
   ∃ O' : Oracle, O'.Sound ∧ O'.Respects ∧ O'.ExtCoherent ∧ O'.Answered ∧ (∀ Q, O'.AdmitsAll Q) ∧
     (∀ P, LamsListed O' P (genSig P)) ∧
     InterpsDeclared { R0 with interps := guardInterps C R0 Re is } ∧
-    InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
+    (InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∨
+      QuantInterpsOk C R0 Re (guardInterps C R0 Re is)) ∧
     InputRead.SigsFit { R0 with interps := guardInterps C R0 Re is } ∧
     InputRead.InterpsTyped O' { R0 with interps := guardInterps C R0 Re is } ∧
     ∀ vs, InputSolution O { R0 with interps := is } vs →
@@ -120,8 +122,11 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX
   intro vs hv
-  exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
-    (hno _) vs (hs vs hv)
+  rcases hIP' with hIP' | hq
+  · exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
+      (hno _) vs (hs vs hv)
+  · exact no_solution_of_admCheckQI h1 h2 h3 h4 h5 h6 h hK _ hid' hq hfit' hit' (guardsOk_guardInterps hO hit)
+      (hno _) vs (hs vs hv)
 
 /-- **`no_solution_of_admCheck_any` where the encoded input only has no congruent solutions**: where the
 variables of the encoded input are of types of `congruentTysB`, its solutions are congruent wherever the

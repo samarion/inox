@@ -618,4 +618,38 @@ theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : S
   rw [← guardedSteps_eq]
   exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => List.mem_append_right _ hx
 
+/-! ## The definitions of the local symbols -/
+
+/-- A definition `(= c rhs)` of a symbol of one meaning, which is the model's: the steps that
+`addDefinitions` adds. -/
+def MeaningStep (mk : native_String → Bool) (c : Clauses) (st : Step) : Prop :=
+  ∃ c0 rhs s T i, ∃ hi : i < c.meanings.length, st = .define c0 rhs ∧ __eo_to_smt c0 = .UConst s T ∧
+    c.meanings[i] = (.UConst s T, __eo_to_smt rhs) ∧ mk s = true ∧
+    ∀ j (hj : j < c.meanings.length), nameOf c.meanings[j].1 = some s → j = i
+
+/-- **The definitions of the symbols of one meaning have an order**, the order of their first
+meanings, where the meanings are ranked. -/
+theorem meaningSteps_acyclic {mk : native_String → Bool} {c : Clauses} (h : MRanked mk c) {sts : List Step}
+    (hs : ∀ st ∈ sts, MeaningStep mk c st) : Acyclic sts := by
+  refine ⟨firstMeaning c, fun st hst st' hst' a a' ha ha' hne hm => ?_⟩
+  obtain ⟨c0, rhs, s, T, i, hi, rfl, hc0, hmi, _, hu⟩ := hs st hst
+  obtain ⟨c1, rhs1, s1, T1, i1, hi1, rfl, hc1, _, hmk1, _⟩ := hs st' hst'
+  have e1 : a = s := by
+    simp only [symName, Step.const, hc0, asConst, Option.map_some] at ha; exact (Option.some.inj ha).symm
+  have e2 : a' = s1 := by
+    simp only [symName, Step.const, hc1, asConst, Option.map_some] at ha'; exact (Option.some.inj ha').symm
+  subst e1 e2
+  obtain ⟨t, ht, hmt⟩ := hm
+  simp only [Step.clauses, List.mem_singleton] at ht
+  subst ht
+  have htr : __eo_to_smt (Extend.mkEq c0 rhs) = .eq (__eo_to_smt c0) (__eo_to_smt rhs) := rfl
+  rw [htr, hc0] at hmt
+  have ho : Occurs a' c.meanings[i].2 := by
+    rw [hmi]
+    simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hmt
+    rcases hmt with hmt | hmt
+    · exact absurd hmt hne
+    · exact hmt
+  exact MRanked.lt h hi (by rw [hmi]; rfl) hu hmk1 hne.symm ho
+
 end Inox.Rules.Coverage.Gen

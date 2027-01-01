@@ -41,7 +41,7 @@ fact while Inox runs; most facts of these kinds have no such chain (below).
 | `Unfold`, `Instance`: the clauses of the generator | `GenClause`, `GenClause.role`, `coveredITX_genClause`, `coveredITX_genEquation`, `coveredITX_genEquationUnder`, `coveredITX_genTrue`, `role_{then,else,last,reduces,failure,holds,holds_true,path,let,short,and_short,or_short}`, `Guarded`, `AndTo`, `OrTo`, `known_under_of_makes`, `known_short_of_consistent` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean)) | That the clause, with the meanings in place, is one of the clauses that the generator makes of `if-expr`, `and`, `or`, the failures, the typings and the local definitions (`GenClause`), or an equation of a body whose call gives a value under the guard (`eqInstS`), with what the role reads of the literals of each operand of the guard: that they give the terms it reads their values (`Inox.known`, which `Consistent` and `Makes` give), `GapUnknown` and the Boolean typing. On the 509 regression certificates, 12,700 of the 17,512 clauses of instances meet it and 36 more pass the check of the sources; the other 4,776 are refused by that check too: the template of the query, bodies at calls that no start gives a value, instances of quantifiers, typings whose meaning is a step, clauses under blockers whose meaning is no step |
 | `Unfold` of the templates of captures, quotients and values of ground calls | `capture_holds_*`, `capture_decreases_*` (incl. `_setSplit`, `_congEq`, `_derivesG`, `_transG`, `_of_defineGuarded`, `_entailedBy_{clausesIT,coveredITX}`), `capture_order_eq_{cong,congB,trans_defs}_coveredITX`, `quotientRead_{eq,free_typing,invariant}_*`, `quotientPair_eq_{self,red,cong,cong_apps_same,trans_defs,setSplit,clash}_coveredITX`, `quotientPair_eq_{clausesIT_*,stepChain_clausesIT}`, `quotientPair_holds_coveredITX`, `quotientPoint_{then,else}_coveredITX`, `quotientHalf_*`, `quotientTie_*`, `quotient_quant_{queryIT,axiomB}_coveredITX`, `BoolEqChain` (incl. `.derivesG_fwd`), `RedEqChain` (incl. `.trans`, `.symm`), `reachesBody_of_eq`, `valueTemplate_{eqInst,eqInst_reaches_eq,eq_*,body_role,failure,failurePath,bool_eval_chain,bool_eval_chainG}_*` (incl. `valueTemplate_eq_{chain2,chain2_right,trans_defs,cong_apps_same,red_trans}_coveredITX`, `valueTemplate_eq_derivesG_clausesIT`) ([`Templates.lean`](../Inox/Rules/Coverage/Templates.lean)) | Under `Role` / `verifyS` (`eqInstS`) / `clausesIT` premises (`GapUnknown`, `GapSubstStable`, Boolean typing, `Lits`), including live transitive `Inox.congB` (no consistency premise), `DerivesG`, `setSplit`/`clash`, `StepChain`, free typing conjunctions, mixed per-leaf `valueTemplate_eq_cases`, `reachesBody`, `quotientPoint`/`Half`/`Tie`/`quant`, and `BoolEqChain`/`RedEqChain` (with `.trans`/`.symm`) multi-step chains for all non-`RegLan` sorts. Remaining gaps: `CaptureTemplate`'s `(< (order f) (order c))` without `unless` holds only under intensional equality (not extensional equality); arbitrary multi-step `evaluator.eval` beyond `eqInstB`/`reachesBody`/`red`/`RedEqChain`/transitive `congB`/`setSplit`/`clash`/`entailedBy` |
 | `Instance` of an axiom | `substIter_{boolean,imp,eq,not,and,or,ite}`, `qNoReal_*`, `exsNoReal_of_non_exists`, `axiomB_of_skolem`, `_red`, `_setSplit`, `_clash`, `_or`, `_query`, `_query_{true,congEq,red,setSplit,clash}`, `_body_defineGuarded`, `_body_defineGuarded_true`, `_body_define`, `_body_define_true`, `_true`, `_congEq`, `coveredITX_axiom`, `groundInstW_of_{groundInst,imp}`, `varInstW_of_{varInst,imp}`, `orFailInstW_of_{orFailInst,imp}`, `orFailInst_of_varInst`, `queryIT_of_instQuery`, `_orFailQuery`, `_orFailInst`, `_orFailInst_imp`, `_assumedQuery`, `_substitutedE`, `_foldedE`, `_substitutedE_orFail`, `_foldedE_orFail`, `_substitutedE_ground`, `_foldedE_ground`, `_plain`, `_plain_imp`, `_ground`, `_ground_imp`, `_var`, `_var_imp`, `instQuery_typed_mono`, `queryIT_typed_mono`, `coveredITX_query_*` ([`Axiom.lean`](../Inox/Rules/Coverage/Axiom.lean)) | That the axiom satisfies the `axiomB` premises (membership in `skolemsJ`, `instanceOf`, binder-free 3-step substitution, and `verify`) or the `queryIT` premises (`qNoReal`/`instanceOfW`, `groundInstW`, `varInstW`, `orFailInstW`, `assumesW`, `qSafeB`). `groundInstW`, `varInstW`, and `orFailQuery` do not require `qNoReal`, so quantifiers over reals and failing call-result instantiations are accepted via those branches when their premises hold; proving Inox satisfies those premises for arbitrary terms remains unproved |
-| `Instance` of a counterexample | `skolemB_forall1`, `_iff`, `freshB_skolem`, `_spec`, `stepsFreshB_cons_skolem`, `mem_clausesOfIT_skolem`, `clausesIT_skolem`, `_of_derives`, `_of_stepChain`, `cxsOk_iff`, `_of_empty`, `_okSkolems`, `vacSkolemB_of_not_inst`, `_of_ant` ([`Counterexample.lean`](../Inox/Rules/Coverage/Counterexample.lean)) | `withSkolems` places every `Step.skolem` in a fresh order wherever the steps with those of the counterexamples have one (`withSkolems_fresh`, `withSkolems_mem` in [`Introduced.lean`](../Inox/Rules/Coverage/Introduced.lean)). Of Inox: that they have one, that the base clauses mention no constant of a counterexample, and that no two steps introduce the same. What is missing is that every counterexample satisfies `cxVacB` (base entailment of `¬ψ` or `¬A ∨ ¬ψ`) or `cxAllB` (the query assumes the quantifier); each may satisfy a different one |
+| `Instance` of a counterexample | `skolemB_forall1`, `_iff`, `freshB_skolem`, `_spec`, `stepsFreshB_cons_skolem`, `mem_clausesOfIT_skolem`, `clausesIT_skolem`, `_of_derives`, `_of_stepChain`, `cxsOk_iff`, `_of_empty`, `_okSkolems`, `vacSkolemB_of_not_inst`, `_of_ant` ([`Counterexample.lean`](../Inox/Rules/Coverage/Counterexample.lean)) | `withSkolems` places every `Step.skolem` in a fresh order wherever the steps with those of the counterexamples have one (`withSkolems_fresh`, `withSkolems_mem` in [`Introduced.lean`](../Inox/Rules/Coverage/Introduced.lean)). Of Inox: that they have one, that the base clauses mention no constant of a counterexample, and that no two steps introduce the same. That a counterexample is one needs no premise: the checker runs the rules on steps that keep only those shown to be ones, and reads the others as any constants (`cxsOk_choicesOf`, [`Accepted.lean`](../Inox/Rules/Coverage/Accepted.lean)), so `cxsOk` holds of every certificate. On the regression certificates, the checker reads 35 counterexamples as ones of the query: 23 are shown to be ones, 3 more are steps, and the certificates of the other 9 are accepted without |
 
 ## Where Inox has no chain
 
@@ -249,6 +249,42 @@ symbols of one definition that no base clause names, which aren't in `RuleEnv.ow
 those, that the meaning the generator stores for a symbol (`G.meaning`) mentions only symbols whose meanings it
 stored before, as `Ranked` says of the guarded steps, and that together with the steps of the rules (`Enables`,
 `Define` of the paths, `Typed`, `Dispatched`) they keep levels.
+
+**The calls of the templates are reached.** `bodySites_reach`
+([`Coverage/GeneratorReach.lean`](../Inox/Rules/Coverage/GeneratorReach.lean)) shows, of the model of the generator,
+that each site `(b, fi)` that `bodySites` lists for a body is a call `s` of the source at the arguments that the
+generator made, which evaluation reaches (`Reach L true e (plainOf s)`) under the source conditions `L` whose
+generated forms define the blockers on the way from the start to `b` (`PathLits`). `reachesW_of_reach` and
+`enablesSemBQ_of_reach` take such a derivation to the check of the `Enables` step, where `red` gives the
+conditions of `L` their values under the literals of `b`. What the program gives the generator is `Hyp`
+(calls are applications of constants, fresh symbols aren't calls, definedness conditions mention only the
+calls of their operation). `reachesW_of_site`
+([`Coverage/GeneratorMeanings.lean`](../Inox/Rules/Coverage/GeneratorMeanings.lean)) takes a site to `reachesW`
+under literals that make its blocker hold, where the definition of each blocker on the path makes its path and
+its condition hold (what `closeK` does with `(= b (and g c))`, `holds_path`), and the literals of each
+generated condition give the source ones their values (`Linked`). That is so where the generator keeps the
+condition as it is (`Keep`, `rec_keep`: operators and calls, negations, and the simple `ite`, conjunctions,
+disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they are): `linked_pos`,
+`linked_neg`, `linked_andG`, `linked_orG`. Left to link: that the definitions of the blockers in the certificate
+are those of the model, renamed (`hdef`), and that the call of the certificate is `fi` up to `Paths.normCall`.
+The body must be tame (`Tame`), which leaves out these gaps, where
+the checker looks less far than the generator:
+
+1. a call in the condition of an assumption, which only `condReached` finds;
+2. a call in the value of a let, which the generator evaluates at the let and the equation only where the
+   variable is used;
+3. a call in an operand of an operator that `reachesW` doesn't enter (`entered`);
+4. a path under a disjunction (the else branch of an `ite` whose condition is a conjunction, and their kin),
+   which only the case split of `reachedInCases` finds;
+5. the else branch of an `ite` whose condition is an `ite`;
+6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
+7. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
+   or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
+   `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
+   it, so `red` can't give the source condition a value.
+
+The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
+one), which is enough for each of its cases, so the size of the body is no premise.
 
 Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
 proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`
