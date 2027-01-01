@@ -419,12 +419,18 @@ theorem defChoices_same {facts : Bool} {r r' : TermSteps} (h : r' ∈ defChoices
   · cases List.mem_singleton.mp h
     exact ⟨rfl, rfl⟩
 
+/-- `r` with only the counterexamples of the query that are shown to be ones (`okSkolems`): the others are read as
+any constants. -/
+def keepOk (r : TermSteps) : TermSteps := { r with skolems := okSkolems r }
+
+theorem keepOk_same (r : TermSteps) : (keepOk r).assums = r.assums ∧ (keepOk r).trusted = r.trusted := ⟨rfl, rfl⟩
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
-constants (`okSkolems`). The failures that nothing defines have the definitions of `failDefs`, and those of
+constants (`keepOk`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
 first, and then lose them, so that they may be marked as never getting stuck. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
@@ -432,9 +438,8 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
-  let rk : TermSteps := { rg with skolems := okSkolems rg }
-  let rs := (startChoices r).map fun starts => { rk with starts }
-  (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
+  let rs := (startChoices r).map fun starts => { rg with starts }
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).map fun r => keepOk (Inox.Rules.arranged r)
 
 theorem copyDefs_same (r : TermSteps) :
     (copyDefs r).assums = r.assums ∧ (copyDefs r).trusted = r.trusted := ⟨rfl, rfl⟩
@@ -449,7 +454,7 @@ theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
-  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
+  rw [(keepOk_same _).1, (keepOk_same _).2, Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
