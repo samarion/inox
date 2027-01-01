@@ -1397,8 +1397,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false) ||
       (match S.gfuns f with
-      | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
-        lowersArgs S n Γ es es' ks
+      | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false) ||
       -- a function whose body is itself such a call
       inlineArm S (lowersCheck S n)
@@ -2328,11 +2327,10 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- A call of a function of the input that is lowered to a call of a free function of the
-  program of Logos that the graph answers as the function (`LSig.gfuns`), of integers and
-  Booleans. -/
+  program of Logos that the graph answers as the function (`LSig.gfuns`), at the lowered
+  arguments: what the graph answers is the lowering of the value of the call (`GfCalls`). -/
   | callG {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
-      {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k)) (hk : k.primLike = true)
-      (hks : ks.all LK.primLike = true)
+      {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- An application of a function value, of the code kind of `g`, which is a call of `g` with
@@ -3135,6 +3133,34 @@ def Funs (Gs : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
       params.length = ks.length ∧ params'.length = ks.length ∧
       BodyTo Gs O Ps S (S.scope o tparams).tenv params ks k body body1 ∧
       Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k
+
+/-- The graph `G` answers the functions of the query that `S.gfuns` lowers the calls of functions of
+the input to: where such a call, at arguments of their kinds, has a value, the graph answers the
+lowered arguments with the lowering of that value. -/
+def GfCalls (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs vs' v,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+    fcall Gs O Ps fuel f tps tenv vs = .Ok v →
+    Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ ∃ gg, G g = some gg ∧ gg vs' = .Ok v'
+
+/-- The graph `G` gets stuck on the lowered arguments of the calls of the functions of `S.gfuns`
+that get stuck. -/
+def GfStuck (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+    fcall Gs O Ps fuel f tps tenv vs = .Stuck → ∃ gg, G g = some gg ∧ gg vs' = .Stuck
+
+/-- `GfCalls` where `S.gfuns` lowers no call. -/
+theorem gfCalls_none {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ f, S.gfuns f = none) : GfCalls Gs G O Ps S C Cd CT :=
+  fun f _ _ _ hf => by rw [h f] at hf; cases hf
+
+/-- `GfStuck` where `S.gfuns` lowers no call. -/
+theorem gfStuck_none {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ f, S.gfuns f = none) : GfStuck Gs G O Ps S C Cd CT :=
+  fun f _ _ _ hf => by rw [h f] at hf; cases hf
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
 invariant. -/

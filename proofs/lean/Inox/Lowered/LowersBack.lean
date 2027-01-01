@@ -128,9 +128,9 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
         ∃ gg, G g = some gg ∧
           ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, unintEvalAt noGraph O Ps n f θ vs ≠ .OutOfFuel
   /-- The graph answers the calls of the functions of `gfuns` only where those of the input halt. -/
-  gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs,
-    Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ gg, G g = some gg ∧
-      ∀ q, gg vs = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
+  gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT → ∃ gg, G g = some gg ∧
+      ∀ q, gg vs' = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
   /-- The calls of the lemmas of the query give values only where those of the input give
   propositions that hold. -/
   lem : ∀ f g ks, S.lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
@@ -214,9 +214,9 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
         ∃ gg, G g = some gg ∧
           ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, unintEvalAt noGraph O Ps n f θ vs ≠ .OutOfFuel
   /-- The graph answers the calls of the functions of `gfuns` only where those of the input halt. -/
-  gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs,
-    Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ gg, G g = some gg ∧
-      ∀ q, gg vs = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
+  gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT → ∃ gg, G g = some gg ∧
+      ∀ q, gg vs' = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
   /-- The calls of the lemmas of the query give values only where those of the input give
   propositions that hold. -/
   lem : ∀ f g ks, S.lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
@@ -253,10 +253,7 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
       unintEvalAt noGraph O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls noGraph G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd noGraph G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -1867,7 +1864,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         · cases hv
     · cases hv
     · cases hv
-  case callG f g ks k0 tps tps' es es' hf hk hks ha iha =>
+  case callG f g ks k0 tps tps' es es' hf ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
     split at hv
@@ -1877,9 +1874,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       obtain ⟨N0, hst | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_backA H hAl ha hΓ hTy
         (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
       · exact ⟨N0, by simp [fevalA, hst N0 (Int.le_refl _)]⟩
-      have hws' : ws = vs := vks_primLike_eq hks hvrs
-      subst hws'
-      obtain ⟨gg, hgg, hq⟩ := H.gf f g ks k0 hf tps (env_types env) ws hHas
+      obtain ⟨gg, hgg, hq⟩ := H.gf f g ks k0 hf tps (env_types env) vs ws hHas hvrs
       rw [fcallA] at hv
       split at hv
       · cases hv
@@ -1888,7 +1883,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       refine ⟨max N0 n, ?_⟩
       simp only [fevalA, hvs (max N0 n) (by omega)]
       rcases Inox.FMono.fcall_mono_all (G := noGraph) (P := Ps) hO (show n ≤ max N0 n by omega) f tps
-        (env_types env) ws with h1 | h1
+        (env_types env) vs with h1 | h1
       · exact absurd h1 hn
       · rw [h1]; exact hn
     · cases hv

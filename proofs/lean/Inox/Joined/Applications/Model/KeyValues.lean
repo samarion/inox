@@ -48,7 +48,7 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     LinkModelCtx0 O r R L0 vs bs cd L AW0 AW AWg WD gS →
     ∃ bs', LinkModelCtx1 O r R L0 vs bs cd L AW0 AW AWg WD gS (queryVal O cd R r L bs AW AWg WD) bs' := by
   intro cd AW0 AW AWg WD gS hK
-  obtain ⟨hO, hEC, hRsp, hty, hsrc, _, hplain, hlink, htyped, hft, hself, hfnT, hinst, hit, _, _, hTW, hTQ, hWI, hSolIn, hq0, hbs, hsol, hvsO, hff, hCC, hvsE, hvsC, hvsT, hvsI0, hvsI, hvs, hvsN, hLrefs, hLc, hLμ, hLτ, hLur, hLp0, hFb0, hLρ, hLfnT, hLap, hLlm, hLla, hLlc, hLtys, hLL, hLA, hLτs, hLed, hLfg, hLna, hLlem, hinBs, hnq, this, hLdw, hLkd, hLkf, hVO, hlinkL, hwac, hgtc, hlmc, hfpc, hcsc, hmgc, hwl, hwk, hnd, hυ, hψr, hψ, hdm, hfk, hσ, hκ, hctors, hρ, hvars, hfuns, hq, hprim, hdl, hfree, hrm, hrmF, htyp, htdc, hgnd, hgk, hSwF, hBI, hD, hIH0, hIH, hRH, hTr, hF, hFb, hC, hAB, hEqS, hKp, hU, hlc, hlcc, hlfc, hGsome, hAnsL, hAnsN, htysA, htys, hgfnd, hnfnd, huknd, hownF, hgfφ, hgfe, hgfs, hGf, hGn, hGe, hApp, hAppS, hAppsT, hAnsT, hGfsT, hArgsT, hCodesT, hConstsT, hCgW, htf, htfe, hinvs, hGtyp, hTFt, hUp, hQty, hUc, hSrcL, hInl0, hInl⟩ := id hK
+  obtain ⟨hO, hEC, hRsp, hty, hsrc, _, hplain, hlink, htyped, hft, hself, hfnT, hinst, hit, _, _, hTW, hTQ, hWI, hSolIn, hq0, hbs, hsol, hvsO, hff, hCC, hvsE, hvsC, hvsT, hvsI0, hvsI, hvs, hvsN, hLrefs, hLc, hLμ, hLτ, hLur, hLp0, hFb0, hLρ, hLfnT, hLap, hLlm, hLla, hLlc, hLtys, hLL, hLA, hLτs, hLed, hLfg, hLna, hLlem, hinBs, hnq, this, hLdw, hLkd, hLkf, hVO, hlinkL, hwac, hgtc, hlmc, hfpc, hcsc, hmgc, hwl, hwk, hnd, hυ, hψr, hψ, hdm, hfk, hσ, hκ, hctors, hρ, hvars, hfuns, hq, hprim, hdl, hfree, hrm, hrmF, htyp, htdc, hgnd, hgk, hSwF, hBI, hD, hIH0, hIH, hRH, hTr, hF, hFb, hC, hAB, hEqS, hKp, hU, hlc, hlcc, hlfc, hGsome, hAnsL, hAnsN, htysA, htys, hgfnd, hnfnd, huknd, hownF, hgfφ, hgfe, hgfs, hGf, hGn, hGe, hApp, hAppS, hAppsT, hAnsT, hGfsT, hArgsT, hCodesT, hConstsT, hCgW, htf, htfe, hinvs, hGtyp, hTFt, hUp, hQty, hUc, hSrcL, hInl0, hInl, hgiOk⟩ := id hK
   let g : Id → Value := queryVal O cd R r L bs AW AWg WD
   have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧
@@ -374,55 +374,11 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         (by simpa only [Link.sig, hn, Option.any_some] using ht) hk hHas hr hv'
   -- the functions of the input whose calls the graph answers by the values of the
   -- uninterpreted functions that their bodies call
-  have hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
-      fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
-      Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ gg, appGraph cd O R L (codesT O R.program cd) (dataOf r) g = some gg ∧ gg vs = .Ok v := by
-    intro f g ks k h fuel tps tenv vs v hHas hv
-    simp only [Link.sig] at h
-    split at h
-    · rename_i g0 u Ts U hl hi
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl, rfl⟩ := h
-      obtain ⟨⟨ps, pts, rt, hfl, hnd, -⟩, -, hTs, hU⟩ := gfInfo_spec hi
-      have hpr := has_primKs hTs hHas
-      obtain ⟨-, bs, hbs, hb⟩ := fcall_inv (G := noGraph) rfl
-        (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
-          ⟨pts, rt, hfl⟩) hv
-      rw [feval_unint hO (Inox.Subst.feval_vars (Inox.Lowered.bind_lookups hnd hbs))] at hb
-      have hsv := gf_unint_ofTy hO hTW hit hi hpr hb
-      have hm := Inox.Lowered.mem_of_lookup hl
-      obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
-        gfCheck_spec (hgfnd.2 _ hm)
-      exact ⟨has_primK hU hsv, _, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
-        gfFn_eq hO hTW hb hsv⟩
-    · cases h
+  have hGF : GfCalls noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+      (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
+    gfCalls_link hO hTW hCC hit hdm hψ hgtc hC.ctorInj (dataFo_link L R) hgfnd hgiOk
   -- the same of the calls of these functions in the semantics
-  have hGFs0 : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
-      call O R.program true fuel f tps tenv vs = .Ok v →
-        Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ gg, appGraph cd O R L (codesT O R.program cd) (dataOf r) g = some gg ∧ gg vs = .Ok v := by
-    intro f g ks k h fuel tps tenv vs v hHas hv
-    simp only [Link.sig] at h
-    split at h
-    · rename_i g0 u Ts U hl hi
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl, rfl⟩ := h
-      obtain ⟨⟨ps, pts, rt, hfl, hnd, -⟩, -, hTs, hU⟩ := gfInfo_spec hi
-      have hpr := has_primKs hTs hHas
-      obtain ⟨-, bs, hbs, hb⟩ := call_inv_sem
-        (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
-          ⟨pts, rt, hfl⟩) hv
-      rw [eval_unint_sem hO (eval_vars_sem (Inox.Lowered.bind_lookups hnd hbs))] at hb
-      have hsv := gf_unint_ofTy_sem hO hTW hit hi hpr hb
-      have hm := Inox.Lowered.mem_of_lookup hl
-      obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
-        gfCheck_spec (hgfnd.2 _ hm)
-      exact ⟨has_primK hU hsv, _, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
-        gfFn_eq_sem hO hb hsv⟩
-    · cases h
+  have hGFs0 := gfSem_link (cd := cd) hO hTW hCC hit hdm hψ hgtc hC.ctorInj (dataFo_link L R) hgfnd hgiOk
   have hAppSem := app_link_sem (cd := cd) (CT := linkCT O cd R L) hO hTW hCC rfl hdm hψ hψr hgtc hwac hnq
     hC.ctorInj (dataFo_link L R)
   have hGFs : SemCalls (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R) (codesT O R.program cd)
@@ -972,18 +928,7 @@ theorem linkModel_keyA {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
           exact utyp_bool htys ht _
         · cases h
       · cases h
-    · intro f g ks k h fuel tps tenv vs hHas hs
-      simp only [Link.sig] at h
-      split at h
-      · rename_i g0 u Ts U hl hi
-        simp only [Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl, rfl⟩ := h
-        have hm := Inox.Lowered.mem_of_lookup hl
-        obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
-          gfCheck_spec (hgfnd.2 _ hm)
-        exact ⟨_, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
-          gfFn_stuck hO hTW hi (has_primKs (gfInfo_spec hi).2.2.1 hHas) hs⟩
-      · cases h
+    · exact gfStuck_link hO hTW hCC hψ hgtc hC.ctorInj hgfnd hgiOk
   have hMerge : Inox.Lowered.MapsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
       (linkProgram R r L0) (L.sig R) := by
     refine ⟨fun g kk h => ?_, fun g h => ?_, fun g o h => ?_⟩

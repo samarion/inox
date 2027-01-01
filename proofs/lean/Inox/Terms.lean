@@ -3191,6 +3191,43 @@ def abstractConst (k ψ : Term) : Term :=
       (replaceAll [(k, x)] ψ)
   | _ => ψ
 
+/-- The term of the reals whose values are the rational numbers (`Inox.Rules.ratAt`), at `t`. -/
+def ratTerm (t : Term) : Term :=
+  let floor (t : Term) : Term := .Apply (.UOp .to_real) (.Apply (.UOp .to_int) t)
+  let div (a b : Term) : Term := .Apply (.Apply (.UOp .qdiv_total) a) b
+  div (floor t) (floor (div (.Rational (SmtEval.native_mk_rational 1 1)) (.Apply (.Apply (.UOp .neg) t) (floor t))))
+
+/-- `t` with its quantifiers of one variable over the reals as ones over the rationals: at `ratTerm` of their
+variable. -/
+def ratQuants (t : Term) : Term :=
+  match t with
+  | .Apply (.Apply (.UOp .forall) xs@(.Apply (.Apply .__eo_List_cons x@(.Var _ T)) .__eo_List_nil)) b =>
+    let b := ratQuants b
+    .Apply (.Apply (.UOp .forall) xs) (if __eo_to_smt_type T = .Real then replaceAll [(x, ratTerm x)] b else b)
+  | .Apply f a => .Apply (ratQuants f) (ratQuants a)
+  | t => t
+
+/-- For each counterexample `k` of a quantifier `q` with the instance `ψ`, of `cs`, the steps that choose it as
+a value of Inox: a counterexample that the reals have may be irrational, where Inox has rational numbers only. So
+the steps choose a real `y` at whose rational number (`ratTerm`) the instance fails, and define `k` as
+this number. The quantifiers of the others, which `ψ` may have and which may mention `k`, are read so too. -/
+def rationalSteps (cs : List (Term × Term × Term × Term)) : List (Term × List Step) :=
+  let isReal (k : Term) : Bool := decide (__smtx_typeof (__eo_to_smt k) = .Real)
+  if !cs.any fun (_, k, _, _) => isReal k then [] else
+  let y (k : Term) : Term := match k with
+    | .UConst i T => if isReal k then .UConst (1000000000 + i) T else k
+    | k => k
+  let σ := cs.filterMap fun (_, k, _, _) => if isReal k then some (k, ratTerm (y k)) else none
+  cs.map fun (_, k, _, ψ) =>
+    let ψ := ratQuants (replaceAll σ ψ)
+    (k, .skolem (y k) (abstractConst (y k) ψ) ψ :: if isReal k then [.define k (ratTerm (y k))] else [])
+
+/-- The steps `sts` with those of `cs` (`rationalSteps`) in the places of the counterexamples. -/
+def withRationals (cs : List (Term × List Step)) (sts : List Step) : List Step :=
+  if cs.isEmpty then sts else sts.flatMap fun
+    | st@(.skolem k _ _) => (cs.lookup k).getD [st]
+    | st => [st]
+
 /-- Steps that make the constants `ks` values at which the facts `φs` hold, where some values do:
 for each constant `k`, from the first, the counterexample (`Step.skolem`) of the quantifier over
 `k` of the negation of the conjunction of the facts with the constants after `k` bound, by a
@@ -3614,12 +3651,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- have the definitions of their clauses: a name may give that of a representative the value itself, where it is its own
     let isBool := fun (c : Term) => decide (__smtx_typeof (__eo_to_smt c) = .Bool)
     let cxsAt := cxDefsAt counts ruleTerms
-    let closeCx (cxsAt : List (Nat × Term × Term × Term)) := closeAll (cxsAt.map fun (i, c, u, g) =>
+    let meantCx (cxsAt : List (Nat × Term × Term × Term)) := cxsAt.map fun (i, c, u, g) =>
       if !isBool c || (cxsAt.find? fun e => e.1 == i && isBool e.2.1).any (·.2.1 == c) then (c, u, g) else
       let m := defs.findSome? fun d => match d with
         | .Apply (.Apply (.UOp .eq) v) m => if v == c && v != m then some m else none
         | _ => none
-      (c, m.getD u, g))
+      (c, m.getD u, g)
+    let closeCx (cxsAt : List (Nat × Term × Term × Term)) := closeAll (meantCx cxsAt)
     let closed := closeCx cxsAt
     let defsT := defTable defs
     -- the typings of sets unfolded at their element and their rest, folded (`foldSetTypings`)
@@ -3676,6 +3714,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instances, where the counterexamples stay: a clause may define one that is a set by its element and its rest
     let cxsAtK := cxsAt.filter fun e => !(constNumber e.2.1).any stated.contains
     let closedK := closeCx cxsAtK
+    let meantK := meantCx cxsAtK
     -- a symbol whose definition uses a counterexample comes after it: the instance doesn't keep it
     let edges : List (Nat × Nat) := if cxFirst.isEmpty then [] else
       ((cxsAt.map fun e => (e.2.1, e.2.2.1)) ++ fresh.filterMap fun st => match st with
@@ -3726,9 +3765,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             let us := uses c
             -- the instances inside come first
             if sks.any fun (_, c', _, r) => r.isNone && c' != c && (constNumber c').any us.contains then e else
-            let uσ := replaceAll qs (replaceAll σ (replaceAll qs u))
-            let uqs := [failPaths, failDefs].map fun fs =>
-              replaceAll qs (foldSetTypingsR (closeDefs defsT 8 (replaceAll fs uσ)))
+            -- as the names of the certificate say it, whose guards are the calls of the typing symbols
+            let uqs := ((meantK.lookup c).toList.map (·.1) ++ [u]).eraseDups.flatMap fun u =>
+              let uσ := replaceAll qs (replaceAll σ (replaceAll qs u))
+              [failPaths, failDefs].map fun fs =>
+                replaceAll qs (foldSetTypingsR (closeDefs defsT 8 (replaceAll fs uσ)))
             (i, c, u, match statedSkolems[i]? with
               | some [n] => uqs.findSome? fun uq =>
                   (statedCounterexample queryNames (freshAt.getD i []) n uq fun i => known i || stated.contains i).map fun (k, q) =>
@@ -4112,8 +4153,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
     let facts := refls ++ facts ++ cyclic ++ strict
     .ok { assums := [], base,
-          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
-            (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
+          fresh := withRationals (rationalSteps (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ)))
+            (withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
+              (addDefinitions eqs base fresh (defs ++ copies ++ falses))),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues,
