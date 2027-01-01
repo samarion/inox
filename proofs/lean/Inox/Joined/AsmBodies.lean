@@ -202,12 +202,7 @@ structure BodiesOk (P : Program) (S : USig) : Prop where
   it : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P → (∃ p, Assumed p body) →
     opsE (fnFits P) (sigFits S) (selFits P) body = true ∧ BodyOk P S (qs.zip (erase_all pts)) body
 
-/-- **Type checks survive the replacement of type parameters by declared types with an equality.** -/
-def SpecsAll (P : Program) : Prop :=
-  ∀ τ : List (Id × Ty), (∀ x T, τ.lookup x = some T →
-    eqTy (pSs P) (eqSorts (pCs P) (pSs P) false) false T = true ∧ declared_type (pSs P) T = true) → Specs P τ
-
-theorem BodyOk.root (hSp : SpecsAll P) {S : USig} {Γ : List (Id × Ty)} {e : Expr} (h : BodyOk P S Γ e) : RootOk P S Γ e := by
+theorem BodyOk.root (hcl : closedTC P = true) {S : USig} {Γ : List (Id × Ty)} {e : Expr} (h : BodyOk P S Γ e) : RootOk P S Γ e := by
   obtain ⟨GT, T, hGT, hT, hA⟩ := h
   refine ⟨GT, T, hGT, hT, fun Δ p hp => ?_⟩
   rcases hA Δ p hp with h | h
@@ -219,19 +214,19 @@ theorem BodyOk.root (hSp : SpecsAll P) {S : USig} {Γ : List (Id × Ty)} {e : Ex
       rw [hC z] at he
       cases h0 : ibVarTy Δ z with
       | none => rw [h0] at he; cases he
-      | some T0 => rw [h0] at he; exact (eqTy_img (τ := σ) he).1
+      | some T0 => rw [h0] at he; exact (eqTy_imgT (τ := σ) he).1
     rw [h] at this; cases this
-  · exact foSpec_of_specOk h fun τ hτ => hSp τ fun x T hx => (hτ x T hx).2
+  · exact foSpec_of_specOk hcl h
 
 theorem not_error_of_assumed {p e : Expr} (h : Assumed p e) : isError e = false := by
   cases e <;> first | rfl | (cases h; simp [valKids] at *)
 
 /-- **The listed lambdas are checked where the bodies of the program are.** -/
-theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) (hSp : SpecsAll P) {S : USig} (h : BodiesOk P S) : RootsOk P S where
+theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) {S : USig} (h : BodiesOk P S) : RootsOk P S where
   sigs := h.sigs
   closed := h.closed
-  fn f tparams ids pts r body hm ha := (h.fn f tparams ids pts r body hm ha).2.root hSp
-  it f us qs pts r body hm ha := (h.it f us qs pts r body hm ha).2.root hSp
+  fn f tparams ids pts r body hm ha := (h.fn f tparams ids pts r body hm ha).2.root h.closed
+  it f us qs pts r body hm ha := (h.it f us qs pts r body hm ha).2.root h.closed
   lams Δ ps b hm ha := by
     have hz : ∀ (ids : List Id) (pts : List Ty) x U, ibVarTy (ids.zip (erase_all pts)) x = some U → erase U = U :=
       fun ids pts x U hx => by
@@ -244,7 +239,7 @@ theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) (hSp : SpecsAll P) {S 
       have hm := (mem_genLams.1 hm).2
       have hb := lamsOf_assumed hm ha
       obtain ⟨ho, hB⟩ := h.fn _ _ _ _ _ _ hd ⟨p, hb⟩
-      exact ⟨opsE_lamsOf _ ho hm, (bodyOk_lamsOf hO _ hB (hz ids pts) hm (not_error_of_assumed hb)).root hSp⟩
+      exact ⟨opsE_lamsOf _ ho hm, (bodyOk_lamsOf hO _ hB (hz ids pts) hm (not_error_of_assumed hb)).root h.closed⟩
     · obtain ⟨f, us, qs, pts, r, body⟩ := d
       dsimp only at hm
       split at hm
@@ -260,7 +255,7 @@ theorem rootsOk_of_bodies {O : Oracle} (hO : O.SoundRest) (hSp : SpecsAll P) {S 
           rw [List.append_nil] at this
           rw [← this, lamCtx, paramCtx, esubsts_nil]
         exact ⟨opsE_lamsOf _ (by simpa only [opsE] using ho) hm,
-          (bodyOk_lamsOf hO _ (.lambda hg (by rw [hc]; exact hB)) (fun x U h => by cases h) hm rfl).root hSp⟩
+          (bodyOk_lamsOf hO _ (.lambda hg (by rw [hc]; exact hB)) (fun x U h => by cases h) hm rfl).root h.closed⟩
 end
 
 end Inox.Joined

@@ -1704,6 +1704,7 @@ instance [EvalAdmits A P] : Takes A P (some (askLeaf A P rel)) where
   syn := fun L h => by cases h; trivial
   asks := leafAsks_ask.2
   parts := lamsOk_parts
+  partsAt := fun _ h1 h2 => lamsAt_parts.1 ⟨h1, h2⟩
   body := fun hGT hb hbd1 hbd2 hval1 hval2 hag hA1 hA2 => lamsAt_parts.1
     ⟨EvalLams.apply hGT hb hbd1 hval1 hag hA1, EvalLams.apply hGT hb hbd2 hval2 hag hA2⟩
   tys := fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, fun _ hL => by cases hL; trivial⟩

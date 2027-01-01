@@ -743,11 +743,12 @@ theorem readInput_withUsed (certificate : Sexp) (sk gd ps : Bool) :
 (`withVarDecls`), and the types of tuples whose components the script gives the same sorts
 share a datatype in them (`shareTuples`). Those whose proofs only assume what they use (`withUsed`) need fewer facts of the
 script to hold. Those with all the facts may still be accepted where they aren't, as one fact can follow from another that the
-proof doesn't use. The former are first, as they are quicker to read: this only changes the time. -/
+proof doesn't use. The former are first where the certificate has quotients, as their facts are slow to show, and last otherwise,
+as the search for a fact that needs one left out may take long: this only changes the time. -/
 def certificatesOf (certificate : Sexp) : List Sexp :=
   let c := withVarDecls (shareTuples certificate)
   let cs := ((withDefs c).map withVarDecls).toList ++ [c]
-  cs.map withUsed ++ cs
+  if (atomsInto {} certificate).contains "quotient" then cs.map withUsed ++ cs else cs ++ cs.map withUsed
 
 theorem readInput_certificatesOf {certificate c : Sexp} (h : c ∈ certificatesOf certificate) (sk gd ps : Bool) :
     readInput c sk gd ps = readInput certificate sk gd ps := by
@@ -768,6 +769,8 @@ theorem readInput_certificatesOf {certificate c : Sexp} (h : c ∈ certificatesO
     exact (readInput_withUsed _ _ _ _).trans (key d hd)
   unfold certificatesOf at h
   dsimp only at h
-  exact (List.mem_append.mp h).elim key' (key c)
+  split at h
+  · exact (List.mem_append.mp h).elim key' (key c)
+  · exact (List.mem_append.mp h).elim (key c) key'
 
 end Inox.Certify

@@ -5,6 +5,7 @@ public import Inox.TypedEncoder
 public import Inox.ErasedEval
 public import Inox.Joined.AsmsFixed
 public import Inox.Joined.NoAsm
+public import Inox.Joined.PureTys
 public import Inox.Joined.FcTy
 public import Inox.Joined.KeyCheck
 public import Inox.Joined.LamTREval.Base
@@ -86,23 +87,24 @@ def makeLow (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (c :
   | some g => callLow silent r k g
   | none => true
 
-/-- The parts of `Q`, without lambdas and assumptions. -/
-def noNested (Q : Parts) : Parts := { Q with lam := fun _ _ _ => false, asm := fun _ _ => false }
+/-- The parts of `Q` without assumptions, whose lambdas are pure and name types of `arg`. -/
+def noNested (arg : Ty → Bool) (Q : Parts) : Parts :=
+  { Q with lam := fun Γ ps b => typesE arg (.Lambda ps b) && Q.lam Γ ps b, asm := fun _ _ => false }
 
 /-- The parts of the expressions of the rank `k`, where the functions are of the ranks `r`. The operands of what they assume
-have no lambdas and no assumptions, and what they assume quantifies over types of `quant`. -/
-def rankParts (quant : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
+have no assumptions, and their lambdas are pure and name types of `arg` (`noNested`); what they assume quantifies over types of
+`quant`. -/
+def rankParts (quant arg : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
   | 0 =>
     { call := callLow silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
   | k + 1 =>
     { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
-      lam := fun _ _ b => partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) [] b
-      asm := fun _ p => Inox.FMono.propForm p && operB quant
-        (partsOk (noNested (rankParts quant silent r P k)) (fun _ _ => some .UnitType) []) p }
+      lam := fun _ _ b => partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) [] b
+      asm := fun _ p => operB quant (partsOk (noNested arg (rankParts quant arg silent r P k)) (fun _ _ => some .UnitType) []) p }
 
 /-- The expression is of the rank `k`. -/
 def rankedE (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (e : Expr) : Bool :=
-  partsOk (rankParts (quantTy (pCs P) (pSs P)) silent r P k) (fun _ _ => some .UnitType) [] e
+  partsOk (rankParts (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) silent r P k) (fun _ _ => some .UnitType) [] e
 
 section
 mutual

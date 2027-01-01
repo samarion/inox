@@ -122,10 +122,10 @@ def instB (GT : List TInst) (q : TInst) : Bool :=
   match q.1 with
   | .UninterpretedFun _ => false
   | .Assumption p σ Γ => q.2.1.isEmpty && q.2.2.1.isEmpty && ebeq q.2.2.2 .BooleanType &&
-      !eqVarsE (pCs P) (pSs P) Γ p && !eqVars (pCs P) (pSs P) Γ p && fnsAssume (progFuns P) p &&
+      mmE false p && !eqVarsE (pCs P) (pSs P) Γ p && !eqVars (pCs P) (pSs P) Γ p && fnsAssume (progFuns P) p &&
       propTc (pCs P) (pSs P) GT σ Γ p
   | .DefinedFun g => tcGtOne (progFuns P) (pCs P) (pSs P) GT q && match lookup_fun (progFuns P) g with
-    | .Ok (.FunDef _ tparams _ pts r body) => onlyB tparams body &&
+    | .Ok (.FunDef _ tparams _ pts r body) => onlyB tparams body && mmE false body &&
         (pts.all fun T => (tyParsIn (erase T)).all tparams.contains) && (tyParsIn (erase r)).all tparams.contains
     | _ => false
 
@@ -179,7 +179,7 @@ theorem tabOk_of_inst {S : USig} (hS : SigsOk P S) {G U D : List TInst} (h : G.a
     | Assumption p σ Γ =>
       simp only [instB, Bool.and_eq_true, List.isEmpty_iff] at this
       simp only [Prod.mk.injEq]
-      exact ⟨this.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.2⟩
+      exact ⟨this.1.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.1.2⟩
     | DefinedFun g =>
       simp only [instB, tcGtOne, Bool.and_eq_true] at this
       replace this := this.1
@@ -196,7 +196,7 @@ theorem tabOk_of_inst {S : USig} (hS : SigsOk P S) {G U D : List TInst} (h : G.a
     | UninterpretedFun => cases this
     | Assumption p σ Γ =>
       simp only [instB, Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at this
-      exact ⟨⟨this.1.1.1.1.1.1, this.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.2⟩, .base this.1.1.2 this.1.2 (propTc_mono hA this.2)⟩
+      exact ⟨⟨this.1.1.1.1.1.1.1, this.1.1.1.1.1.1.2, ebeq_sound this.1.1.1.1.1.2⟩, .base this.1.1.2 this.1.2 (propTc_mono hA this.2)⟩
     | DefinedFun g =>
       simp only [instB, tcGtOne, Bool.and_eq_true] at this
       replace this := this.1
@@ -213,8 +213,8 @@ theorem tabOk_of_inst {S : USig} (hS : SigsOk P S) {G U D : List TInst} (h : G.a
   · intro g hk nm tparams ids pts r body hl
     have := hg q hq
     simp only [instB, hk, hl, Bool.and_eq_true] at this
-    obtain ⟨-, ⟨h1, h2⟩, h3⟩ := this
-    exact ⟨Inox.Input.exprEq_eq h1, fun T hT x hx => List.contains_iff_mem.1 (List.all_eq_true.1 (List.all_eq_true.1 h2 T hT) x hx),
+    obtain ⟨-, ⟨⟨h1, h4⟩, h2⟩, h3⟩ := this
+    exact ⟨⟨Inox.Input.exprEq_eq h1, h4⟩, fun T hT x hx => List.contains_iff_mem.1 (List.all_eq_true.1 (List.all_eq_true.1 h2 T hT) x hx),
       fun x hx => List.contains_iff_mem.1 (List.all_eq_true.1 h3 x hx)⟩
   · exact hD.1.fn q hq
   · intro f hk
@@ -225,10 +225,10 @@ theorem tabOk_of_inst {S : USig} (hS : SigsOk P S) {G U D : List TInst} (h : G.a
   · intro p s1 Γ1 hk
     have := hg q hq
     simp only [instB, hk, Bool.and_eq_true, Bool.not_eq_true'] at this
-    exact ⟨this.1.1.1.2, this.1.2, propTc_mono hA this.2⟩
+    exact ⟨this.1.1.1.1.2, this.1.1.1.2, this.1.2, propTc_mono hA this.2⟩
   · intro p s1 Γ1 hk
-    obtain ⟨h1, h2, h3⟩ := hD.1.asm q hq p s1 Γ1 hk
-    exact ⟨h1, h2, propTc_mono hA' h3⟩
+    obtain ⟨h0, h1, h2, h3⟩ := hD.1.asm q hq p s1 Γ1 hk
+    exact ⟨h0, h1, h2, propTc_mono hA' h3⟩
 
 /-! ## The instances of an assumption and of a body -/
 
@@ -279,7 +279,8 @@ def asmTable (R : InputRead) (p : Expr) : List TInst × List TInst :=
 def asmB (R : InputRead) (okU : List TInst → Bool) (Δ : List (Id × Ty)) (p : Expr) : Bool :=
   !eqVarsE R.ctors R.sorts Δ p ||
     let (G, U) := asmTable R p
-    okU U && G.all (instB R.program (G ++ U)) && opT R.program (G ++ U) [] (fvCtx Δ p) p && onlyB (varTps Δ p) p
+    okU U && G.all (instB R.program (G ++ U)) && opT R.program (G ++ U) [] (fvCtx Δ p) p && onlyB (varTps Δ p) p &&
+      mmE false p && (varTps Δ p).all (boundTps R.program).contains
 
 /-- The instances of the functions that `e` calls, and of what it assumes, with its type parameters for themselves. -/
 def bodyTable (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Nat → List TInst
@@ -350,11 +351,11 @@ theorem bodyB_ok {R : InputRead} {okU : List TInst → Bool} {is : List Interpre
   refine ⟨_, T, bodyTable_sig Γ hT 4, hT', fun Δ p hp => ?_⟩
   have := asmsAll_ok (P := R.program) (AsmOf.reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl hp) h.2
   simp only [asmB, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at this
-  refine this.imp id fun ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ => ?_
+  refine this.imp id fun ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ => ?_
   obtain ⟨D, hD⟩ := hU _ h1
   exact ⟨_, tabOk_of_inst hS h2 hD, opT_mono (instAgree_app hD.2)
     ((opT_reP (P := { R with interps := is }.program) (P' := R.program) rfl rfl _ p (Nat.lt_succ_self _)).trans h3),
-    Inox.Input.exprEq_eq h4⟩
+    Inox.Input.exprEq_eq h4, h5, fun x hx => List.all_eq_true.1 h6 x hx⟩
 
 /-! ## The types of the uninterpreted functions -/
 

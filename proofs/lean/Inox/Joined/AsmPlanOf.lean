@@ -146,7 +146,7 @@ noncomputable def planParts (P : Program) (GT : List (Callee × List Ty × List 
   | k + 1 =>
     { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
       lam := fun Γ ps b => partsOk (planParts P GT σ tys O silent r k) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b
-      asm := fun Γ p => decide (∃ GT', GTOk P GT' ∧ PropR O P (planParts P GT' σ tys O silent r k) GT' σ tys (eraseCtx Γ) p) }
+      asm := fun Γ p => decide (∃ GT', GTOk P GT' ∧ OperR P (planParts P GT' σ tys O silent r k) GT' σ tys (eraseCtx Γ) p) }
 
 section
 variable {P : Program}
@@ -190,40 +190,35 @@ theorem quantTy_ok {T : Ty} (h : quantTy (pCs P) (pSs P) T = true) (tys : List T
   unfold QuantOk; rw [fc_resolve tys h]; exact h
 
 variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding} {O : Oracle}
-  {quant : Ty → Bool} (hquant : ∀ T, quant T = true → QuantOk P tys T)
+  {quant arg : Ty → Bool} (hquant : ∀ T, quant T = true → QuantOk P tys T)
 
 section
 variable {Q R : Parts} {ok : List (Id × Ty) → Expr → Bool}
   (hok : ∀ Δ Γ e, partsOk Q (fun _ _ => some .UnitType) Δ e = true → ok Γ e = true →
-    partsOk R (tcE (pCs P) (pSs P) GT σ) Γ e = true ∧ (∀ Θ ps b, ¬LamIn P GT σ Γ e Θ ps b) ∧ ∀ Θ p, ¬AsmOf P GT σ Γ e Θ p)
+    partsOk R (tcE (pCs P) (pSs P) GT σ) Γ e = true ∧ LamsPlain P GT σ tys Γ e)
 include hok
 
 theorem operR_bool {e : Expr} {Γ : List (Id × Ty)} (h : partsOk Q (fun _ _ => some .UnitType) [] e = true)
     (h' : (isTy .BooleanType (tcE (pCs P) (pSs P) GT σ Γ e) && ok Γ e) = true) :
-    OperR O P R GT σ tys Γ e ∧ (Inox.FMono.propForm e = true → PropR O P R GT σ tys Γ e) := by
+    OperR P R GT σ tys Γ e := by
   rw [Bool.and_eq_true] at h'
-  have ht := isTy_some h'.1
   obtain ⟨hq, hl⟩ := hok _ _ _ h h'.2
-  refine ⟨.bool ht rfl hq (.inl hl), fun hf => ?_⟩
-  exfalso
-  cases e <;> first
-    | (cases hf; done)
-    | (simp only [tcE] at ht; split at ht <;> cases ht)
+  exact .bool (isTy_some h'.1) rfl hq hl
 
 include hquant in
-/-- An operand that both checks take is of `OperR`, and a proposition of `PropR`. -/
+/-- An operand that both checks take is of `OperR`. -/
 theorem operR_of : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ : List (Id × Ty),
     operB quant (partsOk Q (fun _ _ => some .UnitType) []) e = true → operT P GT σ ok Γ e = true →
-      OperR O P R GT σ tys Γ e ∧ (Inox.FMono.propForm e = true → PropR O P R GT σ tys Γ e)
+      OperR P R GT σ tys Γ e
   | 0, _, h => by omega
   | s + 1, e, hs => by
     intro Γ h h'
     have ih : ∀ a : Expr, sizeOf a < s → ∀ {Γ : List (Id × Ty)},
         operB quant (partsOk Q (fun _ _ => some .UnitType) []) a = true → operT P GT σ ok Γ a = true →
-          OperR O P R GT σ tys Γ a := fun a ha _ h h' => (operR_of s a ha _ h h').1
+          OperR P R GT σ tys Γ a := fun a ha _ h h' => operR_of s a ha _ h h'
     have ihL : ∀ es : List Expr, sizeOf es < s →
         opersB quant (partsOk Q (fun _ _ => some .UnitType) []) es = true → opersT P GT σ ok Γ es = true →
-          ∀ a ∈ es, OperR O P R GT σ tys Γ a := by
+          ∀ a ∈ es, OperR P R GT σ tys Γ a := by
       intro es
       induction es with
       | nil => intro _ _ _ _ hm; cases hm
@@ -234,8 +229,7 @@ theorem operR_of : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ : List (Id 
         rcases List.mem_cons.1 hm with rfl | hm
         · exact ih _ (by omega) h.1 h'.1
         · exact ihe (by omega) h.2 h'.2 a hm
-    have mk : ∀ {p}, PropR O P R GT σ tys Γ p → OperR O P R GT σ tys Γ p ∧ (Inox.FMono.propForm p = true → PropR O P R GT σ tys Γ p) :=
-      fun h => ⟨.prop h, fun _ => h⟩
+    have mk : ∀ {p}, PropR P R GT σ tys Γ p → OperR P R GT σ tys Γ p := .prop
     cases e
     case Forall ps b =>
       simp only [operB, operT, Bool.and_eq_true, List.all_eq_true] at h h'
@@ -268,46 +262,71 @@ theorem operR_of : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ : List (Id 
     all_goals exact operR_bool hok (by simpa only [operB] using h) (by simpa only [operT] using h')
 end
 
-/-- An expression without lambdas and assumptions has none where the types of its parts are taken into account. -/
-theorem noNested_typed {Q R : Parts} (hp : Q.prop = false) {Δ Γ : List (Id × Ty)} {e : Expr}
-    (h : partsOk (noNested Q) (fun _ _ => some .UnitType) Δ e = true)
-    (h' : partsOk R (tcE (pCs P) (pSs P) GT σ) Γ e = true) :
-    partsOk { Parts.all with lam := fun _ _ _ => false, asm := fun _ _ => false } (tcE (pCs P) (pSs P) GT σ) Γ e = true :=
-  partsOk_conv (Q1 := noNested Q) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ h => by cases h)
-    (fun _ _ _ h => by cases h) hp rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
+/-- The parts of the expressions that assume nothing and whose lambdas are pure and name types of `q`. -/
+def plainParts (q : Ty → Bool) : Parts := { Parts.all with lam := fun _ ps b => typesE q (.Lambda ps b), asm := fun _ _ => false }
 
-include hquant in
+/-- The lambdas of operands of what expressions assume are pure where the types of the parts are taken into account. -/
+theorem noNested_plain {Q : Parts} (hp : Q.prop = false) {q : Ty → Bool} (hq : ∀ T, arg T = true → q T = true)
+    {Δ Γ : List (Id × Ty)} {e : Expr} (h : partsOk (noNested arg Q) (fun _ _ => some .UnitType) Δ e = true) :
+    partsOk (plainParts q) (tcE (pCs P) (pSs P) GT σ) Γ e = true :=
+  partsOk_conv (Q1 := noNested arg Q) (Q2 := .all) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ _ _ h _ => typesE_mono hq _ (Bool.and_eq_true_iff.1 h).1)
+    (fun _ _ _ h => by cases h) hp rfl _ e (Nat.lt_succ_self _) Δ Γ h (partsOk_all _ _)
+
+theorem plain_noAsm {q : Ty → Bool} (hq : ∀ T, q T = true → declared_type (pSs P) T = true) {Γ Δ : List (Id × Ty)} {e p : Expr}
+    (h : partsOk (plainParts q) (tcE (pCs P) (pSs P) GT σ) Γ e = true) : ¬AsmOf P GT σ Γ e Δ p := fun hp => by
+  rcases partsOk_asm hp h with h | ⟨_, ps, b, h, ha⟩
+  · cases h
+  · have hb := typesE_pure hq _ h
+    simp only [pure_expr, Bool.and_eq_true] at hb
+    exact absurd hb.2 (by rw [not_assumed_of_pure ha.assumed]; simp)
+
+theorem argAt_declared (tys : List TypeBinding) (T : Ty) (h : argAt (pSs P) tys T = true) : declared_type (pSs P) T = true := by
+  simp only [argAt, Bool.and_eq_true] at h; exact declared_of_resolve tys T h.1 h.2
+
+theorem nameTy_declared (T : Ty) (h : nameTy (pSs P) T = true) : declared_type (pSs P) T = true :=
+  (Bool.and_eq_true_iff.1 h).2
+
+variable (harg : ∀ T, arg T = true → argAt (pSs P) tys T = true)
+
+include harg in
+/-- Operands of what expressions assume are of `LamsPlain`. -/
+theorem noNested_lams {Q : Parts} (hp : Q.prop = false) {Δ Γ : List (Id × Ty)} {e : Expr}
+    (h : partsOk (noNested arg Q) (fun _ _ => some .UnitType) Δ e = true) : LamsPlain P GT σ tys Γ e :=
+  have h1 : partsOk (plainParts (argAt (pSs P) tys)) (tcE (pCs P) (pSs P) GT σ) Γ e = true := noNested_plain hp harg h
+  ⟨fun _ _ _ hm => partsOk_lam hm h1, fun _ _ => plain_noAsm (argAt_declared tys) h1⟩
+
+include hquant harg in
 /-- An expression of the rank `k` in which what is assumed type checks is of `planParts`. -/
 theorem planParts_of {silent : Id → Bool} {r : Id → Nat} : ∀ (k m : Nat) {GT : List (Callee × List Ty × List Ty × Ty)} (e : Expr)
     (Δ Γ : List (Id × Ty)),
-    partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) Δ e = true →
+    partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) Δ e = true →
       partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
         partsOk (planParts P GT σ tys O silent r k) (tcE (pCs P) (pSs P) GT σ) Γ e = true
-  | 0, m, GT, e, Δ, Γ, h, h' => partsOk_conv (Q1 := rankParts quant silent r P 0) (Q3 := planParts P GT σ tys O silent r 0) (fun _ h => h)
+  | 0, m, GT, e, Δ, Γ, h, h' => partsOk_conv (Q1 := rankParts quant arg silent r P 0) (Q3 := planParts P GT σ tys O silent r 0) (fun _ h => h)
       (fun _ h => h) (fun _ _ _ _ h => by cases h) (fun _ _ _ h => by cases h) rfl rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
-  | k + 1, 0, GT, e, Δ, Γ, h, h' => partsOk_conv (Q1 := rankParts quant silent r P (k + 1)) (Q2 := typedParts P GT σ 0)
+  | k + 1, 0, GT, e, Δ, Γ, h, h' => partsOk_conv (Q1 := rankParts quant arg silent r P (k + 1)) (Q2 := typedParts P GT σ 0)
       (Q3 := planParts P GT σ tys O silent r (k + 1)) (fun _ h => h)
       (fun _ h => h) (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h) rfl rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
-  | k + 1, m + 1, GT, e, Δ, Γ, h, h' => partsOk_conv (Q1 := rankParts quant silent r P (k + 1)) (Q2 := typedParts P GT σ (m + 1))
+  | k + 1, m + 1, GT, e, Δ, Γ, h, h' => partsOk_conv (Q1 := rankParts quant arg silent r P (k + 1)) (Q2 := typedParts P GT σ (m + 1))
       (Q3 := planParts P GT σ tys O silent r (k + 1)) (fun _ h => h)
       (fun _ h => h) (fun _ Γ ps b h h' => planParts_of k m b [] (paramCtx σ ps ++ Γ) h h')
       (fun _ Γ p h h' => by
-        simp only [rankParts, Bool.and_eq_true] at h
+        simp only [rankParts] at h
         simp only [typedParts, decide_eq_true_eq] at h'
         simp only [planParts, decide_eq_true_eq]
         obtain ⟨GT', hg, h'⟩ := h'
-        refine ⟨GT', hg, ?_⟩
-        refine (operR_of hquant (Q := noNested (rankParts quant silent r P k)) (fun Δ Γ e h h' => ⟨?_, ?_, ?_⟩) _ p
-          (Nat.lt_succ_self _) _ h.2 h').2 h.1
+        refine ⟨GT', hg, operR_of hquant (Q := noNested arg (rankParts quant arg silent r P k)) (fun Δ Γ e h h' => ⟨?_, ?_⟩) _ p
+          (Nat.lt_succ_self _) _ h h'⟩
         · refine planParts_of k m e Δ Γ ?_ h'
-          exact partsOk_conv (Q1 := noNested (rankParts quant silent r P k)) (Q2 := .all)
-            (Q3 := rankParts quant silent r P k) (tc := fun _ _ => some .UnitType) (fun _ h => h) (fun _ h => h)
-            (fun _ _ _ _ h => by cases h) (fun _ _ _ h => by cases h) (by cases k <;> rfl) (by cases k <;> rfl) _ e
+          exact partsOk_conv (Q1 := noNested arg (rankParts quant arg silent r P k)) (Q2 := .all)
+            (Q3 := rankParts quant arg silent r P k) (tc := fun _ _ => some .UnitType) (fun _ h => h) (fun _ h => h)
+            (fun Δ Γ ps b h _ => by
+              have := (Bool.and_eq_true_iff.1 h).2
+              cases k <;> exact this)
+            (fun _ _ _ h => by cases h) (by cases k <;> rfl) (by cases k <;> rfl) _ e
             (Nat.lt_succ_self _) Δ Δ h (partsOk_all _ _)
-        · intro Θ ps b hm
-          exact absurd (partsOk_lam hm (noNested_typed (by cases k <;> rfl) h h')) (by simp)
-        · intro Θ q hq
-          rcases partsOk_asm hq (noNested_typed (by cases k <;> rfl) h h') with h | ⟨_, _, _, h, _⟩ <;> cases h) rfl rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
+        · exact noNested_lams harg (by cases k <;> rfl) h) rfl rfl _ e (Nat.lt_succ_self _) Δ Γ h h'
 end
 
 /-! ## Evaluation that comes to no assumption -/
@@ -538,12 +557,12 @@ structure AsmsTyped (O : Oracle) (P : Program) (silent : Id → Bool) (r : Id �
     CtxBound Γ vs (.Lambda ps b) → CtxVA (.admitted O P) P Γ vs → TyAgree σ tys →
     CloAsk (.admitted O P) (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs)) →
-    ∃ k m, partsOk (rankParts (quantAt P tys) silent r P k) (fun _ _ => some .UnitType) [] b = true ∧
+    ∃ k m, partsOk (rankParts (quantAt P tys) (argAt (pSs P) tys) silent r P k) (fun _ _ => some .UnitType) [] b = true ∧
       partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b = true
   asms : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding}
     {p : Expr}, GTOk P GT → TyAgree σ tys → assumedAt GT σ Γ p = true → AsmFrom P tys p →
     eqVarsE (pCs P) (pSs P) Γ p = false → CtxBound Γ vs p → CtxVA (.admitted O P) P Γ vs →
-    ∃ k m, (rankParts (quantAt P tys) silent r P k).asm [] p = true ∧
+    ∃ k m, (rankParts (quantAt P tys) (argAt (pSs P) tys) silent r P k).asm [] p = true ∧
       (typedParts P GT σ m).asm Γ p = true
 
 /-- **A program that passes the check has ranks**, if what it assumes type checks. -/
@@ -570,7 +589,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
         obtain ⟨rfl, hmem⟩ := lookup_fun_mem_na hl
         have := hf _ hmem
         simp only [hs, Bool.false_and, Bool.false_or] at this
-        exact planParts_of (fun _ h => quantTy_ok h tys) (r nm) m body [] _ this hm
+        exact planParts_of (fun _ h => quantTy_ok h tys) (fun _ h => nameTy_ok h tys) (r nm) m body [] _ this hm
     interp := fun {k GT _ _ g} hGT h => by
       have h : callLow (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
       by_cases hs : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true
@@ -581,7 +600,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
         obtain ⟨rfl, -, hmem⟩ := lookup_interpretation_spec hl
         have := hi _ hmem
         simp only [hs, Bool.false_and, Bool.false_or] at this
-        exact planParts_of (fun _ h => quantTy_ok h tys) (r f') m body [] _ this hm
+        exact planParts_of (fun _ h => quantTy_ok h tys) (fun _ h => nameTy_ok h tys) (r f') m body [] _ this hm
     lam := fun {k _ _ _ _ _ _} _ h => by
       cases k with
       | zero => cases h
@@ -595,10 +614,10 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
         exact ⟨GT', k, hg, Nat.lt_succ_self k, h⟩
     clo := fun hGT hU hb hv hag hA => by
       obtain ⟨k, m, hr, hm⟩ := hT.clo hGT hU hb hv hag hA
-      exact ⟨_, k, hGT, hU, planParts_of (fun _ h => h) k m _ [] _ hr hm⟩
+      exact ⟨_, k, hGT, hU, planParts_of (fun _ h => h) (fun _ h => h) k m _ [] _ hr hm⟩
     asms := fun {GT σ Γ tys _ p} hGT hag hp ha hv hb hx => by
       obtain ⟨k, m, hr, hm⟩ := hT.asms hGT hag hp ha hv hb hx
-      have := planParts_of (tys := tys) (quant := quantAt P tys) (fun _ h => h) (O := O) (P := P) (silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P))
+      have := planParts_of (tys := tys) (quant := quantAt P tys) (arg := argAt (pSs P) tys) (fun _ h => h) (fun _ h => h) (O := O) (P := P) (silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P))
           (r := r) (σ := σ) k m (GT := GT) (.PropAssume p .UnitLiteral) [] Γ
         (by simp only [partsOk, hr, Bool.and_self]) (by simp only [partsOk, hm, Bool.and_self])
       simp only [partsOk, Bool.and_true] at this
@@ -611,11 +630,11 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
 
 /-- **What a program that passes the check assumes about function values holds alike of values that give the same results**, if
 it type checks. -/
-theorem asmsAlike_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
-    {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
+theorem asmsAlike_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hP : AdmitsPure O P)
+    (hpp : progPartial P = false) {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
     (hA : AsmsTyped O P (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r) : AsmsAlike O P := by
   have hc := h
   simp only [rankedBy, Bool.and_eq_true] at hc
-  exact asmsAlike_of_plan hO hR hT hpp (fieldLvls_of (List.all_eq_true.1 hc.2)) (asmPlan_of_ranked hO h hA)
+  exact asmsAlike_of_plan hO hR hT hpp (fieldLvls_of (List.all_eq_true.1 hc.2)) (asmPlan_of_ranked hO h hA) hP
 
 end Inox.Joined

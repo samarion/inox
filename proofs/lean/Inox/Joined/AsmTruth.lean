@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.AsmLevels
+public import Inox.Joined.PureTys
 public import Inox.ConstFns
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.NoAsmTypesDet
@@ -35,17 +36,23 @@ open Inox.Semantics Inox.Bridge Inox.QEquiv Inox.AsmConverse Inox.TypeSubst
 refinements whose values hold no functions. -/
 def QuantOk (P : Program) (tys : List TypeBinding) (T : Ty) : Prop := FcB P (fun _ => false) (Intended.resolveT tys T)
 
+/-- The expression `e` assumes nothing, and its lambdas are pure and name types that stand for declared types without
+refinements with the type bindings `tys`. -/
+def LamsPlain (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (tys : List TypeBinding)
+    (Γ : List (Id × Ty)) (e : Expr) : Prop :=
+  (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → typesE (argAt (pSs P) tys) (.Lambda ps b) = true) ∧ ∀ Δ p, ¬AsmOf P GT σ Γ e Δ p
+
 section
-variable (O : Oracle) (P : Program) (Q : Parts) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+variable (P : Program) (Q : Parts) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
   (tys : List TypeBinding)
 
 mutual
-/-- `e` is a Boolean expression of the parts `Q` that type checks, or a proposition of `PropR`. The semantics admits the
-closures that its evaluation makes. -/
+/-- `e` is a Boolean expression of the parts `Q` that type checks, or a proposition of `PropR`. Its lambdas are
+of `LamsPlain`, so that the semantics admits their closures. -/
 inductive OperR : List (Id × Ty) → Expr → Prop
   | bool {Γ : List (Id × Ty)} {e : Expr} {U : Ty} (ht : tcE (pCs P) (pSs P) GT σ Γ e = some U) (hU : erase U = .BooleanType)
       (hq : partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true)
-      (hl : LamsFit (.admitted O P) P GT σ tys Γ e) : OperR Γ e
+      (hl : LamsPlain P GT σ tys Γ e) : OperR Γ e
   | prop {Γ : List (Id × Ty)} {p : Expr} (h : PropR Γ p) : OperR Γ p
 
 /-- The operands of the proposition `p` are of `OperR`, and its quantifiers over types of `QuantOk`. -/
@@ -167,7 +174,7 @@ theorem quant_closed (hag : TyAgree σ tys) {Ts : List Ty} (h : ∀ T ∈ Ts, Qu
     erase_all (Ts.map (esubst fun x => σ.lookup x)) = Intended.resolveA tys Ts := by
   rw [← tyAgree_map hag, fc_erase_all (quant_types h)]
 
-theorem PropR.form {Γ : List (Id × Ty)} {p : Expr} (h : PropR O P Q GT σ tys Γ p) : Inox.FMono.propForm p = true := by
+theorem PropR.form {Γ : List (Id × Ty)} {p : Expr} (h : PropR P Q GT σ tys Γ p) : Inox.FMono.propForm p = true := by
   cases h <;> rfl
 
 theorem fc_simple {T : Ty} (h : FcB P (fun _ => false) T) : Inox.Quotient.simpleT T = true := by
@@ -254,10 +261,10 @@ def SubFree (a p : Expr) : Prop := ∀ z, occurs_free z a = true → occurs_free
 /-- **The definition of a proposition reads the truths of its operands only positively.** `qa1` answers for the
 environment `vs1` and `qa2` for `vs2`. -/
 theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Question → Bool}
-    {vs1 vs2 : List Binding} {Γ : List (Id × Ty)} {p : Expr} (h : PropR O P Q GT σ tys Γ p)
-    (hop : ∀ e, sizeOf e < sizeOf p → OperR O P Q GT σ tys Γ e → SubFree e p → ∀ pos,
+    {vs1 vs2 : List Binding} {Γ : List (Id × Ty)} {p : Expr} (h : PropR P Q GT σ tys Γ p)
+    (hop : ∀ e, sizeOf e < sizeOf p → OperR P Q GT σ tys Γ e → SubFree e p → ∀ pos,
       qa1 (asksHolds P pos (.Env tys (cvars tys vs1 p)) e) = true → qa2 (asksHolds P pos (.Env tys (cvars tys vs2 p)) e) = true)
-    (hall : ∀ ps b, p = .Forall ps b → (∀ T ∈ param_types ps, QuantOk P tys T) → OperR O P Q GT σ tys (paramCtx σ ps ++ Γ) b → ∀ xs,
+    (hall : ∀ ps b, p = .Forall ps b → (∀ T ∈ param_types ps, QuantOk P tys T) → OperR P Q GT σ tys (paramCtx σ ps ++ Γ) b → ∀ xs,
       qa1 (.params_have_types P (.Env tys (cvars tys vs1 (.Forall ps (.BooleanLiteral true)))) xs ps) =
         qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) ∧
       (qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) = true →

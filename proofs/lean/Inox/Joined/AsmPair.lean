@@ -73,13 +73,6 @@ theorem quantAt_params : ∀ {rho ps : List IdPair} {xs ys : List Param}, pair_p
     simp only [param_types, List.all_cons, Bool.and_eq_true] at hq ⊢
     exact ⟨quantAt_pair h1 hq.1, quantAt_params h2 hq.2⟩
 
-/-- Propositions match propositions. -/
-theorem propForm_pair {rho ps : List IdPair} {p q : Expr} (h : pair_expr ta tb rho p q = some ps)
-    (hp : Inox.FMono.propForm p = true) : Inox.FMono.propForm q = true := by
-  cases p <;> first
-    | (cases hp; done)
-    | (unfold pair_expr at h; split at h <;> first | rfl | cases h)
-
 section
 variable {Q1 Q2 : Parts} (hc : ∀ g, Q1.call g = true → Q2.call g = true) (hct : ∀ c, Q1.ctor c = true → Q2.ctor c = true)
   (hpr : Q1.prop = true → Q2.prop = true) (hu : Q1.unint = true → Q2.unint = true)
@@ -203,26 +196,61 @@ end
 
 variable {silent : Id → Bool} {r : Id → Nat}
 
+/-- What matches an operand of what expressions of the parts `Q1` assume is one of the parts `Q2`, where they take what matches
+expressions of `Q1`. -/
+theorem noNested_pair {Q1 Q2 : Parts} (hc : ∀ g, Q1.call g = true → Q2.call g = true)
+    (hct : ∀ c, Q1.ctor c = true → Q2.ctor c = true) (hpr : Q1.prop = true → Q2.prop = true)
+    (hu : Q1.unint = true → Q2.unint = true)
+    (hq : ∀ {rho ps e f}, pair_expr ta tb rho e f = some ps → partsOk Q1 (fun _ _ => some .UnitType) [] e = true →
+      partsOk Q2 (fun _ _ => some .UnitType) [] f = true)
+    (h1 : ∀ Δ ps b, Q1.lam Δ ps b = Q1.lam [] ps b) (h2 : ∀ Δ ps b, Q2.lam Δ ps b = Q2.lam [] ps b)
+    {rho ps : List IdPair} {e f : Expr} (h : pair_expr ta tb rho e f = some ps)
+    (he : partsOk (noNested (argAt (pSs P) ta) Q1) (fun _ _ => some .UnitType) [] e = true) :
+    partsOk (noNested (argAt (pSs P) tb) Q2) (fun _ _ => some .UnitType) [] f = true := by
+  refine partsOk_pair (Q1 := noNested (argAt (pSs P) ta) Q1) (Q2 := noNested (argAt (pSs P) tb) Q2) hc hct hpr hu
+    (fun {Δ Δ' rho ps xs b ys c} h hl => ?_) (fun _ h => by cases h) _ e f (Nat.lt_succ_self _) h he
+  simp only [noNested, Bool.and_eq_true] at hl ⊢
+  refine ⟨typesE_pair (fun h hq => argAt_pair h hq) _ _ _ (Nat.lt_succ_self _) h hl.1, ?_⟩
+  have := hq h (by simp only [partsOk]; rw [← h1]; exact hl.2)
+  simp only [partsOk] at this
+  rw [h2]; exact this
+
+theorem rankParts_lam (quant arg : Ty → Bool) : ∀ (k : Nat) (Δ : List (Id × Ty)) (ps : List Param) (b : Expr),
+    (rankParts quant arg silent r P k).lam Δ ps b = (rankParts quant arg silent r P k).lam [] ps b
+  | 0, _, _, _ | _ + 1, _, _, _ => rfl
+
+theorem rankParts_same (quant arg quant' arg' : Ty → Bool) (k : Nat) :
+    (rankParts quant arg silent r P k).call = (rankParts quant' arg' silent r P k).call ∧
+      (rankParts quant arg silent r P k).ctor = (rankParts quant' arg' silent r P k).ctor ∧
+      (rankParts quant arg silent r P k).prop = false ∧ (rankParts quant' arg' silent r P k).prop = false ∧
+      (rankParts quant' arg' silent r P k).unint = true := by
+  cases k <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 /-- **What matches an expression of the rank `k` is of the rank `k`.** -/
-theorem rankParts_pair : ∀ (k : Nat) {rho ps : List IdPair} {e f : Expr} {Δ Δ' : List (Id × Ty)},
-    pair_expr ta tb rho e f = some ps → partsOk (rankParts (quantAt P ta) silent r P k) (fun _ _ => some .UnitType) Δ e = true →
-      partsOk (rankParts (quantAt P tb) silent r P k) (fun _ _ => some .UnitType) Δ' f = true
-  | 0, _, _, e, f, _, _, h, ho => partsOk_pair (Q1 := rankParts (quantAt P ta) silent r P 0)
-      (Q2 := rankParts (quantAt P tb) silent r P 0) (fun _ h => h) (fun _ h => h)
+theorem rankParts_pair (k : Nat) : ∀ {rho ps : List IdPair} {e f : Expr} {Δ Δ' : List (Id × Ty)},
+    pair_expr ta tb rho e f = some ps →
+      partsOk (rankParts (quantAt P ta) (argAt (pSs P) ta) silent r P k) (fun _ _ => some .UnitType) Δ e = true →
+        partsOk (rankParts (quantAt P tb) (argAt (pSs P) tb) silent r P k) (fun _ _ => some .UnitType) Δ' f = true := by
+  induction k with
+  | zero =>
+    intro _ _ e f _ _ h ho
+    exact partsOk_pair (Q1 := rankParts (quantAt P ta) (argAt (pSs P) ta) silent r P 0)
+      (Q2 := rankParts (quantAt P tb) (argAt (pSs P) tb) silent r P 0) (fun _ h => h) (fun _ h => h)
       (fun h => h) (fun h => h) (fun _ h => by cases h) (fun _ h => by cases h) _ e f (Nat.lt_succ_self _) h ho
-  | k + 1, _, _, e, f, _, _, h, ho => by
-    refine partsOk_pair (Q1 := rankParts (quantAt P ta) silent r P (k + 1))
-      (Q2 := rankParts (quantAt P tb) silent r P (k + 1)) (fun _ h => h) (fun _ h => h)
+  | succ k ih =>
+    intro _ _ e f _ _ h ho
+    obtain ⟨h1, h2, h3, h4, h5⟩ := rankParts_same (silent := silent) (r := r) (P := P) (quantAt P ta) (argAt (pSs P) ta)
+      (quantAt P tb) (argAt (pSs P) tb) k
+    refine partsOk_pair (Q1 := rankParts (quantAt P ta) (argAt (pSs P) ta) silent r P (k + 1))
+      (Q2 := rankParts (quantAt P tb) (argAt (pSs P) tb) silent r P (k + 1)) (fun _ h => h) (fun _ h => h)
       (fun h => h) (fun h => h) (fun h hl => ?_) (fun h ha => ?_) _ e f (Nat.lt_succ_self _) h ho
     · unfold pair_expr at h
       obtain ⟨_, _, -, h, -⟩ := join_iff.1 h
-      exact rankParts_pair k h hl
-    · simp only [rankParts, Bool.and_eq_true] at ha ⊢
-      exact ⟨propForm_pair h ha.1, operB_pair (fun h hp => partsOk_pair (Q1 := noNested (rankParts (quantAt P ta) silent r P k))
-        (Q2 := noNested (rankParts (quantAt P tb) silent r P k))
-        (by cases k <;> exact fun _ h => h) (by cases k <;> exact fun _ h => h) (by cases k <;> exact fun h => h)
-        (by cases k <;> exact fun h => h) (fun _ h => by cases h) (fun _ h => by cases h) _ _ _ (Nat.lt_succ_self _) h hp)
-        _ _ _ (Nat.lt_succ_self _) h ha.2⟩
+      simp only [rankParts] at hl ⊢
+      exact ih h hl
+    · simp only [rankParts] at ha ⊢
+      exact operB_pair (fun h hp => noNested_pair (fun g h => h1 ▸ h) (fun g h => h2 ▸ h) (fun h => absurd h (by rw [h3]; simp))
+        (fun _ => h5) (fun h hl => ih h hl) (rankParts_lam _ _ k) (rankParts_lam _ _ k) h hp) _ _ _ (Nat.lt_succ_self _) h ha
 
 end
 
@@ -257,47 +285,52 @@ theorem operB_mono {T T' : Ty → Bool} {ok ok' : Expr → Bool} (hT : ∀ t, T 
         | (simp at hs; exact ⟨⟨ih h.1.1 (by omega), ih h.1.2 (by omega)⟩, ih h.2 (by omega)⟩)
 
 /-- The rank of an expression doesn't depend on the context, and is one where assumptions may quantify over more types. -/
-theorem rankParts_mono {quant quant' : Ty → Bool} (hq : ∀ T, quant T = true → quant' T = true) : ∀ (k : Nat) {e : Expr}
-    {Δ Δ' : List (Id × Ty)}, partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) Δ e = true →
-      partsOk (rankParts quant' silent r P k) (fun _ _ => some .UnitType) Δ' e = true
-  | 0, e, Δ, Δ', h => partsOk_conv (Q1 := rankParts quant silent r P 0) (Q2 := .all) (Q3 := rankParts quant' silent r P 0)
+theorem rankParts_mono {quant quant' arg arg' : Ty → Bool} (hq : ∀ T, quant T = true → quant' T = true)
+    (ha : ∀ T, arg T = true → arg' T = true) : ∀ (k : Nat) {e : Expr}
+    {Δ Δ' : List (Id × Ty)}, partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) Δ e = true →
+      partsOk (rankParts quant' arg' silent r P k) (fun _ _ => some .UnitType) Δ' e = true
+  | 0, e, Δ, Δ', h => partsOk_conv (Q1 := rankParts quant arg silent r P 0) (Q2 := .all) (Q3 := rankParts quant' arg' silent r P 0)
       (fun _ h => h) (fun _ h => h) (fun _ _ _ _ h => by cases h) (fun _ _ _ h => by cases h) rfl rfl _ e
       (Nat.lt_succ_self _) Δ Δ' h (partsOk_all _ _)
-  | k + 1, e, Δ, Δ', h => partsOk_conv (Q1 := rankParts quant silent r P (k + 1)) (Q2 := .all)
-      (Q3 := rankParts quant' silent r P (k + 1)) (fun _ h => h) (fun _ h => h)
-      (fun _ _ _ _ h _ => rankParts_mono hq k h)
+  | k + 1, e, Δ, Δ', h => partsOk_conv (Q1 := rankParts quant arg silent r P (k + 1)) (Q2 := .all)
+      (Q3 := rankParts quant' arg' silent r P (k + 1)) (fun _ h => h) (fun _ h => h)
+      (fun _ _ _ _ h _ => rankParts_mono hq ha k h)
       (fun _ _ p h _ => by
-        simp only [rankParts, Bool.and_eq_true] at h ⊢
-        refine ⟨h.1, operB_mono hq (fun e h => ?_) _ p (Nat.lt_succ_self _) h.2⟩
-        exact partsOk_conv (Q1 := noNested (rankParts quant silent r P k)) (Q2 := .all)
-          (Q3 := noNested (rankParts quant' silent r P k)) (by cases k <;> exact fun _ h => h) (by cases k <;> exact fun _ h => h)
-          (fun _ _ _ _ h => by cases h) (fun _ _ _ h => by cases h) (by cases k <;> rfl) (by cases k <;> rfl) _ e
+        simp only [rankParts] at h ⊢
+        refine operB_mono hq (fun e h => ?_) _ p (Nat.lt_succ_self _) h
+        exact partsOk_conv (Q1 := noNested arg (rankParts quant arg silent r P k)) (Q2 := .all)
+          (Q3 := noNested arg' (rankParts quant' arg' silent r P k)) (by cases k <;> exact fun _ h => h) (by cases k <;> exact fun _ h => h)
+          (fun Δ Γ ps b h _ => by
+            have hl := Bool.and_eq_true_iff.1 h
+            have := rankParts_mono hq ha k (e := .Lambda ps b) (Δ := Δ) (Δ' := Γ) (by simpa only [partsOk] using hl.2)
+            exact Bool.and_eq_true_iff.2 ⟨typesE_mono ha _ hl.1, by simpa only [partsOk] using this⟩)
+          (fun _ _ _ h => by cases h) (by cases k <;> rfl) (by cases k <;> rfl) _ e
           (Nat.lt_succ_self _) [] [] h (partsOk_all _ _)) rfl rfl _ e
       (Nat.lt_succ_self _) Δ Δ' h (partsOk_all _ _)
 
 /-- The expression is of some rank. -/
-def SomeRank (quant : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) (P : Program) (e : Expr) : Prop :=
-  ∃ k, partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) [] e = true
+def SomeRank (quant arg : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) (P : Program) (e : Expr) : Prop :=
+  ∃ k, partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) [] e = true
 
 /-- What an expression of some rank assumes is of some rank. -/
-theorem SomeRank.asm {quant : Ty → Bool} {e p : Expr} (hp : Assumed p e) (h : SomeRank quant silent r P e) :
-    ∃ k, (rankParts quant silent r P k).asm [] p = true := by
-  have key : ∀ k Δ, partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) Δ e = true →
-      ∃ k, (rankParts quant silent r P k).asm [] p = true := by
+theorem SomeRank.asm {quant arg : Ty → Bool} {e p : Expr} (hp : Assumed p e) (h : SomeRank quant arg silent r P e) :
+    ∃ k, (rankParts quant arg silent r P k).asm [] p = true := by
+  have key : ∀ k Δ, partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) Δ e = true →
+      ∃ k, (rankParts quant arg silent r P k).asm [] p = true := by
     induction hp with
     | here =>
       intro k Δ h
       simp only [partsOk, Bool.and_eq_true] at h
       exact ⟨k, by cases k <;> exact h.1⟩
-    | kid ha _ ih => exact fun k Δ h => ih ⟨k, rankParts_mono (fun _ h => h) k (partsOk_kid h ha)⟩ k Δ (partsOk_kid h ha)
+    | kid ha _ ih => exact fun k Δ h => ih ⟨k, rankParts_mono (fun _ h => h) (fun _ h => h) k (partsOk_kid h ha)⟩ k Δ (partsOk_kid h ha)
     | letA _ ih =>
       intro k Δ h
       simp only [partsOk, Bool.and_eq_true] at h
-      exact ih ⟨k, rankParts_mono (fun _ h => h) k h.1⟩ k Δ h.1
+      exact ih ⟨k, rankParts_mono (fun _ h => h) (fun _ h => h) k h.1⟩ k Δ h.1
     | letB _ ih =>
       intro k Δ h
       simp only [partsOk, Bool.and_eq_true] at h
-      exact ih ⟨k, rankParts_mono (fun _ h => h) k h.2⟩ k _ h.2
+      exact ih ⟨k, rankParts_mono (fun _ h => h) (fun _ h => h) k h.2⟩ k _ h.2
     | lam _ ih =>
       intro k Δ h
       simp only [partsOk] at h
@@ -308,9 +341,9 @@ theorem SomeRank.asm {quant : Ty → Bool} {e p : Expr} (hp : Assumed p e) (h : 
 
 /-- The body of a lambda that the evaluation of an expression of some rank comes to, directly or in the body of another, is
 of some rank. -/
-theorem lamsOf_rank {quant : Ty → Bool} {S : USig} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param}
+theorem lamsOf_rank {quant arg : Ty → Bool} {S : USig} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param}
     {b : Expr}, (Δ, ps, b) ∈ lamsOf P S n Γ e → ∀ {k : Nat} {Θ : List (Id × Ty)},
-      partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) Θ e = true → SomeRank quant silent r P b
+      partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) Θ e = true → SomeRank quant arg silent r P b
   | 0, _, _, _, _, _, h, _, _, _ => by cases h
   | n + 1, Γ, Δ, e, ps, b, h, k, Θ, hr => by
     cases e
@@ -344,17 +377,17 @@ theorem makeLow_top {k : Nat} (hk : B ≤ k) (c : Id) : makeLow silent r P k c =
   · rfl
 
 /-- An expression without quantifiers and assumptions is of some rank. -/
-theorem pure_rank {quant : Ty → Bool} {ss : List ADTSort} : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ (k : Nat), B + s ≤ k →
-    ∀ Δ, pure_expr ss e = true → partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) Δ e = true
+theorem pure_rank {quant arg : Ty → Bool} {ss : List ADTSort} : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ (k : Nat), B + s ≤ k →
+    ∀ Δ, pure_expr ss e = true → partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) Δ e = true
   | 0, _, h => by omega
   | s + 1, e, hs => by
     intro k hk Δ h
     obtain ⟨k, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
     have ih : ∀ a : Expr, sizeOf a < s → ∀ Δ, pure_expr ss a = true →
-        partsOk (rankParts quant silent r P (k + 1)) (fun _ _ => some .UnitType) Δ a = true :=
+        partsOk (rankParts quant arg silent r P (k + 1)) (fun _ _ => some .UnitType) Δ a = true :=
       fun a ha Δ h => pure_rank s a ha (k + 1) (by omega) Δ h
     have ihL : ∀ as : List Expr, sizeOf as < s → ∀ Δ, pure_exprs ss as = true →
-        partsOkL (rankParts quant silent r P (k + 1)) (fun _ _ => some .UnitType) Δ as = true := by
+        partsOkL (rankParts quant arg silent r P (k + 1)) (fun _ _ => some .UnitType) Δ as = true := by
       intro as
       induction as with
       | nil => exact fun _ _ _ => rfl
@@ -364,7 +397,7 @@ theorem pure_rank {quant : Ty → Bool} {ss : List ADTSort} : ∀ (s : Nat) (e :
         simp only [List.cons.sizeOf_spec] at hs
         simp only [partsOkL, ih a (by omega) Δ h.1, iha (by omega) Δ h.2, Bool.and_self]
     have ihE : ∀ as : List ExprPair, sizeOf as < s → ∀ Δ, pure_entries ss as = true →
-        partsOkE (rankParts quant silent r P (k + 1)) (fun _ _ => some .UnitType) Δ as = true := by
+        partsOkE (rankParts quant arg silent r P (k + 1)) (fun _ _ => some .UnitType) Δ as = true := by
       intro as
       induction as with
       | nil => exact fun _ _ _ => rfl
@@ -374,9 +407,9 @@ theorem pure_rank {quant : Ty → Bool} {ss : List ADTSort} : ∀ (s : Nat) (e :
         simp only [pure_entries, Bool.and_eq_true] at h
         simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hs
         simp only [partsOkE, ih c (by omega) Δ (by simp_all), ih d (by omega) Δ (by simp_all), iha (by omega) Δ (by simp_all), Bool.and_self]
-    have h1 : ∀ g, (rankParts quant silent r P (k + 1)).call g = true := callLow_top hB (by omega)
-    have h2 : ∀ c, (rankParts quant silent r P (k + 1)).ctor c = true := makeLow_top hB (by omega)
-    have h3 : (rankParts quant silent r P (k + 1)).unint = true := rfl
+    have h1 : ∀ g, (rankParts quant arg silent r P (k + 1)).call g = true := callLow_top hB (by omega)
+    have h2 : ∀ c, (rankParts quant arg silent r P (k + 1)).ctor c = true := makeLow_top hB (by omega)
+    have h3 : (rankParts quant arg silent r P (k + 1)).unint = true := rfl
     cases e <;> simp only [pure_expr, Bool.and_eq_true, Bool.false_eq_true] at h <;> simp at hs <;>
       simp only [partsOk, Bool.and_eq_true, h1, h2, h3, true_and]
     case Lambda ps b => exact pure_rank s b (by omega) k (by omega) [] h.2
@@ -400,14 +433,14 @@ include h
 
 /-- The bodies of the functions of a program that passes the check are of some rank. -/
 theorem fn_someRank {f : Id} {tparams ids : List Id} {pts : List Ty} {t : Ty} {b : Expr}
-    (hm : FunDef.FunDef f tparams ids pts t b ∈ progFuns P) : SomeRank (quantTy (pCs P) (pSs P)) sil r P b := by
+    (hm : FunDef.FunDef f tparams ids pts t b ∈ progFuns P) : SomeRank (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P b := by
   simp only [rankedBy, Bool.and_eq_true] at h
   have := List.all_eq_true.1 h.1.1.2 _ hm
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
   exact this.elim (fun h => ⟨top, h.2⟩) fun h => ⟨_, h⟩
 
 theorem it_someRank {f : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {t : Ty} {b : Expr}
-    (hm : Interpretation.Interpretation f us ps pts t b ∈ pIs P) : SomeRank (quantTy (pCs P) (pSs P)) sil r P b := by
+    (hm : Interpretation.Interpretation f us ps pts t b ∈ pIs P) : SomeRank (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P b := by
   simp only [rankedBy, Bool.and_eq_true] at h
   have := List.all_eq_true.1 h.1.2 _ hm
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
@@ -415,7 +448,7 @@ theorem it_someRank {f : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {t : 
 
 /-- The bodies of the lambdas of a program that passes the check are of some rank. -/
 theorem listed_rank {T : USig} {Δ : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ, ps, b) ∈ listedLams P T) :
-    SomeRank (quantTy (pCs P) (pSs P)) sil r P b := by
+    SomeRank (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P b := by
   rcases List.mem_append.1 hl with hl | hl <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 hl
   · obtain ⟨_, _, _, _, _, _⟩ := d
     obtain ⟨k, hk⟩ := fn_someRank h hd
@@ -429,16 +462,16 @@ theorem listed_rank {T : USig} {Δ : List (Id × Ty)} {ps : List Param} {b : Exp
 
 /-- **What matches what a program that passes the check assumes is of some rank.** -/
 theorem asmFrom_rank {tys : List TypeBinding} {p : Expr} (hp : AsmFrom P tys p) :
-    ∃ k, (rankParts (quantAt P tys) sil r P k).asm [] p = true := by
+    ∃ k, (rankParts (quantAt P tys) (argAt (pSs P) tys) sil r P k).asm [] p = true := by
   obtain ⟨p0, tys0, rho, ps, hp0, hpp⟩ := hp
-  have h0 : ∃ k, (rankParts (quantTy (pCs P) (pSs P)) sil r P k).asm [] p0 = true := by
+  have h0 : ∃ k, (rankParts (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P k).asm [] p0 = true := by
     rcases hp0 with ⟨_, _, _, _, _, _, hm, ha⟩ | ⟨_, _, _, _, _, _, hm, ha⟩
     · exact (fn_someRank h hm).asm ha
     · exact (it_someRank h hm).asm ha
   obtain ⟨k, hk⟩ := h0
-  have hk : partsOk (rankParts (quantTy (pCs P) (pSs P)) sil r P k) (fun _ _ => some .UnitType) [] (.PropAssume p0 .UnitLiteral) = true := by
+  have hk : partsOk (rankParts (quantTy (pCs P) (pSs P)) (nameTy (pSs P)) sil r P k) (fun _ _ => some .UnitType) [] (.PropAssume p0 .UnitLiteral) = true := by
     simp only [partsOk, hk, Bool.and_self]
-  have hk := rankParts_mono (quant' := quantAt P tys0) (fun _ h => quantTy_ok h tys0) k (Δ' := []) hk
+  have hk := rankParts_mono (quant' := quantAt P tys0) (arg' := argAt (pSs P) tys0) (fun _ h => quantTy_ok h tys0) (fun _ h => nameTy_ok h tys0) k (Δ' := []) hk
   have := rankParts_pair (rho := rho) (ps := ps ++ []) k (f := .PropAssume p .UnitLiteral) (Δ' := [])
     (by rw [pair_expr]; exact join_iff.2 ⟨_, _, hpp, by simp [pair_expr], rfl⟩) hk
   simp only [partsOk, Bool.and_true] at this
@@ -450,7 +483,7 @@ lambdas of the program, and pure ones. -/
 theorem admissible_rank {T : USig} (hLL : LamsListed O P T) {B : Nat} (hB : ∀ g, r g ≤ B) {Ts : List Ty} {U : Ty}
     {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List Binding}
     (h0 : admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true) :
-    SomeRank (quantAt P tys) sil r P b := by
+    SomeRank (quantAt P tys) (argAt (pSs P) tys) sil r P b := by
   unfold admissible at h0
   obtain ⟨w, gt, hg⟩ := of_decide_eq_true h0
   simp only [Bool.and_eq_true] at hg
@@ -459,7 +492,7 @@ theorem admissible_rank {T : USig} (hLL : LamsListed O P T) {B : Nat} (hB : ∀ 
   obtain ⟨_, _, _, _, pairs', he, hj, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (Inox.Equivalent.eqv_symm hev)
   cases he
   obtain ⟨xs, ys, -, hj, -⟩ := Inox.QEquiv.join_iff.1 hj
-  suffices hc : SomeRank (quantAt P tw) sil r P c from let ⟨k, hk⟩ := hc; ⟨k, rankParts_pair k hj hk⟩
+  suffices hc : SomeRank (quantAt P tw) (argAt (pSs P) tw) sil r P c from let ⟨k, hk⟩ := hc; ⟨k, rankParts_pair k hj hk⟩
   simp only [erase] at hk
   rw [value_checks] at hk
   simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
@@ -468,7 +501,7 @@ theorem admissible_rank {T : USig} (hLL : LamsListed O P T) {B : Nat} (hB : ∀ 
   · obtain ⟨cx0, hk⟩ := of_decide_eq_true hk
     obtain ⟨Δ0, -, hl⟩ := (hLL _ _ _).1 hk.1.1.1.1
     obtain ⟨k, hk⟩ := listed_rank h hl
-    exact ⟨k, rankParts_mono (fun _ h => quantTy_ok h tw) k hk⟩
+    exact ⟨k, rankParts_mono (fun _ h => quantTy_ok h tw) (fun _ h => nameTy_ok h tw) k hk⟩
 end
 
 end Inox.Joined
