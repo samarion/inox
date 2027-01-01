@@ -239,6 +239,17 @@ introduced once, each target has blockers, and the constants of these and of the
 The checker chooses the targets that mean their calls after the cut. One whose blockers don't reach its calls any more means that one of its blockers holds,
 and what the blockers said before the cut is left as facts.
 
+**Levels from the template generator.** `inst_leveled` and `inst_leveled_unique`
+([`Coverage/GeneratorBridge.lean`](../Inox/Rules/Coverage/GeneratorBridge.lean)) are about the steps of the
+`Instance` rules (`RuleAcc.inst`, the steps of `ruleSteps`): the definitions `(=> g (= c rhs))` of the constants of
+`RuleEnv.own`. Where the printed clauses are those of the model of the generator, these steps are `Acyclic`, so
+`Leveled`. The steps that `intendedCheck` runs over are more: `termStepsOfW` adds the definitions of the local
+symbols of the instances (`addDefinitions`), the plain equations `(= c meaning)` of `Checked.defined` for the
+symbols of one definition that no base clause names, which aren't in `RuleEnv.own`. **The next gap**: levels for
+those, that the meaning the generator stores for a symbol (`G.meaning`) mentions only symbols whose meanings it
+stored before, as `Ranked` says of the guarded steps, and that together with the steps of the rules (`Enables`,
+`Define` of the paths, `Typed`, `Dispatched`) they keep levels.
+
 Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
 proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`
 holds, and the guarded clause holds of that value (`Step.define_guarded_of_define`, `Step.define_extends_guarded`). Inox

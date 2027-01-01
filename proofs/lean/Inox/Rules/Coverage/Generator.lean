@@ -574,4 +574,34 @@ def genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat := 0
   let result := if failing then SmtTerm.imp (.not fails) (.eq call p) else .eq call p
   ({ c with guarded := c.guarded ++ [(start, result, ("function", "body"))] }, s.next + 1)
 
+/-! ## The ranks of the calls that may recurse -/
+
+/-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
+def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
+  | 0, _ => []
+  | n + 1, t => (if o.call t then [t] else []) ++ (Inox.Fresh.argsOf t).flatMap (invocations o n)
+
+/-- The calls that evaluating a body reaches, with the blockers of their paths (`bodySites` of
+`FunctionTemplates`): those of each guarded clause and of each path under its guard, and those of
+the result under the start. -/
+def bodySites (o : Ops) (start p : SmtTerm) (c : Clauses) : List (SmtTerm × SmtTerm) :=
+  (c.guarded.flatMap (fun x => (invocations o 1000 x.2.1).map (x.1, ·)) ++
+    c.paths.flatMap (fun x => (invocations o 1000 x.2.2.1).map (x.2.1, ·)) ++
+    (invocations o 1000 p).map (start, ·)).eraseDups
+
+/-- The rank clauses of a body (`rankClauses`): `(=> b (or (> self r) diverges))` for each call of a
+function that calls the function of the body back, whose rank at its arguments `rank` gives `r`;
+`self` is the rank of the function at its parameters. -/
+def rankClauses (o : Ops) (rank : SmtTerm → Option SmtTerm) (self diverges start p : SmtTerm) (c : Clauses) :
+    List (SmtTerm × Tag) :=
+  (bodySites o start p c).filterMap fun (b, fi) =>
+    (rank fi).map fun r => (.imp b (.or (.gt self r) diverges), ("function", "rank"))
+
+/-- The clauses of a body with its rank clauses. -/
+def genBodyRanked (o : Ops) (rank : SmtTerm → Option SmtTerm) (self diverges start call e : SmtTerm)
+    (failing : Bool) (next : Nat := 0) : Clauses × Nat × List (SmtTerm × Tag) :=
+  let (p, s) := (rec o 1000 start [] e none).run { next }
+  let (c, n) := genBody o start call e failing next
+  (c, n, rankClauses o rank self diverges start p s.clauses)
+
 end Inox.Rules.Coverage.Gen
