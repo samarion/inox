@@ -508,6 +508,11 @@ Two encodings of a set may hold distinct elements where the set of the input hol
 of the encoded set are distinct only because equality gives the same answer on related values, functions
 included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
 
+The checker reads a variable of a tuple whose components have refinements, dependent ones included, as one of the
+tuple of the components without them, and the refinements as a constraint of the input. Such a tuple is among the
+types of the variables too (`tupleReadings` in
+[`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean)).
+
 **Datatypes that functions take.** A function may take values of a datatype that holds functions, such as
 `Box[T](f : T → T)`. `SortsArg` ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean)) is what the proofs take of such a
 datatype: its values and their encodings correspond in both directions, are the same where these are, with the same
@@ -2737,11 +2742,14 @@ Predicates of strings, bit-vectors, reals and rounding modes, and those that cal
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
 their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A
 predicate may also apply the function values of the variables, and those that calls and applications
-return, as in `f(x)(y)`, since Inox types them (`typeH`), and pass them and lambdas to functions. A term is
-then of a refinement by such a predicate unless the negation of the predicate is true of the term
+return, as in `f(x)(y)`, since Inox types them (`typeH`), and pass them and lambdas to functions. Their
+arguments may also be closed expressions of literals, tuples and constructors, at types with refinements and
+of sorts with invariants, as the empty bag is: the predicates of these have a Boolean value (`boolRec`), and
+evaluate to true (`closedOf`, `closedOf_ok`). A term is then of a refinement by such a predicate unless the negation of the predicate is true of the term
 (`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
 that say so (`typsX`, `typsX_hold`,
-[`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)): with them it knows the terms that are in the
+[`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), where the predicates of the components of tuples
+may also have the values that the applications of the query give (`typAlts`): with them it knows the terms that are in the
 domain of a quantifier over such a refinement, and has the instances at them. The same conditions
 type the arguments of uninterpreted functions and of function values (`appBuild`,
 [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)), along with the typings that the
