@@ -31,29 +31,33 @@ open Inox.Semantics Inox.Bags
 mutual
 /-- Whether the type has no bags of refined elements, nor of elements that `ow` doesn't take, but in the
 parameters of functions, so that every value of it is tidy. -/
-def tidyFree (ow : Ty → Bool) : Ty → Bool
+def tidyFree (ow : Bool → Ty → Bool) : Ty → Bool
   | .RefinementType _ t _ => tidyFree ow t
   | .FunctionType _ u => tidyFree ow u
   | .PiType _ u => tidyFree ow u
   | .TupleType ts => tidyFrees ow ts
   | .SigmaType ps u => tidyFreePs ow ps && tidyFree ow u
-  | .BagType A => Inox.Input.tyEq (erase A) A && ow A
+  | .BagType A => Inox.Input.tyEq (erase A) A && ow false A
   | .SetType A => tidyFree ow A
   | .MapType A B => tidyFree ow A && tidyFree ow B
-  | .ADTType _ ts => tidyFrees ow ts
+  | .ADTType s ts => tidyFrees ow ts && ow true (.ADTType s ts)
   | _ => true
-def tidyFrees (ow : Ty → Bool) : List Ty → Bool
+def tidyFrees (ow : Bool → Ty → Bool) : List Ty → Bool
   | [] => true
   | t :: ts => tidyFree ow t && tidyFrees ow ts
-def tidyFreePs (ow : Ty → Bool) : List Param → Bool
+def tidyFreePs (ow : Bool → Ty → Bool) : List Param → Bool
   | [] => true
   | .Param _ t :: ps => tidyFree ow t && tidyFreePs ow ps
 end
 
-/-- The types of elements whose bags need not be tidy for the signature `S`: those at whose encoded types the
-encoder doesn't drop the keys of multiplicity 0 from the bags that functions give. The bags of other elements are
-tidy where they are the results of functions that drop these keys (`Inox.Bags.dropsAt`). -/
-def keptAt (N : Names) (S : Sig) (A : Ty) : Bool := !S.dropTys (encTy N A)
+/-- The types whose values need not be tidy for the signature `S`: as the elements of bags (`false`), those at whose
+encoded types the encoder doesn't drop the keys of multiplicity 0 from the bags that functions give; as datatypes
+(`true`), those without refinements, or whose encodings aren't datatypes that the functions that drop keys give with
+their bags tidy (`Sig.rebuildTys`). The bags of other elements are tidy where they are the results of functions that
+drop these keys (`Inox.Bags.dropsAt`). -/
+def keptAt (N : Names) (S : Sig) : Bool → Ty → Bool
+  | false, A => !S.dropTys (encTy N A)
+  | true, T => Inox.Input.tyEq (erase T) T || !S.rebuildTys (encTy N (erase T))
 
 /-- The values of the encoded program at the encoded type `X` whose trees, along the encoder's bags whose elements are
 the encoder's bags, give each of their keys a positive multiplicity: the keys of the trees of `walk` at the types whose
@@ -76,15 +80,25 @@ theorem wsum_erase (N : Names) : ∀ (X : Ty) (v : Value), WSum N (erase X) v �
   | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _ | .FunctionType _ _, _
   | .PiType _ _, _ | .SigmaType _ _, _ => by simp [erase, WSum]
 
+/-- The values `vs` of the fields of a value of the constructor `c` of the sort `s` at the type arguments `tps` of the
+encoded program `P` are of `WSum` at the types of the fields: those at the encoder's bags give each of their keys a
+positive multiplicity. -/
+def FieldSums (P : Program) (N : Names) (s : Id) (tps : List Ty) (c : Id) (vs : List Value) : Prop :=
+  match P with
+  | .Program _ cs ss _ _ _ => ∀ fs, field_types cs ss s tps c = some fs → ∀ F v, (F, v) ∈ fs.zip vs → WSum N F v
+
 /-- The tidy values of the encoded program `P` at the type `T` of the input: at the positions of `T` that have
 bags of refined elements, or of elements that `ow` doesn't take, the trees give each of their keys a positive
 multiplicity, also in the results of functions. -/
-inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Ty → Bool) : Ty → Value → Prop
+inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Bool → Ty → Bool) : Ty → Value → Prop
   | free {T : Ty} {v : Value} (h : tidyFree ow T = true) : Tidy O P N ow T v
   | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ Inox.Bags.tkeys N t, WSum N (encTy N A) k) :
       Tidy O P N ow (.BagType A) (.ADTV N.wrap tps [t])
   | refine {x : Id} {t : Ty} {p : Expr} {v : Value} (h : Tidy O P N ow t v) :
       Tidy O P N ow (.RefinementType x t p) v
+  | adt {s : Id} {ts : List Ty} {v : Value} (hts : tidyFrees ow ts = true)
+      (h : ∀ c tps vs, v = .ADTV c tps vs → FieldSums P N s tps c vs) :
+      Tidy O P N ow (.ADTType s ts) v
   | fn {ts : List Ty} {u : Ty} {f : Value}
       (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Tidy O P N ow u r) :
       Tidy O P N ow (.FunctionType ts u) f
@@ -99,7 +113,7 @@ inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Ty → Bool) : Ty �
       Tidy O P N ow (.SigmaType (.Param x A :: ps) U) (.TupleV (v :: vs))
 
 section
-variable {O : Oracle} {P : Program} {N : Names} {ow : Ty → Bool}
+variable {O : Oracle} {P : Program} {N : Names} {ow : Bool → Ty → Bool}
 
 theorem Tidy.refine_inv {x : Id} {t : Ty} {p : Expr} {v : Value} (h : Tidy O P N ow (.RefinementType x t p) v) :
     Tidy O P N ow t v := by
@@ -163,27 +177,29 @@ end
 
 mutual
 /-- `tidyFree` where `ow` takes more types. -/
-theorem tidyFree_mono {ow ow' : Ty → Bool} (hw : ∀ A, ow A = true → ow' A = true) :
+theorem tidyFree_mono {ow ow' : Bool → Ty → Bool} (hw : ∀ b A, ow b A = true → ow' b A = true) :
     ∀ {t : Ty}, tidyFree ow t = true → tidyFree ow' t = true
   | .RefinementType _ t _, h | .FunctionType _ t, h | .PiType _ t, h | .SetType t, h => by
     simp only [tidyFree] at h ⊢; exact tidyFree_mono hw h
-  | .TupleType ts, h | .ADTType _ ts, h => by
+  | .TupleType ts, h => by
     simp only [tidyFree] at h ⊢; exact tidyFrees_mono hw h
+  | .ADTType s ts, h => by
+    simp only [tidyFree, Bool.and_eq_true] at h ⊢; exact ⟨tidyFrees_mono hw h.1, hw true _ h.2⟩
   | .SigmaType ps u, h => by
     simp only [tidyFree, Bool.and_eq_true] at h ⊢; exact ⟨tidyFreePs_mono hw h.1, tidyFree_mono hw h.2⟩
   | .BagType A, h => by
-    simp only [tidyFree, Bool.and_eq_true] at h ⊢; exact ⟨h.1, hw A h.2⟩
+    simp only [tidyFree, Bool.and_eq_true] at h ⊢; exact ⟨h.1, hw false A h.2⟩
   | .MapType A B, h => by
     simp only [tidyFree, Bool.and_eq_true] at h ⊢; exact ⟨tidyFree_mono hw h.1, tidyFree_mono hw h.2⟩
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => by
     simp [tidyFree]
-theorem tidyFrees_mono {ow ow' : Ty → Bool} (hw : ∀ A, ow A = true → ow' A = true) :
+theorem tidyFrees_mono {ow ow' : Bool → Ty → Bool} (hw : ∀ b A, ow b A = true → ow' b A = true) :
     ∀ {ts : List Ty}, tidyFrees ow ts = true → tidyFrees ow' ts = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [tidyFrees, Bool.and_eq_true] at h ⊢; exact ⟨tidyFree_mono hw h.1, tidyFrees_mono hw h.2⟩
-theorem tidyFreePs_mono {ow ow' : Ty → Bool} (hw : ∀ A, ow A = true → ow' A = true) :
+theorem tidyFreePs_mono {ow ow' : Bool → Ty → Bool} (hw : ∀ b A, ow b A = true → ow' b A = true) :
     ∀ {ps : List Param}, tidyFreePs ow ps = true → tidyFreePs ow' ps = true
   | [], _ => rfl
   | .Param _ t :: ps, h => by
@@ -194,6 +210,29 @@ end Inox.Encoded
 
 namespace Inox.Bags
 open Inox.Semantics Inox.Encoded
+
+mutual
+/-- The type has no bags, also in the results of functions, at the positions that `Tidy` looks at, nor datatypes, whose
+fields `Tidy` may look at. -/
+def bagFree : Ty → Bool
+  | .RefinementType _ t _ => bagFree t
+  | .FunctionType _ u => bagFree u
+  | .PiType _ u => bagFree u
+  | .TupleType ts => bagFrees ts
+  | .SigmaType ps u => bagFreePs ps && bagFree u
+  | .BagType _ => false
+  | .SetType A => bagFree A
+  | .MapType A B => bagFree A && bagFree B
+  | .ADTType _ _ => false
+  | _ => true
+def bagFrees : List Ty → Bool
+  | [] => true
+  | t :: ts => bagFree t && bagFrees ts
+def bagFreePs : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => bagFree t && bagFreePs ps
+end
+
 
 /-- The type of the elements at which the encoder drops the keys of multiplicity 0 from the bags of a component of
 the type `t` of a tuple that it rebuilds (`rebuildTuple`): the encoding of that of the elements of a bag, where `D`
@@ -214,7 +253,7 @@ theorem rebuildT_some {N : Names} {D : Ty → Bool} {t B : Ty} (h : rebuildT N D
 elements it drops keys (`rebuildT`), and the others are types that the encoder leaves as they are. -/
 def dropTuple (N : Names) (D : Ty → Bool) (ts : List Ty) : Bool :=
   ts.any (fun t => (rebuildT N D t).isSome) &&
-    ts.all (fun t => (rebuildT N D t).isSome || Inox.Input.tyEq (encTy N t) t)
+    ts.all (fun t => (rebuildT N D t).isSome || Inox.Input.tyEq (encTy N t) t && bagFree t)
 
 /-- The types of functions without refinements whose encodings drop the keys of multiplicity 0 from the bags they
 give: those whose results are bags of elements at whose encoded type the signature has a function that does, where

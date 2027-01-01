@@ -29,30 +29,10 @@ namespace Inox.Bags
 
 open Inox.Semantics Inox.Encoded
 
-mutual
-/-- The type has no bags, also in the results of functions, at the positions that `Tidy` looks at. -/
-def bagFree : Ty → Bool
-  | .RefinementType _ t _ => bagFree t
-  | .FunctionType _ u => bagFree u
-  | .PiType _ u => bagFree u
-  | .TupleType ts => bagFrees ts
-  | .SigmaType ps u => bagFreePs ps && bagFree u
-  | .BagType _ => false
-  | .SetType A => bagFree A
-  | .MapType A B => bagFree A && bagFree B
-  | .ADTType _ ts => bagFrees ts
-  | _ => true
-def bagFrees : List Ty → Bool
-  | [] => true
-  | t :: ts => bagFree t && bagFrees ts
-def bagFreePs : List Param → Bool
-  | [] => true
-  | .Param _ t :: ps => bagFree t && bagFreePs ps
-end
 
 /-- The results of the types of `dropsAt` are bags of elements that `keptAt` doesn't take. -/
 theorem keptAt_of_dropsAt {N : Names} {S : Sig} {ts : List Ty} {A : Ty}
-    (h : dropsAt N S (.FunctionType ts (.BagType A)) = true) : keptAt N S A = false := by
+    (h : dropsAt N S (.FunctionType ts (.BagType A)) = true) : keptAt N S false A = false := by
   simp only [dropsAt, Bool.and_eq_true] at h
   simp only [keptAt, h.1.2, Bool.not_true]
 
@@ -68,6 +48,8 @@ inductive Sums (O : Oracle) (P : Program) (N : Names) : Ty → Value → Prop
   | tupleCons {t : Ty} {ts : List Ty} {v : Value} {vs : List Value} (h : Sums O P N t v)
       (hr : Sums O P N (.TupleType ts) (.TupleV vs)) (hl : vs.length = ts.length) :
       Sums O P N (.TupleType (t :: ts)) (.TupleV (v :: vs))
+  | adt {s : Id} {ts : List Ty} {v : Value} (hts : bagFrees ts = true)
+      (h : ∀ c tps vs, v = .ADTV c tps vs → FieldSums P N s tps c vs) : Sums O P N (.ADTType s ts) v
 
 theorem bagFrees_append : ∀ (ts us : List Ty), bagFrees (ts ++ us) = (bagFrees ts && bagFrees us)
   | [], _ => by simp [bagFrees]
@@ -80,7 +62,7 @@ theorem erase_params_append_types (ps : List Param) (u : Ty) :
   | cons p ps ih => cases p; simp only [erase_params, append_types, ih, List.cons_append]
 
 mutual
-theorem tidyFree_of_bagFree {ow : Ty → Bool} : ∀ (T : Ty), bagFree (erase T) = true → tidyFree ow T = true
+theorem tidyFree_of_bagFree {ow : Bool → Ty → Bool} : ∀ (T : Ty), bagFree (erase T) = true → tidyFree ow T = true
   | .RefinementType x u p, h => by
     simp only [erase] at h; simp only [tidyFree]; exact tidyFree_of_bagFree u h
   | .FunctionType ts u, h => by
@@ -94,8 +76,7 @@ theorem tidyFree_of_bagFree {ow : Ty → Bool} : ∀ (T : Ty), bagFree (erase T)
     exact ⟨tidyFreePs_of_bagFree ps h.1, tidyFree_of_bagFree u h.2⟩
   | .TupleType ts, h => by
     simp only [erase, bagFree] at h; simp only [tidyFree]; exact tidyFrees_of_bagFree ts h
-  | .ADTType _ ts, h => by
-    simp only [erase, bagFree] at h; simp only [tidyFree]; exact tidyFrees_of_bagFree ts h
+  | .ADTType _ _, h => by simp [erase, bagFree] at h
   | .BagType A, h => by simp [erase, bagFree] at h
   | .SetType A, h => by
     simp only [erase, bagFree] at h; simp only [tidyFree]; exact tidyFree_of_bagFree A h
@@ -105,110 +86,115 @@ theorem tidyFree_of_bagFree {ow : Ty → Bool} : ∀ (T : Ty), bagFree (erase T)
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => by
     simp [tidyFree]
-theorem tidyFrees_of_bagFree {ow : Ty → Bool} : ∀ (ts : List Ty), bagFrees (erase_all ts) = true → tidyFrees ow ts = true
+theorem tidyFrees_of_bagFree {ow : Bool → Ty → Bool} : ∀ (ts : List Ty), bagFrees (erase_all ts) = true → tidyFrees ow ts = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [erase_all, bagFrees, Bool.and_eq_true] at h
     simp only [tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_of_bagFree t h.1, tidyFrees_of_bagFree ts h.2⟩
-theorem tidyFreePs_of_bagFree {ow : Ty → Bool} : ∀ (ps : List Param), bagFrees (erase_params ps) = true → tidyFreePs ow ps = true
+theorem tidyFreePs_of_bagFree {ow : Bool → Ty → Bool} : ∀ (ps : List Param), bagFrees (erase_params ps) = true → tidyFreePs ow ps = true
   | [], _ => rfl
   | .Param _ t :: ps, h => by
     simp only [erase_params, bagFrees, Bool.and_eq_true] at h
     simp only [tidyFreePs, Bool.and_eq_true]; exact ⟨tidyFree_of_bagFree t h.1, tidyFreePs_of_bagFree ps h.2⟩
 end
 
-theorem tidyFrees_append {ow : Ty → Bool} : ∀ (ts us : List Ty),
+theorem tidyFrees_append {ow : Bool → Ty → Bool} : ∀ (ts us : List Ty),
     tidyFrees ow (ts ++ us) = (tidyFrees ow ts && tidyFrees ow us)
   | [], _ => by simp [tidyFrees]
   | t :: ts, us => by simp only [List.cons_append, tidyFrees, tidyFrees_append ts us, Bool.and_assoc]
 
 mutual
 /-- The types that erase a type without bags of refined elements, nor of elements that `ow` doesn't take, have none. -/
-theorem tidyFree_erase {ow : Ty → Bool} : ∀ (T : Ty), tidyFree ow T = true → tidyFree ow (erase T) = true
-  | .RefinementType _ u _, h => by simp only [tidyFree] at h; simp only [erase]; exact tidyFree_erase u h
+theorem tidyFree_erase {ow : Bool → Ty → Bool} (hw : ∀ T, erase T = T → ow true T = true) : ∀ (T : Ty), tidyFree ow T = true → tidyFree ow (erase T) = true
+  | .RefinementType _ u _, h => by simp only [tidyFree] at h; simp only [erase]; exact tidyFree_erase hw u h
   | .FunctionType ts u, h => by
-    simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFree_erase u h
+    simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFree_erase hw u h
   | .PiType ps u, h => by
-    simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFree_erase u h
+    simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFree_erase hw u h
   | .SigmaType ps u, h => by
     simp only [tidyFree, Bool.and_eq_true] at h
     simp only [erase, tidyFree, erase_params_append_types, tidyFrees_append, tidyFrees, Bool.and_true,
       Bool.and_eq_true]
-    exact ⟨tidyFreePs_erase ps h.1, tidyFree_erase u h.2⟩
-  | .TupleType ts, h => by simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFrees_erase ts h
-  | .ADTType _ ts, h => by simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFrees_erase ts h
+    exact ⟨tidyFreePs_erase hw ps h.1, tidyFree_erase hw u h.2⟩
+  | .TupleType ts, h => by simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFrees_erase hw ts h
+  | .ADTType s ts, h => by
+    simp only [tidyFree, Bool.and_eq_true] at h
+    simp only [erase, tidyFree, Bool.and_eq_true]
+    exact ⟨tidyFrees_erase hw ts h.1, hw _ (by simp only [erase, erase_all_erase_all])⟩
   | .BagType A, h => by
     simp only [tidyFree, Bool.and_eq_true] at h
     have e : erase A = A := Inox.Input.tyEq_eq h.1
     simp only [erase, tidyFree, Bool.and_eq_true]
     rw [e]; exact h
-  | .SetType A, h => by simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFree_erase A h
+  | .SetType A, h => by simp only [tidyFree] at h; simp only [erase, tidyFree]; exact tidyFree_erase hw A h
   | .MapType A B, h => by
     simp only [tidyFree, Bool.and_eq_true] at h
-    simp only [erase, tidyFree, Bool.and_eq_true]; exact ⟨tidyFree_erase A h.1, tidyFree_erase B h.2⟩
+    simp only [erase, tidyFree, Bool.and_eq_true]; exact ⟨tidyFree_erase hw A h.1, tidyFree_erase hw B h.2⟩
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => by
     simp [erase, tidyFree]
-theorem tidyFrees_erase {ow : Ty → Bool} : ∀ (ts : List Ty), tidyFrees ow ts = true → tidyFrees ow (erase_all ts) = true
+theorem tidyFrees_erase {ow : Bool → Ty → Bool} (hw : ∀ T, erase T = T → ow true T = true) : ∀ (ts : List Ty), tidyFrees ow ts = true → tidyFrees ow (erase_all ts) = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [tidyFrees, Bool.and_eq_true] at h
-    simp only [erase_all, tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_erase t h.1, tidyFrees_erase ts h.2⟩
-theorem tidyFreePs_erase {ow : Ty → Bool} : ∀ (ps : List Param), tidyFreePs ow ps = true →
+    simp only [erase_all, tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_erase hw t h.1, tidyFrees_erase hw ts h.2⟩
+theorem tidyFreePs_erase {ow : Bool → Ty → Bool} (hw : ∀ T, erase T = T → ow true T = true) : ∀ (ps : List Param), tidyFreePs ow ps = true →
     tidyFrees ow (erase_params ps) = true
   | [], _ => rfl
   | .Param _ t :: ps, h => by
     simp only [tidyFreePs, Bool.and_eq_true] at h
-    simp only [erase_params, tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_erase t h.1, tidyFreePs_erase ps h.2⟩
+    simp only [erase_params, tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_erase hw t h.1, tidyFreePs_erase hw ps h.2⟩
 end
 
 mutual
-/-- The types that the encoder leaves as they are have no bags. -/
-theorem bagFree_of_enc {N : Names} : ∀ (t : Ty), encTy N t = t → bagFree t = true
-  | .BagType _, h => by simp [encTy] at h
-  | .TupleType ts, h | .ADTType _ ts, h => by
-    simp only [encTy, Ty.TupleType.injEq, Ty.ADTType.injEq, true_and] at h
-    simp only [bagFree]; exact bagFrees_of_enc ts h
-  | .SetType t, h => by
-    simp only [encTy, Ty.SetType.injEq] at h
-    simp only [bagFree]; exact bagFree_of_enc t h
-  | .MapType a b, h => by
-    simp only [encTy, Ty.MapType.injEq] at h
-    simp only [bagFree, Bool.and_eq_true]; exact ⟨bagFree_of_enc a h.1, bagFree_of_enc b h.2⟩
-  | .FunctionType _ u, h => by
-    simp only [encTy, Ty.FunctionType.injEq] at h
-    simp only [bagFree]; exact bagFree_of_enc u h.2
-  | .RefinementType _ u _, h => by
-    simp only [encTy, Ty.RefinementType.injEq, true_and, and_true] at h
-    simp only [bagFree]; exact bagFree_of_enc u h
-  | .PiType _ u, h => by
-    simp only [encTy, Ty.PiType.injEq] at h
-    simp only [bagFree]; exact bagFree_of_enc u h.2
-  | .SigmaType ps u, h => by
-    simp only [encTy, Ty.SigmaType.injEq] at h
-    simp only [bagFree, Bool.and_eq_true]; exact ⟨bagFreePs_of_enc ps h.1, bagFree_of_enc u h.2⟩
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => by
-    simp [bagFree]
-theorem bagFrees_of_enc {N : Names} : ∀ (ts : List Ty), encTys N ts = ts → bagFrees ts = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [encTys, List.cons.injEq] at h
-    simp only [bagFrees, Bool.and_eq_true]; exact ⟨bagFree_of_enc t h.1, bagFrees_of_enc ts h.2⟩
-theorem bagFreePs_of_enc {N : Names} : ∀ (ps : List Param), encParams N ps = ps → bagFreePs ps = true
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [encParams, List.cons.injEq, Param.Param.injEq, true_and] at h
-    simp only [bagFreePs, Bool.and_eq_true]; exact ⟨bagFree_of_enc t h.1, bagFreePs_of_enc ps h.2⟩
+/-- The types without refinements that the encoder leaves as they are have only tidy values, where `ow` takes the
+datatypes without refinements. -/
+theorem tidyFree_of_enc {N : Names} {ow : Bool → Ty → Bool} (hw : ∀ T, erase T = T → ow true T = true) :
+    ∀ (t : Ty), erase t = t → encTy N t = t → tidyFree ow t = true
+  | .RefinementType x u p, h, _ => absurd h (by simp only [erase]; exact erase_ne_ref u x u p)
+  | .FunctionType ts u, h, h' => by
+    simp only [erase, Ty.FunctionType.injEq] at h
+    simp only [encTy, Ty.FunctionType.injEq] at h'
+    simp only [tidyFree]; exact tidyFree_of_enc hw u h.2 h'.2
+  | .PiType _ _, h, _ => by simp [erase] at h
+  | .SigmaType _ _, h, _ => by simp [erase] at h
+  | .TupleType ts, h, h' => by
+    simp only [erase, Ty.TupleType.injEq] at h
+    simp only [encTy, Ty.TupleType.injEq] at h'
+    simp only [tidyFree]; exact tidyFrees_of_enc hw ts h h'
+  | .ADTType s ts, h, h' => by
+    simp only [erase, Ty.ADTType.injEq, true_and] at h
+    simp only [encTy, Ty.ADTType.injEq, true_and] at h'
+    simp only [tidyFree, Bool.and_eq_true]
+    exact ⟨tidyFrees_of_enc hw ts h h', hw _ (by simp only [erase, h])⟩
+  | .BagType _, _, h' => by simp [encTy] at h'
+  | .SetType A, h, h' => by
+    simp only [erase, Ty.SetType.injEq] at h
+    simp only [encTy, Ty.SetType.injEq] at h'
+    simp only [tidyFree]; exact tidyFree_of_enc hw A h h'
+  | .MapType A B, h, h' => by
+    simp only [erase, Ty.MapType.injEq] at h
+    simp only [encTy, Ty.MapType.injEq] at h'
+    simp only [tidyFree, Bool.and_eq_true]
+    exact ⟨tidyFree_of_enc hw A h.1 h'.1, tidyFree_of_enc hw B h.2 h'.2⟩
+  | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
+  | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ | .TypeParameter _, _, _
+  | .PropType, _, _ => by simp [tidyFree]
+theorem tidyFrees_of_enc {N : Names} {ow : Bool → Ty → Bool} (hw : ∀ T, erase T = T → ow true T = true) :
+    ∀ (ts : List Ty), erase_all ts = ts → encTys N ts = ts → tidyFrees ow ts = true
+  | [], _, _ => rfl
+  | t :: ts, h, h' => by
+    simp only [erase_all, List.cons.injEq] at h
+    simp only [encTys, List.cons.injEq] at h'
+    simp only [tidyFrees, Bool.and_eq_true]; exact ⟨tidyFree_of_enc hw t h.1 h'.1, tidyFrees_of_enc hw ts h.2 h'.2⟩
 end
 
-/-- The types without refinements that the encoder leaves as they are have only tidy values. -/
-theorem tidyFree_of_enc {N : Names} {ow : Ty → Bool} {t : Ty} (he : erase t = t) (h : encTy N t = t) :
-    tidyFree ow t = true :=
-  tidyFree_of_bagFree t (by rw [he]; exact bagFree_of_enc t h)
+/-- `keptAt` takes the datatypes without refinements. -/
+theorem keptAt_erased {N : Names} {S : Sig} {T : Ty} (h : erase T = T) : keptAt N S true T = true := by
+  simp only [keptAt, h, Inox.Input.tyEq, tyBeq_refl, Bool.true_or]
 
 section
-variable {O : Oracle} {P : Program} {N : Names} {ow : Ty → Bool}
+variable {O : Oracle} {P : Program} {N : Names} {ow : Bool → Ty → Bool}
 
 /-- What holds of the types that erase to `t` that aren't refinements holds of those that are. -/
 theorem tidy_of_core {v : Value} {t : Ty}
@@ -269,11 +255,22 @@ theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t
           simp only [erase, erase_params_append_types, e.2]))
     | RefinementType x u p => exact absurd rfl (hn x u p)
     | _ => simp [erase] at e
+  | @adt s ts v hts h =>
+    refine tidy_of_core fun T e hn => ?_
+    cases T with
+    | ADTType s' ts' =>
+      simp only [erase, Ty.ADTType.injEq] at e
+      obtain ⟨rfl, rfl⟩ := e
+      exact .adt (tidyFrees_of_bagFree ts' hts) h
+    | RefinementType x u p => exact absurd rfl (hn x u p)
+    | _ => simp [erase] at e
 
 /-- **The tidy values at a type are tidy at its erasure.** -/
-theorem _root_.Inox.Encoded.Tidy.erase {T : Ty} {v : Value} (h : Tidy O P N ow T v) : Tidy O P N ow (erase T) v := by
+theorem _root_.Inox.Encoded.Tidy.erase (hw : ∀ T, erase T = T → ow true T = true) {T : Ty} {v : Value}
+    (h : Tidy O P N ow T v) : Tidy O P N ow (erase T) v := by
   induction h with
-  | free h => exact .free (tidyFree_erase _ h)
+  | free h => exact .free (tidyFree_erase hw _ h)
+  | adt hts h => exact .adt (tidyFrees_erase hw _ hts) h
   | bag h hk => exact .bag h fun k hk' => by rw [← erase_enc]; exact (wsum_erase N _ k).2 (hk k hk')
   | refine _ ih => simpa only [Inox.Semantics.erase] using ih
   | fn _ ih => exact .fn ih
@@ -358,7 +355,7 @@ theorem feval_list_length {A : Asm} {G : Graph} {fuel : Int} {env : Env} :
 theorem dropComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
     (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
     (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {A : Asm} {fuel : Int} {env : Env} :
-    ∀ (ts : List Ty) (cs : List Expr) (rs : List Value), (∀ t ∈ ts, (rebuildT N D t).isSome = true ∨ encTy N t = t) →
+    ∀ (ts : List Ty) (cs : List Expr) (rs : List Value), (∀ t ∈ ts, (rebuildT N D t).isSome = true ∨ encTy N t = t ∧ bagFree t = true) →
       Pairs (DropComp drop) cs (ts.map (rebuildT N D)) →
       feval_listA A noGraph O P fuel env cs = .Ok rs → Sums O P N (.TupleType ts) (.TupleV rs)
   | [], [], rs, _, _, h => by rw [ev_nil h]; exact .free rfl
@@ -373,7 +370,7 @@ theorem dropComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty
     cases hT : rebuildT N D t with
     | none =>
       have he := (hts t List.mem_cons_self).resolve_left (by simp [hT])
-      exact .free (bagFree_of_enc t he)
+      exact .free he.2
     | some B =>
       obtain ⟨args, rfl⟩ := hc B hT
       obtain ⟨A0, rfl, rfl, hA, -⟩ := rebuildT_some hT
@@ -391,7 +388,7 @@ function that drops them, or of types that the encoder leaves as they are, as `s
 theorem sums_tuple_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
     (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
     (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts us : List Ty}
-    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t) {cs : List Expr}
+    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t ∧ bagFree t = true) {cs : List Expr}
     (hcs : Pairs (DropComp drop) cs (us.map (rebuildT N D))) {ps : List Param} {env : Env} :
     Sums O P N (.FunctionType ts (.TupleType us)) (.ClosureV ps (.Tuple cs) env) := by
   refine .fn fun qa _ vs n r hr => ?_
@@ -417,7 +414,7 @@ theorem sums_tuple_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D 
 theorem sums_rebuild_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
     (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
     (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts us : List Ty}
-    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t)
+    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t ∧ bagFree t = true)
     {ps : List Param} {e : Expr} {env : Env} :
     Sums O P N (.FunctionType ts (.TupleType us))
       (.ClosureV ps (rebuildTuple drop (us.map (rebuildT N D)) e) env) :=
