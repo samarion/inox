@@ -531,14 +531,13 @@ theorem PathLits.row {start : SmtTerm} {P : List PathRow} {g : SmtTerm} {L : Lis
   | start => simp at hl
   | step _ hr _ => exact ⟨_, hr, rfl⟩
 
-/-- The blockers of the rows are constants through `w`, where they are fresh and `w` keeps constants. -/
-theorem rowConst_of_blk (hO : Hyp o) (hwc : ∀ s T, ∃ s', w (.UConst s T) = .UConst s' T) {P : List PathRow}
+/-- The blockers of the rows are constants through `w`, where they are fresh and `w` makes fresh blockers
+constants. -/
+theorem rowConst_of_blk (hwc : ∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T) {P : List PathRow}
     (hb : ∀ q ∈ P, Blk o q.1) : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T := by
   intro b g c t hq
   obtain ⟨n, rfl⟩ := hb _ hq
-  obtain ⟨s, U, hs⟩ := hO.freshLeaf n "b" .Bool
-  obtain ⟨s', hs'⟩ := hwc s U
-  exact ⟨s', U, by rw [hs, hs']⟩
+  exact hwc n
 
 /-- The literals of a path: each is one of a condition of a row at the end of a walk, along the definitions,
 from the blocker of the path. -/
@@ -646,7 +645,7 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
       LinkedIn (p.withNorm (p.under (w g))) w L c extra)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
-      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
+      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
   have hF := noFalse_of_clashK hcl
   obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
@@ -654,35 +653,37 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
   obtain ⟨U, hU, hwu⟩ := Within.used hwi
   refine ⟨U, _, fun x v hx => red_of_dec_clash hC hcl hH
     (dec_of_under p hF hw hrow hconst (hlink U _ hwu) hL (x, v) (hU _ hx) hx), hwu.within.reach hf, hc,
-    fun hk hu => ?_⟩
+    ⟨L, hwi⟩, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 
-/-- The conditions that the places of `e₀` are under are kept (`Keep`), as they are, with no marks. -/
+/-- **The conditions that the places of `e₀` are under are kept** (`Keep`), as they are, with no marks, and so are
+the groups that the generator splits the conjunctions and disjunctions among them into (`andC g`, `orC g`), where
+one of their operands is among them. Where a condition isn't kept, the generator puts a fresh symbol in its
+place: gap 7. -/
 def KeptConds (o : Ops) (e₀ : SmtTerm) : Prop :=
-  ∀ L s, WithinU L true e₀ s → ∀ l ∈ L, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → negClear 1000 l.1 = true)
+  ∀ U s, WithinU U true e₀ s →
+    (∀ l ∈ U, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → negClear 1000 l.1 = true)) ∧
+    (∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) → ∀ fs, Keep o fs (andC g)) ∧
+    (∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
+      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
+        negClear 1000 q = true ∧ negClear 999 q = true)
 
-/-- **`site_red` for the generator's paths**: their blockers are fresh (`bodyRows_blk`), and the source
-conditions are kept (`KeptConds`), as are the groups that the generator splits the conjunctions and disjunctions
-among them into. -/
+/-- **`site_red` for the generator's paths**: their blockers are fresh (`bodyRows_blk`), and the conditions are
+kept (`KeptConds`). -/
 theorem site_red_kept {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
-    (hwc : ∀ s T, ∃ s', w (.UConst s T) = .UConst s' T)
+    (hwc : ∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T)
     {start e₀ g fi : SmtTerm} {P : List PathRow}
     (hC : ClosedB (p.withNorm (p.under (w g)))) (hcl : clashK (p.withNorm (p.under (w g))) = false)
     (hH : NoHiddenClash (p.withNorm (p.under (w g))))
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hblk : ∀ q ∈ P, Blk o q.1) (hkept : KeptConds o e₀)
-    (hand : ∀ U s, WithinU U true e₀ s → ∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) →
-      ∀ fs, Keep o fs (andC g))
-    (hor : ∀ U s, WithinU U true e₀ s → ∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
-      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
-        negClear 1000 q = true ∧ negClear 999 q = true)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
-      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
+      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
-  site_red hO p hw hC hcl hH hrow (rowConst_of_blk hO hwc hblk)
-    (fun U s hu _ _ c _ extra _ ho => linkedIn_of_kept (noFalse_of_clashK hcl) hw (hkept U s hu) (hand U s hu)
-      (hor U s hu) c extra ho) hs
+  site_red hO p hw hC hcl hH hrow (rowConst_of_blk hwc hblk)
+    (fun U s hu _ _ c _ extra _ ho => linkedIn_of_kept (noFalse_of_clashK hcl) hw (hkept U s hu).1
+      (hkept U s hu).2.1 (hkept U s hu).2.2 c extra ho) hs
 
 end Sites
 

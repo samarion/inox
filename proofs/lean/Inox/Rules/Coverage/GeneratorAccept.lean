@@ -1,0 +1,140 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Rules.Coverage.GeneratorMeanings
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
+
+/-!
+# The check accepts the calls of the generator's sites
+
+`enablesSemBQ_of_sites` puts `site_red_kept` into `enablesSemBQ_of_reach`: the Enables check accepts a call
+target `c` under the blockers `bs` where, for each blocker and each candidate call of `c`, the literals clash,
+or the blocker is the image of the blocker of a site of the generator's run on the body of an equation, the
+activation of an activated call `j` of the function is the image of the start of the run, and the candidate is
+the site's call with the parameters put in place. Its premises are all the generator's facts that are left.
+-/
+
+namespace Inox.Rules.Coverage.Gen
+
+open SmtEval Smtm Inox Inox.Fresh Inox.Bridge
+
+namespace Sites
+
+section
+variable {o : Ops} {w : SmtTerm → SmtTerm}
+
+/-- A path goes back, along the definitions, to its start, where the start is a constant through `w`. -/
+theorem pathLits_walk_start (hw : Homo w) {start : SmtTerm} {P : List PathRow} {defs : List (SmtTerm × SmtTerm)}
+    (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T) (hsc : ∃ s T, w start = .UConst s T)
+    {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
+    ∃ lw, Walk (DefStep defs) (w g) (w start) lw := by
+  induction hp with
+  | start => exact ⟨[], .nil _⟩
+  | @step g' b cond t L' extra hp' hr _ ih =>
+    obtain ⟨lw, hlw⟩ := ih
+    have hg' : ∃ s T, w g' = .UConst s T := by
+      cases hp' with
+      | start => exact hsc
+      | step _ hr' _ => exact hconst _ _ _ _ hr'
+    refine ⟨_, .cons ⟨_, hrow _ _ _ _ hr, fun hF' => ?_⟩ hlw⟩
+    obtain ⟨s', T', hs'⟩ := hg'
+    have hg := (holds_path hF' hw (.lits fun l hl => hl)).1
+    rw [hs'] at hg ⊢
+    exact holds_const hg
+
+/-- The literals that `closeK` makes of the blocker of a path make its start true. -/
+theorem start_mem_closeK {K : List (SmtTerm × Bool)} (hF : NoFalse K) (hw : Homo w) {start : SmtTerm}
+    {P : List PathRow} {defs : List (SmtTerm × SmtTerm)}
+    (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T) (hsc : ∃ s T, w start = .UConst s T)
+    {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
+    ∀ N X, defs.length ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) → (w start, true) ∈ K := by
+  intro N X hN hg hX
+  obtain ⟨lw, hlw⟩ := pathLits_walk_start hw hrow hconst hsc hp
+  obtain ⟨lw', hw', hn⟩ := hlw.nodup
+  have hkeys : ∀ x ∈ lw', x ∈ defs.map (·.1) := by
+    intro x hx
+    obtain ⟨_, d, hd, _⟩ := hw'.src x hx
+    exact List.mem_map.mpr ⟨_, hd, rfl⟩
+  have hlen := (List.nodup_cons.mp hn).2.length_le_of_subset hkeys
+  simp only [List.length_map] at hlen
+  obtain ⟨n, rfl⟩ : ∃ n, N = lw'.length + n := ⟨N - lw'.length, by omega⟩
+  obtain ⟨Y, hY, hYK⟩ := closeK_walk hF hw' n X hg hX
+  exact hYK _ (closeK_sub defs n _ hY)
+
+end
+
+/-- Where the literals don't clash, one of them is the value that they give its term. -/
+theorem known_of_mem_clash {K : List (SmtTerm × Bool)} (hcl : clashK K = false) {t : SmtTerm} {v : Bool}
+    (hm : (t, v) ∈ K) : known K t = some v := by
+  obtain ⟨v', hk⟩ := Option.isSome_iff_exists.mp (known_of_mem hm)
+  rw [hk]
+  cases v <;> cases v' <;> first | rfl | (rw [clashK_of_known hm hk] at hcl; cases hcl)
+
+/-- The calls that a place of `e₀` is at have their arguments kept (`Keep`) and no marks. -/
+def KeptCalls (o : Ops) (e₀ : SmtTerm) : Prop :=
+  ∀ L s, Within L true e₀ s → o.call s = true → (∀ a ∈ argsOf s, ∀ fs, Keep o fs a) ∧ Unmarked s
+
+/-- **The Enables check accepts the calls that the generator's sites give**: for each blocker `b` and each
+candidate `q` of the target `c`, where the literals that the check makes of `b` don't clash, `b` is the image
+through `w` of the blocker `g` of a site of a generator's run from `start` on the body `e₀` of an equation `e`,
+whose parameters the arguments of an activated call `j` take (`σ`), `j` is activated by the image of `start`,
+`w` agrees with `σ` on the conditions and the candidate is the site's call with the parameters in place. The
+premises on the run: the view `w` (`Homo`, fresh blockers and `start` constants, the definitions of the rows
+among those of the check), the rows' blockers fresh (`bodyRows_blk`), the conditions and calls kept, and, on the
+literals, the two that `clashK` leaves out (`ClosedB`, `NoHiddenClash`). -/
+theorem enablesSemBQ_of_sites (sc : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term)
+    (bs : List Eo.Term)
+    (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
+      let K := p.withNorm (p.under (__eo_to_smt b))
+      clashK K = true ∨
+        ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start e₀ g fi : SmtTerm) (P : List PathRow) (j : SmtTerm × SmtTerm)
+          (e : Equation) (lhs : SmtTerm),
+          Hyp o ∧ Homo w ∧ (∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T) ∧ (∃ s T, w start = .UConst s T) ∧
+          __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
+          e ∈ p.eqs ∧ __eo_to_smt e.term = .eq lhs (plainOf e₀) ∧ smtHead lhs = smtHead j.2 ∧
+          paramsB e.params (smtArgs j.2) = true ∧
+          (∀ x, substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = w (plainOf x)) ∧
+          q.2 = substSmt (bindParams e.params (smtArgs j.2)) fi ∧
+          ClosedB K ∧ NoHiddenClash K ∧
+          (∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs) ∧
+          (∀ r ∈ P, Blk o r.1) ∧ KeptConds o e₀ ∧ KeptCalls o e₀ ∧ Site o start e₀ P g fi) :
+    enablesSemBQ sc p J cands c bs = true := by
+  refine enablesSemBQ_of_reach sc p J cands c bs fun b hb q hq hqc => ?_
+  rcases h b hb q hq hqc with h | h
+  · exact .inl h
+  obtain ⟨o, w, start, e₀, g, fi, P, j, e, lhs, hO, hw, hwc, hsc, hbg, hj, hj1, he, het, hh, hpb, hσ, hq2, hC,
+    hH, hrow, hblk, hkept, hcalls, hs⟩ := h
+  by_cases hcl : clashK (p.withNorm (p.under (__eo_to_smt b))) = true
+  · exact .inl hcl
+  have hcl' : clashK (p.withNorm (p.under (__eo_to_smt b))) = false := by simpa using hcl
+  refine .inr ⟨j, hj, ?_, e, he, lhs, e₀, het, hh, hpb, ?_⟩
+  · -- the activation of `j` is known true: the path of the site goes back to `start`
+    obtain ⟨L, s, hL, _⟩ := hs
+    rw [hbg] at hcl' ⊢
+    have hF := noFalse_of_clashK hcl'
+    have hm := start_mem_closeK hF hw (fun b g c t h => List.mem_append_left _ (hrow b g c t h))
+      (rowConst_of_blk hwc hblk) hsc hL _ _ (by simp) (by unfold lits; exact List.mem_cons_self)
+      fun l hl => withNorm_sub p _ l (under_sub p _ l hl)
+    rw [hj1]
+    exact known_of_mem_clash hcl' hm
+  · rw [hbg] at hC hcl' hH ⊢
+    obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_kept hO p hw hwc hC hcl' hH hrow hblk hkept hs
+    obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
+    refine ⟨L, plainOf s, fun x v hx => by rw [hσ]; exact hred x v hx, hr, ?_⟩
+    rw [hq2, hfi hk hu]
+
+end Sites
+
+end Inox.Rules.Coverage.Gen

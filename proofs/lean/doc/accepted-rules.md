@@ -286,7 +286,12 @@ rows are constants through the view, as the generator makes them fresh (`Blk`, `
 `rowConst_of_blk`). The links of the conditions are asked only for those that the site is under (`WithinU`,
 `Within.used`), and `site_red_kept` gives them where these are kept (`KeptConds`) and so are the groups of
 operands of the conjunctions and disjunctions that the generator splits among them (`linkedIn_of_kept`); where
-they aren't, the generator names them with fresh symbols (gap 7). The other premise is that the view is the substitution of the parameters on the source terms.
+they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_of_sites`
+([`Coverage/GeneratorAccept.lean`](../Inox/Rules/Coverage/GeneratorAccept.lean)) puts it into
+`enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
+(`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
+constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
+blockers, `KeptConds` and `KeptCalls`, `ClosedB` and `NoHiddenClash`, and the site. The other premise is that the view is the substitution of the parameters on the source terms.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
 could take back to the source call: another place where the check may not find the call.
