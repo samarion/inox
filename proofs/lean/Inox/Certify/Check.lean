@@ -775,8 +775,9 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let opens := Thunk.mk fun _ => opensLams R
   let R := R.addMade (letLamConstraints made ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)
   let late := lateMade certificate checked r R own0 us late
-  -- the query has these variables, also those that only lambdas capture
-  let r := withNamed r (us.map (·.1))
+  -- the query has these variables, also those that only lambdas capture, but for those that the steps define, which are among
+  -- `capturedOut` if lambdas capture them
+  let r := withNamed r (undefinedOf r (us.map (·.1)))
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
       (own0 ++ own ++ us.map fun (w, _) => (w, w))
