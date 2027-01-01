@@ -40,6 +40,6 @@ theorem fits : input.SigsFit :=
 /-- **What `h` assumes of `f` holds alike of equal functions.** -/
 theorem asmsAlike_example {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered)
     (hP : AdmitsPure O input.program) (hLL : LamsListed O input.program (genSig input.program)) : AsmsAlike O input.program :=
-  asmsAlike_of_checked hO hR hT hP hLL fits (InterpsPure.wf fun _ _ _ _ _ _ h => by cases h) checked
+  asmsAlike_of_checked hO hR hT hP hLL fits (InterpsPure.wf fun _ _ _ _ _ _ h => by cases h) (fun h => by cases h) checked
 
 end Inox.Joined.AsmExample

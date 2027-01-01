@@ -336,15 +336,14 @@ variable {O : Oracle} {P : Program} {S : Safe} {X : List Ty → Ty → Value →
   {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- The evaluation of a body without assumptions, whose variables and results hold no functions, keeps the typed relation
-whatever the answers. -/
-theorem silent_eval (hO : O.Sound) (hS : SafeIn S P) (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+whatever the answers, and is stuck alike. -/
+theorem silent_eval (hO : O.Sound) (hEq : progPartial P = true → ∀ c, sort_equality P c = none) (hS : SafeIn S P) (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     {tys : List TypeBinding} {vs1 vs2 : List Binding} (hok : tcE (pCs P) (pSs P) GT σ Γ e = some T)
     (hΓ : ∀ x U, ibVarTy Γ x = some U → foI P (erase U)) (hT : foI P (erase T)) (hna : noAsm S e = true)
     (hE : TEnvs P X Γ vs1 vs2) (hag : TyAgree σ tys) (hb1 : CtxBound Γ vs1 e) (hb2 : CtxBound Γ vs2 e)
     (qs qt : Question → Bool) (n : Int) :
-    ER (TRs P X (erase T)) (eval (O.withAnswers qs) P true n (.Env tys vs1) e)
+    PFwd P (TRs P X (erase T)) (eval (O.withAnswers qs) P true n (.Env tys vs1) e)
       (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) e) := by
-  intro v hv
   have rel : ∀ x, occurs_free x e = true → ∀ a, (lookup_var vs1 x = .Ok a ∨ lookup_var vs2 x = .Ok a) → noAsmV S a = true := by
     intro x hx a ha
     have hU : ∃ U, ibVarTy Γ x = some U := Option.isSome_iff_exists.1 (ha.elim (fun h => (hb1 x hx).2 ⟨a, h⟩)
@@ -356,18 +355,21 @@ theorem silent_eval (hO : O.Sound) (hS : SafeIn S P) (hGT : GTOk P GT) {σ Γ : 
     rcases ha with h | h
     · cases h1.symm.trans h; exact noAsmV_of_fo (hΓ x U hU).1 (tr_valTy hr)
     · cases h2.symm.trans h; exact noAsmV_of_fo (hΓ x U hU).1 (tr_valTy_r hr)
-  have hv1 : eval (O.withAnswers O.unguarded.answer) P true n (.Env tys vs1) e = .Ok v := by
-    rw [← eval_with_eq] at hv ⊢
-    exact (le_eval_k hO hS _ n n (Nat.le_refl _) (Int.le_refl _) e (.Env tys vs1) hna fun x a hx ha => rel x hx a (.inl ha)).ok hv
-  have hE' : TEnvq (· = O.unguarded) P none Γ vs1 vs2 :=
+  have l1 := fun qa qa' (m : Int) (h : n ≤ m) => le_eval_k (qa := qa) (qa' := qa') (g := true) hO hS _ n m (Nat.le_refl _) h e
+    (.Env tys vs1) hna fun x a hx ha => rel x hx a (.inl ha)
+  have l2 := fun qa qa' (N m : Int) (h : N ≤ m) => le_eval_k (qa := qa) (qa' := qa') (g := true) hO hS _ N m (Nat.le_refl _) h e
+    (.Env tys vs2) hna fun x a hx ha => rel x hx a (.inr ha)
+  simp only [eval_with_eq] at l1 l2
+  have hE' : TEnvq (· = O.unguarded) P (some noLeaf) Γ vs1 vs2 :=
     ⟨hE.1, fun x U a a' hU h h' => trq_foI (hΓ x U hU) (hE.2.1 x U a a' hU h h'), hE.2.2⟩
-  obtain ⟨N, w, hw, hN⟩ := tr_congr_unguarded hO.toSoundRest (callMono_of_sound hO) _ n (Nat.le_refl _) GT hGT σ Γ e T tys vs1 vs2
-    hok hE' hag leafTys_none inferInstance v hv1
-  refine ⟨N, w, trq_foI hT hw, fun m hm => ?_⟩
-  have h2 : eval (O.withAnswers O.unguarded.answer) P true N (.Env tys vs2) e = .Ok w := hN N (Int.le_refl _)
-  dsimp only
-  rw [← eval_with_eq] at h2 ⊢
-  exact (le_eval_k hO hS _ N m (Nat.le_refl _) hm e (.Env tys vs2) hna fun x a hx ha => rel x hx a (.inr ha)).ok h2
+  refine ⟨fun v hv => ?_, fun hpp hst => ?_⟩
+  · obtain ⟨N, w, hw, hN⟩ := tr_congr_unguarded hO.toSoundRest (callMono_of_sound hO) _ n (Nat.le_refl _) GT hGT σ Γ e T tys vs1 vs2
+      hok ⟨hE.1, fun x U a a' hU h h' => trq_foI (hΓ x U hU) (hE.2.1 x U a a' hU h h'), hE.2.2⟩ hag leafTys_none inferInstance v
+      ((l1 qs O.unguarded.answer n (Int.le_refl _)).ok hv)
+    exact ⟨N, w, trq_foI hT hw, fun m hm => (l2 O.unguarded.answer qt N m hm).ok (hN N (Int.le_refl _))⟩
+  · obtain ⟨N, hN⟩ := (same_fwd hO (hEq hpp) _ n (Nat.le_refl _) hGT hok hE' hag hb1 hb2).2
+      ((l1 qs O.unguarded.answer n (Int.le_refl _)).stuck hst)
+    exact ⟨N, fun m hm => (l2 O.unguarded.answer qt N m hm).stuck (hN N (Int.le_refl _))⟩
 
 theorem valuesFo_ok {T : Ty} (h : valuesFo (pCs P) (pSs P) T = true) : foI P (erase T) := by
   simp only [valuesFo, Bool.and_eq_true] at h
@@ -388,53 +390,73 @@ theorem of_mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ erase_all Ts → �
     · exact ⟨U, .head _, rfl⟩
     · obtain ⟨V, hV, e⟩ := of_mem_erase_all h; exact ⟨V, .tail _ hV, e⟩
 
-theorem silentCall_of (hO : O.Sound) (hS : SafeIn S P) (hGT : GTOk P GT) {g : Id}
+theorem silentCall_of (hO : O.Sound) (hEq : progPartial P = true → ∀ c, sort_equality P c = none) (hS : SafeIn S P) (hGT : GTOk P GT) {g : Id}
     (h : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true) : SilentCall O P GT g := by
   intro X tps Ts U hf qs qt n tps0 tenv xs ys hxy hag
   simp only [silentName, Bool.and_eq_true, List.all_eq_true] at h
-  refine tr_call_body hGT.fns tps0 tenv (fun hn q hq hqg _ nm tparams ids pts r body hl vs1 vs2 hok hE hag hB _ => ?_) hf hxy
-    (soleLeaf_asksL hxy).1 (soleLeaf_asksL hxy).2 hag
-  obtain ⟨rfl, hm⟩ := lookup_fun_mem_na hl
-  have h1 := h.1 _ hm
-  simp only [bne_self_eq_false, Bool.false_or, silentFn, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h1
-  obtain ⟨⟨⟨hsf, rfl⟩, hpts⟩, hr⟩ := h1
-  obtain ⟨_, _, _, _, _, _, hl', hlen, ⟨h2, h3, -⟩, -⟩ := hGT.fn hq hqg
-  cases hl.symm.trans hl'
-  have hna : noAsm S body = true := by
-    cases P; exact fun_noAsm hS hsf hl
-  simp only [List.zip_nil_left] at hok hE hag h2 h3 ⊢
-  refine silent_eval hO hS hGT hok (fun x V hV => ?_) ?_ hna hE hag (hB.out _ rfl).1 (hB.out _ rfl).2 qs qt (n - 1)
-  · rcases ibVarTy_zip (Γ := []) (by simpa using hlen) (by simpa using hV) with hV | ⟨_, hV⟩
-    · have := erase_mem_all hV
-      rw [h2] at this
-      obtain ⟨V', hV', e⟩ := of_mem_erase_all this
-      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hV'
-      rw [e, esubst_nil0, erase_erase]; exact valuesFo_ok (hpts p hp)
-    · cases hV
-  · rw [erase_erase, h3, esubst_nil0, erase_erase]; exact valuesFo_ok hr
+  have key : 0 < n → ∀ q ∈ GT, q.1 = .DefinedFun g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
+      {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) → ∀ {vs1 vs2 : List Binding},
+      tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
+      TEnvs P X (ids.zip q.2.2.1) vs1 vs2 → TyAgree (tparams.zip q.2.1) (bind_types tparams tps0 tenv) →
+      Side (some (soleLeaf X)) (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
+      PFwd P (TRs P X (erase (erase q.2.2.2))) (eval (O.withAnswers qs) P true (n - 1) (.Env (bind_types tparams tps0 tenv) vs1) body)
+        (fun m => eval (O.withAnswers qt) P true m (.Env (bind_types tparams tps0 tenv) vs2) body) := by
+    intro hn q hq hqg nm tparams ids pts r body hl vs1 vs2 hok hE hag hB
+    obtain ⟨rfl, hm⟩ := lookup_fun_mem_na hl
+    have h1 := h.1 _ hm
+    simp only [bne_self_eq_false, Bool.false_or, silentFn, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h1
+    obtain ⟨⟨⟨hsf, rfl⟩, hpts⟩, hr⟩ := h1
+    obtain ⟨_, _, _, _, _, _, hl', hlen, ⟨h2, h3, -⟩, -⟩ := hGT.fn hq hqg
+    cases hl.symm.trans hl'
+    have hna : noAsm S body = true := by
+      cases P; exact fun_noAsm hS hsf hl
+    simp only [List.zip_nil_left] at hok hE hag h2 h3 ⊢
+    refine silent_eval hO hEq hS hGT hok (fun x V hV => ?_) ?_ hna hE hag (hB.out _ rfl).1 (hB.out _ rfl).2 qs qt (n - 1)
+    · rcases ibVarTy_zip (Γ := []) (by simpa using hlen) (by simpa using hV) with hV | ⟨_, hV⟩
+      · have := erase_mem_all hV
+        rw [h2] at this
+        obtain ⟨V', hV', e⟩ := of_mem_erase_all this
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hV'
+        rw [e, esubst_nil0, erase_erase]; exact valuesFo_ok (hpts p hp)
+      · cases hV
+    · rw [erase_erase, h3, esubst_nil0, erase_erase]; exact valuesFo_ok hr
+  exact ⟨tr_call_body hGT.fns tps0 tenv (fun hn q hq hqg _ _ _ _ _ _ _ hl _ _ hok hE hag hB _ =>
+      (key hn q hq hqg hl hok hE hag hB).1) hf hxy (soleLeaf_asksL hxy).1 (soleLeaf_asksL hxy).2 hag,
+    fun hpp => stk_call_body hGT.fns tps0 tenv (fun hn q hq hqg _ _ _ _ _ _ _ hl _ _ hok hE hag hB _ =>
+      (key hn q hq hqg hl hok hE hag hB).2 hpp) hf hxy (soleLeaf_asksL hxy).1 (soleLeaf_asksL hxy).2 hag⟩
 
-theorem silentInterp_of (hO : O.Sound) (hS : SafeIn S P) (hGT : GTOk P GT) {g : Id}
+theorem silentInterp_of (hO : O.Sound) (hEq : progPartial P = true → ∀ c, sort_equality P c = none) (hS : SafeIn S P) (hGT : GTOk P GT) {g : Id}
     (h : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true) : SilentInterp O P GT g := by
   intro X tps Ts U hf qs qt n tps0 tenv xs ys hxy htps
   simp only [silentName, Bool.and_eq_true, List.all_eq_true] at h
-  refine tr_interp_body hGT (fun hn q hq hqg f' us ps pts r body hl vs1 vs2 hok hE hB _ => ?_) hf tps0 tenv hxy
-    (soleLeaf_asksL hxy).1 (soleLeaf_asksL hxy).2 htps rfl
-  obtain ⟨rfl, rfl, hm⟩ := lookup_interpretation_spec hl
-  have h1 := h.2 _ hm
-  simp only [bne_self_eq_false, Bool.false_or, silentIt, Bool.and_eq_true, List.all_eq_true] at h1
-  obtain ⟨⟨hsf, hpts⟩, hr⟩ := h1
-  obtain ⟨-, _, _, _, _, _, _, hl', hlen, ⟨h2, h3⟩, -⟩ := hGT.unint hq hqg
-  cases hl.symm.trans hl'
-  have hna : noAsm S body = true := by
-    cases P; exact interp_noAsm hS hsf hl
-  refine silent_eval hO hS hGT hok (fun x V hV => ?_) ?_ hna hE tyAgree_nil (hB.out _ rfl).1 (hB.out _ rfl).2 qs qt (n - 1)
-  · rcases ibVarTy_zip (Γ := []) hlen (by simpa using hV) with hV | ⟨_, hV⟩
-    · have := erase_mem_all hV
-      rw [h2] at this
-      obtain ⟨V', hV', e⟩ := of_mem_erase_all this
-      rw [e]; exact valuesFo_ok (hpts V' hV')
-    · cases hV
-  · rw [erase_erase, h3]; exact valuesFo_ok hr
+  have key : 0 < n → ∀ q ∈ GT, q.1 = .UninterpretedFun g → ∀ {f' : Id} {us : List Ty} {ps : List Id}
+      {pts : List Ty} {r : Ty} {body : Expr},
+      lookup_interpretation (pIs P) g (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) → ∀ {vs1 vs2 : List Binding},
+      tcE (pCs P) (pSs P) GT [] (ps.zip q.2.2.1) body = some (erase q.2.2.2) → TEnvs P X (ps.zip q.2.2.1) vs1 vs2 →
+      Side (some (soleLeaf X)) (CtxBound (ps.zip q.2.2.1) vs1 body ∧ CtxBound (ps.zip q.2.2.1) vs2 body) →
+      PFwd P (TRs P X (erase (erase q.2.2.2))) (eval (O.withAnswers qs) P true (n - 1) (.Env [] vs1) body)
+        (fun m => eval (O.withAnswers qt) P true m (.Env [] vs2) body) := by
+    intro hn q hq hqg f' us ps pts r body hl vs1 vs2 hok hE hB
+    obtain ⟨rfl, rfl, hm⟩ := lookup_interpretation_spec hl
+    have h1 := h.2 _ hm
+    simp only [bne_self_eq_false, Bool.false_or, silentIt, Bool.and_eq_true, List.all_eq_true] at h1
+    obtain ⟨⟨hsf, hpts⟩, hr⟩ := h1
+    obtain ⟨-, _, _, _, _, _, _, hl', hlen, ⟨h2, h3⟩, -⟩ := hGT.unint hq hqg
+    cases hl.symm.trans hl'
+    have hna : noAsm S body = true := by
+      cases P; exact interp_noAsm hS hsf hl
+    refine silent_eval hO hEq hS hGT hok (fun x V hV => ?_) ?_ hna hE tyAgree_nil (hB.out _ rfl).1 (hB.out _ rfl).2 qs qt (n - 1)
+    · rcases ibVarTy_zip (Γ := []) hlen (by simpa using hV) with hV | ⟨_, hV⟩
+      · have := erase_mem_all hV
+        rw [h2] at this
+        obtain ⟨V', hV', e⟩ := of_mem_erase_all this
+        rw [e]; exact valuesFo_ok (hpts V' hV')
+      · cases hV
+    · rw [erase_erase, h3]; exact valuesFo_ok hr
+  exact ⟨tr_interp_body hGT (fun hn q hq hqg _ _ _ _ _ _ hl _ _ hok hE hB _ => (key hn q hq hqg hl hok hE hB).1) hf tps0 tenv hxy
+      (soleLeaf_asksL hxy).1 (soleLeaf_asksL hxy).2 htps rfl,
+    fun hpp => stk_interp_body hGT (fun hn q hq hqg _ _ _ _ _ _ hl _ _ hok hE hB _ => (key hn q hq hqg hl hok hE hB).2 hpp) hf tps0
+      tenv hxy (soleLeaf_asksL hxy).1 (soleLeaf_asksL hxy).2 htps rfl⟩
 end
 
 /-! ## The levels of the fields of sorts -/
@@ -566,7 +588,8 @@ structure AsmsTyped (O : Oracle) (P : Program) (silent : Id → Bool) (r : Id �
       (typedParts P GT σ m).asm Γ p = true
 
 /-- **A program that passes the check has ranks**, if what it assumes type checks. -/
-theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
+theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound)
+    (hEq : progPartial P = true → ∀ c, sort_equality P c = none) {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
     (hT : AsmsTyped O P (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r) :
     AsmPlan O P (GTOk P) (fun k GT σ tys => planParts P GT σ tys O (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k) := by
   simp only [rankedBy, Bool.and_eq_true] at h
@@ -582,7 +605,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
     call := fun {k GT _ _ g} hGT h => by
       have h : callRank (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
       by_cases hs : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true
-      · exact .inl (silentCall_of hO hS hGT hs)
+      · exact .inl (silentCall_of hO hEq hS hGT hs)
       · simp only [callRank, hs, Bool.false_or, decide_eq_true_eq] at h
         refine .inr ⟨r g, h, fun q hq hqg nm tparams ids pts rt body hl tys => ?_⟩
         obtain ⟨m, hm⟩ := hT.fn hGT q hq g hqg hl
@@ -593,7 +616,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
     interp := fun {k GT _ _ g} hGT h => by
       have h : callRank (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
       by_cases hs : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true
-      · exact .inl (silentInterp_of hO hS hGT hs)
+      · exact .inl (silentInterp_of hO hEq hS hGT hs)
       · simp only [callRank, hs, Bool.false_or, decide_eq_true_eq] at h
         refine .inr ⟨r g, h, fun q hq hqg f' us ps pts rt body hl tys => ?_⟩
         obtain ⟨m, hm⟩ := hT.it hGT q hq g hqg hl
@@ -631,10 +654,10 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
 /-- **What a program that passes the check assumes about function values holds alike of values that give the same results**, if
 it type checks. -/
 theorem asmsAlike_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hP : AdmitsPure O P)
-    (hpp : progPartial P = false) {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
+    (hEq : progPartial P = true → ∀ c, sort_equality P c = none) (hN : AssumedEnds O P) {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
     (hA : AsmsTyped O P (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r) : AsmsAlike O P := by
   have hc := h
   simp only [rankedBy, Bool.and_eq_true] at hc
-  exact asmsAlike_of_plan hO hR hT hpp (fieldLvls_of (List.all_eq_true.1 hc.2)) (asmPlan_of_ranked hO h hA) hP
+  exact asmsAlike_of_plan hO hR hT hEq (fieldLvls_of (List.all_eq_true.1 hc.2)) (asmPlan_of_ranked hO hEq h hA) hP hN
 
 end Inox.Joined

@@ -135,7 +135,7 @@ theorem assumed_pair {p f : Expr} (h : Assumed p f) : ∀ {rho ps : List IdPair}
   induction h with
   | here =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     exact ⟨_, _, _, .here, h1⟩
   | kid ha _ ih =>
@@ -145,19 +145,19 @@ theorem assumed_pair {p f : Expr} (h : Assumed p f) : ∀ {rho ps : List IdPair}
     exact ⟨q, r, s, .kid ha' h1, h2⟩
   | letA _ ih =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     obtain ⟨q, r, s, h1, h2⟩ := ih h1
     exact ⟨q, r, s, .letA h1, h2⟩
   | letB _ ih =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     obtain ⟨q, r, s, h1, h2⟩ := ih h2
     exact ⟨q, r, s, .letB h1, h2⟩
   | lam _ ih =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     obtain ⟨q, r, s, h1, h2⟩ := ih h2
     exact ⟨q, r, s, .lam h1, h2⟩

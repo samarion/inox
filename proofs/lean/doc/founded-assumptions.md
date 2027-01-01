@@ -2,8 +2,16 @@
 
 The theorems of the certificates take `AssumptionsAlike` as a premise in every program whose functions
 assume something about function values: what is assumed holds alike of function values with equal results.
-`assumptionsAlike_of_founded` derives it from `FoundedAsms`, which nothing decides yet. This page states what
-a check can give, what is proved of it, and what is left.
+`assumptionsAlike_of_founded` (`Inox/Certify/Founded.lean`) derives it from `FoundedInputs`, which asks for less:
+
+| The input | What is left of the premise |
+|---|---|
+| Its functions assume nothing about function values (`asmsFixed`) | nothing |
+| No recursion reaches an assumption (`asmsChecked`), functions are total | nothing |
+| The same, with partial functions | what the assumed quantifiers range over ends (`AssumedEnds`) |
+| The others | the assumptions are well-founded (`FoundedAsms`) |
+
+This page states what the check `asmsChecked` decides, how it is proved to be enough, and what it leaves out.
 
 ## What the premise asks
 
@@ -55,13 +63,32 @@ The check also asks what the proof needs of the rest of the program:
 - A constructor whose sort has an invariant counts as a call of the invariant.
 - A proposition is a value only in an assumption: `x => forall y. ...` is rejected, and so is a lambda or another assumption
   in an operand of an assumed proposition.
-- `progPartial P = false`, a premise of its own: with a partial function, a quantifier holds also only where its body
-  ends, so that the truth of a proposition asks for more than the truths of its operands.
+- With partial functions, no sort has an equality of its own (`noEqB`), which may not end.
+- What is assumed type checks. `bodiesB` checks the bodies of the functions once, with their type parameters for themselves.
+
+`asmsChecked R` (`Inox/Joined/AsmInput.lean`) puts these together for an input with interpretations. The
+interpretations assume nothing, and each uninterpreted function has one, and no type parameters.
+
+## Partial functions
+
+With partial functions, which is how Stainless reads its inputs, an assumed quantifier holds where its body ends for
+each value, and its values hold. The body may be stuck. So two function values with the same results are told apart where one is
+stuck and the other doesn't end, and what is assumed of them doesn't hold alike. This is so without any recursion
+through an assumption:
+
+    f = (x: Int) => (assert(false); 0)
+    g = (x: Int) => loop(x)
+    h(k) = assume(forall x: Int. k(x) > 0) 0
+
+`h(f)` has the value 0, and `h(g)` has none. So a premise stays for partial functions: for the values that the assumed
+quantifiers of the program range over, their bodies end, with values or stuck (`AssumedEnds`, in
+`Inox/Joined/AsmSelf.lean`). Everything else is proved from the check.
 
 ## What is proved
 
-    theorem asmsAlike_of_plan (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
-        (hC : FieldLvls C P) (hQ : AsmPlan O P Good Q) : AsmsAlike O P
+    theorem asmsAlike_of_plan (hO : O.Sound) (hR : O.Respects) (hT : O.Answered)
+        (hEq : progPartial P = true → ∀ c, sort_equality P c = none) (hC : FieldLvls C P) (hQ : AsmPlan O P Good Q)
+        (hP : AdmitsPure O P) (hN : AssumedEnds O P) : AsmsAlike O P
 
 (`Inox/Joined/AsmSelf.lean`), for typed terms and values of every type. `AsmPlan` says that the expressions have ranks:
 
@@ -75,7 +102,8 @@ The check also asks what the proof needs of the rest of the program:
 
 The check gives such ranks:
 
-    theorem asmsAlike_of_ranked (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
+    theorem asmsAlike_of_ranked (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hP : AdmitsPure O P)
+        (hEq : progPartial P = true → ∀ c, sort_equality P c = none) (hN : AssumedEnds O P)
         (h : rankedBy S r sr top P = true) (hA : AsmsTyped O P (silentName ..) r) : AsmsAlike O P
 
 (`Inox/Joined/AsmPlanOf.lean`). A function that comes to no assumption needs no rank (`silentCall_of`), as its evaluation
@@ -92,7 +120,8 @@ their type parameters for themselves (`RootsOk`):
 
     theorem foAsms_of_roots (hO : O.Sound) (hLL : LamsListed O P S) (hR : RootsOk P S) : FoAsms O P
 
-(`Inox/Joined/AsmGeneric.lean`).
+(`Inox/Joined/AsmGeneric.lean`). `bodiesB` decides `BodiesOk`, which gives `RootsOk` (`AsmBodies.lean`, `AsmCheck.lean`).
+Together these are `asmsAlike_of_checked` (`AsmInput.lean`).
 
 It gives `AsmsAlike` and not `FoundedAsms`, which is false of many programs that pass: `PropOk` and
 `Oracle.EndsFor` ask that the operands of an assumption have evaluations that end. In a program with
@@ -102,30 +131,33 @@ although nothing is undetermined. So `FoundedAsms` stays, for recursion that dec
 The proof:
 
 1. `funRel` relates two function values if the results of the first with any consistent answers
-   (`Oracle.ConsistentC`) are results of the second where only the assumptions that are determined to hold do (`detAns`). It is
+   (`Oracle.ConsistentC`) are results of the second where only what is determined is answered (`detAns`). With partial
+   functions, it also asks that the second is stuck where the first is (`PFwd`). It is
    defined by recursion on the levels of the types (`atLvl_eq`, `funRel_iff`, in `AsmLevels.lean`).
 2. The definition of a proposition reads the truths of its operands only positively (`prop_rhs`, in `AsmTruth.lean`).
 3. Evaluation at the rank `k` keeps the relation (`eval_ranked`, in `AsmEval.lean`), by induction on `k`, then on the
    fuel. A lambda needs its body at all fuels, and an assumption its operands, which are of lower ranks.
    An operand that holds with some consistent answers is determined to hold (`oper_ranked`): if its definition held with
-   none, it would be determined not to hold. So an assumption that holds with some is determined to (`asm_ranked`).
+   none, it would be determined not to hold. So an assumption that holds with some is determined to, and one that fails with some is determined to (`asm_ranked`).
+   What is determined to hold is determined not to fail, for all propositions (`dual_det`, in `AsmDual.lean`). With
+   partial functions, an expression that is stuck in one environment is stuck in the other (`stuck_step_s`, in
+   `StuckStep.lean`), so a body that ends does in both (`body_ranked`).
 4. The values that the semantics admits are related to themselves (`self_rel`, in `AsmSelf.lean`). Any two propositions are related
    as values (`TRi.any`), since no ranked expression reads one.
 5. Now `AsmsAlike`, whose environments are related by another leaf relation, with one oracle. An assumption that holds in
    the first is determined to, by 3 and 4. By induction on determination, what is determined to be true in the first
    environment is in the second (`ask_alike`): the answers that say only what a step of determination needs make the
-   operands true in the first, so the oracle's answers do in the second, where 3 and 4 make that determined.
+   operands true in the first, so the oracle's answers do in the second, where 3 and 4 make that determined. This leaf
+   relation compares results only, so with partial functions, that the bodies of quantifiers end in the second environment
+   is the premise `AssumedEnds`. Their values hold, as a body that is stuck in the first has no value in
+   the second (`tr_ends`).
 
-## What is left
+## What it leaves out
 
-1. A check that gives `RootsOk`. For each assumption of the program about values that evaluation tells apart, a finite list of
-   the instances that its calls reach, over the type parameters of the function that makes it. The list is type checked once, and its
-   instances follow, as type checks survive instantiation.
-2. The use of `ranked` in the checker next to `asmsFixed`, and in the theorem of the certificates.
+These keep the premise `FoundedAsms`:
 
-**The interpretations.** `AssumptionsAlike` ranges over all programs that `InputProgram` gives, with any
-interpretations of the uninterpreted functions, and one of them may be `u(x) = h(y => u(y))`. So the check has
-to read the interpretations as well (`rankedBy` does), and the theorem of the certificates would ask it of the
-interpretations that a user gives: a condition that is decidable, in place of one that isn't. That changes what
-the final theorem says, and is to be decided before it is used there. In an input without uninterpreted
-functions, no premise is left.
+1. Recursion through an assumption, where it decreases: a function that assumes its own postcondition at a recursive call.
+2. Quantifiers over a type parameter. At an instance whose values hold functions, such an assumption may depend on itself.
+3. Quantifiers over a datatype with an invariant, although the invariant may come to no assumption.
+4. Uninterpreted functions with type parameters, and interpretations that assume something about function values.
+5. Assumptions that type check only at some instances of the type parameters of their function.

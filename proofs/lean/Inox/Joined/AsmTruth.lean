@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.AsmLevels
+public import Inox.Joined.AsmDual
 public import Inox.Joined.PureTys
 public import Inox.ConstFns
 public import Inox.Joined.HasTypeTcv
@@ -258,20 +259,39 @@ end
 /-- Free variables of the operands of a proposition, but those that it binds, are its own. -/
 def SubFree (a p : Expr) : Prop := ∀ z, occurs_free z a = true → occurs_free z p = true
 
+/-- With total functions, that is the truth of the body. -/
+theorem bodyHolds_total (hO : O.Sound) (hpp : progPartial P = false) {qa : Question → Bool} {env : Env} {b : Expr}
+    (ha : qa (.holds P env b) = true) (hr : O.rhsWith qa (.holds P env b) = true) : BodyHolds O P qa env b := by
+  refine ⟨fun _ => ha, fun (hq : progPartial P = true) => absurd hq (by simp [hpp]), fun n r hr' => ?_⟩
+  obtain ⟨m, v, hm, hv⟩ := (rhs_holds_iff (pos := true)).1 hr
+  have := Inox.BridgeWith.eval_det hO (by rw [hr']; simp) (by rw [hm]; simp)
+  rw [hr', hm] at this
+  cases this
+  simpa only [valT, ite_true] using hv
+
+/-- The operands of a proposition that it binds no variables in. -/
+def propKids : Expr → List Expr
+  | .PropAnd es | .PropOr es => es
+  | .PropNot a => [a]
+  | .PropImplies a b | .PropEquals a b => [a, b]
+  | .PropIf c a b => [c, a, b]
+  | _ => []
+
 /-- **The definition of a proposition reads the truths of its operands only positively.** `qa1` answers for the
 environment `vs1` and `qa2` for `vs2`. -/
-theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Question → Bool}
+theorem prop_rhs {qa1 qa2 : Question → Bool}
     {vs1 vs2 : List Binding} {Γ : List (Id × Ty)} {p : Expr} (h : PropR P Q GT σ tys Γ p)
-    (hop : ∀ e, sizeOf e < sizeOf p → OperR P Q GT σ tys Γ e → SubFree e p → ∀ pos,
+    (hop : ∀ e ∈ propKids p, sizeOf e < sizeOf p → OperR P Q GT σ tys Γ e → SubFree e p → ∀ pos,
       qa1 (asksHolds P pos (.Env tys (cvars tys vs1 p)) e) = true → qa2 (asksHolds P pos (.Env tys (cvars tys vs2 p)) e) = true)
     (hall : ∀ ps b, p = .Forall ps b → (∀ T ∈ param_types ps, QuantOk P tys T) → OperR P Q GT σ tys (paramCtx σ ps ++ Γ) b → ∀ xs,
       qa1 (.params_have_types P (.Env tys (cvars tys vs1 (.Forall ps (.BooleanLiteral true)))) xs ps) =
         qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) ∧
       (qa2 (.params_have_types P (.Env tys (cvars tys vs2 (.Forall ps (.BooleanLiteral true)))) xs ps) = true →
-        ∀ bs, bind_all (param_ids ps) xs = .Ok bs → ∀ pos,
-          qa1 (asksHolds P pos (.Env tys (append_env bs (cvars tys vs1 p))) b) = true →
-            qa2 (asksHolds P pos (.Env tys (append_env bs (cvars tys vs2 p))) b) = true ∧
-              O.rhsWith qa2 (asksHolds P pos (.Env tys (append_env bs (cvars tys vs2 p))) b) = true)) (pos : Bool) :
+        ∀ bs, bind_all (param_ids ps) xs = .Ok bs →
+          (qa1 (.fails P (.Env tys (append_env bs (cvars tys vs1 p))) b) = true →
+            qa2 (.fails P (.Env tys (append_env bs (cvars tys vs2 p))) b) = true) ∧
+          (BodyHolds O P qa1 (.Env tys (append_env bs (cvars tys vs1 p))) b →
+            BodyHolds O P qa2 (.Env tys (append_env bs (cvars tys vs2 p))) b))) (pos : Bool) :
     O.rhsWith qa1 (propQ P pos (.Env tys vs1) p) = true → O.rhsWith qa2 (propQ P pos (.Env tys vs2) p) = true := by
   have hf : SubFree p p := fun _ h => h
   cases h with
@@ -283,40 +303,36 @@ theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Questio
       intro h
       obtain ⟨xs, bs, h1, h2, h3⟩ := rhs_forall_fails.1 h
       rw [(hall xs).1] at h1
-      exact rhs_forall_fails.2 ⟨xs, bs, h1, h2, ((hall xs).2 h1 bs h2 false h3).1⟩
+      exact rhs_forall_fails.2 ⟨xs, bs, h1, h2, ((hall xs).2 h1 bs h2).1 h3⟩
     · simp only [propQ, ite_true]
       intro h
       refine rhs_forall_iff.2 fun xs hx => ?_
-      obtain ⟨bs, hbs, hh, -, -⟩ := rhs_forall_iff.1 h xs (by rw [(hall xs).1]; exact hx)
-      obtain ⟨ha, hr⟩ := (hall xs).2 hx bs hbs true (hh hpp)
-      refine ⟨bs, hbs, fun _ => ha, fun (hq : progPartial P = true) => absurd hq (by simp [hpp]), fun n r hr' => ?_⟩
-      obtain ⟨m, v, hm, hv⟩ := (rhs_holds_iff true).1 hr
-      have := Inox.BridgeWith.eval_det hO (by rw [hr']; simp) (by rw [hm]; simp)
-      rw [hr', hm] at this
-      cases this
-      simpa only [valT, ite_true] using hv
+      obtain ⟨bs, hbs, hh⟩ := rhs_forall_iff.1 h xs (by rw [(hall xs).1]; exact hx)
+      exact ⟨bs, hbs, ((hall xs).2 hx bs hbs).2 hh⟩
   | and h =>
-    have := lists_mono (O := O) (P := P) (es := _) fun e he => hop e (by have := List.sizeOf_lt_of_mem he; simp; omega) (h e he)
+    have := lists_mono (O := O) (P := P) (es := _) fun e he => hop e he (by
+      simp only [propKids] at he; have := List.sizeOf_lt_of_mem he; simp; omega) (h e he)
       fun z hz => by simp only [occurs_free]; exact occurs_free_exprs_of_mem hz he
     cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env]
     · exact this.2.2.2
     · exact this.1
   | or h =>
-    have := lists_mono (O := O) (P := P) (es := _) fun e he => hop e (by have := List.sizeOf_lt_of_mem he; simp; omega) (h e he)
+    have := lists_mono (O := O) (P := P) (es := _) fun e he => hop e he (by
+      simp only [propKids] at he; have := List.sizeOf_lt_of_mem he; simp; omega) (h e he)
       fun z hz => by simp only [occurs_free]; exact occurs_free_exprs_of_mem hz he
     cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env]
     · exact this.2.2.1
     · exact this.2.1
   | not h =>
-    have h1 := hop _ (by simp) h fun z hz => by simp only [occurs_free, hz]
+    have h1 := hop _ (by simp [propKids]) (by simp) h fun z hz => by simp only [occurs_free, hz]
     have ht := h1 true; have hf := h1 false
     simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht hf
     cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env]
     · exact ht
     · exact hf
   | implies ha hb =>
-    have h1 := hop _ (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or]
-    have h2 := hop _ (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have h1 := hop _ (by simp [propKids]) (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h2 := hop _ (by simp [propKids]) (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
     have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
     simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht1 hf1 ht2 hf2
     cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env,
@@ -324,8 +340,8 @@ theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Questio
     · exact fun h => ⟨ht1 h.1, hf2 h.2⟩
     · exact fun h => h.imp hf1 fun h => ⟨ht1 h.1, ht2 h.2⟩
   | equals ha hb =>
-    have h1 := hop _ (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or]
-    have h2 := hop _ (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have h1 := hop _ (by simp [propKids]) (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h2 := hop _ (by simp [propKids]) (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
     have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
     simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht1 hf1 ht2 hf2
     cases pos <;> simp only [propQ, Bool.false_eq_true, ite_false, ite_true, Oracle.rhsWith, Inox.AsmConverse.capture_env,
@@ -333,9 +349,9 @@ theorem prop_rhs (hO : O.Sound) (hpp : progPartial P = false) {qa1 qa2 : Questio
     · exact fun h => h.imp (fun h => ⟨ht1 h.1, hf2 h.2⟩) fun h => ⟨hf1 h.1, ht2 h.2⟩
     · exact fun h => h.imp (fun h => ⟨ht1 h.1, ht2 h.2⟩) fun h => ⟨hf1 h.1, hf2 h.2⟩
   | ite hc ha hb =>
-    have h0 := hop _ (by simp; omega) hc fun z hz => by simp only [occurs_free, hz, Bool.true_or]
-    have h1 := hop _ (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or, Bool.or_true]
-    have h2 := hop _ (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
+    have h0 := hop _ (by simp [propKids]) (by simp; omega) hc fun z hz => by simp only [occurs_free, hz, Bool.true_or]
+    have h1 := hop _ (by simp [propKids]) (by simp; omega) ha fun z hz => by simp only [occurs_free, hz, Bool.true_or, Bool.or_true]
+    have h2 := hop _ (by simp [propKids]) (by simp) hb fun z hz => by simp only [occurs_free, hz, Bool.or_true]
     have ht0 := h0 true; have hf0 := h0 false
     have ht1 := h1 true; have hf1 := h1 false; have ht2 := h2 true; have hf2 := h2 false
     simp only [asksHolds, ite_true, Bool.false_eq_true, ite_false] at ht0 hf0 ht1 hf1 ht2 hf2

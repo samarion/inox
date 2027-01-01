@@ -12,7 +12,8 @@ import all Inox.Semantics
 
 `asmsChecked` decides, of an input with interpretations of its uninterpreted functions, that what its functions assume
 about function values holds alike of equal ones (`asmsAlike_of_checked`): no recursion reaches an assumption
-(`ranked`), and what is assumed type checks (`bodiesB`).
+(`ranked`), and what is assumed type checks (`bodiesB`). With partial functions, that is so where what assumed
+quantifiers range over ends (`AssumedEnds`).
 -/
 
 namespace Inox.Joined
@@ -27,9 +28,9 @@ def sigInterp (R : InputRead) (f : Id) : Bool :=
 
 /-- **The check of what the functions of an input assume about function values.** No recursion reaches an assumption, in the
 interpretations neither, and the propositions that are assumed type check. The interpretations assume nothing, and each
-uninterpreted function has one, and no type parameters. Functions terminate. -/
+uninterpreted function has one, and no type parameters. With partial functions, no sort has an equality of its own. -/
 def asmsChecked (R : InputRead) : Bool :=
-  !progPartial R.program && ranked R.program && genericB R && bodiesB R (·.isEmpty) &&
+  (!progPartial R.program || Inox.Halts.noEqB R.program) && ranked R.program && genericB R && bodiesB R (·.isEmpty) &&
     R.interps.all (fun | .Interpretation _ _ _ _ _ body => noAsmIn 1000 body) &&
     R.unintTys.all fun u => sigInterp R u.1
 
@@ -37,7 +38,7 @@ def asmsChecked (R : InputRead) : Bool :=
 theorem sigInterp_like {R : InputRead} {S : USig} (hS : SigsOk R.program S) {f : Id} (h : sigInterp R f = true) : SigLike R S f := by
   simp only [sigInterp, Bool.and_eq_true, List.isEmpty_iff, List.any_eq_true] at h
   obtain ⟨n2, ⟨g, us, qs, pts, r, body⟩, hm, h⟩ := h
-  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+  simp only [beq_iff_eq] at h
   obtain ⟨⟨⟨rfl, rfl⟩, ha⟩, hr⟩ := h
   have a2 := ebeqs_sound ha
   have r2 := ebeq_sound hr
@@ -54,22 +55,24 @@ theorem sigInterp_like {R : InputRead} {S : USig} (hS : SigsOk R.program S) {f :
     rw [n1, n2, List.zip_nil_left, esubsts_nil, esubsts_nil, esubst_nil, esubst_nil, erase_erase, erase_erase]
     exact ⟨rfl, a2.trans a1, r2.trans r1⟩
 
-/-- **What the functions of an input that passes the check assume about function values holds alike of equal ones.** -/
+/-- **What the functions of an input that passes the check assume about function values holds alike of equal ones**, if
+what assumed quantifiers range over ends, with partial functions. -/
 theorem asmsAlike_of_checked {O : Oracle} {R : InputRead} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered)
     (hP : AdmitsPure O R.program) (hLL : LamsListed O R.program (genSig R.program)) (hS : R.SigsFit) (hI : InterpsWf R.program)
+    (hN : AssumedEnds O R.program)
     (h : asmsChecked R = true) : AsmsAlike O R.program := by
-  simp only [asmsChecked, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨hpp, hr⟩, hG⟩, hB⟩, hN⟩, hU⟩ := h
+  simp only [asmsChecked, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨⟨hpp, hr⟩, hG⟩, hB⟩, hNa⟩, hU⟩ := h
   obtain ⟨hG, hcl⟩ := genericB_ok hG hS hI
   have hSO := (genSig_spec hG).1
-  refine asmsAlike_of_bodies hO hR hT hP hpp hLL (bodiesB_ok (R := R) (is := R.interps) hB hSO (fun f hf => ?_)
+  refine asmsAlike_of_bodies hO hR hT hP (fun h => Inox.Halts.noEqB_sound (hpp.resolve_left (by simp [h]))) hN hLL (bodiesB_ok (R := R) (is := R.interps) hB hSO (fun f hf => ?_)
     (fun U hU => ?_) hcl fun f us qs pts r body hm ⟨p, ha⟩ => ?_) hr
   · obtain ⟨u, hu, he⟩ := List.any_eq_true.1 hf
     obtain rfl := beq_iff_eq.1 he
     exact sigInterp_like hSO (List.all_eq_true.1 hU u hu)
   · obtain rfl := List.isEmpty_iff.1 hU
     exact ⟨[], covers_nil⟩
-  · have := List.all_eq_true.1 hN _ hm
+  · have := List.all_eq_true.1 hNa _ hm
     simp only [noAsmIn_ok ha] at this
     cases this
 

@@ -296,7 +296,6 @@ theorem typesE_pair : ∀ (s : Nat) (e f : Expr), sizeOf e < s → ∀ {rho ps :
       (try casesm* ∃ _, _, _ ∧ _) <;> subst_vars <;>
       simp only [typesE, Bool.and_eq_true] <;>
       simp at hs <;>
-      (try casesm* _ ∧ _) <;>
       (repeat' apply And.intro) <;>
       first
         | exact ih (by assumption) (by assumption) (by omega)
