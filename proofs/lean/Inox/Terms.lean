@@ -3490,6 +3490,19 @@ def falseElses (fresh : List Step) (facts : List Term) : List Term :=
       else none
     | _ => none
 
+/-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
+`(=> c g)` of `facts` says are false where the guard is not: the failure of a selection on a path of
+the body of an instance at a counterexample, which the instance defines as `(and g m)`. -/
+def guardElses (fresh : List Step) (facts : List Term) : List Term :=
+  let imps := facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) c@(.UConst _ _)) g => some (c, g)
+    | _ => none
+  if imps.isEmpty then [] else fresh.filterMap fun st => match st with
+    | .defineGuarded c g _ =>
+      if imps.contains (c, g) && decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool) then some c
+      else none
+    | _ => none
+
 /-- The Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
 def sameSyms (facts : List Term) : List Term :=
   (samePairs facts).flatMap fun (c, d) => [c, d]
@@ -3658,7 +3671,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let dispatched := ofKind "DispatchFailure"
     -- and so are those that are the failures of applications, as these fail only where a function runs
     let (fresh, strict) := strictDefs fresh0
-      (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched)
+      (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched ++
+        guardElses fresh0 facts)
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable dispatched).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have
