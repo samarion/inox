@@ -367,31 +367,44 @@ theorem rebuildT_some {N : Names} {D : Ty → Bool} {t B : Ty} (h : rebuildT N D
   · next hc => cases h; exact ⟨A, rfl, rfl, by simp only [Bool.and_eq_true] at hc; exact hc.1⟩
   · cases h
 
-/-- The components of a rebuilt tuple that have values are of `Sums`. -/
-theorem rebuildComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+/-- The components of a tuple that the encoder gives for one whose components are bags from which it drops the keys
+of multiplicity 0 (`Ts`): calls of the function `drop` that drops them, at the type of the elements. -/
+def DropComp (drop : Id) (c : Expr) (T : Option Ty) : Prop := ∀ A, T = some A → ∃ args, c = .UninterpretedCall drop [A] args
+
+theorem rebuildComps_dropComp {drop : Id} {x : Expr} :
+    ∀ (j : Int) (Ts : List (Option Ty)), Pairs (DropComp drop) (rebuildComps drop x j Ts) Ts
+  | _, [] => .nil
+  | j, T :: Ts => by
+    refine .cons ?_ (rebuildComps_dropComp (j + 1) Ts)
+    rintro A rfl
+    exact ⟨_, rfl⟩
+
+theorem pairs_length {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β}, Pairs R l₁ l₂ → l₁.length = l₂.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ t => by simp only [List.length_cons, pairs_length t]
+
+/-- The values of the components of such a tuple are of `Sums`. -/
+theorem dropComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
     (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
-    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {A : Asm} {fuel : Int} {env : Env} {x : Expr} :
-    ∀ (j : Int) (ts : List Ty) (rs : List Value), (∀ t ∈ ts, (rebuildT N D t).isSome = true ∨ encTy N t = t) →
-      feval_listA A noGraph O P fuel env (rebuildComps drop x j (ts.map (rebuildT N D))) = .Ok rs →
-      Sums O P N (.TupleType ts) (.TupleV rs)
-  | _, [], rs, _, h => by
-    simp only [List.map_nil, rebuildComps] at h
-    rw [ev_nil h]; exact .free rfl
-  | j, t :: ts, rs, hts, h => by
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {A : Asm} {fuel : Int} {env : Env} :
+    ∀ (ts : List Ty) (cs : List Expr) (rs : List Value), (∀ t ∈ ts, (rebuildT N D t).isSome = true ∨ encTy N t = t) →
+      Pairs (DropComp drop) cs (ts.map (rebuildT N D)) →
+      feval_listA A noGraph O P fuel env cs = .Ok rs → Sums O P N (.TupleType ts) (.TupleV rs)
+  | [], [], rs, _, _, h => by rw [ev_nil h]; exact .free rfl
+  | t :: ts, c :: cs, rs, hts, .cons hc hcs, h => by
     have hres0 : ∀ T, D T = true → erase_all (O.resolve_all [] [T]) = [T] := fun T hT => by
       rw [resolve_all_closed hO [] [T] (by simp [closedTys, (hres T hT).1]), erase_all, erase_all, (hres T hT).2]
-    simp only [List.map_cons, rebuildComps] at h
     obtain ⟨r, rs', rfl, h1, h2⟩ := ev_cons h
-    have ih := rebuildComps_sums hO hN hD hres hcl (j + 1) ts rs' (fun t ht => hts t (List.mem_cons_of_mem _ ht)) h2
+    have ih := dropComps_sums hO hN hD hres hcl ts cs rs' (fun t ht => hts t (List.mem_cons_of_mem _ ht)) hcs h2
     have hl : rs'.length = ts.length := by
-      rw [feval_list_length h2, rebuildComps_length, List.length_map]
+      rw [feval_list_length h2, pairs_length hcs, List.length_map]
     refine .tupleCons ?_ ih hl
     cases hT : rebuildT N D t with
     | none =>
       have he := (hts t List.mem_cons_self).resolve_left (by simp [hT])
       exact .free (bagFree_of_enc t he)
     | some B =>
-      rw [hT] at h1
+      obtain ⟨args, rfl⟩ := hc B hT
       obtain ⟨A0, rfl, rfl, hA⟩ := rebuildT_some hT
       obtain ⟨T, eT, hT', hd⟩ := drop_deep hD hN hres0 h1
       rw [resolve_all_closed hO _ [_] (by simp [closedTys, (hres _ hA).1]), erase_all, erase_all, (hres _ hA).2] at eT
@@ -399,17 +412,17 @@ theorem rebuildComps_sums (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D :
       subst eT
       obtain ⟨tps', t', rfl, hs, hk⟩ := deepSum_wsum hcl (fun T h => (hres T h).2) _ hA hd
       exact .bag hs hk
+  | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by cases h
 
-/-- **A closure whose body rebuilds a tuple, dropping the keys of multiplicity 0 from its bags, is of `Sums`** at a
-type of functions that give tuples whose components are bags of elements whose encoding `D` takes, or of types that
-the encoder leaves as they are, as `sums_drop_closure`. -/
-theorem sums_rebuild_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+/-- **A closure whose body gives a tuple whose bags drop the keys of multiplicity 0 is of `Sums`** at a type of
+functions that give tuples whose components are bags of elements whose encoding `D` takes, where the body calls the
+function that drops them, or of types that the encoder leaves as they are, as `sums_drop_closure`. -/
+theorem sums_tuple_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
     (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
     (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts us : List Ty}
-    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t)
-    {ps : List Param} {e : Expr} {env : Env} :
-    Sums O P N (.FunctionType ts (.TupleType us))
-      (.ClosureV ps (rebuildTuple drop (us.map (rebuildT N D)) e) env) := by
+    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t) {cs : List Expr}
+    (hcs : Pairs (DropComp drop) cs (us.map (rebuildT N D))) {ps : List Param} {env : Env} :
+    Sums O P N (.FunctionType ts (.TupleType us)) (.ClosureV ps (.Tuple cs) env) := by
   refine .fn fun qa _ vs n r hr => ?_
   rw [← Inox.Encoded.fapply_with] at hr
   cases env with
@@ -419,15 +432,25 @@ theorem sums_rebuild_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {
   split at hr
   · cases hr
   split at hr
-  · simp only [rebuildTuple, fevalA] at hr
+  · simp only [fevalA] at hr
     split at hr
     · rename_i rs hrs
       cases hr
-      exact rebuildComps_sums hO hN hD hres hcl 1 us rs hus hrs
+      exact dropComps_sums hO hN hD hres hcl us cs rs hus hcs hrs
     · cases hr
     · cases hr
   · cases hr
   · cases hr
+
+/-- `sums_tuple_closure` of a closure that rebuilds the tuple (`rebuildTuple`). -/
+theorem sums_rebuild_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts us : List Ty}
+    (hus : ∀ t ∈ us, (rebuildT N D t).isSome = true ∨ encTy N t = t)
+    {ps : List Param} {e : Expr} {env : Env} :
+    Sums O P N (.FunctionType ts (.TupleType us))
+      (.ClosureV ps (rebuildTuple drop (us.map (rebuildT N D)) e) env) :=
+  sums_tuple_closure hO hN hD hres hcl hus (rebuildComps_dropComp 1 _)
 
 end
 

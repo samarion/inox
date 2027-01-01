@@ -1616,15 +1616,20 @@ quantifiers, and the uninterpreted functions, give: the encoder drops the keys o
 may give elements that aren't values of the refined types. -/
 def dropTysOf (R : Read) : List Ty :=
   let tys := R.vars.map (·.2) ++ R.varTys.map (·.2.1) ++ R.unintTys.map (base ·.1) ++ R.quants.map (·.1) ++ R.funs.flatMap (·.quants.map (·.1))
-  addTys [] (((tys.flatMap fun T => (partsTy T).filterMap fun
-    | .FunctionType _ (.BagType B) =>
-      if refinedIn R (R.sorts.length + 1) B then some (erase (encTy R.names B)) else none
-    | _ => none).flatMap (wbagChain R.names)).filter closedTy)
+  addTys [] (((tys.flatMap fun T => (partsTy T).flatMap fun
+    | .FunctionType _ (.BagType B) => refinedBag B
+    | .FunctionType _ (.TupleType us) => us.flatMap fun
+      | .BagType B => refinedBag B
+      | _ => []
+    | _ => []).flatMap (wbagChain R.names)).filter closedTy)
 where
   /-- The type of functions without the refinements of the results at the top. -/
   base : Ty → Ty
     | .FunctionType ts (.RefinementType _ u _) => base (.FunctionType ts u)
     | t => t
+  /-- The encoded type of the elements of a bag of refined elements. -/
+  refinedBag (B : Ty) : List Ty :=
+    if refinedIn R (R.sorts.length + 1) B then [erase (encTy R.names B)] else []
 
 /-- A name that isn't among `taken`. -/
 def freshId (taken : List Id) (base : Id) : Id :=
