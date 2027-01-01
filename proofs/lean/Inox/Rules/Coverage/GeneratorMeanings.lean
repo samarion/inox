@@ -326,18 +326,6 @@ end
 
 /-! ## The literals under the blocker, as the check makes them -/
 
-/-- `PathLits`, with the number of blockers on the way. -/
-inductive PathLitsD (o : Ops) (start : SmtTerm) (P : List PathRow) : Nat → SmtTerm → List (SmtTerm × Bool) → Prop
-  | start : PathLitsD o start P 0 start []
-  | step {m : Nat} {g b cond : SmtTerm} {t : Tag} {L extra : List (SmtTerm × Bool)} : PathLitsD o start P m g L →
-      (b, g, cond, t) ∈ P → Origin o cond extra → PathLitsD o start P (m + 1) b (L ++ extra)
-
-theorem PathLits.depth {o : Ops} {start : SmtTerm} {P : List PathRow} {g : SmtTerm} {L : List (SmtTerm × Bool)}
-    (h : PathLits o start P g L) : ∃ m, PathLitsD o start P m g L := by
-  induction h with
-  | start => exact ⟨0, .start⟩
-  | step _ hr ho ih => obtain ⟨m, hm⟩ := ih; exact ⟨m + 1, .step hm hr ho⟩
-
 theorem holds_const {K : List (SmtTerm × Bool)} {s : native_String} {T : SmtType} (h : Holds K (.UConst s T)) :
     (.UConst s T, true) ∈ K := by
   cases h with
@@ -353,48 +341,137 @@ theorem holds_mono {K K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ K, l ∈ K') 
 section
 variable {o : Ops} {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm}
 
+/-! ### Walks along the definitions
+
+`closeK` doesn't keep the literals of a round for the next: each round follows the definitions of the literals
+that the one before made. So a literal of a definition at the end of a walk of `i` definitions from the
+blocker is known after `i + 1` rounds, and `closeK` with as many rounds as there are definitions finds those
+at the end of walks whose steps are at distinct constants (`Walk.nodup`), which any walk has a shortcut to. -/
+
+/-- A walk along `E` from `u` to `v`, through the sources `l` of its steps. -/
+inductive Walk {α : Type} (E : α → α → Prop) : α → α → List α → Prop
+  | nil (u : α) : Walk E u u []
+  | cons {u v w : α} {l : List α} : E u v → Walk E v w l → Walk E u w (u :: l)
+
+namespace Walk
+variable {α : Type} {E : α → α → Prop}
+
+theorem split : ∀ {u w : α} {l l' : List α}, Walk E u w (l ++ l') → ∃ v, Walk E u v l ∧ Walk E v w l'
+  | u, _, [], _, h => ⟨u, .nil u, h⟩
+  | _, _, _ :: _, _, .cons he h => by
+    obtain ⟨v, h1, h2⟩ := split h
+    exact ⟨v, .cons he h1, h2⟩
+
+theorem head_eq : ∀ {u w x : α} {l : List α}, Walk E u w (x :: l) → u = x
+  | _, _, _, _, .cons _ _ => rfl
+
+theorem src : ∀ {u w : α} {l : List α}, Walk E u w l → ∀ x ∈ l, ∃ y, E x y
+  | _, _, _, .nil _ => by simp
+  | _, _, _, .cons he h => by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨_, he⟩
+    · exact src h x hx
+
+/-- **A shortcut**: a walk has one whose sources are distinct and aren't its end. -/
+theorem nodup : ∀ {u w : α} {l : List α}, Walk E u w l → ∃ l', Walk E u w l' ∧ (w :: l').Nodup
+  | _, w, _, .nil _ => ⟨[], .nil w, by simp⟩
+  | u, w, _, .cons he h => by
+    obtain ⟨l', h', hn⟩ := nodup h
+    by_cases hu : u = w
+    · subst hu; exact ⟨[], .nil u, by simp⟩
+    by_cases hm : u ∈ l'
+    · obtain ⟨a, b, rfl⟩ := List.append_of_mem hm
+      obtain ⟨z, _, h2⟩ := split h'
+      exact ⟨u :: b, head_eq h2 ▸ h2, hn.sublist (List.Sublist.cons_cons w (List.sublist_append_right a (u :: b)))⟩
+    · refine ⟨u :: l', .cons he h', ?_⟩
+      rw [List.nodup_cons] at hn ⊢
+      rw [List.nodup_cons]
+      simp only [List.mem_cons, not_or] at hn ⊢
+      exact ⟨⟨Ne.symm hu, hn.1⟩, hm, hn.2⟩
+
+end Walk
+
+/-- A step of `closeK` from the constant `u` to `v`: a definition of `u` whose literals, where they don't make
+`false` hold, make `v` true. -/
+def DefStep (defs : List (SmtTerm × SmtTerm)) (u v : SmtTerm) : Prop :=
+  ∃ d, (u, d) ∈ defs ∧ (NoFalse (lits d true) → (v, true) ∈ lits d true)
+
+/-- **`closeK` follows a walk along the definitions**, one round for each step, where the literals don't make
+`false` hold. -/
+theorem closeK_walk {defs : List (SmtTerm × SmtTerm)} (hF : NoFalse K) :
+    ∀ {u v : SmtTerm} {l : List SmtTerm}, Walk (DefStep defs) u v l → ∀ (n : Nat) (X : List (SmtTerm × Bool)),
+      (u, true) ∈ X → (∀ q ∈ closeK defs (l.length + n) X, q ∈ K) →
+      ∃ Y, (v, true) ∈ Y ∧ ∀ q ∈ closeK defs n Y, q ∈ K
+  | _, _, _, .nil _, _, X, hu, hX => ⟨X, hu, by simpa using hX⟩
+  | _, _, _ :: l, .cons ⟨d, hd, hv⟩ h, n, X, hu, hX => by
+    have hX' : ∀ q ∈ closeK defs (l.length + n) (lits d true), q ∈ K := fun q hq =>
+      hX q (by
+        have := closeK_def defs hu hd (l.length + n) q hq
+        rwa [List.length_cons, Nat.add_right_comm])
+    have hF' : NoFalse (lits d true) := fun hm => hF (hX' _ (closeK_sub defs _ _ hm))
+    exact closeK_walk hF h n _ (hv hF') hX'
+
+/-- The literals of a path: each is one of a condition of a row at the end of a walk, along the definitions,
+from the blocker of the path. -/
+theorem pathLits_walk (hw : Homo w) {start : SmtTerm} {P : List PathRow} {defs : List (SmtTerm × SmtTerm)}
+    (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
+    (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
+    {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
+    ∀ l ∈ L, ∃ b g' c t extra, (b, g', c, t) ∈ P ∧ Origin o c extra ∧ l ∈ extra ∧
+      ∃ lw, Walk (DefStep defs) (w g) (w b) lw := by
+  induction hp with
+  | start => simp
+  | @step g' b cond t L' extra _ hr hor ih =>
+    intro l hl
+    rcases List.mem_append.mp hl with hl | hl
+    · obtain ⟨b₁, g₁, c₁, t₁, e₁, h1, h2, h3, lw, hlw⟩ := ih l hl
+      refine ⟨b₁, g₁, c₁, t₁, e₁, h1, h2, h3, _, .cons ⟨_, hrow _ _ _ _ hr, fun hF' => ?_⟩ hlw⟩
+      obtain ⟨s', T', hs'⟩ := hconst _ _ _ _ hr
+      have hg := (holds_path hF' hw (.lits fun l hl => hl)).1
+      rw [hs'] at hg ⊢
+      exact holds_const hg
+    · exact ⟨b, g', cond, t, extra, hr, hor, hl, [], .nil _⟩
+
 /-- **The definitions of the blockers, which `closeK` follows, give the conditions of the path their values**:
-where the literals `X` make the blocker `g` true, at the end of a path of `m` blockers, each defined (`defs`) as
-the conjunction of its path and its condition, seen through `w`, whose paths are constants, `closeK` with
-at least `m` rounds makes known what gives each source condition of the path its value. -/
+where the literals `X` make the blocker `g` true, at the end of a path whose blockers are each defined
+(`defs`) as the conjunction of its path and its condition, seen through `w`, whose paths are constants,
+`closeK` with as many rounds as there are definitions makes known what gives each source condition of the
+path its value. However long the path: a walk to a definition has a shortcut through distinct ones. -/
 theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List PathRow}
     {defs : List (SmtTerm × SmtTerm)}
     (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
     (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
     (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → Linked K w c extra)
-    {m : Nat} {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLitsD o start P m g L) :
-    ∀ N X, m ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) → ∀ l ∈ L, Dec K (w (plainOf l.1)) l.2 := by
-  induction hp with
-  | start => simp
-  | @step m g' b cond t L' extra _ hrow' hor ih =>
-    intro N X hN hb hX
-    obtain ⟨N', rfl⟩ : ∃ N', N = N' + 1 := ⟨N - 1, by omega⟩
-    have hsub := closeK_def defs hb (hrow _ _ _ _ hrow') N'
-    have hX' : ∀ l ∈ closeK defs N' (lits (w (andC [g', cond])) true), l ∈ K := fun l hl => hX l (hsub l hl)
-    have hin : ∀ l ∈ lits (w (andC [g', cond])) true, l ∈ K := fun l hl => hX' l (closeK_sub defs N' l hl)
-    obtain ⟨hg', hc⟩ := holds_path hF hw (.lits hin)
-    intro l hl
-    rcases List.mem_append.mp hl with hl | hl
-    · obtain ⟨s', T', hs'⟩ := hconst _ _ _ _ hrow'
-      have hF' : NoFalse (lits (w (andC [g', cond])) true) := fun h => hF (hin _ h)
-      have hg'' := (holds_path hF' hw (.lits fun l hl => hl)).1
-      rw [hs'] at hg''
-      have hmem := holds_const hg''
-      rw [← hs'] at hmem
-      exact ih N' _ (by omega) hmem hX' l hl
-    · exact hlink _ _ _ _ _ hrow' hor hc l hl
+    {g : SmtTerm} {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
+    ∀ N X, defs.length ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) →
+      ∀ l ∈ L, Dec K (w (plainOf l.1)) l.2 := by
+  intro N X hN hg hX l hl
+  obtain ⟨b, g', c, t, extra, hr, hor, hle, lw, hlw⟩ := pathLits_walk hw hrow hconst hp l hl
+  obtain ⟨lw', hw', hn⟩ := hlw.nodup
+  have hkeys : ∀ x ∈ w b :: lw', x ∈ defs.map (·.1) := by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact List.mem_map.mpr ⟨_, hrow _ _ _ _ hr, rfl⟩
+    · obtain ⟨_, d, hd, _⟩ := hw'.src x hx
+      exact List.mem_map.mpr ⟨_, hd, rfl⟩
+  have hlen := hn.length_le_of_subset hkeys
+  simp only [List.length_cons, List.length_map] at hlen
+  obtain ⟨n, rfl⟩ : ∃ n, N = lw'.length + (n + 1) := ⟨N - lw'.length - 1, by omega⟩
+  obtain ⟨Y, hY, hYK⟩ := closeK_walk hF hw' (n + 1) X hg hX
+  have hin : ∀ q ∈ lits (w (andC [g', c])) true, q ∈ K := fun q hq =>
+    hYK q (closeK_def defs hY (hrow _ _ _ _ hr) n q (closeK_sub defs n q hq))
+  exact hlink _ _ _ _ _ hr hor (holds_path hF hw (.lits hin)).2 l hle
 
-/-- The same, under the literals that the check makes of the blocker (`Paths.under`, `Paths.withNorm`),
-where the path has no more blockers than `closeK` takes rounds. -/
+/-- The same, under the literals that the check makes of the blocker (`Paths.under`, `Paths.withNorm`). -/
 theorem dec_of_under (p : Paths) {g : SmtTerm} (hF : NoFalse (p.withNorm (p.under (w g)))) (hw : Homo w)
     {start : SmtTerm} {P : List PathRow} (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ p.defs)
     (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w g = .UConst s T)
     (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
-    {m : Nat} {L : List (SmtTerm × Bool)} (hp : PathLitsD o start P m g L)
-    (hm : m ≤ p.defs.length + p.ones.length) :
+    {L : List (SmtTerm × Bool)} (hp : PathLits o start P g L) :
     ∀ l ∈ L, Dec (p.withNorm (p.under (w g))) (w (plainOf l.1)) l.2 :=
-  dec_of_closeK hF hw (fun b g c t h => List.mem_append_left _ (hrow b g c t h)) hconst hlink hp _ _ hm
-    (by unfold lits; exact List.mem_cons_self)
+  dec_of_closeK hF hw (fun b g c t h => List.mem_append_left _ (hrow b g c t h)) hconst hlink hp _ _
+    (by simp) (by unfold lits; exact List.mem_cons_self)
     fun l hl => withNorm_sub p _ l (under_sub p _ l hl)
 
 end
@@ -435,15 +512,13 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w g' = .UConst s T)
     (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → Linked (p.withNorm (p.under (w g))) w c extra)
-    (hdepth : ∀ m L, PathLitsD o start P m g L → m ≤ p.defs.length + p.ones.length)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) := by
   have hF := noFalse_of_clashK hcl
   obtain ⟨L, s, hL, hr, hc, as, has, hfi⟩ := hs.reach hO
-  obtain ⟨m, hm⟩ := hL.depth
-  refine ⟨L, s, fun x v hx => red_of_dec_clash hC hcl hH (dec_of_under p hF hw hrow hconst hlink hm (hdepth m L hm) (x, v) hx),
+  refine ⟨L, s, fun x v hx => red_of_dec_clash hC hcl hH (dec_of_under p hF hw hrow hconst hlink hL (x, v) hx),
     hr, hc, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
 

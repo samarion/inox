@@ -279,8 +279,10 @@ are, `closedB_under`; the copies that `Paths.withNorm` adds may not be, as `flat
 `closedB_withNorm`) and where there is none of the two clashes that `clashK` doesn't look for
 (`NoHiddenClash`): a false conjunction whose operands reduce to true, and a true implication whose premise
 reduces to true and whose conclusion reduces to false. A `clashK` that compared each literal of a connective
-with the connective of its reduced operands would make both premises follow from `clashK K = false`. The path has no more blockers than `closeK` takes rounds (the number of
-definitions and of single blockers), and the view is the substitution of the parameters on the source terms.
+with the connective of its reduced operands would make both premises follow from `clashK K = false`. The path may have more blockers than `closeK` takes rounds: a round follows the
+definitions of all the literals that the one before made, so each definition on the path is at the end of a
+walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The other premise
+is that the view is the substitution of the parameters on the source terms.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
 could take back to the source call: another place where the check may not find the call.
