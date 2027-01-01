@@ -272,12 +272,13 @@ theorem printedThroughViews_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {F
 /-- **The `Enables` steps of the calls hold of a certificate that the check accepts**, where the conditions and
 calls of the bodies of its instances are kept. -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {Fs : List Found}
-    (h : printedCheckOn r o Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀) :
+    (h : printedCheckOn r o Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀)
+    (hm : MergedSitesOk r (Fs.map (Found.inst r o))) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
-  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO h) fun I hI => by
+  enablesSemBP_of_printed (printedThroughViews_of_checkOn hO h) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hk F hF
+    exact hk F hF) hm
 
 /-! ## The search for the instances
 
