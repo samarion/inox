@@ -4,6 +4,7 @@ module
 public import Inox.FEquivalent
 public import Inox.ErasedAlike
 public import Inox.Canon
+public import Inox.Joined.BoolInv
 import all Inox.Semantics
 import all Inox.FEval
 
@@ -336,17 +337,20 @@ theorem erFreePairs_mem {ap : Bool} {F C : Id → Bool} :
     · cases ha; exact h.1
     · exact erFreePairs_mem h.2 ha
 
-/-- The program checks the values of the constructors of `C` with invariants of `F`, if any, as `InvsOf`. -/
-def InvsIn (F C : Id → Bool) : Program → Prop
-  | .Program _ cs ss _ _ _ => ∀ c, C c = true → ∀ c' s fs s' tps g eq,
-    lookup_ctor cs c = .Ok (.Constructor c' s fs) → lookup_sort ss s = .Ok (.Sort s' tps (some g) eq) →
-      F g = true
+/-- The program checks the values of the constructors of `C` with invariants of `F`, if any, as `InvsOf`, and
+these give Booleans (`boolInv`) where `ap = false`. -/
+def InvsIn (ap : Bool) (F C : Id → Bool) : Program → Prop
+  | .Program fs cs ss _ _ _ => ∀ c, C c = true → ∀ c' s fs' s' tps g eq,
+    lookup_ctor cs c = .Ok (.Constructor c' s fs') → lookup_sort ss s = .Ok (.Sort s' tps (some g) eq) →
+      F g = true ∧ (ap = false → Inox.Joined.boolInv fs g = true)
 
-/-- Whether the values of the constructor are checked with an invariant of `F`, or with none. -/
-def ctorIn (F : List Id) (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
+/-- Whether the values of the constructor are checked with an invariant of `F`, which gives Booleans where
+`ap = false`, or with none. -/
+def ctorIn (ap : Bool) (F : List Id) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (c : Id) :
+    Bool :=
   match lookup_ctor cs c with
   | .Ok (.Constructor _ s _) => match lookup_sort ss s with
-    | .Ok (.Sort _ _ (some g) _) => F.contains g
+    | .Ok (.Sort _ _ (some g) _) => F.contains g && (ap || Inox.Joined.boolInv fs g)
     | _ => true
   | _ => true
 
@@ -428,14 +432,16 @@ def CallsEV (A : Asm) (Gr : Graph) (O : Oracle) (P : Program) (F : Id → Bool) 
 
 section
 variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int} (hO : O.Sound) (hR : O.Respects)
-  (hG : GraphRespects Gr) {ap : Bool} {F C : Id → Bool} (hC : InvsIn F C P) (hF : CallsEV A Gr O P F n)
+  (hG : GraphRespects Gr) {ap : Bool} {F C : Id → Bool} (hC : InvsIn ap F C P) (hAs : ap = true → AsmRespects A A)
+  (hGn : ap = false → ∀ f, Gr.call f = none) (hF : CallsEV A Gr O P F n)
   (hpred : ap = true → 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
     RL EV (fevalA A Gr O P (n - 1) (.Env ta v1) e) (fevalA A Gr O P (n - 1) (.Env tb v2) f))
   {ta tb : List TypeBinding} (hT : ErasedAlike O ta tb)
 
 theorem fconstruct_erased (hc : C c = true) (tps : List Ty) (v1 v2 : List Binding) {vs ws : List Value}
-    (hv : EVs vs ws) (hC : InvsIn F C P) (hF : CallsEV A Gr O P F n) (hO : O.Sound) (hT : ErasedAlike O ta tb) :
+    (hv : EVs vs ws) (hC : InvsIn ap F C P) (hF : CallsEV A Gr O P F n) (hO : O.Sound) (hT : ErasedAlike O ta tb)
+    (hAs : ap = true → AsmRespects A A) (hGn : ap = false → ∀ f, Gr.call f = none) :
     RL EV (fconstructA A Gr O P n (.Env ta v1) c tps vs) (fconstructA A Gr O P n (.Env tb v2) c tps ws) := by
   have hres := hT.resolve_all hO tps
   unfold fconstructA
@@ -452,12 +458,28 @@ theorem fconstruct_erased (hc : C c = true) (tps : List Ty) (v1 v2 : List Bindin
           split
           · exact Or.inr (ev_adt hv)
           · rename_i inv
-            rl_step (hF _ (hC c hc _ _ _ _ _ _ _ hk hs) tps tps ta tb hres _ _ (show EVs [_] [_] by
-              simpa [EVs] using ev_adt hv)) with holds hh
+            have hI := hC c hc _ _ _ _ _ _ _ hk hs
+            rl_step' (hF _ hI.1 tps tps ta tb hres _ _ (show EVs [_] [_] by
+              simpa [EVs] using ev_adt hv)) with r0 holds hh
+            have hnp : ap = false → ∃ b, r0 = .BoolV b := fun h =>
+              Inox.Joined.boolInv_fcall (fun f _ => hGn h f) (hI.2 h) ‹_›
+            revert hnp
             apply eqv_elim _ _ hh
             case scalar =>
-              intro v _; split <;> first | exact Or.inr (ev_adt hv) | exact Or.inr trivial
-            case prop => intros; exact Or.inr (ev_adt hv)
+              intro v hs _; split <;> first | exact Or.inr (ev_adt hv) | exact Or.inr trivial | (simp [scalar] at hs)
+            case prop =>
+              intro t ta' vars u tb' vars2 pairs h0 hc' hnp
+              cases ap with
+              | false => obtain ⟨_, h⟩ := hnp rfl; cases h
+              | true =>
+                dsimp only
+                cases hA1 : A.as (.Env ta' vars) t with
+                | none => exact Or.inl rfl
+                | some r =>
+                  rw [(hAs rfl).2 [] vars vars2 ta' tb' t u r ⟨pairs, h0, Rel.of_captures hc'⟩ hA1]
+                  cases r
+                  · exact Or.inr trivial
+                  · exact Or.inr (ev_adt hv)
             all_goals (intros; exact Or.inr trivial)
         · exact Or.inr trivial
         · exact Or.inr trivial
@@ -530,7 +552,7 @@ macro "ee_auto" : tactic => `(tactic| repeat' (first
      intro _ _)
   | split))
 
-include hO hR hG hC hF hpred hT in
+include hO hR hG hC hAs hGn hF hpred hT in
 set_option maxHeartbeats 8000000 in
 /-- An expression of `erFree` gives equivalent results in environments whose type parameters are the same
 without their refinements and whose variables have equivalent values, or the first is out of fuel. -/
@@ -670,7 +692,7 @@ theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → e
     case ADT c tps args =>
       ee_pre
       rl_step (el_list _ eih_list) with ws hws
-      exact fconstruct_erased (by assumption) tps v1 v2 hws hC hF hO hT
+      exact fconstruct_erased (by assumption) tps v1 v2 hws hC hF hO hT hAs hGn
     case IsConstructor a c =>
       ee_pre
       rl_step eih_sub with w hw
@@ -877,7 +899,7 @@ where
     match Q with
     | .Program fs cs ss _ _ _ =>
       match lookup_fun fs f with
-      | .Ok (.FunDef _ _ _ _ _ body) => erFree ap F.contains (ctorIn F cs ss) body
+      | .Ok (.FunDef _ _ _ _ _ body) => erFree ap F.contains (ctorIn ap F fs cs ss) body
       | _ => true
 
 /-- The functions of the program that `erasedFuns` keeps from all of them. -/
@@ -895,9 +917,9 @@ theorem erasedFuns_ok {ap : Bool} {Q : Program} : ∀ (n : Nat) (F : List Id), e
     · exact erasedFuns_ok n _
 
 theorem erasedFuns_free (ap : Bool) (Q : Program) (n : Nat) (F : List Id) : match Q with
-    | .Program _ cs ss _ _ _ => InvsIn (erasedFuns ap Q n F).contains
-        (ctorIn (erasedFuns ap Q n F) cs ss) Q ∧
-      BodiesErased ap (erasedFuns ap Q n F).contains (ctorIn (erasedFuns ap Q n F) cs ss) Q := by
+    | .Program fs cs ss _ _ _ => InvsIn ap (erasedFuns ap Q n F).contains
+        (ctorIn ap (erasedFuns ap Q n F) fs cs ss) Q ∧
+      BodiesErased ap (erasedFuns ap Q n F).contains (ctorIn ap (erasedFuns ap Q n F) fs cs ss) Q := by
   have hall : ∀ f ∈ erasedFuns ap Q n F, erasedFuns.free ap Q (erasedFuns ap Q n F) f = true :=
     (erasedFuns_ok n F).elim (fun h => by simp [h]) id
   generalize erasedFuns ap Q n F = F at hall ⊢
@@ -905,18 +927,20 @@ theorem erasedFuns_free (ap : Bool) (Q : Program) (n : Nat) (F : List Id) : matc
   | Program fs cs ss is eq ft =>
   refine ⟨?_, ?_⟩
   · intro c hc c' s fs' s' tps g' eq' h1 h2
-    simpa only [ctorIn, h1, h2] using hc
+    simp only [ctorIn, h1, h2, Bool.and_eq_true, Bool.or_eq_true] at hc
+    exact ⟨hc.1, fun ha => by simpa [ha] using hc.2⟩
   · intro f hf f' tps ps pts r body h1
     have := hall f (List.contains_iff_mem.1 hf)
     simpa only [erasedFuns.free, h1] using this
 
 section
 variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects)
-  (hG : GraphRespects Gr) {ap : Bool} {F C : Id → Bool} (hC : InvsIn F C P) (hB : BodiesErased ap F C P)
+  (hG : GraphRespects Gr) {ap : Bool} {F C : Id → Bool} (hC : InvsIn ap F C P) (hAs : ap = true → AsmRespects A A)
+  (hGn : ap = false → ∀ f, Gr.call f = none) (hB : BodiesErased ap F C P)
   (hresp : ap = true → ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
     RL EV (fevalA A Gr O P m (.Env ta v1) e) (fevalA A Gr O P m (.Env tb v2) f))
-include hO hR hG hC hB hresp
+include hO hR hG hC hAs hGn hB hresp
 
 /-- A step of `calls_ev`: the calls at the fuel `n` give equivalent results where those at `n - 1` do. -/
 theorem calls_step {n : Int} (ih : CallsEV A Gr O P F (n - 1)) : CallsEV A Gr O P F n := by
@@ -940,7 +964,7 @@ theorem calls_step {n : Int} (ih : CallsEV A Gr O P F (n - 1)) : CallsEV A Gr O 
             rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
               rcases bind_cases params ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
             · rw [hb, hb']
-              exact feval_erased hO hR hG hC ih (fun ha _ => hresp ha (n - 1 - 1))
+              exact feval_erased hO hR hG hC hAs hGn ih (fun ha _ => hresp ha (n - 1 - 1))
                 (erasedAlike_bind hO tparams ts1 ts2 ht) body bs bs' (VarsEV.binds hb hb' hv)
                 (hB f hf _ _ _ _ _ _ hfd)
             · omega
@@ -952,9 +976,9 @@ theorem calls_step {n : Int} (ih : CallsEV A Gr O P F (n - 1)) : CallsEV A Gr O 
 /-- The functions of `F`, whose bodies are of `erFree`, give equivalent results to equivalent arguments at type
 arguments that are the same without their refinements, or the first is out of fuel. -/
 theorem calls_ev : ∀ (k : Nat) (n : Int), n.toNat ≤ k → CallsEV A Gr O P F n
-  | 0, n, hk => calls_step hO hR hG hC hB hresp fun f _ _ _ _ _ _ _ _ _ => by
+  | 0, n, hk => calls_step hO hR hG hC hAs hGn hB hresp fun f _ _ _ _ _ _ _ _ _ => by
     unfold fcallA; rw [dite_eq_left_of_eq_true (eq_true (by omega))]; exact Or.inl rfl
-  | k + 1, n, hk => calls_step hO hR hG hC hB hresp (calls_ev k (n - 1) (by omega))
+  | k + 1, n, hk => calls_step hO hR hG hC hAs hGn hB hresp (calls_ev k (n - 1) (by omega))
 
 end
 
@@ -1001,7 +1025,7 @@ theorem erasedOf_calls {A : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hR :
   cases P with
   | Program fs cs ss is eq ft =>
   have h := hF (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
-  exact CallsEV.erased hO (fun n => calls_ev hO hR noGraph_respects h.1 h.2 (fun h => by cases h) _ n
+  exact CallsEV.erased hO (fun n => calls_ev hO hR noGraph_respects h.1 (fun h => by cases h) (fun _ _ => rfl) h.2 (fun h => by cases h) _ n
     (Nat.le_refl _)) hf
 
 /-- The functions of `erasedOf true` give equivalent results at their type arguments and at their erasure, where
@@ -1017,7 +1041,7 @@ theorem erasedOf_calls_resp {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (h
   cases P with
   | Program fs cs ss is eq ft =>
   have h := hF (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
-  exact CallsEV.erased hO (fun n => calls_ev hO hR hG h.1 h.2 (fun _ => hresp) _ n (Nat.le_refl _)) hf
+  exact CallsEV.erased hO (fun n => calls_ev hO hR hG h.1 (fun _ => hA) (fun h => by cases h) h.2 (fun _ => hresp) _ n (Nat.le_refl _)) hf
 
 /-! ## Closures over erased type environments and captured values -/
 
@@ -1900,7 +1924,8 @@ macro "ea_auto" : tactic => `(tactic| repeat' (first
 section
 variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
   (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr) [hU : Graph.Unfolds Gr]
-  {ap : Bool} {F C : Id → Bool} (hC : InvsIn F C P) (hF : CallsEV A Gr O P F n)
+  {ap : Bool} {F C : Id → Bool} (hC : InvsIn ap F C P) (hAs : ap = true → AsmRespects A A)
+  (hGn : ap = false → ∀ f, Gr.call f = none) (hF : CallsEV A Gr O P F n)
   (hpred : ap = true → 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
     RL EV (fevalA A Gr O P (n - 1) (.Env ta v1) e) (fevalA A Gr O P (n - 1) (.Env tb v2) f))
@@ -1911,7 +1936,7 @@ variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
     RL (CloAt ap F C O r)
       (fevalA A Gr O P m (.Env ta v1) e) (fevalA A Gr O P m (.Env tb v2) e))
 
-include hO hR hG hU hC hF hpred hprev in
+include hO hR hG hU hC hAs hGn hF hpred hprev in
 set_option maxHeartbeats 8000000 in
 /-- Evaluation of an `erFreeAt` expression at rank `r` yields `CloAt`-related results
 (so `RL EV` when `r = 0`), supporting closures whose parameter types or bodies mention
@@ -2144,7 +2169,7 @@ theorem feval_erasedAt : ∀ (e : Expr) (r : Nat) (cl : List (Id × Nat))
     case ADT c tps args =>
       ea_pre
       rl_step (el_list _ eih_at_list) with ws hws
-      exact fconstruct_erased (by assumption) tps v1 v2 hws hC hF hO hT
+      exact fconstruct_erased (by assumption) tps v1 v2 hws hC hF hO hT hAs hGn
     case IsConstructor a c =>
       ea_pre
       rl_step eih_at with w hw
@@ -2351,7 +2376,7 @@ where
     match Q with
     | .Program fs cs ss _ _ _ =>
       match lookup_fun fs f with
-      | .Ok (.FunDef _ _ _ _ _ body) => erFreeAt ap F.contains (ctorIn F cs ss) [] 0 body
+      | .Ok (.FunDef _ _ _ _ _ body) => erFreeAt ap F.contains (ctorIn ap F fs cs ss) [] 0 body
       | _ => true
 
 /-- The functions of the program that `erasedFunsAt` keeps from all of them. -/
@@ -2370,9 +2395,9 @@ theorem erasedFunsAt_ok {ap : Bool} {Q : Program} : ∀ (n : Nat) (F : List Id),
     · exact erasedFunsAt_ok n _
 
 theorem erasedFunsAt_free (ap : Bool) (Q : Program) (n : Nat) (F : List Id) : match Q with
-    | .Program _ cs ss _ _ _ => InvsIn (erasedFunsAt ap Q n F).contains
-        (ctorIn (erasedFunsAt ap Q n F) cs ss) Q ∧
-      BodiesErasedAt ap (erasedFunsAt ap Q n F).contains (ctorIn (erasedFunsAt ap Q n F) cs ss) Q := by
+    | .Program fs cs ss _ _ _ => InvsIn ap (erasedFunsAt ap Q n F).contains
+        (ctorIn ap (erasedFunsAt ap Q n F) fs cs ss) Q ∧
+      BodiesErasedAt ap (erasedFunsAt ap Q n F).contains (ctorIn ap (erasedFunsAt ap Q n F) fs cs ss) Q := by
   have hall : ∀ f ∈ erasedFunsAt ap Q n F, erasedFunsAt.free ap Q (erasedFunsAt ap Q n F) f = true :=
     (erasedFunsAt_ok n F).elim (fun h => by simp [h]) id
   generalize erasedFunsAt ap Q n F = F at hall ⊢
@@ -2380,7 +2405,8 @@ theorem erasedFunsAt_free (ap : Bool) (Q : Program) (n : Nat) (F : List Id) : ma
   | Program fs cs ss is eq ft =>
   refine ⟨?_, ?_⟩
   · intro c hc c' s fs' s' tps g' eq' h1 h2
-    simpa only [ctorIn, h1, h2] using hc
+    simp only [ctorIn, h1, h2, Bool.and_eq_true, Bool.or_eq_true] at hc
+    exact ⟨hc.1, fun ha => by simpa [ha] using hc.2⟩
   · intro f hf f' tps ps pts r body h1
     have := hall f (List.contains_iff_mem.1 hf)
     simpa only [erasedFunsAt.free, h1] using this
@@ -2388,11 +2414,12 @@ theorem erasedFunsAt_free (ap : Bool) (Q : Program) (n : Nat) (F : List Id) : ma
 section
 variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects)
   (hG : GraphRespects Gr) [hU : Graph.Unfolds Gr] {ap : Bool} {F C : Id → Bool}
-  (hC : InvsIn F C P) (hB : BodiesErasedAt ap F C P)
+  (hC : InvsIn ap F C P) (hAs : ap = true → AsmRespects A A)
+  (hGn : ap = false → ∀ f, Gr.call f = none) (hB : BodiesErasedAt ap F C P)
   (hresp : ap = true → ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
     RL EV (fevalA A Gr O P m (.Env ta v1) e) (fevalA A Gr O P m (.Env tb v2) f))
-include hO hR hG hU hC hB hresp
+include hO hR hG hU hC hAs hGn hB hresp
 
 /-- Strong-induction step giving both `CallsEV` and `feval_erasedAt` for all fuels `n` with
 `n.toNat ≤ k`. -/
@@ -2445,14 +2472,14 @@ theorem calls_and_erasedAt_ev : ∀ (k : Nat),
             · exact Or.inr trivial
             · exact Or.inr trivial
     refine ⟨hcalls, fun n hn => ?_⟩
-    exact feval_erasedAt hO hR hG hC (hcalls n hn) (fun ha _ => hresp ha (n - 1))
+    exact feval_erasedAt hO hR hG hC hAs hGn (hcalls n hn) (fun ha _ => hresp ha (n - 1))
       (fun m hm => hprev_all m (Nat.lt_of_lt_of_le hm hn))
 
 /-- The functions of `F`, whose bodies are of `erFreeAt`, give equivalent results to equivalent
 arguments at type arguments that are the same without their refinements, or the first is out of
 fuel. -/
 theorem calls_ev_at (n : Int) : CallsEV A Gr O P F n :=
-  (calls_and_erasedAt_ev hO hR hG hC hB hresp n.toNat).1 n (Nat.le_refl _)
+  (calls_and_erasedAt_ev hO hR hG hC hAs hGn hB hresp n.toNat).1 n (Nat.le_refl _)
 
 end
 
@@ -2466,7 +2493,7 @@ theorem erasedOfAt_calls {A : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hR
   cases P with
   | Program fs cs ss is eq ft =>
   have h := hF (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
-  exact CallsEV.erased hO (fun n => calls_ev_at hO hR noGraph_respects h.1 h.2 (fun h => by cases h) n) hf
+  exact CallsEV.erased hO (fun n => calls_ev_at hO hR noGraph_respects h.1 (fun h => by cases h) (fun _ _ => rfl) h.2 (fun h => by cases h) n) hf
 
 /-- The functions of `erasedOfAt true` give equivalent results at their type arguments and at their
 erasure, where the graph and the assignment respect the equivalence of values. -/
@@ -2482,6 +2509,6 @@ theorem erasedOfAt_calls_resp {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} 
   cases P with
   | Program fs cs ss is eq ft =>
   have h := hF (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
-  exact CallsEV.erased hO (fun n => calls_ev_at hO hR hG h.1 h.2 (fun _ => hresp) n) hf
+  exact CallsEV.erased hO (fun n => calls_ev_at hO hR hG h.1 (fun _ => hA) (fun h => by cases h) h.2 (fun _ => hresp) n) hf
 
 end Inox.TypeFree

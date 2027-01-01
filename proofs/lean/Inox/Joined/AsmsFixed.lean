@@ -6,6 +6,7 @@ public import Inox.Joined.TypedClosures
 public import Inox.Joined.LamTREval.Base
 public import Inox.Joined.TcESubst
 public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.BoolRes
 import all Inox.Semantics
 
 @[expose] public section
@@ -294,6 +295,40 @@ def asmsFixed : Program → Bool
     | .FunDef _ _ _ _ _ b => allAsmE (fun p =>
         let F := fixedP cs ss fs p
         (fvE p).all fun z => F.contains z) b
+
+/-- The invariant of a sort gives Booleans (`boolInv`), so that building a data value asks for no
+assumption, or the sort has no type parameters and its related values are the same (`eqSorts`), so
+that related data values ask for the same one. -/
+def invFixed (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : ADTSort → Bool
+  | .Sort s tps (some i) _ => boolInv fs i || (tps.isEmpty && decide (s ∈ eqSorts cs ss false))
+  | _ => true
+
+/-- The invariants of the sorts of the program are `invFixed`. -/
+def invsFixed : Program → Bool
+  | .Program fs cs ss _ _ _ => ss.all (invFixed fs cs ss)
+
+theorem invFixed_lookup {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {l : List ADTSort}, l.all (invFixed fs cs ss) = true → ∀ {s s' : Id} {tps : List Id} {i : Id}
+      {eq : Option Id}, lookup_sort l s = .Ok (.Sort s' tps (some i) eq) →
+      boolInv fs i = true ∨ (tps = [] ∧ s ∈ eqSorts cs ss false)
+  | [], _, _, _, _, _, _, hs => by simp [lookup_sort] at hs
+  | srt :: rest, h, s, s', tps, i, eq, hs => by
+    obtain ⟨t, a, b, c⟩ := srt
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [lookup_sort] at hs
+    split at hs
+    · next he => cases hs; subst he; simpa [invFixed] using h.1
+    · exact invFixed_lookup h.2 hs
+
+theorem invsFixed_lookup {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is eqs ft}
+    (h : invsFixed (.Program fs cs ss is eqs ft) = true) {s s' : Id} {tps : List Id} {i : Id}
+    {eq : Option Id} (hs : lookup_sort ss s = .Ok (.Sort s' tps (some i) eq)) :
+    boolInv fs i = true ∨ (tps = [] ∧ s ∈ eqSorts cs ss false) :=
+  invFixed_lookup h hs
+
+/-- `asmsFixed`, and the invariants of the program are `invsFixed`: where this holds, the steps of
+the simplifier keep what evaluation does, as related data values ask for the same assumptions. -/
+def asmsInvsFixed (P : Program) : Bool := asmsFixed P && invsFixed P
 
 /-! ## Their types -/
 
@@ -723,7 +758,7 @@ theorem capture_sameVars {Ws : Oracle → Prop} {P : Program} {l : Leaf} {Γ : L
 /-- `asmsAlike_of_fixed`, for any leaf relation. -/
 theorem asmAt_of_fixed {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (h : asmsFixed P = true) :
     AsmAt Ws O O P l := by
-  intro GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ hA
+  intro GT hGT σ Γ p tys vs1 vs2 ha hE _ _ _ _ _ _ _ hA
   rw [← capture_sameVars hE (sameVars_of_fixed h hGT ha) tys]
   exact hA
 

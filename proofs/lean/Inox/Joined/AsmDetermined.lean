@@ -32,9 +32,9 @@ variable {Ws : Oracle → Prop} {A : Ask} {O : Oracle} {P : Program} {L : LeafRe
 theorem LamsFit.parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {l : Leaf}
     [ht : Takes A P l] {e : Expr} {r : Root} (h : LamsFit A P GT σ r.tys Γ e) :
     partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
-  rcases h with h | ⟨h, hT⟩
-  · exact partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ e (Nat.lt_succ_self _) Γ
-      fun Δ ps b hm => absurd hm (h Δ ps b)
+  rcases h with ⟨h, h'⟩ | ⟨h, hT⟩
+  · exact partsOk_of_lams_asms (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+      (fun Δ ps b hm => absurd hm (h Δ ps b)) fun Δ p hm => absurd hm (h' Δ p)
   · exact ht.parts h r hT
 
 /-- A term whose parts are of `PropOk` is of the form of a proposition. -/
@@ -107,13 +107,13 @@ theorem bool_alike {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : Lis
       LamsFit.parts (r := ⟨[], tys, vs1, vs2⟩) hlam⟩⟩
   have hB := hB (he.bound hb) hb he.asks1 he.asks2
   have hA : AsmAt Ws (O.withAnswers (lowOf E)) (O.withAnswers q0) P (some L) := by
-    intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys hbd hh
+    intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys ha hv hbd hh
     obtain ⟨hb1, hb2⟩ := hbd.out L rfl
-    exact hq0.2 _ _ (hE2 _ _ (lowOf_holds.1 hh) _ (.asm_holds ⟨hGT, hag, htys⟩ hp hE h1 h2 hb1 hb2))
+    exact hq0.2 _ _ (hE2 _ _ (lowOf_holds.1 hh) _ (.asm_holds ⟨hGT, hag, htys⟩ hp ha hv hE h1 h2 hb1 hb2))
   have hF : AsmFailsAt Ws O (lowOf E) q0 P (some L) := by
-    intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys hbd hh
+    intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys ha hv hbd hh
     obtain ⟨hb1, hb2⟩ := hbd.out L rfl
-    exact hq0.2 _ _ (hE2 _ _ (lowOf_fails.1 hh) _ (.asm_holds ⟨hGT, hag, htys⟩ hp hE h1 h2 hb1 hb2))
+    exact hq0.2 _ _ (hE2 _ _ (lowOf_fails.1 hh) _ (.asm_holds ⟨hGT, hag, htys⟩ hp ha hv hE h1 h2 hb1 hb2))
   obtain ⟨n0, hn0⟩ := hlow
   obtain ⟨n2, hn2⟩ := hend
   have uniq : ∀ {qa : Question → Bool} {env : Env} {n m : Int} {a b : Value}, eval_with O qa P true n env e = .Ok a →
@@ -686,13 +686,13 @@ theorem detS_alike {q : Question} {β : Bool} (h : O.DetS q β) :
     · refine RelBy.at hv ?_ (by simp [propQ, Question.IsAsm]) (by simp [operQ, propQ])
       simp only [propQ, Inox.AsmConverse.capture_env]; exact .prop_holds hsc h1 hp
   cases hq with
-  | asm_holds hsc hp he h1 h2 hb1 hb2 =>
+  | asm_holds hsc hp ha hv' he h1 h2 hb1 hb2 =>
     rename_i GT σ Γ tys vs1 vs2 p
     have hc := EnvP.capture he h1 h2 hb1 tys
     refine step (operQ P tys (cvars tys vs1 p) (cvars tys vs2 p) p) fun qa0 qa hqa hv => ?_
     simp only [Oracle.strictRhs, Inox.AsmConverse.capture_env] at hen ⊢
     exact oper true hsc hc (.prop (by
-      have := (hA hsc hp h2 hb2).2
+      have := (hA hsc hp ha hv' h2 hb2).2
       have e : cvars tys (cvars tys vs2 p) p = cvars tys vs2 p := by
         have := Inox.FMono.capture_idem (.Env tys vs2) p
         rw [Inox.AsmConverse.capture_env, Inox.AsmConverse.capture_env] at this
@@ -845,15 +845,15 @@ theorem detS_alike {q : Question} {β : Bool} (h : O.DetS q β) :
 two consistent answers. -/
 theorem asmAt_founded {qs qt : Question → Bool} (hqs : O.ConsistentC qs) (hqt : O.ConsistentC qt) :
     AsmAt Ws (O.withAnswers qs) (O.withAnswers qt) P (some L) := by
-  intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys hbd hh
+  intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys ha hv hbd hh
   obtain ⟨hb1, hb2⟩ := hbd.out L rfl
   have hsc : ScopeOk P (some L) GT σ tys := ⟨hGT, hag, htys⟩
-  obtain ⟨⟨β, hβ⟩, -⟩ := hA hsc hp h1 hb1
+  obtain ⟨⟨β, hβ⟩, -⟩ := hA hsc hp ha hv h1 hb1
   obtain ⟨hd1, hd2⟩ := detS_alike hO hR hT ht hsy hl hW hq0 hA hβ
   have hh : qs (.assumption_holds P (capture (.Env tys vs1) p) p) = true := hh
   rw [hqs.2 _ _ hd1] at hh
   subst hh
-  exact hqt.2 _ _ (hd2 _ (.asm_holds hsc hp hE h1 h2 hb1 hb2))
+  exact hqt.2 _ _ (hd2 _ (.asm_holds hsc hp ha hv hE h1 h2 hb1 hb2))
 end
 
 /-- **What a program assumes about function values is well-founded**: with values that the semantics admits, each
@@ -861,7 +861,8 @@ assumption is strictly determined (`Oracle.DetS`), so that it doesn't depend on 
 their evaluation ends (`PropOk`). -/
 def FoundedAsms (O : Oracle) (P : Program) : Prop :=
   ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding}
-    {p : Expr}, GTOk P GT → TyAgree σ tys → assumedAt GT σ Γ p = true → CtxVA (.admitted O P) P Γ vs → CtxBound Γ vs p →
+    {p : Expr}, GTOk P GT → TyAgree σ tys → assumedAt GT σ Γ p = true → AsmFrom P tys p →
+    eqVarsE (pCs P) (pSs P) Γ p = false → CtxVA (.admitted O P) P Γ vs → CtxBound Γ vs p →
     (∃ β, O.DetS (.assumption_holds P (capture (.Env tys vs) p) p) β) ∧
       PropOk (.admitted O P) O P GT σ tys Γ (cvars tys vs p) p
 
@@ -872,8 +873,9 @@ theorem asmsAlike_of_founded (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) 
   asms := by
     intro qa hqa A Ws L ht hsy hW hl hq
     obtain rfl := askOf_withAnswers.1 hq
-    refine asmAt_founded hO hR hT ht hsy hl hW hqa (fun hs hp he hb => ?_) hqa hqa
-    exact h hs.gt hs.agree hp (fun x T a hx ha => ht.tcv L rfl (he x T a hx ha L rfl)) hb
+    refine asmAt_founded hO hR hT ht hsy hl hW hqa (fun hs hp ha hv he hb => ?_) hqa hqa
+    have ha := ((ht.asms ha L rfl).resolve_left (by simp [hv])).resolve_left not_asksNoClo_admitted
+    exact h hs.gt hs.agree hp ha hv (fun x T a hx ha => ht.tcv L rfl (he x T a hx ha L rfl)) hb
 end
 
 end Inox.Joined

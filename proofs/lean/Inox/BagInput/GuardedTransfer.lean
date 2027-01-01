@@ -969,7 +969,7 @@ theorem interpsTypedAt_colls {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
     ∀ qa n, InterpsTypedAt (Ask.colls O (standInProgram R)) (standInProgram R) (O.withAnswers qa) R.program n :=
   interpsTypedAt_standIn hO (collsIn_colls_with hO hEq)
-    (fun _ _ _ _ _ _ _ _ _ _ _ => fun _ _ _ _ _ _ _ _ _ _ _ _ => .inl (colls_fn _ _ _)) hid hit hL
+    (fun _ _ _ _ _ _ _ _ _ _ _ => lamsOk_colls) hid hit hL
 
 theorem standIn_guardInterp (C : Coverage) (R0 Re : InputRead) (i : Interpretation) :
     standIn (guardInterp C R0 Re i) = standIn i := by

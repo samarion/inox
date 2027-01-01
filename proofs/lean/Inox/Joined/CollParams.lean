@@ -277,7 +277,7 @@ theorem holds_tr (hO : O.Sound) (hTW : O.Answered) {P : Program} [KeepsAdmitted 
     (hfv : ∀ z, occurs_free z p = true → (ibVarTy [(x, B)] z).isSome = true) {a b : Value}
     (ha : TCV O P (erase B) a) (hb : TCV O P (erase B) b)
     (hab : TRq (· = O) P (some (selfLeaf (.admitted O P) P)) (erase B) a b)
-    (hlam : hasLam 1000 p = false) (h : O.holds P (env_bind (.Env [] vars) x a) p = true) :
+    (hlam : lamsPure (pCs P) (pSs P) GT [] [(x, B)] p = true) (h : O.holds P (env_bind (.Env [] vars) x a) p = true) :
     O.holds P (env_bind (.Env [] vars) x b) p = true := by
   rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
   simp only [decide_eq_true_eq, Bool.and_eq_true] at h
@@ -299,7 +299,7 @@ theorem holds_tr (hO : O.Sound) (hTW : O.Answered) {P : Program} [KeepsAdmitted 
   have hal : AsmAlike O P := AsmsAlike.asms (O := O) (P := P) hTW.consistentC
   have hA := @hal (.admitted O P) (· = O) (selfLeaf (.admitted O P) P) inferInstance inferInstance rfl hl rfl
   have hparts := fun r => Takes.parts (l := some (selfLeaf (.admitted O P) P)) (A := .admitted O P) (P := P) (GT := GT) (σ := [])
-    (Γ := [(x, B)]) (e := p) (fun Δ ps b hm => absurd (hasLam_of_lamIn hm 1000) (by simp [hlam])) r
+    (Γ := [(x, B)]) (e := p) (KeepsAdmitted.lamsOk hO hGT hlam) r
   obtain ⟨N, w, hw, hN⟩ := tr_congr_leaf (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) hl hA n GT hGT
     [] _ p _ [] _ _ hp (tenv_cons (tenv_nil _ _) x hab) tyAgree_nil
     (Takes.tysOk (A := .admitted O P) (tysOk_nil (P := P)))
@@ -418,7 +418,7 @@ theorem coll_typed (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A :
       OfTy R.ctors R.sorts T v → canonD u = canonD v →
       O.has_type R.program (.Env [] vars) u T = true → O.has_type R.program (.Env [] vars) v T = true
   | .RefinementType x B p, hA, hT, u, v, hu, hv, hc, h => by
-    simp only [collTy, Bool.and_eq_true, Bool.not_eq_true'] at hT
+    simp only [collTy, Bool.and_eq_true] at hT
     obtain ⟨⟨hT1, hlam⟩, hT2⟩ := hT
     simp only [argL] at hA
     cases hu with
@@ -435,7 +435,7 @@ theorem coll_typed (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A :
         exact holds_tr hO hTW hGT (tcE_mono hag _ _ _ hp') (fun z hz => hp z (fvE_sound p hz))
           (argL_tcva (P := R.program) hR hS hfo B hA hu (hasColls_of_has_type hO hTW h.1)).1
           (argL_tcva (P := R.program) hR hS hfo B hA hv (hasColls_of_has_type hO hTW hB)).1
-          (coll_tr (P := R.program) hR hS hfo hfk hT1 hA hu hv hc) hlam h.2
+          (coll_tr (P := R.program) hR hS hfo hfk hT1 hA hu hv hc) (lamsPure_mono (P := R.program) hag hp' hlam) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT

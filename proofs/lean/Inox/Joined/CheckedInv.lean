@@ -120,19 +120,21 @@ theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h => by
 /-- The closures that evaluation makes are as `Ask.checked` asks where they are admitted. -/
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk (.admitted O P) P GT σ Γ e) : LamsOk (.checked O P) P GT σ Γ e :=
-  fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let hA := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+  ⟨fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
+    let hA := h.lams Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)
-    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩),
+    fun Δ p hp tys => (h.asms Δ p hp tys).imp fun h => absurd h not_asksNoClo_admitted⟩
 
 /-- `lamsOk_checked`, at a root. -/
 theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.checked O P) P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let hA := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+  ⟨fun Δ ps b hm U hb hag vs hbd hv hR =>
+    let hA := h.lams Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)) hR
-    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩),
+    fun Δ p hp => (h.asms Δ p hp).imp fun h => absurd h not_asksNoClo_admitted⟩
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_checked (EvalLams.apply hGT hb hbd
@@ -532,7 +534,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) (hAC :
         obtain ⟨m, hm⟩ := hI s k tparams f eqf hs us tenv m _ hm
         rw [hu] at hm
         have hf : F f = true := by
-          cases P with | Program => exact hF.2 _ _ _ _ _ hs
+          cases P with | Program => exact (hF.2 _ _ _ _ _ hs).1
         refine hT.step fun qa _ => ?_
         simp only [Oracle.rhsWith, decide_eq_true_eq]
         exact ⟨m, .BoolV true, by simp [call_with_of_false hO hF hf hm, value_holds_with]⟩

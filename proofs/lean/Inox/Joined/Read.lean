@@ -1489,11 +1489,11 @@ theorem plainField_isFnTy {S : List Id} {A : Insts} :
 
 /-- The sort of the instance `s` of the input has as many type parameters as its type arguments, which
 have no refinements, and the fields of its constructors, at these type arguments, are of the
-types `plainField S A`. If the sort has an equality of its own, `A.eqTyped` holds of the instance. -/
+types `plainField S A`. -/
 def plainSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (A : Insts)
     (s : Id) : Bool :=
   match lookup_sort ss (A.sort s) with
-  | .Ok (.Sort s' tparams _ eq) => (eq.isNone || A.eqTyped s) && s' == A.sort s && A.name (A.sort s) (A.targs s) == s &&
+  | .Ok (.Sort s' tparams _ _) => s' == A.sort s && A.name (A.sort s) (A.targs s) == s &&
     tparams.length == (A.targs s).length &&
     tysEqB (erase_all (A.targs s)) (A.targs s) && !A.richId s &&
     cs.all fun
@@ -1529,26 +1529,12 @@ theorem plainSort_spec {cs : List Constructor} {ss : List ADTSort} {S : List Id}
   split at h
   · next s' tparams inv eq hls =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨-, rfl⟩, hnm⟩, hl⟩, he⟩, -⟩, hcs⟩ := h
+    obtain ⟨⟨⟨⟨⟨rfl, hnm⟩, hl⟩, he⟩, -⟩, hcs⟩ := h
     refine ⟨tparams, inv, eq, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_, hnm⟩
     have := hcs _ hm
     subst hs
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
     exact this.1
-  · cases h
-
-/-- `A.eqTyped` holds of the sorts that `plainSort` holds of and that have an equality of their
-own. -/
-theorem plainSort_eqTyped {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts}
-    {s : Id} (h : plainSort cs ss S A s = true) (he : sortEq ss (A.sort s) = true) :
-    A.eqTyped s = true := by
-  unfold plainSort at h
-  split at h
-  · next eq hls =>
-    simp only [Bool.and_eq_true] at h
-    cases eq with
-    | none => simp [sortEq, hls] at he
-    | some e => simpa using h.1.1.1.1.1.1
   · cases h
 
 /-- The sorts that `plainSort` holds of are none whose values are lowered along the types of their
@@ -4428,7 +4414,7 @@ mention in theirs. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets <| R.openLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
-      if asmsFixed R.program then
+      if asmsInvsFixed R.program then
         (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
       else q
     | none => q)
@@ -4559,7 +4545,7 @@ theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
 before it that hold have been taken, with the facts of the types of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => if asmsFixed R.program then
+  | some (_, ss) => if asmsInvsFixed R.program then
       stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q else q
   | none => q
 

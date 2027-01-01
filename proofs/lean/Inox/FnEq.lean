@@ -70,8 +70,15 @@ def failS (S : List Sig) (f : Id) : Bool :=
   | some s => s.fail
   | none => false
 
+/-- Whether the function `f` says where the applications of the codes of function values fail
+(`Sig.codeFail`). -/
+def codeFailS (S : List Sig) (f : Id) : Bool :=
+  match findSig S f with
+  | some s => s.codeFail
+  | none => false
+
 /-- Whether `e` has an equality of function values, or the failure of an application of a function
-value (`failS`), where `QH` reads it: under negations, connectives, assumptions, conditionals (in
+value (`failS`) or of a code of one (`codeFailS`), where `QH` reads it: under negations, connectives, assumptions, conditionals (in
 their conditions too) and equalities of expressions of the type of the Booleans. -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Equals a b => arrowTyB (tyE D S Γ a) ||
@@ -82,7 +89,7 @@ def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Boo
   | .IfExpr c a b => hasFnEq D S Γ c || hasFnEq D S Γ a || hasFnEq D S Γ b
   | .And es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
   | .Or es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
-  | .FunctionInvocation f [] _ => failS S f
+  | .FunctionInvocation f [] _ => failS S f || codeFailS S f
   | _ => false
 
 /-- Expressions equal to themselves and conjunctions of them and of `true`, with at least one of
