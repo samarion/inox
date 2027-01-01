@@ -294,37 +294,37 @@ def bodyB (R : InputRead) (okU : List TInst → Bool) (Γ : List (Id × Ty)) (e 
   (tcE R.ctors R.sorts GT [] Γ e).isSome && asmsAll R.program GT [] (asmB R okU) 1000 Γ e
 
 /-- Whether `e` assumes nothing, and isn't too deep for the number. -/
-def noAsm : Nat → Expr → Bool
+def noAsmIn : Nat → Expr → Bool
   | 0, _ => false
-  | n + 1, e => (valKids e).all (noAsm n) && match e with
+  | n + 1, e => (valKids e).all (noAsmIn n) && match e with
     | .PropAssume _ _ => false
-    | .Let _ a c => noAsm n a && noAsm n c
-    | .Lambda _ b => noAsm n b
+    | .Let _ a c => noAsmIn n a && noAsmIn n c
+    | .Lambda _ b => noAsmIn n b
     | _ => true
 
 /-- **Whether the functions of the input, and what they assume, type check once with their type parameters.** -/
 def bodiesB (R : InputRead) (okU : List TInst → Bool) : Bool :=
-  R.funs.all fun | .FunDef _ _ ids pts _ body => noAsm 1000 body ||
+  R.funs.all fun | .FunDef _ _ ids pts _ body => noAsmIn 1000 body ||
     (opsE (fnFits R.program) (fun f => R.unintTys.any (·.1 == f) && sigFits R.declSig f) (selFits R.program) body &&
       bodyB R okU (ids.zip (erase_all pts)) body)
 
-theorem noAsm_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsm n e = false := by
+theorem noAsmIn_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsmIn n e = false := by
   induction h with
-  | here => intro n; cases n <;> simp [noAsm]
+  | here => intro n; cases n <;> simp [noAsmIn]
   | kid ha _ ih =>
     intro n
     cases n with
     | zero => rfl
     | succ n =>
       rw [Bool.eq_false_iff]; intro h
-      simp only [noAsm, Bool.and_eq_true] at h
+      simp only [noAsmIn, Bool.and_eq_true] at h
       have := List.all_eq_true.1 h.1 _ ha
       rw [ih] at this; cases this
   | letA _ ih | letB _ ih | lam _ ih =>
     intro n
     cases n with
     | zero => rfl
-    | succ n => simp [noAsm, ih]
+    | succ n => simp [noAsmIn, ih]
 
 /-- `GTSig` depends on the functions of the program only. -/
 theorem GTSig.reP {P P' : Program} (hf : progFuns P = progFuns P') {S : USig} {GT : List TInst} (h : GTSig P S GT) : GTSig P' S GT := by
@@ -431,7 +431,7 @@ theorem bodiesB_ok {R : InputRead} {okU : List TInst → Bool} (h : bodiesB R ok
   fn f tparams ids pts r body hm ha := by
     have := List.all_eq_true.1 h _ hm
     obtain ⟨p, ha⟩ := ha
-    simp only [noAsm_ok ha, Bool.false_or, Bool.and_eq_true] at this
+    simp only [noAsmIn_ok ha, Bool.false_or, Bool.and_eq_true] at this
     refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1,
       bodyB_ok hS hU ((sigTable_like fun c _ hc => hR _ hc).reP rfl) this.2⟩
     rw [Bool.and_eq_true] at hf

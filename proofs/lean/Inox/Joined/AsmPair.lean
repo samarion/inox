@@ -368,12 +368,12 @@ section
 variable {B : Nat} (hB : ∀ g, r g ≤ B)
 include hB
 
-theorem callLow_top {k : Nat} (hk : B ≤ k) (g : Id) : callLow silent r k g = true := by
-  simp only [callLow, decide_eq_true (Nat.le_trans (hB g) hk), Bool.or_true]
+theorem callRank_top {k : Nat} (hk : B ≤ k) (g : Id) : callRank silent r k g = true := by
+  simp only [callRank, decide_eq_true (Nat.le_trans (hB g) hk), Bool.or_true]
 
 theorem makeLow_top {k : Nat} (hk : B ≤ k) (c : Id) : makeLow silent r P k c = true := by
   unfold makeLow; split
-  · exact callLow_top hB hk _
+  · exact callRank_top hB hk _
   · rfl
 
 /-- An expression without quantifiers and assumptions is of some rank. -/
@@ -407,7 +407,7 @@ theorem pure_rank {quant arg : Ty → Bool} {ss : List ADTSort} : ∀ (s : Nat) 
         simp only [pure_entries, Bool.and_eq_true] at h
         simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hs
         simp only [partsOkE, ih c (by omega) Δ (by simp_all), ih d (by omega) Δ (by simp_all), iha (by omega) Δ (by simp_all), Bool.and_self]
-    have h1 : ∀ g, (rankParts quant arg silent r P (k + 1)).call g = true := callLow_top hB (by omega)
+    have h1 : ∀ g, (rankParts quant arg silent r P (k + 1)).call g = true := callRank_top hB (by omega)
     have h2 : ∀ c, (rankParts quant arg silent r P (k + 1)).ctor c = true := makeLow_top hB (by omega)
     have h3 : (rankParts quant arg silent r P (k + 1)).unint = true := rfl
     cases e <;> simp only [pure_expr, Bool.and_eq_true, Bool.false_eq_true] at h <;> simp at hs <;>

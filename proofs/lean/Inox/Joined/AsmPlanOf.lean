@@ -142,9 +142,9 @@ open Classical in
 noncomputable def planParts (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (tys : List TypeBinding) (O : Oracle)
     (silent : Id → Bool) (r : Id → Nat) : Nat → Parts
   | 0 =>
-    { call := callLow silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
+    { call := callRank silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
   | k + 1 =>
-    { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
+    { call := callRank silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
       lam := fun Γ ps b => partsOk (planParts P GT σ tys O silent r k) (tcE (pCs P) (pSs P) GT σ) (paramCtx σ ps ++ Γ) b
       asm := fun Γ p => decide (∃ GT', GTOk P GT' ∧ OperR P (planParts P GT' σ tys O silent r k) GT' σ tys (eraseCtx Γ) p) }
 
@@ -373,12 +373,12 @@ theorem valuesFo_ok {T : Ty} (h : valuesFo (pCs P) (pSs P) T = true) : foI P (er
   simp only [valuesFo, Bool.and_eq_true] at h
   exact ⟨h.1, FoKeys.of_foKeys h.2⟩
 
-theorem mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ erase_all Ts
+theorem erase_mem_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ Ts → erase T ∈ erase_all Ts
   | U :: Ts, T, h => by
     simp only [erase_all]
     rcases List.mem_cons.1 h with rfl | h
     · exact .head _
-    · exact .tail _ (mem_erase_all h)
+    · exact .tail _ (erase_mem_all h)
 
 theorem of_mem_erase_all : ∀ {Ts : List Ty} {T : Ty}, T ∈ erase_all Ts → ∃ U ∈ Ts, T = erase U
   | [], _, h => by cases h
@@ -405,7 +405,7 @@ theorem silentCall_of (hO : O.Sound) (hS : SafeIn S P) (hGT : GTOk P GT) {g : Id
   simp only [List.zip_nil_left] at hok hE hag h2 h3 ⊢
   refine silent_eval hO hS hGT hok (fun x V hV => ?_) ?_ hna hE hag (hB.out _ rfl).1 (hB.out _ rfl).2 qs qt (n - 1)
   · rcases ibVarTy_zip (Γ := []) (by simpa using hlen) (by simpa using hV) with hV | ⟨_, hV⟩
-    · have := mem_erase_all hV
+    · have := erase_mem_all hV
       rw [h2] at this
       obtain ⟨V', hV', e⟩ := of_mem_erase_all this
       obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hV'
@@ -429,7 +429,7 @@ theorem silentInterp_of (hO : O.Sound) (hS : SafeIn S P) (hGT : GTOk P GT) {g : 
     cases P; exact interp_noAsm hS hsf hl
   refine silent_eval hO hS hGT hok (fun x V hV => ?_) ?_ hna hE tyAgree_nil (hB.out _ rfl).1 (hB.out _ rfl).2 qs qt (n - 1)
   · rcases ibVarTy_zip (Γ := []) hlen (by simpa using hV) with hV | ⟨_, hV⟩
-    · have := mem_erase_all hV
+    · have := erase_mem_all hV
       rw [h2] at this
       obtain ⟨V', hV', e⟩ := of_mem_erase_all this
       rw [e]; exact valuesFo_ok (hpts V' hV')
@@ -492,14 +492,14 @@ theorem lvlps_esubst : ∀ ps : List Param, lvlTys C (erase_all (Inox.Local.tsub
 end
 end
 
-theorem lookup_zip_mem : ∀ {xs : List Id} {Ts : List Ty} {x : Id} {T : Ty}, (xs.zip Ts).lookup x = some T → T ∈ Ts
+theorem lookup_zip_ty : ∀ {xs : List Id} {Ts : List Ty} {x : Id} {T : Ty}, (xs.zip Ts).lookup x = some T → T ∈ Ts
   | [], _, _, _, h => by simp at h
   | _ :: _, [], _, _, h => by simp at h
   | y :: xs, U :: Ts, x, T, h => by
     simp only [List.zip_cons_cons, List.lookup_cons] at h
     split at h
     · cases h; exact .head _
-    · exact .tail _ (lookup_zip_mem h)
+    · exact .tail _ (lookup_zip_ty h)
 
 section
 variable {P : Program} {C : Id → Nat} (h : ∀ c ∈ pCs P, fieldsLow C c = true)
@@ -531,7 +531,7 @@ theorem fieldLvls_of : FieldLvls C P := by
   obtain ⟨tparams, hh⟩ := ctor_low h hF
   obtain ⟨T0, hl, rfl⟩ := hh T hT
   have := lvl_esubst C (σ := fun x => (tparams.zip tps).lookup x) (m := lvlTys C tps) (fun x U hU => by
-    have h1 := lvlTys_mem (C := C) (lookup_zip_mem hU)
+    have h1 := lvlTys_mem (C := C) (lookup_zip_ty hU)
     have h2 := lvl_esubst C (σ := fun _ => none) (m := 0) (fun _ _ h => by cases h) U
     rw [esubst_none, erase_erase] at h2; omega) T0
   simp only [lvlTy]; omega
@@ -580,10 +580,10 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
       simp only [makeLow, hg] at this
       cases k <;> exact this
     call := fun {k GT _ _ g} hGT h => by
-      have h : callLow (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
+      have h : callRank (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
       by_cases hs : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true
       · exact .inl (silentCall_of hO hS hGT hs)
-      · simp only [callLow, hs, Bool.false_or, decide_eq_true_eq] at h
+      · simp only [callRank, hs, Bool.false_or, decide_eq_true_eq] at h
         refine .inr ⟨r g, h, fun q hq hqg nm tparams ids pts rt body hl tys => ?_⟩
         obtain ⟨m, hm⟩ := hT.fn hGT q hq g hqg hl
         obtain ⟨rfl, hmem⟩ := lookup_fun_mem_na hl
@@ -591,10 +591,10 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound) {S : Safe} {
         simp only [hs, Bool.false_and, Bool.false_or] at this
         exact planParts_of (fun _ h => quantTy_ok h tys) (fun _ h => nameTy_ok h tys) (r nm) m body [] _ this hm
     interp := fun {k GT _ _ g} hGT h => by
-      have h : callLow (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
+      have h : callRank (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
       by_cases hs : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true
       · exact .inl (silentInterp_of hO hS hGT hs)
-      · simp only [callLow, hs, Bool.false_or, decide_eq_true_eq] at h
+      · simp only [callRank, hs, Bool.false_or, decide_eq_true_eq] at h
         refine .inr ⟨r g, h, fun q hq hqg f' us ps pts rt body hl tys => ?_⟩
         obtain ⟨m, hm⟩ := hT.it hGT q hq g hqg hl
         obtain ⟨rfl, -, hmem⟩ := lookup_interpretation_spec hl

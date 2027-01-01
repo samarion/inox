@@ -79,12 +79,12 @@ def quantTy (T : Ty) : Bool := fcTy ss (fcSorts cs ss) (fun _ => false) T
 end
 
 /-- A name that evaluation at the rank `k` may call: of functions that `silent` takes, or of a rank up to `k`. -/
-def callLow (silent : Id → Bool) (r : Id → Nat) (k : Nat) (g : Id) : Bool := silent g || decide (r g ≤ k)
+def callRank (silent : Id → Bool) (r : Id → Nat) (k : Nat) (g : Id) : Bool := silent g || decide (r g ≤ k)
 
 /-- A constructor whose invariant evaluation at the rank `k` may call. -/
 def makeLow (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (c : Id) : Bool :=
   match ctorInv P c with
-  | some g => callLow silent r k g
+  | some g => callRank silent r k g
   | none => true
 
 /-- The parts of `Q` without assumptions, whose lambdas are pure and name types of `arg`. -/
@@ -96,9 +96,9 @@ have no assumptions, and their lambdas are pure and name types of `arg` (`noNest
 `quant`. -/
 def rankParts (quant arg : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
   | 0 =>
-    { call := callLow silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
+    { call := callRank silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
   | k + 1 =>
-    { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
+    { call := callRank silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
       lam := fun _ _ b => partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) [] b
       asm := fun _ p => operB quant (partsOk (noNested arg (rankParts quant arg silent r P k)) (fun _ _ => some .UnitType) []) p }
 
