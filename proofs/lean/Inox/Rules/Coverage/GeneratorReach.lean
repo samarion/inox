@@ -2176,13 +2176,14 @@ inductive TameAt (o : Ops) (st : Bool) : Bool → SmtTerm → Prop
         Free (fun t => o.call t = true) c) ∧ mentions o.special 1000 c = false ∧
         Free (fun t => (letVarOf t).isSome = true) c) →
       (∀ x v, letVarOf e = some (x, v) →
-        e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v ∧ Free (fun s => ¬ Headless o s) v) →
+        e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v) →
       (∀ ms b, letOf e = some (ms, b) → ∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → NoShadow x b) →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
       (∀ x y, e = .and x y → (v = true → 2 ≤ (andParts e).length) ∧ ∀ q ∈ andParts e, andC [q] = q) →
       (∀ x y, e = .or x y → (v = true → 2 ≤ (orParts e).length) ∧ ∀ q ∈ orParts e, orC [q] = q) →
       (∀ x y, e = .imp x y → orC [y] = y) →
-      (∀ b ∈ bodiesOf e, Free (fun t => o.call t = true ∨ (letVarOf t).isSome = true) b) →
+      (∀ b ∈ bodiesOf e, Free (fun t => o.call t = true ∨ (letVarOf t).isSome = true ∨ ¬ Headless o t) b) →
+      (∀ a ∈ argsOf e, ¬ Headless o (spine a).1 → o.call a = false → ∃ y, e = .Apply a y) →
       (∀ a ∈ argsOf e, TameAt o st (decide (a ∈ visited e)) a) → TameAt o st v e
 
 /-- `TameAt` at a term that `rec` visits: `st` says whether the conditions of assumptions have no calls even
@@ -2215,38 +2216,41 @@ section
 variable {o : Ops} {st : Bool}
 
 theorem TameS.arg {e a : SmtTerm} (h : TameS o st e) (ha : a ∈ argsOf e) (hv : a ∈ visited e) : TameS o st a := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => simpa [hv] using h10 a ha
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => simpa [hv] using h10 a ha
 
 theorem TameAt.arg {v : Bool} {e a : SmtTerm} (h : TameAt o st v e) (ha : a ∈ argsOf e) :
     TameAt o st (decide (a ∈ visited e)) a := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact h10 a ha
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h10 a ha
 
 /-- The calls of a tame term are outside its quantifiers. -/
 theorem TameS.bodies {e : SmtTerm} (h : TameS o st e) : ∀ b ∈ bodiesOf e, Free (fun t => o.call t = true) b := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact fun b hb => free_weakenP (fun _ h => .inl h) (hq b hb)
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact fun b hb => free_weakenP (fun _ h => .inl h) (hq b hb)
 
+theorem TameAt.heads {v : Bool} {e : SmtTerm} (h : TameAt o st v e) :
+    ∀ a ∈ argsOf e, ¬ Headless o (spine a).1 → o.call a = false → ∃ y, e = .Apply a y := by
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact hhd
 theorem TameS.special {e : SmtTerm} (h : TameS o st e) : o.special e = false := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact h1
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h1
 theorem TameS.assume {e c b : SmtTerm} (h : TameS o st e) (hab : assumeOf e = some (c, b)) :
     ((st || (o.partialFns && polarized o c)) = true → Free (fun t => o.call t = true) c) ∧
       mentions o.special 1000 c = false ∧ Free (fun t => (letVarOf t).isSome = true) c := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact h2 c b hab
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h2 c b hab
 theorem TameS.markShape {e v : SmtTerm} {x : native_String} (h : TameS o st e) (hv : Gen.letVarOf e = some (x, v)) :
-    e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v ∧ Free (fun s => ¬ Headless o s) v := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact h4 x v hv
+    e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v := by
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h4 x v hv
 theorem TameS.noShadow {e b : SmtTerm} {ms : List SmtTerm} (h : TameS o st e) (hl : Gen.letOf e = some (ms, b)) :
     ∀ m ∈ ms, ∀ x v, Gen.letVarOf m = some (x, v) → NoShadow x b := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact hns ms b hl
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact hns ms b hl
 theorem TameS.app {f a : SmtTerm} (h : TameS o st (.Apply f a)) : o.call f = false ∧ markOf f = none := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact h5 f a rfl
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h5 f a rfl
 theorem TameS.and {x y : SmtTerm} (h : TameS o st (.and x y)) :
     2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), andC [q] = q := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact ⟨(h7 x y rfl).1 rfl, (h7 x y rfl).2⟩
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact ⟨(h7 x y rfl).1 rfl, (h7 x y rfl).2⟩
 theorem TameS.or {x y : SmtTerm} (h : TameS o st (.or x y)) :
     2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), orC [q] = q := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact ⟨(h8 x y rfl).1 rfl, (h8 x y rfl).2⟩
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact ⟨(h8 x y rfl).1 rfl, (h8 x y rfl).2⟩
 theorem TameS.imp {x y : SmtTerm} (h : TameS o st (.imp x y)) : orC [y] = y := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq h10 => exact h9 x y rfl
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h9 x y rfl
 
 theorem andParts_cases (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
   cases y
@@ -2413,13 +2417,6 @@ def Bare (o : Ops) (t : SmtTerm) : Prop := Free (fun s => ¬ Headless o s) t
 /-- The values of the lets in `t` are `Bare`. -/
 def LetsOk (o : Ops) (t : SmtTerm) : Prop := Free (fun s => ∃ x v, letVarOf s = some (x, v) ∧ ¬ Bare o v) t
 
-/-- A tame term has no lets. -/
-theorem TameAt.letsOk {o : Ops} {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : LetsOk o e := by
-  induction h with
-  | mk _ _ hv _ _ _ _ _ hbd _ ih => exact ⟨fun ⟨_, _, h, hb⟩ => hb (hv _ _ h).2, ih,
-      fun b hb => free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (by simp [h])) (hbd b hb)⟩
-
-theorem TameS.letsOk {o : Ops} {st : Bool} {e : SmtTerm} (h : TameS o st e) : LetsOk o e := TameAt.letsOk h
 
 
 section
@@ -2566,6 +2563,68 @@ theorem headless_of_ne {t : SmtTerm} (h : ∀ s T, t ≠ .UConst s T) : Headless
 theorem leafy_bare : Leafy (fun s => ¬ Headless o s) :=
   Leafy.of_uconst fun _ ht => Classical.byContradiction fun hne =>
     ht (headless_of_ne hO fun s T he => hne ⟨s, T, he⟩)
+
+theorem headless_spine {t : SmtTerm} (h : Headless o (spine t).1) : Headless o t := by
+  by_cases hA : ∃ f a, t = .Apply f a
+  · obtain ⟨f, a, rfl⟩ := hA; exact headless_of_ne hO fun s T h => by cases h
+  · rwa [spine_of_ne (fun f a h => hA ⟨f, a, h⟩)] at h
+
+/-- A tame term without calls, whose chain of applications isn't that of a call, is `Bare`: a function symbol
+is only in the chain of an application, which is a call or in the chain of a bigger one. -/
+theorem TameAt.bare {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) :
+    NoCall o e → Headless o (spine e).1 → Bare o e := by
+  induction h with
+  | @mk v e _ _ _ _ _ _ _ _ hq hC _ ih =>
+    intro hn hh
+    refine ⟨fun h' => h' (headless_spine hO hh), fun a ha => ih a ha (fun s hs => hn s (.arg ha hs)) ?_,
+      fun b hb => free_weakenP (fun u hu => .inr (.inr hu)) (hq b hb)⟩
+    refine Classical.byContradiction fun ha' => ?_
+    have hc : o.call a = false := by
+      cases hc : o.call a
+      · rfl
+      · exact (hn a (.arg ha (.here hc))).elim
+    obtain ⟨y, rfl⟩ := hC a ha ha' hc
+    exact ha' (by simpa [spine] using hh)
+
+/-- In a tame term without calls, the values of lets are `Bare`. -/
+theorem TameAt.letsOk {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : NoCall o e → LetsOk o e := by
+  induction h with
+  | @mk v e _ _ h3 _ _ _ _ _ hq hC h10 ih =>
+    intro hn
+    refine ⟨fun ⟨x, w, hw, hb⟩ => hb ?_, fun a ha => ih a ha (fun s hs => hn s (.arg ha hs)),
+      fun b hb => free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) (hq b hb)⟩
+    have he := h3 x w hw
+    have hwa : w ∈ argsOf e := by rw [he]; simp [argsOf]
+    have hwn : NoCall o w := fun s hs => hn s (.arg hwa hs)
+    refine (h10 w hwa).bare hO hwn (Classical.byContradiction fun hh => ?_)
+    have hc : o.call w = false := by
+      cases hc : o.call w
+      · rfl
+      · exact (hwn w (.here hc)).elim
+    obtain ⟨y, hy⟩ := hC w hwa hh hc
+    rw [he] at hy; cases hy
+
+/-- The value of the mark of a let variable in a tame term, where it is a constant, is not the function of a call:
+what the symbol bound to the variable must be where it is the value itself. -/
+theorem TameAt.valHeadless {st v : Bool} {e w : SmtTerm} {x : native_String} (h : TameAt o st v e)
+    (hv : letVarOf e = some (x, w)) (hw : ∃ s T, w = .UConst s T) : Headless o w := by
+  cases h with
+  | mk _ _ h3 _ _ _ _ _ _ hC _ =>
+    have he := h3 x w hv
+    have hwa : w ∈ argsOf e := by rw [he]; simp [argsOf]
+    obtain ⟨s, T, rfl⟩ := hw
+    refine Classical.byContradiction fun hh => ?_
+    obtain ⟨y, hy⟩ := hC _ hwa hh (hO.not_call fun _ _ h => by cases h)
+    rw [he] at hy; cases hy
+
+theorem TameS.letsOk {st : Bool} {e : SmtTerm} (h : TameS o st e) (hn : NoCall o e) : LetsOk o e :=
+  TameAt.letsOk hO h hn
+
+theorem TameAt.letsOk_sub {st v : Bool} {e u : SmtTerm} (h : TameAt o st v e) (hu : SubIn e u) (hn : NoCall o u) :
+    LetsOk o u := by
+  induction hu generalizing v with
+  | refl => exact h.letsOk hO hn
+  | arg ha _ ih => exact ih (h.arg ha) hn
 
 theorem bare_fresh (n : Nat) (pfx : String) (T : SmtType) : Bare o (o.fresh n pfx T) := by
   obtain ⟨s, U, hs⟩ := hO.freshLeaf n pfx T
@@ -4491,11 +4550,13 @@ theorem calls_not {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P 
 theorem calls_notC {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P g x) :
     CallsA o start e₀ P g (notC x) := fun fi hfi => h fi (hO.callIn_notC hfi)
 
-theorem tame_not {st : Bool} {x : SmtTerm} (h : TameS o st x) : TameS o st (.not x) := by
+theorem tame_not {st : Bool} {x : SmtTerm} (h : TameS o st x)
+    (hx : ¬ Headless o (spine x).1 → o.call x = false → False) : TameS o st (.not x) := by
   refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (fun _ _ h => by simp [letVarOf] at h) (fun _ _ h => by simp [letOf] at h)
     (fun f a h => by cases h)
     (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
-    (fun b hb => by simp [bodiesOf] at hb) (fun a ha => ?_)
+    (fun b hb => by simp [bodiesOf] at hb) (fun a ha hn hc => ?_) (fun a ha => ?_)
+  · simp [argsOf] at ha; subst ha; exact (hx hn hc).elim
   simp [argsOf] at ha; subst ha; simpa [visited, argsOf] using h
 
 theorem andHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : AndHyp o e₀ n L gs)
@@ -6528,12 +6589,47 @@ end
 section
 variable {o : Ops} {st : Bool} {m bd : SmtTerm}
 
+/-- Where the bottom of the chain of applications of `replaceT m bd j a` is the function of a call, the
+replacement keeps that chain, and whether `a` is a call. -/
+theorem argHead_rt {o : Ops} (hO : Hyp o) (hbd : ∃ s T, bd = .UConst s T) (hbh : Headless o bd) (j : Nat)
+    (a : SmtTerm) (hn : ¬ Headless o (spine (replaceT m bd j a)).1) :
+    spine (replaceT m bd j a) = spine a ∧ o.call (replaceT m bd j a) = o.call a := by
+  have hbl : argsOf bd = [] := by obtain ⟨s, T, rfl⟩ := hbd; rfl
+  have hsp : spine (replaceT m bd j a) = spine a := by
+    rcases spine_replaceT hbl j a with h | h | h
+    · exact h
+    · exact (hn (by rw [h]; exact hbh)).elim
+    · exact (hn (headless_of_ne hO h)).elim
+  refine ⟨hsp, ?_⟩
+  cases j with
+  | zero => rfl
+  | succ j =>
+    rw [replaceT_succ] at hsp ⊢
+    split at hsp
+    · next hm =>
+      obtain ⟨s, T, rfl⟩ := hbd
+      rw [replaceT_succ] at hn
+      simp only [hm, ↓reduceIte] at hn
+      exact (hn hbh).elim
+    · next hm =>
+      simp only [hm, ↓reduceIte]
+      by_cases hA : ∃ g c, a = .Apply g c
+      · obtain ⟨g, c, rfl⟩ := hA
+        simp only [argsOf, List.map_cons, List.map_nil, withArgsOf, List.getD_cons_zero,
+          List.getD_cons_succ] at hsp ⊢
+        simp only [spine, Prod.mk.injEq] at hsp
+        exact hO.callHead _ _ _ _ (Prod.ext hsp.1 (by omega))
+      · have hA' : ∀ g c, a ≠ .Apply g c := fun g c h => hA ⟨g, c, h⟩
+        rw [hO.not_call hA', hO.not_call fun g c hw => by
+          obtain ⟨g', c', h'⟩ := withArgsOf_apply hw; exact hA' g' c' h']
+
 /-- The symbol that replaces a mark is tame where it isn't special. -/
 theorem tameF_uconst {v : Bool} {s : native_String} {T : SmtType} (h : o.special (.UConst s T) = false) :
     TameAt o st v (.UConst s T) :=
   .mk h (fun _ _ h => by simp [assumeOf] at h) (fun _ _ h => by simp [letVarOf] at h)
     (fun _ _ h => by simp [letOf] at h) (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) (fun _ h => by simp [bodiesOf] at h) (fun _ h => by simp [argsOf] at h)
+    (fun _ h => by simp [argsOf] at h)
 
 theorem noCall_uconst (hO : Hyp o) (s : native_String) (T : SmtType) : NoCall o (.UConst s T) := by
   intro x h
@@ -6559,7 +6655,7 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
   have hbc : NoCall o bd := by obtain ⟨s, T, rfl⟩ := hbd; exact noCall_uconst hO s T
   intro v e h
   induction h with
-  | @mk v e h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 ih =>
+  | @mk v e h1 h2 h3 h4 h5 h6 h7 h8 h9 hC h10 ih =>
   intro k hk hinj
   rcases rt_view (m := m) (bd := bd) k e with ⟨_, _, hb⟩ | ⟨hne, hw⟩
   · have hs := hR.specialRepl m bd k e hmv hbd h1
@@ -6567,12 +6663,12 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
     obtain ⟨s, T, rfl⟩ := hbd
     exact tameF_uconst hs
   by_cases k0 : k = 0
-  · subst k0; exact .mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
+  · subst k0; exact .mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hC h10
   have hne : e ≠ m := hne.resolve_right k0
   have hinjA : ∀ a b, a ∈ argsOf e → b ∈ argsOf e →
       replaceT m bd (k - 1) a = replaceT m bd (k - 1) b → a = b := fun a b ha hb hab =>
     hinj a b _ _ (.arg hne ha .refl) (.arg hne hb .refl) (hP _ _ _ hk ha) (hP _ _ _ hk hb) hab
-  refine .mk (hR.specialRepl m bd k e hmv hbd h1) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine .mk (hR.specialRepl m bd k e hmv hbd h1) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · -- the conditions of assumptions
     intro c' b' ha'
     obtain ⟨c, b, ha, ⟨i, rfl⟩, -⟩ := assumeOf_rt hbd ha'
@@ -6589,14 +6685,13 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
   · -- the marks of let variables
     intro x v' hv'
     obtain ⟨v, hv, -⟩ := letVarOf_rt hbd hv'
-    obtain ⟨he, hvb⟩ := h3 x v hv
+    have he := h3 x v hv
     subst he
     rw [rt_ne hne] at hv' ⊢
     simp only [withArgsOf, argsOf, List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ,
       rt_free (k - 1) _ (free_letLit hm x x)] at hv' ⊢
     simp only [letVarOf, Option.some.injEq, Prod.mk.injEq, true_and] at hv'
     rw [← hv']
-    exact ⟨rfl, free_replaceT (leafy_bare hO) hbare (k - 1) hvb⟩
   · -- lets don't bind their variables again
     intro ms' b' hl m' hm' x v' hv'
     obtain ⟨ms, b, hl0, hF, ⟨i, rfl⟩⟩ := letOf_rt hm hbd hl
@@ -6637,6 +6732,13 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
   · -- quantifiers
     intro b hb
     exact h9 b (bodies_rt hbd k e b hb)
+  · -- function symbols only as the functions of applications
+    intro a' ha' hn hc
+    obtain ⟨a, ha, rfl⟩ := args_rt hbd k e a' ha'
+    obtain ⟨hsp, hcl⟩ := argHead_rt hO hbd hbh (k - 1) a hn
+    obtain ⟨y, rfl⟩ := hC a ha (by rwa [hsp] at hn) (by rwa [hcl] at hc)
+    refine ⟨replaceT m bd (k - 1) y, ?_⟩
+    rw [rt_ne hne]; rfl
   · -- the operands
     intro a' ha'
     obtain ⟨a, ha, rfl⟩ := args_rt hbd k e a' ha'
@@ -6764,7 +6866,7 @@ theorem TameAt.appsUnmarked {st f : Bool} {t : SmtTerm} (h : TameAt o st f t) :
     ∀ u, SubIn t u → ∀ g a, u = .Apply g a → markOf g = none := by
   intro u hu
   induction hu generalizing f with
-  | refl => intro g a he; cases h with | mk _ _ _ _ h5 _ _ _ _ _ => exact (h5 g a he).2
+  | refl => intro g a he; cases h with | mk _ _ _ _ h5 _ _ _ _ _ _ => exact (h5 g a he).2
   | arg ha _ ih => exact ih (h.arg ha)
 
 /-- `LetsHyp` for the rest of the variables, in the body with the marked value of the first replaced by what
@@ -6972,7 +7074,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
       · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO hR (n + 1)).1 p fs e pol hnc.1 hnc.2)
           fun _ _ => trivial) fun _ _ h => calls_of_noCall h.1
       by_cases hnc : NoCall o e
-      · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO hR (n + 1)).1 p fs e pol hnc ht.letsOk)
+      · exact spec_post (spec_pre ((spec_free (start := start) (e₀ := e₀) hO hR (n + 1)).1 p fs e pol hnc (ht.letsOk hO hnc))
           fun _ _ => trivial) fun _ _ h => calls_of_noCall h.1
       have hsub : ∀ a ∈ argsOf e, 3 * termSize a < n := fun a ha => by have := termSize_arg ha; omega
       have hself : o.call e = true → ∃ k L₀ s, ReplL o L₀ L ∧ WithinA L₀ k true e₀ s ∧ Repl o s e ∧ o.call s = true := fun hc => by
@@ -6998,7 +7100,8 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
         have hcf : (o.partialFns && polarized o c) = true → ∀ g pol', Spec o start e₀ (rec o n g fs c pol')
             (fun _ => True) (fun _ r => NoCall o r) :=
           fun hpc g pol' => spec_post ((spec_free (start := start) (e₀ := e₀) hO hR n).1 g fs c pol'
-            (noCall_of_free (hc (by simp [hpc]))) (free_assumeOf hab ht.letsOk).1) fun _ _ h => h.1
+            (noCall_of_free (hc (by simp [hpc])))
+              (ht.letsOk_sub hO (LetsPaths.assumeOf_sub hab) (noCall_of_free (hc (by simp [hpc]))))) fun _ _ h => h.1
         have hbr : Spec o start e₀ (rec o n p fs b pol) (fun P => PathLits o start P p L)
             (fun P r => CallsA o start e₀ P p r) :=
           hrec p fs b pol L top (.inr ⟨ht.arg hb (visited_of_markOf hmark hb), hsub b hb, fun L' s hs hw => hctx L' s hs (.mark hmark hw),
@@ -7076,7 +7179,8 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
           have hr1 := termSize_pos r
           simp only [termSize_imp] at hfuel
           rcases j with _ | _ | j
-          · refine ⟨tame_not hO (ht.arg (by simp [argsOf]) (by simp [visited, argsOf])), orC_single_not l, ?_, fun L' s hs hw => ?_⟩
+          · refine ⟨tame_not hO (ht.arg (by simp [argsOf]) (by simp [visited, argsOf])) (fun hn hc => by
+                obtain ⟨y, hy⟩ := ht.heads l (by simp [argsOf]) hn hc; cases hy), orC_single_not l, ?_, fun L' s hs hw => ?_⟩
             · simp only [List.getElem_cons_zero, termSize_not]; omega
             · have := hctx L' s hs (.impL (within_not hO hw hs)); simpa using this
           · refine ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]), ht.imp, ?_, fun L' s hs hw => ?_⟩
@@ -7100,7 +7204,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
           | none => exact .inl (markOf_none hab hl hv)
           | some xv =>
             obtain ⟨x, v⟩ := xv
-            have h := (ht.markShape hv).1
+            have h := ht.markShape hv
             cases h
             exact .inr ⟨by simp [markOf, letVarOf], rfl⟩
         have hmc : markOf (.ite c t el) = none ∨ ∃ x, c = .xor (.eq (.String x) (.String x)) (.Boolean true) := by
@@ -7108,7 +7212,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
           | none => exact .inl (markOf_none hab hl hv)
           | some xv =>
             obtain ⟨x, v⟩ := xv
-            have h := (ht.markShape hv).1
+            have h := ht.markShape hv
             cases h
             exact .inr ⟨x, rfl⟩
         split
@@ -7161,7 +7265,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
           · exact .inl fun q hq => by
               obtain ⟨f, hf⟩ := hs q hq
               obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem (mem_simpleGroups (List.getElem_mem hk) hq)
-              exact ⟨noCall_of_free (free_of_isSimple hf), (hP j hj).1.letsOk⟩
+              exact ⟨noCall_of_free (free_of_isSimple hf), (hP j hj).1.letsOk hO (noCall_of_free (free_of_isSimple hf))⟩
         refine spec_bind mono_pathLits (hachain r p fs _ pol L hr hA) fun _ => ?_
         exact spec_bind (by mono) (spec_meaning _ _) fun _ => spec_pure fun _ _ => calls_of_noCall hr
     · rcases gs with _ | ⟨g, _ | ⟨g', rest⟩⟩
@@ -7224,7 +7328,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
           · exact .inl fun q hq => by
               obtain ⟨f, hf⟩ := hs q hq
               obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem (mem_simpleGroups (List.getElem_mem hk) hq)
-              exact ⟨noCall_of_free (free_of_isSimple hf), (hP j hj).1.letsOk⟩
+              exact ⟨noCall_of_free (free_of_isSimple hf), (hP j hj).1.letsOk hO (noCall_of_free (free_of_isSimple hf))⟩
         refine spec_bind mono_pathLits (hochain r p fs _ pol L hr hA) fun _ => ?_
         exact spec_bind (by mono) (spec_meaning _ _) fun _ => spec_pure fun _ _ => calls_of_noCall hr
     · rcases gs with _ | ⟨g, _ | ⟨g', rest⟩⟩
@@ -7286,8 +7390,8 @@ inductive AsmFree (o : Ops) : SmtTerm → Prop
 /-- Tame in the strict sense is tame. -/
 theorem TameAt.relax {o : Ops} {st v : Bool} {e : SmtTerm} (h : TameAt o true v e) : TameAt o st v e := by
   induction h with
-  | mk h1 h2 h4 h5 h6 h7 h8 h9 hq _ ih =>
-    exact .mk h1 (fun c b hab => ⟨fun _ => (h2 c b hab).1 (by simp), (h2 c b hab).2⟩) h4 h5 h6 h7 h8 h9 hq ih
+  | mk h1 h2 h4 h5 h6 h7 h8 h9 hq hC _ ih =>
+    exact .mk h1 (fun c b hab => ⟨fun _ => (h2 c b hab).1 (by simp), (h2 c b hab).2⟩) h4 h5 h6 h7 h8 h9 hq hC ih
 
 theorem asmFree_of_noCall {o : Ops} : ∀ {e : SmtTerm}, NoCall o e → AsmFree o e
   | e, h => .mk (fun c b hab => free_of_noCall (noCall_assumeOf hab h).1)
