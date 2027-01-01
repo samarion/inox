@@ -2962,13 +2962,15 @@ def lamFailX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 query doesn't have (`apart`), the intended model of these steps exists, its
 counterexamples are ones (`cxsOk`), and each fact is covered in it (`coveredITExt`) or follows from the
 clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), with
-the bodies of the calls of predicates that hold or fail (`predX`), the failures and the values of the
-applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
+the bodies of the calls of predicates that hold or fail (`predX`), the Booleans that the predicates that
+the query calls assume (`predAsmX`), the failures and the values of the applications of lambdas
+(`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     cxsOk r &&
-    coverAll r true (intendedX R r L ++ (silentX r ++ predX r (predTot R r L [])) ++ lamFailX R r L)
+    coverAll r true (intendedX R r L ++ (silentX r ++ predX r (predTot R r L [])) ++ predAsmX r ++
+        lamFailX R r L)
       (coveredITExt r (L.refinements R) L.fnT.isEmpty
         (intendedX R r L) (lamTab R r L) · (teOf R r L))
 
@@ -3145,7 +3147,7 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let ids := eqIdsOf r
   let tc := tagCache r te
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-  k (X ++ (silentX r ++ predX r (predTot R r L [])) ++
+  k (X ++ (silentX r ++ predX r (predTot R r L [])) ++ predAsmX r ++
       withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail ++
         Inox.Rules.lamBodyClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.run))
     (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te tc) (c.coversQuick r)
@@ -3194,7 +3196,10 @@ theorem predEqsOk_link {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : Term
       (extra := freeDefs (freeSigs r) (freeBodies R r L))
       (fe := .NoFunctionEquality) hS' he ((hG e he).ty.none_of_prop hp) hc hp
   exact ⟨hs, hq.1.1.1, hq.1.1.2, fun M hw hc vs n b hvs ht =>
-    pcall_eval_of hO hty hS hP hQA hPB hPQ hw hc hs hp hb hvs ht⟩
+    pcall_eval_of hO hty hS hP hQA hPB hPQ hw hc hs hp hb hvs ht,
+    fun M hw hc vs n b hvs ht q hq' hqi =>
+      pcall_conds hO hty hS hP hw hc hs hb hvs ht hq'
+        (infer_sound (dataOk_of_check hD') (foData_of_check hD') _ _ q .bool hqi)⟩
 
 /-- A solution of the query (`SolutionQ`), under a graph that interprets its free functions and whose
 guards are those of `r`, and that answers the calls of the functions of the equations only where
@@ -3451,7 +3456,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       (∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true) →
-      ∀ c ∈ predX r (predTot R r L []), __smtx_model_eval M c = SmtValue.Boolean true) →
+      ∀ c ∈ predX r (predTot R r L []) ++ predAsmX r, __smtx_model_eval M c = SmtValue.Boolean true) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) M →
@@ -3616,9 +3621,13 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (by
       obtain ⟨Bs, h | h⟩ := hLams.link <;> subst h <;> subst hGL <;>
         exact fun g hg => liftFns_valued g hg)
-    (fun M hw hM hcl => predX_hold hty hD hF hPE
-      (predTotal_link hO hTQ.toAnswered hsrc fun e he _ => hG e he) hw hM hEnv
-      (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx) hcl)
+    (fun M hw hM hcl c hc => (List.mem_append.mp hc).elim
+      (predX_hold hty hD hF hPE
+        (predTotal_link hO hTQ.toAnswered hsrc fun e he _ => hG e he) hw hM hEnv
+        (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx) hcl c)
+      (predAsmX_hold hO hty hS_sig hP hF hPE hw hM.1 hM.2.1 hEnv
+        (fun q hq hqh => let ⟨n, hn⟩ := hsol' q hq
+          ⟨n, hn.resolve_right fun h => by rw [hqh] at h; cases h.1⟩) c))
     M ⟨hcalls, hvars, hpcalls⟩ (defaultsOk_star hS_sig (dfltV O R r L) Mb _ cd)
     ⟨hw, base_true_of_predsP hO hty hsrc hplain hGa hU (quantsAgree_link hO hTW hS_sig) hvs hbs hsolQR
       hsolPq hw ⟨hcalls, hvars⟩ hpcalls⟩
@@ -3697,7 +3706,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       (∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true) →
-      ∀ c ∈ predX r (predTot R r L []), __smtx_model_eval M c = SmtValue.Boolean true) →
+      ∀ c ∈ predX r (predTot R r L []) ++ predAsmX r, __smtx_model_eval M c = SmtValue.Boolean true) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) M →
@@ -4146,9 +4155,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
       (fun _ M hM hsat => hcx M hM.1 hsat.1 fun a ha => hsat.2 a (base_subset_extend _ _ ha))
       (fun M hM hsat c hc => (List.mem_append.mp hc).elim
-        (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hM.2.1.1 hM.2.1.2.1 hM.2.1.2.2 hM.2.2 hsat c)
-          fun hc => (List.mem_append.mp hc).elim (Inox.Rules.silentClauses_hold hty hsat.1 hM.2.2 c)
-            (hPX M hsat.1 hM.1.1 hsat.2 c))
+        (fun hc => (List.mem_append.mp hc).elim
+          (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hM.2.1.1 hM.2.1.2.1 hM.2.1.2.2 hM.2.2 hsat c)
+            fun hc => (List.mem_append.mp hc).elim (Inox.Rules.silentClauses_hold hty hsat.1 hM.2.2 c)
+              fun hc => hPX M hsat.1 hM.1.1 hsat.2 c (List.mem_append_left _ hc))
+          fun hc => hPX M hsat.1 hM.1.1 hsat.2 c (List.mem_append_right _ hc))
         (have := hAv M hM.1 hM.2
         withCtors_hold hty hsat.1 hS_sig.data
           (fun c hc => (List.mem_append.mp hc).elim
