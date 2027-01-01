@@ -2,6 +2,7 @@
 module
 
 public import Inox.Sources.ReadBackProps
+public import Inox.Sources.ReadBackSafe
 public import Inox.Sources.ReadBackQ
 public import Inox.Joined.LinkPreds
 import all Inox.Semantics
@@ -224,6 +225,36 @@ theorem qhOnly_of_pchain {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} :
     all_goals (simp only [pchain, Inox.FMono.propForm] at h; first | (simp [qhOnly, hasFnEq, reflQ]; done) | rfl | cases h)
 
 end Reads
+
+/-! ## The round trip of the propositions -/
+
+section Round
+
+variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
+  {Γ : List (Id × Ty)}
+
+/-- The quantifiers that Inox prints are safe where the facts of their readings hold
+(`quantSafe`). -/
+theorem quantsSafe (hR : ReadsBack tl al D S Γ) : QuantsSafe tl al D S Γ :=
+  fun _ _ hq hf => quantSafe hR hq hf
+
+/-- **The round trip of the propositions.** A proposition of the fragment that Inox prints, which
+is of the fragment where the facts `Φ` hold, reads back from the term that Inox prints of it as a
+proposition of the fragment where the readings `Φ'` of the facts hold, which translates to the same
+term; and its facts read as those of its reading. -/
+theorem propReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+    {pc : Bool} {Φ Φ' : List (Expr × Bool)} (hf : pinferF D S pc Φ Γ e = true)
+    (hΦ : FactsRead tl al D S Γ Φ Φ') : PReads tl al D S Γ pc Φ' e :=
+  propReadsQ hR (quantsSafe hR) hp hf hΦ
+
+/-- `propReads`, of a proposition read where no facts hold (`pinfer`). -/
+theorem pinferReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+    {pc : Bool} (hf : pinfer D S pc Γ e = true) :
+    pinfer D S pc Γ (back tl al (trM D S Γ e)) = true ∧
+      tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e :=
+  pinferReadsQ hR (quantsSafe hR) hp hf
+
+end Round
 
 /-! ## Readings of printed propositions -/
 
@@ -589,7 +620,7 @@ private theorem qr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : QBelow tl 
   cases hp with
   | bool hp hk =>
     exact ⟨fun ok _ => qokc_bool hR hp hk, fun _ h => by rw [(readsAsTop hR hp hk).2.2.1] at h; cases h⟩
-  | all hq _ =>
+  | all hq =>
     simp only [pinferF, Bool.and_eq_true] at hf
     obtain ⟨ps', q', hrd, hpp, -, -⟩ := forallReads hR hq hf.1.1
     obtain rfl := paramPairs_inj hpp
