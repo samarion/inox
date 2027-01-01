@@ -3,6 +3,7 @@ module
 
 public import Inox.Rules.Coverage.GeneratorLevels
 public import Inox.Rules.Coverage.Introduced
+public import Inox.Rules.Coverage.GeneratorPrinted
 
 @[expose] public section
 
@@ -671,5 +672,51 @@ theorem OrderedBy.rename {r r' : native_String → Nat} {mk mk' : native_String 
   dsimp only
   rw [hr d hd, hr p.1 (hS p hp)]
   exact this
+
+/-- The rank of a printed name: that of the model's symbol that it prints. -/
+noncomputable def View.rank {mk : native_String → Bool} (V : View mk) (r : native_String → Nat) (d' : native_String) : Nat :=
+  open Classical in if h : ∃ d, mk d = true ∧ V.name d = d' then r (Classical.choose h) else 0
+
+theorem View.rank_name {mk : native_String → Bool} (V : View mk) (r : native_String → Nat) {d : native_String}
+    (hd : mk d = true) : V.rank r (V.name d) = r d := by
+  have h : ∃ d', mk d' = true ∧ V.name d' = V.name d := ⟨d, hd, rfl⟩
+  unfold View.rank
+  simp only [h, ↓reduceDIte]
+  have hc := Classical.choose_spec h
+  rw [V.inj _ _ hc.1 hd hc.2]
+
+/-- A printed definition `(= B R)` of a symbol of one meaning: the view of that meaning. -/
+def PrintedMeaningStep {mk : native_String → Bool} (V : View mk) (c : Clauses) (st : Step) : Prop :=
+  ∃ B R s T i, ∃ hi : i < c.meanings.length, st = .define B R ∧ c.meanings[i].1 = .UConst s T ∧
+    __eo_to_smt B = V.w (.UConst s T) ∧ __eo_to_smt R = V.w c.meanings[i].2 ∧ mk s = true ∧
+    ∀ j (hj : j < c.meanings.length), nameOf c.meanings[j].1 = some s → j = i
+
+/-- **The printed definitions of the symbols of one meaning have an order**, where the model's meanings
+are ranked and the certificate prints them through a view (`PrintedAs.meanings`). -/
+theorem printedMeaningSteps_acyclic {mk : native_String → Bool} {c : Clauses} (h : MRanked mk c) (V : View mk)
+    {sts : List Step} (hs : ∀ st ∈ sts, PrintedMeaningStep V c st) : Acyclic sts := by
+  refine ⟨V.rank (firstMeaning c), fun st hst st' hst' a a' ha ha' hne hm => ?_⟩
+  obtain ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩ := hs st hst
+  obtain ⟨B1, R1, s1, T1, i1, hi1, rfl, _, hB1, _, hmk1, _⟩ := hs st' hst'
+  rw [V.const _ _ hmk] at hB
+  rw [V.const _ _ hmk1] at hB1
+  have e1 : a = V.name s := by
+    simp only [symName, Step.const, hB, asConst, Option.map_some] at ha; exact (Option.some.inj ha).symm
+  have e2 : a' = V.name s1 := by
+    simp only [symName, Step.const, hB1, asConst, Option.map_some] at ha'; exact (Option.some.inj ha').symm
+  subst e1 e2
+  obtain ⟨t, ht, hmt⟩ := hm
+  simp only [Step.clauses, List.mem_singleton] at ht
+  subst ht
+  have htr : __eo_to_smt (Extend.mkEq B R) = .eq (__eo_to_smt B) (__eo_to_smt R) := rfl
+  rw [htr, hB, hR] at hmt
+  have hne' : s1 ≠ s := fun e => hne (by rw [e])
+  have ho : Occurs s1 c.meanings[i].2 := by
+    simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hmt
+    rcases hmt with hmt | hmt
+    · exact absurd hmt hne
+    · exact V.occurs _ _ hmk1 hmt
+  rw [V.rank_name _ hmk, V.rank_name _ hmk1]
+  exact MRanked.lt h hi (by rw [hl]; rfl) hu hmk1 hne' ho
 
 end Inox.Rules.Coverage.Gen
