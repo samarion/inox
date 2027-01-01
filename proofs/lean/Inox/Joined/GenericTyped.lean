@@ -25,8 +25,8 @@ import all Inox.Semantics
 
 The converse of `genericB_ok` ([`GenericCheck.lean`](GenericCheck.lean)): where the bodies of the
 functions of the input type check (`TypedBody`, the type check `type_of` of the semantics, which is
-`tcE`), `genericB` accepts the input, given what `GenericTyped` names of its signatures and of the
-depth of the bodies.
+`tcE`), `genericB` accepts the input, given what `GenericTyped` names of its signatures. The fuel of the
+checks comes from the depth of each body (`lamFuel`), so it is never short (`shallow_lamFuel`).
 
 - `lamsDeclB_of_tcE`: an expression that type checks passes `lamsDeclB`, in any context of erased
   types, at a fuel above its depth (`Shallow`): the type check of a lambda already requires that it
@@ -52,6 +52,46 @@ def Shallow : Nat → Expr → Bool
   | n + 1, .Lambda _ b => Shallow n b
   | n + 1, .Let _ a c => Shallow n a && Shallow n c
   | n + 1, e => (valKids e).all (Shallow n)
+
+/-- The subexpressions that the evaluation of `e` comes to are less deep than it. -/
+theorem exprDepth_valKid {a e : Expr} (h : a ∈ valKids e) : exprDepth a < exprDepth e := by
+  have hp : ∀ {ps : List ExprPair}, a ∈ ps.flatMap (fun | .ExprPair a b => [a, b]) →
+      exprDepth a ≤ exprPairsDepth ps := by
+    intro ps h
+    obtain ⟨⟨x, y⟩, hm, hx⟩ := List.mem_flatMap.1 h
+    have := exprPairsDepth_mem hm
+    simp only [exprPairDepth] at this
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> omega
+  cases e <;> simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at h <;>
+    simp only [exprDepth] <;>
+    first
+    | (have := exprsDepth_mem h; omega)
+    | (have := hp h; omega)
+    | (rcases h with rfl | h
+       · omega
+       first | (have := exprsDepth_mem h; omega) | (have := hp h; omega))
+    | (rcases h with rfl | rfl | rfl | rfl <;> omega)
+
+/-- An expression is less deep, as `Shallow` counts, than one more than its depth. -/
+theorem shallow_of_depth : ∀ {n : Nat} {e : Expr}, exprDepth e < n → Shallow n e = true
+  | 0, _, h => by omega
+  | n + 1, e, h => by
+    have hk : (valKids e).all (Shallow n) = true := List.all_eq_true.2 fun a ha =>
+      shallow_of_depth (by have := exprDepth_valKid ha; omega)
+    cases e
+    case Lambda ps b =>
+      simp only [exprDepth] at h
+      exact shallow_of_depth (e := b) (by omega)
+    case Let y a c =>
+      simp only [exprDepth] at h
+      simp only [Shallow, Bool.and_eq_true]
+      exact ⟨shallow_of_depth (by omega), shallow_of_depth (by omega)⟩
+    all_goals exact hk
+
+/-- The fuel of the checks is never short (`lamFuel`). -/
+theorem shallow_lamFuel (e : Expr) : Shallow (lamFuel e) e = true :=
+  shallow_of_depth (by unfold lamFuel; omega)
 
 theorem shallow_mono : ∀ {n m : Nat} {e : Expr}, n ≤ m → Shallow n e = true → Shallow m e = true
   | 0, _, _, _, h => by cases h
@@ -216,7 +256,6 @@ def TypedBody (R : InputRead) (Γ : List (Id × Ty)) (b : Expr) : Prop :=
 - `closed`: the results of the functions and the fields of the constructors mention only their own
   type parameters and uninterpreted sorts (`closedTC`), as in every well-formed program of Inox;
 - `typed`: the body of each function type checks in the context of its parameters (`TypedBody`);
-- `shallow`: it is less deep than the fuel 1000 of the checks (`Shallow`);
 - `results`, `fields`, `unints`: the results of the functions, the fields of the constructors and
   the results of the uninterpreted functions that the input declares mention only their own type
   parameters, no uninterpreted sort (`fnFits`, `selFits`, `sigFits`);
@@ -225,7 +264,6 @@ structure GenericTyped (R : InputRead) : Prop where
   closed : closedTC R.program = true
   typed : ∀ {g tps ids pts r b}, FunDef.FunDef g tps ids pts r b ∈ R.funs →
     TypedBody R (ids.zip (erase_all pts)) b
-  shallow : ∀ {g tps ids pts r b}, FunDef.FunDef g tps ids pts r b ∈ R.funs → Shallow 1000 b = true
   results : ∀ g, fnFits R.program g = true
   fields : ∀ sel, selFits R.program sel = true
   unints : ∀ f, R.unintTys.any (·.1 == f) = true → sigFits R.declSig f = true
@@ -249,7 +287,7 @@ theorem genericB_of_typed {R : InputRead} (h : GenericTyped R) : genericB R = tr
   obtain ⟨T, hT⟩ := genTable_typed (h.typed hd)
   have hΓ : ∀ p ∈ ids.zip (erase_all pts), erase p.2 = p.2 := erased_zip_erase_all
   simp only [genericAt, Bool.and_eq_true, hT, Option.isSome_some, true_and]
-  refine ⟨lamsDeclB_of_tcE (P := R.program) hΓ hT (h.shallow hd), ?_⟩
+  refine ⟨lamsDeclB_of_tcE (P := R.program) hΓ hT (shallow_lamFuel b), ?_⟩
   let dU : Id → Bool := fun f => R.unintTys.any (·.1 == f) && sigFits R.declSig f
   have hops : opsE (fnFits R.program) dU (selFits R.program) b = true :=
     opsE_mono (fun x _ => h.results x) (fun f hf => by
@@ -257,7 +295,7 @@ theorem genericB_of_typed {R : InputRead} (h : GenericTyped R) : genericB R = tr
         rw [hf, h.unints f hf]; rfl)
       (fun x _ => h.fields x) b (h.declared hd)
   refine lamsOkB_of (Q := fun e => opsE (fnFits R.program) dU (selFits R.program) e = true)
-    (fun hQ => ?_) (fun hQ => ?_) (fun ha hQ => opsE_kid hQ ha) hops (h.shallow hd)
+    (fun hQ => ?_) (fun hQ => ?_) (fun ha hQ => opsE_kid hQ ha) hops (shallow_lamFuel b)
   · simp only [opsE] at hQ
     exact ⟨hQ, by simp only [InputRead.opsClosed, Bool.or_eq_true]; exact .inr hQ⟩
   · simp only [opsE, Bool.and_eq_true] at hQ
