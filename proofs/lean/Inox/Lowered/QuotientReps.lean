@@ -429,7 +429,7 @@ theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O Ps T Cd E D 
 constructors. -/
 abbrev LowsK (O : Oracle) (Ps : Program) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) : Value → Value → Prop :=
-  Lows Ps some (LowQ Ps some (leastX O Ps F Rep) (repShape O Ps F Rep) fun _ _ => False)
+  Lows Ps Inox.Quotient.FreeKeys some (LowQ Ps Inox.Quotient.FreeKeys some (leastX O Ps F Rep) (repShape O Ps F Rep) fun _ _ => False)
 
 mutual
 /-- A value with its representatives is its lowering to the least members of the classes. -/
@@ -463,8 +463,8 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     | mmap hh hw hdh hA hB hn =>
       simp only [repKind, Bool.and_eq_true] at hk
       obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
-      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) rfl
-        (inS_of_infKey (infKey_storedAt hA hk.2.1))
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh)
+        ⟨rfl, inS_of_infKey (infKey_storedAt hA hk.2.1)⟩
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h
@@ -555,12 +555,12 @@ theorem cmp_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     (hy : RepV (chosenRep O Ps F Rep) b y) (hX : HasX O Ps F Rep (kShape σ D k) a)
     (hY : HasX O Ps F Rep (kShape σ D k) b) : AgreeX O Ps P a x b y := by
   have hkeep := Inox.Quotient.keepsEqX_lowQ (K := some) (P := P) (J := fun _ _ => False)
-    (RS := repShape O Ps F Rep) hO hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hL
+    (RS := repShape O Ps F Rep) hO hne Inox.Quotient.keysKept_free (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hL
     (choiceX_least hO hL) (fun f tps S x h hx => Inox.Quotient.hasX_of_hasS (repShape_spec h hx))
     (fun c f tps S x y hc h hx hy e => hcongr c f tps x y hc hx hy
       ((Inox.Quotient.xeq_iff_veq hO hL (repShape_spec h hx) (repShape_spec h hy)).1 e))
     (fun _ _ _ _ _ _ _ h => h.elim) (fun _ _ _ _ _ _ _ _ _ _ _ _ h => h.elim)
-  exact Inox.Quotient.lows_xeq hO hL hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hkeep
+  exact Inox.Quotient.lows_xeq hO hL hne Inox.Quotient.keysKept_free (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hkeep
     hX hY (lows_of_repV hO hQ hS hL hx hk ha) (lows_of_repV hO hQ hS hL hy hk hb)
 
 /-- The least members of the classes are representatives as the lowering needs them, where the

@@ -721,20 +721,19 @@ The check asks the key condition of the key types of the comparable types (`cmpT
 `Inox/Quotient/Bound.lean`), of the resolved key types of map literals (`J.mapLit`,
 `Inox/Quotient/Check.lean`), and of the kinds of the keys of lowered maps (`repKind`, `keyKindInf`,
 `Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
-of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it: that the key type has no
-sorts and that the program counts it as the shape of the keys says (`KeyCnt`, of `CountIs`), which
-`keysOk` gives (`keyCnt_of_keysOk`). A type without sorts is counted alike by every program
-(`countIs_free`, from `CountsSame.keysInf_same` and `bounded_count_same`), so the lowering keeps the
-comparison of maps (`lows_veq`, `Inox/Quotient/Lowering.lean`) with the key type kept up to its
-erasure (`Lows.map`).
-
-For types with sorts (including renamed, monomorphized, and recursive datatypes, finite or
-infinite), [`CountsSame.lean`](../Inox/CountsSame.lean) proves `CountBisim` / `countBisim_bounded`
-and `SameOnBy` / `sameOnBy_countBisim`; [`Inox/Quotient/ValueEq.lean`](../Inox/Quotient/ValueEq.lean)
-defines `progKeyN` with `countIs_progKeyN` and `progKeyN_of_{bisim,sameOnBy}`; and
-[`Inox/Quotient/Lowering.lean`](../Inox/Quotient/Lowering.lean) proves `lows_map_agree_bisim`
-(and its `SameOnBy` specialization) transferring map counts across sort renamings and bisimulations.
-Keys of datatypes stay refused next to quotients until `Lows.map` itself threads that relation.
+of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it, and hold for keys of any
+type: the shape carries a key type (`Shape.map kt k w`), the program counts the map's own key type
+as it counts `kt` (`CountIs`), no more values of `kt` are pairwise unequal than that count
+(`KeysCount`), and the keys are of `kt` where the count is finite (`KeyTyped`). The check names
+`keyTy K` as the key type of the keys of shape `K` (`shapeT`, `mkMap`, `mapOf`), which `keysOk`
+counts (`countIs_keyTy`). The lowering (`Lows`, `Inox/Quotient/Lowering.lean`) relates the key
+types of maps by any relation `RK` that keeps their counts (`KeysKept`), so it keeps the comparison
+of maps (`lows_veq`): the types without sorts kept up to their erasure (`FreeKeys`,
+`keysKept_free`, from `countIs_free`), and, for types with sorts (renamed, monomorphized and
+recursive datatypes, finite or infinite), those that a count bisimulation relates (`keysKept_bisim`,
+from `CountBisim` and `SameOnBy` in [`CountsSame.lean`](../Inox/CountsSame.lean)). The lowering of
+the checker still uses `FreeKeys` (`LowsK`, `Inox/Lowered/QuotientReps.lean`), so keys of datatypes
+stay refused next to quotients until the lowered program is shown to count them alike.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it
