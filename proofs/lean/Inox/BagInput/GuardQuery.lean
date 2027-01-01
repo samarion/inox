@@ -133,6 +133,7 @@ theorem tcGtOne_instOk {P : Program} {GT : List (Callee × List Ty × List Ty ×
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | UninterpretedFun => simp [tcGtOne] at h
+  | Assumption => simp [tcGtOne] at h
   | DefinedFun g =>
   unfold tcGtOne at h
   dsimp only at h

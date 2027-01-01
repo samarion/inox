@@ -351,7 +351,7 @@ theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
   · rename_i r hr
     split at hv
     · cases hv
-      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU leafOk_none hGT
+      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (Os := O.unguarded) (Ot := O.unguarded) (l := none) hU leafOk_none hGT
         hfi t [] hargs (asksL_none hargs).1 (asksL_none hargs).2 hag _ hr
       rw [hB] at hrr
       have := tr_eq hrr (by simp [eqTy])

@@ -170,6 +170,17 @@ def undefdCalls (r : TermSteps) (D : List Data) (S : List Sig) (P : Program) (no
   (progCands D S P no 2
     (bodyCands (srcCalls (funEqs r) D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)).filter keep
 
+/-- `undefdCalls`, which reads the signatures of the equations once for all calls. -/
+def undefdCallsOnce (r : TermSteps) (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool) : List SmtTerm :=
+  let keep := fun c => (progDef D S P no c).isSome
+  (progCands D S P no 2
+    (bodyCands (srcCallsT (srcTab (funEqs r) D)) keep 2
+      ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)).filter keep
+
+@[csimp] theorem undefdCalls_eq_once : @undefdCalls = @undefdCallsOnce := by
+  funext r D S P no
+  simp only [undefdCalls, undefdCallsOnce, srcCallsT_eq]
+
 /-- The calls of the class functions and of the equivalences of the quotients `qs` (`quotCalls`), those
 in the bodies of the functions `Bs` (`builtVals`), and those of the functions that no equation of the query
 defines and whose bodies the program of the link has (`progIter`), given the calls that have values. -/

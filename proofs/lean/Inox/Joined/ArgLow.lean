@@ -893,18 +893,18 @@ theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
 
 mutual
 /-- Values of a type of `argL` of the same normal form are related at the erased type. -/
-theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
+theorem argL_tr {Ws : Oracle → Prop} {l : Leaf} {B : Ask} [DataFree B] {P : Program} [Takes B P l] {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
     [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) (hfk : ∀ T, fo T = true → FoKeysB P (erase T)) :
     ∀ (T : Ty), argL S A τ ds fo T = true →
     ∀ {x y : Value}, OfTy (pCs P) (pSs P) T x → OfTy (pCs P) (pSs P) T y → canonD x = canonD y →
-      TR Ws P (erase T) x y
+      TRq Ws P l (erase T) x y
   | .RefinementType _ T _, h, x, y, hx, hy, hc => by
     simp only [argL] at h
     cases hx with
     | refine hx => cases hy with
-      | refine hy => rw [erase_refinement]; exact argL_tr (O := O) hR hS hfo hfk T h hx hy hc
+      | refine hy => rw [erase_refinement]; exact argL_tr (B := B) hR hS hfo hfk T h hx hy hc
   | .ADTType s Us, h, x, y, hx, hy, hc => by
     simp only [argL, Bool.or_eq_true] at h
     rcases h with h | h
@@ -914,7 +914,8 @@ theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
     have hp : plainField S A (.ADTType s Us) = true := by simpa only [plainField] using h
     obtain rfl := eq_of_canonD_noColl x y _ (noColl_of_cloFree (cloFree_plain hS hx hp))
       (valTy_plain hS hx hp) (valTy_plain hS hy hp) hc
-    exact tcv_tr (A := .none O) (tcva_plain hS hx hp)
+    have : ∀ s tps c t xs, Asked (B (.ADTType s tps) (.ADTV c t xs)) := fun s tps c t xs => ⟨DataFree.data s tps _⟩
+    exact tcv_tr (A := B) (tcva_plain hS hx hp)
   | .TupleType Ts, h, x, y, hx, hy, hc => by
     simp only [argL] at h
     cases hx with
@@ -922,13 +923,13 @@ theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
       | tuple hy =>
       simp only [canonD, Value.TupleV.injEq] at hc
       simp only [erase]
-      exact .tuple (argLs_trl (O := O) hR hS hfo hfk Ts h (forall_of_ofTys hx) (forall_of_ofTys hy) hc)
+      exact .tuple (argLs_trl (B := B) hR hS hfo hfk Ts h (forall_of_ofTys hx) (forall_of_ofTys hy) hc)
   | .SigmaType ps U, h, x, y, hx, hy, hc => by
     obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
     obtain ⟨ys, rfl⟩ : ∃ ys, y = .TupleV ys := by cases hy; exact ⟨_, rfl⟩
     simp only [canonD, Value.TupleV.injEq] at hc
     rw [erase_sigma]
-    exact .tuple (argLs_trl (O := O) hR hS hfo hfk _ (argL_sigma h) (ofTy_sigma.mp hx) (ofTy_sigma.mp hy) hc)
+    exact .tuple (argLs_trl (B := B) hR hS hfo hfk _ (argL_sigma h) (ofTy_sigma.mp hx) (ofTy_sigma.mp hy) hc)
   | .SetType _, h, x, y, hx, hy, hc =>
     .perm (argL_fo hfo h (by simp) (by simp) (by simp) (by simp))
       (hfk _ (by simp only [argL, Bool.and_eq_true] at h; exact h.1.2)).keys (argL_val hR hS _ h hx).1
@@ -948,21 +949,21 @@ theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals sigma_dec
 /-- `argL_tr` position by position. -/
-theorem argLs_trl {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
+theorem argLs_trl {Ws : Oracle → Prop} {l : Leaf} {B : Ask} [DataFree B] {P : Program} [Takes B P l] {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
     [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) (hfk : ∀ T, fo T = true → FoKeysB P (erase T)) :
     ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true →
     ∀ {xs ys : List Value}, List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Ts →
       List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) ys Ts → canonDs xs = canonDs ys →
-      TRL Ws P (erase_all Ts) xs ys
+      TRLq Ws P l (erase_all Ts) xs ys
   | [], _, _, _, .nil, .nil, _ => by simp only [erase_all]; exact .nil
   | T :: Ts, h, _, _, .cons h1 hr, .cons h1' hr', hc => by
     simp only [argLs, Bool.and_eq_true] at h
     simp only [canonDs, List.cons.injEq] at hc
     simp only [erase_all]
-    exact .cons (argL_tr (O := O) hR hS hfo hfk T h.1 h1 h1' hc.1)
-      (argLs_trl (O := O) hR hS hfo hfk Ts h.2 hr hr' hc.2)
+    exact .cons (argL_tr (B := B) hR hS hfo hfk T h.1 h1 h1' hc.1)
+      (argLs_trl (B := B) hR hS hfo hfk Ts h.2 hr hr' hc.2)
 termination_by Ts => 2 * sizeOf Ts - 1
 decreasing_by all_goals sigma_dec
 end
@@ -1034,7 +1035,7 @@ end
 
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
 same value up to the order of sets and maps, are of one class. -/
-theorem argL_csame [ByResults] {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
+theorem argL_csame [ByResults] {O : Oracle} {P : Program} [EvalAdmits (.admitted O P) P] {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
     {CT CT' : DCodes} (hrp : C.Plain) (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo)
     (hSE : ∀ i, S.contains i = true → E i = true) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
@@ -1048,7 +1049,7 @@ theorem argL_csame [ByResults] {O : Oracle} {P : Program} {A : Insts} (hds : DsI
   have fy := argL_tcva (A' := .admitted O P) hR hS hfo T h hy hCy
   have hxy := (vk_canonD hrp hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
   exact .step ⟨selfT_of_tcv fx.1 sx, selfT_of_tcv fy.1 sy, .inl
-    (.tr none leafOks_none (argL_tr (O := O) hR hS hfo hfk T h hx hy hxy) (argL_tr (O := O) hR hS hfo hfk T h hy hx hxy.symm))⟩
+    (.tr _ leafOks_self (argL_tr (B := .admitted O P) hR hS hfo hfk T h hx hy hxy) (argL_tr (B := .admitted O P) hR hS hfo hfk T h hy hx hxy.symm))⟩
 
 /-- The kind of a type of a field of a plain sort is first-order. -/
 theorem plainField_foK {A : Insts} : ∀ T : Ty, PlainFieldE S A T →

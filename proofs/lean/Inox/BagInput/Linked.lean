@@ -4,6 +4,7 @@ module
 public import Inox.BagInput.BagEqEv
 public import Inox.BagInput.CheckInput
 public import Inox.Joined.EvalAdmitsOf
+public import Inox.Joined.AsmsFixed
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -54,7 +55,7 @@ def bagEqB (L : BagLink) (Re : InputRead) : Bool :=
     TypeOfSubst.bodiesF P (bagEqInsts L Re) (TypeOfSubst.kMaps (· == N.T) (· == N.T) fun _ => false) &&
     (bagEqInsts L Re).any (fun
       | .Instance g us _ _ => g == L.eq && tysEq us [.TypeParameter N.T]
-      | .Interp .. => false) &&
+      | .Interp .. | .Assumption .. => false) &&
     (match lookup_sort (pSs P) N.wbag with
       | .Ok (.Sort s [t] none (some g)) => s == N.wbag && t == N.T && g == L.eq
       | _ => false) &&
@@ -78,13 +79,15 @@ theorem bagEq_of_check {L : BagLink} {Re : InputRead} (h : bagEqB L Re = true) :
       ctorTys (pCs Re.program) (pSs Re.program) L.N.wbag ts c = some Fs → EqEv Re.program L.N.wbag ts Fs := by
   simp only [bagEqB, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
-  simp only [relInstsOk, sigInsts, List.map_nil, List.append_nil, Bool.and_eq_true] at h1
-  obtain ⟨⟨g, us, ts0, u0⟩ | _, hm, hg⟩ := List.any_eq_true.1 h4
-  on_goal 2 => cases hg
+  simp only [relInstsOk_def, sigInsts, List.map_nil, List.append_nil, Bool.and_eq_true] at h1
+  obtain ⟨⟨g, us, ts0, u0⟩ | _ | _, hm, hg⟩ := List.any_eq_true.1 h4
+  iterate 2 on_goal 2 => cases hg
   simp only [Bool.and_eq_true, beq_iff_eq] at hg
   obtain ⟨rfl, hus⟩ := hg
   cases tysEq_eq hus
-  refine bagEq_of_generic h1.2 h2 (fun f us ts u hf => ?_) h3 hm ?_ ?_ ?_ h8 h9
+  refine bagEq_of_generic h1.2 h2 ⟨fun f us ts u hf => ?_, fun p s c hf => ?_⟩ h3 hm ?_ ?_ ?_ h8 h9
+  · have := List.all_eq_true.1 h1.1 _ hf
+    cases this
   · have := List.all_eq_true.1 h1.1 _ hf
     cases this
   · split at h5
@@ -145,7 +148,8 @@ def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String ×
     ("the types of the input are closed under the semantics", inPlainB C R0 (G ++ sigInsts (inSigs C R0))),
     ("the types of the encoded input are closed under the semantics",
       encPlainB C Re (G' ++ sigInsts (encSigs C R0 Re))),
-    ("the equality of the bags of the encoder is typed at any type", bagEqB L Re)]
+    ("the equality of the bags of the encoder is typed at any type", bagEqB L Re),
+    ("the functions of the encoded input assume nothing about function values", asmsFixed Re.program)]
 
 /-- Whether evaluation keeps closures admissible in the input and in the encoded input, where the coverage has no
 types of functions of `exactFns`. -/
@@ -167,7 +171,9 @@ theorem admCheck_interps_enc (L : BagLink) (C : Coverage) (R0 Re : InputRead) (j
   have h : ∀ U G, relInstsOk ({ Re with interps := js } : InputRead).program U G = relInstsOk Re.program U G :=
     fun U G => relInstsOk_interps U G
   have ha : encAds C ({ Re with interps := js } : InputRead).program = encAds C Re.program := rfl
-  simp only [admCheck, admChecks, h, ha, bagEqB_interps]
+  have hf : asmsFixed ({ Re with interps := js } : InputRead).program = asmsFixed Re.program :=
+    rfl
+  simp only [admCheck, admChecks, h, ha, hf, bagEqB_interps]
   rfl
 
 /-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage that `coverCheck`
@@ -342,7 +348,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   rw [← admCheck_interps _ _ _ _ is, ← admCheck_interps_enc _ _ _ _ (allInterps C { R0 with interps := is } Re)] at hK
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq] at hK
-  obtain ⟨hx, hN, hg0, hgE, hb0, hLs, hsd, hG0, hGE, hp0, hpE, hbe⟩ := hK
+  obtain ⟨hx, hN, hg0, hgE, hb0, hLs, hsd, hG0, hGE, hp0, hpE, hbe, hFx⟩ := hK
   obtain ⟨hGB, hcl0⟩ := genericB_ok hg0 hfit hIP.wf
   have hGw0 := genSig_spec hGB
   have hud : unintDeclCheck C { R0 with interps := is } = true := by
@@ -373,7 +379,8 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) hx (hTW _).listed (noOpaque_of_admits (hTW _)) hAgE hLs hGwE hclE hIPe)
+    (keepsAdmitted_varOracle hO hTA hR hne (hasGenUnints_of_unintDeclCheck hud) hx (hTW _).listed (noOpaque_of_admits (hTW _)) hAgE hLs hGwE hclE hIPe
+      (asmsAlike_of_fixed hFx))
     (fun hx' => absurd hx hx')
     fun O1 h1 _ h3 h4 h5 h6 _ _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
 

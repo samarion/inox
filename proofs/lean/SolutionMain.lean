@@ -4,6 +4,7 @@ module
 public import Inox.Census
 public import Inox.Certify.Sound
 public import Inox.Certify.Once
+public import Inox.Rules.BlockerConsts
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -29,6 +30,9 @@ model of its steps isn't shown to exist, or some of its facts aren't covered. It
 the readings of the script and of the input that `certify` makes, and reports the one that goes the
 furthest, or that leaves the fewest facts. With `--remaining` it prints the clauses of these facts,
 and with `--links` where the lowering of the input to the query stops (`census`).
+
+Where functions of the input assume something about function values, it names them: the theorems take
+the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`).
 
 With `--total` it goes by `Inox.Certify.certifyTotal` (`Inox.Certify.certifyTotal_sound`), whose
 classes of function values are of those with the same results, in inputs where functions are total.
@@ -305,13 +309,26 @@ def diagnose [Inox.Joined.ByResults] (certificate : Logos.Sexp) (acc : Except St
     | some d => { d with why := if refused.isEmpty then d.why else s!"{refused}; {d.why}" }
     | none => { stage := 0, why := refused }
 
+/-- The functions of the input of `certificate` that assume something about function values, for which the theorems of
+the certificates take the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`). -/
+def assuming (certificate : Logos.Sexp) : List String :=
+  match Inox.Joined.readInput certificate with
+  | .error _ => []
+  | .ok R => R.funs.filterMap fun
+    | .FunDef f _ _ _ _ b =>
+      if Inox.Joined.allAsmE (fun p =>
+          let F := Inox.Joined.fixedP R.ctors R.sorts R.funs p
+          (Inox.Joined.fvE p).all fun z => F.contains z) b then none
+      else some s!"{f}"
+
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
+  let blockers := args.contains "--blockers"
+  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total" && a != "--blockers"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
+    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] [--blockers] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -327,10 +344,24 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificates := (certificatesOf certificate).map fun certificate =>
           (certificate, Thunk.mk fun _ => acceptTable certificate)
-        match certificates.findSome? fun (certificate, acc) => solutionWhyWithW byResults certificate acc with
+        -- the constants of the blockers of the steps that come before none of them
+        -- (`Inox.Rules.blockerConstsB`), of each reading of the steps
+        if blockers then
+          for (_, acc) in certificates do
+            if let .ok (_, ss) := acc.get then
+              for s in ss do
+                if let .ok r := s.base.steps.get then
+                  let ms := Inox.Rules.blockerMisses r
+                  let ens := r.fresh.countP fun st => st matches .enables ..
+                  IO.println s!"blockers {file} {n}: {ens} targets, {if ms.isEmpty then "all before" else s!"before none: {", ".intercalate ms}"}"
+        match certificates.findSome? fun (certificate, acc) =>
+          if byResults then solutionWhyWithW true certificate acc else certifyOneW certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
+          match assuming certificate with
+          | [] => pure ()
+          | fs => IO.println s!"  where what these functions assume about function values is well-founded: {", ".intercalate fs}"
         | none =>
           -- the last one has the script as it is, which may be the only one that the checker accepts
           for (certificate, acc) in ((certificates.filter fun (_, acc) => acc.get matches .ok _) ++ certificates).take 1 do

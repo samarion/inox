@@ -473,6 +473,10 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
     (U : Ty → Prop) : Prop where
   /-- The constructors of the input are those of the encoded program, of the encoded fields. -/
   ctor : ∀ c s, ctor_sort cs c = some s → ctor_sort cs' c = some s
+  /-- The encodings of declared types are declared, so that lambdas capture what they did. -/
+  declEnc : ∀ t, declared_type ss t = true → declared_type ss' (encTy N t) = true
+  /-- The types of the elements of bags mention no variables. -/
+  elemClosed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fields : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
     field_types cs' ss' s (encTys N tps) c = some (encTys N fts)
   inv : ∀ c s tps, ctor_sort cs c = some s → invariant_ok ss gt s tps = true →
@@ -1546,8 +1550,9 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ | _ := inst
       rotate_left
+      · simp [hfi] at hT
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -1643,7 +1648,9 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ | _ := inst
+      · simp [hfi] at hT
+      rotate_left
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -1664,7 +1671,30 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      rename_i hcap
+      simp only [Option.some.injEq] at hT; subst hT
+      have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b)) = true ∧
+          declared_params ss' (free_ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b))
+            ctx' ctx') = true := by
+        obtain ⟨h1, h2⟩ := hcap
+        rw [Inox.QEquiv.free_ctx_declared_self] at h2 ⊢
+        simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+        refine ⟨fun z => ?_, fun z => ?_⟩ <;> cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b)) <;>
+          simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or] <;>
+          have hz' := fv_enc hF.elemClosed (.Lambda ps b) ctx z hz <;>
+          rw [hag z hz, ctx_type_encParams]
+        · have := h1 z; rw [hz'] at this
+          cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+        · have := h2 z; rw [hz'] at this
+          cases hc : ctx_type ctx z with
+          | none => rfl
+          | some t =>
+            simp only [hc, Bool.not_true, Bool.false_or, Inox.QEquiv.capDeclared] at this
+            simp only [Option.map_some, Inox.QEquiv.capDeclared, erase_enc]
+            exact hF.declEnc _ this
       have hlen := param_tys_length sub ps
       have hlen' : (param_ids ps).length = (encTys N (erase_all (subst_types sub (param_types ps)))).length := by
         rw [encTys_len]; exact hlen
@@ -1698,7 +1728,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             simpa [encTys, erase_all, subst_types] using this
           simp [htps, hfi, type_of_list, eb, hts, hu]
       refine ⟨by simp [erase, erase_all_erase_all, g1], ?_⟩
-      rw [enc_lambda]; rw [type_of]
+      rw [enc_lambda] at hv ⊢; rw [type_of, dite_eq_left hv]
       simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb', encTy]
   | BagUnion a b =>
     simp only [type_of] at hT

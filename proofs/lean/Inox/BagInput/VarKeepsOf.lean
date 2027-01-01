@@ -113,7 +113,7 @@ theorem keepsAdmitted_varOracle {S : USig} (hng : hasGenUnints R0 = false) (hx :
     (hOp : O.NoOpaque Re.program)
     (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
-    (hIP : InterpsPure Re.program) :
+    (hIP : InterpsPure Re.program) (hAs : AsmsAlike (varOracle O C R0 Re Ls) Re.program) :
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
     (encOracle_answered hO hTA hR hne)
@@ -122,7 +122,7 @@ theorem keepsAdmitted_varOracle {S : USig} (hng : hasGenUnints R0 = false) (hx :
     (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hIP hLs)
       fun t v h => by rw [varOracle_admits hng hx]; exact h).joined.ev
     (noOpaque_varOracle hng hx hOp).ev
-    (lamsListed_varOracle hS hIP hLs) hG hcl hIP.wf
+    (lamsListed_varOracle hS hIP hLs) hG hcl hIP.wf hAs
 
 /-- `VarKeeps`, where `Ls` has the lambdas of the encoded input, and the encodings of the types of
 the coverage are of `HasTyOk`. -/

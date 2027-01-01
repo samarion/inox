@@ -4000,11 +4000,12 @@ theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
 
 /-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
 primitive elements, maybe refined, primitive keys without refinements that are `countless`, as the SMT
-value of a map says nothing of a key of the default, and refinements of such types by predicates that type check, with the instances that `gt` gives. -/
+value of a map says nothing of a key of the default, and refinements of such types by predicates without lambdas that type check, with the instances that `gt`
+gives. -/
 def collTy (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .RefinementType x B p => collTy gt cs ss B &&
+  | .RefinementType x B p => collTy gt cs ss B && !hasLam 1000 p &&
     match tcE cs ss (gt p) [] [(x, B)] p with
-    | some .BooleanType => true
+    | some .BooleanType => (fvE p).all fun z => (ibVarTy [(x, B)] z).isSome
     | _ => false
   | .SetType E => primElTy E
   | .MapType K V => primKeyTy K && countless (erase K) && primElTy V
