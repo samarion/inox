@@ -1384,12 +1384,15 @@ include hO hA
 /-- **The branches of a conditional, then the merge of their calls, inside the run**: the branches run on their
 blockers `b1` and `b2`, the blockers of the paths on the condition and on its negation, which are below `p`; the
 clauses of each are on its side of the conditional on `b1`. -/
-theorem ck_iteTail
+theorem ck_iteTailK
     (hL : ∀ (p' : SmtTerm) (A' K' : SmtTerm → Prop) fs e pol, Der o D p' A' K' e → NoLets e →
       CK o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
     {A K : SmtTerm → Prop} {b1 b2 c' r t el : SmtTerm} {fs1 fs2 : List SmtTerm} {pol : Option Bool} {t1 t2 : Tag}
     (hb1 : Blk o b1) (hA1 : A b1) (hA2 : A b2) (hr : ∃ x T, r = .UConst x T)
-    (hdt : Der o D p A K t) (hde : Der o D p A K el) (hnt : NoLets t) (hne : NoLets el)
+    (hdt : ∀ c : Clauses, (∀ g, A g → Desc c p g) → (∀ u, K u → Kn o D c p u) → (b1, p, c', t1) ∈ c.paths →
+      (b2, p, notC c', t2) ∈ c.paths → Kn o D c b1 t)
+    (hde : ∀ c : Clauses, (∀ g, A g → Desc c p g) → (∀ u, K u → Kn o D c p u) → (b1, p, c', t1) ∈ c.paths →
+      (b2, p, notC c', t2) ∈ c.paths → Kn o D c b2 el) (hnt : NoLets t) (hne : NoLets el)
     {β : Type} {k : SmtTerm → SmtTerm → G β} {Q : β → Prop} {R : β → SmtTerm → Prop}
     (hk : ∀ a a', CK o D p A K (k a a') Q R) :
     ∀ s, (b1, p, c', t1) ∈ s.clauses.paths → (b2, p, notC c', t2) ∈ s.clauses.paths → Thr s D.q p →
@@ -1408,7 +1411,7 @@ theorem ck_iteTail
   -- the then branch
   obtain ⟨hnA, -, hpA⟩ := (gen_adds hO.toHyp hO.guardKeeps n).1 b1 fs1 t pol hnt { s with builds := [], reads := [] }
   obtain ⟨c1, -, hk1⟩ := ck_own (hL b1 (fun _ => False) (· = t) fs1 t pol (Der.of rfl) hnt) s (hb1p.trans hq)
-    (fun _ h => h.elim) fun u hu => hu ▸ (hdt s.clauses ha hs).desc hb1p
+    (fun _ h => h.elim) fun u hu => hu ▸ hdt s.clauses ha hs hr1 hr2
   have ho1 := own_clauses (rec o n b1 fs1 t pol) s
   rw [← ho1.2] at hnA; rw [← ho1.1] at hpA
   generalize G.own (rec o n b1 fs1 t pol) s = A1 at *
@@ -1434,7 +1437,8 @@ theorem ck_iteTail
   obtain ⟨hnC, -, hpC⟩ := (gen_adds hO.toHyp hO.guardKeeps n).1 b2 fs2 el pol hne { sB with builds := [], reads := [] }
   obtain ⟨c2, -, hk2⟩ := ck_own (hL b2 (fun _ => False) (· = el) fs2 el pol (Der.of rfl) hne) sB
     ((cpB.thr hb2p).trans (cpB.thr hq)) (fun _ h => h.elim) fun u hu => hu ▸
-      (hde sB.clauses (fun g hg => cpB.thr (ha g hg)) fun u hu => cpB.kn (hs u hu)).desc (cpB.thr hb2p)
+      hde sB.clauses (fun g hg => cpB.thr (ha g hg)) (fun u hu => cpB.kn (hs u hu)) (cpB.grow.paths.subset hr1)
+        (cpB.grow.paths.subset hr2)
   have ho2 := own_clauses (rec o n b2 fs2 el pol) sB
   rw [← ho2.2] at hnC; rw [← ho2.1] at hpC
   generalize G.own (rec o n b2 fs2 el pol) sB = A2 at *
@@ -1516,6 +1520,25 @@ theorem ck_iteTail
   dsimp only at *
   obtain ⟨cF, hQ, hR⟩ := hk a a' sE (cE.thr hq) (fun g hg => cE.thr (ha g hg)) fun u hu => cE.kn (hs u hu)
   exact ⟨cE.trans cF, hQ, hR⟩
+
+
+/-- `ck_iteTailK` on branches known under `p`. -/
+theorem ck_iteTail
+    (hL : ∀ (p' : SmtTerm) (A' K' : SmtTerm → Prop) fs e pol, Der o D p' A' K' e → NoLets e →
+      CK o D p' A' K' (rec o n p' fs e pol) (fun _ => True) (fun x u => u = x))
+    {A K : SmtTerm → Prop} {b1 b2 c' r t el : SmtTerm} {fs1 fs2 : List SmtTerm} {pol : Option Bool} {t1 t2 : Tag}
+    (hb1 : Blk o b1) (hA1 : A b1) (hA2 : A b2) (hr : ∃ x T, r = .UConst x T)
+    (hdt : Der o D p A K t) (hde : Der o D p A K el) (hnt : NoLets t) (hne : NoLets el)
+    {β : Type} {k : SmtTerm → SmtTerm → G β} {Q : β → Prop} {R : β → SmtTerm → Prop}
+    (hk : ∀ a a', CK o D p A K (k a a') Q R) :
+    ∀ s, (b1, p, c', t1) ∈ s.clauses.paths → (b2, p, notC c', t2) ∈ s.clauses.paths → Thr s D.q p →
+      (∀ g, A g → Thr s p g) → (∀ u, K u → Kn o D s.clauses p u) →
+      CS o D p s ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2 ∧
+      Q ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).1 ∧
+      ∀ u, R ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).1 u →
+        Kn o D ((iteTail o n b1 b2 r t el fs1 fs2 pol k) s).2.clauses p u :=
+  ck_iteTailK hO hA hL hb1 hA1 hA2 hr (fun c ha hs _ _ => (hdt c ha hs).desc (ha b1 hA1))
+    (fun c ha hs _ _ => (hde c ha hs).desc (ha b2 hA2)) hnt hne hk
 
 end
 
@@ -1872,6 +1895,405 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hAR : ArgRunS o n) (D : MA) (p : SmtTerm
     · rw [hO.noQuotArg]
       simp only [hO.noClass, hO.noInv, Option.isSome_none, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
       exact hop
+
+end
+
+/-! ## The merged conditional -/
+
+section
+variable {o : Ops} (hO : CallHyp o)
+include hO
+
+/-- `rec` gives back a constant. -/
+theorem CallHyp.rec_uconst_fst (x : native_String) (T : SmtType) :
+    ∀ n p fs pol st, (Gen.rec o n p fs (.UConst x T) pol st).1 = .UConst x T
+  | 0, p, fs, pol, st => by
+    rw [Gen.rec, floor_fst (o := o), callFree_of_noCall _ (hO.noCall_uconst x T)]; rfl
+  | n + 1, p, fs, pol, st => by
+    by_cases hs : o.special (.UConst x T) = true
+    · unfold Gen.rec; simp only [hs, ↓reduceIte]; rfl
+    rw [Bool.not_eq_true] at hs
+    rw [rec_op_fst hO.toHyp n p fs _ pol st hs (.inr ⟨rfl, rfl⟩)]
+    simp only [mapArgsM, argsOf, List.mapM_nil, bind, StateT.bind, pure, StateT.pure]
+    exact withArgsOf_of_nil _ [] rfl
+
+/-- The floor makes a term without calls. -/
+theorem CallHyp.ck_floorN {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (e : SmtTerm) (T : SmtType) :
+    CK o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
+  unfold G.floor
+  refine ck_bind (ck_outside e) fun _ _ => ?_
+  split
+  · rename_i h; exact ck_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_callFree h)
+  · exact (ck_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
+
+/-- **The merged conditional at the fuel `n`**, from the run invariant at `n` and, at the step, at the fuel below. -/
+theorem CallHyp.argRunS_of {n : Nat} (hL : Lv o n) (hLm : ∀ m, n = m + 1 → Lv o m ∧ ArgRunS o m) :
+    ArgRunS o n := by
+  intro D s hb1 hnt hne
+  suffices h : CK o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (ifC D.b1 D.ta D.ea) none)
+      (fun _ => True) (fun x u => u = x) by
+    obtain ⟨h1, -, h3⟩ := h s .here (fun _ h => h.elim) fun _ h => h.elim
+    exact ⟨h1, h3 _ rfl⟩
+  obtain ⟨k, hk⟩ := hb1
+  obtain ⟨x, T, hx⟩ := hO.freshLeaf k "b" .Bool
+  have hb : D.b1 = .UConst x T := hk.trans hx
+  have hdb : ∀ {p : SmtTerm} {A K : SmtTerm → Prop}, Der o D p A K D.b1 := by rw [hb]; exact hO.der_uconst x T
+  have hnb : NoLets D.b1 := by rw [hb]; exact noLets_uconst x T
+  unfold ifC
+  split
+  · rename_i heq
+    exact hL.1 D D.q _ _ [] D.ta none (fun c _ _ fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inl heq⟩)) hnt
+  split
+  · exact hL.1 D D.q _ _ [] _ none hdb hnb
+  · exact hL.1 D D.q _ _ [] _ none (hO.der_notC hdb) (noLets_notC hnb)
+  · sorry
+  · sorry
+  · sorry
+  · sorry
+  have hT : D.b1 ≠ .Boolean true := by rw [hb]; exact nofun
+  have hF : D.b1 ≠ .Boolean false := by rw [hb]; exact nofun
+  simp only [hT, hF, ↓reduceIte]
+  cases n with
+  | zero => rw [Gen.rec]; exact hO.ck_floorN _ _
+  | succ m =>
+  obtain ⟨hLm', hAm⟩ := hLm m rfl
+  have ha0 : assumeOf (.ite D.b1 D.ta D.ea) = none := by rw [hb]; rfl
+  have hl0 : letOf (.ite D.b1 D.ta D.ea) = none := by rw [hb]; rfl
+  unfold Gen.rec
+  simp only [hO.specialIte, Bool.false_eq_true, ↓reduceIte, ha0, hl0]
+  split
+  · rename_i hsim
+    exact ck_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_free (free_of_isSimple hsim))
+  refine CKr.ck (ckr_bind (ck_fresh_blk hO) fun b1 hb1 => ckr_bind (ck_fresh_blk hO) fun b2 _ =>
+    ckr_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_)
+  subst hr
+  refine ckr_bind ((hLm'.1 D D.q _ _ [] D.b1 none hdb hnb).out) fun c' ⟨_, hc'⟩ => ?_
+  have hcb : c' = D.b1 := by
+    obtain ⟨n', p', fs', pol', st', h⟩ := hc'
+    rw [← h, hb, hO.rec_uconst_fst]
+  subst hcb
+  refine ckr_define_bind hb1 (.inl rfl) hdb ?_
+  refine ckr_define_bind (by exact ‹Blk o b2›) (.inl rfl) (hO.der_notC hdb) ?_
+  intro s hrs hq ha hs
+  exact ck_iteTailK (Q := fun _ => True) (R := fun x u => u = x) hO hAm
+    (fun p' A' K' fs e pol => hLm'.1 D p' A' K' fs e pol) hb1 (.inl (.inr rfl)) (.inr rfl) (hO.freshLeaf kr _ _)
+    (fun c _ _ hr1 _ fi hfi => .taken (fun _ => .refl) (.inl ⟨hfi, .inr (.pos (.cond hr1))⟩))
+    (fun c _ _ _ hr2 fi hfi => .taken (fun _ => .refl) (.inr ⟨hfi, .inr (.negc hr2 .here)⟩)) hnt hne
+    (fun a a' => ck_bind (ck_meaning _ _) fun _ _ => ck_pure trivial fun u hu => by subst hu; exact hO.der_fresh _ _ _)
+    s (hrs _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))))
+    (hrs _ (List.mem_append_right _ (List.mem_singleton_self _))) hq ha hs
+
+end
+
+/-! ## The shapes of conjunctions and disjunctions of the merged conditional -/
+
+theorem simpler_cons {u st a : SmtTerm} {l : List SmtTerm} (hu : a ≠ u) :
+    ∃ l', simpler u st (a :: l) = a :: l' ∧ ∀ z ∈ l', z ∈ l := by
+  unfold simpler
+  have hau : (a != u) = true := by simpa using hu
+  simp only [List.filter_cons, hau, ↓reduceIte]
+  have hmem : ∀ {z : SmtTerm} {t : List SmtTerm}, z ∈ (t.filter fun b => !b == a).eraseDups → z ∈ t := by
+    intro z t hz
+    rw [List.mem_eraseDups] at hz
+    exact (List.mem_filter.mp hz).1
+  split
+  · rename_i i _
+    refine ⟨_, by rw [List.take_succ_cons, List.eraseDups_cons], fun z hz => ?_⟩
+    exact (List.mem_filter.mp (List.mem_of_mem_take (hmem hz))).1
+  · exact ⟨_, List.eraseDups_cons, fun z hz => (List.mem_filter.mp (hmem hz)).1⟩
+
+theorem andParts_foldr : ∀ l : List SmtTerm, andParts (l.foldr .and (.Boolean true)) = l
+  | [] => rfl
+  | x :: l => by simp only [List.foldr_cons, andParts, andParts_foldr l]
+
+theorem orParts_foldr : ∀ l : List SmtTerm, orParts (l.foldr .or (.Boolean false)) = l
+  | [] => rfl
+  | x :: l => by simp only [List.foldr_cons, orParts, orParts_foldr l]
+
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop}
+
+/-- A run under a child `b` of `p`, whose known terms the paths `rows` give, then a run under `p`. -/
+theorem ckr_child_bind {rows : List PathRow} {b : SmtTerm} {Kb : SmtTerm → Prop} {α β : Type} {m : G α}
+    {f : α → G β} {Q : α → Prop} {R : α → SmtTerm → Prop} {Q' : β → Prop} {R' : β → SmtTerm → Prop}
+    (hm : CK o D b (fun _ => False) Kb m Q R) (hb : A b)
+    (hK : ∀ c : Clauses, (∀ y ∈ rows, y ∈ c.paths) → ∀ u, Kb u → Kn o D c b u)
+    (hf : ∀ a, CK o D p A K (f a) Q' R') : CKr o D p A K rows (m >>= f) Q' R' := fun s hrs hq ha hs => by
+  rw [run_bind]
+  obtain ⟨h1, -, -⟩ := hm s ((ha b hb).trans hq) (fun _ h => h.elim) (hK _ hrs)
+  have c1 := h1.lift (ha b hb)
+  obtain ⟨h2, hQ, hR⟩ := hf _ (m s).2 (c1.thr hq) (fun g hg => c1.thr (ha g hg)) fun t ht => c1.kn (hs t ht)
+  exact ⟨c1.trans h2, hQ, hR⟩
+
+theorem ckr_of_ck {rows : List PathRow} {α : Type} {m : G α} {Q : α → Prop} {R : α → SmtTerm → Prop}
+    (h : CK o D p A K m Q R) : CKr o D p A K rows m Q R := fun s _ hq ha hs => h s hq ha hs
+
+end
+
+section
+variable {o : Ops} (hO : CallHyp o)
+include hO
+
+/-- **The merged conditional as a conjunction** `andC [ℓ, u]`: the literal `ℓ` has no calls, and the calls of `u`
+are known under the guards on the side `v` of the conditional on `b1`, which the paths whose condition is what
+`rec` makes of a conjunction of `ℓ` and more are on. -/
+theorem CallHyp.ck_andShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
+    {v : Bool} (hlc : NoCall o ℓ) (hln : NoLets ℓ) (hlf : andFlat ℓ = [ℓ]) (hlT : ℓ ≠ .Boolean true)
+    (hun : NoLets u) (hku : ∀ c g, Side c g D.b1 v → Kn o D c g u)
+    (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, x, t) ∈ c.paths → Out o (andC gs) x → ℓ ∈ gs →
+      Sites.Through c b g → Side c g D.b1 v) :
+    CK o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (andC [ℓ, u]) none) (fun _ => True)
+      (fun x y => y = x) := by
+  have hZ : ∀ z ∈ ℓ :: andFlat u, NoLets z ∧ ∀ c g, Side c g D.b1 v → Kn o D c g z := by
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact ⟨hln, fun _ _ _ => cl_of_noCall hlc⟩
+    unfold andFlat at hz
+    split at hz
+    · exact ⟨noLets_andParts hun z hz, fun c g h fi hfi => hku c g h fi (callIn_of_andParts hz hfi)⟩
+    · rw [List.mem_singleton] at hz; subst hz; exact ⟨hun, hku⟩
+  have hfl : [ℓ, u].flatMap andFlat = ℓ :: andFlat u := by simp [hlf]
+  obtain ⟨xs', hxs, hxs'⟩ := simpler_cons (st := .Boolean false) (l := andFlat u) hlT
+  have hX : ∀ z ∈ ℓ :: xs', NoLets z ∧ ∀ c g, Side c g D.b1 v → Kn o D c g z := fun z hz =>
+    hZ z (by rcases List.mem_cons.mp hz with rfl | hz; exact List.mem_cons_self; exact List.mem_cons_of_mem _ (hxs' z hz))
+  have hdn : ∀ {p : SmtTerm} {A K : SmtTerm → Prop} {t : SmtTerm}, NoCall o t → Der o D p A K t :=
+    fun h _ _ _ => cl_of_noCall h
+  -- the groups: all operands, the first group starts with `ℓ` and has no calls
+  have hsimple : ∀ {fs : List SmtTerm} {x : SmtTerm}, isSimple o fs x = true → NoCall o x :=
+    fun h => noCall_of_free (free_of_isSimple h)
+  rw [andC_eq, hfl, hxs]
+  cases xs' with
+  | nil => exact hLn.1 D D.q _ _ [] ℓ none (hdn hlc) hln
+  | cons y ys =>
+  simp only
+  cases n with
+  | zero => rw [Gen.rec]; exact hO.ck_floorN _ _
+  | succ m =>
+  have hA : andOf (ℓ :: y :: ys) = .and ℓ ((y :: ys).foldr .and (.Boolean true)) := rfl
+  rw [hA]
+  unfold Gen.rec
+  simp only [hO.specialAnd, Bool.false_eq_true, ↓reduceIte, show assumeOf (.and ℓ ((y :: ys).foldr .and (.Boolean true)))
+    = none from rfl, show letOf (.and ℓ ((y :: ys).foldr .and (.Boolean true))) = none from rfl]
+  rw [show andParts (.and ℓ ((y :: ys).foldr .and (.Boolean true))) = ℓ :: y :: ys from by
+    simp only [andParts, andParts_foldr]]
+  cases m with
+  | zero => rw [recAnd]; exact hO.ck_floorN _ _
+  | succ m' =>
+  rw [recAnd]
+  have hfl' := simpleGroups_flatten o [] (ℓ :: y :: ys) conjunctsF
+  have hsh := simpleGroups_shape o [] (ℓ :: y :: ys) conjunctsF
+  have hmem : ∀ G ∈ simpleGroups o [] (ℓ :: y :: ys) conjunctsF, ∀ e ∈ G, e ∈ ℓ :: y :: ys :=
+    fun G hG e he => mem_simpleGroups hG he
+  have hnG : ∀ G ∈ simpleGroups o [] (ℓ :: y :: ys) conjunctsF, NoLets (andC G) := fun G hG =>
+    noLets_andC fun e he => (hX e (hmem G hG e he)).1
+  split
+  · rename_i g heq
+    -- one group: all of the operands, which are simple
+    cases hsg : simpleGroups o [] (ℓ :: y :: ys) conjunctsF with
+    | nil => rw [hsg] at heq; simp at heq
+    | cons G Gs =>
+    rw [hsg] at heq hfl' hsh
+    simp only [List.map_cons, List.cons.injEq, List.map_eq_nil_iff] at heq
+    obtain ⟨rfl, rfl⟩ := heq
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at hfl'
+    subst hfl'
+    rcases (hsh _ List.mem_cons_self).2 with ⟨q, hq⟩ | hall
+    · simp at hq
+    · exact ck_pure trivial fun t ht => ht ▸ hdn fun fi hfi => by
+        obtain ⟨e, he, hfe⟩ := hO.callIn_andC hfi
+        obtain ⟨f, hf⟩ := hall e he
+        exact hsimple hf fi hfe
+  rename_i hne1
+  refine ck_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_
+  subst hr
+  refine ck_bind (Q := fun _ => True) (R := fun _ _ => False) ?_ fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
+    ck_pure trivial fun t ht => by subst ht; exact hO.der_fresh _ _ _
+  cases hsg : simpleGroups o [] (ℓ :: y :: ys) conjunctsF with
+  | nil => rw [hsg] at hfl'; simp at hfl'
+  | cons G0 Gs =>
+  rw [hsg] at hfl' hsh hmem hnG
+  have hG0 : G0 ≠ [] := (hsh G0 List.mem_cons_self).1
+  obtain ⟨g0, G0', rfl⟩ := List.exists_cons_of_ne_nil hG0
+  simp only [List.flatten_cons, List.cons_append, List.cons.injEq] at hfl'
+  obtain ⟨rfl, -⟩ := hfl'
+  have hc0 : NoCall o (andC (g0 :: G0')) := by
+    rcases (hsh _ List.mem_cons_self).2 with ⟨q, hq⟩ | hall
+    · simp only [List.cons.injEq] at hq; obtain ⟨rfl, rfl⟩ := hq
+      intro fi hfi
+      obtain ⟨e, he, hfe⟩ := hO.callIn_andC hfi
+      rw [List.mem_singleton] at he; subst he; exact hlc fi hfe
+    · intro fi hfi
+      obtain ⟨e, he, hfe⟩ := hO.callIn_andC hfi
+      obtain ⟨f, hf⟩ := hall e he
+      exact hsimple hf fi hfe
+  cases Gs with
+  | nil => exact (hne1 _ (by rw [hsg]; rfl)).elim
+  | cons G1 Gs' =>
+  simp only [List.map_cons]
+  cases m' with
+  | zero =>
+    rw [andChain]
+    exact ck_bind (hO.ck_floorN _ _) fun v _ => ck_bind (ck_guarded (.inl rfl)
+      (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+  | succ j =>
+  have hLj := hLs j (by omega)
+  rw [andChain]
+  · refine CKr.ck (ckr_bind ((hLj.1 D D.q _ _ [] (andC (g0 :: G0')) _ (hdn hc0)
+      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ck_fresh_blk hO) fun b hb => ?_)
+    have hout : Out o (andC (g0 :: G0')) x' := by
+      obtain ⟨n', p', fs', pol', st', h⟩ := hrun
+      exact ⟨n', p', fs', pol', st', .inl hc0, h⟩
+    refine ckr_define_bind hb (.inl rfl) (Der.of (.inl (.inr rfl))) ?_
+    refine ckr_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl)))
+      (hO.der_notC (hO.der_fresh _ _ _)))) fun _ _ => ?_
+    refine ckr_child_bind (hLj.2.2.1 D b (fun _ => False) (· ∈ andC G1 :: Gs'.map andC) _ _ _ none
+      (hO.freshLeaf kr _ _) fun z hz => ⟨Der.of hz, ?_⟩) (.inr rfl) (fun c hrs z hz => ?_)
+      fun _ => ck_pure trivial fun _ h => h.elim
+    · simp only [List.mem_cons, List.mem_map] at hz
+      rcases hz with rfl | ⟨G, hG, rfl⟩
+      · exact hnG G1 (by simp)
+      · exact hnG G (by simp [hG])
+    · have hrow := hrs _ (List.mem_append_right _ (List.mem_singleton_self _))
+      have hside := hS c b D.q x' _ b _ hrow hout List.mem_cons_self .here
+      have hG : ∃ G, (G = G1 ∨ G ∈ Gs') ∧ z = andC G := by
+        simp only [List.mem_cons, List.mem_map] at hz
+        rcases hz with rfl | ⟨G, hG, rfl⟩
+        · exact ⟨G1, .inl rfl, rfl⟩
+        · exact ⟨G, .inr hG, rfl⟩
+      obtain ⟨G, hG, rfl⟩ := hG
+      exact hO.cl_andC fun e he => (hX e (hmem G (by rcases hG with rfl | hG <;> simp [*]) e he)).2 c b hside
+  · exact fun h => nomatch h
+
+
+/-- **The merged conditional as a disjunction** `orC [ℓ, u]`: the literal `ℓ` has no calls, and the calls of `u`
+are known under the guards on the side `v` of the conditional on `b1`, which the paths whose condition is what
+`rec` makes of a disjunction of `ℓ` and more are on. -/
+theorem CallHyp.ck_orShape {n : Nat} (hLs : ∀ m, m < n → Lv o m) (hLn : Lv o n) {D : MA} {ℓ u : SmtTerm}
+    {v : Bool} (hlc : NoCall o ℓ) (hln : NoLets ℓ) (hlf : orFlat ℓ = [ℓ]) (hlF : ℓ ≠ .Boolean false)
+    (hun : NoLets u) (hku : ∀ c g, Side c g D.b1 v → Kn o D c g u)
+    (hS : ∀ (c : Clauses) b p x (t : Tag) g gs, (b, p, notC x, t) ∈ c.paths → Out o (orC gs) x → ℓ ∈ gs →
+      Sites.Through c b g → Side c g D.b1 v) :
+    CK o D D.q (fun _ => False) (fun _ => False) (Gen.rec o n D.q [] (orC [ℓ, u]) none) (fun _ => True)
+      (fun x y => y = x) := by
+  have hZ : ∀ z ∈ ℓ :: orFlat u, NoLets z ∧ ∀ c g, Side c g D.b1 v → Kn o D c g z := by
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact ⟨hln, fun _ _ _ => cl_of_noCall hlc⟩
+    unfold orFlat at hz
+    split at hz
+    · exact ⟨noLets_orParts hun z hz, fun c g h fi hfi => hku c g h fi (callIn_of_orParts hz hfi)⟩
+    · rw [List.mem_singleton] at hz; subst hz; exact ⟨hun, hku⟩
+  have hfl : [ℓ, u].flatMap orFlat = ℓ :: orFlat u := by simp [hlf]
+  obtain ⟨xs', hxs, hxs'⟩ := simpler_cons (st := .Boolean true) (l := orFlat u) hlF
+  have hX : ∀ z ∈ ℓ :: xs', NoLets z ∧ ∀ c g, Side c g D.b1 v → Kn o D c g z := fun z hz =>
+    hZ z (by rcases List.mem_cons.mp hz with rfl | hz; exact List.mem_cons_self; exact List.mem_cons_of_mem _ (hxs' z hz))
+  have hdn : ∀ {p : SmtTerm} {A K : SmtTerm → Prop} {t : SmtTerm}, NoCall o t → Der o D p A K t :=
+    fun h _ _ _ => cl_of_noCall h
+  -- the groups: all operands, the first group starts with `ℓ` and has no calls
+  have hsimple : ∀ {fs : List SmtTerm} {x : SmtTerm}, isSimple o fs x = true → NoCall o x :=
+    fun h => noCall_of_free (free_of_isSimple h)
+  rw [orC_eq, hfl, hxs]
+  cases xs' with
+  | nil => exact hLn.1 D D.q _ _ [] ℓ none (hdn hlc) hln
+  | cons y ys =>
+  simp only
+  cases n with
+  | zero => rw [Gen.rec]; exact hO.ck_floorN _ _
+  | succ m =>
+  have hA : orOf (ℓ :: y :: ys) = .or ℓ ((y :: ys).foldr .or (.Boolean false)) := rfl
+  rw [hA]
+  unfold Gen.rec
+  simp only [hO.specialOr, Bool.false_eq_true, ↓reduceIte, show assumeOf (.or ℓ ((y :: ys).foldr .or (.Boolean false)))
+    = none from rfl, show letOf (.or ℓ ((y :: ys).foldr .or (.Boolean false))) = none from rfl]
+  rw [show orParts (.or ℓ ((y :: ys).foldr .or (.Boolean false))) = ℓ :: y :: ys from by
+    simp only [orParts, orParts_foldr]]
+  cases m with
+  | zero => rw [recOr]; exact hO.ck_floorN _ _
+  | succ m' =>
+  rw [recOr]
+  have hfl' := simpleGroups_flatten o [] (ℓ :: y :: ys) negatedF
+  have hsh := simpleGroups_shape o [] (ℓ :: y :: ys) negatedF
+  have hmem : ∀ G ∈ simpleGroups o [] (ℓ :: y :: ys) negatedF, ∀ e ∈ G, e ∈ ℓ :: y :: ys :=
+    fun G hG e he => mem_simpleGroups hG he
+  have hnG : ∀ G ∈ simpleGroups o [] (ℓ :: y :: ys) negatedF, NoLets (orC G) := fun G hG =>
+    noLets_orC fun e he => (hX e (hmem G hG e he)).1
+  split
+  · rename_i g heq
+    -- one group: all of the operands, which are simple
+    cases hsg : simpleGroups o [] (ℓ :: y :: ys) negatedF with
+    | nil => rw [hsg] at heq; simp at heq
+    | cons G Gs =>
+    rw [hsg] at heq hfl' hsh
+    simp only [List.map_cons, List.cons.injEq, List.map_eq_nil_iff] at heq
+    obtain ⟨rfl, rfl⟩ := heq
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at hfl'
+    subst hfl'
+    rcases (hsh _ List.mem_cons_self).2 with ⟨q, hq⟩ | hall
+    · simp at hq
+    · exact ck_pure trivial fun t ht => ht ▸ hdn fun fi hfi => by
+        obtain ⟨e, he, hfe⟩ := hO.callIn_orC hfi
+        obtain ⟨f, hf⟩ := hall e he
+        exact hsimple hf fi hfe
+  rename_i hne1
+  refine ck_bind (ck_fresh hO _ _) fun r ⟨kr, hr⟩ => ?_
+  subst hr
+  refine ck_bind (Q := fun _ => True) (R := fun _ _ => False) ?_ fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
+    ck_pure trivial fun t ht => by subst ht; exact hO.der_fresh _ _ _
+  cases hsg : simpleGroups o [] (ℓ :: y :: ys) negatedF with
+  | nil => rw [hsg] at hfl'; simp at hfl'
+  | cons G0 Gs =>
+  rw [hsg] at hfl' hsh hmem hnG
+  have hG0 : G0 ≠ [] := (hsh G0 List.mem_cons_self).1
+  obtain ⟨g0, G0', rfl⟩ := List.exists_cons_of_ne_nil hG0
+  simp only [List.flatten_cons, List.cons_append, List.cons.injEq] at hfl'
+  obtain ⟨rfl, -⟩ := hfl'
+  have hc0 : NoCall o (orC (g0 :: G0')) := by
+    rcases (hsh _ List.mem_cons_self).2 with ⟨q, hq⟩ | hall
+    · simp only [List.cons.injEq] at hq; obtain ⟨rfl, rfl⟩ := hq
+      intro fi hfi
+      obtain ⟨e, he, hfe⟩ := hO.callIn_orC hfi
+      rw [List.mem_singleton] at he; subst he; exact hlc fi hfe
+    · intro fi hfi
+      obtain ⟨e, he, hfe⟩ := hO.callIn_orC hfi
+      obtain ⟨f, hf⟩ := hall e he
+      exact hsimple hf fi hfe
+  cases Gs with
+  | nil => exact (hne1 _ (by rw [hsg]; rfl)).elim
+  | cons G1 Gs' =>
+  simp only [List.map_cons]
+  cases m' with
+  | zero =>
+    rw [orChain]
+    exact ck_bind (hO.ck_floorN _ _) fun v _ => ck_bind (ck_guarded (.inl rfl)
+      (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inr rfl)))) fun _ _ => ck_pure trivial fun _ h => h.elim
+  | succ j =>
+  have hLj := hLs j (by omega)
+  rw [orChain]
+  · refine CKr.ck (ckr_bind ((hLj.1 D D.q _ _ [] (orC (g0 :: G0')) _ (hdn hc0)
+      (hnG _ List.mem_cons_self)).out) fun x' ⟨_, hrun⟩ => ckr_bind (ck_fresh_blk hO) fun b hb => ?_)
+    have hout : Out o (orC (g0 :: G0')) x' := by
+      obtain ⟨n', p', fs', pol', st', h⟩ := hrun
+      exact ⟨n', p', fs', pol', st', .inl hc0, h⟩
+    refine ckr_define_bind hb (.inl rfl) (hO.der_notC (Der.of (.inl (.inr rfl)))) ?_
+    refine ckr_bind (ck_guarded (.inl rfl) (hO.der_impliesC 1000 (hO.der_notC (Der.of (.inr rfl)))
+      (hO.der_fresh _ _ _))) fun _ _ => ?_
+    refine ckr_child_bind (hLj.2.2.2.2 D b (fun _ => False) (· ∈ orC G1 :: Gs'.map orC) _ _ _ none
+      (hO.freshLeaf kr _ _) fun z hz => ⟨Der.of hz, ?_⟩) (.inr rfl) (fun c hrs z hz => ?_)
+      fun _ => ck_pure trivial fun _ h => h.elim
+    · simp only [List.mem_cons, List.mem_map] at hz
+      rcases hz with rfl | ⟨G, hG, rfl⟩
+      · exact hnG G1 (by simp)
+      · exact hnG G (by simp [hG])
+    · have hrow := hrs _ (List.mem_append_right _ (List.mem_singleton_self _))
+      have hside := hS c b D.q x' _ b _ hrow hout List.mem_cons_self .here
+      have hG : ∃ G, (G = G1 ∨ G ∈ Gs') ∧ z = orC G := by
+        simp only [List.mem_cons, List.mem_map] at hz
+        rcases hz with rfl | ⟨G, hG, rfl⟩
+        · exact ⟨G1, .inl rfl, rfl⟩
+        · exact ⟨G, .inr hG, rfl⟩
+      obtain ⟨G, hG, rfl⟩ := hG
+      exact hO.cl_orC fun e he => (hX e (hmem G (by rcases hG with rfl | hG <;> simp [*]) e he)).2 c b hside
+  · exact fun h => nomatch h
 
 end
 
