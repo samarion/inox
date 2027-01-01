@@ -336,7 +336,7 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     (fun t ht => Bool.and_eq_true_iff.2 ⟨paramTyOk_declared har t ht, keyOk_declared har t ht⟩)
     (fun t ht => keyOk_declared har t ht) (fun g ts _ => hco g ts)
     (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
-  have hg0 : gapFree C.names { K_of C with quant := false } b = true := gapFree_pure hq
+  have hg0 : gapFree C.names { K_of C with quant := false } b = true := gapFree_pure (K := { K_of C with quant := false }) hq
     (fun t ht => Bool.and_eq_true_iff.2 ⟨paramTyOk_declared har t ht, keyOk_declared har t ht⟩)
     (fun t ht => keyOk_declared har t ht) (fun g ts _ => hco g ts)
     (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
