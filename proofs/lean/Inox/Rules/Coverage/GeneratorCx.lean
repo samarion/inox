@@ -322,7 +322,7 @@ theorem guardedSteps_any {mk : native_String → Bool} {c : native_String} (hc :
 /-- Each step of `c` is by `v`, where each clause that defines `c` is `v`. -/
 theorem guardedSteps_only {mk : native_String → Bool} {c : native_String} {v : SmtTerm} :
     ∀ (gs : List (SmtTerm × SmtTerm × Tag)) (acc : List (native_String × SmtTerm)),
-      (∀ q ∈ acc, q.1 = c → q.2 = v) → (∀ y ∈ gs, ∀ T r, y.2.1 = .eq (.UConst c T) r → SmtTerm.imp y.1 y.2.1 = v) →
+      (∀ q ∈ acc, q.1 = c → q.2 = v) → (∀ y ∈ gs, ∀ T r, y.2.1 = .eq (.UConst c T) r → stepTerm y = v) →
       ∀ q ∈ gs.foldl (addStep mk) acc, q.1 = c → q.2 = v
   | [], _, ha, _ => ha
   | y :: gs, acc, ha, hg => by
@@ -346,21 +346,21 @@ theorem guardedSteps_only {mk : native_String → Bool} {c : native_String} {v :
 /-- **The step of a guarded clause**: where no other clause defines its symbol otherwise. -/
 theorem mem_guardedSteps {mk : native_String → Bool} {gs : List (SmtTerm × SmtTerm × Tag)} {x : SmtTerm × SmtTerm × Tag}
     {c : native_String} {T : SmtType} {r : SmtTerm} (hx : x ∈ gs) (he : x.2.1 = .eq (.UConst c T) r) (hc : mk c = true)
-    (hu : ∀ y ∈ gs, ∀ T r, y.2.1 = .eq (.UConst c T) r → SmtTerm.imp y.1 y.2.1 = .imp x.1 x.2.1) :
-    (c, .imp x.1 x.2.1) ∈ guardedSteps mk gs := by
+    (hu : ∀ y ∈ gs, ∀ T r, y.2.1 = .eq (.UConst c T) r → stepTerm y = stepTerm x) :
+    (c, stepTerm x) ∈ guardedSteps mk gs := by
   have h1 := guardedSteps_any hc ⟨T, r, he⟩ gs [] (.inl hx)
   obtain ⟨q, hq, hqc⟩ := List.any_eq_true.mp h1
   have hqc : q.1 = c := by simpa using hqc
   have := guardedSteps_only gs [] (by simp) hu q hq hqc
-  have hq' : q = (c, .imp x.1 x.2.1) := Prod.ext hqc this
+  have hq' : q = (c, stepTerm x) := Prod.ext hqc this
   exact hq' ▸ hq
 
 /-- The clauses define each symbol of `mk` once. -/
 def CxOnce (mk : native_String → Bool) (us : List SmtTerm) : Prop :=
   ∀ u ∈ us, ∀ u' ∈ us, ∀ c, mk c = true → CxDefines u c → CxDefines u' c → u = u'
 
-/-- The guarded clauses and their printed forms. -/
-def guardedAll (c : Clauses) : List SmtTerm := c.guarded.map fun q => .imp q.1 q.2.1
+/-- The guarded clauses as the model reads them (`stepTerm`): the printed ones in their printed forms. -/
+def guardedAll (c : Clauses) : List SmtTerm := c.guarded.map stepTerm
 
 /-- **The checker's steps of a counterexample are the model's**: where the guarded clauses, the hidden
 ones among them, and the rest of the printed ones define each symbol of `mk` once, and no definition is a
@@ -374,28 +374,47 @@ theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
   intro p hp
   obtain ⟨hmk, hd, hu⟩ := (cxStepsOf_once mk _).2 p hp
   have hu' : p.2 ∈ guardedAll c ++ c.all.map (·.1) := List.mem_append_right _ hu
-  unfold Clauses.steps
+  -- a symbol of a path: its one defining clause is the path
+  by_cases hpn : p.1 ∈ c.pathNames
+  · obtain ⟨⟨b, g, e, t⟩, hq', hn⟩ := List.mem_filterMap.mp hpn
+    obtain ⟨T, rfl⟩ : ∃ T, b = .UConst p.1 T := by
+      simp only at hn; unfold nameOf at hn; split at hn
+      · next d T => cases hn; exact ⟨T, rfl⟩
+      · cases hn
+    have hmem : SmtTerm.eq (.UConst p.1 T) (andC [g, e]) ∈ guardedAll c ++ c.all.map (·.1) :=
+      List.mem_append_right _ (List.mem_map.mpr ⟨(_, t), List.mem_append_left _ (List.mem_append_right _
+        (List.mem_map.mpr ⟨(_, g, e, t), hq', rfl⟩)), rfl⟩)
+    have he := hon _ hmem _ hu' p.1 hmk (.inr ⟨T, _, rfl⟩) hd
+    refine Clauses.mem_steps.mpr (.inl (List.mem_filterMap.mpr ⟨(.UConst p.1 T, g, e, t), hq', ?_⟩))
+    simp only [nameOf, Option.map_some]
+    exact congrArg some (Prod.ext rfl he)
+  have hk : c.keeps p = true := by simpa [Clauses.keeps] using hpn
+  rw [Clauses.mem_steps]
   simp only [Clauses.all, List.map_append, List.map_map, List.mem_append, List.mem_map, Function.comp,
     List.mem_filter] at hu
   rcases hu with (⟨q, ⟨hq, hqh⟩, hqe⟩ | ⟨q, hq, hqe⟩) | ⟨q, hq, hqe⟩
   · -- a guarded clause
-    refine List.mem_append_left _ (List.mem_append_right _ ?_)
+    refine .inr (.inl ⟨?_, hk⟩)
     obtain ⟨b, e, t⟩ := q
     simp only at hqe hqh hq
     rcases hd with ⟨b', T, r, hb⟩ | ⟨T, r, hb⟩
     · rw [← hqe] at hb
       cases hb
-      have hp' : p = (p.1, .imp b (.eq (.UConst p.1 T) r)) := Prod.ext rfl (by rw [← hqe])
+      have hst : stepTerm (b, .eq (.UConst p.1 T) r, t) = .imp b (.eq (.UConst p.1 T) r) := by
+        have : hiddenTag t = false := by simpa using hqh
+        simp only [stepTerm, this]; rfl
+      have hp' : p = (p.1, stepTerm (b, .eq (.UConst p.1 T) r, t)) := Prod.ext rfl (by rw [hst, ← hqe])
       rw [hp']
       refine mem_guardedSteps (x := (b, .eq (.UConst p.1 T) r, t)) hq rfl hmk ?_
       intro y hy T' r' hye
-      have hym : SmtTerm.imp y.1 y.2.1 ∈ guardedAll c ++ c.all.map (·.1) :=
+      have hym : stepTerm y ∈ guardedAll c ++ c.all.map (·.1) :=
         List.mem_append_left _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
-      exact hon _ hym _ (by rw [hqe]; exact hu') p.1 hmk (.inl ⟨y.1, T', r', by rw [hye]⟩)
+      rw [hst]
+      exact hon _ hym _ (by rw [hqe]; exact hu') p.1 hmk (.inl ⟨_, T', r', by simp only [stepTerm]; rw [hye]⟩)
         (.inl ⟨b, T, r, rfl⟩)
     · rw [← hqe] at hb; cases hb
   · -- a path
-    refine List.mem_append_left _ (List.mem_append_left _ ?_)
+    refine .inl ?_
     obtain ⟨b, g, e, t⟩ := q
     simp only at hqe
     rcases hd with ⟨b', T, r, hb⟩ | ⟨T, r, hb⟩
@@ -407,7 +426,7 @@ theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
       simp only [nameOf, Option.map_some]
       exact congrArg some (Prod.ext rfl hqe)
   · -- a definition
-    refine List.mem_append_right _ ?_
+    refine .inr (.inr ⟨?_, hk⟩)
     unfold defSteps
     refine List.mem_filterMap.mpr ⟨q, hq, ?_⟩
     rcases hd with ⟨b', T, r, hb⟩ | ⟨T, r, hb⟩
