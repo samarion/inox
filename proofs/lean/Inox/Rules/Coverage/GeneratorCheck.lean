@@ -80,7 +80,7 @@ theorem free_of_freeB {o : Ops} {t : SmtTerm} (h : freeB o t = true) : Free (fun
   free_weakenP (fun u hu => by simp [hu]) (free_of_allFree t h)
 
 /-- The conditions of `Tame` at the root of `e`. -/
-def tameRootB (o : Ops) (e : SmtTerm) : Bool :=
+def tameRootB (o : Ops) (v : Bool) (e : SmtTerm) : Bool :=
   !o.special e &&
   (match assumeOf e with
     | some (c, _) => freeB o c && !mentions o.special 1000 c
@@ -91,24 +91,31 @@ def tameRootB (o : Ops) (e : SmtTerm) : Bool :=
     | _ => true) &&
   (structural e || (argsOf e).all fun a => (entered e).contains a || freeB o a) &&
   (match e with
-    | .and _ _ => decide (2 ≤ (andParts e).length) && (andParts e).all fun q => decide (andC [q] = q)
-    | .or _ _ => decide (2 ≤ (orParts e).length) && (orParts e).all fun q => decide (orC [q] = q)
+    | .and _ _ => (!v || decide (2 ≤ (andParts e).length)) && (andParts e).all fun q => decide (andC [q] = q)
+    | .or _ _ => (!v || decide (2 ≤ (orParts e).length)) && (orParts e).all fun q => decide (orC [q] = q)
     | .imp _ y => decide (orC [y] = y)
     | _ => true) &&
   (bodiesOf e).all fun b => allFree (fun s => !o.call s && (letVarOf s).isNone) b
 
-/-- `e` is tame: its root and its operands are. -/
-def tameB (o : Ops) (e : SmtTerm) : Bool := allSub (tameRootB o) e
+/-- `e` is tame where `v` says whether `rec` visits it: its root and its operands are. -/
+def tameAtB (o : Ops) (v : Bool) (e : SmtTerm) : Bool :=
+  tameRootB o v e && (argsOf e).attach.all fun a => tameAtB o (decide (a.1 ∈ visited e)) a.1
+termination_by sizeOf e
+decreasing_by exact argsOf_lt a.2
 
-theorem tame_of_allSub {o : Ops} : ∀ e, (∀ x, SubIn e x → tameRootB o x = true) → Tame o e
-  | e, h => by
-      have hr := h e .refl
+def tameB (o : Ops) (e : SmtTerm) : Bool := tameAtB o true e
+
+theorem tameAt_of_tameAtB {o : Ops} : ∀ v e, tameAtB o v e = true → TameAt o v e
+  | v, e, h => by
+      unfold tameAtB at h
+      simp only [Bool.and_eq_true, List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
+      obtain ⟨hr, hargs⟩ := h
       unfold tameRootB at hr
       simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none, Bool.or_eq_true,
         List.all_eq_true] at hr
       obtain ⟨⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hv⟩, hf⟩, hst⟩, hshape⟩, hbod⟩ := hr
       refine ⟨hs, fun c b hab => ?_, hl, hv, fun f a he => ?_, fun hs' a ha' hen => ?_, fun x y he => ?_,
-        fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' => tame_of_allSub a fun x hx => h x (.arg ha' hx)⟩
+        fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' => tameAt_of_tameAtB _ a (hargs a ha')⟩
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
         exact ⟨free_of_freeB ha.1, ha.2⟩
@@ -121,19 +128,19 @@ theorem tame_of_allSub {o : Ops} : ∀ e, (∀ x, SubIn e x → tameRootB o x = 
           · exact (hen (List.contains_iff_mem.mp h')).elim
           · exact free_of_freeB h'
       · subst he
-        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hshape
-        exact hshape
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
       · subst he
-        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hshape
-        exact hshape
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hshape
+        exact ⟨fun hv => by rcases hshape.1 with h | h <;> simp_all, hshape.2⟩
       · subst he
         simpa using hshape
       · exact free_weakenP (fun u hu => by cases hc : o.call u <;> simp_all) (free_of_allFree b (hbod b hb))
-termination_by e => sizeOf e
+termination_by _ e => sizeOf e
 decreasing_by exact argsOf_lt ha'
 
 theorem tame_of_tameB {o : Ops} {e : SmtTerm} (h : tameB o e = true) : Tame o e :=
-  tame_of_allSub e (allSub_sound h)
+  tameAt_of_tameAtB true e h
 
 /-- The rows of the paths of `c` are printed by `define` steps of `sts` through `w` and `v`, and `v` expands
 each blocker to its row. -/

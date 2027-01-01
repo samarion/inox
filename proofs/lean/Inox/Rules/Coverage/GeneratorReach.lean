@@ -1593,17 +1593,55 @@ def structural : SmtTerm → Bool
   | .Apply _ _ | .ite _ _ _ | .and _ _ | .or _ _ | .imp _ _ => true
   | _ => false
 
-inductive Tame (o : Ops) : SmtTerm → Prop
-  | mk {e : SmtTerm} : o.special e = false →
+/-- `t` is a conjunction, or a disjunction. -/
+def isAndB : SmtTerm → Bool
+  | .and _ _ => true
+  | _ => false
+
+def isOrB : SmtTerm → Bool
+  | .or _ _ => true
+  | _ => false
+
+/-- The operands of `e` that `rec` visits as terms of their own: all of them but the rest of a conjunction
+(disjunction) after its first operand, if it is a conjunction (disjunction) too. Logos reads `(and a b)` as
+`(and a (and b true))`, and `rec` visits `a` and `b` but not `(and b true)`, which has one operand only. -/
+def visited : SmtTerm → List SmtTerm
+  | .and x y => if isAndB y then [x] else [x, y]
+  | .or x y => if isOrB y then [x] else [x, y]
+  | e => argsOf e
+
+/-- `TameAt o v e`, where `v` says whether `rec` visits `e` (otherwise `e` is the rest of a conjunction or
+disjunction): the conditions of `Tame`, the count of the operands of a conjunction or disjunction only where it
+is visited. -/
+inductive TameAt (o : Ops) : Bool → SmtTerm → Prop
+  | mk {v : Bool} {e : SmtTerm} : o.special e = false →
       (∀ c b, assumeOf e = some (c, b) → Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false) →
       letOf e = none → letVarOf e = none →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
       (structural e = false → ∀ a ∈ argsOf e, a ∉ entered e → Free (fun t => o.call t = true) a) →
-      (∀ x y, e = .and x y → 2 ≤ (andParts e).length ∧ ∀ q ∈ andParts e, andC [q] = q) →
-      (∀ x y, e = .or x y → 2 ≤ (orParts e).length ∧ ∀ q ∈ orParts e, orC [q] = q) →
+      (∀ x y, e = .and x y → (v = true → 2 ≤ (andParts e).length) ∧ ∀ q ∈ andParts e, andC [q] = q) →
+      (∀ x y, e = .or x y → (v = true → 2 ≤ (orParts e).length) ∧ ∀ q ∈ orParts e, orC [q] = q) →
       (∀ x y, e = .imp x y → orC [y] = y) →
       (∀ b ∈ bodiesOf e, Free (fun t => o.call t = true ∨ (letVarOf t).isSome = true) b) →
-      (∀ a ∈ argsOf e, Tame o a) → Tame o e
+      (∀ a ∈ argsOf e, TameAt o (decide (a ∈ visited e)) a) → TameAt o v e
+
+abbrev Tame (o : Ops) (e : SmtTerm) : Prop := TameAt o true e
+
+theorem visited_sub {e a : SmtTerm} (h : a ∈ visited e) : a ∈ argsOf e := by
+  cases e <;> simp only [visited] at h
+  case and x y | or x y => split at h <;> simp_all [argsOf]
+  all_goals exact h
+
+theorem visited_eq {e : SmtTerm} (ha : isAndB e = false) (ho : isOrB e = false) : visited e = argsOf e := by
+  cases e <;> simp_all [visited, isAndB, isOrB]
+
+theorem visited_of_markOf {e b a : SmtTerm} (h : markOf e = some b) (ha : a ∈ argsOf e) : a ∈ visited e := by
+  rw [visited_eq (by cases e <;> first | rfl | simp [markOf] at h) (by cases e <;> first | rfl | simp [markOf] at h)]
+  exact ha
+
+theorem visited_of_structural {e a : SmtTerm} (hs : structural e = false) (ha : a ∈ argsOf e) : a ∈ visited e := by
+  rw [visited_eq (by cases e <;> simp_all [structural, isAndB]) (by cases e <;> simp_all [structural, isOrB])]
+  exact ha
 
 theorem free_weakenP {P Q : SmtTerm → Prop} (hPQ : ∀ u, Q u → P u) : ∀ {t : SmtTerm}, Free P t → Free Q t
   | _, .mk hn ha hb => .mk (fun h => hn (hPQ _ h)) (fun a h => free_weakenP hPQ (ha a h))
@@ -1612,7 +1650,11 @@ theorem free_weakenP {P Q : SmtTerm → Prop} (hPQ : ∀ u, Q u → P u) : ∀ {
 section
 variable {o : Ops}
 
-theorem Tame.arg {e a : SmtTerm} (h : Tame o e) (ha : a ∈ argsOf e) : Tame o a := by
+theorem Tame.arg {e a : SmtTerm} (h : Tame o e) (ha : a ∈ argsOf e) (hv : a ∈ visited e) : Tame o a := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => simpa [hv] using h10 a ha
+
+theorem TameAt.arg {v : Bool} {e a : SmtTerm} (h : TameAt o v e) (ha : a ∈ argsOf e) :
+    TameAt o (decide (a ∈ visited e)) a := by
   cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact h10 a ha
 
 /-- The calls of a tame term are outside its quantifiers. -/
@@ -1635,10 +1677,10 @@ theorem Tame.op {e : SmtTerm} (h : Tame o e) (hs : structural e = false) {a : Sm
   cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact h6 hs a ha hn
 theorem Tame.and {x y : SmtTerm} (h : Tame o (.and x y)) :
     2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), andC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact h7 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact ⟨(h7 x y rfl).1 rfl, (h7 x y rfl).2⟩
 theorem Tame.or {x y : SmtTerm} (h : Tame o (.or x y)) :
     2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), orC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact h8 x y rfl
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact ⟨(h8 x y rfl).1 rfl, (h8 x y rfl).2⟩
 theorem Tame.imp {x y : SmtTerm} (h : Tame o (.imp x y)) : orC [y] = y := by
   cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq h10 => exact h9 x y rfl
 
@@ -1675,25 +1717,59 @@ theorem mem_orParts_sub {q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ orParts e → s
     · have := mem_orParts_sub h; simp; omega
 
 /-- The operands of a conjunction are tame where it is, with their sizes. -/
-theorem tame_andParts {q : SmtTerm} : ∀ {e : SmtTerm}, Tame o e → q ∈ andParts e → Tame o q := by
-  intro e he h
-  rcases andParts_cases e with hp | hp | ⟨a, b, rfl⟩
-  · simp [hp] at h
-  · simp [hp] at h; subst h; exact he
-  · simp only [andParts, List.mem_cons] at h
+theorem tameAt_andParts {q : SmtTerm} {v : Bool} {e : SmtTerm} (he : TameAt o v e)
+    (hv : v = true ∨ isAndB e = true) (h : q ∈ andParts e) : Tame o q := by
+  cases e
+  case and a b =>
+    simp only [andParts, List.mem_cons] at h
     rcases h with rfl | h
-    · exact he.arg (by simp [argsOf])
-    · exact tame_andParts (he.arg (by simp [argsOf])) h
+    · have hm : q ∈ visited (.and q b) := by simp only [visited]; split <;> exact List.mem_cons_self
+      simpa [hm] using he.arg (a := q) (by simp [argsOf])
+    · have hb := he.arg (a := b) (by simp [argsOf])
+      refine tameAt_andParts hb ?_ h
+      cases hab : isAndB b
+      · left; simp [visited, hab]
+      · right; rfl
+  case Boolean bb => cases bb <;> simp [andParts] at h; subst h; rcases hv with rfl | hv; exact he; simp [isAndB] at hv
+  all_goals
+    simp only [andParts] at h
+    rw [List.mem_singleton] at h
+    subst h
+    rcases hv with rfl | hv
+    · exact he
+    · exact absurd hv (by first | decide | simp [isAndB])
+termination_by sizeOf e
+decreasing_by simp_all
 
-theorem tame_orParts {q : SmtTerm} : ∀ {e : SmtTerm}, Tame o e → q ∈ orParts e → Tame o q := by
-  intro e he h
-  rcases orParts_cases e with hp | hp | ⟨a, b, rfl⟩
-  · simp [hp] at h
-  · simp [hp] at h; subst h; exact he
-  · simp only [orParts, List.mem_cons] at h
+theorem tame_andParts {q : SmtTerm} {e : SmtTerm} (he : Tame o e) (h : q ∈ andParts e) : Tame o q :=
+  tameAt_andParts he (.inl rfl) h
+
+theorem tameAt_orParts {q : SmtTerm} {v : Bool} {e : SmtTerm} (he : TameAt o v e)
+    (hv : v = true ∨ isOrB e = true) (h : q ∈ orParts e) : Tame o q := by
+  cases e
+  case or a b =>
+    simp only [orParts, List.mem_cons] at h
     rcases h with rfl | h
-    · exact he.arg (by simp [argsOf])
-    · exact tame_orParts (he.arg (by simp [argsOf])) h
+    · have hm : q ∈ visited (.or q b) := by simp only [visited]; split <;> exact List.mem_cons_self
+      simpa [hm] using he.arg (a := q) (by simp [argsOf])
+    · have hb := he.arg (a := b) (by simp [argsOf])
+      refine tameAt_orParts hb ?_ h
+      cases hab : isOrB b
+      · left; simp [visited, hab]
+      · right; rfl
+  case Boolean bb => cases bb <;> simp [orParts] at h; subst h; rcases hv with rfl | hv; exact he; simp [isOrB] at hv
+  all_goals
+    simp only [orParts] at h
+    rw [List.mem_singleton] at h
+    subst h
+    rcases hv with rfl | hv
+    · exact he
+    · exact absurd hv (by first | decide | simp [isOrB])
+termination_by sizeOf e
+decreasing_by simp_all
+
+theorem tame_orParts {q : SmtTerm} {e : SmtTerm} (he : Tame o e) (h : q ∈ orParts e) : Tame o q :=
+  tameAt_orParts he (.inl rfl) h
 
 theorem termSize_eq (t : SmtTerm) : termSize t = 1 + ((argsOf t).map termSize).sum := by
   rw [termSize]; simp
@@ -1774,10 +1850,12 @@ def Bare (o : Ops) (t : SmtTerm) : Prop := Free (fun s => ¬ Headless o s) t
 def LetsOk (o : Ops) (t : SmtTerm) : Prop := Free (fun s => ∃ x v, letVarOf s = some (x, v) ∧ ¬ Bare o v) t
 
 /-- A tame term has no lets. -/
-theorem Tame.letsOk {o : Ops} {e : SmtTerm} (h : Tame o e) : LetsOk o e := by
+theorem TameAt.letsOk {o : Ops} {v : Bool} {e : SmtTerm} (h : TameAt o v e) : LetsOk o e := by
   induction h with
   | mk _ _ _ hv _ _ _ _ _ hbd _ ih => exact ⟨fun ⟨_, _, h, _⟩ => (by rw [hv] at h; cases h), ih,
       fun b hb => free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (by simp [h])) (hbd b hb)⟩
+
+theorem Tame.letsOk {o : Ops} {e : SmtTerm} (h : Tame o e) : LetsOk o e := TameAt.letsOk h
 
 
 section
@@ -2999,7 +3077,7 @@ theorem tame_not {x : SmtTerm} (h : Tame o x) : Tame o (.not x) := by
     (fun f a h => by cases h) (fun _ a ha hn => by simp [argsOf, entered] at ha hn; exact absurd ha hn)
     (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun b hb => by simp [bodiesOf] at hb) (fun a ha => ?_)
-  simp [argsOf] at ha; subst ha; exact h
+  simp [argsOf] at ha; subst ha; simpa [visited, argsOf] using h
 
 theorem andHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : AndHyp o e₀ n L gs)
     {k : Nat} (hk : k < gs.length) : (NoCall o (andC gs[k]) ∧ LetsOk o (andC gs[k])) ∨ (Tame o (andC gs[k]) ∧ 3 * termSize (andC gs[k]) + k + 1 < n ∧
@@ -3119,7 +3197,7 @@ theorem spec_rec : ∀ n : Nat,
           (fun P => PathLits o start P p L) (fun P r => Calls o start e₀ P p r) := by
         intro hs a ha
         by_cases hen : a ∈ entered e
-        · exact hrec p fs a none L true (.inr ⟨ht.arg ha, hsub a ha, fun L' s hs hw => hctx L' s hs (.op hen hw),
+        · exact hrec p fs a none L true (.inr ⟨ht.arg ha (visited_of_structural hs ha), hsub a ha, fun L' s hs hw => hctx L' s hs (.op hen hw),
             fun h => by cases h⟩)
         · exact hrec p fs a none L true (.inl ⟨noCall_of_free (ht.op hs ha hen), ht.letsOk.arg ha⟩)
       unfold rec
@@ -3137,7 +3215,7 @@ theorem spec_rec : ∀ n : Nat,
             (noCall_of_free hc) (free_assumeOf hab ht.letsOk).1) fun _ _ h => h.1
         have hbr : Spec o start e₀ (rec o n p fs b pol) (fun P => PathLits o start P p L)
             (fun P r => Calls o start e₀ P p r) :=
-          hrec p fs b pol L top (.inr ⟨ht.arg hb, hsub b hb, fun L' s hs hw => hctx L' s hs (.mark hmark hw),
+          hrec p fs b pol L top (.inr ⟨ht.arg hb (visited_of_markOf hmark hb), hsub b hb, fun L' s hs hw => hctx L' s hs (.mark hmark hw),
             fun h => by rw [(htop h).2] at hmark; cases hmark⟩)
         split
         · refine spec_failFresh hO mono_pathLits p c fun f hf => ?_
@@ -3178,12 +3256,12 @@ theorem spec_rec : ∀ n : Nat,
             (fun b hb => by simp [bodiesOf] at hb)
         simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl
-        · exact hrec p fs _ none L false (.inr ⟨ht.arg (by simp [argsOf]), hsub _ (by simp [argsOf]),
+        · exact hrec p fs _ none L false (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]), hsub _ (by simp [argsOf]),
             fun L' s hs hw => hctx L' s hs (.fn hw), fun _ => ht.app⟩)
-        · exact hrec p fs _ none L true (.inr ⟨ht.arg (by simp [argsOf]), hsub _ (by simp [argsOf]),
+        · exact hrec p fs _ none L true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]), hsub _ (by simp [argsOf]),
             fun L' s hs hw => hctx L' s hs (.arg hw), fun h => by cases h⟩)
       case not x =>
-        exact spec_bind mono_pathLits (hrec p fs x _ L true (.inr ⟨ht.arg (by simp [argsOf]), hsub _ (by simp [argsOf]),
+        exact spec_bind mono_pathLits (hrec p fs x _ L true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]), hsub _ (by simp [argsOf]),
           fun L' s hs hw => hctx L' s hs (.op (by simp [entered]) hw), fun h => by cases h⟩)) fun x' =>
           spec_pure fun P hp => calls_not hO hp.2
       case imp l r =>
@@ -3194,10 +3272,10 @@ theorem spec_rec : ∀ n : Nat,
           have hr1 := termSize_pos r
           simp only [termSize_imp] at hfuel
           rcases j with _ | _ | j
-          · refine ⟨tame_not hO (ht.arg (by simp [argsOf])), orC_single_not l, ?_, fun L' s hs hw => ?_⟩
+          · refine ⟨tame_not hO (ht.arg (by simp [argsOf]) (by simp [visited, argsOf])), orC_single_not l, ?_, fun L' s hs hw => ?_⟩
             · simp only [List.getElem_cons_zero, termSize_not]; omega
             · have := hctx L' s hs (.impL (within_not hO hw hs)); simpa using this
-          · refine ⟨ht.arg (by simp [argsOf]), ht.imp, ?_, fun L' s hs hw => ?_⟩
+          · refine ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]), ht.imp, ?_, fun L' s hs hw => ?_⟩
             · simp only [List.getElem_cons_succ, List.getElem_cons_zero]; omega
             · have := hctx (orLits (.not l) ++ L') s hs (.impR (by simp [orLits]) (hw.mono fun x hx => by simp [hx]))
               simpa [orLits] using this
@@ -3218,17 +3296,17 @@ theorem spec_rec : ∀ n : Nat,
         · refine spec_bindQ (spec_fresh o "b" .Bool) (fun b1 hb1 => ?_) mono_pathLits
           refine spec_bindQ (spec_fresh o "b" .Bool) (fun b2 hb2 => ?_) mono_pathLits
           refine spec_bindQ (spec_fresh_noCall hO "e" _) (fun r hr => ?_) mono_pathLits
-          refine spec_bind mono_pathLits (spec_run (hrec p fs c none L true (.inr ⟨ht.arg (by simp [argsOf]),
+          refine spec_bind mono_pathLits (spec_run (hrec p fs c none L true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]),
             by omega, fun L' s hs hw => hctx L' s hs (.iteCond hmk hw), fun h => by cases h⟩))) fun c' => ?_
           refine spec_bind (by mono) (spec_define _ _ (by mono) hb1 fun P hp => hp.2.1) fun _ => ?_
           refine spec_bind (by mono) (spec_define _ _ (by mono) hb2 fun P hp => calls_notC hO hp.1.2.1) fun _ => ?_
-          refine spec_bind (by mono) (spec_own (spec_pre (hrec b1 _ t pol (L ++ [(c, true)]) true (.inr ⟨ht.arg (by simp [argsOf]),
+          refine spec_bind (by mono) (spec_own (spec_pre (hrec b1 _ t pol (L ++ [(c, true)]) true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]),
             by omega, fun L' s hs hw => by
               have := hctx ((c, true) :: L') s hs (.iteThen hmk (by simp) (hw.mono fun x hx => by simp [hx]))
               simpa using this, fun h => by cases h⟩)) fun P hp =>
             PathLits.step hp.1.1.1 hp.1.2 (Origin.pos ⟨n, p, fs, none, hp.1.1.2.2⟩))) fun t' => ?_
           refine spec_bind (by mono) (spec_guarded _ _ _ fun P hp => calls_eq hO hr hp.2) fun _ => ?_
-          refine spec_bind (by mono) (spec_own (spec_pre (hrec b2 _ el pol (L ++ [(c, false)]) true (.inr ⟨ht.arg (by simp [argsOf]),
+          refine spec_bind (by mono) (spec_own (spec_pre (hrec b2 _ el pol (L ++ [(c, false)]) true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]),
             by omega, fun L' s hs hw => by
               have := hctx ((c, false) :: L') s hs (.iteElse hmk (by simp) (hw.mono fun x hx => by simp [hx]))
               simpa using this, fun h => by cases h⟩)) fun P hp =>
