@@ -3224,7 +3224,8 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       dropTys := fun _ h => h
       lam := fun _ _ => trivial
       keyTy := fun _ h => keyTy_sigOf h
-      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn) }
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn)
+      quant := fun _ h => by simp [K_of, K0] at h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs

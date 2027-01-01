@@ -341,7 +341,7 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     simp [gapFree, anyE, gapE, hg]
     exact ⟨hpk, fun t ht => noBags_mem hpn t ht⟩
   · simp only [bagsOk]
-    refine bagsOk_K_of_typed (K' := K_of C) hgen hcs hgtB (by simp [ctx_type]) (fun x t hx => ?_) hg hty
+    refine bagsOk_K_of_typed (K' := K_of C) rfl hgen hcs hgtB (by simp [ctx_type]) (fun x t hx => ?_) hg hty
     rw [ctx_type_append] at hx
     rcases Option.or_eq_some_iff.1 hx with ht' | ⟨-, hx⟩
     · have hm := ctx_type_zip_mem ht'
