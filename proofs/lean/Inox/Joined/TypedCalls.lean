@@ -47,19 +47,31 @@ def eagerIn (t : Expr) : Nat → Expr → Bool
   | 0, e => exprEq 1000 t e
   | n + 1, e => exprEq 1000 t e || (eagerParts e).any (eagerIn t n)
 
+/-- `c` is true whatever the variables `Γ` are, `n` deep: a conjunction of such expressions, a choice between two by
+whether a set is empty, as the unfolded typing of a set is, `true`, a call of a function of `ts` at a part of a
+variable, or an equality of one with itself. -/
+def heldPlain (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) : Nat → Expr → Bool
+  | _, .BooleanLiteral b => b
+  | _, .FunctionInvocation g [] [t] => ts.contains g && (varPart D Γ [] t).isSome
+  | _, .Equals a b => exprEq 1000 a b && (varPart D Γ [] a).any (eqTyCheck D)
+  | n + 1, .And es => es.all (heldPlain D Γ ts n)
+  | n + 1, .IfExpr (.Equals q (.FiniteSet [] A)) a b =>
+    (varPart D Γ [] q).any (fun T => tysEqB [T] [.SetType A] && eqTyCheck D T) && heldPlain D Γ ts n a && heldPlain D Γ ts n b
+  | _, _ => false
+
 /-- `c` is `true`, or the call of a function of `ts` at a part of one of the variables `Γ`, or at an expression
-that is evaluated with `e`, or says that a variable is its own class: that a function that `own` pairs with it
-gives an equal value for it, or is one of the variables `tv`. -/
-def heldCall (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (own : List (Id × Id)) (tv : List Id) (e : Expr) : Expr → Bool
+that is evaluated with `e`, or says that an expression is its own class: that a function that `own` pairs with it
+gives an equal value for it, or is one of the variables `tv`, or is true as `heldPlain` says. -/
+def heldCall (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (own : List (Expr × Id)) (tv : List Id) (e : Expr) : Expr → Bool
   | .FunctionInvocation g [] [t] => ts.contains g && ((varPart D Γ [] t).isSome || eagerIn t 10 e)
-  | .Equals (.Variable y) (.FunctionInvocation g [] [.Variable y']) => y == y' && own.contains (y, g)
+  | .Equals a (.FunctionInvocation g [] [b]) => own.any fun p => p.2 == g && exprEq 1000 p.1 a && exprEq 1000 p.1 b
   | .BooleanLiteral b => b
   | .Variable y => tv.contains y
-  | _ => false
+  | c => heldPlain D Γ ts 10 c
 
 /-- `e` without the assumptions of `heldCall` and the premises of implications that are such ones, `n` deep,
 outside of binders. -/
-def dropCalls (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (own : List (Id × Id)) (tv : List Id) : Nat → Expr → Expr
+def dropCalls (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (own : List (Expr × Id)) (tv : List Id) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, .Assume a b =>
     let a' := dropCalls D Γ ts own tv n a
@@ -221,18 +233,101 @@ end
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
 
-/-- **An expression has the value that it has without the typings that it assumes of applications.** -/
-theorem dropCalls_ok [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
+theorem heldPlain_true [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
-    {m : Int} (hm : 1 ≤ m) {own : List (Id × Id)} (hown : ∀ p ∈ own, feval G O P m (.Env [] bs)
-      (.Equals (.Variable p.1) (.FunctionInvocation p.2 [] [.Variable p.1])) = .Ok (.BoolV true))
+    {m : Int} (hm : 1 ≤ m) : ∀ (n : Nat) (c : Expr), heldPlain D Γ ts n c = true →
+      feval G O P m (.Env [] bs) c = .Ok (.BoolV true) := by
+  have part : ∀ {t : Expr} {T : Ty}, varPart D Γ [] t = some T →
+      ∃ w, feval G O P m (.Env [] bs) t = .Ok w ∧ HasV D w T := fun {t T} hT =>
+    let ⟨w, hw, hwT, _⟩ := varPart_eval hD hPD hvs hbs (G := G) (O := O) (K := []) (fun p hp => by cases hp) t hT
+    ⟨w, hw m, hwT⟩
+  intro n
+  induction n with
+  | zero =>
+    intro c h
+    unfold heldPlain at h
+    split at h
+    · subst h; rw [fevalA]
+    · simp only [Bool.and_eq_true, List.contains_iff_mem] at h
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h.2
+      obtain ⟨w, hw, -⟩ := part hT
+      rw [fevalA]
+      simp only [feval_listA, hw, env_types]
+      exact hts _ h.1 w m hm
+    · simp only [Bool.and_eq_true] at h
+      obtain rfl := exprEq_eq _ _ _ h.1
+      obtain ⟨T, hT, hE⟩ := (Option.any_eq_true ..).mp h.2
+      obtain ⟨w, hw, hwT⟩ := part hT
+      rw [feval_equals_ok hw hw, value_eq_hasV hD hO _ hPD (eqTy_of_check hD hE) hwT hwT]
+      simp
+    all_goals first | cases h | contradiction
+  | succ n ih =>
+    intro c h
+    unfold heldPlain at h
+    split at h
+    · subst h; rw [fevalA]
+    · simp only [Bool.and_eq_true, List.contains_iff_mem] at h
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h.2
+      obtain ⟨w, hw, -⟩ := part hT
+      rw [fevalA]
+      simp only [feval_listA, hw, env_types]
+      exact hts _ h.1 w m hm
+    · simp only [Bool.and_eq_true] at h
+      obtain rfl := exprEq_eq _ _ _ h.1
+      obtain ⟨T, hT, hE⟩ := (Option.any_eq_true ..).mp h.2
+      obtain ⟨w, hw, hwT⟩ := part hT
+      rw [feval_equals_ok hw hw, value_eq_hasV hD hO _ hPD (eqTy_of_check hD hE) hwT hwT]
+      simp
+    · next k es e =>
+      cases e
+      have hand : ∀ es : List Expr, (∀ c ∈ es, heldPlain D Γ ts n c = true) →
+          feval_and G O P m (.Env [] bs) es = .Ok (.BoolV true) := by
+        intro es
+        induction es with
+        | nil => intro _; simp [feval_andA]
+        | cons e es ihs =>
+          intro h
+          simp only [feval_andA, feval_boolA, ih e (h e (.head _)), ihs fun c hc => h c (.tail _ hc)]
+          simp
+      rw [fevalA]
+      exact hand es (List.all_eq_true.mp h)
+    · next k q A a b e =>
+      cases e
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      obtain ⟨T, hT, h1⟩ := (Option.any_eq_true ..).mp h1
+      simp only [Bool.and_eq_true] at h1
+      obtain ⟨w, hw, hwT⟩ := part hT
+      have h0 := tysEqB_eq h1.1
+      simp only [List.cons.injEq, and_true] at h0
+      subst h0
+      have he : feval G O P m (.Env [] bs) (.FiniteSet [] A) = .Ok (.SetV A []) := by
+        simp [fevalA, feval_listA, set_insert_all, env_types, resolve_empty hO]
+      have he' : HasV D (.SetV A []) (.SetType A) := by
+        obtain ⟨B, xs, rfl, -, hA, -⟩ := hasV_set hwT
+        simp only [HasV] at hwT
+        exact hasV_set_of hA hwT.2.1.2 (by simp)
+      have hc := (feval_equals_ok hw he).trans
+        (by rw [value_eq_hasV hD hO _ hPD (eqTy_of_check hD h1.2) hwT he'])
+      rw [fevalA]
+      simp only [feval_boolA, hc]
+      split <;> simp_all [ih a h2, ih b h3]
+    · cases h
+
+/-- **An expression has the value that it has without the typings that it assumes of applications.** -/
+theorem dropCalls_ok [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
+    {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
+    {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
+    {m : Int} (hm : 1 ≤ m) {own : List (Expr × Id)} (hown : ∀ p ∈ own, feval G O P m (.Env [] bs)
+      (.Equals p.1 (.FunctionInvocation p.2 [] [p.1])) = .Ok (.BoolV true))
     {tv : List Id} (htv : ∀ y ∈ tv, lookup_var bs y = .Ok (.BoolV true)) : ∀ (k : Nat) (e : Expr) (v : Value),
       feval G O P m (.Env [] bs) (dropCalls D Γ ts own tv k e) = .Ok v → feval G O P m (.Env [] bs) e = .Ok v
   | 0, _, _, h => h
   | k + 1, e, v, h => by
-    have ih := dropCalls_ok hD hPD hvs hbs hts hm hown htv k
+    have ih := dropCalls_ok hO hD hPD hvs hbs hts hm hown htv k
     -- a condition of `heldCall` is true where the expression without it has a value
     have held : ∀ (a : Expr) {b' : Expr} {v : Value},
         (condParts (dropCalls D Γ ts own tv k a)).all (heldCall D Γ ts own tv b') = true →
@@ -253,15 +348,17 @@ theorem dropCalls_ok [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
         rw [fevalA]
         simp only [feval_listA, hw, env_types]
         exact hts g hc.1 w m hm
-      · next y g y' =>
-        simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hc
-        obtain ⟨rfl, hc⟩ := hc
-        exact hown _ hc
+      · next a g b =>
+        simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨p, hp, ⟨rfl, h1⟩, h2⟩ := hc
+        obtain rfl := exprEq_eq _ _ _ h1
+        obtain rfl := exprEq_eq _ _ _ h2
+        exact hown _ hp
       · subst hc; rw [fevalA]
       · next y =>
         simp only [List.contains_iff_mem] at hc
         simp only [fevalA, env_vars, htv y hc]
-      · cases hc
+      · exact heldPlain_true hO hD hPD hvs hbs hts hm 10 _ hc
     unfold dropCalls at h
     split at h
     · cases ‹_ = 0›

@@ -555,6 +555,9 @@ structure Link where
   query guards by calls of typing functions, with these functions and their datatypes of Logos
   (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
+  /-- the types of the input, such as those of sets of quotients, whose quantifiers the query guards by a
+  typing symbol over a sort that isn't a datatype, with the kind of their values, the symbol and the sort -/
+  typSyms : List (Ty × LK × Id × Ty) := []
   /-- the sorts of the input with an invariant whose quantifiers the query guards by the invariant,
   with their invariants and the datatypes of Logos of their values (`Inox.Joined.invSortOk`) -/
   invSorts : List (Ty × Id × Id) := []
@@ -4905,6 +4908,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   held := heldSet R.funs R.ctors R.sorts
   heldSel := heldIds R.funs R.ctors R.sorts
   typFns := L.typFns
+  typSyms := L.typSyms
   invSorts := L.invSorts
   shapes i := some (R.ctors.filterMap fun
     | .Constructor c s fs => if s == L.srt i then some (c, Inox.Lowered.fieldNames fs) else none)

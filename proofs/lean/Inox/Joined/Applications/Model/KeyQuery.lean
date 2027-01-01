@@ -1590,7 +1590,7 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     exact ⟨_, hB'⟩
   · -- the skolems of the quantifiers of the input that hold are integers
     have hSk : ∀ y T, (skolemVars L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).lookup y = some T →
-        (uwitKind (L.sig R).instOf T).isSome = true → ∃ v, lookup_var (env_vars (Env.Env [] bs')) y = .Ok v ∧
+        (dataLike T || (uwitKind (L.sig R).instOf T).isSome) = true → ∃ v, lookup_var (env_vars (Env.Env [] bs')) y = .Ok v ∧
           UWitV O (linkProgram R r L0) v T := by
       intro y T hy _
       obtain ⟨hm, hpT⟩ := List.mem_filter.mp (Inox.Lowered.mem_of_lookup hy)
