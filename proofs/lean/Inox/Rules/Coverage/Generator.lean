@@ -818,8 +818,8 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
     mergeLoop o r cond ms k rest' mb' (replaceCall tc v T) (replaceCall ec v E)
 
 /-- `mergeCalls` on the guarded clauses from the `k0`-th, the branch of `cond` up to the `k1`-th and the
-other branch after it: the merged calls are defined first, then the clauses of the branches, with the
-calls replaced. Where no call is merged, the clauses are kept as they are. -/
+other branch after it: the clauses of the branches, with the calls replaced, then the definitions of the
+merged calls. Where no call is merged, the clauses are kept as they are. -/
 def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) (k0 k1 : Nat) : G Unit := do
   let c ← get
   let gs := c.clauses.guarded
@@ -829,7 +829,8 @@ def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm
   if ms.isEmpty then pure () else do
   modifyC fun c => { c with guarded := gs.take k0 }
   let (T', E') ← mergeLoop o r cond c.clauses.meanings ms.length ms [] T E
-  modifyC fun c => { c with guarded := c.guarded ++ T' ++ E' }
+  -- the clauses of the branches come before those of the merged calls (Inox stores them so)
+  modifyC fun c => { c with guarded := gs.take k0 ++ T' ++ E' ++ c.guarded.drop k0 }
 
 end G
 
