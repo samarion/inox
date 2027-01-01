@@ -668,12 +668,12 @@ trait TemplateGenerator { self: Templates =>
         v <- e match { case Equals(v: Variable, _) => Some(v) case _ => None }
       } yield (v, b, e)
       val reads: Map[Variable, Seq[Expr]] =
-        (clauses.flatMap { case (v, b, e) => Seq(v -> b, v -> e) } ++ fixedReads).groupMap(_._1)(_._2)
-      val pending: Set[Expr] = (thenCall +: elseCall +: toMerge.flatMap(p => Seq(p._1._1, p._2._1))).toSet
+        (clauses.flatMap { case (v, b, e) => Seq(v -> b, v -> e) } ++ fixedReads).orderedGroupMap(_._1)(_._2)
+      val pending: Set[Expr] = (thenCall +: elseCall +: toMerge.flatMap(p => Seq(p._1._1, p._2._1))).toOrderedSet
       def readBy(es: Iterable[Expr]): Seq[Variable] =
         es.toSeq.flatMap(e => exprOps.variablesOf(e)).filter(reads.contains)
 
-      var seen = Set.empty[Variable]
+      var seen: Set[Variable] = OrderedSet.empty[Variable]
       var front = readBy(thenCall.args ++ elseCall.args ++ thenBlockers ++ elseBlockers)
       while (front.nonEmpty) {
         val v = front.head
@@ -737,11 +737,17 @@ trait TemplateGenerator { self: Templates =>
       }
     }}
 
+    // the clauses of the branches come before those of the merged calls, so that a clause of a
+    // merged argument that reads as a definition of a symbol of a branch (the condition of an
+    // assumption that is an equation) is read after the definition of that symbol
+    val mergedGuarded = builder.guardedExprs
+    builder.guardedExprs = OrderedMap.empty
     for ((guarded, tagged) <- Seq(thenGuarded -> thenTags, elseGuarded -> elseTags); (b, es) <- guarded;
          (e, tag) <- es zip tagged(b)) {
       builder.storeGuarded(b, e)
       for (t <- tag if loggingRules) builder.tags += Implies(b, e) -> t
     }
+    builder.guardedExprs = builder.guardedExprs `merge` mergedGuarded
     builder.result
   }
 
