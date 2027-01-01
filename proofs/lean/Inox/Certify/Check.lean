@@ -825,15 +825,43 @@ def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
       Inox.BagInput.uintsCongruentB Re.negated) &&
     Inox.BagInput.eqCtorsB Re.program
 
+/-- `e` with the atom `x` renamed `y`, binders included. -/
+def renameAtomS (x y : String) : Logos.Sexp → Logos.Sexp
+  | .atom a => .atom (if a == x then y else a)
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => renameAtomS x y e)
+
+/-- `e` where the variable of each `let` of one variable whose body is an assumption that reads it is named as
+those of the source expressions (`src.let`), so that the reading of the equations keeps the `let` around the
+assumption (`markAssumes`), as the input has it, instead of inlining its value. -/
+partial def keepAssumeLets : Logos.Sexp → Logos.Sexp
+  | .expr [.atom "let", .expr [.expr [.atom x, v]], body] =>
+    let keep := !x.startsWith "src.let" && match body with
+      | .expr [.atom "assume", c, _] => mentionsAtomS x c
+      | _ => false
+    if keep then
+      let y := "src.let." ++ x
+      .expr [.atom "let", .expr [.expr [.atom y, keepAssumeLets v]], keepAssumeLets (renameAtomS x y body)]
+    else .expr [.atom "let", .expr [.expr [.atom x, keepAssumeLets v]], keepAssumeLets body]
+  | .expr es => .expr (es.map keepAssumeLets)
+  | a => a
+
+/-- `checked`, where `kl`, with the lets of its functions around assumptions that read them kept (`keepAssumeLets`):
+a second reading, for the functions whose bodies evaluate such a value only after a call that may not halt. -/
+def keepLetsIf (kl : Bool) (checked : Checked) : Checked :=
+  if kl then { checked with sources := checked.sources.map keepAssumeLets } else checked
+
+/-- Whether `keepAssumeLets` keeps a let of the functions of `checked`, so that `keepLetsIf` reads them another way. -/
+def keepsLets (checked : Checked) : Bool := checked.sources.any fun s => !(keepAssumeLets s == s)
+
 /-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients
 (`quotNegWhy`), where a solution of the input `R0` gives one of `Re` (`Inox.BagInput.varsOf`) and evaluation keeps
 closures admissible in both (`Inox.BagInput.admCheck`), as in `varsWhy`. The steps are read with the classes of the
 constructions of the quotients of `Re` (`quotientRead`), whose laws are those of the bags (`encodedQuotsB`), and the
 solver assumes nothing else of the quotients of `Re`. -/
-def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) (kl : Bool := false) : Option String :=
   let _ : ByResults := ⟨false, [], []⟩
   let encoded := encodedInput certificate
-  let checked := quotientRead encoded checked
+  let checked := keepLetsIf kl (quotientRead encoded checked)
   match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
       (quotientHints encoded checked) with
   | .ok r =>
@@ -861,10 +889,10 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
 of `Re` with quotients (`quotNegWhy`), as in `encodedQuotWhy`. The interpretations are of the types that `Re`
 declares (`Inox.BagInput.interpDeclared`), and the values of the variables of `Re` are congruent by their types
 (`Inox.BagInput.congruentTysB`). -/
-def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) (kl : Bool := false) : Option String :=
   let _ : ByResults := ⟨false, [], []⟩
   let encoded := encodedInput certificate
-  let checked := quotientRead encoded checked
+  let checked := keepLetsIf kl (quotientRead encoded checked)
   match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
       (quotientHints encoded checked) with
   | .ok r =>
@@ -886,10 +914,14 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       | none => none
   | .error _ => none
 
-/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate. -/
+/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate, with the lets of its functions around
+assumptions inlined, and then kept (`keepLetsIf`). -/
 def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
-  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
+  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0 <|>
+    -- the reading that keeps the lets around assumptions, where the one that inlines them isn't linked
+    if keepsLets checked then encodedQuotWhy certificate checked R0 true <|> encodedBagsWhy certificate checked R0 true
+    else none
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
