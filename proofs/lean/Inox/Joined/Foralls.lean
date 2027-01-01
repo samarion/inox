@@ -18,6 +18,7 @@ public import Inox.Joined.DetKinds
 public import Inox.Joined.FalseProps
 public import Inox.Joined.DropGuards
 public import Inox.Joined.TruthVars
+public import Inox.Joined.Decided
 public import Inox.Truth
 public import Inox.Lowered.Conjuncts
 public import Inox.Lowered.KindLike
@@ -9762,12 +9763,12 @@ def truthPos (r : TermSteps) (y : Id) : Bool :=
 
 /-- The expression `q'` of the query says what follows from the truth of a quantifier that a
 variable of the query stands for (`truthDef`). Either the quantifier holds or fails where the
-constraints of the input hold, or the variable has the value for which `q'` says something only
+constraints of the input hold, or anyway (`InputRead.decided`), or the variable has the value for which `q'` says something only
 where the quantifier holds, or only where it fails (`truthPos`). -/
 def truthDefOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   match condVar q' with
   | some y => match L.truth R r y with
-    | some e => (R.dets.any (sameBound · e) || truthPos r y == condPos q') && truthDef R r L y e q'
+    | some e => (R.dets.any (sameBound · e) || truthPos r y == condPos q' || R.decided e) && truthDef R r L y e q'
     | none => false
   | none => false
 
@@ -9781,8 +9782,9 @@ def Link.withTruths [ByResults] (L : Link) (R : InputRead) (r : TermSteps) : Lin
   let Q := D ++ R.queryProps.flatMap (propQs 1000)
   { L with tv := ys.filterMap fun y =>
       (Q.find? fun e => let det := D.any (sameBound · e)
+        let dec := Thunk.mk fun _ => R.decided e
         (Qt.filter (condVar · == some y)).all fun q =>
-          (det || truthPos r y == condPos q) && truthDef R r L y e q).map (y, ·) }
+          (det || truthPos r y == condPos q || dec.get) && truthDef R r L y e q).map (y, ·) }
 
 /-- The conjuncts of a condition. -/
 def condsOf : Expr → List Expr

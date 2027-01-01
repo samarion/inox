@@ -683,7 +683,9 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     | own =>
       let r := withOwn r own
       linkedAt n r R (choose r (ownNames own)) tys late lets) <|>
-    match if caps == some false || opens.get then [] else capturedOut r L0 with
+    -- those of the variables of the input are in the attempts before
+    match if caps == some false || opens.get then [] else
+      (capturedOut r L0).filter fun y => !(ownNames own).any (·.2 == y) with
     | [] => none
     | ys =>
       let r := withOwn (withNamed r ys) own

@@ -1590,8 +1590,9 @@ differ.
   query capture (`TagEnv.caps` of [`Rules.lean`](../Inox/Certify/Rules.lean)). Facts that the steps state with these variables,
   or under premises that the assumptions of the query give, are also tried with the variables that hold and the premises
   that are met left out (`trueDefs`, `premFacts`). The constraints must determine whether the quantifier holds
-  (`InputRead.dets`), or the query must only say what follows from it in one direction (`truthPos`): an input is refused when
-  the quantifier is behind another conjunct inside of a disjunction, where it may not be evaluated.
+  (`InputRead.dets`), or the query must only say what follows from it in one direction (`truthPos`), or the quantifier must hold
+  or fail whatever the constraints evaluate, as where it is behind another conjunct inside of a disjunction
+  (`InputRead.decided` of [`Decided.lean`](../Inox/Joined/Decided.lean)).
 - The steps may compare the lambdas of the instance of such a quantifier at its counterexample, the constant at which its body
   fails if it does. The input is then read with the counterexample as a variable, and with a constraint more: the
   quantifier holds, or its body fails at the variable (`InputRead.failed` of
@@ -2979,6 +2980,17 @@ certificate gives (`Checked.truths`, `statements`,
   first of a disjunction (`dets`, `dets_spec`,
   [`TruthVars.lean`](../Inox/Joined/TruthVars.lean)). The check takes the
   quantifiers of these (`truthDefOk`).
+- **Quantifiers that hold or fail anyway.** The check also takes a quantifier that
+  isn't evaluated where the constraints hold, if it holds or fails for any values of
+  its variables (`InputRead.decided`, `decided_ok`,
+  [`Decided.lean`](../Inox/Joined/Decided.lean)). Its body must have a value for all
+  values of the parameters, as the operands of a constraint have (`valuedIn`), and
+  the typing of these values must be well-founded, so that the semantics tells
+  which values the quantifier ranges over. It is for primitive types, type
+  parameters, tuples, sets, bags, maps, and datatypes without invariants, recursive
+  ones too, whose fields are of such types (`wfTyB`, `wf_params_wfTy`,
+  [`WfTypes.lean`](../Inox/Joined/WfTypes.lean)). Parameters that are functions, or
+  whose values have some, and datatypes with invariants aren't covered yet.
 - **Its occurrences.** The lowering of a constraint has `y` in the place of `e`,
   which is true where `e` holds and false where it fails (`truthVarOf`), also as
   a side of an equality.
