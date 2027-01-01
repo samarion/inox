@@ -475,7 +475,11 @@ structure Link where
   cs : List (Id × Ty × Ty) := []
   /-- the functions of the input whose bodies call an uninterpreted function of integers and
   Booleans on their parameters, with the free functions of the query that they are lowered to
-  calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`) -/
+  calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`), and other
+  functions of the input without type parameters, with free functions of the query that no equation
+  defines, whose graph is the lowering of the value of the call at the values that the arguments
+  stand for (`giGraph`), so that their bodies, which the query may not be able to say, aren't
+  lowered -/
   gf : List (Id × Id) := []
   /-- the lemmas of the input, functions whose bodies are propositions, with the functions of the
   query that they are lowered to, whose bodies assume what the lemmas state and give `true`: the
@@ -656,8 +660,9 @@ captures, with the code of the closure in the environment of these values, as fo
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
   looseLets : Bool := false
 
-/-- The graph answers the function `g` by an uninterpreted function (`Link.gf`), one without parameters
-(`Link.uk`) included, or as the failures of applications (`Link.nf`). -/
+/-- The graph answers the function `g` by an uninterpreted function or the calls of a function of the
+input (`Link.gf`), by an uninterpreted function without parameters (`Link.uk`), or as the failures
+of applications (`Link.nf`). -/
 def Link.own (L : Link) (g : Id) : Bool :=
   L.gf.any (·.2 == g) || L.nf.any (·.1 == g) || L.uk.any (·.2.2 == g)
 
@@ -4569,6 +4574,30 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
     else none
   | _ => none
 
+/-- The function `f` of the input, without type parameters, of distinct parameters `ps` of the
+types `Ts` and of the result type `U`. -/
+def giInfo (R : InputRead) (f : Id) : Option (List Id × List Ty × Ty) :=
+  match lookup_fun R.funs f with
+  | .Ok (.FunDef f0 [] ps Ts U _) =>
+    if f0 == f && decide ps.Nodup && ps.length == Ts.length then some (ps, Ts, U) else none
+  | _ => none
+
+theorem giInfo_spec {R : InputRead} {f : Id} {ps : List Id} {Ts : List Ty} {U : Ty}
+    (h : giInfo R f = some (ps, Ts, U)) :
+    ∃ b, lookup_fun R.funs f = .Ok (.FunDef f [] ps Ts U b) ∧ ps.Nodup ∧ ps.length = Ts.length := by
+  unfold giInfo at h
+  split at h
+  · next f0 ps0 Ts0 U0 b hl =>
+    split at h
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      obtain ⟨⟨rfl, hnd⟩, hl'⟩ := hc
+      exact ⟨b, hl, hnd, hl'⟩
+    · cases h
+  · cases h
+
 /-- The name of the instance of the function `f` that calls at the type arguments `o` are lowered
 at, or of the function where they are lowered alike whatever their type arguments are (`none`). -/
 def Link.nameAt (L : Link) (f : Id) : Option (List Ty) → Option Id
@@ -4784,7 +4813,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
-    | _, _ => none
+    | some g, none => match giInfo R f with
+      | some (_, Ts, U) => (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)
+          (.FunctionType Ts U)).map fun (ks, k) => (g, ks, k)
+      | none => none
+    | none, _ => none
   tysI t := tysKept (L.tys.find? (·.1 == t))
   inl f := if L.quots.any (·.readFns.contains f) then none else match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
