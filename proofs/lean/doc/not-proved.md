@@ -415,6 +415,17 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
     `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
 
+- **Assumptions of quantified propositions in the bodies of functions.** A call of a predicate of the query is
+  lowered from one of the input for its truth (`callLow`) where its values are Booleans (`boolQ`): by its head, or as
+  the call of a function that an equation of the query defines, whose body gives a Boolean under its assumptions,
+  lets and conditionals (`boolBody`), such as `(assume q true)`, the body that a lemma `let h = p in assume(h); h` is
+  lowered to. The second is checked only for the calls of truth predicates (`boolLow`, `Link.tp`).
+  The clause of an `Unfold` that says that such a body's assumption holds, `(=> d (not inst))`, where
+  `inst` is the instance of the quantifier of `(not (forall ...))` at the witness that refutes it, isn't covered yet,
+  where the body of the query has the quantifier itself. Nor is a function whose equation in the query gives a quantified
+  proposition under an assumption, `(assume (< x y) (not (forall ...)))`, read as a body of the fragment: its
+  signature is a proposition's only where the body is one at its head (`BackHints.propE`).
+
 ## Maps with finite key sorts
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their

@@ -8952,13 +8952,125 @@ def Link.predsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) p &&
     r.equations.any fun e => (sigOf e).name == p.2.1
 
+/-- Whether the values of `e` are Booleans: by the heads (`Inox.Lowered.boolHead`) of what it gives
+under its assumptions and its lets, and in the branches of its conditionals. -/
+def boolBody : Expr → Bool
+  | .PropAssume _ b | .Assume _ b | .Let _ _ b => boolBody b
+  | .IfExpr _ a b => boolBody a && boolBody b
+  | e => boolHead e
+
+theorem boolBody_bool {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+    {e : Expr} {v : Value} (hb : boolBody e = true) (h : fevalA Am G O Q fuel env e = .Ok v) :
+    ∃ b, v = .BoolV b := by
+  revert hb
+  fun_induction boolBody e generalizing env v with
+  | case1 p b ih =>
+    intro hb
+    rw [fevalA] at h
+    split at h
+    · exact ih h hb
+    · cases h
+    · cases h
+  | case2 p b ih =>
+    intro hb
+    rw [fevalA] at h
+    split at h
+    · split at h
+      · exact ih h hb
+      · cases h
+    · cases h
+    · cases h
+  | case3 x a b ih =>
+    intro hb
+    rw [fevalA] at h
+    split at h
+    · exact ih h hb
+    · cases h
+    · cases h
+  | case4 c a b iha ihb =>
+    intro hb
+    simp only [Bool.and_eq_true] at hb
+    rw [fevalA] at h
+    split at h
+    · split at h
+      · exact iha h hb.1
+      · exact ihb h hb.2
+    · cases h
+    · cases h
+  | case5 e => exact fun hb => boolHead_bool hb h
+
+/-- Whether the values of the expression `e'` of the query are Booleans: by its head, or as a call
+of a function that an equation of the query defines, whose body gives Booleans (`boolBody`) in the
+functions `Pqs` of the query. -/
+def boolQ (r : TermSteps) (Pqs : List FunDef) (e' : Expr) : Bool :=
+  boolHead e' || match e' with
+    | .FunctionInvocation g _ _ => r.equations.any (fun e => (sigOf e).name == g) &&
+      match lookup_fun Pqs g with
+      | .Ok (.FunDef _ _ _ _ _ b) => boolBody b
+      | _ => false
+    | _ => false
+
+/-- **The values of an expression of `boolQ` are Booleans**, in a program of the equations of the query
+whose functions no graph answers. -/
+theorem boolQ_bool {Am : Asm} {G : Graph} {O : Oracle} {r : TermSteps} {D : List Data}
+    {Rf : List Refinement} {extra : List FunDef} {fe : FunctionEquality}
+    (hG : ∀ e ∈ r.equations, G.call (sigOf e).name = none) {fuel : Int} {env : Env} {e' : Expr}
+    {v : Value} (h : boolQ r (r.equations.map funOf ++ extra) e' = true)
+    (hv : fevalA Am G O (programWithR D Rf r.equations extra fe) fuel env e' = .Ok v) :
+    ∃ b, v = .BoolV b := by
+  unfold boolQ at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact boolHead_bool h hv
+  cases e' with
+  | FunctionInvocation g tps args =>
+    simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨e, he, hn⟩, hb⟩ := h
+    have hg : G g = none := by rw [← hn]; exact hG e he
+    cases hl : lookup_fun (r.equations.map funOf ++ extra) g with
+    | Ok fd =>
+      obtain ⟨_, tparams, params, _, _, b0⟩ := fd
+      rw [hl] at hb
+      rw [fevalA] at hv
+      split at hv
+      · next vs _ =>
+        unfold fcallA at hv
+        split at hv
+        · cases hv
+        · simp only [hg, programWithR, hl] at hv
+          split at hv
+          · exact boolBody_bool hb hv
+          · cases hv
+          · cases hv
+      · cases hv
+      · cases hv
+    | Stuck => rw [hl] at hb; cases hb
+    | OutOfFuel => rw [hl] at hb; cases hb
+  | _ => simp at h
+
+/-- `boolQ` in the functions of the query of the link, for a call only of a function that the link pairs
+with a predicate of the input for its truth (`Link.tp`), which the other calls are not lowered to. -/
+def boolLow (R : InputRead) (r : TermSteps) (L : Link) (e' : Expr) : Bool :=
+  boolHead e' || match e' with
+    | .FunctionInvocation g _ _ => L.tp.any (·.2 == g) &&
+      boolQ r (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) e'
+    | _ => false
+
+theorem boolLow_boolQ {R : InputRead} {r : TermSteps} {L : Link} {e' : Expr} (h : boolLow R r L e' = true) :
+    boolQ r (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) e' = true := by
+  unfold boolLow at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · simp [boolQ, h]
+  · split at h
+    · exact (Bool.and_eq_true_iff.mp h).2
+    · cases h
+
 /-- A proposition of the input lowered, in the context `Γ`, to a Boolean expression of the query
 that holds where it does (`b`), or fails where it fails, by the lowering of propositions that
 unfolds the calls of functions of the input and lowers those of its predicates to those of the
 query (`Link.pqLow0`). -/
 def callLow (R : InputRead) (r : TermSteps) (L : Link) (Γ : Id → Option (Expr × LK)) (b : Bool)
     (e e' : Expr) : Bool :=
-  Inox.Lowered.boolHead e' && L.predsOk R r && (L.pqLow0 R).low 1000 (false, Γ) b e e'
+  boolLow R r L e' && L.predsOk R r && (L.pqLow0 R).low 1000 (false, Γ) b e e'
 
 /-- The conjuncts `gs'` of the query are the conditions `cs` of the assumptions in the arguments of
 the call `q` of the input, lowered as Booleans, and then the call without them (`stripCall`), whose
