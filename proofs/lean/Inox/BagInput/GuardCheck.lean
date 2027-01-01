@@ -480,6 +480,19 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
     · exact .inl e
     · exact .inr e
 
+/-- The fact of `guardCheckAt_spec` that the base of the result isn't a tuple that the encoder rebuilds, as the
+encoder of lambda bodies asks it (`encLamBody_guardWrap`). -/
+theorem guard_noTuple {C : Coverage} {B : Ty}
+    (hnt : ∀ us, erase B = .TupleType us → dropTuple C.names C.sig.sig.dropTys us = false) :
+    ∀ us, erase B = .TupleType us → dropTuple C.names (K_of C).dropTys (us.map (K_of C).elemTy) = false := by
+  intro us h
+  have he : us.map erase = us := by
+    have := erase_erase B
+    rw [h] at this
+    simp only [erase, Ty.TupleType.injEq] at this
+    rw [← erase_all_eq_map_erase, this]
+  exact (congrArg (dropTuple C.names C.sig.sig.dropTys) he).trans (hnt us h)
+
 /-- Where `guardCheckAt` holds, the parameters and the base of the result of the type of the input hold no
 functions. -/
 theorem guardCheckAt_noFn {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :

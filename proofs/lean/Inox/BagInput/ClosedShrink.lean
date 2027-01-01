@@ -299,16 +299,6 @@ theorem anyL_primOp_ann {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.
       anyE (fun _ => false) (fun t => !noTP t) (.Tuple es') = false := by
   cases hp <;> simp_all [anyE, anyL]
 
-private theorem rebuildComps_len {drop : Id} {x : Expr} : ∀ (j : Int) (Ts : List (Option Ty)),
-    (Inox.Bags.rebuildComps drop x j Ts).length = Ts.length
-  | _, [] => rfl
-  | j, _ :: Ts => by simp only [Inox.Bags.rebuildComps, List.length_cons, rebuildComps_len (j + 1) Ts]
-
-private theorem pairs_len {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β},
-    Inox.Bags.Pairs R l₁ l₂ → l₁.length = l₂.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ t => by simp only [List.length_cons, pairs_len t]
-
 set_option linter.unusedTactic false in
 theorem Encodes.tuple_length' {N : Inox.Bags.Names} {S : Sig} {Te : Nat → Ty → Prop} {cl : Bool}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te cl Γ e e' k u) :
@@ -318,7 +308,7 @@ theorem Encodes.tuple_length' {N : Inox.Bags.Names} {S : Sig} {Te : Nat → Ty �
   case primOp hk _ => cases ‹Prim.PrimK› <;> cases hk
   case rebuild =>
     rename_i hTs _ _ _ _ hes _
-    rw [← Expr.Tuple.inj hes, rebuildComps_len, (pairs_len hTs).symm]
+    rw [← Expr.Tuple.inj hes, Inox.Bags.rebuildComps_length, (Inox.Bags.pairs_length hTs).symm]
 
 /-! ## The encodings -/
 

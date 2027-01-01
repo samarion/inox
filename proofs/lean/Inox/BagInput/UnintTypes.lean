@@ -1013,7 +1013,7 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     · exact ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
         .inr (.inl ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _,
           hu1, hpe⟩)⟩
-    · obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, -, hf', -, -,
+    · obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, hnt, -, hf', -, -,
         -, -, -, hgt'⟩ := guardCheck_spec hc
       rw [hT] at hT1; cases hT1
       rw [hT'] at hT1'; cases hT1'
@@ -1023,7 +1023,8 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
       have hlen : ps.length = (erase_all (paramTysOf T0)).length := ids_fit_exactly_length (ids_fit_erase hids)
       obtain ⟨b0', p0', he'⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
         hl0 hlx (ctx_types_zip hq hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T0)) (by rw [← hsh]; exact hty) (by
-          rw [hr1]; simp only [erase]; exact hnb) (sorry /- TODO: guardCheck_spec fact that the result isn't a tuple that the encoder rebuilds -/)
+          rw [hr1]; simp only [erase]; exact hnb) (by
+      rw [hr1]; simp only [erase]; exact guard_noTuple hnt)
       rw [← hsh] at he'
       replace hg' := hg'.trans (by rw [he', setGuard_guardWrap _ hlx])
       refine ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,

@@ -964,7 +964,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
         cases e
   rcases guardedBody_cases C R0 Re g ps (inBody R0 g) b' with e | ⟨T', y, B', p', ps0, y0, bb, hc, hT', hr', hs, e⟩
   · rw [e]; exact he
-  obtain ⟨-, hfa, -, T1, T1', y1, B1, B1', p1, p1', ks1, k1, hT1, hT1', hr1, hr1', hpk, hA, -, hxs, -, -, -, hnb, -, -, -, hq0, hl0,
+  obtain ⟨-, hfa, -, T1, T1', y1, B1, B1', p1, p1', ks1, k1, hT1, hT1', hr1, hr1', hpk, hA, -, hxs, -, -, -, hnb, hnt, -, -, hq0, hl0,
     hec, -⟩ := guardCheck_spec hc
   rw [hT] at hT1; cases hT1
   rw [hT'] at hT1'; cases hT1'
@@ -991,7 +991,8 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     ids_fit_exactly_length (ids_fit_erase hids)
   obtain ⟨b0', p0', hlb⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T ps _) []
     hpl hxl (ctx_types_zip hq hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T)) hty (by
-      rw [hr1]; simp only [erase]; exact hnb) (sorry /- TODO: guardCheck_spec fact that the result isn't a tuple that the encoder rebuilds -/)
+      rw [hr1]; simp only [erase]; exact hnb) (by
+      rw [hr1]; simp only [erase]; exact guard_noTuple hnt)
   subst hb'
   simp only [interpCtx] at e he ⊢
   rw [hlb] at e he ⊢
@@ -1651,7 +1652,8 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           rw [← hqt, ← length_param_ids_types, param_ids_interpParams]
         obtain ⟨eb, ep, heb⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T1 qs _) []
           hpl0 hxl (ctx_types_zip hqn hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T1)) hty (by
-            rw [hr0]; simp only [erase]; exact hnb) (sorry /- TODO: guardCheck_spec fact that the result isn't a tuple that the encoder rebuilds -/)
+            rw [hr0]; simp only [erase]; exact hnb) (by
+      rw [hr0]; simp only [erase]; exact guard_noTuple hnt)
         rw [heb, setGuard_guardWrap _ hxl]
         rw [arrow_erase hA] at hpk
         have hk1 := pkind_kind C _ _ hpk

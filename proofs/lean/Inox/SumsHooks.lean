@@ -227,13 +227,6 @@ theorem encLamBody_drop {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} 
   simp only [hd, hT, hn, Bool.and_self, ite_true]
   exact ⟨_, rfl⟩
 
-/-- TEMPORARY: provided by the encoder of lambda bodies. -/
-theorem encLamBody_tuple {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param}
-    {b : Expr} {us : List Ty} {d : Id} (ht : type_of P gt sub ctx b = some (.TupleType us)) (hd : K.drop = some d)
-    (hT : dropTuple N K.dropTys (us.map K.elemTy) = true) :
-    ∃ cs, encLamBody N K P gt sub ctx b = .Tuple cs ∧
-      Pairs (DropComp d) cs ((us.map K.elemTy).map (rebuildT N K.dropTys)) := sorry
-
 /-- **The encoding of the body of a lambda is of `isDropCallAt`** at its type where `dropsAt` takes the type of
 the lambda, for an encoder that drops keys where the signature does. -/
 theorem encLamBody_isDropCallAt {N : Names} {S : Sig} {K : EncCfg} {P : Program} {gt : List Inst}
