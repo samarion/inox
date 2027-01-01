@@ -69,12 +69,12 @@ theorem mem_map_nubOn {α β : Type} (f : α → β) : ∀ (ys : List α) (b : �
         · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ((mem_map_nubOn f ys b).mpr h)
           exact .inr (List.mem_map_of_mem (List.mem_filter.mpr ⟨hz, by simp [hb]⟩))
 
-theorem lookupE_filterOn {α : Type} (k : α → SmtValue) (g : α → SmtValue) (d x : SmtValue) (p : α → Bool)
+theorem tw_lookupE_filterOn {α : Type} (k : α → SmtValue) (g : α → SmtValue) (d x : SmtValue) (p : α → Bool)
     (hp : ∀ z, p z = false → k z ≠ x) :
     ∀ l : List α, lookupE d x ((l.filter p).map fun z => (k z, g z)) = lookupE d x (l.map fun z => (k z, g z))
   | [] => rfl
   | z :: l => by
-    have ih := lookupE_filterOn k g d x p hp l
+    have ih := tw_lookupE_filterOn k g d x p hp l
     cases hz : p z
     · have hne := hp z hz
       simp only [List.filter_cons, hz, List.map_cons, lookupE, hne, Bool.false_eq_true, ↓reduceIte]
@@ -93,67 +93,67 @@ theorem lookupE_nubOn {α : Type} (k : α → SmtValue) (g : α → SmtValue) (d
     by_cases hx : k z = x
     · simp [hx]
     · simp only [hx]
-      rw [lookupE_filterOn k g d x _ (fun w hw => by
+      rw [tw_lookupE_filterOn k g d x _ (fun w hw => by
         simp only [decide_eq_false_iff_not, not_not] at hw
         rw [hw]; exact hx) (nubOn k l)]
       exact lookupE_nubOn k g d x l
 
 end Nub
 
-theorem forall₂_left_all {α β : Type} {P : α → β → Prop} {Q : α → Prop} :
+theorem tw_forall₂_left_all {α β : Type} {P : α → β → Prop} {Q : α → Prop} :
     ∀ {xs : List α} {ys : List β}, List.Forall₂ P xs ys → (∀ a b, b ∈ ys → P a b → Q a) → ∀ a ∈ xs, Q a
   | [], [], .nil, _ => fun _ h => nomatch h
   | _ :: _, _ :: _, .cons h hs, hq => fun a ha => by
     rcases List.mem_cons.mp ha with rfl | ha
     · exact hq _ _ List.mem_cons_self h
-    · exact forall₂_left_all hs (fun a b hb => hq a b (List.mem_cons_of_mem _ hb)) a ha
+    · exact tw_forall₂_left_all hs (fun a b hb => hq a b (List.mem_cons_of_mem _ hb)) a ha
 
-theorem exists_left_of_forall₂ {α β : Type} {P : α → β → Prop} :
+theorem tw_exists_left_of_forall₂ {α β : Type} {P : α → β → Prop} :
     ∀ {xs : List α} {ys : List β}, List.Forall₂ P xs ys → ∀ {b}, b ∈ ys → ∃ a ∈ xs, P a b
   | [], [], .nil, _, h => nomatch h
   | _ :: _, _ :: _, .cons h hs, b, hb => by
     rcases List.mem_cons.mp hb with rfl | hb
     · exact ⟨_, List.mem_cons_self, h⟩
-    · obtain ⟨a, ha, hab⟩ := exists_left_of_forall₂ hs hb
+    · obtain ⟨a, ha, hab⟩ := tw_exists_left_of_forall₂ hs hb
       exact ⟨a, List.mem_cons_of_mem _ ha, hab⟩
 
-theorem nodupEs_of {D : List Data} : ∀ {es : List MapEntry},
+theorem tw_nodupEs_of {D : List Data} : ∀ {es : List MapEntry},
     (∀ e ∈ es, NodupV D (entKey e) ∧ NodupV D (entVal e)) → NodupEs D es
   | [], _ => trivial
   | .MapEntry k v :: es, h => by
     have h0 := h _ List.mem_cons_self
     simp only [entKey, entVal] at h0
-    exact ⟨h0.1, h0.2, nodupEs_of fun e he => h e (List.mem_cons_of_mem _ he)⟩
+    exact ⟨h0.1, h0.2, tw_nodupEs_of fun e he => h e (List.mem_cons_of_mem _ he)⟩
 
-theorem map_eq_of_forall₂ {α β : Type} {P : α → α → Prop} {f : α → β} :
+theorem tw_map_eq_of_forall₂ {α β : Type} {P : α → α → Prop} {f : α → β} :
     ∀ {xs ys : List α}, List.Forall₂ P xs ys → (∀ a b, P a b → f b = f a) → ys.map f = xs.map f
   | [], [], .nil, _ => rfl
   | _ :: _, _ :: _, .cons h hs, hf => by
-    rw [List.map_cons, List.map_cons, hf _ _ h, map_eq_of_forall₂ hs hf]
+    rw [List.map_cons, List.map_cons, hf _ _ h, tw_map_eq_of_forall₂ hs hf]
 
 /-- A value for each of a list, related to it by `P`. -/
-theorem forall₂_of_exists {α β : Type} {P : α → β → Prop} :
+theorem tw_forall₂_of_exists {α β : Type} {P : α → β → Prop} :
     ∀ {xs : List α}, (∀ x ∈ xs, ∃ y, P x y) → ∃ ys, List.Forall₂ P xs ys
   | [], _ => ⟨[], .nil⟩
   | x :: xs, h => by
     obtain ⟨y, hy⟩ := h x List.mem_cons_self
-    obtain ⟨ys, hys⟩ := forall₂_of_exists (xs := xs) fun z hz => h z (List.mem_cons_of_mem _ hz)
+    obtain ⟨ys, hys⟩ := tw_forall₂_of_exists (xs := xs) fun z hz => h z (List.mem_cons_of_mem _ hz)
     exact ⟨y :: ys, .cons hy hys⟩
 
-theorem trVl_congr {D : List Data} : ∀ {vs ws : List Value},
+theorem tw_trVl_congr {D : List Data} : ∀ {vs ws : List Value},
     List.Forall₂ (fun v w => trV D w = trV D v) vs ws → trVl D ws = trVl D vs
   | [], [], _ => rfl
-  | _ :: _, _ :: _, .cons h hs => by rw [trVl, trVl, h, trVl_congr hs]
+  | _ :: _, _ :: _, .cons h hs => by rw [trVl, trVl, h, tw_trVl_congr hs]
 
-theorem trVs_congr {D : List Data} : ∀ {vs ws : List Value} (f : SmtValue),
+theorem tw_trVs_congr {D : List Data} : ∀ {vs ws : List Value} (f : SmtValue),
     List.Forall₂ (fun v w => trV D w = trV D v) vs ws → trVs D f ws = trVs D f vs
   | [], [], _, _ => rfl
-  | _ :: _, _ :: _, f, .cons h hs => by rw [trVs, trVs, h, trVs_congr _ hs]
+  | _ :: _, _ :: _, f, .cons h hs => by rw [trVs, trVs, h, tw_trVs_congr _ hs]
 
 /-- What a twin of `v` at `T` is: of the same SMT value, of `T`, without repeated elements. -/
 def Twin (D : List Data) (T : Ty) (v w : Value) : Prop := trV D w = trV D v ∧ HasV D w T ∧ NodupV D w
 
-theorem twins_of {D : List Data} {vs : List Value} {Ts : List Ty}
+theorem tw_twins_of {D : List Data} {vs : List Value} {Ts : List Ty}
     (h : List.Forall₂ (fun v T => ∃ w, Twin D T v w) vs Ts) :
     ∃ ws, List.Forall₂ (fun v w => trV D w = trV D v) vs ws ∧ List.Forall₂ (HasV D) ws Ts ∧ NodupVs D ws := by
   induction h with
@@ -163,7 +163,7 @@ theorem twins_of {D : List Data} {vs : List Value} {Ts : List Ty}
     obtain ⟨ws, h1, h2, h3⟩ := ih
     exact ⟨w :: ws, .cons hw1 h1, .cons hw2 h2, ⟨hw3, h3⟩⟩
 
-theorem nodupVs_sublist {D : List Data} {xs ys : List Value} (hs : xs.Sublist ys) (h : NodupVs D ys) :
+theorem tw_nodupVs_sublist {D : List Data} {xs ys : List Value} (hs : xs.Sublist ys) (h : NodupVs D ys) :
     NodupVs D xs :=
   nodupVs_iff.mpr fun x hx => nodupVs_iff.mp h x (hs.subset hx)
 
@@ -180,31 +180,31 @@ theorem nodupTwin_k {D : List Data} (hD : DataOk D) :
     · exact ⟨v, rfl, h, by cases v <;> first | no_hasV h | simp [NodupV]⟩
     · exact ⟨v, rfl, h, by cases v <;> first | no_hasV h | simp [NodupV]⟩
     · obtain ⟨c, vs, d', i, fs, rfl, hc, hs, hvs⟩ := hasV_data h
-      obtain ⟨ws, h1, h2, h3⟩ := twins_of (forall₂_imp_mem hvs fun a ha b hab => nodupTwin_k hD k a b (by
+      obtain ⟨ws, h1, h2, h3⟩ := tw_twins_of (forall₂_imp_mem hvs fun a ha b hab => nodupTwin_k hD k a b (by
         have := List.sizeOf_lt_of_mem ha
         simp only [Value.ADTV.sizeOf_spec] at hk
         omega) hab)
       refine ⟨.ADTV c [] ws, ?_, ?_, by simpa only [NodupV] using h3⟩
-      · simp only [trV, trVs_congr _ h1]
+      · simp only [trV, tw_trVs_congr _ h1]
       · simp only [HasV]
         exact ⟨trivial, d', i, fs, hc, hs, hasVs_iff.mpr h2⟩
     · obtain ⟨B', xs, rfl, hB, -, hxs⟩ := hasV_set h
       have hE : SetEl D A := by simp only [HasV] at h; exact h.2.1.2
-      obtain ⟨ys, h1, h2, h3⟩ := twins_of (Ts := xs.map fun _ => A)
+      obtain ⟨ys, h1, h2, h3⟩ := tw_twins_of (Ts := xs.map fun _ => A)
         (by
           rw [List.forall₂_map_right_iff]
           refine List.forall₂_same.mpr fun x hx => nodupTwin_k hD k x A (by
             have := List.sizeOf_lt_of_mem hx
             simp only [Value.SetV.sizeOf_spec] at hk
             omega) (hxs x hx))
-      have hys : ∀ y ∈ ys, HasV D y A := forall₂_left_all h2 fun _ b hb h => by
+      have hys : ∀ y ∈ ys, HasV D y A := tw_forall₂_left_all h2 fun _ b hb h => by
         obtain ⟨_, -, rfl⟩ := List.mem_map.mp hb
         exact h
       let zs := nubOn (trV D) ys
       have hzs : zs.Sublist ys := nubOn_sublist _ ys
       refine ⟨.SetV B' zs, ?_, hasV_set_of' hB hA hE fun z hz => hys z (hzs.subset hz),
-        ⟨nubOn_nodup _ ys, nodupVs_sublist hzs h3⟩⟩
-      have hl := trVl_congr h1
+        ⟨nubOn_nodup _ ys, tw_nodupVs_sublist hzs h3⟩⟩
+      have hl := tw_trVl_congr h1
       simp only [trV]
       congr 1
       have hc : ∀ w ∈ ys.map (trV D), __smtx_value_canonical default w = true := by
@@ -227,7 +227,7 @@ theorem nodupTwin_k {D : List Data} (hD : DataOk D) :
         omega
       have hdk : sizeOf d < k := by simp only [Value.MapV.sizeOf_spec] at hk; omega
       obtain ⟨d', hd1, hd2, hd3⟩ := nodupTwin_k hD k d B hdk hd
-      obtain ⟨es1, h1⟩ := forall₂_of_exists (P := fun e e' => Twin D A (entKey e) (entKey e') ∧
+      obtain ⟨es1, h1⟩ := tw_forall₂_of_exists (P := fun e e' => Twin D A (entKey e) (entKey e') ∧
           Twin D B (entVal e) (entVal e')) (xs := es) fun e he => by
         obtain ⟨a, ha⟩ := nodupTwin_k hD k _ A (hsz e he).1 (hes' e he).1
         obtain ⟨b, hb⟩ := nodupTwin_k hD k _ B (hsz e he).2 (hes' e he).2
@@ -235,11 +235,11 @@ theorem nodupTwin_k {D : List Data} (hD : DataOk D) :
       have hes1 : ∀ e ∈ es1, Twin D A (entKey e) (entKey e) ∧ HasV D (entKey e) A ∧ NodupV D (entKey e) ∧
           HasV D (entVal e) B ∧ NodupV D (entVal e) :=
         fun e he => by
-          obtain ⟨e0, -, ht⟩ := exists_left_of_forall₂ h1 he
+          obtain ⟨e0, -, ht⟩ := tw_exists_left_of_forall₂ h1 he
           exact ⟨⟨rfl, ht.1.2.1, ht.1.2.2⟩, ht.1.2.1, ht.1.2.2, ht.2.2.1, ht.2.2.2⟩
       have hmap1 : es1.map (fun e => (trV D (entKey e), trV D (entVal e))) =
           es.map (fun e => (trV D (entKey e), trV D (entVal e))) := by
-        exact map_eq_of_forall₂ h1 fun a b hab => by rw [hab.1.1, hab.2.1]
+        exact tw_map_eq_of_forall₂ h1 fun a b hab => by rw [hab.1.1, hab.2.1]
       let es2 := nubOn (fun e => trV D (entKey e)) es1
       have hs2 : es2.Sublist es1 := nubOn_sublist _ es1
       refine ⟨.MapV A' B' es2 d', ?_, ?_, ?_⟩
@@ -275,18 +275,18 @@ theorem nodupTwin_k {D : List Data} (hD : DataOk D) :
         refine ⟨hA', hB', hFA, hFB, ⟨hkA, hEA, hEB, hfin⟩, hd2, hasEs_iff.mpr fun e he => ?_⟩
         exact ⟨(hes1 e (hs2.subset he)).2.1, (hes1 e (hs2.subset he)).2.2.2.1⟩
       · simp only [NodupV]
-        refine ⟨?_, hd3, nodupEs_of fun e he => ⟨(hes1 e (hs2.subset he)).2.2.1,
+        refine ⟨?_, hd3, tw_nodupEs_of fun e he => ⟨(hes1 e (hs2.subset he)).2.2.1,
           (hes1 e (hs2.subset he)).2.2.2.2⟩⟩
         rw [map_keys_eq, List.map_map]
         exact nubOn_nodup _ es1
     · exact ⟨v, rfl, h, by cases v <;> first | no_hasV h | simp [NodupV]⟩
     · obtain ⟨vs, rfl, hvs⟩ := hasV_tuple h
-      obtain ⟨ws, h1, h2, h3⟩ := twins_of (forall₂_imp_mem hvs fun a ha b hab => nodupTwin_k hD k a b (by
+      obtain ⟨ws, h1, h2, h3⟩ := tw_twins_of (forall₂_imp_mem hvs fun a ha b hab => nodupTwin_k hD k a b (by
         have := List.sizeOf_lt_of_mem ha
         simp only [Value.TupleV.sizeOf_spec] at hk
         omega) hab)
       refine ⟨.TupleV ws, ?_, hasV_tuple_of (hasV_fragTy h) h2, by simpa only [NodupV] using h3⟩
-      simp only [trV, trVl_congr h1, trVs_congr _ h1]
+      simp only [trV, tw_trVl_congr h1, tw_trVs_congr _ h1]
 
 /-- Each value of a type of the bridge has a twin: a value of the type of the same SMT value, whose
 sets and maps list each element and key once, at every depth. -/
