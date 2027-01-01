@@ -354,9 +354,11 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   let ties := (quotientTies Q checked).map (·.filter fun p => !named.contains p.1)
   let Q := { Q with ties := ties.flatten.map Prod.fst }
   let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
+  -- the equations that say that the representations of calls are the calls are not those of this reading
+  let sources := checked.sources.filter fun e => (sourceHead e).all fun f => Q.calls.all (·.2 != f)
   { checked with
     expressions := Q.wrapAll false checked.expressions
-    sources := Q.wrapAll false checked.sources ++ Q.callEquations (quotientWhole Q checked) checked.sources
+    sources := Q.wrapAll false sources ++ Q.callEquations (quotientWhole Q checked) sources
     lambdaSources := Q.wrapAll false checked.lambdaSources
     defined := (defined.zipIdx).map fun (ds, i) => ds ++ classes.getD i [] ++ ties.getD i [] }
 

@@ -134,6 +134,11 @@ theorem armsWhy_accepts [ByResults] {certificate : Logos.Sexp} {checked : Checke
   · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome? hL h)))
   · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_findSome? hL h)))
 
+theorem isSome_inOrder_left {swap : Bool} {a b : Option String} (h : a.isSome = true) : (inOrder swap a b).isSome = true := by
+  cases swap
+  · exact isSome_orElse_left h
+  · exact isSome_orElse_right h
+
 /-- **What a well-formed certificate needs**: that its input is read, that its script is read with some of the hints, that
 the steps that the proof trusts hold, and one reading of the input whose arms accept (`armsWhy_accepts`). -/
 theorem inputSolutionWhy_accepts [ByResults] {certificate : Logos.Sexp} {checked : Checked}
@@ -154,7 +159,7 @@ theorem inputSolutionWhy_accepts [ByResults] {certificate : Logos.Sexp} {checked
     exact isSome_orElse_left h1
   unfold inputSolutionWhy
   rw [ha]
-  refine isSome_orElse_right (isSome_orElse_right (isSome_orElse_left ?_))
+  refine isSome_orElse_right (isSome_orElse_right (isSome_inOrder_left ?_))
   exact isSome_findSome? (a := some b) (by cases b <;> simp) (isSome_findSome? hh (isSome_orElse_left h2))
 
 /-- A certificate is accepted where one of the certificates that it is read as is, for the classes of function values
