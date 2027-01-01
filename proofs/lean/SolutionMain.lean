@@ -4,6 +4,7 @@ module
 public import Inox.Census
 public import Inox.Certify.Sound
 public import Inox.Certify.Once
+public import Inox.Certify.Quick
 public import Inox.Rules.BlockerConsts
 import all Inox.Semantics
 import all Cpc.Logos
@@ -345,10 +346,9 @@ def main (args : List String) : IO UInt32 := do
       match parsed with
       | .error e => IO.println s!"not shown {file} {n}: the certificate doesn't parse: {e}"
       | .ok certificate =>
-        -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
+        -- whether `certify certificate` (`Inox.Certify.isSome_certifyFirst`), or `certifyWhyTotal certificate`
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
-        let certificates := (certificatesOf certificate).map fun certificate =>
-          (certificate, Thunk.mk fun _ => acceptTable certificate)
+        let certificates := acceptedOf certificate
         -- the constants of the blockers of the steps that come before none of them
         -- (`Inox.Rules.blockerConstsB`), of each reading of the steps
         if blockers then
@@ -359,8 +359,8 @@ def main (args : List String) : IO UInt32 := do
                   let ms := Inox.Rules.blockerMisses r
                   let ens := r.fresh.countP fun st => st matches .enables ..
                   IO.println s!"blockers {file} {n}: {ens} targets, {if ms.isEmpty then "all before" else s!"before none: {", ".intercalate ms}"}"
-        match certificates.findSome? fun (certificate, acc) =>
-          if byResults then solutionWhyWithW true certificate acc else certifyOneW certificate acc with
+        match if byResults then certificates.findSome? fun (certificate, acc) => solutionWhyWithW true certificate acc
+            else certifyFirst certificate certificates with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
