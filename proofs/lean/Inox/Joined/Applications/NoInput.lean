@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Applications.TypingSymbols
+public import Inox.Joined.Applications.UnintConstants
 public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
@@ -488,7 +489,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) I L.μ)
     (hnd' : (List.map Prod.fst (L.wkeys R)).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW) :
     List.Forall₂ (HasV (dataOf r))
       ((Γq.map Prod.fst).map
         (queryVal O cd R r L bs AW AWg WD sk))
@@ -810,10 +811,14 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∨
-          ((isDataTy T || isSetMapTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
-            ∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
+          (smKind L.τ (L.ds R) T = none ∧
+            (∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
-                L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true)) ∧ lookup_var bs x = .Ok v ∧
+                L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∧
+            -- the components of a tuple, which a construction of a datatype of Logos may name
+            ∀ Ts vs, T = .TupleType Ts → v = .TupleV vs → ekTysOk (dataOf r) L.τ L.τs L.μ Ts = true →
+              ∀ E, List.Forall₂ (fun v T => O.has_type (linkProgram R r L0) E v T = true)
+                (lowAs R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ Ts vs) (lowTys L.τs L.μ Ts))) ∧ lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ HasNA O R.program T u ∧ isFnTy T = false) ∨
         (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
         queryVal O cd R r L bs AW AWg WD sk y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
@@ -843,7 +848,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
     (hHw : AW ≠ [] → ∀ T v, CVal O R.program (erase T) v → Hv T v)
     (hnd' : (List.map Prod.fst (L.wkeys R)).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW)
     (hKw : AW ≠ [] →
       KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds { CodeTy O R L with coll := Cl } (L.sig R).cmap
         (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts) :
@@ -899,7 +904,26 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isSetMapTy])
+          rcases hsp with ⟨rfl, -⟩ | h | h | h
+          rotate_left
+          · rw [h.2] at hk; cases hk
+          · rw [hsk] at h; cases h.1
+          · -- the components are those of a tuple of the type
+            rcases hv with ⟨ho, -, -⟩ | hf
+            swap
+            · simp [FunPlain, isArrow] at hf
+            obtain ⟨vs0, rfl, -⟩ := ofTy_tuple ho
+            have hv' := h.2.2 Ts vs0 rfl rfl hok
+            simp only [lowA, tdWrap]
+            show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
+              (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
+            rw [hLrefs, hpT]
+            refine td_has_type hO hTQm hfc (List.all_eq_true.mpr hm.2) (fun E' => ?_) _
+            rw [hfT]
+            have h' := hv' E'
+            unfold linkProgram at h'
+            rw [hLrefs] at h'
+            exact (Inox.Lowered.have_types_iff hO hTQm).mpr h'
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf
@@ -1003,7 +1027,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
         rotate_left
         · rw [h.1] at hsk; cases hsk
         · exact h _ hT
-        · rw [h.2.1] at hsk; cases hsk
+        · rw [h.1] at hsk; cases hsk
         rcases hv with ⟨ho, ht, -⟩ | hf
         · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
@@ -1055,7 +1079,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
         rotate_left
         · rw [h.2] at hk; cases hk
         · rw [hsk] at h; cases h.1
-        · exact h.2.2 _ hT
+        · exact h.2.1 _ hT
         simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
           ite_false, ite_true]
         rw [hT2]
@@ -1240,7 +1264,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     (freeBodies R r L0).length = (freeSigs r).length ∧
       ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.app = false → p.1.fail = false →
         (appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
-          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret) ∨
+          Inox.Bridge.HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret) ∨
         GraphTy (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (dataOf r) p.1 := by
   unfold linkCheckWith linkCheckOn at hlink
   rw [← hLp0, ← hFb0] at hlink
@@ -1255,12 +1279,13 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
   have htys : ∀ t ∈ L.tys, tysCheck R r L t = true := fun t ht =>
     htysA t (List.mem_append_left _ ht)
   have hown : ((L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true) ∧
-      (L.nf.map Prod.fst).Nodup ∧ ∀ p ∈ L.nf, nfCheck R r L p = true := by
+      ((L.nf.map Prod.fst).Nodup ∧ ∀ p ∈ L.nf, nfCheck R r L p = true) ∧
+        (L.uk.map (·.2.2)).Nodup ∧ ∀ p ∈ L.uk, ukCheck R r L p = true := by
     have h := htypc
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
     exact h.2.2.2.2
-  obtain ⟨hgfnd, hnfnd⟩ := hown
+  obtain ⟨hgfnd, hnfnd, huknd⟩ := hown
   have hU := unintsCheck_spec hυ
   refine ⟨by simp [freeBodies], fun p hp hpA hpF => ?_⟩
   have hsrc' := hsrc
@@ -1284,7 +1309,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
       obtain ⟨-, -, hres, hSD, ⟨Ts', hps, hTs'⟩, -⟩ :=
         waFree_spec (hfw _ (List.of_mem_zip hp).1 rfl).2 rfl
       exact appGraph_ty hD (foData_of_source hsrc) hT hSD hps
-        hTs' hdm hrm hrmF (resTo_ty hres)
+        (qArgsT_of_qArgF hTs') hdm hrm hrmF (resTo_ty hres)
     rotate_right
     · exact absurd rfl ((gtCheck_names (hgtc _ (Inox.Lowered.mem_of_lookup hgl))).2.2 _
         (List.of_mem_zip hp).1)
@@ -1311,7 +1336,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
       have hps : p.1 = s :=
         eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hs hsn.symm
       rw [hps] at hgT ⊢
-      exact appGraph_ty hD (foData_of_source hsrc) hgT hSD hsp hTs' hdm hrm hrmF (resTo_ty hsr)
+      exact appGraph_ty hD (foData_of_source hsrc) hgT hSD hsp (qArgsT_of_qArgF hTs') hdm hrm hrmF (resTo_ty hsr)
   by_cases hu : L.υ.any (·.2 == p.1.name) = true
   · -- a function of no parameters that gives the code of an interpretation
     right
@@ -1450,6 +1475,13 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     simp only [beq_iff_eq] at he
     subst he
     exact nf_ty hD (List.of_mem_zip hp).1 hnfnd.1 hm (hnfnd.2 _ hm)
+  by_cases hukc : L.uk.any (·.2.2 == p.1.name) = true
+  · -- the constant of an uninterpreted function without parameters
+    right
+    obtain ⟨⟨h, g, c⟩, hm, he⟩ := List.any_eq_true.mp hukc
+    simp only [beq_iff_eq] at he
+    subst he
+    exact uk_ty (foData_of_source hsrc) hdm hrm hrmF huknd.1 (List.of_mem_zip hp).1 hm (huknd.2 _ hm)
   by_cases hlf : L.lf.any (·.1 == p.1.name) = true
   · -- a free function of the query that the certificate lifts a lambda to
     right
@@ -1470,13 +1502,17 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     have hpl : ∀ T ∈ p.1.params.map Prod.snd, qArg (foDatas (dataOf r)) T = true := by
       intro T hT
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
-      exact hpar q hq
-    rw [decArgs_congr (trVs_canonDs hD hS vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
+      exact (qArgF_spec (hpar q hq)).1
+    have hpf : ∀ T ∈ p.1.params.map Prod.snd, finFreeD (dataOf r) T = true := by
+      intro T hT
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
+      exact (qArgF_spec (hpar q hq)).2
+    rw [decArgs_congr (trVs_canonDs hD hS vs vs' _ hpl hpf (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
       heq)]
   left
   refine ⟨?_, ?_⟩
   · by_contra hne
-    rcases hGsome _ hne (by simp only [Link.own, hgfc, hnfc, Bool.or_false]) with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | ⟨c, hc, he⟩ |
+    rcases hGsome _ hne (by simp only [Link.own, hgfc, hnfc, hukc, Bool.or_false]) with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | ⟨c, hc, he⟩ |
       ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩ | ⟨t, ht, hte⟩
     rotate_right
     rotate_right

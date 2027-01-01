@@ -538,7 +538,6 @@ theorem liftCallB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     liftCallB R (L.withInBs bs) = liftCallB R L := by
   funext D S Γ u
   simp only [liftCallB, sig_inBs, capTermB_inBs]
-  rfl
 
 /-- The calls of `liftCalls` have values. -/
 theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)

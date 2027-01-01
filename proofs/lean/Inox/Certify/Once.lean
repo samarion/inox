@@ -101,7 +101,9 @@ script with each of its hints (`tableOf`). -/
 def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Thunk (Except String (Checked × List Steps))) :
     Option String :=
   inputWhy certificate <|> match acc.get with
-    | .ok (checked, ss) => quotientWhy certificate checked <|> ss.findSome? (hintedWhyS certificate checked)
+    | .ok (checked, ss) => quotientWhy certificate checked <|>
+        ss.findSome? (hintedWhyS certificate checked) <|>
+        if _inst.on then none else encodedWhy certificate checked
     | .error _ => none
 
 /-- `solutionWhyWith`, with what `inputSolutionWhyW` takes. -/
@@ -153,8 +155,9 @@ theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
     have h1 : (hintsOf certificate checked).findSome?
         ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?
-          (fun (tups, h) => hintedWhy certificate checked tups h) := by
-      congr 1
+          (fun (tups, h) => hintedWhy certificate checked tups h) :=
+      congrArg (fun f => (hintsOf certificate checked).findSome? f)
+        (funext fun (tups, h) => hintedWhyS_eq certificate checked tups h)
     rw [h1]
 
 theorem partialWhyW_eq (certificate : Logos.Sexp) :
@@ -165,15 +168,13 @@ theorem partialWhyW_eq (certificate : Logos.Sexp) :
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by
   funext certificate
   unfold certifyWhy certifyWhyP
-  congr 1
-  funext c
-  simp only [solutionWhyWith, certifyOneW, solutionWhyWithW, partialWhyW_eq, inputSolutionWhyW_eq]
+  refine congrArg (fun f => (certificatesOf certificate).findSome? f) (funext fun c => ?_)
+  simp only [solutionWhyWith_eq_1, certifyOneW, solutionWhyWithW, partialWhyW_eq, inputSolutionWhyW_eq]
 
 @[csimp] theorem certifyWhyTotal_eq_P : @certifyWhyTotal = @certifyWhyTotalP := by
   funext certificate
   unfold certifyWhyTotal certifyWhyTotalP
-  congr 1
-  funext c
-  simp only [solutionWhyWith, solutionWhyWithW, inputSolutionWhyW_eq]
+  refine congrArg (fun f => (certificatesOf certificate).findSome? f) (funext fun c => ?_)
+  simp only [solutionWhyWith_eq_1, solutionWhyWithW, inputSolutionWhyW_eq]
 
 end Inox.Certify

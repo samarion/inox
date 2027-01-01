@@ -51,6 +51,7 @@ theorem trq_worlds {Vs Ws : Oracle → Prop} : ∀ {l : Leaf} {T : Ty} {a b : Va
   | _, _, _, _, .map h hd hok, hl => .map (trmq_worlds h hl) (trq_worlds hd hl) hok
   | _, _, _, _, .refine h, hl => .refine (trq_worlds h hl)
   | _, _, _, _, .perm hT hKc ha hb h, _ => .perm hT hKc ha hb h
+  | _, _, _, _, .permK hT hKc ha hb h, _ => .permK hT hKc ha hb h
   | _, _, _, _, .mapS hK hKc hcov h hd hok, hl => .mapS hK hKc hcov (fun κ => trcq_worlds (h κ) hl) (trq_worlds hd hl) hok
   | _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hx hy (treq_worlds h hl) hm hok
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl =>
@@ -99,8 +100,10 @@ def resLeaf (Ws : Oracle → Prop) (O : Oracle) (P : Program) : LeafRel :=
 instance [KeepsAdmitted O P] : Takes (.admitted O P) P (some (resLeaf Ws O P)) :=
   inferInstanceAs (Takes _ P (some (askLeaf (.admitted O P) P _)))
 
+instance : LeafSym P (resLeaf Ws O P) := ⟨fun ⟨hb, hc, hU, h1, h2⟩ => ⟨hc, hb, hU, h2, h1⟩, fun h => h.1.weak⟩
+
 section
-variable [KeepsAdmitted O P] (hO : O.Sound) (hW : ∀ W, Ws W → Runs W P)
+variable [KeepsAdmitted O P] (hO : O.Sound) (hW : ∀ W, Ws W → RunsAt O W P)
   (hA : ∀ W, Ws W → ApplyMono W P)
 include hO hW hA
 
@@ -119,18 +122,17 @@ theorem resLeaf_ok {V : Oracle → Prop} (hV : ∀ W, V W → Ws W) :
   have := collsOk_admitted (P := P) hO hrun.rest
   exact .perm hU.1 hU.2 (tr_valTy ha)
     (tcv_valTy (tcva_apply (fun _ => tcva_eval_at hrun.rest hrun.mono _) hc hy hr'))
-    ((tr_fo ha hU.1).trans he)
+    ((tr_fo ha hU.1 hU.2).trans he)
 
 /-- Closures related with the leaf relation have the same results. -/
-theorem resTo_of_trq {Ts : List Ty} {U : Ty} {f g : Value} (hU : FoTy P U)
+theorem resTo_of_trq {Ts : List Ty} {U : Ty} {f g : Value} (hU : FoTy P U) (hUk : FoKeys P U)
     (h : TRq Ws P (some (resLeaf Ws O P)) (.FunctionType Ts U) f g) : ResTo Ws O P Ts f g := by
   intro W w xs hx n r hr
   have hrun := hW W w
   have hok := resLeaf_ok (O := O) hO hW hA fun _ h => h
-  obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf w
-    (fun _ => tr_congr_leaf w hrun.rest hrun.mono hok _) hok h (tcvl_tr hx)
-      (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) r hr
-  exact ⟨N, r', hN N (Int.le_refl _), tr_fo hrr hU⟩
+  obtain ⟨N, r', hr', hrr⟩ := tr_apply_allR (A := .admitted O P) w hrun.toRuns hok hrun.adm h (tcvl_tr hx)
+    (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) hr
+  exact ⟨N, r', hr', tr_fo hrr hU hUk⟩
 
 theorem resLeaf_symm {V : Oracle → Prop} : LeafSymm V P (some (resLeaf Ws O P)) := by
   intro T a b h
@@ -140,11 +142,11 @@ theorem resLeaf_symm {V : Oracle → Prop} : LeafSymm V P (some (resLeaf Ws O P)
   have ha := (trq_fn_asks (fun h => ⟨h.1, h.2.1⟩) hab rfl rfl).1
   refine .comp (hs := trivial) (.comp (hs := trivial) (tcv_tr hc) ⟨hc, hb, hU, hcb, hbc⟩
     (tcv_closure hc) (tcv_closure hb)) ⟨hb, ha, hU, ?_, ?_⟩ (tcv_closure hc) (tcv_closure ha)
-  · exact resTo_of_trq hO hW hA hU.1 (trq_worlds hba (by simp))
-  · exact resTo_of_trq hO hW hA hU.1 (trq_worlds hab (by simp))
+  · exact resTo_of_trq hO hW hA hU.1 hU.2 (trq_worlds hba (by simp))
+  · exact resTo_of_trq hO hW hA hU.1 hU.2 (trq_worlds hab (by simp))
 
 theorem resLeaf_oks : LeafOks Ws (.admitted O P) P (some (resLeaf Ws O P)) :=
-  ⟨inferInstance, fun _ _ hV => ⟨resLeaf_ok hO hW hA hV, resLeaf_symm hO hW hA⟩⟩
+  ⟨⟨_, rfl⟩, fun _ => inferInstance, fun _ h => by cases h; infer_instance, fun _ _ hV _ => ⟨resLeaf_ok hO hW hA hV, resLeaf_symm hO hW hA⟩⟩
 
 end
 
@@ -154,7 +156,7 @@ theorem csame_of_same [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O
     (hU : FoTy P U) (hKc : FoKeys P U) {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f)
     (hg : SelfT O P (.FunctionType Ts U) g) (h1 : ResTo (World O P) O P Ts f g)
     (h2 : ResTo (World O P) O P Ts g f) : CSame O P (.FunctionType Ts U) f g := by
-  have hW : ∀ W, World O P W → Runs W P := fun _ => runs_world hO hTW
+  have hW : ∀ W, World O P W → RunsAt O W P := fun _ => runs_world hO hTW
   have hA : ∀ W, World O P W → ApplyMono W P := by
     rintro W (rfl | ⟨-, qa, -, rfl⟩)
     · exact fun n m h f vs x hx => (apply_mono_all hO h f vs).ok hx

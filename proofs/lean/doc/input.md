@@ -31,16 +31,21 @@ and the final theorem trusts none of them:
 - `map-merge` makes a merge of maps the call of the encoder's function. The
   lowering relates the merge of the input to that call, which evaluates to the
   merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
-- `bags` is the one whose encoding the theorem goes through: where the input
-  has bags of primitive values, type parameters, tuples, sets, maps and bags of
-  these, nested to any depth, next to functions and datatypes that both inputs
-  define as the coverage reads them, and no uninterpreted functions, a solution of
-  the input gives one of the encoded input (`BagInput.solution_encoded`), so
-  that the input has no solution where the encoded one has none. Other
-  inputs with bags are not lowered (the bag operations are `none` in the
-  [coverage](coverage.md)) and get no theorem.
+- `bags` is the one whose encoding the theorem goes through: a solution of the
+  input gives one of the encoded input (`BagInput.solution_encoded`), so that
+  the input has no solution where the encoded one has none. The elements may be
+  of any type that both inputs define as the coverage reads them, bags of
+  bags among them, and the input may have functions, function values,
+  uninterpreted functions and datatypes of its own (`BagInput.varsOf`,
+  `BagInput.admCheck`). The encoded input is linked with the query as any
+  other (`bagsWhy`, `varsWhy`), or, where its constraints compare bags or have
+  sets or maps of them, as an input whose quotients are those of the encoder
+  (`encodedWhy`, `Certify/EncodedQuots.lean`): what the solver assumes of
+  quotients is proved of these from the laws of the encoding
+  (`encodedQuotsOk`), and nothing is assumed. Inputs whose encoding the checks
+  refuse get no theorem.
 
-What is left of the encoders is that fragment of bags. The sources of the
+What is left of the encoders is the inputs with bags whose encoding is refused. The sources of the
 templates are another matter: nothing relates the encoded constraints to them
 (see [What is not proved yet](not-proved.md)).
 
@@ -659,8 +664,7 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
   that evaluation asks may differ from those under its own, or a sort of the input has an equality of its own
   (`sortsNoEq`), which could call the interpretations, so that the equality of values with them would not be that
   with the guarded ones, or, where a guard is used, a function of the input assumes a proposition (`funsNoAsm`),
-  whose answers would be questions on different programs, or a variable holds functions or propositions
-  (`varsPlain`), or the queries, the uninterpreted functions, the variables and the contracts aren't of the classes
+  whose answers would be questions on different programs, or the queries, the uninterpreted functions, the variables and the contracts aren't of the classes
   of types that the agreement of evaluation across the interpretations reads (`queryGuardOk`, `fieldsClassCheck`,
   `unintClassOk`, `varsClassOk`, `contractsClassOk`);
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
@@ -883,6 +887,36 @@ fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
 evaluates to `false` never holds, whatever its variables, its assumptions and
 the steps of the simplification.
 
+### Steps in the bodies of predicates ([`TruthSteps.lean`](../Inox/Joined/TruthSteps.lean))
+
+The body of a function is lowered after its steps, which keep its value. A function that the query has as
+a predicate, defined for its truth, is asked less: its steps only have to keep the truth of the body
+(`predPairOk`, `Link.predSb`). Where the body gives a proposition, itself or in the branches of its
+conditionals, under its assumptions and in its lets (`truthStep`), Inox may then also
+
+- merge, reorder and simplify the propositions of connectives, quantifiers included (`propLogic`),
+- rename the variables that they bind, and
+- unfold the calls in them, of predicates too.
+
+The predicate may call itself, and what it calls is lowered by the same check. So a step may not make
+these calls need more fuel: it keeps the truth of the body at each level of the truth of quantifiers, and
+the body after it is evaluated, or its proposition read, with less fuel or with the same (`TruthTo`,
+[`TruthTo.lean`](../Inox/Joined/TruthTo.lean)). `PolLow.sound`
+([`PolLink.lean`](../Inox/Joined/PolLink.lean)) follows by induction on the fuel of the reading and then on
+that of the evaluation. A call that takes the place of the body of its function takes more fuel, and is
+only a step of the constraints.
+
+A proposition of the query only has to be false where
+that of the input is: one that is never false (`neverFails`,
+[`NeverFails.lean`](../Inox/Joined/NeverFails.lean)) is lowered where it has to hold only. The assumptions of
+a body are lowered as propositions as well, and its lets are left out where nothing reads them or where the
+body is their variable alone.
+
+A constraint may join such a call with quantifiers that the query negates, as `p(x) ==> forall y. q(y)`
+does. At the top of the constraint, where nothing is compared as a function value, these quantifiers are
+lowered at their witnesses, as those of a constraint without calls are (`Link.topLeaf`,
+[`Foralls.lean`](../Inox/Joined/Foralls.lean)).
+
 ### Function values that are equal, or differ ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean))
 
 Where functions are compared by their values, comparisons of function values, and of data and sets
@@ -1094,6 +1128,36 @@ stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neithe
 instances that hold nor ones that fail, before the step, so the constraint has no
 value to keep.
 
+A step of an operation of arithmetic may have operands of any kind, such as calls. `stepRoot` takes it
+with variables of their types in their places (`operandStep`,
+[`Joined/ArithOperands.lean`](../Inox/Joined/ArithOperands.lean)): arithmetic evaluates all of its
+operands before anything else, so where one of them has no value, neither term has one.
+
+Inox evaluates a ground call in one step, also where it returns a lambda or data that holds some, as
+`f(3)` to `\y. y + 3`. The closures before and after have other parameters and capture other variables,
+so no check relates them where the call is an argument of another one. `callSteps`
+([`Joined/CallSteps.lean`](../Inox/Joined/CallSteps.lean)) gives the steps in between: the unfolding, the
+values of the lets in the places of their variables, the branch of a conditional, and the values of
+ground terms. It does so too for a simplification of a let that puts its value into its body. `stepXC`
+checks each of these steps, so nothing needs to be proved of `callSteps`.
+
+A let around a quantifier is read with the value of its variable in the places of the variable
+(`quantLets`, [`Joined/InlineLets.lean`](../Inox/Joined/InlineLets.lean)), since the query names the
+quantifier. A literal of the query about such a name says what the constraints say of the quantifier:
+`signs` ([`Joined/TruthVars.lean`](../Inox/Joined/TruthVars.lean)) collects the quantifiers that hold,
+or fail, wherever a proposition does. Applications of function values whose results are propositions
+are propositions, too (`appliesProp`, [`PropRead.lean`](../Inox/PropRead.lean)).
+
+A let may also be in the body of a quantifier, around another one, as in `∀w. let x = f(w) in ∀z. p`, where the
+body may have several lets, and may be under connectives or in further quantifiers. `openLetsAt`
+([`Joined/BodyLets.lean`](../Inox/Joined/BodyLets.lean)) reads the constraint without all of these lets. A step of
+the simplification may put the value of one let in another. `stepsOpenXC` then checks the steps between the terms
+without the lets, where such a step changes nothing. Under
+partial functions, an instance whose value of `x` gets stuck doesn't count, and without the let nothing
+gets stuck, so the value may not get stuck. `callsRun`
+([`Joined/NeverStuck.lean`](../Inox/Joined/NeverStuck.lean)) finds this of calls too, also where the functions
+are recursive.
+
 Two checks at the position of a step in a term go by no rule of values alone:
 
 - `byCases` in [`Joined/SplitCheck.lean`](../Inox/Joined/SplitCheck.lean)
@@ -1214,7 +1278,9 @@ too. Three rules keep the results:
   not terminate is put in place (`flatLets` in
   [`Joined/FlatLets.lean`](../Inox/Joined/FlatLets.lean)): the results are the
   same with the same fuel (`flatLets_eval`), also next to quotients, and also where
-  the let is under an assumption or in an argument of a construction (`flatArgs`). The function
+  the let is under an assumption or in an argument of a construction (`flatArgs`). A let that the
+  body doesn't read is left out where what the body evaluates before anything else has a value
+  only where that of the let has one (`failsAlike`). The function
   that reads the multiplicities of an encoded bag has such lets;
 - otherwise the link is one with `Link.looseLets`, tried where the others don't
   link: any let is put in place or left out, and so are the arguments of the calls
@@ -1595,6 +1661,19 @@ differ.
   mentions its name. The query names it in such a clause too, and the
   constraint has the lambda that the body of the input has in its place
   (`innerTemplateLams`).
+- A variable of the input, or an uninterpreted function without parameters, that only
+  lambdas mention is in no clause of the query. Where the link needs it, the query gets the
+  clause `c = c`, where `c` is the constant that the certificate names for it, which the
+  facts about the bodies of the lambdas mention, or else a new one (`ownConsts` of
+  [`OwnVars.lean`](../Inox/Certify/OwnVars.lean)). The variable may be of any type, and the
+  clause holds in every model. The lambdas of the sources may be inside other lambdas or in the
+  bodies of functions: the solver has the constant in the place of the uninterpreted function
+  there too (`Lowering.interpretedConsts`).
+- Where functions are partial, the interpretation of an uninterpreted function `c` without parameters may get stuck
+  or diverge. The constraints are then read with `(assume (not c$fails) c)` for its calls, of a Boolean variable
+  `c$fails` that says that `c` has no value (`guardConstants` of [`Read.lean`](../Inox/Joined/Read.lean)), as the solver
+  has a literal that says so. Where a definition calls `c` too, its calls there are those of the interpretation, and
+  `c$fails` is false in the solutions that the interpretation gives.
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -1632,7 +1711,9 @@ differ.
   [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)), or is made of the variables of the input, whose
   function values, in fields too, do: one that assumes
-  nothing, divides only by numerals other than zero or by what a test or a constraint says isn't zero (`nzK`), selects only fields that exist on
+  nothing, divides only by numerals other than zero or by what the tests and constraints show isn't zero (`nzK`): by a comparison with
+  zero, by the bounds that the inequalities give for sums, products and quotients, by the factors of a product, or in each case
+  of a disjunction (`Known.nzNum` of [`NonZero.lean`](../Inox/Joined/NonZero.lean)), selects only fields that exist on
   the path that it is on, and calls only functions that have a value at the arguments: whose bodies do so
   where the semantics types the parameters as the arguments, or recursive ones that have a value at all arguments of
   their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies
@@ -2094,15 +2175,19 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   parameters, tuples, sets, maps, and datatypes without invariants, equalities
   of their own or refined fields, and, where functions are partial, functions
   between such types. The results are of first-order types, or tuples and
-  datatypes without equalities of their own that hold functions (`extTy`). A
-  datatype may hold itself. Where it comes back to itself through the result of
-  a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does
-  (`extTo`), the semantics doesn't determine whether two such values without an
-  end are equal, but equal ones have the same results however far they are
+  datatypes without equalities of their own that hold functions (`extTo`). A
+  datatype may hold itself, and come back to itself through the result of
+  a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does. Equal
+  values of such a type have the same results however far they are
   unrolled (`SameRes`, the greatest relation that a step keeps), so that their
-  codes are equal (`csame_of_ext`). So the link lowers extensional equalities
-  that hold at these types, but not those that don't: function values of one code
-  may differ. The link checks the direction that it needs of each equality, at
+  codes are equal (`csame_of_ext`). The definition of `ext-equal` alone doesn't
+  determine whether two such values without an end that nothing tells apart are equal. The proofs take
+  an oracle whose answers to extensional equalities are the greatest ones that
+  the definition gives (`Oracle.ExtCoherent`,
+  [`ExtCoherent.lean`](../Inox/ExtCoherent.lean)), which every sound oracle has a
+  variant of, with the same determined answers. There, values of one code are equal
+  (`ext_of_csame`, by `ext_coind`), so a solution whose constraints hold can use differences of
+  such values too. The link checks the direction that it needs of each equality, at
   functions (`extDir`) and at the tuples, sets and datatypes that hold them
   (`xk_low`): an equality that doesn't hold needs only parameters of types whose
   values, as Inox types them, the classes speak of (`extIn`).
@@ -2228,6 +2313,16 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
   their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
+- **Without parameters.** A constant that only definitions call, of any type and at any type arguments,
+  is lowered to a function of the query without parameters (`Lowers.uconst`, `Link.uk`, `ukCheck`). The
+  graph of the link answers it with the value of the interpretation (`ukGraph`, `uconstsOk_link` in
+  [`UnintConstants.lean`](../Inox/Joined/Applications/UnintConstants.lean)). Under partial functions an
+  interpretation may have no value, and then the query's constant has none either: no theorem asks that it
+  has one, as the certificate check only takes a term to have a value where it shows it.
+  A constant of a refined type may also be lowered under the assumption of its refinement at the constant
+  (`Lowers.uconstRef`, `uconstRefProp`), which holds as the interpretation is of that type (`ref_held`).
+  Under partial functions the refinement has to be a Boolean expression that always evaluates the constant
+  (`strictB`), as it needn't end where the constant gets stuck.
 - **Calls in lambdas.** The type check of the body of a lambda gives a call of an uninterpreted
   function without type parameters the type that the input declares (`lamGtU`). In a model whose
   interpretations are of the types of their functions, the bodies of the interpretations type check
@@ -2785,7 +2880,7 @@ conclusion is.
 - **Free skolems.** The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`). The
   instance at a skolem that follows from the base clauses then holds only if
-  its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
+  its quantifier does (`cxFreeB`, `cx_of_free`), and so do the facts that
   follow where it does (`cxCoversI`).
 
 ### Quantifiers whose truth isn't known

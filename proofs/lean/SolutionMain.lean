@@ -4,6 +4,7 @@ module
 public import Inox.Census
 public import Inox.Certify.Sound
 public import Inox.Certify.Once
+public import Inox.Rules.BlockerConsts
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -29,6 +30,9 @@ model of its steps isn't shown to exist, or some of its facts aren't covered. It
 the readings of the script and of the input that `certify` makes, and reports the one that goes the
 furthest, or that leaves the fewest facts. With `--remaining` it prints the clauses of these facts,
 and with `--links` where the lowering of the input to the query stops (`census`).
+
+Where functions of the input assume something about function values, it names them: the theorems take
+the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`).
 
 With `--total` it goes by `Inox.Certify.certifyTotal` (`Inox.Certify.certifyTotal_sound`), whose
 classes of function values are of those with the same results, in inputs where functions are total.
@@ -140,7 +144,7 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
       ("the assumptions of the proof are not those of its steps", fun _ => Inox.Rules.closedCheck r),
       ("a fresh symbol is a function of the program or a variable of the query: " ++
         ", ".intercalate (clash.filterMap fun st => (asConst (__eo_to_smt st.const)).map fun c => String.ofList (c.1.map Char.ofNat)), fun _ => clash.isEmpty),
-      ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheck r)] with
+      ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheckAny r)] with
   | some why => { stage := 4, why }
   | none =>
     let left := withCovered R r L (factsLeft r)
@@ -164,19 +168,28 @@ def whyLoose [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps)
       (s!"is no expression of its kind: {ppE 8 b}", infer D S s.params b == kind D s.ret),
       (s!"may get stuck: {ppE 8 b}", safeB D S s.params b)].filterMap fun (w, ok) => if ok then none else some w))
 
-/-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
-def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
-    (R : Inox.Joined.InputRead) (own : List (Inox.Semantics.Id × Inox.Semantics.Id) := [])
+/-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`), with constants of the query for the
+variables that only lambdas mention where `owned` says so. -/
+def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certificate : Logos.Sexp) (checked : Checked)
+    (r : TermSteps) (remaining : Bool) (R : Inox.Joined.InputRead)
+    (own0 : List (Inox.Semantics.Id × Inox.Semantics.Id) := [])
     (lets : List (Inox.Semantics.Id × Inox.Semantics.Expr) := [])
     (made : List (Eo.Term × Inox.Semantics.Expr) := []) : Option Report :=
   let tys := Inox.Joined.solverVarTys certificate checked R
+  let named := ((Inox.Joined.readLowering certificate checked).map (·.vars)).getD []
   let lams := Inox.Joined.madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
   let late := (Inox.Joined.splitMade tys lams).2
-  let R := R.addMade (letLamConstraints made ++ Inox.Joined.lateMade certificate checked r R own [] (Inox.Joined.splitMade tys lams).1)
+  let R := R.addMade (letLamConstraints made ++ Inox.Joined.lateMade certificate checked r R own0 [] (Inox.Joined.splitMade tys lams).1)
   let us := Inox.Joined.solverVars tys late
-  let late := Inox.Joined.lateMade certificate checked r R own us late
-  let L0 := Inox.Joined.Link.choose certificate checked
-    ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (own ++ us.map fun (w, _) => (w, w))
+  let late := Inox.Joined.lateMade certificate checked r R own0 us late
+  let choose (r : TermSteps) (own : List (Inox.Semantics.Id × Inox.Semantics.Id)) : Inox.Joined.Link :=
+    Inox.Joined.Link.choose certificate checked
+      ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (own0 ++ own ++ us.map fun (w, _) => (w, w))
+  let L0 := choose r []
+  let own := if owned then ownConsts R r L0 named else []
+  if owned && own.isEmpty then none else
+  let r := if owned then withOwn r own else r
+  let L0 := if owned then choose r (ownNames own) else L0
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n, lets := lets }
@@ -205,8 +218,17 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
       some { stage := 3, left := varsLeft R r L, why
              census := s!"result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {
                (r.equations.filter (!·.refs.isEmpty)).length} equations" ::
-               census certificate checked R r own lets }
+               ((linkParts R r L).filter (!·.2)).map (s!"fails: {·.1}") ++
+               census certificate checked R r (own0 ++ ownNames own) lets }
     | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
+
+/-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`), of the link that goes further. -/
+def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
+    (R : Inox.Joined.InputRead) (own : List (Inox.Semantics.Id × Inox.Semantics.Id) := [])
+    (lets : List (Inox.Semantics.Id × Inox.Semantics.Expr) := [])
+    (made : List (Eo.Term × Inox.Semantics.Expr) := []) : Option Report :=
+  Report.best ([false, true].filterMap fun owned =>
+    diagnoseLinkedAt owned n certificate checked r remaining R own lets made)
 
 /-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
 def diagnoseNamed [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
@@ -287,13 +309,26 @@ def diagnose [Inox.Joined.ByResults] (certificate : Logos.Sexp) (acc : Except St
     | some d => { d with why := if refused.isEmpty then d.why else s!"{refused}; {d.why}" }
     | none => { stage := 0, why := refused }
 
+/-- The functions of the input of `certificate` that assume something about function values, for which the theorems of
+the certificates take the premise that these assumptions are well-founded (`Inox.Certify.FoundedInputs`). -/
+def assuming (certificate : Logos.Sexp) : List String :=
+  match Inox.Joined.readInput certificate with
+  | .error _ => []
+  | .ok R => R.funs.filterMap fun
+    | .FunDef f _ _ _ _ b =>
+      if Inox.Joined.allAsmE (fun p =>
+          let F := Inox.Joined.fixedP R.ctors R.sorts R.funs p
+          (Inox.Joined.fvE p).all fun z => F.contains z) b then none
+      else some s!"{f}"
+
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
+  let blockers := args.contains "--blockers"
+  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total" && a != "--blockers"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
+    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] [--blockers] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -309,11 +344,24 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificates := (certificatesOf certificate).map fun certificate =>
           (certificate, Thunk.mk fun _ => acceptTable certificate)
+        -- the constants of the blockers of the steps that come before none of them
+        -- (`Inox.Rules.blockerConstsB`), of each reading of the steps
+        if blockers then
+          for (_, acc) in certificates do
+            if let .ok (_, ss) := acc.get then
+              for s in ss do
+                if let .ok r := s.base.steps.get then
+                  let ms := Inox.Rules.blockerMisses r
+                  let ens := r.fresh.countP fun st => st matches .enables ..
+                  IO.println s!"blockers {file} {n}: {ens} targets, {if ms.isEmpty then "all before" else s!"before none: {", ".intercalate ms}"}"
         match certificates.findSome? fun (certificate, acc) =>
           if byResults then solutionWhyWithW true certificate acc else certifyOneW certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
+          match assuming certificate with
+          | [] => pure ()
+          | fs => IO.println s!"  where what these functions assume about function values is well-founded: {", ".intercalate fs}"
         | none =>
           -- the last one has the script as it is, which may be the only one that the checker accepts
           for (certificate, acc) in ((certificates.filter fun (_, acc) => acc.get matches .ok _) ++ certificates).take 1 do

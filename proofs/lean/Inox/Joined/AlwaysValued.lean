@@ -11,6 +11,7 @@ public import Inox.Joined.TotalOps
 public import Inox.MonoAll
 public import Inox.Lowered.Mk
 public import Inox.Joined.Known
+public import Inox.Joined.NonZero
 public import Inox.Joined.ApplyAdmitted
 public import Inox.TypeSubst
 public import Inox.Joined.ShTy
@@ -152,10 +153,10 @@ def letS (y : Id) (o : Option Ty) (S : List (Id × Ty)) : List (Id × Ty) :=
   | none => S.filter (·.1 != y)
 
 /-- The value of `b`, of the type `T`, isn't zero: a literal, or a number that `K` knows isn't. -/
-def nzK (K : Known) (T : Option Ty) (b : Expr) : Bool :=
+def nzK (Γ : List (Id × Ty)) (K : Known) (T : Option Ty) (b : Expr) : Bool :=
   nzLit b || match T with
-    | some .IntegerType => K.isnt (.IntV 0) b
-    | some .RealType => K.isnt (.RealV 0 1) b
+    | some .IntegerType => K.nzNum false (fun _ => true) b
+    | some .RealType => K.nzNum true (lowestTerms Γ) b
     | _ => false
 
 /-- The types for the semantics of arguments `es` that the checker gives the types `As`: these themselves where they are of
@@ -209,9 +210,9 @@ def valuedS (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | .Equals a b => bothTy (foTy ss (foSorts cs ss)) (ty a) (ty b) && V a && V b
     | .Plus a b | .Minus a b | .Times a b => bothTy numTy (ty a) (ty b) && V a && V b
     | .UMinus a => bothTy numTy (ty a) (ty a) && V a
-    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy numTy (ty a) (ty b)) && V a && V b
+    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzK Γ F (ty b) b && bothTy numTy (ty a) (ty b)) && V a && V b
     | .Remainder a b | .Modulo a b =>
-      (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
+      (bothTy bvTy (ty a) (ty b) || nzK Γ F (ty b) b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
     | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
     | .BVLShiftRight a b => bothTy bvTy (ty a) (ty b) && V a && V b
     | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a =>
@@ -568,7 +569,8 @@ theorem nzLit_sem {e : Expr} (h : nzLit e = true) {m : Int} {env : Env} {v : Val
 /-- The value of an expression of `nzK` isn't zero. -/
 theorem nzK_sem (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
     {Γ : List (Id × Ty)} {K : Known} {vs : List Binding} (hK : KnownV A O P tys K vs) {e : Expr}
-    (h : nzK K (tcE (pCs P) (pSs P) GT σ Γ e) e = true) (hV : Val A O P GT σ tys Γ vs e) {m : Int} {v : Value}
+    (hC : CtxVA A P Γ vs)
+    (h : nzK Γ K (tcE (pCs P) (pSs P) GT σ Γ e) e = true) (hV : Val A O P GT σ tys Γ vs e) {m : Int} {v : Value}
     (he : eval O P true m (.Env tys vs) e = .Ok v) : NzV v := by
   unfold nzK at h
   rcases Bool.or_eq_true _ _ ▸ h with h | h
@@ -582,23 +584,21 @@ theorem nzK_sem (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty
     have hv := hv _ hT
     cases hv; rename_i hv
     cases v <;> simp only [baseV, Bool.false_eq_true] at hv
-    exact fun h0 => Known.isnt_ok hO hK h he (by rw [h0])
+    rename_i i _
+    exact fun h0 => Known.nzNum_ok hO hK (fun _ _ _ _ _ h => by cases h) _ h he (numQ_int i) (fun h => by cases h)
+      (by rw [h0]; rfl)
   · next hT =>
     have hv := hv _ hT
     cases hv; rename_i hv
     cases v <;> simp only [baseV, Bool.false_eq_true] at hv
     rename_i n d _
     simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq] at hv
-    intro h0
-    subst h0
-    refine Known.isnt_ok hO hK h he ?_
-    have : d = 1 := by
-      have h1 := hv.2
-      unfold gcd at h1
-      split at h1
-      · omega
-      · simpa [Inox.Semantics.abs, gcd] using h1
-    rw [this]
+    refine fun h0 => Known.nzNum_ok hO hK (lowestTerms_ok fun x hx n d hl => ?_) _ h he (numQ_real hv.1)
+      (fun _ n d h => by cases h; exact hv) (by rw [h0]; simp)
+    have h1 := hC x _ _ hx hl
+    rw [show erase .RealType = .RealType by simp [erase]] at h1
+    cases h1; rename_i h1
+    simpa only [baseV, value_in_range, Bool.and_eq_true, decide_eq_true_eq] using h1
   · cases h
 
 /-- The values of a first-order type compare. -/
@@ -642,16 +642,6 @@ theorem tcvl_same {T : Ty} : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts 
       rcases List.mem_cons.mp hm with rfl | hm
       · exact hA A (.head _) ▸ h
       · exact tcvl_same hs (fun B hB => hA B (.tail _ hB)) x hm
-
-theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ Γ : List (Id × Ty)} {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true →
-      ∀ {k c : Expr}, ExprPair.ExprPair k c ∈ es →
-        tcE cs ss GT σ Γ k = some K ∧ tcE cs ss GT σ Γ c = some V
-  | .ExprPair a b :: es, h, k, c, hm => by
-    obtain ⟨h1, h2, h3⟩ := tcP_cons h
-    rcases List.mem_cons.mp hm with he | hm
-    · cases he; exact ⟨h1, h2⟩
-    · exact tcP_mem h3 hm
 
 /-- The keys and the values of the entries have values with the same fuel. -/
 theorem pairs_up (hO : EvalOk O P) {env : Env} {K V : Ty} : ∀ {es : List ExprPair},
@@ -1397,7 +1387,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := numTy) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := num_div hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)
+        obtain ⟨r, hr⟩ := num_div hT hv hw (nzK_sem hO hF hV hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Remainder a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -1409,7 +1399,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).1
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hV hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).1
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Modulo a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -1421,7 +1411,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).2
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hV hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).2
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
         | BVLShiftRight a b =>
@@ -2188,6 +2178,8 @@ theorem appValued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List 
         · cases hT
         next Ts' U' As' hU hA' =>
         cases hA'
+        split at hU
+        case isFalse => cases hU
         obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hU
         cases he
         split at hT
@@ -2625,9 +2617,9 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
     | .Equals a b => bothTy (foTy ss (foSorts cs ss)) (ty a) (ty b) && V a && V b
     | .Plus a b | .Minus a b | .Times a b => bothTy numTy (ty a) (ty b) && V a && V b
     | .UMinus a => bothTy numTy (ty a) (ty a) && V a
-    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy numTy (ty a) (ty b)) && V a && V b
+    | .Division a b => (bothTy bvTy (ty a) (ty b) || nzK Γ F (ty b) b && bothTy numTy (ty a) (ty b)) && V a && V b
     | .Remainder a b | .Modulo a b =>
-      (bothTy bvTy (ty a) (ty b) || nzK F (ty b) b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
+      (bothTy bvTy (ty a) (ty b) || nzK Γ F (ty b) b && bothTy (ebeq .IntegerType) (ty a) (ty b)) && V a && V b
     | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
     | .BVLShiftRight a b => bothTy bvTy (ty a) (ty b) && V a && V b
     | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a =>
@@ -2742,6 +2734,7 @@ noncomputable def calleeCall (O : Oracle) (P : Program) (n : Int) (g : Callee) (
   match g with
   | .DefinedFun f => call O P true n f tps [] xs
   | .UninterpretedFun f => callInterp O P true n f tps [] xs
+  | .Assumption .. => .Stuck
 
 /-- The function values among the values `xs`, of the types `Ts`, are of `R`. -/
 def ArrowArgs (R : Ty → Value → Prop) (Ts : List Ty) (xs : List Value) : Prop :=
@@ -3118,7 +3111,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := numTy) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := num_div hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)
+        obtain ⟨r, hr⟩ := num_div hT hv hw (nzK_sem hO hF hV hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Remainder a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -3130,7 +3123,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).1
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hV hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).1
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case Modulo a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -3142,7 +3135,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
       · obtain ⟨T, v, w, hT, hv, hw, m, e1, e2⟩ := two (f := ebeq .IntegerType) (by rw [h, h1, h2]; rfl)
           fun x hx => by simpa [occurs_free] using hx
-        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).2
+        obtain ⟨r, hr⟩ := (int_rem hT hv hw (nzK_sem hO hF hV hn (IH h2 fun x hx => by simp [occurs_free, hx]) e2)).2
         exact ⟨r, m, by rw [eval]; simp only [e1, e2, hr]⟩
     case BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b
         | BVLShiftRight a b =>
@@ -3855,6 +3848,8 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           · cases hT
           next Ts' U' As' hU hA' =>
           cases hA'
+          split at hU
+          case isFalse => cases hU
           obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hU
           cases he
           split at hT

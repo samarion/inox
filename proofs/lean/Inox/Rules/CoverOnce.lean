@@ -42,6 +42,88 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
+/-! ## Instances of assumed quantifiers, where a body assumes something -/
+
+/-- `Paths.bodyInst`, which reads what the guard makes known once, and only where a body assumes something. -/
+def bodyInstOnce (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : SmtTerm → Bool
+  | .imp g ψ =>
+    (decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool)) &&
+      let es := p.eqs.filter fun e => !(topAssumes (bodyOf e)).isEmpty
+      !es.isEmpty &&
+      let K := p.under g
+      J.any fun q => decide (known K q.1 = some true) &&
+        (bodyInstB D S es K ψ q.2 || match ψ with
+          | .imp h ψ' => decide (__smtx_typeof h = .Bool) && bodyInstB D S es K ψ' q.2
+          | _ => false)
+  | _ => false
+
+theorem bodyInstB_filter (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (SmtTerm × Bool))
+    (ψ c : SmtTerm) : bodyInstB D S (eqs.filter fun e => !(topAssumes (bodyOf e)).isEmpty) K ψ c =
+      bodyInstB D S eqs K ψ c := by
+  unfold bodyInstB
+  rw [List.any_filter]
+  congr 2
+  funext e
+  cases topAssumes (bodyOf e) <;> simp
+
+@[csimp] theorem bodyInst_eq_once : @Paths.bodyInst = @bodyInstOnce := by
+  funext p D S J φ
+  unfold Paths.bodyInst bodyInstOnce
+  split
+  · dsimp only
+    simp only [bodyInstB_filter]
+    congr 1
+    cases h : (p.eqs.filter fun e => !(topAssumes (bodyOf e)).isEmpty) with
+    | cons => rfl
+    | nil =>
+      have hn (K ψ c) : bodyInstB D S p.eqs K ψ c = false := by
+        rw [← bodyInstB_filter, h]; simp [bodyInstB]
+      simp only [hn, Bool.and_false, Bool.false_or, List.isEmpty_nil, Bool.not_true, Bool.false_and]
+      rw [List.any_eq_false]
+      intro q _
+      split <;> simp
+  · next h => split <;> first | rfl | exact absurd rfl (h _ _)
+
+/-- `Paths.bodyInst2`, which reads what the guard makes known once, and only where a body assumes something. -/
+def bodyInst2Once (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : SmtTerm → Bool
+  | .imp g ψ =>
+    (decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool)) &&
+      let es := p.eqs.filter fun e => !(bodyAssumes (bodyOf e)).isEmpty
+      !es.isEmpty &&
+      let K := p.under g
+      J.any fun q => decide (known K q.1 = some true) &&
+        (bodyInst2B D S es K ψ q.2 || match ψ with
+          | .imp h ψ' => decide (__smtx_typeof h = .Bool) && bodyInst2B D S es K ψ' q.2
+          | _ => false)
+  | _ => false
+
+theorem bodyInst2B_filter (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (SmtTerm × Bool))
+    (ψ c : SmtTerm) : bodyInst2B D S (eqs.filter fun e => !(bodyAssumes (bodyOf e)).isEmpty) K ψ c =
+      bodyInst2B D S eqs K ψ c := by
+  unfold bodyInst2B
+  rw [List.any_filter]
+  congr 2
+  funext e
+  cases bodyAssumes (bodyOf e) <;> simp
+
+@[csimp] theorem bodyInst2_eq_once : @Paths.bodyInst2 = @bodyInst2Once := by
+  funext p D S J φ
+  unfold Paths.bodyInst2 bodyInst2Once
+  split
+  · dsimp only
+    simp only [bodyInst2B_filter]
+    congr 1
+    cases h : (p.eqs.filter fun e => !(bodyAssumes (bodyOf e)).isEmpty) with
+    | cons => rfl
+    | nil =>
+      have hn (K ψ c) : bodyInst2B D S p.eqs K ψ c = false := by
+        rw [← bodyInst2B_filter, h]; simp [bodyInst2B]
+      simp only [hn, Bool.and_false, Bool.false_or, List.isEmpty_nil, Bool.not_true, Bool.false_and]
+      rw [List.any_eq_false]
+      intro q _
+      split <;> simp
+  · next h => split <;> first | rfl | exact absurd rfl (h _ _)
+
 /-- What `coveredITX` reads from the certificate alone. -/
 structure CoverIT where
   /-- the facts of the sources -/
@@ -102,7 +184,7 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
 /-- What `CoverIT.covers` asks first: all but the chains of clauses and the unit propagation, without
 congruence. -/
 def CoverIT.coversFirst (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
-  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+  (c.src.contains t || Sources.axiomAt r t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
         let e := c.clauses.get.quick
@@ -122,7 +204,7 @@ def quickEntails (c : Refute.RCache) (lf : Refute.Nodes → Refute.Vals → Bool
   let P : Refute.Adj := ⟨Refute.addParents T n c.P.P, r.1.excl⟩
   let f := r.2
   let fuel := Refute.fuelOf T
-  c.ok && Refute.okFrom T n && smtBEq.beq (Refute.termAt T f) φ && decide (c.s.V.size = n) &&
+  c.ok && Refute.okWith r.1.tys T n && smtBEq.beq (Refute.termAt T f) φ && decide (c.s.V.size = n) &&
     (let s := Refute.propagate T P fuel (Refute.extState c.s n X.size)
     let s1 := Refute.propagate T P fuel (s.assign f false)
     Refute.boolAt T f &&
@@ -141,7 +223,7 @@ theorem entails_of_quick {c : Refute.RCache} {lf : Refute.Nodes → Refute.Vals 
 
 /-- `CoverIT.coversFirst` with the entailment from the clauses without its splits (`quickEntails`). -/
 def CoverIT.coversFast (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
-  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+  (c.src.contains t || Sources.axiomAt r t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
         (let e := c.clauses.get
@@ -183,7 +265,7 @@ theorem CoverIT.coversQuick_or (c : CoverIT) (r : TermSteps) (t : Term) :
 theorem CoverIT.covers_eq (c : CoverIT) (r : TermSteps) (t : Term) :
     c.covers r t = (c.coversFirst r t || c.coversChain r t) := by
   rw [Bool.eq_iff_iff]
-  simp only [covers, coversFirst, coversChain, Bool.or_eq_true]
+  simp only [covers, coversFirst, coversChain, Sources.axiomAt, Bool.or_eq_true]
   have h (hb : c.clausesB r t = true) : Coverage.splitB (c.clausesB r) 2 t = true := by
     simp [Coverage.splitB, hb]
   have hq : ∀ (h : c.clausesQ r t = true), Coverage.splitB (c.clausesB r) 2 t = true :=
@@ -208,12 +290,14 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let cs := condSrcOf r
   let sc := startCands r
   let tg := semTargets r
-  let enables := fun t => cyclicFactP r cs ep sc tg t
+  let es := pathsSemP ep tg r.fresh
+  let ec := candsOf sc tg r.fresh
+  let enables := fun t => cyclicFactQ r cs es ec sc tg t
   let qs := queryEv r
   let Qs := Inox.Instantiate.quantifiers r.query
-  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
-      ((extend r.base r.fresh).map __eo_to_smt) t
+  let fs := ((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e)
+  let cl := (extend r.base r.fresh).map __eo_to_smt
+  let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t || typed && p.orFailQuery D S Γ qs Qs fs cl t
   let subQ := (substitutedE r ++ foldedE r).filter fun q =>
     decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2
   let query := fun t => iq t ||
@@ -240,7 +324,7 @@ theorem coverITX_clausesB (r : TermSteps) (Rf : List Refinement)
     (coverITX r Rf typed X).clausesB r = clausesBaseIT r Rf typed X := by
   funext t
   simp only [CoverIT.clausesB, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
-    entailCache_entailedBy, reachedIT, reachedIT0, enablesI, queryIT, clausesBaseIT,
+    entailCache_entailedBy, reachedIT, reachedIT0, enablesI, cyclicFactP, queryIT, clausesBaseIT,
     clausesOfIT, baseCovIT_fun, Bool.or_assoc]
 
 theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
@@ -248,7 +332,7 @@ theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
     (coverITX r Rf typed X).covers r t = coveredITX r Rf typed X t := by
   simp only [CoverIT.covers]
   rw [coverITX_clausesB]
-  simp only [coverITX, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
+  simp only [coverITX, coveredITX, reachedIT, reachedIT0, enablesI, cyclicFactP, queryIT, clausesIT,
     Bool.or_assoc]
 
 end Inox.Rules

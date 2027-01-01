@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.SimView
+public import Inox.Joined.AsmsFixed
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -23,6 +24,8 @@ step hold, the run of the term after the step follows the run before it, at any 
 (`XR`), and in environments of related values. Nothing is asked of the terms but that they type
 check, so they may diverge and, with `S`, get stuck.
 -/
+
+set_option linter.unusedSectionVars false
 
 namespace Inox.Joined.Follow
 
@@ -365,32 +368,62 @@ theorem partRuns_at {q : Bool} {a a' : Expr} {r : List Expr} : ∀ {l : List Exp
       (fun h => ha fun b hb' => (List.mem_cons.1 hb').elim (fun e => e ▸ hb) (h b)) hr⟩
 
 omit hO in
-/-- The step in the environments keeps what an assumption captures. -/
-theorem capture_same (W : Two O P S GT σ Γ tys vs vs') {p : Expr}
-    (he : eqVars (pCs P) (pSs P) Γ p = true) : capture (.Env tys vs) p = capture (.Env tys vs') p := by
+/-- The step in the environments keeps what a term captures whose variables are of types whose related values are
+the same. -/
+theorem capture_sameVar (W : Two O P S GT σ Γ tys vs vs') {p : Expr}
+    (he : ∀ z ∈ fvE p, SameVar P Γ z) : capture (.Env tys vs) p = capture (.Env tys vs') p := by
   simp only [capture]
   congr 1
   refine Inox.Canon.sort_trim_eq fun z hz => ?_
-  have hz' := List.all_eq_true.mp he z (fvE_sound p hz)
+  obtain ⟨T, hT, hz'⟩ := he z (fvE_sound p hz)
+  rcases Inox.Canon.lookup_cases vs' z with ⟨a, h1⟩ | h1
+  · obtain ⟨b, h2⟩ := (W.env.dom z).2 ⟨a, h1⟩
+    rw [h1, h2, vr_eq _ (Nat.lt_succ_self _) (W.env.rel z b a h2 h1) (W.val z T a hT h1) hz']
+  · rcases Inox.Canon.lookup_cases vs z with ⟨a, h2⟩ | h2
+    · obtain ⟨b, h3⟩ := (W.env.dom z).1 ⟨a, h2⟩
+      rw [h1] at h3; cases h3
+    · rw [h1, h2]
+
+omit hO in
+theorem sameVar_eqVars {p : Expr} (he : eqVars (pCs P) (pSs P) Γ p = true) : ∀ z ∈ fvE p, SameVar P Γ z := by
+  intro z hz
+  have hz' := List.all_eq_true.mp he z hz
   cases hT : ibVarTy Γ z with
   | none => simp [hT] at hz'
-  | some T =>
-    simp only [hT] at hz'
-    rcases Inox.Canon.lookup_cases vs' z with ⟨a, h1⟩ | h1
-    · obtain ⟨b, h2⟩ := (W.env.dom z).2 ⟨a, h1⟩
-      rw [h1, h2, vr_eq _ (Nat.lt_succ_self _) (W.env.rel z b a h2 h1) (W.val z T a hT h1) (eqTy_erase hz')]
-    · rcases Inox.Canon.lookup_cases vs z with ⟨a, h2⟩ | h2
-      · obtain ⟨b, h3⟩ := (W.env.dom z).1 ⟨a, h2⟩
-        rw [h1] at h3; cases h3
-      · rw [h1, h2]
+  | some T => simp only [hT] at hz'; exact ⟨T, hT, eqTy_erase hz'⟩
+
+/-- What the program assumes about function values holds alike of those after a step, and of those that the typed
+relation relates, whatever the leaf relation. -/
+class AsmsSim (P : Program) : Prop where
+  same : ∀ {O : Oracle} {S : Prop} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+    {tys : List TypeBinding} {vs vs' : List Binding} {p : Expr}, Two O P S GT σ Γ tys vs vs' →
+    assumedAt GT σ Γ p = true →
+      O.assumption_holds P (capture (.Env tys vs) p) p = O.assumption_holds P (capture (.Env tys vs') p) p ∧
+        O.assumption_fails P (capture (.Env tys vs) p) p = O.assumption_fails P (capture (.Env tys vs') p) p
+  alike : ∀ {O : Oracle} {Ws : Oracle → Prop} {l : Leaf}, AsmAt Ws O O P l
+
+omit hO in
+/-- They do where the functions of the program assume nothing about function values. -/
+theorem asmsSim_of_fixed (h : asmsFixed P = true) : AsmsSim P where
+  same W ha := by
+    rw [capture_sameVar W (sameVars_of_fixed h W.gt ha)]
+    exact ⟨rfl, rfl⟩
+  alike := asmAt_of_fixed h
+
+variable [hAs : AsmsSim P]
 
 omit hO in
 theorem sim_propAssume (W : Two O P S GT σ Γ tys vs vs') {p a a' : Expr}
-    (he : eqVars (pCs P) (pSs P) Γ p = true) (h : Run O P S n tys vs vs' a a') :
+    (he : (eqVars (pCs P) (pSs P) Γ p || assumedAt GT σ Γ p) = true) (h : Run O P S n tys vs vs' a a') :
     Run O P S n tys vs vs' (.PropAssume p a) (.PropAssume p a') := by
+  obtain ⟨h1, h2⟩ : O.assumption_holds P (capture (.Env tys vs) p) p = O.assumption_holds P (capture (.Env tys vs') p) p ∧
+      O.assumption_fails P (capture (.Env tys vs) p) p = O.assumption_fails P (capture (.Env tys vs') p) p := by
+    rcases (Bool.or_eq_true ..).mp he with he | he
+    · rw [capture_sameVar W (sameVar_eqVars he)]; exact ⟨rfl, rfl⟩
+    · exact hAs.same W he
   unfold Run
   open_eval
-  rw [capture_same W he]
+  rw [h1, h2]
   simp only [dite_true]
   split
   · exact h
@@ -407,6 +440,8 @@ theorem sim_lambda (W : Two O P S GT σ Γ tys vs vs') {ps : List Param} {b b' :
     Run O P S n tys vs vs' (.Lambda ps b) (.Lambda ps b') := by
   unfold Run
   simp only [tcE] at ht
+  split at ht
+  case isFalse => cases ht
   obtain ⟨U, hb, _⟩ := Option.map_eq_some_iff.1 ht
   open_eval
   exact .ok (.clo GT W.gt σ Γ Fs hb W.val W.tys W.env.dom W.env.rel hB hX rfl rfl)

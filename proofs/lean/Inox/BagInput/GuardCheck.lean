@@ -10,6 +10,7 @@ public import Inox.Joined.InstComplete
 public import Inox.Joined.GuardedBodies
 public import Inox.EncodesCheck
 public import Inox.EncodesSubst
+public import Inox.Joined.RankTy
 import all Inox.Semantics
 
 @[expose] public section
@@ -83,12 +84,14 @@ def guardInsts (R : InputRead) (p : Expr) : List Inst :=
   (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] p)).map fun
     | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
     | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+    | (.Assumption p σ Γ, _, _, _) =>
+      .Assumption p (σ.map fun q => .Param q.1 q.2) (Γ.map fun q => .Param q.1 q.2)
 
 /-- Whether `p` is a pure predicate of the program of `R` on the variable `y` of the type `U` and the
 variables `xs` of the types `ts`, with instances of defined functions only. -/
 def guardTyped (R : InputRead) (y : Id) (U : Ty) (xs : List Id) (ts : List Ty) (p : Expr) : Bool :=
   pure_expr R.sorts p && (guardInsts R p).all isInstance &&
-    instances_ok R.program (guardInsts R p) (guardInsts R p) &&
+    TypeCheck.instancesOkC R.program (guardInsts R p) (guardInsts R p) &&
     optTyIs (type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p) .BooleanType
 
 /-- Whether the interpretations of an uninterpreted function of the type `T` in the input and `T'` in the
@@ -244,13 +247,19 @@ without closures (`guardNoFn`). -/
 def guardCheckAt (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
   guardCheckCore C R0 Re T T' && guardNoFn R0 T
 
+/-- The parameters of the type of functions `T` are of types without refinements whose values are those of
+type-checked closures, as Inox types them (`totalTy`): where they are, an interpretation of `T` has results of
+the type of its result at all arguments that the semantics admits, without assuming that functions are total. -/
+def guardParamsOk (R0 : InputRead) (T : Ty) : Bool :=
+  (paramTysOf T).all fun A => Inox.tyBeq (erase A) A && totalTy R0.ctors R0.sorts A
+
 /-- Whether the uninterpreted function `f` without type parameters has interpretations that check the
-refinements of their results: under total functions, `Re` declares it once, and `guardCheckAt` holds of
-its types in the input and in `Re`. -/
+refinements of their results: under total functions, or where its parameters are of `guardParamsOk` in the
+input, `Re` declares it once, and `guardCheckAt` holds of its types in the input and in `Re`. -/
 def guardCheck (C : Coverage) (R0 Re : InputRead) (f : Id) : Bool :=
-  Re.total && C.sig.funsAt.isEmpty && (Re.unintTys.filter (·.1 == f)).length == 1 &&
+  C.sig.funsAt.isEmpty && (Re.unintTys.filter (·.1 == f)).length == 1 &&
     match unintTyOf R0 f, unintTyOf Re f with
-  | some T, some T' => guardCheckAt C R0 Re T T'
+  | some T, some T' => (Re.total || guardParamsOk R0 T) && guardCheckAt C R0 Re T T'
   | _, _ => false
 
 /-- Whether the uninterpreted function `f` with type parameters has interpretations at the type arguments
@@ -430,7 +439,7 @@ theorem guardTyped_spec {R : InputRead} {y : Id} {U : Ty} {xs : List Id} {ts : L
       instances_ok R.program (guardInsts R p) (guardInsts R p) = true ∧
       type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p = some .BooleanType := by
   simp only [guardTyped, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, optTyIs_eq h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h.1.1.2) ▸ h.1.2, optTyIs_eq h.2⟩
 
 /-- What `guardCheckAt` says of the types of an uninterpreted function. -/
 theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :
@@ -493,12 +502,13 @@ theorem guardCheck_noFn {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCh
   split at h
   on_goal 2 => cases h
   next T T' hT hT' =>
-  obtain ⟨y, B, p, h⟩ := guardCheckAt_noFn h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨y, B, p, h⟩ := guardCheckAt_noFn h.2
   exact ⟨T, y, B, p, hT, h⟩
 
 /-- What `guardCheck` says of an uninterpreted function. -/
 theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true) :
-    Re.total = true ∧ C.sig.funsAt = [] ∧ (Re.unintTys.filter (·.1 == f)).length = 1 ∧ ∃ T T' y B B' p p' ks k, unintTyOf R0 f = some T ∧ unintTyOf Re f = some T' ∧
+    (Re.total = true ∨ ∃ T, unintTyOf R0 f = some T ∧ guardParamsOk R0 T = true) ∧ C.sig.funsAt = [] ∧ (Re.unintTys.filter (·.1 == f)).length = 1 ∧ ∃ T T' y B B' p p' ks k, unintTyOf R0 f = some T ∧ unintTyOf Re f = some T' ∧
       resTyOf T = .RefinementType y B p ∧ resTyOf T' = .RefinementType y B' p' ∧
       pkind C [] (erase T) = some (.fn ks k) ∧ isArrow T = true ∧ isArrow T' = true ∧
       refParams T' = refParams T ∧ (refParams T).length = (paramTysOf T).length ∧
@@ -514,11 +524,13 @@ theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCh
         (erase_all (encTys C.names (erase_all (paramTysOf T)))) p' = true := by
   unfold guardCheck at h
   simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at h
-  obtain ⟨⟨⟨ht, hfa⟩, h1⟩, h⟩ := h
-  refine ⟨ht, hfa, h1, ?_⟩
+  obtain ⟨⟨hfa, h1⟩, h⟩ := h
   split at h
   on_goal 2 => cases h
   next T T' hT hT' =>
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+  obtain ⟨ht, h⟩ := h
+  refine ⟨ht.imp id fun hp => ⟨T, hT, hp⟩, hfa, h1, ?_⟩
   obtain ⟨y, B, B', p, p', ks, k, h⟩ := guardCheckAt_spec h
   exact ⟨T, T', y, B, B', p, p', ks, k, hT, hT', h⟩
 
@@ -581,5 +593,18 @@ theorem pure_guardedBodyG {C : Coverage} {R0 Re : InputRead} {f : Id} {tps : Lis
 /-- `guardCheck` holds of no uninterpreted function of the input. -/
 def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
   R0.unintTys.all fun p => !guardCheck C R0 Re p.1
+
+/-- The encoded input `Re` that says of the uninterpreted functions whose interpretations check the refinements
+of their results (`guardCheck`) that their results are refined at all arguments (`InputRead.refined`). -/
+def refinedIn (C : Coverage) (R0 Re : InputRead) : InputRead :=
+  { Re with refined := (Re.unintTys.map (·.1)).filter (guardCheck C R0 Re) }
+
+/-- The interpretations `is` of the uninterpreted functions that `guardCheck` accepts have results of the type of
+their results, refinements included, at all arguments of the types of their parameters without refinements
+(`ResultsRefined`): under total functions, the typing of the interpretations says so, and otherwise the types of
+the parameters do (`guardParamsOk`). -/
+def GuardsRefined (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop :=
+  ∀ f T qs pts r c, (f, [], T) ∈ R0.unintTys → Interpretation.Interpretation f [] qs pts r c ∈ is →
+    guardCheck C R0 Re f = true → ResultsRefined O { R0 with interps := is } T (interpClosure T qs c)
 
 end Inox.BagInput

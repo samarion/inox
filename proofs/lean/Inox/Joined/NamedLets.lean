@@ -549,7 +549,8 @@ def valuedAt (R : InputRead) (t : Expr) (T : Ty) : Bool :=
       (fvE t').all (fun x => (R.vars.map Prod.fst ++ ds.map (·.x)).contains x) &&
       let base := ds.map (fun _ => 2) ++ [1, 0, 1]
       let ss : List Inox.Simplified.Step := ds.flatMap fun d => (usesAt d.x 1000 base t').map fun q => ⟨"expand", q, d.e⟩
-      exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
+      asmsFixed R.program &&
+        exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
 
 /-- `fnTypedBy`, by the types that the variables of `R` give the expressions, or as lambdas whose bodies always have
 values (`letTyped`). -/
@@ -1020,7 +1021,8 @@ theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R 
   refine ⟨hfv, ?_⟩
   extract_lets ds ts t' e e' base ss at ht
   simp only [Bool.and_eq_true] at ht
-  obtain ⟨⟨⟨⟨⟨hds, hs⟩, hf1⟩, hf2⟩, hf3⟩, hst⟩ := ht
+  obtain ⟨⟨⟨⟨⟨hds, hs⟩, hf1⟩, hf2⟩, hf3⟩, hfix, hst⟩ := ht
+  have := Follow.asmsSim_of_fixed hfix
   obtain ⟨vs', cs, hsol, hI, hbs', hL⟩ := inputSolution_nameLetsBy hO hEC hRsp ds hTW
     (letTyped_sound hO hEC hRsp hTW 100 []) h hds hbs
   have hP : (R.nameLets ds).program = R.program := (nameLets_program ds R).1

@@ -572,27 +572,25 @@ theorem cx_value {M : SmtModel} (hwf : model_wf M) {s : native_String} {T F ψ c
     eval_setConst hs _ v _ hmF] at hψ
   exact hψ
 
-/-- Each counterexample instance is at a constant of a variable of the query that the link gives
+/-- The counterexample instance is at a constant of a variable of the query that the link gives
 any value (`Joined.cxVars`), the instance at which follows from the base clauses. -/
-def cxCheck (R : Joined.InputRead) (r : TermSteps) (L : Joined.Link) : Bool :=
-  r.skolems.all fun (_, k, q, ψ) => skolemB k q ψ &&
+def cxFreeB (R : Joined.InputRead) (r : TermSteps) (L : Joined.Link) : Term × Term × Term × Term → Bool :=
+  fun (_, k, q, ψ) => skolemB k q ψ &&
     (Joined.cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).any (fun y =>
       decide (__eo_to_smt k = .UConst (nm y) .Int) && decide (Unreserved (nm y)) &&
         !mentions (nm y) .Int (__eo_to_smt q)) &&
     entailedBy [] (r.base.map __eo_to_smt) [] (__eo_to_smt ψ)
 
 /-- Where the base clauses hold whatever the values of `Joined.cxVars` (`Joined.SkolemsFree`),
-the counterexamples are ones (`CxOk`) in the models that agree with the variables. -/
-theorem cxOk_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
+the counterexample `k` of `q` is one (`CxOk`) in the models that agree with the variables. -/
+theorem cx_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
     {R : Joined.InputRead} {r : TermSteps} {L : Joined.Link} {bs : List Binding}
-    (hcx : cxCheck R r L = true) (hfree : Joined.SkolemsFree G O P R r L bs) {M : SmtModel}
+    {c k q ψ : Term} (h : cxFreeB R r L (c, k, q, ψ) = true) (hfree : Joined.SkolemsFree G O P R r L bs) {M : SmtModel}
     (hwf : model_wf M)
     (hA : Agrees G O P (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M) :
-    CxOk r M := by
-  intro c k q ψ hmem _
+    __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true := by
   by_contra hq
-  have h := List.all_eq_true.mp hcx _ hmem
-  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+  simp only [cxFreeB, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
   obtain ⟨⟨hsk, y, hyc, ⟨hk, hs⟩, hm⟩, hent⟩ := h
   simp only [skolemB] at hsk
   split at hsk

@@ -62,6 +62,9 @@ structure LowParts (O : Oracle) (P : Program) (cd : Ty → Value → Int)
   prop : ¬ G .PropType
   bag : ∀ {A}, ¬ G (.BagType A)
   sigma : ∀ {ps B}, G (.SigmaType ps B) → G (.TupleType (param_types ps ++ [B]))
+  /-- No map of the types has keys of Booleans or bit-vectors: the lowering keeps the defaults of
+  maps, which the semantics does not observe over such keys. -/
+  fin : ∀ {A B}, G (.MapType A B) → finTag (erase A) = false
 
 /-! ## Collections of values that are lowered alike -/
 
@@ -208,6 +211,52 @@ theorem mget_holds {Q : Value → Prop} {xs : List MapEntry} {d : Value}
   rcases mget_mem xs d a with h' | ⟨b, h', -⟩
   · rwa [h']
   · exact h _ _ h'
+
+private theorem mem_erase_all_lp {u : Ty} : ∀ {ts : List Ty}, u ∈ erase_all ts → ∃ t ∈ ts, erase t = u
+  | [], h => by cases h
+  | t :: ts, h => by
+    simp only [erase_all, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨t, .head _, rfl⟩
+    · obtain ⟨t', h1, h2⟩ := mem_erase_all_lp h; exact ⟨t', .tail _ h1, h2⟩
+
+/-- The erased types of types of `G` whose maps have keys of infinite types or of Booleans or
+bit-vectors (`KeyTyK`) have keys of infinite types only (`KeyTy`): `G` has no map over Booleans or
+bit-vectors (`LowParts.fin`). -/
+theorem keyTy_of_lowParts {G : Ty → Prop} (hG : LowParts O P cd Kc τ τs M G) {T : Ty} (hT : G T)
+    (hK : KeyTyK (pCs P) (pSs P) (erase T)) : KeyTy (pCs P) (pSs P) (erase T) := by
+  refine ⟨fun U => KeyTy (pCs P) (pSs P) U ∨ (KeyTyK (pCs P) (pSs P) U ∧ ∃ V, G V ∧ erase V = U),
+    .inr ⟨hK, T, hT, rfl⟩, ?_⟩
+  rintro U (hU | ⟨hU, V, hV, rfl⟩)
+  · exact keyStep_mono (fun _ h => .inl h) hU.step
+  obtain ⟨W, hW, he, hne, -⟩ := lowEq_bare hG hV
+  rw [← he] at hU ⊢
+  have hs := hU.step
+  cases W with
+  | TupleType Ws =>
+    simp only [erase, KeyStepK, KeyStep] at hs ⊢
+    intro F hF
+    obtain ⟨W1, hW1, rfl⟩ := mem_erase_all_lp hF
+    exact .inr ⟨hs _ hF, W1, hG.tuple hW _ hW1, rfl⟩
+  | SetType A =>
+    simp only [erase, KeyStepK, KeyStep] at hs ⊢
+    exact .inl hs
+  | MapType A B =>
+    simp only [erase, KeyStepK, KeyStep] at hs ⊢
+    have hf := hG.fin hW
+    rw [erase_erase, hf] at hs
+    obtain ⟨-, hB⟩ := hG.map hW
+    exact ⟨hs.1.resolve_right Bool.false_ne_true, .inl hs.2.1, .inr ⟨hs.2.2, B, hB.1, rfl⟩⟩
+  | ADTType s tps =>
+    simp only [erase, KeyStepK, KeyStep] at hs ⊢
+    intro c Fs hF F hFm
+    obtain ⟨h1, h2⟩ := hG.adt hW c Fs hF
+    rw [← h2] at hFm
+    obtain ⟨W1, hW1, rfl⟩ := mem_erase_all_lp hFm
+    exact .inr ⟨hs c Fs hF _ (h2 ▸ hFm), W1, h1 _ hW1, rfl⟩
+  | RefinementType => exact absurd rfl (hne.1 _ _ _)
+  | SigmaType => exact absurd rfl (hne.2 _ _)
+  | _ => simp only [erase, KeyStep]
 
 /-! ## Values of one normal form -/
 
@@ -541,7 +590,8 @@ theorem lowEq_of_ev
 /-! ## Values related with the oracles of a class -/
 
 variable (hF : ∀ T a b, isArrow T = true → G T → CStep O P (erase T) a b → cd T a = cd T b)
-include hF
+  (hFit : Fits (World O P) (.admitted O P) P)
+include hF hFit
 
 /-- `lowEq_fn` of related function values. -/
 theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} {a b : Value}
@@ -551,7 +601,7 @@ theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} 
     (h : TRq Ws P l (.FunctionType Ts' U') a b) (ha : SelfT O P (.FunctionType Ts' U') a)
     (hb : SelfT O P (.FunctionType Ts' U') b) : LowEq P cd Kc τ τs M T a b := by
   subst hW
-  exact lowEq_fn hG hF hT he hf hg ⟨ha, hb, .inl (.tr l hl h (hl.symm world_self _ _ _ h))⟩
+  exact lowEq_fn hG hF hT he hf hg ⟨ha, hb, .inl (.tr l hl h (hl.symm world_self hFit _ _ _ h))⟩
 
 mutual
 /-- Values of one step of a class are lowered to values of one normal form, where they are related
@@ -562,6 +612,11 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
   | _, _, _, _, _, .base _, _, _, _, _, _, _, _ => rfl
   | _, _, _, _, _, .perm _ _ _ _ h, _, _, _, hT, he, ha, hb =>
     lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT (he ▸ ha.tcv) (he ▸ hb.tcv) h
+  | _, _, _, _, _, .permK _ hKc hva hvb h, _, _, _, hT, he, ha, hb => by
+    subst he
+    have hK := keyTy_of_lowParts hG hT hKc
+    rw [canonK_eq_canonD (noFin_of_keyTy hK hva), canonK_eq_canonD (noFin_of_keyTy hK hvb)] at h
+    exact lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT ha.tcv hb.tcv h
   | _, _, _, _, _, .refine _, _, _, _, _, he, _, _ => absurd he (erase_ne_refine _ _ _ _)
   | _, _, _, _, _, .tuple h, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -587,13 +642,13 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg) ha hb
+    lowEq_fnq hG hF hFit hT he hf hg hW hl (.fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg) ha hb
   | _, _, _, _, _, .comp (hs := hy) h hL hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.comp (hs := hy) h hL hf hg) ha hb
+    lowEq_fnq hG hF hFit hT he hf hg hW hl (.comp (hs := hy) h hL hf hg) ha hb
   | _, _, _, _, _, .sem (hs := hy) h hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.sem (hs := hy) h hf hg) ha hb
+    lowEq_fnq hG hF hFit hT he hf hg hW hl (.sem (hs := hy) h hf hg) ha hb
   | _, _, _, _, _, h@(.clo (hsd := _) ..), hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ hW hl h ha hb
+    lowEq_fnq hG hF hFit hT he ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ hW hl h ha hb
   | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hT, he, _, _ => by
     obtain ⟨U, hU, he', hne, -⟩ := lowEq_bare hG hT
     rw [he] at he'
@@ -725,7 +780,7 @@ theorem lowEq_of_trcq : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V' : Ty} {d d' 
   | _, _, _, _, _, _, _, _, .right _ _ h, hl, hW, _, hV, he, _, h1, h2 => lowEq_of_trq h hl hW hV he h1 h2
 end
 
-omit hG hF in
+omit hG hF hFit in
 /-- Where the classes go by results, values that are the same as functions are one step of a class. -/
 theorem cstep_of_per (on : ByResults.on) {T : Ty} {a b : Value} (h : ∀ W, World O P W → PerS W P T a b) :
     CStep O P T a b :=
@@ -861,8 +916,8 @@ theorem lowEq_of_csame {T : Ty} (hT : G T) {a b : Value} (h : CSame O P (erase T
   | step h =>
     obtain ⟨h1, h2, h | h⟩ := h
     · cases h with
-      | tr l hl h _ => exact lowEq_of_trq hG hF h hl rfl hT rfl h1 h2
-      | per on h => exact lowEq_of_per hG hF on _ (Nat.lt_succ_self _) hT h
+      | tr l hl h _ => exact lowEq_of_trq hG hF hFit h hl rfl hT rfl h1 h2
+      | per on h => exact lowEq_of_per hG hF hFit on _ (Nat.lt_succ_self _) hT h
     · exact lowEq_of_ev hG hF _ (Nat.lt_succ_self _) hT h1 h2 h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2

@@ -462,17 +462,20 @@ This is the port of `definedAs` of the Scala checker.
 -/
 
 /-- The facts that the witnesses are shown from: the clauses of the `Define` rules and of the
-instances that define no symbol, such as the bodies of functions, which hold however the symbols
-that instances define are defined. The blockers that they define as conjunctions of literals are
+instances that define no symbol, such as the bodies of functions, and those of the `Unreachable` rules,
+which hold however the symbols that instances define are defined. The blockers that they define as conjunctions of literals are
 the values of these blockers. The representations of the calls of functions are the calls, as
 members of the classes that the calls are (see `Ref.CallRepresentation` in Inox), and the class
 functions are the identity on the classes of the session. -/
 structure Facts where
   blockers : Std.HashMap String Sexp := {}
-  /-- The blockers that the `Enables` rules of a blocker say hold where it does. -/
+  /-- What holds where a blocker does: the blockers that its `Enables` rules enable, and that the
+  calls under it don't fail, as its `Unreachable` rules say. -/
   enabled : Std.HashMap String (List Sexp) := {}
   /-- The blockers that enable a blocker, which only holds where one of them does. -/
   enablers : Std.HashMap String (List Sexp) := {}
+  /-- What holds everywhere: that the calls of the `Unreachable` rules under no blocker don't fail. -/
+  always : List Sexp := []
   /-- Each equation holds where all its guards do, such as the equation of the result of a call
   that may fail, which holds where its path does and the call doesn't fail. Its sides are followed
   by what they are `normalized`. -/
@@ -498,19 +501,30 @@ partial def normalized (f : Facts) : Sexp → Sexp
   | a => a
 
 /-- What holds where the literals `bs` do, with `seen`: the literals of the conjunctions that they
-are, the blockers that they enable, and the only blockers that enable them. -/
-partial def implied (f : Facts) (seen : Std.HashSet String) : List Sexp → Std.HashSet String
+are, the blockers that they enable, the only blockers that enable them, and, with `several`, what
+holds where each of the blockers that enable them does. -/
+partial def implied (f : Facts) (seen : Std.HashSet String) (bs : List Sexp) (several : Bool := true) :
+    Std.HashSet String :=
+  match bs with
   | [] => seen
   | b :: bs =>
     let t := text b
-    if seen.contains t then f.implied seen bs else
+    if seen.contains t then f.implied seen bs several else
       let literals := match f.blockers.get? t with
         | some (.expr (.atom "and" :: ls)) => ls
         | _ => []
-      let enablers := match f.enablers.get? t with
-        | some [e] => [e]
-        | _ => []
-      f.implied (seen.insert t) (literals ++ (f.enabled.get? t).getD [] ++ enablers ++ bs)
+      let next := literals ++ (f.enabled.get? t).getD []
+      let seen := seen.insert t
+      match (f.enablers.get? t).getD [] with
+      | [] => f.implied seen (next ++ bs) several
+      | [e] => f.implied seen (next ++ e :: bs) several
+      | e :: es =>
+        if several then
+          let others := es.map fun e => f.implied {} [e] false
+          -- the texts of the literals, which is how they are looked up
+          let common := (f.implied {} [e] false).toList.filter fun x => others.all (·.contains x)
+          f.implied seen (next ++ common.map (.atom ·) ++ bs) several
+        else f.implied seen (next ++ bs) several
 
 /-- `x` holds where all of `holding` do: it is one of them, or the conjunction of literals that hold
 there. -/
@@ -541,7 +555,7 @@ def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
 mention `symbol`, which the instance defines. -/
 def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
   let target := text (f.normalized value)
-  let holding := f.implied {} blocker.toList
+  let holding := f.implied {} (blocker.toList ++ f.always)
   let usable := f.equations.filterMap fun (gs, (l, r), sides) =>
     if gs.all (f.holdsIn holding ·) && !Lowering.Tables.mentionsAtom symbol l &&
       !Lowering.Tables.mentionsAtom symbol r then some sides else none
@@ -570,6 +584,7 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
   let mut blockers : Std.HashMap String Sexp := {}
   let mut enabled : Std.HashMap String (List Sexp) := {}
   let mut enablers : Std.HashMap String (List Sexp) := {}
+  let mut always : List Sexp := []
   let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
   for line in ruleLines do
     match line with
@@ -579,6 +594,11 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
           enabled := enabled.insert (text b) (target :: (enabled.get? (text b)).getD [])
           let bs := (enablers.get? (text target)).getD []
           if !bs.contains b then enablers := enablers.insert (text target) (b :: bs)
+    | .expr (.atom "Unreachable" :: _ :: is) =>
+      for i in is do
+        match clauses[← index i clauses.size "the script"]! with
+        | .expr [.atom "=>", b, l] => enabled := enabled.insert (text b) (l :: (enabled.get? (text b)).getD [])
+        | l => always := l :: always
     | .expr (.atom kind :: .expr (.atom "args" :: _) :: rest) =>
       let (template, indices) := match rest with
         | .expr (.atom "instance" :: t :: _) :: is => (some t, is)
@@ -605,7 +625,7 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
       (functions.find? fun g => g.descriptions == e.descriptions && g.sort == e.sort).map (e.name, ·.name)
     else none
   let facts : Facts :=
-    { blockers, enabled, enablers, representations := Std.HashMap.ofList representations,
+    { blockers, enabled, enablers, always, representations := Std.HashMap.ofList representations,
       classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
         if e.kind == "quotient-class" then some e.name else none) }
   pure { facts with equations := equations.toList.map fun (gs, l, r) =>

@@ -35,8 +35,8 @@ from the input alone that it has no solution (`inputWhy`). The others accept the
 - `intendedCheck`: the targets of the `Enables` steps are distinct, and the steps can be
   introduced block by block, so that the intended model exists.
 - `apart`: the symbols that the steps introduce are not functions or variables of the input.
-- `cxsOk` or `cxAllsCheck`: the counterexamples of the quantifiers of the query are ones, or are
-  vacuous.
+- `cxsOk`: each counterexample of a quantifier of the query is one, or is vacuous, or the query assumes its
+  quantifier (`cxOkB`).
 - `coverAll`: each fact is covered by a rule (`coveredITExt`), or follows from the clauses of the
   steps, the facts before it and the clauses that are known to hold in the intended models.
 
@@ -103,6 +103,20 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   its body, where the certificate unfolds it to another term (`lamBodyClauses`,
   [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
   function values where that of the input compares their applications.
+- `failInstClauses`: an instance of a quantifier whose body may get stuck holds, or its body gets stuck
+  there, since the quantifier skips such instances. `failBodyP` gives the term that is false exactly where
+  the body has a value. A recursive function may diverge and has no such term, so for its calls `stuckT`
+  ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
+  gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
+  stuck under the facts of the path to it, and `safeE` checks that no others can.
+- `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
+  step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
+  [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
+  the facts that unfold a call into the symbols that name the parts of its body, whatever connectives
+  join them. The predicate must hold or fail at any arguments of its types (`propTotB`,
+  [`Inox/Joined/PredTotal.lean`](../Inox/Joined/PredTotal.lean)): its body is made of connectives,
+  quantifiers, nested ones included, and Boolean expressions that have a value. The quantifiers may range
+  over functions neither directly nor inside of a datatype.
 
 ## The rules theorem, once
 
@@ -318,12 +332,12 @@ programs whose functions may not terminate.
 ## Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
 - **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
-  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
-  where its blockers reach its calls, and its step and others depend on each other or facts of the certificate give the
-  target further blockers, as the solver finds more of them after the step (`lateTargets`), and the second elsewhere, such as
-  for the target of an instance of a quantifier, which starts no call. The second says more, as evaluation goes through
-  the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the list, say,
-  which the call `(f (hd (tl l)))` having a value doesn't give.
+  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks the first where its blockers reach its calls,
+  and the second elsewhere, such as for the target of an instance of a quantifier, which starts no call. The second says more, as
+  evaluation goes through the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the
+  list, say, which the call `(f (hd (tl l)))` having a value doesn't give. So the checker also tries the first only for the targets whose
+  step and others depend on each other, or that facts of the certificate give further blockers, as the solver finds more of them after the step
+  (`openStarts`).
 - **Blocks.** Steps that depend on each other are introduced together: `blocksOf` groups the steps
   whose symbols earlier steps mention, and `extend_sat_block` gives the targets with a semantic
   meaning theirs, and every other symbol of the block, a Boolean, its value in the least fixed point

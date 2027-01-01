@@ -77,6 +77,25 @@ def knSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id �
   | 0, K => K
   | k + 1, K => knSortsIter cs ss k (K.filter (knSortOk cs ss K))
 
+/-- `knSortOk`, given the sorts that it reads. -/
+def knSortOkW (cs : List Constructor) (ss : List ADTSort) (P S E K : List Id) (s : Id) : Bool :=
+  decide (s ∈ P) && match lookup_sort ss s with
+  | .Ok (.Sort _ tparams inv eqf) => inv.isNone && eqf.isNone && cs.all fun
+    | .Constructor _ s' fs => s' != s || (param_types fs).all (knF cs ss S E K tparams)
+  | _ => false
+
+/-- `knSortsIter`, which reads the sorts that `knSortOk` does once, and stops where a round removes
+nothing. -/
+def knSortsIterOnce (cs : List Constructor) (ss : List ADTSort) (k : Nat) (E : List Id) : List Id :=
+  let P := perSorts cs ss
+  let F := fcSorts cs ss
+  let T := tcvSorts cs ss
+  filterIter (knSortOkW cs ss P F T) k E
+
+@[csimp] theorem knSortsIter_eq_once : @knSortsIter = @knSortsIterOnce := by
+  funext cs ss k E
+  exact filterIter_eq (ok := knSortOk cs ss) (g := knSortsIter cs ss) (fun _ => rfl) (fun _ _ => rfl) k E
+
 /-- The sorts that are `knSortOk` given these sorts: the greatest such set, computed from
 `perSorts`, and checked. -/
 def knSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
@@ -474,9 +493,9 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
   rw [tcv_params hS hf] at hv hw
   by_cases hfo : ∀ T ∈ Ts, FoTy P T ∧ FoKeys P T
   · exact same_results_fo hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-      (sameUpto_sameR hS) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
+      (sameUpto_sameR hS) (AsmsAlike.asms hqa) (askOf_withAnswers.2 rfl) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
   · exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-      (sameUpto_sameR hS) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
+      (sameUpto_sameR hS) (AsmsAlike.asms hqa) (askOf_withAnswers.2 rfl) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
 
 /-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
 functions are total. -/

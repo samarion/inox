@@ -194,10 +194,11 @@ theorem injTy_resInj {O : Oracle} (hO : O.Sound) {R : InputRead}
       (linkCT O cd R L) (dataOf r) k U (HasV (dataOf r) · T') := by
   simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
   have hT' := eqTy_of_check hD h.1
-  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨hS, hk⟩
+  rcases h.2 with ⟨⟨hk, hU⟩, hUk⟩ | ⟨⟨hS, hk⟩, hf⟩
   · exact resInj_eqK hO hD hPD (eqK_link hO hKp _ hk) hU hUk hT'
   · intro a c x y _ _ ta tc vx vy tx ty he
-    exact classOk_csame hO hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
+    exact classOk_csame hO hK hC hS hk ta tc vx vy
+      ((trV_canonD_eq hD hT' tx ty (noFin_hasV hf tx) (noFin_hasV hf ty)).1 he)
 
 /-- A function that the graph answers is called with its answer. -/
 theorem fcall_of_graph {G : Graph} {O : Oracle} {P : Program} {f : Id}
@@ -536,7 +537,7 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
-      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
+      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invHead := fun _ h => invHeadB_sound h, invFn := fun c f hf => ?_,
       noEq := sortEq_programWithR _ _ _ _,
       wrapInf := fun _ hs => noCount_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,

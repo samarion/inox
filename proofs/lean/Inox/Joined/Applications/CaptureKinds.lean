@@ -125,7 +125,10 @@ theorem valK_map (τ : List (Id × Id)) (ds : Insts) (A B : Ty) :
   rw [valK, ekOf]
   split
   · exact .inr ⟨_, _, _, _, rfl⟩
-  · exact .inl rfl
+  · unfold tabK
+    split
+    · exact .inr ⟨_, _, _, _, rfl⟩
+    · exact .inl rfl
 
 theorem eqKind_set {E : Id → Bool} {τ : List (Id × Id)} {ds : Insts} {A : Ty} :
     eqKind E (valK τ ds (.SetType A)) = false := by
@@ -426,7 +429,7 @@ theorem aw_values {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
       VK (L.sig R).cmap C k v (witLow cd R L T v) CT)
     (hnd : ((L.wkeys R).map Prod.fst).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW) :
     (∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T → y ∈ V.map Prod.fst →
       AwOk O cd R L C CT T v) ∧
     ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T → y ∈ V.map Prod.fst →
@@ -603,8 +606,7 @@ theorem ekOf_data {τ : List (Id × Id)} {ds ds' : Insts} (hn : ds.name = ds'.na
     simp only [valK, ekOf] at h
     cases hA : ekOf τ ds A <;> simp [hA] at h
   | .MapType A B, _, _, h, _ => by
-    simp only [valK, ekOf] at h
-    split at h <;> simp at h
+    rcases valK_map τ ds A B with h' | ⟨_, _, _, _, h'⟩ <;> rw [h'] at h <;> cases h
   | .TypeParameter a, _, _, h, _ => by simp only [valK] at h; split at h <;> cases h
   | .IntegerType, _, _, h, _ | .BooleanType, _, _, h, _ | .RealType, _, _, h, _
   | .StringType, _, _, h, _
@@ -701,8 +703,7 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
       · simp [valK, eqKind] at hek
       · rcases collV_cases hcv with ⟨_, _, E, _, -, rfl, -⟩ | ⟨_, _, _, _, E, F, _, _, -, rfl, -⟩
         · cases h : ekOf L.τ (L.ds R) E <;> simp [valK, ekOf, h, eqKind] at hek
-        · cases h : ekOf L.τ (L.ds R) E <;> cases h' : ekOf L.τ (L.ds R) F <;>
-            cases hc : countless (erase E) <;> simp [valK, ekOf, h, h', hc, eqKind] at hek
+        · rw [eqKind_map] at hek; cases hek
     | none =>
       have hlw := laVal.eq_def cd R r L bs AW' q
       simp only [hψq, hpq, hAWw _ _ hwq, hA, hwq, Option.isSome_none, Bool.false_eq_true,
@@ -787,7 +788,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
           cases hr with
           | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any.mpr h1) (witV0_prim hv)]
       | prim _ => rfl
-      | @kind k _ _ hk h =>
+      | @kind k _ _ hk _ h =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
         · cases vk_data.mp h
         · simp [VK] at h
@@ -814,11 +815,11 @@ theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AwOk O cd R L (codesT O R.program cd) (linkCT O cd R L) T v)
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW)
     (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
     {q : Id × Id} {T : Ty} {g : Id} (hψq : L.ψ.lookup q.1 = none) (hpq : L.pre q.2 = none)
     (hwq : (L.wkeys R).lookup q.2 = some T) (hk : witFnKind (L.wits R) T = some (.code g))
-    (hd : adtWitOk R L q.2 = true ∨ L.qfn R T = some g)
+    (hd : witOk R L q.2 = true ∨ L.qfn R T = some g)
     (hm : q.2 ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) :
     ∃ w, Has (L.sig R).kinds (CodeTy O R L) (.code g) w ∧
       VK (L.sig R).cmap (codesT O R.program cd) (.code g) w (laVal cd R r L bs AW' q)
@@ -908,7 +909,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (hAWd : ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       keptTy T = true ∨ (∃ Ts, T = .TupleType Ts) ∨ ∃ k, witFnKind (L.wits R) T = some k)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW)
     (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T →
       (AW ++ AWg).lookup y = AW.lookup y)

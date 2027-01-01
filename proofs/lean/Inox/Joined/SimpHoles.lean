@@ -50,9 +50,9 @@ section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 /-- The value of a lambda. -/
-theorem feval_lam {n : Int} {env : Env} {ps : List Param} {b : Expr} :
+theorem feval_lam [G.Unfolds] {n : Int} {env : Env} {ps : List Param} {b : Expr} :
     fevalA A G O P n env (.Lambda ps b) = .Ok (.ClosureV ps b (capture env (.Lambda ps b))) := by
-  rw [fevalA]
+  rw [fevalA, Graph.clo_unfolds]
 
 /-- An expression has the value of the one with variables in the place of lambdas, where the variables
 have the values of these. -/

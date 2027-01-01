@@ -760,7 +760,7 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
     obtain ⟨tys', vars', rfl, hg'⟩ := hr'
     simp only [alike, Bool.and_eq_true] at h
     obtain ⟨hT, h⟩ := h
-    rw [ext_equal_closure hO hE (hEC P _ _), env_types, erase_resolve_all_ground hO _ hT]
+    rw [ext_equal_closure hO hE (hEC.out P _ _), env_types, erase_resolve_all_ground hO _ hT]
     intro vs hvs
     rcases Bool.or_eq_true _ _ ▸ h with h | h
     · obtain ⟨hl, h⟩ := (Bool.and_eq_true _ _).mp h
@@ -876,7 +876,7 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
       cases eq
       · rw [ext_rhs hEC] at he; simp [Oracle.rhsWith] at he
       · rfl
-    have he := (ext_equal_closure hO hE (hEC P _ _)).1 he
+    have he := (ext_equal_closure hO hE (hEC.out P _ _)).1 he
     rw [env_types, erase_resolve_all_ground hO _ hT] at he
     have ha := choices_chosen ha
     obtain ⟨hn, vs, hav, hty⟩ := chosen_args (S := samples (pCs P) (pSs P) _ 4) hTW
@@ -1147,7 +1147,7 @@ theorem elemsOf_vals {A : Asm} {fuel : Int} {env : Env} : ∀ {s : Expr} {es : L
       · cases hv
     · cases hv
     · cases hv
-  | case3 s t ihs iht =>
+  | case3 s t ihs ihu =>
     intro es B xs h hv
     simp only [elemsOf] at h
     obtain ⟨es1, hs, h⟩ := Option.bind_eq_some_iff.mp h
@@ -1160,7 +1160,7 @@ theorem elemsOf_vals {A : Asm} {fuel : Int} {env : Env} : ∀ {s : Expr} {es : L
       split at hv
       · next u hu =>
         obtain ⟨B2, xs2, rfl, hu'⟩ := feval_setA_ok hu
-        obtain ⟨h3, h4⟩ := iht ht hu'
+        obtain ⟨h3, h4⟩ := ihu ht hu'
         split at hv
         · next ys hys =>
           cases hv

@@ -132,13 +132,6 @@ def sigTable (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × 
   ((tcCallsE R.ctors R.sorts [] e).filterMap fun c => sigFn R c.1 c.2) ++
     (unintCallsE e).filterMap fun c => sigUnint R c.1 c.2
 
-/-- Whether the evaluation of `e` may come to a lambda, or `e` is too deep for the number. -/
-def hasLam : Nat → Expr → Bool
-  | 0, _ => true
-  | _ + 1, .Lambda _ _ => true
-  | n + 1, .Let _ a c => hasLam n a || hasLam n c
-  | n + 1, e => (valKids e).any (hasLam n)
-
 /-- Whether the lambdas that evaluating `e` in the context `Γ` comes to, directly or in the bodies of
 others, only capture variables of declared types, and `e` isn't too deep for the number. The types
 of the variables that lets bind are read with the instances `GT`. -/
@@ -172,41 +165,14 @@ def genericAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   let GT := sigTable R e
   (tcE R.ctors R.sorts GT [] Γ e).isSome && lamsDeclB R.ctors R.sorts GT 1000 Γ e
 
-/-- The fields of the constructors and the results of the functions of the input are of declared
-types. -/
-def declsB (R : InputRead) : Bool :=
-  (R.ctors.all fun | .Constructor _ _ fl => declared_params R.sorts fl) &&
-    R.funs.all fun | .FunDef _ _ _ _ r _ => declared_type R.sorts r
-
-/-- The bodies of the functions of the input that have lambdas type check generically, the results
+/-- The bodies of the functions of the input that have lambdas type check generically, and the results
 of its functions and the fields of its constructors mention only their own type parameters and
-uninterpreted sorts, and are of declared types. What the bodies of lambdas with lambdas in them call and select mentions no
+uninterpreted sorts. The results may be propositions. What the bodies of lambdas with lambdas in them call and select mentions no
 uninterpreted sorts either. -/
 def genericB (R : InputRead) : Bool :=
   closedTC R.program && (R.funs.all fun
     | .FunDef _ _ ids pts _ body => (!hasLam 1000 body ||
-      (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed 1000 body))) &&
-    declsB R
-
-theorem hasLam_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr}
-    (h : LamIn P GT σ Γ e Δ ps b) : ∀ n, hasLam n e = true := by
-  induction h with
-  | lam => rintro (_ | n) <;> rfl
-  | @kid _ _ e a _ _ ha _ ih =>
-    rintro (_ | n)
-    · rfl
-    · cases e <;> first
-        | exact List.any_eq_true.2 ⟨a, ha, ih n⟩
-        | simp [valKids] at ha
-  | letV _ _ ih =>
-    rintro (_ | n)
-    · rfl
-    · simp only [hasLam, ih n, Bool.or_true]
-  | letA _ ih =>
-    rintro (_ | n)
-    · rfl
-    · simp only [hasLam, ih n, Bool.true_or]
+      (genericAt R (ids.zip (erase_all pts)) body && lamsOkB R.opsClosed 1000 body)))
 
 theorem sigTable_ok {R : InputRead} {S : USig}
     (hS : R.SigAgree S) (e : Expr) :
@@ -328,27 +294,28 @@ theorem genLams_declared {R : InputRead} {S : USig}
   · exact (genericAt_ok hS h).2 t ht
 
 /-- The bodies of the functions of an input that `genericB` accepts type check generically, with the types of
-uninterpreted functions that the input declares. -/
-theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
+uninterpreted functions that the input declares, where its interpretations declare the types of their lambdas. -/
+theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) (hI : InterpsWf R.program) :
     (∃ S, R.SigAgree S ∧ GenericWith R.program S) ∧
       closedTC R.program = true := by
-  obtain ⟨S, h1, h2, h4⟩ := hS
+  obtain ⟨S, h1, h2, -⟩ := hS
   have hsig : ∀ f, (R.unintTys.any (·.1 == f) && sigFits R.declSig f) = true → sigFits S f = true := by
     intro f hf
     rw [Bool.and_eq_true] at hf
     simpa only [sigFits, h2 f hf.1] using hf.2
   replace h2 := InputRead.SigAgree.of_eq h2
-  rw [genericB, Bool.and_eq_true, Bool.and_eq_true] at h
-  obtain ⟨⟨hc, h⟩, hd⟩ := h
+  rw [genericB, Bool.and_eq_true] at h
+  obtain ⟨hc, h⟩ := h
   refine ⟨?_, hc⟩
-  simp only [declsB, Bool.and_eq_true, List.all_eq_true] at hd
-  refine ⟨S, h2, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_,
-    fun c s fl hm => hd.1 _ hm, fun nm tparams ids pts r body hm => hd.2 _ hm, h4⟩
+  refine ⟨S, h2, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_⟩
   · obtain ⟨GT, σ, Γ, Δ, ps, b, hlam⟩ := hx
     have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
     simp only [hasLam_of_lamIn hlam, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
     exact (genericAt_ok h2 this.1).1
-  · obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
+  · rcases List.mem_append.1 ht with ht | ht
+    swap
+    · exact hI.lams S h1 t ht
+    obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
     obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
     have := List.all_eq_true.1 h _ hd
     refine ⟨genLams_declared h2 (by
@@ -363,10 +330,11 @@ theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
       simp only [InputRead.opsClosed, hasLam_of_lamIn hx, Bool.not_true, Bool.false_or] at ho
       exact opsE_mono (fun _ h => h) hsig (fun _ h => h) _ ho
 
-/-- The bodies of the functions of an input that `genericB` accepts type check generically. -/
-theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
+/-- The bodies of the functions of an input that `genericB` accepts type check generically, where its interpretations declare
+the types of their lambdas. -/
+theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) (hI : InterpsWf R.program) :
     GenericBodies R.program ∧ closedTC R.program = true :=
-  have ⟨⟨S, _, hG⟩, hc⟩ := genericB_with h hS
+  have ⟨⟨S, _, hG⟩, hc⟩ := genericB_with h hS hI
   ⟨⟨S, hG⟩, hc⟩
 
 theorem genericB_interps (R : InputRead) (is : List Interpretation) :

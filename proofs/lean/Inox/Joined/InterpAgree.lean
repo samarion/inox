@@ -757,6 +757,19 @@ theorem ctxVars_of_eqVars {cs : List Constructor} {ss : List ADTSort} {Γ : List
   have := h z hz
   split at this <;> simp_all
 
+theorem ctxVars_of_asm {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ : List (Id × Ty)} {e : Expr} (h : (eqVars cs ss Γ e || assumedAt GT σ Γ e) = true) : ctxVars Γ e = true := by
+  rcases (Bool.or_eq_true ..).mp h with h | h
+  · exact ctxVars_of_eqVars h
+  · obtain ⟨⟨k, _, _, _⟩, -, hk⟩ := List.any_eq_true.1 h
+    dsimp only at hk
+    split at hk
+    · simp only [Bool.and_eq_true] at hk
+      refine List.all_eq_true.2 fun z hz => ?_
+      have := List.all_eq_true.1 hk.2 z hz
+      split at this <;> simp_all
+    · cases hk
+
 theorem alikeBut_cases {P Q : Program} (h : AlikeBut P Q) :
     ∃ fs cs ss is is' eq ft, P = .Program fs cs ss is eq ft ∧ Q = .Program fs cs ss is' eq ft := by
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
@@ -944,7 +957,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
       · rename_i hp
         have IB := KE b (by simp [valKids])
         have hP := tcv_prop hE (fun x hx => hB x (by simp [occurs_free, hx]))
-          (ctxVars_of_eqVars hp) tys
+          (ctxVars_of_asm hp) tys
         rw [eval] at hr
         simp only [dite_true] at hr
         split at hr

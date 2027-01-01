@@ -55,7 +55,8 @@ theorem instances_ok_mem {P : Program} {g0 : List Inst} :
         · cases ht
       · cases h1
     · exact instances_ok_mem h2 hm
-  | .Interp _ _ _ _ :: gt, h, g, us, ts, u, hm => by
+  | .Interp _ _ _ _ :: gt, h, g, us, ts, u, hm
+  | .Assumption .. :: gt, h, g, us, ts, u, hm => by
     simp only [instances_ok, Bool.and_eq_true] at h
     rcases List.mem_cons.1 hm with e | hm
     · cases e

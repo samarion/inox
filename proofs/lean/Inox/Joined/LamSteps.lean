@@ -69,10 +69,10 @@ def relPos (ks ps : List Id) : List Nat → Expr → Option (List Nat) → Optio
 termination_by p => p.length
 
 /-- `e` after the step `s` at any position of it (`stepAt`), where its variables have values of the
-types `Γ` and those of `e` are of a type of `sameValTy`. -/
+types `Γ` and those of `e` are of a type of `sameValTy`, if the functions assume nothing about function values. -/
 def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
   (stepAt R.ctors R.sorts R.stepGt R.funs s false Γ [] s.pos e).bind fun (e', T) =>
-    if sameValTy R.funs R.ctors R.sorts T then some e' else none
+    if sameValTy R.funs R.ctors R.sorts T && asmsFixed R.program then some e' else none
 
 /-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
 that is the same up to the bodies of the function values in it. -/
@@ -146,6 +146,41 @@ def simpBodies (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (p
   (R.simps.filter fun (e, _) =>
     (param_ids ps).all fun x => (binders 1000 e).any (·.1 == x)).map fun (e, ss) =>
       lamBodySteps R step ks (param_ids ps) ss e b
+
+/-- What the steps `ss` make of the proposition `e` of the input, one after the other: each step, with the
+names of the binders of the proposition that it is of, and this proposition. -/
+def stepTrail (R : InputRead) : List Step → Expr → List (Expr × Step)
+  | [], _ => []
+  | s0 :: ss, e =>
+    (e, renameStep e s0) :: stepTrail R ss
+      ((stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx [] e s0).getD e)
+
+/-- The propositions that the input simplifies, with their steps (`stepTrail`). -/
+def simpTrails (R : InputRead) : List (Expr × Thunk (List (Expr × Step))) :=
+  R.simps.map fun (e, ss) => (e, Thunk.mk fun _ => stepTrail R ss e)
+
+theorem lamBodySteps_eq_trail (R : InputRead) (step : Expr → Step → Expr) (ks ps : List Id) :
+    ∀ (ss : List Step) (e b : Expr), lamBodySteps R step ks ps ss e b =
+      (stepTrail R ss e).foldl (fun b q => match relPos ks ps q.2.pos q.1 none with
+        | some p => step b { q.2 with pos := p }
+        | none => b) b
+  | [], _, _ => rfl
+  | _ :: ss, _, _ => lamBodySteps_eq_trail R step ks ps ss _ _
+
+/-- `simpBodies`, which takes the propositions between the steps from `simpTrails`: these are the same
+for all lambdas. -/
+def simpBodiesOnce (R : InputRead) (step : Expr → Step → Expr) (ks : List Id) (ps : List Param)
+    (b : Expr) : List Expr :=
+  let xs := param_ids ps
+  ((simpTrails R).filter fun q => xs.all fun x => (binders 1000 q.1).any (·.1 == x)).map fun q =>
+    q.2.get.foldl (fun b q => match relPos ks xs q.2.pos q.1 none with
+      | some p => step b { q.2 with pos := p }
+      | none => b) b
+
+@[csimp] theorem simpBodies_eq_once : @simpBodies = @simpBodiesOnce := by
+  funext R step ks ps b
+  simp only [simpBodies, simpBodiesOnce, simpTrails, List.filter_map, List.map_map]
+  exact List.map_congr_left fun q _ => lamBodySteps_eq_trail R step ks (param_ids ps) q.2 q.1 b
 
 /-- What `step` makes of `b` where the condition `c` holds: of the branch `b` of a conditional expression
 on `c`, whose facts have the condition. -/
@@ -262,6 +297,8 @@ theorem lamStepAt_runTo (hO : O.Sound) {R : InputRead}
   simp only [lamStepAt, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq,
     Prod.exists] at h
   obtain ⟨_, T, h, hT, rfl⟩ := h
+  obtain ⟨hT, hfix⟩ := (Bool.and_eq_true ..).mp hT
+  have := Follow.asmsSim_of_fixed hfix
   intro n env v hH hv
   obtain ⟨k, w, hw, hr, ht⟩ := (stepAt_runs hO (P := R.program) hG h hH (fuel := 0) (by simp)).1 n v hv
   refine ⟨k, w, hw, .inl (sameValTy_same (P := R.program) hT hr ht).symm⟩

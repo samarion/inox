@@ -162,7 +162,7 @@ def nestCallOk (defs : List (SmtTerm × SmtTerm)) (c : SmtTerm) : Bool :=
     | none => false
     | some k => match smtArgs c with
       | [a] => decide (c = k.cls D a) && (k.field? a).any (ownTm D S Γ F V qs ns defs 20 k.T)
-      | [a, b] => !k.sf.prop && decide (c = k.eqv D a b) && ownTm D S Γ F V qs ns defs 20 k.T a &&
+      | [a, b] => k.hasF && !k.sf.prop && decide (c = k.eqv D a b) && ownTm D S Γ F V qs ns defs 20 k.T a &&
           ownTm D S Γ F V qs ns defs 20 k.T b
       | _ => false
 
@@ -193,9 +193,51 @@ def nestCalls (r : TermSteps) (qs ns : List ClassSig) : List (SmtTerm × SmtTerm
     let F := freeFineData D qs V
     let es := funEqs r
     let cs := defCases r
-    let keep := fun c => (Inox.Joined.defEqIn es D c).isSome || cs.any fun p => nestCallOk D (sigsR r) Γ F V qs ns p.2 c
-    nestCallsWith D (sigsR r) Γ F V qs ns cs (Inox.Joined.bodyCands (Inox.Joined.srcCalls es D) keep 2
+    -- the signatures of the equations, computed once (`defEqT_eq`, `srcCallsT_eq`)
+    let T := Inox.Joined.defTab es D
+    let keep := fun c => (Inox.Joined.defEqT T c).isSome || cs.any fun p => nestCallOk D (sigsR r) Γ F V qs ns p.2 c
+    nestCallsWith D (sigsR r) Γ F V qs ns cs (Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2
       ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
+
+/-- `nestCallOk`, where `ks` has the shapes of the classes of the quotients `ns` (`classShape`). -/
+def nestCallOkT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (F V : List Id) (qs ns : List ClassSig)
+    (ks : List ClassShape) (defs : List (SmtTerm × SmtTerm)) (c : SmtTerm) : Bool :=
+  ks.any fun k => match smtArgs c with
+    | [a] => decide (c = k.cls D a) && (k.field? a).any (ownTm D S Γ F V qs ns defs 20 k.T)
+    | [a, b] => k.hasF && !k.sf.prop && decide (c = k.eqv D a b) && ownTm D S Γ F V qs ns defs 20 k.T a &&
+        ownTm D S Γ F V qs ns defs 20 k.T b
+    | _ => false
+
+theorem nestCallOkT_eq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (F V : List Id) (qs ns : List ClassSig) :
+    nestCallOkT D S Γ F V qs ns (ns.filterMap (classShape D S)) = nestCallOk D S Γ F V qs ns := by
+  funext defs c
+  simp only [nestCallOkT, nestCallOk, List.any_filterMap]
+  congr 1
+  funext q
+  cases classShape D S q <;> rfl
+
+/-- `nestCalls`, which reads the shapes of the classes once for all calls. -/
+def nestCallsOnce (r : TermSteps) (qs ns : List ClassSig) : List (SmtTerm × SmtTerm) :=
+  if ns.isEmpty then [] else
+    let D := dataOf r
+    let S := sigsR r
+    let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+    let V := (ns.flatMap (·.bad)).eraseDups
+    let F := freeFineData D qs V
+    let es := funEqs r
+    let cs := defCases r
+    let T := Inox.Joined.defTab es D
+    let ks := ns.filterMap (classShape D S)
+    let keep := fun c => (Inox.Joined.defEqT T c).isSome || cs.any fun p => nestCallOkT D S Γ F V qs ns ks p.2 c
+    let C := Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2
+      ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups
+    if decide (qs.map (·.c)).Nodup && freeClosed D qs F && fineData D V F && ns.all (fun q => q.bad.all V.contains) then
+      C.filterMap fun c => (cs.find? fun p => nestCallOkT D S Γ F V qs ns ks p.2 c).map (·.1, c)
+    else []
+
+@[csimp] theorem nestCalls_eq_once : @nestCalls = @nestCallsOnce := by
+  funext r qs ns
+  simp only [nestCalls, nestCallsOnce, nestCallsWith, nestCallOkT_eq]
 
 /-! ## The clauses hold -/
 
@@ -605,16 +647,16 @@ theorem inv_nestCallsWith {cs : List (SmtTerm × List (SmtTerm × SmtTerm))} (hc
       by rw [hgs]; exact .cons (hcx hv) .nil, n, w', .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩
   · next a b _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨hfp, hc⟩, ha⟩, hb⟩ := hc
+    obtain ⟨⟨⟨⟨hkf, hfp⟩, hc⟩, ha⟩, hb⟩ := hc
     obtain ⟨x, hx, hea, hox, hfx⟩ := hown _ _ _ ha
     obtain ⟨y, hy, heb, hoy, hfy⟩ := hown _ _ _ hb
     obtain ⟨v, hv, -, -⟩ := (hns q hq).2 x (hcx hx) hox (hfx.mono (hVs q hq))
     obtain ⟨w, hw', -, -⟩ := (hns q hq).2 y (hcx hy) hoy (hfy.mono (hVs q hq))
-    obtain ⟨n, β, hn, -⟩ := (hok q (hns q hq).1).eqv x y v w (hcx hx) (hcx hy) hv hw'
+    obtain ⟨n, β, hn, -⟩ := (hok q (hns q hq).1).eqv (classShape_hasF hk ▸ hkf) x y v w (hcx hx) (hcx hy) hv hw'
     replace hn := hn.resolve_right fun h => by
-      rw [classShape_prop hk h.1] at hfp; cases hfp
-    exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
-      by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
+      rw [classShape_prop hk hkf h.1] at hfp; cases hfp
+    exact ⟨k.sf, hsf hkf, [a, b], [x, y], hc, by simp [hea, heb],
+      by rw [hfs hkf]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn hkf]; exact hn⟩⟩
   · cases hc
 
 end Sound

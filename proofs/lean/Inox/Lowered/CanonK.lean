@@ -251,6 +251,28 @@ theorem map_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD
   · obtain ⟨a, fa, r1, r2⟩ := h.2.2.1 a' ha
     exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
 
+theorem tab_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD Rw) {A B A' B' : Ty}
+    {L X : List Value} {xs ys xs' : List MapEntry} {d e d' : Value} (h : TabRel Rk Rw L X xs d xs' d')
+    (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L X ys e xs' d' := by
+  have hg := mget_canonD he
+  have hd := (canonD_map_get.mp he).1
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
+  · obtain ⟨a, fa, r1, r2⟩ := h.1 a' ha
+    exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
+  · rw [← hg, ← hd] at hn
+    obtain ⟨b, hb, e⟩ : ∃ b ∈ entryKeys xs, canonD b = canonD a := by
+      by_contra h1; exact hn (by rw [mget_none h1])
+    obtain ⟨a', hm, r1, r2⟩ := h.2.1 b hb (by rwa [mget_congr e])
+    exact ⟨a', hm, hk _ _ _ r1 e, hw _ _ _ r2 (by rw [mget_congr e]; exact hg a)⟩
+
+theorem mapLooks_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD Rw)
+    {A B A' B' : Ty} {T : Option Ty} {k : LK} {xs ys xs' : List MapEntry} {d e d' : Value}
+    (h : MapLooks Rk Rw T k xs d xs' d') (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) :
+    MapLooks Rk Rw T k ys e xs' d' := by
+  cases hL : tabAt T k
+  · rw [mapLooks_none hL] at h ⊢; exact map_leftD hk hw h he
+  · rw [mapLooks_some hL] at h ⊢; exact tab_leftD hk hw h he
+
 theorem set_leftD {R : Value → Value → Prop} (hR : LeftD R) {A A' : Ty} {xs ys xs' : List Value}
     (h : Pm R xs xs') (he : canonD (.SetV A xs) = canonD (.SetV A' ys)) : Pm R ys xs' := by
   obtain ⟨h1, h2⟩ := canonD_set_eq.mp he
@@ -303,7 +325,7 @@ theorem anyR_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k
   | _, y, _, .prop p p' e e', h => by
     cases y <;> simp only [canonD, reduceCtorEq] at h
     rw [← h]; exact .prop p p' e e'
-  | _, _, _, .kind hk h', h => .kind hk (hR _ _ _ _ h' h)
+  | _, _, _, .kind hk htf h', h => .kind hk htf (hR _ _ _ _ h' h)
 theorem anyRs_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)) :
     ∀ {xs ys xs' : List Value}, AnyRs K C R xs xs' → canonDs xs = canonDs ys → AnyRs K C R ys xs'
   | _, ys, _, .nil, h => by cases ys <;> simp [canonDs] at h; exact .nil
@@ -362,7 +384,7 @@ theorem vkF_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)
   case mmap A B k w =>
     cases x <;> cases x' <;> try exact h.elim
     cases y <;> try (simp only [canonD, reduceCtorEq] at he; done)
-    exact ⟨h.1, map_leftD (hR k) (hR w) h.2 he⟩
+    exact ⟨h.1, mapLooks_leftD (hR k) (hR w) h.2 he⟩
   case truth =>
     obtain ⟨⟨p, env, rfl⟩, h2⟩ := h
     cases y <;> simp only [canonD, reduceCtorEq] at he
@@ -472,7 +494,7 @@ theorem vkF_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases y <;> cases b <;> try exact h2.elim
-    exact map_keepsD (hR k hk.1.1) (hR w hk.2) (hl w) fx fy h1.2 h2.2
+    exact map_keepsD (hR k hk.1.1) (hR w hk.2) (hl w) fx fy (K.looks_inf h1 hk.1.2) (K.looks_inf h2 hk.1.2)
 
 theorem vkn_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) : ∀ (n : Nat) (k : LK), foK E k = true → KeepsD (VKn K C CT n k)
@@ -630,25 +652,29 @@ theorem eqC2_map (hO : O.Sound) {A B A' B' : Ty} {xs ys : List MapEntry} {d e : 
   · exact (hk _ _ ((List.mem_append.mp hx).symm.imp ek ek)
       ((List.mem_append.mp hy).symm.imp ek ek)).1 n
 
-theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
-    (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) (hk : foK E k = true) : FoV v := by
+theorem has_foV_fov {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) (hk : fovK E k = true) : FoV v := by
   induction h with
   | prim hp => exact .prim hp
   | tupleNil => exact .tuple (by simp)
   | tupleCons _ _ ih ihr =>
-    simp only [foK, foKs, Bool.and_eq_true] at hk
+    simp only [fovK, fovKs, Bool.and_eq_true] at hk
     refine .tuple fun x hx => ?_
     rcases List.mem_cons.mp hx with rfl | hx
     · exact ih hk.1
     · exact foV_tuple (ihr hk.2) x hx
-  | data hc _ _ ih => exact .adt (foV_tuple (ih (hE.2 _ _ _ _ hc hk)))
+  | data hc _ _ ih => exact .adt (foV_tuple (ih (fovKs_of_foKs (hE.2 _ _ _ _ hc hk))))
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
   | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
-    simp only [foK, Bool.and_eq_true] at hk
-    exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1.1) fun a b hm => ihw a b hm hk.2
+    simp only [fovK, Bool.and_eq_true] at hk
+    exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1) fun a b hm => ihw a b hm hk.2
   | tupd _ ih => exact .tuple (foV_tuple (ih hk))
-  | any | code | fn | truth => simp [foK] at hk
+  | any | code | fn | truth => simp [fovK] at hk
   | _ => exact .prim rfl
+
+theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) (hk : foK E k = true) : FoV v :=
+  has_foV_fov hE h (fovK_of_foK hk)
 
 /-- The datatypes of `E` have no equality of their own in the program `P`. -/
 def NoOwnEq (E : Id → Bool) (T : Id → List Ty → Option (Id × List LK)) (P : Program) : Prop :=
@@ -809,8 +835,12 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     rename_i xs d _ _ xs' d'
     cases b <;> cases b' <;> try exact h2.elim
     rename_i ys e _ _ ys' e'
-    obtain ⟨t1, h1⟩ := h1
-    obtain ⟨t2, h2⟩ := h2
+    have l1 := K.looks_inf h1 hk.1.2
+    have l2 := K.looks_inf h2 hk.1.2
+    obtain ⟨t1, -⟩ := h1
+    obtain ⟨t2, -⟩ := h2
+    replace h1 := l1
+    replace h2 := l2
     refine eqC2_map hO (CMap.keyTag_keysInf t1 hk.1.2 hP) (CMap.keyTag_keysInf t2 hk.1.2 hP)
       (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') → ∃ x, R k x a := by
@@ -855,6 +885,45 @@ theorem eqC2_low (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT) : EqC2 O P a' b' :=
   eqC2_cl hO hK hE.cl hne hP (elK_clK (fun _ h => h) hk) h1 h2
 
+/-- The semantics compares bit-vectors by their normal forms. -/
+theorem eqC2_bvv (hO : O.Sound) {s s' : Bool} {w w' x y : Int} :
+    EqC2 O P (.BVV s w x) (.BVV s' w' y) := by
+  constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
+
+/-- What a key of a kind of elements is lowered to, or a key of the tables of the kind that no key is
+lowered to (`LK.tabExtra`). -/
+def LowKey (K : CMap) (C : Codes) (CT : DCodes) (k : LK) (a' : Value) : Prop :=
+  (∃ a, VK K C k a a' CT) ∨ a' ∈ k.tabExtra
+
+/-- `eqC2_low`, where keys may also be keys of tables that no key is lowered to. -/
+theorem eqC2_lowKey (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK}
+    (hk : elK E k = true) {a' b' : Value} (h1 : LowKey K C CT k a') (h2 : LowKey K C CT k b') :
+    EqC2 O P a' b' := by
+  have hx : ∀ {c'}, c' ∈ k.tabExtra → ∃ w i, c' = .BVV false w i := fun h => by
+    cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at h <;>
+      obtain ⟨i, -, rfl⟩ := h <;> exact ⟨_, i, rfl⟩
+  have hv : ∀ {c c' d'}, d' ∈ k.tabExtra → VK K C k c c' CT → ∃ w i, c' = .BVV false w i :=
+    fun hm h => by
+      cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at hm
+      · simp only [VK] at h
+        obtain ⟨x, -, rfl, -⟩ := h
+        exact ⟨_, _, rfl⟩
+      · simp only [VK] at h
+        obtain ⟨m, -, rfl⟩ := h
+        exact ⟨_, _, rfl⟩
+  rcases h1 with ⟨a, h1⟩ | h1 <;> rcases h2 with ⟨b, h2⟩ | h2
+  · exact eqC2_low hO hK hE hne hP hk h1 h2
+  · obtain ⟨_, _, rfl⟩ := hv h2 h1
+    obtain ⟨_, _, rfl⟩ := hx h2
+    exact eqC2_bvv hO
+  · obtain ⟨_, _, rfl⟩ := hv h1 h2
+    obtain ⟨_, _, rfl⟩ := hx h1
+    exact eqC2_bvv hO
+  · obtain ⟨_, _, rfl⟩ := hx h1
+    obtain ⟨_, _, rfl⟩ := hx h2
+    exact eqC2_bvv hO
+
 theorem rels_foV {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → ∀ {a a'}, R k a a' → FoV a') :
     ∀ {ks : List LK} {xs as : List Value}, clKs E F ks = true → Rels R ks xs as → ∀ a ∈ as, FoV a
@@ -890,7 +959,7 @@ theorem vkn_foV (hE : ClCtors E F K.kinds) : ∀ (n : Nat) (k : LK), clK E F k =
       exact .set fun x hx => let ⟨_, _, r⟩ := h.2 x hx; hR _ hk r
     case mmap A B k w =>
       cases a <;> cases a' <;> try exact h.elim
-      replace h := h.2
+      replace h := K.looks_inf h hk.1.2
       exact .map (hR _ hk.2 h.1)
         (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ (elK_clK hE.2.1 hk.1.1) r)
         (fun k v hm => let ⟨_, r⟩ := h.2.2.2 k v hm; hR _ hk.2 r)

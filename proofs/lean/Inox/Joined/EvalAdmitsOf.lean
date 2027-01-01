@@ -9,11 +9,11 @@ import all Inox.Semantics
 /-!
 # Evaluation keeps the closures of an oracle that lists the lambdas of the program
 
-`evalAdmits_listing` for any sound oracle with distinct evaluation and well-typed answers whose
-lambdas at the program are, as a membership test, those of `lamEntries P` (`LamsListed`), and
-whose interpretations have pure bodies (`InterpsPure`): an oracle
-that answers as another about other programs, or lists more lambdas there, such as the oracle of
-an encoded program.
+`evalAdmits_lamsListed`: evaluation keeps the closures that a sound oracle admits, with distinct evaluation and
+well-typed answers, whose lambdas at the program are, as a membership test, those of `lamEntries P`
+(`LamsListed`), such as `Oracle.listing`, or an oracle that answers as another about other programs, or lists more
+lambdas there, as that of an encoded program does. The interpretations may have quantifiers: their lambdas are then
+listed, and declare their types (`InterpsWf`).
 -/
 
 namespace Inox.Joined
@@ -47,7 +47,7 @@ theorem _root_.Inox.Semantics.Oracle.AdmitsListed.checked {O' : Oracle} {S : USi
   fun T v hv => ha _ _ (h O' S hO hLL T v hv)
 
 theorem lamsListed_listing (P : Program) : LamsListed Oracle.listing P (genSig P) :=
-  fun _ _ _ => by rw [listing_lambdas, mem_lamEntries]; rfl
+  fun _ _ _ => by rw [show Oracle.listing.lambdas P = lamEntries P from rfl, mem_lamEntries]; rfl
 
 /-- A closure of a lambda of `listedLams P S`, at a context whose types are those of the listed one with
 the type parameters replaced as `σ` says, in an environment of admitted values of these types, with
@@ -148,9 +148,9 @@ theorem apply_lamsListed {S : USig}
   simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
   obtain ⟨-, h | h⟩ := hk
   · -- a closure of a pure lambda, without type bindings
-    obtain ⟨⟨⟨hpu, hrd⟩, hntb⟩, hc⟩ := h
+    obtain ⟨⟨⟨hpu, -⟩, hntb⟩, hc⟩ := h
     obtain ⟨cx, hc⟩ := of_decide_eq_true hc
-    obtain ⟨⟨⟨⟨hb0, hcv⟩, hd⟩, hkw⟩, hu⟩ := hc
+    obtain ⟨⟨⟨⟨hb0, hcv⟩, -⟩, hkw⟩, hu⟩ := hc
     cases tw with
     | cons _ _ => simp [no_type_bindings] at hntb
     | nil =>
@@ -160,20 +160,7 @@ theorem apply_lamsListed {S : USig}
       obtain ⟨Δ2, qs2, c2, ws2, hin2, htc, hev2, hpe, hbw2, hvw2, hdc⟩ :=
         key cx (ctxBound_of hb0 hcv) hkw u hu'
       obtain ⟨hpc, hpd⟩ := pure_lamIn hin2 hpu
-      have hΓ : DeclFree (pSs P) (ctxL (append_params (zip_params (param_ids qs)
-          (erase_all (subst_types (env_subst O []) (param_types qs)))) cx)) c := by
-        intro x T hT hx
-        rw [ctxL_append, ctxL_zip, ibVarTy_append] at hT
-        cases hz : ibVarTy ((param_ids qs).zip
-            (erase_all (subst_types (env_subst O []) (param_types qs)))) x with
-        | some T' =>
-          rw [hz] at hT; cases hT
-          exact declFree_zip_params hrd hz hx
-        | none =>
-          rw [hz, Option.none_or, ← ctx_type_eq] at hT
-          exact declared_erase _ _ (declared_ctx_type hd hT)
-      have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT')
-        (fun _ _ h => by simp [env_subst, ctxL, ibVarTy] at h) hin2 hpu hΓ
+      have hDF := declFree_lamIn hin2 (tcE_of_type_of hu')
       have hw := admissible_of_clo hD hO hGT' htc (tyAgree_env_subst hO []) hpc
         (reads_declared_of_declared hpd) hbw2 hDF hvw2
       exact .inl (hfin hev2 hpe hw)
@@ -198,10 +185,11 @@ theorem apply_lamsListed {S : USig}
     · cases hu
 
 /-- Evaluation keeps the closures that the oracle admits, for a program whose bodies type
-check generically, whose type check is closed, and whose interpretations have pure bodies. -/
+check generically, whose type check is closed, and whose interpretations declare the types of their lambdas:
+the oracle lists the lambdas of those that are not pure. -/
 theorem evalAdmits_lamsListed {S : USig}
     (hO : O.SoundRest) (hD : DistinctEv O P) (hLL : LamsListed O P S)
-    (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
+    (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsWf P) :
     EvalAdmits (.admissible O P) P where
   apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hLL hG hGT hb hbd hval hag (CloAsk.admissible hA)
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
@@ -209,7 +197,13 @@ theorem evalAdmits_lamsListed {S : USig}
       hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
     .inl ha
-  interp hGT _ hq _ hf _ _ _ _ _ _ hl := interp_lamsOk_pure hO hD hG hIP hGT hq hf hl
+  interp {GT} hGT q hq f hf f' us qs pts r body hl := by
+    cases hp : pure_expr (pSs P) body with
+    | true => exact interp_lamsOk_pure hO hD hGT hq hf hl hp
+    | false =>
+      intro Δ ps b hm U hU tys vs hag hT hbd hval
+      exact .inl (lams_admitted_lamsListed hO hD hLL hG hGT (interp_lams_admitted hG hcl hIP hGT hq hf hl hp) hm hU
+        hag hT.2 hbd hval).2
 
 
 end Inox.Joined

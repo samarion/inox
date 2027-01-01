@@ -76,7 +76,7 @@ theorem tr_eqTy_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     have hm' : MapEntry.MapEntry k v ∈ clsE (eqKey k) xs :=
       List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩
     exact trc_eqTy_cf (h (eqKey k)) hKf hT.1 hT.2 k v hm'
-  | _, _, _, _, .perm hf _ ha _ _, _ => fo_no_closure hf ha
+  | _, _, _, _, .perm hf _ ha _ _, _ | _, _, _, _, .permK hf _ ha _ _, _ => fo_no_closure hf ha
   | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
@@ -163,6 +163,7 @@ theorem tr_eqTy_move : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b �
     simp only [eqTy, Bool.true_and, Bool.and_eq_true] at hT
     exact .mapS hK hKc hcov (fun κ => trc_eqTy_move (h κ) hT.1 hT.2) (tr_eqTy_move hd hT.2) hok
   | _, _, _, _, .perm hf hKc ha hb h, _ => .perm hf hKc ha hb h
+  | _, _, _, _, .permK hf hKc ha hb h, _ => .permK hf hKc ha hb h
   | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
@@ -350,7 +351,7 @@ theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
   · rename_i r hr
     split at hv
     · cases hv
-      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU leafOk_none hGT
+      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (Os := O.unguarded) (Ot := O.unguarded) (l := none) hU leafOk_none hGT
         hfi t [] hargs (asksL_none hargs).1 (asksL_none hargs).2 hag _ hr
       rw [hB] at hrr
       have := tr_eq hrr (by simp [eqTy])

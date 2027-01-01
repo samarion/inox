@@ -87,7 +87,7 @@ section
 variable {O : Oracle}
 
 /-- The value `v` is of the type `T`. -/
-def Fits (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+def OfInput (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   O.has_type R.program (.Env [] []) v T = true ∧ OfTy R.ctors R.sorts T v
 
 /-- The values of a type of function values are closures. -/
@@ -102,13 +102,13 @@ theorem ofTy_fn (hO : O.Sound) {R : InputRead}
   | .PiType _ _, _, _, hf, h => by
     obtain ⟨-, _, _, _, rfl⟩ := has_type_fn_clo hO hTW hf h; exact .pi
 
-theorem Fits.strip (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
-    (h : Fits O R T v) : Fits O R (stripRefs T) v :=
+theorem OfInput.strip (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
+    (h : OfInput O R T v) : OfInput O R (stripRefs T) v :=
   ⟨has_type_stripRefs hO hTW h.1, ofTy_stripRefs h.2⟩
 
 theorem fits_set (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {W : Ty} {v : Value}
-    (h : Fits O R (.SetType W) v) : Fits O R (.SetType (stripRefs W)) v ∧
-      ∃ B xs, v = .SetV B xs ∧ ∀ x ∈ xs, Fits O R (stripRefs W) x := by
+    (h : OfInput O R (.SetType W) v) : OfInput O R (.SetType (stripRefs W)) v ∧
+      ∃ B xs, v = .SetV B xs ∧ ∀ x ∈ xs, OfInput O R (stripRefs W) x := by
   obtain ⟨B, xs, rfl, hB, hxs, hd⟩ := (Inox.Lowered.has_type_set hO hTW).mp h.1
   simp only [env_types, resolve_empty hO] at hB
   have h2 := h.2
@@ -121,9 +121,9 @@ theorem fits_set (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {W 
     · rw [erase_stripRefs, he]
 
 theorem fits_map (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {A B : Ty} {v : Value}
-    (h : Fits O R (.MapType A B) v) : Fits O R (.MapType (stripRefs A) (stripRefs B)) v ∧
-      ∃ k0 v0 es d, v = .MapV k0 v0 es d ∧ Fits O R (stripRefs B) d ∧
-        ∀ a b, MapEntry.MapEntry a b ∈ es → Fits O R (stripRefs A) a ∧ Fits O R (stripRefs B) b := by
+    (h : OfInput O R (.MapType A B) v) : OfInput O R (.MapType (stripRefs A) (stripRefs B)) v ∧
+      ∃ k0 v0 es d, v = .MapV k0 v0 es d ∧ OfInput O R (stripRefs B) d ∧
+        ∀ a b, MapEntry.MapEntry a b ∈ es → OfInput O R (stripRefs A) a ∧ OfInput O R (stripRefs B) b := by
   obtain ⟨k0, v0, es, d, rfl, hA, hB, hdT, hes, hd⟩ := (Inox.Lowered.has_type_map hO hTW).mp h.1
   simp only [env_types, resolve_empty hO] at hA hB
   have h2 := h.2
@@ -193,7 +193,7 @@ theorem hasValueIn_fits (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {T : Ty} (h : hasValueIn R T = true)
-    (hc : closedIn 100 [] T = true) (hs : noSig T = true) : ∃ v, Fits O R T v := by
+    (hc : closedIn 100 [] T = true) (hs : noSig T = true) : ∃ v, OfInput O R T v := by
   simp only [hasValueIn, Bool.or_eq_true] at h
   rcases h with h | h
   · obtain ⟨v, hv, hd⟩ := hasValue_typed hO hTW T h
@@ -215,12 +215,12 @@ the path has no value or no parts. -/
 theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : PartDef} (h : partTyOk R d = true)
-    (hV : ∀ p ∈ d.vars, ∃ v, Fits O R p.2 v) :
-    ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => Fits O R p.2 x) d.vars xs ∧
+    (hV : ∀ p ∈ d.vars, ∃ v, OfInput O R p.2 v) :
+    ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => OfInput O R p.2 x) d.vars xs ∧
       ∀ bs', List.Forall₂ (fun (p : Id × Ty) x => lookup_var bs' p.1 = .Ok x) d.vars xs →
         ∀ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
           OfTy R.ctors R.sorts d.ty v ∧ PartBinds bs' v d := by
-  have hdflt : ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => Fits O R p.2 x) d.vars xs := by
+  have hdflt : ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => OfInput O R p.2 x) d.vars xs := by
     revert hV
     generalize d.vars = l
     intro hV
@@ -232,12 +232,12 @@ theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       exact ⟨v :: xs, .cons hv hxs⟩
   unfold partTyOk at h
   have hval : ∀ {T}, (partTy R 100 d.path).map stripRefs = some T → isFnTy T = false →
-      (∃ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) ∧ Fits O R T v) ∨
+      (∃ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) ∧ OfInput O R T v) ∨
       ∀ v, ¬ ∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v := by
     intro T hT hf
     obtain ⟨T1, h1, rfl⟩ := Option.map_eq_some_iff.mp hT
     rcases partTy_eval hO hTW (solution_vars hsol hbs) _ _ _ h1 with ⟨v, hv, ht, ho⟩ | hn
-    · exact .inl ⟨v, fun A n => hv A _ inferInstance n, Fits.strip hO hTW ⟨ht, ho (isFnTy_stripRefs hf)⟩⟩
+    · exact .inl ⟨v, fun A n => hv A _ inferInstance n, OfInput.strip hO hTW ⟨ht, ho (isFnTy_stripRefs hf)⟩⟩
     · exact .inr fun v hv => hn ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph inferInstance 0 v (hv _ _)
   have huniq : ∀ {v w}, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
       (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok w) → w = v := fun hv hw => by

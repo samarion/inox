@@ -284,7 +284,7 @@ theorem cpTerm_val {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {M : SmtModel
   have hev := ev (G := noGraph) (P := P0) hO hty hS0 (n := 0) (by
       refine ⟨fun c d i fs h => ?_, fun c k h => ?_⟩
       · simp [findCtor] at h
-      · simp [lookup_ctor] at h) (by simp [CallTy]) hty0 (.Env [] (cpEnv cp v)) u
+      · simp [lookup_ctor] at h) (by simp [Bridge.CallTy]) hty0 (.Env [] (cpEnv cp v)) u
     (fun x T hx w hw => by
       rw [cpCtx_lookup] at hx
       obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp hx
@@ -516,7 +516,7 @@ theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAd
   let us (p : LiftCap) : Value := if K p then v' p else v p
   have hws : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (ws p) (us p) ∧
-      (us p = v p ∨ EqTy D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
+      (us p = v p ∨ EqTyF D p.ty ∧ HasV D (us p) p.ty ∧ trV D (us p) = trV D (v p)) := by
     intro p hp
     by_cases hK : K p
     · have := hw' p (hkeep p hp hK.1 hK.2)
