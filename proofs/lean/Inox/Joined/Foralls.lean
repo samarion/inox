@@ -37,6 +37,7 @@ public import Inox.Joined.TypedTy
 public import Inox.Joined.ArgKeys
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
+public import Inox.Bridge.Tautologies
 public import Inox.Joined.PropQueryLink
 public import Inox.Joined.PropTruth
 public import Inox.BagInput.Typed
@@ -5837,6 +5838,24 @@ def fnFieldsOf (L : Link) (R : InputRead) : List (Id × Ty) :=
       | .Param f T => if isFnTy (L.instArrow R i T) then
           some (L.fieldKey i f, fnFieldTy (L.instArrow R i T)) else none
 
+/-- The expression `e` of the query without the premises that are calls of one argument, as the typings of the variables of the
+quantifiers that the solver negates, `n` deep. -/
+def dropPremises : Nat → Expr → Expr
+  | n + 1, .Implies (.FunctionInvocation _ _ [_]) b | n + 1, .Implies (.IfExpr _ _ _) b => dropPremises n b
+  | n + 1, .Implies a b => .Implies a (dropPremises n b)
+  | n + 1, .Not a => .Not (dropPremises n a)
+  | n + 1, .And es => .And (es.map (dropPremises n))
+  | n + 1, .Or es => .Or (es.map (dropPremises n))
+  | n + 1, .Assume p b => .Assume p (dropPremises n b)
+  | _, e => e
+
+/-- The constants of the query that `pairs` matches with lambdas of the input where the query has the typings of variables of
+the input as premises (`dropPremises`): of those of the quantifiers that its constraints negate. -/
+def guardedLams (R : InputRead) (r : TermSteps) : List (Id × List Param × Expr) :=
+  let Rf := R.final.filter (!trueFirst ·)
+  let Qc := ofConstraints Rf.length ((queryOf r.tuples (Inox.Bridge.appIds r) r.query).filter (!trueFirst ·))
+  (Rf.zip Qc).flatMap fun (q, q') => (pairs 1000 q (dropPremises 100 q')).lams
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -5857,6 +5876,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let simp : List Id → Expr → Expr := fun ps b =>
     bodySimp R.funs R.ctors R.sorts R.total (!R.total) ⟨fun _ _ => none, fun _ => [], fun _ => none, fun _ => none⟩ [] R.simps ps [] b
   let F := Link.found R r simp
+  let F : Names := { F with lams := F.lams ++ (guardedLams R r).filter fun (c, _) => F.lams.all (·.1 != c) }
   let T := own ++ T
   let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }
   let F := { F with cinsts := F.cinsts ++ appliedInsts certificate checked R r }
@@ -9010,6 +9030,21 @@ def instHeld (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :=
         | _ => false)
   | _ => false
 
+/-- No quantifier of `e` has variables of the query as its witnesses (`wits`): it isn't a quantifier, nor has ones as
+operands. -/
+def noWits : Expr → Bool
+  | .Forall _ _ | .Not (.Not _) | .PropImplies _ _ | .PropOr _ | .PropAnd _ => false
+  | _ => true
+
+theorem wits_noWits {Gs : Graph} {O : Oracle} {P : Program} {cg : Wits} {ω : List (Id × Id)} {env : Env} {e : Expr}
+    (h : noWits e = true) : wits Gs O P cg ω env e = [] := by
+  unfold wits
+  split <;> first | rfl | simp [noWits] at h
+
+theorem witKeys_noWits {cg : Wits} {ω : List (Id × Id)} {e : Expr} (h : noWits e = true) : witKeys cg ω e = [] := by
+  unfold witKeys
+  split <;> first | rfl | simp [noWits] at h
+
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
@@ -9031,7 +9066,7 @@ def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) :
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
       callLow R r L c.Γ true e e' || condsLow S c.Γ e e')
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
-      c.top && (Link.exs R).any (exprEq 1000 e) &&
+      c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
       (L.gkeys R).all (fun (y, _) => !occurs_free y e') || callLow R r L c.Γ false e e')
     (boolExpr R.funs) (guardOkN R r L 4) (Fk false) (Fk true) 1000 ⟨L.ctx R, R.declTys, true⟩ q q'
@@ -9502,7 +9537,7 @@ assumptions that hold (`guardOkN`), such as those of the typings of the variable
 `strippedOk`, `droppedOk`), or a conjunct that a
 constraint entails, what a proposition is lowered to or `true`, under such assumptions, or a
 proposition of the query that one of the input is lowered to (`pqOk`), or what a let binds its variable to
-(`letDefOk`). -/
+(`letDefOk`), or what holds whatever the values of the variables (`tautOk`). -/
 def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -9520,7 +9555,7 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk (guardOkN R r L 3) ok 4 q' || strippedOk (guardOkN R r L 3) ok q' ||
       droppedOk R r L Γt (guardOkN R r L 3) ok q')) ||
-    pqOk R r L q' || letDefOk R r L q'
+    pqOk R r L q' || letDefOk R r L q' || tautOk (dataOf r) (sigsR r) Γt q'
 
 /-- `lowerOk`, given the first constraint `c` after its simplification, the typings `gs` and the constraints
 `Is` that it lowers. -/
@@ -9556,7 +9591,7 @@ def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × 
     let tab := memoOf (asmParts q') hd
     (typedAsmsOk (memoAt tab hd) ok 4 q' || strippedOk (memoAt tab hd) ok q' ||
       droppedOk R r L Γt (memoAt tab hd) ok q')) ||
-    pqOk R r L q' || letDefOk R r L q'
+    pqOk R r L q' || letDefOk R r L q' || tautOk (dataOf r) (sigsR r) Γt q'
 
 omit [Inox.Bridge.FunTyping] in
 theorem qArmsGiven_eq [ByResults] (R : InputRead) (r : TermSteps) (L : Link) :
@@ -9926,11 +9961,13 @@ def Link.withRefs (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   { L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }
 
 /-- The variables `ys` of the query are matched by `Γ` with variables of the input of the same names,
-whose values are lowered to theirs at the kinds `ks`. -/
+whose values are lowered to theirs at the kinds `ks`: a variable of signed bit-vectors is read as the signed
+view of that of the query, whose values are the bits. -/
 def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
   | [], [] => true
   | k :: ks, y :: ys => (match Γ y with
       | some (.Variable y', k') => y' == y && Sub k' k
+      | some (.BVUnsignedToSigned (.Variable y'), .bv true w) => y' == y && Sub (.sbv w) k
       | _ => false) && witArgsOk Γ ks ys
   | _, _ => false
 

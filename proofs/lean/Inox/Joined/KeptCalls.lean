@@ -231,7 +231,7 @@ theorem paramsTyped_told [ByResults] (hTW : O.Answered) (on : ByResults.on) (hT 
     simp only [param_types, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
     refine ⟨?_, paramsTyped_told hTW on hT h.2 (by simpa [param_types] using hl) hxs⟩
     rw [has_type_sameClosed hTW h.1.2 bs []]
-    exact (hT A h.1.1 [] _).2 ⟨perT_tcv _ _ _ hx, fun _ => hx⟩
+    exact (hT.1 A h.1.1 [] _).2 ⟨perT_tcv _ _ _ hx, fun _ => hx⟩
 
 /-- **The functions of `InputRead.keepsCalls` have values** at arguments that are the same as themselves as
 functions. -/

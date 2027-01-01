@@ -35,7 +35,8 @@ value need terminate, these are first-order, and nothing need be determined. -/
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     (on : ByResults.on) (hD : partFns P = false ∨ ByResults.anyLoose = false → TypesDetR O P) : ResultsOk O P where
   det h := hD (.inl h)
-  told T hT E v := by
+  told := by
+    refine ⟨fun T hT E v => ?_, fun _ _ hT hp hE hv => perS_self hO hTW hT hp hE hv⟩
     have ht := toldTy_tight hT
     have hfc : ∀ hT : fcTy (pSs P) (fcSorts (pCs P) (pSs P)) (fun _ => true) T = true ∧ foKeys (pCs P) (pSs P) T = true,
         O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := fun ⟨hT, hk⟩ =>
@@ -46,7 +47,6 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [
     · exact hfc hT
     · exact (has_type_iff_perR hO hTW (hD (.inr (Bool.eq_false_iff.mpr hl))) (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
-  loose _ _ hT hp hE hv := perS_self hO hTW hT hp hE hv
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
