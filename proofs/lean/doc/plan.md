@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 01:56 (Zurich).
+Last update: January 1, 2027, 03:50 (Zurich).
 
 ## The goal
 
@@ -189,6 +189,13 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 03:50.** The checker of `sixteenth-batch` is measured before its proofs are built. All 42 quotient certificates are accepted for the first time. It accepts 84 of the 87 generated
+  inputs with quantifiers under total functions (80 before) and 83 of 88 under partial functions (77 before): only sets are left. Of the regression certificates, both about the associativity of
+  `commutative-rotate` are back; `flatmap-is-associative` and `empty-countable-instance` were lost in this measurement and are repaired since. The first ran for minutes, as the certificate was read first with only the facts that its
+  proof uses, and a fact that needs another one was searched for without an end: inputs without quotients or bags are now read with all the facts first. Merged since: guarded definitions in loops, chained clauses in the checks of
+  instances, the last refused quotient certificate (`QuotientUserLaw` 30-1), and a corrected premise. In the fifteenth batch, `AssumptionsAlike` asks about every list of interpretations, also such that make
+  an assumption depend on itself. For inputs whose functions assume something about function values it may then hold of nothing. It now asks only about the given interpretations and
+  the encoded input, and nothing where `asmsChecked` accepts the input, for now under total functions. What is merged upstream doesn't have this premise.
 - **January 1, 01:56.** `sixteenth-batch` starts, on the fifteenth. Merged so far, not built together yet: one meaning of the starts of calls (`laterStarts` in place of `openStarts`) and the weaker
   premise on assumptions (`assumptions-about-function-values`); steps whose facts no proof uses are left out (`function-value-witnesses-tenth`); quantifiers over function values read the failures of codes
   (`quantifier-function-values-15`); a datatype value is built only where its invariant holds, also where that is a proposition (`datatype-prop-invariants`); and witnesses of quantifiers over sets (`set-witnesses`, which accepts no
