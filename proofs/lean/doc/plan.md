@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 22:53 (Zurich).
+Last update: January 1, 2027, 22:55 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 22:55.** Joined the twenty-second batch: the repair of the strict definitions, which now only take the symbols of instances at counterexamples
+  (`bst-certificate`), and what the checker repeats for every fact read once (`functions-on-bags`, which its thread measured as 8 to 20% faster on slow
+  certificates). The second build of the batch has started.
 - **January 1, 2027, 22:53.** Joined the twenty-second batch: the checker computes once what the lambdas of the query share (`Certify/LamShare.lean`,
   `function-value-witnesses-tenth`).
 - **January 1, 2027, 22:39.** First build of the twenty-second batch (`76db3c4ce`): it passes, 10,278 jobs, no `sorry`. Against the twenty-first, no regression certificate is lost
