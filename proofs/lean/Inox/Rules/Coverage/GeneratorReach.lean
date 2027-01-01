@@ -3698,6 +3698,90 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
 
 end
 
+/-! ### Merged calls keep the invariant
+
+`mergeLoop` merges a pair of calls `tc`, `ec` of the branches of the conditional on the then blocker `b1`: a
+fresh `v` is the call of the merged arguments, under the merged blocker `bm`, the disjunction of the
+blockers `tb`, `eb` of the clauses of the calls. Each merged argument is what `rec` makes of
+`ifC b1 ta ea` under `bm`; its calls, and those of the clauses and paths that `rec` adds, rerun calls of the
+branch that their guard takes (`Reruns`), which are at merged sites under the blockers of that branch. -/
+
+section
+variable {o : Ops} {start e₀ : SmtTerm}
+
+/-- The call `fi₀` of `ifC b1 ta ea` is one of the branch that the guard `g` takes, or of both. -/
+def Taken (o : Ops) (c : Clauses) (g b1 ta ea fi₀ : SmtTerm) : Prop :=
+  (CallIn o ta fi₀ ∧ (ta = ea ∨ Side c g b1 true)) ∨ (CallIn o ea fi₀ ∧ (ta = ea ∨ Side c g b1 false))
+
+/-- Each call of `t`, under the guard `g`, picks, under any guard, to a call of `ifC b1 ta ea` of the branch
+that `g` takes. -/
+def Reruns (o : Ops) (c : Clauses) (g b1 ta ea t : SmtTerm) : Prop :=
+  ∀ fi, CallIn o t fi → ∃ fi₀, (∀ g', Picks o c g' fi fi₀) ∧ Taken o c g b1 ta ea fi₀
+
+theorem Taken.mono {c c' : Clauses} (hc : CSub c c') {g b1 ta ea fi₀ : SmtTerm} (h : Taken o c g b1 ta ea fi₀) :
+    Taken o c' g b1 ta ea fi₀ :=
+  h.imp (fun h => ⟨h.1, h.2.imp id (·.mono hc)⟩) fun h => ⟨h.1, h.2.imp id (·.mono hc)⟩
+
+theorem Reruns.mono {c c' : Clauses} (hc : CSub c c') {g b1 ta ea t : SmtTerm} (h : Reruns o c g b1 ta ea t) :
+    Reruns o c' g b1 ta ea t := fun fi hfi => by
+  obtain ⟨fi₀, hp, hk⟩ := h fi hfi
+  exact ⟨fi₀, fun g' => (hp g').mono hc, hk.mono hc⟩
+
+/-- **What `rec` gives on a merged argument** (`mergedArg`), the conditional `ifC b1 ta ea` of the arguments
+of the calls of the branches, under the merged blocker `q`, from any state where `b1` is a blocker: more
+clauses, where the guarded clauses added and their calls are under `q` and rerun calls of the branch that
+their guard takes, the paths added define blockers and are so too, and so is the result, which `rec` makes
+of the conditional. -/
+def ArgRun (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) : Prop :=
+  ∀ (q b1 ta ea : SmtTerm) (s : St), Blk o b1 →
+    let s' := (r q (ifC b1 ta ea) s).2
+    CSub s.clauses s'.clauses ∧ (∀ x ∈ s.clauses.guarded, x ∈ s'.clauses.guarded) ∧
+    (∀ x ∈ s'.clauses.guarded, x ∉ s.clauses.guarded → hiddenTag x.2.2 = false →
+      Through s'.clauses q x.1 ∧ Reruns o s'.clauses x.1 b1 ta ea x.2.1) ∧
+    (∀ y ∈ s'.clauses.paths, y ∉ s.clauses.paths →
+      Blk o y.1 ∧ Through s'.clauses q y.2.1 ∧ Reruns o s'.clauses y.2.1 b1 ta ea y.2.2.1) ∧
+    Reruns o s'.clauses q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Out o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
+
+/-- The merged blocker `bm` of a pair of calls `tc`, `ec` on the blockers `tb`, `eb`: the disjunction of
+blockers `bl` of theirs, whose calls are at merged sites, each on its side of the conditional on `b1`. -/
+structure MergeCtx (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (bm b1 tc ec : SmtTerm) (tb eb bl : List SmtTerm) :
+    Prop where
+  defn : ∃ t, (.eq (orC bl) bm, t) ∈ c.defs
+  sub : ∀ b ∈ bl, b ∈ tb ∨ b ∈ eb
+  tcalls : ∀ b ∈ tb, CallsM o start e₀ c b tc ∧ Side c b b1 true
+  ecalls : ∀ b ∈ eb, CallsM o start e₀ c b ec ∧ Side c b b1 false
+
+theorem MergeCtx.mono {c c' : Clauses} (hc : CSub c c') {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (h : MergeCtx o start e₀ c bm b1 tc ec tb eb bl) : MergeCtx o start e₀ c' bm b1 tc ec tb eb bl where
+  defn := let ⟨t, ht⟩ := h.defn; ⟨t, hc.defs _ ht⟩
+  sub := h.sub
+  tcalls b hb := ⟨(h.tcalls b hb).1.mono hc, (h.tcalls b hb).2.mono hc⟩
+  ecalls b hb := ⟨(h.ecalls b hb).1.mono hc, (h.ecalls b hb).2.mono hc⟩
+
+/-- **Calls that rerun those of the branch that their guard takes are at merged sites**, where the guard goes
+through the merged blocker and the branches are parts of the calls. -/
+theorem MergeCtx.callsM {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (h : MergeCtx o start e₀ c bm b1 tc ec tb eb bl) {ta ea g t : SmtTerm}
+    (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi)
+    (hg : Through c bm g) (hr : Reruns o c g b1 ta ea t) : CallsM o start e₀ c g t := by
+  intro fi hfi
+  obtain ⟨fi₀, hp, hk⟩ := hr fi hfi
+  obtain ⟨t', hd⟩ := h.defn
+  refine .merge (fun _ => fi₀) hd hg (fun b hb hx => ?_) (fun b _ _ => hp b)
+  rcases h.sub b hb with hb | hb
+  · obtain ⟨hc, hs⟩ := h.tcalls b hb
+    rcases hk with ⟨hi, _⟩ | ⟨hi, he | hs'⟩
+    · exact hc _ (hta _ hi)
+    · subst he; exact hc _ (hta _ hi)
+    · exact (hx ⟨b1, .inr ⟨hs', hs⟩⟩).elim
+  · obtain ⟨hc, hs⟩ := h.ecalls b hb
+    rcases hk with ⟨hi, he | hs'⟩ | ⟨hi, _⟩
+    · subst he; exact hc _ (hea _ hi)
+    · exact (hx ⟨b1, .inl ⟨hs', hs⟩⟩).elim
+    · exact hc _ (hea _ hi)
+
+end
+
 section
 variable {o : Ops} {start e₀ : SmtTerm} (hO : Hyp o)
 include hO
