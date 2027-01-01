@@ -183,6 +183,7 @@ The set is of an Inox with #814: 509 certificates, of which the twelfth batch pr
 | `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | It needs two changes of the semantics, which are to be decided |
 | `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | `MergeSort2` needs uninterpreted constants of generic types in the encoding of bags; `split` needs results that are tuples bound by a `let`, and functions at abstract sorts. In progress |
 | `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values: it is read since the twelfth batch, but the input isn't linked | The link |
+| `recursive-predicate-query` | A query that is a call of a recursive predicate: the query is accepted (`qchain`), but a predicate whose body calls a predicate is refused (`peqCheck` checks it with `pinfer … false`), and Inox keeps the calls of recursive predicates only (`FormulaSimplifier.inlines`) | Recursive predicates, to be decided |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
 ### Inputs with quotients that are still refused
