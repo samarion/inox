@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.Coverage.Generator
+public import Inox.Rules.Coverage.GeneratorPaths
 public import Inox.Rules.EnablesCheck
 import all Inox.Semantics
 import all Cpc.Logos
@@ -885,5 +886,575 @@ theorem reachesW_of_reach_dec (w : SmtTerm → SmtTerm) {K : List (SmtTerm × Bo
     {L : List (SmtTerm × Bool)} (hL : ∀ x b, (x, b) ∈ L → Dec K (w (plainOf x)) b) {top : Bool} {e c : SmtTerm}
     (h : Reach L top e c) : reachesW w K (w c) top (plainOf e) = true :=
   reachesW_of_reach w K (fun x b hx => red_of_dec hK (hL x b hx)) h
+
+/-! ## The places that evaluation reaches
+
+`Within L top e s`: evaluating `e` evaluates its subterm `s`, not as the function of an application, where
+the conditions `L` have their values, by the same cases as `Reach`. A call that `rec` meets there is reached
+(`Within.reach`). -/
+
+inductive Within (L : List (SmtTerm × Bool)) : Bool → SmtTerm → SmtTerm → Prop
+  | here {e : SmtTerm} : Within L true e e
+  | fn {top : Bool} {f a s : SmtTerm} : Within L false f s → Within L top (.Apply f a) s
+  | arg {top : Bool} {f a s : SmtTerm} : Within L true a s → Within L top (.Apply f a) s
+  | mark {top : Bool} {e b s : SmtTerm} : markOf e = some b → Within L top b s → Within L top e s
+  | iteCond {top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none → Within L true x s →
+      Within L top (.ite x a b) s
+  | iteThen {top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none → (x, true) ∈ L →
+      Within L true a s → Within L top (.ite x a b) s
+  | iteElse {top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none → (x, false) ∈ L →
+      Within L true b s → Within L top (.ite x a b) s
+  | andL {top : Bool} {x y s : SmtTerm} : Within L true x s → Within L top (.and x y) s
+  | andR {top : Bool} {x y s : SmtTerm} : (x, true) ∈ L → Within L true y s → Within L top (.and x y) s
+  | orL {top : Bool} {x y s : SmtTerm} : Within L true x s → Within L top (.or x y) s
+  | orR {top : Bool} {x y s : SmtTerm} : (x, false) ∈ L → Within L true y s → Within L top (.or x y) s
+  | impL {top : Bool} {x y s : SmtTerm} : Within L true x s → Within L top (.imp x y) s
+  | impR {top : Bool} {x y s : SmtTerm} : (x, true) ∈ L → Within L true y s → Within L top (.imp x y) s
+  | op {top : Bool} {e a s : SmtTerm} : a ∈ entered e → Within L true a s → Within L top e s
+
+theorem Within.mono {L L' : List (SmtTerm × Bool)} (hL : ∀ l ∈ L, l ∈ L') {top : Bool} {e s : SmtTerm}
+    (h : Within L top e s) : Within L' top e s := by
+  induction h with
+  | here => exact .here
+  | fn _ ih => exact .fn ih
+  | arg _ ih => exact .arg ih
+  | mark hm _ ih => exact .mark hm ih
+  | iteCond hm _ ih => exact .iteCond hm ih
+  | iteThen hm hx _ ih => exact .iteThen hm (hL _ hx) ih
+  | iteElse hm hx _ ih => exact .iteElse hm (hL _ hx) ih
+  | andL _ ih => exact .andL ih
+  | andR hx _ ih => exact .andR (hL _ hx) ih
+  | orL _ ih => exact .orL ih
+  | orR hx _ ih => exact .orR (hL _ hx) ih
+  | impL _ ih => exact .impL ih
+  | impR hx _ ih => exact .impR (hL _ hx) ih
+  | op ha _ ih => exact .op ha ih
+
+/-- A place within a place is one, under both conditions. -/
+theorem Within.trans {L L' : List (SmtTerm × Bool)} {top : Bool} {e s u : SmtTerm} (h : Within L top e s)
+    (h' : Within L' true s u) : Within (L ++ L') top e u := by
+  induction h with
+  | here => exact h'.mono fun l hl => List.mem_append_right _ hl
+  | fn _ ih => exact .fn (ih h')
+  | arg _ ih => exact .arg (ih h')
+  | mark hm _ ih => exact .mark hm (ih h')
+  | iteCond hm _ ih => exact .iteCond hm (ih h')
+  | iteThen hm hx _ ih => exact .iteThen hm (List.mem_append_left _ hx) (ih h')
+  | iteElse hm hx _ ih => exact .iteElse hm (List.mem_append_left _ hx) (ih h')
+  | andL _ ih => exact .andL (ih h')
+  | andR hx _ ih => exact .andR (List.mem_append_left _ hx) (ih h')
+  | orL _ ih => exact .orL (ih h')
+  | orR hx _ ih => exact .orR (List.mem_append_left _ hx) (ih h')
+  | impL _ ih => exact .impL (ih h')
+  | impR hx _ ih => exact .impR (List.mem_append_left _ hx) (ih h')
+  | op ha _ ih => exact .op ha (ih h')
+
+/-- A call at a place that evaluation reaches is reached. -/
+theorem Within.reach {L : List (SmtTerm × Bool)} {top : Bool} {e f a : SmtTerm} (h : Within L top e (.Apply f a))
+    (hf : isCall f = true) : Reach L top e (plainOf (.Apply f a)) := by
+  generalize hs : SmtTerm.Apply f a = s at h
+  induction h with
+  | here => subst hs; exact .call hf
+  | fn _ ih => exact .fn (ih hs)
+  | arg _ ih => exact .arg (ih hs)
+  | mark hm _ ih => exact .mark hm (ih hs)
+  | iteCond hm _ ih => exact .iteCond hm (ih hs)
+  | iteThen hm hx _ ih => exact .iteThen hm hx (ih hs)
+  | iteElse hm hx _ ih => exact .iteElse hm hx (ih hs)
+  | andL _ ih => exact .andL (ih hs)
+  | andR hx _ ih => exact .andR hx (ih hs)
+  | orL _ ih => exact .orL (ih hs)
+  | orR hx _ ih => exact .orR hx (ih hs)
+  | impL _ ih => exact .impL (ih hs)
+  | impR hx _ ih => exact .impR hx (ih hs)
+  | op ha _ ih => exact .op ha (ih hs)
+
+theorem markOf_mem_argsOf {t b : SmtTerm} (h : markOf t = some b) : b ∈ argsOf t := by
+  unfold markOf at h
+  split at h
+  · cases h; simp [argsOf]
+  · split at h
+    · cases h; simp [argsOf]
+    · cases h
+  · cases h
+
+/-- A place that evaluation reaches is a subterm: no subterm of a term that mentions no call (`Free`) is a
+call. -/
+theorem Within.not_free {q : SmtTerm → Prop} {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm}
+    (h : Within L top e s) (hs : q s) (he : Free q e) : False := by
+  induction h with
+  | here => exact he.not hs
+  | fn _ ih => exact ih hs (he.arg (by simp [argsOf]))
+  | arg _ ih => exact ih hs (he.arg (by simp [argsOf]))
+  | mark hm _ ih => exact ih hs (he.arg (markOf_mem_argsOf hm))
+  | iteCond _ _ ih | iteThen _ _ _ ih | iteElse _ _ _ ih => exact ih hs (he.arg (by simp [argsOf]))
+  | andL _ ih | andR _ _ ih | orL _ ih | orR _ _ ih | impL _ ih | impR _ _ ih =>
+    exact ih hs (he.arg (by simp [argsOf]))
+  | op ha _ ih => exact ih hs (he.arg (entered_sub_argsOf ha))
+
+/-! ## The calls that the generator puts in its clauses
+
+`CallIn o t s`: `s` is a call (`Ops.call`) in `t`, outside of binders, as `invocations` finds them, at any depth. -/
+
+inductive CallIn (o : Ops) : SmtTerm → SmtTerm → Prop
+  | here {t : SmtTerm} : o.call t = true → CallIn o t t
+  | arg {t a s : SmtTerm} : a ∈ argsOf t → CallIn o a s → CallIn o t s
+
+theorem callIn_of_invocations {o : Ops} : ∀ {n : Nat} {t s : SmtTerm}, s ∈ invocations o n t → CallIn o t s
+  | 0, _, _, h => by simp [invocations] at h
+  | n + 1, t, s, h => by
+    simp only [invocations, List.mem_append, List.mem_flatMap] at h
+    rcases h with h | ⟨a, ha, h⟩
+    · split at h
+      · next hc => simp only [List.mem_singleton] at h; subst h; exact .here hc
+      · simp at h
+    · exact .arg ha (callIn_of_invocations h)
+
+/-- What the generator needs of the program for its calls to be reached: the calls are applications of
+constants, not of constructors or selectors (`isCall`), and which of them a term is a call doesn't depend
+on its arguments; the fresh symbols are constants that aren't calls; the definedness condition of an
+operation mentions only its calls; the negation of a term is not a construct that the model doesn't cover. -/
+structure Hyp (o : Ops) : Prop where
+  callApp : ∀ t, o.call t = true → ∃ f a, t = .Apply f a ∧ isCall f = true
+  callArgs : ∀ t as, as.length = (argsOf t).length → o.call (withArgsOf t as) = o.call t
+  freshLeaf : ∀ n pfx T, ∃ s U, o.fresh n pfx T = .UConst s U
+  freshCall : ∀ n pfx T, o.call (o.fresh n pfx T) = false
+  guardCalls : ∀ t g, o.guard t = some g → ∀ s, CallIn o g s → CallIn o t s
+  specialNot : ∀ x, o.special (.not x) = false
+
+theorem callIn_of_andParts {o : Ops} {s q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ andParts e → CallIn o q s → CallIn o e s := by
+  intro e hq h
+  cases e
+  case and x y =>
+    simp only [andParts, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact .arg (by simp [argsOf]) h
+    · exact .arg (by simp [argsOf]) (callIn_of_andParts hq h)
+  case Boolean b => cases b <;> simp_all [andParts]
+  all_goals simp_all [andParts]
+
+theorem callIn_of_orParts {o : Ops} {s q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ orParts e → CallIn o q s → CallIn o e s := by
+  intro e hq h
+  cases e
+  case or x y =>
+    simp only [orParts, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact .arg (by simp [argsOf]) h
+    · exact .arg (by simp [argsOf]) (callIn_of_orParts hq h)
+  case Boolean b => cases b <;> simp_all [orParts]
+  all_goals simp_all [orParts]
+
+section
+variable {o : Ops} (hO : Hyp o)
+include hO
+
+theorem Hyp.not_call {t : SmtTerm} (h : ∀ f a, t ≠ .Apply f a) : o.call t = false := by
+  cases hc : o.call t
+  · rfl
+  · obtain ⟨f, a, rfl, -⟩ := hO.callApp t hc; exact (h f a rfl).elim
+
+/-- A call in a term that is not itself a call is in one of its arguments. -/
+theorem Hyp.callIn_args {t s : SmtTerm} (h : ∀ f a, t ≠ .Apply f a) (hs : CallIn o t s) :
+    ∃ a ∈ argsOf t, CallIn o a s := by
+  cases hs with
+  | here hc => rw [hO.not_call h] at hc; cases hc
+  | @arg _ a _ ha hs => exact ⟨a, ha, hs⟩
+
+theorem Hyp.callIn_fresh {n : Nat} {pfx : String} {T : SmtType} {s : SmtTerm} (h : CallIn o (o.fresh n pfx T) s) :
+    False := by
+  obtain ⟨c, U, hc⟩ := hO.freshLeaf n pfx T
+  cases h with
+  | here hc' => rw [hO.freshCall] at hc'; cases hc'
+  | arg ha _ => rw [hc] at ha; simp [argsOf] at ha
+
+theorem Hyp.callIn_bool {b : Bool} {s : SmtTerm} (h : CallIn o (.Boolean b) s) : False := by
+  cases h with
+  | here hc => rw [hO.not_call (by intro _ _ h; cases h)] at hc; cases hc
+  | arg ha _ => simp [argsOf] at ha
+
+theorem Hyp.callIn_and {x y s : SmtTerm} (h : CallIn o (.and x y) s) : CallIn o x s ∨ CallIn o y s := by
+  obtain ⟨a, ha, h'⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+  simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl
+  · exact .inl h'
+  · exact .inr h'
+
+theorem Hyp.callIn_or {x y s : SmtTerm} (h : CallIn o (.or x y) s) : CallIn o x s ∨ CallIn o y s := by
+  obtain ⟨a, ha, h'⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+  simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl
+  · exact .inl h'
+  · exact .inr h'
+
+theorem Hyp.callIn_imp {x y s : SmtTerm} (h : CallIn o (.imp x y) s) : CallIn o x s ∨ CallIn o y s := by
+  obtain ⟨a, ha, h'⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+  simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl
+  · exact .inl h'
+  · exact .inr h'
+
+theorem Hyp.callIn_eq {x y s : SmtTerm} (h : CallIn o (.eq x y) s) : CallIn o x s ∨ CallIn o y s := by
+  obtain ⟨a, ha, h'⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+  simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl
+  · exact .inl h'
+  · exact .inr h'
+
+theorem Hyp.callIn_not {x s : SmtTerm} (h : CallIn o (.not x) s) : CallIn o x s := by
+  obtain ⟨a, ha, h'⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+  simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+  subst ha; exact h'
+
+theorem Hyp.callIn_foldr_and {s : SmtTerm} : ∀ {xs : List SmtTerm}, CallIn o (xs.foldr .and (.Boolean true)) s →
+    ∃ x ∈ xs, CallIn o x s
+  | [], h => (hO.callIn_bool h).elim
+  | x :: xs, h => by
+    rcases hO.callIn_and h with h | h
+    · exact ⟨x, by simp, h⟩
+    · obtain ⟨y, hy, h⟩ := Hyp.callIn_foldr_and h; exact ⟨y, by simp [hy], h⟩
+
+theorem Hyp.callIn_foldr_or {s : SmtTerm} : ∀ {xs : List SmtTerm}, CallIn o (xs.foldr .or (.Boolean false)) s →
+    ∃ x ∈ xs, CallIn o x s
+  | [], h => (hO.callIn_bool h).elim
+  | x :: xs, h => by
+    rcases hO.callIn_or h with h | h
+    · exact ⟨x, by simp, h⟩
+    · obtain ⟨y, hy, h⟩ := Hyp.callIn_foldr_or h; exact ⟨y, by simp [hy], h⟩
+
+/-- The calls of a conjunction that `andC` builds are those of its operands. -/
+theorem Hyp.callIn_andC {es : List SmtTerm} {s : SmtTerm} (h : CallIn o (andC es) s) : ∃ e ∈ es, CallIn o e s := by
+  have hflat : ∀ q ∈ simpler (.Boolean true) (.Boolean false) (es.flatMap andFlat), CallIn o q s →
+      ∃ e ∈ es, CallIn o e s := by
+    intro q hq hs
+    obtain ⟨e, he, hq⟩ := List.mem_flatMap.mp (mem_simpler hq)
+    refine ⟨e, he, ?_⟩
+    unfold andFlat at hq
+    split at hq
+    · exact callIn_of_andParts hq hs
+    · simp only [List.mem_singleton] at hq; subst hq; exact hs
+  rw [andC_eq] at h
+  generalize simpler (.Boolean true) (.Boolean false) (es.flatMap andFlat) = xs at h hflat
+  rcases xs with _ | ⟨y, _ | ⟨z, zs⟩⟩
+  · exact (hO.callIn_bool h).elim
+  · exact hflat y (by simp) h
+  · obtain ⟨x, hx, h⟩ := hO.callIn_foldr_and (xs := y :: z :: zs) h
+    exact hflat x hx h
+
+theorem Hyp.callIn_orC {es : List SmtTerm} {s : SmtTerm} (h : CallIn o (orC es) s) : ∃ e ∈ es, CallIn o e s := by
+  have hflat : ∀ q ∈ simpler (.Boolean false) (.Boolean true) (es.flatMap orFlat), CallIn o q s →
+      ∃ e ∈ es, CallIn o e s := by
+    intro q hq hs
+    obtain ⟨e, he, hq⟩ := List.mem_flatMap.mp (mem_simpler hq)
+    refine ⟨e, he, ?_⟩
+    unfold orFlat at hq
+    split at hq
+    · exact callIn_of_orParts hq hs
+    · simp only [List.mem_singleton] at hq; subst hq; exact hs
+  rw [orC_eq] at h
+  generalize simpler (.Boolean false) (.Boolean true) (es.flatMap orFlat) = xs at h hflat
+  rcases xs with _ | ⟨y, _ | ⟨z, zs⟩⟩
+  · exact (hO.callIn_bool h).elim
+  · exact hflat y (by simp) h
+  · obtain ⟨x, hx, h⟩ := hO.callIn_foldr_or (xs := y :: z :: zs) h
+    exact hflat x hx h
+
+
+theorem Hyp.callIn_negate : ∀ (n : Nat) {e s : SmtTerm}, CallIn o (negate n e) s → CallIn o e s
+  | 0, e, s, h => hO.callIn_not h
+  | n + 1, e, s, h => by
+    unfold negate at h
+    split at h
+    · exact .arg (by simp [argsOf]) h
+    · next a b =>
+      obtain ⟨x, hx, h'⟩ := hO.callIn_andC h
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact .arg (by simp [argsOf]) h'
+      · exact .arg (by simp [argsOf]) (Hyp.callIn_negate n h')
+    · obtain ⟨x, hx, h⟩ := hO.callIn_andC h
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
+      exact callIn_of_orParts hq (Hyp.callIn_negate n h)
+    · obtain ⟨x, hx, h⟩ := hO.callIn_orC h
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
+      exact callIn_of_andParts hq (Hyp.callIn_negate n h)
+    iterate 4
+      · obtain ⟨a, ha, h⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+        exact .arg (by simpa [argsOf] using ha) h
+    · obtain ⟨a, ha, h'⟩ := hO.callIn_args (by intro _ _ h; cases h) h
+      simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl | rfl
+      · exact .arg (by simp [argsOf]) h'
+      · exact .arg (by simp [argsOf]) (Hyp.callIn_negate n h')
+      · exact .arg (by simp [argsOf]) (Hyp.callIn_negate n h')
+    · exact (hO.callIn_bool h).elim
+    · exact hO.callIn_not h
+
+theorem Hyp.callIn_notC {e s : SmtTerm} (h : CallIn o (notC e) s) : CallIn o e s := hO.callIn_negate 1000 h
+
+theorem Hyp.callIn_impliesC : ∀ (n : Nat) {l r s : SmtTerm}, CallIn o (impliesC n l r) s → CallIn o l s ∨ CallIn o r s
+  | 0, l, r, s, h => hO.callIn_imp h
+  | n + 1, l, r, s, h => by
+    unfold impliesC at h
+    split at h
+    · exact (hO.callIn_bool h).elim
+    · exact (hO.callIn_bool h).elim
+    · exact .inr h
+    · exact .inl (hO.callIn_not h)
+    · next l1 l2 r2 =>
+      rcases Hyp.callIn_impliesC n h with h' | h'
+      · obtain ⟨x, hx, h''⟩ := hO.callIn_andC h'
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl
+        · exact .inl h''
+        · exact .inr (.arg (by simp [argsOf]) h'')
+      · exact .inr (.arg (by simp [argsOf]) h')
+    · exact hO.callIn_imp h
+
+end
+
+/-! ## The paths of the calls
+
+`PathLits o start P g L`: following the definitions `P` of the blockers back from `g` to `start`, each blocker
+is defined by a condition that the generator built of source conditions (`Origin`), which give the literals
+`L`. `Site`: a call in a clause under `g` is a call of the source `e₀`, with the arguments that the generator
+made of the source's, at a place that evaluation reaches under these literals. -/
+
+namespace Sites
+
+abbrev PathRow := SmtTerm × SmtTerm × SmtTerm × Tag
+
+/-- `c` is what `rec` makes of the source `x`, in some state. -/
+def Out (o : Ops) (x c : SmtTerm) : Prop := ∃ n p fs pol st, (rec o n p fs x pol st).1 = c
+
+/-- The literals that an operand `q` of a disjunction being false gives: `q` false, and `y` true where `q` is
+`(not y)`. -/
+def orLits (q : SmtTerm) : List (SmtTerm × Bool) :=
+  (q, false) :: match q with
+    | .not y => [(y, true)]
+    | _ => []
+
+/-- The conditions of the definitions of the blockers and the source conditions that they come from: the
+condition of an `ite` (`b1`, `b2` of `rec`), and the operands of a conjunction (`andChain`) or of a
+disjunction (`orChain`) that hold, or don't, before the next one. -/
+inductive Origin (o : Ops) : SmtTerm → List (SmtTerm × Bool) → Prop
+  | pos {x c : SmtTerm} : Out o x c → Origin o c [(x, true)]
+  | neg {x c : SmtTerm} : Out o x c → Origin o (notC c) [(x, false)]
+  | andG {g : List SmtTerm} {x' : SmtTerm} : Out o (andC g) x' → Origin o x' (g.map (·, true))
+  | orG {g : List SmtTerm} {x' : SmtTerm} : Out o (orC g) x' → Origin o (notC x') (g.flatMap orLits)
+
+inductive PathLits (o : Ops) (start : SmtTerm) (P : List PathRow) : SmtTerm → List (SmtTerm × Bool) → Prop
+  | start : PathLits o start P start []
+  | step {g b cond : SmtTerm} {t : Tag} {L extra : List (SmtTerm × Bool)} : PathLits o start P g L →
+      (b, g, cond, t) ∈ P → Origin o cond extra → PathLits o start P b (L ++ extra)
+
+def Sub (P P' : List PathRow) : Prop := ∀ q ∈ P, q ∈ P'
+
+theorem Sub.refl (P : List PathRow) : Sub P P := fun _ h => h
+theorem Sub.trans {P P' P'' : List PathRow} (h : Sub P P') (h' : Sub P' P'') : Sub P P'' := fun q hq => h' q (h q hq)
+
+theorem PathLits.mono {o : Ops} {start : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g : SmtTerm}
+    {L : List (SmtTerm × Bool)} (h : PathLits o start P g L) : PathLits o start P' g L := by
+  induction h with
+  | start => exact .start
+  | step _ hq ho ih => exact .step ih (hP _ hq) ho
+
+/-- The call `fi`, in a clause under the blocker `g`, is the source's call `s` with the arguments that the
+generator made, at a place of `e₀` that evaluation reaches under the literals of the path of `g`. -/
+def Site (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g fi : SmtTerm) : Prop :=
+  ∃ L s, PathLits o start P g L ∧ Within L true e₀ s ∧ o.call s = true ∧
+    ∃ as, as.length = (argsOf s).length ∧ fi = withArgsOf s as
+
+/-- Each call of `t` is one at a site under `g`. -/
+def Calls (o : Ops) (start e₀ : SmtTerm) (P : List PathRow) (g t : SmtTerm) : Prop :=
+  ∀ fi, CallIn o t fi → Site o start e₀ P g fi
+
+theorem Site.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g fi : SmtTerm}
+    (h : Site o start e₀ P g fi) : Site o start e₀ P' g fi := by
+  obtain ⟨L, s, hL, hw, hc, has⟩ := h
+  exact ⟨L, s, hL.mono hP, hw, hc, has⟩
+
+theorem Calls.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g t : SmtTerm}
+    (h : Calls o start e₀ P g t) : Calls o start e₀ P' g t := fun fi hfi => (h fi hfi).mono hP
+
+/-- The clauses of the state: the calls of each guarded clause are at sites under its guard, and those of
+each condition of a path at sites under the blocker of the path it continues. -/
+def Inv (o : Ops) (start e₀ : SmtTerm) (st : St) : Prop :=
+  (∀ q ∈ st.clauses.guarded, Calls o start e₀ st.clauses.paths q.1 q.2.1) ∧
+    ∀ q ∈ st.clauses.paths, Calls o start e₀ st.clauses.paths q.2.1 q.2.2.1
+
+/-- `m` keeps `Inv` and the definitions of the paths that it is given, where `pre` holds of these, and gives
+what `Q` says, of the paths after it. -/
+def Spec (o : Ops) (start e₀ : SmtTerm) {α : Type} (m : G α) (pre : List PathRow → Prop)
+    (Q : List PathRow → α → Prop) : Prop :=
+  ∀ st, Inv o start e₀ st → pre st.clauses.paths →
+    Inv o start e₀ (m st).2 ∧ Sub st.clauses.paths (m st).2.clauses.paths ∧ Q (m st).2.clauses.paths (m st).1
+
+section
+variable {o : Ops} {start e₀ : SmtTerm}
+
+/-- A condition on the paths that more definitions keep. -/
+def Mono (pre : List PathRow → Prop) : Prop := ∀ P P', Sub P P' → pre P → pre P'
+
+theorem spec_pure {α : Type} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop} {a : α}
+    (h : ∀ P, pre P → Q P a) : Spec o start e₀ (pure a : G α) pre Q :=
+  fun _ hs hp => ⟨hs, Sub.refl _, h _ hp⟩
+
+theorem spec_bind {α β : Type} {m : G α} {f : α → G β} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
+    {R : List PathRow → β → Prop} (hpre : Mono pre) (hm : Spec o start e₀ m pre Q)
+    (hf : ∀ a, Spec o start e₀ (f a) (fun P => pre P ∧ Q P a) R) : Spec o start e₀ (m >>= f) pre R := by
+  intro st hs hp
+  obtain ⟨hs1, hsub1, hq⟩ := hm st hs hp
+  obtain ⟨hs2, hsub2, hr⟩ := hf (m st).1 (m st).2 hs1 ⟨hpre _ _ hsub1 hp, hq⟩
+  exact ⟨hs2, hsub1.trans hsub2, hr⟩
+
+theorem spec_mono {α : Type} {m : G α} {pre pre' : List PathRow → Prop} {Q Q' : List PathRow → α → Prop}
+    (hm : Spec o start e₀ m pre Q) (hp : ∀ P, pre' P → pre P) (hq : ∀ P a, pre' P → Q P a → Q' P a)
+    (hpre : Mono pre') : Spec o start e₀ m pre' Q' := by
+  intro st hs hp'
+  obtain ⟨hs1, hsub, hQ⟩ := hm st hs (hp _ hp')
+  exact ⟨hs1, hsub, hq _ _ (hpre _ _ hsub hp') hQ⟩
+
+/-- What `m` gives is what it gives in some state. -/
+theorem spec_run {α : Type} {m : G α} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
+    (hm : Spec o start e₀ m pre Q) : Spec o start e₀ m pre (fun P a => Q P a ∧ ∃ st, (m st).1 = a) := by
+  intro st hs hp
+  obtain ⟨hs1, hsub, hQ⟩ := hm st hs hp
+  exact ⟨hs1, hsub, hQ, st, rfl⟩
+
+theorem spec_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.guarded) (hp : ∀ c, (f c).paths = c.paths)
+    {pre : List PathRow → Prop} : Spec o start e₀ (G.modifyC f) pre (fun _ _ => True) := by
+  intro st hs _
+  rw [modifyC_run]
+  refine ⟨⟨fun q hq => ?_, fun q hq => ?_⟩, fun q hq => ?_, trivial⟩
+  · simp only [hg, hp] at hq ⊢; exact hs.1 q hq
+  · simp only [hp] at hq ⊢; exact hs.2 q hq
+  · simpa [hp] using hq
+
+theorem spec_fresh (o : Ops) (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => ∃ n, r = o.fresh n pfx T) :=
+  fun st hs _ => ⟨hs, Sub.refl _, st.next, rfl⟩
+
+theorem spec_guarded (b e : SmtTerm) (t : Tag) {pre : List PathRow → Prop}
+    (h : ∀ P, pre P → Calls o start e₀ P b e) : Spec o start e₀ (G.guarded b e t) pre (fun _ _ => True) := by
+  intro st hs hp
+  unfold G.guarded
+  rw [modifyC_run]
+  refine ⟨⟨fun q hq => ?_, fun q hq => hs.2 q hq⟩, Sub.refl _, trivial⟩
+  simp only [List.mem_append, List.mem_singleton] at hq
+  rcases hq with hq | rfl
+  · exact hs.1 q hq
+  · exact h _ hp
+
+theorem spec_defn (e : SmtTerm) (t : Tag) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.defn e t) pre (fun _ _ => True) := spec_modifyC (fun _ => rfl) (fun _ => rfl)
+
+theorem spec_meaning (l r : SmtTerm) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.meaning l r) pre (fun _ _ => True) := by
+  unfold G.meaning; split
+  · exact spec_pure fun _ _ => trivial
+  · exact spec_modifyC (fun _ => rfl) (fun _ => rfl)
+
+theorem spec_outside (e : SmtTerm) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.outside e) pre (fun _ _ => True) := spec_modifyC (fun _ => rfl) (fun _ => rfl)
+
+/-- `define`: a path of a blocker, whose condition's calls are at sites under the path it continues. -/
+theorem spec_define {g id c : SmtTerm} (cs role : String) {pre : List PathRow → Prop} (hpre : Mono pre)
+    (h : ∀ P, pre P → Calls o start e₀ P g c) :
+    Spec o start e₀ (G.define g id c cs role) pre (fun P _ => (id, g, c, (cs, role)) ∈ P) := by
+  unfold G.define
+  refine spec_bind (Q := fun P _ => (id, g, c, (cs, role)) ∈ P) hpre ?_ fun _ =>
+    spec_mono (spec_meaning _ _) (fun _ _ => trivial) (fun _ _ hp _ => hp.2) (fun P P' hP hp => ⟨hpre P P' hP hp.1, hP _ hp.2⟩)
+  intro st hs hp
+  rw [modifyC_run]
+  have hsub : Sub st.clauses.paths (st.clauses.paths ++ [(id, g, c, (cs, role))]) := fun q hq => List.mem_append_left _ hq
+  refine ⟨⟨fun q hq => (hs.1 q hq).mono hsub, fun q hq => ?_⟩, hsub, by simp⟩
+  simp only [List.mem_append, List.mem_singleton] at hq
+  rcases hq with hq | rfl
+  · exact (hs.2 q hq).mono hsub
+  · exact (h _ hp).mono hsub
+
+end
+
+end Sites
+
+/-! ### The groups of the operands of a conjunction -/
+
+theorem facts_map {next : SmtTerm → List SmtTerm} : ∀ (fs ps : List SmtTerm),
+    (simpleGroups.facts next fs ps).map (·.1) = ps
+  | _, [] => rfl
+  | fs, e :: es => by simp [simpleGroups.facts, facts_map (fs ++ next e) es]
+
+theorem drop_takeWhile_length {α : Type} (p : α → Bool) : ∀ l : List α, l.drop (l.takeWhile p).length = l.dropWhile p
+  | [] => rfl
+  | x :: xs => by
+    by_cases h : p x = true
+    · simp [h, drop_takeWhile_length p xs]
+    · simp [h]
+
+theorem mem_takeWhile_p {α : Type} {p : α → Bool} {x : α} : ∀ {l : List α}, x ∈ l.takeWhile p → p x = true
+  | [], h => by simp at h
+  | y :: ys, h => by
+    by_cases hy : p y = true
+    · simp only [List.takeWhile_cons, hy, ite_true, List.mem_cons] at h
+      rcases h with rfl | h
+      · exact hy
+      · exact mem_takeWhile_p h
+    · simp [hy] at h
+
+theorem group_flatten (o : Ops) (l : List (SmtTerm × List SmtTerm)) :
+    (simpleGroups.group o l).flatten = l.map (·.1) := by
+  fun_induction simpleGroups.group o l with
+  | case1 => rfl
+  | case2 e f rest hs span ih =>
+    simp only [List.flatten_cons, ih]
+    have hl : 0 < span.length := by
+      simp only [span, List.takeWhile_cons, hs, ite_true, List.length_cons]; omega
+    have : ((e, f) :: rest).drop span.length = rest.drop (span.length - 1) := by
+      obtain ⟨k, hk⟩ : ∃ k, span.length = k + 1 := ⟨span.length - 1, by omega⟩
+      rw [hk]; simp
+    rw [← this, ← List.map_append, drop_takeWhile_length, List.takeWhile_append_dropWhile]
+  | case3 e f rest _ ih => simp [ih]
+
+theorem group_shape (o : Ops) (l : List (SmtTerm × List SmtTerm)) :
+    ∀ g ∈ simpleGroups.group o l, g ≠ [] ∧ ((∃ q, g = [q]) ∨ ∀ x ∈ g, ∃ f, isSimple o f x = true) := by
+  fun_induction simpleGroups.group o l with
+  | case1 => intro g hg; simp at hg
+  | case2 e f rest hs span ih =>
+    intro g hg
+    simp only [List.mem_cons] at hg
+    rcases hg with rfl | hg
+    · refine ⟨by simp [span, hs], .inr fun x hx => ?_⟩
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
+      exact ⟨q.2, by have := mem_takeWhile_p hq; simpa using this⟩
+    · exact ih g hg
+  | case3 e f rest _ ih =>
+    intro g hg
+    simp only [List.mem_cons] at hg
+    rcases hg with rfl | hg
+    · exact ⟨by simp, .inl ⟨e, rfl⟩⟩
+    · exact ih g hg
+
+theorem simpleGroups_flatten (o : Ops) (fs ps : List SmtTerm) (next : SmtTerm → List SmtTerm) :
+    (simpleGroups o fs ps next).flatten = ps := by
+  unfold simpleGroups; rw [group_flatten, facts_map]
+
+theorem simpleGroups_shape (o : Ops) (fs ps : List SmtTerm) (next : SmtTerm → List SmtTerm) :
+    ∀ g ∈ simpleGroups o fs ps next, g ≠ [] ∧ ((∃ q, g = [q]) ∨ ∀ x ∈ g, ∃ f, isSimple o f x = true) := by
+  unfold simpleGroups; exact group_shape o _
+
+/-- A term without calls, assumptions or uncovered constructs, to the depth `n`, mentions no call. -/
+theorem free_of_hasCall {o : Ops} : ∀ {n : Nat} {t : SmtTerm}, hasCall o n t = false → Free (fun t => o.call t = true) t
+  | 0, _, h => by simp [hasCall] at h
+  | n + 1, t, h => by
+    simp only [hasCall, Bool.or_eq_false_iff, List.any_eq_false] at h
+    refine ⟨by simp [h.1.1.1], fun a ha => free_of_hasCall (n := n) ?_⟩
+    have := h.2 ⟨a, ha⟩ (List.mem_attach _ _)
+    simpa using this
+
+theorem free_of_isSimple {o : Ops} {fs : List SmtTerm} {t : SmtTerm} (h : isSimple o fs t = true) :
+    Free (fun t => o.call t = true) t := by
+  unfold isSimple at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact free_of_hasCall h.1
 
 end Inox.Rules.Coverage.Gen
