@@ -170,6 +170,127 @@ theorem lhs_virt' {R : SmtTerm × SmtTerm × Tag → SmtTerm × SmtTerm × Tag �
   simp only [List.append_eq_nil_iff] at he ⊢
   exact ⟨⟨he.1.1, List.eq_nil_of_length_eq_zero (by rw [hl, he.1.2]; rfl)⟩, he.2.1⟩
 
+/-! ## Mentions in the context of a block -/
+
+theorem of_outside {L : native_String → Prop} {t : SmtTerm} (h : Free (Outside X L) t) {d : native_String}
+    (hm : X.made d = true) (ho : Occurs d t) : L d := by
+  by_contra hn
+  exact not_occurs_of_free (Free.mono (fun u hu => ⟨hu.1, d, hu.2.2, hm, hn⟩) h) ho
+
+/-- What a term of no symbol of no stored meaning mentions has a stored meaning and isn't hidden. -/
+theorem closed_of_free {s : St} {t : SmtTerm} (h : Free (Unclosed X s) t) {d : native_String}
+    (hm : X.made d = true) (ho : Occurs d t) : d ∈ s.clauses.closed ∧ X.hid d = false :=
+  of_outside (L := fun d => d ∈ s.clauses.closed ∧ X.hid d = false) (Free.outside h fun _ _ _ h1 h2 => ⟨h1, h2⟩) hm ho
+
+theorem free_unclosed_mono {s s' : St} (h : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed) {t : SmtTerm}
+    (ht : Free (Unclosed X s) t) : Free (Unclosed X s') t :=
+  Free.mono (fun _ ⟨h0, hb, d, hmd, hm, hc⟩ => ⟨h0, hb, d, hmd, hm, hc.imp (fun h' hd => h' (h d hd)) id⟩) ht
+
+variable {k0 : Nat}
+
+/-- A term of the state that the loop stands for that mentions only symbols of `L` is of the state of
+the loop in the context of the block. -/
+theorem unclosed_to_block {s : St} {t : SmtTerm} (h : Free (Unclosed X (virt k0 TE s)) t)
+    (hL : ∀ d, X.made d = true → Occurs d t → d ∈ s.clauses.closed → X.hid d = false → L d) :
+    Free (Unclosed (X.block L TE (virt k0 TE s)) s) t :=
+  Free.mono (fun _ hu => unclosed_block rfl hu) (Free.or h (Free.outside h hL))
+
+theorem known_to_block {s : St} {t : SmtTerm} (h : Known X (virt k0 TE s) t)
+    (hL : ∀ d, X.made d = true → Occurs d t → d ∈ s.clauses.closed → X.hid d = false → L d) :
+    Known (X.block L TE (virt k0 TE s)) s t :=
+  Known.to_block h (Free.outside h.unclosed hL)
+
+/-- What a term of the state after the block, in its context, mentions is frozen or closed in the block. -/
+theorem outside_of_block {v s' : St} {t : SmtTerm} (h : Free (Unclosed (X.block L TE v) s') t) :
+    Free (Outside X (fun d => L d ∨ (d ∈ s'.clauses.closed ∧ d ∉ v.clauses.closed ∧ X.hid d = false))) t := by
+  refine Free.mono (fun u ⟨h0, d, hmd, hm, hn⟩ => ?_) h
+  have hnb : ∀ b, u ≠ .Boolean b := fun b e => by subst e; simp [mentionsName] at hmd
+  refine ⟨h0, hnb, d, hmd, ?_, ?_⟩
+  · exact block_made.mpr ⟨hm, fun h' => hn (.inl h'.1)⟩
+  · by_cases hc : d ∈ s'.clauses.closed
+    · right
+      cases e : (X.block L TE v).hid d
+      · exfalso
+        exact hn (block_read hm fun _ => ⟨hc, e⟩)
+      · rfl
+    · exact .inl hc
+
+/-- A term of the state after the block, in its context, is of the state after the block. -/
+theorem unclosed_of_block' {v s' : St} {t : SmtTerm} (hv : ∀ d, L d → d ∈ s'.clauses.closed ∧ X.hid d = false)
+    (h : Free (Unclosed (X.block L TE v) s') t) : Free (Unclosed X s') t := by
+  refine Free.mono (fun u ⟨h0, hb, d, hmd, hm, hn⟩ => ⟨h0, hb, d, hmd, ?_, ?_⟩) h
+  · by_cases hL : L d
+    · exfalso
+      obtain ⟨hc, hh⟩ := hv d hL
+      rcases hn with hn | hn
+      · exact hn hc
+      · rw [hh] at hn; cases hn
+    · exact block_made.mpr ⟨hm, fun h' => hL h'.1⟩
+  · rcases hn with hn | hn
+    · exact .inl hn
+    · exact .inr (by simp [Ctx.block, hn])
+
+theorem defName_some {t : SmtTerm} {c : native_String} (h : defName t = some c) :
+    ∃ T rhs, t = .eq (.UConst c T) rhs := by
+  unfold defName at h
+  split at h
+  · next c' T rhs => cases h; exact ⟨T, rhs, rfl⟩
+  · cases h
+
+theorem replaceT_ne_eq {a b : SmtTerm} (hb : ∀ x y, b ≠ .eq x y) :
+    ∀ (n : Nat) {t : SmtTerm}, (∀ x y, t ≠ .eq x y) → ∀ x y, replaceT a b n t ≠ .eq x y
+  | 0, _, ht => ht
+  | n + 1, t, ht => by
+    intro x y e
+    rw [replaceT_succ] at e
+    by_cases hta : t = a
+    · simp only [hta, ↓reduceIte] at e; exact hb x y e
+    · simp only [hta, ↓reduceIte] at e
+      cases t <;> simp only [withArgsOf, reduceCtorEq] at e
+      exact ht _ _ rfl
+
+/-! ## The block of a pair keeps the state -/
+
+/-- **The block of a merged pair keeps the state**, where its blockers, the blockers merged before, the
+conditionals of its arguments and the function of its call are known: its call is a fresh symbol whose
+meaning it stores. -/
+theorem okAt_pairBlock {o : Ops} (hG : Good2 o X) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : RecOk X r)
+    {s : St} (hs : Inv2 X s) {cond tc ec : SmtTerm} {mb : List (List SmtTerm × SmtTerm)} {bl : List SmtTerm}
+    (hbl : Free (Unclosed X s) (orC bl)) (hne : ∀ c T, orC bl ≠ .UConst c T)
+    (hmb : ∀ e ∈ mb, Free (Unclosed X s) e.2)
+    (hargs : ∀ p ∈ (spineOf tc).2.zip (spineOf ec).2, Known X s (ifC cond p.1 p.2))
+    (hhead : Known X s (spineOf tc).1) :
+    OkAt X s.next s (G.pairBlock o r cond mb tc ec bl) (fun s' p => ∃ w U, FreshAt X s p.1 w U ∧
+      p.1 = o.fresh s.next "call" U ∧ Known X s' p.1 ∧ w ∈ s'.clauses.closed ∧
+      ∀ e ∈ p.2, e ∈ mb ∨ Free (Unclosed X s') e.2) := by
+  unfold G.pairBlock
+  refine okAt_bind (okAt_fresh hG hs "call" (o.sortOf tc)) fun s1 v hs1 g1 ⟨w, f, n1, c1, fe⟩ => ?_
+  have hk1 : s.next ≤ s1.next := g1.next
+  refine okAt_bind' (okAt_mergedBlocker (k := s1.next) hG hs1 (Nat.le_refl _) (free_unclosed_grows g1 hbl) hne
+    (fun e he => free_unclosed_grows g1 (hmb e he))) hk1 fun s2 bp hs2 g2 ⟨hbm, hmb'⟩ => ?_
+  obtain ⟨bm, mb'⟩ := bp
+  have g12 := (g1.weaken (Nat.le_refl _)).trans (g2.weaken hk1)
+  refine okAt_bind' (okAt_mergedArgs (k := s1.next) hG hr _ hs2 g2.next hbm
+    (fun p hp => (hargs p hp).grows g12)) hk1 fun s3 args hs3 g3 hargs3 => ?_
+  have g23 := g2.trans g3
+  have g13 := g12.trans (g3.weaken hk1)
+  have hnc : w ∉ s3.clauses.closed := by
+    intro h
+    obtain ⟨l, hl, hl'⟩ := g23.closed
+    rw [hl] at h
+    rcases List.mem_append.mp h with h | h
+    · exact f.notClosed (by rw [← c1]; exact h)
+    · have := hl' w h f.made _ f.idx
+      omega
+  have hcall : Known X s3 (args.foldl .Apply (spineOf tc).1) :=
+    free_foldl_apply (bad_leaf hG s3) (hhead.grows g13) hargs3
+  refine okAt_mergedCall_then hG hs3 f fe (by have := g23.next; omega) (Nat.le_refl _) hnc
+    (free_unclosed_grows g3 hbm) hcall fun s4 hs4 g4 hv4 hc4 => okAt_pure hs4 ⟨w, _, f, fe, hv4, ?_, fun e he => ?_⟩
+  · rw [hc4]; exact List.mem_append_right _ (List.mem_singleton_self _)
+  · rcases hmb' e he with h | h
+    · exact .inl h
+    · exact .inr (by rw [h]; exact free_unclosed_grows ((g3.weaken hk1).trans g4) hbm)
+
 /-! ## The invariant of the merge loop -/
 
 /-- **The invariant of the merge loop**, from the state `s6` before the branches, whose guarded clauses are
@@ -217,5 +338,19 @@ structure LoopInv (X : Ctx) (kk : Nat) (s6 s10 : St) (PT PE : SmtTerm → Prop) 
   heads : ∀ y ∈ rest, ∀ d, X.made d = true → (Occurs d (spineOf y.1.1).1 ∨ Occurs d (spineOf y.2.1).1) → Fz d
   blockers : ∀ y ∈ rest, ∀ b ∈ y.1.2 ++ y.2.2, Free (Unclosed X (virt s6.clauses.guarded.length (T ++ E) s)) b
   mbs : ∀ e ∈ mb, Free (Unclosed X (virt s6.clauses.guarded.length (T ++ E) s)) e.2 ∧ Free (Outside X Fz) e.2
+  shape : ∀ y ∈ rest, (∀ a b, y.1.1 ≠ .eq a b) ∧ ∀ a b, y.2.1 ≠ .eq a b
+
+/-- The invariant without the pair that the loop keeps as it is. -/
+theorem LoopInv.tail {kk : Nat} {s6 s10 s : St} {PT PE : SmtTerm → Prop} {Fz : native_String → Prop}
+    {y : (SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)} {rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))}
+    {mb : List (List SmtTerm × SmtTerm)} {T E : List (SmtTerm × SmtTerm × Tag)}
+    (h : LoopInv X kk s6 s10 PT PE Fz (y :: rest) mb T E s) : LoopInv X kk s6 s10 PT PE Fz rest mb T E s :=
+  { h with
+    pend := fun c h1 h2 h3 h4 h5 x h6 h7 y' hy => h.pend c h1 h2 h3 h4 h5 x h6 h7 y' (List.mem_cons_of_mem _ hy)
+    pairs := fun y' hy => h.pairs y' (List.mem_cons_of_mem _ hy)
+    known := fun y' hy => h.known y' (List.mem_cons_of_mem _ hy)
+    heads := fun y' hy => h.heads y' (List.mem_cons_of_mem _ hy)
+    blockers := fun y' hy => h.blockers y' (List.mem_cons_of_mem _ hy)
+    shape := fun y' hy => h.shape y' (List.mem_cons_of_mem _ hy) }
 
 end Inox.Rules.Coverage.Gen
