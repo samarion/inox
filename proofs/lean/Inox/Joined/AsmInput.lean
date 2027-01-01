@@ -27,12 +27,11 @@ def sigInterp (R : InputRead) (f : Id) : Bool :=
       g == f && us.isEmpty && ebeqs (erase_all (R.declSig f).2.1) (erase_all pts) && ebeq (erase (R.declSig f).2.2) (erase r)
 
 /-- **The check of what the functions of an input assume about function values.** No recursion reaches an assumption, in the
-interpretations neither, and the propositions that are assumed type check. The interpretations assume nothing, and each
-uninterpreted function has one, and no type parameters. With partial functions, no sort has an equality of its own. -/
+interpretations neither, and the propositions that are assumed type check. The interpretations assume nothing, and the
+uninterpreted functions called where the functions of the input assume something have one, and no type parameters. With partial functions, no sort has an equality of its own. -/
 def asmsChecked (R : InputRead) : Bool :=
-  (!progPartial R.program || Inox.Halts.noEqB R.program) && ranked R.program && genericB R && bodiesB R (·.isEmpty) &&
-    R.interps.all (fun | .Interpretation _ _ _ _ _ body => noAsmIn 1000 body) &&
-    R.unintTys.all fun u => sigInterp R u.1
+  (!progPartial R.program || Inox.Halts.noEqB R.program) && ranked R.program && genericB R &&
+    bodiesB R (sigInterp R) (·.isEmpty) && R.interps.all fun | .Interpretation _ _ _ _ _ body => noAsmIn 1000 body
 
 /-- The interpretation of `sigInterp` has the types of any `S` that is consistent with the interpretations. -/
 theorem sigInterp_like {R : InputRead} {S : USig} (hS : SigsOk R.program S) {f : Id} (h : sigInterp R f = true) : SigLike R S f := by
@@ -62,14 +61,11 @@ theorem asmsAlike_of_checked {O : Oracle} {R : InputRead} (hO : O.Sound) (hR : O
     (hN : AssumedEnds O R.program)
     (h : asmsChecked R = true) : AsmsAlike O R.program := by
   simp only [asmsChecked, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨hpp, hr⟩, hG⟩, hB⟩, hNa⟩, hU⟩ := h
+  obtain ⟨⟨⟨⟨hpp, hr⟩, hG⟩, hB⟩, hNa⟩ := h
   obtain ⟨hG, hcl⟩ := genericB_ok hG hS hI
   have hSO := (genSig_spec hG).1
-  refine asmsAlike_of_bodies hO hR hT hP (fun h => Inox.Halts.noEqB_sound (hpp.resolve_left (by simp [h]))) hN hLL (bodiesB_ok (R := R) (is := R.interps) hB hSO (fun f hf => ?_)
+  refine asmsAlike_of_bodies hO hR hT hP (fun h => Inox.Halts.noEqB_sound (hpp.resolve_left (by simp [h]))) hN hLL (bodiesB_ok (R := R) (is := R.interps) hB hSO (fun f hf => sigInterp_like hSO hf)
     (fun U hU => ?_) hcl fun f us qs pts r body hm ⟨p, ha⟩ => ?_) hr
-  · obtain ⟨u, hu, he⟩ := List.any_eq_true.1 hf
-    obtain rfl := beq_iff_eq.1 he
-    exact sigInterp_like hSO (List.all_eq_true.1 hU u hu)
   · obtain rfl := List.isEmpty_iff.1 hU
     exact ⟨[], covers_nil⟩
   · have := List.all_eq_true.1 hNa _ hm

@@ -38,7 +38,8 @@ doesn't pass, until all do, or as often as the ranks could need.
 
 - A function calls none of a higher rank. In its lambdas, and in the propositions that it assumes, it
   calls only ones of lower ranks.
-- An assumed proposition quantifies over closed types whose values hold no functions, without refinements.
+- An assumed proposition quantifies over closed types whose values hold no functions, without refinements. Datatypes with an
+  invariant are among them where the invariant comes to no assumption and gives a Boolean (`SortsOk`), so that their typings are determined.
 - Functions that come to no assumption, and whose arguments and results hold no functions, are free.
 - The values of each sort have a fixed number of levels of functions, `sr s` (`lvlTy`): its fields have no more.
 
@@ -67,7 +68,8 @@ The check also asks what the proof needs of the rest of the program:
 - What is assumed type checks. `bodiesB` checks the bodies of the functions once, with their type parameters for themselves.
 
 `asmsChecked R` (`Inox/Joined/AsmInput.lean`) puts these together for an input with interpretations. The
-interpretations assume nothing, and each uninterpreted function has one, and no type parameters.
+interpretations assume nothing, and each uninterpreted function called where a function assumes something has one, and no type
+parameters.
 
 ## Partial functions
 
@@ -96,7 +98,7 @@ quantifiers of the program range over, their bodies end, with values or stuck (`
   `j ≤ k`, or that ask for no assumption (`SilentCall`). The bodies of their lambdas, and the operands of
   what they assume, are of `Q j` for a `j < k`.
 - What they assume, and what type-checked closures assume, is a proposition that type checks (`PropR`), and that quantifies over closed
-  types without functions (`QuantOk`). Each may type check with a table of instances of its own, so that no one finite table is
+  types without functions (`QuantOk`), whose typings are determined (`sortsTy_ok`, `Inox/Joined/NoAsmTypesDet.lean`). Each may type check with a table of instances of its own, so that no one finite table is
   needed for the whole program.
 - The bodies of the closures that the semantics admits are of some rank.
 
@@ -158,6 +160,6 @@ These keep the premise `FoundedAsms`:
 
 1. Recursion through an assumption, where it decreases: a function that assumes its own postcondition at a recursive call.
 2. Quantifiers over a type parameter. At an instance whose values hold functions, such an assumption may depend on itself.
-3. Quantifiers over a datatype with an invariant, although the invariant may come to no assumption.
-4. Uninterpreted functions with type parameters, and interpretations that assume something about function values.
+3. Quantifiers over a datatype with an invariant that assumes something, or that may give a proposition.
+4. Uninterpreted functions with type parameters or without an interpretation, called where something is assumed, and interpretations that assume something about function values.
 5. Assumptions that type check only at some instances of the type parameters of their function.

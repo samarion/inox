@@ -302,11 +302,12 @@ def noAsmIn : Nat → Expr → Bool
     | .Lambda _ b => noAsmIn n b
     | _ => true
 
-/-- **Whether the functions of the input, and what they assume, type check once with their type parameters.** -/
-def bodiesB (R : InputRead) (okU : List TInst → Bool) : Bool :=
+/-- **Whether the functions of the input that assume something, and what they assume, type check once with their type parameters**,
+where they call only uninterpreted functions of `okF`. -/
+def bodiesB (R : InputRead) (okF : Id → Bool) (okU : List TInst → Bool) : Bool :=
   R.funs.all fun | .FunDef _ _ ids pts _ body => noAsmIn 1000 body ||
-    (opsE (fnFits R.program) (fun f => R.unintTys.any (·.1 == f) && sigFits R.declSig f) (selFits R.program) body &&
-      bodyB R okU (ids.zip (erase_all pts)) body)
+    (opsE (fnFits R.program) (fun f => okF f && sigFits R.declSig f) (selFits R.program) body &&
+      (unintCallsE body).all (fun c => okF c.1) && bodyB R okU (ids.zip (erase_all pts)) body)
 
 theorem noAsmIn_ok {p e : Expr} (h : Assumed p e) : ∀ {n : Nat}, noAsmIn n e = false := by
   induction h with
@@ -418,8 +419,8 @@ theorem sigTable_like {R : InputRead} {S : USig} {e : Expr} (h : ∀ c ∈ unint
 
 /-- **The check of the functions of an input gives what is asked of its programs**, whatever the interpretations, where what they
 assume type checks too. -/
-theorem bodiesB_ok {R : InputRead} {okU : List TInst → Bool} (h : bodiesB R okU = true) {is : List Interpretation} {S : USig}
-    (hS : SigsOk { R with interps := is }.program S) (hR : ∀ f, R.unintTys.any (·.1 == f) = true → SigLike R S f)
+theorem bodiesB_ok {R : InputRead} {okF : Id → Bool} {okU : List TInst → Bool} (h : bodiesB R okF okU = true) {is : List Interpretation} {S : USig}
+    (hS : SigsOk { R with interps := is }.program S) (hR : ∀ f, okF f = true → SigLike R S f)
     (hU : ∀ U, okU U = true → ∃ D, Covers { R with interps := is }.program U D) (hc : closedTC R.program = true)
     (hI : ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ is → (∃ p, Assumed p body) →
       opsE (fnFits R.program) (sigFits S) (selFits R.program) body = true ∧
@@ -432,8 +433,8 @@ theorem bodiesB_ok {R : InputRead} {okU : List TInst → Bool} (h : bodiesB R ok
     have := List.all_eq_true.1 h _ hm
     obtain ⟨p, ha⟩ := ha
     simp only [noAsmIn_ok ha, Bool.false_or, Bool.and_eq_true] at this
-    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1,
-      bodyB_ok hS hU ((sigTable_like fun c _ hc => hR _ hc).reP rfl) this.2⟩
+    refine ⟨opsE_mono (fun _ h => h) (fun f hf => ?_) (fun _ h => h) _ this.1.1,
+      bodyB_ok hS hU ((sigTable_like fun c hc _ => hR _ (List.all_eq_true.1 this.1.2 c hc)).reP rfl) this.2⟩
     rw [Bool.and_eq_true] at hf
     exact (hR f hf.1).1 hf.2
 end

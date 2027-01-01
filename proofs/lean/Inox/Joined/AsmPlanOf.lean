@@ -121,8 +121,9 @@ def opersT (ok : List (Id × Ty) → Expr → Bool) (Γ : List (Id × Ty)) : Lis
   | e :: es => operT ok Γ e && opersT ok Γ es
 end
 
+open Classical in
 /-- With the type bindings `tys`, the type stands for one that assumed propositions may quantify over. -/
-def quantAt (T : Ty) : Bool := quantTy (pCs P) (pSs P) (Intended.resolveT tys T)
+noncomputable def quantAt (T : Ty) : Bool := decide (QuantOk P tys T)
 
 end
 
@@ -186,8 +187,18 @@ theorem fc_resolve {ss : List ADTSort} {S : List Id} (tys : List TypeBinding) {T
   · intro K V hK hV; rw [Intended.resolveT, hK, hV]
   · intro s Ts _ _ h; rw [Intended.resolveT, hs h]
 
-theorem quantTy_ok {T : Ty} (h : quantTy (pCs P) (pSs P) T = true) (tys : List TypeBinding) : QuantOk P tys T := by
-  unfold QuantOk; rw [fc_resolve tys h]; exact h
+theorem quantTy_ok {L : List Id} (hL : SortsOk P L) {T : Ty} (h : quantTy (pSs P) L T = true) (tys : List TypeBinding) :
+    QuantOk P tys T := by
+  unfold QuantOk; rw [fc_resolve tys h]; exact ⟨L, hL, h⟩
+
+theorem quantAt_iff {T : Ty} {tys : List TypeBinding} : quantAt P tys T = true ↔ QuantOk P tys T := by
+  simp only [quantAt, decide_eq_true_eq]
+
+/-- The sorts that the assumed quantifiers of a program that passes the check range over are of `SortsOk`. -/
+theorem rankedBy_sorts {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true) :
+    SortsOk P (safeSorts (progFuns P) (pCs P) (pSs P) S) := by
+  simp only [rankedBy, Bool.and_eq_true] at h
+  exact safeSorts_ok h.1.1.1
 
 variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding} {O : Oracle}
   {quant arg : Ty → Bool} (hquant : ∀ T, quant T = true → QuantOk P tys T)
@@ -592,6 +603,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound)
     (hEq : progPartial P = true → ∀ c, sort_equality P c = none) {S : Safe} {r sr : Id → Nat} {top : Nat} (h : rankedBy S r sr top P = true)
     (hT : AsmsTyped O P (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r) :
     AsmPlan O P (GTOk P) (fun k GT σ tys => planParts P GT σ tys O (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k) := by
+  have hL := rankedBy_sorts h
   simp only [rankedBy, Bool.and_eq_true] at h
   obtain ⟨⟨⟨hS, hf⟩, hi⟩, -⟩ := h
   rw [List.all_eq_true] at hf hi
@@ -612,7 +624,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound)
         obtain ⟨rfl, hmem⟩ := lookup_fun_mem_na hl
         have := hf _ hmem
         simp only [hs, Bool.false_and, Bool.false_or] at this
-        exact planParts_of (fun _ h => quantTy_ok h tys) (fun _ h => nameTy_ok h tys) (r nm) m body [] _ this hm
+        exact planParts_of (fun _ h => quantTy_ok hL h tys) (fun _ h => nameTy_ok h tys) (r nm) m body [] _ this hm
     interp := fun {k GT _ _ g} hGT h => by
       have h : callRank (silentName (pCs P) (pSs P) (progFuns P) S (pIs P)) r k g = true := by cases k <;> exact h
       by_cases hs : silentName (pCs P) (pSs P) (progFuns P) S (pIs P) g = true
@@ -623,7 +635,7 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound)
         obtain ⟨rfl, -, hmem⟩ := lookup_interpretation_spec hl
         have := hi _ hmem
         simp only [hs, Bool.false_and, Bool.false_or] at this
-        exact planParts_of (fun _ h => quantTy_ok h tys) (fun _ h => nameTy_ok h tys) (r f') m body [] _ this hm
+        exact planParts_of (fun _ h => quantTy_ok hL h tys) (fun _ h => nameTy_ok h tys) (r f') m body [] _ this hm
     lam := fun {k _ _ _ _ _ _} _ h => by
       cases k with
       | zero => cases h
@@ -637,10 +649,10 @@ theorem asmPlan_of_ranked {O : Oracle} {P : Program} (hO : O.Sound)
         exact ⟨GT', k, hg, Nat.lt_succ_self k, h⟩
     clo := fun hGT hU hb hv hag hA => by
       obtain ⟨k, m, hr, hm⟩ := hT.clo hGT hU hb hv hag hA
-      exact ⟨_, k, hGT, hU, planParts_of (fun _ h => h) (fun _ h => h) k m _ [] _ hr hm⟩
+      exact ⟨_, k, hGT, hU, planParts_of (fun _ h => quantAt_iff.1 h) (fun _ h => h) k m _ [] _ hr hm⟩
     asms := fun {GT σ Γ tys _ p} hGT hag hp ha hv hb hx => by
       obtain ⟨k, m, hr, hm⟩ := hT.asms hGT hag hp ha hv hb hx
-      have := planParts_of (tys := tys) (quant := quantAt P tys) (arg := argAt (pSs P) tys) (fun _ h => h) (fun _ h => h) (O := O) (P := P) (silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P))
+      have := planParts_of (tys := tys) (quant := quantAt P tys) (arg := argAt (pSs P) tys) (fun _ h => quantAt_iff.1 h) (fun _ h => h) (O := O) (P := P) (silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P))
           (r := r) (σ := σ) k m (GT := GT) (.PropAssume p .UnitLiteral) [] Γ
         (by simp only [partsOk, hr, Bool.and_self]) (by simp only [partsOk, hm, Bool.and_self])
       simp only [partsOk, Bool.and_true] at this
