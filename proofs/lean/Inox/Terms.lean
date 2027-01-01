@@ -3186,13 +3186,21 @@ def valueConsts (acc : List Term) : Term → List Term
     valueConsts acc a
   | _ => acc
 
+/-- How deep the quantifiers of `t` are nested. -/
+def skolemDepth : Term → Nat
+  | .Apply (.Apply (.UOp .forall) _) b => skolemDepth b + 1
+  | .Apply (.Apply (.UOp .exists) _) b => skolemDepth b + 1
+  | .Apply f a => max (skolemDepth f) (skolemDepth a)
+  | _ => 0
+
 /-- The quantifier of one variable of which `ψ` is the instance at its constant `k`: `ψ` with a
 variable of the sort of `k` in its place. -/
 def abstractConst (k ψ : Term) : Term :=
   match k with
-  | .UConst i T =>
-    -- a name for each constant: the quantifiers of the others may be in `ψ`
-    let x := Term.Var (.String (SmtEval.native_string_lit s!"skolem!x{i}")) T
+  | .UConst _ T =>
+    -- a name for each depth of the quantifiers: those of other counterexamples may be in `ψ`, and
+    -- the quantifiers of two counterexamples whose instances are the same but for them are the same
+    let x := Term.Var (.String (SmtEval.native_string_lit s!"skolem!x{skolemDepth ψ}")) T
     Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons x) .__eo_List_nil))
       (replaceAll [(k, x)] ψ)
   | _ => ψ
@@ -3486,6 +3494,34 @@ def guardElses (fresh : List Step) (facts : List Term) : List Term :=
       else none
     | _ => none
 
+/-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
+`(=> b (=> (not g) c))` of `facts` says are true where the guard is not: the value of a disjunction
+whose first operand is true, such as that of the body of a quantifier whose element is not a
+member, as the solver unfolds it. -/
+def trueElses (fresh : List Step) (facts : List Term) : List Term :=
+  let elses := facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) g))
+        c@(.UConst _ _)) => some (c, g)
+    | _ => none
+  if elses.isEmpty then [] else fresh.filterMap fun st => match st with
+    | .defineGuarded c g _ =>
+      if elses.contains (c, g) && decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool) then some c
+      else none
+    | _ => none
+
+/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of `syms` is the
+definition `(= c (or (not g) rhs))`, which makes `c` true where the guard is not, and the clauses of
+these guarded definitions, which are then facts. -/
+def orDefs (fresh : List Step) (syms : List Term) : List Step × List Term :=
+  if syms.isEmpty then (fresh, []) else
+  (fresh.map fun st => match st with
+    | .defineGuarded c g rhs =>
+      if syms.contains c then .define c (.Apply (.Apply (.UOp .or) (.Apply (.UOp .not) g)) rhs) else st
+    | st => st,
+   fresh.flatMap fun st => match st with
+    | .defineGuarded c _ _ => if syms.contains c then st.clauses else []
+    | _ => [])
+
 /-- The Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
 def sameSyms (facts : List Term) : List Term :=
   (samePairs facts).flatMap fun (c, d) => [c, d]
@@ -3602,6 +3638,15 @@ def trivialExpr : Term → Bool
   | .Apply (.Apply (.UOp .eq) a) b => a == b
   | _ => false
 
+/-- `t` with the definitions of the steps `sts` in place, `n` times: those without a guard and those
+under the guard `g`. -/
+def stepsSubst (sts : List Step) (g : Term) : Nat → Term → Term
+  | 0, t => t
+  | n + 1, t => stepsSubst sts g n (replaceAll (sts.filterMap fun st => match st with
+      | .define c u => some (c, u)
+      | .defineGuarded c g' u => if g' == g then some (c, u) else none
+      | _ => none) t)
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -3653,9 +3698,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let unreachable := ofKind "Unreachable"
     let dispatched := ofKind "DispatchFailure"
     -- and so are those that are the failures of applications, as these fail only where a function runs
-    let (fresh, strict) := strictDefs fresh0
+    let (fresh, strict0) := strictDefs fresh0
       (unreachedSyms fresh0 unreachable dispatched ++ falseElses fresh0 facts ++ sameSyms dispatched ++
         guardElses fresh0 facts)
+    -- and those that the facts say are true where their guards are not
+    let (fresh, strictOr) := orDefs fresh (trueElses fresh facts)
+    let strict := strict0 ++ strictOr
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable dispatched).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have
@@ -3750,7 +3798,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       if ns.length == 1 then reachable usedBy (2 * edges.length + 2) ns {} else {}
     let freshAt : List (List Step) := after.map fun s =>
       if s.isEmpty then fresh else fresh.filter fun st => !(constNumber st.const).any s.contains
-    let sks0 := cxFirst.map fun (i, c, u, _) =>
+    let sks0 := cxFirst.map fun (i, c, u, g) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames (freshAt.getD i []) n u known
         | _ => none
@@ -3762,7 +3810,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | none =>
         let uf := replaceAll failDefs ((closedK.lookup c).getD u)
         let up := replaceAll failPaths ((closedK.lookup c).getD u)
-        let us := (if failDefs.isEmpty then [] else [up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
+        -- first the instance with the definitions of the steps in place, those under its guard too,
+        -- where the guard holds: as the definition of its literal has it, once these are in place
+        -- in both (`Rules.Coverage.sameAtB`)
+        let ud := replaceAll [(g, .Boolean true)] (stepsSubst fresh g 8 u)
+        let us := [ud] ++ (if failDefs.isEmpty then [] else [up, closeDefs defsT 8 up, uf, closeDefs defsT 8 uf]) ++ [uc]
         (us ++ if splitRests.isEmpty then [] else us.map foldSetTypingsR).findSome? fun uf =>
           (tryAt uf).map fun (k, q) => (k, q, Instantiate.unguard uf, false))
     -- the body of a quantifier that has others, whose counterexamples depend on the one of this

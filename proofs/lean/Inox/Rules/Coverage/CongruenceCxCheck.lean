@@ -933,10 +933,10 @@ theorem closuresB_iff {C : List SmtTerm} {p : Term} {σ : List (native_String ×
 /-- The typings and the quantifiers `(tp, q)` by which `i` is a literal of `CxSide` under `p`. -/
 def cxSides (C : List SmtTerm) (sts : List Step) (p i : Term) : List (Term × Term) :=
   sts.flatMap fun st => match st with
-    | .defineGuarded i' g (.Apply (.Apply (.UOp .imp) tp) ψ) =>
+    | .defineGuarded i' g (.Apply (.Apply (.UOp .imp) tp) ψd) =>
       if i' = i then sts.filterMap fun st' => match st' with
-        | .skolem _ q ψ' =>
-          if ψ' = ψ ∧ Inox.Instantiate.instanceOf q ψ = true ∧
+        | .skolem _ q ψ =>
+          if sameAtB sts g ψd ψ = true ∧ Inox.Instantiate.instanceOf q ψ = true ∧
               __smtx_typeof (__eo_to_smt tp) = .Bool ∧ __smtx_typeof (__eo_to_smt ψ) = .Bool ∧
               __smtx_typeof (__eo_to_smt q) = .Bool ∧
               unitFact C (.imp (__eo_to_smt p) (__eo_to_smt g)) = true
@@ -960,16 +960,16 @@ theorem mem_cxSides {C : List SmtTerm} {sts : List Step} {p i tp q : Term} :
         · split at h
           · next hc =>
             cases h
-            obtain ⟨rfl, h1, h2, h3, h4, h5⟩ := hc
-            exact ⟨_, _, _, hst, hst', h1, h5, h2, h3, h4⟩
+            obtain ⟨hm, h1, h2, h3, h4, h5⟩ := hc
+            exact ⟨_, _, _, _, hst, hst', hm, h1, h5, h2, h3, h4⟩
           · cases h
         · cases h
       · cases h
     · cases h
-  · rintro ⟨g, ψ, c, hd, hs, h1, h5, h2, h3, h4⟩
+  · rintro ⟨g, ψd, ψ, c, hd, hs, hm, h1, h5, h2, h3, h4⟩
     refine List.mem_flatMap.mpr ⟨_, hd, ?_⟩
     simp only [mkImp, ↓reduceIte]
-    exact List.mem_filterMap.mpr ⟨_, hs, by simp only [h1, h2, h3, h4, h5, and_self, ↓reduceIte]⟩
+    exact List.mem_filterMap.mpr ⟨_, hs, by simp only [hm, h1, h2, h3, h4, h5, and_self, ↓reduceIte]⟩
 
 /-- The decision of `CongCx`. -/
 def congCxB (C : List SmtTerm) (sts : List Step) (p i1 i2 : Term) : Bool :=
