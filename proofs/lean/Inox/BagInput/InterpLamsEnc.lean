@@ -2,6 +2,7 @@
 module
 
 public import Inox.BagInput.Linked
+public import Inox.BagInput.ClosedShrink
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -119,34 +120,6 @@ theorem mem_interpEntries {R : InputRead}
 
 /-! ## Types without type parameters -/
 
-mutual
-theorem freeTP_of_noTP : ∀ {t : Ty}, noTP t = true → freeTP t = false
-  | .TypeParameter _, h => by simp [noTP] at h
-  | .TupleType ts, h | .ADTType _ ts, h => by simp only [noTP] at h; simp only [freeTP]; exact freeTPs_of_noTPs h
-  | .SetType t, h | .BagType t, h | .RefinementType _ t _, h => by
-    simp only [noTP] at h; simp only [freeTP]; exact freeTP_of_noTP h
-  | .MapType k v, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [freeTP, freeTP_of_noTP h.1, freeTP_of_noTP h.2, Bool.or_self]
-  | .FunctionType ts t, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [freeTP, freeTPs_of_noTPs h.1, freeTP_of_noTP h.2, Bool.or_self]
-  | .PiType ps t, h | .SigmaType ps t, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [freeTP, freeTPP_of_noTPPs h.1, freeTP_of_noTP h.2, Bool.or_self]
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
-theorem freeTPs_of_noTPs : ∀ {ts : List Ty}, noTPs ts = true → freeTPs ts = false
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [noTPs, Bool.and_eq_true] at h
-    simp only [freeTPs, freeTP_of_noTP h.1, freeTPs_of_noTPs h.2, Bool.or_self]
-theorem freeTPP_of_noTPPs : ∀ {ps : List Param}, noTPPs ps = true → freeTPP ps = false
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [noTPPs, Bool.and_eq_true] at h
-    simp only [freeTPP, freeTP_of_noTP h.1, freeTPP_of_noTPPs h.2, Bool.or_self]
-end
 
 /-- Types of elements without type parameters, of those of `teOf C`, relate every type bindings that `TysRel` takes
 to their encodings. -/
@@ -204,53 +177,14 @@ def InterpLamListed (C : Coverage) (R : InputRead) (Pe : Program) (Le : List Lam
 
 /-! ## Erasures without type parameters -/
 
-theorem noTPs_append : ∀ {ts us : List Ty}, noTPs ts = true → noTPs us = true → noTPs (append_types ts us) = true
-  | [], _, _, h => h
-  | t :: ts, us, h1, h2 => by
-    simp only [noTPs, Bool.and_eq_true] at h1
-    simp only [append_types, noTPs, Bool.and_eq_true]
-    exact ⟨h1.1, noTPs_append h1.2 h2⟩
 
-mutual
-theorem noTP_erase : ∀ {t : Ty}, noTP t = true → noTP (erase t) = true
-  | .TupleType ts, h | .ADTType _ ts, h => by simp only [noTP] at h; simp only [erase, noTP]; exact noTPs_erase h
-  | .SetType t, h | .BagType t, h => by simp only [noTP] at h; simp only [erase, noTP]; exact noTP_erase h
-  | .RefinementType _ t _, h => by simp only [noTP] at h; simp only [erase]; exact noTP_erase h
-  | .MapType k v, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [erase, noTP, noTP_erase h.1, noTP_erase h.2, Bool.and_self]
-  | .FunctionType ts t, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [erase, noTP, noTPs_erase h.1, noTP_erase h.2, Bool.and_self]
-  | .PiType ps t, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [erase, noTP, noTPs_eraseP h.1, noTP_erase h.2, Bool.and_self]
-  | .SigmaType ps t, h => by
-    simp only [noTP, Bool.and_eq_true] at h
-    simp only [erase, noTP]
-    exact noTPs_append (noTPs_eraseP h.1) (by simp [noTPs, noTP_erase h.2])
-  | .TypeParameter _, h => by simp [noTP] at h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
-theorem noTPs_erase : ∀ {ts : List Ty}, noTPs ts = true → noTPs (erase_all ts) = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [noTPs, Bool.and_eq_true] at h
-    simp only [erase_all, noTPs, noTP_erase h.1, noTPs_erase h.2, Bool.and_self]
-theorem noTPs_eraseP : ∀ {ps : List Param}, noTPPs ps = true → noTPs (erase_params ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [noTPPs, Bool.and_eq_true] at h
-    simp only [erase_params, noTPs, noTP_erase h.1, noTPs_eraseP h.2, Bool.and_self]
-end
-
-theorem noTPPs_zip : ∀ {ids : List Id} {ts : List Ty}, noTPs ts = true → noTPPs (zip_params ids ts) = true
+theorem noTPPs_zip_of : ∀ {ids : List Id} {ts : List Ty}, noTPs ts = true → noTPPs (zip_params ids ts) = true
   | [], _, _ => by simp [zip_params, noTPPs]
   | _ :: _, [], _ => by simp [zip_params, noTPPs]
   | _ :: ids, t :: ts, h => by
     simp only [noTPs, Bool.and_eq_true] at h
     simp only [zip_params, noTPPs, Bool.and_eq_true]
-    exact ⟨h.1, noTPPs_zip h.2⟩
+    exact ⟨h.1, noTPPs_zip_of h.2⟩
 
 /-! ## The theorem -/
 
@@ -275,7 +209,7 @@ theorem interpLamsEnc_of (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : Fi
   obtain ⟨hlk, hT, hcov⟩ := hIC _ _ _ _ _ _ hmem hpure
   obtain ⟨gi, hgi, ⟨U0, hU0⟩, hLm, hfree, hcl', hTy⟩ := hLe _ _ _ _ _ _ hmem hpure hlk hT hcov
   have hzt := param_types_zip (ids := qs) (ts := erase_all pts) (by rw [erase_all_length]; exact hlen)
-  have hnz : noTPPs (zip_params qs (erase_all pts)) = true := noTPPs_zip (noTPs_erase hntp)
+  have hnz : noTPPs (zip_params qs (erase_all pts)) = true := noTPPs_zip_of (noTPs_erase_of hntp)
   have hcl : entryClosed (zip_params qs (erase_all pts)) b [] = true := by
     simp [entryClosed, hnz, hnte, noTPPs]
   -- the body, without type bindings
@@ -357,6 +291,44 @@ theorem interpLamsEnc_of (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : Fi
   rw [hkk] at hcmp ⊢
   have := hA _ (List.all_eq_true.2 hpk) hcmp
   rwa [resolve_noTP hO [] _ hft, ← resolve_noTP hO tys _ hft] at this
+
+
+/-- **The encoder encodes a lambda without type parameters with types of elements without type parameters**
+(`ClosedLamEnc`), in a closed input whose interpretations have no type parameters: the encoding at the types of elements
+of the coverage (`lambda_encodes`) is one at those without type parameters (`Encodes.teC`), since the encoder annotates
+it with types without type parameters (`enc_ann`). -/
+theorem closedLamEnc_of (hel : elemsOk C.plain = true) (hFA : FitAll C R)
+    (hcl : TypeOfSubst.closedCheck R.program = true) (hg : InterpsNoTPs R.interps) :
+    ClosedLamEnc C R := by
+  intro gi hok ps b u hps hb hty hgap hbo
+  have hlam := lambda_encodes (hFA gi hok) (ctx := []) (by exact hty) hgap hbo
+  have hpq : (param_types ps).any (fun t => !noTP t) = false := by
+    have := noTPs_mem (by rw [noTPs_param_types_eq]; exact hps)
+    exact List.any_eq_false.2 fun t ht => by simp [this t ht]
+  have hb' : anyE isAsmE (fun t => !noTP t) b = false := by simpa only [noTPE, Bool.not_eq_true'] using hb
+  have hctx : CtxC (lamBodyCtx [] ps []) := ctxC_params (sub := []) hpq (fun x t h => by simp [entryCtxS, zip_params, param_ids, subst_params, ctx_type] at h)
+  have hK : ∀ t, noTP t = true → noTP ((K_of C).elemTy t) = true := fun t ht => noTP_erase_of ht
+  have h1 : anyE (fun _ => false) (fun t => !noTP t) (.Lambda ps b) = false := by
+    simp only [anyE, Bool.false_or, Bool.or_eq_false_iff]
+    exact ⟨hpq, anyE_imp (fun _ h => by cases h) (fun _ h => h) b hb'⟩
+  have h2 : anyE (fun _ => false) (fun t => !noTP t)
+      (.Lambda (encParams C.names ps) (encLamBody C.names (K_of C) R.program gi [] (lamBodyCtx [] ps []) b)) = false := by
+    simp only [anyE, Bool.false_or, Bool.or_eq_false_iff, param_types_encParams, any_encTys_eq]
+    exact ⟨hpq, encLamBody_ann hK hcl hok hg hb' hctx (enc_ann hK hcl hok hg b _ hb' hctx)⟩
+  exact ⟨teC C, fun i T h => ⟨h.1, freeTP_of_noTP h.2⟩, Encodes.teC hel hlam h1 h2⟩
+
+/-- **`InterpLamsEnc` in a closed input whose interpretations have no type parameters**: `interpLamsEnc_of` with
+`ClosedLamEnc` from `closedLamEnc_of`. -/
+theorem interpLamsEnc_closed (hO : O.Sound) (hel : elemsOk C.plain = true) (hFA : FitAll C R)
+    (har : sortArityCheck C R = true) (hW : ∀ a, lookup_sort R.sorts C.names.wbag ≠ .Ok a)
+    (hQ : InterpsQuantOk C R) (hCQ : InterpsClosedQ R) (hIC : InterpsCovered C R)
+    (hcl : TypeOfSubst.closedCheck R.program = true) (hg : InterpsNoTPs R.interps)
+    {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
+    {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
+    (hDe : ∀ t, declared_type R.sorts t = true → declared_type ss' (encTy C.names t) = true)
+    {Le : List LambdaEntry} (hLe : InterpLamListed C R (.Program fs' cs' ss' is2 eqv2 ft2) Le) :
+    InterpLamsEnc O C R (.Program fs' cs' ss' is2 eqv2 ft2) Le :=
+  interpLamsEnc_of hO hel hFA har hW hQ hCQ hIC (closedLamEnc_of hel hFA hcl hg) hDe hLe
 
 end
 
