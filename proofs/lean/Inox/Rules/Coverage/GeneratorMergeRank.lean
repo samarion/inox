@@ -24,13 +24,14 @@ variable {X : Ctx}
 
 /-- The clause `y` is the clause `x` with a call replaced by the symbol `w`: the same guard, tag and head,
 and it mentions only what `x` does and `w`; a clause of a symbol of `L` that is its step stays as it was. -/
-structure Repl (X : Ctx) (L : native_String → Prop) (P : List (SmtTerm × SmtTerm × Tag)) (pn : List native_String)
+structure Repl (X : Ctx) (L : native_String → Prop) (P TE : List (SmtTerm × SmtTerm × Tag)) (pn : List native_String)
     (w : native_String) (x y : SmtTerm × SmtTerm × Tag) : Prop where
   guard : y.1 = x.1
   tag : y.2.2 = x.2.2
   head : defName y.2.1 = defName x.2.1
   occurs : ∀ d, Occurs d y.2.1 → Occurs d x.2.1 ∨ d = w
-  keep : ∀ c, defName x.2.1 = some c → L c → X.made c = true → clausesOf P c = [] → c ∉ pn → y = x
+  keep : ∀ c, defName x.2.1 = some c → L c → X.made c = true → clausesOf P c = [] → c ∉ pn →
+    (clausesOf TE c).head? = some x → y = x
 
 theorem forall₂_clausesOf {R : SmtTerm × SmtTerm × Tag → SmtTerm × SmtTerm × Tag → Prop}
     (hR : ∀ x y, R x y → defName y.2.1 = defName x.2.1) {c : native_String} :
@@ -126,12 +127,12 @@ theorem steps_virt' {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : nat
     (hk0 : k0 ≤ s.clauses.guarded.length) (hg : s.clauses.guarded <+: s'.clauses.guarded)
     (hpn : ∀ d ∈ s.clauses.pathNames, d ∈ s'.clauses.pathNames)
     (hLc : ∀ d, L d → d ∈ s.clauses.closed)
-    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) s'.clauses.pathNames w) TE TE')
+    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) TE s'.clauses.pathNames w) TE TE')
     (hdn : ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed)
     {st : native_String × SmtTerm} (h : st ∈ (virt k0 TE' s').clauses.steps X.made) :
     st ∈ (virt k0 TE s).clauses.steps X.made ∨
       (st ∈ s'.clauses.steps (X.block L TE v).made ∧ st ∉ s.clauses.steps (X.block L TE v).made) ∨
-      (¬ L st.1 ∧ ∃ x y, Repl X L (s.clauses.guarded.take k0) s'.clauses.pathNames w x y ∧
+      (¬ L st.1 ∧ ∃ x y, Repl X L (s.clauses.guarded.take k0) TE s'.clauses.pathNames w x y ∧
         (st.1, stepTerm x) ∈ (virt k0 TE s).clauses.steps X.made ∧ st.2 = stepTerm y) := by
   have hkeep : ∀ st : native_String × SmtTerm, (virt k0 TE' s').clauses.keeps st = true →
       (virt k0 TE s).clauses.keeps st = true := fun st h => Clauses.keeps_of_sub hpn h
@@ -169,7 +170,7 @@ theorem steps_virt' {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : nat
               have : x ∈ clausesOf TE st.1 := by rw [hx]; exact List.mem_cons_self
               simpa using (List.mem_filter.mp this).2
             have hpn' : st.1 ∉ s'.clauses.pathNames := by simpa [Clauses.keeps, virt, Clauses.pathNames] using hk
-            have := hxy.keep st.1 hdx hL hm hp hpn'
+            have := hxy.keep st.1 hdx hL hm hp hpn' (by rw [hx]; rfl)
             subst this
             exact .inl (by rw [show st = (st.1, stepTerm y') from Prod.ext rfl hst2]; exact hV)
           · exact .inr (.inr ⟨hL, x, y', hxy, hV, hst2⟩)
@@ -190,8 +191,8 @@ theorem steps_virt' {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : nat
       obtain ⟨c, T, rhs, he, -⟩ := defSteps_eq h
       rw [he] at e; cases e
 
-theorem occurs_stepTerm_repl {P : List (SmtTerm × SmtTerm × Tag)} {pn : List native_String} {w : native_String}
-    {x y : SmtTerm × SmtTerm × Tag} (h : Repl X L P pn w x y) {d : native_String} (ho : Occurs d (stepTerm y)) :
+theorem occurs_stepTerm_repl {P TE0 : List (SmtTerm × SmtTerm × Tag)} {pn : List native_String} {w : native_String}
+    {x y : SmtTerm × SmtTerm × Tag} (h : Repl X L P TE0 pn w x y) {d : native_String} (ho : Occurs d (stepTerm y)) :
     Occurs d (stepTerm x) ∨ d = w := by
   unfold stepTerm at ho ⊢
   rw [h.guard, h.tag] at ho
@@ -235,7 +236,7 @@ theorem rankOk_splice {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : n
     {ρ ρk : native_String → Nat} {B Bk : Nat}
     (hk0 : k0 ≤ s.clauses.guarded.length) (hg : s.clauses.guarded <+: s'.clauses.guarded)
     (hpn : ∀ d ∈ s.clauses.pathNames, d ∈ s'.clauses.pathNames)
-    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) s'.clauses.pathNames w) TE TE')
+    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) TE s'.clauses.pathNames w) TE TE')
     (hdn : ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed)
     (hV : Inv2 X (virt k0 TE s)) (hρ : RankOk X.made X.hid (virt k0 TE s).clauses ρ B)
     (hF : Frozen X L (virt k0 TE s))
@@ -452,7 +453,7 @@ theorem inv2_virt' {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : nati
     (hm : s.clauses.meanings <+: s'.clauses.meanings)
     (hnewc : ∀ d ∈ s'.clauses.closed, d ∉ s.clauses.closed → ∃ n, X.idx d = some n ∧ s.next ≤ n)
     (hdn : ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed)
-    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) s'.clauses.pathNames w) TE TE')
+    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) TE s'.clauses.pathNames w) TE TE')
     (hw : w ∈ s'.clauses.closed) (hwn : w ∉ s.clauses.closed) (hwh : X.hid w = false)
     (hcalls : ∀ y ∈ TE', hiddenTag y.2.2 = false → CallsKnown X (virt k0 TE' s') y.2.1) :
     Inv2 X (virt k0 TE' s') := by

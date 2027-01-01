@@ -52,7 +52,7 @@ theorem grows_virt' {kk k0 : Nat} {TE TE' : List (SmtTerm × SmtTerm × Tag)}
     (hre : ∀ m ∈ s'.clauses.meanings.drop s.clauses.meanings.length, ∀ d, nameOf m.1 = some d →
       X.made d = true → ∀ n, X.idx d = some n → s.next ≤ n)
     (hdn : ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed)
-    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) s'.clauses.pathNames w) TE TE')
+    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) TE s'.clauses.pathNames w) TE TE')
     (hw : w ∈ s'.clauses.closed) (hwn : w ∉ s.clauses.closed) (hwh : X.hid w = false)
     (hkk : kk ≤ s.next) :
     Grows X kk s6 (virt k0 TE' s') := by
