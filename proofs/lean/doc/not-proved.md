@@ -733,7 +733,24 @@ of maps (`lows_veq`): the types without sorts kept up to their erasure (`FreeKey
 recursive datatypes, finite or infinite), those that a count bisimulation relates (`keysKept_bisim`,
 from `CountBisim` and `SameOnBy` in [`CountsSame.lean`](../Inox/CountsSame.lean)). The lowering of
 the checker still uses `FreeKeys` (`LowsK`, `Inox/Lowered/QuotientReps.lean`), so keys of datatypes
-stay refused next to quotients until the lowered program is shown to count them alike.
+stay refused next to quotients. Every key type is counted as `KeysCount` asks (`keysCount_all`), so
+accepting them would take three more pieces, none of them needed by a certificate so far:
+
+- the check's map shapes carrying the real key type: `keyTy` of a datatype shape is `IntegerType`
+  (its `finShape` is `none`), so a finite datatype key doesn't meet `HasS.map`; `shapeT`, `mkMap`,
+  `mapOf`, `Shape.same` and `keyT` in `cmpT` would change with it;
+- keys of the representations that are typed (`ValueCount.Typed`), for `RepKinds.hasS` and
+  `hasS_of_has` (`Inox/Lowered/QuotientTypes.lean`), where `Has` gives only kinds;
+- in the Joined lowering, keys that aren't primitive values (`dist_keys`, `Inox/Joined/StoredUp.lean`;
+  `countless_kindLowTy` and `tabAt_keyKindInf`, `Inox/Joined/QuotAbs.lean`; `keysIn`,
+  `Inox/Joined/StoredClasses.lean`; `finFree`, `Inox/Joined/QuotFacts.lean`), deduplicated by normal
+  forms as the elements of sets are, and a `KeysKept` from the input's program to the query's, whose
+  sorts are renamed and monomorphized: a count bisimulation between a sort of the input at its type
+  arguments and its sort in the query.
+
+Tables (maps with Boolean, bit-vector and character keys) next to quotients come after these.
+`RepKindsA` (`Inox/Lowered/QuotientReps.lean`) and the `AShape` shapes of `Inox/Quotient/AllKeys.lean`,
+which state the same for keys of any type on a shape of their own, are used by nothing.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it
