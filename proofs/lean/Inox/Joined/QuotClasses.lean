@@ -248,14 +248,17 @@ theorem flat_up {E : Bool → Id → Bool} (hO : O.Sound) (hTW : O.TypingWF R.pr
   obtain ⟨v, a1, a2, a3, a4, a5⟩ := (up_stored (O := O) (Ps := R.program) (P := linkProgram R r L) (K := (L.sig R).cmap)
     (Cd := quotVals E O R L es F) (C := linkCodes E O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
-    (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L)
+    (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) (Pv := fun _ _ => True)
     hO (fun _ h => h) H.typedTys
     (fun _ _ _ _ _ h hs hc => ⟨(H.typedKinds.eqOk _ _ _ _ h hs).1,
       (H.hyps.data _ _ _ _ _ h (typedInsts_sub hs) hc).2⟩) H.hyps.kindsFn H.hyps.inj
     (fun h => H.hyps.kinds.sort h) hUp (fun s hs => (hW s (hW' hs)).1) (fun c θ s ks h hs => (hq c θ s ks h hs).2.1)
     (fun _ h => H.hyps.storedEl (hCk h)) (fun _ _ _ h => H.hyps.storedVeq (hCk h))
-    (fun c θ s ks vs h hs => H.hyps.ok.own (hq c θ s ks h hs).1 θ vs) (fun _ h => h) hct
-    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg (H.wraps.ok hτ) h
+    (fun c θ s ks vs h hs => H.hyps.ok.own (hq c θ s ks h hs).1 θ vs) (fun _ h => h)
+    (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ _ _ => ⟨trivial, fun _ _ _ => ⟨trivial, trivial⟩⟩)
+    (fun _ _ _ _ _ _ _ _ _ _ _ => trivial)
+    (fun c s ks vs _ _ h hs hl hx hst _ _ _ _ => hct c s ks vs h hs hl hx hst)
+    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg (H.wraps.ok hτ) h trivial
   exact ⟨v, a1, a2, vk_rep.mpr ⟨v, a4, a3⟩, a5⟩
 
 omit [FunTyping] in
@@ -455,6 +458,30 @@ theorem classAt_pred {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
   · cases h
 
 omit [FunTyping] [ByResults] in
+theorem classAt_fullI {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
+    (h : classAt R r L Q es W e = some q) : q.fullI = false := by
+  obtain ⟨c, θ, g⟩ := e
+  unfold classAt at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h; rfl
+    · cases h
+  · cases h
+
+omit [FunTyping] [ByResults] in
+theorem classAt_invs {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
+    (h : classAt R r L Q es W e = some q) : q.invs = [] := by
+  obtain ⟨c, θ, g⟩ := e
+  unfold classAt at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h; rfl
+    · cases h
+  · cases h
+
+omit [FunTyping] [ByResults] in
 theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
     ∃ W : List Id, (∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) ∧
       ∃ e, classAt R r L Q es W e = some q := by
@@ -481,7 +508,8 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   refine classOk_of H.hyps h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) (fun c' d i fs hf hd => ?_)
     (fun hfull x' hx => ?_) (fun hp x y hx hy => H.bools _ _ _ x y h3 (classAt_noProp he hp h3) hx hy)
     (fun hqf hp x y x' y' b n hx hy hvx hvy hc => ?_)
-    (fun hqf hp x y x' y' hx hy rx ry hvx hvy => ?_)
+    (fun hqf hp x y x' y' hx hy rx ry hvx hvy => ?_) (fun hfI => by rw [classAt_fullI he] at hfI; cases hfI)
+    (fun v w _ _ => by rw [classAt_invs he]; intro i hi; cases hi)
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
   · obtain ⟨x, a1, a2, a3, a4⟩ := flat_up hO hTW hty H hW (h12.1 hfull).1

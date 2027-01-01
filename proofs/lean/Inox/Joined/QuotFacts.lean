@@ -323,7 +323,12 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
       ∃ n, fcall G O P n q.f [] [] [x', y'] = .Ok (.BoolV b))
     (hcallP : q.hasF = true → q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
       Rep f tps y → VK K C k x x' CT → VK K C k y y' CT →
-      ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y)) :
+      ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y))
+    (hupI : q.fullI = true → ∀ x', HasV D x' (kindLowTy nm k) →
+      Inox.Certify.InvDeep D q.invs (.ADTV q.c [] [x']) (.ADTType q.d []) →
+      ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
+    (hresI : ∀ v w, Inox.Certify.ClassOf G O P D q v w → HasV D w (.ADTType q.d []) →
+      Inox.Certify.InvDeep D q.invs w (.ADTType q.d [])) :
     Inox.Certify.ClassOk G O P D q := by
   have hs := H.kinds.quot hf hc
   obtain ⟨-, ⟨d, i, fs, h1, h2, h3⟩, -⟩ := H.data _ _ _ _ _ hc hs hc'
@@ -362,11 +367,16 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     intro x x' hx hdx hv
     obtain ⟨w', a1, a2⟩ := H.abs hf hc hx hdx hv
     exact ⟨w', a1 _ [] hc', (absBy_some (a1 _ [] hc')).1, a2⟩
-  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun hqf x' y' v w hx hy hv hw => ?_⟩
-  · obtain ⟨x', rfl, hx'⟩ := hsh v hv
-    obtain ⟨x, hx, hdx, hvx⟩ := hup hfull x' hx'
+  have htot : ∀ x', (∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT) →
+      ∃ w, Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) w ∧ HasV D w (.ADTType q.d []) ∧
+        Inox.Certify.ClassOf G O P D q w w := by
+    rintro x' ⟨x, hx, hdx, hvx⟩
     obtain ⟨w', a1, a2, a3⟩ := habs hx hdx hvx
     exact ⟨w', hgo.mpr ⟨w', a1, a2, rfl⟩, hd ▸ a2, hgo.mpr (own_class H hf hc hc' hp (hdat hx hdx) a3 a2)⟩
+  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun hqf x' y' v w hx hy hv hw => ?_,
+    fun hfull v hv hi => ?_, hresI⟩
+  · obtain ⟨x', rfl, hx'⟩ := hsh v hv
+    exact htot x' (hup hfull x' hx')
   · obtain ⟨_, e, hx'⟩ := hsh _ hx
     cases e
     obtain ⟨_, e, hy'⟩ := hsh _ hy
@@ -404,6 +414,8 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
       exact ⟨m, b, .inl hm, ((eqvH_of_call H.sound hb).symm.trans hiff)⟩
     · obtain ⟨n, β, hn, hβ⟩ := hcallP hqf hq x y x' y' hx hy rx ry hvx hvy
       exact ⟨n, β, .inr ⟨rfl, hn⟩, hβ.trans hiff⟩
+  · obtain ⟨x', rfl, hx'⟩ := hsh v hv
+    exact htot x' (hupI hfull x' hx' hi)
 
 /-- The class function of a quotient answers with values of the datatype of the quotient, and with the
 same one for the arguments that are the same SMT value. -/
