@@ -285,6 +285,15 @@ theorem guard_of_rok {s : St} {q : SmtTerm} (hq : Free (Unclosed X s) q) (hh : R
     · exact .inr (.inl ⟨c, T, rhs, rfl, hb, fun _ => hl, hq.arg (by simp [argsOf])⟩)
   · exact .inr (.inr (.inl h))
 
+theorem HeadsOk.of_headOK {s : St} (hs : Inv2 X s) {q : SmtTerm} (h : HeadOK X s q) : HeadsOk X s q :=
+  fun c T rhs he hm n hn => (h c T rhs he hm).elim (fun hp => hs.pathsLt c hp hm n hn)
+    (fun h => hs.lhs_lt h.2 hm hn)
+
+theorem HeadsOk.of_idx {s : St} {e rhs : SmtTerm} {d : native_String} {T : SmtType} (he : e = .eq (.UConst d T) rhs)
+    (hi : ∀ n, X.idx d = some n → n < s.next) : HeadsOk X s e := by
+  intro c T' rhs' he' _ n hn
+  rw [he] at he'; cases he'; exact hi n hn
+
 /-- What a check gives: a result, and a source that mentions no symbol of no stored meaning. -/
 def RK (X : Ctx) (s : St) (k : Check) : Prop :=
   Free (Unclosed X s) k.result ∧ ROK X s k.result ∧ Free (Unclosed X s) k.source ∧ CallsKnown X s k.result
@@ -361,7 +370,8 @@ theorem okAt_freshFree {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 
   refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
       fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
       hs.builds, hs.reads, fun d' m hm hle => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega),
-      hs.calls⟩,
+      hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
+      fun d h hm n hn => Nat.lt_succ_of_lt (hs.pathsLt d h hm n hn)⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
     fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hnb⟩
 
@@ -383,7 +393,7 @@ theorem okAt_definition {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2
     OkAt X k s (G.definition g v value mn cs)
       (fun s' _ => d ∈ s'.clauses.closed ∧ d ∈ s'.clauses.lhs X.made) := by
   unfold G.definition
-  refine okAt_bind (okAt_guarded hG hs _ hg (.inr (.inl ⟨d, T, value, by rw [he], hnb, fun h => absurd h hnc, hv⟩)) (fun _ => by rw [he]; exact .eqC hvk))
+  refine okAt_bind (okAt_guarded hG hs _ hg (.inr (.inl ⟨d, T, value, by rw [he], hnb, fun h => absurd h hnc, hv⟩)) (fun _ => by rw [he]; exact .eqC hvk) (.of_idx (by rw [he]) fun n h => (hi n h).1))
     fun s1 _ hs1 g1 hl1 => ?_
   have hl := hl1 d T value (by rw [he]) hm
   have hne : v ≠ mn := fun e => hmn.not (e ▸ he ▸ unclosed_uconst hm hnc)
@@ -650,7 +660,7 @@ theorem okAt_trecParams {w : SmtTerm} (hwB : X.isB w) : ∀ (ps : List (SmtTerm 
       known_subst hT.good (fun q hq => hσ q hq s1) (Typ.preds_grows g1 hT1)
     refine okAt_bind (okAt_weaken (okAt_typeCheck hT ih .free false false hs1 _ hwB hw1 (hka s1) hT')
       g1.next) fun s2 q hs2 g2 hq => ?_
-    refine okAt_bind (okAt_guarded' hT.good hs2 _ (free_unclosed_grows g2 hw1) (guard_of_rok hq.1 hq.2.1) (fun _ => hq.2.2))
+    refine okAt_bind (okAt_guarded' hT.good hs2 _ (free_unclosed_grows g2 hw1) (guard_of_rok hq.1 hq.2.1) (fun _ => hq.2.2) (.of_headOK hs2 hq.2.1.head))
       fun s3 _ hs3 g3 _ => ?_
     have g13 := g2.trans g3
     have g03 := g1.trans g13
@@ -811,7 +821,7 @@ theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) {p x e : SmtTerm} (st 
       have g13 := g12.trans g3
       refine okAt_bind (okAt_guarded hT.good hs3 _ (free_unclosed_grows g3 hb)
         (.inr (.inl ⟨de, Te, _, by rw [he], heb, fun h => absurd h (hnc g13), hk.1⟩))
-        (fun _ => by rw [he]; exact .eqC hk.2.2.2)) fun s4 _ hs4 g4 _ => ?_
+        (fun _ => by rw [he]; exact .eqC hk.2.2.2) (.of_idx (by rw [he]) fun n h => by rw [hei] at h; cases h; have := g13.next; omega)) fun s4 _ hs4 g4 _ => ?_
       have g14 := g13.trans g4
       refine okAt_bind (hrec s4 hs4 g14) fun s5 rest hs5 g5 hr => okAt_pure hs5 ?_
       intro q hq
@@ -821,7 +831,7 @@ theorem okAt_trecCons (g : TGen) (inDomain ground : Bool) {p x e : SmtTerm} (st 
     · dsimp only
       split
       · exact okAt_bind (okAt_guarded hT.good hs _ hp (.inr (.inr not_eqForm_imp))
-          (fun _ => by rw [he]; exact .imp (.of_known (known_test hT one hc.1 hx)) .uconst)) fun s1 _ hs1 g1 _ =>
+          (fun _ => by rw [he]; exact .imp (.of_known (known_test hT one hc.1 hx)) .uconst) (.of_not not_eqForm_imp)) fun s1 _ hs1 g1 _ =>
           hrec s1 hs1 g1
       · exact hrec s hs (Grows.refl _ s)
 
@@ -896,7 +906,7 @@ theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
   have hnc4 : d4 ∉ s8.clauses.closed := by rw [c08, ← c03]; exact f4.notClosed
   -- the test of emptiness
   refine okAt_bind' (okAt_guarded (k := s8.next) hG hs8 _ hp8 (.inr (.inl ⟨d3, .Bool, _, by rw [f3.eq], hnb3,
-    fun h => absurd h hnc3, hE.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hE))) (by omega) fun s9 _ hs9 g9 _ => ?_
+    fun h => absurd h hnc3, hE.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hE)) (.of_fresh f3 (by have := g08.next; omega) rfl)) (by omega) fun s9 _ hs9 g9 _ => ?_
   have m9 := g9.next
   have hnc4' : d4 ∉ s9.clauses.closed := g9.not_closed hnc4 f4.made i4 (by omega)
   have hne3 : c ≠ .eq x (t.emptyMap T dflt) := by rw [f3.eq]; intro h; cases h
@@ -943,13 +953,13 @@ theorem okAt_trecMap (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
   have hb1 : Free (Unclosed X s12) b1 := by rw [f1.eq]; exact free_unclosed_grows g12 (free_closed_uconst f1.vis h11.1)
   have hb2 : Free (Unclosed X s12) b2 := by rw [f2.eq]; exact free_closed_uconst f2.vis h12'.1
   -- the two paths
-  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs12 _ hb1 (.inr (.inr (by rw [f4.eq]; exact not_eqForm_uconst))) (fun _ => by rw [f4.eq]; exact .uconst))
+  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs12 _ hb1 (.inr (.inr (by rw [f4.eq]; exact not_eqForm_uconst))) (fun _ => by rw [f4.eq]; exact .uconst) (.of_not (by rw [f4.eq]; exact not_eqForm_uconst)))
     (by omega) fun s13 _ hs13 g13 _ => ?_
   have m13 := g13.next
   have hasm : Known X s13 (.eq x (t.mapUpdated T rest key value)) :=
     free_eq (bad_leaf hG s13) (hx.grows (g012.trans (g13.weaken (by omega))))
       (hT.mapUpdated _ (instP_bad hG s13) T rest key value (hrest s13) (hkey s13) (hval s13))
-  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs13 _ (free_unclosed_grows g13 hb2) (.inl hasm) (fun _ => CallsKnown.of_known hasm)) (by omega)
+  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs13 _ (free_unclosed_grows g13 hb2) (.inl hasm) (fun _ => CallsKnown.of_known hasm) (.of_known hs13 hasm)) (by omega)
     fun s14 _ hs14 g14 _ => ?_
   have m14 := g14.next
   have g1314 := g13.trans g14
@@ -1034,7 +1044,7 @@ theorem okAt_trecSet (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
   have hnc4 : d4 ∉ s8.clauses.closed := by rw [c08, ← c03]; exact f4.notClosed
   -- the test of emptiness
   refine okAt_bind' (okAt_guarded (k := s8.next) hG hs8 _ hp8 (.inr (.inl ⟨d3, .Bool, _, by rw [f3.eq], hnb3,
-    fun h => absurd h hnc3, hE.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hE))) (by omega) fun s9 _ hs9 g9 _ => ?_
+    fun h => absurd h hnc3, hE.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hE)) (.of_fresh f3 (by have := g08.next; omega) rfl)) (by omega) fun s9 _ hs9 g9 _ => ?_
   have m9 := g9.next
   have hnc4' : d4 ∉ s9.clauses.closed := g9.not_closed hnc4 f4.made i4 (by omega)
   have hne3 : c ≠ .eq x (t.emptySet T) := by rw [f3.eq]; intro h; cases h
@@ -1081,13 +1091,13 @@ theorem okAt_trecSet (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
   have hb1 : Free (Unclosed X s12) b1 := by rw [f1.eq]; exact free_unclosed_grows g12 (free_closed_uconst f1.vis h11.1)
   have hb2 : Free (Unclosed X s12) b2 := by rw [f2.eq]; exact free_closed_uconst f2.vis h12'.1
   -- the two paths
-  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs12 _ hb1 (.inr (.inr (by rw [f4.eq]; exact not_eqForm_uconst))) (fun _ => by rw [f4.eq]; exact .uconst))
+  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs12 _ hb1 (.inr (.inr (by rw [f4.eq]; exact not_eqForm_uconst))) (fun _ => by rw [f4.eq]; exact .uconst) (.of_not (by rw [f4.eq]; exact not_eqForm_uconst)))
     (by omega) fun s13 _ hs13 g13 _ => ?_
   have m13 := g13.next
   have hasm : Known X s13 (.eq x (t.setAdd T elem rest)) :=
     free_eq (bad_leaf hG s13) (hx.grows (g012.trans (g13.weaken (by omega))))
       (hT.setAdd _ (instP_bad hG s13) T elem rest (helem s13) (hrest s13))
-  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs13 _ (free_unclosed_grows g13 hb2) (.inl hasm) (fun _ => CallsKnown.of_known hasm)) (by omega)
+  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs13 _ (free_unclosed_grows g13 hb2) (.inl hasm) (fun _ => CallsKnown.of_known hasm) (.of_known hs13 hasm)) (by omega)
     fun s14 _ hs14 g14 _ => ?_
   have m14 := g14.next
   have g1314 := g13.trans g14
@@ -1183,7 +1193,7 @@ theorem okAt_trecBag (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
   have hnc4 : d4 ∉ s8.clauses.closed := by rw [c08, ← c03]; exact f4.notClosed
   -- the test of emptiness
   refine okAt_bind' (okAt_guarded (k := s8.next) hG hs8 _ hp8 (.inr (.inl ⟨d3, .Bool, _, by rw [f3.eq], hnb3,
-    fun h => absurd h hnc3, hE.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hE))) (by omega) fun s9 _ hs9 g9 _ => ?_
+    fun h => absurd h hnc3, hE.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hE)) (.of_fresh f3 (by have := g08.next; omega) rfl)) (by omega) fun s9 _ hs9 g9 _ => ?_
   have m9 := g9.next
   have hnc4' : d4 ∉ s9.clauses.closed := g9.not_closed hnc4 f4.made i4 (by omega)
   have hne3 : c ≠ .eq x (t.emptyBag T) := by rw [f3.eq]; intro h; cases h
@@ -1230,13 +1240,13 @@ theorem okAt_trecBag (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
   have hb1 : Free (Unclosed X s12) b1 := by rw [f1.eq]; exact free_unclosed_grows g12 (free_closed_uconst f1.vis h11.1)
   have hb2 : Free (Unclosed X s12) b2 := by rw [f2.eq]; exact free_closed_uconst f2.vis h12'.1
   -- the two paths
-  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs12 _ hb1 (.inr (.inr (by rw [f4.eq]; exact not_eqForm_uconst))) (fun _ => by rw [f4.eq]; exact .uconst))
+  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs12 _ hb1 (.inr (.inr (by rw [f4.eq]; exact not_eqForm_uconst))) (fun _ => by rw [f4.eq]; exact .uconst) (.of_not (by rw [f4.eq]; exact not_eqForm_uconst)))
     (by omega) fun s13 _ hs13 g13 _ => ?_
   have m13 := g13.next
   have hasm : Known X s13 (.eq x (t.bagAdd T elem mult rest)) :=
     free_eq (bad_leaf hG s13) (hx.grows (g012.trans (g13.weaken (by omega))))
       (hT.bagAdd _ (instP_bad hG s13) T elem mult rest (helem s13) (hmult s13) (hrest s13))
-  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs13 _ (free_unclosed_grows g13 hb2) (.inl hasm) (fun _ => CallsKnown.of_known hasm)) (by omega)
+  refine okAt_bind' (okAt_guarded (k := s8.next) hG hs13 _ (free_unclosed_grows g13 hb2) (.inl hasm) (fun _ => CallsKnown.of_known hasm) (.of_known hs13 hasm)) (by omega)
     fun s14a _ hs14a g14a _ => ?_
   have m14a := g14a.next
   refine okAt_bind' (okAt_guarded (k := s8.next) hG hs14a _ (free_unclosed_grows (g13.trans g14a) hb2)
@@ -1244,7 +1254,7 @@ theorem okAt_trecBag (g : TGen) (inDomain ground : Bool) {s : St} (hs : Inv2 X s
       simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
       rcases ha with rfl | rfl
       · exact .of_known (hmult _)
-      · exact .op (fun _ _ h => by cases h) (fun _ h => by simp [argsOf] at h))) (by omega) fun s14 _ hs14 g14b _ => ?_
+      · exact .op (fun _ _ h => by cases h) (fun _ h => by simp [argsOf] at h)) (.of_not (fun ⟨_, _, _, h, _⟩ => by cases h))) (by omega) fun s14 _ hs14 g14b _ => ?_
   have g14 : Grows X s8.next s13 s14 := g14a.trans g14b
   have m14 := g14.next
   have g1314 := g13.trans g14
@@ -1444,7 +1454,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
       have g14 := g13.trans g4
       refine okAt_bind (okAt_weaken ((ok_levels hG _).1 w [] _ _ s4 hs4 hw (hV s4 ((g2.trans g3).trans g4)))
         g14.next) fun s5 q hs5 g5 hq => ?_
-      refine okAt_bind (okAt_guarded hG hs5 _ (free_unclosed_grows g5 hw) (.inl hq) (fun _ => CallsKnown.of_known hq)) fun s6 _ hs6 g6 _ => ?_
+      refine okAt_bind (okAt_guarded hG hs5 _ (free_unclosed_grows g5 hw) (.inl hq) (fun _ => CallsKnown.of_known hq) (.of_known hs5 hq)) fun s6 _ hs6 g6 _ => ?_
       have g46 := g5.trans g6
       obtain ⟨dw, Tw, hwe⟩ := hG.leaf w hwB
       refine okAt_pure hs6 (rk_and2 (hkb.grows ((g3.trans g4).trans g46)) (rk_under ⟨free_unclosed_grows g46 hw,
@@ -1547,7 +1557,7 @@ theorem trecRanked_succ {t : TOps} (hT : TGood2 t X) {n : Nat} (ih : TrecRanked 
           have hdr : dr ∉ s5.clauses.closed := by rw [cr]; exact fr.notClosed
           refine okAt_bind' (okAt_guarded (k := s5.next) hG hs5 _ (free_unclosed_grows g05 hp)
             (.inr (.inl ⟨dr, T, x, by rw [fr.eq], hnbr, fun h => absurd h hdr, (hx.grows g05).unclosed⟩))
-            (fun _ => by rw [fr.eq]; exact .eqC (.of_known (hx.grows g05))))
+            (fun _ => by rw [fr.eq]; exact .eqC (.of_known (hx.grows g05))) (.of_fresh fr (by omega) rfl))
             (by have := g5.next; omega) fun s6 _ hs6 g6 hl6 => ?_
           have m6 := g6.next
           have hde6 : de ∉ s6.clauses.closed := g6.not_closed (by rw [cr]; exact hde4) fe.made fe.idx (by omega)
@@ -1614,7 +1624,7 @@ theorem typeClauses_ranked {t : TOps} (hT : TGood2 t X) (hX : X.Plain) {g : TGen
     (htp : tp.Preds (Outer X)) : Ranked X.made (typeClauses t g start tp x X.k0).1 := by
   obtain ⟨hs1, g1, hp⟩ := okAt_typeCheck hT (trecRanked hT typeFuel) g false false (inv2_start X hX) tp hsB hs hx htp
   have h2 := (okAt_guarded' (k := 0) hT.good hs1 ("typing", "holds") (free_unclosed_grows g1 hs)
-    (guard_of_rok hp.1 hp.2.1) (fun _ => hp.2.2)).1
+    (guard_of_rok hp.1 hp.2.1) (fun _ => hp.2.2) (.of_headOK hs1 hp.2.1.head)).1
   rw [guarded_run] at h2
   exact h2.ranked.plain fun d => (hX d).2
 
@@ -1636,7 +1646,7 @@ theorem constraintClauses_ranked {t : TOps} (hT : TGood2 t X) (hX : X.Plain) {g 
       simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
       rcases ha with rfl | rfl
       · exact hrk.grows g1
-      · exact hp.2.2)).1
+      · exact hp.2.2) (.of_not hne)).1
   rw [guarded_run] at h2
   exact h2.ranked.plain fun d => (hX d).2
 
