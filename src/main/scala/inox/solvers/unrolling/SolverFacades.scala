@@ -131,6 +131,12 @@ trait SolverFacades { self: Templates =>
     /** @see [[WitnessTemplates.canProbe]] */
     def canProbe(p: LambdaPair): Boolean = self.canProbe(p)
 
+    /** @see [[WitnessTemplates.probeCount]] */
+    def probeCount(p: LambdaPair): Int = self.probeCount(p)
+
+    /** @see [[WitnessTemplates.boundLambdas]] */
+    def bound(p: LambdaPair): Boolean = self.boundLambdas(p)
+
     /** @see [[WitnessTemplates.probeLambdas]] */
     def probe(p: LambdaPair, args: Seq[Expr], terms: Map[Variable, Encoded]): Clauses = self.probeLambdas(p, args, terms)
 
