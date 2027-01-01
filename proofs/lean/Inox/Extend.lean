@@ -659,9 +659,9 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
 
 /-- **A guarded definition read as a plain one**: in a model where the constant `c` has the value of
 `rhs`, as the step `define c rhs` gives it, its guarded definition `(=> g (= c rhs))` holds too, whatever
-the guard `g` is. So the guard of the only definition of a constant that isn't a proposition is no
-dependency of it, and `firstArranged` reads such a definition as `define c rhs` in a loop (`cyclicReps`),
-with the guarded clause as a fact. -/
+the guard `g` is. So the guard of the only definition of a constant is no dependency of it, and
+`firstArranged` reads such a definition as `define c rhs` in a loop (`cyclicReps`), with the guarded
+clause as a fact. -/
 theorem define_guarded_of_define (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {c g rhs : Term}
     (hg : __smtx_typeof (__eo_to_smt g) = SmtType.Bool)
     (h : __smtx_model_eval M (__eo_to_smt (mkEq c rhs)) = SmtValue.Boolean true) :

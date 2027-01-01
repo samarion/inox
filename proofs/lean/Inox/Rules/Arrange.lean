@@ -150,17 +150,16 @@ def arrangement (r : TermSteps) : List Step :=
     | .enables c bs => .enables c (bs ++ more.getD (__eo_to_smt c) []).eraseDups
     | st => st)
 
-/-- The constants that the steps `sts` define under a guard that depends on them, and that aren't propositions: those that the
-solver has for equal lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative, and the values that
-it defines under a guard, as `(=> g (= c rhs))`, such as the result of a call that it merges from the branches of a
-conditional, whose guard is the disjunction of the paths that reach the call, some of which read the result. Such a
-constant has the value of `rhs` whether or not `g` holds, as `Step.define_guarded_of_define` says, so that `g` is no
-dependency of it. Propositions keep their guards: the one of a guarded definition is true where its guard is false
-(`Step.Only`), as `b_free` is. -/
+/-- The constants that the steps `sts` define under a guard that depends on them: those that the solver has for equal
+lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative, the values that it defines under a guard,
+as `(=> g (= c rhs))`, such as the result of a call that it merges from the branches of a conditional, whose guard is the
+disjunction of the paths that reach the call, some of which read the result, and the propositions that it so defines, such
+as the literal of a quantifier whose instance is under the path on which an assumption that mentions the literal doesn't
+fail. Such a constant has the value of `rhs` whether or not `g` holds, as `Step.define_guarded_of_define` says, so that
+`g` is no dependency of it. -/
 def cyclicReps (sts : List Step) : List Term :=
   (blocksOf sts).flatMap fun b => if b.length ≤ 1 then [] else b.filterMap fun st => match st with
-    | .defineGuardedR c _ _ | .defineGuarded c _ _ =>
-      if __smtx_typeof (__eo_to_smt c) = SmtType.Bool then none else some c
+    | .defineGuardedR c _ _ | .defineGuarded c _ _ => some c
     | _ => none
 
 /-- The steps `sts` with those that `f` changes, and the clauses of these. -/
