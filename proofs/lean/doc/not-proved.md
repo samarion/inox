@@ -59,6 +59,11 @@ On the interpretations and the values:
   guard them where they leave the types of the input. An unknown lambda with a quantifier has no
   encoding there, since `ValueEncodes` relates the body of such a closure only for the lambdas of the
   input, and the guards of a quantifier are only shown to keep its truth for the quantifiers of the input.
+  Of this premise, the guarded program (`guardInterps`, [`GuardedProgram.lean`](../Inox/BagInput/GuardedProgram.lean))
+  only asks that the interpretations of the functions that `guardCheck` accepts be pure, and that the bodies of the
+  interpretations come to no assumption (`GuardedInterpsOk`). It doesn't follow for quantified interpretations of
+  guarded functions, because the guarded program lists other lambdas, see
+  [The guards of quantified interpretations](#the-guards-of-quantified-interpretations).
 - For `certifyTotal`, `O.AdmitsListed` of the program of the input with the interpretations. The oracle
   `noAsmOracle` meets it where the functions, the interpretations and the listed lambdas assume nothing.
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
@@ -418,6 +423,37 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
     at that instance, so `Interped` can't list it.
   - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
     `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
+
+## The guards of quantified interpretations
+
+The arms for bags next to function values move a solution of the input with the interpretations `is` to one of the
+input with `guardInterps C R0 Re is` (`GuardTransfer`, [`GuardedLinked.lean`](../Inox/BagInput/GuardedLinked.lean)),
+with the same values of the variables. This asks the two programs to admit the same values (`InterpsHyps.admitted`),
+so that the oracle lists, as a membership test, the same lambdas for both (`listedLams_interps`). Where the body of an
+interpretation of a guarded function has a quantifier, it doesn't:
+
+- The program with `is` lists the interpretation as a lambda, `([], qs, c)` (`interpLamsWith`), since `c` is not pure.
+  The guarded program lists `([], qs', guardWrap qs qs' xs y y0 c g)` instead, and the lambdas of `c` in the context of
+  the bindings of `guardWrap`.
+- So take `f : (Int) => {r: Int | r > 0}`, guarded, interpreted by `c = let h = (x: Int) => forall (y: Int). y == x in 1`
+  (the quantifier in the lambda makes the body impure), a variable `v : (Int) => Int` and the query `true`. The values
+  `v = ClosureV [q: Int] c (Env [] [])` make a solution of the input with `is`: the closure is admitted as a listed
+  lambda. The guarded program doesn't admit it, no closure equivalent to it by renaming checks there, and so the same
+  values are no solution of the guarded input.
+
+The premise is therefore narrowed rather than removed (`GuardedInterpsOk.guardedPure`). Removing it asks for a
+transfer that maps the values:
+
+1. A map `unguard` on values that replaces, in closures and in the values that they capture, the original lambda of a
+   guarded interpretation and those of its body by their guarded versions, and keeps the others.
+2. Admission: the guarded program admits `unguard v` where the program with `is` admits `v`, since the listed lambdas
+   correspond one to one (the guarded lambdas type as the originals do, `tcE_guardWrap`), and conversely.
+3. Evaluation: at values related by `unguard`, evaluation in the two programs agrees up to `unguard` wherever the guards
+   hold, which `GuardsRefined` gives at the arguments that the types admit. This is the step that is not known to hold:
+   a guard that fails makes the guarded closure stuck where the original has a result, and the equalities of function
+   values (`Equals`, `ExtEquals`) compare closures, which `unguard` changes.
+4. The truth of the queries at `vs` in the program with `is` is then that at `vs.map unguard` in the guarded program,
+   and `GuardTransfer` is stated at `vs.map unguard`.
 
 ## Maps with finite key sorts
 
