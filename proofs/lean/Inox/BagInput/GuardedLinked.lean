@@ -117,7 +117,8 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := js } Re).program
-        (lamEntries (withMerges C Re))) →
+        (lamEntries (withMerges C Re)) ∧
+        O1.TypesLams (withInterps C { R0 with interps := js } Re).program (typedEnc C R0 Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX

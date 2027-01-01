@@ -51,11 +51,13 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 
 /-- What the certificate gives for the lambdas of the input that `value-checks` lists: the entries
 of the encoded program, each entry of the input with its encoding, those with type parameters apart with
-these (`poly`), and the instances under which the bodies of the two programs type check. -/
+these (`poly`), the other lambdas of the input with their encodings (`more`), which no function of the input has, and
+the instances under which the bodies of the two programs type check. -/
 structure LamsCert where
   entries : List LambdaEntry
   certs : List (LambdaEntry × LamCert)
   poly : List (LambdaEntry × List Id × LamCert)
+  more : List (LambdaEntry × LamCert)
   inst : List Inst
   instE : List Inst
 

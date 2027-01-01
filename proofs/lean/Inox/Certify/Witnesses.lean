@@ -310,11 +310,11 @@ bodies of its functions, at the types of their closures, with
 the types of parameters at which the applications of these have values. Inox also types a closure where its
 applications have values of its type (`valLamRefs`), which it needs under total functions, as where the constraints
 say why these have values (`inLamRefs`). -/
-def lamRefsD (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
+def lamRefsD [TypedLams] (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
   clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0 ++ inLamRefs R r L0).map (·, fun _ => false)
 
 /-- The variables of the query that name lambdas of the input, at the types of their closures. -/
-def lamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
+def lamRefs [TypedLams] (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
   (lamRefsD R r L0).map Prod.fst
 
 theorem lamRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
@@ -730,10 +730,11 @@ theorem inLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
 /-- The variables of the query that name lambdas, and the calls that lift lambdas, hold function
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
-theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem lamRefsD_hold [TypedLams] [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
-    (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program) {L0 L : Link}
+    (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program)
+    (hTl : O.TypesLams R.program TypedLams.lams) {L0 L : Link}
     (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)
@@ -759,7 +760,7 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
       exact ⟨h1, h2, f, f', hf, fun _ h => by cases h⟩
     obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
     obtain ⟨bs', hc, f, f', hf⟩ :=
-      valLamRefs_hold hO hRsp hTW hR hit hDt hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+      valLamRefs_hold hO hRsp hTW hR hit hDt hcl0 (env := .Env [] bs) hTl (lamVarsG_of_linked hL hbs) hV t ht
     rw [h2] at hc
     cases bs' with
     | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
@@ -1163,16 +1164,16 @@ theorem mem_witNames {r : TermSteps} {n : native_String} :
 
 /-- The typed terms of the query whose arguments `witsOf` names: the variables of the input and the
 lambdas, with the types of parameters at which the applications of these have values. -/
-def witTerms (R : InputRead) (r : TermSteps) (L : Link) : List (TRef × (Ty → Bool)) :=
+def witTerms [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List (TRef × (Ty → Bool)) :=
   (typedRefs R r L).map (·, fun _ => false) ++ lamRefsD R r L
 
-theorem witTerms_refs {R : InputRead} {r : TermSteps} {L : Link} :
+theorem witTerms_refs [TypedLams] {R : InputRead} {r : TermSteps} {L : Link} :
     (witTerms R r L).map Prod.fst = typedRefs R r L ++ lamRefs R r L := by
   simp only [witTerms, lamRefs, List.map_append, List.map_map, Function.comp_def, List.map_id']
 
 /-- The arguments that the model of the query takes, where function values of its typed terms aren't
 of their types. -/
-def witsOf (R : InputRead) (r : TermSteps) (L : Link) : List ArgWit :=
+def witsOf [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List ArgWit :=
   let names := witNames r
   takeWits R r L names (witCands R r L names (witTerms R r L))
 
@@ -1268,7 +1269,7 @@ theorem inLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSt
   rw [h4]
   rfl
 
-theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem lamRefsD_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamRefsD { R with interps := is } r L = lamRefsD R r L := by
   have h1 : ∀ L', lamRefB { R with interps := is } L' = lamRefB R L' := fun L' => by
     funext c
@@ -1301,11 +1302,11 @@ theorem liftCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSt
   simp only [liftCalls, liftCallB, withRefs_interps, sig_interps, capTermB_interps]
   rfl
 
-theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem lamRefs_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamRefs { R with interps := is } r L = lamRefs R r L := by
   simp only [lamRefs, lamRefsD_interps]
 
-theorem witsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem witsOf_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     witsOf { R with interps := is } r L = witsOf R r L := by
   have h : ∀ names ws, takeWits { R with interps := is } r L names ws = takeWits R r L names ws := by
     intro names ws
