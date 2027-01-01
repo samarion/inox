@@ -29,7 +29,7 @@ same results at all own points `x` of its first parameter (`ExtOk`). `extX` (`In
 unfolded once or a few times (`unfoldCalls`, with the equations and the refinements of `callFacts`), and these
 equations, with hypotheses `H` about the ground subterms of `a` and `b`, entail `g x a = g x b` (`unfoldEqB`). The
 clause is then `(=> H (= c d))` for the classes `c` and `d` whose representations are `a` and `b`, found as `extX`
-finds them (`repItems`).
+finds them (`classDefItems`).
 
 The rule holds of any quotient and any function `g` that `ExtOk` is about: nothing in it is about bags. The pairs
 that it tries (`unfoldCands`) are the constructions of the representations among the terms of the steps, each with
@@ -171,14 +171,37 @@ def unfoldPairs (es : List FnDef) (T : List Id) (ts : List SmtTerm) (keep : SmtT
 
 variable (qs : List ClassSig)
 
-/-- Whether the terms `a` and `b` are representations of items of the quotient of the entry `e` (`repItems`), so that
+/-- Whether the head of `c` is a symbol of one of the functions `Rs`. -/
+def headIn (Rs : List Id) (c : SmtTerm) : Bool :=
+  match smtHead c with
+  | .UConst f _ => Rs.any fun g => decide (nm g = f)
+  | _ => false
+
+/-- The calls `J` with Boolean guards, by the normal forms `norm`: where `resItems` looks for calls. -/
+def resTab (norm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  (J.filter fun p => decide (__smtx_typeof p.1 = .Bool)).map fun p => (p.1, norm p.2)
+
+/-- The items of the quotient `q` of the fields `k.sel c` among `ts` of calls `c` of the functions `Rs`, whose results are
+their own classes, that the calls `N` (`resTab`) give values, by the normal forms `norm`, under their guards. -/
+def resItems (Rs : List Id) (norm : SmtTerm → SmtTerm) (N : List (SmtTerm × SmtTerm)) (k : ClassShape)
+    (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  ts.flatMap fun t => match t with
+    | .Apply _ c =>
+      if decide (k.sel c = t) && headIn Rs c then
+        match N.find? fun p => decide (p.2 = norm c) with
+        | some p => [(guardTests p.1, c, t)]
+        | none => []
+      else []
+    | _ => []
+
+/-- Whether the terms `a` and `b` are representations of items of the quotient of the entry `e` (`classDefItems`), so that
 its clauses for the pair are not empty. -/
 def unfoldKeep (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id)
-    (e : ExtSig) (a b : SmtTerm) : Bool :=
+    (Rs : List Id) (N : List (SmtTerm × SmtTerm)) (e : ExtSig) (a b : SmtTerm) : Bool :=
   match classShape D S e.q with
   | some k =>
-    let I := repItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
+    let I := classDefItems D S qs Γ F V ns norm J cs ps e.q k [a, b] ++ resItems Rs norm N k [a, b]
     I.any (fun i => decide (i.2.2 = a)) && I.any (fun i => decide (i.2.2 = b))
   | none => false
 
@@ -186,12 +209,12 @@ def unfoldKeep (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm
 the classes whose representations they are, found as `extClausesOf` finds them, under the hypotheses of the pair. -/
 def unfoldClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) (norm : SmtTerm → SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id)
-    (e : ExtSig) (prs : List (List SmtTerm × SmtTerm × SmtTerm)) : List SmtTerm :=
+    (Rs : List Id) (N : List (SmtTerm × SmtTerm)) (e : ExtSig) (prs : List (List SmtTerm × SmtTerm × SmtTerm)) : List SmtTerm :=
   match classShape D S e.q with
   | some k =>
     if qs.contains e.q then
       prs.flatMap fun (H, a, b) =>
-        let I := repItems D S qs Γ F V ns norm J cs ps e.q k [a, b]
+        let I := classDefItems D S qs Γ F V ns norm J cs ps e.q k [a, b] ++ resItems Rs norm N k [a, b]
         (I.filter fun i => decide (i.2.2 = a)).flatMap fun i =>
           (I.filter fun j => decide (j.2.2 = b)).filterMap fun j =>
             let t := SmtTerm.eq i.2.1 j.2.1
@@ -200,6 +223,22 @@ def unfoldClausesOf (Γ : List (Id × Ty)) (F V : List Id) (ns : List ClassSig) 
   | none => []
 
 end Check
+
+/-- The values of `e` are results of calls of the function `g` on one argument, without type arguments. -/
+def classLeavesB (g : Id) : Expr → Bool
+  | .FunctionInvocation f [] [_] => decide (f = g)
+  | .IfExpr _ a b => classLeavesB g a && classLeavesB g b
+  | .Let _ _ b => classLeavesB g b
+  | .Assume _ b => classLeavesB g b
+  | _ => false
+
+/-- The functions of the equations of `r` whose results are of the quotient `q` of `ns`, and whose bodies give results
+of calls of its class function: these are own classes. -/
+def resFns (r : TermSteps) (ns : List ClassSig) (q : ClassSig) : List Id :=
+  if q ∈ ns then
+    (((funEqs r).map Inox.Rules.eqDef).filter fun e => !e.sig.app && tyBeq e.sig.ret (.ADTType q.d []) &&
+      classLeavesB q.g e.body).map (·.sig.name)
+  else []
 
 /-- The clauses of the entries `xs` for the pairs of the terms of the steps of `r` that one unfolding proves equal,
 with the functions of the equations of `r`, of which those of `T` have values at all arguments. The pairs are proved
@@ -220,9 +259,10 @@ def unfoldX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) (xs : List Ex
       let cs := defCases r
       fun J =>
         let J' := leastGuards J
+        let N := resTab norm J'
         (xs.map fun e =>
-          (e, unfoldPairs D S es T ts (unfoldKeep D S qs Γ F V ns norm J' cs ps e) e)).flatMap fun (e, prs) =>
-          unfoldClausesOf D S qs Γ F V ns norm J' cs ps e prs
+          (e, unfoldPairs D S es T ts (unfoldKeep D S qs Γ F V ns norm J' cs ps (resFns r ns e.q) N e) e)).flatMap fun (e, prs) =>
+          unfoldClausesOf D S qs Γ F V ns norm J' cs ps (resFns r ns e.q) N e prs
     else fun _ => []
 
 section Sound
@@ -430,6 +470,140 @@ theorem unfoldEqB_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataC
     eval_eq_trV'] at he
   simpa using he
 
+variable (G O P D) in
+/-- The calls of `s` to arguments of its types give values of the quotient `q` that are their own classes. -/
+def ResOk (q : ClassSig) (s : Sig) : Prop :=
+  s.app = false ∧ ∀ n vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    fcall G O P n s.name [] [] vs = .Ok v →
+      ∃ w, HasV D w (.ADTType q.d []) ∧ ClassOf G O P D q w w ∧ trV D w = trV D v
+
+omit [FunTyping] in
+/-- A value of a body that `classLeavesB` accepts is one of a call of the function. -/
+theorem classLeaves_ok {g : Id} (e : Expr) : classLeavesB g e = true → ∀ {n : Int} {env : Env} {w : Value},
+    feval G O P n env e = .Ok w → ∃ u, fcall G O P n g [] [] [u] = .Ok w := by
+  fun_induction classLeavesB g e with
+  | case1 f a =>
+    intro hc n env w he
+    simp only [decide_eq_true_eq] at hc
+    subst hc
+    rw [fevalA] at he
+    ok_split he
+    rename_i vs hvs
+    rw [feval_listA] at hvs
+    ok_split hvs
+    rename_i u hu
+    rw [feval_listA] at hvs
+    cases hvs
+    exact ⟨u, by rw [Inox.Lowered.fcall_nil_tenv] at he; exact he⟩
+  | case2 c a b iha ihb =>
+    intro hc n env w he
+    simp only [Bool.and_eq_true] at hc
+    rw [fevalA] at he
+    ok_split he
+    split at he
+    · exact iha hc.1 he
+    · exact ihb hc.2 he
+  | case3 y a b ih =>
+    intro hc n env w he
+    rw [fevalA] at he
+    ok_split he
+    exact ih hc he
+  | case4 p b ih =>
+    intro hc n env w he
+    rw [fevalA] at he
+    ok_split he
+    split at he
+    · exact ih hc he
+    · cases he
+  | case5 => intro hc; cases hc
+
+/-- **The items of `resItems` are items** where the calls of the functions `Rs` give own classes. -/
+theorem resItems_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
+    {norm : SmtTerm → SmtTerm} (hnorm : ∀ c, Called G O P D S M (norm c) ↔ Called G O P D S M c)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {q : ClassSig} (hq : ClassOk G O P D q)
+    {k : ClassShape} (hk : classShape D S q = some k) {Rs : List Id}
+    (hR : ∀ s ∈ S, s.name ∈ Rs → ResOk G O P D q s) {ts : List SmtTerm} :
+    ∀ it ∈ resItems Rs norm (resTab norm J) k ts, TestedOk G O P D q M it := by
+  obtain ⟨fx, hc, -, -, -, -, -, -, -, -, hD, -, -⟩ := classShape_spec hk
+  intro it hit
+  unfold resItems at hit
+  obtain ⟨t, -, ht⟩ := List.mem_flatMap.mp hit
+  split at ht
+  swap
+  · cases ht
+  next h c =>
+  split at ht
+  swap
+  · cases ht
+  next hcond =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+  obtain ⟨hsel, hhead⟩ := hcond
+  split at ht
+  swap
+  · cases ht
+  next p hp =>
+  have hn := List.find?_some hp
+  obtain ⟨p, hpJ, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some hp)
+  obtain ⟨hpJ, hb⟩ := List.mem_filter.mp hpJ
+  simp only [decide_eq_true_eq] at hb hn
+  obtain rfl := List.mem_singleton.mp ht
+  refine ⟨fun g hg => ?_, fun htest => ?_⟩
+  · simp only [guardTests] at hg
+    split at hg
+    · cases hg
+    · obtain rfl := List.mem_singleton.mp hg
+      exact eval_bool hty hw hb
+  have hcall : Called G O P D S M c :=
+    (hnorm _).mp (hn ▸ (hnorm _).mpr (hJ p hpJ (by
+      by_cases h1 : p.1 = .Boolean true
+      · rw [h1]; simp only [__smtx_model_eval]
+      · exact htest _ (by simp [guardTests, h1]))))
+  obtain ⟨s, hs, us, vs, rfl, hus, hvs, n, v, hr⟩ := hcall
+  have hsR : s.name ∈ Rs := by
+    simp only [headIn, smtHead_spine, smtHead] at hhead
+    obtain ⟨g, hg, he⟩ := List.any_eq_true.mp hhead
+    rw [← nm_inj (of_decide_eq_true he)]
+    exact hg
+  obtain ⟨happ, hres⟩ := hR s hs hsR
+  rcases hr with ⟨hp, hf⟩ | ⟨h, -⟩
+  swap
+  · rw [happ] at h; cases h
+  obtain ⟨w, hwT, hcl, htr⟩ := hres n vs v hvs hf
+  have hM : __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef D).ty) us) = trV D w := by
+    rw [eval_spine M _ _ rfl, hus, htr]
+    exact (hC n).1 s hs hp [] vs v hvs hf
+  obtain ⟨x, rfl⟩ := hq.shape w hwT
+  rw [← hsel]
+  exact ⟨x, _, hwT, hcl, hwT, hcl, hM, eval_sel1 (dataOk_of_check hD) hc hM⟩
+
+/-- **The functions of `resFns` give own classes**: their bodies, which give their values, give results of calls of the
+class function, which are own classes. -/
+theorem resFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {ns qs : List ClassSig}
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hCT : ∀ n, CallTy G O P (dataOf r) (sigsR r) n)
+    (hEB : ∀ e ∈ (funEqs r).map Inox.Rules.eqDef, DefOk G O P (dataOf r) (sigsR r) e)
+    (hPO : ∀ q ∈ ns, PartsOwn G O P (dataOf r) qs q) :
+    ∀ q, ∀ s ∈ sigsR r, s.name ∈ resFns r ns q → ResOk G O P (dataOf r) q s := by
+  intro q s hs hin
+  unfold resFns at hin
+  split at hin
+  swap
+  · cases hin
+  next hq =>
+  obtain ⟨e, he, hname⟩ := List.mem_map.mp hin
+  obtain ⟨he, hc⟩ := List.mem_filter.mp he
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨happ, hret⟩, hleaf⟩ := hc
+  have hret := tyBeq_eq _ _ hret
+  obtain ⟨hmem, hbody, hbty, -⟩ := hEB e he
+  obtain rfl : e.sig = s := List.inj_on_of_nodup_map hS.nodup hmem hs hname
+  refine ⟨happ, fun n vs v hvs hc => ?_⟩
+  obtain ⟨bs, m, w, -, hE, hb, htr⟩ := hbody.run hvs hc
+  have hwT := (ev hO hty hS hP.2.1 (hCT m) hbty _ _ hE hb).1
+  rw [hret] at hwT
+  obtain ⟨u, hu⟩ := classLeaves_ok _ hleaf hb
+  exact ⟨w, hwT, ((hPO q hq) m u w hu hwT).1, htr⟩
+
 /-- **The classes that one unfolding at a fresh point proves equal are equal** in the intended models, where equal
 results at all own points make the classes of two representations the same (`ExtOk`), the functions of the equations
 are those of the program (`DefOk`), and those of `T` have values at all arguments. -/
@@ -455,6 +629,7 @@ theorem unfoldX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermStep
     (hEB : ∀ e ∈ (funEqs r).map Inox.Rules.eqDef, DefOk G O P (dataOf r) (sigsR r) e)
     (hT : ∀ s ∈ sigsR r, s.name ∈ T → TotalSig G O P (dataOf r) s) :
     ∀ c ∈ unfoldX r ps qs ns xs T J, __smtx_model_eval M c = .Boolean true := by
+  have hR := resFns_ok hO hty hS hP hCT hEB hPO (ns := ns)
   intro c hc
   unfold unfoldX at hc
   split at hc
@@ -510,7 +685,7 @@ theorem unfoldX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermStep
   · cases hc
   next het =>
   cases hc
-  have hbase : ∀ ts, ∀ it ∈ baseItems (dataOf r) (sigsR r) qs
+  have hbase : ∀ ts, ∀ it ∈ classRepItems (dataOf r) (sigsR r) qs
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (freeFineData (dataOf r) qs
         (ns.flatMap (·.bad)).eraseDups) (ns.flatMap (·.bad)).eraseDups ns (normCall (Inox.Rules.pathsI r))
         (leastGuards J) (defCases r) ps e.q k ts, TestedOk G O P (dataOf r) e.q M it := by
@@ -529,13 +704,17 @@ theorem unfoldX_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) {r : TermStep
         obtain ⟨v', h1, -, h2⟩ := hvars _ hqe x hx
         cases hv.symm.trans h1
         exact h2) (fun y hy T v w a b c => hparts _ hqe y hy T v w a b c) hw hC hV hk _ h
-  have hit : ∀ {t it}, it ∈ (repItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k [ta, tb]).filter
+  have hit : ∀ {t it}, it ∈ (classDefItems (dataOf r) (sigsR r) qs _ _ _ ns _ _ _ ps e.q k [ta, tb] ++
+      resItems (resFns r ns e.q) (normCall (Inox.Rules.pathsI r))
+        (resTab (normCall (Inox.Rules.pathsI r)) (leastGuards J)) k [ta, tb]).filter
       (fun i => decide (i.2.2 = t)) → TestedOk G O P (dataOf r) e.q M it ∧ it.2.2 = t := fun h => by
     obtain ⟨h, ht⟩ := List.mem_filter.mp h
     refine ⟨?_, of_decide_eq_true ht⟩
     rcases List.mem_append.mp h with h | h
-    · exact hbase _ _ h
-    · exact defItems_ok hty hw hk (defCases_ok hsat) hbase _ _ h
+    · rcases List.mem_append.mp h with h | h
+      · exact hbase _ _ h
+      · exact defItems_ok hty hw hk (defCases_ok hsat) hbase _ _ h
+    · exact resItems_ok hty hw hC hnorm hJ (hok _ hqe) hk (hR e.q) _ h
   obtain ⟨⟨hib, hio⟩, rfl⟩ := hit hi
   obtain ⟨⟨hjb, hjo⟩, rfl⟩ := hit hj
   obtain ⟨fx, hf, -, -, -, -, -, -, -, -, hD, -, -⟩ := classShape_spec hk

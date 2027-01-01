@@ -861,12 +861,33 @@ theorem ok_mergedArg {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
         ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hav ha) fun _ _ =>
         ok_bind (ok_meaning _ _) fun _ _ => ok_pure hav
 
+theorem fnCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) : ∀ n t, fnCalls o n t = []
+  | 0, _ => rfl
+  | n + 1, t => by
+    unfold fnCalls
+    simp only [h, Bool.false_eq_true, ↓reduceIte, List.flatMap_eq_nil_iff]
+    exact fun a _ => fnCalls_none h n a
+
+/-- Where no call is merged, `mergeCalls` keeps the state. -/
+theorem mergeCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) (r : SmtTerm → SmtTerm → G SmtTerm)
+    (cond : SmtTerm) (k0 k1 : Nat) : G.mergeCalls o r cond k0 k1 = pure () := by
+  have hc : ∀ gs, callsOf o gs = [] := fun gs => by
+    unfold callsOf
+    simp only [fnCalls_none h, List.map_nil]
+    rw [List.flatMap_eq_nil_iff.mpr (fun _ _ => rfl)]
+    rfl
+  have ht : ∀ T E, toMerge o T E = [] := fun T E => by unfold toMerge; simp [hc, callsByFn]
+  funext s
+  simp only [G.mergeCalls, ht, List.isEmpty_nil, ↓reduceIte]
+  rfl
+
 theorem ok_mergeLoop {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm → G SmtTerm}
-    (hr : ∀ q a, isB q → Free isC a → Ok isB isC (r q a) (Free isC)) {cond : SmtTerm} (hc : Free isC cond) :
+    (hr : ∀ q a, isB q → Free isC a → Ok isB isC (r q a) (Free isC)) {cond : SmtTerm} (hc : Free isC cond)
+    (ms0 : List (SmtTerm × SmtTerm)) :
     ∀ (k : Nat) (ms : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))) (mb : List (List SmtTerm × SmtTerm))
       (T E : List (SmtTerm × SmtTerm × Tag)),
       (∀ x ∈ ms, Free isC x.1.1 ∧ Free isC x.2.1) → (∀ y ∈ mb, isB y.2 ∧ Free isC y.2) → GFree isC T → GFree isC E →
-      Ok isB isC (G.mergeLoop o r cond k ms mb T E) (fun TE => GFree isC TE.1 ∧ GFree isC TE.2)
+      Ok isB isC (G.mergeLoop o r cond ms0 k ms mb T E) (fun TE => GFree isC TE.1 ∧ GFree isC TE.2)
   | 0, _, _, T, E, _, _, hT, hE => by unfold G.mergeLoop; exact ok_pure ⟨hT, hE⟩
   | _ + 1, [], _, T, E, _, _, hT, hE => by unfold G.mergeLoop; exact ok_pure ⟨hT, hE⟩
   | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E, hms, hmb, hT, hE => by
@@ -874,6 +895,10 @@ theorem ok_mergeLoop {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
     have htc : Free isC tc := (hms _ List.mem_cons_self).1
     have hec : Free isC ec := (hms _ List.mem_cons_self).2
     unfold G.mergeLoop
+    refine ok_bind ok_get fun _ _ => ?_
+    dsimp only
+    split
+    · exact ok_mergeLoop hG hr hc ms0 k rest mb T E (fun x hx => hms x (List.mem_cons_of_mem _ hx)) hmb hT hE
     refine ok_bind (ok_fresh_free hG _) fun v hv => ?_
     refine ok_bind (ok_mergedBlocker hG hmb) fun bmb hbmb => ?_
     obtain ⟨bm, mb'⟩ := bmb
@@ -886,7 +911,7 @@ theorem ok_mergeLoop {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
     have hcall := free_foldl_apply hL (free_spineOf tc htc).1 hargs
     refine ok_bind (ok_guarded _ _ _ fun _ => free_eq hL hv hcall) fun _ _ => ?_
     refine ok_bind (ok_meaning _ _) fun _ _ => ?_
-    refine ok_mergeLoop hG hr hc k _ mb' _ _ ?_ hmb' (gfree_replaceCall hL hv hT) (gfree_replaceCall hL hv hE)
+    refine ok_mergeLoop hG hr hc ms0 k _ mb' _ _ ?_ hmb' (gfree_replaceCall hL hv hT) (gfree_replaceCall hL hv hE)
     intro x hx
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
     have := hms y (List.mem_cons_of_mem _ hy)
@@ -909,17 +934,19 @@ theorem ok_mergeCalls {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
   have hT : GFree isC ((st.clauses.guarded.drop k0).take (k1 - k0)) :=
     fun q hq hh => hgs q (List.mem_of_mem_drop (List.mem_of_mem_take hq)) hh
   have hE : GFree isC (st.clauses.guarded.drop k1) := fun q hq hh => hgs q (List.mem_of_mem_drop hq) hh
-  refine ok_bind (ok_mergeLoop hG hr hc _ _ [] _ _ (fun x hx => ⟨free_callsOf hT _ (mem_toMerge hx).1,
+  refine ok_bind (ok_mergeLoop hG hr hc _ _ _ [] _ _ (fun x hx => ⟨free_callsOf hT _ (mem_toMerge hx).1,
     free_callsOf hE _ (mem_toMerge hx).2⟩) (by simp) hT hE) fun TE hTE => ?_
   obtain ⟨T', E'⟩ := TE
   obtain ⟨hT', hE'⟩ := hTE
   refine fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, hs.reads, fun q hq hh => ?_⟩⟩
-  change q ∈ s.clauses.guarded ++ T' ++ E' at hq
+  change q ∈ st.clauses.guarded.take k0 ++ T' ++ E' ++ s.clauses.guarded.drop k0 at hq
   rcases List.mem_append.mp hq with hq | hq
   · rcases List.mem_append.mp hq with hq | hq
-    · exact hs.guarded q hq hh
-    · exact hT' q hq hh
-  · exact hE' q hq hh
+    · rcases List.mem_append.mp hq with hq | hq
+      · exact hgs q (List.mem_of_mem_take hq) hh
+      · exact hT' q hq hh
+    · exact hE' q hq hh
+  · exact hs.guarded q (List.mem_of_mem_drop hq) hh
 
 /-- **The generator keeps its paths apart**: on a path of a blocker, of an expression that mentions
 none of the blockers that `isC` says, what each case gives mentions none of them, and the paths that it

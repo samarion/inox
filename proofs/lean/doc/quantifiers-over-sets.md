@@ -96,3 +96,24 @@ the parallel run and is accepted alone, in 213 s).
   bit-vectors have none), so the empty set of such elements has no element.
 - Parts of sets that are variables of the input of other types than integers (`L.sd` is still for
   integers only).
+
+## Instances at variables of the query of any type (varInst)
+
+`varInst` (Reached/Lambdas.lean) puts a variable of the query in an instance of a quantifier. It
+took only variables of integers, Booleans and datatypes (`simpleEq`, `tyOfD`, `flatTy`).
+
+- The typing premise `hTy` of its soundness needed no new premise of `TagSound`: `AdtOk` already
+  determines (`DetC`) the typing of every variable of the query, of any type, in the empty
+  environment (`hTy_of_adtOkNF`). Only the move to the environment of the quantifier was limited
+  to flat types. `LinkTruth.guarded`, `guardRefs` and `boundTypings` are not needed.
+- `has_type_det_env` (Reached/Check.lean) does the move for the types of `fixedTy`: integers,
+  Booleans, reals, strings, bit-vectors, datatypes without type arguments, and sets, maps and
+  tuples of these. Their typing reads no variable of the environment (`fixedTy_closed`, through
+  `QE.has_type` and `pair_type`).
+- `tyOfD` reads reals, strings, sets and maps from their SMT sorts (`tyOfD_bind` in
+  Reached/Sound.lean), and `varInst` compares types with `tyEqB`.
+
+Not covered: bit-vectors stay out of `tyOfD`, since the SMT sort does not tell signed from
+unsigned; tuples too, since their sort is a datatype of the encoding. Datatypes with type
+arguments and function types are not `fixedTy` (their typing reads type variables, or is not
+determined by `AdtOk`).

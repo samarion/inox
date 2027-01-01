@@ -1476,6 +1476,10 @@ same results at the same arguments whatever the oracle answers, so their extensi
 equalities are determined alike (`ext_equal_same`). Such steps deeper inside an operand, as
 in the argument of a call, are those of `extStep` above.
 
+The normal form that the solver takes of nested quantifiers names all of their variables anew, also those that lambdas in
+the body capture. The step is checked with the names that it gives them (`renQuants`, `stepNames`,
+[`OwnNames.lean`](../Inox/Joined/OwnNames.lean)), and renaming the variables back to the stated ones is a step of its own.
+
 The simplifier puts the value of a let into the lambdas of its body in one step, from
 `let m = n * n in k(x => x + m)` to `k(x => x + n * n)`. The closures of the two lambdas capture different
 values, so `letStep` ([`LetSteps.lean`](../Inox/Joined/LetSteps.lean)) takes the step as several ones that
@@ -1587,7 +1591,8 @@ differ.
   as the constraint (`InputRead.opened` of [`NamedExists.lean`](../Inox/Joined/NamedExists.lean), `existsWhy` of
   [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or an
   implication, the variable has any value where the quantifier doesn't hold, so its type must have one. The quantifier may be anywhere
-  under the connectives (`negQs`), as in `(c > 1 ∧ ∃ n. …) ∨ c < 0` or `(∀ n. …) → c < 1`. Where functions are total, the body has at
+  under the connectives and in the branches of conditionals (`negQs`), as in `(c > 1 ∧ ∃ n. …) ∨ c < 0`,
+  `(∀ n. …) → c < 1` or `if c < 0 then true else ∃ n. …`. Where functions are total, the body has at
   that value the truth of the quantifier, and takes its place. The body may get stuck at the value under `PartialFunctions`, where it
   takes the place of the quantifier where nothing else is evaluated after it, and otherwise follows the quantifier: `¬∀ n. φ ∧ ¬φ`, or
   `(∀ n. φ) ∨ φ` (`openQs`). The lets of the
@@ -1607,6 +1612,9 @@ differ.
   quantifier holds, or its body fails at the variable (`InputRead.failed` of
   [`NamedFails.lean`](../Inox/Joined/NamedFails.lean)). The variable has any value where the quantifier holds, so its type must have
   one. The link takes what the query says of the failure of the quantifier from this constraint (`InputRead.failsOf`).
+  Below a quantifier that the constraints negate, as in `∃ n. ∀ m. φ`, the query has the instance at the counterexample in the
+  place of the quantifier itself. Where functions are total, the two have the same truth, so the input is also read with the
+  instance in the other constraints (`atFail`).
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of

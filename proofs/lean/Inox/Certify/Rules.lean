@@ -244,7 +244,7 @@ def TagSound (check : TermSteps → TagEnv → Term → Bool) : Prop :=
     (_hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
     (_halls : AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls)
-    (_hbound : L.fnT.isEmpty = true → ∀ x A, Inox.Bridge.flatTy A = true →
+    (_hbound : L.fnT.isEmpty = true → ∀ x A, Inox.Bridge.fixedTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w)
     (_hAdt : L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
@@ -4412,7 +4412,7 @@ theorem holds_coveredITExt {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (ht
     (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
     (halls : AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls)
-    (hbound : L.fnT.isEmpty = true → ∀ x A, Inox.Bridge.flatTy A = true →
+    (hbound : L.fnT.isEmpty = true → ∀ x A, Inox.Bridge.fixedTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w)
     (hAdt : L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
@@ -4528,7 +4528,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     hqp htot hAdt hTysG hTr hTV hAns hGd hlf hLam hLr hLv hPX => ?_
   have hFC := checksOk_freeChecks (R := R) hsrc hAns
   have hFr := freeOk_freeFns (R := R) hsrc hAns
-  have hbound : L.fnT.isEmpty = true → ∀ x A, Inox.Bridge.flatTy A = true →
+  have hbound : L.fnT.isEmpty = true → ∀ x A, Inox.Bridge.fixedTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
       ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w := fun _ x A _ hx => htot x A hx
   have hC : Inox.Rules.RulesCtx G O (linkProgram R r L) (dataOf r) (sigsR r)

@@ -222,6 +222,16 @@ def letCall (e' : Expr) : Option (Id × Id × List Expr) :=
   | .FunctionInvocation g _ (.FunctionInvocation c _ [] :: _) :: es => some (g, c, es.reverse)
   | _ => none
 
+/-- The operands `es` of a conjunction or a disjunction with the first ones grouped as the query groups them, whose operands are
+`es'` (`lowersCheck`). -/
+def groupAs (es es' : List Expr) : List Expr :=
+  let first (c : List Expr → Expr) (ys : List Expr) : List Expr :=
+    if 2 ≤ ys.length && es.length + 1 == es'.length + ys.length then c (es.take ys.length) :: es.drop ys.length else es
+  match es' with
+  | .Or ys :: _ => first .Or ys
+  | .And ys :: _ => first .And ys
+  | _ => es
+
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
 inlined: its parameters are then its arguments. -/
@@ -229,7 +239,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
   | 0, _, _ => {}
   | n + 1, e, e' =>
     let all (es es' : List Expr) : Names :=
-      (es.zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
+      ((groupAs es es').zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
     -- an expression that the query has under an assumption, as that of a typing
     let under (e e' : Expr) : Names := match e' with
       | .Assume _ b' | .PropAssume _ b' => pairsI I n e b'
@@ -926,7 +936,7 @@ quantifier and `e'` the variable, `n` deep. -/
 def truthNames : Nat → Expr → Expr → List (Id × Expr)
   | 0, _, _ => []
   | n + 1, e, e' =>
-    let all (es es' : List Expr) : List (Id × Expr) := (es.zip es').flatMap fun (a, a') => truthNames n a a'
+    let all (es es' : List Expr) : List (Id × Expr) := ((groupAs es es').zip es').flatMap fun (a, a') => truthNames n a a'
     match e, e' with
     | .Forall ps b, .Variable y => [(y, .Forall ps b)]
     | e, .Assume _ b' | e, .PropAssume _ b' => truthNames n e b'

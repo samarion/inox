@@ -17,7 +17,7 @@ import all Logos.Sexp
 /-!
 # The check accepts the calls of the generator's sites
 
-`enablesSemBQ_of_sites` puts `site_red_kept` into `enablesSemBQ_of_reach`: the Enables check accepts a call
+`enablesSemBQ_of_sites` puts `site_red_kept_neg` into `enablesSemBQ_of_reach_neg`: the Enables check accepts a call
 target `c` under the blockers `bs` where, for each blocker and each candidate call of `c`, the literals clash,
 or the blocker is the image of the blocker of a site of the generator's run on the body of an equation, the
 activation of an activated call `j` of the function is the image of the start of the run, and the candidate is
@@ -107,9 +107,9 @@ theorem enablesSemBQ_of_sites (sc : CondSrc) (p : Paths) (J cands : List (SmtTer
           (∀ x, substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = w (plainOf x)) ∧
           q.2 = substSmt (bindParams e.params (smtArgs j.2)) fi ∧
           (∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs) ∧
-          (∀ r ∈ P, Blk o r.1) ∧ KeptConds o e₀ ∧ KeptCalls o e₀ ∧ Site o start e₀ P g fi) :
+          (∀ r ∈ P, Blk o r.1) ∧ KeptCondsNeg o e₀ ∧ KeptCalls o e₀ ∧ Site o start e₀ P g fi) :
     enablesSemBQ sc p J cands c bs = true := by
-  refine enablesSemBQ_of_reach sc p J cands c bs fun b hb q hq hqc => ?_
+  refine enablesSemBQ_of_reach_neg sc p J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
   · exact .inl h
   obtain ⟨o, w, start, e₀, g, fi, P, j, e, lhs, hO, hw, hwc, hsc, hbg, hj, hj1, he, het, hh, hpb, hσ, hq2,
@@ -117,7 +117,10 @@ theorem enablesSemBQ_of_sites (sc : CondSrc) (p : Paths) (J cands : List (SmtTer
   by_cases hcl : clashK (p.withNorm (p.under (__eo_to_smt b))) = true
   · exact .inl hcl
   have hcl' : clashK (p.withNorm (p.under (__eo_to_smt b))) = false := by simpa using hcl
-  refine .inr ⟨j, hj, ?_, e, he, lhs, e₀, het, hh, hpb, ?_⟩
+  by_cases hcn : clashK (withNeg (p.withNorm (p.under (__eo_to_smt b)))) = true
+  · exact .inr (.inl hcn)
+  have hcn' : clashK (withNeg (p.withNorm (p.under (__eo_to_smt b)))) = false := by simpa using hcn
+  refine .inr (.inr ⟨j, hj, ?_, e, he, lhs, e₀, het, hh, hpb, ?_⟩)
   · -- the activation of `j` is known true: the path of the site goes back to `start`
     obtain ⟨L, s, hL, _⟩ := hs
     rw [hbg] at hcl' ⊢
@@ -127,8 +130,8 @@ theorem enablesSemBQ_of_sites (sc : CondSrc) (p : Paths) (J cands : List (SmtTer
       fun l hl => withNorm_sub p _ l (under_sub p _ l hl)
     rw [hj1]
     exact known_of_mem_clash hcl' hm
-  · rw [hbg] at hcl' ⊢
-    obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_kept hO p hw hwc hcl' hrow hblk hkept hs
+  · rw [hbg] at hcn' ⊢
+    obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_kept_neg hO p hw hwc hcn' hrow hblk hkept hs
     obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
     refine ⟨L, plainOf s, fun x v hx => by rw [hσ]; exact hred x v hx, hr, ?_⟩
     rw [hq2, hfi hk hu]
@@ -145,7 +148,7 @@ through the view `w` of the instance (`PrintedAs`), its steps among those before
 the rows, the fresh blockers and the site then follow (`defs_of_printed`, `bodyRows_blk`, `bodySites_site`).
 What is left: the printed instance (the view `w`, `Homo`, with the fresh blockers and `start` constants, the
 parameters of `j` in place of those of the body on the conditions, and the candidate the site's call with them
-in place), and the kept conditions and calls (`KeptConds`, `KeptCalls`).
+in place), and the kept conditions and calls (`KeptCondsNeg`, `KeptCalls`).
 
 On the view: Inox prints an instance of a template (`Unfold`, `Instance`) as the template with one substitution,
 of the parameters by the arguments and of the symbols that the template makes by those of the instance; so, in
@@ -171,7 +174,7 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
           paramsB e.params (smtArgs j.2) = true ∧
           (∀ x, substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = w (plainOf x)) ∧
           q.2 = substSmt (bindParams e.params (smtArgs j.2)) fi ∧
-          KeptConds o e₀ ∧ KeptCalls o e₀) :
+          KeptCondsNeg o e₀ ∧ KeptCalls o e₀) :
     enablesSemBQ sc (pathsSemP p0 cyc done) J cands c bs = true := by
   refine enablesSemBQ_of_sites sc _ J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
