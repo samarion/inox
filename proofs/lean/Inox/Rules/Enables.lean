@@ -711,6 +711,128 @@ theorem called_of_reachedG {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : S
   · exact hc.mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK' h)
   · exact hc.mp (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK' (hp ▸ h))
 
+/-- The value that `blkVal` gives a constant is its value. -/
+theorem blkVal_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) {b : SmtTerm} {v : Bool}
+    (h : blkVal p.mergeDefs K b = some v) : __smtx_model_eval M b = SmtValue.Boolean v := by
+  unfold blkVal at h
+  split at h
+  · cases h
+  · next d ds hd =>
+    have hmem : d ∈ (p.defs.filter fun e => decide (e.1 = b)).map (·.2) := by
+      have : p.mergeDefs.dl b = (p.defs.filter fun e => decide (e.1 = b)).map (·.2) := rfl
+      rw [← this, hd]
+      exact List.mem_cons_self
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hmem
+    obtain ⟨he, hb⟩ := List.mem_filter.mp he
+    split at h
+    · next w hw =>
+      cases h
+      exact hK _ (known_mem hw)
+    · split at h
+      · next hv =>
+        split at h
+        · next w hr =>
+          cases h
+          have heq := eval_eq_true_eq (hM.defs e he) (ne_regLan_of_valueSortB hty hM.wf hv)
+          rw [of_decide_eq_true hb] at heq
+          rw [heq, ← eval_red hty hM.wf hK, hr]
+          simp [__smtx_model_eval]
+        · cases h
+      · cases h
+
+theorem condVal_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm} {v : Bool}
+    (h : condVal p.mergeDefs K c = some v) : __smtx_model_eval M c = SmtValue.Boolean v := by
+  unfold condVal at h
+  split at h
+  · exact blkVal_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+  · split at h
+    · next w hr =>
+      cases h
+      rw [← eval_red hty hM.wf hK, hr]
+      simp [__smtx_model_eval]
+    · cases h
+
+/-- `pickTop` keeps the value. -/
+theorem eval_pickTop {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm) :
+    __smtx_model_eval M (pickTop p.mergeDefs K t) = __smtx_model_eval M t := by
+  fun_induction pickTop p.mergeDefs K t with
+  | case1 c x y hv ih =>
+    rw [ih]
+    conv_rhs => rw [__smtx_model_eval]
+    rw [condVal_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK hv]
+    rfl
+  | case2 c x y hv ih =>
+    rw [ih]
+    conv_rhs => rw [__smtx_model_eval]
+    rw [condVal_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK hv]
+    rfl
+  | case3 => rfl
+  | case4 => rfl
+
+theorem pickBinds_sound {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    ∀ e ∈ pickBinds p.mergeDefs K, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+  intro e he
+  obtain ⟨e', he', he⟩ := List.mem_filterMap.mp he
+  dsimp only at he
+  split at he
+  · next hph =>
+    cases he
+    have h := binds_sound hM hty e' he'
+    exact ⟨⟨h.1.1, hph⟩, h.2.trans (eval_pickTop hO hTW hty hS hP hEnv hcs hp hM hJ hK _).symm⟩
+  · cases he
+
+theorem eval_pickNorm {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm) :
+    __smtx_model_eval M (pickNorm p.mergeDefs K t) = __smtx_model_eval M t :=
+  (eval_flatT M _).trans (eval_normT (pickBinds_sound hO hTW hty hS hP hEnv hcs hp hM hJ hK) 8 t)
+
+/-- A call that evaluation goes through with the conditionals that the literals decide taken to their branch
+(`mergeLeaf`) gives a value. -/
+theorem called_of_mergeLeaf {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
+    (h : mergeLeaf (condSrcOf r) p p.mergeDefs J K c = true) : Called G O P D S M c := by
+  have hf := eval_pickNorm hO hTW hty hS hP hEnv hcs hp hM hJ hK
+  have hc : Called G O P D S M (spine (smtHead c) ((smtArgs c).map (pickNorm p.mergeDefs K))) ↔
+      Called G O P D S M c := called_map hf
+  have hK' : KSound M (K ++ K.map fun l => (pickNorm p.mergeDefs K l.1, l.2)) := by
+    refine kSound_append hK fun k hk => ?_
+    obtain ⟨k, hk', rfl⟩ := List.mem_map.mp hk
+    exact (hf k.1).trans (hK k hk')
+  have hJ' : Inv G O P D S M (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map (pickNorm p.mergeDefs K)))) := by
+    intro j hj hv
+    rcases List.mem_append.mp hj with hj | hj
+    · exact hJ j hj hv
+    · obtain ⟨j', hj', rfl⟩ := List.mem_map.mp hj
+      exact (called_map hf).mpr (hJ j' hj' hv)
+  simp only [mergeLeaf, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with ⟨j, hj, hjq, hk⟩ | h | h
+  · exact hc.mp (hjq ▸ hJ j hj (hK' _ (known_mem hk)))
+  · exact hc.mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK' h)
+  · exact hc.mp (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK' (hp ▸ h))
+
+/-- A call that evaluation goes through in each case of the disjunctions that the literals make true
+(`reachedMerged`) gives a value. -/
+theorem called_of_reachedMerged {c : SmtTerm} : ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K →
+    reachedMerged (condSrcOf r) p p.mergeDefs p.norm J c n K = true → Called G O P D S M c
+  | 0, K, hK, h => by
+    rw [reachedMerged, not_clashK hty hM.wf hK, Bool.false_or] at h
+    exact called_of_mergeLeaf hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+  | n + 1, K, hK, h => by
+    rw [reachedMerged, not_clashK hty hM.wf hK, Bool.false_or, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact called_of_mergeLeaf hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+    split at h
+    · cases h
+    · next x y ho =>
+      have key : ∀ t ∈ [x, y], __smtx_model_eval M t = SmtValue.Boolean true → Called G O P D S M c :=
+        fun t hm ht => by
+          have h1 := kSound_under hty hM.wf (kSound_append (kSound_closeK hM.close
+            (p.defs.length + p.ones.length) (lits_sound _ true ht)) hM.known)
+          refine called_of_reachedMerged n (kSound_caseLits hty hM.wf hK (kSound_append h1 fun k hk => ?_))
+            (List.all_eq_true.mp h t hm)
+          obtain ⟨k', hk', rfl⟩ := List.mem_map.mp hk
+          exact (eval_norm hM hty k'.1).trans (h1 k' hk')
+      exact (eval_or_cases (hK _ (openOr_mem ho))).elim (key x (by simp)) (key y (by simp))
+
 /-- Where a blocker holds from which evaluation goes through the calls that the target `c` starts (`enablesSemBQ`), each of
 these calls gives a value. -/
 theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term} {bs : List Term}
@@ -728,7 +850,7 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
     cases hq'
   · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
     simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with (((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | ⟨_, h⟩) | h
+    rcases h with ((((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | ⟨_, h⟩) | ⟨_, h⟩) | h
     · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
     · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
     · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
@@ -747,6 +869,7 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
       · exact (called_normCall hM hty).mp
           (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
     · exact called_of_reachedG hO hTW hty hS hP hEnv hcs hp hM hJ hK h
+    · exact called_of_reachedMerged hO hTW hty hS hP hEnv hcs hp hM hJ _ hK h
     · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs hp hM hJ 12 hK h
 
 end

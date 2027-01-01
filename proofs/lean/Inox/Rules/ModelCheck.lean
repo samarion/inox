@@ -338,6 +338,16 @@ theorem Before.of_spec (assums : List Term) : (Before.of assums).Of [] assums :=
 /-- The term `t` with the definitions of the steps before in place (`Paths.norm`). -/
 def Before.nm (d : Before) (t : SmtTerm) : SmtTerm := flatT (normTL d.tab.find (Thunk.mk fun _ => d.σ.reverse) 8 t)
 
+/-- What `reachedMerged` reads of the definitions, from `d`. -/
+def Before.md (d : Before) : MergeDefs := ⟨d.σ.reverse, fun t => d.defs.getD t [], d.size⟩
+
+theorem Before.Of.md_eq {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums)
+    (p0 : Paths) (cyc : List SmtTerm) : d.md = (pathsSemP p0 cyc done).mergeDefs := by
+  simp only [Before.md, Inox.Bridge.Paths.mergeDefs, Inox.Bridge.Paths.binds, pathsSemP, h.σ, h.size]
+  congr 1
+  funext t
+  exact h.defs t
+
 theorem Before.Of.nm_eq {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums) :
     d.nm = fun t => flatT (normT (bindsOf (doneDefs done)) 8 t) := by
   funext t
@@ -501,7 +511,7 @@ def semOfBlockW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → S
     let cs' := cs.addAll (new.map fun q => __eo_to_smt q.1)
     let fuel := d.fuel cs'
     let new' := new.filter fun q =>
-      enablesSemHeld cr p0 d.gd (d.under cs' fuel) d.nm (d.held starts cs') (starts.getD (__eo_to_smt q.1) []) q.2
+      enablesSemHeld cr p0 d.gd d.md (d.under cs' fuel) d.nm (d.held starts cs') (starts.getD (__eo_to_smt q.1) []) q.2
     if new'.length == new.length then new else semOfBlockW cr p0 starts d cs n new'
 
 /-- What the check of the meaning of a target asks of the steps before it is what `Before` has. -/
@@ -509,10 +519,10 @@ theorem Before.Of.sem_eq {d : Before} {done : List Step} {assums : List Term} (h
     (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls) {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
     (hs : ∀ t, starts.getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2))
     {cs : TermTab} {cyc : List SmtTerm} (hc : ∀ t, cs.contains t = cyc.contains t) (c : Term) (bs : List Term) :
-    enablesSemHeld (condReached s p.eqs) p d.gd (d.under cs (d.fuel cs)) d.nm (d.held starts cs) (starts.getD (__eo_to_smt c) []) bs =
+    enablesSemHeld (condReached s p.eqs) p d.gd d.md (d.under cs (d.fuel cs)) d.nm (d.held starts cs) (starts.getD (__eo_to_smt c) []) bs =
       enablesSemBP s p0 cands cyc done c bs := by
   have hn : d.nm = (pathsSemP p0 cyc done).norm := h.nm_eq
-  rw [h.under_eq p0 hc, hn, hs, hp.1, h.gd, enablesSemHeld_paths _ (p' := pathsSemP p0 cyc done) hp.1 hp.2.1 hp.2.2,
+  rw [h.under_eq p0 hc, hn, hs, hp.1, h.gd, h.md_eq p0 cyc, enablesSemHeld_paths _ (p' := pathsSemP p0 cyc done) hp.1 hp.2.1 hp.2.2,
     show condReached s p0.eqs = condReached s (pathsSemP p0 cyc done).eqs from rfl,
     show doneGuarded done = (pathsSemP p0 cyc done).gdefs from rfl,
     enablesSemHeld_eq s _ _ (h.mem_held hs hc)]
@@ -751,7 +761,7 @@ def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   let σ := p.binds
   callsFrom (fun J c bs =>
       let c' := __eo_to_smt c
-      enablesSemHeld cr p p.gdefs p.under (fun t => flatT (normT σ 8 t)) (heldCalls · J)
+      enablesSemHeld cr p p.gdefs p.mergeDefs p.under (fun t => flatT (normT σ 8 t)) (heldCalls · J)
         ((cs.filter fun q => decide (q.1 = c')).map (·.2)) bs)
     r p cs ts (candsOf cs ts r.fresh)
 
@@ -800,7 +810,7 @@ def enablesOkW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → Sm
     (m : ConstTab) : Step → Bool
   | .enables c bs => !bs.isEmpty && (let c' := __eo_to_smt c
       !cs.contains c' || (let us := starts.getD c' []
-        callsBeforeT us m && enablesSemHeld cr p d.gd (d.under cs n.get) d.nm (d.held starts cs) us bs))
+        callsBeforeT us m && enablesSemHeld cr p d.gd d.md (d.under cs n.get) d.nm (d.held starts cs) us bs))
   | _ => true
 
 theorem enablesOkW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
