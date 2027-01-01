@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 19:19 (Zurich).
+Last update: January 1, 2027, 19:29 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 19:29.** Joined the twenty-second batch: functions whose results are of quotients, where functions are total, on the first-order link
+  (`quotient-laws-first-order`); lambdas over bags next to quantifiers over functions, and functions of records that hold bags (`functions-on-bags`);
+  and congruences whose two instances agree once definitions are put in place (`CxSide`, `bst-certificate`). Still to come: quantifiers over sets and
+  tuples of quotients, and merged calls in the generator's model.
 - **January 1, 2027, 19:19.** The twenty-first batch is built and measured (`1b7c329d5`): see [Checks](#checks). The twenty-second starts
   with the merge of more on quantifiers over quotients (`nested-quantifier-instances`), guarded definitions whose guards hold (`template-calls-reach`),
   captured bags and constructions with invariants (`functions-on-bags`), and the reading of failures at counterexamples (`bst-certificate`). The modules
