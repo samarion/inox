@@ -894,7 +894,13 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
           (keptPairs R L (linkProgram R r L0) L.sortPairs)
           (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
             lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' ||
-            instHeld R r L e e'
+            instHeld R r L e e' ||
+            (match e with
+              | .PropNot e0 => (R.failsOf e0).any fun p =>
+                holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
+                  (keptPairs R L (linkProgram R r L0) L.sortPairs)
+                  (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+              | _ => false)
         else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
         callLow R r L c.Γ true e e' || condsLow (L.sig R) c.Γ e e') = true →
       ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
@@ -923,13 +929,20 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     · next hct =>
       obtain rfl := ht hct
       simp only [Bool.or_eq_true] at hq
-      rcases hq with ((((hq | hq) | hq) | hq) | hq) | hq
+      rcases hq with (((((hq | hq) | hq) | hq) | hq) | hq) | hq
       · exact hHB f0 e e' hq hh
       · exact hLowE e e' hq ⟨_, hh⟩
       · exact ⟨0, fun m _ => hTvOf e e' true hq ⟨_, hh⟩ m⟩
       · exact hQP f0 e e' hq hh
       · exact hQ' hq
       · exact hIQ f0 e e' hq hh
+      · -- what the constraints say fails where the quantifier does
+        cases e with
+        | PropNot e0 =>
+          obtain ⟨p, hp, hq⟩ := List.any_eq_true.mp hq
+          obtain ⟨f2, h2⟩ := failsOf_true hO (queryProps_holds hO hsol hFin) (of_propNot hh) hp
+          exact hHB f2 p e' hq ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f2 0) p _).ok h2)
+        | _ => cases hq
     · rcases Bool.or_eq_true_iff.mp hq with hq | hq
       · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
       · exact hQ' hq
@@ -1167,13 +1180,17 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
       rw [← hLp0] at h
       cases c
       · obtain ⟨f0, hc⟩ := hor.resolve_right (by simp [condPos])
+        obtain ⟨e1, he1, h⟩ := List.any_eq_true.mp h
+        -- what the constraints say of the failure of the quantifier holds
+        obtain ⟨f1, h1⟩ : ∃ f1, ftruth noGraph O R.program f1 (Env.Env [] bs) e1 = .Ok true := by
+          rcases List.mem_cons.mp he1 with rfl | he1
+          · exact ⟨f0, by rw [ftruthA, hc]; rfl⟩
+          · exact failsOf_true hO (queryProps_holds hO hsol hFin) hc he1
         rcases Bool.or_eq_true_iff.mp h with h | h
-        · obtain ⟨N, hN⟩ := hHB f0 (.PropNot e) q1 h (by
-            rw [ftruthA, (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) e _).ok hc]
-            rfl)
+        · obtain ⟨N, hN⟩ := hHB f1 e1 q1 h
+            ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f1 0) e1 _).ok h1)
           exact ⟨N, fun m hm => phe_of_eval (feval_implies_ok (feval_not_ok (hy m)) (hN m hm))⟩
-        · obtain ⟨N, hN⟩ := hPlowT f0 (.PropNot e) q1 h (by
-            rw [ftruthA, hc]; rfl)
+        · obtain ⟨N, hN⟩ := hPlowT f1 e1 q1 h h1
           exact ⟨N, fun m hm => phe_implies (feval_not_ok (hy m)) (hN m hm)⟩
       · exact ⟨0, fun m _ => phe_of_eval (feval_implies_false (feval_not_ok (hy m)))⟩
     · cases h

@@ -2815,6 +2815,15 @@ def usableDefinitions (checked : Checked) : Checked :=
   match parseProof (clauseText checked) with
   | .ok _ => checked
   | .error _ =>
+  -- a constant that only lambdas capture, as that of an instance of a quantifier, is declared by the templates' script alone
+  let own : Std.HashSet String := Std.HashSet.ofList (checked.lambdaDecls.flatMap fun c => (declaredNames c).getD [])
+  let captured := checked.templateScript.filter fun c => match declaredNames c with
+    | some [x] => !names.contains x && !own.contains x && checked.defined.any (·.any fun (_, m) => mentionsAtomS x m)
+    | _ => false
+  let more := { checked with lambdaDecls := checked.lambdaDecls ++ captured }
+  match if captured.isEmpty then none else some (parseProof (clauseText more)) with
+  | some (.ok _) => more
+  | _ =>
     let defs := { checked with expressions := [] }
     match parseProof (clauseText defs) with
     | .ok _ => defs
@@ -4429,15 +4438,36 @@ def neededSteps (fresh : List Step) (acc : Std.HashSet SmtEval.native_String) : 
     | some (s, _) => if acc.contains s then (st :: kept, addClauseNames acc st.clauses) else (kept, acc)
     | none => (st :: kept, addClauseNames acc st.clauses)) ([], acc)
 
+/-- Whether a conjunct of `t` is an implication. -/
+def hasImpConj : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) b => hasImpConj a || hasImpConj b
+  | .Apply (.Apply (.UOp .imp) _) _ => true
+  | _ => false
+
+/-- The constants that the steps `fresh` have as conjuncts of definitions next to implications, as the definitions of the
+typings of function values have those of their rest, and that no step defines and `names` lacks: nothing constrains
+these, and they may be true. -/
+def openRests (eqs : List Equation) (names : Std.HashSet SmtEval.native_String) (fresh : List Step) : List Term :=
+  let defined := addClauseNames {} (fresh.map (·.const))
+  (fresh.flatMap fun st => match st with
+    | .define _ u | .defineGuarded _ _ u => if hasImpConj u then conjConsts u else []
+    | _ => []).eraseDups.filter fun c => match asConst (__eo_to_smt c) with
+      | some (s, T) => T == SmtType.Bool && decide (Unreserved s) && !names.contains s && !defined.contains s &&
+          eqs.all fun e => !e.params.contains (s, T)
+      | none => false
+
 /-- The steps `r` without the facts that the proof doesn't assume, and without the definitions that nothing else mentions
-then: the proof refutes the others, so these needn't hold. -/
+then: the proof refutes the others, so these needn't hold. What only these facts defined of the typings of function values
+is true (`openRests`). -/
 def TermSteps.onlyUsed (r : TermSteps) : TermSteps :=
   let used := Std.HashSet.ofList r.assums
   let ks := r.facts.map used.contains
   let facts := keptBy ks r.facts
-  let (fresh, names) := neededSteps r.fresh (addClauseNames {} (r.assums ++ r.base ++ r.query ++ facts ++ r.cxInst ++
+  let rest := r.base ++ r.query ++ facts ++ r.cxInst ++
     r.cx.flatMap (·.flatMap fun (a, b) => [a, b]) ++ r.skolems.flatMap (fun (a, b, c, d) => [a, b, c, d]) ++
-    r.derived.map (·.clause) ++ r.splits))
+    r.derived.map (·.clause) ++ r.splits
+  let (fresh, names) := neededSteps r.fresh (addClauseNames {} (r.assums ++ rest))
+  let fresh := (openRests r.equations (addClauseNames {} (rest ++ r.equations.map (·.term))) fresh).map Step.root ++ fresh
   { r with
     facts, fresh, kinds := keptBy ks r.kinds, tags := keptBy ks r.tags
     starts := r.starts.filter fun (c, _) => match asConst (__eo_to_smt c) with

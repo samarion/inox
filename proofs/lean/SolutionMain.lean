@@ -182,6 +182,7 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
   let R := R.addMade (letLamConstraints made ++ Inox.Joined.lateMade certificate checked r R own0 [] (Inox.Joined.splitMade tys lams).1)
   let us := Inox.Joined.solverVars tys late
   let late := Inox.Joined.lateMade certificate checked r R own0 us late
+  let r := withNamed r (us.map (·.1))
   let choose (r : TermSteps) (own : List (Inox.Semantics.Id × Inox.Semantics.Id)) : Inox.Joined.Link :=
     Inox.Joined.Link.choose certificate checked
       ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r (own0 ++ own ++ us.map fun (w, _) => (w, w))
@@ -190,6 +191,9 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
   if owned && own.isEmpty then none else
   let r := if owned then withOwn r own else r
   let L0 := if owned then choose r (ownNames own) else L0
+  let out := capturedOut r L0
+  let r := if out.isEmpty then r else withNamed r out
+  let L0 := if out.isEmpty then L0 else choose r (ownNames own)
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n, lets := lets }

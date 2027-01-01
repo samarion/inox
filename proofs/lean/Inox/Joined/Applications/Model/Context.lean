@@ -1971,7 +1971,12 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                               truthVarOf R r L e e' ||
                             quantP R r L e e' ||
                           quantProp R r L c e e' ||
-                        instHeld R r L e e'
+                        instHeld R r L e e' ||
+                        (match e with
+                          | .PropNot e0 => (R.failsOf e0).any fun p =>
+                            holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                              (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+                          | _ => false)
                     else lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || quantProp R r L c e e') ||
                   callLow R r L c.Γ true e e' ||
                 condsLow S c.Γ e e') 4)
@@ -2008,7 +2013,12 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                             truthVarOf R r L e e' ||
                           quantP R r L e e' ||
                         quantProp R r L c e e' ||
-                      instHeld R r L e e'
+                      instHeld R r L e e' ||
+                      (match e with
+                        | .PropNot e0 => (R.failsOf e0).any fun p =>
+                          holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                            (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+                        | _ => false)
                   else lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || quantProp R r L c e e') ||
                 callLow R r L c.Γ true e e' ||
               condsLow S c.Γ e e') 4)
