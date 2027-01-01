@@ -7726,17 +7726,30 @@ def datasIn (R : InputRead) : Nat → List (Id × List Ty) → List Ty → List 
       | .Constructor c s0 _ => if s0 == s then fieldsAt R.ctors R.sorts s tps c else []).filter
         (!isFnTy ·))
 
+/-- The types of the quantifiers in the constraints, after their simplifications, other than those of
+`Link.bodyQuants`. -/
+def Link.finalQuants (L : Link) (R : InputRead) : List Ty :=
+  let Tb := L.bodyQuants R
+  let tys := R.final.flatMap fun q => (bodyForalls 100 q).flatMap fun q => param_types q.1
+  tys.foldl (fun acc T => if (Tb ++ acc).any (Inox.Lowered.tyEq 100 · T) then acc else acc ++ [T]) []
+
 /-- The link with the types of the quantifiers in the bodies of functions that it pairs with types of
 the query. The datatypes inside of these are lowered along the types of their fields, as those with
-function values inside are. -/
+function values inside are. The types of the quantifiers inside of the constraints are paired too, where
+their values already are (`Link.qtyElem`). -/
 def Link.withQuantTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let Ts := (L.bodyQuants R).filter (!Inox.Lowered.keptTy ·)
-  if Ts.isEmpty then L else
-  let kf := datasIn R 100 L.kf (Ts.filter (!isFnTy ·))
-  let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
-    (kf.length + 1) kf
-  let L := { L with kf }
-  { L with qe := Ts.filterMap fun T => (L.qtyElem R r T).map fun p => (T, p.1, p.2, none) }
+  let Tc := (L.finalQuants R).filter (!Inox.Lowered.keptTy ·)
+  if Ts.isEmpty && Tc.isEmpty then L else
+  let L := if Ts.isEmpty then L else
+    let kf := datasIn R 100 L.kf (Ts.filter (!isFnTy ·))
+    let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
+      (kf.length + 1) kf
+    { L with kf }
+  let qc := Tc.filterMap fun T => (L.qtyElem R r T).map fun p => (T, p.1, p.2, none)
+  if Ts.isEmpty then
+    { L with qe := L.qe ++ qc.filter fun q => !L.qe.any fun p => Inox.Lowered.tyEq 100 p.1 q.1 }
+  else { L with qe := Ts.filterMap (fun T => (L.qtyElem R r T).map fun p => (T, p.1, p.2, none)) ++ qc }
 
 /-- The functions that the bodies of the quantifiers in the equations of the query start by assuming of a
 parameter. -/
