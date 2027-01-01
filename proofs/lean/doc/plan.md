@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 04:54 (Zurich).
+Last update: January 1, 2027, 05:04 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it |
+| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it; the seventeenth is being collected |
 
 ## Status
 
@@ -104,7 +104,7 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
-2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
+2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`). `EnablesMeant` is proved for steps whose loops are cut. The premises of the other
    recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
@@ -130,7 +130,7 @@ the parts depend on each other:
    it where a function has to differ from a lambda that calling it makes, and the theorems need less: `LoopsCut` ([`Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
    leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
    `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
-   It is not proved of Inox, nor that the blockers that are left once the loops are cut still reach the calls (`EnablesMeant`).
+   It is not proved of Inox. What the steps mean once the loops are cut (`EnablesMeant`) follows from their shape (`enablesMeant_cut`, in the seventeenth batch).
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
@@ -190,6 +190,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 05:04.** `seventeenth-batch` starts, on the sixteenth. Merged, and not built together yet: the check of assumptions about function values under partial functions and with uninterpreted functions (one proof of it
+  is being adapted to the new rule for building datatype values), and recursive functions that decrease a list of measures (`recursive-measures`). For the converse, `enablesMeant_cut` proves of steps whose loops are cut what the check of the intended model asks of
+  their `Enables` steps, from their shape alone. The cut is therefore no longer tied to what it leaves out (`CutFree` is gone), so the checker may cut loops that it refused before.
+  Queries that assume a quantifier with a nested one that can be false are refused; the Collections work takes this, and adds nested quantifiers to the generated inputs, which had none.
 - **January 1, 04:54.** The sixteenth batch passes the full build, and loses nothing: 495 of the 509 regression certificates, all 42 quotient certificates, and the generated quantifiers as measured before (84 of 87 under total functions, 83 of 88 under
   partial functions). `certify_sound` rests on `propext`, `Classical.choice` and `Quot.sound` only. `proof-gaps` moves to it. The seventeenth batch starts with the check of assumptions about function values under partial functions, for
   uninterpreted functions and for quantifiers over datatypes with an invariant (`assumptions-about-function-values`), and then takes functions on bags and maps over finite keys in datatypes (`functions-on-bags`), and sets.
