@@ -322,6 +322,19 @@ theorem sigsDeclX_ok_or {R : InputRead} {X : USig} {U : List (Id × List Ty × L
     rw [hs]
     exact hd
 
+/-- Pure interpretations have pure bodies, where they have one. -/
+theorem inBody_pure {R : InputRead} (h : InterpsPure R.program) (f : Id) : pure_expr R.sorts (inBody R f) = true := by
+  unfold inBody
+  split
+  · next hl => exact (h _ _ _ _ _ _ (lookup_interpretation_mem hl).1).1
+  · rfl
+
+/-- Pure interpretations are ones that the encoder of any coverage takes (`InterpsQuantOk`). -/
+theorem interpsQuantOk_pure {R : InputRead} (h : InterpsPure R.program) (C : Coverage) : InterpsQuantOk C R :=
+  fun _ _ _ _ _ _ hm hp => by
+    have e : pure_expr R.sorts _ = true := (h _ _ _ _ _ _ hm).1
+    rw [hp] at e; cases e
+
 /-! ## The theorem -/
 
 /-- **The input of a certificate that `varsOf` and `admCheck` accept has no solution, whatever its
@@ -368,14 +381,19 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
     rw [listedLams_pure hIP, ← progLamsC_eq hAg hb0] at hl
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
-  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid
-    (fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)) hit
+  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid hit
+    (interpsQuantOk_pure hIP C) fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1
   have hfitE : InputRead.SigsFit (withInterps C { R0 with interps := is } Re) :=
     sigsDeclX_ok_or hsd fun _ _ _ _ _ _ hm =>
       encSigs_of_mem (Re := withInterps C { R0 with interps := is } Re) hud hui
         (by rw [withInterps, allInterps_interps_r]; exact hm)
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE hIPe.wf
-  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit hGd
+  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit hGd (interpsQuantOk_pure hIP C)
+    (fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1)
+    (fun _ _ _ _ _ _ _ hm hp => by
+      have e : pure_expr R0.sorts _ = true := (hIP _ _ _ _ _ _ hm).1
+      rw [hp] at e; cases e)
+    (fun f _ => inBody_pure hIP f)
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)

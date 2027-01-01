@@ -538,6 +538,14 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
+    (hQ : InterpsQuantOk C { R0 with interps := is })
+    (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ is → pure_expr R0.sorts b = true)
+    (hAdm : EncQuantAdm (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+      ((varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+        (lamsCertOf C R0 (withMerges C Re)).entries).lambdas (withInterps C { R0 with interps := is } Re).program))
+    (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
+      pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
@@ -561,8 +569,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA
   simp only [withMerges, withInterps] at this
-  refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit
-    (guardsOk_interps_r _ hGd) hk hkS
+  refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit hQ
+    (guardsOk_interps_r _ hGd) hIP0 hAdm hGP hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)

@@ -891,7 +891,7 @@ theorem encInterp_gen (hi : Re.interps = allInterps C R0 Re)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hat : unintsAtCheck C R0 = true)
-    (hEG : InterpsEncodableG C R0) {f : Id} {us ts : List Ty} {u : Ty} (hm : (f, us, ts, u) ∈ genSigs C R0) :
+    (hEG : InterpsEncodableG C R0) (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true) {f : Id} {us ts : List Ty} {u : Ty} (hm : (f, us, ts, u) ∈ genSigs C R0) :
     EncInterp C.names (K_of C) R0.program Re.program f us ts u := by
   have hF := progFit_of hb hpf hef
   obtain ⟨⟨f0, tps, ps0, pts0, r0, b0⟩, hm0, he⟩ := List.mem_filterMap.1 hm
@@ -913,7 +913,8 @@ theorem encInterp_gen (hi : Re.interps = allInterps C R0 Re)
   rw [hT, Option.some.injEq, Prod.mk.injEq] at hT4
   obtain ⟨rfl, rfl⟩ := hT4
   obtain ⟨hids, hds, gt, hEn⟩ := hEG f xs T tps ps pts r b hys hT hk hm1
-  obtain ⟨hgt, hp, hty, hg, -⟩ := interpInsts_spec hEn
+  obtain ⟨hgt, -, hty, hg, -⟩ := interpInsts_spec hEn
+  have hp := hIP0 _ _ _ _ _ _ hm1
   have hgtd := instances_declared_gen hUD (declCheck_funs hdc) hgt
   obtain ⟨i, hen, hli⟩ := (lookup_genInterps hk R0.interps).1 _ _ _ _ _ _ hl
   have hen' := hen
@@ -940,7 +941,7 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hE : InterpsEncodable C R0)
-    (h : unintDeclCheckP C R0 = true) (hmc : mergeSigsCheck C Re = true) {f : Id} {us ts : List Ty} {u : Ty}
+    (h : unintDeclCheckP C R0 = true) (hmc : mergeSigsCheck C Re = true) (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true) {f : Id} {us ts : List Ty} {u : Ty}
     (hm : (f, us, ts, u) ∈ encSigs C R0 Re) :
     EncInterp C.names (K_of C) R0.program Re.program f us ts u := by
   have hF := progFit_of hb hpf hef
@@ -952,7 +953,8 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     obtain ⟨hA, hd, -⟩ := unintDeclCheckP_spec h (unintTyOf_mem hT)
     rw [arrow_erase hA] at hd
     obtain ⟨ps, pts, r, b, gt, hl, hids, hEn⟩ := hE f is ks k hu _ hT
-    obtain ⟨hgt, hp, hty, hg, hbo⟩ := interpInsts_spec hEn
+    obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hEn
+    have hp := hIP0 _ _ _ _ _ _ (lookup_interpretation_mem hl).1
     have hgtd := instances_declared_gen hUD (declCheck_funs hdc) hgt
     have hen : encInterp C R0 f = some (.Interpretation f [] ps (encTys C.names (erase_all (paramTysOf T0)))
         (encTy C.names (erase (resTyOf T0))) (encLamBody C.names (K_of C) R0.program
@@ -1024,7 +1026,7 @@ theorem instsFit_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterp
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hE : InterpsEncodable C R0)
     (h : unintDeclCheckP C R0 = true) (hat : unintsAtCheck C R0 = true) (hEG : InterpsEncodableG C R0)
     (hid : InterpsDeclared R0) (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
-    (hel : elemsOk C.plain = true)
+    (hel : elemsOk C.plain = true) (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true)
     {Gi G0 : List Inst} (hwi : ∃ ga, TypeOfSubst.Within R0.program Gi ga)
     (hif : instsFitCheck C R0 Re Gi G0 = true) :
     InstsFit C.names (K_of C) R0.program Re.program := by
@@ -1035,8 +1037,8 @@ theorem instsFit_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterp
   refine ⟨fun t ht => by show erase (erase t) = t; rw [erase_erase, ht], refines_erase_self,
     fun x e hx => hx ▸ freshOf_not_free e, rfl, fun x t => fv_erase x t, encSigs C R0 Re ++ genSigs C R0, copiesFit_append (copiesFit_of hF hG
       fun g nm tparams ids pts r body hl => ?_), fun f us ts u hd hdu => ?_, fun t d hd hdt he => ?_,
-    fun f us ts u hm => (List.mem_append.1 hm).elim (encInterp_of hO hi hb hpf hef hdc hUD hE h hmc)
-      (encInterp_gen hi hb hpf hef hdc hUD hat hEG)⟩
+    fun f us ts u hm => (List.mem_append.1 hm).elim (encInterp_of hO hi hb hpf hef hdc hUD hE h hmc hIP0)
+      (encInterp_gen hi hb hpf hef hdc hUD hat hEG hIP0)⟩
   · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl
     simp only [FunDef.FunDef.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
@@ -1082,9 +1084,9 @@ theorem interped_out {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hE : InterpsEncodable C R0)
     (h : unintDeclCheckP C R0 = true) (hmc : mergeSigsCheck C Re = true)
-    (hIF : InstsFit C.names (K_of C) R0.program Re.program) :
+    (hIF : InstsFit C.names (K_of C) R0.program Re.program) (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true) :
     Interped Re.program (encSigs C R0 Re) :=
-  interped_enc (progFit_of hb hpf hef) hIF fun _ _ _ _ hm => encInterp_of hO hi hb hpf hef hdc hUD hE h hmc hm
+  interped_enc (progFit_of hb hpf hef) hIF fun _ _ _ _ hm => encInterp_of hO hi hb hpf hef hdc hUD hE h hmc hIP0 hm
 
 end
 

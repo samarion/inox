@@ -103,7 +103,9 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hE : InterpsEncodable C R0)
     (h : unintDeclCheckP C R0 = true) (hat : unintsAtCheck C R0 = true) (hEG : InterpsEncodableG C R0)
-    (hmc : mergeSigsCheck C Re = true) : InterpsPure Re.program := by
+    (hmc : mergeSigsCheck C Re = true)
+    (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true) :
+    InterpsPure Re.program := by
   have hF := progFit_of hb hpf hef
   intro f us qs pts r body hm
   change _ ∈ Re.interps at hm
@@ -124,7 +126,8 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
       rw [hT] at hT'
       cases hT'
       obtain ⟨-, hds, gt, hEn⟩ := hEG _ xs T tps _ pts0 r0 b hx hT hk hm0
-      obtain ⟨hgt, hp, -, -, -⟩ := interpInsts_spec hEn
+      obtain ⟨hgt, -, -, -, -⟩ := interpInsts_spec hEn
+      have hp := hIP0 _ _ _ _ _ _ hm0
       have hgtd := instances_declared_gen hUD (declCheck_funs hdc) hgt
       simp only [interpCtx]
       refine ⟨pure_encLamBody hF.declEnc (fun t ht => declared_erase _ _ ht)
@@ -147,7 +150,8 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     obtain ⟨ps', pts', r', b', gt, hl', -, hEn⟩ := hE _ is ks k0 hu _ hT
     rw [hl] at hl'
     cases hl'
-    obtain ⟨hgt, hp, -, -, -⟩ := interpInsts_spec hEn
+    obtain ⟨hgt, -, -, -, -⟩ := interpInsts_spec hEn
+    have hp := hIP0 _ _ _ _ _ _ (lookup_interpretation_mem hl).1
     have hgtd := instances_declared_gen hUD (declCheck_funs hdc) hgt
     have hds : declared_types R0.sorts (erase_all (paramTysOf T)) = true := by
       simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
@@ -236,20 +240,18 @@ and the instances of functions that `relInstsOk` accepts in either hold, next to
 functions (`inSigs`, `encSigs`). -/
 theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 Re)
     {es : List LamEntry} {G0 : List Inst} {LC : LamsCert} (h : checkVars L C es G0 LC R0 Re = true)
-    (hid : InterpsDeclared R0) (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) :
+    (hid : InterpsDeclared R0) (hit : InputRead.InterpsTyped O R0) (hQ : InterpsQuantOk C R0)
+    (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true) :
     R0.program ≠ Re.program ∧ InterpsPure Re.program ∧ unintDeclCheck C R0 = true ∧
       (∀ G, relInstsOk R0.program (inSigs C R0) G = true → InstsHold R0.program (G ++ sigInsts (inSigs C R0))) ∧
       ∀ G, relInstsOk Re.program (encSigs C R0 Re) G = true →
         InstsHold Re.program (G ++ sigInsts (encSigs C R0 Re)) := by
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h, hc, hfit, hbg, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, -⟩ := h
+  obtain ⟨h, hc, hfit, hbg, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, -, -⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
     rw [e.2.1])
-  have hP : C.sig.unint ≠ [] → O.LamsPure R0 := fun hu ps b ctx hl => by
-    simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
-    exact hlp.resolve_left hu _ (hL ps b ctx hl)
   have hat : unintsAtCheck C R0 = true := by
     have h := hm
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
@@ -262,9 +264,9 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2) hfit hUD (baggedOk_of_Q hfit hbg) har, fitBase_of_Q hfit⟩
-  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP fun hne =>
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hQ fun hne =>
     callOk_of_vals hvl (.inr hne)
-  have hIF := instsFit_of hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hat hEG0 hid (plainCheck_sort hpl) (by simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.2)
+  have hIF := instsFit_of hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hat hEG0 hid (plainCheck_sort hpl) (by simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.2) hIP0
     (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif
@@ -272,9 +274,9 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
     exact h.1.2
   have hEG : InterpsEncodableG C R0 := fun f _ _ _ _ _ _ _ hx hT => by
     exact absurd (unintDeclCheck_spec hud (unintTyAt_mem hT)).1 (unintTParams_ne_nil hx)
-  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hudP hat hEG hmc, hud,
+  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hudP hat hEG hmc hIP0, hud,
     fun _ => instsHold_of_rel (interped_in hud hid hEn),
-    fun _ => instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF)⟩
+    fun _ => instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF hIP0)⟩
 
 /-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
 encoded input has none** under the oracles that admit every function or, where quantifiers range over functions or
@@ -290,7 +292,10 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     {es : List LamEntry} {G0 : List Inst} {LC : LamsCert}
     (h : checkVars L C es G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
-    (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) (hGd : GuardsOk C R0 Re)
+    (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) (hQ : InterpsQuantOk C R0) (hGd : GuardsOk C R0 Re)
+    (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true)
+    (hAdm : EncQuantAdm (varOracle O C R0 Re LC.entries) C R0 Re ((varOracle O C R0 Re LC.entries).lambdas Re.program))
+    (hGP : ∀ f, guardCheck C R0 Re f = true → pure_expr R0.sorts (inBody R0 f) = true)
     {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
     (hkS : InKeeps (varOracle O C R0 Re LC.entries) C R0 Re plainS)
@@ -303,15 +308,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     ∀ vs, ¬ InputSolution O R0 vs := by
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h, hc, hfit, hbg, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, hsc,
+  obtain ⟨h, hc, hfit, hbg, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, -, hsc,
     hvc, hvs, hls, hlq, hlt, hxl⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
     rw [e.2.1])
   have hi' := allInterps_merges hi
-  have hP : C.sig.unint ≠ [] → O.LamsPure R0 := fun hu ps b ctx hl => by
-    simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
-    exact hlp.resolve_left hu _ (hL ps b ctx hl)
   have hat : unintsAtCheck C R0 = true := by
     have h := hm
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
@@ -326,18 +328,18 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     exact h.1.1.1.1.1.1.1.2) hfit hUD (baggedOk_of_Q hfit hbg) har, fitBase_of_Q hfit⟩
   have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
     callOk_of_vals hvl (.inr hne)
-  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP hco
-  have hIF := instsFit_of hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hat hEG0 hid (plainCheck_sort hpl) (by simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.2)
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hQ hco
+  have hIF := instsFit_of hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hat hEG0 hid (plainCheck_sort hpl) (by simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.2) hIP0
     (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif
     simp only [instsFitCheck, Bool.and_eq_true] at h
     exact h.1.2
   have hGi := instsHold_of_rel (interped_in hud hid hEn) hli
-  have hGe := instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF) hle
+  have hGe := instsHold_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF hIP0) hle
   have hLS : LC.Subst C R0 Re := LC.subst_of_check hb hpf hef
     (within_of_rel (interped_in hud hid hEn) hli)
-    (within_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF) hle) hli hle hlq hlt
+    (within_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF hIP0) hle) hli hle hlq hlt
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO hTA hR hok h hi' hc hfc
     hfd hfit (baggedOk_of_Q hfit hbg) hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
     (fun _ _ _ => rfl) hb hpf hef
@@ -346,7 +348,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hng hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
-  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco fun _ _ _ _ hp => (not_pastInst hud hp).elim
+  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hQ hco fun _ _ _ _ hp => (not_pastInst hud hp).elim
   have hG : exactFns C ≠ [] → exactFnsCheck C = true := fun hx => by
     simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
     exact hxl.1.1
@@ -372,8 +374,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (allInterps_typed hO hTA hR hTW hok hng h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk hkS hY
       (dataSorts_sound hO hTA hR (hTW _) hok hng h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk hY hW) hW hm hit hP hco hGd (fun _ _ _ _ hp => (not_pastInst hud hp).elim)
-        (fun _ _ _ _ hp => (not_pastInst hud hp).elim) fun _ _ _ _ hp => (not_pastInst hud hp).elim) vs' hs1
+        how hel hf hEx hk hY hW) hW hm hit hQ hco hGd (fun _ _ _ _ hp => (not_pastInst hud hp).elim)
+        (fun _ _ _ _ hp => (not_pastInst hud hp).elim) (fun _ _ _ _ hp => (not_pastInst hud hp).elim) hAdm hGP) vs' hs1
 
 end
 
