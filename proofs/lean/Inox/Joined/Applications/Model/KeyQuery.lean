@@ -906,6 +906,44 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     · rcases Bool.or_eq_true_iff.mp hq with hq | hq
       · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
       · exact hQ' hq
+  have hBI'' : ∀ c E, Inv c E → ∀ f0 : Int, ∀ (n : Nat) e e',
+      andLow (fun e e' => (trueLit e' || if c.top = true then
+        holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
+          (keptPairs R L (linkProgram R r L0) L.sortPairs)
+          (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') ||
+            lowerQuant R r L (lowM R r L) e e' || truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' ||
+            instHeld R r L e e'
+        else lowersCheck (L.sig R) 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
+        callLow R r L c.Γ true e e' || condsLow (L.sig R) c.Γ e e') n e e' = true →
+      ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) E e = .Ok true →
+      ∃ N : Int, ∀ m, N ≤ m →
+        feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e' =
+          .Ok (.BoolV true) := by
+    intro c E hI f0 n
+    induction n with
+    | zero => intro e e' h hh; exact hBI' c E hI f0 e e' (by simpa only [andLow] using h) hh
+    | succ n ih =>
+      intro e e' h hh
+      unfold andLow at h
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · exact hBI' c E hI f0 e e' h hh
+      · split at h
+        · next ps ps' _ =>
+          obtain ⟨hlen, hall⟩ := Bool.and_eq_true_iff.mp h
+          rw [ftruthA] at hh
+          have hps := Inox.PropContext.all_true hh
+          have hev : ∀ q ∈ ps.zip ps', ∃ N : Int, ∀ m, N ≤ m →
+              feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m
+                (Env.Env [] bs') q.2 = .Ok (.BoolV true) :=
+            fun q hq => ih q.1 q.2 (List.all_eq_true.mp hall q hq) (hps q.1 (List.of_mem_zip hq).1)
+          obtain ⟨N, hN⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
+            (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) ps' (fun g hg => by
+              have hl : ps'.length ≤ ps.length := by simp only [beq_iff_eq] at hlen; omega
+              rw [← List.map_snd_zip hl] at hg
+              obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hg
+              exact hev q hq)
+          exact ⟨N, fun m hm => by rw [fevalA]; exact feval_and_true (hN m hm)⟩
+        · cases h
   obtain ⟨N, hN⟩ := (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L neg))
     (X := letCtx (L.sig R) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) (Inv := Inv)
@@ -917,10 +955,10 @@ theorem linkModel_keyF {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
         exact fkR_relK hO hTW hE (fun a v h hv => opTyped_tcv hO hTW (PerLink.res (L := L0)) hE2 hD h hv)
           (fun a v h hv => hOpX false bs' (fun h => by cases h) hl' _ B1 c.Γ c.Δ
           vs a e' k (max f0 0) v (le_max_right _ _) hE2 hD h hv) hk'.2 hv)
-    (fun c E hI => hBI' c E hI f0)
+    (fun c E hI => hBI'' c E hI f0 4)
     (fun c E hI a a' ha hh => by
       obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
-      exact hBI' c E hI m a a' ha
+      exact hBI'' c E hI m 4 a a' ha
         ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm))
     (fun _ k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
       simp only [Bool.and_eq_true] at hf
