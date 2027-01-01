@@ -1623,12 +1623,10 @@ theorem okAt_recForall {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s)
         okAt_bind (okAt_modifyC hs6 rfl rfl rfl (fun _ h => .inl h)) fun s7 _ hs7 g7 _ =>
         okAt_pure hs7 (hv.grows (((g4.trans g5).trans g6).trans g7))
 
-set_option maxHeartbeats 1000000 in
-set_option linter.unusedTactic false in
 /-- **The generator ranks its steps**: on a path whose symbols' meanings are stored, of an expression
 that mentions no blocker and no symbol of no stored meaning, what each case gives mentions none
 either, and it keeps the steps ranked. -/
-theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
+def LevelsAt (o : Ops) (X : Ctx) (n : Nat) : Prop :=
     (∀ p fs e pol s, Inv2 X s → Free (Unclosed X s) p → Known X s e →
       OkAt X s.next s (rec o n p fs e pol) (fun s' r => Known X s' r)) ∧
     (∀ p fs ms b pol s, Inv2 X s → Free (Unclosed X s) p → (∀ m ∈ ms, Known X s m) → Known X s b →
@@ -1641,7 +1639,13 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
       OkAt X s.next s (recOr o n p fs ps pol) (fun s' r => Known X s' r)) ∧
     (∀ r p fs xs pol s, Inv2 X s → Free (Unclosed X s) p → (∀ x ∈ xs, Known X s x) → Result X s r →
       OkAt X s.next s (orChain o n r p fs xs pol) (fun s' res => Known X s' res ∧ Defined X s' r))
-  | 0 => by
+
+set_option maxHeartbeats 1000000 in
+set_option linter.unusedTactic false in
+/-- `ok_levels`, in every context (the merge of calls runs `rec` in contexts of its own). -/
+theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsAt o X n
+  | 0, X, hG => by
+    unfold LevelsAt
     have hL := bad_leaf hG
     refine ⟨fun p fs e pol s hs _ he => ?_, fun p fs ms b pol s hs _ _ hb => ?_, fun p fs ps pol s hs _ hps => ?_,
       fun r p fs xs pol s hs hp hxs hr => ?_, fun p fs ps pol s hs _ hps => ?_, fun r p fs xs pol s hs hp hxs hr => ?_⟩
@@ -1665,8 +1669,10 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
       exact okAt_bind (okAt_guarded hG hs _ hp (.inr (.inl ⟨d, T, _, rfl, hnb, hrs.notClosed rfl,
         Known.unclosed (free_orOf (hL s) hxs)⟩)) (fun _ => .eqC (.of_known (free_orOf (hL s) hxs)))) fun s1 _ hs1 g1 hl1 =>
         okAt_pure hs1 ⟨free_orOf (hL s1) fun x hx => (hxs x hx).grows g1, fun d' T' e hm => hl1 d' T' _ (by rw [e]) hm⟩
-  | n + 1 => by
-    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := ok_levels hG n
+  | n + 1, X, hG => by
+    unfold LevelsAt
+    have hIH : ∀ X', Good2 o X' → LevelsAt o X' n := fun X' hG' => ok_levels_all n X' hG'
+    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := ok_levels_all n X hG
     have hL := bad_leaf hG
     -- a call of the generator on a later state, whose frame starts at `k`
     have sub : ∀ {α : Type} {k : Nat} {s : St} {m : G α} {Q : St → α → Prop}, OkAt X s.next s m Q → k ≤ s.next →
@@ -2042,6 +2048,8 @@ theorem inv2_start (X : Ctx) (hX : X.Plain) : Inv2 X { next := X.k0 } :=
     fun d h => by simp [Clauses.closed] at h,
     fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h, fun d _ _ _ => hX d,
     fun x h => by simp at h⟩
+
+theorem ok_levels {o : Ops} (hG : Good2 o X) (n : Nat) : LevelsAt o X n := ok_levels_all n X hG
 
 /-- Other definitions, with no more steps, keep the steps ranked. -/
 theorem Ranked.of_defs {mk : native_String → Bool} {c c' : Clauses} (h : Ranked mk c) (hg : c'.guarded = c.guarded)
