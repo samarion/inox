@@ -10,6 +10,7 @@ public import Inox.Joined.CallArgs
 public import Inox.Joined.LamsPure
 public import Inox.Joined.LamTyped
 public import Inox.Joined.NoAsmFo
+public import Inox.Joined.RecValued
 public import Inox.Joined.SafeUnints
 public import Inox.Joined.UnintInstances
 import all Inox.Semantics
@@ -1330,12 +1331,62 @@ theorem ctxH_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} {P : Progra
     · next hc => cases h; rw [← has_type_sameClosed hTW hc bs E]; exact hT.1
     · cases h
 
+/-- The expression `p` has a Boolean value, where the variables have values of the types `Γ` and the type parameters
+stand for the types `σ`, whether functions are total or not: the functions of the program that it calls have bodies that
+have one, or are ones whose recursion ends (`recCallees`). -/
+def boolRec (R : InputRead) (σ Γ : List (Id × Ty)) (p : Expr) : Bool :=
+  let GT := R.stepGt p
+  (fvE p).all (fun x => (ibVarTy Γ x).isSome) && isTy .BooleanType (tcE R.ctors R.sorts GT σ Γ p) &&
+    lamsPure R.ctors R.sorts GT σ Γ p &&
+    let W := recCallees R.funs R.ctors R.sorts GT 100 []
+    valuedIn (if σ.isEmpty then W else W.filter (·.2.1.isEmpty)) R.funs R.ctors R.sorts GT noRich 200 false σ {} Γ p
+
+theorem boolRec_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} (hσ : σ = [] → tys = []) (hag : TyAgree σ tys)
+    (hTys : TysOk R.program σ tys) {vs : List Binding} (h : boolRec R σ Γ p = true) (hE : EnvT O R.program Γ vs) :
+    ∃ b m, eval O R.program true m (.Env tys vs) p = .Ok (.BoolV b) := by
+  simp only [boolRec, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨⟨hfv, hT⟩, hL⟩, hv⟩ := h
+  have hGT := stepGt_sub hO hTW p
+  have hW := recCallees_ok (evalOk_of_sound hO) hGT 100 (W := []) fun _ h => by cases h
+  obtain ⟨v, ⟨m, hm⟩, ht⟩ := valuedIn_sound (evalOk_of_sound hO)
+    (W := if σ.isEmpty then recCallees (pFs R.program) (pCs R.program) (pSs R.program) (R.stepGt p) 100 []
+      else (recCallees (pFs R.program) (pCs R.program) (pSs R.program) (R.stepGt p) 100 []).filter (·.2.1.isEmpty))
+    (by
+      split
+      · exact hW
+      · exact fun q hq => hW q (List.mem_filter.mp hq).1)
+    hGT rich_none 200 false (tys := tys)
+    ⟨by
+      split
+      · next h => exact .inr (hσ (List.isEmpty_iff.mp h))
+      · exact .inl ⟨fun w hw => List.isEmpty_iff.mp (List.mem_filter.mp hw).2, fun h => by cases h⟩, hσ⟩
+    hag {} Γ p vs hv
+    ((KeepsAdmitted.lamsOk_sub hO hGT hL).root (Γ0 := []) (vs0 := vs) (.inr hTys)) rooted_self
+    (fun x U a hx ha => by
+      obtain ⟨b, hb, ht⟩ := hE x U hx
+      rw [ha] at hb; cases hb; exact ht)
+    (fun x hx => by
+      have hs := hfv x (fvE_sound _ hx)
+      obtain ⟨U, hU⟩ := Option.isSome_iff_exists.mp hs
+      obtain ⟨b, hb, -⟩ := hE x U hU
+      exact ⟨fun _ => ⟨b, hb⟩, fun _ => hs⟩)
+    knownV_nil (fun h => by cases h)
+  have hT' : tcE R.ctors R.sorts (R.stepGt p) σ Γ p = some .BooleanType := by
+    cases ho : tcE R.ctors R.sorts (R.stepGt p) σ Γ p with
+    | none => rw [ho] at hT; cases hT
+    | some T => rw [ho] at hT; exact congrArg some (ebeq_sound hT)
+  have hv := ht _ hT'
+  cases hv; rename_i hb
+  cases v <;> simp [baseV] at hb
+  exact ⟨_, m, hm⟩
+
 /-- The predicate `p` has a Boolean value, where the variables of `ctx` have values of their types. -/
 def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr) : Bool :=
   tenvOk R.sorts 32 tenv && hasTyFieldsB R.program && tysDeclB R.sorts tenv &&
-    match typeU R 32 (tenvT tenv) (ctxT R.program tenv ctx) (ctxH tenv ctx) p with
-    | some .BooleanType => true
-    | _ => false
+    ((match typeU R 32 (tenvT tenv) (ctxT R.program tenv ctx) (ctxH tenv ctx) p with
+      | some .BooleanType => true
+      | _ => false) || boolRec R (tenvT tenv) (ctxT R.program tenv ctx) p)
 
 theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
@@ -1345,6 +1396,11 @@ theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.So
     ∃ b, Evs O R.program (.Env tenv bs) p (.BoolV b) := by
   simp only [boolT, Bool.and_eq_true] at h
   obtain ⟨⟨⟨hE, hF⟩, hD⟩, h⟩ := h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  swap
+  · obtain ⟨b, m, hm⟩ := boolRec_ok hO hTW (fun h => by simpa [tenvT] using h) (tyAgree_tenvT tenv) (tysOk_tenvT hD) h
+      (ctxT_ok hO hTW (hasTyFieldsB_ok hF) (tenvOk_sound 32 hE) hc)
+    exact ⟨_, m, Inox.Complete.feval_of_eval hO hRsp hTW hm⟩
   split at h
   · next hT =>
     obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hRsp hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT
