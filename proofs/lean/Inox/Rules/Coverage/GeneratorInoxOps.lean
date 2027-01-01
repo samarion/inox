@@ -47,6 +47,57 @@ theorem isFreshName_freshName (n : Nat) (pfx : String) : isFreshName (freshName 
   rw [List.append_assoc]
   exact List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
 
+private theorem append_sep_inj {c : Nat} : ∀ {a b u v : List Nat}, (∀ x ∈ a, x ≠ c) → (∀ x ∈ b, x ≠ c) →
+    a ++ c :: u = b ++ c :: v → a = b ∧ u = v
+  | [], [], _, _, _, _, h => by simpa using h
+  | [], y :: b, _, _, _, hb, h => by
+    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+    exact absurd h.1.symm (hb y (by simp))
+  | x :: a, [], _, _, ha, _, h => by
+    simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+    exact absurd h.1 (ha x (by simp))
+  | x :: a, y :: b, _, _, ha, hb, h => by
+    simp only [List.cons_append, List.cons.injEq] at h
+    obtain ⟨h1, h2⟩ := append_sep_inj (fun z hz => ha z (by simp [hz])) (fun z hz => hb z (by simp [hz])) h.2
+    exact ⟨by rw [h.1, h1], h2⟩
+
+private theorem digits_ne_bang (n : Nat) : ∀ x ∈ (Nat.toDigits 10 n).map Char.toNat, x ≠ 33 := by
+  intro x hx
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
+  have := Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
+  simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq] at this
+  intro h
+  have h1 : c.val.toNat = 33 := h
+  have : ('0'.val).toNat ≤ c.val.toNat := this.1
+  simp at this
+  omega
+
+private theorem map_toNat_inj : ∀ {a b : List Char}, a.map Char.toNat = b.map Char.toNat → a = b
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | x :: a, y :: b, h => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    rw [Char.toNat_inj.mp h.1, map_toNat_inj h.2]
+
+private theorem freshName_eq (n : Nat) (pfx : String) :
+    freshName n pfx = (freshMark ++ pfx.toList.map Char.toNat) ++ 33 :: (Nat.toDigits 10 n).map Char.toNat := by
+  simp [freshName]
+
+/-- **The names of fresh symbols tell their numbers and prefixes**: what follows the last `!` is the
+number, as its digits are no `!`. -/
+theorem freshName_inj {n m : Nat} {p q : String} (h : freshName n p = freshName m q) : n = m ∧ p = q := by
+  rw [freshName_eq, freshName_eq] at h
+  have h' := congrArg List.reverse h
+  simp only [List.reverse_append, List.reverse_cons, List.append_assoc, List.singleton_append] at h'
+  obtain ⟨h1, h2⟩ := append_sep_inj (fun x hx => digits_ne_bang n x (List.mem_reverse.mp hx))
+    (fun x hx => digits_ne_bang m x (List.mem_reverse.mp hx)) h'
+  have hd : Nat.toDigits 10 n = Nat.toDigits 10 m := map_toNat_inj (List.reverse_inj.mp h1)
+  have hp := List.reverse_inj.mp (List.append_cancel_right h2)
+  refine ⟨?_, String.toList_injective (map_toNat_inj hp)⟩
+  rw [← Nat.ofDigitChars_toDigits (b := 10) (n := n) (by decide) (by decide),
+    ← Nat.ofDigitChars_toDigits (b := 10) (n := m) (by decide) (by decide), hd]
+
 /-- The function of an application is a chain of applications down to a term without operands. -/
 def chainB : SmtTerm → Bool
   | .Apply g _ => chainB g
@@ -98,6 +149,17 @@ def inoxOps (heads : List (native_String × Nat)) : Ops where
     | .Apply f _ => !chainB f
     | _ => false
   fresh n pfx T := .UConst (freshName n pfx) T
+
+/-- The fresh symbols of Inox's operations are constants of their sorts. -/
+theorem inoxOps_fresh (heads : List (native_String × Nat)) :
+    ∀ n pfx T, ∃ d, (inoxOps heads).fresh n pfx T = .UConst d T :=
+  fun _ _ _ => ⟨_, rfl⟩
+
+/-- **No fresh symbol of Inox's operations is made twice**: each tells its number and its prefix. -/
+theorem inoxOps_fresh_inj (heads : List (native_String × Nat)) :
+    ∀ n m p q T T', (inoxOps heads).fresh n p T = (inoxOps heads).fresh m q T' → n = m ∧ p = q := by
+  intro n m p q T T' h
+  exact InoxOps.freshName_inj (SmtTerm.UConst.inj h).1
 
 namespace InoxOps
 
