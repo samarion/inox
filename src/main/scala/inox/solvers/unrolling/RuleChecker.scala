@@ -710,7 +710,8 @@ trait RuleChecker { self: Templates =>
   }
 
   /** Checks `stepsInOrderB` and `stepsLeveledB` of `proofs/lean/Inox/Rules/Coverage/GeneratorLeveled.lean`
-    * of the steps `all` (see [[orderOf]]), read as the checker reads them: the blockers of a target make
+    * of the steps `all` (see [[orderOf]]), read as the checker reads them: the lambdas are no steps, nor
+    * the definitions of their symbols or of the symbols of the rules, the blockers of a target make
     * one step, the same step twice is one, and a value that isn't a proposition and that its definition
     * defines under a guard is defined without it (as [[orderOf]] reads it).
     *
@@ -729,7 +730,13 @@ trait RuleChecker { self: Templates =>
         st.copy(parts = Seq(value), mentions = constantsOf(value).getOrElse(OrderedSet.empty))
       case _ => st
     }
-    val (enables, others) = all.partition(_.kind == "Enables")
+    // the steps as `addDefinitions` of `proofs/lean/Inox/Terms.lean` reads them: the lambdas are
+    // equations of the input rather than steps, so that the definitions of their symbols are facts, as
+    // are those of the symbols that a rule introduces
+    val lambdas = all.filter(_.kind == "Lambda").map(_.symbol).toOrderedSet
+    val byRules = all.filter(st => st.kind != "Local" && st.kind != "Lambda").map(_.symbol).toOrderedSet
+    val read = all.filter(st => st.kind != "Lambda" && !(st.kind == "Local" && (lambdas(st.symbol) || byRules(st.symbol))))
+    val (enables, others) = read.partition(_.kind == "Enables")
     val sts: IndexedSeq[Step] = (others.map(unguardedDef).distinctBy(st => (st.kind, st.symbol, st.parts)) ++
       enables.orderedGroupBy(_.symbol).toSeq.map { case (_, ss) =>
         ss.head.copy(parts = ss.flatMap(_.parts).distinct, mentions = ss.flatMap(_.mentions).toOrderedSet)
