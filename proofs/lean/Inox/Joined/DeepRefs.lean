@@ -191,16 +191,34 @@ of the type. -/
 def freeRef (D : List Data) (z : SmtTerm) (T T' : Ty) (k : LK) : Option TRef :=
   if __smtx_typeof z = trT D T' ∧ trT D T' ≠ .None then some ⟨[], [], z, k, T, T'⟩ else none
 
+/-- The number of the constructors of a datatype. -/
+def ctorCount : SmtDatatype → Nat
+  | .null => 0
+  | .sum _ d => ctorCount d + 1
+
+/-- The term `z` and those of its fields: `n` deep where its sort is a datatype with a single constructor, such as
+those of tuples, and only its own fields where there are others. A typing symbol may be of the type of one of them. -/
+def fieldParts : Nat → SmtTerm → List SmtTerm
+  | 0, z => [z]
+  | n + 1, z => z :: match __smtx_typeof z with
+    | .Datatype s dd =>
+      let d := __smtx_dd_lookup s dd
+      if ctorCount d = 1 then
+        (List.range (__smtx_dt_num_sels d 0)).flatMap fun j => fieldParts n (.Apply (.DtSel s dd 0 j) z)
+      else (List.range (ctorCount d)).flatMap fun i =>
+        (List.range (__smtx_dt_num_sels d i)).map fun j => .Apply (.DtSel s dd i j) z
+    | _ => []
+
 /-- The typings of the terms of the calls `cs` of the typing symbols of types all of whose sort's values
 are what a value of the type is lowered to (`freeTy`), at these types: they hold whatever the term
-is. So do those of the counterexamples of quantifiers, which the script gives no typing, at the types of these and
+is. So do those of the counterexamples of quantifiers and of their fields, which the script gives no typing, at the types of these and
 of the quantifiers of the link. -/
 def freeRefs (R : InputRead) (r : TermSteps) (L : Link) (cs : List SmtTerm) : List TRef :=
   let D := dataOf r
   let Ts := L.tys.filterMap fun (g, _, T) => (freeTy R r L T).map fun (T', k) => (nm g, T, T', k)
-  let zs := r.fresh.filterMap fun
-    | .skolem c _ _ => some (__eo_to_smt c)
-    | _ => none
+  let zs := r.fresh.flatMap fun
+    | .skolem c _ _ => fieldParts 8 (__eo_to_smt c)
+    | _ => []
   let Us := if zs.isEmpty then [] else
     (L.qe.map (·.1) ++ (L.tys.map (·.2.2)).filter fun T => !L.qe.any fun q => tyEq 100 q.1 T).filterMap fun T =>
       (freeTy R r L T).map (T, ·)
@@ -209,24 +227,31 @@ def freeRefs (R : InputRead) (r : TermSteps) (L : Link) (cs : List SmtTerm) : Li
     | _ => []) ++
   zs.flatMap fun z => Us.filterMap fun (T, T', k) => freeRef D z T T' k
 
-/-- The typings that the typing symbols of the link give the counterexamples of quantifiers, which the script gives
-none, each unless the call of the symbol is false: of the types that not all values of their sorts are of
-(`Link.guardTy`, `freeTy`), such as those of function values where functions are total. -/
-def guardRefs (R : InputRead) (r : TermSteps) (L : Link) : List (List SmtTerm × TRef) :=
+/-- The typing symbols of the types that not all values of their sorts are of (`Link.guardTy`, `freeTy`), such as
+those of function values where functions are total, with these types, the sorts and the kinds of their values. -/
+def guardTys (R : InputRead) (r : TermSteps) (L : Link) : List (Sig × Ty × Ty × LK) :=
   let D := dataOf r
   let S := sigsR r
-  let zs := r.fresh.filterMap fun
-    | .skolem c _ _ => some (__eo_to_smt c)
-    | _ => none
-  if zs.isEmpty then [] else
   let ns := Inox.TypedTerms.plainNames (L.refinements R) D
-  let Ts := L.tys.filterMap fun (g, _) => match L.guardTy R r g, S.find? (fun s => s.name == g) with
+  L.tys.filterMap fun (g, _) => match L.guardTy R r g, S.find? (fun s => s.name == g) with
     | some (T, T', k), some s =>
       if fieldDataN ns D && fieldTyN ns T' && bindsTy D T' && smtNoReal (trT D T') && (freeTy R r L T).isNone &&
           !s.prop && Inox.Lowered.tysEqB (s.params.map Prod.snd) [T'] then some (s, T, T', k) else none
     | _, _ => none
+
+/-- The typings that the typing symbols `Ts` of `guardTys` give the terms `zs`, each unless the call of the symbol is
+false. -/
+def guardRefsAt (D : List Data) (Ts : List (Sig × Ty × Ty × LK)) (zs : List SmtTerm) : List (List SmtTerm × TRef) :=
   zs.flatMap fun z => Ts.filterMap fun (s, T, T', k) =>
     (freeRef D z T T' k).map fun t => ([.not (.Apply (.UConst (nm s.name) (s.toDef D).ty) z)], t)
+
+/-- The typings of `guardRefsAt` of the counterexamples of quantifiers and their fields, which the script gives
+none. -/
+def guardRefs (R : InputRead) (r : TermSteps) (L : Link) : List (List SmtTerm × TRef) :=
+  let zs := r.fresh.flatMap fun
+    | .skolem c _ _ => fieldParts 8 (__eo_to_smt c)
+    | _ => []
+  if zs.isEmpty then [] else guardRefsAt (dataOf r) (guardTys R r L) zs
 
 /-- The typing of `freeRef` holds. -/
 theorem freeRef_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -290,21 +315,17 @@ theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
     cases he
     exact freeRef_ok hO hTW hty hD hFo hL hw hF ht
 
-/-- The typings of `guardRefs` hold. -/
-theorem guardRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+/-- The typings of `guardRefsAt` hold. -/
+theorem guardRefsAt_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G) {M : SmtModel}
     (hw : model_wf M)
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
-    {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M) {V : ValSig} :
+    {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M) (zs : List SmtTerm) :
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (guardRefs R r L) := by
+      (linkCT O (linkCd O R.program) R L) M (guardRefsAt (dataOf r) (guardTys R r L) zs) := by
   intro Gs t ht
-  unfold guardRefs at ht
-  dsimp only at ht
-  split at ht
-  · cases ht
   obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
   obtain ⟨⟨s, T, T', k⟩, hT, ht⟩ := List.mem_filterMap.mp ht
   obtain ⟨t', ht, he⟩ := Option.map_eq_some_iff.mp ht
@@ -334,13 +355,29 @@ theorem guardRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.So
     · cases hg
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
-  rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
+  rcases symCall_ok (c := linkBuild R r L ⟨[], [], fun _ _ => none, fun _ _ _ => none, []⟩) (P := R.program) hGg hcalls
     (List.mem_of_find?_eq_some hs) hprop hA hwT hwe.symm with hn | hb
   · exact .inl ⟨_, List.mem_singleton_self _, hn⟩
   obtain ⟨v, hv, hvk⟩ := hL.guarded _ _ _ _ hg (.Env [] []) w
     (typed_plainOn hO hTW hD hns (progData_programWithR _ _ _ _ _) plainOn_programWithR _ _ _ _
       (Nat.lt_succ_self _) hT1 hFT hwT hwn) (hname ▸ guardVal_graph hGg hb)
   exact .inr ⟨[], trivial, v, w, hwe.symm, hwT, ⟨hv, vk_all hvk⟩, hvk⟩
+
+/-- The typings of `guardRefs` hold. -/
+theorem guardRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G) {M : SmtModel}
+    (hw : model_wf M)
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (guardRefs R r L) := by
+  unfold guardRefs
+  dsimp only
+  split
+  · intro _ _ h; cases h
+  · exact guardRefsAt_ok hO hTW hty hD hFo hL hw hG hcalls _
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -406,7 +443,7 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   have hname : s.name = g := by simpa using List.find?_some hs
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
-  rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
+  rcases symCall_ok (c := linkBuild R r L ⟨[], [], fun _ _ => none, fun _ _ _ => none, []⟩) (P := R.program) hGg hcalls
     (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
   · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
   have hty : (L.mngC O (linkCd O R.program) R s.name).ty = some A := by
@@ -489,7 +526,7 @@ theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.So
   have hname : s.name = g := by simpa using List.find?_some hs
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
-  rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
+  rcases symCall_ok (c := linkBuild R r L ⟨[], [], fun _ _ => none, fun _ _ _ => none, []⟩) (P := R.program) hGg hcalls
     (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
   · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
   obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (instsOf_ok hO hTW) hct
@@ -525,14 +562,19 @@ theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSt
 theorem freeRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (cs : List SmtTerm) : freeRefs { R with interps := is } r L cs = freeRefs R r L cs := rfl
 
-theorem guardRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    guardRefs { R with interps := is } r L = guardRefs R r L := by
+theorem guardTys_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    guardTys { R with interps := is } r L = guardTys R r L := by
   have hg : L.guardTy { R with interps := is } r = L.guardTy R r := by
     funext g
     unfold Link.guardTy
     rw [guardElem_interps, lowM_interps, sig_interps, freeElem_interps]
-  unfold guardRefs
+  unfold guardTys
   rw [hg]
   rfl
+
+theorem guardRefs_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    guardRefs { R with interps := is } r L = guardRefs R r L := by
+  unfold guardRefs
+  rw [guardTys_interps]
 
 end Inox.Joined

@@ -2679,7 +2679,8 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
     alts := linkAlts R r L (linkVals R r L J), vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqs R r L,
     lams := lamsOf R r L J, caps := capsOf R r L,
-    free := let Ts := sortTypings R r L; fun zs => boundTypings R r L Ts zs,
+    free := let Ts := sortTypings R r L; let Gs := guardTys R r L
+      fun zs => boundTypings R r L Ts zs ++ boundGuards R r L Gs zs,
     sorts := Inox.Rules.valTys (dataOf r) (quantSorts r)
     chosen := chosenOf R r L }
 
@@ -3407,7 +3408,7 @@ theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) 
   unfold teOf
   simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps,
     linkVals_interps, callEqs_interps, lamsOf_interps,
-    lamTab_interps, typedWith_interps, typedAppsX_interps, capsOf_interps]
+    lamTab_interps, typedWith_interps, typedAppsX_interps, capsOf_interps, guardTys_interps, boundGuards_interps]
   rfl
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -3551,7 +3552,8 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J, caps := capsOf R r L,
-    free := let Ts := sortTypings R r L; fun zs => boundTypings R r L Ts zs,
+    free := let Ts := sortTypings R r L; let Gs := guardTys R r L
+      fun zs => boundTypings R r L Ts zs ++ boundGuards R r L Gs zs,
     sorts := Inox.Rules.valTys (dataOf r) (quantSorts r)
     chosen := chosenOf R r L }
 
@@ -4690,7 +4692,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
               (fun n hn => List.mem_append_right _ hn)
               (fun n hn => (List.mem_append.mp hn).elim (List.mem_append_right _) (List.mem_append_left _)) c hc,
       fun _ h => (by cases h),
-      fun zs _ hN hCalls => boundTypings_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) zs, hvals,
+      fun zs _ hN hCalls c hc => (List.mem_append.mp hc).elim
+        (boundTypings_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) zs c)
+        (boundGuards_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) zs c), hvals,
       fun x T h => chosenOf_ok hO hty hP.data hsat hvals x T (Inox.Typing.mem_of_lookup' h)⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types

@@ -156,6 +156,11 @@ The kinds of the facts that the certificates have, and what covers them, are lis
     gives it another value and no quantifier binds it. The query has no such symbol, and the theorem is about
     the query: that the model may interpret the symbol is proved, and nothing is assumed of it.
 
+  Where the values of the type hold others, such as the function of `(Int, Int => Int)`, the query may guard the
+  quantifier by the typing symbols of their types instead, at the selections of these from the variable or the
+  counterexample. The first two cases look at these selections too (`fieldParts`). What the call of the typing symbol of
+  the whole type says of them holds of any term, so also of a bound variable (`boundGuards`).
+
   The other quantifiers have instances at such a counterexample, as it is a value of Inox (`chosenVals`), and at the
   variables of the query, whose values are (`varTupB`, `nodupTwin`). The calls of the typing symbols are true at it
   (`chosenRefs`), which the script doesn't say.
