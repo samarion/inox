@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 11:39 (Zurich).
+Last update: January 1, 2027, 11:48 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 11:48.** The converse has its statement from the top: `certify_accepts` says which premises are enough for `certify` to accept a certificate, each of which is a row of
+  [What a certificate passes](accepted-checks.md). In the twentieth batch so far: every call of a template's body is reached at its `Enables` step (`enablesSemBP_of_printed`), contradictory paths are found through
+  connectives, functions whose bodies the query never types, comparisons of bags over abstract sorts, what the arguments of predicates assume, and a simpler lowering of quotient keys (about 1,500 lines less).
 - **January 1, 2027, 11:39.** The full build of the nineteenth batch passes, and `proof-gaps` moves to it. New: instances of nested quantifiers (76 of 88 inputs; those left are at
   functions and reals), all 88 generated inputs with quantifiers under partial functions (83 before; under total functions still 87 of 88, as Inox gives no proof of one), quantified interpretations next to bags (`BagInterpsOk` in place of `BagInterpsPure` in
   `certify_sound`), arguments at which two function values differ under quantifiers, conditionals on propositions, maps with keys of any type next to quotients, more bags of functions, and

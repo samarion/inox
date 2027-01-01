@@ -10,7 +10,7 @@ have the same parts.
 |---|---|---|---|
 | 1. The rules account for the script | `Inox.check` | `ruleClauses_kernel` reads the clauses of each kind of rule back | That the certificate states each clause of its script by a rule |
 | | `logos_check_proof` | Nothing, and nothing planned: whether Logos accepts the proof of the solver is a question on Logos and the solver | |
-| 2. The input is read | `readInput` | By reading each constructor (`coverage.md`) | No theorem says that it reads every input of Inox |
+| 2. The input is read | `readInput` | Each part reads back from its print: types (`tyOf_print`), expressions (`read_print`), functions and datatypes (`funsOf_print`, `sortsOf_prints`), in [`InputReadPrint.lean`](../Inox/InputReadPrint.lean) and [`InputTyRoundTrip.lean`](../Inox/InputTyRoundTrip.lean) | That the whole section reads back (`readInputKinds`): what it does before it reads the parts, such as the names of instances and of uninterpreted functions |
 | | The simplification steps, `finalOf` | For each step that the simplifier records, that its rule's check accepts it, under the conditions of [`Steps/Accepts*.lean`](../Inox/Steps), which name their gaps | The gaps, and that the checker knows at each position the facts that the simplifier used |
 | | `genericB`, `funTysOk` | Nothing | That a typed program passes them |
 | 3. The steps are read | `termStepsOf` | `ruleSteps_read` and `Read.fresh`: each rule that introduces a symbol gives its step | |
@@ -23,6 +23,10 @@ have the same parts.
 | | `sourceCheck`, `predsCheckP` | Nothing | That the terms of the query read back (`back`) as expressions of the fragment which translate to them |
 | | `typedCheck`, `fnTCheck`, `perLinkOk` | Nothing | That the typings of the query are those of the input's types |
 | | The guards are typing symbols of the link | Nothing | That each guard of an instance of a quantifier is the typing of its variable |
+
+`certify_accepts` ([`Converse.lean`](../Inox/Rules/Coverage/Converse.lean)) is the whole statement: `certify` accepts a certificate where part 1 holds, the
+input and the script are read in one of the ways that it tries, and the link of that reading passes parts 4 and 5 (`linkedAt_accepts`). All
+other readings can only accept more.
 
 `rulesCheck_accepts` and `linkedAt_arm_accepts` ([`Accepted.lean`](../Inox/Rules/Coverage/Accepted.lean)) put parts 4 and 5
 together: their premises are the rows above, so that nothing else can refuse a certificate there.
