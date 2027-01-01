@@ -102,8 +102,8 @@ def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Thun
     Option String :=
   inputWhy certificate <|> match acc.get with
     | .ok (checked, ss) => quotientWhy certificate checked <|>
-        ss.findSome? (hintedWhyS certificate checked) <|>
-        if _inst.on then none else encodedWhy certificate checked
+        inOrder (comparesClasses certificate) (ss.findSome? (hintedWhyS certificate checked))
+          (if _inst.on then none else encodedWhy certificate checked)
     | .error _ => none
 
 /-- `solutionWhyWith`, with what `inputSolutionWhyW` takes. -/

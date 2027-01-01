@@ -1479,7 +1479,7 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
     · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept is hAs h hR hAL hfit hA hit vs hC
-    rcases isSome_orElse h with h | h
+    rcases isSome_inOrder h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAA hAs hRes h hR hit hfit hB hAL
         (.inl (quotLawsOf_assumed hA)) vs hc

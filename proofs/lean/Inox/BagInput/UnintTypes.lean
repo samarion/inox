@@ -283,7 +283,7 @@ takes: `xs` are the type parameters of `f` in the coverage (`unintTParams`), and
 elements of `xs` is total. -/
 def unintDeclGenOk (C : Coverage) (f : Id) (xs : List Id) : Bool :=
   unintTParams C f == some xs &&
-    match tparamElems C xs with
+    match tparamElems C f xs with
     | some js => C.sig.sig.total f js
     | none => false
 

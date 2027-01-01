@@ -107,7 +107,7 @@ def unintGenCheck (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) : Bool
   | some (xs', T) => decide (xs' = xs) && isArrow T && declared_type R0.sorts (erase T) &&
       bagsInL C xs (erase_all (paramTysOf T)) &&
       bagsIn C xs (erase (resTyOf T)) &&
-      match tparamElems C xs with
+      match tparamElems C f xs with
       | some js => match C.sig.sig.unint f js, pkinds C [] (erase_all (paramTysOf T)), pkind C [] (erase (resTyOf T)) with
         | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
         | _, _, _ => false

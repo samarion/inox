@@ -982,6 +982,27 @@ def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
     else none
   | .error _ => none
 
+/-- Whether the script compares classes of the quotients of the certificate, by the equivalence of one: the arm of
+the encoding of its bags as quotients then comes before those that read classes as their members, which
+seldom apply and read the script several times. -/
+def comparesClasses (certificate : Logos.Sexp) : Bool :=
+  let eqs := (Input.sectionOf certificate "source-definitions").filterMap fun
+    | .expr [.atom "datatype-equality", _, .atom f] => some f
+    | _ => none
+  let names (rows : List Logos.Sexp) (of : String → Bool) := rows.filterMap fun
+    | .expr (.atom f :: .atom "function" :: .atom d :: _) => if of f then some d else none
+    | _ => none
+  let ds := names (Input.sectionOf certificate "source-symbols") eqs.contains
+  !ds.isEmpty && (names (Input.sectionOf certificate "solver-symbols") fun _ => true).any ds.contains
+
+/-- `a`, or `b` where `a` is none, in the other order where `swap`. -/
+@[macro_inline] def inOrder (swap : Bool) (a b : Option String) : Option String :=
+  if swap then b <|> a else a <|> b
+
+theorem isSome_inOrder {swap : Bool} {a b : Option String} (h : (inOrder swap a b).isSome = true) :
+    a.isSome = true ∨ b.isSome = true := by
+  cases swap <;> cases a <;> cases b <;> simp_all [inOrder]
+
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
 and of the input. The arms of the input alone come first: they need no proof to be read. -/
@@ -990,10 +1011,11 @@ def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option Str
     | .ok checked =>
       -- the arm of quotients first: the others can't apply where the query has some
       quotientWhy certificate checked <|>
-        ((hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h) <|>
-        -- the arm of the bags that the constraints compare, whose encoding has quotients: it reads the
+        -- the arm of the bags that the constraints compare, whose encoding has quotients, reads the
         -- script again, with the hints of these
-        if _inst.on then none else encodedWhy certificate checked
+        inOrder (comparesClasses certificate)
+          ((hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h)
+          (if _inst.on then none else encodedWhy certificate checked)
     | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
