@@ -328,11 +328,17 @@ def matchOk (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
   M.all fun m => qdOf R r L m.2.2 && M.all fun m' =>
     m.2.2 != m'.2.2 || m.1 == m'.1 && tysEqB m.2.1 m'.2.1
 
+/-- No equality of a sort of the input is a proposition, so that the laws of the quotients make
+typed values of comparable types equal to themselves. -/
+def noPropEqs (R : InputRead) : Bool :=
+  R.sorts.all fun | .Sort _ _ _ eq => eq.all fun f => !R.props.contains f
+
 /-- Whether the Boolean expression `e` of the input is lowered to `e'`, which holds where `e` does
 (`holdsCheck`, without typings, witnesses or guards of quantifiers), with quantifiers over the sorts of `M`
-and over type parameters as ones over their datatypes (`quantData`). -/
+and over type parameters as ones over their datatypes (`quantData`), and values of comparable types
+equal to themselves where no equality is a proposition (`noPropEqs`). -/
 def holdsQ (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
-  holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (quantData R r L M) (fun _ _ _ _ => false) M Γ [] {} [] []
+  holdsCheck (L.sig R) (fun _ => false) (selfNx (noPropEqs R)) R.sorted (quantData R r L M) (fun _ _ _ _ => false) M Γ [] {} [] []
     1000 e e'
 
 /-- The parts of a constraint of the input that hold where it does: itself and, of a conjunction, its
@@ -2229,6 +2235,7 @@ their values (`hIL`). -/
 theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty × Id)} (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (_hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
     (hchk : firstOrderCheck R r L xq M = true) (hft : R.funTysOk = true)
+    (hSE : noPropEqs R = true → SelfEqs O R.program)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [G.Reads] [(L.sig R).Applies Gs] [(L.sig R).Selects Gs] [G.Unfolds] {C : Codes} {Cd : Vals}
     {GT : Ty → Prop} (hflat : C.flat = codesT O R.program (linkCd O R.program))
     (hCl : Cd.DistColl O R.program) (hRs : RepsSmaller C.rep)
@@ -2869,7 +2876,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
       ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
     fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hUn hRf hKo hMo hAp hF hC hGn hIn
-      hInl ⟨rfl, rfl, rfl⟩
+      hInl ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩ hSE
       (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
         (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
       (fun v' a c s' E' hw h => by
@@ -3262,7 +3269,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         exact ⟨gc, v, ws, h1, List.forall₂_map_left_iff.mpr h2, h3, h4⟩
       obtain ⟨n, hn⟩ := hsol q hqm
       obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hUn hRf hKo hMo hAp hF hC hGn hIn
-        hInl ⟨rfl, rfl, rfl⟩
+        hInl ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩ hSE
         (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
           (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
         (fun v' a c s' E' hw h => by
@@ -3299,7 +3306,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
           ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
         fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hUn hRf hKo hMo hAp hF hC hGn hIn
-          hInl ⟨rfl, rfl, rfl⟩
+          hInl ⟨rfl, rfl, rfl, fun _ => gtOk_sorted_program R, link_partial L R⟩ hSE
           (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
             (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
           (fun v' a c s' E' hw h => by
