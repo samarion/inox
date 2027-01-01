@@ -372,7 +372,7 @@ theorem okAt_freshFree {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 
       hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
       hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
       fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
-      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn)⟩,
+      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn), hs.guards⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
     fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hnb⟩
 

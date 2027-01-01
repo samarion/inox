@@ -450,7 +450,7 @@ theorem inv2_start (X : Ctx) (hX : X.Plain) : Inv2 X { next := X.k0 } :=
     fun d h => by simp [Clauses.closed] at h,
     fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h, fun d _ _ _ _ => hX d,
     fun x h => by simp at h, fun x h => by simp at h, fun d h => by simp [Clauses.pathNames] at h,
-    fun st h => by simp [defSteps] at h⟩
+    fun st h => by simp [defSteps] at h, fun x h => by simp at h⟩
 
 theorem ok_levels {o : Ops} (hG : Good2 o X) (n : Nat) : LevelsAt o X n := ok_levels_all n X hG
 
@@ -728,19 +728,5 @@ theorem OrderedBy.append {r1 r2 : native_String → Nat} {m1 m2 : native_String 
 
 theorem Ranked.lt_bound {c : Clauses} (d : native_String) : c.closed.idxOf d < c.closed.length + 1 :=
   Nat.lt_succ_of_le List.idxOf_le_length
-
-theorem lhs_made_guarded {mk : native_String → Bool} (gs : List (SmtTerm × SmtTerm × Tag)) :
-    ∀ st ∈ guardedSteps mk gs, mk st.1 = true := by
-  unfold guardedSteps
-  suffices ∀ acc : List (native_String × SmtTerm), (∀ st ∈ acc, mk st.1 = true) →
-      ∀ st ∈ gs.foldl (addStep mk) acc, mk st.1 = true from this [] (by simp)
-  induction gs with
-  | nil => intro acc h; exact h
-  | cons x gs ih =>
-    intro acc h
-    refine ih _ fun st hst => ?_
-    rcases mem_addStep hst with hst | ⟨c, _, _, _, hc, _, rfl⟩
-    · exact h st hst
-    · exact hc
 
 end Inox.Rules.Coverage.Gen

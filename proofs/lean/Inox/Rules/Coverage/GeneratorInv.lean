@@ -470,6 +470,8 @@ structure Inv2 (s : St) : Prop where
   pathsLt : ∀ d ∈ s.clauses.pathNames, ∀ n, X.idx d = some n → n < s.next
   /-- the symbols that the definitions define were made before -/
   defsLt : ∀ st ∈ defSteps X.made s.clauses.defs, ∀ n, X.idx st.1 = some n → n < s.next
+  /-- the guards of the guarded clauses mention no symbol of no stored meaning -/
+  guards : ∀ x ∈ s.clauses.guarded, Free (Unclosed X s) x.1
 
 /-- A rank of `s'` that extends one of `s`: the symbols whose meaning `s` stores keep their ranks, and
 those whose meaning `s'` stores after are ranked above them. -/
@@ -613,6 +615,10 @@ theorem Unclosed.of_grows {k : Nat} {s s' : St} (h : Grows X k s s') {u : SmtTer
     Unclosed X s u := by
   obtain ⟨h1, h2, d, hn, hm, hc⟩ := hu
   exact ⟨h1, h2, d, hn, hm, hc.imp_left fun hc h' => hc (h.mem_closed h')⟩
+
+theorem free_unclosed_of_closed {s s' : St} (h : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed) {t : SmtTerm}
+    (ht : Free (Unclosed X s) t) : Free (Unclosed X s') t :=
+  Free.mono (fun _ ⟨h1, h2, d, hn, hm, hc⟩ => ⟨h1, h2, d, hn, hm, hc.imp_left fun hc h' => hc (h d h')⟩) ht
 
 theorem unclosed_uconst {s : St} {d : native_String} {T : SmtType} (hm : X.made d = true) (hc : d ∉ s.clauses.closed) :
     Unclosed X s (.UConst d T) :=
@@ -919,14 +925,15 @@ theorem inv2_of_steps {s s' : St} (hs : Inv2 X s) (hn : s.next ≤ s'.next) (hm 
     (hk : ∀ x ∈ s'.clauses.guarded, hiddenTag x.2.2 = false → CallsKnown X s x.2.1)
     (hh : ∀ x ∈ s'.clauses.guarded, HeadsOk X s' x.2.1)
     (hpl : ∀ d ∈ s'.clauses.pathNames, ∀ n, X.idx d = some n → n < s'.next)
-    (hdl : ∀ st ∈ defSteps X.made s'.clauses.defs, ∀ n, X.idx st.1 = some n → n < s'.next) : Inv2 X s' := by
+    (hdl : ∀ st ∈ defSteps X.made s'.clauses.defs, ∀ n, X.idx st.1 = some n → n < s'.next)
+    (hgd : ∀ x ∈ s'.clauses.guarded, Free (Unclosed X s) x.1) : Inv2 X s' := by
   have hc : s'.clauses.closed = s.clauses.closed := by simp only [Clauses.closed, hm]
   have hcl : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed := fun _ h => by rw [hc]; exact h
   exact ⟨Nat.le_trans hs.start hn, hs.ranked.of_steps hm hst,
     fun d hd n hi hf => Nat.lt_of_lt_of_le (hs.below d (hc ▸ hd) n hi hf) hn, hs.mranked.of_meanings hm,
     fun x hx => Known.of_closed hcl hl hp (hb x hx), fun x hx => Known.of_closed hcl hl hp (hr x hx),
     fun d m hd hle hdc => hs.young d m hd (Nat.le_trans hn hle) (fun h => hdc (hcl d h)),
-    fun x hx ht => (hk x hx ht).of_closed hcl hl hp, hh, hpl, hdl⟩
+    fun x hx ht => (hk x hx ht).of_closed hcl hl hp, hh, hpl, hdl, fun x hx => free_unclosed_of_closed hcl (hgd x hx)⟩
 
 /-- The same clauses. -/
 theorem grows_of_clauses {k : Nat} {s s' : St} (hn : s.next ≤ s'.next) (hc : s'.clauses = s.clauses) : Grows X k s s' :=
@@ -959,7 +966,7 @@ theorem okAt_modifyC {k : Nat} {s : St} (hs : Inv2 X s) {f : Clauses → Clauses
   exact ⟨inv2_of_steps (s' := { s with clauses := f s.clauses }) hs (Nat.le_refl _) hm hll hst hpp hs.builds hs.reads
     (by dsimp only; rw [hg]; exact hs.calls) (by dsimp only; rw [hg]; exact hs.heads)
     (by intro d hd; simp only [Clauses.pathNames, hp] at hd; exact hs.pathsLt d hd)
-    (fun st h => (hd st h).elim (hs.defsLt st) (·.2.2)),
+    (fun st h => (hd st h).elim (hs.defsLt st) (·.2.2)) (by dsimp only; rw [hg]; exact hs.guards),
     grows_of_steps (Nat.le_refl _) hm (by dsimp only; rw [hg]) hll
       (fun d h _ _ => by dsimp only at h; rw [hl] at h; exact h) hst hpp
       (fun d h hn => absurd (by simp only [Clauses.pathNames, hp] at h ⊢; exact h) hn)
@@ -1050,8 +1057,9 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   /-- whether an application is a call depends only on its function and its number of arguments -/
   callSpine : ∀ t t', (spineOf t).1 = (spineOf t').1 → (spineOf t).2.length = (spineOf t').2.length →
     X.isCall t = X.isCall t'
-  /-- the function of a call is a constant that is no fresh symbol -/
-  callHead : ∀ t, X.isCall t = true → ∃ f T, (spineOf t).1 = .UConst f T ∧ ∀ n pfx T', o.fresh n pfx T' ≠ .UConst f T
+  /-- the function of a call is a constant that is no fresh symbol, and that the instance doesn't make -/
+  callHead : ∀ t, X.isCall t = true → ∃ f T, (spineOf t).1 = .UConst f T ∧ X.made f = false ∧
+    ∀ n pfx T', o.fresh n pfx T' ≠ .UConst f T
   /-- the fresh symbols are told apart by their numbers and prefixes -/
   freshInj : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q
 
@@ -1152,7 +1160,7 @@ theorem okAt_fresh {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s)
       hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
       hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
       fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
-      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn)⟩,
+      fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn), hs.guards⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
     d, ⟨hd, hi, hmk, hdc, hy.2⟩,
     rfl, rfl, rfl⟩
@@ -1237,7 +1245,10 @@ theorem okAt_guarded' {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X
         · simp only [List.mem_singleton] at hx; subst hx; exact hk ht) (fun x hx => by
         rcases List.mem_append.mp hx with hx | hx
         · exact hs.heads x hx
-        · simp only [List.mem_singleton] at hx; subst hx; exact hh) hs.pathsLt hs.defsLt,
+        · simp only [List.mem_singleton] at hx; subst hx; exact hh) hs.pathsLt hs.defsLt (fun x hx => by
+        rcases List.mem_append.mp hx with hx | hx
+        · exact hs.guards x hx
+        · simp only [List.mem_singleton] at hx; subst hx; exact hg),
     grows_of_steps (Nat.le_refl _) rfl (List.prefix_append _ _) hlhs hlc hst (fun _ h => h)
       (fun _ h hn => absurd h hn) (fun _ h hn => absurd h hn), fun c T rhs he' hc => ?_⟩
   simp only [Clauses.lhs, guardedSteps_append]
@@ -1297,7 +1308,8 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
         (by exact fun _ h => h) (hs.reads x hx), fun d m hd hle hdc => hs.young d m hd hle (fun h => hdc (by
           dsimp only; rw [hc]; exact List.mem_append_left _ h)),
       fun x hx ht => (hs.calls x hx ht).of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h)
-        (by exact fun _ h => h) (by exact fun _ h => h), hs.heads, hs.pathsLt, hs.defsLt⟩,
+        (by exact fun _ h => h) (by exact fun _ h => h), hs.heads, hs.pathsLt, hs.defsLt,
+      fun x hx => free_unclosed_of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h) (hs.guards x hx)⟩,
       ⟨Nat.le_refl _, ⟨_, hc, fun d hd hm n hn => ?_⟩, fun _ h => h, List.prefix_refl _, fun _ h _ _ => h,
         fun ρ B h => ⟨_, _, h.meaning _ hm, Nat.le_succ _, fun d hd hh => by simp [bumpRank, hd, hh],
           fun d _ hd hh => by simp only [bumpRank, hd, false_and, ↓reduceIte]; split <;> omega⟩, fun _ h => h,
@@ -1383,7 +1395,7 @@ theorem okAt_define {k : Nat} {s : St} (hs : Inv2 X s) {g id cond : SmtTerm} {b 
       simp only [s1, Clauses.pathNames, List.filterMap_append, List.mem_append] at hd
       rcases hd with hd | hd
       · exact hs.pathsLt d hd n hn
-      · simp [he, nameOf] at hd; subst hd; exact (hi n hn).1) hs.defsLt,
+      · simp [he, nameOf] at hd; subst hd; exact (hi n hn).1) hs.defsLt hs.guards,
       grows_of_steps (s' := s1) (Nat.le_refl _) rfl (List.prefix_refl _) (fun _ h => h) (fun _ h _ _ => h) hst hp1
         (fun d hd hn => by
           simp only [s1, Clauses.pathNames, List.filterMap_append, List.mem_append] at hd
@@ -1605,7 +1617,7 @@ theorem okAt_noteBuild {k : Nat} {s : St} (hs : Inv2 X s) (cls : Option SmtTerm)
     (hr : Known X s res) : OkAt X k s (G.noteBuild cls v res) (fun _ _ => True) := by
   unfold G.noteBuild
   split
-  · refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, fun x hx => ?_, hs.reads, hs.young, hs.calls, hs.heads, hs.pathsLt, hs.defsLt⟩,
+  · refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, fun x hx => ?_, hs.reads, hs.young, hs.calls, hs.heads, hs.pathsLt, hs.defsLt, hs.guards⟩,
       grows_of_clauses (Nat.le_refl _) rfl, trivial⟩
     change x ∈ s.builds ++ [(v, res)] at hx
     simp only [List.mem_append, List.mem_singleton] at hx
@@ -1616,7 +1628,7 @@ theorem okAt_noteBuild {k : Nat} {s : St} (hs : Inv2 X s) (cls : Option SmtTerm)
 
 theorem okAt_noteRead {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) {rep : SmtTerm}
     (hr : Known X s rep) : OkAt X k s (G.noteRead p re rep) (fun _ _ => True) := by
-  refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, hs.builds, fun x hx => ?_, hs.young, hs.calls, hs.heads, hs.pathsLt, hs.defsLt⟩,
+  refine ⟨⟨hs.start, hs.ranked, hs.below, hs.mranked, hs.builds, fun x hx => ?_, hs.young, hs.calls, hs.heads, hs.pathsLt, hs.defsLt, hs.guards⟩,
     grows_of_clauses (Nat.le_refl _) rfl, trivial⟩
   change x ∈ s.reads ++ [((p, re), rep)] at hx
   simp only [List.mem_append, List.mem_singleton] at hx
@@ -1631,7 +1643,7 @@ theorem okAt_get_bind {α : Type} {k : Nat} {s : St} {f : St → G α} {R : St �
     OkAt X k s (get >>= f) R := h
 
 theorem inv2_clear {s : St} (hs : Inv2 X s) : Inv2 X { s with builds := [], reads := [] } :=
-  ⟨hs.start, hs.ranked, hs.below, hs.mranked, (fun _ h => by cases h), (fun _ h => by cases h), hs.young, hs.calls, hs.heads, hs.pathsLt, hs.defsLt⟩
+  ⟨hs.start, hs.ranked, hs.below, hs.mranked, (fun _ h => by cases h), (fun _ h => by cases h), hs.young, hs.calls, hs.heads, hs.pathsLt, hs.defsLt, hs.guards⟩
 
 theorem own_run {α : Type} (m : G α) (s : St) : G.own m s =
     ((m { s with builds := [], reads := [] }).1,
@@ -1648,7 +1660,7 @@ theorem okAt_own {k : Nat} {s : St} (hs : Inv2 X s) {m : G SmtTerm}
     fun d h => hg.mem_closed h
   exact ⟨⟨hi.start, hi.ranked, hi.below, hi.mranked,
     fun x hx => Known.of_closed hcl hg.lhs hg.paths (hs.builds x hx),
-    fun x hx => Known.of_closed hcl hg.lhs hg.paths (hs.reads x hx), hi.young, hi.calls, hi.heads, hi.pathsLt, hi.defsLt⟩,
+    fun x hx => Known.of_closed hcl hg.lhs hg.paths (hs.reads x hx), hi.young, hi.calls, hi.heads, hi.pathsLt, hi.defsLt, hi.guards⟩,
     ⟨hg.next, hg.closed, hg.lhs, hg.guarded, hg.lhsClosed, hg.rank, hg.paths, hg.news.of_clauses X rfl rfl⟩,
     Known.of_closed (by exact fun _ h => h) (by exact fun _ h => h) (by exact fun _ h => h) hq⟩
 
