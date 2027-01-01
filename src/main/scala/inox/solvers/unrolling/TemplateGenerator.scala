@@ -668,12 +668,12 @@ trait TemplateGenerator { self: Templates =>
         v <- e match { case Equals(v: Variable, _) => Some(v) case _ => None }
       } yield (v, b, e)
       val reads: Map[Variable, Seq[Expr]] =
-        (clauses.flatMap { case (v, b, e) => Seq(v -> b, v -> e) } ++ fixedReads).groupMap(_._1)(_._2)
-      val pending: Set[Expr] = (thenCall +: elseCall +: toMerge.flatMap(p => Seq(p._1._1, p._2._1))).toSet
+        (clauses.flatMap { case (v, b, e) => Seq(v -> b, v -> e) } ++ fixedReads).orderedGroupMap(_._1)(_._2)
+      val pending: Set[Expr] = (thenCall +: elseCall +: toMerge.flatMap(p => Seq(p._1._1, p._2._1))).toOrderedSet
       def readBy(es: Iterable[Expr]): Seq[Variable] =
         es.toSeq.flatMap(e => exprOps.variablesOf(e)).filter(reads.contains)
 
-      var seen = Set.empty[Variable]
+      var seen: Set[Variable] = OrderedSet.empty[Variable]
       var front = readBy(thenCall.args ++ elseCall.args ++ thenBlockers ++ elseBlockers)
       while (front.nonEmpty) {
         val v = front.head
