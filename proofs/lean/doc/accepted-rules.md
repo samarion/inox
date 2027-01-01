@@ -301,7 +301,20 @@ step of a target that means its calls, as the intended model check asks (`LoopCu
 premise on the certificate, `PrintedThroughViews`: each instance is printed from its template through its view
 (`PrintedInstance.Ok`), and each blocker and candidate of such a step clash or are those of a site of an instance
 printed before the step, activated by a call that the steps before activate; with `KeptConds` and `KeptCalls` of
-the bodies. The other premise is that the view is the substitution of the parameters on the source terms.
+the bodies. The other premise is that the view is the substitution of the parameters on the conditions that
+evaluation reaches the site under.
+
+The checker doesn't read the rows as printed, though: it reads the definition of a local symbol of an instance as
+its meaning with the local symbols inside replaced by their own meanings (`Meanings.meanings`), so the row
+`(= b!12 (and b!13 (not (= x!0 0))))` under `(= b!13 (and start!1 (>= x!0 0)))` is the step
+`(define b!12 (and (and start!1 (>= x!0 0)) (not (= x!0 0))))` (`smtlib3/partial-operations/error-is-infeasible`).
+[`Coverage/GeneratorExpand.lean`](../Inox/Rules/Coverage/GeneratorExpand.lean) states the chain for that
+form: the rows are seen through two views, `w`, which names the blocker of the row, and `v`, which expands the
+blockers that the row mentions (`v b = v (and g c)`, `PrintedExp`) and keeps the start. One round of `closeK` on
+the blocker of a site then gives the expanded path, whose literals hold of every row above it
+(`holds_of_pathLits`), so no walk along the definitions is needed (`start_mem_under`, `dec_of_under_exp`,
+`site_red_exp`, `enablesSemBQ_of_sites_exp`, `enablesSemBQ_of_body_exp`); `PrintedThroughViews` and
+`enablesSemBP_of_printed` use this form.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
 could take back to the source call: another place where the check may not find the call.
@@ -319,7 +332,12 @@ the checker looks less far than the generator:
 7. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
    or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
    `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
-   it, so `red` can't give the source condition a value.
+   it, so `red` can't give the source condition a value;
+8. quotients and constructions with an invariant (`Hyp.noQuotEq`, `noQuotArg`, `noClass`, `noInv`): their
+   clauses call the equivalence of the quotient or the invariant of the sort, which the source doesn't call, and
+   read representatives stored in the state of the generator (`quotRep`), so their sites are not the source's.
+   The branches of a conditional, which the generator runs with builds and reads of their own (`G.own`), keep
+   what the clauses do (`spec_own`), as `Inv` is about the clauses alone.
 
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.

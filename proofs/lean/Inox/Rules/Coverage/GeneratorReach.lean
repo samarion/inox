@@ -1023,7 +1023,10 @@ theorem callIn_of_invocations {o : Ops} : ∀ {n : Nat} {t s : SmtTerm}, s ∈ i
 /-- What the generator needs of the program for its calls to be reached: the calls are applications of
 constants, not of constructors or selectors (`isCall`), and which of them a term is a call doesn't depend
 on its arguments; the fresh symbols are constants that aren't calls; the definedness condition of an
-operation mentions only its calls; the negation of a term is not a construct that the model doesn't cover. -/
+operation mentions only its calls; the negation of a term is not a construct that the model doesn't cover.
+And the program has no quotients and no constructions with an invariant: their clauses call the equivalence of
+the quotient or the invariant, which are calls that the source doesn't have, or read representatives stored in
+the state (`quotRep`), so the sites of their bodies are not those of the source (a gap). -/
 structure Hyp (o : Ops) : Prop where
   callApp : ∀ t, o.call t = true → ∃ f a, t = .Apply f a ∧ isCall f = true
   callArgs : ∀ t as, as.length = (argsOf t).length → o.call (withArgsOf t as) = o.call t
@@ -1031,6 +1034,19 @@ structure Hyp (o : Ops) : Prop where
   freshCall : ∀ n pfx T, o.call (o.fresh n pfx T) = false
   guardCalls : ∀ t g, o.guard t = some g → ∀ s, CallIn o g s → CallIn o t s
   specialNot : ∀ x, o.special (.not x) = false
+  noQuotEq : ∀ t, o.quotEq t = false
+  noQuotArg : ∀ t, o.quotArg t = none
+  noClass : ∀ t, o.classOf t = none
+  noInv : ∀ t, (o.partialFns && o.construction t && (o.guard t).isSome) = false
+
+/-- The last case of `rec` is the operation's (`recOp`) at `e`: not an equality of quotients, a read of a
+representative, a construction of a quotient or a construction with an invariant. -/
+def Plainly (o : Ops) (e : SmtTerm) : Prop :=
+  o.quotEq e = false ∧ o.quotArg e = none ∧ o.classOf e = none ∧
+    (o.partialFns && o.construction e && (o.guard e).isSome) = false
+
+theorem Hyp.plainly {o : Ops} (hO : Hyp o) (e : SmtTerm) : Plainly o e :=
+  ⟨hO.noQuotEq e, hO.noQuotArg e, hO.noClass e, hO.noInv e⟩
 
 theorem callIn_of_andParts {o : Ops} {s q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ andParts e → CallIn o q s → CallIn o e s := by
   intro e hq h
@@ -1770,6 +1786,12 @@ theorem mono_calls {g t : SmtTerm} : Mono (fun P => Calls o start e₀ P g t) :=
 
 theorem mono_mem {q : PathRow} : Mono (fun P => q ∈ P) := fun _ _ h hp => h _ hp
 
+/-- Clauses of a builder of their own (`G.own`) keep what the clauses do: the state's builds and reads of
+quotients, which it clears and restores, are not in `Inv`. -/
+theorem spec_own {α : Type} {m : G α} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
+    (hm : Spec o start e₀ m pre Q) : Spec o start e₀ (G.own m) pre Q :=
+  fun st hs hp => hm { st with builds := [], reads := [] } hs hp
+
 theorem spec_pre {α : Type} {m : G α} {pre pre' : List PathRow → Prop} {Q : List PathRow → α → Prop}
     (hm : Spec o start e₀ m pre Q) (hp : ∀ P, pre' P → pre P) : Spec o start e₀ m pre' Q := by
   intro st hs hp'
@@ -1955,8 +1977,13 @@ theorem spec_free : ∀ n : Nat,
         exact hlets p fs marks b pol (fun m hm => noCall_of_free (hms m hm)) (noCall_of_free hb)
       | none =>
       dsimp only
+      have hq := hO.noQuotEq e
+      have hqa := hO.noQuotArg e
+      have hcl := hO.noClass e
+      have hk := hO.noInv e
       cases e
       all_goals try dsimp only
+      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
       all_goals first
         | exact spec_recOp_free hO (fun a ha => hrec p fs a none (he.arg ha)) he
         | skip
@@ -1989,9 +2016,9 @@ theorem spec_free : ∀ n : Nat,
           refine spec_bindT (hrec p fs c none hc) fun c' hc' => ?_
           refine spec_bindT (spec_defineT _ _ hb1.2 hc') fun _ _ => ?_
           refine spec_bindT (spec_defineT _ _ hb2.2 (noCall_notC hO hc')) fun _ _ => ?_
-          refine spec_bindT (hrec b1 _ t pol ht) fun t' ht' => ?_
+          refine spec_bindT (spec_own (hrec b1 _ t pol ht)) fun t' ht' => ?_
           refine spec_bindT (spec_guardedT _ (noCall_eq hO hr ht')) fun _ _ => ?_
-          refine spec_bindT (hrec b2 _ el pol hel) fun el' hel' => ?_
+          refine spec_bindT (spec_own (hrec b2 _ el pol hel)) fun el' hel' => ?_
           refine spec_bindT (spec_guardedT _ (noCall_eq hO hr hel')) fun _ _ => ?_
           exact spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hr
     · cases ms with
@@ -2359,8 +2386,13 @@ theorem spec_rec : ∀ n : Nat,
       | none =>
       dsimp only
       have hmk : markOf e = none := markOf_none hab hl ht.letVarOf
+      have hq := hO.noQuotEq e
+      have hqa := hO.noQuotArg e
+      have hcl := hO.noClass e
+      have hk := hO.noInv e
       cases e
       all_goals try dsimp only
+      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
       all_goals first
         | exact spec_recOp_calls hO (hargs rfl) (fun a st => ⟨n, p, fs, none, st, rfl⟩) hself
         | skip
@@ -2412,17 +2444,17 @@ theorem spec_rec : ∀ n : Nat,
             by omega, fun L' s hs hw => hctx L' s hs (.iteCond hmk hw), fun h => by cases h⟩))) fun c' => ?_
           refine spec_bind (by mono) (spec_define _ _ (by mono) hb1 fun P hp => hp.2.1) fun _ => ?_
           refine spec_bind (by mono) (spec_define _ _ (by mono) hb2 fun P hp => calls_notC hO hp.1.2.1) fun _ => ?_
-          refine spec_bind (by mono) (spec_pre (hrec b1 _ t pol (L ++ [(c, true)]) true (.inr ⟨ht.arg (by simp [argsOf]),
+          refine spec_bind (by mono) (spec_own (spec_pre (hrec b1 _ t pol (L ++ [(c, true)]) true (.inr ⟨ht.arg (by simp [argsOf]),
             by omega, fun L' s hs hw => by
               have := hctx ((c, true) :: L') s hs (.iteThen hmk (by simp) (hw.mono fun x hx => by simp [hx]))
               simpa using this, fun h => by cases h⟩)) fun P hp =>
-            PathLits.step hp.1.1.1 hp.1.2 (Origin.pos ⟨n, p, fs, none, hp.1.1.2.2⟩)) fun t' => ?_
+            PathLits.step hp.1.1.1 hp.1.2 (Origin.pos ⟨n, p, fs, none, hp.1.1.2.2⟩))) fun t' => ?_
           refine spec_bind (by mono) (spec_guarded _ _ _ fun P hp => calls_eq hO hr hp.2) fun _ => ?_
-          refine spec_bind (by mono) (spec_pre (hrec b2 _ el pol (L ++ [(c, false)]) true (.inr ⟨ht.arg (by simp [argsOf]),
+          refine spec_bind (by mono) (spec_own (spec_pre (hrec b2 _ el pol (L ++ [(c, false)]) true (.inr ⟨ht.arg (by simp [argsOf]),
             by omega, fun L' s hs hw => by
               have := hctx ((c, false) :: L') s hs (.iteElse hmk (by simp) (hw.mono fun x hx => by simp [hx]))
               simpa using this, fun h => by cases h⟩)) fun P hp =>
-            PathLits.step hp.1.1.1.1.1 hp.1.1.2 (Origin.neg ⟨n, p, fs, none, hp.1.1.1.1.2.2⟩)) fun el' => ?_
+            PathLits.step hp.1.1.1.1.1 hp.1.1.2 (Origin.neg ⟨n, p, fs, none, hp.1.1.1.1.2.2⟩))) fun el' => ?_
           refine spec_bind (by mono) (spec_guarded _ _ _ fun P hp => calls_eq hO hr hp.2) fun _ => ?_
           exact spec_bind (by mono) (spec_meaning _ _) fun _ => spec_pure fun _ _ => calls_of_noCall hr
     · rw [recAnd]
