@@ -1281,7 +1281,7 @@ theorem linkModel_keyG {O : Oracle} {r : TermSteps} {R : InputRead} {L0 : Link} 
     refine .inr ?_
     simp only [pqOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hpq
     obtain ⟨⟨⟨hch, hqi⟩, hprs⟩, q, hqR, hlq⟩ := hpq
-    refine ⟨hqi, boolAppsT_of_pchain hch, ?_⟩
+    refine ⟨hqi, boolAppsT_of_qchain hch, ?_⟩
     rw [← hFb0] at hprs
     obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol hFin q hqR
     -- the Boolean expressions are lowered soundly

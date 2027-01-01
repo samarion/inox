@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 15:20 (Zurich).
+Last update: January 1, 2027, 15:47 (Zurich).
 
 ## The goal
 
@@ -204,6 +204,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 15:47.** Joined the twenty-first batch: expressions of the query that are calls of predicates, under assumptions or
+  not (`query-predicate-calls`). The link accepts them too, where a proposition of the input is lowered to them (`pqOk` with `qchain`).
+  Not built yet. Still to join before the one build: marks on all lets, functions on bags, the quantifier steps for bags and exact
+  sums, and the time of `Instantiation-0`.
 - **January 1, 2027, 15:14.** Joined the twenty-first batch: the equations of the query and the safety of its quantifiers read back (`eqCheckP_of`, `safeB_reads`, `quantSafe`), and classes of quotients
   that are equal by one unfolding of their equivalence (`EqvUnfold`). Also in: the model of quantifiers in templates
   (`genQuant`), a check on certificates that their rows are the ones of the model (`printedCheck`), and the order of the symbols of typing clauses (`typeClauses_ranked`), for which Inox now defines the

@@ -9854,12 +9854,12 @@ def letDefOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) 
     | _ => false
   | _ => false
 
-/-- The expression `q'` of the query is a proposition under assumptions, not of `QTy`, that a
+/-- The expression `q'` of the query is a proposition or a call of a predicate under assumptions, not of `QTy`, that a
 proposition of the input is lowered to where it holds (`Link.pqLow`), where the predicates of the
 input that the lowering calls are lowered to predicates that equations of the query define
 (`predPairOk`). -/
 def pqOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
-  pchain q' &&
+  qchain q' &&
     (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       q').isNone &&
     (L.predPairs R).all (fun p => predPairOk (L.pqLow R r) (L.predSb R) R.funs

@@ -90,13 +90,7 @@ theorem queryQ_of_predsCheck {ok : List Param → Bool} {r : TermSteps}
   simp only [predsCheck, Bool.and_eq_true, List.all_eq_true] at h
   exact h.1.2
 
-/-- Propositions under assumptions of propositions (`pcondsE`), as `pchain` says, or calls of
-functions of no type arguments under them: the forms of the expressions of the query that are
-propositions. A call of a predicate holds as the proposition of its body does (`ftruthA`). -/
-def qchain : Expr → Bool
-  | .PropAssume _ b => qchain b
-  | .FunctionInvocation _ [] _ => true
-  | e => Inox.FMono.propForm e
+export Inox.Joined (qchain)
 
 /-- The expression `q` of the query is a proposition of the fragment that may call predicates
 (`PTy`), whose quantifiers and those of the propositions that it assumes around it (`pcondsE`) have
