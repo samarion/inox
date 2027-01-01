@@ -273,13 +273,10 @@ and where the generator keeps the arguments of the call (`Keep`), the call that 
 call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. It doesn't ask the literals to be coherent: where they
 clash (`clashK`), the blocker can't hold and the check accepts the call for that, so `site_red` takes
 `clashK K = false`, which also keeps `false` from holding (`noFalse_of_clashK`). `red_of_dec_clash`
-([`Coverage/GeneratorClash.lean`](../Inox/Rules/Coverage/GeneratorClash.lean)) gives the values from that,
-where the literals are closed under what `lits` makes of the connectives (`ClosedB`: those of `Paths.under`
-are, `closedB_under`; the copies that `Paths.withNorm` adds may not be, as `flatT` regroups conjunctions,
-`closedB_withNorm`) and where there is none of the two clashes that `clashK` doesn't look for
-(`NoHiddenClash`): a false conjunction whose operands reduce to true, and a true implication whose premise
-reduces to true and whose conclusion reduces to false. A `clashK` that compared each literal of a connective
-with the connective of its reduced operands would make both premises follow from `clashK K = false`. The path may have more blockers than `closeK` takes rounds: a round follows the
+([`Coverage/GeneratorClash.lean`](../Inox/Rules/Coverage/GeneratorClash.lean)) gives the values from that: since
+`clashK` also flags a literal of a connective whose operands reduce to the values that give it the opposite
+one (`connVal`, sound by `eval_connVal`), a term can't get the other value than the one that the literals
+derive for it. The path may have more blockers than `closeK` takes rounds: a round follows the
 definitions of all the literals that the one before made, so each definition on the path is at the end of a
 walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The blockers of the
 rows are constants through the view, as the generator makes them fresh (`Blk`, `bodyRows_blk`,
@@ -291,10 +288,10 @@ they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_
 `enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
 (`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
 constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
-blockers, `KeptConds` and `KeptCalls`, `ClosedB` and `NoHiddenClash`, and the site. `enablesSemBQ_of_body`
+blockers, `KeptConds` and `KeptCalls`, and the site. `enablesSemBQ_of_body`
 takes the rows, the fresh blockers and the site from the run of the generator on the body of the equation and
 the printed template (`PrintedAs`, `defs_of_printed`, `bodyRows_blk`, `bodySites_site`), which leaves the printed
-instance, `KeptConds`, `KeptCalls`, `ClosedB` and `NoHiddenClash`. Inox prints an instance as its template with
+instance, `KeptConds` and `KeptCalls`. Inox prints an instance as its template with
 one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
 `smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
 template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
