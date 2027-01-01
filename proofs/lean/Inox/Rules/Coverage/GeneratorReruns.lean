@@ -1773,12 +1773,84 @@ theorem CK.guardChild {b : SmtTerm} {Ab Kb : SmtTerm → Prop} {m : G SmtTerm} {
 
 end
 
+/-! ## The lets without calls -/
+
+/-- A constant that `rec` makes of a `Bare` term is no function of a call (`rec_constOut`). -/
+def ConstHeadless (o : Ops) : Prop :=
+  ∀ n p fs v pol st (s : native_String) (T : SmtType), Bare o v → (rec o n p fs v pol st).1 = .UConst s T →
+    Headless o (.UConst s T)
+
+section
+variable {o : Ops} (hO : CallHyp o)
+include hO
+
+/-- The floor makes a term without calls. -/
+theorem CallHyp.ck_floorN {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (e : SmtTerm) (T : SmtType) :
+    CK o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
+  unfold G.floor
+  refine ck_bind (ck_outside e) fun _ _ => ?_
+  split
+  · rename_i h; exact ck_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_callFree h)
+  · exact (ck_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
+
+
+end
+
+/-- **The run invariant of `recLets` at the fuel `n`**, on marks and a body without calls. -/
+def LvL (o : Ops) (n : Nat) : Prop :=
+  ∀ (D : MA) p (A K : SmtTerm → Prop) fs ms b pol, (∀ m ∈ ms, NoCall o m ∧ LF o m) → NoCall o b → LF o b →
+    CK o D p A K (recLets o n p fs ms b pol) (fun _ => True) (fun x u => u = x)
+
+section
+variable {o : Ops} (hO : CallHyp o)
+include hO
+
+theorem lvL_zero : LvL o 0 := fun D p A K fs ms b pol _ _ _ => by rw [recLets]; exact hO.ck_floorN _ _
+
+theorem lvL_succ (hK : ConstHeadless o) {n : Nat} (hL : Lv o n) (hLL : LvL o n) : LvL o (n + 1) := by
+  intro D p A K fs ms b pol hms hb hlb
+  cases ms with
+  | nil => rw [recLets]; exact hL.1 D p A K fs b pol (fun _ _ _ => cl_of_noCall hb) hlb
+  | cons m ms =>
+  rw [recLets]
+  have hms' : ∀ m' ∈ ms, NoCall o m' ∧ LF o m' := fun m' h => hms m' (List.mem_cons_of_mem _ h)
+  split
+  · exact hLL D p A K fs ms b pol hms' hb hlb
+  · rename_i x v hv
+    have hmm := hms m List.mem_cons_self
+    have hvf : NoCall o v := noCall_of_free (free_letVarOf hv (free_of_noCall hmm.1))
+    have hlv : LF o v := free_letVarOf hv hmm.2
+    have hbv : Bare o v := Classical.byContradiction fun hn => Free.not hmm.2 (.inr ⟨x, v, hv, hn⟩)
+    refine ck_bind ((hL.1 D p A K fs v none (fun _ _ _ => cl_of_noCall hvf) hlv).out) fun re ⟨_, hre⟩ => ?_
+    -- the bound: the constant `re`, or a fresh one
+    have hbound : ∀ {A' K' : SmtTerm → Prop}, (∀ u, K u ∨ u = re → K' u) →
+        CK o D p A' K' (letBound o p re) (fun bd => (∃ s T, bd = .UConst s T) ∧ Headless o bd) (fun _ _ => False) := by
+      intro A' K' hK'
+      unfold letBound
+      split
+      · rename_i s T _
+        obtain ⟨n', p', fs', pol', st', h⟩ := hre
+        exact ck_pure ⟨⟨s, T, rfl⟩, hK n' p' fs' v pol' st' s T hbv h⟩ fun _ h => h.elim
+      · refine ck_bind (ck_fresh hO _ _) fun lt ⟨k, hk⟩ => ?_
+        subst hk
+        refine ck_bind (ck_guarded (.inl rfl) (hO.der_eq (hO.der_fresh _ _ _) (Der.of (.inl (hK' _ (.inr rfl))))))
+          fun _ _ => ck_bind (ck_meaning _ _) fun _ _ =>
+            ck_pure ⟨hO.freshLeaf k _ _, hO.freshHead k _ _⟩ fun _ h => h.elim
+    refine ck_bind (hbound fun u h => h) fun bd ⟨⟨s, T, hbd⟩, hhd⟩ => ?_
+    subst hbd
+    refine (hLL D p A _ fs ms _ pol hms' (noCall_replaceT hO.toHyp (by simp [argsOf]) hhd
+      (hO.noCall_uconst s T) 1000 hb) ?_).weakenK (fun _ h => h) fun u hu => Der.of hu
+    exact hO.lf_replaceT ((kit_letsCallFree hO.toHyp hO.guardLets hO.fnShaped).markA m x v hv) ⟨s, T, rfl⟩
+      ⟨fun h => h hhd, by simp [argsOf], by simp [bodiesOf]⟩ hlb
+
+end
+
 section
 variable {o : Ops} (hO : CallHyp o)
 include hO
 
 /-- **The run invariant of `rec` at the step.** -/
-theorem lv_rec {n : Nat} (hL : Lv o n) (hAR : ArgRunS o n) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop)
+theorem lv_rec {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hAR : ArgRunS o n) (D : MA) (p : SmtTerm) (A K : SmtTerm → Prop)
     (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool) (he : Der o D p A K e) (hne : LF o e) :
     CK o D p A K (rec o (n + 1) p fs e pol) (fun _ => True) (fun x u => u = x) := by
   have hself : CK o D p A K (G.outside e >>= fun _ => pure e) (fun _ => True) (fun x u => u = x) :=
@@ -1840,8 +1912,12 @@ theorem lv_rec {n : Nat} (hL : Lv o n) (hAR : ArgRunS o n) (D : MA) (p : SmtTerm
   simp only
   cases hl : letOf e with
   | some mb =>
+    obtain ⟨marks, b⟩ := mb
     simp only
-    sorry
+    have hnc : NoCall o e := LetsCallFree.noCall_of_letOf hl (badLet_iff.mp hne).1
+    obtain ⟨hmf, hbf⟩ := free_letOf hl (free_of_noCall hnc)
+    obtain ⟨hml, hbl⟩ := free_letOf hl hne
+    exact hLL D p A K fs marks b pol (fun m hm => ⟨noCall_of_free (hmf m hm), hml m hm⟩) (noCall_of_free hbf) hbl
   | none =>
   simp only
   have hop : CK o D p A K (recOp o (fun a => rec o n p fs a none) p fs e) (fun _ => True) (fun x u => u = x) :=
@@ -1922,15 +1998,6 @@ theorem CallHyp.rec_uconst_fst (x : native_String) (T : SmtType) :
     rw [rec_op_fst hO.toHyp n p fs _ pol st hs (.inr ⟨rfl, rfl⟩)]
     simp only [mapArgsM, argsOf, List.mapM_nil, bind, StateT.bind, pure, StateT.pure]
     exact withArgsOf_of_nil _ [] rfl
-
-/-- The floor makes a term without calls. -/
-theorem CallHyp.ck_floorN {D : MA} {p : SmtTerm} {A K : SmtTerm → Prop} (e : SmtTerm) (T : SmtType) :
-    CK o D p A K (G.floor o e T) (fun _ => True) (fun x u => u = x) := by
-  unfold G.floor
-  refine ck_bind (ck_outside e) fun _ _ => ?_
-  split
-  · rename_i h; exact ck_pure trivial fun u hu => hu ▸ fun _ _ _ => cl_of_noCall (noCall_of_callFree h)
-  · exact (ck_fresh hO _ _).mono (fun _ _ => trivial) fun _ _ h => h
 
 
 end
@@ -2337,8 +2404,8 @@ theorem mem_drop_of_prefix {α : Type} {l l' : List α} {x : α} (h : l <+: l') 
   · exact (hn h).elim
   · exact h
 
-/-- **What `rec` gives on a merged argument without lets** (`ArgRun`, where the arguments `ta` and `ea` of the
-calls of the branches have no lets). -/
+/-- **What `rec` gives on a merged argument** (`ArgRun`, where the let forms of the arguments `ta` and `ea` of the
+calls of the branches have no calls, and the values of their lets are `Bare`: `LF`). -/
 def ArgRunNL (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) : Prop :=
   ∀ (q b1 ta ea : SmtTerm) (s : St), Blk o b1 → LF o ta → LF o ea →
     let s' := (r q (ifC b1 ta ea) s).2
@@ -2353,26 +2420,29 @@ section
 variable {o : Ops} (hO : CallHyp o)
 include hO
 
-theorem CallHyp.lv_succ {n : Nat} (hL : Lv o n) (hA : ArgRunS o n) : Lv o (n + 1) :=
-  ⟨lv_rec hO hL hA, (lv_groups hO hL).1, (lv_chains hO hL).1, (lv_groups hO hL).2, (lv_chains hO hL).2⟩
+theorem CallHyp.lv_succ {n : Nat} (hL : Lv o n) (hLL : LvL o n) (hA : ArgRunS o n) : Lv o (n + 1) :=
+  ⟨lv_rec hO hL hLL hA, (lv_groups hO hL).1, (lv_chains hO hL).1, (lv_groups hO hL).2, (lv_chains hO hL).2⟩
 
 /-- **The run invariant and the merged conditional at every fuel.** -/
-theorem CallHyp.lv_argRunS : ∀ n, Lv o n ∧ ArgRunS o n := by
+theorem CallHyp.lv_argRunS (hK : ConstHeadless o) : ∀ n, Lv o n ∧ LvL o n ∧ ArgRunS o n := by
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
-    have hL : Lv o n := by
+    have hL : Lv o n ∧ LvL o n := by
       cases n with
-      | zero => exact lv_zero hO
-      | succ m => exact hO.lv_succ (ih m (by omega)).1 (ih m (by omega)).2
-    exact ⟨hL, hO.argRunS_of hL ih⟩
+      | zero => exact ⟨lv_zero hO, lvL_zero hO⟩
+      | succ m =>
+        obtain ⟨h1, h2, h3⟩ := ih m (by omega)
+        exact ⟨hO.lv_succ h1 h2 h3, lvL_succ hO hK h1 h2⟩
+    exact ⟨hL.1, hL.2, hO.argRunS_of hL.1 fun m hm => ⟨(ih m hm).1, (ih m hm).2.2⟩⟩
 
-/-- **`rec` reruns the calls of the branches on a merged argument without lets, at every fuel**: under the
-hypotheses of the generator (`Hyp`), with conditionals, disjunctions and conjunctions that aren't special and
-guards that keep terms without lets (`CallHyp`). -/
-theorem CallHyp.argRun (n : Nat) : ArgRunNL o (fun q a => Gen.rec o n q [] a none) := by
+/-- **`rec` reruns the calls of the branches on a merged argument, at every fuel**: under the hypotheses of the
+generator (`Hyp`), with conditionals, disjunctions and conjunctions that aren't special, guards that keep `LF` and
+merged calls that are no conjunctions or equations (`CallHyp`), where the constants that `rec` makes of `Bare`
+terms are no functions of calls (`ConstHeadless`). -/
+theorem CallHyp.argRun (hK : ConstHeadless o) (n : Nat) : ArgRunNL o (fun q a => Gen.rec o n q [] a none) := by
   intro q b1 ta ea s hb hnt hne
-  obtain ⟨hcs, hkn⟩ := (hO.lv_argRunS n).2 ⟨q, b1, ta, ea⟩ s hb hnt hne
+  obtain ⟨hcs, hkn⟩ := (hO.lv_argRunS hK n).2.2 ⟨q, b1, ta, ea⟩ s hb hnt hne
   refine ⟨hcs.grow.csub hcs.means, fun x hx => hcs.grow.guarded.subset hx, fun x hx hn hh => ?_,
     fun y hy hn => ?_, hkn, ⟨n, q, [], none, s, rfl⟩⟩
   · obtain ⟨h1, h2⟩ := hcs.cls x (mem_drop_of_prefix hcs.grow.guarded hx hn) hh
