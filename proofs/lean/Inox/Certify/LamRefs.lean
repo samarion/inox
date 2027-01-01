@@ -127,7 +127,7 @@ theorem codeTyped_ok {O : Oracle} {R : InputRead} {L : Link} (hR : ByResults.on 
   rcases Bool.or_eq_true _ _ ▸ hg with hg | hg
   · exact hty hg E
   · simp only [Bool.and_eq_true, hT, Option.any_some] at hg
-    exact (hR hg.1 _ hg.2 E w).2 ⟨hpl.2, hper⟩
+    exact ((hR hg.1).1 _ hg.2 E w).2 ⟨hpl.2, hper⟩
 
 /-- The captured variables of a lambda that are integers and Booleans, with these kinds. -/
 def capKinds (kd : Id → LK) (as : List (Id × Id)) : List (Id × SK) :=

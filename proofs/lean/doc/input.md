@@ -1697,6 +1697,11 @@ differ.
   the type that its body is given (`lamSem` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)).
   Where the query lifts the inner lambda of `h => x => h(x) + c` and the witness compares it at a function value that a field
   of the input holds, the expression is the lambda under a let of `h` (`Link.sideE`).
+- Where functions are partial, the query may call a function, as `twice(h, x)`, in the body of a lambda at the arguments of a witness, where
+  nothing in the input says that the call has a value. It has one where the body of the function doesn't fail at the arguments, so that its
+  equation holds there (`bodyValues` of [`AppValues.lean`](../Inox/Rules/AppValues.lean)).
+- The arguments of a witness may be functions themselves, also where functions are partial: Inox gives the parameters values of the types of
+  `selfResTy`, which are related to themselves (`looseTold` of [`ExtIn.lean`](../Inox/Joined/ExtIn.lean)).
 - The lambdas of the constraints are read both as the input has them and as Inox simplifies them
   (`Checked.queryLambdas`, `Checked.steppedLambdas`): the solver's lambdas may have either form.
 - An expression has a value where evaluation can't fail, or where a constraint

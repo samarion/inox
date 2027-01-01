@@ -1160,7 +1160,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           rcases h2 with h2 | ⟨h2, h3⟩
           · rwa [h2] at ht
           · rw [← he]; exact has_type_erase_isFn hO hTW h2 (fun _ => h3) ht bs
-        exact (((PerLink.res (L := L) on).told _ (hlo ▸ h1) _ v).1 ht').2 on
+        exact (((PerLink.res (L := L) on).told.1 _ (hlo ▸ h1) _ v).1 ht').2 on
       have hc : CVal O R.program (erase T) v := ⟨he ▸ tcv_of_clTy hO hTW
         (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht, hsy⟩
       exact ⟨hc, innerTy_has hO hTW (fk_spec hk).2.2.2 hi he hc ht⟩

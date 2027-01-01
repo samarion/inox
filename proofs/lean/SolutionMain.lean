@@ -209,7 +209,7 @@ def diagnoseLinkedAt [Inox.Joined.ByResults] (owned : Bool) (n : Nat) (certifica
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),
-      ("results of functions applied to function values have refinements", fun _ =>
+      ("lambdas that the query names, or lifts to functions, are not read as those of the input", fun _ =>
         Inox.Joined.fnTCheck R r L),
       ("the relation of results doesn't speak of the types of its function values", fun _ =>
         Inox.Joined.perLinkOk R L)] with
