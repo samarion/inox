@@ -1149,7 +1149,7 @@ the set itself to the rest, the first of its elements to the element, and the un
 set holds where what it states of its parts does. -/
 def SwAt (G : Graph) (O : Oracle) (P : Program) (L : Link) (W : List (Id × Ty)) (qv : Id → Bool)
     (env' : Env) : Prop :=
-  ∀ y U e rest, (y, U, e, rest) ∈ L.sw → qv y = true → qv e = true → qv rest = true → e ≠ rest →
+  (∀ y U e rest, (y, U, e, rest) ∈ L.sw → qv y = true → qv e = true → qv rest = true → e ≠ rest →
     L.pre e = none → L.pre rest = none → W.lookup e = none → W.lookup rest = none →
     ∀ B xs, lookup_var (env_vars env') y = .Ok (.SetV B xs) →
     lookup_var (env_vars env') rest = .Ok (.SetV B xs) ∧
@@ -1157,7 +1157,15 @@ def SwAt (G : Graph) (O : Oracle) (P : Program) (L : Link) (W : List (Id × Ty))
     ∀ B0 B1 b, (xs ≠ [] → ∃ N : Int, ∀ m, N ≤ m → fevalA (asmC G O P) G O P m env' b = .Ok (.BoolV true)) →
       ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' (.IfExpr (.Equals (.Variable y)
         (.FiniteSet [] B0)) (.BooleanLiteral true) (.Assume (.Equals (.Variable y)
-          (.SetUnion (.SetAdd (.FiniteSet [] B1) (.Variable e)) (.Variable rest))) b)) = .Ok true
+          (.SetUnion (.SetAdd (.FiniteSet [] B1) (.Variable e)) (.Variable rest))) b)) = .Ok true) ∧
+  -- and the unfolding that names the rest only
+  ∀ y U e rest, (y, U, e, rest) ∈ L.sw → qv y = true → qv rest = true → e ≠ rest →
+    L.pre rest = none → W.lookup rest = none →
+    ∀ B xs, lookup_var (env_vars env') y = .Ok (.SetV B xs) →
+    lookup_var (env_vars env') rest = .Ok (.SetV B xs) ∧
+    ∀ B0 b, (xs ≠ [] → ∃ N : Int, ∀ m, N ≤ m → fevalA (asmC G O P) G O P m env' b = .Ok (.BoolV true)) →
+      ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' (.IfExpr (.Equals (.Variable y)
+        (.FiniteSet [] B0)) (.BooleanLiteral true) b) = .Ok true
 
 theorem lookup_of_feval_var {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
     {v : Value} (h : feval G O P fuel env (.Variable y) = .Ok v) : lookup_var (env_vars env) y = .Ok v := by
@@ -1204,7 +1212,7 @@ theorem swTyping_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     cases v' with
     | SetV B' xs' =>
       have hpm : Pm (fun a a' => VK (L.sig R).cmap C ke a a' CT) xs xs' := hvk
-      obtain ⟨hr, he, hguard⟩ := hSW _ _ _ _ hmem hqy hqe hqr her hpe hpr hwe hwr B' xs' hy
+      obtain ⟨hr, he, hguard⟩ := hSW.1 _ _ _ _ hmem hqy hqe hqr her hpe hpr hwe hwr B' xs' hy
       refine hguard B0' B1' b fun hn => ?_
       obtain ⟨x0, xs0, rfl⟩ : ∃ x0 xs0, xs' = x0 :: xs0 := by
         cases xs' with
@@ -1228,6 +1236,41 @@ theorem swTyping_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
               | Env tys bs' => simpa [fevalA, env_vars] using hr)
             hLE hCP hne hTF htv hc (u := .SetV Bv xs) (bsE := bsE)
             (fun A m => by simp [fevalA, env_bind, env_vars, lookup_var]) ht
+      obtain ⟨N, hN⟩ := fuel_all (Q := fun m c =>
+        feval_boolA (asmC G O P) G O P m env' c = .Ok true) (conjsOf b) hconj
+      refine ⟨N, fun m hm => ?_⟩
+      by_cases hA : ∃ cs, b = .And cs
+      · obtain ⟨cs, rfl⟩ := hA
+        rw [fevalA]
+        exact feval_andA_true fun c hc => hN c hc m hm
+      · exact fevalA_of_boolA (hN b (by rw [conjsOf_not_and hA]; exact List.mem_singleton_self _) m hm)
+    | _ => exact (hvk : False).elim
+  · next q B0' b A ke U hnA =>
+    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.any_eq_true,
+      List.all_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨rfl, ⟨y0, U0, e, rest⟩, hmem, ⟨⟨⟨⟨⟨⟨⟨h1, her⟩, hry⟩, hqy⟩, hqr⟩, hpr⟩, hwr⟩, hcs⟩⟩ := h
+    simp only at h1 her hry hqy hqr hpr hwr hcs
+    subst y0
+    obtain ⟨v0, hv0, hHas, v', hvk, hfe⟩ := hEnv x _ _ hx
+    simp only [env_vars, hv] at hv0
+    cases hv0
+    have hy := lookup_of_feval_var (hfe B0 (le_refl _))
+    obtain ⟨Bv, xs, rfl, -, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW.toAnswered).mp ht
+    cases hHas with
+    | mset hmH _ _ _ =>
+    cases v' with
+    | SetV B' xs' =>
+      obtain ⟨hr, hguard⟩ := hSW.2 _ _ _ _ hmem hqy hqr her hpr hwr B' xs' hy
+      refine hguard B0' b fun _ => ?_
+      have hconj : ∀ c ∈ conjsOf b, ∃ N : Int, ∀ m, N ≤ m →
+          feval_boolA (asmC G O P) G O P m env' c = .Ok true := by
+        intro c hc
+        exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH
+          (envOk_letIn (x := rest) hEnv (Has.mset hmH ‹_› ‹_› ‹_›) hvk fun f _ => by
+            cases env' with
+            | Env tys bs' => simpa [fevalA, env_vars] using hr)
+          hLE hCP hne hTF htv (hcs c hc) (u := .SetV Bv xs) (bsE := bsE)
+          (fun A m => by simp [fevalA, env_bind, env_vars, lookup_var]) ht
       obtain ⟨N, hN⟩ := fuel_all (Q := fun m c =>
         feval_boolA (asmC G O P) G O P m env' c = .Ok true) (conjsOf b) hconj
       refine ⟨N, fun m hm => ?_⟩

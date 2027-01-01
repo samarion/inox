@@ -629,7 +629,7 @@ theorem facts_of_encoded :
         intro xs ys
         exact Bag.elem_claw (dc := dc.congruent O R'.program Rep F) T hO hL het hR fun hk _ hi =>
           (hRe _ _ _).1 (Bag.elem_typed T (hT R'.program) hO hc hI hD het hθ hcm hd' hb hd
-            (Inox.BagInput.flat_typed hO hRC hfl' hk) hi)
+            (Inox.BagInput.flat_typed hO (hT R'.program).toAnswered hRC hfl' hk) hi)
       · intro xs ys
         exact Bag.leaf_claw (dc := dc.congruent O R'.program Rep F) T hO hL hR fun hi => (hRe _ _ _).1 (Bag.leaf_typed T (hT R'.program) hO hc hI hD
           het hθ hcm hd' hb hd hi)

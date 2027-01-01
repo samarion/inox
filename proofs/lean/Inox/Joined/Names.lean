@@ -203,6 +203,11 @@ def skipVars (b e' : Expr) : Expr :=
   | _, .Implies p c => if isVar p then c else e'
   | _, _ => e'
 
+/-- The body of the quantifier `e`, or of the one that `e` assumes, or `e` itself. -/
+def unQuant : Expr → Expr
+  | .PropAssume (.Forall _ b) (.BooleanLiteral true) | .Forall _ b => b
+  | e => e
+
 /-- How many implications `e` nests on the right, where a disjunction is one. -/
 def impDepth : Nat → Expr → Nat
   | n + 1, .Implies _ b | n + 1, .PropImplies _ b => impDepth n b + 1
@@ -311,7 +316,11 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       if N.isEmpty && N.lams.isEmpty then pairsI I n b b' else N
     -- a conjunction that the generator splits, with variables of its own for each conjunct
     | .Forall _ (.And es), .And es' =>
-      all (guardFails [] es) ((es.zip es').map fun (a, a') => skipVars a a')
+      -- each under those before it that may fail, or by itself under total functions
+      ((es.zip (guardFails [] es)).zip es').foldl (fun N ((a, g), a') =>
+        let b' := skipVars a (unQuant a')
+        let N' := pairsI I n g b'
+        N.app (if N'.isEmpty && N'.lams.isEmpty then pairsI I n a b' else N')) {}
     | .Forall _ b, e' => pairsI I n b (skipVars b e')
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
@@ -475,7 +484,11 @@ structure Link where
   cs : List (Id × Ty × Ty) := []
   /-- the functions of the input whose bodies call an uninterpreted function of integers and
   Booleans on their parameters, with the free functions of the query that they are lowered to
-  calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`) -/
+  calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`), and other
+  functions of the input without type parameters, with free functions of the query that no equation
+  defines, whose graph is the lowering of the value of the call at the values that the arguments
+  stand for (`giGraph`), so that their bodies, which the query may not be able to say, aren't
+  lowered -/
   gf : List (Id × Id) := []
   /-- the lemmas of the input, functions whose bodies are propositions, with the functions of the
   query that they are lowered to, whose bodies assume what the lemmas state and give `true`: the
@@ -656,8 +669,9 @@ captures, with the code of the closure in the environment of these values, as fo
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
   looseLets : Bool := false
 
-/-- The graph answers the function `g` by an uninterpreted function (`Link.gf`), one without parameters
-(`Link.uk`) included, or as the failures of applications (`Link.nf`). -/
+/-- The graph answers the function `g` by an uninterpreted function or the calls of a function of the
+input (`Link.gf`), by an uninterpreted function without parameters (`Link.uk`), or as the failures
+of applications (`Link.nf`). -/
 def Link.own (L : Link) (g : Id) : Bool :=
   L.gf.any (·.2 == g) || L.nf.any (·.1 == g) || L.uk.any (·.2.2 == g)
 
@@ -882,14 +896,64 @@ def trueFirst : Expr → Bool
   | .Or (.BooleanLiteral true :: _) | .PropOr (.BooleanLiteral true :: _) => true
   | _ => false
 
+/-- The name of the variable for the parameter `x` of a quantifier, where its body fails. -/
+def failName (x : Id) : Id := x ++ "'"
+
+/-- The quantifier of a constraint that says what fails where it doesn't hold, and what does: one that the input is
+extended by, with variables at which its body fails then (`InputRead.addFail`). Its last disjunct, `false`, tells it from those of the
+input. -/
+def failOf : Expr → Option (Expr × Expr)
+  | .PropOr [.Forall ps b, .PropNot b', .BooleanLiteral false] => some (.Forall ps b, .PropNot b')
+  | _ => none
+
+/-- The constraint with what `fs` says of the failure of its quantifiers in the place of their negations, `n` deep, as
+disjuncts for the premises of implications. -/
+def negFails (fs : List (Expr × Expr)) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let neg (e : Expr) : Option Expr := (fs.find? (exprEq 1000 ·.1 e)).map Prod.snd
+    match e with
+    | .PropNot a => (neg a).getD e
+    | .PropAnd es => .PropAnd (es.map (negFails fs n))
+    | .PropOr es => .PropOr (es.map (negFails fs n))
+    | .PropImplies a b => match neg a with
+      | some p => .PropOr [p, negFails fs n b]
+      | none => .PropImplies a (negFails fs n b)
+    | e => e
+
+/-- The variables of the query that stand for the truth of quantifiers, where the expression `e` of the input has the
+quantifier and `e'` the variable, `n` deep. -/
+def truthNames : Nat → Expr → Expr → List (Id × Expr)
+  | 0, _, _ => []
+  | n + 1, e, e' =>
+    let all (es es' : List Expr) : List (Id × Expr) := (es.zip es').flatMap fun (a, a') => truthNames n a a'
+    match e, e' with
+    | .Forall ps b, .Variable y => [(y, .Forall ps b)]
+    | e, .Assume _ b' | e, .PropAssume _ b' => truthNames n e b'
+    | .PropAnd es, .And es' | .And es, .And es' | .PropOr es, .Or es' | .Or es, .Or es' => all es es'
+    | .PropNot a, .Not a' | .Not a, .Not a' => truthNames n a a'
+    | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [na, b'])
+    | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b'])
+    | .PropImplies a b, .Or [na, b'] | .Implies a b, .Or [na, b'] => all [.PropNot a, b] [na, b']
+    | .PropImplies a b, .Implies a' b' | .Implies a b, .Implies a' b' => all [a, b] [a', b']
+    | e, .Implies (.BooleanLiteral true) e' => truthNames n e e'
+    | .PropEquals a b, .Equals a' b' => all [a, b] [a', b']
+    | .PropIf c a b, .IfExpr c' a' b' => all [c, a, b] [c', a', b']
+    | _, _ => []
+
 /-- The names of the input that `pairs` matches with those of the query, position by position,
-those of the constraints of `trueFirst` with one another but for `madeLifts`, and those that the bodies of the functions
-that they match call, as `simp` gives these. -/
+those of the quantifiers with those of what the query says of the variables for their truth
+(`truthNames`), those of the constraints of `trueFirst` with one another but for `madeLifts`, and those that the
+bodies of the functions that they match call, as `simp` gives these. -/
 def Link.found (R : InputRead) (r : TermSteps)
     (simp : List Id → Expr → Expr := fun _ b => b) : Names :=
   let P := r.equations.map funOf
   let (Qm, Qt) := (queryOf r.tuples (appIds r) r.query).partition trueFirst
   let (Rm, Rf) := R.final.partition trueFirst
+  let (Rx, Rf) := Rf.partition (failOf · |>.isSome)
+  -- what the input says of the failure of the quantifier `q`
+  let fs := Rx.filterMap failOf
+  let fails (q : Expr) : Expr := (fs.find? (exprEq 1000 ·.1 q)).elim (.PropNot q) Prod.snd
   -- the expressions of the query that are those of the constraints, position by position
   let Qc := ofConstraints Rf.length Qt
   -- under assumptions that are not `true`, the names of `typings`, which they may assume
@@ -903,9 +967,16 @@ def Link.found (R : InputRead) (r : TermSteps)
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
-  let N0 := (((Rf.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')) ++
+  let N0 := ((if fs.isEmpty then [] else (Rf.zip Qc).map fun (q, q') => pairsI I 1000 (negFails fs 1000 q) q') ++
+    ((Rf.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')) ++
     (Rm.zip Qm).map fun (q, q') => { (pairsI I 1000 q q').app (under q q') with lfs := [] }).foldl
     Names.app {}
+  -- what the query says of the variables for the truth of quantifiers
+  let truths := (Rf.zip Qc).flatMap fun (q, q') => truthNames 1000 q q'
+  let N0 := if truths.isEmpty then N0 else (Qt.map fun
+    | .Implies (.Variable y) q' => ((truths.lookup y).map (pairsI I 1000 · q')).getD {}
+    | .Implies (.Not (.Variable y)) q' => ((truths.lookup y).map fun q => pairsI I 1000 (fails q) q').getD {}
+    | _ => {}).foldl Names.app N0
   funPairs R P simp (R.funs.length + 1) N0
 
 /-- The functions that lift the lambdas of the constraints of `trueFirst`, with these lambdas, as `Names.lfs` has those of
@@ -929,6 +1000,8 @@ def qParams : Nat → Expr → List (Id × Ty)
     | .Forall ps b => (ps.map fun | .Param x T => (x, T)) ++ qParams n b
     | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
     | .PropNot a => qParams n a
+    | .PropEquals a b => qParams n a ++ qParams n b
+    | .PropIf c a b => qParams n c ++ qParams n a ++ qParams n b
     | .PropAnd es | .PropOr es => es.flatMap (qParams n)
     | e => match operands e with
       | some (_, es) => es.flatMap (qParams n)
@@ -4569,6 +4642,30 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
     else none
   | _ => none
 
+/-- The function `f` of the input, without type parameters, of distinct parameters `ps` of the
+types `Ts` and of the result type `U`. -/
+def giInfo (R : InputRead) (f : Id) : Option (List Id × List Ty × Ty) :=
+  match lookup_fun R.funs f with
+  | .Ok (.FunDef f0 [] ps Ts U _) =>
+    if f0 == f && decide ps.Nodup && ps.length == Ts.length then some (ps, Ts, U) else none
+  | _ => none
+
+theorem giInfo_spec {R : InputRead} {f : Id} {ps : List Id} {Ts : List Ty} {U : Ty}
+    (h : giInfo R f = some (ps, Ts, U)) :
+    ∃ b, lookup_fun R.funs f = .Ok (.FunDef f [] ps Ts U b) ∧ ps.Nodup ∧ ps.length = Ts.length := by
+  unfold giInfo at h
+  split at h
+  · next f0 ps0 Ts0 U0 b hl =>
+    split at h
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      obtain ⟨⟨rfl, hnd⟩, hl'⟩ := hc
+      exact ⟨b, hl, hnd, hl'⟩
+    · cases h
+  · cases h
+
 /-- The name of the instance of the function `f` that calls at the type arguments `o` are lowered
 at, or of the function where they are lowered alike whatever their type arguments are (`none`). -/
 def Link.nameAt (L : Link) (f : Id) : Option (List Ty) → Option Id
@@ -4784,7 +4881,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
-    | _, _ => none
+    | some g, none => match giInfo R f with
+      | some (_, Ts, U) => (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)
+          (.FunctionType Ts U)).map fun (ks, k) => (g, ks, k)
+      | none => none
+    | none, _ => none
   tysI t := tysKept (L.tys.find? (·.1 == t))
   inl f := if L.quots.any (·.readFns.contains f) then none else match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none

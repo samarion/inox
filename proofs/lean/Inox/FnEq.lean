@@ -3,6 +3,7 @@ module
 
 public import Inox.Source
 public import Inox.Bridge.Props
+public import Inox.Lowered.SubstA
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -143,14 +144,32 @@ def endsAnd : Expr → Bool
   | .Assume _ b | .PropAssume _ b => endsAnd b
   | _ => false
 
+/-- The calls that an expression assumes where it has a value, when it is a chain of lets that
+ends with the assumption of a call, with the values of the lets substituted in (`subst`): such as
+the invariant of a value that the expression builds, as the lowering of a construction under its
+invariant has it. -/
+def letAsms : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, .Let x v b => (letAsms n b).filterMap fun g =>
+    match Inox.Simplified.subst x v 1000 g with
+    | some (.FunctionInvocation f tps as) => some (.FunctionInvocation f tps as)
+    | _ => none
+  | _ + 1, .PropAssume (.FunctionInvocation f tps as) _ => [.FunctionInvocation f tps as]
+  | _ + 1, _ => []
+
+/-- The calls that the arguments of a call assume where it has a value (`letAsms`). -/
+def callAsms : Expr → List Expr
+  | .FunctionInvocation _ _ args => args.flatMap (letAsms 100)
+  | _ => []
+
 /-- The expressions that hold where the proposition `e` holds: the operands of its conjunctions,
 under its assumptions, and the negations of the operands of its negations, as the query of a
-proposition has them. -/
+proposition has them, with the calls that the arguments of its calls assume (`callAsms`). -/
 def propAtoms : Expr → List Expr
   | .PropAnd es => es.attach.flatMap fun ⟨e, _⟩ => propAtoms e
   | .PropAssume _ b => propAtoms b
-  | .PropNot a => [.Not a]
-  | e => [e]
+  | .PropNot a => .Not a :: callAsms a
+  | e => e :: callAsms e
 
 /-- The expressions among `pq`, the expressions `qx` of a query that are of `QTy`, that evaluate where the
 query holds: those without equalities of
@@ -163,12 +182,28 @@ def evOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qx pq : List Exp
     ((qx.filter fun q => (inferQ D S Γ q).isNone && !endsAnd q).flatMap propAtoms).filter
       fun q => (inferQ D S Γ q).isSome
 
+/-- Whether `e` is a call of a predicate of `S` on arguments of the fragment. -/
+def isPredCall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .FunctionInvocation f [] args =>
+    match findSig S f with
+    | some s => s.prop && inferArgs D S Γ args (s.params.map Prod.snd)
+    | none => false
+  | _ => false
+
 /-- The expressions of the query of `r` that evaluate where it holds (`evOf`). -/
 def queryEv (r : TermSteps) : List Expr :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   evOf D S Γ (queryOf r.tuples (appIds r) r.query) (plainQuery r)
+
+/-- The calls of predicates that hold where the query of `r` does (`propAtoms`). -/
+def queryPreds (r : TermSteps) : List Expr :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  (((queryOf r.tuples (appIds r) r.query).filter fun q => (inferQ D S Γ q).isNone && !endsAnd q).flatMap
+    propAtoms).filter (isPredCall D S Γ)
 
 /-- The terms of which `t` is made, `t` included. -/
 def subTerms : Term → List Term

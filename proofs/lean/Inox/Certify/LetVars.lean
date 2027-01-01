@@ -137,6 +137,23 @@ theorem withVars_same (r : TermSteps) (cs : List Term) :
   extract_lets names new es
   split <;> exact ⟨rfl, rfl⟩
 
+/-- The variables among `ys` whose constants no step of `r` defines (`definedIds`): `withVars` would drop the definitions. -/
+def undefinedOf (r : TermSteps) (ys : List Id) : List Id :=
+  if ys.isEmpty then [] else
+  let defined := definedIds r
+  ys.filter (!defined.contains ·)
+
+/-- The steps `r` whose query has the constants that the variables `ys` stand for (`withVars`). -/
+def withNamed (r : TermSteps) (ys : List Id) : TermSteps :=
+  if ys.isEmpty then r else withVars r (constsNamed r ys)
+
+theorem withNamed_same (r : TermSteps) (ys : List Id) :
+    (withNamed r ys).assums = r.assums ∧ (withNamed r ys).trusted = r.trusted := by
+  unfold withNamed
+  split
+  · exact ⟨rfl, rfl⟩
+  · exact withVars_same r _
+
 /-- The function values that the facts of `r` mention and that neither its query nor its steps say anything of, by the types
 `tys` of the solver's variables: those that the solver makes up for the parameters of quantifiers over functions, such as
 the one that it takes the instance of an assumption at. -/
@@ -149,13 +166,14 @@ def openFns (r : TermSteps) (tys : List (Id × Ty)) : List Term :=
     | none => false
 
 /-- The lambdas of `e` that no other lambda of `e` is around, `n` deep. Those that mention the variables of lets around them are
-given under these lets, whose code the link has, and with the values of the lets. -/
+given under these lets, whose code the link has, and with the values of the lets. Quantifiers are given as lambdas of
+their variables: the solver compares the lambdas in their bodies where it takes instances of them. -/
 def openLams : Nat → Expr → List Expr
   | 0, _ => []
   | n + 1, e =>
     let all (es : List Expr) : List Expr := es.flatMap (openLams n)
     match e with
-    | .Lambda ps b => [.Lambda ps b]
+    | .Lambda ps b | .Forall ps b => [.Lambda ps b]
     | .Let x a b => openLams n a ++ (openLams n b).flatMap fun l =>
         if occurs_free x l then .Let x a l :: (substExOpt [(x, a)] l).toList else [l]
     | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => openLams n a

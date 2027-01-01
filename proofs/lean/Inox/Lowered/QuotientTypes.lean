@@ -61,6 +61,11 @@ theorem keysOk_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (h
   cases k <;> simp [keyKindInf] at hk <;>
     simp [Quotient.KeysOk, Quotient.keyOkS, kindTy, shapeT, Quotient.finShape, h]
 
+/-- The shape of the type of a kind of `keyKindInf` has no `finShape`. -/
+theorem finShape_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} (hk : keyKindInf k = true) :
+    Quotient.finShape (shapeT (kindTy σ D k)) = none := by
+  cases k <;> simp [keyKindInf] at hk <;> simp [kindTy, shapeT, Quotient.finShape]
+
 theorem kindTys_map {σ : Id → Id} {D : Id → List Ty} : ∀ ks : List LK,
     kindTys σ D ks = ks.map (kindTy σ D)
   | [] => rfl
@@ -473,8 +478,9 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
-      (Quotient.keyCnt_of_keysOk (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1)))
+    exact Quotient.hasS_map_of_inf (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1))
+      (finShape_kindTy hk.2.2) (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2)
+      (ihd hk.1.2)
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk

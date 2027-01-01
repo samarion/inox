@@ -6,6 +6,7 @@ public import Inox.Joined.Applications.Failures
 public import Inox.Joined.KeySets
 public import Inox.Joined.Applications.QuantTypes
 public import Inox.Joined.Applications.Interpretations
+public import Inox.Joined.Applications.GraphCalls
 public import Inox.Joined.NoStuckQ
 public import Inox.Truth
 public import Inox.ExprEqRefl
@@ -937,7 +938,8 @@ structure LinkModelCtx0 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
   hAnsT :
       AnswersTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
         (linkCT O cd R L0)
-  hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0
+  hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
+    (CodeTy O R L0) (linkCT O cd R L0)
   hArgsT :
       ArgsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
         (linkCT O cd R L0)
@@ -986,6 +988,7 @@ structure LinkModelCtx0 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
           ∃ tparams,
             FunIn f tparams ps b R.program ∧
               ∀ (ts : List Semantics.Id), (L.sig R).inlT f = some ts → ts = tparams
+  hgiOk : giOk R r L = true
 
 /-- The local facts of the proof of `input_link_model_base_core` at the middle of the first part of `key`,
 which the parts of the proof in other files take. -/
@@ -1125,25 +1128,20 @@ structure LinkModelCtx1 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
       TypsOkT noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
         (codesT O R.program cd) (CodeTy O R L) (L.sig R) (linkCT O cd R L)
   hGF :
-      ∀ (f g : Semantics.Id) (ks : List LK) (k : LK),
-        (L.sig R).gfuns f = some (g, ks, k) →
-          ∀ (fuel : ℤ) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) (v : Value),
-            Lowered.Has (L.sig R).kinds (CodeTy O R L) (LK.tuple ks) (Value.TupleV vs) →
-              fcallA (asmC noGraph O R.program) noGraph O R.program fuel f tps tenv vs = Result.Ok v →
-                Lowered.Has (L.sig R).kinds (CodeTy O R L) k v ∧
-                  ∃ gg,
-                    (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call g = some gg ∧
-                      gg vs = Result.Ok v
+      GfCalls noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R)
+        (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)
   hGFs0 :
       ∀ (f g : Semantics.Id) (ks : List LK) (k : LK),
         (L.sig R).gfuns f = some (g, ks, k) →
-          ∀ (fuel : ℤ) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) (v : Value),
+          ∀ (fuel : ℤ) (tps : List Ty) (tenv : List TypeBinding) (vs vs' : List Value) (v : Value),
             Lowered.Has (L.sig R).kinds (CodeTy O R L) (LK.tuple ks) (Value.TupleV vs) →
+              VKs (L.sig R).cmap (codesT O R.program cd) ks vs vs' (linkCT O cd R L) →
               call O R.program true fuel f tps tenv vs = Result.Ok v →
                 Lowered.Has (L.sig R).kinds (CodeTy O R L) k v ∧
-                  ∃ gg,
-                    (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call g = some gg ∧
-                      gg vs = Result.Ok v
+                  ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧
+                    ∃ gg,
+                      (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call g = some gg ∧
+                        gg vs' = Result.Ok v'
   hAppSem :
       ∀ (g' : Semantics.Id) (ks : List LK) (k : LK),
         (L.sig R).apps g' = some (ks, k) →
@@ -1961,7 +1959,7 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
           have M := keptPairs R L (linkProgram R r L0) L.sortPairs;
           have Fk := fun neg c a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k;
           plowP S (letCtx S D (sigsR r) Γt)
-            (fun c e e' =>
+            (fun c => andLow (fun e e' =>
               (trueLit e' ||
                     if c.top = true then
                       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
@@ -1971,12 +1969,19 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                               truthVarOf R r L e e' ||
                             quantP R r L e e' ||
                           quantProp R r L c e e' ||
-                        instHeld R r L e e'
+                        instHeld R r L e e' ||
+                        (match e with
+                          | .PropNot e0 => (R.failsOf e0).any fun p =>
+                            holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                              (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+                          | _ => false)
                     else lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || quantProp R r L c e e') ||
                   callLow R r L c.Γ true e e' ||
-                condsLow S c.Γ e e')
+                condsLow S c.Γ e e') 4)
             (fun c e e' =>
-              (lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
+              (c.top && openedFails (fun e e' => holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) e e' ||
+              lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
                   c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
                       falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000
                         (L.ctx R) R.declTys e e' &&
@@ -1999,7 +2004,7 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
         have M := keptPairs R L (linkProgram R r L0) L.sortPairs;
         have Fk := fun neg c a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k;
         plowP S (letCtx S D (sigsR r) Γt)
-          (fun c e e' =>
+          (fun c => andLow (fun e e' =>
             (trueLit e' ||
                   if c.top = true then
                     holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
@@ -2008,12 +2013,19 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                             truthVarOf R r L e e' ||
                           quantP R r L e e' ||
                         quantProp R r L c e e' ||
-                      instHeld R r L e e'
+                      instHeld R r L e e' ||
+                      (match e with
+                        | .PropNot e0 => (R.failsOf e0).any fun p =>
+                          holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                            (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+                        | _ => false)
                   else lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || quantProp R r L c e e') ||
                 callLow R r L c.Γ true e e' ||
-              condsLow S c.Γ e e')
+              condsLow S c.Γ e e') 4)
           (fun c e e' =>
-            (lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
+            (c.top && openedFails (fun e e' => holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) e e' ||
+              lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
                 c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
                     falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R)
                       R.declTys e e' &&

@@ -671,6 +671,16 @@ QUANTIFIER_SHAPES = {
     "holds": ("(forall ((x @T@)) (p x))", "(not (p c))"),
     "fails": ("(not (forall ((x @T@)) (p x)))", "(forall ((y @T@)) (p y))"),
     "body-disjunct": ("(forall ((x @T@)) (or (p x) q))", "(not q)", "(not (p c))"),
+    # a quantifier of the body of another, which holds where the outer one is instantiated, or fails
+    "nested-holds": ("(forall ((x @T@)) (or (p x) (forall ((y @T@)) (r x y))))", "(not (p c))", "(not (r c d))"),
+    "nested-fails": ("(forall ((x @T@)) (or (p x) (not (forall ((y @T@)) (r x y)))))", "(not (p c))",
+                     "(forall ((y @T@)) (r c y))"),
+    # one whose body is only read where the operands before it fail, and one with a quantifier in the
+    # body of the nested one, whose counterexample depends on that of the nested one
+    "nested-known": ("(forall ((x @T@)) (or (p x) (not (forall ((y @T@)) (or (r x y) (not (forall ((z @T@)) "
+                     "(=> (r x y) (r y z)))))))))", "(not (p c))", "(forall ((y @T@)) (r c y))"),
+    "nested-twice": ("(forall ((x @T@)) (or (p x) (not (forall ((y @T@)) (ite (p y) (forall ((z @T@)) (r y z)) "
+                     "(r x y))))))", "(not (p c))", "(forall ((y @T@) (z @T@)) (r y z))"),
 }
 
 # The types of the quantifiers of `QUANTIFIER_SHAPES`: name, type, its constructors in the semantics,
@@ -689,6 +699,18 @@ QUANTIFIER_TYPES = [
     ("set", "(Set Int)", ("SetType", "IntegerType"), ""),
     ("map", "(Array Int Int)", ("MapType", "IntegerType"), ""),
     ("function", "(-> Int Int)", ("FunctionType", "IntegerType"), ""),
+    # types with reals inside, which SMT has more values of than Inox
+    ("set-of-reals", "(Set Real)", ("SetType", "RealType"), ""),
+    ("tuple-of-reals", "(Tuple Real Int)", ("TupleType", "RealType", "IntegerType"), ""),
+    ("map-of-reals", "(Array Real Real)", ("MapType", "RealType"), ""),
+    ("list-of-reals", "RLst", ("ADTType", "RealType"),
+     "(declare-datatypes ((RLst 0)) (((rnil) (rcons (rhd Real) (rtl RLst)))))"),
+    # types with function values inside, whose typings a quantifier asks for where not all functions are total: Inox rejects
+    # those of sets of functions, and answers none of those of maps to functions
+    ("tuple-of-functions", "(Tuple Int (-> Int Int))", ("TupleType", "IntegerType"), ""),
+    ("tuple-of-reals-and-functions", "(Tuple Real (-> Int Int))", ("TupleType", "RealType", "IntegerType"), ""),
+    ("list-of-functions", "FLst", ("ADTType", "IntegerType"),
+     "(declare-datatypes ((FLst 0)) (((fnil) (fcons (fhd (-> Int Int)) (ftl FLst)))))"),
 ]
 
 
@@ -700,7 +722,8 @@ def quantifier_cases():
             exprs = ["Variable", "Application", "Not"]
             exprs += [e for e, s in (("Forall", "forall"), ("Or", "(or "), ("Implies", "(=> "),
                                      ("Equals", "(= ")) if s in text]
-            body = [decls, "(declare-fun p (@T@) Bool)", "(declare-const q Bool)",
+            body = [decls, "(declare-fun p (@T@) Bool)", "(declare-fun r (@T@ @T@) Bool)" if "(r " in text else "",
+                    "(declare-const q Bool)",
                     "(declare-const c @T@)", "(declare-const d @T@)"]
             body += [f"(assert {f})" for f in formulas]
             yield (f"quantifier-{shape}-{name}", "quantified-types",

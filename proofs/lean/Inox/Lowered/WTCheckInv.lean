@@ -478,11 +478,8 @@ theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Opti
     · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
       rw [args h1]; exact h2
     · split at hx
-      · split at hx
-        · next hk =>
-          obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
-          rw [ite_eq_left hk, args h1]; exact h2
-        · cases hx
+      · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
+        rw [args h1]; exact h2
       · split at hx
         · next a =>
           rcases h _ (hes a (by simp)) with h0 | h0
@@ -994,7 +991,7 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
     exact (inferWT_sound (by simp [noInv]) J _ U hU').fit hfit
   obtain ⟨N, hN⟩ := (lower_accepts (L := lowerPlain S lc) hwt _ rfl).1
   have hΓ : CtxAt S (namesTy xs (fields.map paramTy)) (varsCtx xs ks) := by
-    intro z T hz
+    refine CtxAt.of_exact fun z T hz => ?_
     have hz' : (xs.zip (fields.map paramTy)).lookup z = some T := hz
     obtain ⟨i, hi, hzi⟩ : ∃ (i : Nat) (hi : i < xs.length), xs[i] = z := by
       obtain ⟨l1, l2, hl', _⟩ := List.lookup_eq_some_iff.mp hz'

@@ -650,6 +650,15 @@ def valsPlainCheck (C : Coverage) : Bool :=
   C.fnKinds.isEmpty && C.sig.unint.isEmpty ||
     C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1 || polyPassed C d.1 || erasedCall C d.1
 
+/-- The types that quantifiers of the bodies of uninterpreted functions may range over: those of parameters of
+quantifiers of the signature of the coverage (`paramKindCheck`), as encoded by `encTy`, at the kinds of their
+erasures, where their refinements are pure: the predicates of the signature are at the types of the elements of the
+certificate, and the encoder of bodies takes these at those of `teOf`. -/
+noncomputable def qParamOkOf (C : Coverage) (t : Ty) : Bool :=
+  match paramKindCheck C.names C.sig.noPreds C.elems t (encTy C.names t) with
+  | some k => kindEq k (kindOf (K0 C) (erase t))
+  | none => false
+
 /-- `K0` with the elements and the calls that the encoder takes. -/
 noncomputable def K_of (C : Coverage) : EncCfg :=
   { K0 C with
@@ -659,7 +668,9 @@ noncomputable def K_of (C : Coverage) : EncCfg :=
     ucallOk := ucallOkOf C
     drop := C.sig.sig.drop
     dropTys := C.sig.sig.dropTys
-    keyOk := keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) }
+    keyOk := keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true)
+    quant := true
+    qParamOk := qParamOkOf C }
 
 theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
   kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl rfl t
@@ -3312,6 +3323,78 @@ theorem callFit_at {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
 theorem callFit_of (hf : FnsFit C R0) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     CallFit C gt := fun g _ _ _ _ _ _ hfi => .inr (.inl (callFit_at hgt (hf g) hfi))
 
+
+/-- **A type of parameters of quantifiers of a signature is one of another** that has its sorts, constructors
+of sorts with type parameters, kind of type parameters and functions of predicates, more types of elements, more
+elements that quantifiers range over, more kinds of bags, first-order kinds, types of keys and predicates of
+refinements. -/
+theorem _root_.Inox.Encoded.ParamKind.mono {S S' : Sig} {N : Names} {Te Te' : Nat → Ty → Prop}
+    (hs : S'.sorts = S.sorts) (hpc : S'.pctors = S.pctors) (hpk : S'.paramKind = S.paramKind)
+    (hc : S'.calls = S.calls) (hte : ∀ i T, Te i T → Te' i T)
+    (hq : ∀ i, S.quant i = true → S'.quant i = true) (hb : ∀ i k, BagKind S i k → BagKind S' i k)
+    (hfo : ∀ k, Fo S k → Fo S' k) (hky : ∀ k t, S.keyTy Te k t → S'.keyTy Te' k t)
+    (hr : ∀ k x p p', S.refine Te [] k x p p' → S'.refine Te' [] k x p p')
+    {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) : ParamKind S' N Te' T T' k := by
+  have hok : S'.ok = S.ok := funext fun t => by simp only [Sig.ok, hpk]
+  have hin : S'.inst = S.inst := by simp only [Sig.inst, hs, hpc, hpk, hok, hc]
+  induction h with
+  | elem h hq' hk hT hn => exact .elem (hte _ _ h) (hq _ hq') (hb _ _ hk) hT hn
+  | @pure t h =>
+    have := ParamKind.pure (S := S') (N := N) (Te := Te') (t := t) (by rw [hs, hok, hc]; exact h)
+    rwa [hpk] at this
+  | inst h hPc hw =>
+    refine .inst (by rw [hin]; exact h) ?_ (by rw [hs]; exact hw)
+    unfold Sig.PCtorsOk; rw [hs, hpc, hin]; exact hPc
+  | bag _ hk hT hA hA' hq' ih => exact .bag ih (hb _ _ hk) (hte _ _ hT) hA hA' (hq _ hq')
+  | set _ hk hA hA' hn ih => exact .set ih (hfo _ hk) hA hA' hn
+  | map _ _ hf hA hA' hn hB hB' hm hkk ih iv => exact .map ih iv (hfo _ hf) hA hA' hn hB hB' hm (hky _ _ hkk)
+  | tupleNil => exact .tupleNil
+  | tupleCons _ _ ih ir => exact .tupleCons ih ir
+  | refine _ hp ih => exact .refine ih (hr _ _ _ _ hp)
+
+/-- The types of elements of the coverage are those that `elemsAt` gives. -/
+theorem teOf_of_TeOf (hel : elemsOk C.plain = true) {i : Nat} {T : Ty} (h : TeOf C.elems i T) : teOf C i T := by
+  have hel' := hel
+  simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel'
+  have hlt : i < top C := (hel'.1.1 _ h).1
+  have e : elemsAt C i = T := by
+    simp only [elemsAt, hlt, ↓reduceIte]
+    exact tyEq_eq (hel'.1.1 _ h).2
+  exact ⟨by rw [← e, elemsAt_erase hel], fun _ => e.symm⟩
+
+/-- The types that `qParamOkOf` takes are types of parameters of quantifiers of `sigOf C`, at the kinds of
+their erasures. -/
+theorem qParamOkOf_sound (hel : elemsOk C.plain = true) {t : Ty} (h : qParamOkOf C t = true) :
+    ParamKind (sigOf C) C.names (teOf C) t (encTy C.names t) (kindOf (K_of C) (erase (subst_type [] t))) := by
+  unfold qParamOkOf at h
+  split at h
+  · next k hk =>
+    rw [subst_nil, erase_erase, kindOf_K, ← kindEq_eq h]
+    refine ParamKind.mono (S := C.sig.noPreds.sig) (S' := sigOf C) (Te := TeOf C.elems) (Te' := teOf C) rfl rfl rfl rfl (fun i T h => teOf_of_TeOf hel h) ?_ ?_ ?_ ?_ ?_
+      (paramKindCheck_sound hk)
+    · intro i hi
+      have hlt : i < top C := by
+        by_contra hn
+        simp [CSig.sig, CSig.noPreds, top] at hi hn
+        simp [List.getElem?_eq_none hn] at hi
+      simp only [sigOf, quantOf, hlt, ↓reduceIte]
+      exact hi
+    · intro i k ⟨hk, hf⟩
+      have hf' : C.sig.sig.foElem i = true := hf
+      refine ⟨?_, foElem_sigOf hf'⟩
+      rcases hk with hk | hk
+      · exact .inl hk
+      · exact .inr (by rw [hk]; simp only [sigOf, foElem_lt hf', ↓reduceIte]; rfl)
+    · intro k ⟨A, hA, hk, he⟩
+      refine ⟨A, ⟨fun c s fs hc hs => ?_, fun c s fs hc hs => ?_⟩, hk, elemsFo_mono (fun i h => foElem_sigOf h) _ he⟩
+      · exact ⟨(hA.1 c s fs hc hs).1, elemsFos_mono (fun i h => foElem_sigOf h) _ (hA.1 c s fs hc hs).2⟩
+      · exact ⟨(hA.2 c s fs hc hs).1, elemsFos_mono (fun i h => foElem_sigOf h) _ (hA.2 c s fs hc hs).2⟩
+    · intro k t hk
+      exact keyTy_sigOf_map (fun i T h _ => teOf_of_TeOf hel h) hk
+    · intro k x p p' ⟨L, hm, _⟩
+      simp [CSig.noPreds] at hm
+  · cases h
+
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
@@ -3340,7 +3423,8 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       dropTys := fun _ h => h
       lam := fun _ _ => trivial
       keyTy := fun _ h => keyTy_sigOf h
-      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn) }
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn)
+      quant := fun _ h => qParamOkOf_sound hel h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs

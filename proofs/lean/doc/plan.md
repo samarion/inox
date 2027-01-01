@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 09:19 (Zurich).
+Last update: January 1, 2027, 15:47 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `eighteenth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the nineteenth is being collected |
+| Next | What `main` still lacks, see below | `twentieth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-first is being collected on `twenty-first-batch` |
 
 ## Status
 
@@ -86,6 +86,8 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `f8dca8ead` (sixteenth batch) | Passes, 9,983 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509: both of `commutative-rotate-associative` are back, none lost; the best so far | 42 of 42 for the first time, and `QuotientExtra-higher` 31-21, `b6` and `QuotientUserLaw` 30-1, which are outside this set |
 | `7b10fc585` (seventeenth batch) | Passes, 10,015 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: 13 of them, in `extensional-lambdas-on-functions-and-abstract-values` and `sort-preserves-content-2`, passed the limit in the measurement and are accepted in a run without it. The machine was slower: the sixteenth checker needs 66 and 77 seconds for them now, and this one 63 and 69 | 42 of 42, and all of the seven inputs outside this set, with `b1`, `b3`, `b4` and `b5` |
 | `da1d65661` (eighteenth batch) | Passes, 10,052 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: `sort-preserves-content-2` passed the limit in the measurement and is accepted in 59 seconds on its own. The twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds, down from 63 | 42 of 42, and the three outside this set, and four more inputs with bags |
+| `4e4ee5557` (nineteenth batch) | Passes, 10,121 jobs, no `sorry`, without `Closed`, which compiles with its new statement against a Logos whose soundness is an axiom | 495 of 509: `Instantiation-0` is new, and `lambda-under-a-let-of-a-function` is lost (see the changes); `sort-preserves-content-2` is accepted in 60 seconds on its own | 42 of 42, and the same seven outside this set |
+| `1242ac205` (twentieth batch) | Passes, 10,186 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 496 of 509 within a minute each: `lambda-under-a-let-of-a-function`, `sort-preserves-content-2` and `Formulas-1` are in, and `Instantiation-0` takes 75 seconds now. CI's check on terms gives the same 505 | 42 of 42, and all 7 others. Generated quantifiers: 88 of 88 under partial functions, 87 of 88 under total ones, as Inox gives no proof of one. Nested quantifiers: all 88 of the first inputs (76 before) |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -109,10 +111,13 @@ request, and when the version of Logos or the statement of the theorem changes, 
 2. Prove that the symbols of Inox have levels (`Leveled`): each step mentions no symbol of a higher level than its own, and those of its own level only positively. This is all that the
    check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The later `Enables` rules of targets that don't mean their calls
    are accepted too, without a chain (`clausesIT_laterEnables`). The premises of those of the starts of calls (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
-3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
-   values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
+3. Interpretations of uninterpreted functions may have quantifiers, also for inputs with bags (`BagInterpsOk`), where they are
+   instances of functions of the coverage; the interpretations of guarded functions still have to be pure.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
-   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
+   type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`). The closures are done (seventeenth batch). For the keys, the quotient core
+   is general (nineteenth batch): map shapes carry a key type, and the lowering relates key types by any relation that keeps counts. The checker still accepts only integer,
+   real and string keys next to quotients, and the port stops there, since no certificate needs more; what the rest would take is in `not-proved.md`. `RepKindsA` and the
+   `AShape` shapes of `AllKeys`, which nothing used, are deleted; git keeps them if that port is taken up.
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
@@ -156,7 +161,13 @@ the parts depend on each other:
    covered by other kinds: the template of the query, instances of quantifiers, typings, bodies at calls that no start
    gives a value.
 4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxQueryB`), by the base clauses or by a
-   quantifier that the query assumes, at any type. A third argument, for integers alone, is gone since the seventeenth batch: no certificate needs it.
+   quantifier that the query assumes, at any type, and that one is needs no premise: the checker drops those that it can't justify (`cxsOk_choicesOf`). What is
+   left for counterexamples is that their steps have levels with the others (part 1), and that the facts of their instances are covered (part 3).
+
+5. **The link and the reading of the input.** Parts 1 to 4 are about the rules. A certificate also passes the checks of the simplification, of the
+   lowering and of the types, and few of these have a converse so far: [What a certificate passes](accepted-checks.md) lists every
+   check with what is proved. The largest open ones are that the link that the checker chooses names everything that a lowered expression uses, and that the query
+   reads back as the expressions that the input lowers to.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
@@ -168,10 +179,9 @@ The set is of an Inox with #814: 509 certificates, of which the twelfth batch pr
 |---|---|---|
 | `extensional-total-functions-in-a-stream` 1 | The input isn't linked (the second one is now proved) | Open |
 | `BinarySearchTreeQuant2` (2) | One needs an invariant with quantifiers; in the other, a predicate quantifies over refined values | Invariants with quantifiers |
-| `Instantiation`, `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | `Instantiation` needs quantifiers over disjunctions; `Tutorial-0` needs two changes of the semantics, which are to be decided |
+| `Instantiation-0` | Accepted, but the check takes 75 seconds, as the steps that the proof uses are tried before all steps where there are lambdas, which is faster for most | The search is being made faster |
+| `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | It needs two changes of the semantics, which are to be decided |
 | `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | `MergeSort2` needs uninterpreted constants of generic types in the encoding of bags; `split` needs results that are tuples bound by a `let`, and functions at abstract sorts. In progress |
-| `Formulas-1` | Accepted, but the check takes over six minutes | The search is being made faster |
-| `sort-preserves-content-2` | Accepted, but the check takes 94 seconds | The search is being made faster |
 | `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values: it is read since the twelfth batch, but the input isn't linked | The link |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
@@ -194,6 +204,44 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 15:47.** Joined the twenty-first batch: expressions of the query that are calls of predicates, under assumptions or
+  not (`query-predicate-calls`). The link accepts them too, where a proposition of the input is lowered to them (`pqOk` with `qchain`).
+  Also the simplification of unfolded quotient equations under their hypotheses (`quot-eqv-unfold`).
+  Not built yet. Still to join before the one build: marks on all lets, functions on bags, the quantifier steps for bags and exact
+  sums, and the time of `Instantiation-0`.
+- **January 1, 2027, 15:14.** Joined the twenty-first batch: the equations of the query and the safety of its quantifiers read back (`eqCheckP_of`, `safeB_reads`, `quantSafe`), and classes of quotients
+  that are equal by one unfolding of their equivalence (`EqvUnfold`). Also in: the model of quantifiers in templates
+  (`genQuant`), a check on certificates that their rows are the ones of the model (`printedCheck`), and the order of the symbols of typing clauses (`typeClauses_ranked`), for which Inox now defines the
+  blocker of a constructor before the checks of its fields. Still to come: the marks on all lets, queries that are calls of predicates, and the time of `Instantiation-0`.
+- **January 1, 2027, 15:11.** The full build of the twentieth batch passes, and `proof-gaps` moves to it. Besides what the entries below list: functions whose bodies the query can't say are linked by the graph of
+  their calls, calls without a value under partial functions, and quantifiers that fail anywhere in a constraint (`WitDiffs`, `NamedExists`); types of variables read from the input
+  have the ones that the checks want (`readInput_readsVars`); and printed propositions and quantifiers read back (`ReadBackProps`, `ReadBackPreds`). In the twenty-first batch so far:
+  counterexamples of types with reals or functions inside (the thread's checker accepts all 144 inputs), and more ways to reach the calls of templates.
+- **January 1, 2027, 12:49.** Also in the twentieth batch: the checker drops quantified variables of function types that have values, such as `Int => String`, as Inox does (`truthCheckA`); `genericB`
+  has no fixed depth any more; `addDefinitions` never gives a symbol two steps, so that its steps have levels wherever `stepsLeveledB` holds (all 293 files of the Scala check, for the twenty-first
+  batch); and the terms of the query read back (`readBack`), up to quantifiers and assumption marks. Lambdas that read captured bags joined at 13:29, with the
+  model of Inox's typing templates. Only the repair of the lost certificate is still to come before the build.
+- **January 1, 2027, 11:59.** One premise of `certify_accepts` is gone: the checker keeps only the guards of quantifier instances that are typing symbols of the link (`guards_choicesOf`), instead of
+  refusing a certificate with others. Joined the twentieth batch: nested quantifiers over function values and reals (the thread's checker accepts all 88 inputs), calls of functions that build bags next to
+  function values, and the binary search tree certificate. Quotients with invariants, and more inputs whose bags the query never mentions, joined after that. So did the first theorems that typed inputs pass `genericB`,
+  `funTysOk`, `typedCheck`, `fnTCheck` and `perLinkOk`, with what they still assume in [What a certificate passes](accepted-checks.md). Still to
+  join before its one build: lambdas that capture bags and the repair of the lost certificate.
+- **January 1, 2027, 11:48.** The converse has its statement from the top: `certify_accepts` says which premises are enough for `certify` to accept a certificate, each of which is a row of
+  [What a certificate passes](accepted-checks.md). In the twentieth batch so far: every call of a template's body is reached at its `Enables` step (`enablesSemBP_of_printed`), contradictory paths are found through
+  connectives, functions whose bodies the query never types, comparisons of bags over abstract sorts, what the arguments of predicates assume, and a simpler lowering of quotient keys (about 1,500 lines less).
+- **January 1, 2027, 11:39.** The full build of the nineteenth batch passes, and `proof-gaps` moves to it. New: instances of nested quantifiers (76 of 88 inputs; those left are at
+  functions and reals), all 88 generated inputs with quantifiers under partial functions (83 before; under total functions still 87 of 88, as Inox gives no proof of one), quantified interpretations next to bags (`BagInterpsOk` in place of `BagInterpsPure` in
+  `certify_sound`), arguments at which two function values differ under quantifiers, conditionals on propositions, maps with keys of any type next to quotients, more bags of functions, and
+  the first theorems that the link accepts typed inputs. One regression certificate is lost: constants that only the templates' script declares are now declared for the
+  definitions too, and the variable of a let was taken for one. For the converse, the model of the template generator now reaches every call of a body, with the blocker of its step.
+  The twentieth batch is being collected on `twentieth-batch`.
+- **Measured the same day:** grouping the steps by instance gives no order in 55 of 293 files, as two instances can define symbols for each other, although the steps themselves have levels.
+  So that the steps of a certificate have levels is to be checked step by step while Inox runs, and not derived from the order of its instances.
+- **January 1, 2027, 09:32.** A new page lists every check that a certificate passes, with what is proved to pass it ([What a certificate passes](accepted-checks.md)), and
+  `rulesCheck_accepts` puts the part of the rules together. The list shows that the converse of the link was missing from this plan: it is part 5 now.
+  Function arguments of calls next to bags (`functions-on-bags`) are merged into the nineteenth batch.
+- **January 1, 2027, 09:30.** The check that the counterexamples are ones is proved to hold of every certificate, as the checker drops those that it can't justify. So
+  counterexamples need no premise of their own any more in the converse.
 - **January 1, 2027, 09:19.** The full build of the eighteenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: inputs whose functions take or hold functions next to
   bags, uninterpreted functions that return functions, the conditions that the body of a predicate assumes, typings of datatype values at any depth, the
   simplification of constraints under negations and disjunctions, and a model of the template generator whose instances are proved to
@@ -207,7 +255,6 @@ equal arguments.
   The eighteenth batch is being collected on `eighteenth-batch`.
 - **January 1, 2027, 06:58.** Eighteenth batch, first change: steps that depend on each other only positively have an intended model, also where the cut of
   the loops leaves no order.
-||||||| 7b10fc585
 - **January 1, 06:00.** The full build of `seventeenth-batch` is running. New in it: the counterexamples of the query are justified in two ways, which hold at every type; the third, for integers alone, is removed with about 200 lines
   of proof, and no certificate needs it (495 of 509, 42 of 42, 84 of 87 and 83 of 88, measured with the sixteenth batch without it). Merged: a second reading of certificates that keeps lets around assumptions
   (`bag-eq-cover`), witnesses at lambdas that capture variables of existential quantifiers (`function-value-witnesses-tenth`), function bodies that assume negated quantifiers (`negated-quantifier-assumptions`), and the

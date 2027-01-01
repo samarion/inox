@@ -211,8 +211,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite c a b =>
     let a' := backG tl al gl a
     let b' := backG tl al gl b
-    if al.propE a' || al.propE b' then .PropIf (backG tl al gl c) a' b'
-    else .IfExpr (backG tl al gl c) a' b'
+    let c' := backG tl al gl c
+    if al.propE c' || al.propE a' || al.propE b' then .PropIf c' a' b'
+    else .IfExpr c' a' b'
   | .not (.exists s T r) =>
     let (ps, b) := backExG tl al gl r
     .Forall (.Param (idOf s) (tyOf tl T) :: ps) b
@@ -2588,7 +2589,7 @@ def isProp (apps qs : List Id) (gl : Thunk (List native_String)) (ps : List Id) 
   | .ite (.xor _ (.Boolean false)) a _ => isProp apps qs gl ps a
   | .ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _ => false
   | .ite (.xor c (.Boolean true)) b _ => !isLets c && isProp apps qs gl ps b
-  | .ite _ a b => isProp apps qs gl qs a || isProp apps qs gl qs b
+  | .ite c a b => isProp apps qs gl qs c || isProp apps qs gl qs a || isProp apps qs gl qs b
   | .not (.exists _ _ _) => true
   | .not a => isProp apps qs gl qs a
   | .imp a b | .eq a b => isProp apps qs gl qs a || isProp apps qs gl qs b
@@ -2662,7 +2663,8 @@ theorem propE_backG {tl} (al al' : BackHints) (gl : Thunk (List native_String)) 
     exact h
   case h_7 c a b h1 h2 h3 =>
     rw [isProp]
-    · simp only [← propE_backG (tl := tl) al al gl a, ← propE_backG (tl := tl) al al gl b]
+    · simp only [← propE_backG (tl := tl) al al gl c, ← propE_backG (tl := tl) al al gl a,
+        ← propE_backG (tl := tl) al al gl b]
       split <;> simp_all [BackHints.propE]
     all_goals assumption
   case h_9 a h =>
@@ -3334,9 +3336,22 @@ def freeHeads (r : TermSteps) : List (native_String × SmtType) :=
       r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
         liftHeads r).eraseDups
 
+/-- The functions that the hints name as those that say where the calls of functions of `S` have no value
+(`FnHints.noVals`): of Booleans, and of the parameters of these. -/
+def noValSigs (ns : List (String × String)) (S : List Sig) : List Sig :=
+  ns.filterMap fun (f, g) => (S.find? (·.name == g)).map fun s =>
+    { name := f, params := s.params, ret := .BooleanType, noVal := some s.name }
+
+theorem noValSigs_spec {ns : List (String × String)} {S : List Sig} {s : Sig} (h : s ∈ noValSigs ns S) :
+    ∃ g ∈ S, s = { name := s.name, params := g.params, ret := .BooleanType, noVal := some g.name } := by
+  obtain ⟨p, -, h⟩ := List.mem_filterMap.mp h
+  obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨g, List.mem_of_find?_eq_some hg, rfl⟩
+
 /-- The signatures of the functions of `freeHeads` that no equation defines, and those of the
 failures of the applications of codes that the hints name (`codeFailHints`), and of those that the
-certificate doesn't have (`FnHints.calls`).
+certificate doesn't have (`FnHints.calls`), and those that say where the calls of the functions of the
+equations have no value (`noValSigs`).
 Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
 their bodies or their graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
@@ -3344,10 +3359,10 @@ def freeSigs (r : TermSteps) : List Sig :=
   -- shared by the functions, as reading the bodies of all equations again for each takes long
   let S := sigsOf r.equations
   let as := fnArgs r
-  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs ++ r.fns.calls).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+  (((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs ++ r.fns.calls).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     S.all fun s => s.name != idOf h.1).map fun h =>
       markSig r.safe (r.fns.codeFails.map fun p => idOf p.1) (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
-        (fnOrds r.tuples r.fns) as)
+        (fnOrds r.tuples r.fns) as)) ++ noValSigs r.fns.noVals S
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
@@ -3368,6 +3383,10 @@ theorem sigOf_ord (e : Equation) : (sigOf e).ord = false := by
 theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
     ∀ s ∈ freeSigs r, s.ord = false := by
   intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  swap
+  · obtain ⟨g, -, h⟩ := noValSigs_spec hs
+    rw [h]
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [markSig, freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
   repeat' split
@@ -3376,6 +3395,10 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
 /-- No function that no equation defines is a predicate. -/
 theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := by
   intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  swap
+  · obtain ⟨g, -, h⟩ := noValSigs_spec hs
+    rw [h]
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [markSig, freeSigH]
   repeat' split

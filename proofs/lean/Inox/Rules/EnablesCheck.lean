@@ -309,13 +309,32 @@ def caseLits (K K' : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
   let K := K ++ K'
   K ++ (unitLits K).filter fun k => !K.contains k
 
+/-- The value of the connective `t` (a negation, a conjunction, a disjunction or an implication) where its
+operands reduce to Booleans under `K`. -/
+def connVal (K : List (SmtTerm × Bool)) : SmtTerm → Option Bool
+  | .not x => match red K x with
+    | .Boolean u => some !u
+    | _ => none
+  | .and x y => match red K x, red K y with
+    | .Boolean u, .Boolean v => some (u && v)
+    | _, _ => none
+  | .or x y => match red K x, red K y with
+    | .Boolean u, .Boolean v => some (u || v)
+    | _, _ => none
+  | .imp x y => match red K x, red K y with
+    | .Boolean u, .Boolean v => some (!u || v)
+    | _, _ => none
+  | _ => none
+
 /-- No model has the literals `K`: one of them is `false`, or the negation of another one, or a disjunction
-of terms that the others make false. -/
+of terms that the others make false, or a connective whose operands the others give the values that make it
+the opposite of its literal (`connVal`). -/
 def clashK (K : List (SmtTerm × Bool)) : Bool :=
-  (K.any fun k => decide (k.1 = .Boolean !k.2) || decide (known K k.1 = some !k.2)) ||
+  ((K.any fun k => decide (k.1 = .Boolean !k.2) || decide (known K k.1 = some !k.2)) ||
     K.any fun
       | (.or x y, true) => decide (red K x = .Boolean false) && decide (red K y = .Boolean false)
-      | _ => false
+      | _ => false) ||
+    K.any fun k => decide (connVal K k.1 = some !k.2)
 
 /-- The call `c` with its arguments reduced under the literals `K` once `nm` puts definitions in place. -/
 def redCall (nm : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) : SmtTerm :=
@@ -351,6 +370,45 @@ def reachedInCases (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : Lis
       let K' := p.under t
       reachedInCases s p nm J c n (caseLits K (K' ++ K'.map fun k => (nm k.1, k.2)))
 
+/-- The negation of the Boolean `t`, in the form of the condition that Inox negates (`negate` of
+`Inox/Rules/Coverage/Generator.lean`): a disjunction of negations is the negation of the conjunction of what
+they negate, a conjunction the other way round, the branches of an `ite` are negated, and a comparison is the
+opposite one. -/
+def unneg : SmtTerm → SmtTerm
+  | .not e => e
+  | .or x y => .and (unneg x) (unneg y)
+  | .and x y => .or (unneg x) (unneg y)
+  | .ite c a b => .ite c (unneg a) (unneg b)
+  | .lt a b => .geq a b
+  | .leq a b => .gt a b
+  | .gt a b => .leq a b
+  | .geq a b => .lt a b
+  | .Boolean b => .Boolean !b
+  | t => .not t
+
+/-- The literals of the conditions whose negations are disjunctions or `ite`s of `K`: the definition of the
+blocker of the path where a condition doesn't hold states its negation, `(or (not x) (not y))` for `(and x y)`,
+which gives neither operand of the disjunction a value, and the branches of an `ite` for an `ite`. -/
+def negLits (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  K.filterMap fun
+    | (.or x y, v) => some (unneg (.or x y), !v)
+    | (.ite c a b, v) => some (unneg (.ite c a b), !v)
+    | _ => none
+
+/-- The literals `K`, and the conditions whose negations they give values (`negLits`). -/
+def withNeg (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) := K ++ negLits K
+
+/-- Under the literals `K` and the conditions whose negations they give values (`withNeg`), evaluation goes
+through the call `c`, or through `c'`, which is `c` with the definitions that `nm` puts in place: a call of `J`
+that is `c` has a guard that they make true, or `reachedBy` or `condReached` find it. -/
+def reachedNeg (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c c' : SmtTerm) : Bool :=
+  let K := withNeg K
+  let J' := J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))
+  (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
+    ((reachedBy p.eqs p.base p.alls J' K c || reachedBy p.eqs p.base p.alls J' K c') ||
+      (condReached s p.eqs J' K c || condReached s p.eqs J' K c'))
+
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
 def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
@@ -364,6 +422,7 @@ def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
         ((reachedBy p.eqs p.base p.alls J' K c ||
             reachedBy p.eqs p.base p.alls J' K (p.normCall c)) ||
           (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c))) ||
+        (!(negLits K).isEmpty && reachedNeg s p p.norm J K c (p.normCall c)) ||
         reachedInCases s p p.norm J c 12 K
 
 /-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
@@ -380,6 +439,7 @@ def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
         ((reachedBy p.eqs p.base p.alls J' K c.1 ||
             reachedBy p.eqs p.base p.alls J' K c.2) ||
           (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2)) ||
+        (!(negLits K).isEmpty && reachedNeg s p nm J K c.1 c.2) ||
         reachedInCases s p nm J c.1 12 K
 
 theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
@@ -586,6 +646,30 @@ theorem reachedInHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
   | n + 1, K => by
     simp only [reachedInHeld, reachedInCases, reachedRedHeld_eq s p nm h, reachedInHeld_eq s p nm h c n]
 
+/-- `reachedNeg`, where `held` gives the calls whose guards given literals make true: only these are read. -/
+def reachedNegHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p : Paths) (nm : SmtTerm → SmtTerm) (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c c' : SmtTerm) : Bool :=
+  let K := withNeg K
+  let on := held K
+  let on' := on ++ on.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))
+  on.any (fun j => decide (j.2 = c)) ||
+    ((reachedBy p.eqs p.base p.alls on' K c || reachedBy p.eqs p.base p.alls on' K c') ||
+      (cr on' K c || cr on' K c'))
+
+theorem reachedNegHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
+    {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
+    (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (K : List (SmtTerm × Bool)) (c c' : SmtTerm) :
+    reachedNegHeld (condReached s p.eqs) p nm held K c c' = reachedNeg s p nm J K c c' := by
+  have h' : ∀ K j, j ∈ held K ++ (held K).map (fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) ↔
+      j ∈ heldCalls K (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) := fun K j => by
+    rw [heldCalls, List.filter_append, ← heldCalls, ← heldCalls,
+      heldCalls_map K J fun t => spine (smtHead t) ((smtArgs t).map nm), List.mem_append, List.mem_append, h K j,
+      List.mem_map, List.mem_map]
+    exact or_congr_right (exists_congr fun x => and_congr_left fun _ => h K x)
+  simp only [reachedNegHeld, reachedNeg, reachedBy_held _ _ _ (h' _), condReached_held _ _ (h' _), any_same (h _),
+    any_heldCalls, Bool.and_comm]
+
 /-- `enablesSemWith`, where `cs` are the calls that the target starts, `held` gives the calls of the steps
 before whose guards given literals make true, and `under` the literals that hold where one does: only the calls whose
 guards hold are looked at. -/
@@ -602,6 +686,7 @@ def enablesSemHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) �
       on.any (fun j => decide (j.2 = c.1)) ||
         ((reachedBy p.eqs p.base p.alls on' K c.1 || reachedBy p.eqs p.base p.alls on' K c.2) ||
           (cr on' K c.1 || cr on' K c.2)) ||
+        (!(negLits K).isEmpty && reachedNegHeld cr p nm held K c.1 c.2) ||
         reachedInHeld cr p under nm held c.1 12 K
 
 theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
@@ -616,7 +701,8 @@ theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
       List.mem_map, List.mem_map]
     exact or_congr_right (exists_congr fun x => and_congr_left fun _ => h K x)
   simp only [enablesSemHeld, enablesSemWith, List.map_map, Function.comp_def, reachedBy_held _ _ _ (h' _),
-    condReached_held _ _ (h' _), reachedInHeld_eq s p nm h, any_same (h _), any_heldCalls, Bool.and_comm]
+    condReached_held _ _ (h' _), reachedInHeld_eq s p nm h, reachedNegHeld_eq s p nm h, any_same (h _), any_heldCalls,
+    Bool.and_comm]
 
 /-- `enablesSemHeld` reads only the equations, the base clauses and the quantifiers of the paths. -/
 theorem enablesSemHeld_paths (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
@@ -629,7 +715,10 @@ theorem enablesSemHeld_paths (cr : List (SmtTerm × SmtTerm) → List (SmtTerm �
     induction n with
     | zero => simp only [reachedInHeld, reachedRedHeld, h1, h2, h3, implies_true]
     | succ n ih => simp only [reachedInHeld, reachedRedHeld, h1, h2, h3, ih, implies_true]
-  simp only [enablesSemHeld, h, h1, h2, h3]
+  have hn : ∀ K c c', reachedNegHeld cr p nm held K c c' = reachedNegHeld cr p' nm held K c c' := by
+    intro K c c'
+    simp only [reachedNegHeld, h1, h2, h3]
+  simp only [enablesSemHeld, h, hn, h1, h2, h3]
 
 /-- `enablesSemBQ`, reading the definitions once. -/
 def enablesSemBQOnce (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
