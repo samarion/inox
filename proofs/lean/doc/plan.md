@@ -182,8 +182,6 @@ The set is of an Inox with #814: 509 certificates, of which the twelfth batch pr
 | `Instantiation-0` | Accepted, but the check takes 75 seconds, as the steps that the proof uses are tried before all steps where there are lambdas, which is faster for most | The search is being made faster |
 | `Tutorial-0` | The input isn't linked: steps under propositional connectives and quantifiers | It needs two changes of the semantics, which are to be decided |
 | `MergeSort2` (2), `split-preserves-content` | The input isn't linked, which the check says after about three minutes | `MergeSort2` needs uninterpreted constants of generic types in the encoding of bags; `split` needs results that are tuples bound by a `let`, and functions at abstract sorts. In progress |
-| `Formulas-1` | Accepted, but the check takes over six minutes | The search is being made faster |
-| `sort-preserves-content-2` | Accepted, but the check takes 94 seconds | The search is being made faster |
 | `PARSING/regression001` | A datatype with a map whose keys are of a type with finitely many values: it is read since the twelfth batch, but the input isn't linked | The link |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
