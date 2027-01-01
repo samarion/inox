@@ -251,7 +251,7 @@ theorem encLamBody_isDropCallAt {N : Names} {S : Sig} {K : EncCfg} {P : Program}
         simp only [erase_all, List.cons.injEq] at hU
         simp only [List.map_cons, hU.1, ih hU.2]
     have hKD : K.dropTys = S.dropTys := funext (hKt d hdd)
-    obtain ⟨cs, he, hp⟩ := encLamBody_tuple (N := N) ht (hKd.trans hdd) (by rw [hus, hKD]; exact hdt)
+    obtain ⟨cs, he, hp⟩ := encLamBody_tuple N K P gt sub ht (hKd.trans hdd) (by rw [hus, hKD]; exact hdt)
     rw [hus, hKD] at hp
     rw [he]
     simp only [isDropCallAt, hdd]

@@ -1207,7 +1207,7 @@ theorem interp_tidy (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   simp only [tidyInterp, Bool.or_eq_true] at ht
   rcases ht with ht | ht
   · exact .free ht
-  · have hDB := isDropCallAt_sound (encLamBody_isDropCallAt hT (erase_erase _) ht (S := sigOf C)
+  · have hDB := isDropCallAt_sound (encLamBody_isDropCallAt (K := K_of C) hT (erase_erase _) ht (S := sigOf C)
       rfl (fun _ _ _ => rfl) (fun _ => rfl))
     obtain ⟨d, hdd, -⟩ := id hDB
     obtain ⟨w, hw⟩ := hD d hdd
