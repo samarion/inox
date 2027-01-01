@@ -586,6 +586,12 @@ captures, with the code of the closure in the environment of these values, as fo
   names: the variable of the input, and those of the query for an element of it and for the rest
   of it, which the model gives the first element of the set and the others -/
   sd : List (Id × Id × Id) := []
+  /-- the variables of the query that the unfolded typing of a set that witnesses a parameter of a
+  quantifier names, of elements of any type: the variable of the query of the set, a witness or the
+  element of another such set, with the type of the input of the set, and those of the query for an
+  element of it and for the rest of it, which the model gives the first element of the value of the
+  witness and the others (`Link.swIn`) -/
+  sw : List (Id × Ty × Id × Id) := []
   /-- the typing symbols of the query whose type is that of a path of the input that mentions
   variables: those of the input, and the parameters of the dependent tuples that the path selects
   from, with the paths of their values (`Inox.Joined.depTy`). The graph answers them as those of

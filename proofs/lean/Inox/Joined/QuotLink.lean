@@ -2732,9 +2732,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     obtain ⟨h1, h2, h3, -⟩ := lcCheck_spec hcq
     have h4 := forall₂_mapP_mem gq hHV p hp
     obtain ⟨j, hj⟩ : ∃ j, gq p.1 = .IntV j := by
-      simp only [gq, queryVal, show L.pre p.1 = none from h2, show (L.wkeys R).lookup p.1 = none from h3,
+      simp only [gq, queryVal, show L.pre p.1 = none from h2,
         show (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.1 = some .IntegerType from h1, hlk,
-        List.lookup_nil]
+        List.lookup_nil, hwk, swVal_nil]
       exact ⟨_, rfl⟩
     rw [hj] at h4
     cases hT : p.2 <;> rw [hT] at h4 <;> simp only [HasV] at h4
@@ -2961,7 +2961,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       obtain ⟨hcq, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
       cases (lcCheck_spec hcq).1.symm.trans hyb
     rw [hgq hlcN]
-    simp only [gq, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
+    simp only [gq, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none, swVal_nil]
   have hTv : ∀ y ∈ trueVars r L, lookup_var bs' y = .Ok (.BoolV true) := fun y hy => by
     obtain ⟨hy, h⟩ := List.mem_filter.mp hy
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
@@ -3219,12 +3219,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       split at hy
       · next y =>
         simp only [litOk, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hlit
-        obtain ⟨⟨⟨⟨hpre, -⟩, -⟩, hn⟩, hyb⟩ := hlit
+        obtain ⟨⟨⟨⟨⟨hpre, -⟩, -⟩, -⟩, hn⟩, hyb⟩ := hlit
         exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by
           simp only [fevalA, env_vars, hlv y hy hpre hyb, hn, Bool.not_false]))⟩
       · next y =>
         simp only [litOk, Bool.and_eq_true, beq_iff_eq] at hlit
-        obtain ⟨⟨⟨hpre, -⟩, -⟩, hyb⟩ := hlit
+        obtain ⟨⟨⟨⟨hpre, -⟩, -⟩, -⟩, hyb⟩ := hlit
         have hn : negated (queryOf r.tuples (appIds r) r.query) y = true :=
           List.any_eq_true.mpr ⟨_, hq', by simp⟩
         exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by

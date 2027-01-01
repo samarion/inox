@@ -5297,10 +5297,10 @@ def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
 arguments of its calls. -/
 def ownOnly (xs : List Id) (p : Expr) : Bool := pureIn xs p && argsNoRef p
 
-/-- The sort `s`, without its refinements, is one of function values, of sets, of maps or of tuples. -/
+/-- The sort `s`, without its refinements, is one of function values, of maps or of tuples. -/
 def compSort (s : Sexp) : Bool :=
   match (peelRefs 100 s).1 with
-  | .expr (.atom h :: _) => ["->", "Set", "Array", "Tuple"].contains h
+  | .expr (.atom h :: _) => ["->", "Array", "Tuple"].contains h
   | _ => false
 
 /-- The predicates of the refinements that `s` mentions, `n` deep. -/
@@ -5314,7 +5314,8 @@ def restrictions : Nat → Sexp → List Sexp
 /-- Whether the function `f` is one of the program that the input is read as: the definitions
 `definitions` of the input call it, or it is an uninterpreted function whose result is refined, or holds
 refined values, as the calls of a variable of function values say nothing of the refinement, or one that takes or gives
-function values, sets, maps or tuples, as the variables of function values that are read don't. One
+function values, maps or tuples, as the variables of function values that are read don't. One that takes or gives
+sets is read as a variable of function values, whose type the table of the solver's symbols gives (`fnHints`). One
 with type parameters is one of these last two only where `par` holds: its interpretation isn't
 linked, so that it is read as a variable of its type, whatever its result, where the input mentions it
 at its type parameters only. -/

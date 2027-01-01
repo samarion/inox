@@ -197,8 +197,16 @@ theorem witTypedAsm_inBs : witTypedAsm R (L.withInBs bs) = witTypedAsm R L := by
 
 theorem trueVar_inBs : trueVar R r (L.withInBs bs) = trueVar R r L := rfl
 
+theorem swTyping_inBs (tv qv : Id → Bool) (Γ : Id → Option (Expr × LK)) :
+    swTyping R (L.withInBs bs) tv qv Γ = swTyping R L tv qv Γ := by
+  funext y k T a
+  unfold swTyping
+  simp only [leafTypingOk_inBs, wkeys_inBs]
+  rfl
+
 theorem typGuards_inBs : typGuards R r (L.withInBs bs) = typGuards R r L := by
-  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs, trueVar_inBs]
+  funext Γ x T g
+  simp only [typGuards, unfTypingOk_inBs, witTypedAsm_inBs, trueVar_inBs, swTyping_inBs]
 
 theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
     setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := by
