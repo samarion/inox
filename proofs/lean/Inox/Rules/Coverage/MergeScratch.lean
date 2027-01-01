@@ -1,6 +1,7 @@
 module
 
 public import Inox.Rules.Coverage.GeneratorReach
+public import Inox.Rules.Coverage.GeneratorRecCalls
 import all Inox.Rules.Coverage.Generator
 import all Inox.Rules.Coverage.GeneratorPaths
 import all Inox.Rules.Coverage.GeneratorReach
@@ -581,6 +582,114 @@ theorem mergeCalls_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr 
   · exact (h4 q hq ht).1.mono hc2
   · exact (h5 q hq ht).1.mono hc2
   · exact (h1.1 q (List.mem_of_mem_drop hq) ht).mono hc2
+
+theorem through_of_gen {c : Clauses} {P : List (SmtTerm × SmtTerm × SmtTerm × Tag)} {D : List (SmtTerm × Tag)}
+    (hP : ∀ q ∈ P, q ∈ c.paths) (hD : ∀ d ∈ D, d ∈ c.defs) {x g : SmtTerm} (h : Gen.Through P D x g) :
+    Through c x g := by
+  induction h with
+  | here => exact .here
+  | path hr _ ih => exact .row (hP _ hr) ih
+  | merged hd _ ih => exact .merge (hD _ hd) ih
+
+theorem guardsThrough_own {α : Type} {p : SmtTerm} {m : G α} {s : St}
+    (h : GuardsThrough p m { s with builds := [], reads := [] }) : GuardsThrough p (G.own m) s := h
+
+theorem own_clauses {α : Type} (m : G α) (s : St) :
+    (G.own m s).2.clauses = (m { s with builds := [], reads := [] }).2.clauses ∧
+      (G.own m s).1 = (m { s with builds := [], reads := [] }).1 := ⟨rfl, rfl⟩
+
+/-- **The branches of a conditional, then the merge of their calls, keep the invariant**: the printed clauses
+of the then branch are guarded through its blocker `b1`, those of the else branch through `b2`, the
+blocker of the path on the negated condition, so each is on its side of the conditional on `b1`. -/
+theorem spec_iteTail (hO : Hyp o) {pre : List PathRow → Prop} (hpre : Mono pre) {n : Nat}
+    {b1 b2 p c' r t el : SmtTerm} {fs1 fs2 : List SmtTerm} {pol : Option Bool} {t1 t2 : Tag}
+    (hb1 : Blk o b1) (hrows : ∀ P, pre P → (b1, p, c', t1) ∈ P ∧ (b2, p, notC c', t2) ∈ P)
+    (hR : ArgRun o (fun q a => rec o n q [] a none)) {Qt Qe : SmtTerm → Prop}
+    (ht : Spec o start e₀ (G.own (rec o n b1 fs1 t pol)) pre (fun _ a => Qt a))
+    (htg : ∀ a, Qt a → Spec o start e₀ (G.guarded b1 (.eq r a) ("if-expr", "then")) pre (fun _ _ => True))
+    (he : Spec o start e₀ (G.own (rec o n b2 fs2 el pol)) pre (fun _ a => Qe a))
+    (heg : ∀ a, Qe a → Spec o start e₀ (G.guarded b2 (.eq r a) ("if-expr", "else")) pre (fun _ _ => True))
+    {β : Type} {k : SmtTerm → SmtTerm → G β} {Qk : List PathRow → β → Prop}
+    (hk : ∀ a a', Qt a → Qe a' → Spec o start e₀ (k a a') pre Qk) :
+    Spec o start e₀ (do
+      let k0 := (← get).clauses.guarded.length
+      let t' ← G.own (rec o n b1 fs1 t pol)
+      G.guarded b1 (.eq r t') ("if-expr", "then")
+      let k1 := (← get).clauses.guarded.length
+      let el' ← G.own (rec o n b2 fs2 el pol)
+      G.guarded b2 (.eq r el') ("if-expr", "else")
+      G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1
+      k t' el') pre Qk := by
+  intro st hs hp
+  simp only [bind_run', get_run']
+  -- the then branch
+  obtain ⟨hsA, hsubA, hqA⟩ := ht st hs hp
+  obtain ⟨-, hgA, hpA, hdA, hthA⟩ := guardsThrough_own (s := st) ((guards_levels o n).1 b1 fs1 t pol _)
+  generalize G.own (rec o n b1 fs1 t pol) st = A at *
+  obtain ⟨a, sA⟩ := A
+  dsimp only at *
+  obtain ⟨X, hX⟩ := hgA
+  have hpA' := hpre _ _ hsubA hp
+  obtain ⟨hsB, hsubB, -⟩ := htg a hqA sA hsA hpA'
+  simp only [guarded_run'] at hsB hsubB ⊢
+  -- the else branch
+  obtain ⟨hsC, hsubC, hqC⟩ := he _ hsB (hpre _ _ hsubB hpA')
+  obtain ⟨-, hgC, hpC, hdC, hthC⟩ := guardsThrough_own (s := { sA with clauses := { sA.clauses with guarded := sA.clauses.guarded ++ [(b1, .eq r a, ("if-expr", "then"))] } }) ((guards_levels o n).1 b2 fs2 el pol _)
+  generalize G.own (rec o n b2 fs2 el pol) _ = C at *
+  obtain ⟨a', sC⟩ := C
+  dsimp only at *
+  obtain ⟨Y, hY⟩ := hgC
+  have hpC' := hpre _ _ hsubC (hpre _ _ hsubB hpA')
+  obtain ⟨hsD, hsubD, -⟩ := heg a' hqC sC hsC hpC'
+  simp only [guarded_run'] at hsD hsubD ⊢
+  have hlen : (sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length =
+      (st.clauses.guarded ++ (X ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))])).length := by rw [← hX]; simp
+  have hDg : sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] =
+      (st.clauses.guarded ++ (X ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))])) ++ (Y ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]) := by
+    rw [← hY, ← hX]; simp
+  have hTm : ((sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]).drop st.clauses.guarded.length).take
+      ((sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length - st.clauses.guarded.length) =
+      X ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))] := by
+    rw [hDg, hlen, List.append_assoc, List.drop_left, List.length_append, Nat.add_sub_cancel_left, List.take_left]
+  have hEm : (sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]).drop
+      (sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length = Y ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] := by
+    rw [hDg, hlen, List.drop_left]
+  have hXA : sA.clauses.guarded.drop st.clauses.guarded.length = X := by rw [← hX, List.drop_left]
+  have hYC : sC.clauses.guarded.drop (sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length = Y := by
+    rw [← hY, List.drop_left]
+  rw [hXA] at hthA
+  rw [hYC] at hthC
+  have hdefs : ∀ d ∈ sA.clauses.defs, d ∈ sC.clauses.defs := fun d h => hdC.subset h
+  obtain ⟨hr1, hr2⟩ := hrows _ hp
+  have hsubAC : Sub sA.clauses.paths sC.clauses.paths := hsubB.trans hsubC
+  have hT : ∀ x ∈ ((sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]).drop st.clauses.guarded.length).take
+      ((sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length - st.clauses.guarded.length),
+      hiddenTag x.2.2 = false → Side { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } x.1 b1 true := by
+    rw [hTm]
+    intro x hx hh
+    rcases List.mem_append.mp hx with hx | hx
+    · refine .pos (through_of_gen ?_ ?_ (hthA x hx hh))
+      · exact fun q hq => hsubAC q hq
+      · exact hdefs
+    · simp only [List.mem_singleton] at hx; subst hx; exact .pos .here
+  have hE : ∀ x ∈ (sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]).drop
+      (sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length,
+      hiddenTag x.2.2 = false → Side { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } x.1 b1 false := by
+    rw [hEm]
+    have hsub0 : Sub st.clauses.paths sC.clauses.paths := hsubA.trans hsubAC
+    intro x hx hh
+    rcases List.mem_append.mp hx with hx | hx
+    · refine .neg (hsub0 _ hr1) (hsub0 _ hr2) (through_of_gen ?_ ?_ (hthC x hx hh))
+      · exact fun q hq => hq
+      · exact fun d hd => hd
+    · simp only [List.mem_singleton] at hx; subst hx; exact .neg (hsub0 _ hr1) (hsub0 _ hr2) .here
+  obtain ⟨hsE, hcE⟩ := mergeCalls_run hO hR hb1 _ _ _ hsD hT hE
+  generalize G.mergeCalls o (fun q a => rec o n q [] a none) b1 _ _ _ = E at *
+  obtain ⟨u, sE⟩ := E
+  dsimp only at *
+  have hsub0E : Sub st.clauses.paths sE.clauses.paths := (hsubA.trans hsubAC).trans hcE.paths
+  obtain ⟨hsF, hsubF, hQ⟩ := hk a a' hqA hqC sE hsE (hpre _ _ hsub0E hp)
+  exact ⟨hsF, hsub0E.trans hsubF, hQ⟩
 
 end
 
