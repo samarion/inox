@@ -504,6 +504,17 @@ This is a simulation inside one program for one pair of closures, but not a smal
   at the same values in two programs. The lemma asks for all of these up to a relation on values that swaps the two
   closures: four thousand lines for the first four alone, before the classes.
 
+The work splits into four parts:
+
+- (a) The relation on values that swaps the two closures, and that questions about swapped values are determined
+  alike (`Oracle.Det`).
+- (b) Evaluation up to the relation, generalizing `evAgree` from equal values.
+- (c) Truth and the domains of quantifiers up to the relation (`asmD`, `ParamsAgree`).
+- (d) The dead binding in `guardInterp`, and the plumbing through `GuardTransfer` that drops
+  `GuardedInterpsOk.guardedPure`.
+
+None of it changes the emitted encoding.
+
 ## Maps with finite key sorts
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their
