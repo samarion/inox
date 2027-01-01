@@ -33,6 +33,7 @@ public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
 public import Inox.Joined.BodyLets
+public import Inox.Joined.TruthSteps
 public import Inox.Joined.ExtEval
 public import Inox.Joined.ExtStep
 public import Inox.Joined.InlineCalls
@@ -4407,16 +4408,25 @@ without these lets (`openLetsAt`). The others stay: the query states the value o
 def InputRead.openLets (R : InputRead) (q : Expr) : Expr :=
   openLetsAt R.ctors R.sorts R.stepGt R.funs R.total R.ctx [] q
 
-/-- What the constraint `q` is after the steps of its simplification, if they hold and the functions assume nothing
-about function values, as simplified code gives function values that are only equivalent (`AsmsSim`), with the
+/-- The constraint `q` after the steps `ss` that keep where it holds and fails (`truthStepC`), each taken in `q`
+or, failing that, where the lets that quantifiers mention are open (`openLetsAt`); the others are left out. -/
+def InputRead.truthSteps (R : InputRead) (ss : List Inox.Simplified.Step) (q : Expr) : Expr :=
+  ss.foldl (fun e s => match truthStepC R.funs R.ctors R.sorts R.total (s.pos.length + 1) s e with
+    | some e' => e'
+    | none => (truthStepC R.funs R.ctors R.sorts R.total (s.pos.length + 1) s
+        (openLetsAt R.ctors R.sorts R.stepGt R.funs R.total R.ctx R.facts e)).getD e) q
+
+/-- What the constraint `q` is after the steps of its simplification, if they hold, with the
 propositions that its lets name in the places of the names, and the values of the lets that quantifiers
-mention in theirs. -/
+mention in theirs. Where the functions assume something about function values, as simplified code gives
+function values that are only equivalent (`AsmsSim`), the steps only keep where it holds and fails
+(`truthSteps`). -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets <| R.openLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
       if asmsInvsFixed R.program then
         (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
-      else q
+      else R.truthSteps ss q
     | none => q)
 
 /-- The constraints after their simplifications, with the bodies of the calls of propositions with type
@@ -4453,6 +4463,32 @@ theorem openLets_refines {O : Oracle} (hO : O.Sound) (R : InputRead)
   exact fun fuel env r _ hH h => openLetsAt_refines (P := R.program) hO hTW hG
     (fun h => by simp [InputRead.program, h, partialFns]) R.ctx [] q fuel env r (by simp) hH h
 
+theorem truthSteps_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : InputRead)
+    (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) :
+    ∀ (ss : List Inox.Simplified.Step) (q : Expr),
+      Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.truthSteps ss q) := by
+  have hC : ∀ {n s e e'}, truthStepC R.funs R.ctors R.sorts R.total n s e = some e' →
+      Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts e e' := fun h fuel env r _ _ hr =>
+    truthStepC_ok (is := R.interps) (ft := if R.total then .TotalFunctions else .PartialFunctions) hO hR hTW.toAnswered
+      (fun h => by simp [h]) _ _ _ _ h [] fuel env r (by simp) (by simp) hr
+  intro ss
+  induction ss with
+  | nil => exact fun q => Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+  | cons s ss ih =>
+    intro q
+    unfold InputRead.truthSteps
+    rw [List.foldl_cons]
+    refine refinesH_trans hO ?_ (ih _)
+    split
+    · next e' h => exact hC h
+    · cases h : truthStepC R.funs R.ctors R.sorts R.total (s.pos.length + 1) s
+          (openLetsAt R.ctors R.sorts R.stepGt R.funs R.total R.ctx R.facts q) with
+      | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+      | some e' =>
+        simp only [Option.getD_some]
+        exact refinesH_trans hO (openLetsAt_refines (P := R.program) hO hTW hG
+          (fun h => by simp [InputRead.program, h, partialFns]) R.ctx R.facts q) (hC h)
+
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
@@ -4463,7 +4499,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
   · next ss _ =>
     split
     swap
-    · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+    · exact truthSteps_refines hO hR R hTW hG ss q
     next hfix =>
     have := Follow.asmsSim_of_fixed hfix
     cases h : stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
