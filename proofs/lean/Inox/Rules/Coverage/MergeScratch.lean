@@ -231,19 +231,20 @@ theorem call_foldl_eq (hO : Hyp o) {h : SmtTerm} {as bs : List SmtTerm} (hl : as
 
 /-- **The merged arguments keep the invariant**, each an `ArgOk` of its pair of arguments. -/
 theorem mergedArgs_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r)
-    {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm} (hb1 : Blk o b1) :
+    {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm} (hb1 : Blk o b1) {f : SmtTerm × SmtTerm → G SmtTerm}
+    (hf : ∀ p, f p = G.mergedArg o r b1 bm p.1 p.2) :
     ∀ (L : List (SmtTerm × SmtTerm)) (s : St), Inv o start e₀ s → MergeCtx o start e₀ s.clauses bm b1 tc ec tb eb bl →
       (∀ p ∈ L, (∀ fi, CallIn o p.1 fi → CallIn o tc fi) ∧ (∀ fi, CallIn o p.2 fi → CallIn o ec fi)) →
-      Inv o start e₀ (L.mapM (fun p => G.mergedArg o r b1 bm p.1 p.2) s).2 ∧
-      CSub s.clauses (L.mapM (fun p => G.mergedArg o r b1 bm p.1 p.2) s).2.clauses ∧
-      (∀ x ∈ s.clauses.guarded, x ∈ (L.mapM (fun p => G.mergedArg o r b1 bm p.1 p.2) s).2.clauses.guarded) ∧
-      List.Forall₂ (fun p a => ArgOk o (L.mapM (fun p => G.mergedArg o r b1 bm p.1 p.2) s).2.clauses bm b1 p.1 p.2 a)
-        L (L.mapM (fun p => G.mergedArg o r b1 bm p.1 p.2) s).1
+      Inv o start e₀ (L.mapM f s).2 ∧
+      CSub s.clauses (L.mapM f s).2.clauses ∧
+      (∀ x ∈ s.clauses.guarded, x ∈ (L.mapM f s).2.clauses.guarded) ∧
+      List.Forall₂ (fun p a => ArgOk o (L.mapM f s).2.clauses bm b1 p.1 p.2 a)
+        L (L.mapM f s).1
   | [], s, hs, _, _ => ⟨hs, CSub.refl _, fun _ h => h, .nil⟩
   | p :: L, s, hs, hctx, hL => by
-    simp only [List.mapM_cons, bind_run', pure_run']
+    simp only [List.mapM_cons, bind_run', pure_run', hf p]
     obtain ⟨hs1, hc1, hg1, hok1⟩ := mergedArg_run hO hr hs hb1 hctx (hL p (by simp)).1 (hL p (by simp)).2
-    obtain ⟨hs2, hc2, hg2, hok2⟩ := mergedArgs_run hO hr hb1 L _ hs1 (hctx.mono hc1) fun q hq => hL q (by simp [hq])
+    obtain ⟨hs2, hc2, hg2, hok2⟩ := mergedArgs_run hO hr hb1 hf L _ hs1 (hctx.mono hc1) fun q hq => hL q (by simp [hq])
     exact ⟨hs2, hc1.trans hc2, fun x hx => hg2 x (hg1 x hx), .cons (hok1.mono hc2) hok2⟩
 
 theorem Picks.foldl₂ {c : Clauses} {g : SmtTerm} {as bs : List SmtTerm} (hab : List.Forall₂ (Picks o c g) as bs) :
@@ -335,6 +336,169 @@ theorem MergeCtx.callsM_call (hO : Hyp o) {c : Clauses} {bm b1 tc ec : SmtTerm} 
         have := picks_args_side (hctx.ecalls b hbe).2 hargs
         rw [hE] at this
         exact Picks.foldl₂ (List.forall₂_take j this) .refl
+
+/-- Replacing `a` by a fresh symbol that picks to it keeps the calls at merged sites. -/
+theorem CallsM.replaceT (hO : Hyp o) {c : Clauses} {g a t : SmtTerm} {n : Nat} {pfx : String} {T : SmtType}
+    (hp : Picks o c g (o.fresh n pfx T) a) (h : CallsM o start e₀ c g t) (k : Nat) :
+    CallsM o start e₀ c g (Gen.replaceT a (o.fresh n pfx T) k t) := by
+  obtain ⟨x, U, hx⟩ := hO.freshLeaf n pfx T
+  intro fi hfi
+  obtain ⟨fi₀, k', h0, rfl⟩ := callIn_replaceT hO (by rw [hx]; rfl) (by rw [hx]; rfl) (hO.freshHead n pfx T)
+    (hO.freshCall n pfx T) k hfi
+  exact .pick (h fi₀ h0) (picks_replaceT hp k' fi₀)
+
+/-- The clauses of a branch on a side of the conditional, each with its calls at merged sites. -/
+def TOk (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (b1 : SmtTerm) (T : List (SmtTerm × SmtTerm × Tag)) (u : Bool) :
+    Prop :=
+  ∀ x ∈ T, hiddenTag x.2.2 = false → CallsM o start e₀ c x.1 x.2.1 ∧ Side c x.1 b1 u
+
+theorem TOk.mono {c c' : Clauses} (hc : CSub c c') {b1 : SmtTerm} {T : List (SmtTerm × SmtTerm × Tag)} {u : Bool}
+    (h : TOk o start e₀ c b1 T u) : TOk o start e₀ c' b1 T u :=
+  fun x hx ht => ⟨(h x hx ht).1.mono hc, (h x hx ht).2.mono hc⟩
+
+theorem TOk.replaceCall (hO : Hyp o) {c : Clauses} {b1 a : SmtTerm} {T : List (SmtTerm × SmtTerm × Tag)} {u : Bool}
+    {n : Nat} {pfx : String} {U : SmtType} (hp : ∀ g, Side c g b1 u → Picks o c g (o.fresh n pfx U) a)
+    (h : TOk o start e₀ c b1 T u) : TOk o start e₀ c b1 (Gen.replaceCall a (o.fresh n pfx U) T) u := by
+  intro x' hx' ht
+  unfold Gen.replaceCall at hx'
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hx'
+  split at ht
+  · next hh => simp only [hh] at ht; cases ht
+  · next hh =>
+    simp only [hh]
+    have ⟨hc, hs⟩ := h x hx (by simpa using hh)
+    exact ⟨hc.replaceT hO (hp _ hs) _, hs⟩
+
+/-- The pairs still to merge: the calls of each, at merged sites under their blockers, each on its side. -/
+def PairsOk (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (b1 : SmtTerm)
+    (rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))) : Prop :=
+  ∀ p ∈ rest, (∀ b ∈ p.1.2, CallsM o start e₀ c b p.1.1 ∧ Side c b b1 true) ∧
+    (∀ b ∈ p.2.2, CallsM o start e₀ c b p.2.1 ∧ Side c b b1 false)
+
+theorem PairsOk.mono {c c' : Clauses} (hc : CSub c c') {b1 : SmtTerm}
+    {rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))} (h : PairsOk o start e₀ c b1 rest) :
+    PairsOk o start e₀ c' b1 rest := fun p hp =>
+  ⟨fun b hb => ⟨((h p hp).1 b hb).1.mono hc, ((h p hp).1 b hb).2.mono hc⟩,
+    fun b hb => ⟨((h p hp).2 b hb).1.mono hc, ((h p hp).2 b hb).2.mono hc⟩⟩
+
+theorem callFn_eq (t : SmtTerm) : callFn t = ((spineOf t).1, (spineOf t).2.length) := by
+  unfold callFn; rfl
+
+/-- **The merge loop keeps the invariant**: each merged pair adds the clauses of its merged arguments and of
+its merged call, at merged sites, and the clauses of the branches and the pairs still to merge, with the
+calls replaced by the merged call symbol, keep their calls at merged sites. -/
+theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r) {b1 : SmtTerm}
+    (hb1 : Blk o b1) (ms : List (SmtTerm × SmtTerm)) :
+    ∀ (k : Nat) (rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)))
+      (mb : List (List SmtTerm × SmtTerm)) (T E : List (SmtTerm × SmtTerm × Tag)) (s : St),
+      Inv o start e₀ s → TOk o start e₀ s.clauses b1 T true → TOk o start e₀ s.clauses b1 E false →
+      PairsOk o start e₀ s.clauses b1 rest → MbOk s.clauses mb →
+      Inv o start e₀ (G.mergeLoop o r b1 ms k rest mb T E s).2 ∧
+      CSub s.clauses (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses ∧
+      (∀ x ∈ s.clauses.guarded, x ∈ (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses.guarded) ∧
+      TOk o start e₀ (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses b1 (G.mergeLoop o r b1 ms k rest mb T E s).1.1 true ∧
+      TOk o start e₀ (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses b1 (G.mergeLoop o r b1 ms k rest mb T E s).1.2 false
+  | 0, _, _, T, E, s, hs, hT, hE, _, _ => by
+    simp only [G.mergeLoop, pure_run']; exact ⟨hs, CSub.refl _, fun _ h => h, hT, hE⟩
+  | k + 1, [], _, T, E, s, hs, hT, hE, _, _ => by
+    simp only [G.mergeLoop, pure_run']; exact ⟨hs, CSub.refl _, fun _ h => h, hT, hE⟩
+  | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E, s, hs, hT, hE, hP, hM => by
+    have hPr : PairsOk o start e₀ s.clauses b1 rest := fun p hp => hP p (List.mem_cons_of_mem _ hp)
+    have hP0 := hP _ List.mem_cons_self
+    simp only [G.mergeLoop, bind_run', get_run']
+    by_cases hcond : (!coneOk (List.filter (fun x => !hiddenTag x.2.2) (T ++ E)) s.clauses.paths ms
+        (tc :: ec :: List.flatMap (fun x => [x.1.1, x.2.1]) rest) ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) ||
+        eqOfCall (List.filter (fun x => !hiddenTag x.2.2) (T ++ E)) tc ||
+        eqOfCall (List.filter (fun x => !hiddenTag x.2.2) (T ++ E)) ec || callFn tc != callFn ec) = true
+    · simp only [hcond, ↓reduceIte]
+      exact mergeLoop_run hO hr hb1 ms k rest mb T E s hs hT hE hPr hM
+    · simp only [hcond, ↓reduceIte, Bool.false_eq_true]
+      have hcf : callFn tc = callFn ec := by
+        by_contra hne; apply hcond; simp [hne]
+      rw [callFn_eq, callFn_eq, Prod.mk.injEq] at hcf
+      obtain ⟨hh, hl⟩ := hcf
+      simp only [bind_run', fresh_run']
+      obtain ⟨hg2, hp2, hc2, hM2, bl', hd2, hbl'⟩ :=
+        mergedBlocker_run (o := o) { s with next := s.next + 1 } mb (tb ++ eb).eraseDups hM
+      generalize G.mergedBlocker o mb (tb ++ eb).eraseDups { s with next := s.next + 1 } = B at *
+      obtain ⟨⟨bm, mb'⟩, s2⟩ := B
+      dsimp only at *
+      have hs2 : Inv o start e₀ s2 := Inv.grow (s := { s with next := s.next + 1 }) hs hg2 hp2 hc2
+      have hctx : MergeCtx o start e₀ s2.clauses bm b1 tc ec tb eb bl' :=
+        { defn := hd2
+          sub := fun b hb => by simpa [List.mem_eraseDups] using hbl' b hb
+          tcalls := fun b hb => ⟨(hP0.1 b hb).1.mono hc2, (hP0.1 b hb).2.mono hc2⟩
+          ecalls := fun b hb => ⟨(hP0.2 b hb).1.mono hc2, (hP0.2 b hb).2.mono hc2⟩ }
+      have hL : ∀ p ∈ (spineOf tc).2.zip (spineOf ec).2,
+          (∀ fi, CallIn o p.1 fi → CallIn o tc fi) ∧ (∀ fi, CallIn o p.2 fi → CallIn o ec fi) := by
+        intro p hp
+        refine ⟨fun fi h => ?_, fun fi h => ?_⟩
+        · have := callIn_foldl_of_arg h _ (spineOf tc).1 (List.of_mem_zip hp).1
+          rwa [spineOf_foldl] at this
+        · have := callIn_foldl_of_arg h _ (spineOf ec).1 (List.of_mem_zip hp).2
+          rwa [spineOf_foldl] at this
+      obtain ⟨hs3, hc3, hg3, hargs⟩ := mergedArgs_run (f := fun x => G.mergedArg o r b1 bm x.1 x.2) hO hr hb1
+        (fun _ => rfl) _ s2 hs2 hctx hL
+      generalize List.mapM (fun x => G.mergedArg o r b1 bm x.1 x.2) ((spineOf tc).2.zip (spineOf ec).2) s2 = A at *
+      obtain ⟨args, s3⟩ := A
+      dsimp only at *
+      simp only [guarded_run', meaning_run']
+      have hc34 : CSub s3.clauses { s3.clauses with guarded := s3.clauses.guarded ++
+          [(bm, .eq (o.fresh s.next "call" (o.sortOf tc)) (args.foldl .Apply (spineOf tc).1), ("merge-calls", "definition"))] } :=
+        ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
+      have hs4 := Inv.guard hs3 fun _ =>
+        ((hctx.mono hc3).callsM_call hO hh hl hargs s.next "call" (o.sortOf tc)).mono hc34
+      have hT' : ((spineOf tc).2.zip (spineOf ec).2).map (fun p => if true then p.1 else p.2) = (spineOf tc).2 := by
+        simp [List.map_fst_zip, hl]
+      have hE' : ((spineOf tc).2.zip (spineOf ec).2).map (fun p => if false then p.1 else p.2) = (spineOf ec).2 := by
+        simp [List.map_snd_zip, hl]
+      -- the merged call picks, on each side, to the call of that side
+      have hpc : ∀ (c : Clauses), CSub s3.clauses c → ∀ g, (Side c g b1 true → Picks o c g (args.foldl .Apply (spineOf tc).1) tc) ∧
+          (Side c g b1 false → Picks o c g (args.foldl .Apply (spineOf tc).1) ec) := by
+        intro c hc g
+        have hargs' := hargs.imp fun _ _ h => h.mono hc
+        refine ⟨fun hs => ?_, fun hs => ?_⟩
+        · have := Picks.foldl₂ (picks_args_side hs hargs') (Picks.refl (t := (spineOf tc).1) (o := o) (c := c) (g := g))
+          rwa [hT', spineOf_foldl] at this
+        · have := Picks.foldl₂ (picks_args_side hs hargs') (Picks.refl (t := (spineOf tc).1) (o := o) (c := c) (g := g))
+          have h2 := spineOf_foldl ec; rw [← hh] at h2; rwa [hE', h2] at this
+      have fin : ∀ s5 : St, Inv o start e₀ s5 → CSub s3.clauses s5.clauses →
+          (∀ x ∈ s3.clauses.guarded, x ∈ s5.clauses.guarded) →
+          (∀ g, Side s5.clauses g b1 true → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) tc) →
+          (∀ g, Side s5.clauses g b1 false → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) ec) →
+          let R := G.mergeLoop o r b1 ms k
+            (List.map (fun x => ((replaceT tc (o.fresh s.next "call" (o.sortOf tc)) 1000 x.1.1, x.1.2),
+              replaceT ec (o.fresh s.next "call" (o.sortOf tc)) 1000 x.2.1, x.2.2)) rest) mb'
+            (replaceCall tc (o.fresh s.next "call" (o.sortOf tc)) T)
+            (replaceCall ec (o.fresh s.next "call" (o.sortOf tc)) E) s5
+          Inv o start e₀ R.2 ∧ CSub s.clauses R.2.clauses ∧ (∀ x ∈ s.clauses.guarded, x ∈ R.2.clauses.guarded) ∧
+            TOk o start e₀ R.2.clauses b1 R.1.1 true ∧ TOk o start e₀ R.2.clauses b1 R.1.2 false := by
+        intro s5 hs5 hc5 hg5 hpT hpE
+        have hc05 : CSub s.clauses s5.clauses := hc2.trans (hc3.trans hc5)
+        have hP' : PairsOk o start e₀ s5.clauses b1 (List.map (fun x => ((replaceT tc (o.fresh s.next "call" (o.sortOf tc)) 1000 x.1.1, x.1.2),
+              replaceT ec (o.fresh s.next "call" (o.sortOf tc)) 1000 x.2.1, x.2.2)) rest) := by
+          intro p' hp'
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hp'
+          refine ⟨fun b hb => ?_, fun b hb => ?_⟩
+          · have ⟨hcb, hsb⟩ := (hPr p hp).1 b hb
+            exact ⟨(hcb.mono hc05).replaceT hO (hpT b (hsb.mono hc05)) _, hsb.mono hc05⟩
+          · have ⟨hcb, hsb⟩ := (hPr p hp).2 b hb
+            exact ⟨(hcb.mono hc05).replaceT hO (hpE b (hsb.mono hc05)) _, hsb.mono hc05⟩
+        obtain ⟨h1, h2, h3, h4, h5⟩ := mergeLoop_run hO hr hb1 ms k _ mb' _ _ s5 hs5
+          ((hT.mono hc05).replaceCall hO hpT) ((hE.mono hc05).replaceCall hO hpE) hP' ((hM2.mono hc3).mono hc5)
+        exact ⟨h1, hc05.trans h2, fun x hx => h3 x (hg5 x (hg3 x (hg2 ▸ hx))), h4, h5⟩
+      split
+      · next hveq =>
+        rw [beq_iff_eq] at hveq
+        refine fin _ hs4 hc34 (fun x hx => by simp [hx]) (fun g hs => ?_) (fun g hs => ?_)
+        · exact Eq.mpr (congrArg (fun x => Picks o _ g x tc) hveq) ((hpc _ hc34 g).1 hs)
+        · exact Eq.mpr (congrArg (fun x => Picks o _ g x ec) hveq) ((hpc _ hc34 g).2 hs)
+      · have hc45 : CSub s3.clauses { s3.clauses with guarded := s3.clauses.guarded ++
+            [(bm, .eq (o.fresh s.next "call" (o.sortOf tc)) (args.foldl .Apply (spineOf tc).1), ("merge-calls", "definition"))], meanings := s3.clauses.meanings ++ [(o.fresh s.next "call" (o.sortOf tc), args.foldl .Apply (spineOf tc).1)] } :=
+          ⟨Sub.refl _, fun _ h => h, fun _ h => by simp [h]⟩
+        refine fin _ (hs4.grow rfl rfl ⟨Sub.refl _, fun _ h => h, fun _ h => by simp [h]⟩) hc45
+          (fun x hx => by simp [hx]) (fun g hs => .mean (by simp) ((hpc _ hc45 g).1 hs))
+          (fun g hs => .mean (by simp) ((hpc _ hc45 g).2 hs))
 
 end
 
