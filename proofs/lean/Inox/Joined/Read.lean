@@ -6222,6 +6222,45 @@ def readRefVarTys (c : Ctx) (refinedVars : List (String × Ty × Expr)) (declare
     List (Id × Ty) :=
   declared.filterMap (readRefVarTy c refinedVars)
 
+/-- The certificate, with its instances and its constants guarded (`Inox.Input.instInput`,
+`guardConstants`). -/
+def inputCertificate (certificate0 : Sexp) : Sexp :=
+  guardConstants (Inox.Input.instInput certificate0)
+
+/-- The input of the certificate, with the calls of generic functions in refinements at their type
+parameters (`atTypeParams`). -/
+def inputOf (certificate0 : Sexp) : List Sexp :=
+  let written := sectionOf (inputCertificate certificate0) "input"
+  let gens : List (String × List Sexp × List Sexp) := (written.flatMap fun
+      | .expr (.atom "definitions" :: ds) => ds
+      | _ => []).filterMap fun
+    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, _]]] =>
+      some (f, tps, ps)
+    | _ => none
+  if gens.isEmpty then written else written.map (atTypeParams gens 1000 [])
+
+/-- The symbols of the input. -/
+def inputSymbols (certificate0 : Sexp) : List Sexp :=
+  (inputOf certificate0).flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
+
+/-- The definitions of the input, as they are written. -/
+def inputDefinitions (certificate0 : Sexp) : List Sexp :=
+  (inputOf certificate0).flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
+
+/-- The uninterpreted functions of the input (`varUnints`): their names, the sorts of their
+parameters and the sort of their result. -/
+def inputUnints (certificate0 : Sexp) : List (String × List Sexp × Sexp) :=
+  varUnints (inputOf certificate0) (inputDefinitions certificate0)
+
+/-- The variables that the symbols of the input declare, of their sorts, where the calls of the
+uninterpreted functions that are read as variables (`unintApps`), such as those of the refinements of
+their parameters, are applications, as in the constraints. -/
+def inputDeclared (certificate0 : Sexp) : List (String × Sexp) :=
+  (inputSymbols certificate0).filterMap fun
+    | .expr [.atom x, .atom "variable", _, _, sort] =>
+      some (x, unintApps ((inputUnints certificate0).map (·.1)) 1000 sort)
+    | _ => none
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
@@ -6233,21 +6272,13 @@ The input reads the steps with extensional equalities as the constraints are, so
 the constraints that compare functions; as they are written, they rewrite only the others. -/
 def readInputKindsRaw (certificate0 : Sexp) :
     Except String (InputRead × SigsAt × List (Expr × List Step)) := do
-  let certificate := guardConstants (Inox.Input.instInput certificate0)
-  let written := sectionOf certificate "input"
-  -- the calls of generic functions in refinements, at their type parameters (`atTypeParams`)
-  let gens : List (String × List Sexp × List Sexp) := (written.flatMap fun
-      | .expr (.atom "definitions" :: ds) => ds
-      | _ => []).filterMap fun
-    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, _]]] =>
-      some (f, tps, ps)
-    | _ => none
-  let input := if gens.isEmpty then written else written.map (atTypeParams gens 1000 [])
-  let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
-  let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
+  let certificate := inputCertificate certificate0
+  let input := inputOf certificate0
+  let symbols := inputSymbols certificate0
+  let definitions := inputDefinitions certificate0
   -- the uninterpreted functions, which are read as variables of function values
   -- (`varUnints`)
-  let unints := varUnints input definitions
+  let unints := inputUnints certificate0
   let called := fun f => calledIn (definitions ++ input.flatMap (restrictions 1000)) f &&
     unints.all (·.1 != f)
   let us := unints.map (·.1)
@@ -6384,9 +6415,7 @@ def readInputKindsRaw (certificate0 : Sexp) :
   -- the sorts of the variables, where the calls of the uninterpreted functions that are read as
   -- variables (`unintApps`), such as those of the refinements of their parameters, are
   -- applications, as in the constraints
-  let declared : List (String × Sexp) := symbols.filterMap fun
-    | .expr [.atom x, .atom "variable", _, _, sort] => some (x, unintApps us 1000 sort)
-    | _ => none
+  let declared := inputDeclared certificate0
   -- the uninterpreted functions without parameters are variables of the sorts of their results
   let unintVars := readUnintVars unints
   -- those with parameters are variables of function values, whose results may be refined, and

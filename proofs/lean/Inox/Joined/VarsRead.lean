@@ -2,6 +2,8 @@
 module
 
 public import Inox.Joined.Read
+public import Inox.Joined.FunTysTyped
+import all Inox.Joined.Read
 public import Inox.Mathlib.Forall2
 import all Inox.Reading
 import all Inox.Semantics
@@ -16,7 +18,13 @@ variable whose declared type it records is read at the type `varTy` of that type
 of `readInput`, where the names of the variables and of the uninterpreted functions of the printed
 input are distinct.
 
-- `readSortTy_erase`: the types that `readSortTy` reads a sort as at two fuels have the same erasure.
+- `readSortTy_erase`: the types that `readSortTy` reads a sort as at two fuels have the same erasure, and
+  `readPiSort_erase`: so do the types that `readPiSort` and `readSortTy` read of a sort.
+- `readsVars_lists`: `ReadsVars` over the lists of the types of the variables that
+  `readInputKindsRaw` reads, where the names are distinct.
+- `readInput_readsVars`: `ReadsVars` of `readInput`, where the names of the variables that the symbols
+  of the printed input declare and of its uninterpreted functions are distinct (`inputDeclared`,
+  `inputUnints`).
 -/
 
 namespace Inox.Input
@@ -963,5 +971,96 @@ theorem readsVars_lists {certificate : Sexp} {t : Table} {c : Ctx} {extEqs : Boo
            exact (Pfun (List.mem_append_left _ hy) hq hps).elim)
         | (have := readRefVarTy_fst hf; subst this
            exact (Pfun (List.mem_append_left _ hy) hq hps).elim)
+
+/-! ## Of `readInput` -/
+
+theorem except_bind_ok' {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β} :
+    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x <;> simp [bind, Except.bind]
+
+theorem InputRead.withLoose_vars (R : InputRead) : R.withLoose.vars = R.vars := by
+  unfold InputRead.withLoose; split <;> rfl
+
+theorem InputRead.withLoose_funTys (R : InputRead) : R.withLoose.funTys = R.funTys := by
+  unfold InputRead.withLoose; split <;> rfl
+
+set_option maxHeartbeats 0 in
+theorem readInputKindsRaw_vars {certificate0 : Sexp} {R : InputRead} {sigsAt : SigsAt}
+    {simps : List (Expr × List Inox.Simplified.Step)} (h : readInputKindsRaw certificate0 = .ok (R, sigsAt, simps)) :
+    ∃ t c extEqs intVars funTys vars,
+      readUnintFunTys (inputCertificate certificate0) t c (inputUnints certificate0) = .ok funTys ∧
+      readVars c t (readRefinedVars c t extEqs (inputDeclared certificate0))
+        (inputDeclared certificate0 ++ readUnintVars (inputUnints certificate0)) = .ok vars ∧
+      R.vars = vars ++ funTys.map (fun (f, T) => (f, plainTy T)) ∧
+      R.funTys = (funTys ++ readVarFunTys c extEqs intVars funTys (inputDeclared certificate0) ++
+          readSigVarTys c (readRefinedVars c t extEqs (inputDeclared certificate0))
+            (inputDeclared certificate0 ++ readUnintVars (inputUnints certificate0)) ++
+          readSetVarTys c (readRefinedVars c t extEqs (inputDeclared certificate0)) (inputDeclared certificate0) ++
+          readRefVarTys c (readRefinedVars c t extEqs (inputDeclared certificate0)) (inputDeclared certificate0)).filter
+        fun (_, T) => !Inox.Lowered.tyEq 100 (varTy T) T := by
+  unfold readInputKindsRaw at h
+  simp only [] at h
+  rw [ite_eq_iff] at h
+  rcases h with ⟨-, h⟩ | ⟨-, h⟩
+  · rw [except_bind_ok'] at h
+    obtain ⟨_, h, -⟩ := h
+    cases h
+  rw [except_bind_ok'] at h
+  obtain ⟨read, -, h⟩ := h
+  rw [except_bind_ok'] at h
+  obtain ⟨sigs, -, h⟩ := h
+  rw [except_bind_ok'] at h
+  obtain ⟨invFuns, -, h⟩ := h
+  rw [except_bind_ok'] at h
+  obtain ⟨query, -, h⟩ := h
+  rw [except_bind_ok'] at h
+  obtain ⟨funTys, hu, h⟩ := h
+  rw [except_bind_ok'] at h
+  obtain ⟨vars, hv, h⟩ := h
+  rw [ite_eq_iff] at h
+  rcases h with ⟨-, h⟩ | ⟨-, h⟩
+  · rw [except_bind_ok'] at h
+    obtain ⟨_, h, -⟩ := h
+    cases h
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+  obtain ⟨rfl, -, -⟩ := h
+  exact ⟨_, _, _, _, funTys, vars, hu, hv, InputRead.withLoose_vars _, InputRead.withLoose_funTys _⟩
+
+/-- `readInputKinds` and `readInput` keep the variables and the types that `readInputKindsRaw` records of
+them. -/
+theorem readInput_vars {certificate : Sexp} {setKinds genData propSteps : Bool} {R : InputRead}
+    (h : readInput certificate setKinds genData propSteps = .ok R) :
+    ∃ R0 sigsAt simps, readInputKindsRaw certificate = .ok (R0, sigsAt, simps) ∧
+      R.vars = R0.vars ∧ R.funTys = R0.funTys := by
+  unfold readInput readInputKinds at h
+  cases e : readInputKindsRaw certificate with
+  | error _ => rw [e] at h; cases h
+  | ok a =>
+    obtain ⟨R0, sigsAt, simps⟩ := a
+    refine ⟨R0, sigsAt, simps, rfl, ?_⟩
+    rw [e] at h
+    simp only [Except.map, bind, Except.bind] at h
+    split at h
+    · split at h
+      · cases h
+      · simp only [pure, Except.pure, Except.ok.injEq] at h
+        subst h
+        split <;> exact ⟨rfl, rfl⟩
+    · simp only [pure, Except.pure, Except.ok.injEq] at h
+      subst h
+      split <;> exact ⟨rfl, rfl⟩
+
+/-- The reader reads each variable whose declared type it records at the type `varTy` of that type,
+where the names of the variables that the symbols of the printed input declare and of its
+uninterpreted functions are distinct. -/
+theorem readInput_readsVars {certificate : Sexp} {setKinds genData propSteps : Bool} {R : InputRead}
+    (hK : ((inputDeclared certificate).map (·.1) ++ (inputUnints certificate).map (·.1)).Nodup)
+    (h : readInput certificate setKinds genData propSteps = .ok R) : R.ReadsVars := by
+  obtain ⟨R0, sigsAt, simps, h0, hv, hf⟩ := readInput_vars h
+  obtain ⟨t, c, extEqs, intVars, funTys, vars, hu, hvs, hR0v, hR0f⟩ := readInputKindsRaw_vars h0
+  intro x T T' hx hl
+  rw [hv, hR0v] at hx
+  rw [hf, hR0f] at hl
+  exact readsVars_lists hK hu hvs x T T' hx hl
 
 end Inox.Joined
