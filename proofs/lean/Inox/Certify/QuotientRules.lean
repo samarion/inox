@@ -286,11 +286,17 @@ def peelKnown (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .imp g u => if K.contains (g, true) then peelKnown K u else .imp g u
   | u => u
 
+/-- The first antecedent of the clause `c`, where it is a test of a constructor. -/
+def testAnte : SmtTerm → Option SmtTerm
+  | .imp (.Apply (.DtTester s d i) a) _ => some (.Apply (.DtTester s d i) a)
+  | _ => none
+
 /-- The clauses `X` under the guards of the facts `F`: where a literal that a guard makes known (`Paths.under`) is
-the first antecedent of a clause, the clause without the antecedents that these literals make true, under the
+the first antecedent of a clause, a test of a constructor, the clause without the antecedents that these literals make true, under the
 guard. -/
 def underX (p : Paths) (F X : List SmtTerm) : List SmtTerm :=
-  let T := groupBy (fun c => match c with | .imp g _ => some g | _ => none) X
+  let T := groupBy testAnte X
+  if T.isEmpty then [] else
   let gs := (F.filterMap fun f => match f with | .imp g _ => some g | _ => none).eraseDups
   gs.flatMap fun g =>
     let K := p.under g
@@ -320,7 +326,11 @@ theorem underX_true (hty : LogosTyping) {p : Paths} {M : SmtModel} (hw : model_w
     (hX : ∀ c ∈ X, __smtx_model_eval M c = .Boolean true) :
     ∀ c ∈ underX p F X, __smtx_model_eval M c = .Boolean true := by
   intro c hc
-  simp only [underX, List.mem_flatMap, List.mem_filter, List.mem_map, decide_eq_true_eq] at hc
+  unfold underX at hc
+  dsimp only at hc
+  split at hc
+  · cases hc
+  simp only [List.mem_flatMap, List.mem_filter, List.mem_map, decide_eq_true_eq] at hc
   obtain ⟨g, -, l, -, ⟨c0, hc0, rfl⟩, hty'⟩ := hc
   rw [groupBy_getD] at hc0
   have h0 := hX c0 (List.mem_of_mem_filter hc0)

@@ -857,6 +857,9 @@ a second reading, for the functions whose bodies evaluate such a value only afte
 def keepLetsIf (kl : Bool) (checked : Checked) : Checked :=
   if kl then { checked with sources := checked.sources.map keepAssumeLets } else checked
 
+/-- Whether `keepAssumeLets` keeps a let of the functions of `checked`, so that `keepLetsIf` reads them another way. -/
+def keepsLets (checked : Checked) : Bool := checked.sources.any fun s => !(keepAssumeLets s == s)
+
 /-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients
 (`quotNegWhy`), where a solution of the input `R0` gives one of `Re` (`Inox.BagInput.varsOf`) and evaluation keeps
 closures admissible in both (`Inox.BagInput.admCheck`), as in `varsWhy`. The steps are read with the classes of the
@@ -924,7 +927,8 @@ def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
   | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0 <|>
     -- the reading that keeps the lets around assumptions, where the one that inlines them isn't linked
-    encodedQuotWhy certificate checked R0 true <|> encodedBagsWhy certificate checked R0 true
+    if keepsLets checked then encodedQuotWhy certificate checked R0 true <|> encodedBagsWhy certificate checked R0 true
+    else none
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a

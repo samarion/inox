@@ -1339,6 +1339,9 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
           (hB (by simpa using hon)) vs
       rcases isSome_orElse h with h | h
       · exact encodedBagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon)) hAs h is hit hfit vs
+      split at h
+      swap
+      · cases h
       rcases isSome_orElse h with h | h
       · exact encodedQuotWhy_sound sound hty hO hEC hRsp hTW hLL hAccept (hAA (by simpa using hon))
           (fun js => hAs _ ⟨_, js, .inl hR, rfl⟩) h is hit hfit
