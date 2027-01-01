@@ -81,7 +81,7 @@ among them, of such arguments; negations; and the simple `ite`, conjunctions, di
 that `andC`, `orC` and `impliesC` rebuild as they are. -/
 inductive Keep (o : Ops) (fs : List SmtTerm) : SmtTerm → Prop
   | op {e : SmtTerm} : o.special e = false → assumeOf e = none → letOf e = none → opCase e = true →
-      (∀ a ∈ argsOf e, Keep o fs a) → Keep o fs e
+      Plainly o e → (∀ a ∈ argsOf e, Keep o fs a) → Keep o fs e
   | not {x : SmtTerm} : o.special (.not x) = false → Keep o fs x → Keep o fs (.not x)
   | ite {c a b : SmtTerm} : o.special (.ite c a b) = false → assumeOf (.ite c a b) = none →
       letOf (.ite c a b) = none → isSimple o fs (.ite c a b) = true → Keep o fs (.ite c a b)
@@ -113,14 +113,16 @@ theorem ret_outside (e : SmtTerm) : Ret (do G.outside e; pure e : G SmtTerm) e :
 theorem rec_keep {o : Ops} {fs : List SmtTerm} {x : SmtTerm} (h : Keep o fs x) :
     ∀ n p pol, Ret (rec o n p fs x pol) x := by
   induction h with
-  | @op e hs ha hl hc _ ih =>
+  | @op e hs ha hl hc hpl _ ih =>
     intro n p pol
     cases n with
     | zero => rw [rec]; exact ret_outside e
     | succ n =>
       unfold rec
       simp only [hs, Bool.false_eq_true, ↓reduceIte, ha, hl]
+      obtain ⟨hq, hqa, hcl, hk⟩ := hpl
       split
+      all_goals try simp only [hq, hqa, hcl, hk, Option.isSome_none, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
       all_goals first
         | (simp [opCase] at hc; done)
         | exact ret_recOp fun a h => ih a h n p none

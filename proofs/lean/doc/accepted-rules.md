@@ -332,7 +332,12 @@ the checker looks less far than the generator:
 7. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
    or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
    `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
-   it, so `red` can't give the source condition a value.
+   it, so `red` can't give the source condition a value;
+8. quotients and constructions with an invariant (`Hyp.noQuotEq`, `noQuotArg`, `noClass`, `noInv`): their
+   clauses call the equivalence of the quotient or the invariant of the sort, which the source doesn't call, and
+   read representatives stored in the state of the generator (`quotRep`), so their sites are not the source's.
+   The branches of a conditional, which the generator runs with builds and reads of their own (`G.own`), keep
+   what the clauses do (`spec_own`), as `Inv` is about the clauses alone.
 
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.
