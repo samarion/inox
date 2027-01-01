@@ -265,8 +265,46 @@ its condition hold (what `closeK` does with `(= b (and g c))`, `holds_path`), an
 generated condition give the source ones their values (`Linked`). That is so where the generator keeps the
 condition as it is (`Keep`, `rec_keep`: operators and calls, negations, and the simple `ite`, conjunctions,
 disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they are): `linked_pos`,
-`linked_neg`, `linked_andG`, `linked_orG`. Left to link: that the definitions of the blockers in the certificate
-are those of the model, renamed (`hdef`), and that the call of the certificate is `fi` up to `Paths.normCall`.
+`linked_neg`, `linked_andG`, `linked_orG`. `site_red` puts these together under the literals that the check makes of the blocker (`Paths.under`,
+`Paths.withNorm`): where the certificate prints the model's clauses through the view of the instance
+(`PrintedAs`, `View`, [`Coverage/GeneratorPrinted.lean`](../Inox/Rules/Coverage/GeneratorPrinted.lean), which
+gives the definitions of the blockers, `defs_of_printed`), `red` gives the conditions of the path their values,
+and where the generator keeps the arguments of the call (`Keep`), the call that it emits is the plain source
+call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. It doesn't ask the literals to be coherent: where they
+clash (`clashK`), the blocker can't hold and the check accepts the call for that, so `site_red` takes
+`clashK K = false`, which also keeps `false` from holding (`noFalse_of_clashK`). `red_of_dec_clash`
+([`Coverage/GeneratorClash.lean`](../Inox/Rules/Coverage/GeneratorClash.lean)) gives the values from that: since
+`clashK` also flags a literal of a connective whose operands reduce to the values that give it the opposite
+one (`connVal`, sound by `eval_connVal`), a term can't get the other value than the one that the literals
+derive for it. The path may have more blockers than `closeK` takes rounds: a round follows the
+definitions of all the literals that the one before made, so each definition on the path is at the end of a
+walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The blockers of the
+rows are constants through the view, as the generator makes them fresh (`Blk`, `bodyRows_blk`,
+`rowConst_of_blk`). The links of the conditions are asked only for those that the site is under (`WithinU`,
+`Within.used`), and `site_red_kept` gives them where these are kept (`KeptConds`) and so are the groups of
+operands of the conjunctions and disjunctions that the generator splits among them (`linkedIn_of_kept`); where
+they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_of_sites`
+([`Coverage/GeneratorAccept.lean`](../Inox/Rules/Coverage/GeneratorAccept.lean)) puts it into
+`enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
+(`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
+constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
+blockers, `KeptConds` and `KeptCalls`, and the site. `enablesSemBQ_of_body`
+takes the rows, the fresh blockers and the site from the run of the generator on the body of the equation and
+the printed template (`PrintedAs`, `defs_of_printed`, `bodyRows_blk`, `bodySites_site`), which leaves the printed
+instance, `KeptConds` and `KeptCalls`. Inox prints an instance as its template with
+one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
+`smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
+template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
+and the same for the recursive call with the arguments `(- 2 1)`: one view per instance. `enablesSemBP_of_printed`
+([`Coverage/GeneratorEnables.lean`](../Inox/Rules/Coverage/GeneratorEnables.lean)) lifts it to every `Enables`
+step of a target that means its calls, as the intended model check asks (`LoopCut.enablesMeant_iff`), from one
+premise on the certificate, `PrintedThroughViews`: each instance is printed from its template through its view
+(`PrintedInstance.Ok`), and each blocker and candidate of such a step clash or are those of a site of an instance
+printed before the step, activated by a call that the steps before activate; with `KeptConds` and `KeptCalls` of
+the bodies. The other premise is that the view is the substitution of the parameters on the source terms.
+A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
+symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
+could take back to the source call: another place where the check may not find the call.
 The body must be tame (`Tame`), which leaves out these gaps, where
 the checker looks less far than the generator:
 
