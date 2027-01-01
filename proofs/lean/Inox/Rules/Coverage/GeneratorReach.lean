@@ -1457,4 +1457,552 @@ theorem free_of_isSimple {o : Ops} {fs : List SmtTerm} {t : SmtTerm} (h : isSimp
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   exact free_of_hasCall h.1
 
+namespace Sites
+
+/-! ### The sources that the generator's walk is reached on
+
+`Tame o e`: the source is in the part of the model where the checker looks as far as the generator (see the
+module's notes): no construct that the model doesn't cover, no call in the condition of an assumption, no
+let, a call in no operand that `reachesW` doesn't enter, no call as the function of an application or under a
+mark there, conjunctions and disjunctions of at least two operands that `andC` and `orC` keep as they are. -/
+
+/-- The terms that `rec` has a case of its own for, or whose operands `reachesW` enters by a rule of its own. -/
+def structural : SmtTerm → Bool
+  | .Apply _ _ | .ite _ _ _ | .and _ _ | .or _ _ | .imp _ _ => true
+  | _ => false
+
+inductive Tame (o : Ops) : SmtTerm → Prop
+  | mk {e : SmtTerm} : o.special e = false →
+      (∀ c b, assumeOf e = some (c, b) → Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false) →
+      letOf e = none → letVarOf e = none →
+      (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
+      (structural e = false → ∀ a ∈ argsOf e, a ∉ entered e → Free (fun t => o.call t = true) a) →
+      (∀ x y, e = .and x y → 2 ≤ (andParts e).length ∧ ∀ q ∈ andParts e, andC [q] = q) →
+      (∀ x y, e = .or x y → 2 ≤ (orParts e).length ∧ ∀ q ∈ orParts e, orC [q] = q) →
+      (∀ x y, e = .imp x y → orC [y] = y) →
+      (∀ a ∈ argsOf e, Tame o a) → Tame o e
+
+section
+variable {o : Ops}
+
+theorem Tame.arg {e a : SmtTerm} (h : Tame o e) (ha : a ∈ argsOf e) : Tame o a := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h10 a ha
+
+theorem Tame.special {e : SmtTerm} (h : Tame o e) : o.special e = false := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h1
+theorem Tame.assume {e c b : SmtTerm} (h : Tame o e) (hab : assumeOf e = some (c, b)) :
+    Free (fun t => o.call t = true) c ∧ mentions o.special 1000 c = false := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h2 c b hab
+theorem Tame.letOf {e : SmtTerm} (h : Tame o e) : letOf e = none := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h3
+theorem Tame.letVarOf {e : SmtTerm} (h : Tame o e) : letVarOf e = none := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h4
+theorem Tame.app {f a : SmtTerm} (h : Tame o (.Apply f a)) : o.call f = false ∧ markOf f = none := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h5 f a rfl
+theorem Tame.op {e : SmtTerm} (h : Tame o e) (hs : structural e = false) {a : SmtTerm} (ha : a ∈ argsOf e)
+    (hn : a ∉ entered e) : Free (fun t => o.call t = true) a := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h6 hs a ha hn
+theorem Tame.and {x y : SmtTerm} (h : Tame o (.and x y)) :
+    2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), andC [q] = q := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h7 x y rfl
+theorem Tame.or {x y : SmtTerm} (h : Tame o (.or x y)) :
+    2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), orC [q] = q := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h8 x y rfl
+theorem Tame.imp {x y : SmtTerm} (h : Tame o (.imp x y)) : orC [y] = y := by
+  cases h with | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact h9 x y rfl
+
+theorem andParts_cases (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
+  cases y
+  case and a b => exact .inr (.inr ⟨a, b, rfl⟩)
+  case Boolean b => cases b <;> simp [andParts]
+  all_goals simp [andParts]
+
+theorem orParts_cases (y : SmtTerm) : orParts y = [] ∨ orParts y = [y] ∨ ∃ a b, y = .or a b := by
+  cases y
+  case or a b => exact .inr (.inr ⟨a, b, rfl⟩)
+  case Boolean b => cases b <;> simp [orParts]
+  all_goals simp [orParts]
+
+theorem mem_andParts_sub {q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ andParts e → sizeOf q ≤ sizeOf e := by
+  intro e h
+  rcases andParts_cases e with he | he | ⟨a, b, rfl⟩
+  · simp [he] at h
+  · simp [he] at h; subst h; exact Nat.le_refl _
+  · simp only [andParts, List.mem_cons] at h
+    rcases h with rfl | h
+    · simp; omega
+    · have := mem_andParts_sub h; simp; omega
+
+theorem mem_orParts_sub {q : SmtTerm} : ∀ {e : SmtTerm}, q ∈ orParts e → sizeOf q ≤ sizeOf e := by
+  intro e h
+  rcases orParts_cases e with he | he | ⟨a, b, rfl⟩
+  · simp [he] at h
+  · simp [he] at h; subst h; exact Nat.le_refl _
+  · simp only [orParts, List.mem_cons] at h
+    rcases h with rfl | h
+    · simp; omega
+    · have := mem_orParts_sub h; simp; omega
+
+/-- The operands of a conjunction are tame where it is, with their sizes. -/
+theorem tame_andParts {q : SmtTerm} : ∀ {e : SmtTerm}, Tame o e → q ∈ andParts e → Tame o q := by
+  intro e he h
+  rcases andParts_cases e with hp | hp | ⟨a, b, rfl⟩
+  · simp [hp] at h
+  · simp [hp] at h; subst h; exact he
+  · simp only [andParts, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact he.arg (by simp [argsOf])
+    · exact tame_andParts (he.arg (by simp [argsOf])) h
+
+theorem tame_orParts {q : SmtTerm} : ∀ {e : SmtTerm}, Tame o e → q ∈ orParts e → Tame o q := by
+  intro e he h
+  rcases orParts_cases e with hp | hp | ⟨a, b, rfl⟩
+  · simp [hp] at h
+  · simp [hp] at h; subst h; exact he
+  · simp only [orParts, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact he.arg (by simp [argsOf])
+    · exact tame_orParts (he.arg (by simp [argsOf])) h
+
+theorem smt_sizeOf_pos (t : SmtTerm) : 0 < sizeOf t := by
+  cases t <;> simp
+
+/-- The size of an operand of a conjunction, with those before it. -/
+theorem sizeOf_andParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (andParts (.and x y)).length),
+    sizeOf (andParts (.and x y))[j] + j + 1 ≤ sizeOf (SmtTerm.and x y)
+  | x, y, 0, _ => by simp [andParts]; omega
+  | x, y, j + 1, hj => by
+    simp only [andParts, List.getElem_cons_succ, List.length_cons] at hj ⊢
+    rcases andParts_cases y with hy | hy | ⟨a, b, rfl⟩
+    · simp [hy] at hj
+    · simp only [hy, List.length_singleton] at hj ⊢
+      have : j = 0 := by omega
+      subst this; have := smt_sizeOf_pos x; simp; omega
+    · have := sizeOf_andParts a b j (by simpa [andParts] using hj)
+      simp only [andParts] at this ⊢
+      simp at this ⊢; omega
+
+theorem sizeOf_orParts : ∀ (x y : SmtTerm) (j : Nat) (hj : j < (orParts (.or x y)).length),
+    sizeOf (orParts (.or x y))[j] + j + 1 ≤ sizeOf (SmtTerm.or x y)
+  | x, y, 0, _ => by simp [orParts]; omega
+  | x, y, j + 1, hj => by
+    simp only [orParts, List.getElem_cons_succ, List.length_cons] at hj ⊢
+    rcases orParts_cases y with hy | hy | ⟨a, b, rfl⟩
+    · simp [hy] at hj
+    · simp only [hy, List.length_singleton] at hj ⊢
+      have : j = 0 := by omega
+      subst this; have := smt_sizeOf_pos x; simp; omega
+    · have := sizeOf_orParts a b j (by simpa [orParts] using hj)
+      simp only [orParts] at this ⊢
+      simp at this ⊢; omega
+
+end
+
+end Sites
+
+namespace Sites
+
+/-! ### Terms without calls, and what the generator makes of them -/
+
+/-- No call is in `t`. -/
+def NoCall (o : Ops) (t : SmtTerm) : Prop := ∀ s, ¬ CallIn o t s
+
+section
+variable {o : Ops}
+
+theorem noCall_of_free : ∀ {t : SmtTerm}, Free (fun t => o.call t = true) t → NoCall o t := by
+  intro t h s hs
+  induction hs with
+  | here hc => exact h.not hc
+  | arg ha _ ih => exact ih (h.arg ha)
+
+theorem free_of_noCall {t : SmtTerm} (h : NoCall o t) : Free (fun t => o.call t = true) t :=
+  ⟨fun hc => h t (.here hc), fun a ha => free_of_noCall (fun s hs => h s (.arg ha hs))⟩
+termination_by sizeOf t
+decreasing_by exact argsOf_lt ha
+
+theorem NoCall.arg {t a : SmtTerm} (h : NoCall o t) (ha : a ∈ argsOf t) : NoCall o a :=
+  fun s hs => h s (.arg ha hs)
+
+theorem NoCall.not_call {t : SmtTerm} (h : NoCall o t) : o.call t = false := by
+  cases hc : o.call t
+  · rfl
+  · exact (h t (.here hc)).elim
+
+theorem calls_of_noCall {start e₀ : SmtTerm} {P : List PathRow} {g t : SmtTerm} (h : NoCall o t) :
+    Calls o start e₀ P g t := fun fi hfi => (h fi hfi).elim
+
+variable (hO : Hyp o)
+include hO
+
+theorem noCall_fresh (n : Nat) (pfx : String) (T : SmtType) : NoCall o (o.fresh n pfx T) :=
+  fun _ h => hO.callIn_fresh h
+
+theorem noCall_bool (b : Bool) : NoCall o (.Boolean b) := fun _ h => hO.callIn_bool h
+
+theorem noCall_not {x : SmtTerm} (h : NoCall o x) : NoCall o (.not x) := fun s hs => h s (hO.callIn_not hs)
+
+theorem noCall_and {x y : SmtTerm} (hx : NoCall o x) (hy : NoCall o y) : NoCall o (.and x y) := fun s hs =>
+  (hO.callIn_and hs).elim (hx s) (hy s)
+
+theorem noCall_or {x y : SmtTerm} (hx : NoCall o x) (hy : NoCall o y) : NoCall o (.or x y) := fun s hs =>
+  (hO.callIn_or hs).elim (hx s) (hy s)
+
+theorem noCall_eq {x y : SmtTerm} (hx : NoCall o x) (hy : NoCall o y) : NoCall o (.eq x y) := fun s hs =>
+  (hO.callIn_eq hs).elim (hx s) (hy s)
+
+theorem noCall_andC {es : List SmtTerm} (h : ∀ e ∈ es, NoCall o e) : NoCall o (andC es) := fun s hs => by
+  obtain ⟨e, he, hs⟩ := hO.callIn_andC hs; exact h e he s hs
+
+theorem noCall_orC {es : List SmtTerm} (h : ∀ e ∈ es, NoCall o e) : NoCall o (orC es) := fun s hs => by
+  obtain ⟨e, he, hs⟩ := hO.callIn_orC hs; exact h e he s hs
+
+theorem noCall_notC {e : SmtTerm} (h : NoCall o e) : NoCall o (notC e) := fun s hs => h s (hO.callIn_notC hs)
+
+theorem noCall_impliesC (n : Nat) {l r : SmtTerm} (hl : NoCall o l) (hr : NoCall o r) :
+    NoCall o (impliesC n l r) := fun s hs => (hO.callIn_impliesC n hs).elim (hl s) (hr s)
+
+theorem noCall_andOf {xs : List SmtTerm} (h : ∀ x ∈ xs, NoCall o x) : NoCall o (andOf xs) := by
+  have key : ∀ ys : List SmtTerm, (∀ x ∈ ys, NoCall o x) → NoCall o (ys.foldr .and (.Boolean true)) := by
+    intro ys
+    induction ys with
+    | nil => intro _; exact noCall_bool hO true
+    | cons y ys ih => intro h; exact noCall_and hO (h y (by simp)) (ih fun x hx => h x (by simp [hx]))
+  unfold andOf; split
+  · exact noCall_bool hO true
+  · exact key _ h
+
+theorem noCall_orOf {xs : List SmtTerm} (h : ∀ x ∈ xs, NoCall o x) : NoCall o (orOf xs) := by
+  have key : ∀ ys : List SmtTerm, (∀ x ∈ ys, NoCall o x) → NoCall o (ys.foldr .or (.Boolean false)) := by
+    intro ys
+    induction ys with
+    | nil => intro _; exact noCall_bool hO false
+    | cons y ys ih => intro h; exact noCall_or hO (h y (by simp)) (ih fun x hx => h x (by simp [hx]))
+  unfold orOf; split
+  · exact noCall_bool hO false
+  · exact key _ h
+
+theorem noCall_withArgsOf {t : SmtTerm} {as : List SmtTerm} (ht : o.call t = false) (has : ∀ a ∈ as, NoCall o a)
+    (hl : as.length = (argsOf t).length) : NoCall o (withArgsOf t as) := by
+  intro s hs
+  cases hs with
+  | here hc => rw [hO.callArgs t as hl, ht] at hc; cases hc
+  | arg ha hs => rw [argsOf_withArgsOf t as hl] at ha; exact has _ ha _ hs
+
+theorem noCall_replaceT {a b : SmtTerm} (hb : NoCall o b) :
+    ∀ (n : Nat) {t : SmtTerm}, NoCall o t → NoCall o (replaceT a b n t)
+  | 0, _, h => h
+  | n + 1, t, h => by
+    unfold replaceT
+    split
+    · exact hb
+    · rw [run_mapArgsM_pure]
+      refine noCall_withArgsOf hO h.not_call (fun x hx => ?_) (by simp)
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+      exact noCall_replaceT hb n (h.arg hy)
+
+end
+
+/-! ### The steps of the generator that keep the sites -/
+
+section
+variable {o : Ops} {start e₀ : SmtTerm}
+
+theorem Mono.and {p q : List PathRow → Prop} (hp : Mono p) (hq : Mono q) : Mono (fun P => p P ∧ q P) :=
+  fun P P' h hpq => ⟨hp P P' h hpq.1, hq P P' h hpq.2⟩
+
+theorem mono_const (A : Prop) : Mono (fun _ => A) := fun _ _ _ h => h
+
+theorem mono_true : Mono (fun _ => True) := mono_const True
+
+theorem mono_pathLits {g : SmtTerm} {L : List (SmtTerm × Bool)} : Mono (fun P => PathLits o start P g L) :=
+  fun _ _ h hp => hp.mono h
+
+theorem mono_calls {g t : SmtTerm} : Mono (fun P => Calls o start e₀ P g t) := fun _ _ h hp => hp.mono h
+
+theorem mono_mem {q : PathRow} : Mono (fun P => q ∈ P) := fun _ _ h hp => h _ hp
+
+theorem spec_pre {α : Type} {m : G α} {pre pre' : List PathRow → Prop} {Q : List PathRow → α → Prop}
+    (hm : Spec o start e₀ m pre Q) (hp : ∀ P, pre' P → pre P) : Spec o start e₀ m pre' Q := by
+  intro st hs hp'
+  exact hm st hs (hp _ hp')
+
+theorem spec_post {α : Type} {m : G α} {pre : List PathRow → Prop} {Q Q' : List PathRow → α → Prop}
+    (hm : Spec o start e₀ m pre Q) (hq : ∀ P a, Q P a → Q' P a) : Spec o start e₀ m pre Q' := by
+  intro st hs hp
+  obtain ⟨h1, h2, h3⟩ := hm st hs hp
+  exact ⟨h1, h2, hq _ _ h3⟩
+
+theorem spec_mapM {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R : List PathRow → SmtTerm → Prop}
+    (hpre : Mono pre) (hR : ∀ r, Mono (fun P => R P r)) :
+    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ (f a) pre R) →
+      Spec o start e₀ (l.mapM f) pre (fun P rs => rs.length = l.length ∧ ∀ r ∈ rs, R P r)
+  | [], _ => spec_pure (by simp)
+  | a :: l, h => by
+    rw [List.mapM_cons]
+    refine spec_bind hpre (h a (by simp)) fun b => ?_
+    refine spec_bind (Mono.and hpre (hR b)) (spec_pre (spec_mapM hpre hR fun a ha => h a (by simp [ha]))
+      fun _ hp => hp.1) fun bs => spec_pure fun P hp => ?_
+    refine ⟨by simp [hp.2.1], fun r hr => ?_⟩
+    simp only [List.mem_cons] at hr
+    rcases hr with rfl | hr
+    · exact hp.1.2
+    · exact hp.2.2 r hr
+
+variable (hO : Hyp o)
+include hO
+
+/-- `failure`: the clause of the failure, under `g`, mentions the calls of the condition. -/
+theorem spec_failure {g c : SmtTerm} (cs : String) {pre : List PathRow → Prop} (hpre : Mono pre)
+    (h : ∀ P, pre P → Calls o start e₀ P g c) : Spec o start e₀ (G.failure o g c cs) pre (fun _ _ => True) := by
+  unfold G.failure
+  split
+  · exact spec_guarded _ _ _ h
+  · refine spec_bind hpre (spec_fresh o _ _) fun f => ?_
+    refine spec_bind (Mono.and hpre (mono_const _)) (spec_modifyC (f := fun c => { c with failures := c.failures ++ [f] }) (fun _ => rfl) (fun _ => rfl)) fun _ => ?_
+    refine spec_bind (Mono.and (Mono.and hpre (mono_const _)) mono_true) (spec_guarded _ _ _ fun P hp => ?_)
+      fun _ => ?_
+    · intro fi hfi
+      rcases hO.callIn_eq hfi with hfi | hfi
+      · obtain ⟨n, rfl⟩ := hp.1.2; exact (hO.callIn_fresh hfi).elim
+      · exact h P hp.1.1 fi (hO.callIn_not hfi)
+    · exact spec_bind (Mono.and (Mono.and (Mono.and hpre (mono_const _)) mono_true) mono_true) (spec_meaning _ _)
+        fun _ => spec_defn _ _
+
+theorem spec_fresh_noCall (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
+    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => NoCall o r) :=
+  spec_post (spec_fresh o pfx T) fun _ _ ⟨n, h⟩ => h ▸ noCall_fresh hO n pfx T
+
+theorem spec_recOp_free {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
+    (hr : ∀ a ∈ argsOf e, Spec o start e₀ (r a) (fun _ => True) (fun _ r => NoCall o r))
+    (he : NoCall o e) : Spec o start e₀ (recOp o r p fs e) (fun _ => True) (fun _ r => NoCall o r) := by
+  unfold recOp
+  refine spec_bind (Q := fun _ r => NoCall o r) mono_true ?_ fun res => ?_
+  · unfold mapArgsM
+    exact spec_bind mono_true (spec_mapM mono_true (fun _ => fun _ _ _ h => h) hr) fun as =>
+      spec_pure fun _ has => noCall_withArgsOf hO he.not_call has.2.2 has.2.1
+  · split
+    · split
+      · exact spec_pure fun _ h => h.2
+      · split
+        · next g' hg' =>
+          exact spec_bind (Mono.and mono_true (mono_const _))
+            (spec_failure hO _ (Mono.and mono_true (mono_const _)) fun _ hp => calls_of_noCall
+              (fun s hs => hp.2 s (hO.guardCalls res g' hg' s hs)))
+            fun _ => spec_pure fun _ h => h.1.2
+        · exact spec_pure fun _ h => h.2
+    · exact spec_pure fun _ h => h.2
+
+end
+
+/-! ### What the generator makes of a term without calls has none -/
+
+section
+variable {o : Ops} {start e₀ : SmtTerm}
+
+theorem spec_bindT {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : List PathRow → β → Prop}
+    (hm : Spec o start e₀ m (fun _ => True) (fun _ a => Q a))
+    (hf : ∀ a, Q a → Spec o start e₀ (f a) (fun _ => True) R) : Spec o start e₀ (m >>= f) (fun _ => True) R :=
+  spec_bind mono_true hm fun a st hs hp => hf a hp.2 st hs trivial
+
+theorem spec_pureT {α : Type} {Q : α → Prop} {a : α} (h : Q a) :
+    Spec o start e₀ (pure a : G α) (fun _ => True) (fun _ x => Q x) := spec_pure fun _ _ => h
+
+theorem spec_guardedT {b e : SmtTerm} (t : Tag) (h : NoCall o e) :
+    Spec o start e₀ (G.guarded b e t) (fun _ => True) (fun _ _ => True) :=
+  spec_guarded _ _ _ fun _ _ => calls_of_noCall h
+
+theorem spec_defineT {g id c : SmtTerm} (cs role : String) (h : NoCall o c) :
+    Spec o start e₀ (G.define g id c cs role) (fun _ => True) (fun _ _ => True) :=
+  spec_post (spec_define cs role mono_true fun _ _ => calls_of_noCall h) fun _ _ _ => trivial
+
+theorem noCall_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : NoCall o e) :
+    NoCall o c ∧ NoCall o b := by
+  have := free_assumeOf h (free_of_noCall he)
+  exact ⟨noCall_of_free this.1, noCall_of_free this.2⟩
+
+variable (hO : Hyp o)
+include hO
+
+theorem spec_failureT {g c : SmtTerm} (cs : String) (h : NoCall o c) :
+    Spec o start e₀ (G.failure o g c cs) (fun _ => True) (fun _ _ => True) :=
+  spec_failure hO cs mono_true fun _ _ => calls_of_noCall h
+
+set_option linter.unusedTactic false in
+/-- **What the generator makes of a term without calls has none**, and the clauses that it adds mention
+none. -/
+theorem spec_free : ∀ n : Nat,
+    (∀ p fs e pol, NoCall o e → Spec o start e₀ (rec o n p fs e pol) (fun _ => True) (fun _ r => NoCall o r)) ∧
+    (∀ p fs ms b pol, (∀ m ∈ ms, NoCall o m) → NoCall o b →
+      Spec o start e₀ (recLets o n p fs ms b pol) (fun _ => True) (fun _ r => NoCall o r)) ∧
+    (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x) →
+      Spec o start e₀ (recAnd o n p fs ps pol) (fun _ => True) (fun _ r => NoCall o r)) ∧
+    (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x) →
+      Spec o start e₀ (andChain o n r p fs xs pol) (fun _ => True) (fun _ r => NoCall o r)) ∧
+    (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x) →
+      Spec o start e₀ (recOr o n p fs ps pol) (fun _ => True) (fun _ r => NoCall o r)) ∧
+    (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x) →
+      Spec o start e₀ (orChain o n r p fs xs pol) (fun _ => True) (fun _ r => NoCall o r))
+  | 0 => by
+    refine ⟨fun p fs e pol he => ?_, fun p fs ms b pol _ hb => ?_, fun p fs ps pol hps => ?_,
+      fun r p fs xs pol hr hxs => ?_, fun p fs ps pol hps => ?_, fun r p fs xs pol hr hxs => ?_⟩
+    · rw [rec]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT he
+    · rw [recLets]; exact spec_bindT (spec_outside b) fun _ _ => spec_pureT hb
+    · rw [recAnd]; exact spec_bindT (spec_outside _) fun _ _ => spec_pureT (noCall_andOf hO hps)
+    · rw [andChain]
+      exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_andOf hO hxs))) fun _ _ =>
+        spec_pureT (noCall_andOf hO hxs)
+    · rw [recOr]; exact spec_bindT (spec_outside _) fun _ _ => spec_pureT (noCall_orOf hO hps)
+    · rw [orChain]
+      exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_orOf hO hxs))) fun _ _ =>
+        spec_pureT (noCall_orOf hO hxs)
+  | n + 1 => by
+    obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := spec_free n
+    refine ⟨fun p fs e pol he => ?_, fun p fs ms b pol hms hb => ?_, fun p fs ps pol hps => ?_,
+      fun r p fs xs pol hr hxs => ?_, fun p fs ps pol hps => ?_, fun r p fs xs pol hr hxs => ?_⟩
+    · unfold rec
+      by_cases hs : o.special e = true
+      · simp only [hs, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT he
+      simp only [hs, Bool.false_eq_true, ↓reduceIte]
+      cases hab : assumeOf e with
+      | some cb =>
+        obtain ⟨c, b⟩ := cb
+        obtain ⟨hc, hb⟩ := noCall_assumeOf hab he
+        dsimp only
+        by_cases hm : mentions o.special 1000 c = true
+        · simp only [hm, ↓reduceIte]; exact spec_bindT (spec_outside e) fun _ _ => spec_pureT he
+        · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+          exact spec_bindT (hrec p fs c _ hc) fun c' hc' =>
+            spec_bindT (spec_failureT hO _ hc') fun _ _ => hrec p fs b pol hb
+      | none =>
+      dsimp only
+      cases hl : letOf e with
+      | some mb =>
+        obtain ⟨marks, b⟩ := mb
+        obtain ⟨hms, hb⟩ := free_letOf hl (free_of_noCall he)
+        exact hlets p fs marks b pol (fun m hm => noCall_of_free (hms m hm)) (noCall_of_free hb)
+      | none =>
+      dsimp only
+      cases e
+      all_goals try dsimp only
+      all_goals first
+        | exact spec_recOp_free hO (fun a ha => hrec p fs a none (he.arg ha)) he
+        | skip
+      case not x =>
+        exact spec_bindT (hrec p fs x _ (he.arg (by simp [argsOf]))) fun x' hx' => spec_pureT (noCall_not hO hx')
+      case imp l r =>
+        have hl : NoCall o l := he.arg (by simp [argsOf])
+        have hr : NoCall o r := he.arg (by simp [argsOf])
+        split
+        · exact hor p fs _ pol (by
+            intro x hx
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+            rcases hx with rfl | rfl
+            · exact noCall_not hO hl
+            · exact hr)
+        · exact spec_bindT (hrec p fs l none hl) fun l' hl' => spec_bindT (hrec p fs r none hr) fun r' hr' =>
+            spec_pureT (noCall_impliesC hO 1000 hl' hr')
+      case and x y =>
+        exact hand p fs _ pol fun q hq => noCall_of_free (free_andParts (free_of_noCall he) q hq)
+      case or x y =>
+        exact hor p fs _ pol fun q hq => noCall_of_free (free_orParts (free_of_noCall he) q hq)
+      case ite c t el =>
+        have hc : NoCall o c := he.arg (by simp [argsOf])
+        have ht : NoCall o t := he.arg (by simp [argsOf])
+        have hel : NoCall o el := he.arg (by simp [argsOf])
+        split
+        · exact spec_pureT he
+        · refine spec_bindT (spec_fresh_noCall hO _ _) fun b1 _ => spec_bindT (spec_fresh_noCall hO _ _) fun b2 _ =>
+            spec_bindT (spec_fresh_noCall hO _ _) fun r hr => ?_
+          refine spec_bindT (hrec p fs c none hc) fun c' hc' => ?_
+          refine spec_bindT (spec_defineT _ _ hc') fun _ _ => ?_
+          refine spec_bindT (spec_defineT _ _ (noCall_notC hO hc')) fun _ _ => ?_
+          refine spec_bindT (hrec b1 _ t pol ht) fun t' ht' => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_eq hO hr ht')) fun _ _ => ?_
+          refine spec_bindT (hrec b2 _ el pol hel) fun el' hel' => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_eq hO hr hel')) fun _ _ => ?_
+          exact spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hr
+    · cases ms with
+      | nil => rw [recLets]; exact hrec p fs b pol hb
+      | cons m ms =>
+        rw [recLets]
+        split
+        · exact hlets p fs ms b pol (fun m' h => hms m' (by simp [h])) hb
+        · next x v hv =>
+          have hvf := noCall_of_free (free_letVarOf hv (free_of_noCall (hms m (by simp))))
+          refine spec_bindT (hrec p fs v none hvf) fun re hre => ?_
+          refine spec_bindT (Q := NoCall o) ?_ fun bound hbound =>
+            hlets p fs ms _ pol (fun m' h => hms m' (by simp [h])) (noCall_replaceT hO hbound 1000 hb)
+          unfold letBound
+          split
+          · exact spec_pureT hre
+          · exact spec_bindT (spec_fresh_noCall hO _ _) fun lt hlt =>
+              spec_bindT (spec_guardedT _ (noCall_eq hO hlt hre)) fun _ _ =>
+                spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hlt
+    · rw [recAnd]
+      have hg : ∀ x ∈ (simpleGroups o fs ps conjunctsF).map andC, NoCall o x := by
+        intro x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact noCall_andC hO fun y hy => hps y (mem_simpleGroups hg hy)
+      split
+      · next x hx => exact spec_pureT (hg x (by rw [hx]; simp))
+      · exact spec_bindT (spec_fresh_noCall hO _ _) fun r hr =>
+          spec_bindT (hachain r p fs _ pol hr hg) fun m _ => spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hr
+    · cases xs with
+      | nil =>
+        rw [andChain]
+        exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_bool hO true))) fun _ _ =>
+          spec_pureT (noCall_bool hO true)
+      | cons x xs =>
+        cases xs with
+        | nil =>
+          rw [andChain]
+          exact spec_bindT (hrec p fs x pol (hxs x (by simp))) fun x' hx' =>
+            spec_bindT (spec_guardedT _ (noCall_eq hO hr hx')) fun _ _ => spec_pureT hx'
+        | cons y ys =>
+          rw [andChain]
+          rotate_left
+          · simp
+          refine spec_bindT (hrec p fs x _ (hxs x (by simp))) fun x' hx' => ?_
+          refine spec_bindT (spec_fresh_noCall hO _ _) fun b hb => ?_
+          refine spec_bindT (spec_defineT _ _ hx') fun _ _ => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) (noCall_notC hO hr)))
+            fun _ _ => ?_
+          exact spec_bindT (hachain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
+            spec_pureT (noCall_and hO hx' hrest)
+    · rw [recOr]
+      have hg : ∀ x ∈ (simpleGroups o fs ps negatedF).map orC, NoCall o x := by
+        intro x hx
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+        exact noCall_orC hO fun y hy => hps y (mem_simpleGroups hg hy)
+      split
+      · next x hx => exact spec_pureT (hg x (by rw [hx]; simp))
+      · exact spec_bindT (spec_fresh_noCall hO _ _) fun r hr =>
+          spec_bindT (hochain r p fs _ pol hr hg) fun m _ => spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT hr
+    · cases xs with
+      | nil =>
+        rw [orChain]
+        exact spec_bindT (spec_guardedT _ (noCall_eq hO hr (noCall_bool hO false))) fun _ _ =>
+          spec_pureT (noCall_bool hO false)
+      | cons x xs =>
+        cases xs with
+        | nil =>
+          rw [orChain]
+          exact spec_bindT (hrec p fs x pol (hxs x (by simp))) fun x' hx' =>
+            spec_bindT (spec_guardedT _ (noCall_eq hO hr hx')) fun _ _ => spec_pureT hx'
+        | cons y ys =>
+          rw [orChain]
+          rotate_left
+          · simp
+          refine spec_bindT (hrec p fs x _ (hxs x (by simp))) fun x' hx' => ?_
+          refine spec_bindT (spec_fresh_noCall hO _ _) fun b hb => ?_
+          refine spec_bindT (spec_defineT _ _ (noCall_notC hO hx')) fun _ _ => ?_
+          refine spec_bindT (spec_guardedT _ (noCall_impliesC hO 1000 (noCall_notC hO hb) hr)) fun _ _ => ?_
+          exact spec_bindT (hochain r b _ (y :: ys) pol hr (fun z hz => hxs z (by simp_all))) fun rest hrest =>
+            spec_pureT (noCall_or hO hx' hrest)
+
+end
+
+end Sites
+
 end Inox.Rules.Coverage.Gen
