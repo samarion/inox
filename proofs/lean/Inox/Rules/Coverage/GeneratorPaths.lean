@@ -40,48 +40,62 @@ theorem withArgsOf_uconst (t : SmtTerm) (as : List SmtTerm) {s : native_String} 
     (h : withArgsOf t as = .UConst s T) : t = .UConst s T := by
   cases t <;> simp only [withArgsOf] at h <;> first | exact h | cases h
 
+/-- What `isB` says holds only of terms without arguments (`argsOf`) that aren't Booleans, such as
+constants: the terms that the generator doesn't build. -/
+def Leafy (isB : SmtTerm → Prop) : Prop := ∀ t, isB t → argsOf t = [] ∧ ∀ b, t ≠ .Boolean b
+
+theorem Leafy.of_uconst (h : ∀ t, isB t → ∃ s T, t = SmtTerm.UConst s T) : Leafy isB := by
+  intro t ht
+  obtain ⟨s, T, rfl⟩ := h t ht
+  exact ⟨by simp [argsOf], fun _ h => by cases h⟩
+
+theorem withArgsOf_of_nil (t : SmtTerm) (as : List SmtTerm) (h : argsOf t = []) : withArgsOf t as = t := by
+  cases t <;> simp only [argsOf, withArgsOf, reduceCtorEq] at h ⊢
+
 theorem run_mapArgsM_pure (g : SmtTerm → SmtTerm) (t : SmtTerm) :
     Id.run (mapArgsM (fun s => pure (g s)) t) = withArgsOf t ((argsOf t).map g) := by
   unfold mapArgsM
   simp [List.mapM_pure]
 
 section
-variable (hB : ∀ t, isB t → ∃ s T, t = SmtTerm.UConst s T)
+variable (hB : Leafy isB)
 include hB
 
 theorem free_withArgsOf {t : SmtTerm} {as : List SmtTerm} (ht : Free isB t) (has : ∀ a ∈ as, Free isB a)
     (hl : as.length = (argsOf t).length) : Free isB (withArgsOf t as) := by
   refine ⟨fun h => ?_, fun a ha => has a (argsOf_withArgsOf t as hl ▸ ha)⟩
-  obtain ⟨s, T, e⟩ := hB _ h
-  have := withArgsOf_uconst t as e
-  subst this
+  have h1 := (hB _ h).1
+  rw [argsOf_withArgsOf t as hl] at h1
+  subst h1
+  have h0 : argsOf t = [] := List.eq_nil_of_length_eq_zero (by simpa using hl.symm)
+  rw [withArgsOf_of_nil t [] h0] at h
   exact ht.not h
 
-theorem free_of_args {t : SmtTerm} (hn : ∀ s T, t ≠ .UConst s T) (h : ∀ a ∈ argsOf t, Free isB a) :
+theorem free_of_args {t : SmtTerm} (hn : ¬ (argsOf t = [] ∧ ∀ b, t ≠ .Boolean b)) (h : ∀ a ∈ argsOf t, Free isB a) :
     Free isB t :=
-  ⟨fun hb => by obtain ⟨s, T, e⟩ := hB _ hb; exact hn s T e, h⟩
+  ⟨fun hb => hn (hB _ hb), h⟩
 
 theorem free_bool (b : Bool) : Free isB (.Boolean b) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf])
+  free_of_args hB (fun h => h.2 b rfl) (by simp [argsOf])
 
 theorem free_not {a : SmtTerm} (ha : Free isB a) : Free isB (.not a) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf, ha])
+  free_of_args hB (by simp [argsOf]) (by simp [argsOf, ha])
 
 theorem free_and {a b : SmtTerm} (ha : Free isB a) (hb : Free isB b) : Free isB (.and a b) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf, ha, hb])
+  free_of_args hB (by simp [argsOf]) (by simp [argsOf, ha, hb])
 
 theorem free_or {a b : SmtTerm} (ha : Free isB a) (hb : Free isB b) : Free isB (.or a b) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf, ha, hb])
+  free_of_args hB (by simp [argsOf]) (by simp [argsOf, ha, hb])
 
 theorem free_imp {a b : SmtTerm} (ha : Free isB a) (hb : Free isB b) : Free isB (.imp a b) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf, ha, hb])
+  free_of_args hB (by simp [argsOf]) (by simp [argsOf, ha, hb])
 
 theorem free_eq {a b : SmtTerm} (ha : Free isB a) (hb : Free isB b) : Free isB (.eq a b) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf, ha, hb])
+  free_of_args hB (by simp [argsOf]) (by simp [argsOf, ha, hb])
 
 theorem free_ite {c a b : SmtTerm} (hc : Free isB c) (ha : Free isB a) (hb : Free isB b) :
     Free isB (.ite c a b) :=
-  free_of_args hB (by intro _ _ h; cases h) (by simp [argsOf, hc, ha, hb])
+  free_of_args hB (by simp [argsOf]) (by simp [argsOf, hc, ha, hb])
 
 theorem free_andOf {xs : List SmtTerm} (h : ∀ x ∈ xs, Free isB x) : Free isB (andOf xs) := by
   have key : ∀ ys : List SmtTerm, (∀ x ∈ ys, Free isB x) → Free isB (ys.foldr .and (.Boolean true)) := by
@@ -138,7 +152,7 @@ theorem mem_simpler {u st x : SmtTerm} {es : List SmtTerm} (h : x ∈ simpler u 
   · exact (List.mem_filter.mp h).1
 
 section
-variable (hB : ∀ t, isB t → ∃ s T, t = SmtTerm.UConst s T)
+variable (hB : Leafy isB)
 include hB
 
 theorem free_andC {es : List SmtTerm} (h : ∀ x ∈ es, Free isB x) : Free isB (andC es) := by
@@ -206,7 +220,7 @@ theorem free_negate : ∀ (n : Nat) {e : SmtTerm}, Free isB e → Free isB (nega
     all_goals first
       | exact free_not hB h
       | exact free_bool hB _
-      | exact free_of_args hB (by intro _ _ h; cases h) (by
+      | exact free_of_args hB (by simp [argsOf]) (by
           intro a ha; simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at ha
           rcases ha with rfl | rfl <;> exact h.arg (by simp [argsOf]))
       | exact free_ite hB (h.arg (by simp [argsOf])) (free_negate n (h.arg (by simp [argsOf])))
@@ -425,7 +439,7 @@ theorem ok_fresh_free {o : Ops} (hG : Good o isB) {pfx : String} (hp : pfx ≠ "
   ok_mono (ok_fresh o pfx T) fun _ ⟨n, h⟩ => h ▸ hG.freshFree n pfx T hp
 
 theorem ok_recOp {o : Ops} {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
-    (hL : ∀ t, isB t → ∃ s T, t = SmtTerm.UConst s T) (hr : ∀ a ∈ argsOf e, Ok isB (r a) (Free isB))
+    (hL : Leafy isB) (hr : ∀ a ∈ argsOf e, Ok isB (r a) (Free isB))
     (he : Free isB e) : Ok isB (recOp o r p fs e) (Free isB) := by
   unfold recOp
   refine ok_bind (Q := Free isB) ?_ fun res hres => ?_
@@ -455,13 +469,13 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       fun r p fs xs pol _ hxs => ?_, fun p fs ps pol _ hps => ?_, fun r p fs xs pol _ hxs => ?_⟩
     · rw [rec]; exact ok_bind (ok_outside e) fun _ _ => ok_pure he
     · rw [recLets]; exact ok_bind (ok_outside b) fun _ _ => ok_pure hb
-    · rw [recAnd]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_andOf hG.leaf hps)
-    · rw [andChain]; exact ok_pure (free_andOf hG.leaf hxs)
-    · rw [recOr]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_orOf hG.leaf hps)
-    · rw [orChain]; exact ok_pure (free_orOf hG.leaf hxs)
+    · rw [recAnd]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_andOf (Leafy.of_uconst hG.leaf) hps)
+    · rw [andChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_andOf (Leafy.of_uconst hG.leaf) hxs)
+    · rw [recOr]; exact ok_bind (ok_outside _) fun _ _ => ok_pure (free_orOf (Leafy.of_uconst hG.leaf) hps)
+    · rw [orChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_orOf (Leafy.of_uconst hG.leaf) hxs)
   | n + 1 => by
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := ok_gen hG n
-    have hL := hG.leaf
+    have hL := Leafy.of_uconst hG.leaf
     refine ⟨fun p fs e pol hp he => ?_, fun p fs ms b pol hp hms hb => ?_, fun p fs ps pol hp hps => ?_,
       fun r p fs xs pol hp hxs => ?_, fun p fs ps pol hp hps => ?_, fun r p fs xs pol hp hxs => ?_⟩
     · unfold rec
@@ -550,7 +564,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       · exact ok_bind (ok_fresh_free hG (by decide) _) fun r hr =>
           ok_bind (hachain r p fs _ pol hp hg) fun m _ => ok_bind (ok_meaning _ _) fun _ _ => ok_pure hr
     · cases xs with
-      | nil => rw [andChain]; exact ok_pure (free_bool hL true)
+      | nil => rw [andChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_bool hL true)
       | cons x xs =>
         cases xs with
         | nil =>
@@ -577,7 +591,7 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       · exact ok_bind (ok_fresh_free hG (by decide) _) fun r hr =>
           ok_bind (hochain r p fs _ pol hp hg) fun m _ => ok_bind (ok_meaning _ _) fun _ _ => ok_pure hr
     · cases xs with
-      | nil => rw [orChain]; exact ok_pure (free_bool hL false)
+      | nil => rw [orChain]; exact ok_bind (ok_guarded _ _ _) fun _ _ => ok_pure (free_bool hL false)
       | cons x xs =>
         cases xs with
         | nil =>
