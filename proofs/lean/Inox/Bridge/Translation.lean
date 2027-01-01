@@ -2,6 +2,7 @@
 module
 
 public import Inox.Data
+public import Inox.NoReal
 public import Inox.ExprEq
 public import Inox.Bits
 public import Inox.Relative
@@ -262,31 +263,6 @@ inductive QBindTy (D : List Data) : Ty → Prop
   /-- The reals: Inox's are fractions, and an SMT real needn't be one, so a quantifier over the
   reals holds only at its instances at fractions (`NoReal` where it must hold at every SMT value). -/
   | real : QBindTy D .RealType
-
-mutual
-/-- A sort without the reals, in its sets and maps and in the fields of its datatypes: the sort of
-a type of `QBindTy` each of whose SMT values is that of a value of Inox
-(`QBindTy.value_of_typeof`). -/
-def smtNoReal : SmtType → Bool
-  | .Real => false
-  | .Set A => smtNoReal A
-  | .Map A B => smtNoReal A && smtNoReal B
-  | .Datatype _ dd => ddNoReal dd
-  | _ => true
-/-- The datatypes of a declaration have no reals in their fields. A reference to a datatype of the
-declaration (`TypeRef`) passes: the declaration is read whole. -/
-def ddNoReal : SmtDatatypeDecl → Bool
-  | .nil => true
-  | .cons _ d dd => dtNoReal d && ddNoReal dd
-/-- The constructors of a datatype have no reals in their fields. -/
-def dtNoReal : SmtDatatype → Bool
-  | .null => true
-  | .sum c d => dtcNoReal c && dtNoReal d
-/-- The fields of a constructor have no reals. -/
-def dtcNoReal : SmtDatatypeCons → Bool
-  | .unit => true
-  | .cons T c => smtNoReal T && dtcNoReal c
-end
 
 theorem dtNoReal_lookup (s : native_String) :
     ∀ {dd : SmtDatatypeDecl}, ddNoReal dd = true → dtNoReal (__smtx_dd_lookup s dd) = true

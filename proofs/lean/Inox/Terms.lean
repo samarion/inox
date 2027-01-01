@@ -2,6 +2,7 @@
 module
 
 public import Inox.Accept
+public import Inox.NoReal
 public import Inox.InstArgs
 public import Inox.TypeOf
 public import Inox.TypingFold
@@ -3203,30 +3204,46 @@ def ratTerm (t : Term) : Term :=
   let div (a b : Term) : Term := .Apply (.Apply (.UOp .qdiv_total) a) b
   div (floor t) (floor (div (.Rational (SmtEval.native_mk_rational 1 1)) (.Apply (.Apply (.UOp .neg) t) (floor t))))
 
-/-- `t` with its quantifiers of one variable over the reals as ones over the rationals: at `ratTerm` of their
-variable. -/
+/-- The term of the sort `T` whose values are those that Inox has (`Inox.Rules.valAt`), at `t`. -/
+def valTerm (T t : Term) : Term :=
+  .Apply (.Var (.String Inox.Rules.valName) (.Apply (.Apply .FunType T) T)) t
+
+/-- The term of the values of Inox of the sort `T`, at `t`, where the sort has others: `ratTerm` for the reals, and
+`valTerm` for the sorts with reals inside. -/
+def inoxTerm (T t : Term) : Option Term :=
+  let S := __eo_to_smt_type T
+  if S = .Real then some (ratTerm t) else if Inox.Bridge.smtNoReal S then none else some (valTerm T t)
+
+/-- `t` with its quantifiers of one variable as ones over the values of Inox: at `inoxTerm` of their variable. -/
 def ratQuants (t : Term) : Term :=
   match t with
   | .Apply (.Apply (.UOp .forall) xs@(.Apply (.Apply .__eo_List_cons x@(.Var _ T)) .__eo_List_nil)) b =>
     let b := ratQuants b
-    .Apply (.Apply (.UOp .forall) xs) (if __eo_to_smt_type T = .Real then replaceAll [(x, ratTerm x)] b else b)
+    .Apply (.Apply (.UOp .forall) xs) (match inoxTerm T x with
+      | some u => replaceAll [(x, u)] b
+      | none => b)
   | .Apply f a => .Apply (ratQuants f) (ratQuants a)
   | t => t
 
 /-- For each counterexample `k` of a quantifier `q` with the instance `ψ`, of `cs`, the steps that choose it as
-a value of Inox: a counterexample that the reals have may be irrational, where Inox has rational numbers only. So
-the steps choose a real `y` at whose rational number (`ratTerm`) the instance fails, and define `k` as
-this number. The quantifiers of the others, which `ψ` may have and which may mention `k`, are read so too. -/
+a value of Inox: a counterexample that a sort with reals has may have irrational numbers, where Inox has rational
+numbers only. So the steps choose a value `y` at whose value of Inox (`inoxTerm`) the instance fails, and define `k`
+as this one. The quantifiers of the others, which `ψ` may have and which may mention `k`, are read so too. -/
 def rationalSteps (cs : List (Term × Term × Term × Term)) : List (Term × List Step) :=
-  let isReal (k : Term) : Bool := decide (__smtx_typeof (__eo_to_smt k) = .Real)
-  if !cs.any fun (_, k, _, _) => isReal k then [] else
-  let y (k : Term) : Term := match k with
-    | .UConst i T => if isReal k then .UConst (1000000000 + i) T else k
-    | k => k
-  let σ := cs.filterMap fun (_, k, _, _) => if isReal k then some (k, ratTerm (y k)) else none
+  -- the constant that is chosen for `k`, and the term that `k` is then
+  let pick (k : Term) : Term × Option Term := match k with
+    | .UConst i T =>
+      let y := Term.UConst (1000000000 + i) T
+      match inoxTerm T y with
+      | some u => (y, some u)
+      | none => (k, none)
+    | k => (k, none)
+  let σ := cs.filterMap fun (_, k, _, _) => (pick k).2.map (k, ·)
+  if σ.isEmpty then [] else
   cs.map fun (_, k, _, ψ) =>
     let ψ := ratQuants (replaceAll σ ψ)
-    (k, .skolem (y k) (abstractConst (y k) ψ) ψ :: if isReal k then [.define k (ratTerm (y k))] else [])
+    let (y, u) := pick k
+    (k, .skolem y (abstractConst y ψ) ψ :: (u.map (Step.define k ·)).toList)
 
 /-- The steps `sts` with those of `cs` (`rationalSteps`) in the places of the counterexamples. -/
 def withRationals (cs : List (Term × List Step)) (sts : List Step) : List Step :=

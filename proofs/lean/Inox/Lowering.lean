@@ -545,6 +545,12 @@ partial def holdsByEq (x : String) (pos : Bool) : Sexp → Bool
   | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.any (holdsByEq x pos)
   | _ => false
 
+/-- Whether the values of the type `T` of a datatype of `decls` hold function values: the type of a field, `n` deep,
+mentions functions. -/
+def functionData (decls : List (String × List String × List (String × List (String × Sexp)))) (n : Nat) (T : Sexp) :
+    Bool :=
+  (reachedTypes decls n T).any fun U => (atomsS U).contains "->"
+
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
 `(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
@@ -562,10 +568,11 @@ of a function of the type, and the other integers are read as a default one. Tha
 equality of the parameter that makes the body hold, which the code of the default function may
 satisfy and the other integers don't: the parameters `eqs` that have one are guarded. Where functions
 are total, a code may be one of a function without a value at some arguments, which isn't of the type,
-so that the body is guarded by the typing. -/
+so that the body is guarded by the typing, also for a datatype that holds such values (`functionData`). -/
 def typingGuard (bs : List (String × Sexp)) (eqs : String → Bool := fun _ => false) : Option Sexp :=
   let guarded (x : String) (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
-    (atomsS s).any (· == "->") && (t.totalFunctions || eqs x) || (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
+    (atomsS s).any (· == "->") && (t.totalFunctions || eqs x) || t.totalFunctions && functionData t.datatypes 100 s ||
+      (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
       if guarded x s || contractData t.datatypes 100 s || collData t.datatypes 100 s ||
           codedData t.datatypes 100 s || t.typingFns.contains (typingFnName s) then

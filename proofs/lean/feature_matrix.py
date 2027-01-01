@@ -699,6 +699,18 @@ QUANTIFIER_TYPES = [
     ("set", "(Set Int)", ("SetType", "IntegerType"), ""),
     ("map", "(Array Int Int)", ("MapType", "IntegerType"), ""),
     ("function", "(-> Int Int)", ("FunctionType", "IntegerType"), ""),
+    # types with reals inside, which SMT has more values of than Inox
+    ("set-of-reals", "(Set Real)", ("SetType", "RealType"), ""),
+    ("tuple-of-reals", "(Tuple Real Int)", ("TupleType", "RealType", "IntegerType"), ""),
+    ("map-of-reals", "(Array Real Real)", ("MapType", "RealType"), ""),
+    ("list-of-reals", "RLst", ("ADTType", "RealType"),
+     "(declare-datatypes ((RLst 0)) (((rnil) (rcons (rhd Real) (rtl RLst)))))"),
+    # types with function values inside, whose typings a quantifier asks for where not all functions are total: Inox rejects
+    # those of sets of functions, and answers none of those of maps to functions
+    ("tuple-of-functions", "(Tuple Int (-> Int Int))", ("TupleType", "IntegerType"), ""),
+    ("tuple-of-reals-and-functions", "(Tuple Real (-> Int Int))", ("TupleType", "RealType", "IntegerType"), ""),
+    ("list-of-functions", "FLst", ("ADTType", "IntegerType"),
+     "(declare-datatypes ((FLst 0)) (((fnil) (fcons (fhd (-> Int Int)) (ftl FLst)))))"),
 ]
 
 
