@@ -1971,4 +1971,144 @@ theorem Printed.callLets {o : Ops} {V : SmtTerm → Prop} {gs : List (SmtTerm ×
     ∀ q ∈ gs, hiddenTag q.2.2 = false → LetsCallFree o q.2.1 ∧ LetsV V q.2.1 :=
   fun q hq hh => callLet_iff.mp (h q hq hh)
 
+
+/-! ## Tame sources
+
+A tame source (`TameS`) may have lets whose values have calls, so it need not be `LetsCallFree` itself: `rec`
+walks those lets (`recLets`). What it keeps whole has no calls (the simple terms, the terms without calls at the
+floor, quantifiers) or no lets (the conditions of assumptions), so what it makes, and the printed clauses that
+it adds, are `LetsCallFree` and `LetsOk`. The statements take two facts on tame lets as premises: the constants
+that `rec` makes of the value of a tame mark are `Bare` (`hC`), and the body of a tame let with a mark replaced
+by a `Bare` constant is tame (`hRep`). -/
+
+section
+variable {o : Ops} {st : Bool}
+
+/-- The variables of a tame let that `recLets` has still to bind, and its body. -/
+def TameLets (o : Ops) (st : Bool) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
+  (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → TameS o st v ∧ NoShadow x b ∧ ∃ f, TameAt o st f m) ∧ TameS o st b
+
+/-- The variables of a let that `recLets` has still to bind, and its body, of `BadLet`-free terms. -/
+def FreeLets (o : Ops) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
+  (∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → Free (BadLet o) v ∧ (Bare o v ∨ ConstsBd o (Bare o) v)) ∧
+    Free (BadLet o) b
+
+theorem tame_assume {e c b : SmtTerm} (ht : TameS o st e) (hab : assumeOf e = some (c, b)) :
+    TameS o st c ∧ TameS o st b := by
+  unfold assumeOf at hab
+  split at hab
+  · next c' b' el =>
+    cases hab
+    have hx := ht.arg (a := .xor c (.Boolean false)) (by simp [argsOf]) (by simp [visited, argsOf])
+    exact ⟨hx.arg (by simp [argsOf]) (by simp [visited, argsOf]), ht.arg (by simp [argsOf]) (by simp [visited, argsOf])⟩
+  · cases hab
+
+theorem tameLets_of_letOf {e b : SmtTerm} {ms : List SmtTerm} (ht : TameS o st e) (hl : letOf e = some (ms, b)) :
+    TameLets o st ms b := by
+  obtain ⟨c, el, rfl, rfl⟩ := letOf_spec hl
+  have hc : TameAt o st (decide (c ∈ visited (.xor c (.Boolean true)))) c :=
+    (TameAt.arg ht (a := .xor c (.Boolean true)) (by simp [argsOf])).arg (by simp [argsOf])
+  refine ⟨fun m hm x v hv => ?_, ht.arg (by simp [argsOf]) (by simp [visited, argsOf])⟩
+  obtain ⟨f', hf'⟩ := tame_letMarks hc hm
+  obtain ⟨y, w, rfl⟩ := letVarOf_spec hv
+  exact ⟨by simpa [visited, argsOf] using hf'.arg (a := v) (by simp [argsOf]), ht.noShadow hl _ hm x v hv, f', hf'⟩
+
+theorem orC_not (l : SmtTerm) : orC [.not l] = .not l := by
+  simp [orC, simpler, List.eraseDups_cons]
+
+end
+
+section
+variable {o : Ops} {st : Bool} (hO : Hyp o) (hG : GuardKeepsLets o) (hF : FnCallsShaped o)
+  (hC : ∀ f m x v, TameAt o st f m → letVarOf m = some (x, v) → ConstsBd o (Bare o) v)
+  (hRep : ∀ m x v b bd, letVarOf m = some (x, v) → NoShadow x b → TameS o st b → (∃ s T, bd = .UConst s T) →
+    Bare o bd → TameS o st (replaceT m bd 1000 b))
+include hO hG hF hC hRep
+
+set_option maxHeartbeats 1000000 in
+/-- The inputs of `rec`: terms whose let forms have no calls and whose let values are `Bare`, or tame ones. -/
+theorem inKit_tame : InKit (kit_letsCallFree hO hG hF) (fun e => Free (BadLet o) e ∨ TameS o st e)
+    (fun ms b => FreeLets o ms b ∨ TameLets o st ms b) where
+  ofX _ h := .inl h
+  keep e h hn := h.elim id fun ht => badLet_of_noCall hn (TameS.letsOk hO ht hn)
+  special e h hs := h.elim id fun ht => by rw [TameS.special ht] at hs; cases hs
+  mentionsSp e c b h _ hab hm := h.elim id fun ht => by rw [(TameS.assume ht hab).2.1] at hm; cases hm
+  assume e c b h _ hab _ := h.elim (fun hf => ⟨.inl (free_assumeOf hab hf).1, .inl (free_assumeOf hab hf).2⟩)
+    fun ht => ⟨.inr (tame_assume ht hab).1, .inr (tame_assume ht hab).2⟩
+  lets e ms b h _ _ hl := h.elim
+    (fun he => .inl ⟨fun m hm x v hv => ⟨free_letVarOf hv ((free_letOf hl he).1 m hm),
+      .inl (Classical.byContradiction fun hn => Free.not ((free_letOf hl he).1 m hm) (.inr ⟨x, v, hv, hn⟩))⟩,
+      (free_letOf hl he).2⟩)
+    fun ht => .inr (tameLets_of_letOf ht hl)
+  arg e a h _ hna hno ha := h.elim (fun hf => .inl (hf.arg ha)) fun ht => .inr (ht.arg ha (by
+    rw [visited_eq (by cases e <;> simp_all [isAndB]) (by cases e <;> simp_all [isOrB])]; exact ha))
+  andParts x y h _ := h.elim
+    (fun he => ⟨.inr (free_andParts he), fun q hq => ⟨.inl (free_andParts he q hq),
+      .inl (freeX_andC iteMarks_badLet fun z hz => (by simp at hz; rw [hz]; exact free_andParts he q hq))⟩⟩)
+    fun ht => ⟨.inl (TameS.and ht).1, fun q hq => ⟨.inr (tame_andParts ht hq),
+      by rw [(TameS.and ht).2 q hq]; exact .inr (tame_andParts ht hq)⟩⟩
+  orParts x y h _ := h.elim
+    (fun he => ⟨.inr (free_orParts he), fun q hq => ⟨.inl (free_orParts he q hq),
+      .inl (freeX_orC iteMarks_badLet fun z hz => (by simp at hz; rw [hz]; exact free_orParts he q hq))⟩⟩)
+    fun ht => ⟨.inl (TameS.or ht).1, fun q hq => ⟨.inr (tame_orParts ht hq),
+      by rw [(TameS.or ht).2 q hq]; exact .inr (tame_orParts ht hq)⟩⟩
+  imp l r h _ q hq := h.elim
+    (fun he => by
+      have hq' := freeX_pair (freeX_not iteMarks_badLet (he.arg (by simp [argsOf]))) (he.arg (by simp [argsOf])) q hq
+      exact ⟨.inl hq', .inl (freeX_orC iteMarks_badLet fun z hz => by simp at hz; subst hz; exact hq')⟩)
+    fun ht => by
+      have hl : TameS o st l := ht.arg (by simp [argsOf]) (by simp [visited, argsOf])
+      have hr : TameS o st r := ht.arg (by simp [argsOf]) (by simp [visited, argsOf])
+      have hn : TameS o st (.not l) := tame_not hO hl fun h1 h2 => by
+        obtain ⟨y, hy⟩ := TameAt.heads ht l (by simp [argsOf]) h1 h2; cases hy
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+      rcases hq with rfl | rfl
+      · exact ⟨.inr hn, by rw [orC_not]; exact .inr hn⟩
+      · exact ⟨.inr hr, by rw [TameS.imp ht]; exact .inr hr⟩
+  quant x T b h _ := h.elim id fun ht => by
+    cases ht with
+    | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 =>
+      have hb := hq b (by simp [bodiesOf])
+      have hnc : NoCall o b := noCall_of_free (free_weakenP (fun _ h => .inl h) hb)
+      have hlo : LetsOk o b := free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (.inl (by simp [h]))) hb
+      refine ⟨iteMarks_badLet.not_of fun _ _ _ h => (by cases h), fun a ha => (by simp [argsOf] at ha),
+        fun b' hb' => ?_⟩
+      simp only [bodiesOf, List.mem_singleton] at hb'; subst hb'
+      exact badLet_of_noCall hnc hlo
+  lNil b h := h.elim (fun h => .inl h.2) fun h => .inr h.2
+  lSkip m ms b h _ := h.elim (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩)
+    fun h => .inr ⟨fun m' hm' => h.1 m' (by simp [hm']), h.2⟩
+  lVal m ms b x v h hv := h.elim (fun h => ⟨.inl (h.1 m (by simp) x v hv).1, (h.1 m (by simp) x v hv).2⟩)
+    fun h => by
+      obtain ⟨hv', -, f, hf⟩ := h.1 m (by simp) x v hv
+      exact ⟨.inr hv', .inr (hC f m x v hf hv)⟩
+  lStep m ms b x v bd h hv hU hB := h.elim
+    (fun h => .inl ⟨fun m' hm' => h.1 m' (by simp [hm']),
+      (kit_letsCallFree hO hG hF).replace _ _ ((kit_letsCallFree hO hG hF).markA m x v hv) hU hB _ h.2⟩)
+    fun h => by
+      have hmi : ∃ c x y, m = .ite c x y := LetsTame.ite_of_letVarOf (by simp [hv])
+      refine .inr ⟨fun m' hm' x' v' hv' => ?_, hRep m x v b bd hv (h.1 m (by simp) x v hv).2.1 h.2 hU hB⟩
+      obtain ⟨a1, a2, a3⟩ := h.1 m' (by simp [hm']) x' v' hv'
+      exact ⟨a1, LetsTame.noShadow_rt hmi hU a2 1000, a3⟩
+  lFloor ms b h hc := h.elim (fun h => h.2)
+    fun h => badLet_of_noCall (noCall_of_callFree hc) (TameS.letsOk hO h.2 (noCall_of_callFree hc))
+
+/-- **The let forms that the generator makes from a tame source have no calls**: on a tame source (or one whose let
+forms have no calls and whose let values are `Bare`), what `rec` makes is `LetsCallFree` and `LetsOk`, and so are
+the bodies of the printed clauses that it adds after those of `pre`. -/
+theorem rec_tame_letsCallFree (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool)
+    (he : Free (BadLet o) e ∨ TameS o st e) (pre : List (SmtTerm × SmtTerm × Tag)) :
+    NOk (BadLet o) pre (rec o n p fs e pol) (fun r => LetsCallFree o r ∧ LetsOk o r) :=
+  nok_mono ((gen_kitIn hO (kit_letsCallFree hO hG hF) (inKit_tame hO hG hF hC hRep) n).1 p fs e pol he pre)
+    fun _ h => badLet_iff.mp h.1
+
+/-- `rec_tame_letsCallFree` from any state: the result, and the printed clauses that the run adds after those of
+the state (`Printed.letsCallFree`), are `LetsCallFree` and `LetsOk`. -/
+theorem rec_adds_tame (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) (pol : Option Bool)
+    (he : TameS o st e) :
+    AddsK (BadLet o) (rec o n p fs e pol) (fun r => LetsCallFree o r ∧ LetsOk o r) :=
+  adds_of_nok fun pre => rec_tame_letsCallFree hO hG hF hC hRep n p fs e pol (.inr he) pre
+
+end
+
 end Inox.Rules.Coverage.Gen
