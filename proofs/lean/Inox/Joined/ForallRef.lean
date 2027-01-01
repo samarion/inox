@@ -72,7 +72,7 @@ theorem assume_guard (hO : O.Sound) {env env' : Env} {as : List Expr} {c b c' b'
 which is `true` only where the predicate holds. -/
 theorem lowerPred_eval [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -142,7 +142,7 @@ theorem lowerPred_eval [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO :
 of the variable of the query, which is `true` only where each predicate holds at `v`. -/
 theorem chainPreds_eval [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -232,7 +232,7 @@ refinements holds, the quantifier of the query over their type, guarded by the p
 holds. -/
 theorem refTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

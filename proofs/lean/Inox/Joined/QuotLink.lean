@@ -184,8 +184,34 @@ def Link.absFn (L : Link) (g : Id) : Bool :=
 abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
   varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
 
+/-- The variables of `e`, within `n` levels. -/
+def varsIn : Nat → Expr → List Id
+  | 0, _ => []
+  | _ + 1, .Variable y => [y]
+  | n + 1, .FunctionInvocation _ _ es => es.flatMap (varsIn n)
+  | n + 1, e => ((Inox.Halts.subs e).getD []).flatMap (varsIn n)
+
+/-- The unfolded typings of sets anywhere in `e`, within `n` levels, that only name the variables of the
+element and of the rest, `(ite (= q ∅) true b)`, as those that are premises. The types of the variables say
+which is which. -/
+def premSets (D : List Data) (Γ : List (Id × Ty)) : Nat → Expr → List (Expr × Id × Id)
+  | 0, _ => []
+  | n + 1, e => (match e with
+    | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true) b => match varPart D Γ [] q with
+      | some (.SetType A) =>
+        let ofTy (T : Ty) := (varsIn 100 b).find? fun y => (Γ.lookup y).any fun U => tysEqB [U] [T]
+        match ofTy A, ofTy (.SetType A) with
+        | some x, some rest => [(q, x, rest)]
+        | _, _ => []
+      | _ => []
+    | _ => []) ++ ((Inox.Halts.subs e).getD []).flatMap (premSets D Γ n)
+
 /-- The parts of the sets whose typings the query unfolds. -/
-def setPartsR (r : TermSteps) : List (Expr × Id × Id) := setPartsOf (queryOf r.tuples (appIds r) r.query)
+def setPartsR (r : TermSteps) : List (Expr × Id × Id) :=
+  let qs := queryOf r.tuples (appIds r) r.query
+  let ts := setPartsOf qs
+  (qs.flatMap (premSets (dataOf r) (queryVars r) 100)).foldl (fun ts t =>
+    if ts.any fun t' => t'.2.1 == t.2.1 || t'.2.2 == t.2.2 then ts else ts ++ [t]) ts
 
 /-- The variables of the query but those of the elements and of the rests of sets whose typings it
 unfolds. -/
@@ -1619,15 +1645,15 @@ are scalars, datatypes, sets, maps and functions, and which the query reads by n
 typed whatever the invariants of their sorts. Of the functions that no equation defines, only the class
 functions of quotients and the dispatchers of total functions (`Link.neverStuck`), and those that the link lowers from the input by their bodies
 (`safeFree`) may be marked to never get stuck. Its
-extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). Under partial
-functions the lowering gets stuck where the input does, as the graph of the query answers the calls that
-get stuck too (`Inox.Lowered.ansGraph`). -/
+extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). Where the
+lowering has to keep what gets stuck under partial functions (`InputRead.keepStuck`), the graph of the query
+answers the calls that get stuck too (`Inox.Lowered.ansGraph`). -/
 def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool := fun _ => false)
     (M : List (Id × List Ty × Id) := []) : Bool :=
   linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L (L.neverStuck R) &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && (!R.loose p.2 || resFnTy R p.2)) &&
-  ((R.total || R.keepStuck) && R.vars.all (fun p => L.noFnVarTy R p.2)) &&
+  R.vars.all (fun p => L.noFnVarTy R p.2) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
   (noAdtWits R L && (r.safe.all (fun g => L.neverStuck R g || !L.answers g) && matchOk R r L M)) &&
@@ -1939,10 +1965,9 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
   funs : Funs Gs O Ps P S
   ctors : Ctors Ps P S
   none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k
   inl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
     ∀ ts, S.inlT f = some ts → ts = tparams
-  part : partialFns Ps = true → S.isPartial = true
   /-- The refinements of the results of uninterpreted functions hold, the functions that their predicates call are
   lowered without assuming any, and these are lowered as the other functions are. -/
   urefs : UrefsOk S Cd Gs O Ps
@@ -2013,7 +2038,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, hFO⟩, -⟩, -⟩, hks, -⟩, -⟩, -⟩, -⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, hFO⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hfuns⟩, -⟩, -⟩, hctors⟩, hκ⟩, hσ⟩,
@@ -2051,10 +2076,6 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
       (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')
     inl := hInl
-    part := fun h => by
-      simp only [partialFns, InputRead.program] at h
-      cases ht : R.total <;> simp [Link.sig, ht] at h hks ⊢
-      exact hks
     urefs := hUr
     baseFuns := fun _ f o g ks k hf => by
       obtain ⟨-, h, g0, hn, hm⟩ := rfuns_funs (L := L) (R := R) hf
@@ -2167,7 +2188,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hIn : InputOn Gs G O Ps P S C Cd CT cd)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -2408,7 +2429,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hRTμ := repsTyped_unRich hO hRT
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
     Bool.not_eq_true'] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, -, hnf⟩, htyped, hinvq⟩, hnaw, -, hmt⟩, hfs, hlc⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, hnf⟩, htyped, hinvq⟩, hnaw, -, hmt⟩, hfs, hlc⟩ := hchk
   have hKo := hL.constOk
   have hKs := hL.consts
   have hMo := hL.merges

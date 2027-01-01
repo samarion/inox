@@ -890,7 +890,7 @@ structure LinkModelCtx0 (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link)
         (L.sig R).funs f o = some (g', ks, k) →
           noGraph.call f = none →
             (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call g' = none ∨
-              AnsCall noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+              AnsCall (L.sig R).isPartial noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
                 (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) f
                 o g' ks k
   hGe : ∀ e ∈ r.equations, (appGraph cd O R L (codesT O R.program cd) (dataOf r)).call (sigOf e).name = none

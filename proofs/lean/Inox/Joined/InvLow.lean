@@ -115,7 +115,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
     (hF : Funs Gs O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C CT f o g ks k)
+      G g = none ∨ AnsCall (L.sig R).isPartial Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C CT f o g ks k)
     (hSrc : Source Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -240,7 +240,7 @@ theorem invLow_sound {G Gs : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {R : Inpu
     (hF : Funs Gs O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C CT f o g ks k)
+      G g = none ∨ AnsCall (L.sig R).isPartial Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C CT f o g ks k)
     (hSrc : Source Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

@@ -1867,7 +1867,7 @@ structure InputRead where
   contractArgs : List Ty → Bool := fun _ => true
   /-- whether, under partial functions, the lowering has to get stuck where the input does
   (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
-  contracts of the functions say of the calls of the query need it, and so do the quotients -/
+  contracts of the functions say of the calls of the query need it -/
   keepStuck : Bool := true
   /-- the uninterpreted functions whose interpretations have results of the types of their results at
   all arguments of the types of their parameters without refinements, also where functions are partial
@@ -6609,11 +6609,9 @@ def readInputKindsRaw (certificate0 : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  -- the lowering of an input with quotients keeps what gets stuck (`firstOrderCheck`)
-  let quots := R.sorts.any fun | .Sort _ _ _ eq => eq.isSome
   pure ({ R with
       propAsm := R.hasE true false
-      keepStuck := R.hasE false true || !R.contracts.isEmpty || quots }, sigsAt, readSimps certificate us c encs)
+      keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
 
 /-- `readInputKindsRaw`, which says of no function that its results are refined at all arguments
 (`InputRead.refined`): only the encoded inputs whose interpretations check them do (`Inox.BagInput.refinedIn`). -/
