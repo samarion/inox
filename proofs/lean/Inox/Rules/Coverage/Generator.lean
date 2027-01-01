@@ -274,6 +274,13 @@ structure Ops where
   /-- the invariant of the construction `res` (`constructionInvariant`), of the symbol `v` that
   stands for it -/
   invariant : SmtTerm → SmtTerm → Option SmtTerm := fun _ _ => none
+  /-- the class of the construction `res` of a quotient (`quotientClass`), which its symbol is
+  defined as -/
+  classOf : SmtTerm → Option SmtTerm := fun _ => none
+  /-- the value of a quotient that a read of its representative (a selector) is of -/
+  quotArg : SmtTerm → Option SmtTerm := fun _ => none
+  /-- the read `e` of the representative, at the representation `r` -/
+  reselect : SmtTerm → SmtTerm → SmtTerm := fun e _ => e
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -295,14 +302,22 @@ structure Clauses where
 structure St where
   next : Nat := 0
   clauses : Clauses := {}
+  /-- `quotientBuilds`: the symbols of the constructions of quotients, with the constructions -/
+  builds : List (SmtTerm × SmtTerm) := []
+  /-- `quotientReads`: the representatives read on a path, of a value -/
+  reads : List ((SmtTerm × SmtTerm) × SmtTerm) := []
   deriving Inhabited
 
 abbrev G := StateM St
 
-/-- All the clauses, in the syntax of the certificates: those of `guarded`, the definitions of the
-paths, and the equations. -/
+/-- The tag of the definitions of the representatives read, which stand for their meanings and are
+not printed. -/
+def repTag : Tag := ("quotient", "representative")
+
+/-- All the clauses, in the syntax of the certificates: those of `guarded` (but the definitions of
+the representatives read), the definitions of the paths, and the equations. -/
 def Clauses.all (c : Clauses) : List (SmtTerm × Tag) :=
-  c.guarded.map (fun (b, e, t) => (.imp b e, t)) ++ c.paths.map (fun (b, g, e, t) => (.eq b (andC [g, e]), t)) ++
+  (c.guarded.filter (·.2.2 != repTag)).map (fun (b, e, t) => (.imp b e, t)) ++ c.paths.map (fun (b, g, e, t) => (.eq b (andC [g, e]), t)) ++
     c.defs
 
 namespace G
@@ -341,6 +356,25 @@ def failure (o : Ops) (g cond : SmtTerm) (cs : String) : G Unit := do
   meaning f (andC [g, .not cond])
   defn (.imp f g) (cs, "failure-path")
 
+/-- `quotientBuilds`: the symbol `v` of a construction `res` of a quotient stands for it. -/
+def noteBuild (cls : Option SmtTerm) (v res : SmtTerm) : G Unit :=
+  if cls.isSome then modify fun s => { s with builds := s.builds ++ [(v, res)] } else pure ()
+
+/-- The value `re` of a representative read on the path `p`, unless a symbol, is defined by a
+symbol of its own (`q`), so that its calls are unfolded. -/
+def readValue (o : Ops) (p re : SmtTerm) : G Unit :=
+  match re with
+  | .UConst _ _ => pure ()
+  | _ => do
+    let q ← fresh o "q" (o.sortOf re)
+    guarded p (.eq q re) ("adtselector", "definition")
+    meaning q re
+    pure ()
+
+/-- `quotientReads`: the representative `rep` is read on the path `p` of the value `re`. -/
+def noteRead (p re rep : SmtTerm) : G Unit :=
+  modify fun s => { s with reads := s.reads ++ [((p, re), rep)] }
+
 end G
 
 /-! ## Simple terms -/
@@ -372,7 +406,7 @@ def conjunctsF (c : SmtTerm) : List SmtTerm := conjuncts 1000 c
 depth `n`: what makes `exprOps.isSimple` false. -/
 def hasCall (o : Ops) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => o.call t || o.special t || (assumeOf t).isSome ||
+  | n + 1, t => o.call t || o.special t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome ||
       (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => hasCall o n a
 
 /-- Whether a subterm of `t` is one that `q` says, to the depth `n`. -/
@@ -452,16 +486,39 @@ as it, and, unless the facts `fs` hold the guard, the failure of the invariant o
 def recCons (o : Ops) (r : SmtTerm → G SmtTerm) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) :
     G SmtTerm := do
   let res ← mapArgsM r e
-  let v ← G.fresh o "adt" (o.sortOf res)
-  G.guarded p (.eq v res) ("adt", "definition")
+  -- a construction of a quotient is of the class of its representation (`abs`)
+  let cls := o.classOf res
+  let v ← G.fresh o (if cls.isSome then "abs" else "adt") (o.sortOf res)
+  G.guarded p (.eq v (cls.getD res)) ("adt", "definition")
   G.meaning v res
+  G.noteBuild cls v res
   match o.guard e with
   | some g =>
-    if fs.contains g then pure v else
+    if !o.partialFns || fs.contains g then pure v else
     match o.invariant res v with
     | some inv => do G.failure o p (← r inv) "adt"; pure v
     | none => pure v
   | none => pure v
+
+/-- `quotientRepresentation`: the representation of the value `re` of a quotient on the path `p`:
+the construction that its symbol is of, or a representative read once on the path (`rep`), whose
+value, unless a symbol, is defined by a symbol of its own (`q`). -/
+def quotRep (o : Ops) (p re : SmtTerm) : G SmtTerm := do
+  let s ← get
+  match s.builds.lookup re with
+  | some rr => pure rr
+  | none =>
+  match s.reads.lookup (p, re) with
+  | some rep => pure rep
+  | none => do
+    let rep ← G.fresh o "rep" (o.sortOf re)
+    -- the definition of the representative by its meaning, which the checker adds as a step
+    -- (`addDefinitions`); Inox prints no clause of it
+    G.guarded p (.eq rep re) repTag
+    G.meaning rep re
+    G.readValue o p re
+    G.noteRead p re rep
+    pure rep
 
 mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
@@ -503,7 +560,10 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.meaning r (.ite c' t' el')
       pure r
     | e =>
-      if o.partialFns && o.construction e && (o.guard e).isSome then
+      match o.quotArg e with
+      | some x => do pure (o.reselect e (← quotRep o p (← rec o n p fs x none)))
+      | none =>
+      if (o.classOf e).isSome || (o.partialFns && o.construction e && (o.guard e).isSome) then
         recCons o (fun a => rec o n p fs a none) p fs e
       else recOp o (fun a => rec o n p fs a none) p fs e
 

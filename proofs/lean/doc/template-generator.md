@@ -45,10 +45,17 @@ with the bodies of functions generated on their parameters and then instantiated
 rather than on the arguments (`function body` 1,814 / 1,834); 14,125 with the constructions of
 sorts with an invariant (`recCons`: the construction is bound to a fresh symbol that the path
 defines as it, and, unless the facts hold the guard, the failure of the invariant of that symbol is
-a clause; `adt failure` 103 / 127, `adtselector failure` 330 / 377). The `adt definition` and
-`adtselector definition` clauses that are left are of quotients (the construction of a quotient is
-an application of a free function, and its selectors read the representative), which the model
-keeps outside.
+a clause; `adt failure` 103 / 127, `adtselector failure` 330 / 377); 14,541 with quotients
+(`adt definition` 105 / 359, `adtselector definition` 110 / 226, `if-expr then`, `else` 1,304,
+1,280 / 1,369). A construction of a quotient is bound to a fresh symbol (`abs`) defined as the
+class of the construction (`Ops.classOf`, an application of a free function) and of the meaning of
+the construction, which the path then keeps (`St.builds`); a read of the representative of a value
+(`quotRep`, `quotientRepresentation`) is that construction where the value is the symbol of one,
+and otherwise a representative read once per path and value (`rep`, `St.reads`), of the meaning of
+the value, which is defined by a symbol of its own (`q`) unless a symbol. The representative has no
+printed clause: the model defines it by its meaning under the path (tag `repTag`, left out of
+`Clauses.all`), which is the step that the checker adds for it (`addDefinitions`). The equalities
+of quotients (`quotient-equality`) are not modeled yet.
 
 The rest are the cases that the model doesn't cover yet: the guards of selectors and of
 constructors with invariants, the ranks of calls, uninterpreted calls, typings, quantifiers and
