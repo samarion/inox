@@ -630,15 +630,13 @@ theorem site_call_keep {o : Ops} {s : SmtTerm} {as : List SmtTerm} (h : List.For
   rw [forall₂_out_keep h hk, withArgsOf_argsOf]
 
 /-- **A site, under the literals that the check makes of its blocker**: the check reads the conditions of its
-path by their values (`red`) where they don't clash (`clashK`, else the check accepts the call for that, and
-`NoHiddenClash` for the two forms that it doesn't look for), where the literals are closed (`ClosedB`,
-`closedB_under`), and where the generator keeps the arguments of the call and the call has no marks, the call that it emits is the plain source call, which evaluation reaches (`Reach`). So, where `w`
+path by their values (`red`) where they don't clash (`clashK`, else the check accepts the call for that), and
+where the generator keeps the arguments of the call and the call has no marks, the call that it emits is the plain source call, which evaluation reaches (`Reach`). So, where `w`
 is the substitution of the parameters on these source terms, the site meets the premise of
 `enablesSemBQ_of_reach`. -/
 theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
     {start e₀ g fi : SmtTerm} {P : List PathRow}
-    (hC : ClosedB (p.withNorm (p.under (w g)))) (hcl : clashK (p.withNorm (p.under (w g))) = false)
-    (hH : NoHiddenClash (p.withNorm (p.under (w g))))
+    (hcl : clashK (p.withNorm (p.under (w g))) = false)
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w b = .UConst s T)
     (hlink : ∀ L s, WithinU L true e₀ s → ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
@@ -651,7 +649,7 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
   obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
   obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
   obtain ⟨U, hU, hwu⟩ := Within.used hwi
-  refine ⟨U, _, fun x v hx => red_of_dec_clash hC hcl hH
+  refine ⟨U, _, fun x v hx => red_of_dec_clash hcl
     (dec_of_under p hF hw hrow hconst (hlink U _ hwu) hL (x, v) (hU _ hx) hx), hwu.within.reach hf, hc,
     ⟨L, hwi⟩, fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
@@ -673,15 +671,14 @@ kept (`KeptConds`). -/
 theorem site_red_kept {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
     (hwc : ∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T)
     {start e₀ g fi : SmtTerm} {P : List PathRow}
-    (hC : ClosedB (p.withNorm (p.under (w g)))) (hcl : clashK (p.withNorm (p.under (w g))) = false)
-    (hH : NoHiddenClash (p.withNorm (p.under (w g))))
+    (hcl : clashK (p.withNorm (p.under (w g))) = false)
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hblk : ∀ q ∈ P, Blk o q.1) (hkept : KeptConds o e₀)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
       Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ (∃ L', Within L' true e₀ s) ∧
       ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
-  site_red hO p hw hC hcl hH hrow (rowConst_of_blk hwc hblk)
+  site_red hO p hw hcl hrow (rowConst_of_blk hwc hblk)
     (fun U s hu _ _ c _ extra _ ho => linkedIn_of_kept (noFalse_of_clashK hcl) hw (hkept U s hu).1
       (hkept U s hu).2.1 (hkept U s hu).2.2 c extra ho) hs
 

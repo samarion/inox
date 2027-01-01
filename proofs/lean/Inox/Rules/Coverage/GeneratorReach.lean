@@ -817,7 +817,7 @@ theorem noFalse_of_clashK (h : clashK K = false) : NoFalse K := by
   have : clashK K = true := by
     unfold clashK
     simp only [Bool.or_eq_true, List.any_eq_true]
-    exact .inl ⟨_, hm, by simp⟩
+    exact .inl (.inl ⟨_, hm, by simp⟩)
   simp [this] at h
 
 theorem noTrue_of_clashK (h : clashK K = false) : NoTrue K := by
@@ -825,7 +825,7 @@ theorem noTrue_of_clashK (h : clashK K = false) : NoTrue K := by
   have : clashK K = true := by
     unfold clashK
     simp only [Bool.or_eq_true, List.any_eq_true]
-    exact .inl ⟨_, hm, by simp⟩
+    exact .inl (.inl ⟨_, hm, by simp⟩)
   simp [this] at h
 
 end
