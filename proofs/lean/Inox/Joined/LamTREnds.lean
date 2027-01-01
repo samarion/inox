@@ -234,7 +234,7 @@ theorem stepAt_op (hN : (∃ qs, Os = O.withAnswers qs) ∧ ∃ qt, Ot = O.withA
   | k + 7 => exact absurd h (by cases e <;> simp [evalPart])
 
 /-- **An operation on related values** has a related value. -/
-theorem op_vals {qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : List (Id × Ty)} {T : Ty}
+theorem op_vals {qr qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : List (Id × Ty)} {T : Ty}
     (hok : tcE (pCs P) (pSs P) GT σ Γ e = some T) {Ts : List Ty} (hTs : tcL (pCs P) (pSs P) GT σ Γ (kidsE e) = some Ts)
     {tys : List TypeBinding} (hag : TyAgree σ tys) (htys : leafTys l σ tys) {xs ys : List Value}
     (hxy : TRLasked Ws P l (erase_all Ts) xs ys) {vs1 vs2 : List Binding} {Oa Ob : Oracle} {k m : Int}
@@ -242,7 +242,7 @@ theorem op_vals {qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : Li
     (hys : eval_list Ob P true m (.Env tys vs2) (kidsE e) = .Ok ys) :
     ∃ e' E1 E2, eval Oa P true k (.Env tys vs1) e = eval Oa P true k E1 e' ∧
       eval Ob P true m (.Env tys vs2) e = eval Ob P true m E2 e' ∧
-      ER (TRq Ws P l (erase T)) (eval (O.withAnswers qt) P true n E1 e')
+      ER (TRq Ws P l (erase T)) (eval (O.withAnswers qr) P true n E1 e')
         (fun m => eval (O.withAnswers qt) P true m E2 e') := by
   have hlen : ∀ {es : List Expr} {Us : List Ty}, tcL (pCs P) (pSs P) GT σ Γ es = some Us → es.length = Us.length := by
     intro es
@@ -269,14 +269,14 @@ theorem op_vals {qt : Question → Bool} {e : Expr} (ho : opE e = true) {Γ : Li
     eval_reKid ho hxs (lookups_eval (bind_look hnd hb1)), eval_reKid ho hys (lookups_eval (bind_look hnd hb2)), ?_⟩
   have ht : tcL (pCs P) (pSs P) GT σ (ids.zip Ts ++ []) (ids.map .Variable) = some Ts := by
     rw [vars_typed hz, tcL_erased' hTs]
-  refine stepAt_op (Q := .all) (I := fun _ _ _ _ => True) hO hM hC hGT ⟨⟨qt, rfl⟩, ⟨qt, rfl⟩⟩ hop (fun a ha => ?_)
+  refine stepAt_op (Q := .all) (I := fun _ _ _ _ => True) hO hM hC hGT ⟨⟨qr, rfl⟩, ⟨qt, rfl⟩⟩ hop (fun a ha => ?_)
     _ T tys _ _ ((tcE_reKid ho hTs ht).symm.trans hok) hE
     (leafEnv_bind (fun x T a h => by simp [ibVarTy] at h) hxy.2.1 hb1)
     (leafEnv_bind (fun x T a h => by simp [ibVarTy] at h) hxy.2.2 hb2) hag htys
     ⟨fun _ _ => ⟨hb hb1, hb hb2⟩⟩ (partsOk_all _ _) trivial
   rw [hkids] at ha
   obtain ⟨x, -, rfl⟩ := List.mem_map.1 ha
-  exact stepAt_ops hM hC hGT ⟨⟨qt, rfl⟩, ⟨qt, rfl⟩⟩ (fun h => by cases h) (fun a ha => by cases ha) rfl
+  exact stepAt_ops hM hC hGT ⟨⟨qr, rfl⟩, ⟨qt, rfl⟩⟩ (fun h => by cases h) (fun a ha => by cases ha) rfl
 end
 
 /-! ## Conjunctions, disjunctions and entries -/
@@ -590,7 +590,7 @@ theorem end_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → EndAt Ws (O.withAnswe
           obtain ⟨h1, h2, h3⟩ := hX.flip ⟨h, ha, hb⟩
           obtain ⟨t1, t2, t3⟩ := ih ⟨t, ta, tb⟩
           exact ⟨.cons h1 t1, .cons h2 t2, .cons h3 t3⟩
-      obtain ⟨e', E1, E2, h1, h2, h3⟩ := op_vals (Ws := Ws) (l := l') (qt := qt) hR hM (hC m) hGT ho hok hTs hag hX.tys'
+      obtain ⟨e', E1, E2, h1, h2, h3⟩ := op_vals (Ws := Ws) (l := l') (qr := qt) (qt := qt) hR hM (hC m) hGT ho hok hTs hag hX.tys'
         (hsl ⟨hx1, hx2, hx3⟩) hys hxs
       rw [h1] at hw
       rw [h2] at hst

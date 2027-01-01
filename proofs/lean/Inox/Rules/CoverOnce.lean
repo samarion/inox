@@ -307,7 +307,8 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
       exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
       substClauses r cov ++
-      asmClauses p D S Γ qs Rf.isEmpty ++ X
+      asmClauses p D S Γ qs Rf.isEmpty ++
+      (if Rf.isEmpty then bodyCxClauses D S p J r.fresh else []) ++ X
   { src, reached, enables, query
     clauses := Thunk.mk fun _ => entailCache [] chains.get r.baseLits
     chains

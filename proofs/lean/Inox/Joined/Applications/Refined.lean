@@ -1180,24 +1180,6 @@ theorem comps_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Vals}
     · cases hk
 end
 
-/-- The integer variables of the query that the link gives any value: the skolems of the
-quantifiers of the input that hold, which no variable of the input is lowered to and which are no
-witnesses. -/
-def cxVars (R : InputRead) (L : Link) (Γt : List (Id × Ty)) : List Id :=
-  (Γt.map Prod.fst).filter fun y => L.pre y == none && ((L.wkeys R).lookup y).isNone &&
-    (Γt.lookup y matches some .IntegerType) && (L.lc.lookup y).isNone && L.sd.all (·.2.1 != y) &&
-    !L.swPart y
-
-open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
-/-- The base clauses are true in the models that agree with the values `bs` of the variables of
-the query but for any integer value of one of `cxVars`. -/
-def SkolemsFree (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (r : TermSteps)
-    (L : Link) (bs : List Binding) : Prop :=
-  ∀ y ∈ cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query), ∀ M, model_wf M →
-    Agrees G O P (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M → ∀ i,
-    ∀ t ∈ r.base, __smtx_model_eval (Inox.Fresh.setConst (nm y) .Int M (.Numeral i))
-      (__eo_to_smt t) = .Boolean true
-
 /-- The proposition whose negation holds fails. -/
 theorem ftruth_propNot_true {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
     {a : Expr} (h : ftruth G O P n env (.PropNot a) = .Ok true) :

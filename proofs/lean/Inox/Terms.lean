@@ -3145,6 +3145,11 @@ def cxDefsAt (applied : List (String × Nat)) (terms : List Term) :
     | i, (k, n) :: rest, ts =>
       if k == "Counterexample" then
         ((ts.take n).filterMap fun t => match t with
+          -- the split of a set that the typing of the counterexample unfolds, `(=> g (= c
+          -- (set.union (set.insert e empty) r)))`, says what its element and its rest are where it
+          -- is not empty, not what `c` is: `c` stays the counterexample
+          | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) _)
+              (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _)) => none
           | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c) u) =>
             if (asConst (__eo_to_smt c)).isSome then some (i, c, u, g) else none
           | _ => none) ++ go (i + 1) rest (ts.drop n)
@@ -3512,6 +3517,14 @@ def callsOn (s : Term) : Term → List Term
   | t@(.Apply f a) => if a == s && f matches .UConst _ _ then [t] else callsOn s f ++ callsOn s a
   | _ => []
 
+/-- The term holds of any values of its constants: a conjunction of `true` and of equalities of a
+term with itself. -/
+def trivialExpr : Term → Bool
+  | .Boolean true => true
+  | .Apply (.Apply (.UOp .and) a) b => trivialExpr a && trivialExpr b
+  | .Apply (.Apply (.UOp .eq) a) b => a == b
+  | _ => false
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -3715,7 +3728,16 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .Apply (.Apply (.UOp .eq) c) _ => (constNumber c).any own.contains && fresh.any (·.const == c)
       | _ => false
     let witSrcs := exprTerms.filter fun e => isWitSrc e && !mentionsNone fresh e
-    let kept := exprTerms.filter (mentionsNone fresh) ++ negs
+    -- a source expression that holds of any values, `(and (= t t) true)`, as that of an instance of a quantifier
+    -- whose condition compares a value with itself, is left out where it mentions a value that an instance
+    -- makes: it would make that value a variable of the query, which its definition can't be a step of
+    let madeNames := addClauseNames {} (defs.filterMap fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) _ => some v
+      | _ => none)
+    let ofMade (e : Term) : Bool := trivialExpr e && (addClauseNames {} [e]).toList.any madeNames.contains
+    let kept := exprTerms.filter (fun e => mentionsNone fresh e && !ofMade e) ++ negs
+    -- they are facts instead, as `Certify.withoutRefl` makes the base clauses that say nothing
+    let refls := exprTerms.filter fun e => mentionsNone fresh e && ofMade e
     let keptNames := addClauseNames {} (terms.take nq ++ kept)
     -- the function values that a witness compares and that are elements of sets of the query, with the rests
     -- of these sets, are variables of the query too (`unfoldTypings`)
@@ -3993,9 +4015,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let falses := unreachedDefs fresh defs (unreached ++ freeBlockers fresh defs facts).eraseDups
     let entries := factEntries checked counts ruleTerms (fresh ++ fresh0)
-    let tags := entries.map (·.2.2) ++
+    let tags := refls.map (fun _ => none) ++ entries.map (·.2.2) ++
       (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
-    let facts := facts ++ cyclic ++ strict
+    let facts := refls ++ facts ++ cyclic ++ strict
     .ok { assums := [], base,
           fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
             (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
@@ -4008,7 +4030,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           expressions := exprs.length, negs := negs.length, splits := splitEqs,
           foldable := exprTerms.any fun e => !mentionsNone fresh e && !witSrcs.contains e,
           completeBase := completeBase.length,
-          kinds := entries.map (fun (k, c, _) => (k, c)) ++
+          kinds := refls.map (fun _ => ("Reflexive", .atom "true")) ++ entries.map (fun (k, c, _) => (k, c)) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
             (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
             strict.map fun _ => ("Define", .atom "guarded"),
