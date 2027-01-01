@@ -95,17 +95,39 @@ def orderCycles (sts : List Step) : List Step :=
   let (sts, n) := orderStepsPlaced sts
   if n == sts.length then sts else sts.take n ++ componentOrder (sts.drop n)
 
+/-- The operands of the conjunction `t`, `n` deep. -/
+def andParts : Nat → Term → List Term
+  | n + 1, .Apply (.Apply (.UOp .and) a) b => andParts n a ++ andParts n b
+  | _, .Boolean true => []
+  | _, t => [t]
+
+/-- Whether the proposition `b` is a conjunction that has `c` or is false, with the definitions `defs` in
+place, `n` deep: so is a failure in the body of a call, which is one only where the call starts, or the
+failure of an assumption that the solver never needed. -/
+def holdsOnlyWith (defs : @Std.HashMap SmtTerm Term smtBEq _) (c : SmtTerm) : Nat → Term → Bool
+  | 0, _ => false
+  | n + 1, b => (andParts 100 b).any fun t =>
+    let t := __eo_to_smt t
+    smtBEq.beq t c || smtBEq.beq t (.Boolean false) || match defs.get? t with
+      | some rhs => holdsOnlyWith defs c n rhs
+      | none => false
+
 /-- The steps of `r` where each target that starts no call, or doesn't mean that its calls give
 values, has all its blockers, those of the facts `(=> b c)` included, and where the steps that
-depend on each other are next to each other. -/
+depend on each other are next to each other. A blocker that only holds where the target does
+(`holdsOnlyWith`) says nothing of it, and stays a fact. -/
 def arrangement (r : TermSteps) : List Step :=
   let sem := TermTab.addAll ∅ (semTargets r)
   let whole := TermTab.addAll ∅ ((cycTargets r).filter (!sem.contains ·))
+  let defs : @Std.HashMap SmtTerm Term smtBEq _ := r.fresh.foldl (fun m st =>
+    match st with
+    | .define c rhs => m.insert (__eo_to_smt c) rhs
+    | _ => m) ∅
   -- the other blockers of each of these
   let more : @Std.HashMap SmtTerm (List Term) smtBEq _ := r.facts.foldr (fun t m => match t with
     | .Apply (.Apply (.UOp .imp) b) c =>
       let c := __eo_to_smt c
-      if whole.contains c then m.insert c (b :: m.getD c []) else m
+      if whole.contains c && !holdsOnlyWith defs c 4 b then m.insert c (b :: m.getD c []) else m
     | _ => m) ∅
   orderCycles (if more.isEmpty then r.fresh else r.fresh.map fun st => match st with
     | .enables c bs => .enables c (bs ++ more.getD (__eo_to_smt c) []).eraseDups
@@ -121,12 +143,6 @@ def cyclicReps (sts : List Step) : List Term :=
 /-- The steps `sts` with those that `f` changes, and the clauses of these. -/
 def changed (f : Step → Option Step) (sts : List Step) : List Step × List Term :=
   (sts.map fun st => (f st).getD st, (sts.filter fun st => (f st).isSome).flatMap Step.clauses)
-
-/-- The operands of the conjunction `t`, `n` deep. -/
-def andParts : Nat → Term → List Term
-  | n + 1, .Apply (.Apply (.UOp .and) a) b => andParts n a ++ andParts n b
-  | _, .Boolean true => []
-  | _, t => [t]
 
 /-- What the proposition `b` says of other constants than those of `names`, which the steps `sts` define: the operands
 of the conjunction that defines it, or of itself, that mention none of these. -/
@@ -270,5 +286,35 @@ theorem arranged_same (r : TermSteps) : (arranged r).assums = r.assums ∧ (arra
 theorem arranged_assums (r : TermSteps) : (arranged r).assums = r.assums := (arranged_same r).1
 
 theorem arranged_trusted (r : TermSteps) : (arranged r).trusted = r.trusted := (arranged_same r).2
+
+/-- The targets that facts of the certificate give a blocker, `(=> b c)`: the solver finds more blockers of a target as it
+goes, and only the first is that of its step. -/
+def lateTargets (r : TermSteps) : Std.HashSet SmtTerm :=
+  .ofList (r.facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) c => match __eo_to_smt c with
+      | .UConst s T => some (.UConst s T)
+      | _ => none
+    | _ => none)
+
+/-- `r` where fewer targets mean that their calls give values: only those whose step depends on itself through others, or
+which have further blockers after it (`lateTargets`). All the blockers of the other targets come before them, so
+that these can mean that one of their blockers holds. That says more than that their calls give values: evaluation goes
+through the calls where it does, with the tests on the way to them. None where no target changes its meaning. -/
+def openStarts (r : TermSteps) : Option TermSteps :=
+  let late := lateTargets r
+  let alone := (blocksOf r.fresh).foldl (init := (∅ : Std.HashSet SmtTerm)) fun m b => match b with
+    | [.enables c _] => let c := __eo_to_smt c; if late.contains c then m else m.insert c
+    | _ => m
+  if r.starts.any fun q => alone.contains (__eo_to_smt q.1) then
+    some { r with starts := r.starts.filter fun q => !alone.contains (__eo_to_smt q.1) }
+  else none
+
+theorem openStarts_same {r r' : TermSteps} (h : openStarts r = some r') :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  unfold openStarts at h
+  dsimp only at h
+  split at h
+  · cases h; exact ⟨rfl, rfl⟩
+  · cases h
 
 end Inox.Rules

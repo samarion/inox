@@ -553,11 +553,14 @@ and maps of integers, Booleans, reals, strings and unsigned bit-vectors, the map
 any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
 the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
 of the variable of the query (`quotCapCtx`). Those
-lifted to functions capture sets and maps of integers, Booleans, reals, strings and
-unsigned bit-vectors (`collIdB`) and values of datatypes without quotients, of instances that have no types to
-check (`plainPairsB`) or of `flatInsts` (`flatCapB`, by `flat_up`), as the query's values of these are
-lowerings of values of the input (`quotCapB`, `Certify/QuotLams.lean`). Lifted lambdas that capture values of
-datatypes with an invariant are refused, as the query's value of one need not satisfy it. Such a lambda may give a function value,
+lifted to functions capture any variable of the query, and any term of a type that reaches no real nor
+function (`capValB`, `Certify/Lambdas.lean`): a scalar, set, map, tuple or datatype, also with quotients inside.
+The query's value of such a term need not be what a value of the input is lowered to, as with a tree that
+isn't the representative of its class, or a value of a datatype whose invariant doesn't hold. The function that
+the lambda is lifted to then answers `-1`, the code of no function value (`deadFill`,
+`Lowered/QuotientLams.lean`). The graph never answers the applications of that code, so the clauses that
+state their results hold. Terms with reals inside are captured where they are made of variables of the input
+(`quotCapB`, `Certify/QuotLams.lean`). Such a lambda may give a function value,
 or take and give values of datatypes with fields of function types that the program doesn't compare
 (`Link.clsSortL`, `Joined/QuotModel.lean`). They take the comparison of function
 values by the extensional equality at the types that the query compares by their results (`fnXq`,

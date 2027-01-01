@@ -200,10 +200,10 @@ theorem LamsCert.subst_of_check
   obtain ⟨Gia, hwi⟩ := hwi
   obtain ⟨Gea, hwe⟩ := hwe
   have hgi : TypeOfSubst.Ground (LC.insts C R0) := by
-    simp only [relInstsOk, Bool.and_eq_true] at hli
+    simp only [relInstsOk_def, Bool.and_eq_true] at hli
     exact ground_of hli.1 hgri
   have hge : TypeOfSubst.Ground (LC.instsE C R0 Re) := by
-    simp only [relInstsOk, Bool.and_eq_true] at hle
+    simp only [relInstsOk_def, Bool.and_eq_true] at hle
     exact ground_of hle.1 hgr
   have hF := progFit_of hb hpf hef
   intro ps b ctx xs c hm

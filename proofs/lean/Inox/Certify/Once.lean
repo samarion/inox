@@ -117,6 +117,18 @@ def solutionWhyWithW (on : Bool) (certificate : Logos.Sexp) (acc : Thunk (Except
     let Fs := failTysOf on certificate
     if Fs.isEmpty then none else why (Ls ++ Fs)
 
+/-- `partialWhy`, with what `inputSolutionWhyW` takes. -/
+def partialWhyW (certificate : Logos.Sexp) (acc : Thunk (Except String (Checked × List Steps))) : Option String :=
+  match partialFulls certificate with
+  | some Ts => inputSolutionWhyW (_inst := ⟨true, Ts, allLoose⟩) certificate acc <|>
+      if Ts.isEmpty then none else inputSolutionWhyW (_inst := ⟨true, [], allLoose⟩) certificate acc
+  | none => none
+
+/-- What `certifyWhy` says of one certificate, with what `inputSolutionWhyW` takes. -/
+def certifyOneW (certificate : Logos.Sexp) (acc : Thunk (Except String (Checked × List Steps))) : Option String :=
+  if partialFirst certificate then partialWhyW certificate acc <|> solutionWhyWithW false certificate acc
+  else solutionWhyWithW false certificate acc <|> partialWhyW certificate acc
+
 /-- What Logos accepts of the certificate, with the readings of its script with each of its
 hints. -/
 def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Steps) :=
@@ -125,7 +137,7 @@ def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Step
 /-- `certifyWhy`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyP (certificate : Logos.Sexp) : Option String :=
   (certificatesOf certificate).findSome? fun certificate =>
-    solutionWhyWithW false certificate (Thunk.mk fun _ => acceptTable certificate)
+    certifyOneW certificate (Thunk.mk fun _ => acceptTable certificate)
 
 /-- `certifyWhyTotal`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyTotalP (certificate : Logos.Sexp) : Option String :=
@@ -144,22 +156,26 @@ theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
     have h1 : (hintsOf certificate checked).findSome?
         ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?
-          (fun (tups, h) => hintedWhy certificate checked tups h) := by
-      congr 1
+          (fun (tups, h) => hintedWhy certificate checked tups h) :=
+      congrArg (fun f => (hintsOf certificate checked).findSome? f)
+        (funext fun (tups, h) => hintedWhyS_eq certificate checked tups h)
     rw [h1]
+
+theorem partialWhyW_eq (certificate : Logos.Sexp) :
+    partialWhyW certificate (Thunk.mk fun _ => acceptTable certificate) = partialWhy certificate := by
+  unfold partialWhyW partialWhy
+  cases partialFulls certificate <;> simp only [inputSolutionWhyW_eq]
 
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by
   funext certificate
   unfold certifyWhy certifyWhyP
-  congr 1
-  funext c
-  simp only [solutionWhyWith_eq_1, solutionWhyWithW, inputSolutionWhyW_eq]
+  refine congrArg (fun f => (certificatesOf certificate).findSome? f) (funext fun c => ?_)
+  simp only [solutionWhyWith_eq_1, certifyOneW, solutionWhyWithW, partialWhyW_eq, inputSolutionWhyW_eq]
 
 @[csimp] theorem certifyWhyTotal_eq_P : @certifyWhyTotal = @certifyWhyTotalP := by
   funext certificate
   unfold certifyWhyTotal certifyWhyTotalP
-  congr 1
-  funext c
+  refine congrArg (fun f => (certificatesOf certificate).findSome? f) (funext fun c => ?_)
   simp only [solutionWhyWith_eq_1, solutionWhyWithW, inputSolutionWhyW_eq]
 
 end Inox.Certify

@@ -76,7 +76,7 @@ theorem call_false_of_with {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeB
   have hq : ∀ P env p, (fun _ => true : Question → Bool) (.assumption_holds P env p) = true :=
     fun _ _ _ => rfl
   have h1 : call_with O (fun _ => true) P true n f tps tenv vs = .Ok r := 
-    call_with_mono (fun _ => eval_with_mono_k (fun _ _ => rfl) _ _ (Nat.le_refl _)) f tps tenv vs _ h
+    call_with_mono (fun _ => eval_with_mono_k (fun _ _ _ => rfl) _ _ (Nat.le_refl _)) f tps tenv vs _ h
   rw [← call_with_ft (fun _ => eval_with_false_true (hq P) _)] at h1
   rw [← call_with_answer', call_with_congr' (qa' := fun _ => true) (fun h => Bool.noConfusion h)]
   exact h1

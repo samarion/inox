@@ -6,6 +6,7 @@ public import Inox.Joined.RelOracle
 public import Inox.NormalForm
 public import Inox.BoundTyping
 public import Inox.Joined.FreeVars
+public import Inox.Joined.Assumes
 public import Inox.Intended
 public import Inox.Canon
 public import Inox.QEquiv
@@ -426,10 +427,23 @@ def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
     | .Ok (.Constructor _ s _) => some s
     | _ => none
 
-/-- The function of an instance: a function of the program, or an uninterpreted function. -/
+/-- Expressions are compared by `exprBeq`, and types by `tyBeq`: in this file only, as the definitions of
+the semantics compare them classically. -/
+@[implicit_reducible] def decExpr : DecidableEq Expr := fun a b =>
+  decidable_of_iff (exprBeq a b = true) ⟨exprBeq_eq a b, fun h => h ▸ exprBeq_refl a⟩
+
+@[implicit_reducible] def decTy : DecidableEq Ty := fun a b =>
+  decidable_of_iff (tyBeq a b = true) ⟨tyBeq_eq a b, fun h => h ▸ tyBeq_refl a⟩
+
+attribute [local instance] decExpr decTy
+
+/-- The function of an instance: a function of the program, or an uninterpreted function. The instance
+of an assumption is of the proposition `p` that it assumes, with the types `σ` of its type parameters
+and `Γ` of its variables. -/
 inductive Callee where
   | DefinedFun (g : Id)
   | UninterpretedFun (f : Id)
+  | Assumption (p : Expr) (σ Γ : List (Id × Ty))
   deriving DecidableEq
 
 /-- The instance of `k` at the type arguments `tps`, with the types of its parameters and of its
@@ -510,9 +524,38 @@ def eqVars (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e
     | some T => eqTy ss (eqSorts cs ss false) false T
     | none => false
 
+/-- `σ` and `σ'` give the same types without refinements. -/
+def substSame (σ σ' : List (Id × Ty)) : Bool :=
+  (σ.map (·.1) ++ σ'.map (·.1)).all fun x =>
+    ebeq (erase (esubst (fun y => σ.lookup y) (.TypeParameter x)))
+      (erase (esubst (fun y => σ'.lookup y) (.TypeParameter x)))
+
+/-- `Γ` and `Γ'` give the free variables of `e` the same types without refinements. -/
+def ctxSame (Γ Γ' : List (Id × Ty)) (e : Expr) : Bool :=
+  (fvE e).all fun z => match ibVarTy Γ z, ibVarTy Γ' z with
+    | some T, some T' => ebeq (erase T) (erase T')
+    | _, _ => false
+
+/-- The assumption of `p` is an instance of `GT`, with the types that `σ` and `Γ` give. -/
+def assumedAt (GT : List (Callee × List Ty × List Ty × Ty)) (σ Γ : List (Id × Ty)) (p : Expr) : Bool :=
+  GT.any fun q => match q.1 with
+    | .Assumption p' σ0 Γ0 => exprBeq p' p && substSame σ0 σ && ctxSame Γ0 Γ p
+    | _ => false
+
 /-- The free variables of `e` are variables of `Γ`. -/
 def ctxVars (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   (fvE e).all fun z => (ibVarTy Γ z).isSome
+
+/-- The variables of `rest` that occur free in `e`, at the erasures of their types in `Γ`, of which
+`rest` is a suffix: those that the lambda `e` captures (`free_ctx` of the semantics). -/
+def freeTc (e : Expr) (Γ : List (Id × Ty)) : List (Id × Ty) → List Param
+  | [] => []
+  | (x, _) :: rest =>
+    if occurs_free x e then
+      match ibVarTy Γ x with
+      | some t => .Param x (erase t) :: freeTc e Γ rest
+      | none => freeTc e Γ rest
+    else freeTc e Γ rest
 
 mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
@@ -624,8 +667,10 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List T
     | some (.ADTType _ _) => some .BooleanType
     | _ => none
   | .Lambda ps b =>
-    let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
-    (tcE cs ss GT σ ((param_ids ps).zip (erase_all Ts) ++ Γ) b).map (.FunctionType (erase_all Ts))
+    if ctxVars Γ e && declared_params ss (freeTc e Γ Γ) then
+      let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
+      (tcE cs ss GT σ ((param_ids ps).zip (erase_all Ts) ++ Γ) b).map (.FunctionType (erase_all Ts))
+    else none
   | .Application f args => match tcE cs ss GT σ Γ f, tcL cs ss GT σ Γ args with
     | some (.FunctionType Ts U), some As => if tysSame As Ts then some U else none
     | _, _ => none
@@ -703,7 +748,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List T
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ =>
     if ctxVars Γ e then some .PropType else none
-  | .PropAssume p b => if eqVars cs ss Γ p then tcE cs ss GT σ Γ b else none
+  | .PropAssume p b => if eqVars cs ss Γ p || assumedAt GT σ Γ p then tcE cs ss GT σ Γ b else none
   | _ => none
 
 /-- The pairs `es` have keys of the type `K` and values of the type `V`. -/
@@ -729,6 +774,170 @@ def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List T
     | some T, some Ts => some (T :: Ts)
     | _, _ => none
 end
+
+/-! ## The type check of propositions -/
+
+section PropCheck
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
+  (σ : List (Id × Ty))
+
+/-- The types of the parameters `ps` in the context of the body of a quantifier or of a lambda. -/
+def paramCtx (ps : List Param) : List (Id × Ty) :=
+  (param_ids ps).zip (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+
+mutual
+/-- The proposition `p` type checks in the context `Γ`: its operands and the bodies of its quantifiers
+are Boolean expressions that type check, or such propositions, and so are the predicates in the types
+of the parameters of its quantifiers. -/
+def propTc (Γ : List (Id × Ty)) (p : Expr) : Bool :=
+  match p with
+  | .Forall ps b => paramsTc Γ ps && operTc (paramCtx σ ps ++ Γ) b
+  | .PropAnd es | .PropOr es => opersTc Γ es
+  | .PropNot a => operTc Γ a
+  | .PropImplies a b | .PropEquals a b => operTc Γ a && operTc Γ b
+  | .PropIf c a b => operTc Γ c && operTc Γ a && operTc Γ b
+  | _ => false
+termination_by (sizeOf p, 0)
+
+/-- `e` is a Boolean expression that type checks, or a proposition that does. -/
+def operTc (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  isTy .BooleanType (tcE cs ss GT σ Γ e) || propTc Γ e
+termination_by (sizeOf e, 1)
+
+/-- `operTc` of each expression. -/
+def opersTc (Γ : List (Id × Ty)) (es : List Expr) : Bool :=
+  match es with
+  | [] => true
+  | e :: rest => operTc Γ e && opersTc Γ rest
+termination_by (sizeOf es, 2)
+
+/-- The predicates in the type `T` type check in the context `Γ`. -/
+def tyTc (Γ : List (Id × Ty)) (T : Ty) : Bool :=
+  match T with
+  | .RefinementType x u p => tyTc Γ u && operTc ((x, erase (esubst (fun y => σ.lookup y) u)) :: Γ) p
+  | .TupleType ts => tysTc Γ ts
+  | .SetType u | .BagType u => tyTc Γ u
+  | .MapType u w => tyTc Γ u && tyTc Γ w
+  | .FunctionType ts u => tysTc Γ ts && tyTc Γ u
+  | .PiType ps u => paramsTc Γ ps && tyTc (paramCtx σ ps ++ Γ) u
+  | .SigmaType ps u => paramsTc Γ ps && tyTc ((paramCtx σ ps).reverse ++ Γ) u
+  | _ => true
+termination_by (sizeOf T, 0)
+
+/-- `tyTc` of each type. -/
+def tysTc (Γ : List (Id × Ty)) (Ts : List Ty) : Bool :=
+  match Ts with
+  | [] => true
+  | T :: rest => tyTc Γ T && tysTc Γ rest
+termination_by (sizeOf Ts, 0)
+
+/-- `tyTc` of the types of parameters, each in the context of those before it. -/
+def paramsTc (Γ : List (Id × Ty)) (ps : List Param) : Bool :=
+  match ps with
+  | [] => true
+  | .Param x T :: rest => tyTc Γ T && paramsTc ((x, erase (esubst (fun y => σ.lookup y) T)) :: Γ) rest
+termination_by (sizeOf ps, 0)
+end
+end PropCheck
+
+/-- Each variable of `rest` that occurs free in `e` and that `Γ` types is in `freeTc e Γ rest`, at
+the erasure of its type. -/
+theorem mem_freeTc {e : Expr} {Γ : List (Id × Ty)} {x : Id} {T : Ty} (hx : ibVarTy Γ x = some T)
+    (hf : occurs_free x e = true) :
+    ∀ {rest : List (Id × Ty)}, (∃ p ∈ rest, p.1 = x) → Param.Param x (erase T) ∈ freeTc e Γ rest
+  | [], ⟨_, hp, _⟩ => by cases hp
+  | (y, U) :: rest, ⟨p, hp, hpx⟩ => by
+    simp only [freeTc]
+    rcases List.mem_cons.1 hp with rfl | hp
+    · subst hpx
+      simp only [hf, ↓reduceIte, hx, List.mem_cons, true_or]
+    · have ih := mem_freeTc hx hf (rest := rest) ⟨p, hp, hpx⟩
+      split
+      · split <;> simp [ih]
+      · exact ih
+
+theorem declared_params_mem {ss : List ADTSort} :
+    ∀ {ps : List Param}, declared_params ss ps = true → ∀ {x : Id} {T : Ty},
+      Param.Param x T ∈ ps → declared_type ss T = true
+  | [], _, _, _, hm => by cases hm
+  | .Param y U :: ps, h, x, T, hm => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hm with he | hm
+    · cases he; exact h.1
+    · exact declared_params_mem h.2 hm
+
+/-- What a check that gives no type unless `c` gives where it gives one. -/
+theorem ite_none_some {c : Prop} [Decidable c] {α : Type} {x : Option α} {T : α}
+    (h : (if c then x else none) = some T) : x = some T := by
+  split at h
+  · exact h
+  · cases h
+
+/-- The type check of a lambda that gives a type is that of its body. -/
+theorem tcE_lam_body {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
+    {b : Expr} {T : Ty} (h : tcE cs ss GT σ Γ (.Lambda ps b) = some T) :
+    (tcE cs ss GT σ ((param_ids ps).zip (erase_all ((param_types ps).map
+      (esubst fun x => σ.lookup x))) ++ Γ) b).map
+        (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))) = some T := by
+  rw [tcE] at h
+  exact ite_none_some h
+
+/-- `freeTc` holds declared types where the variables of `rest` that occur free in `e` have
+declared types in `Γ`. -/
+theorem declared_freeTc {ss : List ADTSort} {e : Expr} {Γ : List (Id × Ty)} :
+    ∀ {rest : List (Id × Ty)}, declared_params ss (freeTc e Γ rest) = true ↔
+      ∀ x T, (∃ p ∈ rest, p.1 = x) → ibVarTy Γ x = some T → occurs_free x e = true →
+        declared_type ss (erase T) = true
+  | [] => by simp [freeTc, declared_params]
+  | (y, U) :: rest => by
+    have ih := declared_freeTc (ss := ss) (e := e) (Γ := Γ) (rest := rest)
+    simp only [freeTc]
+    constructor
+    · intro h x T ⟨p, hp, hpx⟩ hx hf
+      have h' : declared_params ss (freeTc e Γ rest) = true := by
+        split at h
+        · split at h
+          · simp only [declared_params, Bool.and_eq_true] at h; exact h.2
+          · exact h
+        · exact h
+      rcases List.mem_cons.1 hp with rfl | hp
+      · simp only at hpx; subst hpx
+        simp only [hf, ↓reduceIte, hx, declared_params, Bool.and_eq_true] at h
+        exact h.1
+      · exact ih.1 h' x T ⟨p, hp, hpx⟩ hx hf
+    · intro h
+      have h' := ih.2 fun x T ⟨p, hp, hpx⟩ hx hf => h x T ⟨p, List.mem_cons_of_mem _ hp, hpx⟩ hx hf
+      split
+      · next hf =>
+        split
+        · next t ht =>
+          simp only [declared_params, Bool.and_eq_true]
+          exact ⟨h y t ⟨(y, U), .head _, rfl⟩ ht hf, h'⟩
+        · exact h'
+      · exact h'
+
+/-- `declared_freeTc` of the whole context. -/
+theorem declared_freeTc_self {ss : List ADTSort} {e : Expr} {Γ : List (Id × Ty)} :
+    declared_params ss (freeTc e Γ Γ) = true ↔
+      ∀ x T, ibVarTy Γ x = some T → occurs_free x e = true → declared_type ss (erase T) = true :=
+  ⟨fun h x T hx hf => declared_freeTc.1 h x T (ibVarTy_mem hx) hx hf,
+    fun h => declared_freeTc.2 fun x T _ hx hf => h x T hx hf⟩
+
+/-- A lambda that type checks captures variables of its context of declared types only (up to
+erasure). -/
+theorem tcE_lam_captures {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
+    {b : Expr} {U : Ty} (h : tcE cs ss GT σ Γ (.Lambda ps b) = some U) :
+    ∀ x T, ibVarTy Γ x = some T → occurs_free x (.Lambda ps b) = true →
+      declared_type ss (erase T) = true := by
+  intro x T hx hf
+  rw [tcE] at h
+  split at h
+  · next hd =>
+    simp only [Bool.and_eq_true] at hd
+    exact declared_params_mem hd.2 (mem_freeTc hx hf (ibVarTy_mem hx))
+  · cases h
 
 /-- The type parameters of the typing substitution `σ` stand, without refinements, for what the
 type environment `tys` of the evaluation resolves them to; those that `σ` leaves are left by
@@ -896,13 +1105,41 @@ theorem tyAgree_bind {σ : List (Id × Ty)} {tenv : List TypeBinding} (h : TyAgr
 def pIs : Program → List Interpretation
   | .Program _ _ _ is _ _ => is
 
+/-- The assumptions of `p` with the types `σ` and `Γ` and of `q` with `σ'` and `Γ'` are the same, up to
+the names of variables and of type parameters (`same-assumption`). -/
+def SameAsm (p : Expr) (σ Γ : List (Id × Ty)) (q : Expr) (σ' Γ' : List (Id × Ty)) : Prop :=
+  ∃ (ta tb : List TypeBinding) (ps : List IdPair),
+    (∀ rho t u qs, pair_type ta tb rho t u = some qs →
+      erase (esubst (fun x => σ.lookup x) t) = erase (esubst (fun x => σ'.lookup x) u)) ∧
+    pair_expr ta tb [] p q = some ps ∧
+    ∀ x y, IdPair.IdPair x y ∈ ps → (ibVarTy Γ x).map erase = (ibVarTy Γ' y).map erase
+
+/-- The body of a function assumes `p`, about variables of types that `eqVars` leaves out, and `p` type
+checks, or so does a proposition whose assumption is the same (`SameAsm`), in some steps. -/
+inductive AsmOk (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
+    (GT : List (Callee × List Ty × List Ty × Ty)) : Expr → List (Id × Ty) → List (Id × Ty) → Prop where
+  | base {p : Expr} {σ Γ : List (Id × Ty)} (hv : eqVars cs ss Γ p = false) (hf : fnsAssume fs p = true)
+      (hp : propTc cs ss GT σ Γ p = true) : AsmOk fs cs ss GT p σ Γ
+  | step {p q : Expr} {σ Γ σ' Γ' : List (Id × Ty)} (h : AsmOk fs cs ss GT q σ' Γ')
+      (hs : SameAsm q σ' Γ' p σ Γ) : AsmOk fs cs ss GT p σ Γ
+
+theorem AsmOk.imp {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {GT GT' : List (Callee × List Ty × List Ty × Ty)}
+    (h : ∀ p σ Γ, propTc cs ss GT σ Γ p = true → propTc cs ss GT' σ Γ p = true) {p : Expr} {σ Γ : List (Id × Ty)}
+    (ha : AsmOk fs cs ss GT p σ Γ) : AsmOk fs cs ss GT' p σ Γ := by
+  induction ha with
+  | base hv hf hp => exact .base hv hf (h _ _ _ hp)
+  | step _ hs ih => exact .step ih hs
+
 /-- An instance `(f, tps, Ts, U)` of `GT` of a function of the program is at its declared types
 at the type arguments, up to erasure, and its body type checks at its result type, in the context
 of the types of its parameters, with its type parameters bound to the type arguments. One of an
 uninterpreted function is at type arguments of the program's sorts, and the interpretation that
 evaluation calls there, if any, has a parameter for each type of `Ts`, and its body type checks at
 the result type, in the context of these types and of no type parameters, as evaluation binds only
-its parameters. -/
+its parameters. One of an assumption is of a proposition that the body of a function assumes, about variables
+of types that `eqVars` leaves out, and that type checks with the types of its type parameters and
+variables, up to names (`AsmOk`). -/
 def InstOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
     Callee × List Ty × List Ty × Ty → Prop
   | (.DefinedFun g, tps, Ts, U) => ∃ nm tparams ids pts r body,
@@ -917,6 +1154,9 @@ def InstOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
         .Ok (.Interpretation f' us ps pts r body) ∧
       ps.length = Ts.length ∧ (erase_all Ts = erase_all pts ∧ erase U = erase r) ∧
       tcE (pCs P) (pSs P) GT [] (ps.zip Ts) body = some (erase U)
+  | (.Assumption p σ Γ, tps, Ts, U) =>
+    (tps = [] ∧ Ts = [] ∧ U = .BooleanType) ∧
+      AsmOk (progFuns P) (pCs P) (pSs P) GT p σ Γ
 
 /-- The instances of `GT` are consistent with the program (`InstOk`). -/
 def GTOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
@@ -1838,14 +2078,28 @@ def TEnvq (Ws : Oracle → Prop) (P : Program) (l : Leaf) (Γ : List (Id × Ty))
     TRq Ws P l (erase T) a a') ∧
   (∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck → lookup_var vs2 x = .Stuck)
 
-/-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
-def TvHq (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
+/-- What `GT` assumes for the answers of `Os` holds for those of `Ot`, in related environments. -/
+def AsmAt (Ws : Oracle → Prop) (Os Ot : Oracle) (P : Program) (l : Leaf) : Prop :=
+  ∀ GT, GTOk P GT → ∀ {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding}
+    {vs1 vs2 : List Binding}, assumedAt GT σ Γ p = true → TEnvq Ws P l Γ vs1 vs2 →
+    leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
+    Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
+    Os.assumption_holds P (capture (.Env tys vs1) p) p = true →
+    Ot.assumption_holds P (capture (.Env tys vs2) p) p = true
+
+/-- Type-checked bodies in environments of `TEnvq` have related values: the first evaluation with
+the fuel `n` and the answers of `Os`, the second with those of `Ot`. -/
+def TvHt (Ws : Oracle → Prop) (Os Ot : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
   ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 →
     TyAgree σ tys → leafTys l σ tys →
     Side l ((CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) ∧ (leafEnv l Γ vs1 ∧ leafEnv l Γ vs2) ∧
       ∃ r : Root, (r.tys = tys ∧ Rooted r.ctx r.vs1 Γ vs1 ∧ Rooted r.ctx r.vs2 Γ vs2) ∧
         partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true) →
-    ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
+    ER (TRq Ws P l (erase T)) (eval Os P true n (.Env tys vs1) e) (fun m => eval Ot P true m (.Env tys vs2) e)
+
+/-- `TvHt` with the answers of `O` on both sides. -/
+abbrev TvHq (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
+  TvHt Ws O O P l n
 
 /-- `TEnvq` without a leaf relation. -/
 abbrev TEnv (Ws : Oracle → Prop) (P : Program) := TEnvq Ws P none
@@ -2710,26 +2964,29 @@ theorem eval_uninterpreted (O : Oracle) (P : Program) (guarded : Bool) (fuel : I
   all_goals rfl
 
 section
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} {n : Int} (hW : Ws O)
-  (hpred : 0 < n → TvHq Ws O P l (n - 1))
-include hW hpred
+variable {Ws : Oracle → Prop} {Os Ot : Oracle} {P : Program} {l : Leaf} {n : Int} (hW : Ws Ot)
+  (hmono : l = none → ∀ {n : Int} {f r : Value} {xs : List Value}, apply Os P true n f xs = .Ok r →
+    apply Ot P true n f xs = .Ok r)
+  (hpred : 0 < n → TvHt Ws Os Ot P l (n - 1))
+include hW hmono hpred
 
 theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g : Value},
     TRq Ws P l' T f g → l' = l → ∀ {Ts : List Ty} {U : Ty}, T = .FunctionType Ts U →
     ∀ {xs ys : List Value}, TRLq Ws P l Ts xs ys →
       List.Forall₂ (leafAsks l) Ts xs → List.Forall₂ (leafAsks l) Ts ys →
-      ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys)
+      ER (TRq Ws P l U) (apply Os P true n f xs) (fun m => apply Ot P true m g ys)
   | _, _, _, _, .comp h hL _ _, hl', _, _, hT, _, _, hxy, hgx, hgy => fun r hr => by
     obtain ⟨N, r1, hrr, hN⟩ := tr_apply_leaf_aux hl h hl' hT hxy hgx hgy r hr
     subst hl'
     cases hT
-    obtain ⟨N2, r2, h2, hk⟩ := (hl _ rfl).2.2 _ _ _ _ hL _ _ hxy hgy O hW N r1 (hN N (Int.le_refl _))
+    obtain ⟨N2, r2, h2, hk⟩ := (hl _ rfl).2.2 _ _ _ _ hL _ _ hxy hgy Ot hW N r1 (hN N (Int.le_refl _))
     exact ⟨N2, r2, hk _ hrr, h2⟩
   | _, _, _, _, .sem (hs := hs) _ _ _, hl', _, _, _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hs
   | _, _, _, _, .fo _ res bnd hrel hev _ _ _ _ _ _, hl', _, _, hT, xs, ys, hxy, _, _ => fun r hr => by
     subst hl'
     cases hT
-    exact ⟨_, _, hrel Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr, hev Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr⟩
+    have hr := hmono rfl hr
+    exact ⟨_, _, hrel Ws Ot n xs ys r (fun _ h => h) hW (trl_relL hxy) hr, hev Ws Ot n xs ys r (fun _ h => h) hW (trl_relL hxy) hr⟩
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy, hgx, hgy =>
     fun r hr => by
     subst hl'
@@ -2773,10 +3030,10 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
 theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
     (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys)
     (hx : List.Forall₂ (leafAsks l) Ts xs) (hy : List.Forall₂ (leafAsks l) Ts ys) :
-    ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
-  tr_apply_leaf_aux hW hpred hl hfg rfl rfl hxy hx hy
+    ER (TRq Ws P l U) (apply Os P true n f xs) (fun m => apply Ot P true m g ys) :=
+  tr_apply_leaf_aux hW hmono hpred hl hfg rfl rfl hxy hx hy
 
-omit hW hpred in
+omit hW hmono hpred in
 /-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
 less fuel keeps the relation. -/
 theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : FnsOk P GT) {g : Id}
@@ -2790,15 +3047,15 @@ theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : Fns
         Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
         leafEnv l (ids.zip q.2.2.1) vs1 ∧ leafEnv l (ids.zip q.2.2.1) vs2 →
         ER (TRq Ws P l (erase (erase q.2.2.2)))
-          (eval O P true (n - 1) (.Env (bind_types tparams tps0 tenv) vs1) body)
-          (fun m => eval O P true m (.Env (bind_types tparams tps0 tenv) vs2) body))
+          (eval Os P true (n - 1) (.Env (bind_types tparams tps0 tenv) vs1) body)
+          (fun m => eval Ot P true m (.Env (bind_types tparams tps0 tenv) vs2) body))
     {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
     (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
-    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
+    ER (TRq Ws P l (erase U)) (call Os P true n g tps0 tenv xs) (fun m => call Ot P true m g tps0 tenv ys) := by
   intro r hr
   unfold findInst findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
@@ -2854,7 +3111,7 @@ theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : Fns
       · cases hr
       · cases hr
 
-omit hW hpred in
+omit hW hmono hpred in
 /-- A call of an instance of `GT` of an uninterpreted function on related arguments, given that the
 evaluation of the body of its interpretation with less fuel keeps the relation. -/
 theorem tr_interp_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
@@ -2866,16 +3123,17 @@ theorem tr_interp_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
         TEnvq Ws P l (ps.zip q.2.2.1) vs1 vs2 →
         Side l (CtxBound (ps.zip q.2.2.1) vs1 body ∧ CtxBound (ps.zip q.2.2.1) vs2 body) →
         leafEnv l (ps.zip q.2.2.1) vs1 ∧ leafEnv l (ps.zip q.2.2.1) vs2 →
-        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env [] vs1) body)
-          (fun m => eval O P true m (.Env [] vs2) body))
+        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval Os P true (n - 1) (.Env [] vs1) body)
+          (fun m => eval Ot P true m (.Env [] vs2) body))
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
     (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
-    (htps : erase_all (O.resolve_all tenv tps0) = tps) :
-    ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
-      (fun m => callInterp O P true m f tps0 tenv ys) := by
+    (htps : erase_all (Os.resolve_all tenv tps0) = tps)
+    (hres : Os.resolve_all tenv tps0 = Ot.resolve_all tenv tps0) :
+    ER (TRq Ws P l (erase U)) (callInterp Os P true n f tps0 tenv xs)
+      (fun m => callInterp Ot P true m f tps0 tenv ys) := by
   intro r hr
   unfold findInterp findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
@@ -2923,7 +3181,7 @@ theorem tr_interp_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
           rw [hqe, erase_erase] at hrr
           refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
           dsimp only
-          rw [callInterp, dite_eq_right (by omega)]
+          rw [callInterp, dite_eq_right (by omega), ← hres]
           simp only [hfd, hbs']
           exact hN (m - 1) (by omega)
         · cases hr
@@ -2931,7 +3189,7 @@ theorem tr_interp_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
       · cases hr
       · cases hr
 
-omit hW in
+omit hW hmono in
 /-- A call of an instance of `GT` on related arguments. -/
 theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
@@ -2941,7 +3199,7 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
     (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
     [htd : Side l (erase_all (Intended.resolveA tenv tps0) = tps)] :
-    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) := by
+    ER (TRq Ws P l (erase U)) (call Os P true n g tps0 tenv xs) (fun m => call Ot P true m g tps0 tenv ys) := by
   have hqt : ∀ q ∈ GT, (q.1 = .DefinedFun g ∧ erase_all q.2.1 = tps) → ∀ L, l = some L →
       ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
         lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
@@ -2955,7 +3213,7 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
           (by rw [hqt']; exact htd.out L rfl) _ rfl⟩⟩) hg hxy hx hy hag
 
 
-omit hW in
+omit hW hmono in
 /-- A call of an instance of `GT` of an uninterpreted function on related arguments. -/
 theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {f : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
@@ -2963,13 +3221,14 @@ theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty 
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hx : List.Forall₂ (leafAsks l) (erase_all Ts) xs)
     (hy : List.Forall₂ (leafAsks l) (erase_all Ts) ys)
-    (htps : erase_all (O.resolve_all tenv tps0) = tps) :
-    ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
-      (fun m => callInterp O P true m f tps0 tenv ys) :=
+    (htps : erase_all (Os.resolve_all tenv tps0) = tps)
+    (hres : Os.resolve_all tenv tps0 = Ot.resolve_all tenv tps0) :
+    ER (TRq Ws P l (erase U)) (callInterp Os P true n f tps0 tenv xs)
+      (fun m => callInterp Ot P true m f tps0 tenv ys) :=
   tr_interp_body hGT (fun hn q hq hqf _ _ _ _ _ _ hf w1 w2 hok hE hB hG =>
     hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil (fun L h => (hl L h).2.1.tys_interp)
       ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
-      subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf _ rfl⟩⟩) hg tps0 tenv hxy hx hy htps
+      subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf _ rfl⟩⟩) hg tps0 tenv hxy hx hy htps hres
 end
 
 /-- Related function values applied to related arguments, without a leaf relation. -/
@@ -2977,7 +3236,7 @@ theorem tr_apply {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hW
     {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g)
     {xs ys : List Value} (hxy : TRL Ws P Ts xs ys) :
     ER (TR Ws P U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
-  tr_apply_leaf hW (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
+  tr_apply_leaf hW (fun _ => id) (fun h => tvh_iff.mp (hpred h)) leafOk_none hfg hxy
     (asksL_none hxy).1 (asksL_none hxy).2
 
 end Inox.Joined

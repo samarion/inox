@@ -3416,6 +3416,19 @@ def strictDefs (fresh : List Step) (syms : List Term) : List Step × List Term :
     | .defineGuarded c _ _ => if syms.contains c then st.clauses else []
     | _ => [])
 
+/-- The symbols `c` of the facts `(=> c d)` that no step of `fresh` and no definition of `defs` defines,
+such as the failure of the assumption of a call where the solver never needed what it means. They may
+be false: all that is known of them is what holds where they do. -/
+def freeBlockers (fresh : List Step) (defs facts : List Term) : List Term :=
+  let names := addClauseNames {} (fresh.map (·.const) ++ defs.filterMap fun d => match d with
+    | .Apply (.Apply (.UOp .eq) v) _ => some v
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => some v
+    | _ => none)
+  facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) c@(.UConst _ _)) (.UConst _ _) =>
+      if (addClauseNames {} [c]).toList.any names.contains then none else some c
+    | _ => none
+
 /-- The definitions `(= c false)` of the symbols `c` of `syms` that are the symbol of no step of
 `fresh` or definition of `defs`: the failure of a call that cannot fail is a symbol that the
 certificate declares and only says is unreachable, or that only the definition of another
@@ -3556,10 +3569,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instance is read with the definitions of the local symbols of its body in place
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths: the names of the certificate say what these are on
-    -- every path, such as the whole disjunction for the symbol of its last disjunct
+    -- every path, such as the whole disjunction for the symbol of its last disjunct. The symbols of values
+    -- have the definitions of their clauses: a name may give that of a representative the value itself, where it is its own
+    let isBool := fun (c : Term) => decide (__smtx_typeof (__eo_to_smt c) = .Bool)
     let cxsAt := cxDefsAt counts ruleTerms
     let closed := closeAll (cxsAt.map fun (i, c, u, g) =>
-      if (cxsAt.find? (·.1 == i)).any (·.2.1 == c) then (c, u, g) else
+      if !isBool c || (cxsAt.find? fun e => e.1 == i && isBool e.2.1).any (·.2.1 == c) then (c, u, g) else
       let m := defs.findSome? fun d => match d with
         | .Apply (.Apply (.UOp .eq) v) m => if v == c && v != m then some m else none
         | _ => none
@@ -3569,8 +3584,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- define the local symbols of the paths of its body, which aren't counterexamples; those of
     -- values, such as that of the representative that its body compares the counterexample with,
     -- may come before it
-    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1 &&
-      decide (__smtx_typeof (__eo_to_smt e.2.1) = .Bool)
+    let cxAt := cxsAt.filter fun e => !truthLits.contains e.2.1 && isBool e.2.1
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
     let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
@@ -3958,7 +3972,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
-    let falses := unreachedDefs fresh defs unreached
+    let falses := unreachedDefs fresh defs (unreached ++ freeBlockers fresh defs facts).eraseDups
     let entries := factEntries checked counts ruleTerms (fresh ++ fresh0)
     let tags := entries.map (·.2.2) ++
       (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none

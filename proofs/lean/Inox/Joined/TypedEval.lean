@@ -709,7 +709,8 @@ macro "kid_ok" : tactic => `(tactic|
 
 /-- An expression whose evaluation comes to lambdas of `Q` alone is of `Q`, if `Q` has all else. -/
 theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {Q : Parts}
-    (hc : ∀ g, Q.call g = true) (hct : ∀ c, Q.ctor c = true) (hp : Q.prop = true) (hu : Q.unint = true) :
+    (hc : ∀ g, Q.call g = true) (hct : ∀ c, Q.ctor c = true) (hp : Q.prop = true) (hu : Q.unint = true)
+    (ha : ∀ Γ p, Q.asm Γ p = true) :
     ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ,
       (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) →
       partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true
@@ -717,7 +718,7 @@ theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
   | s + 1, e, hs, Γ, h => by
     have ih : ∀ (e : Expr), sizeOf e < s → ∀ Γ,
         (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) →
-        partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true := partsOk_of_lams hc hct hp hu s
+        partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true := partsOk_of_lams hc hct hp hu ha s
     have ihL : ∀ es : List Expr, sizeOf es < s → (∀ a ∈ es, a ∈ valKids e) →
         partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true := fun es hes hk =>
       partsOkL_iff.2 fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) Γ
@@ -742,7 +743,7 @@ theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
       · rw [hu]; rfl
     all_goals
       simp at hs
-      simp only [partsOk, hc, hct, hp, hu, Bool.and_eq_true, true_and]
+      simp only [partsOk, hc, hct, hp, hu, ha, Bool.and_eq_true, true_and]
       try (repeat' apply And.intro)
       all_goals first
         | kid_ok
@@ -985,7 +986,8 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
     intro e hs σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag v hv
     -- the values of scalar types are those that the typed relation gives
     by_cases hsc : scalarTy T = true
-    · obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag v hv
+    · obtain ⟨w, hw⟩ := tr_typed (Ws := fun _ => True) trivial hO hM hGT hok
+        (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag hv
       exact tcv_of_tr_scalar hsc hw
     have IH : ∀ a U, sizeOf a < s → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ∀ v, eval O P true n (.Env tys vs) a = .Ok v →
@@ -1149,7 +1151,7 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
         · cases hok
       · cases hok
     case Lambda ps b =>
-      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some hok)
       rw [eval] at hv; cases hv
       simp only [capture, erase, erase_all_erase_all]
       have h := hL.at .lam hU hag hB.trim (ctxV_trim hE (.Lambda ps b))
@@ -1605,7 +1607,7 @@ theorem lamsAt_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : L
     (LamsAt A P GT σ r.ctx r.tys r.vs1 Γ e ∧ LamsAt A P GT σ r.ctx r.tys r.vs2 Γ e) ↔
       partsOk (leafParts (some (askLeaf A P rel)) GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
   refine ⟨fun h => ?_, fun h => ⟨fun Δ ps b hm => ?_, fun Δ ps b hm => ?_⟩⟩
-  · refine partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+  · refine partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ e (Nat.lt_succ_self _) Γ
       fun Δ ps b hm => leafParts_lam.2 fun L hL => ?_
     cases hL
     exact ⟨h.1.lam hm, h.2.lam hm⟩
@@ -1644,6 +1646,7 @@ instance [EvalAdmits A P] : Takes A P (some (askLeaf A P rel)) where
     ⟨EvalLams.apply hGT hb hbd1 hval1 hag hA1, EvalLams.apply hGT hb hbd2 hval2 hag hA2⟩
   tys := fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, fun _ hL => by cases hL; trivial⟩
   tysOk := fun _ _ hL => by cases hL; trivial
+  tcv := fun _ hL {_ _} h => by cases hL; exact h
 
 /-- `A` asks nothing of data. -/
 class DataFree (A : Ask) : Prop where
@@ -1709,8 +1712,10 @@ class KeepsAdmitted (O : Oracle) (P : Program) : Prop extends AdmitsCaptured (.a
   colls : CollsOk (.admitted O P) O P
   collsWith : ∀ {qa : Question → Bool}, O.ConsistentC qa →
     CollsOk (.admitted O P) (O.withAnswers qa) P
+  /-- what type-checked bodies assume holds alike in related environments -/
+  asms : AsmsAlike O P
 
-attribute [instance] KeepsAdmitted.admits KeepsAdmitted.colls
+attribute [instance] KeepsAdmitted.admits KeepsAdmitted.colls KeepsAdmitted.asms
 
 /-- `C` holds of the values of `f` at `xs`, with all answers that agree with determination. -/
 def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value → Prop) : Prop :=

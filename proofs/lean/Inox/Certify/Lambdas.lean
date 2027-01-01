@@ -282,10 +282,14 @@ A lambda that the body of a function creates is the call of a function of what i
 constant of the query that names it as that call (`Inox.liftDefined`). The equation of its
 applications has the terms of the captured variables in the place of these variables. -/
 
+/-- The condition that the definition `d` holds and `g` too. A test that holds is one with the value `true`. -/
+def defGuard (d : SmtTerm × SmtTerm) (g : SmtTerm) : SmtTerm :=
+  if d.2 = .Boolean true then .and d.1 g else .and (.eq d.1 d.2) g
+
 /-- The code of a lambda that the body of a function creates, in a query of the variables `Γ`: its body
 may read these, as where it names another lambda. -/
 def _root_.Inox.Joined.LiftLam.code (l : LiftLam) (D : List Data) (Γ : List (Id × Ty)) : LamCode where
-  guard := l.defs.foldr (fun d g => .and (.eq d.1 d.2) g)
+  guard := l.defs.foldr defGuard
     (substSmt (bindParams (ptys D (l.caps.map fun p => (p.id, p.ty))) (l.caps.map LiftCap.tm))
       (l.place.foldr .and (.Boolean true)))
   ctx := (l.caps.map fun p => (p.id, p.ty)) ++ Γ
@@ -625,14 +629,50 @@ def liftOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (l : LiftLam) : Bool :=
   liftOkB R { L0 with ur := [] } (dataOf r) (sigsR r) Γ l &&
     liftOkB R (L0.withRefs R r) (dataOf r) (sigsR r) Γ l
 
+/-- The tests of the constructors that the selections in `ts` need, of the datatypes `D` with others. -/
+def selTests (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
+  ((ts.flatMap subterms).filterMap fun
+    | .Apply (.DtSel s dd i _) a =>
+      if D.any fun d => decide (nm d.name = s) && decide (1 < d.ctors.length) then
+        some (.Apply (.DtTester s dd i) a) else none
+    | _ => none).dedup
+
+/-- The tests that the terms that `l` captures need (`selTests`), with those of the definitions of their constants. -/
+def _root_.Inox.Joined.LiftLam.tests (l : LiftLam) (D : List Data) : List SmtTerm :=
+  selTests D (l.caps.map LiftCap.tm ++ l.defs.map Prod.snd)
+
+/-- What `ok` accepts of the lambda `l`: `l` itself, or else `l` where the tests that what it captures needs hold
+(`LiftLam.tests`), or else `l` under the conditions of the places where the query has it, with these tests or without
+them, of which the conjuncts that `reads` says are kept. -/
+def liftPick (ok : LiftLam → Bool) (reads : LiftLam → SmtTerm → Bool) (D : List Data) (l : LiftLam) : List LiftLam :=
+  if ok l then [l] else
+    let placed (l : LiftLam) := (l.places.map fun ts => { l with place := ts.filter (reads l) }).filter ok
+    let ts := l.tests D
+    if ts.isEmpty then placed l else
+      let t := { l with defs := l.defs ++ ts.map (·, .Boolean true) }
+      if ok t then [t] else placed l ++ placed t
+
+omit [ByResults] in
+theorem liftPick_ok {ok : LiftLam → Bool} {reads : LiftLam → SmtTerm → Bool} {D : List Data} {l l' : LiftLam}
+    (h : l' ∈ liftPick ok reads D l) : ok l' = true := by
+  unfold liftPick at h
+  dsimp only at h
+  split at h
+  · next h0 => rw [List.mem_singleton.mp h]; exact h0
+  split at h
+  · exact (List.mem_filter.mp h).2
+  split at h
+  · next h0 => rw [List.mem_singleton.mp h]; exact h0
+  · exact (List.mem_append.mp h).elim (fun h => (List.mem_filter.mp h).2) fun h => (List.mem_filter.mp h).2
+
 /-- The lambdas of `liftLams` that the link accepts, those that it doesn't accept otherwise under the
-conditions of the places where the query has them, of which the conjuncts that `liftCond` reads are kept. -/
+tests that what they capture needs, or the conditions of the places where the query has them, of which the conjuncts
+that `liftCond` reads are kept (`liftPick`). -/
 def liftsOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LiftLam :=
   let L1 := { L0 with ur := [] }
-  (liftLams r (sigsR r) L0).flatMap fun l => if liftOk2 R r L0 l then [l] else
-    (l.places.map fun ts => { l with place := ts.filter fun t =>
-      !(liftCond R L1 (dataOf r) (sigsR r) { l with place := [t] }
-        (((L0.sig R).lams l.sig.name).elim [] (·.1))).isEmpty }).filter (liftOk2 R r L0)
+  (liftLams r (sigsR r) L0).flatMap (liftPick (liftOk2 R r L0) (fun l t =>
+    !(liftCond R L1 (dataOf r) (sigsR r) { l with place := [t] }
+      (((L0.sig R).lams l.sig.name).elim [] (·.1))).isEmpty) (dataOf r))
 
 /-- `liftOk2`, given what `lamOk2W` takes. -/
 def liftOk2W (R : InputRead) (L1 L2 : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
@@ -649,10 +689,9 @@ def liftsOfOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List LiftLam :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let L1 := { L0 with ur := [] }
   let L2 := L0.withRefs R r
-  ls.flatMap fun l => if liftOk2W R L1 L2 D S Γ l then [l] else
-    (l.places.map fun ts => { l with place := ts.filter fun t =>
-      !(liftCond R L1 D S { l with place := [t] }
-        (((L0.sig R).lams l.sig.name).elim [] (·.1))).isEmpty }).filter (liftOk2W R L1 L2 D S Γ)
+  ls.flatMap (liftPick (liftOk2W R L1 L2 D S Γ) (fun l t =>
+    !(liftCond R L1 D S { l with place := [t] }
+      (((L0.sig R).lams l.sig.name).elim [] (·.1))).isEmpty) D)
 
 omit [ByResults] in
 @[csimp] theorem liftsOf_eq_once : @liftsOf = @liftsOfOnce := by
@@ -1174,18 +1213,22 @@ theorem capCode_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} 
 
 /-- The guard of a lambda of the body of a function gives its definitions. -/
 theorem guard_defs {M : SmtModel} {g : SmtTerm} : ∀ {ds : List (SmtTerm × SmtTerm)},
-    __smtx_model_eval M (ds.foldr (fun d g => .and (.eq d.1 d.2) g) g) =
-      SmtValue.Boolean true →
+    __smtx_model_eval M (ds.foldr defGuard g) = SmtValue.Boolean true →
     (∀ d ∈ ds, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true) ∧
       __smtx_model_eval M g = SmtValue.Boolean true
   | [], h => ⟨fun _ hd => (List.not_mem_nil hd).elim, h⟩
-  | d :: ds, h => by
-    obtain ⟨h1, h2⟩ := (eval_and_true_iff M _ _).mp h
-    obtain ⟨h3, h4⟩ := guard_defs h2
-    refine ⟨fun d' hd => ?_, h4⟩
-    rcases List.mem_cons.mp hd with rfl | hd
-    · exact h1
-    · exact h3 d' hd
+  | (a, b) :: ds, h => by
+    simp only [List.foldr_cons, defGuard] at h
+    split at h
+    · next hb =>
+      subst hb
+      obtain ⟨h1, h2⟩ := (eval_and_true_iff M _ _).mp h
+      obtain ⟨h3, h4⟩ := guard_defs h2
+      exact ⟨List.forall_mem_cons.mpr
+        ⟨by simp [__smtx_model_eval, __smtx_model_eval_eq, native_veq, h1], h3⟩, h4⟩
+    · obtain ⟨h1, h2⟩ := (eval_and_true_iff M _ _).mp h
+      obtain ⟨h3, h4⟩ := guard_defs h2
+      exact ⟨List.forall_mem_cons.mpr ⟨h1, h3⟩, h4⟩
 
 /-- **The model of the captured variables.** Where the terms `ts` have the values `fs`, a term with these
 in the place of the constants `ps` has its value in a model where the constants are `fs`, and where the
@@ -2328,7 +2371,11 @@ theorem callParts_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     callParts R (L.withInBs bs) = callParts R L := rfl
 
 theorem callParts_interps (R : InputRead) (is : List Interpretation) (L : Link) :
-    callParts { R with interps := is } L = callParts R L := rfl
+    callParts { R with interps := is } L = callParts R L := by
+  funext D S u
+  unfold callParts
+  simp only [callTm_interps]
+  rfl
 
 theorem capCuts_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     capCuts R (L.withInBs bs) = capCuts R L := by
@@ -2387,9 +2434,7 @@ theorem liftsOf_ok {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) l = true := by
   have hl : liftOk2 R r L0 l = true := by
     obtain ⟨l0, -, h⟩ := List.mem_flatMap.mp hl
-    split at h
-    · next h0 => rw [List.mem_singleton.mp h]; exact h0
-    · exact (List.mem_filter.mp h).2
+    exact liftPick_ok h
   simp only [liftOk2, Bool.and_eq_true] at hl
   obtain ⟨_, rfl | rfl⟩ := hL.link
   · rw [← hl.1]; exact congrFun (congrFun (congrFun (congrFun (liftOkB_inBs R _ _) _) _) _) l

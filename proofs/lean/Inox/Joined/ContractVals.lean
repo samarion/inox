@@ -372,7 +372,7 @@ theorem value_of_terminates {P : Program} (hTW : O.Answered)
 /-- Under total functions, a function value that Inox may type has a value at every argument of the types
 of its parameters, where the typings of the closures that the oracle admits are determined. -/
 theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hD : ByResults.on → TypesDetR O R.program) : ParsOk O R.program (parTF R) := by
+    (hD : ByResults.on → partFns R.program = false → TypesDetR O R.program) : ParsOk O R.program (parTF R) := by
   intro T Us hT E w hw ho xs hxs
   unfold parTF at hT
   split at hT
@@ -387,7 +387,7 @@ theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O
   simp only [Bool.and_eq_true] at hc
   obtain ⟨⟨⟨on, htot⟩, hk⟩, hd⟩ := hc
   have hk : KnR true R.program (.FunctionType Us U) := hk
-  obtain ⟨β, hβ⟩ := ((hD on).fn (E := E) hk (admitted_of_tcv (noOpaque_of_typingWF hTW) (knR_erase _ hk) hw)).2.1
+  obtain ⟨β, hβ⟩ := ((hD on (by rw [partFns_program, htot]; rfl)).fn (E := E) hk (admitted_of_tcv (noOpaque_of_typingWF hTW) (knR_erase _ hk) hw)).2.1
   have hxs' : O.have_types R.program (.Env [] E) xs Us = true := hTW.detC _ _
     (detC_types_of_tcvl hTW (fun T hT x hx => by
       simp only [dataTys, Bool.and_eq_true, List.all_eq_true] at hd

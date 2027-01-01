@@ -1288,6 +1288,16 @@ def SameWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
     sameB R.program (instL gt) (keptFns R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true ∧
     lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
 
+/-- `lamsPure` of a lambda doesn't depend on the instances, whether the lambda type checks or not: it looks at no other lambda. -/
+theorem lamsPure_lambda {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+    {ps : List Param} {b : Expr} (h : lamsPure (pCs P) (pSs P) GT σ Γ (.Lambda ps b) = true) :
+    lamsPure (pCs P) (pSs P) GT' σ Γ (.Lambda ps b) = true :=
+  partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ _ (Nat.lt_succ_self _) Γ
+    fun _ _ _ hm => by
+      cases hm with
+      | lam => exact partsOk_lam .lam h
+      | kid ha _ => simp [valKids] at ha
+
 /-- The instances of `LamWf` are among some that Inox accepts, with which it holds too. -/
 theorem LamWf.ok {R : InputRead} (hX : InstsExt R) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : LamWf R Γ e T) : lamClosedIn (Γ.map Prod.fst) [] e = true ∧
@@ -1299,11 +1309,8 @@ theorem LamWf.ok {R : InputRead} (hX : InstsExt R) {Γ : List (Id × Ty)} {e : E
         lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true := by
   obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := h
   obtain ⟨gt', hgt', hA, hin⟩ := hX _ hgt
-  have hT0 : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2)))
-      (.Lambda [] e) = some (.FunctionType [] (erase T)) := by
-    simp [tcE, param_ids, param_types, hT]
   exact ⟨hc, gt', hgt', tcE_mono hA _ _ _ hT, fun on => ⟨gt, _, hgt.inOk hgt' hA hin, hT, hs on, hq⟩,
-    lamsPure_mono (P := R.program) hA hT0 hp, lamsPure_mono (P := R.program) hA hT hq⟩
+    lamsPure_lambda (P := R.program) hp, lamsPure_mono (P := R.program) hA hT hq⟩
 
 /-- Where the classes go by results, an expression of `LamWf` has the same results in environments of
 values of one class. -/

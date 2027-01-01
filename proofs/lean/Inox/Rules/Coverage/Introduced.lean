@@ -568,6 +568,19 @@ structure Inv (E : RuleEnv) (done : List App) (a : RuleAcc) : Prop where
   placed : ∀ t, Has done t → Placed a t
   /-- the clauses of the rules that introduce a symbol by themselves are those of its step -/
   steps : ∀ ρ : Intro, .inl ρ ∈ done → ρ.isEnables = false → ρ.step ∈ a.fresh.toList
+  /-- each target has a blocker -/
+  nonempty : ∀ i c bs, a.targets.get? i = some (c, bs) → bs.toList ≠ []
+  /-- each `Enables` step of a rule has its blocker -/
+  freshBlockers : ∀ c bs, Step.enables c bs ∈ a.fresh.toList → bs ≠ []
+
+theorem nonempty_insert {t : Std.HashMap Nat (Term × Array Term)}
+    (h : ∀ j c bs, t.get? j = some (c, bs) → bs.toList ≠ []) (i : Nat) (x : Term × Array Term)
+    (hx : x.2.toList ≠ []) : ∀ j c bs, (t.insert i x).get? j = some (c, bs) → bs.toList ≠ [] := by
+  intro j c bs hj
+  simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert] at hj
+  split at hj
+  · cases hj; exact hx
+  · exact h j c bs (by simpa [Std.HashMap.get?_eq_getElem?] using hj)
 
 theorem has_eq_false {a : RuleAcc} {c : Term} :
     a.has c = false ↔ ∀ st ∈ a.fresh.toList, constNumber st.const ≠ constNumber c := by
@@ -711,7 +724,8 @@ theorem Inv.addStep {E : RuleEnv} {done done' : List App} {a : RuleAcc} (h : Inv
     (hn : a.has st.const = false) (hf : st.isFact = false) (hk : Plain st)
     (hcl : ∀ t ∈ st.clauses, Has done' t ∨ Shared done' t)
     (hnew : ∀ t, Has done' t → Has done t ∨ t ∈ st.clauses)
-    (hsteps : ∀ ρ : Intro, .inl ρ ∈ done' → ρ.isEnables = false → .inl ρ ∈ done ∨ ρ.step = st) :
+    (hsteps : ∀ ρ : Intro, .inl ρ ∈ done' → ρ.isEnables = false → .inl ρ ∈ done ∨ ρ.step = st)
+    (hne : ∀ c bs, st = .enables c bs → bs ≠ []) :
     Inv E done' (a.step st) where
   const st' h' := by
     simp only [RuleAcc.step, Array.toList_push, List.mem_append, List.mem_singleton] at h'
@@ -740,6 +754,12 @@ theorem Inv.addStep {E : RuleEnv} {done done' : List App} {a : RuleAcc} (h : Inv
     · exact (h.placed t ht).mono (fun st h => by simp [RuleAcc.step, Array.mem_toList_iff.mp h])
         (fun _ h => h) (fun _ _ bs h => ⟨bs, h, fun _ h => h⟩) fun _ h => h
     · exact .inl ⟨st, by simp [RuleAcc.step], ht⟩
+  nonempty := h.nonempty
+  freshBlockers c bs h' := by
+    simp only [RuleAcc.step, Array.toList_push, List.mem_append, List.mem_singleton] at h'
+    rcases h' with h' | h'
+    · exact h.freshBlockers c bs h'
+    · exact hne c bs h'.symm
   steps ρ hρ he := by
     simp only [RuleAcc.step, Array.toList_push, List.mem_append, List.mem_singleton]
     exact (hsteps ρ hρ he).imp (h.steps ρ · he) id
@@ -770,6 +790,8 @@ theorem Inv.addFacts {E : RuleEnv} {done done' : List App} {a : RuleAcc} (h : In
     · refine .inr (.inr (.inr ?_))
       rw [Array.toList_append]; exact List.mem_append_right _ ht
   steps ρ hρ he := h.steps ρ (hsteps ρ hρ he) he
+  nonempty := h.nonempty
+  freshBlockers := h.freshBlockers
 
 theorem push_eq_append (a : RuleAcc) (t : Term) :
     a.fact t = { a with facts := a.facts ++ #[t] } := by
@@ -798,7 +820,8 @@ theorem Inv.dispatchTo {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E 
       refine {
         const := h.const, shape := h.shape, nodup := h.nodup,
         target := fun j c bs' hj => ?_, order := h.order, placed := fun t ht => ?_,
-        known := fun j hj => ?_, steps := h.steps }
+        known := fun j hj => ?_, steps := h.steps,
+        nonempty := nonempty_insert h.nonempty _ _ (by simp), freshBlockers := h.freshBlockers }
       · simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert] at hj
         split at hj
         · next hij =>
@@ -830,7 +853,8 @@ theorem Inv.dispatchTo {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E 
     refine {
       const := h.const, shape := h.shape, nodup := h.nodup,
       target := fun j c bs' hj => ?_, known := fun j hj => ?_, order := ?_, placed := fun t ht => ?_,
-      steps := h.steps }
+      steps := h.steps,
+        nonempty := nonempty_insert h.nonempty _ _ (by simp), freshBlockers := h.freshBlockers }
     · simp only [Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert] at hj
       split at hj
       · next hij =>
@@ -887,7 +911,8 @@ theorem Inv.other {E : RuleEnv} {done : List App} {a : RuleAcc} {kind : String} 
         ⟨i, T, b, r, rfl, rfl, hty⟩
       · rw [push_eq_append]
         exact h.addFacts hs _ (fun t' h => by simpa using hnew t' h) hst
-      · refine h.addStep hs hc (.inl hd) hn hf hk (fun t' ht => ?_)
+      · refine h.addStep (hne := fun c bs he => by
+            subst he; rintro rfl; simp [Step.clauses] at hcl) hs hc (.inl hd) hn hf hk (fun t' ht => ?_)
           (fun t' h => by simpa [hcl] using hnew t' h) fun ρ h he => .inl (hst ρ h he)
         rw [hcl, List.mem_singleton] at ht
         rw [has_append, has_singleton, ht]; exact .inl (.inr (by simp [App.group]))
@@ -901,7 +926,7 @@ theorem Inv.other {E : RuleEnv} {done : List App} {a : RuleAcc} {kind : String} 
             (done ++ [.inr (kind, ts0 ++ [Extend.mkImp g (Extend.mkEq l (.UConst i T))])]) :=
           ⟨fun _ h => h, fun _ h => h⟩
         rw [push_eq_append]
-        exact ha.addStep (st := .define (.UConst i T) l) hs' rfl (.inl hd) hn rfl ⟨nofun, rfl⟩
+        exact ha.addStep (st := .define (.UConst i T) l) (hne := fun _ _ he => by cases he) hs' rfl (.inl hd) hn rfl ⟨nofun, rfl⟩
           (fun t' ht => by
             obtain rfl := List.mem_singleton.mp ht
             exact .inr ⟨g, l, _, rfl, hself, hty⟩)
@@ -944,7 +969,8 @@ theorem Inv.enables {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E don
           const := fun st h' => ?_, shape := fun st h' => ?_, nodup := h.nodup,
           target := fun j c bs' hj => ?_, order := h.order, placed := fun t ht => ?_,
           known := fun j hj => ?_,
-          steps := fun ρ hρ he => h.steps ρ (hst ρ hρ he) he }
+          steps := fun ρ hρ he => h.steps ρ (hst ρ hρ he) he,
+          nonempty := nonempty_insert h.nonempty _ _ (by simp), freshBlockers := h.freshBlockers }
         · obtain ⟨i, T, h1, h2⟩ := h.const st h'
           exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
         · obtain ⟨h1, h2, h3⟩ := h.shape st h'
@@ -986,7 +1012,8 @@ theorem Inv.enables {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E don
       refine {
         const := fun st h' => ?_, shape := fun st h' => ?_, nodup := h.nodup,
         target := fun j c bs' hj => ?_, known := fun j hj => ?_, order := ?_, placed := fun t ht => ?_,
-        steps := fun ρ hρ he => h.steps ρ (hst ρ hρ he) he }
+        steps := fun ρ hρ he => h.steps ρ (hst ρ hρ he) he,
+          nonempty := nonempty_insert h.nonempty _ _ (by simp), freshBlockers := h.freshBlockers }
       · obtain ⟨i, T, h1, h2⟩ := h.const st h'
         exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
       · obtain ⟨h1, h2, h3⟩ := h.shape st h'
@@ -1035,7 +1062,7 @@ theorem Inv.enables {E : RuleEnv} {done : List App} {a : RuleAcc} (h : Inv E don
       refine {
         const := fun st h' => ?_, shape := fun st h' => ?_, nodup := h.nodup, known := h.known,
         target := fun j c bs' hj => ?_, order := h.order, placed := fun t ht => ?_,
-        steps := fun ρ hρ he => h.steps ρ (hst ρ hρ he) he }
+        steps := fun ρ hρ he => h.steps ρ (hst ρ hρ he) he, nonempty := h.nonempty, freshBlockers := h.freshBlockers }
       · obtain ⟨i, T, h1, h2⟩ := h.const st h'
         exact ⟨i, T, h1, h2.imp_right (hs.lit i)⟩
       · obtain ⟨h1, h2, h3⟩ := h.shape st h'
@@ -1128,7 +1155,11 @@ theorem rules_read {E : RuleEnv} : ∀ {todo done : List App} {a : RuleAcc} (k :
             · rw [List.filterMap_append, List.filterMap_cons, hl, List.nodup_append] at hd
               exact hd.2.2 j h2 j List.mem_cons_self rfl
           have hc : ρ.step.const = .UConst i T := ρ.step_const.trans hs
-          refine ⟨_, rule_intro E a he hn k, h.addStep (Sub.append ..) hc (.inr ?_)
+          refine ⟨_, rule_intro E a he hn k, h.addStep (hne := fun c bs hst => by
+              cases ρ with
+              | define g => cases g <;> cases hst
+              | enables => cases he
+              | _ => cases hst) (Sub.append ..) hc (.inr ?_)
             (by rw [ρ.step_const]; exact hn) ?_ ?_ (fun t ht => ?_) (fun t ht => ?_)
             fun ρ' h' _ => ?_⟩
           · rw [List.filterMap_append, List.filterMap_cons, hl]
@@ -1163,6 +1194,8 @@ theorem inv_nil (E : RuleEnv) : Inv E [] {} where
   order := List.Pairwise.nil
   placed := by rintro t ⟨p, h, -⟩; cases h
   steps := nofun
+  nonempty i c bs h := by simp at h
+  freshBlockers c bs h := by simp at h
 
 /-! ## The steps and the facts -/
 
@@ -1206,6 +1239,8 @@ structure Read (apps : List App) (sts : List Step) : Prop where
   clauses : ∀ st ∈ sts, ∀ t ∈ st.clauses, Has apps t ∨ Shared apps t ∨
     ∃ b c, t = Extend.mkImp b c ∧ Dispatch apps b c
   nodup : sts.Pairwise fun st st' => constNumber st.const ≠ constNumber st'.const
+  /-- each target has blockers -/
+  blockers : ∀ c bs, Step.enables c bs ∈ sts → bs ≠ []
 
 theorem mem_of_mem_joined {D : Std.HashMap Nat (Std.HashSet Nat)} {c b : Term} {bs : List Term}
     (h : b ∈ RuleAcc.joined D c bs) : b ∈ bs := by
@@ -1286,6 +1321,16 @@ theorem Inv.read {E : RuleEnv} {apps : List App} {a : RuleAcc} (h : Inv E apps a
       exact fun h => hij (Option.some.inj h)
     · obtain ⟨i, T, bs', -, rfl, h1⟩ := hen st' hst'
       exact h1 st hst
+  · intro c bs hst
+    rcases List.mem_append.mp hst with hst | hst
+    · exact h.freshBlockers c bs hst
+    · obtain ⟨i, T, bs', h1, he, -⟩ := hen _ hst
+      cases he
+      have hn := h.nonempty i _ bs' h1
+      unfold RuleAcc.joined
+      obtain ⟨x, xs, hx⟩ := List.exists_cons_of_ne_nil hn
+      rw [hx]
+      simp
 
 /-- Every clause of the rules is one of a step, or follows from a definition, or is an `Enables`
 clause that is a fact, or another fact. -/

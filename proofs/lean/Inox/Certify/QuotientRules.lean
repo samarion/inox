@@ -605,7 +605,7 @@ def quantVals (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm) (
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its counterexamples are ones
-(`cxAllsCheck`, `cxVacCheck`), no typing symbols guard its quantifiers, and each fact is covered in that model
+(`cxQueryB`), no typing symbols guard its quantifiers, and each fact is covered in that model
 (`coveredITX`, or `coveredITExt`, which takes longer) or follows from the facts before it (`coverAll`), where the symbols that the query
 doesn't constrain are false (`silentX`), and the clauses `X` and those of the predicates that `tot` marks
 (`predX`) hold, and the codes of the lambdas `T` have
@@ -614,7 +614,7 @@ def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : 
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
+    r.skolems.all (cxQueryB r) && r.guards.isEmpty &&
     (coverAll r true (withUnder r (callsX r (quantVals R r L X V T.run) X) ++ (silentX r ++ predX r tot))
       (Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (quantVals R r L X V T.run) X)) ||
     coverAll r true (withUnder r (callsX r (quantVals R r L X V T.run) X) ++ (silentX r ++ predX r tot)) fun t =>
@@ -639,7 +639,7 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheckAny r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
+    r.skolems.all (cxQueryB r) && r.guards.isEmpty &&
     let Rf := L.refinements R
     let typed := L.fnT.isEmpty
     let J := quantVals R r L X V T.run
@@ -1018,9 +1018,10 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
       Inox.Justified.CxOk r M := by
-    rcases (Bool.or_eq_true _ _).mp hcxA with h | h
-    · exact cxOk_of_alls hO hty hTQ hS_sig hP hEnv halls h
-    · exact fun M _ hw hB => Inox.Justified.cxOk_of_vac hty hw h hB
+    intro M hM hw hB c k q ψ hm hψ
+    rcases (Bool.or_eq_true _ _).mp (List.all_eq_true.mp hcxA _ hm) with h | h
+    · exact Inox.Justified.cx_of_vac hty hw h hB hψ
+    · exact cx_of_all hO hty hTQ hS_sig hP hEnv halls h M hM hw
   have hC : Inox.Rules.RulesCtx G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r
       (L.refinements R) :=

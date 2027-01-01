@@ -1056,25 +1056,46 @@ def LK.primLike : LK → Bool
   | .int | .prim | .bool | .real | .bv _ _ | .str => true
   | _ => false
 
-/-- The kinds of keys of tables: the Booleans and the bit-vectors of a positive width, signed or not.
-The values of the first two are lowered to themselves, and signed bit-vectors to the unsigned ones of
-the same bits. -/
+/-- The kinds of keys of tables: the Booleans, the bit-vectors of a positive width, signed or not,
+and the characters. The values of the first two are lowered to themselves, signed bit-vectors to the
+unsigned ones of the same bits, and characters to the unsigned bit-vectors of 16 bits of their
+codes. -/
 def LK.isTab : LK → Bool
   | .bool => true
   | .bv _ w => decide (0 < w)
   | .sbv w => decide (0 < w)
+  | .char | .rm => true
+  | .fp e s => decide (1 ≤ e) && decide (2 ≤ s)
   | _ => false
+
+/-- The bit patterns of `e + s` bits that are the canonical patterns of floating-point numbers of the
+format `e`, `s` (`c = true`), or that are not (`c = false`): the NaN patterns other than the canonical
+one. -/
+def fpTabBits (e s : Int) (c : Bool) : List Int :=
+  ((List.range (2 ^ (e + s).toNat)).map Int.ofNat).filter fun x => (fp_canonical e s x == x) == c
 
 /-- The values that the keys of a kind of keys of tables are lowered to. -/
 def LK.tabKeys : LK → List Value
   | .bool => tagKeys .BooleanType
   | .bv s w => tagKeys (.BVType s w)
   | .sbv w => tagKeys (.BVType false w)
+  | .char => tagKeys (.BVType false 16)
+  | .rm => [0, 1, 2, 3, 4].map (Value.BVV false 3)
+  | .fp e s => (fpTabBits e s true).map (Value.BVV false (e + s))
+  | _ => []
+
+/-- The values of the lowered type of the keys of a kind of keys of tables that no key of the kind is
+lowered to: the codes of 3 bits of no rounding mode, and the NaN patterns of floating-point numbers
+other than the canonical one. A table may store them, but no lookup of the map that it is the table of
+reads them. -/
+def LK.tabExtra : LK → List Value
+  | .rm => [5, 6, 7].map (Value.BVV false 3)
+  | .fp e s => (fpTabBits e s false).map (Value.BVV false (e + s))
   | _ => []
 
 /-- The kinds of keys of tables whose values are lowered to themselves: all but signed bit-vectors. -/
 def LK.selfTab : LK → Bool
-  | .sbv _ => false
+  | .sbv _ | .char | .rm | .fp _ _ => false
   | _ => true
 
 /-- Maps whose stored keys are of the type `A` and of the kind `k` are tables: the type is one of
@@ -2289,29 +2310,63 @@ def LookRel (Rk Rw : Value → Value → Prop) (xs : List MapEntry) (d : Value) 
 /-- The entries `xs` with the default `d` have the lookups of the table `xs'` with the default `d'`,
 over the keys `L` of a finite type, where keys are related by `Rk` and values by `Rw`: each key of
 `L` is related to a key that finds a related value in `xs`, each key of `xs` that finds another
-value than the default is related to one of `L` that finds a related value in `xs'`, the keys of `xs'` are among `L`, and the defaults
-are related, as are the values of the entries of `xs'` to some values, as those of `LookRel`. -/
-def TabRel (Rk Rw : Value → Value → Prop) (L : List Value) (xs : List MapEntry) (d : Value)
+value than the default is related to one of `L` that finds a related value in `xs'`, the keys of `xs'` are
+among `L` or the keys `X` that no key is lowered to, whose lookups no lookup of the map reads, and the
+defaults are related, as are the values of the entries of `xs'` to some values, as those of
+`LookRel`. -/
+def TabRel (Rk Rw : Value → Value → Prop) (L X : List Value) (xs : List MapEntry) (d : Value)
     (xs' : List MapEntry) (d' : Value) : Prop :=
   (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
   (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
     ∃ a' ∈ L, Rk a a' ∧ Rw (mget xs d a) (mgetK xs' d' a')) ∧
-  (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ (∃ u, Rw u d') ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
+  (∀ a' ∈ entryKeys xs', a' ∈ L ∨ a' ∈ X) ∧ (∃ u, Rw u d') ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
+
+/-- The patterns of `fpTabBits e s c` are those of `e + s` bits that are canonical or not as `c`
+says. -/
+theorem mem_fpTabBits {e s x : Int} {c : Bool} :
+    x ∈ fpTabBits e s c ↔ (0 ≤ x ∧ x < 2 ^ (e + s).toNat) ∧ (fp_canonical e s x = x ↔ c = true) := by
+  unfold fpTabBits
+  simp only [List.mem_filter, List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨⟨i, hi, rfl⟩, h⟩
+    refine ⟨⟨by simp only [Int.ofNat_eq_natCast]; omega, by simp only [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩, ?_⟩
+    cases c <;> simpa using h
+  · rintro ⟨⟨h0, h1⟩, h⟩
+    have : (x.toNat : Int) < ((2 ^ (e + s).toNat : Nat) : Int) := by
+      rw [Int.toNat_of_nonneg h0]; exact_mod_cast h1
+    refine ⟨⟨x.toNat, by exact_mod_cast this, by simp [Int.toNat_of_nonneg h0]⟩, ?_⟩
+    cases c <;> simpa using h
+
+/-- The bit-vectors of the bits of floating-point numbers are the keys of their tables and the
+patterns that no number is lowered to. -/
+theorem mem_tagKeys_fp {e s : Int} {a : Value} :
+    a ∈ tagKeys (.BVType false (e + s)) ↔ a ∈ (LK.fp e s).tabKeys ∨ a ∈ (LK.fp e s).tabExtra := by
+  simp only [tagKeys, LK.tabKeys, LK.tabExtra, List.mem_map, List.mem_range, mem_fpTabBits]
+  constructor
+  · rintro ⟨i, hi, rfl⟩
+    have hb : 0 ≤ Int.ofNat i ∧ Int.ofNat i < 2 ^ (e + s).toNat :=
+      ⟨by simp only [Int.ofNat_eq_natCast]; omega, by simp only [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩
+    by_cases hc : fp_canonical e s (Int.ofNat i) = Int.ofNat i
+    · exact .inl ⟨_, ⟨hb, by simp only [Int.ofNat_eq_natCast] at hc ⊢; simp [hc]⟩, rfl⟩
+    · exact .inr ⟨_, ⟨hb, by simp only [Int.ofNat_eq_natCast] at hc ⊢; simp [hc]⟩, rfl⟩
+  · rintro (⟨x, ⟨⟨h0, h1⟩, -⟩, rfl⟩ | ⟨x, ⟨⟨h0, h1⟩, -⟩, rfl⟩) <;>
+    · have : (x.toNat : Int) < ((2 ^ (e + s).toNat : Nat) : Int) := by
+        rw [Int.toNat_of_nonneg h0]; exact_mod_cast h1
+      exact ⟨x.toNat, by exact_mod_cast this, by simp [Int.toNat_of_nonneg h0]⟩
 
 theorem tagKeys_prim {T : Ty} {a : Value} (h : a ∈ tagKeys T) : IsPrim a = true := by
-  cases T <;> simp [tagKeys] at h
-  · rcases h with rfl | rfl <;> rfl
-  · obtain ⟨_, -, rfl⟩ := h; rfl
+  cases T <;> simp [tagKeys, KeyCount.fpKeys] at h
+  all_goals first | (rcases h with rfl | rfl | rfl | rfl | rfl <;> rfl) | (obtain ⟨_, -, rfl⟩ := h; rfl)
 
 /-- At keys that are primitive values, such as those of the types of tables, the lookups of
 `TabRel` are those of `mget`. -/
-theorem tabRel_iff {Rk Rw : Value → Value → Prop} {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+theorem tabRel_iff {Rk Rw : Value → Value → Prop} {L X : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
     {xs xs' : List MapEntry} {d d' : Value} :
-    TabRel Rk Rw L xs d xs' d' ↔
+    TabRel Rk Rw L X xs d xs' d' ↔
       (∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
       (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
         ∃ a' ∈ L, Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
-      (∀ a' ∈ entryKeys xs', a' ∈ L) ∧ (∃ u, Rw u d') ∧
+      (∀ a' ∈ entryKeys xs', a' ∈ L ∨ a' ∈ X) ∧ (∃ u, Rw u d') ∧
         ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b' := by
   unfold TabRel
   constructor
@@ -2328,15 +2383,17 @@ theorem tabAt_prim {A : Option Ty} {k : LK} {L : List Value} (h : tabAt A k = so
     (ha : a ∈ L) : IsPrim a = true := by
   simp only [tabAt] at h
   split at h
-  · cases h; cases k <;> simp only [LK.tabKeys] at ha <;> first | exact tagKeys_prim ha | cases ha
+  · cases h; cases k <;> simp only [LK.tabKeys] at ha <;> first | exact tagKeys_prim ha |
+      (simp only [List.mem_map] at ha; obtain ⟨_, -, rfl⟩ := ha; rfl) | cases ha
   · cases h
 
 theorem finTag_erase_of_countless : ∀ {T : Ty}, countless T = true → finTag (erase T) = false
   | .RefinementType _ b _, h => by
     simp only [countless] at h; simp only [erase]; exact finTag_erase_of_countless h
-  | .BooleanType, h | .BVType _ _, h => by simp [countless] at h
-  | .IntegerType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _ | .BagType _, _
+  | .BooleanType, h | .BVType _ _, h | .CharType, h | .RoundingModeType, h | .FPType _ _, h => by
+    simp [countless] at h
+  | .IntegerType, _ | .UnitType, _ | .RealType, _ | .StringType, _
+  | .TypeParameter _, _ | .SetType _, _ | .BagType _, _
   | .MapType _ _, _ | .FunctionType _ _, _ | .TupleType _, _ | .ADTType _ _, _ | .SigmaType _ _, _
   | .PiType _ _, _ => by simp [erase, finTag]
 
@@ -2360,6 +2417,25 @@ theorem tabAt_sub {A A' : Option Ty} {k k' : LK} (hs : Sub k k' = true)
       simp only [LK.isTab, reduceCtorEq] at h' <;> simp [Sub] at hs <;> simp_all [LK.tabKeys]
   · rfl
 
+/-- The keys of tables that no key is lowered to are primitive values. -/
+theorem LK.tabExtra_prim {k : LK} {a : Value} (h : a ∈ k.tabExtra) : IsPrim a = true := by
+  cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at h <;>
+    obtain ⟨_, -, rfl⟩ := h <;> rfl
+
+/-- Kinds of maps in one another that are tables have the same keys that no key is lowered to. -/
+theorem tabExtra_sub {A A' : Option Ty} {k k' : LK} {L : List Value} (hs : Sub k k' = true)
+    (ht : tabAtB A k = tabAtB A' k') (hL : tabAt A k = some L) : k.tabExtra = k'.tabExtra := by
+  simp only [tabAt] at hL
+  split at hL
+  · rename_i h
+    have h' : tabAtB A' k' = true := ht ▸ h
+    simp only [tabAtB, Bool.and_eq_true] at h h'
+    obtain ⟨-, h⟩ := h
+    obtain ⟨-, h'⟩ := h'
+    cases k <;> simp only [LK.isTab, reduceCtorEq] at h <;> cases k' <;>
+      simp only [LK.isTab, reduceCtorEq] at h' <;> simp [Sub] at hs <;> simp_all [LK.tabExtra]
+  · cases hL
+
 /-- The relation of the lookups of maps whose stored keys are of the type `A` and of the kind `k`: key
 by key over all the keys where these are Booleans or bit-vectors (`tabAt`, `TabRel`), and otherwise
 by the keys that the maps list and their defaults (`LookRel`). The kind of the map decides, not the
@@ -2367,7 +2443,7 @@ lowered type of its keys, so that maps of one kind are always related in the sam
 def MapLooks (Rk Rw : Value → Value → Prop) (A : Option Ty) (k : LK) (xs : List MapEntry)
     (d : Value) (xs' : List MapEntry) (d' : Value) : Prop :=
   match tabAt A k with
-  | some L => TabRel Rk Rw L xs d xs' d'
+  | some L => TabRel Rk Rw L k.tabExtra xs d xs' d'
   | none => LookRel Rk Rw xs d xs' d'
 
 theorem mapLooks_none {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} (h : tabAt A k = none)
@@ -2377,12 +2453,12 @@ theorem mapLooks_none {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK
 
 theorem mapLooks_some {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {L : List Value}
     (h : tabAt A k = some L) {xs xs' : List MapEntry} {d d' : Value} :
-    MapLooks Rk Rw A k xs d xs' d' ↔ TabRel Rk Rw L xs d xs' d' := by
+    MapLooks Rk Rw A k xs d xs' d' ↔ TabRel Rk Rw L k.tabExtra xs d xs' d' := by
   simp only [MapLooks, h]
 
 theorem tabRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
-    (hw : ∀ a b, Rw a b → Rw' a b) {L : List Value} {xs xs' : List MapEntry} {d d' : Value}
-    (h : TabRel Rk Rw L xs d xs' d') : TabRel Rk' Rw' L xs d xs' d' :=
+    (hw : ∀ a b, Rw a b → Rw' a b) {L X : List Value} {xs xs' : List MapEntry} {d d' : Value}
+    (h : TabRel Rk Rw L X xs d xs' d') : TabRel Rk' Rw' L X xs d xs' d' :=
   ⟨fun a' ha => let ⟨a, hf, h1, h2⟩ := h.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
     fun a ha hn => let ⟨a', hm, h1, h2⟩ := h.2.1 a ha hn; ⟨a', hm, hk _ _ h1, hw _ _ h2⟩, h.2.2.1,
     (let ⟨u, r⟩ := h.2.2.2.1; ⟨u, hw _ _ r⟩),
@@ -2402,24 +2478,28 @@ theorem CMap.looks_inf (K : CMap) {Rk Rw : Value → Value → Prop} {A : Option
     LookRel Rk Rw xs d xs' d' :=
   (mapLooks_none (tabAt_countless hA k)).mp h.2
 
-/-- Each key of the lowered map is related to one of the map. -/
+/-- Each key of the lowered map is related to one of the map, or is one that no key is lowered to. -/
 theorem mapLooks_keys {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {xs xs' : List MapEntry}
-    {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') : ∀ a' ∈ entryKeys xs', ∃ a, Rk a a' := by
+    {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') :
+    ∀ a' ∈ entryKeys xs', (∃ a, Rk a a') ∨ a' ∈ k.tabExtra := by
   intro a' ha
   cases hL : tabAt A k
-  · obtain ⟨a, -, r, -⟩ := ((mapLooks_none hL).mp h).2.2.1 a' ha; exact ⟨a, r⟩
+  · obtain ⟨a, -, r, -⟩ := ((mapLooks_none hL).mp h).2.2.1 a' ha; exact .inl ⟨a, r⟩
   · have h := (mapLooks_some hL).mp h
-    obtain ⟨a, -, r, -⟩ := h.1 a' (h.2.2.1 a' ha); exact ⟨a, r⟩
+    rcases h.2.2.1 a' ha with hm | hx
+    · obtain ⟨a, -, r, -⟩ := h.1 a' hm; exact .inl ⟨a, r⟩
+    · exact .inr hx
 
 /-- Each key of the lowered map finds a value that is related to what a key of the map finds. -/
 theorem mapLooks_look {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK} {xs xs' : List MapEntry}
     {d d' : Value} (h : MapLooks Rk Rw A k xs d xs' d') :
-    ∀ a' ∈ entryKeys xs', ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a') := by
-  intro a' ha
+    ∀ a' ∈ entryKeys xs', (tabAt A k = none ∨ a' ∉ k.tabExtra) →
+      ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a') := by
+  intro a' ha hx
   cases hL : tabAt A k
   · exact ((mapLooks_none hL).mp h).2.2.1 a' ha
   · exact ((tabRel_iff (fun _ => tabAt_prim hL)).mp ((mapLooks_some hL).mp h)).1 a'
-      (((mapLooks_some hL).mp h).2.2.1 a' ha)
+      ((((mapLooks_some hL).mp h).2.2.1 a' ha).resolve_right (hx.resolve_left (by simp [hL])))
 
 /-- The defaults of related maps are related, but for tables, whose defaults no lookup reads. -/
 theorem mapLooks_default {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK}
@@ -2446,7 +2526,11 @@ theorem mapLooks_vals {Rk Rw : Value → Value → Prop} {A : Option Ty} {k : LK
 theorem mapLooks_sub {Rk Rw : Value → Value → Prop} {A A' : Option Ty} {k k' : LK}
     (hs : Sub k k' = true) (ht : tabAtB A k = tabAtB A' k') {xs xs' : List MapEntry} {d d' : Value}
     (h : MapLooks Rk Rw A k xs d xs' d') : MapLooks Rk Rw A' k' xs d xs' d' := by
-  unfold MapLooks at h ⊢; rwa [← tabAt_sub hs ht]
+  unfold MapLooks at h ⊢
+  rw [← tabAt_sub hs ht]
+  cases hL : tabAt A k with
+  | none => rw [hL] at h; exact h
+  | some L => rw [hL] at h; rwa [← tabExtra_sub hs ht hL]
 
 theorem mapLooks_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
     (hw : ∀ a b, Rw a b → Rw' a b) {A : Option Ty} {k : LK} {xs xs' : List MapEntry} {d d' : Value}
@@ -2882,9 +2966,9 @@ theorem lookRel_cont {k w : LK} {xs xs' : List MapEntry} {d d' : Value}
     exact ⟨b, vkn_le (by omega) r2⟩
 
 open Classical in
-theorem tabRel_cont {k w : LK} {L : List Value} {xs xs' : List MapEntry} {d d' : Value}
-    (h : TabRel (VKw K C CT k) (VKw K C CT w) L xs d xs' d') :
-    ∃ n, TabRel (VKn K C CT n k) (VKn K C CT n w) L xs d xs' d' := by
+theorem tabRel_cont {k w : LK} {L X : List Value} {xs xs' : List MapEntry} {d d' : Value}
+    (h : TabRel (VKw K C CT k) (VKw K C CT w) L X xs d xs' d') :
+    ∃ n, TabRel (VKn K C CT n k) (VKn K C CT n w) L X xs d xs' d' := by
   obtain ⟨h1, h2, h3, ⟨u3, n3, h4⟩, h5⟩ := h
   obtain ⟨n5, h5⟩ := all_bound (l := xs')
     (P := fun n e => ∀ a' b', e = MapEntry.MapEntry a' b' → ∃ b, VKn K C CT n w b b')
@@ -3058,8 +3142,14 @@ theorem vk_tab_mem {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = s
       cases b <;> simp [LK.tabKeys, tagKeys]
     · obtain ⟨⟨x, rfl, hx⟩, rfl⟩ : (∃ x, a = .BVV _ _ x ∧ BvOk _ x) ∧ a' = a := h
       exact bvv_tagKeys hx
+    · obtain ⟨x, rfl, rfl, hx⟩ : ∃ x, a = .CharV x ∧ a' = .BVV false 16 x ∧ BvOk 16 x := h
+      exact bvv_tagKeys hx
     · obtain ⟨x, rfl, rfl, hx⟩ : ∃ x, a = .BVV true _ x ∧ a' = .BVV false _ x ∧ BvOk _ x := h
       exact bvv_tagKeys hx
+    · obtain ⟨x, rfl, rfl, hx⟩ : ∃ x, a = .FPV _ _ x ∧ a' = .BVV false _ x ∧ FpBits _ _ x := h
+      exact List.mem_map.mpr ⟨x, mem_fpTabBits.mpr ⟨hx.1, by simp [hx.2]⟩, rfl⟩
+    · obtain ⟨m, rfl, rfl⟩ : ∃ m, a = .RoundingModeV m ∧ a' = .BVV false 3 (rmCode m) := h
+      cases m <;> simp [LK.tabKeys, rmCode]
   · cases hL
 
 /-- Each key of the table of a kind of tables is what a primitive value is lowered to. -/
@@ -3081,6 +3171,12 @@ theorem vk_tab_pre {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = s
       refine ⟨_, ?_, show (∃ x, Value.BVV _ _ (Int.ofNat i) = Value.BVV _ _ x ∧ BvOk _ x) ∧ _ = _ from
         ⟨⟨_, rfl, ht, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩, rfl⟩⟩
       rfl
+    · simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
+      obtain ⟨i, hi, rfl⟩ := ha
+      refine ⟨.CharV (Int.ofNat i), rfl, ?_⟩
+      show ∃ x, Value.CharV (Int.ofNat i) = Value.CharV x ∧ Value.BVV false 16 (Int.ofNat i) =
+        Value.BVV false 16 x ∧ BvOk 16 x
+      exact ⟨_, rfl, rfl, by decide, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩
     · rename_i w
       simp only [LK.tabKeys, tagKeys, List.mem_map, List.mem_range] at ha
       obtain ⟨i, hi, rfl⟩ := ha
@@ -3088,6 +3184,17 @@ theorem vk_tab_pre {A : Option Ty} {k : LK} {L : List Value} (hL : tabAt A k = s
       show ∃ x, Value.BVV true w (Int.ofNat i) = Value.BVV true w x ∧ Value.BVV false w (Int.ofNat i) =
         Value.BVV false w x ∧ BvOk w x
       exact ⟨_, rfl, rfl, ht, Int.natCast_nonneg i, by rw [Int.ofNat_eq_natCast]; exact_mod_cast hi⟩
+    · rename_i e s
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+      obtain ⟨hb, hc⟩ := mem_fpTabBits.mp hx
+      exact ⟨.FPV e s x, rfl, x, rfl, rfl, hb, hc.mpr rfl⟩
+    · simp [LK.tabKeys] at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl
+      · exact ⟨.RoundingModeV .RNE, rfl, .RNE, rfl, rfl⟩
+      · exact ⟨.RoundingModeV .RNA, rfl, .RNA, rfl, rfl⟩
+      · exact ⟨.RoundingModeV .RTP, rfl, .RTP, rfl, rfl⟩
+      · exact ⟨.RoundingModeV .RTN, rfl, .RTN, rfl, rfl⟩
+      · exact ⟨.RoundingModeV .RTZ, rfl, .RTZ, rfl, rfl⟩
   · cases hL
 
 /-- Each key of the table of a kind of tables other than signed bit-vectors is lowered to itself. -/

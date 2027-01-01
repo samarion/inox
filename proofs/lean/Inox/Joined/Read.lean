@@ -1654,10 +1654,22 @@ def tabKeyOf : Ty → Option Ty
   | _ => none
 
 /-- The type of the lowered keys of a type of keys of tables: bit-vectors are lowered to unsigned
-ones. -/
+ones, characters to the unsigned bit-vectors of 16 bits of their codes, rounding modes to those of 3
+bits, and floating-point numbers to those of their bits. -/
 def lowKeyTy : Ty → Ty
   | .BVType _ w => .BVType false w
+  | .CharType => .BVType false 16
+  | .RoundingModeType => .BVType false 3
+  | .FPType e s => .BVType false (e + s)
   | T => T
+
+/-- The values that the keys of a type of keys of tables are lowered to: all those of the lowered type
+of keys, but for rounding modes, whose codes are 5 of the 8 bit-vectors of 3 bits, and for
+floating-point numbers, whose bits are the canonical patterns of their format. -/
+def lowTagKeys : Ty → List Value
+  | .RoundingModeType => [0, 1, 2, 3, 4].map (Value.BVV false 3)
+  | .FPType e s => (fpTabBits e s true).map (Value.BVV false (e + s))
+  | T => tagKeys (lowKeyTy T)
 
 /-- A type `T'` of a parameter of a dispatcher, for arguments of the type `T` of the input, where
 there is one: of `qArg`, and either without maps over Booleans or bit-vectors (`qArgF`) or, where
@@ -4376,13 +4388,14 @@ def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr
       | _, _ => none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
+    [Follow.AsmsSim R.program]
     (hTW : O.TypingWF R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
   · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-    · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
-    · exact boolStep_refines (P := R.program) hO hG h Fs
+    · exact extStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs
+    · exact boolStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs
   split at h
   swap
   · cases h
@@ -4408,13 +4421,16 @@ without these lets (`openLetsAt`). The others stay: the query states the value o
 def InputRead.openLets (R : InputRead) (q : Expr) : Expr :=
   openLetsAt R.ctors R.sorts R.stepGt R.funs R.total R.ctx [] q
 
-/-- What the constraint `q` is after the steps of its simplification, if they hold, with the
+/-- What the constraint `q` is after the steps of its simplification, if they hold and the functions assume nothing
+about function values, as simplified code gives function values that are only equivalent (`AsmsSim`), with the
 propositions that its lets name in the places of the names, and the values of the lets that quantifiers
 mention in theirs. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   R.inlineLets <| R.openLets (match R.simps.find? (fun p => exprEq 1000 p.1 q) with
     | some (_, ss) =>
-      (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      if asmsFixed R.program then
+        (stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q).getD q
+      else q
     | none => q)
 
 /-- The constraints after their simplifications, with the bodies of the calls of propositions with type
@@ -4459,6 +4475,11 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : 
     ⟨fuel, Inox.PropLets.inlineProps_sound hO Inox.FLocal.asmC_local _ 1000 _ env r h⟩
   split
   · next ss _ =>
+    split
+    swap
+    · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+    next hfix =>
+    have := Follow.asmsSim_of_fixed hfix
     cases h : stepsBodyXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts ss q with
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
@@ -4538,7 +4559,8 @@ theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
 before it that hold have been taken, with the facts of the types of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q
+  | some (_, ss) => if asmsFixed R.program then
+      stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss q else q
   | none => q
 
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
@@ -4753,7 +4775,12 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
+    · split
+      swap
+      · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+      next hfix =>
+      have := Follow.asmsSim_of_fixed hfix
+      exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hG)

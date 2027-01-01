@@ -660,6 +660,54 @@ MATRIX_CASES = [
 ]
 
 
+# The shapes of formulas that a quantifier over any type `@T@` may be in, whether it holds or fails:
+# the checker accepts one at every type or misses a case. `p` is a predicate of the type.
+QUANTIFIER_SHAPES = {
+    "disjunct": ("(or (forall ((x @T@)) (p x)) q)", "(not q)", "(not (p c))"),
+    "named-true": ("(= q (forall ((x @T@)) (p x)))", "q", "(not (p c))"),
+    "named-false": ("(= q (forall ((x @T@)) (p x)))", "(not q)", "(forall ((y @T@)) (p y))"),
+    "premise": ("(=> (forall ((x @T@)) (p x)) q)", "(not q)", "(forall ((y @T@)) (p y))"),
+    "ground": ("(p c)", "(not (p d))", "(= c d)"),
+    "holds": ("(forall ((x @T@)) (p x))", "(not (p c))"),
+    "fails": ("(not (forall ((x @T@)) (p x)))", "(forall ((y @T@)) (p y))"),
+    "body-disjunct": ("(forall ((x @T@)) (or (p x) q))", "(not q)", "(not (p c))"),
+}
+
+# The types of the quantifiers of `QUANTIFIER_SHAPES`: name, type, its constructors in the semantics,
+# and the declarations it needs.
+QUANTIFIER_TYPES = [
+    ("int", "Int", ("IntegerType",), ""),
+    ("bool", "Bool", ("BooleanType",), ""),
+    ("real", "Real", ("RealType",), ""),
+    ("string", "String", ("StringType",), ""),
+    ("bitvector", "(_ BitVec 8)", ("BVType",), ""),
+    ("datatype", "Lst", ("ADTType", "IntegerType"),
+     "(declare-datatypes ((Lst 0)) (((nil) (cons (hd Int) (tl Lst)))))"),
+    ("instance", "(Box Int)", ("ADTType", "IntegerType"),
+     "(declare-datatypes ((Box 1)) ((par (A) ((box (val A))))))"),
+    ("tuple", "(Tuple Int Bool)", ("TupleType", "IntegerType", "BooleanType"), ""),
+    ("set", "(Set Int)", ("SetType", "IntegerType"), ""),
+    ("map", "(Array Int Int)", ("MapType", "IntegerType"), ""),
+    ("function", "(-> Int Int)", ("FunctionType", "IntegerType"), ""),
+]
+
+
+def quantifier_cases():
+    """The cells of `QUANTIFIER_SHAPES` at each of `QUANTIFIER_TYPES`, as those of `MATRIX_CASES`."""
+    for shape, formulas in QUANTIFIER_SHAPES.items():
+        for name, ty, tys, decls in QUANTIFIER_TYPES:
+            text = " ".join(formulas)
+            exprs = ["Variable", "Application", "Not"]
+            exprs += [e for e, s in (("Forall", "forall"), ("Or", "(or "), ("Implies", "(=> "),
+                                     ("Equals", "(= ")) if s in text]
+            body = [decls, "(declare-fun p (@T@) Bool)", "(declare-const q Bool)",
+                    "(declare-const c @T@)", "(declare-const d @T@)"]
+            body += [f"(assert {f})" for f in formulas]
+            yield (f"quantifier-{shape}-{name}", "quantified-types",
+                   tuple(dict.fromkeys(tys + ("BooleanType", "FunctionType"))), tuple(exprs),
+                   "\n".join(line for line in body if line).replace("@T@", ty), ("none",))
+
+
 def balanced_sexps(text):
     """Return True if parentheses in `text` (ignoring comments/strings/quoted symbols) balance."""
     lines = [line.split(";", 1)[0] for line in text.splitlines()]
@@ -693,7 +741,7 @@ def semantics_exprs():
 
 def build_cells():
     cells = []
-    for name, theory, tys, exprs, body, eq_modes in MATRIX_CASES:
+    for name, theory, tys, exprs, body, eq_modes in [*MATRIX_CASES, *quantifier_cases()]:
         for ft in FUNCTION_TYPES:
             assume_checked = "true" if ft == "total" else "false"
             for eq in eq_modes:
@@ -781,7 +829,7 @@ def main():
 
     summary = {
         "cells": len(cells),
-        "cases": len(MATRIX_CASES),
+        "cases": len({c["base"] for c in cells}),
         "theories": theories,
         "function_types": list(FUNCTION_TYPES),
         "function_equalities": list(FUNCTION_EQUALITIES),

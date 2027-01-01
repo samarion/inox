@@ -56,12 +56,12 @@ theorem erase_arrow {T : Ty} {ts : List Ty} {u : Ty} (h : erase T = .FunctionTyp
     erase_all (paramTysOf T) = ts ∧ erase (resTyOf T) = u := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, Ty.FunctionType.injEq] at h
   · exact h
-  · exact ⟨by rw [paramTysOf, ← erase_params_types]; exact h.1, h.2⟩
+  · exact ⟨by rw [paramTysOf, ← Encoded.erase_params_types]; exact h.1, h.2⟩
 
 theorem arrow_erase {T : Ty} (hT : isArrow T = true) :
     erase T = .FunctionType (erase_all (paramTysOf T)) (erase (resTyOf T)) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, paramTysOf, resTyOf]
-  rw [← erase_params_types]
+  rw [← Encoded.erase_params_types]
 
 /-- The types of the uninterpreted functions of the coverage, in the input, without refinements. -/
 def inSigs (C : Coverage) (R0 : InputRead) : InterpSigs :=
