@@ -79,6 +79,51 @@ end Shapes
 
 variable {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
+/-- **The oracle lists the encoded interpretation of a function of the coverage**, that the input looks up, whose
+body isn't pure, where the encoded body isn't pure either. -/
+theorem mem_nonPureEntries_of (hi : Re.interps = allInterps C R0 Re)
+    (hGP : ∀ f, guardCheck C R0 Re f = true → pure_expr R0.sorts (inBody R0 f) = true) (Ls : List LambdaEntry)
+    {f k : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {c : Expr} {T : Ty}
+    (hl : lookup_interpretation R0.interps f [] = .Ok (.Interpretation k us qs pts r c))
+    (hT : unintTyOf R0 f = some T) (hu : ∃ e ∈ C.sig.unint, e.1 = f) (hp : pure_expr R0.sorts c = false)
+    (hpb : pure_expr (program_sorts Re.program) (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
+      (zip_params qs (erase_all (paramTysOf T))) c) = false) :
+    mem_lambda (zip_params qs (erase_all (encTys C.names (erase_all (paramTysOf T)))))
+      (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
+        (zip_params qs (erase_all (paramTysOf T))) c) [] (Ls ++ nonPureEntries Re.program) = true := by
+  have hgc : guardCheck C R0 Re f = false := by
+    cases hg : guardCheck C R0 Re f
+    · rfl
+    · have := hGP f hg
+      simp only [inBody, hl, hp] at this
+      cases this
+  have hmi : Interpretation.Interpretation f [] qs (encTys C.names (erase_all (paramTysOf T)))
+      (encTy C.names (erase (resTyOf T))) (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
+        (zip_params qs (erase_all (paramTysOf T))) c) ∈ pIs Re.program := by
+    change _ ∈ Re.interps
+    rw [hi, allInterps, guardedInterps]
+    refine List.mem_append_right _ (List.mem_append_left _ ?_)
+    obtain ⟨e, he, rfl⟩ := hu
+    refine List.mem_filterMap.2 ⟨e, he, ?_⟩
+    have hen : encInterp C R0 e.1 = some (.Interpretation e.1 [] qs (encTys C.names (erase_all (paramTysOf T)))
+        (encTy C.names (erase (resTyOf T))) (encLamBody C.names (K_of C) R0.program
+          (interpInsts C R0 T qs c) [] (zip_params qs (erase_all (paramTysOf T))) c)) := by
+      simp only [encInterp, hl, hT]; rfl
+    simp only [guardedInterp, hen, Option.map_some, Option.some.injEq, Interpretation.Interpretation.injEq,
+      true_and]
+    rcases guardedBody_cases C R0 Re e.1 qs (inBody R0 e.1) (encLamBody C.names (K_of C) R0.program
+        (interpInsts C R0 T qs c) [] (zip_params qs (erase_all (paramTysOf T))) c) with e' | ⟨-, -, -, -, -, -, -, hc', -⟩
+    · exact e'
+    · rw [hgc] at hc'; cases hc'
+  rw [mem_lambda_iff]
+  refine List.mem_append_right _ (List.mem_map.2 ⟨([], zip_params qs (erase_all (encTys C.names
+    (erase_all (paramTysOf T)))), encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
+      (zip_params qs (erase_all (paramTysOf T))) c), List.mem_flatMap.2 ⟨_, hmi, ?_⟩, ?_⟩)
+  · have hpb' : pure_expr (pSs Re.program) (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
+        (zip_params qs (erase_all (paramTysOf T))) c) = false := hpb
+    dsimp only; rw [hpb']; exact List.mem_singleton_self _
+  · simp [lamEntry, lamFrees, freeCtx, eCtx]
+
 /-- **The encoded input admits the encoding of an interpretation of the input whose body isn't pure**, at the type of
 its function, where the oracle lists the interpretations of the encoded input that aren't pure. -/
 theorem encClosureAdm_of (hi : Re.interps = allInterps C R0 Re)
@@ -118,31 +163,6 @@ theorem encClosureAdm_of (hi : Re.interps = allInterps C R0 Re)
       (ctxDeclared_zip hds) (hQS.qskel hm)
   obtain ⟨gb, hokb, hfob, htb, hdb, -⟩ := enc_typed_insts hF hIF hgt hty hgf hpe
   have htl := encLamBody_typed hdb hty (erase_erase _) htb
-  -- the interpretation of the encoded input
-  have hgc : guardCheck C R0 Re f = false := by
-    cases hg : guardCheck C R0 Re f
-    · rfl
-    · have := hGP f hg
-      simp only [inBody, hl, hp] at this
-      cases this
-  have hmi : Interpretation.Interpretation f [] qs (encTys C.names (erase_all (paramTysOf T)))
-      (encTy C.names (erase (resTyOf T))) (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
-        (zip_params qs (erase_all (paramTysOf T))) c) ∈ pIs Re.program := by
-    change _ ∈ Re.interps
-    rw [hi, allInterps, guardedInterps]
-    refine List.mem_append_right _ (List.mem_append_left _ ?_)
-    obtain ⟨e, he, rfl⟩ := hu
-    refine List.mem_filterMap.2 ⟨e, he, ?_⟩
-    have hen : encInterp C R0 e.1 = some (.Interpretation e.1 [] qs (encTys C.names (erase_all (paramTysOf T)))
-        (encTy C.names (erase (resTyOf T))) (encLamBody C.names (K_of C) R0.program
-          (interpInsts C R0 T qs c) [] (zip_params qs (erase_all (paramTysOf T))) c)) := by
-      simp only [encInterp, hl, hT]; rfl
-    simp only [guardedInterp, hen, Option.map_some, Option.some.injEq, Interpretation.Interpretation.injEq,
-      true_and]
-    rcases guardedBody_cases C R0 Re e.1 qs (inBody R0 e.1) (encLamBody C.names (K_of C) R0.program
-        (interpInsts C R0 T qs c) [] (zip_params qs (erase_all (paramTysOf T))) c) with e' | ⟨-, -, -, -, -, -, -, hc', -⟩
-    · exact e'
-    · rw [hgc] at hc'; cases hc'
   -- its closure is checked
   have hps : encParams C.names (interpParams qs (erase_all (paramTysOf T))) =
       zip_params qs (erase_all (encTys C.names (erase_all (paramTysOf T)))) := by
@@ -158,14 +178,8 @@ theorem encClosureAdm_of (hi : Re.interps = allInterps C R0 Re)
       exact encParams_decl hF.declEnc _ (declared_params_zip _ hds)
     · rw [param_ids_interpParams, hq, ← encParams_zip, erase_erase]
       exact htl
-    · rw [mem_lambda_iff, hps]
-      refine List.mem_append_right _ (List.mem_map.2 ⟨([], zip_params qs (erase_all (encTys C.names
-        (erase_all (paramTysOf T)))), encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
-          (zip_params qs (erase_all (paramTysOf T))) c), List.mem_flatMap.2 ⟨_, hmi, ?_⟩, ?_⟩)
-      · have hpb' : pure_expr (pSs Re.program) (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs c) []
-            (zip_params qs (erase_all (paramTysOf T))) c) = false := hpb
-        dsimp only; rw [hpb']; exact List.mem_singleton_self _
-      · simp [lamEntry, lamFrees, freeCtx, eCtx]
+    · rw [hps]
+      exact mem_nonPureEntries_of hi hGP Ls hl hT hu hp hpb
   have hqd : QD O Re.program (Ls ++ nonPureEntries Re.program) R0.sorts C.names
       (.FunctionType (erase_all (paramTysOf T)) (erase (resTyOf T)))
       (.ClosureV (encParams C.names (interpParams qs (erase_all (paramTysOf T))))
