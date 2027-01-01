@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 22:39 (Zurich).
+Last update: January 1, 2027, 22:53 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 22:53.** Joined the twenty-second batch: the checker computes once what the lambdas of the query share (`Certify/LamShare.lean`,
+  `function-value-witnesses-tenth`).
 - **January 1, 2027, 22:39.** First build of the twenty-second batch (`76db3c4ce`): it passes, 10,278 jobs, no `sorry`. Against the twenty-first, no regression certificate is lost
   (`Formulas-1` takes about 67 seconds alone with both, so it falls on either side of the limit of a minute), and all 42 with quotients and the 7 extra ones are accepted.
   But 24 of the 144 inputs with nested quantifiers are lost, most likely by the strict definitions that `trueElses` adds (`bst-certificate`), which are being repaired. The batch is

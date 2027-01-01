@@ -525,4 +525,58 @@ theorem inputSolution_failedAll {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent
   obtain ⟨ys, hy⟩ := inputSolution_failedFrom hO hRsp n (hP ▸ hTW) (hP ▸ hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
+/-- `InputRead.failedAll`, next to the constraints of `R`: the query keeps its quantifiers, and what they say of the counterexamples of
+those in their bodies is stated too. The constraints mention none of the variables that it adds. -/
+def InputRead.failedToo (n : Nat) (R : InputRead) : InputRead :=
+  let R' := R.failedAll n
+  { R' with query := (if (R'.vars.drop R.vars.length).all fun p => R.query.all fun q => !occurs_free p.1 q then R.query else []) ++ R'.query }
+
+theorem failedToo_shape (n : Nat) (R : InputRead) : ∃ qs ws, R.failedToo n = { R with query := qs, vars := R.vars ++ ws } := by
+  obtain ⟨qs, ws, h⟩ := failedAll_shape n R
+  exact ⟨_, ws, by unfold InputRead.failedToo; rw [h]⟩
+
+theorem failedToo_interps (is : List Interpretation) (n : Nat) (R : InputRead) :
+    ({ R with interps := is } : InputRead).failedToo n = { R.failedToo n with interps := is } := by
+  unfold InputRead.failedToo
+  rw [failedAll_interps]
+
+/-- A solution of the input extends to one of `InputRead.failedToo`. -/
+theorem inputSolution_failedToo {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (n : Nat) {R : InputRead}
+    [hK : KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    {vs : List Value} (h : InputSolution O R vs) : ∃ xs, InputSolution O (R.failedToo n) (vs ++ xs) := by
+  obtain ⟨xs, hx⟩ := inputSolution_failedAll hO hEC hRsp n hTW hR h
+  obtain ⟨qs, ws, hsh⟩ := failedAll_shape n R
+  have hv : (R.failedAll n).vars = R.vars ++ ws := by rw [hsh]
+  have hP : (R.failedAll n).program = R.program := by rw [hsh]; rfl
+  obtain ⟨-, bs, hbs, hq⟩ := h
+  obtain ⟨h1, bs', hbs', hq'⟩ := hx
+  refine ⟨xs, h1, bs', hbs', fun q hqm => ?_⟩
+  rcases List.mem_append.mp hqm with hqm | hqm
+  swap
+  · exact hq' q hqm
+  split at hqm
+  swap
+  · cases hqm
+  next hfr =>
+  simp only [hv, List.drop_left, List.all_eq_true, Bool.not_eq_true'] at hfr
+  obtain ⟨m, hm⟩ := hq q hqm
+  refine ⟨m, ?_⟩
+  show ftruth noGraph O (R.failedAll n).program m (.Env [] bs') q = .Ok true
+  rw [hP, ← hm]
+  rw [hv, List.map_append] at hbs'
+  have len : ∀ {ids : List Id} {ys : List Value} {cs : List Binding}, bind_all ids ys = .Ok cs → ids.length = ys.length := by
+    intro ids ys cs hc
+    by_contra hne
+    rw [Inox.Typing.bind_all_stuck_of_length _ _ fun h => hne h.symm] at hc
+    cases hc
+  have hl := len hbs'
+  rw [List.length_append, List.length_append, len hbs] at hl
+  have hz := bind_all_zip (ws := ws.map Prod.fst) (xs := xs) (by omega)
+  cases (bind_all_append hbs hz).symm.trans hbs'
+  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 _ (Nat.lt_succ_self _) m [] _ _ fun z hz => ?_
+  refine lookup_append_fresh hbs (lookup_zipBinds_not fun hm => ?_)
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hm
+  rw [hfr p hp q hqm] at hz
+  cases hz
+
 end Inox.Joined

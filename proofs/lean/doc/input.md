@@ -1625,6 +1625,12 @@ differ.
   inner quantifier is its truth (`belowStatements` of [`Checker.lean`](../Inox/Checker.lean)).
   The instance may have quantifiers itself, as in `∃ n. ∀ m. ∃ p. φ`, which get counterexamples in turn
   (`InputRead.failedAll`): one variable for each quantifier, as the query has one constant.
+  Each variable is named as the constant that the query has in its place. Where only lambdas capture the variable, this is
+  what a lambda of the query with the same body captures there (`capturedNames` and `witnessNames` of
+  [`Check.lean`](../Inox/Certify/Check.lean)). If the query doesn't mention the constant at all, as in `∀ m. ∃ p. f(λ) ≠ f(λ')` with
+  lambdas that capture `m` and `p`, no step says that it is the counterexample. So the input is read with its quantifiers and with
+  their instances next to each other (`InputRead.failedToo`), and the instances are added to the query, without quantifiers
+  (`withInsts`). The query may have them as the input is checked to give them, as everything else that the query says.
   Where functions are total, the solver splits a quantifier over a conjunction into the quantifiers over its conjuncts, each with a
   counterexample of its own. The input is then read with these in its place, which have the same truth (`parts_truth` of
   [`SplitForalls.lean`](../Inox/Joined/SplitForalls.lean)).
@@ -1716,7 +1722,8 @@ differ.
   own. The query names it in a clause `true ∨ l = l` (`madeClauses`), and the
   input gets a constraint with the lambda, `true ∨ λ = λ`, that every solution
   satisfies (`inputSolution_addMade` of
-  [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
+  [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). It names the datatypes of the lambda as the input does, where the
+  certificate renames them (`sourceNames`). The certificate has the
   lambda in the template of its body (`templateLams`), and the link reads its
   name from the two clauses. The body of a lambda can't compare functions, but
   the solver's may, `λx. ite (x = f) …`, where `f` is a lambda or any other
