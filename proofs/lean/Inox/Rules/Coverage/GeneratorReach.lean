@@ -6772,10 +6772,16 @@ theorem TameAt.appsUnmarked {st f : Bool} {t : SmtTerm} (h : TameAt o st f t) :
 theorem LetsHyp.step {n : Nat} {L : List (SmtTerm × Bool)} {m b v re bd : SmtTerm} {ms : List SmtTerm}
     {x : native_String} (hh : LetsHyp o e₀ (n + 1) L (m :: ms) b) (hm : letVarOf m = some (x, v))
     (hre : Out o v re) (hbd : LetBd o re bd)
-    (htame : ∀ {f : Bool} {t : SmtTerm}, TameAt o false f t → TameAt o false f (Gen.replaceT m bd 1000 t))
-    (hsize : ∀ t, termSize (Gen.replaceT m bd 1000 t) ≤ termSize t)
-    (hns : ∀ {y : native_String} {t : SmtTerm}, NoShadow y t → NoShadow y (Gen.replaceT m bd 1000 t)) :
+    (htame : TameS o false b → TameS o false (Gen.replaceT m bd 1000 b)) :
     LetsHyp o e₀ n L ms (Gen.replaceT m bd 1000 b) := by
+  have hU : ∃ s T, bd = .UConst s T := by
+    rcases hbd with ⟨rfl, s, T, rfl⟩ | ⟨k, rfl⟩
+    · exact ⟨s, T, rfl⟩
+    · exact hO.freshLeaf k "lt" _
+  have hmi : ∃ c x y, m = .ite c x y := LetsTame.ite_of_letVarOf (by simp [hm])
+  have hsize : ∀ t, termSize (Gen.replaceT m bd 1000 t) ≤ termSize t := fun t => LetsTame.termSize_rt hU 1000 t
+  have hns : ∀ {y : native_String} {t : SmtTerm}, NoShadow y t → NoShadow y (Gen.replaceT m bd 1000 t) :=
+    fun h => LetsTame.noShadow_rt hmi hU h 1000
   obtain ⟨hms, hb, hfb, hcb⟩ := hh
   obtain ⟨x', v', hm', -, -, -, hnx⟩ := hms m (by simp)
   rw [hm] at hm'; cases hm'
@@ -7267,7 +7273,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
         refine spec_bindQ (spec_letBoundA hO (by mono) fun P hp => hp.2.1) (fun bd hbd => ?_) (by mono)
         intro st hs hp
         obtain ⟨st₀, hst₀⟩ := hp.2.2
-        exact (hlets p fs ms _ pol L (LetsHyp.step hO hh hm ⟨n, p, fs, none, st₀, hst₀⟩ hbd.1 sorry sorry sorry)) st hs hp.1
+        exact (hlets p fs ms _ pol L (LetsHyp.step hO hh hm ⟨n, p, fs, none, st₀, hst₀⟩ hbd.1 sorry)) st hs hp.1
 
 end
 
