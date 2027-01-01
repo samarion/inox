@@ -6,7 +6,7 @@ import Inox.Rules.Coverage.Loops
 `cutLoops` gives the targets of calls in loops only the conjuncts of their blockers that mention no
 constant of a loop (`outsideOf`). `intendedCheck_cut` asks that the steps then mean what the check
 asks (`EnablesMeant`), and `intendedCheck_arranged` says so of the steps as the checker arranges them. `enablesMeant_iff` says what
-`EnablesMeant` asks of each step, and `CutMeant.lean` proves it from the shape of the steps.
+`EnablesMeant` asks of each step, and `PositiveBlocks.lean` proves it from their shape.
 -/
 
 namespace Inox.Rules.Coverage.LoopCut

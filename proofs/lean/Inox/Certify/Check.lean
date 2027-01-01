@@ -33,7 +33,7 @@ public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
 public import Inox.BagInput.Linked
-public import Inox.BagInput.InterpCalls
+public import Inox.BagInput.FnResults
 public import Inox.BagInput.GuardedChecks
 import all Inox.Semantics
 import all Cpc.Logos
@@ -641,19 +641,46 @@ def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : 
     if r'.query.length == r.query.length then none else
       armsWhy certificate checked (withVars r' (varConsts certificate checked)) Rs
 
-/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types
-without functions (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,
-which the encoder interprets (`Inox.BagInput.encInterps`), any for those with type parameters that it interprets
-(`closedResTy`), and those of the functions that it adds (`Inox.BagInput.addedInterps`). Then the interpretations of `Re`, where they are typed, meet
-`InputRead.CallsTyped` (`callsTyped_of_foResults`). Where results hold functions, nothing tells that these
-have results of their types at all arguments. -/
-def foResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
-  !Re.total || Re.unintTys.all fun (f, tparams, T) =>
-    (!tparams.isEmpty || foResTy Re.ctors Re.sorts T) &&
-    (!(Inox.BagInput.unintTParams C f).isSome || closedResTy Re.ctors Re.sorts T) &&
+/-- The type of function values `T` has results of a type without functions (`foResTy`), or of a type of `L`. -/
+def resInB (cs : List Constructor) (ss : List ADTSort) (L : List Ty) (T : Ty) : Bool :=
+  foResTy cs ss T || (Inox.Joined.fnResTy T).any (Inox.Joined.memTy · L)
+
+/-- The type of function values `T` has results of a type without type parameters, refinements and dependent
+types (`Inox.TypeSubst.plainTy`), which type arguments keep. -/
+def plainResTy : Ty → Bool
+  | .FunctionType _ U | .PiType _ U => Inox.TypeSubst.plainTy U
+  | _ => false
+
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types without
+functions (`foResTy`), or of types of `L` (`resInB`), at the type arguments of their interpretations: none for those
+without type parameters, which the encoder interprets (`Inox.BagInput.encInterps`), any for those with type
+parameters that it interprets (`closedResTy`, or `plainResTy`), and those of the functions that it adds
+(`Inox.BagInput.addedInterps`). The resolved types of `L` are closed under the parts of values and the results of
+function values, at which function values have results of their types (`Inox.Joined.closedTysB`). -/
+def fnResultsCheckWith (C : Inox.Input.Coverage) (Re : InputRead) (L : List Ty) : Bool :=
+  !Re.total || Inox.Joined.closedTysB Re.ctors Re.sorts L && Re.unintTys.all fun (f, tparams, T) =>
+    (!tparams.isEmpty || resInB Re.ctors Re.sorts L T) &&
+    (!(Inox.BagInput.unintTParams C f).isSome || closedResTy Re.ctors Re.sorts T ||
+      plainResTy T && resInB Re.ctors Re.sorts L T) &&
     (Inox.BagInput.addedInterps C.names C.plain.sig Re).all fun
       | .Interpretation g tps _ _ _ _ => g != f || tparams.length != tps.length ||
-        foResTy Re.ctors Re.sorts (tyAt (tparams.zip tps) T)
+        resInB Re.ctors Re.sorts L (tyAt (tparams.zip tps) T)
+
+/-- The types that the results of the uninterpreted functions of `Re` reach, at the type arguments of the
+interpretations that the encoder adds, in at most 2000 steps. -/
+def fnResultTys (C : Inox.Input.Coverage) (Re : InputRead) : List Ty :=
+  Inox.Joined.closeTys Re.ctors Re.sorts 2000 (Re.unintTys.flatMap fun (f, tparams, T) =>
+    (Inox.Joined.fnResTy T).toList ++ (Inox.BagInput.addedInterps C.names C.plain.sig Re).flatMap fun
+      | .Interpretation g tps _ _ _ _ =>
+        if g == f && tparams.length == tps.length then (Inox.Joined.fnResTy (tyAt (tparams.zip tps) T)).toList
+        else []) []
+
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types without
+functions, or of types whose function values have results of their types at all arguments that their closures
+take, as the types that these results reach do (`fnResultsCheckWith`, at the types of `fnResultTys`). Then the
+interpretations of `Re`, where they are typed, meet `InputRead.CallsTyped` (`Inox.Joined.callsTyped_of_closed`). -/
+def fnResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
+  fnResultsCheckWith C Re (fnResultTys C Re)
 
 /-- The check of the quotients of the encoded input `Re` (`selfsB`), at the names of the encoder of its
 coverage. -/
@@ -701,17 +728,20 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
 the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
-whose results hold no functions under total functions (`foResultsCheck`), and without variables of
+whose results hold no functions or are of types whose function values have typed results, under total
+functions (`fnResultsCheck`), and without variables of
 `InputRead.selfs` or with quotients whose laws hold (`selfsB`), where no interpretation is guarded
 (`Inox.BagInput.guardsUnused`) or the checks of the guarded interpretations hold (`Inox.BagInput.queryGuardOk` and
-the classes of the types that the guards read). -/
+the classes of the types that the guards read). Where functions take functions or quantifiers range over them
+(`Inox.BagInput.exactFns`), the oracle of `Re` may have closures that it doesn't admit, and the reading says so
+(`Inox.BagInput.refinedIn`, `InputRead.exact`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   (encodedReadings certificate).findSome? fun Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re &&
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && fnResultsCheck C Re &&
         selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re && (Inox.BagInput.guardsUnused C R0 Re ||
           Inox.BagInput.queryGuardOk R0 && Inox.Joined.fieldsClassCheck R0.ctors R0.sorts &&
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
@@ -794,6 +824,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
+  let r := oneEach r
   (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
@@ -889,7 +920,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
       match Inox.BagInput.varsOf certificate R0 Re with
       | some (L, C) =>
-        if Inox.BagInput.admCheck L C R0 Re && encodedQuotsOk L Re &&
+        if Inox.BagInput.admCheck L C R0 Re && (Inox.BagInput.exactFns C).isEmpty && encodedQuotsOk L Re &&
             Inox.BagInput.encNoCloCheck C R0 Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) &&
             (Inox.BagInput.guardsUnused C R0 Re ||
