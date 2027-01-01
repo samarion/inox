@@ -557,6 +557,7 @@ theorem lamsAt_body {P : Program} (hO : O.Sound) [KeepsAdmitted O P]
     LamsAt (.admitted O P) P GT [] Γ [] (sort_bindings (trim_vars (.Lambda ps b) [] vs))
       ((param_ids ps).zip Ts ++ Γ) b := by
   simp only [tcE] at hT
+  have hT := ite_none_some hT
   obtain ⟨V, hb, he⟩ := Option.map_eq_some_iff.mp hT
   cases he
   simp only [erase, Ty.FunctionType.injEq, erase_all_erase_all] at hE

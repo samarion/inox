@@ -404,8 +404,8 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hcc : O.Consis
     case FunctionType Ts U =>
       obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
       have ht' := ht
-      simp only [tcE, Option.map_eq_some_iff] at ht'
-      obtain ⟨B, hB, hBU⟩ := ht'
+      simp only [tcE] at ht'
+      obtain ⟨B, hB, hBU⟩ := Option.map_eq_some_iff.mp (ite_none_some ht')
       simp only [erase, Ty.FunctionType.injEq] at hE
       have hl := lamTys_dflt hE.1
       unfold lamTys at hl
