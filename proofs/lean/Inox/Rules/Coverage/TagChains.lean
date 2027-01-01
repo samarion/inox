@@ -26,6 +26,8 @@ the check (`UClash`, `Chained`).
 * `forallBodyCheck_of_uclash`, `forallBodyCheck_of_chained`: the instances of the quantifiers that
   the base clauses and the steps state.
 * `nearFollows_of_uclash`: the clauses near the fact, or the definitions below its conclusion.
+* `cxFactCheck_of_congCx`, `cxFactCheck_of_holdsCx`: the literals of instances of counterexamples, under
+  the premises of `Congruence` and of `Holds`.
 * `tagI_of_check`: a fact that one of the checks of `tagCheckList` accepts is accepted by its tag.
 -/
 
@@ -94,6 +96,20 @@ theorem nearFollows_of_uclash {T : Inox.Rules.NearTab} {b φ : SmtTerm}
   refine Bool.or_eq_true_iff.mpr (.inr ?_)
   simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, Bool.and_eq_true]
   exact h.imp (fun h => ⟨h.1, unitFact_of_uclash hb hφ h.2⟩) fun h => ⟨h.1, unitFact_of_uclash hb hφ h.2⟩
+
+/-- **`cxFactCheck` accepts a `Congruence` fact of two instances of counterexamples under its premise**
+(`CongCx`), at the clauses of the steps and the base. -/
+theorem cxFactCheck_of_congCx {r : TermSteps} {te : TagEnv} {p a b : Term}
+    (ht : __smtx_typeof (__eo_to_smt (mkImp p (Inox.Extend.mkEq a b))) = .Bool)
+    (h : CongCx (ctxI r) r.fresh p a b) : cxFactCheck r te (mkImp p (Inox.Extend.mkEq a b)) = true :=
+  Bool.and_eq_true_iff.mpr ⟨decide_eq_true ht, Bool.or_eq_true_iff.mpr (.inr (congCxB_iff.mpr h))⟩
+
+/-- **`cxFactCheck` accepts a `Holds` fact at a counterexample under its premise** (`HoldsCx`), at the
+clauses of the steps and the base. -/
+theorem cxFactCheck_of_holdsCx {r : TermSteps} {te : TagEnv} {p i : Term}
+    (ht : __smtx_typeof (__eo_to_smt (mkImp p i)) = .Bool)
+    (h : HoldsCx (ctxI r) r.fresh p i) : cxFactCheck r te (mkImp p i) = true :=
+  Bool.and_eq_true_iff.mpr ⟨decide_eq_true ht, Bool.or_eq_true_iff.mpr (.inl (holdsCxB_iff.mpr h))⟩
 
 /-- A fact of `r` that a check of `tagCheckList` accepts is accepted by its tag (`tagI`). -/
 theorem tagI_of_check [ByResults] {r : TermSteps} {te : TagEnv} {t : Term} {tag : ClauseTag}

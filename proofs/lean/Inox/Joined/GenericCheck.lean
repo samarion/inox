@@ -22,7 +22,7 @@ import all Inox.Semantics
 
 `genericB R` checks that the bodies of the functions of the input `R` that have lambdas type check with
 their type parameters for themselves (`GenericBodies`), under instances of the functions that they call
-of the types that the input declares (`sigTable`). It doesn't read the interpretations of the
+of the types that the input declares (`sigTable`), and of what they assume (`bodyTable`). It doesn't read the interpretations of the
 uninterpreted functions, which are those of any input that `R` differs from in them alone where these
 are of the types that `R` declares (`InputRead.SigsFit`).
 -/
@@ -132,6 +132,36 @@ def sigTable (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × 
   ((tcCallsE R.ctors R.sorts [] e).filterMap fun c => sigFn R c.1 c.2) ++
     (unintCallsE e).filterMap fun c => sigUnint R c.1 c.2
 
+/-- An instance of a function at its type arguments, with the types of its parameters and its result. -/
+abbrev TInst := Callee × List Ty × List Ty × Ty
+
+section
+variable (cs : List Constructor) (ss : List ADTSort)
+
+/-- What `e` assumes in its well-typed parts, each with its context. -/
+def asmsIn (GT : List TInst) (σ : List (Id × Ty)) : Nat → List (Id × Ty) → Expr → List (List (Id × Ty) × Expr)
+  | 0, _, _ => []
+  | n + 1, Γ, e => ((valKids e).flatMap (asmsIn GT σ n Γ)) ++ match e with
+    | .PropAssume p _ => [(Γ, p)]
+    | .Let y a c => asmsIn GT σ n Γ a ++ match tcE cs ss GT σ Γ a with
+      | some U => asmsIn GT σ n ((y, U) :: Γ) c
+      | none => []
+    | .Lambda ps b => asmsIn GT σ n ((param_ids ps).zip
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
+    | _ => []
+
+end
+
+/-- The instances of the functions that `e` calls, and of what it assumes, with its type parameters for themselves. -/
+def bodyTable (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Nat → List TInst
+  | 0 => sigTable R e
+  | n + 1 => sigTable R e ++ (asmsIn R.ctors R.sorts (bodyTable R Γ e n) [] 1000 Γ e).map fun a =>
+      (.Assumption a.2 [] (a.1.map fun x => (x.1, erase x.2)), [], [], .BooleanType)
+
+/-- `sigTable`, with the instances of what `e` assumes where `e` type checks only with these. -/
+def genTable (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : List TInst :=
+  if (tcE R.ctors R.sorts (sigTable R e) [] Γ e).isSome then sigTable R e else bodyTable R Γ e 4
+
 /-- Whether the lambdas that evaluating `e` in the context `Γ` comes to, directly or in the bodies of
 others, only capture variables of declared types, and `e` isn't too deep for the number. The types
 of the variables that lets bind are read with the instances `GT`. -/
@@ -162,7 +192,7 @@ def InputRead.opsClosed (R : InputRead) (e : Expr) : Bool :=
 /-- Whether `e` type checks generically in the context `Γ`, and its lambdas only capture variables of
 declared types. -/
 def genericAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
-  let GT := sigTable R e
+  let GT := genTable R Γ e
   (tcE R.ctors R.sorts GT [] Γ e).isSome && lamsDeclB R.ctors R.sorts GT 1000 Γ e
 
 /-- The bodies of the functions of the input that have lambdas type check generically, and the results
@@ -271,6 +301,22 @@ theorem lamsOkB_ok {ok : Expr → Bool} {P : Program} {S : USig} : ∀ {n m : Na
       · exact lamsOkB_ok h.2 t ht
     all_goals exact hk h
 
+theorem bodyTable_sig {R : InputRead} {S : USig} {P : Program} (Γ : List (Id × Ty)) {e : Expr} (hT : GTSig P S (sigTable R e)) :
+    ∀ n, GTSig P S (bodyTable R Γ e n)
+  | 0 => hT
+  | n + 1 => fun q hq => by
+    rcases List.mem_append.1 hq with hq | hq
+    · exact hT q hq
+    · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hq
+      rfl
+
+theorem genTable_ok {R : InputRead} {S : USig} (hS : R.SigAgree S) (Γ : List (Id × Ty)) (e : Expr) :
+    GTSig R.program S (genTable R Γ e) := by
+  unfold genTable
+  split
+  · exact sigTable_ok hS e
+  · exact bodyTable_sig Γ (sigTable_ok hS e) 4
+
 /-- What `genericAt` says of an expression. -/
 theorem genericAt_ok {R : InputRead} {S : USig}
     (hS : R.SigAgree S) {Γ : List (Id × Ty)} {e : Expr}
@@ -278,8 +324,8 @@ theorem genericAt_ok {R : InputRead} {S : USig}
       declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
   simp only [genericAt, Bool.and_eq_true] at h
   obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 h.1
-  exact ⟨⟨_, T, sigTable_ok hS e, hT⟩, fun t ht =>
-    lamsDeclB_ok (sigTable_ok hS e) h.2 t (mem_genLams.1 ht).2⟩
+  exact ⟨⟨_, T, genTable_ok hS Γ e, hT⟩, fun t ht =>
+    lamsDeclB_ok (genTable_ok hS Γ e) h.2 t (mem_genLams.1 ht).2⟩
 
 theorem genLams_declared {R : InputRead} {S : USig}
     (hS : R.SigAgree S) {Γ : List (Id × Ty)} {e : Expr}
