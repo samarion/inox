@@ -522,6 +522,22 @@ def oneEach (r : TermSteps) : TermSteps :=
       let g := (sigOf e).name
       if names.contains g then (es, names) else (e :: es, names.insert g)) (([] : List Equation), ({} : Std.HashSet Id))).1.reverse }
 
+/-- The link `L` whose lambdas read each variable `x` that they capture from the constant `q` of the query that `ren` pairs
+with it, if it does: the constant of a let of the value of `x` (`laLetCheck`), which the solver reads where the lambda
+of the input reads `x`. -/
+def Link.renCaps (L : Link) (ren : List (Id × Id)) : Link :=
+  if ren.isEmpty then L else
+  { L with la := L.la.map fun (y, xs) => (y, xs.map fun (x, w) =>
+      match ren.find? (·.2 == x) with
+      | some (q, _) => (x, q)
+      | none => (x, w)) }
+
+/-- The lambda `e` of the solver with the variables of `ren` in the places of the constants of the query that `ren` pairs them
+with: the constraint of a lambda that the solver makes says nothing of it (`inputSolution_addMade`), so that its lambda may read
+a variable of the input where the solver reads a constant of the same value. -/
+def renLams (ren : List (Id × Id)) (e : Expr) : Expr :=
+  if ren.isEmpty then e else renVars 1000 (fun x => (ren.lookup x).getD x) e
+
 /-- `linkedAt` of the link that the certificate gives (`Link.choose`), or else with constants of the query for
 the variables of the input that only lambdas mention (`ownConsts`), if it has some: of the input extended by
 the lambdas that the solver makes. `own0` names constants of the query for variables of the input that the
@@ -530,7 +546,7 @@ extended by the lambdas of `made` too, each with its constant, before those that
 the link of the input itself, where another arm needs it too: that of the extended one where nothing extends it. -/
 def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
     (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := [])
-    (first : Option (Thunk Link) := none) : Option String :=
+    (first : Option (Thunk Link) := none) (ren : List (Id × Id) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   let r := oneEach r
@@ -538,14 +554,15 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   -- if some of them mention these
   let tys := solverVarTys certificate checked
   let named := ((readLowering certificate checked).map (·.vars)).getD []
-  let lams := madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
+  let lams := (madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }).map
+    (renLams ren)
   let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
   let R := R.addMade (letLamConstraints made ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)
   let late := lateMade certificate checked r R own0 us late
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
-    Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
-      (own0 ++ own ++ us.map fun (w, _) => (w, w))
+    (Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
+      (own0 ++ own ++ us.map fun (w, _) => (w, w))).renCaps ren
   let L0 := match first with
     | some L => if us.isEmpty && lams.isEmpty then L.get else choose r []
     | none => choose r []
@@ -583,6 +600,36 @@ def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     if ls.isEmpty then none else
     if nameLetsCheck R ls then
       linkedWhy R.vars.length certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams
+    else none
+
+/-- The variables of `R` of datatypes, each as the let of a variable `rep$x` that has its value: the solver reads a value
+of a datatype that a lambda captures through a constant of its own, which a step defines as that of the variable. -/
+def repLets (R : InputRead) : List (Id × Expr) :=
+  (R.vars.filter fun p => p.2 matches .ADTType _ _).map fun p => ("rep$" ++ p.1, .Variable p.1)
+
+/-- The constants of the query that the lets of `ds` whose expressions are variables are named by, each with that
+variable. -/
+def LetNames.varRen (ds : LetNames) : List (Id × Id) :=
+  ds.lets.filterMap fun d => match d.d.e with
+    | .Variable y => some (constId d.c, y)
+    | _ => none
+
+/-- The arm of the input `R` where variables stand for the lets that lambdas of its constraints capture and for the values of its
+variables of datatypes (`repLets`), if it has some, and of the query with the definitions of their constants (`chooseLets`,
+`no_solution_nameLetsWF`). The lambdas that the solver makes read the variables of the input in the places of the constants
+that stand for lets of their values (`LetNames.varRen`), and every variable of a let has the value of its expression (`allLets`).
+The function values of the first `n` variables of `R` are of `InputRead.CallsTyped`. -/
+def repsWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  match letsOf R ++ repLets R with
+  | [] => none
+  | lets =>
+    let r := withVars r (varConsts certificate checked)
+    let ds := chooseLets (fun R r own => Link.choose certificate checked R r own) R r lets
+    let ls := ds.lets.map (·.d)
+    if ls.isEmpty then none else
+    if nameLetsWF R ls then
+      linkedWhy n certificate checked (withLets r ds) (R.nameLets ls) ds.own (allLets ls) ds.lams (ren := ds.varRen)
     else none
 
 /-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
@@ -708,7 +755,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
         sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && encodedSelfsB certificate R0 Re then
-      (linkedWhy 0 encoded checked r Re).map fun _ =>
+      (linkedWhy 0 encoded checked r Re <|> repsWhy 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
 
@@ -735,7 +782,8 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) <|>
+            @repsWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none

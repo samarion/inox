@@ -1212,6 +1212,63 @@ theorem no_solution_nameLets (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
     show (R.nameLet d).vars.take n = R.vars.take n
     rw [hvars, List.take_append_of_le_length hn]
 
+
+/-- `nameLetsBy` of lets whose types the semantics needn't tell, as `L` tells of no expression: the expressions of lets of
+function values are typed as closures (`typedPart`), where functions are partial. -/
+def nameLetsWF (R : InputRead) (ds : List NamedLet) : Bool := nameLetsBy (fun _ _ _ => false) R ds
+
+theorem nameLetsWF_interps (is : List Interpretation) (ds : List NamedLet) (R : InputRead) :
+    nameLetsWF { R with interps := is } ds = nameLetsWF R ds :=
+  nameLetsBy_interps is (fun _ => rfl) ds R
+
+/-- `R` has no solution, whatever the interpretations of its uninterpreted functions, where the input
+with variables in the place of the lets of `nameLetsWF` has none whose variables have the values of
+their expressions, as those of `ls` do: of `no_solution_nameLets`, for an oracle that only types its values as
+`Oracle.TypingWF` says. The function values of the first `n` variables of `R` are of `CallsTyped`. -/
+theorem no_solution_nameLetsWF (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
+    {n : Nat} {Qv : List Interpretation → Prop} :
+    ∀ (ds : List NamedLet) {R : InputRead} {ls : List (Id × Expr)}, nameLetsWF R ds = true → n ≤ R.vars.length →
+      (∀ (is : List Interpretation), InterpsOk O { R.nameLets ds with interps := is } →
+        KeepsAdmitted O ({ R.nameLets ds with interps := is } : InputRead).program → Qv is →
+        ∀ vs, InputRead.CallsTyped O { R.nameLets ds with interps := is } n
+            (InputRead.bindsOf { R.nameLets ds with interps := is } vs) →
+          (∀ bs, bind_all ((R.nameLets ds).vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ p ∈ ls ++ allLets ds,
+            LetAt O ({ R.nameLets ds with interps := is } : InputRead).program (bs ++ cs) p) →
+          ¬ InputSolution O { R.nameLets ds with interps := is } vs) →
+      ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
+        KeepsAdmitted O ({ R with interps := is } : InputRead).program → Qv is →
+        ∀ vs, InputRead.CallsTyped O { R with interps := is } n
+            (InputRead.bindsOf { R with interps := is } vs) →
+          (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ p ∈ ls,
+            LetAt O ({ R with interps := is } : InputRead).program (bs ++ cs) p) →
+          ¬ InputSolution O { R with interps := is } vs
+  | [], _, ls, _, _, h => fun is hit hKA hq vs hcalls hls =>
+    h is hit hKA hq vs hcalls fun bs hbs cs p hp => hls bs hbs cs p (by
+      simpa only [allLets, List.map_nil, List.append_nil] using hp)
+  | d :: ds, R, ls, hd, hn, h => fun is hit hKA hq vs hcalls hls hs => by
+    have hd' : nameLetsWF { R with interps := is } (d :: ds) = true := by rw [nameLetsWF_interps]; exact hd
+    simp only [nameLetsWF, nameLetsBy, Bool.and_eq_true] at hd hd'
+    obtain ⟨-, bs, hbs, -⟩ := id hs
+    obtain ⟨v, cs, hv, hbs', hlet⟩ := inputSolution_nameLetBy hO hEC hRsp (R := { R with interps := is }) (hTW _) hs
+      hd'.1 hbs (fun hf hE v m hv ht E => fnTypedBy_ok hO hRsp (hTW _) hf hE (fun _ _ _ _ _ h => by cases h) hv ht E)
+      (sideVal_ok hO hRsp (hTW _) hs hbs)
+    have hvars : (R.nameLet d).vars = R.vars ++ [(d.x, d.T)] := rfl
+    refine no_solution_nameLetsWF hO hEC hRsp hTW ds (R := R.nameLet d) (ls := ls ++ allLets [d]) hd.2
+      (by rw [hvars, List.length_append]; omega) (fun is hit hKA hq vs hc hl => h is hit hKA hq vs hc fun bs hb cs p hp =>
+        hl bs hb cs p (by rwa [List.append_assoc, ← allLets_cons]))
+      is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams⟩ hKA hq _ ?_ (fun bs2 hbs2 cs2 p hp => ?_) hv
+    swap
+    · rw [show bs2 = bs ++ cs from (Result.Ok.inj (hbs'.symm.trans hbs2)).symm]
+      rcases List.mem_append.mp hp with hp | hp
+      · rw [List.append_assoc]; exact hls bs hbs _ p hp
+      · obtain rfl := List.mem_singleton.mp hp
+        exact hlet cs2
+    rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
+    rw [show InputRead.bindsOf { R.nameLet d with interps := is } (vs ++ [v]) = bs ++ cs from bindsOf_eq hbs']
+    refine callsTyped_vars (R := { R with interps := is }) rfl rfl rfl rfl rfl ?_ hbs hcalls
+    show (R.nameLet d).vars.take n = R.vars.take n
+    rw [hvars, List.take_append_of_le_length hn]
+
 end
 
 end Inox.Joined

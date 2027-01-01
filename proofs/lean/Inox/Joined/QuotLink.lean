@@ -3013,11 +3013,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       rcases hk with ⟨hg, hpl, hal, htd, htq⟩ | ⟨hg, hsm, htd⟩ | ⟨hg, hctx⟩ | ⟨g', hψ, hg, hfn⟩
       · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
         have hT : R.vars.lookup p.1 = some (L.ltTy c p.1) := by
-          rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
+          rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩ |
+            ⟨-, -, _, -, -, -, -, -, hT, -⟩
           · rw [hpp] at hn; cases hn
           · exact hT
           · rw [hg] at hg'; cases hg'
           · rw [hψ] at hg'; cases hg'
+          · exact hT
         have hfa := capPlain_arrow hpl
         obtain ⟨v, hv1, hv2, hgv⟩ := hgN p.1 _ p.2 hT hpp
         have hv0 : lookup_var bs p.1 = .Ok v := by
@@ -3055,11 +3057,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         exact ⟨hHv, vk_plain hpl hHv⟩
       · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
         have hT : R.vars.lookup p.1 = some (L.ltTy c p.1) := by
-          rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
+          rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩ |
+            ⟨-, -, _, -, -, -, -, -, hT, -⟩
           · rw [hpp] at hn; cases hn
           · exact hT
           · rw [hg] at hg'; cases hg'
           · rw [hψ] at hg'; cases hg'
+          · exact hT
         have hfa := capSetMap_arrow hsm
         obtain ⟨v, hv1, hv2, hgv⟩ := hgN p.1 _ p.2 hT hpp
         have hv0 : lookup_var bs p.1 = .Ok v := by
@@ -3107,10 +3111,11 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         exact ⟨hH, hvk⟩
       · -- a function value of the input, which the query passes as its code
         obtain ⟨T, hT, hf⟩ : ∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true := by
-          rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩
+          rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩ | ⟨hn, -⟩
           · rw [hg] at hn; cases hn
           · rw [hψ] at hψ'; cases hψ'
           · exact hT
+          · rw [hg] at hn; cases hn
         obtain ⟨v, hv0, hv1, hv2, hgv⟩ := hgR p.1 T p.2 hT hpp
         have hfa : repOf C.rep v = v := hv2.elim (fun h => by rw [h.1] at hf; cases hf) (·.2.1)
         have hlv : laVal cd R r L bsR [] p = g p.2 := by
