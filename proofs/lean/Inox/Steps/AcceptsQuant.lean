@@ -22,23 +22,55 @@ inventory.
 
 ## Gaps
 
-- `merge`: Inox doesn't ensure that the inner quantifier binds no name of the outer one; the
-  check refuses such a step (`merge_accepts` takes the names apart).
-- `unused`, `drop-variables`: Inox drops the parameters of types that `hasInstance` says have
-  values, the check those that `Drop.inhabTy` says have values, which nothing relates. Dropping
-  some parameters needs distinct names and types that don't read the dropped ones (`drop_some`).
-- `prenex`: the check lifts the first quantifier of a conjunction, so it refuses a step where a
-  quantifier that Inox keeps (its types aren't `certifiablyInhabited`) comes before one that it
-  lifts, or one that `Drop.inhab` takes and `certifiablyInhabited` doesn't. Inox freshens every
-  binder of a lifted body (`freshenLocals`); the theorems take bodies that the renaming of the
-  parameters alone makes (`Renamed`), which aren't propositions. Where the result is a connective
-  of Booleans, the check needs operands of Boolean shape (`boolShaped`) or variables with a fact
-  of a primitive type: calls, selections and other variables are refused. Where functions may be
-  partial, the check takes no result that stays a proposition (`Prenex.prenexPart`).
-- `lift-assumptions`: `LiftAsm.liftAsm` takes the assumptions that are a chain at the top of the
-  body of a quantifier that is the body of the assumption (`lift_assumptions`). Inox also lifts
-  them from under connectives, bindings and conditions, where `env.implies` puts the path in
-  front, from the predicate, from lambdas and from deeper quantifiers, and freshens their binders.
+The checker follows these steps with `InhabProg.truthCheckP` (`Joined.StepCtx.stepK`,
+`Closures.stepX`), which is `truthCheck` and the checks that read the sorts of the program. With
+`Steps/AcceptsDropMerge.lean`, `AcceptsPrenex.lean`, `AcceptsLift.lean` and `InhabProg.lean`, what
+the checker doesn't take of what the simplifier makes (`SymbolOps.simpForallSteps`,
+`recordedForall`, `forall`, `FormulaSimplifier.lifted`) is:
+
+- `merge`: nothing. The check takes the names of the inner quantifier apart from those of the
+  outer one (`merge_accepts`), empty outer quantifiers and chains (`mergeCheck_empty_outer`,
+  `mergeChain_three`). Inox merged them also where the inner quantifier binds a name of the outer
+  one, as where a function whose body is a quantifier is unfolded inside its own quantifier: the
+  merged quantifier bound the name twice, and in the semantics its body reads the first binding,
+  the outer one, so that step was unsound. Inox now keeps such quantifiers nested.
+- `unused`, `drop-variables`: Inox drops the parameters that its body doesn't read and whose types
+  `hasInstance` says have values; `truthCheckP` drops those of the types that `inhabTyP` says have
+  values, which reads the sorts: datatypes of sorts without invariants, 20 deep, are taken
+  (`truthCheckP_drop_adt`, `truthCheckP_dropSome_adt`). What `hasInstance` takes and `inhabTyP`
+  doesn't:
+  - functions and dependent functions whose results have values other than integers, Booleans
+    and the unit (`Drop.inertWit`), as `Int => String`. The semantics has a closure whose body
+    isn't a literal as a value only where `admits` admits it, so such a type has values only
+    under `Oracle.AdmitsAll`, which `certify_sound` takes and the soundness of the steps
+    (`truthCheckP_refines`, from `stepK_refines` and `stepX_refines`) doesn't; with it,
+    `fn_inhabP_det_of_admits` gives them values;
+  - functions one of whose parameter types `hasInstance` says has no values (of sorts that aren't
+    well-formed), and datatypes nested more than 20 deep.
+  Dropping some of the parameters also needs the types of the kept ones not to read the dropped
+  ones (`dropSubseq`), which Inox doesn't check (`forall` looks at the body only).
+- `prenex`: the checks lift a quantifier past the ones that stay (`prenex_and_skip`,
+  `prenexAndP` for datatypes), keep results that are propositions where functions may be partial
+  (`prenex_and_prop_part`, `prenex_or_prop_part`, `prenex_implies_prop_part`), and take Boolean
+  connectives whose operands are calls of Boolean functions or floating-point predicates
+  (`prenex_or_bshF`). A lifted quantifier keeps the names of its body in the certificate (a
+  quantifier whose body has a `let`, in `forall x. x > 0 ==> forall z. let u = z * z in ...`, gives
+  the step with `z` and `u` as in the input), so `renStep` takes it with the names kept. Left:
+  - Inox lifts the quantifiers out of a conjunction whose types `certifiablyInhabited` says have
+    values, and the check those of `inhab`; where the two differ, the check lifts another
+    quantifier than the step and refuses it. Inox now also counts floating-point numbers,
+    rounding modes, dependent pairs (sigma types) and dependent functions that return integers,
+    Booleans or the unit; still different: functions whose results have no literal
+    (`certifiablyInhabited` takes `Int => String`, see above), and trivially true refinements;
+  - operands of a Boolean connective that are neither of Boolean shape (`boolShaped`) nor calls
+    of Boolean functions, as selections, and variables without a fact of a primitive type.
+- `lift-assumptions`: Inox records this rule where an assumption comes out of a lambda or a
+  quantifier, which it does only where it assumes that nothing fails. The checks take the chains
+  of assumptions at the top of the body of a quantifier (`lift_assumptions`, `liftAsmBare`,
+  `liftPropAsm`), through nested quantifiers (`liftForallChain`), and out of the right operand of
+  a conjunction or the conclusion of an implication (`liftConn`). Inox also lifts them from
+  further inside the body of the quantifier (under connectives, lets and conditions, with the
+  path in front, `env.implies`), from its predicate, and from lambdas.
 -/
 
 namespace Inox.Steps.AcceptsQuant
@@ -117,7 +149,8 @@ theorem merge_nodup (tot : Bool) (Fs : List Fact) (ps qs : List Param) (b : Expr
   dropped ones.
 
 That the type of a dropped parameter has values is `hasInstance(tpe) == Some(true)` in Inox and
-`Drop.inhabTy` in the checker. -/
+`Drop.inhabTy` in these theorems; `InhabProg.truthCheckP`, which the checker runs, also takes the
+datatypes (`inhabTyP`). -/
 
 /-- The rules of `recordedForall`. -/
 def DropRule (rule : String) : Prop := rule = "unused" ∨ rule = "drop-variables"
