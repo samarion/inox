@@ -350,5 +350,169 @@ theorem readPiSort_erase {c : Ctx} {outs : List Id} {s : Sexp} {T T0 : Ty}
       | (obtain ⟨a, ha, a1, hpa, rfl⟩ := hy; rw [piParamTy_eq hpa]
          exact (hUe 99 _ _ _ ha hy' : erase _ = erase _))
 
-end Inox.Joined
+/-- Of a type of function values, `plainTy` is the erasure. -/
+def isArrowTy : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | _ => false
 
+theorem plainTy_eq_erase {T : Ty} (h : isArrowTy T = true) : plainTy T = erase T := by
+  cases T <;> simp_all [isArrowTy, plainTy, erase]
+
+theorem varTy_arrow {T : Ty} (h : isArrowTy T = true) : varTy T = plainTy T := by
+  cases T <;> simp_all [isArrowTy, varTy]
+
+theorem fpSortTy_isArrow {s : Sexp} {T : Ty} (h : fpSortTy s = some T) : isArrowTy T = false := by
+  unfold fpSortTy at h
+  split at h <;> (try split at h) <;> simp only [Option.some.injEq, reduceCtorEq] at h <;> subst h <;> rfl
+
+/-- `readSortTy` reads only sorts `(-> ...)` as types of function values. -/
+theorem readSortTy_arrow {c : Ctx} {B : List String} {n : Nat} {s : Sexp} {T : Ty}
+    (h : readSortTy c B n s = some T) (hT : isArrowTy T = true) :
+    ∃ xs, s = .expr (.atom "->" :: xs) := by
+  cases n with
+  | zero => simp [readSortTy] at h
+  | succ n =>
+    unfold readSortTy at h
+    simp only at h
+    split at h
+    all_goals first
+      | exact ⟨_, rfl⟩
+      | (exfalso; revert h hT; cases T <;> simp [isArrowTy, bind, pure, Option.bind_eq_some_iff] <;>
+          intros <;> (repeat' split) <;> (try simp_all [Option.bind_eq_some_iff]) <;>
+          (intro hh; first
+            | (have := fpSortTy_isArrow hh; simp [isArrowTy] at this)
+            | (subst hh; have := fpSortTy_isArrow ‹fpSortTy _ = some _›; simp [isArrowTy] at this)))
+
+theorem readPiSort_isArrow {c : Ctx} {outs : List Id} {s : Sexp} {T : Ty}
+    (h : readPiSort c outs s = some T) : isArrowTy T = true := by
+  unfold readPiSort at h
+  split at h
+  case h_2 => cases h
+  dsimp only at h
+  split at h
+  case h_2 => simp at h
+  simp only [bind, Option.bind_eq_some_iff, Option.bind_some] at h
+  obtain ⟨_, _, _, _, h⟩ := h
+  split at h
+  case h_2 => cases h
+  split at h
+  case isFalse => cases h
+  simp only [Option.some.injEq] at h
+  subst h
+  rfl
+
+/-- A type that `readPiSort` reads agrees under `varTy` with the one of `readSortTy`. -/
+theorem varTy_readPiSort {c : Ctx} {outs : List Id} {s : Sexp} {T R0 : Ty}
+    (h : readPiSort c outs s = some T) (h0 : readSortTy c [] 100 s = some R0) (hR : isArrowTy R0 = true) :
+    varTy T = plainTy R0 := by
+  rw [varTy_arrow (readPiSort_isArrow h), plainTy_eq_erase (readPiSort_isArrow h), plainTy_eq_erase hR]
+  exact readPiSort_erase h h0
+
+/-- What `readVarFunTy` reads a variable as: at a type of function values whose `varTy` is `plainTy` of
+the type that `readSortTy` reads its sort as, without its refinements. -/
+theorem readVarFunTy_some {c : Ctx} {extEqs : Bool} {intVars : List Id} {funTys : List (Id × Ty)}
+    {x x' : Id} {s : Sexp} {T' : Ty} (h : readVarFunTy c extEqs intVars funTys (x, s) = some (x', T')) :
+    x' = x ∧ ∃ R0, readSortTy c [] 100 (peelRefs 100 s).1 = some R0 ∧ isArrowTy R0 = true ∧
+      varTy T' = plainTy R0 := by
+  unfold readVarFunTy at h
+  simp only at h
+  split at h
+  · rename_i Ts U _ hr
+    split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨rfl, _, hr, rfl, rfl⟩
+    · split at h
+      · simp only [Option.orElse_some, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨rfl, _, hr, rfl, rfl⟩
+      · simp only [Option.orElse_none, Option.map_eq_some_iff, Prod.mk.injEq] at h
+        obtain ⟨P, hP, rfl, rfl⟩ := h
+        exact ⟨rfl, _, hr, rfl, varTy_readPiSort hP hr rfl⟩
+  · rename_i ps U _ hr
+    cases hP : readPiSort c intVars (peelRefs 100 s).1 with
+    | some P =>
+      simp only [hP, Option.map_some, Option.orElse_some, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨rfl, _, hr, rfl, varTy_readPiSort hP hr rfl⟩
+    | none =>
+      simp only [hP, Option.map_none, Option.orElse_none] at h
+      split at h
+      · simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨rfl, _, hr, rfl, rfl⟩
+      · cases h
+  · cases h
+
+theorem peelRefs_cases (n : Nat) (s : Sexp) :
+    (peelRefs (n + 1) s).1 = s ∨ ∃ base y p, s = .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] ∧
+      (peelRefs (n + 1) s).1 = (peelRefs n base).1 := by
+  by_cases h : ∃ base y p, s = .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]
+  · obtain ⟨base, y, p, rfl⟩ := h
+    refine .inr ⟨base, y, p, rfl, ?_⟩
+    conv => lhs; unfold peelRefs
+    simp only
+  · left
+    unfold peelRefs
+    split
+    · exact absurd ⟨_, _, _, rfl⟩ h
+    · rfl
+
+theorem readSortTy_ref_cases (c : Ctx) (B : List String) (k : Nat) (base : Sexp) (y : String) (p : Sexp) :
+    readSortTy c B (k + 1) (.expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]) = none ∨
+      ∃ y' B' p', readSortTy c B (k + 1) (.expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]) =
+        some (.RefinementType y' B' p') := by
+  rw [readSortTy_ref]
+  cases readSortTy c B k base <;> cases readPred c (readSortTy c B k) p <;> simp [bind, pure]
+
+/-- The type at which `readVar` reads a variable whose sort, without its refinements, is read as a type
+of function values, where `rv` is the list of `readRefinedVar` at the variable. -/
+theorem readVar_arrow {c : Ctx} {t : Table} {rv : List (String × Ty × Expr)} {extEqs : Bool}
+    {x x'' : Id} {s : Sexp} {T R0 : Ty}
+    (hv : readVar c t rv (x, s) = .ok (x'', T))
+    (hrv : rv.lookup x = (readRefinedVar c t extEqs (x, s)).map Prod.snd)
+    (h0 : readSortTy c [] 100 (peelRefs 100 s).1 = some R0) (hR : isArrowTy R0 = true) :
+    T = plainTy R0 := by
+  obtain ⟨xs, hxs⟩ := readSortTy_arrow h0 hR
+  rcases peelRefs_cases 99 s with hs | ⟨base, y, p, rfl, hs⟩
+  · rw [hs] at hxs h0
+    subst hxs
+    have hn : readRefinedVar c t extEqs (x, .expr (.atom "->" :: xs)) = none := by
+      simp [readRefinedVar, varRefs]
+    rw [hn] at hrv
+    unfold readVar at hv
+    simp [primTy, hrv, h0] at hv
+    cases R0 <;> simp only [isArrowTy, reduceCtorEq] at hR <;>
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hv <;> exact hv.2.symm
+  · have hpb : primTy base = none := by
+      rcases peelRefs_cases 98 base with hb | ⟨b2, y2, p2, rfl, -⟩
+      · rw [hs, hb] at hxs; subst hxs; simp [primTy]
+      · simp [primTy]
+    obtain ⟨rs, hpr⟩ : ∃ rs, peelRefs 100 (.expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]) =
+        (.expr (.atom "->" :: xs), rs) := ⟨_, Prod.ext hxs rfl⟩
+    rw [hpr] at h0
+    simp only at h0
+    unfold readRefinedVar at hrv
+    simp only [varRefs, hpb, hpr] at hrv
+    simp [primTy, h0] at hrv
+    unfold readVar at hv
+    simp [primTy] at hv
+    cases R0 <;> simp only [isArrowTy, reduceCtorEq] at hR
+    all_goals
+      cases hl : rv.lookup x with
+      | some q =>
+        rw [hl] at hrv hv
+        obtain ⟨T0, e0⟩ := q
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hv
+        obtain ⟨-, rfl⟩ := hv
+        simp only [Option.map_some] at hrv
+        have h := hrv.symm
+        simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨_, rfl, _, -, h, -⟩ := h
+        exact h.symm
+      | none =>
+        rw [hl] at hv
+        rcases readSortTy_ref_cases c [] 99 base y p with hr | ⟨y', B', p', hr⟩ <;>
+          simp [hr, uninterpTy, throw, throwThe, MonadExceptOf.throw] at hv
+
+end Inox.Joined
