@@ -7290,8 +7290,8 @@ theorem letBound_rec_fresh {N n : Nat} {p v : SmtTerm} {fs : List SmtTerm} {st�
       (letBound o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2).1 = o.fresh k pfx T := by
   rcases letBound_next o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2 with
     ⟨⟨w, U, hw⟩, he, hn⟩ | ⟨he, hn⟩
-  · obtain ⟨j, pfx, T, h1, h2, h3⟩ := (rec_constOut hO.freshSort hO.freshInj hO.noQuotEq hO.noQuotArg
-      hO.noClass hO.noInv n).1 p fs v none st₀ hmc w U hw
+  · obtain ⟨j, pfx, T, h1, h2, h3⟩ := (rec_constOut hO.freshSort hO.freshInj
+      (reselect_of_noQuotArg hO.noQuotArg) n).1 p fs v none st₀ hmc w U hw
     exact ⟨j, pfx, T, Nat.le_trans hN h1, by omega, by rw [he, hw, h3]⟩
   · exact ⟨_, "lt", _, Nat.le_trans hN ((runs_levels hO.freshSort hO.freshInj n).1 p fs v none st₀).next, by omega, he⟩
 
