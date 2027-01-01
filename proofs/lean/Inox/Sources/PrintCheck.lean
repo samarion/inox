@@ -81,15 +81,15 @@ theorem printableQ_of_printableQB {tl : List native_String} {al : BackHints} {D 
       notHinted := fun p hp => (h.1 p hp).2
       body := printable_of_printableB h.2 }
 
-/-- `ParamsOk`, as a check. -/
-def paramsOkB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+/-- `QuantParamsOk`, as a check. -/
+def quantParamsOkB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (ps : List Param) : Bool :=
   !ps.isEmpty && (paramPairs ps).all (fun p => tyBeq (tyOf tl (trT D p.2)) p.2 &&
     !al.calls.contains (nm p.1) && (al.vars.lookup p.1).isNone && S.all (fun s => p.1 != s.name))
 
-theorem paramsOk_of_paramsOkB {tl : List native_String} {al : BackHints} {D : List Data}
-    {S : List Sig} {ps : List Param} (h : paramsOkB tl al D S ps = true) : ParamsOk tl al D S ps := by
-  simp only [paramsOkB, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+theorem quantParamsOk_of_quantParamsOkB {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {ps : List Param} (h : quantParamsOkB tl al D S ps = true) : QuantParamsOk tl al D S ps := by
+  simp only [quantParamsOkB, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none, List.isEmpty_eq_false_iff, bne_iff_ne, ne_eq] at h
   exact
     { ne := h.1
@@ -102,7 +102,7 @@ theorem paramsOk_of_paramsOkB {tl : List native_String} {al : BackHints} {D : Li
 def printableQNB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) :
     Nat → List (Id × Ty) → List (native_String × SmtType × SmtTerm) → List Param → Expr → Bool
   | 0, _, _, _, _ => false
-  | n + 1, Γ, σ, ps, q => paramsOkB tl al D S ps &&
+  | n + 1, Γ, σ, ps, q => quantParamsOkB tl al D S ps &&
     match q with
     | .Forall ps2 q2 =>
       printableQNB tl al D S n (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps)) ++ σ) ps2 q2
@@ -118,9 +118,9 @@ theorem printableQN_of_printableQNB {tl : List native_String} {al : BackHints} {
     simp only [printableQNB, Bool.and_eq_true] at h
     obtain ⟨hp, h⟩ := h
     split at h
-    · exact .nest (paramsOk_of_paramsOkB hp) (printableQN_of_printableQNB n h)
+    · exact .nest (quantParamsOk_of_quantParamsOkB hp) (printableQN_of_printableQNB n h)
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact .leaf (paramsOk_of_paramsOkB hp) (printable_of_printableB h.1) h.2
+      exact .leaf (quantParamsOk_of_quantParamsOkB hp) (printable_of_printableB h.1) h.2
 
 /-- The number of existential quantifiers at the top of `t`. -/
 def exCount : SmtTerm → Nat
@@ -155,7 +155,7 @@ def qPrintableBN (tl : List native_String) (al : BackHints) (D : List Data) (S :
         qPrintableBN tl al D S Γ n b
     | .PropAssume (.Forall ps q) b => (printableQB tl al D S Γ ps q &&
         formulaCheck D S Γ (.Forall ps q) || printableQNB tl al D S printDepth Γ [] ps q &&
-          formulaCheck D S Γ (.Forall (flatP ps q) (flatB q))) && qPrintableBN tl al D S Γ n b
+          formulaCheck D S Γ (.Forall (chainParams ps q) (chainBody q))) && qPrintableBN tl al D S Γ n b
     | .PropAssume (.PropAssume (.Forall ps q) (.BooleanLiteral true)) b =>
         printableQB tl al D S Γ ps q && formulaCheck D S Γ (.Forall ps q) &&
           qPrintableBN tl al D S Γ n b

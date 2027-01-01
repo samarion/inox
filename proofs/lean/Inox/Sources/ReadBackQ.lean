@@ -303,7 +303,7 @@ inductive QPrintable (tl : List native_String) (al : BackHints) (D : List Data) 
       formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
       QPrintable tl al D S Γ (.PropAssume (.Forall ps q) b)
   | forallN {ps : List Param} {q b : Expr} : PrintableQN tl al D S Γ [] ps q →
-      formulaCheck D S Γ (.Forall (flatP ps q) (flatB q)) = true → QPrintable tl al D S Γ b →
+      formulaCheck D S Γ (.Forall (chainParams ps q) (chainBody q)) = true → QPrintable tl al D S Γ b →
       QPrintable tl al D S Γ (.PropAssume (.Forall ps q) b)
   | forallT {ps : List Param} {q b : Expr} : PrintableQ tl al D S Γ ps q →
       formulaCheck D S Γ (.Forall ps q) = true → QPrintable tl al D S Γ b →
