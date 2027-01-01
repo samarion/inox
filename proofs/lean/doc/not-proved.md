@@ -427,9 +427,10 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   variable (`alphaQ`), `q` fails (`bodyCxB_sound`), and so does `ψ`, by the clause `(=> ψ q)` of the step. This
   holds in programs without refinements only, as `bodyInst` does. A function whose equation in the query gives a
   quantified proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a
-  predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), but the link doesn't
-  lower the body of the input, an `Assume` of the Boolean around the call of a predicate, to it yet (`PolLow.blow` has
-  no case of an `Assume` of the input).
+  predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), to which the link
+  lowers the body of the input, an `Assume` of the Boolean around the call of a predicate (`PolLow.blow`). The clause of
+  its `Unfold` that says that the Boolean it assumes holds where the call is unfolded, `(=> d (< x y))`, isn't covered
+  yet (sample f2).
 
 ## Maps with finite key sorts
 
