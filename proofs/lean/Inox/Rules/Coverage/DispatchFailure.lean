@@ -120,7 +120,7 @@ theorem mem_codeFailClauses_lam [ByResults] {R : InputRead} {r : TermSteps} {L :
     cases h : failPairsOf (sigsR r) L.nf with
     | nil => rw [h] at hp; cases hp
     | cons _ _ => rfl
-  rw [ite_eq_right (by simp [hne])]
+  simp only [hne, Bool.false_eq_true, ite_false]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ ?_))
   unfold Inox.Certify.lamClauses
   refine List.mem_flatMap.mpr ⟨p, hp, List.mem_flatMap.mpr ⟨u :: us, hus, ?_⟩⟩
@@ -150,7 +150,7 @@ theorem mem_codeFailClauses_called [ByResults] {R : InputRead} {r : TermSteps} {
     cases h : failPairsOf (sigsR r) L.nf with
     | nil => rw [h] at hp; cases hp
     | cons _ _ => rfl
-  rw [ite_eq_right (by simp [hne])]
+  simp only [hne, Bool.false_eq_true, ite_false]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ ?_))
   unfold calledClauses
   refine List.mem_flatMap.mpr ⟨j, hj, List.mem_flatMap.mpr ⟨p, hp, ?_⟩⟩

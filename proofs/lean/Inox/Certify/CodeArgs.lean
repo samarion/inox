@@ -420,7 +420,7 @@ theorem witValues_ok [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRs
   obtain ⟨n, a, ha⟩ := hfail.1 (by simp [partialFns, InputRead.program, htot])
   have hcl := called_of_app hO hRsp hTW hL (hps p hp).memH (.inr (hps p hp).propH) hpp hg hgk hzv
     (tyBeq_eq _ _ hA0 ▸ hwA) hvh hvk hev hws' hvh' hvks ha
-  simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
+  simp only [__smtx_model_eval, failPair_called hS hw hC (hps p hp).saysFail hcl]
   rfl
 
 theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
@@ -456,7 +456,7 @@ theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO 
       (fun q hq => hfail' q (List.mem_filter.mp hq).1) (fun q => hargs (lamDisp L q)) c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact witValues_ok hO hRsp hTW hty hS hL hw hM.1 hps hws c hc
-  · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals hps hcall
+  · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals (saysFail_of hps) hcall
       (fun _ h => absurd h List.not_mem_nil) (fun q hq => hfail q (List.mem_filter.mp hq).1)
       (fun p hp _ _ _ _ _ _ h hvs hv hu => (List.mem_append.mp h).elim
         (fun h => codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hvals (fun C t ht =>
