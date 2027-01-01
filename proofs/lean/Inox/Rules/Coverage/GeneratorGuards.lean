@@ -41,13 +41,13 @@ def FreshIn (o : Ops) (s s' : St) (g : SmtTerm) : Prop :=
 
 /-- From `s` to `s'`: no fresh symbol is made twice, the guarded clauses of `s` are kept first, and each
 one added is guarded by a guard that `A` says or by a symbol fresh in between. -/
-def Grows (o : Ops) (A : SmtTerm → Prop) (s s' : St) : Prop :=
+def GGrows (o : Ops) (A : SmtTerm → Prop) (s s' : St) : Prop :=
   s.next ≤ s'.next ∧ s.clauses.guarded <+: s'.clauses.guarded ∧
     ∀ x ∈ s'.clauses.guarded.drop s.clauses.guarded.length, A x.1 ∨ FreshIn o s s' x.1
 
 /-- Every run of `m` grows the state so, and gives what `Q` says. -/
 def Keeps (o : Ops) (A : SmtTerm → Prop) {α : Type} (m : G α) (Q : α → Prop) : Prop :=
-  ∀ s, Grows o A s (m s).2 ∧ Q (m s).1
+  ∀ s, GGrows o A s (m s).2 ∧ Q (m s).1
 
 variable {o : Ops} {A B : SmtTerm → Prop}
 
@@ -56,10 +56,10 @@ theorem FreshIn.mono {s0 s1 s2 s3 : St} {g : SmtTerm} (h : FreshIn o s1 s2 g) (h
   obtain ⟨n, pfx, T, h1, h2, rfl⟩ := h
   exact ⟨n, pfx, T, by omega, by omega, rfl⟩
 
-theorem grows_refl (s : St) : Grows o A s s :=
+theorem ggrows_refl (s : St) : GGrows o A s s :=
   ⟨Nat.le_refl _, List.prefix_refl _, fun x hx => by simp at hx⟩
 
-theorem grows_trans {s1 s2 s3 : St} (h12 : Grows o A s1 s2) (h23 : Grows o A s2 s3) : Grows o A s1 s3 := by
+theorem ggrows_trans {s1 s2 s3 : St} (h12 : GGrows o A s1 s2) (h23 : GGrows o A s2 s3) : GGrows o A s1 s3 := by
   refine ⟨Nat.le_trans h12.1 h23.1, h12.2.1.trans h23.2.1, fun x hx => ?_⟩
   obtain ⟨t, ht⟩ := h23.2.1
   have hl := h12.2.1.length_le
@@ -74,12 +74,12 @@ theorem grows_trans {s1 s2 s3 : St} (h12 : Grows o A s1 s2) (h23 : Grows o A s2 
     · exact .inl h
     · exact .inr (h.mono h12.1 (Nat.le_refl _))
 
-theorem Grows.weaken {s s' : St} (h : Grows o A s s') (hAB : ∀ g, A g → B g) : Grows o B s s' :=
+theorem GGrows.weaken {s s' : St} (h : GGrows o A s s') (hAB : ∀ g, A g → B g) : GGrows o B s s' :=
   ⟨h.1, h.2.1, fun x hx => (h.2.2 x hx).imp (hAB _) id⟩
 
 /-- A run that changes no guarded clause and makes no fresh symbol. -/
-theorem grows_of_eq {s s' : St} (hn : s.next ≤ s'.next) (hg : s'.clauses.guarded = s.clauses.guarded) :
-    Grows o A s s' :=
+theorem ggrows_of_eq {s s' : St} (hn : s.next ≤ s'.next) (hg : s'.clauses.guarded = s.clauses.guarded) :
+    GGrows o A s s' :=
   ⟨hn, hg ▸ List.prefix_refl _, fun x hx => by rw [hg] at hx; simp at hx⟩
 
 theorem run_bind {α β : Type} (m : G α) (f : α → G β) (s : St) : (m >>= f) s = f (m s).1 (m s).2 := rfl
@@ -91,14 +91,14 @@ theorem run_fresh (pfx : String) (T : SmtType) (s : St) :
     G.fresh o pfx T s = (o.fresh s.next pfx T, { s with next := s.next + 1 }) := rfl
 
 theorem keeps_pure {α : Type} {Q : α → Prop} {a : α} (h : Q a) : Keeps o A (pure a : G α) Q :=
-  fun s => ⟨grows_refl s, h⟩
+  fun s => ⟨ggrows_refl s, h⟩
 
 theorem keeps_bind {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : β → Prop}
     (hm : Keeps o A m Q) (hf : ∀ a, Q a → Keeps o A (f a) R) : Keeps o A (m >>= f) R := fun s => by
   rw [run_bind]
   have h1 := hm s
   have h2 := hf _ h1.2 (m s).2
-  exact ⟨grows_trans h1.1 h2.1, h2.2⟩
+  exact ⟨ggrows_trans h1.1 h2.1, h2.2⟩
 
 theorem Keeps.mono {α : Type} {m : G α} {Q R : α → Prop} (hm : Keeps o A m Q) (h : ∀ a, Q a → R a) :
     Keeps o A m R := fun s => ⟨(hm s).1, h _ (hm s).2⟩
@@ -112,13 +112,13 @@ theorem Keeps.lift {α : Type} {m : G α} {Q : α → Prop} {q : SmtTerm} (hm : 
 
 theorem keeps_modifyC {f : Clauses → Clauses} (hf : ∀ c, (f c).guarded = c.guarded) :
     Keeps o A (G.modifyC f) (fun _ => True) := fun s => by
-  rw [run_modifyC]; exact ⟨grows_of_eq (Nat.le_refl _) (hf _), trivial⟩
+  rw [run_modifyC]; exact ⟨ggrows_of_eq (Nat.le_refl _) (hf _), trivial⟩
 
 theorem keeps_get : Keeps o A (get : G St) (fun _ => True) := fun s => by
-  rw [run_get]; exact ⟨grows_refl s, trivial⟩
+  rw [run_get]; exact ⟨ggrows_refl s, trivial⟩
 
 theorem keeps_fresh (pfx : String) (T : SmtType) : Keeps o A (G.fresh o pfx T) (fun _ => True) := fun s => by
-  rw [run_fresh]; exact ⟨grows_of_eq (by simp) rfl, trivial⟩
+  rw [run_fresh]; exact ⟨ggrows_of_eq (by simp) rfl, trivial⟩
 
 /-- **A fresh symbol guards what follows**: the clauses after it may be guarded by it too. -/
 theorem keeps_fresh_bind {β : Type} {pfx : String} {T : SmtType} {f : SmtTerm → G β} {R : β → Prop}
@@ -173,11 +173,11 @@ theorem keeps_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtT
 theorem keeps_noteBuild (cls : Option SmtTerm) (v res : SmtTerm) :
     Keeps o A (G.noteBuild cls v res) (fun _ => True) := by
   unfold G.noteBuild; split
-  · exact fun _ => ⟨grows_of_eq (Nat.le_refl _) rfl, trivial⟩
+  · exact fun _ => ⟨ggrows_of_eq (Nat.le_refl _) rfl, trivial⟩
   · exact keeps_pure trivial
 
 theorem keeps_noteRead (p re rep : SmtTerm) : Keeps o A (G.noteRead p re rep) (fun _ => True) :=
-  fun _ => ⟨grows_of_eq (Nat.le_refl _) rfl, trivial⟩
+  fun _ => ⟨ggrows_of_eq (Nat.le_refl _) rfl, trivial⟩
 
 /-- `own` changes only the constructions and the reads of quotients. -/
 theorem keeps_own {α : Type} {m : G α} {Q : α → Prop} (hm : Keeps o A m Q) : Keeps o A (G.own m) Q :=
@@ -386,8 +386,8 @@ theorem mergeCalls_ok {r : SmtTerm → SmtTerm → G SmtTerm}
     · exact h
 
 /-- A run that grows `s` to `s4`, followed by a merge of the clauses from the end of `s`, grows `s`. -/
-theorem grows_merge {s s4 s5 : St} (h : Grows o A s s4) (hm : MergeOk o s.clauses.guarded.length s4 s5) :
-    Grows o A s s5 := by
+theorem ggrows_merge {s s4 s5 : St} (h : GGrows o A s s4) (hm : MergeOk o s.clauses.guarded.length s4 s5) :
+    GGrows o A s s5 := by
   obtain ⟨hn, hpre, hx⟩ := h
   obtain ⟨hn', htake, new, hmap, hnew⟩ := hm
   have hl := hpre.length_le
@@ -427,9 +427,9 @@ theorem keeps_iteTail {α β γ : Type} {m1 : G α} {f1 : α → G Unit} {m2 : G
   generalize (f2 (m2 s2).1 (m2 s2).2).2 = s4 at g4 ⊢
   have hm := hmc s.clauses.guarded.length s2.clauses.guarded.length s4
     (Nat.le_trans g1.2.1.length_le g2.2.1.length_le) (Nat.le_trans g3.2.1.length_le g4.2.1.length_le)
-  have g5 := grows_merge (grows_trans (grows_trans (grows_trans g1 g2) g3) g4) hm
+  have g5 := ggrows_merge (ggrows_trans (ggrows_trans (ggrows_trans g1 g2) g3) g4) hm
   obtain ⟨g6, hR⟩ := hfin (m1 s).1 (m2 s2).1 (mc s.clauses.guarded.length s2.clauses.guarded.length s4).2
-  exact ⟨grows_trans g5 g6, hR⟩
+  exact ⟨ggrows_trans g5 g6, hR⟩
 
 /-! ## The generator -/
 

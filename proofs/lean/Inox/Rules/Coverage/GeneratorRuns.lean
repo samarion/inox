@@ -690,13 +690,13 @@ theorem rk_iteTail {α β γ : Type} {m1 : G α} {f1 : α → G Unit} {m2 : G β
   obtain ⟨r2, -⟩ := hf1 (m1 s).1 (m1 s).2 (Nat.le_trans hs r1.next)
   obtain ⟨k2', -⟩ := gf1 (m1 s).1 (m1 s).2
   have hs2 : L ≤ (f1 (m1 s).1 (m1 s).2).2.next := Nat.le_trans hs (Nat.le_trans r1.next r2.next)
-  have gT := grows_trans k1' k2'
+  have gT := ggrows_trans k1' k2'
   generalize (f1 (m1 s).1 (m1 s).2).2 = s2 at r2 k2' hs2 gT ⊢
   obtain ⟨r3, -⟩ := h2 s2 hs2
   obtain ⟨k3', -⟩ := g2 s2
   obtain ⟨r4, -⟩ := hf2 (m2 s2).1 (m2 s2).2 (Nat.le_trans hs2 r3.next)
   obtain ⟨k4', -⟩ := gf2 (m2 s2).1 (m2 s2).2
-  have gE := grows_trans k3' k4'
+  have gE := ggrows_trans k3' k4'
   have r34 := r3.trans r4
   generalize (f2 (m2 s2).1 (m2 s2).2).2 = s4 at r4 k4' gE r34 ⊢
   have hl1 := r1.guardedPre.length_le
