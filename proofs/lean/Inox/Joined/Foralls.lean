@@ -8508,14 +8508,6 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | none => false) ||
   setTypingAsm R L Γs a
 
-/-- The Boolean expression that is true where the proposition `e` holds: its conjunctions and
-conditionals as Boolean ones, such as the typing of a value whose invariant is a proposition, which
-the query assumes of its variables. -/
-def propBool : Expr → Expr
-  | .PropAnd es => .And (es.attach.map fun ⟨e, _⟩ => propBool e)
-  | .PropIf c a b => .IfExpr c (propBool a) (propBool b)
-  | e => e
-
 /-- `typedAsm`, which computes the context of the variables of the input once. -/
 def typedAsmOnce (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Bool :=
   (match a with
@@ -8585,11 +8577,7 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   R.heldFacts.any (fun e =>
     holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts
       (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L g')) ||
-  reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
-  match g' with
-  | .PropAssume g (.BooleanLiteral true) =>
-    typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (propBool g)
-  | _ => false
+  reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g'
 
 /-- `guardOk`, given what it reads of the certificate and of the link whatever the condition `g'` is. -/
 def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (M : List (Id × List Ty × Id))
@@ -8598,10 +8586,7 @@ def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id
   Hs.any (fun e =>
     holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs
       (L.wits R) L.ω Xs 1000 e (lamSub L g')) ||
-  reflGuard P Γt g' ||
-  match g' with
-  | .PropAssume g (.BooleanLiteral true) => typedAsmGiven Γ R L Γt (propBool g)
-  | _ => false
+  reflGuard P Γt g'
 
 /-- `ok` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/
@@ -9421,14 +9406,39 @@ def propBody1 (Ps : List FunDef) (f : Id) : Bool :=
   | .Ok (.FunDef f0 _ [_] _ _ b) => f0 == f && Inox.FMono.propForm b
   | _ => false
 
+/-- The body `e` of an invariant of one parameter `x`, under the tests `ts` of the constructor of `x`
+that hold there, gives a Boolean or a proposition without getting stuck where `x` is a construction:
+it is a literal, a proposition, a call of a function of one parameter whose body is a proposition
+(`propBody1`) on `x` or on `x` assumed to be of a constructor that a test of `ts` says it is, or a
+conditional on a test of the constructor of `x` between such bodies, as the invariant of a datatype
+whose invariant holds of one constructor is. -/
+def invBody (fs : List FunDef) (x : Id) : List Id → Nat → Expr → Bool
+  | _, 0, _ => false
+  | ts, n + 1, e => match e with
+    | .BooleanLiteral _ => true
+    | .IfExpr (.IsConstructor (.Variable y) c) a b =>
+      y == x && invBody fs x (c :: ts) n a && invBody fs x ts n b
+    | .FunctionInvocation g [] [a] => propBody1 fs g && match a with
+      | .Variable y => y == x
+      | .Assume (.IsConstructor (.Variable y) c) (.Variable z) => y == x && z == x && ts.contains c
+      | _ => false
+    | e => Inox.FMono.propForm e
+
+/-- The function `f` of the input has one parameter and a body of `invBody`, whose calls give a
+Boolean or a proposition without getting stuck. -/
+def invBody1 (Ps : List FunDef) (f : Id) : Bool :=
+  match lookup_fun Ps f with
+  | .Ok (.FunDef f0 _ [x] _ _ b) => f0 == f && invBody Ps x [] 100 b
+  | _ => false
+
 /-- The invariants of constructors that the link lowers to predicates of the query at the top of the
-query (`adtInvProp`): those whose functions, of one parameter and a proposition for their body
-(`propBody1`), the link pairs with predicates of the query (`Link.predPairs`), with the kind of
-their parameter. -/
+query (`adtInvProp`): those whose functions, of one parameter and a body that gives a Boolean or a
+proposition (`invBody1`), the link pairs with predicates of the query (`Link.predPairs`), with the
+kind of their parameter. -/
 def Link.invPreds (R : InputRead) (L : Link) (c : Id) : Option (Id × LK) :=
   match (L.sig R).invFn c with
   | some f =>
-    if propBody1 R.funs f then
+    if invBody1 R.funs f then
       match (L.predPairs R).find? (·.1 == f) with
       | some (_, g, [kp]) => some (g, kp)
       | _ => none
