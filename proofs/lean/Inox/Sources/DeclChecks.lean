@@ -555,20 +555,113 @@ theorem apps_of (r : TermSteps) :
     simp only [appIds, List.contains_iff_mem, List.mem_map]
     exact ⟨q', hq', by rw [← e]⟩
 
-/-- **The agreements of `ReadsBack` that the reader builds.** Given those that are about the
-program (`SigOk`, `FoData`, the
-function values of the hints, the tuples and the names of the constructors and the fields), the
-hints of the certificate agree with its program and the variables of its query. -/
+theorem fieldsOfCons_names (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) (i : Nat) :
+    ∀ (c : SmtDatatypeCons) (j k : Nat) {x : Id} {T : Ty},
+      (fieldsOfCons tl fh s i c j)[k]? = some (x, T) → x = fieldName s i (j + k)
+  | .unit, _, _, _, _, h => by simp [fieldsOfCons] at h
+  | .cons U c, j, 0, x, T, h => by
+    simp only [fieldsOfCons, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
+    rw [← h.1]; rfl
+  | .cons U c, j, k + 1, x, T, h => by
+    simp only [fieldsOfCons, List.getElem?_cons_succ] at h
+    rw [fieldsOfCons_names tl fh s i c (j + 1) k h]
+    congr 1; omega
+
+theorem ctorsOfDt_names (tl : List native_String) (fh : List ((native_String × Nat × Nat) × FnTy))
+    (s : native_String) :
+    ∀ (dt : SmtDatatype) (i k : Nat) {c : Id} {fs : List (Id × Ty)},
+      (ctorsOfDt tl fh s dt i)[k]? = some (c, fs) →
+        c = ctorName s (i + k) ∧ ∃ cs, fs = fieldsOfCons tl fh s (i + k) cs 0
+  | .null, _, _, _, _, h => by simp [ctorsOfDt] at h
+  | .sum cs dt, i, 0, c, fs, h => by
+    simp only [ctorsOfDt, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
+    exact ⟨h.1.symm, cs, h.2.symm⟩
+  | .sum cs dt, i, k + 1, c, fs, h => by
+    simp only [ctorsOfDt, List.getElem?_cons_succ] at h
+    obtain ⟨h1, h2⟩ := ctorsOfDt_names tl fh s dt (i + 1) k h
+    rw [show i + 1 + k = i + (k + 1) by omega] at h1 h2
+    exact ⟨h1, h2⟩
+
+theorem mem_dataOf {r : TermSteps} {d : Data} (h : d ∈ dataOf r) :
+    ∃ p, d = dataOfDecl r.tuples r.fns.fields p := by
+  have key : ∀ ts Ts, d ∈ datasOf r.tuples r.fns.fields ts Ts →
+      ∃ p, d = dataOfDecl r.tuples r.fns.fields p := fun ts Ts hd => by
+    simp only [datasOf, List.mem_map] at hd
+    obtain ⟨p, -, rfl⟩ := hd
+    exact ⟨p, rfl⟩
+  unfold dataOf at h
+  simp only [] at h
+  split at h
+  · exact key _ _ h
+  · split at h
+    · exact key _ _ h
+    · exact key _ _ h
+
+theorem ctorName_nm_idOf (s : native_String) (i : Nat) : ctorName (nm (idOf s)) i = ctorName s i := by
+  simp only [ctorName, idOf_nm]
+
+theorem fieldName_nm_idOf (s : native_String) (i j : Nat) :
+    fieldName (nm (idOf s)) i j = fieldName s i j := by
+  simp only [fieldName, ctorName_nm_idOf]
+
+/-- The constructors of the datatypes that the reader builds have the names that it reads. -/
+theorem ctors_of {r : TermSteps}
+    (htn : ∀ d ∈ dataOf r, r.tuples.contains (nm d.name) = d.tuple) :
+    ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) → d.tuple = false →
+      c = ctorName (nm d.name) i ∧ r.tuples.contains (nm d.name) = false := by
+  intro c d i fs h ht
+  obtain ⟨hd, hc⟩ := findCtor_spec h
+  refine ⟨?_, by rw [htn d hd, ht]⟩
+  obtain ⟨p, rfl⟩ := mem_dataOf hd
+  have := (ctorsOfDt_names _ _ _ _ 0 i hc).1
+  simp only [Nat.zero_add] at this
+  rw [this]
+  simp only [dataOfDecl, ctorName_nm_idOf]
+
+/-- The fields of the datatypes that the reader builds have the names that it reads. -/
+theorem sels_of {r : TermSteps}
+    (htn : ∀ d ∈ dataOf r, r.tuples.contains (nm d.name) = d.tuple) :
+    ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → d.tuple = false →
+      x = fieldName (nm d.name) i j ∧ r.tuples.contains (nm d.name) = false := by
+  intro x d i j T h ht
+  obtain ⟨hd, c, fs, hc, hf⟩ := findSel_spec h
+  refine ⟨?_, by rw [htn d hd, ht]⟩
+  obtain ⟨p, rfl⟩ := mem_dataOf hd
+  obtain ⟨-, cs, rfl⟩ := ctorsOfDt_names _ _ _ _ 0 i hc
+  have := fieldsOfCons_names _ _ _ _ cs 0 j hf
+  simp only [Nat.zero_add] at this
+  rw [this]
+  simp only [dataOfDecl, fieldName_nm_idOf]
+
+/-- The datatypes of the tuples are those that the hints name as such. -/
+theorem tuples_of {r : TermSteps}
+    (htn : ∀ d ∈ dataOf r, r.tuples.contains (nm d.name) = d.tuple) :
+    ∀ Ts s dd, trT (dataOf r) (.TupleType Ts) = .Datatype s dd → r.tuples.contains s = true := by
+  intro Ts s dd h
+  simp only [trT] at h
+  split at h
+  · rename_i d hd
+    simp only [SmtType.Datatype.injEq] at h
+    obtain ⟨rfl, -⟩ := h
+    obtain ⟨hdD, hts⟩ := findTuple_spec hd
+    rw [htn d hdD]
+    cases ht : d.tuple
+    · simp [tupSorts, ht] at hts
+    · rfl
+  · cases h
+
+/-- **The agreements of `ReadsBack` that the reader builds.** The hints of the certificate agree
+with its program and the variables of its query, given that the program is as the bridge asks
+(`SigOk`, `FoData`), that the function values of the hints are variables of the query, and that the
+reader tells the datatypes of tuples by their names (`htn`, which holds where the names of the
+datatypes are valid codes of characters). -/
 theorem readsBack_of {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r)) (hF : FoData (dataOf r))
     (vars : ∀ x T, (appIds r).vars.lookup x = some T →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
         findSig (sigsR r) x = none)
-    (tuples : ∀ Ts s dd, trT (dataOf r) (.TupleType Ts) = .Datatype s dd → r.tuples.contains s = true)
-    (ctors : ∀ c d i fs, findCtor (dataOf r) c = some (d, i, fs) → d.tuple = false →
-      c = ctorName (nm d.name) i ∧ r.tuples.contains (nm d.name) = false)
-    (sels : ∀ x d i j T, findSel (dataOf r) x = some (d, i, j, T) → d.tuple = false →
-      x = fieldName (nm d.name) i j ∧ r.tuples.contains (nm d.name) = false) :
+    (htn : ∀ d ∈ dataOf r, r.tuples.contains (nm d.name) = d.tuple) :
     ReadsBack r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) where
   sig := hS
@@ -597,8 +690,8 @@ theorem readsBack_of {r : TermSteps}
     subst this
     simp [hp] at hs'
   vars := vars
-  tuples := tuples
-  ctors := ctors
-  sels := sels
+  tuples := tuples_of htn
+  ctors := ctors_of htn
+  sels := sels_of htn
 
 end Inox.Bridge
