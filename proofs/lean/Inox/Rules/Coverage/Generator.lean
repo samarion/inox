@@ -293,6 +293,9 @@ structure Ops where
   liftAsm : SmtTerm → List SmtTerm × SmtTerm := fun e => ([], e)
   /-- the terms whose evaluation can't fail (`isPure`) -/
   pureE : SmtTerm → Bool := fun _ => true
+  /-- the calls of functions (`FunctionInvocation`), whose calls in both branches of a conditional are
+  merged (`mergeCalls`) -/
+  fnCall : SmtTerm → Bool := fun _ => false
   /-- the sorts that have a value for sure (`hasInstance(tpe) == Some(true)`) -/
   inhabited : SmtType → Bool := fun _ => true
 
@@ -647,6 +650,134 @@ def recForall (o : Ops) (r : SmtTerm → SmtTerm → Option Bool → G SmtTerm) 
       pure inst
   pure (andC res)
 
+/-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
+def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
+  | 0, _ => []
+  | n + 1, t => (if o.call t then [t] else []) ++ (Inox.Fresh.argsOf t).flatMap (invocations o n)
+
+/-! ## The merge of the calls of the branches of a conditional -/
+
+/-- The head of an application and its arguments, in order. -/
+def spineOf : SmtTerm → SmtTerm × List SmtTerm
+  | .Apply f a => let (h, as) := spineOf f; (h, as ++ [a])
+  | t => (t, [])
+
+/-- The calls of functions in a term, outermost first (`collectCalls`), to the depth `n`: a call is
+applied to all its arguments, so the function of a call is none. -/
+def fnCalls (o : Ops) : Nat → SmtTerm → List SmtTerm
+  | 0, _ => []
+  | n + 1, t =>
+    if o.fnCall t then t :: (spineOf t).2.flatMap (fnCalls o n)
+    else (Inox.Fresh.argsOf t).flatMap (fnCalls o n)
+
+/-- The function of a call, with its number of arguments (`FunctionInvocation.tfd`). -/
+def callFn (t : SmtTerm) : SmtTerm × Nat := let (h, as) := spineOf t; (h, as.length)
+
+/-- `ifExpr` of `SymbolOps`, on a pure condition. -/
+def ifC (c t e : SmtTerm) : SmtTerm :=
+  if t = e then t else
+  match t, e with
+  | .Boolean true, .Boolean false => c
+  | .Boolean false, .Boolean true => notC c
+  | .Boolean true, _ => orC [c, e]
+  | _, .Boolean true => orC [notC c, t]
+  | .Boolean false, _ => andC [notC c, e]
+  | _, .Boolean false => andC [c, t]
+  | _, _ => if c = .Boolean true then t else if c = .Boolean false then e else .ite c t e
+
+
+
+/-- The calls of functions of the guarded clauses, but the hidden ones, in the order of their first
+occurrence, each with the blockers of the clauses that it occurs in (`getCalls`). -/
+def callsOf (o : Ops) (gs : List (SmtTerm × SmtTerm × Tag)) : List (SmtTerm × List SmtTerm) :=
+  let occ := (gs.filter (!hiddenTag ·.2.2)).flatMap fun x => (fnCalls o 1000 x.2.1).map (x.1, ·)
+  ((occ.map (·.2)).eraseDups).map fun fi => (fi, ((occ.filter (·.2 == fi)).map (·.1)).eraseDups)
+
+/-- The number of calls in a term (`countCalls`). -/
+def callCount (o : Ops) (t : SmtTerm) : Nat := (fnCalls o 1000 t).length
+
+/-- The calls, by their functions in the order of their first call, the inner calls of each first. -/
+def callsByFn (o : Ops) (cs : List (SmtTerm × List SmtTerm)) : List ((SmtTerm × Nat) × List (SmtTerm × List SmtTerm)) :=
+  ((cs.map (callFn ·.1)).eraseDups).map fun k =>
+    (k, (cs.filter (callFn ·.1 == k)).mergeSort fun a b => callCount o a.1 ≤ callCount o b.1)
+
+/-- The pairs of calls of a function in both branches that are merged, the inner ones first. -/
+def toMerge (o : Ops) (T E : List (SmtTerm × SmtTerm × Tag)) :
+    List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)) :=
+  let ec := callsByFn o (callsOf o E)
+  (((callsByFn o (callsOf o T)).flatMap fun (k, cs) => match ec.lookup k with
+    | some es => cs.zip es
+    | none => []).mergeSort fun a b => callCount o a.1.1 + callCount o a.2.1 ≤ callCount o b.1.1 + callCount o b.2.1)
+
+/-- The clauses with the call `c` replaced by `v`, but the hidden ones. -/
+def replaceCall (c v : SmtTerm) (gs : List (SmtTerm × SmtTerm × Tag)) : List (SmtTerm × SmtTerm × Tag) :=
+  gs.map fun x => if hiddenTag x.2.2 then x else (x.1, replaceT c v 1000 x.2.1, x.2.2)
+
+/-- The same blockers. -/
+def sameBlockers (a b : List SmtTerm) : Bool := a.all (b.contains ·) && b.all (a.contains ·)
+
+namespace G
+
+/-- The blocker of the merged calls on the paths `bl` (`mergedBlockers`): the one of an earlier merge on
+the same paths, or a fresh one that is their disjunction. Inox names it `bm`; the model names it as the
+other blockers, whose names the certificates don't keep. -/
+def mergedBlocker (o : Ops) (mb : List (List SmtTerm × SmtTerm)) (bl : List SmtTerm) :
+    G (SmtTerm × List (List SmtTerm × SmtTerm)) :=
+  match mb.find? (sameBlockers ·.1 bl) with
+  | some (_, b) => pure (b, mb)
+  | none => do
+    let b ← fresh o "b" .Bool
+    defn (.eq (orC bl) b) ("merge-calls", "equation")
+    meaning b (orC bl)
+    pure (b, mb ++ [(bl, b)])
+
+/-- An argument of a merged call: the conditional of its values in the branches, named by a fresh
+symbol where they differ and its clauses (`r`) don't make it a symbol. -/
+def mergedArg (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond bm ta ea : SmtTerm) : G SmtTerm := do
+  let m := ifC cond ta ea
+  let a ← r bm m
+  match a with
+  | .UConst _ _ => pure a
+  | _ =>
+    if ta = ea then pure a else do
+    let av ← fresh o "arg" (o.sortOf m)
+    guarded bm (.eq av a) ("merge-calls", "definition")
+    meaning av a
+    pure av
+
+/-- `mergeCalls`: the calls of a function in both branches `T` and `E` of a conditional of the condition
+`cond`, the `k`-th in each, are one call of the merged arguments, on the disjunction of their paths. -/
+def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) :
+    Nat → List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)) → List (List SmtTerm × SmtTerm) →
+    List (SmtTerm × SmtTerm × Tag) → List (SmtTerm × SmtTerm × Tag) →
+    G (List (SmtTerm × SmtTerm × Tag) × List (SmtTerm × SmtTerm × Tag))
+  | 0, _, _, T, E => pure (T, E)
+  | _ + 1, [], _, T, E => pure (T, E)
+  | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E => do
+    let v ← fresh o "call" (o.sortOf tc)
+    let rest' := rest.map fun ((a, ab), (c, cb)) => ((replaceT tc v 1000 a, ab), (replaceT ec v 1000 c, cb))
+    let (bm, mb') ← mergedBlocker o mb (tb ++ eb).eraseDups
+    let args ← ((spineOf tc).2.zip (spineOf ec).2).mapM fun (ta, ea) => mergedArg o r cond bm ta ea
+    let call := args.foldl .Apply (spineOf tc).1
+    guarded bm (.eq v call) ("merge-calls", "definition")
+    meaning v call
+    mergeLoop o r cond k rest' mb' (replaceCall tc v T) (replaceCall ec v E)
+
+/-- `mergeCalls` on the guarded clauses from the `k0`-th, the branch of `cond` up to the `k1`-th and the
+other branch after it: the merged calls are defined first, then the clauses of the branches, with the
+calls replaced. Where no call is merged, the clauses are kept as they are. -/
+def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) (k0 k1 : Nat) : G Unit := do
+  let gs := (← get).clauses.guarded
+  let T := (gs.drop k0).take (k1 - k0)
+  let E := gs.drop k1
+  let ms := toMerge o T E
+  if ms.isEmpty then pure () else do
+  modifyC fun c => { c with guarded := gs.take k0 }
+  let (T', E') ← mergeLoop o r cond ms.length ms [] T E
+  modifyC fun c => { c with guarded := c.guarded ++ T' ++ E' }
+
+end G
+
 mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
 is in the clauses, at the polarity `pol`, to the depth `n`. -/
@@ -710,10 +841,14 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.define p b2 (notC c') "if-expr" "else-path"
       -- each branch has clauses of its own (`mkExprClauses`), with no construction or read of quotients
       -- of the rest
+      let k0 := (← get).clauses.guarded.length
       let t' ← G.own (rec o n b1 (fs ++ conjunctsF c) t pol)
       G.guarded b1 (.eq r t') ("if-expr", "then")
+      let k1 := (← get).clauses.guarded.length
       let el' ← G.own (rec o n b2 (fs ++ negatedF c) el pol)
       G.guarded b2 (.eq r el') ("if-expr", "else")
+      -- the calls of a function in both branches are one call (`mergeCalls`)
+      G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1
       G.meaning r (.ite c' t' el')
       pure r
     | .forall _ _ _ => recForall o (fun p a pol => rec o n p fs a pol) p e pol
@@ -865,11 +1000,6 @@ def genQuant (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing 
               c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next + 1)
 
 /-! ## The ranks of the calls that may recurse -/
-
-/-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
-def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
-  | 0, _ => []
-  | n + 1, t => (if o.call t then [t] else []) ++ (Inox.Fresh.argsOf t).flatMap (invocations o n)
 
 /-- The calls that evaluating a body reaches, with the blockers of their paths (`bodySites` of
 `FunctionTemplates`): those of each guarded clause and of each path under its guard, and those of

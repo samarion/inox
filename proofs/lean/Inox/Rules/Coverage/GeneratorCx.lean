@@ -362,12 +362,13 @@ def CxOnce (mk : native_String → Bool) (us : List SmtTerm) : Prop :=
 /-- The guarded clauses and their printed forms. -/
 def guardedAll (c : Clauses) : List SmtTerm := c.guarded.map fun q => .imp q.1 q.2.1
 
-/-- **The checker's steps of a counterexample are the model's**: where the guarded clauses, all of them,
-and the rest of the printed ones define each symbol of `mk` once, the hidden ones define none, and no
-definition is a guarded one of a symbol of `mk`. -/
+/-- **The checker's steps of a counterexample are the model's**: where the guarded clauses, the hidden
+ones among them, and the rest of the printed ones define each symbol of `mk` once, and no definition is a
+guarded one of a symbol of `mk`. A symbol that only a hidden clause defines, such as the literal of the
+instances of a nested quantifier, has a step in the model that the checker doesn't read, which takes
+nothing from the checker's steps. -/
 theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
     (hon : CxOnce mk (guardedAll c ++ (c.all.map (·.1))))
-    (hhid : ∀ q ∈ c.guarded, hiddenTag q.2.2 = true → ∀ d T r, q.2.1 = .eq (.UConst d T) r → mk d = false)
     (hdefs : ∀ q ∈ c.defs, ∀ b d T r, q.1 = .imp b (.eq (.UConst d T) r) → mk d = false) :
     ∀ p ∈ cxStepsOf mk (c.all.map (·.1)), p ∈ c.steps mk := by
   intro p hp
@@ -388,12 +389,10 @@ theorem cxStepsOf_sub {mk : native_String → Bool} {c : Clauses}
       rw [hp']
       refine mem_guardedSteps (x := (b, .eq (.UConst p.1 T) r, t)) hq rfl hmk ?_
       intro y hy T' r' hye
-      by_cases hyh : hiddenTag y.2.2 = true
-      · exact absurd (hhid y hy hyh _ _ _ hye) (by simp [hmk])
-      · have hym : SmtTerm.imp y.1 y.2.1 ∈ guardedAll c ++ c.all.map (·.1) :=
-          List.mem_append_left _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
-        exact hon _ hym _ (by rw [hqe]; exact hu') p.1 hmk (.inl ⟨y.1, T', r', by rw [hye]⟩)
-          (.inl ⟨b, T, r, rfl⟩)
+      have hym : SmtTerm.imp y.1 y.2.1 ∈ guardedAll c ++ c.all.map (·.1) :=
+        List.mem_append_left _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
+      exact hon _ hym _ (by rw [hqe]; exact hu') p.1 hmk (.inl ⟨y.1, T', r', by rw [hye]⟩)
+        (.inl ⟨b, T, r, rfl⟩)
     · rw [← hqe] at hb; cases hb
   · -- a path
     refine List.mem_append_left _ (List.mem_append_left _ ?_)
