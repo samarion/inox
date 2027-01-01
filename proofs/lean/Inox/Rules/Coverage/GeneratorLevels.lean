@@ -743,6 +743,26 @@ theorem okAt_noteRead {k : Nat} {s : St} (hs : Inv2 X s) (p re : SmtTerm) {rep :
 theorem okAt_get {k : Nat} {s : St} (hs : Inv2 X s) : OkAt X k s (get : G St) (fun s' st => st = s') :=
   ⟨hs, Grows.refl k s, rfl⟩
 
+theorem inv2_clear {s : St} (hs : Inv2 X s) : Inv2 X { s with builds := [], reads := [] } :=
+  ⟨hs.start, hs.ranked, hs.below, hs.defined, hs.mranked, (fun _ h => by cases h), (fun _ h => by cases h)⟩
+
+theorem own_run {α : Type} (m : G α) (s : St) : G.own m s =
+    ((m { s with builds := [], reads := [] }).1,
+      { (m { s with builds := [], reads := [] }).2 with builds := s.builds, reads := s.reads }) := rfl
+
+/-- **Clauses of a builder of their own keep the state**, when they do from the state with no
+construction or read of quotients. -/
+theorem okAt_own {k : Nat} {s : St} (hs : Inv2 X s) {m : G SmtTerm}
+    (hm : OkAt X k { s with builds := [], reads := [] } m (fun s' r => Known X s' r)) :
+    OkAt X k s (G.own m) (fun s' r => Known X s' r) := by
+  obtain ⟨hi, hg, hq⟩ := hm
+  rw [OkAt, own_run]
+  have hcl : ∀ d ∈ s.clauses.closed, d ∈ (m { s with builds := [], reads := [] }).2.clauses.closed :=
+    fun d h => hg.mem_closed h
+  exact ⟨⟨hi.start, hi.ranked, hi.below, hi.defined, hi.mranked,
+    fun x hx => Known.of_closed hcl (hs.builds x hx), fun x hx => Known.of_closed hcl (hs.reads x hx)⟩,
+    ⟨hg.next, hg.closed, hg.lhs⟩, Known.of_closed (fun _ h => h) hq⟩
+
 /-- **A read of a representative keeps the state.** -/
 theorem okAt_quotRep {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s) (hk : k ≤ s.next)
     {p re : SmtTerm} (hp : Free (Unclosed X s) p) (hre : Known X s re) :
@@ -1006,13 +1026,14 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
             rw [f1.eq]; refine free_closed_uconst ?_; rw [h6, h5]; simp
           have hb2 : Free (Unclosed X s6) b2 := by
             rw [f2.eq]; refine free_closed_uconst ?_; rw [h6]; simp
-          refine okAt_bind (sub (hrec b1 _ t pol s6 hs6 hb1 (ht.grows g06)) g06.next) fun s7 t' hs7 g7 ht' => ?_
+          refine okAt_bind (okAt_own hs6 (sub (hrec b1 _ t pol _ (inv2_clear hs6) hb1 (ht.grows g06)) g06.next))
+            fun s7 t' hs7 g7 ht' => ?_
           have hnb3 := notB_fresh hG (by decide) (e3 ▸ f3.eq)
           refine okAt_bind (okAt_guarded hG hs7 _ (free_unclosed_grows g7 hb1)
             (.inr (.inl ⟨d3, _, _, by rw [f3.eq], hnb3, ht'.unclosed⟩))) fun s8 _ hs8 g8 hl8 => ?_
           have g68 := g7.trans g8
-          refine okAt_bind (sub (hrec b2 _ el pol s8 hs8 (free_unclosed_grows g68 hb2) (hel.grows (g06.trans g68)))
-            (g06.trans g68).next) fun s9 el' hs9 g9 hel' => ?_
+          refine okAt_bind (okAt_own hs8 (sub (hrec b2 _ el pol _ (inv2_clear hs8) (free_unclosed_grows g68 hb2)
+            (hel.grows (g06.trans g68))) (g06.trans g68).next)) fun s9 el' hs9 g9 hel' => ?_
           refine okAt_bind (okAt_guarded hG hs9 _ (free_unclosed_grows (g68.trans g9) hb2)
             (.inr (.inl ⟨d3, _, _, by rw [f3.eq], hnb3, hel'.unclosed⟩))) fun s10 _ hs10 g10 _ => ?_
           have hlhs : d3 ∈ s10.clauses.lhs X.made := g10.lhs _ (g9.lhs _ (hl8 d3 _ _ (by rw [f3.eq]) f3.made))

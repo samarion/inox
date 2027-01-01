@@ -378,6 +378,15 @@ def readValue (o : Ops) (p re : SmtTerm) : G Unit :=
     meaning q re
     pure ()
 
+/-- `m` as the clauses of a builder of their own: with no construction or read of quotients of
+the rest, and keeping none of its own. -/
+def own {α : Type} (m : G α) : G α := do
+  let s ← get
+  set { s with builds := [], reads := [] }
+  let a ← m
+  modify fun s' => { s' with builds := s.builds, reads := s.reads }
+  pure a
+
 /-- `quotientReads`: the representative `rep` is read on the path `p` of the value `re`. -/
 def noteRead (p re rep : SmtTerm) : G Unit :=
   modify fun s => { s with reads := s.reads ++ [((p, re), rep)] }
@@ -560,9 +569,11 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       let c' ← rec o n p fs c none
       G.define p b1 c' "if-expr" "then-path"
       G.define p b2 (notC c') "if-expr" "else-path"
-      let t' ← rec o n b1 (fs ++ conjunctsF c) t pol
+      -- each branch has clauses of its own (`mkExprClauses`), with no construction or read of quotients
+      -- of the rest
+      let t' ← G.own (rec o n b1 (fs ++ conjunctsF c) t pol)
       G.guarded b1 (.eq r t') ("if-expr", "then")
-      let el' ← rec o n b2 (fs ++ negatedF c) el pol
+      let el' ← G.own (rec o n b2 (fs ++ negatedF c) el pol)
       G.guarded b2 (.eq r el') ("if-expr", "else")
       G.meaning r (.ite c' t' el')
       pure r

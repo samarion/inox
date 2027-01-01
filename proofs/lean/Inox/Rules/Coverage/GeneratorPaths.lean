@@ -514,6 +514,14 @@ theorem ok_quotRep {o : Ops} (hG : Good o isB) {p re : SmtTerm} (hre : Free isB 
       · exact ok_pure trivial
       · exact ok_bind (ok_fresh _ _ _) fun _ _ => ok_bind (ok_guarded _ _ _) fun _ _ => ok_meaning _ _
 
+theorem ok_own {α : Type} {m : G α} {Q : α → Prop} (hm : Ok isB m Q) : Ok isB (G.own m) Q := by
+  unfold G.own
+  refine ok_bind ok_get fun st hst => ?_
+  refine ok_bind (Q := fun _ => True) (fun _ _ => ⟨trivial, ⟨hst.paths, (fun _ h => by cases h),
+    (fun _ h => by cases h)⟩⟩) fun _ _ => ?_
+  exact ok_bind hm fun a ha => ok_bind (Q := fun _ => True)
+    (fun _ hs => ⟨trivial, ⟨hs.paths, hst.builds, hst.reads⟩⟩) fun _ _ => ok_pure ha
+
 theorem ok_recCons {o : Ops} (hG : Good o isB) {r : SmtTerm → G SmtTerm} {p : SmtTerm}
     {fs : List SmtTerm} {e : SmtTerm}
     (hL : Leafy isB) (hr : ∀ a, Free isB a → Ok isB (r a) (Free isB))
@@ -643,9 +651,9 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
           refine ok_bind (hrec p fs c none hp hc) fun c' hc' => ?_
           refine ok_bind (ok_define _ _ hp hb1 hc') fun _ _ => ?_
           refine ok_bind (ok_define _ _ hp hb2 (free_notC hL hc')) fun _ _ => ?_
-          refine ok_bind (hrec b1 _ t pol hb1 ht) fun t' ht' => ?_
+          refine ok_bind (ok_own (hrec b1 _ t pol hb1 ht)) fun t' ht' => ?_
           refine ok_bind (ok_guarded _ _ _) fun _ _ => ?_
-          refine ok_bind (hrec b2 _ el pol hb2 hel) fun el' hel' => ?_
+          refine ok_bind (ok_own (hrec b2 _ el pol hb2 hel)) fun el' hel' => ?_
           refine ok_bind (ok_guarded _ _ _) fun _ _ => ?_
           exact ok_bind (ok_meaning _ _) fun _ _ => ok_pure hr
     · cases ms with
