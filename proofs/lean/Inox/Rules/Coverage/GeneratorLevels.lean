@@ -375,6 +375,9 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   freshB : ∀ n, X.isB (o.fresh n "b" .Bool)
   freshNotB : ∀ n pfx T, pfx ≠ "b" → ¬ X.isB (o.fresh n pfx T)
   guard : ∀ (P : SmtTerm → Prop), Leafy P → ∀ t g, o.guard t = some g → Free P t → Free P g
+  /-- the invariant of a construction mentions only what it and its symbol do -/
+  inv : ∀ (P : SmtTerm → Prop), Leafy P → ∀ res v i, o.invariant res v = some i → Free P res →
+    Free P v → Free P i
 
 theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : Leafy (Bad X s) :=
   fun u hu => hu.elim (Leafy.of_uconst hG.leaf u) (unclosed_leaf s u)
@@ -660,6 +663,51 @@ theorem okAt_recOp {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : SmtT
       · exact okAt_pure hs1 hres
   · exact okAt_pure hs1 hres
 
+/-- **The constructions with an invariant keep the state**, when their arguments and `r` do. -/
+theorem okAt_recCons {o : Ops} (hG : Good2 o X) {s : St} (hs : Inv2 X s) {r : SmtTerm → G SmtTerm}
+    {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm} (hp : Free (Unclosed X s) p) (he : Known X s e)
+    (hr : ∀ a s', Inv2 X s' → Grows X s.next s s' → Known X s' a →
+      OkAt X s.next s' (r a) (fun s'' r => Known X s'' r)) :
+    OkAt X s.next s (recCons o r p fs e) (fun s' r => Known X s' r) := by
+  unfold recCons mapArgsM
+  refine okAt_bind (okAt_bind (okAt_mapM hs (fun a ha => he.arg ha)
+    fun a ha s' hs' g' => hr a s' hs' g' (Known.grows g' (he.arg ha))) fun s1 as hs1 g1 has =>
+    okAt_pure (Q := fun s' res => Known X s' res) hs1 (free_withArgsOf (bad_leaf hG s1) (he.grows g1) has.2 has.1))
+    fun s1 res hs1 g1 hres => ?_
+  refine okAt_bind (okAt_fresh hG hs1 "adt" (o.sortOf res)) fun s2 v hs2 g2 ⟨d, hf, hn2, _, hfe⟩ => ?_
+  have hnb := notB_fresh hG (by decide) (hfe ▸ hf.eq)
+  have hres2 := Known.grows g2 hres
+  refine okAt_bind (okAt_guarded hG hs2 _ (free_unclosed_grows (g1.trans g2) hp)
+    (.inr (.inl ⟨d, _, _, by rw [hf.eq], hnb, hres2.unclosed⟩))) fun s3 _ hs3 g3 hl3 => ?_
+  refine okAt_bind (okAt_meaning hs3 v res (fun d' T' e hm => ?_) (Known.grows g3 hres2).unclosed)
+    fun s4 _ hs4 g4 h4 => ?_
+  · rw [hf.eq] at e; cases e
+    refine ⟨fun n' hn' => ?_, .inr (hl3 d _ _ (by rw [hf.eq]) hf.made)⟩
+    rw [hf.idx] at hn'; cases hn'
+    have := g3.next
+    have := g1.next
+    exact ⟨by omega, by omega⟩
+  have hne : v ≠ res := fun h => by
+    have hk : Known X s1 v := h ▸ hres
+    rw [hf.eq] at hk
+    obtain ⟨hk, _⟩ := hk
+    exact hk (.inr ⟨by simp [argsOf], (fun b h => by cases h), d, by simp [mentionsName], hf.made, hf.notClosed⟩)
+  have hv : Known X s4 v := by
+    rw [hf.eq] at h4 ⊢; exact known_uconst hnb (h4.1 (hf.eq ▸ hne) d _ rfl)
+  have g14 := ((g1.trans g2).trans g3).trans g4
+  split
+  · split
+    · exact okAt_pure hs4 hv
+    · split
+      · next i hi =>
+        refine okAt_bind (hr i s4 hs4 g14 (hG.inv _ (bad_leaf hG s4) _ _ _ hi
+          (Known.grows (g3.trans g4) hres2) hv)) fun s5 c hs5 g5 hc => ?_
+        exact okAt_bind (okAt_failure hG hs5 (g14.trans g5).next _
+          (free_unclosed_grows (g14.trans g5) hp) hc) fun s6 _ hs6 g6 _ =>
+          okAt_pure hs6 (Known.grows (g5.trans g6) hv)
+      · exact okAt_pure hs4 hv
+  · exact okAt_pure hs4 hv
+
 theorem not_eqForm_imp {a b : SmtTerm} : ¬ EqForm (.imp a b) := fun ⟨_, _, _, h⟩ => by cases h
 
 theorem shortAnd_imp (a : native_String) (A : SmtType) (c : native_String) (C : SmtType) :
@@ -760,6 +808,11 @@ theorem ok_levels {o : Ops} (hG : Good2 o X) : ∀ n : Nat,
       all_goals first
         | exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
             sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next
+        | (split
+           · exact okAt_recCons hG hs hp he fun a s' hs' g' ha =>
+               sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) ha) g'.next
+           · exact okAt_recOp hG hs hp he fun a ha s' hs' g' =>
+               sub (hrec p fs a none s' hs' (free_unclosed_grows g' hp) (Known.grows g' (he.arg ha))) g'.next)
         | skip
       case not x =>
         exact okAt_bind (hrec p fs x _ s hs hp (he.arg (by simp [argsOf]))) fun s1 x' hs1 _ hx' =>

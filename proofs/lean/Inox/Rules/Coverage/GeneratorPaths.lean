@@ -430,6 +430,8 @@ structure Good (o : Ops) (isB : SmtTerm → Prop) : Prop where
   leaf : ∀ t, isB t → ∃ s T, t = SmtTerm.UConst s T
   freshB : ∀ n, isB (o.fresh n "b" .Bool)
   freshFree : ∀ n pfx T, pfx ≠ "b" → Free isB (o.fresh n pfx T)
+  /-- the invariant of a construction mentions only what it and its symbol do -/
+  invFree : ∀ res v inv, o.invariant res v = some inv → Free isB res → Free isB v → Free isB inv
 
 theorem ok_fresh_b {o : Ops} (hG : Good o isB) : Ok isB (G.fresh o "b" .Bool) isB :=
   ok_mono (ok_fresh o "b" .Bool) fun _ ⟨n, h⟩ => h ▸ hG.freshB n
@@ -452,6 +454,27 @@ theorem ok_recOp {o : Ops} {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List 
         · exact ok_bind (ok_failure o p _ _) fun _ _ => ok_pure hres
         · exact ok_pure hres
     · exact ok_pure hres
+
+theorem ok_recCons {o : Ops} (hG : Good o isB) {r : SmtTerm → G SmtTerm} {p : SmtTerm}
+    {fs : List SmtTerm} {e : SmtTerm}
+    (hL : Leafy isB) (hr : ∀ a, Free isB a → Ok isB (r a) (Free isB))
+    (he : Free isB e) : Ok isB (recCons o r p fs e) (Free isB) := by
+  unfold recCons
+  refine ok_bind (Q := Free isB) ?_ fun res hres => ?_
+  · unfold mapArgsM
+    exact ok_bind (ok_mapM fun a _ => hr a (he.arg ‹_›)) fun as has =>
+      ok_pure (free_withArgsOf hL he has.2 has.1)
+  refine ok_bind (ok_fresh_free hG (by decide) _) fun v hv => ?_
+  refine ok_bind (ok_guarded _ _ _) fun _ _ => ok_bind (ok_meaning _ _) fun _ _ => ?_
+  split
+  · split
+    · exact ok_pure hv
+    · split
+      · next inv hinv =>
+        exact ok_bind (hr inv (hG.invFree _ _ _ hinv hres hv)) fun c _ =>
+          ok_bind (ok_failure o p c _) fun _ _ => ok_pure hv
+      · exact ok_pure hv
+  · exact ok_pure hv
 
 /-- **The generator keeps its paths apart**: on a path of a blocker, of an expression that mentions
 no blocker, what each case gives mentions no blocker, and the paths that it defines are of blockers,
@@ -505,6 +528,9 @@ theorem ok_gen {o : Ops} (hG : Good o isB) : ∀ n : Nat,
       all_goals try dsimp only
       all_goals first
         | exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he
+        | (split
+           · exact ok_recCons hG hL (fun a ha => hrec p fs a none hp ha) he
+           · exact ok_recOp hL (fun a ha => hrec p fs a none hp (he.arg ha)) he)
         | skip
       case not x =>
         exact ok_bind (hrec p fs x _ hp (he.arg (by simp [argsOf]))) fun x' hx' => ok_pure (free_not hL hx')

@@ -38,6 +38,18 @@ and of let values were made definitions of their own (`recOp`, `letBound`).
 | typings (`typing holds`, `type-*`) | 18 / 1,000 or so |
 | instances whose template the driver doesn't find | 1,904 clauses |
 
+Later runs: 13,102 once the ranks of calls were modeled (`function rank` 2,333 / 2,343); 14,026 with
+the guards of selectors, which need no case of their own (a selector on a sort of more than one
+constructor, of another constructor than the one it is applied to, is guarded by the tester), and
+with the bodies of functions generated on their parameters and then instantiated, as Inox does,
+rather than on the arguments (`function body` 1,814 / 1,834); 14,125 with the constructions of
+sorts with an invariant (`recCons`: the construction is bound to a fresh symbol that the path
+defines as it, and, unless the facts hold the guard, the failure of the invariant of that symbol is
+a clause; `adt failure` 103 / 127, `adtselector failure` 330 / 377). The `adt definition` and
+`adtselector definition` clauses that are left are of quotients (the construction of a quotient is
+an application of a free function, and its selectors read the representative), which the model
+keeps outside.
+
 The rest are the cases that the model doesn't cover yet: the guards of selectors and of
 constructors with invariants, the ranks of calls, uninterpreted calls, typings, quantifiers and
 merged calls.
