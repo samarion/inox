@@ -554,6 +554,14 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
       let r := withOwn r own
       linkedAt n r R (choose r (ownNames own)) tys late lets
 
+/-- `linkedWhy` of the steps whose query names the function values that the solver makes up (`openFns`), which the input
+then has variables for (`freeArgs`), or else of the steps `r` themselves. -/
+def linkedOpen [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  (match openFns r (solverVarTys certificate checked R) with
+    | [] => [r]
+    | cs => [withVars r cs, r]).findSome? fun r => linkedWhy n certificate checked r R
+
 /-- The arm of the input `R` where variables name the lambdas of its constraints that capture
 variables which the query leaves out (`chooseNamed`, by the link `L`), if it has some: the certificate says nothing
 of these lambdas (`no_solution_nameLams`). -/
@@ -725,7 +733,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
         sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && encodedSelfsB certificate R0 Re then
-      (linkedWhy 0 encoded checked r Re).map fun _ =>
+      (linkedOpen 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
 
@@ -752,7 +760,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+        (@linkedOpen ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none
