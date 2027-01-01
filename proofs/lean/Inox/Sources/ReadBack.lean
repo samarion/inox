@@ -3011,4 +3011,210 @@ theorem readBack (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al 
 
 end Main
 
+/-! ## Reading back quantifiers
+
+The assumptions of the query that are universal quantifiers (`formulaCheck`) read back as the
+quantifiers over the same parameters, whose bodies read back as expressions of the fragment
+(`readsAs`, under the bound variables of the parameters). -/
+
+section Quantifiers
+
+variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
+  {Γ : List (Id × Ty)}
+
+theorem tysUnsigned_map {α : Type} (f : α → Ty) (hf : ∀ x, tyUnsigned (f x) = true) :
+    ∀ l : List α, tysUnsigned (l.map f) = true
+  | [] => rfl
+  | x :: l => by simp only [List.map_cons, tysUnsigned, hf x, tysUnsigned_map f hf l, Bool.and_self]
+
+/-- The reader gives no signed bit-vectors. -/
+theorem tyUnsigned_tyOfN (tl : List native_String) : ∀ n T, tyUnsigned (tyOfN tl n T) = true
+  | 0, _ => rfl
+  | n + 1, T => by
+    simp only [tyOfN]
+    split <;> (try split) <;>
+      simp only [tyUnsigned, tysUnsigned, tyUnsigned_tyOfN tl n,
+        tysUnsigned_map _ (tyUnsigned_tyOfN tl n), Bool.and_self, Bool.not_false]
+
+theorem tyUnsigned_tyOf (tl : List native_String) (T : SmtType) : tyUnsigned (tyOf tl T) = true :=
+  tyUnsigned_tyOfN tl 1000 T
+
+theorem lookup_append_of_none {x : Id} :
+    ∀ {qs : List (Id × Ty)}, (∀ p ∈ qs, p.1 ≠ x) → (qs ++ Γ).lookup x = Γ.lookup x
+  | [], _ => rfl
+  | p :: qs, h => by
+    have hp : (x == p.1) = false := by
+      simpa [beq_iff_eq] using fun e => h p (List.mem_cons_self ..) e.symm
+    simp only [List.cons_append, List.lookup, hp]
+    exact lookup_append_of_none fun q hq => h q (List.mem_cons_of_mem _ hq)
+
+theorem lookup_append_cases {x : Id} {T : Ty} :
+    ∀ {qs : List (Id × Ty)}, (qs ++ Γ).lookup x = some T → (x, T) ∈ qs ∨ Γ.lookup x = some T
+  | [], h => Or.inr h
+  | p :: qs, h => by
+    simp only [List.cons_append, List.lookup] at h
+    split at h
+    · rename_i hx
+      simp only [Option.some.injEq] at h
+      simp only [beq_iff_eq] at hx
+      subst hx h
+      exact Or.inl (List.mem_cons_self ..)
+    · rcases lookup_append_cases h with h' | h'
+      · exact Or.inl (List.mem_cons_of_mem _ h')
+      · exact Or.inr h'
+
+/-- The hints read the bound variables `qs` of unsigned types as variables too. -/
+theorem ReadsBack.bind (hR : ReadsBack tl al D S Γ) {qs : List (Id × Ty)}
+    (hu : ∀ p ∈ qs, tyUnsigned p.2 = true) (hc : ∀ p ∈ qs, al.calls.contains (nm p.1) = false)
+    (hv : ∀ p ∈ qs, al.vars.lookup p.1 = none) : ReadsBack tl al D S (qs ++ Γ) where
+  sig := hR.sig
+  fo := hR.fo
+  varsUnsigned x T h := by
+    rcases lookup_append_cases h with h' | h'
+    · exact hu _ h'
+    · exact hR.varsUnsigned x T h'
+  sigsUnsigned := hR.sigsUnsigned
+  ctorsUnsigned := hR.ctorsUnsigned
+  selsUnsigned := hR.selsUnsigned
+  varNotCall x T h := by
+    rcases lookup_append_cases h with h' | h'
+    · exact hc _ h'
+    · exact hR.varNotCall x T h'
+  calls := hR.calls
+  apps := hR.apps
+  props := hR.props
+  vars x T h := by
+    have hn : ∀ p ∈ qs, p.1 ≠ x := fun p hp e => by
+      have h' := hv p hp
+      rw [e, h] at h'
+      cases h'
+    rw [lookup_append_of_none hn]
+    exact hR.vars x T h
+  tuples := hR.tuples
+  ctors := hR.ctors
+  sels := hR.sels
+
+/-- The parameters read back from the bound variables of the parameters `ps`, whose types read
+back as themselves. -/
+theorem params_readBack : ∀ (ps : List Param), (∀ p ∈ paramPairs ps, tyOf tl (trT D p.2) = p.2) →
+    (ptys D (paramPairs ps)).map (fun k => Param.Param (idOf k.1) (tyOf tl k.2)) = ps
+  | [], _ => rfl
+  | .Param x T :: ps, h => by
+    have h' := params_readBack ps fun p hp => h p (List.mem_cons_of_mem _ hp)
+    simp only [paramPairs, ptys, List.map_cons] at h' ⊢
+    rw [h', idOf_nm, h (x, T) (List.mem_cons_self ..)]
+
+/-- The reading of the existential quantifiers of the bound variables `ks` over the negation of a
+term that reads as no quantifier nor implication of one. -/
+theorem backExG_exs (gl : List native_String) {b : SmtTerm}
+    (hb : ∀ ps q, backG tl al gl b ≠ .Forall ps q)
+    (hi : ∀ p ps q, backG tl al gl b ≠ .PropImplies p (.Forall ps q)) :
+    ∀ ks : List (native_String × SmtType), backExG tl al gl (exs ks (.not b)) =
+      (ks.map (fun k => Param.Param (idOf k.1) (tyOf tl k.2)), backG tl al gl b)
+  | [] => by
+    simp only [exs, backExG, List.map_nil]
+    try (split <;> first | rfl | (exfalso; rename_i h; exact hb _ _ h) |
+      (exfalso; rename_i h; exact hi _ _ _ h))
+  | k :: ks => by
+    simp only [exs, backExG, backExG_exs gl hb hi ks, List.map_cons]
+
+theorem backG_not_exists (gl : List native_String) (s : native_String) (T : SmtType) (r : SmtTerm) :
+    backG tl al gl (.not (.exists s T r)) =
+      .Forall (.Param (idOf s) (tyOf tl T) :: (backExG tl al gl r).1) (backExG tl al gl r).2 := by
+  rw [backG]
+
+/-- What `formulaCheck` asks of a quantifier. -/
+theorem formulaCheck_forall {ps : List Param} {q : Expr}
+    (h : formulaCheck D S Γ (.Forall ps q) = true) :
+    ps ≠ [] ∧ (∀ p ∈ paramPairs ps, ∀ s ∈ S, p.1 ≠ s.name) ∧
+      infer D S (paramPairs ps ++ Γ) q = some .bool := by
+  match ps, h with
+  | [], h => simp [formulaCheck, paramPairs] at h
+  | [.Param x T], h =>
+    simp only [formulaCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+      bne_iff_ne, ne_eq] at h
+    refine ⟨by simp, ?_, by simpa [paramPairs] using h.2⟩
+    intro p hp s hs
+    simp only [paramPairs, List.mem_singleton] at hp
+    subst hp
+    exact h.1.1.2 s hs
+  | .Param x T :: p2 :: rest, h =>
+    simp only [formulaCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+      bne_iff_ne, ne_eq] at h
+    exact ⟨by simp, fun p hp s hs => (h.1.2 p hp).1.2 s hs, h.2⟩
+
+/-- `formulaCheck` asks only the type of the body of a quantifier. -/
+theorem formulaCheck_body {ps : List Param} {q q' : Expr}
+    (h : infer D S (paramPairs ps ++ Γ) q' = infer D S (paramPairs ps ++ Γ) q) :
+    formulaCheck D S Γ (.Forall ps q') = formulaCheck D S Γ (.Forall ps q) := by
+  match ps, h with
+  | [.Param x T], h =>
+    simp only [paramPairs, List.cons_append, List.nil_append] at h
+    simp only [formulaCheck, h]
+  | [], h => simp only [formulaCheck, h]
+  | .Param x T :: p2 :: rest, h => simp only [formulaCheck, h]
+
+/-- The quantifier `∀ ps. q` reads back from the term that Inox prints of it as a quantifier of the
+fragment over the same parameters, of a body of the fragment that translates as `q` does. -/
+def QuantReads (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (ps : List Param) (q : Expr) : Prop :=
+  ∃ ps' q', back tl al (trM D S Γ (.Forall ps q)) = .Forall ps' q' ∧ paramPairs ps' = paramPairs ps ∧
+    formulaCheck D S Γ (.Forall ps' q') = true ∧ tr D S Γ (.Forall ps' q') = tr D S Γ (.Forall ps q)
+
+/-- What the quantifier `∀ ps. q` must be for its term to read back (`QuantReads`): its parameters
+are of types that read back as themselves, named after no call nor function value of the hints, and
+its body is printable under their bound variables. -/
+structure PrintableQ (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (ps : List Param) (q : Expr) : Prop where
+  tys : ∀ p ∈ paramPairs ps, tyOf tl (trT D p.2) = p.2
+  notCall : ∀ p ∈ paramPairs ps, al.calls.contains (nm p.1) = false
+  notHinted : ∀ p ∈ paramPairs ps, al.vars.lookup p.1 = none
+  body : Printable tl al D S (paramPairs ps ++ Γ) (ptys D (paramPairs ps)) q
+
+/-- **The round trip of the quantifiers.** -/
+theorem forallReads (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
+    (hq : PrintableQ tl al D S Γ ps q) (hf : formulaCheck D S Γ (.Forall ps q) = true) :
+    QuantReads tl al D S Γ ps q := by
+  obtain ⟨hne, hnf, hinf⟩ := formulaCheck_forall hf
+  have hu : ∀ p ∈ paramPairs ps, tyUnsigned p.2 = true := fun p hp => by
+    rw [← hq.tys p hp]; exact tyUnsigned_tyOf tl _
+  have hR' := hR.bind hu hq.notCall hq.notHinted
+  have hB : BoundOk al S (ptys D (paramPairs ps)) := by
+    constructor
+    · intro k hk s hs e
+      simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      exact hnf p hp s hs (nm_inj e)
+    · intro k hk
+      simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      rw [idOf_nm]; exact hq.notHinted p hp
+  have hr := readsAs hR' hB hq.body hinf
+  obtain ⟨hi, ht, hpe, -, -, -, hnt⟩ := hr
+  generalize hb : substSmt (boundSubst (ptys D (paramPairs ps))) (trM D S (paramPairs ps ++ Γ) q) = b
+    at hi ht hpe hnt
+  have hb1 : ∀ ps q, backG tl al al.calls b ≠ .Forall ps q := fun ps q e => by
+    simp only [back] at hnt; rw [e] at hnt; simp [noForallTop, isForall, forallOf] at hnt
+  have hb2 : ∀ p ps q, backG tl al al.calls b ≠ .PropImplies p (.Forall ps q) := fun p ps q e => by
+    simp only [back] at hpe; rw [e] at hpe; simp [BackHints.propE] at hpe
+  have hread : back tl al (trM D S Γ (.Forall ps q)) = .Forall ps (back tl al b) := by
+    obtain ⟨⟨x, T⟩, ps0, rfl⟩ : ∃ p ps0, ps = p :: ps0 := by
+      cases ps with
+      | nil => exact absurd rfl hne
+      | cons p ps0 => exact ⟨p, ps0, rfl⟩
+    simp only [trM, hb]
+    simp only [paramPairs, ptys, List.map_cons, exs, back]
+    rw [backG_not_exists]
+    have := backExG_exs (tl := tl) (al := al) al.calls hb1 hb2 (ptys D (paramPairs ps0))
+    simp only [ptys] at this
+    rw [this]
+    have hps := params_readBack (tl := tl) (D := D) (.Param x T :: ps0) hq.tys
+    simp only [paramPairs, ptys, List.map_cons] at hps
+    exact congrArg (fun ps => Expr.Forall ps (backG tl al al.calls b)) hps
+  refine ⟨ps, back tl al b, hread, rfl, ?_, ?_⟩
+  · rw [formulaCheck_body (hi.trans hinf.symm)]; exact hf
+  · simp only [tr, ht]
+
+end Quantifiers
+
 end Inox.Bridge
