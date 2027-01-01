@@ -196,9 +196,16 @@ def Link.ownFnsOf (L : Link) (R : InputRead) (r : TermSteps) (abs : List Id) : L
       else []
     | _ => []
 
+/-- The link `L` without the functions whose calls the graph answers by their values (`giCheck`): a link with quotients
+has none (`Link.firstOrder`), and lowers the bodies of these functions, where the query can say them. -/
+def Link.withBodies (R : InputRead) (L : Link) : Link :=
+  let (gf, gi) := L.gf.partition fun p => (gfInfo R p.1).isSome
+  { L with gf, φ := L.φ ++ gi }
+
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/
 def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × List Id) :=
+  let L := L.withBodies R
   let P := R.program
   let D := dataOf r
   let tab := quotTab R L
