@@ -1383,7 +1383,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) (bare : Bool := fal
     (fieldsOfInst T s').any (·.all fun (fs, fs') =>
       let Ts := fs.map paramTy
       (kAs τ (fun s tps => S.any fun p => tyEq 100 p.1 (.ADTType s tps)) (fun s _ => s) cg
-        Ts).isSome && tysEqB (fs'.map Prod.snd) (lowTys τs S Ts) && ekTysOk D τ τs S Ts))
+        Ts).isSome && tysEqB (fs'.map Prod.snd) (lowTys τs S Ts) && fieldsEkOk D τ τs S Ts))
     (μ2.length + 1) μ2
   -- `kds` have no function values in their fields, and those of `kfs` may
   let kds := kdsOf fun _ => none
