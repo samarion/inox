@@ -1726,6 +1726,7 @@ theorem trp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value},
   | _, _, _, _, _, .sem (hs := hs) h ha hb, e => by
     cases e; exact .sem (hs := hs) ⟨h.1, perT_symm _ _ _ h.2⟩ hb ha
   | _, _, _, _, _, .prop (hsd := hs) .., e => (hs.out _ e).1.elim
+  | _, _, _, _, _, .any (hs := hs), e => by cases e; exact hs.2.elim
   | _, _, _, _, _, .clo (hsd := hs) .., e => (hs.out _ e).1.elim
   | _, _, _, _, _, .set h hok, e => .set (trep_symm h e) hok.symm
   | _, _, _, _, _, .bag (hsd := hs) h, e => .bag (hsd := hs) (trbp_symm h e)
@@ -1781,7 +1782,7 @@ theorem tenvp_symm {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvp S 
 theorem trp_tcv {T : Ty} {a b : Value} (h : TRp S T a b) : TCW O P T a ∧ TCW O P T b :=
   trq_tcv h ⟨_, rfl, fun Ts U b c h => by
     have h := perT_fn h.2
-    exact ⟨(S.tcv h.1).weak, (S.tcv h.2.1).weak⟩⟩
+    exact ⟨(S.tcv h.1).weak, (S.tcv h.2.1).weak⟩, id⟩
 
 /-! ## Parts of two kinds -/
 

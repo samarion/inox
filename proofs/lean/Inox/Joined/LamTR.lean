@@ -1439,6 +1439,9 @@ structure LeafRel where
   tys : List (Id × Ty) → List TypeBinding → Prop
   /-- the propositions that may be assumed where the type bindings are these, in this context -/
   asms : List TypeBinding → List (Id × Ty) → Expr → Prop := fun _ _ _ => True
+  /-- any two propositions are related, where `syn` doesn't hold: the relation is of values that no proposition is read
+  from -/
+  props : Prop := False
 
 instance : CoeFun LeafRel fun _ => List Ty → Ty → Value → Value → Prop := ⟨LeafRel.rel⟩
 
@@ -1695,6 +1698,9 @@ inductive TRi (P : Program) :
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) [hsd : SideC l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e)] :
       TRi P Ws l .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
+  /-- any propositions, where the leaf relation says nothing of them -/
+  | any {Ws : Oracle → Prop} {L : LeafRel} {e e' : Expr} {env env' : Env} {hs : ¬L.syn ∧ L.props} :
+      TRi P Ws (some L) .PropType (.PropV e env) (.PropV e' env')
   | set {Ws : Oracle → Prop} {l : Leaf} {T t : Ty} {xs ys : List Value} (h : TREi P Ws l T xs ys)
       (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
       TRi P Ws l (.SetType T) (.SetV t xs) (.SetV t ys)
@@ -1979,6 +1985,7 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
     have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
     have := (‹SideC _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).symm
     exact .prop Γ hfv h.1 h.2.1 h.2.2
+  | _, _, _, _, _, .any (hs := hs), _ => .any (hs := hs)
   | _, _, _, _, _, .set h hok, hl => .set (treq_symm h hl) hok.symm
   | _, _, _, _, _, .bag (hsd := _) h, hl => .bag (trbq_symm h hl)
   | _, _, _, _, _, .map h hd hok, hl => .map (trmq_symm h hl) (trq_symm_of hd hl) hok.symm
@@ -2043,6 +2050,7 @@ theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l 
   | _, _, _, _, .sem (hs := hy) h ha hc => .sem (hs := hy) h ha hc
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk =>
     .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk
+  | _, _, _, _, .any (hs := hy) => .any (hs := hy)
   | _, _, _, _, .set h hok => .set (treq_mono hs h) hok
   | _, _, _, _, .bag (hsd := _) h => .bag (trbq_mono hs h)
   | _, _, _, _, .map h hd hok => .map (trmq_mono hs h) (trq_mono hs hd) hok
@@ -2352,6 +2360,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     rw [trk_def]
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
       have := tr_trk_aux (hval x T a a' h1 h2 h3) hl d; rwa [trk_def] at this) hstk
+  | _, _, _, _, .any, hl, _ => by cases hl
   | _, _, _, _, .set h hok, hl, d => by rw [trk_def]; exact .set (tre_trk_aux h hl d) hok
   | _, _, _, _, .setS hT hx hy h hm hok, hl, d => by
     rw [trk_def]; exact .setS hT hx hy (tre_trk_aux h hl d) hm hok
@@ -2795,7 +2804,7 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy
   | _, _, _, _, .set _ _, hT | _, _, _, _, .setS .., hT | _, _, _, _, .map _ _ _, hT => by
     simp [eqTy] at hT
   | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
-  | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
+  | _, _, _, _, .prop (hsd := _) .., hT | _, _, _, _, .any, hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
   | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT => by simp [eqTy] at hT
   | _, _, _, _, .perm hF _ ha hb h, hT => by
@@ -2848,6 +2857,7 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → v
   | _, _, _, _, .fo (hf := hf) .. => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
   | _, _, _, _, .clo (hsd := _) .. => by simp [valTy]
   | _, _, _, _, .prop (hsd := _) .. => by simp [valTy]
+  | _, _, _, _, .any => by simp [valTy]
   | _, _, _, _, .comp h _ _ _ => tr_valTy h
   | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
@@ -2902,6 +2912,7 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .fo (hg := hg) .. => by obtain ⟨_, _, _, rfl⟩ := hg; simp [valTy]
   | _, _, _, _, .clo (hsd := _) .. => by simp [valTy]
   | _, _, _, _, .prop (hsd := _) .. => by simp [valTy]
+  | _, _, _, _, .any => by simp [valTy]
   | _, _, _, _, .comp _ _ _ hc | _, _, _, _, .sem _ _ hc => by
     obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
@@ -3059,7 +3070,8 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
   | _, _, _, _, .base h, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [baseV] at h
   | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [foTy] at hF
   | _, _, _, _, .tuple _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _, _, _
-  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _ | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _
+  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _ | _, _, _, _, .any, _, _, _, hT, _, _, _, _, _
+  | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .map _ _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .refine _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .mapS _ _ _ _ _ _, _, _, _, hT, _, _, _, _, _ => by cases hT

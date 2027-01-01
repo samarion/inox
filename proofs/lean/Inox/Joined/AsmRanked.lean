@@ -90,19 +90,19 @@ def makeLow (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (c :
 def noNested (Q : Parts) : Parts := { Q with lam := fun _ _ _ => false, asm := fun _ _ => false }
 
 /-- The parts of the expressions of the rank `k`, where the functions are of the ranks `r`. The operands of what they assume
-have no lambdas. -/
-def rankParts (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
+have no lambdas and no assumptions, and what they assume quantifies over types of `quant`. -/
+def rankParts (quant : Ty → Bool) (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
   | 0 =>
     { call := callLow silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
   | k + 1 =>
     { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
-      lam := fun _ _ b => partsOk (rankParts silent r P k) (fun _ _ => some .UnitType) [] b
-      asm := fun _ p => Inox.FMono.propForm p && operB (quantTy (pCs P) (pSs P))
-        (partsOk (noNested (rankParts silent r P k)) (fun _ _ => some .UnitType) []) p }
+      lam := fun _ _ b => partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) [] b
+      asm := fun _ p => Inox.FMono.propForm p && operB quant
+        (partsOk (noNested (rankParts quant silent r P k)) (fun _ _ => some .UnitType) []) p }
 
 /-- The expression is of the rank `k`. -/
 def rankedE (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (e : Expr) : Bool :=
-  partsOk (rankParts silent r P k) (fun _ _ => some .UnitType) [] e
+  partsOk (rankParts (quantTy (pCs P) (pSs P)) silent r P k) (fun _ _ => some .UnitType) [] e
 
 section
 mutual
@@ -129,37 +129,19 @@ def lvlPs (C : Id → Nat) : List Param → Nat
   | .Param _ T :: ps => max (lvlTy C T) (lvlPs C ps)
 end
 
-mutual
-/-- The values of the type `T` hold propositions only in function values, where those of the fields of the sorts do. -/
-def noPropIn : Ty → Bool
-  | .PropType => false
-  | .TupleType Ts | .ADTType _ Ts => noPropsIn Ts
-  | .SetType T | .BagType T | .RefinementType _ T _ => noPropIn T
-  | .MapType K V => noPropIn K && noPropIn V
-  | .SigmaType ps U => noPropInP ps && noPropIn U
-  | _ => true
-/-- `noPropIn` of each type. -/
-def noPropsIn : List Ty → Bool
-  | [] => true
-  | T :: Ts => noPropIn T && noPropsIn Ts
-/-- `noPropIn` of the types of the parameters. -/
-def noPropInP : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => noPropIn T && noPropInP ps
-end
-
-/-- The fields of the constructor have no more levels of functions than the values of its sort, and no propositions. -/
+/-- The fields of the constructor have no more levels of functions than the values of its sort. -/
 def fieldsLow (C : Id → Nat) : Constructor → Bool
-  | .Constructor _ s fields => (param_types fields).all fun T => noPropIn T && decide (lvlTy C T ≤ C s)
+  | .Constructor _ s fields => (param_types fields).all fun T => decide (lvlTy C T ≤ C s)
 end
 
 /-- The functions and the interpretations of the program are of the ranks `r`, and its sorts of the levels `sr` (`lvlTy`),
-where evaluation comes to no assumption in the functions of `S`. -/
-def rankedBy (S : Safe) (r sr : Id → Nat) (P : Program) : Bool :=
+where evaluation comes to no assumption in the functions of `S`. The functions that `r` ranks are of some rank up to `top`,
+and so are the silent ones, whose lambdas may be called anywhere. -/
+def rankedBy (S : Safe) (r sr : Id → Nat) (top : Nat) (P : Program) : Bool :=
   let silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P)
   safeOk S P &&
-    (progFuns P).all (fun | .FunDef g _ _ _ _ b => silent g || rankedE silent r P (r g) b) &&
-    (pIs P).all (fun | .Interpretation g _ _ _ _ b => silent g || rankedE silent r P (r g) b) &&
+    (progFuns P).all (fun | .FunDef g _ _ _ _ b => silent g && rankedE silent r P top b || rankedE silent r P (r g) b) &&
+    (pIs P).all (fun | .Interpretation g _ _ _ _ b => silent g && rankedE silent r P top b || rankedE silent r P (r g) b) &&
     (pCs P).all (fieldsLow sr)
 
 /-- The ranks where those of the names that `ok` doesn't take are one higher, `n` times, and until all are taken. -/
@@ -190,6 +172,6 @@ levels. -/
 def ranked (P : Program) : Bool :=
   let S := safeFns P
   let (r, sr) := ranksOf S P
-  rankedBy S (fun x => (r.lookup x).getD 0) (fun x => (sr.lookup x).getD 0) P
+  rankedBy S (fun x => (r.lookup x).getD 0) (fun x => (sr.lookup x).getD 0) (r.foldl (fun m x => max m x.2) 0 + 8) P
 
 end Inox.Joined
