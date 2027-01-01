@@ -376,6 +376,22 @@ function symbol only appears applied. The model asks it of the values of the let
 (`LetsOk`, a premise of `spec_free`, which also shows that what the generator makes of a `Bare` term is
 `Bare`); a tame body has no lets (`Tame.letsOk`).
 
+The check also looks where the generator names values by fresh symbols under a guard, in two disjuncts that it
+tries after the others, so that the certificates it already accepts don't pay for them. `reachedG` puts in place
+the guarded definitions `(=> g (= c rhs))` of the steps before (`Paths.gdefs`, `doneGuarded`) whose guards the
+literals reduce to true (`gBinds`, Booleans included, sound by `gBinds_sound` from `Ctx.gdefs`), in the call, the
+calls before and the literals, then reaches the call (`called_of_reachedG`): the values of lets and of the
+conditions that the generator names where their paths hold. It runs where such a definition applies and the call or
+the literals mention its symbol (`reachedGG`). `reachedMerged` reaches a call that Inox merged from the branches of a
+conditional (`mergeCalls`): under the literals, and in each case of a disjunction that they make true
+(`mergeCases`), it puts the definitions in place with the conditionals that the literals decide taken to their
+branch (`pickTop`, `pickNorm`). That covers an argument named by a constant whose definition is a conditional,
+including a Boolean one (`pickConst`), an argument that isn't simple and that the generator names by a fresh
+constant with a guarded definition under each branch (`pickG`, whose guards `condVal` decides), and a case that
+the literals exclude (`clashK`, in `mergeLeaf`). It runs for calls whose arguments mention such a constant
+(`mergeRel`); a merged call without one has the arguments of both branches, and the case split of
+`reachedInCases` reaches it (`called_of_reachedMerged`, `called_of_mergeCases`).
+
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.
 
