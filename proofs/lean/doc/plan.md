@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 20:28 (Zurich).
+Last update: January 1, 2027, 20:39 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,10 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 20:39.** Joined the twenty-second batch: quantifiers in the bodies of quantifiers that fail, quantifiers over conjunctions, and functions
+  applied to lambdas in the bodies of quantifiers (`function-value-witnesses-tenth`, with `InputRead.decided`). Its thread found that Inox gave a wrong UNSAT for nested
+  quantifiers, as an inner parameter was encoded as the outer one; the fix is #839 on the fork. Certificates of three nested quantifiers from before
+  that fix may rightly be refused.
 - **January 1, 2027, 20:28.** Joined the twenty-second batch: calls in the conditions of assumptions and under lets are reached (`lets-asm-reach`,
   `GeneratorConds`), and guarded definitions are read once for each blocker (`template-calls-reach`). The quantifier steps for bags (`bag-quantifier-steps`) are
   ready, and are being put on the other work on bags.
