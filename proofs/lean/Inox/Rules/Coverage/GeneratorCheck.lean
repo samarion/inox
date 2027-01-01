@@ -106,7 +106,7 @@ def tameRootB (o : Ops) (hd : SmtTerm → Bool) (v : Bool) (e : SmtTerm) : Bool 
     | none => true) &&
   (match letOf e with
     | some (ms, b) => ms.all fun m => match letVarOf m with
-      | some (x, _) => noShadowB x b
+      | some (x, w) => noShadowB x b && !mayConst w
       | none => true
     | none => true) &&
   (match e with
@@ -151,7 +151,8 @@ theorem tameAt_of_tameAtB {o : Ops} {hd : SmtTerm → Bool} (hhd : ∀ t, hd t =
         simp only [List.all_eq_true] at hns
         have := hns m hm
         rw [hv] at this
-        exact noShadow_of_noShadowB this
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+        exact ⟨noShadow_of_noShadowB this.1, this.2⟩
       · subst he
         simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hf
         exact hf
@@ -325,14 +326,19 @@ calls of the bodies of its instances are kept. -/
 theorem enablesSemBP_of_checkOn {r : TermSteps} {o : Ops} (hO : Hyp o) {hd : SmtTerm → Bool}
     (hhd : ∀ t, hd t = false → Headless o t) {Fs : List Found}
     (h : printedCheckOn r o hd Fs = true) (hk : ∀ F ∈ Fs, KeptConds o F.e₀ ∧ KeptCalls o F.e₀)
-    (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) :
+    (hm : MergedSitesOk r (Fs.map (Found.inst r o))) (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none))
+    (hRp : LetsTame.ReplHyp o) (hfr : ∀ F ∈ Fs, FreshBelow o F.next F.e₀) :
     ∀ pre c bs post, r.fresh = pre ++ Extend.Step.enables c bs :: post → isCyc (semTargets r) c = true →
       enablesSemBP (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) pre c bs = true :=
   enablesSemBP_of_printed (printedThroughViews_of_checkOn hO hhd h) (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hk F hF) hm fun I hI => by
+    exact hk F hF) hm (fun I hI => by
     obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
-    exact hR
+    exact hR) (fun I hI => by
+    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
+    exact hRp) fun I hI => by
+    obtain ⟨F, hF, rfl⟩ := List.mem_map.mp hI
+    exact hfr F hF
 
 /-! ## The search for the instances
 

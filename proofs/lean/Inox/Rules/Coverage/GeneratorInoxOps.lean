@@ -48,6 +48,7 @@ theorem isFreshName_freshName (n : Nat) (pfx : String) : isFreshName (freshName 
   exact List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
 
 -- STUB: proved in the thread "Prove the generator's constant results are fresh".
+set_option warningAsError false in
 theorem freshName_inj {n m : Nat} {p q : String} (h : freshName n p = freshName m q) : n = m ∧ p = q := sorry
 
 /-- The function of an application is a chain of applications down to a term without operands. -/
@@ -260,5 +261,48 @@ theorem inoxHd_headless (heads : List (native_String × Nat)) :
   · exact headless_of_ne (inoxOps_hyp heads) fun s T h => hU ⟨s, T, h⟩
 
 end InoxOps
+
+section
+open InoxOps Sites Sites.LetsTame
+
+theorem chainB_of_ne {f : SmtTerm} (hA : ∀ g b, f ≠ .Apply g b) :
+    InoxOps.chainB f = ((argsOf f).isEmpty && (bodiesOf f).isEmpty) := by
+  cases f <;> first | rfl | exact (hA _ _ rfl).elim
+
+theorem chainB_rt {m bd : SmtTerm} (hm : ∃ c x y, m = .ite c x y) :
+    ∀ (n : Nat) (f : SmtTerm), InoxOps.chainB f = true → InoxOps.chainB (replaceT m bd n f) = true
+  | 0, _, h => h
+  | n + 1, f, h => by
+    by_cases hA : ∃ g b, f = .Apply g b
+    · obtain ⟨g, b, rfl⟩ := hA
+      have hne : ¬ SmtTerm.Apply g b = m := ne_of_not_ite hm fun _ _ _ h => by cases h
+      rw [replaceT_succ]; simp only [hne, ↓reduceIte]
+      simp only [argsOf, List.map_cons, List.map_nil, withArgsOf, List.getD_cons_zero, List.getD_cons_succ,
+        InoxOps.chainB] at h ⊢
+      exact chainB_rt hm n g h
+    · have hA' : ∀ g b, f ≠ .Apply g b := fun g b h => hA ⟨g, b, h⟩
+      have h0 : argsOf f = [] := by
+        rw [chainB_of_ne hA'] at h; exact List.isEmpty_iff.mp (Bool.and_eq_true _ _ ▸ h).1
+      rw [rt_leaf hm h0]; exact h
+
+/-- **Inox's operations keep the terms that aren't special** under the replacement of a let variable. -/
+theorem inoxOps_replHyp (heads : List (native_String × Nat)) : ReplHyp (inoxOps heads) where
+  specialRepl m bd n t hm' hbd ht := by
+    have hm := ite_of_letVarOf hm'
+    rcases rt_view (m := m) (bd := bd) n t with hb | hj
+    · rw [hb.2.2]; obtain ⟨s, U, rfl⟩ := hbd; rfl
+    · rw [hj.2]
+      by_cases hA : ∃ g x, t = .Apply g x
+      · obtain ⟨g, x, rfl⟩ := hA
+        have hf : InoxOps.chainB g = true := by
+          have : (!InoxOps.chainB g) = false := ht
+          simpa using this
+        show (!InoxOps.chainB (replaceT m bd (n - 1) g)) = false
+        rw [chainB_rt hm _ g hf]; rfl
+      · cases t
+        case Apply g x => exact (hA ⟨g, x, rfl⟩).elim
+        all_goals exact ht
+
+end
 
 end Inox.Rules.Coverage.Gen

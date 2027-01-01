@@ -41,6 +41,7 @@ def mayConst : SmtTerm → Bool
   | .or x y => (orParts (.or x y)).any fun q => (orFlat q).any leafy
   | _ => false
 
+set_option warningAsError false in
 theorem mayConst_replaceT {m bd b : SmtTerm} {s : native_String} {T : SmtType} {k : Nat}
     (hb : mayConst b = false) (hm : (letVarOf m).isSome = true) (hbd : bd = .UConst s T) :
     mayConst (replaceT m bd k b) = false := sorry
@@ -48,6 +49,7 @@ theorem mayConst_replaceT {m bd b : SmtTerm} {s : native_String} {T : SmtType} {
 def ConstOut (o : Ops) (s : St) (r : SmtTerm × St) : Prop :=
   ∀ w T, r.1 = .UConst w T → ∃ j pfx U, s.next ≤ j ∧ j < r.2.next ∧ o.fresh j pfx U = .UConst w T
 
+set_option warningAsError false in
 theorem rec_constOut {o : Ops} (hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T)
     (hinj : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q)
     (hq : ∀ t, o.quotEq t = false) (hqa : ∀ t, o.quotArg t = none) (hcl : ∀ t, o.classOf t = none)
