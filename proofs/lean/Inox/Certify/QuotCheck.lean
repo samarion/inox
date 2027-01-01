@@ -1030,10 +1030,8 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
     queryRulesCheck { R with interps := is } r L X V T tot fs = queryRulesCheck R r L X V T tot fs := by
   have h : freeChecks { R with interps := is } r L = freeChecks R r L := by
     simp only [freeChecks, fb_interps]
-  have hc : chosenOf { R with interps := is } r L = chosenOf R r L := by
-    simp only [chosenOf, refinements_interps]
   unfold queryRulesCheck quantVals queryTe typCalls typCall
-  rw [refinements_interps, h, hc]
+  rw [refinements_interps, h]
 
 theorem capSyn_interps : capSyn { R with interps := is } r L es = capSyn R r L es := by
   have h : fieldKind { R with interps := is } L = fieldKind R L := rfl
