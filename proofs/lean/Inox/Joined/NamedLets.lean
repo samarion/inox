@@ -439,7 +439,7 @@ end
 value (`namedTyOk`). -/
 def letLeaf (R : InputRead) (e : Expr) (T : Ty) : Bool :=
   let : ByResults := ⟨false, [], []⟩
-  (hasTyE R.funs R.ctors R.sorts (instL (lamGtU R e)) 1000 [] (sideTys R e) (sideKnown R noCond e)
+  (hasTyE R.funs R.ctors R.sorts (instL (lamGtU R e)) 1000 [] (sideTys R e) (sideKnownL R noCond e)
       (sideCtx R e) e).any (ebeq T) && sameClosed [] T T && sideVars R e &&
     (tcE R.ctors R.sorts (instL (lamGtU R e)) [] (sideCtx R e) e).isSome || shB R.program T && sideTy R noCond e T ||
   match e, T with
@@ -549,7 +549,8 @@ def valuedAt (R : InputRead) (t : Expr) (T : Ty) : Bool :=
       (fvE t').all (fun x => (R.vars.map Prod.fst ++ ds.map (·.x)).contains x) &&
       let base := ds.map (fun _ => 2) ++ [1, 0, 1]
       let ss : List Inox.Simplified.Step := ds.flatMap fun d => (usesAt d.x 1000 base t').map fun q => ⟨"expand", q, d.e⟩
-      exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
+      asmsFixed R.program &&
+        exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
 
 /-- `fnTypedBy`, by the types that the variables of `R` give the expressions, or as lambdas whose bodies always have
 values (`letTyped`). -/
@@ -593,7 +594,7 @@ theorem letLeaf_sound (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hvs
     obtain ⟨w, m', hm', hw⟩ := hasTyE_sound (A := .none O) (evalOk_of_sound hO) ⟨_, gtOk_of_instances_ok hgt, hA⟩ _ tyAgree_nil
       (.inl fun _ _ _ => trivial) _ _ _ e bs hT ((lamsOk_none (O := O)).root (.inl fun _ _ _ => trivial)) rooted_self
-      (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnown_ok hO hTW h hbs noCond_holds e)
+      (fun x T a hx ha => (hV x T a hx ha).weak) hB (sideKnownL_ok hO hTW (fun h => by cases h) h hbs noCond_holds e)
       (sideTys_ok hO hTW htot h hbs e)
     have hw' := Inox.Complete.feval_of_eval hO hRsp hTW hm'
     have e1 := Inox.Bridge.val_le hO (le_max_left m m') hv
@@ -1020,7 +1021,8 @@ theorem valuedAt_ok (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R 
   refine ⟨hfv, ?_⟩
   extract_lets ds ts t' e e' base ss at ht
   simp only [Bool.and_eq_true] at ht
-  obtain ⟨⟨⟨⟨⟨hds, hs⟩, hf1⟩, hf2⟩, hf3⟩, hst⟩ := ht
+  obtain ⟨⟨⟨⟨⟨hds, hs⟩, hf1⟩, hf2⟩, hf3⟩, hfix, hst⟩ := ht
+  have := Follow.asmsSim_of_fixed hfix
   obtain ⟨vs', cs, hsol, hI, hbs', hL⟩ := inputSolution_nameLetsBy hO hEC hRsp ds hTW
     (letTyped_sound hO hEC hRsp hTW 100 []) h hds hbs
   have hP : (R.nameLets ds).program = R.program := (nameLets_program ds R).1

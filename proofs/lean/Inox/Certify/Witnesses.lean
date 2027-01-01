@@ -152,7 +152,7 @@ theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp :
     {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program)
     (hcl : L.CloSorts R (L.cloSorts R)) {W : List (Callee × List Ty × List Ty)}
-    (hW : CallsV O R.program (HeadV O R) W) (hDt : ByResults.on → TypesDetR O R.program)
+    (hW : CallsV O R.program (HeadV O R) W) (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program)
     {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
@@ -378,7 +378,7 @@ theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.
     (hR : ByResults.on → ResTold O R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program (HeadV O R) W)
     {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
-    (hDt : ByResults.on → TypesDetR O R.program)
+    (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {qs : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
@@ -433,7 +433,7 @@ applications have values where it says so. -/
 theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
-    (hDt : ByResults.on → TypesDetR O R.program)
+    (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs)
     {bs : List Binding}
@@ -567,7 +567,7 @@ have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
-    (hDt : ByResults.on → TypesDetR O R.program)
+    (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads]
     [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
@@ -691,7 +691,7 @@ whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hit : R.InterpsTyped O)
-    (hDt : ByResults.on → TypesDetR O R.program) {L0 L : Link}
+    (hDt : ByResults.on → partFns R.program = false → TypesDetR O R.program) {L0 L : Link}
     (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)

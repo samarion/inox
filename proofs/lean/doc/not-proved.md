@@ -29,6 +29,15 @@ function values:
   uninterpreted function has quantifiers, the interpretation itself and the lambdas of this body
   (`listedLams`). The closures of the lambdas of pure bodies are admitted without being listed.
 
+On the functions of the input:
+
+- `AssumptionsAlike` ([`Sound.lean`](../Inox/Certify/Sound.lean)). What they assume about function values holds
+  alike of function values that give the same results. Inputs whose functions assume nothing about function values
+  meet it (`asmsAlike_of_fixed`): `asmsFixed` decides this, and it is so of every function whose assumptions are Booleans
+  or only mention values without functions. The others meet it where these assumptions are well-founded
+  (`assumptionsAlike_of_founded`, [`Founded.lean`](../Inox/Certify/Founded.lean)), see
+  [below](#why-certify-may-not-hold). `inox-solution` names the functions of the input that it asks something of.
+
 On the interpretations and the values:
 
 - `InputRead.InterpsOfTypes`. The contracts of the functions of the input hold
@@ -128,12 +137,18 @@ asked is not proved.
   [`Trust.lean`](../Inox/Certify/Trust.lean), `setLaws` of
   [`SetLaws.lean`](../Inox/Certify/SetLaws.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
-- **Lambdas that assume propositions about function values.** `type-of` of
-  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition, or that
-  calls a function whose body does, only where the variables that the proposition reads are of types
-  whose related values are the same (`eq-type`), which types with functions are not. So a lambda whose
-  body calls a function that assumes `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes
-  the contracts of functions that take functions, has no type, and an input that needs one is refused.
+- **Assumptions about function values that aren't well-founded.** A function may assume a proposition about
+  function values, such as `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes the contracts of
+  functions that take functions. Where a function of the input does, the theorems take the premise that what is
+  assumed holds alike of function values that give the same results (`AssumptionsAlike`), which holds where these
+  assumptions are well-founded (`FoundedInputs`, `assumptionsAlike_of_founded` of
+  [`Founded.lean`](../Inox/Certify/Founded.lean)): the truth of each is determined by a derivation in which no question
+  depends on itself, and the evaluation of its operands ends. A function may call itself in what it assumes.
+  `FoundedAsms` of [`AsmDetermined.lean`](../Inox/Joined/AsmDetermined.lean) also asks that the lambdas in the operands
+  are admitted, and that only values of the types of the quantified variables aren't ruled out by their typings.
+  Nothing checks these conditions: `inox-solution` names the functions that they are about.
+- **Simplifications next to assumptions about function values.** The steps of Inox's simplifier are followed only in
+  inputs whose functions assume nothing about function values (`asmsFixed`).
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those
@@ -454,6 +469,30 @@ refuse tables by a check, which no certificate accepted before loses, since `ekO
 The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
 over finite keys.
 
+Tables are kept for the key types whose values the semantics counts exactly and that Logos reads as
+bit-vectors: the Booleans, the bit-vectors, the characters (16-bit codes), the rounding modes (3-bit
+codes, `rmCode`) and the floating-point numbers of a format with `1 ≤ e` and `2 ≤ s` (their `e + s`
+bits, `KeyCount.fpKeys`). `finTag` and `tagKeys` (`Inox/NormalFormK.lean`) give these types and their
+values, and `LK.isTab` and `LK.tabKeys` (`Inox/Lowered/Kinds.lean`) the kinds and the values their
+keys are lowered to. Where the lowered sort has more values than the key type, a table is partial:
+it covers the values that keys are lowered to, and the lowered map may also store the other values
+of the sort (`LK.tabExtra`: the codes 5 to 7 for rounding modes, and the NaN patterns other than the
+canonical one, `fpTabBits`), which no lookup of the map reads (`TabRel`, its third clause). No filler
+of these values can be chosen instead, since lowered maps come from the stores and constants of the
+query itself. The tables of the arguments of dispatchers are read at the lowered keys only
+(`lowTagKeys`, `canonA`, `Inox/Joined/TabArgs.lean`).
+
+Known gap: equality of maps over finite keys is not lowered. An equality of maps is lowered only
+where their key type is `countless` (`EqK`, `clK`), so two maps over Booleans, bit-vectors,
+characters, rounding modes or floating-point numbers can't be compared in a query. For the key
+types whose lowered sort has extra values (rounding modes and floating-point numbers) this would
+also be unsound as it stands: two maps equal in Inox may differ in Logos at the extra values, so
+lowering it needs an equality of Logos that compares the lowered maps at the lowered keys only.
+
+Maps over the unit type are not tables either: that needs Logos to accept the empty tuple in
+signatures, a single sort for the unit (`Unit!0` and the empty tuple are both read as it today) and
+keys of finite datatypes on the SMT side. None of these follows from the tables above.
+
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
@@ -499,7 +538,9 @@ erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`)
 program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type, the rounding
 modes, the characters, the bit-vectors of a width or the tuples of these, dependent pairs
 included, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`; a
-tuple counts the product of its components): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
+tuple counts the product of its components). Floating-point numbers are counted too, but a value
+of a floating-point shape may carry any bits (`inRange`), so their maps stay refused (`finTy` asks
+`KeyCount.bitKey`): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
 comparison of such maps is `mapEqC` (`Inox/Quotient/MapCount.lean`): the defaults are compared
 unless the classes of the keys of both maps, counted by `countB`, reach the number of keys of the
 type, and the entries are compared at every key. It is an equivalence on maps of keys and values

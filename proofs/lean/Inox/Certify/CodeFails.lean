@@ -8,6 +8,7 @@ public import Inox.Rules.FailOk
 public import Inox.Rules.ReachTab
 public import Inox.Bridge.FailBody
 public import Inox.Joined.AppResults
+public import Inox.Joined.TotalRules
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -400,6 +401,21 @@ def totalCall (fs : List Id) (call : Id → List SmtTerm → Option SmtTerm) (g 
     (ts : List SmtTerm) : Option SmtTerm :=
   if g ∈ fs then some (.Boolean false) else call g ts
 
+/-- `callResp`, also where no function has a parameter whose type has different values of the same SMT value. -/
+def recResp (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
+  let ds := callDefs r (freeFns R r L)
+  let Rs := symNames (sigsR r) L ++ graphNames R r L
+  respIter (dataOf r) (sigsR r) Rs ds (ds.length + 1) (Rs ++ ds.map (·.sig.name))
+
+/-- The functions of the query that have a value at all arguments of their types since they recurse on parts of them
+(`structFns`), at any values that are the same SMT values. -/
+def recTotals (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
+  if L.nf.isEmpty then [] else
+  let ds := callDefs r (freeFns R r L)
+  let Rs := recResp R r L
+  (structFns (dataOf r) (sigsR r) ds Rs (ds.length + 1) (symNames (sigsR r) L)).filter fun g =>
+    Rs.contains g && (sigsR r).all fun s => s.name != g || !s.app
+
 /-- The conditions under which the lambda of `q` isn't the one of the code `u`. -/
 def notLam (q : LamCode) (u : SmtTerm) : List SmtTerm :=
   (if q.guard = .Boolean true then [] else [.not q.guard]) ++
@@ -665,6 +681,68 @@ theorem totalCall_spec {fs : List Id} (hfs : ∀ g ∈ fs, Answers G S g)
   obtain ⟨v, hv⟩ := hok vs (by simpa using hvs.length_eq)
   exact ⟨false, rfl, fun _ => ⟨1, v, by rw [Inox.Bridge.fcall_graph hgg (by decide)]; exact hv⟩,
     fun _ => rfl⟩
+
+/-- The functions of `recResp` have values at all values of the same SMT values, where they have one at some. -/
+theorem recResp_ok [G.Reads] {R : InputRead} {r : TermSteps} {L : Link} (hO : O.Sound) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L)) (hA : SymsAns G L)
+    (hGs : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) :
+    RespOk G O P (dataOf r) (sigsR r) (recResp R r L) := by
+  have hF := foData_of_source hsrc
+  have hsrc' := hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+  have h0 : RespOk G O P (dataOf r) (sigsR r) (symNames (sigsR r) L ++ graphNames R r L) :=
+    fun s hs hn n vs vs' v hvs hvs' he hv => (List.mem_append.mp hn).elim
+      (fun hn => ⟨1, symNames_ok hA hS hs hn hvs'⟩)
+      fun hn => graphNames_ok (dataOk_of_check hsrc'.1.1.1.1) hS hGs s hs hn n vs vs' v hvs hvs' he hv
+  suffices h : ∀ (n : Nat) (Rs : List Id), RespOk G O P (dataOf r) (sigsR r)
+      (respIter (dataOf r) (sigsR r) (symNames (sigsR r) L ++ graphNames R r L) (callDefs r (freeFns R r L)) n Rs) from
+    h _ _
+  intro n
+  induction n with
+  | zero => exact fun _ => h0
+  | succ n ih =>
+    intro Rs
+    rw [respIter]
+    split
+    · next h =>
+      exact respOk_of_keep hO hty hF hS hP hw hC h0 (defOk_callDefs hF hS hE hFr) (List.all_eq_true.mp h)
+    · exact ih _
+
+/-- The functions of `recTotals` have a value where they are called. -/
+theorem recTotals_spec [G.Reads] {R : InputRead} {r : TermSteps} {L : Link} (hO : O.Sound) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L)) (hA : SymsAns G L)
+    (hGs : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f)
+    {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P (dataOf r) (sigsR r) call) :
+    CallSpec G O P (dataOf r) (sigsR r) (totalCall (recTotals R r L) call) := by
+  intro s hs M hw hC vs ts hvs hts tenv t ht
+  unfold totalCall at ht
+  split at ht
+  swap
+  · exact hcall s hs hw hC vs ts hvs hts tenv ht
+  next hg =>
+  cases ht
+  unfold recTotals at hg
+  split at hg
+  · cases hg
+  obtain ⟨hg, hR⟩ := List.mem_filter.mp hg
+  simp only [Bool.and_eq_true, List.contains_iff_mem, List.all_eq_true, Bool.or_eq_true, bne_iff_ne,
+    Bool.not_eq_true'] at hR
+  have hF := foData_of_source hsrc
+  have hRs := recResp_ok (R := R) (L := L) hO hty hsrc hS hP hE hFr hA hGs hw hC
+  obtain ⟨vs', he, hvs', n, v, hv⟩ := structFns_ok hO hty hF hS hP hw hC (defOk_callDefs hF hS hE hFr) hRs _
+    (fun s hs hn vs hvs => ⟨vs, rfl, hvs, 1, symNames_ok hA hS hs hn hvs⟩) s hs hg vs hvs
+  obtain ⟨m, v', hv'⟩ := hRs s hs hR.1 n vs' vs v hvs' hvs he hv
+  rcases hv' with ⟨-, hv'⟩ | ⟨ha, -⟩
+  · refine ⟨false, rfl, fun _ => ⟨m, v', ?_⟩, fun _ => rfl⟩
+    rw [← hv']
+    unfold fcallA
+    simp only [bind_types_nil]
+  · rcases hR.2 s hs with h | h
+    · exact absurd rfl h
+    · rw [h] at ha; cases ha
 
 /-- The functions of no parameters that lift lambdas have values in the graph. -/
 def LiftsAnswer (G : Graph) (L : Link) : Prop :=
@@ -1456,27 +1534,41 @@ def freeFailBodies (R : InputRead) (r : TermSteps) (L : Link) : List (Sig × Exp
     !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty && (kind (dataOf r) s.ret).isSome &&
       infer (dataOf r) (sigsR r) s.params b == kind (dataOf r) s.ret
 
-/-- The term of whether the call of a function of the query has no value: that of the functions of the
-failures for the applications of codes (`failPairsOf`), none for the functions that always have one
-(`totalFns`), and the failure of the body at the arguments for the functions that have a body, by an
-equation of the query or by the link (`freeFailBodies`). -/
-def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
-    Id → List SmtTerm → Option SmtTerm :=
-  failKWP (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
-      (totalCall (totalFns (sigsR r) R L) fun _ _ => none))
-    (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
+/-- What gives the terms of whether calls have no value (`FailCalls.call`): the declarations, the functions of the failures
+for the applications of codes, the functions that always have a value, those that have one since they recurse on smaller
+arguments, made when a call needs them, and the bodies. These are made once, and not for each call. -/
+structure FailCalls where
+  D : List Data
+  S : List Sig
+  codes : List (Sig × Sig)
+  total : List Id
+  desc : Thunk (List Id)
+  bodies : List (Sig × Expr)
 
-/-- `codeFailCall`, with the bodies of the functions read once: a partial application of `codeFailCall`
-reads them at each of its calls. -/
-def codeFailCallT (R : InputRead) (r : TermSteps) (L : Link) : Thunk (Id → List SmtTerm → Option SmtTerm) :=
-  let D := dataOf r
-  let S := sigsR r
-  let B := failBodies r ++ freeFailBodies R r L
-  .pure (failKWP D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S R L) fun _ _ => none)) B
-    (B.length + 1))
+/-- The term of whether the call of a function has no value: that of the functions of the failures for the applications of
+codes, none for the functions that always have one, among them those of `T`, and the failure of the body at the arguments
+for the functions that have a body. -/
+def FailCalls.callT (c : FailCalls) (T : List Id) : Id → List SmtTerm → Option SmtTerm :=
+  let B := c.bodies.filter fun p => !T.contains p.1.name
+  failKWP c.D c.S (codeCall c.D c.codes (totalCall c.total (totalCall T fun _ _ => none))) B (B.length + 1)
 
-theorem codeFailCallT_get (R : InputRead) (r : TermSteps) (L : Link) :
-    (codeFailCallT R r L).get = codeFailCall R r L := rfl
+/-- The term of whether the call of the function `g` at the terms `ts` has no value: the failure of its body, which is what
+the solver has, and where a body calls itself, that the functions of `desc` always have a value. -/
+def FailCalls.call (c : FailCalls) (g : Id) (ts : List SmtTerm) : Option SmtTerm :=
+  match c.callT [] g ts with
+  | some t => some t
+  | none => if c.desc.get.isEmpty then none else c.callT c.desc.get g ts
+
+/-- `FailCalls` for the functions of the query: the failures for the applications of codes (`failPairsOf`), the functions that
+always have a value (`totalFns`, `recTotals`), and the bodies of an equation of the query or of the link
+(`freeFailBodies`). -/
+def codeFailTab (R : InputRead) (r : TermSteps) (L : Link) : FailCalls where
+  D := dataOf r
+  S := sigsR r
+  codes := failPairsOf (sigsR r) L.nf
+  total := totalFns (sigsR r) R L
+  desc := Thunk.mk fun _ => recTotals R r L
+  bodies := failBodies r ++ freeFailBodies R r L
 
 /-- The applications of codes that the script `r` says the failures of, or that are of `choiceFails`, and those of the codes `zs`
 to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
@@ -1602,19 +1694,19 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCallT R r L).get (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
+        (codeFailTab R r L).call (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
         (scriptTerms r ++ choiceFails r ps) ++
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
 
 unseal Inox.Joined.Link.rtypSym in
-theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    codeFailCall { R with interps := is } r L = codeFailCall R r L := rfl
+theorem codeFailTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    (codeFailTab { R with interps := is } r L).call = (codeFailTab R r L).call := rfl
 
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
     codeFailClauses { R with interps := is } r L V J run = codeFailClauses R r L V J run := by
-  simp only [codeFailClauses, codeFailCallT_get, lamCodeFailsOf_interps, codeFailCall_interps]
+  simp only [codeFailClauses, lamCodeFailsOf_interps, codeFailTab_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -1629,15 +1721,16 @@ theorem codeFailTerms_ok [G.Reads] (hL : LinkTruth O R r L G) {M : SmtModel}
   · intro a ha; cases ha
   · exact failTerms_ok hC hvals (failPairsOf_ok fun p hp => (hL.fails p hp).2)
 
-theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+theorem callT_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     (hTW : O.TypingWF (linkProgram R r L)) {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
     (hV : ∀ g ∈ L.liftFns R, Valued G g)
     (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
-    (hAns : ∀ g, L.answers g = false → G g = none) (hlf : LiftsAnswer G L) :
-    CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
+    (hAns : ∀ g, L.answers g = false → G g = none) (hlf : LiftsAnswer G L)
+    {T : List Id} (hT : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (totalCall T fun _ _ => none)) :
+    CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) ((codeFailTab R r L).callT T) :=
   failKWP_spec hO hty hTW hS (foData_of_source hsrc) hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
       (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2)
@@ -1646,9 +1739,9 @@ theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : s
           obtain ⟨gc, j, hgc, hj, -⟩ := h f' tps T hx
           exact ⟨gc, _, hgc, hj⟩)
         hlf hG hV)
-        fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht))
-    (B := failBodies r ++ freeFailBodies R r L) (fun p hp => by
-      rcases List.mem_append.mp hp with hp | hp
+        hT))
+    (B := (failBodies r ++ freeFailBodies R r L).filter fun p => !T.contains p.1.name) (fun p hp => by
+      rcases List.mem_append.mp (List.mem_of_mem_filter hp) with hp | hp
       · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
         exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
@@ -1665,6 +1758,30 @@ theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : s
           (hi.trans hk))
     _
 
+theorem codeFailTab_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
+    (hTW : O.TypingWF (linkProgram R r L)) {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
+    (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
+    (hV : ∀ g ∈ L.liftFns R, Valued G g)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hAns : ∀ g, L.answers g = false → G g = none) (hlf : LiftsAnswer G L)
+    (hFr : FreeOk G (linkProgram R r L) (freeFns R r L)) (hA : SymsAns G L) :
+    CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailTab R r L).call := by
+  have hn : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) fun _ _ => none :=
+    fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht
+  intro s hs M hw hC vs ts hvs hts tenv t ht
+  unfold FailCalls.call at ht
+  split at ht
+  · next h =>
+    cases ht
+    exact callT_spec hO hty hsrc hS hP hL hTW hG hV hEB hAns hlf (T := [])
+      (fun s hs M hw hC vs ts hvs hts tenv t ht => by simp [totalCall] at ht) s hs hw hC vs ts hvs hts tenv h
+  split at ht
+  · cases ht
+  · exact callT_spec hO hty hsrc hS hP hL hTW hG hV hEB hAns hlf
+      (recTotals_spec hO hty hsrc hS hP hEB hFr hA hL.same hn) s hs hw hC vs ts hvs hts tenv ht
+
 theorem codeFailClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hL : LinkTruth O R r L G) {M : SmtModel} (hw : model_wf M)
@@ -1672,7 +1789,7 @@ theorem codeFailClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : 
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L)) {run : List LamCode}
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailTab R r L).call) {run : List LamCode}
     (hrun : ∀ q ∈ run, q.Runs G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hfail : ∀ q ∈ lamCodeFailsOf true R r L,
       q.FailsIn (CodeArgs O R L true) G O (linkProgram R r L) (dataOf r) (sigsR r) M) :

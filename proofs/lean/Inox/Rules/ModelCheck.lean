@@ -28,9 +28,8 @@ What `Inox/Rules/Model.lean` needs of a certificate for its intended model to ex
   those that the templates give (`TermSteps.starts`).
 
 The meaning is chosen target by target: a target that starts no call, such as that of an instance
-of a quantifier, or whose blockers aren't shown to reach its calls, or whose step doesn't depend on itself through
-others, means that one of its blockers holds, and the others keep theirs. That one of its blockers holds says more
-than that its calls give values: evaluation goes through the calls where it does, with the tests on the way to them.
+of a quantifier, or whose blockers aren't shown to reach its calls, means that one of its blockers holds, and the others keep
+theirs. The checker also tries the meanings where fewer targets keep theirs (`openStarts`).
 -/
 
 namespace Inox.Rules
@@ -99,25 +98,29 @@ def semOfBlock (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (d
     if new'.length == new.length then new else semOfBlock s p0 cands done cyc n new'
 
 /-- The `Enables` steps of the block `b` whose targets start a call of `cands`, given the clauses `assums` before the
-block: none where the block has one step, whose blockers are then the ones before it. -/
-def startsOfBlock (cands : List (SmtTerm × SmtTerm)) (assums : List Term) (b : List Step) : List (Term × List Term) :=
-  match b with
-  | [_] => []
-  | _ => b.filterMap fun st => match st with
+block. -/
+def startsOfBlock (cands : List (SmtTerm × SmtTerm)) (assums : List Term) (b : List Step) :
+    List (Term × List Term) :=
+  b.filterMap fun st => match st with
     | .enables c bs =>
       if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
     | _ => none
 
+/-- The steps that a block after `done` may ask about: its own too where they depend on each other. -/
+def stepsAt (done b : List Step) : List Step :=
+  match b with
+  | [_] => done
+  | _ => done ++ b
+
 /-- The targets of `cyc` and those of `blocks` whose meaning is semantic, given the steps `done` and
-the clauses `assums` before them: of the targets that start a call in blocks of steps that depend on each other, those
-whose blockers reach their calls. -/
+the clauses `assums` before them: of the targets of `startsOfBlock`, those whose blockers reach their calls. -/
 def semTargetsP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
     List SmtTerm → List Step → List Term → List (List Step) → List SmtTerm
   | cyc, _, _, [] => cyc
   | cyc, done, assums, b :: bs =>
     let new := startsOfBlock cands assums b
     semTargetsP s p0 cands
-      (cyc ++ (semOfBlock s p0 cands (done ++ b) cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
+      (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
       (done ++ b) (assums ++ b.flatMap Step.clauses) bs
 
 /-! ### The meanings, reading each step once
@@ -516,13 +519,17 @@ theorem semOfBlockW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.b
 
 /-- `startsOfBlock`, where `starts` are the calls by their targets, and `consts` the constants before the block. -/
 def startsOfBlockW (starts : PairTab) (consts : ConstTab) (b : List Step) : List (Term × List Term) :=
-  match b with
-  | [_] => []
-  | _ => b.filterMap fun st => match st with
+  b.filterMap fun st => match st with
     | .enables c bs =>
       let cs := starts.getD (__eo_to_smt c) []
       if !cs.isEmpty && callsBeforeT cs consts then some (c, bs) else none
     | _ => none
+
+/-- `stepsAt`, for what the check asks of the steps, `d` of those before the block `b` and `d'` with it. -/
+def Before.at (d d' : Before) (b : List Step) : Before :=
+  match b with
+  | [_] => d
+  | _ => d'
 
 /-- `semTargetsP`, where `d` is what it asks of the steps before the blocks, and `cs` are the targets
 `cyc`. -/
@@ -536,8 +543,15 @@ def semTargetsW (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → S
     -- in place
     if new.isEmpty then semTargetsW cr p0 starts (d.push b) cs cyc bs else
     let d' := d.push b
-    let more := (semOfBlockW cr p0 starts d' cs (new.length + 1) new).map fun q => __eo_to_smt q.1
+    let more := (semOfBlockW cr p0 starts (d.at d' b) cs (new.length + 1) new).map fun q => __eo_to_smt q.1
     semTargetsW cr p0 starts d' (cs.addAll more) (more.reverse ++ cyc) bs
+
+theorem Before.Of.at {d : Before} {done : List Step} {assums : List Term} (h : d.Of done assums) (b : List Step) :
+    ∃ as, (d.at (d.push b) b).Of (stepsAt done b) as := by
+  unfold Before.at stepsAt
+  split
+  · exact ⟨_, h⟩
+  · exact ⟨_, h.push b⟩
 
 theorem semTargetsW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.base = p0.base ∧ p.alls = p0.alls)
     {cands : List (SmtTerm × SmtTerm)} {starts : PairTab}
@@ -566,7 +580,7 @@ theorem semTargetsW_eq (s : CondSrc) {p p0 : Paths} (hp : p.eqs = p0.eqs ∧ p.b
       rw [List.isEmpty_iff.1 h]
       simp only [semOfBlock, List.filter_nil, beq_self_eq_true, ite_true, List.map_nil, List.append_nil]
       exact semTargetsW_eq s hp hs bs (hd.push b) hc
-    · simp only [next, semOfBlockW_eq s hp hs (hd.push _) hc]
+    · simp only [next, semOfBlockW_eq s hp hs (hd.at b).choose_spec hc]
 
 theorem startTab_eq (cands : List (SmtTerm × SmtTerm)) (t : SmtTerm) :
     (PairTab.addAll ∅ cands).getD t [] = (cands.filter fun q => decide (q.1 = t)).map (·.2) := by
@@ -595,11 +609,28 @@ def symEqs (r : TermSteps) : List Term :=
     | .UConst _ _ => true
     | _ => false).map fun h => Extend.mkEq h h
 
+/-- The constants of `t`. -/
+def termConsts : Term → List Term
+  | .Apply f x => termConsts f ++ termConsts x
+  | t@(.UConst _ _) => [t]
+  | _ => []
+
+/-- The equation of each constant that the steps of `r` mention with itself, for those that no step
+introduces, once each: such as the local symbols of the instances of templates, which their
+definitions fix rather than steps. -/
+def constEqs (r : TermSteps) : List Term :=
+  let own := introducedNames r.fresh
+  ((r.fresh.flatMap fun st => st.parts.flatMap termConsts).foldl
+    (fun (acc : List Term × Std.HashSet SmtEval.native_String) h => match __eo_to_smt h with
+      | .UConst s _ => if own.contains s || acc.2.contains s then acc else (acc.1 ++ [h], acc.2.insert s)
+      | _ => acc) ([], {})).1.map fun h => Extend.mkEq h h
+
 /-- The clauses that the check of the intended model starts from: the base clauses, and trivial ones
 that mention the function symbols of the calls that the targets start (`symEqs`), which no step
-defines. A call can thus start before any clause is about its function, as that of a function which
-only the body of another one calls. -/
-def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r
+defines, and the other constants that the steps mention (`constEqs`). A call can thus start before
+any clause is about its function, as that of a function which only the body of another one calls,
+and a blocker can mention a constant that only an instance of a template defines. -/
+def modelBase (r : TermSteps) : List Term := r.base ++ symEqs r ++ constEqs r
 
 /-- The targets of the `Enables` steps of `r` that hold, in the intended model, exactly where the
 calls of the instances that they start give values. The others mean that one of their blockers

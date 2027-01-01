@@ -87,11 +87,11 @@ theorem lookRel_rightD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk :
         rwa [mget_congr e1, mget_congr ((hk _ _ _ _ fa fa (lk _ _ _ r2 e1) r1).mp rfl)] at r3
 
 /-- `lookRel_rightD` at tables. -/
-theorem tab_rightD {Rk Rw : Value → Value → Prop} (rw' : RightD Rw) {L : List Value}
+theorem tab_rightD {Rk Rw : Value → Value → Prop} (rw' : RightD Rw) {L X : List Value}
     (hLp : ∀ a ∈ L, IsPrim a = true) {A B A' B' : Ty}
-    {xs xs' ys ys' : List MapEntry} {d d' e e' : Value} (hx : TabRel Rk Rw L xs d xs' d')
-    (hy : TabRel Rk Rw L ys e ys' e')
-    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys' e')) : TabRel Rk Rw L xs d ys' e' := by
+    {xs xs' ys ys' : List MapEntry} {d d' e e' : Value} (hx : TabRel Rk Rw L X xs d xs' d')
+    (hy : TabRel Rk Rw L X ys e ys' e')
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys' e')) : TabRel Rk Rw L X xs d ys' e' := by
   have hg := mget_canonD he
   rw [tabRel_iff hLp] at hx hy ⊢
   have hR : ∀ a', ∃ b, Rw b (mget ys' e' a') := fun a' => by
@@ -269,9 +269,9 @@ theorem lookRel_dedup {Rk Rw : Value → Value → Prop} {es es' : List MapEntry
     obtain ⟨a, r0, r1, r2⟩ := h3 a' ha'
     exact ⟨a, r0, r1, by rwa [mget_dedupE]⟩
 
-theorem tabRel_dedup {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
+theorem tabRel_dedup {Rk Rw : Value → Value → Prop} {L X : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
     {es es' : List MapEntry} {d d' : Value}
-    (h : TabRel Rk Rw L es d es' d') : TabRel Rk Rw L es d (dedupE es') d' := by
+    (h : TabRel Rk Rw L X es d es' d') : TabRel Rk Rw L X es d (dedupE es') d' := by
   rw [tabRel_iff hLp] at h ⊢
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, h4,

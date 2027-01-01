@@ -420,7 +420,8 @@ theorem defChoices_same {facts : Bool} {r r' : TermSteps} (h : r' ∈ defChoices
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
-and in an order where each target comes with what it means (`arranged`), and then with the values of
+and in an order where each target comes with what it means (`arranged`), also where fewer targets mean that their calls give
+values (`openStarts`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
 constants (`okSkolems`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
@@ -432,7 +433,9 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := okSkolems R rg L }
   let rs := (startChoices r).map fun starts => { rk with starts }
-  (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).flatMap fun r =>
+    let ra := Inox.Rules.arranged r
+    ra :: (Inox.Rules.openStarts ra).toList
 
 theorem copyDefs_same (r : TermSteps) :
     (copyDefs r).assums = r.assums ∧ (copyDefs r).trusted = r.trusted := ⟨rfl, rfl⟩
@@ -446,8 +449,13 @@ theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   obtain ⟨b, -, h⟩ := List.mem_flatMap.mp h
   have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
-  obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
-  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
+  obtain ⟨r1, h1, h⟩ := List.mem_flatMap.mp h
+  have hr' : r'.assums = r1.assums ∧ r'.trusted = r1.trusted := by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Inox.Rules.arranged_same r1
+    · obtain ⟨h2, h3⟩ := Inox.Rules.openStarts_same (Option.mem_toList.mp h)
+      exact ⟨h2.trans (Inox.Rules.arranged_assums r1), h3.trans (Inox.Rules.arranged_trusted r1)⟩
+  rw [hr'.1, hr'.2, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
@@ -1032,10 +1040,42 @@ def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
 /-- The equation of `solutionWhyWith`, made here once, so that the modules that unfold it share it. -/
 theorem solutionWhyWith_eq_1 : type_of% @solutionWhyWith.eq_1 := @solutionWhyWith.eq_1
 
+/-- The types of `ByResults.looses` where no function value need terminate: a type parameter stands for every
+type of functions (`Inox.Joined.anyLooseIn`). -/
+def allLoose : List Ty := [.TypeParameter "T"]
+
+/-- Where functions are partial and the input of the certificate has function values, the types of these whose
+codes are all the integers (`fullTys`), for the classes that go by results. -/
+def partialFulls (certificate : Logos.Sexp) : Option (List Ty) := match readInput certificate with
+  | .ok R => if R.total || (R.vars.all fun (_, T) => (fnTysInL [erase T]).1.isEmpty) &&
+      (R.ctors.all fun | .Constructor _ _ ps => (fnTysInL (param_types ps)).1.isEmpty) &&
+      R.query.all (fun e => (Inox.Joined.lamsAt 1000 e).isEmpty) then none else some (fullTys true R)
+  | .error _ => none
+
+/-- `inputSolutionWhy` with the classes that go by results where functions are partial: no function value need
+terminate (`allLoose`), and two are the same where neither has a result, or both have the same. -/
+def partialWhy (certificate : Logos.Sexp) : Option String :=
+  match partialFulls certificate with
+  | some Ts => inputSolutionWhy (_inst := ⟨true, Ts, allLoose⟩) certificate <|>
+      if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨true, [], allLoose⟩) certificate
+  | none => none
+
+/-- Whether to try the classes that go by results first (`partialWhy`): where the program doesn't compare functions and
+a lambda of the constraints applies a function value, which needn't have a value. The answer changes only the time. -/
+def partialFirst (certificate : Logos.Sexp) : Bool := match readInput certificate with
+  | .ok R => !R.total && !R.extEq && (R.query.flatMap (Inox.Joined.lamsAt 1000)).any fun (_, b) => appliesFn 100 b
+  | .error _ => false
+where
+  appliesFn : Nat → Expr → Bool
+    | 0, _ => false
+    | n + 1, e => (e matches .Application _ _) || ((Inox.Halts.subs e).getD []).any (appliesFn n)
+
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`), from the certificates of `certificatesOf`. -/
+so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`), from the certificates of `certificatesOf`.
+The classes of function values go by results (`partialWhy`) or not. -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  (certificatesOf certificate).findSome? (solutionWhyWith false)
+  (certificatesOf certificate).findSome? fun c =>
+    if partialFirst c then partialWhy c <|> solutionWhyWith false c else solutionWhyWith false c <|> partialWhy c
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/

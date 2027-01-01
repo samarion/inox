@@ -177,8 +177,10 @@ theorem no_good_model_of_unfold_on_closed (ok : Equation → List Smtm.SmtValue 
 whatever the interpretations of its uninterpreted functions, without any hypothesis on Logos or
 the oracle, where the solver's assumption of the quotients of the input holds, if it has some
 (`InputRead.QuotientsAssumed`), and for values whose functions are congruent then
-(`InputRead.CongruentValues`). -/
+(`InputRead.CongruentValues`), and where the assumptions about function values that the functions of the
+input make hold alike of equal ones (`Certify.AssumptionsAlike`). -/
 theorem certify_sound_closed {certificate : Sexp}
+    (hAs : Certify.AssumptionsAlike Semantics.Oracle.listing certificate)
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
@@ -189,12 +191,13 @@ theorem certify_sound_closed {certificate : Sexp}
       ∀ vs, Joined.InputRead.CongruentValues Semantics.Oracle.listing { R with interps := is } vs →
         Joined.InputRead.CallsChecked Semantics.Oracle.listing { R with interps := is } vs →
         ¬ Joined.InputSolution Semantics.Oracle.listing { R with interps := is } vs :=
-  Certify.certify_sound_intended logos_sound logos_typing h hR
+  Certify.certify_sound_intended logos_sound logos_typing hAs h hR
 
 /-- Semantic version of `certify_sound_closed`: where `Inox.Certify.certify` holds of a
 certificate, no values of the input's variables satisfy its decided constraints (`DecidedSolution`,
 with `PropAssume` guarded as in the semantics), without any hypothesis on Logos or the oracle. -/
 theorem certify_sound_closed_sem {certificate : Sexp}
+    (hAs : Certify.AssumptionsAlike Semantics.Oracle.listing certificate)
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
@@ -205,6 +208,6 @@ theorem certify_sound_closed_sem {certificate : Sexp}
       ∀ vs, Joined.InputRead.CongruentValues Semantics.Oracle.listing { R with interps := is } vs →
         Joined.InputRead.CallsChecked Semantics.Oracle.listing { R with interps := is } vs →
         ¬ Joined.DecidedSolution Semantics.Oracle.listing { R with interps := is } vs :=
-  Certify.certify_sound_intended_sem logos_sound logos_typing h hR
+  Certify.certify_sound_intended_sem logos_sound logos_typing hAs h hR
 
 end Inox

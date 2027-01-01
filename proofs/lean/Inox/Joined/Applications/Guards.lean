@@ -1047,8 +1047,8 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             subst hT'
             have h1 := hr.1
             simp only [Link.tabRight, Bool.and_eq_true] at h1
-            obtain ⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩ := h1
-            exact ⟨a1, a2, a3, a4, a5⟩)
+            obtain ⟨⟨⟨a1, a3⟩, a4⟩, a5⟩ := h1
+            exact ⟨a1, a3, a4, a5⟩)
           hn hwf hcl hty (keysCDatas_all _) hr.2 hG
       · cases hT
     | none =>

@@ -53,6 +53,27 @@ theorem ibVarTy_append {Γ Δ : List (Id × Ty)} {x : Id} :
     · simp
     · exact ih
 
+/-- The variables that an expression reads are bound alike in such contexts. -/
+theorem CtxErased.ctxVars {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (e : Expr) :
+    ctxVars Γ e = ctxVars Γ' e := by
+  unfold Joined.ctxVars
+  refine List.all_congr rfl fun x => ?_
+  have := congrArg Option.isSome (h x)
+  simpa only [Option.isSome_map] using this
+
+/-- Lambdas capture variables of declared types alike in such contexts. -/
+theorem CtxErased.declared {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') {ss : List ADTSort} (e : Expr) :
+    declared_params ss (freeTc e Γ Γ) = declared_params ss (freeTc e Γ' Γ') := by
+  have key : ∀ {Γ Γ' : List (Id × Ty)}, CtxErased Γ Γ' → declared_params ss (freeTc e Γ Γ) = true →
+      declared_params ss (freeTc e Γ' Γ') = true := fun h hd => by
+    rw [declared_freeTc_self] at hd ⊢
+    intro x T hx hf
+    have hx' := h x
+    rw [hx, Option.map_some, Option.map_eq_some_iff] at hx'
+    obtain ⟨U, hU, he⟩ := hx'
+    exact he ▸ hd x U hU hf
+  exact Bool.eq_iff_iff.mpr ⟨key h, key fun x => (h x).symm⟩
+
 theorem CtxErased.cons {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (y : Id) (T : Ty) :
     CtxErased ((y, T) :: Γ) ((y, T) :: Γ') := fun x => by
   simp only [ibVarTy]
@@ -117,7 +138,7 @@ theorem tcE_ctxErased : ∀ s, ∀ e : Expr, sizeOf e < s → pure_expr ss' e = 
       | some T => exact ih b (by omega) hp.2 _ _ (hR.cons y T)
     case Lambda ps b =>
       simp only [tcE]
-      rw [ih b (by omega) hp.2 _ _ (hR.append _)]
+      rw [ih b (by omega) hp.2 _ _ (hR.append _), hR.ctxVars, hR.declared]
     all_goals (try (casesm* _ ∧ _))
     all_goals simp (disch := first | omega | assumption) only [tcE, E, EL, EP]
 
@@ -264,6 +285,7 @@ theorem gtOk_of_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretatio
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | DefinedFun g => exact h _ hq
+  | Assumption => exact h _ hq
   | UninterpretedFun f =>
     obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, hTU, htc⟩ := h.unint hq rfl
     rw [pIs_program] at hl
@@ -365,7 +387,7 @@ theorem genericWith_guardInterps {is : List Interpretation}
     GenericWith ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program S ↔
       GenericWith ({ R0 with interps := is } : InputRead).program S := by
   constructor
-  · rintro ⟨h1, h2, h3, h4⟩
+  · rintro ⟨h1, h2, h3⟩
     exact ⟨(sigsOk_guardInterps is S).1 h1, fun g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b, hl⟩ =>
       h2 g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b,
         lamIn_congr (P := ({ R0 with interps := is } : InputRead).program)
@@ -374,9 +396,8 @@ theorem genericWith_guardInterps {is : List Interpretation}
         let ⟨hd, ho⟩ := h3 t ((listedLams_interps hIP (interpsPure_guardInterps hIP) S) ▸ ht)
         ⟨hd, fun ⟨GT, σ, Γ, Δ, ps, b, hl⟩ => ho ⟨GT, σ, Γ, Δ, ps, b,
           lamIn_congr (P := ({ R0 with interps := is } : InputRead).program)
-            (P' := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) rfl rfl hl⟩⟩,
-      h4⟩
-  · rintro ⟨h1, h2, h3, h4⟩
+            (P' := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) rfl rfl hl⟩⟩⟩
+  · rintro ⟨h1, h2, h3⟩
     exact ⟨(sigsOk_guardInterps is S).2 h1, fun g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b, hl⟩ =>
       h2 g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b,
         lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
@@ -385,8 +406,7 @@ theorem genericWith_guardInterps {is : List Interpretation}
         let ⟨hd, ho⟩ := h3 t ((listedLams_interps (interpsPure_guardInterps hIP) hIP S) ▸ ht)
         ⟨hd, fun ⟨GT, σ, Γ, Δ, ps, b, hl⟩ => ho ⟨GT, σ, Γ, Δ, ps, b,
           lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
-            (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hl⟩⟩,
-      h4⟩
+            (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hl⟩⟩⟩
 
 theorem genericBodies_guardInterps {is : List Interpretation}
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
@@ -421,12 +441,13 @@ theorem keepsAdmitted_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
     (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
     (hGB : GenericBodies ({ R0 with interps := is } : InputRead).program)
     (hcl : closedTC ({ R0 with interps := is } : InputRead).program = true)
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hAs : AsmsAlike O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) :
     KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := by
   have hAC := (hAll ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program).listed.checked
     hO.toSoundRest (hLL _) fun _ _ h => h
   exact keepsAdmitted_lamsListed hO hTA hAC.joined.orOpaque hAC.joined.ev (hAll _).noOpaque.ev (hLL _)
-    (genSig_spec ((genericBodies_guardInterps hIP).2 hGB)) hcl (interpsPure_guardInterps hIP).wf
+    (genSig_spec ((genericBodies_guardInterps hIP).2 hGB)) hcl (interpsPure_guardInterps hIP).wf hAs
 
 end
 
@@ -643,6 +664,10 @@ theorem instances_ok_of_guarded {O : Oracle} (hO : O.SoundRest) {is : List Inter
         rw [type_of_interps (js := is)]
         exact id
       | _ => exact id
+    | Assumption p sub ctx =>
+      simp only [instances_ok, Bool.and_eq_true] at h ⊢
+      exact ⟨some_assumption_ok_imp (fun _ _ _ hp => by
+        rwa [← prop_checks_interps (is := guardInterps C R0 Re is)]) h.1, ih h.2⟩
     | Interp f tps ts u =>
       simp only [instances_ok, Bool.and_eq_true] at h ⊢
       refine ⟨⟨h.1.1, ?_⟩, ih h.2⟩
@@ -785,14 +810,15 @@ theorem guardedProgram_facts {C : Coverage} {R0 Re : InputRead} {O : Oracle} (hO
     (hAll : ∀ Q, O.AdmitsAll Q) (hLL : ∀ Q, LamsListed O Q (genSig Q)) (hN : sortsNoEq R0 = true)
     {is : List Interpretation} (hGB : GenericBodies ({ R0 with interps := is } : InputRead).program)
     (hcl : closedTC ({ R0 with interps := is } : InputRead).program = true)
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (hL : O.LamsPure { R0 with interps := is }) :
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (hL : O.LamsPure { R0 with interps := is })
+    (hAs : AsmsAlike O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) :
     KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
       (∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT →
         GTOk ({ R0 with interps := is } : InputRead).program GT) ∧
       (∀ T v, Ask.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v →
         Ask.admitted O ({ R0 with interps := is } : InputRead).program T v) ∧
       O.LamsPure { R0 with interps := guardInterps C R0 Re is } :=
-  ⟨keepsAdmitted_guarded hO hTA hAll hLL hGB hcl hIP, fun _ => gtOk_of_guarded hO.toSoundRest hIP,
+  ⟨keepsAdmitted_guarded hO hTA hAll hLL hGB hcl hIP hAs, fun _ => gtOk_of_guarded hO.toSoundRest hIP,
     Ask.admitted_of_guarded_noEq hO.toSoundRest hAll hLL hN hIP, lamsPure_guarded hLL hIP hL⟩
 
 /-! ## The guarded program accepts the tables of the program, with the instances of the guards -/
@@ -936,7 +962,7 @@ theorem instL_defined {gt : List Inst} (h : gt.all isInstance = true) :
   have := List.all_eq_true.1 h i hi
   cases i with
   | Instance g _ _ _ => exact ⟨g, rfl⟩
-  | Interp => cases this
+  | Interp | Assumption => cases this
 
 /-- **The guarded program accepts the tables that the program accepts, with the instances of the guards**: an
 instance of an uninterpreted function finds the guarded interpretation of the one that the program finds, whose
@@ -975,6 +1001,9 @@ theorem gtOk_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
     | DefinedFun g =>
       obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, hty, htc⟩ := h.fn hq rfl
       exact ⟨nm, tparams, ids, pts, r, body, hl, hlen, hty, tcE_mono (instAgree_append _ _) _ _ _ htc⟩
+    | Assumption =>
+      obtain ⟨h0, h1⟩ := h _ hq
+      exact ⟨h0, h1.imp fun _ _ _ => propTc_mono (instAgree_append _ _)⟩
     | UninterpretedFun f =>
       obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, hTU, htc⟩ := h.unint hq rfl
       rw [pIs_program] at hl

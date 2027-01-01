@@ -185,7 +185,7 @@ theorem oneCode_own {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L 
   refine ⟨fun h _ v j j' B B' h1 h2 h3 h4 => (key h1 h2).symm.trans (key h3 h4), fun _ _ _ _ _ _ => ?_⟩
   exact codesIn_all.codesIns_all _
 
-theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} : ClassCd O P (linkCd O P) := classCd_chain hO
+theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} [EvalAdmits (.admitted O P) P] : ClassCd O P (linkCd O P) := classCd_chain hO
 
 /-- The type of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=
@@ -216,7 +216,8 @@ class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
         (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy R.detTy (R.tyOf x T) = true) ∨
       (selfFn R.loosePats R.ctors R.sorts (erase T) = true ∨ L.kfIn R = true ∧ R.innerOk (R.tyOf x T) = true) ∧
         perTy R.program (erase T) = true
-  tot : ByResults.on → R.total = true
+  /-- where functions are partial, no typing symbol guards the results of an uninterpreted function -/
+  tot : ByResults.on → R.total = true ∨ ∀ p ∈ L.υ, L.uguardOf R p.1 = none
   quant : L.qt = true → ByResults.on
   mono : ByResults.on → ∀ f θ, L.θs.lookup f = some θ →
     L.qfTy (erase (interpTy R (L.fn f) θ)) = false
@@ -790,7 +791,7 @@ theorem codeTy_of_typed {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] 
     let ⟨h1, hp⟩ := PerLink.app (O := O) on _ _ hT
     h1.elim (fun h1 => (((PerLink.res (L := L) on).told _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
         (ht (loose_of_told h1 h.1) [])).2 on)
-      fun h1 => (PerLink.res (L := L) on).loose _ _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) hp
+      fun h1 => (PerLink.res (L := L) on).loose _ _ (selfFn_res ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1)) hp
         (erase_erase T) h.2⟩
 
 /-- An argument `x` of a parameter of the type `T` of a function value, that, where `T` is a type of

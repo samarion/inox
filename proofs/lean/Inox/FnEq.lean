@@ -130,14 +130,27 @@ def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List
   | .FunctionInvocation f [] args => if failS S f then [] else [.FunctionInvocation f [] args]
   | e => [e]
 
-/-- The expressions of the query of `r` that evaluate where it holds: those without equalities of
-function values, and the conjuncts (`atomsQ`) of the others. -/
+/-- The expression `e` is a conjunction, under assumptions: where it holds, it evaluates to `true`. -/
+def endsAnd : Expr → Bool
+  | .And _ => true
+  | .Assume _ b | .PropAssume _ b => endsAnd b
+  | _ => false
+
+/-- The expressions among `pq`, the expressions `qx` of a query that are of `QTy`, that evaluate where the
+query holds: those without equalities of
+function values, the conjuncts (`atomsQ`) of the others, and those of the conjunctions of `qx` that aren't of
+`QTy`, such as one of an equality between a Boolean and a quantifier. -/
+def evOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qx pq : List Expr) : List Expr :=
+  pq.filter (fun q => !qhOnly D S Γ q) ++
+    ((pq.filter (qhOnly D S Γ) ++ qx.filter fun q => (inferQ D S Γ q).isNone && endsAnd q).flatMap
+      (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
+
+/-- The expressions of the query of `r` that evaluate where it holds (`evOf`). -/
 def queryEv (r : TermSteps) : List Expr :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  (plainQuery r).filter (fun q => !fnEqOf r q) ++
-    (((plainQuery r).filter (fnEqOf r)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
+  evOf D S Γ (queryOf r.tuples (appIds r) r.query) (plainQuery r)
 
 /-- The terms of which `t` is made, `t` included. -/
 def subTerms : Term → List Term
@@ -219,9 +232,8 @@ def queryEvOnce (r : TermSteps) : List Expr :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let pq := plainQueryW D S Γ (queryOf r.tuples (appIdsW S r) r.query)
-  pq.filter (fun q => !qhOnly D S Γ q) ++
-    ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
+  let qx := queryOf r.tuples (appIdsW S r) r.query
+  evOf D S Γ qx (plainQueryW D S Γ qx)
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem queryEv_eq_once : @queryEv = @queryEvOnce := rfl
@@ -266,12 +278,20 @@ theorem baseEv_eq_W (r : TermSteps) :
   rfl
 
 theorem mem_queryEv {r : TermSteps} {q : Expr} (h : q ∈ queryEv r) :
-    (q ∈ plainQuery r ∧ fnEqOf r q = false) ∨ ∃ q0 ∈ plainQuery r,
+    (q ∈ plainQuery r ∧ fnEqOf r q = false) ∨ ∃ q0,
+      (q0 ∈ plainQuery r ∨ q0 ∈ queryOf r.tuples (appIds r) r.query ∧
+        (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+          q0).isSome = false ∧ endsAnd q0 = true) ∧
       q ∈ atomsQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q0 ∧
       (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         q).isSome := by
-  simp only [queryEv, List.mem_append, List.mem_filter, List.mem_flatMap, Bool.not_eq_true'] at h
-  exact h.imp_right fun ⟨⟨q0, h0, h1⟩, h2⟩ => ⟨q0, h0.1, h1, h2⟩
+  simp only [queryEv, evOf, List.mem_append, List.mem_filter, List.mem_flatMap, Bool.not_eq_true',
+    Bool.and_eq_true] at h
+  refine h.imp_right fun ⟨⟨q0, h0, h1⟩, h2⟩ => ⟨q0, h0.imp And.left (fun h => ⟨h.1, ?_, h.2.2⟩), h1, h2⟩
+  have := h.2.1
+  cases hi : inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q0 with
+  | none => rfl
+  | some => rw [hi] at this; cases this
 
 theorem mem_conjEv {r : TermSteps} {t : Term} (h : t ∈ conjEv r) :
     ∃ q ∈ plainQuery r, ∃ e ∈ atomsQ (dataOf r) (sigsR r)
