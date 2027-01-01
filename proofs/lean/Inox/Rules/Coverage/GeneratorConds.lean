@@ -40,6 +40,7 @@ set_option linter.unusedSectionVars false
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
+set_option linter.unnecessarySeqFocus false
 
 variable [FunTyping] [FunCodes]
 
@@ -359,5 +360,410 @@ theorem plainOf_trM : ∀ (n : Nat) (e : Expr), sizeOf e < n → plainE e = true
         simp only [argsOf, withArgsOf, List.map, List.getD_cons_zero, ih a _ (by simp; omega) h]
       · simp only [List.map]; rw [plainOf_none rfl]; rfl
     all_goals pl_tac
+
+/-! ## The places in the conditions of assumptions are those that `goesW` goes through -/
+
+/-- `t` is an assumption or a call. -/
+def asmOrCall (t : SmtTerm) : Bool :=
+  (assumeOf t).isSome || match t with
+    | .Apply f _ => isCall f
+    | _ => false
+
+/-- No subterm of `t` that a path of `WithinA` can go to is an assumption or a call (`asmOrCall`). -/
+def freeB (t : SmtTerm) : Bool :=
+  !asmOrCall t && (argsOf t).attach.all fun ⟨a, _⟩ => freeB a
+termination_by sizeOf t
+decreasing_by exact argsOf_lt ‹_›
+
+theorem freeB_iff {t : SmtTerm} : freeB t = true ↔ asmOrCall t = false ∧ ∀ a ∈ argsOf t, freeB a = true := by
+  rw [freeB]; simp
+
+/-- No path into the condition of an assumption, nor to a call, starts at a term of `freeB`. -/
+theorem WithinA.not_free {L : List (SmtTerm × Bool)} {k top : Bool} {t s : SmtTerm} (h : WithinA L k top t s)
+    (hs : asmOrCall s = true) (hf : freeB t = true) : False := by
+  induction h with
+  | here => rw [freeB_iff] at hf; rw [hf.1] at hs; cases hs
+  | fn _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | arg _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | mark hm _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (markOf_mem_argsOf hm))
+  | iteCond _ _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | iteThen _ _ _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | iteElse _ _ _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | andL _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | andR _ _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | orL _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | orR _ _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | impL _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | impR _ _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (by simp [argsOf]))
+  | op ha _ ih => exact ih hs ((freeB_iff.1 hf).2 _ (entered_sub_argsOf ha))
+  | cond hc _ _ =>
+    have := (freeB_iff.1 hf).1
+    simp [asmOrCall, hc] at this
+
+mutual
+/-- The calls in the conditions of the assumptions of `e` are at places that `goesW` goes through: each
+expression that `goesW` doesn't go into, and the condition of each `PropAssume`, which it doesn't look at, has
+no assumption and no call in its marked translation (`freeB`). -/
+def condsB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .Assume a b => condsB D S Γ a && condsB D S Γ b
+  | .PropAssume a b => freeB (trM D S Γ a) && condsB D S Γ b
+  | .IfExpr a b c | .SubString a b c | .MapUpdated a b c =>
+    condsB D S Γ a && condsB D S Γ b && condsB D S Γ c
+  | .And es | .Or es | .Tuple es | .FiniteSet es _ | .FunctionInvocation _ _ es | .ADT _ _ es =>
+    condsBs D S Γ es
+  | .Application f es => condsB D S Γ f && condsBs D S Γ es
+  | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a | .StringLength a
+  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => condsB D S Γ a
+  | .Implies a b | .Equals a b | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b
+  | .Modulo a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+  | .BVLShiftRight a b | .StringConcat a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b
+  | .SetIntersection a b | .SetDifference a b | .MapApply a b => condsB D S Γ a && condsB D S Γ b
+  | e => freeB (trM D S Γ e)
+/-- `condsB` of each expression. -/
+def condsBs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → Bool
+  | [] => true
+  | e :: es => condsB D S Γ e && condsBs D S Γ es
+end
+
+theorem condsBs_iff {Γ : List (Id × Ty)} : ∀ {es : List Expr},
+    condsBs D S Γ es = true ↔ ∀ e ∈ es, condsB D S Γ e = true
+  | [] => by simp [condsBs]
+  | e :: es => by simp [condsBs, condsBs_iff (es := es)]
+
+theorem WithinA.ite_inv {L : List (SmtTerm × Bool)} {top : Bool} {x a b s : SmtTerm}
+    (hm : markOf (.ite x a b) = none) (h : WithinA L true top (.ite x a b) s) :
+    WithinA L true true x s ∨ ((x, true) ∈ L ∧ WithinA L true true a s) ∨
+      ((x, false) ∈ L ∧ WithinA L true true b s) := by
+  cases h with
+  | mark hm' _ => rw [hm] at hm'; cases hm'
+  | iteCond _ h => exact .inl h
+  | iteThen _ hx h => exact .inr (.inl ⟨hx, h⟩)
+  | iteElse _ hx h => exact .inr (.inr ⟨hx, h⟩)
+  | op he _ => simp [entered, ownRule] at he
+  | cond hc _ => rw [Sites.markOf_of_assumeOf hc] at hm; cases hm
+
+theorem WithinA.asm_inv {L : List (SmtTerm × Bool)} {top : Bool} {c b b' s : SmtTerm}
+    (h : WithinA L true top (.ite (.xor c (.Boolean false)) b b') s) :
+    WithinA L true top b s ∨ ∃ k, WithinA L k true c s := by
+  cases h with
+  | mark hm h => simp [markOf] at hm; subst hm; exact .inl h
+  | iteCond hm _ => simp [markOf] at hm
+  | iteThen hm _ _ => simp [markOf] at hm
+  | iteElse hm _ _ => simp [markOf] at hm
+  | op he _ => simp [entered, ownRule] at he
+  | cond hc h => simp [assumeOf] at hc; obtain ⟨rfl, rfl⟩ := hc; exact .inr ⟨_, h⟩
+
+theorem WithinA.imp_inv {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm}
+    (h : WithinA L true top (.imp x y) s) :
+    WithinA L true true x s ∨ ((x, true) ∈ L ∧ WithinA L true true y s) := by
+  cases h with
+  | mark hm _ => simp [markOf] at hm
+  | impL h => exact .inl h
+  | impR hx h => exact .inr ⟨hx, h⟩
+  | op he _ => simp [entered, ownRule] at he
+  | cond hc _ => simp [assumeOf] at hc
+
+theorem WithinA.apply_inv {L : List (SmtTerm × Bool)} {top : Bool} {f a s : SmtTerm}
+    (h : WithinA L true top (.Apply f a) s) : WithinA L true false f s ∨ WithinA L true true a s := by
+  cases h with
+  | mark hm _ => simp [markOf] at hm
+  | fn h => exact .inl h
+  | arg h => exact .inr h
+  | op he _ => simp [entered, ownRule] at he
+  | cond hc _ => simp [assumeOf] at hc
+
+section
+variable {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {m : Expr → Bool}
+
+theorem goesAnd_of : ∀ (es : List Expr) (i : Nat) (hi : i < es.length),
+    (∀ j (hj : j < i), red K (w (tr D S Γ (es[j]'(by omega)))) = .Boolean true) →
+    goesW D S Γ w K m es[i] = true → goesAnd D S Γ w K m es = true
+  | [], _, hi, _, _ => absurd hi (by simp)
+  | e :: es, 0, _, _, h => by simp only [goesAnd, Bool.or_eq_true]; exact .inl h
+  | e :: es, i + 1, hi, hj, h => by
+    simp only [goesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    refine .inr ⟨hj 0 (by omega), goesAnd_of es i (by simp at hi; omega) (fun j hj' => ?_) h⟩
+    simpa using hj (j + 1) (by omega)
+
+theorem goesOr_of : ∀ (es : List Expr) (i : Nat) (hi : i < es.length),
+    (∀ j (hj : j < i), red K (w (tr D S Γ (es[j]'(by omega)))) = .Boolean false) →
+    goesW D S Γ w K m es[i] = true → goesOr D S Γ w K m es = true
+  | [], _, hi, _, _ => absurd hi (by simp)
+  | e :: es, 0, _, _, h => by simp only [goesOr, Bool.or_eq_true]; exact .inl h
+  | e :: es, i + 1, hi, hj, h => by
+    simp only [goesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    refine .inr ⟨hj 0 (by omega), goesOr_of es i (by simp at hi; omega) (fun j hj' => ?_) h⟩
+    simpa using hj (j + 1) (by omega)
+
+theorem goesAny_of : ∀ {es : List Expr} {e : Expr}, e ∈ es → goesW D S Γ w K m e = true →
+    goesAny D S Γ w K m es = true
+  | e' :: es, e, he, h => by
+    simp only [goesAny, Bool.or_eq_true]
+    rcases List.mem_cons.1 he with rfl | he
+    · exact .inl h
+    · exact .inr (goesAny_of he h)
+
+end
+
+set_option hygiene false in
+/-- A case of `goesW_of_withinA` for an operation: the path goes into an operand, through the operations that
+the translation puts around it. -/
+syntax "op_walk" : tactic
+set_option hygiene false in
+macro_rules
+  | `(tactic| op_walk) => `(tactic| first
+    | exact (WithinA.leaf rfl hw).elim
+    | (have hg := ih _ (by simp <;> omega) (by assumption) (by assumption) _ hw
+       simp [goesW, hg]; done)
+    | (obtain ⟨x, hx, hw⟩ := WithinA.op_inv rfl rfl hw
+       simp only [argsOf, List.mem_cons, List.mem_nil_iff, or_false] at hx
+       rcases hx with rfl | rfl | rfl <;> op_walk)
+    | fail "op_walk")
+
+set_option maxHeartbeats 4000000 in
+/-- **A call at a place of the marked translation of an expression that goes through the condition of an
+assumption is one that `goesW` goes through**, where the literals `K` give the conditions of the path their
+values (`red`, through `w`), and the matcher `m` takes each assumption whose condition (through `tr`) reaches
+the call: that of `assumesCall`. The expression has no `let` (`plainE`), and its places that `goesW` doesn't go
+into have no assumption and no call (`condsB`). -/
+theorem goesW_of_withinA {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)}
+    {m : Expr → Bool} {L : List (SmtTerm × Bool)} {c s : SmtTerm}
+    (hL : ∀ x b, (x, b) ∈ L → red K (w (plainOf x)) = .Boolean b)
+    (hm : ∀ p b, reachesW w K c true (tr D S Γ p) = true → m (.Assume p b) = true)
+    (hs : ∃ f a, s = .Apply f a ∧ isCall f = true) (hc : c = w (plainOf s)) :
+    ∀ (n : Nat) (e : Expr), sizeOf e < n → plainE e = true → condsB D S Γ e = true →
+      ∀ top, WithinA L true top (trM D S Γ e) s → goesW D S Γ w K m e = true
+  | 0, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, e, hsz, hp, hcd, top, hw => by
+    have ih : ∀ a, sizeOf a < sizeOf e → plainE a = true → condsB D S Γ a = true → ∀ top,
+        WithinA L true top (trM D S Γ a) s → goesW D S Γ w K m a = true :=
+      fun a ha => goesW_of_withinA hL hm hs hc n a (by omega)
+    have hsc : asmOrCall s = true := by
+      obtain ⟨f, a, rfl, hf⟩ := hs; simp [asmOrCall, assumeOf, hf]
+    have hred : ∀ a b, plainE a = true → (trM D S Γ a, b) ∈ L → red K (w (tr D S Γ a)) = .Boolean b :=
+      fun a b ha hx => by rw [← plainOf_trM (sizeOf a + 1) a (by omega) ha Γ]; exact hL _ _ hx
+    have hsz' : ∀ {es : List Expr} {a : Expr}, a ∈ es → sizeOf es < sizeOf e → sizeOf a < sizeOf e :=
+      fun ha h => Nat.lt_trans (List.sizeOf_lt_of_mem ha) h
+    cases e
+    case Assume p b =>
+      simp only [plainE, condsB, Bool.and_eq_true] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW, Bool.or_eq_true]
+      rcases WithinA.asm_inv hw with hw | ⟨k, hw⟩
+      · exact .inr (ih b (by simp <;> omega) hp.2 hcd.2 _ hw)
+      · cases k
+        · refine .inl (.inl (hm p b ?_))
+          obtain ⟨f, a, rfl, hf⟩ := hs
+          subst hc
+          have := reachesW_of_reach w K hL ((WithinA.within hw).reach hf)
+          rwa [plainOf_trM (sizeOf p + 1) p (by omega) hp.1 Γ] at this
+        · exact .inl (.inr (ih p (by simp <;> omega) hp.1 hcd.1 _ hw))
+    case PropAssume p b =>
+      simp only [plainE, condsB, Bool.and_eq_true] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW, Bool.or_eq_true]
+      rcases WithinA.asm_inv hw with hw | ⟨k, hw⟩
+      · exact .inr (ih b (by simp <;> omega) hp hcd.2 _ hw)
+      · exact (WithinA.not_free hw hsc hcd.1).elim
+    case IfExpr x a b =>
+      simp only [plainE, condsB, Bool.and_eq_true] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+      rcases WithinA.ite_inv (markOf_ite_none (trM_not_xor _ _)) hw with hw | ⟨hx, hw⟩ | ⟨hx, hw⟩
+      · exact .inl (.inl (.inl (ih x (by simp <;> omega) hp.1.1 hcd.1.1 _ hw)))
+      · exact .inl (.inl (.inr ⟨hred x true hp.1.1 hx, ih a (by simp <;> omega) hp.1.2 hcd.1.2 _ hw⟩))
+      · exact .inl (.inr ⟨hred x false hp.1.1 hx, ih b (by simp <;> omega) hp.2 hcd.2 _ hw⟩)
+    case Implies a b =>
+      simp only [plainE, condsB, Bool.and_eq_true] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+      rcases WithinA.imp_inv hw with hw | ⟨hx, hw⟩
+      · exact .inl (ih a (by simp <;> omega) hp.1 hcd.1 _ hw)
+      · exact .inr ⟨hred a true hp.1 hx, ih b (by simp <;> omega) hp.2 hcd.2 _ hw⟩
+    case And es =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM, trsM_eq] at hw
+      simp only [goesW]
+      obtain ⟨i, hi, hj, hw⟩ := WithinA.andT_inv _ hw
+      simp only [List.length_map] at hi
+      have hmem : es[i] ∈ es := List.getElem_mem hi
+      refine goesAnd_of es i hi (fun j hj' => ?_) ?_
+      · have := hj j (by simpa using hj')
+        simp only [List.getElem_map] at this
+        exact hred _ true (plainsE_iff.1 hp _ (List.getElem_mem _)) this
+      · simp only [List.getElem_map] at hw
+        exact ih _ (hsz' hmem (by simp)) (plainsE_iff.1 hp _ hmem) (condsBs_iff.1 hcd _ hmem) _ hw
+    case Or es =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM, trsM_eq] at hw
+      simp only [goesW]
+      obtain ⟨i, hi, hj, hw⟩ := WithinA.orT_inv _ hw
+      simp only [List.length_map] at hi
+      have hmem : es[i] ∈ es := List.getElem_mem hi
+      refine goesOr_of es i hi (fun j hj' => ?_) ?_
+      · have := hj j (by simpa using hj')
+        simp only [List.getElem_map] at this
+        exact hred _ false (plainsE_iff.1 hp _ (List.getElem_mem _)) this
+      · simp only [List.getElem_map] at hw
+        exact ih _ (hsz' hmem (by simp)) (plainsE_iff.1 hp _ hmem) (condsBs_iff.1 hcd _ hmem) _ hw
+    case Application f args =>
+      simp only [plainE, condsB, Bool.and_eq_true] at hp hcd
+      simp only [trM, trsM_eq] at hw
+      simp only [goesW, Bool.or_eq_true]
+      split at hw
+      · split at hw
+        · obtain ⟨t, ht, hw⟩ := WithinA.spine_inv rfl _ hw
+          simp only [List.mem_cons, List.mem_map] at ht
+          rcases ht with rfl | ⟨a, ha, rfl⟩
+          · exact .inl (ih f (by simp <;> omega) hp.1 hcd.1 _ hw)
+          · exact .inr (goesAny_of ha (ih a (hsz' ha (by simp <;> omega)) (plainsE_iff.1 hp.2 _ ha)
+              (condsBs_iff.1 hcd.2 _ ha) _ hw))
+        · exact (WithinA.leaf rfl hw).elim
+      · exact (WithinA.leaf rfl hw).elim
+    case FunctionInvocation f tps args =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM, trsM_eq] at hw
+      simp only [goesW]
+      split at hw
+      · obtain ⟨t, ht, hw⟩ := WithinA.spine_inv rfl _ hw
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.1 ht
+        exact goesAny_of ha (ih a (hsz' ha (by simp <;> omega)) (plainsE_iff.1 hp _ ha)
+          (condsBs_iff.1 hcd _ ha) _ hw)
+      · exact (WithinA.leaf rfl hw).elim
+    case ADT c' tps args =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM, trsM_eq] at hw
+      simp only [goesW]
+      split at hw
+      · obtain ⟨t, ht, hw⟩ := WithinA.spine_inv rfl _ hw
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.1 ht
+        exact goesAny_of ha (ih a (hsz' ha (by simp <;> omega)) (plainsE_iff.1 hp _ ha)
+          (condsBs_iff.1 hcd _ ha) _ hw)
+      · exact (WithinA.leaf rfl hw).elim
+    case Tuple args =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM, trsM_eq] at hw
+      simp only [goesW]
+      split at hw
+      · obtain ⟨t, ht, hw⟩ := WithinA.spine_inv rfl _ hw
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.1 ht
+        exact goesAny_of ha (ih a (hsz' ha (by simp <;> omega)) (plainsE_iff.1 hp _ ha)
+          (condsBs_iff.1 hcd _ ha) _ hw)
+      · exact (WithinA.leaf rfl hw).elim
+    case FiniteSet es A =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW]
+      split at hw
+      · exact (WithinA.leaf rfl hw).elim
+      · rename_i t ht
+        rw [trsM_eq, List.map_eq_singleton_iff] at ht
+        obtain ⟨a, rfl, rfl⟩ := ht
+        obtain ⟨x, hx, hw⟩ := WithinA.op_inv rfl rfl hw
+        simp only [argsOf, List.mem_cons, List.mem_nil_iff, or_false] at hx
+        subst hx
+        simp only [plainsE, condsBs, Bool.and_true] at hp hcd
+        exact goesAny_of (List.mem_singleton_self a) (ih a (by simp <;> omega) hp hcd _ hw)
+      · exact (WithinA.leaf rfl hw).elim
+    case IsConstructor a c' =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW]
+      split at hw
+      · rcases WithinA.apply_inv hw with hw | hw
+        · exact (WithinA.leaf rfl hw).elim
+        · exact ih a (by simp <;> omega) hp hcd _ hw
+      · exact (WithinA.leaf rfl hw).elim
+    case ADTSelector a x =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW, Bool.or_eq_true]
+      split at hw
+      · rcases WithinA.apply_inv hw with hw | hw
+        · exact (WithinA.leaf rfl hw).elim
+        · exact .inr (ih a (by simp <;> omega) hp hcd _ hw)
+      · exact (WithinA.leaf rfl hw).elim
+    case TupleSelect a i =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW]
+      split at hw
+      · rcases WithinA.apply_inv hw with hw | hw
+        · exact (WithinA.leaf rfl hw).elim
+        · exact ih a (by simp <;> omega) hp hcd _ hw
+      · exact (WithinA.leaf rfl hw).elim
+    case BVUnsignedToSigned a =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW]
+      exact ih a (by simp <;> omega) hp hcd _ hw
+    case BVSignedToUnsigned a =>
+      simp only [plainE, condsB] at hp hcd
+      simp only [trM] at hw
+      simp only [goesW]
+      exact ih a (by simp <;> omega) hp hcd _ hw
+    all_goals simp only [condsB] at hcd
+    all_goals first
+      | exact (WithinA.not_free hw hsc hcd).elim
+      | (simp only [plainE, Bool.and_eq_true] at hp
+         (try simp only [Bool.and_eq_true] at hcd)
+         (try casesm* _ ∧ _)
+         simp only [trM] at hw
+         (try split_ifs at hw)
+         all_goals op_walk)
+
+/-- `goesW_of_withinA`, for the matcher of `assumesCall`: it finds the call. -/
+theorem assumesCall_of_withinA {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)}
+    {L : List (SmtTerm × Bool)} {c s : SmtTerm} {e : Expr} {top : Bool}
+    (hL : ∀ x b, (x, b) ∈ L → red K (w (plainOf x)) = .Boolean b)
+    (hs : ∃ f a, s = .Apply f a ∧ isCall f = true) (hc : c = w (plainOf s))
+    (hp : plainE e = true) (hcd : condsB D S Γ e = true) (hw : WithinA L true top (trM D S Γ e) s) :
+    assumesCall D S Γ w K c e = true := by
+  unfold assumesCall
+  show assumesCallN D S K c (999 + 1) Γ w (fun t => t) e = true
+  rw [assumesCallN]
+  exact goesW_of_withinA hL (fun p b h => h) hs hc _ e (Nat.lt_succ_self _) hp hcd top hw
+
+/-- **A call in the condition of an assumption of the body of a function is one that `bodyCondCalls` finds**
+from a call `c'` of the function, where the marked translation of the body read from the equation (`bodyOf`)
+has a path to it, under literals `K` that give the conditions of the path their values with the arguments of
+`c'` for the parameters. -/
+theorem bodyCondCalls_of_withinA {s : CondSrc} {eqs : List Equation} {K : List (SmtTerm × Bool)}
+    {c c' : SmtTerm} {e : Equation} (he : e ∈ eqs) (hh : smtHead (lhsOf e) = smtHead c')
+    (hpar : paramsB e.params (smtArgs c') = true) {L : List (SmtTerm × Bool)} {top : Bool} {t : SmtTerm}
+    (hL : ∀ x b, (x, b) ∈ L →
+      red K (substSmt (bindParams e.params (smtArgs c')) (plainOf x)) = .Boolean b)
+    (hs : ∃ f a, t = .Apply f a ∧ isCall f = true)
+    (hc : c = substSmt (bindParams e.params (smtArgs c')) (plainOf t))
+    (hp : plainE (bodyOf e) = true) (hcd : condsB s.D s.S (sigOf e).params (bodyOf e) = true)
+    (hw : WithinA L true top (trM s.D s.S (sigOf e).params (bodyOf e)) t) :
+    bodyCondCalls s eqs K c c' = true := by
+  unfold bodyCondCalls
+  rw [List.any_eq_true]
+  exact ⟨e, he, by simp [hh, hpar, assumesCall_of_withinA hL hs hc hp hcd hw]⟩
+
+/-- `condReached` of a call that `bodyCondCalls` finds from a call of `J` whose guard the literals make true. -/
+theorem condReached_of_body {s : CondSrc} {eqs : List Equation} {J : List (SmtTerm × SmtTerm)}
+    {K : List (SmtTerm × Bool)} {c : SmtTerm} {j : SmtTerm × SmtTerm} (hj : j ∈ J)
+    (hk : known K j.1 = some true) (h : bodyCondCalls s eqs K c j.2 = true) :
+    condReached s eqs J K c = true := by
+  unfold condReached
+  simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  exact .inr ⟨j, hj, hk, h⟩
+
+/-- **A call in the condition of an assumption of the query is one that `condReached` finds**, where the
+marked translation of an expression of the query has a path to it, under literals that give the conditions of
+the path their values. -/
+theorem condReached_of_query {s : CondSrc} {eqs : List Equation} {J : List (SmtTerm × SmtTerm)}
+    {K : List (SmtTerm × Bool)} {q : Expr} (hq : q ∈ s.qs) {L : List (SmtTerm × Bool)} {top : Bool}
+    {t : SmtTerm} (hL : ∀ x b, (x, b) ∈ L → red K (plainOf x) = .Boolean b)
+    (hs : ∃ f a, t = .Apply f a ∧ isCall f = true) (hp : plainE q = true)
+    (hcd : condsB s.D s.S s.Γ q = true) (hw : WithinA L true top (trM s.D s.S s.Γ q) t) :
+    condReached s eqs J K (plainOf t) = true := by
+  unfold condReached
+  simp only [Bool.or_eq_true, List.any_eq_true]
+  exact .inl ⟨q, hq, assumesCall_of_withinA (w := fun t => t) hL hs rfl hp hcd hw⟩
 
 end Inox.Rules.Coverage.Gen
