@@ -232,13 +232,13 @@ def coverAll (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov : Term → Bool
   coverFrom r cx (nearOf r X) cov (Thunk.mk fun _ => clauseCache r X) r.facts
 
 /-- `coverFrom` where `mid` is only asked of the facts that `cov` doesn't cover and that don't follow
-from the clauses and the facts before them without congruence, and `last` of those that `mid` doesn't
-cover and that don't follow with congruence either. -/
+from the clauses and the facts before them without congruence, `last` of those that `mid` doesn't
+cover, and congruence, the slowest of these, is tried of the others. -/
 def coverFromLast (r : TermSteps) (cx : Bool) (N : Inox.Rules.NearTab) (cov mid last : Term → Bool) :
     Thunk Refute.RCache → List Term → Bool
   | _, [] => true
   | c, t :: ts =>
-    (N.follows (__eo_to_smt t) || (cov t || entailedQuick c t || mid t || follows r cx c t || last t)) &&
+    (N.follows (__eo_to_smt t) || (cov t || entailedQuick c t || mid t || last t || follows r cx c t)) &&
       coverFromLast r cx N cov mid last (Thunk.mk fun _ => addFact c.get t) ts
 
 /-- `coverAll` where `mid` and `last` are asked last (`coverFromLast`). -/

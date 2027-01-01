@@ -6505,7 +6505,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       (s, erase_all tps) else (s, tps)
   let kd := L.kd.map eraseAt
   let kf := L.kf.map eraseAt
-  let μ := (L.μ.map fun (T, s') => if ts.contains s' then (eraseI T, s') else (T, s')).foldl
+  -- (but the types of the variables, and of the parameters of the quantifiers, of the input are those too)
+  let μ := ((L.μ.map fun (T, s') => if ts.contains s' then (eraseI T, s') else (T, s')) ++
+      L.μ.filter fun (T, s') => ts.contains s' && !tyEq 100 (erase T) T &&
+        (R.vars ++ R.final.flatMap (qParams 1000)).any fun q => tyEq 100 q.2 T).foldl
     (fun acc (T, s') => if acc.any (fun (U, s'') => s'' == s' && tyEq 100 U T) then acc
       else acc ++ [(T, s')]) []
   let L := { L with μ, kd, kf }
