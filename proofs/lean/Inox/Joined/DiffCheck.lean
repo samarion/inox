@@ -712,7 +712,8 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
     obtain ⟨hTs, hU, hnd, hlen, hfr, hfg⟩ := diffTy_of_check hO hRsp hEC hTW hR h1.1.1.2
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
     have : InterpsOk O (R.addVars d.ws d.Ts) := ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit (O := O) (R := R),
-      InterpsOk.noOpaque (O := O) (R := R), InterpsOk.lams (O := O) (R := R)⟩
+      InterpsOk.noOpaque (O := O) (R := R), InterpsOk.lams (O := O) (R := R),
+      InterpsOk.consts (O := O) (R := R)⟩
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
       diffsOkP_of_check hO hRsp hEC ds (R := R.addVars d.ws d.Ts) hTW hR h.2⟩
     · obtain ⟨⟨hg1, hin⟩, hhas⟩ := h1
@@ -859,7 +860,7 @@ theorem addVarsL_take {n : Nat} : ∀ (ds : List DiffDef) (R : InputRead), n ≤
 theorem interpsOk_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
     InterpsOk O R → InterpsOk O (R.addVarsL ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsOk_addVarsL ds (R := R.addVars d.ws d.Ts) ⟨h.typed, h.fit, h.noOpaque, h.lams⟩
+  | d :: ds, R, h => interpsOk_addVarsL ds (R := R.addVars d.ws d.Ts) ⟨h.typed, h.fit, h.noOpaque, h.lams, h.consts⟩
 
 theorem diffStepCheckP_interps [ByResults] (R : InputRead) (is : List Interpretation) (d : DiffDef) :
     diffStepCheckP { R with interps := is } d = diffStepCheckP R d := by

@@ -498,7 +498,7 @@ theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) (hRsp : O.Respect
       · rw [show partialFns R.program = false by simp [InputRead.program, partialFns, htot]] at hp; cases hp
       · have : KeepsAdmitted O (R.addVars (param_ids ps) (param_types ps)).program := ‹KeepsAdmitted O R.program›
         have hI : InterpsOk O R := inferInstance
-        have : InterpsOk O (R.addVars (param_ids ps) (param_types ps)) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+        have : InterpsOk O (R.addVars (param_ids ps) (param_types ps)) := ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
         obtain ⟨c, k, hk⟩ := decided_ok (R := R.addVars (param_ids ps) (param_types ps)) hO hRsp hTW
           ⟨h1, _, hb', hq'⟩ hb' hd
         rintro ⟨bs1, hbs1⟩ ⟨k', hk'⟩
@@ -579,7 +579,7 @@ theorem inputSolution_openPosAll {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
       have : KeepsAdmitted O R'.program := hP ▸ hK
       have : InterpsOk O R' := by
         obtain ⟨qs, vars, rfl⟩ := openPosFirst_vars hR'
-        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
       obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO hRsp (n := n) (hP ▸ hTW) (hP ▸ hR) hx
       exact ⟨xs ++ ys, by rwa [← List.append_assoc]⟩
     · exact ⟨[], by simpa using h⟩
@@ -697,7 +697,7 @@ theorem inputSolution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
   have : KeepsAdmitted O ({ R with query := R.query.map R.steppedOf } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.query.map R.steppedOf } :=
     ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
-      InterpsOk.lams (R := R)⟩
+      InterpsOk.lams (R := R), InterpsOk.consts (R := R)⟩
   obtain ⟨hP, xs, hx, -⟩ := inputSolution_openAll hO (nf := false) (n := 100)
     (R := { R with query := R.query.map R.steppedOf }) hTW hR ⟨hvs, bs, hbs, fun q hq => by
       obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
@@ -708,7 +708,7 @@ theorem inputSolution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
     obtain ⟨qs, vars, h⟩ := openAll_shape (nf := false) 100 { R with query := R.query.map R.steppedOf }
     rw [h]
     exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
-      InterpsOk.lams (R := R)⟩
+      InterpsOk.lams (R := R), InterpsOk.consts (R := R)⟩
   obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO hRsp (n := 100) (by rw [hP]; exact hTW) (by rw [hP]; exact hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 

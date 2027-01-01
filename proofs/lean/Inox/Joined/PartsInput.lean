@@ -413,7 +413,7 @@ theorem addParts_interps (is : List Interpretation) : ∀ (ds : List PartDef) (R
 theorem interpsOk_addParts : ∀ (ds : List PartDef) {R : InputRead},
     InterpsOk O R → InterpsOk O (R.addParts ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsOk_addParts ds (R := R.addPart d) ⟨h.typed, h.fit, h.noOpaque, h.lams⟩
+  | d :: ds, R, h => interpsOk_addParts ds (R := R.addPart d) ⟨h.typed, h.fit, h.noOpaque, h.lams, h.consts⟩
 
 theorem addParts_len : ∀ (ds : List PartDef) (R : InputRead),
     R.vars.length ≤ (R.addParts ds).vars.length

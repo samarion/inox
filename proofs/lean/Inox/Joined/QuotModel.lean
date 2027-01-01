@@ -757,7 +757,7 @@ theorem final_of_solution [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.So
     (fun p hp => (hvT p hp).imp_left fun h => ⟨h, trivial⟩) hvsT
   obtain ⟨q0, h0, rfl⟩ := List.mem_map.mp hq'
   obtain ⟨n, hn⟩ := hq q0 h0
-  refine (finalOf_refines hO hEC hRsp R hTW InterpsOk.noOpaque hG q0 _ _ _ (fun f hf => ?_)
+  refine (finalOf_refines hO hEC hRsp R hTW InterpsOk.noOpaque InterpsOk.consts hG q0 _ _ _ (fun f hf => ?_)
     (ctx_hold (E := fun _ => R.bindsOf vs) hO hTW hvsT hbs) hn).elim fun _ => inlineCalls_truth hO hRsp hTW _
   rcases List.mem_append.mp hf with hf | hf
   · exact varFacts_hold (E := fun _ => R.bindsOf vs) hO hTW hvsT hbs n f hf

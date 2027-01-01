@@ -301,7 +301,7 @@ theorem inputSolution_addFails {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (
     have : InterpsOk O (R.addFail e op) := by
       obtain ⟨qs, ws, h⟩ := addFail_vars R e op
       rw [h]
-      exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+      exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
     obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp op es (hP ▸ hTW) (hP ▸ hR) hx
     exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
@@ -385,7 +385,7 @@ theorem inputSolution_splitFold {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) 
     obtain ⟨qs, he⟩ := splitAll_query R e
     have hP : (R.splitAll e).program = R.program := by rw [he]; rfl
     have : KeepsAdmitted O (R.splitAll e).program := hP ▸ hK
-    have : InterpsOk O (R.splitAll e) := by rw [he]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+    have : InterpsOk O (R.splitAll e) := by rw [he]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
     exact inputSolution_splitFold hO hRsp es (hP ▸ hTW) h
 
 /-- The input `R` with variables for where the bodies of its quantifiers, or of the parts of these (`InputRead.splitAlls`), fail,
@@ -415,7 +415,7 @@ theorem inputSolution_failedIn {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {
   have hP1 : R.splitAlls.program = R.program := by rw [InputRead.splitAlls, h1]; rfl
   have : KeepsAdmitted O R.splitAlls.program := hP1 ▸ hK
   have : InterpsOk O R.splitAlls := by
-    rw [InputRead.splitAlls, h1]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+    rw [InputRead.splitAlls, h1]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
   exact inputSolution_addFails (R := R.splitAlls) hO hRsp op R.splitAlls.failQuants (hP1 ▸ hTW) (hP1 ▸ hR) hx
 
 /-- The input `R` with the variables of `InputRead.opened`, and those for where its quantifiers fail (`InputRead.failedIn`): the query
@@ -439,7 +439,7 @@ theorem inputSolution_openedIn {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
     {vs : List Value} (h : InputSolution O R vs) :
     R.opened.program = R.program ∧ InterpsOk O R.opened ∧ ∃ xs, InputSolution O R.opened (vs ++ xs) := by
   obtain ⟨qs, ws, hsh⟩ := opened_shape R
-  exact ⟨by rw [hsh]; rfl, by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩,
+  exact ⟨by rw [hsh]; rfl, by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩,
     inputSolution_opened hO hEC hRsp hTW hR h⟩
 
 /-- A solution of the input extends to one of the input that has variables for where its quantifiers fail. -/
@@ -496,7 +496,7 @@ theorem inputSolution_failedFrom {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     obtain ⟨qs, ws, hsh⟩ := failedIn_shape R true
     have hP : (R.failedIn true).program = R.program := by rw [hsh]; rfl
     have : KeepsAdmitted O (R.failedIn true).program := by rw [hP]; exact hK
-    have : InterpsOk O (R.failedIn true) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
+    have : InterpsOk O (R.failedIn true) := by rw [hsh]; exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
     obtain ⟨ys, hy⟩ := ih (R := R.failedIn true) (by rw [hP]; exact hTW) (by rw [hP]; exact hR) hx
     exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 

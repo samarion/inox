@@ -29,6 +29,7 @@ def InputRead.extFalse (R : InputRead) : Bool :=
 /-- The simplification of a constraint keeps its values at the values of a solution. -/
 theorem partialOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) {R : InputRead}
     (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program)
+    (hL : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.constEntries)
     (hG : ∀ e, GTSub R.program (R.stepGt e)) (q : Expr) :
     RefinesH O R.program (CtxH O R.program R.ctx) R.varFacts q (R.partialOf q) := by
   unfold InputRead.partialOf
@@ -40,7 +41,7 @@ theorem partialOf_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR 
     exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
       (fun h => by simp [InputRead.program, funEq, h])
       (fun h => by simp [InputRead.program, funEq, h])
-      (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hNF hG)
+      (fun h => by simp [InputRead.program, h, partialFns]) hG (stepEv_refines hO hEC hR R hTW hNF hL hG)
       R.ctx R.varFacts _ q
   · exact refinesH_of refinesT_refl
 
@@ -55,7 +56,7 @@ theorem no_input_solution_of_ext {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoheren
     rcases List.mem_cons.mp he with rfl | he
     · exact ⟨n, hv⟩
     · cases List.mem_singleton.mp he
-      exact partialOf_refines hO hEC hR hTW (fun _ => hTW.noOpaque) hG q _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
+      exact partialOf_refines hO hEC hR hTW (fun _ => hTW.noOpaque) (fun h => absurd hTW.noOpaque h) hG q _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
   obtain ⟨m, hm⟩ := this
   cases extDec_sound hO hR hTW hEC hC (P := R.program) (tot := R.total) (fe := R.extEq)
     (by cases h : R.total <;> simp [InputRead.program, h, partialFns])
