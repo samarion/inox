@@ -216,6 +216,11 @@ theorem Reach.mono {L L' : List (SmtTerm × Bool)} (hL : ∀ l ∈ L, l ∈ L') 
   | impR hx _ ih => exact .impR (hL _ hx) ih
   | op ha _ ih => exact .op ha ih
 
+/-- `s` is a subterm of `t`, through `argsOf`. -/
+inductive SubIn : SmtTerm → SmtTerm → Prop
+  | refl {t : SmtTerm} : SubIn t t
+  | arg {t a s : SmtTerm} : a ∈ argsOf t → SubIn a s → SubIn t s
+
 theorem markOf_of_entered {e a : SmtTerm} (h : a ∈ entered e) : markOf e = none := by
   cases e <;> simp_all [entered, markOf]
 
@@ -987,6 +992,46 @@ theorem markOf_mem_argsOf {t b : SmtTerm} (h : markOf t = some b) : b ∈ argsOf
     · cases h; simp [argsOf]
     · cases h
   · cases h
+
+/-- Reaching a place consults only conditions of the term: the literals of the others can be left out. -/
+theorem Reach.sub {L : List (SmtTerm × Bool)} {top : Bool} {e c : SmtTerm} (h : Reach L top e c) :
+    ∃ L', (∀ l ∈ L', l ∈ L ∧ SubIn e l.1) ∧ Reach L' top e c := by
+  have up : ∀ {L' : List (SmtTerm × Bool)} {e a : SmtTerm}, a ∈ argsOf e → (∀ l ∈ L', l ∈ L ∧ SubIn a l.1) →
+      ∀ l ∈ L', l ∈ L ∧ SubIn e l.1 := fun ha h l hl => ⟨(h l hl).1, .arg ha (h l hl).2⟩
+  have cons : ∀ {L' : List (SmtTerm × Bool)} {e a x : SmtTerm} {b : Bool}, a ∈ argsOf e → x ∈ argsOf e →
+      (x, b) ∈ L → (∀ l ∈ L', l ∈ L ∧ SubIn a l.1) → ∀ l ∈ (x, b) :: L', l ∈ L ∧ SubIn e l.1 := by
+    intro L' e a x b ha hx hxL h l hl
+    simp only [List.mem_cons] at hl
+    rcases hl with rfl | hl
+    · exact ⟨hxL, .arg hx .refl⟩
+    · exact up ha h l hl
+  have mono : ∀ {L' : List (SmtTerm × Bool)} {x : SmtTerm} {b : Bool} {top : Bool} {e c : SmtTerm},
+      Reach L' top e c → Reach ((x, b) :: L') top e c := fun h => h.mono fun l hl => by simp [hl]
+  induction h with
+  | call hf => exact ⟨[], by simp, .call hf⟩
+  | fn _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (by simp [argsOf]) hL', .fn hr⟩
+  | arg _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (by simp [argsOf]) hL', .arg hr⟩
+  | mark hm _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (markOf_mem_argsOf hm) hL', .mark hm hr⟩
+  | iteCond hm _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (by simp [argsOf]) hL', .iteCond hm hr⟩
+  | iteThen hm hx _ ih =>
+    obtain ⟨L', hL', hr⟩ := ih
+    exact ⟨_, cons (by simp [argsOf]) (by simp [argsOf]) hx hL', .iteThen hm (by simp) (mono hr)⟩
+  | iteElse hm hx _ ih =>
+    obtain ⟨L', hL', hr⟩ := ih
+    exact ⟨_, cons (by simp [argsOf]) (by simp [argsOf]) hx hL', .iteElse hm (by simp) (mono hr)⟩
+  | andL _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (by simp [argsOf]) hL', .andL hr⟩
+  | andR hx _ ih =>
+    obtain ⟨L', hL', hr⟩ := ih
+    exact ⟨_, cons (by simp [argsOf]) (by simp [argsOf]) hx hL', .andR (by simp) (mono hr)⟩
+  | orL _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (by simp [argsOf]) hL', .orL hr⟩
+  | orR hx _ ih =>
+    obtain ⟨L', hL', hr⟩ := ih
+    exact ⟨_, cons (by simp [argsOf]) (by simp [argsOf]) hx hL', .orR (by simp) (mono hr)⟩
+  | impL _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (by simp [argsOf]) hL', .impL hr⟩
+  | impR hx _ ih =>
+    obtain ⟨L', hL', hr⟩ := ih
+    exact ⟨_, cons (by simp [argsOf]) (by simp [argsOf]) hx hL', .impR (by simp) (mono hr)⟩
+  | op ha _ ih => obtain ⟨L', hL', hr⟩ := ih; exact ⟨L', up (entered_sub_argsOf ha) hL', .op ha hr⟩
 
 /-- A place that evaluation reaches is a subterm: no subterm of a term that mentions no call (`Free`) is a
 call. -/

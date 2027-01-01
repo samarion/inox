@@ -88,7 +88,7 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
         ∃ I ∈ Is, ∃ g fi, (g, fi) ∈ I.sites ∧ (∀ st ∈ I.sts, st ∈ pre) ∧ __eo_to_smt b = I.w g ∧
           ∃ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start ∧
             smtHead I.lhs = smtHead j.2 ∧ paramsB I.e.params (smtArgs j.2) = true ∧
-            (∀ L t, Reach L true I.e₀ t → ∀ x y, (x, y) ∈ L → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
+            (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
             q.2 = substSmt (I.σ j) fi
 
 /-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates**, where

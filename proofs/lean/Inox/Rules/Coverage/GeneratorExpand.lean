@@ -154,7 +154,8 @@ theorem site_red_exp {o : Ops} (hO : Hyp o) (p : Paths) {w v : SmtTerm → SmtTe
 /-- **The Enables check accepts the calls that the generator's sites give, with the rows expanded**:
 `enablesSemBQ_of_sites` where the check's definition of the blocker of each row is the row seen through the
 expanding view `v` (`v b = v (and g c)`), which agrees with the naming view `w` on the start. The parameters of
-`j` need to agree with `v` only on the conditions that evaluation reaches the site under (`Reach`). -/
+`j` need to agree with `v` only on the subterms of the body, whose conditions are all that reaching the site
+consults (`Reach.sub`). -/
 theorem enablesSemBQ_of_sites_exp (sc : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term)
     (bs : List Eo.Term)
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
@@ -166,8 +167,7 @@ theorem enablesSemBQ_of_sites_exp (sc : CondSrc) (p : Paths) (J cands : List (Sm
           __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
           e ∈ p.eqs ∧ __eo_to_smt e.term = .eq lhs (plainOf e₀) ∧ smtHead lhs = smtHead j.2 ∧
           paramsB e.params (smtArgs j.2) = true ∧
-          (∀ L t, Reach L true e₀ t → ∀ x y, (x, y) ∈ L →
-            substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x)) ∧
+          (∀ x, SubIn e₀ x → substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x)) ∧
           q.2 = substSmt (bindParams e.params (smtArgs j.2)) fi ∧
           (∀ b g' c t, (b, g', c, t) ∈ P → (w b, v (andC [g', c])) ∈ p.defs) ∧
           (∀ b g' c t, (b, g', c, t) ∈ P → v b = v (andC [g', c])) ∧
@@ -190,7 +190,8 @@ theorem enablesSemBQ_of_sites_exp (sc : CondSrc) (p : Paths) (J cands : List (Sm
   · rw [hbg]
     obtain ⟨L, s, hred, hr, hc, ⟨L', hwi⟩, hfi⟩ := site_red_exp hO p hv hvs hsc hcl' hrow hexp hkept hs
     obtain ⟨hk, hu⟩ := hcalls L' s hwi hc
-    refine ⟨L, plainOf s, fun x y hx => by rw [hσ L _ hr x y hx]; exact hred x y hx, hr, ?_⟩
+    obtain ⟨L'', hL'', hr''⟩ := hr.sub
+    refine ⟨L'', plainOf s, fun x y hx => by rw [hσ x (hL'' _ hx).2]; exact hred x y (hL'' _ hx).1, hr'', ?_⟩
     rw [hq2, hfi hk hu]
 
 /-- **The certificate prints the paths of the template of a body through the two views**: each row `(b, g, c)` of
@@ -227,8 +228,7 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
           __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
           e ∈ p0.eqs ∧ __eo_to_smt e.term = .eq lhs (plainOf e₀) ∧ smtHead lhs = smtHead j.2 ∧
           paramsB e.params (smtArgs j.2) = true ∧
-          (∀ L t, Reach L true e₀ t → ∀ x y, (x, y) ∈ L →
-            substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x)) ∧
+          (∀ x, SubIn e₀ x → substSmt (bindParams e.params (smtArgs j.2)) (plainOf x) = v (plainOf x)) ∧
           q.2 = substSmt (bindParams e.params (smtArgs j.2)) fi ∧
           KeptConds o e₀ ∧ KeptCalls o e₀) :
     enablesSemBQ sc (pathsSemP p0 cyc done) J cands c bs = true := by

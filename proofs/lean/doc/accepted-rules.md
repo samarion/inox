@@ -301,8 +301,10 @@ step of a target that means its calls, as the intended model check asks (`LoopCu
 premise on the certificate, `PrintedThroughViews`: each instance is printed from its template through its view
 (`PrintedInstance.Ok`), and each blocker and candidate of such a step clash or are those of a site of an instance
 printed before the step, activated by a call that the steps before activate; with `KeptConds` and `KeptCalls` of
-the bodies. The other premise is that the view is the substitution of the parameters on the conditions that
-evaluation reaches the site under.
+the bodies. The other premise is that the view is the substitution of the parameters on the subterms of the
+body: reaching a site consults only conditions of the body (`Reach.sub`). An earlier form asked it of every
+literal list under which the site is reached, which no view can meet, since `Reach` holds for any list that
+contains the literals it consults.
 
 The checker doesn't read the rows as printed, though: it reads the definition of a local symbol of an instance as
 its meaning with the local symbols inside replaced by their own meanings (`Meanings.meanings`), so the row
