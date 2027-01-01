@@ -11,6 +11,7 @@ public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
 public import Inox.Joined.NegInput
+public import Inox.Joined.NamedExists
 public import Inox.Joined.PerLinkCheck
 public import Inox.Joined.ExtInput
 public import Inox.BagInput.Check
@@ -431,7 +432,7 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
-  let rk : TermSteps := { rg with skolems := okSkolems R rg L }
+  let rk : TermSteps := { rg with skolems := okSkolems rg }
   let rs := (startChoices r).map fun starts => { rk with starts }
   (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
 
@@ -564,8 +565,8 @@ def varConsts (certificate : Logos.Sexp) (checked : Checked) : List Term :=
     | _ => none
 
 /-- The arm of the input `R` where variables stand for the lets that lambdas of its constraints capture, if it
-has some, and of the query with the definitions of their constants (`chooseLets`, `no_solution_nameLets`). -/
-def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+has some, and of the query with the definitions of their constants (`chooseLets`, `no_solution_nameLets`). `n` is the number of variables of `linkedWhy`. -/
+def letsWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   match letsOf R with
   | [] => none
@@ -575,17 +576,35 @@ def letsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     let ls := ds.lets.map (·.d)
     if ls.isEmpty then none else
     if nameLetsCheck R ls then
-      linkedWhy R.vars.length certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams
+      linkedWhy n certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams
     else none
 
+/-- The arm of the input `R` with the variables of the quantifiers that its constraints negate (`InputRead.opened`), where
+these have lambdas, and of its lets too (`letsWhy`): each variable is named as the one of the query that witnesses it in the link `L` of `R`, or
+in that of the extended input. -/
+def existsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) (L : Link) :
+    Option String :=
+  let R' := R.opened
+  let new := R'.vars.drop R.vars.length
+  if (!ByResults.on || R.total != ByResults.anyLoose) && !new.isEmpty &&
+      R'.query.any fun q => !(Inox.Joined.lamsIn 1000 q).isEmpty then
+    -- the constants of the variables that only lambdas capture are ones of the query as well
+    let cs := varConsts certificate checked
+    let ω := (Link.choose certificate checked R' (withVars r cs)).ω
+    let own := new.filterMap fun p => (L.ω.find? (·.1 == p.1)).or (ω.find? (·.1 == p.1))
+    let r' := withVars r (cs ++ constsNamed r (own.map (·.2)))
+    linkedWhy R.vars.length certificate checked r' R' own <|> letsWhy R.vars.length certificate checked r' R'
+  else none
+
 /-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
-lets, and then each with its lambdas named by variables. The first and the last read the link of the input, which
-is computed once. -/
+lets, then each with its lambdas named by variables, and then each with variables for its existential quantifiers. All but the
+second read the link of the input, which is computed once. -/
 def armsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (Rs : List InputRead) :
     Option String :=
   let Ls := Rs.map fun R => (R, Thunk.mk fun _ => Link.choose certificate checked R r)
   (Ls.findSome? fun (R, L) => linkedWhy R.vars.length certificate checked r R (first := some L)) <|>
-    Rs.findSome? (letsWhy certificate checked r) <|> Ls.findSome? fun (R, L) => namedWhy certificate checked r R L.get
+    Rs.findSome? (fun R => letsWhy R.vars.length certificate checked r R) <|> (Ls.findSome? fun (R, L) => namedWhy certificate checked r R L.get) <|>
+    Ls.findSome? fun (R, L) => existsWhy certificate checked r R L.get
 
 /-- Whether `t` says of terms that they are themselves, up to nested conjunctions and disjunctions (`flatOps`): an equality
 of a term, or a conjunction of such, as of the fields of a value. -/
@@ -825,15 +844,43 @@ def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
       Inox.BagInput.uintsCongruentB Re.negated) &&
     Inox.BagInput.eqCtorsB Re.program
 
+/-- `e` with the atom `x` renamed `y`, binders included. -/
+def renameAtomS (x y : String) : Logos.Sexp → Logos.Sexp
+  | .atom a => .atom (if a == x then y else a)
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => renameAtomS x y e)
+
+/-- `e` where the variable of each `let` of one variable whose body is an assumption that reads it is named as
+those of the source expressions (`src.let`), so that the reading of the equations keeps the `let` around the
+assumption (`markAssumes`), as the input has it, instead of inlining its value. -/
+partial def keepAssumeLets : Logos.Sexp → Logos.Sexp
+  | .expr [.atom "let", .expr [.expr [.atom x, v]], body] =>
+    let keep := !x.startsWith "src.let" && match body with
+      | .expr [.atom "assume", c, _] => mentionsAtomS x c
+      | _ => false
+    if keep then
+      let y := "src.let." ++ x
+      .expr [.atom "let", .expr [.expr [.atom y, keepAssumeLets v]], keepAssumeLets (renameAtomS x y body)]
+    else .expr [.atom "let", .expr [.expr [.atom x, keepAssumeLets v]], keepAssumeLets body]
+  | .expr es => .expr (es.map keepAssumeLets)
+  | a => a
+
+/-- `checked`, where `kl`, with the lets of its functions around assumptions that read them kept (`keepAssumeLets`):
+a second reading, for the functions whose bodies evaluate such a value only after a call that may not halt. -/
+def keepLetsIf (kl : Bool) (checked : Checked) : Checked :=
+  if kl then { checked with sources := checked.sources.map keepAssumeLets } else checked
+
+/-- Whether `keepAssumeLets` keeps a let of the functions of `checked`, so that `keepLetsIf` reads them another way. -/
+def keepsLets (checked : Checked) : Bool := checked.sources.any fun s => !(keepAssumeLets s == s)
+
 /-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients
 (`quotNegWhy`), where a solution of the input `R0` gives one of `Re` (`Inox.BagInput.varsOf`) and evaluation keeps
 closures admissible in both (`Inox.BagInput.admCheck`), as in `varsWhy`. The steps are read with the classes of the
 constructions of the quotients of `Re` (`quotientRead`), whose laws are those of the bags (`encodedQuotsB`), and the
 solver assumes nothing else of the quotients of `Re`. -/
-def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) (kl : Bool := false) : Option String :=
   let _ : ByResults := ⟨false, [], []⟩
   let encoded := encodedInput certificate
-  let checked := quotientRead encoded checked
+  let checked := keepLetsIf kl (quotientRead encoded checked)
   match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
       (quotientHints encoded checked) with
   | .ok r =>
@@ -861,10 +908,10 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
 of `Re` with quotients (`quotNegWhy`), as in `encodedQuotWhy`. The interpretations are of the types that `Re`
 declares (`Inox.BagInput.interpDeclared`), and the values of the variables of `Re` are congruent by their types
 (`Inox.BagInput.congruentTysB`). -/
-def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) (kl : Bool := false) : Option String :=
   let _ : ByResults := ⟨false, [], []⟩
   let encoded := encodedInput certificate
-  let checked := quotientRead encoded checked
+  let checked := keepLetsIf kl (quotientRead encoded checked)
   match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
       (quotientHints encoded checked) with
   | .ok r =>
@@ -886,10 +933,14 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       | none => none
   | .error _ => none
 
-/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate. -/
+/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate, with the lets of its functions around
+assumptions inlined, and then kept (`keepLetsIf`). -/
 def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
-  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
+  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0 <|>
+    -- the reading that keeps the lets around assumptions, where the one that inlines them isn't linked
+    if keepsLets checked then encodedQuotWhy certificate checked R0 true <|> encodedBagsWhy certificate checked R0 true
+    else none
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a

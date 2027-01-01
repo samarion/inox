@@ -30,7 +30,7 @@ of the elements. That is the gap of the `quantifier-*-set` cells of `feature_mat
 - `Link.swVarOk` (Foralls.lean), the case of `linkCheckOn` for a part: the set is a witness, of the
   type of sets that `L.sw` gives it; the element is of the type of the elements, which the semantics
   compares by SMT values (`eqTyCheck`) and which has a default; and the part names no lambda, stands
-  for the truth of no quantifier and is no part of `L.sd`. `freeTrue`, `litOk` and `cxVars`
+  for the truth of no quantifier and is no part of `L.sd`. `freeTrue` and `litOk`
   exclude the parts, since their values come from the sets.
 
 ## Proofs

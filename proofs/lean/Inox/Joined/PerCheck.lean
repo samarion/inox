@@ -388,10 +388,10 @@ of the closures that it admits are determined. -/
 structure ResultsOk (O : Oracle) (P : Program) : Prop where
   told : ResTold O P
   det : partFns P = false → TypesDetR O P
-  /-- a function value that needn't terminate, or data that hold some, is the same as itself as a function, at the types of
-  `selfResTy` (`perS_self`) -/
-  loose : ∀ T v, selfResTy ByResults.looses (pCs P) (pSs P) true T = true → perTy P T = true → erase T = T →
-    TCV O P T v → PerS O P T v v
+
+theorem ResultsOk.loose {O : Oracle} {P : Program} (h : ResultsOk O P) : ∀ T v,
+    selfResTy ByResults.looses (pCs P) (pSs P) true T = true → perTy P T = true → erase T = T →
+      TCV O P T v → PerS O P T v v := h.told.2
 
 /-- The interpretation of each uninterpreted function of `N` is the same as itself as a function, at the types that
 `N` gives, and its functions of the program have values. -/

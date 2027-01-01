@@ -874,7 +874,7 @@ theorem qfn_code {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
       have h1 := (PerLink.app (O := O) (L := L) on _ _ hgT).1.resolve_right fun h => by
         have h := selfFn_loose (he ▸ h)
         simp [h] at hty
-      exact ((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ he ▸ h1)
+      exact ((PerLink.res (L := L) on).told.1 _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ he ▸ h1)
         E u).2 htc
     · next hP => exact has_type_of_funPlain hO hTW (by simpa using hP) hty hfp E
   obtain ⟨ps, b, e, rfl⟩ := funPlain_closure hfp
