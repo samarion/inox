@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 15:14 (Zurich).
+Last update: January 1, 2027, 15:20 (Zurich).
 
 ## The goal
 
@@ -205,8 +205,9 @@ equal arguments.
 ## Changes
 
 - **January 1, 2027, 15:14.** Joined the twenty-first batch: the equations of the query and the safety of its quantifiers read back (`eqCheckP_of`, `safeB_reads`, `quantSafe`), and classes of quotients
-  that are equal by one unfolding of their equivalence (`EqvUnfold`). Waiting for their threads: the model of quantifiers in templates, the order of the symbols of typing clauses (which changes the order
-  of blockers in Inox, so its certificates are to be made again), and the marks on all lets.
+  that are equal by one unfolding of their equivalence (`EqvUnfold`). Also in: the model of quantifiers in templates
+  (`genQuant`), a check on certificates that their rows are the ones of the model (`printedCheck`), and the order of the symbols of typing clauses (`typeClauses_ranked`), for which Inox now defines the
+  blocker of a constructor before the checks of its fields. Still to come: the marks on all lets, queries that are calls of predicates, and the time of `Instantiation-0`.
 - **January 1, 2027, 15:11.** The full build of the twentieth batch passes, and `proof-gaps` moves to it. Besides what the entries below list: functions whose bodies the query can't say are linked by the graph of
   their calls, calls without a value under partial functions, and quantifiers that fail anywhere in a constraint (`WitDiffs`, `NamedExists`); types of variables read from the input
   have the ones that the checks want (`readInput_readsVars`); and printed propositions and quantifiers read back (`ReadBackProps`, `ReadBackPreds`). In the twenty-first batch so far:
