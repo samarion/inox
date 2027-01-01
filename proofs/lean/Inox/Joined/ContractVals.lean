@@ -6,6 +6,7 @@ public import Inox.Joined.LamTyped
 public import Inox.Joined.OpenTyping
 public import Inox.Joined.PerKnown
 public import Inox.Joined.ByResults
+public import Inox.Joined.TreeVals
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -71,14 +72,14 @@ def unintVals (R : InputRead) : List (Callee × List Ty × List Ty) :=
     | _ => none
 
 /-- The functions of the input that have values at arguments of the types of their parameters, by their
-contracts, with their type arguments, those of `insts`, and these types, and its uninterpreted functions
-that do (`unintVals`). -/
+contracts, with their type arguments, those of `insts`, and these types, its uninterpreted functions
+that do (`unintVals`), and those that read the multiplicities of the encoder's trees (`treeVals`). -/
 def contractVals (R : InputRead) (insts : Id → List (List Ty)) : List (Callee × List Ty × List Ty) :=
   (if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
     if contractAtOk R d θ then
       some (.DefinedFun d.f, θ, (param_types d.ps).map (atTy (bind_types d.tparams θ [])))
     else none
-  else []) ++ unintVals R
+  else []) ++ (unintVals R ++ treeVals R.funs R.ctors R.sorts insts)
 
 /-- The uninterpreted functions of the input without type parameters whose results, where they have any, are
 of a type without refinements that mentions no variables, with the types of their parameters and this
@@ -235,7 +236,8 @@ theorem contractVals_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] 
     {Rv : Ty → Value → Prop} (hRv : ∀ T v, arrowTy T = true → Rv T v → TypedV O R.program T v)
     (insts : Id → List (List Ty)) :
     CallsV O R.program Rv (contractVals R insts) := by
-  refine callsV_append (fun q hq xs hxs hfs => ?_) (unintVals_ok hO hTW hC hRv)
+  refine callsV_append (fun q hq xs hxs hfs => ?_) (callsV_append (unintVals_ok hO hTW hC hRv)
+    (treeVals_ok hO rfl insts))
   split at hq
   swap
   · cases hq

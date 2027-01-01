@@ -183,7 +183,8 @@ def capHeads (R : InputRead) (L : Link) (c : Id) (kd : Id → LK) (as : List (Id
 /-- The values that a lambda captures as `x`, of the kind `k`, assume nothing: they are of a type
 without function values, or function values that Inox types. -/
 def capNeed (R : InputRead) (L : Link) (c x : Id) (k : LK) : Bool :=
-  (capVTy R L c x k).any (fun T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T)) ||
+  (capVTy R L c x k).any (fun T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      compTy (compSorts R.ctors R.sorts) (erase T)) ||
     match k with
     | .code g => codeTyped R L g &&
         (L.appTy R g).any fun T => tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)
@@ -536,7 +537,8 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
   have hk := (hcap p hp).resolve_left (by simp [hx'])
   simp only [capNeed, Bool.or_eq_true, Option.any_eq_true] at hk
   rcases hk with ⟨T, hT, hF⟩ | hk
-  · exact noAsmV_of_fo hF (tcv_valTy (capVTy_typed hS hcl hT hh))
+  · have hv := tcv_valTy (capVTy_typed hS hcl hT hh)
+    exact hF.elim (noAsmV_of_fo · hv) fun hF => noAsmV_of_noFn _ (comp_no_closure hF hv)
   split at hk
   swap
   · cases hk
