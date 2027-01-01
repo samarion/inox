@@ -959,4 +959,56 @@ theorem genBody_ranked {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
   rw [guarded_run] at h2
   exact h2.ranked
 
+/-! ## The steps of several instances -/
+
+/-- The steps have an order: each mentions another symbol of `mk` only if that one's rank is lower. -/
+def OrderedBy (rank : native_String → Nat) (mk : native_String → Bool) (sts : List (native_String × SmtTerm)) : Prop :=
+  ∀ st ∈ sts, ∀ d, mk d = true → d ≠ st.1 → Occurs d st.2 → rank d < rank st.1
+
+theorem Ranked.orderedBy {mk : native_String → Bool} {c : Clauses} (h : Ranked mk c) :
+    OrderedBy c.closed.idxOf mk (c.steps mk) :=
+  fun st hst d hd hne ho => (h st hst d hd hne ho).2
+
+/-- **The steps of two instances have an order**, where each has one, and the first mentions no symbol
+that the second makes: the ranks of the second come after those of the first. -/
+theorem OrderedBy.append {r1 r2 : native_String → Nat} {m1 m2 : native_String → Bool}
+    {S1 S2 : List (native_String × SmtTerm)} (h1 : OrderedBy r1 m1 S1) (h2 : OrderedBy r2 m2 S2)
+    (hd : ∀ d, m1 d = true → m2 d = false) (hl1 : ∀ st ∈ S1, m1 st.1 = true) (hl2 : ∀ st ∈ S2, m2 st.1 = true)
+    (hx : ∀ st ∈ S1, ∀ d, m2 d = true → ¬ Occurs d st.2) {B : Nat} (hB : ∀ d, m1 d = true → r1 d < B) :
+    OrderedBy (fun d => if m2 d then B + r2 d else r1 d) (fun d => m1 d || m2 d) (S1 ++ S2) := by
+  intro st hst d hm hne ho
+  rcases List.mem_append.mp hst with hst | hst
+  · have hs1 := hl1 st hst
+    have hm2 : m2 d = false := by
+      cases h : m2 d
+      · rfl
+      · exact absurd ho (hx st hst d h)
+    simp only [hm2, Bool.or_false] at hm
+    simp only [hm2, hd _ hs1, Bool.false_eq_true, ↓reduceIte]
+    exact h1 st hst d hm hne ho
+  · have hs2 := hl2 st hst
+    simp only [hs2, ↓reduceIte]
+    cases h : m2 d
+    · simp only [h, Bool.or_false, Bool.false_eq_true, ↓reduceIte] at hm ⊢
+      exact Nat.lt_of_lt_of_le (hB d hm) (Nat.le_add_right _ _)
+    · simp only [↓reduceIte]
+      exact Nat.add_lt_add_left (h2 st hst d h hne ho) _
+
+theorem Ranked.lt_bound {c : Clauses} (d : native_String) : c.closed.idxOf d < c.closed.length + 1 :=
+  Nat.lt_succ_of_le List.idxOf_le_length
+
+theorem lhs_made_guarded {mk : native_String → Bool} (gs : List (SmtTerm × SmtTerm × Tag)) :
+    ∀ st ∈ guardedSteps mk gs, mk st.1 = true := by
+  unfold guardedSteps
+  suffices ∀ acc : List (native_String × SmtTerm), (∀ st ∈ acc, mk st.1 = true) →
+      ∀ st ∈ gs.foldl (addStep mk) acc, mk st.1 = true from this [] (by simp)
+  induction gs with
+  | nil => intro acc h; exact h
+  | cons x gs ih =>
+    intro acc h
+    refine ih _ fun st hst => ?_
+    rcases mem_addStep hst with hst | ⟨c, _, _, _, hc, _, rfl⟩
+    · exact h st hst
+    · exact hc
+
 end Inox.Rules.Coverage.Gen
