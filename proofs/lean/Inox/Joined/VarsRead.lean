@@ -212,4 +212,143 @@ theorem readSortTy_erase (c : Ctx) (B : List String) : ∀ n,
           exact ihE _ _ _ _ ha ha'
         · exact ihS _ _ _ _ h1 h2
 
+theorem zipIdx_forall₂ {α : Type} {P : α × Nat → Prop} : ∀ (l : List α) (k : Nat),
+    (∀ x ∈ l.zipIdx k, P x) → List.Forall₂ (fun a b => a.1 = b ∧ P a) (l.zipIdx k) l
+  | [], _, _ => .nil
+  | x :: l, k, h => by
+    simp only [List.zipIdx_cons, List.mem_cons, forall_eq_or_imp] at h ⊢
+    exact .cons ⟨rfl, h.1⟩ (zipIdx_forall₂ l (k + 1) h.2)
+
+theorem reverse_eq_cons {α : Type} {xs rest : List α} {u : α} (h : xs.reverse = u :: rest) :
+    xs = rest.reverse ++ [u] := by
+  rw [← List.reverse_reverse xs, h, List.reverse_cons]
+
+theorem readSortTy_int (c : Ctx) (B : List String) (k : Nat) :
+    readSortTy c B (k + 1) (.atom "Int") = some .IntegerType := by
+  simp [readSortTy]
+
+theorem readSortTy_ref (c : Ctx) (B : List String) (k : Nat) (base : Sexp) (y : String) (p : Sexp) :
+    readSortTy c B (k + 1) (.expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]) =
+      (do pure (.RefinementType y (← readSortTy c B k base) (← readPred c (readSortTy c B k) p))) := by
+  simp only [readSortTy]
+
 end Inox.Input
+
+namespace Inox.Joined
+
+open Inox.Semantics Logos Inox.Input
+
+theorem erase_params_all : ∀ {ps : List Param} {Ts : List Ty},
+    List.Forall₂ (fun p T => match p with | .Param _ a => erase a = erase T) ps Ts →
+      erase_params ps = erase_all Ts
+  | [], [], _ => rfl
+  | .Param _ _ :: _, _ :: _, .cons h hs => by
+    simp only [erase_params, erase_all] at h ⊢; rw [h, erase_params_all hs]
+
+theorem piParamTy_eq {a b : Ty} (h : piParamTy a = some b) : b = a := by
+  unfold piParamTy at h
+  split at h
+  · split at h
+    · cases h
+    · exact (Option.some.inj h).symm
+  · exact (Option.some.inj h).symm
+
+/-- The type that `readPiSort` reads a sort of function values as has the erasure of the one that
+`readSortTy` reads it as. -/
+theorem readPiSort_erase {c : Ctx} {outs : List Id} {s : Sexp} {T T0 : Ty}
+    (h : readPiSort c outs s = some T) (h0 : readSortTy c [] 100 s = some T0) : erase T = erase T0 := by
+  unfold readPiSort at h
+  split at h
+  case h_2 => cases h
+  rename_i xs
+  dsimp only at h
+  split at h
+  case h_2 => simp at h
+  rename_i u rest hxs
+  simp only [bind, Option.bind_eq_some_iff, Option.bind_some] at h
+  obtain ⟨params, hparams, U, hU, h⟩ := h
+  split at h
+  case h_2 => cases h
+  split at h
+  case isFalse => cases h
+  simp only [Option.some.injEq] at h
+  subst h
+  have hx := reverse_eq_cons hxs
+  unfold readSortTy at h0
+  simp only at h0
+  subst hx
+  rw [List.dropLast_concat] at h0
+  have hUe := readSortTy_erase c [] 100 |>.1
+  split at h0
+  · simp only [List.getLast?_concat, bind, Option.bind_eq_some_iff, Option.bind_some, pure,
+      Option.some.injEq] at h0
+    obtain ⟨ps', hps', U0, hU0, rfl⟩ := h0
+    have he := hUe 99 u _ _ hU hU0
+    simp only [erase] at he ⊢
+    rw [← he]
+    congr 1
+    refine erase_params_of_forall₂ (mapM_rel (fun x x' y y' hxx hy hy' => ?_)
+      ((zipIdx_forall₂ (P := fun _ => True) _ 0 (fun _ _ => trivial)).imp fun _ _ h => h.1) hparams hps')
+    obtain ⟨p, i⟩ := x
+    simp only at hxx
+    subst hxx
+    clear hparams hps'
+    split at hy
+    all_goals simp only [Prod.mk.injEq] at *
+    all_goals obtain ⟨rfl, rfl⟩ := ‹p = _ ∧ i = _›
+    all_goals (try split at hy) <;> simp only [Option.bind_eq_some_iff, Option.some.injEq, reduceCtorEq] at hy hy'
+    all_goals first
+      | (obtain ⟨a', ha', rfl⟩ := hy'; subst hy; rw [readSortTy_int] at ha'; cases ha'; rfl)
+      | (obtain ⟨q', -, hy⟩ := hy; split at hy <;> simp only [Option.some.injEq, reduceCtorEq] at hy
+         subst hy; obtain ⟨a', ha', b', -, rfl⟩ := hy'; rw [readSortTy_int] at ha'; cases ha'; rfl)
+      | (obtain ⟨a, ha, a1, hpa, q', -, hy⟩ := hy; split at hy <;> simp only [Option.some.injEq, reduceCtorEq] at hy
+         subst hy; obtain ⟨a', ha', b', -, rfl⟩ := hy'; rw [piParamTy_eq hpa]
+         exact (hUe 99 _ _ _ ha ha' : erase _ = erase _))
+      | (obtain ⟨a, ha, a1, hpa, rfl⟩ := hy; obtain ⟨a', ha', rfl⟩ := hy'; rw [piParamTy_eq hpa]
+         exact (hUe 99 _ _ _ ha ha' : erase _ = erase _))
+      | (obtain ⟨_, _, _, _, h⟩ := hy; exact h.elim)
+  · rename_i hn
+    simp only [bind, Option.bind_eq_some_iff] at h0
+    obtain ⟨Ts, hTs, h0⟩ := h0
+    rw [List.mapM_append] at hTs
+    simp only [bind, Option.bind_eq_some_iff, List.mapM_cons, List.mapM_nil, pure, Option.some.injEq] at hTs
+    obtain ⟨Tps, hTps, _, ⟨U0, hU0, _, rfl, rfl⟩, rfl⟩ := hTs
+    simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+      List.singleton_append, List.reverse_reverse] at h0
+    simp only [pure, Option.some.injEq] at h0
+    subst h0
+    have he := hUe 99 u _ _ hU hU0
+    simp only [erase] at he ⊢
+    rw [← he]
+    congr 1
+    simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hn
+    refine erase_params_all (mapM_rel (fun x x' y y' hxx hy hy' => ?_) (zipIdx_forall₂ _ 0 hn) hparams hTps)
+    obtain ⟨p, i⟩ := x
+    obtain ⟨hpp, hnm⟩ := hxx
+    simp only at hpp hnm
+    subst hpp
+    clear hparams hTps
+    split at hy
+    all_goals simp only [Prod.mk.injEq] at *
+    all_goals obtain ⟨rfl, rfl⟩ := ‹p = _ ∧ i = _›
+    all_goals (try split at hy) <;> simp only [Option.bind_eq_some_iff, Option.some.injEq, reduceCtorEq] at hy hnm
+    all_goals first
+      | (subst hy; rw [readSortTy_int] at hy'; cases hy'; rfl)
+      | (obtain ⟨q', -, hy⟩ := hy; split at hy <;> simp only [Option.some.injEq, reduceCtorEq] at hy
+         subst hy
+         rw [readSortTy_ref] at hy'
+         simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hy'
+         obtain ⟨a', ha', b', -, rfl⟩ := hy'
+         rw [readSortTy_int] at ha'; cases ha'; rfl)
+      | (obtain ⟨a, ha, a1, hpa, q', -, hy⟩ := hy; split at hy <;> simp only [Option.some.injEq, reduceCtorEq] at hy
+         subst hy
+         rw [readSortTy_ref] at hy'
+         simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hy'
+         obtain ⟨a', ha', b', -, rfl⟩ := hy'
+         rw [piParamTy_eq hpa]
+         exact (hUe 98 _ _ _ ha ha' : erase _ = erase _))
+      | (obtain ⟨a, ha, a1, hpa, rfl⟩ := hy; rw [piParamTy_eq hpa]
+         exact (hUe 99 _ _ _ ha hy' : erase _ = erase _))
+
+end Inox.Joined
+
