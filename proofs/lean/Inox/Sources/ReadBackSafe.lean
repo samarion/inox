@@ -20,22 +20,27 @@ import all Logos.Sexp
 
 `safeE` (`Inox/Bridge/Translation.lean`) says of an expression of the fragment that it can't get
 stuck where the facts `Φ` hold. This file proves that it says so of the reading of a printed
-expression (`back` of `trM`, under the bound variables `σ` of quantifiers, `rdB`) where the facts
-`Φ'` of the readings hold, if it says so of the expression where the facts `Φ` hold (`safeReads`):
+expression (`back` of `trM` under the substitution `σ` of the bound variables of quantifiers and of
+the variables of kept `let`s, `rdB`) where the facts `Φ'` of the readings hold, if it says so of the
+expression where the facts `Φ` hold (`safeReads`):
 
     safeP Φ e → FactsReadB Φ Φ' → safeP Φ' (rdB e)
 
 The facts `Φ'` are the readings of the facts `Φ` (`FactsReadB`, `FactsRead` of
-`Inox/Sources/ReadBackProps.lean` under bound variables). The reading of a printed expression has the
-operations of the expression, of the same types up to signedness, with the operands read back
-(`shape` lemmas below), and the facts of a printed Boolean read as the facts of its reading
-(`safeReads`, second part), so that what `safeE` asks of the facts (`nonzero`, `selSafe`, the
-conditions of the assumptions) holds of the readings.
+`Inox/Sources/ReadBackProps.lean` under a substitution). The reading of a printed expression has the
+operations of the expression, of the same types up to signedness, with the operands read back, the
+facts of a printed Boolean read as the facts of its reading, and the reading mentions no variable
+that the expression doesn't (`freeReads`), so that what `safeE` asks of the facts (`nonzero`,
+`selSafe`, the conditions of the assumptions) holds of the readings.
 
-`safeReadsTop` is the case of no bound variables, `safeB_reads` the one of no facts (`safeB`), and
-`quantSafe` discharges the premise `QuantSafe` of `PPrintable.all`: the facts of the context that
-don't mention the parameters of a quantifier read, under its bound variables, as the facts of
-the reading.
+The facts outside a kept `let` or a quantifier that don't mention its variables are the same facts
+in its body, under the larger context and substitution (`factsReadB_move`): they are printable
+there (`printable_move`), of the same kind, and read the same, since the printed term only
+mentions the constants of the free variables and of the functions (`trM_mentions` of
+`Inox/Sources/InferCongr.lean`).
+
+`safeReadsTop` is the case of no substitution, `safeB_reads` the one of no facts (`safeB`), and
+`quantSafe` discharges the premise `QuantSafe` of `PPrintable.all`.
 -/
 
 namespace Inox.Bridge
@@ -2098,6 +2103,95 @@ theorem safeB_reads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl 
     {k : K} (h : infer D S Γ e = some k) (hs : safeB D S Γ e = true) :
     safeB D S Γ (back tl al (trM D S Γ e)) = true :=
   safeReadsTop hR hp h (FactsRead.nil _) hs
+
+/-! ## The bodies of quantifiers -/
+
+/-- The reading of a printed quantifier is the quantifier over the same parameters of the reading
+of its body under their bound variables. -/
+theorem rd_forall (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
+    (hq : PrintableQ tl al D S Γ ps q) (hf : formulaCheck D S Γ (.Forall ps q) = true) :
+    rd tl al D S Γ (.Forall ps q) =
+      .Forall ps (rdB tl al D S (paramPairs ps ++ Γ) (boundSubst (ptys D (paramPairs ps))) q) := by
+  obtain ⟨hne, hnf, hinf⟩ := formulaCheck_forall hf
+  have hu : ∀ p ∈ paramPairs ps, tyUnsigned p.2 = true := fun p hp => by
+    rw [← hq.tys p hp]; exact tyUnsigned_tyOf tl _
+  have hR' := hR.bind hu hq.notCall hq.notHinted
+  have hB : BoundOk al S (ptys D (paramPairs ps)) := by
+    constructor
+    · intro k hk s hs e
+      simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      exact hnf p hp s hs (nm_inj e)
+    · intro k hk
+      simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      rw [idOf_nm]; exact hq.notHinted p hp
+  obtain ⟨-, -, hpe, -, -, -, hnt⟩ := readsAs hR' hB.readSubst hq.body hinf
+  simp only [rd, rdB]
+  generalize hb : substSmt (boundSubst (ptys D (paramPairs ps))) (trM D S (paramPairs ps ++ Γ) q) = b
+    at hpe hnt ⊢
+  have hb1 : ∀ ps q, backG tl al al.calls b ≠ .Forall ps q := fun ps q e => by
+    simp only [back] at hnt; rw [e] at hnt; simp [noForallTop, isForall, forallOf] at hnt
+  have hb2 : ∀ p ps q, backG tl al al.calls b ≠ .PropImplies p (.Forall ps q) := fun p ps q e => by
+    simp only [back] at hpe; rw [e] at hpe; simp [BackHints.propE] at hpe
+  obtain ⟨⟨x, T⟩, ps0, rfl⟩ : ∃ p ps0, ps = p :: ps0 := by
+    cases ps with
+    | nil => exact absurd rfl hne
+    | cons p ps0 => exact ⟨p, ps0, rfl⟩
+  simp only [trM, hb]
+  simp only [paramPairs, ptys, List.map_cons, exs, back]
+  rw [backG_not_exists]
+  have := backExG_exs (tl := tl) (al := al) al.calls hb1 hb2 (ptys D (paramPairs ps0))
+  simp only [ptys] at this
+  rw [this]
+  have hps := params_readBack (tl := tl) (D := D) (.Param x T :: ps0) hq.tys
+  simp only [paramPairs, ptys, List.map_cons] at hps
+  exact congrArg (fun ps => Expr.Forall ps (backG tl al al.calls b)) hps
+
+theorem lookup_append_notin {y : Id} : ∀ {l : List (Id × Ty)} (Γ : List (Id × Ty)),
+    y ∉ l.map Prod.fst → (l ++ Γ).lookup y = Γ.lookup y
+  | [], _, _ => rfl
+  | (z, U) :: l, Γ, hy => by
+    have hyz : (y == z) = false := by
+      simp only [List.map_cons, List.mem_cons, not_or] at hy; simpa using hy.1
+    simp only [List.cons_append, List.lookup, hyz]
+    exact lookup_append_notin Γ (fun h => hy (List.mem_cons_of_mem _ h))
+
+/-- **The bodies of printed quantifiers are safe.** The body of the reading of a printed quantifier
+`∀ ps. q` that the fragment accepts can't get stuck where the readings `Φ'` of the facts `Φ`
+hold, if the body `q` can't where they do: of the facts, those that mention no parameter hold
+in the bodies (`factsUnder`, `factsReadB_move`), and the body of the reading is the reading of
+`q` under the bound variables of the parameters (`rd_forall`, `safeReads`). This is
+`QuantSafe`. -/
+theorem quantSafe (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
+    (hq : PrintableQ tl al D S Γ ps q) (hf : formulaCheck D S Γ (.Forall ps q) = true) :
+    QuantSafe tl al D S Γ ps q := by
+  intro Φ Φ' hΦ hs
+  obtain ⟨-, hnf, hinf⟩ := formulaCheck_forall hf
+  have hu : ∀ p ∈ paramPairs ps, tyUnsigned p.2 = true := fun p hp => by
+    rw [← hq.tys p hp]; exact tyUnsigned_tyOf tl _
+  have hR' := hR.bind hu hq.notCall hq.notHinted
+  have hB : BoundOk al S (ptys D (paramPairs ps)) := by
+    constructor
+    · intro k hk s hs e
+      simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      exact hnf p hp s hs (nm_inj e)
+    · intro k hk
+      simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      rw [idOf_nm]; exact hq.notHinted p hp
+  rw [rd_forall hR hq hf]
+  simp only [fsafeFB] at hs ⊢
+  have hmv := factsReadB_move (xs := (paramPairs ps).map Prod.fst) (Γ2 := paramPairs ps ++ Γ)
+    (ReadSubst.nil tl al S) hB.readSubst (fun y hy => lookup_append_notin Γ hy)
+    (fun y hy T => ?_) (factsReadB_of_factsRead hR hΦ)
+  · exact safeReads hR' hB.readSubst hq.body hinf hmv hs
+  · rw [substConst_free (ks := ptys D (paramPairs ps)) fun k hk e => ?_]
+    · simp [substConst]
+    · simp only [ptys, List.mem_map] at hk
+      obtain ⟨p, hp, rfl⟩ := hk
+      exact hy (List.mem_map.mpr ⟨p, hp, nm_inj e⟩)
 
 end Main
 
