@@ -388,7 +388,8 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       encSigs_of_mem (Re := withInterps C { R0 with interps := is } Re) hud hui
         (by rw [withInterps, allInterps_interps_r]; exact hm)
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE hIPe.wf
-  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit hGd (interpsQuantOk_pure hIP C)
+  refine no_solution_of_varsOf (Li := []) hO hR hE hTA hTW h is hid (fun ps b ctx hm => .inl (hL ps b ctx hm))
+    (fun _ _ _ _ _ _ _ _ _ hm => nomatch mem_lambda_iff.1 hm) hit hGd (interpsQuantOk_pure hIP C)
     (fun _ _ _ _ _ _ hm => (hIP _ _ _ _ _ _ hm).1)
     (fun _ _ _ _ _ _ _ hm hp => by
       have e : pure_expr R0.sorts _ = true := (hIP _ _ _ _ _ _ hm).1

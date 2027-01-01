@@ -292,7 +292,13 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     {es : List LamEntry} {G0 : List Inst} {LC : LamsCert}
     (h : checkVars L C es G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
-    (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) (hQ : InterpsQuantOk C R0) (hGd : GuardsOk C R0 Re)
+    {Li : List LambdaEntry}
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas R0.program) = true →
+      LambdaEntry.LambdaEntry ps b ctx ∈ LC.lams ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
+    (hLi : ∀ gt, instances_ok R0.program gt gt = true → ∀ ps b tys, declared_params R0.sorts (env_subst O tys) = true →
+      LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt Li
+        (QLDS O R0.program Re.program LC.entries R0.sorts C.names (sigOf C)) ps b tys)
+    (hit : InputRead.InterpsTyped O R0) (hQ : InterpsQuantOk C R0) (hGd : GuardsOk C R0 Re)
     (hIP0 : ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = true)
     (hAdm : EncQuantAdm (varOracle O C R0 Re LC.entries) C R0 Re ((varOracle O C R0 Re LC.entries).lambdas Re.program))
     (hGP : ∀ f, guardCheck C R0 Re f = true → pure_expr R0.sorts (inBody R0 f) = true)
@@ -344,7 +350,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     hfd hfit (baggedOk_of_Q hfit hbg) hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
     (fun _ _ _ => rfl) hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hR hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL har
-      (fitBase_cmp hfa.2) hgt
+      (fitBase_cmp hfa.2) hgt (hLi _ hgt)
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hng hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
