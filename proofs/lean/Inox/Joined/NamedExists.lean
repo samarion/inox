@@ -456,23 +456,25 @@ theorem inputSolution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
   obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO (n := 100) (by rw [hP]; exact hTW) (by rw [hP]; exact hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
-/-- The input has no solution if the one with the variables of the quantifiers that its constraints negate has none. -/
-theorem no_solution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+omit [ByResults] in
+/-- The input has no solution if `R'`, which has more variables and other constraints, has none, and the solutions of the
+input extend to ones of `R'`. -/
+theorem no_solution_vars {O : Oracle} {R R' : InputRead} (hsh : ∃ qs ws, R' = { R with query := qs, vars := R.vars ++ ws })
     {n : Nat} (hn : n ≤ R.vars.length) {vs : List Value} (hc : R.CallsTyped O n (R.bindsOf vs))
-    (h : ∀ vs, R.opened.CallsTyped O n (R.opened.bindsOf vs) → ¬ InputSolution O R.opened vs) :
+    (hx : InputSolution O R vs → ∃ xs, InputSolution O R' (vs ++ xs))
+    (h : ∀ vs, R'.CallsTyped O n (R'.bindsOf vs) → ¬ InputSolution O R' vs) :
     ¬ InputSolution O R vs := by
   intro hs
-  obtain ⟨xs, hx⟩ := inputSolution_opened hO hEC hRsp hTW hR hs
+  obtain ⟨xs, hx⟩ := hx hs
   refine h _ ?_ hx
   obtain ⟨-, bs, hbs, -⟩ := hs
   obtain ⟨-, bs', hbs', -⟩ := hx
-  obtain ⟨qs, ws, hsh⟩ := opened_shape R
+  obtain ⟨qs, ws, hsh⟩ := hsh
   have hb' := hbs'
   rw [hsh] at hb'
   simp only [List.map_append] at hb'
   obtain ⟨cs, rfl⟩ := bind_all_prefix hbs hb'
-  rw [bindsOf_eq hbs]  at hc
+  rw [bindsOf_eq hbs] at hc
   rw [bindsOf_eq hbs', hsh]
   exact callsTyped_vars (R := R) rfl rfl rfl rfl rfl (List.take_append_of_le_length hn) hbs hc
 

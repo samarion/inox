@@ -1560,8 +1560,21 @@ differ.
   [`Check.lean`](../Inox/Certify/Check.lean)). Where the quantifier is in a disjunction or is the conclusion of an
   implication (`posNegs`), the variable has any value where the quantifier doesn't hold, so its type must have one. The body
   may get stuck at that value, so under `PartialFunctions` the quantifier must be the last of the disjuncts. The lets of the
-  body get variables as well, as above. An input is refused when the query also instantiates the quantifier at that constant
-  and the lambdas of the instance capture it.
+  body get variables as well, as above.
+- The query has a variable for the truth of a quantifier that is part of a disjunction, an equality, or the condition of a
+  conditional, as of `∀ n. k(x => x + n) = k(x => n + x)` in `(∀ n. …) ∨ c < 0` (`Link.truth`). The lambdas of its instances
+  capture the constants that the solver takes them at, which the query may not mention otherwise: the link names these
+  as well (`capturedOut` of [`Check.lean`](../Inox/Certify/Check.lean)), and the instances are taken at what the lambdas of the
+  query capture (`TagEnv.caps` of [`Rules.lean`](../Inox/Certify/Rules.lean)). Facts that the steps state with these variables,
+  or under premises that the assumptions of the query give, are also tried with the variables that hold and the premises
+  that are met left out (`trueDefs`, `premFacts`). The constraints must determine whether the quantifier holds
+  (`InputRead.dets`), or the query must only say what follows from it in one direction (`truthPos`): an input is refused when
+  the quantifier is behind another conjunct inside of a disjunction, where it may not be evaluated.
+- The steps may compare the lambdas of the instance of such a quantifier at its counterexample, the constant at which its body
+  fails if it does. The input is then read with the counterexample as a variable, and with a constraint more: the
+  quantifier holds, or its body fails at the variable (`InputRead.failed` of
+  [`NamedFails.lean`](../Inox/Joined/NamedFails.lean)). The variable has any value where the quantifier holds, so its type must have
+  one. The link takes what the query says of the failure of the quantifier from this constraint (`InputRead.failsOf`).
 - A lambda that creates another one under a condition, as `x => if d then g else (y => y + c)` does, captures the
   conditional, for which the query has a constant. So the constraint is also read with a let for the
   conditional: where the steps can tell that it has a value, they introduce the let (`queryHoists` of
