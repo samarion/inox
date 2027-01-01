@@ -367,6 +367,14 @@ theorem nok_letBound {o : Ops} (hO : Hyp o) {p re : SmtTerm} (hre : NoLets re) :
       nok_bind (nok_guarded _ _ _ fun _ => noLets_eq (noLets_of_uconst hlt) hre) fun _ _ =>
         nok_bind (nok_meaning _ _) fun _ _ => nok_pure hlt
 
+theorem nok_floor {o : Ops} (hO : Hyp o) {e : SmtTerm} (T : SmtType) (he : NoLets e) :
+    NOk pre (G.floor o e T) NoLets := by
+  unfold G.floor
+  refine nok_bind (nok_outside e) fun _ _ => ?_
+  split
+  · exact nok_pure he
+  · exact nok_mono (nok_fresh hO _ _) fun _ h => noLets_of_uconst h
+
 end
 
 /-- The guard of a partial operation without marks has none. -/
@@ -563,14 +571,16 @@ theorem gen_noLets : ∀ n : Nat,
   | 0 => by
     refine ⟨fun p fs e pol he pre => ?_, fun p fs ms b pol _ hb pre => ?_, fun p fs ps pol hps pre => ?_,
       fun r p fs xs pol hr hxs pre => ?_, fun p fs ps pol hps pre => ?_, fun r p fs xs pol hr hxs pre => ?_⟩
-    · rw [rec]; exact nok_bind (nok_outside e) fun _ _ => nok_pure he
-    · rw [recLets]; exact nok_bind (nok_outside b) fun _ _ => nok_pure hb
-    · rw [recAnd]; exact nok_bind (nok_outside _) fun _ _ => nok_pure (noLets_andOf hps)
+    · rw [rec]; exact nok_floor hO _ he
+    · rw [recLets]; exact nok_floor hO _ hb
+    · rw [recAnd]; exact nok_floor hO _ (noLets_andOf hps)
     · rw [andChain]
-      exact nok_bind (nok_guarded _ _ _ fun _ => noLets_eq hr (noLets_andOf hxs)) fun _ _ => nok_pure (noLets_andOf hxs)
-    · rw [recOr]; exact nok_bind (nok_outside _) fun _ _ => nok_pure (noLets_orOf hps)
+      exact nok_bind (nok_floor hO _ (noLets_andOf hxs)) fun v hv =>
+        nok_bind (nok_guarded _ _ _ fun _ => noLets_eq hr hv) fun _ _ => nok_pure hv
+    · rw [recOr]; exact nok_floor hO _ (noLets_orOf hps)
     · rw [orChain]
-      exact nok_bind (nok_guarded _ _ _ fun _ => noLets_eq hr (noLets_orOf hxs)) fun _ _ => nok_pure (noLets_orOf hxs)
+      exact nok_bind (nok_floor hO _ (noLets_orOf hxs)) fun v hv =>
+        nok_bind (nok_guarded _ _ _ fun _ => noLets_eq hr hv) fun _ _ => nok_pure hv
   | n + 1 => by
     obtain ⟨hrec, hlets, hand, hachain, hor, hochain⟩ := gen_noLets n
     refine ⟨fun p fs e pol he pre => ?_, fun p fs ms b pol hms hb pre => ?_, fun p fs ps pol hps pre => ?_,
