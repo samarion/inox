@@ -439,7 +439,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
       LambdaEntry.LambdaEntry ps b ctx ∈ LC.lams ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
     (hLi : ∀ gt, instances_ok R0.program gt gt = true → ∀ ps b tys, declared_params R0.sorts (env_subst O tys) = true →
       LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt Li
-        (QLDS O R0.program Re.program LC.entries R0.sorts C.names (sigOf C)) ps b tys)
+        (QLDS O R0.program Re.program (LC.entries ++ nonPureEntries Re.program) R0.sorts C.names (sigOf C)) ps b tys)
     (hit : InputRead.InterpsTyped O R0) (hQ : InterpsQuantOk C R0) (hGd : GuardsOk C R0 Re)
     (hQS : InterpsQSkel R0)
     (hGP : ∀ f, guardCheck C R0 Re f = true → pure_expr R0.sorts (inBody R0 f) = true)
@@ -492,14 +492,12 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hLS : LC.Subst C R0 Re := LC.subst_of_check hb hpf hef
     (within_of_rel (interped_in hud hid hEn) hli)
     (within_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hudP hmc hIF hQS) hle) hli hle hlq hlt
-  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO hTA hR hok h hi' hc hfc
-    hfd hfit (baggedOk_of_Q hfit hbg) hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
-    (fun _ _ _ => rfl) hb hpf hef
+  have hf : FnsForward O C R0 Re (LC.entries ++ nonPureEntries Re.program) := fnsForward_of_checksP hO hTA hR hok
+    h hi' hc hfc hfd hfit (baggedOk_of_Q hfit hbg) hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h))
+    rfl (fun _ _ _ => rfl) hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hR hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL har
-      (fitBase_cmp hfa.2) hgt (hLi _ hgt)
-  replace hf : FnsForward O C R0 Re (LC.entries ++ nonPureEntries Re.program) := fun t k hk he f hf' => by
-    obtain ⟨w, f', h1, h2, h3, h4⟩ := hf t k hk he f hf'
-    exact ⟨w, f', h1, h2, admissible_append h3, h4⟩
+      (fitBase_cmp hfa.2) hgt (fun _ _ _ hm => mem_lambda_iff.2 (List.mem_append_left _ (mem_lambda_iff.1 hm)))
+      (hLi _ hgt)
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hng hx (hTW Q)
   have h1 : (varOracle O C R0 Re (LC.entries ++ nonPureEntries Re.program)).Sound := encOracle_sound hO hTA hR hne

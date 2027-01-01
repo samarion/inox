@@ -373,7 +373,8 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
       pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     (hLi : InterpLamsEnc O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re).program
-      (lamsCertOf C R0 (withMerges C Re)).entries)
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++
+        nonPureEntries (withInterps C { R0 with interps := is } Re).program))
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →

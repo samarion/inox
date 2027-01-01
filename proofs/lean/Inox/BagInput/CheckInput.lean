@@ -543,7 +543,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
       declared_params R0.sorts (env_subst O tys) = true →
       LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) ({ R0 with interps := is } : InputRead).program gt Li
         (QLDS O ({ R0 with interps := is } : InputRead).program (withInterps C { R0 with interps := is } Re).program
-          (lamsCertOf C R0 (withMerges C Re)).entries R0.sorts C.names (sigOf C)) ps b tys)
+          ((lamsCertOf C R0 (withMerges C Re)).entries ++
+            nonPureEntries (withInterps C { R0 with interps := is } Re).program) R0.sorts C.names (sigOf C)) ps b tys)
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
     (hQ : InterpsQuantOk C { R0 with interps := is })
     (hQS : InterpsQSkel { R0 with interps := is })
