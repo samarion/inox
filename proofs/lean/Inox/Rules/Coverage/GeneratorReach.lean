@@ -56,7 +56,8 @@ check of a call there rests on other parts of the checker, or fails:
   condition is a conjunction or an `ite` is one only where `negate` doesn't build a negation that `unneg` reads
   back (`negBack`): the check also reads the literals under the negations of the disjunctions and `ite` that
   they make known (`withNeg`), which give such a condition the value false (`dec_of_holds_notC_withNeg`), and
-  `enablesSemBQ_of_reached_neg` takes `reachedBy` under them to the check;
+  `enablesSemBQ_of_reach_neg` takes `reachedBy` under them to the check (and `site_red_neg` in
+  `GeneratorMeanings.lean` the sites);
 - a conjunction or a disjunction of one operand that isn't simple: `recAnd` and `recOr` keep it as it is, so its
   calls are under the path of the whole, without the conditions inside it.
 
@@ -326,6 +327,7 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
     (bs : List Eo.Term)
     (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
       clashK (p.withNorm (p.under (__eo_to_smt b))) = true ∨
+        clashK (withNeg (p.withNorm (p.under (__eo_to_smt b)))) = true ∨
         reachedBy p.eqs p.base p.alls (J ++ J.map fun j => (j.1, p.normCall j.2))
           (withNeg (p.withNorm (p.under (__eo_to_smt b)))) q.2 = true) :
     enablesSemBQ s p J cands c bs = true := by
@@ -334,10 +336,18 @@ theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (S
   refine .inr fun b hb c' hc' => ?_
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
   have hq' := List.mem_filter.mp hq
-  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h
+  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h | h
   · refine .inr ?_
     unfold reachedInCases
     simp [h]
+  · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
+    · simp [reachedNeg, h]
+    · have he : withNeg (p.withNorm (p.under (__eo_to_smt b))) = p.withNorm (p.under (__eo_to_smt b)) := by
+        rw [withNeg, List.isEmpty_iff.mp hn, List.append_nil]
+      rw [he] at h
+      refine .inr ?_
+      unfold reachedInCases
+      simp [h]
   · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
     · simp only [Paths.normCall] at h
       simp [reachedNeg, h, Paths.normCall]
@@ -364,6 +374,40 @@ theorem enablesSemBQ_of_reach (s : CondSrc) (p : Paths) (J cands : List (SmtTerm
   rcases h b hb q hq hqc with h | ⟨j, hj, hk, e, he, lhs, src, ht, hh, hp, L, c₀, hL, hr, hq2⟩
   · exact .inl h
   · refine .inr (reachedBy_of_body _ _ _ (List.mem_append_left _ hj) hk ?_)
+    rw [hq2]
+    exact reachesBody_of_reach he ht hh hp hL hr
+
+theorem known_append_some : ∀ {K : List (SmtTerm × Bool)} (K' : List (SmtTerm × Bool)) {t : SmtTerm} {v : Bool},
+    known K t = some v → known (K ++ K') t = some v
+  | [], _, _, _, h => by simp [known] at h
+  | q :: K, K', t, v, h => by
+    simp only [List.cons_append, known] at h ⊢
+    split at h
+    · simp [*]
+    · simp only [*, ↓reduceIte]; exact known_append_some K' h
+
+theorem known_withNeg {K : List (SmtTerm × Bool)} {t : SmtTerm} {v : Bool} (h : known K t = some v) :
+    known (withNeg K) t = some v :=
+  known_append_some _ h
+
+/-- **`enablesSemBQ_of_reach`, under the literals and the conditions that their negations give** (`withNeg`):
+where they clash, or `red` gives the conditions of `L` their values under them. -/
+theorem enablesSemBQ_of_reach_neg (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term)
+    (bs : List Eo.Term)
+    (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
+      let K := p.withNorm (p.under (__eo_to_smt b))
+      clashK K = true ∨ clashK (withNeg K) = true ∨
+        ∃ j ∈ J, known K j.1 = some true ∧ ∃ e ∈ p.eqs, ∃ lhs src, __eo_to_smt e.term = .eq lhs (plainOf src) ∧
+          smtHead lhs = smtHead j.2 ∧ paramsB e.params (smtArgs j.2) = true ∧
+          ∃ L c₀, (∀ x v, (x, v) ∈ L →
+              red (withNeg K) (substSmt (bindParams e.params (smtArgs j.2)) (plainOf x)) = .Boolean v) ∧
+            Reach L true src c₀ ∧ q.2 = substSmt (bindParams e.params (smtArgs j.2)) c₀) :
+    enablesSemBQ s p J cands c bs = true := by
+  refine enablesSemBQ_of_reached_neg s p J cands c bs fun b hb q hq hqc => ?_
+  rcases h b hb q hq hqc with h | h | ⟨j, hj, hk, e, he, lhs, src, ht, hh, hp, L, c₀, hL, hr, hq2⟩
+  · exact .inl h
+  · exact .inr (.inl h)
+  · refine .inr (.inr (reachedBy_of_body _ _ _ (List.mem_append_left _ hj) (known_withNeg hk) ?_))
     rw [hq2]
     exact reachesBody_of_reach he ht hh hp hL hr
 

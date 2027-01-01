@@ -664,7 +664,9 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
         (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
     · have hK := kSound_withNeg hK
       simp only [reachedNeg, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-      rcases h with ⟨j, hj, hjq, hk⟩ | (h | h) | h | h
+      rcases h with h | ⟨j, hj, hjq, hk⟩ | (h | h) | h | h
+      · have hc := not_clashK hty hM.wf hK
+        simp only [Paths.under] at h; rw [hc] at h; cases h
       · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
       · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
       · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
