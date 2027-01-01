@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Sources.ReadBackProps
+public import Inox.Sources.ReadBackPreds
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -29,8 +29,8 @@ hints that agree on all but the calls, and with calls that agree on its constant
 and the constants of a printed body are its parameters, at the sorts of their types, and functions
 (`consts_trM`), on which both agree (`sameCalls_globals`). The round trip of `ReadBack.lean`
 (`readBack`) then gives `eqCheck` (`eqCheck_of`), that of `ReadBackProps.lean` (`pinferReads`)
-`peqCheck` (`peqCheck_of`), and the preservation of `safeB` by the read-back (`SafeReads`)
-`safeCheck`.
+`peqCheck` (`peqCheck_of`), and the preservation of `safeB` by the read-back (`safeB_reads` of
+`ReadBackSafe.lean`) `safeCheck`.
 
 What Inox prints is stated as premises: `PrintsEq` (the parameters and the two equations of the
 function, the signature that the reader reads of it, and captured variables named after no
@@ -586,12 +586,6 @@ inductive PrintedBody (tl : List native_String) (al : BackHints) (D : List Data)
       isBoolTy s.ret = true → (sigOf e).prop = true → e.refs.isEmpty = true → e.safe = false →
       PrintedBody tl al D S e s b
 
-/-- That the read-back keeps a body from getting stuck (`safeB`): to be proved with the
-preservation of `safeE` by the read-back. -/
-def SafeReads (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (e : Expr) : Prop :=
-  safeB D S Γ e = true → safeB D S Γ (back tl al (trM D S Γ e)) = true
-
 theorem toDef_sigOf {D : List Data} {S : List Sig} {e : Equation} {s : Sig} {b : Expr}
     (hP : PrintsEq D S e s b) : (sigOf e).toDef D = s.toDef D := by
   simp [Sig.toDef, hP.name, hP.sigParams, hP.ret]
@@ -633,8 +627,8 @@ of a function marked as never getting stuck check no result, or it is bare, and 
 stuck. -/
 theorem eqCheckP_of (hR : ReadsBack e.tuples (eqHints S e) D S s.params) (hP : PrintsEq D S e s b)
     (hB : PrintedBody e.tuples (eqHints S e) D S e s b)
-    (hsafe : e.safe = true → (e.refs.isEmpty || e.bare) = true ∧ safeB D S s.params b = true)
-    (hSR : SafeReads e.tuples (eqHints S e) D S s.params b) : eqCheckP D S e = true := by
+    (hsafe : e.safe = true → (e.refs.isEmpty || e.bare) = true ∧ safeB D S s.params b = true) :
+    eqCheckP D S e = true := by
   have hb := bodyOf_eq hR.sig hP
   cases hB with
   | fn hp hk hret =>
@@ -645,7 +639,7 @@ theorem eqCheckP_of (hR : ReadsBack e.tuples (eqHints S e) D S s.params) (hP : P
     cases hs : e.safe
     · rfl
     · obtain ⟨h1, h2⟩ := hsafe hs
-      simp [h1, hSR h2]
+      simp [h1, safeB_reads hR hp hk h2]
   | pred hp hf hbool hprop hrefs hns =>
     have hc := peqCheck_of hR hP hp hf hbool
     simp [eqCheckP, hprop, hc, hrefs, safeCheck, sigOf_safe hP, hns]
