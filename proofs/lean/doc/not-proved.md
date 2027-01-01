@@ -419,6 +419,23 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
     `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
 
+- **Assumptions of quantified propositions in the bodies of functions.** A call of a predicate of the query is
+  lowered from one of the input for its truth (`callLow`) where its values are Booleans (`boolQ`): by its head, or as
+  the call of a function that an equation of the query defines, whose body gives a Boolean under its assumptions,
+  lets and conditionals (`boolBody`), such as `(assume q true)`, the body that a lemma `let h = p in assume(h); h` is
+  lowered to. The second is checked only for the calls of truth predicates (`boolLow`, `Link.tp`).
+  The clause of an `Unfold` that says that such a body's assumption holds, `(=> d (not inst))`, where
+  `inst` names the quantifier `q` of `(not (forall ...))` and is its instance `ψ` at the counterexample of a
+  `Step.skolem`, follows from `(=> d (not ψ))` (`bodyCxClauses`, `Inox/Reached/BodyCx.lean`): where the evaluation
+  of a call goes through the assumption of the negation of `q`, alone or in a conjunction, with another name for its
+  variable (`alphaQ`), `q` fails (`bodyCxB_sound`), and so does `ψ`, by the clause `(=> ψ q)` of the step. This
+  holds in programs without refinements only, as `bodyInst` does. A function whose equation in the query gives a
+  quantified proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a
+  predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), to which the link
+  lowers the body of the input, an `Assume` of the Boolean around the call of a predicate (`PolLow.blow`). The clause of
+  its `Unfold` that says that the Boolean it assumes holds where the call is unfolded, `(=> d (< x y))`, isn't covered
+  yet (sample f2).
+
 ## Maps with finite key sorts
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their

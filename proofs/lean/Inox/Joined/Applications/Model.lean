@@ -3894,7 +3894,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       intro E' B Γ env b e e' f hEo hc hf
       simp only [callLow, Link.predsOk, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hc
       obtain ⟨⟨hbh, hprs⟩, hl⟩ := hc
-      rw [← hFb0] at hprs
+      replace hbh := boolLow_boolQ hbh
+      rw [← hFb0] at hprs hbh
       have hValP : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
           EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds
             (CodeTy O R L) B Γ env E' (linkCT O cd R L) →
@@ -3926,7 +3927,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L)
         (linkCT O cd R L) fun _ _ => True) 1000 (false, Γ) b e e').trans hl
       obtain ⟨N, hN⟩ := PolLow.sound hO hok0 (γ := (false, Γ)) ⟨fun _ => trivial, B, hEo⟩ hl0 hf
-      exact ⟨N, fun m hm => Inox.FMono.ftruth_bool (hN m hm) fun v hv => Inox.Lowered.boolHead_bool hbh hv⟩
+      exact ⟨N, fun m hm => Inox.FMono.ftruth_bool (hN m hm) fun v hv => boolQ_bool hGe hbh hv⟩
     -- a constraint, or the negation of a quantifier, that holds entails an expression of the query
     have hHB : ∀ f0 : Int, ∀ e e', holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L)
           (keptPairs R L (linkProgram R r L0) L.sortPairs)
