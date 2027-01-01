@@ -1222,6 +1222,89 @@ theorem Within.reach {L : List (SmtTerm × Bool)} {top : Bool} {e f a : SmtTerm}
   | impR hx _ ih => exact .impR hx (ih hs)
   | op ha _ ih => exact .op ha (ih hs)
 
+/-- `WithinA L k top e s`: `Within`, where the path may also go into the condition of an assumption (`cond`),
+which the term of the equation leaves out, so that `Reach` has no case for it: `k` says whether it does. Only
+`condReached` reaches the calls there (`GeneratorConds.lean`). -/
+inductive WithinA (L : List (SmtTerm × Bool)) : Bool → Bool → SmtTerm → SmtTerm → Prop
+  | here {e : SmtTerm} : WithinA L false true e e
+  | fn {k top : Bool} {f a s : SmtTerm} : WithinA L k false f s → WithinA L k top (.Apply f a) s
+  | arg {k top : Bool} {f a s : SmtTerm} : WithinA L k true a s → WithinA L k top (.Apply f a) s
+  | mark {k top : Bool} {e b s : SmtTerm} : markOf e = some b → WithinA L k top b s → WithinA L k top e s
+  | iteCond {k top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none → WithinA L k true x s →
+      WithinA L k top (.ite x a b) s
+  | iteThen {k top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none → (x, true) ∈ L →
+      WithinA L k true a s → WithinA L k top (.ite x a b) s
+  | iteElse {k top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none → (x, false) ∈ L →
+      WithinA L k true b s → WithinA L k top (.ite x a b) s
+  | andL {k top : Bool} {x y s : SmtTerm} : WithinA L k true x s → WithinA L k top (.and x y) s
+  | andR {k top : Bool} {x y s : SmtTerm} : (x, true) ∈ L → WithinA L k true y s → WithinA L k top (.and x y) s
+  | orL {k top : Bool} {x y s : SmtTerm} : WithinA L k true x s → WithinA L k top (.or x y) s
+  | orR {k top : Bool} {x y s : SmtTerm} : (x, false) ∈ L → WithinA L k true y s → WithinA L k top (.or x y) s
+  | impL {k top : Bool} {x y s : SmtTerm} : WithinA L k true x s → WithinA L k top (.imp x y) s
+  | impR {k top : Bool} {x y s : SmtTerm} : (x, true) ∈ L → WithinA L k true y s → WithinA L k top (.imp x y) s
+  | op {k top : Bool} {e a s : SmtTerm} : a ∈ entered e → WithinA L k true a s → WithinA L k top e s
+  | cond {k top : Bool} {e c b s : SmtTerm} : assumeOf e = some (c, b) → WithinA L k true c s →
+      WithinA L true top e s
+
+/-- A path that goes into no condition of an assumption is one of `Within`. -/
+theorem WithinA.within {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : WithinA L false top e s) :
+    Within L top e s := by
+  generalize hk : false = k at h
+  induction h with
+  | here => exact .here
+  | fn _ ih => exact .fn (ih hk)
+  | arg _ ih => exact .arg (ih hk)
+  | mark hm _ ih => exact .mark hm (ih hk)
+  | iteCond hm _ ih => exact .iteCond hm (ih hk)
+  | iteThen hm hx _ ih => exact .iteThen hm hx (ih hk)
+  | iteElse hm hx _ ih => exact .iteElse hm hx (ih hk)
+  | andL _ ih => exact .andL (ih hk)
+  | andR hx _ ih => exact .andR hx (ih hk)
+  | orL _ ih => exact .orL (ih hk)
+  | orR hx _ ih => exact .orR hx (ih hk)
+  | impL _ ih => exact .impL (ih hk)
+  | impR hx _ ih => exact .impR hx (ih hk)
+  | op ha _ ih => exact .op ha (ih hk)
+  | cond => cases hk
+
+/-- A path of `Within` is one of `WithinA` that goes into no condition of an assumption. -/
+theorem Within.withinA {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : Within L top e s) :
+    WithinA L false top e s := by
+  induction h with
+  | here => exact .here
+  | fn _ ih => exact .fn ih
+  | arg _ ih => exact .arg ih
+  | mark hm _ ih => exact .mark hm ih
+  | iteCond hm _ ih => exact .iteCond hm ih
+  | iteThen hm hx _ ih => exact .iteThen hm hx ih
+  | iteElse hm hx _ ih => exact .iteElse hm hx ih
+  | andL _ ih => exact .andL ih
+  | andR hx _ ih => exact .andR hx ih
+  | orL _ ih => exact .orL ih
+  | orR hx _ ih => exact .orR hx ih
+  | impL _ ih => exact .impL ih
+  | impR hx _ ih => exact .impR hx ih
+  | op ha _ ih => exact .op ha ih
+
+theorem WithinA.mono {L L' : List (SmtTerm × Bool)} (hL : ∀ l ∈ L, l ∈ L') {k top : Bool} {e s : SmtTerm}
+    (h : WithinA L k top e s) : WithinA L' k top e s := by
+  induction h with
+  | here => exact .here
+  | fn _ ih => exact .fn ih
+  | arg _ ih => exact .arg ih
+  | mark hm _ ih => exact .mark hm ih
+  | iteCond hm _ ih => exact .iteCond hm ih
+  | iteThen hm hx _ ih => exact .iteThen hm (hL _ hx) ih
+  | iteElse hm hx _ ih => exact .iteElse hm (hL _ hx) ih
+  | andL _ ih => exact .andL ih
+  | andR hx _ ih => exact .andR (hL _ hx) ih
+  | orL _ ih => exact .orL ih
+  | orR hx _ ih => exact .orR (hL _ hx) ih
+  | impL _ ih => exact .impL ih
+  | impR hx _ ih => exact .impR (hL _ hx) ih
+  | op ha _ ih => exact .op ha ih
+  | cond hc _ ih => exact .cond hc ih
+
 theorem markOf_mem_argsOf {t b : SmtTerm} (h : markOf t = some b) : b ∈ argsOf t := by
   unfold markOf at h
   split at h
