@@ -1716,6 +1716,117 @@ theorem SiteA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : 
 theorem CallsA.mono {o : Ops} {start e₀ : SmtTerm} {P P' : List PathRow} (hP : Sub P P') {g t : SmtTerm}
     (h : CallsA o start e₀ P g t) : CallsA o start e₀ P' g t := fun fi hfi => (h fi hfi).mono hP
 
+/-! ### Merged sites
+
+Inox merges the calls of a function in both branches of a conditional (`G.mergeCalls`): the merged call
+`v = f(args)` is guarded by `bm`, defined by `(= (orC bl) bm)` from the blockers `bl` of the calls it merges,
+its arguments are conditionals on the then blocker `b1` (`ifC b1 ta ea`, through `rec`), and `v` replaces the
+calls in the clauses of the branches. A merged site is a tree over these: a site (`SiteA`), a call that gives
+one once the merged symbols are put in place and their conditionals taken to the branch of its guard (`Picks`),
+or a call under a guard that goes through a merged blocker, which gives a site under each of its blockers that
+the guard doesn't exclude. -/
+
+/-- `g` goes through `x`: it is `x`, or the blocker of a path that continues one through `x` or that has `x` for
+its condition, or a merged blocker each of whose blockers goes through `x`. -/
+inductive Through (c : Clauses) (x : SmtTerm) : SmtTerm → Prop
+  | here : Through c x x
+  | row {b g cond : SmtTerm} {t : Tag} : (b, g, cond, t) ∈ c.paths → Through c x g → Through c x b
+  | cond {b g : SmtTerm} {t : Tag} : (b, g, x, t) ∈ c.paths → Through c x b
+  | merge {bm : SmtTerm} {bl : List SmtTerm} {t : Tag} : (.eq (orC bl) bm, t) ∈ c.defs → bl ≠ [] →
+      (∀ b ∈ bl, Through c x b) → Through c x bm
+
+/-- The guard `g` takes the branch `v` of the conditional on the blocker `b1`: it goes through `b1`, or through
+the blocker of the other branch, the path on the negated condition. -/
+inductive Side (c : Clauses) (g b1 : SmtTerm) : Bool → Prop
+  | pos : Through c b1 g → Side c g b1 true
+  | neg {p x b2 : SmtTerm} {t t' : Tag} : (b1, p, x, t) ∈ c.paths → (b2, p, notC x, t') ∈ c.paths →
+      Through c b2 g → Side c g b1 false
+
+/-- Under the guard `g`, the call `fi` is `fi'` once the symbols that the clauses mean are put in place, the
+conditionals on blockers taken to the branch of `g`, and the terms that the generator runs again (`Out`) taken
+back. -/
+inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → Prop
+  | refl {t : SmtTerm} : Picks o c g t t
+  | arg {t a a' : SmtTerm} {i : Nat} : (argsOf t)[i]? = some a → Picks o c g a a' →
+      Picks o c g t (withArgsOf t ((argsOf t).set i a'))
+  | mean {v d t : SmtTerm} : (v, d) ∈ c.meanings → Picks o c g d t → Picks o c g v t
+  | ite {b1 x y t : SmtTerm} {u : Bool} : Side c g b1 u → Picks o c g (if u then x else y) t →
+      Picks o c g (.ite b1 x y) t
+  | rerun {x t : SmtTerm} : Out o t x → Picks o c g x t
+  | trans {x y t : SmtTerm} : Picks o c g x y → Picks o c g y t → Picks o c g x t
+
+/-- The guards `g` and `b` take the two branches of one conditional. -/
+def Excl (c : Clauses) (g b : SmtTerm) : Prop :=
+  ∃ b1, (Side c g b1 true ∧ Side c b b1 false) ∨ (Side c g b1 false ∧ Side c b b1 true)
+
+/-- A merged site: a site, a call that gives one under the same guard once the merged symbols are in place
+(`Picks`), or a call whose guard goes through a merged blocker `bm`, which gives one under each blocker of `bm`
+that the guard doesn't exclude. -/
+inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → SmtTerm → Prop
+  | site {g fi : SmtTerm} : SiteA o start e₀ c.paths g fi → MSite o start e₀ c g fi
+  | pick {g fi fi' : SmtTerm} : MSite o start e₀ c g fi' → Picks o c g fi fi' → MSite o start e₀ c g fi
+  | merge {g fi bm : SmtTerm} {bl : List SmtTerm} {t : Tag} (f : SmtTerm → SmtTerm) :
+      (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g →
+      (∀ b ∈ bl, ¬ Excl c g b → MSite o start e₀ c b (f b)) → (∀ b ∈ bl, ¬ Excl c g b → Picks o c b fi (f b)) →
+      MSite o start e₀ c g fi
+
+/-- Each call of `t` is at a merged site under `g`. -/
+def CallsM (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (g t : SmtTerm) : Prop :=
+  ∀ fi, CallIn o t fi → MSite o start e₀ c g fi
+
+/-- More clauses: more paths, definitions and meanings. -/
+structure CSub (c c' : Clauses) : Prop where
+  paths : Sub c.paths c'.paths
+  defs : ∀ d ∈ c.defs, d ∈ c'.defs
+  meanings : ∀ m ∈ c.meanings, m ∈ c'.meanings
+
+theorem CSub.refl (c : Clauses) : CSub c c := ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
+
+theorem CSub.trans {c c' c'' : Clauses} (h : CSub c c') (h' : CSub c' c'') : CSub c c'' :=
+  ⟨h.paths.trans h'.paths, fun d hd => h'.defs d (h.defs d hd), fun m hm => h'.meanings m (h.meanings m hm)⟩
+
+theorem Through.mono {c c' : Clauses} (hc : CSub c c') {x g : SmtTerm} (h : Through c x g) : Through c' x g := by
+  induction h with
+  | here => exact .here
+  | row hr _ ih => exact .row (hc.paths _ hr) ih
+  | cond hr => exact .cond (hc.paths _ hr)
+  | merge hd hne _ ih => exact .merge (hc.defs _ hd) hne ih
+
+theorem Side.mono {c c' : Clauses} (hc : CSub c c') {g b1 : SmtTerm} {u : Bool} (h : Side c g b1 u) :
+    Side c' g b1 u := by
+  cases h with
+  | pos h => exact .pos (h.mono hc)
+  | neg h1 h2 h => exact .neg (hc.paths _ h1) (hc.paths _ h2) (h.mono hc)
+
+theorem Picks.mono {o : Ops} {c c' : Clauses} (hc : CSub c c') {g x t : SmtTerm} (h : Picks o c g x t) :
+    Picks o c' g x t := by
+  induction h with
+  | refl => exact .refl
+  | arg hi _ ih => exact .arg hi ih
+  | mean hm _ ih => exact .mean (hc.meanings _ hm) ih
+  | ite hs _ ih => exact .ite (hs.mono hc) ih
+  | rerun h => exact .rerun h
+  | trans _ _ ih1 ih2 => exact .trans ih1 ih2
+
+theorem Excl.mono {c c' : Clauses} (hc : CSub c c') {g b : SmtTerm} (h : Excl c g b) : Excl c' g b := by
+  obtain ⟨b1, h⟩ := h
+  exact ⟨b1, h.imp (fun h => ⟨h.1.mono hc, h.2.mono hc⟩) fun h => ⟨h.1.mono hc, h.2.mono hc⟩⟩
+
+theorem MSite.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g fi : SmtTerm}
+    (h : MSite o start e₀ c g fi) : MSite o start e₀ c' g fi := by
+  induction h with
+  | site h => exact .site (h.mono hc.paths)
+  | pick _ hp ih => exact .pick ih (hp.mono hc)
+  | merge f hd ht _ hp ih =>
+    exact .merge f (hc.defs _ hd) (ht.mono hc) (fun b hb hx => ih b hb fun h => hx (h.mono hc)) fun b hb hx =>
+      (hp b hb fun h => hx (h.mono hc)).mono hc
+
+theorem CallsM.mono {o : Ops} {start e₀ : SmtTerm} {c c' : Clauses} (hc : CSub c c') {g t : SmtTerm}
+    (h : CallsM o start e₀ c g t) : CallsM o start e₀ c' g t := fun fi hfi => (h fi hfi).mono hc
+
+theorem CallsA.callsM {o : Ops} {start e₀ : SmtTerm} {c : Clauses} {g t : SmtTerm}
+    (h : CallsA o start e₀ c.paths g t) : CallsM o start e₀ c g t := fun fi hfi => .site (h fi hfi)
+
 /-- A blocker: a fresh Boolean symbol of the prefix `b`. -/
 def Blk (o : Ops) (b : SmtTerm) : Prop := ∃ n, b = o.fresh n "b" .Bool
 
@@ -1723,7 +1834,7 @@ def Blk (o : Ops) (b : SmtTerm) : Prop := ∃ n, b = o.fresh n "b" .Bool
 `hiddenTag`) are at sites under its guard, and those of each condition of a path at sites under the blocker of the path it continues; the blockers that the paths
 define are fresh. -/
 def Inv (o : Ops) (start e₀ : SmtTerm) (st : St) : Prop :=
-  (∀ q ∈ st.clauses.guarded, hiddenTag q.2.2 = false → CallsA o start e₀ st.clauses.paths q.1 q.2.1) ∧
+  (∀ q ∈ st.clauses.guarded, hiddenTag q.2.2 = false → CallsM o start e₀ st.clauses q.1 q.2.1) ∧
     (∀ q ∈ st.clauses.paths, CallsA o start e₀ st.clauses.paths q.2.1 q.2.2.1) ∧
     ∀ q ∈ st.clauses.paths, Blk o q.1
 
@@ -1771,11 +1882,13 @@ theorem spec_run {α : Type} {m : G α} {pre : List PathRow → Prop} {Q : List 
   exact ⟨hs1, hsub, hQ, st, rfl⟩
 
 theorem spec_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.guarded) (hp : ∀ c, (f c).paths = c.paths)
+    (hd : ∀ c, ∀ d ∈ c.defs, d ∈ (f c).defs) (hm : ∀ c, ∀ m ∈ c.meanings, m ∈ (f c).meanings)
     {pre : List PathRow → Prop} : Spec o start e₀ (G.modifyC f) pre (fun _ _ => True) := by
   intro st hs _
   rw [modifyC_run]
+  have hc : CSub st.clauses (f st.clauses) := ⟨fun q hq => by simpa [hp] using hq, hd _, hm _⟩
   refine ⟨⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩, fun q hq => ?_, trivial⟩
-  · simp only [hg, hp] at hq ⊢; exact hs.1 q hq
+  · simp only [hg] at hq; exact fun ht => (hs.1 q hq ht).mono hc
   · simp only [hp] at hq ⊢; exact hs.2.1 q hq
   · simp only [hp] at hq ⊢; exact hs.2.2 q hq
   · simpa [hp] using hq
@@ -1789,11 +1902,13 @@ theorem spec_guarded (b e : SmtTerm) (t : Tag) {pre : List PathRow → Prop}
   intro st hs hp
   unfold G.guarded
   rw [modifyC_run]
+  have hc : CSub st.clauses { st.clauses with guarded := st.clauses.guarded ++ [(b, e, t)] } :=
+    ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
   refine ⟨⟨fun q hq => ?_, hs.2⟩, Sub.refl _, trivial⟩
   simp only [List.mem_append, List.mem_singleton] at hq
   rcases hq with hq | rfl
-  · exact hs.1 q hq
-  · exact fun _ => h _ hp
+  · exact fun ht => (hs.1 q hq ht).mono hc
+  · exact fun _ => CallsA.callsM (h _ hp)
 
 /-- A clause that is not printed (of a hidden tag) may have any calls. -/
 theorem spec_guardedHidden (b e : SmtTerm) {t : Tag} (ht : hiddenTag t = true) {pre : List PathRow → Prop} :
@@ -1801,23 +1916,27 @@ theorem spec_guardedHidden (b e : SmtTerm) {t : Tag} (ht : hiddenTag t = true) {
   intro st hs _
   unfold G.guarded
   rw [modifyC_run]
+  have hc : CSub st.clauses { st.clauses with guarded := st.clauses.guarded ++ [(b, e, t)] } :=
+    ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
   refine ⟨⟨fun q hq => ?_, hs.2⟩, Sub.refl _, trivial⟩
   simp only [List.mem_append, List.mem_singleton] at hq
   rcases hq with hq | rfl
-  · exact hs.1 q hq
+  · exact fun ht' => (hs.1 q hq ht').mono hc
   · intro h; rw [ht] at h; cases h
 
 theorem spec_defn (e : SmtTerm) (t : Tag) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.defn e t) pre (fun _ _ => True) := spec_modifyC (fun _ => rfl) (fun _ => rfl)
+    Spec o start e₀ (G.defn e t) pre (fun _ _ => True) := by
+  unfold G.defn; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 theorem spec_meaning (l r : SmtTerm) {pre : List PathRow → Prop} :
     Spec o start e₀ (G.meaning l r) pre (fun _ _ => True) := by
   unfold G.meaning; split
   · exact spec_pure fun _ _ => trivial
-  · exact spec_modifyC (fun _ => rfl) (fun _ => rfl)
+  · exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 theorem spec_outside (e : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.outside e) pre (fun _ _ => True) := spec_modifyC (fun _ => rfl) (fun _ => rfl)
+    Spec o start e₀ (G.outside e) pre (fun _ _ => True) := by
+  unfold G.outside; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 /-- `define`: a path of a blocker, whose condition's calls are at sites under the path it continues. -/
 theorem spec_define {g id c : SmtTerm} (cs role : String) {pre : List PathRow → Prop} (hpre : Mono pre)
@@ -1829,7 +1948,9 @@ theorem spec_define {g id c : SmtTerm} (cs role : String) {pre : List PathRow �
   intro st hs hp
   rw [modifyC_run]
   have hsub : Sub st.clauses.paths (st.clauses.paths ++ [(id, g, c, (cs, role))]) := fun q hq => List.mem_append_left _ hq
-  refine ⟨⟨fun q hq ht => (hs.1 q hq ht).mono hsub, fun q hq => ?_, fun q hq => ?_⟩, hsub, by simp⟩
+  have hc : CSub st.clauses { st.clauses with paths := st.clauses.paths ++ [(id, g, c, (cs, role))] } :=
+    ⟨hsub, fun _ h => h, fun _ h => h⟩
+  refine ⟨⟨fun q hq ht => (hs.1 q hq ht).mono hc, fun q hq => ?_, fun q hq => ?_⟩, hsub, by simp⟩
   · simp only [List.mem_append, List.mem_singleton] at hq
     rcases hq with hq | rfl
     · exact (hs.2.1 q hq).mono hsub
@@ -2672,7 +2793,7 @@ theorem spec_failure {g c : SmtTerm} (cs : String) {pre : List PathRow → Prop}
   split
   · exact spec_guarded _ _ _ h
   · refine spec_bind hpre (spec_fresh o _ _) fun f => ?_
-    refine spec_bind (Mono.and hpre (mono_const _)) (spec_modifyC (f := fun c => { c with failures := c.failures ++ [f] }) (fun _ => rfl) (fun _ => rfl)) fun _ => ?_
+    refine spec_bind (Mono.and hpre (mono_const _)) (by refine spec_modifyC (f := fun c => { c with failures := c.failures ++ [f] }) ?_ ?_ ?_ ?_ <;> intros <;> simp_all) fun _ => ?_
     refine spec_bind (Mono.and (Mono.and hpre (mono_const _)) mono_true) (spec_guarded _ _ _ fun P hp => ?_)
       fun _ => ?_
     · intro fi hfi
@@ -2850,12 +2971,12 @@ theorem spec_bindQ {α β : Type} {m : G α} {f : α → G β} {pre : List PathR
 omit hO in
 theorem spec_noteFailure (f : SmtTerm) {pre : List PathRow → Prop} :
     Spec o start e₀ (G.noteFailure f) pre (fun _ _ => True) := by
-  unfold G.noteFailure; exact spec_modifyC (fun _ => rfl) (fun _ => rfl)
+  unfold G.noteFailure; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 omit hO in
 theorem spec_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) {pre : List PathRow → Prop} :
     Spec o start e₀ (G.quant p pol inst q) pre (fun _ _ => True) := by
-  unfold G.quant; exact spec_modifyC (fun _ => rfl) (fun _ => rfl)
+  unfold G.quant; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 /-- The failure literal of an assumption whose condition has a quantifier or an equality of quotients,
 which a hidden clause defines: its clauses have no call. -/
@@ -3905,62 +4026,15 @@ theorem Site.reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} {P : List PathR
   obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
   exact ⟨L, _, hL, hw.reach hf, hc, has⟩
 
-/-- **Each call that evaluating a body reaches, as the generator lists them (`bodySites`), gets a `Reach`
-derivation from the definitions of the blockers**: a body without calls, or tame with the fuel of the
-generator, under the blocker `start`; each site `(b, fi)` is the source's call `s` with the arguments that
-the generator made, which evaluation reaches under the literals `L` that the definitions of the blockers
-give on the way from `start` to `b` (`PathLits`). -/
-theorem bodySites_reach {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
-    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) (next : Nat) :
-    ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
-        ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
-      ∃ L s, PathLits o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths q.1 L ∧
-        Reach L true e₀ (plainOf s) ∧ o.call s = true ∧ ∃ as, List.Forall₂ (Out o) (argsOf s) as ∧ q.2 = withArgsOf s as := by
-  have hspec := (spec_rec (start := start) (e₀ := e₀) hO (genFuel e₀)).1 start [] e₀ none [] true
-    (he.imp id fun h => ⟨h.relax, by unfold genFuel; omega, fun L' s _ hw => ⟨_, by simpa using hw⟩, fun h => by cases h⟩)
-  obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq⟩ .start
-  have hA : AsmFree o e₀ := he.elim (fun h => asmFree_of_noCall h.1) TameAt.asmFree
-  intro q hq
-  apply Site.reach hO
-  apply SiteA.site hA
-  unfold bodySites at hq
-  rw [List.mem_eraseDups] at hq
-  simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hq
-  rcases hq with (⟨x, hx, fi, hfi, rfl⟩ | ⟨x, hx, fi, hfi, rfl⟩) | ⟨fi, hfi, rfl⟩
-  · rw [List.mem_filter] at hx
-    exact hinv.1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
-  · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
-  · exact hres fi (callIn_of_invocations hfi)
-
-/-- **Each call that the generator lists for a body (`bodySites`) is at a site** of its paths. -/
-theorem bodySites_site {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
-    (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) (next : Nat) :
-    ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
-        ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
-      Site o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths q.1 q.2 := by
-  have hA : AsmFree o e₀ := he.elim (fun h => asmFree_of_noCall h.1) TameAt.asmFree
-  have hspec := (spec_rec (start := start) (e₀ := e₀) hO (genFuel e₀)).1 start [] e₀ none [] true
-    (he.imp id fun h => ⟨h.relax, by unfold genFuel; omega, fun L' s _ hw => ⟨_, by simpa using hw⟩, fun h => by cases h⟩)
-  obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq⟩ .start
-  intro q hq
-  apply SiteA.site hA
-  unfold bodySites at hq
-  rw [List.mem_eraseDups] at hq
-  simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hq
-  rcases hq with (⟨x, hx, fi, hfi, rfl⟩ | ⟨x, hx, fi, hfi, rfl⟩) | ⟨fi, hfi, rfl⟩
-  · rw [List.mem_filter] at hx
-    exact hinv.1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
-  · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
-  · exact hres fi (callIn_of_invocations hfi)
-
-/-- **Each call that the generator lists for a body (`bodySites`) is at a site of `SiteA`** of its paths, for
-a source tame but for calls in the conditions of assumptions that `rec` walks under the path of the assumption
-(`TameS o false`): the place of the call may go through such a condition. -/
-theorem bodySites_siteA {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
+/-- **Each call that the generator lists for a body (`bodySites`) is at a merged site (`MSite`)** of its
+clauses, for a source tame but for calls in the conditions of assumptions that `rec` walks under the path of
+the assumption (`TameS o false`): a call of a guarded clause is at a site of the paths, or is the call of a
+merged blocker, whose branches have their calls at sites. -/
+theorem bodySites_msite {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
     (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ TameS o false e₀) (next : Nat) :
     ∀ q ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
         ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses,
-      SiteA o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths q.1 q.2 := by
+      MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses q.1 q.2 := by
   have hspec := (spec_rec (start := start) (e₀ := e₀) hO (genFuel e₀)).1 start [] e₀ none [] true
     (he.imp id fun h => ⟨h, by unfold genFuel; omega, fun L' s _ hw => ⟨_, by simpa using hw⟩, fun h => by cases h⟩)
   obtain ⟨hinv, _, hres⟩ := hspec { next } ⟨fun q hq => by simp at hq, fun q hq => by simp at hq, fun q hq => by simp at hq⟩ .start
@@ -3971,8 +4045,8 @@ theorem bodySites_siteA {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
   rcases hq with (⟨x, hx, fi, hfi, rfl⟩ | ⟨x, hx, fi, hfi, rfl⟩) | ⟨fi, hfi, rfl⟩
   · rw [List.mem_filter] at hx
     exact hinv.1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
-  · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
-  · exact hres fi (callIn_of_invocations hfi)
+  · exact .site (hinv.2.1 x hx fi (callIn_of_invocations hfi))
+  · exact .site (hres fi (callIn_of_invocations hfi))
 
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
 theorem bodyRows_blk {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm} (he : (NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) (next : Nat) :
