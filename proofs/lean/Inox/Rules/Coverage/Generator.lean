@@ -726,19 +726,23 @@ def defName : SmtTerm → Option native_String
   | .eq (.UConst c _) _ => some c
   | _ => none
 
-/-- The symbols that the guarded clauses `gs` and the paths `ps` define. -/
-def definedBy (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag)) :
-    List native_String :=
-  gs.filterMap (defName ·.2.1) ++ ps.filterMap fun q => match q.1 with
-    | .UConst b _ => some b
-    | _ => none
+/-- The name of a constant. -/
+def constName : SmtTerm → Option native_String
+  | .UConst b _ => some b
+  | _ => none
+
+/-- The symbols that the guarded clauses `gs`, the paths `ps` and the meanings `ms` define. -/
+def definedBy (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag))
+    (ms : List (SmtTerm × SmtTerm)) : List native_String :=
+  gs.filterMap (defName ·.2.1) ++ ps.filterMap (constName ·.1) ++ ms.filterMap (constName ·.1)
 
 /-- The terms that the definitions of `d` read: the guards and the clauses that define it, the paths and
-the conditions of its paths. -/
+the conditions of its paths, and its meanings, which the hidden clauses of `d` are. -/
 def readsOf (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag))
-    (d : native_String) : List SmtTerm :=
+    (ms : List (SmtTerm × SmtTerm)) (d : native_String) : List SmtTerm :=
   (gs.filter (defName ·.2.1 == some d)).flatMap (fun x => [x.1, x.2.1]) ++
-    (ps.filter fun q => match q.1 with | .UConst b _ => b == d | _ => false).flatMap fun q => [q.2.1, q.2.2.1]
+    (ps.filter (constName ·.1 == some d)).flatMap (fun q => [q.2.1, q.2.2.1]) ++
+    (ms.filter (constName ·.1 == some d)).map (·.2)
 
 /-- The symbols of `U` that the symbols of the front read, with those `seen`, to the depth `n`: none
 where it is too deep. -/
@@ -750,13 +754,14 @@ def cone (U : List native_String) (reads : native_String → List SmtTerm) :
     if seen.contains d then cone U reads n fr seen
     else cone U reads n (fr ++ U.filter fun e => (reads d).any (Inox.Fresh.addNames {} · |>.contains e)) (d :: seen)
 
-/-- **The merge of a pair makes no cycle**: the symbols that the branches `gs` and the paths `ps` define
-and that the terms `ts` read (the arguments and the blockers of the calls), through their definitions,
-have no clause with a call of `pend` (the calls still to merge). -/
+/-- **The merge of a pair makes no cycle**: the symbols that the printed clauses of the branches `gs`,
+the paths `ps` and the meanings `ms` define and that the terms `ts` read (the arguments and the blockers of
+the calls), through their definitions, have no clause of `gs` with a call of `pend` (the calls still to
+merge). -/
 def coneOk (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag))
-    (pend ts : List SmtTerm) : Bool :=
-  let U := definedBy gs ps
-  match cone U (readsOf gs ps) 100000 (U.filter fun e => ts.any (Inox.Fresh.addNames {} · |>.contains e)) [] with
+    (ms : List (SmtTerm × SmtTerm)) (pend ts : List SmtTerm) : Bool :=
+  let U := definedBy gs ps ms
+  match cone U (readsOf gs ps ms) 100000 (U.filter fun e => ts.any (Inox.Fresh.addNames {} · |>.contains e)) [] with
   | none => false
   | some C => C.all fun d => (gs.filter (defName ·.2.1 == some d)).all fun x => pend.all fun p => !occursT p 1000 x.2.1
 
@@ -791,7 +796,7 @@ def mergedArg (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond bm ta ea :
 
 /-- `mergeCalls`: the calls of a function in both branches `T` and `E` of a conditional of the condition
 `cond`, the `k`-th in each, are one call of the merged arguments, on the disjunction of their paths. -/
-def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) :
+def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) (ms : List (SmtTerm × SmtTerm)) :
     Nat → List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)) → List (List SmtTerm × SmtTerm) →
     List (SmtTerm × SmtTerm × Tag) → List (SmtTerm × SmtTerm × Tag) →
     G (List (SmtTerm × SmtTerm × Tag) × List (SmtTerm × SmtTerm × Tag))
@@ -801,8 +806,8 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
     -- a pair whose arguments or blockers read a clause of the branches with a call still to merge is kept
     -- as it is, as the merge would make a cycle of definitions
     let ps := (← get).clauses.paths
-    if !coneOk (T ++ E) ps (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c])
-        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) then mergeLoop o r cond k rest mb T E else do
+    if !coneOk ((T ++ E).filter (!hiddenTag ·.2.2)) ps ms (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c])
+        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) then mergeLoop o r cond ms k rest mb T E else do
     let v ← fresh o "call" (o.sortOf tc)
     let rest' := rest.map fun ((a, ab), (c, cb)) => ((replaceT tc v 1000 a, ab), (replaceT ec v 1000 c, cb))
     let (bm, mb') ← mergedBlocker o mb (tb ++ eb).eraseDups
@@ -810,19 +815,20 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
     let call := args.foldl .Apply (spineOf tc).1
     guarded bm (.eq v call) ("merge-calls", "definition")
     meaning v call
-    mergeLoop o r cond k rest' mb' (replaceCall tc v T) (replaceCall ec v E)
+    mergeLoop o r cond ms k rest' mb' (replaceCall tc v T) (replaceCall ec v E)
 
 /-- `mergeCalls` on the guarded clauses from the `k0`-th, the branch of `cond` up to the `k1`-th and the
 other branch after it: the merged calls are defined first, then the clauses of the branches, with the
 calls replaced. Where no call is merged, the clauses are kept as they are. -/
 def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) (k0 k1 : Nat) : G Unit := do
-  let gs := (← get).clauses.guarded
+  let c ← get
+  let gs := c.clauses.guarded
   let T := (gs.drop k0).take (k1 - k0)
   let E := gs.drop k1
   let ms := toMerge o T E
   if ms.isEmpty then pure () else do
   modifyC fun c => { c with guarded := gs.take k0 }
-  let (T', E') ← mergeLoop o r cond ms.length ms [] T E
+  let (T', E') ← mergeLoop o r cond c.clauses.meanings ms.length ms [] T E
   modifyC fun c => { c with guarded := c.guarded ++ T' ++ E' }
 
 end G
