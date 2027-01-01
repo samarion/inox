@@ -678,19 +678,25 @@ def baseInstClauses (r : TermSteps) (t : SmtTerm) : List SmtTerm :=
 
 /-- An instance of a quantifier that the query or a step states (`forall_inst_term`). -/
 def forallBodyCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
-  entailedBy [] (Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt t)) [] (__eo_to_smt t)
+  entailedBy [] (Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt t)) [] (__eo_to_smt t) ||
+    Inox.Rules.Coverage.unitFact (Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt t)) (__eo_to_smt t)
 
 theorem holds_forallBodyCheck : TagSound forallBodyCheck := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te _ hpl hfr _ _ t ht
     assums hsub M ⟨hM, hK⟩ hsat
-  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
-    (fun _ h => absurd h List.not_mem_nil) ht
-  have hbc := Inox.Rules.eval_baseCtx hsat hsub
-  intro u hu
-  rcases List.mem_append.mp hu with hu | hu
-  · exact hbc u hu
-  obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
-  exact eval_instsOf hty hsat.1 _ q (hbc q hq) u hu
+  have hall : ∀ u ∈ Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt t),
+      __smtx_model_eval M u = .Boolean true := by
+    have hbc := Inox.Rules.eval_baseCtx hsat hsub
+    intro u hu
+    rcases List.mem_append.mp hu with hu | hu
+    · exact hbc u hu
+    obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
+    exact eval_instsOf hty hsat.1 _ q (hbc q hq) u hu
+  unfold forallBodyCheck at ht
+  rcases Bool.or_eq_true_iff.mp ht with ht | ht
+  · exact entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 hall
+      (fun _ h => absurd h List.not_mem_nil) ht
+  · exact Inox.Rules.Coverage.unitFact_sound hty hsat.1 hall ht
 
 /-- The terms of `t` and of the definitions of its symbols that mention no variable. -/
 def instTerms (r : TermSteps) (t : SmtTerm) : List SmtTerm :=
@@ -1451,10 +1457,12 @@ def instCheckAt (ext : Bool) (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   let C := ctxI r ++ withSel (C ++ (congClauses ks C ++ exhaustClauses (dataOf r) C))
   let Q := lamClausesOf te I C
   -- or with the definitions of the steps in place, as that of a lambda that the instance creates
-  (entailedBy [] C [] (__eo_to_smt t) ||
+  -- or with unit propagation alone, which the entailment may miss where its search gives up
+  ((entailedBy [] C [] (__eo_to_smt t) ||
     (!r.lifts.isEmpty && entailedBy [] ((Inox.Rules.pathsI r).normAll C) []
       ((Inox.Rules.pathsI r).norm (__eo_to_smt t))) ||
-    (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t)))
+    (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t))) ||
+    Inox.Rules.Coverage.unitFact C (__eo_to_smt t))
 
 /-- `instCheckAt` at the terms of the fact. -/
 def allInstCheck : TermSteps → TagEnv → Term → Bool := instCheckAt false
@@ -1469,17 +1477,20 @@ theorem holds_instCheckAt (ext : Bool) : TagSound (instCheckAt ext) := by
   have hte := htyp M hM hK ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩
   dsimp only [instCheckAt] at ht
   replace ht := (Bool.and_eq_true_iff.mp ht).2
-  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht
+  rw [Bool.or_eq_true] at ht
   refine have key := ?_
-    ht.symm.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1
-      (fun u hu => (List.mem_append.mp hu).elim (lamClausesOf_hold hty hsat.1 hte _ _ u) (key u))
-      (fun _ h => absurd h List.not_mem_nil) ht.2) fun ht => ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
-      (fun _ h => absurd h List.not_mem_nil) ht) fun ht => by
-    rw [← Inox.Rules.eval_norm hC hty]
-    refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 (fun u hu => ?_)
-      (fun _ h => absurd h List.not_mem_nil) ht.2
-    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-    exact (Inox.Rules.eval_norm hC hty v).trans (key v hv)
+    ht.elim (fun ht => by
+      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true, Bool.and_eq_true] at ht
+      exact ht.symm.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1
+        (fun u hu => (List.mem_append.mp hu).elim (lamClausesOf_hold hty hsat.1 hte _ _ u) (key u))
+        (fun _ h => absurd h List.not_mem_nil) ht.2) fun ht => ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
+        (fun _ h => absurd h List.not_mem_nil) ht) fun ht => by
+          rw [← Inox.Rules.eval_norm hC hty]
+          refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 (fun u hu => ?_)
+            (fun _ h => absurd h List.not_mem_nil) ht.2
+          obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+          exact (Inox.Rules.eval_norm hC hty v).trans (key v hv))
+      fun ht => Inox.Rules.Coverage.unitFact_sound hty hsat.1 key ht
   intro u hu
   rcases List.mem_append.mp hu with hu | hu
   · exact eval_ctxI hty hC hsat hsub u hu
