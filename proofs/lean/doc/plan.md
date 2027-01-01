@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 20:53 (Zurich).
+Last update: January 1, 2027, 20:57 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,9 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 20:57.** Joined the twenty-second batch: a second reading of the clauses marks every let, for the rules of the templates only, so that the
+  link reads what it read before (`lets-marked-for-templates`, `markLets`). Its thread measured the same verdicts on all 509 certificates. The one
+  build of the batch has started; the quantifier steps for bags (`bag-quantifier-steps`) join while it runs.
 - **January 1, 2027, 20:53.** Joined the twenty-second batch: quantifiers over sets and tuples of quotients, in the input and in functions, with their
   counterexamples and instances (`nested-quantifier-instances`). Not covered yet: a negated quantifier over sets of quotients that a function states,
   variables of a tuple that holds a set of quotients, and quantifiers over maps of quotients.
