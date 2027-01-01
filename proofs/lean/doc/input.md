@@ -1579,6 +1579,10 @@ differ.
   The script gets the declarations of the functions, and of the variables of the input, that only its templates have
   (`withVarDecls`), and those of the datatypes that only such functions mention, with the rows of their constructors and fields
   in the table of the symbols of the solver (`withSorts`).
+- The solver states facts that its proof needn't use, such as what it finds of two function values that it compares, of which one
+  has no value at some arguments. A certificate is also read without the assumptions that no step of its proof mentions
+  (`withUsed` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)): Logos checks this proof, and only the facts among its
+  assumptions have to hold (`usedSteps` of [`Terms.lean`](../Inox/Terms.lean)). It is read with all of them too, as one fact can follow from another.
 - A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
@@ -1710,7 +1714,9 @@ differ.
   their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies
   the functions of a list in turn, whose recursive calls are at smaller arguments (below). The
   semantics types the results of these calls too, such as a list of functions that a function
-  drops from or appends to, and those of the uninterpreted functions (`unintSems`).
+  drops from or appends to, and those of the uninterpreted functions (`unintSems`), and lambdas that such a call takes,
+  or gives, whose bodies have values of the type of their results at all arguments of their types (`lamTyped` of
+  [`LamSem.lean`](../Inox/Joined/LamSem.lean)). Lambdas and functions are found in turn (`semKnown`), as each can need the other.
 - Where functions are partial and the program doesn't compare them, the two
   function values need a value at every argument, or the classes go by results
   (`partialWhy`, [Classes by results](#classes-by-results-joinedperclasslean)): two functions that have
@@ -1750,7 +1756,9 @@ classes satisfies ([`CapRank.lean`](../Inox/CapRank.lean), `capRanked_classes`).
   solver unfolded, the symbol is defined as `(and g rhs)`, false where the
   guard is, and the guarded definition is then a fact that follows
   (`strictDefs`); so are the symbols that `rhs` is defined from, the failures
-  of the calls of the body (`unreachedSyms`). This is only of the symbols of
+  of the calls of the body, and those that a rule `DispatchFailure` says are the same as one of
+  these, the failures of the bodies that an application runs (`unreachedSyms`). A symbol among them
+  that nothing defines, as the failure of a call that the solver never unfolds, is false (`unreachedDefs`). This is only of the symbols of
   the rules of kind `Unreachable`: the model makes the other Boolean symbols of
   guarded definitions true where their guards are false (`Step.Only`).
 
