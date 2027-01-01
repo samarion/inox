@@ -585,12 +585,12 @@ theorem substConst_free {ks : List (native_String × SmtType)} {s : native_Strin
 theorem substSmt_nil (t : SmtTerm) : substSmt (boundSubst []) t = t := by
   fun_induction substSmt (boundSubst []) t <;> simp_all [substConst, boundSubst]
 
-theorem substSmt_spine (σ : List (native_String × SmtType × SmtTerm)) (h : SmtTerm) :
+theorem substSmt_spine_map (σ : List (native_String × SmtType × SmtTerm)) (h : SmtTerm) :
     ∀ ts : List SmtTerm, substSmt σ (spine h ts) = spine (substSmt σ h) (ts.map (substSmt σ))
   | [] => rfl
   | t :: ts => by
     simp only [spine, List.map_cons]
-    rw [substSmt_spine σ (.Apply h t) ts]
+    rw [substSmt_spine_map σ (.Apply h t) ts]
     rfl
 
 theorem substSmt_andT (σ : List (native_String × SmtType × SmtTerm)) :
@@ -2234,7 +2234,7 @@ theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {a
       have hprop := hR.props f s hs hnp
       have happ : al.apps.contains f = false := by
         have := hp.node; simpa [printableNode] using this
-      simp only [tr, trM, substSmt, substSmt_spine, hfree, hs]
+      simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]
       cases args with
       | nil =>
         have hps : s.params = [] := by
@@ -2242,10 +2242,10 @@ theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {a
         have hcall := hR.calls s hsS hps
         rw [hsn] at hcall
         simp only [trs, trsM, List.map_nil, spine, substSmt, hfree, back, backG, hcall, ↓reduceIte, idOf_nm]
-        refine ⟨?_, ?_, ?_, by simp only [tr, trM, substSmt, substSmt_spine, hfree, hs]; rfl, fun _ => by simp only [tr, trM, substSmt, substSmt_spine, hfree, hs]; rfl,
-          by simp only [tr, trM, substSmt, substSmt_spine, hfree, hs, trs, trsM, List.map_nil], rfl⟩
+        refine ⟨?_, ?_, ?_, by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]; rfl, fun _ => by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]; rfl,
+          by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs, trs, trsM, List.map_nil], rfl⟩
         · simp only [infer, hs, hnp, Bool.not_false, Bool.true_and, hargs, ↓reduceIte, h, hku]
-        · simp only [tr, trM, substSmt, substSmt_spine, hfree, hs, trs, trsM, spine]
+        · simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs, trs, trsM, spine]
         · simp only [BackHints.propE, hprop]
       | cons a rest =>
         have hne : (trsM D S Γ (a :: rest)).map (substSmt (boundSubst bk)) ≠ [] := by simp [trsM]
@@ -2255,9 +2255,9 @@ theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {a
             (a :: rest).map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
           rw [trsM_eq, List.map_map, List.map_map]; rfl
         rw [hmap]
-        refine ⟨?_, ?_, ?_, by simp only [tr, trM, substSmt, substSmt_spine, hfree, hs]; exact (plainTop_spine rfl rfl _).1,
-          fun _ => by simp only [tr, trM, substSmt, substSmt_spine, hfree, hs]; exact (plainTop_spine rfl rfl _).2,
-          by simp only [tr, trM, substSmt, substSmt_spine, hfree, hs]; exact typeof_spine_congr rfl rfl
+        refine ⟨?_, ?_, ?_, by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]; exact (plainTop_spine rfl rfl _).1,
+          fun _ => by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]; exact (plainTop_spine rfl rfl _).2,
+          by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs]; exact typeof_spine_congr rfl rfl
                     rfl (typeofs_trsM fun e he => by
                       obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
                       exact (hrb e he k' hk').2.2.2.2.2.1), rfl⟩
@@ -2266,7 +2266,7 @@ theorem rb_call (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f : Id} {a
               obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hT
               exact (hR.sigsUnsigned s hsS).2 p hp')
             (fun e he k hk => (hrb e he k hk).1) hargs), h, hku]
-        · simp only [tr, trM, substSmt, substSmt_spine, hfree, hs, trs_map (fun e he => by
+        · simp only [tr, trM, substSmt, substSmt_spine_map, hfree, hs, trs_map (fun e he => by
             obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
             exact (hrb e he k' hk').2.1)]
         · simp only [BackHints.propE, hprop]
@@ -2317,7 +2317,7 @@ theorem rb_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f :
       have ff := (facts hR hf).2.2.2.2
       have ff' := (factsU hR if').2.2.2.2
       have happ := hR.apps _ _ s hs
-      simp only [tr, trM, substSmt, substSmt_spine, hfree, ff, K.ty, hs]
+      simp only [tr, trM, substSmt, substSmt_spine_map, hfree, ff, K.ty, hs]
       simp only [back, List.map_cons]
       rw [backG_spine_app tl al al.calls _ _ _ _ (by rw [idOf_nm]; exact happ)]
       have hmap : ((trsM D S Γ args).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
@@ -2325,17 +2325,17 @@ theorem rb_application (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {f :
         rw [trsM_eq, List.map_map, List.map_map]; rfl
       rw [hmap]
       simp only [back] at if' tf ff'
-      refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine, hfree, ff, K.ty, hs]; exact (plainTop_spine rfl rfl _).1,
-        fun _ => by simp only [tr, trM, substSmt, substSmt_spine, hfree, ff, K.ty, hs]; exact (plainTop_spine rfl rfl _).2,
+      refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, ff, K.ty, hs]; exact (plainTop_spine rfl rfl _).1,
+        fun _ => by simp only [tr, trM, substSmt, substSmt_spine_map, hfree, ff, K.ty, hs]; exact (plainTop_spine rfl rfl _).2,
           by
-            simp only [tr, trM, substSmt, substSmt_spine, hfree, ff, K.ty, hs]
+            simp only [tr, trM, substSmt, substSmt_spine_map, hfree, ff, K.ty, hs]
             exact typeof_spine_congr rfl rfl
                       rfl (by simp only [trs, trsM, List.map_cons, sf', typeofs_trsM fun e he => by
                         obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
                         exact (hrb e he k' hk').2.2.2.2.2.1]), rfl⟩
       · simp only [infer, if', K.unsign, he.1, he.2, hs, Option.isSome_some, true_and]
         rw [if_pos (inferArgs_map hasU (fun e he k hk => (hrb e he k hk).1) hargs)]
-      · simp only [tr, trM, substSmt, substSmt_spine, hfree, ff, ff', K.unsign, K.ty, he.1, he.2, hs, tf]
+      · simp only [tr, trM, substSmt, substSmt_spine_map, hfree, ff, ff', K.unsign, K.ty, he.1, he.2, hs, tf]
         rw [trs_map (fun e he => by
           obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
           exact (hrb e he k' hk').2.1)]
@@ -2398,21 +2398,21 @@ theorem rb_adt (hR : ReadsBack tl al D S Γ) {c : Id} {args : List Expr} {k : K}
           ReadsAs al D S Γ bk e (back tl al (substSmt (boundSubst bk) (trM D S Γ e))) k := fun e he =>
         ih e (by have := List.sizeOf_lt_of_mem he; simp; omega)
           (hp.sub e (by simpa [readSubs] using he))
-      simp only [tr, trM, substSmt, substSmt_spine, hc, back, backG_spine_ctor, htl, Bool.false_eq_true, ↓reduceIte, ← hcn]
+      simp only [tr, trM, substSmt, substSmt_spine_map, hc, back, backG_spine_ctor, htl, Bool.false_eq_true, ↓reduceIte, ← hcn]
       have hmap : ((trsM D S Γ args).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
           args.map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
         rw [trsM_eq, List.map_map, List.map_map]; rfl
       rw [hmap]
-      refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine, hc]; exact (plainTop_spine rfl rfl _).1,
-        fun _ => by simp only [tr, trM, substSmt, substSmt_spine, hc]; exact (plainTop_spine rfl rfl _).2,
-          by simp only [tr, trM, substSmt, substSmt_spine, hc]; exact typeof_spine_congr rfl rfl
+      refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine_map, hc]; exact (plainTop_spine rfl rfl _).1,
+        fun _ => by simp only [tr, trM, substSmt, substSmt_spine_map, hc]; exact (plainTop_spine rfl rfl _).2,
+          by simp only [tr, trM, substSmt, substSmt_spine_map, hc]; exact typeof_spine_congr rfl rfl
                     rfl (typeofs_trsM fun e he => by
                       obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
                       exact (hrb e he k' hk').2.2.2.2.2.1), rfl⟩
       · simp only [infer, hc]
         rw [if_pos (inferArgs_map hfu (fun e he k hk => (hrb e he k hk).1) hargs)]
         rfl
-      · simp only [tr, trM, substSmt, substSmt_spine, hc]
+      · simp only [tr, trM, substSmt, substSmt_spine_map, hc]
         rw [trs_map (fun e he => by
           obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hargs e he)
           exact (hrb e he k' hk').2.1)]
@@ -2489,14 +2489,14 @@ theorem rb_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
       have htT : trT D (.TupleType (K.tys ks)) = .Datatype (nm d.name) d.decl := by
         simp only [trT, hd]
       have htl := hR.tuples _ _ _ htT
-      simp only [tr, trM, substSmt, substSmt_spine, hty, htT, back, backG_spine_ctor, htl, ↓reduceIte]
+      simp only [tr, trM, substSmt, substSmt_spine_map, hty, htT, back, backG_spine_ctor, htl, ↓reduceIte]
       have hmap : ((trsM D S Γ es).map (substSmt (boundSubst bk))).map (backG tl al al.calls) =
           es.map (fun e => back tl al (substSmt (boundSubst bk) (trM D S Γ e))) := by
         rw [trsM_eq, List.map_map, List.map_map]; rfl
       rw [hmap]
-      refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine, hty, htT]; exact (plainTop_spine rfl rfl _).1,
-        fun _ => by simp only [tr, trM, substSmt, substSmt_spine, hty, htT]; exact (plainTop_spine rfl rfl _).2,
-          by simp only [tr, trM, substSmt, substSmt_spine, hty, htT]; exact typeof_spine_congr rfl rfl
+      refine ⟨?_, ?_, rfl, by simp only [tr, trM, substSmt, substSmt_spine_map, hty, htT]; exact (plainTop_spine rfl rfl _).1,
+        fun _ => by simp only [tr, trM, substSmt, substSmt_spine_map, hty, htT]; exact (plainTop_spine rfl rfl _).2,
+          by simp only [tr, trM, substSmt, substSmt_spine_map, hty, htT]; exact typeof_spine_congr rfl rfl
                     rfl (typeofs_trsM fun e he => by
                       obtain ⟨k', hk'⟩ := inferList_mem hks e he
                       exact (hrb e he k' hk').2.2.2.2.2.1), rfl⟩
@@ -2504,7 +2504,7 @@ theorem rb_tuple (hR : ReadsBack tl al D S Γ) {es : List Expr} {k : K}
         rw [if_pos]
         · rfl
         · rw [K.unsign_tys', ← tyU_tuple, kind_tyU, hk0]; rfl
-      · simp only [tr, trM, substSmt, substSmt_spine, hty, hty', K.unsign_tys', ← tyU_tuple, trT_tyU, htT]
+      · simp only [tr, trM, substSmt, substSmt_spine_map, hty, hty', K.unsign_tys', ← tyU_tuple, trT_tyU, htT]
         rw [trs_map (fun e he => by
           obtain ⟨k', hk'⟩ := inferList_mem hks e he
           exact (hrb e he k' hk').2.1)]

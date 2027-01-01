@@ -4,6 +4,7 @@ module
 public import Inox.Sources.Check
 public import Inox.Sources.Sound
 public import Inox.Sources.Axiom
+public import Inox.Sources.ReadBackQ
 import all Inox.Semantics
 
 @[expose] public section
