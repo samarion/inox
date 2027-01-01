@@ -765,6 +765,14 @@ def coneOk (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTer
   | none => false
   | some C => C.all fun d => (gs.filter (defName ·.2.1 == some d)).all fun x => pend.all fun p => !occursT p 1000 x.2.1
 
+/-- **The call is the left side of an equation of the clauses**: merging it would make the clause a
+definition of the merged call, which it reads back where the right side reads the call, as in
+`(= (f x) e)` with `e` defined as `(f x)` on a path. -/
+def eqOfCall (gs : List (SmtTerm × SmtTerm × Tag)) (a : SmtTerm) : Bool :=
+  gs.any fun x => match x.2.1 with
+    | .eq l _ => l == a
+    | _ => false
+
 namespace G
 
 /-- The blocker of the merged calls on the paths `bl` (`mergedBlockers`): the one of an earlier merge on
@@ -806,8 +814,13 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
     -- a pair whose arguments or blockers read a clause of the branches with a call still to merge is kept
     -- as it is, as the merge would make a cycle of definitions
     let ps := (← get).clauses.paths
+    -- so is a pair whose call is the left side of an equation of the branches, which the merge would make a
+    -- definition of the merged call, and a pair of calls of different functions (where an earlier merge
+    -- replaced a call by its merged call: Inox's calls of a pair share their function)
     if !coneOk ((T ++ E).filter (!hiddenTag ·.2.2)) ps ms (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c])
-        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) then mergeLoop o r cond ms k rest mb T E else do
+        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) || eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) tc ||
+        eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) ec || callFn tc != callFn ec then mergeLoop o r cond ms k rest mb T E
+    else do
     let v ← fresh o "call" (o.sortOf tc)
     let rest' := rest.map fun ((a, ab), (c, cb)) => ((replaceT tc v 1000 a, ab), (replaceT ec v 1000 c, cb))
     let (bm, mb') ← mergedBlocker o mb (tb ++ eb).eraseDups
