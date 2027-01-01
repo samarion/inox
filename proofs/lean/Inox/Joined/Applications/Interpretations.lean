@@ -162,9 +162,7 @@ theorem laTy_interps (L : Link) : L.laTy { R with interps := is } = L.laTy R := 
   funext c x; unfold Link.laTy; simp only [h, argN_interps]; rfl
 
 theorem laCheck_interps (r : TermSteps) (L : Link) : laCheck { R with interps := is } r L = laCheck R r L := by
-  have hl : laLetCheck { R with interps := is } r L = laLetCheck R r L := by
-    funext c p; unfold laLetCheck; simp only [laTy_interps]; rfl
-  funext c p; unfold laCheck; simp only [laTy_interps, hl]; rfl
+  funext c p; unfold laCheck; simp only [laTy_interps]; rfl
 
 theorem lamFree_interps (r : TermSteps) (L : Link) : lamFree { R with interps := is } r L = lamFree R r L := by
   funext p; unfold lamFree; simp only [laCheck_interps]; rfl

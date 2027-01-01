@@ -1445,11 +1445,10 @@ def LaW (R : InputRead) (L : Link) (c : Id) (p : Id × Id) : Prop :=
 
 theorem laW_of_laOk {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id × Id}
     (h : LaOk R r L c p) : LaW R L c p := by
-  rcases h with ⟨hn, hl, -⟩ | ⟨g, Ts, U, -, hg, -, hA, hl, -⟩ | ⟨g, Ts, U, hg, hA, hl, -⟩ | ⟨hn, hl, -⟩
+  rcases h with ⟨hn, hl, -⟩ | ⟨g, Ts, U, -, hg, -, hA, hl, -⟩ | ⟨g, Ts, U, hg, hA, hl, -⟩
   · exact .inl ⟨hn, hl⟩
   · exact .inr ⟨g, Ts, U, hg, hA, hl⟩
   · exact .inr ⟨g, Ts, U, Link.capG_some hg, hA, hl⟩
-  · exact .inl ⟨hn, hl⟩
 
 /-- A variable that `laTy` gives a type is as `LaW` asks. -/
 theorem laW_of_laTy {R : InputRead} {L : Link} {c : Id} {p : Id × Id} (h : (L.laTy R c p.1).isSome = true) :
@@ -1593,9 +1592,7 @@ theorem laTy_refs : ({ L with ur := u, rf := f } : Link).laTy R = L.laTy R := by
   funext c x; unfold Link.laTy; simp only [h, argN_refs]; rfl
 
 theorem laCheck_refs : laCheck R r { L with ur := u, rf := f } = laCheck R r L := by
-  have hl : laLetCheck R r { L with ur := u, rf := f } = laLetCheck R r L := by
-    funext c p; unfold laLetCheck; simp only [laTy_refs]; rfl
-  funext c p; unfold laCheck; simp only [laTy_refs, hl]; rfl
+  funext c p; unfold laCheck; simp only [laTy_refs]; rfl
 
 theorem lamCheck_inBs : lamCheck R (L.withInBs bs) = lamCheck R L := by
   funext p; unfold lamCheck; simp only [Link.laCtx, laTy_inBs]; rfl

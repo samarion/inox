@@ -436,14 +436,6 @@ noncomputable def laVal (cd : Ty → Value → Int) (R : InputRead) (r : TermSte
           else dfltW (!negated (queryOf r.tuples (appIds r) r.query) p.2) T
         | none => .IntV 0
 
-/-- `laVal` of a variable that is no function variable of `ψ` is that of any other such variable, passed by the same variable of the
-query. -/
-theorem laVal_fst {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
-    {AW : List (Id × Value)} {p : Id × Id} {x : Id} (hp : L.ψ.lookup p.1 = none) (hx : L.ψ.lookup x = none) :
-    laVal cd R r L bs AW p = laVal cd R r L bs AW (x, p.2) := by
-  unfold laVal
-  simp only [hp, hx, Option.isSome_none, Bool.false_eq_true, ite_false]
-
 /-- The distinct integers of the set of the variable `x` of the input. -/
 def sdInts (bs : List Binding) (x : Id) : List Int :=
   match lookup_var bs x with
@@ -754,11 +746,11 @@ theorem queryVal_laVal_wit {cd : Ty → Value → Int} {R : InputRead} {r : Term
   | some v => rfl
   | none => cases T <;> rfl
 
-/-- The variable `p.2` that the variable `p.1` of the input that a lambda captures is matched with, or
-that stands for another variable `x` of the input, has the value `laVal` in the query. -/
+/-- The variable `p.2` that the variable `p.1` of the input that a lambda captures is matched with
+has the value `laVal` in the query. -/
 theorem queryVal_laVal_pre {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
     {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int}
-    {p : Id × Id} {x : Id} (hψ : L.ψ.lookup p.1 = none) (hp : L.pre p.2 = some x) :
+    {p : Id × Id} (hψ : L.ψ.lookup p.1 = none) (hp : L.pre p.2 = some p.1) :
     queryVal O cd R r L bs AW AWg WD sk p.2 = laVal cd R r L bs AW' p := by
   rw [queryVal.eq_def, laVal.eq_def]
   simp only [hψ, hp, Option.isSome_none, Bool.false_eq_true, ite_false]

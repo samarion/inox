@@ -6601,28 +6601,15 @@ omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem failSigOk_eq_once : @failSigOk = @failSigOkOnce := rfl
 
 /-- A variable `p.1` that the lambda `c` of the link captures, which the variable `p.2` of the query
-passes as another variable of the input of its type whose value is that of `p.1` (`Link.lets`): the solver reads a
-captured value through a constant of its own, which a step defines as the constant of the variable. -/
-def laLetCheck (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) : Bool :=
-  let is (T : Option Ty) : Bool := T.any (Inox.Lowered.tyEq 1000 · (L.ltTy c p.1))
-  (L.capG R c p.1).isNone && (L.laTy R c p.1).isSome &&
-    match L.pre p.2 with
-    | some x => x != p.1 && L.lets.any (fun q => q.1 == x && (match q.2 with
-        | .Variable y => y == p.1
-        | _ => false)) && (L.ψ.lookup x).isNone && is (R.vars.lookup x) && is (R.vars.lookup p.1) &&
-      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
-    | none => false
-
-/-- A variable `p.1` that the lambda `c` of the link captures, which the variable `p.2` of the query
 passes: a witness or a variable of the input of its type (`Link.ltTy`), a witness of a parameter of
 function values that the query passes as its code (`witFnKind`), where the quantifier has a witness or
 every integer is a code of the type (`Link.qfn`), or a function variable of the input of `laTy`,
-which the query has as its code or as a closure, or a variable of the input that `laLetCheck` accepts. -/
+which the query has as its code or as a closure. -/
 def laCheck (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) : Bool :=
   match L.ψ.lookup p.1 with
   | none =>
     let is (T : Option Ty) : Bool := T.any (Inox.Lowered.tyEq 1000 · (L.ltTy c p.1))
-    ((L.capG R c p.1).isNone && (L.laTy R c p.1).isSome &&
+    (L.capG R c p.1).isNone && (L.laTy R c p.1).isSome &&
     ((L.pre p.2).isNone && (is ((L.wkeys R).lookup p.2) &&
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
       L.ωg.any (·.2 == p.2) && is ((L.gkeys R).lookup p.2)) ||
@@ -6633,16 +6620,9 @@ def laCheck (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) :
       (match L.capG R c p.1, witFnKind (L.wits R) (L.ltTy c p.1) with
         | some g, some (.code g') => g == g' && (L.fnT.lookup g).isNone &&
           (witOk R L p.2 || L.qfn R (L.ltTy c p.1) == some g)
-        | _, _ => false)) || laLetCheck R r L c p
+        | _, _ => false)
   | some _ => (L.laTy R c p.1).isSome && L.pre p.2 == some p.1 && (R.vars.lookup p.1).any isFunArrow &&
     ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
-
-/-- `laLetCheck`. -/
-def LaLet (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) : Prop :=
-  L.capG R c p.1 = none ∧ (L.laTy R c p.1).isSome = true ∧ ∃ x, x ≠ p.1 ∧ L.pre p.2 = some x ∧
-    (x, .Variable p.1) ∈ L.lets ∧ L.ψ.lookup x = none ∧ R.vars.lookup x = some (L.ltTy c p.1) ∧
-    R.vars.lookup p.1 = some (L.ltTy c p.1) ∧
-    ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T
 
 /-- `laCheck`. -/
 def LaOk (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) : Prop :=
@@ -6658,34 +6638,10 @@ def LaOk (R : InputRead) (r : TermSteps) (L : Link) (c : Id) (p : Id × Id) : Pr
     witFnKind (L.wits R) (L.ltTy c p.1) = some (.code g) ∧
     (witOk R L p.2 = true ∨ L.qfn R (L.ltTy c p.1) = some g) ∧
     ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
-  (∃ g Ts U, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some (.FunctionType Ts U) ∧
+  ∃ g Ts U, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some (.FunctionType Ts U) ∧
     L.laTy R c p.1 = some (.FunctionType Ts U) ∧ L.pre p.2 = some p.1 ∧
     (∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true) ∧
-    ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
-  LaLet R r L c p
-
-theorem laLetCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id × Id}
-    (h : laLetCheck R r L c p = true) : LaLet R r L c p := by
-  unfold laLetCheck at h
-  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨hg, hl⟩, h⟩ := h
-  split at h
-  · next x hx =>
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, bne_iff_ne, ne_eq, List.any_eq_true,
-      beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨hne, q, hq, hq1, hq2⟩, hψ⟩, hT1⟩, hT2⟩, hv⟩ := h
-    have hT : ∀ {o : Option Ty}, o.any (Inox.Lowered.tyEq 1000 · (L.ltTy c p.1)) = true →
-        o = some (L.ltTy c p.1) := fun {o} h => by
-      obtain ⟨T, rfl, hT⟩ := (Option.any_eq_true _ _).mp h
-      rw [Inox.Lowered.tyEq_eq _ _ _ hT]
-    have hmem : (x, Expr.Variable p.1) ∈ L.lets := by
-      obtain ⟨q1, q2⟩ := q
-      simp only at hq1 hq2
-      subst hq1
-      cases q2 <;> simp at hq2
-      subst hq2; exact hq
-    exact ⟨hg, hl, x, hne, hx, hmem, hψ, hT hT1, hT hT2, Option.isSome_iff_exists.mp hv⟩
-  · cases h
+    ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T
 
 theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id × Id}
     (h : laCheck R r L c p = true) : LaOk R r L c p := by
@@ -6696,9 +6652,6 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id
         o = some (L.ltTy c p.1) := fun {o} h => by
       obtain ⟨T, rfl, hT⟩ := (Option.any_eq_true _ _).mp h
       rw [Inox.Lowered.tyEq_eq _ _ _ hT]
-    rcases Bool.or_eq_true_iff.mp h with h | h
-    swap
-    · exact .inr (.inr (.inr (laLetCheck_spec h)))
     rcases Bool.or_eq_true_iff.mp h with h | h
     rotate_left
     · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
@@ -6732,7 +6685,7 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {p : Id
     · simp [hA] at hT0'
     · cases A <;> simp only [hA] at hT0' <;> cases hT0'
       rename_i Ts U
-      exact .inr (.inr (.inl ⟨g, Ts, U, hg, hA, hT0, hpre, ⟨T, hT, hfT⟩, T', hT'⟩))
+      exact .inr (.inr ⟨g, Ts, U, hg, hA, hT0, hpre, ⟨T, hT, hfT⟩, T', hT'⟩)
 
 /-- The variable `c` of the query that names the closures of a lambda is no function that the
 graph or the query already has. -/

@@ -551,8 +551,8 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let R := R.addMade (letLamConstraints made ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)
   let late := lateMade certificate checked r R own0 us late
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
-    (Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
-      (own0 ++ own ++ us.map fun (w, _) => (w, w)))
+    Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
+      (own0 ++ own ++ us.map fun (w, _) => (w, w))
   let L0 := match first with
     | some L => if us.isEmpty && lams.isEmpty then L.get else choose r []
     | none => choose r []
@@ -604,23 +604,13 @@ def LetNames.varRen (ds : LetNames) : List (Id × Id) :=
     | .Variable y => some (constId d.c, y)
     | _ => none
 
-/-- The arm of the input `R` where variables stand for the lets that lambdas of its constraints capture and for the values of its
-variables of datatypes (`repLets`), if it has some, and of the query with the definitions of their constants (`chooseLets`,
-`no_solution_nameLetsWF`). The lambdas that the solver makes read the variables of the input in the places of the constants
-that stand for lets of their values (`LetNames.varRen`), and every variable of a let has the value of its expression (`allLets`).
-The function values of the first `n` variables of `R` are of `InputRead.CallsTyped`. -/
-def repsWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
-    Option String :=
-  match letsOf R ++ repLets R with
-  | [] => none
-  | lets =>
-    let r := withVars r (varConsts certificate checked)
-    let ds := chooseLets (fun R r own => Link.choose certificate checked R r own) R r lets
-    let ls := ds.lets.map (·.d)
-    if ls.isEmpty then none else
-    if nameLetsWF R ls then
-      linkedWhy n certificate checked (withLets r ds) (R.nameLets ls) ds.own (allLets ls) ds.lams (ren := ds.varRen)
-    else none
+/-- The constants of the query that the steps define as those of variables of `R` of datatypes (`repLets`, `chooseLets`),
+each with its variable: the lambdas that the solver makes may read the variables in their places (`renLams`). -/
+def repRen [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) : List (Id × Id) :=
+  match repLets R with
+  | [] => []
+  | lets => (chooseLets (fun R r own => Link.choose certificate checked R r own) R
+      (withVars r (varConsts certificate checked)) lets).varRen
 
 /-- The arms of the readings `Rs` of the input: each linked with the query, then each with variables for its
 lets, and then each with its lambdas named by variables. The first and the last read the link of the input, which
@@ -745,7 +735,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
         sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && encodedSelfsB certificate R0 Re then
-      (linkedWhy 0 encoded checked r Re <|> repsWhy 0 encoded checked r Re).map fun _ =>
+      (linkedWhy 0 encoded checked r Re <|> linkedWhy 0 encoded checked r Re (ren := repRen encoded checked r Re)).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
 
@@ -773,7 +763,8 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
         (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) [] [] [] none [] <|>
-            @repsWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+            @linkedWhy ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) [] [] [] none
+              (repRen encoded checked r (Inox.BagInput.refinedIn C R0 Re))).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none

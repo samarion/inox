@@ -2812,8 +2812,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         rcases hwit q hq with ⟨hψq, -, ⟨hpn, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, hgq⟩⟩ |
             ⟨hpq, hTk, T, hTq⟩⟩ |
           ⟨g0, -, -, hψq, -, -, -, -, hpq, hwq, -, -, T, hTq⟩ |
-          ⟨g0, -, -, hψq, -, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩ |
-          ⟨hcg, -, x, -, hpx, -, -, -, -, T, hTq⟩
+          ⟨g0, -, -, hψq, -, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
         · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
           rw [hl]
           exact congrArg _ (queryVal_laVal_wit (Link.capG_none hψq) hpq hwq (by
@@ -2833,9 +2832,6 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
           rw [hl]
           simp only [g, queryVal, hpq, hT, hv1, hfT, ite_true, hψq, laVal, Option.isSome_some]
-        · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-          rw [hl]
-          exact congrArg _ (queryVal_laVal_pre (Link.capG_none hcg) hpx)
       rcases List.mem_append.mp hp with hp | hp
       · obtain ⟨⟨ps, b, h⟩, hlk, -⟩ := lookup_of_mem hp
         simp only at hlk

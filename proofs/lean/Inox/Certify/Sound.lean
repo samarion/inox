@@ -308,31 +308,15 @@ theorem linkedWhy_generic [ByResults] {n : Nat} {input : Logos.Sexp} {checked : 
   · simp at h
   · next hg => simpa using hg
 
-theorem genericB_nameLets : ∀ (ds : List NamedLet) (R : InputRead), genericB (R.nameLets ds) = genericB R
-  | [], _ => rfl
-  | d :: ds, R => (genericB_nameLets ds (R.nameLet d)).trans rfl
-
-/-- The arm of an input with variables for its lets takes that its bodies type check generically. -/
-theorem repsWhy_generic [ByResults] {n : Nat} {input : Logos.Sexp} {checked : Checked} {r : TermSteps} {R : InputRead}
-    (h : (repsWhy n input checked r R).isSome = true) : genericB R = true := by
-  unfold repsWhy at h
-  split at h
-  · simp at h
-  extract_lets r' ds ls at h
-  split at h
-  · simp at h
-  split at h
-  swap
-  · simp at h
-  exact (genericB_nameLets ls R).symm.trans (linkedWhy_generic h)
-
-/-- The arm of an input linked with the query, or of the input with variables for its lets, takes that its bodies type
-check generically. -/
+/-- The arm of an input linked with the query, or of the input with the lambdas that the solver makes renamed by `ren`,
+takes that its bodies type check generically. -/
 theorem linkedReps_generic [ByResults] {n : Nat} {input : Logos.Sexp} {checked : Checked} {r : TermSteps} {R : InputRead}
-    (h : (linkedWhy n input checked r R <|> repsWhy n input checked r R).isSome = true) : genericB R = true := by
+    {ren : List (Id × Id)}
+    (h : (linkedWhy n input checked r R <|> linkedWhy n input checked r R [] [] [] none ren).isSome = true) :
+    genericB R = true := by
   rcases isSome_orElse h with h | h
   · exact linkedWhy_generic h
-  · exact repsWhy_generic h
+  · exact linkedWhy_generic h
 
 /-- The check of the arm of the rules, after any other check `b`, refuses inputs of partial functions
 where the classes go by results. -/
@@ -526,52 +510,16 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
         ⟨((withOwn_same _ _).1.trans hs1.1).trans hsame.1, ((withOwn_same _ _).2.trans hs1.2).trans hsame.2⟩ htrust hRes h hn is hit hKA hsl vs hcalls
         hlets
 
-/-- The arm of an input with variables for its lets and for the values of its variables of datatypes (`repsWhy`), as
-`linkedWhy_sound` says of the input itself. -/
-theorem repsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
-    (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
-    (htrust : r0.TrustedHold) {R : InputRead}
-    (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
-      ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    (h : (repsWhy n input checked r R).isSome = true) :
-    n ≤ R.vars.length → ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
-      KeepsAdmitted O ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
-      ∀ vs, InputRead.CallsTyped O { R with interps := is } n
-          (InputRead.bindsOf { R with interps := is } vs) →
-        (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ p ∈ ([] : List (Id × Expr)),
-            LetAt O ({ R with interps := is } : InputRead).program (bs ++ cs) p) →
-        ¬ InputSolution O { R with interps := is } vs := by
-  intro hn
-  unfold repsWhy at h
-  split at h
-  · simp at h
-  extract_lets r' ds ls at h
-  split at h
-  · simp at h
-  split at h
-  swap
-  · simp at h
-  next hd =>
-  have hL := linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr
-    ⟨((withLets_same _ _).1.trans (withVars_same _ _).1).trans hsame.1,
-      ((withLets_same _ _).2.trans (withVars_same _ _).2).trans hsame.2⟩ htrust (fun on ht is => by
-    rw [← nameLets_interps, (nameLets_program ls _).1]
-    rw [(nameLets_program ls R).2] at ht
-    exact hRes on ht is) h (hn.trans (nameLets_len ls R))
-  exact no_solution_nameLetsWF (Qv := fun is => SelfsLaws O R is) hO hEC hRsp hTW ls (ls := []) hd hn
-    (fun is hit hKA hsl vs hc hl => hL is hit hKA
-      (SelfsLaws.of (by rw [← nameLets_interps, (nameLets_program ls _).1]) (nameLets_props ls R).2
-        (nameLets_props ls R).1 hsl) vs hc hl)
-
-/-- The arm of an input linked with the query, or else of the input with variables for its lets (`repsWhy_sound`). -/
+/-- The arm of an input linked with the query, or else of the input with the lambdas that the solver makes renamed by `ren`
+(`renLams`). -/
 theorem linkedReps_sound {certificate input : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
     (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
     (htrust : r0.TrustedHold) {R : InputRead}
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    (h : (linkedWhy n input checked r R <|> repsWhy n input checked r R).isSome = true) :
+    {ren : List (Id × Id)}
+    (h : (linkedWhy n input checked r R <|> linkedWhy n input checked r R [] [] [] none ren).isSome = true) :
     n ≤ R.vars.length → ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       KeepsAdmitted O ({ R with interps := is } : InputRead).program → SelfsLaws O R is →
       ∀ vs, InputRead.CallsTyped O { R with interps := is } n
@@ -581,7 +529,7 @@ theorem linkedReps_sound {certificate input : Logos.Sexp} {checked : Checked} {r
         ¬ InputSolution O { R with interps := is } vs := by
   rcases isSome_orElse h with h | h
   · exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust hRes h
-  · exact repsWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust hRes h
+  · exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hsame htrust hRes h
 
 end
 
@@ -727,7 +675,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       obtain ⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hnone⟩ := hbags
       exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
         (fun hit' _ =>
-          have h : (linkedWhy 0 _ checked r Re <|> repsWhy 0 _ checked r Re).isSome = true := by
+          have h : (linkedWhy 0 _ checked r Re <|> linkedWhy 0 _ checked r Re [] [] [] none (repRen _ checked r Re)).isSome = true := by
             simpa only [Option.isSome_map] using h
           have ⟨hG, hcl⟩ := genericB_ok
             (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re })
