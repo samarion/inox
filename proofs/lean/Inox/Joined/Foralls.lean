@@ -5040,7 +5040,9 @@ def quantTys : Nat → Expr → List Ty
     | .Forall ps b => ps.map (fun | .Param _ T => T) ++ quantTys n b
     | .PropAnd es | .PropOr es | .And es | .Or es => es.flatMap (quantTys n)
     | .PropNot a | .Not a => quantTys n a
-    | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b => quantTys n a ++ quantTys n b
+    | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b | .PropEquals a b =>
+      quantTys n a ++ quantTys n b
+    | .PropIf c a b | .IfExpr c a b => quantTys n c ++ quantTys n a ++ quantTys n b
     | _ => []
 
 /-- The value of `e` may be that of the variable `x`: it is `x`, or a conditional with such a branch. -/
@@ -5080,6 +5082,8 @@ def openTys : Nat → Bool → Expr → List Ty
     -- the operands of an equality of propositions or of Booleans hold or don't, either way
     | .PropEquals a b | .Equals a b =>
       openTys n true a ++ openTys n false a ++ openTys n true b ++ openTys n false b
+    | .PropIf c a b | .IfExpr c a b =>
+      openTys n true c ++ openTys n false c ++ openTys n pos a ++ openTys n pos b
     | _ => []
 
 /-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
@@ -5933,7 +5937,7 @@ def dropPremises : Nat → Expr → Expr
 /-- The constants of the query that `pairs` matches with lambdas of the input where the query has the typings of variables of
 the input as premises (`dropPremises`): of those of the quantifiers that its constraints negate. -/
 def guardedLams (R : InputRead) (r : TermSteps) : List (Id × List Param × Expr) :=
-  let Rf := R.final.filter (!trueFirst ·)
+  let Rf := R.final.filter fun q => !trueFirst q && (failOf q).isNone
   let Qc := ofConstraints Rf.length ((queryOf r.tuples (Inox.Bridge.appIds r) r.query).filter (!trueFirst ·))
   (Rf.zip Qc).flatMap fun (q, q') => (pairs 1000 q (dropPremises 100 q')).lams
 
@@ -5958,8 +5962,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     bodySimp R.funs R.ctors R.sorts R.total (!R.total) ⟨fun _ _ => none, fun _ => [], fun _ => none, fun _ => none⟩ [] R.simps ps [] b
   let F := Link.found R r simp
   let F : Names := { F with lams := F.lams ++ (guardedLams R r).filter fun (c, _) => F.lams.all (·.1 != c) }
-  let T := own ++ T
-  let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }
+  -- (a parameter of a quantifier that the input has a variable for the counterexample of has no witness)
+  let failed (p : Id × Id) : Bool := own.any (·.1 == failName p.1)
+  let T := own ++ T.filter (!failed ·)
+  let F : Names := { F with vars := T ++ F.vars.filter fun p => T.all (·.1 != p.1) && !failed p, rich }
   let F := { F with cinsts := F.cinsts ++ appliedInsts certificate checked R r }
   -- the functions that the certificate states apply the function values of a type and that no
   -- variable of the input is applied by, as where only the arguments of a witness are of the type:
@@ -5977,7 +5983,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let withInsts (fs : List (Id × Id)) : List (Id × Id) :=
     fs ++ (I.map fun (f, _, g) => (f, g)).filter fun p => fs.all (·.2 != p.2)
   let L : Link := match readLowering certificate checked with
-    | some W => Link.pruneO O R r (Link.ofWitness R' r { W with funs := withInsts W.funs } F' bare)
+    | some W => Link.pruneO O R r (Link.ofWitness R' r { W with funs := withInsts W.funs, vars := W.vars.filter (!failed ·) } F' bare)
     | none => Link.ofNames R' r F' bare
   let L : Link := { L with ψ := L.ψ.filter fun (x, _) => apps.all (·.1 != x) }
   -- a function value isn't applied by the function that the certificate states applies those of another
@@ -8530,14 +8536,6 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
     | none => false) ||
   setTypingAsm R L Γs a
 
-/-- The Boolean expression that is true where the proposition `e` holds: its conjunctions and
-conditionals as Boolean ones, such as the typing of a value whose invariant is a proposition, which
-the query assumes of its variables. -/
-def propBool : Expr → Expr
-  | .PropAnd es => .And (es.attach.map fun ⟨e, _⟩ => propBool e)
-  | .PropIf c a b => .IfExpr c (propBool a) (propBool b)
-  | e => e
-
 /-- `typedAsm`, which computes the context of the variables of the input once. -/
 def typedAsmOnce (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Bool :=
   (match a with
@@ -8607,11 +8605,7 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   R.heldFacts.any (fun e =>
     holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts
       (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L g')) ||
-  reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
-  match g' with
-  | .PropAssume g (.BooleanLiteral true) =>
-    typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (propBool g)
-  | _ => false
+  reflGuard (linkProgram R r L) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g'
 
 /-- `guardOk`, given what it reads of the certificate and of the link whatever the condition `g'` is. -/
 def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (M : List (Id × List Ty × Id))
@@ -8620,10 +8614,7 @@ def guardOkGiven (P : Program) (Γ : Id → Option (Expr × LK)) (Γt : List (Id
   Hs.any (fun e =>
     holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs
       (L.wits R) L.ω Xs 1000 e (lamSub L g')) ||
-  reflGuard P Γt g' ||
-  match g' with
-  | .PropAssume g (.BooleanLiteral true) => typedAsmGiven Γ R L Γt (propBool g)
-  | _ => false
+  reflGuard P Γt g'
 
 /-- `ok` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/
@@ -9336,12 +9327,48 @@ theorem witKeys_noWits {cg : Wits} {ω : List (Id × Id)} {e : Expr} (h : noWits
   unfold witKeys
   split <;> first | rfl | simp [noWits] at h
 
+/-- `h` of `e` and `e'`, or, of a conjunction of propositions and one of the query, `h` of each pair of their
+operands, `n` deep: where each operand holds, the conjunction of the query is true. -/
+def andLow (h : Expr → Expr → Bool) : Nat → Expr → Expr → Bool
+  | 0, e, e' => h e e'
+  | n + 1, e, e' => h e e' || match e, e' with
+    | .PropAnd ps, .And ps' => ps.length == ps'.length && (ps.zip ps').all fun q => andLow h n q.1 q.2
+    | _, _ => false
+
+/-- What the constraints say of the failure of the quantifier `e` (`failOf`). -/
+def InputRead.failsOf (R : InputRead) (e : Expr) : List Expr :=
+  R.queryProps.filterMap fun q => (failOf q).bind fun p => if exprEq 1000 p.1 e then some p.2 else none
+
+theorem failsOf_mem {R : InputRead} {e p : Expr} (h : p ∈ R.failsOf e) :
+    .PropOr [e, p, .BooleanLiteral false] ∈ R.queryProps := by
+  obtain ⟨q, hq, h⟩ := List.mem_filterMap.mp h
+  obtain ⟨⟨e', p'⟩, hf, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · next he =>
+    cases h
+    cases exprEq_eq _ _ _ he
+    unfold failOf at hf
+    split at hf
+    · cases hf; exact hq
+    · cases hf
+  · cases h
+
+/-- What the constraints say of the failure of a quantifier that fails holds. -/
+theorem failsOf_true {R : InputRead} {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {f : Int} {e p : Expr}
+    (hq : ∀ q ∈ R.queryProps, ∃ n, ftruth noGraph O P n env q = .Ok true)
+    (he : ftruth noGraph O P f env e = .Ok false) (hp : p ∈ R.failsOf e) :
+    ∃ n, ftruth noGraph O P n env p = .Ok true := by
+  obtain ⟨n, hn⟩ := hq _ (failsOf_mem hp)
+  exact ⟨max f n, or_second ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f n) e _).ok he)
+    ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_right f n) _ _).ok hn)⟩
+
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), or by their bodies as propositions
 (`quantP`), or as their instances at the variables that witness their parameters (`instHeld`), its negated
 quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
-of as that variable (`truthVarOf`), those whose bodies are propositions by `quantProp`, and Boolean
+of as that variable (`truthVarOf`), those that fail as what the constraints say fails then
+(`InputRead.failsOf`), those whose bodies are propositions by `quantProp`, and Boolean
 expressions under bindings, where the constraints of the input say nothing of the variables, by
 `lowersCheck`. -/
 def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
@@ -9350,12 +9377,17 @@ def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) :
   let D := dataOf r
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let Fk := fun neg (c : LetCtx) a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k
-  plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => (trueLit e' || if c.top then
+  plowP S (letCtx S D (sigsR r) Γt) (fun c => andLow (fun e e' => (trueLit e' || if c.top then
         holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
           L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
-          truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' || instHeld R r L e e'
+          truthVarOf R r L e e' || quantP R r L e e' || quantProp R r L c e e' || instHeld R r L e e' ||
+          (match e with
+            | .PropNot e0 => (R.failsOf e0).any fun p =>
+              holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
+                L.ω (Link.exs R) 1000 p (lamSub L e')
+            | _ => false)
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e') ||
-      callLow R r L c.Γ true e e' || condsLow S c.Γ e e')
+      callLow R r L c.Γ true e e' || condsLow S c.Γ e e') 4)
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
       c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
@@ -9460,14 +9492,39 @@ def propBody1 (Ps : List FunDef) (f : Id) : Bool :=
   | .Ok (.FunDef f0 _ [_] _ _ b) => f0 == f && Inox.FMono.propForm b
   | _ => false
 
+/-- The body `e` of an invariant of one parameter `x`, under the tests `ts` of the constructor of `x`
+that hold there, gives a Boolean or a proposition without getting stuck where `x` is a construction:
+it is a literal, a proposition, a call of a function of one parameter whose body is a proposition
+(`propBody1`) on `x` or on `x` assumed to be of a constructor that a test of `ts` says it is, or a
+conditional on a test of the constructor of `x` between such bodies, as the invariant of a datatype
+whose invariant holds of one constructor is. -/
+def invBody (fs : List FunDef) (x : Id) : List Id → Nat → Expr → Bool
+  | _, 0, _ => false
+  | ts, n + 1, e => match e with
+    | .BooleanLiteral _ => true
+    | .IfExpr (.IsConstructor (.Variable y) c) a b =>
+      y == x && invBody fs x (c :: ts) n a && invBody fs x ts n b
+    | .FunctionInvocation g [] [a] => propBody1 fs g && match a with
+      | .Variable y => y == x
+      | .Assume (.IsConstructor (.Variable y) c) (.Variable z) => y == x && z == x && ts.contains c
+      | _ => false
+    | e => Inox.FMono.propForm e
+
+/-- The function `f` of the input has one parameter and a body of `invBody`, whose calls give a
+Boolean or a proposition without getting stuck. -/
+def invBody1 (Ps : List FunDef) (f : Id) : Bool :=
+  match lookup_fun Ps f with
+  | .Ok (.FunDef f0 _ [x] _ _ b) => f0 == f && invBody Ps x [] 100 b
+  | _ => false
+
 /-- The invariants of constructors that the link lowers to predicates of the query at the top of the
-query (`adtInvProp`): those whose functions, of one parameter and a proposition for their body
-(`propBody1`), the link pairs with predicates of the query (`Link.predPairs`), with the kind of
-their parameter. -/
+query (`adtInvProp`): those whose functions, of one parameter and a body that gives a Boolean or a
+proposition (`invBody1`), the link pairs with predicates of the query (`Link.predPairs`), with the
+kind of their parameter. -/
 def Link.invPreds (R : InputRead) (L : Link) (c : Id) : Option (Id × LK) :=
   match (L.sig R).invFn c with
   | some f =>
-    if propBody1 R.funs f then
+    if invBody1 R.funs f then
       match (L.predPairs R).find? (·.1 == f) with
       | some (_, g, [kp]) => some (g, kp)
       | _ => none
@@ -9706,16 +9763,18 @@ def pqOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bo
 /-- The expression `q'` of the query says what follows from the truth of the quantifier `e`, which
 the variable `y` stands for: where `y` is true, what `e` is lowered to (`lowerQuant`), or where `y`
 is false, what the negation of `e` entails (`holdsCheck`), such as the negation of the body of `e`
-at a counterexample, or what they are lowered to as propositions (`plowTo`). -/
+at a counterexample, or what they are lowered to as propositions (`plowTo`). The input may also say what fails where `e` does
+(`InputRead.failsOf`), which then holds. -/
 def truthDef [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (y : Id) (e q' : Expr) : Bool :=
   match q' with
   | .Implies (.Variable z) q1 => z == y &&
     (lowerQuant R r L (lowM R r L) e q1 || plowTo R r L e q1)
   | .Implies (.Not (.Variable z)) q1 => z == y &&
     let M := keptPairs R L (linkProgram R r L) L.sortPairs
-    (holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
-      L.ω (Link.exs R) 1000 (.PropNot e) (lamSub L q1) ||
-      plowTo R r L (.PropNot e) q1)
+    (.PropNot e :: R.failsOf e).any fun e1 =>
+      holdsCheck (L.sig R) (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M (L.ctx R) R.heldFacts (L.wits R)
+        L.ω (Link.exs R) 1000 e1 (lamSub L q1) ||
+      plowTo R r L e1 q1
   | _ => false
 
 /-- The variable of an implication of the query on a variable or on the negation of one. -/

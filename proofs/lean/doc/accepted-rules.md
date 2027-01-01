@@ -258,9 +258,51 @@ generated forms define the blockers on the way from the start to `b` (`PathLits`
 `enablesSemBQ_of_reach` take such a derivation to the check of the `Enables` step, where `red` gives the
 conditions of `L` their values under the literals of `b`. What the program gives the generator is `Hyp`
 (calls are applications of constants, fresh symbols aren't calls, definedness conditions mention only the
-calls of their operation). Left to link: that `red` gives the source conditions their values from the generated
-ones, whose subterms the generator replaced by its symbols (`Paths.withNorm`), and that the call of the
-certificate is `fi` up to `Paths.normCall`. The body must be tame (`Tame`), which leaves out these gaps, where
+calls of their operation). `reachesW_of_site`
+([`Coverage/GeneratorMeanings.lean`](../Inox/Rules/Coverage/GeneratorMeanings.lean)) takes a site to `reachesW`
+under literals that make its blocker hold, where the definition of each blocker on the path makes its path and
+its condition hold (what `closeK` does with `(= b (and g c))`, `holds_path`), and the literals of each
+generated condition give the source ones their values (`Linked`). That is so where the generator keeps the
+condition as it is (`Keep`, `rec_keep`: operators and calls, negations, and the simple `ite`, conjunctions,
+disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they are): `linked_pos`,
+`linked_neg`, `linked_andG`, `linked_orG`. `site_red` puts these together under the literals that the check makes of the blocker (`Paths.under`,
+`Paths.withNorm`): where the certificate prints the model's clauses through the view of the instance
+(`PrintedAs`, `View`, [`Coverage/GeneratorPrinted.lean`](../Inox/Rules/Coverage/GeneratorPrinted.lean), which
+gives the definitions of the blockers, `defs_of_printed`), `red` gives the conditions of the path their values,
+and where the generator keeps the arguments of the call (`Keep`), the call that it emits is the plain source
+call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. It doesn't ask the literals to be coherent: where they
+clash (`clashK`), the blocker can't hold and the check accepts the call for that, so `site_red` takes
+`clashK K = false`, which also keeps `false` from holding (`noFalse_of_clashK`). `red_of_dec_clash`
+([`Coverage/GeneratorClash.lean`](../Inox/Rules/Coverage/GeneratorClash.lean)) gives the values from that,
+where the literals are closed under what `lits` makes of the connectives (`ClosedB`: those of `Paths.under`
+are, `closedB_under`; the copies that `Paths.withNorm` adds may not be, as `flatT` regroups conjunctions,
+`closedB_withNorm`) and where there is none of the two clashes that `clashK` doesn't look for
+(`NoHiddenClash`): a false conjunction whose operands reduce to true, and a true implication whose premise
+reduces to true and whose conclusion reduces to false. A `clashK` that compared each literal of a connective
+with the connective of its reduced operands would make both premises follow from `clashK K = false`. The path may have more blockers than `closeK` takes rounds: a round follows the
+definitions of all the literals that the one before made, so each definition on the path is at the end of a
+walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The blockers of the
+rows are constants through the view, as the generator makes them fresh (`Blk`, `bodyRows_blk`,
+`rowConst_of_blk`). The links of the conditions are asked only for those that the site is under (`WithinU`,
+`Within.used`), and `site_red_kept` gives them where these are kept (`KeptConds`) and so are the groups of
+operands of the conjunctions and disjunctions that the generator splits among them (`linkedIn_of_kept`); where
+they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_of_sites`
+([`Coverage/GeneratorAccept.lean`](../Inox/Rules/Coverage/GeneratorAccept.lean)) puts it into
+`enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
+(`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
+constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
+blockers, `KeptConds` and `KeptCalls`, `ClosedB` and `NoHiddenClash`, and the site. `enablesSemBQ_of_body`
+takes the rows, the fresh blockers and the site from the run of the generator on the body of the equation and
+the printed template (`PrintedAs`, `defs_of_printed`, `bodyRows_blk`, `bodySites_site`), which leaves the printed
+instance, `KeptConds`, `KeptCalls`, `ClosedB` and `NoHiddenClash`. Inox prints an instance as its template with
+one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
+`smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
+template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
+and the same for the recursive call with the arguments `(- 2 1)`: one view per instance. The other premise is that the view is the substitution of the parameters on the source terms.
+A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
+symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
+could take back to the source call: another place where the check may not find the call.
+The body must be tame (`Tame`), which leaves out these gaps, where
 the checker looks less far than the generator:
 
 1. a call in the condition of an assumption, which only `condReached` finds;
@@ -270,7 +312,11 @@ the checker looks less far than the generator:
 4. a path under a disjunction (the else branch of an `ite` whose condition is a conjunction, and their kin),
    which only the case split of `reachedInCases` finds;
 5. the else branch of an `ite` whose condition is an `ite`;
-6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole.
+6. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
+7. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
+   or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
+   `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
+   it, so `red` can't give the source condition a value.
 
 The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
 one), which is enough for each of its cases, so the size of the body is no premise.

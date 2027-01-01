@@ -162,6 +162,8 @@ structure TagEnv where
   lams : List SmtTerm → List SmtTerm := fun _ => []
   /-- functions that hold of every value, whose calls the bodies of the quantifiers may assume -/
   syms : List Id := []
+  /-- the terms that the lambdas that the query names by some terms capture, where quantifiers may be instantiated too -/
+  caps : List SmtTerm → List SmtTerm := fun _ => []
 
 /-- What `te` says of the terms holds in the model `M`: the clauses `te.typs` and `te.lams` and the
 equations `te.eqs` are true, the calls `te.vals` have values, the functions `te.syms` hold of every value, and one of
@@ -1694,6 +1696,7 @@ def instCheckAt (ext : Bool) (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   (!(Inox.Rules.pathsI r).alls.isEmpty || ((queryEv r).any fun q => !(condAlls q).isEmpty) ||
     !(quantEqs r).isEmpty) &&
   let ks0 := instTerms r (__eo_to_smt t)
+  let ks0 := ks0 ++ (te.caps ks0).filter fun u => !ks0.contains u
   let ks := ks0 ++ otherTerms r ks0 ++ if ext then (evalWits r te).filter fun u => !ks0.contains u else []
   let js := valueTerms ks
   (js.length != ks.length && instCheckOn ext r te t ks js) || instCheckOn ext r te t ks ks
@@ -2461,6 +2464,11 @@ def lamsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTe
   let ns := lamNames R r L
   etaClauses R r L ns ++ capClauses R r L (J ++ putDefCalls (tupCtors (dataOf r)) (freshDefs r) J) ns ns
 
+/-- What the lambdas of the query that variables among `ks` name capture. -/
+def capsOf (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
+  (((lamNames R r L).filter fun n => (n.ref matches .var _) && ks.contains n.code).flatMap fun n =>
+    (n.ref.capTerms L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (·.2.1)).uniqT
+
 /-- The equalities of the lambdas that the clauses `C` create with those of the query (`lamEqOf`), with the
 clauses that the calls `J`, which have values, don't fail (`calledClauses`), as those of equal lambdas
 don't either. -/
@@ -2497,7 +2505,7 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L (linkVals R r L J), vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqs R r L,
-    lams := lamsOf R r L J }
+    lams := lamsOf R r L J, caps := capsOf R r L }
 
 /-- The body of a function without equations whose calls the graph doesn't answer has the checks that
 `freeChecks` reads off it. -/
@@ -3212,13 +3220,18 @@ theorem lamsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
   have hn : lamNamesIn { R with interps := is } r L C = lamNamesIn R r L C := by rw [lamNamesIn_interps]
   simp only [lamsOf, lamEqOf_interps, etaClauses_interps, capClauses_interps, hn, lamNames_interps]
 
+theorem capsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    capsOf { R with interps := is } r L = capsOf R r L := by
+  funext ks
+  simp only [capsOf, lamNames_interps]
+
 unseal Inox.Joined.Link.rtypSym in
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
   unfold teOf
   simp only [refs_interps, typsC_interps, linkAlts_interps, valuesOf_interps,
     linkVals_interps, callEqs_interps, lamsOf_interps,
-    lamTab_interps, typedWith_interps, typedAppsX_interps]
+    lamTab_interps, typedWith_interps, typedAppsX_interps, capsOf_interps]
   rfl
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -3361,7 +3374,7 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
-    eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J }
+    eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J, caps := capsOf R r L }
 
 /-- `plainX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
 def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig)
