@@ -1356,4 +1356,119 @@ theorem mergeLoop_cs {b1 : SmtTerm} (hb1 : Blk o b1) (ms : List (SmtTerm × SmtT
 
 end
 
+section
+variable {o : Ops} {D : MA} {p : SmtTerm} {n : Nat} (hO : CallHyp o) (hA : ArgRunS o n)
+include hO hA
+
+omit hO hA in
+theorem mem_drop_of_le {α : Type} {l : List α} {m k : Nat} (h : m ≤ k) {x : α} (hx : x ∈ l.drop k) : x ∈ l.drop m := by
+  have : l.drop k = (l.drop m).drop (k - m) := by rw [List.drop_drop]; congr 1; omega
+  rw [this] at hx; exact List.mem_of_mem_drop hx
+
+omit hO hA in
+theorem callsOf_mem {gs : List (SmtTerm × SmtTerm × Tag)} {y : SmtTerm × List SmtTerm} (h : y ∈ callsOf o gs) :
+    ∃ x ∈ gs, hiddenTag x.2.2 = false ∧ y.1 ∈ fnCalls o 1000 x.2.1 := by
+  unfold callsOf at h
+  dsimp only at h
+  obtain ⟨fi, hfi, rfl⟩ := List.mem_map.mp h
+  obtain ⟨⟨b, fi'⟩, ho, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hfi)
+  obtain ⟨q, hq, hbf⟩ := List.mem_flatMap.mp ho
+  obtain ⟨c, hc, he⟩ := List.mem_map.mp hbf
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl⟩ := he
+  rw [List.mem_filter] at hq
+  exact ⟨q, hq.1, by simpa using hq.2, hc⟩
+
+omit hO hA in
+theorem mem_drop_take_append {α : Type} {l r : List α} {m k : Nat} (hm : m ≤ k) (hk : k ≤ l.length) {x : α}
+    (hx : x ∈ (l.take k ++ r).drop m) : x ∈ l.drop m ∨ x ∈ r := by
+  rw [List.drop_append_of_le_length (by simp; omega)] at hx
+  rcases List.mem_append.mp hx with hx | hx
+  · left
+    rw [List.drop_take] at hx
+    exact List.mem_of_mem_take hx
+  · exact .inr hx
+
+/-- **`mergeCalls` inside the run**, after a run from `s0` whose new clauses from the `k0`-th are the branches:
+those of the then branch on the then side of the conditional on `b1`, those of the else branch on the else side,
+and without lets. -/
+theorem mergeCalls_cs {b1 : SmtTerm} (hb1 : Blk o b1) {s0 s : St} (hqp : Thr s D.q p) (hs0 : CS o D p s0 s)
+    {k0 k1 : Nat} (h0 : s0.clauses.guarded.length ≤ k0) (h01 : k0 ≤ k1) (h1 : k1 ≤ s.clauses.guarded.length)
+    (hT : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), hiddenTag x.2.2 = false → Side s.clauses x.1 b1 true)
+    (hE : ∀ x ∈ s.clauses.guarded.drop k1, hiddenTag x.2.2 = false → Side s.clauses x.1 b1 false)
+    (hN : ∀ x ∈ s.clauses.guarded.drop k0, hiddenTag x.2.2 = false → NoLets x.2.1) :
+    CS o D p s0 (G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1 s).2 := by
+  unfold G.mergeCalls
+  simp only [bind_run', get_run']
+  by_cases hz : (toMerge o ((s.clauses.guarded.drop k0).take (k1 - k0)) (s.clauses.guarded.drop k1)).isEmpty = true
+  · simp only [hz, ↓reduceIte, pure_run']; exact hs0
+  simp only [hz, Bool.false_eq_true, ↓reduceIte, bind_run', modifyC_run']
+  have hnew : ∀ x ∈ s.clauses.guarded.drop k0, hiddenTag x.2.2 = false → Thr s p x.1 ∧ Kn o D s.clauses x.1 x.2.1 :=
+    fun x hx hh => hs0.cls x (mem_drop_of_le h0 hx) hh
+  have hTm : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), x ∈ s.clauses.guarded.drop k0 :=
+    fun x hx => List.mem_of_mem_take hx
+  have hEm : ∀ x ∈ s.clauses.guarded.drop k1, x ∈ s.clauses.guarded.drop k0 := fun x hx => mem_drop_of_le h01 hx
+  generalize hsA : { s with clauses := { s.clauses with guarded := s.clauses.guarded.take k0 } } = sA
+  have hcA : CSub s.clauses sA.clauses := by rw [← hsA]; exact ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩
+  have hTok : TOkR o D p sA.clauses b1 ((s.clauses.guarded.drop k0).take (k1 - k0)) true := fun x hx ht =>
+    ⟨((hnew x (hTm x hx) ht).2).mono hcA, (hT x hx ht).mono hcA, Desc.mono hcA (hnew x (hTm x hx) ht).1, hN x (hTm x hx) ht⟩
+  have hEok : TOkR o D p sA.clauses b1 (s.clauses.guarded.drop k1) false := fun x hx ht =>
+    ⟨((hnew x (hEm x hx) ht).2).mono hcA, (hE x hx ht).mono hcA, Desc.mono hcA (hnew x (hEm x hx) ht).1, hN x (hEm x hx) ht⟩
+  have hP : PairsOkR o D p sA.clauses b1
+      (toMerge o ((s.clauses.guarded.drop k0).take (k1 - k0)) (s.clauses.guarded.drop k1)) := by
+    intro q hq
+    obtain ⟨hq1, hq2⟩ := mem_toMerge hq
+    have side : ∀ {L : List (SmtTerm × SmtTerm × Tag)} {y : SmtTerm × List SmtTerm} {u : Bool},
+        TOkR o D p sA.clauses b1 L u → y ∈ callsOf o L →
+          (∀ b ∈ y.2, Kn o D sA.clauses b y.1 ∧ Side sA.clauses b b1 u ∧ Desc sA.clauses p b) ∧ NoLets y.1 := by
+      intro L y u hL hy
+      refine ⟨fun b hb => ?_, ?_⟩
+      · obtain ⟨x, hx, hh, rfl, hf⟩ := blockers_of_callsOf hy b hb
+        obtain ⟨hk, hs, hd, _⟩ := hL x hx hh
+        exact ⟨fun fi h => hk fi (callIn_of_fnCalls hf fi h), hs, hd⟩
+      · obtain ⟨x, hx, hh, hf⟩ := callsOf_mem hy
+        exact (subT_fnCalls 1000 hf).free (hL x hx hh).2.2.2
+    exact ⟨side hTok hq1, side hEok hq2⟩
+  have hcsA : CS o D p s0 sA := by
+    rw [← hsA]
+    refine ⟨⟨hs0.grow.next, ?_, hs0.grow.paths, hs0.grow.defs⟩, hs0.means, fun x hx hh => ?_, fun y hy => ?_⟩
+    · obtain ⟨t, ht⟩ := hs0.grow.guarded
+      refine ⟨(s.clauses.guarded.take k0).drop s0.clauses.guarded.length, ?_⟩
+      conv => rhs; rw [← List.take_append_drop s0.clauses.guarded.length (s.clauses.guarded.take k0)]
+      rw [List.take_take, Nat.min_eq_left h0, ← ht, List.take_left]
+    · have hx' : x ∈ s.clauses.guarded.drop s0.clauses.guarded.length := by
+        rw [List.drop_take] at hx; exact List.mem_of_mem_take hx
+      exact ⟨(hs0.cls x hx' hh).1, Kn.mono (c := s.clauses) (c' := { s.clauses with guarded := s.clauses.guarded.take k0 }) ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩ (hs0.cls x hx' hh).2⟩
+    · exact ⟨(hs0.pth y hy).1, (hs0.pth y hy).2.1, Kn.mono (c := s.clauses) (c' := { s.clauses with guarded := s.clauses.guarded.take k0 }) ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩ (hs0.pth y hy).2.2⟩
+  have hqA : Thr sA D.q p := by rw [← hsA]; exact hqp
+  obtain ⟨hl1, hl4, hl5⟩ := mergeLoop_cs hO hA hb1 s.clauses.meanings _ _ [] _ _ sA hqA hTok hEok hP (fun _ h => by cases h)
+  generalize G.mergeLoop o (fun q a => rec o n q [] a none) b1 s.clauses.meanings _ _ [] _ _ sA = R at *
+  obtain ⟨⟨T', E'⟩, s2⟩ := R
+  dsimp only at *
+  have hsAlen : sA.clauses.guarded.length = k0 := by rw [← hsA]; simp; omega
+  have hc02 : CS o D p s0 s2 := hcsA.trans hl1
+  have hc2 : CSub s2.clauses { s2.clauses with guarded := s.clauses.guarded.take k0 ++ T' ++ E' ++ s2.clauses.guarded.drop k0 } :=
+    ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩
+  have hgA : sA.clauses.guarded = s.clauses.guarded.take k0 := by rw [← hsA]
+  refine ⟨⟨hc02.grow.next, ?_, hc02.grow.paths, hc02.grow.defs⟩, hc02.means, fun x hx hh => ?_, fun y hy => ?_⟩
+  · obtain ⟨t, ht⟩ := hcsA.grow.guarded
+    rw [hgA] at ht
+    exact ⟨_, by rw [List.append_assoc, List.append_assoc, ← ht, List.append_assoc]⟩
+  · have hx' : x ∈ (s.clauses.guarded.take k0 ++ (T' ++ E' ++ s2.clauses.guarded.drop k0)).drop
+        s0.clauses.guarded.length := by simpa [List.append_assoc] using hx
+    have hc3 : CSub s.clauses { s2.clauses with guarded := s.clauses.guarded.take k0 ++ T' ++ E' ++ s2.clauses.guarded.drop k0 } :=
+      hcA.trans (hl1.csub.trans hc2)
+    rcases mem_drop_take_append h0 (by omega) hx' with hx | hx
+    · obtain ⟨ht, hk⟩ := hs0.cls x hx hh
+      exact ⟨(hl1.thr (by rw [← hsA]; exact ht) : Thr s2 p x.1), hk.mono hc3⟩
+    · rcases List.mem_append.mp hx with hx | hx
+      · rcases List.mem_append.mp hx with hx | hx
+        · exact ⟨(hl4 x hx hh).2.2.1, (hl4 x hx hh).1.mono hc2⟩
+        · exact ⟨(hl5 x hx hh).2.2.1, (hl5 x hx hh).1.mono hc2⟩
+      · rw [← hsAlen] at hx
+        exact ⟨(hl1.cls x hx hh).1, (hl1.cls x hx hh).2.mono hc2⟩
+  · exact ⟨(hc02.pth y hy).1, (hc02.pth y hy).2.1, (hc02.pth y hy).2.2.mono hc2⟩
+
+end
+
 end Inox.Rules.Coverage.Gen
