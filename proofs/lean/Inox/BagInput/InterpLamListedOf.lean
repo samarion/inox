@@ -100,7 +100,7 @@ function of the coverage, at the instances `interpInsts`: the oracle that lists 
 input that aren't pure lists it, it is closed, it has no type parameters where the body has none (`hbT`), in a closed
 input (`hcl`) whose interpretations mention none (`InterpsGround`), and its body has the encoding of the type of the
 body of the input. -/
-theorem interpLamListed_of {O : Oracle} (hO : O.Sound) (hi : Re.interps = allInterps C R0 Re)
+theorem interpLamListed_at {O : Oracle} (hO : O.Sound) (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
@@ -114,23 +114,22 @@ theorem interpLamListed_of {O : Oracle} (hO : O.Sound) (hi : Re.interps = allInt
     {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {b : Expr}
     (hp : pure_expr R0.sorts b = false)
     (hl : lookup_interpretation R0.interps f [] = .Ok (.Interpretation f us qs pts r b))
-    (hT : ∃ T, unintTyOf R0 f = some T) (hu : ∃ e ∈ C.sig.unint, e.1 = f)
+    {T : Ty} (hT : unintTyOf R0 f = some T) (hu : ∃ e ∈ C.sig.unint, e.1 = f)
     (hcl : TypeOfSubst.closedCheck R0.program = true) (hIG : InterpsGround R0) (hbT : noTPE b = true) :
-    ∃ gi, instances_ok R0.program gi gi = true ∧
-      (∃ U, type_of R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b = some U) ∧
+    instances_ok R0.program (interpInsts C R0 T qs b) (interpInsts C R0 T qs b) = true ∧
+      (∃ U, type_of R0.program (interpInsts C R0 T qs b) [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b = some U) ∧
       mem_lambda (encParams C.names (zip_params qs (erase_all pts)))
-        (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) []
+        (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs b) [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) []
         (Ls ++ nonPureEntries Re.program) = true ∧
       (∀ x, occurs_free x (.Lambda (encParams C.names (zip_params qs (erase_all pts)))
-        (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b)) = false) ∧
+        (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs b) [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b)) = false) ∧
       entryClosed (encParams C.names (zip_params qs (erase_all pts)))
-        (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) [] = true ∧
-      ∀ U, type_of R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b = some U →
+        (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs b) [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) [] = true ∧
+      ∀ U, type_of R0.program (interpInsts C R0 T qs b) [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b = some U →
         ∃ ge, instances_ok Re.program ge ge = true ∧
           type_of Re.program ge [] (lamBodyCtx [] (encParams C.names (zip_params qs (erase_all pts))) [])
-            (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) =
+            (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T qs b) [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) =
             some (encTy C.names U) := by
-  obtain ⟨T, hT⟩ := hT
   obtain ⟨⟨f', is, ks, k0⟩, hue, rfl⟩ := hu
   have hF := progFit_of hb hpf hef
   obtain ⟨hmi, _, _, _, _, hie⟩ := lookup_interpretation_mem hl
@@ -163,7 +162,7 @@ theorem interpLamListed_of {O : Oracle} (hO : O.Sound) (hi : Re.interps = allInt
   have hEn' := interpInsts_spec hEn
   obtain ⟨hgt, -, hty, hgf, -⟩ := hEn'
   simp only [interpCtx] at hty
-  refine ⟨interpInsts C R0 T qs b, hgt, ⟨_, hty⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨hgt, ⟨_, hty⟩, ?_, ?_, ?_, ?_⟩
   · -- the oracle lists it
     have := mem_nonPureEntries_of hi hGP Ls hl hT ⟨_, hue, rfl⟩ hp (encLamBody_nonPure_qskel (hQS.qskel hmi) hp)
     rwa [erase_all_enc, erase_all_erase_all, ← encParams_zip] at this
@@ -204,5 +203,39 @@ theorem interpLamListed_of {O : Oracle} (hO : O.Sound) (hi : Re.interps = allInt
       (by rw [erase_all_enc, erase_all_erase_all])]
     rw [← encParams_zip]
     exact encLamBody_typed hdb hty (erase_erase _) htb
+
+/-- `interpLamListed_at` with some instances. -/
+theorem interpLamListed_of {O : Oracle} (hO : O.Sound) (hi : Re.interps = allInterps C R0 Re)
+    (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDeclGen C R0) (hE : InterpsEncodable C R0)
+    (h : unintDeclCheckP C R0 = true) (hud : unintDeclCheck C R0 = true)
+    (hIF : InstsFit C.names (K_of C) R0.program Re.program)
+    (hid : InterpsDeclared R0) (hW0 : InterpsWf R0.program)
+    (hQS : InterpsQSkel R0) (hit : InputRead.InterpsTyped O R0)
+    (hGP : ∀ f, guardCheck C R0 Re f = true → pure_expr R0.sorts (inBody R0 f) = true)
+    (Ls : List LambdaEntry)
+    {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {b : Expr}
+    (hp : pure_expr R0.sorts b = false)
+    (hl : lookup_interpretation R0.interps f [] = .Ok (.Interpretation f us qs pts r b))
+    (hT : ∃ T, unintTyOf R0 f = some T) (hu : ∃ e ∈ C.sig.unint, e.1 = f)
+    (hcl : TypeOfSubst.closedCheck R0.program = true) (hIG : InterpsGround R0) (hbT : noTPE b = true) :
+    ∃ gi, instances_ok R0.program gi gi = true ∧
+      (∃ U, type_of R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b = some U) ∧
+      mem_lambda (encParams C.names (zip_params qs (erase_all pts)))
+        (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) []
+        (Ls ++ nonPureEntries Re.program) = true ∧
+      (∀ x, occurs_free x (.Lambda (encParams C.names (zip_params qs (erase_all pts)))
+        (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b)) = false) ∧
+      entryClosed (encParams C.names (zip_params qs (erase_all pts)))
+        (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) [] = true ∧
+      ∀ U, type_of R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b = some U →
+        ∃ ge, instances_ok Re.program ge ge = true ∧
+          type_of Re.program ge [] (lamBodyCtx [] (encParams C.names (zip_params qs (erase_all pts))) [])
+            (encLamBody C.names (K_of C) R0.program gi [] (lamBodyCtx [] (zip_params qs (erase_all pts)) []) b) =
+            some (encTy C.names U) := by
+  obtain ⟨T, hT⟩ := hT
+  exact ⟨_, interpLamListed_at hO hi hb hpf hef hdc hUD hE h hud hIF hid hW0 hQS hit hGP Ls hp hl hT hu hcl hIG hbT⟩
 
 end Inox.BagInput
