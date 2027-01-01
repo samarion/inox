@@ -848,15 +848,15 @@ def genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat := 0
 `start` (`QuantificationTemplate`), where the quantified values lie in their types where `dom` holds:
 `(=> start (=> dom p))`, or where negative, `(=> start (= inst (=> dom p)))` with the literal `inst`
 of its instances; where its evaluation may fail (`failing`), `p` is `(or p fails)` with the literal
-`fails` of its failure, and its failures are not asserted not to hold. An instance is the template at
-the arguments of a matcher, under the blocker of the matcher, and a counterexample is the negative
-template at fresh values. -/
+`fails` of its failure (`orOf`, as Inox's `Or` prints), and its failures are not asserted not to hold.
+An instance is the template at the arguments of a matcher, under the blocker of the matcher, and a
+counterexample is the negative template at fresh values. -/
 def genQuant (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (next : Nat := 0) :
     Clauses × Nat :=
   let (p, s) := (rec o (genFuel e) start [] e none).run { next }
   let c := s.clauses
   let fails := o.fresh s.next "fails" .Bool
-  let body := SmtTerm.imp dom (if failing then .or p fails else p)
+  let body := SmtTerm.imp dom (if failing then orOf [p, fails] else p)
   let (res, tag) : SmtTerm × Tag := match inst with
     | some i => (.eq i body, ("forall", "instance"))
     | none => (body, ("forall", "body"))
