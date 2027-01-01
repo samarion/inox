@@ -426,8 +426,10 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   of a call goes through the assumption of the negation of `q`, alone or in a conjunction, with another name for its
   variable (`alphaQ`), `q` fails (`bodyCxB_sound`), and so does `ψ`, by the clause `(=> ψ q)` of the step. This
   holds in programs without refinements only, as `bodyInst` does. A function whose equation in the query gives a
-  quantified proposition under an assumption, `(assume (< x y) (not (forall ...)))`, isn't read as a body of the
-  fragment yet: its signature is a proposition's only where the body is one at its head (`BackHints.propE`).
+  quantified proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a
+  predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), but the link doesn't
+  lower the body of the input, an `Assume` of the Boolean around the call of a predicate, to it yet (`PolLow.blow` has
+  no case of an `Assume` of the input).
 
 ## Maps with finite key sorts
 
