@@ -37,27 +37,6 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## Values of the input lowered to values of the refined program of Logos -/
 
-/-- The refinements `Rf` of the fields `fs'` of the constructor `c'` of Logos, position by
-position: none, or that of the field of `fs` of the input where its type parameters are the
-types of `σ`, a refinement by a predicate on the value alone. -/
-def refPos (F : List FunDef) (Rf : List Refinement) (I : Id → Option Id) (c' : Id) (σ : List (Id × Ty)) :
-    List Param → List (Id × Ty) → Bool
-  | [], [] => true
-  | .Param _ T :: fs, (f', _) :: fs' =>
-    (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
-      | none => true
-      | some (_, _, y, q) => match Inox.Simplified.substTy σ T with
-        | .RefinementType y' U p => y' == y && (Inox.Lowered.exprEq 100 p q &&
-            Inox.Input.pureExprCheck y p ||
-          -- a refinement, maybe of a chain of refinements, refined in Logos by the conjunction of
-          -- their predicates, with their assumptions as conjunctions
-          chainPure F y U p && Inox.Lowered.exprEq 100 (normTop (chainPred F y U p)) q)
-        | .ADTType s [] => match q with
-          | .FunctionInvocation g [] [.Variable y'] => y' == y && I s == some g
-          | _ => false
-        | _ => false) && refPos F Rf I c' σ fs fs'
-  | _, _ => false
-
 theorem fieldTyOk_noFn {M : List (Ty × Id)} {T' : Ty} : ∀ {U : Ty}, fieldTyOk M U T' = true →
     isFnTy U = false ∧ npTy false T' = true
   | .RefinementType _ U _, h => by
@@ -90,37 +69,6 @@ theorem lowOf_alike {cd : Ty → Value → Int} {K : CMap} {v w : Value}
     | exact .inl rfl
     | exact absurd rfl (ha _ _ _)
     | exact hv.elim
-
-/-- The constructors of the sorts of the input of the types of `M`, which `K` lowers, have fields
-of `refPos` with those of Logos at the type arguments of the type. -/
-def RefCtors (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data)
-    (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Prop :=
-  ∀ s Ts s', (Ty.ADTType s Ts, s') ∈ M → ∀ c fs c' d i fs' s0 tparams inv eq,
-    lookup_ctor cs c = .Ok (.Constructor c s fs) → lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) →
-    K c (erase_all Ts) = some c' → findCtor D c' = some (d, i, fs') → refPos fns Rf I c' (tparams.zip Ts) fs fs' = true
-
-/-- `RefCtors`, as it is checked. -/
-def refCtorsCheck (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
-    (D : List Data) (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Bool :=
-  M.all fun
-    | (.ADTType s Ts, _) => match lookup_sort ss s with
-      | .Ok (.Sort _ tparams _ _) => cs.all fun
-        | .Constructor c s1 fs => s1 != s || match K c (erase_all Ts) with
-          | some c' => match findCtor D c' with
-            | some (_, _, fs') => refPos fns Rf I c' (tparams.zip Ts) fs fs'
-            | none => true
-          | none => true
-      | _ => true
-    | _ => true
-
-theorem refCtors_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {K : CMap}
-    {D : List Data} {Rf : List Refinement} {I : Id → Option Id} {M : List (Ty × Id)}
-    (h : refCtorsCheck fns cs ss K D Rf I M = true) : RefCtors fns cs ss K D Rf I M := by
-  intro s Ts s' hm c fs c' d i fs' s0 tparams inv eq hc hs hK hf
-  have h1 := List.all_eq_true.mp h _ hm
-  simp only [hs] at h1
-  have h2 := List.all_eq_true.mp h1 _ (lookup_ctor_mem hc).1
-  simpa [hK, hf] using h2
 
 /-- A value of a type that resolves to a refinement satisfies its predicate. -/
 theorem has_type_refined {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {y : Id} {U : Ty}

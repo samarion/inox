@@ -4577,12 +4577,61 @@ def tabSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   let ns := plainNames (dataOf r) Rf
   plainFields (dataOf r) Rf ns && mapsPlain L.τs L.μ ns (L.mapFree R r) T)
 
+/-- The entry `(T, s')` of a map of types of datatypes to datatypes of `D`, as `dataMapOk` checks it: the
+constructors of its sort are matched with those of `s'`, of fields that `M` lowers. -/
+def dataEntryOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data)
+    (M : List (Ty × Id)) (e : Ty × Id) : Bool :=
+  match e with
+  | (T, s') => match T with
+    | .ADTType s tps => match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => cs.all fun
+        | .Constructor c s1 fs => s1 != s || match K c (erase_all tps) with
+          | some c' => match findCtor D c' with
+            | some (d, _, fs') =>
+              d.name == s' && (fieldsMatch M (Inox.Simplified.substParams (tparams.zip tps) fs) fs' &&
+                fs.all fun
+                  | .Param _ T => Inox.Lowered.tyEq 100 (erase (Inox.Simplified.substTy (tparams.zip tps) T))
+                      (erase (esubst (fun x => (tparams.zip tps).lookup x) T)))
+            | none => false
+          | none => false
+      | _ => false
+    | .RefinementType x (.ADTType s tps) (.BooleanLiteral true) =>
+      x == "" && !M.any fun p => Inox.Lowered.tyEq 100 p.1 (.ADTType s tps)
+    | _ => false
+
+theorem dataMapOk_entries {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id}
+    {D : List Data} {M : List (Ty × Id)} (h : ∀ e ∈ M, dataEntryOk cs ss K D M e = true) :
+    dataMapOk cs ss K D M = true :=
+  List.all_eq_true.mpr h
+
+/-- The types of datatypes of the input that the lowering matches with datatypes of the query, those with
+function values in their fields too, whose fields are lowered to those of the query with the refinements
+that these have: any lowering of a value of such a type is typed in the program of the query. -/
+def Link.refData (L : Link) (R : InputRead) (r : TermSteps) : List (Ty × Id) :=
+  let K := (L.sig R).ctors
+  let Rf := L.refinements R
+  let I := invLowFn R r L
+  filterFix (fun S e => dataEntryOk R.ctors R.sorts K (dataOf r) S e &&
+    refCtorsCheck R.funs R.ctors R.sorts K (dataOf r) Rf I [e]) (L.μ.length + 1)
+    (L.μ.map fun p => (unRich p.1, p.2))
+
+theorem Link.refData_spec (L : Link) (R : InputRead) (r : TermSteps) :
+    dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refData R r) = true ∧
+      RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) (invLowFn R r L)
+        (L.refData R r) := by
+  have h := filterFix_all (ok := fun S e => dataEntryOk R.ctors R.sorts (L.sig R).ctors (dataOf r) S e &&
+    refCtorsCheck R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) (invLowFn R r L) [e])
+    (n := L.μ.length + 1) (S := L.μ.map fun p => (unRich p.1, p.2)) (by simp)
+  have h' := fun e he => Bool.and_eq_true_iff.mp (List.all_eq_true.mp h e he)
+  exact ⟨dataMapOk_entries fun e he => (h' e he).1, fun s Ts s' hm =>
+    refCtors_of (K := (L.sig R).cmap) (h' _ hm).2 s Ts s' (List.mem_singleton.mpr rfl)⟩
+
 /-- The values of the sort of the parameter of the typing symbol `g` that it holds of are typed in the
 program of the query: the sort lowers its type at a plain kind (`fieldTyOk`), or is that of the
 integers of the codes for a type of functions, or of a set or a map at its kind (`elemSym`), of tuples
 of primitive values (`tupSym`), of a wrapper of a type parameter, of values with function values
-inside, at their kind, without refined fields (`plainSym`), or of a map over keys of a kind of tables
-(`tabSym`). -/
+inside, at their kind, without refined fields (`plainSym`), of a map over keys of a kind of tables
+(`tabSym`), or of a datatype that may have both refined fields and function values (`Link.refData`). -/
 def symSortOk (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) => (freeSigs r).all fun s => s.name != g || match s.params.map Prod.snd with
     | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
@@ -4590,7 +4639,8 @@ def symSortOk (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bo
       k.plain && tupSym (dataOf r) T A ||
       wrapSymOk R r L k A ||
       ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A) ||
-      (tabElemK L.τ (L.ds R) T).any (k.eqB ·) && tabSym R r L T A
+      (tabElemK L.τ (L.ds R) T).any (k.eqB ·) && tabSym R r L T A ||
+      k.plain && fieldTyOk (L.refData R r) T A
     | _ => false
 
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values

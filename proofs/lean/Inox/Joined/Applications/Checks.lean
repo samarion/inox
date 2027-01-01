@@ -1263,14 +1263,16 @@ theorem tysCheck_symTy {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
 /-- The parameter sort of a typing symbol of `symSortOk` lowers its type, at a plain kind, or is the
 integers of the codes of the values of a type of functions, or is the sort of a type of elements
 (`elemSym`), or of tuples of primitive values, or a wrapper's, or one without refined fields
-(`plainSym`), or of a map over keys of a kind of tables (`tabSym`). -/
+(`plainSym`), or of a map over keys of a kind of tables (`tabSym`), or of a datatype of
+`Link.refData`. -/
 theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : symSortOk R r L (g, k, T) = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
       (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
         ekIs L.τ (L.ds R) T k = true ∧ elemSym R r L T A = true ∨
         tupSym (dataOf r) T A = true ∨ wrapSymOk R r L k A = true ∨
-        plainSym R r L T A = true ∨ tabSym R r L T A = true) := by
+        plainSym R r L T A = true ∨ tabSym R r L T A = true ∨
+        k.plain = true ∧ fieldTyOk (L.refData R r) T A = true) := by
   simp only [symSortOk, List.all_eq_true] at hc
   have h := hc s hs
   simp only [Bool.or_eq_true, bne_iff_ne, ne_eq] at h
@@ -1282,7 +1284,7 @@ theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k :
       intro hm
       refine ⟨A, rfl, ?_⟩
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
-      rcases hm with ((((⟨hk, hm | ⟨-, hm⟩⟩ | hm) | ⟨-, hm⟩) | hm) | ⟨-, hm | hm⟩) | ⟨-, hm⟩
+      rcases hm with (((((⟨hk, hm | ⟨-, hm⟩⟩ | hm) | ⟨-, hm⟩) | hm) | ⟨-, hm | hm⟩) | ⟨-, hm⟩) | hm
       · exact .inl ⟨hk, .inl hm⟩
       · exact .inl ⟨hk, .inr (by cases A <;> simp_all)⟩
       · exact .inr (.inl hm)
@@ -1290,7 +1292,8 @@ theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k :
       · exact .inr (.inr (.inr (.inl hm)))
       · exact .inr (.inr (.inr (.inr (.inl hm))))
       · exact .inr (.inr (.inl hm))
-      · exact .inr (.inr (.inr (.inr (.inr hm))))
+      · exact .inr (.inr (.inr (.inr (.inr (.inl hm)))))
+      · exact .inr (.inr (.inr (.inr (.inr (.inr hm)))))
     | [] => simp
     | _ :: _ :: _ => simp
 
