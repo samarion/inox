@@ -1343,6 +1343,11 @@ structure Hyp (o : Ops) : Prop where
   noInv : ∀ t, (o.partialFns && o.construction t && (o.guard t).isSome) = false
   /-- no assumption is lifted out of a quantifier, as in Inox by default -/
   noLift : ∀ e, o.liftAsm e = ([], e)
+  /-- no call is merged (`mergeCalls`): a gap. A merged call `v = f(args)` is guarded by the disjunction `bm`
+  of the blockers of the calls it merges, which is no path of the clauses, and its arguments are the
+  conditionals of theirs (`ifC`), which no site of `e₀` is: the checker reaches it only through the cases on
+  the branches (`reachedInCases`), not through `reachedBy`. -/
+  noMerge : ∀ t, o.fnCall t = false
 
 /-- The last case of `rec` is the operation's (`recOp`) at `e`: not an equality of quotients, a read of a
 representative, a construction of a quotient or a construction with an invariant. -/
@@ -1637,6 +1642,10 @@ def Mono (pre : List PathRow → Prop) : Prop := ∀ P P', Sub P P' → pre P �
 theorem spec_pure {α : Type} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop} {a : α}
     (h : ∀ P, pre P → Q P a) : Spec o start e₀ (pure a : G α) pre Q :=
   fun _ hs hp => ⟨hs, Sub.refl _, h _ hp⟩
+
+theorem spec_get_bind {β : Type} {f : St → G β} {pre : List PathRow → Prop} {R : List PathRow → β → Prop}
+    (h : ∀ s, Spec o start e₀ (f s) pre R) : Spec o start e₀ (get >>= f) pre R :=
+  fun st hs hp => h st st hs hp
 
 theorem spec_bind {α β : Type} {m : G α} {f : α → G β} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
     {R : List PathRow → β → Prop} (hpre : Mono pre) (hm : Spec o start e₀ m pre Q)
@@ -3065,10 +3074,13 @@ theorem spec_free : ∀ n : Nat,
           refine spec_bindT (hrec p fs c none hc hlc) fun c' hc' => ?_
           refine spec_bindT (spec_defineT _ _ hb1.2 hc'.1) fun _ _ => ?_
           refine spec_bindT (spec_defineT _ _ hb2.2 (noCall_notC hO hc'.1)) fun _ _ => ?_
+          refine spec_get_bind fun _ => ?_
           refine spec_bindT (spec_own (hrec b1 _ t pol ht hlt)) fun t' ht' => ?_
           refine spec_bindT (spec_guardedT _ (noCall_eq hO hr.1 ht'.1)) fun _ _ => ?_
+          refine spec_get_bind fun _ => ?_
           refine spec_bindT (spec_own (hrec b2 _ el pol hel hlel)) fun el' hel' => ?_
           refine spec_bindT (spec_guardedT _ (noCall_eq hO hr.1 hel'.1)) fun _ _ => ?_
+          rw [mergeCalls_none hO.noMerge _ _ _ _, pure_bind]
           exact spec_bindT (spec_meaning _ _) fun _ _ => spec_pureT ⟨hr.1, fun _ => hr.2.1⟩
     · cases ms with
       | nil => rw [recLets]; exact spec_post (hrec p fs b pol hb hlb) fun _ _ h => ⟨h.1, fun _ hbb => h.2 hbb⟩
@@ -3526,18 +3538,21 @@ theorem spec_rec : ∀ n : Nat,
             by omega, fun L' s hs hw => hctx L' s hs (.iteCond hmk hw), fun h => by cases h⟩))) fun c' => ?_
           refine spec_bind (by mono) (spec_define _ _ (by mono) hb1 fun P hp => hp.2.1) fun _ => ?_
           refine spec_bind (by mono) (spec_define _ _ (by mono) hb2 fun P hp => calls_notC hO hp.1.2.1) fun _ => ?_
+          refine spec_get_bind fun _ => ?_
           refine spec_bind (by mono) (spec_own (spec_pre (hrec b1 _ t pol (L ++ [(c, true)]) true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]),
             by omega, fun L' s hs hw => by
               have := hctx ((c, true) :: L') s hs (.iteThen hmk (by simp) (hw.mono fun x hx => by simp [hx]))
               simpa using this, fun h => by cases h⟩)) fun P hp =>
             PathLits.step hp.1.1.1 hp.1.2 (Origin.pos ⟨n, p, fs, none, hp.1.1.2.2⟩))) fun t' => ?_
           refine spec_bind (by mono) (spec_guarded _ _ _ fun P hp => calls_eq hO hr hp.2) fun _ => ?_
+          refine spec_get_bind fun _ => ?_
           refine spec_bind (by mono) (spec_own (spec_pre (hrec b2 _ el pol (L ++ [(c, false)]) true (.inr ⟨ht.arg (by simp [argsOf]) (by simp [visited, argsOf]),
             by omega, fun L' s hs hw => by
               have := hctx ((c, false) :: L') s hs (.iteElse hmk (by simp) (hw.mono fun x hx => by simp [hx]))
               simpa using this, fun h => by cases h⟩)) fun P hp =>
             PathLits.step hp.1.1.1.1.1 hp.1.1.2 (Origin.neg ⟨n, p, fs, none, hp.1.1.1.1.2.2⟩))) fun el' => ?_
           refine spec_bind (by mono) (spec_guarded _ _ _ fun P hp => calls_eq hO hr hp.2) fun _ => ?_
+          rw [mergeCalls_none hO.noMerge _ _ _ _, pure_bind]
           exact spec_bind (by mono) (spec_meaning _ _) fun _ => spec_pure fun _ _ => calls_of_noCall hr
     · rw [recAnd]
       have hflat := simpleGroups_flatten o fs ps conjunctsF

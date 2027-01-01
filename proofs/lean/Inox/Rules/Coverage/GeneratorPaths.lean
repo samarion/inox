@@ -861,6 +861,26 @@ theorem ok_mergedArg {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
         ok_bind (ok_guarded _ _ _ fun _ => free_eq hG.leafy hav ha) fun _ _ =>
         ok_bind (ok_meaning _ _) fun _ _ => ok_pure hav
 
+theorem fnCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) : ∀ n t, fnCalls o n t = []
+  | 0, _ => rfl
+  | n + 1, t => by
+    unfold fnCalls
+    simp only [h, Bool.false_eq_true, ↓reduceIte, List.flatMap_eq_nil_iff]
+    exact fun a _ => fnCalls_none h n a
+
+/-- Where no call is merged, `mergeCalls` keeps the state. -/
+theorem mergeCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) (r : SmtTerm → SmtTerm → G SmtTerm)
+    (cond : SmtTerm) (k0 k1 : Nat) : G.mergeCalls o r cond k0 k1 = pure () := by
+  have hc : ∀ gs, callsOf o gs = [] := fun gs => by
+    unfold callsOf
+    simp only [fnCalls_none h, List.map_nil]
+    rw [List.flatMap_eq_nil_iff.mpr (fun _ _ => rfl)]
+    rfl
+  have ht : ∀ T E, toMerge o T E = [] := fun T E => by unfold toMerge; simp [hc, callsByFn]
+  funext s
+  simp only [G.mergeCalls, ht, List.isEmpty_nil, ↓reduceIte]
+  rfl
+
 theorem ok_mergeLoop {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm → G SmtTerm}
     (hr : ∀ q a, isB q → Free isC a → Ok isB isC (r q a) (Free isC)) {cond : SmtTerm} (hc : Free isC cond)
     (ms0 : List (SmtTerm × SmtTerm)) :

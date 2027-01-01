@@ -490,26 +490,6 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
   meanings no longer ranks the steps, although they stay acyclic. -/
   noMerge : ∀ t, o.fnCall t = false
 
-theorem fnCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) : ∀ n t, fnCalls o n t = []
-  | 0, _ => rfl
-  | n + 1, t => by
-    unfold fnCalls
-    simp only [h, Bool.false_eq_true, ↓reduceIte, List.flatMap_eq_nil_iff]
-    exact fun a _ => fnCalls_none h n a
-
-/-- Where no call is merged, `mergeCalls` keeps the state. -/
-theorem mergeCalls_none {o : Ops} (h : ∀ t, o.fnCall t = false) (r : SmtTerm → SmtTerm → G SmtTerm)
-    (cond : SmtTerm) (k0 k1 : Nat) : G.mergeCalls o r cond k0 k1 = pure () := by
-  have hc : ∀ gs, callsOf o gs = [] := fun gs => by
-    unfold callsOf
-    simp only [fnCalls_none h, List.map_nil]
-    rw [List.flatMap_eq_nil_iff.mpr (fun _ _ => rfl)]
-    rfl
-  have ht : ∀ T E, toMerge o T E = [] := fun T E => by unfold toMerge; simp [hc, callsByFn]
-  funext s
-  simp only [G.mergeCalls, ht, List.isEmpty_nil, ↓reduceIte]
-  rfl
-
 theorem bad_leaf {o : Ops} (hG : Good2 o X) (s : St) : Leafy (Bad X s) :=
   fun u hu => hu.elim (Leafy.of_uconst hG.leaf u) fun hu => hu.elim (unclosed_leaf s u)
     fun ⟨_, _, e, _⟩ => by subst e; exact ⟨by simp [argsOf], fun _ h => nomatch h⟩
