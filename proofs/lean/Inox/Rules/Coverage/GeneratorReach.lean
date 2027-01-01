@@ -1732,7 +1732,7 @@ inductive Through (c : Clauses) (x : SmtTerm) : SmtTerm → Prop
   | here : Through c x x
   | row {b g cond : SmtTerm} {t : Tag} : (b, g, cond, t) ∈ c.paths → Through c x g → Through c x b
   | cond {b g : SmtTerm} {t : Tag} : (b, g, x, t) ∈ c.paths → Through c x b
-  | merge {bm : SmtTerm} {bl : List SmtTerm} {t : Tag} : (.eq (orC bl) bm, t) ∈ c.defs → bl ≠ [] →
+  | merge {bm : SmtTerm} {bl : List SmtTerm} {t : Tag} : (.eq (orC bl) bm, t) ∈ c.defs →
       (∀ b ∈ bl, Through c x b) → Through c x bm
 
 /-- The guard `g` takes the branch `v` of the conditional on the blocker `b1`: it goes through `b1`, or through
@@ -1741,6 +1741,7 @@ inductive Side (c : Clauses) (g b1 : SmtTerm) : Bool → Prop
   | pos : Through c b1 g → Side c g b1 true
   | neg {p x b2 : SmtTerm} {t t' : Tag} : (b1, p, x, t) ∈ c.paths → (b2, p, notC x, t') ∈ c.paths →
       Through c b2 g → Side c g b1 false
+  | negc {b p : SmtTerm} {t : Tag} : (b, p, notC b1, t) ∈ c.paths → Through c b g → Side c g b1 false
 
 /-- Under the guard `g`, the call `fi` is `fi'` once the symbols that the clauses mean are put in place, the
 conditionals on blockers taken to the branch of `g`, and the terms that the generator runs again (`Out`) taken
@@ -1751,7 +1752,7 @@ inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → 
       Picks o c g t (withArgsOf t ((argsOf t).set i a'))
   | mean {v d t : SmtTerm} : (v, d) ∈ c.meanings → Picks o c g d t → Picks o c g v t
   | ite {b1 x y t : SmtTerm} {u : Bool} : Side c g b1 u → Picks o c g (if u then x else y) t →
-      Picks o c g (.ite b1 x y) t
+      Picks o c g (ifC b1 x y) t
   | rerun {x t : SmtTerm} : Out o t x → Picks o c g x t
   | trans {x y t : SmtTerm} : Picks o c g x y → Picks o c g y t → Picks o c g x t
 
@@ -1790,13 +1791,14 @@ theorem Through.mono {c c' : Clauses} (hc : CSub c c') {x g : SmtTerm} (h : Thro
   | here => exact .here
   | row hr _ ih => exact .row (hc.paths _ hr) ih
   | cond hr => exact .cond (hc.paths _ hr)
-  | merge hd hne _ ih => exact .merge (hc.defs _ hd) hne ih
+  | merge hd _ ih => exact .merge (hc.defs _ hd) ih
 
 theorem Side.mono {c c' : Clauses} (hc : CSub c c') {g b1 : SmtTerm} {u : Bool} (h : Side c g b1 u) :
     Side c' g b1 u := by
   cases h with
   | pos h => exact .pos (h.mono hc)
   | neg h1 h2 h => exact .neg (hc.paths _ h1) (hc.paths _ h2) (h.mono hc)
+  | negc h1 h => exact .negc (hc.paths _ h1) (h.mono hc)
 
 theorem Picks.mono {o : Ops} {c c' : Clauses} (hc : CSub c c') {g x t : SmtTerm} (h : Picks o c g x t) :
     Picks o c' g x t := by
@@ -1835,7 +1837,7 @@ def Blk (o : Ops) (b : SmtTerm) : Prop := ∃ n, b = o.fresh n "b" .Bool
 define are fresh. -/
 def Inv (o : Ops) (start e₀ : SmtTerm) (st : St) : Prop :=
   (∀ q ∈ st.clauses.guarded, hiddenTag q.2.2 = false → CallsM o start e₀ st.clauses q.1 q.2.1) ∧
-    (∀ q ∈ st.clauses.paths, CallsA o start e₀ st.clauses.paths q.2.1 q.2.2.1) ∧
+    (∀ q ∈ st.clauses.paths, CallsM o start e₀ st.clauses q.2.1 q.2.2.1) ∧
     ∀ q ∈ st.clauses.paths, Blk o q.1
 
 /-- `m` keeps `Inv` and the definitions of the paths that it is given, where `pre` holds of these, and gives
@@ -1889,7 +1891,7 @@ theorem spec_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.gu
   have hc : CSub st.clauses (f st.clauses) := ⟨fun q hq => by simpa [hp] using hq, hd _, hm _⟩
   refine ⟨⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩, fun q hq => ?_, trivial⟩
   · simp only [hg] at hq; exact fun ht => (hs.1 q hq ht).mono hc
-  · simp only [hp] at hq ⊢; exact hs.2.1 q hq
+  · simp only [hp] at hq ⊢; exact (hs.2.1 q hq).mono hc
   · simp only [hp] at hq ⊢; exact hs.2.2 q hq
   · simpa [hp] using hq
 
@@ -1904,7 +1906,7 @@ theorem spec_guarded (b e : SmtTerm) (t : Tag) {pre : List PathRow → Prop}
   rw [modifyC_run]
   have hc : CSub st.clauses { st.clauses with guarded := st.clauses.guarded ++ [(b, e, t)] } :=
     ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
-  refine ⟨⟨fun q hq => ?_, hs.2⟩, Sub.refl _, trivial⟩
+  refine ⟨⟨fun q hq => ?_, fun q hq => (hs.2.1 q hq).mono hc, hs.2.2⟩, Sub.refl _, trivial⟩
   simp only [List.mem_append, List.mem_singleton] at hq
   rcases hq with hq | rfl
   · exact fun ht => (hs.1 q hq ht).mono hc
@@ -1918,7 +1920,7 @@ theorem spec_guardedHidden (b e : SmtTerm) {t : Tag} (ht : hiddenTag t = true) {
   rw [modifyC_run]
   have hc : CSub st.clauses { st.clauses with guarded := st.clauses.guarded ++ [(b, e, t)] } :=
     ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
-  refine ⟨⟨fun q hq => ?_, hs.2⟩, Sub.refl _, trivial⟩
+  refine ⟨⟨fun q hq => ?_, fun q hq => (hs.2.1 q hq).mono hc, hs.2.2⟩, Sub.refl _, trivial⟩
   simp only [List.mem_append, List.mem_singleton] at hq
   rcases hq with hq | rfl
   · exact fun ht' => (hs.1 q hq ht').mono hc
@@ -1953,8 +1955,8 @@ theorem spec_define {g id c : SmtTerm} (cs role : String) {pre : List PathRow �
   refine ⟨⟨fun q hq ht => (hs.1 q hq ht).mono hc, fun q hq => ?_, fun q hq => ?_⟩, hsub, by simp⟩
   · simp only [List.mem_append, List.mem_singleton] at hq
     rcases hq with hq | rfl
-    · exact (hs.2.1 q hq).mono hsub
-    · exact (h _ hp).mono hsub
+    · exact (hs.2.1 q hq).mono hc
+    · exact ((h _ hp).mono hsub).callsM
   · simp only [List.mem_append, List.mem_singleton] at hq
     rcases hq with hq | rfl
     · exact hs.2.2 q hq
@@ -4045,7 +4047,7 @@ theorem bodySites_msite {o : Ops} (hO : Hyp o) {start e₀ : SmtTerm}
   rcases hq with (⟨x, hx, fi, hfi, rfl⟩ | ⟨x, hx, fi, hfi, rfl⟩) | ⟨fi, hfi, rfl⟩
   · rw [List.mem_filter] at hx
     exact hinv.1 x hx.1 (by simpa using hx.2) fi (callIn_of_invocations hfi)
-  · exact .site (hinv.2.1 x hx fi (callIn_of_invocations hfi))
+  · exact hinv.2.1 x hx fi (callIn_of_invocations hfi)
   · exact .site (hres fi (callIn_of_invocations hfi))
 
 /-- The blockers that the paths of a body define are fresh (`Blk`). -/
