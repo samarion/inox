@@ -101,8 +101,7 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
       obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
       rw [hc] at hxs
       exact ⟨xs, params_closed hO hTW he hxs, m1, .inr (finst_ok hm1).1⟩
-    · obtain ⟨xs, hxs, -⟩ := hasValues_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h))
-        (Ts := param_types ps) hval
+    · obtain ⟨xs, hxs⟩ := typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp hval)
       exact ⟨xs, hxs, 0, .inl rfl⟩
   have hxl : (param_ids ps).length = xs.length :=
     hlen.trans ((Inox.Lowered.have_types_iff hO hTW).1 hxs).length_eq.symm

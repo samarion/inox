@@ -55,6 +55,20 @@ theorem isSome_orElse {α : Type} {a b : Option α} (h : (a <|> b).isSome = true
     a.isSome = true ∨ b.isSome = true := by
   cases a <;> simp_all
 
+theorem linkedOpen_isSome [ByResults] {n : Nat} {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {R : InputRead} (h : (linkedOpen n certificate checked r R).isSome = true) :
+    ∃ r', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+      (linkedWhy n certificate checked r' R).isSome = true := by
+  unfold linkedOpen at h
+  obtain ⟨r', hm, h'⟩ := List.findSome?_isSome_iff.mp h
+  split at hm
+  · obtain rfl := List.mem_singleton.mp hm
+    exact ⟨r', ⟨rfl, rfl⟩, h'⟩
+  · rcases List.mem_cons.mp hm with rfl | hm
+    · exact ⟨_, withVars_same _ _, h'⟩
+    · obtain rfl := List.mem_singleton.mp hm
+      exact ⟨r', ⟨rfl, rfl⟩, h'⟩
+
 theorem isSome_findSome? {α β : Type} {f : α → Option β} :
     ∀ {l : List α}, (l.findSome? f).isSome = true → ∃ x ∈ l, (f x).isSome = true
   | [], h => by simp at h
@@ -648,7 +662,7 @@ theorem existsAt_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       KeepsAdmitted O ({ R with interps := is } : InputRead).program →
       (ByResults.on → ResTold O ({ R with interps := is } : InputRead).program) → ∀ vs, InputSolution O { R with interps := is } vs →
         ∃ xs, InputSolution O { R' with interps := is } (vs ++ xs))
-    {caps : Option Bool} (h : (existsAt input checked r R L R' caps).isSome = true) :
+    (h : (existsAt input checked r R L R').isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
@@ -709,7 +723,7 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    {L : Link} {caps : Option Bool} (h : (existsWhy input checked r R L caps).isSome = true) :
+    {L : Link} (h : (existsWhy input checked r R L).isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
@@ -756,12 +770,13 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       obtain ⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hnone⟩ := hbags
       exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
         (fun hit' _ =>
-          have h : (linkedWhy 0 _ checked r Re).isSome = true := by simpa using h
+          have ⟨r', hsame, h⟩ := linkedOpen_isSome
+            (show (linkedOpen 0 (encodedInput certificate) checked r Re).isSome = true by simpa using h)
           have ⟨hG, hcl⟩ := genericB_ok
             (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re })
             ((genericB_interps _ _).trans (linkedWhy_generic h))
             (sigsFitB_ok hsig) (Inox.BagInput.interpsPure_of_merges hty').wf
-          linkedWhy_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr ⟨rfl, rfl⟩ htrust hRes' h (Nat.zero_le _) _ (.of_full (hTW _) hit' (sigsFitB_ok hsig))
+          linkedWhy_sound sound hty hO hEC hRsp (fun P => (hTW P).toTypingWF) hAccept hr hsame htrust hRes' h (Nat.zero_le _) _ (.of_full (hTW _) hit' (sigsFitB_ok hsig))
             (keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_of_merges hty').wf
               hAs')
             (encodedSelfsB_sound hnone _) _ (Inox.BagInput.MergeTyped.callsTyped_merges hO (hTW Re.program).toAnswered
@@ -808,9 +823,11 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 hNO hLs => ?_
         let _ : ByResults := ⟨false, [], []⟩
         rw [Inox.BagInput.refinedIn_withInterps] at hit1
+        obtain ⟨r', hsame, h⟩ := linkedOpen_isSome (show (linkedOpen 0 _ checked r
+          (Inox.BagInput.refinedIn C R0 Re)).isSome = true by simpa using h)
         exact fun vs => linkedWhy_sound (R := Inox.BagInput.refinedIn C R0 Re) sound hty h1 h3 h2 h4 hAccept hr
-          ⟨rfl, rfl⟩ htrust
-          (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _
+          hsame htrust
+          (fun on => by cases on) h (Nat.zero_le _) _
           ⟨hit1, hfit1, fun h => hNO (by
             simp only [Inox.BagInput.refinedIn, Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at h
             exact h.1) _,
@@ -962,6 +979,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
           exact keyL R hmem fun hAsR hRes =>
             namedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAsR hRes hR
+        split at h
+        · cases h
         · obtain ⟨_, hl, hR⟩ := isSome_findSome? h
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
           exact keyL R hmem fun hAsR hRes =>
