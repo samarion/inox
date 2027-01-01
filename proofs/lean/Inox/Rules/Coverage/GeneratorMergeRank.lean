@@ -411,6 +411,121 @@ theorem rankOk_splice {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : n
           exact hdm (block_made.mpr ⟨hd, fun h => hLd h.1⟩)
         rw [vL d hLd]; have := hρ.bound d (hLc d hLd).1 (hLc d hLd).2; omega
 
+theorem unclosed_of_block {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {s : St} {u : SmtTerm}
+    (hR : ∀ d, L d → HeadOf TE d → X.made d = true → d ∈ s.clauses.closed ∧ X.hid d = false ∧ HeadOf TE' d)
+    (hu : Unclosed X (virt k0 TE' s) u) : Unclosed (X.block L TE v) s u := by
+  obtain ⟨h1, h2, d, hn, hm, hc⟩ := hu
+  refine ⟨h1, h2, d, hn, ?_, ?_⟩
+  · refine block_made.mpr ⟨hm, fun ⟨hL, hH⟩ => ?_⟩
+    obtain ⟨hc', hh, -⟩ := hR d hL hH hm
+    rcases hc with hc | hc
+    · exact hc hc'
+    · rw [hh] at hc; cases hc
+  · rcases hc with hc | hc
+    · exact .inl hc
+    · exact .inr (by simp [Ctx.block, hc])
+
+theorem HeadOf.of_forall₂ {R : SmtTerm × SmtTerm × Tag → SmtTerm × SmtTerm × Tag → Prop}
+    (hR : ∀ x y, R x y → defName y.2.1 = defName x.2.1) {TE' : List (SmtTerm × SmtTerm × Tag)}
+    (h : List.Forall₂ R TE TE') {d : native_String} : HeadOf TE' d ↔ HeadOf TE d := by
+  have := (forall₂_clausesOf hR (c := d) h).length_eq
+  unfold HeadOf
+  constructor
+  · intro h1 h2; rw [h2] at this; exact h1 (List.length_eq_zero_iff.mp this.symm)
+  · intro h1 h2; rw [h2] at this; exact h1 (List.length_eq_zero_iff.mp this)
+
+theorem forall₂_mem_right {R : SmtTerm × SmtTerm × Tag → SmtTerm × SmtTerm × Tag → Prop} :
+    ∀ {l l' : List (SmtTerm × SmtTerm × Tag)}, List.Forall₂ R l l' → ∀ y ∈ l', ∃ x ∈ l, R x y
+  | _, _, .nil, _, h => by cases h
+  | x :: _, _ :: _, .cons hxy hs, y, hy => by
+    rcases List.mem_cons.mp hy with rfl | hy
+    · exact ⟨x, List.mem_cons_self, hxy⟩
+    · obtain ⟨x', hx', h'⟩ := forall₂_mem_right hs y hy
+      exact ⟨x', List.mem_cons_of_mem _ hx', h'⟩
+
+/-- **The state after a block keeps the invariant**, where the calls of the replaced clauses of the branches
+are known. -/
+theorem inv2_virt' {k0 : Nat} {TE' : List (SmtTerm × SmtTerm × Tag)} {w : native_String} {s s' : St}
+    (hk0 : k0 ≤ s.clauses.guarded.length)
+    (hV : Inv2 X (virt k0 TE s)) (hF : Frozen X L (virt k0 TE s))
+    (hs' : Inv2 (X.block L TE (virt k0 TE s)) s') (hg : Grows (X.block L TE (virt k0 TE s)) s.next s s')
+    (hm : s.clauses.meanings <+: s'.clauses.meanings)
+    (hnewc : ∀ d ∈ s'.clauses.closed, d ∉ s.clauses.closed → ∃ n, X.idx d = some n ∧ s.next ≤ n)
+    (hdn : ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed)
+    (hTE : List.Forall₂ (Repl X L (s.clauses.guarded.take k0) s'.clauses.pathNames w) TE TE')
+    (hw : w ∈ s'.clauses.closed) (hwn : w ∉ s.clauses.closed) (hwh : X.hid w = false)
+    (hcalls : ∀ y ∈ TE', hiddenTag y.2.2 = false → CallsKnown X (virt k0 TE' s') y.2.1) :
+    Inv2 X (virt k0 TE' s') := by
+  set X' := X.block L TE (virt k0 TE s) with hX'
+  have hLc : ∀ d, L d → d ∈ s.clauses.closed ∧ X.hid d = false := hF.closed
+  have hss : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed := fun d h => closed_prefix hm h
+  have hhead : ∀ d, HeadOf TE' d ↔ HeadOf TE d := fun d => HeadOf.of_forall₂ (fun x y h => h.head) hTE
+  have hR : ∀ d, L d → HeadOf TE d → X.made d = true → d ∈ s'.clauses.closed ∧ X.hid d = false ∧ HeadOf TE' d :=
+    fun d hL hH _ => ⟨hss d (hLc d hL).1, (hLc d hL).2, (hhead d).mpr hH⟩
+  -- a symbol made in the whole context but not in the block's is of `L`, so older than the fresh symbols
+  have hnm : ∀ d, X.made d = true → X'.made d = false → L d := fun d hm hn => by
+    by_contra hL; rw [block_made.mpr ⟨hm, fun h => hL h.1⟩] at hn; cases hn
+  have hold : ∀ d, L d → X.made d = true → ∀ n, X.idx d = some n → n < s.next := fun d hL hm n hn =>
+    hV.below d (hLc d hL).1 n hn (Ctx.free_of_made hm)
+  have hsub : ∀ x ∈ (virt k0 TE' s').clauses.guarded, x ∈ TE' ∨ x ∈ s'.clauses.guarded := fun x hx => by
+    simp only [virt, List.mem_append] at hx
+    rcases hx with (hx | hx) | hx
+    · exact .inr (List.mem_of_mem_take hx)
+    · exact .inl hx
+    · exact .inr (List.mem_of_mem_drop hx)
+  have hmem := forall₂_mem_right hTE
+  have hVsub : ∀ x ∈ TE, x ∈ (virt k0 TE s).clauses.guarded := fun x hx => by
+    simp only [virt, List.mem_append]; exact .inl (.inr hx)
+  have hcl : ∀ d ∈ (virt k0 TE s).clauses.closed, d ∈ (virt k0 TE' s').clauses.closed := hss
+  obtain ⟨ρ, B, hρ⟩ := hV.ranked
+  obtain ⟨ρk, Bk, hk⟩ := hs'.ranked
+  refine ⟨Nat.le_trans hV.start hg.next, ⟨_, _, rankOk_splice hk0 hg.guarded hg.paths hTE hdn hV hρ hF hk hm
+      hnewc (fun st h hn => hg.news.support st h hn) (fun st h hn => hg.new_step_head h hn) hw hwn hwh⟩,
+    fun d hd n hn hf => hs'.below d hd n hn hf, fun i hi d hd ho hn => ?_,
+    fun x hx => Known.of_block hR (hs'.builds x hx), fun x hx => Known.of_block hR (hs'.reads x hx),
+    fun d n hn hle hdc => ?_, fun x hx ht => ?_, fun x hx => ?_, fun d hd n hn => hs'.pathsLt d hd n hn,
+    fun st hst n hn => ?_, fun x hx => ?_⟩
+  · -- the meanings
+    by_cases hdm : X'.made d = true
+    · exact hs'.mranked i hi d hdm ho hn
+    · have hL := hnm d hd (by simpa using hdm)
+      by_cases hlt : i < s.clauses.meanings.length
+      · have he : s'.clauses.meanings[i] = s.clauses.meanings[i] := (hm.getElem hlt).symm
+        have := hV.mranked i hlt d hd (by show Occurs d s.clauses.meanings[i].2; rw [← he]; exact ho)
+          (by show nameOf s.clauses.meanings[i].1 ≠ some d; rw [← he]; exact hn)
+        show d ∈ closedTake s'.clauses i
+        rw [closedTake_prefix hm (Nat.le_of_lt hlt)]; exact this
+      · exact closed_sub_closedTake hm (by omega) (hLc d hL).1
+  · obtain ⟨h1, h2⟩ := hs'.young d n hn hle hdc
+    simp only [hX', Ctx.block, Bool.or_eq_false_iff] at h1 h2
+    exact ⟨h1.1, h2.1⟩
+  · rcases hsub x hx with hx | hx
+    · exact hcalls x hx ht
+    · intro u hu hc
+      exact Known.of_block hR (hs'.calls x hx ht u hu (by rw [block_isCall]; exact hc))
+  · intro c T rhs he hmc n hn
+    rcases hsub x hx with hx | hx
+    · obtain ⟨x0, hx0, hxy⟩ := hmem x hx
+      have hd : defName x0.2.1 = some c := by rw [← hxy.head, he]; rfl
+      unfold defName at hd
+      split at hd
+      · next _ c' T' rhs' he' =>
+        cases hd
+        exact Nat.lt_of_lt_of_le (hV.heads x0 (hVsub x0 hx0) _ T' rhs' he' hmc n hn) hg.next
+      · cases hd
+    · by_cases hm' : X'.made c = true
+      · exact hs'.heads x hx c T rhs he hm' n hn
+      · exact Nat.lt_of_lt_of_le (hold c (hnm c hmc (by simpa using hm')) hmc n hn) hg.next
+  · by_cases hm' : X'.made st.1 = true
+    · exact hs'.defsLt st (defSteps_of hst hm') n hn
+    · obtain ⟨x, -, c, T, rhs, -, hmc, rfl⟩ := mem_defSteps hst
+      exact Nat.lt_of_lt_of_le (hold c (hnm c hmc (by simpa using hm')) hmc n hn) hg.next
+  · rcases hsub x hx with hx | hx
+    · obtain ⟨x0, hx0, hxy⟩ := hmem x hx
+      rw [hxy.guard]
+      exact free_unclosed_of_closed hcl (hV.guards x0 (hVsub x0 hx0))
+    · exact Free.mono (fun u hu => unclosed_of_block hR hu) (hs'.guards x hx)
+
 end block
 
 end Inox.Rules.Coverage.Gen
