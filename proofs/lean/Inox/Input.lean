@@ -1194,8 +1194,11 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | none => (x, s, none)
   let varTys : List (Id × Ty × Ty) := varSorts.filterMap fun (x, s, s') => do
     let T0 ← erasedTy cin s
+    -- a tuple with refined components is of its dependent type, which `Inox.Joined.readInput` gives it too
     let base (c : Ctx) (s : Sexp) := match s, Inox.Joined.varRefs (readSortTy c [] 100) x s with
-      | .expr (.atom "Tuple" :: _), some (T, _, _) => some T
+      | .expr (.atom "Tuple" :: _), some (T, _, _) => match readSortTy c [] 100 s with
+        | some (.SigmaType ps U) => some (.SigmaType ps U)
+        | _ => some T
       | _, _ => readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
     match base cin s, s'.bind (base cout) with
     | some T, some T' => some (x, T, T')
