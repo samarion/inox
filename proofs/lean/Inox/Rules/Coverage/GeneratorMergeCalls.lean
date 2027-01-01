@@ -8,7 +8,7 @@ public import Inox.Rules.Coverage.GeneratorMergeStep
 /-!
 # The merge of the calls of the branches keeps the state
 
-`mergeCalls_ok`: from the state `s10` after the branches of a conditional, whose clauses are those of the
+`mergeCalls_levels`: from the state `s10` after the branches of a conditional, whose clauses are those of the
 state `s6` before them followed by those of the branches, the merge of the calls keeps the invariant, and the
 state grows from `s6` (not from `s10`, as the clauses of the branches are rewritten).
 -/
@@ -180,5 +180,51 @@ theorem loopInv_start {o : Ops} (hG : Good2 o X) {k k1 : Nat} {s6 s10 : St}
       · exact (hpairs y hy).2.2.2 b hb
     mbs := fun e he => by cases he
     shape := fun y hy => ⟨hnoteq (hpairs y hy).1.2.1, hnoteq (hpairs y hy).2.2.1⟩ }
+
+/-! ## The merge of the calls -/
+
+/-- **The merge of the calls of the branches keeps the state**: from the state `s10` after the branches, whose
+guarded clauses are those of the state `s6` before them, then those of the then-branch up to `k1`, then those of
+the else-branch, the merge keeps the invariant, and the state grows from `s6`. -/
+theorem mergeCalls_levels {o : Ops} (hG : Good2 o X) {r : SmtTerm → SmtTerm → G SmtTerm}
+    (hr : ∀ X' : Ctx, Good2 o X' → RecOk X' r)
+    (hrk : ∀ q a, RK o (fun _ => False) (fun _ => False) 0 (r q a) (fun _ => True))
+    {k k1 : Nat} {s6 s10 : St} {cond : SmtTerm}
+    (h6 : Inv2 X s6) (h10 : Inv2 X s10) (g : Grows X s6.next s6 s10) (hk : k ≤ s6.next)
+    (hrun : RunOk o (fun _ => False) s6 s10) (hbr : s10.builds = s6.builds) (hrd : s10.reads = s6.reads)
+    (hcond : Known X s6 cond)
+    (h01 : s6.clauses.guarded.length ≤ k1)
+    {PT PE : SmtTerm → Prop} (hPT : ∀ t, PT t → ∃ d U, t = SmtTerm.UConst d U)
+    (hPE : ∀ t, PE t → ∃ d U, t = SmtTerm.UConst d U) (hdisj : ∀ t e, PT t → PE e → t ≠ e)
+    (hT : ∀ x ∈ (s10.clauses.guarded.drop s6.clauses.guarded.length).take (k1 - s6.clauses.guarded.length), PT x.1)
+    (hE : ∀ x ∈ s10.clauses.guarded.drop k1, PE x.1) :
+    Inv2 X (G.mergeCalls o r cond s6.clauses.guarded.length k1 s10).2 ∧
+      Grows X k s6 (G.mergeCalls o r cond s6.clauses.guarded.length k1 s10).2 ∧
+      s10.next ≤ (G.mergeCalls o r cond s6.clauses.guarded.length k1 s10).2.next ∧
+      s10.clauses.meanings <+: (G.mergeCalls o r cond s6.clauses.guarded.length k1 s10).2.clauses.meanings ∧
+      (∀ d ∈ s10.clauses.lhs X.made, d ∈ (G.mergeCalls o r cond s6.clauses.guarded.length k1 s10).2.clauses.lhs X.made) ∧
+      (∀ d ∈ s10.clauses.pathNames, d ∈ (G.mergeCalls o r cond s6.clauses.guarded.length k1 s10).2.clauses.pathNames) := by
+  unfold G.mergeCalls
+  rw [run_bind, run_get]
+  dsimp only
+  split
+  · rw [run_pure]
+    exact ⟨h10, g.weaken hk, Nat.le_refl _, List.prefix_refl _, fun _ h => h, fun _ h => h⟩
+  rw [run_bind, run_modifyC, run_bind]
+  have h0 := loopInv_start hG h6 h10 g hk hrun hbr hrd h01 hT hE
+  obtain ⟨Fz', rest', mb', hL⟩ := loopInv_mergeLoop hG hr hrk h6 hcond hk hPT hPE hdisj _ _ [] _ _ _ _ h0
+  generalize G.mergeLoop o r cond s10.clauses.meanings _ _ [] _ _ _ = res at hL
+  obtain ⟨⟨T', E'⟩, sL⟩ := res
+  dsimp only at hL ⊢
+  rw [run_modifyC]
+  have htk : s10.clauses.guarded.take s6.clauses.guarded.length = s6.clauses.guarded :=
+    (List.prefix_iff_eq_take.mp g.guarded).symm
+  have hfin : ({ sL with clauses := { sL.clauses with guarded := (s10.clauses.guarded.take s6.clauses.guarded.length ++
+      T' ++ E' ++ sL.clauses.guarded.drop s6.clauses.guarded.length) } } : St) =
+      virt s6.clauses.guarded.length (T' ++ E') sL := by
+    unfold virt
+    rw [hL.take, htk, List.append_assoc s6.clauses.guarded T' E']
+  rw [hfin]
+  exact ⟨hL.inv, hL.grows, hL.next, hL.mono, hL.lhsMono, hL.pathsMono⟩
 
 end Inox.Rules.Coverage.Gen
