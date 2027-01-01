@@ -63,6 +63,12 @@ structure QuotientSyms where
   /-- the symbols that the solver compares with representations rather than with their classes: those of the
   classes that it chooses itself (`quotientTies`) -/
   ties : List Sexp := []
+  /-- the sorts whose classes no function of the script gives, as it builds none, with the name of the function of
+  the checker that does (`className`) -/
+  added : List (Sexp × String) := []
+
+/-- The name of the function of the checker that gives the classes of the values of the sort `s` of the script. -/
+def className (s : String) : String := "inox.class." ++ s
 
 /-- The quotients of the table of the symbols of the solver. -/
 def quotientSyms (certificate : Sexp) : QuotientSyms :=
@@ -70,6 +76,17 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
   let classes := rows.filterMap fun
     | .expr [.atom g, .atom "quotient-class", _, T] => some (T, g)
     | _ => none
+  let equalities := (Input.sectionOf certificate "source-definitions").filterMap fun
+    | .expr [.atom "datatype-equality", .atom s, _] => some s
+    | _ => none
+  let added := rows.filterMap fun
+    | .expr [.atom s, .atom "sort", _, T] =>
+      let head := match T with
+        | .atom t | .expr (.atom t :: _) => t
+        | _ => ""
+      if equalities.contains head && (classes.lookup T).isNone then some (T, s) else none
+    | _ => none
+  let classes := classes ++ added.map fun (T, s) => (T, className s)
   { ctors := rows.filterMap fun
       | .expr [.atom c, .atom "constructor", _, _, T] => (classes.lookup T).map (c, ·)
       | _ => none
@@ -91,7 +108,8 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
       | .expr (.atom "symbols" :: ss) => ss.filterMap fun
         | .expr (.atom x :: .atom "variable" :: _) => some x
         | _ => none
-      | _ => [] }
+      | _ => []
+    added := added.map fun (_, s) => (.atom s, className s) }
 
 /-- The function that gives the class of the constructions with the head `h`. -/
 def QuotientSyms.classOf (Q : QuotientSyms) : Sexp → Option String
@@ -254,7 +272,7 @@ def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :
     | _ => false
   let only := fun (rs : List (Sexp × Sexp)) =>
     rs.filter fun (v, r) => rs.all fun (v', r') => v' != v || r' == r
-  only built ++ only ofCall
+  only ofCall ++ only built
 
 /-- The symbols that the rules define by `f`, each by the first that does, where neither an instance makes
 nor the certificate defines them. -/
@@ -366,6 +384,8 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
 def quotientRead (certificate : Sexp) (checked : Checked) : Checked :=
   let Q := (quotientSyms certificate).withDatas certificate checked.script
   if Q.ctors.isEmpty then checked else
+  let checked := { checked with
+    script := checked.script ++ Q.added.map fun (S, g) => .expr [.atom "declare-fun", .atom g, .expr [S], S] }
   let eqs := quotientEquations certificate checked
   let read := quotientReadWith Q { checked with
     sources := checked.sources ++ eqs.map (·.1)
