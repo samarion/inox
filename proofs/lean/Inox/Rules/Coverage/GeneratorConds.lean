@@ -264,12 +264,27 @@ theorem andT_not_xor (ts : List SmtTerm) : ∀ x y, andT ts ≠ .xor x y := by
 theorem orT_not_xor (ts : List SmtTerm) : ∀ x y, orT ts ≠ .xor x y := by
   cases ts <;> simp [orT]
 
+/-- A substitution of terms that are no exclusive or, in a term that is none, makes none. -/
+theorem substSmt_ne_xor {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ p ∈ σ, ∀ x y, p.2.2 ≠ .xor x y) (t : SmtTerm) (ht : ∀ x y, t ≠ .xor x y) :
+    ∀ x y, substSmt σ t ≠ .xor x y := by
+  intro x y
+  cases t <;> simp only [substSmt] <;> try (intro h; cases h)
+  case UConst s T =>
+    unfold substConst
+    split
+    · rename_i e he
+      exact hσ e (List.mem_of_find?_eq_some he) x y
+    · intro h; cases h
+  case xor a b => exact absurd rfl (ht a b)
+
 /-- No marked translation is an exclusive or: the condition of an `ite` that it makes is no mark. -/
 theorem trM_not_xor (Γ : List (Id × Ty)) (e : Expr) : ∀ x y, trM D S Γ e ≠ .xor x y := by
   cases e <;> simp only [trM] <;> (try split_ifs) <;> (try split) <;> (try split)
   all_goals first
     | exact trM_not_xor _ _
     | (intro x y; simp [substSmt, markB]; done)
+    | exact substSmt_ne_xor (by simp; exact trM_not_xor _ _) _ (trM_not_xor _ _)
     | (simp [keepLet] at *; done)
     | exact spine_not_xor (by simp) _
     | exact andT_not_xor _
