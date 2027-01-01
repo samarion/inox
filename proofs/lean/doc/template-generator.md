@@ -130,3 +130,16 @@ model's meanings). The order of the first meanings also orders the guarded steps
 (`Ranked.orderedBy_first`, `firstMeaning_lt_of_idxOf`), so one rank per instance covers both
 kinds. Still to link: that `Checked.defined` holds the model's meanings, and that these steps keep
 levels across instances together with the steps of the other rules.
+
+**The steps across instances.** `leveled_of_groups` (`GeneratorLeveled.lean`) joins groups of steps,
+each an instance printed from the model, a group with an order or one with levels, into `Leveled`
+once the loops of the calls are cut, where no step of a group mentions a symbol of a later one
+(`groupsInOrderB`). Inox's own steps don't come in such groups: over the regression files, the
+groups of the rules have no order in 55 of 293, because the instance of the query defines a blocker
+under which the instance of a quantifier defines a symbol that the query's instance mentions in turn.
+The steps themselves have an order in all but 2 of them. So the check is of the steps, one by one:
+`stepOrder` sorts them in rounds, each round the steps that mention no symbol of the rest (or are
+`Enables` steps of calls, which the cut takes out), and `stepsInOrderB` checks that the rounds take
+them all and that the result is in order as groups of one. `leveled_of_stepsInOrderB` gives
+`Leveled` from it, with no premise on groups. What the model proves stays the reason the order
+holds inside an instance; the order across instances is checked.
