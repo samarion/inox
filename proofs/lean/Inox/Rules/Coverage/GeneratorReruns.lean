@@ -665,4 +665,160 @@ theorem CallHyp.ck_recOp {r : SmtTerm → G SmtTerm} {fs : List SmtTerm} {e : Sm
 
 end
 
+/-! ## Terms without lets
+
+`rec` meets a let only in a term with the marked value of a variable (`letVarOf`). The merged arguments have
+none, and neither has what `rec` makes of them. -/
+
+/-- `t` has no marked value of a variable of a let. -/
+def NoLets (t : SmtTerm) : Prop := Free (fun s => (letVarOf s).isSome = true) t
+
+section
+
+theorem noLets_mk {t : SmtTerm} (hl : letVarOf t = none) (ha : ∀ a ∈ argsOf t, NoLets a)
+    (hb : ∀ b ∈ bodiesOf t, NoLets b) : NoLets t :=
+  .mk (by simp [hl]) ha hb
+
+theorem NoLets.arg {t a : SmtTerm} (h : NoLets t) (ha : a ∈ argsOf t) : NoLets a := Free.args h a ha
+
+theorem NoLets.body {t b : SmtTerm} (h : NoLets t) (hb : b ∈ bodiesOf t) : NoLets b := Free.bodies h b hb
+
+theorem NoLets.letVarOf {t : SmtTerm} (h : NoLets t) : Gen.letVarOf t = none := by
+  have := Free.not h; simpa using this
+
+theorem noLets_bool (b : Bool) : NoLets (.Boolean b) := noLets_mk rfl (by simp [argsOf]) (by simp [bodiesOf])
+
+theorem noLets_uconst (x : native_String) (T : SmtType) : NoLets (.UConst x T) :=
+  noLets_mk rfl (by simp [argsOf]) (by simp [bodiesOf])
+
+theorem noLets_not {x : SmtTerm} (h : NoLets x) : NoLets (.not x) :=
+  noLets_mk rfl (by simp [argsOf, h]) (by simp [bodiesOf])
+
+theorem noLets_eq {x y : SmtTerm} (hx : NoLets x) (hy : NoLets y) : NoLets (.eq x y) :=
+  noLets_mk rfl (by simp [argsOf, hx, hy]) (by simp [bodiesOf])
+
+theorem noLets_imp {x y : SmtTerm} (hx : NoLets x) (hy : NoLets y) : NoLets (.imp x y) :=
+  noLets_mk rfl (by simp [argsOf, hx, hy]) (by simp [bodiesOf])
+
+theorem noLets_and {x y : SmtTerm} (hx : NoLets x) (hy : NoLets y) : NoLets (.and x y) :=
+  noLets_mk rfl (by simp [argsOf, hx, hy]) (by simp [bodiesOf])
+
+theorem noLets_or {x y : SmtTerm} (hx : NoLets x) (hy : NoLets y) : NoLets (.or x y) :=
+  noLets_mk rfl (by simp [argsOf, hx, hy]) (by simp [bodiesOf])
+
+theorem noLets_andC {es : List SmtTerm} (h : ∀ x ∈ es, NoLets x) : NoLets (andC es) :=
+  free_andC' (by simp [letVarOf]) (fun _ _ => by simp [letVarOf]) h
+
+theorem noLets_orC {es : List SmtTerm} (h : ∀ x ∈ es, NoLets x) : NoLets (orC es) :=
+  free_orC' (by simp [letVarOf]) (fun _ _ => by simp [letVarOf]) h
+
+theorem noLets_andOf {es : List SmtTerm} (h : ∀ x ∈ es, NoLets x) : NoLets (andOf es) :=
+  free_andOf' (by simp [letVarOf]) (fun _ _ => by simp [letVarOf]) h
+
+theorem noLets_orOf {es : List SmtTerm} (h : ∀ x ∈ es, NoLets x) : NoLets (orOf es) :=
+  free_orOf' (by simp [letVarOf]) (fun _ _ => by simp [letVarOf]) h
+
+theorem noLets_andParts {e : SmtTerm} (h : NoLets e) : ∀ x ∈ andParts e, NoLets x := free_andParts h
+theorem noLets_orParts {e : SmtTerm} (h : NoLets e) : ∀ x ∈ orParts e, NoLets x := free_orParts h
+
+theorem noLets_negate : ∀ (n : Nat) {e : SmtTerm}, NoLets e → NoLets (negate n e)
+  | 0, _, h => noLets_not h
+  | n + 1, e, h => by
+    unfold negate
+    split
+    · exact h.arg (by simp [argsOf])
+    · exact noLets_andC (by
+        intro x hx
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl
+        · exact h.arg (by simp [argsOf])
+        · exact noLets_negate n (h.arg (by simp [argsOf])))
+    · exact noLets_andC (by
+        intro x hx
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+        exact noLets_negate n (noLets_orParts h y hy))
+    · exact noLets_orC (by
+        intro x hx
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+        exact noLets_negate n (noLets_andParts h y hy))
+    · exact noLets_mk rfl (fun a ha => h.arg (by simpa [argsOf] using ha)) (by simp [bodiesOf])
+    · exact noLets_mk rfl (fun a ha => h.arg (by simpa [argsOf] using ha)) (by simp [bodiesOf])
+    · exact noLets_mk rfl (fun a ha => h.arg (by simpa [argsOf] using ha)) (by simp [bodiesOf])
+    · exact noLets_mk rfl (fun a ha => h.arg (by simpa [argsOf] using ha)) (by simp [bodiesOf])
+    · next c a b =>
+      refine noLets_mk ?_ ?_ (by simp [bodiesOf])
+      · have := h.letVarOf
+        unfold Gen.letVarOf at this ⊢
+        split
+        · next heq =>
+          simp only [SmtTerm.ite.injEq] at heq
+          obtain ⟨rfl, -, -⟩ := heq
+          simp at this
+        · rfl
+      · simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false]
+        rintro y (rfl | rfl | rfl)
+        · exact h.arg (by simp [argsOf])
+        · exact noLets_negate n (h.arg (by simp [argsOf]))
+        · exact noLets_negate n (h.arg (by simp [argsOf]))
+    · exact noLets_bool _
+    · exact noLets_not h
+
+theorem noLets_notC {e : SmtTerm} (h : NoLets e) : NoLets (notC e) := noLets_negate 1000 h
+
+theorem noLets_impliesC : ∀ (n : Nat) {l r : SmtTerm}, NoLets l → NoLets r → NoLets (impliesC n l r)
+  | 0, _, _, hl, hr => noLets_imp hl hr
+  | n + 1, l, r, hl, hr => by
+    unfold impliesC
+    split
+    · exact noLets_bool true
+    · exact noLets_bool true
+    · exact hr
+    · exact noLets_not hl
+    · exact noLets_impliesC n (noLets_andC (by
+        intro x hx
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl
+        · exact hl
+        · exact hr.arg (by simp [argsOf]))) (hr.arg (by simp [argsOf]))
+    · exact noLets_imp hl hr
+
+/-- The conditional of a constant. -/
+theorem noLets_ifC {c x y : SmtTerm} (hc : ∃ s T, c = .UConst s T) (hx : NoLets x) (hy : NoLets y) :
+    NoLets (ifC c x y) := by
+  obtain ⟨s, T, rfl⟩ := hc
+  unfold ifC
+  split
+  · exact hx
+  · split
+    all_goals first
+      | exact noLets_uconst _ _
+      | exact noLets_notC (noLets_uconst _ _)
+      | exact noLets_orC (by simp [hx, hy, noLets_notC (noLets_uconst s T), noLets_uconst])
+      | exact noLets_andC (by simp [hx, hy, noLets_notC (noLets_uconst s T), noLets_uconst])
+      | (split
+         · cases ‹SmtTerm.UConst s T = _›
+         · split
+           · cases ‹SmtTerm.UConst s T = _›
+           · exact noLets_mk rfl (by simp [argsOf, hx, hy, noLets_uconst]) (by simp [bodiesOf]))
+
+/-- `rec` meets no let in a term without lets. -/
+theorem NoLets.letOf {e : SmtTerm} (h : NoLets e) : Gen.letOf e = none := by
+  unfold Gen.letOf
+  split
+  · next c b _ =>
+    have hc : NoLets c := (h.arg (t := .ite (.xor c (.Boolean true)) b _) (a := .xor c (.Boolean true)) (by simp [argsOf])).arg
+      (by simp [argsOf])
+    cases hm : letMarks c with
+    | nil => simp
+    | cons m ms =>
+      have hv : ¬ (Gen.letVarOf m).isSome = true := (free_letMarks hc m (by rw [hm]; simp)).not
+      simp_all
+  · rfl
+
+theorem noLets_forallConjuncts {o : Ops} {vs : List (native_String × SmtType)} {b : SmtTerm} (hb : NoLets b) :
+    ∀ x ∈ forallConjuncts o vs b, NoLets x.1 :=
+  forallConjuncts_closed (P := NoLets) (fun h ha => h.arg ha) (fun _ _ => noLets_imp) (fun _ => noLets_andC) hb
+
+end
+
 end Inox.Rules.Coverage.Gen
