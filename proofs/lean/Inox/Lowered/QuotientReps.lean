@@ -103,7 +103,13 @@ theorem keysIns_all {E : Id → Bool} : ∀ ks : List LK, keysIns E ks = ks.all 
   | [] => rfl
   | k :: ks => by rw [keysIns, keysIns_all ks]; rfl
 
+/-- The types of `infKey` have no sorts. -/
+theorem inS_of_infKey {t : Ty} (h : infKey t = true) : CountsSame.inS (fun _ => false) (erase t) = true := by
+  revert h; unfold infKey
+  cases erase t <;> simp [CountsSame.inS]
+
 /-- The keys of a map stored at a type of `infKey` have a type of `infKey`. -/
+
 theorem infKey_storedAt {A : Option Ty} {A' : Ty} (hA : StoredAt A A') (h : A.any infKey = true) :
     infKey A' = true := by
   cases A with
@@ -152,7 +158,7 @@ def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .data s => .adt (σ s) (D s)
   | .tuple ks => .tuple (kShapes σ D ks)
   | .mset _ e => .set (kShape σ D e)
-  | .mmap _ _ k w => .map (kShape σ D k) (kShape σ D w)
+  | .mmap _ _ k w => .map (Quotient.keyTy (kShape σ D k)) (kShape σ D k) (kShape σ D w)
   | _ => .base .none
 /-- `kShape` of each kind. -/
 def kShapes (σ : Id → Id) (D : Id → List Ty) : List LK → List Shape
@@ -183,6 +189,11 @@ theorem keysOk_kShape {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (h
   cases k <;> simp [keyKindInf] at hk <;>
     simp [Quotient.KeysOk, Quotient.keyOkS, kShape, Quotient.finShape, h]
 
+/-- The shape of a kind of `keyKindInf` has no `finShape`. -/
+theorem finShape_kShape {σ : Id → Id} {D : Id → List Ty} {k : LK} (hk : keyKindInf k = true) :
+    Quotient.finShape (kShape σ D k) = none := by
+  cases k <;> simp [keyKindInf] at hk <;> simp [kShape, Quotient.finShape]
+
 section
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {E : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
@@ -212,8 +223,9 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
-      (Quotient.keyCnt_of_keysOk (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1)))
+    exact Quotient.hasS_map_of_inf (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1))
+      (finShape_kShape hk.2.2) (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2)
+      (ihd hk.1.2)
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -452,6 +464,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       simp only [repKind, Bool.and_eq_true] at hk
       obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
       exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) rfl
+        (inS_of_infKey (infKey_storedAt hA hk.2.1))
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h
