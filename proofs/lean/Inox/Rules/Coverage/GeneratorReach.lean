@@ -5,6 +5,7 @@ public import Inox.Rules.Coverage.Generator
 public import Inox.Rules.Coverage.GeneratorPaths
 public import Inox.Rules.Coverage.GeneratorRecCalls
 public import Inox.Rules.Coverage.GeneratorCone
+public import Inox.Rules.Coverage.GeneratorConsts
 public import Inox.Rules.EnablesCheck
 import all Inox.Semantics
 import all Cpc.Logos
@@ -1437,12 +1438,22 @@ structure Hyp (o : Ops) : Prop where
   noInv : ∀ t, (o.partialFns && o.construction t && (o.guard t).isSome) = false
   /-- no assumption is lifted out of a quantifier, as in Inox by default -/
   noLift : ∀ e, o.liftAsm e = ([], e)
+  /-- a fresh symbol is a constant of the sort it is made of -/
+  freshSort : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T
+  /-- the names of the fresh symbols tell their numbers and prefixes apart -/
+  freshName : ∀ n m p q T T' (s : native_String) U U', o.fresh n p T = .UConst s U → o.fresh m q T' = .UConst s U' →
+    n = m ∧ p = q
 
 /-- The last case of `rec` is the operation's (`recOp`) at `e`: not an equality of quotients, a read of a
 representative, a construction of a quotient or a construction with an invariant. -/
 def Plainly (o : Ops) (e : SmtTerm) : Prop :=
   o.quotEq e = false ∧ o.quotArg e = none ∧ o.classOf e = none ∧
     (o.partialFns && o.construction e && (o.guard e).isSome) = false
+
+theorem Hyp.freshInj {o : Ops} (hO : Hyp o) : ∀ n m p q T T', o.fresh n p T = o.fresh m q T' → n = m ∧ p = q :=
+  fun n m p q T T' h => by
+    obtain ⟨s, U, hs⟩ := hO.freshLeaf n p T
+    exact hO.freshName n m p q T T' s U U hs (h ▸ hs)
 
 theorem Hyp.plainly {o : Ops} (hO : Hyp o) (e : SmtTerm) : Plainly o e :=
   ⟨hO.noQuotEq e, hO.noQuotArg e, hO.noClass e, hO.noInv e⟩
@@ -1925,58 +1936,59 @@ def Blk (o : Ops) (b : SmtTerm) : Prop := ∃ n, b = o.fresh n "b" .Bool
 
 /-- The clauses of the state: the calls of each guarded clause that is printed (not of a hidden tag,
 `hiddenTag`) are at sites under its guard, and those of each condition of a path at sites under the blocker of the path it continues; the blockers that the paths
-define are fresh. -/
-def Inv (o : Ops) (start e₀ : SmtTerm) (st : St) : Prop :=
+define are fresh; and the symbols made fresh from here on have numbers from `N` on, which bounds those of the
+fresh symbols of the terms walked (`FreshBelow`). -/
+def Inv (o : Ops) (start e₀ : SmtTerm) (N : Nat) (st : St) : Prop :=
   (∀ q ∈ st.clauses.guarded, hiddenTag q.2.2 = false → CallsM o start e₀ st.clauses q.1 q.2.1) ∧
     (∀ q ∈ st.clauses.paths, CallsM o start e₀ st.clauses q.2.1 q.2.2.1) ∧
-    ∀ q ∈ st.clauses.paths, Blk o q.1
+    (∀ q ∈ st.clauses.paths, Blk o q.1) ∧ N ≤ st.next
 
 /-- `m` keeps `Inv` and the definitions of the paths that it is given, where `pre` holds of these, and gives
 what `Q` says, of the paths after it. -/
-def Spec (o : Ops) (start e₀ : SmtTerm) {α : Type} (m : G α) (pre : List PathRow → Prop)
+def Spec (o : Ops) (start e₀ : SmtTerm) (N : Nat) {α : Type} (m : G α) (pre : List PathRow → Prop)
     (Q : List PathRow → α → Prop) : Prop :=
-  ∀ st, Inv o start e₀ st → pre st.clauses.paths →
-    Inv o start e₀ (m st).2 ∧ Sub st.clauses.paths (m st).2.clauses.paths ∧ Q (m st).2.clauses.paths (m st).1
+  ∀ st, Inv o start e₀ N st → pre st.clauses.paths →
+    Inv o start e₀ N (m st).2 ∧ Sub st.clauses.paths (m st).2.clauses.paths ∧ Q (m st).2.clauses.paths (m st).1
 
 section
-variable {o : Ops} {start e₀ : SmtTerm}
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat}
 
 /-- A condition on the paths that more definitions keep. -/
 def Mono (pre : List PathRow → Prop) : Prop := ∀ P P', Sub P P' → pre P → pre P'
 
 theorem spec_pure {α : Type} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop} {a : α}
-    (h : ∀ P, pre P → Q P a) : Spec o start e₀ (pure a : G α) pre Q :=
+    (h : ∀ P, pre P → Q P a) : Spec o start e₀ N (pure a : G α) pre Q :=
   fun _ hs hp => ⟨hs, Sub.refl _, h _ hp⟩
 
 theorem spec_get_bind {β : Type} {f : St → G β} {pre : List PathRow → Prop} {R : List PathRow → β → Prop}
-    (h : ∀ s, Spec o start e₀ (f s) pre R) : Spec o start e₀ (get >>= f) pre R :=
+    (h : ∀ s, Spec o start e₀ N (f s) pre R) : Spec o start e₀ N (get >>= f) pre R :=
   fun st hs hp => h st st hs hp
 
 theorem spec_bind {α β : Type} {m : G α} {f : α → G β} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
-    {R : List PathRow → β → Prop} (hpre : Mono pre) (hm : Spec o start e₀ m pre Q)
-    (hf : ∀ a, Spec o start e₀ (f a) (fun P => pre P ∧ Q P a) R) : Spec o start e₀ (m >>= f) pre R := by
+    {R : List PathRow → β → Prop} (hpre : Mono pre) (hm : Spec o start e₀ N m pre Q)
+    (hf : ∀ a, Spec o start e₀ N (f a) (fun P => pre P ∧ Q P a) R) : Spec o start e₀ N (m >>= f) pre R := by
   intro st hs hp
   obtain ⟨hs1, hsub1, hq⟩ := hm st hs hp
   obtain ⟨hs2, hsub2, hr⟩ := hf (m st).1 (m st).2 hs1 ⟨hpre _ _ hsub1 hp, hq⟩
   exact ⟨hs2, hsub1.trans hsub2, hr⟩
 
 theorem spec_mono {α : Type} {m : G α} {pre pre' : List PathRow → Prop} {Q Q' : List PathRow → α → Prop}
-    (hm : Spec o start e₀ m pre Q) (hp : ∀ P, pre' P → pre P) (hq : ∀ P a, pre' P → Q P a → Q' P a)
-    (hpre : Mono pre') : Spec o start e₀ m pre' Q' := by
+    (hm : Spec o start e₀ N m pre Q) (hp : ∀ P, pre' P → pre P) (hq : ∀ P a, pre' P → Q P a → Q' P a)
+    (hpre : Mono pre') : Spec o start e₀ N m pre' Q' := by
   intro st hs hp'
   obtain ⟨hs1, hsub, hQ⟩ := hm st hs (hp _ hp')
   exact ⟨hs1, hsub, hq _ _ (hpre _ _ hsub hp') hQ⟩
 
 /-- What `m` gives is what it gives in some state. -/
 theorem spec_run {α : Type} {m : G α} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
-    (hm : Spec o start e₀ m pre Q) : Spec o start e₀ m pre (fun P a => Q P a ∧ ∃ st, (m st).1 = a) := by
+    (hm : Spec o start e₀ N m pre Q) : Spec o start e₀ N m pre (fun P a => Q P a ∧ ∃ st, (m st).1 = a) := by
   intro st hs hp
   obtain ⟨hs1, hsub, hQ⟩ := hm st hs hp
   exact ⟨hs1, hsub, hQ, st, rfl⟩
 
 theorem spec_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.guarded) (hp : ∀ c, (f c).paths = c.paths)
     (hd : ∀ c, ∀ d ∈ c.defs, d ∈ (f c).defs) (hm : ∀ c, ∀ m ∈ c.meanings, m ∈ (f c).meanings)
-    {pre : List PathRow → Prop} : Spec o start e₀ (G.modifyC f) pre (fun _ _ => True) := by
+    {pre : List PathRow → Prop} : Spec o start e₀ N (G.modifyC f) pre (fun _ _ => True) := by
   intro st hs _
   rw [modifyC_run]
   have hc : CSub st.clauses (f st.clauses) := ⟨fun q hq => by simpa [hp] using hq, hd _, hm _⟩
@@ -1987,11 +1999,11 @@ theorem spec_modifyC {f : Clauses → Clauses} (hg : ∀ c, (f c).guarded = c.gu
   · simpa [hp] using hq
 
 theorem spec_fresh (o : Ops) (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => ∃ n, r = o.fresh n pfx T) :=
+    Spec o start e₀ N (G.fresh o pfx T) pre (fun _ r => ∃ n, r = o.fresh n pfx T) :=
   fun st hs _ => ⟨hs, Sub.refl _, st.next, rfl⟩
 
 theorem spec_guarded (b e : SmtTerm) (t : Tag) {pre : List PathRow → Prop}
-    (h : ∀ P, pre P → CallsA o start e₀ P b e) : Spec o start e₀ (G.guarded b e t) pre (fun _ _ => True) := by
+    (h : ∀ P, pre P → CallsA o start e₀ P b e) : Spec o start e₀ N (G.guarded b e t) pre (fun _ _ => True) := by
   intro st hs hp
   unfold G.guarded
   rw [modifyC_run]
@@ -2005,7 +2017,7 @@ theorem spec_guarded (b e : SmtTerm) (t : Tag) {pre : List PathRow → Prop}
 
 /-- A clause that is not printed (of a hidden tag) may have any calls. -/
 theorem spec_guardedHidden (b e : SmtTerm) {t : Tag} (ht : hiddenTag t = true) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.guarded b e t) pre (fun _ _ => True) := by
+    Spec o start e₀ N (G.guarded b e t) pre (fun _ _ => True) := by
   intro st hs _
   unfold G.guarded
   rw [modifyC_run]
@@ -2018,23 +2030,23 @@ theorem spec_guardedHidden (b e : SmtTerm) {t : Tag} (ht : hiddenTag t = true) {
   · intro h; rw [ht] at h; cases h
 
 theorem spec_defn (e : SmtTerm) (t : Tag) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.defn e t) pre (fun _ _ => True) := by
+    Spec o start e₀ N (G.defn e t) pre (fun _ _ => True) := by
   unfold G.defn; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 theorem spec_meaning (l r : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.meaning l r) pre (fun _ _ => True) := by
+    Spec o start e₀ N (G.meaning l r) pre (fun _ _ => True) := by
   unfold G.meaning; split
   · exact spec_pure fun _ _ => trivial
   · exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 theorem spec_outside (e : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.outside e) pre (fun _ _ => True) := by
+    Spec o start e₀ N (G.outside e) pre (fun _ _ => True) := by
   unfold G.outside; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 /-- `define`: a path of a blocker, whose condition's calls are at sites under the path it continues. -/
 theorem spec_define {g id c : SmtTerm} (cs role : String) {pre : List PathRow → Prop} (hpre : Mono pre)
     (hid : Blk o id) (h : ∀ P, pre P → CallsA o start e₀ P g c) :
-    Spec o start e₀ (G.define g id c cs role) pre (fun P _ => (id, g, c, (cs, role)) ∈ P) := by
+    Spec o start e₀ N (G.define g id c cs role) pre (fun P _ => (id, g, c, (cs, role)) ∈ P) := by
   unfold G.define
   refine spec_bind (Q := fun P _ => (id, g, c, (cs, role)) ∈ P) hpre ?_ fun _ =>
     spec_mono (spec_meaning _ _) (fun _ _ => trivial) (fun _ _ hp _ => hp.2) (fun P P' hP hp => ⟨hpre P P' hP hp.1, hP _ hp.2⟩)
@@ -2177,7 +2189,8 @@ inductive TameAt (o : Ops) (st : Bool) : Bool → SmtTerm → Prop
         Free (fun t => (letVarOf t).isSome = true) c) →
       (∀ x v, letVarOf e = some (x, v) →
         e = .ite (.xor (.eq (.String x) (.String x)) (.Boolean true)) v v) →
-      (∀ ms b, letOf e = some (ms, b) → ∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → NoShadow x b) →
+      (∀ ms b, letOf e = some (ms, b) → ∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) →
+        NoShadow x b ∧ mayConst v = false) →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
       (∀ x y, e = .and x y → (v = true → 2 ≤ (andParts e).length) ∧ ∀ q ∈ andParts e, andC [q] = q) →
       (∀ x y, e = .or x y → (v = true → 2 ≤ (orParts e).length) ∧ ∀ q ∈ orParts e, orC [q] = q) →
@@ -2240,7 +2253,12 @@ theorem TameS.markShape {e v : SmtTerm} {x : native_String} (h : TameS o st e) (
   cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h4 x v hv
 theorem TameS.noShadow {e b : SmtTerm} {ms : List SmtTerm} (h : TameS o st e) (hl : Gen.letOf e = some (ms, b)) :
     ∀ m ∈ ms, ∀ x v, Gen.letVarOf m = some (x, v) → NoShadow x b := by
-  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact hns ms b hl
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact fun m hm x v hv => (hns ms b hl m hm x v hv).1
+
+/-- What `rec` makes of the value of a variable of a tame let is a constant only if fresh (`rec_constOut`). -/
+theorem TameS.letValue {e b : SmtTerm} {ms : List SmtTerm} (h : TameS o st e) (hl : Gen.letOf e = some (ms, b)) :
+    ∀ m ∈ ms, ∀ x v, Gen.letVarOf m = some (x, v) → mayConst v = false := by
+  cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact fun m hm x v hv => (hns ms b hl m hm x v hv).2
 theorem TameS.app {f a : SmtTerm} (h : TameS o st (.Apply f a)) : o.call f = false ∧ markOf f = none := by
   cases h with | mk h1 h2 h4 hns h5 h7 h8 h9 hq hhd h10 => exact h5 f a rfl
 theorem TameS.and {x y : SmtTerm} (h : TameS o st (.and x y)) :
@@ -2884,7 +2902,7 @@ end
 /-! ### The steps of the generator that keep the sites -/
 
 section
-variable {o : Ops} {start e₀ : SmtTerm}
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat}
 
 theorem Mono.and {p q : List PathRow → Prop} (hp : Mono p) (hq : Mono q) : Mono (fun P => p P ∧ q P) :=
   fun P P' h hpq => ⟨hp P P' h hpq.1, hq P P' h hpq.2⟩
@@ -2903,24 +2921,24 @@ theorem mono_mem {q : PathRow} : Mono (fun P => q ∈ P) := fun _ _ h hp => h _ 
 /-- Clauses of a builder of their own (`G.own`) keep what the clauses do: the state's builds and reads of
 quotients, which it clears and restores, are not in `Inv`. -/
 theorem spec_own {α : Type} {m : G α} {pre : List PathRow → Prop} {Q : List PathRow → α → Prop}
-    (hm : Spec o start e₀ m pre Q) : Spec o start e₀ (G.own m) pre Q :=
+    (hm : Spec o start e₀ N m pre Q) : Spec o start e₀ N (G.own m) pre Q :=
   fun st hs hp => hm { st with builds := [], reads := [] } hs hp
 
 theorem spec_pre {α : Type} {m : G α} {pre pre' : List PathRow → Prop} {Q : List PathRow → α → Prop}
-    (hm : Spec o start e₀ m pre Q) (hp : ∀ P, pre' P → pre P) : Spec o start e₀ m pre' Q := by
+    (hm : Spec o start e₀ N m pre Q) (hp : ∀ P, pre' P → pre P) : Spec o start e₀ N m pre' Q := by
   intro st hs hp'
   exact hm st hs (hp _ hp')
 
 theorem spec_post {α : Type} {m : G α} {pre : List PathRow → Prop} {Q Q' : List PathRow → α → Prop}
-    (hm : Spec o start e₀ m pre Q) (hq : ∀ P a, Q P a → Q' P a) : Spec o start e₀ m pre Q' := by
+    (hm : Spec o start e₀ N m pre Q) (hq : ∀ P a, Q P a → Q' P a) : Spec o start e₀ N m pre Q' := by
   intro st hs hp
   obtain ⟨h1, h2, h3⟩ := hm st hs hp
   exact ⟨h1, h2, hq _ _ h3⟩
 
 theorem spec_mapM {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R : List PathRow → SmtTerm → Prop}
     (hpre : Mono pre) (hR : ∀ r, Mono (fun P => R P r)) :
-    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ (f a) pre R) →
-      Spec o start e₀ (l.mapM f) pre (fun P rs => rs.length = l.length ∧ ∀ r ∈ rs, R P r)
+    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ N (f a) pre R) →
+      Spec o start e₀ N (l.mapM f) pre (fun P rs => rs.length = l.length ∧ ∀ r ∈ rs, R P r)
   | [], _ => spec_pure (by simp)
   | a :: l, h => by
     rw [List.mapM_cons]
@@ -2936,8 +2954,8 @@ theorem spec_mapM {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R :
 theorem spec_mapM2 {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R : List PathRow → SmtTerm → Prop}
     {O : SmtTerm → SmtTerm → Prop} (hpre : Mono pre) (hR : ∀ r, Mono (fun P => R P r))
     (hout : ∀ a st, O a ((f a) st).1) :
-    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ (f a) pre R) →
-      Spec o start e₀ (l.mapM f) pre (fun P rs => List.Forall₂ O l rs ∧ ∀ r ∈ rs, R P r)
+    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ N (f a) pre R) →
+      Spec o start e₀ N (l.mapM f) pre (fun P rs => List.Forall₂ O l rs ∧ ∀ r ∈ rs, R P r)
   | [], _ => spec_pure (by simp)
   | a :: l, h => by
     rw [List.mapM_cons]
@@ -2964,8 +2982,8 @@ theorem forall₂_mem_right {R : SmtTerm → SmtTerm → Prop} :
 theorem spec_mapM3 {f : SmtTerm → G SmtTerm} {pre : List PathRow → Prop} {R : SmtTerm → List PathRow → SmtTerm → Prop}
     {O : SmtTerm → SmtTerm → Prop} (hpre : Mono pre) (hR : ∀ a r, Mono (fun P => R a P r))
     (hout : ∀ a st, O a ((f a) st).1) :
-    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ (f a) pre (R a)) →
-      Spec o start e₀ (l.mapM f) pre (fun P rs => List.Forall₂ (fun a r => O a r ∧ R a P r) l rs)
+    ∀ {l : List SmtTerm}, (∀ a ∈ l, Spec o start e₀ N (f a) pre (R a)) →
+      Spec o start e₀ N (l.mapM f) pre (fun P rs => List.Forall₂ (fun a r => O a r ∧ R a P r) l rs)
   | [], _ => spec_pure (by simp)
   | a :: l, h => by
     rw [List.mapM_cons]
@@ -2981,7 +2999,7 @@ include hO
 
 /-- `failure`: the clause of the failure, under `g`, mentions the calls of the condition. -/
 theorem spec_failure {g c : SmtTerm} (cs : String) {pre : List PathRow → Prop} (hpre : Mono pre)
-    (h : ∀ P, pre P → CallsA o start e₀ P g c) : Spec o start e₀ (G.failure o g c cs) pre (fun _ _ => True) := by
+    (h : ∀ P, pre P → CallsA o start e₀ P g c) : Spec o start e₀ N (G.failure o g c cs) pre (fun _ _ => True) := by
   unfold G.failure
   split
   · exact spec_guarded _ _ _ h
@@ -2997,18 +3015,18 @@ theorem spec_failure {g c : SmtTerm} (cs : String) {pre : List PathRow → Prop}
         fun _ => spec_defn _ _
 
 theorem spec_fresh_noCall (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => NoCall o r) :=
+    Spec o start e₀ N (G.fresh o pfx T) pre (fun _ r => NoCall o r) :=
   spec_post (spec_fresh o pfx T) fun _ _ ⟨n, h⟩ => h ▸ noCall_fresh hO n pfx T
 
 /-- A fresh blocker. -/
 theorem spec_fresh_blk {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.fresh o "b" .Bool) pre (fun _ r => NoCall o r ∧ Blk o r) :=
+    Spec o start e₀ N (G.fresh o "b" .Bool) pre (fun _ r => NoCall o r ∧ Blk o r) :=
   spec_post (spec_fresh o "b" .Bool) fun _ _ ⟨n, h⟩ => ⟨h ▸ noCall_fresh hO n "b" .Bool, n, h⟩
 
 theorem spec_recOp_free {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
-    (hr : ∀ a ∈ argsOf e, Spec o start e₀ (r a) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o a → Bare o x)))
+    (hr : ∀ a ∈ argsOf e, Spec o start e₀ N (r a) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o a → Bare o x)))
     (hout : ∀ a st, Out o a ((r a) st).1) (hs : o.special e = false) (he : NoCall o e) :
-    Spec o start e₀ (recOp o r p fs e) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
+    Spec o start e₀ N (recOp o r p fs e) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
   unfold recOp
   refine spec_bind (Q := fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) mono_true ?_ fun res => ?_
   · unfold mapArgsM
@@ -3134,7 +3152,7 @@ blockers `tb`, `eb` of the clauses of the calls. Each merged argument is what `r
 branch that their guard takes (`Reruns`), which are at merged sites under the blockers of that branch. -/
 
 section
-variable {o : Ops} {start e₀ : SmtTerm}
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat}
 
 /-- The call `fi₀` of `ifC b1 ta ea` is one of the branch that the guard `g` takes, or of both. -/
 def Taken (o : Ops) (c : Clauses) (g b1 ta ea fi₀ : SmtTerm) : Prop :=
@@ -3167,7 +3185,8 @@ def ArgRun (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) : Prop :=
       Through s'.clauses q x.1 ∧ Reruns o s'.clauses x.1 b1 ta ea x.2.1) ∧
     (∀ y ∈ s'.clauses.paths, y ∉ s.clauses.paths →
       Blk o y.1 ∧ Through s'.clauses q y.2.1 ∧ Reruns o s'.clauses y.2.1 b1 ta ea y.2.2.1) ∧
-    Reruns o s'.clauses q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Out o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
+    Reruns o s'.clauses q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Out o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1 ∧
+    s.next ≤ s'.next
 
 /-- The merged blocker `bm` of a pair of calls `tc`, `ec` on the blockers `tb`, `eb`: the disjunction of
 blockers `bl` of theirs, whose calls are at merged sites, each on its side of the conditional on `b1`. -/
@@ -3212,7 +3231,7 @@ end
 /-! ### The merge loop, `mergeCalls` and the branches of a conditional keep the invariant -/
 
 section
-variable {o : Ops} {start e₀ : SmtTerm}
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat}
 
 theorem bind_run' {α β : Type} (m : G α) (f : α → G β) (s : St) : (m >>= f) s = f (m s).1 (m s).2 := rfl
 theorem pure_run' {α : Type} (a : α) (s : St) : (pure a : G α) s = (a, s) := rfl
@@ -3261,14 +3280,15 @@ theorem mergedBlocker_run (s : St) (mb : List (List SmtTerm × SmtTerm)) (bl : L
         · obtain ⟨t, ht⟩ := hmb p hp; exact ⟨t, by simp [ht]⟩
         · exact ⟨("merge-calls", "equation"), by simp⟩
 
-theorem Inv.grow {s s' : St} (hs : Inv o start e₀ s) (hg : s'.clauses.guarded = s.clauses.guarded)
-    (hp : s'.clauses.paths = s.clauses.paths) (hc : CSub s.clauses s'.clauses) : Inv o start e₀ s' :=
+theorem Inv.grow {s s' : St} (hs : Inv o start e₀ N s) (hg : s'.clauses.guarded = s.clauses.guarded)
+    (hp : s'.clauses.paths = s.clauses.paths) (hc : CSub s.clauses s'.clauses)
+    (hn : s.next ≤ s'.next := by first | exact Nat.le_refl _ | (simp; done) | omega) : Inv o start e₀ N s' :=
   ⟨fun q hq ht => (hs.1 q (hg ▸ hq) ht).mono hc, fun q hq => (hs.2.1 q (hp ▸ hq)).mono hc,
-    fun q hq => hs.2.2 q (hp ▸ hq)⟩
+    fun q hq => hs.2.2.1 q (hp ▸ hq), Nat.le_trans hs.2.2.2 hn⟩
 
-theorem Inv.guard {s : St} (hs : Inv o start e₀ s) {b e : SmtTerm} {t : Tag}
+theorem Inv.guard {s : St} (hs : Inv o start e₀ N s) {b e : SmtTerm} {t : Tag}
     (he : hiddenTag t = false → CallsM o start e₀ { s.clauses with guarded := s.clauses.guarded ++ [(b, e, t)] } b e) :
-    Inv o start e₀ { s with clauses := { s.clauses with guarded := s.clauses.guarded ++ [(b, e, t)] } } := by
+    Inv o start e₀ N { s with clauses := { s.clauses with guarded := s.clauses.guarded ++ [(b, e, t)] } } := by
   have hc : CSub s.clauses { s.clauses with guarded := s.clauses.guarded ++ [(b, e, t)] } :=
     ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
   refine ⟨fun q hq ht => ?_, fun q hq => (hs.2.1 q hq).mono hc, hs.2.2⟩
@@ -3301,16 +3321,16 @@ theorem reruns_uconst (hO : Hyp o) {c : Clauses} {g b1 ta ea : SmtTerm} (x : nat
 /-- **A merged argument keeps the invariant**: the clauses of `rec` on the conditional of the arguments under
 the merged blocker, and the definition of the fresh symbol that names it, have their calls at merged sites. -/
 theorem mergedArg_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r) {s : St}
-    (hs : Inv o start e₀ s) {bm b1 tc ec ta ea : SmtTerm} {tb eb bl : List SmtTerm} (hb1 : Blk o b1)
+    (hs : Inv o start e₀ N s) {bm b1 tc ec ta ea : SmtTerm} {tb eb bl : List SmtTerm} (hb1 : Blk o b1)
     (hctx : MergeCtx o start e₀ s.clauses bm b1 tc ec tb eb bl)
     (hta : ∀ fi, CallIn o ta fi → CallIn o tc fi) (hea : ∀ fi, CallIn o ea fi → CallIn o ec fi) :
-    Inv o start e₀ (G.mergedArg o r b1 bm ta ea s).2 ∧ CSub s.clauses (G.mergedArg o r b1 bm ta ea s).2.clauses ∧
+    Inv o start e₀ N (G.mergedArg o r b1 bm ta ea s).2 ∧ CSub s.clauses (G.mergedArg o r b1 bm ta ea s).2.clauses ∧
       (∀ x ∈ s.clauses.guarded, x ∈ (G.mergedArg o r b1 bm ta ea s).2.clauses.guarded) ∧
       ArgOk o (G.mergedArg o r b1 bm ta ea s).2.clauses bm b1 ta ea (G.mergedArg o r b1 bm ta ea s).1 := by
-  obtain ⟨hc1, hg1, hnew, hpaths, hres, hout⟩ := hr bm b1 ta ea s hb1
+  obtain ⟨hc1, hg1, hnew, hpaths, hres, hout, hnx1⟩ := hr bm b1 ta ea s hb1
   have hctx1 := hctx.mono hc1
-  have hinv1 : Inv o start e₀ (r bm (ifC b1 ta ea) s).2 := by
-    refine ⟨fun x hx ht => ?_, fun y hy => ?_, fun y hy => ?_⟩
+  have hinv1 : Inv o start e₀ N (r bm (ifC b1 ta ea) s).2 := by
+    refine ⟨fun x hx ht => ?_, fun y hy => ?_, fun y hy => ?_, Nat.le_trans hs.2.2.2 hnx1⟩
     · by_cases hxo : x ∈ s.clauses.guarded
       · exact (hs.1 x hxo ht).mono hc1
       · obtain ⟨hth, hre⟩ := hnew x hx hxo ht
@@ -3320,7 +3340,7 @@ theorem mergedArg_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
       · obtain ⟨_, hth, hre⟩ := hpaths y hy hyo
         exact hctx1.callsM hta hea hth hre
     · by_cases hyo : y ∈ s.clauses.paths
-      · exact hs.2.2 y hyo
+      · exact hs.2.2.1 y hyo
       · exact (hpaths y hy hyo).1
   have hok1 : ArgOk o (r bm (ifC b1 ta ea) s).2.clauses bm b1 ta ea (r bm (ifC b1 ta ea) s).1 :=
     ⟨hres, fun _ => .rerun hout⟩
@@ -3432,9 +3452,9 @@ theorem call_foldl_eq (hO : Hyp o) {h : SmtTerm} {as bs : List SmtTerm} (hl : as
 theorem mergedArgs_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r)
     {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm} (hb1 : Blk o b1) {f : SmtTerm × SmtTerm → G SmtTerm}
     (hf : ∀ p, f p = G.mergedArg o r b1 bm p.1 p.2) :
-    ∀ (L : List (SmtTerm × SmtTerm)) (s : St), Inv o start e₀ s → MergeCtx o start e₀ s.clauses bm b1 tc ec tb eb bl →
+    ∀ (L : List (SmtTerm × SmtTerm)) (s : St), Inv o start e₀ N s → MergeCtx o start e₀ s.clauses bm b1 tc ec tb eb bl →
       (∀ p ∈ L, (∀ fi, CallIn o p.1 fi → CallIn o tc fi) ∧ (∀ fi, CallIn o p.2 fi → CallIn o ec fi)) →
-      Inv o start e₀ (L.mapM f s).2 ∧
+      Inv o start e₀ N (L.mapM f s).2 ∧
       CSub s.clauses (L.mapM f s).2.clauses ∧
       (∀ x ∈ s.clauses.guarded, x ∈ (L.mapM f s).2.clauses.guarded) ∧
       List.Forall₂ (fun p a => ArgOk o (L.mapM f s).2.clauses bm b1 p.1 p.2 a)
@@ -3590,9 +3610,9 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
     (hb1 : Blk o b1) (ms : List (SmtTerm × SmtTerm)) :
     ∀ (k : Nat) (rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)))
       (mb : List (List SmtTerm × SmtTerm)) (T E : List (SmtTerm × SmtTerm × Tag)) (s : St),
-      Inv o start e₀ s → TOk o start e₀ s.clauses b1 T true → TOk o start e₀ s.clauses b1 E false →
+      Inv o start e₀ N s → TOk o start e₀ s.clauses b1 T true → TOk o start e₀ s.clauses b1 E false →
       PairsOk o start e₀ s.clauses b1 rest → MbOk s.clauses mb →
-      Inv o start e₀ (G.mergeLoop o r b1 ms k rest mb T E s).2 ∧
+      Inv o start e₀ N (G.mergeLoop o r b1 ms k rest mb T E s).2 ∧
       CSub s.clauses (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses ∧
       (∀ x ∈ s.clauses.guarded, x ∈ (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses.guarded) ∧
       TOk o start e₀ (G.mergeLoop o r b1 ms k rest mb T E s).2.clauses b1 (G.mergeLoop o r b1 ms k rest mb T E s).1.1 true ∧
@@ -3622,7 +3642,7 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
       generalize G.mergedBlocker o mb (tb ++ eb).eraseDups { s with next := s.next + 1 } = B at *
       obtain ⟨⟨bm, mb'⟩, s2⟩ := B
       dsimp only at *
-      have hs2 : Inv o start e₀ s2 := Inv.grow (s := { s with next := s.next + 1 }) hs hg2 hp2 hc2
+      have hs2 : Inv o start e₀ N s2 := Inv.grow (s := { s with next := s.next + 1 }) hs hg2 hp2 hc2
       have hctx : MergeCtx o start e₀ s2.clauses bm b1 tc ec tb eb bl' :=
         { defn := hd2
           sub := fun b hb => by simpa [List.mem_eraseDups] using hbl' b hb
@@ -3661,7 +3681,7 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
           rwa [hT', spineOf_foldl] at this
         · have := Picks.foldl₂ (picks_args_side hs hargs') (Picks.refl (t := (spineOf tc).1) (o := o) (c := c) (g := g))
           have h2 := spineOf_foldl ec; rw [← hh] at h2; rwa [hE', h2] at this
-      have fin : ∀ s5 : St, Inv o start e₀ s5 → CSub s3.clauses s5.clauses →
+      have fin : ∀ s5 : St, Inv o start e₀ N s5 → CSub s3.clauses s5.clauses →
           (∀ x ∈ s3.clauses.guarded, x ∈ s5.clauses.guarded) →
           (∀ g, Side s5.clauses g b1 true → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) tc) →
           (∀ g, Side s5.clauses g b1 false → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) ec) →
@@ -3670,7 +3690,7 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
               replaceT ec (o.fresh s.next "call" (o.sortOf tc)) 1000 x.2.1, x.2.2)) rest) mb'
             (replaceCall tc (o.fresh s.next "call" (o.sortOf tc)) T)
             (replaceCall ec (o.fresh s.next "call" (o.sortOf tc)) E) s5
-          Inv o start e₀ R.2 ∧ CSub s.clauses R.2.clauses ∧ (∀ x ∈ s.clauses.guarded, x ∈ R.2.clauses.guarded) ∧
+          Inv o start e₀ N R.2 ∧ CSub s.clauses R.2.clauses ∧ (∀ x ∈ s.clauses.guarded, x ∈ R.2.clauses.guarded) ∧
             TOk o start e₀ R.2.clauses b1 R.1.1 true ∧ TOk o start e₀ R.2.clauses b1 R.1.2 false := by
         intro s5 hs5 hc5 hg5 hpT hpE
         have hc05 : CSub s.clauses s5.clauses := hc2.trans (hc3.trans hc5)
@@ -3737,17 +3757,17 @@ theorem modifyC_run' (f : Clauses → Clauses) (s : St) :
 /-- **`mergeCalls` keeps the invariant**, where the clauses of the then branch are guarded on the then side of
 the conditional on `b1`, and those of the else branch on the else side. -/
 theorem mergeCalls_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r) {b1 : SmtTerm}
-    (hb1 : Blk o b1) (k0 k1 : Nat) (s : St) (hs : Inv o start e₀ s)
+    (hb1 : Blk o b1) (k0 k1 : Nat) (s : St) (hs : Inv o start e₀ N s)
     (hT : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), hiddenTag x.2.2 = false → Side s.clauses x.1 b1 true)
     (hE : ∀ x ∈ s.clauses.guarded.drop k1, hiddenTag x.2.2 = false → Side s.clauses x.1 b1 false) :
-    Inv o start e₀ (G.mergeCalls o r b1 k0 k1 s).2 ∧ CSub s.clauses (G.mergeCalls o r b1 k0 k1 s).2.clauses := by
+    Inv o start e₀ N (G.mergeCalls o r b1 k0 k1 s).2 ∧ CSub s.clauses (G.mergeCalls o r b1 k0 k1 s).2.clauses := by
   unfold G.mergeCalls
   simp only [bind_run', get_run']
   by_cases h0 : (toMerge o ((s.clauses.guarded.drop k0).take (k1 - k0)) (s.clauses.guarded.drop k1)).isEmpty = true
   · simp only [h0, ↓reduceIte, pure_run']; exact ⟨hs, CSub.refl _⟩
   simp only [h0, Bool.false_eq_true, ↓reduceIte, bind_run', modifyC_run']
   have hc0 : CSub s.clauses { s.clauses with guarded := s.clauses.guarded.take k0 } := ⟨Sub.refl _, fun _ h => h, fun _ h => h⟩
-  have hs0 : Inv o start e₀ { s with clauses := { s.clauses with guarded := s.clauses.guarded.take k0 } } :=
+  have hs0 : Inv o start e₀ N { s with clauses := { s.clauses with guarded := s.clauses.guarded.take k0 } } :=
     ⟨fun q hq ht => (hs.1 q (List.mem_of_mem_take hq) ht).mono hc0, fun q hq => (hs.2.1 q hq).mono hc0, hs.2.2⟩
   have hTm : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), x ∈ s.clauses.guarded :=
     fun x hx => List.mem_of_mem_drop (List.mem_of_mem_take hx)
@@ -3804,15 +3824,15 @@ theorem spec_iteTail (hO : Hyp o) {pre : List PathRow → Prop} (hpre : Mono pre
     (hb1 : Blk o b1) (hrows : ∀ P, pre P → (b1, p, c', t1) ∈ P ∧ (b2, p, notC c', t2) ∈ P)
     (hR : ArgRun o (fun q a => rec o n q [] a none)) {Qt Qe : List PathRow → SmtTerm → Prop}
     (hQt : ∀ a, Mono (fun P => Qt P a)) (hQe : ∀ a, Mono (fun P => Qe P a))
-    (ht : Spec o start e₀ (G.own (rec o n b1 fs1 t pol)) pre Qt)
-    (htg : ∀ a, Spec o start e₀ (G.guarded b1 (.eq r a) ("if-expr", "then")) (fun P => pre P ∧ Qt P a)
+    (ht : Spec o start e₀ N (G.own (rec o n b1 fs1 t pol)) pre Qt)
+    (htg : ∀ a, Spec o start e₀ N (G.guarded b1 (.eq r a) ("if-expr", "then")) (fun P => pre P ∧ Qt P a)
       (fun _ _ => True))
-    (he : ∀ a, Spec o start e₀ (G.own (rec o n b2 fs2 el pol)) (fun P => pre P ∧ Qt P a) Qe)
-    (heg : ∀ a a', Spec o start e₀ (G.guarded b2 (.eq r a') ("if-expr", "else"))
+    (he : ∀ a, Spec o start e₀ N (G.own (rec o n b2 fs2 el pol)) (fun P => pre P ∧ Qt P a) Qe)
+    (heg : ∀ a a', Spec o start e₀ N (G.guarded b2 (.eq r a') ("if-expr", "else"))
       (fun P => (pre P ∧ Qt P a) ∧ Qe P a') (fun _ _ => True))
     {β : Type} {k : SmtTerm → SmtTerm → G β} {Qk : List PathRow → β → Prop}
-    (hk : ∀ a a', Spec o start e₀ (k a a') (fun P => (pre P ∧ Qt P a) ∧ Qe P a') Qk) :
-    Spec o start e₀ (do
+    (hk : ∀ a a', Spec o start e₀ N (k a a') (fun P => (pre P ∧ Qt P a) ∧ Qe P a') Qk) :
+    Spec o start e₀ N (do
       let k0 := (← get).clauses.guarded.length
       let t' ← G.own (rec o n b1 fs1 t pol)
       G.guarded b1 (.eq r t') ("if-expr", "then")
@@ -3898,22 +3918,22 @@ end
 
 
 section
-variable {o : Ops} {start e₀ : SmtTerm}
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat}
 
 theorem spec_bindT {α β : Type} {m : G α} {f : α → G β} {Q : α → Prop} {R : List PathRow → β → Prop}
-    (hm : Spec o start e₀ m (fun _ => True) (fun _ a => Q a))
-    (hf : ∀ a, Q a → Spec o start e₀ (f a) (fun _ => True) R) : Spec o start e₀ (m >>= f) (fun _ => True) R :=
+    (hm : Spec o start e₀ N m (fun _ => True) (fun _ a => Q a))
+    (hf : ∀ a, Q a → Spec o start e₀ N (f a) (fun _ => True) R) : Spec o start e₀ N (m >>= f) (fun _ => True) R :=
   spec_bind mono_true hm fun a st hs hp => hf a hp.2 st hs trivial
 
 theorem spec_pureT {α : Type} {Q : α → Prop} {a : α} (h : Q a) :
-    Spec o start e₀ (pure a : G α) (fun _ => True) (fun _ x => Q x) := spec_pure fun _ _ => h
+    Spec o start e₀ N (pure a : G α) (fun _ => True) (fun _ x => Q x) := spec_pure fun _ _ => h
 
 theorem spec_guardedT {b e : SmtTerm} (t : Tag) (h : NoCall o e) :
-    Spec o start e₀ (G.guarded b e t) (fun _ => True) (fun _ _ => True) :=
+    Spec o start e₀ N (G.guarded b e t) (fun _ => True) (fun _ _ => True) :=
   spec_guarded _ _ _ fun _ _ => calls_of_noCall h
 
 theorem spec_defineT {g id c : SmtTerm} (cs role : String) (hid : Blk o id) (h : NoCall o c) :
-    Spec o start e₀ (G.define g id c cs role) (fun _ => True) (fun _ _ => True) :=
+    Spec o start e₀ N (G.define g id c cs role) (fun _ => True) (fun _ _ => True) :=
   spec_post (spec_define cs role mono_true hid fun _ _ => calls_of_noCall h) fun _ _ _ => trivial
 
 theorem noCall_assumeOf {e c b : SmtTerm} (h : assumeOf e = some (c, b)) (he : NoCall o e) :
@@ -3924,30 +3944,30 @@ variable (hO : Hyp o)
 include hO
 
 theorem spec_failureT {g c : SmtTerm} (cs : String) (h : NoCall o c) :
-    Spec o start e₀ (G.failure o g c cs) (fun _ => True) (fun _ _ => True) :=
+    Spec o start e₀ N (G.failure o g c cs) (fun _ => True) (fun _ _ => True) :=
   spec_failure hO cs mono_true fun _ _ => calls_of_noCall h
 
 omit hO in
 theorem spec_bindQ {α β : Type} {m : G α} {f : α → G β} {pre : List PathRow → Prop} {Q : α → Prop}
-    {R : List PathRow → β → Prop} (hm : Spec o start e₀ m pre (fun _ a => Q a))
-    (hf : ∀ a, Q a → Spec o start e₀ (f a) pre R) (hpre : Mono pre) : Spec o start e₀ (m >>= f) pre R :=
+    {R : List PathRow → β → Prop} (hm : Spec o start e₀ N m pre (fun _ a => Q a))
+    (hf : ∀ a, Q a → Spec o start e₀ N (f a) pre R) (hpre : Mono pre) : Spec o start e₀ N (m >>= f) pre R :=
   spec_bind hpre hm fun a st hs hp => hf a hp.2 st hs hp.1
 
 omit hO in
 theorem spec_noteFailure (f : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.noteFailure f) pre (fun _ _ => True) := by
+    Spec o start e₀ N (G.noteFailure f) pre (fun _ _ => True) := by
   unfold G.noteFailure; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 omit hO in
 theorem spec_quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.quant p pol inst q) pre (fun _ _ => True) := by
+    Spec o start e₀ N (G.quant p pol inst q) pre (fun _ _ => True) := by
   unfold G.quant; exact (by refine spec_modifyC ?_ ?_ ?_ ?_ <;> intros <;> simp_all)
 
 /-- The failure literal of an assumption whose condition has a quantifier or an equality of quotients,
 which a hidden clause defines: its clauses have no call. -/
 theorem spec_failFresh {pre : List PathRow → Prop} (hpre : Mono pre) (p c : SmtTerm) {β : Type}
-    {k : SmtTerm → G β} {R : List PathRow → β → Prop} (hk : ∀ f, NoCall o f → Spec o start e₀ (k f) pre R) :
-    Spec o start e₀ (do
+    {k : SmtTerm → G β} {R : List PathRow → β → Prop} (hk : ∀ f, NoCall o f → Spec o start e₀ N (k f) pre R) :
+    Spec o start e₀ N (do
         let f ← G.fresh o "fail" .Bool
         G.guarded p (.eq f (andC [p, .not c])) meantTag
         G.meaning f (andC [p, .not c])
@@ -3964,8 +3984,8 @@ theorem spec_failFresh {pre : List PathRow → Prop} (hpre : Mono pre) (p c : Sm
 /-- A path under `p` where the condition `cond`, which has no call, holds. -/
 theorem spec_blkPath {pre : List PathRow → Prop} (hpre : Mono pre) (p cond : SmtTerm) (cs role : String)
     (hc : NoCall o cond) {β : Type} {k : SmtTerm → G β} {R : List PathRow → β → Prop}
-    (hk : ∀ h, NoCall o h → Blk o h → Spec o start e₀ (k h) pre R) :
-    Spec o start e₀ (do
+    (hk : ∀ h, NoCall o h → Blk o h → Spec o start e₀ N (k h) pre R) :
+    Spec o start e₀ N (do
         let h ← G.fresh o "b" .Bool
         G.define p h cond cs role
         k h) pre R := by
@@ -3977,9 +3997,9 @@ theorem spec_blkPath {pre : List PathRow → Prop} (hpre : Mono pre) (p cond : S
 omit hO in
 /-- A clause under `g` of what `m`, which makes no call, gives. -/
 theorem spec_guardedOf {pre : List PathRow → Prop} (hpre : Mono pre) (g : SmtTerm) (t : Tag) {m : G SmtTerm}
-    (hm : Spec o start e₀ m (fun _ => True) (fun _ r => NoCall o r)) {β : Type} {k : G β}
-    {R : List PathRow → β → Prop} (hk : Spec o start e₀ k pre R) :
-    Spec o start e₀ (do G.guarded g (← m) t; k) pre R := by
+    (hm : Spec o start e₀ N m (fun _ => True) (fun _ r => NoCall o r)) {β : Type} {k : G β}
+    {R : List PathRow → β → Prop} (hk : Spec o start e₀ N k pre R) :
+    Spec o start e₀ N (do G.guarded g (← m) t; k) pre R := by
   refine spec_bindQ (Q := NoCall o) (spec_pre hm fun _ _ => trivial) (fun c hc => ?_) hpre
   exact spec_bindQ (Q := fun _ => True) (spec_guarded _ _ _ fun _ _ => calls_of_noCall hc) (fun _ _ => hk) hpre
 
@@ -3999,7 +4019,7 @@ theorem noCall_mkForall {b : SmtTerm} (hb : NoCall o b) : ∀ vs, NoCall o (mkFo
   | (_, _) :: vs => noCall_forall hO (noCall_mkForall hb vs)
 
 theorem spec_fresh_bare (pfx : String) (T : SmtType) {pre : List PathRow → Prop} :
-    Spec o start e₀ (G.fresh o pfx T) pre (fun _ r => NoCall o r ∧ Bare o r ∧ ∃ s U, r = .UConst s U) :=
+    Spec o start e₀ N (G.fresh o pfx T) pre (fun _ r => NoCall o r ∧ Bare o r ∧ ∃ s U, r = .UConst s U) :=
   spec_post (spec_fresh o pfx T) fun _ _ ⟨n, h⟩ => by
     subst h
     obtain ⟨s, U, hs⟩ := hO.freshLeaf n pfx T
@@ -4047,8 +4067,8 @@ theorem letsOk_imp {x y : SmtTerm} (hx : LetsOk o x) (hy : LetsOk o y) : LetsOk 
 
 omit hO in
 theorem spec_mapMQ {α : Type} {f : α → G SmtTerm} {Q : SmtTerm → Prop} :
-    ∀ {l : List α}, (∀ a ∈ l, Spec o start e₀ (f a) (fun _ => True) (fun _ r => Q r)) →
-      Spec o start e₀ (l.mapM f) (fun _ => True) (fun _ rs => ∀ r ∈ rs, Q r)
+    ∀ {l : List α}, (∀ a ∈ l, Spec o start e₀ N (f a) (fun _ => True) (fun _ r => Q r)) →
+      Spec o start e₀ N (l.mapM f) (fun _ => True) (fun _ rs => ∀ r ∈ rs, Q r)
   | [], _ => spec_pure (by simp)
   | a :: l, h => by
     rw [List.mapM_cons]
@@ -4063,10 +4083,10 @@ theorem spec_mapMQ {α : Type} {f : α → G SmtTerm} {Q : SmtTerm → Prop} :
 /-- What `recForall` makes of a quantifier without calls, in its body too, has none, and is bare where the
 quantifier is. -/
 theorem spec_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {p e : SmtTerm} {pol : Option Bool}
-    (hr : ∀ p' a pol', NoCall o a → LetsOk o a → Spec o start e₀ (r p' a pol') (fun _ => True)
+    (hr : ∀ p' a pol', NoCall o a → LetsOk o a → Spec o start e₀ N (r p' a pol') (fun _ => True)
       (fun _ x => NoCall o x ∧ (Bare o a → Bare o x)))
     (he : NoCall o e) (hle : LetsOk o e) :
-    Spec o start e₀ (recForall o r p e pol) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
+    Spec o start e₀ N (recForall o r p e pol) (fun _ => True) (fun _ x => NoCall o x ∧ (Bare o e → Bare o x)) := by
   have hL := leafy_bare hO
   unfold recForall
   rw [hO.noLift e]
@@ -4101,8 +4121,8 @@ theorem spec_recForall {r : SmtTerm → SmtTerm → Option Bool → G SmtTerm} {
 /-- The two paths of an assumption whose condition is polarized: where it holds and where it fails. -/
 theorem spec_twoPaths {pre : List PathRow → Prop} (hpre : Mono pre) (p f : SmtTerm) (hf : NoCall o f) {β : Type}
     {k : SmtTerm → SmtTerm → G β} {R : List PathRow → β → Prop}
-    (hk : ∀ h fl, NoCall o h → NoCall o fl → Spec o start e₀ (k h fl) pre R) :
-    Spec o start e₀ (do
+    (hk : ∀ h fl, NoCall o h → NoCall o fl → Spec o start e₀ N (k h fl) pre R) :
+    Spec o start e₀ N (do
         let h ← G.fresh o "b" .Bool
         let fl ← G.fresh o "b" .Bool
         G.define p h (.not f) "assume" "assumption-holds"
@@ -4117,7 +4137,7 @@ theorem spec_twoPaths {pre : List PathRow → Prop} (hpre : Mono pre) (p f : Smt
   exact hk h fl hh.1 hfl.1
 /-- `letBound`: the value of a let, if it is a constant, or a fresh constant defined as it. -/
 theorem spec_letBound {p re : SmtTerm} (hre : NoCall o re) (hbre : Bare o re) :
-    Spec o start e₀ (letBound o p re) (fun _ => True)
+    Spec o start e₀ N (letBound o p re) (fun _ => True)
       (fun _ b => NoCall o b ∧ Bare o b ∧ ∃ s T, b = .UConst s T) := by
   unfold letBound
   split
@@ -4130,7 +4150,7 @@ theorem spec_letBound {p re : SmtTerm} (hre : NoCall o re) (hbre : Bare o re) :
 (`LetBd`), and the clause that defines it has its calls at sites. -/
 theorem spec_letBoundA {p re : SmtTerm} {pre : List PathRow → Prop} (hmono : Mono pre)
     (hpre : ∀ P, pre P → CallsA o start e₀ P p re) :
-    Spec o start e₀ (letBound o p re) pre (fun _ b => LetBd o re b ∧ ∃ s T, b = .UConst s T) := by
+    Spec o start e₀ N (letBound o p re) pre (fun _ b => LetBd o re b ∧ ∃ s T, b = .UConst s T) := by
   unfold letBound
   split
   · next s T => exact spec_pure fun _ _ => ⟨.inl ⟨rfl, s, T, rfl⟩, s, T, rfl⟩
@@ -4146,22 +4166,22 @@ set_option linter.unusedTactic false in
 /-- **What the generator makes of a term without calls has none**, and the clauses that it adds mention
 none, where the values of its lets are `Bare`; and what it makes of a `Bare` term is `Bare`. -/
 theorem spec_free (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n : Nat,
-    (∀ p fs e pol, NoCall o e → LetsOk o e → Spec o start e₀ (rec o n p fs e pol) (fun _ => True)
+    (∀ p fs e pol, NoCall o e → LetsOk o e → Spec o start e₀ N (rec o n p fs e pol) (fun _ => True)
       (fun _ r => NoCall o r ∧ (Bare o e → Bare o r))) ∧
     (∀ p fs ms b pol, (∀ m ∈ ms, NoCall o m ∧ LetsOk o m) → NoCall o b → LetsOk o b →
-      Spec o start e₀ (recLets o n p fs ms b pol) (fun _ => True)
+      Spec o start e₀ N (recLets o n p fs ms b pol) (fun _ => True)
         (fun _ r => NoCall o r ∧ ((∀ m ∈ ms, Bare o m) → Bare o b → Bare o r))) ∧
     (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (recAnd o n p fs ps pol) (fun _ => True)
+      Spec o start e₀ N (recAnd o n p fs ps pol) (fun _ => True)
         (fun _ r => NoCall o r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
     (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (andChain o n r p fs xs pol) (fun _ => True)
+      Spec o start e₀ N (andChain o n r p fs xs pol) (fun _ => True)
         (fun _ r => NoCall o r ∧ ((∀ x ∈ xs, Bare o x) → Bare o r))) ∧
     (∀ p fs ps pol, (∀ x ∈ ps, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (recOr o n p fs ps pol) (fun _ => True)
+      Spec o start e₀ N (recOr o n p fs ps pol) (fun _ => True)
         (fun _ r => NoCall o r ∧ ((∀ x ∈ ps, Bare o x) → Bare o r))) ∧
     (∀ r p fs xs pol, NoCall o r → (∀ x ∈ xs, NoCall o x ∧ LetsOk o x) →
-      Spec o start e₀ (orChain o n r p fs xs pol) (fun _ => True)
+      Spec o start e₀ N (orChain o n r p fs xs pol) (fun _ => True)
         (fun _ r => NoCall o r ∧ ((∀ x ∈ xs, Bare o x) → Bare o r)))
   | 0 => by
     have hL := leafy_bare hO
@@ -4535,7 +4555,7 @@ macro "mono" : tactic => `(tactic| repeat' (first
   | apply Mono.and))
 
 section
-variable {o : Ops} {start e₀ : SmtTerm}
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat}
 
 variable (hO : Hyp o)
 include hO
@@ -4575,10 +4595,10 @@ theorem orHyp_rec {n : Nat} {L : List (SmtTerm × Bool)} {gs : List (List SmtTer
 
 theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List SmtTerm} {e : SmtTerm}
     {L : List (SmtTerm × Bool)}
-    (hr : ∀ a ∈ argsOf e, Spec o start e₀ (r a) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x))
+    (hr : ∀ a ∈ argsOf e, Spec o start e₀ N (r a) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x))
     (hout : ∀ a st, Out o a ((r a) st).1) (hs : o.special e = false) (hself : o.call e = true → ∃ k L₀ s, ReplL o L₀ L ∧ WithinA L₀ k true e₀ s ∧ Repl o s e ∧ o.call s = true)
     (hb : ∀ b ∈ bodiesOf e, NoCall o b) :
-    Spec o start e₀ (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x) := by
+    Spec o start e₀ N (recOp o r p fs e) (fun P => PathLits o start P p L) (fun P x => CallsA o start e₀ P p x) := by
   unfold recOp
   refine spec_bind (Q := fun P res => CallsA o start e₀ P p res) mono_pathLits ?_ fun res => ?_
   · unfold mapArgsM
@@ -4605,13 +4625,32 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
 
 end
 
+/-- The fresh symbols that `t` mentions have numbers below `N`: those made from a state whose next number is at
+least `N` on (`Inv`) are new to `t`. -/
+def FreshBelow (o : Ops) (N : Nat) (t : SmtTerm) : Prop :=
+  ∀ j pfx T s U, o.fresh j pfx T = .UConst s U → mentionsName s t = true → j < N
+
+theorem FreshBelow.mono {o : Ops} {N N' : Nat} {t : SmtTerm} (h : FreshBelow o N t) (hN : N ≤ N') :
+    FreshBelow o N' t := fun j pfx T s U hf hm => Nat.lt_of_lt_of_le (h j pfx T s U hf hm) hN
+
+theorem FreshBelow.arg {o : Ops} {N : Nat} {t a : SmtTerm} (h : FreshBelow o N t) (ha : a ∈ argsOf t) :
+    FreshBelow o N a := fun j pfx T s U hf hm => h j pfx T s U hf (mentionsName_of_arg ha hm)
+
+/-- A fresh symbol made from `N` on is new to a term whose fresh symbols are below `N`. -/
+theorem FreshBelow.new {o : Ops} {N k : Nat} {t : SmtTerm} (h : FreshBelow o N t) (hk : N ≤ k) {pfx : String}
+    {T : SmtType} {s : native_String} {U : SmtType} (hf : o.fresh k pfx T = .UConst s U) : mentionsName s t = false := by
+  cases hm : mentionsName s t
+  · rfl
+  · have := h k pfx T s U hf hm; omega
+
 /-- The marked values `ms` of the variables of a let that `recLets` has still to bind, each tame with the fuel that
 it needs, at a place of `e₀` that evaluation reaches under `L`, and its body `b`, with the marked values of the
 variables before replaced (`recLets`), likewise. -/
-def LetsHyp (o : Ops) (e₀ : SmtTerm) (n : Nat) (L : List (SmtTerm × Bool)) (ms : List SmtTerm) (b : SmtTerm) : Prop :=
+def LetsHyp (o : Ops) (e₀ : SmtTerm) (n N : Nat) (L : List (SmtTerm × Bool)) (ms : List SmtTerm) (b : SmtTerm) :
+    Prop :=
   (∀ m ∈ ms, ∃ x v, letVarOf m = some (x, v) ∧ TameS o false v ∧ 3 * termSize v + ms.length + 1 < n ∧
-    Ctx o e₀ L true v ∧ NoShadow x b) ∧
-  TameS o false b ∧ 3 * termSize b + ms.length + 1 < n ∧ Ctx o e₀ L true b
+    Ctx o e₀ L true v ∧ NoShadow x b ∧ mayConst v = false ∧ FreshBelow o N v) ∧
+  TameS o false b ∧ 3 * termSize b + ms.length + 1 < n ∧ Ctx o e₀ L true b ∧ FreshBelow o N b
 
 /-! ### Paths through the replaced values of let variables -/
 
@@ -5450,7 +5489,7 @@ theorem withinA_replaceT_unmarked {o : Ops} (hO : Hyp o) {m v re bd : SmtTerm} {
   exact withinA_rep_unmarked hO hm hbd (fun _ _ => .step .refl hm hv hb) h hc rfl hn hf
 
 section
-variable {o : Ops} {start e₀ : SmtTerm} (hO : Hyp o)
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat} (hO : Hyp o)
 include hO
 
 theorem noCall_andHyp_zero {L : List (SmtTerm × Bool)} {gs : List (List SmtTerm)} (h : AndHyp o e₀ 0 L gs) :
@@ -6696,8 +6735,10 @@ theorem tameF_rtP : ∀ {v : Bool} {e : SmtTerm}, TameAt o st v e → ∀ (k : N
     intro ms' b' hl m' hm' x v' hv'
     obtain ⟨ms, b, hl0, hF, ⟨i, rfl⟩⟩ := letOf_rt hm hbd hl
     obtain ⟨m0, hm0, ⟨i0, rfl⟩⟩ := forall₂_mem_right' hF hm'
-    obtain ⟨v0, hv0, -⟩ := letVarOf_rt hbd hv'
-    exact noShadow_rt hm hbd (h4 ms b hl0 m0 hm0 x v0 hv0) i
+    obtain ⟨v0, hv0, ⟨j, rfl⟩⟩ := letVarOf_rt hbd hv'
+    obtain ⟨s0, T0, rfl⟩ := hbd
+    exact ⟨noShadow_rt hm ⟨s0, T0, rfl⟩ (h4 ms b hl0 m0 hm0 x v0 hv0).1 i,
+      mayConst_replaceT (h4 ms b hl0 m0 hm0 x v0 hv0).2 hmv rfl⟩
   · -- applications
     intro f' a' hfa
     obtain ⟨f, a, rfl, rfl, rfl⟩ := rt_apply hbd hfa
@@ -6857,7 +6898,7 @@ theorem tameF_rt_full {o : Ops} {st v : Bool} {m : SmtTerm} {w : native_String} 
 end LetsTame
 
 section
-variable {o : Ops} {start e₀ : SmtTerm} (hO : Hyp o)
+variable {o : Ops} {start e₀ : SmtTerm} {N : Nat} (hO : Hyp o)
 include hO
 
 omit hO in
@@ -6869,32 +6910,73 @@ theorem TameAt.appsUnmarked {st f : Bool} {t : SmtTerm} (h : TameAt o st f t) :
   | refl => intro g a he; cases h with | mk _ _ _ _ h5 _ _ _ _ _ _ => exact (h5 g a he).2
   | arg ha _ ih => exact ih (h.arg ha)
 
+/-- A name that a replacement mentions is mentioned by the term or by what replaces. -/
+theorem mentionsName_rt {s : native_String} {m bd : SmtTerm} :
+    ∀ (k : Nat) (t : SmtTerm), mentionsName s (Gen.replaceT m bd k t) = true →
+      mentionsName s t = true ∨ mentionsName s bd = true
+  | 0, t, h => .inl h
+  | k + 1, t, h => by
+    rw [replaceT_succ] at h
+    split_ifs at h with heq
+    · exact .inr h
+    · have hl : ((argsOf t).map (Gen.replaceT m bd k)).length = (argsOf t).length := by simp
+      by_cases h0 : argsOf t = []
+      · have h1 : (argsOf t).map (Gen.replaceT m bd k) = argsOf t := by rw [h0]; rfl
+        rw [h1, withArgsOf_self] at h
+        exact .inl h
+      · have hne : argsOf (withArgsOf t ((argsOf t).map (Gen.replaceT m bd k))) ≠ [] := by
+          rw [argsOf_withArgsOf _ _ hl]; simpa using h0
+        rw [mentionsName_eq_any hne, argsOf_withArgsOf _ _ hl, List.any_map] at h
+        obtain ⟨a, ha, hm'⟩ := List.any_eq_true.mp h
+        rcases mentionsName_rt k a hm' with h1 | h1
+        · exact .inl (mentionsName_of_arg ha h1)
+        · exact .inr h1
+
+omit hO in
+theorem FreshBelow.rt {N k j : Nat} {m t : SmtTerm} {pfx : String} {T : SmtType} (h : FreshBelow o N t)
+    (hj : j < N) (hO' : ∀ n m p q T T' (s : native_String) U U', o.fresh n p T = .UConst s U →
+      o.fresh m q T' = .UConst s U' → n = m ∧ p = q) {w : native_String} {U : SmtType}
+    (hw : o.fresh j pfx T = .UConst w U) : FreshBelow o N (Gen.replaceT m (.UConst w U) k t) := by
+  intro i p' T' s U' hf hm
+  rcases mentionsName_rt k t hm with h1 | h1
+  · exact h i p' T' s U' hf h1
+  · simp only [mentionsName, beq_iff_eq] at h1
+    subst h1
+    have := (hO' _ _ _ _ _ _ _ _ _ hf hw).1
+    omega
+
 /-- `LetsHyp` for the rest of the variables, in the body with the marked value of the first replaced by what
-`letBound` binds it to. -/
-theorem LetsHyp.step {n : Nat} {L : List (SmtTerm × Bool)} {m b v re bd : SmtTerm} {ms : List SmtTerm}
-    {x : native_String} (hh : LetsHyp o e₀ (n + 1) L (m :: ms) b) (hm : letVarOf m = some (x, v))
-    (hre : Out o v re) (hbd : LetBd o re bd)
-    (htame : TameS o false b → TameS o false (Gen.replaceT m bd 1000 b)) :
-    LetsHyp o e₀ n L ms (Gen.replaceT m bd 1000 b) := by
-  have hU : ∃ s T, bd = .UConst s T := by
-    rcases hbd with ⟨rfl, s, T, rfl⟩ | ⟨k, rfl⟩
-    · exact ⟨s, T, rfl⟩
-    · exact hO.freshLeaf k "lt" _
+`letBound` binds it to, a fresh symbol made from the bound `N` on: the fresh symbols are then below `N'`. -/
+theorem LetsHyp.step (hR : ReplHyp o) {n N N' : Nat} {L : List (SmtTerm × Bool)} {m b v re bd : SmtTerm}
+    {ms : List SmtTerm} {x : native_String} (hh : LetsHyp o e₀ (n + 1) N L (m :: ms) b)
+    (hm : letVarOf m = some (x, v)) (hre : Out o v re) (hbd : LetBd o re bd)
+    (hnew : ∃ k pfx T, N ≤ k ∧ k < N' ∧ bd = o.fresh k pfx T) :
+    LetsHyp o e₀ n N' L ms (Gen.replaceT m bd 1000 b) := by
+  obtain ⟨k, pfx, T, hNk, hkN, rfl⟩ := hnew
+  obtain ⟨w, U, hw⟩ := hO.freshLeaf k pfx T
+  have hU : ∃ s T, o.fresh k pfx T = .UConst s T := ⟨w, U, hw⟩
   have hmi : ∃ c x y, m = .ite c x y := LetsTame.ite_of_letVarOf (by simp [hm])
-  have hsize : ∀ t, termSize (Gen.replaceT m bd 1000 t) ≤ termSize t := fun t => LetsTame.termSize_rt hU 1000 t
-  have hns : ∀ {y : native_String} {t : SmtTerm}, NoShadow y t → NoShadow y (Gen.replaceT m bd 1000 t) :=
+  have hmv : (letVarOf m).isSome = true := by simp [hm]
+  have hsize : ∀ t, termSize (Gen.replaceT m (o.fresh k pfx T) 1000 t) ≤ termSize t :=
+    fun t => LetsTame.termSize_rt hU 1000 t
+  have hns : ∀ {y : native_String} {t : SmtTerm}, NoShadow y t → NoShadow y (Gen.replaceT m (o.fresh k pfx T) 1000 t) :=
     fun h => LetsTame.noShadow_rt hmi hU h 1000
-  obtain ⟨hms, hb, hfb, hcb⟩ := hh
-  obtain ⟨x', v', hm', -, -, -, hnx⟩ := hms m (by simp)
+  have hN : N ≤ N' := by omega
+  obtain ⟨hms, hb, hfb, hcb, hfrb⟩ := hh
+  obtain ⟨x', v', hm', -, -, -, hnx, -, -⟩ := hms m (by simp)
   rw [hm] at hm'; cases hm'
-  refine ⟨fun m' hm'' => ?_, htame hb, by have := hsize b; simp at hfb; omega, ?_⟩
-  · obtain ⟨x', v', h1, h2, h3, h4, h5⟩ := hms m' (by simp [hm''])
-    exact ⟨x', v', h1, h2, by simp at h3; omega, h4, hns h5⟩
+  have htame : TameS o false (Gen.replaceT m (o.fresh k pfx T) 1000 b) := by
+    rw [hw]
+    exact LetsTame.tameF_rt hO hR hmv (hw ▸ bare_fresh hO k pfx T) hb (hfrb.new hNk hw) 1000
+  refine ⟨fun m' hm'' => ?_, htame, by have := hsize b; simp at hfb; omega, ?_, ?_⟩
+  · obtain ⟨x', v', h1, h2, h3, h4, h5, h6, h7⟩ := hms m' (by simp [hm''])
+    exact ⟨x', v', h1, h2, by simp at h3; omega, h4, hns h5, h6, h7.mono hN⟩
   · intro k L' s' hs hw
     obtain ⟨L₁, s, hr₁, hw₁, ⟨j', -, rfl⟩, hs₁⟩ :=
       withinA_replaceT_unmarked hO hm hre hbd hw hs hnx (TameAt.appsUnmarked hb)
     obtain ⟨k', L₀, s₀, hr₀, hw₀, hp₀, hc₀⟩ := hcb L₁ s hs₁ hw₁
     exact ⟨k', L₀, s₀, hr₀.trans (ReplL.append (ReplL.refl L) hr₁), hw₀, .step hp₀ hm hre hbd, hc₀⟩
+  · rw [hw]; exact (hfrb.mono hN).rt hkN hO.freshName hw
 
 omit hO in
 theorem letOf_spec {e b : SmtTerm} {ms : List SmtTerm} (h : letOf e = some (ms, b)) :
@@ -7039,17 +7121,17 @@ sites of their paths. -/
 theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n : Nat,
     (∀ p fs e pol L top, ((NoCall o e ∧ LetsOk o e) ∨ (TameS o false e ∧ 3 * termSize e < n ∧ Ctx o e₀ L top e ∧
         (top = false → o.call e = false ∧ markOf e = none))) →
-      Spec o start e₀ (rec o n p fs e pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
+      Spec o start e₀ N (rec o n p fs e pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
     (∀ p fs ps pol L, 2 ≤ ps.length → PartsAnd o e₀ n L ps →
-      Spec o start e₀ (recAnd o n p fs ps pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
+      Spec o start e₀ N (recAnd o n p fs ps pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
     (∀ r p fs gs pol L, NoCall o r → AndHyp o e₀ n L gs →
-      Spec o start e₀ (andChain o n r p fs (gs.map andC) pol) (fun P => PathLits o start P p L) (fun _ _ => True)) ∧
+      Spec o start e₀ N (andChain o n r p fs (gs.map andC) pol) (fun P => PathLits o start P p L) (fun _ _ => True)) ∧
     (∀ p fs ps pol L, 2 ≤ ps.length → PartsOr o e₀ n L ps →
-      Spec o start e₀ (recOr o n p fs ps pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
+      Spec o start e₀ N (recOr o n p fs ps pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r)) ∧
     (∀ r p fs gs pol L, NoCall o r → OrHyp o e₀ n L gs →
-      Spec o start e₀ (orChain o n r p fs (gs.map orC) pol) (fun P => PathLits o start P p L) (fun _ _ => True)) ∧
+      Spec o start e₀ N (orChain o n r p fs (gs.map orC) pol) (fun P => PathLits o start P p L) (fun _ _ => True)) ∧
     (∀ p fs ms b pol L, LetsHyp o e₀ n L ms b →
-      Spec o start e₀ (recLets o n p fs ms b pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r))
+      Spec o start e₀ N (recLets o n p fs ms b pol) (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r))
   | 0 => by
     refine ⟨fun p fs e pol L top h => ?_, fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_,
       fun p fs ps pol L hl hP => ?_, fun r p fs gs pol L hr hA => ?_, fun p fs ms b pol L hh => ?_⟩
@@ -7083,7 +7165,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
         | true =>
           obtain ⟨k, L₀, s₀, hr, hk, hs₀, hc₀⟩ := hctx [] e hc .here
           exact ⟨k, L₀, s₀, by simpa using hr, hk, hs₀, hc₀⟩
-      have hargs : ownRule e = false → ∀ a ∈ argsOf e, Spec o start e₀ (rec o n p fs a none)
+      have hargs : ownRule e = false → ∀ a ∈ argsOf e, Spec o start e₀ N (rec o n p fs a none)
           (fun P => PathLits o start P p L) (fun P r => CallsA o start e₀ P p r) := fun hs a ha =>
         hrec p fs a none L true (.inr ⟨ht.arg ha (visited_of_ownRule hs ha), hsub a ha,
           fun L' s hs' hw => hctx L' s hs' (.op (mem_entered hs ha) hw), fun h => by cases h⟩)
@@ -7097,12 +7179,12 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
         have hb : b ∈ argsOf e := markOf_mem_argsOf hmark
         dsimp only
         simp only [hm.1, Bool.false_eq_true, ↓reduceIte]
-        have hcf : (o.partialFns && polarized o c) = true → ∀ g pol', Spec o start e₀ (rec o n g fs c pol')
+        have hcf : (o.partialFns && polarized o c) = true → ∀ g pol', Spec o start e₀ N (rec o n g fs c pol')
             (fun _ => True) (fun _ r => NoCall o r) :=
           fun hpc g pol' => spec_post ((spec_free (start := start) (e₀ := e₀) hO hR n).1 g fs c pol'
             (noCall_of_free (hc (by simp [hpc])))
               (ht.letsOk_sub hO (LetsPaths.assumeOf_sub hab) (noCall_of_free (hc (by simp [hpc]))))) fun _ _ h => h.1
-        have hbr : Spec o start e₀ (rec o n p fs b pol) (fun P => PathLits o start P p L)
+        have hbr : Spec o start e₀ N (rec o n p fs b pol) (fun P => PathLits o start P p L)
             (fun P r => CallsA o start e₀ P p r) :=
           hrec p fs b pol L top (.inr ⟨ht.arg hb (visited_of_markOf hmark hb), hsub b hb, fun L' s hs hw => hctx L' s hs (.mark hmark hw),
             fun h => by rw [(htop h).2] at hmark; cases hmark⟩)

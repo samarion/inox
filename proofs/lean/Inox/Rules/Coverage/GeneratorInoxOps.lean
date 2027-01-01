@@ -47,6 +47,9 @@ theorem isFreshName_freshName (n : Nat) (pfx : String) : isFreshName (freshName 
   rw [List.append_assoc]
   exact List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
 
+-- STUB: proved in the thread "Prove the generator's constant results are fresh".
+theorem freshName_inj {n m : Nat} {p q : String} (h : freshName n p = freshName m q) : n = m ∧ p = q := sorry
+
 /-- The function of an application is a chain of applications down to a term without operands. -/
 def chainB : SmtTerm → Bool
   | .Apply g _ => chainB g
@@ -222,6 +225,11 @@ theorem inoxOps_hyp (heads : List (native_String × Nat)) : Hyp (inoxOps heads) 
   noClass t := rfl
   noInv t := by simp [inoxOps]
   noLift e := rfl
+  freshSort n pfx T := ⟨freshName n pfx, rfl⟩
+  freshName n m p q T T' s U U' h h' := by
+    injection h with h1
+    injection h' with h2
+    exact InoxOps.freshName_inj (h1.trans h2.symm)
 
 /-- The symbols that may be the functions of Inox's calls: the constants named as a function. -/
 def inoxHd (heads : List (native_String × Nat)) : SmtTerm → Bool
