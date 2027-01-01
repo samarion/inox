@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 05:36 (Zurich).
+Last update: January 1, 2027, 06:00 (Zurich).
 
 ## The goal
 
@@ -189,6 +189,12 @@ Refused by design: a function that returns the representative itself, since it g
 equal arguments.
 
 ## Changes
+
+- **January 1, 06:00.** The full build of `seventeenth-batch` is running. New in it: the counterexamples of the query are justified in two ways, which hold at every type; the third, for integers alone, is removed with about 200 lines
+  of proof, and no certificate needs it (495 of 509, 42 of 42, 84 of 87 and 83 of 88, measured with the sixteenth batch without it). Merged: a second reading of certificates that keeps lets around assumptions
+  (`bag-eq-cover`), witnesses at lambdas that capture variables of existential quantifiers (`function-value-witnesses-tenth`), function bodies that assume negated quantifiers (`negated-quantifier-assumptions`), and the
+  removal of 650 lines on erased evaluation that `erasedOfAt` replaces. For the eighteenth batch: functions on bags (`functions-on-bags`), nested quantifiers, functions with quantified bodies, recursive functions that return sets, and
+  quotient keys of any type. The last is larger than a change of types: maps next to quotients with Boolean or bit-vector keys are tables, which the link of quotients doesn't handle yet.
 
 - **January 1, 05:36.** The checker decides the premises of `Congruence` and `Holds` for instances of counterexamples of quantifiers, at any types (`cxFactCheck`, with `congCxB_iff` and
   `holdsCxB_iff`: it accepts exactly the facts whose premise holds). So every kind of rule without a template now has a check for its stated premise. `seventeenth-batch` also has the witnesses of quantifiers over sets
