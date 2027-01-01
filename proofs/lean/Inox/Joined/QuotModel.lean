@@ -1349,6 +1349,74 @@ theorem srcGraph_call_none (E : Bool → Id → Bool) (O : Oracle) (R : InputRea
   · next heq => simp [selFn, heq] at hf
   · rfl
 
+omit [FunTyping] [ByResults] in
+/-- Where no equality is a proposition, none that a constructor of the program has is one. -/
+theorem noPropEqs_spec {R : InputRead} (h : noPropEqs R = true) :
+    ∀ c f, sort_equality R.program c = some f → R.props.contains f = false := by
+  intro c f hc
+  simp only [InputRead.program, sort_equality] at hc
+  split at hc
+  · split at hc
+    · next srt _ _ _ eq hs =>
+      have h1 := List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem hs)
+      subst hc
+      simpa using h1
+    · cases hc
+  · cases hc
+
+omit [FunTyping] [ByResults] in
+/-- Typed values of comparable types are equal to themselves (`SelfEqs`) where the equivalences of the
+quotients of the program, if it has any, satisfy their laws on the representations that the link reads
+(`valueEq_self_of_laws`). -/
+theorem selfEqs_of_laws {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+    (hS : SortsCmp (Inox.Quotient.cmpSorts P) P)
+    (hL : HasQuotients P → ∃ Rep : Id → List Ty → Value → Prop, Inox.Quotient.Laws O P Rep ∧
+      ∀ f tps x, LinkRep (Inox.Quotient.cmpSorts P) O P f tps x → Rep f tps x) : SelfEqs O P := by
+  intro bs v T hv hc
+  by_cases hq : HasQuotients P
+  · obtain ⟨Rep, hLw, hR⟩ := hL hq
+    exact valueEq_self_of_laws hO hTW hS hLw hR hv hc
+  · exact valueEq_self_of_laws hO hTW hS (Rep := LinkRep (Inox.Quotient.cmpSorts P) O P)
+      { total := fun c f _ _ _ hc _ _ => absurd ⟨c, f, hc⟩ hq
+        refl := fun c f _ _ hc _ => absurd ⟨c, f, hc⟩ hq
+        symm := fun c f _ _ _ _ hc _ _ _ => absurd ⟨c, f, hc⟩ hq
+        trans := fun c f _ _ _ _ _ _ hc _ _ _ _ _ => absurd ⟨c, f, hc⟩ hq }
+      (fun _ _ _ h => h) hv hc
+
+omit [FunTyping] [ByResults] in
+/-- Typed values of comparable types are equal to themselves by the laws of the quotients as
+`Certify.QuotLawsOf` states them (`LinkLaws`), where no equality of the program is one of `props`. -/
+theorem selfEqs_of_linkLaws {O : Oracle} {P : Program} {props : List Id} (hO : O.Sound)
+    (hTW : O.TypingWF P) (hS : SortsCmp (Inox.Quotient.cmpSorts P) P) (hL : LinkLaws O P props)
+    (hp : ∀ c f, sort_equality P c = some f → props.contains f = false) : SelfEqs O P :=
+  selfEqs_of_laws hO hTW hS fun hq => hL hq hO hTW hS hp
+
+omit [FunTyping] [ByResults] in
+/-- Typed values of comparable types are equal to themselves where the quotient assumption holds and no
+equality is a proposition (`noPropEqs`): its laws on the representations whose equalities give
+Booleans (`GLaws.bool`, `QuotientAssumption.bools`). -/
+theorem quotAssumption_selfEqs {O : Oracle} {R : InputRead} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {E : Bool → Id → Bool} (hS : SortsCmp E R.program) (hEcs : E = Inox.Quotient.cmpSorts R.program)
+    {Fs : Id → List Ty → Option (List Inox.Quotient.Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
+    {qs : List Expr} {Ans I : Value → Prop} {ch : Value → Value}
+    (hA : QuotientAssumption (LinkRep E O R.program) O R.program Fs A vars qs Ans I
+      (fun f => R.props.contains f = true) ch) :
+    noPropEqs R = true → SelfEqs O R.program := fun hse bs v T hv hc => by
+  have hnp : ∀ c f, sort_equality R.program c = some f → ¬ (R.props.contains f = true) :=
+    fun c f hc hp => by rw [noPropEqs_spec hse c f hc] at hp; cases hp
+  have hL : Inox.Quotient.Laws O R.program (fun f tps x => LinkRep E O R.program f tps x ∧
+      ∀ c, sort_equality R.program c = some f → ∀ y z, LinkRep E O R.program f tps y →
+        LinkRep E O R.program f tps z → Inox.Quotient.BoolOn O R.program f tps y z) :=
+    have hb := hA.laws.bool
+    { total := fun c f tps x y hc hx hy => hb.total c f tps x y hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩
+      refl := fun c f tps x hc hx => hb.refl c f tps x hc ⟨hx.1, hx.2 c hc⟩
+      symm := fun c f tps x y n hc hx hy => hb.symm c f tps x y n hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩
+      trans := fun c f tps x y z n n' hc hx hy hz =>
+        hb.trans c f tps x y z n n' hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩ ⟨hz.1, hz.2 c hc⟩ }
+  exact valueEq_self_of_laws hO hTW hS hL
+    (fun f tps x hx => ⟨hx, fun c hc y z hy hz => hA.bools c f tps y z hc (hnp c f hc) hy hz⟩) hv
+    (hEcs ▸ hc)
+
 set_option maxHeartbeats 400000 in
 /-- **The solver's assumption of the quotients of a program turns a solution of an input into one of
 the query**: `hA` is that assumption, for the constraints of the input, and `hcon` that what the
@@ -1484,33 +1552,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   replace hTW := hTW.toTypingWF
   -- the equalities of the quotients are not propositions, where the signature takes the values of
   -- their sorts to be equal to themselves, which the laws of the quotient assumption then give
-  have hSE : noPropEqs R = true → SelfEqs O R.program := fun hse bs v T hv hc => by
-    simp only [noPropEqs] at hse
-    have hnp : ∀ c f, sort_equality R.program c = some f → ¬ (R.props.contains f = true) := by
-      intro c f hc hp
-      simp only [InputRead.program, sort_equality] at hc
-      split at hc
-      · split at hc
-        · next srt _ _ _ eq hs =>
-          have h1 := List.all_eq_true.mp hse _ (Inox.Simplified.lookup_sort_mem hs)
-          subst hc
-          simp only [List.contains_iff_mem] at hp
-          simp at h1
-          exact h1 hp
-        · cases hc
-      · cases hc
-    have hL : Inox.Quotient.Laws O R.program (fun f tps x => LinkRep E O R.program f tps x ∧
-        ∀ c, sort_equality R.program c = some f → ∀ y z, LinkRep E O R.program f tps y →
-          LinkRep E O R.program f tps z → Inox.Quotient.BoolOn O R.program f tps y z) :=
-      have hb := hA.laws.bool
-      { total := fun c f tps x y hc hx hy => hb.total c f tps x y hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩
-        refl := fun c f tps x hc hx => hb.refl c f tps x hc ⟨hx.1, hx.2 c hc⟩
-        symm := fun c f tps x y n hc hx hy => hb.symm c f tps x y n hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩
-        trans := fun c f tps x y z n n' hc hx hy hz =>
-          hb.trans c f tps x y z n n' hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩ ⟨hz.1, hz.2 c hc⟩ }
-    exact valueEq_self_of_laws hO hTW hS hL
-      (fun f tps x hx => ⟨hx, fun c hc y z hy hz => hA.bools c f tps y z hc (hnp c f hc) hy hz⟩) hv
-      (hEcs ▸ hc)
+  have hSE := quotAssumption_selfEqs hO hTW hS hEcs hA
   have hchk0 := hchk
   simp only [firstOrderCheck, Bool.and_eq_true, List.all_eq_true] at hchk0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl0, -⟩, hFO⟩, -⟩, hvT0⟩, -⟩, -⟩, -, hsafe, -⟩, -, hlc⟩ := hchk0
