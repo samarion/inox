@@ -3956,13 +3956,19 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       unfold guardOk at hg
       rw [← hLp0] at hg
       simp only [Bool.or_eq_true, List.any_eq_true] at hg
-      rcases hg with (hg | ⟨e, he, hH⟩) | hg
+      rcases hg with ((hg | ⟨e, he, hH⟩) | hg) | hg
       · -- an assumption of the typings of the variables
         obtain ⟨Na, hNa⟩ := hAsm g' hg
         exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
       rotate_left
       · -- the equality of a variable of the query with itself
         exact ⟨0, fun m _ => reflGuard_true hO hTQ hl' hvsT' hg m⟩
+      · -- the assumption of a proposition whose Boolean expression the typings of the variables
+        -- entail, such as the typing of a value whose invariant is a proposition
+        split at hg
+        · obtain ⟨Na, hNa⟩ := hAsm _ hg
+          exact ⟨Na, fun m hm => feval_propAssume_of_propBool hO (hNa m hm)⟩
+        · cases hg
       obtain ⟨m0, hm0⟩ := hNt e he
       exact hLS g' (holds_sound hO hTW hTQ hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
           hRef hMerge hBase hPS (L.sig_tyOk0 R hO) (Pc := R.sorted) ⟨rfl, rfl, rfl⟩
