@@ -29,8 +29,8 @@ The proof has one statement and one pipeline.
 What the theorems assume is listed in [What is not proved yet](not-proved.md#what-the-theorems-assume). One of these premises is on
 the input's own functions, `AssumptionsAlike`: what they assume about function values holds alike of values that give the
 same results. Nothing is needed where they assume nothing about function values (`asmsAlike_of_fixed`). For the others it
-is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise asks this only of
-assumptions that evaluation can come to (`AsmAt`), from the sixteenth batch on.
+is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise asks
+only about assumptions that match one of the program's under the type bindings where they are evaluated (`AsmFrom`).
 
 ## The pull requests
 

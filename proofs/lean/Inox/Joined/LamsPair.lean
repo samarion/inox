@@ -89,7 +89,7 @@ set_option maxHeartbeats 8000000 in
 /-- The subexpressions that the evaluation of matching expressions comes to match one to one. -/
 theorem pair_valKids {rho ps : List IdPair} {e f : Expr} (h : pair_expr ta tb rho e f = some ps) :
     List.Forall₂ (PairIn ta tb rho ps) (valKids e) (valKids f) := by
-  cases e <;> unfold pair_expr at h <;> (split at h) <;> (try (cases h; done)) <;>
+  cases e <;> unfold pair_expr at h <;> (split at h) <;> (try exact (by cases h)) <;>
     simp only [valKids] <;>
     (try simp only [join_iff, pairs_if_iff, decide_eq_true_eq] at h) <;>
     (try casesm* ∃ _, _, _ ∧ _) <;> subst_vars <;>
@@ -135,7 +135,7 @@ theorem assumed_pair {p f : Expr} (h : Assumed p f) : ∀ {rho ps : List IdPair}
   induction h with
   | here =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     exact ⟨_, _, _, .here, h1⟩
   | kid ha _ ih =>
@@ -145,19 +145,19 @@ theorem assumed_pair {p f : Expr} (h : Assumed p f) : ∀ {rho ps : List IdPair}
     exact ⟨q, r, s, .kid ha' h1, h2⟩
   | letA _ ih =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     obtain ⟨q, r, s, h1, h2⟩ := ih h1
     exact ⟨q, r, s, .letA h1, h2⟩
   | letB _ ih =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     obtain ⟨q, r, s, h1, h2⟩ := ih h2
     exact ⟨q, r, s, .letB h1, h2⟩
   | lam _ ih =>
     intro rho ps e h
-    cases e <;> unfold pair_expr at h <;> try (cases h; done)
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
     obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
     obtain ⟨q, r, s, h1, h2⟩ := ih h2
     exact ⟨q, r, s, .lam h1, h2⟩

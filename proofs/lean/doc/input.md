@@ -1582,7 +1582,8 @@ differ.
 - The solver states facts that its proof needn't use, such as what it finds of two function values that it compares, of which one
   has no value at some arguments. A certificate is also read without the assumptions that no step of its proof mentions
   (`withUsed` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)): Logos checks this proof, and only the facts among its
-  assumptions have to hold (`usedSteps` of [`Terms.lean`](../Inox/Terms.lean)). It is read with all of them too, as one fact can follow from another.
+  assumptions have to hold (`usedSteps` of [`Terms.lean`](../Inox/Terms.lean)). It is read so first, and then
+  with all of them too, as one fact can follow from another.
 - A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).
@@ -1606,7 +1607,8 @@ differ.
   [`CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 - With total functions, function values are taken to always give a result, but a lambda that reads such a field, or divides, needn't.
   Where the first tries don't show that there is no solution, the checker tries again with the function values of the types of
-  such lambdas not assumed to give results, at the instances of the functions that take them too (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
+  such lambdas not assumed to give results, at the instances of the functions that take them too, and
+  then also those of the lambdas around these (`failTysOf`, `solutionWhyWith` of [`Check.lean`](../Inox/Certify/Check.lean)).
 - A call of a function with type parameters is followed at its type arguments where the checker tells that its body
   always has a value (`totS`), which types its results have (`hasIn`, [`ValuedFns.lean`](../Inox/Joined/ValuedFns.lean)), and
   which value a let names (`bodyInst`, [`NamedLets.lean`](../Inox/Joined/NamedLets.lean)).
@@ -1647,7 +1649,8 @@ differ.
   the function that lifts it. The query names it in a clause `true ∨ l = l` for this call (`madeClauses`), and the
   input gets its constraint after the variables of the solver that it captures (`splitMade`). The function stands for one
   lambda, that of the body of the outer one, so the constraint has this lambda in lets that give what it captures the
-  values at the call: `let x = w in h => h(x)` (`atCaptures`).
+  values at the call: `let x = w in h => h(x)` (`atCaptures`). Where the solver names a lambda of the input that captures only
+  variables of the input, the constraint has the lambda as the input does.
 - A lambda of the solver that mentions such arguments extends the input after
   them, and may itself be one of the function values that later arguments are
   about: `linkedWhy` adds the lambdas without variables of the solver, then the
@@ -1708,7 +1711,9 @@ differ.
   [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
   [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)), or is made of the variables of the input, whose
   function values, in fields too, do: one that assumes
-  nothing, divides only by numerals other than zero or by what a test or a constraint says isn't zero (`nzK`), selects only fields that exist on
+  nothing, divides only by numerals other than zero or by what the tests and constraints show isn't zero (`nzK`): by a comparison with
+  zero, by the bounds that the inequalities give for sums, products and quotients, by the factors of a product, or in each case
+  of a disjunction (`Known.nzNum` of [`NonZero.lean`](../Inox/Joined/NonZero.lean)), selects only fields that exist on
   the path that it is on, and calls only functions that have a value at the arguments: whose bodies do so
   where the semantics types the parameters as the arguments, or recursive ones that have a value at all arguments of
   their types for the semantics (`semCallees` of [`SemRec.lean`](../Inox/Joined/SemRec.lean)), as one that applies
@@ -2655,7 +2660,11 @@ function types, and so are bags. Where functions are total, a closure has a type
 terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
-[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
+[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). What the constraints say can be why a body
+always has a value, as that of `y => 1 + y / c` does where `c > 0`: the semantics types the value of such a
+lambda in each solution of the constraints, and the variable of the query that names it is the code of
+this value (`inLamTy` of [`Joined/InputLams.lean`](../Inox/Joined/InputLams.lean), `inLamRefs` of
+[`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)). The bodies of lambdas may return the function
 values of calls and of captured function values, apply them, and pass them and lambdas to functions
 (`typedHead`, `lamHead`,
 [`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). Where the classes go by results, the function
