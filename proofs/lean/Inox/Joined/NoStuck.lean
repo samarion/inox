@@ -46,13 +46,15 @@ def nsOk (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
     GT.all fun q => okBody (pFs R.program) (pCs R.program) (pSs R.program) GT q.1
 
 /-- What a checker knows of the instances of quantifiers: `ok ps b` where those of the quantifier over `ps` of the
-body `b` don't get stuck, and `fns` where the oracle admits each admissible function value. -/
+body `b` don't get stuck, `fns` where the oracle admits each admissible function value, and `selfEq` where
+typed values of comparable types are equal to themselves, as the laws of the quotients give it. -/
 structure QInsts where
   ok : List Param → Expr → Bool
   fns : Bool
+  selfEq : Bool
 
 /-- What the input knows of the instances of its quantifiers: those of `nsOk` don't get stuck, and the oracle admits
 each admissible function value but where the input says otherwise (`InputRead.exact`). -/
-def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact⟩
+def nsQ (R : InputRead) : QInsts := ⟨nsOk R, !R.exact, false⟩
 
 end Inox.Joined

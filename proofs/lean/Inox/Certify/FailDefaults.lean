@@ -172,7 +172,7 @@ theorem dfltV_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound
   obtain ⟨v0, hv0R⟩ := inhabitedR_typed (P := R.program) hO hTW.toAnswered (fun _ => hC) (pt := !R.total)
     (fun h => by
       have h : R.total = false := by simpa using h
-      simp [InputRead.program, partialFns, h]) 64 [] true (erase U) hin
+      simp [InputRead.program, partialFns, h]) noQe_ok 64 [] true (erase U) hin
   have hv0 : ∀ E, O.has_type R.program (.Env [] E) v0 (erase U) = true := fun E => hTW.detC _ _ (hv0R.1.2 E)
   have hcl := (inhabR_constV (r := false) hO hTW.toAnswered hC (erase_all Ts) (Inox.Semantics.erase_erase U)
     hdc hv0R).1

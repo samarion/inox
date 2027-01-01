@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.InputGraph
+public import Inox.Joined.QuotSelf
 public import Inox.Joined.LamRuns
 public import Inox.Joined.QuotApps
 public import Inox.Joined.QuotFacts
@@ -1481,6 +1482,35 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         (queryOf r.tuples (appIds r) r.query) vs' := by
   have hNO := hTW.noOpaque
   replace hTW := hTW.toTypingWF
+  -- the equalities of the quotients are not propositions, where the signature takes the values of
+  -- their sorts to be equal to themselves, which the laws of the quotient assumption then give
+  have hSE : noPropEqs R = true → SelfEqs O R.program := fun hse bs v T hv hc => by
+    simp only [noPropEqs] at hse
+    have hnp : ∀ c f, sort_equality R.program c = some f → ¬ (R.props.contains f = true) := by
+      intro c f hc hp
+      simp only [InputRead.program, sort_equality] at hc
+      split at hc
+      · split at hc
+        · next srt _ _ _ eq hs =>
+          have h1 := List.all_eq_true.mp hse _ (Inox.Simplified.lookup_sort_mem hs)
+          subst hc
+          simp only [List.contains_iff_mem] at hp
+          simp at h1
+          exact h1 hp
+        · cases hc
+      · cases hc
+    have hL : Inox.Quotient.Laws O R.program (fun f tps x => LinkRep E O R.program f tps x ∧
+        ∀ c, sort_equality R.program c = some f → ∀ y z, LinkRep E O R.program f tps y →
+          LinkRep E O R.program f tps z → Inox.Quotient.BoolOn O R.program f tps y z) :=
+      have hb := hA.laws.bool
+      { total := fun c f tps x y hc hx hy => hb.total c f tps x y hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩
+        refl := fun c f tps x hc hx => hb.refl c f tps x hc ⟨hx.1, hx.2 c hc⟩
+        symm := fun c f tps x y n hc hx hy => hb.symm c f tps x y n hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩
+        trans := fun c f tps x y z n n' hc hx hy hz =>
+          hb.trans c f tps x y z n n' hc ⟨hx.1, hx.2 c hc⟩ ⟨hy.1, hy.2 c hc⟩ ⟨hz.1, hz.2 c hc⟩ }
+    exact valueEq_self_of_laws hO hTW hS hL
+      (fun f tps x hx => ⟨hx, fun c hc y z hy hz => hA.bools c f tps y z hc (hnp c f hc) hy hz⟩) hv
+      (hEcs ▸ hc)
   have hchk0 := hchk
   simp only [firstOrderCheck, Bool.and_eq_true, List.all_eq_true] at hchk0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl0, -⟩, hFO⟩, -⟩, hvT0⟩, -⟩, -⟩, -, hsafe, -⟩, -, hlc⟩ := hchk0
@@ -2735,7 +2765,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     exact ⟨w', a2, a3, fun m hm tys => by rw [fcall_graph (hGq _ _ _ _ _ h6 h1) (by omega)]; exact a1⟩
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hGυ hNS hAp hGa hGm hGc hUp1 => firstOrder_model off hful hO hRsp hTW hTQ hsrc0 hchk
-    hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ h => h)
+    hft hSE hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ h => h)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG hL hIn hGt hGf hGlf hGυ hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs
     (fun x Tx y k v v' a z B p w hx hctx hv => (hRefS hBase).1 x Tx y k v v' a z B p w hx hctx (hbe ▸ hv))

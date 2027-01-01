@@ -523,19 +523,34 @@ def noFnsIn : List Ty → Bool
   | T :: Ts => noFnIn T && noFnsIn Ts
 end
 
+/-- Typed values of comparable types are equal to themselves: the equalities of the quotients of
+the program satisfy their laws (`valueEq_self_of_laws`). -/
+def SelfEqs (O : Oracle) (P : Program) : Prop :=
+  ∀ bs v T, O.has_type P (.Env [] bs) v T = true →
+    Inox.Quotient.cmpT (Inox.Quotient.cmpSorts P) false (erase T) = true → ∃ m, O.value_eq P m v v = .Ok true
+
 /-- The bodies `b` of quantifiers over `ps` that `nx` gives have no instance in `env` that gets stuck,
 at values that Inox gives the types of the parameters (such as those of `noStuck`, which may call
-recursive functions), and the oracle has no opaque closures where `nx` says so. -/
+recursive functions), the oracle has no opaque closures where `nx` says so, and typed values of comparable types are
+equal to themselves where it says so (`SelfEqs`). -/
 def NoStuckAt (nx : QInsts) (G : Graph) (O : Oracle) (P : Program) (env : Env) : Prop :=
   (∀ ps b vs, nx.ok ps b = true →
     O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
-    ¬ ∃ m, finstance G O P m env ps vs b = .Stuck) ∧ (nx.fns = true → O.NoOpaque P)
+    ¬ ∃ m, finstance G O P m env ps vs b = .Stuck) ∧ (nx.fns = true → O.NoOpaque P) ∧
+    (nx.selfEq = true → SelfEqs O P)
 
 /-- No body. -/
-def noNx : QInsts := ⟨fun _ _ => false, false⟩
+def noNx : QInsts := ⟨fun _ _ => false, false, false⟩
 
 theorem noStuckAt_none {G : Graph} {O : Oracle} {P : Program} {env : Env} :
-    NoStuckAt noNx G O P env := ⟨fun _ _ _ h => (nomatch h), fun h => (nomatch h)⟩
+    NoStuckAt noNx G O P env := ⟨fun _ _ _ h => (nomatch h), fun h => (nomatch h), fun h => (nomatch h)⟩
+
+/-- No body, where typed values of comparable types are equal to themselves if `se`. -/
+def selfNx (se : Bool) : QInsts := ⟨fun _ _ => false, false, se⟩
+
+theorem noStuckAt_self {G : Graph} {O : Oracle} {P : Program} {env : Env} {se : Bool}
+    (h : se = true → SelfEqs O P) : NoStuckAt (selfNx se) G O P env :=
+  ⟨fun _ _ _ h => (nomatch h), fun h => (nomatch h), h⟩
 
 /-- `instSafe_ns`, or the body is one of `nx`, or the input is total. -/
 theorem instOk_ns {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hC : Ctors Ps P S)
@@ -3054,9 +3069,18 @@ def pullQ (bx : Expr → Bool) : Expr → Option Expr
     if boolHead b || bx b then some (.Forall ps (.Implies p' b)) else none
   | _ => none
 
-/-- The parameters `ps` have values of their types (`inhabited`), at some depth up to 20. -/
-def paramsInhabited (nf : Bool) (Pi : Program) (ps : List Param) : Bool :=
-  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabitedR nf false (pCs Pi) (pSs Pi) n [] false T
+/-- The values of sorts with an equality of their own that `paramsInhabited` takes: the equality
+evaluates on the fields (`eqEvB`), and, for a value that is to be the same as itself (`r`), the
+values of comparable types are equal to themselves (`se`) and the sort at its type arguments is
+comparable. -/
+def selfQe (se : Bool) (Pi : Program) (r : Bool) (s : Id) (tps Fs : List Ty) : Bool :=
+  eqEvB Pi s tps Fs && (!r || se && Inox.Quotient.cmpT (Inox.Quotient.cmpSorts Pi) false (.ADTType s tps))
+
+/-- The parameters `ps` have values of their types (`inhabited`), at some depth up to 20: under
+partial functions (`pt`), a function type has the functions that return on no argument, and the
+values may be of sorts with an equality of their own (`selfQe`). -/
+def paramsInhabited (nf pt se : Bool) (Pi : Program) (ps : List Param) : Bool :=
+  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabitedR nf pt (pCs Pi) (pSs Pi) (selfQe se Pi) n [] false T
 
 /-- The parts of the body of the quantifier `q` (`conjs`) that mention none of its parameters,
 which hold where `q` does: its parameters have values (`paramsInhabited`), and, where functions
@@ -3064,7 +3088,7 @@ are total, no instance of the quantifier is skipped (`closedQ_holds`). The quant
 miniscoped, as Inox does it, which moves the conjuncts that don't read the parameters out of it. -/
 def closedQ (total : Bool) (nx : QInsts) (Pi : Program) : Expr → List Expr
   | .Forall ps b =>
-    if paramsInhabited nx.fns Pi ps && (total || nx.ok ps b) then
+    if paramsInhabited nx.fns (!total) nx.selfEq Pi ps && (total || nx.ok ps b) then
       (conjs 1000 b).filter fun a => (param_ids ps).all fun x => !occurs_free x a
     else []
   | _ => []
