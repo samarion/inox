@@ -214,7 +214,7 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
   | .ADTType s Us, h, k, x, a, tx, h1, ht => by
     simp only [argL, Bool.or_eq_true, Bool.and_eq_true (ds.rich s Us)] at h
     rcases h with h | h
-    · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using h)) h1
+    · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using (Bool.and_eq_true_iff.mp h).1)) h1
     · exact .fo (hfo _ h.2).1 (hfo _ h.2).2 h1 ht
   | .TupleType Ts, h, k, x, a, tx, h1, ht => by
     simp only [argL] at h

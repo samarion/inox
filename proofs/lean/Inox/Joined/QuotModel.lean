@@ -1799,7 +1799,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
       (hIS fun _ _ => rfl) hLem (fun _ h _ => by
         rw [show (L.sig R).holdsP _ = (L.quots.isNone && _) from rfl, hQL] at h; cases h)
-      (fun _ => by simp [Link.sig, hQL])
+      (fun _ => by simp [Link.sig, hQL]) (fun _ => rfl)
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
@@ -2527,7 +2527,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
       (fun g hg _ _ v hn => typingSyms_true hsrc0 hg ((ansGraph_none (hansT g hg)).trans (hGt g hg)) hn v) hGmL)
     source := source_ansGraph hnone hIn.src hLem (fun _ => hIS fun _ h => ansGraph_none h)
-      (qtysOk_none fun _ => by simp [Link.sig, hQL])
+      (qtysOk_none fun _ => by simp [Link.sig, hQL]) (fun _ => rfl)
     applies := hAps
     selects := hSel
     apps := hAp.answered hnone
@@ -2757,7 +2757,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F)
     (fun _ _ _ _ _ h hk => linkGraph_abs hnone h hk) hBase.lowers
     (hIn.answered hnone (fun _ => hIS fun _ h => ansGraph_none h)
-      (qtysOk_none fun _ => by simp [Link.sig, hQL]) hLem) hBase.typing
+      (qtysOk_none fun _ => by simp [Link.sig, hQL]) hLem (fun _ => rfl)) hBase.typing
     (fun s hs => by
       cases h : Q.ans.contains s.name with
       | true => exact .inr (graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0

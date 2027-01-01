@@ -127,7 +127,7 @@ theorem InvOk.holds (hO : O.Sound) (hT : O.Answered) {F : Id → Bool} (hP : QaP
   obtain ⟨us, m, he, hm⟩ := h _ _ _ _ hs
   replace hm := hE _ _ _ _ hs us he m v _ hm
   have hf : F f = true := by
-    cases P with | Program => exact hP.2 _ _ _ _ _ hs
+    cases P with | Program => exact (hP.2 _ _ _ _ _ hs).1
   refine hT.step fun qa _ => ?_
   simp only [Oracle.rhsWith, decide_eq_true_eq]
   exact ⟨m, .BoolV true, by simp [call_with_of_false hO hP hf hm, value_holds_with]⟩

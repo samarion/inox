@@ -1185,7 +1185,8 @@ quantifiers of the input that hold, which no variable of the input is lowered to
 witnesses. -/
 def cxVars (R : InputRead) (L : Link) (Γt : List (Id × Ty)) : List Id :=
   (Γt.map Prod.fst).filter fun y => L.pre y == none && ((L.wkeys R).lookup y).isNone &&
-    (Γt.lookup y matches some .IntegerType) && (L.lc.lookup y).isNone && L.sd.all (·.2.1 != y)
+    (Γt.lookup y matches some .IntegerType) && (L.lc.lookup y).isNone && L.sd.all (·.2.1 != y) &&
+    !L.swPart y
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The base clauses are true in the models that agree with the values `bs` of the variables of
