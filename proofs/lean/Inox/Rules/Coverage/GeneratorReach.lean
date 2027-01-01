@@ -7280,6 +7280,31 @@ theorem letsHyp_of_letOf {n N : Nat} {L : List (SmtTerm × Bool)} {e b : SmtTerm
       fun L' s hs hw => hctx L' s hs (.letVal hl hm (.mark (by simp [markOf, letVarOf]) hw)), ?_⟩
     exact ⟨ht.noShadow hl _ hm x v hv, ht.letValue hl _ hm x v hv, (hfr.sub (LetsPaths.letOf_sub hl hm)).arg (by simp [argsOf])⟩
 
+/-- **What a let binds its variable to is a fresh symbol made from the bound on**: the symbol that `letBound`
+gives for what `rec` makes of a value that can't be a constant (`mayConst`), from a state whose next number is at
+least `N`, is a fresh symbol of a number from `N` up to the next number of the state after. -/
+theorem letBound_rec_fresh {N n : Nat} {p v : SmtTerm} {fs : List SmtTerm} {st₀ : St} (hN : N ≤ st₀.next)
+    (hmc : mayConst v = false) :
+    ∃ k pfx T, N ≤ k ∧
+      k < (letBound o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2).2.next ∧
+      (letBound o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2).1 = o.fresh k pfx T := by
+  rcases letBound_next o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2 with
+    ⟨⟨w, U, hw⟩, he, hn⟩ | ⟨he, hn⟩
+  · obtain ⟨j, pfx, T, h1, h2, h3⟩ := (rec_constOut hO.freshSort hO.freshInj hO.noQuotEq hO.noQuotArg
+      hO.noClass hO.noInv n).1 p fs v none st₀ hmc w U hw
+    exact ⟨j, pfx, T, Nat.le_trans hN h1, by omega, by rw [he, hw, h3]⟩
+  · exact ⟨_, "lt", _, Nat.le_trans hN ((runs_levels hO.freshSort hO.freshInj n).1 p fs v none st₀).next, by omega, he⟩
+
+/-- **What a let binds its variable to is new to the body**: a constant that the body, whose fresh symbols are
+below the bound (`FreshBelow`), doesn't mention. -/
+theorem letBound_rec_new {N n : Nat} {p v b : SmtTerm} {fs : List SmtTerm} {st₀ : St} (hN : N ≤ st₀.next)
+    (hmc : mayConst v = false) (hb : FreshBelow o N b) :
+    ∃ w T, (letBound o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2).1 = .UConst w T ∧
+      mentionsName w b = false := by
+  obtain ⟨k, pfx, T, hk, -, he⟩ := letBound_rec_fresh hO (p := p) (fs := fs) (n := n) hN hmc
+  obtain ⟨w, U, hw⟩ := hO.freshLeaf k pfx T
+  exact ⟨w, U, he.trans hw, hb.new hk hw⟩
+
 set_option linter.unusedTactic false in
 set_option maxHeartbeats 1000000 in
 /-- **Each call that the generator emits is at a site of its path**: what `rec` makes of a source without
@@ -7636,15 +7661,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) (hRp : 
         obtain ⟨hs₂, hsub₂, hbd, -⟩ := spec_letBoundA (N := N) hO
           (pre := fun P => PathLits o start P p L ∧ CallsA o start e₀ P p (rec o n p fs v none st₀).1) (by mono)
           (fun P hp => hp.2) _ hs₁ ⟨mono_pathLits _ _ hsub₁ hp₀, hq₁⟩
-        have hnew : ∃ k pfx T, N ≤ k ∧
-            k < (letBound o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2).2.next ∧
-            (letBound o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2).1 = o.fresh k pfx T := by
-          rcases letBound_next o p (rec o n p fs v none st₀).1 (rec o n p fs v none st₀).2 with
-            ⟨⟨w, U, hw⟩, he, hn⟩ | ⟨he, hn⟩
-          · obtain ⟨j, pfx, T, h1, h2, h3⟩ := (rec_constOut hO.freshSort hO.freshInj hO.noQuotEq hO.noQuotArg
-              hO.noClass hO.noInv n).1 p fs v none st₀ hmc w U hw
-            exact ⟨j, pfx, T, Nat.le_trans hs₀.2.2.2 h1, by omega, by rw [he, hw, h3]⟩
-          · exact ⟨_, "lt", _, hs₁.2.2.2, by omega, he⟩
+        have hnew := letBound_rec_fresh hO (p := p) (fs := fs) (n := n) hs₀.2.2.2 hmc
         have hh' := LetsHyp.step hO hRp hh hm ⟨n, p, fs, none, st₀, .inr (by simp at hfv; omega), rfl⟩ hbd hnew
         obtain ⟨hs₃, hsub₃, hq₃⟩ := hlets _ p fs ms _ pol L hh' _ hs₂.at
           (mono_pathLits _ _ hsub₂ (mono_pathLits _ _ hsub₁ hp₀))
