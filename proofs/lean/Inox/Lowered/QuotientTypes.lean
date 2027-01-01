@@ -605,7 +605,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (classGraph O Ps ch A Ans) O Ps m
-        env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
+        env p = .Ok true) (hqty : ∀ T, S.qtys T = none) (hip : ∀ c, S.invPred c = none) :
     Source (classGraph O Ps ch A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT :=
@@ -614,7 +614,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) (fun _ h => h) hcon)
     (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
-    hN hG (.inr fun _ => .rfl) hlem hhold (qtysOk_none hqty)
+    hN hG (.inr fun _ => .rfl) hlem hhold (qtysOk_none hqty) hip
 
 end
 

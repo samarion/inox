@@ -33,11 +33,11 @@ variable (A : Ask) (O : Oracle) (P : Program) (GT : List (Callee × List Ty × L
 /-- The erasure of the type `T`, with the type parameters of `σ` replaced by their types. -/
 abbrev etype (T : Ty) : Ty := erase (esubst (fun y => σ.lookup y) T)
 
-/-- The evaluation of `e` with the type bindings `tys` comes to no lambda, or to those whose closures are of
+/-- The evaluation of `e` with the type bindings `tys` comes to no lambda and to no assumption, or to those whose closures are of
 `A`. -/
 def LamsFit (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (tys : List TypeBinding) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
-  (∀ Δ ps b, ¬LamIn P GT σ Γ e Δ ps b) ∨
+  ((∀ Δ ps b, ¬LamIn P GT σ Γ e Δ ps b) ∧ ∀ Δ p, ¬AsmOf P GT σ Γ e Δ p) ∨
     (LamsOk A P GT σ Γ e ∧ ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ tys))
 
 mutual
@@ -240,6 +240,7 @@ end
 inductive QRel (Ws : Oracle → Prop) (A : Ask) (O : Oracle) (P : Program) (l : Leaf) : Question → Question → Prop
   | asm_holds {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding}
       {vs1 vs2 : List Binding} {p : Expr} (hs : ScopeOk P l GT σ tys) (hp : assumedAt GT σ Γ p = true)
+      (ha : leafAsms l tys Γ p) (hv : eqVarsE (pCs P) (pSs P) Γ p = false)
       (he : TEnvq Ws P l Γ vs1 vs2) (h1 : leafEnv l Γ vs1) (h2 : leafEnv l Γ vs2) (hb1 : CtxBound Γ vs1 p)
       (hb2 : CtxBound Γ vs2 p) :
       QRel Ws A O P l (.assumption_holds P (capture (.Env tys vs1) p) p)
@@ -307,7 +308,8 @@ inductive QRel (Ws : Oracle → Prop) (A : Ask) (O : Oracle) (P : Program) (l : 
 type-checked closures, each assumption is strictly determined, and its parts are of `PropOk`. -/
 def AsmsFounded (A : Ask) (O : Oracle) (P : Program) (l : Leaf) : Prop :=
   ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding}
-    {p : Expr}, ScopeOk P l GT σ tys → assumedAt GT σ Γ p = true → leafEnv l Γ vs → CtxBound Γ vs p →
+    {p : Expr}, ScopeOk P l GT σ tys → assumedAt GT σ Γ p = true → leafAsms l tys Γ p →
+    eqVarsE (pCs P) (pSs P) Γ p = false → leafEnv l Γ vs → CtxBound Γ vs p →
     (∃ β, O.DetS (.assumption_holds P (capture (.Env tys vs) p) p) β) ∧
       PropOk A O P GT σ tys Γ (cvars tys vs p) p
 

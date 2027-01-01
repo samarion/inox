@@ -368,7 +368,7 @@ theorem InvCall.subst (hσ : σ.Fits N S Te Te') {b : Bool} (hb : b = true → �
     (h : InvCall S Te cl u g tps k) : InvCall S Te' cl (u && b) g tps (σ.kind k) := by
   obtain ⟨kb, hkb, h | ⟨h1, h2, h3⟩⟩ := h
   · obtain ⟨is, h1, h2, h3, h4⟩ := h
-    have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
+    have e : σ.kind kb = kb := by subst hkb; rfl
     obtain ⟨tps0, h0⟩ : ∃ tps0, ElemTys Te is tps0 := h2.elim (⟨_, ·⟩) (⟨_, ·.2⟩)
     have hf := hσ.funs _ _ _ _ _ h0 h1
     simp only [List.map_cons, List.map_nil, e] at hf
@@ -376,7 +376,7 @@ theorem InvCall.subst (hσ : σ.Fits N S Te Te') {b : Bool} (hb : b = true → �
       fun hu' => ?_, fun hc => hσ.total _ _ _ h0 (h4 hc)⟩⟩
     simp only [Bool.and_eq_true] at hu'
     exact (hb hu'.2).flat _ _ (h3 hu'.1)
-  · have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
+  · have e : σ.kind kb = kb := by subst hkb; rfl
     refine ⟨kb, hkb, .inr ⟨?_, by rw [h2, Bool.false_and], h3⟩⟩
     have := hσ.funsAt _ _ _ _ h1
     simpa only [List.map_cons, List.map_nil, e] using this

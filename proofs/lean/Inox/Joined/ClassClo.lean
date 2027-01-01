@@ -130,7 +130,7 @@ theorem clo_self [EvalAdmits (.admitted O P) P] (hl : ByResults.on → LamSame O
       (erase U)) (.ClosureV ps b (.Env tys vs)) :=
   have hv : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a :=
     fun x T a hx ha => (h x T a hx ha).1
-  have h0 := hL _ _ _ .lam _ hb _ _ htag hTys hbd hv
+  have h0 := hL.lams _ _ _ .lam _ hb _ _ htag hTys hbd hv
   have : Asked _ := ⟨h0⟩
   ⟨.clo GT hGT σ Γ hb hbd hv htag, fun on =>
     (csame_self (hl on vs vs hbd hbd fun x T hx => by
@@ -171,8 +171,8 @@ theorem clo_cstep [EvalAdmits (.admitted O P) P] (off : ¬ByResults.on) {vs1 vs2
       .clo (hsd := ⟨fun L h => ⟨hl.takes.syn L h, ⟨b1, b2⟩,
         ⟨fun x T a hx ha => hl.takes.asks (t1 x T a hx ha), fun x T a hx ha => hl.takes.asks (t2 x T a hx ha)⟩,
         ⟨hl.takes.asks c1, hl.takes.asks c2⟩,
-        hl.takes.body hGT hb b1 b2 t1 t2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 t1)
-          (hL _ _ _ .lam _ hb _ _ htag hTys b2 t2),
+        hl.takes.body hGT hb b1 b2 t1 t2 htag (hL.lams _ _ _ .lam _ hb _ _ htag hTys b1 t1)
+          (hL.lams _ _ _ .lam _ hb _ _ htag hTys b2 t2),
         hl.takes.tysOk hTys⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) hbd1 h1,
     clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) hbd2 h2, .inl ?_⟩

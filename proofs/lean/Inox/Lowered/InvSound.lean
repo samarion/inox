@@ -110,6 +110,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   selRead _ _ _ _ h := by simp [LSig.invB] at h
   qty := qtysOk_none fun _ => rfl
   uconst := uconstsOk_none fun _ _ => rfl
+  invP := invPOk_none fun _ => rfl
 
 /-- The lowering of `S.invB` is sound in `Cd.upTo`: `lowers_eval` and `lowers_stuck` there, where its
 functions have bodies that it lowers (`hF`), which the graph `Gs` doesn't answer and the graph `G`

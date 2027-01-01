@@ -37,14 +37,14 @@ open Inox.Semantics Inox.Bridge Inox.QEquiv Inox.AsmConverse
 
 /-- The leaf relation `X`, which alone relates closures, and asks nothing of values. -/
 def soleLeaf (X : List Ty → Ty → Value → Value → Prop) : LeafRel :=
-  ⟨X, False, fun _ _ => True, fun _ _ _ _ _ _ _ _ => True, fun _ _ => True⟩
+  ⟨X, False, fun _ _ => True, fun _ _ _ _ _ _ _ _ => True, fun _ _ => True, fun _ _ _ => True, True⟩
 
 section
 variable {P : Program} {X Y : List Ty → Ty → Value → Value → Prop}
 
 theorem soleLeaf_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {r : Root} :
     leafParts (some (soleLeaf X)) GT σ r = .all := by
-  simp [leafParts, Parts.all, soleLeaf]
+  simp [leafParts, leafAsms, Parts.all, soleLeaf]
 
 theorem soleLeaf_asks {T : Ty} {v : Value} : leafAsks (some (soleLeaf X)) T v := fun _ h => by cases h; trivial
 
@@ -79,11 +79,11 @@ abbrev TEnvs (P : Program) (X : List Ty → Ty → Value → Value → Prop) := 
 /-- The typed relation with another leaf relation that relates more function values at the types of `G`. -/
 theorem trs_mono {G : Ty → Prop} (hG : PartTys P G) (h : ∀ Ts U a b, G (.FunctionType Ts U) → X Ts U a b → Y Ts U a b)
     {T : Ty} (hT : G T) {a b : Value} (hr : TRs P X T a b) : TRs P Y T a b :=
-  trq_leaf (L := soleLeaf X) (L' := soleLeaf Y) hG id id h hr rfl (.inr hT)
+  trq_leaf (L := soleLeaf X) (L' := soleLeaf Y) hG id id id h hr rfl (.inr hT)
 
 theorem trls_mono {G : Ty → Prop} (hG : PartTys P G) (h : ∀ Ts U a b, G (.FunctionType Ts U) → X Ts U a b → Y Ts U a b)
     {Ts : List Ty} (hT : ∀ T ∈ Ts, G T) {xs ys : List Value} (hr : TRLs P X Ts xs ys) : TRLs P Y Ts xs ys :=
-  trlq_leaf (L := soleLeaf X) (L' := soleLeaf Y) hG id id h hr rfl fun T hm => .inr (hT T hm)
+  trlq_leaf (L := soleLeaf X) (L' := soleLeaf Y) hG id id id h hr rfl fun T hm => .inr (hT T hm)
 end
 
 /-! ## The answers that ask only for what is determined -/

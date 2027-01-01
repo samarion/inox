@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 01:33 (Zurich).
+Last update: January 1, 2027, 04:54 (Zurich).
 
 ## The goal
 
@@ -29,8 +29,8 @@ The proof has one statement and one pipeline.
 What the theorems assume is listed in [What is not proved yet](not-proved.md#what-the-theorems-assume). One of these premises is on
 the input's own functions, `AssumptionsAlike`: what they assume about function values holds alike of values that give the
 same results. Nothing is needed where they assume nothing about function values (`asmsAlike_of_fixed`). For the others it
-is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise is to be
-weakened: by an argument on paper, it asks too much of assumptions under type bindings that evaluation never reaches, so it fails for programs that are fine.
+is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise asks
+only about assumptions that match one of the program's under the type bindings where they are evaluated (`AsmFrom`).
 
 ## The pull requests
 
@@ -38,7 +38,7 @@ weakened: by an argument on paper, it asks too much of assumptions under type bi
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; the sixteenth batch is being collected |
+| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it |
 
 ## Status
 
@@ -83,6 +83,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `d11ca66cc` (thirteenth batch, `proof-gaps-built`) | Passes, 9,871 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above passed the limit in the measurement, beside a compilation, and are accepted in 51 seconds on their own | 40 of 42, the same ones |
 | `4500e65b3` (fourteenth batch) | Passes, 9,885 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` is lost, which the fifteenth batch repairs; the twelve above take 44 seconds | 40 of 42 |
 | `ec9f83886` (fifteenth batch) | Passes, 9,921 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` and `sort-preserves-content-2` are back, `commutative-rotate-associative` and its version on integers are lost (see the changes) | 40 of 42; `QuotientExtra-higher` 31-21 and `b6`, which are outside this set, are accepted again |
+| `f8dca8ead` (sixteenth batch) | Passes, 9,983 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509: both of `commutative-rotate-associative` are back, none lost; the best so far | 42 of 42 for the first time, and `QuotientExtra-higher` 31-21, `b6` and `QuotientUserLaw` 30-1, which are outside this set |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -113,8 +114,7 @@ request, and when the version of Logos or the statement of the theorem changes, 
 6. Change the semantics, in one round: a lambda has a type only where it captures variables of declared types (`lambda-captures-declared`), which should
    also give the declared types of the captures of quotients; building a value of a datatype requires its invariant to hold where that
    is a proposition; and functions may assume well-founded propositions about function values (done, `assumptions-about-function-values`).
-   The check that no recursion reaches them is proved on that branch, for the sixteenth batch. Next: that the assumptions of a typed program are typed at each instance, and a premise that asks only
-   about assumptions that evaluation can reach, which starts the sixteenth batch.
+   The check that no recursion reaches them is proved on that branch, for the sixteenth batch. The weaker premise is in the sixteenth batch too. Next: that the assumptions of a typed program are typed at each instance.
 7. Under total functions, an uninterpreted function whose refined result applies a function parameter is refused next to bags. The guard of its results then
    calls a closure that may call the function again, so the proof needs an argument why that ends (`notes/function-parameter-guards.md` on `unint-result-calls`).
 8. Take up the certificates that are still refused, and the clean-up.
@@ -190,6 +190,20 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 04:54.** The sixteenth batch passes the full build, and loses nothing: 495 of the 509 regression certificates, all 42 quotient certificates, and the generated quantifiers as measured before (84 of 87 under total functions, 83 of 88 under
+  partial functions). `certify_sound` rests on `propext`, `Classical.choice` and `Quot.sound` only. `proof-gaps` moves to it. The seventeenth batch starts with the check of assumptions about function values under partial functions, for
+  uninterpreted functions and for quantifiers over datatypes with an invariant (`assumptions-about-function-values`), and then takes functions on bags and maps over finite keys in datatypes (`functions-on-bags`), and sets.
+- **January 1, 03:50.** The checker of `sixteenth-batch` is measured before its proofs are built. All 42 quotient certificates are accepted for the first time. It accepts 84 of the 87 generated
+  inputs with quantifiers under total functions (80 before) and 83 of 88 under partial functions (77 before): only sets are left. Of the regression certificates, both about the associativity of
+  `commutative-rotate` are back; `flatmap-is-associative` and `empty-countable-instance` were lost in this measurement and are repaired since. The first ran for minutes, as the certificate was read first with only the facts that its
+  proof uses, and a fact that needs another one was searched for without an end: inputs without quotients or bags are now read with all the facts first. Merged since: guarded definitions in loops, chained clauses in the checks of
+  instances, the last refused quotient certificate (`QuotientUserLaw` 30-1), and a corrected premise. In the fifteenth batch, `AssumptionsAlike` asks about every list of interpretations, also such that make
+  an assumption depend on itself. For inputs whose functions assume something about function values it may then hold of nothing. It now asks only about the given interpretations and
+  the encoded input, and nothing where `asmsChecked` accepts the input, for now under total functions. What is merged upstream doesn't have this premise.
+- **January 1, 01:56.** `sixteenth-batch` starts, on the fifteenth. Merged so far, not built together yet: one meaning of the starts of calls (`laterStarts` in place of `openStarts`) and the weaker
+  premise on assumptions (`assumptions-about-function-values`); steps whose facts no proof uses are left out (`function-value-witnesses-tenth`); quantifiers over function values read the failures of codes
+  (`quantifier-function-values-15`); a datatype value is built only where its invariant holds, also where that is a proposition (`datatype-prop-invariants`); and witnesses of quantifiers over sets (`set-witnesses`, which accepts no
+  more inputs yet). The checker is built and measured first, then the proofs, once. Still to come: chained clauses in the checks of instances, guarded definitions, functions on bags and maps over finite keys in datatypes.
 - **January 1, 01:33.** The fifteenth batch passes the full build. It accepts 80 of the 87 generated inputs with quantifiers under total functions (68 before) and 77 of
   88 under partial functions (64 before). Of those left, all but two are at sets and function values, which two threads take; the others are a map and a pair in a premise that may
   get stuck. Two regression certificates are lost: an instance of the associativity law isn't covered with either meaning of the starts of calls

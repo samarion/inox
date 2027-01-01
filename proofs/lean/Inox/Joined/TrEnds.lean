@@ -53,6 +53,7 @@ theorem trq_swap : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → l
     have hv := fun x T a a' h1 h2 h3 => trq_swap (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P (some (anyLeaf O P)) (erase T) b a) hdom hv hstk
     exact .prop (hsd := ⟨fun L' h' => by cases h'; exact ⟨trivial, (hc.out _ hl).2.symm⟩⟩) Γ hfv h.1 h.2.1 h.2.2
+  | _, _, _, _, .any (hs := hy), hl => by cases hl; exact absurd (ht.syn _ rfl) hy.1
   | _, _, _, _, .set h hok, hl => .set (treq_swap h hl) hok.symm
   | _, _, _, _, .bag (hsd := hc) h, hl => .bag (hsd := ⟨fun _ _ => hc.out _ hl⟩) (trbq_swap h hl)
   | _, _, _, _, .map h hd hok, hl => .map (trmq_swap h hl) (trq_swap hd hl) hok.symm
@@ -113,8 +114,8 @@ def TvEnds (Ws : Oracle → Prop) (O : Oracle) (qs qt : Question → Bool) (P : 
 def AsmFailsAt (Ws : Oracle → Prop) (O : Oracle) (qs qt : Question → Bool) (P : Program) (l : Leaf) : Prop :=
   ∀ GT, GTOk P GT → ∀ {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding}
     {vs1 vs2 : List Binding}, assumedAt GT σ Γ p = true → TEnvq Ws P l Γ vs1 vs2 →
-    leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
-    Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
+    leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys → leafAsms l tys Γ p →
+    eqVarsE (pCs P) (pSs P) Γ p = false → Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
     (O.withAnswers qs).assumption_fails P (capture (.Env tys vs1) p) p = true →
     (O.withAnswers qt).assumption_holds P (capture (.Env tys vs2) p) p = false
 
@@ -177,6 +178,7 @@ theorem ends_apply_aux (hO : O.Sound) (hq : AnsTo P qs qt) (hW : Ws (O.withAnswe
   | _, _, _, _, .tuple _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _, _, _, _
+  | _, _, _, _, .any, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .setS _ _ _ _ _ _, _, _, _, hT, _, _, _, _, _, _, _, _
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _, _, _, _, _, _
@@ -340,7 +342,13 @@ theorem tr_ends {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Ask} {L :
         { app := fun {_ _ _ _ _ _} h hxy hx hy {_ _} hw => ends_apply_aux hO hq hWt hl (fun _ h => by cases h; exact hs) hpred h rfl rfl hxy hx hy hw
           call := fun {_ _ _ _} _ hg tps0 tenv {_ _} hxy hx hy hag htd {_ _} hw => ends_call hl hpred hGT hg tps0 tenv hxy hx hy hag htd hw
           interp := fun {_ _ _ _} _ hg tps0 tenv {_ _} hxy hx hy htps {_ _} hw => ends_interp hl hpred hGT hg tps0 tenv hxy hx hy htps hw
-          fails := fun _ hp hE hG1 hG2 hag htys hB' _ => hF GT hGT hp hE hG1 hG2 hag htys hB'
+          fails := by
+            intro Γ p tys vs1 vs2 hQ' hp hE hG1 hG2 hag htys hB' hI h
+            cases he : eqVarsE (pCs P) (pSs P) Γ p with
+            | true => rw [← capture_eqVars hE.erased he tys]; exact hq.fails _ _ h
+            | false =>
+              exact hF GT hGT hp hE hG1 hG2 hag htys
+                (fun L hL => (hI.out L hL).1 ▸ leafParts_asm.1 hQ' L hL) he hB' h
           ans := hq
           flip := fun ⟨h, h1, h2⟩ => ⟨trq_swap ht hs h rfl, fun _ e => by cases e; exact (ht.tcv _ rfl (h2 _ rfl)).weak,
             fun _ e => by cases e; exact (ht.tcv _ rfl (h1 _ rfl)).weak⟩

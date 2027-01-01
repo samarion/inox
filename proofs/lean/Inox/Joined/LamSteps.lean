@@ -72,7 +72,7 @@ termination_by p => p.length
 types `Γ` and those of `e` are of a type of `sameValTy`, if the functions assume nothing about function values. -/
 def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
   (stepAt R.ctors R.sorts R.stepGt R.funs s false Γ [] s.pos e).bind fun (e', T) =>
-    if sameValTy R.funs R.ctors R.sorts T && asmsFixed R.program then some e' else none
+    if sameValTy R.funs R.ctors R.sorts T && asmsInvsFixed R.program then some e' else none
 
 /-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
 that is the same up to the bodies of the function values in it. -/
