@@ -1,0 +1,185 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Sources.ReadTypes
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# Checking what Inox prints
+
+The converse of `sourceCheck` (`Inox/Sources/ReadBackQ.lean`, `Inox/Sources/DeclChecks.lean`)
+takes what Inox prints as premises. Those on the terms of the query are about expressions of the
+source, which the certificate doesn't have, but they are met by the expression read back from a term
+where that expression is printable and prints as the term: `printsQB` checks this of a term of the
+query (`printsQ_of_printsQB`), so the premise `∃ e, PrintsQ tl al D S Γ s e` of `baseCheck_of` can
+be checked on a certificate rather than assumed. The checks of the premises on the certificate's
+hints are `tupleNamesB` (`TupleNames`) and `varsHintedB` (the function values of the hints are
+variables of the query). `printChecks` runs them over the terms of a certificate, to see whether
+what Inox prints meets them.
+-/
+
+set_option linter.unusedSectionVars false
+set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+set_option linter.deprecated false
+
+namespace Inox.Bridge
+
+open Eo SmtEval Smtm Inox.Model Inox.Semantics Inox.Fresh
+
+variable [FunTyping] [FunCodes]
+
+/-- `Printable`, as a check, `n` deep. -/
+def printableBN (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => printableNode tl al D S Γ bk e && (readSubs e).all (printableBN tl al D S Γ bk n)
+
+theorem printable_of_printableBN {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)} :
+    ∀ (n : Nat) {e : Expr}, printableBN tl al D S Γ bk n e = true → Printable tl al D S Γ bk e
+  | 0, _, h => by simp [printableBN] at h
+  | n + 1, e, h => by
+    simp only [printableBN, Bool.and_eq_true, List.all_eq_true] at h
+    exact .mk h.1 fun e' he' => printable_of_printableBN n (h.2 e' he')
+
+/-- How deep the checks of what Inox prints look: deeper than any expression it prints. -/
+def printDepth : Nat := 100000
+
+/-- `Printable`, as a check, `printDepth` deep. -/
+def printableB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (bk : List (native_String × SmtType)) (e : Expr) : Bool :=
+  printableBN tl al D S Γ bk printDepth e
+
+theorem printable_of_printableB {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} {bk : List (native_String × SmtType)} {e : Expr}
+    (h : printableB tl al D S Γ bk e = true) : Printable tl al D S Γ bk e :=
+  printable_of_printableBN _ h
+
+/-- `PrintableQ`, as a check. -/
+def printableQB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (ps : List Param) (q : Expr) : Bool :=
+  (paramPairs ps).all (fun p => tyBeq (tyOf tl (trT D p.2)) p.2 &&
+    !al.calls.contains (nm p.1) && (al.vars.lookup p.1).isNone) &&
+    printableB tl al D S (paramPairs ps ++ Γ) (ptys D (paramPairs ps)) q
+
+theorem printableQ_of_printableQB {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} {ps : List Param} {q : Expr}
+    (h : printableQB tl al D S Γ ps q = true) : PrintableQ tl al D S Γ ps q := by
+  simp only [printableQB, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+    Option.isNone_iff_eq_none] at h
+  exact
+    { tys := fun p hp => tyBeq_eq _ _ (h.1 p hp).1.1
+      notCall := fun p hp => (h.1 p hp).1.2
+      notHinted := fun p hp => (h.1 p hp).2
+      body := printable_of_printableB h.2 }
+
+/-- `QPrintable`, as a check, `n` deep. -/
+def qPrintableBN (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e =>
+    (printableB tl al D S Γ [] e && decide (infer D S Γ e = some .bool)) ||
+    match e with
+    | .Assume p b => printableB tl al D S Γ [] p && decide (infer D S Γ p = some .bool) &&
+        qPrintableBN tl al D S Γ n b
+    | .PropAssume (.Forall ps q) b => printableQB tl al D S Γ ps q &&
+        formulaCheck D S Γ (.Forall ps q) && qPrintableBN tl al D S Γ n b
+    | .IfExpr c a b => printableB tl al D S Γ [] c && decide (infer D S Γ c = some .bool) &&
+        qPrintableBN tl al D S Γ n a && qPrintableBN tl al D S Γ n b
+    | .And es | .Or es => es.all (qPrintableBN tl al D S Γ n)
+    | .Not a => qPrintableBN tl al D S Γ n a
+    | .Implies a b => qPrintableBN tl al D S Γ n a && qPrintableBN tl al D S Γ n b
+    | _ => false
+
+theorem qPrintable_of_qPrintableBN {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} :
+    ∀ (n : Nat) {e : Expr}, qPrintableBN tl al D S Γ n e = true → QPrintable tl al D S Γ e
+  | 0, _, h => by simp [qPrintableBN] at h
+  | n + 1, e, h => by
+    simp only [qPrintableBN, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases h with ⟨hp, hi⟩ | h
+    · exact .base (printable_of_printableB hp) hi
+    · split at h
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact .assume (printable_of_printableB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
+      · simp only [Bool.and_eq_true] at h
+        exact .forall (printableQ_of_printableQB h.1.1) h.1.2 (qPrintable_of_qPrintableBN n h.2)
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact .ite (printable_of_printableB h.1.1.1) h.1.1.2 (qPrintable_of_qPrintableBN n h.1.2)
+          (qPrintable_of_qPrintableBN n h.2)
+      · simp only [List.all_eq_true] at h
+        exact .and fun e he => qPrintable_of_qPrintableBN n (h e he)
+      · simp only [List.all_eq_true] at h
+        exact .or fun e he => qPrintable_of_qPrintableBN n (h e he)
+      · exact .not (qPrintable_of_qPrintableBN n h)
+      · simp only [Bool.and_eq_true] at h
+        exact .implies (qPrintable_of_qPrintableBN n h.1) (qPrintable_of_qPrintableBN n h.2)
+      · cases h
+
+/-- The term `s` of the query is one that Inox prints of the expression it reads back as, which is
+of `QTy` and printable. -/
+def printsQB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (s : Term) : Bool :=
+  let e := back tl al (__eo_to_smt s)
+  decide (trM D S Γ e = __eo_to_smt s) && qPrintableBN tl al D S Γ printDepth e
+
+/-- **The premise `PrintsQ` of `baseCheck_of`, checked.** -/
+theorem printsQ_of_printsQB {tl : List native_String} {al : BackHints} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} {s : Term} (h : printsQB tl al D S Γ s = true) :
+    PrintsQ tl al D S Γ s (back tl al (__eo_to_smt s)) := by
+  simp only [printsQB, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.symm, qPrintable_of_qPrintableBN _ h.2⟩
+
+/-- `TupleNames`, as a check. -/
+def tupleNamesB (tl : List native_String) (D : List Data) : Bool :=
+  D.all fun d => tl.contains (nm d.name) == d.tuple
+
+theorem tupleNames_of_tupleNamesB {tl : List native_String} {D : List Data}
+    (h : tupleNamesB tl D = true) : TupleNames tl D := by
+  intro d hd
+  simp only [tupleNamesB, List.all_eq_true, beq_iff_eq] at h
+  exact h d hd
+
+/-- Equal optional types. -/
+def optTyBeq : Option Ty → Option Ty → Bool
+  | some a, some b => tyBeq a b
+  | none, none => true
+  | _, _ => false
+
+/-- The function values of the hints are variables of the query of their types, named after no
+function, as `readsBack_of` asks. -/
+def varsHintedB (r : TermSteps) : Bool :=
+  (appIds r).vars.all fun p =>
+    optTyBeq ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.1)
+      ((appIds r).vars.lookup p.1) && (findSig (sigsR r) p.1).isNone
+
+/-- What `printChecks` finds of a certificate: the number of terms of the query, of those that
+read as expressions of `QTy` (`inferQ`), of those that pass `printsQB`, and of the others that
+`trM` doesn't print back, and whether `tupleNamesB` and `varsHintedB` hold. -/
+structure PrintReport where
+  query : Nat
+  qty : Nat
+  prints : Nat
+  reprintFails : Nat
+  tupleNames : Bool
+  varsHinted : Bool
+  deriving Repr
+
+/-- Runs the checks of what Inox prints over the terms of the certificate `r`. -/
+def printChecks (r : TermSteps) : PrintReport :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let al := appIds r
+  let qs := r.query.filter fun s => (inferQ D S Γ (back r.tuples al (__eo_to_smt s))).isSome
+  let ok := qs.filter (printsQB r.tuples al D S Γ)
+  let re := qs.filter fun s =>
+    trM D S Γ (back r.tuples al (__eo_to_smt s)) != __eo_to_smt s
+  { query := r.query.length, qty := qs.length, prints := ok.length, reprintFails := re.length,
+    tupleNames := tupleNamesB r.tuples D, varsHinted := varsHintedB r }
+
+end Inox.Bridge

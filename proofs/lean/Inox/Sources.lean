@@ -7,6 +7,7 @@ public import Inox.Sources.Axiom
 public import Inox.Sources.ReadBackQ
 public import Inox.Sources.DeclChecks
 public import Inox.Sources.ReadTypes
+public import Inox.Sources.PrintCheck
 import all Inox.Semantics
 
 @[expose] public section
