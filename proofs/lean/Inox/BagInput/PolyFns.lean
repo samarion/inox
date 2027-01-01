@@ -649,19 +649,32 @@ theorem bagsInP_sound (hel : elemsOk C.plain = true) (xs : List Id) :
 end
 
 /-- The elements of the type parameters are of these. -/
-theorem tparamElems_elemsAt (hel : elemsOk C.plain = true) : ∀ {xs : List Id} {js : List Nat},
-    tparamElems C xs = some js → js.map (elemsAt C) = xs.map .TypeParameter ∧ ∀ j ∈ js, j < top C
-  | [], js, h => by simp only [tparamElems, List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; simp
+theorem indexTPs_elemsAt (hel : elemsOk C.plain = true) : ∀ {xs : List Id} {js : List Nat},
+    (xs.mapM fun a => indexTP C (.TypeParameter a)) = some js →
+      js.map (elemsAt C) = xs.map .TypeParameter ∧ ∀ j ∈ js, j < top C
+  | [], js, h => by simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; simp
   | x :: xs, js, h => by
-    simp only [tparamElems, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨j, hj, js', hjs, rfl⟩ := h
     obtain ⟨hlt, he⟩ := elemsAt_indexTP hel hj
-    obtain ⟨ih1, ih2⟩ := tparamElems_elemsAt hel (xs := xs) hjs
+    obtain ⟨ih1, ih2⟩ := indexTPs_elemsAt hel (xs := xs) hjs
     refine ⟨by simp only [List.map_cons, he, ih1], fun i hi => ?_⟩
     rcases List.mem_cons.1 hi with rfl | hi
     · exact hlt
     · exact ih2 i hi
+
+theorem tparamElems_elemsAt (hel : elemsOk C.plain = true) {f : Id} {xs : List Id} {js : List Nat}
+    (h : tparamElems C f xs = some js) : js.map (elemsAt C) = xs.map .TypeParameter ∧ ∀ j ∈ js, j < top C := by
+  rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+  · obtain ⟨e, -, he⟩ := List.exists_of_findSome?_eq_some h
+    split at he
+    · next hc =>
+      cases he
+      simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hc
+      exact ⟨by rw [← tysEq_eq hc.2]; exact List.map_congr_left fun j hj => elemsAt_lt (hc.1.2 j hj), hc.1.2⟩
+    · cases he
+  · exact indexTPs_elemsAt hel h
 
 theorem ctx_type_zip_none {xs : List Id} {a : Id} (h : xs.contains a = false) (us : List Ty) :
     ctx_type (zip_params xs us) a = none := by
@@ -1206,7 +1219,7 @@ theorem polyOk_defs : ∀ d ∈ C.defs, polyFnOk C d = true := by
 /-- The facts of an uninterpreted function with type parameters that `polyOk` gives: its entry at the
 elements of its type parameters, and its other entries. -/
 structure UnintGen (C : Coverage) (f : Id) (xs : List Id) (js : List Nat) (ks : List Kind) (k : Kind) : Prop where
-  elems : tparamElems C xs = some js
+  elems : tparamElems C f xs = some js
   unint : C.sig.sig.unint f js = some (ks, k)
   gk : genK C xs k = true
   gks : genKs C xs ks = true
@@ -1303,7 +1316,7 @@ theorem polyOf_some {f : Id} {xs : List Id} (h : polyOf C f = some xs) :
 type parameters, and its other entries. -/
 structure PolyEntry (C : Coverage) (f : Id) (xs : List Id) (js : List Nat) (ks : List Kind) (k : Kind)
     (c : Scope) (ps : List Id) (body body' : Expr) : Prop where
-  elems : tparamElems C xs = some js
+  elems : tparamElems C f xs = some js
   defs : C.defs.lookup f = some (xs, ps, body, body')
   funs : C.sig.sig.funs f js = some (ks, k)
   scope : entryAt C.scopes f js = some c
@@ -1341,7 +1354,7 @@ theorem polyOk_gen (hel : elemsOk C.plain = true) (h : polyOk C = true) {f : Id}
     | none => rfl
     | some x => exact absurd rfl (hd _ (entryAt_mem he))
   · refine .inr ?_
-    cases hjs : tparamElems C xs with
+    cases hjs : tparamElems C f xs with
     | none => simp [hjs, hl] at hd
     | some js =>
       cases hfs : C.sig.sig.funs f js with
@@ -1641,7 +1654,6 @@ theorem polyQOk_false_of_compared (hel : elemsOk C.plain = true) (hfit : elemsFi
   split at ht
   · next b hb =>
     have hlb : elemsAt C l = .TypeParameter b := by rw [elemsAt_lt hlt, hb]
-    have hi : indexOf C (.TypeParameter b) = none := by rw [← hb]; simpa using ht
     have hm : mentionsIn xs p.2 = true := by rw [hpT]; simp [mentionsIn, ha]
     have hpp : passedEl C p.1 = false := by simp [passedEl, hplt, hpf]
     have hsub : subst_type (zip_params xs (is.map (elemsAt C))) p.2 = .TypeParameter b := by
@@ -1652,7 +1664,7 @@ theorem polyQOk_false_of_compared (hel : elemsOk C.plain = true) (hfit : elemsFi
       rfl
     have hqb : quantOf C (bagOf C (.TypeParameter b)) = true := by
       rw [quantOf_bagOf_nb hel rfl (by simp [noBag])]
-      simp [qArg, hi, isTParam]
+      exact ht
     have hpa : paramsAll (fun a => (xs.zip (is.map (quantOf C))).lookup a != some false) p.2 = false := by
       rw [hpT]
       simp [paramsAll, lookup_zip_map_eq, hla, quantOf, hlt, hq]
