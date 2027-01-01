@@ -647,6 +647,12 @@ def oneEach (r : TermSteps) : TermSteps :=
       let g := (sigOf e).name
       if names.contains g then (es, names) else (e :: es, names.insert g)) (([] : List Equation), ({} : Std.HashSet Id))).1.reverse }
 
+/-- The lambda `e` of the solver with the variables of `ren` in the places of the constants of the query that `ren` pairs them
+with: the constraint of a lambda that the solver makes says nothing of it (`inputSolution_addMade`), so that its lambda may read
+a variable of the input where the solver reads a constant of the same value. -/
+def renLams (ren : List (Id × Id)) (e : Expr) : Expr :=
+  if ren.isEmpty then e else renVars 1000 (fun x => (ren.lookup x).getD x) e
+
 /-- The constants that the lambdas of the link `L` capture and that the query of `r` lacks, such as the counterexample of
 a quantifier that only lambdas mention. -/
 def capturedOut (r : TermSteps) (L : Link) : List Id :=
@@ -663,7 +669,7 @@ extended by the lambdas of `made` too, each with its constant, before those that
 the link of the input itself, where another arm needs it too: that of the extended one where nothing extends it. -/
 def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
     (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := [])
-    (first : Option (Thunk Link) := none) (caps : Option Bool := none) : Option String :=
+    (first : Option (Thunk Link) := none) (caps : Option Bool := none) (ren : List (Id × Id) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   let r := oneEach r
@@ -671,7 +677,8 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   -- if some of them mention these
   let tys := solverVarTys certificate checked
   let named := ((readLowering certificate checked).map (·.vars)).getD []
-  let lams := madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
+  let lams := (madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }).map
+    (renLams ren)
   let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
   let opens := Thunk.mk fun _ => opensLams R
@@ -734,6 +741,46 @@ def letsWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked)
     if nameLetsCheck R ls then
       linkedWhy n certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams (caps := caps)
     else none
+
+/-- The variables of `R` of datatypes, each as the let of a variable `rep$x` that has its value: the solver reads a value
+of a datatype that a lambda captures through a constant of its own, which a step defines as that of the variable. -/
+def repLets (R : InputRead) : List (Id × Expr) :=
+  (R.vars.filter fun p => p.2 matches .ADTType _ _).map fun p => ("rep$" ++ p.1, .Variable p.1)
+
+/-- The constants of the query that the lets of `ds` whose expressions are variables are named by, each with that
+variable. -/
+def LetNames.varRen (ds : LetNames) : List (Id × Id) :=
+  ds.lets.filterMap fun d => match d.d.e with
+    | .Variable y => some (constId d.c, y)
+    | _ => none
+
+/-- The constants that a step of `r` defines as other constants, each with that one. -/
+def constDefs (r : TermSteps) : List (Term × Term) :=
+  r.fresh.filterMap fun
+    | .define c t@(.UConst _ _) => some (c, t)
+    | _ => none
+
+/-- The steps `r` whose lambdas read each constant that a step defines as another one as that one (`constDefs`), such as the
+constant through which the solver reads a value of a datatype that a lambda captures: the lambdas of the steps are what the
+link relates to those of the input, and the steps keep their assumptions (`withConstDefs_same`). -/
+def withConstDefs (r : TermSteps) : TermSteps :=
+  match constDefs r with
+  | [] => r
+  | ρ => { r with lambdas := r.lambdas.map fun e =>
+      { e with term := Inox.Bridge.replaceConsts ρ e.term, source := e.source.map (Inox.Bridge.replaceConsts ρ) } }
+
+theorem withConstDefs_same (r : TermSteps) :
+    (withConstDefs r).assums = r.assums ∧ (withConstDefs r).trusted = r.trusted := by
+  unfold withConstDefs
+  split <;> exact ⟨rfl, rfl⟩
+
+/-- The constants of the query that the steps define as those of variables of `R` of datatypes (`repLets`, `chooseLets`),
+each with its variable: the lambdas that the solver makes may read the variables in their places (`renLams`). -/
+def repRen [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) : List (Id × Id) :=
+  match repLets R with
+  | [] => []
+  | lets => (chooseLets (fun R r own => Link.choose certificate checked R r own) R
+      (withVars r (varConsts certificate checked)) lets).varRen
 
 /-- The arm of the input `R'`, which is `R` with variables for those of its quantifiers, where its constraints have lambdas, and of its
 lets too (`letsWhy`): each variable is named as the one of the query that witnesses it in the link `L` of `R`, or in that of the
@@ -889,7 +936,8 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
         sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && encodedSelfsB certificate R0 Re then
-      (linkedOpen 0 encoded checked r Re).map fun _ =>
+      (linkedOpen 0 encoded checked r Re <|>
+        linkedWhy 0 encoded checked (withConstDefs r) Re (ren := repRen encoded checked r Re)).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
 
@@ -916,7 +964,9 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-        (@linkedOpen ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+        (@linkedOpen ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) <|>
+            @linkedWhy ⟨false, [], []⟩ 0 encoded checked (withConstDefs r) (Inox.BagInput.refinedIn C R0 Re) [] [] [] none none
+              (@repRen ⟨false, [], []⟩ encoded checked r (Inox.BagInput.refinedIn C R0 Re))).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none

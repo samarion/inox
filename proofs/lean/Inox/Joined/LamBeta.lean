@@ -29,7 +29,7 @@ open Inox.Semantics Inox.Lowered Inox.Simplified Inox.FMono Inox.FLocal Inox.Loc
 def opArgs : Expr → Option (List Expr)
   | .Division a b | .Remainder a b | .Modulo a b => some [a, b]
   | .Application f es => some (f :: es)
-  | .UninterpretedCall _ _ es => some es
+  | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es | .ADT _ _ es => some es
   | _ => none
 
 /-- The operation of `t` on other operands. -/
@@ -39,6 +39,8 @@ def withArgs : Expr → List Expr → Option Expr
   | .Modulo _ _, [a, b] => some (.Modulo a b)
   | .Application _ _, f :: es => some (.Application f es)
   | .UninterpretedCall f tps _, es => some (.UninterpretedCall f tps es)
+  | .FunctionInvocation f tps _, es => some (.FunctionInvocation f tps es)
+  | .ADT c tps _, es => some (.ADT c tps es)
   | _, _ => none
 
 /-- Whether the operand `e'` of the body of a lambda is `e`, where the variables of `xs` have the
@@ -136,6 +138,14 @@ theorem opArgs_vals {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n : I
     split at h
     · next vs hvs => exact ⟨vs, vals_list.mp hvs⟩
     all_goals cases h
+  · rw [fevalA] at h
+    split at h
+    · next vs hvs => exact ⟨vs, vals_list.mp hvs⟩
+    all_goals cases h
+  · rw [fevalA] at h
+    split at h
+    · next vs hvs => exact ⟨vs, vals_list.mp hvs⟩
+    all_goals cases h
 
 /-- An operation has the same result on operands of the same values. -/
 theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es)
@@ -166,6 +176,11 @@ theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es
       | cons a2 h2 => simp only [fevalA, a1, a2, vals_list.mpr h1, vals_list.mpr h2]
   · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
     rfl
+  · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
+    rfl
+  · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
+    cases P
+    simp only [fconstructA, env_types]
 
 theorem bind_all_ex : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
