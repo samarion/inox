@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Bridge.NodupTwin
 public import Inox.Rules.LamBodyClauses
 public import Inox.Uniq
 public import Inox.Rules.Theorem
@@ -843,17 +844,17 @@ theorem valsOk_of [Inox.Bridge.FunTyping] {D : List Data} {Γ : List (Id × Ty)}
   obtain ⟨w, hw⟩ := htot x T hl
   exact ⟨w, hV x T hl w hw, hEnv x T hl w hw⟩
 
-/-- The term `u` is the constant of a variable of `Γ` of the type `T` of tuples of `scalarTup`: its
-value is the translation of one of `T`, whose reals are rational. -/
+/-- The term `u` is the constant of a variable of `Γ` of the type `T`, of any type: its value is
+the translation of one of `T` (`ValsOk`), whatever reals it holds. -/
 def varTupB (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
-  scalarTup T && Γ.any fun (x, _) => decide (u = .UConst (nm x) (trT D T)) && match Γ.lookup x with
+  Γ.any fun (x, _) => decide (u = .UConst (nm x) (trT D T)) && match Γ.lookup x with
     | some T' => Inox.Lowered.tyEq 100 T' T
     | none => false
 
 /-- Whether each value of the sort of the type `T` that the term `u` may have is that of a value of
 Inox: every one is, but for the reals that aren't rational, and those of terms of `ratB` are, given the
-constants `cs` that have rational values, as are those of the constants of variables of `Γ` of tuples
-with reals inside (`varTupB`). -/
+constants `cs` that have rational values, as are those of the constants of variables of `Γ`, of
+any type (`varTupB`). -/
 def valueB (cs : List SmtTerm) (Γ : List (Id × Ty)) (D : List Data) (T : Ty) (u : SmtTerm) : Bool :=
   smtNoReal (trT D T) || (match T with
     | .RealType => ratB cs u
@@ -870,8 +871,7 @@ theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {Γ : List (
   swap
   · -- the constant of a variable of tuples
     unfold varTupB at h
-    obtain ⟨hst, ha⟩ := Bool.and_eq_true_iff.mp h
-    obtain ⟨⟨y, _⟩, -, hy⟩ := List.any_eq_true.mp ha
+    obtain ⟨⟨y, _⟩, -, hy⟩ := List.any_eq_true.mp h
     obtain ⟨hu, hl⟩ := Bool.and_eq_true_iff.mp hy
     have hu := of_decide_eq_true hu
     cases hlk : Γ.lookup y with
@@ -880,7 +880,8 @@ theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {Γ : List (
       rw [hlk] at hl
       cases Inox.Lowered.tyEq_eq _ _ _ hl
       obtain ⟨v, hv, hvT⟩ := hvo y _ hlk
-      exact ⟨v, by rw [hu, hv], hvT, nodupV_scalarTup hst hvT⟩
+      obtain ⟨w, hw, hwT, hwn⟩ := Inox.Bridge.nodupTwin hD hvT
+      exact ⟨w, by rw [hu, hv, hw], hwT, hwn⟩
   rcases Bool.or_eq_true _ _ ▸ h with hR | h
   · exact value_of_typeof hD hB hR hTy hc
   cases T <;> try cases h

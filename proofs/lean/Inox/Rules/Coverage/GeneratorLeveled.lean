@@ -470,4 +470,81 @@ theorem leveled_of_stepsLeveledB {calls : Term → Bool} {sts : List Step}
     (h : stepsLeveledB calls sts = true) : Leveled (cutLoops calls sts).1 :=
   leveled_cutLoops hd hi (loopsLeveled_of_levelsB h)
 
+
+/-! ## The steps of the certificate, each of one symbol
+
+`addDefinitions` makes a definition of an instance a step only where no other definition and no step
+of `fresh` is of its symbol; so where the steps of `fresh` are each of their own symbol, and each
+symbol has one sort, the steps are each of their own symbol (the premise `hd` of
+`leveled_of_stepsLeveledB`). -/
+
+theorem addDefinitions_pairwise {eqs : List Equation} {base : List Term} {fresh : List Step}
+    {defs : List Term} (hd : fresh.Pairwise fun a b => symName a ≠ symName b)
+    (hsort : ∀ a b, a ∈ fresh ∨ (∃ t ∈ defs, freshStep "Define" t = .ok a) →
+      (∃ t ∈ defs, freshStep "Define" t = .ok b) → symName a = symName b → a.const = b.const) :
+    (addDefinitions eqs base fresh defs).Pairwise fun a b => symName a ≠ symName b := by
+  unfold addDefinitions
+  dsimp only
+  generalize hl : List.filterMap _ defs = l
+  have hmem : ∀ st ∈ l, ∃ t ∈ defs, freshStep "Define" t = .ok st := fun st h => by
+    rw [← hl] at h
+    obtain ⟨t, h1, h2⟩ := List.mem_filterMap.mp h
+    refine ⟨t, h1, ?_⟩
+    split at h2
+    · next h3 => rw [h3]; exact congrArg _ (Option.some.inj h2)
+    · cases h2
+  generalize hq : (fun st : Step => _ && !fresh.any fun x => x.const == st.const) = q
+  have hq1 : ∀ st, q st = true → (l.filter (·.const == st.const)).length = 1 ∧
+      ∀ x ∈ fresh, x.const ≠ st.const := fun st h => by
+    rw [← hq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_eq_eq_not, Bool.not_true,
+      List.any_eq_false] at h
+    exact ⟨h.1.2, h.2⟩
+  have hfl : ∀ st ∈ l.filter q, st ∈ l ∧ q st = true := fun st h => List.mem_filter.mp h
+  have hall : (fresh ++ l.filter q).Pairwise fun a b => symName a ≠ symName b := by
+    refine List.pairwise_append.mpr ⟨hd, ?_, ?_⟩
+    · refine (once_pairwise l q fun st h => (hq1 st h).1).imp_of_mem fun {a b} h1 h2 hne he => ?_
+      exact hne (hsort a b (.inr (hmem a (hfl a h1).1)) (hmem b (hfl b h2).1) he)
+    · intro a h1 b h2 he
+      exact (hq1 b (hfl b h2).2).2 a h1 (hsort a b (.inl h1) (hmem b (hfl b h2).1) he)
+  exact (orderSteps_spec _).1.symm.pairwise hall fun h => h.symm
+
+/-- **The steps of the certificate have levels once the loops of the calls are cut**, where the
+steps `fresh` of the rules are each of their own symbol and introduce it, the definitions that
+`addDefinitions` takes introduce theirs, each symbol has one sort, and the check of the levels
+holds. -/
+theorem leveled_addDefinitions {calls : Term → Bool} {eqs : List Equation} {base : List Term}
+    {fresh : List Step} {defs : List Term} (hi : ∀ st ∈ fresh, Introduces st)
+    (hd : fresh.Pairwise fun a b => symName a ≠ symName b)
+    (hdef : ∀ t ∈ defs, ∀ st, freshStep "Define" t = .ok st → Introduces st)
+    (hsort : ∀ a b, a ∈ fresh ∨ (∃ t ∈ defs, freshStep "Define" t = .ok a) →
+      (∃ t ∈ defs, freshStep "Define" t = .ok b) → symName a = symName b → a.const = b.const)
+    (h : stepsLeveledB calls (addDefinitions eqs base fresh defs) = true) :
+    Leveled (cutLoops calls (addDefinitions eqs base fresh defs)).1 :=
+  leveled_of_stepsLeveledB (addDefinitions_pairwise hd hsort) (fun st hst => by
+    rcases addDefinitions_mem hst with h | ⟨t, ht, h⟩
+    · exact hi st h
+    · exact hdef t ht st h) h
+
+
+/-! ## One check for the levels
+
+The premises of `leveled_of_stepsLeveledB` that are of each step or of two of them are decided too, so
+that the levels rest on one check of the steps: each step introduces its symbol (`freshB` with no
+names, `introduces_of_freshB`), no two are of one symbol, and `stepsLeveledB`. `RuleChecker` runs the
+same over the steps that `addDefinitions` returns. -/
+
+/-- The steps introduce their symbols, each of its own, and have levels once the loops of the calls
+`calls` are cut. -/
+def levelsCheckB (calls : Term → Bool) (sts : List Step) : Bool :=
+  sts.all (freshB · {}) && decide (sts.Pairwise fun a b => symName a ≠ symName b) &&
+    stepsLeveledB calls sts
+
+/-- **The steps have levels once the loops of the calls are cut, where the check of the levels
+holds.** -/
+theorem leveled_of_levelsCheckB {calls : Term → Bool} {sts : List Step}
+    (h : levelsCheckB calls sts = true) : Leveled (cutLoops calls sts).1 := by
+  simp only [levelsCheckB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  exact leveled_of_stepsLeveledB h.1.2 (fun st hst => introduces_of_freshB (h.1.1 st hst)) h.2
+
 end Inox.Rules.Coverage.Gen
