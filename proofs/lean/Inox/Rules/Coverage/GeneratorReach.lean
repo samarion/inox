@@ -220,6 +220,11 @@ inductive SubIn : SmtTerm → SmtTerm → Prop
   | refl {t : SmtTerm} : SubIn t t
   | arg {t a s : SmtTerm} : a ∈ argsOf t → SubIn a s → SubIn t s
 
+/-- No let in `t` binds a variable of the name `x` again: the marks of values of variables of the lets of `t`
+(`letOf`) are of other names. -/
+def NoShadow (x : native_String) (t : SmtTerm) : Prop :=
+  ∀ u, SubIn t u → ∀ ms b, letOf u = some (ms, b) → ∀ m ∈ ms, ∀ v, letVarOf m ≠ some (x, v)
+
 theorem markOf_of_entered {e a : SmtTerm} (h : a ∈ entered e) : markOf e = none := by
   have ho := ownRule_of_entered h
   cases e <;> simp_all [ownRule, markOf]
@@ -2169,6 +2174,7 @@ inductive TameAt (o : Ops) (st : Bool) : Bool → SmtTerm → Prop
       (∀ c b, assumeOf e = some (c, b) → ((st || (o.partialFns && polarized o c)) = true →
         Free (fun t => o.call t = true) c) ∧ mentions o.special 1000 c = false) →
       letOf e = none → letVarOf e = none →
+      (∀ ms b, letOf e = some (ms, b) → ∀ m ∈ ms, ∀ x v, letVarOf m = some (x, v) → NoShadow x b) →
       (∀ f a, e = .Apply f a → o.call f = false ∧ markOf f = none) →
       (∀ x y, e = .and x y → (v = true → 2 ≤ (andParts e).length) ∧ ∀ q ∈ andParts e, andC [q] = q) →
       (∀ x y, e = .or x y → (v = true → 2 ≤ (orParts e).length) ∧ ∀ q ∈ orParts e, orC [q] = q) →
@@ -2206,36 +2212,39 @@ section
 variable {o : Ops} {st : Bool}
 
 theorem TameS.arg {e a : SmtTerm} (h : TameS o st e) (ha : a ∈ argsOf e) (hv : a ∈ visited e) : TameS o st a := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => simpa [hv] using h10 a ha
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => simpa [hv] using h10 a ha
 
 theorem TameAt.arg {v : Bool} {e a : SmtTerm} (h : TameAt o st v e) (ha : a ∈ argsOf e) :
     TameAt o st (decide (a ∈ visited e)) a := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h10 a ha
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h10 a ha
 
 /-- The calls of a tame term are outside its quantifiers. -/
 theorem TameS.bodies {e : SmtTerm} (h : TameS o st e) : ∀ b ∈ bodiesOf e, Free (fun t => o.call t = true) b := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact fun b hb => free_weakenP (fun _ h => .inl h) (hq b hb)
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact fun b hb => free_weakenP (fun _ h => .inl h) (hq b hb)
 
 theorem TameS.special {e : SmtTerm} (h : TameS o st e) : o.special e = false := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h1
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h1
 theorem TameS.assume {e c b : SmtTerm} (h : TameS o st e) (hab : assumeOf e = some (c, b)) :
     ((st || (o.partialFns && polarized o c)) = true → Free (fun t => o.call t = true) c) ∧
       mentions o.special 1000 c = false := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h2 c b hab
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h2 c b hab
 theorem TameS.letOf {e : SmtTerm} (h : TameS o st e) : letOf e = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h3
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h3
 theorem TameS.letVarOf {e : SmtTerm} (h : TameS o st e) : letVarOf e = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h4
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h4
+theorem TameS.noShadow {e b : SmtTerm} {ms : List SmtTerm} (h : TameS o st e) (hl : Gen.letOf e = some (ms, b)) :
+    ∀ m ∈ ms, ∀ x v, Gen.letVarOf m = some (x, v) → NoShadow x b := by
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact hns ms b hl
 theorem TameS.app {f a : SmtTerm} (h : TameS o st (.Apply f a)) : o.call f = false ∧ markOf f = none := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h5 f a rfl
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h5 f a rfl
 theorem TameS.and {x y : SmtTerm} (h : TameS o st (.and x y)) :
     2 ≤ (andParts (.and x y)).length ∧ ∀ q ∈ andParts (.and x y), andC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact ⟨(h7 x y rfl).1 rfl, (h7 x y rfl).2⟩
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact ⟨(h7 x y rfl).1 rfl, (h7 x y rfl).2⟩
 theorem TameS.or {x y : SmtTerm} (h : TameS o st (.or x y)) :
     2 ≤ (orParts (.or x y)).length ∧ ∀ q ∈ orParts (.or x y), orC [q] = q := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact ⟨(h8 x y rfl).1 rfl, (h8 x y rfl).2⟩
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact ⟨(h8 x y rfl).1 rfl, (h8 x y rfl).2⟩
 theorem TameS.imp {x y : SmtTerm} (h : TameS o st (.imp x y)) : orC [y] = y := by
-  cases h with | mk h1 h2 h3 h4 h5 h7 h8 h9 hq h10 => exact h9 x y rfl
+  cases h with | mk h1 h2 h3 h4 hns h5 h7 h8 h9 hq h10 => exact h9 x y rfl
 
 theorem andParts_cases (y : SmtTerm) : andParts y = [] ∨ andParts y = [y] ∨ ∃ a b, y = .and a b := by
   cases y
@@ -2405,7 +2414,7 @@ def LetsOk (o : Ops) (t : SmtTerm) : Prop := Free (fun s => ∃ x v, letVarOf s 
 /-- A tame term has no lets. -/
 theorem TameAt.letsOk {o : Ops} {st v : Bool} {e : SmtTerm} (h : TameAt o st v e) : LetsOk o e := by
   induction h with
-  | mk _ _ _ hv _ _ _ _ hbd _ ih => exact ⟨fun ⟨_, _, h, _⟩ => (by rw [hv] at h; cases h), ih,
+  | mk _ _ _ hv _ _ _ _ _ hbd _ ih => exact ⟨fun ⟨_, _, h, _⟩ => (by rw [hv] at h; cases h), ih,
       fun b hb => free_weakenP (fun _ ⟨_, _, h, _⟩ => .inr (by simp [h])) (hbd b hb)⟩
 
 theorem TameS.letsOk {o : Ops} {st : Bool} {e : SmtTerm} (h : TameS o st e) : LetsOk o e := TameAt.letsOk h
@@ -4465,7 +4474,7 @@ theorem calls_notC {P : List PathRow} {g x : SmtTerm} (h : CallsA o start e₀ P
     CallsA o start e₀ P g (notC x) := fun fi hfi => h fi (hO.callIn_notC hfi)
 
 theorem tame_not {st : Bool} {x : SmtTerm} (h : TameS o st x) : TameS o st (.not x) := by
-  refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (by simp [letOf]) (by simp [letVarOf])
+  refine .mk (hO.specialNot x) (fun c b hc => by simp [assumeOf] at hc) (by simp [letOf]) (by simp [letVarOf]) (fun _ _ h => by simp [letOf] at h)
     (fun f a h => by cases h)
     (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun b hb => by simp [bodiesOf] at hb) (fun a ha => ?_)
@@ -4862,14 +4871,14 @@ inductive AsmFree (o : Ops) : SmtTerm → Prop
 /-- A term tame in the strict sense (`Tame`) has no call in the conditions of its assumptions. -/
 theorem TameAt.asmFree {o : Ops} {v : Bool} {e : SmtTerm} (h : TameAt o true v e) : AsmFree o e := by
   induction h with
-  | mk _ h2 hl _ _ _ _ _ _ _ ih =>
+  | mk _ h2 hl _ _ _ _ _ _ _ _ ih =>
     exact .mk (fun c b hab => (h2 c b hab).1 (by simp)) (fun ms b h => by rw [hl] at h; cases h) ih
 
 /-- Tame in the strict sense is tame. -/
 theorem TameAt.relax {o : Ops} {st v : Bool} {e : SmtTerm} (h : TameAt o true v e) : TameAt o st v e := by
   induction h with
-  | mk h1 h2 h3 h4 h5 h7 h8 h9 hq _ ih =>
-    exact .mk h1 (fun c b hab => ⟨fun _ => (h2 c b hab).1 (by simp), (h2 c b hab).2⟩) h3 h4 h5 h7 h8 h9 hq ih
+  | mk h1 h2 h3 h4 h5 h6 h7 h8 h9 hq _ ih =>
+    exact .mk h1 (fun c b hab => ⟨fun _ => (h2 c b hab).1 (by simp), (h2 c b hab).2⟩) h3 h4 h5 h6 h7 h8 h9 hq ih
 
 theorem asmFree_of_noCall {o : Ops} : ∀ {e : SmtTerm}, NoCall o e → AsmFree o e
   | e, h => .mk (fun c b hab => free_of_noCall (noCall_assumeOf hab h).1)

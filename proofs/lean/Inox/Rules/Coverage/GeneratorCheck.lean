@@ -113,7 +113,7 @@ theorem tameAt_of_tameAtB {o : Ops} : ∀ v e, tameAtB o v e = true → TameAt o
       simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none,
         List.all_eq_true] at hr
       obtain ⟨⟨⟨⟨⟨⟨hs, ha⟩, hl⟩, hv⟩, hf⟩, hshape⟩, hbod⟩ := hr
-      refine ⟨hs, fun c b hab => ?_, hl, hv, fun f a he => ?_, fun x y he => ?_,
+      refine ⟨hs, fun c b hab => ?_, hl, hv, fun _ _ h => by rw [hl] at h; cases h, fun f a he => ?_, fun x y he => ?_,
         fun x y he => ?_, fun x y he => ?_, fun b hb => ?_, fun a ha' => tameAt_of_tameAtB _ a (hargs a ha')⟩
       · rw [hab] at ha
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
