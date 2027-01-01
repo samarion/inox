@@ -77,20 +77,34 @@ theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   (inhabitedR_typed hO hTW.toAnswered (fun h => hTW.admitsConsts (hNF h)) (pt := false) (by simp) n [] false T hn).imp
     fun _ h => h.1
 
+/-- Whether the type `T` has a value in the program of `R`: one of `hasValue`, or, where the oracle admits only some
+function values, also a constant function that it always admits, as one that returns zero (`inhabTyP`). -/
+def typeHasValue (R : InputRead) (T : Ty) : Bool :=
+  hasValue (!R.exact) R.ctors R.sorts T || Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts [] 100 T
+
+/-- `typeHasValue`. -/
+theorem typeHasValue_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hNF : R.exact = false → O.NoOpaque R.program) {Ts : List Ty} (h : ∀ T ∈ Ts, typeHasValue R T = true) :
+    ∃ ys, O.have_types R.program (.Env [] []) ys Ts = true := by
+  have key : ∀ T ∈ Ts, ∃ v, O.has_type R.program (.Env [] []) v T = true := fun T hT => by
+    rcases Bool.or_eq_true_iff.mp (h T hT) with h | h
+    · obtain ⟨v, -, hv⟩ := hasValue_typed hO hTW (fun h => hNF (by simpa using h)) T h
+      exact ⟨v, hTW.detC _ _ (hv [])⟩
+    · obtain ⟨v, hv⟩ := Inox.Steps.InhabProg.inhabTyP_det (P := R.program) hO rfl rfl 100 T h (.Env [] [])
+      exact ⟨v, hO.det hv⟩
+  clear h
+  induction Ts with
+  | nil => exact ⟨[], (Inox.Lowered.have_types_iff hO hTW).2 .nil⟩
+  | cons T Ts ih =>
+    obtain ⟨v, hv⟩ := key T List.mem_cons_self
+    obtain ⟨ys, hys⟩ := ih fun T hT => key T (List.mem_cons_of_mem _ hT)
+    exact ⟨v :: ys, (Inox.Lowered.have_types_iff hO hTW).2 (.cons hv ((Inox.Lowered.have_types_iff hO hTW).1 hys))⟩
+
 /-- The condition under which the function values of `d` exist has a value, and the types of the
 parameters have values unless it always holds. -/
 def diffGuardCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   sideTy R noCond (d.guard R.ctors) .BooleanType &&
-    ((match d.guard R.ctors with | .And [] => true | _ => false) || d.Ts.all (hasValue (!R.exact) R.ctors R.sorts))
-
-/-- Values of types of `hasValue`. -/
-theorem hasValues_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {nf : Bool}
-    (hNF : nf = true → O.NoOpaque P) {Ts : List Ty} (h : Ts.all (hasValue nf (pCs P) (pSs P)) = true) :
-    ∃ ys, O.have_types P (.Env [] []) ys Ts = true ∧ TCVL O P (erase_all Ts) ys := by
-  obtain ⟨ys, hys, hd, -⟩ := inhab_list (r := false) hTW.toAnswered
-    (fun T h => let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-      inhabitedR_typed hO hTW.toAnswered (fun h => hTW.admitsConsts (hNF h)) (pt := false) (by simp) n [] false T hn) Ts h
-  exact ⟨ys, hTW.detC _ _ (hd []), hys⟩
+    ((match d.guard R.ctors with | .And [] => true | _ => false) || d.Ts.all (typeHasValue R))
 
 /-- The condition of `diffGuardCheck` has a value in every solution, and the parameters have values
 of their types where it doesn't hold. -/
@@ -117,8 +131,7 @@ theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Res
       rw [he, fevalA, feval_andA] at hm
       cases hm
     · cases h
-  · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW (hNF := fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) h
-    exact ⟨ys, hys⟩
+  · exact typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp h)
 
 /-- Inox types every list of arguments of the types `Ts`. -/
 def diffTysCheck [ByResults] (R : InputRead) (Ts : List Ty) : Bool :=
@@ -153,7 +166,7 @@ def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   diffGuardCheck R d && diffTyCheck R d && (R.extEq && diffNeq R d ||
     (R.extEq && extTo R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g ||
       if ByResults.on then true else diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
-      d.Ts.all (hasValue (!R.exact) R.ctors R.sorts)) && (!d.has || diffLikeCheck R d)
+      d.Ts.all (typeHasValue R)) && (!d.has || diffLikeCheck R d)
 
 /-- `diffHasCheck`. -/
 theorem diffHas_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -738,8 +751,7 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
           have hh := diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs h.1 h1 h2 fun ht ys hys =>
             (h6 ht ys hys).resolve_right fun h => off h.1
           exact ⟨fun ys hys => (hh ys hys.1).1, .inr ⟨deepTyB_spec h.2, fun ys hys => (hh ys hys.1).2⟩⟩
-      · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW (hNF := fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (List.all_eq_true.mpr hi)
-        exact ⟨ys, hys⟩
+      · exact typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) hi
 
 theorem addVars_ids {R : InputRead} {ws : List Id} {Ts : List Ty} (h : ws.length = Ts.length) :
     (R.addVars ws Ts).vars.map Prod.fst = R.vars.map Prod.fst ++ ws := by
