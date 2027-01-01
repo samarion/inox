@@ -109,8 +109,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 2. Prove that the symbols of Inox have levels (`Leveled`): each step mentions no symbol of a higher level than its own, and those of its own level only positively. This is all that the
    check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The later `Enables` rules of targets that don't mean their calls
    are accepted too, without a chain (`clausesIT_laterEnables`). The premises of those of the starts of calls (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
-3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
-   values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
+3. Interpretations of uninterpreted functions may have quantifiers, also for inputs with bags (`BagInterpsOk`), where they are
+   instances of functions of the coverage; the interpretations of guarded functions still have to be pure.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
    type next to quotients (`RepKindsA`), and erased evaluation of closures (`feval_erasedAt`).
 5. Finish the converse: that Inox meets the premises of the acceptance theorems, see below.
