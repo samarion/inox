@@ -549,7 +549,7 @@ def valuedAt (R : InputRead) (t : Expr) (T : Ty) : Bool :=
       (fvE t').all (fun x => (R.vars.map Prod.fst ++ ds.map (·.x)).contains x) &&
       let base := ds.map (fun _ => 2) ++ [1, 0, 1]
       let ss : List Inox.Simplified.Step := ds.flatMap fun d => (usesAt d.x 1000 base t').map fun q => ⟨"expand", q, d.e⟩
-      asmsFixed R.program &&
+      asmsInvsFixed R.program &&
         exprBeq (stepsPartialXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.varFacts ss e) e'
 
 /-- `fnTypedBy`, by the types that the variables of `R` give the expressions, or as lambdas whose bodies always have

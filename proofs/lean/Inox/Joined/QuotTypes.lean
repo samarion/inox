@@ -111,7 +111,8 @@ propositions and have Boolean results (`fieldB`), where the invariants of the pr
 assumed (`checkInvs`), with the functions that `autoInvs` finds. -/
 def fieldsFlat (P : Program) (ts : List Ty) : Bool :=
   simpleA ts || Inox.Quotient.checkInvs P (invSorts P) (autoInvs P) &&
-    ts.all (Inox.Quotient.fieldB (autoInvs P).ho.contains (autoInvs P).bools.contains)
+    ts.all (Inox.Quotient.fieldB (autoInvs P).ho.contains (autoInvs P).bools.contains
+      (Inox.Quotient.invIn P (autoInvs P).bools.contains))
 
 /-- The constructor declares fields without refinements. -/
 def ctorSimple (P : Program) (c : Id) : Bool := ctorPlainB (ctors P) c

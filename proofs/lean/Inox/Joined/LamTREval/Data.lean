@@ -300,16 +300,18 @@ theorem stepAt_data {e : Expr}
                           rw [hB] at hhh
                           have hb := tr_eq hhh rfl
                           subst hb
-                          split at hv
-                          · cases hv
+                          obtain ⟨bb, rfl⟩ : ∃ bb, holds' = .BoolV bb := by
+                            cases hhh with
+                            | base h => cases holds' <;> simp [baseV] at h; exact ⟨_, rfl⟩
+                            | perm _ _ ha _ _ => cases holds' <;> simp [valTy, baseV] at ha ⊢
+                            | permK _ _ ha _ _ => cases holds' <;> simp [valTy, baseV] at ha ⊢
+                          cases bb
+                          · simp at hv
+                          · simp only at hv
+                            cases hv
                             exact closeV 0 _ (fun m _ h2 h1 => by
                               dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [construct]; wa
                               simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
-                          · cases hv
-                            exact closeV 0 _ (fun m _ h2 h1 => by
-                              dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [construct]; wa
-                              simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
-                          · cases hv
                         all_goals cases hv
                       · cases hni
                   all_goals cases hv

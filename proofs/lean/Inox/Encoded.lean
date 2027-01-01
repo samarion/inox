@@ -958,11 +958,12 @@ def setTree (N : Names) (A : Ty) (b x y : Id) : Expr :=
       (.ADT N.leaf [A] [])]]
 
 /-- The invariant `g` of a sort at the type arguments `tps`, whose values are of the kind `k`, is a function
-of the signature, with a Boolean or a proposition as its result. The program calls it where it
+of the signature, with a Boolean as its result: one that gives a proposition would have the values that it
+builds hang on what is assumed of it. The program calls it where it
 constructs a value of the sort. A function of `Sig.erased` may be called at type arguments whose erasures
 are of elements, as in `Encodes.callPoly`. -/
 def InvCall (S : Sig) (Te : Nat → Ty → Prop) (cl u : Bool) (g : Id) (tps : List Ty) (k : Kind) : Prop :=
-  ∃ kb, (kb = .bool ∨ kb = .prop) ∧
+  ∃ kb, kb = .bool ∧
     ((∃ is, S.funs g is = some ([k], kb) ∧
       (ElemTys Te is tps ∨ S.erased g = true ∧ ElemTys Te is (erase_all tps)) ∧
       (u = true → S.flat g is = true) ∧ (cl = true → S.total g is = true)) ∨
@@ -3083,14 +3084,15 @@ theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
   · cases h
   · cases h
 
-/-- The program constructs a value where the invariant of its sort holds, or is a proposition. -/
+/-- The program constructs a value where the invariant of its sort holds, or is a proposition that the
+assignment says holds. -/
 theorem construct_iff {Q : Program} {I F : Id → Option Id} {c s : Id} {fs : List (Id × Kind)}
     (h : CtorIn I c s fs Q F) {fuel : Int} {env : Env} {tps : List Ty} {vs : List Value} {v : Value} :
     fconstructA A noGraph O Q fuel env c tps vs = .Ok v ↔
       v = .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs ∧ ∀ g, I s = some g →
         ∃ r, fcallA A noGraph O Q fuel g tps (env_types env)
           [.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs] = .Ok r ∧
-          (r = .BoolV true ∨ ∃ t e, r = .PropV t e) := by
+          (r = .BoolV true ∨ ∃ t e, r = .PropV t e ∧ A.as e t = some true) := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, _, hs⟩ := h
@@ -3105,7 +3107,13 @@ theorem construct_iff {Q : Program} {I F : Id → Option Id} {c s : Id} {fs : Li
     | Ok r =>
       cases r with
       | BoolV b => cases b <;> simp [eq_comm]
-      | PropV t e => simp [eq_comm]
+      | PropV t e =>
+        cases ha : A.as e t with
+        | none => simp [ha]
+        | some b =>
+          cases b with
+          | false => simp [ha, eq_comm]
+          | true => simp [ha, eq_comm]; exact fun _ => ⟨_, _, ⟨rfl, rfl⟩, ha.symm⟩
       | _ => simp
     | Stuck => simp
     | OutOfFuel => simp
@@ -5576,7 +5584,7 @@ theorem inv_body (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P
     {Te : Nat → Ty → Prop} {cl u : Bool} {g : Id} {tps : List Ty} {k : Kind}
     (h : InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {tys tys' : List TypeBinding}
     (hT : TysAt O N S.quant Te T0 tys tys') :
-    ∃ tps0, InvAt S g tps tps0 ∧ ∃ Tf tparams params body body' kb clb ub, (kb = .bool ∨ kb = .prop) ∧
+    ∃ tps0, InvAt S g tps tps0 ∧ ∃ Tf tparams params body body' kb clb ub, kb = .bool ∧
       FunIn g tparams params body Ps ∧ FunIn g tparams params body' P ∧
       Encodes N S Tf clb (fun x => (params.zip [k]).lookup x) body body' kb ub ∧
       (u = true → ub = true) ∧ (cl = true → clb = true) ∧
@@ -5659,7 +5667,7 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
     obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
       inv_body hB hF (hi g hI) hnb hT
     obtain ⟨r0, hr0, hev0⟩ := (hat.calls hB A (.inl rfl) fuel _ _).1.ok hr
-    replace hrt := inv_shape_ev hev0 hrt
+    replace hrt := inv_shape_ev hev0 (hrt.imp_right fun ⟨t, e, h, _⟩ => ⟨t, e, h⟩)
     obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hr0
     obtain ⟨bs', hbs', hl⟩ := rel_bind (.tupleCons hR .tupleNil) hbs
     obtain ⟨r', m, bd, hRr, e⟩ := hlt (fuel - 1).toNat (by omega) hEnc (fun h => hcl (hw h))
@@ -5670,10 +5678,10 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
     cases hg'
     obtain ⟨r'', e'', hev⟩ := (hat.callsEnc hB A' f _ _).2.ok
       (by rw [call_fun hFP (by omega) _ _ hbs']; exact e (f - 1) (by omega))
-    refine ⟨r'', e'', inv_shape_ev hev ?_⟩
-    rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
-    · exact .inl rfl
-    · exact .inr ⟨_, _, rfl⟩
+    refine ⟨r'', e'', ?_⟩
+    subst hkb
+    rcases hrt with rfl | ⟨_, _, rfl⟩ <;> cases hRr
+    exact .inl (ev_scalar hev rfl)
 
 /-- The type of the elements of a call of the function that drops the keys of multiplicity 0 is the encoding of
 the type of the elements of the bag. -/

@@ -48,6 +48,12 @@ theorem Sim.bool_or {R : Value → Value → Prop} {v w : Value} (h : R v w) (b 
   · exact .stuck
   · exact .ok h
 
+/-- A call of a function whose body gives Booleans (`boolInv`) gives a Boolean. -/
+theorem boolInv_call {O : Oracle} {fs : List FunDef} {cs ss is eqs ft} {f : Id} (h : boolInv fs f = true)
+    {g : Bool} {fuel : Int} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {r : Value}
+    (hc : call O (.Program fs cs ss is eqs ft) g fuel f tps tenv vs = .Ok r) : ∃ b, r = .BoolV b :=
+  boolInv_call_with (qa := O.answer) h (by rw [Inox.QEquiv.call_with_eq, withAnswers_self]; exact hc)
+
 section
 variable (hO : EvalOk O P) {n : Int} (H : 0 < n → SimH O P S (n - 1))
 variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
@@ -111,7 +117,7 @@ theorem sim_uninterpreted (W : Two O P S GT σ Γ tys vs vs') {f : Id} {tps : Li
       (by rw [construct_tags hO.rest W.tys, erase_all_erase_all])
   · cases ht
 
-theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es es' : List Expr}
+theorem sim_adt (hI : invsFixed P = true) (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es es' : List Expr}
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.ADT c tps es') = some T) :
     Run O P S n tys vs vs' (.ADT c tps es) (.ADT c tps es') := by
@@ -164,13 +170,13 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
               (by rw [hTs]; exact .cons (by rw [← erase_all_erase_all]; exact (by rw [erase_all_erase_all]; exact hT)) .nil)
               (fun tparams => tyAgree_bind W.tys tparams tps)
             follow hc with b b' N' hb hr' hg'
-            have hf := hb.form
+            obtain ⟨bb, rfl⟩ := boolInv_call (invsBool_lookup hI hl) hr'
             have hi := hb.inv
-            cases b <;> cases b' <;> first
-              | (cases hf; done)
-              | exact .ok hA
-              | exact .stuck
-              | (cases hi; exact Sim.bool_or hA _)
+            simp only at hi
+            subst hi
+            cases bb
+            · exact .stuck
+            · exact .ok hA
           · cases hni
         · cases hni
       · cases hs
@@ -202,7 +208,7 @@ theorem sim_fma {r r' a a' b b' c c' : Expr} (hr : Run O P S n tys vs vs' r r')
   exact .const .refl _
 
 /-- An operation follows if its operands do. -/
-theorem sim_view (W : Two O P S GT σ Γ tys vs vs') {e e' : Expr} {op : List Expr → Expr}
+theorem sim_view (hI : invsFixed P = true) (W : Two O P S GT σ Γ tys vs vs') {e e' : Expr} {op : List Expr → Expr}
     {es es' : List Expr} (hv : view e = some (op, es)) (hv' : view e' = some (op, es'))
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : CtxBound Γ vs' e') {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ e' = some T) : Run O P S n tys vs vs' e e' := by
@@ -213,7 +219,7 @@ theorem sim_view (W : Two O P S GT σ Γ tys vs vs') {e e' : Expr} {op : List Ex
     obtain ⟨rfl, rfl⟩ := hv
   case FunctionInvocation => exact sim_invocation hO H W h hb ht
   case UninterpretedCall => exact sim_uninterpreted hO H W h hb ht
-  case ADT => exact sim_adt hO H W h hb ht
+  case ADT => exact sim_adt hO H hI W h hb ht
   case Tuple => exact sim_tuple hO W h hb ht
   case FiniteSet => exact sim_finite_set hO W h hb ht
   case Application =>
@@ -401,14 +407,19 @@ class AsmsSim (P : Program) : Prop where
       O.assumption_holds P (capture (.Env tys vs) p) p = O.assumption_holds P (capture (.Env tys vs') p) p ∧
         O.assumption_fails P (capture (.Env tys vs) p) p = O.assumption_fails P (capture (.Env tys vs') p) p
   alike : ∀ {O : Oracle} {Ws : Oracle → Prop} {l : Leaf}, AsmAt Ws O O P l
+  /-- The invariants of the program give Booleans, so that building related data values asks for
+  no assumption. -/
+  invs : invsFixed P = true
 
 omit hO in
-/-- They do where the functions of the program assume nothing about function values. -/
-theorem asmsSim_of_fixed (h : asmsFixed P = true) : AsmsSim P where
+/-- They do where the functions of the program assume nothing about function values and its
+invariants give Booleans. -/
+theorem asmsSim_of_fixed (h : asmsInvsFixed P = true) : AsmsSim P where
   same W ha := by
-    rw [capture_sameVar W (sameVars_of_fixed h W.gt ha)]
+    rw [capture_sameVar W (sameVars_of_fixed ((Bool.and_eq_true ..).mp h).1 W.gt ha)]
     exact ⟨rfl, rfl⟩
-  alike := asmAt_of_fixed h
+  alike := asmAt_of_fixed ((Bool.and_eq_true ..).mp h).1
+  invs := ((Bool.and_eq_true ..).mp h).2
 
 variable [hAs : AsmsSim P]
 
@@ -463,7 +474,7 @@ theorem sim_refl : ∀ (k : Nat) {e : Expr}, sizeOf e < k → ∀ {Γ : List (Id
     cases hv : view e with
     | some q =>
       obtain ⟨op, es⟩ := q
-      refine sim_view hO H W hv hv (List.forall₂_same.2 fun a ha => ?_) hB ht
+      refine sim_view hO H hAs.invs W hv hv (List.forall₂_same.2 fun a ha => ?_) hB ht
       obtain ⟨U, hU⟩ := view_typed hv ht a ha
       have := view_sub hv ha
       exact ih (by omega) this.2 hU
@@ -640,7 +651,7 @@ theorem sim_step (h0 : σ = [] → tys = []) {Γ : List (Id × Ty)} {Fs : List F
       cases e' <;> simp only [isError, Bool.false_eq_true] at he
       simp [view] at hv'
     · have typed := view_typed hv' ht
-      refine sim_view hO H W hv hv' ?_ (bnd_bound hb _) ht
+      refine sim_view hO H hAs.invs W hv hv' ?_ (bnd_bound hb _) ht
       refine List.rel_append (List.forall₂_same.2 fun a ha => ?_)
         (.cons (ih W hb hP (.inr (typed _ (by simp)))) (List.forall₂_same.2 fun a ha => ?_))
       · exact self W hb (.inr (typed a (by simp [ha])))
