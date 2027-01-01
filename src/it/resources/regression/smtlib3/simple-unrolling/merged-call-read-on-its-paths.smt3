@@ -1,0 +1,31 @@
+; The calls of `t` in the two branches of `f` are merged into one, `t(ite(b, x, y))`, defined under the
+; disjunction of the paths that reach them. In the first branch, the second case is only reached where the first
+; one, which reads the call, fails. The result of the call is its value on every path, so that the guard of its
+; definition is no dependency of it.
+(set-option :assume-checked true)
+; `t` is the identity on the naturals up to 100, and recursive so that its calls stay calls
+(define-fun-rec t ((x Int)) Int (ite (<= x 0) 0 (ite (> x 100) (t (- x 1)) x)))
+(define-fun-rec f ((b Bool) (x Int) (y Int)) Int
+  (ite b
+    (ite (and (> (t x) 0) (> (t y) 0)) 1 (ite (and (> (t x) 1) (< (t y) 5)) 2 3))
+    (t y)))
+(declare-const x Int)
+(declare-const y Int)
+
+(push 1)
+(assert (not (=> (and (> x 0) (> y 0) (<= x 100) (<= y 100)) (= (f true x y) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (= (f true x y) 1)))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+(push 1)
+(assert (not (= (f false x y) (t y))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
