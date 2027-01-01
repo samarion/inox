@@ -789,8 +789,8 @@ theorem swVarOk_spec {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : I
     (hz : t.2.2.1 = z ∨ t.2.2.2 = z) :
     L.sw.filter (fun t => t.2.2.1 == z || t.2.2.2 == z) = [t] ∧ L.pre t.1 = none ∧
       (W.lookup t.1).isSome = true ∧ L.swPart t.1 = false ∧ ∃ A, Γt.lookup t.1 = some (.SetType A) ∧
-      t.2.1 = .SetType A ∧
-      (z = t.2.2.1 → Inox.Lowered.tyEq 100 T A = true ∧ eqTyCheck D A = true ∧ (qDflt A).isSome = true) ∧
+      (z = t.2.2.1 → t.2.1 = .SetType A ∧ Inox.Lowered.tyEq 100 T A = true ∧ eqTyCheck D A = true ∧
+        (qDflt A).isSome = true) ∧
       (z ≠ t.2.2.1 → z = t.2.2.2 ∧ Inox.Lowered.tyEq 100 T (.SetType A) = true ∧
         eqTyCheck D A = true) := by
   have hmem : t ∈ L.sw.filter (fun t => t.2.2.1 == z || t.2.2.2 == z) :=
@@ -807,11 +807,11 @@ theorem swVarOk_spec {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : I
     refine ⟨hf, hp, hw, hsp, ?_⟩
     split at hA
     · next A hA' =>
-      simp only [Bool.and_eq_true] at hA
-      obtain ⟨hTp, hA⟩ := hA
-      refine ⟨A, hA', Inox.Lowered.tyEq_eq _ _ _ hTp, fun he => ?_, fun hne => ?_⟩
+      refine ⟨A, hA', fun he => ?_, fun hne => ?_⟩
       · subst he
-        simpa [and_assoc] using hA
+        simp only [↓reduceIte, Bool.and_eq_true] at hA
+        obtain ⟨⟨⟨hTp, h1⟩, h2⟩, h3⟩ := hA
+        exact ⟨Inox.Lowered.tyEq_eq _ _ _ hTp, h1, h2, h3⟩
       · simp only [hne, ↓reduceIte] at hA
         simpa [and_assoc] using hA
     · cases hA

@@ -3744,9 +3744,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         obtain ⟨Te, hme, hle⟩ := hlk e hqe
         obtain ⟨Tr, hmr, hlr⟩ := hlk rest hqr
         obtain ⟨Ty', hmy, hly⟩ := hlk y hqy
-        obtain ⟨hfe, hpy, hwy, -, A, hyA, -, hA, -⟩ := swVarOk_spec (hpart e Te hme hpe hwe (.inl rfl)) hmem (.inl rfl)
+        obtain ⟨hfe, hpy, hwy, -, A, hyA, hA, -⟩ := swVarOk_spec (hpart e Te hme hpe hwe (.inl rfl)) hmem (.inl rfl)
         obtain ⟨hfr, -⟩ := swVarOk_spec (hpart rest Tr hmr hpr hwr (.inr rfl)) hmem (.inr rfl)
-        obtain ⟨-, hEq, -⟩ := hA rfl
+        obtain ⟨-, -, hEq, -⟩ := hA rfl
         have hgy : g y = witQ cd R r L AW y := queryVal_witQ hpy hwy
         have hge : g e = _ :=
           queryVal_swVal hpe (hAWnone e hwe) hwe (by simp [swVal, hfe, hwy]; rfl)
@@ -3792,7 +3792,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           exact hc
         obtain ⟨Tr, hmr, hlr⟩ := hlk rest hqr
         obtain ⟨Ty', hmy, hly⟩ := hlk y hqy
-        obtain ⟨hfr, hpy, hwy, -, A, hyA, -, -, hA⟩ := swVarOk_spec (hpart rest Tr hmr hpr hwr (.inr rfl)) hmem (.inr rfl)
+        obtain ⟨hfr, hpy, hwy, -, A, hyA, -, hA⟩ := swVarOk_spec (hpart rest Tr hmr hpr hwr (.inr rfl)) hmem (.inr rfl)
         obtain ⟨-, -, hEq⟩ := hA (Ne.symm hne)
         have hgy : g y = witQ cd R r L AW y := queryVal_witQ hpy hwy
         have hgr : g rest = witQ cd R r L AW y :=

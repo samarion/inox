@@ -750,19 +750,19 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
   simp only [hsp, ↓reduceIte] at hc
   obtain ⟨⟨y0, U0, e0, r0⟩, ht, htz⟩ := List.any_eq_true.mp hsp
   simp only [Bool.or_eq_true, beq_iff_eq] at htz
-  obtain ⟨hf, hpt, hwt, -, A, hA, hTU, hel, hrs⟩ := swVarOk_spec hc ht htz
-  simp only at hf hpt hwt hA hTU hel hrs
-  subst hTU
+  obtain ⟨hf, hpt, hwt, -, A, hA, hel, hrs⟩ := swVarOk_spec hc ht htz
+  simp only at hf hpt hwt hA hel hrs
   have hP := hone (y0, .SetType A) (Inox.Lowered.mem_of_lookup hA) fun h => by simp [h] at hwt
   simp only at hP
   rw [queryVal_witQ hpt hwt] at hP
   obtain ⟨B, xs, hBx, -, hFA, hxs⟩ := hasV_set hP
   by_cases hye : y = e0
   · subst hye
+    obtain ⟨hTU, hT, -, hd⟩ := hel rfl
+    subst hTU
     have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
       (WD := WD) (sk := sk) hpre (hAWn y hK) hK (by simp [swVal, hf, hwt]; rfl)
     rw [hq, hBx]
-    obtain ⟨hT, -, hd⟩ := hel rfl
     rw [Inox.Lowered.tyEq_eq _ _ _ hT]
     cases xs with
     | nil =>
@@ -1329,9 +1329,8 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
   simp only [hsp, ↓reduceIte] at hc
   obtain ⟨⟨y0, U0, e0, r0⟩, ht, htz⟩ := List.any_eq_true.mp hsp
   simp only [Bool.or_eq_true, beq_iff_eq] at htz
-  obtain ⟨hf, hpt, hwt, -, A, hA, hTU, hel, hrs⟩ := swVarOk_spec hc ht htz
-  simp only at hf hpt hwt hA hTU hel hrs
-  subst hTU
+  obtain ⟨hf, hpt, hwt, -, A, hA, hel, hrs⟩ := swVarOk_spec hc ht htz
+  simp only at hf hpt hwt hA hel hrs
   have hP := hone (y0, .SetType A) (Inox.Lowered.mem_of_lookup hA) (fun h => by simp [h] at hwt)
     (.inr fun _ _ h => by cases h)
   simp only at hP
@@ -1339,10 +1338,11 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
   obtain ⟨B, xs, hBx, -, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTQ).mp hP
   by_cases hye : y = e0
   · subst hye
+    obtain ⟨hTU, hT, -, hd⟩ := hel rfl
+    subst hTU
     have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
       (WD := WD) (sk := sk) hpre (hAWn y hK) hK (by simp [swVal, hf, hwt]; rfl)
     rw [hq, hBx]
-    obtain ⟨hT, -, hd⟩ := hel rfl
     rw [Inox.Lowered.tyEq_eq _ _ _ hT]
     cases xs with
     | nil =>

@@ -9732,7 +9732,7 @@ def Link.swVarOk (L : Link) (D : List Data) (W Γt : List (Id × Ty)) (y : Id) (
   L.sd.all (fun u => u.2.1 != y && u.2.2 != y) &&
   match L.sw.filter (fun t => t.2.2.1 == y || t.2.2.2 == y) with
   | [(p, Tp, e, rest)] => L.pre p == none && (W.lookup p).isSome && !L.swPart p && match Γt.lookup p with
-    | some (.SetType A) => Inox.Lowered.tyEq 100 Tp (.SetType A) && if y == e then
+    | some (.SetType A) => if y == e then Inox.Lowered.tyEq 100 Tp (.SetType A) &&
         Inox.Lowered.tyEq 100 T A && eqTyCheck D A && (qDflt A).isSome
       else y == rest && Inox.Lowered.tyEq 100 T (.SetType A) && eqTyCheck D A
     | _ => false
