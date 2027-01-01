@@ -71,7 +71,7 @@ structure AsmRanks (O : Oracle) (P : Program) (Good : List (Callee × List Ty ×
   /-- what is assumed type checks with some instances, which may be others than those of the code that assumes it, in
   the context without refinements -/
   asm : ∀ {k GT σ tys Γ p}, Good GT → (Q k GT σ tys).asm Γ p = true →
-    ∃ GT' j, Good GT' ∧ j < k ∧ PropR O P (Q j GT' σ tys) GT' σ tys (eraseCtx Γ) p
+    ∃ GT' j, Good GT' ∧ j < k ∧ OperR P (Q j GT' σ tys) GT' σ tys (eraseCtx Γ) p
 
 section
 variable (O : Oracle) (P : Program) (C : Id → Nat)
@@ -170,17 +170,17 @@ omit hR in
 related environments. -/
 theorem oper_ranked {GT} (hGT : Good GT) {σ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys) :
     ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ (Γ : List (Id × Ty)) (vs1 vs2 : List Binding),
-      OperR O P (Q GT σ tys) GT σ tys Γ e → TEnvs P (funRel O P C) Γ vs1 vs2 → CtxBound Γ vs1 e → CtxBound Γ vs2 e → ∀ pos : Bool,
+      OperR P (Q GT σ tys) GT σ tys Γ e → TEnvs P (funRel O P C) Γ vs1 vs2 → CtxBound Γ vs1 e → CtxBound Γ vs2 e → ∀ pos : Bool,
       (∀ {qa : Question → Bool}, O.ConsistentC qa → O.rhsWith qa (asksHolds P pos (.Env tys vs1) e) = true →
         O.DetC SQ (asksHolds P pos (.Env tys vs2) e) true) ∧
-      (PropR O P (Q GT σ tys) GT σ tys Γ e → ∀ {qa : Question → Bool}, O.ConsistentC qa → qa (propQ P pos (.Env tys vs1) e) = true →
+      (PropR P (Q GT σ tys) GT σ tys Γ e → ∀ {qa : Question → Bool}, O.ConsistentC qa → qa (propQ P pos (.Env tys vs1) e) = true →
         O.DetC SQ (propQ P pos (.Env tys vs2) e) true)
   | 0, _, h => absurd h (Nat.not_lt_zero _)
   | s + 1, e, hs => by
     intro Γ vs1 vs2 he hE hb1 hb2 pos
     have ih := fun (a : Expr) (ha : sizeOf a < sizeOf e) => oper_ranked hGT hag s a (by omega)
     -- propositions
-    have hprop : PropR O P (Q GT σ tys) GT σ tys Γ e → ∀ {ws1 ws2 : List Binding}, TEnvs P (funRel O P C) Γ ws1 ws2 → CtxBound Γ ws1 e →
+    have hprop : PropR P (Q GT σ tys) GT σ tys Γ e → ∀ {ws1 ws2 : List Binding}, TEnvs P (funRel O P C) Γ ws1 ws2 → CtxBound Γ ws1 e →
         CtxBound Γ ws2 e → ∀ pos, ∀ {qa : Question → Bool}, O.ConsistentC qa → qa (propQ P pos (.Env tys ws1) e) = true →
           O.DetC SQ (propQ P pos (.Env tys ws2) e) true := by
       intro hp ws1 ws2 hE hb1 hb2 pos qa hqa hh
@@ -225,7 +225,7 @@ theorem oper_ranked {GT} (hGT : Good GT) {σ : List (Id × Ty)} {tys : List Type
 
 /-- **What is assumed is determined.** -/
 theorem asm_ranked {GT} (hGT : Good GT) {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys) {p : Expr}
-    {vs1 vs2 : List Binding} (hp : PropR O P (Q GT σ tys) GT σ tys Γ p) (hE : TEnvs P (funRel O P C) Γ vs1 vs2)
+    {vs1 vs2 : List Binding} (hp : OperR P (Q GT σ tys) GT σ tys Γ p) (hE : TEnvs P (funRel O P C) Γ vs1 vs2)
     (hb1 : CtxBound Γ vs1 p) (hb2 : CtxBound Γ vs2 p) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (h : qa (.assumption_holds P (capture (.Env tys vs1) p) p) = true) :
     O.DetC SQ (.assumption_holds P (capture (.Env tys vs2) p) p) true := by
@@ -239,16 +239,8 @@ theorem asm_ranked {GT} (hGT : Good GT) {σ Γ : List (Id × Ty)} {tys : List Ty
   have hsf : SubFree p p := fun _ h => h
   refine det_of_rhs hT fun qa2 hqa2 => ?_
   rw [key hqa2]
-  obtain ⟨n, v, hv, hh⟩ := (rhs_holds_iff true).1 hr
-  rw [Inox.Truth.eval_with_propForm hp.form] at hv
-  cases hv
-  rw [valT_prop] at hh
-  refine (rhs_holds_iff true).2 ⟨0, _, Inox.Truth.eval_with_propForm hp.form, ?_⟩
-  rw [valT_prop]
-  simp only [Inox.AsmConverse.capture_env] at hh ⊢
-  exact hqa2.2 _ _ ((oper_ranked hO hT hpp hB hGT hag _ p (Nat.lt_succ_self _) _ _ _ (.prop hp)
-    (tenv_capture (tenv_capture hE tys p) tys p) (ctxBound_capture (ctxBound_capture hb1 hsf tys) hsf tys)
-    (ctxBound_capture (ctxBound_capture hb2 hsf tys) hsf tys) true).2 hp hqa1 hh)
+  exact rhs_of_detC ((oper_ranked hO hT hpp hB hGT hag _ p (Nat.lt_succ_self _) _ _ _ hp (tenv_capture hE tys p)
+    (ctxBound_capture hb1 hsf tys) (ctxBound_capture hb2 hsf tys) true).1 hqa1 hr) hqa2
 end
 
 /-! ## The induction -/

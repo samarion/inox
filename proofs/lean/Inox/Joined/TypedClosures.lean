@@ -499,6 +499,9 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
     LamsOk A P GT σ Γ e → ∀ r : Root, ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ r.tys) →
       partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
+  partsAt : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} (r : Root),
+    LamsAt A P GT σ r.ctx r.tys r.vs1 Γ e → LamsAt A P GT σ r.ctx r.tys r.vs2 Γ e →
+      partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -552,6 +555,7 @@ class AsmsAlike (O : Oracle) (P : Program) : Prop where
 
 instance {A : Ask} {P : Program} : Takes A P none :=
   ⟨fun _ h => (by cases h), fun _ => leafAsks_none,
+    fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _,
     fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
     rw [leafParts_none]; exact partsOk_all _ _,
     fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none,

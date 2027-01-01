@@ -31,10 +31,10 @@ theorem lookup_bounded : ∀ (r : List (Id × Nat)), ∃ B, ∀ g, (r.lookup g).
 
 /-- **No premise about what is assumed**: where no recursion reaches an assumption, and what the bodies of the program assume type
 checks once with their type parameters, it holds alike of equal function values. -/
-theorem asmsAlike_of_bodies {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
-    {S : USig} (hLL : LamsListed O P S) (hB : BodiesOk P S) (h : ranked P = true) : AsmsAlike O P := by
+theorem asmsAlike_of_bodies {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hP : AdmitsPure O P)
+    (hpp : progPartial P = false) {S : USig} (hLL : LamsListed O P S) (hB : BodiesOk P S) (h : ranked P = true) : AsmsAlike O P := by
   obtain ⟨B, hb⟩ := lookup_bounded (ranksOf (safeFns P) P).1
-  exact asmsAlike_of_ranked hO hR hT hpp h
+  exact asmsAlike_of_ranked hO hR hT hP hpp h
     (asmsTyped_of_ranked hLL h hb (foAsms_of_roots hO hLL (rootsOk_of_bodies hO.toSoundRest hB)))
 
 end Inox.Joined

@@ -309,10 +309,10 @@ theorem lamIn_size {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : 
   | letV _ _ ih => simp; omega
   | letA _ ih => simp; omega
 
-theorem lamIn_rank {quant : Ty → Bool} {silent : Id → Bool} {r : Id → Nat} {GT : List (Callee × List Ty × List Ty × Ty)}
+theorem lamIn_rank {quant arg : Ty → Bool} {silent : Id → Bool} {r : Id → Nat} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr} (h : LamIn P GT σ Γ e Δ ps b) :
-    ∀ {k : Nat} {Θ : List (Id × Ty)}, partsOk (rankParts quant silent r P k) (fun _ _ => some .UnitType) Θ e = true →
-      SomeRank quant silent r P b := by
+    ∀ {k : Nat} {Θ : List (Id × Ty)}, partsOk (rankParts quant arg silent r P k) (fun _ _ => some .UnitType) Θ e = true →
+      SomeRank quant arg silent r P b := by
   induction h with
   | lam =>
     intro k _ h
@@ -350,32 +350,59 @@ theorem asmOf_typed {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ :
     obtain ⟨U, hU⟩ := tcE_lam_typed hT
     exact ih hU
 
+theorem assumed_size {p e : Expr} (h : Assumed p e) : sizeOf p < sizeOf e := by
+  induction h with
+  | here => simp; omega
+  | kid ha _ ih => exact Nat.lt_trans ih (sizeOf_valKid ha)
+  | letA _ ih => simp; omega
+  | letB _ ih => simp; omega
+  | lam _ ih => simp; omega
+
+/-- Pure expressions are of `typedParts` of their depth. -/
+theorem pure_typed {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} : ∀ (m : Nat) {e : Expr} {Γ : List (Id × Ty)},
+    sizeOf e ≤ m → pure_expr (pSs P) e = true → partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ) Γ e = true
+  | m, e, Γ, hs, hp => by
+    refine partsOk_of_lams_asms (by cases m <;> exact fun _ => rfl) (by cases m <;> exact fun _ => rfl) (by cases m <;> rfl)
+      (by cases m <;> rfl) _ e (Nat.lt_succ_self _) Γ (fun Δ ps b hm => ?_) fun Δ p hm => ?_
+    · have := lamIn_size hm
+      cases m with
+      | zero => omega
+      | succ m => exact pure_typed m (by omega) (pure_lamIn hm hp).1
+    · exact absurd hp (by rw [not_assumed_of_pure hm.assumed]; simp)
+
 /-- Propositions whose operands type check and are of some rank have operands of `typedParts`. -/
-theorem operT_of_rank {quant : Ty → Bool} {silent : Id → Bool} {r : Id → Nat} {k m : Nat}
+theorem operT_of_rank {quant arg : Ty → Bool} {silent : Id → Bool} {r : Id → Nat} {k m : Nat}
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {p : Expr}
-    (hr : (rankParts quant silent r P k).asm [] p = true) (h : opT P GT σ Γ p = true) :
+    (harg : ∀ T, arg T = true → declared_type (pSs P) T = true)
+    (hr : (rankParts quant arg silent r P k).asm [] p = true) (hm : sizeOf p ≤ m) (h : opT P GT σ Γ p = true) :
     operT P GT σ (partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ)) Γ p = true := by
   obtain ⟨k, rfl⟩ : ∃ j, k = j + 1 := by
     cases k with
     | zero => cases hr
     | succ k => exact ⟨k, rfl⟩
-  simp only [rankParts, Bool.and_eq_true] at hr
-  have hok : ∀ (e : Expr) Γ, partsOk (noNested (rankParts quant silent r P k)) (fun _ _ => some .UnitType) [] e = true →
-      partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ) Γ e = true := fun e Γ he =>
-    partsOk_conv (Q1 := noNested (rankParts quant silent r P k)) (Q2 := .all) (Q3 := typedParts P GT σ m)
-      (by cases m <;> exact fun _ _ => rfl) (by cases m <;> exact fun _ _ => rfl) (fun _ _ _ _ h => by cases h)
-      (fun _ _ _ h => by cases h) (by cases k <;> rfl) (by cases m <;> rfl) _ e (Nat.lt_succ_self _) [] Γ he (partsOk_all _ _)
-  have key : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ,
-      operB quant (partsOk (noNested (rankParts quant silent r P k)) (fun _ _ => some .UnitType) []) e = true →
+  simp only [rankParts] at hr
+  have hok : ∀ (e : Expr) Γ, sizeOf e ≤ m → partsOk (noNested arg (rankParts quant arg silent r P k)) (fun _ _ => some .UnitType) [] e = true →
+      partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ) Γ e = true := fun e Γ hs he => by
+    have he : partsOk (plainParts arg) (tcE (pCs P) (pSs P) GT σ) Γ e = true := noNested_plain (by cases k <;> rfl) (fun _ h => h) he
+    refine partsOk_of_lams_asms (by cases m <;> exact fun _ => rfl) (by cases m <;> exact fun _ => rfl) (by cases m <;> rfl)
+      (by cases m <;> rfl) _ e (Nat.lt_succ_self _) Γ (fun Δ ps b hm => ?_) fun Δ p hm => absurd hm (plain_noAsm harg he)
+    have h1 := lamIn_size hm
+    have hb := typesE_pure harg _ (partsOk_lam hm he)
+    simp only [pure_expr, Bool.and_eq_true] at hb
+    cases m with
+    | zero => omega
+    | succ m => exact pure_typed m (by omega) hb.2
+  have key : ∀ (s : Nat) (e : Expr), sizeOf e < s → s ≤ m + 1 → ∀ Γ,
+      operB quant (partsOk (noNested arg (rankParts quant arg silent r P k)) (fun _ _ => some .UnitType) []) e = true →
         operT P GT σ (fun _ _ => true) Γ e = true →
           operT P GT σ (partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ)) Γ e = true := by
     intro s
     induction s with
     | zero => exact fun _ h => by omega
     | succ s ih =>
-      intro e hs Γ hb h
+      intro e hs hsm Γ hb h
       have ihL : ∀ es : List Expr, sizeOf es < s →
-          opersB quant (partsOk (noNested (rankParts quant silent r P k)) (fun _ _ => some .UnitType) []) es = true →
+          opersB quant (partsOk (noNested arg (rankParts quant arg silent r P k)) (fun _ _ => some .UnitType) []) es = true →
             opersT P GT σ (fun _ _ => true) Γ es = true →
               opersT P GT σ (partsOk (typedParts P GT σ m) (tcE (pCs P) (pSs P) GT σ)) Γ es = true := by
         intro es
@@ -385,16 +412,16 @@ theorem operT_of_rank {quant : Ty → Bool} {silent : Id → Bool} {r : Id → N
           intro hs hb h
           simp only [opersB, opersT, Bool.and_eq_true] at hb h ⊢
           simp only [List.cons.sizeOf_spec] at hs
-          exact ⟨ih a (by omega) Γ hb.1 h.1, ihe (by omega) hb.2 h.2⟩
+          exact ⟨ih a (by omega) (by omega) Γ hb.1 h.1, ihe (by omega) hb.2 h.2⟩
       cases e <;> simp only [operB, operT, Bool.and_eq_true, and_true] at hb h ⊢ <;>
         first
-          | exact ⟨h, hok _ _ hb⟩
+          | exact ⟨h, hok _ _ (by omega) hb⟩
           | (simp at hs; exact ihL _ (by omega) hb h)
-          | (simp at hs; exact ih _ (by omega) _ hb h)
-          | (simp at hs; exact ih _ (by omega) _ hb.2 h)
-          | (simp at hs; exact ⟨ih _ (by omega) _ hb.1 h.1, ih _ (by omega) _ hb.2 h.2⟩)
-          | (simp at hs; exact ⟨⟨ih _ (by omega) _ hb.1.1 h.1.1, ih _ (by omega) _ hb.1.2 h.1.2⟩, ih _ (by omega) _ hb.2 h.2⟩)
-  exact key _ p (Nat.lt_succ_self _) Γ hr.2 h
+          | (simp at hs; exact ih _ (by omega) (by omega) _ hb h)
+          | (simp at hs; exact ih _ (by omega) (by omega) _ hb.2 h)
+          | (simp at hs; exact ⟨ih _ (by omega) (by omega) _ hb.1 h.1, ih _ (by omega) (by omega) _ hb.2 h.2⟩)
+          | (simp at hs; exact ⟨⟨ih _ (by omega) (by omega) _ hb.1.1 h.1.1, ih _ (by omega) (by omega) _ hb.1.2 h.1.2⟩, ih _ (by omega) (by omega) _ hb.2 h.2⟩)
+  exact key _ p (Nat.lt_succ_self _) (by omega) Γ hr h
 
 /-- What `e` assumes of values that evaluation tells apart type checks with some instances. -/
 def FoTyped (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ Γ : List (Id × Ty)) (e : Expr) : Prop :=
@@ -403,9 +430,9 @@ def FoTyped (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ �
 
 /-- **What a type-checked expression of some rank assumes type checks**, if what it assumes of values that evaluation tells
 apart does. -/
-theorem typedParts_of {quant : Ty → Bool} {silent : Id → Bool} {r : Id → Nat} {GT : List (Callee × List Ty × List Ty × Ty)}
+theorem typedParts_of {quant arg : Ty → Bool} (harg : ∀ T, arg T = true → declared_type (pSs P) T = true) {silent : Id → Bool} {r : Id → Nat} {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {σ : List (Id × Ty)} : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ {Γ : List (Id × Ty)} {T : Ty},
-      tcE (pCs P) (pSs P) GT σ Γ e = some T → SomeRank quant silent r P e → FoTyped P GT σ Γ e →
+      tcE (pCs P) (pSs P) GT σ Γ e = some T → SomeRank quant arg silent r P e → FoTyped P GT σ Γ e →
         partsOk (typedParts P GT σ s) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   | 0, _, h => by omega
   | s + 1, e, hs => by
@@ -414,14 +441,14 @@ theorem typedParts_of {quant : Ty → Bool} {silent : Id → Bool} {r : Id → N
       (Nat.lt_succ_self _) Γ (fun Δ ps b hm => ?_) fun Δ p hm => ?_
     · obtain ⟨_, hU⟩ := lamIn_tc hm hT
       obtain ⟨U, hU⟩ := tcE_lam_typed hU
-      have hb : SomeRank quant silent r P b := hr.elim fun k hk => lamIn_rank hm hk
-      exact typedParts_of hGT s b (by have := lamIn_size hm; omega) hU hb fun Θ p hp => hF Θ p (AsmOf.of_lam (.lam hp) hm)
+      have hb : SomeRank quant arg silent r P b := hr.elim fun k hk => lamIn_rank hm hk
+      exact typedParts_of harg hGT s b (by have := lamIn_size hm; omega) hU hb fun Θ p hp => hF Θ p (AsmOf.of_lam (.lam hp) hm)
     · obtain ⟨k, hk⟩ := hr.asm hm.assumed
       have ht : ∃ GT', GTOk P GT' ∧ opT P GT' σ (eraseCtx Δ) p = true :=
         (asmOf_typed hm hT).elim (hF Δ p hm) (assumed_opT hGT)
       obtain ⟨GT', hg, ht⟩ := ht
       simp only [typedParts, decide_eq_true_eq]
-      exact ⟨GT', hg, operT_of_rank hk ht⟩
+      exact ⟨GT', hg, operT_of_rank harg hk (by have := assumed_size hm.assumed; omega) ht⟩
 end
 
 /-! ## The premise about what the program assumes -/
@@ -455,7 +482,7 @@ theorem asmsTyped_of_ranked {O : Oracle} {T : USig} (hLL : LamsListed O P T) {S 
     obtain ⟨_, _, _, _, _, _, hl', -, -, ht⟩ := hGT.fn hq hg
     cases hl.symm.trans hl'
     obtain ⟨rfl, hmem⟩ := lookup_fun_mem_na hl
-    exact ⟨_, typedParts_of hGT _ body (Nat.lt_succ_self _) ht (fn_someRank h hmem) (hF.fn hGT q hq _ hg hl)⟩
+    exact ⟨_, typedParts_of nameTy_declared hGT _ body (Nat.lt_succ_self _) ht (fn_someRank h hmem) (hF.fn hGT q hq _ hg hl)⟩
   it {GT} hGT q hq f hf {f' us ps pts t body} hl := by
     obtain ⟨k, tps, Ts, U⟩ := q
     dsimp only at hf hl ⊢
@@ -463,16 +490,16 @@ theorem asmsTyped_of_ranked {O : Oracle} {T : USig} (hLL : LamsListed O P T) {S 
     obtain ⟨-, _, _, _, _, _, _, hl', -, -, ht⟩ := hGT _ hq
     cases hl.symm.trans hl'
     obtain ⟨rfl, -, hmem⟩ := lookup_interpretation_spec hl
-    exact ⟨_, typedParts_of hGT _ body (Nat.lt_succ_self _) ht (it_someRank h hmem) (hF.it hGT _ hq _ rfl hl)⟩
+    exact ⟨_, typedParts_of nameTy_declared hGT _ body (Nat.lt_succ_self _) ht (it_someRank h hmem) (hF.it hGT _ hq _ rfl hl)⟩
   clo {GT σ Γ ps b U tys vs} hGT hU hb hv hag hA := by
     have hA := CloAsk.admissible (O := O) (P := P) hA
     obtain ⟨k, hk⟩ := admissible_rank h hLL hB hA
-    exact ⟨k, _, hk, typedParts_of hGT _ b (Nat.lt_succ_self _) hU ⟨k, hk⟩ (hF.clo hGT hU hb hv hag hA)⟩
+    exact ⟨k, _, hk, typedParts_of (argAt_declared tys) hGT _ b (Nat.lt_succ_self _) hU ⟨k, hk⟩ (hF.clo hGT hU hb hv hag hA)⟩
   asms {GT σ Γ tys vs p} hGT hag hp ha hv hb hx := by
     obtain ⟨k, hk⟩ := asmFrom_rank h ha
     obtain ⟨GT', hg, ht⟩ := assumed_opT hGT hp
-    exact ⟨k, 0 + 1, hk, decide_eq_true (p := ∃ GT', GTOk P GT' ∧ operT P GT' σ (partsOk (typedParts P GT' σ 0)
-      (tcE (pCs P) (pSs P) GT' σ)) (eraseCtx Γ) p = true) ⟨GT', hg, operT_of_rank hk ht⟩⟩
+    exact ⟨k, sizeOf p + 1, hk, decide_eq_true (p := ∃ GT', GTOk P GT' ∧ operT P GT' σ (partsOk (typedParts P GT' σ (sizeOf p))
+      (tcE (pCs P) (pSs P) GT' σ)) (eraseCtx Γ) p = true) ⟨GT', hg, operT_of_rank (argAt_declared tys) hk (Nat.le_refl _) ht⟩⟩
 end
 
 end Inox.Joined
