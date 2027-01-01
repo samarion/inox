@@ -461,13 +461,13 @@ structure Inv2 (s : St) : Prop where
   /-- the representatives read are known -/
   reads : ∀ x ∈ s.reads, Known X s x.2
   /-- the symbols set apart or hidden are older than the fresh ones -/
-  young : ∀ d n, X.idx d = some n → s.next ≤ n → X.res d = false ∧ X.hid d = false
+  young : ∀ d n, X.idx d = some n → s.next ≤ n → d ∉ s.clauses.closed → X.res d = false ∧ X.hid d = false
   /-- the calls of the printed guarded clauses are known -/
   calls : ∀ x ∈ s.clauses.guarded, hiddenTag x.2.2 = false → CallsKnown X s x.2.1
   /-- the symbols that the guarded clauses define were made before -/
   heads : ∀ x ∈ s.clauses.guarded, HeadsOk X s x.2.1
   /-- the blockers of the paths were made before -/
-  pathsLt : ∀ d ∈ s.clauses.pathNames, X.made d = true → ∀ n, X.idx d = some n → n < s.next
+  pathsLt : ∀ d ∈ s.clauses.pathNames, ∀ n, X.idx d = some n → n < s.next
   /-- the symbols that the definitions define were made before -/
   defsLt : ∀ st ∈ defSteps X.made s.clauses.defs, ∀ n, X.idx st.1 = some n → n < s.next
 
@@ -486,14 +486,17 @@ structure GrowsNew (s s' : St) : Prop where
   defs : ∀ st ∈ defSteps X.made s'.clauses.defs, st ∉ defSteps X.made s.clauses.defs → st.1 ∉ s.clauses.closed
   support : ∀ st ∈ s'.clauses.steps X.made, st ∉ s.clauses.steps X.made → ∀ d, X.made d = true → d ≠ st.1 →
     Occurs d st.2 → d ∈ s'.clauses.closed ∧ X.hid d = false
+  /-- the same of the new meanings -/
+  msupport : ∀ m ∈ s'.clauses.meanings, m ∉ s.clauses.meanings → ∀ d, X.made d = true → nameOf m.1 ≠ some d →
+    Occurs d m.2 → d ∈ s'.clauses.closed ∧ X.hid d = false
 
 theorem GrowsNew.refl (s : St) : GrowsNew X s s :=
-  ⟨fun _ _ h => absurd ‹_› h, fun _ _ h => absurd ‹_› h, fun _ _ h => absurd ‹_› h⟩
+  ⟨fun _ _ h => absurd ‹_› h, fun _ _ h => absurd ‹_› h, fun _ _ h => absurd ‹_› h, fun _ _ h => absurd ‹_› h⟩
 
 theorem GrowsNew.trans {s1 s2 s3 : St} (h1 : GrowsNew X s1 s2) (h2 : GrowsNew X s2 s3)
     (hc : ∀ d ∈ s1.clauses.closed, d ∈ s2.clauses.closed) (hc' : ∀ d ∈ s2.clauses.closed, d ∈ s3.clauses.closed) :
     GrowsNew X s1 s3 := by
-  refine ⟨fun d hd hn => ?_, fun st hst hn => ?_, fun st hst hn d hm hne ho => ?_⟩
+  refine ⟨fun d hd hn => ?_, fun st hst hn => ?_, fun st hst hn d hm hne ho => ?_, fun m hm' hn d hm hne ho => ?_⟩
   · by_cases h : d ∈ s2.clauses.pathNames
     · exact h1.paths d h hn
     · exact fun h' => h2.paths d hd h (hc d h')
@@ -504,19 +507,25 @@ theorem GrowsNew.trans {s1 s2 s3 : St} (h1 : GrowsNew X s1 s2) (h2 : GrowsNew X 
     · have := h1.support st h hn d hm hne ho
       exact ⟨hc' d this.1, this.2⟩
     · exact h2.support st hst h d hm hne ho
+  · by_cases h : m ∈ s2.clauses.meanings
+    · have := h1.msupport m h hn d hm hne ho
+      exact ⟨hc' d this.1, this.2⟩
+    · exact h2.msupport m hm' h d hm hne ho
 
 /-- The same paths, definitions and steps. -/
 theorem GrowsNew.of_clauses {s s' t t' : St} (h : GrowsNew X s s') (h1 : t.clauses = s.clauses)
     (h2 : t'.clauses = s'.clauses) : GrowsNew X t t' := by
-  obtain ⟨hp, hd, hs⟩ := h
-  exact ⟨by rw [h1, h2]; exact hp, by rw [h1, h2]; exact hd, by rw [h1, h2]; exact hs⟩
+  obtain ⟨hp, hd, hs, hm⟩ := h
+  exact ⟨by rw [h1, h2]; exact hp, by rw [h1, h2]; exact hd, by rw [h1, h2]; exact hs, by rw [h1, h2]; exact hm⟩
 
 theorem GrowsNew.of_eq {s s' : St} (hp : s'.clauses.paths = s.clauses.paths) (hd : s'.clauses.defs = s.clauses.defs)
-    (hg : s'.clauses.guarded = s.clauses.guarded) : GrowsNew X s s' := by
+    (hg : s'.clauses.guarded = s.clauses.guarded)
+    (hm : ∀ m ∈ s'.clauses.meanings, m ∉ s.clauses.meanings → ∀ d, X.made d = true → nameOf m.1 ≠ some d →
+      Occurs d m.2 → d ∈ s'.clauses.closed ∧ X.hid d = false) : GrowsNew X s s' := by
   have hpn : s'.clauses.pathNames = s.clauses.pathNames := by simp only [Clauses.pathNames, hp]
   have hst : s'.clauses.steps X.made = s.clauses.steps X.made := by
     unfold Clauses.steps; rw [Clauses.keeps_congr hp, hp, hg, hd]
-  refine ⟨fun d h hn => absurd (hpn ▸ h) hn, fun st h hn => absurd (hd ▸ h) hn, fun st h hn => absurd (hst ▸ h) hn⟩
+  exact ⟨fun d h hn => absurd (hpn ▸ h) hn, fun st h hn => absurd (hd ▸ h) hn, fun st h hn => absurd (hst ▸ h) hn, hm⟩
 
 /-- The state grows: from `s` to `s'`, the meanings stored are of symbols of numbers from `k` on, the
 guarded clauses of `s` stay the first ones, no guarded clause newly defines a symbol whose meaning `s`
@@ -897,7 +906,7 @@ theorem grows_of_steps {k : Nat} {s s' : St} (hn : s.next ≤ s'.next) (hm : s'.
     Grows X k s s' := by
   have hc : s'.clauses.closed = s.clauses.closed := by simp only [Clauses.closed, hm]
   refine ⟨hn, ⟨[], by simp [hc], by simp⟩, hl, hg, hlc, RankGrows.of_rank hc fun ρ B h => h.of_steps hm hst, hp,
-    hpn, hdn, fun st h hn d hm hne ho => ?_⟩
+    hpn, hdn, fun st h hn d hm hne ho => ?_, fun m h hn => absurd (hm ▸ h) hn⟩
   rcases hst st h with h' | ⟨_, h'⟩
   · exact absurd h' hn
   · rw [hc]; exact h' d hm hne ho
@@ -909,14 +918,14 @@ theorem inv2_of_steps {s s' : St} (hs : Inv2 X s) (hn : s.next ≤ s'.next) (hm 
     (hb : ∀ x ∈ s'.builds, Known X s x.2) (hr : ∀ x ∈ s'.reads, Known X s x.2)
     (hk : ∀ x ∈ s'.clauses.guarded, hiddenTag x.2.2 = false → CallsKnown X s x.2.1)
     (hh : ∀ x ∈ s'.clauses.guarded, HeadsOk X s' x.2.1)
-    (hpl : ∀ d ∈ s'.clauses.pathNames, X.made d = true → ∀ n, X.idx d = some n → n < s'.next)
+    (hpl : ∀ d ∈ s'.clauses.pathNames, ∀ n, X.idx d = some n → n < s'.next)
     (hdl : ∀ st ∈ defSteps X.made s'.clauses.defs, ∀ n, X.idx st.1 = some n → n < s'.next) : Inv2 X s' := by
   have hc : s'.clauses.closed = s.clauses.closed := by simp only [Clauses.closed, hm]
   have hcl : ∀ d ∈ s.clauses.closed, d ∈ s'.clauses.closed := fun _ h => by rw [hc]; exact h
   exact ⟨Nat.le_trans hs.start hn, hs.ranked.of_steps hm hst,
     fun d hd n hi hf => Nat.lt_of_lt_of_le (hs.below d (hc ▸ hd) n hi hf) hn, hs.mranked.of_meanings hm,
     fun x hx => Known.of_closed hcl hl hp (hb x hx), fun x hx => Known.of_closed hcl hl hp (hr x hx),
-    fun d m hd hle => hs.young d m hd (Nat.le_trans hn hle),
+    fun d m hd hle hdc => hs.young d m hd (Nat.le_trans hn hle) (fun h => hdc (hcl d h)),
     fun x hx ht => (hk x hx ht).of_closed hcl hl hp, hh, hpl, hdl⟩
 
 /-- The same clauses. -/
@@ -1134,17 +1143,18 @@ theorem okAt_fresh {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 X s)
     OkAt X k s (G.fresh o pfx T)
       (fun s' r => ∃ d, FreshAt X s r d T ∧ s'.next = s.next + 1 ∧ s'.clauses = s.clauses ∧ r = o.fresh s.next pfx T) := by
   obtain ⟨d, hd, hi⟩ := hG.fresh s.next pfx T
-  have hy := hs.young d _ hi (Nat.le_refl _)
+  have hdc : d ∉ s.clauses.closed := fun h => by have := hs.below d h _ hi (by rw [hG.kind _ _ _ _ hd, hpfx]); omega
+  have hy := hs.young d _ hi (Nat.le_refl _) hdc
   have hmk : X.made d = true := by simp [Ctx.made, hi, hs.start, hG.kind _ _ _ _ hd, hpfx, hy.1]
   rw [OkAt, fresh_run]
   refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
       fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
-      hs.builds, hs.reads, fun d' m hm hle => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega),
+      hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
       hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
-      fun d h hm n hn => Nat.lt_succ_of_lt (hs.pathsLt d h hm n hn),
+      fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
       fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn)⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
-    d, ⟨hd, hi, hmk, fun h => by have := hs.below d h _ hi (by rw [hG.kind _ _ _ _ hd, hpfx]); omega, hy.2⟩,
+    d, ⟨hd, hi, hmk, hdc, hy.2⟩,
     rfl, rfl, rfl⟩
 
 theorem guarded_run (b e : SmtTerm) (t : Tag) (s : St) :
@@ -1284,13 +1294,20 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
       fun x hx => Known.of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h) (by exact fun _ h => h)
         (by exact fun _ h => h) (hs.builds x hx),
       fun x hx => Known.of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h) (by exact fun _ h => h)
-        (by exact fun _ h => h) (hs.reads x hx), hs.young,
+        (by exact fun _ h => h) (hs.reads x hx), fun d m hd hle hdc => hs.young d m hd hle (fun h => hdc (by
+          dsimp only; rw [hc]; exact List.mem_append_left _ h)),
       fun x hx ht => (hs.calls x hx ht).of_closed (fun d h => by dsimp only; rw [hc]; exact hcl d h)
         (by exact fun _ h => h) (by exact fun _ h => h), hs.heads, hs.pathsLt, hs.defsLt⟩,
       ⟨Nat.le_refl _, ⟨_, hc, fun d hd hm n hn => ?_⟩, fun _ h => h, List.prefix_refl _, fun _ h _ _ => h,
         fun ρ B h => ⟨_, _, h.meaning _ hm, Nat.le_succ _, fun d hd hh => by simp [bumpRank, hd, hh],
           fun d _ hd hh => by simp only [bumpRank, hd, false_and, ↓reduceIte]; split <;> omega⟩, fun _ h => h,
-        GrowsNew.of_eq X rfl rfl rfl⟩,
+        GrowsNew.of_eq X rfl rfl rfl fun m hm' hn d hd hne ho => by
+          dsimp only at hm'
+          rcases List.mem_append.mp hm' with h | h
+          · exact absurd h hn
+          · simp only [List.mem_singleton] at h; subst h
+            have := seen_of_occurs hd hr ho
+            exact ⟨by dsimp only; rw [hc]; exact List.mem_append_left _ this.1, this.2⟩⟩,
         fun _ d T e => ?_, fun _ => hc⟩
     · dsimp only at hd; rw [hc] at hd
       rcases List.mem_append.mp hd with hd | hd
@@ -1298,8 +1315,10 @@ theorem okAt_meaningU {k : Nat} {s : St} (hs : Inv2 X s) (l r : SmtTerm)
       · obtain ⟨T, e⟩ := hnew d hd
         cases hm : X.made d
         · by_cases hr : X.res d = true
-          · exact Classical.byContradiction fun hlt => by
-              have := (hs.young d n hn (Nat.le_of_not_lt hlt)).1; rw [hr] at this; cases this
+          · by_cases hdc : d ∈ s.clauses.closed
+            · exact hs.below d hdc n hn hf
+            · exact Classical.byContradiction fun hlt => by
+                have := (hs.young d n hn (Nat.le_of_not_lt hlt) hdc).1; rw [hr] at this; cases this
           · have := lt_of_not_made hm hf (by simpa using hr) hn; have := hs.start; exact Nat.lt_of_lt_of_le ‹_› this
         · exact (hl d T e hm n hn).1
     · obtain ⟨T, e⟩ := hnew d hd
@@ -1360,10 +1379,10 @@ theorem okAt_define {k : Nat} {s : St} (hs : Inv2 X s) {g id cond : SmtTerm} {b 
       · exact .inl (Clauses.mem_steps.mpr (.inr (.inl ⟨hst, Clauses.keeps_of_sub hp1 hk⟩)))
       · exact .inl (Clauses.mem_steps.mpr (.inr (.inr ⟨hst, Clauses.keeps_of_sub hp1 hk⟩)))
     exact ⟨inv2_of_steps (s' := s1) hs (Nat.le_refl _) rfl (fun _ h => h) hst hp1 hs.builds hs.reads hs.calls hs.heads (by
-      intro d hd hmd n hn
+      intro d hd n hn
       simp only [s1, Clauses.pathNames, List.filterMap_append, List.mem_append] at hd
       rcases hd with hd | hd
-      · exact hs.pathsLt d hd hmd n hn
+      · exact hs.pathsLt d hd n hn
       · simp [he, nameOf] at hd; subst hd; exact (hi n hn).1) hs.defsLt,
       grows_of_steps (s' := s1) (Nat.le_refl _) rfl (List.prefix_refl _) (fun _ h => h) (fun _ h _ _ => h) hst hp1
         (fun d hd hn => by

@@ -448,7 +448,7 @@ theorem inv2_start (X : Ctx) (hX : X.Plain) : Inv2 X { next := X.k0 } :=
   ⟨Nat.le_refl _, ⟨fun _ => 0, 0, fun d h => by simp [Clauses.closed] at h, fun _ _ => rfl,
       fun st h => by simp [Clauses.steps, pathSteps, guardedSteps, defSteps] at h, fun i h => by simp at h⟩,
     fun d h => by simp [Clauses.closed] at h,
-    fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h, fun d _ _ _ => hX d,
+    fun i h => by simp at h, fun x h => by simp at h, fun x h => by simp at h, fun d _ _ _ _ => hX d,
     fun x h => by simp at h, fun x h => by simp at h, fun d h => by simp [Clauses.pathNames] at h,
     fun st h => by simp [defSteps] at h⟩
 

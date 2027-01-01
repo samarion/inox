@@ -286,7 +286,7 @@ theorem guard_of_rok {s : St} {q : SmtTerm} (hq : Free (Unclosed X s) q) (hh : R
   · exact .inr (.inr (.inl h))
 
 theorem HeadsOk.of_headOK {s : St} (hs : Inv2 X s) {q : SmtTerm} (h : HeadOK X s q) : HeadsOk X s q :=
-  fun c T rhs he hm n hn => (h c T rhs he hm).elim (fun hp => hs.pathsLt c hp hm n hn)
+  fun c T rhs he hm n hn => (h c T rhs he hm).elim (fun hp => hs.pathsLt c hp n hn)
     (fun h => hs.lhs_lt h.2 hm hn)
 
 theorem HeadsOk.of_idx {s : St} {e rhs : SmtTerm} {d : native_String} {T : SmtType} (he : e = .eq (.UConst d T) rhs)
@@ -369,9 +369,9 @@ theorem okAt_freshFree {o : Ops} (hG : Good2 o X) {k : Nat} {s : St} (hs : Inv2 
   rw [OkAt, fresh_run]
   refine ⟨⟨by show X.k0 ≤ s.next + 1; have := hs.start; omega, hs.ranked,
       fun d' h n hn hf => by have := hs.below d' h n hn hf; show n < s.next + 1; omega, hs.mranked,
-      hs.builds, hs.reads, fun d' m hm hle => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega),
+      hs.builds, hs.reads, fun d' m hm hle hdc => hs.young d' m hm (by show s.next ≤ m; change s.next + 1 ≤ m at hle; omega) hdc,
       hs.calls, fun x hx => (hs.heads x hx).grows (Nat.le_succ _),
-      fun d h hm n hn => Nat.lt_succ_of_lt (hs.pathsLt d h hm n hn),
+      fun d h n hn => Nat.lt_succ_of_lt (hs.pathsLt d h n hn),
       fun st h n hn => Nat.lt_succ_of_lt (hs.defsLt st h n hn)⟩,
     grows_of_clauses (by show s.next ≤ s.next + 1; omega) rfl,
     fun s'' => by rw [hd]; exact known_notMade hnb hmk, rfl, rfl, d, hd, hmk, hnb⟩
