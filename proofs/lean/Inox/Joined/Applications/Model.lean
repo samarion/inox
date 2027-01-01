@@ -4529,7 +4529,28 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       ⟨_, hLL⟩, stepGt_sub hO hTW, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0,
-      fun bs hb => by rw [hbs0] at hb; cases hb; exact hCs0⟩, fun bs hb => ?_,
+      fun bs hb => by rw [hbs0] at hb; cases hb; exact hCs0,
+      fun bs hb c h T hc => by
+        rw [hbs0] at hb; cases hb
+        have hc : inLamAt R r L c h T = true := by
+          simp only [inLamOk, Bool.and_eq_true] at hc
+          rcases hLL with rfl | rfl <;> rw [inLamAt_inBs]
+          · exact hc.1
+          · exact hc.2
+        unfold inLamAt at hc
+        split at hc
+        rotate_left
+        · cases hc
+        next ps b h' _ =>
+        simp only [Bool.and_eq_true, sideLow] at hc
+        obtain ⟨⟨-, hT⟩, ⟨hy, hcd⟩, hlow⟩ := hc
+        obtain ⟨T', hT', he⟩ := Option.any_eq_true _ _ |>.mp hT
+        obtain rfl := ebeq_sound he
+        obtain ⟨v, m, hv, hvt⟩ := inLamTy_ok hO hRsp hTW (PerLink.res (L := L)) hSolIn hbs hT'
+        obtain ⟨v', h1, -, h3, -⟩ := hSide0.1 (.inl rfl) hlow hcd hy m v hv
+        have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
+          rcases hLL with rfl | rfl <;> rfl
+        exact ⟨v, v', h1, hvt, by rw [hLcm, hCT]; exact h3⟩⟩, fun bs hb => ?_,
       ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).elim
       (fun h => h.imp fun _ h => h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1,
         queryQ_of_fnEq hplain hq h.1, h.2⟩) fun h => h.2.2.imp fun _ h => .inl h⟩, hAnsN⟩

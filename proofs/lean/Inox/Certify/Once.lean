@@ -112,8 +112,7 @@ def solutionWhyWithW (on : Bool) (certificate : Logos.Sexp) (acc : Thunk (Except
   let why (Ls : List Ty) := inputSolutionWhyW (_inst := ⟨on, Ts, Ls⟩) certificate acc <|>
     if Ts.isEmpty then none else inputSolutionWhyW (_inst := ⟨on, [], Ls⟩) certificate acc
   why Ls <|>
-    let Fs := failTysOf on certificate
-    if Fs.isEmpty then none else why (Ls ++ Fs)
+    (failTysOf on certificate).findSome? fun Fs => why (Ls ++ Fs)
 
 /-- `partialWhy`, with what `inputSolutionWhyW` takes. -/
 def partialWhyW (certificate : Logos.Sexp) (acc : Thunk (Except String (Checked × List Steps))) : Option String :=

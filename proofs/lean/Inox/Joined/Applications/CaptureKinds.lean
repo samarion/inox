@@ -37,6 +37,7 @@ public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
 public import Inox.Joined.WitsAt
+public import Inox.Joined.InputLams
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -1136,7 +1137,8 @@ the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variabl
 stand for those of the input have the values that these are lowered to, and the variables of the query that name lambdas of `Link.lc`
 have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name lambdas of
 `Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
-graph answers the calls of these variables with their values (`names`). The instances that the steps of
+graph answers the calls of these variables with their values (`names`). Those that name lambdas that the semantics
+types by what the constraints say are codes of values of these types (`inLams`). The instances that the steps of
 the simplifications read are among some that Inox accepts (`steps`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
@@ -1170,6 +1172,10 @@ structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) 
   names : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
       vs = .Ok bs →
     Inox.Subst.ConstsOk G (L.lmArgsW false) bs
+  inLams : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
+      vs = .Ok bs → ∀ c h T, inLamOk R r L0 c h T = true →
+    ∃ v v', lookup_var bs c = .Ok v' ∧ O.has_type R.program (.Env [] []) v T = true ∧
+      VK (L0.sig R).cmap (codesT O R.program (linkCd O R.program)) (.code h) v v' (linkCT O (linkCd O R.program) R L0)
 
 /-- What a solution of the input gives of the query, without the facts that the check doesn't
 cover: the

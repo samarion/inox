@@ -294,12 +294,24 @@ def liftLamRefsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × 
 omit [ByResults] in
 @[csimp] theorem liftLamRefs_eq_once : @liftLamRefs = @liftLamRefsOnce := rfl
 
+/-- The variables of the query that name lambdas of the constraints that the semantics types by what these say
+(`inLamTy`), at these types, where nothing else gives the types of the closures (`codeTyped`). -/
+def inLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
+  if !R.total then [] else
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  L.lc.filterMap fun (c, _, _, h) =>
+    match Γ.lookup c, (L.appTy R h).map erase with
+    | some .IntegerType, some T => if !codeTyped R L h && inLamOk R r L c h T then
+        some ⟨[], [], .UConst (nm c) (trT (dataOf r) .IntegerType), .code h, T, .IntegerType⟩ else none
+    | _, _ => none
+
 /-- The variables of the query that name lambdas of the input, and the calls that lift lambdas of the
 bodies of its functions, at the types of their closures, with
 the types of parameters at which the applications of these have values. Inox also types a closure where its
-applications have values of its type (`valLamRefs`), which it needs under total functions. -/
+applications have values of its type (`valLamRefs`), which it needs under total functions, as where the constraints
+say why these have values (`inLamRefs`). -/
 def lamRefsD (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
-  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0).map (·, fun _ => false)
+  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0 ++ inLamRefs R r L0).map (·, fun _ => false)
 
 /-- The variables of the query that name lambdas of the input, at the types of their closures. -/
 def lamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
@@ -686,6 +698,36 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
       (contractTys_ok hO hRsp hTW hit _) hDt hcap (erase_all_erase_params _) hk E xs ho
     exact ⟨n, r, apply_letsFn hO (decides hO hRsp hTW R.program) hds hr⟩
 
+/-- The typings of `inLamRefs` hold. -/
+theorem inLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
+    {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
+      .Ok bs) {M : SmtModel}
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs) M) :
+    ∀ t ∈ inLamRefs R r L0, t.tenv = [] ∧ t.ctx = [] ∧ ∃ f f',
+      HoldsAt (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L0) M (.Env [] []) t.z t.k t.T t.A f f' := by
+  intro t ht
+  unfold inLamRefs at ht
+  split at ht
+  · cases ht
+  obtain ⟨⟨c, ps, b, h⟩, -, ht⟩ := List.mem_filterMap.mp ht
+  dsimp only at ht
+  split at ht
+  rotate_left
+  · cases ht
+  next T hΓ _ =>
+  split at ht
+  rotate_left
+  · cases ht
+  next hc =>
+  cases ht
+  obtain ⟨v, v', hv, hT, hvk⟩ := hL.inLams bs hbs c h T (Bool.and_eq_true _ _ ▸ hc).2
+  have hj : ∃ j, v' = .IntV j := by cases hvk; exact ⟨_, rfl⟩
+  obtain ⟨j, rfl⟩ := hj
+  exact ⟨rfl, rfl, v, _, hV c _ hΓ _ hv, by simp [HasV], ⟨hT, vk_all hvk⟩, hvk⟩
+
 /-- The variables of the query that name lambdas, and the calls that lift lambdas, hold function
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
@@ -712,6 +754,10 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
     · exact clLamRefs_hold hO hRsp hTW hR hit hDt hcl0 hL hbs hEnv hV p hp
     · exact liftLamRefs_hold hO hRsp hTW hR hit hDt hcl0 hL hty hS hD hP hbs hEnv hw hcalls hV p hp
   · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
+    rcases List.mem_append.mp ht with ht | ht
+    swap
+    · obtain ⟨h1, h2, f, f', hf⟩ := inLamRefs_hold hL hbs hV t ht
+      exact ⟨h1, h2, f, f', hf, fun _ h => by cases h⟩
     obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
     obtain ⟨bs', hc, f, f', hf⟩ :=
       valLamRefs_hold hO hRsp hTW hR hit hDt hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
@@ -1203,6 +1249,26 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf hg.2.2.2 (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ, hKM⟩
   exact ⟨M', h3, h8, h6, ⟨h5, h4⟩, h7⟩
 
+theorem inLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    inLamRefs { R with interps := is } r L = inLamRefs R r L := by
+  have h1 : inLamTy { R with interps := is } = inLamTy R := by
+    funext l
+    rfl
+  have h2 : ∀ L', sideLow { R with interps := is } r L' = sideLow R r L' := fun L' => by
+    funext h k e y
+    exact congrFun (congrFun (congrFun (congrFun (sideLowE_interps R is r L') h) k) e) (.Variable y)
+  have h3 : ∀ L', inLamAt { R with interps := is } r L' = inLamAt R r L' := fun L' => by
+    funext c h T
+    unfold inLamAt
+    rw [h1, h2]
+    rfl
+  have h4 : inLamOk { R with interps := is } r L = inLamOk R r L := by
+    funext c h T
+    simp only [inLamOk, withRefs_interps, h3]
+  unfold inLamRefs
+  rw [h4]
+  rfl
+
 theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamRefsD { R with interps := is } r L = lamRefsD R r L := by
   have h1 : ∀ L', lamRefB { R with interps := is } L' = lamRefB R L' := fun L' => by
@@ -1228,7 +1294,7 @@ theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     funext W V f T
     simp only [liftDetB, h3]
     rfl
-  simp only [lamRefsD, clLamRefs, liftLamRefs, h1, h4, h5, h2, contractVals_interps, contractTys_interps, withRefs_interps, valLamRefs_interps]
+  simp only [lamRefsD, clLamRefs, liftLamRefs, h1, h4, h5, h2, contractVals_interps, contractTys_interps, withRefs_interps, valLamRefs_interps, inLamRefs_interps]
   rfl
 
 theorem liftCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

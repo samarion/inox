@@ -368,7 +368,8 @@ def splitMade (tys : List (Id × Ty)) (es : List Expr) : List Expr × List Expr 
 /-- The constraints `es` of the clauses `true ∨ l = l` of the query, where the lambda of a call `l` of a function that lifts
 a lambda which `L`, the link of the input without these constraints, has in the body of another one is that lambda: in
 lets that give the variables which it captures the values of the arguments of the call. The function then stands for
-one lambda, in this body and in the constraint. -/
+one lambda, in this body and in the constraint. A constant `l` that `L` has for a lambda of the input which captures only
+variables of the input stands for this one too: the solver's template of it names the values of its body, as another lambda, by constants of its own. -/
 def atCaptures (r : Inox.TermSteps) (L : Link) (es : List Expr) : List Expr :=
   let clauses := (queryOf r.tuples (appIds r) r.query).filter trueFirst
   es.zipIdx.map fun (e, i) => match e, clauses[i]? with
@@ -385,6 +386,19 @@ def atCaptures (r : Inox.TermSteps) (L : Link) (es : List Expr) : List Expr :=
         if ds.any (fun d => ds.any (·.1 == d.2)) then failure
         let l := ds.foldr (fun (x, y) l => .Let x (.Variable y) l) (.Lambda ps b)
         some (.Or [.BooleanLiteral true, .Equals l l])
+    | e, some (.Or (.BooleanLiteral true :: .Equals (.Variable c) _ :: _)) =>
+      match L.lc.lookup c with
+      | some (ps, b, _) =>
+        let l := .Lambda ps b
+        if (L.ld.lookup c).any (!·.isEmpty) || !((L.la.lookup c).getD []).all (fun (x, y) => L.pre y == some x) then e else
+          match e with
+          | .Or [t, .Equals (.Lambda _ _) _] => .Or [t, .Equals l l]
+          | .Or [t, .ExtEquals (.Lambda _ _) _] => .Or [t, .ExtEquals l l]
+          | .Or [t, .PropEquals (.Lambda _ _) _] => .Or [t, .PropEquals l l]
+          | .PropOr [t, .ExtEquals (.Lambda _ _) _] => .PropOr [t, .ExtEquals l l]
+          | .PropOr [t, .PropEquals (.Lambda _ _) _] => .PropOr [t, .PropEquals l l]
+          | e => e
+      | none => e
     | _, _ => e
 
 /-- The constraints `late`, some of those of `splitMade`, whose lambdas are those of the bodies of the lambdas of the input `R` where the link
