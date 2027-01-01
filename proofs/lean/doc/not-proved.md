@@ -421,10 +421,13 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   lets and conditionals (`boolBody`), such as `(assume q true)`, the body that a lemma `let h = p in assume(h); h` is
   lowered to. The second is checked only for the calls of truth predicates (`boolLow`, `Link.tp`).
   The clause of an `Unfold` that says that such a body's assumption holds, `(=> d (not inst))`, where
-  `inst` is the instance of the quantifier of `(not (forall ...))` at the witness that refutes it, isn't covered yet,
-  where the body of the query has the quantifier itself. Nor is a function whose equation in the query gives a quantified
-  proposition under an assumption, `(assume (< x y) (not (forall ...)))`, read as a body of the fragment: its
-  signature is a proposition's only where the body is one at its head (`BackHints.propE`).
+  `inst` names the quantifier `q` of `(not (forall ...))` and is its instance `ψ` at the counterexample of a
+  `Step.skolem`, follows from `(=> d (not ψ))` (`bodyCxClauses`, `Inox/Reached/BodyCx.lean`): where the evaluation
+  of a call goes through the assumption of the negation of `q`, alone or in a conjunction, with another name for its
+  variable (`alphaQ`), `q` fails (`bodyCxB_sound`), and so does `ψ`, by the clause `(=> ψ q)` of the step. This
+  holds in programs without refinements only, as `bodyInst` does. A function whose equation in the query gives a
+  quantified proposition under an assumption, `(assume (< x y) (not (forall ...)))`, isn't read as a body of the
+  fragment yet: its signature is a proposition's only where the body is one at its head (`BackHints.propE`).
 
 ## Maps with finite key sorts
 
