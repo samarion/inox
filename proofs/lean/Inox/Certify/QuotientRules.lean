@@ -919,7 +919,7 @@ theorem queryTe_holds [ByResults] {G : Graph} {O : Oracle} {R : InputRead} {r : 
     (queryTe R r L J E).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-  refine ⟨fun _ _ h => (by cases h), fun T z w hFT hwT hwn _ A hA => ?_, hJ, hR, hE, fun _ _ h => (by cases h), hTS, fun _ _ _ _ _ h => (by cases h), hvals,
+  refine ⟨fun _ _ h => (by cases h), fun T z w hFT hwT hwn _ A hA => ?_, hJ, hR, hE, fun _ _ h => (by cases h), hTS, fun _ _ _ _ _ _ h => (by cases h), hvals,
     fun x T h => chosenOf_ok hO hty hP.data hsat hvals x T (Inox.Typing.mem_of_lookup' h)⟩
   dsimp only [queryTe] at hA
   split at hA

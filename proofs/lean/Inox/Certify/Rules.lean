@@ -164,8 +164,9 @@ structure TagEnv where
   lams : List SmtTerm → List SmtTerm := fun _ => []
   /-- functions that hold of every value, whose calls the bodies of the quantifiers may assume -/
   syms : List Id := []
-  /-- what holds of terms whatever their values, as the typings that all values of their sorts have -/
-  free : List SmtTerm → List SmtTerm := fun _ => []
+  /-- what holds of terms that have the values of ones of their types, whatever these are, as the typings that all
+  values of their sorts have -/
+  free : List (SmtTerm × Ty) → List SmtTerm := fun _ => []
   /-- the terms that the lambdas that the query names by some terms capture, where quantifiers may be instantiated too -/
   caps : List SmtTerm → List SmtTerm := fun _ => []
   /-- types whose values the model tells from the others of their sorts (`Inox.Rules.ValsAt`) -/
@@ -191,7 +192,8 @@ structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Or
   lams : ∀ C, ∀ c ∈ te.lams C, __smtx_model_eval M c = SmtValue.Boolean true
   syms : ∀ g ∈ te.syms, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true)
   free : ∀ zs {N : SmtModel}, model_wf N → (∀ m, CallsOk G O P D S m N) →
-    ∀ c ∈ te.free zs, __smtx_model_eval N c = SmtValue.Boolean true := by intro _ _ _ _ _ h; cases h
+    (∀ z ∈ zs, ∃ w, HasV D w z.2 ∧ __smtx_model_eval N z.1 = trV D w) →
+    ∀ c ∈ te.free zs, __smtx_model_eval N c = SmtValue.Boolean true := by intro _ _ _ _ _ _ h; cases h
   sorts : ∀ T ∈ te.sorts, FragTy D T → Inox.Rules.ValsAt O P D T M := by intro _ h; cases h
   chosen : ∀ x T, te.chosen.lookup x = some T →
     ∃ v, __smtx_model_eval M (.UConst (nm x) (trT D T)) = trV D v ∧ HasV D v T := by intro _ _ h; cases h
@@ -2680,7 +2682,8 @@ def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
     eqs := callEqs R r L,
     lams := lamsOf R r L J, caps := capsOf R r L,
     free := let Ts := sortTypings R r L; let Gs := guardTys R r L
-      fun zs => boundTypings R r L Ts zs ++ boundGuards R r L Gs zs,
+      let Ga := Gs false; let Gv := Gs true
+      fun zs => boundTypings R r L Ts (zs.map Prod.fst) ++ boundGuards R r L Ga Gv zs,
     sorts := Inox.Rules.valTys (dataOf r) (quantSorts r)
     chosen := chosenOf R r L }
 
@@ -3553,7 +3556,8 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
     alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
     eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J, caps := capsOf R r L,
     free := let Ts := sortTypings R r L; let Gs := guardTys R r L
-      fun zs => boundTypings R r L Ts zs ++ boundGuards R r L Gs zs,
+      let Ga := Gs false; let Gv := Gs true
+      fun zs => boundTypings R r L Ts (zs.map Prod.fst) ++ boundGuards R r L Ga Gv zs,
     sorts := Inox.Rules.valTys (dataOf r) (quantSorts r)
     chosen := chosenOf R r L }
 
@@ -4692,9 +4696,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
               (fun n hn => List.mem_append_right _ hn)
               (fun n hn => (List.mem_append.mp hn).elim (List.mem_append_right _) (List.mem_append_left _)) c hc,
       fun _ h => (by cases h),
-      fun zs _ hN hCalls c hc => (List.mem_append.mp hc).elim
-        (boundTypings_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) zs c)
-        (boundGuards_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) zs c), hvals,
+      fun _ _ hN hCalls hz c hc => (List.mem_append.mp hc).elim
+        (boundTypings_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) _ c)
+        (boundGuards_hold hO hTW hty hS_sig.data (foData_of_source hsrc) hTr hTysG hN (hCalls 1) hz c), hvals,
       fun x T h => chosenOf_ok hO hty hP.data hsat hvals x T (Inox.Typing.mem_of_lookup' h)⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types

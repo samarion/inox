@@ -159,7 +159,10 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   Where the values of the type hold others, such as the function of `(Int, Int => Int)`, the query may guard the
   quantifier by the typing symbols of their types instead, at the selections of these from the variable or the
   counterexample. The first two cases look at these selections too (`fieldParts`). What the call of the typing symbol of
-  the whole type says of them holds of any term, so also of a bound variable (`boundGuards`).
+  the whole type says of them holds of any term, so also of a bound variable (`boundGuards`); where the sort has reals
+  inside, as that of `(Real, Int => Int)`, it holds of the terms that have values of Inox, as bound variables under
+  `valAt` and their fields do (`valParts`, `guardRefsV`). Conversely, the typings of the fields of a counterexample
+  give that of the whole (`witParts`).
 
   The other quantifiers have instances at such a counterexample, as it is a value of Inox (`chosenVals`), and at the
   variables of the query, whose values are (`varTupB`, `nodupTwin`). The calls of the typing symbols are true at it

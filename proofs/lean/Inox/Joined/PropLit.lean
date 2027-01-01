@@ -63,8 +63,9 @@ structure LitEnv where
   insts : List (Id × Ty) → List (List SmtTerm × List SmtTerm) := fun _ => []
   /-- whether the calls of predicates agree with their constants -/
   preds : Bool := false
-  /-- what holds of terms whatever their values, such as the typings that every value of a sort has -/
-  typs : List SmtTerm → List SmtTerm := fun _ => []
+  /-- what holds of terms that have values of their types, whatever these are, such as the typings that every value of a
+  sort has -/
+  typs : List (SmtTerm × Ty) → List SmtTerm := fun _ => []
   /-- the types whose values the model tells from the others of their sorts (`ValsAt`) -/
   vals : Ty → Bool := fun _ => false
 
@@ -136,7 +137,7 @@ def stuckL (K : LitEnv) (qs : List (Id × Ty)) (us : List SmtTerm) (b : Expr) : 
 
 /-- The negations of what holds of the terms `vs` whatever their values (`LitEnv.typs`): a counterexample of a
 quantifier, which the query may ask for a typing, has it. -/
-def typL (K : LitEnv) (vs : List SmtTerm) : List SmtTerm :=
+def typL (K : LitEnv) (vs : List (SmtTerm × Ty)) : List SmtTerm :=
   ((K.typs vs).filter fun c => decide (__smtx_typeof c = .Bool)).map .not
 
 mutual
@@ -163,7 +164,7 @@ def lit (K : LitEnv) (pol : Bool) (qs : List (Id × Ty)) (us : List SmtTerm) : E
           if qp.all fun p => K.full p.2 || decide (trT K.D p.2 = .Real) then
             [all (orL (stuckL K (qp ++ qs) (vs ++ us) b ++ [lit K true (qp ++ qs) (vs ++ us) b]))]
           else [])
-      else all (orL (typL K vs ++ [lit K false (qp ++ qs) (vs ++ us) b]))
+      else all (orL (typL K (vs.zip (qp.map Prod.snd)) ++ [lit K false (qp ++ qs) (vs ++ us) b]))
     else .Boolean pol
   | e => leafLit K pol qs us e
 /-- `lit` of each of the propositions. -/
@@ -263,6 +264,7 @@ structure LitEnv.Ok (K : LitEnv) (M : SmtModel) : Prop where
           vs.map (trV K.D) = i.2.map (__smtx_model_eval M))
   preds : K.preds = true → ∀ m, PCallsOk G O P K.D K.S m M
   typs : ∀ zs {N : SmtModel}, model_wf N → (∀ m, CallsOk G O P K.D K.S m N) →
+    (∀ z ∈ zs, ∃ w, HasV K.D w z.2 ∧ __smtx_model_eval N z.1 = trV K.D w) →
     ∀ c ∈ K.typs zs, __smtx_model_eval N c = .Boolean true
   closed : ∀ T, K.vals T = true → Inox.Joined.closedIn 100 [] T = true
 
@@ -557,6 +559,18 @@ theorem inoxVars_onto {P : Program} {D : List Data} (hD : DataOk D) {V : Ty → 
     refine ⟨w :: ws, ⟨hw, hws⟩, fun N' hS hN => ?_⟩
     simp only [inoxVars, ptys, List.map_cons, List.cons.injEq, List.map_map] at hN h ⊢
     exact ⟨hv N' hS hN.1, h N' hS hN.2⟩
+
+/-- Terms with the values of ones of the types of the parameters `ps` have those of their types. -/
+theorem zip_vals {D : List Data} {e : SmtTerm → SmtValue} : ∀ {us : List SmtTerm} {xs : List Value} {ps : List (Id × Ty)},
+    List.Forall₂ (fun v p => HasV D v p.2) xs ps → us.map e = xs.map (trV D) →
+      ∀ z ∈ us.zip (ps.map Prod.snd), ∃ w, HasV D w z.2 ∧ e z.1 = trV D w
+  | [], _, _, _, _, _, h => by cases h
+  | _ :: _, [], _, _, h, _, _ => by cases h
+  | u :: us, x :: xs, _ :: _, .cons hx hxs, h, z, hz => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact ⟨x, hx, h.1⟩
+    · exact zip_vals hxs h.2 z hz
 
 omit [FunTyping] in
 theorem inoxVars_terms (D : List Data) (V : Ty → Bool) (ps : List (Id × Ty)) : ∀ u ∈ inoxVars D V ps,
@@ -1146,16 +1160,18 @@ theorem lit_ok [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {
         have hn1 : (qp.map Prod.fst).Nodup := by
           rw [List.map_append] at hnd; exact (List.nodup_append.mp hnd).1
         refine all_false hws ?_
-        have hp' := hp.pushAt hB hnd hxT hcs (paramsB_inoxVars hS.data K.vals hB) hws (hval _ (hsame ws) (by
+        have hvs' := hval _ (hsame ws) (by
           simpa only [boundVars, List.map_map, Function.comp_def] using
-            eval_boundVars K.D N hn1 (ws := ws) (by rw [← length_ptys (D := K.D)]; exact typedAll_length hws)))
+            eval_boundVars K.D N hn1 (ws := ws) (by rw [← length_ptys (D := K.D)]; exact typedAll_length hws))
+        have hp' := hp.pushAt hB hnd hxT hcs (paramsB_inoxVars hS.data K.vals hB) hws hvs'
           (inoxVars_terms K.D K.vals qp)
-        have hfl : ∀ t ∈ typL K (inoxVars K.D K.vals qp) ++ [lit K false (qp ++ qs) (inoxVars K.D K.vals qp ++ us) b],
+        have hfl : ∀ t ∈ typL K ((inoxVars K.D K.vals qp).zip (qp.map Prod.snd)) ++ [lit K false (qp ++ qs) (inoxVars K.D K.vals qp ++ us) b],
             __smtx_model_eval (pushAll N (ptys K.D qp) ws) t = .Boolean false := by
           intro t ht
           rcases List.mem_append.mp ht with ht | ht
           · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp ht
-            exact ev_not (b := true) (hK.typs _ hp'.wf hp'.calls c (List.mem_of_mem_filter hc))
+            exact ev_not (b := true) (hK.typs _ hp'.wf hp'.calls
+              (zip_vals (e := __smtx_model_eval (pushAll N (ptys K.D qp) ws)) hxT hvs') c (List.mem_of_mem_filter hc))
           cases List.mem_singleton.mp ht
           refine lit_ok hO hTW hty hS hF hP hK hE hBd n hsz hp' (m := m') ?_
           rw [envAt, Inox.Steps.Quant.append_env_append]

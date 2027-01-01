@@ -76,6 +76,11 @@ theorem ratAt_onto (q : ℚ) : ∃ y : ℝ, ratOfReal y = q := by
   rw [mul_div_mul_left _ _ two_ne_zero]
   exact_mod_cast Rat.num_div_den q
 
+/-- Is this term the selector of a field or the test of a constructor? -/
+def fieldHead : SmtTerm → Bool
+  | .DtSel .. | .DtTester .. => true
+  | _ => false
+
 /-- `t` with the constants of `ρ` in the places of the quotients and the applications that they are equal to, outside
 of its binders. -/
 def foldQuots (ρ : List (SmtTerm × SmtTerm)) : SmtTerm → SmtTerm
@@ -88,7 +93,7 @@ def foldQuots (ρ : List (SmtTerm × SmtTerm)) : SmtTerm → SmtTerm
       let g := match f with
         | .Apply _ _ => foldQuots ρ f
         | f => f
-      if plainHead f && plainHead g then .Apply g (foldQuots ρ a) else .Apply f a
+      if plainHead f && plainHead g then .Apply g (foldQuots ρ a) else if fieldHead f then .Apply f (foldQuots ρ a) else .Apply f a
   | .plus a b => .plus (foldQuots ρ a) (foldQuots ρ b)
   | .neg a b => .neg (foldQuots ρ a) (foldQuots ρ b)
   | .mult a b => .mult (foldQuots ρ a) (foldQuots ρ b)
@@ -131,14 +136,17 @@ theorem eval_foldQuots {M : SmtModel} {ρ : List (SmtTerm × SmtTerm)}
       have he := List.find?_some hf
       rw [h q (List.mem_of_find?_eq_some hf), of_decide_eq_true he]
     have key : ∀ g, __smtx_model_eval M g = __smtx_model_eval M f → __smtx_model_eval M
-        (if (plainHead f && plainHead g) = true then .Apply g (foldQuots ρ a) else .Apply f a) =
+        (if (plainHead f && plainHead g) = true then .Apply g (foldQuots ρ a) else if fieldHead f = true then
+          .Apply f (foldQuots ρ a) else .Apply f a) =
           __smtx_model_eval M (.Apply f a) := by
       intro g hg
       split
       · next hp =>
         obtain ⟨hp, hq⟩ := Bool.and_eq_true_iff.mp hp
         rw [eval_apply_plain M hp, eval_apply_plain M hq, iha, hg]
-      · rfl
+      · split
+        · next hs => cases f <;> simp only [fieldHead, reduceCtorEq] at hs <;> simp only [__smtx_model_eval, iha]
+        · rfl
     dsimp only
     split
     · exact key _ ihf

@@ -2163,21 +2163,23 @@ def boundTypings (R : InputRead) (r : TermSteps) (L : Link) (Ts : List (Ty × Ty
   (zs.flatMap (fieldParts 8)).flatMap fun z => Ts.flatMap fun (T, T', k) => (freeRef (dataOf r) z T T' k).toList.flatMap
     (typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R))
 
-/-- What the calls of the typing symbols `Ts` of `guardTys` on the terms `zs`, such as the bound variables of a quantifier,
-say of their parts (`steps`): each implies those of the typing symbols of the types of the parts. -/
-def boundGuards (R : InputRead) (r : TermSteps) (L : Link) (Ts : List (Sig × Ty × Ty × LK)) (zs : List SmtTerm) :
-    List SmtTerm :=
-  if Ts.isEmpty then [] else
+/-- What the calls of the typing symbols `Ts` and `Tv` of `guardTys` on the terms `zs`, such as the bound variables of a
+quantifier, say of their parts (`steps`): each implies those of the typing symbols of the types of the parts. Those of `Tv`
+are of sorts with reals inside, where the terms have the values of ones of their types. -/
+def boundGuards (R : InputRead) (r : TermSteps) (L : Link) (Ts Tv : List (Sig × Ty × Ty × LK))
+    (zs : List (SmtTerm × Ty)) : List SmtTerm :=
+  if Ts.isEmpty && Tv.isEmpty then [] else
   let D := dataOf r
-  let front := guardRefsAt D Ts zs
+  let us := zs.map Prod.fst
+  let front := guardRefsAt D Ts us ++ guardRefsV D Tv zs
   if front.isEmpty then [] else
-  let sc := Inox.TypedTerms.scanOf [] (zs.flatMap (fieldParts 8)) [] ((L.plainSorts R).contains ·)
+  let sc := Inox.TypedTerms.scanOf [] (us.flatMap (fieldParts 8)) [] ((L.plainSorts R).contains ·)
   leafClauses (typingLeaf D (sigsR r) L.tys (L.fnKindOk R))
-    ((close (steps D R.ctors R.sorts (L.sig R).cmap sc) 8 front front).filter fun g => !zs.contains g.2.z)
+    ((close (steps D R.ctors R.sorts (L.sig R).cmap sc) 8 front front).filter fun g => !us.contains g.2.z)
 
 theorem boundGuards_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     boundGuards { R with interps := is } r L = boundGuards R r L := by
-  funext Ts zs
+  funext Ts Tv zs
   simp only [boundGuards, sig_interps]
   rfl
 
@@ -2944,13 +2946,15 @@ theorem boundTypings_hold [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program]
     (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) hM t
     (freeRef_ok hO hTW hty hD hFo hL hw hf (Option.mem_toList.mp ht)) c hc
 
-/-- The clauses of `boundGuards` hold in every model that the calls agree with, whatever the values of the terms. -/
+/-- The clauses of `boundGuards` hold in every model that the calls agree with, where the terms have the
+values of ones of their types. -/
 theorem boundGuards_hold [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G)
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
-    {P : Program} {M : SmtModel} (hw : model_wf M) (hM : CallsOk G O P (dataOf r) (sigsR r) 1 M) (zs : List SmtTerm) :
-    ∀ c ∈ boundGuards R r L (guardTys R r L) zs, __smtx_model_eval M c = SmtValue.Boolean true := by
+    {P : Program} {M : SmtModel} (hw : model_wf M) (hM : CallsOk G O P (dataOf r) (sigsR r) 1 M)
+    {zs : List (SmtTerm × Ty)} (hz : ∀ z ∈ zs, AtTy (dataOf r) M z.1 z.2) :
+    ∀ c ∈ boundGuards R r L (guardTys R r L false) (guardTys R r L true) zs, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   unfold boundGuards at hc
   split at hc
@@ -2958,11 +2962,14 @@ theorem boundGuards_hold [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] 
   dsimp only at hc
   split at hc
   · cases hc
-  have h0 := guardRefsAt_ok hO hTW hty hD hFo hL hw hG hM zs
+  have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (guardRefsAt (dataOf r) (guardTys R r L false) (zs.map Prod.fst) ++
+        guardRefsV (dataOf r) (guardTys R r L true) zs) := fun G t h => (List.mem_append.mp h).elim
+    (guardRefsAt_ok hO hTW hty hD hFo hL hw hG hM _ G t) (guardRefsV_ok hO hTW hD hFo hL hG hM hz G t)
   have hs := close_sound (fun t ht => steps_sound hO hTW hD codesT_plain.repTyped hL.typed.inj.1 hty hw
     (constDefs_ok (Cs := []) hty hw (fun _ h => by cases h)) (fun _ h => absurd h List.not_mem_nil)
     (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R)
-    (K := (L.sig R).cmap) (sc := Inox.TypedTerms.scanOf [] (zs.flatMap (fieldParts 8)) [] ((L.plainSorts R).contains ·)) ht) 8 _ _ h0 h0
+    (K := (L.sig R).cmap) (sc := Inox.TypedTerms.scanOf [] ((zs.map Prod.fst).flatMap (fieldParts 8)) [] ((L.plainSorts R).contains ·)) ht) 8 _ _ h0 h0
   exact leafClauses_sound hty hw (typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
     (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) hM)
     (fun G t h => hs G t (List.mem_of_mem_filter h)) c hc
