@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 22:55 (Zurich).
+Last update: January 2, 2027, 00:15 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `twenty-first-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-second is being collected on `twenty-second-batch` |
+| Next | What `main` still lacks, see below | `twenty-second-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the twenty-third is being collected on `twenty-third-batch` |
 
 ## Status
 
@@ -89,6 +89,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `4e4ee5557` (nineteenth batch) | Passes, 10,121 jobs, no `sorry`, without `Closed`, which compiles with its new statement against a Logos whose soundness is an axiom | 495 of 509: `Instantiation-0` is new, and `lambda-under-a-let-of-a-function` is lost (see the changes); `sort-preserves-content-2` is accepted in 60 seconds on its own | 42 of 42, and the same seven outside this set |
 | `1242ac205` (twentieth batch) | Passes, 10,186 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 496 of 509 within a minute each: `lambda-under-a-let-of-a-function`, `sort-preserves-content-2` and `Formulas-1` are in, and `Instantiation-0` takes 75 seconds now. CI's check on terms gives the same 505 | 42 of 42, and all 7 others. Generated quantifiers: 88 of 88 under partial functions, 87 of 88 under total ones, as Inox gives no proof of one. Nested quantifiers: all 88 of the first inputs (76 before) |
 | `1b7c329d5` (twenty-first batch) | Passes, 10,228 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each: `Instantiation-0` is fast again, none lost. All 144 inputs with nested quantifiers are accepted (101 before) | 42 of 42, and the 7 extra ones |
+| `c1a5525dc` (twenty-second batch) | Passes, 10,281 jobs, no `sorry`, the usual three axioms; the statement of `certify_sound` is the one of the nineteenth batch | 497 of 509 within a minute each, the same ones. CI's check on terms gives 505, with the 3 known failures. 132 of the 144 inputs with nested quantifiers: 12 under partial functions are lost (see the changes), which the twenty-third batch repairs | 42 of 42, and the 7 extra ones |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -205,6 +206,10 @@ equal arguments.
 
 ## Changes
 
+- **January 2, 2027, 00:15.** The twenty-second batch is built and measured (`c1a5525dc`): see [Checks](#checks). The repair of the strict definitions
+  brings back 12 of the 24 lost inputs with nested quantifiers. The other 12, all where functions are partial, have one cause: the instance of a quantifier at a counterexample whose
+  body may fail is no longer covered. The thread of `bst-certificate` repairs it for the twenty-third batch, where the 144 must all be accepted again. If that isn't possible, the
+  strict definitions are taken out.
 - **January 1, 2027, 22:55.** Joined the twenty-second batch: the repair of the strict definitions, which now only take the symbols of instances at counterexamples
   (`bst-certificate`), and what the checker repeats for every fact read once (`functions-on-bags`, which its thread measured as 8 to 20% faster on slow
   certificates). The second build of the batch has started.
