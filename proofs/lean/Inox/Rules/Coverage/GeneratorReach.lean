@@ -312,6 +312,33 @@ theorem enablesSemBQ_of_reached (s : CondSrc) (p : Paths) (J cands : List (SmtTe
     simp [h]
   · simp [h]
 
+/-- **The check of an `Enables` step accepts** where, under each blocker, for each call that the target guards,
+the literals clash, or `reachedBy` finds the call under the literals and the conditions that their negations give
+(`withNeg`): the conditions of the paths under a disjunction that the blockers state by their negations. -/
+theorem enablesSemBQ_of_reached_neg (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Eo.Term)
+    (bs : List Eo.Term)
+    (h : ∀ b ∈ bs, ∀ q ∈ cands, q.1 = __eo_to_smt c →
+      clashK (p.withNorm (p.under (__eo_to_smt b))) = true ∨
+        reachedBy p.eqs p.base p.alls (J ++ J.map fun j => (j.1, p.normCall j.2))
+          (withNeg (p.withNorm (p.under (__eo_to_smt b)))) q.2 = true) :
+    enablesSemBQ s p J cands c bs = true := by
+  unfold enablesSemBQ
+  simp only [Bool.or_eq_true, List.all_eq_true]
+  refine .inr fun b hb c' hc' => ?_
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hc'
+  have hq' := List.mem_filter.mp hq
+  rcases h b hb q hq'.1 (of_decide_eq_true hq'.2) with h | h
+  · refine .inr ?_
+    unfold reachedInCases
+    simp [h]
+  · cases hn : (negLits (p.withNorm (p.under (__eo_to_smt b)))).isEmpty
+    · simp only [Paths.normCall] at h
+      simp [reachedNeg, hn, h, Paths.normCall]
+    · have he : withNeg (p.withNorm (p.under (__eo_to_smt b))) = p.withNorm (p.under (__eo_to_smt b)) := by
+        rw [withNeg, List.isEmpty_iff.mp hn, List.append_nil]
+      rw [he] at h
+      simp [h]
+
 /-- **A call that a template puts under the blocker `b` of a path passes the check**, where the target guards
 it with the call `j` of `J` whose guard holds under `b`: the body of the function of `j`, the plain term of the
 source `src`, reaches the call at the arguments of `j`, under conditions that `red` gives their values. -/
@@ -567,13 +594,14 @@ structure Homo (w : SmtTerm → SmtTerm) : Prop where
   leq : ∀ x y, w (.leq x y) = .leq (w x) (w y)
   gt : ∀ x y, w (.gt x y) = .gt (w x) (w y)
   geq : ∀ x y, w (.geq x y) = .geq (w x) (w y)
+  ite : ∀ c a b, w (.ite c a b) = .ite (w c) (w a) (w b)
 
 theorem homo_id : Homo id := ⟨fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-  fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+  fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem homo_substSmt (σ : List (native_String × SmtType × SmtTerm)) : Homo (substSmt σ) :=
   ⟨fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-    fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+    fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem Homo.foldr_and {w : SmtTerm → SmtTerm} (hw : Homo w) : ∀ xs : List SmtTerm,
     w (xs.foldr .and (.Boolean true)) = (xs.map w).foldr .and (.Boolean true)
@@ -810,6 +838,91 @@ theorem dec_of_fails_orC_parts (hT : NoTrue K) {w : SmtTerm → SmtTerm} (hw : H
     (h : Fails K (w (orC (orParts x)))) : Dec K (w x) false :=
   of_orParts (P := fun t => Dec K (w t) false) (fun a b ha hb => by rw [hw.or]; exact .orF ha hb)
     (by rw [hw.bool]; exact .lit false) fun e he => (fails_orC hT hw h e he).dec
+
+/-! ### The negations that the blockers state, read back
+
+The blocker of the path where the condition `e` doesn't hold is defined by `notC e`: for a conjunction, the
+disjunction of the negations of its operands, of which the literals give neither side a value, and for an `ite`,
+the `ite` of the negations of its branches, which `lits` doesn't split. The check reads the condition back from
+such a negation (`negLits`, `unneg`): where the reading gives `e`, `e` is false under `withNeg K`. The lemmas
+after `dec_of_holds_negate_back` say when it gives `e`. -/
+
+theorem withNeg_sub (K : List (SmtTerm × Bool)) : ∀ l ∈ K, l ∈ withNeg K := fun _ h => List.mem_append_left _ h
+
+theorem mem_withNeg_or {K : List (SmtTerm × Bool)} {x y : SmtTerm} {v : Bool} (h : (.or x y, v) ∈ K) :
+    (unneg (.or x y), !v) ∈ withNeg K :=
+  List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+
+theorem mem_withNeg_ite {K : List (SmtTerm × Bool)} {c a b : SmtTerm} {v : Bool} (h : (.ite c a b, v) ∈ K) :
+    (unneg (.ite c a b), !v) ∈ withNeg K :=
+  List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+
+/-- **Where the negation that the generator builds of `e` holds, and is a disjunction or an `ite` whose reading
+back (`unneg`) is `e`, `e` is false** under the literals and the conditions that their negations give. -/
+theorem dec_of_holds_negate_back {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm} (hw : Homo w) {t e : SmtTerm}
+    (ht : (∃ x y, t = .or x y) ∨ ∃ c a b, t = .ite c a b) (h : Holds K (w t)) (hb : unneg (w t) = w e) :
+    Dec (withNeg K) (w e) false := by
+  rcases ht with ⟨x, y, rfl⟩ | ⟨c, a, b, rfl⟩
+  · rw [hw.or] at h hb
+    cases h with
+    | lits h => rw [← hb]; exact .mem (mem_withNeg_or h.self)
+  · rw [hw.ite] at h hb
+    cases h with
+    | lits h => rw [← hb]; exact .mem (mem_withNeg_ite h.self)
+
+/-- The negation of a term that `negate` has no case for, read back, is the term. -/
+theorem unneg_negate_other {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {e : SmtTerm}
+    (h : negate n e = .not e) : unneg (w (negate n e)) = w e := by
+  rw [h, hw.not, unneg]
+
+/-- The negation of a comparison, read back, is the comparison. -/
+theorem unneg_negate_lt {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.lt a b))) = w (.lt a b) := by
+  simp only [negate, hw.geq, hw.lt, unneg]
+
+theorem unneg_negate_leq {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.leq a b))) = w (.leq a b) := by
+  simp only [negate, hw.gt, hw.leq, unneg]
+
+theorem unneg_negate_gt {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.gt a b))) = w (.gt a b) := by
+  simp only [negate, hw.leq, hw.gt, unneg]
+
+theorem unneg_negate_geq {w : SmtTerm → SmtTerm} (hw : Homo w) (n : Nat) (a b : SmtTerm) :
+    unneg (w (negate (n + 1) (.geq a b))) = w (.geq a b) := by
+  simp only [negate, hw.lt, hw.geq, unneg]
+
+/-- **The negation of an `ite`, read back, is the `ite`**, where those of its branches are their branches. -/
+theorem unneg_negate_ite {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {c a b : SmtTerm}
+    (ha : unneg (w (negate n a)) = w a) (hb : unneg (w (negate n b)) = w b) :
+    unneg (w (negate (n + 1) (.ite c a b))) = w (.ite c a b) := by
+  simp only [negate, hw.ite, unneg, ha, hb]
+
+theorem unneg_foldr_or {w : SmtTerm → SmtTerm} (hw : Homo w) : ∀ (qs : List SmtTerm),
+    unneg (w (qs.foldr .or (.Boolean false))) = (qs.map fun q => unneg (w q)).foldr .and (.Boolean true)
+  | [] => by simp only [List.foldr_nil, List.map_nil, hw.bool, unneg]; rfl
+  | q :: qs => by simp only [List.foldr_cons, List.map_cons, hw.or, unneg, unneg_foldr_or hw qs]
+
+/-- **The negation of a conjunction, read back, is the conjunction**, where those of its operands (as Logos reads
+them, `andParts`) are their operands, the conjunction is the one that Logos reads of them, and `orC` keeps their
+negations as they are. -/
+theorem unneg_negate_and {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {x y : SmtTerm}
+    (he : andOf (andParts (.and x y)) = .and x y)
+    (hor : orC ((andParts (.and x y)).map (negate n)) = orOf ((andParts (.and x y)).map (negate n)))
+    (hp : ∀ q ∈ andParts (.and x y), unneg (w (negate n q)) = w q) :
+    unneg (w (negate (n + 1) (.and x y))) = w (.and x y) := by
+  have hne : andParts (.and x y) ≠ [] := by simp [andParts]
+  have hof : ∀ {xs : List SmtTerm}, xs ≠ [] → orOf xs = xs.foldr .or (.Boolean false) := by
+    intro xs h; cases xs with
+    | nil => exact absurd rfl h
+    | cons _ _ => rfl
+  have haf : ∀ {xs : List SmtTerm}, xs ≠ [] → andOf xs = xs.foldr .and (.Boolean true) := by
+    intro xs h; cases xs with
+    | nil => exact absurd rfl h
+    | cons _ _ => rfl
+  rw [negate, hor, hof (by simpa using hne), unneg_foldr_or hw, List.map_map]
+  conv => rhs; rw [← he, haf hne, hw.foldr_and]
+  exact congrArg (List.foldr _ _) (List.map_congr_left fun q hq => hp q hq)
 
 /-- Literals that don't clash (`clashK`) say neither that `false` holds nor that `true` fails. -/
 theorem noFalse_of_clashK (h : clashK K = false) : NoFalse K := by
