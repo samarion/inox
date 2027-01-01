@@ -5157,20 +5157,21 @@ end
 section
 variable {o : Ops} {m bd : SmtTerm}
 
-/-- **A path on the replacement is the replacement of a path on the source**: a path `WithinA L' k top t' s'`
-to a call `s'`, in `t' = replaceT m bd d t`, is the replacement `s' = replaceT m bd d' s` (`d' ≤ d`) of a path
+/-- **A path on the replacement is the replacement of a path on the source**, for any property `P` of the
+subterms of the source that going down keeps (`hsub`), that excludes the lets listing `m` among their marks
+(`hlet`), and under which a replaced call is a call of the source (`hcall`): a path `WithinA L' k top t' s'` to a
+call `s'`, in `t' = replaceT m bd d t`, is the replacement `s' = replaceT m bd d' s` (`d' ≤ d`) of a path
 `WithinA L k top t s` to a call `s`, whose literals are those of `L'` before the replacement (`ReplL`, given by
-`hR`). `m` marks the value of a variable `x` (`letVarOf`), which no let of `t` binds again (`NoShadow`), and
-`bd` is a symbol that heads no call. -/
-theorem withinA_rep (hO : Hyp o) {x : native_String} {v : SmtTerm} (hm : letVarOf m = some (x, v))
-    (hbd : ∃ s T, bd = .UConst s T) (hbh : Headless o bd) (hR : ∀ d u, Repl o u (replaceT m bd d u))
+`hR`). `m` marks the value of a let variable (`letVarOf`) and `bd` is a symbol. -/
+theorem withinA_gen {x : native_String} {v : SmtTerm} (hm : letVarOf m = some (x, v))
+    (hbd : ∃ s T, bd = .UConst s T) (hR : ∀ d u, Repl o u (replaceT m bd d u)) (P : SmtTerm → Prop)
+    (hsub : ∀ {t u}, P t → SubIn t u → P u) (hlet : ∀ {t}, P t → ∀ ms b, letOf t = some (ms, b) → m ∉ ms)
+    (hcall : ∀ {d t}, P t → o.call (replaceT m bd d t) = true → o.call t = true)
     {L' : List (SmtTerm × Bool)} {k top : Bool} {t' s' : SmtTerm} (h : WithinA L' k top t' s')
     (hc : o.call s' = true) :
-    ∀ {d : Nat} {t : SmtTerm}, replaceT m bd d t = t' → NoShadow x t →
+    ∀ {d : Nat} {t : SmtTerm}, replaceT m bd d t = t' → P t →
       ∃ L s, ReplL o L L' ∧ WithinA L k top t s ∧ (∃ d' ≤ d, s' = replaceT m bd d' s) ∧ o.call s = true := by
   have hmi := ite_of_letVarOf hm
-  have hns : ∀ {t}, NoShadow x t → ∀ ms b, letOf t = some (ms, b) → m ∉ ms :=
-    fun hn ms b hl hmem => hn _ .refl ms b hl m hmem v hm
   have cons : ∀ {L : List (SmtTerm × Bool)} {d : Nat} {x₀ : SmtTerm} {b : Bool},
       (replaceT m bd d x₀, b) ∈ L' → ReplL o L L' → ReplL o ((x₀, b) :: L) L' := by
     intro L d x₀ b hx hL l hl
@@ -5182,71 +5183,71 @@ theorem withinA_rep (hO : Hyp o) {x : native_String} {v : SmtTerm} (hm : letVarO
   revert hc
   induction h with
   | here =>
-    intro hc d t ht _
-    exact ⟨[], t, (fun l hl => by cases hl), .here, ⟨d, le_rfl, ht.symm⟩, call_rep hbd hmi hO hbh (ht ▸ hc)⟩
+    intro hc d t ht hn
+    exact ⟨[], t, (fun l hl => by cases hl), .here, ⟨d, le_rfl, ht.symm⟩, hcall hn (ht ▸ hc)⟩
   | fn _ ih =>
     intro hc d t ht hn
     obtain ⟨f₀, a₀, rfl, rfl, rfl⟩ := inv_apply hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨L, s, hL, .fn hw, ⟨d', by omega, hs⟩, hcs⟩
   | arg _ ih =>
     intro hc d t ht hn
     obtain ⟨f₀, a₀, rfl, rfl, rfl⟩ := inv_apply hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨L, s, hL, .arg hw, ⟨d', by omega, hs⟩, hcs⟩
   | mark hmk _ ih =>
     intro hc d t ht hn
     rw [← ht] at hmk
     obtain ⟨b₀, hb₀, d₁, hd₁, rfl⟩ := markOf_rep hbd hmi hmk
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (markOf_arg hb₀))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (markOf_arg hb₀) .refl))
     exact ⟨L, s, hL, .mark hb₀ hw, ⟨d', by omega, hs⟩, hcs⟩
   | iteCond hmk _ ih =>
     intro hc d t ht hn
-    have hmt := markOf_rep_none hbd hmi hm ht hmk (hns hn)
+    have hmt := markOf_rep_none hbd hmi hm ht hmk (hlet hn)
     obtain ⟨x₀, a₀, b₀, rfl, rfl, rfl, rfl⟩ := inv_ite hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨L, s, hL, .iteCond hmt hw, ⟨d', by omega, hs⟩, hcs⟩
   | iteThen hmk hx _ ih =>
     intro hc d t ht hn
-    have hmt := markOf_rep_none hbd hmi hm ht hmk (hns hn)
+    have hmt := markOf_rep_none hbd hmi hm ht hmk (hlet hn)
     obtain ⟨x₀, a₀, b₀, rfl, rfl, rfl, rfl⟩ := inv_ite hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨_, s, cons hx hL, .iteThen hmt List.mem_cons_self (hw.mono sub), ⟨d', by omega, hs⟩, hcs⟩
   | iteElse hmk hx _ ih =>
     intro hc d t ht hn
-    have hmt := markOf_rep_none hbd hmi hm ht hmk (hns hn)
+    have hmt := markOf_rep_none hbd hmi hm ht hmk (hlet hn)
     obtain ⟨x₀, a₀, b₀, rfl, rfl, rfl, rfl⟩ := inv_ite hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨_, s, cons hx hL, .iteElse hmt List.mem_cons_self (hw.mono sub), ⟨d', by omega, hs⟩, hcs⟩
   | andL _ ih =>
     intro hc d t ht hn
     obtain ⟨x₀, y₀, rfl, rfl, rfl⟩ := inv_and hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨L, s, hL, .andL hw, ⟨d', by omega, hs⟩, hcs⟩
   | andR hx _ ih =>
     intro hc d t ht hn
     obtain ⟨x₀, y₀, rfl, rfl, rfl⟩ := inv_and hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨_, s, cons hx hL, .andR List.mem_cons_self (hw.mono sub), ⟨d', by omega, hs⟩, hcs⟩
   | orL _ ih =>
     intro hc d t ht hn
     obtain ⟨x₀, y₀, rfl, rfl, rfl⟩ := inv_or hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨L, s, hL, .orL hw, ⟨d', by omega, hs⟩, hcs⟩
   | orR hx _ ih =>
     intro hc d t ht hn
     obtain ⟨x₀, y₀, rfl, rfl, rfl⟩ := inv_or hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨_, s, cons hx hL, .orR List.mem_cons_self (hw.mono sub), ⟨d', by omega, hs⟩, hcs⟩
   | impL _ ih =>
     intro hc d t ht hn
     obtain ⟨x₀, y₀, rfl, rfl, rfl⟩ := inv_imp hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨L, s, hL, .impL hw, ⟨d', by omega, hs⟩, hcs⟩
   | impR hx _ ih =>
     intro hc d t ht hn
     obtain ⟨x₀, y₀, rfl, rfl, rfl⟩ := inv_imp hbd ht
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn (by simp [argsOf]))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg (by simp [argsOf]) .refl))
     exact ⟨_, s, cons hx hL, .impR List.mem_cons_self (hw.mono sub), ⟨d', by omega, hs⟩, hcs⟩
   | op ha _ ih =>
     intro hc d t ht hn
@@ -5262,21 +5263,90 @@ theorem withinA_rep (hO : Hyp o) {x : native_String} {v : SmtTerm} (hm : letVarO
       have ha' := entered_sub_argsOf ha
       rw [argsOf_withArgsOf _ _ (by simp)] at ha'
       obtain ⟨a₀, ha₀, rfl⟩ := List.mem_map.mp ha'
-      obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_arg hn ha₀)
+      obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (.arg ha₀ .refl))
       exact ⟨L, s, hL, .op (mem_entered ho ha₀) hw, ⟨d', by omega, hs⟩, hcs⟩
   | cond ha _ ih =>
     intro hc d t ht hn
     rw [← ht] at ha
     obtain ⟨c₀, b₀, ha₀, d₁, hd₁, rfl⟩ := assumeOf_rep hbd ha
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_sub hn (assumeOf_sub ha₀))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (assumeOf_sub ha₀))
     exact ⟨L, s, hL, .cond ha₀ hw, ⟨d', by omega, hs⟩, hcs⟩
   | letVal hl hmm _ ih =>
     intro hc d t ht hn
     rw [← ht] at hl
     obtain ⟨ms₀, b₀, hl₀, hf, -⟩ := letOf_rep hbd hmi hl
     obtain ⟨m₀, hm₀, d₁, hd₁, rfl⟩ := f2_mem_right hf hmm
-    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (ns_sub hn (letOf_sub hl₀ hm₀))
+    obtain ⟨L, s, hL, hw, ⟨d', hd', hs⟩, hcs⟩ := ih hc rfl (hsub hn (letOf_sub hl₀ hm₀))
     exact ⟨L, s, hL, .letVal hl₀ hm₀ hw, ⟨d', by omega, hs⟩, hcs⟩
+
+
+theorem ns_let {x : native_String} {v t : SmtTerm} (hm : letVarOf m = some (x, v)) (hn : NoShadow x t) :
+    ∀ ms b, letOf t = some (ms, b) → m ∉ ms :=
+  fun ms b hl hmem => hn _ .refl ms b hl m hmem v hm
+
+/-- `withinA_gen` where `bd` heads no call (`Headless`). -/
+theorem withinA_rep (hO : Hyp o) {x : native_String} {v : SmtTerm} (hm : letVarOf m = some (x, v))
+    (hbd : ∃ s T, bd = .UConst s T) (hbh : Headless o bd) (hR : ∀ d u, Repl o u (replaceT m bd d u))
+    {L' : List (SmtTerm × Bool)} {k top : Bool} {t' s' : SmtTerm} (h : WithinA L' k top t' s')
+    (hc : o.call s' = true) :
+    ∀ {d : Nat} {t : SmtTerm}, replaceT m bd d t = t' → NoShadow x t →
+      ∃ L s, ReplL o L L' ∧ WithinA L k top t s ∧ (∃ d' ≤ d, s' = replaceT m bd d' s) ∧ o.call s = true :=
+  withinA_gen hm hbd hR (NoShadow x) (fun hn hs => ns_sub hn hs) (fun hn => ns_let hm hn)
+    (fun _ h => call_rep hbd (ite_of_letVarOf hm) hO hbh h) h hc
+
+/-- No application of `t` has a mark as its function. -/
+def AppsUnmarked (t : SmtTerm) : Prop := ∀ u, SubIn t u → ∀ f a, u = .Apply f a → markOf f = none
+
+theorem AppsUnmarked.sub {t u : SmtTerm} (h : AppsUnmarked t) (hs : SubIn t u) : AppsUnmarked u :=
+  fun w hw => h w (subIn_trans hs hw)
+
+theorem markOf_of_letVarOf {t : SmtTerm} {p : native_String × SmtTerm} (h : letVarOf t = some p) :
+    markOf t ≠ none := by
+  obtain ⟨x, v⟩ := p
+  obtain ⟨y, e, rfl⟩ := letVarOf_shape h
+  simp [markOf, letVarOf]
+
+/-- The chain of applications of a replaced call is that of the source, where no application of the source
+has a mark as its function, and `f` is no mark. -/
+theorem spine_rep_unmarked (hbd : ∃ s T, bd = .UConst s T) {p : native_String × SmtTerm}
+    (hm : letVarOf m = some p) (n : Nat) (f : SmtTerm) (hf : markOf f = none) (ha : AppsUnmarked f)
+    (h : isCall (replaceT m bd n f) = true) : spine (replaceT m bd n f) = spine f := by
+  have hmi := ite_of_letVarOf hm
+  by_cases hap : ∃ g x, f = .Apply g x
+  · obtain ⟨g, x, rfl⟩ := hap
+    rw [rep_apply hmi] at h ⊢
+    simp only [isCall] at h
+    have e := spine_rep_unmarked hbd hm (n - 1) g (ha _ .refl g x rfl)
+      (ha.sub (.arg (by simp [argsOf]) .refl)) h
+    simp only [spine, e]
+  · rcases rep_view (m := m) (bd := bd) n f with ⟨rfl, -, -⟩ | ⟨-, e⟩
+    · exact absurd hf (markOf_of_letVarOf hm)
+    · rw [e] at h ⊢
+      cases f <;> simp [withArgsOf, argsOf, isCall] at h hap ⊢
+termination_by sizeOf f
+
+/-- **A replaced call is a call of the source**, where no application of the source has a mark as its
+function. -/
+theorem call_rep_unmarked (hO : Hyp o) (hbd : ∃ s T, bd = .UConst s T) {p : native_String × SmtTerm}
+    (hm : letVarOf m = some p) {d : Nat} {t : SmtTerm} (ha : AppsUnmarked t)
+    (h : o.call (replaceT m bd d t) = true) : o.call t = true := by
+  obtain ⟨f', a', hfa, hf'⟩ := hO.callApp _ h
+  obtain ⟨f, a, rfl, rfl, rfl⟩ := inv_apply hbd hfa
+  rw [hfa] at h
+  have e := spine_rep_unmarked hbd hm (d - 1) f (ha _ .refl f a rfl)
+    (ha.sub (.arg (by simp [argsOf]) .refl)) hf'
+  rw [hO.callHead f a _ _ e.symm]; exact h
+
+/-- `withinA_gen` where no application of the source has a mark as its function (`AppsUnmarked`). -/
+theorem withinA_rep_unmarked (hO : Hyp o) {x : native_String} {v : SmtTerm} (hm : letVarOf m = some (x, v))
+    (hbd : ∃ s T, bd = .UConst s T) (hR : ∀ d u, Repl o u (replaceT m bd d u))
+    {L' : List (SmtTerm × Bool)} {k top : Bool} {t' s' : SmtTerm} (h : WithinA L' k top t' s')
+    (hc : o.call s' = true) :
+    ∀ {d : Nat} {t : SmtTerm}, replaceT m bd d t = t' → NoShadow x t → AppsUnmarked t →
+      ∃ L s, ReplL o L L' ∧ WithinA L k top t s ∧ (∃ d' ≤ d, s' = replaceT m bd d' s) ∧ o.call s = true :=
+  fun ht hn ha => withinA_gen hm hbd hR (fun t => NoShadow x t ∧ AppsUnmarked t)
+    (fun hp hs => ⟨ns_sub hp.1 hs, hp.2.sub hs⟩) (fun hp => ns_let hm hp.1)
+    (fun hp h => call_rep_unmarked hO hbd hm hp.2 h) h hc ht ⟨hn, ha⟩
 
 end
 
@@ -5299,6 +5369,22 @@ theorem withinA_replaceT {o : Ops} (hO : Hyp o) {m v re bd : SmtTerm} {x : nativ
     · exact ⟨s, T, rfl⟩
     · exact hO.freshLeaf n "lt" _
   exact withinA_rep hO hm hbd hbh (fun _ _ => .step .refl hm hv hb) h hc rfl hn
+
+
+open LetsPaths in
+/-- `withinA_replaceT` where no application of `t` has a mark as its function (which `TameAt` asks), in place
+of `bd` heading no call. -/
+theorem withinA_replaceT_unmarked {o : Ops} (hO : Hyp o) {m v re bd : SmtTerm} {x : native_String}
+    (hm : letVarOf m = some (x, v)) (hv : Out o v re) (hb : LetBd o re bd)
+    {L' : List (SmtTerm × Bool)} {k top : Bool} {j : Nat} {t s' : SmtTerm}
+    (h : WithinA L' k top (replaceT m bd j t) s') (hc : o.call s' = true) (hn : NoShadow x t)
+    (hf : ∀ u, SubIn t u → ∀ f a, u = .Apply f a → markOf f = none) :
+    ∃ L s, ReplL o L L' ∧ WithinA L k top t s ∧ (∃ j' ≤ j, s' = replaceT m bd j' s) ∧ o.call s = true := by
+  have hbd : ∃ s T, bd = .UConst s T := by
+    rcases hb with ⟨rfl, s, T, rfl⟩ | ⟨n, rfl⟩
+    · exact ⟨s, T, rfl⟩
+    · exact hO.freshLeaf n "lt" _
+  exact withinA_rep_unmarked hO hm hbd (fun _ _ => .step .refl hm hv hb) h hc rfl hn hf
 
 section
 variable {o : Ops} {start e₀ : SmtTerm} (hO : Hyp o)
@@ -5407,8 +5493,21 @@ theorem Ctx.iteBranch {L : List (SmtTerm × Bool)} {top : Bool} {c t el : SmtTer
 `letBound` binds it to. -/
 theorem LetsHyp.step {n : Nat} {L : List (SmtTerm × Bool)} {m b v re bd : SmtTerm} {ms : List SmtTerm}
     {x : native_String} (hh : LetsHyp o e₀ (n + 1) L (m :: ms) b) (hm : letVarOf m = some (x, v))
-    (hre : Out o v re) (hbd : LetBd o re bd) (hU : ∃ s T, bd = .UConst s T) :
-    LetsHyp o e₀ n L ms (Gen.replaceT m bd 1000 b) := sorry
+    (hre : Out o v re) (hbd : LetBd o re bd) (hbh : Headless o bd)
+    (htame : ∀ {f : Bool} {t : SmtTerm}, TameAt o false f t → TameAt o false f (Gen.replaceT m bd 1000 t))
+    (hsize : ∀ t, termSize (Gen.replaceT m bd 1000 t) ≤ termSize t)
+    (hns : ∀ {y : native_String} {t : SmtTerm}, NoShadow y t → NoShadow y (Gen.replaceT m bd 1000 t)) :
+    LetsHyp o e₀ n L ms (Gen.replaceT m bd 1000 b) := by
+  obtain ⟨hms, hb, hfb, hcb⟩ := hh
+  obtain ⟨x', v', hm', -, -, -, hnx⟩ := hms m (by simp)
+  rw [hm] at hm'; cases hm'
+  refine ⟨fun m' hm'' => ?_, htame hb, by have := hsize b; simp at hfb; omega, ?_⟩
+  · obtain ⟨x', v', h1, h2, h3, h4, h5⟩ := hms m' (by simp [hm''])
+    exact ⟨x', v', h1, h2, by simp at h3; omega, h4, hns h5⟩
+  · intro k L' s' hs hw
+    obtain ⟨L₁, s, hr₁, hw₁, ⟨j', -, rfl⟩, hs₁⟩ := withinA_replaceT hO hm hre hbd hbh hw hs hnx
+    obtain ⟨k', L₀, s₀, hr₀, hw₀, hp₀, hc₀⟩ := hcb L₁ s hs₁ hw₁
+    exact ⟨k', L₀, s₀, hr₀.trans (ReplL.append (ReplL.refl L) hr₁), hw₀, .step hp₀ hm hre hbd, hc₀⟩
 
 omit hO in
 theorem letOf_spec {e b : SmtTerm} {ms : List SmtTerm} (h : letOf e = some (ms, b)) :
@@ -5889,7 +5988,7 @@ theorem spec_rec (hR : ∀ n, ArgRun o (fun q a => rec o n q [] a none)) : ∀ n
         refine spec_bindQ (spec_letBoundA hO (by mono) fun P hp => hp.2.1) (fun bd hbd => ?_) (by mono)
         intro st hs hp
         obtain ⟨st₀, hst₀⟩ := hp.2.2
-        exact (hlets p fs ms _ pol L (LetsHyp.step hO hh hm ⟨n, p, fs, none, st₀, hst₀⟩ hbd.1 hbd.2)) st hs hp.1
+        exact (hlets p fs ms _ pol L (LetsHyp.step hO hh hm ⟨n, p, fs, none, st₀, hst₀⟩ hbd.1 sorry sorry sorry sorry)) st hs hp.1
 
 end
 
