@@ -352,6 +352,17 @@ def Clauses.all (c : Clauses) : List (SmtTerm × Tag) :=
   (c.guarded.filter (!hiddenTag ·.2.2)).map (fun (b, e, t) => (.imp b e, t)) ++ c.paths.map (fun (b, g, e, t) => (.eq b (andC [g, e]), t)) ++
     c.defs
 
+/-- The term has no call (`Ops.call`), outside of binders but those of quantifiers. -/
+def callFree (o : Ops) (t : SmtTerm) : Bool :=
+  !o.call t && (Inox.Fresh.argsOf t).attach.all (fun ⟨a, _⟩ => callFree o a) &&
+    match t with
+    | .forall _ _ b => callFree o b
+    | _ => true
+termination_by sizeOf t
+decreasing_by
+  · exact Inox.Fresh.argsOf_lt ‹_›
+  · simp_wf; omega
+
 namespace G
 
 def fresh (o : Ops) (pfx : String) (T : SmtType) : G SmtTerm := do
@@ -373,6 +384,12 @@ def meaning (l r : SmtTerm) : G Unit :=
 
 def outside (e : SmtTerm) : G Unit :=
   modifyC fun c => { c with outside := c.outside ++ [e] }
+
+/-- Where the fuel of the model runs out (the Scala code has none), the term is recorded in `outside`,
+and named by a fresh symbol if it has a call (`callFree`), so that no call is left at the floor. -/
+def floor (o : Ops) (e : SmtTerm) (T : SmtType) : G SmtTerm := do
+  outside e
+  if callFree o e then pure e else fresh o "floor" T
 
 /-- `define`: the blocker `id` of the path `g` on which `cond` holds. -/
 def define (g id cond : SmtTerm) (cs : String) (role : String := "path") : G Unit := do
@@ -766,6 +783,14 @@ def coneOk (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTer
   | none => false
   | some C => C.all fun d => (gs.filter (defName ·.2.1 == some d)).all fun x => pend.all fun p => !occursT p 1000 x.2.1
 
+/-- **The call is the left side of an equation of the clauses**: merging it would make the clause a
+definition of the merged call, which it reads back where the right side reads the call, as in
+`(= (f x) e)` with `e` defined as `(f x)` on a path. -/
+def eqOfCall (gs : List (SmtTerm × SmtTerm × Tag)) (a : SmtTerm) : Bool :=
+  gs.any fun x => match x.2.1 with
+    | .eq l _ => l == a
+    | _ => false
+
 namespace G
 
 /-- The blocker of the merged calls on the paths `bl` (`mergedBlockers`): the one of an earlier merge on
@@ -807,8 +832,13 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
     -- a pair whose arguments or blockers read a clause of the branches with a call still to merge is kept
     -- as it is, as the merge would make a cycle of definitions
     let ps := (← get).clauses.paths
+    -- so is a pair whose call is the left side of an equation of the branches, which the merge would make a
+    -- definition of the merged call, and a pair of calls of different functions (where an earlier merge
+    -- replaced a call by its merged call: Inox's calls of a pair share their function)
     if !coneOk ((T ++ E).filter (!hiddenTag ·.2.2)) ps ms (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c])
-        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) then mergeLoop o r cond ms k rest mb T E else do
+        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) || eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) tc ||
+        eqOfCall ((T ++ E).filter (!hiddenTag ·.2.2)) ec || callFn tc != callFn ec then mergeLoop o r cond ms k rest mb T E
+    else do
     let v ← fresh o "call" (o.sortOf tc)
     let rest' := rest.map fun ((a, ab), (c, cb)) => ((replaceT tc v 1000 a, ab), (replaceT ec v 1000 c, cb))
     let (bm, mb') ← mergedBlocker o mb (tb ++ eb).eraseDups
@@ -839,7 +869,7 @@ mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
 is in the clauses, at the polarity `pol`, to the depth `n`. -/
 def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool → G SmtTerm
-  | 0, _, _, e, _ => do G.outside e; pure e
+  | 0, _, _, e, _ => G.floor o e (o.sortOf e)
   | n + 1, p, fs, e, pol =>
     if o.special e then do G.outside e; pure e else
     match assumeOf e with
@@ -935,7 +965,7 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
 /-- The `Let` case: the variables of `marks` in turn, each bound to what its value is, or to a
 symbol defined as that, in `b`. -/
 def recLets (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → SmtTerm → Option Bool → G SmtTerm
-  | 0, _, _, _, b, _ => do G.outside b; pure b
+  | 0, _, _, _, b, _ => G.floor o b (o.sortOf b)
   | n + 1, p, fs, [], b, pol => rec o n p fs b pol
   | n + 1, p, fs, m :: ms, b, pol =>
     match letVarOf m with
@@ -948,7 +978,7 @@ def recLets (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Sm
 /-- The `And` case: the simple groups of the ps joined, or a symbol for the conjunction with
 the clauses of its short circuits. -/
 def recAnd (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Option Bool → G SmtTerm
-  | 0, _, _, es, _ => do G.outside (andOf es); pure (andOf es)
+  | 0, _, _, es, _ => G.floor o (andOf es) .Bool
   | n + 1, p, fs, ps, pol =>
     match (simpleGroups o fs ps conjunctsF).map andC with
     | [x] => pure x
@@ -961,7 +991,7 @@ def recAnd (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Opt
 /-- `recAnd` of the Scala code: the conjunction `r` of `xs` on the path `p`. -/
 def andChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List SmtTerm → Option Bool →
     G SmtTerm
-  | 0, r, p, _, xs, _ => do G.guarded p (.eq r (andOf xs)) ("and", "last"); pure (andOf xs)
+  | 0, r, p, _, xs, _ => do let v ← G.floor o (andOf xs) .Bool; G.guarded p (.eq r v) ("and", "last"); pure v
   | _ + 1, r, p, _, [], _ => do G.guarded p (.eq r (.Boolean true)) ("and", "last"); pure (.Boolean true)
   | n + 1, r, p, fs, [x], pol => do
     let x' ← rec o n p fs x pol
@@ -977,7 +1007,7 @@ def andChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List S
 
 /-- The `Or` case. -/
 def recOr (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Option Bool → G SmtTerm
-  | 0, _, _, es, _ => do G.outside (orOf es); pure (orOf es)
+  | 0, _, _, es, _ => G.floor o (orOf es) .Bool
   | n + 1, p, fs, ps, pol =>
     match (simpleGroups o fs ps negatedF).map orC with
     | [x] => pure x
@@ -990,7 +1020,7 @@ def recOr (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → Opti
 /-- `recOr` of the Scala code. -/
 def orChain (o : Ops) : Nat → SmtTerm → SmtTerm → List SmtTerm → List SmtTerm → Option Bool →
     G SmtTerm
-  | 0, r, p, _, xs, _ => do G.guarded p (.eq r (orOf xs)) ("or", "last"); pure (orOf xs)
+  | 0, r, p, _, xs, _ => do let v ← G.floor o (orOf xs) .Bool; G.guarded p (.eq r v) ("or", "last"); pure v
   | _ + 1, r, p, _, [], _ => do G.guarded p (.eq r (.Boolean false)) ("or", "last"); pure (.Boolean false)
   | n + 1, r, p, fs, [x], pol => do
     let x' ← rec o n p fs x pol
