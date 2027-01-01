@@ -791,7 +791,8 @@ theorem swVarOk_spec {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : I
       (W.lookup t.1).isSome = true ∧ L.swPart t.1 = false ∧ ∃ A, Γt.lookup t.1 = some (.SetType A) ∧
       t.2.1 = .SetType A ∧
       (z = t.2.2.1 → Inox.Lowered.tyEq 100 T A = true ∧ eqTyCheck D A = true ∧ (qDflt A).isSome = true) ∧
-      (z ≠ t.2.2.1 → z = t.2.2.2 ∧ Inox.Lowered.tyEq 100 T (.SetType A) = true) := by
+      (z ≠ t.2.2.1 → z = t.2.2.2 ∧ Inox.Lowered.tyEq 100 T (.SetType A) = true ∧
+        eqTyCheck D A = true) := by
   have hmem : t ∈ L.sw.filter (fun t => t.2.2.1 == z || t.2.2.2 == z) :=
     List.mem_filter.mpr ⟨ht, by rcases hz with h | h <;> simp [h]⟩
   unfold Link.swVarOk at h
@@ -812,7 +813,7 @@ theorem swVarOk_spec {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : I
       · subst he
         simpa [and_assoc] using hA
       · simp only [hne, ↓reduceIte] at hA
-        simpa using hA
+        simpa [and_assoc] using hA
     · cases hA
   · cases h
 

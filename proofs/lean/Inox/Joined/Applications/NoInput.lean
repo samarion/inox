@@ -772,7 +772,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     | cons x xs => exact hxs x List.mem_cons_self
   · have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
       (WD := WD) (sk := sk) hpre (hAWn y hK) hK (v := witQ cd R r L AW y0) (by simp [swVal, hf, hwt, hye])
-    obtain ⟨-, hT⟩ := hrs hye
+    obtain ⟨-, hT, -⟩ := hrs hye
     rw [hq, Inox.Lowered.tyEq_eq _ _ _ hT]
     exact hP
 
@@ -1352,7 +1352,7 @@ theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O
     | cons x xs => exact hxs x List.mem_cons_self
   · have hq := queryVal_swVal (O := O) (cd := cd) (R := R) (r := r) (L := L) (bs := bs) (AWg := AWg)
       (WD := WD) (sk := sk) hpre (hAWn y hK) hK (v := witQ cd R r L AW y0) (by simp [swVal, hf, hwt, hye])
-    obtain ⟨-, hT⟩ := hrs hye
+    obtain ⟨-, hT, -⟩ := hrs hye
     rw [hq, Inox.Lowered.tyEq_eq _ _ _ hT]
     exact hP
 
