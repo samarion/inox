@@ -1262,6 +1262,7 @@ theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k 
   have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
   exact ansGraph_some hA (by simp only [baseGraph, quotGraph, Quots.absAt_find h, hk'])
 
+omit [FunTyping] [ByResults] in
 theorem nth_getElem? : ∀ {vs : List Value} {i : Int} {v : Value}, 1 ≤ i → nth vs i = .Ok v → vs[(i - 1).toNat]? = some v
   | [], i, v, _, h => by simp [nth] at h
   | w :: ws, i, v, hi, h => by
@@ -1274,6 +1275,7 @@ theorem nth_getElem? : ∀ {vs : List Value} {i : Int} {v : Value}, 1 ≤ i → 
       rw [show (i - 1).toNat = (i - 1 - 1).toNat + 1 by omega]
       simpa using this
 
+omit [ByResults] in
 /-- The components of a tuple (`tupParts`) have values that those of a value of the input are lowered to. -/
 theorem tupParts_low {D : List Data} {G : Graph} {P : Program} {T : Id → List Ty → Option (Id × List LK)} {K : CMap}
     {C : Codes} {CT : DCodes} {Cd : Vals} {env : Env} {a : Expr} {k' : LK} {T' : Ty} : ∀ {n : Nat} {e : Expr} {k : LK} {Te : Ty} {u v : Value},
@@ -1291,7 +1293,7 @@ theorem tupParts_low {D : List Data} {G : Graph} {P : Program} {T : Id → List 
     unfold tupParts at h
     split at h
     · rename_i n' e' ks Ts
-      obtain rfl : n = n' := by first | rfl | omega | exact Nat.succ.inj ‹_›
+      obtain rfl : n = n' := by omega
       obtain ⟨⟨⟨k1, T1⟩, i⟩, hi, h⟩ := List.mem_flatMap.mp h
       have hi := List.mem_zipIdx_iff_getElem?.mp hi
       obtain ⟨h1, h2⟩ := List.getElem?_zip_eq_some.mp hi
