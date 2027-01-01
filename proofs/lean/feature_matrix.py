@@ -699,6 +699,12 @@ QUANTIFIER_TYPES = [
     ("set", "(Set Int)", ("SetType", "IntegerType"), ""),
     ("map", "(Array Int Int)", ("MapType", "IntegerType"), ""),
     ("function", "(-> Int Int)", ("FunctionType", "IntegerType"), ""),
+    # types with reals inside, which SMT has more values of than Inox
+    ("set-of-reals", "(Set Real)", ("SetType", "RealType"), ""),
+    ("tuple-of-reals", "(Tuple Real Int)", ("TupleType", "RealType", "IntegerType"), ""),
+    ("map-of-reals", "(Array Real Real)", ("MapType", "RealType"), ""),
+    ("list-of-reals", "RLst", ("ADTType", "RealType"),
+     "(declare-datatypes ((RLst 0)) (((rnil) (rcons (rhd Real) (rtl RLst)))))"),
 ]
 
 

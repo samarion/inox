@@ -132,7 +132,7 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   a counterexample has the value of its quantifier, for which the step `ψ ⇒ q` and `instanceOf_sound` are the
   two halves, at every type of the parameter and under total and partial functions.
 
-  The counterexample has to be a value of the type of the parameter. There are three cases.
+  The counterexample has to be a value of the type of the parameter. There are four cases.
 
   - Every value of the sort is one (`freeTy`, `freeRefs` in
     [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This includes the functions under partial
@@ -148,8 +148,17 @@ The kinds of the facts that the certificates have, and what covers them, are lis
     sort with `ratAt x` for `x`. The steps choose a real `y` such that the instance fails at `ratAt y`, and define
     the counterexample of the certificate as `ratAt y` (`rationalSteps` in
     [`Terms.lean`](../Inox/Terms.lean), `rationalDefs`).
+  - The sort has reals inside, as those of `Set[Real]`, `(Real, Int)` or a datatype with a field of this type.
+    No term of Logos tells the values of Inox from the others there, but the model can: `valAt`
+    ([`Rules/ValAt.lean`](../Inox/Rules/ValAt.lean)) applies a function symbol that the intended model interprets
+    as the identity at the values of Inox, and as one of these elsewhere (`withVals`, `valsAt_star`). The steps
+    use it as they do `ratAt`. The symbol is a free variable with a name that Logos reserves, so no step
+    gives it another value and no quantifier binds it. The query has no such symbol, and the theorem is about
+    the query: that the model may interpret the symbol is proved, and nothing is assumed of it.
 
-  A type with reals inside, such as `Set[Real]` or `(Real, Int)`, is in none of these cases.
+  The other quantifiers have instances at such a counterexample, as it is a value of Inox (`chosenVals`), and at the
+  variables of the query, whose values are (`varTupB`, `nodupTwin`). The calls of the typing symbols are true at it
+  (`chosenRefs`), which the script doesn't say.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give

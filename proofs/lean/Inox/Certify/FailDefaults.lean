@@ -207,7 +207,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
-    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) M)
+    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) Ts M)
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals) {ps : List (Sig × Sig)}
     (hps : ∀ p ∈ ps, FailPair G (sigsR r) p) {gs : List (List SmtTerm × TRef)}
     (hgs : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
@@ -277,7 +277,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
     have := hbi.mpr ⟨n, v1, h3⟩
     subst this
     cases hb
-  have := hdf p.2 hfp.memH hfp.propH hfl (fun h => by rw [h] at hps'; cases hps') w hdw hwA _ hvs0 hno
+  have := hdf.calls p.2 hfp.memH hfp.propH hfl (fun h => by rw [h] at hps'; cases hps') w hdw hwA _ hvs0 hno
   refine .inr ⟨[], ?_, v, w, ?_, hA ▸ hwA, ⟨?_, ?_⟩, hk ▸ hvk⟩
   · rw [hcx]; trivial
   · rw [hz, callT, eval_spine _ _ _ rfl, hev]; exact this
@@ -290,7 +290,7 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [Interps
     (hty : LogosTyping) (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G) {M : SmtModel}
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
-    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) M) :
+    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) Ts M) :
     AppsValued O R r L M := by
   refine ⟨fun s hs hp ks k hr c hcd j B hj hB vs ws hHas hvks hws => ?_⟩
   unfold appRes at hr
@@ -330,7 +330,7 @@ theorem appsValued_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [Interps
         exact ⟨hc.1.1.1.2, rfl⟩
       · cases hd
     obtain ⟨hfl, rfl⟩ := hfl
-    exact ⟨w, hwA, hdf s hs hp hfl (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,
+    exact ⟨w, hwA, hdf.calls s hs hp hfl (fun h => by rw [h] at hps; cases hps) w hdw hwA _ hws0 hno, v, hvk,
       f, i, B', xs, xs', n, h1, h2, h3, h4, h5, h6⟩
   · unfold NoVal at hno
     push Not at hno
@@ -365,7 +365,7 @@ theorem dfltClauses_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsA
     (hL : LinkTruth O R r L G) (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) M)
+    (hdf : DefaultsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (dfltV O R r L) Ts M)
     (hVals : ValsHold G O R r L M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →

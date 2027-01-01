@@ -82,6 +82,7 @@ public import Inox.Joined.KindClasses
 public import Inox.Joined.LamSim
 public import Inox.Joined.LinkCodes
 public import Inox.Joined.ParamSyms
+public import Inox.Joined.Chosen
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -457,12 +458,37 @@ def Link.fnSym (L : Link) (R : InputRead) (g : Id) (k : LK) : Bool :=
     | _, _ => false
 
 open Eo SmtEval Smtm in
+/-- The counterexamples that the steps choose among the values of Inox (`chosenVals`), with the types of these. -/
+def chosenOf (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Ty) :=
+  if (rationalDefs r).isEmpty then [] else
+    chosenVals r (L.refinements R).isEmpty (Inox.Rules.valTys (dataOf r) (quantSorts r))
+
+open Eo SmtEval Smtm in
+/-- The constants of `chosenOf` have values of their types, where the steps hold in a model whose symbols of
+`Inox.Rules.valAt` tell the values of the types of `quantSorts`. -/
+theorem chosenOf_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
+    {R : InputRead} {r : TermSteps} {L : Link} (hPD : ProgData (dataOf r) (linkProgram R r L)) {M : SmtModel}
+    (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
+    (hTs : ∀ T ∈ Inox.Rules.valTys (dataOf r) (quantSorts r), FragTy (dataOf r) T →
+      Inox.Rules.ValsAt O (linkProgram R r L) (dataOf r) T M) :
+    ∀ x T, (x, T) ∈ chosenOf R r L →
+      ∃ v, __smtx_model_eval M (.UConst (nm x) (trT (dataOf r) T)) = trV (dataOf r) v ∧ HasV (dataOf r) v T := by
+  intro x T h
+  unfold chosenOf at h
+  split at h
+  · cases h
+  exact chosenVals_mem hO hty hPD hsat.1 hsat.2 (fun h => by
+    simp only [List.isEmpty_iff] at h
+    simp only [linkProgram, h, programWithR_nil]
+    exact progPlain_programWith _ _ _) hTs x T h
+
+open Eo SmtEval Smtm in
 /-- What is known of the values of the terms of the query, where the calls `J` have values where their
-guards hold (`Inox.TypedTerms.valT`). -/
+guards hold (`Inox.TypedTerms.valT`): the variables have some, as do the constants of `chosenOf`. -/
 def linkVals (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     Inox.TypedTerms.ValSig :=
   Inox.TypedTerms.queryVals (dataOf r) (sigsR r) (L.mapConsts R)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) J
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query ++ chosenOf R r L) J
 
 open Eo SmtEval Smtm in
 /-- The terms have the values that `linkVals` says in the model, for all calls that have values. -/
@@ -480,12 +506,24 @@ theorem valsHold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {R : InputRea
     (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
-      ∃ v, lookup_var (env_vars env) x = .Ok v) : ValsHold G O R r L M := by
+      ∃ v, lookup_var (env_vars env) x = .Ok v)
+    (hc : ∀ x T, (x, T) ∈ chosenOf R r L →
+      ∃ v, __smtx_model_eval M (.UConst (nm x) (trT (dataOf r) T)) = trV (dataOf r) v ∧ HasV (dataOf r) v T) :
+    ValsHold G O R r L M := by
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  exact fun J hJ => Inox.TypedTerms.queryVals_ok hO hty
-    (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) hFo hP hw hC hEnv hV hB hJ
-    hL.consts
+  refine fun J hJ => Inox.TypedTerms.queryVals_consts hO hty
+    (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) hFo hP hw hC (fun x T h => ?_) hJ hL.consts
+  rw [List.lookup_append] at h
+  cases hl : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x with
+  | some U =>
+    rw [hl] at h
+    cases h
+    exact Inox.TypedTerms.constsOk_of hEnv hV hB x _ hl
+  | none =>
+    rw [hl] at h
+    obtain ⟨v, h1, h2⟩ := hc x T (Inox.Typing.mem_of_lookup' h)
+    exact ⟨v, h2, h1⟩
 
 open Eo SmtEval Smtm in
 /-- What the conclusions of typings read (`Inox.TypedTerms.build`), given what `V` knows of the values
