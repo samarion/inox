@@ -917,4 +917,29 @@ theorem pairwise_of_groupsInOrderB {calls : Term → Bool} :
     simp only [groupsInOrderB, Bool.and_eq_true, List.all_eq_true] at h
     exact List.Pairwise.cons (fun H hH => before_of_beforeB (h.1 H hH)) (pairwise_of_groupsInOrderB h.2)
 
+/-- **A step alone is a group with an order**: the steps outside the model (the `Enables` steps of
+targets that start no call, `Typed`, `Dispatched`, `SameLambda`, the counterexamples) can each be a
+group of their own, where the check of the order of the groups (`groupsInOrderB`) places them. -/
+theorem groupOk_single (calls : Term → Bool) (st : Step) : GroupOk calls [st] := by
+  refine .inr ⟨fun _ => 0, 1, fun _ _ _ _ => Nat.zero_lt_one, fun a ha _ b hb s s' hs hs' hne _ => ?_⟩
+  rw [List.mem_singleton] at ha hb
+  subst ha hb
+  rw [hs] at hs'
+  exact absurd (Option.some.inj hs') hne
+
+/-- The steps that no instance covers as groups of one. -/
+theorem loopsCut_of_instances {calls : Term → Bool} {sts : List Step} (Is : List (List Step))
+    (hI : ∀ G ∈ Is, GroupOk calls G) (rest : List Step)
+    (hcover : ∀ st ∈ sts, (∃ G ∈ Is, st ∈ G) ∨ st ∈ rest) (Gs : List (List Step))
+    (hGs : ∀ G ∈ Gs, G ∈ Is ∨ ∃ st ∈ rest, G = [st])
+    (hall : (∀ G ∈ Is, G ∈ Gs) ∧ ∀ st ∈ rest, [st] ∈ Gs)
+    (hord : groupsInOrderB calls Gs = true) : LoopsCut calls sts := by
+  refine loopsCut_of_groups Gs (fun st hst => ?_) (fun G hG => ?_) (pairwise_of_groupsInOrderB hord)
+  · rcases hcover st hst with ⟨G, hG, h⟩ | h
+    · exact ⟨G, hall.1 G hG, h⟩
+    · exact ⟨[st], hall.2 st h, List.mem_singleton_self _⟩
+  · rcases hGs G hG with h | ⟨st, _, rfl⟩
+    · exact hI G h
+    · exact groupOk_single calls st
+
 end Inox.Rules.Coverage.Gen
