@@ -53,6 +53,27 @@ theorem ibVarTy_append {Γ Δ : List (Id × Ty)} {x : Id} :
     · simp
     · exact ih
 
+/-- The variables that an expression reads are bound alike in such contexts. -/
+theorem CtxErased.ctxVars {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (e : Expr) :
+    ctxVars Γ e = ctxVars Γ' e := by
+  unfold Joined.ctxVars
+  refine List.all_congr rfl fun x => ?_
+  have := congrArg Option.isSome (h x)
+  simpa only [Option.isSome_map] using this
+
+/-- Lambdas capture variables of declared types alike in such contexts. -/
+theorem CtxErased.declared {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') {ss : List ADTSort} (e : Expr) :
+    declared_params ss (freeTc e Γ Γ) = declared_params ss (freeTc e Γ' Γ') := by
+  have key : ∀ {Γ Γ' : List (Id × Ty)}, CtxErased Γ Γ' → declared_params ss (freeTc e Γ Γ) = true →
+      declared_params ss (freeTc e Γ' Γ') = true := fun h hd => by
+    rw [declared_freeTc_self] at hd ⊢
+    intro x T hx hf
+    have hx' := h x
+    rw [hx, Option.map_some, Option.map_eq_some_iff] at hx'
+    obtain ⟨U, hU, he⟩ := hx'
+    exact he ▸ hd x U hU hf
+  exact Bool.eq_iff_iff.mpr ⟨key h, key fun x => (h x).symm⟩
+
 theorem CtxErased.cons {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (y : Id) (T : Ty) :
     CtxErased ((y, T) :: Γ) ((y, T) :: Γ') := fun x => by
   simp only [ibVarTy]
@@ -117,7 +138,7 @@ theorem tcE_ctxErased : ∀ s, ∀ e : Expr, sizeOf e < s → pure_expr ss' e = 
       | some T => exact ih b (by omega) hp.2 _ _ (hR.cons y T)
     case Lambda ps b =>
       simp only [tcE]
-      rw [ih b (by omega) hp.2 _ _ (hR.append _)]
+      rw [ih b (by omega) hp.2 _ _ (hR.append _), hR.ctxVars, hR.declared]
     all_goals (try (casesm* _ ∧ _))
     all_goals simp (disch := first | omega | assumption) only [tcE, E, EL, EP]
 
@@ -366,7 +387,7 @@ theorem genericWith_guardInterps {is : List Interpretation}
     GenericWith ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program S ↔
       GenericWith ({ R0 with interps := is } : InputRead).program S := by
   constructor
-  · rintro ⟨h1, h2, h3, h4⟩
+  · rintro ⟨h1, h2, h3⟩
     exact ⟨(sigsOk_guardInterps is S).1 h1, fun g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b, hl⟩ =>
       h2 g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b,
         lamIn_congr (P := ({ R0 with interps := is } : InputRead).program)
@@ -375,9 +396,8 @@ theorem genericWith_guardInterps {is : List Interpretation}
         let ⟨hd, ho⟩ := h3 t ((listedLams_interps hIP (interpsPure_guardInterps hIP) S) ▸ ht)
         ⟨hd, fun ⟨GT, σ, Γ, Δ, ps, b, hl⟩ => ho ⟨GT, σ, Γ, Δ, ps, b,
           lamIn_congr (P := ({ R0 with interps := is } : InputRead).program)
-            (P' := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) rfl rfl hl⟩⟩,
-      h4⟩
-  · rintro ⟨h1, h2, h3, h4⟩
+            (P' := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) rfl rfl hl⟩⟩⟩
+  · rintro ⟨h1, h2, h3⟩
     exact ⟨(sigsOk_guardInterps is S).2 h1, fun g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b, hl⟩ =>
       h2 g nm tparams ids pts r body hg ⟨GT, σ, Γ, Δ, ps, b,
         lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
@@ -386,8 +406,7 @@ theorem genericWith_guardInterps {is : List Interpretation}
         let ⟨hd, ho⟩ := h3 t ((listedLams_interps (interpsPure_guardInterps hIP) hIP S) ▸ ht)
         ⟨hd, fun ⟨GT, σ, Γ, Δ, ps, b, hl⟩ => ho ⟨GT, σ, Γ, Δ, ps, b,
           lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
-            (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hl⟩⟩,
-      h4⟩
+            (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hl⟩⟩⟩
 
 theorem genericBodies_guardInterps {is : List Interpretation}
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
