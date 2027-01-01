@@ -32,6 +32,7 @@ public import Inox.Lowered.TypingOf
 public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
+public import Inox.Joined.StepInhab
 public import Inox.Joined.BodyLets
 public import Inox.Joined.TruthSteps
 public import Inox.Joined.ExtEval
@@ -4443,19 +4444,33 @@ position of a Boolean term, with the same results of functions (`boolStep`), or 
 wherever it is decided (`sameOperands`, or `Inox.ClosedEval.extDec` where the oracle has no opaque closures), whatever
 the variables are. -/
 def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
-  ((extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or (boolStep R.ctors R.sorts R.stepGt R.funs Γ s e)).or
+  (((extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or (boolStep R.ctors R.sorts R.stepGt R.funs Γ s e)).or
     (match s.pos, s.result with
       | [], .BooleanLiteral b =>
         if b && sameOperands R.ctors R.sorts R.stepGt R.funs R.extEq Γ e ||
             !R.exact && Inox.ClosedEval.extDec R.total R.extEq R.stepGt R.funs R.ctors R.sorts 100 .nil e == some b then
           some (.BooleanLiteral b) else none
-      | _, _ => none)
+      | _, _ => none)).or
+    -- the quantifier steps over parameters of function types whose results have values, whose
+    -- constant closures the oracle admits where it has no opaque closures (`truthCheckA`)
+    (if !R.exact && truthCheckA R.ctors R.sorts 20 R.total s.rule [] e s.result then some s.result else none)
 
 theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O.Respects) (R : InputRead)
     [Follow.AsmsSim R.program]
     (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program) (hG : ∀ e, GTSub R.program (R.stepGt e)) (Γ : List (Id × Ty)) (s : Step)
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
+  rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+  swap
+  · split at h
+    · next hc =>
+      cases h
+      obtain ⟨hx, hc⟩ := (Bool.and_eq_true _ _).mp hc
+      intro fuel env r _ ⟨vars, henv, _⟩ ht
+      exact truthCheckA_refines (P := R.program) hO hTW (hNF (by simpa using hx))
+        (fun h => by simp [InputRead.program, h, partialFns]) hc fuel env r (fun _ h => nomatch h)
+        (by subst henv; rfl) ht
+    · cases h
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
   · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
     · exact extStep_refines (P := R.program) hO hR hTW.toAnswered hG h Fs

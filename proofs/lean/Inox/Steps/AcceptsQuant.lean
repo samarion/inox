@@ -41,10 +41,19 @@ the checker doesn't take of what the simplifier makes (`SymbolOps.simpForallStep
   doesn't:
   - functions and dependent functions whose results have values other than integers, Booleans
     and the unit (`Drop.inertWit`), as `Int => String`. The semantics has a closure whose body
-    isn't a literal as a value only where `admits` admits it, so such a type has values only
-    under `Oracle.AdmitsAll`, which `certify_sound` takes and the soundness of the steps
-    (`truthCheckP_refines`, from `stepK_refines` and `stepX_refines`) doesn't; with it,
-    `fn_inhabP_det_of_admits` gives them values;
+    isn't a literal as a value only where `admits` admits it. The checker's step evaluation
+    (`Joined.InputRead.stepEv`) also runs `Joined.truthCheckA`, the same checks over `ihA`
+    (`Steps.InhabGen.truthCheckG`), which also takes the types of `Joined.inhabited`: a function
+    type whose result has a value that is the same as itself and no refinements has the constant
+    closures of that value, which assume nothing, and the oracle admits these where it has no
+    opaque closures (`Oracle.TypingWF.admitsConsts`). So `Int => String` is dropped
+    (`truthCheckA_dropSome`, `ihA_function`), under `NoOpaque`, which the step evaluation has where
+    the input isn't exact (`stepEv_refines`), and which `certify_sound` and `certifyTotal_sound`
+    both give, so their statements are unchanged. Left: dependent functions whose results aren't
+    of `inertWit`; functions whose results are of a sort with its own equality, or have
+    refinements; types that need both tests, as a tuple of such a sort and `Int => String`;
+    dependent pairs of these; and the inputs that are exact (encoded inputs whose functions take
+    functions), whose oracle may have opaque closures;
   - functions one of whose parameter types `hasInstance` says has no values (of sorts that aren't
     well-formed), and datatypes nested more than 20 deep.
   Dropping some of the parameters also needs the types of the kept ones not to read the dropped
