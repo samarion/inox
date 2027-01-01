@@ -1058,4 +1058,95 @@ theorem mergedArg_cs {s : St} (hqp : Thr s D.q p) {bm b1 tc ec ta ea : SmtTerm} 
 
 end
 
+section
+variable {o : Ops} {D : MA} {p : SmtTerm}
+
+theorem picks_args_sideR {c : Clauses} {bm b1 g : SmtTerm} {u : Bool} (hs : Side c g b1 u) :
+    ∀ {L : List (SmtTerm × SmtTerm)} {args : List SmtTerm},
+      List.Forall₂ (fun p a => ArgOkR o D c bm b1 p.1 p.2 a) L args →
+      List.Forall₂ (Picks o c g) args (L.map fun p => if u then p.1 else p.2)
+  | [], [], .nil => .nil
+  | _ :: _, _ :: _, .cons h hL => .cons (h.side hs) (picks_args_sideR hs hL)
+
+/-- **The call of the merged arguments is known under the merged blocker**: the function and the arguments are
+those of both calls, or known as merged arguments, and a call that applies the function to the first merged
+arguments picks, on each side, to the call of the first arguments of that side. -/
+theorem MergeCtxR.kn_call (hO : CallHyp o) {c : Clauses} {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
+    (hctx : MergeCtxR o D p c bm b1 tc ec tb eb bl) (hqp : Desc c D.q p) (hh : (spineOf tc).1 = (spineOf ec).1)
+    (hl : (spineOf tc).2.length = (spineOf ec).2.length) {args : List SmtTerm}
+    (hargs : List.Forall₂ (fun p a => ArgOkR o D c bm b1 p.1 p.2 a) ((spineOf tc).2.zip (spineOf ec).2) args)
+    (n : Nat) (pfx : String) (T : SmtType) :
+    Kn o D c bm (.eq (o.fresh n pfx T) (args.foldl .Apply (spineOf tc).1)) := by
+  have toT : ∀ fi, CallIn o ((spineOf tc).2.foldl .Apply (spineOf tc).1) fi → CallIn o tc fi := by
+    intro fi h; rwa [spineOf_foldl tc] at h
+  have toE : ∀ fi, CallIn o ((spineOf ec).2.foldl .Apply (spineOf tc).1) fi → CallIn o ec fi := by
+    intro fi h; rw [hh] at h; rwa [spineOf_foldl ec] at h
+  have hlen : args.length = (spineOf tc).2.length := by rw [← hargs.length_eq]; simp [hl]
+  have hT : ((spineOf tc).2.zip (spineOf ec).2).map (fun p => if true then p.1 else p.2) = (spineOf tc).2 := by
+    simp [List.map_fst_zip, hl]
+  have hE : ((spineOf tc).2.zip (spineOf ec).2).map (fun p => if false then p.1 else p.2) = (spineOf ec).2 := by
+    simp [List.map_snd_zip, hl]
+  have hq : ∀ b ∈ bl, Gen.Through c.paths c.defs D.q b := fun b hb => by
+    rcases hctx.sub b hb with hb | hb
+    · exact hqp.trans (hctx.tcalls b hb).2.2
+    · exact hqp.trans (hctx.ecalls b hb).2.2
+  obtain ⟨t0, hd⟩ := hctx.defn
+  intro fi hfi
+  obtain ⟨x, hx, hfx⟩ := hO.callIn_args (fun _ _ h => by cases h) hfi
+  simp only [argsOf, List.mem_cons, List.not_mem_nil, or_false] at hx
+  rcases hx with rfl | rfl
+  · exact (hO.callIn_fresh hfx).elim
+  rcases callIn_foldl_cases _ _ _ hfx with hf | ⟨a, ha, hf⟩ | ⟨j, hj, rfl, hc⟩
+  · refine .merge (fun _ => fi) hd .here (fun b hb _ => hq b hb) (fun _ _ _ => .refl) fun b hb _ => ?_
+    rcases hctx.sub b hb with hb | hb
+    · exact (hctx.tcalls b hb).1 fi (toT _ <| callIn_foldl_of_head hf _)
+    · exact (hctx.ecalls b hb).1 fi (toE _ <| callIn_foldl_of_head hf _)
+  · obtain ⟨p', hp, hok⟩ := forall₂_mem_right' hargs ha
+    exact hok.1 fi hf
+  · have hlj : ∀ ys : List SmtTerm, ys.length = args.length → (args.take j).length = (ys.take j).length := by
+      intro ys hy; simp [hy]
+    refine .merge (fun b => if b ∈ tb then ((spineOf tc).2.take j).foldl .Apply (spineOf tc).1
+        else ((spineOf ec).2.take j).foldl .Apply (spineOf tc).1) hd .here (fun b hb _ => hq b hb)
+        (fun b hb _ => ?_) fun b hb _ => ?_
+    · by_cases hbt : b ∈ tb
+      · simp only [hbt, ↓reduceIte]
+        have := picks_args_sideR (hctx.tcalls b hbt).2.1 hargs
+        rw [hT] at this
+        exact Picks.foldl₂ (List.forall₂_take j this) .refl
+      · simp only [hbt, ↓reduceIte]
+        have hbe := (hctx.sub b hb).resolve_left hbt
+        have := picks_args_sideR (hctx.ecalls b hbe).2.1 hargs
+        rw [hE] at this
+        exact Picks.foldl₂ (List.forall₂_take j this) .refl
+    · by_cases hbt : b ∈ tb
+      · simp only [hbt, ↓reduceIte]
+        refine (hctx.tcalls b hbt).1 _ (toT _ <| callIn_prefix _ _ j ?_)
+        rwa [← call_foldl_eq hO.toHyp (hlj _ hlen.symm)]
+      · simp only [hbt, ↓reduceIte]
+        have hbe := (hctx.sub b hb).resolve_left hbt
+        refine (hctx.ecalls b hbe).1 _ (toE _ <| callIn_prefix _ _ j ?_)
+        rwa [← call_foldl_eq hO.toHyp (hlj _ (by rw [hlen, hl]))]
+
+variable {n : Nat} (hO : CallHyp o) (hA : ArgRunS o n)
+include hO hA
+
+/-- **The merged arguments inside the run**, each an `ArgOkR` of its pair of arguments. -/
+theorem mergedArgs_cs {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm} (hb1 : Blk o b1)
+    {f : SmtTerm × SmtTerm → G SmtTerm} (hf : ∀ q, f q = G.mergedArg o (fun q a => rec o n q [] a none) b1 bm q.1 q.2) :
+    ∀ (L : List (SmtTerm × SmtTerm)) (s : St), Thr s D.q p → MergeCtxR o D p s.clauses bm b1 tc ec tb eb bl →
+      (∀ q ∈ L, (∀ fi, CallIn o q.1 fi → CallIn o tc fi) ∧ (∀ fi, CallIn o q.2 fi → CallIn o ec fi) ∧
+        NoLets q.1 ∧ NoLets q.2) →
+      CS o D p s (L.mapM f s).2 ∧
+      List.Forall₂ (fun q a => ArgOkR o D (L.mapM f s).2.clauses bm b1 q.1 q.2 a) L (L.mapM f s).1
+  | [], s, _, _, _ => ⟨CS.refl s, .nil⟩
+  | q :: L, s, hqp, hctx, hL => by
+    simp only [List.mapM_cons, bind_run', pure_run', hf q]
+    obtain ⟨h1, h2, h3, h4⟩ := hL q List.mem_cons_self
+    obtain ⟨hc1, hok1⟩ := mergedArg_cs hO hA hqp hb1 hctx h1 h2 h3 h4
+    obtain ⟨hc2, hok2⟩ := mergedArgs_cs hb1 hf L _ (hc1.thr hqp) (hctx.mono hc1.csub)
+      fun q' hq' => hL q' (List.mem_cons_of_mem _ hq')
+    exact ⟨hc1.trans hc2, .cons (hok1.mono hc2.csub) hok2⟩
+
+end
+
 end Inox.Rules.Coverage.Gen
