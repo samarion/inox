@@ -418,11 +418,34 @@ def localPassed (C : Coverage) (f : Id) : Bool :=
     | none => true
   | none => true
 
-/-- Whether a function with type parameters only passes around the values of the types that mention them,
-as every function with type parameters does (`localPassed`): its instances then take any type arguments
-without the datatype of the encoder, and so do those of the functions that it calls. -/
+/-- Whether the body of the function `f` with type parameters, without repeated ones, has a first-order element of
+each of its type parameters itself, as the invariant of a sort whose bags hold values of its type parameter does: it
+then has no entry at the elements of the coverage that are only passed around (`polyQOk_false_of_compared`). -/
+def comparesTPs (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => decide xs.Nodup && match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => xs.all fun a => c.types.any fun p => tyEq p.2 (.TypeParameter a) && C.sig.sig.foElem p.1
+      | none => false
+    | none => false
+  | none => false
+
+/-- Whether the entries of the function `f` in the coverage are all at first-order elements. -/
+def entriesFo (C : Coverage) (f : Id) : Bool :=
+  C.sig.funs.all fun e => e.1 != f || e.2.1.all (C.sig.sig.foElem ·)
+
+/-- Whether every function with type parameters only passes around the values of the types that mention them
+(`localPassed`). -/
+def allLocal (C : Coverage) : Bool := C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
+
+/-- Whether a function with type parameters only passes around the values of the types that mention them
+(`localPassed`), as every function with type parameters does, or compares those of each of its type parameters
+and has entries only at first-order elements (`comparesTPs`, `entriesFo`), as the invariant of a sort whose bags
+hold values of its type parameter does: its instances then take any type arguments without the datatype of the
+encoder, and so do those of the functions that it calls, which can't be the comparing ones at elements that are
+only passed around. -/
 def polyPassed (C : Coverage) (f : Id) : Bool :=
-  localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
+  localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1 || comparesTPs C d.1 && entriesFo C d.1
 
 /-- Whether the coverage lists the type parameter `a` of `f` as one that the body of `f` compares
 (`Coverage.bagged`, checked by `baggedCheck`): every typed instance of `f` has an argument of `okTy` there. -/
@@ -942,15 +965,24 @@ def gens (C : Coverage) : List (List Id) :=
 /-- Whether the instances of every function with type parameters keep a kind. -/
 def fixedAll (C : Coverage) (k : Kind) : Bool := (gens C).all fun xs => fixedK C xs k
 
+/-- Whether the element `l` of the coverage is of a type parameter that no first-order element has. -/
+def tparamElem (C : Coverage) (l : Nat) : Bool :=
+  match elemTy C.elems l with
+  | .TypeParameter _ => (indexOf C (elemTy C.elems l)).isNone
+  | _ => false
+
 /-- The elements of the coverage are of erased types, and of the kinds of these, and no quantifier
 ranges over those that are only passed around, which the coverage has only where every function with type
-parameters only passes around the values of the types that mention them (`localPassed`). -/
+parameters only passes around the values of the types that mention them (`localPassed`), or compares those of
+each of its type parameters and has entries only at first-order elements (`comparesTPs`, `entriesFo`), where the
+element is of a type parameter (`tparamElem`). -/
 def elemsFit (C : Coverage) : Bool :=
   (List.range (top C)).all fun l => tyEq (erase (elemTy C.elems l)) (elemTy C.elems l) &&
     (match pkind C [] (elemTy C.elems l) with
     | some k => kindEq k (C.sig.sig.elemKind l)
     | none => false) && (C.sig.sig.foElem l ||
-      !C.sig.sig.quant l && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1)
+      !C.sig.sig.quant l && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1 ||
+        comparesTPs C d.1 && entriesFo C d.1 && tparamElem C l)
 
 mutual
 /-- The types that `u` has where `T` has type parameters, position by position. -/
@@ -1118,7 +1150,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
         ((match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
           | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
           | none => false) ||
-          polyPassed C d.1 && e.2.1.all C.sig.sig.foElem && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
+          polyPassed C d.1 && allLocal C && e.2.1.all C.sig.sig.foElem && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
         C.sig.total.contains (d.1, e.2.1) == C.sig.total.contains (d.1, js))
     | _, _ => false
   | _, _ => false
@@ -2330,16 +2362,21 @@ theorem quantOf_passOf (hel : elemsOk C.plain = true) (hfit : elemsFit C = true)
   | none => simp only [passOf, hi, Option.getD_none, quantOf_passCode]
 
 /-- Where the coverage has elements that are only passed around, every function with type parameters only
-passes around the values of the types that mention them. -/
+passes around the values of the types that mention them, or compares those of each of its type parameters and has
+entries only at first-order elements, where the element is of a type parameter. -/
 theorem localPassed_of_nonFo (hfit : elemsFit C = true) {l : Nat} (hl : l < top C)
-    (hn : C.sig.sig.foElem l = false) : ∀ d ∈ C.defs, d.2.1 ≠ [] → localPassed C d.1 = true := by
+    (hn : C.sig.sig.foElem l = false) : C.sig.sig.quant l = false ∧ ∀ d ∈ C.defs, d.2.1 ≠ [] →
+      localPassed C d.1 = true ∨ (comparesTPs C d.1 = true ∧ entriesFo C d.1 = true ∧ tparamElem C l = true) := by
   simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true, Bool.or_eq_true,
     Bool.not_eq_true'] at hfit
-  have h := ((hfit l hl).2.resolve_left (by rw [hn]; decide)).2
-  intro d hd hne
-  have := h d hd
+  have h := (hfit l hl).2.resolve_left (by rw [hn]; decide)
+  refine ⟨h.1, fun d hd hne => ?_⟩
+  have := h.2 d hd
   simp only [List.isEmpty_iff] at this
-  exact this.resolve_left hne
+  rcases this with (h | h) | h
+  · exact absurd h hne
+  · exact .inl h
+  · exact .inr ⟨h.1.1, h.1.2, h.2⟩
 
 theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
     (hok : okTy C u = true) : elemsAt C (bagOf C u) = u ∧
@@ -3330,12 +3367,12 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
           have hk2 : kindOf (K_of C) u = .bool := by rw [← kindOf_erase, hu]; rfl
           rcases hcall g' tps nm itps ts u hco (by rw [subst_nils, erase_all_erase_all]; exact hi') with
             ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩ | ⟨is, h1, he, h2, -, h3⟩
-          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
-          · exact ⟨.bool, .inl rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
-          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inr ⟨he, h2⟩, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
+          · exact ⟨.bool, rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
+          · exact ⟨.bool, rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
+          · exact ⟨.bool, rfl, .inl ⟨is, by rw [h1, hk, hk2], .inr ⟨he, h2⟩, ⟨(fun h => by cases h), fun _ => h3⟩⟩⟩
         all_goals simp at hio'
       obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl hfi (by simpa using hco)
-      refine ⟨.bool, .inl rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩
+      refine ⟨.bool, rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩
       rw [h1]
       simp only [subst_types, subst_type, subst_types_tparams hnd har.symm, kindsOf, Encoded.kindOf, hgn, ite_true]
       rw [← argKinds, argKinds_K, argKinds_K, innerElems_erase, kindsOf_erase]

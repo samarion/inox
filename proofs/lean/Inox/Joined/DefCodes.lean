@@ -164,7 +164,7 @@ theorem dflt_clo [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {b :
     obtain ⟨a, rfl, ha⟩ := ibVarTy_dfltCtx hx
     rw [ha] at hv; cases hv
     exact .base (by simp [erase, baseV])
-  have h0 := KeepsAdmitted.lamsOk hO gtOk_nil hp _ _ _ .lam _ hb [] _ tyAgree_nil tysOk_nil hbd hval
+  have h0 := (KeepsAdmitted.lamsOk hO gtOk_nil hp).lams _ _ _ .lam _ hb [] _ tyAgree_nil tysOk_nil hbd hval
   have : Asked _ := ⟨h0⟩
   have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (vs := dfltVars L) [] gtOk_nil []
     (dfltCtx L) hb hbd hval tyAgree_nil

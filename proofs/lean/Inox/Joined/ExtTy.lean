@@ -530,7 +530,7 @@ instance : LeafSym P (sameResLeaf O P) := ⟨fun h => SameRes.symm h, fun h => h
 omit br in
 theorem trq_sameResLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (sameResLeaf O P)) T a b) :
     TCW O P T a ∧ TCW O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.tcv.1.weak, h.tcv.2.weak⟩⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.tcv.1.weak, h.tcv.2.weak⟩, id⟩
 
 section
 variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')

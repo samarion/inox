@@ -120,6 +120,48 @@ theorem pair_let_inv {rho ps : List IdPair} {y : Id} {a c f : Expr}
     exact ⟨_, _, _, xs, ys, rfl, h1, h2, rfl⟩
   · cases h
 
+theorem forall₂_mem_rel' {R : Expr → Expr → Prop} {b : Expr} :
+    ∀ {es fs : List Expr}, List.Forall₂ R es fs → b ∈ fs → ∃ a ∈ es, R a b
+  | _, _, .nil, h => by cases h
+  | _, _, .cons hr t, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨_, List.mem_cons_self, hr⟩
+    · obtain ⟨a, ha, r⟩ := forall₂_mem_rel' t h
+      exact ⟨a, List.mem_cons_of_mem _ ha, r⟩
+
+/-- What the second of two matching expressions assumes matches what the first one does. -/
+theorem assumed_pair {p f : Expr} (h : Assumed p f) : ∀ {rho ps : List IdPair} {e : Expr},
+    pair_expr ta tb rho e f = some ps → ∃ q rho' ps', Assumed q e ∧ pair_expr ta tb rho' q p = some ps' := by
+  induction h with
+  | here =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    exact ⟨_, _, _, .here, h1⟩
+  | kid ha _ ih =>
+    intro rho ps e h
+    obtain ⟨a, ha', qs, hq, -⟩ := forall₂_mem_rel' (pair_valKids h) ha
+    obtain ⟨q, r, s, h1, h2⟩ := ih hq
+    exact ⟨q, r, s, .kid ha' h1, h2⟩
+  | letA _ ih =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, r, s, h1, h2⟩ := ih h1
+    exact ⟨q, r, s, .letA h1, h2⟩
+  | letB _ ih =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, r, s, h1, h2⟩ := ih h2
+    exact ⟨q, r, s, .letB h1, h2⟩
+  | lam _ ih =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, r, s, h1, h2⟩ := ih h2
+    exact ⟨q, r, s, .lam h1, h2⟩
+
 theorem pair_error_inv {rho ps : List IdPair} {e : Expr} (h : pair_expr ta tb rho e .Error = some ps) :
     e = .Error := by
   cases e <;> first | rfl | (unfold pair_expr at h; simp at h)

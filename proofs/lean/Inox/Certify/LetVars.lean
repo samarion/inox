@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.LamInner
 public import Inox.Certify.OwnVars
+public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLets
 import all Inox.Semantics
 import all Cpc.Logos

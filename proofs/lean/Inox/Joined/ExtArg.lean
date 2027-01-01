@@ -52,7 +52,7 @@ instance : LeafSym P (upToLeaf O P) := ⟨fun ⟨hb, hc, n, h⟩ => ⟨hc, hb, n
 
 theorem trq_upTo_tcv {T : Ty} {a b : Value} (h : TRq (AnyAns O) P (some (upToLeaf O P)) T a b) :
     TCW O P T a ∧ TCW O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.1, h.2.1⟩⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.1, h.2.1⟩, id⟩
 
 theorem erase_unrefined {x : Id} {T : Ty} {p : Expr} : ∀ U : Ty, erase U ≠ .RefinementType x T p
   | .RefinementType _ U _, h => erase_unrefined U (by simpa only [erase] using h)

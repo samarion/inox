@@ -1291,12 +1291,8 @@ def SameWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
 /-- `lamsPure` of a lambda doesn't depend on the instances, whether the lambda type checks or not: it looks at no other lambda. -/
 theorem lamsPure_lambda {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     {ps : List Param} {b : Expr} (h : lamsPure (pCs P) (pSs P) GT σ Γ (.Lambda ps b) = true) :
-    lamsPure (pCs P) (pSs P) GT' σ Γ (.Lambda ps b) = true :=
-  partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl (fun _ _ => rfl) _ _ (Nat.lt_succ_self _) Γ
-    fun _ _ _ hm => by
-      cases hm with
-      | lam => exact partsOk_lam .lam h
-      | kid ha _ => simp [valKids] at ha
+    lamsPure (pCs P) (pSs P) GT' σ Γ (.Lambda ps b) = true := by
+  simpa only [lamsPure, partsOk] using h
 
 /-- The instances of `LamWf` are among some that Inox accepts, with which it holds too. -/
 theorem LamWf.ok {R : InputRead} (hX : InstsExt R) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}

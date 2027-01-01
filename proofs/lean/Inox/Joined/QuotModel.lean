@@ -740,7 +740,7 @@ theorem final_of_solution [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.So
     (fun p hp => (hvT p hp).imp_left fun h => ⟨h, trivial⟩) hvsT
   obtain ⟨q0, h0, rfl⟩ := List.mem_map.mp hq'
   obtain ⟨n, hn⟩ := hq q0 h0
-  refine (finalOf_refines hO hEC hRsp R hTW hG q0 _ _ _ (fun f hf => ?_)
+  refine (finalOf_refines hO hEC hRsp R hTW InterpsOk.noOpaque hG q0 _ _ _ (fun f hf => ?_)
     (ctx_hold (E := fun _ => R.bindsOf vs) hO hTW hvsT hbs) hn).elim fun _ => inlineCalls_truth hO hRsp hTW _
   rcases List.mem_append.mp hf with hf | hf
   · exact varFacts_hold (E := fun _ => R.bindsOf vs) hO hTW hvsT hbs n f hf
@@ -1358,8 +1358,8 @@ lowers in the semantics (`hRT`).
 The function values of the variables are closures of `F`, which the assumption takes as answered by
 their results, congruent and with results of their types (`hfv`), and those that the values of the
 variables hold are of `I` (`hI`). Their dispatchers take arguments of the types `N`, which are flat. -/
-theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
+theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingFull R.program)
+    (hTQ : O.TypingFull (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
     (hEC : O.ExtCoherent)
@@ -1479,6 +1479,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) vs' := by
+  have hNO := hTW.noOpaque
+  replace hTW := hTW.toTypingWF
   have hchk0 := hchk
   simp only [firstOrderCheck, Bool.and_eq_true, List.all_eq_true] at hchk0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl0, -⟩, hFO⟩, -⟩, hvT0⟩, -⟩, -⟩, -, hsafe, -⟩, -, hlc⟩ := hchk0
@@ -1797,7 +1799,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
       (hIS fun _ _ => rfl) hLem (fun _ h _ => by
         rw [show (L.sig R).holdsP _ = (L.quots.isNone && _) from rfl, hQL] at h; cases h)
-      (fun _ => by simp [Link.sig, hQL])
+      (fun _ => by simp [Link.sig, hQL]) (fun _ => rfl)
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
@@ -1887,7 +1889,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · next g' =>
         obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
           cases he : erase (L.dTy R g') <;> rw [he] at h <;> first | exact ⟨_, _, rfl⟩ | simp [dataT] at h
-        exact argKind_fn (noOpaque_of_typingWF hTW) (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
+        exact argKind_fn hNO (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
           ⟨he ▸ codeTy_val hv.1, (hv.2.2 _ _ he).1⟩
       · cases h
   have hjf : L.jf = [] := by
@@ -2525,7 +2527,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
       (fun g hg _ _ v hn => typingSyms_true hsrc0 hg ((ansGraph_none (hansT g hg)).trans (hGt g hg)) hn v) hGmL)
     source := source_ansGraph hnone hIn.src hLem (fun _ => hIS fun _ h => ansGraph_none h)
-      (qtysOk_none fun _ => by simp [Link.sig, hQL])
+      (qtysOk_none fun _ => by simp [Link.sig, hQL]) (fun _ => rfl)
     applies := hAps
     selects := hSel
     apps := hAp.answered hnone
@@ -2755,7 +2757,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F)
     (fun _ _ _ _ _ h hk => linkGraph_abs hnone h hk) hBase.lowers
     (hIn.answered hnone (fun _ => hIS fun _ h => ansGraph_none h)
-      (qtysOk_none fun _ => by simp [Link.sig, hQL]) hLem) hBase.typing
+      (qtysOk_none fun _ => by simp [Link.sig, hQL]) hLem (fun _ => rfl)) hBase.typing
     (fun s hs => by
       cases h : Q.ans.contains s.name with
       | true => exact .inr (graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0

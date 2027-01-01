@@ -18,15 +18,21 @@ The encoded input is total (`Re.total`) and has no assumptions (`C.sig.asms = fa
 
 ## Why neither route extends locally
 
-`ResultsRefined` (Joined/Read.lean) asks for refined results at all arguments that are `TCV` of the
-parameter types without refinements, so for `f'` any type-checked closure of the encoded program, not only
-encodings of closures of the input.
+`ResultsRefined` (Joined/Read.lean) asks for refined results at all arguments of `ArgOf`, whose closures are `TCV`
+of the parameter types without refinements. `TCV` asks of a closure `CloAsk (Ask.admitted O P)`: admitted at the type
+of functions, or at `opaqueTy`, where it is admissible and opaque (`opaqueAsk`, Joined/TypedClosures.lean). At the
+types of `exactFns C` the oracle of the encoded program (`varOracle`, `encOracle`) admits at the type of functions only
+the encodings of the input's functions (`encAdmits`, `EncodesFn`, FnAdmit.lean), but at `opaqueTy` it admits every
+closure (`tagAdmits`), and every closure of these types is opaque (`varOracle_opaque`, VarKeepsOf.lean). So `ArgOf`
+in the encoded program holds of every admissible closure `f'` of these types, not only of encodings.
 
 - `resultsRefCheck` gets these results from the input (`result_back`, RefTypes.lean): it needs each encoded
   argument to come from an argument of the input (`ArgAlike.back`), which needs `have_types` of the encoded
-  arguments; `argTyOk` gives it from `OfTy`. A closure `f'` of the encoded program that is no encoding (it may
-  read the trees of encoded bags) has no counterpart, so the refinement `f' n < y` of `enc(c)`'s result isn't
-  known there. This route can't take function parameters.
+  arguments, which `argTyOk` gives from `OfTy`. For dep4 every other part of `resultsRefCheck` holds (probe
+  below). Allowing a parameter of a type of `exactFns C` doesn't work: an opaque `f'` that is no encoding (one
+  that reads the trees of encoded bags, say) has no counterpart in the input, and the refinement `f' n < y` of
+  `enc(c)`'s result isn't known there. `have_types` of `f'` doesn't hold either: `varOracle_typed` gives
+  `function_has_type` but not termination, which `has_type` at a type of functions also asks.
 - The guard route (`guardWrap`, `setGuard`) makes the encoded body check `f' n < y`, so the encoded results are
   refined at all arguments. But `Rel` of closures is syntactic (`Rel.closure`, `Encodes` of the bodies), so the
   input's interpretation is first replaced by a guarded one (`guardInterps`), and the queries have to keep their
@@ -53,3 +59,29 @@ encodings of closures of the input.
   `noCloV`. Large, and new framework.
 - Or a different encoded interpretation than a guarded body, which still has to be an expression of the
   encoded program refined at closures that encode nothing.
+
+## Probe (Diag.lean of bag-invariants-diagnosis, with the parts of `unintCallOk`), on captured-lambdas + 7d6b6adb5
+
+dep4: `exactFns [(-> Int Int), (-> T Int), (-> Int Int), (-> T Int), (-> Int (-> Int Int) Int), (-> Int Int)]`,
+`total true asms false`; for `u`: `interpTy true resArg false resRef false guard false guardCore true noFn false
+paramsArg false`, and within `resultsRefCheck` `argFn true scope true resTy true`. So `unintCallOk` fails only on
+the parameters: `argTyOk` for `resultsRefCheck`, `guardNoFn` for `guardCheck`.
+
+dep5 (partial functions): `varsOf` passes on that base; the encoding thread found that the link's check of the query
+expressions (item 3 of `linkCheck`) fails because `u` isn't in `InputRead.refined`, which `guardCheck` decides.
+
+## dep5, under partial functions
+
+`guardCheck` asks two things that dep5 breaks: `guardNoFn` (the parameter `f`) and, as the input is partial,
+`guardParamsOk` (the parameter `n` is refined).
+
+- Evaluating the refinement in an environment of related closures (`Rel` of the encoding, admitted closures applied
+  to related arguments) is what relates the guard `p` of the input to `p'` of the encoded input. `encodes_truth`
+  and `holds_fwd` (BagInput/InvFwd.lean) already do this for any kinds in `Γ`, functions included. That isn't where
+  the proof stops. It stops in the input alone: the guarded interpretations (`guardInterps`) have to agree with
+  the original ones (`GuardHolds`, `interpsAgreeAt_guard`), and the guard that applies `f` meets the fuel obstacle
+  above. Partial functions don't remove it. The example `h k = u(k, λj. h j)` is the same at `k > 0`, where the
+  refinement of `n` holds and the typing of the interpretation asks for refined results.
+- A refined parameter alone (`guardParamsOk`) might be handled. Where a call of `u` checks the refinements of its
+  arguments, the guard is only reached where they hold and the typing of the interpretation gives a refined
+  result. But dep5 also needs the function parameter, so this alone doesn't accept it.

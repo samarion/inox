@@ -594,11 +594,6 @@ theorem pure_guardedBodyG {C : Coverage} {R0 Re : InputRead} {f : Id} {tps : Lis
 def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
   R0.unintTys.all fun p => !guardCheck C R0 Re p.1
 
-/-- The encoded input `Re` that says of the uninterpreted functions whose interpretations check the refinements
-of their results (`guardCheck`) that their results are refined at all arguments (`InputRead.refined`). -/
-def refinedIn (C : Coverage) (R0 Re : InputRead) : InputRead :=
-  { Re with refined := (Re.unintTys.map (·.1)).filter (guardCheck C R0 Re) }
-
 /-- The interpretations `is` of the uninterpreted functions that `guardCheck` accepts have results of the type of
 their results, refinements included, at all arguments of the types of their parameters without refinements
 (`ResultsRefined`): under total functions, the typing of the interpretations says so, and otherwise the types of

@@ -207,7 +207,7 @@ def lamValued (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
     typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) (typedHeads R W V (R.stepGt (.Lambda ps b)))
-      200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
+      R.admits 200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
     lamNeed R L c kd as ps b
 
 /-- The body `b` of a lambda of the parameters `ps`, which captures `as`, has values at arguments of the
@@ -226,11 +226,11 @@ def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
         (parTF R) (param_ids ps) Ts) ((param_ids ps).zip Ts ++ Γ) b &&
     lamsPure R.ctors R.sorts (R.stepGt (.Lambda ps b)) [] ((param_ids ps).zip Ts ++ Γ) b
 
-/-- The body `b` of a lambda of integers and Booleans has values, by `tk`. -/
+/-- The body `b` of a lambda of integers and Booleans has values, by `tk`, where the oracle has no opaque closures. -/
 def lamTk (R : InputRead) (kd : Id → LK) (as : List (Id × Id)) (ps : List Param) (b : Expr)
     (Ts : List Ty) (U : Ty) : Bool :=
   match Ts.mapM skOf, skOf U with
-  | some ks, some k => (param_ids ps).length == ks.length &&
+  | some ks, some k => !R.exact && (param_ids ps).length == ks.length &&
       ((tk false (fkOf false R.program) ((param_ids ps).zip ks ++ capKinds kd as) b).map (·.1)) ==
         some k
   | _, _ => false
@@ -493,7 +493,8 @@ theorem capHeads_ok [FunTyping] {O : Oracle} {R : InputRead} {L : Link} (hTW : O
 
 omit [ByResults] in
 /-- The lambdas of `lamTk` are of their types. -/
-theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program)
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     {S : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has S Cd (kd p.1) w)
@@ -507,8 +508,8 @@ theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   next ks k hks hk =>
   simp only [Bool.and_eq_true, beq_iff_eq, Option.map_eq_some_iff, Prod.exists, exists_and_right,
     exists_eq_right] at hc
-  obtain ⟨hl, n, hb⟩ := hc
-  exact typed_lam hO hTW htcv (mapM_skOf hks) hk (fkOf_ok false _) (envK_capKinds h) hl hb E
+  obtain ⟨⟨hx, hl⟩, n, hb⟩ := hc
+  exact typed_lam hO hTW (InterpsOk.noOpaque (by simpa using hx)) htcv (mapM_skOf hks) hk (fkOf_ok false _) (envK_capKinds h) hl hb E
 
 /-- The closures of the lambdas of `lamNeed` are ones that the typings need. -/
 theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
@@ -520,7 +521,7 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
     {ps : List Param} {b : Expr} (hfv : ∀ x, occurs_free x (.Lambda ps b) = true → ∃ p ∈ as, p.1 = x)
     (hc : lamNeed R L c kd as ps b = true) :
     O.AdmitNeed R.program (.ClosureV ps b (.Env [] vs)) := by
-  by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
+  by_cases hN : O.AdmitsAny R.program ∨ progPartial R.program = true
   · exact hN.elim .inl fun h => .inr (.inl h)
   simp only [lamNeed, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hc
   rcases hc with hc | ⟨hcap, hb⟩
@@ -565,7 +566,7 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   obtain ⟨⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩, hnd⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
   exact hTW.detC _ _ (typedAs_clo hO hRsp hTW hW (stepGt_sub hO hTW (.Lambda ps b))
-    (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda ps b)) hRsp hW hV) (fun _ _ _ => HeadV.typed) hV
+    (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda ps b)) hRsp hW hV) (fun _ _ _ => HeadV.typed) InterpsOk.admits hV
     (parTF_ok hO hTW hD) 200 tyAgree_nil
     hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
     (fun x hx => by

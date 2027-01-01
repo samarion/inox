@@ -1010,7 +1010,7 @@ theorem TypesDetR.det (h : TypesDetR O P) : TypesDet O P :=
   ⟨fun hT ha => h.fn (st := false) (knR_of_kn _ hT) ha⟩
 
 section
-variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hD : TypesDetR O P) (hA : ApplyMono O P)
+variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingFull P) (hD : TypesDetR O P) (hA : ApplyMono O P)
 include hO hTW hD hA
 
 /-- `PerOkN` of the types of `knR` of a depth at most `M`, where `PerOk` holds of those of smaller

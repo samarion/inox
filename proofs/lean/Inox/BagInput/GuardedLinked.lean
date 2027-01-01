@@ -113,7 +113,9 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
     (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
-      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
+      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := js } Re).program
+        (lamEntries (withMerges C Re))) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX
@@ -124,14 +126,15 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
 /-- **`no_solution_of_admCheck_any` where the encoded input only has no congruent solutions**: where the
 variables of the encoded input are of types of `congruentTysB`, its solutions are congruent wherever the
 representations of its quotients make values of their types in the empty environment
-(`congruentValues_of_solution`), so that `hno` only has to refute those. -/
+(`congruentValues_of_solution`), so that `hno` only has to refute those. The oracle admits
+every closure (`exactFns`). -/
 theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
-    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
-    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (hx : exactFns C = [])
+    (is : List Interpretation) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hX : GuardTransfer O C R0 Re is)
     (hck : congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) = true)
-    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
+    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingFull Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
@@ -144,7 +147,7 @@ theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
         (withInterps C { R0 with interps := js } Re).tyOf p.1 p.2) = true := fun js => by
     refine (congruentTysB_congr ?_ ?_ ?_ _).trans hck <;> rfl
   exact no_solution_of_admCheck_any hO h hK is hit hX
-    fun js O1 h1 h2 h3 h4 h5 h6 h7 vs hs => hno js O1 h1 h2 h3 h4 h5 h6 h7 vs
+    fun js O1 h1 h2 h3 h4 h5 h6 h7 h8 _ vs hs => hno js O1 h1 h2 h3 (fun Q => { h4 Q with noOpaque := h8 hx Q }) h5 h6 h7 vs
       (fun hRC => congruentValues_of_solution h1 h2 (h4 _) (hck' js) hRC hs) hs
 
 end Inox.BagInput

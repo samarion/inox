@@ -65,7 +65,7 @@ end
 
 /-- The variables of the quantifier of `ps` and `b` can be ones of the input `R`, and have values where it isn't negated. -/
 def posOk (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
-  negOk false R ps && (param_types ps).all (hasValue R.ctors R.sorts) &&
+  negOk false R ps && (param_types ps).all (hasValue (!R.exact) R.ctors R.sorts) &&
     (param_ids ps).all fun w => !occurs_free w (.Forall ps b)
 
 /-- The input `R` with the variables of the first quantifier of `posNegs` of its constraints, of types that have values. -/
@@ -265,7 +265,7 @@ theorem inputSolution_openPosFirst {O : Oracle} (hO : O.Sound) {R R' : InputRead
       obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
       rw [hc] at hxs
       exact ⟨xs, params_closed hO hTW he hxs, m1, .inl (finst_ok hm1).1⟩
-    · obtain ⟨xs, hxs, -⟩ := hasValues_typed hO hTW (Ts := param_types ps) hval
+    · obtain ⟨xs, hxs, -⟩ := hasValues_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (Ts := param_types ps) hval
       refine ⟨xs, hxs, ?_⟩
       have hf' := fun m h => hf ⟨m, h⟩
       by_cases ht : R.total = true ∧ ∃ m, ftruth noGraph O R.program m (.Env [] bs) (.Forall ps b) = .Ok true
@@ -328,7 +328,7 @@ theorem inputSolution_openPosAll {O : Oracle} (hO : O.Sound) : ∀ {n : Nat} {R 
       have : KeepsAdmitted O R'.program := hP ▸ hK
       have : InterpsOk O R' := by
         obtain ⟨qs, vars, rfl⟩ := openPosFirst_vars hR'
-        exact ⟨hI.typed, hI.fit⟩
+        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
       obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO (n := n) (hP ▸ hTW) (hP ▸ hR) hx
       exact ⟨xs ++ ys, by rwa [← List.append_assoc]⟩
     · exact ⟨[], by simpa using h⟩
@@ -442,7 +442,8 @@ theorem inputSolution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
   obtain ⟨hvs, bs, hbs, -⟩ := id h
   have : KeepsAdmitted O ({ R with query := R.query.map R.steppedOf } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.query.map R.steppedOf } :=
-    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
+    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
+      InterpsOk.lams (R := R)⟩
   obtain ⟨hP, xs, hx, -⟩ := inputSolution_openAll hO (nf := false) (n := 100)
     (R := { R with query := R.query.map R.steppedOf }) hTW hR ⟨hvs, bs, hbs, fun q hq => by
       obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
@@ -452,7 +453,8 @@ theorem inputSolution_opened {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
   have hI : InterpsOk O (InputRead.openAll false 100 { R with query := R.query.map R.steppedOf }) := by
     obtain ⟨qs, vars, h⟩ := openAll_shape (nf := false) 100 { R with query := R.query.map R.steppedOf }
     rw [h]
-    exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
+    exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
+      InterpsOk.lams (R := R)⟩
   obtain ⟨ys, hy⟩ := inputSolution_openPosAll hO (n := 100) (by rw [hP]; exact hTW) (by rw [hP]; exact hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 

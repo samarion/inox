@@ -6,6 +6,7 @@ public import Inox.Certify.OpReadings
 public import Inox.Certify.TermLets
 public import Inox.Certify.MissingDefs
 public import Inox.Certify.Trust
+public import Inox.Certify.Used
 public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
@@ -32,7 +33,7 @@ public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
 public import Inox.BagInput.Linked
-public import Inox.BagInput.InterpCalls
+public import Inox.BagInput.FnResults
 public import Inox.BagInput.GuardedChecks
 import all Inox.Semantics
 import all Cpc.Logos
@@ -495,8 +496,7 @@ theorem defChoices_same {facts : Bool} {r r' : TermSteps} (h : r' ∈ defChoices
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
-and in an order where each target comes with what it means (`arranged`), also where fewer targets mean that their calls give
-values (`openStarts`), and then with the values of
+and in an order where each target comes with what it means (`arranged`), and then with the values of
 instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
 constants (`okSkolems`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
@@ -506,11 +506,9 @@ def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
-  let rk : TermSteps := { rg with skolems := okSkolems R rg L }
+  let rk : TermSteps := { rg with skolems := okSkolems rg }
   let rs := (startChoices r).map fun starts => { rk with starts }
-  (rs ++ rs.filterMap Inox.Rules.strictInsts).flatMap fun r =>
-    let ra := Inox.Rules.arranged r
-    ra :: (Inox.Rules.openStarts ra).toList
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
 
 /-- `choicesOn` of the steps `r`, and where the intended model of these isn't shown to exist, also of those of
 `trueDefs`, and then of those of `premFacts`. -/
@@ -533,13 +531,8 @@ theorem choicesOn_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
   obtain ⟨b, -, h⟩ := List.mem_flatMap.mp h
   have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
-  obtain ⟨r1, h1, h⟩ := List.mem_flatMap.mp h
-  have hr' : r'.assums = r1.assums ∧ r'.trusted = r1.trusted := by
-    rcases List.mem_cons.mp h with rfl | h
-    · exact Inox.Rules.arranged_same r1
-    · obtain ⟨h2, h3⟩ := Inox.Rules.openStarts_same (Option.mem_toList.mp h)
-      exact ⟨h2.trans (Inox.Rules.arranged_assums r1), h3.trans (Inox.Rules.arranged_trusted r1)⟩
-  rw [hr'.1, hr'.2, (key true r).1, (key true r).2]
+  obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
+  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
   replace hr := And.intro (hr.1.trans hb.1) (hr.2.trans hb.2)
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
@@ -780,19 +773,46 @@ def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : 
     if r'.query.length == r.query.length then none else
       armsWhy certificate checked (withVars r' (varConsts certificate checked)) Rs
 
-/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types
-without functions (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,
-which the encoder interprets (`Inox.BagInput.encInterps`), any for those with type parameters that it interprets
-(`closedResTy`), and those of the functions that it adds (`Inox.BagInput.addedInterps`). Then the interpretations of `Re`, where they are typed, meet
-`InputRead.CallsTyped` (`callsTyped_of_foResults`). Where results hold functions, nothing tells that these
-have results of their types at all arguments. -/
-def foResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
-  !Re.total || Re.unintTys.all fun (f, tparams, T) =>
-    (!tparams.isEmpty || foResTy Re.ctors Re.sorts T) &&
-    (!(Inox.BagInput.unintTParams C f).isSome || closedResTy Re.ctors Re.sorts T) &&
+/-- The type of function values `T` has results of a type without functions (`foResTy`), or of a type of `L`. -/
+def resInB (cs : List Constructor) (ss : List ADTSort) (L : List Ty) (T : Ty) : Bool :=
+  foResTy cs ss T || (Inox.Joined.fnResTy T).any (Inox.Joined.memTy · L)
+
+/-- The type of function values `T` has results of a type without type parameters, refinements and dependent
+types (`Inox.TypeSubst.plainTy`), which type arguments keep. -/
+def plainResTy : Ty → Bool
+  | .FunctionType _ U | .PiType _ U => Inox.TypeSubst.plainTy U
+  | _ => false
+
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types without
+functions (`foResTy`), or of types of `L` (`resInB`), at the type arguments of their interpretations: none for those
+without type parameters, which the encoder interprets (`Inox.BagInput.encInterps`), any for those with type
+parameters that it interprets (`closedResTy`, or `plainResTy`), and those of the functions that it adds
+(`Inox.BagInput.addedInterps`). The resolved types of `L` are closed under the parts of values and the results of
+function values, at which function values have results of their types (`Inox.Joined.closedTysB`). -/
+def fnResultsCheckWith (C : Inox.Input.Coverage) (Re : InputRead) (L : List Ty) : Bool :=
+  !Re.total || Inox.Joined.closedTysB Re.ctors Re.sorts L && Re.unintTys.all fun (f, tparams, T) =>
+    (!tparams.isEmpty || resInB Re.ctors Re.sorts L T) &&
+    (!(Inox.BagInput.unintTParams C f).isSome || closedResTy Re.ctors Re.sorts T ||
+      plainResTy T && resInB Re.ctors Re.sorts L T) &&
     (Inox.BagInput.addedInterps C.names C.plain.sig Re).all fun
       | .Interpretation g tps _ _ _ _ => g != f || tparams.length != tps.length ||
-        foResTy Re.ctors Re.sorts (tyAt (tparams.zip tps) T)
+        resInB Re.ctors Re.sorts L (tyAt (tparams.zip tps) T)
+
+/-- The types that the results of the uninterpreted functions of `Re` reach, at the type arguments of the
+interpretations that the encoder adds, in at most 2000 steps. -/
+def fnResultTys (C : Inox.Input.Coverage) (Re : InputRead) : List Ty :=
+  Inox.Joined.closeTys Re.ctors Re.sorts 2000 (Re.unintTys.flatMap fun (f, tparams, T) =>
+    (Inox.Joined.fnResTy T).toList ++ (Inox.BagInput.addedInterps C.names C.plain.sig Re).flatMap fun
+      | .Interpretation g tps _ _ _ _ =>
+        if g == f && tparams.length == tps.length then (Inox.Joined.fnResTy (tyAt (tparams.zip tps) T)).toList
+        else []) []
+
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of types without
+functions, or of types whose function values have results of their types at all arguments that their closures
+take, as the types that these results reach do (`fnResultsCheckWith`, at the types of `fnResultTys`). Then the
+interpretations of `Re`, where they are typed, meet `InputRead.CallsTyped` (`Inox.Joined.callsTyped_of_closed`). -/
+def fnResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
+  fnResultsCheckWith C Re (fnResultTys C Re)
 
 /-- The check of the quotients of the encoded input `Re` (`selfsB`), at the names of the encoder of its
 coverage. -/
@@ -840,17 +860,20 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
 the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
-whose results hold no functions under total functions (`foResultsCheck`), and without variables of
+whose results hold no functions or are of types whose function values have typed results, under total
+functions (`fnResultsCheck`), and without variables of
 `InputRead.selfs` or with quotients whose laws hold (`selfsB`), where no interpretation is guarded
 (`Inox.BagInput.guardsUnused`) or the checks of the guarded interpretations hold (`Inox.BagInput.queryGuardOk` and
-the classes of the types that the guards read). -/
+the classes of the types that the guards read). Where functions take functions or quantifiers range over them
+(`Inox.BagInput.exactFns`), the oracle of `Re` may have closures that it doesn't admit, and the reading says so
+(`Inox.BagInput.refinedIn`, `InputRead.exact`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   (encodedReadings certificate).findSome? fun Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re &&
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && fnResultsCheck C Re &&
         selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re && (Inox.BagInput.guardsUnused C R0 Re ||
           Inox.BagInput.queryGuardOk R0 && Inox.Joined.fieldsClassCheck R0.ctors R0.sorts &&
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
@@ -933,6 +956,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
+  let r := oneEach r
   (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls (eqvs := true) R r
       (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
@@ -968,7 +992,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked (usedSteps checked r) none)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked (quotSteps checked r) none)
     | .error _ => none
   | .error _ => none
 
@@ -983,15 +1007,43 @@ def encodedQuotsOk (L : Inox.BagInput.BagLink) (Re : InputRead) : Bool :=
       Inox.BagInput.uintsCongruentB Re.negated) &&
     Inox.BagInput.eqCtorsB Re.program
 
+/-- `e` with the atom `x` renamed `y`, binders included. -/
+def renameAtomS (x y : String) : Logos.Sexp → Logos.Sexp
+  | .atom a => .atom (if a == x then y else a)
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => renameAtomS x y e)
+
+/-- `e` where the variable of each `let` of one variable whose body is an assumption that reads it is named as
+those of the source expressions (`src.let`), so that the reading of the equations keeps the `let` around the
+assumption (`markAssumes`), as the input has it, instead of inlining its value. -/
+partial def keepAssumeLets : Logos.Sexp → Logos.Sexp
+  | .expr [.atom "let", .expr [.expr [.atom x, v]], body] =>
+    let keep := !x.startsWith "src.let" && match body with
+      | .expr [.atom "assume", c, _] => mentionsAtomS x c
+      | _ => false
+    if keep then
+      let y := "src.let." ++ x
+      .expr [.atom "let", .expr [.expr [.atom y, keepAssumeLets v]], keepAssumeLets (renameAtomS x y body)]
+    else .expr [.atom "let", .expr [.expr [.atom x, keepAssumeLets v]], keepAssumeLets body]
+  | .expr es => .expr (es.map keepAssumeLets)
+  | a => a
+
+/-- `checked`, where `kl`, with the lets of its functions around assumptions that read them kept (`keepAssumeLets`):
+a second reading, for the functions whose bodies evaluate such a value only after a call that may not halt. -/
+def keepLetsIf (kl : Bool) (checked : Checked) : Checked :=
+  if kl then { checked with sources := checked.sources.map keepAssumeLets } else checked
+
+/-- Whether `keepAssumeLets` keeps a let of the functions of `checked`, so that `keepLetsIf` reads them another way. -/
+def keepsLets (checked : Checked) : Bool := checked.sources.any fun s => !(keepAssumeLets s == s)
+
 /-- The arms of the input with bags that its constraints compare: that of the encoded input `Re` with quotients
 (`quotNegWhy`), where a solution of the input `R0` gives one of `Re` (`Inox.BagInput.varsOf`) and evaluation keeps
 closures admissible in both (`Inox.BagInput.admCheck`), as in `varsWhy`. The steps are read with the classes of the
 constructions of the quotients of `Re` (`quotientRead`), whose laws are those of the bags (`encodedQuotsB`), and the
 solver assumes nothing else of the quotients of `Re`. -/
-def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) (kl : Bool := false) : Option String :=
   let _ : ByResults := ⟨false, [], []⟩
   let encoded := encodedInput certificate
-  let checked := quotientRead encoded checked
+  let checked := keepLetsIf kl (quotientRead encoded checked)
   match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
       (quotientHints encoded checked) with
   | .ok r =>
@@ -1000,7 +1052,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
       let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
       match Inox.BagInput.varsOf certificate R0 Re with
       | some (L, C) =>
-        if Inox.BagInput.admCheck L C R0 Re && encodedQuotsOk L Re &&
+        if Inox.BagInput.admCheck L C R0 Re && (Inox.BagInput.exactFns C).isEmpty && encodedQuotsOk L Re &&
             Inox.BagInput.encNoCloCheck C R0 Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) &&
             (Inox.BagInput.guardsUnused C R0 Re ||
@@ -1008,7 +1060,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
               Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-          (quotNegWhy encoded checked r (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+          (quotNegWhy encoded checked (quotSteps checked r) (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
@@ -1019,10 +1071,10 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
 of `Re` with quotients (`quotNegWhy`), as in `encodedQuotWhy`. The interpretations are of the types that `Re`
 declares (`Inox.BagInput.interpDeclared`), and the values of the variables of `Re` are congruent by their types
 (`Inox.BagInput.congruentTysB`). -/
-def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) : Option String :=
+def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRead) (kl : Bool := false) : Option String :=
   let _ : ByResults := ⟨false, [], []⟩
   let encoded := encodedInput certificate
-  let checked := quotientRead encoded checked
+  let checked := keepLetsIf kl (quotientRead encoded checked)
   match termSteps checked ((tupleNames encoded).map fun s => s.toList.map Char.toNat)
       (quotientHints encoded checked) with
   | .ok r =>
@@ -1038,16 +1090,20 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
             (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
             encodedQuotsOk L Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
-          (quotNegWhy encoded checked r (some (encodedLams L)) Re).map fun _ =>
+          (quotNegWhy encoded checked (quotSteps checked r) (some (encodedLams L)) Re).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
   | .error _ => none
 
-/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate. -/
+/-- `encodedQuotWhy` and `encodedBagsWhy` of the input of the certificate, with the lets of its functions around
+assumptions inlined, and then kept (`keepLetsIf`). -/
 def encodedWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   match readInputKinds certificate with
-  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0
+  | .ok (R0, _, _) => encodedQuotWhy certificate checked R0 <|> encodedBagsWhy certificate checked R0 <|>
+    -- the reading that keeps the lets around assumptions, where the one that inlines them isn't linked
+    if keepsLets checked then encodedQuotWhy certificate checked R0 true <|> encodedBagsWhy certificate checked R0 true
+    else none
   | .error _ => none
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a

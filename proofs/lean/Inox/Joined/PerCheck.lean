@@ -433,6 +433,7 @@ theorem trp_left {S : FnSpec O P} : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : T
   | _, _, _, _, _, .sem (hs := hs) h ha _, e => by
     cases e; exact .sem (hs := hs) ⟨h.1, perT_left h.2⟩ ha ha
   | _, _, _, _, _, .prop (hsd := hs) .., e => (hs.out _ e).1.elim
+  | _, _, _, _, _, .any (hs := hs), e => by cases e; exact hs.2.elim
   | _, _, _, _, _, .clo (hsd := hs) .., e => (hs.out _ e).1.elim
   | _, _, _, _, _, .set h hok, e => .set (trep_left h e) ⟨hok.1, hok.1⟩
   | _, _, _, _, _, .bag (hsd := hs) h, e => .bag (hsd := hs) (trbp_left h e)

@@ -127,7 +127,7 @@ def grouped (ps : List Param) (b : Expr) : Option Expr :=
 the parameters `ps`, with the same results where its variables have values of the types `Γ` and the facts
 `Fs0` hold, `b` first, and these with their sums and products grouped by what the lambda captures (`grouped`). -/
 def sameBodies (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
-  let bs := b :: if asmsFixed R.program then simpBodies R (bothStep R Γ Fs0) [] ps b else []
+  let bs := b :: if asmsInvsFixed R.program then simpBodies R (bothStep R Γ Fs0) [] ps b else []
   bs ++ bs.filterMap (grouped ps)
 
 section
@@ -245,7 +245,7 @@ theorem sameBodies_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.prog
     ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
   have rf : ∀ e, ValsTo O R.program Γ Fs e e ∧ ValsTo O R.program Γ Fs e e := fun e =>
     ⟨fun _ _ _ _ m _ hv => ⟨m, hv⟩, fun _ _ _ _ m _ hv => ⟨m, hv⟩⟩
-  have hb : ∀ c ∈ b :: (if asmsFixed R.program then simpBodies R (bothStep R Γ Fs) [] ps b else []), ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
+  have hb : ∀ c ∈ b :: (if asmsInvsFixed R.program then simpBodies R (bothStep R Γ Fs) [] ps b else []), ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
     intro c h
     rcases List.mem_cons.mp h with rfl | h
     · exact rf _

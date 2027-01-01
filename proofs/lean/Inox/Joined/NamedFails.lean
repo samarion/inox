@@ -101,7 +101,8 @@ theorem inputSolution_addFail {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R
       obtain ⟨xs, hxs, m1, hm1⟩ := forall_false hO hf
       rw [hc] at hxs
       exact ⟨xs, params_closed hO hTW he hxs, m1, .inr (finst_ok hm1).1⟩
-    · obtain ⟨xs, hxs, -⟩ := hasValues_typed hO hTW (Ts := param_types ps) hval
+    · obtain ⟨xs, hxs, -⟩ := hasValues_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h))
+        (Ts := param_types ps) hval
       exact ⟨xs, hxs, 0, .inl rfl⟩
   have hxl : (param_ids ps).length = xs.length :=
     hlen.trans ((Inox.Lowered.have_types_iff hO hTW).1 hxs).length_eq.symm
@@ -187,7 +188,7 @@ theorem inputSolution_addFails {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) :
     have : InterpsOk O (R.addFail e) := by
       obtain ⟨qs, ws, h⟩ := addFail_vars R e
       rw [h]
-      exact ⟨hI.typed, hI.fit⟩
+      exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams⟩
     obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp es (hP ▸ hTW) (hP ▸ hR) hx
     exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 
@@ -216,7 +217,8 @@ theorem inputSolution_failed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
   have : KeepsAdmitted O R.opened.program := hP ▸ ‹KeepsAdmitted O R.program›
   have : InterpsOk O R.opened := by
     rw [hsh]
-    exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
+    exact ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
+      InterpsOk.lams (R := R)⟩
   obtain ⟨ys, hy⟩ := inputSolution_addFails hO hRsp R.opened.failQuants (hP ▸ hTW) (hP ▸ hR) hx
   exact ⟨xs ++ ys, by rw [← List.append_assoc]; exact hy⟩
 

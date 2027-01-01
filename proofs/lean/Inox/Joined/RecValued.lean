@@ -775,7 +775,7 @@ theorem recV_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] 
       rwa [tcE_erased' hT] at this
     have IH : ∀ {K : Known} {a : Expr}, KnownV (.admitted O P) O P tys K vs → a ∈ valKids e →
         recV W (pFs P) (pCs P) (pSs P) GT f θ As M xs σ n K Ps U Γ a = true → Val (.admitted O P) O P GT σ tys Γ vs a :=
-      fun hK hk h => ih _ _ _ _ _ _ h (fun Δ ps b hm => hL Δ ps b (.kid hk hm)) hRt hV
+      fun hK hk h => ih _ _ _ _ _ _ h (hL.kid hk) hRt hV
         (fun x hx => hB x (occurs_kid hk hx)) hK hP hU
     have IB : ∀ {K : Known} {a : Expr}, KnownV (.admitted O P) O P tys K vs → a ∈ valKids e →
         (isTy .BooleanType (tcE (pCs P) (pSs P) GT σ Γ a) &&
@@ -792,10 +792,10 @@ theorem recV_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] 
       · cases h
       next T hT =>
       obtain ⟨w, ⟨m, hm⟩, hw⟩ := ih _ _ _ _ _ _ hv
-        (fun Δ ps b hm => hL Δ ps b (.letA hm)) hRt hV (fun x hx => hB x (by simp [occurs_free, hx])) hK hP hU
+        hL.letA hRt hV (fun x hx => hB x (by simp [occurs_free, hx])) hK hP hU
       have hV' := ctxV_cons hV y (by rw [tcE_erased' hT]; exact hw T hT)
       obtain ⟨r', ⟨l, hl⟩, -⟩ := ih _ _ _ _ b (.Binding y w :: vs) h
-        (fun Δ ps b hm => hL Δ ps b (.letV hT hm)) (hRt.cons y T w) hV'
+        (hL.letV hT) (hRt.cons y T w) hV'
         (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) T w)
         (letK_ok hO hK hm (intCtx_of hV')) (sizesV_let hP _ hm) (uv_let hU y w)
       refine ⟨r', max m l, ?_⟩
