@@ -452,17 +452,6 @@ def closedAll (f : Ty → Expr → Bool) : List Ty → List Expr → Bool
   | T :: Ts, e :: es => f T e && closedAll f Ts es
   | _, _ => false
 
-/-- `semCtorTys`, also of the constructors of sorts with an invariant. -/
-def ctorArgTys (cs : List Constructor) (ss : List ADTSort) (c : Id) (As : List Ty) : Option (Id × List Ty) :=
-  match lookup_ctor cs c with
-  | .Ok (.Constructor _ s fs) => match lookup_sort ss s with
-    | .Ok (.Sort _ tps _ _) =>
-      if Inox.Local.tysGround As && As.all (closedIn 1000 []) && (param_types fs).all (closedIn 1000 []) then
-        some (s, (param_types fs).map (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tps As []))))
-      else none
-    | _ => none
-  | _ => none
-
 /-- The sort of the constructor `c` has no invariant. -/
 def ctorNoInv (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
   match lookup_ctor cs c with

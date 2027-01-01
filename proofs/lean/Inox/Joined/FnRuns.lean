@@ -134,7 +134,7 @@ def typedClo (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List
     ((param_ids ps).zip Ts ++ Γ) b &&
   typedAs W V TF fs cs ss GT A AL n (q && Ts.all (foArg cs ss)) σ
     ((F.keep fun x => occurs_free x (.Lambda ps b) && !mem_id x (param_ids ps)).pars TF (param_ids ps) Ts)
-    ((param_ids ps).zip Ts ++ Γ) (D.filter fun p => !mem_id p.1 (param_ids ps)) b U &&
+    ((param_ids ps).zip Ts ++ Γ) (parTyped fs cs ss (param_ids ps) Ts ++ D.filter fun p => !mem_id p.1 (param_ids ps)) b U &&
   lamAdm AL cs ss GT σ Γ (boundTysOf Γ D) ps b U
 
 /-- **The closure of a lambda that `typedClo` accepts has values of its type**, and is of it where it is congruent. -/
@@ -173,7 +173,7 @@ theorem typedClo_runs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Progr
     simp only [h1, dite_false, hbs, Int.add_sub_cancel]
     simpa using hr
   exact ⟨_, r, ha, typedAs_sound hO hRsp hTW hW hGT hA hR hAL hV hTF n _ hag _ _ _ b U _ h6 hU.2
-    g1 g2 g3 g4 (varsT_bind hD hbs (q := fun f => !mem_id f (param_ids ps)) (fun f hf hm => by
+    g1 g2 g3 g4 (varsT_append (parTyped_ok hO hTW.toAnswered ho hbs) <| varsT_bind hD hbs (q := fun f => !mem_id f (param_ids ps)) (fun f hf hm => by
       simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) m r hm (resAll_tcv hO ht hvs qa hqa _ r ha)
     (admitNeed_apply hO.toSoundRest hN hvN ha)⟩
 
