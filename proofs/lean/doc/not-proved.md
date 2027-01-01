@@ -275,10 +275,10 @@ asked is not proved.
   (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
   the arguments themselves are not. This holds where the calls give equivalent values at both
   (`Base.erasedFns`, `ErasedFn`), and their results relate alike at kinds without functions (`NoFn`,
-  `rel_ev`). The proof of the first (`erasedOf_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
-  covers only bodies, and the bodies of what they call, that neither apply nor build closures and that
-  call uninterpreted functions only without arguments (`erFree false`). Other bodies need a finer
-  relation of values, which also relates closures over equivalent captured values.
+  `rel_ev`). The proof of the first (`erasedOfAt_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
+  covers bodies, and the bodies of what they call, that apply only the closures that they build themselves, at
+  any depth of currying, and that call uninterpreted functions only without arguments (`erFreeAt false`). Bodies
+  that apply closures they are given need a relation of the values of the truth assignment too.
 - **Function values that needn't terminate next to ones that must.** Where functions are total and the classes go
   by results (`certifyTotal`), the link takes the types made of functions with refined parameters where evaluation
   alone tells their classes (`selfFn`). It refuses the others: those with a parameter that takes functions which
