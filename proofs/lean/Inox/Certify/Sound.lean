@@ -1146,7 +1146,8 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     have hp : (quotientRead (encodedInput certificate) checked).proof = checked.proof := by
       simp only [quotientRead, quotientReadWith]
       split <;> rfl
-    rw [hp] at hassums
+    rw [hp, ← (quotSteps_same (quotientRead (encodedInput certificate) checked) r).1] at hassums
+    replace htr := (quotSteps_same (quotientRead (encodedInput certificate) checked) r).2.trans htr
     obtain ⟨Re, hmem, h⟩ := List.findSome?_isSome_iff.mp h
     obtain ⟨Rd, hRd, hsigs⟩ := encodedReadings_read hmem
     have hAs' : ∀ is : List Interpretation,
@@ -1158,8 +1159,8 @@ theorem encodedBagsWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
       split at h
       · next hK =>
         obtain ⟨⟨⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hD⟩, hq⟩, hck⟩ := by simpa only [Bool.and_eq_true] using hK
-        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
-            (some (encodedLams L)) Re).isSome = true := by simpa using h
+        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked)
+            (quotSteps (quotientRead (encodedInput certificate) checked) r) (some (encodedLams L)) Re).isSome = true := by simpa using h
         obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok hO hRsp hTW hq (Inox.BagInput.encodedInterps certificate R0 Re)
         exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
           (fun hit' vs hS => quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr (encodedLams_interps L) hs _ (hAs' _) (hAA _).listed
@@ -1201,7 +1202,8 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
     have hp : (quotientRead (encodedInput certificate) checked).proof = checked.proof := by
       simp only [quotientRead, quotientReadWith]
       split <;> rfl
-    rw [hp] at hassums
+    rw [hp, ← (quotSteps_same (quotientRead (encodedInput certificate) checked) r).1] at hassums
+    replace htr := (quotSteps_same (quotientRead (encodedInput certificate) checked) r).2.trans htr
     obtain ⟨Re, -, h⟩ := List.findSome?_isSome_iff.mp h
     generalize ({ Re with contracts := Inox.BagInput.varsContracts certificate R0 Re } : InputRead) = Re at h
     split at h
@@ -1223,8 +1225,8 @@ theorem encodedQuotWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Exten
         refine Inox.BagInput.no_solution_of_admCheck_congruent hO hv hK is hit (Inox.BagInput.guardTransfer_of_checks hO hRsp hEC
             (hTW R0.program).toAnswered hAA hLL hv hK is hAs hfit.declared hpure hfit.sigs hit hchk) hck
           fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 vs hC hS => ?_
-        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked) r
-            (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
+        have hs : (quotNegWhy (encodedInput certificate) (quotientRead (encodedInput certificate) checked)
+            (quotSteps (quotientRead (encodedInput certificate) checked) r) (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).isSome = true := by simpa using h
         have hDecl := Inox.BagInput.interpsNoClo_withInterps hv hD js
         obtain ⟨hA, hU, hqb⟩ := quotientsAssumed_of_ok h1 h2 h4 hq
           (Inox.BagInput.withInterps C { R0 with interps := js } Re).interps
@@ -1286,8 +1288,8 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
           { ({ R with sigs := sigs, reading := rd } : InputRead) with interps := is } :=
         quotientsAssumed_kinds (R := { R with interps := is }) (sigs := sigs) (reading := rd) hA
       have htr : r.trusted = [] := by simpa using htr
-      have := quotNegWhy_sound (r := usedSteps _ r) sound hty hO hEC hRsp hTW hLL hAccept
-        (by rw [(usedSteps_same _ r).1]; exact hassums) ((usedSteps_same _ r).2.trans htr) LamCheck.interps_none h is
+      have := quotNegWhy_sound (r := quotSteps _ r) sound hty hO hEC hRsp hTW hLL hAccept
+        (by rw [(quotSteps_same _ r).1]; exact hassums) ((quotSteps_same _ r).2.trans htr) LamCheck.interps_none h is
         (hAs _ ⟨R, is, .inl hR, rfl⟩) hAL hfit.sigs (Inox.Joined.interpsNoClo_of_declared hfit.declared) hfit.wf hA' hit
       exact fun vs hC => this vs (congruentValues_kinds hC)
     · simp at h

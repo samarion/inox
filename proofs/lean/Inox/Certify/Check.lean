@@ -6,6 +6,7 @@ public import Inox.Certify.OpReadings
 public import Inox.Certify.TermLets
 public import Inox.Certify.MissingDefs
 public import Inox.Certify.Trust
+public import Inox.Certify.Used
 public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
@@ -809,7 +810,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked (usedSteps checked r) none)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked (quotSteps checked r) none)
     | .error _ => none
   | .error _ => none
 
@@ -849,7 +850,7 @@ def encodedQuotWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
               Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
               Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-          (quotNegWhy encoded checked r (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+          (quotNegWhy encoded checked (quotSteps checked r) (some (encodedLams L)) (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none
@@ -879,7 +880,7 @@ def encodedBagsWhy (certificate : Logos.Sexp) (checked : Checked) (R0 : InputRea
             (Inox.BagInput.encodedInterps certificate R0 Re).all (Inox.BagInput.interpDeclared Re) &&
             encodedQuotsOk L Re &&
             Inox.BagInput.congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) then
-          (quotNegWhy encoded checked r (some (encodedLams L)) Re).map fun _ =>
+          (quotNegWhy encoded checked (quotSteps checked r) (some (encodedLams L)) Re).map fun _ =>
             "the input has no solution, through the encoding of its bags as quotients"
         else none
       | none => none

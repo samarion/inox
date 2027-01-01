@@ -1583,6 +1583,9 @@ differ.
   has no value at some arguments. A certificate is also read without the assumptions that no step of its proof mentions
   (`withUsed` of [`MissingDefs.lean`](../Inox/Certify/MissingDefs.lean)): Logos checks this proof, and only the facts among its
   assumptions have to hold (`usedSteps` of [`Terms.lean`](../Inox/Terms.lean)). It is read with all of them too, as one fact can follow from another.
+  Next to quotients the equations of the functions that no fact unfolds are left out as well where they mention functions that nothing
+  else does (`quotSteps` of [`Used.lean`](../Inox/Certify/Used.lean)), such as one that reads a representation, which the solver answers
+  for a value that is built with the representation that it is built from.
 - A lambda may be the only place of the constraint that mentions a datatype, as `z => g(z) + value(node(nil, c, g))`. Where the certificate
   compares lambdas, the datatypes that it declares are all read (`needsSorts` of [`Terms.lean`](../Inox/Terms.lean)), and matched with
   those of the input by their constructors and fields (`dataGuesses` of [`Names.lean`](../Inox/Joined/Names.lean)).

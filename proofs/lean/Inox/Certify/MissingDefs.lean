@@ -744,12 +744,17 @@ theorem readInput_withUsed (certificate : Sexp) (sk gd ps : Bool) :
 share a datatype in them (`shareTuples`). Those whose proofs only assume what they use (`withUsed`) need fewer facts of the
 script to hold. Those with all the facts may still be accepted where they aren't, as one fact can follow from another that the
 proof doesn't use. The former are first where functions are partial, as what the solver says of the function values that it
-compares needn't hold there, and where there are many facts: this only changes the time. -/
+compares needn't hold there, and where there are many facts, quotients, or bags, which may be read as quotients: this only
+changes the time. -/
 def certificatesOf (certificate : Sexp) : List Sexp :=
+  let quots := (sectionOf certificate "solver-symbols").any (· matches .expr [_, .atom "quotient-class", _, _]) ||
+    (sectionOf certificate "lowering").any fun
+      | .expr (.atom "encoders" :: rows) => rows.any (· matches .expr (.atom "bags" :: _))
+      | _ => false
   let c := withVarDecls (shareTuples certificate)
   let cs := ((withDefs c).map withVarDecls).toList ++ [c]
   match readInput certificate with
-  | .ok R => if R.total && (sectionOf certificate "cpc").countP (fun s => s matches .expr (.atom "assume" :: _)) < 1000 then cs ++ cs.map withUsed else cs.map withUsed ++ cs
+  | .ok R => if R.total && !quots && (sectionOf certificate "cpc").countP (fun s => s matches .expr (.atom "assume" :: _)) < 1000 then cs ++ cs.map withUsed else cs.map withUsed ++ cs
   | .error _ => cs
 
 theorem readInput_certificatesOf {certificate c : Sexp} (h : c ∈ certificatesOf certificate) (sk gd ps : Bool) :
