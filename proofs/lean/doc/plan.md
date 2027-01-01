@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 19:29 (Zurich).
+Last update: January 1, 2027, 19:36 (Zurich).
 
 ## The goal
 
@@ -205,6 +205,8 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 19:36.** Joined the twenty-second batch: typing symbols whose type is one of the link up to renamed bound variables, at scalar and
+  datatype kinds too (`refined-fn-input-typings`). `Inox.CrossKind` is now in the list of modules of the library, without which a clean build fails.
 - **January 1, 2027, 19:29.** Joined the twenty-second batch: functions whose results are of quotients, where functions are total, on the first-order link
   (`quotient-laws-first-order`); lambdas over bags next to quantifiers over functions, and functions of records that hold bags (`functions-on-bags`);
   and congruences whose two instances agree once definitions are put in place (`CxSide`, `bst-certificate`). Still to come: quantifiers over sets and
