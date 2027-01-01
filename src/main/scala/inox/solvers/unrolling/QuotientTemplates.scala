@@ -199,7 +199,7 @@ trait QuotientTemplates { self: Templates =>
     * the result of one of them (see [[registerQuotientResult]]). */
   def registerQuotientRead(blocker: Encoded, tpe: Type, value: Encoded, rep: Encoded): Clauses = {
     val adt = tpe.asInstanceOf[ADTType]
-    if (builtFrom(adt, value).isDefined || branchesOf(value).nonEmpty) readQuotient(blocker, QuotientReading(adt, value, rep)) else {
+    if (builtFrom(adt, value, Some(blocker)).isDefined || branchesOf(value).nonEmpty) readQuotient(blocker, QuotientReading(adt, value, rep)) else {
       quotientManager.state.update(s => s.copy(reads = s.reads.register(blocker,
         nextGeneration(currentGeneration), OrderedSet(QuotientReading(adt, value, rep)))))
       Seq.empty
@@ -225,11 +225,25 @@ trait QuotientTemplates { self: Templates =>
     Rule.Unfold(QuotientReadTemplate(read.tpe, true), blocker, Seq(Left(read.value), Left(read.rep), Left(r)), None).clauses
 
   // The term of a built value is only met where the value is built, or in what unfolds from
-  // there (the body of a call on it, and so on), so the blocker of the construction holds
-  private def builtFrom(tpe: ADTType, value: Encoded): Option[Encoded] = {
+  // there (the body of a call on it, and so on), so the blocker of the construction holds.
+  // A value that is typed as free, such as a call where it isn't unfolded, is registered as
+  // built from itself, which only holds under the blocker of that typing: where the call is
+  // unfolded, the value is built from the representation of its body. So a read under
+  // `blocker` counts that registration only if its blocker holds on the path of the read, and
+  // otherwise reads the value as its branches say, or as a value that isn't known to be built
+  // (see [[readQuotient0]]). Without a blocker, as a model shows the values, that registration
+  // counts everywhere.
+  private def builtFrom(tpe: ADTType, value: Encoded, blocker: Option[Encoded] = None): Option[Encoded] = {
     val state = quotientManager.state.get
-    state.built.getOrElse(tpe, Seq.empty).find(_._3 == value).map(_._2)
-      .orElse(state.same.get(value).flatMap(builtFrom(tpe, _)))
+    lazy val path = blocker.map(blockerPath)
+    def holds(b: Encoded): Boolean = blocker.forall(_ == b) || path.exists(_.contains(b))
+    val entries = state.built.getOrElse(tpe, Seq.empty).filter(_._3 == value)
+    entries.headOption match {
+      case Some((_, rep, _)) if rep == value =>
+        if (entries.exists(e => e._2 == value && holds(e._1))) Some(value) else None
+      case Some((_, rep, _)) => Some(rep)
+      case None => state.same.get(value).flatMap(builtFrom(tpe, _, blocker))
+    }
   }
 
   // the branches of a term of a value that is built under conditions, with their representations
@@ -303,7 +317,7 @@ trait QuotientTemplates { self: Templates =>
     }
 
   private def readQuotient0(blocker: Encoded, read: QuotientReading): Clauses = {
-    val clauses = builtFrom(read.tpe, read.value) match {
+    val clauses = builtFrom(read.tpe, read.value, Some(blocker)) match {
       case Some(r) =>
         // the fields of the read that are values of quotients are terms of the values that the
         // representation holds there, which may be built as well
