@@ -534,7 +534,9 @@ def fnVarsIn (R : InputRead) (L : Link) : Nat → Ty → Expr → List (Id × Ty
 /-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
 the script applies codes of function values to, as parameters or in these (`fnVarsIn`), where they are
 function values, with their types: the solver names such an argument also where it neither compares
-function values there nor types it, as those of the bodies of two lambdas. These
+function values there nor types it, as those of the bodies of two lambdas. The variables that witness the
+parameters of quantifiers (`Link.ω`) are left out: these have the values of their witnesses, and the
+link checks them as such (`linkCheckOn`), whereas a variable of the input would make them none. These
 are the applications whose failures the script defines (`Link.nf`), and where functions are total, those of its
 facts, which say nothing of failures. -/
 def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id × Ty)) :
@@ -542,7 +544,7 @@ def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id �
   let gs := (L.ψ ++ L.ψr ++ L.wa.map fun p => (p.1, p.1)).filter fun p => (L.appTy R p.2).any isFnTy
   if L.nf.isEmpty && (!R.total || gs.isEmpty) then [] else
   let ys := Γ.filter fun (y, _) => !(R.vars.map Prod.fst).contains y && (L.pre y).isNone &&
-    (L.sideOf y).isNone
+    !L.ω.any (·.2 == y) && (L.sideOf y).isNone
   if ys.isEmpty then [] else
   let args (t : Smtm.SmtTerm) (g : Id → Option Id) : List (Id × Ty) :=
     match Inox.Bridge.back r.tuples (appIds r) t with
