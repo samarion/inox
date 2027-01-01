@@ -268,6 +268,12 @@ structure Ops where
   sortOf : SmtTerm → SmtType := fun t => __smtx_typeof t
   /-- whether evaluation may fail (`modes.partialFunctions`) -/
   partialFns : Bool := true
+  /-- the constructions whose guard is the invariant of their sort, and which are bound to a
+  fresh symbol (the `ADT` case of `mkExprClauses`) -/
+  construction : SmtTerm → Bool := fun _ => false
+  /-- the invariant of the construction `res` (`constructionInvariant`), of the symbol `v` that
+  stands for it -/
+  invariant : SmtTerm → SmtTerm → Option SmtTerm := fun _ _ => none
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -439,6 +445,24 @@ def recOp (o : Ops) (r : SmtTerm → G SmtTerm) (p : SmtTerm) (fs : List SmtTerm
     | none => pure res
   | none => pure res
 
+/-- The case of the constructions with an invariant (`case adt: ADT if guard(adt).isDefined`): the
+construction of what `r` makes of the arguments, bound to a fresh symbol that the path `p` defines
+as it, and, unless the facts `fs` hold the guard, the failure of the invariant of that symbol, which
+`r` makes. -/
+def recCons (o : Ops) (r : SmtTerm → G SmtTerm) (p : SmtTerm) (fs : List SmtTerm) (e : SmtTerm) :
+    G SmtTerm := do
+  let res ← mapArgsM r e
+  let v ← G.fresh o "adt" (o.sortOf res)
+  G.guarded p (.eq v res) ("adt", "definition")
+  G.meaning v res
+  match o.guard e with
+  | some g =>
+    if fs.contains g then pure v else
+    match o.invariant res v with
+    | some inv => do G.failure o p (← r inv) "adt"; pure v
+    | none => pure v
+  | none => pure v
+
 mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
 is in the clauses, at the polarity `pol`, to the depth `n`. -/
@@ -478,7 +502,10 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.guarded b2 (.eq r el') ("if-expr", "else")
       G.meaning r (.ite c' t' el')
       pure r
-    | e => recOp o (fun a => rec o n p fs a none) p fs e
+    | e =>
+      if o.partialFns && o.construction e && (o.guard e).isSome then
+        recCons o (fun a => rec o n p fs a none) p fs e
+      else recOp o (fun a => rec o n p fs a none) p fs e
 
 /-- The `Let` case: the variables of `marks` in turn, each bound to what its value is, or to a
 symbol defined as that, in `b`. -/

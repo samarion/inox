@@ -274,4 +274,200 @@ theorem leveled_of_groups {calls : Term → Bool} {sts : List Step} (hd : sts.Pa
   exact ⟨r, levGroup_subset h fun st hst => by
     obtain ⟨G, hG', h⟩ := hcover st hst; exact List.mem_flatten.mpr ⟨G, hG', h⟩⟩
 
+
+/-! ## The order of the steps, checked
+
+Inox's steps have no order by groups of instances: the query's instance defines a blocker under
+which an instance of a quantifier defines a symbol that the query's instance mentions in turn. The
+steps themselves have one but for the cut ones. `stepOrder` sorts the steps, each after those that it
+mentions, and `stepsInOrderB` checks the order it gives, step by step, as groups of one. -/
+
+/-- Whether the step `st` of `rem` mentions none of the symbols of the other steps of `rem`, or is cut. -/
+def readyB (calls : Term → Bool) (rem : List Step) (st : Step) : Bool :=
+  cutB calls st || rem.all fun st' => match symName st' with
+    | some s' => symName st == some s' || !mentionsB st s'
+    | none => true
+
+/-- The steps in rounds, each round those of the rest that mention none of the rest, to the depth
+`n`; and the steps that no round takes. -/
+def stepOrder (calls : Term → Bool) : Nat → List Step → List Step × List Step
+  | 0, rem => ([], rem)
+  | n + 1, rem =>
+    let (rd, nr) := rem.partition (readyB calls rem)
+    if rd.isEmpty then ([], rem) else
+    let (o, r) := stepOrder calls n nr
+    (rd ++ o, r)
+
+theorem mem_stepOrder {calls : Term → Bool} : ∀ (n : Nat) (rem : List Step), ∀ st ∈ rem,
+    st ∈ (stepOrder calls n rem).1 ∨ st ∈ (stepOrder calls n rem).2
+  | 0, rem, st, h => .inr h
+  | n + 1, rem, st, h => by
+    simp only [stepOrder, List.partition_eq_filter_filter]
+    split
+    · exact .inr h
+    · by_cases hr : readyB calls rem st = true
+      · exact .inl (List.mem_append_left _ (List.mem_filter.mpr ⟨h, hr⟩))
+      · have hn : st ∈ rem.filter (fun x => !readyB calls rem x) :=
+          List.mem_filter.mpr ⟨h, by simpa using hr⟩
+        rcases mem_stepOrder n _ st hn with h' | h'
+        · exact .inl (List.mem_append_right _ h')
+        · exact .inr h'
+
+/-- The check of the order of the steps: the rounds of `stepOrder` take them all, and as groups of
+one in that order, no step that isn't cut mentions a symbol of a later one (`groupsInOrderB`). -/
+def stepsInOrderB (calls : Term → Bool) (sts : List Step) : Bool :=
+  let (o, r) := stepOrder calls sts.length sts
+  r.isEmpty && groupsInOrderB calls (o.map fun st => [st])
+
+/-- **The steps have levels once the loops of the calls are cut**, where the check of their order
+holds. -/
+theorem leveled_of_stepsInOrderB {calls : Term → Bool} {sts : List Step}
+    (hd : sts.Pairwise fun a b => symName a ≠ symName b) (hi : ∀ st ∈ sts, Introduces st)
+    (h : stepsInOrderB calls sts = true) : Leveled (cutLoops calls sts).1 := by
+  simp only [stepsInOrderB, Bool.and_eq_true, List.isEmpty_iff] at h
+  obtain ⟨hr, ho⟩ := h
+  refine leveled_of_groups hd hi _ (fun st hst => ?_) (fun G hG => ?_) ho
+  · rcases mem_stepOrder sts.length sts st hst with h | h
+    · exact ⟨[st], List.mem_map.mpr ⟨st, h, rfl⟩, List.mem_singleton_self _⟩
+    · rw [hr] at h; cases h
+  · obtain ⟨st, _, rfl⟩ := List.mem_map.mp hG
+    exact .inl (groupOk_single calls st)
+
+
+/-! ## The levels of the steps, checked
+
+Some steps have no order, as the matchers and the blockers of the instances of axioms, which depend
+on each other positively. `stepLevels` gives the steps levels: in rounds, the steps that mention none
+of the rest, or else the steps of a block that mentions no other step of the rest (what one step
+reaches, of the fewest). `levelsB` checks the levels that it gives against `LoopsLeveled`. -/
+
+/-- The constants `cs` occur in the term only as parts of its conjunctions and disjunctions, as a check. -/
+def posTermB (cs : List native_String) : SmtTerm → Bool
+  | .and a b => noneInConsts cs (.and a b) || (posTermB cs a && posTermB cs b)
+  | .or a b => noneInConsts cs (.or a b) || (posTermB cs a && posTermB cs b)
+  | .UConst s T => T == .Bool || noneInConsts cs (.UConst s T)
+  | t => noneInConsts cs t
+
+set_option linter.internalConstructors false in
+theorem posTerm_of_posTermB {cs : List native_String} : ∀ {t : SmtTerm}, posTermB cs t = true → PosTerm cs t := by
+  intro t h
+  cases t
+  case and a b =>
+    simp only [posTermB, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨ha, hb⟩
+    · exact .apart h
+    · exact .and (posTerm_of_posTermB ha) (posTerm_of_posTermB hb)
+  case or a b =>
+    simp only [posTermB, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨ha, hb⟩
+    · exact .apart h
+    · exact .or (posTerm_of_posTermB ha) (posTerm_of_posTermB hb)
+  case UConst s T =>
+    simp only [posTermB, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with rfl | h
+    · exact .const s
+    · exact .apart h
+  all_goals exact .apart h
+
+/-- The step mentions the constants `cs` only positively (`PosStep`), as a check. -/
+def posStepB (cs : List native_String) : Step → Bool
+  | .define _ rhs => posTermB cs (__eo_to_smt rhs)
+  | .defineGuarded _ g rhs => noneInConsts cs (__eo_to_smt g) && posTermB cs (__eo_to_smt rhs)
+  | .enables _ bs => bs.all fun b => posTermB cs (__eo_to_smt b)
+  | _ => false
+
+theorem posStep_of_posStepB {cs : List native_String} {st : Step} (h : posStepB cs st = true) :
+    PosStep cs st := by
+  cases st <;> simp only [posStepB, Bool.and_eq_true, List.all_eq_true, reduceCtorEq] at h
+  · exact .define (posTerm_of_posTermB h)
+  · exact .defineGuarded h.1 (posTerm_of_posTermB h.2)
+  · exact .enables fun b hb => posTerm_of_posTermB (h b hb)
+
+/-- The constant of the step is a Boolean constant. -/
+def constBoolB (st : Step) : Bool :=
+  match __eo_to_smt st.const with
+  | .UConst _ .Bool => true
+  | _ => false
+
+theorem constBool_of_constBoolB {st : Step} (h : constBoolB st = true) :
+    ∃ s, __eo_to_smt st.const = .UConst s .Bool := by
+  unfold constBoolB at h
+  split at h
+  · next s hs => exact ⟨s, hs⟩
+  · cases h
+
+/-- The check of the levels `rank` of the steps: each step that isn't cut mentions the symbols of
+no higher level than its own, and where it mentions another of its own, it introduces a Boolean and
+mentions those of its level only positively. -/
+def levelsB (calls : Term → Bool) (sts : List Step) (rank : native_String → Nat) : Bool :=
+  sts.all fun st => cutB calls st || match symName st with
+    | none => true
+    | some s => sts.all fun st' => match symName st' with
+      | none => true
+      | some s' => !mentionsB st s' || (decide (rank s' ≤ rank s) &&
+          (s' == s || rank s' != rank s || (constBoolB st && posStepB (levelOf rank sts s) st)))
+
+theorem loopsLeveled_of_levelsB {calls : Term → Bool} {sts : List Step} {rank : native_String → Nat}
+    (h : levelsB calls sts rank = true) : LoopsLeveled calls sts := by
+  refine ⟨rank, fun st hst hc st' hst' s s' hs hs' hm => ?_⟩
+  have h1 := List.all_eq_true.mp h st hst
+  have hcut : cutB calls st = false := by
+    cases st <;> simp only [cutB]
+    exact Bool.eq_false_iff.mpr fun hcb => by rw [hc _ _ rfl] at hcb; cases hcb
+  rw [hcut, Bool.false_or, hs] at h1
+  have h2 := List.all_eq_true.mp h1 st' hst'
+  rw [hs'] at h2
+  simp only [mentionsB_iff.mpr hm, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at h2
+  refine ⟨h2.1, fun hne heq => ?_⟩
+  rcases h2.2 with (h3 | h3) | h3
+  · exact absurd h3 hne
+  · exact absurd heq h3
+  · exact ⟨constBool_of_constBoolB h3.1, posStep_of_posStepB h3.2⟩
+
+/-- The indices of the steps that step `i` mentions, other than itself and than steps of its own
+symbol; none for a cut step. -/
+def stepEdges (calls : Term → Bool) (sts : List Step) : List (List Nat) :=
+  sts.map fun st => if cutB calls st then [] else
+    sts.zipIdx.filterMap fun (st', j) => match symName st' with
+      | some s' => if symName st != some s' && mentionsB st s' then some j else none
+      | none => none
+
+/-- What the steps `seen` reach among `rem`, to the depth `n`. -/
+def reachOf (E : List (List Nat)) (rem : List Nat) : Nat → List Nat → List Nat
+  | 0, seen => seen
+  | n + 1, seen =>
+    let nxt := (seen.flatMap fun i => (E[i]?.getD []).filter fun j => rem.contains j && !seen.contains j).eraseDups
+    if nxt.isEmpty then seen else reachOf E rem n (seen ++ nxt)
+
+/-- The levels of the steps `rem` from `lvl` on, in rounds, to the depth `n`. -/
+def levelRounds (E : List (List Nat)) : Nat → List Nat → Nat → List (Nat × Nat) → List (Nat × Nat)
+  | 0, _, _, acc => acc
+  | _ + 1, [], _, acc => acc
+  | n + 1, x :: xs, lvl, acc =>
+    let rem := x :: xs
+    let ready := rem.filter fun i => (E[i]?.getD []).all fun j => !rem.contains j
+    let blk := if !ready.isEmpty then ready else
+      let R := reachOf E rem rem.length [x]
+      let size (z : Nat) := (reachOf E rem rem.length [z]).length
+      reachOf E rem rem.length [R.foldl (fun b z => if size z < size b then z else b) x]
+    levelRounds E n (rem.filter fun i => !blk.contains i) (lvl + 1) (acc ++ blk.map (·, lvl))
+
+/-- The levels that the rounds give the symbols of the steps. -/
+def stepLevels (calls : Term → Bool) (sts : List Step) : native_String → Nat :=
+  let lv := levelRounds (stepEdges calls sts) (sts.length + 1) (List.range sts.length) 0 []
+  let byName := lv.filterMap fun (i, l) => (sts[i]? >>= symName).map (·, l)
+  fun s => (byName.lookup s).getD 0
+
+/-- The check of the levels of the steps, at the levels that the rounds give them. -/
+def stepsLeveledB (calls : Term → Bool) (sts : List Step) : Bool :=
+  levelsB calls sts (stepLevels calls sts)
+
+/-- **The steps have levels once the loops of the calls are cut**, where the check of their levels
+holds. -/
+theorem leveled_of_stepsLeveledB {calls : Term → Bool} {sts : List Step}
+    (hd : sts.Pairwise fun a b => symName a ≠ symName b) (hi : ∀ st ∈ sts, Introduces st)
+    (h : stepsLeveledB calls sts = true) : Leveled (cutLoops calls sts).1 :=
+  leveled_cutLoops hd hi (loopsLeveled_of_levelsB h)
+
 end Inox.Rules.Coverage.Gen
