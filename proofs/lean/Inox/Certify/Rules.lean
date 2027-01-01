@@ -40,7 +40,7 @@ public import Inox.TypedTerms.PredCalls
 public import Inox.Justified
 public import Inox.Certify.Cover
 public import Inox.Rules.Coverage.CongruenceCxCheck
-public import Inox.Certify.LamApps
+public import Inox.Certify.LamShare
 public import Inox.Certify.RealConsts
 public import Inox.Certify.Witnesses
 public import Inox.Certify.CodeArgs
@@ -2564,21 +2564,6 @@ def lamsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTe
   let ns := lamNames R r L
   etaClauses R r L ns ++ capClauses R r L (J ++ putDefCalls (tupCtors (dataOf r)) (freshDefs r) J) ns ns
 
-/-- What the lambdas of the query that variables among `ks` name capture. -/
-def capsOf (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List SmtTerm :=
-  (((lamNames R r L).filter fun n => (n.ref matches .var _) && ks.contains n.code).flatMap fun n =>
-    (n.ref.capTerms L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).map (·.2.1)).uniqT
-
-/-- The equalities of the lambdas that the clauses `C` create with those of the query (`lamEqOf`), with the
-clauses that the calls `J`, which have values, don't fail (`calledClauses`), as those of equal lambdas
-don't either. -/
-def lamsOf (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
-    List SmtTerm :=
-  let ns := lamNamesIn R r L C
-  let E := lamEqOf R r L C ++ (etaClauses R r L ns ++ capClauses R r L
-    (J ++ putDefCalls (tupCtors (dataOf r)) (freshDefs r) J) ns (ns ++ lamNames R r L))
-  if E.isEmpty then [] else calledClauses (dataOf r) (failPairsOf (sigsR r) L.nf) J ++ E
-
 /-- The results of the calls `J` that apply the lambdas `qs`, those that lift lambdas: the bodies at the arguments. -/
 def ranBodies (r : TermSteps) (qs : List Inox.Rules.LamCode) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   if qs.isEmpty then [] else
@@ -3475,7 +3460,9 @@ def teOfWith (J : List (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (V : Inox.T
     typs := fun ks => typsXD R r L c ks ++ callsAt A ks ++ symTypings R r L
       (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L V, vals := J, resp := callResp R r L, call := (codeFailTab R r L).call,
-    eqs := callEqsOf E0 V J R r L, lams := lamsOf R r L J, caps := capsOf R r L,
+    eqs := callEqsOf E0 V J R r L,
+    lams := let J' := callsPut r J; let T := Thunk.mk fun _ => sharedLams R r L (J'.map Prod.snd); fun C => lamsShared R r L J J' T.get C,
+    caps := let Cs := Thunk.mk fun _ => capsTab R r L; fun ks => ((Cs.get.filter fun n => ks.contains n.1).flatMap (·.2)).uniqT,
     free := let Ts := sortTypings R r L; fun zs => boundTypings R r L Ts zs }
 
 /-- `plainX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
@@ -3500,7 +3487,7 @@ def plainXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.Lam
       ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++
           ((if cs.isEmpty then [] else bodyInstClauses r te cs) ++ if zs.isEmpty then [] else cmpClauses (A ++ F)))) ++
         (codeArgClauses R r L J gs ws ++ (dfltClauses R r L J gs ++ lamEqCalls r ((lamNames R r L).map (·.code)) (lamEqX R r L ++ (lamsX R r L J ++
-          lamsOf R r L J (ranBodies r T J)))))))))
+          te.lams (ranBodies r T J)))))))))
 
 /-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate, and what `teOfWith` is given. -/
 def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.LamTab) (V : Inox.TypedTerms.ValSig)
@@ -3514,7 +3501,7 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (T : Inox.Rules.
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
     teOfWith (valuesOf R r L) (lamTab R r L) (linkVals R r L (valuesOf R r L)) (defClauses r (valuesOf R r L))
       R r L = teOf R r L := by
-  simp only [teOfWith, callEqsOf_eq]
+  simp only [teOfWith, callEqsOf_eq, Thunk.get, lamsShared_eq, capsOf_eq]
   rfl
 
 theorem intendedXWith_eq (R : InputRead) (r : TermSteps) (L : Link) :

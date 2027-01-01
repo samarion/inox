@@ -678,7 +678,7 @@ theorem existsAt_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       KeepsAdmitted O ({ R with interps := is } : InputRead).program →
       (ByResults.on → ResTold O ({ R with interps := is } : InputRead).program) → ∀ vs, InputSolution O { R with interps := is } vs →
         ∃ xs, InputSolution O { R' with interps := is } (vs ++ xs))
-    {caps : Option Bool} (h : (existsAt input checked r R L R' caps).isSome = true) :
+    {caps : Option Bool} {insts : Bool} (h : (existsAt input checked r R L R' caps insts).isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
@@ -686,7 +686,7 @@ theorem existsAt_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   unfold existsAt at h
-  extract_lets new cs ω la lb own r' at h
+  extract_lets new cs L1 ω la lb own0 own r1 r' at h
   split at h
   swap
   · simp at h
@@ -704,7 +704,8 @@ theorem existsAt_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
     rw [hP]
     exact hRes on (by rw [show R'.total = R.total by rw [hsh]] at ht; exact ht) is
   have hr' : r'.assums = r0.assums ∧ r'.trusted = r0.trusted :=
-    ⟨(withVars_same _ _).1.trans hsame.1, (withVars_same _ _).2.trans hsame.2⟩
+    have h1 : r'.assums = r1.assums ∧ r'.trusted = r1.trusted := by unfold r'; split <;> exact ⟨rfl, rfl⟩
+    ⟨h1.1.trans ((withVars_same _ _).1.trans hsame.1), h1.2.trans ((withVars_same _ _).2.trans hsame.2)⟩
   intro hit hS hIP hAL hsl vs hcalls
   have hS' : InputRead.SigsFit { R' with interps := is } := by rw [hsh]; exact hS
   have hit' : InputRead.InterpsTyped O { R' with interps := is } := by rw [hsh]; exact hit
@@ -752,7 +753,7 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       (fun hI hK hR vs hs => by rw [← opened_interps]; exact inputSolution_opened hO hEC hRsp (hTW _).toTypingWF hR hs) h
   · split at h
     · cases h
-    have at_ (op : Bool) := existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (input := input) (L := L) (caps := caps)
+    have at_ (op : Bool) := existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (input := input) (L := L) (caps := caps) (insts := false)
       (failed_shape R op) fun hI hK hR vs hs => by rw [← failed_interps]; exact inputSolution_failed hO hEC hRsp (hTW _).toTypingWF hR op hs
     rcases isSome_orElse h with h | h
     · exact at_ false h
@@ -760,9 +761,13 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     · exact at_ true h
     split at h
     · cases h
-    exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedAll_shape 10 R)
-      (fun hI hK hR vs hs => by
-        rw [← failedAll_interps]; exact inputSolution_failedAll hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
+    rcases isSome_orElse h with h | h
+    · exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedAll_shape 10 R)
+        (fun hI hK hR vs hs => by
+          rw [← failedAll_interps]; exact inputSolution_failedAll hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
+    · exact existsAt_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAs hRes (failedToo_shape 10 R)
+        (fun hI hK hR vs hs => by
+          rw [← failedToo_interps]; exact inputSolution_failedToo hO hEC hRsp 10 (hTW _).toTypingWF hR hs) h
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
