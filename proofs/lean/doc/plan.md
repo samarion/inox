@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 06:58 (Zurich).
+Last update: January 1, 2027, 07:23 (Zurich).
 
 ## The goal
 
@@ -84,6 +84,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `4500e65b3` (fourteenth batch) | Passes, 9,885 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` is lost, which the fifteenth batch repairs; the twelve above take 44 seconds | 40 of 42 |
 | `ec9f83886` (fifteenth batch) | Passes, 9,921 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` and `sort-preserves-content-2` are back, `commutative-rotate-associative` and its version on integers are lost (see the changes) | 40 of 42; `QuotientExtra-higher` 31-21 and `b6`, which are outside this set, are accepted again |
 | `f8dca8ead` (sixteenth batch) | Passes, 9,983 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509: both of `commutative-rotate-associative` are back, none lost; the best so far | 42 of 42 for the first time, and `QuotientExtra-higher` 31-21, `b6` and `QuotientUserLaw` 30-1, which are outside this set |
+| `7b10fc585` (seventeenth batch) | Passes, 10,015 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: 13 of them, in `extensional-lambdas-on-functions-and-abstract-values` and `sort-preserves-content-2`, passed the limit in the measurement and are accepted in a run without it. The machine was slower: the sixteenth checker needs 66 and 77 seconds for them now, and this one 63 and 69 | 42 of 42, and all of the seven inputs outside this set, with `b1`, `b3`, `b4` and `b5` |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -191,8 +192,12 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 07:23.** The full build of the seventeenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: functions may assume propositions about
+  function values, measures of any shape, quantifiers over sets (three more of the samples), erased evaluation of closures, comparisons of bags under lets, and bodies that assume negated quantifiers.
+  The eighteenth batch is being collected on `eighteenth-batch`.
 - **January 1, 2027, 06:58.** Eighteenth batch, first change: steps that depend on each other only positively have an intended model, also where the cut of
   the loops leaves no order.
+||||||| 7b10fc585
 - **January 1, 06:00.** The full build of `seventeenth-batch` is running. New in it: the counterexamples of the query are justified in two ways, which hold at every type; the third, for integers alone, is removed with about 200 lines
   of proof, and no certificate needs it (495 of 509, 42 of 42, 84 of 87 and 83 of 88, measured with the sixteenth batch without it). Merged: a second reading of certificates that keeps lets around assumptions
   (`bag-eq-cover`), witnesses at lambdas that capture variables of existential quantifiers (`function-value-witnesses-tenth`), function bodies that assume negated quantifiers (`negated-quantifier-assumptions`), and the
