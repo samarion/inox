@@ -287,34 +287,4 @@ theorem arranged_assums (r : TermSteps) : (arranged r).assums = r.assums := (arr
 
 theorem arranged_trusted (r : TermSteps) : (arranged r).trusted = r.trusted := (arranged_same r).2
 
-/-- The targets that facts of the certificate give a blocker, `(=> b c)`: the solver finds more blockers of a target as it
-goes, and only the first is that of its step. -/
-def lateTargets (r : TermSteps) : Std.HashSet SmtTerm :=
-  .ofList (r.facts.filterMap fun t => match t with
-    | .Apply (.Apply (.UOp .imp) _) c => match __eo_to_smt c with
-      | .UConst s T => some (.UConst s T)
-      | _ => none
-    | _ => none)
-
-/-- `r` where fewer targets mean that their calls give values: only those whose step depends on itself through others, or
-which have further blockers after it (`lateTargets`). All the blockers of the other targets come before them, so
-that these can mean that one of their blockers holds. That says more than that their calls give values: evaluation goes
-through the calls where it does, with the tests on the way to them. None where no target changes its meaning. -/
-def openStarts (r : TermSteps) : Option TermSteps :=
-  let late := lateTargets r
-  let alone := (blocksOf r.fresh).foldl (init := (∅ : Std.HashSet SmtTerm)) fun m b => match b with
-    | [.enables c _] => let c := __eo_to_smt c; if late.contains c then m else m.insert c
-    | _ => m
-  if r.starts.any fun q => alone.contains (__eo_to_smt q.1) then
-    some { r with starts := r.starts.filter fun q => !alone.contains (__eo_to_smt q.1) }
-  else none
-
-theorem openStarts_same {r r' : TermSteps} (h : openStarts r = some r') :
-    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
-  unfold openStarts at h
-  dsimp only at h
-  split at h
-  · cases h; exact ⟨rfl, rfl⟩
-  · cases h
-
 end Inox.Rules

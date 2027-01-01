@@ -524,6 +524,10 @@ def eqVars (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e
     | some T => eqTy ss (eqSorts cs ss false) false T
     | none => false
 
+/-- `eqVars` in the context without refinements. -/
+def eqVarsE (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  eqVars cs ss (Γ.map fun p => (p.1, erase p.2)) e
+
 /-- `σ` and `σ'` give the same types without refinements. -/
 def substSame (σ σ' : List (Id × Ty)) : Bool :=
   (σ.map (·.1) ++ σ'.map (·.1)).all fun x =>
@@ -1433,6 +1437,8 @@ structure LeafRel where
   /-- what holds of the typing substitution and the type bindings where expressions are
   evaluated -/
   tys : List (Id × Ty) → List TypeBinding → Prop
+  /-- the propositions that may be assumed where the type bindings are these, in this context -/
+  asms : List TypeBinding → List (Id × Ty) → Expr → Prop := fun _ _ _ => True
 
 instance : CoeFun LeafRel fun _ => List Ty → Ty → Value → Value → Prop := ⟨LeafRel.rel⟩
 
@@ -1451,6 +1457,10 @@ def leafTys (l : Leaf) (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
 theorem leafTys_none {σ : List (Id × Ty)} {tys : List TypeBinding} : leafTys none σ tys :=
   fun _ h => by cases h
 
+/-- The leaf relation lets `p` be assumed in the context `Γ` where the type bindings are `tys`; anything is without
+one. -/
+def leafAsms (l : Leaf) (tys : List TypeBinding) (Γ : List (Id × Ty)) (p : Expr) : Prop := ∀ L, l = some L → L.asms tys Γ p
+
 /-- `leafAsks` of the values of the variables of `Γ`. -/
 def leafEnv (l : Leaf) (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
   ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → leafAsks l (erase T) a
@@ -1467,20 +1477,26 @@ structure Root where
 def Root.swap (r : Root) : Root := ⟨r.ctx, r.tys, r.vs2, r.vs1⟩
 
 open Classical in
-/-- The parts of the expressions that may be evaluated at the root `r`: those with lambdas of the
+/-- The parts of the expressions that may be evaluated at the root `r`: those with lambdas and assumptions of the
 leaf relation, with the environments of either side. -/
 noncomputable def leafParts (l : Leaf) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ : List (Id × Ty)) (r : Root) : Parts :=
-  { Parts.all with lam := fun Γ ps b => decide (∀ L, l = some L →
-      L.lams GT σ r.ctx r.tys r.vs1 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs2 Γ ps b) }
+  { Parts.all with
+    lam := fun Γ ps b => decide (∀ L, l = some L →
+      L.lams GT σ r.ctx r.tys r.vs1 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs2 Γ ps b)
+    asm := fun Γ p => decide (leafAsms l r.tys Γ p) }
 
 theorem leafParts_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {r : Root} :
-    leafParts none GT σ r = .all := by simp [leafParts, Parts.all]
+    leafParts none GT σ r = .all := by simp [leafParts, Parts.all, leafAsms]
 
 theorem leafParts_lam {l : Leaf} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     {r : Root} {ps : List Param} {b : Expr} :
     (leafParts l GT σ r).lam Γ ps b = true ↔ ∀ L, l = some L →
       L.lams GT σ r.ctx r.tys r.vs1 Γ ps b ∧ L.lams GT σ r.ctx r.tys r.vs2 Γ ps b := by
+  simp [leafParts]
+
+theorem leafParts_asm {l : Leaf} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+    {r : Root} {p : Expr} : (leafParts l GT σ r).asm Γ p = true ↔ leafAsms l r.tys Γ p := by
   simp [leafParts]
 
 open Classical in
@@ -2082,7 +2098,8 @@ def TEnvq (Ws : Oracle → Prop) (P : Program) (l : Leaf) (Γ : List (Id × Ty))
 def AsmAt (Ws : Oracle → Prop) (Os Ot : Oracle) (P : Program) (l : Leaf) : Prop :=
   ∀ GT, GTOk P GT → ∀ {σ Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding}
     {vs1 vs2 : List Binding}, assumedAt GT σ Γ p = true → TEnvq Ws P l Γ vs1 vs2 →
-    leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
+    leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys → leafAsms l tys Γ p →
+    eqVarsE (pCs P) (pSs P) Γ p = false →
     Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
     Os.assumption_holds P (capture (.Env tys vs1) p) p = true →
     Ot.assumption_holds P (capture (.Env tys vs2) p) p = true
@@ -2469,6 +2486,27 @@ theorem eqTys_erase {ss : List ADTSort} {E : List Id} {B : Bool} : ∀ {Ts : Lis
     simp only [eqTys, erase_all_cons, Bool.and_eq_true] at h ⊢
     exact ⟨eqTy_erase h.1, eqTys_erase h.2⟩
 end
+
+theorem eqVarsE_of {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id × Ty)} {e : Expr}
+    (h : eqVars cs ss Γ e = true) : eqVarsE cs ss Γ e = true := by
+  have hm : ∀ (Γ : List (Id × Ty)) z, ibVarTy (Γ.map fun p => (p.1, erase p.2)) z = (ibVarTy Γ z).map erase := by
+    intro Γ z
+    induction Γ with
+    | nil => rfl
+    | cons p Γ ih => obtain ⟨y, T⟩ := p; simp only [List.map_cons, ibVarTy]; split <;> simp_all
+  simp only [eqVarsE, eqVars, List.all_eq_true] at h ⊢
+  intro z hz
+  have := h z hz
+  rw [hm]
+  cases hT : ibVarTy Γ z with
+  | none => simp [hT] at this
+  | some T => simp only [hT] at this; exact eqTy_erase this
+
+theorem eqVarsE_erased {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id × Ty)} {e : Expr} :
+    eqVarsE cs ss (Γ.map fun p => (p.1, erase p.2)) e = eqVarsE cs ss Γ e := by
+  simp only [eqVarsE, List.map_map]
+  congr 1
+  exact List.map_congr_left fun p _ => by simp [erase_erase]
 
 theorem eqTys_map_esubst {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → Option Ty}
     (hσ : ∀ x u, σ x = some u → eqTy ss E B u = true) :

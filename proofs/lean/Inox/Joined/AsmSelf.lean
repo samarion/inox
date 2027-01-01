@@ -261,7 +261,7 @@ theorem ask_alike {r : Question} (h : O.DetC SQ r true) : ∀ r1, SQ r r1 → �
   have hnp' : ∀ pos env e, isPht (propQ P pos env e) = false := fun pos _ _ => by cases pos <;> rfl
   -- assumptions
   have hA : AsmAt Ws (O.withAnswers qE) (O.withAnswers q) P (some L) := by
-    intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys hbd hh
+    intro GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys _ _ hbd hh
     obtain ⟨hb1, hb2⟩ := hbd.out L rfl
     obtain ⟨GT', k, hg, hp, hG⟩ := hQ.asms hGT hp
     exact hq.2 _ _ (f1 hh rfl (.asm hg hag htys hp ⟨hE, h1, h2, hb1, hb2, hG⟩))
@@ -330,7 +330,7 @@ recursion reaches an assumption.** -/
 theorem asmsAlike_of_plan (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (hpp : progPartial P = false)
     (hC : FieldLvls C P) (hQ : AsmPlan O P Good Q G) : AsmsAlike O P where
   asms := by
-    intro q hq A Ws L ht _ hW hl hA GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys hbd hh
+    intro q hq A Ws L ht _ hW hl hA GT hGT σ Γ p tys vs1 vs2 hp hE h1 h2 hag htys _ _ hbd hh
     obtain rfl := askOf_withAnswers.1 hA
     obtain ⟨hb1, hb2⟩ := hbd.out L rfl
     obtain ⟨GT', k, hg, hpr, hG⟩ := hQ.asms hGT hp

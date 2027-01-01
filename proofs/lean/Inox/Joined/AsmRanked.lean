@@ -5,6 +5,9 @@ public import Inox.TypedEncoder
 public import Inox.ErasedEval
 public import Inox.Joined.AsmsFixed
 public import Inox.Joined.NoAsm
+public import Inox.Joined.FcTy
+public import Inox.Joined.KeyCheck
+public import Inox.Joined.LamTREval.Base
 import all Inox.Semantics
 
 @[expose] public section
@@ -13,13 +16,12 @@ import all Inox.Semantics
 # Programs in which no recursion reaches an assumption
 
 What the functions of a program assume about function values doesn't depend on itself where the functions have ranks
-(`rankedBy`): a function calls none of a higher rank, and in the propositions that it assumes, and in its
-lambdas, only ones of lower ranks. Recursion elsewhere is of the same rank and is free: it consumes the fuel
+(`rankedBy`): a function of the rank `k` calls none of a higher rank, its lambdas are of the rank `k - 1`, and so are the
+operands of what it assumes. Recursion elsewhere is of the same rank and is free: it consumes the fuel
 of the evaluation, while the decision of an assumption, and the application of a lambda, starts with any fuel.
-`doc/founded-assumptions.md` gives the statement that this check is for, the examples that ask for each of
-its conditions, and the plan of the proof.
+`doc/founded-assumptions.md` gives the examples that ask for each of the conditions, and the plan of the proof.
 
-The values that an assumed proposition quantifies over hold no functions (`foTy`), as a function value may
+The values that an assumed proposition quantifies over hold no functions (`quantTy`), as a function value may
 call any function of the program. The functions whose evaluation comes to no assumption (`Safe`), and whose
 arguments and results hold no functions, may be called anywhere (`silentFn`). The values of
 a sort have a fixed number of levels of functions (`lvlTy`), so that no function value can be applied to itself
@@ -30,48 +32,79 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Encoded
 
+/-! ## What a proposition reads -/
+
+mutual
+/-- The proposition `p` quantifies over types of `T`, and `ok` takes its operands that aren't propositions; and so of any
+other expression. -/
+def operB (T : Ty → Bool) (ok : Expr → Bool) : Expr → Bool
+  | .Forall ps b => (param_types ps).all T && operB T ok b
+  | .PropAnd es | .PropOr es => opersB T ok es
+  | .PropNot a => operB T ok a
+  | .PropImplies a b | .PropEquals a b => operB T ok a && operB T ok b
+  | .PropIf c a b => operB T ok c && operB T ok a && operB T ok b
+  | e => ok e
+/-- `operB` of each expression. -/
+def opersB (T : Ty → Bool) (ok : Expr → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => operB T ok e && opersB T ok es
+end
+
+/-! ## The ranks -/
+
 section
 variable (cs : List Constructor) (ss : List ADTSort) (fs : List FunDef)
 
-/-- The type `T` has no type parameters, and its values hold no functions, propositions nor quotients, at any depth. -/
-def closedFo (T : Ty) : Bool := Inox.TypeFree.tpFreeT T && foTy ss (foSorts cs ss) T
+/-- The values of the type `T`, without its refinements, hold no functions, propositions nor quotients, at any depth. -/
+def valuesFo (T : Ty) : Bool := foTy ss (foSorts cs ss) (erase T) && foKeys cs ss (erase T)
 
 /-- A function without type parameters whose evaluation comes to no assumption, and whose arguments
 and results hold no functions. -/
-def silentFn (S : Safe) (g : Id) : Bool :=
-  S.fn g && match lookup_fun fs g with
-    | .Ok (.FunDef _ tparams _ pts r _) => tparams.isEmpty && pts.all (closedFo cs ss) && closedFo cs ss r
-    | _ => false
+def silentFn (S : Safe) : FunDef → Bool
+  | .FunDef g tparams _ pts r _ => S.fn g && tparams.isEmpty && pts.all (valuesFo cs ss) && valuesFo cs ss r
 
 /-- An interpretation whose evaluation comes to no assumption, and whose arguments and results hold no functions. -/
-def silentIt (S : Safe) (is : List Interpretation) (g : Id) (n : Nat) : Bool :=
-  S.it (g, n) && is.all fun
-    | .Interpretation g' tps _ pts r _ =>
-      g' != g || tps.length != n || (pts.all (closedFo cs ss) && closedFo cs ss r)
+def silentIt (S : Safe) : Interpretation → Bool
+  | .Interpretation f tps _ pts r _ => S.it (f, tps.length) && pts.all (valuesFo cs ss) && valuesFo cs ss r
 
-/-- `e` calls only silent functions, and those and interpretations of ranks that `ok` takes. -/
-def callsOnly (S : Safe) (is : List Interpretation) (r : Id → Nat) (ok : Nat → Bool) (e : Expr) : Bool :=
-  !anyE (fun
-    | .FunctionInvocation g _ _ => !(silentFn cs ss fs S g || ok (r g))
-    | .UninterpretedCall g tps _ => !(silentIt cs ss S is g tps.length || ok (r g))
-    | _ => false) (fun _ => false) e
+/-- The function and the interpretations named `g` are silent. -/
+def silentName (S : Safe) (is : List Interpretation) (g : Id) : Bool :=
+  fs.all (fun fd => match fd with | .FunDef g' _ _ _ _ _ => g' != g || silentFn cs ss S fd) &&
+    is.all fun i => match i with | .Interpretation g' _ _ _ _ _ => g' != g || silentIt cs ss S i
 
-/-- `T` has no refinement, nor dependent types: a typing at it asks for no predicate of its own. -/
-def unrefinedTy (T : Ty) : Bool := tyBeq T (erase T)
+/-- `T` is a type that assumed propositions may quantify over: without type parameters nor refinements, and its values hold no
+functions. -/
+def quantTy (T : Ty) : Bool := fcTy ss (fcSorts cs ss) (fun _ => false) T
+end
 
-/-- `T` is a type that assumed propositions may quantify over. -/
-def quantTy (T : Ty) : Bool := unrefinedTy T && closedFo cs ss T
+/-- A name that evaluation at the rank `k` may call: of functions that `silent` takes, or of a rank up to `k`. -/
+def callLow (silent : Id → Bool) (r : Id → Nat) (k : Nat) (g : Id) : Bool := silent g || decide (r g ≤ k)
 
-/-- The body `e` of a function or of an interpretation of the rank `k` calls none of a higher rank, and
-those of its rank neither in its lambdas nor in its propositions, which quantify over values without functions. -/
-def rankedE (S : Safe) (is : List Interpretation) (r : Id → Nat) (k : Nat) (e : Expr) : Bool :=
-  callsOnly cs ss fs S is r (fun j => decide (j ≤ k)) e &&
-    !anyE (fun
-      | .Lambda _ b => !callsOnly cs ss fs S is r (fun j => decide (j < k)) b
-      | .PropAssume p _ => !callsOnly cs ss fs S is r (fun j => decide (j < k)) p
-      | .Forall ps b => !(callsOnly cs ss fs S is r (fun j => decide (j < k)) b && (param_types ps).all (quantTy cs ss))
-      | _ => false) (fun _ => false) e
+/-- A constructor whose invariant evaluation at the rank `k` may call. -/
+def makeLow (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (c : Id) : Bool :=
+  match ctorInv P c with
+  | some g => callLow silent r k g
+  | none => true
 
+/-- The parts of `Q`, without lambdas and assumptions. -/
+def noNested (Q : Parts) : Parts := { Q with lam := fun _ _ _ => false, asm := fun _ _ => false }
+
+/-- The parts of the expressions of the rank `k`, where the functions are of the ranks `r`. The operands of what they assume
+have no lambdas. -/
+def rankParts (silent : Id → Bool) (r : Id → Nat) (P : Program) : Nat → Parts
+  | 0 =>
+    { call := callLow silent r 0, ctor := makeLow silent r P 0, lam := fun _ _ _ => false, prop := false, unint := true }
+  | k + 1 =>
+    { call := callLow silent r (k + 1), ctor := makeLow silent r P (k + 1), prop := false, unint := true
+      lam := fun _ _ b => partsOk (rankParts silent r P k) (fun _ _ => some .UnitType) [] b
+      asm := fun _ p => Inox.FMono.propForm p && operB (quantTy (pCs P) (pSs P))
+        (partsOk (noNested (rankParts silent r P k)) (fun _ _ => some .UnitType) []) p }
+
+/-- The expression is of the rank `k`. -/
+def rankedE (silent : Id → Bool) (r : Id → Nat) (P : Program) (k : Nat) (e : Expr) : Bool :=
+  partsOk (rankParts silent r P k) (fun _ _ => some .UnitType) [] e
+
+section
 mutual
 /-- How deep functions are nested in the values of the type `T`, where the values of the sort `s` have `C s` levels of
 them besides those in its type arguments. A function is a level above its parameters and its result. -/
@@ -96,19 +129,38 @@ def lvlPs (C : Id → Nat) : List Param → Nat
   | .Param _ T :: ps => max (lvlTy C T) (lvlPs C ps)
 end
 
-/-- The fields of the constructor have no refinements, and no more levels of functions than the values of its sort. -/
-def plainFields (C : Id → Nat) : Constructor → Bool
-  | .Constructor _ s fields => (param_types fields).all fun T => unrefinedTy T && decide (lvlTy C T ≤ C s)
+mutual
+/-- The values of the type `T` hold propositions only in function values, where those of the fields of the sorts do. -/
+def noPropIn : Ty → Bool
+  | .PropType => false
+  | .TupleType Ts | .ADTType _ Ts => noPropsIn Ts
+  | .SetType T | .BagType T | .RefinementType _ T _ => noPropIn T
+  | .MapType K V => noPropIn K && noPropIn V
+  | .SigmaType ps U => noPropInP ps && noPropIn U
+  | _ => true
+/-- `noPropIn` of each type. -/
+def noPropsIn : List Ty → Bool
+  | [] => true
+  | T :: Ts => noPropIn T && noPropsIn Ts
+/-- `noPropIn` of the types of the parameters. -/
+def noPropInP : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => noPropIn T && noPropInP ps
+end
+
+/-- The fields of the constructor have no more levels of functions than the values of its sort, and no propositions. -/
+def fieldsLow (C : Id → Nat) : Constructor → Bool
+  | .Constructor _ s fields => (param_types fields).all fun T => noPropIn T && decide (lvlTy C T ≤ C s)
 end
 
 /-- The functions and the interpretations of the program are of the ranks `r`, and its sorts of the levels `sr` (`lvlTy`),
-where evaluation comes to no assumption in the functions of `S`, the invariants of the sorts among them. -/
-def rankedBy (S : Safe) (r sr : Id → Nat) : Program → Bool
-  | .Program fs cs ss is eqs ft =>
-    safeOk S (.Program fs cs ss is eqs ft) &&
-      fs.all (fun | .FunDef g _ _ _ _ b => silentFn cs ss fs S g || rankedE cs ss fs S is r (r g) b) &&
-      is.all (fun | .Interpretation g tps _ _ _ b => silentIt cs ss S is g tps.length || rankedE cs ss fs S is r (r g) b) &&
-      cs.all fun c => (match c with | .Constructor c _ _ => S.ct c) && plainFields sr c
+where evaluation comes to no assumption in the functions of `S`. -/
+def rankedBy (S : Safe) (r sr : Id → Nat) (P : Program) : Bool :=
+  let silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P)
+  safeOk S P &&
+    (progFuns P).all (fun | .FunDef g _ _ _ _ b => silent g || rankedE silent r P (r g) b) &&
+    (pIs P).all (fun | .Interpretation g _ _ _ _ b => silent g || rankedE silent r P (r g) b) &&
+    (pCs P).all (fieldsLow sr)
 
 /-- The ranks where those of the names that `ok` doesn't take are one higher, `n` times, and until all are taken. -/
 def raiseRanks (names : List Id) (ok : (Id → Nat) → Id → Bool) : Nat → List (Id × Nat) → List (Id × Nat)
@@ -118,21 +170,20 @@ def raiseRanks (names : List Id) (ok : (Id → Nat) → Id → Bool) : Nat → L
     if bad.isEmpty then r
     else raiseRanks names ok n (r.map fun (x, k) => (x, if bad.contains x then k + 1 else k))
 
-/-- The least ranks of the functions and the interpretations of the program, and of its sorts, if it has some:
-no name is raised more often than there are names. -/
-def ranksOf (S : Safe) : Program → List (Id × Nat) × List (Id × Nat)
-  | .Program fs cs ss is _ _ =>
-    let names := (fs.map (fun | FunDef.FunDef g _ _ _ _ _ => g) ++ is.map (fun | Interpretation.Interpretation g _ _ _ _ _ => g)).eraseDups
-    let sorts := (ss.map (fun | ADTSort.Sort s _ _ _ => s)).eraseDups
-    (raiseRanks names (fun r g =>
-          fs.all (fun | .FunDef g' _ _ _ _ b => g' != g || silentFn cs ss fs S g || rankedE cs ss fs S is r (r g) b) &&
-          is.all (fun
-            | .Interpretation g' tps _ _ _ b =>
-              g' != g || silentIt cs ss S is g tps.length || rankedE cs ss fs S is r (r g) b))
-        (names.length * names.length + 1) (names.map (·, 0)),
-      raiseRanks sorts (fun sr s =>
-          cs.all (fun | .Constructor c s' ps => s' != s || plainFields sr (.Constructor c s' ps)))
-        (sorts.length * sorts.length + 1) (sorts.map (·, 0)))
+/-- The least ranks of the functions and the interpretations of the program, and of its sorts, if it has some up to a bound:
+each rank is up to that of another name and the depth of the lambdas and the assumptions of a body, which `depth` bounds. -/
+def ranksOf (S : Safe) (P : Program) (depth : Nat := 8) : List (Id × Nat) × List (Id × Nat) :=
+  let silent := silentName (pCs P) (pSs P) (progFuns P) S (pIs P)
+  let names := ((progFuns P).map (fun | FunDef.FunDef g _ _ _ _ _ => g) ++
+    (pIs P).map (fun | Interpretation.Interpretation g _ _ _ _ _ => g)).eraseDups.filter (!silent ·)
+  let sorts := ((pSs P).map (fun | ADTSort.Sort s _ _ _ => s)).eraseDups
+  (raiseRanks names (fun r g =>
+        (progFuns P).all (fun | .FunDef g' _ _ _ _ b => g' != g || rankedE silent r P (r g) b) &&
+        (pIs P).all (fun | .Interpretation g' _ _ _ _ b => g' != g || rankedE silent r P (r g) b))
+      ((names.length + 1) * depth) (names.map (·, 0)),
+    raiseRanks sorts (fun sr s =>
+        (pCs P).all (fun | .Constructor c s' ps => s' != s || fieldsLow sr (.Constructor c s' ps)))
+      ((sorts.length + 1) * depth) (sorts.map (·, 0)))
 
 /-- **No recursion of the program reaches an assumption**: its functions and interpretations have ranks, and its sorts
 levels. -/

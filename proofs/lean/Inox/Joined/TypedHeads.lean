@@ -277,9 +277,9 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
       · next w hw =>
         have hBa : CtxBound Γ vs a := fun x hx => hB x (by simp [occurs_free, hx])
         have hLa : LamsAt (.admitted O R.program) R.program GT σ Γ0 [] vs0 Γ a :=
-          fun Δ ps b hm => hL Δ ps b (.letA hm)
+          hL.letA
         have hwt := tcva_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT hU hLa hRt hΓ hBa hag w hw
-        refine ih _ b T _ m v h2 hT (fun Δ ps b hm => hL Δ ps b (.letV hU hm)) (hRt.cons y U w)
+        refine ih _ b T _ m v h2 hT (hL.letV hU) (hRt.cons y U w)
           (ctxV_cons hΓ y hwt)
           (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) U w)
           (headEnv_cons hE y fun ha => ?_) hv

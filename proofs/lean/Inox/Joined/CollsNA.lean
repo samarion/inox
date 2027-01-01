@@ -149,13 +149,13 @@ theorem lamIn_asmsOk {Q : Expr → Prop} {GT : List (Callee × List Ty × List T
 `Ask.collsNA` asks. -/
 theorem lamsOk_collsNA {Pa : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (he : AsmsOk (fun _ => False) e) : LamsOk (Ask.collsNA O Pa) P GT σ Γ e :=
-  fun _ _ _ hm _ _ _ _ _ _ _ _ => .inl (lamIn_asmsOk hm he)
+  ⟨fun _ _ _ hm _ _ _ _ _ _ _ _ => .inl (lamIn_asmsOk hm he), fun _ _ hp => (AsmsOk.assumed hp.assumed he).elim⟩
 
 /-- `lamsOk_collsNA`, in the body of a closure. -/
 theorem lamsAt_collsNA {Pa : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr} (he : AsmsOk (fun _ => False) e) :
     LamsAt (Ask.collsNA O Pa) P GT σ Γ0 tys vs0 Γ e :=
-  fun _ _ _ hm _ _ _ _ _ _ _ => .inl (lamIn_asmsOk hm he)
+  ⟨fun _ _ _ hm _ _ _ _ _ _ _ => .inl (lamIn_asmsOk hm he), fun _ _ hp => (AsmsOk.assumed hp.assumed he).elim⟩
 
 /-- The bodies of a closure that `Ask.collsNA` asks for at a type of functions come to no
 assumption. -/

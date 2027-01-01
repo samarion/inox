@@ -147,32 +147,6 @@ theorem interp_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P
 section Pure
 variable {ss : List ADTSort}
 
-theorem pure_exprs_iff : ∀ {es : List Expr}, pure_exprs ss es = true ↔ ∀ a ∈ es, pure_expr ss a = true
-  | [] => by simp [pure_exprs]
-  | e :: es => by simp [pure_exprs, pure_exprs_iff (es := es)]
-
-theorem pure_entries_iff : ∀ {es : List ExprPair}, pure_entries ss es = true ↔
-    ∀ a ∈ es.flatMap (fun | .ExprPair a b => [a, b]), pure_expr ss a = true
-  | [] => by simp [pure_entries]
-  | .ExprPair a b :: es => by
-    simp [pure_entries, pure_entries_iff (es := es), or_imp, forall_and, and_assoc]
-
-set_option linter.unusedTactic false in
-/-- The expressions that the evaluation of a pure expression comes to are pure. -/
-theorem pure_kid {e a : Expr} (h : pure_expr ss e = true) (ha : a ∈ valKids e) :
-    pure_expr ss a = true := by
-  cases e <;> simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
-    simp only [pure_expr, Bool.and_eq_true, pure_exprs_iff, pure_entries_iff] at h <;>
-    first
-    | exact h _ ha
-    | exact h.2 _ ha
-    | exact h.1 _ ha
-    | exact h.1.1 _ ha
-    | (rcases ha with rfl | ha
-       · first | exact h.1 | exact h.1.2 | exact h.2
-       · first | exact h.2 _ ha | exact h.1.1 _ ha)
-    | (rcases ha with rfl | rfl | rfl | rfl <;> simp_all)
-
 theorem occurs_free_exprs_of {x : Id} : ∀ {es : List Expr} {a : Expr}, a ∈ es →
     occurs_free x a = true → occurs_free_exprs x es = true
   | e :: es, a, ha, h => by
@@ -305,6 +279,7 @@ theorem interp_lamsOk_pure (hO : O.SoundRest) (hD : DistinctEv O P)
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
       .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = true) :
     LamsOk (.admissible O P) P GT [] (qs.zip q.2.2.1) body := by
+  refine ⟨?_, fun Δ p h => absurd hp (by simp [not_assumed_of_pure h.assumed])⟩
   intro Δ ps b hm U hU tys vs hag hT hbd hval
   obtain rfl := hT.1 rfl
   obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, -, hb⟩ := hGT.unint hq hf

@@ -83,14 +83,15 @@ theorem startMeans_sem {r : TermSteps} {c : Term} {M : SmtModel}
 variable (G O P D S) in
 /-- The intended models of a solution `env` of the query `Γ`: the calls and the variables agree
 with it, each target of an `Enables` step holds exactly where its meaning does (`StartMeans`), and
-each other step is as `Step.Only` says. -/
+each other step is as `Step.Only` says. `CondOk` says that the query evaluates in the solution, so that the calls in the
+conditions of its assumptions give values. -/
 def Intended (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (M : SmtModel) : Prop :=
-  Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, SemOnly (StartMeans G O P D S r) st M
+  Agrees G O P D S Γ env M ∧ (∀ st ∈ r.fresh, SemOnly (StartMeans G O P D S r) st M) ∧ CondOk G O P D S Γ env r
 
 /-- The calls of the starts give values where their targets hold, in the intended models. -/
 theorem inv_startsI {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
     (hM : Intended G O P D S Γ env r M) : Inv G O P D S M (startsI r) :=
-  inv_sem (all := r.fresh) hM.2
+  inv_sem (all := r.fresh) hM.2.1
 
 /-! ## The intended model exists -/
 
@@ -473,7 +474,7 @@ theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sou
     stepsOk_append (stepsOk_facts hfacts)
       (stepsOk_derived hty _ (fun t ht => mem_extend ht) fun d hd =>
         ⟨(hderived d hd).1.1, (hderived d hd).1.2, (hderived d hd).2⟩)
-  obtain ⟨M2, _, hs2⟩ := extend_sat_good hty _ _ _ hrest M1 ⟨⟨hA1, ho1⟩, hK1⟩ hs1
+  obtain ⟨M2, _, hs2⟩ := extend_sat_good hty _ _ _ hrest M1 ⟨⟨hA1, ho1, hcs⟩, hK1⟩ hs1
   rw [← extend_append] at hs2
   have hs2' : Satisfies M2 (extend r.base r.steps) := by
     simpa [TermSteps.steps, List.append_assoc] using hs2

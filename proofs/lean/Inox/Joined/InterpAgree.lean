@@ -92,6 +92,15 @@ theorem asmsOk_true : ∀ e : Expr, AsmsOk (fun _ => True) e
 termination_by e => sizeOf e
 decreasing_by all_goals first | exact sizeOf_valKid (by assumption) | decreasing_tactic
 
+/-- What an expression of `AsmsOk Q` assumes is of `Q`. -/
+theorem AsmsOk.assumed {Q : Expr → Prop} {p e : Expr} (ha : Assumed p e) : AsmsOk Q e → Q p := by
+  induction ha with
+  | here => intro h; unfold AsmsOk at h; exact h.1
+  | kid hk _ ih => exact fun h => ih (asmsOk_kid h hk)
+  | letA _ ih => intro h; unfold AsmsOk at h; exact ih h.1
+  | letB _ ih => intro h; unfold AsmsOk at h; exact ih h.2
+  | lam _ ih => intro h; unfold AsmsOk at h; exact ih h
+
 theorem kid_occ_exprs {x : Id} : ∀ {es : List Expr} {a : Expr}, a ∈ es →
     occurs_free x a = true → occurs_free_exprs x es = true
   | e :: es, a, ha, h => by
@@ -929,18 +938,18 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
       rw [AsmsOk] at hA
       split at hok
       · rename_i U hU
-        have IA := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hR hE
+        have IA := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU hL.letA hR hE
           (fun x hx => hB x (by simp [occurs_free, hx])) hag hA.1
         rw [eval] at hr
         split at hr
         · rename_i w hw
           simp only [env_bind] at hr
-          have hw' := hT n GT hGT σ Γ a U tys vs Γ0 vs0 hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hR hE
+          have hw' := hT n GT hGT σ Γ a U tys vs Γ0 vs0 hU hL.letA hR hE
             (fun x hx => hB x (by simp [occurs_free, hx])) hag w hw
             (by have h := IA (by rw [hw]; simp); rwa [hw] at h)
           obtain ⟨N1, H1⟩ := IA (by rw [hw]; simp)
           obtain ⟨N2, H2⟩ := ih b (by omega) σ _ T tys _ Γ0 vs0 hok
-            (fun Δ ps b hm => hL Δ ps b (.letV hU hm)) (hR.cons y U w) (ctxV_cons hE y hw')
+            (hL.letV hU) (hR.cons y U w) (ctxV_cons hE y hw')
             (.cons (fun x hxy hx => hB x (by simp [occurs_free, hxy, hx])) U w) hag hA.2
             (by rw [hr]; exact hv)
           exact ⟨max N1 N2, fun m hm => by
