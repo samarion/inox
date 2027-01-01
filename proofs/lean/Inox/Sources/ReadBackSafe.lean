@@ -1433,6 +1433,128 @@ theorem sr_elementOfSet (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {a 
     · cases h
   · cases h
 
+theorem substConst_ne_single (ks : List (native_String × SmtType)) (s : native_String) (T : SmtType)
+    (x : SmtTerm) : substConst (boundSubst ks) s T ≠ .set_singleton x := by
+  rcases substConst_bound ks s T with h | h <;> rw [h] <;> simp
+
+theorem spine_ne_single {hd : SmtTerm} (hh : ∀ x, hd ≠ .set_singleton x) :
+    ∀ (ts : List SmtTerm) (x : SmtTerm), spine hd ts ≠ .set_singleton x := by
+  intro ts x he
+  rcases spine_cases hd ts with e | ⟨f, a, e⟩ <;> rw [e] at he
+  · exact hh _ he
+  · cases he
+
+theorem andT_ne_single (ts : List SmtTerm) (x : SmtTerm) : andT ts ≠ .set_singleton x := by
+  cases ts <;> simp [andT]
+
+theorem orT_ne_single (ts : List SmtTerm) (x : SmtTerm) : orT ts ≠ .set_singleton x := by
+  cases ts <;> simp [orT]
+
+/-- The printed sets whose terms are sets of one element are those of one element. -/
+theorem single_inv {s : Expr} (hp : Printable tl al D S Γ bk s) {k : K}
+    (hk : infer D S Γ s = some (.set k)) {x : SmtTerm}
+    (h : substSmt (boundSubst bk) (trM D S Γ s) = .set_singleton x) :
+    ∃ a A, s = .FiniteSet [a] A ∧ x = substSmt (boundSubst bk) (trM D S Γ a) := by
+  cases s
+  case FiniteSet es A =>
+    simp only [trM] at h
+    split at h
+    · simp [substSmt] at h
+    · rename_i t ht
+      simp only [substSmt, SmtTerm.set_singleton.injEq] at h
+      cases es with
+      | nil => simp [trsM] at ht
+      | cons a rest =>
+        cases rest with
+        | nil => simp only [trsM, List.cons.injEq, and_true] at ht; exact ⟨a, A, rfl, by rw [← h, ht]⟩
+        | cons => simp [trsM] at ht
+    · simp [substSmt] at h
+  case Let => exact absurd hp.node (by simp [printableNode])
+  case BVUnsignedToSigned a => simp only [infer] at hk; split at hk <;> cases hk
+  case BVSignedToUnsigned a => simp only [infer] at hk; split at hk <;> cases hk
+  all_goals exfalso
+  all_goals simp only [trM] at h
+  all_goals (repeat' (first | (split at h) | (split_ifs at h)))
+  all_goals simp only [substSmt, substSmt_spine_map, substSmt_andT, substSmt_orT] at h
+  all_goals first
+    | (cases h; done)
+    | exact substConst_ne_single _ _ _ _ h
+    | exact spine_ne_single (fun _ => substConst_ne_single _ _ _ _) _ _ h
+    | exact spine_ne_single (fun _ h => by cases h) _ _ h
+    | exact andT_ne_single _ _ h
+    | exact orT_ne_single _ _ h
+
+theorem sr_setUnion (hR : ReadsBack tl al D S Γ) (hB : BoundOk al S bk) {s u : Expr}
+    (ih : SBelow tl al D S Γ bk (sizeOf (Expr.SetUnion s u)))
+    (hp : Printable tl al D S Γ bk (.SetUnion s u)) {k : K} (h : infer D S Γ (.SetUnion s u) = some k) :
+    SafeRd tl al D S Γ bk (.SetUnion s u) := by
+  have h0 := h
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs hu
+    split at h
+    · rename_i hk
+      obtain ⟨rfl, -⟩ := hk
+      have hps := hp.sub s (by simp [readSubs])
+      have hpu := hp.sub u (by simp [readSubs])
+      have ihs := ih s (by size_tac) hps _ hs
+      have ihu := ih u (by size_tac) hpu _ hu
+      have iu := (readsAs hR hB hpu hu).1
+      simp only [K.unsign] at iu
+      refine ⟨fun Φ Φ' hΦ hsf => ?_, fun hb => by rw [h0] at hb; cases hb; simp at h⟩
+      by_cases hsg : ∃ x, substSmt (boundSubst bk) (trM D S Γ s) = .set_singleton x
+      · obtain ⟨x, hx⟩ := hsg
+        obtain ⟨a, A, rfl, rfl⟩ := single_inv hps hs hx
+        have hpa := hps.sub a (by simp [readSubs])
+        -- the element of the set of one element
+        have hs' := hs
+        simp only [infer] at hs'
+        split at hs'
+        · rename_i ka hka
+          split at hs'
+          · rename_i hc
+            obtain ⟨-, hargs⟩ := hc
+            simp only [Option.some.injEq, K.set.injEq] at hs'
+            subst hs'
+            have ha : infer D S Γ a = some ka := by
+              simp only [List.map_cons, List.map_nil, inferArgs, Bool.and_eq_true] at hargs
+              obtain ⟨⟨-, he⟩, -⟩ := hargs
+              simpa [hka] using he
+            have iha := ihs.1
+            have ia := (readsAs hR hB hpa ha).1
+            have hre := reSet_id hR ia iu
+            have hty := tyE_rdB hR hB hpa ha
+            have hA : tyE D S Γ a = A := by rw [(facts hR ha).2.2.2.2, kind_spec hka]
+            have iha' := ih a (by simp; omega) hpa _ ha
+            have hrd : rdB tl al D S Γ bk (.SetUnion (.FiniteSet [a] A) u) =
+                .SetAdd (rdB tl al D S Γ bk u) (rdB tl al D S Γ bk a) := by
+              simp only [back] at hre
+              simp only [rdB, back, trM, trsM, substSmt, backG, hre]
+            rw [hrd]
+            simp only [safeP, safeE, safeAllE, Bool.and_eq_true, Bool.and_true, tyE] at hsf ⊢
+            refine ⟨⟨ihu.1 Φ Φ' hΦ hsf.1.2, iha'.1 Φ Φ' hΦ hsf.1.1.1⟩, ?_⟩
+            rw [hty, eqTyCheck_tyU, hA]
+            have h2 := hsf.2
+            simpa using h2
+          · cases hs'
+        · cases hs'
+      · have hsg' : ∀ x, substSmt (boundSubst bk) (trM D S Γ s) ≠ .set_singleton x :=
+          fun x hx => hsg ⟨x, hx⟩
+        have hrd : rdB tl al D S Γ bk (.SetUnion s u) = .SetUnion (rdB tl al D S Γ bk s) (rdB tl al D S Γ bk u) := by
+          simp only [rdB, back, trM, substSmt]
+          rw [backG_set_union_plain _ hsg']
+        have hty := tyE_rdB hR hB hps hs
+        rw [hrd]
+        simp only [safeP, safeE, Bool.and_eq_true] at hsf ⊢
+        refine ⟨⟨ihs.1 Φ Φ' hΦ hsf.1.1, ihu.1 Φ Φ' hΦ hsf.1.2⟩, ?_⟩
+        rw [hty]
+        have h2 := hsf.2
+        revert h2
+        generalize tyE D S Γ s = T
+        cases T <;> simp [tyU, eqTyCheck_tyU]
+    · cases h
+  · cases h
+
 end Cases
 
 end Inox.Bridge
