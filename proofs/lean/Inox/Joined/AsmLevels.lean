@@ -3,7 +3,9 @@ module
 
 public import Inox.Joined.PerRec
 public import Inox.Joined.AsmDetermined
+public import Inox.Joined.AsmDual
 public import Inox.Joined.AsmRanked
+public import Inox.Joined.StuckStep
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -21,7 +23,7 @@ import all Logos.Sexp
 
 What a program assumes is determined, or it isn't, and then an evaluation that asks it may go either way
 (`Oracle.ConsistentC`). `StepRel` relates two function values where the results of the first, with any
-consistent answers, are results of the second that ask only for assumptions that are determined to hold
+consistent answers, are results of the second that ask only for assumptions that are determined
 (`detAns`). So a function value that it relates to itself asks for nothing that is undetermined, as far as its
 results go.
 
@@ -88,19 +90,30 @@ end
 
 /-! ## The answers that ask only for what is determined -/
 
-/-- The assumptions that are determined to hold do, and those that are determined to fail don't: an evaluation that
-asks for another one doesn't end. -/
-noncomputable abbrev detAns (O : Oracle) : Question → Bool := lowOf (O.DetC SQ)
+open Classical in
+/-- What is determined to hold does, and nothing else: an evaluation that asks for an assumption that isn't determined
+to hold or to fail doesn't end. -/
+noncomputable def detAns (O : Oracle) (q : Question) : Bool := decide (O.DetC SQ q true)
+
+theorem detAns_iff {O : Oracle} {q : Question} : detAns O q = true ↔ O.DetC SQ q true := by simp [detAns]
 
 section
 variable {O : Oracle} {P : Program} {qa : Question → Bool}
 
-theorem detAns_le (h : O.ConsistentC qa) : HoldsLe P (detAns O) qa := (ansTo_det (P := P) h).holds
+theorem detAns_le (h : O.ConsistentC qa) : HoldsLe P (detAns O) qa := fun _ _ h' => h.2 _ _ (detAns_iff.1 h')
 
 /-- What an evaluation that asks only for determined assumptions gives, it gives with any consistent answers. -/
 theorem detAns_eval (h : O.ConsistentC qa) {n : Int} {env : Env} {e : Expr} {v : Value}
     (hv : eval (O.withAnswers (detAns O)) P true n env e = .Ok v) : eval (O.withAnswers qa) P true n env e = .Ok v :=
   evalAns_mono (detAns_le h) hv
+
+/-- Where it is stuck, so is evaluation with any consistent answers. -/
+theorem detAns_stuck (hO : O.Sound) (hR : O.Respects) (hT : O.Answered) (h : O.ConsistentC qa) {n : Int} {env : Env} {e : Expr}
+    (hv : eval (O.withAnswers (detAns O)) P true n env e = .Stuck) : eval (O.withAnswers qa) P true n env e = .Stuck := by
+  rw [← Inox.QEquiv.eval_with_eq] at hv ⊢
+  exact (Inox.AnswerMono.eval_mono (qa' := qa) hO (fun _ _ => ⟨detAns_le h _ _, fun _ h' =>
+    have h' := detAns_iff.1 h'
+    ⟨h.2 _ _ (dual_det hO hR hT rfl h'), h.2 _ _ h'⟩⟩) (Int.le_refl n) e env).stuck hv
 end
 
 /-! ## The levels of functions in types -/
@@ -132,14 +145,23 @@ end
 
 /-! ## The relation -/
 
+/-- Where `r` has a value, `g` has a related one with enough fuel, and in a program of partial functions, where `r` is
+stuck, so is `g`. -/
+def PFwd {α β : Type} (P : Program) (R : α → β → Prop) (r : Result α) (g : Int → Result β) : Prop :=
+  ER R r g ∧ (progPartial P = true → StkTo r g)
+
 section
 variable (O : Oracle) (P : Program) (C : Id → Nat)
 
+/-- The value `f` is a closure. -/
+def IsClo (f : Value) : Prop := ∃ ps b env, f = .ClosureV ps b env
+
 /-- The results of `f` with any consistent answers, on arguments that `X` relates, are results of `g` that ask only
-for assumptions that are determined to hold. -/
+for assumptions that are determined. With partial functions, where applications of `f` are stuck, so are those of `g`: quantifiers
+then ask that their bodies end. -/
 def StepRel (X : List Ty → Ty → Value → Value → Prop) (Ts : List Ty) (U : Ty) (f g : Value) : Prop :=
-  ∀ qa, O.ConsistentC qa → ∀ xs ys, TRLs P X Ts xs ys → ∀ n,
-    ER (TRs P X U) (apply (O.withAnswers qa) P true n f xs) (fun m => apply (O.withAnswers (detAns O)) P true m g ys)
+  (IsClo f ∧ IsClo g) ∧ ∀ qa, O.ConsistentC qa → ∀ xs ys, TRLs P X Ts xs ys → ∀ n,
+    PFwd P (TRs P X U) (apply (O.withAnswers qa) P true n f xs) (fun m => apply (O.withAnswers (detAns O)) P true m g ys)
 
 /-- `StepRel` at the types of up to `d` levels of functions, of the relation at the levels below. -/
 def atLvl : Nat → List Ty → Ty → Value → Value → Prop
@@ -179,27 +201,29 @@ theorem funRel_iff (hC : FieldLvls C P) {Ts : List Ty} {U : Ty} {f g : Value} :
   have e : funRel O P C Ts U f g ↔ StepRel O P (atLvl O P C (max (lvlTys C Ts) (lvlTy C U))) Ts U f g := by
     simp only [funRel, lvlTy, atLvl, ite_true]
   rw [e]
-  refine forall_congr' fun qa => imp_congr_right fun _ => forall_congr' fun xs => forall_congr' fun ys => ?_
+  refine and_congr_right fun _ => forall_congr' fun qa => imp_congr_right fun _ => forall_congr' fun xs => forall_congr' fun ys => ?_
   constructor
-  · intro h hx n r hr
-    obtain ⟨N, r', hrr, hN⟩ := h (trls_mono hG h2 hTs hx) n r hr
+  · intro h hx n
+    refine ⟨fun r hr => ?_, (h (trls_mono hG h2 hTs hx) n).2⟩
+    obtain ⟨N, r', hrr, hN⟩ := (h (trls_mono hG h2 hTs hx) n).1 r hr
     exact ⟨N, r', trs_mono hG h1 (by omega) hrr, hN⟩
-  · intro h hx n r hr
-    obtain ⟨N, r', hrr, hN⟩ := h (trls_mono hG h1 hTs hx) n r hr
+  · intro h hx n
+    refine ⟨fun r hr => ?_, (h (trls_mono hG h1 hTs hx) n).2⟩
+    obtain ⟨N, r', hrr, hN⟩ := (h (trls_mono hG h1 hTs hx) n).1 r hr
     exact ⟨N, r', trs_mono hG h2 (by omega) hrr, hN⟩
 
 /-- Function values that `funRel` relates, applied to related arguments. -/
 theorem funRel_app (hC : FieldLvls C P) {Ts : List Ty} {U : Ty} {f g : Value}
     (h : TRs P (funRel O P C) (.FunctionType Ts U) f g) {qa : Question → Bool} (hqa : O.ConsistentC qa) {xs ys : List Value}
     (hx : TRLs P (funRel O P C) Ts xs ys) (n : Int) :
-    ER (TRs P (funRel O P C) U) (apply (O.withAnswers qa) P true n f xs)
+    PFwd P (TRs P (funRel O P C) U) (apply (O.withAnswers qa) P true n f xs)
       (fun m => apply (O.withAnswers (detAns O)) P true m g ys) := by
   cases h with
   | base h => simp [baseV] at h
   | comp _ _ _ _ => exact (show False from ‹(soleLeaf (funRel O P C)).syn›).elim
   | perm hF | permK hF => simp [foTy] at hF
   | clo => exact ((‹SideC (some (soleLeaf (funRel O P C))) _›.out _ rfl).1).elim
-  | sem h _ _ => exact (funRel_iff hC).1 h qa hqa xs ys hx n
+  | sem h _ _ => exact ((funRel_iff hC).1 h).2 qa hqa xs ys hx n
 end
 
 end Inox.Joined

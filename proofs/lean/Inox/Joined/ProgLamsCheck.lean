@@ -20,7 +20,7 @@ import all Inox.Semantics
 # A check of the lambdas that a program lists
 
 `listedLams P S` is not computable: it reads the types of the variables that lets bind with
-`someTy`, a choice. Where the bodies type check generically under the instances that `sigTable`
+`someTy`, a choice. Where the bodies type check generically under the instances that `genTable`
 reads off the input (`genericAt`), `progLamsC` computes it (`progLamsC_eq`), and
 `lamsListedB` checks that a list of entries is, as a membership test, that of its lambdas
 (`lamsListed_of_check`).
@@ -70,7 +70,7 @@ theorem lamsC_eq {R : InputRead} {S : USig} {GT : List (Callee × List Ty × Lis
 says. -/
 def genLamsC (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) :
     List (List (Id × Ty) × List Param × Expr) :=
-  if hasLam 1000 e && genericAt R Γ e then lamsC R.ctors R.sorts (sigTable R e) 1000 Γ e else []
+  if hasLam 1000 e && genericAt R Γ e then lamsC R.ctors R.sorts (genTable R Γ e) 1000 Γ e else []
 
 theorem genLamsC_eq {R : InputRead} {S : USig}
     (hS : R.SigAgree S) {Γ : List (Id × Ty)}
@@ -89,7 +89,7 @@ theorem genLamsC_eq {R : InputRead} {S : USig}
     unfold genLams
     simp only [hg, ↓reduceIte, lamsAll]
     simp only [genericAt, Bool.and_eq_true] at h
-    exact lamsC_eq (sigTable_ok hS e) h.2 (Nat.lt_succ_self _)
+    exact lamsC_eq (genTable_ok hS Γ e) h.2 (Nat.lt_succ_self _)
 
 /-- The generic bodies of the functions of the input. -/
 def bodiesGeneric (R : InputRead) : Bool :=

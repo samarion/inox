@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 04:54 (Zurich).
+Last update: January 1, 2027, 06:00 (Zurich).
 
 ## The goal
 
@@ -29,7 +29,7 @@ The proof has one statement and one pipeline.
 What the theorems assume is listed in [What is not proved yet](not-proved.md#what-the-theorems-assume). One of these premises is on
 the input's own functions, `AssumptionsAlike`: what they assume about function values holds alike of values that give the
 same results. Nothing is needed where they assume nothing about function values (`asmsAlike_of_fixed`). For the others it
-is enough that no recursion reaches the assumptions (`asmsAlike_of_plan`), which a check on `assumptions-about-function-values` decides (`rankedBy`). The premise asks
+is enough that no recursion reaches the assumptions, which `asmsChecked` decides, and with partial functions, that what the assumed quantifiers range over ends (`AssumedEnds`). The premise asks
 only about assumptions that match one of the program's under the type bindings where they are evaluated (`AsmFrom`).
 
 ## The pull requests
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it |
+| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it; the seventeenth is being collected |
 
 ## Status
 
@@ -104,8 +104,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
-2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`), and `EnablesMeant`. The premises of the other
-   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` are stated and proved sufficient (see below).
+2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`). `EnablesMeant` is proved for steps whose loops are cut. The premises of the other
+   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
@@ -130,7 +130,7 @@ the parts depend on each other:
    it where a function has to differ from a lambda that calling it makes, and the theorems need less: `LoopsCut` ([`Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
    leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
    `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
-   It is not proved of Inox, nor that the blockers that are left once the loops are cut still reach the calls (`EnablesMeant`).
+   It is not proved of Inox. What the steps mean once the loops are cut (`EnablesMeant`) follows from their shape (`enablesMeant_cut`, in the seventeenth batch).
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
@@ -142,7 +142,7 @@ the parts depend on each other:
    the clauses that rule out failures; it leaves out refutations by cases, and failures that rest on the definitions of steps.
    For `Congruence`
    of two instances of counterexamples, `CongCx` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)) states the premise over the
-   steps that define them; no check of the checker decides it yet, and the test suites don't need one. `Holds` rests on the query.
+   steps that define them, and `HoldsCx` that of `Holds`; the checker decides both (`congCxB_iff`, `holdsCxB_iff`), and the test suites need neither.
 3. **The templates** (`Unfold` and `Instance`): the clauses are those of the generator for the body, at the arguments. The
    premise is that the lowering of the body gives the same clauses up to the definitions of its local symbols.
    `GenClause` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean)) states it for the connectives, the failures,
@@ -151,8 +151,8 @@ the parts depend on each other:
    regression certificates do, and all but 36 of the others are refused by the check of the sources too. Those are
    covered by other kinds: the template of the query, instances of quantifiers, typings, bodies at calls that no start
    gives a value.
-4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxOkB`). Of the 35 in
-   the regression certificates, 13 are at datatypes; the argument for free counterexamples covers integers alone (`cxVars`), and is to cover any type.
+4. **The counterexamples and the axioms**, which rest on both. Each counterexample of the query is justified on its own (`cxQueryB`), by the base clauses or by a
+   quantifier that the query assumes, at any type. A third argument, for integers alone, is gone since the seventeenth batch: no certificate needs it.
 
 A premise that `RuleChecker` checks while Inox runs is tested on every input of the test suites, before it is proved.
 
@@ -190,6 +190,21 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 06:00.** The full build of `seventeenth-batch` is running. New in it: the counterexamples of the query are justified in two ways, which hold at every type; the third, for integers alone, is removed with about 200 lines
+  of proof, and no certificate needs it (495 of 509, 42 of 42, 84 of 87 and 83 of 88, measured with the sixteenth batch without it). Merged: a second reading of certificates that keeps lets around assumptions
+  (`bag-eq-cover`), witnesses at lambdas that capture variables of existential quantifiers (`function-value-witnesses-tenth`), function bodies that assume negated quantifiers (`negated-quantifier-assumptions`), and the
+  removal of 650 lines on erased evaluation that `erasedOfAt` replaces. For the eighteenth batch: functions on bags (`functions-on-bags`), nested quantifiers, functions with quantified bodies, recursive functions that return sets, and
+  quotient keys of any type. The last is larger than a change of types: maps next to quotients with Boolean or bit-vector keys are tables, which the link of quotients doesn't handle yet.
+
+- **January 1, 05:36.** The checker decides the premises of `Congruence` and `Holds` for instances of counterexamples of quantifiers, at any types (`cxFactCheck`, with `congCxB_iff` and
+  `holdsCxB_iff`: it accepts exactly the facts whose premise holds). So every kind of rule without a template now has a check for its stated premise. `seventeenth-batch` also has the witnesses of quantifiers over sets
+  (`set-witnesses`), and the repaired proof of closures that hold propositions. The files that these change compile, but for the witnesses of sets, which their branch built. Two threads start: on the
+  premise that interpretations next to bags have no quantifiers (`BagInterpsPure`), and on quotient keys of any type (`RepKindsA`).
+
+- **January 1, 05:04.** `seventeenth-batch` starts, on the sixteenth. Merged, and not built together yet: the check of assumptions about function values under partial functions and with uninterpreted functions (one proof of it
+  is being adapted to the new rule for building datatype values), and recursive functions that decrease a list of measures (`recursive-measures`). For the converse, `enablesMeant_cut` proves of steps whose loops are cut what the check of the intended model asks of
+  their `Enables` steps, from their shape alone. The cut is therefore no longer tied to what it leaves out (`CutFree` is gone), so the checker may cut loops that it refused before.
+  Queries that assume a quantifier with a nested one that can be false are refused; the Collections work takes this, and adds nested quantifiers to the generated inputs, which had none.
 - **January 1, 04:54.** The sixteenth batch passes the full build, and loses nothing: 495 of the 509 regression certificates, all 42 quotient certificates, and the generated quantifiers as measured before (84 of 87 under total functions, 83 of 88 under
   partial functions). `certify_sound` rests on `propext`, `Classical.choice` and `Quot.sound` only. `proof-gaps` moves to it. The seventeenth batch starts with the check of assumptions about function values under partial functions, for
   uninterpreted functions and for quantifiers over datatypes with an invariant (`assumptions-about-function-values`), and then takes functions on bags and maps over finite keys in datatypes (`functions-on-bags`), and sets.

@@ -168,13 +168,13 @@ of its parameter, whether the quantifier holds or not (`Link.instKey`). -/
 theorem inst_vals {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link} [PerLink O R L] (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     {cd : Ty → Value → Int} {bs bsQ : List Binding} {AWg : List (Id × Value)} {A : List (Id × Value)}
-    {WD : Id → Option Bool} {sk : Id → Int} {y : Id} {T : Ty} (hk : L.instKey R y T = true)
+    {WD : Id → Option Bool} {y : Id} {T : Ty} (hk : L.instKey R y T = true)
     (hnd : ((L.wkeys R).map Prod.fst).Nodup) (hT : (y, T) ∈ L.wkeys R) (hpre : L.pre y = none)
     (hA : ∀ p ∈ A, ∃ e ∈ Link.exs R, ∃ U, (p.1, U) ∈ witKeysC R.funs (L.wits R) L.ω e ∧
       ((∃ ps b, e = .Forall ps b) → ∃ vars, O.has_type R.program (.Env [] vars) p.2 U = true))
     (hAv : ∀ T v, (L.allWits O R A).lookup y = some v → (L.wkeys R).lookup y = some T →
       AwOk O cd R L (codesT O R.program cd) (linkCT O cd R L) T v)
-    (hl : lookup_var bsQ y = .Ok (queryVal O cd R r L bs (L.allWits O R A) AWg WD sk y)) :
+    (hl : lookup_var bsQ y = .Ok (queryVal O cd R r L bs (L.allWits O R A) AWg WD y)) :
     ∃ v, O.has_type R.program (.Env [] []) v T = true ∧
       WitL (L.sig R).cmap (codesT O R.program cd) (.Env [] bsQ) (y, v) (L.wits R) L.ω (linkCT O cd R L)
         (witInst (L.sig R) (L.wits R).dk) := by

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Justified
+public import Inox.ClassCodes
 public import Inox.QuantSubst
 public import Inox.Bridge.Binders
 import all Inox.Semantics

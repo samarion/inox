@@ -823,7 +823,7 @@ theorem innerTy_per {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   rw [he] at hsf hpT ⊢
   rcases hsf with h | h
   · rcases hv2 with hv2 | hv2
-    · refine (((PerLink.res (L := L) on).told _ (hlo ▸ h) [] _).1 (hv2.has_type_fn hO hTW hF ?_ [])).2 on
+    · refine (((PerLink.res (L := L) on).told.1 _ (hlo ▸ h) [] _).1 (hv2.has_type_fn hO hTW hF ?_ [])).2 on
       have ht := toldTy_tight h
       rw [← he] at ht
       simp only [erase] at ht
@@ -846,7 +846,7 @@ theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   rcases hc.2 with (⟨hf, hfk⟩ | ⟨he, hT⟩) | ⟨⟨hk, hi⟩, hp⟩
   · exact (val_fo (P := R.program) hf hfk htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
-    exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
+    exact (((PerLink.res (L := L) on).told.1 _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
   · exact innerTy_per hO hTW on hfk hk hi ((perTy_defs _).trans hp) rfl htc ht
 
 /-- The values that Inox gives a type `T'` are of the kind of the type `T` of the same erasure that they

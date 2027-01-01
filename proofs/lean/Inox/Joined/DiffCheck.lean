@@ -734,7 +734,8 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
           refine forall₂_imp_mem (vals_iff_forall₂.1 (show CVals O R.program d.Ts ys from ⟨hys.1, fun on => hys.2 on O world_self⟩)) fun v T hT h' => ?_
           rcases Bool.or_eq_true_iff.mp (hTs T hT) with h | h
           · exact (has_type_toldR hO hTW (fun on => (hR on).told) h [] v).2 h'
-          · simp [on] at h
+          · simp only [on, Bool.not_true, Bool.false_and, Bool.false_or] at h
+            exact has_type_looseTold hO hTW h h'.1
         · next off =>
           simp only [Bool.and_eq_true] at h
           have hh := diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs h.1 h1 h2 fun ht ys hys =>
