@@ -3,6 +3,7 @@ module
 
 public import Inox.BagInput.BagEqEv
 public import Inox.BagInput.CheckInput
+public import Inox.BagInput.TypedCerts
 public import Inox.Joined.AdmitsTypedOf
 public import Inox.Joined.EvalAdmitsOf
 public import Inox.Joined.AsmsFixed
@@ -144,7 +145,7 @@ def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String ×
     ("the bodies of the functions of the input type check generically", genericB R0),
     ("the bodies of the functions of the encoded input type check generically", genericB Re),
     ("the lambdas of the input are read from its functions", bodiesGeneric R0),
-    ("the lambdas of the encoded input are those of the certificate", lamsListedB Re (certLams C Re)),
+    ("the lambdas of the functions of the encoded input are those of the certificate", lamsListedB Re (funLamsC Re)),
     ("the uninterpreted functions of the encoded input are of the types that it declares",
       sigsDeclX Re (dropSigs C) (encSigs C R0 Re)),
     ("the instances of the equalities of the input are typed", relInstsOk R0.program (inSigs C R0) G),
@@ -387,7 +388,8 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
-        (lamEntries (withMerges C Re))) →
+        (lamEntries (withMerges C Re)) ∧
+        O1.TypesLams (withInterps C { R0 with interps := is } Re).program (typedEnc C R0 Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨-, hv⟩ := varsOf_sound h
@@ -413,12 +415,12 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     exact hui
   have hAg := sigAgree_of_declared hud hid hit hGw0.1
   have hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas ({ R0 with interps := is } : InputRead).program) = true →
-      LambdaEntry.LambdaEntry ps b ctx ∈ certLams C R0 ∨
+      LambdaEntry.LambdaEntry ps b ctx ∈ funLamsC R0 ∨
         LambdaEntry.LambdaEntry ps b ctx ∈ interpEntries { R0 with interps := is } := fun ps b ctx hm => by
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
     rcases List.mem_append.1 hl with hl | hl
     · rw [← progLamsC_eq hAg hb0] at hl
-      exact .inl (List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩))
+      exact .inl (List.mem_map.2 ⟨_, hl, rfl⟩)
     · exact .inr (List.mem_map.2 ⟨_, hl, rfl⟩)
   obtain ⟨hne, ⟨hWe, hNLe, hNO⟩, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid hit
     hQ hQS hW hGP
@@ -439,7 +441,8 @@ theorem no_solution_of_admCheckQ {O : Oracle} (hO : O.Sound) (hR : O.Respects) (
     (fun hx' => admitsTyped_of_check hO.toSoundRest hTA ((hTW _).listed.checked hO.toSoundRest (hLL _) fun _ _ h => h) (hTW _).noOpaque (hLL _) hGw0 hAg
       (hx.resolve_left hx').2)
     fun O1 h1 _ h3 h9 h4 h5 h6 h7 _ h8 => hno O1 h1 h4 h5 (fun Q => h3 Q fun hx' => by
-      rw [progPartial_program, show Re.total = true from (hx.resolve_left hx').1]; rfl) h6 h8 hfitE h9 h7
+      rw [progPartial_program, show Re.total = true from (hx.resolve_left hx').1]; rfl) h6 h8 hfitE h9
+      fun hx' => ⟨(h7 hx').1, typesLams_enc hO hR hTA hTW hLL hGw0 hcl0 hW hfit hit (h7 hx').2⟩
 
 
 /-- **The input of a certificate that `varsOf` and `admCheck` accept has no solution, whatever its
@@ -460,7 +463,8 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := is } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
-        (lamEntries (withMerges C Re))) →
+        (lamEntries (withMerges C Re)) ∧
+        O1.TypesLams (withInterps C { R0 with interps := is } Re).program (typedEnc C R0 Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro vs

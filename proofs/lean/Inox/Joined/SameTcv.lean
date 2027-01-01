@@ -55,6 +55,10 @@ structure SameUpto (O : Oracle) (P : Program) (S : Int → Value → Value → P
       S n d e ∧ LookR (S n) xs ys d e ∧ LookR (S n) ys xs e d)
   set : ∀ {n t t' xs ys}, 0 < n → (S n (.SetV t xs) (.SetV t' ys) ↔
     (∀ x ∈ xs, ∃ y ∈ ys, S n x y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, S n y x)
+  bag : ∀ {n K t t' xs ys}, 0 < n → FoTy P K → FoKeys P K →
+    (∀ x k, .BagEntry x k ∈ xs → valTy (pCs P) (pSs P) K x = true) →
+    (∀ y k, .BagEntry y k ∈ ys → valTy (pCs P) (pSs P) K y = true) →
+    RB (fun x y => canonD x = canonD y) xs ys → S n (.BagV t xs) (.BagV t' ys)
   eq : ∀ {n s tps c t xs b Fs}, 0 < n → sortEq (pSs P) s = true →
     ctorTys (pCs P) (pSs P) s tps c = some Fs →
     (S n (.ADTV c t xs) b ↔ ∃ m, O.value_eq P m (.ADTV c t xs) b = .Ok true)
@@ -114,6 +118,8 @@ inductive SameStep (pos st : Prop) (A : Ask) (O : Oracle) (P : Program) (E : Ty 
   /-- sets, where `st` holds -/
   | set {T : Ty} (hs : st) (hT : CmpP P T) (hn : ¬FoTy P (.SetType T)) (h : E T) :
       SameStep pos st A O P E (.SetType T)
+  /-- bags, where `pos` holds: those that are the same may list their entries in other orders -/
+  | bag {T : Ty} (hp : pos) (hT : FoTy P T) (hk : FoKeys P T) : SameStep pos st A O P E (.BagType T)
   | fn {Ts : List Ty} {U : Ty} (hG : ArgsTold A O P Ts) (h : E U) :
       SameStep pos st A O P E (.FunctionType Ts U)
 
@@ -127,6 +133,7 @@ theorem SameStep.mono {pos st pos' st' : Prop} {A : Ask} {O : Oracle} {P : Progr
   | eq h heq hr => exact .eq (hp h) heq hr
   | map hK hKk hV hn hA h => exact .map hK hKk (hV.imp_left hp) hn hA (hE _ h)
   | set h hT hn h1 => exact .set (hs h) hT hn (hE _ h1)
+  | bag h hT hk => exact .bag (hp h) hT hk
   | fn hG h => exact .fn hG (hE _ h)
 
 /-- Types whose values are told apart by what evaluation finds of them: first-order types, tuples,
@@ -260,6 +267,7 @@ theorem same_symm : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n : Int) (a :
       have := List.sizeOf_lt_of_mem hm
       same_symm (hTs T hT) n a) hx hy ((hS.tuple hn).mp h))
   | eq hp => exact hp.elim
+  | bag hp => exact hp.elim
   | @adt s tps heq hTs =>
     obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt ha
     obtain ⟨d, ys, Gs, rfl, hG, hy⟩ := tcv_adt hb
@@ -320,6 +328,7 @@ theorem same_anti : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n m : Int) (a
       have := List.sizeOf_lt_of_mem hm'
       same_anti (hTs T hT) n m a hm) hx hy ((hS.tuple hn).mp h))
   | eq hp => exact hp.elim
+  | bag hp => exact hp.elim
   | @adt s tps heq hTs =>
     obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt ha
     obtain ⟨d, ys, Gs, rfl, hG, hy⟩ := tcv_adt hb
@@ -409,6 +418,7 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
       have := List.sizeOf_lt_of_mem hm
       trq_same (hTs T hT) a b) hl hs hS.zero hy hz)
   | eq hp => exact hp.elim
+  | bag hp => exact hp.elim
   | @adt s tps heq hTs =>
     obtain ⟨c', t, xs, ys, Fs, rfl, rfl, hF, hl, _⟩ := tr_adt_cases h
     obtain ⟨_, _, Gs, h1, hG, hy⟩ := tcv_adt hb
@@ -592,6 +602,7 @@ theorem same_of_ce_aux {pos st : Prop} (k : Nat) : ∀ {T : Ty} (_ : SameTyW pos
       have := List.sizeOf_lt_of_mem hm'
       ih (hTs T hT) (hC T hT) n a b (by simp at hk; omega)) hx hy ca cb h)
   | eq _ heq _ => rw [hC.1] at heq; cases heq
+  | bag => exact hC.elim
   | @adt s tps heq hTs =>
     obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt ha
     obtain ⟨d, ys, Gs, rfl, hG, hy⟩ := tcv_adt hb
@@ -741,6 +752,11 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
       exact ⟨y, hy', (key x y hx' hy' hr).1⟩
     · obtain ⟨x, hx', hr⟩ := r2 y hy'
       exact ⟨x, hx', (key x y hx' hy' hr).2⟩
+  | bag _ hB hBk =>
+    obtain ⟨t, xs, rfl, hx, -⟩ := tcv_bag ha
+    obtain ⟨t', ys, rfl, hy, -⟩ := tcv_bag hb
+    exact hS.bag hn hB hBk (fun x k hm => tcv_valTy (hx x k hm)) (fun y k hm => tcv_valTy (hy y k hm))
+      (rb_mono (fun _ _ h => tr_fo h hB hBk) (tr_bag_entries h))
   | fn hG hU =>
     obtain ⟨ps, bd, e, rfl⟩ := tcv_closure ha
     refine (hS.clo hn).mpr ⟨tcv_closure hb, fun vs hv => ?_⟩

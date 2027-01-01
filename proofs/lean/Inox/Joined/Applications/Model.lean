@@ -969,7 +969,19 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         obtain ⟨v', h1, -, h3, -⟩ := hSide0.1 (.inl rfl) hlow hcd hy m v hv
         have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
           rcases hLL with rfl | rfl <;> rfl
-        exact ⟨v, v', h1, hvt, by rw [hLcm, hCT]; exact h3⟩⟩,
+        exact ⟨v, v', h1, hvt, by rw [hLcm, hCT]; exact h3⟩,
+      fun bs1 hb => by
+        rw [hbs0] at hb; cases hb
+        refine ⟨bs, 0, hEnvI, fun x T hx hg => ?_⟩
+        obtain ⟨v, hv, ht⟩ := hVO x T hx
+        refine ⟨v, hv, fun E => ?_⟩
+        rcases (Bool.or_eq_true ..).mp hg with hg | hg
+        · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hg
+          obtain ⟨v', hv', h⟩ := bind_lookup_typed R.vars vs bs hbs hvsE x T hx
+          rw [hv] at hv'; cases hv'
+          exact h hg.1 hg.2 E
+        · rw [ebeq_sound hg] at ht
+          rw [Inox.Encoded.has_type_vars hO hTW.toAnswered (erase_erase T) _ E bs]; exact ht⟩,
       ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).elim
       (fun h => h.imp fun _ h => h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1,
         queryQ_of_fnEq hplain hq h.1, h.2⟩) fun h => h.2.2.imp fun _ h => .inl h⟩, hAnsN⟩

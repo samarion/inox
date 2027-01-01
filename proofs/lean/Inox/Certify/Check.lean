@@ -244,7 +244,7 @@ def linkedCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 /-- The marks of the functions of `r` that pass the checks that their calls never get stuck
 (`safeCheck`, `safeFree`), given that the calls of those marked don't: the equations with theirs, and
 the names of the others that have one. -/
-def keptMarks (R : InputRead) (r : TermSteps) (L : Link) : List Equation × List Id :=
+def keptMarks [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List Equation × List Id :=
   let D := dataOf r
   let S := sigsR r
   (r.equations.map fun e => { e with safe := e.safe && safeCheck D S e },
@@ -257,7 +257,7 @@ read_once keptMarks
 of those marked don't (`safeCheck`, `safeFree`): those that don't pass lose their marks until none
 does, in at most `n` rounds. The checks of `sourceCheck` and of the link read the marks, so that
 nothing is to be shown of them here. -/
-def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
+def markRound [TypedLams] (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
   | 0, r => { r with equations := r.equations.map fun e => { e with safe := false }, safe := [] }
   | n + 1, r =>
     let (equations, safe) := keptMarks R r L
@@ -265,7 +265,7 @@ def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
     else markRound R L n { r with equations, safe }
 
 /-- The marks change nothing that the assumptions of the proof depend on. -/
-theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSteps),
+theorem markRound_fields [TypedLams] (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSteps),
     (markRound R L n r).assums = r.assums ∧ (markRound R L n r).trusted = r.trusted
   | 0, _ => ⟨rfl, rfl⟩
   | n + 1, r => by
@@ -289,7 +289,7 @@ that the link lowers from the input, and its class functions and dispatchers of 
 the equations that are `answered` aren't marked where it has none. The bodies of the functions read the calls of its predicates as
 propositions. Where `bare` holds, the equations of `bareNames` have bodies without the checks of their
 results (`Equation.bare`). -/
-def markSafe (R : InputRead) (r : TermSteps) (L : Link) (bare : Bool := true) : TermSteps :=
+def markSafe [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) (bare : Bool := true) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
   let bs := if bare then bareNames R L else []
   let equations := r.equations.map fun e =>
@@ -604,7 +604,7 @@ instances read as false where the solver doesn't reach their quantifiers (`stric
 constants (`keepOk`), and so are the guards that the link doesn't have of them (`keepGuards`). The failures that nothing defines have the definitions of `failDefs`, and those of
 the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the checks of their results
 first, and then lose them, so that they may be marked as never getting stuck. -/
-def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
+def choicesOn [TypedLams] [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let r := copyDefs { r with fresh := r.fresh ++ failDefs r }
   let r := { r with fresh := r.fresh ++ noValDefs r }
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
@@ -624,7 +624,7 @@ def hasQuants (R : InputRead) : Bool :=
 
 /-- `choicesOn` of the steps `r`, and where the intended model of these isn't shown to exist, also of those of
 `trueDefs`, and then of those of `premFacts`, if the input has quantifiers (`hasQuants`) and none to open (`opensLams`). -/
-def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
+def choicesOf [TypedLams] [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let rs := choicesOn R r L
   (match trueDefs r with
   | none => rs
@@ -637,7 +637,7 @@ theorem copyDefs_same (r : TermSteps) :
     (copyDefs r).assums = r.assums ∧ (copyDefs r).trusted = r.trusted := ⟨rfl, rfl⟩
 
 /-- The choices only change the steps, the facts and what the rules read. -/
-theorem choicesOn_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOn R r L) :
+theorem choicesOn_same [TypedLams] [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOn R r L) :
     r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := by
   have key : ∀ (b : Bool) (r0 : TermSteps), (markSafe R r0 L b).assums = r0.assums ∧
       (markSafe R r0 L b).trusted = r0.trusted := fun b r0 => by
@@ -658,7 +658,7 @@ theorem choicesOn_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
     exact ⟨ha.trans hr.1, ht.trans hr.2⟩
 
 @[inherit_doc choicesOn_same]
-theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
+theorem choicesOf_same [TypedLams] [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
     r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := by
   have key : ∀ {r1 : TermSteps}, r1.assums = r.assums ∧ r1.trusted = r.trusted → r' ∈ choicesOn R r1 L →
       r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := fun h1 h => by
@@ -712,7 +712,7 @@ input (`coverAll`). The function values of the first `n` variables of `R` are of
 add functions to the query. `tys` gives the types of the solver's variables, and `late`
 the lambdas that the solver makes that mention some of these. The variables of `lets` have the values of their
 expressions. -/
-def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
+def linkedAt [TypedLams] [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
     (tys : InputRead → List (Id × Ty)) (late : List Expr) (lets : List (Id × Expr) := []) : Option String :=
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
@@ -758,7 +758,7 @@ the lambdas that the solver makes. `own0` names constants of the query for varia
 certificate names none for, and the variables of `lets` have the values of their expressions. The input is
 extended by the lambdas of `made` too, each with its constant, before those that the solver makes. `first` is
 the link of the input itself, where another arm needs it too: that of the extended one where nothing extends it. -/
-def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
+def linkedWhy [TypedLams] [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
     (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := [])
     (first : Option (Thunk Link) := none) (caps : Option Bool := none) (ren : List (Id × Id) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
@@ -800,7 +800,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
 
 /-- `linkedWhy` of the steps whose query names the function values that the solver makes up (`openFns`), which the input
 then has variables for (`freeArgs`), or else of the steps `r` themselves. -/
-def linkedOpen [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def linkedOpen [TypedLams] [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   (match openFns r (solverVarTys certificate checked R) with
     | [] => [r]
@@ -1058,8 +1058,9 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-        (@linkedOpen ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) <|>
-            @linkedWhy ⟨false, [], []⟩ 0 encoded checked (withConstDefs r) (Inox.BagInput.refinedIn C R0 Re) [] [] [] none none
+        let typed : TypedLams := ⟨Inox.BagInput.typedEnc C R0 Re⟩
+        (@linkedOpen typed ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) <|>
+            @linkedWhy typed ⟨false, [], []⟩ 0 encoded checked (withConstDefs r) (Inox.BagInput.refinedIn C R0 Re) [] [] [] none none
               (@repRen ⟨false, [], []⟩ encoded checked r (Inox.BagInput.refinedIn C R0 Re))).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
