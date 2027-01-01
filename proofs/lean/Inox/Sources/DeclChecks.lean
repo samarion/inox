@@ -504,13 +504,63 @@ theorem sigsUnsigned_of (r : TermSteps) :
     exact freeSigH_unsigned _ (namedU_fnTys _ _) (namedU_fnTys _ _) (namedU_fnTys _ _)
       (fnArgs_unsigned r) h
 
+/-- A function that no equation defines is a dispatcher only where the hints name it so. -/
+theorem freeSigH_app (tl : List native_String) {apps fails ords : List (native_String × Ty)}
+    {fargs : List (native_String × List Ty)} (h : native_String × SmtType) :
+    (freeSigH tl apps h fails ords fargs).app = true →
+      (freeSigH tl apps h fails ords fargs).name = idOf h.1 ∧ (apps.lookup h.1).isSome = true := by
+  unfold freeSigH
+  split
+  · rename_i As B hl; intro _; exact ⟨rfl, by simp [hl]⟩
+  · split
+    · intro ha; simp at ha
+    · split
+      · intro ha; simp at ha
+      · split
+        · split <;> (intro ha; simp [freeSig] at ha)
+        · intro ha; simp [freeSig] at ha
+
+theorem lookup_isSome_mem {α β : Type} [BEq α] [LawfulBEq α] {x : α} :
+    ∀ {l : List (α × β)}, (l.lookup x).isSome = true → ∃ p ∈ l, p.1 = x
+  | [], h => by simp at h
+  | p :: l, h => by
+    simp only [List.lookup] at h
+    split at h
+    · rename_i hx
+      simp only [beq_iff_eq] at hx
+      exact ⟨p, List.mem_cons_self .., hx.symm⟩
+    · obtain ⟨q, hq, e⟩ := lookup_isSome_mem h
+      exact ⟨q, List.mem_cons_of_mem _ hq, e⟩
+
+/-- **The dispatchers are those of the hints.** -/
+theorem apps_of (r : TermSteps) :
+    ∀ As B s, findApp (sigsR r) As B = some s → (appIds r).apps.contains s.name = true := by
+  intro As B s h
+  obtain ⟨hs, hi⟩ := findApp_spec h
+  have happ : s.app = true := by
+    have := List.find?_some h
+    simp only [Bool.and_eq_true] at this
+    exact this.1.1
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
+    rw [sigOf_app] at happ; cases happ
+  · simp only [freeSigs, List.mem_map] at hs
+    obtain ⟨hd, -, rfl⟩ := hs
+    simp only [markSig] at happ ⊢
+    obtain ⟨hn, hl⟩ := freeSigH_app _ hd happ
+    rw [hn]
+    obtain ⟨q, hq, e⟩ := lookup_isSome_mem hl
+    simp only [fnApps, List.mem_map] at hq
+    obtain ⟨q', hq', rfl⟩ := hq
+    simp only [appIds, List.contains_iff_mem, List.mem_map]
+    exact ⟨q', hq', by rw [← e]⟩
+
 /-- **The agreements of `ReadsBack` that the reader builds.** Given those that are about the
-program (`SigOk`, `FoData`, the dispatchers, the
+program (`SigOk`, `FoData`, the
 function values of the hints, the tuples and the names of the constructors and the fields), the
 hints of the certificate agree with its program and the variables of its query. -/
 theorem readsBack_of {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r)) (hF : FoData (dataOf r))
-    (apps : ∀ As B s, findApp (sigsR r) As B = some s → (appIds r).apps.contains s.name = true)
     (vars : ∀ x T, (appIds r).vars.lookup x = some T →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T ∧
         findSig (sigsR r) x = none)
@@ -536,7 +586,7 @@ theorem readsBack_of {r : TermSteps}
   calls s hs hp := by
     simp only [appIds, List.contains_iff_mem, List.mem_map, List.mem_filter]
     exact ⟨s, ⟨hs, by simp [hp]⟩, rfl⟩
-  apps := apps
+  apps := apps_of r
   props f s hf hp := by
     obtain ⟨hsS, rfl⟩ := findSig_spec hf
     simp only [appIds, Bool.eq_false_iff, ne_eq, List.contains_iff_mem, List.mem_map,
