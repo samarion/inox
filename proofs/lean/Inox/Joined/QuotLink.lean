@@ -2677,7 +2677,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       (fun c tps vs s args E hd h => ?_) (sizeOf u + 1) u (Nat.lt_succ_self _) T (.Env [] []) E
       hna _
       (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) v hr hv hv
-      ⟨_, hkA⟩ hok
+      ⟨_, hkA⟩ (fieldEkOk_of_ek hok)
      obtain ⟨s', hm⟩ := hμ _ _ hd
      exact hRT c tps vs s args E s' (by rw [hO.resolve]; exact hm) h
     refine ⟨fun hT => ?_, fun Ts vs hTe hve hok E => ?_⟩

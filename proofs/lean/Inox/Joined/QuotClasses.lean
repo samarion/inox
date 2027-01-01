@@ -676,7 +676,7 @@ theorem quotClasses_fun {q q' : Inox.Certify.ClassSig} (h : q ∈ quotClasses R 
   · cases h
 
 /-- Each type of elements of a set whose typing the query unfolds has a value that is its own class. -/
-theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L))
+theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingFull (linkProgram R r L))
     (hty : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) (A : Ty)
     (hF : FragTy (dataOf r) A) (hA : setElTy R r L A = true) :
@@ -687,7 +687,7 @@ theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
   simp only [setElTy, Bool.and_eq_true] at hA
   obtain ⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, p5⟩ := hA
   obtain ⟨hfo, hin⟩ := foInB_spec p2
-  obtain ⟨v, hv⟩ := inhabited_typed hO hTQ.toAnswered hTQ.admitsConsts (pt := false) (fun h => by cases h) _ _ p5
+  obtain ⟨v, hv⟩ := inhabited_typed hO hTQ.toAnswered (hTQ.admitsConsts hTQ.noOpaque) (pt := false) (fun h => by cases h) _ _ p5
   have hv := hTQ.detC _ _ (hv.2 [])
   have hV : HasV (dataOf r) v A := QBindTy.hasV_C hO hTQ hD hPD (qTyB_spec p3) hF hv
   by_cases hq : ∃ q ∈ quotClasses R r L Q es, q.full = true ∧ A = .ADTType q.d []

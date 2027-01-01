@@ -488,7 +488,7 @@ theorem _root_.Inox.Semantics.Oracle.listing_respects : listing.Respects :=
 theorem _root_.Inox.Semantics.Oracle.listing_extCoherent : listing.ExtCoherent :=
   admitting_extCoherent equivClosed_all
 
-theorem _root_.Inox.Semantics.Oracle.listing_typingWF (P : Program) : listing.TypingWF P :=
+theorem _root_.Inox.Semantics.Oracle.listing_typingWF (P : Program) : listing.TypingFull P :=
   admitting_typingWF equivClosed_all fun _ _ => rfl
 
 end Listing
