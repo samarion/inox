@@ -38,11 +38,13 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Joined Inox.Certify
 /-- The clauses that `instCheckAt ext` reads for the fact `t`. -/
 def allInstClausesOf (ext : Bool) (r : TermSteps) (te : TagEnv) (t : Term) : List SmtTerm :=
   let ks0 := instTerms r (__eo_to_smt t)
+  let ks0 := ks0 ++ (te.caps ks0).filter fun u => !ks0.contains u
   let ks := ks0 ++ otherTerms r ks0 ++ if ext then (evalWits r te).filter fun u => !ks0.contains u else []
   let I := altInstClauses r te ks ++ failInstClauses r te ks ++ bodyInstClauses r te ks ++
     nestedInstClauses r te ks
-  let C := allInstClauses r ks ++ te.typs (ks ++ if ext then instGrounds ks I else []) ++ I ++ noFailClauses r te ++
-    eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·) ++ ks)
+  let Ty := te.typs (ks ++ if ext then instGrounds ks I else [])
+  let C := allInstClauses r ks ++ Ty ++ I ++ noFailClauses r te ++
+    eqsOf te.eqs 3 (I ++ (if ext then Ty else []) ++ r.base.map (__eo_to_smt ·) ++ ks)
   ctxI r ++ withSel (C ++ (congClauses ks C ++ exhaustClauses (dataOf r) C))
 
 /-- Whether the query or the certificate has quantifiers, which `allInstCheck` asks first. -/
