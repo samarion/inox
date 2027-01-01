@@ -7667,11 +7667,9 @@ def Link.qk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
 
 /-- The type of the parameters and the kind of their values, for a quantifier in the body of a function
 over the type `T`: those of `Link.freeElem`, where the values of `T` are all lowered to ones that the
-program of the query types (`Link.freeKf`). A type of function values is one that every integer is the
-code of a value of (`Link.qfn`). -/
+program of the query types (`Link.freeKf`). -/
 def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
-  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome &&
-    (!isFnTy T || L.ontoFn R T) then L.freeElem R r T else none
+  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome then L.freeElem R r T else none
 
 /-- `Link.sortTyped` and `Link.guardSort` at a map of `tabElemK`, whose type is of `tabTyOk`. -/
 def Link.tabSort (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Bool :=
@@ -7735,7 +7733,7 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
 query (`guardedParam`): the symbol is one of `T` up to the names of the variables that it binds, at the
 kind of the values of `T`. -/
 def Link.qtyGuard (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) (g : Id) : Option (Ty × LK) :=
-  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && !isFnTy T &&
+  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome &&
       Inox.Lowered.tyEq 100 (erase T) T && L.sortTyped R r T then
     match guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) [(g, g)] g T,
         L.tys.find? (·.1 == g), L.qk R T with
@@ -7744,6 +7742,19 @@ def Link.qtyGuard (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) (g : Id) :
       then some (T', k) else none
     | _, _, _ => none
   else none
+
+/-- The type `T` without refinements of the typing symbol `g`, the sort of its values in the query and their
+kind, where the symbol says of every value of the sort whether it is what a value of `T` is lowered to
+(`guardedParam`). -/
+def Link.guardTy (L : Link) (R : InputRead) (r : TermSteps) (g : Id) : Option (Ty × Ty × LK) :=
+  match L.tys.find? (·.1 == g) with
+  | some (_, _, T) =>
+    if Inox.Lowered.tyEq 100 (erase T) T then
+      match guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) [(g, g)] g T with
+      | some (.Param _ T', k, some g') => if g' == g then some (T, T', k) else none
+      | _ => none
+    else none
+  | none => none
 
 /-- `Link.qtyElem` for a type `T` whose values the typing function `g` of the query (`Link.typFns`) holds
 of: it holds of what a value of `T` is lowered to, and of no other value of the datatype of the query. -/

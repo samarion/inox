@@ -377,9 +377,15 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
     Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ArgsOfClo O R.program v vs
   /-- every value of the sort of a type that needs no guard (`Link.freeElem`) is what a value of the type
   is lowered to -/
-  free : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,
+  free : ∀ T T' k, L.freeElem R r T = some (T', k) → ∀ E w,
     O.has_type (linkProgram R r L) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
+  /-- a value of the sort of a type that a typing symbol guards (`Link.guardTy`) is what a value of the type
+  is lowered to, where the symbol is true of it -/
+  guarded : ∀ g T T' k, L.guardTy R r g = some (T, T', k) → ∀ E w,
+    O.has_type (linkProgram R r L) E w T' = true → GuardVal G O (linkProgram R r L) (some g) w true →
+      ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
+        VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
   /-- the input has no quotients -/
   noQuots : L.quots = none
   /-- the applications of function values that the query has as calls have values only at codes of

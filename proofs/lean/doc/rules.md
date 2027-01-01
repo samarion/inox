@@ -128,12 +128,28 @@ The kinds of the facts that the certificates have, and what covers them, are lis
 
   The converse needs the same for the order of the steps (`InOrder`). With the instance at it, the step of the
   outer counterexample would mention the inner one, whose step mentions the outer one. With the inner
-  quantifier, it doesn't, and the outer counterexample comes first. The counterexample is a value of the type
-  of the parameter, since every value of its sort is (`freeRefs` in
-  [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This leaves the reals, where the model may take an
-  irrational number, and the functions, where some integers are the codes of none. `readQ_ok` only asks that each literal of
+  quantifier, it doesn't, and the outer counterexample comes first. `readQ_ok` only asks that each literal of
   a counterexample has the value of its quantifier, for which the step `ψ ⇒ q` and `instanceOf_sound` are the
   two halves, at every type of the parameter and under total and partial functions.
+
+  The counterexample has to be a value of the type of the parameter. There are three cases.
+
+  - Every value of the sort is one (`freeTy`, `freeRefs` in
+    [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This includes the functions under partial
+    functions. The query may still guard the quantifier by a typing symbol, whose calls are then true at
+    every term (`boundTypings`, `TagEnv.free`): `lit` has their negations next to the body (`typL`), as the
+    evaluation of Inox has no such guard.
+  - The values of the sort at which the typing symbol of the type is true are (`Link.guardTy`,
+    `LinkTruth.guarded`), as for the functions under total functions. The counterexample then has its type
+    unless the call of the symbol is false (`guardRefs`).
+  - The sort is that of the reals, where the model may take an irrational number, and Inox has only the
+    rational ones. `ratAt` ([`Rules/RatAt.lean`](../Inox/Rules/RatAt.lean)) is a term whose values at the
+    reals are the rational numbers (`ratAt_onto`, `ratAt_rat`), so a quantifier over `RealType` is the one over the
+    sort with `ratAt x` for `x`. The steps choose a real `y` such that the instance fails at `ratAt y`, and define
+    the counterexample of the certificate as `ratAt y` (`rationalSteps` in
+    [`Terms.lean`](../Inox/Terms.lean), `rationalDefs`).
+
+  A type with reals inside, such as `Set[Real]` or `(Real, Int)`, is in none of these cases.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
