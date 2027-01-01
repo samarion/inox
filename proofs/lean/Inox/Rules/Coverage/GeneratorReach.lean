@@ -1788,16 +1788,22 @@ inductive Through (c : Clauses) (x : SmtTerm) : SmtTerm → Prop
 
 /-- The guard `g` takes the branch `v` of the conditional on the blocker `b1`: it goes through `b1`, or through
 the blocker of the other branch, the path on the negated condition. -/
-inductive Side (c : Clauses) (g b1 : SmtTerm) : Bool → Prop
-  | pos : Through c b1 g → Side c g b1 true
+inductive Side (o : Ops) (c : Clauses) (g b1 : SmtTerm) : Bool → Prop
+  | pos : Through c b1 g → Side o c g b1 true
   | neg {p x b2 : SmtTerm} {t t' : Tag} : (b1, p, x, t) ∈ c.paths → (b2, p, notC x, t') ∈ c.paths →
-      Through c b2 g → Side c g b1 false
-  | negc {b p : SmtTerm} {t : Tag} : (b, p, notC b1, t) ∈ c.paths → Through c b g → Side c g b1 false
+      Through c b2 g → Side o c g b1 false
+  | negc {b p : SmtTerm} {t : Tag} : (b, p, notC b1, t) ∈ c.paths → Through c b g → Side o c g b1 false
   /-- the path of a conjunction, or of a disjunction, whose condition has the conjunct `b1` -/
-  | posp {b p x : SmtTerm} {t : Tag} : (b, p, x, t) ∈ c.paths → b1 ∈ andParts x → Through c b g → Side c g b1 true
+  | posp {b p x : SmtTerm} {t : Tag} : (b, p, x, t) ∈ c.paths → b1 ∈ andParts x → Through c b g → Side o c g b1 true
   /-- the path of a conjunction, or of a disjunction, whose condition has the conjunct `notC b1` -/
   | negp {b p x : SmtTerm} {t : Tag} : (b, p, x, t) ∈ c.paths → notC b1 ∈ andParts x → Through c b g →
-      Side c g b1 false
+      Side o c g b1 false
+  /-- the path of what the generator made of a condition (`Origin`) that has the literal `b1` of the value `v` -/
+  | lit {b p x : SmtTerm} {lits : List (SmtTerm × Bool)} {t : Tag} {v : Bool} : (b, p, x, t) ∈ c.paths →
+      Origin o x lits → (b1, v) ∈ lits → Through c b g → Side o c g b1 v
+  /-- the path of what the generator made of a condition that has the literal `notC b1` of the value `v` -/
+  | litn {b p x : SmtTerm} {lits : List (SmtTerm × Bool)} {t : Tag} {v : Bool} : (b, p, x, t) ∈ c.paths →
+      Origin o x lits → (notC b1, v) ∈ lits → Through c b g → Side o c g b1 (!v)
 
 /-- Under the guard `g`, the call `fi` is `fi'` once the symbols that the clauses mean are put in place, the
 conditionals on blockers taken to the branch of `g`, and the terms that the generator runs again (`Out`) taken
@@ -1808,14 +1814,14 @@ inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → 
       (∀ (i : Nat) (a b : SmtTerm), as[i]? = some a → bs[i]? = some b → Picks o c g a b) →
       Picks o c g (withArgsOf t as) (withArgsOf t bs)
   | mean {v d t : SmtTerm} : (v, d) ∈ c.meanings → Picks o c g d t → Picks o c g v t
-  | ite {b1 x y t : SmtTerm} {u : Bool} : Side c g b1 u → Picks o c g (if u then x else y) t →
+  | ite {b1 x y t : SmtTerm} {u : Bool} : Side o c g b1 u → Picks o c g (if u then x else y) t →
       Picks o c g (ifC b1 x y) t
   | rerun {x t : SmtTerm} : Run o t x → Picks o c g x t
   | trans {x y t : SmtTerm} : Picks o c g x y → Picks o c g y t → Picks o c g x t
 
 /-- The guards `g` and `b` take the two branches of one conditional. -/
-def Excl (c : Clauses) (g b : SmtTerm) : Prop :=
-  ∃ b1, (Side c g b1 true ∧ Side c b b1 false) ∨ (Side c g b1 false ∧ Side c b b1 true)
+def Excl (o : Ops) (c : Clauses) (g b : SmtTerm) : Prop :=
+  ∃ b1, (Side o c g b1 true ∧ Side o c b b1 false) ∨ (Side o c g b1 false ∧ Side o c b b1 true)
 
 /-- A merged site: a site, a call that gives one under the same guard once the merged symbols are in place
 (`Picks`), or a call whose guard goes through a merged blocker `bm`, which gives one under each blocker of `bm`
@@ -1825,7 +1831,7 @@ inductive MSite (o : Ops) (start e₀ : SmtTerm) (c : Clauses) : SmtTerm → Smt
   | pick {g fi fi' : SmtTerm} : MSite o start e₀ c g fi' → Picks o c g fi fi' → MSite o start e₀ c g fi
   | merge {g fi bm : SmtTerm} {bl : List SmtTerm} {t : Tag} (f : SmtTerm → SmtTerm) :
       (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g →
-      (∀ b ∈ bl, ¬ Excl c g b → MSite o start e₀ c b (f b)) → (∀ b ∈ bl, ¬ Excl c g b → Picks o c b fi (f b)) →
+      (∀ b ∈ bl, ¬ Excl o c g b → MSite o start e₀ c b (f b)) → (∀ b ∈ bl, ¬ Excl o c g b → Picks o c b fi (f b)) →
       MSite o start e₀ c g fi
 
 /-- Each call of `t` is at a merged site under `g`. -/
@@ -1858,14 +1864,16 @@ theorem through_of_gen {c : Clauses} {P : List (SmtTerm × SmtTerm × SmtTerm ×
   | path hr _ ih => exact .row (hP _ hr) ih
   | merged hd _ ih => exact .merge (hD _ hd) ih
 
-theorem Side.mono {c c' : Clauses} (hc : CSub c c') {g b1 : SmtTerm} {u : Bool} (h : Side c g b1 u) :
-    Side c' g b1 u := by
+theorem Side.mono {c c' : Clauses} (hc : CSub c c') {g b1 : SmtTerm} {u : Bool} (h : Side o c g b1 u) :
+    Side o c' g b1 u := by
   cases h with
   | pos h => exact .pos (h.mono hc)
   | neg h1 h2 h => exact .neg (hc.paths _ h1) (hc.paths _ h2) (h.mono hc)
   | negc h1 h => exact .negc (hc.paths _ h1) (h.mono hc)
   | posp h1 hx h => exact .posp (hc.paths _ h1) hx (h.mono hc)
   | negp h1 hx h => exact .negp (hc.paths _ h1) hx (h.mono hc)
+  | lit h1 ho hl h => exact .lit (hc.paths _ h1) ho hl (h.mono hc)
+  | litn h1 ho hl h => exact .litn (hc.paths _ h1) ho hl (h.mono hc)
 
 theorem Picks.mono {o : Ops} {c c' : Clauses} (hc : CSub c c') {g x t : SmtTerm} (h : Picks o c g x t) :
     Picks o c' g x t := by
@@ -1877,7 +1885,7 @@ theorem Picks.mono {o : Ops} {c c' : Clauses} (hc : CSub c c') {g x t : SmtTerm}
   | rerun h => exact .rerun h
   | trans _ _ ih1 ih2 => exact .trans ih1 ih2
 
-theorem Excl.mono {c c' : Clauses} (hc : CSub c c') {g b : SmtTerm} (h : Excl c g b) : Excl c' g b := by
+theorem Excl.mono {c c' : Clauses} (hc : CSub c c') {g b : SmtTerm} (h : Excl o c g b) : Excl o c' g b := by
   obtain ⟨b1, h⟩ := h
   exact ⟨b1, h.imp (fun h => ⟨h.1.mono hc, h.2.mono hc⟩) fun h => ⟨h.1.mono hc, h.2.mono hc⟩⟩
 
@@ -3166,7 +3174,7 @@ variable {o : Ops} {start e₀ : SmtTerm}
 
 /-- The call `fi₀` of `ifC b1 ta ea` is one of the branch that the guard `g` takes, or of both. -/
 def Taken (o : Ops) (c : Clauses) (g b1 ta ea fi₀ : SmtTerm) : Prop :=
-  (CallIn o ta fi₀ ∧ (ta = ea ∨ Side c g b1 true)) ∨ (CallIn o ea fi₀ ∧ (ta = ea ∨ Side c g b1 false))
+  (CallIn o ta fi₀ ∧ (ta = ea ∨ Side o c g b1 true)) ∨ (CallIn o ea fi₀ ∧ (ta = ea ∨ Side o c g b1 false))
 
 /-- The call `fi` under the guard `g` reruns a call of `ifC b1 ta ea` of the branch that `g` takes: it picks to one
 under any guard, or `g` goes through a merged blocker `bm` under each of whose blockers `b` that `g` doesn't
@@ -3176,8 +3184,8 @@ inductive RerunAt (o : Ops) (c : Clauses) (q b1 ta ea : SmtTerm) : SmtTerm → S
   | taken {g fi fi₀ : SmtTerm} : (∀ g', Picks o c g' fi fi₀) → Taken o c g b1 ta ea fi₀ → RerunAt o c q b1 ta ea g fi
   | pick {g fi fi' : SmtTerm} : RerunAt o c q b1 ta ea g fi' → Picks o c g fi fi' → RerunAt o c q b1 ta ea g fi
   | merge {g fi bm : SmtTerm} {bl : List SmtTerm} {t : Tag} (f : SmtTerm → SmtTerm) :
-      (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g → (∀ b ∈ bl, ¬ Excl c g b → Gen.Through c.paths c.defs q b) →
-      (∀ b ∈ bl, ¬ Excl c g b → Picks o c b fi (f b)) → (∀ b ∈ bl, ¬ Excl c g b → RerunAt o c q b1 ta ea b (f b)) →
+      (.eq (orC bl) bm, t) ∈ c.defs → Through c bm g → (∀ b ∈ bl, ¬ Excl o c g b → Gen.Through c.paths c.defs q b) →
+      (∀ b ∈ bl, ¬ Excl o c g b → Picks o c b fi (f b)) → (∀ b ∈ bl, ¬ Excl o c g b → RerunAt o c q b1 ta ea b (f b)) →
       RerunAt o c q b1 ta ea g fi
 
 /-- Each call of `t`, under the guard `g`, reruns a call of `ifC b1 ta ea` of the branch that `g` takes
@@ -3223,8 +3231,8 @@ structure MergeCtx (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (bm b1 tc ec :
     Prop where
   defn : ∃ t, (.eq (orC bl) bm, t) ∈ c.defs
   sub : ∀ b ∈ bl, b ∈ tb ∨ b ∈ eb
-  tcalls : ∀ b ∈ tb, CallsM o start e₀ c b tc ∧ Side c b b1 true
-  ecalls : ∀ b ∈ eb, CallsM o start e₀ c b ec ∧ Side c b b1 false
+  tcalls : ∀ b ∈ tb, CallsM o start e₀ c b tc ∧ Side o c b b1 true
+  ecalls : ∀ b ∈ eb, CallsM o start e₀ c b ec ∧ Side o c b b1 false
 
 theorem MergeCtx.mono {c c' : Clauses} (hc : CSub c c') {bm b1 tc ec : SmtTerm} {tb eb bl : List SmtTerm}
     (h : MergeCtx o start e₀ c bm b1 tc ec tb eb bl) : MergeCtx o start e₀ c' bm b1 tc ec tb eb bl where
@@ -3342,7 +3350,7 @@ theorem ArgOk.mono {c c' : Clauses} (hc : CSub c c') {bm b1 ta ea arg : SmtTerm}
     ArgOk o c' bm b1 ta ea arg := ⟨h.1.mono hc, fun g => (h.2 g).mono hc⟩
 
 theorem ArgOk.side {c : Clauses} {bm b1 ta ea arg : SmtTerm} (h : ArgOk o c bm b1 ta ea arg) {g : SmtTerm} {u : Bool}
-    (hs : Side c g b1 u) : Picks o c g arg (if u then ta else ea) := .trans (h.2 g) (.ite hs .refl)
+    (hs : Side o c g b1 u) : Picks o c g arg (if u then ta else ea) := .trans (h.2 g) (.ite hs .refl)
 
 theorem reruns_fresh (hO : Hyp o) {c : Clauses} {q g b1 ta ea : SmtTerm} (n : Nat) (pfx : String) (T : SmtType) :
     Reruns o c q g b1 ta ea (o.fresh n pfx T) := fun _ h => (hO.callIn_fresh h).elim
@@ -3529,7 +3537,7 @@ theorem forall₂_mem_right' {α β : Type} {R : α → β → Prop} {L : List �
     · obtain ⟨a, ha, h⟩ := ih hb; exact ⟨a, List.mem_cons_of_mem _ ha, h⟩
 
 /-- The merged arguments pick, under a guard on a side of the conditional, to the arguments of that side. -/
-theorem picks_args_side {c : Clauses} {bm b1 g : SmtTerm} {u : Bool} (hs : Side c g b1 u) :
+theorem picks_args_side {c : Clauses} {bm b1 g : SmtTerm} {u : Bool} (hs : Side o c g b1 u) :
     ∀ {L : List (SmtTerm × SmtTerm)} {args : List SmtTerm},
       List.Forall₂ (fun p a => ArgOk o c bm b1 p.1 p.2 a) L args →
       List.Forall₂ (Picks o c g) args (L.map fun p => if u then p.1 else p.2)
@@ -3605,14 +3613,14 @@ theorem CallsM.replaceT (hO : Hyp o) {c : Clauses} {g a t : SmtTerm} {n : Nat} {
 /-- The clauses of a branch on a side of the conditional, each with its calls at merged sites. -/
 def TOk (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (b1 : SmtTerm) (T : List (SmtTerm × SmtTerm × Tag)) (u : Bool) :
     Prop :=
-  ∀ x ∈ T, hiddenTag x.2.2 = false → CallsM o start e₀ c x.1 x.2.1 ∧ Side c x.1 b1 u
+  ∀ x ∈ T, hiddenTag x.2.2 = false → CallsM o start e₀ c x.1 x.2.1 ∧ Side o c x.1 b1 u
 
 theorem TOk.mono {c c' : Clauses} (hc : CSub c c') {b1 : SmtTerm} {T : List (SmtTerm × SmtTerm × Tag)} {u : Bool}
     (h : TOk o start e₀ c b1 T u) : TOk o start e₀ c' b1 T u :=
   fun x hx ht => ⟨(h x hx ht).1.mono hc, (h x hx ht).2.mono hc⟩
 
 theorem TOk.replaceCall (hO : Hyp o) {c : Clauses} {b1 a : SmtTerm} {T : List (SmtTerm × SmtTerm × Tag)} {u : Bool}
-    {n : Nat} {pfx : String} {U : SmtType} (hp : ∀ g, Side c g b1 u → Picks o c g (o.fresh n pfx U) a)
+    {n : Nat} {pfx : String} {U : SmtType} (hp : ∀ g, Side o c g b1 u → Picks o c g (o.fresh n pfx U) a)
     (h : TOk o start e₀ c b1 T u) : TOk o start e₀ c b1 (Gen.replaceCall a (o.fresh n pfx U) T) u := by
   intro x' hx' ht
   unfold Gen.replaceCall at hx'
@@ -3627,8 +3635,8 @@ theorem TOk.replaceCall (hO : Hyp o) {c : Clauses} {b1 a : SmtTerm} {T : List (S
 /-- The pairs still to merge: the calls of each, at merged sites under their blockers, each on its side. -/
 def PairsOk (o : Ops) (start e₀ : SmtTerm) (c : Clauses) (b1 : SmtTerm)
     (rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))) : Prop :=
-  ∀ p ∈ rest, (∀ b ∈ p.1.2, CallsM o start e₀ c b p.1.1 ∧ Side c b b1 true) ∧
-    (∀ b ∈ p.2.2, CallsM o start e₀ c b p.2.1 ∧ Side c b b1 false)
+  ∀ p ∈ rest, (∀ b ∈ p.1.2, CallsM o start e₀ c b p.1.1 ∧ Side o c b b1 true) ∧
+    (∀ b ∈ p.2.2, CallsM o start e₀ c b p.2.1 ∧ Side o c b b1 false)
 
 theorem PairsOk.mono {c c' : Clauses} (hc : CSub c c') {b1 : SmtTerm}
     {rest : List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm))} (h : PairsOk o start e₀ c b1 rest) :
@@ -3708,8 +3716,8 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
       have hE' : ((spineOf tc).2.zip (spineOf ec).2).map (fun p => if false then p.1 else p.2) = (spineOf ec).2 := by
         simp [List.map_snd_zip, hl]
       -- the merged call picks, on each side, to the call of that side
-      have hpc : ∀ (c : Clauses), CSub s3.clauses c → ∀ g, (Side c g b1 true → Picks o c g (args.foldl .Apply (spineOf tc).1) tc) ∧
-          (Side c g b1 false → Picks o c g (args.foldl .Apply (spineOf tc).1) ec) := by
+      have hpc : ∀ (c : Clauses), CSub s3.clauses c → ∀ g, (Side o c g b1 true → Picks o c g (args.foldl .Apply (spineOf tc).1) tc) ∧
+          (Side o c g b1 false → Picks o c g (args.foldl .Apply (spineOf tc).1) ec) := by
         intro c hc g
         have hargs' := hargs.imp fun _ _ h => h.mono hc
         refine ⟨fun hs => ?_, fun hs => ?_⟩
@@ -3719,8 +3727,8 @@ theorem mergeLoop_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr :
           have h2 := spineOf_foldl ec; rw [← hh] at h2; rwa [hE', h2] at this
       have fin : ∀ s5 : St, Inv o start e₀ s5 → CSub s3.clauses s5.clauses →
           (∀ x ∈ s3.clauses.guarded, x ∈ s5.clauses.guarded) →
-          (∀ g, Side s5.clauses g b1 true → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) tc) →
-          (∀ g, Side s5.clauses g b1 false → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) ec) →
+          (∀ g, Side o s5.clauses g b1 true → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) tc) →
+          (∀ g, Side o s5.clauses g b1 false → Picks o s5.clauses g (o.fresh s.next "call" (o.sortOf tc)) ec) →
           let R := G.mergeLoop o r b1 ms k
             (List.map (fun x => ((replaceT tc (o.fresh s.next "call" (o.sortOf tc)) 1000 x.1.1, x.1.2),
               replaceT ec (o.fresh s.next "call" (o.sortOf tc)) 1000 x.2.1, x.2.2)) rest) mb'
@@ -3794,8 +3802,8 @@ theorem modifyC_run' (f : Clauses → Clauses) (s : St) :
 the conditional on `b1`, and those of the else branch on the else side. -/
 theorem mergeCalls_run (hO : Hyp o) {r : SmtTerm → SmtTerm → G SmtTerm} (hr : ArgRun o r) {b1 : SmtTerm}
     (hb1 : Blk o b1) (k0 k1 : Nat) (s : St) (hs : Inv o start e₀ s)
-    (hT : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), hiddenTag x.2.2 = false → Side s.clauses x.1 b1 true)
-    (hE : ∀ x ∈ s.clauses.guarded.drop k1, hiddenTag x.2.2 = false → Side s.clauses x.1 b1 false) :
+    (hT : ∀ x ∈ (s.clauses.guarded.drop k0).take (k1 - k0), hiddenTag x.2.2 = false → Side o s.clauses x.1 b1 true)
+    (hE : ∀ x ∈ s.clauses.guarded.drop k1, hiddenTag x.2.2 = false → Side o s.clauses x.1 b1 false) :
     Inv o start e₀ (G.mergeCalls o r b1 k0 k1 s).2 ∧ CSub s.clauses (G.mergeCalls o r b1 k0 k1 s).2.clauses := by
   unfold G.mergeCalls
   simp only [bind_run', get_run']
@@ -3914,7 +3922,7 @@ theorem spec_iteTail (hO : Hyp o) {pre : List PathRow → Prop} (hpre : Mono pre
   have hsubAC : Sub sA.clauses.paths sC.clauses.paths := hsubB.trans hsubC
   have hT : ∀ x ∈ ((sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]).drop st.clauses.guarded.length).take
       ((sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length - st.clauses.guarded.length),
-      hiddenTag x.2.2 = false → Side { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } x.1 b1 true := by
+      hiddenTag x.2.2 = false → Side o { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } x.1 b1 true := by
     rw [hTm]
     intro x hx hh
     rcases List.mem_append.mp hx with hx | hx
@@ -3924,7 +3932,7 @@ theorem spec_iteTail (hO : Hyp o) {pre : List PathRow → Prop} (hpre : Mono pre
     · simp only [List.mem_singleton] at hx; subst hx; exact .pos .here
   have hE : ∀ x ∈ (sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))]).drop
       (sA.clauses.guarded ++ [(b1, SmtTerm.eq r a, ("if-expr", "then"))]).length,
-      hiddenTag x.2.2 = false → Side { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } x.1 b1 false := by
+      hiddenTag x.2.2 = false → Side o { sC.clauses with guarded := sC.clauses.guarded ++ [(b2, SmtTerm.eq r a', ("if-expr", "else"))] } x.1 b1 false := by
     rw [hEm]
     have hsub0 : Sub st.clauses.paths sC.clauses.paths := hsubA.trans hsubAC
     intro x hx hh
