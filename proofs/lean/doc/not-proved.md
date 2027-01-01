@@ -422,9 +422,11 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   lowered to. The second is checked only for the calls of truth predicates (`boolLow`, `Link.tp`).
   The clause of an `Unfold` that says that such a body's assumption holds, `(=> d (not inst))`, where
   `inst` is the instance of the quantifier of `(not (forall ...))` at the witness that refutes it, isn't covered yet,
-  where the body of the query has the quantifier itself. Nor is a function whose equation in the query gives a quantified
-  proposition under an assumption, `(assume (< x y) (not (forall ...)))`, read as a body of the fragment: its
-  signature is a proposition's only where the body is one at its head (`BackHints.propE`).
+  where the body of the query has the quantifier itself. A function whose equation in the query gives a quantified
+  proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a predicate whose
+  body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), but the link doesn't lower the
+  body of the input, an `Assume` of the Boolean around the call of a predicate, to it yet (`PolLow.blow` has no
+  case of an `Assume` of the input).
 
 ## Maps with finite key sorts
 
