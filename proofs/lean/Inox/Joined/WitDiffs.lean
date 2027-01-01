@@ -36,15 +36,21 @@ def solverVarTys (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) 
   vars.filterMap fun (x, T) => (names.lookup x).map (·, T)
 
 /-- The variables that the query of `r` assumes `true` of the typings of, or of those of their parts, or that
-it only compares with themselves, and that the link `L` matches with no variable of the input and no lambda
-of it, with their types, which `tys` gives: values that the solver only names. -/
-def freeArgs (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) : List (Id × Ty) :=
-  let asms := (queryOf r.tuples (appIds r) r.query).filterMap fun
+it only compares with themselves, or that lambdas capture, those of its clauses `true ∨ l = l` and of the
+expressions `es` that its witnesses compare or the solver makes, as the constant at which the solver takes an
+instance of a quantifier, and that the link `L` matches with no variable of the input, no witness of a quantifier and no lambda of it, with their
+types, which `tys` gives: values that the solver only names. -/
+def freeArgs (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) (es : List Expr) : List (Id × Ty) :=
+  let asms := es ++ (queryOf r.tuples (appIds r) r.query).filterMap fun
     | .Assume a (.BooleanLiteral true) => some a
     | .Equals (.Variable w) (.Variable w') => if w == w' then some (.Variable w) else none
+    | .Or (.BooleanLiteral true :: .Equals e@(.FunctionInvocation _ [] (_ :: _)) _ :: _) => some e
     | _ => none
   if asms.isEmpty then [] else
-  tys.filter fun (w, _) => (L.pre w).isNone && (L.sideOf w).isNone && asms.any (occurs_free w ·)
+  tys.filter fun (w, _) => asms.any (occurs_free w ·) && !L.ω.any (fun p => p.2 == w && p.1 != w) && match L.pre w with
+    | none => (L.sideOf w).isNone
+    -- a constant that the link names as itself is no variable of the input yet
+    | some x => x == w && !R.vars.any (·.1 == w)
 
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
 link `L`: of each witness whose function values are those of expressions of the input (`sideFrom`),
@@ -66,7 +72,8 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
   let vs := anyDefs Γ ((Ts.map erase).foldl (init := []) fun acc T =>
     if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
     ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly)
-  let fs := freeArgs r L tys
+  let fs := freeArgs R r L tys (late.filter trueFirst ++
+    (ps.flatMap fun w => [w.2.1, w.2.2.1]).filter fun | .Variable _ => false | _ => true)
   let vs := vs ++ anyPass (R.addVarsL vs) (fs.filter fun f => !ps.any (·.2.2.2.contains f.1))
   let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R ++ (late.flatMap (openSubs 1000)).filter (· matches .Lambda _ _ | .Application (.Lambda _ _) _ | .Let _ _ _)) ps (2 * ps.length + 1) vs
   ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ ++ fs)

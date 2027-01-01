@@ -1959,7 +1959,7 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
           have M := keptPairs R L (linkProgram R r L0) L.sortPairs;
           have Fk := fun neg c a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k;
           plowP S (letCtx S D (sigsR r) Γt)
-            (fun c e e' =>
+            (fun c => andLow (fun e e' =>
               (trueLit e' ||
                     if c.top = true then
                       holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
@@ -1969,10 +1969,15 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                               truthVarOf R r L e e' ||
                             quantP R r L e e' ||
                           quantProp R r L c e e' ||
-                        instHeld R r L e e'
+                        instHeld R r L e e' ||
+                        (match e with
+                          | .PropNot e0 => (R.failsOf e0).any fun p =>
+                            holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                              (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+                          | _ => false)
                     else lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || quantProp R r L c e e') ||
                   callLow R r L c.Γ true e e' ||
-                condsLow S c.Γ e e')
+                condsLow S c.Γ e e') 4)
             (fun c e e' =>
               (lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
                   c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&
@@ -1997,7 +2002,7 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
         have M := keptPairs R L (linkProgram R r L0) L.sortPairs;
         have Fk := fun neg c a a' k => R.extEq && fkR S R L false neg D (sigsR r) Γt c.Γ c.Δ a a' k;
         plowP S (letCtx S D (sigsR r) Γt)
-          (fun c e e' =>
+          (fun c => andLow (fun e e' =>
             (trueLit e' ||
                   if c.top = true then
                     holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
@@ -2006,10 +2011,15 @@ structure LinkModelCtxPa (O : Oracle) (r : TermSteps) (R : InputRead) (L0 : Link
                             truthVarOf R r L e e' ||
                           quantP R r L e e' ||
                         quantProp R r L c e e' ||
-                      instHeld R r L e e'
+                      instHeld R r L e e' ||
+                      (match e with
+                        | .PropNot e0 => (R.failsOf e0).any fun p =>
+                          holdsCheck S (boolExpr R.funs) (nsQ R) R.sorted (qdOf R r L) (typGuards R r L) M
+                            (L.ctx R) R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 p (lamSub L e')
+                        | _ => false)
                   else lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || quantProp R r L c e e') ||
                 callLow R r L c.Γ true e e' ||
-              condsLow S c.Γ e e')
+              condsLow S c.Γ e e') 4)
           (fun c e e' =>
             (lowersCheck S 1000 c.Γ e (lamSub L e') LK.prim || c.top && truthVarOf R r L e e' ||
                 c.top && ((Link.exs R).any (exprEq 1000 e) || noWits e) &&

@@ -96,7 +96,7 @@ def shapeOf : AShape → Shape
   | .tuple ss => .tuple (shapesOf ss)
   | .set s => .set (shapeOf s)
   | .bag s => .bag (shapeOf s)
-  | .map _ k v => .map (shapeOf k) (shapeOf v)
+  | .map kt k v => .map kt (shapeOf k) (shapeOf v)
   | .adt s tps => .adt s tps
 def shapesOf : List AShape → List Shape
   | [] => []
