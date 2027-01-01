@@ -188,7 +188,7 @@ theorem qk_spec {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : L.qk R T = som
 
 /-- The codes at the type `T` itself (`Link.fnCodes`) lower the values that those of all types do, at
 the kind of the values of `T` (`Link.fnK`): a dispatcher applies the codes at its own type only. -/
-theorem vk_fnCodes {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} [ByResults] {C : Codes}
+theorem vk_fnCodes {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
     {K : CMap} {T : Ty} {k : LK} (hk : L.fnK R T = some k) (he : erase T = T) {u w : Value}
     (h : VK K C k u w (linkCT O cd R L)) : VK K (L.fnCodes O cd R C T) k u w (linkCT O cd R L) := by
   cases hg : fnTyGraph (L.cg R) T with
