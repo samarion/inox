@@ -447,6 +447,100 @@ def reachedG (s : CondSrc) (p : Paths) (gd : List (SmtTerm × SmtTerm × SmtTerm
   (J.any fun j => decide (j.2 = c') && decide (known K j.1 = some true)) ||
     (reachedBy p.eqs p.base p.alls J' K c' || condReached s p.eqs J' K c')
 
+/-! ### Calls merged from the branches of a conditional
+
+Inox merges the calls of a function in both branches of a conditional into one call (`mergeCalls`): its
+blocker is the disjunction of the blockers of the calls (`(= bm (or b1 b2))`), and its arguments are
+conditionals on the blocker of the then branch (`(ite b1 ta ea)`), named by constants, whose instances have the
+paths in place of the blockers. `reachedMerged` follows that: in each case of the disjunctions that the
+literals make true (`openOr`), it puts the definitions in place with the conditionals that the literals decide
+taken to their branch (`pickTop`). -/
+
+/-- What `reachedMerged` reads of the definitions: those of the constants that aren't Boolean, as substitutions
+(`Paths.binds`), and the definitions of each constant. -/
+structure MergeDefs where
+  σ : List (native_String × SmtType × SmtTerm)
+  dl : SmtTerm → List SmtTerm
+  /-- the number of the definitions, which bounds the cases -/
+  size : Nat
+
+/-- `MergeDefs` of the definitions of `p`. -/
+def _root_.Inox.Bridge.Paths.mergeDefs (p : Paths) : MergeDefs :=
+  ⟨p.binds, fun t => (p.defs.filter fun d => decide (d.1 = t)).map (·.2), p.defs.length⟩
+
+/-- The value that the literals `K` give the constant `b` that has a definition: its literal, or the reduction
+of its first definition. -/
+def blkVal (md : MergeDefs) (K : List (SmtTerm × Bool)) (b : SmtTerm) : Option Bool :=
+  match md.dl b with
+  | [] => none
+  | d :: _ => match known K b with
+    | some v => some v
+    | none => if valueSortB d then (match red K d with
+      | .Boolean v => some v
+      | _ => none) else none
+
+/-- The value that the literals `K` give the condition `c`: `blkVal` for a constant, else its reduction. -/
+def condVal (md : MergeDefs) (K : List (SmtTerm × Bool)) (c : SmtTerm) : Option Bool :=
+  match c with
+  | .UConst _ _ => blkVal md K c
+  | _ => match red K c with
+    | .Boolean v => some v
+    | _ => none
+
+/-- The conditional `t` whose condition `K` decides, taken to its branch. -/
+def pickTop (md : MergeDefs) (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
+  | .ite c x y => match condVal md K c with
+    | some true => pickTop md K x
+    | some false => pickTop md K y
+    | none => .ite c x y
+  | t => t
+
+/-- The substitutions of `md`, with the conditionals on constants that `K` decides taken to their branch. -/
+def pickBinds (md : MergeDefs) (K : List (SmtTerm × Bool)) : List (native_String × SmtType × SmtTerm) :=
+  md.σ.filterMap fun e => let r := pickTop md K e.2.2; if plainHead r then some (e.1, e.2.1, r) else none
+
+/-- `t` with the definitions of `md` in place, the conditionals that `K` decides taken to their branch. -/
+def pickNorm (md : MergeDefs) (K : List (SmtTerm × Bool)) (t : SmtTerm) : SmtTerm :=
+  flatT (normT (pickBinds md K) 8 t)
+
+/-- Under `K`, the call `c` is reached with the definitions in place, the conditionals that `K` decides taken to
+their branch (`pickNorm`). -/
+def mergeLeaf (s : CondSrc) (p : Paths) (md : MergeDefs) (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool))
+    (c : SmtTerm) : Bool :=
+  let f := pickNorm md K
+  let K := K ++ K.map fun l => (f l.1, l.2)
+  let J' := J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map f))
+  let c' := spine (smtHead c) ((smtArgs c).map f)
+  (J.any fun j => decide (j.2 = c') && decide (known K j.1 = some true)) ||
+    (reachedBy p.eqs p.base p.alls J' K c' || condReached s p.eqs J' K c')
+
+/-- In each case of the disjunctions that the literals `K` make true, `n` of them deep (`openOr`), the literals
+clash or the call `c` is reached with the conditionals that they decide taken to their branch (`mergeLeaf`). -/
+def reachedMerged (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
+    (c : SmtTerm) : Nat → List (SmtTerm × Bool) → Bool
+  | 0, K => clashK K || mergeLeaf s p md J K c
+  | n + 1, K => (clashK K || mergeLeaf s p md J K c) || match openOr K with
+    | none => false
+    | some (x, y) => [x, y].all fun t =>
+      let K' := p.under t
+      reachedMerged s p md nm J c n (caseLits K (K' ++ K'.map fun k => (nm k.1, k.2)))
+
+/-- The number of disjunctions in the spine of `t`. -/
+def orSpine : SmtTerm → Nat
+  | .or _ y => orSpine y + 1
+  | _ => 0
+
+/-- The depth of the cases of `reachedMerged`: the disjunctions of the literals, and the definitions, each of
+which names one operand of the disjunctions of the others. -/
+def mergeFuel (md : MergeDefs) (K : List (SmtTerm × Bool)) : Nat :=
+  (K.map fun k => orSpine k.1).sum + md.size + 1
+
+/-- Some definition is a conditional: the calls may have been merged. -/
+def hasMerge (md : MergeDefs) : Bool :=
+  md.σ.any fun e => match e.2.2 with
+    | .ite _ _ _ => true
+    | _ => false
+
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
 def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
@@ -462,6 +556,7 @@ def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
           (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c))) ||
         (!(negLits K).isEmpty && reachedNeg s p p.norm J K c (p.normCall c)) ||
         (!p.gdefs.isEmpty && reachedG s p p.gdefs p.norm J K c) ||
+        (hasMerge p.mergeDefs && reachedMerged s p p.mergeDefs p.norm J c (mergeFuel p.mergeDefs K) K) ||
         reachedInCases s p p.norm J c 12 K
 
 /-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
@@ -480,6 +575,7 @@ def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
           (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2)) ||
         (!(negLits K).isEmpty && reachedNeg s p nm J K c.1 c.2) ||
         (!p.gdefs.isEmpty && reachedG s p p.gdefs nm J K c.1) ||
+        (hasMerge p.mergeDefs && reachedMerged s p p.mergeDefs nm J c.1 (mergeFuel p.mergeDefs K) K) ||
         reachedInCases s p nm J c.1 12 K
 
 theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
@@ -734,11 +830,56 @@ theorem reachedGHeld_eq (s : CondSrc) (p : Paths) (gd : List (SmtTerm × SmtTerm
   simp only [reachedGHeld, reachedG, reachedBy_held _ _ _ (h' _ _), condReached_held _ _ (h' _ _), any_same (h _),
     any_heldCalls, Bool.and_comm]
 
+/-- `mergeLeaf`, where `held` gives the calls whose guards given literals make true: only these are read. -/
+def mergeLeafHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p : Paths) (md : MergeDefs) (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  let f := pickNorm md K
+  let K := K ++ K.map fun l => (f l.1, l.2)
+  let on := held K
+  let on' := on ++ on.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map f))
+  let c' := spine (smtHead c) ((smtArgs c).map f)
+  on.any (fun j => decide (j.2 = c')) || (reachedBy p.eqs p.base p.alls on' K c' || cr on' K c')
+
+theorem mergeLeafHeld_eq (s : CondSrc) (p : Paths) (md : MergeDefs)
+    {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
+    (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    mergeLeafHeld (condReached s p.eqs) p md held K c = mergeLeaf s p md J K c := by
+  have h' : ∀ (f : SmtTerm → SmtTerm) K j, j ∈ held K ++ (held K).map (fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map f))) ↔
+      j ∈ heldCalls K (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map f))) := fun f K j => by
+    rw [heldCalls, List.filter_append, ← heldCalls, ← heldCalls,
+      heldCalls_map K J fun t => spine (smtHead t) ((smtArgs t).map f), List.mem_append, List.mem_append, h K j,
+      List.mem_map, List.mem_map]
+    exact or_congr_right (exists_congr fun x => and_congr_left fun _ => h K x)
+  simp only [mergeLeafHeld, mergeLeaf, reachedBy_held _ _ _ (h' _ _), condReached_held _ _ (h' _ _), any_same (h _),
+    any_heldCalls, Bool.and_comm]
+
+/-- `reachedMerged`, where `held` gives the calls whose guards given literals make true, and `under` the
+literals that hold where one does (`Paths.under`). -/
+def reachedMergedHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
+    (p : Paths) (md : MergeDefs) (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
+    (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (c : SmtTerm) : Nat → List (SmtTerm × Bool) → Bool
+  | 0, K => clashK K || mergeLeafHeld cr p md held K c
+  | n + 1, K => (clashK K || mergeLeafHeld cr p md held K c) || match openOr K with
+    | none => false
+    | some (x, y) => [x, y].all fun t =>
+      let K' := under t
+      reachedMergedHeld cr p md under nm held c n (caseLits K (K' ++ K'.map fun k => (nm k.1, k.2)))
+
+theorem reachedMergedHeld_eq (s : CondSrc) (p : Paths) (md : MergeDefs) (nm : SmtTerm → SmtTerm)
+    {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
+    (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (c : SmtTerm) : ∀ (n : Nat) (K : List (SmtTerm × Bool)),
+      reachedMergedHeld (condReached s p.eqs) p md p.under nm held c n K = reachedMerged s p md nm J c n K
+  | 0, K => by simp only [reachedMergedHeld, reachedMerged, mergeLeafHeld_eq s p md h]
+  | n + 1, K => by
+    simp only [reachedMergedHeld, reachedMerged, mergeLeafHeld_eq s p md h, reachedMergedHeld_eq s p md nm h c n]
+
 /-- `enablesSemWith`, where `cs` are the calls that the target starts, `held` gives the calls of the steps
 before whose guards given literals make true, and `under` the literals that hold where one does: only the calls whose
 guards hold are looked at. -/
 def enablesSemHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
-    (p : Paths) (gd : List (SmtTerm × SmtTerm × SmtTerm)) (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
+    (p : Paths) (gd : List (SmtTerm × SmtTerm × SmtTerm)) (md : MergeDefs) (under : SmtTerm → List (SmtTerm × Bool))
+    (nm : SmtTerm → SmtTerm)
     (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (cs : List SmtTerm) (bs : List Term) : Bool :=
   let cs := cs.map fun c => (c, spine (smtHead c) ((smtArgs c).map nm))
   cs.isEmpty || bs.all fun b =>
@@ -752,12 +893,13 @@ def enablesSemHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) �
           (cr on' K c.1 || cr on' K c.2)) ||
         (!(negLits K).isEmpty && reachedNegHeld cr p nm held K c.1 c.2) ||
         (!gd.isEmpty && reachedGHeld cr p gd nm held K c.1) ||
+        (hasMerge md && reachedMergedHeld cr p md under nm held c.1 (mergeFuel md K) K) ||
         reachedInHeld cr p under nm held c.1 12 K
 
 theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}
     (h : ∀ K j, j ∈ held K ↔ j ∈ heldCalls K J) (cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
-    enablesSemHeld (condReached s p.eqs) p p.gdefs p.under nm held ((cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2)) bs =
+    enablesSemHeld (condReached s p.eqs) p p.gdefs p.mergeDefs p.under nm held ((cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2)) bs =
       enablesSemWith s p nm J (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) cands c bs := by
   have h' : ∀ K j, j ∈ held K ++ (held K).map (fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) ↔
       j ∈ heldCalls K (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))) := fun K j => by
@@ -767,16 +909,16 @@ theorem enablesSemHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     exact or_congr_right (exists_congr fun x => and_congr_left fun _ => h K x)
   simp only [enablesSemHeld, enablesSemWith, List.map_map, Function.comp_def, reachedBy_held _ _ _ (h' _),
     condReached_held _ _ (h' _), reachedInHeld_eq s p nm h, reachedNegHeld_eq s p nm h, reachedGHeld_eq s p _ nm h,
-    any_same (h _), any_heldCalls,
+    reachedMergedHeld_eq s p _ nm h, any_same (h _), any_heldCalls,
     Bool.and_comm]
 
 /-- `enablesSemHeld` reads only the equations, the base clauses and the quantifiers of the paths. -/
 theorem enablesSemHeld_paths (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) → SmtTerm → Bool)
      {p p' : Paths} (h1 : p.eqs = p'.eqs) (h2 : p.base = p'.base)
-    (h3 : p.alls = p'.alls) (gd : List (SmtTerm × SmtTerm × SmtTerm)) (under : SmtTerm → List (SmtTerm × Bool))
-    (nm : SmtTerm → SmtTerm)
+    (h3 : p.alls = p'.alls) (gd : List (SmtTerm × SmtTerm × SmtTerm)) (md : MergeDefs)
+    (under : SmtTerm → List (SmtTerm × Bool)) (nm : SmtTerm → SmtTerm)
     (held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)) (cs : List SmtTerm) (bs : List Term) :
-    enablesSemHeld cr p gd under nm held cs bs = enablesSemHeld cr p' gd under nm held cs bs := by
+    enablesSemHeld cr p gd md under nm held cs bs = enablesSemHeld cr p' gd md under nm held cs bs := by
   have h : ∀ c n K, reachedInHeld cr p under nm held c n K = reachedInHeld cr p' under nm held c n K := by
     intro c n
     induction n with
@@ -788,14 +930,19 @@ theorem enablesSemHeld_paths (cr : List (SmtTerm × SmtTerm) → List (SmtTerm �
   have hg : ∀ K c, reachedGHeld cr p gd nm held K c = reachedGHeld cr p' gd nm held K c := by
     intro K c
     simp only [reachedGHeld, h1, h2, h3]
-  simp only [enablesSemHeld, h, hn, hg, h1, h2, h3]
+  have hm : ∀ c n K, reachedMergedHeld cr p md under nm held c n K = reachedMergedHeld cr p' md under nm held c n K := by
+    intro c n
+    induction n with
+    | zero => simp only [reachedMergedHeld, mergeLeafHeld, h1, h2, h3, implies_true]
+    | succ n ih => simp only [reachedMergedHeld, mergeLeafHeld, h1, h2, h3, ih, implies_true]
+  simp only [enablesSemHeld, h, hn, hg, hm, h1, h2, h3]
 
 /-- `enablesSemBQ`, reading the definitions once. -/
 def enablesSemBQOnce (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
     (bs : List Term) : Bool :=
   let σ := p.binds
   let c' := __eo_to_smt c
-  enablesSemHeld (condReached s p.eqs) p p.gdefs p.under (fun t => flatT (normT σ 8 t)) (heldCalls · J)
+  enablesSemHeld (condReached s p.eqs) p p.gdefs p.mergeDefs p.under (fun t => flatT (normT σ 8 t)) (heldCalls · J)
     ((cands.filter fun q => decide (q.1 = c')).map (·.2)) bs
 
 @[csimp] theorem enablesSemBQ_eq_once : @enablesSemBQ = @enablesSemBQOnce := by
