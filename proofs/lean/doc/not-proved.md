@@ -437,8 +437,11 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   quantified proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a
   predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), to which the link
   lowers the body of the input, an `Assume` of the Boolean around the call of a predicate (`PolLow.blow`). The clause of
-  its `Unfold` that says that the Boolean it assumes holds where the call is unfolded, `(=> d (< x y))`, isn't covered
-  yet (sample f2).
+  its `Unfold` that says that the Boolean it assumes holds where the call is unfolded, `(=> d (< x y))`, follows from
+  the clauses of `predAsmX` (`Inox/Certify/PredX.lean`): the Booleans of the fragment that the body of a predicate
+  assumes around it (`pcondsE`), at the arguments of a call of the predicate that is a conjunct (`pconjs`) of a
+  proposition of the query. A solution makes such a call hold, so its body has a truth there and the Booleans hold
+  (`pcall_conds`, the last part of `PredEqsOk`, `predAsmX_hold`).
 
 ## Maps with finite key sorts
 

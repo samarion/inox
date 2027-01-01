@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 06:00 (Zurich).
+Last update: January 1, 2027, 09:19 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ only about assumptions that match one of the program's under the type bindings w
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; `sixteenth-batch`, on top of it, too, and `proof-gaps` is at it; the seventeenth is being collected |
+| Next | What `main` still lacks, see below | `eighteenth-batch`, with all batches before it, on top of `main`; built and measured, and `proof-gaps` is at it; the nineteenth is being collected |
 
 ## Status
 
@@ -84,6 +84,8 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `4500e65b3` (fourteenth batch) | Passes, 9,885 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` is lost, which the fifteenth batch repairs; the twelve above take 44 seconds | 40 of 42 |
 | `ec9f83886` (fifteenth batch) | Passes, 9,921 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` and `sort-preserves-content-2` are back, `commutative-rotate-associative` and its version on integers are lost (see the changes) | 40 of 42; `QuotientExtra-higher` 31-21 and `b6`, which are outside this set, are accepted again |
 | `f8dca8ead` (sixteenth batch) | Passes, 9,983 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509: both of `commutative-rotate-associative` are back, none lost; the best so far | 42 of 42 for the first time, and `QuotientExtra-higher` 31-21, `b6` and `QuotientUserLaw` 30-1, which are outside this set |
+| `7b10fc585` (seventeenth batch) | Passes, 10,015 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: 13 of them, in `extensional-lambdas-on-functions-and-abstract-values` and `sort-preserves-content-2`, passed the limit in the measurement and are accepted in a run without it. The machine was slower: the sixteenth checker needs 66 and 77 seconds for them now, and this one 63 and 69 | 42 of 42, and all of the seven inputs outside this set, with `b1`, `b3`, `b4` and `b5` |
+| `da1d65661` (eighteenth batch) | Passes, 10,052 modules, no `sorry`, without `Closed`, which compiles against a Logos whose soundness is an axiom | 495 of 509, the same ones: `sort-preserves-content-2` passed the limit in the measurement and is accepted in 59 seconds on its own. The twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds, down from 63 | 42 of 42, and the three outside this set, and four more inputs with bags |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -104,8 +106,9 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 1. Get CI and `certify_sound_closed` through on the pull request. Against a Logos whose soundness is an axiom, `Closed.lean` compiles
    with the new statement.
-2. Prove the premise of the `Enables` rules whose blocker joins its own step (`blockMonoB`). `EnablesMeant` is proved for steps whose loops are cut. The premises of the other
-   recursive `Enables` (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
+2. Prove that the symbols of Inox have levels (`Leveled`): each step mentions no symbol of a higher level than its own, and those of its own level only positively. This is all that the
+   check of the intended model asks of what the steps depend on (`intendedCheck_arranged_of_leveled`, eighteenth batch), in the place of an order. The later `Enables` rules of targets that don't mean their calls
+   are accepted too, without a chain (`clausesIT_laterEnables`). The premises of those of the starts of calls (`OnlyChained`), of `Holds` (`HoldsCx`), `Unreachable` and `Congruence` (`CongCx`) are stated and proved sufficient (see below).
 3. Interpretations of uninterpreted functions may have quantifiers, but for inputs with bags (`BagInterpsPure`): the encoding of
    values and the guards of quantifiers would have to cover unknown lambdas with quantifiers.
 4. Put the quantifiers over disjunctions on what #832 merged, with one definition. Use in the checker what #832 proved on its own so far and no batch uses: keys of any
@@ -130,7 +133,8 @@ the parts depend on each other:
    it where a function has to differ from a lambda that calling it makes, and the theorems need less: `LoopsCut` ([`Loops.lean`](../Inox/Rules/Coverage/Loops.lean))
    leaves out what the blockers of calls mention, and suffices for steps of any kind ([Where Inox breaks it](accepted-rules.md#what-premises-the-others-need)).
    `RuleChecker` checks it in the tests, also for the steps of counterexamples and of local definitions, and it holds on all the suites.
-   It is not proved of Inox. What the steps mean once the loops are cut (`EnablesMeant`) follows from their shape (`enablesMeant_cut`, in the seventeenth batch).
+   It is not proved of Inox. Since the eighteenth batch the theorems
+   need less again: levels instead of an order (`Leveled`, [`Levels.lean`](../Inox/Rules/Coverage/Levels.lean)), which a model of the template generator can give by when it makes each symbol.
 2. **The rules without a template** (`Enables`, `Holds`, `Typed`, `Congruence`, `Unreachable`, `Dispatched`): each premise is a chain of earlier
    steps from the blocker to what the rule says, which `Chained` ([`Chains.lean`](../Inox/Rules/Coverage/Chains.lean)) states for all
    these kinds at once, with `clausesIT_of_chained`. `RuleChecker` checks it, and the solver has no such chain for most of these
@@ -190,6 +194,20 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 2027, 09:19.** The full build of the eighteenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: inputs whose functions take or hold functions next to
+  bags, uninterpreted functions that return functions, the conditions that the body of a predicate assumes, typings of datatype values at any depth, the
+  simplification of constraints under negations and disjunctions, and a model of the template generator whose instances are proved to
+  make symbols with levels. The slowest proof is split and takes two minutes, not eight. The nineteenth batch is being collected on `nineteenth-batch`: first, conditionals on propositions.
+- **January 1, 2027, 07:42.** The checker is proved to accept every later `Enables` rule of a target that doesn't mean that its calls give values, which were three quarters
+  of those without a chain of steps.
+- **January 1, 2027, 07:39.** The symbols of the steps need no order any more, only levels. The checker finds the blocks of steps that depend on each other by a
+  shorter algorithm, which is proved right and gives the same blocks on all certificates. The typings of datatype values at any depth are merged.
+- **January 1, 2027, 07:23.** The full build of the seventeenth batch passes, and `proof-gaps` moves to it. No certificate is lost. New: functions may assume propositions about
+  function values, measures of any shape, quantifiers over sets (three more of the samples), erased evaluation of closures, comparisons of bags under lets, and bodies that assume negated quantifiers.
+  The eighteenth batch is being collected on `eighteenth-batch`.
+- **January 1, 2027, 06:58.** Eighteenth batch, first change: steps that depend on each other only positively have an intended model, also where the cut of
+  the loops leaves no order.
+||||||| 7b10fc585
 - **January 1, 06:00.** The full build of `seventeenth-batch` is running. New in it: the counterexamples of the query are justified in two ways, which hold at every type; the third, for integers alone, is removed with about 200 lines
   of proof, and no certificate needs it (495 of 509, 42 of 42, 84 of 87 and 83 of 88, measured with the sixteenth batch without it). Merged: a second reading of certificates that keeps lets around assumptions
   (`bag-eq-cover`), witnesses at lambdas that capture variables of existential quantifiers (`function-value-witnesses-tenth`), function bodies that assume negated quantifiers (`negated-quantifier-assumptions`), and the

@@ -1,0 +1,98 @@
+# A model of the template generator
+
+`Inox/Rules/Coverage/Generator.lean` is a model of `TemplateGenerator.mkExprClauses` of the Scala code
+(`genClauses` for the templates of expressions, `genBody` for those of the bodies of functions). It
+reads the source of a template as Logos reads it (`SmtTerm`), with the assumptions and the
+variables of lets marked, and gives the clauses in the syntax of the certificates, so that they can
+be compared with the printed ones as they are. It is one function over all terms: what it doesn't
+model yet is kept as it is and listed (`Clauses.outside`). What it needs of the program (which terms
+are calls, the definedness of partial operations, the fresh symbols) is a parameter (`Ops`).
+
+## The test against the certificates
+
+The driver (`template-generator/T.lean` in the project files, compiled with
+`compiled-checker/build.sh`) runs the model on the source of each instance of the 234 regression
+files (Inox with #814): the instantiated source expression of each `Instance` of an expression, and
+the defining equation of the function of each `Unfold` at its call, with the instance's blocker. A
+printed clause counts as reproduced where a generated clause is equal to it once the fresh symbols
+of the model are named as the instance names them.
+
+First run (January 1, 2027): 10,767 of the 19,431 clauses of these instances are reproduced; 10,769
+once the arguments of applications are read too, and the same after the cases of partial operators
+and of let values were made definitions of their own (`recOp`, `letBound`).
+
+| Tag | Reproduced |
+|---|---|
+| `let definition` | 1,984 / 1,994 |
+| `function body` | 1,589 / 1,834 |
+| `if-expr then-path`, `else-path` | 1,318, 1,324 / 1,369 |
+| `if-expr then`, `else` | 1,206, 1,184 / 1,369 |
+| `root holds` | 584 / 641 |
+| `and short-circuit`, `path`, `last` | 362, 202, 224 / 459, 459, 332 |
+| `or short-circuit`, `path`, `last` | 99, 91, 85 / 101, 101, 95 |
+| `assume failure`, `failure-path` | 125, 157 / 167, 175 |
+| `division failure` | 8 / 9 |
+| `function rank` | 0 / 2,343 |
+| `adtselector failure`, `definition` | 0, 0 / 377, 226 |
+| `adt definition` | 0 / 359 |
+| typings (`typing holds`, `type-*`) | 18 / 1,000 or so |
+| instances whose template the driver doesn't find | 1,904 clauses |
+
+The rest are the cases that the model doesn't cover yet: the guards of selectors and of
+constructors with invariants, the ranks of calls, uninterpreted calls, typings, quantifiers and
+merged calls.
+
+## Positive blocks
+
+`PositiveBlocks.lean` asks that the steps that depend on each other are positive (`BlocksPositive`).
+Measured on the 508 certificates (`template-generator/P.lean`), 16 have blocks of several steps (52
+blocks; 11 once the loops are cut), and all are positive but those of one certificate,
+`tip/Instantiation.scala-0`, which the checker doesn't accept for another reason (its input isn't
+linked). There, the literal of a quantifier is defined by its instance under a blocker, `(=> b (= q
+(forall …)))`, and the blocker is the path on which an assumption whose condition mentions the
+literal doesn't fail, `(= b (and s (not fail)))` with the failure `fail` meaning `(and s (not (and
+(not q) …)))`: the literal occurs negatively in the definition of the blocker of its own
+instance, and the guard of that instance is in the block.
+
+With guarded definitions of propositions on cycles read as plain ones too (`cyclicReps`), that
+certificate has no block left, and its steps have an intended model: of the 276 certificates with
+steps (the regression ones and the 42 of quotients), it is the only one that changes.
+
+## What is proved of the model
+
+`GeneratorPaths.lean`: for every fuel, each case of the generator gives a term that mentions no
+blocker, and it defines paths only as `(= b (and g c))` with `b` and `g` blockers and `c` free of
+blockers (`ok_gen`, `genClauses_paths`, `genBody_paths`).
+
+`GeneratorLevels.lean`: **the steps of an instance are ranked** (`genClauses_ranked`,
+`genBody_ranked`). The steps are read as the checker reads the clauses of an instance
+(`RuleAcc.inst`): the first guarded clause `(=> g (= c rhs))` of each symbol `c` that the instance
+makes, in the order in which the generator stores them, and the definition of each path. The rank
+of a symbol is when the generator stores its meaning, which it does after its definitions. The step
+of a symbol mentions another symbol that the instance makes only if that symbol's meaning was
+stored before: the symbols of the instance have an order. What the proof needs of the program
+(`Good2`): the blockers are constants, named as blockers whatever their sort, the fresh symbols are
+numbered, those named `b` are blockers and the others aren't, and the definedness condition of an
+operation mentions only what the operation does. The expression and the start mention no symbol
+that the instance makes, and the expression no blocker.
+
+For that, the cases where a conjunction or a disjunction runs out of fuel or of operands now define
+its symbol too, as the others do (`andChain`, `orChain`); no instance reaches them.
+
+`GeneratorBridge.lean`: **the checker reads the model's steps, and they have an order**. Whatever
+the order of the clauses of the instances, the steps that `RuleAcc.inst` adds are those that
+`stepsOf` reads off their translations (`inst_steps`): each constant that the instances make, that
+no rule introduces and that no earlier step has, gets the step of its first clause
+`(=> g (= c rhs))`, and every other clause is a fact. For the guarded clauses of the model these are
+`guardedSteps` (`guardedSteps_eq`), and clauses that define no symbol of the instance add none,
+wherever they are (`stepsOf_filter`). So each constant has one step (`inst_once`), and for
+instances one after the other, each making its own symbols and the earlier ones mentioning none of
+the later ones', the ranks of each instance (`genClauses_orderedBy`, `genBody_orderedBy`) join into
+an order of all their steps (`orderedBy_join`, `inst_leveled`): the steps are `Acyclic`, so
+`Leveled` (`Leveled.of_acyclic`). The steps of the instances need no positive case of `Leveled`:
+a call reaches another instance through its `Enables` steps, not through these.
+
+What the checker needs of the printing (`inst_leveled`'s hypotheses): the guarded clauses come in the
+order in which the generator makes them (the Scala change of the thread on that order), a clause
+whose translation defines a symbol of an instance is printed as `(=> g (= c rhs))` of a constant, and
+`RuleEnv.own` holds of exactly the symbols that the instances make.
