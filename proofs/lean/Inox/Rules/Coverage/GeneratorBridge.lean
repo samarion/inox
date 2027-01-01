@@ -652,4 +652,24 @@ theorem meaningSteps_acyclic {mk : native_String → Bool} {c : Clauses} (h : MR
     · exact hmt
   exact MRanked.lt h hi (by rw [hmi]; rfl) hu hmk1 hne.symm ho
 
+/-! ## Renaming -/
+
+/-- **An order survives the renaming of an instance**: where the instance's symbols are renamed
+by `ν` and its terms by `w`, injectively on the symbols it makes, and a renamed symbol occurs in a
+renamed term only where the symbol occurs in the term. -/
+theorem OrderedBy.rename {r r' : native_String → Nat} {mk mk' : native_String → Bool}
+    {ν : native_String → native_String} {w : SmtTerm → SmtTerm} {S : List (native_String × SmtTerm)}
+    (h : OrderedBy r mk S) (hr : ∀ d, mk d = true → r' (ν d) = r d) (hS : ∀ st ∈ S, mk st.1 = true)
+    (hmk : ∀ d', mk' d' = true → ∃ d, mk d = true ∧ ν d = d')
+    (ho : ∀ d t, mk d = true → Occurs (ν d) (w t) → Occurs d t) :
+    OrderedBy r' mk' (S.map fun p => (ν p.1, w p.2)) := by
+  intro st hst d' hd' hne ho'
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hst
+  obtain ⟨d, hd, rfl⟩ := hmk d' hd'
+  have hne' : d ≠ p.1 := fun e => hne (by rw [e])
+  have := h p hp d hd hne' (ho d p.2 hd ho')
+  dsimp only
+  rw [hr d hd, hr p.1 (hS p hp)]
+  exact this
+
 end Inox.Rules.Coverage.Gen
