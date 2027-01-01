@@ -35,98 +35,101 @@ open SmtEval Smtm
 
 /-! ## The arguments of a term -/
 
-/-- `t` with `f` applied to its arguments (`Inox.Fresh.argsOf`), in order. -/
-def mapArgsM {m : Type → Type} [Monad m] (f : SmtTerm → m SmtTerm) : SmtTerm → m SmtTerm
-  | .Apply x0 x1 => return .Apply (← f x0) (← f x1)
-  | .ite x0 x1 x2 => return .ite (← f x0) (← f x1) (← f x2)
-  | .not x0 => return .not (← f x0)
-  | .or x0 x1 => return .or (← f x0) (← f x1)
-  | .and x0 x1 => return .and (← f x0) (← f x1)
-  | .imp x0 x1 => return .imp (← f x0) (← f x1)
-  | .xor x0 x1 => return .xor (← f x0) (← f x1)
-  | .eq x0 x1 => return .eq (← f x0) (← f x1)
-  | ._at_purify x0 => return ._at_purify (← f x0)
-  | .plus x0 x1 => return .plus (← f x0) (← f x1)
-  | .neg x0 x1 => return .neg (← f x0) (← f x1)
-  | .mult x0 x1 => return .mult (← f x0) (← f x1)
-  | .lt x0 x1 => return .lt (← f x0) (← f x1)
-  | .leq x0 x1 => return .leq (← f x0) (← f x1)
-  | .gt x0 x1 => return .gt (← f x0) (← f x1)
-  | .geq x0 x1 => return .geq (← f x0) (← f x1)
-  | .to_real x0 => return .to_real (← f x0)
-  | .to_int x0 => return .to_int (← f x0)
-  | .is_int x0 => return .is_int (← f x0)
-  | .abs x0 => return .abs (← f x0)
-  | .uneg x0 => return .uneg (← f x0)
-  | .div x0 x1 => return .div (← f x0) (← f x1)
-  | .mod x0 x1 => return .mod (← f x0) (← f x1)
-  | .divisible x0 x1 => return .divisible (← f x0) (← f x1)
-  | .int_pow2 x0 => return .int_pow2 (← f x0)
-  | .int_log2 x0 => return .int_log2 (← f x0)
-  | .div_total x0 x1 => return .div_total (← f x0) (← f x1)
-  | .mod_total x0 x1 => return .mod_total (← f x0) (← f x1)
-  | .select x0 x1 => return .select (← f x0) (← f x1)
-  | .store x0 x1 x2 => return .store (← f x0) (← f x1) (← f x2)
-  | .map_diff x0 x1 => return .map_diff (← f x0) (← f x1)
-  | .concat x0 x1 => return .concat (← f x0) (← f x1)
-  | .extract x0 x1 x2 => return .extract (← f x0) (← f x1) (← f x2)
-  | .repeat x0 x1 => return .repeat (← f x0) (← f x1)
-  | .bvnot x0 => return .bvnot (← f x0)
-  | .bvand x0 x1 => return .bvand (← f x0) (← f x1)
-  | .bvor x0 x1 => return .bvor (← f x0) (← f x1)
-  | .bvnand x0 x1 => return .bvnand (← f x0) (← f x1)
-  | .bvnor x0 x1 => return .bvnor (← f x0) (← f x1)
-  | .bvxor x0 x1 => return .bvxor (← f x0) (← f x1)
-  | .bvxnor x0 x1 => return .bvxnor (← f x0) (← f x1)
-  | .bvcomp x0 x1 => return .bvcomp (← f x0) (← f x1)
-  | .bvneg x0 => return .bvneg (← f x0)
-  | .bvadd x0 x1 => return .bvadd (← f x0) (← f x1)
-  | .bvmul x0 x1 => return .bvmul (← f x0) (← f x1)
-  | .bvudiv x0 x1 => return .bvudiv (← f x0) (← f x1)
-  | .bvurem x0 x1 => return .bvurem (← f x0) (← f x1)
-  | .bvsub x0 x1 => return .bvsub (← f x0) (← f x1)
-  | .bvsdiv x0 x1 => return .bvsdiv (← f x0) (← f x1)
-  | .bvsrem x0 x1 => return .bvsrem (← f x0) (← f x1)
-  | .bvsmod x0 x1 => return .bvsmod (← f x0) (← f x1)
-  | .bvult x0 x1 => return .bvult (← f x0) (← f x1)
-  | .bvule x0 x1 => return .bvule (← f x0) (← f x1)
-  | .bvugt x0 x1 => return .bvugt (← f x0) (← f x1)
-  | .bvuge x0 x1 => return .bvuge (← f x0) (← f x1)
-  | .bvslt x0 x1 => return .bvslt (← f x0) (← f x1)
-  | .bvsle x0 x1 => return .bvsle (← f x0) (← f x1)
-  | .bvsgt x0 x1 => return .bvsgt (← f x0) (← f x1)
-  | .bvsge x0 x1 => return .bvsge (← f x0) (← f x1)
-  | .bvshl x0 x1 => return .bvshl (← f x0) (← f x1)
-  | .bvlshr x0 x1 => return .bvlshr (← f x0) (← f x1)
-  | .bvashr x0 x1 => return .bvashr (← f x0) (← f x1)
-  | .zero_extend x0 x1 => return .zero_extend (← f x0) (← f x1)
-  | .sign_extend x0 x1 => return .sign_extend (← f x0) (← f x1)
-  | .str_len x0 => return .str_len (← f x0)
-  | .str_concat x0 x1 => return .str_concat (← f x0) (← f x1)
-  | .str_substr x0 x1 x2 => return .str_substr (← f x0) (← f x1) (← f x2)
-  | .str_contains x0 x1 => return .str_contains (← f x0) (← f x1)
-  | .str_replace x0 x1 x2 => return .str_replace (← f x0) (← f x1) (← f x2)
-  | .str_indexof x0 x1 x2 => return .str_indexof (← f x0) (← f x1) (← f x2)
-  | .str_at x0 x1 => return .str_at (← f x0) (← f x1)
-  | .str_prefixof x0 x1 => return .str_prefixof (← f x0) (← f x1)
-  | .str_suffixof x0 x1 => return .str_suffixof (← f x0) (← f x1)
-  | .str_rev x0 => return .str_rev (← f x0)
-  | .str_update x0 x1 x2 => return .str_update (← f x0) (← f x1) (← f x2)
-  | .str_lt x0 x1 => return .str_lt (← f x0) (← f x1)
-  | .str_leq x0 x1 => return .str_leq (← f x0) (← f x1)
-  | .seq_nth x0 x1 => return .seq_nth (← f x0) (← f x1)
-  | .set_singleton x0 => return .set_singleton (← f x0)
-  | .set_union x0 x1 => return .set_union (← f x0) (← f x1)
-  | .set_inter x0 x1 => return .set_inter (← f x0) (← f x1)
-  | .set_minus x0 x1 => return .set_minus (← f x0) (← f x1)
-  | .set_member x0 x1 => return .set_member (← f x0) (← f x1)
-  | .set_subset x0 x1 => return .set_subset (← f x0) (← f x1)
-  | .qdiv x0 x1 => return .qdiv (← f x0) (← f x1)
-  | .qdiv_total x0 x1 => return .qdiv_total (← f x0) (← f x1)
-  | .int_to_bv x0 x1 => return .int_to_bv (← f x0) (← f x1)
-  | .ubv_to_int x0 => return .ubv_to_int (← f x0)
-  | .sbv_to_int x0 => return .sbv_to_int (← f x0)
-  | t => pure t
+/-- `t` with the arguments `as` in place of its own (`Inox.Fresh.argsOf`), where they are as many. -/
+def withArgsOf : SmtTerm → List SmtTerm → SmtTerm
+  | .ite _ _ _, [x0, x1, x2] => .ite x0 x1 x2
+  | .not _, [x0] => .not x0
+  | .or _ _, [x0, x1] => .or x0 x1
+  | .and _ _, [x0, x1] => .and x0 x1
+  | .imp _ _, [x0, x1] => .imp x0 x1
+  | .xor _ _, [x0, x1] => .xor x0 x1
+  | .eq _ _, [x0, x1] => .eq x0 x1
+  | ._at_purify _, [x0] => ._at_purify x0
+  | .plus _ _, [x0, x1] => .plus x0 x1
+  | .neg _ _, [x0, x1] => .neg x0 x1
+  | .mult _ _, [x0, x1] => .mult x0 x1
+  | .lt _ _, [x0, x1] => .lt x0 x1
+  | .leq _ _, [x0, x1] => .leq x0 x1
+  | .gt _ _, [x0, x1] => .gt x0 x1
+  | .geq _ _, [x0, x1] => .geq x0 x1
+  | .to_real _, [x0] => .to_real x0
+  | .to_int _, [x0] => .to_int x0
+  | .is_int _, [x0] => .is_int x0
+  | .abs _, [x0] => .abs x0
+  | .uneg _, [x0] => .uneg x0
+  | .div _ _, [x0, x1] => .div x0 x1
+  | .mod _ _, [x0, x1] => .mod x0 x1
+  | .divisible _ _, [x0, x1] => .divisible x0 x1
+  | .int_pow2 _, [x0] => .int_pow2 x0
+  | .int_log2 _, [x0] => .int_log2 x0
+  | .div_total _ _, [x0, x1] => .div_total x0 x1
+  | .mod_total _ _, [x0, x1] => .mod_total x0 x1
+  | .select _ _, [x0, x1] => .select x0 x1
+  | .store _ _ _, [x0, x1, x2] => .store x0 x1 x2
+  | .map_diff _ _, [x0, x1] => .map_diff x0 x1
+  | .concat _ _, [x0, x1] => .concat x0 x1
+  | .extract _ _ _, [x0, x1, x2] => .extract x0 x1 x2
+  | .repeat _ _, [x0, x1] => .repeat x0 x1
+  | .bvnot _, [x0] => .bvnot x0
+  | .bvand _ _, [x0, x1] => .bvand x0 x1
+  | .bvor _ _, [x0, x1] => .bvor x0 x1
+  | .bvnand _ _, [x0, x1] => .bvnand x0 x1
+  | .bvnor _ _, [x0, x1] => .bvnor x0 x1
+  | .bvxor _ _, [x0, x1] => .bvxor x0 x1
+  | .bvxnor _ _, [x0, x1] => .bvxnor x0 x1
+  | .bvcomp _ _, [x0, x1] => .bvcomp x0 x1
+  | .bvneg _, [x0] => .bvneg x0
+  | .bvadd _ _, [x0, x1] => .bvadd x0 x1
+  | .bvmul _ _, [x0, x1] => .bvmul x0 x1
+  | .bvudiv _ _, [x0, x1] => .bvudiv x0 x1
+  | .bvurem _ _, [x0, x1] => .bvurem x0 x1
+  | .bvsub _ _, [x0, x1] => .bvsub x0 x1
+  | .bvsdiv _ _, [x0, x1] => .bvsdiv x0 x1
+  | .bvsrem _ _, [x0, x1] => .bvsrem x0 x1
+  | .bvsmod _ _, [x0, x1] => .bvsmod x0 x1
+  | .bvult _ _, [x0, x1] => .bvult x0 x1
+  | .bvule _ _, [x0, x1] => .bvule x0 x1
+  | .bvugt _ _, [x0, x1] => .bvugt x0 x1
+  | .bvuge _ _, [x0, x1] => .bvuge x0 x1
+  | .bvslt _ _, [x0, x1] => .bvslt x0 x1
+  | .bvsle _ _, [x0, x1] => .bvsle x0 x1
+  | .bvsgt _ _, [x0, x1] => .bvsgt x0 x1
+  | .bvsge _ _, [x0, x1] => .bvsge x0 x1
+  | .bvshl _ _, [x0, x1] => .bvshl x0 x1
+  | .bvlshr _ _, [x0, x1] => .bvlshr x0 x1
+  | .bvashr _ _, [x0, x1] => .bvashr x0 x1
+  | .zero_extend _ _, [x0, x1] => .zero_extend x0 x1
+  | .sign_extend _ _, [x0, x1] => .sign_extend x0 x1
+  | .str_len _, [x0] => .str_len x0
+  | .str_concat _ _, [x0, x1] => .str_concat x0 x1
+  | .str_substr _ _ _, [x0, x1, x2] => .str_substr x0 x1 x2
+  | .str_contains _ _, [x0, x1] => .str_contains x0 x1
+  | .str_replace _ _ _, [x0, x1, x2] => .str_replace x0 x1 x2
+  | .str_indexof _ _ _, [x0, x1, x2] => .str_indexof x0 x1 x2
+  | .str_at _ _, [x0, x1] => .str_at x0 x1
+  | .str_prefixof _ _, [x0, x1] => .str_prefixof x0 x1
+  | .str_suffixof _ _, [x0, x1] => .str_suffixof x0 x1
+  | .str_rev _, [x0] => .str_rev x0
+  | .str_update _ _ _, [x0, x1, x2] => .str_update x0 x1 x2
+  | .str_lt _ _, [x0, x1] => .str_lt x0 x1
+  | .str_leq _ _, [x0, x1] => .str_leq x0 x1
+  | .seq_nth _ _, [x0, x1] => .seq_nth x0 x1
+  | .set_singleton _, [x0] => .set_singleton x0
+  | .set_union _ _, [x0, x1] => .set_union x0 x1
+  | .set_inter _ _, [x0, x1] => .set_inter x0 x1
+  | .set_minus _ _, [x0, x1] => .set_minus x0 x1
+  | .set_member _ _, [x0, x1] => .set_member x0 x1
+  | .set_subset _ _, [x0, x1] => .set_subset x0 x1
+  | .qdiv _ _, [x0, x1] => .qdiv x0 x1
+  | .qdiv_total _ _, [x0, x1] => .qdiv_total x0 x1
+  | .int_to_bv _ _, [x0, x1] => .int_to_bv x0 x1
+  | .ubv_to_int _, [x0] => .ubv_to_int x0
+  | .sbv_to_int _, [x0] => .sbv_to_int x0
+  | t, _ => t
+
+/-- `t` with `f` applied to its arguments, in order. -/
+def mapArgsM {m : Type → Type} [Monad m] (f : SmtTerm → m SmtTerm) (t : SmtTerm) : m SmtTerm := do
+  pure (withArgsOf t (← (Inox.Fresh.argsOf t).mapM f))
 
 /-- `t` with the subterm `a` replaced by `b`, to the depth `n`. -/
 def replaceT (a b : SmtTerm) : Nat → SmtTerm → SmtTerm
@@ -265,7 +268,9 @@ structure Ops where
 structure Clauses where
   /-- `storeGuarded`: the clause `(=> b e)` -/
   guarded : List (SmtTerm × SmtTerm × Tag) := []
-  /-- `define` and `iff`: the definitions of the blockers, and the equations -/
+  /-- `define`: the blocker `b` of the path `g` on which `c` holds, `(= b (and g c))` -/
+  paths : List (SmtTerm × SmtTerm × SmtTerm × Tag) := []
+  /-- `iff` and the other equations -/
   defs : List (SmtTerm × Tag) := []
   /-- the failure literals (`failureSymbols`) -/
   failures : List SmtTerm := []
@@ -283,9 +288,11 @@ structure St where
 
 abbrev G := StateM St
 
-/-- All the clauses, in the syntax of the certificates: those of `guarded`, then the definitions. -/
+/-- All the clauses, in the syntax of the certificates: those of `guarded`, the definitions of the
+paths, and the equations. -/
 def Clauses.all (c : Clauses) : List (SmtTerm × Tag) :=
-  c.guarded.map (fun (b, e, t) => (.imp b e, t)) ++ c.defs
+  c.guarded.map (fun (b, e, t) => (.imp b e, t)) ++ c.paths.map (fun (b, g, e, t) => (.eq b (andC [g, e]), t)) ++
+    c.defs
 
 namespace G
 
@@ -311,7 +318,7 @@ def outside (e : SmtTerm) : G Unit :=
 
 /-- `define`: the blocker `id` of the path `g` on which `cond` holds. -/
 def define (g id cond : SmtTerm) (cs : String) (role : String := "path") : G Unit := do
-  defn (.eq id (andC [g, cond])) (cs, role)
+  modifyC fun c => { c with paths := c.paths ++ [(id, g, cond, (cs, role))] }
   meaning id (andC [g, cond])
 
 /-- `storeFailure`: evaluation fails on the path `g` where `cond` doesn't hold. -/
@@ -418,20 +425,7 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       rec o n p fs b pol
     | none =>
     match letOf e with
-    | some (marks, b) => do
-      let mut body := b
-      for m in marks do
-        if let some (_, v) := letVarOf m then
-          let re ← rec o n p fs v none
-          let bound ← match re with
-            | .UConst _ _ => pure re
-            | _ => do
-              let lt ← G.fresh o "lt" (o.sortOf re)
-              G.guarded p (.eq lt re) ("let", "definition")
-              G.meaning lt re
-              pure lt
-          body := replaceT m bound 1000 body
-      rec o n p fs body pol
+    | some (marks, b) => recLets o n p fs marks b pol
     | none =>
     match e with
     | .not x => do pure (.not (← rec o n p fs x (pol.map (!·))))
@@ -462,6 +456,25 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
         if let some g' := o.guard res then G.failure o p g' "guard"
         pure res
       | none => pure res
+
+/-- The `Let` case: the variables of `marks` in turn, each bound to what its value is, or to a
+symbol defined as that, in `b`. -/
+def recLets (o : Ops) : Nat → SmtTerm → List SmtTerm → List SmtTerm → SmtTerm → Option Bool → G SmtTerm
+  | 0, _, _, _, b, _ => do G.outside b; pure b
+  | n + 1, p, fs, [], b, pol => rec o n p fs b pol
+  | n + 1, p, fs, m :: ms, b, pol =>
+    match letVarOf m with
+    | none => recLets o n p fs ms b pol
+    | some (_, v) => do
+      let re ← rec o n p fs v none
+      let bound ← match re with
+        | .UConst _ _ => pure re
+        | _ => do
+          let lt ← G.fresh o "lt" (o.sortOf re)
+          G.guarded p (.eq lt re) ("let", "definition")
+          G.meaning lt re
+          pure lt
+      recLets o n p fs ms (replaceT m bound 1000 b) pol
 
 /-- The `And` case: the simple groups of the ps joined, or a symbol for the conjunction with
 the clauses of its short circuits. -/
