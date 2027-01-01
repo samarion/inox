@@ -1669,6 +1669,12 @@ abbrev PathRow := SmtTerm × SmtTerm × SmtTerm × Tag
 def Out (o : Ops) (x c : SmtTerm) : Prop :=
   ∃ n p fs pol st, ((∀ s, ¬ CallIn o x s) ∨ termSize x < n) ∧ (rec o n p fs x pol st).1 = c
 
+/-- `c` is what `rec` makes of `x`, in some state, at any fuel. -/
+def Run (o : Ops) (x c : SmtTerm) : Prop := ∃ n p fs pol st, (rec o n p fs x pol st).1 = c
+
+theorem Out.run {o : Ops} {x c : SmtTerm} (h : Out o x c) : Run o x c :=
+  let ⟨n, p, fs, pol, st, _, h⟩ := h; ⟨n, p, fs, pol, st, h⟩
+
 /-- The literals that an operand `q` of a disjunction being false gives: `q` false, and `y` true where `q` is
 `(not y)`. -/
 def orLits (q : SmtTerm) : List (SmtTerm × Bool) :=
@@ -1819,7 +1825,7 @@ inductive Picks (o : Ops) (c : Clauses) (g : SmtTerm) : SmtTerm → SmtTerm → 
   | mean {v d t : SmtTerm} : (v, d) ∈ c.meanings → Picks o c g d t → Picks o c g v t
   | ite {b1 x y t : SmtTerm} {u : Bool} : Side c g b1 u → Picks o c g (if u then x else y) t →
       Picks o c g (ifC b1 x y) t
-  | rerun {x t : SmtTerm} : Out o t x → Picks o c g x t
+  | rerun {x t : SmtTerm} : Run o t x → Picks o c g x t
   | trans {x y t : SmtTerm} : Picks o c g x y → Picks o c g y t → Picks o c g x t
 
 /-- The guards `g` and `b` take the two branches of one conditional. -/
@@ -2781,7 +2787,7 @@ theorem spine_rec : ∀ (n : Nat) (p : SmtTerm) (fs : List SmtTerm) (f : SmtTerm
 
 /-- The generator keeps the applications that it walks from becoming calls. -/
 theorem call_withArgsOf_out {e : SmtTerm} {as : List SmtTerm} (hs : o.special e = false)
-    (has : List.Forall₂ (Out o) (argsOf e) as) (hc : o.call (withArgsOf e as) = true) : o.call e = true := by
+    (has : List.Forall₂ (Run o) (argsOf e) as) (hc : o.call (withArgsOf e as) = true) : o.call e = true := by
   by_cases hA : ∃ g b, e = .Apply g b
   · obtain ⟨g, b, rfl⟩ := hA
     simp only [argsOf] at has
@@ -2790,7 +2796,7 @@ theorem call_withArgsOf_out {e : SmtTerm} {as : List SmtTerm} (hs : o.special e 
       cases hb with
       | cons _ hn =>
         cases hn
-        obtain ⟨n, p, fs, pol, st, -, rfl⟩ := hg
+        obtain ⟨n, p, fs, pol, st, rfl⟩ := hg
         simp only [withArgsOf, List.getD_cons_zero, List.getD_cons_succ] at hc
         rcases spine_rec hO n p fs g pol st (hO.chain g b hs) with h | ⟨k, pfx, T, h⟩
         · rw [← hc]; exact (hO.callHead _ _ _ _ h).symm
@@ -3113,7 +3119,7 @@ theorem spec_recOp_free {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Smt
       (fun _ _ => mono_const _) hout hr) fun as => spec_pure fun _ hp => ?_
     have hl : as.length = (argsOf e).length := hp.2.length_eq.symm
     have hfo : List.Forall₂ (Out o) (argsOf e) as := hp.2.imp fun _ _ h => h.1
-    refine ⟨noCall_withArgsOf (by cases h : o.call (withArgsOf e as); rfl; exact absurd (call_withArgsOf_out hO hs hfo h) (by rw [he.not_call]; simp)) (fun x hx => ?_) hl
+    refine ⟨noCall_withArgsOf (by cases h : o.call (withArgsOf e as); rfl; exact absurd (call_withArgsOf_out hO hs (hfo.imp fun _ _ => Out.run) h) (by rw [he.not_call]; simp)) (fun x hx => ?_) hl
       (fun b hb s hs => he s (.body hb hs)),
       fun hbe => free_withArgsOf (leafy_bare hO) hbe (fun x hx => ?_) hl⟩
     · obtain ⟨a, _, h⟩ := forall₂_mem_right hp.2 hx; exact h.2.1
@@ -3284,7 +3290,7 @@ def ArgRun (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) : Prop :=
       Through s'.clauses q x.1 ∧ Reruns o s'.clauses q x.1 b1 ta ea x.2.1) ∧
     (∀ y ∈ s'.clauses.paths, y ∉ s.clauses.paths →
       Blk o y.1 ∧ Through s'.clauses q y.2.1 ∧ Reruns o s'.clauses q y.2.1 b1 ta ea y.2.2.1) ∧
-    Reruns o s'.clauses q q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Out o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
+    Reruns o s'.clauses q q b1 ta ea (r q (ifC b1 ta ea) s).1 ∧ Run o (ifC b1 ta ea) (r q (ifC b1 ta ea) s).1
 
 /-- The merged blocker `bm` of a pair of calls `tc`, `ec` on the blockers `tb`, `eb`: the disjunction of
 blockers `bl` of theirs, whose calls are at merged sites, each on its side of the conditional on `b1`. -/
@@ -4701,7 +4707,7 @@ theorem spec_recOp_calls {r : SmtTerm → G SmtTerm} {p : SmtTerm} {fs : List Sm
     intro fi hfi
     cases hfi with
     | here hc =>
-      replace hc := call_withArgsOf_out hO hs hp.2.1 hc
+      replace hc := call_withArgsOf_out hO hs (hp.2.1.imp fun _ _ => Out.run) hc
       obtain ⟨k, L₀, s₀, hr, hk, hs₀, hc₀⟩ := hself hc
       exact ⟨L₀, L, s₀, e, k, hp.1, hr, hk, hs₀, hc₀, hc, as, hp.2.1, rfl⟩
     | arg ha hs => rw [argsOf_withArgsOf e as hl] at ha; exact hp.2.2 _ ha _ hs
