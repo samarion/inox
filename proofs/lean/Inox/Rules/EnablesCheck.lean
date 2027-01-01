@@ -405,9 +405,9 @@ def reachedNeg (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : List (S
     (K : List (SmtTerm × Bool)) (c c' : SmtTerm) : Bool :=
   let K := withNeg K
   let J' := J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))
-  (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
+  clashK K || ((J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
     ((reachedBy p.eqs p.base p.alls J' K c || reachedBy p.eqs p.base p.alls J' K c') ||
-      (condReached s p.eqs J' K c || condReached s p.eqs J' K c'))
+      (condReached s p.eqs J' K c || condReached s p.eqs J' K c')))
 
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
@@ -653,9 +653,9 @@ def reachedNegHeld (cr : List (SmtTerm × SmtTerm) → List (SmtTerm × Bool) �
   let K := withNeg K
   let on := held K
   let on' := on ++ on.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm))
-  on.any (fun j => decide (j.2 = c)) ||
+  clashK K || (on.any (fun j => decide (j.2 = c)) ||
     ((reachedBy p.eqs p.base p.alls on' K c || reachedBy p.eqs p.base p.alls on' K c') ||
-      (cr on' K c || cr on' K c'))
+      (cr on' K c || cr on' K c')))
 
 theorem reachedNegHeld_eq (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
     {held : List (SmtTerm × Bool) → List (SmtTerm × SmtTerm)} {J : List (SmtTerm × SmtTerm)}

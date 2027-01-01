@@ -288,10 +288,10 @@ they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_
 `enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
 (`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
 constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
-blockers, `KeptConds` and `KeptCalls`, and the site. `enablesSemBQ_of_body`
+blockers, `KeptCondsNeg` and `KeptCalls`, and the site. `enablesSemBQ_of_body`
 takes the rows, the fresh blockers and the site from the run of the generator on the body of the equation and
 the printed template (`PrintedAs`, `defs_of_printed`, `bodyRows_blk`, `bodySites_site`), which leaves the printed
-instance, `KeptConds` and `KeptCalls`. Inox prints an instance as its template with
+instance, `KeptCondsNeg` and `KeptCalls`. Inox prints an instance as its template with
 one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
 `smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
 template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
@@ -312,8 +312,9 @@ the checker looks less far than the generator:
    conjunctions of such operands that Logos reads as built and `orC` keeps, `ite` of such branches): the check
    also reads the literals under the negations of the disjunctions and `ite` that they make known (`negLits`,
    `withNeg`, sound by `eval_unneg`), where `dec_of_holds_notC_withNeg` gives the condition the value false and
-   `enablesSemBQ_of_reached_neg` accepts the call. What is left is to take `linked_neg` and `site_red` to these
-   literals (`linked_neg` asks `negClear`);
+   `enablesSemBQ_of_reached_neg` accepts the call. `linked_neg_to`, `site_red_neg` and `site_red_kept_neg` run the
+   site under these literals, so `enablesSemBQ_of_sites` asks only `KeptCondsNeg` (`negClear` or `negBack` for
+   the conditions that a site is under where they are false), which `KeptConds` gives (`KeptConds.neg`);
 4. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
 5. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
    or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
