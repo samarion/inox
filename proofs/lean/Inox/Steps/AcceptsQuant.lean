@@ -42,18 +42,37 @@ the checker doesn't take of what the simplifier makes (`SymbolOps.simpForallStep
   - functions and dependent functions whose results have values other than integers, Booleans
     and the unit (`Drop.inertWit`), as `Int => String`. The semantics has a closure whose body
     isn't a literal as a value only where `admits` admits it. The checker's step evaluation
-    (`Joined.InputRead.stepEv`) also runs `Joined.truthCheckA`, the same checks over `ihA`
-    (`Steps.InhabGen.truthCheckG`), which also takes the types of `Joined.inhabited`: a function
-    type whose result has a value that is the same as itself and no refinements has the constant
-    closures of that value, which assume nothing, and the oracle admits these where it has no
-    opaque closures (`Oracle.TypingWF.admitsConsts`). So `Int => String` is dropped
-    (`truthCheckA_dropSome`, `ihA_function`), under `NoOpaque`, which the step evaluation has where
-    the input isn't exact (`stepEv_refines`), and which `certify_sound` and `certifyTotal_sound`
-    both give, so their statements are unchanged. Left: dependent functions whose results aren't
-    of `inertWit`; functions whose results are of a sort with its own equality, or have
-    refinements; types that need both tests, as a tuple of such a sort and `Int => String`;
-    dependent pairs of these; and the inputs that are exact (encoded inputs whose functions take
-    functions), whose oracle may have opaque closures;
+    (`Joined.InputRead.stepEv`) also runs `Joined.truthCheckA`, the same checks over `ihC`
+    (`Steps.InhabGen.truthCheckG`). `ihC` takes the types of `inhabTyP`, those of
+    `Joined.inhabited`, where a function type whose result has a value that is the same as itself
+    has the constant closures of that value, and dependent functions of these results
+    (`pi_constV`), and tuples, maps, dependent pairs and datatypes of sorts without invariants,
+    with or without an equality of their own, whose parts it takes, so that the parts can need
+    either test. The constant closures assume nothing, and the oracle admits them where it has no
+    opaque closures (`Oracle.TypingWF.admitsConsts`). So `Int => String` and `(x: Int) => String`
+    are dropped (`truthCheckA_dropSome`, `ihA_function`, `ihC_pi`), under `NoOpaque`, which the
+    step evaluation has where the input isn't exact (`stepEv_refines`), and which `certify_sound`
+    and `certifyTotal_sound` both give, so their statements are unchanged. Left:
+    - functions whose results are of a sort with an equality of its own. Inox requires that
+      equality to be reflexive, symmetric and transitive, a contract on the program that nothing
+      checks (`IsQuotient`), and `certify_sound` and `certifyTotal_sound` take it as
+      `InputRead.QuotientsAssumed`, which gives the laws of the quotients
+      (`Certify.quotLawsOf_assumed`). Under the laws the constant closures of a value of such a
+      sort are congruent, but the step evaluation doesn't have the laws. The probe
+      `eq-sort-function-total.smt3` of the project files breaks the contract, with an equality
+      that is never true: no total function into that sort is congruent there, so Inox's `unused`
+      step isn't sound for it, which the contract allows, and the top theorems say nothing of it.
+      It isn't a bug of Inox. Under the laws Inox takes the step (`quot-function-total.smt3`, a
+      quantifier over `Int => UPair` of an unordered-pair quotient), but the link of the checker
+      refuses a quantifier over functions into a quotient first, also where no step is taken
+      (`quot-function-partial.smt3`), so the step waits for the link. Inox takes no step for
+      functions into bags (`bag-function-total.smt3`);
+    - the inputs that are exact (encoded inputs with bags whose uninterpreted functions have
+      refined types, `BagInput.exactFns`), whose oracle admits only the closures of `admLams`, so
+      that the constant closures may be opaque. Inox takes the step there
+      (`exact-bag-String.smt3`: `unused` of `f: Int => String` next to `g: Bag[Int] => PosInt`),
+      and the link takes the input (`exact-bag-Int.smt3`, the same with `Int => Int`, passes
+      through the encoding of bags and functions);
   - functions one of whose parameter types `hasInstance` says has no values (of sorts that aren't
     well-formed), and datatypes nested more than 20 deep.
   Dropping some of the parameters also needs the types of the kept ones not to read the dropped

@@ -71,9 +71,10 @@ theorem ret_mapM {f : SmtTerm → G SmtTerm} : ∀ {l : List SmtTerm}, (∀ a �
     rw [List.mapM_cons]
     refine ret_bind (h a (by simp)) (ret_bind (ret_mapM fun a ha => h a (by simp [ha])) (ret_pure _))
 
-/-- The operators that `rec` walks by `recOp`. -/
+/-- The operators that `rec` walks by `recOp`: not quantifiers, which `recForall` encodes by their
+instances. -/
 def opCase : SmtTerm → Bool
-  | .not _ | .imp _ _ | .and _ _ | .or _ _ | .ite _ _ _ => false
+  | .not _ | .imp _ _ | .and _ _ | .or _ _ | .ite _ _ _ | .forall _ _ _ => false
   | _ => true
 
 /-- The conditions that `rec`, with the facts `fs`, gives back as they are: operators (`recOp`), calls

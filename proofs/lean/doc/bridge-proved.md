@@ -311,7 +311,9 @@ decides on terms that evaluating the expression of `t` goes through the call
 `c` in the models where the literals `K` have their values: `c` is `t`, or it
 is reached in an operand that is evaluated. The operands of `ite`, `and`, `or`
 and `=>` after the first are evaluated only when the first has the value that
-selects them, which `red K` has to give.
+selects them, which `red K` has to give. Every other operator evaluates each of
+its operands (`argsOf`, none for a binder), so `reachesW` enters them all by one
+rule, and a new operator needs no case of its own.
 
 `called_of_reaches` concludes that such a call is `Called`: a function of `S` applied to terms
 whose values are those of values of its parameters' types, on which the call is `Ok` at some fuel.

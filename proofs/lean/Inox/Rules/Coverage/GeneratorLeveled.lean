@@ -526,4 +526,25 @@ theorem leveled_addDefinitions {calls : Term → Bool} {eqs : List Equation} {ba
     · exact hi st h
     · exact hdef t ht st h) h
 
+
+/-! ## One check for the levels
+
+The premises of `leveled_of_stepsLeveledB` that are of each step or of two of them are decided too, so
+that the levels rest on one check of the steps: each step introduces its symbol (`freshB` with no
+names, `introduces_of_freshB`), no two are of one symbol, and `stepsLeveledB`. `RuleChecker` runs the
+same over the steps that `addDefinitions` returns. -/
+
+/-- The steps introduce their symbols, each of its own, and have levels once the loops of the calls
+`calls` are cut. -/
+def levelsCheckB (calls : Term → Bool) (sts : List Step) : Bool :=
+  sts.all (freshB · {}) && decide (sts.Pairwise fun a b => symName a ≠ symName b) &&
+    stepsLeveledB calls sts
+
+/-- **The steps have levels once the loops of the calls are cut, where the check of the levels
+holds.** -/
+theorem leveled_of_levelsCheckB {calls : Term → Bool} {sts : List Step}
+    (h : levelsCheckB calls sts = true) : Leveled (cutLoops calls sts).1 := by
+  simp only [levelsCheckB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  exact leveled_of_stepsLeveledB h.1.2 (fun st hst => introduces_of_freshB (h.1.1 st hst)) h.2
+
 end Inox.Rules.Coverage.Gen

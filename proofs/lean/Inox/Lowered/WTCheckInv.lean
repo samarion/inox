@@ -478,11 +478,8 @@ theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Opti
     · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
       rw [args h1]; exact h2
     · split at hx
-      · split at hx
-        · next hk =>
-          obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
-          rw [ite_eq_left hk, args h1]; exact h2
-        · cases hx
+      · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
+        rw [args h1]; exact h2
       · split at hx
         · next a =>
           rcases h _ (hes a (by simp)) with h0 | h0

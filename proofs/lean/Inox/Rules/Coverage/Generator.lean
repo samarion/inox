@@ -288,6 +288,16 @@ structure Ops where
   repSel : SmtTerm → SmtTerm := id
   /-- the call of the equivalence of the quotient of the equality `e` on two representatives -/
   eqvCall : SmtTerm → SmtTerm → SmtTerm → SmtTerm := fun e _ _ => e
+  /-- the assumptions of a quantifier that mention none of its variables, and the quantifier
+  without them (`liftAssumptions`) -/
+  liftAsm : SmtTerm → List SmtTerm × SmtTerm := fun e => ([], e)
+  /-- the terms whose evaluation can't fail (`isPure`) -/
+  pureE : SmtTerm → Bool := fun _ => true
+  /-- the calls of functions (`FunctionInvocation`), whose calls in both branches of a conditional are
+  merged (`mergeCalls`) -/
+  fnCall : SmtTerm → Bool := fun _ => false
+  /-- the sorts that have a value for sure (`hasInstance(tpe) == Some(true)`) -/
+  inhabited : SmtType → Bool := fun _ => true
 
 /-- The clauses of a template, as `Builder` of `mkExprClauses` keeps them. -/
 structure Clauses where
@@ -303,6 +313,9 @@ structure Clauses where
   meanings : List (SmtTerm × SmtTerm) := []
   /-- the subterms that the model doesn't cover -/
   outside : List SmtTerm := []
+  /-- `registerQuantification`: the templates of the quantifiers, each with the path that it is under,
+  its polarity, the literal of its instances where negative, and the quantifier -/
+  quants : List (SmtTerm × Bool × Option SmtTerm × SmtTerm) := []
   deriving Inhabited
 
 /-- The state of the generator: the number of fresh symbols made, and the clauses. -/
@@ -321,10 +334,21 @@ abbrev G := StateM St
 not printed. -/
 def repTag : Tag := ("quotient", "representative")
 
+/-- The tag of the definitions, as their meanings, of the symbols that no clause of the template
+defines, which are not printed either: the literals of the instances of quantifiers, which their
+instances define, and the failure literals of assumptions that Inox leaves free on their paths. For
+these the model stores the meaning first, as that of the failure of the source condition, where Inox
+stores it last, as that of its encoding at the polarity `false` where the condition is polarized, so
+that the literal comes before the paths that its definition guards. -/
+def meantTag : Tag := ("assume", "meaning")
+
+/-- The tags of the clauses that stand for meanings, which are not printed. -/
+def hiddenTag (t : Tag) : Bool := t == repTag || t == meantTag
+
 /-- All the clauses, in the syntax of the certificates: those of `guarded` (but the definitions of
 the representatives read), the definitions of the paths, and the equations. -/
 def Clauses.all (c : Clauses) : List (SmtTerm × Tag) :=
-  (c.guarded.filter (·.2.2 != repTag)).map (fun (b, e, t) => (.imp b e, t)) ++ c.paths.map (fun (b, g, e, t) => (.eq b (andC [g, e]), t)) ++
+  (c.guarded.filter (!hiddenTag ·.2.2)).map (fun (b, e, t) => (.imp b e, t)) ++ c.paths.map (fun (b, g, e, t) => (.eq b (andC [g, e]), t)) ++
     c.defs
 
 namespace G
@@ -363,6 +387,10 @@ def failure (o : Ops) (g cond : SmtTerm) (cs : String) : G Unit := do
   meaning f (andC [g, .not cond])
   defn (.imp f g) (cs, "failure-path")
 
+/-- `failureSymbols`: `f` is a failure literal. -/
+def noteFailure (f : SmtTerm) : G Unit :=
+  modifyC fun c => { c with failures := c.failures ++ [f] }
+
 /-- `quotientBuilds`: the symbol `v` of a construction `res` of a quotient stands for it. -/
 def noteBuild (cls : Option SmtTerm) (v res : SmtTerm) : G Unit :=
   if cls.isSome then modify fun s => { s with builds := s.builds ++ [(v, res)] } else pure ()
@@ -386,6 +414,11 @@ def own {α : Type} (m : G α) : G α := do
   let a ← m
   modify fun s' => { s' with builds := s.builds, reads := s.reads }
   pure a
+
+/-- `registerQuantification`: the template of the quantifier `q` on the path `p`, of the polarity
+`pol`, and where negative, of the literal `inst` of its instances. -/
+def quant (p : SmtTerm) (pol : Bool) (inst : Option SmtTerm) (q : SmtTerm) : G Unit :=
+  modifyC fun c => { c with quants := c.quants ++ [(p, pol, inst, q)] }
 
 /-- `quotientReads`: the representative `rep` is read on the path `p` of the value `re`. -/
 def noteRead (p re rep : SmtTerm) : G Unit :=
@@ -418,17 +451,30 @@ end
 def negatedF (c : SmtTerm) : List SmtTerm := negated 1000 c
 def conjunctsF (c : SmtTerm) : List SmtTerm := conjuncts 1000 c
 
+/-- Whether a term is a quantifier, which `mentions` doesn't see into: `argsOf` has no operand of a
+binder. -/
+def isForall : SmtTerm → Bool
+  | .forall .. => true
+  | _ => false
+
 /-- Whether a term is a call, an assumption or a construct that the model doesn't cover, at the
 depth `n`: what makes `exprOps.isSimple` false. -/
 def hasCall (o : Ops) : Nat → SmtTerm → Bool
   | 0, _ => true
-  | n + 1, t => o.call t || o.special t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
+  | n + 1, t => o.call t || o.special t || isForall t || (assumeOf t).isSome || (o.classOf t).isSome || (o.quotArg t).isSome || o.quotEq t ||
       (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => hasCall o n a
 
 /-- Whether a subterm of `t` is one that `q` says, to the depth `n`. -/
 def mentions (q : SmtTerm → Bool) : Nat → SmtTerm → Bool
   | 0, _ => true
   | n + 1, t => q t || (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => mentions q n a
+
+/-- `quantified`: the term has a quantifier. -/
+def quantified (c : SmtTerm) : Bool := mentions isForall 1000 c
+
+/-- `polarized`: the encoding of the term depends on its polarity, as that of a quantifier or of an
+equality of values of a quotient. -/
+def polarized (o : Ops) (c : SmtTerm) : Bool := mentions (fun t => isForall t || o.quotEq t) 1000 c
 
 /-- `hasUnguardedOperation`: a partial operation whose definedness the facts don't give. -/
 def unguarded (o : Ops) : Nat → List SmtTerm → SmtTerm → Bool
@@ -536,6 +582,202 @@ def quotRep (o : Ops) (p re : SmtTerm) : G SmtTerm := do
     G.noteRead p re rep
     pure rep
 
+/-- The variables of nested quantifiers and their body. -/
+def forallVars : SmtTerm → List (native_String × SmtType) × SmtTerm
+  | .forall x T b => let (vs, b') := forallVars b; ((x, T) :: vs, b')
+  | b => ([], b)
+
+/-- The quantifier of the variables `vs` over `b`. -/
+def mkForall (vs : List (native_String × SmtType)) (b : SmtTerm) : SmtTerm :=
+  vs.foldr (fun (x, T) b => .forall x T b) b
+
+/-- Whether the variable `x` of sort `T` occurs in a term, to the depth `n`. -/
+def mentionsVar (x : native_String) (T : SmtType) : Nat → SmtTerm → Bool
+  | 0, _ => true
+  | n + 1, t => match t with
+    | .Var y U => y == x && U == T
+    | .forall y U b | .exists y U b => !(y == x && U == T) && mentionsVar x T n b
+    | .choice y U b => !(y == x && U == T) && mentionsVar x T n b
+    | t => (Inox.Fresh.argsOf t).attach.any fun ⟨a, _⟩ => mentionsVar x T n a
+
+/-- The conjuncts `cs` after those `before`, each where the conjuncts before it that may fail hold. -/
+def guardedConjs (mayFail : SmtTerm → Bool) : List SmtTerm → List SmtTerm → List SmtTerm
+  | _, [] => []
+  | before, c :: cs => (match before.filter mayFail with
+    | [] => c
+    | bs => .imp (andC bs) c) :: guardedConjs mayFail (before ++ [c]) cs
+
+/-- The conjuncts of the body `b` of a quantifier of the variables `vs`, each with the variables that
+its quantifier keeps (`conjArgs`): under partial functions, a conjunct holds where the conjuncts before
+it that may fail do, and a conjunct that may fail keeps all the variables where it mentions none. -/
+def forallConjuncts (o : Ops) (vs : List (native_String × SmtType)) (b : SmtTerm) :
+    List (SmtTerm × List (native_String × SmtType)) :=
+  let mayFail (e : SmtTerm) : Bool := o.partialFns && !o.pureE e
+  (guardedConjs mayFail [] (andParts b)).map fun c =>
+    let used := vs.filter fun (x, T) => mentionsVar x T 1000 c
+    (c, if mayFail c && used.isEmpty then vs else
+      vs.filter fun (x, T) => mentionsVar x T 1000 c || !o.inhabited T)
+
+/-- The `Forall` case: the assumptions that mention no variable of the quantifier `e` hold on the path
+`p`, and each conjunct of its body is a quantifier of its own, whose template is registered: at the
+polarity `true` the conjunct is `true` where the path holds, at `false` it is the literal of its
+instances, and at none the literal of the instances of the negative template, a literal `neg-inst`
+equal to it guarding the positive one. A conjunct that keeps no variable is what `r` makes of it. -/
+def recForall (o : Ops) (r : SmtTerm → SmtTerm → Option Bool → G SmtTerm) (p : SmtTerm) (e : SmtTerm)
+    (pol : Option Bool) : G SmtTerm := do
+  let (asms, q) := o.liftAsm e
+  let _ ← asms.mapM fun a => r p a (some true)
+  let (vs, b) := forallVars q
+  let res ← (forallConjuncts o vs b).mapM fun (c, args) =>
+    if args.isEmpty then r p c pol else
+    let fa := mkForall args c
+    match pol with
+    | some true => do G.quant p true none fa; pure (.Boolean true)
+    | some false => do
+      let inst ← G.fresh o "inst" .Bool
+      G.guarded p (.eq inst fa) meantTag
+      G.meaning inst fa
+      G.quant p false (some inst) fa
+      pure inst
+    | none => do
+      let inst ← G.fresh o "inst" .Bool
+      G.guarded p (.eq inst fa) meantTag
+      G.meaning inst fa
+      let ni ← G.fresh o "neg-inst" .Bool
+      G.defn (.eq ni inst) ("forall", "negated-instance")
+      G.quant p false (some inst) fa
+      G.quant ni true none fa
+      pure inst
+  pure (andC res)
+
+/-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
+def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
+  | 0, _ => []
+  | n + 1, t => (if o.call t then [t] else []) ++ (Inox.Fresh.argsOf t).flatMap (invocations o n)
+
+/-! ## The merge of the calls of the branches of a conditional -/
+
+/-- The head of an application and its arguments, in order. -/
+def spineOf : SmtTerm → SmtTerm × List SmtTerm
+  | .Apply f a => let (h, as) := spineOf f; (h, as ++ [a])
+  | t => (t, [])
+
+/-- The calls of functions in a term, outermost first (`collectCalls`), to the depth `n`: a call is
+applied to all its arguments, so the function of a call is none. -/
+def fnCalls (o : Ops) : Nat → SmtTerm → List SmtTerm
+  | 0, _ => []
+  | n + 1, t =>
+    if o.fnCall t then t :: (spineOf t).2.flatMap (fnCalls o n)
+    else (Inox.Fresh.argsOf t).flatMap (fnCalls o n)
+
+/-- The function of a call, with its number of arguments (`FunctionInvocation.tfd`). -/
+def callFn (t : SmtTerm) : SmtTerm × Nat := let (h, as) := spineOf t; (h, as.length)
+
+/-- `ifExpr` of `SymbolOps`, on a pure condition. -/
+def ifC (c t e : SmtTerm) : SmtTerm :=
+  if t = e then t else
+  match t, e with
+  | .Boolean true, .Boolean false => c
+  | .Boolean false, .Boolean true => notC c
+  | .Boolean true, _ => orC [c, e]
+  | _, .Boolean true => orC [notC c, t]
+  | .Boolean false, _ => andC [notC c, e]
+  | _, .Boolean false => andC [c, t]
+  | _, _ => if c = .Boolean true then t else if c = .Boolean false then e else .ite c t e
+
+
+
+/-- The calls of functions of the guarded clauses, but the hidden ones, in the order of their first
+occurrence, each with the blockers of the clauses that it occurs in (`getCalls`). -/
+def callsOf (o : Ops) (gs : List (SmtTerm × SmtTerm × Tag)) : List (SmtTerm × List SmtTerm) :=
+  let occ := (gs.filter (!hiddenTag ·.2.2)).flatMap fun x => (fnCalls o 1000 x.2.1).map (x.1, ·)
+  ((occ.map (·.2)).eraseDups).map fun fi => (fi, ((occ.filter (·.2 == fi)).map (·.1)).eraseDups)
+
+/-- The number of calls in a term (`countCalls`). -/
+def callCount (o : Ops) (t : SmtTerm) : Nat := (fnCalls o 1000 t).length
+
+/-- The calls, by their functions in the order of their first call, the inner calls of each first. -/
+def callsByFn (o : Ops) (cs : List (SmtTerm × List SmtTerm)) : List ((SmtTerm × Nat) × List (SmtTerm × List SmtTerm)) :=
+  ((cs.map (callFn ·.1)).eraseDups).map fun k =>
+    (k, (cs.filter (callFn ·.1 == k)).mergeSort fun a b => callCount o a.1 ≤ callCount o b.1)
+
+/-- The pairs of calls of a function in both branches that are merged, the inner ones first. -/
+def toMerge (o : Ops) (T E : List (SmtTerm × SmtTerm × Tag)) :
+    List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)) :=
+  let ec := callsByFn o (callsOf o E)
+  (((callsByFn o (callsOf o T)).flatMap fun (k, cs) => match ec.lookup k with
+    | some es => cs.zip es
+    | none => []).mergeSort fun a b => callCount o a.1.1 + callCount o a.2.1 ≤ callCount o b.1.1 + callCount o b.2.1)
+
+/-- The clauses with the call `c` replaced by `v`, but the hidden ones. -/
+def replaceCall (c v : SmtTerm) (gs : List (SmtTerm × SmtTerm × Tag)) : List (SmtTerm × SmtTerm × Tag) :=
+  gs.map fun x => if hiddenTag x.2.2 then x else (x.1, replaceT c v 1000 x.2.1, x.2.2)
+
+/-- The same blockers. -/
+def sameBlockers (a b : List SmtTerm) : Bool := a.all (b.contains ·) && b.all (a.contains ·)
+
+namespace G
+
+/-- The blocker of the merged calls on the paths `bl` (`mergedBlockers`): the one of an earlier merge on
+the same paths, or a fresh one that is their disjunction. Inox names it `bm`; the model names it as the
+other blockers, whose names the certificates don't keep. -/
+def mergedBlocker (o : Ops) (mb : List (List SmtTerm × SmtTerm)) (bl : List SmtTerm) :
+    G (SmtTerm × List (List SmtTerm × SmtTerm)) :=
+  match mb.find? (sameBlockers ·.1 bl) with
+  | some (_, b) => pure (b, mb)
+  | none => do
+    let b ← fresh o "b" .Bool
+    defn (.eq (orC bl) b) ("merge-calls", "equation")
+    meaning b (orC bl)
+    pure (b, mb ++ [(bl, b)])
+
+/-- An argument of a merged call: the conditional of its values in the branches, named by a fresh
+symbol where they differ and its clauses (`r`) don't make it a symbol. -/
+def mergedArg (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond bm ta ea : SmtTerm) : G SmtTerm := do
+  let m := ifC cond ta ea
+  let a ← r bm m
+  match a with
+  | .UConst _ _ => pure a
+  | _ =>
+    if ta = ea then pure a else do
+    let av ← fresh o "arg" (o.sortOf m)
+    guarded bm (.eq av a) ("merge-calls", "definition")
+    meaning av a
+    pure av
+
+/-- `mergeCalls`: the calls of a function in both branches `T` and `E` of a conditional of the condition
+`cond`, the `k`-th in each, are one call of the merged arguments, on the disjunction of their paths. -/
+def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) :
+    Nat → List ((SmtTerm × List SmtTerm) × (SmtTerm × List SmtTerm)) → List (List SmtTerm × SmtTerm) →
+    List (SmtTerm × SmtTerm × Tag) → List (SmtTerm × SmtTerm × Tag) →
+    G (List (SmtTerm × SmtTerm × Tag) × List (SmtTerm × SmtTerm × Tag))
+  | 0, _, _, T, E => pure (T, E)
+  | _ + 1, [], _, T, E => pure (T, E)
+  | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E => do
+    let v ← fresh o "call" (o.sortOf tc)
+    let rest' := rest.map fun ((a, ab), (c, cb)) => ((replaceT tc v 1000 a, ab), (replaceT ec v 1000 c, cb))
+    let (bm, mb') ← mergedBlocker o mb (tb ++ eb).eraseDups
+    let args ← ((spineOf tc).2.zip (spineOf ec).2).mapM fun (ta, ea) => mergedArg o r cond bm ta ea
+    let call := args.foldl .Apply (spineOf tc).1
+    guarded bm (.eq v call) ("merge-calls", "definition")
+    meaning v call
+    mergeLoop o r cond k rest' mb' (replaceCall tc v T) (replaceCall ec v E)
+
+/-- `mergeCalls` on the guarded clauses from the `k0`-th, the branch of `cond` up to the `k1`-th and the
+other branch after it: the merged calls are defined first, then the clauses of the branches, with the
+calls replaced. Where no call is merged, the clauses are kept as they are. -/
+def mergeCalls (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm) (k0 k1 : Nat) : G Unit := do
+  let gs := (← get).clauses.guarded
+  let T := (gs.drop k0).take (k1 - k0)
+  let E := gs.drop k1
+  let ms := toMerge o T E
+  if ms.isEmpty then pure () else do
+  modifyC fun c => { c with guarded := gs.take k0 }
+  let (T', E') ← mergeLoop o r cond ms.length ms [] T E
+  modifyC fun c => { c with guarded := c.guarded ++ T' ++ E' }
+
+end G
+
 mutual
 /-- `rec` of `mkExprClauses`: what the expression `e` on the path `p`, where the facts `fs` hold,
 is in the clauses, at the polarity `pol`, to the depth `n`. -/
@@ -545,11 +787,39 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
     if o.special e then do G.outside e; pure e else
     match assumeOf e with
     | some (c, b) =>
-      if mentions o.special 1000 c then do G.outside e; pure e else do
-      -- `!polarized(cond)`: the failure literal is the negation of the condition
-      let c' ← rec o n p fs c (if o.partialFns then none else some true)
-      G.failure o p c' "assume"
-      rec o n p fs b pol
+      if mentions o.special 1000 c then do G.outside e; pure e else
+      if o.partialFns && quantified c then do
+        -- the failure literal of an assumption of a quantifier is free on its path: the
+        -- condition holds where it doesn't fail
+        let f ← G.fresh o "fail" .Bool
+        G.guarded p (.eq f (andC [p, .not c])) meantTag
+        G.meaning f (andC [p, .not c])
+        G.noteFailure f
+        G.defn (.imp f p) ("assume", "failure-path")
+        let h ← G.fresh o "b" .Bool
+        G.define p h (.not f) "assume" "assumption-holds"
+        G.guarded h (← rec o n h fs c (some true)) ("assume", "assumption")
+        rec o n p fs b pol
+      else if !o.partialFns || !polarized o c then do
+        -- `!polarized(cond)`: the failure literal is the negation of the condition
+        let c' ← rec o n p fs c (if o.partialFns then none else some true)
+        G.failure o p c' "assume"
+        rec o n p fs b pol
+      else do
+        -- the condition holds where the assumption doesn't fail, and doesn't where it does
+        let f ← G.fresh o "fail" .Bool
+        G.guarded p (.eq f (andC [p, .not c])) meantTag
+        G.meaning f (andC [p, .not c])
+        G.noteFailure f
+        G.defn (.imp f p) ("assume", "failure-path")
+        let h ← G.fresh o "b" .Bool
+        let fl ← G.fresh o "b" .Bool
+        G.define p h (.not f) "assume" "assumption-holds"
+        G.define p fl f "assume" "assumption-fails"
+        G.guarded h (← rec o n h fs c (some true)) ("assume", "assumption")
+        let e' ← rec o n fl fs c (some false)
+        G.guarded fl (.not e') ("assume", "failure")
+        rec o n p fs b pol
     | none =>
     match letOf e with
     | some (marks, b) => recLets o n p fs marks b pol
@@ -571,12 +841,17 @@ def rec (o : Ops) : Nat → SmtTerm → List SmtTerm → SmtTerm → Option Bool
       G.define p b2 (notC c') "if-expr" "else-path"
       -- each branch has clauses of its own (`mkExprClauses`), with no construction or read of quotients
       -- of the rest
+      let k0 := (← get).clauses.guarded.length
       let t' ← G.own (rec o n b1 (fs ++ conjunctsF c) t pol)
       G.guarded b1 (.eq r t') ("if-expr", "then")
+      let k1 := (← get).clauses.guarded.length
       let el' ← G.own (rec o n b2 (fs ++ negatedF c) el pol)
       G.guarded b2 (.eq r el') ("if-expr", "else")
+      -- the calls of a function in both branches are one call (`mergeCalls`)
+      G.mergeCalls o (fun q a => rec o n q [] a none) b1 k0 k1
       G.meaning r (.ite c' t' el')
       pure r
+    | .forall _ _ _ => recForall o (fun p a pol => rec o n p fs a pol) p e pol
     | e =>
       match e, o.quotEq e with
       | .eq a b, true => do
@@ -704,18 +979,34 @@ def genBody (o : Ops) (start call e : SmtTerm) (failing : Bool) (next : Nat := 0
   let result := if failing then SmtTerm.imp (.not fails) (.eq call p) else .eq call p
   ({ c with guarded := c.guarded ++ [(start, result, ("function", "body"))] }, s.next + 1)
 
-/-! ## The ranks of the calls that may recurse -/
+/-- The clauses of the template of an instance of a quantifier whose body is `e` under the blocker
+`start` (`QuantificationTemplate`), where the quantified values lie in their types where `dom` holds:
+`(=> start (=> dom p))`, or where negative, `(=> start (= inst (=> dom p)))` with the literal `inst`
+of its instances; where its evaluation may fail (`failing`), `p` is `(or p fails)` with the literal
+`fails` of its failure (`orOf`, as Inox's `Or` prints), and its failures are not asserted not to hold.
+An instance is the template at the arguments of a matcher, under the blocker of the matcher, and a
+counterexample is the negative template at fresh values. -/
+def genQuant (o : Ops) (start e dom : SmtTerm) (inst : Option SmtTerm) (failing : Bool) (next : Nat := 0) :
+    Clauses × Nat :=
+  let (p, s) := (rec o (genFuel e) start [] e none).run { next }
+  let c := s.clauses
+  let fails := o.fresh s.next "fails" .Bool
+  let body := SmtTerm.imp dom (if failing then orOf [p, fails] else p)
+  let (res, tag) : SmtTerm × Tag := match inst with
+    | some i => (.eq i body, ("forall", "instance"))
+    | none => (body, ("forall", "body"))
+  ({ c with guarded := c.guarded ++ [(start, res, tag)],
+            defs := if failing then c.defs else
+              c.defs ++ c.failures.map fun f => (.not f, ("root", "no-failure")) }, s.next + 1)
 
-/-- The calls in a term, outermost first (`exprOps.collectPreorder`), to the depth `n`. -/
-def invocations (o : Ops) : Nat → SmtTerm → List SmtTerm
-  | 0, _ => []
-  | n + 1, t => (if o.call t then [t] else []) ++ (Inox.Fresh.argsOf t).flatMap (invocations o n)
+/-! ## The ranks of the calls that may recurse -/
 
 /-- The calls that evaluating a body reaches, with the blockers of their paths (`bodySites` of
 `FunctionTemplates`): those of each guarded clause and of each path under its guard, and those of
-the result under the start. -/
+the result under the start. The clauses of hidden tags (`hiddenTag`), which are not printed, have none:
+the calls in a quantifier are those of its own template. -/
 def bodySites (o : Ops) (start p : SmtTerm) (c : Clauses) : List (SmtTerm × SmtTerm) :=
-  (c.guarded.flatMap (fun x => (invocations o 1000 x.2.1).map (x.1, ·)) ++
+  ((c.guarded.filter (!hiddenTag ·.2.2)).flatMap (fun x => (invocations o 1000 x.2.1).map (x.1, ·)) ++
     c.paths.flatMap (fun x => (invocations o 1000 x.2.2.1).map (x.2.1, ·)) ++
     (invocations o 1000 p).map (start, ·)).eraseDups
 

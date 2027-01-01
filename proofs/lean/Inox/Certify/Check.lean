@@ -124,6 +124,26 @@ def classFunNames (certificate : Logos.Sexp) (checked : Checked) : List String :
     | _ => none
   if gs.isEmpty then [] else (logosNames checked gs).map (·.2)
 
+/-- The functions of the sources `srcs` that call themselves, by others too. -/
+def recFuns (srcs : List Logos.Sexp) : List String :=
+  let ds := srcs.filterMap fun c => match sourceHead c, c with
+    | some f, .expr [_, _, b] => some (f, b)
+    | _, _ => none
+  let fs := ds.map (·.1)
+  let calls := ds.map fun (f, b) => (f, fs.filter (mentionsAtomS · b))
+  let next (gs : List String) := (gs ++ gs.flatMap fun g => (calls.lookup g).getD []).eraseDups
+  fs.filter fun f => (fs.foldl (fun gs _ => next gs) ((calls.lookup f).getD [])).contains f
+
+/-- Functions of names that the script doesn't have that say where the calls of the functions of its sources that call
+themselves have no value, each with the one of these, where the script applies codes (`FnHints.noVals`): the lambdas
+may call these, whose applications fail where the calls have no value. -/
+def noValHints (checked : Checked) (codes : Bool) : List (Id × Id) :=
+  if !codes then [] else
+  let gs := recFuns checked.sources
+  if gs.isEmpty then [] else
+  (logosNames checked gs).zipIdx.map fun (p, i) =>
+    (Inox.Bridge.idOf (native_uconst_id (1000000 + i)), p.2)
+
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
 function values with, and with the symbols of the variables of the input (`loweredVars`), of the
 codes of its uninterpreted functions (`loweredCodes`) and of the lambdas that only the bodies of its lambdas
@@ -139,6 +159,7 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
     ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
     codes := loweredCodes certificate checked,
     inner := (Inox.Joined.innerTemplateLams certificate).map (·.1),
+    noVals := noValHints checked !fns.apps.isEmpty,
     consts := constFunNames checked ++ classFunNames certificate checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
@@ -146,7 +167,7 @@ symbols of the variables of the input, of the codes of its uninterpreted functio
 of the lambdas in the bodies of its lambdas, and which functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
   { named := fns.named, codeFails := failPairs fns, codes := fns.codes, inner := fns.inner,
-    consts := fns.consts }
+    consts := fns.consts, noVals := fns.noVals }
 
 /-- The hints of the readings of the script: the plain ones (`codeHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
@@ -301,6 +322,74 @@ def failDefs (r : TermSteps) : List Step :=
       | [u] => acc ++ [.define u f]
       | _ => acc
     | _ => acc) []
+
+/-- The Boolean constants of the connectives of `t`, in their order. -/
+def boolAtoms : Eo.Term → List Eo.Term
+  | .Apply (.Apply (.UOp _) a) b => boolAtoms a ++ boolAtoms b
+  | .Apply (.UOp .not) a => boolAtoms a
+  | t@(.UConst _ .Bool) => [t]
+  | _ => []
+
+/-- The type of functions `T`, of Booleans. -/
+def boolFunTy : Eo.Term → Eo.Term
+  | .Apply (.Apply .FunType A) B => .Apply (.Apply .FunType A) (boolFunTy B)
+  | _ => .Bool
+
+/-- The call `t` of a function that the pairs `ns` have one for that says where its calls have no value, as the call of
+this one. -/
+def noValCall (ns : List (Id × Id)) (t : Eo.Term) : Option Eo.Term :=
+  let h := head t
+  match h, headOf (__eo_to_smt h) with
+  | .UConst _ T, some g => (ns.zipIdx.find? (·.1.2 == Inox.Bridge.idOf g)).bind fun (p, i) =>
+      let F : Eo.Term := .UConst (1000000 + i) (boolFunTy T)
+      if (headOf (__eo_to_smt F)).any (Inox.Bridge.idOf · == p.1) then some (args t |>.foldl .Apply F) else none
+  | _, _ => none
+where
+  /-- The function of an application. -/
+  head : Eo.Term → Eo.Term
+    | .Apply f _ => head f
+    | t => t
+  /-- The arguments of an application. -/
+  args : Eo.Term → List Eo.Term
+    | .Apply f a => args f ++ [a]
+    | _ => []
+
+/-- The calls in `t` of functions that `noValCall` gives the failures of, in their order. -/
+def noValCalls (ns : List (Id × Id)) : Eo.Term → List (Eo.Term × Eo.Term)
+  | t@(.Apply f a) => noValCalls ns f ++ noValCalls ns a ++ ((noValCall ns t).map (t, ·)).toList
+  | _ => []
+
+/-- Definitions of the failures of the calls that no step unfolds, by the functions that say where the calls have no value
+(`FnHints.noVals`). Where a call doesn't fail, `(not f)`, it is the instance of its body, and a step defines `f` by the
+failures of the calls of the body: those that neither a step defines nor a clause unfolds are those of the
+calls of the body that no clause unfolds, in the order of both. -/
+def noValDefs (r : TermSteps) : List Step :=
+  if r.fns.noVals.isEmpty then [] else
+  let consts := r.fresh.map Step.const
+  let defs := r.fresh.filterMap fun st => match st with
+    | .define c rhs | .defineGuarded c _ rhs => some (c, rhs)
+    | _ => none
+  let query : Std.HashSet Nat := r.base.foldl uconsts {}
+  let unfolded := r.facts.filterMap instOf
+  (unfolded.foldl (fun acc (f, _, b) => match defs.lookup f with
+    | none => acc
+    | some d =>
+      let fs := ((boolAtoms d).filter fun u => !consts.contains u && (acc.lookup u).isNone &&
+        unfolded.all (·.1 != u) && !((constNumber u).any query.contains)).eraseDups
+      let cs := (noValCalls r.fns.noVals (expand defs 4 b)).eraseDups.filter fun c => unfolded.all (·.2.1 != c.1)
+      if fs.length == cs.length then acc ++ fs.zip (cs.map (·.2)) else acc) []).map fun (u, c) => .define u c
+where
+  /-- The failure, the call and the body of a clause that unfolds a call. -/
+  instOf : Eo.Term → Option (Eo.Term × Eo.Term × Eo.Term)
+    | .Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) f@(.UConst _ .Bool))) (.Apply (.Apply (.UOp .eq) c) b) => some (f, c, b)
+    | .Apply (.Apply (.UOp .imp) _) t => instOf t
+    | _ => none
+  /-- The term with the constants of steps replaced by what these define them as. -/
+  expand (defs : List (Eo.Term × Eo.Term)) : Nat → Eo.Term → Eo.Term
+    | _, t@(.UConst _ .Bool) => t
+    | n + 1, .Apply f a => .Apply (expand defs (n + 1) f) (expand defs (n + 1) a)
+    | n + 1, t@(.UConst _ _) => ((defs.lookup t).map (expand defs n)).getD t
+    | _, t => t
 
 /-- The function of the failures of the applications that `h` dispatches, whose parameters are those of `h`,
 with the type of its results: the constant that a term of `r` applies. -/
@@ -517,6 +606,7 @@ the copies of lambdas those of `copyDefs`. The equations of `bareNames` keep the
 first, and then lose them, so that they may be marked as never getting stuck. -/
 def choicesOn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let r := copyDefs { r with fresh := r.fresh ++ failDefs r }
+  let r := { r with fresh := r.fresh ++ noValDefs r }
   ([false] ++ if (bareNames R L).isEmpty then [] else [true]).flatMap fun b =>
   let rm := markSafe R r L b
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
@@ -553,7 +643,8 @@ theorem choicesOn_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
       (markSafe R r0 L b).trusted = r0.trusted := fun b r0 => by
     simp only [markSafe, markRound_fields, and_self]
   obtain ⟨b, -, h⟩ := List.mem_flatMap.mp h
-  have hr := key b (copyDefs { r with fresh := r.fresh ++ failDefs r })
+  have hr := key b
+    (let r := copyDefs { r with fresh := r.fresh ++ failDefs r }; { r with fresh := r.fresh ++ noValDefs r })
   have hb := copyDefs_same { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
   rw [(keepOk_same _).1, (keepOk_same _).2, (keepGuards_same R L _).1, (keepGuards_same R L _).2, Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key true r).1, (key true r).2]
@@ -647,6 +738,12 @@ def oneEach (r : TermSteps) : TermSteps :=
       let g := (sigOf e).name
       if names.contains g then (es, names) else (e :: es, names.insert g)) (([] : List Equation), ({} : Std.HashSet Id))).1.reverse }
 
+/-- The lambda `e` of the solver with the variables of `ren` in the places of the constants of the query that `ren` pairs them
+with: the constraint of a lambda that the solver makes says nothing of it (`inputSolution_addMade`), so that its lambda may read
+a variable of the input where the solver reads a constant of the same value. -/
+def renLams (ren : List (Id × Id)) (e : Expr) : Expr :=
+  if ren.isEmpty then e else renVars 1000 (fun x => (ren.lookup x).getD x) e
+
 /-- The constants that the lambdas of the link `L` capture and that the query of `r` lacks, such as the counterexample of
 a quantifier that only lambdas mention. -/
 def capturedOut (r : TermSteps) (L : Link) : List Id :=
@@ -663,7 +760,7 @@ extended by the lambdas of `made` too, each with its constant, before those that
 the link of the input itself, where another arm needs it too: that of the extended one where nothing extends it. -/
 def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead)
     (own0 : List (Id × Id) := []) (lets : List (Id × Expr) := []) (made : List (Term × Expr) := [])
-    (first : Option (Thunk Link) := none) (caps : Option Bool := none) : Option String :=
+    (first : Option (Thunk Link) := none) (caps : Option Bool := none) (ren : List (Id × Id) := []) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   let r := oneEach r
@@ -671,14 +768,16 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   -- if some of them mention these
   let tys := solverVarTys certificate checked
   let named := ((readLowering certificate checked).map (·.vars)).getD []
-  let lams := madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }
+  let lams := (madeLams certificate checked { r with query := r.query.filter (!(letLamClauses made).contains ·) }).map
+    (renLams ren)
   let late := (splitMade (tys R) lams).2
   let us := solverVars (tys R) late
   let opens := Thunk.mk fun _ => opensLams R
   let R := R.addMade (letLamConstraints made ++ lateMade certificate checked r R own0 [] (splitMade (tys R) lams).1)
   let late := lateMade certificate checked r R own0 us late
-  -- the query has these variables, also those that only lambdas capture
-  let r := withNamed r (us.map (·.1))
+  -- the query has these variables, also those that only lambdas capture, but for those that the steps define, which are among
+  -- `capturedOut` if lambdas capture them
+  let r := withNamed r (undefinedOf r (us.map (·.1)))
   let choose (r : TermSteps) (own : List (Id × Id)) : Link :=
     Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
       (own0 ++ own ++ us.map fun (w, _) => (w, w))
@@ -691,7 +790,9 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     | own =>
       let r := withOwn r own
       linkedAt n r R (choose r (ownNames own)) tys late lets) <|>
-    match if caps == some false || opens.get then [] else capturedOut r L0 with
+    -- those of the variables of the input are in the attempts before
+    match if caps == some false || opens.get then [] else
+      (capturedOut r L0).filter fun y => !(ownNames own).any (·.2 == y) with
     | [] => none
     | ys =>
       let r := withOwn (withNamed r ys) own
@@ -734,6 +835,46 @@ def letsWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked)
     if nameLetsCheck R ls then
       linkedWhy n certificate checked (withLets r ds) (R.nameLets ls) ds.own (fnLets ls) ds.lams (caps := caps)
     else none
+
+/-- The variables of `R` of datatypes, each as the let of a variable `rep$x` that has its value: the solver reads a value
+of a datatype that a lambda captures through a constant of its own, which a step defines as that of the variable. -/
+def repLets (R : InputRead) : List (Id × Expr) :=
+  (R.vars.filter fun p => p.2 matches .ADTType _ _).map fun p => ("rep$" ++ p.1, .Variable p.1)
+
+/-- The constants of the query that the lets of `ds` whose expressions are variables are named by, each with that
+variable. -/
+def LetNames.varRen (ds : LetNames) : List (Id × Id) :=
+  ds.lets.filterMap fun d => match d.d.e with
+    | .Variable y => some (constId d.c, y)
+    | _ => none
+
+/-- The constants that a step of `r` defines as other constants, each with that one. -/
+def constDefs (r : TermSteps) : List (Term × Term) :=
+  r.fresh.filterMap fun
+    | .define c t@(.UConst _ _) => some (c, t)
+    | _ => none
+
+/-- The steps `r` whose lambdas read each constant that a step defines as another one as that one (`constDefs`), such as the
+constant through which the solver reads a value of a datatype that a lambda captures: the lambdas of the steps are what the
+link relates to those of the input, and the steps keep their assumptions (`withConstDefs_same`). -/
+def withConstDefs (r : TermSteps) : TermSteps :=
+  match constDefs r with
+  | [] => r
+  | ρ => { r with lambdas := r.lambdas.map fun e =>
+      { e with term := Inox.Bridge.replaceConsts ρ e.term, source := e.source.map (Inox.Bridge.replaceConsts ρ) } }
+
+theorem withConstDefs_same (r : TermSteps) :
+    (withConstDefs r).assums = r.assums ∧ (withConstDefs r).trusted = r.trusted := by
+  unfold withConstDefs
+  split <;> exact ⟨rfl, rfl⟩
+
+/-- The constants of the query that the steps define as those of variables of `R` of datatypes (`repLets`, `chooseLets`),
+each with its variable: the lambdas that the solver makes may read the variables in their places (`renLams`). -/
+def repRen [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) : List (Id × Id) :=
+  match repLets R with
+  | [] => []
+  | lets => (chooseLets (fun R r own => Link.choose certificate checked R r own) R
+      (withVars r (varConsts certificate checked)) lets).varRen
 
 /-- The arm of the input `R'`, which is `R` with variables for those of its quantifiers, where its constraints have lambdas, and of its
 lets too (`letsWhy`): each variable is named as the one of the query that witnesses it in the link `L` of `R`, or in that of the
@@ -889,7 +1030,8 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
         sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && encodedSelfsB certificate R0 Re then
-      (linkedOpen 0 encoded checked r Re).map fun _ =>
+      (linkedOpen 0 encoded checked r Re <|>
+        linkedWhy 0 encoded checked (withConstDefs r) Re (ren := repRen encoded checked r Re)).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
 
@@ -916,7 +1058,9 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
           Inox.BagInput.unintClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.varsClassOk R0 (Inox.BagInput.queryGT R0) &&
           Inox.BagInput.contractsClassOk R0 (Inox.BagInput.queryGT R0)) then
-        (@linkedOpen ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re)).map fun _ =>
+        (@linkedOpen ⟨false, [], []⟩ 0 encoded checked r (Inox.BagInput.refinedIn C R0 Re) <|>
+            @linkedWhy ⟨false, [], []⟩ 0 encoded checked (withConstDefs r) (Inox.BagInput.refinedIn C R0 Re) [] [] [] none none
+              (@repRen ⟨false, [], []⟩ encoded checked r (Inox.BagInput.refinedIn C R0 Re))).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none
@@ -982,7 +1126,7 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := codeHints (namedHints certificate checked)
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
-  { fns with inner := [], codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
+  { fns with inner := [], noVals := [], codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
       (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients

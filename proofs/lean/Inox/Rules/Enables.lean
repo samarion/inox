@@ -458,6 +458,66 @@ theorem openCase_cases (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K 
       simp [__smtx_model_eval]
     · exact eval_or_cases (hK _ (openOr_mem h))
 
+/-- **`unneg` negates**: where `t` is a Boolean, `unneg t` is the other one. -/
+theorem eval_unneg {M : SmtModel} (t : SmtTerm) : ∀ {v : Bool}, __smtx_model_eval M t = SmtValue.Boolean v →
+    __smtx_model_eval M (unneg t) = SmtValue.Boolean (!v) := by
+  fun_induction unneg t with
+  | case1 e =>
+    intro v h
+    rw [__smtx_model_eval] at h
+    unfold __smtx_model_eval_not at h
+    split at h
+    · next b hb => cases h; rw [hb]; simp [SmtEval.native_not]
+    · cases h
+  | case2 x y ihx ihy | case3 x y ihx ihy =>
+    intro v h
+    rw [__smtx_model_eval]
+    rw [__smtx_model_eval] at h
+    first | unfold __smtx_model_eval_or at h | unfold __smtx_model_eval_and at h
+    split at h
+    · next a b hx hy =>
+      cases h
+      rw [ihx hx, ihy hy]
+      cases a <;> cases b <;> rfl
+    · cases h
+  | case4 c a b iha ihb =>
+    intro v h
+    rw [__smtx_model_eval]
+    rw [__smtx_model_eval] at h
+    unfold __smtx_model_eval_ite at h ⊢
+    split at h
+    · next hc => rw [hc]; exact iha h
+    · next hc => rw [hc]; exact ihb h
+    · cases h
+  | case5 a b | case6 a b | case7 a b | case8 a b =>
+    intro v h
+    rw [__smtx_model_eval]
+    rw [__smtx_model_eval] at h
+    simp only [__smtx_model_eval_geq, __smtx_model_eval_gt] at h ⊢
+    first
+      | (unfold __smtx_model_eval_lt at h; unfold __smtx_model_eval_leq)
+      | (unfold __smtx_model_eval_leq at h; unfold __smtx_model_eval_lt)
+    split at h
+    · next x y hx hy => cases h; rw [hx, hy]; simp [SmtEval.native_zleq, SmtEval.native_zlt, ← decide_not, not_lt, not_le]
+    · next x y hx hy => cases h; rw [hx, hy]; simp [native_rleq, native_rlt, ← decide_not, not_lt, not_le]
+    · cases h
+  | case9 b =>
+    intro v h
+    rw [__smtx_model_eval] at h
+    cases h
+    rfl
+  | case10 t =>
+    intro v h
+    rw [__smtx_model_eval, h]
+    rfl
+
+/-- The literals that `negLits` makes of literals that have their values have them too. -/
+theorem kSound_withNeg {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K) : KSound M (withNeg K) := by
+  refine kSound_append hK fun k hk => ?_
+  obtain ⟨⟨t, v⟩, hm, he⟩ := List.mem_filterMap.mp hk
+  have ht := hK _ hm
+  cases t <;> simp only [Option.some.injEq, reduceCtorEq] at he <;> subst he <;> exact eval_unneg _ ht
+
 theorem kSound_caseLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K K' : List (SmtTerm × Bool)}
     (hK : KSound M K) (hK' : KSound M K') : KSound M (caseLits K K') :=
   have h := kSound_append hK hK'
@@ -595,13 +655,22 @@ theorem callMeans_of_enablesSemBQ {cands : List (SmtTerm × SmtTerm)} {c : Term}
     cases hq'
   · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
     simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with (⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | h
+    rcases h with ((⟨j, hj, hjq, hk⟩ | (h | h) | h | h) | ⟨_, h⟩) | h
     · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
     · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
     · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
     · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h)
     · exact (called_normCall hM hty).mp
         (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
+    · have hK := kSound_withNeg hK
+      simp only [reachedNeg, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+      rcases h with ⟨j, hj, hjq, hk⟩ | (h | h) | h | h
+      · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
+      · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
+      · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
+      · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h)
+      · exact (called_normCall hM hty).mp
+          (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK (hp ▸ h))
     · exact called_of_reachedInCases hO hTW hty hS hP hEnv hcs hp hM hJ 12 hK h
 
 end

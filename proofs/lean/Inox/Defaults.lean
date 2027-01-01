@@ -153,9 +153,9 @@ def NoVal (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) (ws :
     ws.map (trV D) = ws'.map (trV D) → ¬ SRes G O P n s ws' v
 
 theorem interpP_noVal (hS : SigOk D S) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) (hf : s.fail = false)
-    {ws : List Value} (h : NoVal G O P D s ws) :
+    (hc : s.noVal = none) {ws : List Value} (h : NoVal G O P D s ws) :
     interpP G O P D S (s.toDef D) (ws.map (trV D)) = .NotValue := by
-  rw [interpP, predInterp_other hS hs hp, interpOf, failInterp_other hS hs hf]
+  rw [interpP, predInterp_other hS hs hp, interpOf, failInterp_other hS hs hf fun _ h => by rw [h.1] at hc; cases hc]
   split
   · next hv =>
     obtain ⟨v, s', hs', n, ws', hd, hws', he, hr⟩ := hv
@@ -169,7 +169,7 @@ the values `g`, where these are of the types of their results, and the symbols o
 values of the types `Ts`. -/
 structure DefaultsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (g : Id → Option Value)
     (Ts : List Ty) (M : SmtModel) : Prop where
-  calls : ∀ s ∈ S, s.prop = false → s.fail = false → s.params ≠ [] → ∀ v, g s.name = some v → HasV D v s.ret →
+  calls : ∀ s ∈ S, s.prop = false → s.fail = false → s.noVal = none → s.params ≠ [] → ∀ v, g s.name = some v → HasV D v s.ret →
     ∀ ws, List.Forall₂ (HasV D) ws (s.params.map Prod.snd) → NoVal G O P D s ws →
       applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (ws.map (trV D)) = trV D v
   vals : ∀ T ∈ Inox.Rules.valTys D Ts, FragTy D T → Inox.Rules.ValsAt O P D T M
@@ -199,17 +199,17 @@ theorem defaultsOk_star (hS : SigOk D S) (g : Id → Option Value) (Ts : List Ty
     (M := Mb) (fun _ _ => rfl) (M0 := Inox.Rules.withVals O P D (Inox.Rules.valTys D Ts) cd Mb) fun _ => rfl
   obtain ⟨h3, h4⟩ := Inox.Rules.valsAt_star (O := O) (P := P) hS (interpP G O P D S) (Ts := Ts) (cd := cd) (M := Mb)
     (N := N) (fun s A => (hN s A).trans (h1 s A)) (M0 := M0) h2
-  exact ⟨fun _ hs hp hf hne _ hg hv _ hws hn =>
-    star_default hS _ _ _ N cd hs hne hws hv (defaultOf_eq hS hs hg) (interpP_noVal hS hs hp hf hn),
+  exact ⟨fun _ hs hp hf hc hne _ hg hv _ hws hn =>
+    star_default hS _ _ _ N cd hs hne hws hv (defaultOf_eq hS hs hg) (interpP_noVal hS hs hp hf hc hn),
     fun T hT hF => Inox.Rules.valsAt_of hS.data (fun A => h3 _ _) h4 hT hF⟩
 
 /-- Reinterpreting a constant that is no function of `S` keeps the defaults. -/
 theorem defaults_keeps (g : Id → Option Value) (Ts : List Ty) {s : native_String} {T : SmtType}
     (h : ∀ s' ∈ S, ¬(nm s'.name = s ∧ (s'.toDef D).ty = T)) : Keeps (DefaultsOk G O P D S g Ts) s T := by
-  refine fun M v hM => ⟨fun s' hs' hp hf hne w hg hw ws hws hn => ?_, fun T hT hF =>
+  refine fun M v hM => ⟨fun s' hs' hp hf hc hne w hg hw ws hws hn => ?_, fun T hT hF =>
     (hM.vals T hT hF).of_same (fun _ => setConst_var M v _ _) rfl⟩
   rw [applyAll_setConst, eval_uconst_setConst M v (h s' hs')]
-  exact hM.calls s' hs' hp hf hne w hg hw ws hws hn
+  exact hM.calls s' hs' hp hf hc hne w hg hw ws hws hn
 
 /-- Reinterpreting a fresh symbol keeps the defaults, when the fresh symbols are apart from the functions. -/
 theorem keeps_defaults {Γ : List (Id × Ty)} {r : TermSteps} (g : Id → Option Value) (Ts : List Ty)
@@ -221,6 +221,7 @@ theorem keeps_defaults {Γ : List (Id × Ty)} {r : TermSteps} (g : Id → Option
     decide_eq_false_iff_not] at h
   exact defaults_keeps g Ts h.1
 
+omit [FunTyping] in
 /-- The values of the variables of a query are those of constants: `varsModel` keeps those of bound variables. -/
 theorem varsModel_var {D : List Data} {M0 : SmtModel} {Γ : List (Id × Ty)} {vs : List Value} {s : native_String}
     {A : SmtType} : (varsModel D M0 Γ vs).values ⟨true, s, A⟩ = M0.values ⟨true, s, A⟩ := rfl

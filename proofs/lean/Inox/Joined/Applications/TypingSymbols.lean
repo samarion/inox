@@ -467,7 +467,7 @@ def chosenOf (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Ty) :=
 open Eo SmtEval Smtm in
 /-- The constants of `chosenOf` have values of their types, where the steps hold in a model whose symbols of
 `Inox.Rules.valAt` tell the values of the types of `quantSorts`. -/
-theorem chosenOf_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
+theorem chosenOf_ok {O : Oracle} (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} (hPD : ProgData (dataOf r) (linkProgram R r L)) {M : SmtModel}
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     (hTs : ∀ T ∈ Inox.Rules.valTys (dataOf r) (quantSorts r), FragTy (dataOf r) T →

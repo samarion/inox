@@ -65,7 +65,7 @@ the template printed through `w` and `v` (`PrintedExp`), `v` a homomorphism that
 the equation of the body among those of the certificate. -/
 structure PrintedInstance.Ok (r : TermSteps) (I : PrintedInstance) : Prop where
   hyp : Hyp I.o
-  tame : NoCall I.o I.e₀ ∨ Tame I.o I.e₀
+  tame : (NoCall I.o I.e₀ ∧ LetsOk I.o I.e₀) ∨ Tame I.o I.e₀
   printed : PrintedExp I.w I.v (genBody I.o I.start I.call I.e₀ I.failing I.next).1 I.sts
   homo : Homo I.v
   vstart : I.v I.start = I.w I.start
@@ -88,7 +88,7 @@ def PrintedThroughViews (r : TermSteps) (Is : List PrintedInstance) : Prop :=
         ∃ I ∈ Is, ∃ g fi, (g, fi) ∈ I.sites ∧ (∀ st ∈ I.sts, st ∈ pre) ∧ __eo_to_smt b = I.w g ∧
           ∃ j ∈ candsOf (startCands r) (semTargets r) pre, j.1 = I.w I.start ∧
             smtHead I.lhs = smtHead j.2 ∧ paramsB I.e.params (smtArgs j.2) = true ∧
-            (∀ L t, Reach L true I.e₀ t → ∀ x y, (x, y) ∈ L → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
+            (∀ x, SubIn I.e₀ x → substSmt (I.σ j) (plainOf x) = I.v (plainOf x)) ∧
             q.2 = substSmt (I.σ j) fi
 
 /-- **The `Enables` steps of the calls hold of a certificate printed from the generator's templates**, where

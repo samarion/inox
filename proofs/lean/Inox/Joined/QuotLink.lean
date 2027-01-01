@@ -166,8 +166,11 @@ theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
 
 /-- The functions that no equation defines are marked to never get stuck where `r` names them. -/
 theorem freeSigs_safe {r : TermSteps} {s : Sig} (hs : s ∈ freeSigs r) (h : s.safe = true) : s.name ∈ r.safe := by
-  obtain ⟨p, -, rfl⟩ := List.mem_map.mp hs
-  simpa [markSig] using h
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨p, -, rfl⟩ := List.mem_map.mp hs
+    simpa [markSig] using h
+  · obtain ⟨g, -, hg⟩ := noValSigs_spec hs
+    rw [hg] at h; cases h
 
 /-- Whether `g` is a class function of the quotients of the link, which the graph of the query answers and
 which never gets stuck (`Inox.Lowered.absBy_ns`). -/
@@ -1996,7 +1999,8 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnv, hmf⟩, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
+  have hnv : s.noVal.isSome = false := by rw [Option.isSome_eq_false_iff]; exact hnv
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -2011,7 +2015,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
       revert hr
       cases s.ret <;> simp
     simp [dfltBody, hrb, literalOf]
-  have hp := zip_map_mem (f := fun s => (freeBody R L s).getD
+  have hp := zip_map_mem (f := fun s => if s.noVal.isSome then selfCall s else (freeBody R L s).getD
     (if mergeFails r L s then .BooleanLiteral false else dfltBody (dataLiterals (dataOf r)) s)) hs
   have hlk : lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name =
       .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret
@@ -2021,7 +2025,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
       exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
         (List.mem_map_of_mem hs) heq)]
     have := lookup_freeDefs hnd2 _ hp (by simp [ha, hf])
-    simp only [hb, Option.getD_none, hmf, Bool.false_eq_true, ite_false, hd] at this
+    simp only [hnv, hb, Option.getD_none, hmf, Bool.false_eq_true, ite_false, hd] at this
     exact this
   obtain ⟨p, hp1⟩ : ∃ p, s.params = [p] := by
     match h : s.params, hl with

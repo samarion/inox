@@ -705,7 +705,7 @@ theorem assumption_builts_of_encoded
         CongruentAt (cmpSorts R'.program) O R'.program (LinkRep (cmpSorts R'.program) O R'.program) f)
       (fun f => R'.props.contains f = true) ∧
     (HasQuotients R'.program →
-      ∀ B, R'.BuiltForm O B →
+      ∀ B, R'.BuiltForm O true B →
       Inox.Joined.bodyVeqAt R'.program (encodedDecls L.N L.inv L.eq R) B.fn (O.resolve_all B.tenv B.targs) = true →
       (R.takesFns ||
         Inox.Joined.paramsNoFnAt R'.program (encodedDecls L.N L.inv L.eq R) B.fn (O.resolve_all B.tenv B.targs)) =
@@ -728,7 +728,7 @@ theorem assumption_builts_of_encoded
   have hL : Laws O R'.program Rep := H.laws
   have hch : Choice O R'.program (fieldShapes R'.program) Rep (leastX O R'.program (fieldShapes R'.program) Rep) := by
     rw [leastX_eq_least hO hL]; exact choice_least hO hL
-  have hdata : ∀ B, R'.BuiltForm O B →
+  have hdata : ∀ B, R'.BuiltForm O true B →
       Inox.Joined.bodyVeqAt R'.program dc B.fn (O.resolve_all B.tenv B.targs) = true → ∀ B' ∈ [B],
       ∃ g tparams params ptypes r body θ Os S,
         lookup_fun (funs R'.program) B'.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
@@ -903,7 +903,7 @@ theorem builts_of_encB
           (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
           (shapeA ts) (shapeT u) (interpClo i))
     (hb : builtsEncB L R = true) (hQ : HasQuotients ({ R with interps := is } : InputRead).program) :
-    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O B →
+    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O true B →
       BuiltWith (fun v w => Veq O ({ R with interps := is } : InputRead).program v w true) O
         ({ R with interps := is } : InputRead).program
         (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
@@ -920,13 +920,13 @@ theorem builts_of_encB
   · rcases Bool.or_eq_true _ _ ▸ hm with hm | hm
     · exact Inox.Joined.builts_of_okB hT0 is hO hT B hB (List.contains_iff_mem.1 hm)
     exfalso
-    obtain ⟨-, -, xs, ps, pts, ret, body, -, -, hl, -, hc, -⟩ := hB
+    obtain ⟨-, -, xs, ps, pts, ret, body, -, -, -, hl, -, hc, -⟩ := hB
     have hl' : lookup_fun (funs R.program) B.fn = .Ok (.FunDef B.fn xs ps pts ret body) := hl
     simp only [retsFn, hl'] at hm
     rw [Intended.soundRest_resolve_eq hO.toSoundRest, cmpT_holdsFn _ hm] at hc
     cases hc
   · have hi : (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached := by
-      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hi⟩ := hB
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hi⟩ := hB
       exact hi
     have hq := List.all_eq_true.1 hm _ hi
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hq
@@ -944,7 +944,7 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
         CongruentFn O ({ R with interps := is } : InputRead).program
           (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
           (shapeA ts) (shapeT u) (interpClo i))
-    (hB : ∀ B, ({ R with interps := is } : InputRead).BuiltForm O B →
+    (hB : ∀ B, ({ R with interps := is } : InputRead).BuiltForm O true B →
       BuiltWith (fun v w => Veq O ({ R with interps := is } : InputRead).program v w true) O
         ({ R with interps := is } : InputRead).program
         (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
@@ -955,7 +955,7 @@ theorem quotients_of_encoded (hRsp : O.Respects) (hQ : HasQuotients R.program)
           CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program
             (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program) f)) :
     ({ R with interps := is } : InputRead).QuotientsOk O
-      (LamCheck.Holds (some (encodedLams L)) { R with interps := is }) := by
+      (LamCheck.Holds (some (encodedLams L)) { R with interps := is }) true := by
   let R' : InputRead := { R with interps := is }
   let dc := encodedDecls L.N L.inv L.eq R
   have hA := assumption_of_encoded hO hT h is hU

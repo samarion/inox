@@ -76,6 +76,9 @@ structure Sig where
   /-- Whether its calls to values of the types of its parameters never get stuck (`SafeSigs`): they
   give a value or run out of fuel. -/
   safe : Bool := false
+  /-- The function that it says of where its calls have no value (`CallFails`), if any: it is then a
+  function of Booleans of the same parameters, whose own calls have no value. -/
+  noVal : Option Id := none
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -2584,8 +2587,24 @@ def CallTy (n : Int) : Prop :=
   ∀ s ∈ S, s.safe = true → ∀ tenv vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs ≠ .Stuck
 
+/-- The calls of `s` have no value at the arguments `vs`, nor at others with the same SMT values. -/
+def NoCall (s : Sig) (vs : List Value) : Prop :=
+  ∀ ws n tenv v, List.Forall₂ (HasV D) ws (s.params.map Prod.snd) → vs.map (trV D) = ws.map (trV D) →
+    fcall G O P n s.name [] tenv ws ≠ .Ok v
+
+noncomputable instance (s : Sig) (vs : List Value) : Decidable (NoCall G O P D s vs) :=
+  Classical.propDecidable _
+
+/-- The function `s`, whose calls have no value, is to say where those of `s'` have none
+(`Sig.noVal`). -/
+def CallFails (s s' : Sig) : Prop :=
+  s.noVal = some s'.name ∧ s.ret = .BooleanType ∧ s.params.map Prod.snd = s'.params.map Prod.snd ∧
+    s.app = false ∧ s.fail = false ∧ s.prop = false ∧
+      ∀ n tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) → fcall G O P n s.name [] tenv vs ≠ .Ok v
+
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
-`M`, and those that say where the applications of function values fail say so in `M`. -/
+`M`, and those that say where the applications of function values fail, or where the calls of a
+function have no value, say so in `M`. -/
 def CallsOk (n : Int) (M : SmtModel) : Prop :=
   (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v →
@@ -2595,9 +2614,12 @@ def CallsOk (n : Int) (M : SmtModel) : Prop :=
     fapply G O P n f vs = .Ok v →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty))
       ((f :: vs).map (trV D)) = trV D v) ∧
-  ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  (∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty))
-      ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))
+      ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))) ∧
+  ∀ s ∈ S, ∀ s' ∈ S, CallFails G O P D s s' → ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
+      .Boolean (decide (NoCall G O P D s' vs))
 
 /-- What the agreement says of `e`: its values are of type `T`, and are those of its term in the
 models where the calls and the variables agree. -/
@@ -2617,7 +2639,8 @@ theorem CallsOk.of_same {n : Int} {M M' : SmtModel}
     (hc : CallsOk G O P D S n M) : CallsOk G O P D S n M' :=
   ⟨fun s hs hp tenv vs v hvs hcall => (h s hs _).trans (hc.1 s hs hp tenv vs v hvs hcall),
     fun s hs happ f vs v hvs hcall => (h s hs _).trans (hc.2.1 s hs happ f vs v hvs hcall),
-    fun s hs hfl f vs hvs => (h s hs _).trans (hc.2.2 s hs hfl f vs hvs)⟩
+    fun s hs hfl f vs hvs => (h s hs _).trans (hc.2.2.1 s hs hfl f vs hvs),
+    fun s hs s' hs' hf vs hvs => (h s hs _).trans (hc.2.2.2 s hs s' hs' hf vs hvs)⟩
 
 theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
