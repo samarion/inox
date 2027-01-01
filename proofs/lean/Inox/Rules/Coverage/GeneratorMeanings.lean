@@ -302,6 +302,34 @@ theorem linked_orG (hF : NoFalse K) (hw : Homo w) {g : List SmtTerm} {x' : SmtTe
       · simp only [negate] at h; exact h.dec
     · simp at hl
 
+/-- **The links of the conditions that the generator keeps**: the source conditions that a site is under are
+kept, and so are the groups of the operands of the conjunctions and the disjunctions that the generator splits
+them into, where one of their operands is among them. -/
+theorem linkedIn_of_kept (hF : NoFalse K) (hw : Homo w) {U : List (SmtTerm × Bool)}
+    (hk : ∀ l ∈ U, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → negClear 1000 l.1 = true))
+    (hand : ∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) → ∀ fs, Keep o fs (andC g))
+    (hor : ∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
+      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
+        negClear 1000 q = true ∧ negClear 999 q = true) :
+    ∀ c extra, Origin o c extra → LinkedIn K w U c extra := by
+  intro c extra ho hc l hl hu
+  cases ho with
+  | pos ho =>
+    simp only [List.mem_singleton] at hl; subst hl
+    exact linked_pos (hk _ hu).1 (hk _ hu).2.1 ho hc _ (by simp)
+  | neg ho =>
+    simp only [List.mem_singleton] at hl; subst hl
+    exact linked_neg hF hw (hk _ hu).1 (hk _ hu).2.1 ((hk _ hu).2.2 rfl) ho hc _ (by simp)
+  | @andG g x' ho =>
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hl
+    have hkeep := hand g _ ho ⟨q, hq, hu⟩
+    rw [out_keep hkeep ho] at hc
+    rw [plainOf_unmarked (hk _ hu).2.1]
+    exact dec_of_holds_andC hF hw hc q hq
+  | @orG g x' ho =>
+    obtain ⟨h1, h2⟩ := hor g _ ho ⟨l, hl, hu⟩
+    exact linked_orG hF hw h1 h2 ho hc l hl
+
 /-- **The literals of the blockers on a path give the source conditions of the path their values**: where the
 literals `K` make the blocker `g` hold, and the definition of each blocker makes its path and its condition hold
 where it holds (as `closeK` does with the definitions `(= b (and g c))`, `holds_path`), each condition of the
@@ -332,6 +360,81 @@ theorem reachesW_of_site {start e₀ : SmtTerm} {P : List PathRow} (hO : Hyp o) 
   exact ⟨s, hc, reachesW_of_reach_dec w hK (fun x b hx => dec_of_pathLits hdef hlink hL hg (x, b) hx) hr, has⟩
 
 end
+
+/-! ## The conditions that a place is under -/
+
+/-- `Within`, with exactly the literals of the conditions that it goes past: those that evaluation reads on
+the way to the place. -/
+inductive WithinU : List (SmtTerm × Bool) → Bool → SmtTerm → SmtTerm → Prop
+  | here {e : SmtTerm} : WithinU [] true e e
+  | fn {L : List (SmtTerm × Bool)} {top : Bool} {f a s : SmtTerm} : WithinU L false f s → WithinU L top (.Apply f a) s
+  | arg {L : List (SmtTerm × Bool)} {top : Bool} {f a s : SmtTerm} : WithinU L true a s → WithinU L top (.Apply f a) s
+  | mark {L : List (SmtTerm × Bool)} {top : Bool} {e b s : SmtTerm} : markOf e = some b → WithinU L top b s →
+      WithinU L top e s
+  | iteCond {L : List (SmtTerm × Bool)} {top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none →
+      WithinU L true x s → WithinU L top (.ite x a b) s
+  | iteThen {L : List (SmtTerm × Bool)} {top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none →
+      WithinU L true a s → WithinU ((x, true) :: L) top (.ite x a b) s
+  | iteElse {L : List (SmtTerm × Bool)} {top : Bool} {x a b s : SmtTerm} : markOf (.ite x a b) = none →
+      WithinU L true b s → WithinU ((x, false) :: L) top (.ite x a b) s
+  | andL {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm} : WithinU L true x s → WithinU L top (.and x y) s
+  | andR {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm} : WithinU L true y s →
+      WithinU ((x, true) :: L) top (.and x y) s
+  | orL {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm} : WithinU L true x s → WithinU L top (.or x y) s
+  | orR {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm} : WithinU L true y s →
+      WithinU ((x, false) :: L) top (.or x y) s
+  | impL {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm} : WithinU L true x s → WithinU L top (.imp x y) s
+  | impR {L : List (SmtTerm × Bool)} {top : Bool} {x y s : SmtTerm} : WithinU L true y s →
+      WithinU ((x, true) :: L) top (.imp x y) s
+  | op {L : List (SmtTerm × Bool)} {top : Bool} {e a s : SmtTerm} : a ∈ entered e → WithinU L true a s →
+      WithinU L top e s
+
+theorem WithinU.within {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : WithinU L top e s) :
+    Within L top e s := by
+  induction h with
+  | here => exact .here
+  | fn _ ih => exact .fn ih
+  | arg _ ih => exact .arg ih
+  | mark hm _ ih => exact .mark hm ih
+  | iteCond hm _ ih => exact .iteCond hm ih
+  | iteThen hm _ ih => exact .iteThen hm (by simp) (ih.mono fun l hl => by simp [hl])
+  | iteElse hm _ ih => exact .iteElse hm (by simp) (ih.mono fun l hl => by simp [hl])
+  | andL _ ih => exact .andL ih
+  | andR _ ih => exact .andR (by simp) (ih.mono fun l hl => by simp [hl])
+  | orL _ ih => exact .orL ih
+  | orR _ ih => exact .orR (by simp) (ih.mono fun l hl => by simp [hl])
+  | impL _ ih => exact .impL ih
+  | impR _ ih => exact .impR (by simp) (ih.mono fun l hl => by simp [hl])
+  | op ha _ ih => exact .op ha ih
+
+/-- A place within `e` is one under the conditions that evaluation reads on the way, among those given. -/
+theorem Within.used {L : List (SmtTerm × Bool)} {top : Bool} {e s : SmtTerm} (h : Within L top e s) :
+    ∃ L', (∀ l ∈ L', l ∈ L) ∧ WithinU L' top e s := by
+  induction h with
+  | here => exact ⟨[], by simp, .here⟩
+  | fn _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .fn h2⟩
+  | arg _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .arg h2⟩
+  | mark hm _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .mark hm h2⟩
+  | iteCond hm _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .iteCond hm h2⟩
+  | iteThen hm hx _ ih =>
+    obtain ⟨L', h1, h2⟩ := ih
+    exact ⟨_, fun l hl => (List.mem_cons.mp hl).elim (· ▸ hx) (h1 l), .iteThen hm h2⟩
+  | iteElse hm hx _ ih =>
+    obtain ⟨L', h1, h2⟩ := ih
+    exact ⟨_, fun l hl => (List.mem_cons.mp hl).elim (· ▸ hx) (h1 l), .iteElse hm h2⟩
+  | andL _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .andL h2⟩
+  | andR hx _ ih =>
+    obtain ⟨L', h1, h2⟩ := ih
+    exact ⟨_, fun l hl => (List.mem_cons.mp hl).elim (· ▸ hx) (h1 l), .andR h2⟩
+  | orL _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .orL h2⟩
+  | orR hx _ ih =>
+    obtain ⟨L', h1, h2⟩ := ih
+    exact ⟨_, fun l hl => (List.mem_cons.mp hl).elim (· ▸ hx) (h1 l), .orR h2⟩
+  | impL _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .impL h2⟩
+  | impR hx _ ih =>
+    obtain ⟨L', h1, h2⟩ := ih
+    exact ⟨_, fun l hl => (List.mem_cons.mp hl).elim (· ▸ hx) (h1 l), .impR h2⟩
+  | op ha _ ih => obtain ⟨L', h1, h2⟩ := ih; exact ⟨L', h1, .op ha h2⟩
 
 /-! ## The literals under the blocker, as the check makes them -/
 
@@ -468,12 +571,12 @@ theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List
     {defs : List (SmtTerm × SmtTerm)}
     (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ defs)
     (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
-    {g : SmtTerm} {L : List (SmtTerm × Bool)}
-    (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → LinkedIn K w L c extra)
+    {g : SmtTerm} {L U : List (SmtTerm × Bool)}
+    (hlink : ∀ b g c t extra, (b, g, c, t) ∈ P → Origin o c extra → LinkedIn K w U c extra)
     (hp : PathLits o start P g L) :
     ∀ N X, defs.length ≤ N → (w g, true) ∈ X → (∀ l ∈ closeK defs N X, l ∈ K) →
-      ∀ l ∈ L, Dec K (w (plainOf l.1)) l.2 := by
-  intro N X hN hg hX l hl
+      ∀ l ∈ L, l ∈ U → Dec K (w (plainOf l.1)) l.2 := by
+  intro N X hN hg hX l hl hu
   obtain ⟨b, g', c, t, extra, hr, hor, hle, lw, hlw⟩ := pathLits_walk hw hrow hconst hp l hl
   obtain ⟨lw', hw', hn⟩ := hlw.nodup
   have hkeys : ∀ x ∈ w b :: lw', x ∈ defs.map (·.1) := by
@@ -488,16 +591,16 @@ theorem dec_of_closeK (hF : NoFalse K) (hw : Homo w) {start : SmtTerm} {P : List
   obtain ⟨Y, hY, hYK⟩ := closeK_walk hF hw' (n + 1) X hg hX
   have hin : ∀ q ∈ lits (w (andC [g', c])) true, q ∈ K := fun q hq =>
     hYK q (closeK_def defs hY (hrow _ _ _ _ hr) n q (closeK_sub defs n q hq))
-  exact hlink _ _ _ _ _ hr hor (holds_path hF hw (.lits hin)).2 l hle hl
+  exact hlink _ _ _ _ _ hr hor (holds_path hF hw (.lits hin)).2 l hle hu
 
 /-- The same, under the literals that the check makes of the blocker (`Paths.under`, `Paths.withNorm`). -/
 theorem dec_of_under (p : Paths) {g : SmtTerm} (hF : NoFalse (p.withNorm (p.under (w g)))) (hw : Homo w)
     {start : SmtTerm} {P : List PathRow} (hrow : ∀ b g c t, (b, g, c, t) ∈ P → (w b, w (andC [g, c])) ∈ p.defs)
     (hconst : ∀ b g c t, (b, g, c, t) ∈ P → ∃ s T, w b = .UConst s T)
-    {L : List (SmtTerm × Bool)}
-    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → LinkedIn (p.withNorm (p.under (w g))) w L c extra)
+    {L U : List (SmtTerm × Bool)}
+    (hlink : ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra → LinkedIn (p.withNorm (p.under (w g))) w U c extra)
     (hp : PathLits o start P g L) :
-    ∀ l ∈ L, Dec (p.withNorm (p.under (w g))) (w (plainOf l.1)) l.2 :=
+    ∀ l ∈ L, l ∈ U → Dec (p.withNorm (p.under (w g))) (w (plainOf l.1)) l.2 :=
   dec_of_closeK hF hw (fun b g c t h => List.mem_append_left _ (hrow b g c t h)) hconst hlink hp _ _
     (by simp) (by unfold lits; exact List.mem_cons_self)
     fun l hl => withNorm_sub p _ l (under_sub p _ l hl)
@@ -539,7 +642,7 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
     (hH : NoHiddenClash (p.withNorm (p.under (w g))))
     (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
     (hconst : ∀ b g' c t, (b, g', c, t) ∈ P → ∃ s T, w b = .UConst s T)
-    (hlink : ∀ L s, Within L true e₀ s → ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
+    (hlink : ∀ L s, WithinU L true e₀ s → ∀ b g' c t extra, (b, g', c, t) ∈ P → Origin o c extra →
       LinkedIn (p.withNorm (p.under (w g))) w L c extra)
     (hs : Site o start e₀ P g fi) :
     ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
@@ -548,9 +651,38 @@ theorem site_red {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (h
   have hF := noFalse_of_clashK hcl
   obtain ⟨L, s, hL, hwi, hc, as, has, hfi⟩ := hs
   obtain ⟨f, a, rfl, hf⟩ := hO.callApp s hc
-  refine ⟨L, _, fun x v hx => red_of_dec_clash hC hcl hH
-    (dec_of_under p hF hw hrow hconst (hlink L _ hwi) hL (x, v) hx), hwi.reach hf, hc, fun hk hu => ?_⟩
+  obtain ⟨U, hU, hwu⟩ := Within.used hwi
+  refine ⟨U, _, fun x v hx => red_of_dec_clash hC hcl hH
+    (dec_of_under p hF hw hrow hconst (hlink U _ hwu) hL (x, v) (hU _ hx) hx), hwu.within.reach hf, hc,
+    fun hk hu => ?_⟩
   rw [hfi, site_call_keep has hk, plainOf_unmarked hu]
+
+/-- The conditions that the places of `e₀` are under are kept (`Keep`), as they are, with no marks. -/
+def KeptConds (o : Ops) (e₀ : SmtTerm) : Prop :=
+  ∀ L s, WithinU L true e₀ s → ∀ l ∈ L, (∀ fs, Keep o fs l.1) ∧ Unmarked l.1 ∧ (l.2 = false → negClear 1000 l.1 = true)
+
+/-- **`site_red` for the generator's paths**: their blockers are fresh (`bodyRows_blk`), and the source
+conditions are kept (`KeptConds`), as are the groups that the generator splits the conjunctions and disjunctions
+among them into. -/
+theorem site_red_kept {o : Ops} (hO : Hyp o) (p : Paths) {w : SmtTerm → SmtTerm} (hw : Homo w)
+    (hwc : ∀ s T, ∃ s', w (.UConst s T) = .UConst s' T)
+    {start e₀ g fi : SmtTerm} {P : List PathRow}
+    (hC : ClosedB (p.withNorm (p.under (w g)))) (hcl : clashK (p.withNorm (p.under (w g))) = false)
+    (hH : NoHiddenClash (p.withNorm (p.under (w g))))
+    (hrow : ∀ b g' c t, (b, g', c, t) ∈ P → (w b, w (andC [g', c])) ∈ p.defs)
+    (hblk : ∀ q ∈ P, Blk o q.1) (hkept : KeptConds o e₀)
+    (hand : ∀ U s, WithinU U true e₀ s → ∀ g x', Out o (andC g) x' → (∃ q ∈ g, (q, true) ∈ U) →
+      ∀ fs, Keep o fs (andC g))
+    (hor : ∀ U s, WithinU U true e₀ s → ∀ g x', Out o (orC g) x' → (∃ l ∈ g.flatMap orLits, l ∈ U) →
+      (∀ fs, Keep o fs (orC g)) ∧ ∀ q ∈ g, Unmarked q ∧ orFlat q = [q] ∧ q ≠ .Boolean false ∧
+        negClear 1000 q = true ∧ negClear 999 q = true)
+    (hs : Site o start e₀ P g fi) :
+    ∃ L s, (∀ x v, (x, v) ∈ L → red (p.withNorm (p.under (w g))) (w (plainOf x)) = .Boolean v) ∧
+      Reach L true e₀ (plainOf s) ∧ o.call s = true ∧
+      ((∀ a ∈ argsOf s, ∀ fs, Keep o fs a) → Unmarked s → fi = plainOf s) :=
+  site_red hO p hw hC hcl hH hrow (rowConst_of_blk hO hwc hblk)
+    (fun U s hu _ _ c _ extra _ ho => linkedIn_of_kept (noFalse_of_clashK hcl) hw (hkept U s hu) (hand U s hu)
+      (hor U s hu) c extra ho) hs
 
 end Sites
 

@@ -281,8 +281,12 @@ are, `closedB_under`; the copies that `Paths.withNorm` adds may not be, as `flat
 reduces to true and whose conclusion reduces to false. A `clashK` that compared each literal of a connective
 with the connective of its reduced operands would make both premises follow from `clashK K = false`. The path may have more blockers than `closeK` takes rounds: a round follows the
 definitions of all the literals that the one before made, so each definition on the path is at the end of a
-walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The other premise
-is that the view is the substitution of the parameters on the source terms.
+walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The blockers of the
+rows are constants through the view, as the generator makes them fresh (`Blk`, `bodyRows_blk`,
+`rowConst_of_blk`). The links of the conditions are asked only for those that the site is under (`WithinU`,
+`Within.used`), and `site_red_kept` gives them where these are kept (`KeptConds`) and so are the groups of
+operands of the conjunctions and disjunctions that the generator splits among them (`linkedIn_of_kept`); where
+they aren't, the generator names them with fresh symbols (gap 7). The other premise is that the view is the substitution of the parameters on the source terms.
 A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
 symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
 could take back to the source call: another place where the check may not find the call.
