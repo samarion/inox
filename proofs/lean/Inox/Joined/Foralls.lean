@@ -5020,6 +5020,9 @@ def openTys : Nat → Bool → Expr → List Ty
     | .PropNot a | .Not a => openTys n (!pos) a
     | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b =>
       openTys n (!pos) a ++ openTys n pos b
+    -- the operands of an equality of propositions or of Booleans hold or don't, either way
+    | .PropEquals a b | .Equals a b =>
+      openTys n true a ++ openTys n false a ++ openTys n true b ++ openTys n false b
     | _ => []
 
 /-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
