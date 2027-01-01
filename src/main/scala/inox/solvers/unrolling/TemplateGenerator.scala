@@ -647,51 +647,94 @@ trait TemplateGenerator { self: Templates =>
 
     val mergedBlockers = MutableOrderedMap.empty[Set[Variable], Variable]
 
+    // What the paths and the meanings of the symbols of the branches read, which merging doesn't change
+    val fixedReads: Seq[(Variable, Expr)] =
+      (thenClauses.definitions.values ++ elseClauses.definitions.values).flatten.toSeq.collect {
+        case Equals(id: Variable, cond) => id -> cond
+      } ++ (thenClauses.meanings ++ elseClauses.meanings).collect { case (v: Variable, m) => v -> m }
+
+    // Whether merging the calls makes no cycle of definitions. The merged call is defined from the
+    // arguments and the blockers of the calls, so it reads the symbols of the branches that they
+    // mention, and those that the definitions of these read in turn. If the clause of one of them
+    // has a call still to merge, that call becomes a merged call defined later, which reads back the
+    // merged one. In `if (c) { val t = f(a); g(t) } else { val e = g(b); f(e) }`, merging `f(a)` with
+    // `f(e)`, then `g(t)` with `g(b)`, defines `t` by the merged `f`, whose argument reads `e`, which
+    // is defined by the merged `g`, whose argument reads `t`. Such a pair isn't merged.
+    def withoutCycle(thenCall: FunctionInvocation, thenBlockers: Set[Variable],
+                     elseCall: FunctionInvocation, elseBlockers: Set[Variable]): Boolean = {
+      val clauses: Seq[(Variable, Variable, Expr)] = for {
+        (b, es) <- (thenGuarded.toSeq ++ elseGuarded.toSeq)
+        e <- es
+        v <- e match { case Equals(v: Variable, _) => Some(v) case _ => None }
+      } yield (v, b, e)
+      val reads: Map[Variable, Seq[Expr]] =
+        (clauses.flatMap { case (v, b, e) => Seq(v -> b, v -> e) } ++ fixedReads).groupMap(_._1)(_._2)
+      val pending: Set[Expr] = (thenCall +: elseCall +: toMerge.flatMap(p => Seq(p._1._1, p._2._1))).toSet
+      def readBy(es: Iterable[Expr]): Seq[Variable] =
+        es.toSeq.flatMap(e => exprOps.variablesOf(e)).filter(reads.contains)
+
+      var seen = Set.empty[Variable]
+      var front = readBy(thenCall.args ++ elseCall.args ++ thenBlockers ++ elseBlockers)
+      while (front.nonEmpty) {
+        val v = front.head
+        front = front.tail
+        if (!seen(v)) {
+          seen += v
+          front ++= readBy(reads(v))
+        }
+      }
+      clauses.forall { case (v, _, e) =>
+        !seen(v) || !exprOps.exists { case fi: FunctionInvocation => pending(fi) case _ => false }(e)
+      }
+    }
+
     builder.inCase("merge-calls") { while (toMerge.nonEmpty) {
       val ((thenCall, thenBlockers), (elseCall, elseBlockers)) = toMerge.head
       toMerge = toMerge.tail
+      if (withoutCycle(thenCall, thenBlockers, elseCall, elseBlockers)) {
 
-      val newExpr: Variable = Variable.fresh("call", thenCall.tfd.getType, true)
-      builder.storeExpr(newExpr)
+        val newExpr: Variable = Variable.fresh("call", thenCall.tfd.getType, true)
+        builder.storeExpr(newExpr)
 
-      val replaceThen = replaceCall(thenCall, newExpr)
-      val replaceElse = replaceCall(elseCall, newExpr)
+        val replaceThen = replaceCall(thenCall, newExpr)
+        val replaceElse = replaceCall(elseCall, newExpr)
 
-      thenGuarded = OrderedMap.from(thenGuarded).map { case (b, es) => b -> es.map(replaceThen) }
-      elseGuarded = OrderedMap.from(elseGuarded).map { case (b, es) => b -> es.map(replaceElse) }
-      toMerge = toMerge.map(p => (
-        (replaceThen(p._1._1).asInstanceOf[FunctionInvocation], p._1._2),
-        (replaceElse(p._2._1).asInstanceOf[FunctionInvocation], p._2._2)
-      ))
+        thenGuarded = OrderedMap.from(thenGuarded).map { case (b, es) => b -> es.map(replaceThen) }
+        elseGuarded = OrderedMap.from(elseGuarded).map { case (b, es) => b -> es.map(replaceElse) }
+        toMerge = toMerge.map(p => (
+          (replaceThen(p._1._1).asInstanceOf[FunctionInvocation], p._1._2),
+          (replaceElse(p._2._1).asInstanceOf[FunctionInvocation], p._2._2)
+        ))
 
-      // the calls that are merged on the same paths share their blocker
-      val newBlocker: Variable = mergedBlockers.getOrElseUpdate(thenBlockers ++ elseBlockers, {
-        val newBlocker: Variable = Variable.fresh("bm", BooleanType(), true)
-        builder.storeConds(thenBlockers ++ elseBlockers, newBlocker)
-        builder.defineBlocker(orJoin((thenBlockers ++ elseBlockers).toSeq), newBlocker)
-        newBlocker
-      })
+        // the calls that are merged on the same paths share their blocker
+        val newBlocker: Variable = mergedBlockers.getOrElseUpdate(thenBlockers ++ elseBlockers, {
+          val newBlocker: Variable = Variable.fresh("bm", BooleanType(), true)
+          builder.storeConds(thenBlockers ++ elseBlockers, newBlocker)
+          builder.defineBlocker(orJoin((thenBlockers ++ elseBlockers).toSeq), newBlocker)
+          newBlocker
+        })
 
-      // An argument that differs between the branches is named by a fresh variable: passing the
-      // `if` itself would copy both branches into the callee's arguments at each unrolling, which
-      // doubles the terms of recursions such as `f(if (c) x - 1 else -(x + 1))`
-      val newArgs = (thenCall.args zip elseCall.args).map { case (thenArg, elseArg) =>
-        val merged = ifExpr(condVar, thenArg, elseArg)
-        val (newArg, argClauses) = mkExprClauses(newBlocker, merged, builder.localSubst)
-        builder ++= argClauses
-        newArg match {
-          case v: Variable => v
-          case _ if thenArg == elseArg => newArg
-          case _ =>
-            val argVar: Variable = Variable.fresh("arg", merged.getType, true)
-            builder.storeExpr(argVar)
-            builder.storeDefinition(newBlocker, argVar, newArg)
-            argVar
+        // An argument that differs between the branches is named by a fresh variable: passing the
+        // `if` itself would copy both branches into the callee's arguments at each unrolling, which
+        // doubles the terms of recursions such as `f(if (c) x - 1 else -(x + 1))`
+        val newArgs = (thenCall.args zip elseCall.args).map { case (thenArg, elseArg) =>
+          val merged = ifExpr(condVar, thenArg, elseArg)
+          val (newArg, argClauses) = mkExprClauses(newBlocker, merged, builder.localSubst)
+          builder ++= argClauses
+          newArg match {
+            case v: Variable => v
+            case _ if thenArg == elseArg => newArg
+            case _ =>
+              val argVar: Variable = Variable.fresh("arg", merged.getType, true)
+              builder.storeExpr(argVar)
+              builder.storeDefinition(newBlocker, argVar, newArg)
+              argVar
+          }
         }
-      }
 
-      val newCall = thenCall.tfd.applied(newArgs)
-      builder.storeDefinition(newBlocker, newExpr, newCall)
+        val newCall = thenCall.tfd.applied(newArgs)
+        builder.storeDefinition(newBlocker, newExpr, newCall)
+      }
     }}
 
     for ((guarded, tagged) <- Seq(thenGuarded -> thenTags, elseGuarded -> elseTags); (b, es) <- guarded;
@@ -979,11 +1022,11 @@ trait TemplateGenerator { self: Templates =>
     // The meanings of the symbols and markers that sources name (see [[Source]]), and of the
     // symbols that the clauses don't define with one equation, such as the result of a
     // conditional, whose value is given on each branch. Each is stored where its symbol is
-    // created. They are only kept, as the bindings and abstractions below are, when the rules
-    // are logged
+    // created. They are kept whether or not the rules are logged, as `mergeCalls` reads them
+    // (see `withoutCycle`) and the templates must not depend on the logging
     var meanings = Seq[(Expr, Expr)]()
     def storeMeaning(lhs: Expr, rhs: Expr): Unit =
-      if (loggingRules && lhs != rhs && !lhs.isInstanceOf[Literal[?]]) meanings :+= lhs -> rhs
+      if (lhs != rhs && !lhs.isInstanceOf[Literal[?]]) meanings :+= lhs -> rhs
 
     /** Defines `symbol` as `value` under `guard`, with the meaning `meaning` that sources give it. */
     def storeDefinition(guard: Variable, symbol: Variable, value: Expr): Unit = storeDefinition(guard, symbol, value, value)
@@ -1906,6 +1949,9 @@ trait TemplateGenerator { self: Templates =>
               if (tcons.fields.exists(vd => unrolls(vd.tpe, fieldState))) {
                 val newBool: Variable = Variable.fresh("b", BooleanType(), true)
                 storeCond(pathVar, newBool)
+                // the path of the constructor is defined before the checks of its fields, which it
+                // guards, so that its meaning is stored before theirs
+                define(pathVar, newBool, isCons(value, tcons.id))
 
                 // generate conditions for every ADT field to satisfy its type constraints,
                 // but substitute field references as dependent on the current instance
@@ -1917,8 +1963,6 @@ trait TemplateGenerator { self: Templates =>
                   val recurseAdt = sort.definition.isQuotient && state.recurseAdt
                   rec(newBool, fieldType, ADTSelector(value, vd.id), fieldState.copy(recurseAdt = recurseAdt))
                 }*)
-
-                define(pathVar, newBool, isCons(value, tcons.id))
                 storeGuarded(newBool, Equals(newExpr, recProps.result))
                 Some(tcons.id -> recProps)
               } else {
