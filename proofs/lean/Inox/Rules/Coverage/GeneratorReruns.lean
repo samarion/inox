@@ -1504,9 +1504,9 @@ theorem ck_iteTailK
       · exact ((c2.cls x hx hh).1).mono cD.grow
     exact .neg (cpSD.grow.paths.subset hr1) (cpSD.grow.paths.subset hr2) (through_of_gen (fun _ h => h) (fun _ h => h) hth)
   have hN : ∀ x ∈ sD.clauses.guarded.drop s.clauses.guarded.length, hiddenTag x.2.2 = false → NoLets x.2.1 := by
-    have hXp : Printed X := by
+    have hXp : Printed LetMark X := by
       have := hpA; rw [← hX, List.drop_left] at this; exact this
-    have hYp : Printed Y := by
+    have hYp : Printed LetMark Y := by
       have := hpC; rw [← hY, List.drop_left] at this; exact this
     rw [hDg, List.append_assoc, List.drop_left]
     refine (hXp.append (fun q hq _ => ?_)).append (hYp.append fun q hq _ => ?_)
