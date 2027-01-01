@@ -221,12 +221,12 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
       clashK K = true ∨
         ∃ (o : Ops) (w v : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
+          Hyp o ∧ (∀ n, ArgRun o (fun q a => rec o n q [] a none)) ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
           PrintedExp w v (genBody o start call e₀ failing next).1 sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
             ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
           (MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses g fi →
-            SiteA o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths g fi ∨
+            Site o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths g fi ∨
               MergedAt sc (pathsSemP p0 cyc done) J K q.2) ∧
           Homo v ∧ v start = w start ∧ (∃ s T, w start = .UConst s T) ∧
           __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
@@ -239,14 +239,13 @@ theorem enablesSemBQ_of_body_exp (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm
   refine enablesSemBQ_of_sites_exp sc _ J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
   · exact .inl h
-  obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, he, hpr, hd, hsite, hm, hv, hvs, hsc,
+  obtain ⟨o, w, v, start, call, e₀, g, fi, failing, next, sts, j, e, lhs, hO, hR, he, hpr, hd, hsite, hm, hv, hvs, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO (he.imp id TameAt.relax) next _ hsite) with hA | hM
+  rcases hm (bodySites_msite hO hR (he.imp id TameAt.relax) next _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
-  have hAF : AsmFree o e₀ := he.elim (fun h => asmFree_of_noCall h.1) TameAt.asmFree
   refine .inr (.inr ⟨o, w, v, start, e₀, g, fi, _, j, e, lhs, hO, hv, hvs, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
-    ?_, ?_, hkept, hcalls, SiteA.site hAF hA⟩)
+    ?_, ?_, hkept, hcalls, hA⟩)
   · intro b' g' c' t' hr
     exact defs_of_printedExp hpr hd b' g' c' t' (by rw [genBody_paths]; exact hr)
   · intro b' g' c' t' hr

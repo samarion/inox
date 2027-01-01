@@ -147,7 +147,7 @@ the paths are those that the check reads of the steps before the target (`pathsS
 generator lists for the body of the equation (`bodySites`), and the certificate prints the template of the body
 through the view `w` of the instance (`PrintedAs`), its steps among those before the target. The definitions of
 the rows, the fresh blockers and the site then follow (`defs_of_printed`, `bodyRows_blk`, `bodySites_msite`): the
-site is a merged site (`MSite`), which the premise takes to a site of the paths (`SiteA`) or to the check of merged
+site is a merged site (`MSite`), which the premise takes to a site of the paths (`Site`) or to the check of merged
 calls (`MergedAt`).
 What is left: the printed instance (the view `w`, `Homo`, with the fresh blockers and `start` constants, the
 parameters of `j` in place of those of the body on the conditions, and the candidate the site's call with them
@@ -167,12 +167,12 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
       clashK K = true ∨
         ∃ (o : Ops) (w : SmtTerm → SmtTerm) (start call e₀ g fi : SmtTerm) (failing : Bool) (next : Nat)
           (ts : List Eo.Term) (sts : List Extend.Step) (j : SmtTerm × SmtTerm) (e : Equation) (lhs : SmtTerm),
-          Hyp o ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
+          Hyp o ∧ (∀ n, ArgRun o (fun q a => rec o n q [] a none)) ∧ ((NoCall o e₀ ∧ LetsOk o e₀) ∨ Tame o e₀) ∧
           PrintedAs w (genBody o start call e₀ failing next).1 ts sts ∧ (∀ st ∈ sts, st ∈ done) ∧
           (g, fi) ∈ bodySites o start ((rec o (genFuel e₀) start [] e₀ none).run { next }).1
             ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses ∧
           (MSite o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses g fi →
-            SiteA o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths g fi ∨
+            Site o start e₀ ((rec o (genFuel e₀) start [] e₀ none).run { next }).2.clauses.paths g fi ∨
               MergedAt sc (pathsSemP p0 cyc done) J K q.2) ∧
           Homo w ∧ (∀ n, ∃ s T, w (o.fresh n "b" .Bool) = .UConst s T) ∧ (∃ s T, w start = .UConst s T) ∧
           __eo_to_smt b = w g ∧ j ∈ J ∧ j.1 = w start ∧
@@ -185,14 +185,13 @@ theorem enablesSemBQ_of_body (sc : CondSrc) (p0 : Paths) (cyc : List SmtTerm) (d
   refine enablesSemBQ_of_sites sc _ J cands c bs fun b hb q hq hqc => ?_
   rcases h b hb q hq hqc with h | h
   · exact .inl h
-  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, ts, sts, j, e, lhs, hO, he, hpr, hd, hsite, hm, hw, hwc, hsc,
+  obtain ⟨o, w, start, call, e₀, g, fi, failing, next, ts, sts, j, e, lhs, hO, hR, he, hpr, hd, hsite, hm, hw, hwc, hsc,
     hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2, hkept, hcalls⟩ := h
-  rcases hm (bodySites_msite hO (he.imp id TameAt.relax) next _ hsite) with hA | hM
+  rcases hm (bodySites_msite hO hR (he.imp id TameAt.relax) next _ hsite) with hA | hM
   swap
   · exact .inr (.inl hM)
-  have hAF : AsmFree o e₀ := he.elim (fun h => asmFree_of_noCall h.1) TameAt.asmFree
   refine .inr (.inr ⟨o, w, start, e₀, g, fi, _, j, e, lhs, hO, hw, hwc, hsc, hbg, hj, hj1, hee, het, hh, hpb, hσ, hq2,
-    ?_, bodyRows_blk hO he next, hkept, hcalls, SiteA.site hAF hA⟩)
+    ?_, bodyRows_blk hO hR he next, hkept, hcalls, hA⟩)
   intro b' g' c' t' hr
   exact defs_of_printed hpr hd b' g' c' t' (by rw [genBody_paths]; exact hr)
 
