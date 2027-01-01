@@ -45,14 +45,14 @@ def dispOwnB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (g 
     qs.all fun q => (findCtor (dataOf r) q.c).all (·.1.name == q.d)
 
 /-- Each function of the query is a class function of the quotients `qs`, or has results without quotient
-part, or is a dispatcher of function values (`dispOwnB`), or isn't answered by the graph of the link. The quotients are of different constructors, and all
-their constructions have a class. -/
-def ownAnswersB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) : Bool :=
-  qs.all (·.full) && decide (qs.map (·.c)).Nodup &&
+part, or is a dispatcher of function values (`dispOwnB`), or isn't answered by the graph of the link, or is of
+`N`. The quotients are of different constructors. -/
+def ownAnswersB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (N : List Id) : Bool :=
+  decide (qs.map (·.c)).Nodup &&
   (sigsR r).all fun s => s.prop || (if qs.any (·.g == s.name) then
       qs.all fun q => q.g != s.name || tyBeq s.ret (.ADTType q.d []) &&
         tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [.ADTType q.d []])
-    else qFree (dataOf r) qs s.ret || noAnswerB R L s.name || dispOwnB R r L qs s.name)
+    else qFree (dataOf r) qs s.ret || noAnswerB R L s.name || dispOwnB R r L qs s.name || N.contains s.name)
 
 /-- The graph of the link answers the functions that constant maps are lowered to with these
 (`linkGraph_const`): no other of its tables answers them. -/
@@ -78,10 +78,10 @@ theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.m
 
 omit [FunTyping] [ByResults] in
 /-- The quotients that `ownAnswersB` accepts are of different constructors. -/
-theorem ownAnswersB_coh {qs : List ClassSig} (h : ownAnswersB R r L qs = true) :
+theorem ownAnswersB_coh {qs : List ClassSig} {N : List Id} (h : ownAnswersB R r L qs N = true) :
     ∀ q ∈ qs, ∀ q' ∈ qs, q'.c = q.c → q' = q := by
   simp only [ownAnswersB, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact eq_of_nodup_map h.1.2
+  exact eq_of_nodup_map h.1
 
 /-- Where `noAnswerB` holds, the graph of the link doesn't answer the function. -/
 theorem linkGraph_none (hQ : L.quots = some Q) {g : Id} (h : noAnswerB R L g = true) :
@@ -229,20 +229,23 @@ theorem own_of_lowInst (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hap :
         exact ih w fs[j].2 (by simp at hn; omega) (lowT_field H hl w hw)
           (Inox.Joined.hasV_field hv hc hj (List.getElem?_eq_getElem hjl))
 
-/-- **The graph of the query answers own values.** -/
+/-- **The graph of the query answers own values**, where each of the quotients gives a class to all its
+constructions, or has classes that are their own (`PartsOwn`). -/
 theorem graphOwn_link (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hQ : L.quots = some Q)
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph (cmpSorts R.program) O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L))
-    {qs : List ClassSig} (hqs : ∀ q ∈ qs, q ∈ quotClasses R r L Q es)
+    {qs : List ClassSig} {N : List Id} (hqs : ∀ q ∈ qs, q ∈ quotClasses R r L Q es)
     (hok : ∀ q ∈ qs, ClassOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q)
-    (h : ownAnswersB R r L qs = true) :
-    GraphOwn (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) qs := by
+    (hcl : ∀ q ∈ qs, q.full = true ∨ ∃ qs', PartsOwn (linkGraph (cmpSorts R.program) O R r L Q es F) O
+      (linkProgram R r L) (dataOf r) qs' q)
+    (h : ownAnswersB R r L qs N = true) :
+    GraphOwn (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) qs N := by
   simp only [ownAnswersB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨hfull, hnd⟩, hsig⟩ := h
+  obtain ⟨hnd, hsig⟩ := h
   have hcoh := eq_of_nodup_map hnd
   constructor
-  · intro s hs hp g hg vs v hvs _ hv
+  · intro s hs hp g hg vs v hvs hown hv
     have hc := (hsig s hs)
     simp only [hp, Bool.false_eq_true, false_or, Bool.or_eq_true] at hc
     have h1 : ¬(1 : Int) ≤ 0 := by decide
@@ -267,9 +270,18 @@ theorem graphOwn_link (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
       obtain ⟨u, rfl, hu⟩ : ∃ u, vs = [u] ∧ HasV (dataOf r) u (.ADTType q.d []) := by
         cases hvs with
         | cons hu h => cases h; exact ⟨_, rfl, hu⟩
-      obtain ⟨h2, h3⟩ := classOf_answer (hok q hq) (hfull q hq) hqg.symm hg hgT hps hret hu hv
-      exact own_of_classOf hq (hcoh q hq) (hok q hq) h3 h2
-    · rcases Bool.or_eq_true_iff.mp hc with hc | hc
+      rcases hcl q hq with hfull | ⟨_, hpo⟩
+      · obtain ⟨h2, h3⟩ := classOf_answer (hok q hq) hfull hqg.symm hg hgT hps hret hu hv
+        exact own_of_classOf hq (hcoh q hq) (hok q hq) h3 h2
+      · have hvT : HasV (dataOf r) v (.ADTType q.d []) :=
+          hret ▸ (call_ty' hO hty hS hP 1).1 s hs hp [] _ v (by rw [hps]; exact .cons hu .nil) (hcall _)
+        exact own_of_classOf hq (hcoh q hq) (hok q hq) hvT (hpo 1 u v (by rw [hqg]; exact hcall _) hvT).1
+    · next hncls =>
+      have hc := (Bool.or_eq_true_iff.mp hc).resolve_right fun h => by
+        rcases hown with h' | ⟨h', -⟩
+        · exact hncls h'
+        · rw [h'] at h; cases h
+      rcases Bool.or_eq_true_iff.mp hc with hc | hc
       · rcases Bool.or_eq_true_iff.mp hc with hc | hc
         · exact own_of_qFree hc ((call_ty' hO hty hS hP 1).1 s hs hp [] vs v hvs (hcall _))
         · rw [linkGraph_none hQ hc] at hg
@@ -287,12 +299,42 @@ theorem graphOwn_link (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
     rw [← hqg, linkGraph_abs H.base h6 h1]
     simp
 
-/-- The clauses of the calls of `J` whose results are of the quotients `qs`, where the graph of the link and
-the bodies of the functions of the query give own values. -/
-def callLinkX (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) :
-    List (Smtm.SmtTerm × Smtm.SmtTerm) → List Smtm.SmtTerm :=
-  if ownAnswersB R r L qs && ownProgB (dataOf r) (sigsR r) qs 10000 (linkProgram R r L) then
-    callX r qs
-  else fun _ => []
+/-- The functions of the query whose results aren't known to be own: those that the graph answers with other values, as
+the representations of constructions, and those whose bodies use these other than in the arguments of class functions. -/
+def looseFns (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) : List Id :=
+  let D := dataOf r
+  let S := sigsR r
+  let P := linkProgram R r L
+  let fns := S.filter fun s => !s.prop && !qs.any (·.g == s.name)
+  let rec go : Nat → List Id → List Id
+    | 0, N => N
+    | n + 1, N =>
+      let N' := (fns.filter fun s => !N.contains s.name && !ownFnB D S qs N 10000 P s).map (·.name)
+      if N'.isEmpty then N else go n (N' ++ N)
+  go (S.length + 1) ((fns.filter fun s => !(qFree D qs s.ret || noAnswerB R L s.name || dispOwnB R r L qs s.name)).map (·.name))
+
+/-- The quotients `qs` and the functions `looseFns`, where the graph of the link and the bodies of the other functions
+of the query give own values. -/
+def ownClasses (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) : List ClassSig × List Id :=
+  if qs.isEmpty then ([], []) else
+  let N := looseFns R r L qs
+  if ownAnswersB R r L qs N && ownProgB (dataOf r) (sigsR r) qs N 10000 (linkProgram R r L) then (qs, N) else ([], [])
+
+omit [FunTyping] [ByResults] in
+/-- What `ownClasses` checks. -/
+theorem ownClasses_spec {R : InputRead} {r : TermSteps} {L : Link} {qs : List ClassSig} (h : (ownClasses R r L qs).1 ≠ []) :
+    (ownClasses R r L qs).1 = qs ∧ ownAnswersB R r L qs (ownClasses R r L qs).2 = true ∧
+      ownProgB (dataOf r) (sigsR r) qs (ownClasses R r L qs).2 10000 (linkProgram R r L) = true := by
+  unfold ownClasses at h ⊢
+  dsimp only at h ⊢
+  split at h
+  · exact absurd rfl h
+  next h1 =>
+  split at h
+  swap
+  · exact absurd rfl h
+  next h2 =>
+  rw [ite_eq_right h1, ite_eq_left h2]
+  exact ⟨rfl, Bool.and_eq_true_iff.mp h2⟩
 
 end Inox.Certify

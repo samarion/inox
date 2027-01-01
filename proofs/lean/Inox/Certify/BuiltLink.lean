@@ -675,7 +675,7 @@ theorem veq_prim (hO : O.Sound) {P : Program} {v w : Value} (hv : Inox.Encoded.I
 /-- **The solver may unfold a call on values that are built in place with their representations.** -/
 theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : R.QuotientsOk O C)
+    {pc : Bool} (hA : R.QuotientsOk O C pc)
     (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O)) {W : List Id}
     (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true)
     (hS : SigOk (dataOf r) (sigsR r))
@@ -852,7 +852,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     have := List.all_eq_true.mp (List.all_eq_true.mp c21' rd hrd) g' hg'
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Inox.Quotient.readB_eq, Bool.not_eq_true'] at this
     exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩
-  have hB := hA.builts B ⟨List.contains_iff_mem.mp c2, hrf, tparams, xs, pts, ret, body, body1,
+  have hB := hA.builts B ⟨List.contains_iff_mem.mp c2, hrf, tparams, xs, pts, ret, body, body1, body1,
     rds.map fun rd => ((rd.z, rd.arg, rd.g), rd.tps), hlk', hl1, by
       have e : O.resolve (bind_types tparams tps1 tenv) ret = _ := resolve_tyAt hO (hTy bs) c17
       show cmpT _ _ (O.resolve (bind_types tparams tps1 tenv) ret) = true
@@ -860,7 +860,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     by simp [B], hnamed, hsame, c20, by simpa [Function.comp_def] using exprsApart_nodup c21, hpl, fun g' hg' => by
       have := List.all_eq_true.mp c22 g' hg'
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Inox.Quotient.readB_eq, Bool.not_eq_true'] at this
-      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩, hbody1, by
+      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩, hbody1, .inl rfl, by
       obtain ⟨q, hq, e⟩ := List.any_eq_true.mp c27
       simp only [Bool.and_eq_true, beq_iff_eq] at e
       obtain ⟨e1, e2⟩ := e
@@ -944,7 +944,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
 /-- The functions of `quotBuilts` have `BuiltOk`. -/
 theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : R.QuotientsOk O C)
+    {pc : Bool} (hA : R.QuotientsOk O C pc)
     (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O))
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O (dataOf r) (sigsR r)

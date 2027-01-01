@@ -1793,14 +1793,27 @@ theorem lookup_append_other : ∀ {ids : List Id} {vs : List Value} {bs vars : L
     · cases hb
     · cases hb
 
+/-- A value of a sort with an equality of its own that is equal to itself is the same as itself
+(`selfSame_of_valueEq`, which is above this file). -/
+theorem selfSame_of_valueEq' {O : Oracle} {P : Program} (hO : O.Sound) {s : Id} {tps : List Ty} {c : Id} {t : List Ty}
+    {xs : List Value} {Fs : List Ty} (hs : sortEq (pSs P) s = true)
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (hv : ∃ m, O.value_eq P m (.ADTV c t xs) (.ADTV c t xs) = .Ok true) :
+    SelfSame O P (.ADTV c t xs) := by
+  intro qa _ n
+  by_cases hn : 0 < n
+  · exact ((sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)).eq hn hs hF).2 hv
+  · exact same_zero (by omega) _ _
+
 /-- The parameters of `inhabited` types have values of their types (`Inhab`), which the oracle
 gives them. -/
 theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {nf : Bool} (hNF : nf = true → O.NoOpaque P) {pt : Bool} (hP : pt = true → partialFns P = true) {n : Nat} :
-    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) n [] false T) = true →
+    {nf : Bool} (hNF : nf = true → O.NoOpaque P) {pt : Bool} (hP : pt = true → partialFns P = true)
+    {qe : Bool → Id → List Ty → List Ty → Bool} (hqe : ∀ r s tps Fs, qe r s tps Fs = true → QeOk O P r s tps Fs) {n : Nat} :
+    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) qe n [] false T) = true →
       ∃ vs, List.Forall₂ (fun v p => match p with | .Param _ T => Inhab O P T v) vs ps ∧
         ∀ E, O.params_have_types P (.Env [] E) vs ps = true := by
-  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) n [] false T) = true →
+  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabitedR nf pt (pCs P) (pSs P) qe n [] false T) = true →
       ∃ vs, List.Forall₂ (fun v p => match p with | .Param _ T => Inhab O P T v) vs ps ∧
         ∀ E, O.DetC QEquiv.SQ (.params_have_types P (.Env [] E) vs ps) true := by
     intro ps
@@ -1810,7 +1823,7 @@ theorem inhabited_params_inhab {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
       obtain ⟨x, T⟩ := p
       intro h
       simp only [List.all_cons, Bool.and_eq_true] at h
-      obtain ⟨v, hv⟩ := (inhabitedR_typed hO hTW (fun h => hTW.admitsConsts (hNF h)) hP n [] false T h.1).imp fun _ h => h.1
+      obtain ⟨v, hv⟩ := (inhabitedR_typed hO hTW (fun h => hTW.admitsConsts (hNF h)) hP hqe n [] false T h.1).imp fun _ h => h.1
       obtain ⟨vs, hf, h2⟩ := ihp h.2
       exact ⟨v :: vs, .cons hv hf, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ (hv.2 E), hqa.2 _ _ (h2 _), Bool.and_self]⟩
@@ -1822,8 +1835,8 @@ of its parameters (`inhabited_params_inhab`) holds, as it is not skipped, where 
 or `nx` finds that it has a value (`ValuedAt`), and so do the parts of its body (`conjs_holds`),
 which mention none of its parameters and so hold in the environment of the quantifier. -/
 theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} (hTW : O.TypingWF P)
-    (hcs : pCs Pi = pCs P) (hss : pSs Pi = pSs P) {total : Bool}
-    (hpf : total = true → partialFns P = false) {f : Int} {env : Env} (hty : env_types env = [])
+    (hcs : pCs Pi = pCs P) (hss : pSs Pi = pSs P) (hgt : ∀ GT, GTOk Pi GT → GTOk P GT) {total : Bool}
+    (hpf : total = true → partialFns P = false) (hpt : total = false → partialFns P = true) {f : Int} {env : Env} (hty : env_types env = [])
     {nx : QInsts} (hNx : NoStuckAt nx Gs O P env)
     {q a : Expr} (ha : a ∈ closedQ total nx Pi q) (hq : ftruth Gs O P f env q = .Ok true) :
     ∃ m : Int, 0 ≤ m ∧ ftruth Gs O P m env a = .Ok true := by
@@ -1835,8 +1848,22 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
       simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
       obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
       obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.1
+      have hqe : ∀ r s tps Fs, selfQe nx.selfEq Pi r s tps Fs = true → QeOk O P r s tps Fs := fun r s tps Fs h => by
+        simp only [selfQe, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+        obtain ⟨h1, h2⟩ := h
+        refine ⟨?_, fun hr args c xs hea hsq hct hty => ?_⟩
+        · obtain ⟨e1, GT, hGT, e2⟩ := eqEvB_ok h1
+          exact ⟨hcs ▸ hss ▸ e1, GT, hgt GT hGT, hss ▸ e2⟩
+        · rcases h2 with h2 | ⟨hse1, hcmp⟩
+          · rw [hr] at h2; cases h2
+          · have hcs' : Inox.Quotient.cmpSorts Pi = Inox.Quotient.cmpSorts P :=
+              Inox.Quotient.cmpSorts_congr (by cases Pi; cases P; exact hcs) (by cases Pi; cases P; exact hss)
+            obtain ⟨m, hm⟩ := hNx.2.2 hse1 [] _ _ (hTW.detC _ _ (hty [])) (by
+              rw [← hcs']; simpa [erase, hea] using hcmp)
+            exact selfSame_of_valueEq' hO hsq hct ⟨m, hm⟩
       rw [hcs, hss] at hn
-      obtain ⟨vs, hinh, hvs⟩ := inhabited_params_inhab hO hTW hNx.2 (pt := false) (by simp) ps hn
+      obtain ⟨vs, hinh, hvs⟩ := inhabited_params_inhab hO hTW hNx.2.1
+        (fun h => hpt (by simpa using h)) hqe ps hn
       rw [Inox.FMono.ftruth_forall] at hq
       have ht := (Inox.FLocal.asmC_true_iff hO).1 hq
       cases env with
@@ -2074,7 +2101,8 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps ∧
+      (∀ GT, GTOk Pc GT → GTOk Ps GT) ∧ (S.total = false → partialFns Ps = true))
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -2206,8 +2234,8 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
       exact ⟨max fuel B', hm⟩
     · obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp h
       obtain ⟨m, hm0, hm⟩ := closedQ_holds hO hTW
-        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2.1)
-        (fun ht => hC.totalP ht) hty hNx ha hq
+        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2.1) hPc.2.2.2.1
+        (fun ht => hC.totalP ht) hPc.2.2.2.2 hty hNx ha hq
       exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
         n a q' m hm0 hT hh hm
     · split at h

@@ -1127,10 +1127,10 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   obtain ⟨B1, hj1, hB1⟩ := hdec _ _ hvk1
   exact ⟨B1, hj1, hB1, hcd _ hhas1⟩
 
-/-- A proposition under assumptions has no applications of the function values of the query at
+/-- A proposition or a call under assumptions has no applications of the function values of the query at
 Boolean literals that `boolAppsT` reads. -/
-theorem boolAppsT_of_pchain {q : Expr} (h : pchain q = true) : Inox.Bridge.boolAppsT q = [] := by
-  cases q <;> simp_all [pchain, Inox.FMono.propForm, Inox.Bridge.boolAppsT, Inox.Bridge.boolApps]
+theorem boolAppsT_of_qchain {q : Expr} (h : qchain q = true) : Inox.Bridge.boolAppsT q = [] := by
+  cases q <;> simp_all [qchain, Inox.FMono.propForm, Inox.Bridge.boolAppsT, Inox.Bridge.boolApps]
 
 /-- What the link theorem gives of the lambdas of the link: the link `L` is `L0` with or without
 its refinements of results, at some values `inBs` of the input, the lowering of the expressions of

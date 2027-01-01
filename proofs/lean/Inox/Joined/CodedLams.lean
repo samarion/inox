@@ -30,6 +30,17 @@ are accepted.
 namespace Inox.Joined
 open Inox.Semantics Inox.Lowered
 
+/-- The operands of the operations on values (`kids`), on sets, bags and maps (`collKids`), and on propositions. -/
+def operandsIn (e : Expr) : List Expr :=
+  match kids e, collKids e with
+  | some (_, es), _ | none, some (_, es) => es
+  | none, none => match e with
+    | .PropNot a => [a]
+    | .PropAnd es | .PropOr es => es
+    | .PropImplies a b | .PropEquals a b | .PropAssume a b | .ExtEquals a b => [a, b]
+    | .PropIf a b c | .MapMerge a b c => [a, b, c]
+    | _ => []
+
 /-- The lambdas of `e` that are not applied where they are written, `n` deep. -/
 def codedLamsE : Nat → Expr → List (List Param × Expr)
   | 0, _ => []
@@ -43,9 +54,7 @@ def codedLamsE : Nat → Expr → List (List Param × Expr)
       (match f with
         | .Lambda _ b => codedLamsE n b
         | f => codedLamsE n f) ++ es.flatMap (codedLamsE n)
-    | e => match kids e with
-      | some (_, es) => es.flatMap (codedLamsE n)
-      | none => []
+    | e => (operandsIn e).flatMap (codedLamsE n)
 
 /-- The functions that `e` calls, `n` deep. -/
 def calledE : Nat → Expr → List Id
@@ -59,9 +68,7 @@ def calledE : Nat → Expr → List Id
     | .Lambda _ b | .Forall _ b => go [b]
     | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => go [a]
     | .Application f es => go (f :: es)
-    | e => match kids e with
-      | some (_, es) => go es
-      | none => []
+    | e => go (operandsIn e)
 
 /-- The bodies of the functions `fs` of `funs`. -/
 def calledBodies (funs : List FunDef) (fs : List Id) : List Expr := fs.filterMap fun f =>
@@ -103,9 +110,7 @@ def divisorsE : Nat → Expr → List (Nat × Expr)
     | .Application f es => go (f :: es)
     | e => (match divOf? e with
         | some (i, _, d) => [(i, d)]
-        | none => []) ++ match kids e with
-      | some (_, es) => go es
-      | none => []
+        | none => []) ++ go (operandsIn e)
 
 /-- The divisors in the bodies of the lambdas `InputRead.codedLams`. -/
 def InputRead.codedDivs (R : InputRead) : List (Nat × Expr) := R.codedLams.flatMap fun q => divisorsE 1000 q.2
@@ -135,9 +140,7 @@ def unintsE : Nat → Expr → List (Id × List Ty)
     | .Lambda _ b | .Forall _ b => go [b]
     | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => go [a]
     | .Application f es => go (f :: es)
-    | e => match kids e with
-      | some (_, es) => go es
-      | none => []
+    | e => go (operandsIn e)
 
 /-- The uninterpreted functions that the constraints of the input call, or the bodies of the functions that
 these call, through others or not, with their type arguments. -/

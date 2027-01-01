@@ -31,7 +31,7 @@ theorem isSome_orElse_right {α : Type} {a b : Option α} (h : b.isSome = true) 
   | none => exact h
   | some _ => rfl
 
-theorem isSome_findSome? {α β : Type} {f : α → Option β} {l : List α} {a : α} (ha : a ∈ l) (h : (f a).isSome = true) :
+theorem isSome_findSome?_of_mem {α β : Type} {f : α → Option β} {l : List α} {a : α} (ha : a ∈ l) (h : (f a).isSome = true) :
     (l.findSome? f).isSome = true :=
   List.findSome?_isSome_iff.mpr ⟨a, ha, h⟩
 
@@ -130,10 +130,13 @@ theorem armsWhy_accepts [ByResults] {certificate : Logos.Sexp} {checked : Checke
   unfold armsWhy
   have hL := List.mem_map_of_mem (f := fun R => (R, Thunk.mk fun _ => Link.choose certificate checked R r)) hR
   rcases h with h | h | h | h
-  · exact isSome_orElse_left (isSome_findSome? hL h)
-  · exact isSome_orElse_right (isSome_orElse_left (isSome_findSome? hR h))
-  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome? hL h)))
-  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_findSome? hL h)))
+  · exact isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hL h))
+  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hR h)))
+  · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_orElse_left (isSome_findSome?_of_mem hL h))))
+  · cases ho : opensCaptured R
+    · exact isSome_orElse_right (isSome_orElse_right (isSome_orElse_right (isSome_orElse_right
+        (isSome_findSome?_of_mem (List.mem_filter.mpr ⟨hL, by simp only [ho, Bool.not_false]⟩) h))))
+    · exact isSome_orElse_left (isSome_findSome?_of_mem (List.mem_filter.mpr ⟨hL, by simp only [ho]⟩) h)
 
 theorem isSome_inOrder_left {swap : Bool} {a b : Option String} (h : a.isSome = true) : (inOrder swap a b).isSome = true := by
   cases swap
@@ -161,7 +164,7 @@ theorem inputSolutionWhy_accepts [ByResults] {certificate : Logos.Sexp} {checked
   unfold inputSolutionWhy
   rw [ha]
   refine isSome_orElse_right (isSome_orElse_right (isSome_inOrder_left ?_))
-  exact isSome_findSome? (a := some b) (by cases b <;> simp) (isSome_findSome? hh (isSome_orElse_left h2))
+  exact isSome_findSome?_of_mem (a := some b) (by cases b <;> simp) (isSome_findSome?_of_mem hh (isSome_orElse_left h2))
 
 /-- A certificate is accepted where one of the certificates that it is read as is, for the classes of function values
 that don't go by results. -/
@@ -171,7 +174,7 @@ theorem certify_of_inputSolutionWhy {certificate c : Logos.Sexp} (hc : c ∈ cer
   have h1 : (solutionWhyWith false c).isSome = true := by
     unfold solutionWhyWith
     exact isSome_orElse_left (isSome_orElse_left h)
-  refine isSome_findSome? hc ?_
+  refine isSome_findSome?_of_mem hc ?_
   split
   · exact isSome_orElse_right h1
   · exact isSome_orElse_left h1
@@ -186,7 +189,7 @@ theorem certify_of_partialWhy {certificate c : Logos.Sexp} (hc : c ∈ certifica
     unfold partialWhy
     rw [hT]
     exact isSome_orElse_left h
-  refine isSome_findSome? hc ?_
+  refine isSome_findSome?_of_mem hc ?_
   split
   · exact isSome_orElse_left h1
   · exact isSome_orElse_right h1

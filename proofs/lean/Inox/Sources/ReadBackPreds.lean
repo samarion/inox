@@ -2,6 +2,7 @@
 module
 
 public import Inox.Sources.ReadBackProps
+public import Inox.Sources.ReadBackSafe
 public import Inox.Sources.ReadBackQ
 public import Inox.Joined.LinkPreds
 import all Inox.Semantics
@@ -33,7 +34,7 @@ printed proposition reads back as one of the fragment of the same translation (`
   (`quantsAll`), as the reader keeps the parameters of the quantifiers (`forallReads`) and assumes
   the conjuncts of a condition in turn (`assumeEach`);
 * where the proposition is a chain of assumptions around a proposition of the form of `propForm`
-  (`propChain`), so is its reading (`pchain`), unless it reads as a Boolean, which `inferQ`
+  (`propChain`), so is its reading (`qchain`), unless it reads as a Boolean, which `inferQ`
   accepts (`printsP_reads`).
 
 So `propQueryB` or `inferQ` accepts each term of the query, and each base clause that is the
@@ -42,7 +43,7 @@ or of a printed proposition of the query passes `plainBaseB` or `propBaseQ`.
 
 What this leaves out: a base clause that is the translation of a proposition that a printed
 proposition of the query assumes (`pcondsE` of the reading), and a query that is a bare call of a
-predicate or a chain of assumptions around one (`propChain` excludes them), which `pchain` refuses
+predicate or a chain of assumptions around one (`propChain` excludes them), which `qchain` refuses
 and `inferQ` too.
 -/
 
@@ -54,7 +55,6 @@ open Smtm
 open Inox.Model
 open Inox.Semantics
 open Inox.Fresh
-open Inox.Joined (pchain)
 
 set_option linter.unusedSectionVars false
 set_option linter.unusedSimpArgs false
@@ -99,9 +99,11 @@ theorem quantsAllB_of {ok : List Param → Bool} :
     simp only [quantsAllB, Bool.and_eq_true]
     exact ⟨h e List.mem_cons_self, quantsAllB_of fun x hx => h x (List.mem_cons_of_mem _ hx)⟩
 
-/-- The proposition `e` is a chain of assumptions around a proposition of the form of `propForm`. -/
+/-- The proposition `e` is a chain of assumptions around a proposition of the form of `propForm`
+or a call of a function of no type arguments. -/
 def propChain : Expr → Bool
   | .PropAssume _ b => propChain b
+  | .FunctionInvocation _ [] _ => true
   | e => Inox.FMono.propForm e
 
 /-! ## Quantifiers of the readings -/
@@ -191,39 +193,90 @@ theorem propE_foldr (al : BackHints) (b : Expr) :
   | [] => rfl
   | p :: ps => by simp only [List.foldr_cons, propE_assumeOf, propE_foldr al b ps]
 
-theorem pchain_assumeOf (al : BackHints) (p : Expr) {b : Expr} (h : pchain b = true)
-    (hb : al.propE b = true) : pchain (assumeOf al p b) = true := by
+theorem qchain_assumeOf (al : BackHints) (p : Expr) {b : Expr} (h : qchain b = true)
+    (hb : al.propE b = true) : qchain (assumeOf al p b) = true := by
   unfold assumeOf
   split
-  · simpa only [pchain] using h
-  · rw [if_pos (by simp [hb])]; simpa only [pchain] using h
+  · simpa only [qchain] using h
+  · rw [if_pos (by simp [hb])]; simpa only [qchain] using h
 
-theorem pchain_foldr (al : BackHints) {b : Expr} (h : pchain b = true) (hb : al.propE b = true) :
-    ∀ ps : List Expr, pchain (ps.foldr (assumeOf al) b) = true
+theorem qchain_foldr (al : BackHints) {b : Expr} (h : qchain b = true) (hb : al.propE b = true) :
+    ∀ ps : List Expr, qchain (ps.foldr (assumeOf al) b) = true
   | [] => h
-  | p :: ps => pchain_assumeOf al p (pchain_foldr al h hb ps) (by rw [propE_foldr]; exact hb)
+  | p :: ps => qchain_assumeOf al p (qchain_foldr al h hb ps) (by rw [propE_foldr]; exact hb)
 
-theorem pchain_assumeEach (al : BackHints) {b : Expr} (h : pchain b = true)
-    (hb : al.propE b = true) : ∀ ps : List Expr, pchain (assumeEach al ps b) = true
+theorem qchain_assumeEach (al : BackHints) {b : Expr} (h : qchain b = true)
+    (hb : al.propE b = true) : ∀ ps : List Expr, qchain (assumeEach al ps b) = true
   | [] => h
   | p :: ps => by
     simp only [assumeEach]
     split
-    · simpa only [pchain] using pchain_foldr al h hb ps
-    · simpa only [pchain] using pchain_assumeEach al h hb ps
+    · simpa only [qchain] using qchain_foldr al h hb ps
+    · simpa only [qchain] using qchain_assumeEach al h hb ps
 
-/-- A chain of assumptions around a proposition holds in the reading `QH` only as it evaluates. -/
-theorem qhOnly_of_pchain {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} :
-    ∀ {x : Expr}, pchain x = true → qhOnly D S Γ x = false
-  | x, h => by
+/-- A chain of assumptions around a proposition, or around a call of a predicate (`propE`), holds
+in the reading `QH` only as it evaluates: the signatures of the predicates say nothing of where the
+applications of function values fail (`hF`). -/
+theorem qhOnly_of_qchain {al : BackHints} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    (hP : ∀ f s, findSig S f = some s → s.prop = false → al.props.contains f = false)
+    (hF : ∀ f s, findSig S f = some s → s.prop = true → s.fail = false ∧ s.codeFail = false) :
+    ∀ {x : Expr}, qchain x = true → al.propE x = true → qhOnly D S Γ x = false
+  | x, h, he => by
     cases x
     case PropAssume p b =>
-      have := qhOnly_of_pchain (D := D) (S := S) (Γ := Γ) (x := b) (by simpa only [pchain] using h)
+      have := qhOnly_of_qchain (D := D) (S := S) (Γ := Γ) hP hF (x := b)
+        (by simpa only [qchain] using h) (by simpa only [BackHints.propE] using he)
       simp only [qhOnly, Bool.or_eq_false_iff] at this ⊢
       exact ⟨by simpa only [hasFnEq] using this.1, by simp [reflQ]⟩
-    all_goals (simp only [pchain, Inox.FMono.propForm] at h; first | (simp [qhOnly, hasFnEq, reflQ]; done) | rfl | cases h)
+    case FunctionInvocation f tps args =>
+      cases tps with
+      | cons _ _ => simp [BackHints.propE] at he
+      | nil =>
+        simp only [BackHints.propE] at he
+        have hfs : failS S f = false ∧ codeFailS S f = false := by
+          simp only [failS, codeFailS]
+          cases hs : findSig S f with
+          | none => exact ⟨rfl, rfl⟩
+          | some s =>
+            have hp : s.prop = true := by
+              cases hsp : s.prop
+              · rw [hP f s hs hsp] at he; cases he
+              · rfl
+            exact hF f s hs hp
+        simp [qhOnly, hasFnEq, reflQ, hfs.1, hfs.2]
+    all_goals (simp only [qchain, Inox.FMono.propForm] at h; first | (simp [qhOnly, hasFnEq, reflQ]; done) | rfl | cases h)
 
 end Reads
+
+/-! ## The round trip of the propositions -/
+
+section Round
+
+variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Sig}
+  {Γ : List (Id × Ty)}
+
+/-- The quantifiers that Inox prints are safe where the facts of their readings hold
+(`quantSafe`). -/
+theorem quantsSafe (hR : ReadsBack tl al D S Γ) : QuantsSafe tl al D S Γ :=
+  fun _ _ hq hf => quantSafe hR hq hf
+
+/-- **The round trip of the propositions.** A proposition of the fragment that Inox prints, which
+is of the fragment where the facts `Φ` hold, reads back from the term that Inox prints of it as a
+proposition of the fragment where the readings `Φ'` of the facts hold, which translates to the same
+term; and its facts read as those of its reading. -/
+theorem propReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+    {pc : Bool} {Φ Φ' : List (Expr × Bool)} (hf : pinferF D S pc Φ Γ e = true)
+    (hΦ : FactsRead tl al D S Γ Φ Φ') : PReads tl al D S Γ pc Φ' e :=
+  propReadsQ hR (quantsSafe hR) hp hf hΦ
+
+/-- `propReads`, of a proposition read where no facts hold (`pinfer`). -/
+theorem pinferReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+    {pc : Bool} (hf : pinfer D S pc Γ e = true) :
+    pinfer D S pc Γ (back tl al (trM D S Γ e)) = true ∧
+      tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e :=
+  pinferReadsQ hR (quantsSafe hR) hp hf
+
+end Round
 
 /-! ## Readings of printed propositions -/
 
@@ -324,11 +377,11 @@ theorem rd_call (hR : ReadsBack tl al D S Γ) {f : Id} {args : List Expr}
 
 /-- The reading of `e` has the quantifiers that `ok` accepts, in the propositions that it assumes
 and in its conjuncts too, where `e` has (`quantsAll`), and it is a chain of assumptions around a
-proposition (`pchain`) where `e` is (`propChain`) and it reads as a proposition. -/
+proposition (`qchain`) where `e` is (`propChain`) and it reads as a proposition. -/
 def QR (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   (∀ ok, quantsAll ok e = true → QOKC ok (rd tl al D S Γ e)) ∧
-    (propChain e = true → al.propE (rd tl al D S Γ e) = true → pchain (rd tl al D S Γ e) = true)
+    (propChain e = true → al.propE (rd tl al D S Γ e) = true → qchain (rd tl al D S Γ e) = true)
 
 /-- `QR` of the propositions below the size `n`. -/
 def QBelow (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
@@ -336,8 +389,8 @@ def QBelow (tl : List native_String) (al : BackHints) (D : List Data) (S : List 
   ∀ e, sizeOf e < n → PPrintable tl al D S Γ e → ∀ pc Φ Φ', pinferF D S pc Φ Γ e = true →
     FactsRead tl al D S Γ Φ Φ' → QR tl al D S Γ e
 
-theorem pchain_propForm {x : Expr} (h : Inox.FMono.propForm x = true) : pchain x = true := by
-  cases x <;> simp_all [pchain, Inox.FMono.propForm]
+theorem qchain_propForm {x : Expr} (h : Inox.FMono.propForm x = true) : qchain x = true := by
+  cases x <;> simp_all [qchain, Inox.FMono.propForm]
 
 theorem qr_seq (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : QBelow tl al D S Γ n) {pc r : Bool} :
     ∀ {es : List Expr} {Φ Φ' : List (Expr × Bool)}, (∀ e ∈ es, sizeOf e < n ∧ PPrintable tl al D S Γ e) →
@@ -575,12 +628,12 @@ theorem qr_assume (hR : ReadsBack tl al D S Γ) {p b : Expr}
     have hch' : propChain b = true := by simpa only [propChain] using hch
     split
     · split_ifs
-      · intro hpe; rw [propE_assumeEach] at hpe; exact pchain_assumeEach al (gb.2 hch' hpe) hpe _
-      · intro hpe; rw [propE_assumeOf] at hpe; exact pchain_assumeOf al _ (gb.2 hch' hpe) hpe
+      · intro hpe; rw [propE_assumeEach] at hpe; exact qchain_assumeEach al (gb.2 hch' hpe) hpe _
+      · intro hpe; rw [propE_assumeOf] at hpe; exact qchain_assumeOf al _ (gb.2 hch' hpe) hpe
     · split_ifs
-      · intro hpe; rw [propE_assumeEach] at hpe; exact pchain_assumeEach al (gb.2 hch' hpe) hpe _
-      · intro hpe; simp only [BackHints.propE] at hpe; simpa only [pchain] using gb.2 hch' hpe
-    · intro hpe; rw [propE_assumeOf] at hpe; exact pchain_assumeOf al _ (gb.2 hch' hpe) hpe
+      · intro hpe; rw [propE_assumeEach] at hpe; exact qchain_assumeEach al (gb.2 hch' hpe) hpe _
+      · intro hpe; simp only [BackHints.propE] at hpe; simpa only [qchain] using gb.2 hch' hpe
+    · intro hpe; rw [propE_assumeOf] at hpe; exact qchain_assumeOf al _ (gb.2 hch' hpe) hpe
 
 private theorem qr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : QBelow tl al D S Γ n) :
     QBelow tl al D S Γ (n + 1) := by
@@ -589,7 +642,7 @@ private theorem qr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : QBelow tl 
   cases hp with
   | bool hp hk =>
     exact ⟨fun ok _ => qokc_bool hR hp hk, fun _ h => by rw [(readsAsTop hR hp hk).2.2.1] at h; cases h⟩
-  | all hq _ =>
+  | all hq =>
     simp only [pinferF, Bool.and_eq_true] at hf
     obtain ⟨ps', q', hrd, hpp, -, -⟩ := forallReads hR hq hf.1.1
     obtain rfl := paramPairs_inj hpp
@@ -605,7 +658,7 @@ private theorem qr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : QBelow tl 
   | call hprop happ _ =>
     simp only [QR]; rw [rd_call hR hprop happ hf]
     exact ⟨fun ok _ => qokc_leaf (by simp [quantsB]) (by simp [pcondsE]) (fun _ => ⟨by simp, by simp⟩),
-      fun h _ => by simp [propChain, Inox.FMono.propForm] at h⟩
+      fun _ _ => rfl⟩
   | assume hc hb => exact qr_assume hR ih' hc hb hf hΦ
 
 private theorem qr_below (hR : ReadsBack tl al D S Γ) : ∀ n, QBelow tl al D S Γ n
@@ -616,7 +669,7 @@ private theorem qr_below (hR : ReadsBack tl al D S Γ) : ∀ n, QBelow tl al D S
 reads with quantifiers that `ok` accepts, in the propositions that it assumes and in its conjuncts
 too, where its own quantifiers and those of its conditions are (`quantsAll`); and, where it is a
 chain of assumptions around a proposition (`propChain`) that reads as a proposition, its reading is
-one too (`pchain`). -/
+one too (`qchain`). -/
 theorem quantsReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
     {pc : Bool} {Φ Φ' : List (Expr × Bool)} (hf : pinferF D S pc Φ Γ e = true)
     (hΦ : FactsRead tl al D S Γ Φ Φ') : QR tl al D S Γ e :=
@@ -642,10 +695,12 @@ def PrintsP (tl : List native_String) (al : BackHints) (D : List Data) (S : List
 
 /-- A printed proposition of the query reads as an expression of `QTy` (`inferQ`) or as one
 that passes the checks of `propQueryB`, of the translation of the proposition. -/
-theorem printsP_reads (hR : ReadsBack tl al D S Γ) {s : Term} {e : Expr}
+theorem printsP_reads (hR : ReadsBack tl al D S Γ)
+    (hF : ∀ f s, findSig S f = some s → s.prop = true → s.fail = false ∧ s.codeFail = false)
+    {s : Term} {e : Expr}
     (h : PrintsP tl al D S Γ ok s e) :
     ((inferQ D S Γ (back tl al (__eo_to_smt s))).isSome = true ∨
-      (pchain (back tl al (__eo_to_smt s)) && pinfer D S true Γ (back tl al (__eo_to_smt s)) &&
+      (qchain (back tl al (__eo_to_smt s)) && pinfer D S true Γ (back tl al (__eo_to_smt s)) &&
         quantsB ok (back tl al (__eo_to_smt s)) &&
         (pcondsE (back tl al (__eo_to_smt s))).all (quantsB ok) &&
         !qhOnly D S Γ (back tl al (__eo_to_smt s))) = true) ∧
@@ -660,11 +715,24 @@ theorem printsP_reads (hR : ReadsBack tl al D S Γ) {s : Term} {e : Expr}
     have hch := qr.2 hc hpe
     have hqk := (qr.1 ok hq).1
     simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true']
-    exact ⟨⟨⟨⟨hch, pr.1⟩, hqk.1⟩, hqk.2⟩, qhOnly_of_pchain hch⟩
+    exact ⟨⟨⟨⟨hch, pr.1⟩, hqk.1⟩, hqk.2⟩, qhOnly_of_qchain hR.props hF hch hpe⟩
   · left
     have i := pr.2.2.1.1.resolve_left hpe
     simp only [rd] at i
     rw [inferQ_of_infer i]; rfl
+
+/-- The predicates of the certificate say nothing of where the applications of function values
+fail: their signatures are those of their equations (`sigOf`). -/
+theorem sigsR_propFail (r : TermSteps) :
+    ∀ f s, findSig (sigsR r) f = some s → s.prop = true → s.fail = false ∧ s.codeFail = false := by
+  intro f s hs hp
+  have hm := (findSig_spec hs).1
+  simp only [sigsR, List.mem_append] at hm
+  rcases hm with hm | hm
+  · simp only [sigsOf, List.mem_map] at hm
+    obtain ⟨e, -, rfl⟩ := hm
+    simp only [sigOf]; split <;> exact ⟨rfl, rfl⟩
+  · rw [freeSigs_prop r s hm] at hp; cases hp
 
 /-- **The converse of `predsCheckP`.** Where the predicates' bodies have quantifiers that `ok`
 accepts, each term of the query is one that Inox prints of an expression of `QTy` (`PrintsQ`) or
@@ -689,12 +757,12 @@ theorem predsCheckP_of_prints {r : TermSteps} (hT : r.tuples = tl) (hA : appIds 
   · obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hq'
     rcases hq s hs with ⟨e, he⟩ | ⟨e, he⟩
     · exact .inl (inferQ_back_of hR he)
-    · rcases (printsP_reads hR he).1 with h | h
+    · rcases (printsP_reads hR (sigsR_propFail r) he).1 with h | h
       · exact .inl h
       · exact .inr (by simpa only [propQueryB] using h)
   · rcases hb t ht with ⟨s, hs, e, he, hbt⟩ | ⟨s, hs, e, he, hte⟩
     · exact .inl (plainBaseB_of hR hs he hbt)
-    · obtain ⟨h1, h2⟩ := printsP_reads hR he
+    · obtain ⟨h1, h2⟩ := printsP_reads hR (sigsR_propFail r) he
       rcases h1 with h | h
       · left
         simp only [plainBaseB, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
