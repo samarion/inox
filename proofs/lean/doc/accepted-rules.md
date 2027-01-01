@@ -219,8 +219,11 @@ is `InOrder` without what the blockers of such targets mention, and suffices for
 where the steps depend on each other, `arranged` leaves out of the blockers of these targets what they say of the
 constants of the loops (`cutLoops`), and has their clauses as facts. `acyclic_cutLoops` and `cutLoops_fresh`
 prove that the steps then have an order, and that the checker finds it; `intendedCheck_cut`, that the check of the intended model
-accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules. That the
-blockers that are left still reach the calls is not proved: it is part of `EnablesMeant`.
+accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules.
+`enablesMeant_cut` ([`Coverage/CutMeant.lean`](../Inox/Rules/Coverage/CutMeant.lean)) proves `EnablesMeant` from the shape of the steps before the cut,
+whatever the cut leaves out: each target has blockers, and the constants of these and of the definitions are those of base clauses or of steps (`ConstsGiven`).
+The checker chooses the targets that mean their calls after the cut. One whose blockers don't reach its calls any more means that one of its blockers holds,
+and what the blockers said before the cut is left as facts.
 
 Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
 proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`
@@ -264,30 +267,11 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   Where the steps have no order, `intendedCheck_of_fresh` asks of each block only that it is fresh after those before it, and of a target
   on its own that doesn't mean its calls that its blockers are about what comes before.
 
-The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
-the cut targets depends on what the cut leaves out, which Inox's rules decide.
-[`Coverage/LoopCut.lean`](../Inox/Rules/Coverage/LoopCut.lean) names that as a premise on the rules, `CutFree`: each
-conjunct that the cut drops from the blocker of a target in a loop (`droppedOf`, the conjuncts of `partsOf` that
-mention a constant of a loop) is the constant `x` of a guarded definition `defineGuarded x g rhs` of the steps whose
-guard `g` is one of the conjuncts that the cut keeps (`FreeDrop`). That is `b_free` above, which
-`LambdaTemplates.registerFunction` defines under the blocker of the call. `arranged` only cuts where `cutFreeB`
-holds (`cutFreeB_iff`), so that the certificates tell whether Inox meets it, and `LoopCut.intendedCheck_arranged`
-takes `CutFree` as a premise. That the conjuncts that are kept reach the calls is still not derived: under `b_free`,
-`enablesSemHeld` has the literals of `b_free` and its definition, and they are not there under the cut blocker.
+The first four are syntactic, and `RuleChecker` checks `hl`. `intendedCheck_cut_of_shape` and `intendedCheck_arranged_of_shape` have
+`hne` (each target has blockers) and `hg` (`ConstsGiven`) in the place of `hm`, so that all the hypotheses are on the shape of the steps.
 
-Where the cut gives an intended model, the certificates drop no other kind of conjunct. Of the 270 regression
-certificates and the input above, the first arrangement fails `intendedCheck` on two. On the input above the cut drops
-`b_free` from the blockers of its 8 call targets (`defineGuarded`, under the active blocker, which the cut keeps), and
-passes. On `tip/UNSAT/Instantiation.scala-0` the cut fails `intendedCheck` as well (the certificate also fails
-`linkCheck`): there the target is a conjunct of its own blocker through a plain definition, and the cut drops it and a
-term with two other constants of the loop. On 23 other loops of 13 inputs the first arrangement passes, and there is
-no cut; in one of them (`tip/UNSAT/Closures2.scala-3`, 30 targets) the cut would drop more than `b_free`s. (The few
-certificates that took over two minutes each are left out of this count.) `RuleChecker` counts what the cut would drop
-in its own loops, which are wider (every block of steps that depend on each other, with the later blockers too, and
-not only where the first arrangement fails): on the integration suite, `b_free` 4 times, and blockers `b` 18 and
-`s` 33 times, where the dropped conjunct is the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`); on the
-unit suite, `b` 500 and `s` 114 times. Whether the checker would cut those loops is not known from these runs: where
-the certificates have such loops, the first arrangement passes.
+The cut may leave out any conjunct. In the regression certificates it is the `b_free` above, which `LambdaTemplates.registerFunction` defines under the
+blocker of the call. In the loops that `RuleChecker` counts, which are wider, it is also the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`).
 
 `RuleChecker` checks `LoopsCut` at every refutation, for the steps of the rules, of the symbols that the instances make,
 and of the counterexamples, with the first blocker of each target. It holds at all of them, on the unit suite (1448) and the
