@@ -901,6 +901,9 @@ theorem ok_mergeCalls {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
   unfold G.mergeCalls
   refine ok_bind ok_get fun st hst => ?_
   have hgs : GFree isC st.clauses.guarded := hst.guarded
+  dsimp only
+  split
+  · exact ok_pure trivial
   refine ok_bind (Q := fun _ => True) (fun s hs => ⟨trivial, ⟨hs.paths, hs.builds, hs.reads,
     fun q hq hh => hgs q (List.mem_of_mem_take hq) hh⟩⟩) fun _ _ => ?_
   have hT : GFree isC ((st.clauses.guarded.drop k0).take (k1 - k0)) :=
