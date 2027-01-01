@@ -107,3 +107,14 @@ guard, of each path under its guard, and of the result under the start) of a fun
 the body's function back. On the regression certificates, with the rank of each function and its
 callers read off the certificate, the model gives 2,333 of the 2,343 printed rank clauses (13,102
 of 19,431 clauses in all). The checker reads them as facts.
+
+**The meanings are ranked too** (`MRanked`, `genClauses_mranked`, `genBody_mranked`): the meaning
+that the generator stores for a symbol mentions another symbol that the instance makes only if a
+meaning of that symbol was stored before. So where a symbol has one meaning, the symbols of the
+instance that its meaning mentions have their first meanings before it (`MRanked.lt`): the
+definitions `(= c meaning)` of the symbols of one meaning, which `termStepsOfW` adds as steps
+(`addDefinitions`), have an order (`meaningSteps_acyclic` in `GeneratorBridge.lean`, for the definitions that are the
+model's meanings). The order of the first meanings also orders the guarded steps
+(`Ranked.orderedBy_first`, `firstMeaning_lt_of_idxOf`), so one rank per instance covers both
+kinds. Still to link: that `Checked.defined` holds the model's meanings, and that these steps keep
+levels across instances together with the steps of the other rules.
