@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.Coverage.GeneratorMerge
+public import Inox.Rules.Coverage.GeneratorMergeCalls
 
 @[expose] public section
 
@@ -41,6 +41,84 @@ def LevelsAt (o : Ops) (X : Ctx) (n : Nat) : Prop :=
       OkAt X s.next s (recOr o n p fs ps pol) (fun s' r => Known X s' r)) ∧
     (∀ r p fs xs pol s, Inv2 X s → Free (Unclosed X s) p → (∀ x ∈ xs, Known X s x) → Result X s r →
       OkAt X s.next s (orChain o n r p fs xs pol) (fun s' res => Known X s' res ∧ Defined X s' r))
+
+/-! ## Runs that grow the state from an earlier one -/
+
+/-- `OkAt` from a state `s0` before `s`: the run of `m` from `s` keeps the invariant, grows the state
+from `s0`, and gives what `R` says (`OkAt X k s m R` is `OkFrom X k s s m R`). -/
+def OkFrom {α : Type} (X : Ctx) (k : Nat) (s0 s : St) (m : G α) (R : St → α → Prop) : Prop :=
+  Inv2 X (m s).2 ∧ Grows X k s0 (m s).2 ∧ R (m s).2 (m s).1
+
+theorem okFrom_self {α : Type} {k : Nat} {s : St} {m : G α} {R : St → α → Prop} :
+    OkFrom X k s s m R ↔ OkAt X k s m R := Iff.rfl
+
+theorem okFrom_of_okAt {α : Type} {k : Nat} {s0 s : St} {m : G α} {R : St → α → Prop} (hg : Grows X k s0 s)
+    (h : OkAt X k s m R) : OkFrom X k s0 s m R :=
+  ⟨h.1, hg.trans h.2.1, h.2.2⟩
+
+theorem okFrom_pure {α : Type} {k : Nat} {s0 s : St} {R : St → α → Prop} {a : α} (hs : Inv2 X s)
+    (hg : Grows X k s0 s) (h : R s a) : OkFrom X k s0 s (pure a : G α) R :=
+  ⟨hs, hg, h⟩
+
+theorem okFrom_get_bind {α : Type} {k : Nat} {s0 s : St} {f : St → G α} {R : St → α → Prop}
+    (h : OkFrom X k s0 s (f s) R) : OkFrom X k s0 s (get >>= f) R := h
+
+/-- `OkFrom` of a bind, from what the run of `m` from `s` gives. -/
+theorem okFrom_bind_of {α β : Type} {k : Nat} {s0 s : St} {m : G α} {f : α → G β} {R : St → β → Prop}
+    (h : OkFrom X k s0 (m s).2 (f (m s).1) R) : OkFrom X k s0 s (m >>= f) R := h
+
+theorem okFrom_bind {α β : Type} {k : Nat} {s0 s : St} {m : G α} {f : α → G β} {Q : St → α → Prop}
+    {R : St → β → Prop} (hm : OkFrom X k s0 s m Q)
+    (hf : ∀ s' a, Inv2 X s' → Grows X k s0 s' → Q s' a → OkFrom X k s0 s' (f a) R) :
+    OkFrom X k s0 s (m >>= f) R :=
+  hf _ _ hm.1 hm.2.1 hm.2.2
+
+/-- `OkFrom` of a bind, of a first step that keeps the invariant. -/
+theorem okFrom_bind_okAt {α β : Type} {k k' : Nat} {s0 s : St} {m : G α} {f : α → G β} {Q : St → α → Prop}
+    {R : St → β → Prop} (hm : OkAt X k' s m Q)
+    (hf : ∀ s' a, Inv2 X s' → Grows X k' s s' → Q s' a → OkFrom X k s0 s' (f a) R) :
+    OkFrom X k s0 s (m >>= f) R :=
+  hf _ _ hm.1 hm.2.1 hm.2.2
+
+/-- `okFrom_bind_okAt`, with what the first step adds as a run (`RK`) and to the guarded clauses
+(`Keeps`), and of a first step that keeps the constructions and the reads of quotients. -/
+theorem okFrom_bind_rk {o : Ops} {I D A : SmtTerm → Prop} {L : Nat} {α β : Type} {k k' : Nat} {s0 s : St}
+    {m : G α} {f : α → G β} {Q : St → α → Prop} {P P' : α → Prop} {R : St → β → Prop} (hm : OkAt X k' s m Q)
+    (hrk : RK o I D L m P) (hL : L ≤ s.next) (hke : Keeps o A m P')
+    (hbr : ∀ s, (m s).2.builds = s.builds ∧ (m s).2.reads = s.reads)
+    (hf : ∀ s' a, Inv2 X s' → Grows X k' s s' → Q s' a → Run o I D s s' → GGrows o A s s' →
+      s'.builds = s.builds ∧ s'.reads = s.reads → OkFrom X k s0 s' (f a) R) :
+    OkFrom X k s0 s (m >>= f) R :=
+  hf _ _ hm.1 hm.2.1 hm.2.2 (hrk s hL).1 (hke s).1 (hbr s)
+
+/-- A path defines its blocker. -/
+theorem define_pathNames (g id cond : SmtTerm) (cs role : String) (s : St) {b : native_String} {T : SmtType}
+    (he : id = .UConst b T) : b ∈ (G.define g id cond cs role s).2.clauses.pathNames := by
+  unfold G.define
+  rw [run_bind, meaning_run]
+  have : b ∈ (G.modifyC (fun c => { c with paths := c.paths ++ [(id, g, cond, (cs, role))] }) s).2.clauses.pathNames := by
+    rw [modifyC_run]
+    simp [Clauses.pathNames, he, nameOf]
+  split
+  · exact this
+  · exact this
+
+/-- `okAt_define`, with the blocker a blocker of a path after. -/
+theorem okAt_definePath {k : Nat} {s : St} (hs : Inv2 X s) {g id cond : SmtTerm} {b : native_String} {T : SmtType}
+    (cs role : String) (he : id = .UConst b T) (hm : X.made b = true) (hnc : b ∉ s.clauses.closed)
+    (hi : ∀ n, X.idx b = some n → n < s.next ∧ k ≤ n) (hB : X.isB id)
+    (hg : Free (Unclosed X s) g) (hc : Free (Unclosed X s) cond) :
+    OkAt X k s (G.define g id cond cs role)
+      (fun s' _ => s'.clauses.closed = s.clauses.closed ++ [b] ∧ b ∈ s'.clauses.pathNames) :=
+  let h := okAt_define hs cs role he hm hnc hi hB hg hc
+  ⟨h.1, h.2.1, h.2.2, define_pathNames g id cond cs role s he⟩
+
+/-- The blocker of a path, whose meaning is stored, is known. -/
+theorem known_pathB {s : St} {d : native_String} {T : SmtType} (hB : X.isB (.UConst d T))
+    (hp : d ∈ s.clauses.pathNames) (hc : d ∈ s.clauses.closed) (hh : X.hid d = false) :
+    Known X s (.UConst d T) :=
+  free_uconst fun h => h.elim (fun h => h.2 ⟨d, T, rfl, hp⟩) fun h => h.elim
+    (not_unclosed_uconst fun _ => ⟨hc, hh⟩) fun ⟨_, _, e, _, _, _, hb⟩ => by cases e; exact hb T hB
 
 set_option maxHeartbeats 1000000 in
 set_option linter.unusedTactic false in
@@ -244,10 +322,10 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
               X.made d = true → d ∉ s4.clauses.closed := fun hi hn hd hm =>
             g4.not_closed (by rw [hcl3]; exact hd) hm hi hn
           have hn1 : s.next < s4.next := by have := g4.next; rw [n3, n2, n1] at this; omega
-          refine okAt_bind (okAt_define hs4 _ _ f1.eq f1.made
+          refine okAt_bind (okAt_definePath hs4 _ _ f1.eq f1.made
             (hnc f1.idx (by rw [n3, n2, n1]; omega) f1.notClosed f1.made)
             (fun n' h => by rw [f1.idx] at h; cases h; exact ⟨hn1, Nat.le_refl _⟩) (e1 ▸ hG.freshB _)
-            (free_unclosed_grows g04 hp) hc'.unclosed) fun s5 _ hs5 g5 h5 => ?_
+            (free_unclosed_grows g04 hp) hc'.unclosed) fun s5 _ hs5 g5 ⟨h5, hp5⟩ => ?_
           have hd12 : d2 ≠ d1 := fun h => by
             have := f1.idx; rw [← h, f2.idx, n1] at this; have := Option.some.inj this; omega
           have hnc2 : d2 ∉ s5.clauses.closed := by
@@ -275,39 +353,106 @@ theorem ok_levels_all {o : Ops} : ∀ (n : Nat) (X : Ctx), Good2 o X → LevelsA
               · exact hnc f3.idx (by rw [n3]; omega) (by rw [← c1, ← c2]; exact f3.notClosed) f3.made hm
               · exact hd31 (List.mem_singleton.mp hm)
             · exact hd32 (List.mem_singleton.mp hm)
-          refine okAt_get_bind ?_
-          refine okAt_bind' (okAt_own hs6 (hrec b1 _ t pol _ (inv2_clear hs6) hb1 (ht.grows g06))) g06.next
-            fun s7 t' hs7 g7' ht' => ?_
+          -- from `s6` on, the state grows from `s6`: the merge rewrites the clauses of the branches
+          refine okAt_get_bind (okFrom_self.1 ?_)
+          have hfresh : ∀ n pfx T, ∃ d, o.fresh n pfx T = .UConst d T := fun n pfx T =>
+            let ⟨d, h, _⟩ := hG.fresh n pfx T; ⟨d, h⟩
+          have hrl := rk_levels hfresh hG.freshInj n
+          have hlev := keeps_levels o n
+          refine okFrom_bind_rk (okAt_own hs6 (hrec b1 _ t pol _ (inv2_clear hs6) hb1 (ht.grows g06)))
+            (rk_own (hrl.1 _ _ t pol)) (Nat.zero_le _) (keeps_own (hlev.1 _ _ t pol))
+            (fun _ => ⟨rfl, rfl⟩)
+            fun s7 t' hs7 g7' ht' r7 k7 b7 => ?_
           have g7 := g7'.weaken g06.next
           have hnb3 := notB_fresh hG (by decide) (e3 ▸ f3.eq)
           have hlt3 : s2.next < s6.next := by
             have := g4.next; have := g5.next; have := g6.next; rw [n3] at *; omega
           have hnc7 := g7'.not_closed hnc3 f3.made f3.idx hlt3
-          refine okAt_bind (okAt_guarded hG hs7 _ (free_unclosed_grows g7 hb1)
+          refine okFrom_bind_rk (o := o) (I := fun _ => False) (D := fun _ => False) (okAt_guarded (k := s6.next) hG hs7 _ (free_unclosed_grows g7 hb1)
             (.inr (.inl ⟨d3, _, _, by rw [f3.eq], hnb3, fun h => absurd h hnc7, ht'.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known ht')) (.of_fresh f3 (by have := g7.next; omega) rfl))
-            fun s8 _ hs8 g8 hl8 => ?_
+            (rk_guarded (hiddenTag_false (by decide) (by decide))) (Nat.zero_le _) (keeps_guarded (A := (· = b1)) _ _ rfl)
+            (fun _ => ⟨rfl, rfl⟩)
+            fun s8 _ hs8 g8' hl8 r8 k8 b8 => ?_
+          have g8 := g8'.weaken g06.next
           have g68 := g7.trans g8
-          refine okAt_get_bind ?_
-          refine okAt_bind (okAt_own hs8 (sub (hrec b2 _ el pol _ (inv2_clear hs8) (free_unclosed_grows g68 hb2)
-            (hel.grows (g06.trans g68))) (g06.trans g68).next)) fun s9 el' hs9 g9 hel' => ?_
-          refine okAt_bind (okAt_guarded hG hs9 _ (free_unclosed_grows (g68.trans g9) hb2)
+          refine okFrom_get_bind ?_
+          refine okFrom_bind_rk (okAt_own hs8 (hrec b2 _ el pol _ (inv2_clear hs8) (free_unclosed_grows g68 hb2)
+            (hel.grows (g06.trans g68))))
+            (rk_own (hrl.1 _ _ el pol)) (Nat.zero_le _) (keeps_own (hlev.1 _ _ el pol))
+            (fun _ => ⟨rfl, rfl⟩)
+            fun s9 el' hs9 g9' hel' r9 k9 b9 => ?_
+          have g9 := g9'.weaken (g06.trans g68).next
+          refine okFrom_bind_rk (o := o) (I := fun _ => False) (D := fun _ => False) (okAt_guarded (k := s6.next) hG hs9 _ (free_unclosed_grows (g68.trans g9) hb2)
             (.inr (.inl ⟨d3, _, _, by rw [f3.eq], hnb3, fun _ => g9.lhs _ (hl8 d3 _ _ (by rw [f3.eq]) f3.made),
-              hel'.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hel')) (.of_fresh f3 (by have := g7.next; have := g8.next; have := g9.next; omega) rfl)) fun s10 _ hs10 g10 _ => ?_
+              hel'.unclosed⟩)) (fun _ => by rw [f3.eq]; exact .eqC (.of_known hel')) (.of_fresh f3 (by have := g7.next; have := g8.next; have := g9.next; omega) rfl))
+            (rk_guarded (hiddenTag_false (by decide) (by decide))) (Nat.zero_le _) (keeps_guarded (A := (· = b2)) _ _ rfl)
+            (fun _ => ⟨rfl, rfl⟩)
+            fun s10 _ hs10 g10' _ r10 k10 b10 => ?_
+          have g10 := g10'.weaken g06.next
           have hlhs : d3 ∈ s10.clauses.lhs X.made := g10.lhs _ (g9.lhs _ (hl8 d3 _ _ (by rw [f3.eq]) f3.made))
-          rw [mergeCalls_none hG.noMerge, pure_bind]
-          refine okAt_bind (okAt_meaning hs10 r (.ite c' t' el') (fun d' T' e hm => ?_)
-            (free_ite (unclosed_leaf s10)
+          -- the merge of the calls of the branches
+          have g610 : Grows X s6.next s6 s10 :=
+            g7'.trans (g8'.trans ((g9'.weaken (g7'.trans g8').next).trans g10'))
+          have hrun : RunOk o (fun _ => False) s6 s10 := (((r7.trans r8).trans r9).trans r10).toRunOk
+          have hcond : Known X s6 b1 := by
+            rw [f1.eq]
+            exact known_pathB (f1.eq ▸ e1 ▸ hG.freshB _) (g6.paths _ hp5) (by rw [h6, h5]; simp) f1.vis
+          have kT := ggrows_trans k7 k8
+          have kE := ggrows_trans k9 k10
+          have r810 := r9.trans r10
+          have hl68 := (r7.trans r8).guardedPre.length_le
+          have hfr : ∀ g, (g = b1 ∨ FreshIn o s6 s8 g) ∨ (g = b2 ∨ FreshIn o s8 s10 g) →
+              ∃ d U, g = SmtTerm.UConst d U := by
+            intro g hg
+            rcases hg with (rfl | ⟨m, pfx, T, -, -, rfl⟩) | (rfl | ⟨m, pfx, T, -, -, rfl⟩)
+            · exact ⟨_, _, f1.eq⟩
+            · obtain ⟨d, hd⟩ := hfresh m pfx T; exact ⟨d, T, hd⟩
+            · exact ⟨_, _, f2.eq⟩
+            · obtain ⟨d, hd⟩ := hfresh m pfx T; exact ⟨d, T, hd⟩
+          have hn36 : s3.next ≤ s6.next := by have := g4.next; have := g5.next; have := g6.next; omega
+          have hn68 : s6.next ≤ s8.next := Nat.le_trans r7.next r8.next
+          have hdisj : ∀ t e, (t = b1 ∨ FreshIn o s6 s8 t) → (e = b2 ∨ FreshIn o s8 s10 e) → t ≠ e := by
+            intro t e ht he hte
+            subst hte
+            rcases ht with rfl | ⟨m, pfx, T, h1', h2', rfl⟩ <;> rcases he with he | ⟨m', q, U, h3, h4, he⟩
+            · have := (hG.freshInj _ _ _ _ _ _ (e1.symm.trans (he.trans e2))).1; omega
+            · have := (hG.freshInj _ _ _ _ _ _ (e1.symm.trans he)).1; omega
+            · have := (hG.freshInj _ _ _ _ _ _ (he.trans e2)).1; omega
+            · have := (hG.freshInj _ _ _ _ _ _ he).1; omega
+          have hT : ∀ x ∈ (s10.clauses.guarded.drop s6.clauses.guarded.length).take
+              (s8.clauses.guarded.length - s6.clauses.guarded.length), x.1 = b1 ∨ FreshIn o s6 s8 x.1 := by
+            intro x hx
+            obtain ⟨l, hl⟩ := r810.guardedPre
+            rw [← hl, take_sub_drop hl68] at hx
+            exact kT.2.2 x hx
+          have hbr : s10.builds = s6.builds := by rw [b10.1, b9.1, b8.1, b7.1]
+          have hrd : s10.reads = s6.reads := by rw [b10.2, b9.2, b8.2, b7.2]
+          obtain ⟨hsm, gm, hnm, hmm, hlm, -⟩ := mergeCalls_levels hG
+            (fun X' hG' s' q a hs' hq ha => (hIH X' hG').1 q [] a none s' hs' hq ha)
+            (fun q a => hrl.1 q [] a none) hs6 hs10 g610 g06.next hrun hbr hrd hcond hl68
+            (PT := fun g => g = b1 ∨ FreshIn o s6 s8 g) (PE := fun g => g = b2 ∨ FreshIn o s8 s10 g)
+            (fun g hg => hfr g (.inl hg)) (fun g hg => hfr g (.inr hg)) hdisj hT (fun x hx => kE.2.2 x hx)
+          refine okFrom_bind_of ?_
+          generalize G.mergeCalls o (fun q a => rec o n q [] a none) b1 s6.clauses.guarded.length
+            s8.clauses.guarded.length s10 = pm at hsm gm hnm hmm hlm ⊢
+          obtain ⟨_, sm⟩ := pm
+          dsimp only at hsm gm hnm hmm hlm ⊢
+          have hcl : ∀ d ∈ s10.clauses.closed, d ∈ sm.clauses.closed := fun d hd =>
+            (hmm.sublist.filterMap _).subset hd
+          refine okFrom_of_okAt gm (okAt_bind (okAt_meaning hsm r (.ite c' t' el') (fun d' T' e hm => ?_)
+            (free_unclosed_of_closed hcl (free_ite (unclosed_leaf s10)
               (free_unclosed_grows (g5.trans g6 |>.trans g7 |>.trans g8 |>.trans g9 |>.trans g10) hc'.unclosed)
               (free_unclosed_grows (g8.trans g9 |>.trans g10) ht'.unclosed)
-              (free_unclosed_grows g10 hel'.unclosed))) fun s11 _ hs11 g11 h11 => ?_
+              (free_unclosed_grows g10 hel'.unclosed)))) fun s11 _ hs11 g11 h11 => ?_)
           · rw [f3.eq] at e; cases e
-            refine ⟨fun n' h => ?_, .inr hlhs⟩
+            refine ⟨fun n' h => ?_, .inr (hlm _ hlhs)⟩
             rw [f3.idx] at h; cases h
             have := g4.next; have := g5.next; have := g6.next; have := g7.next; have := g8.next
             have := g9.next; have := g10.next
             exact ⟨by omega, by omega⟩
           · rw [f3.eq] at h11 ⊢
-            exact okAt_pure hs11 (known_uconst hnb3 (h11.1 (fun h => by cases h) d3 _ rfl) f3.vis fun _ => g11.lhs _ hlhs)
+            exact okAt_pure hs11 (known_uconst hnb3 (h11.1 (fun h => by cases h) d3 _ rfl) f3.vis
+              fun _ => g11.lhs _ (hlm _ hlhs))
     · cases ms with
       | nil => rw [recLets]; exact hrec p fs b pol s hs hp hb
       | cons m ms =>

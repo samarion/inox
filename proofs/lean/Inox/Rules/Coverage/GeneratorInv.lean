@@ -1047,10 +1047,6 @@ structure Good2 (o : Ops) (X : Ctx) : Prop where
     Free P (o.eqvCall e r1 r2)
   /-- the assumptions lifted out of a quantifier, and what is left of it, are parts of it -/
   lift : ∀ (P : SmtTerm → Prop), Leafy P → ∀ e, Free P e → (∀ a ∈ (o.liftAsm e).1, Free P a) ∧ Free P (o.liftAsm e).2
-  /-- no call is merged (`mergeCalls`): a gap. A merge makes the clauses of a branch whose symbols were
-  closed in it read the merged call, whose meaning is stored after the branches, so the order of the
-  meanings no longer ranks the steps, although they stay acyclic. -/
-  noMerge : ∀ t, o.fnCall t = false
   /-- the calls are those of the context, which are applications -/
   call : ∀ t, o.fnCall t = X.isCall t
   /-- whether an application is a call depends only on its function and its number of arguments -/
