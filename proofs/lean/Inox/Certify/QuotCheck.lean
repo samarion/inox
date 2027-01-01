@@ -844,10 +844,8 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   have h2 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
   have h3 : ctors ({ R with interps := is } : InputRead).program = ctors R.program := rfl
   have h6 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
-  have h7 : eqCovB ({ R with interps := is } : InputRead).program = eqCovB R.program :=
-    funext fun T => eqCovB_interps T
   funext W p
-  simp only [Joined.flatInst, h1, h2, h3, h6, h7, fieldsFlat_interps]
+  simp only [Joined.flatInst, h1, h2, h3, h6, fieldsFlat_interps]
 
 theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).program = invsFlat R.program := by
   have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl
