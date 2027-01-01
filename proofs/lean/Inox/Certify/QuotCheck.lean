@@ -74,7 +74,7 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
      queryRulesCheck R r L
       (fun J => (X J ++ varX R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k)) ++
         (Y J ++ (Z J ++ W J))) V
-      (quotLamTab R r L es) (predTot R r L Q.ans))
+      (quotLamTab R r L es) (predTot R r L Q.ans) (classFns r (quotClasses R r L Q es)))
 
 theorem lamReadsX_holds [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} (hO : O.Sound) (hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {Q : Inox.Lowered.Quots} {es : List Semantics.Id}
@@ -582,6 +582,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       exact ⟨v, hv, hT, quotClasses_vars H hq hbs (Inox.Lowered.mem_of_lookup hx) hv hT⟩)
     (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTX _) hqt hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h)
+    (fun hS => classFns_total hS fun q hq => quotClasses_ok hO (hTX _) hqt H.toQuotBase hh hq)
     (fun T g s' hm v hv => by
       obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTX _) (hTX _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
         H.toQuotBase
@@ -1025,8 +1026,8 @@ theorem quotPairs_interps : quotPairs { R with interps := is } r L es = quotPair
   simp only [quotPairs, h1, h2, h3, typedInsts_interps, flatInsts_interps, sig_interps, quotInsts_interps]
 
 theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
-    (T : Inox.Rules.LamTab) (tot : Id → Bool) :
-    queryRulesCheck { R with interps := is } r L X V T tot = queryRulesCheck R r L X V T tot := by
+    (T : Inox.Rules.LamTab) (tot : Id → Bool) (fs : List Id) :
+    queryRulesCheck { R with interps := is } r L X V T tot fs = queryRulesCheck R r L X V T tot fs := by
   have h : freeChecks { R with interps := is } r L = freeChecks R r L := by
     simp only [freeChecks, fb_interps]
   unfold queryRulesCheck quantVals queryTe typCalls typCall
@@ -1341,7 +1342,7 @@ theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTer
     (hK : LamCheck.Interps K) :
     quotCheck { R with interps := is } r L Q es X V K = quotCheck R r L Q es X V K := by
   unfold quotCheck lamReadsX
-  rw [appPartsX_interps, elemPartsX_interps]
+  rw [appPartsX_interps, elemPartsX_interps, quotClasses_interps]
   have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
       fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
   rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps, typFnsQuotCheck_interps,

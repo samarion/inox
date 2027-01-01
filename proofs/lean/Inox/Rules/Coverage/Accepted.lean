@@ -47,13 +47,29 @@ theorem cxQueryB_skolems (r : TermSteps) (k : List (Eo.Term × Eo.Term × Eo.Ter
 theorem cxsOk_keepOk (r : TermSteps) : cxsOk (keepOk r) = true :=
   List.all_eq_true.mpr fun s hs => (cxQueryB_skolems r _ s).trans (List.mem_filter.mp hs).2
 
-/-- **The counterexamples of a certificate need no premise**: the steps that the checker runs the rules on
-keep only the counterexamples that are shown to be ones. -/
-theorem cxsOk_choicesOf [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
+theorem cxsOk_choicesOn [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOn R r L) :
     cxsOk r' = true := by
   obtain ⟨b, -, h⟩ := List.mem_flatMap.mp h
   obtain ⟨r1, -, rfl⟩ := List.mem_map.mp h
   exact cxsOk_keepOk _
+
+/-- **The counterexamples of a certificate need no premise**: the steps that the checker runs the rules on
+keep only the counterexamples that are shown to be ones. -/
+theorem cxsOk_choicesOf [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
+    cxsOk r' = true := by
+  unfold choicesOf at h
+  dsimp only at h
+  rcases List.mem_append.mp h with h | h
+  · split at h
+    · exact cxsOk_choicesOn h
+    · split at h
+      · exact cxsOk_choicesOn h
+      · exact (List.mem_append.mp h).elim cxsOk_choicesOn cxsOk_choicesOn
+  · split at h
+    · cases h
+    · split at h
+      · exact cxsOk_choicesOn h
+      · cases h
 
 /-- The steps give every assumption of the proof where the script states none, as `termStepsOf` reads it: what is left
 is that each derived clause is a conjunct of a definition among the clauses. -/

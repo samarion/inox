@@ -676,7 +676,7 @@ theorem existsAt_sound {certificate input : Logos.Sexp} {checked : Checked} {r r
       KeepsAdmitted O ({ R with interps := is } : InputRead).program →
       (ByResults.on → ResTold O ({ R with interps := is } : InputRead).program) → ∀ vs, InputSolution O { R with interps := is } vs →
         ∃ xs, InputSolution O { R' with interps := is } (vs ++ xs))
-    (h : (existsAt input checked r R L R').isSome = true) :
+    {caps : Option Bool} (h : (existsAt input checked r R L R' caps).isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
@@ -737,7 +737,7 @@ theorem existsWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     {is : List Interpretation} (hAs : AsmsAlike O ({ R with interps := is } : InputRead).program)
     (hRes : ByResults.on → (R.total != ByResults.anyLoose) = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    {L : Link} (h : (existsWhy input checked r R L).isSome = true) :
+    {L : Link} {caps : Option Bool} (h : (existsWhy input checked r R L caps).isSome = true) :
     InputRead.InterpsTyped O { R with interps := is } →
       InputRead.SigsFit { R with interps := is } →
       InterpsWf ({ R with interps := is } : InputRead).program →
@@ -862,7 +862,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
     {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
-    (h : (termsWhy certificate checked r).isSome = true) {R0 : InputRead}
+    {caps : Option Bool} (h : (termsWhy certificate checked caps r).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
     InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
@@ -973,12 +973,11 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
         · exact hR
       -- the arms, for any steps with the assumptions of these
       have arms : ∀ r', r'.assums = r.assums ∧ r'.trusted = r.trusted →
-          (armsWhy certificate checked r'
+          (armsWhy certificate checked caps r'
             ((withTermLets (opReadings certificate (inputReadings R1 sigsAt plain))).map atLooses)).isSome = true →
           ∀ vs, InputRead.CallsChecked O { R1 with interps := is } vs →
             ¬ InputSolution O { R1 with interps := is } vs := by
         intro r' hsame h
-        obtain ⟨caps, -, h⟩ := isSome_findSome? h
         rcases isSome_orElse h with h | h
         · obtain ⟨_, hl, hR⟩ := isSome_findSome? h
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
@@ -996,8 +995,6 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
           exact keyL R hmem fun hAsR hRes =>
             namedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr hsame htrust hAsR hRes hR
-        split at h
-        · cases h
         · obtain ⟨_, hl, hR⟩ := isSome_findSome? h
           obtain ⟨R, hmem, rfl⟩ := List.mem_map.mp hl
           exact keyL R hmem fun hAsR hRes =>
@@ -1013,8 +1010,10 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       split at h
       · simp at h
       · next hon =>
-        have hAA := hAA (by simpa using hon)
-        have hB := hB (by simpa using hon)
+        have hon : ByResults.on = false := by
+          cases ho : ByResults.on <;> simp [ho] at hon ⊢
+        have hAA := hAA hon
+        have hB := hB hon
         rcases isSome_orElse h with h | h
         · exact fun vs _ => bagsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA hAs hRes hR0 h hit hfit vs
         · exact fun vs _ => varsWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hr htrust hAA
@@ -1028,7 +1027,7 @@ theorem foldsWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
-    (h : (foldsWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
+    {caps : Option Bool} (h : (foldsWhy certificate checked caps tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
     InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
@@ -1055,7 +1054,7 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     {is : List Interpretation} (hAs : ∀ R, AssumedInput certificate is R → AsmsAlike O R.program)
     (hRes : ByResults.on → ∀ P, InputProgram certificate P →
       (Inox.Joined.totalFns P != ByResults.anyLoose) = true → ResultsIf O P)
-    (h : (hintedWhy certificate checked tups fns).isSome = true) {R0 : InputRead}
+    {caps : Option Bool} (h : (hintedWhy certificate checked caps tups fns).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
     InputRead.InterpsTyped O { R0 with interps := is } →
       InterpsFit { R0 with interps := is } →
@@ -1544,7 +1543,8 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     rcases isSome_orElse h with h | h
     · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept is hAs h hR hAL hfit hA hit vs hC
     rcases isSome_orElse h with h | h
-    · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
+    · obtain ⟨caps, -, h⟩ := isSome_findSome? h
+      obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAA hAs hRes h hR hit hfit hB hAL
         (.inl (quotLawsOf_assumed hA)) vs hc
     split at h

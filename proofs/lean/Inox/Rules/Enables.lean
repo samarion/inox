@@ -463,9 +463,37 @@ theorem kSound_caseLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K
   have h := kSound_append hK hK'
   kSound_append h fun k hk => kSound_unitLits hty hwf h k (List.mem_of_mem_filter hk)
 
+/-- Where the literals hold, the value of a connective that they give its operands is its value. -/
+theorem eval_connVal (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) {t : SmtTerm} {v : Bool} (h : connVal K t = some v) :
+    __smtx_model_eval M t = SmtValue.Boolean v := by
+  have er := eval_red hty hwf hK
+  unfold connVal at h
+  split at h
+  · next x =>
+    split at h
+    · next u hu => cases h; have := er x; rw [hu] at this; simp [__smtx_model_eval, ← this]; rfl
+    · cases h
+  all_goals first
+    | cases h
+    | (rename_i x y
+       split at h
+       · next u w hu hw =>
+         cases h
+         have h1 := er x; have h2 := er y
+         rw [hu] at h1; rw [hw] at h2
+         simp [__smtx_model_eval, ← h1, ← h2]; rfl
+       · cases h)
+
 theorem not_clashK (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) : clashK K = false := by
   rw [clashK, Bool.or_eq_false_iff]
+  refine ⟨?_, List.any_eq_false.mpr fun k hk h => ?_⟩
+  swap
+  · have hv := hK k hk
+    rw [eval_connVal hty hwf hK (of_decide_eq_true h)] at hv
+    cases hb : k.2 <;> simp [hb] at hv
+  rw [Bool.or_eq_false_iff]
   refine ⟨?_, List.any_eq_false.mpr fun k hk h => ?_⟩
   swap
   · split at h
