@@ -2154,7 +2154,7 @@ theorem appValued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List 
     next As hAs =>
     obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (fun a ha =>
       valuedS_sound hO hGT n hag hTI S F Γ a vs (List.all_eq_true.mp h1 a ha)
-        (fun Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hRt hV
+        (hL.kid (by simp [valKids, ha])) hRt hV
         (fun x hx => hB x (by simp [occurs_free, occurs_free_exprs_of_mem hx ha])) hF hS) hAs
     -- the function value has a value at them
     suffices hf : ∃ w k r, eval O P true k (.Env tys vs) f = .Ok w ∧ Has O P w xs r by
