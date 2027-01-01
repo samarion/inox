@@ -448,6 +448,29 @@ def capKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
       | some t => fnKindsIn (elemTy C.elems) C.elems (erase t) k
       | none => []
 
+/-- Whether the components `Ts` are those of `ts` without their refinements, or also without those inside
+them. -/
+def compsReadAs : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, T :: Ts => (tyEq (match t with | .RefinementType _ b _ => b | t => t) T || tyEq (erase t) T) &&
+      compsReadAs ts Ts
+  | _, _ => false
+
+/-- Whether the checker reads a variable of the tuple type `t` as one of the tuple `T`, whose components have no
+refinements, and the refinements as a constraint of the input (`Inox.Joined.varRefs`): those inside a component, such
+as the refinement of the parameter of a function, stay in its type. -/
+def readAs (t T : Ty) : Bool := match t, T with
+  | .SigmaType ps u, .TupleType Ts => compsReadAs (param_types ps ++ [u]) Ts
+  | .TupleType ts, .TupleType Ts => compsReadAs ts Ts
+  | _, _ => false
+
+/-- The types of the variables of the two inputs that the checker reads without the refinements of their
+components (`readAs`), for `Coverage.varFns`. -/
+def tupleReadings (C : Coverage) (R0 Re : InputRead) : List (Types × List (Id × Kind) × Kind × Ty × Ty) :=
+  (R0.typedVars.zip Re.typedVars).filterMap fun ((_, T), (_, U)) =>
+    if C.varTypes.any fun q => tyEq q.2.2.2.1 T && tyEq q.2.2.2.2 U then none else
+      (C.varTypes.find? fun q => readAs q.2.2.2.1 T && readAs q.2.2.2.2 U).map fun (Te, _, k, _, _) => (Te, [], k, T, U)
+
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
 uninterpreted functions, and with `caps` those of the variables that its lambdas capture (`capKinds`), where its
 checks hold. Its quantifiers range over functions only with `quants`, and otherwise
@@ -457,7 +480,7 @@ this holds. `bagged` lists the type parameters that the bodies of the functions 
 def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) (caps : Bool := false) : Coverage :=
   let fns := if quants then C.sig.fns else
     C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
-  let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes }
+  let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes ++ tupleReadings C R0 Re }
   let G := checkedRanges C R0 Re ownFuel
   let C := { C with
     own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
