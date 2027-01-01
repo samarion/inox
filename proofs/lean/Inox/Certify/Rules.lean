@@ -2429,10 +2429,24 @@ theorem witCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     congrFun (witTOk_interps R is r L) true
   simp only [witCalls, h]
 
+/-- The functions whose calls may have no value, of those that the bodies of the universal quantifiers that
+the query assumes call (`condAlls`): an instance says nothing where its body has no value, so the facts
+about it ask which of these calls have one. -/
+def quantHeads (r : TermSteps) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let hs := ((queryEv r).flatMap condAlls).flatMap fun a =>
+    (appTerms (tr D S (a.ps ++ Γ) a.body)).map smtHead
+  if hs.isEmpty then [] else
+    ((S.filter fun s => !s.safe && !s.app && !s.prop).map fun s => .UConst (nm s.name) (s.toDef D).ty).filter
+      hs.contains
+
 /-- The calls that have values where their guards hold: those that the steps
-and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
-`Inox.Rules.stepCalls`), those that lift lambdas (`liftCalls`), those at the arguments where function
-values differ (`witCalls`), and those that need no step (`valuesIter`). -/
+and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`), the applications and the calls of
+the functions of `quantHeads` that the clauses of the steps and the facts only name (`Inox.Rules.stepCalls`), those
+that lift lambdas (`liftCalls`), those at the arguments where function values differ (`witCalls`), and those that
+need no step (`valuesIter`). -/
 def valuesOf [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTerm) :=
   let qs := valueLams R r L
   let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
@@ -2447,8 +2461,10 @@ def valuesOf [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List (SmtT
     let B := (codeFailTab R r L).bodies
     ((Inox.Rules.clauseCalls r fun c => S.any fun s => (s.app || B.any (·.1.name == s.name)) &&
       decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty)).map Prod.snd).uniqT else []
+  let hs := quantHeads r
   valuesIter R r L qs C CA 4
-    ((J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) ++ (liftCalls R r L ++ witCalls R r L))
+    ((J0 ++ Inox.Rules.stepCalls r (fun c => appCallIn R L D S c || hs.contains (smtHead c)) J0) ++
+      (liftCalls R r L ++ witCalls R r L))
 
 theorem typedWith_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
@@ -4635,7 +4651,7 @@ theorem no_input_solution_rules_at [TypedLams] {O : Oracle} (sound : LogosSound)
     exact inv_append (Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_lamCalls hC hctx
         (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx)
-        (hLam M hM hsat.1).1.runs) (appCall R r L)) (inv_append (hLr M hsat.1 hM.1).2 fun q hq => by
+        (hLam M hM hsat.1).1.runs) _) (inv_append (hLr M hsat.1 hM.1).2 fun q hq => by
           obtain ⟨w, hw, hq⟩ := List.mem_flatMap.mp hq
           obtain ⟨hw, hok⟩ := List.mem_filter.mp hw
           exact inv_witCallsAt hO hty hS_sig (foData_of_source hsrc) hP hEnv hsat.1 hM.1 (witTsOf_spec hw)
