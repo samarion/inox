@@ -3917,6 +3917,18 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         ((asConst (__eo_to_smt v)).map (markedNames.contains ·.1)).getD false
       | _ => false
     let defs := defs.filter (!splits ·) ++ tagDefs.filter (!splits ·) ++ splitDefs
+    -- a value that the unfolding of a fact about it names, `(=> b (= c e))`, as the representative of an argument of
+    -- a comparison of bags has where its expression is its equation, is `e`, where nothing else defines it and all
+    -- such facts of it agree
+    let roots := ((facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+      if tag != some ("root", "holds") then none else match t with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) rhs) =>
+        if isBool c then none else some (c, rhs)
+      | _ => none).eraseDups
+    let defs := defs ++ (roots.filter fun (c, _) => (roots.filter (·.1 == c)).length == 1 &&
+      !defs.any fun d => match d with
+        | .Apply (.Apply (.UOp .eq) v) _ | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
+        | _ => false).map fun (c, rhs) => Extend.mkEq c rhs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
