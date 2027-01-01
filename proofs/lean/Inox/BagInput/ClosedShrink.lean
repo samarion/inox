@@ -299,6 +299,16 @@ theorem anyL_primOp_ann {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.
       anyE (fun _ => false) (fun t => !noTP t) (.Tuple es') = false := by
   cases hp <;> simp_all [anyE, anyL]
 
+private theorem rebuildComps_len {drop : Id} {x : Expr} : ∀ (j : Int) (Ts : List (Option Ty)),
+    (Inox.Bags.rebuildComps drop x j Ts).length = Ts.length
+  | _, [] => rfl
+  | j, _ :: Ts => by simp only [Inox.Bags.rebuildComps, List.length_cons, rebuildComps_len (j + 1) Ts]
+
+private theorem pairs_len {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β},
+    Inox.Bags.Pairs R l₁ l₂ → l₁.length = l₂.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ t => by simp only [List.length_cons, pairs_len t]
+
 set_option linter.unusedTactic false in
 theorem Encodes.tuple_length' {N : Inox.Bags.Names} {S : Sig} {Te : Nat → Ty → Prop} {cl : Bool}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te cl Γ e e' k u) :
@@ -306,6 +316,9 @@ theorem Encodes.tuple_length' {N : Inox.Bags.Names} {S : Sig} {Te : Nat → Ty �
   induction h <;> intro es ks he hk <;> (try cases he) <;> (try cases hk) <;> try rfl
   case tupleCons ih => simp only [List.length_cons, ih rfl rfl]
   case primOp hk _ => cases ‹Prim.PrimK› <;> cases hk
+  case rebuild =>
+    rename_i hTs _ _ _ _ hes _
+    rw [← Expr.Tuple.inj hes, rebuildComps_len, (pairs_len hTs).symm]
 
 /-! ## The encodings -/
 
@@ -321,7 +334,7 @@ theorem anyE_rebuildComps {q : Ty → Bool} {d : Id} {x : Expr} (hx : anyE (fun 
       ∀ A, some A ∈ Ts → q A = false
   | _, [] => by simp [Inox.Bags.rebuildComps, anyL]
   | j, T :: Ts => by
-    have ih := anyE_rebuildComps hx (j + 1) Ts
+    have ih := anyE_rebuildComps (d := d) hx (j + 1) Ts
     cases T <;> simp_all [Inox.Bags.rebuildComps, anyL, anyE]
 
 theorem anyL_rebuildComps_e {q : Ty → Bool} {d : Id} {x : Expr} :
@@ -340,8 +353,8 @@ theorem anyE_rebuild {q : Ty → Bool} {d : Id} {Ts : List (Option Ty)} {e : Exp
 theorem rebuildComps_teC (hel : elemsOk C.plain = true) : ∀ {ks : List Kind} {Ts : List (Option Ty)},
     (∀ A, some A ∈ Ts → (!noTP A) = false) → Inox.Bags.Pairs (RebuildComp (sigOf C) C.names (teOf C)) ks Ts →
     Inox.Bags.Pairs (RebuildComp (sigOf C) C.names (teC C)) ks Ts
-  | _, _, _, .nil => .nil
-  | _, _, hT, @Inox.Bags.Pairs.cons _ _ _ k T _ _ h hr => by
+  | [], [], _, .nil => .nil
+  | _ :: _, T :: _, hT, .cons h hr => by
     refine .cons ?_ (rebuildComps_teC hel (fun A hA => hT A (List.mem_cons_of_mem _ hA)) hr)
     rcases T with _ | A
     · trivial

@@ -106,7 +106,10 @@ def guardCheckCore (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
     isArrow T && isArrow T' && y == y' && refParams T' == refParams T &&
       (refParams T).length == (paramTysOf T).length &&
       argTyOk R0.ctors R0.sorts B && argTyOk Re.ctors Re.sorts B' &&
-      (match erase B with | .BagType _ => false | _ => true) &&
+      (match erase B with
+        | .BagType _ => false
+        | .TupleType us => !Inox.Bags.dropTuple C.names C.sig.sig.dropTys us
+        | _ => true) &&
       (fvE p).all (fun z => z == y || (refParams T).contains z) &&
       (fvE p').all (fun z => z == y || (refParams T).contains z) &&
       !anyE isQ (fun _ => false) p && !anyE Encoded.isLam (fun _ => false) p &&
@@ -448,7 +451,7 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
       pkind C [] (erase T) = some (.fn ks k) ∧ isArrow T = true ∧ isArrow T' = true ∧
       refParams T' = refParams T ∧ (refParams T).length = (paramTysOf T).length ∧
       argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
-      (∀ t, erase B ≠ .BagType t) ∧
+      (∀ t, erase B ≠ .BagType t) ∧ (∀ us, erase B = .TupleType us → Inox.Bags.dropTuple C.names C.sig.sig.dropTys us = false) ∧
       (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
       anyE isQ (fun _ => false) p = false ∧ anyE Encoded.isLam (fun _ => false) p = false ∧
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
@@ -466,9 +469,10 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
   simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true,
     List.contains_iff_mem, and_assoc] at h
   obtain ⟨hA, hA', rfl, hxs, hl, hB, hB', hnb, hf, hf', hq, hla, he, hd, h0, h1⟩ := h
-  refine ⟨y, B, B', p, p', ks, k, hr, hr', hk, hA, hA', hxs, hl, hB, hB', fun t e => ?_,
+  refine ⟨y, B, B', p, p', ks, k, hr, hr', hk, hA, hA', hxs, hl, hB, hB', fun t e => ?_, fun us e => ?_,
     fun z hz => ?_, fun z hz => ?_, hq, hla, he, hd, h0, h1⟩
   · rw [e] at hnb; cases hnb
+  · rw [e] at hnb; simpa using hnb
   · rcases hf z hz with e | e
     · exact .inl e
     · exact .inr e
@@ -513,7 +517,7 @@ theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCh
       pkind C [] (erase T) = some (.fn ks k) ∧ isArrow T = true ∧ isArrow T' = true ∧
       refParams T' = refParams T ∧ (refParams T).length = (paramTysOf T).length ∧
       argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
-      (∀ t, erase B ≠ .BagType t) ∧
+      (∀ t, erase B ≠ .BagType t) ∧ (∀ us, erase B = .TupleType us → Inox.Bags.dropTuple C.names C.sig.sig.dropTys us = false) ∧
       (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
       anyE isQ (fun _ => false) p = false ∧ anyE Encoded.isLam (fun _ => false) p = false ∧
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
@@ -566,7 +570,7 @@ theorem pure_guardedBody {C : Coverage} {R0 Re : InputRead} {f : Id} {qs : List 
   split
   · next T' hT' =>
     refine pure_guardedBodyAt (fun y B' p' hr' hg => ?_) hb
-    obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, -, hT1', -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+    obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, -, hT1', -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
       hgt⟩ := guardCheck_spec hg
     rw [hT'] at hT1'; cases hT1'
     rw [hr'] at hr1'; cases hr1'
@@ -584,7 +588,7 @@ theorem pure_guardedBodyG {C : Coverage} {R0 Re : InputRead} {f : Id} {tps : Lis
     obtain ⟨-, -, -, xs1, T1, xs1', T1', hT1, hT1', -, -, hat⟩ := guardCheckG_spec hg
     rw [hT] at hT1; cases hT1
     rw [hT'] at hT1'; cases hT1'
-    obtain ⟨y1, B1, B1', p1, p1', -, -, -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt⟩ :=
+    obtain ⟨y1, B1, B1', p1, p1', -, -, -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt⟩ :=
       guardCheckAt_spec hat
     rw [hr'] at hr1'; cases hr1'
     exact (guardTyped_spec hgt).1

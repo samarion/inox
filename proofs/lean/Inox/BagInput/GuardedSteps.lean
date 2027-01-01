@@ -257,7 +257,7 @@ parameters of the refinement. -/
 theorem guard_fv {f : Id} (hk : guardCheck C R0 Re f = true) {T' : Ty} {y : Id} {B : Ty} {q : Expr}
     (hT' : unintTyOf Re f = some T') (hr : resTyOf T' = .RefinementType y B q) :
     ∀ z ∈ fvE (resGuard R0 f), z = y ∨ z ∈ refParams T' := by
-  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, hT1, hT1', hr1, hr1', -, -, -, hrp, -, -, -, -, hfp1, -⟩ :=
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, hT1, hT1', hr1, hr1', -, -, -, hrp, -, -, -, -, -, hfp1, -⟩ :=
     guardCheck_spec hk
   rw [hT', Option.some.injEq] at hT1'
   subst hT1'

@@ -964,7 +964,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
         cases e
   rcases guardedBody_cases C R0 Re g ps (inBody R0 g) b' with e | ⟨T', y, B', p', ps0, y0, bb, hc, hT', hr', hs, e⟩
   · rw [e]; exact he
-  obtain ⟨-, hfa, -, T1, T1', y1, B1, B1', p1, p1', ks1, k1, hT1, hT1', hr1, hr1', hpk, hA, -, hxs, -, -, -, hnb, -, -, hq0, hl0,
+  obtain ⟨-, hfa, -, T1, T1', y1, B1, B1', p1, p1', ks1, k1, hT1, hT1', hr1, hr1', hpk, hA, -, hxs, -, -, -, hnb, -, -, -, hq0, hl0,
     hec, -⟩ := guardCheck_spec hc
   rw [hT] at hT1; cases hT1
   rw [hT'] at hT1'; cases hT1'
@@ -1206,22 +1206,13 @@ theorem interp_tidy (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   simp only [tidyInterp, Bool.or_eq_true] at ht
   rcases ht with ht | ht
   · exact .free ht
-  · obtain ⟨A, d, hu, hdd, hdt⟩ := dropsAt_fn ht
-    have hA' : erase A = A := by
-      have := erase_erase (resTyOf T)
-      rw [hu] at this
-      simpa only [erase, Ty.BagType.injEq] using this
-    rw [hu] at hT
-    obtain ⟨args, he⟩ := encLamBody_drop (N := C.names) (K := K_of C) hT hdd
-      (by change (sigOf C).dropTys (encTy C.names (erase A)) = true; rw [hA']; exact hdt)
-      (by change noBag C.names (erase A) = true; rw [hA']; exact dropsAt_noBag (hu ▸ ht))
-    have hKe : (K_of C).elemTy A = A := hA'
-    rw [hKe] at he
+  · have hDB := isDropCallAt_sound (encLamBody_isDropCallAt hT (erase_erase _) ht (S := sigOf C)
+      rfl (fun _ _ _ => rfl) (fun _ => rfl))
+    obtain ⟨d, hdd, -⟩ := id hDB
     obtain ⟨w, hw⟩ := hD d hdd
-    rw [he]
-    refine Sums.tidy (sums_drop_closure (ts := erase_all (paramTysOf T)) hO (bagsCheck_sound hb).1 hw
-      (dropRes_of_cover h hi d hdd) (dropCl_of_cover h d hdd) hdt) T ?_
-    rw [arrow_erase hA, hu]
+    refine Sums.tidy (sums_of_dropBody (ts := erase_all (paramTysOf T)) hO (bagsCheck_sound hb).1 hw
+      (dropRes_of_cover h hi d hdd) (dropCl_of_cover h d hdd) (by rw [dropsAt_fn_ts]; exact ht) hdd hDB) T ?_
+    rw [arrow_erase hA]
 
 /-- **An encoded interpretation without a guard is of the declared type of the encoded input**, from what the
 encodings of the types say rather than from the checks that give it: the encoding of an interpretation of the input,
@@ -1645,7 +1636,7 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         · exact resultsRefined_ref hO hTW hR hTWF hok hng h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hA
             hA' hee h3 ⟨hr.toE, ha⟩ htd (hrs (htot.trans ht))
         · exact absurd h3 hg
-      · obtain ⟨-, hfa, h1u, Tg, Tg', y, B, B', p, p', ks, k, hTg, hTg', hr0, hr', hpk, -, -, hxs, -, -, hB', hnb, -, hfv',
+      · obtain ⟨-, hfa, h1u, Tg, Tg', y, B, B', p, p', ks, k, hTg, hTg', hr0, hr', hpk, -, -, hxs, -, -, hB', hnb, hnt, -, hfv',
           hq0, hl0', hec, hdR, -, hgt'⟩ := guardCheck_spec hg
         rw [hT] at hTg; cases hTg
         have hT' := unintTyOf_of_one h1u hm
@@ -1688,9 +1679,11 @@ theorem allInterps_typedAt (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         have htf' : tidyFree (keptAt C.names (sigOf C)) T1 = true := by
           simp only [tidyInterp, Bool.or_eq_true] at htf
           refine htf.resolve_right fun hdr => ?_
-          obtain ⟨A, _, hA2, -⟩ := dropsAt_fn hdr
-          rw [hr0] at hA2; simp only [erase] at hA2
-          exact hnb _ hA2
+          rcases dropsAt_fn hdr with ⟨A, _, hA2, -⟩ | ⟨us, _, hA2, -, hdt⟩
+          · rw [hr0] at hA2; simp only [erase] at hA2
+            exact hnb _ hA2
+          · rw [hr0] at hA2; simp only [erase] at hA2
+            rw [hnt us hA2] at hdt; cases hdt
         have hht' := RefEnc.pair enc rfl [] [] _ _ (varsRel_nil _ _) ⟨hr.toE, ha⟩ (.free htf') (by rw [hty1]; exact hht)
         have hft := funTyped_of_has_type (T := T) hO1 hT1 hA' hht'
         refine ⟨hft, hht', fun _ => ?_⟩

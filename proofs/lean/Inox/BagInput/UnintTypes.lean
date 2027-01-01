@@ -1013,7 +1013,7 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     · exact ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
         .inr (.inl ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _,
           hu1, hpe⟩)⟩
-    · obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, hf', -, -,
+    · obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, -, hf', -, -,
         -, -, -, hgt'⟩ := guardCheck_spec hc
       rw [hT] at hT1; cases hT1
       rw [hT'] at hT1'; cases hT1'
