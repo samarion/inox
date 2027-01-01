@@ -716,6 +716,50 @@ def replaceCall (c v : SmtTerm) (gs : List (SmtTerm × SmtTerm × Tag)) : List (
 /-- The same blockers. -/
 def sameBlockers (a b : List SmtTerm) : Bool := a.all (b.contains ·) && b.all (a.contains ·)
 
+/-- Whether the subterm `a` occurs in `t`, to the depth `n` (where `replaceT` replaces it). -/
+def occursT (a : SmtTerm) : Nat → SmtTerm → Bool
+  | 0, _ => false
+  | n + 1, t => t == a || (Inox.Fresh.argsOf t).any (occursT a n)
+
+/-- The symbol that the clause `(= c rhs)` defines. -/
+def defName : SmtTerm → Option native_String
+  | .eq (.UConst c _) _ => some c
+  | _ => none
+
+/-- The symbols that the guarded clauses `gs` and the paths `ps` define. -/
+def definedBy (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag)) :
+    List native_String :=
+  gs.filterMap (defName ·.2.1) ++ ps.filterMap fun q => match q.1 with
+    | .UConst b _ => some b
+    | _ => none
+
+/-- The terms that the definitions of `d` read: the guards and the clauses that define it, the paths and
+the conditions of its paths. -/
+def readsOf (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag))
+    (d : native_String) : List SmtTerm :=
+  (gs.filter (defName ·.2.1 == some d)).flatMap (fun x => [x.1, x.2.1]) ++
+    (ps.filter fun q => match q.1 with | .UConst b _ => b == d | _ => false).flatMap fun q => [q.2.1, q.2.2.1]
+
+/-- The symbols of `U` that the symbols of the front read, with those `seen`, to the depth `n`: none
+where it is too deep. -/
+def cone (U : List native_String) (reads : native_String → List SmtTerm) :
+    Nat → List native_String → List native_String → Option (List native_String)
+  | 0, _, _ => none
+  | _ + 1, [], seen => some seen
+  | n + 1, d :: fr, seen =>
+    if seen.contains d then cone U reads n fr seen
+    else cone U reads n (fr ++ U.filter fun e => (reads d).any (Inox.Fresh.addNames {} · |>.contains e)) (d :: seen)
+
+/-- **The merge of a pair makes no cycle**: the symbols that the branches `gs` and the paths `ps` define
+and that the terms `ts` read (the arguments and the blockers of the calls), through their definitions,
+have no clause with a call of `pend` (the calls still to merge). -/
+def coneOk (gs : List (SmtTerm × SmtTerm × Tag)) (ps : List (SmtTerm × SmtTerm × SmtTerm × Tag))
+    (pend ts : List SmtTerm) : Bool :=
+  let U := definedBy gs ps
+  match cone U (readsOf gs ps) 100000 (U.filter fun e => ts.any (Inox.Fresh.addNames {} · |>.contains e)) [] with
+  | none => false
+  | some C => C.all fun d => (gs.filter (defName ·.2.1 == some d)).all fun x => pend.all fun p => !occursT p 1000 x.2.1
+
 namespace G
 
 /-- The blocker of the merged calls on the paths `bl` (`mergedBlockers`): the one of an earlier merge on
@@ -754,6 +798,11 @@ def mergeLoop (o : Ops) (r : SmtTerm → SmtTerm → G SmtTerm) (cond : SmtTerm)
   | 0, _, _, T, E => pure (T, E)
   | _ + 1, [], _, T, E => pure (T, E)
   | k + 1, ((tc, tb), (ec, eb)) :: rest, mb, T, E => do
+    -- a pair whose arguments or blockers read a clause of the branches with a call still to merge is kept
+    -- as it is, as the merge would make a cycle of definitions
+    let ps := (← get).clauses.paths
+    if !coneOk (T ++ E) ps (tc :: ec :: rest.flatMap fun ((a, _), (c, _)) => [a, c])
+        ((spineOf tc).2 ++ (spineOf ec).2 ++ tb ++ eb) then mergeLoop o r cond k rest mb T E else do
     let v ← fresh o "call" (o.sortOf tc)
     let rest' := rest.map fun ((a, ab), (c, cb)) => ((replaceT tc v 1000 a, ab), (replaceT ec v 1000 c, cb))
     let (bm, mb') ← mergedBlocker o mb (tb ++ eb).eraseDups

@@ -874,6 +874,10 @@ theorem ok_mergeLoop {o : Ops} (hG : Good o isB isC) {r : SmtTerm → SmtTerm �
     have htc : Free isC tc := (hms _ List.mem_cons_self).1
     have hec : Free isC ec := (hms _ List.mem_cons_self).2
     unfold G.mergeLoop
+    refine ok_bind ok_get fun _ _ => ?_
+    dsimp only
+    split
+    · exact ok_mergeLoop hG hr hc k rest mb T E (fun x hx => hms x (List.mem_cons_of_mem _ hx)) hmb hT hE
     refine ok_bind (ok_fresh_free hG _) fun v hv => ?_
     refine ok_bind (ok_mergedBlocker hG hmb) fun bmb hbmb => ?_
     obtain ⟨bm, mb'⟩ := bmb
