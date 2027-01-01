@@ -134,10 +134,16 @@ def arrangement (r : TermSteps) : List Step :=
     | st => st)
 
 /-- The constants that the steps `sts` define under a guard that depends on them, and that aren't propositions: those that the
-solver has for equal lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative. -/
+solver has for equal lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative, and the values that
+it defines under a guard, as `(=> g (= c rhs))`, such as the result of a call that it merges from the branches of a
+conditional, whose guard is the disjunction of the paths that reach the call, some of which read the result. Such a
+constant has the value of `rhs` whether or not `g` holds, as `Step.define_guarded_of_define` says, so that `g` is no
+dependency of it. Propositions keep their guards: the one of a guarded definition is true where its guard is false
+(`Step.Only`), as `b_free` is. -/
 def cyclicReps (sts : List Step) : List Term :=
   (blocksOf sts).flatMap fun b => if b.length ≤ 1 then [] else b.filterMap fun st => match st with
-    | .defineGuardedR c _ _ => if __smtx_typeof (__eo_to_smt c) = SmtType.Bool then none else some c
+    | .defineGuardedR c _ _ | .defineGuarded c _ _ =>
+      if __smtx_typeof (__eo_to_smt c) = SmtType.Bool then none else some c
     | _ => none
 
 /-- The steps `sts` with those that `f` changes, and the clauses of these. -/
@@ -218,7 +224,7 @@ def firstArranged (r : TermSteps) : List Step × List Term :=
   let reps := cyclicReps fresh
   if reps.isEmpty then (fresh, []) else
     let q := changed (fun st => match st with
-      | .defineGuardedR c _ rhs => if reps.contains c then some (.define c rhs) else none
+      | .defineGuardedR c _ rhs | .defineGuarded c _ rhs => if reps.contains c then some (.define c rhs) else none
       | _ => none) r.fresh
     (arrangement { r with fresh := q.1 }, q.2)
 
