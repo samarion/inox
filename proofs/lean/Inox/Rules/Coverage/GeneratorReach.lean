@@ -49,13 +49,14 @@ check of a call there rests on other parts of the checker, or fails:
 - the value of a let variable (`recLets`): the generator evaluates it at the let, under the path of the let, where
   the plain term has it only where the variable is used, under the conditions of these places. A call in a value
   whose variable is only used under a condition, or only in the condition of an assumption, is not reached there;
-- a path under a disjunction: the else branch of an `ite` whose condition is a conjunction, the then branch of
-  one whose condition is a disjunction, an operand of a disjunction after a conjunction. The blocker's
-  definition makes the disjunction true, which gives neither of its sides a value (`red` can't decide the
-  conjunction), so `reachedBy` doesn't reach the call. The checker splits these disjunctions
-  (`reachedInCases`, `openOr`), which is not proved here to find the call;
-- the else branch of an `ite` whose condition is an `ite` (`negate` keeps it an `ite`, which `lits` doesn't
-  split);
+- a path under a disjunction: the then branch of an `ite` whose condition is a disjunction, an operand of a
+  disjunction after a conjunction. The blocker's definition makes the disjunction true, which gives neither of
+  its sides a value, so `reachedBy` doesn't reach the call. The checker splits these disjunctions
+  (`reachedInCases`, `openOr`), which is not proved here to find the call. The else branch of an `ite` whose
+  condition is a conjunction or an `ite` is one only where `negate` doesn't build a negation that `unneg` reads
+  back (`negBack`): the check also reads the literals under the negations of the disjunctions and `ite` that
+  they make known (`withNeg`), which give such a condition the value false (`dec_of_holds_notC_withNeg`), and
+  `enablesSemBQ_of_reached_neg` takes `reachedBy` under them to the check;
 - a conjunction or a disjunction of one operand that isn't simple: `recAnd` and `recOr` keep it as it is, so its
   calls are under the path of the whole, without the conditions inside it.
 
@@ -924,6 +925,85 @@ theorem unneg_negate_and {w : SmtTerm → SmtTerm} (hw : Homo w) {n : Nat} {x y 
   rw [negate, hor, hof (by simpa using hne), unneg_foldr_or hw, List.map_map]
   conv => rhs; rw [← he, haf hne, hw.foldr_and]
   exact congrArg (List.foldr _ _) (List.map_congr_left fun q hq => hp q hq)
+
+/-- `negate n e`, read back by `unneg`, is `e`: it negates comparisons, Booleans and the terms that it has no case
+for, conjunctions whose operands are so (where `orC` keeps their negations as they are and the conjunction is the
+one that Logos reads of its operands) and `ite` whose branches are so, but not negations, implications or
+disjunctions, which it rebuilds. -/
+def unnegClear : Nat → SmtTerm → Bool
+  | 0, _ => true
+  | n + 1, e => match e with
+    | .not _ | .imp _ _ | .or _ _ => false
+    | .and _ _ => decide (andOf (andParts e) = e) &&
+        decide (orC ((andParts e).map (negate n)) = orOf ((andParts e).map (negate n))) &&
+        (andParts e).all (unnegClear n)
+    | .ite _ a b => unnegClear n a && unnegClear n b
+    | _ => true
+
+/-- **`unneg` reads back the negations that `negate` builds** of the terms of `unnegClear`, through any view. -/
+theorem unneg_negate_of_clear {w : SmtTerm → SmtTerm} (hw : Homo w) : ∀ (n : Nat) (e : SmtTerm),
+    unnegClear n e = true → unneg (w (negate n e)) = w e
+  | 0, e, _ => by rw [negate, hw.not, unneg]
+  | n + 1, e, hc => by
+    unfold negate
+    split
+    · simp [unnegClear] at hc
+    · simp [unnegClear] at hc
+    · simp [unnegClear] at hc
+    · next x y =>
+      simp only [unnegClear, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hc
+      have h := unneg_negate_and hw (n := n) hc.1.1 hc.1.2 fun q hq => unneg_negate_of_clear hw n q (hc.2 q hq)
+      rwa [negate] at h
+    · simp only [hw.geq, hw.lt, unneg]
+    · simp only [hw.gt, hw.leq, unneg]
+    · simp only [hw.leq, hw.gt, unneg]
+    · simp only [hw.lt, hw.geq, unneg]
+    · next c a b =>
+      simp only [unnegClear, Bool.and_eq_true] at hc
+      simp only [hw.ite, unneg, unneg_negate_of_clear hw n a hc.1, unneg_negate_of_clear hw n b hc.2]
+    · simp only [hw.bool, unneg, Bool.not_not]
+    · rw [hw.not, unneg]
+
+/-- A disjunction or an `ite`: the literals of which `negLits` adds the negations. -/
+def orIte : SmtTerm → Bool
+  | .or _ _ | .ite _ _ _ => true
+  | _ => false
+
+/-- The conditions whose negation by `notC` the check reads back from the literals (`withNeg`): those that `unneg`
+reads back, where the negation is a disjunction or an `ite`. -/
+def negBack (e : SmtTerm) : Bool := unnegClear 1000 e && orIte (notC e)
+
+/-- **Where the negation that the generator builds of a condition of `negBack` holds, the condition is false**
+under the literals and the conditions that their negations give. -/
+theorem dec_of_holds_notC_back {K : List (SmtTerm × Bool)} {w : SmtTerm → SmtTerm} (hw : Homo w) {e : SmtTerm}
+    (hc : negBack e = true) (h : Holds K (w (notC e))) : Dec (withNeg K) (w e) false := by
+  simp only [negBack, Bool.and_eq_true] at hc
+  refine dec_of_holds_negate_back hw ?_ h (unneg_negate_of_clear hw 1000 e hc.1)
+  generalize notC e = t at hc
+  cases t <;> simp_all [orIte]
+
+theorem Dec.mono {K K' : List (SmtTerm × Bool)} (hK : ∀ l ∈ K, l ∈ K') {t : SmtTerm} {v : Bool}
+    (h : Dec K t v) : Dec K' t v := by
+  induction h with
+  | mem hm => exact .mem (hK _ hm)
+  | lit v => exact .lit v
+  | not _ ih => exact .not ih
+  | andT _ _ ihx ihy => exact .andT ihx ihy
+  | andF _ _ hv ihx ihy => exact .andF ihx ihy hv
+  | orT _ _ hv ihx ihy => exact .orT ihx ihy hv
+  | orF _ _ ihx ihy => exact .orF ihx ihy
+  | impT _ _ hv ihx ihy => exact .impT ihx ihy hv
+  | impF _ _ ihx ihy => exact .impF ihx ihy
+
+/-- **Where the negation that the generator builds of a condition holds, the condition is false** under the
+literals and the conditions that their negations give, where `negate` doesn't build a disjunction of which neither
+side has a value (`negClear`), or builds one that the check reads back (`negBack`). -/
+theorem dec_of_holds_notC_withNeg {K : List (SmtTerm × Bool)} (hF : NoFalse K) {w : SmtTerm → SmtTerm}
+    (hw : Homo w) {e : SmtTerm} (hc : (negClear 1000 e || negBack e) = true) (h : Holds K (w (notC e))) :
+    Dec (withNeg K) (w e) false := by
+  rcases Bool.or_eq_true_iff.mp hc with hc | hc
+  · exact (dec_of_holds_notC hF hw hc h).mono (withNeg_sub K)
+  · exact dec_of_holds_notC_back hw hc h
 
 /-- Literals that don't clash (`clashK`) say neither that `false` holds nor that `true` fails. -/
 theorem noFalse_of_clashK (h : clashK K = false) : NoFalse K := by
