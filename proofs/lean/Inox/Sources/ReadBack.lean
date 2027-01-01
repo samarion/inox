@@ -412,7 +412,7 @@ def letsAssumptionE : Expr → Bool
 
 /-- Inox keeps the `let` of `x` around the body `b` (`markAssumes` of `Inox/Terms.lean`): a `let`
 that a source expression introduces for an assumption. -/
-def keepLet (_x : Id) (_b : Expr) : Bool := true
+def keepLet (x : Id) (b : Expr) : Bool := x.startsWith "src.let" && letsAssumptionE b
 
 /-- The value `t` of the variable `s` of a kept `let`, marked with its name (`markVar`). -/
 def markV (s : native_String) (t : SmtTerm) : SmtTerm :=
