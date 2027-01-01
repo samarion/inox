@@ -1034,6 +1034,337 @@ theorem pr_ite (_hR : ReadsBack tl al D S Γ) {c a b : Expr}
       rfl, fun r => ?_⟩
     simp only [propFacts]; exact FactsRead.nil _
 
+/-- The propositions of a conjunction or a disjunction, each read where those before it have the
+truth `r`. -/
+theorem pr_seq {n : Nat} (ih : PBelow tl al D S Γ n) {pc r : Bool} :
+    ∀ {es : List Expr} {Φ Φ' : List (Expr × Bool)}, (∀ e ∈ es, sizeOf e < n ∧ PPrintable tl al D S Γ e) →
+      pinferSeq D S pc r Φ Γ es = true → FactsRead tl al D S Γ Φ Φ' →
+      pinferSeq D S pc r Φ' Γ (es.map (rd tl al D S Γ)) = true ∧
+        ∀ e ∈ es, tr D S Γ (rd tl al D S Γ e) = tr D S Γ e ∧ CondOk al D S Γ (rd tl al D S Γ e) ∧
+          plainTop (trM D S Γ e) = true ∧
+          ∀ r, FactsRead tl al D S Γ (propFacts e r) (propFacts (rd tl al D S Γ e) r)
+  | [], _, _, _, _, _ => ⟨rfl, by simp⟩
+  | e :: es, Φ, Φ', h, hs, hΦ => by
+    simp only [pinferSeq, Bool.and_eq_true] at hs
+    obtain ⟨f1, t1, c1, q1, r1⟩ :=
+      ih e (h e List.mem_cons_self).1 (h e List.mem_cons_self).2 pc Φ Φ' hs.1 hΦ
+    obtain ⟨g1, g2⟩ := pr_seq ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) hs.2 ((r1 r).append hΦ)
+    refine ⟨by simp only [List.map_cons, pinferSeq, f1, g1, Bool.and_self], ?_⟩
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨t1, c1, q1, r1⟩
+    · exact g2 x hx
+
+theorem rd_propAnd {es : List Expr} (hne : es ≠ []) :
+    rd tl al D S Γ (.PropAnd es) =
+      if (es.map (rd tl al D S Γ)).any al.propE then .PropAnd (es.map (rd tl al D S Γ))
+      else .And (es.map (rd tl al D S Γ)) := by
+  cases es with
+  | nil => exact absurd rfl hne
+  | cons e es =>
+    simp only [rd, back, trM, trsM, andT, backG, backAndG_andT, trsM_eq, List.map_map, List.map_cons]
+    rfl
+
+theorem rd_propOr {es : List Expr} (hne : es ≠ []) :
+    rd tl al D S Γ (.PropOr es) =
+      if (es.map (rd tl al D S Γ)).any al.propE then .PropOr (es.map (rd tl al D S Γ))
+      else .Or (es.map (rd tl al D S Γ)) := by
+  cases es with
+  | nil => exact absurd rfl hne
+  | cons e es =>
+    simp only [rd, back, trM, trsM, orT, backG, backOrG_orT, trsM_eq, List.map_map, List.map_cons]
+    rfl
+
+theorem pr_and {es : List Expr} (ih : PBelow tl al D S Γ (sizeOf (Expr.PropAnd es)))
+    (hp : ∀ e ∈ es, PPrintable tl al D S Γ e) {pc : Bool} {Φ Φ' : List (Expr × Bool)}
+    (hf : pinferF D S pc Φ Γ (.PropAnd es) = true) (hΦ : FactsRead tl al D S Γ Φ Φ') :
+    PReads tl al D S Γ pc Φ' (.PropAnd es) := by
+  simp only [pinferF] at hf
+  obtain ⟨g1, g2⟩ := pr_seq ih (fun e he => ⟨by have := List.sizeOf_lt_of_mem he; simp; omega,
+    hp e he⟩) hf hΦ
+  by_cases hne : es = []
+  · subst hne
+    have hrd : rd tl al D S Γ (.PropAnd []) = .BooleanLiteral true := by
+      simp [rd, back, trM, trsM, andT, backG]
+    simp only [PReads]; rw [hrd]
+    have i : infer D S Γ (.BooleanLiteral true) = some .bool := rfl
+    refine ⟨pinferF_of_infer i, by simp [tr, trs, andT],
+      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      rfl, fun r => ?_⟩
+    cases r <;> simp only [propFacts, propFactsL] <;> exact FactsRead.nil _
+  have htrs : trs D S Γ (es.map (rd tl al D S Γ)) = trs D S Γ es := trs_map (fun x hx => (g2 x hx).1)
+  have hq : plainTop (trM D S Γ (.PropAnd es)) = true := by
+    simp only [trM]; rcases andT_cases (trsM D S Γ es) with e | ⟨_, _, e⟩ <;> rw [e] <;> rfl
+  simp only [PReads]; rw [rd_propAnd hne]
+  have hel : ∀ y ∈ es.map (rd tl al D S Γ), PB al D S Γ y ∧ FC D S Γ y := fun y hy => by
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy; exact ⟨(g2 x hx).2.1.1, (g2 x hx).2.1.2.1⟩
+  by_cases hany : (es.map (rd tl al D S Γ)).any al.propE = true
+  · simp only [hany, ↓reduceIte]
+    refine ⟨by simpa [pinferF] using g1, by simp only [tr, htrs],
+      ⟨.inl (by simp [BackHints.propE]), fun x hx => by simp [forallOf] at hx, fun es' h => ?_⟩,
+      hq, fun r => ?_⟩
+    · rcases h with h | h
+      · cases h
+      · cases h; exact hel
+    · cases r
+      · simp only [propFacts]; exact FactsRead.nil _
+      · simp only [propFacts]
+        intro p hp'
+        obtain ⟨x, hx, hpx⟩ := mem_propFactsL.mp hp'
+        have := (g2 x hx).2.2.2 true p hpx
+        exact ⟨this.1, this.2.1, mem_propFactsL.mpr ⟨_, List.mem_map_of_mem hx, this.2.2⟩⟩
+  · have hany' : ∀ x ∈ es, al.propE (rd tl al D S Γ x) = false := fun x hx => by
+      simp only [List.any_map, Bool.not_eq_true, List.any_eq_false, Function.comp] at hany
+      simpa using hany x hx
+    simp only [Bool.not_eq_true] at hany
+    simp only [hany, Bool.false_eq_true, ↓reduceIte]
+    have hall : ∀ y ∈ es.map (rd tl al D S Γ), infer D S Γ y = some .bool := fun y hy => by
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+      exact (g2 x hx).2.1.1.resolve_left (by simp [hany' x hx])
+    have i : infer D S Γ (.And (es.map (rd tl al D S Γ))) = some .bool := by
+      simp only [infer, (inferAll_iff _).mpr hall, ↓reduceIte]
+    refine ⟨pinferF_of_infer i, by simp only [tr, htrs],
+      ⟨.inr i, fun x hx => by simp [forallOf] at hx, fun es' h => ?_⟩, hq, fun r => ?_⟩
+    · rcases h with h | h
+      · cases h; exact hel
+      · cases h
+    · cases r
+      · simp only [propFacts]; exact FactsRead.nil _
+      · have h2 : propFacts (.And (es.map (rd tl al D S Γ))) true =
+            boolFactsL (es.map (rd tl al D S Γ)) true := by simp [propFacts, boolFacts]
+        simp only [propFacts, h2]
+        intro p hp'
+        obtain ⟨x, hx, hpx⟩ := mem_propFactsL.mp hp'
+        have := (g2 x hx).2.2.2 true p hpx
+        exact ⟨this.1, this.2.1, mem_boolFactsL.mpr ⟨_, List.mem_map_of_mem hx,
+          propFacts_sub (hany' x hx) _ this.2.2⟩⟩
+
+theorem pr_or {es : List Expr} (ih : PBelow tl al D S Γ (sizeOf (Expr.PropOr es)))
+    (hp : ∀ e ∈ es, PPrintable tl al D S Γ e) {pc : Bool} {Φ Φ' : List (Expr × Bool)}
+    (hf : pinferF D S pc Φ Γ (.PropOr es) = true) (hΦ : FactsRead tl al D S Γ Φ Φ') :
+    PReads tl al D S Γ pc Φ' (.PropOr es) := by
+  simp only [pinferF] at hf
+  obtain ⟨g1, g2⟩ := pr_seq ih (fun e he => ⟨by have := List.sizeOf_lt_of_mem he; simp; omega,
+    hp e he⟩) hf hΦ
+  by_cases hne : es = []
+  · subst hne
+    have hrd : rd tl al D S Γ (.PropOr []) = .BooleanLiteral false := by
+      simp [rd, back, trM, trsM, orT, backG]
+    simp only [PReads]; rw [hrd]
+    have i : infer D S Γ (.BooleanLiteral false) = some .bool := rfl
+    refine ⟨pinferF_of_infer i, by simp [tr, trs, orT],
+      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      rfl, fun r => ?_⟩
+    cases r <;> simp only [propFacts, propFactsL] <;> exact FactsRead.nil _
+  have htrs : trs D S Γ (es.map (rd tl al D S Γ)) = trs D S Γ es := trs_map (fun x hx => (g2 x hx).1)
+  have hq : plainTop (trM D S Γ (.PropOr es)) = true := by
+    simp only [trM]; rcases orT_cases (trsM D S Γ es) with e | ⟨_, _, e⟩ <;> rw [e] <;> rfl
+  simp only [PReads]; rw [rd_propOr hne]
+  by_cases hany : (es.map (rd tl al D S Γ)).any al.propE = true
+  · simp only [hany, ↓reduceIte]
+    refine ⟨by simpa [pinferF] using g1, by simp only [tr, htrs],
+      condOk_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
+        (fun es => ⟨by simp, by simp⟩), hq, fun r => ?_⟩
+    cases r
+    · simp only [propFacts]
+      intro p hp'
+      obtain ⟨x, hx, hpx⟩ := mem_propFactsL.mp hp'
+      have := (g2 x hx).2.2.2 false p hpx
+      exact ⟨this.1, this.2.1, mem_propFactsL.mpr ⟨_, List.mem_map_of_mem hx, this.2.2⟩⟩
+    · simp only [propFacts]; exact FactsRead.nil _
+  · have hany' : ∀ x ∈ es, al.propE (rd tl al D S Γ x) = false := fun x hx => by
+      simp only [List.any_map, Bool.not_eq_true, List.any_eq_false, Function.comp] at hany
+      simpa using hany x hx
+    simp only [Bool.not_eq_true] at hany
+    simp only [hany, Bool.false_eq_true, ↓reduceIte]
+    have hall : ∀ y ∈ es.map (rd tl al D S Γ), infer D S Γ y = some .bool := fun y hy => by
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+      exact (g2 x hx).2.1.1.resolve_left (by simp [hany' x hx])
+    have i : infer D S Γ (.Or (es.map (rd tl al D S Γ))) = some .bool := by
+      simp only [infer, (inferAll_iff _).mpr hall, ↓reduceIte]
+    refine ⟨pinferF_of_infer i, by simp only [tr, htrs],
+      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      hq, fun r => ?_⟩
+    cases r
+    · have h2 : propFacts (.Or (es.map (rd tl al D S Γ))) false =
+          boolFactsL (es.map (rd tl al D S Γ)) false := by simp [propFacts, boolFacts]
+      simp only [propFacts, h2]
+      intro p hp'
+      obtain ⟨x, hx, hpx⟩ := mem_propFactsL.mp hp'
+      have := (g2 x hx).2.2.2 false p hpx
+      exact ⟨this.1, this.2.1, mem_boolFactsL.mpr ⟨_, List.mem_map_of_mem hx,
+        propFacts_sub (hany' x hx) _ this.2.2⟩⟩
+    · simp only [propFacts]; exact FactsRead.nil _
+
+theorem pr_call (hR : ReadsBack tl al D S Γ) {f : Id} {args : List Expr}
+    (hprop : al.props.contains f = true) (happ : al.apps.contains f = false)
+    (hargs : ∀ a ∈ args, Printable tl al D S Γ [] a) {pc : Bool} {Φ Φ' : List (Expr × Bool)}
+    (hf : pinferF D S pc Φ Γ (.FunctionInvocation f [] args) = true) :
+    PReads tl al D S Γ pc Φ' (.FunctionInvocation f [] args) := by
+  simp only [pinferF, Bool.or_eq_true, decide_eq_true_eq, List.isEmpty_nil, Bool.true_and,
+    Bool.and_eq_true] at hf
+  rcases hf with hf | ⟨hpc, hf⟩
+  · simp only [infer] at hf
+    split at hf
+    · rename_i s hs
+      split at hf
+      · rename_i hc
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+        rw [hR.props f s hs hc.1] at hprop; cases hprop
+      · cases hf
+    · cases hf
+  split at hf
+  · rename_i s hs
+    simp only [Bool.and_eq_true] at hf
+    obtain ⟨⟨hsp, hsr⟩, hia⟩ := hf
+    obtain ⟨hsS, hsn⟩ := findSig_spec hs
+    have hrb : ∀ e ∈ args, ∀ k, infer D S Γ e = some k →
+        infer D S Γ (rd tl al D S Γ e) = some k.unsign ∧ tr D S Γ (rd tl al D S Γ e) = tr D S Γ e :=
+      fun e he k hk => ⟨(readsAs0 hR (hargs e he) hk).1, (readsAs0 hR (hargs e he) hk).2.1⟩
+    have hrd : rd tl al D S Γ (.FunctionInvocation f [] args) =
+        .FunctionInvocation f [] (args.map (rd tl al D S Γ)) := by
+      cases args with
+      | nil =>
+        have hps : s.params = [] := by
+          have := inferArgs_nil hia; simpa using this
+        have hcall := hR.calls s hsS hps
+        rw [hsn] at hcall
+        simp only [rd, back, trM, hs, trsM, spine, backG, hcall, ↓reduceIte, idOf_nm, List.map_nil]
+      | cons a rest =>
+        have hne : trsM D S Γ (a :: rest) ≠ [] := by simp [trsM]
+        simp only [rd, back, trM, hs]
+        rw [backG_spine_call tl al al.calls _ _ hne (by rw [idOf_nm]; exact happ), idOf_nm,
+          trsM_eq, List.map_map]
+        rfl
+    have hia' : inferArgs D S Γ (args.map (rd tl al D S Γ)) (s.params.map Prod.snd) = true :=
+      inferArgs_map (fun T hT => by
+          obtain ⟨p, hp', rfl⟩ := List.mem_map.mp hT
+          exact (hR.sigsUnsigned s hsS).2 p hp')
+        (fun e he k hk => (hrb e he k hk).1) hia
+    have htrs : trs D S Γ (args.map (rd tl al D S Γ)) = trs D S Γ args := trs_map (fun e he => by
+      obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.mp (inferArgs_isSome hia e he)
+      exact (hrb e he k' hk').2)
+    simp only [PReads]; rw [hrd]
+    refine ⟨?_, by simp only [tr, hs, htrs],
+      condOk_nonAnd (.inl (by simp only [BackHints.propE, hprop])) (fun x hx => by simp [forallOf] at hx)
+        (fun es => ⟨by simp, by simp⟩),
+      by simp only [trM, hs]; exact (plainTop_spine rfl rfl _).1, fun r => ?_⟩
+    · simp only [pinferF, hs, hsp, hsr, hia', hpc, List.isEmpty_nil, Bool.and_self, Bool.true_and,
+        Bool.or_true]
+    · simp only [propFacts]; exact FactsRead.nil _
+  · cases hf
+
+/-- The conditions of assumptions that Inox prints read as conditions (`CondOk`). -/
+theorem condOk_of_pcond (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl al D S Γ n) :
+    ∀ (m : Nat) (p : Expr), sizeOf p < m → sizeOf p < n → PCond tl al D S Γ p →
+      CondOk al D S Γ (rd tl al D S Γ p)
+  | 0, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | m + 1, p, hm, hn, hc => by
+    cases hc with
+    | prop hp hpf => exact (ih p hn hp true [] [] hpf (FactsRead.nil _)).2.2.1
+    | all hq hfc =>
+      obtain ⟨ps', q', hrd, -, hfc', -⟩ := forallReads hR hq hfc
+      simp only [rd]; rw [hrd]
+      exact ⟨.inl rfl, fun x hx => by simp only [forallOf, Option.some.injEq] at hx; subst hx; exact hfc',
+        fun es h => by rcases h with h | h <;> cases h⟩
+    | and hes =>
+      rename_i es
+      by_cases hne : es = []
+      · subst hne
+        have hrd : rd tl al D S Γ (.PropAnd []) = .BooleanLiteral true := by
+          simp [rd, back, trM, trsM, andT, backG]
+        rw [hrd]
+        exact condOk_nonAnd (.inr rfl) (fun x hx => by simp [forallOf] at hx)
+          (fun es => ⟨by simp, by simp⟩)
+      have hel : ∀ x ∈ es, CondOk al D S Γ (rd tl al D S Γ x) := fun x hx =>
+        condOk_of_pcond hR ih m x (by have := List.sizeOf_lt_of_mem hx; simp at hm; omega)
+          (by have := List.sizeOf_lt_of_mem hx; simp at hn; omega) (hes x hx)
+      have hel' : ∀ y ∈ es.map (rd tl al D S Γ), PB al D S Γ y ∧ FC D S Γ y := fun y hy => by
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy; exact ⟨(hel x hx).1, (hel x hx).2.1⟩
+      rw [rd_propAnd hne]
+      split_ifs with hany
+      · exact ⟨.inl (by simp [BackHints.propE]), fun x hx => by simp [forallOf] at hx,
+          fun es' h => by rcases h with h | h <;> cases h; exact hel'⟩
+      · have hall : ∀ y ∈ es.map (rd tl al D S Γ), infer D S Γ y = some .bool := fun y hy => by
+          refine (hel' y hy).1.resolve_left ?_
+          simp only [Bool.not_eq_true, List.any_eq_false] at hany
+          simpa using hany y hy
+        have i : infer D S Γ (.And (es.map (rd tl al D S Γ))) = some .bool := by
+          simp only [infer, (inferAll_iff _).mpr hall, ↓reduceIte]
+        exact ⟨.inr i, fun x hx => by simp [forallOf] at hx,
+          fun es' h => by rcases h with h | h <;> cases h; exact hel'⟩
+
+theorem pr_assume (hR : ReadsBack tl al D S Γ) {p b : Expr}
+    (ih : PBelow tl al D S Γ (sizeOf (Expr.PropAssume p b))) (hc : PCond tl al D S Γ p)
+    (hb : PPrintable tl al D S Γ b) {pc : Bool} {Φ Φ' : List (Expr × Bool)}
+    (hf : pinferF D S pc Φ Γ (.PropAssume p b) = true) (hΦ : FactsRead tl al D S Γ Φ Φ') :
+    PReads tl al D S Γ pc Φ' (.PropAssume p b) := by
+  have hfb : pinferF D S pc Φ Γ b = true := by
+    simp only [pinferF, Bool.or_eq_true, decide_eq_true_eq] at hf
+    rcases hf with hf | hf
+    · refine pinferF_of_infer ?_
+      simp only [infer] at hf; split at hf
+      · exact hf
+      · cases hf
+    · exact hf
+  obtain ⟨f1, t1, c1, -, -⟩ := ih b (by simp) hb pc Φ Φ' hfb hΦ
+  have cp := condOk_of_pcond hR ih _ p (Nat.lt_succ_self _) (by simp; omega) hc
+  have key : pinferF D S pc Φ' Γ (rd tl al D S Γ (.PropAssume p b)) = true ∧
+      CondOk al D S Γ (rd tl al D S Γ (.PropAssume p b)) ∧
+      tr D S Γ (rd tl al D S Γ (.PropAssume p b)) = tr D S Γ (rd tl al D S Γ b) := by
+    simp only [rd, back] at cp f1 c1 ⊢
+    simp only [trM, backG]
+    generalize backG tl al al.calls (trM D S Γ p) = p' at cp
+    split
+    · rename_i es
+      split_ifs
+      · exact assumeEach_ok f1 c1 (cp.2.2 es (.inl rfl))
+      · exact assumeOf_ok cp.1 cp.2.1 f1 c1.1
+    · rename_i es
+      split_ifs
+      · exact assumeEach_ok f1 c1 (cp.2.2 es (.inr rfl))
+      · exact propAssume_ok (fun _ _ h => by cases h) f1 c1.1
+    · exact assumeOf_ok cp.1 cp.2.1 f1 c1.1
+  refine ⟨key.1, by rw [key.2.2, t1]; simp only [tr], key.2.1, rfl, fun r => ?_⟩
+  simp only [propFacts]; exact FactsRead.nil _
+
+private theorem pr_step (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl al D S Γ n) :
+    PBelow tl al D S Γ (n + 1) := by
+  intro e he hp pc Φ Φ' hf hΦ
+  have ih' : PBelow tl al D S Γ (sizeOf e) := fun e' he' => ih e' (by omega)
+  cases hp with
+  | bool hp hk => exact pr_bool hR hp hk pc Φ'
+  | all hq hs => exact pr_all hR hq hs hf hΦ
+  | and hes => exact pr_and ih' hes hf hΦ
+  | or hes => exact pr_or ih' hes hf hΦ
+  | not ha => exact pr_not hR ih' ha hf hΦ
+  | implies ha hb => exact pr_implies hR ih' ha hb hf hΦ
+  | equals ha hb => exact pr_equals hR ih' ha hb hf hΦ
+  | ite hc ha hb => exact pr_ite hR ih' hc ha hb hf hΦ
+  | call hprop happ hargs => exact pr_call hR hprop happ hargs hf
+  | assume hc hb => exact pr_assume hR ih' hc hb hf hΦ
+
+private theorem pr_below (hR : ReadsBack tl al D S Γ) : ∀ n, PBelow tl al D S Γ n
+  | 0 => fun _ h => absurd h (Nat.not_lt_zero _)
+  | n + 1 => pr_step hR (pr_below hR n)
+
+/-- **The round trip of the propositions.** A proposition of the fragment that Inox prints, which
+is of the fragment where the facts `Φ` hold, reads back from the term that Inox prints of it as a
+proposition of the fragment where the readings `Φ'` of the facts hold, which translates to the same
+term; and its facts read as those of its reading. -/
+theorem propReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+    {pc : Bool} {Φ Φ' : List (Expr × Bool)} (hf : pinferF D S pc Φ Γ e = true)
+    (hΦ : FactsRead tl al D S Γ Φ Φ') : PReads tl al D S Γ pc Φ' e :=
+  pr_below hR (sizeOf e + 1) e (Nat.lt_succ_self _) hp pc Φ Φ' hf hΦ
+
+/-- `propReads`, of a proposition read where no facts hold (`pinfer`). -/
+theorem pinferReads (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : PPrintable tl al D S Γ e)
+    {pc : Bool} (hf : pinfer D S pc Γ e = true) :
+    pinfer D S pc Γ (back tl al (trM D S Γ e)) = true ∧
+      tr D S Γ (back tl al (trM D S Γ e)) = tr D S Γ e :=
+  have h := propReads hR hp (Φ' := []) hf (FactsRead.nil _)
+  ⟨h.1, h.2.1⟩
+
 end Props
 
 end Inox.Bridge
