@@ -199,7 +199,11 @@ theorem strata_obligations [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Lo
     · intro M' hM hd hs hpre c bks h hcy b0 hb0 hbv
       simp only [mixMeans, hcy, ↓reduceIte]
       refine enables_sem_obligation_of hO hTW hty hS hP hEnv ((hen' c bks h).2 hcy).2 hbase hE
-        halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun st h' => ?_) b0 hb0 hbv
+        halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun c' g rhs h' => ?_) (fun st h' => ?_) b0
+        hb0 hbv
+      · rcases List.mem_append.mp h' with h' | h'
+        · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
+        · exact (hpre _ h').1 _ (by simp [Step.clauses])
       · rcases List.mem_append.mp h' with h' | h'
         · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
         · exact (hpre _ h').1 _ (by simp [Step.clauses])
@@ -322,7 +326,11 @@ theorem extend_sat_blocks [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Log
             intro M' ⟨hM, hd⟩ hs hpre c bks h hcy b0 hb0 hbv
             simp only [mixMeans, hcy, ↓reduceIte]
             refine enables_sem_obligation_of hO hTW hty hS hP hEnv (hen' c bks h hcy).2 hbase hE
-              halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun st h' => ?_) b0 hb0 hbv
+              halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun c' g rhs h' => ?_)
+              (fun st h' => ?_) b0 hb0 hbv
+            · rcases List.mem_append.mp h' with h' | h'
+              · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
+              · exact (hpre _ h').1 _ (by simp [Step.clauses])
             · rcases List.mem_append.mp h' with h' | h'
               · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
               · exact (hpre _ h').1 _ (by simp [Step.clauses])
