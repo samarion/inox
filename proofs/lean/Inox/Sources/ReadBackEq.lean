@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Sources.ReadBackProps
+public import Inox.Sources.ReadBackPreds
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
