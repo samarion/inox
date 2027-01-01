@@ -766,4 +766,35 @@ theorem condReached_of_query {s : CondSrc} {eqs : List Equation} {J : List (SmtT
   simp only [Bool.or_eq_true, List.any_eq_true]
   exact .inl ⟨q, hq, assumesCall_of_withinA (w := fun t => t) hL hs rfl hp hcd hw⟩
 
+/-! ## The sites of the generator in the conditions of assumptions -/
+
+/-- A site of `SiteA` is one of `Site`, or a call at a place that goes through the condition of an
+assumption. -/
+theorem Sites.SiteA.cases {o : Ops} {start e₀ : SmtTerm} {P : List Sites.PathRow} {g fi : SmtTerm}
+    (h : Sites.SiteA o start e₀ P g fi) :
+    Sites.Site o start e₀ P g fi ∨ ∃ L s, Sites.PathLits o start P g L ∧ WithinA L true true e₀ s ∧
+      o.call s = true ∧ ∃ as, List.Forall₂ (Sites.Out o) (argsOf s) as ∧ fi = withArgsOf s as := by
+  obtain ⟨L, s, k, hL, hw, hc, has⟩ := h
+  cases k
+  · exact .inl ⟨L, s, hL, hw.within, hc, has⟩
+  · exact .inr ⟨L, s, hL, hw, hc, has⟩
+
+/-- **A call that the generator meets in the condition of an assumption of the body of a function is one
+that `condReached` finds**: where the term that the generator walks is the marked translation of the body
+read from the equation (`bodyOf`), the call `c'` of `J` of the function has its guard true under the literals
+`K`, which give the conditions of the path their values with the arguments of `c'` for the parameters. -/
+theorem condReached_of_cond {o : Ops} (hO : Hyp o) {src : CondSrc} {eqs : List Equation}
+    {J : List (SmtTerm × SmtTerm)} {K : List (SmtTerm × Bool)} {e : Equation} (he : e ∈ eqs)
+    {j : SmtTerm × SmtTerm} (hj : j ∈ J) (hk : known K j.1 = some true) (hh : smtHead (lhsOf e) = smtHead j.2)
+    (hpar : paramsB e.params (smtArgs j.2) = true) {e₀ : SmtTerm}
+    (he₀ : e₀ = trM src.D src.S (sigOf e).params (bodyOf e)) (hp : plainE (bodyOf e) = true)
+    (hcd : condsB src.D src.S (sigOf e).params (bodyOf e) = true) {L : List (SmtTerm × Bool)} {s : SmtTerm}
+    (hL : ∀ x b, (x, b) ∈ L →
+      red K (substSmt (bindParams e.params (smtArgs j.2)) (plainOf x)) = .Boolean b)
+    (hw : WithinA L true true e₀ s) (hc : o.call s = true) :
+    condReached src eqs J K (substSmt (bindParams e.params (smtArgs j.2)) (plainOf s)) = true := by
+  subst he₀
+  exact condReached_of_body hj hk
+    (bodyCondCalls_of_withinA he hh hpar hL (hO.callApp s hc) rfl hp hcd hw)
+
 end Inox.Rules.Coverage.Gen
