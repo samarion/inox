@@ -76,6 +76,12 @@ def inoxOps (heads : List (native_String × Nat)) : Ops where
       | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
       | _ => false
     | _ => false
+  /- The calls that Inox merges across the branches of a conditional are its function calls. -/
+  fnCall t := match t with
+    | .Apply f _ => match spine f with
+      | (.UConst s _, k) => heads.contains (s, k + 1) && !isFreshName s
+      | _ => false
+    | _ => false
   guard t := match t with
     | .Apply (.DtSel s dd i _) x =>
       if consCount s dd ≤ 1 then none else

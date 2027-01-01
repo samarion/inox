@@ -39,7 +39,7 @@ def stepsOf (mk : native_String → Bool) (us : List SmtTerm) : List (native_Str
 
 set_option linter.internalConstructors false in
 theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × SmtTerm))
-    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (.imp x.1 x.2.1) := by
+    (x : SmtTerm × SmtTerm × Tag) : addStep mk acc x = stepOf mk acc (stepTerm x) := by
   obtain ⟨b, e, t⟩ := x
   cases e with
   | eq l r => cases l <;> rfl
@@ -47,7 +47,7 @@ theorem addStep_eq (mk : native_String → Bool) (acc : List (native_String × S
 
 /-- The steps of the guarded clauses of the model are those of their translations. -/
 theorem guardedSteps_eq (mk : native_String → Bool) (gs : List (SmtTerm × SmtTerm × Tag)) :
-    guardedSteps mk gs = stepsOf mk (gs.map fun x => .imp x.1 x.2.1) := by
+    guardedSteps mk gs = stepsOf mk (gs.map stepTerm) := by
   unfold guardedSteps stepsOf
   generalize ([] : List (native_String × SmtTerm)) = acc
   induction gs generalizing acc with
@@ -600,47 +600,54 @@ theorem OrderedBy.sub {r : native_String → Nat} {m : native_String → Bool} {
     (h : OrderedBy r m S) (hs : ∀ x ∈ S', x ∈ S) : OrderedBy r m S' :=
   fun st hst => h st (hs st hst)
 
-/-- **The steps that the checker reads off the guarded clauses of one instance have an order**,
-the order in which the generator stores the meanings of the symbols. -/
-theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e : SmtTerm}
+/-- **The steps that the checker reads off the guarded clauses of one instance have an order**, those
+of the symbols of no path (the checker defines the blockers of the paths by rules of their own,
+`E.defined`), by the rank that the generator keeps. -/
+theorem genClauses_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e) (pol : Option Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genClauses o start e pol X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+      ((stepsOf X.made ((genClauses o start e pol X.k0).1.guarded.map stepTerm)).filter (genClauses o start e pol X.k0).1.keeps) := by
+  obtain ⟨ρ, B, hB, ho⟩ := (genClauses_ranked hG hX hs he pol).orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genClauses_ranked hG hs he pol).orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- The same of a function body. -/
-theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start call e : SmtTerm}
+theorem genBody_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start call e : SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (hc : Known X { next := X.k0 } call)
     (he : Known X { next := X.k0 } e) (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genBody o start call e failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+      ((stepsOf X.made ((genBody o start call e failing X.k0).1.guarded.map stepTerm)).filter (genBody o start call e failing X.k0).1.keeps) := by
+  obtain ⟨ρ, B, hB, ho⟩ := (genBody_ranked hG hX hs hc he failing).orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genBody_ranked hG hs hc he failing).orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- The same of an instance of a quantifier or of a counterexample (`genQuant`), at any matcher and
 blocker. -/
-theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm} {inst : Option SmtTerm}
+theorem genQuant_orderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm} {inst : Option SmtTerm}
     (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
-    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧ OrderedBy rank X.made
-      (stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map fun x => .imp x.1 x.2.1)) := by
-  refine ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d, ?_⟩
+      ((stepsOf X.made ((genQuant o start e dom inst failing X.k0).1.guarded.map stepTerm)).filter (genQuant o start e dom inst failing X.k0).1.keeps) := by
+  obtain ⟨ρ, B, hB, ho⟩ := (genQuant_ranked (dom := dom) hG hX hs he hi hdk hik failing).1.orderedBy
+  refine ⟨ρ, B, hB, ?_⟩
   rw [← guardedSteps_eq]
-  exact (genQuant_ranked hG hs he hi failing).1.orderedBy.sub fun x hx => by simp [Clauses.steps, hx]
+  exact ho.sub fun x hx => Clauses.mem_steps.mpr (.inr (.inl (List.mem_filter.mp hx)))
 
 /-- **All the steps of an instance of a quantifier or of a counterexample have an order**: the paths,
 the guarded clauses and the definitions `(= c rhs)` of its symbols, the clauses that the checker reads as
 steps of the instance of a counterexample (`RuleAcc.counterexample`), at any matcher and blocker. -/
-theorem genQuant_stepsOrderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) {start e dom : SmtTerm}
+theorem genQuant_stepsOrderedBy {X : Ctx} {o : Ops} (hG : Good2 o X) (hX : X.Plain) {start e dom : SmtTerm}
     {inst : Option SmtTerm} (hs : Free (Unclosed X { next := X.k0 }) start) (he : Known X { next := X.k0 } e)
-    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false) (failing : Bool) :
+    (hi : ∀ i c T, inst = some i → i = .UConst c T → X.made c = false)
+    (hdk : CallsKnown X { next := X.k0 } dom) (hik : ∀ i, inst = some i → CallsKnown X { next := X.k0 } i)
+    (failing : Bool) :
     ∃ rank B, (∀ d, X.made d = true → rank d < B) ∧
       OrderedBy rank X.made ((genQuant o start e dom inst failing X.k0).1.steps X.made) :=
-  ⟨(genQuant o start e dom inst failing X.k0).1.closed.idxOf, _, fun d _ => Ranked.lt_bound d,
-    (genQuant_ranked hG hs he hi failing).1.orderedBy⟩
+  (genQuant_ranked hG hX hs he hi hdk hik failing).1.orderedBy
 
 /-! ## The definitions of the local symbols -/
 
@@ -842,17 +849,18 @@ theorem firstMeaning_le (c : Clauses) (d : native_String) : firstMeaning c d ≤
 
 /-- **The printed steps of an instance have an order** (the model's order of first meanings, through
 the view), bounded, where its steps and its meanings are ranked. -/
-theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ranked mk c) (hm : MRanked mk c)
+theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ranked mk c) (_hm : MRanked mk c)
     (V : View mk) {sts : List Step} (hs : ∀ st ∈ sts, PrintedStep V c st) (calls : Term → Bool) :
     ∃ r B, (∀ st ∈ sts, ∀ s, symName st = some s → r s < B) ∧ CutRanked calls r sts := by
-  have hac := views_ranked V (firstMeaning c) (sts := sts) fun st hst => by
+  obtain ⟨ρ, B, hρ⟩ := hr
+  have hac := views_ranked V ρ (sts := sts) fun st hst => by
     rcases hs st hst with ⟨p, hp, hmk, hn, t, ht, htr⟩ | ⟨B, R, s, T, i, hi, rfl, hl, hB, hR, hmk, hu⟩
-    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hr.orderedBy_first p hp d hd hne ho⟩
+    · refine ⟨p.1, p.2, hmk, hn, fun a ⟨t', ht', hma⟩ => .inr ?_, fun d hd hne ho => hρ.steps p hp rfl d hd hne ho⟩
       rw [ht, List.mem_singleton] at ht'
       rw [ht', htr] at hma
       exact hma
     · refine ⟨s, c.meanings[i].2, hmk, ?_, fun a ⟨t', ht', hma⟩ => ?_, fun d hd hne ho =>
-        MRanked.lt hm hi (by rw [hl]; rfl) hu hd hne ho⟩
+        hρ.unique hi (by rw [hl]; rfl) hu hd hne ho⟩
       · rw [V.const _ _ hmk] at hB
         simp only [symName, Step.const, hB, asConst, Option.map_some]
       · simp only [Step.clauses, List.mem_singleton] at ht'
@@ -861,11 +869,11 @@ theorem instance_cutRanked {mk : native_String → Bool} {c : Clauses} (hr : Ran
         rw [htr, hB, V.const _ _ hmk, hR] at hma
         simp only [mentionsName, Bool.or_eq_true, beq_iff_eq] at hma
         exact hma.imp_left Eq.symm
-  refine ⟨V.rank (firstMeaning c), c.meanings.length + 1, fun _ _ d _ => Nat.lt_succ_of_le ?_,
+  refine ⟨V.rank ρ, B + 1, fun _ _ d _ => Nat.lt_succ_of_le ?_,
     fun st hst _ st' hst' => hac st hst st' hst'⟩
   unfold View.rank
   split
-  · exact firstMeaning_le c _
+  · exact hρ.le _
   · exact Nat.zero_le _
 
 /-! ## All the steps -/
