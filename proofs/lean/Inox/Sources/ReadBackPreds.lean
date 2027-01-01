@@ -706,6 +706,35 @@ theorem predsCheckP_of_prints {r : TermSteps} (hT : r.tuples = tl) (hA : appIds 
           Bool.or_false]
         exact ⟨s, hs, h, h.1.1.1.2, .inl (by rw [hte, h2])⟩
 
+/-- The term `s` of the query is one that Inox prints of a proposition `e` of the fragment
+(`PPrintable`, `pinfer`). -/
+def PrintsPr (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (s : Term) (e : Expr) : Prop :=
+  __eo_to_smt s = trM D S Γ e ∧ PPrintable tl al D S Γ e ∧ pinfer D S true Γ e = true
+
+/-- **The converse of `baseCheck`, with propositions.** Where each term of the query is one that
+Inox prints of an expression of `QTy` (`PrintsQ`) or of a proposition of the fragment (`PrintsPr`),
+and each base clause is the translation of an expression of `QTy` of the query or of a condition of
+its assumptions (`BaseOf`), or of a printed proposition of the query, `baseCheck` accepts them. -/
+theorem baseCheck_of_prints (hR : ReadsBack tl al D S Γ) {base query : List Term}
+    (hq : ∀ s ∈ query, (∃ e, PrintsQ tl al D S Γ s e) ∨ ∃ e, PrintsPr tl al D S Γ s e)
+    (hb : ∀ t ∈ base, (∃ s ∈ query, ∃ e, PrintsQ tl al D S Γ s e ∧ BaseOf D S Γ t e) ∨
+      ∃ s ∈ query, ∃ e, PrintsPr tl al D S Γ s e ∧ __eo_to_smt t = tr D S Γ e) :
+    baseCheck tl al D S Γ base query = true := by
+  have hr : ∀ {s e}, PrintsPr tl al D S Γ s e →
+      pinfer D S true Γ (back tl al (__eo_to_smt s)) = true ∧
+        tr D S Γ (back tl al (__eo_to_smt s)) = tr D S Γ e := fun {s e} h => by
+    rw [h.1]; exact pinferReads hR h.2.1 h.2.2
+  refine baseCheck_of hR (fun s hs => ?_) (fun t ht => ?_)
+  · rcases hq s hs with h | ⟨e, he⟩
+    · exact .inl h
+    · exact .inr (hr he).1
+  · rcases hb t ht with h | ⟨s, hs, e, he, hte⟩
+    · exact .inl h
+    · right
+      simp only [propBaseB, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+      exact ⟨s, hs, (hr he).1, .inl (by rw [hte, (hr he).2])⟩
+
 end Check
 
 end Inox.Bridge

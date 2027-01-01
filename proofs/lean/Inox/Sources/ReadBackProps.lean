@@ -294,8 +294,6 @@ theorem FactsRead.append {Φ Ψ Φ' Ψ' : List (Expr × Bool)} (h1 : FactsRead t
   (List.mem_append.mp hp).elim (fun hp => (h1.mono (List.subset_append_left _ _)) p hp)
     (fun hp => (h2.mono (List.subset_append_right _ _)) p hp)
 
-theorem bound0 : BoundOk al S [] :=
-  ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
 
 /-- `readsAs` outside of quantifiers. -/
 theorem readsAsTop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e) {k : K}
@@ -305,7 +303,7 @@ theorem readsAsTop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl a
       (k = .real → isNumT (trM D S Γ e) = false) ∧
       __smtx_typeof (trM D S Γ e) = __smtx_typeof (tr D S Γ e) ∧
       noForallTop (rd tl al D S Γ e) = true := by
-  have h' := readsAs hR bound0 hp h
+  have h' := readsAs hR (ReadSubst.nil tl al S) hp h
   simp only [ReadsAs, substSmt_nil] at h'
   exact h'
 
@@ -331,6 +329,18 @@ theorem mem_boolFacts_self (x : Expr) (r : Bool) (h1 : ∀ es, x = .And es → r
   case Implies a b => cases h3 a b rfl; simp [boolFacts]
   all_goals simp [boolFacts]
 
+/-- A printed `let`, which Inox keeps, reads as a `let`. -/
+theorem rd_let (hp : Printable tl al D S Γ [] (.Let x v b)) :
+    ∃ y v' b', rd tl al D S Γ (.Let x v b) = .Let y v' b' := by
+  have hn := hp.node
+  simp only [printableNode, Bool.and_eq_true] at hn
+  simp only [rd, back, trM, hn.1.1.1.1, ↓reduceIte, substSmt_markB]
+  have := backG_let' (tl := tl) (al := al) al.calls [] (nm x) (trM D S Γ v)
+    (substSmt [(nm x, trT D (tyE D S Γ v), markV (nm x) (trM D S Γ v))]
+      (trM D S ((x, tyE D S Γ v) :: Γ) b))
+  rw [substSmt_nil] at this
+  exact ⟨_, _, _, this⟩
+
 /-- A printed Boolean reads as a conjunction only where it is one. -/
 theorem rd_and_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
     (hk : infer D S Γ e = some .bool) {es : List Expr} (h : rd tl al D S Γ e = .And es) :
@@ -339,7 +349,7 @@ theorem rd_and_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl a
   · rcases trM_and_inv ht with ⟨es', rfl⟩ | ⟨es', rfl⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
     · exact ⟨es', rfl⟩
     · simp [infer] at hk
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
   · rcases trM_xorTrue_inv ht with ⟨c0, a0, b0, rfl | rfl, hc⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
     · simp only [infer] at hk
@@ -349,7 +359,7 @@ theorem rd_and_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl a
         rw [hc] at this; cases this
       · cases hk
     · simp [infer] at hk
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
 
 /-- A printed Boolean reads as a disjunction only where it is one. -/
@@ -360,7 +370,7 @@ theorem rd_or_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al
   · rcases trM_or_inv ht with ⟨es', rfl⟩ | ⟨es', rfl⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
     · exact ⟨es', rfl⟩
     · simp [infer] at hk
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
   · rcases trM_xorTrue_inv ht with ⟨c0, a0, b0, rfl | rfl, hc⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
     · simp only [infer] at hk
@@ -370,7 +380,7 @@ theorem rd_or_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al
         rw [hc] at this; cases this
       · cases hk
     · simp [infer] at hk
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
 
 /-- A printed Boolean reads as a implication only where it is one. -/
@@ -381,7 +391,7 @@ theorem rd_implies_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable 
   · rcases trM_imp_inv ht with ⟨x', y', rfl⟩ | ⟨x', y', rfl⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
     · exact ⟨x', y', rfl⟩
     · simp [infer] at hk
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
   · rcases trM_xorTrue_inv ht with ⟨c0, a0, b0, rfl | rfl, hc⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
     · simp only [infer] at hk
@@ -391,7 +401,7 @@ theorem rd_implies_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable 
         rw [hc] at this; cases this
       · cases hk
     · simp [infer] at hk
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
 
 theorem rd_not (hR : ReadsBack tl al D S Γ) {a : Expr} (hp : Printable tl al D S Γ [] (.Not a))
@@ -553,7 +563,8 @@ theorem factsRead_bool (hR : ReadsBack tl al D S Γ) : ∀ (n : Nat) (e : Expr),
 
 theorem ite_xorTrue_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
     (hk : infer D S Γ e = some .bool) {c b b' : SmtTerm}
-    (ht : trM D S Γ e = .ite (.xor c (.Boolean true)) b b') : False := by
+    (ht : trM D S Γ e = .ite (.xor c (.Boolean true)) b b')
+    (hn : ∀ y v b, rd tl al D S Γ e ≠ .Let y v b) : False := by
   rcases trM_xorTrue_inv ht with ⟨c0, a0, b0, rfl | rfl, hc⟩ | ⟨x, v, b, rfl⟩ | ⟨a, rfl | rfl⟩
   · simp only [infer] at hk
     split at hk
@@ -562,7 +573,7 @@ theorem ite_xorTrue_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printa
       rw [hc] at this; cases this
     · cases hk
   · simp [infer] at hk
-  · have := hp.node; simp [printableNode] at this
+  · obtain ⟨_, _, _, hl⟩ := rd_let hp; exact hn _ _ _ hl
   all_goals (simp only [infer] at hk; split at hk <;> cases hk)
 
 /-- A printed Boolean reads as a call only where it is one. -/
@@ -580,7 +591,7 @@ theorem rd_call_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl 
         simp only [rd, back, trM, hx, backG, hc, Bool.false_eq_true, ↓reduceIte] at h
         cases h
     · exact ⟨_, _, _, rfl⟩
-    · have := hp.node; simp [printableNode] at this
+    · first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
   · have hcl := trM_apply_inv ht
     cases e <;> simp only [callLike, Bool.false_eq_true] at hcl
@@ -617,9 +628,9 @@ theorem rd_call_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl 
       split at h
       · simp only [backG] at h; split_ifs at h <;> cases h
       · simp [backG] at h
-    case Let => have := hp.node; simp [printableNode] at this
+    case Let => first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
-  · exact (ite_xorTrue_absurd hR hp hk ht).elim
+  · exact (ite_xorTrue_absurd hR hp hk ht (fun _ _ _ h' => by rw [h'] at h; cases h)).elim
 
 /-- A printed Boolean never reads as an assumption of a proposition. -/
 theorem rd_propAssume_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
@@ -648,10 +659,10 @@ theorem rd_propAssume_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Prin
         rw [ht.1] at this; cases this
       · cases hk
     case PropIf => simp [infer] at hk
-    case PropAssume => have := hp.node; simp [printableNode] at this
-    case Let => have := hp.node; simp [printableNode] at this
+    case PropAssume => first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
+    case Let => first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
     all_goals (simp only [infer] at hk; split at hk <;> cases hk)
-  · exact ite_xorTrue_absurd hR hp hk ht
+  · exact ite_xorTrue_absurd hR hp hk ht (fun _ _ _ h' => by rw [h'] at h; cases h)
 
 theorem propFacts_of {x : Expr} (r : Bool) (h1 : ∀ f tps args, x ≠ .FunctionInvocation f tps args)
     (h2 : ∀ p b, x ≠ .PropAssume p b) (h3 : infer D S Γ x = some .bool) :
@@ -672,7 +683,7 @@ theorem factsRead_prop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable 
   have hnc : ∀ f tps args, e ≠ .FunctionInvocation f tps args := fun f tps args he => hc ⟨_, _, _, he⟩
   have he : propFacts e r = boolFacts e r := by
     refine propFacts_of r hnc (fun p b h => ?_) hk
-    subst h; have := hp.node; simp [printableNode] at this
+    subst h; first | (have := hp.node; simp [printableNode] at this; done) | (obtain ⟨_, _, _, hl⟩ := rd_let hp; rw [hl] at h; cases h)
   have hr : propFacts (rd tl al D S Γ e) r = boolFacts (rd tl al D S Γ e) r := by
     refine propFacts_of r (fun f tps args h => ?_) (fun p b h => rd_propAssume_absurd hR hp hk h)
       (readsAsTop hR hp hk).1
