@@ -3738,7 +3738,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- a symbol whose definition uses a counterexample comes after it: the instance doesn't keep it
     let edges : List (Nat × Nat) := if cxFirst.isEmpty then [] else
       ((cxsAt.map fun e => (e.2.1, e.2.2.1)) ++ fresh.filterMap fun st => match st with
-        | .define c m | .defineGuarded c _ m | .defineGuardedR c _ m => some (c, m)
+        | .define c m => some (c, m)
+        -- a guarded definition mentions its guard too, which has to come before it
+        | .defineGuarded c g m | .defineGuardedR c g m => some (c, Extend.mkAnd g m)
         | _ => none).flatMap fun (c, m) => match constNumber c with
           | some i => (constTerms [] m).filterMap fun k => (constNumber k).map (i, ·)
           | none => []
