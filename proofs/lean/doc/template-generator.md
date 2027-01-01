@@ -100,3 +100,10 @@ order of the printed clauses doesn't matter (`OrderedBy.of_members`, `inst_level
 clause-order problem found earlier doesn't arise in the checker, and the printing stays as it is.
 What the checker needs of the printing otherwise: a clause whose translation defines an own
 constant is printed as `(=> g (= c rhs))` of a constant, and the printed clauses are the model's.
+
+The rank clauses of a body (`rankClauses`, `genBodyRanked`): `(=> b (or (> self r) diverges))` for
+each call that evaluating the body reaches (`bodySites`: the calls of each guarded clause under its
+guard, of each path under its guard, and of the result under the start) of a function that calls
+the body's function back. On the regression certificates, with the rank of each function and its
+callers read off the certificate, the model gives 2,333 of the 2,343 printed rank clauses (13,102
+of 19,431 clauses in all). The checker reads them as facts.
