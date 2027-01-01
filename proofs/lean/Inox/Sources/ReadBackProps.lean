@@ -14,6 +14,30 @@ import all Logos.Sexp
 
 @[expose] public section
 
+/-!
+# Printed propositions read back
+
+`sourceCheck` and `predsCheckP` read the propositions of the query back from their terms
+(`back`) and check them with `pinferF`. This file proves the converse for the propositions that
+Inox prints (`PPrintable`): a proposition `e` of the fragment where the facts `Φ` hold reads back
+from the term that Inox prints of it (`trM`) as a proposition of the fragment where the facts `Φ'`
+of the reading hold, of the same translation (`propReads`, and `pinferReads` without facts):
+
+    pinferF pc Φ e → FactsRead Φ Φ' → pinferF pc Φ' (back (trM e)) ∧ tr (back (trM e)) = tr e
+
+The facts `Φ'` are the readings of the facts `Φ` (`FactsRead`): each fact is a printed Boolean of
+the fragment whose reading is a fact of `Φ'` of the same value. The facts of a proposition read as
+facts of its reading (`factsRead_bool`, `factsRead_prop`), because the reading of a printed Boolean
+has the head of the Boolean where `boolFacts` and `propFacts` look at it (`rd_and_inv`,
+`rd_call_inv`, ...).
+
+What Inox prints is `PPrintable`: its Booleans are printable (`Printable`), its predicate calls
+are of predicates that the hints name, the conditions of its assumptions are propositions or
+quantifiers of the fragment (`PCond`), and its quantifiers read back (`PrintableQ`, with
+`forallReads`) with bodies that can't get stuck where the facts of the reading hold if they can't
+where the facts of the proposition hold (`QuantSafe`, the premise on `fsafeFB`).
+-/
+
 namespace Inox.Bridge
 
 open Eo
@@ -121,7 +145,7 @@ theorem spine_eq_nonapp {h t : SmtTerm} {ts : List SmtTerm} (ht : ∀ f a, t ≠
   · exact ⟨rfl, he⟩
   · rw [List.concat_eq_append, spine_append] at he; exact absurd he.symm (ht _ _)
 
-theorem spine_ne {h : SmtTerm} {ts : List SmtTerm} {t : SmtTerm}
+theorem spine_ne_apply {h : SmtTerm} {ts : List SmtTerm} {t : SmtTerm}
     (ht : ∀ f a, t ≠ .Apply f a) (he : spine h ts = t) : h = t := by
   rcases spine_cases h ts with e | ⟨f, a, e⟩
   · rw [← e, he]
@@ -136,7 +160,7 @@ macro "trinv_tac" : tactic => `(tactic| (
   all_goals (repeat' (first | (split at h) | (split_ifs at h)))
   all_goals first
     | (cases h; done)
-    | (exact absurd (spine_ne (fun _ _ => by simp) h) (by simp))
+    | (exact absurd (spine_ne_apply (fun _ _ => by simp) h) (by simp))
     | (rcases andT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
     | (rcases orT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
     | (left; exact ⟨_, rfl⟩) | (right; left; exact ⟨_, rfl⟩) | (right; right; left; exact ⟨_, _, _, rfl⟩)
@@ -161,7 +185,7 @@ theorem trM_imp_inv {e : Expr} {a r : SmtTerm} (h : trM D S Γ e = .imp a r) :
   all_goals (repeat' (first | (split at h) | (split_ifs at h)))
   all_goals first
     | (cases h; done)
-    | (exact absurd (spine_ne (fun _ _ => by simp) h) (by simp))
+    | (exact absurd (spine_ne_apply (fun _ _ => by simp) h) (by simp))
     | (rcases andT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
     | (rcases orT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
     | (left; exact ⟨_, _, rfl⟩) | (right; left; exact ⟨_, _, rfl⟩)
@@ -178,7 +202,7 @@ theorem trM_xorTrue_inv {e : Expr} {c b b' : SmtTerm}
   all_goals (repeat' (first | (split at h) | (split_ifs at h)))
   all_goals first
     | (cases h; done)
-    | (exact absurd (spine_ne (fun _ _ => by simp) h) (by simp))
+    | (exact absurd (spine_ne_apply (fun _ _ => by simp) h) (by simp))
     | (rcases andT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
     | (rcases orT_cases (trsM D S Γ _) with e | ⟨_, _, e⟩ <;> rw [e] at h <;> cases h; done)
     | (simp only [SmtTerm.ite.injEq] at h; exact .inl ⟨_, _, _, .inl rfl, h.1⟩)
@@ -274,7 +298,7 @@ theorem bound0 : BoundOk al S [] :=
   ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
 
 /-- `readsAs` outside of quantifiers. -/
-theorem readsAs0 (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e) {k : K}
+theorem readsAsTop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e) {k : K}
     (h : infer D S Γ e = some k) :
     infer D S Γ (rd tl al D S Γ e) = some k.unsign ∧ tr D S Γ (rd tl al D S Γ e) = tr D S Γ e ∧
       al.propE (rd tl al D S Γ e) = false ∧ plainTop (trM D S Γ e) = true ∧
@@ -321,7 +345,7 @@ theorem rd_and_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl a
     · simp only [infer] at hk
       split at hk
       · rename_i hc0 _ _
-        have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+        have := (readsAsTop hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
         rw [hc] at this; cases this
       · cases hk
     · simp [infer] at hk
@@ -342,7 +366,7 @@ theorem rd_or_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al
     · simp only [infer] at hk
       split at hk
       · rename_i hc0 _ _
-        have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+        have := (readsAsTop hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
         rw [hc] at this; cases this
       · cases hk
     · simp [infer] at hk
@@ -363,7 +387,7 @@ theorem rd_implies_inv (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable 
     · simp only [infer] at hk
       split at hk
       · rename_i hc0 _ _
-        have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+        have := (readsAsTop hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
         rw [hc] at this; cases this
       · cases hk
     · simp [infer] at hk
@@ -374,7 +398,7 @@ theorem rd_not (hR : ReadsBack tl al D S Γ) {a : Expr} (hp : Printable tl al D 
     (hk : infer D S Γ (.Not a) = some .bool) : rd tl al D S Γ (.Not a) = .Not (rd tl al D S Γ a) := by
   have ha : infer D S Γ a = some .bool := by
     simp only [infer] at hk; split at hk <;> simp_all
-  obtain ⟨-, -, pa, qa, -⟩ := readsAs0 hR (hp.sub a (by simp [readSubs])) ha
+  obtain ⟨-, -, pa, qa, -⟩ := readsAsTop hR (hp.sub a (by simp [readSubs])) ha
   simp only [rd, back] at pa ⊢
   simp only [trM, backG_not_plain _ qa, pa, Bool.false_eq_true, ↓reduceIte]
 
@@ -383,8 +407,8 @@ theorem rd_implies (hR : ReadsBack tl al D S Γ) {a b : Expr}
     rd tl al D S Γ (.Implies a b) = .Implies (rd tl al D S Γ a) (rd tl al D S Γ b) := by
   have hab : infer D S Γ a = some .bool ∧ infer D S Γ b = some .bool := by
     simp only [infer] at hk; split at hk <;> simp_all
-  obtain ⟨-, -, pa, -⟩ := readsAs0 hR (hp.sub a (by simp [readSubs])) hab.1
-  obtain ⟨-, -, pb, -⟩ := readsAs0 hR (hp.sub b (by simp [readSubs])) hab.2
+  obtain ⟨-, -, pa, -⟩ := readsAsTop hR (hp.sub a (by simp [readSubs])) hab.1
+  obtain ⟨-, -, pb, -⟩ := readsAsTop hR (hp.sub b (by simp [readSubs])) hab.2
   simp only [rd, back] at pa pb ⊢
   simp only [trM, backG, pa, pb, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
 
@@ -399,7 +423,7 @@ theorem rd_and (hR : ReadsBack tl al D S Γ) {es : List Expr} (hne : es ≠ [])
     · exact inferAll_mem (by assumption)
     · cases hk
   have hq : ∀ e ∈ es, al.propE (rd tl al D S Γ e) = false := fun e he =>
-    (readsAs0 hR (hp.sub e (by simpa [readSubs] using he)) (hall e he)).2.2.1
+    (readsAsTop hR (hp.sub e (by simpa [readSubs] using he)) (hall e he)).2.2.1
   cases es with
   | nil => exact absurd rfl hne
   | cons e es =>
@@ -420,7 +444,7 @@ theorem rd_or (hR : ReadsBack tl al D S Γ) {es : List Expr} (hne : es ≠ [])
     · exact inferAll_mem (by assumption)
     · cases hk
   have hq : ∀ e ∈ es, al.propE (rd tl al D S Γ e) = false := fun e he =>
-    (readsAs0 hR (hp.sub e (by simpa [readSubs] using he)) (hall e he)).2.2.1
+    (readsAsTop hR (hp.sub e (by simpa [readSubs] using he)) (hall e he)).2.2.1
   cases es with
   | nil => exact absurd rfl hne
   | cons e es =>
@@ -534,7 +558,7 @@ theorem ite_xorTrue_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printa
   · simp only [infer] at hk
     split at hk
     · rename_i hc0 _ _
-      have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+      have := (readsAsTop hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
       rw [hc] at this; cases this
     · cases hk
   · simp [infer] at hk
@@ -607,8 +631,8 @@ theorem rd_propAssume_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Prin
       simp only [infer] at hk
       split at hk
       · rename_i hpb
-        obtain ⟨-, -, pp, -, -, -, np⟩ := readsAs0 hR (hp.sub p (by simp [readSubs])) hpb
-        obtain ⟨-, -, pq, -⟩ := readsAs0 hR (hp.sub q (by simp [readSubs])) hk
+        obtain ⟨-, -, pp, -, -, -, np⟩ := readsAsTop hR (hp.sub p (by simp [readSubs])) hpb
+        obtain ⟨-, -, pq, -⟩ := readsAsTop hR (hp.sub q (by simp [readSubs])) hk
         simp only [rd, back] at pp np pq h
         have hf := forallOf_of_noForallTop np
         simp only [trM, backG_mark _ np pp, assumeOf, hf, pp, pq, Bool.or_false,
@@ -620,7 +644,7 @@ theorem rd_propAssume_absurd (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Prin
       simp only [infer] at hk
       split at hk
       · rename_i hc0 _ _
-        have := (readsAs0 hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
+        have := (readsAsTop hR (hp.sub c0 (by simp [readSubs])) hc0).2.2.2.1
         rw [ht.1] at this; cases this
       · cases hk
     case PropIf => simp [infer] at hk
@@ -651,7 +675,7 @@ theorem factsRead_prop (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable 
     subst h; have := hp.node; simp [printableNode] at this
   have hr : propFacts (rd tl al D S Γ e) r = boolFacts (rd tl al D S Γ e) r := by
     refine propFacts_of r (fun f tps args h => ?_) (fun p b h => rd_propAssume_absurd hR hp hk h)
-      (readsAs0 hR hp hk).1
+      (readsAsTop hR hp hk).1
     obtain ⟨f', tps', args', rfl⟩ := rd_call_inv hR hp hk h
     exact hnc f' tps' args' rfl
   rw [he, hr]
@@ -666,7 +690,7 @@ variable {tl : List native_String} {al : BackHints} {D : List Data} {S : List Si
   {Γ : List (Id × Ty)}
 
 /-- `x` reads as a proposition, or is a Boolean of the fragment. -/
-def PB (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (x : Expr) : Prop :=
+def PropOrBool (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (x : Expr) : Prop :=
   al.propE x = true ∨ infer D S Γ x = some .bool
 
 /-- The quantifier that `x` says holds (`forallOf`), if any, is of the fragment. -/
@@ -675,9 +699,9 @@ def FC (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (x : Expr) : Prop :
 
 /-- `x`, read as the condition of an assumption, is a proposition or a Boolean, whose quantifier,
 and those of its conjuncts, are of the fragment. -/
-def CondOk (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (x : Expr) : Prop :=
-  PB al D S Γ x ∧ FC D S Γ x ∧
-    ∀ es, (x = .And es ∨ x = .PropAnd es) → ∀ y ∈ es, PB al D S Γ y ∧ FC D S Γ y
+def CondReads (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (x : Expr) : Prop :=
+  PropOrBool al D S Γ x ∧ FC D S Γ x ∧
+    ∀ es, (x = .And es ∨ x = .PropAnd es) → ∀ y ∈ es, PropOrBool al D S Γ y ∧ FC D S Γ y
 
 theorem pinferF_of_infer {pc : Bool} {Φ : List (Expr × Bool)} {x : Expr}
     (h : infer D S Γ x = some .bool) : pinferF D S pc Φ Γ x = true := by
@@ -712,8 +736,8 @@ theorem infer_propAssume {q c : Expr}
 /-- An assumption around a proposition or a Boolean of the fragment. -/
 theorem propAssume_ok {pc : Bool} {Φ : List (Expr × Bool)} {q c : Expr}
     (hq : ∀ ps b, q = .Forall ps b → formulaCheck D S Γ q = true)
-    (hc : pinferF D S pc Φ Γ c = true) (hb : PB al D S Γ c) :
-    pinferF D S pc Φ Γ (.PropAssume q c) = true ∧ CondOk al D S Γ (.PropAssume q c) ∧
+    (hc : pinferF D S pc Φ Γ c = true) (hb : PropOrBool al D S Γ c) :
+    pinferF D S pc Φ Γ (.PropAssume q c) = true ∧ CondReads al D S Γ (.PropAssume q c) ∧
       tr D S Γ (.PropAssume q c) = tr D S Γ c := by
   refine ⟨by simp [pinferF, hc], ⟨?_, ?_, fun es h => by rcases h with h | h <;> cases h⟩, rfl⟩
   · rcases hb with hb | hb
@@ -739,9 +763,9 @@ theorem fc_some {p q : Expr} (hp : FC D S Γ p) (h : forallOf p = some q) :
 
 /-- An assumption of a condition `x` that reads as a proposition or a Boolean. -/
 theorem assumeOf_ok {pc : Bool} {Φ : List (Expr × Bool)} {x c : Expr}
-    (hx : PB al D S Γ x) (hfx : FC D S Γ x)
-    (hc : pinferF D S pc Φ Γ c = true) (hb : PB al D S Γ c) :
-    pinferF D S pc Φ Γ (assumeOf al x c) = true ∧ CondOk al D S Γ (assumeOf al x c) ∧
+    (hx : PropOrBool al D S Γ x) (hfx : FC D S Γ x)
+    (hc : pinferF D S pc Φ Γ c = true) (hb : PropOrBool al D S Γ c) :
+    pinferF D S pc Φ Γ (assumeOf al x c) = true ∧ CondReads al D S Γ (assumeOf al x c) ∧
       tr D S Γ (assumeOf al x c) = tr D S Γ c := by
   unfold assumeOf
   split
@@ -757,13 +781,13 @@ theorem assumeOf_ok {pc : Bool} {Φ : List (Expr × Bool)} {x c : Expr}
       exact ⟨pinferF_of_infer hi, ⟨.inr hi, fun q h => by simp [forallOf] at h,
         fun es h => by rcases h with h | h <;> cases h⟩, rfl⟩
 
-theorem condOk_pb {x : Expr} (h : CondOk al D S Γ x) : PB al D S Γ x := h.1
+theorem condReads_pb {x : Expr} (h : CondReads al D S Γ x) : PropOrBool al D S Γ x := h.1
 
 theorem foldr_assumeOf_ok {pc : Bool} {Φ : List (Expr × Bool)} {c : Expr}
-    (hc : pinferF D S pc Φ Γ c = true) (hb : CondOk al D S Γ c) :
-    ∀ {es : List Expr}, (∀ y ∈ es, PB al D S Γ y ∧ FC D S Γ y) →
+    (hc : pinferF D S pc Φ Γ c = true) (hb : CondReads al D S Γ c) :
+    ∀ {es : List Expr}, (∀ y ∈ es, PropOrBool al D S Γ y ∧ FC D S Γ y) →
       pinferF D S pc Φ Γ (es.foldr (assumeOf al) c) = true ∧
-        CondOk al D S Γ (es.foldr (assumeOf al) c) ∧ tr D S Γ (es.foldr (assumeOf al) c) = tr D S Γ c
+        CondReads al D S Γ (es.foldr (assumeOf al) c) ∧ tr D S Γ (es.foldr (assumeOf al) c) = tr D S Γ c
   | [], _ => ⟨hc, hb, rfl⟩
   | y :: ys, h => by
     obtain ⟨h1, h2, h3⟩ := foldr_assumeOf_ok hc hb (fun z hz => h z (List.mem_cons_of_mem _ hz))
@@ -771,14 +795,14 @@ theorem foldr_assumeOf_ok {pc : Bool} {Φ : List (Expr × Bool)} {c : Expr}
     exact ⟨g1, g2, g3.trans h3⟩
 
 theorem assumeEach_ok {pc : Bool} {Φ : List (Expr × Bool)} {c : Expr}
-    (hc : pinferF D S pc Φ Γ c = true) (hb : CondOk al D S Γ c) :
-    ∀ {es : List Expr}, (∀ y ∈ es, PB al D S Γ y ∧ FC D S Γ y) →
+    (hc : pinferF D S pc Φ Γ c = true) (hb : CondReads al D S Γ c) :
+    ∀ {es : List Expr}, (∀ y ∈ es, PropOrBool al D S Γ y ∧ FC D S Γ y) →
       pinferF D S pc Φ Γ (assumeEach al es c) = true ∧
-        CondOk al D S Γ (assumeEach al es c) ∧ tr D S Γ (assumeEach al es c) = tr D S Γ c
+        CondReads al D S Γ (assumeEach al es c) ∧ tr D S Γ (assumeEach al es c) = tr D S Γ c
   | [], _ => ⟨hc, hb, rfl⟩
   | y :: ys, h => by
     have hy := h y List.mem_cons_self
-    have hys : ∀ z ∈ ys, PB al D S Γ z ∧ FC D S Γ z := fun z hz => h z (List.mem_cons_of_mem _ hz)
+    have hys : ∀ z ∈ ys, PropOrBool al D S Γ z ∧ FC D S Γ z := fun z hz => h z (List.mem_cons_of_mem _ hz)
     unfold assumeEach
     split
     · rename_i q hq
@@ -846,12 +870,12 @@ inductive PCond (tl : List native_String) (al : BackHints) (D : List Data) (S : 
 end
 
 /-- The proposition read back from the term that Inox prints of `e` is of the fragment where the
-facts `Φ'` hold, translates as `e` does, is a condition that assumptions read (`CondOk`), and has
+facts `Φ'` hold, translates as `e` does, is a condition that assumptions read (`CondReads`), and has
 facts that are the readings of those of `e`; the term of `e` is read as its own constructor. -/
 def PReads (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (pc : Bool) (Φ' : List (Expr × Bool)) (e : Expr) : Prop :=
   pinferF D S pc Φ' Γ (rd tl al D S Γ e) = true ∧ tr D S Γ (rd tl al D S Γ e) = tr D S Γ e ∧
-    CondOk al D S Γ (rd tl al D S Γ e) ∧ plainTop (trM D S Γ e) = true ∧
+    CondReads al D S Γ (rd tl al D S Γ e) ∧ plainTop (trM D S Γ e) = true ∧
     ∀ r, FactsRead tl al D S Γ (propFacts e r) (propFacts (rd tl al D S Γ e) r)
 
 /-- `PReads` of the propositions below the size `n`. -/
@@ -863,7 +887,7 @@ def PBelow (tl : List native_String) (al : BackHints) (D : List Data) (S : List 
 theorem pr_bool (hR : ReadsBack tl al D S Γ) {e : Expr} (hp : Printable tl al D S Γ [] e)
     (hk : infer D S Γ e = some .bool) (pc : Bool) (Φ' : List (Expr × Bool)) :
     PReads tl al D S Γ pc Φ' e := by
-  obtain ⟨i, t, -, q, -, -, nf⟩ := readsAs0 hR hp hk
+  obtain ⟨i, t, -, q, -, -, nf⟩ := readsAsTop hR hp hk
   have i : infer D S Γ (rd tl al D S Γ e) = some .bool := by simpa [K.unsign] using i
   refine ⟨pinferF_of_infer i, t, ⟨.inr i, ?_, ?_⟩, q, factsRead_prop hR hp hk⟩
   · intro x hx; rw [forallOf_of_noForallTop nf] at hx; cases hx
@@ -893,8 +917,8 @@ theorem pr_all (hR : ReadsBack tl al D S Γ) {ps : List Param} {q : Expr}
   · intro es h; rcases h with h | h <;> cases h
   · simp only [propFacts]; exact FactsRead.nil _
 
-theorem condOk_nonAnd {x : Expr} (hb : PB al D S Γ x) (hf : ∀ q, forallOf x = some q → False)
-    (hn : ∀ es, x ≠ .And es ∧ x ≠ .PropAnd es) : CondOk al D S Γ x :=
+theorem condReads_nonAnd {x : Expr} (hb : PropOrBool al D S Γ x) (hf : ∀ q, forallOf x = some q → False)
+    (hn : ∀ es, x ≠ .And es ∧ x ≠ .PropAnd es) : CondReads al D S Γ x :=
   ⟨hb, fun q h => (hf q h).elim, fun es h => by
     rcases h with h | h
     · exact absurd h (hn es).1
@@ -913,14 +937,14 @@ theorem pr_not (_hR : ReadsBack tl al D S Γ) {a : Expr}
   by_cases hpa : al.propE (rd tl al D S Γ a) = true
   · simp only [hpa, ↓reduceIte]
     refine ⟨by simpa [pinferF] using f1, by simp only [tr]; rw [t1],
-      condOk_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
+      condReads_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
         (fun es => ⟨by simp, by simp⟩), rfl, fun r => by simpa [propFacts] using r1 (!r)⟩
   · have hpa' : al.propE (rd tl al D S Γ a) = false := by simpa using hpa
     simp only [hpa', Bool.false_eq_true, ↓reduceIte]
     have ia : infer D S Γ (rd tl al D S Γ a) = some .bool := c1.1.resolve_left hpa
     have i : infer D S Γ (.Not (rd tl al D S Γ a)) = some .bool := by simp [infer, ia]
     refine ⟨pinferF_of_infer i, by simp only [tr]; rw [t1],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       rfl, fun r => ?_⟩
     have h2 : propFacts (.Not (rd tl al D S Γ a)) r =
         (.Not (rd tl al D S Γ a), r) :: boolFacts (rd tl al D S Γ a) !r := by
@@ -945,7 +969,7 @@ theorem pr_implies (_hR : ReadsBack tl al D S Γ) {a b : Expr}
   by_cases hp : (al.propE (rd tl al D S Γ a) || al.propE (rd tl al D S Γ b)) = true
   · simp only [hp, ↓reduceIte]
     refine ⟨by simp [pinferF, f1, f2], by simp only [tr]; rw [t1, t2],
-      condOk_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
+      condReads_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
         (fun es => ⟨by simp, by simp⟩), rfl, fun r => ?_⟩
     cases r
     · simp only [propFacts]; exact (r1 true).append (r2 false)
@@ -957,7 +981,7 @@ theorem pr_implies (_hR : ReadsBack tl al D S Γ) {a b : Expr}
     have i : infer D S Γ (.Implies (rd tl al D S Γ a) (rd tl al D S Γ b)) = some .bool := by
       simp [infer, ia, ib]
     refine ⟨pinferF_of_infer i, by simp only [tr]; rw [t1, t2],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       rfl, fun r => ?_⟩
     cases r
     · have h2 : propFacts (.Implies (rd tl al D S Γ a) (rd tl al D S Γ b)) false =
@@ -984,7 +1008,7 @@ theorem pr_equals (_hR : ReadsBack tl al D S Γ) {a b : Expr}
   by_cases hp : (al.propE (rd tl al D S Γ a) || al.propE (rd tl al D S Γ b)) = true
   · simp only [hp, ↓reduceIte]
     refine ⟨by simp [pinferF, f1, f2], by simp only [tr]; rw [t1, t2],
-      condOk_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
+      condReads_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
         (fun es => ⟨by simp, by simp⟩), rfl, fun r => ?_⟩
     simp only [propFacts]; exact FactsRead.nil _
   · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hp
@@ -994,7 +1018,7 @@ theorem pr_equals (_hR : ReadsBack tl al D S Γ) {a b : Expr}
     have i : infer D S Γ (.Equals (rd tl al D S Γ a) (rd tl al D S Γ b)) = some .bool := by
       simp [infer, ia, ib, K.isFoD]
     refine ⟨pinferF_of_infer i, by simp only [tr]; rw [t1, t2],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       rfl, fun r => ?_⟩
     simp only [propFacts]; exact FactsRead.nil _
 
@@ -1018,7 +1042,7 @@ theorem pr_ite (_hR : ReadsBack tl al D S Γ) {c a b : Expr}
       al.propE (rd tl al D S Γ b)) = true
   · simp only [hp, ↓reduceIte]
     refine ⟨by simp [pinferF, f0, f1, f2], by simp only [tr]; rw [t0, t1, t2],
-      condOk_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
+      condReads_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
         (fun es => ⟨by simp, by simp⟩), rfl, fun r => ?_⟩
     simp only [propFacts]; exact FactsRead.nil _
   · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hp
@@ -1030,7 +1054,7 @@ theorem pr_ite (_hR : ReadsBack tl al D S Γ) {c a b : Expr}
         some .bool := by
       simp [infer, ia, ib, ic]
     refine ⟨pinferF_of_infer i, by simp only [tr]; rw [t0, t1, t2],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       rfl, fun r => ?_⟩
     simp only [propFacts]; exact FactsRead.nil _
 
@@ -1040,7 +1064,7 @@ theorem pr_seq {n : Nat} (ih : PBelow tl al D S Γ n) {pc r : Bool} :
     ∀ {es : List Expr} {Φ Φ' : List (Expr × Bool)}, (∀ e ∈ es, sizeOf e < n ∧ PPrintable tl al D S Γ e) →
       pinferSeq D S pc r Φ Γ es = true → FactsRead tl al D S Γ Φ Φ' →
       pinferSeq D S pc r Φ' Γ (es.map (rd tl al D S Γ)) = true ∧
-        ∀ e ∈ es, tr D S Γ (rd tl al D S Γ e) = tr D S Γ e ∧ CondOk al D S Γ (rd tl al D S Γ e) ∧
+        ∀ e ∈ es, tr D S Γ (rd tl al D S Γ e) = tr D S Γ e ∧ CondReads al D S Γ (rd tl al D S Γ e) ∧
           plainTop (trM D S Γ e) = true ∧
           ∀ r, FactsRead tl al D S Γ (propFacts e r) (propFacts (rd tl al D S Γ e) r)
   | [], _, _, _, _, _ => ⟨rfl, by simp⟩
@@ -1089,14 +1113,14 @@ theorem pr_and {es : List Expr} (ih : PBelow tl al D S Γ (sizeOf (Expr.PropAnd 
     simp only [PReads]; rw [hrd]
     have i : infer D S Γ (.BooleanLiteral true) = some .bool := rfl
     refine ⟨pinferF_of_infer i, by simp [tr, trs, andT],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       rfl, fun r => ?_⟩
     cases r <;> simp only [propFacts, propFactsL] <;> exact FactsRead.nil _
   have htrs : trs D S Γ (es.map (rd tl al D S Γ)) = trs D S Γ es := trs_map (fun x hx => (g2 x hx).1)
   have hq : plainTop (trM D S Γ (.PropAnd es)) = true := by
     simp only [trM]; rcases andT_cases (trsM D S Γ es) with e | ⟨_, _, e⟩ <;> rw [e] <;> rfl
   simp only [PReads]; rw [rd_propAnd hne]
-  have hel : ∀ y ∈ es.map (rd tl al D S Γ), PB al D S Γ y ∧ FC D S Γ y := fun y hy => by
+  have hel : ∀ y ∈ es.map (rd tl al D S Γ), PropOrBool al D S Γ y ∧ FC D S Γ y := fun y hy => by
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy; exact ⟨(g2 x hx).2.1.1, (g2 x hx).2.1.2.1⟩
   by_cases hany : (es.map (rd tl al D S Γ)).any al.propE = true
   · simp only [hany, ↓reduceIte]
@@ -1153,7 +1177,7 @@ theorem pr_or {es : List Expr} (ih : PBelow tl al D S Γ (sizeOf (Expr.PropOr es
     simp only [PReads]; rw [hrd]
     have i : infer D S Γ (.BooleanLiteral false) = some .bool := rfl
     refine ⟨pinferF_of_infer i, by simp [tr, trs, orT],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       rfl, fun r => ?_⟩
     cases r <;> simp only [propFacts, propFactsL] <;> exact FactsRead.nil _
   have htrs : trs D S Γ (es.map (rd tl al D S Γ)) = trs D S Γ es := trs_map (fun x hx => (g2 x hx).1)
@@ -1163,7 +1187,7 @@ theorem pr_or {es : List Expr} (ih : PBelow tl al D S Γ (sizeOf (Expr.PropOr es
   by_cases hany : (es.map (rd tl al D S Γ)).any al.propE = true
   · simp only [hany, ↓reduceIte]
     refine ⟨by simpa [pinferF] using g1, by simp only [tr, htrs],
-      condOk_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
+      condReads_nonAnd (.inl (by simp [BackHints.propE])) (fun x hx => by simp [forallOf] at hx)
         (fun es => ⟨by simp, by simp⟩), hq, fun r => ?_⟩
     cases r
     · simp only [propFacts]
@@ -1183,7 +1207,7 @@ theorem pr_or {es : List Expr} (ih : PBelow tl al D S Γ (sizeOf (Expr.PropOr es
     have i : infer D S Γ (.Or (es.map (rd tl al D S Γ))) = some .bool := by
       simp only [infer, (inferAll_iff _).mpr hall, ↓reduceIte]
     refine ⟨pinferF_of_infer i, by simp only [tr, htrs],
-      condOk_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
+      condReads_nonAnd (.inr i) (fun x hx => by simp [forallOf] at hx) (fun es => ⟨by simp, by simp⟩),
       hq, fun r => ?_⟩
     cases r
     · have h2 : propFacts (.Or (es.map (rd tl al D S Γ))) false =
@@ -1220,7 +1244,7 @@ theorem pr_call (hR : ReadsBack tl al D S Γ) {f : Id} {args : List Expr}
     obtain ⟨hsS, hsn⟩ := findSig_spec hs
     have hrb : ∀ e ∈ args, ∀ k, infer D S Γ e = some k →
         infer D S Γ (rd tl al D S Γ e) = some k.unsign ∧ tr D S Γ (rd tl al D S Γ e) = tr D S Γ e :=
-      fun e he k hk => ⟨(readsAs0 hR (hargs e he) hk).1, (readsAs0 hR (hargs e he) hk).2.1⟩
+      fun e he k hk => ⟨(readsAsTop hR (hargs e he) hk).1, (readsAsTop hR (hargs e he) hk).2.1⟩
     have hrd : rd tl al D S Γ (.FunctionInvocation f [] args) =
         .FunctionInvocation f [] (args.map (rd tl al D S Γ)) := by
       cases args with
@@ -1246,7 +1270,7 @@ theorem pr_call (hR : ReadsBack tl al D S Γ) {f : Id} {args : List Expr}
       exact (hrb e he k' hk').2)
     simp only [PReads]; rw [hrd]
     refine ⟨?_, by simp only [tr, hs, htrs],
-      condOk_nonAnd (.inl (by simp only [BackHints.propE, hprop])) (fun x hx => by simp [forallOf] at hx)
+      condReads_nonAnd (.inl (by simp only [BackHints.propE, hprop])) (fun x hx => by simp [forallOf] at hx)
         (fun es => ⟨by simp, by simp⟩),
       by simp only [trM, hs]; exact (plainTop_spine rfl rfl _).1, fun r => ?_⟩
     · simp only [pinferF, hs, hsp, hsr, hia', hpc, List.isEmpty_nil, Bool.and_self, Bool.true_and,
@@ -1254,10 +1278,10 @@ theorem pr_call (hR : ReadsBack tl al D S Γ) {f : Id} {args : List Expr}
     · simp only [propFacts]; exact FactsRead.nil _
   · cases hf
 
-/-- The conditions of assumptions that Inox prints read as conditions (`CondOk`). -/
-theorem condOk_of_pcond (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl al D S Γ n) :
+/-- The conditions of assumptions that Inox prints read as conditions (`CondReads`). -/
+theorem condReads_of_pcond (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl al D S Γ n) :
     ∀ (m : Nat) (p : Expr), sizeOf p < m → sizeOf p < n → PCond tl al D S Γ p →
-      CondOk al D S Γ (rd tl al D S Γ p)
+      CondReads al D S Γ (rd tl al D S Γ p)
   | 0, _, h, _, _ => absurd h (Nat.not_lt_zero _)
   | m + 1, p, hm, hn, hc => by
     cases hc with
@@ -1274,12 +1298,12 @@ theorem condOk_of_pcond (hR : ReadsBack tl al D S Γ) {n : Nat} (ih : PBelow tl 
         have hrd : rd tl al D S Γ (.PropAnd []) = .BooleanLiteral true := by
           simp [rd, back, trM, trsM, andT, backG]
         rw [hrd]
-        exact condOk_nonAnd (.inr rfl) (fun x hx => by simp [forallOf] at hx)
+        exact condReads_nonAnd (.inr rfl) (fun x hx => by simp [forallOf] at hx)
           (fun es => ⟨by simp, by simp⟩)
-      have hel : ∀ x ∈ es, CondOk al D S Γ (rd tl al D S Γ x) := fun x hx =>
-        condOk_of_pcond hR ih m x (by have := List.sizeOf_lt_of_mem hx; simp at hm; omega)
+      have hel : ∀ x ∈ es, CondReads al D S Γ (rd tl al D S Γ x) := fun x hx =>
+        condReads_of_pcond hR ih m x (by have := List.sizeOf_lt_of_mem hx; simp at hm; omega)
           (by have := List.sizeOf_lt_of_mem hx; simp at hn; omega) (hes x hx)
-      have hel' : ∀ y ∈ es.map (rd tl al D S Γ), PB al D S Γ y ∧ FC D S Γ y := fun y hy => by
+      have hel' : ∀ y ∈ es.map (rd tl al D S Γ), PropOrBool al D S Γ y ∧ FC D S Γ y := fun y hy => by
         obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy; exact ⟨(hel x hx).1, (hel x hx).2.1⟩
       rw [rd_propAnd hne]
       split_ifs with hany
@@ -1308,9 +1332,9 @@ theorem pr_assume (hR : ReadsBack tl al D S Γ) {p b : Expr}
       · cases hf
     · exact hf
   obtain ⟨f1, t1, c1, -, -⟩ := ih b (by simp) hb pc Φ Φ' hfb hΦ
-  have cp := condOk_of_pcond hR ih _ p (Nat.lt_succ_self _) (by simp; omega) hc
+  have cp := condReads_of_pcond hR ih _ p (Nat.lt_succ_self _) (by simp; omega) hc
   have key : pinferF D S pc Φ' Γ (rd tl al D S Γ (.PropAssume p b)) = true ∧
-      CondOk al D S Γ (rd tl al D S Γ (.PropAssume p b)) ∧
+      CondReads al D S Γ (rd tl al D S Γ (.PropAssume p b)) ∧
       tr D S Γ (rd tl al D S Γ (.PropAssume p b)) = tr D S Γ (rd tl al D S Γ b) := by
     simp only [rd, back] at cp f1 c1 ⊢
     simp only [trM, backG]
