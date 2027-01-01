@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: January 1, 2027, 00:27 (Zurich).
+Last update: January 1, 2027, 01:33 (Zurich).
 
 ## The goal
 
@@ -38,7 +38,7 @@ weakened: by an argument on paper, it asks too much of assumptions under type bi
 |---|---|---|
 | 1 | An accepted certificate rules out every solution of the original query | Merged upstream (#813, #814) |
 | 2, 3 | Quotients, one semantics of admissible function values, bags, maps with finitely many keys, and much of the converse | Merged upstream (#815 to #833) |
-| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; its full build is running |
+| Next | What `main` still lacks, see below | `fifteenth-batch`, on top of `main`; built and measured; the sixteenth batch is being collected |
 
 ## Status
 
@@ -82,6 +82,7 @@ declarations of about 600 branches with `main` leaves six pieces that it lacks:
 | `8203a001a` (twelfth batch) | Passes, 9,869 modules, no `sorry`, without `Closed` | 494 of 509, the same ones, in one run: the twelve of `extensional-lambdas-on-functions-and-abstract-values` take 47 seconds | 40 of 42 |
 | `d11ca66cc` (thirteenth batch, `proof-gaps-built`) | Passes, 9,871 modules, no `sorry`, without `Closed` | 494 of 509, the same ones: the twelve above passed the limit in the measurement, beside a compilation, and are accepted in 51 seconds on their own | 40 of 42, the same ones |
 | `4500e65b3` (fourteenth batch) | Passes, 9,885 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` is lost, which the fifteenth batch repairs; the twelve above take 44 seconds | 40 of 42 |
+| `ec9f83886` (fifteenth batch) | Passes, 9,921 modules, no `sorry`, without `Closed` | 493 of 509: `flatmap-is-associative` and `sort-preserves-content-2` are back, `commutative-rotate-associative` and its version on integers are lost (see the changes) | 40 of 42; `QuotientExtra-higher` 31-21 and `b6`, which are outside this set, are accepted again |
 
 The CI also checks the order of the symbols on its own, with certificates of the newest Inox. There, the ninth and tenth batches refuse four that `main`
 accepts, as a blocker joined the step of its target although it depends on it through a symbol that an instance defines. The eleventh batch repairs this. The
@@ -189,6 +190,12 @@ equal arguments.
 
 ## Changes
 
+- **January 1, 01:33.** The fifteenth batch passes the full build. It accepts 80 of the 87 generated inputs with quantifiers under total functions (68 before) and 77 of
+  88 under partial functions (64 before). Of those left, all but two are at sets and function values, which two threads take; the others are a map and a pair in a premise that may
+  get stuck. Two regression certificates are lost: an instance of the associativity law isn't covered with either meaning of the starts of calls
+  that the checker tries (`openStarts`). The sixteenth batch is to have one meaning in their place, where a target of a step of its own means that one of its blockers holds, and the calls that
+  all of its blockers reach have values too. It also starts with the weaker premise on assumptions (`AsmAt`). `proof-gaps` stays at the thirteenth batch until both certificates are back.
+  The check of CI on terms accepts the same 505 as before.
 - **January 1, 00:27.** `fifteenth-batch` also has the proof that assumptions which no recursion reaches hold alike (`asmsAlike_of_plan`), and the repair of two quotient
   certificates that the fourteenth batch refused (`quotient-certificates-kept`). For the converse, `blocksMeant_of_fresh` and `intendedCheck_of_fresh` reduce the check of the
   intended model to the freshness of its blocks, for steps in any order: what the targets that mean their calls need holds by their choice. The rule that a lambda captures only variables of
