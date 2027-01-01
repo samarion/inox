@@ -737,11 +737,17 @@ trait TemplateGenerator { self: Templates =>
       }
     }}
 
+    // the clauses of the branches come before those of the merged calls, so that a clause of a
+    // merged argument that reads as a definition of a symbol of a branch (the condition of an
+    // assumption that is an equation) is read after the definition of that symbol
+    val mergedGuarded = builder.guardedExprs
+    builder.guardedExprs = OrderedMap.empty
     for ((guarded, tagged) <- Seq(thenGuarded -> thenTags, elseGuarded -> elseTags); (b, es) <- guarded;
          (e, tag) <- es zip tagged(b)) {
       builder.storeGuarded(b, e)
       for (t <- tag if loggingRules) builder.tags += Implies(b, e) -> t
     }
+    builder.guardedExprs = builder.guardedExprs `merge` mergedGuarded
     builder.result
   }
 
