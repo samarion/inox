@@ -734,8 +734,16 @@ trait RuleChecker { self: Templates =>
     // equations of the input rather than steps, so that the definitions of their symbols are facts, as
     // are those of the symbols that a rule introduces
     val lambdas = all.filter(_.kind == "Lambda").map(_.symbol).toOrderedSet
-    val byRules = all.filter(st => st.kind != "Local" && st.kind != "Lambda").map(_.symbol).toOrderedSet
-    val read = all.filter(st => st.kind != "Lambda" && !(st.kind == "Local" && (lambdas(st.symbol) || byRules(st.symbol))))
+    // (and, as `RuleAcc.typed` and `RuleAcc.inst` read them, the clauses of typings and instances are
+    // steps only where no rule introduces their symbol, nor an earlier one of these)
+    val byRules = all.filter(st => Set("Define", "Hypothesis", "Root", "Enables", "Outside")(st.kind)).map(_.symbol).toOrderedSet
+    val read = {
+      val kept = all.filter(st => st.kind != "Lambda" && !(st.kind == "Local" && lambdas(st.symbol)) &&
+        !((st.kind == "Local" || st.kind == "Typed") && byRules(st.symbol)))
+      val first = kept.filter(st => st.kind == "Local" || st.kind == "Typed").groupBy(_.symbol)
+        .view.mapValues(ss => ss.minBy(_.group).group).toMap
+      kept.filter(st => !(st.kind == "Local" || st.kind == "Typed") || first(st.symbol) == st.group)
+    }
     val (enables, others) = read.partition(_.kind == "Enables")
     val sts: IndexedSeq[Step] = (others.map(unguardedDef).distinctBy(st => (st.kind, st.symbol, st.parts)) ++
       enables.orderedGroupBy(_.symbol).toSeq.map { case (_, ss) =>
