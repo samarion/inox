@@ -749,8 +749,9 @@ accepting them would take three more pieces, none of them needed by a certificat
   arguments and its sort in the query.
 
 Tables (maps with Boolean, bit-vector and character keys) next to quotients come after these.
-`RepKindsA` (`Inox/Lowered/QuotientReps.lean`) and the `AShape` shapes of `Inox/Quotient/AllKeys.lean`,
-which state the same for keys of any type on a shape of their own, are used by nothing.
+The earlier statement of the same for keys of any type on a shape of its own (`RepKindsA`,
+`Inox/Lowered/QuotientReps.lean`, and `AShape`, `Inox/Quotient/AllKeys.lean`) was used by nothing
+and is deleted; git keeps it.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it
